@@ -6,6 +6,7 @@ mod chain;
 mod format;
 mod lifecycle;
 mod objects;
+pub(crate) use objects::{Pack, Scratch};
 mod range;
 mod tail;
 pub use chain::{RecoveryPoint, VerifiedChain};

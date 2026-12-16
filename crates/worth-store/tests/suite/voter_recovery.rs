@@ -4,6 +4,7 @@ use worth_store::{
     RamMedia, StoreConfig,
 };
 
+mod chunked_entries;
 mod conformance;
 mod custody;
 mod persistence;

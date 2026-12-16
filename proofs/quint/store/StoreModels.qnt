@@ -5,8 +5,8 @@
 //
 // System guarantee: DirectoryOpen.qnt (Safe, OpensDirectory) and
 // the conjunction of DoubleCrashRecovery.qnt (`Safe`),
-// UnifiedCheckpoint.qnt (`Recoverable`), BlobStagingGc.qnt (`Safe`),
-// ContinuousArchive.qnt (`PromisedPrefixSurvives`, `AppliedEqualsSelected`) and
+// UnifiedCheckpoint.qnt (`Safe`), BlobStagingGc.qnt (`Safe`),
+// ContinuousArchive.qnt (`Safe`) and
 // WitnessedAudit.qnt (`WitnessedExtendsExpected`) for the production modules
 // `Recovers`, `Checkpoints`, `Collects`, `Archives` and `Examines`.
 // Assumptions: each mutant below negates one assumption the models list in
@@ -29,9 +29,13 @@
 //   -> crates/worth-home/src/open.rs `replay_prefix` FinalRootOnlyRetention
 //   -> crates/worth-home/src/blob_gc.rs `Reachability::suffix` TrustsPackage
 //   -> crates/worth-devtools/src/audit.rs `TrustedAuditPolicy::endorsements`
+//   AdvanceCutOnBegin, WrongWireEndOnScan, TruncateBelowDurableFloor,
+//   SplitLsnAcrossSegments, ArchivePartialChunks -> chunked records, as the
+//   DoubleCrashRecovery.qnt, UnifiedCheckpoint.qnt (A5) and
+//   ContinuousArchive.qnt headers map them
 // Reachability: check_models.py witnesses `witnessDoubleCrashReplay`,
 // `witnessPublishedAndRetired`, `witnessLeaseSurvivesSweep` and
-// `witnessPartialDoubleCrash` on the production modules. It also witnesses
+// `witnessPartialDoubleCrash` and `witnessTornChunk` on the production modules. It also witnesses
 // `witnessRolloverPending` and replays audit.itf.json in WitnessedAuditTrace.
 // Modeled and unmodeled Rust paths: as listed in each model's header.
 module Recovers {
@@ -84,28 +88,54 @@ module SkipsTailRepair {
     from "./DoubleCrashRecovery"
 }
 
+module AdvanceCutOnBegin {
+  import DoubleCrashRecovery(RESERVE = "durable", SETTLE_FIRST = true, DEFECT = "begin").*
+    from "./DoubleCrashRecovery"
+}
+
+module WrongWireEndOnScan {
+  import DoubleCrashRecovery(RESERVE = "durable", SETTLE_FIRST = true, DEFECT = "wireend").*
+    from "./DoubleCrashRecovery"
+}
+
+module TruncateBelowDurableFloor {
+  import DoubleCrashRecovery(RESERVE = "durable", SETTLE_FIRST = true, DEFECT = "floor").*
+    from "./DoubleCrashRecovery"
+}
+
 module Checkpoints {
-  import UnifiedCheckpoint(ORDER = ["seal", "index", "publish", "delete"], RETIRE_SLACK = 0).*
+  import UnifiedCheckpoint(ORDER = ["seal", "index", "publish", "delete"], RETIRE_SLACK = 0,
+    SPLIT_CHUNKS = false).*
     from "./UnifiedCheckpoint"
 }
 
 module DeletesBeforePublishing {
-  import UnifiedCheckpoint(ORDER = ["seal", "index", "delete", "publish"], RETIRE_SLACK = 0).*
+  import UnifiedCheckpoint(ORDER = ["seal", "index", "delete", "publish"], RETIRE_SLACK = 0,
+    SPLIT_CHUNKS = false).*
     from "./UnifiedCheckpoint"
 }
 
 module PublishesBeforeTheIndex {
-  import UnifiedCheckpoint(ORDER = ["seal", "publish", "index", "delete"], RETIRE_SLACK = 0).*
+  import UnifiedCheckpoint(ORDER = ["seal", "publish", "index", "delete"], RETIRE_SLACK = 0,
+    SPLIT_CHUNKS = false).*
     from "./UnifiedCheckpoint"
 }
 
 module RetiresPastTheCutoff {
-  import UnifiedCheckpoint(ORDER = ["seal", "index", "publish", "delete"], RETIRE_SLACK = 1).*
+  import UnifiedCheckpoint(ORDER = ["seal", "index", "publish", "delete"], RETIRE_SLACK = 1,
+    SPLIT_CHUNKS = false).*
     from "./UnifiedCheckpoint"
 }
 
 module PublishesUnsealed {
-  import UnifiedCheckpoint(ORDER = ["index", "publish", "delete"], RETIRE_SLACK = 0).*
+  import UnifiedCheckpoint(ORDER = ["index", "publish", "delete"], RETIRE_SLACK = 0,
+    SPLIT_CHUNKS = false).*
+    from "./UnifiedCheckpoint"
+}
+
+module SplitLsnAcrossSegments {
+  import UnifiedCheckpoint(ORDER = ["seal", "index", "publish", "delete"], RETIRE_SLACK = 0,
+    SPLIT_CHUNKS = true).*
     from "./UnifiedCheckpoint"
 }
 
@@ -208,6 +238,10 @@ module SkipOneFrame {
 
 module FinalRootOnlyRetention {
   import ContinuousArchive(defect = "final").* from "./ContinuousArchive"
+}
+
+module ArchivePartialChunks {
+  import ContinuousArchive(defect = "partial").* from "./ContinuousArchive"
 }
 
 module Examines {

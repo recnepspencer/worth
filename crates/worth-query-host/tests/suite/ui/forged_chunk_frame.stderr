@@ -1,0 +1,25 @@
+error[E0603]: module `kernel` is private
+ --> tests/suite/ui/forged_chunk_frame.rs:3:18
+  |
+3 | use worth_store::kernel::chunk_plan;
+  |                  ^^^^^^ private module
+  |
+note: the module `kernel` is defined here
+ --> $WORKSPACE/crates/worth-store/src/lib.rs
+  |
+  | mod kernel;
+  | ^^^^^^^^^^
+
+error[E0603]: module `wal` is private
+ --> tests/suite/ui/forged_chunk_frame.rs:4:18
+  |
+4 | use worth_store::wal::frame::{ChunkedRecord, ValidatedRecord};
+  |                  ^^^  ----- module `frame` is not publicly re-exported
+  |                  |
+  |                  private module
+  |
+note: the module `wal` is defined here
+ --> $WORKSPACE/crates/worth-store/src/lib.rs
+  |
+  | mod wal;
+  | ^^^^^^^

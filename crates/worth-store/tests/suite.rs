@@ -23,6 +23,7 @@ mod suite {
     mod blob_upload_scaling;
     mod checkpoint_publication;
     mod checksums;
+    mod chunked_wal;
     mod cold_paging;
     mod crash_recovery;
     mod durability_tiers;

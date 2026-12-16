@@ -1,0 +1,14 @@
+{
+  "#meta": { "format": "ITF", "source": "crates/worth-store/tests/suite/backup/archive/replica/multi_part.rs" },
+  "vars": ["s"],
+  "states": [
+    { "#meta": { "index": 0 } },
+    { "#meta": { "index": 1 }, "op": "base", "ack": { "#bigint": "0" }, "staged": { "#bigint": "0" } },
+    { "#meta": { "index": 2 }, "op": "part", "ack": { "#bigint": "0" }, "staged": { "#bigint": "1" } },
+    { "#meta": { "index": 3 }, "op": "duplicate", "ack": { "#bigint": "0" }, "staged": { "#bigint": "1" } },
+    { "#meta": { "index": 4 }, "op": "restart", "ack": { "#bigint": "0" }, "staged": { "#bigint": "0" } },
+    { "#meta": { "index": 5 }, "op": "resume", "ack": { "#bigint": "0" }, "staged": { "#bigint": "1" } },
+    { "#meta": { "index": 6 }, "op": "part", "ack": { "#bigint": "0" }, "staged": { "#bigint": "2" } },
+    { "#meta": { "index": 7 }, "op": "install", "ack": { "#bigint": "1" }, "staged": { "#bigint": "0" } }
+  ]
+}

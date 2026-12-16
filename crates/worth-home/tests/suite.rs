@@ -41,6 +41,7 @@ mod suite {
     mod branch_scoped_history;
     mod bulk_index_load;
     mod changed_row_rules;
+    mod chunked_commits;
     mod clean_reopen;
     mod co_disclosure_fields;
     mod co_disclosure_laws;

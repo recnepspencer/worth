@@ -1,5 +1,5 @@
 use super::Store;
-use crate::wal::{strict_frame, WalLoan};
+use crate::wal::{strict_record, WalLoan};
 use crate::{Error, RecoveredRecord, RecoveryReader};
 
 pub struct DurableRange<'a> {
@@ -90,7 +90,7 @@ impl DurableRange<'_> {
         let lent = self.loan.read_frames()?;
         let mut frames = Vec::with_capacity(lent.len());
         for (lsn, bytes) in lent {
-            let record: RecoveredRecord = strict_frame(&bytes, lsn, epoch, max_epoch)?.into();
+            let record: RecoveredRecord = strict_record(&bytes, lsn, epoch, max_epoch)?.into();
             epoch = record.stamp().epoch().get();
             frames.push((bytes, record));
         }

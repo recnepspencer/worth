@@ -145,6 +145,7 @@ mod suite {
     mod undeclared_rows;
     mod unique_rollout;
     mod unrestricted_disclosure;
+    mod wal_frames;
     mod whole_reads;
     mod wide_rows;
     mod worker_vectors;

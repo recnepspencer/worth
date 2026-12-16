@@ -218,8 +218,8 @@
 //   crates/worth-home/src/open.rs: Home::open_shared
 //   crates/worth-relational/src/commit/stage.rs: stage, retire_branch
 //   crates/worth-relational/src/commit/splice.rs: resplice
-//   crates/worth-store/src/store.rs: Store::assign_with_blobs,
-//     Store::make_durable
+//   crates/worth-store/src/store.rs: Store::make_durable
+//   crates/worth-store/src/store/admission.rs: Store::assign_with_blobs
 //   crates/worth-store/src/wal/tail.rs: UnflushedWalTail (LSN-order flush)
 //
 // Unmodeled Rust paths (outside this model's boundary):

@@ -246,15 +246,20 @@ impl Batch {
 
     // Own the writer here so it unlocks before the guard reacquires it.
     fn flush_inner(
-        self,
+        mut self,
         home: &Home,
         mut writer: WriterGuard<'_>,
         wakes: &mut Vec<worth_signal::Wakes>,
     ) -> Result<(), Failure> {
         let store = home.store();
-        let records: Vec<_> = self.steps.iter().map(|s| s.bytes.as_slice()).collect();
-        let appended = match store.assign_with_blobs(
-            &records,
+        // The encoded records move into the log: a chunked one is never copied.
+        let records = self
+            .steps
+            .iter_mut()
+            .map(|s| std::mem::take(&mut s.bytes))
+            .collect();
+        let appended = match store.assign_owned_with_blobs(
+            records,
             self.charges.as_deref().unwrap_or_default(),
             self.maintenance,
         ) {

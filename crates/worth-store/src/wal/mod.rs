@@ -10,8 +10,9 @@ pub(crate) use group_commit::WalLoan;
 pub use policy::WalGroupCommitPolicy;
 
 pub(crate) use frame::{
-    decode_frames, decode_segment_header, frame_epoch_beyond, segment_header_torn, strict_frame,
-    strict_kind, DecodedFrame, RecordPayload, CLUSTER_FRAME, SEGMENT_HEADER_BYTES,
+    admit_len, decode_frames, decode_segment_header, frame_epoch_beyond, max_wire_bytes,
+    segment_header_torn, strict_record, strict_record_kind, DecodedRecord, ValidatedRecord,
+    CLUSTER_FRAME, SEGMENT_HEADER_BYTES,
 };
 pub(crate) use group_commit::{Need, WalLog, WalSettings, WalTip};
 pub(crate) use segments::{

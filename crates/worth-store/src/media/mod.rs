@@ -14,6 +14,7 @@ mod fused;
 mod os_synchronization;
 mod ram_disk;
 mod ram_media;
+mod scratch;
 mod seam;
 
 pub use counters::{MediaCounterObserver, MediaCounterSnapshot};
@@ -24,6 +25,7 @@ pub use ram_media::RamMedia;
 pub use seam::{AchievedDurability, Media, SyncStrength, WriterLease};
 
 pub(crate) use fused::{FusedMedia, Health};
+pub(crate) use scratch::{sweep, ScratchMedia, EXPORT_DIR};
 pub(crate) use seam::{read_all, sync_full};
 
 /// Which directory opens the caller authorizes.

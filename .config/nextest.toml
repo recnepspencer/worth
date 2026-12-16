@@ -14,5 +14,10 @@ test-group = 'host-compile-fences'
 slow-timeout = { period = "30s", terminate-after = 6, grace-period = "0s" }
 
 [[profile.default.overrides]]
-filter = 'test(/(only_declared_operations_mount_and_protocol_handlers_get_no_session|::scale::)/)'
+filter = 'test(/(only_declared_operations_mount_and_protocol_handlers_get_no_session|::scale::|::heartbeat::memory::)/)'
 slow-timeout = { period = "30s", terminate-after = 6, grace-period = "0s" }
+
+# Opt-in chunked DST cost sweeps: a soak widens them to 64 or 256 seeds.
+[[profile.default.overrides]]
+filter = 'package(dst-court) & test(/::store_dst::cost::/)'
+slow-timeout = { period = "60s", terminate-after = 30, grace-period = "0s" }

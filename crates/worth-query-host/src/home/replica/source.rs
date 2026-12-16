@@ -3,7 +3,7 @@
 use super::{read::Route, PrincipalId, ReplicaBinding, ReplicaPoint, ReplicaSource};
 use crate::Error;
 use std::sync::{Arc, Weak};
-use worth_store::ExportCursor;
+use worth_store::{ExportCursor, ReplicaResume};
 
 #[derive(Default)]
 pub(crate) struct Routes {
@@ -30,7 +30,7 @@ impl Routes {
         binding: ReplicaBinding,
     ) -> Result<(), Error> {
         self.advance()?;
-        self.cursor = self.cursor.filter(|cursor| cursor.binding() == binding);
+        self.cursor = self.cursor.take().filter(|c| c.binding() == binding);
         self.connection = Arc::downgrade(route);
         Ok(())
     }
@@ -41,28 +41,34 @@ impl Routes {
         Ok(())
     }
 
+    /// Confirms a whole point, or continues the offer whose prefix the
+    /// receiver holds from its next part. A base this source no longer
+    /// offers restarts; an extension it cannot continue retires the replica.
     pub(super) fn confirm(
         &mut self,
         binding: ReplicaBinding,
-        point: ReplicaPoint,
+        resume: ReplicaResume,
         expected: Option<ReplicaPoint>,
     ) -> Result<(), Error> {
-        let cursor = self
+        let ReplicaResume { point, held, .. } = resume;
+        let resumed = self
             .cursor
             .as_mut()
             .filter(|c| c.binding() == binding)
-            .ok_or(Error::OutsideCoverage)?;
-        if expected.is_some_and(|p| p != point || cursor.offered() != Some(point))
-            || cursor.resume(point).is_err()
-        {
-            self.reset()?;
-            return Err(Error::OutsideCoverage);
+            .filter(|c| expected.is_none_or(|p| p == point && c.offered() == Some(point)))
+            .is_some_and(|c| c.resume_part(point, held.map(|h| h.parts)).is_ok());
+        if resumed {
+            return Ok(());
         }
-        Ok(())
+        self.reset()?;
+        if held.is_some_and(|h| h.base) {
+            return Ok(());
+        }
+        Err(Error::OutsideCoverage)
     }
 
     pub(super) fn delegates(&self, point: ReplicaPoint) -> bool {
-        self.cursor.is_some_and(|cursor| {
+        self.cursor.as_ref().is_some_and(|cursor| {
             cursor.acknowledged() == Some(point) && cursor.offered().is_none()
         })
     }
@@ -109,10 +115,10 @@ impl<P> ReplicaSource<'_, P> {
                 }
             }
             routes.busy = true;
-            (routes.generation, routes.cursor)
+            (routes.generation, routes.cursor.clone())
         };
 
-        let result = self.prepare(before).and_then(|offer| {
+        let result = self.prepare(before.clone()).and_then(|offer| {
             self.authorize(principal)?;
             Ok(offer)
         });
@@ -137,17 +143,23 @@ impl<P> ReplicaSource<'_, P> {
 
     fn prepare(&self, cursor: Option<ExportCursor>) -> Result<(ExportCursor, Packet), Error> {
         let home = &self.home.core.rel;
-        let (cursor, transfer) = if let Some(mut cursor) = cursor {
-            let Some(transfer) = home.replica_extension(&mut cursor)? else {
-                return Ok((cursor, None));
-            };
-            (cursor, transfer)
-        } else {
-            home.replica_base(self.binding, self.site.deployment)?
+        let (cursor, transfer) = match cursor {
+            Some(mut cursor) => {
+                // A base sent in parts continues until the receiver confirms it.
+                let next = match cursor.acknowledged() {
+                    None => cursor.next_base_part()?,
+                    Some(_) => home.replica_extension(&mut cursor)?,
+                };
+                let Some(transfer) = next else {
+                    return Ok((cursor, None));
+                };
+                (cursor, transfer)
+            }
+            None => home.replica_base(self.binding, self.site.deployment)?,
         };
         let point = transfer.point();
+        let token = self.token(point, transfer.completes());
         let bytes = transfer.into_bytes();
-        let token = self.token(point);
         let tag = self.site.import_tag(self.channel(), token, &bytes);
         Ok((
             cursor,

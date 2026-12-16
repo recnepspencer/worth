@@ -43,6 +43,7 @@ pub(crate) struct WalScan {
     pub(crate) repair: TailRepair,
     /// Segments a published checkpoint retired whose removal was cut short.
     pub(crate) stale: Vec<u64>,
+    /// Physical frame spans, not records: a chunked record counts each frame.
     pub(crate) frames_scanned: usize,
     pub(crate) scan_steps: usize,
 }
@@ -135,12 +136,10 @@ pub(crate) fn scan(media: &dyn Media, manifest: &Manifest) -> Result<WalScan, Er
                 .map_err(|_| Error::Exhausted)?;
             if keep < decoded.frames.len() {
                 decoded.frames.truncate(keep);
-                decoded.valid_end = SEGMENT_HEADER_BYTES
-                    + decoded
-                        .frames
-                        .iter()
-                        .map(|f| crate::kernel::FRAME_HEADER_BYTES + f.payload.len())
-                        .sum::<usize>();
+                decoded.valid_end = decoded
+                    .frames
+                    .last()
+                    .map_or(SEGMENT_HEADER_BYTES, |f| f.wire_end);
             }
         }
         if frame_epoch_beyond(&bytes, decoded.valid_end, manifest.epoch) {
@@ -157,17 +156,15 @@ pub(crate) fn scan(media: &dyn Media, manifest: &Manifest) -> Result<WalScan, Er
                 "a sealed segment holds an invalid frame",
             ));
         }
-        scan.frames_scanned += decoded.frames.len();
+        scan.frames_scanned += decoded.spans;
         scan.scan_steps += decoded.scan_steps;
         scan.last_lsn = first_lsn
             .checked_add(usize_to_u64(decoded.frames.len()))
             .ok_or(Error::Exhausted)?
             - 1;
         scan.active_len = usize_to_u64(decoded.valid_end);
-        let mut end = usize_to_u64(SEGMENT_HEADER_BYTES);
         for frame in decoded.frames {
-            end += usize_to_u64(crate::kernel::FRAME_HEADER_BYTES + frame.payload.len());
-            scan.ends.push_back(end);
+            scan.ends.push_back(usize_to_u64(frame.wire_end));
             epoch_floor = frame.epoch;
             if frame.lsn > manifest.checkpoint_lsn {
                 scan.records.push(frame.into());

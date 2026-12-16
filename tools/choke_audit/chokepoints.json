@@ -13,7 +13,7 @@
       "crates": ["worth-store"],
       "match": {"kind": "ident", "names": ["drive", "synced_through"]},
       "allow": [
-        {"file": "crates/worth-store/src/store.rs", "fn": "Store::assign"},
+        {"file": "crates/worth-store/src/store/admission.rs", "fn": "Store::assign"},
         {"file": "crates/worth-store/src/store.rs", "fn": "Store::complete"},
         {"file": "crates/worth-store/src/store.rs", "fn": "Store::sync_through"},
         {"file": "crates/worth-store/src/manifest.rs", "fn": "OpenManifest::cover"},
@@ -63,7 +63,7 @@
         {"file": "crates/worth-store/src/store/cursor.rs"},
         {"file": "crates/worth-store/src/archive/range.rs", "fn": "BackupArchive::prepare"},
         {"file": "crates/worth-store/src/archive/tail.rs", "fn": "BackupArchive::check_tail"},
-        {"file": "crates/worth-store/src/replica/transfer.rs", "fn": "CoveredRange::replica_extension"}
+        {"file": "crates/worth-store/src/replica/transfer.rs", "fn": "CoveredRange::next_extension"}
       ],
       "why": "original WAL bytes stay behind the checked range loan"
     },
@@ -176,7 +176,8 @@
       "crates": ["worth-store"],
       "match": {"kind": "method", "receivers": ["inner"],
                 "names": ["write_at", "append", "sync", "sync_namespace", "atomic_replace", "truncate", "remove"]},
-      "allow": [{"file": "crates/worth-store/src/media/fused.rs"}],
+      "allow": [{"file": "crates/worth-store/src/media/fused.rs"},
+                {"file": "crates/worth-store/src/media/scratch.rs"}],
       "why": "mutates the raw media handle outside `FusedMedia`; every write, sync, replace and remove goes through the fused handle so the first device failure poisons all later durability claims"
     },
     {
@@ -577,6 +578,12 @@
      "why": "the home-plane door is the front door's own, never part of its public API"},
     {"id": "store-full-sync", "file": "crates/worth-store/src/media/seam.rs", "item": "sync_full", "max": "pub(crate)",
      "why": "the full-sync gate is the store's own durability rule; no embedder reports durability through it"},
+    {"id": "wal-validated-record", "file": "crates/worth-store/src/wal/frame.rs", "item": "ValidatedRecord", "max": "pub(crate)",
+     "why": "only the store's WAL owner frames a record; a caller hands the store bytes, never a validated or chunked frame"},
+    {"id": "wal-chunked-record", "file": "crates/worth-store/src/wal/frame.rs", "item": "ChunkedRecord", "max": "pub(crate)",
+     "why": "only the store's WAL owner frames a record; a caller hands the store bytes, never a validated or chunked frame"},
+    {"id": "wal-chunk-encoder", "file": "crates/worth-store/src/wal/frame.rs", "item": "ChunkedRecord::encode_chunk", "max": "pub(crate)",
+     "why": "chunk frames are encoded only from a record the WAL owner validated, stamped and holds"},
     {"id": "host-branch-protection", "file": "crates/worth-query-host/src/home/mod.rs", "item": "Core::protect_as", "max": "private",
      "why": "a branch takes the protection its program's rules declare only where the front door names it"},
     {"id": "host-home-row-admission", "file": "crates/worth-query-host/src/session/records.rs", "item": "Session::admit_home", "max": "private",

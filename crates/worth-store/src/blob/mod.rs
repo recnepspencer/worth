@@ -93,6 +93,21 @@ pub(crate) fn sha256(bytes: &[u8]) -> [u8; 32] {
     Sha256::digest(bytes).into()
 }
 
+/// [`sha256`] of bytes that arrive in pieces: the digest of their
+/// concatenation, without holding it.
+#[derive(Default)]
+pub(crate) struct Sha256Stream(Sha256);
+
+impl Sha256Stream {
+    pub(crate) fn update(&mut self, bytes: &[u8]) {
+        self.0.update(bytes);
+    }
+
+    pub(crate) fn finish(self) -> [u8; 32] {
+        self.0.finalize().into()
+    }
+}
+
 pub(crate) fn content_id(
     chunks: impl Iterator<Item = Result<Vec<u8>, crate::Error>>,
 ) -> Result<BlobId, crate::Error> {

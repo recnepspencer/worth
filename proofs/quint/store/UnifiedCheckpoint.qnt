@@ -25,6 +25,14 @@
 //      `write_round` and `seal` (crates/worth-store/src/wal/group_commit.rs). On
 //      reopen, crates/worth-store/src/recovery/mod.rs::reserve syncs retained
 //      segment names before publishing the recovered cut.
+//   A5 A chunked record lands whole in one segment: `write_round`
+//      (crates/worth-store/src/wal/group_commit.rs) rolls on the record's
+//      whole wire length before its Begin chunk, so every frame of an LSN,
+//      Begin through End, lands in the one segment that holds the LSN
+//      (`ChunkFramesInOneSegment`, over where each frame is placed) and
+//      segment first LSNs strictly increase (`LsnsInOneSegment`); mutant
+//      `SplitLsnAcrossSegments` places the Begin in the old segment, rolls,
+//      and places the Continue and End in the new one.
 //   A4 Environment: a crash loses exactly what was not durable
 //      (`committed` falls back to `durable`); `atomic_replace` is atomic.
 //   Reachability: `witnessPublishedAndRetired` (a published checkpoint past
@@ -56,6 +64,8 @@ module UnifiedCheckpoint {
   const ORDER: List[str]
   // Extra LSNs a segment may run past the cutoff and still be retired.
   const RETIRE_SLACK: int
+  // Whether a chunked record's chunks may straddle a segment roll.
+  const SPLIT_CHUNKS: bool
 
   type Segment = { index: int, first: int }
   type Manifest = { checkpoint: int, firstSegment: int, pageIndex: int }
@@ -67,6 +77,13 @@ module UnifiedCheckpoint {
     manifest: Manifest,
     indexes: Set[int],
     pending: Pending,
+    // Frame placement (frames land in LSN order): `placedLo..placedHi` are
+    // the LSNs with a frame in the open segment, empty while
+    // `placedHi < placedLo`; `closedHi` is the highest LSN with a frame in
+    // any segment that is no longer open.
+    placedLo: int,
+    placedHi: int,
+    closedHi: int,
   }
 
   var s: State
@@ -76,15 +93,51 @@ module UnifiedCheckpoint {
   pure val initial: State = {
     committed: 0, durable: 0, segments: [{ index: 1, first: 1 }],
     manifest: { checkpoint: 0, firstSegment: 1, pageIndex: 0 }, indexes: Set(0), pending: idle,
+    placedLo: 1, placedHi: 0, closedHi: 0,
   }
 
   pure def last(st: State): Segment = st.segments[length(st.segments) - 1]
 
+  pure def max(a: int, b: int): int = if (a > b) a else b
+  pure def min(a: int, b: int): int = if (a < b) a else b
+
+  // The open segment closes and a new one starting at `first` opens empty.
+  pure def opened(st: State, first: int): State = {
+    ...st,
+    segments: st.segments.append({ index: last(st).index + 1, first: first }),
+    closedHi: if (st.placedLo <= st.placedHi) max(st.closedHi, st.placedHi) else st.closedHi,
+    placedLo: first, placedHi: first - 1,
+  }
+
   // A new segment, created durably before any frame lands in it.
   pure def rolled(st: State): State =
-    if (st.committed >= last(st).first)
-      { ...st, segments: st.segments.append({ index: last(st).index + 1, first: st.committed + 1 }) }
-    else st
+    if (st.committed >= last(st).first) opened(st, st.committed + 1) else st
+
+  // Frames of `lsn` land in the segment being written.
+  pure def placed(st: State, lsn: int): State =
+    if (st.placedHi < st.placedLo) { ...st, placedLo: lsn, placedHi: lsn } else { ...st, placedHi: lsn }
+
+  // The next record, every frame of it in the segment being written.
+  pure def appended(st: State): State = {
+    val c = { ...st, committed: st.committed + 1 }
+    placed(c, c.committed)
+  }
+
+  // A record wider than one frame. The real WAL rolls on its whole wire
+  // length first, so Begin, Continue and End land in one segment; the
+  // mutant places the Begin, rolls, and places the Continue and End in the
+  // new segment, which starts at the record's own LSN.
+  pure def chunked(st: State): State =
+    if (SPLIT_CHUNKS) {
+      val begun = appended(st)
+      placed(opened(begun, begun.committed), begun.committed)
+    } else appended(rolled(st))
+
+  // A crash keeps only durable frames: the torn tail is cut.
+  pure def crashed(st: State): State = {
+    ...st, committed: st.durable, pending: idle,
+    placedHi: min(st.placedHi, st.durable), closedHi: min(st.closedHi, st.durable),
+  }
 
   // The first segment a checkpoint through `cutoff` keeps: every earlier one
   // holds only LSNs at or below the cutoff (plus the slack a mutant allows).
@@ -117,8 +170,9 @@ module UnifiedCheckpoint {
   action step = {
     nondet through = 0.to(s.committed).oneOf()
     any {
-      all { s.pending.stage == 0, s' = { ...s, committed: s.committed + 1 } },
+      all { s.pending.stage == 0, s' = appended(s) },
       all { s.pending.stage == 0, s' = rolled(s) },
+      all { s.pending.stage == 0, s' = chunked(s) },
       all { s.pending.stage == 0, s' = { ...s, durable: s.committed } },
       all {
         s.pending.stage == 0,
@@ -126,7 +180,7 @@ module UnifiedCheckpoint {
         s' = { ...s, pending: { stage: 1, through: through, generation: s.manifest.pageIndex + 1, keep: 0 } },
       },
       all { s.pending.stage > 0, s' = advanced(s) },
-      s' = { ...s, committed: s.durable, pending: idle },
+      s' = crashed(s),
     }
   }
 
@@ -139,6 +193,16 @@ module UnifiedCheckpoint {
     s.manifest.checkpoint <= s.durable,
   }
 
+  // Every LSN lives in exactly one segment.
+  val LsnsInOneSegment = s.segments.indices().forall(i =>
+    i + 1 < length(s.segments) implies s.segments[i].first < s.segments[i + 1].first)
+
+  // Every frame of an LSN, Begin through End, lies in one segment: no LSN
+  // with a frame in the open segment also has one in a closed segment.
+  val ChunkFramesInOneSegment = s.placedLo <= s.placedHi implies s.closedHi < s.placedLo
+
+  val Safe = Recoverable and LsnsInOneSegment and ChunkFramesInOneSegment
+
   // Witness: a checkpoint past LSN 0 was published and the segments it
   // retired are gone.
   val witnessPublishedAndRetired = and {
@@ -149,27 +213,42 @@ module UnifiedCheckpoint {
   }
 }
 
-// Replays what the real store reported: each state is one public operation
-// (a strict or memory-only commit, a checkpoint through `through`, a power
-// loss and reopen, or a checkpoint stopped just before or just after its
-// manifest publication followed by a power loss and reopen) and what the
-// store showed after it: the last LSN, the WAL segments on the media, the
-// published checkpoint and the page index generation on the media.
+// Replays what the real store reported
+// (crates/worth-store/tests/suite/quint_traces/checkpoint.rs): each state is
+// one public operation (a strict, memory-only or 17 MiB strict chunked
+// commit, a checkpoint through `through`, a power loss and reopen, or a
+// checkpoint stopped just before or just after its manifest publication
+// followed by a power loss and reopen) and what the store showed after it:
+// the last LSN, the WAL segments on the media, the published checkpoint, the
+// page index generation on the media, and where the frames landed, walked
+// from the WAL frame headers: the lowest and highest LSN with a frame in the
+// open segment (`openLo`, `openHi`, both 0 when it holds none) and the
+// highest LSN with a frame in an earlier segment still on the media
+// (`closedHi`, 0 when none). A memory-only commit's frame may not have landed,
+// so its placement is not checked.
 module UnifiedCheckpointTrace {
-  import UnifiedCheckpoint(ORDER = ["seal", "index", "publish", "delete"], RETIRE_SLACK = 0).*
+  import UnifiedCheckpoint(ORDER = ["seal", "index", "publish", "delete"], RETIRE_SLACK = 0,
+    SPLIT_CHUNKS = false).*
 
   type Observation = {
     op: str, through: int, committed: int, segments: List[int], checkpoint: int, pageIndex: int,
+    openLo: int, openHi: int, closedHi: int,
   }
 
   // A commit made durable at once; it rolls first when the real WAL rolled
   // (the model's roll is an environment step the trace resolves).
   pure def strict(st: State, rolls: bool): State = {
-    val r = if (rolls) rolled(st) else st
-    { ...r, committed: r.committed + 1, durable: r.committed + 1 }
+    val r = appended(if (rolls) rolled(st) else st)
+    { ...r, durable: r.committed }
   }
 
-  pure def memory(st: State): State = { ...st, committed: st.committed + 1 }
+  pure def memory(st: State): State = appended(st)
+
+  // A strict chunked commit: the model's chunked record, made durable.
+  pure def wide(st: State): State = {
+    val r = chunked(st)
+    { ...r, durable: r.committed }
+  }
 
   pure def begun(st: State, through: int): State =
     { ...st, pending: { stage: 1, through: through, generation: st.manifest.pageIndex + 1, keep: 0 } }
@@ -179,8 +258,8 @@ module UnifiedCheckpointTrace {
   // A power loss, then recovery, which removes the segments the manifest
   // retired but a crash left on the media (`recover`'s stale removal).
   pure def reopened(st: State): State = {
-    val crashed = { ...st, committed: st.durable, pending: idle }
-    { ...crashed, segments: crashed.segments.select(seg => seg.index >= crashed.manifest.firstSegment) }
+    val down = crashed(st)
+    { ...down, segments: down.segments.select(seg => seg.index >= down.manifest.firstSegment) }
   }
 
   action start = s' = initial
@@ -192,6 +271,7 @@ module UnifiedCheckpointTrace {
       s' =
         if (o.op == "strict") strict(s, length(o.segments) > length(s.segments))
         else if (o.op == "memory") memory(s)
+        else if (o.op == "chunked") wide(s)
         else if (o.op == "checkpoint") staged(begun(s, o.through), length(ORDER))
         else if (o.op == "crashBeforePublish") reopened(staged(begun(s, o.through), 2))
         else if (o.op == "crashAfterPublish") reopened(staged(begun(s, o.through), 3))
@@ -204,6 +284,11 @@ module UnifiedCheckpointTrace {
     s.segments.foldl([], (found, seg) => found.append(seg.index)) == o.segments,
     s.manifest.checkpoint == o.checkpoint,
     s.manifest.pageIndex == o.pageIndex,
-    Recoverable,
+    o.op != "memory" implies and {
+      if (o.openLo == 0) s.placedHi < s.placedLo
+      else s.placedLo == o.openLo and s.placedHi == o.openHi,
+      o.closedHi == (if (length(s.segments) > 1) s.closedHi else 0),
+    },
+    Safe,
   }
 }

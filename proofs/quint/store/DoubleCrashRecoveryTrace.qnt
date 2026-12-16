@@ -17,7 +17,8 @@
 // "strict" commit is an append, a full sync, manifest publication and a receipt (a
 // `Durability::StrictFullSync` commit); a "memory" commit is an append only.
 // Modeled Rust paths: crates/worth-store/src/store.rs (Store::open,
-// Store::commit, Store::make_durable), crates/worth-store/src/recovery/mod.rs
+// Store::make_durable), crates/worth-store/src/store/admission.rs
+// (Store::commit), crates/worth-store/src/recovery/mod.rs
 // (reserve), crates/worth-store/src/manifest/reserve.rs (a clean image's
 // reservation on its first write), crates/worth-store/src/recovery/scan.rs,
 // crates/worth-store/src/wal/group_commit.rs,
@@ -71,6 +72,85 @@ module DoubleCrashRecoveryTrace {
     s.receipts.size() == o.receipts,
     if (o.op == "reopen" or o.op == "read") length(s.log) == o.lsn
     else s.log[length(s.log) - 1] == { epoch: o.epoch, lsn: o.lsn },
+    Safe,
+  }
+}
+
+// Replays `chunked_wal.itf.json`, which
+// crates/worth-store/tests/suite/quint_traces/chunked.rs records from
+// `worth_store::Store` on a crashing `RamDisk`: small strict and memory
+// commits, strict commits of a record wider than one frame (`Store::commit_owned`,
+// written as Begin, Continue and End chunks), power losses with recovery, and a
+// process that stops after the first chunks of a wide record landed.
+//
+// Assumptions & Code-Path Map
+//
+// System guarantee: the real store's stamps, receipt counts and recovered
+// record counts around chunked records are a run of `DoubleCrashRecovery` with
+// the production parameters, satisfying `Safe` (including `RecordsWhole` and
+// `DurableFloorKept`) in every replayed state, with no chunk in flight after
+// any public operation.
+// Assumptions: "chunked" is one chunked record made durable with a full sync,
+// publication and a receipt (crates/worth-store/src/store/admission.rs Store::commit_owned,
+// crates/worth-store/src/wal/group_commit.rs::write_round); "torn" is a power
+// loss and recovery, then a writer that stops once some chunks landed, then
+// recovery cutting the torn tail (crates/worth-store/src/recovery/mod.rs::reserve
+// at crates/worth-store/src/recovery/scan.rs::scan's whole-record ends).
+// Unmodeled Rust paths: chunk byte sizes, CRC32C and SHA-256 checks (Verus
+// `chunk_plan` kernel and crates/worth-store/tests/suite/chunked_wal), segment
+// rolls (UnifiedCheckpoint), crashes inside recovery.
+module ChunkedWalTrace {
+  import DoubleCrashRecovery(RESERVE = "durable", SETTLE_FIRST = true, DEFECT = "none").*
+    from "./DoubleCrashRecovery"
+
+  // `frames`: the whole frames on disk after a durable commit or a
+  // recovery, walked frame end by frame end; `0` after a memory-only commit.
+  type Observation = { op: str, epoch: int, lsn: int, receipts: int, frames: int }
+
+  // Frames of the trace's chunked record: a 17 MiB record is five chunk
+  // frames (`chunkCount` in SealedWalReceipt.lean, `RECORD` in
+  // crates/worth-store/tests/suite/formal_vectors/chunked.rs).
+  pure val TRACE_CHUNKS = 5
+
+  // A power loss and the whole recovery sequence.
+  pure def reopened(st: State): State = served(reserved(settled(crashed(st, st.synced))))
+
+  // The last record syncs, is published and gets its receipt.
+  pure def receipted(st: State): State = {
+    val written = synced(st)
+    minted(published(written), length(written.log) - 1)
+  }
+
+  pure def wide(st: State): State = ended(continued(begun(st)))
+
+  // Recovery, a writer stopped after its Begin and Continue chunks, recovery.
+  pure def stopped(st: State): State = {
+    val writer = reopened(st)
+    reopened(crashed(continued(begun(writer)), length(writer.log)))
+  }
+
+  action start = s' = reopened(initial)
+
+  action replay(o: Observation): bool =
+    if (o.op == "memory") s' = appended(s)
+    else if (o.op == "strict") s' = receipted(appended(s))
+    else if (o.op == "chunked") s' = receipted(wide(s))
+    else if (o.op == "torn") s' = stopped(s)
+    else all { o.op == "reopen", s' = reopened(s) }
+
+  def matches(o: Observation): bool = and {
+    s.epoch == o.epoch,
+    s.receipts.size() == o.receipts,
+    s.pending == 0,
+    if (o.op == "reopen" or o.op == "torn") length(s.log) == o.lsn
+    else s.log[length(s.log) - 1] == { epoch: o.epoch, lsn: o.lsn },
+    o.op == "chunked" implies s.chunked.contains(s.log[length(s.log) - 1]),
+    o.op == "torn" implies s.tornChunks >= 1,
+    // The log's wire end is exactly the frames on disk, and a recovery's
+    // scan stopped at the wire end of every record it kept.
+    o.op != "memory" implies wireEnd(s, length(s.log), TRACE_CHUNKS) == o.frames,
+    (o.op == "reopen" or o.op == "torn") implies
+      (s.scanKept == length(s.log) and wireEnd(s, s.scanKept, TRACE_CHUNKS) == o.frames),
     Safe,
   }
 }

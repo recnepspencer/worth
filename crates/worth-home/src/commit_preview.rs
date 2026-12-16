@@ -151,7 +151,7 @@ impl Home {
                 let root = apply(base, &self.shared.schema, &delta, position, sealed)?;
                 // The record the commit would log, refused as its log would
                 // refuse it, before the clock is judged, as the commit does.
-                super::publish::record(delta)?;
+                super::publish::record(delta, self.store().max_commit_bytes())?;
                 prepared.check_fresh(|| self.now(), fresh.lease_deadline)?;
                 Ok(Arc::new(root))
             }

@@ -11,7 +11,7 @@ use worth_id::{BranchId, CommitId, HomeId};
 use worth_relational::{DbRoot, Error, Pages, ReadView, Reader, Schema, MAIN};
 use worth_store::{
     BackupRequest, BlobCharges, ExportCursor, RecoveredRecord, ReplicaBinding, ReplicaPoint,
-    ReplicaStore, ReplicaTransfer, ReseedReason, StoreSource,
+    ReplicaResume, ReplicaStore, ReplicaTransfer, ReseedReason, StoreSource,
 };
 use worth_value::Timestamp;
 
@@ -46,7 +46,7 @@ impl Home {
             attempt: binding.channel,
             limits: ReplicaTransfer::limits(),
         };
-        ExportCursor::base(binding, request, |archive, request| {
+        ExportCursor::base_part(self.store(), binding, request, |archive, request| {
             self.export(
                 archive,
                 request,
@@ -69,7 +69,7 @@ impl Home {
         };
         let root = self.writer()?.root.clone();
         pass.recheck(&self.shared.admission)?;
-        covered.replica_extension(cursor, |r| {
+        covered.replica_extension_part(cursor, |r| {
             let logged = Reachability::logged(r.payload())?;
             // A historical tag may name a commit or page already pruned
             // from the checkpoint. Decode and integrity errors stay fatal.
@@ -218,12 +218,14 @@ impl Replica {
             incarnation: current.map(|p| p.root.incarnation.get()),
         })
     }
-    pub fn resume(&self) -> Result<Option<(ReplicaPoint, [u8; 32])>, Error> {
+    /// What the source resumes from: the prefix held of an offer sent in
+    /// parts, so it continues from the next part, else the durable point.
+    pub fn resume(&self) -> Result<Option<ReplicaResume>, Error> {
         let import = self.import.lock().map_err(|_| Error::Poisoned)?;
         if import.pending.is_some() || import.store.reseed().is_some() {
             return Err(worth_store::Error::ReplicaRole.into());
         }
-        Ok(import.store.point().map(|p| (p, import.store.token())))
+        Ok(import.store.resume()?)
     }
     pub fn retired(&self) -> Result<(), Error> {
         Ok(self
@@ -233,11 +235,14 @@ impl Replica {
             .store
             .retired()?)
     }
-    pub fn receive(&self, bytes: &[u8], token: [u8; 32]) -> Result<ReplicaPoint, Error> {
+    /// Receives one packet and returns the durable point: `None` until a
+    /// base installs. A part of an offer sent in parts stages; only its last
+    /// part moves the point.
+    pub fn receive(&self, bytes: &[u8], token: [u8; 32]) -> Result<Option<ReplicaPoint>, Error> {
         let mut import = self.import.lock().map_err(|_| Error::Poisoned)?;
         let pending = import.pending.is_some();
         let store = &mut import.store;
-        let candidate = if bytes.first() == Some(&1) {
+        let candidate = if matches!(bytes.first(), Some(1 | 3)) {
             store.install(bytes, token, |chain| {
                 backup::load_base(
                     chain.base(),
@@ -249,20 +254,19 @@ impl Replica {
                 )
                 .map(drop)
             })?;
-            if !pending
-                && self
-                    .published
-                    .read()
-                    .map_err(|_| Error::Poisoned)?
-                    .is_none()
-            {
-                Some(self.rebuild(
-                    store,
-                    store.point().ok_or(Error::Corrupt("uninstalled replica"))?,
-                    &[],
-                )?)
-            } else {
-                None
+            match store.point() {
+                Some(point)
+                    if !pending
+                        && self
+                            .published
+                            .read()
+                            .map_err(|_| Error::Poisoned)?
+                            .is_none() =>
+                {
+                    Some(self.rebuild(store, point, &[])?)
+                }
+                // A base part staged; the base is not installed yet.
+                _ => None,
             }
         } else {
             let published = self.published.read().map_err(|_| Error::Poisoned)?;
@@ -279,7 +283,7 @@ impl Replica {
                 clock,
             })
         };
-        let point = store.point().ok_or(worth_store::Error::ReplicaRole)?;
+        let point = store.point();
         if candidate.is_some() {
             import.pending = candidate;
         }

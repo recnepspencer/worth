@@ -1,20 +1,15 @@
 //! Rust ITF observations for the store models. Set `WORTH_BLESS_TRACES=1` only
 //! to record intended changes, then replay them through the models.
 
+mod checkpoint;
+mod chunked;
 mod pinned_pages;
 
-use std::sync::{Arc, Mutex};
-
-use worth_store::{
-    BlobId, BlobWriter, Durability, Error, LeaseId, Lsn, Media, MediaOp, RamDisk, RamMedia,
-    ReclaimLimits, Store,
-};
+use worth_store::{BlobId, BlobWriter, LeaseId, RamDisk, ReclaimLimits, Store};
 
 use crate::suite::blob_disk::sha256;
-use crate::suite::recovery_oracle::crash_config;
-use crate::{config, open_ram, Landing, ScriptedMedia};
+use crate::{config, open_ram};
 
-const CHECKPOINT_TRACE: &str = include_str!("../../../../proofs/quint/store/checkpoint.itf.json");
 const BLOB_TRACE: &str = include_str!("../../../../proofs/quint/store/blob_gc.itf.json");
 
 /// Bytes of one chunk; a chunk's content is its model id repeated.
@@ -68,154 +63,6 @@ pub(super) fn same_as_committed(name: &str, committed: &str, produced: &str) {
     assert_eq!(
         produced, committed,
         "{name} no longer matches production; replay it through the model and bless"
-    );
-}
-
-/// Where the next checkpoint's media stops: nowhere, at the manifest
-/// publication (nothing lands), or at the first retired segment's removal
-/// (the publication landed).
-#[derive(Clone, Copy, Eq, PartialEq)]
-enum Fault {
-    None,
-    BeforePublish,
-    AfterPublish,
-}
-
-/// Opens the store over media that stops where `fault` says.
-fn open_faulty(disk: &RamDisk, fault: &Arc<Mutex<Fault>>) -> (Store, u64) {
-    let armed = Arc::clone(fault);
-    let media = ScriptedMedia::new(RamMedia::new(disk)).with_hook(move |op, name, landing| {
-        let stop = match *armed.lock().unwrap() {
-            Fault::None => false,
-            Fault::BeforePublish => op == MediaOp::AtomicReplace && name == "manifest",
-            Fault::AfterPublish => op == MediaOp::Remove && name.starts_with("wal/"),
-        };
-        if stop && landing == Landing::Before {
-            Err(Error::Crashed)
-        } else {
-            Ok(())
-        }
-    });
-    let (store, recovery) = Store::open(media, crash_config()).expect("the store opens");
-    (store, recovery.report().checkpoint_lsn.get())
-}
-
-/// The indices of `dir`'s files named `<prefix><16 hex digits><suffix>`.
-fn listed(disk: &RamDisk, dir: &str, prefix: &str, suffix: &str) -> Vec<u64> {
-    let mut found: Vec<u64> = RamMedia::new(disk)
-        .list(dir)
-        .unwrap()
-        .iter()
-        .filter_map(|file| {
-            file.strip_prefix(prefix)?
-                .strip_suffix(suffix)
-                .map(str::to_owned)
-        })
-        .map(|hex| u64::from_str_radix(&hex, 16).expect("a hex index"))
-        .collect();
-    found.sort_unstable();
-    found
-}
-
-/// One checkpoint-trace step and the model's view after it.
-struct Checkpointing {
-    disk: RamDisk,
-    fault: Arc<Mutex<Fault>>,
-    store: Option<Store>,
-    /// The published checkpoint: the last receipt's, or the last recovery's.
-    checkpoint: u64,
-}
-
-impl Checkpointing {
-    fn store(&self) -> &Store {
-        self.store.as_ref().expect("an open store")
-    }
-
-    fn observe(&self, op: &str, through: u64) -> Vec<(&'static str, String)> {
-        let indexes = listed(&self.disk, "pages", "index-", "");
-        assert!(
-            indexes.len() <= 1,
-            "only the published page index remains: {indexes:?}"
-        );
-        vec![
-            ("op", format!("\"{op}\"")),
-            ("through", int(through)),
-            ("committed", int(self.store().last_lsn().get())),
-            ("segments", list(listed(&self.disk, "wal", "", ".wal"))),
-            ("checkpoint", int(self.checkpoint)),
-            ("pageIndex", int(indexes.first().copied().unwrap_or(0))),
-        ]
-    }
-
-    /// Power loss, then a plain reopen.
-    fn reopen(&mut self) {
-        *self.fault.lock().unwrap() = Fault::None;
-        drop(self.store.take());
-        self.disk.crash();
-        let (store, checkpoint) = open_faulty(&self.disk, &self.fault);
-        (self.store, self.checkpoint) = (Some(store), checkpoint);
-    }
-
-    fn step(&mut self, op: &str, through: u64) {
-        match op {
-            "strict" | "memory" => {
-                let tier = if op == "strict" {
-                    Durability::StrictFullSync
-                } else {
-                    Durability::MemoryOnly
-                };
-                let _ = self.store().commit(&[7; 1500], tier, ()).expect("commit");
-            }
-            "checkpoint" => {
-                let receipt = self
-                    .store()
-                    .checkpoint(&[], Lsn::new(through))
-                    .expect("checkpoint");
-                self.checkpoint = receipt.lsn.get();
-            }
-            "reopen" | "crashBeforePublish" | "crashAfterPublish" => {
-                if op != "reopen" {
-                    let fault = if op == "crashBeforePublish" {
-                        Fault::BeforePublish
-                    } else {
-                        Fault::AfterPublish
-                    };
-                    *self.fault.lock().unwrap() = fault;
-                    let refused = self.store().checkpoint(&[], Lsn::new(through));
-                    assert!(refused.is_err(), "{op} stops the checkpoint");
-                }
-                self.reopen();
-            }
-            other => panic!("unscripted {other}"),
-        }
-    }
-}
-
-#[test]
-fn checkpoint_trace_matches_the_committed_model_trace() {
-    let disk = RamDisk::new();
-    let fault = Arc::new(Mutex::new(Fault::None));
-    let (store, checkpoint) = open_faulty(&disk, &fault);
-    let mut run = Checkpointing {
-        disk,
-        fault,
-        store: Some(store),
-        checkpoint,
-    };
-    // Each step is `op` or `op:through`.
-    let script = "strict strict strict checkpoint:2 strict memory reopen strict strict \
-        crashBeforePublish:5 checkpoint:6 strict strict strict crashAfterPublish:8 strict";
-    let mut states = vec![run.observe("open", 0)];
-    for step in script.split_whitespace() {
-        let (op, through) = step.split_once(':').unwrap_or((step, "0"));
-        let through = through.parse().expect("an LSN");
-        run.step(op, through);
-        states.push(run.observe(op, through));
-    }
-    same_as_committed(
-        "checkpoint.itf.json",
-        CHECKPOINT_TRACE,
-        &itf("quint_traces", &states),
     );
 }
 

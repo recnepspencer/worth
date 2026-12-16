@@ -53,7 +53,10 @@ mod pages;
 mod recovery;
 mod replica;
 pub use enrollment::replica::{ReplicaBinding, ReplicaPoint};
-pub use replica::{ExportCursor, ReplicaStore, ReplicaTransfer, ReseedReason};
+pub use replica::{
+    ExportCursor, HeldParts, ReplicaResume, ReplicaStore, ReplicaTransfer, ReseedReason,
+    REPLICA_PART_BYTES,
+};
 mod store;
 mod wal;
 
@@ -75,7 +78,7 @@ pub use cluster::{
     AppendReply, AppendRequest, ClusterLeaderToken, ClusterSnapshot, ClusterStatus, ClusterStore,
     PreVote, PreVoteRequest, QuorumCommitted, ReadIndex, RequestVote, Vote,
 };
-pub use config::StoreConfig;
+pub use config::{StoreConfig, DEFAULT_MAX_COMMIT_BYTES, MAX_PROTOCOL_COMMIT_BYTES};
 pub use crc32c::crc32c;
 pub use durability::{AppendFailure, Commit, Durability, DurablyCommitted, Lsn, PendingCommit};
 pub use enrollment::{ArchiveEnd, ArchiveId, ArchiveState, ArchiveStatus, RangeReceipt};

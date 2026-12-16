@@ -1,6 +1,7 @@
 //! The verified decisions every storage path goes through: the page-slot
 //! generation fence, root pins, the reclamation plan validator, the ordered
-//! WAL segment chain, the bounded CLOCK hand and the WAL frame scan.
+//! WAL segment chain, the bounded CLOCK hand, the WAL frame scan and the
+//! chunked-record plan and reassembly.
 //!
 //! `python3 tools/verus/run_verus.py check crates/worth-store/src/kernel/mod.rs
 //! --crate-type lib` proves these exact bodies; `cargo` compiles them with the
@@ -16,6 +17,7 @@ use vstd::prelude::*;
 #[path = "../../../../tools/verus/verus_macros.rs"]
 mod verus_macros;
 
+mod chunk_reassembly;
 mod clock_probe;
 mod generation_guard;
 mod journal_chunks;
@@ -29,6 +31,10 @@ verus! {
     global size_of usize == 8;
 }
 
+pub(crate) use chunk_reassembly::{
+    chunk_plan, chunk_step, frame_role, ChunkFrame, ChunkPlan, ChunkStep, FrameRole, PendingChunks,
+    MAX_PROTOCOL_COMMIT_BYTES, WAL_CHUNK_SLICE_BYTES,
+};
 pub(crate) use clock_probe::{clock_probe, ClockEntry};
 pub(crate) use generation_guard::{
     can_admit_for_reuse, frame_lookup_matches, GuardIdentity, GuardRange, ReuseBarrier,

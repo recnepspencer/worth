@@ -1,5 +1,5 @@
 use super::{
-    Need, RecordPayload, Segment, TailBatch, UnflushedWalTail, WalLog, WalState, WalTip,
+    Need, Segment, TailBatch, UnflushedWalTail, ValidatedRecord, WalLog, WalState, WalTip,
     SEGMENT_HEADER_BYTES,
 };
 use crate::wal::frame::decode_segment_header;
@@ -36,7 +36,8 @@ impl WalState {
         }
     }
     // Indexed only after the actual leader round. A following seal may
-    // change the segment but never the offset of a settled frame.
+    // change the segment but never the offset of a settled frame. Each
+    // entry is one LSN's wire length: every frame of a chunked record.
     pub(super) fn index_batch(&mut self, batch: &TailBatch, rolls: &[Segment]) {
         let mut rolls = rolls.iter().peekable();
         let mut end = self.active_len;
@@ -124,11 +125,11 @@ impl WalLog {
     /// Only the replica receiver owns this log, so nothing else can take
     /// `lsn` between the check and the reservation. An imported payload keeps
     /// its source epoch and re-encodes to the source's exact frame.
-    pub(crate) fn import(&self, lsn: u64, payload: RecordPayload) -> Result<(), Error> {
+    pub(crate) fn import(&self, lsn: u64, record: ValidatedRecord<'_>) -> Result<(), Error> {
         if self.last_lsn().checked_add(1) != Some(lsn) {
             return Err(Error::ArchiveDiverged);
         }
-        let (reserved, _) = self.reserve(&[payload], Vec::new(), false)?;
+        let (reserved, _) = self.reserve(&mut [record], Vec::new(), false)?;
         self.drive(reserved, Need::Durable)
     }
 

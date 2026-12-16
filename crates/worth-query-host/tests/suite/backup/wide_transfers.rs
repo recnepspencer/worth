@@ -1,0 +1,175 @@
+//! A base and an extension each past one packet reach a follower through
+//! the source in ordered parts: a lost part is resent from the held
+//! prefix, and a follower that crashes mid-offer resumes from its durable
+//! point without the source ever packing either object twice.
+use crate::suite::fixture::{clock, entrant, grant, principal, Drawing, EDITOR, HOME};
+use worth_query_decl::{
+    worth_program, BlobField, BranchAuthorization, EntityRef, RebacPolicy, WorthAbilities,
+    WorthAction, WorthSchema,
+};
+use worth_query_host::{
+    Acted, CursorKey, EntityId, Home, HomeConfig, RamDisk, RamMedia, ReadReplica, ReplicaPoint,
+    ReplicaSite, Run,
+};
+
+pub const MIB: usize = 1 << 20;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, WorthAbilities)]
+#[worth(abilities = "sheets.operations")]
+#[repr(u8)]
+pub enum Operations {
+    Replicate = 1,
+}
+
+#[derive(WorthSchema)]
+#[worth(entity = "sheets.sheet")]
+pub struct Sheet {
+    pub number: u64,
+    #[worth(sensitive)]
+    pub drawing: Option<BlobField<Drawing>>,
+}
+
+#[derive(WorthAction)]
+#[worth(action = "sheets.draw", writes(Sheet))]
+pub struct Draw {}
+
+worth_program! {
+    pub struct Sheets;
+    name: "sheets",
+    entities: [Sheet],
+    actions: [Draw],
+    abilities: [Operations],
+    authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+}
+
+/// Bytes no codec shrinks: a part boundary falls where the size says.
+pub fn noise(len: usize, seed: u64) -> Vec<u8> {
+    let mut x = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1;
+    (0..len / 8)
+        .flat_map(|_| {
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            x.to_le_bytes()
+        })
+        .collect()
+}
+
+/// Commits one sheet whose drawing holds `bytes`, in a single commit.
+pub fn draw(home: &Home<Sheets>, who: EntityId, number: u64, bytes: &[u8]) -> EntityRef<Sheet> {
+    let session = home.session(who).unwrap();
+    let mut writer = session.blobs().writer().unwrap();
+    for chunk in bytes.chunks(MIB) {
+        writer.push(chunk).unwrap();
+    }
+    let ticket = writer.commit().unwrap();
+    session
+        .act::<Draw, _>(Run::Fresh, who, None, |w| {
+            let row = w.insert(Sheet {
+                number,
+                drawing: None,
+            })?;
+            w.attach_blob(row, Sheet::DRAWING, ticket)?;
+            Ok(row)
+        })
+        .and_then(Acted::executed)
+        .unwrap()
+        .0
+}
+
+pub fn config() -> HomeConfig {
+    HomeConfig::new(HOME, clock(), CursorKey::new([2; 32]))
+}
+
+#[test]
+fn a_base_and_an_extension_past_one_packet_reach_a_follower_in_parts() {
+    let (home, _) = Home::<Sheets>::open(RamMedia::new(&RamDisk::new()), config()).unwrap();
+    let editor = principal(&home, "editor", EDITOR);
+    let peer = entrant(&home, "peer");
+    let ability = Operations::Replicate.ability();
+    let site = ReplicaSite::new(
+        [3; 32],
+        [4; 32],
+        1,
+        ability,
+        [5; 32],
+        (b"source", b"follower"),
+    )
+    .unwrap();
+    grant(&home, ("replicate", peer), &[ability], site.target(HOME));
+    draw(&home, editor, 1, &noise(48 * MIB, 1));
+    let source = home.replica_source(site.clone()).unwrap();
+    let disk = RamDisk::new();
+    let follower = || {
+        Home::<Sheets>::builder(RamMedia::new(&disk), config())
+            .open_replica(site.clone())
+            .unwrap()
+    };
+    let next = |r: &ReadReplica<Sheets>| -> (ReplicaPoint, Vec<u8>) {
+        let (point, bytes) = source.next(peer, &r.resume().unwrap()).unwrap().unwrap();
+        assert!(bytes.len() <= ReadReplica::<Sheets>::MAX_TRANSFER);
+        (point, bytes)
+    };
+    let head = || home.session(editor).unwrap().pin().unwrap().commit();
+
+    let r = follower();
+    let (cut, first) = next(&r);
+    assert_eq!(r.receive(&first).unwrap(), None);
+    let (_, lost) = next(&r);
+    // The follower never saw the second part: it resumes holding one, and
+    // the source sends the same part again.
+    let (_, again) = next(&r);
+    assert_eq!(again, lost);
+    assert_eq!(r.receive(&again).unwrap(), None);
+    let mut parts = 2;
+    let installed = loop {
+        let (point, bytes) = next(&r);
+        assert_eq!(point, cut);
+        parts += 1;
+        if let Some(point) = r.receive(&bytes).unwrap() {
+            break point;
+        }
+    };
+    assert_eq!((installed, parts), (cut, 4));
+    r.apply().unwrap();
+    assert_eq!(r.status().unwrap().main_head, Some(head()));
+    assert!(source.next(peer, &r.resume().unwrap()).unwrap().is_none());
+
+    draw(&home, editor, 2, &noise(36 * MIB, 2));
+    // Commits under one packet land whole; the wide one stages its first
+    // part, which moves nothing durable.
+    let mut durable = cut;
+    let (end, first) = loop {
+        let (point, bytes) = next(&r);
+        let now = r.receive(&bytes).unwrap().unwrap();
+        if now == durable {
+            break (point, bytes);
+        }
+        assert_eq!(now, point);
+        r.apply().unwrap();
+        durable = now;
+    };
+    drop(r);
+    disk.crash();
+    // The reopened follower swept its staged part and resumes from its
+    // durable point; the source rewinds its outstanding offer to part zero.
+    let r = follower();
+    assert_eq!(r.status().unwrap().applied, Some(durable));
+    let mut parts = 0;
+    let received = loop {
+        let (point, bytes) = next(&r);
+        assert_eq!(point, end);
+        if parts == 0 {
+            assert_eq!(bytes, first);
+        }
+        parts += 1;
+        match r.receive(&bytes).unwrap() {
+            Some(point) if point == end => break point,
+            other => assert_eq!(other, Some(durable)),
+        }
+    };
+    assert_eq!((received, parts), (end, 3));
+    r.apply().unwrap();
+    assert_eq!(r.status().unwrap().main_head, Some(head()));
+    assert!(source.next(peer, &r.resume().unwrap()).unwrap().is_none());
+}

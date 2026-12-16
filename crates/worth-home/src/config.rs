@@ -21,6 +21,7 @@ pub struct HomeConfig {
     pub(crate) live_capacity: NonZeroUsize,
     pub(crate) effect_retry: Option<worth_relational::EffectRetry>,
     pub(crate) rollout: RolloutPosture,
+    max_commit_bytes: u64,
 }
 
 /// The default bound of each live subscription's queue: 64 entries.
@@ -38,6 +39,7 @@ impl HomeConfig {
             live_capacity: DEFAULT_LIVE_CAPACITY,
             effect_retry: None,
             rollout: RolloutPosture::Ratchet,
+            max_commit_bytes: worth_store::DEFAULT_MAX_COMMIT_BYTES,
         }
     }
 
@@ -77,6 +79,16 @@ impl HomeConfig {
         self
     }
 
+    /// The longest logical commit the home admits (default 256 MiB; from
+    /// 16 MiB up to 1 GiB): see [`StoreConfig::with_max_commit_bytes`].
+    /// Admission only: a lower ceiling never refuses a record already in the
+    /// log, whatever node wrote it.
+    #[must_use]
+    pub fn with_max_commit_bytes(mut self, bytes: u64) -> Self {
+        self.max_commit_bytes = bytes;
+        self
+    }
+
     /// Bind a versioned host program before recovery runs extractors.
     #[must_use]
     pub fn archive_program(mut self, name: &'static str, version: u16) -> Self {
@@ -98,7 +110,7 @@ impl HomeConfig {
     }
 
     pub(crate) fn store(&self) -> StoreConfig {
-        let config = StoreConfig::new(self.home);
+        let config = StoreConfig::new(self.home).with_max_commit_bytes(self.max_commit_bytes);
         match &self.cache {
             Some(pool) => config.with_cache_pool(pool.clone()),
             None => config,

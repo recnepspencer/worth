@@ -3,6 +3,7 @@ mod suite {
     mod bounded_resume;
     mod burst_reclaim;
     mod cold_reopen;
+    mod small_commit_parity;
     mod steady_commits;
     mod warm_page_hits;
 }

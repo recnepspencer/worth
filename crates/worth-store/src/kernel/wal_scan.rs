@@ -29,6 +29,16 @@ verus_items! {
     }
 }
 
+#[cfg(verus_keep_ghost)]
+verus! {
+    /// Where a frame whose header starts at `at` with a `payload`-byte body
+    /// ends: the step `frame_end` takes, and the one a chunked record's wire
+    /// length is summed from.
+    pub(crate) open spec fn spec_frame_end(at: int, payload: int) -> int {
+        at + FRAME_HEADER_BYTES as int + payload
+    }
+}
+
 verus_fn! {
     /// The little-endian `u32` at `at`.
     fn read_u32(bytes: &[u8], at: usize) -> (result: u32);
@@ -51,7 +61,7 @@ verus_fn! {
         match result {
             Some(end) => at + FRAME_HEADER_BYTES <= end
                 && end <= total
-                && end == at + FRAME_HEADER_BYTES + payload as int,
+                && end == spec_frame_end(at as int, payload as int),
             None => !(at <= total
                 && FRAME_HEADER_BYTES <= total - at
                 && payload as int <= MAX_FRAME_PAYLOAD

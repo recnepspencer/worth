@@ -147,7 +147,7 @@ fn empty_resume_supersedes_an_offer_during_wal_io() {
         Err(HostError::ReplicaRole)
     ));
     let replacement = follower();
-    assert_eq!(replacement.receive(&fresh.1).unwrap(), fresh.0);
+    assert_eq!(replacement.receive(&fresh.1).unwrap(), Some(fresh.0));
     replacement.apply().unwrap();
     let applied = replacement.resume().unwrap();
     assert!(source.next(principal, &applied).unwrap().is_none());

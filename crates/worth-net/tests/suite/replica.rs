@@ -1,6 +1,7 @@
 mod adversarial;
 mod bank_recovery;
 mod continuity;
+mod wide_transfers;
 use super::bank::*;
 use bank_program::{Bank, Operations};
 use std::time::Duration;
@@ -187,19 +188,19 @@ fn replica_durable_before_apply_survives_crash_without_writer_open() -> Test {
     let (cut, base) = source.next(w.reader, &[])?.ok_or("missing base")?;
     assert!(r.receive(base.split_at(base.len() - 1).0).is_err());
     assert_eq!(r.status()?.durable, None);
-    assert_eq!(r.receive(&base)?, cut);
+    assert_eq!(r.receive(&base)?, Some(cut));
     r.apply()?;
-    assert_eq!(r.receive(&base)?, cut);
+    assert_eq!(r.receive(&base)?, Some(cut));
     let old = r.status()?;
     w.balance(73)?;
     let (point, delta) = source
         .next(w.reader, &r.resume()?)?
         .ok_or("missing extension")?;
-    assert_eq!(r.receive(&delta)?, point);
+    assert_eq!(r.receive(&delta)?, Some(point));
     assert_eq!(r.status()?.durable, Some(point));
     assert_eq!(r.status()?.applied, Some(cut));
     assert!(r.resume().is_err());
-    assert_eq!(r.receive(&delta)?, point);
+    assert_eq!(r.receive(&delta)?, Some(point));
     let sample = |op: &str, r: &ReadReplica<Bank>| -> Test<String> {
         let s = r.status()?;
         let ack = s.durable.ok_or("missing ack")?.lsn() - cut.lsn();
@@ -219,7 +220,7 @@ fn replica_durable_before_apply_survives_crash_without_writer_open() -> Test {
     let r = open_replica(&w, &disk, &site)?;
     assert_eq!(r.status()?.incarnation, old.incarnation);
     assert_eq!(r.status()?.applied, Some(point));
-    assert_eq!(r.receive(&delta)?, point);
+    assert_eq!(r.receive(&delta)?, Some(point));
     assert_eq!(
         r.status()?.main_head,
         Some(w.home.session(w.author)?.pin()?.commit())

@@ -85,3 +85,8 @@ result_unit_err = "deny"
 dbg_macro = "deny"
 print_stdout = "deny"
 print_stderr = "deny"
+
+# SHA-256 runs over every record past one WAL frame; unoptimized it
+# dominates debug-profile tests of chunked commits.
+[profile.dev.package.sha2]
+opt-level = 3

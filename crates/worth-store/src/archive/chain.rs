@@ -1,10 +1,9 @@
 use super::format::{check, size};
 use super::range::namespace;
-use super::{hex, BackupArchive, Digest, RecoveryLimits, VerifiedCheckpoint};
+use super::{hex, BackupArchive, Digest, RecoveryLimits, Scratch, VerifiedCheckpoint};
 use crate::little_endian::LeReader;
 use crate::{
-    ArchiveId, BackupId, BlobCharges, Error, RamDisk, RamMedia, RangeReceipt, RecoveredRecord,
-    Store, StoreConfig,
+    ArchiveId, BackupId, BlobCharges, Error, RangeReceipt, RecoveredRecord, Store, StoreConfig,
 };
 use worth_id::{usize_to_u64, HomeId};
 
@@ -134,7 +133,7 @@ impl VerifiedChain {
             let length = size(input.u64()?)?;
             let bytes = input.take(length)?;
             point.inclusive = point.inclusive.checked_add(1).ok_or(Error::Exhausted)?;
-            let record: RecoveredRecord = crate::wal::strict_frame(
+            let record: RecoveredRecord = crate::wal::strict_record(
                 bytes,
                 point.inclusive,
                 point.epoch.unwrap_or(base.cut.epoch),
@@ -164,7 +163,17 @@ impl BackupArchive {
         id: BackupId,
         limits: RecoveryLimits,
     ) -> Result<VerifiedChain, Error> {
-        self.start_chain(id, None, limits)
+        self.start_chain(id, None, limits, Scratch::Ram)
+    }
+
+    /// [`Self::verify_base`] with the verified blob store in `scratch`.
+    pub(crate) fn verify_base_in(
+        &self,
+        id: BackupId,
+        limits: RecoveryLimits,
+        scratch: Scratch<'_>,
+    ) -> Result<VerifiedChain, Error> {
+        self.start_chain(id, None, limits, scratch)
     }
 
     pub(super) fn start_chain(
@@ -172,10 +181,11 @@ impl BackupArchive {
         id: BackupId,
         archive: Option<ArchiveId>,
         limits: RecoveryLimits,
+        scratch: Scratch<'_>,
     ) -> Result<VerifiedChain, Error> {
         let bytes = self.descriptor(id.attempt)?;
         let home = super::Header::decode(&bytes)?.cut.home;
-        let (scratch, _) = Store::open(RamMedia::new(&RamDisk::new()), StoreConfig::new(home))?;
+        let (scratch, _) = Store::open_shared(scratch.media(), StoreConfig::new(home))?;
         let base = self.check_base(id, &bytes, limits, Some(scratch.blobs()))?;
         let receipt = base.receipt();
         let point = RecoveryPoint {
@@ -210,7 +220,7 @@ impl BackupArchive {
         tip: RangeReceipt,
         limits: RecoveryLimits,
     ) -> Result<VerifiedChain, Error> {
-        let mut chain = self.start_chain(tip.base, Some(tip.archive), limits)?;
+        let mut chain = self.start_chain(tip.base, Some(tip.archive), limits, Scratch::Ram)?;
         self.check_chain(tip, &mut chain, &mut None)?;
         Ok(chain)
     }

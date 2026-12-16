@@ -14,7 +14,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use worth_id::{usize_to_u64, HomeId};
 
 use crate::media::{sync_full, Health};
-use crate::wal::frame::{encode_frame, RecordPayload, SEGMENT_HEADER_BYTES};
+use crate::wal::frame::{ValidatedRecord, CHUNK_SCRATCH_BYTES, SEGMENT_HEADER_BYTES};
 use crate::wal::policy::WalGroupCommitPolicy;
 use crate::wal::segments::{create_segment, Segment};
 use crate::wal::tail::{TailBatch, UnflushedWalTail};
@@ -140,12 +140,13 @@ impl WalLog {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
-    /// Assigns the next contiguous LSNs to `records` in the unflushed tail.
-    /// The one place a frame enters the log. The flag reports a tail over its
-    /// byte budget, which the caller must drive to at least `Written`.
+    /// Assigns the next contiguous LSNs to `records` in the unflushed tail,
+    /// moving each out. The one place a record enters the log. The flag
+    /// reports a tail over its byte budget, which the caller must drive to
+    /// at least `Written`.
     pub(crate) fn reserve(
         &self,
-        records: &[RecordPayload<'_>],
+        records: &mut [ValidatedRecord<'_>],
         blobs: Vec<crate::PinnedBlobs>,
         maintenance: bool,
     ) -> Result<(u64, bool), Error> {
@@ -163,8 +164,8 @@ impl WalLog {
             .ok_or(Error::Exhausted)?;
         let bytes = records
             .iter()
-            .map(|record| usize_to_u64(record.frame_len()))
-            .sum();
+            .map(|record| usize_to_u64(record.wire_len()))
+            .fold(0, u64::saturating_add);
         let usage = StorageUsage {
             wal_tail: usize_to_u64(state.tail.len_bytes()),
             ..StorageUsage::default()
@@ -173,10 +174,8 @@ impl WalLog {
         if let Some(hold) = &mut state.hold {
             hold.reserve(first, records, self.segment_bytes, blobs, maintenance)?;
         }
-        for (lsn, &payload) in (first..next).zip(records) {
-            state
-                .tail
-                .push(lsn, |out| encode_frame(out, lsn, self.epoch, payload));
+        for (lsn, record) in (first..next).zip(records) {
+            state.tail.push(lsn, self.epoch, record.take());
         }
         state.next_lsn = next;
         Ok((next - 1, spill))
@@ -250,7 +249,9 @@ impl WalLog {
         state.active_len = round.active_len;
     }
 
-    /// Writes one cohort, rolling segments at the size limit, then syncs.
+    /// Writes one cohort, rolling segments at the size limit, then syncs. A
+    /// chunked record's whole wire length decides its roll, so all its
+    /// frames land in one segment (a fresh one may hold a larger record).
     fn write_round(
         &self,
         batch: &TailBatch,
@@ -263,12 +264,10 @@ impl WalLog {
         let mut rolled_through = None;
         let header_len = usize_to_u64(SEGMENT_HEADER_BYTES);
         for &(lsn, frame) in &batch.frames {
-            let pending = usize_to_u64(run_end - run_start);
+            let held = len.saturating_add(usize_to_u64(run_end - run_start));
             // Roll once the open segment holds frames (written, or pending in
             // this round) and the next frame would overflow it.
-            if len + pending > header_len
-                && len + pending + usize_to_u64(frame) > self.segment_bytes
-            {
+            if held > header_len && held.saturating_add(usize_to_u64(frame)) > self.segment_bytes {
                 self.media
                     .append(&active.name(), batch.run(run_start..run_end)?)?;
                 sync_full(self.media.as_ref(), &active.name())?;
@@ -281,12 +280,19 @@ impl WalLog {
                 new_segments.push(active);
                 (len, run_start) = (header_len, run_end);
             }
-            run_end += frame;
+            run_end = run_end.checked_add(frame).ok_or(Error::Exhausted)?;
         }
-        if run_end > run_start {
+        if let Some(record) = &batch.chunked {
+            let mut scratch = Vec::with_capacity(CHUNK_SCRATCH_BYTES);
+            for index in 0..record.chunks() {
+                record.encode_chunk(index, &mut scratch)?;
+                self.media.append(&active.name(), &scratch)?;
+            }
+            len = len.saturating_add(usize_to_u64(record.wire_len()));
+        } else if run_end > run_start {
             self.media
                 .append(&active.name(), batch.run(run_start..run_end)?)?;
-            len += usize_to_u64(run_end - run_start);
+            len = len.saturating_add(usize_to_u64(run_end - run_start));
         }
         let synced = match need {
             Need::Written => None,
