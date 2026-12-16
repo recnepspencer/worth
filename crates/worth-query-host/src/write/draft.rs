@@ -274,7 +274,20 @@ impl<P, A> EditStage<'_, P, A> {
             None
         };
         check_written(&core.program, layout, (after.0, written), &mut |field| {
-            disclosed(tx, field)
+            if !disclosed(tx, field)? {
+                return Ok(None);
+            }
+            let unread = match (after.0.get(field), entity) {
+                (Some(None), Some(entity)) => {
+                    let slot = layout.slot(field)?;
+                    slot.value(&tx.get(entity, slot.aspect)?.unwrap_or_default())?
+                }
+                (stored, _) => stored.cloned().flatten(),
+            };
+            Ok(Some(match unread {
+                Some(Value::Text(source)) => Some(source),
+                _ => None,
+            }))
         })?;
         Ok(Prepared {
             written,
@@ -320,80 +333,5 @@ impl<P, A> EditStage<'_, P, A> {
         self.log.formulas.extend(named.map(|field| (entity, field)));
         self.log.wrote.insert((layout.name, written.slot()));
         Ok(())
-    }
-
-    pub(super) fn parent_of(
-        &mut self,
-        layout: &EntityLayout,
-        entity: EntityId,
-    ) -> Result<Option<EntityId>, Error> {
-        let Some(owner) = layout.owner else {
-            return Ok(None);
-        };
-        Ok(match self.tx.get(entity, owner.aspect)?.as_deref() {
-            Some([Value::Entity(parent)]) => Some(*parent),
-            _ => None,
-        })
-    }
-
-    /// Writes one slot of `entity`, keeping the others as stored.
-    pub(super) fn set_slot(
-        &mut self,
-        layout: &EntityLayout,
-        (entity, field): (EntityId, usize),
-        value: Option<Value>,
-    ) -> Result<(), Error> {
-        self.visible(entity)?;
-        self.write_slot(layout, (entity, field), value, Written::One(field))
-    }
-
-    pub(super) fn write_slot(
-        &mut self,
-        layout: &EntityLayout,
-        (entity, field): (EntityId, usize),
-        value: Option<Value>,
-        written: Written,
-    ) -> Result<(), Error> {
-        let (before, cold) = self.stored_slots(layout, entity)?;
-        let mut after = before.clone();
-        let Some(slot) = after.get_mut(field) else {
-            return Err(Error::unsupported(
-                layout.name,
-                "a row has one slot per declared field",
-            ));
-        };
-        *slot = value;
-        let parent = self.parent_of(layout, entity)?;
-        self.store(
-            (layout, entity),
-            ((&before, parent), &cold),
-            (&after, parent),
-            written,
-        )
-    }
-
-    /// The stored slots of `entity`, and the fields left unread: a spilled
-    /// one not in memory is `None`, so no write beside it reads its blob,
-    /// refused or not. A formula field is read: its sources are.
-    pub(super) fn stored_slots(
-        &mut self,
-        layout: &EntityLayout,
-        entity: EntityId,
-    ) -> Result<(Vec<Option<Value>>, Vec<usize>), Error> {
-        let (tx, mut cold) = (&mut self.tx, Vec::new());
-        let mut slots = layout.slots(|aspect| {
-            let formula = layout.field_of(aspect).and_then(|f| layout.fields.get(f));
-            if formula.is_none_or(|field| field.formula().is_none()) && tx.cold(entity, aspect)? {
-                cold.extend(layout.field_of(aspect));
-                return Ok(None);
-            }
-            Ok(tx.get(entity, aspect)?)
-        })?;
-        for &index in &cold {
-            if let Some(slot) = slots.get_mut(index) {
-                *slot = None;
-            }
-        }
-        Ok((slots, cold))
     }
 }

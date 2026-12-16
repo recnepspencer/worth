@@ -9,7 +9,23 @@ use worth_value::Value;
 
 use super::fields::FieldWrites;
 use crate::rows::{aspect_key, require, StoredCell};
+use crate::schema::{AspectMerge, Schema};
 use crate::Error;
+
+/// `fields` as `aspect` stores them: an additive set's members in the one
+/// order every writer and every merge keeps ([`StoredCell::into_set`]), so a
+/// write of the set a merge left is no change.
+pub(super) fn stored_cell(
+    schema: &Schema,
+    aspect: SchemaAspectId,
+    fields: Vec<Value>,
+) -> Result<StoredCell, Error> {
+    let cell = StoredCell::from_values(fields)?;
+    match schema.aspect(aspect).map(|decl| decl.merge()) {
+        Ok(AspectMerge::AdditiveSet) => cell.into_set(),
+        _ => Ok(cell),
+    }
+}
 
 impl FieldWrites<'_> {
     /// Whether reading `aspect` of `entity` would read a spilled field's
@@ -26,7 +42,7 @@ impl FieldWrites<'_> {
         aspect: SchemaAspectId,
         fields: Vec<Value>,
     ) -> Result<bool, Error> {
-        let candidate = StoredCell::from_values(fields)?;
+        let candidate = stored_cell(&self.tx.schema, aspect, fields)?;
         Ok(self.stored(entity, aspect)? == Some(candidate))
     }
 

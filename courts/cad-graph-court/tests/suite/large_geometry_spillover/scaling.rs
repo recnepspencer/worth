@@ -1,11 +1,13 @@
 //! A small read and a small commit cost the same beside ten parts with
 //! 256 KiB meshes kept outside their rows as beside a hundred, after one,
-//! ten or a hundred checkpoints and a cold reopen. Both homes hold a
-//! hundred parts, the rest with 64 B meshes in their rows, so only the
-//! spilled bytes differ: a cold read's path down the rows grows with their
-//! number however small they are. Every blob chunk is corrupted before
-//! any of it, so a read or a commit that opened one, an object record
-//! included, would fail rather than cost more.
+//! ten or a hundred checkpoints and a cold reopen, when both homes hold a
+//! hundred parts. Beside a tenth of the rows, ten parts all spilled, the
+//! warm commits still cost the same; a cold read's path down the rows
+//! grows with their number however small they are, and that growth is
+//! printed and checked to be the rows' alone. The first commit after the
+//! reopen is measured apart from the warm ones. Every blob chunk is
+//! corrupted before any of it, so a read or a commit that opened one, an
+//! object record included, would fail rather than cost more.
 
 use std::path::PathBuf;
 
@@ -88,20 +90,25 @@ fn measure<T>(home: &Home<Parts>, work: impl FnOnce() -> T) -> Cost {
 /// meshes, and one small quote, measured cold behind each of [`BEHIND`]
 /// checkpoints: a 64 B view of the quote, a [`RUN`] of 64 B renames of
 /// it, and one of a part beside its spilled mesh.
-pub(super) fn small_costs(disk: &Disk, spilled: usize, mesh: usize) -> Vec<[Cost; 3]> {
+pub(super) fn small_costs(
+    disk: &Disk,
+    parts: usize,
+    spilled: usize,
+    mesh: usize,
+) -> Vec<[Cost; 4]> {
     let home = disk.open(true);
     let engineer = principal(&home, "engineer", ENGINEER);
     let session = home.session(engineer).unwrap();
     let name = |i: usize| text::<64>(&format!("{i:064}"));
     let len = |at: usize| {
-        if at.is_multiple_of(PARTS / spilled) {
+        if at.is_multiple_of(parts / spilled) {
             mesh
         } else {
             INLINE
         }
     };
-    let mut meshed: Vec<EntityRef<AssemblyPart>> = Vec::with_capacity(PARTS);
-    for batch in (0..PARTS)
+    let mut meshed: Vec<EntityRef<AssemblyPart>> = Vec::with_capacity(parts);
+    for batch in (0..parts)
         .collect::<Vec<_>>()
         .chunks((PER_COMMIT / mesh).max(1))
     {
@@ -150,52 +157,106 @@ pub(super) fn small_costs(disk: &Disk, spilled: usize, mesh: usize) -> Vec<[Cost
         let read = measure(&home, || {
             assert_eq!(pin.view(quote).unwrap().name, name(taken - 1))
         });
-        let renamed = |i: usize| name(RUN * (1 + behind) + i);
+        let renamed = |i: usize| name((RUN + 1) * (1 + behind) + i);
+        let cold = measure(&home, || {
+            edit(&session, |d| d.set(quote, Quote::NAME, renamed(RUN))).unwrap();
+        });
         let commit = measure(&home, || {
             for i in 0..RUN {
                 edit(&session, |d| d.set(quote, Quote::NAME, renamed(i))).unwrap();
             }
         });
-        let part = meshed[PARTS / 2];
+        let part = meshed[parts / 2];
         let beside = measure(&home, || {
             for i in 0..RUN {
                 edit(&session, |d| d.set(part, AssemblyPart::NAME, renamed(i))).unwrap();
             }
         });
-        costs.push([read, commit, beside]);
+        println!("{parts} parts, {spilled} spilled, behind {behind}: view {read:?}, cold commit {cold:?}, warm commits {commit:?}, beside {beside:?}");
+        costs.push([read, cold, commit, beside]);
     }
     costs
 }
 
-/// Whether `wide` is within 1.1 times `narrow`.
-fn within(wide: u64, narrow: u64) -> bool {
-    wide * 10 <= narrow * 11
+/// Whether `wide` is within 1.1 times `narrow`, and `slack` more.
+fn within(wide: u64, narrow: u64, slack: u64) -> bool {
+    wide * 10 <= narrow * 11 + slack * 10
 }
 
-/// `wide` against `narrow`: within 1.1x on every axis, and never past
-/// what the rows alone could move.
-pub(super) fn assert_alike(narrow: &[[Cost; 3]], wide: &[[Cost; 3]]) {
-    let steps = ["view", "commits", "commits beside a mesh"];
-    for (behind, (narrow, wide)) in BEHIND.iter().zip(narrow.iter().zip(wide)) {
-        for (step, (narrow, wide)) in steps.iter().zip(narrow.iter().zip(wide)) {
-            let seen = format!("{step} behind {behind}: {narrow:?} vs {wide:?}");
-            assert!(
-                within(wide.allocated.count, narrow.allocated.count),
-                "{seen}"
-            );
-            assert!(
-                within(wide.allocated.bytes, narrow.allocated.bytes),
-                "{seen}"
-            );
-            assert!(within(wide.ops, narrow.ops), "{seen}");
-            assert!(wide.read_bytes < ROWS_ALONE, "{seen}");
+/// What one page read past another costs: where a commit's rows and its
+/// place in the commit graph land depends on ids, and so whether a leaf
+/// was already read; a release build shows it on warm commits too.
+const PAGE: Cost = Cost {
+    allocated: Allocated {
+        count: 32,
+        bytes: 8 << 10,
+    },
+    ops: 1,
+    read_bytes: 4 << 10,
+};
+
+/// `wide` within 1.1 times `narrow`, and `slack` more, on every axis.
+fn alike(seen: &str, narrow: &Cost, wide: &Cost, slack: &Cost) {
+    let (allocated, slacked) = (&wide.allocated, &slack.allocated);
+    let narrowed = &narrow.allocated;
+    assert!(
+        within(allocated.count, narrowed.count, slacked.count),
+        "{seen}"
+    );
+    assert!(
+        within(allocated.bytes, narrowed.bytes, slacked.bytes),
+        "{seen}"
+    );
+    assert!(within(wide.ops, narrow.ops, slack.ops), "{seen}");
+    assert!(
+        within(wide.read_bytes, narrow.read_bytes, slack.read_bytes),
+        "{seen}"
+    );
+    assert!(wide.read_bytes < ROWS_ALONE, "{seen}");
+}
+
+const STEPS: [&str; 4] = [
+    "view",
+    "cold commit",
+    "warm commits",
+    "commits beside a mesh",
+];
+
+/// The 10x home `wide` against `fixed`, as many rows with a tenth of the
+/// spilled meshes, and against `narrow`, a tenth of the rows, every one
+/// spilled. Beside as many rows, ten times the meshes cost within 1.1x on
+/// every axis, and one page more at most by placement. Beside a tenth of
+/// the rows, warm commits still cost within 1.1x and a page; a cold
+/// read's path down the rows' P-trees grows with their number (Spec 526's
+/// 1.1x holds with the rows fixed), so `wide` is checked to cost what
+/// `fixed` costs there, never less than `narrow` by more than a page,
+/// and the growth is printed for the record.
+pub(super) fn assert_scaling(narrow: &[[Cost; 4]], fixed: &[[Cost; 4]], wide: &[[Cost; 4]]) {
+    for (at, behind) in BEHIND.iter().enumerate() {
+        for (step, name) in STEPS.iter().enumerate() {
+            let (narrow, fixed, wide) = (&narrow[at][step], &fixed[at][step], &wide[at][step]);
+            let seen = format!("{name} behind {behind}: {narrow:?} / {fixed:?} / {wide:?}");
+            alike(&seen, fixed, wide, &PAGE);
+            if step == 2 {
+                alike(&seen, narrow, wide, &PAGE);
+            } else {
+                assert!(wide.ops + PAGE.ops >= narrow.ops, "{seen}");
+                let ratio = |wide: u64, narrow: u64| wide * 100 / narrow.max(1);
+                println!(
+                    "{name} behind {behind}: 10x rows cost {}% of the allocations, {}% of the media operations",
+                    ratio(wide.allocated.count, narrow.allocated.count),
+                    ratio(wide.ops, narrow.ops),
+                );
+            }
         }
     }
 }
 
 #[test]
-fn a_small_read_and_commit_cost_alike_beside_ten_or_a_hundred_spilled_meshes() {
-    let narrow = small_costs(&Disk::Ram(RamDisk::new()), 10, MESH);
-    let wide = small_costs(&Disk::Ram(RamDisk::new()), 100, MESH);
-    assert_alike(&narrow, &wide);
+fn small_reads_and_commits_grow_with_the_rows_and_never_with_spilled_meshes() {
+    let ram = || Disk::Ram(RamDisk::new());
+    let narrow = small_costs(&ram(), PARTS / 10, PARTS / 10, MESH);
+    let fixed = small_costs(&ram(), PARTS, PARTS / 10, MESH);
+    let wide = small_costs(&ram(), PARTS, PARTS, MESH);
+    assert_scaling(&narrow, &fixed, &wide);
 }

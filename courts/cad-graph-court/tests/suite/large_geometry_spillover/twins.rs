@@ -1,5 +1,5 @@
 //! S8 non-interference across the spill threshold. Twin homes differ only
-//! in a quote's sensitive cost: 64 B kept in its row, or 25.8 MB kept
+//! in a quote's sensitive cost: 64 B kept in its row, or 25.8 MiB kept
 //! outside it, with every blob chunk of the long one then corrupted. A
 //! reader refused the cost runs view, stamp, query, live, why_changed and
 //! a merge preview whose two sides tie on the cost at equal stamps, and

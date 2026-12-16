@@ -44,6 +44,7 @@ mod suite {
     mod capability_probes;
     mod causal_inspection;
     mod changed_row_rules;
+    mod cold_formula_sibling_writes;
     mod commit_accounts;
     mod config_refusals;
     mod crash_recovery;
@@ -137,6 +138,7 @@ mod suite {
     mod spatial_and_each_indexes;
     mod speculative_branches_at_close;
     mod spilled_effect_payloads;
+    mod spilled_set_members;
     mod spilled_sibling_writes;
     mod spine_projections;
     mod standing_races;

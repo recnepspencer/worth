@@ -15,7 +15,7 @@ use super::program::{
     wrap_cut_solid, AssemblyPart, PartNote, PartSheet, Quote, SweepSolver, WrapCutSolver, ENGINEER,
     MIB,
 };
-use super::scaling::{assert_alike, small_costs, Disk};
+use super::scaling::{assert_scaling, small_costs, Disk};
 
 /// A spilled mesh at release scale: ten make 200 MiB, a hundred 2 GiB.
 const LARGE_MESH: usize = 20 * MIB;
@@ -35,13 +35,18 @@ const FORKED: HomeId = HomeId::from_bytes([0xCF; 16]);
 #[test]
 #[ignore = "release gate: 2 GiB of spilled meshes behind 100 checkpoints"]
 fn two_gibibytes_of_spilled_meshes_cost_a_small_read_or_commit_nothing() {
-    let (one, ten) = (scratch("lgs-cost-1x"), scratch("lgs-cost-10x"));
-    let narrow = small_costs(&Disk::Dir(one.clone()), 10, LARGE_MESH);
-    let wide = small_costs(&Disk::Dir(ten.clone()), 100, LARGE_MESH);
-    for dir in [one, ten] {
+    let (rows, one, ten) = (
+        scratch("lgs-cost-1x-rows"),
+        scratch("lgs-cost-1x"),
+        scratch("lgs-cost-10x"),
+    );
+    let narrow = small_costs(&Disk::Dir(rows.clone()), 10, 10, LARGE_MESH);
+    let fixed = small_costs(&Disk::Dir(one.clone()), 100, 10, LARGE_MESH);
+    let wide = small_costs(&Disk::Dir(ten.clone()), 100, 100, LARGE_MESH);
+    for dir in [rows, one, ten] {
         let _ = std::fs::remove_dir_all(dir);
     }
-    assert_alike(&narrow, &wide);
+    assert_scaling(&narrow, &fixed, &wide);
 }
 
 /// This process's peak resident set, as the operating system reports it.

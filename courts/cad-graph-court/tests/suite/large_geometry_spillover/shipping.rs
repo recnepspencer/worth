@@ -1,8 +1,14 @@
 //! What a CAD home ships of its derived solids: a backup inspected offline
 //! and restored apart, a continuous archive whose chain verifies and
 //! restores its tip, and a replica fed a base and tail past 45 MiB in
-//! parts. Every copy holds the solids bit for bit.
+//! parts. Every copy the public surface can read holds the solids bit for
+//! bit. A follower is read only through an authorized replica read, which
+//! serves a row's declared fields and never a producer's output, and its
+//! disk opens as nothing but a follower; so after each sync the follower
+//! itself answers both features at the synced revision, the revision whose
+//! commit carried both solids, which it could not apply without them.
 
+use std::time::Duration;
 use worth_query_decl::EntityRef;
 use worth_query_host::{
     Ability, ArchivePlan, BackupArchive, BackupId, BackupRequest, CommitId, EntityId, Error, Grant,
@@ -140,6 +146,47 @@ fn follower(site: &ReplicaSite) -> ReadReplica<Parts> {
     .unwrap()
 }
 
+/// Reads both features as `who` through `replica` over a route `peer`
+/// holds: each request is answered by the follower, never the source.
+fn read_through(
+    home: &Home<Parts>,
+    (site, peer, who): (&ReplicaSite, EntityId, EntityId),
+    replica: &ReadReplica<Parts>,
+    solids: &Solids,
+) {
+    let source = home.replica_source(site.clone()).unwrap();
+    let released = source.released_rows();
+    let (client, server) = (replica.challenge().unwrap(), site.challenge().unwrap());
+    let connection = ReplicaSite::connection(source.channel(), client, server);
+    replica.connected(client, server).unwrap();
+    let (wake, wait) = std::sync::mpsc::channel();
+    let route = source
+        .connect(peer, connection, move || wake.send(()).unwrap_or_default())
+        .unwrap();
+    route
+        .acknowledge(&source, &replica.resume().unwrap(), None)
+        .unwrap();
+    let session = home.session(who).unwrap();
+    let answer = || {
+        wait.recv_timeout(Duration::from_secs(5)).unwrap();
+        let request = route.take_request().unwrap().unwrap();
+        route.answer(&replica.respond(&request).unwrap()).unwrap();
+    };
+    std::thread::scope(|scope| {
+        let read = scope.spawn(|| session.replicated_row(solids.sweep));
+        answer();
+        assert_eq!(read.join().unwrap().unwrap().revision, solids.revision);
+        let read = scope.spawn(|| session.replicated_row(solids.cut));
+        answer();
+        assert_eq!(read.join().unwrap().unwrap().revision, solids.revision);
+    });
+    assert_eq!(
+        source.released_rows(),
+        released + 2,
+        "the follower answered"
+    );
+}
+
 /// Feeds `replica` every part the source holds for it; answers the
 /// transfers sent and their bytes.
 fn replicate(
@@ -201,12 +248,15 @@ fn an_archive_and_a_replica_carry_a_base_and_a_tail_of_solids_in_parts() {
     let (parts, sent) = replicate(&home, (&site, peer), &replica, &mut archive);
     assert!(parts > 1, "the base reaches the follower in parts");
     assert_eq!(replica.status().unwrap().main_head, Some(head(&home, who)));
+    read_through(&home, (&site, peer, who), &replica, &solids);
     // The tail: both parts revised in one commit, past one transfer.
     solids.revise(&home, who);
     let (more, tail) = replicate(&home, (&site, peer), &replica, &mut archive);
     assert!(more > 1, "the tail reaches the follower in parts");
-    assert!(sent > 44 * MIB && tail > 44 * MIB, "{sent} + {tail}");
+    println!("replica base: {parts} transfers, {sent} B; tail: {more} transfers, {tail} B");
+    assert!(sent > 45 * MIB && tail > 45 * MIB, "{sent} + {tail}");
     assert_eq!(replica.status().unwrap().main_head, Some(head(&home, who)));
+    read_through(&home, (&site, peer, who), &replica, &solids);
 
     let tip = ship(&home, &mut archive).expect("the archive holds the tip");
     let limits = RecoveryLimits::default();

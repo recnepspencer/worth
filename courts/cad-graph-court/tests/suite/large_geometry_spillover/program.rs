@@ -22,8 +22,9 @@ pub const HOME: HomeId = HomeId::from_bytes([0xCA; 16]);
 pub const MIB: usize = 1 << 20;
 /// A three-lumen sweep's shell: 19.47 MiB.
 pub const SWEEP: usize = 20_415_775;
-/// A 34-slot wrap cut's shell: 25.8 MB.
-pub const WRAP_CUT: usize = 25_800_000;
+/// A 34-slot wrap cut's shell: 25.8 MiB, so with a sweep a base or a tail
+/// carries past 45 MiB.
+pub const WRAP_CUT: usize = 27_052_033;
 /// The faces a wrap cut has per slot.
 pub const FACES_PER_SLOT: u32 = 42;
 

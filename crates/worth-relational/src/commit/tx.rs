@@ -17,6 +17,7 @@ use super::governed::Governed;
 use super::probes::{IndexProbe, IndexQuery};
 use super::root::DbRoot;
 use super::seal::Advancing;
+use super::tx_stored::stored_cell;
 use crate::constraints::{check_shape, reclaim, Facts, Observes};
 use crate::effects::EffectIntent;
 use crate::git::{BranchRef, CommitKind, CommitMeta, Snapshot, MAX_COMMIT_SUMMARY};
@@ -25,7 +26,7 @@ use crate::lifecycle::{Holder, Transition};
 use crate::naming::PostureCheck;
 use crate::rows::{
     aspect_key, locate, require, Committed, DirectoryRow, Draft, RowChange, RowKey, RowSpace,
-    Scope, StoredCell, RESERVED_CLUSTERS,
+    Scope, RESERVED_CLUSTERS,
 };
 use crate::schema::Schema;
 use crate::Error;
@@ -250,7 +251,7 @@ impl Tx {
         fields: Vec<Value>,
     ) -> Result<(), Error> {
         self.schema.authored(aspect)?;
-        let after = StoredCell::from_values(fields)?;
+        let after = stored_cell(&self.schema, aspect, fields)?;
         check_shape(&self.schema, entity, aspect, &after)?;
         let placement = require(&mut self.rows, entity)?;
         let key = aspect_key(placement, entity, aspect);

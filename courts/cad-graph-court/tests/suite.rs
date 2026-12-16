@@ -45,6 +45,7 @@ mod suite {
     mod relational_signal_vectors;
     mod row_layout_costs;
     mod security_plane;
+    mod solid_page_spans;
     mod soundness_traps_on_commits;
     mod soundness_traps_on_effects_and_time;
     mod table_scoped_reads;

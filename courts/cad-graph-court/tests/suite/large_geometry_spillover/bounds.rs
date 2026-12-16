@@ -3,7 +3,10 @@
 //! and wrap cut. The full home's commits log under 4 KiB each, and each
 //! checkpoint dirties at most the twin's pages plus two for the parts
 //! tree leaf and two for the commit's derived delta: no shell reaches a
-//! page.
+//! page. The absolute bound, read from the checkpoint's own page graph
+//! with no twin, is the court's `solid_page_spans`: every body such a
+//! checkpoint adds, the parts tree leaf and the derived delta included,
+//! spans at most two pages.
 
 use worth_query_host::{Home, Media, RamDisk, RamMedia};
 

@@ -8,8 +8,9 @@ use worth_id::{usize_to_u64, Derivation, Domain, EntityId, SchemaAspectId, Stamp
 use worth_value::{encode_column, Value};
 
 use super::tx::Tx;
+use super::tx_stored::stored_cell;
 use crate::git::ExpectedHeadToken;
-use crate::rows::{aspect_key, cell, directory_key, DirectoryRow, RowKey, Scope, StoredCell};
+use crate::rows::{aspect_key, cell, directory_key, DirectoryRow, RowKey, Scope};
 use crate::Error;
 
 /// A mismatch is final even if the caller discards the error or
@@ -112,7 +113,7 @@ impl Tx {
                         None => None,
                     };
                     // Compared as stored, so a spilled field is never read.
-                    let expected = StoredCell::from_values(expected)?;
+                    let expected = stored_cell(&self.schema, aspect, expected)?;
                     (
                         entity,
                         found.unwrap_or_else(|| cell(Vec::new())) == expected,

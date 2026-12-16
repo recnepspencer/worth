@@ -46,21 +46,53 @@ fn noise(len: usize, seed: u64) -> Vec<u8> {
 }
 
 /// One owned commit of `record` charging `blobs`, as a home's cut hands it
-/// over: its allocations, assignment and flush together.
+/// over: the store's allocations, assignment and flush together. The batch
+/// is built first, so the count is the store's alone, like the borrowed
+/// slice the single-frame path took.
 fn commit(store: &Store, record: Vec<u8>, blobs: BlobCharges) -> u64 {
     let charges = if blobs.is_empty() {
         vec![]
     } else {
         vec![blobs]
     };
+    let batch = vec![record];
     let (durable, allocations) = allocations_during(|| {
         let pending: PendingCommit<()> = store
-            .assign_owned_with_blobs(vec![record], &charges, false)
+            .assign_owned_with_blobs(batch, &charges, false)
             .unwrap();
         store.make_durable(pending)
     });
     durable.unwrap();
     allocations
+}
+
+/// The WAL frames the store `name` left, by kind byte: 1 a single-frame
+/// record, 3, 4 and 5 a chunked commit's begin, continuation and end.
+fn frames(name: &str) -> std::collections::BTreeMap<u8, u64> {
+    const SEGMENT_HEADER: usize = 40;
+    const FRAME_HEADER: usize = 24;
+    let wal = std::path::Path::new(env!("CARGO_TARGET_TMPDIR"))
+        .join("store-perf-court")
+        .join(name)
+        .join("wal");
+    let mut segments: Vec<_> = std::fs::read_dir(wal)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .collect();
+    segments.sort();
+    let mut kinds = std::collections::BTreeMap::new();
+    for bytes in segments.iter().map(|path| std::fs::read(path).unwrap()) {
+        let mut at = SEGMENT_HEADER;
+        while let Some(header) = bytes.get(at..at + FRAME_HEADER) {
+            let len = u32::from_le_bytes(header[..4].try_into().unwrap()) as usize;
+            if len == 0 || at + FRAME_HEADER + len > bytes.len() {
+                break;
+            }
+            *kinds.entry(header[20]).or_insert(0) += 1;
+            at += FRAME_HEADER + len;
+        }
+    }
+    kinds
 }
 
 /// The allocations and media of `ROUNDS` 1 KiB commits after `warm`.
@@ -107,7 +139,38 @@ fn a_small_commit_after_chunked_commits_costs_what_it_costs_where_nothing_chunke
     assert_eq!(after_ops.count("write", "wal"), 32, "one append per commit");
     assert_eq!(after_ops.count("sync", "wal"), 32, "one sync per commit");
     assert_eq!(after_ops.total("read"), 0, "a commit reads nothing");
+    let (plain_frames, after_frames) = (frames("small-plain"), frames("small-after-chunks"));
+    println!("WAL frames by kind: plain {plain_frames:?}, after chunks {after_frames:?}");
+    assert_eq!(plain_frames, [(1, 48)].into(), "48 single-frame records");
+    // Each 28 MiB commit is a begin, five continuations and an end of 4 MiB.
+    let chunked = [(1, 48), (3, 2), (4, 10), (5, 2)].into();
+    assert_eq!(after_frames, chunked, "two chunked commits among them");
+    // Pinned to the same 32 commits measured on the single-frame store this
+    // milestone started from (e403e50b4d^), not to this store's own run.
+    assert_eq!(plain, vec![SINGLE_FRAME_ALLOCATIONS; 32]);
+    assert_eq!(plain_media, SINGLE_FRAME_MEDIA);
+    assert_eq!(format!("{plain_ops:?}"), SINGLE_FRAME_OPS);
 }
+
+/// Heap allocations of one 1 KiB commit before chunking existed.
+const SINGLE_FRAME_ALLOCATIONS: u64 = 72;
+/// The media of 32 such commits: one 1133 B WAL append, one sync and one
+/// manifest replace each.
+const SINGLE_FRAME_MEDIA: MediaCounterSnapshot = MediaCounterSnapshot {
+    reads: 0,
+    read_bytes: 0,
+    writes: 32,
+    write_bytes: 32 * 1133,
+    full_syncs: 32,
+    barrier_syncs: 0,
+    namespace_syncs: 32,
+    atomic_replaces: 32,
+    truncations: 0,
+    removals: 0,
+};
+/// The same 32 commits, op by op and artifact class by class.
+const SINGLE_FRAME_OPS: &str =
+    r#"MediaTally({("replace", "manifest"): 32, ("sync", "wal"): 32, ("write", "wal"): 32})"#;
 
 #[test]
 fn streaming_an_owned_chunked_commit_peaks_within_three_tenths_of_its_payload() {

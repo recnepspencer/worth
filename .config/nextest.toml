@@ -15,7 +15,7 @@ slow-timeout = { period = "30s", terminate-after = 6, grace-period = "0s" }
 
 [[profile.default.overrides]]
 # Whole-world simulators that take most of a minute alone in a debug build.
-filter = 'test(/(only_declared_operations_mount_and_protocol_handlers_get_no_session|::scale::|::heartbeat::memory::|::derived_completeness_dst::derived_completeness_dst$|::restore_access_dst::no_restored_child_opens_access_withdrawn_unacknowledged$|::pinned_pages_dst::pinned_pages_dst$|::disclosure_twins::hidden_(writes|relation_moves)_never_move_the_public_transcript$|::paged_checkpoints::a_cold_reopen_reads_the_same_whatever_the_data_or_checkpoint_history$)/)'
+filter = 'test(/(only_declared_operations_mount_and_protocol_handlers_get_no_session|::scale::|::heartbeat::memory::|::derived_completeness_dst::derived_completeness_dst$|::restore_access_dst::no_restored_child_opens_access_withdrawn_unacknowledged$|::pinned_pages_dst::pinned_pages_dst$|::chunked_crash_matrix::chunked_home_dst$|::disclosure_twins::hidden_(writes|relation_moves)_never_move_the_public_transcript$|::paged_checkpoints::a_cold_reopen_reads_the_same_whatever_the_data_or_checkpoint_history$)/)'
 slow-timeout = { period = "30s", terminate-after = 6, grace-period = "0s" }
 
 # Opt-in chunked DST cost sweeps: a soak widens them to 64 or 256 seeds.

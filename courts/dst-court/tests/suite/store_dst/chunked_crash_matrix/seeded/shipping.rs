@@ -2,6 +2,8 @@
 //! checkpoint waits for, a base and tail to a replica, and the archived tip
 //! restored apart.
 
+use std::collections::BTreeSet;
+
 use worth_query_host::{
     ArchivePlan, BackupRequest, Error, Home, HomeId, RamDisk, RamMedia, RangeReceipt, ReadReplica,
     ReclaimLimits, RecoveryLimits, ReplicaSite,
@@ -58,7 +60,10 @@ impl World {
     /// Feeds the replica every part the source holds for it, then checks
     /// it follows the head. A base cuts a checkpoint, so it first ships
     /// what the archive lacks, as [`World::sweep`] does.
+    /// A transfer past what one packet holds ships in parts, which carry
+    /// wire tag 3 (base) or 4 (tail) after the token and the import tag.
     pub(super) fn replicate(&mut self) {
+        let mut parted = BTreeSet::new();
         loop {
             let next = self
                 .home()
@@ -72,7 +77,13 @@ impl World {
                         .expect("the follower reports its resume point"),
                 );
             let bytes = match next {
-                Ok(Some((_, bytes))) => bytes,
+                Ok(Some((point, bytes))) => {
+                    if let Some(&tag @ (3 | 4)) = bytes.get(64) {
+                        self.coverage.parts += 1;
+                        parted.insert((point.epoch(), point.lsn(), tag));
+                    }
+                    bytes
+                }
                 Ok(None) => break,
                 Err(Error::ArchiveBehind) => {
                     self.archive_step();
@@ -94,6 +105,7 @@ impl World {
                 self.follower.apply().expect("the follower applies");
             }
         }
+        self.coverage.multipart += parted.len();
         self.stale = false;
         assert_eq!(
             self.follower

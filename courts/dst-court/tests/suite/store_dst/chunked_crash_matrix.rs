@@ -24,7 +24,7 @@ use super::run_matrix;
 use worth_store::{BlobInventory, FaultEffect, FaultPlan, MediaOp, Store, StoreConfig};
 
 use recorder::{Log, Logged, Recorder};
-use seeded::World;
+use seeded::sweep_seeds;
 use world::{edit, open, plates, seed, solid, wal, Crashes, Seed, HOME, MIB, SLICE};
 
 /// Bytes of in-place labels the commit writes: with its row framing, one
@@ -386,13 +386,15 @@ fn a_shell_committed_since_the_checkpoint_survives_a_sweep_right_after_power_los
     assert_eq!(session.pin().expect("a pin").row(id).expect("the row"), row);
 }
 
-/// Sixteen seeds of ten steps, every other seed meeting a chunked commit
-/// of three frames; [`cost`] sweeps commits past the old 16 MiB ceiling.
+/// Sixteen seeds of ten steps, one seed in four meeting a chunked commit
+/// of 17 to 20 MiB, five frames long; [`cost`] sweeps wider.
 pub const MATRIX: Matrix = Matrix::new("chunked_home_dst", 16, 10);
+
+fn chunked_seeds(seed: u64) -> usize {
+    usize::from(seed.is_multiple_of(4))
+}
 
 #[test]
 fn chunked_home_dst() {
-    run_matrix(&MATRIX, |seed, steps, trace| {
-        World::new(seed, (seed % 2) as usize, 9 * MIB).run(steps, trace);
-    });
+    sweep_seeds(&MATRIX, chunked_seeds, 17 * MIB);
 }

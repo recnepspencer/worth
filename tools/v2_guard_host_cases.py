@@ -87,8 +87,18 @@ HOST_CASES += [
   '\nfn f() -> serde_json::Value { todo!() }\nmod ', f'{NAMES} serde_json'),
  ("userland court reaches its model", COURT + 'scaling.rs', '\nuse ', '\nuse cad_graph_court::{schema, Allocated};\nuse ',
   f'{NAMES} cad_graph_court::schema'),
+ ("userland court renames the store in a group", COURT + 'twins.rs', '\nuse ', '\nuse {worth_store as storage};\nuse ',
+  f'{NAMES} worth_store'),
+ ("userland court aliases its court", COURT + 'scaling.rs', '\nuse ', '\nuse cad_graph_court as cg;\nuse ',
+  f'{NAMES} cad_graph_court other than'),
+ ("userland court globs its court", COURT + 'cost.rs', '\nuse ', '\nuse cad_graph_court::*;\nuse ',
+  f'{NAMES} cad_graph_court other than'),
+ ("userland court renames another court", COURT + 'bounds.rs', '\nuse ', '\nextern crate store_perf_court as perf;\nuse ',
+  f'{NAMES} store_perf_court'),
 ]
 HOST_CONTROLS += [
  ("prose naming the store in a userland court", COURT + 'twins.rs', '\nuse ',
   '\n// worth_store::wal stays out of reach\nconst NOTE: &str = "worth_store::wal";\nuse ', NAMES),
+ ("a local named after a crate inside a longer identifier", COURT + 'twins.rs', '\nuse ',
+  '\nconst MY_WORTH_STORE: u8 = 0;\nfn not_worth_store_x() {}\nuse ', NAMES),
 ]

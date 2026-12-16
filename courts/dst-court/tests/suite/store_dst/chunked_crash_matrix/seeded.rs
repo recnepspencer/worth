@@ -5,9 +5,13 @@
 //! every acknowledged row: each reopen holds exactly it, a commit a crash
 //! cut short lands whole or not at all, the replica follows the head, and
 //! the archive restores what the home held when it was last stepped.
+//! Each run reports what it met, counted from the media and the wire.
 
+mod coverage;
+mod oracle;
 mod shipping;
 
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 
 use dst_court::{Rng, Trace};
@@ -16,13 +20,18 @@ use worth_query_host::{
     Ability, BackupArchive, CommitId, EntityId, Grant, GrantTarget, Home, RamDisk, RamMedia,
     RangeReceipt, ReadReplica, ReplicaSite, Rights, MAIN,
 };
-use worth_store::{FaultEffect, FaultPlan};
+use worth_store::{FaultEffect, FaultPlan, MediaOp};
 
 use super::world::{
     config, edit, engineer, label, open, solid, Crashes, Operations, Plate, Solid, HOME, IN_PLACE,
     MIB,
 };
+pub use coverage::{sweep_seeds, Coverage};
 use shipping::{follower, plan};
+
+/// Media operations every open of the home makes, the lock and the
+/// manifest, log, page and blob reads; none of them writes.
+const OPEN_OPS: u64 = 14;
 
 /// The home's acknowledged rows.
 #[derive(Clone, Default)]
@@ -55,17 +64,21 @@ pub struct World {
     dir: PathBuf,
     archived: Option<Archived>,
     model: Model,
-    /// Chunked commits still to make.
+    /// Chunked commits still to land.
     chunked: usize,
     /// The least size of a chunked commit, in bytes.
     floor: usize,
+    /// The `Begin` frames earlier chunked commits left on the log.
+    begins: BTreeSet<(u32, u64)>,
+    coverage: Coverage,
 }
 
 /// One commit's rows, written whole by one action.
 #[derive(Clone)]
 enum Write {
     Plates(Vec<Plate>),
-    Solid(Solid),
+    Chunked(Vec<Plate>),
+    Solids(Vec<Solid>),
     Reshell(usize, Solid),
     Delete(usize),
 }
@@ -123,6 +136,8 @@ impl World {
             model: Model::default(),
             chunked,
             floor,
+            begins: BTreeSet::new(),
+            coverage: Coverage::default(),
         }
     }
 
@@ -139,25 +154,30 @@ impl World {
             .commit()
     }
 
-    /// A drawn commit: small rows mostly, a long shell often, and the
-    /// run's chunked commit when its turn comes.
+    /// One of the run's chunked commits: in-place plates adding up to one
+    /// WAL record past the 16 MiB frame payload.
+    fn chunked(&mut self) -> Write {
+        let bytes = self.floor + self.rng.index(3 * MIB);
+        let start = self.model.plates.len();
+        let plates = (0..bytes / IN_PLACE)
+            .map(|n| Plate {
+                label: label(start + n, IN_PLACE),
+            })
+            .collect();
+        Write::Chunked(plates)
+    }
+
+    /// A drawn commit: small rows mostly, a long shell often, and one of
+    /// the run's chunked commits now and then; the rest close the run.
     fn draw(&mut self) -> Write {
         let solids = self.model.solids.len();
         if self.chunked > 0 && self.rng.chance(1, 4) {
-            self.chunked -= 1;
-            let bytes = self.floor + self.rng.index(3 * MIB);
-            let start = self.model.plates.len();
-            let plates = (0..bytes / IN_PLACE)
-                .map(|n| Plate {
-                    label: label(start + n, IN_PLACE),
-                })
-                .collect();
-            return Write::Plates(plates);
+            return self.chunked();
         }
         let shell = 16 * 1024 + self.rng.index(300 * 1024);
         let fill = self.rng.below(256) as u8;
         match self.rng.weighted(&[4, 3, 2, 2]) {
-            1 => Write::Solid(solid("solid", shell, fill)),
+            1 => Write::Solids(vec![solid("solid", shell, fill)]),
             2 if solids > 0 => Write::Reshell(self.rng.index(solids), solid("solid", shell, fill)),
             3 if solids > 0 => Write::Delete(self.rng.index(solids)),
             _ => {
@@ -180,12 +200,16 @@ impl World {
         let done = edit(&session, |d| {
             made = Model::default();
             match write {
-                Write::Plates(rows) => {
+                Write::Plates(rows) | Write::Chunked(rows) => {
                     for row in rows {
                         made.plates.push((d.insert(row.clone())?, row.clone()));
                     }
                 }
-                Write::Solid(row) => made.solids.push((d.insert(row.clone())?, row.clone())),
+                Write::Solids(rows) => {
+                    for row in rows {
+                        made.solids.push((d.insert(row.clone())?, row.clone()));
+                    }
+                }
                 Write::Reshell(at, row) => {
                     let id = self.model.solids[*at].0;
                     d.set(id, Solid::SHELL, row.shell.clone())?;
@@ -206,11 +230,15 @@ impl World {
     }
 
     /// Writes one drawn commit on a process whose media crash at a seeded
-    /// operation, which may come in its open, its commit or never; then the
-    /// power fails, and the cold home holds the model before the commit or
-    /// after it, whole.
+    /// operation: one of the reads every open makes, or one of the appends,
+    /// syncs and manifest replacements every commit makes (an open makes
+    /// none). Then the power fails, and the cold home holds the model
+    /// before the commit or after it, whole.
     fn cut(&mut self, trace: &mut Trace) {
-        self.lose_power();
+        // The last process dies first: an armed open must meet the media,
+        // never a live writer's lock.
+        self.home = None;
+        self.disk.crash();
         let effect = match self.rng.index(3) {
             0 => FaultEffect::CrashBefore,
             1 => FaultEffect::CrashAfter,
@@ -218,58 +246,52 @@ impl World {
                 keep: self.rng.index(64 << 10),
             },
         };
-        let plan = FaultPlan::crash_at_step(1 + self.rng.below(120), effect);
+        let write = self.draw();
+        let appends = if matches!(write, Write::Chunked(_)) {
+            5
+        } else {
+            1
+        };
+        let plan = match self.rng.index(4) {
+            0 => FaultPlan::crash_at_step(1 + self.rng.below(OPEN_OPS), effect),
+            1 => FaultPlan::crash_at(MediaOp::Append, 1 + self.rng.below(appends), effect),
+            2 => FaultPlan::crash_at(MediaOp::Sync, 1, effect),
+            _ => FaultPlan::crash_at(MediaOp::AtomicReplace, 1 + self.rng.below(2), effect),
+        };
         trace.note(format_args!("cut by {plan:?}"));
-        let Ok((home, _)) =
-            Home::<Crashes>::open(RamMedia::with_faults(&self.disk, plan), config())
-        else {
-            trace.note("crashed in its open");
-            return self.lose_power();
+        let before = self.disk.crashes();
+        let opened = Home::<Crashes>::open(RamMedia::with_faults(&self.disk, plan), config());
+        let fired = |world: &Self| world.disk.crashes() > before;
+        let home = match opened {
+            Ok((home, _)) => home,
+            Err(error) => {
+                assert!(
+                    fired(self),
+                    "only the injected fault fails an open: {error:?}"
+                );
+                trace.note("crashed in its open");
+                self.coverage.open_faults += 1;
+                return self.lose_power();
+            }
         };
         self.home = Some(home);
         self.stale = true;
-        let write = self.draw();
         let (after, done) = self.write(&write);
         trace.note(format_args!("acknowledged: {done}"));
+        if fired(self) {
+            self.coverage.commit_faults += 1;
+        } else {
+            assert!(done, "a commit no fault met lands");
+            self.coverage.unfired += 1;
+        }
         self.lose_power();
         if done || self.holds(&after) {
             self.model = after;
+            if matches!(write, Write::Chunked(_)) {
+                self.landed_chunked();
+            }
         }
         self.check();
-    }
-
-    /// Whether the home holds what `after` adds to the model, deciding a
-    /// commit whose acknowledgement was lost; a commit holds all of it or
-    /// none.
-    fn holds(&self, after: &Model) -> bool {
-        let session = self.home().session(self.who).expect("a session");
-        let pinned = session.pin().expect("a pin");
-        let exists = |id| pinned.exists(id).expect("existence");
-        let plates = &after.plates[self.model.plates.len()..];
-        let landed = plates.iter().filter(|(id, _)| exists(*id)).count();
-        assert!(
-            landed == 0 || landed == plates.len(),
-            "a commit lands whole"
-        );
-        if !plates.is_empty() {
-            return landed > 0;
-        }
-        if after.deleted.len() > self.model.deleted.len() {
-            return !pinned
-                .exists(*after.deleted.last().expect("the world recorded one"))
-                .expect("existence");
-        }
-        if after.solids.len() > self.model.solids.len() {
-            return pinned
-                .exists(after.solids.last().expect("the world recorded one").0)
-                .expect("existence");
-        }
-        let reshelled = after
-            .solids
-            .iter()
-            .zip(&self.model.solids)
-            .find(|(a, b)| a.1 != b.1);
-        reshelled.is_some_and(|((id, row), _)| pinned.row(*id).expect("the row") == *row)
     }
 
     fn lose_power(&mut self) {
@@ -279,35 +301,28 @@ impl World {
         self.stale = true;
     }
 
-    /// The home holds exactly the model.
-    fn check(&self) {
-        let session = self.home().session(self.who).expect("a session");
-        let pinned = session.pin().expect("a pin");
-        for (id, row) in &self.model.plates {
-            assert_eq!(&pinned.row(*id).expect("the row"), row);
-        }
-        for (id, row) in &self.model.solids {
-            assert_eq!(&pinned.row(*id).expect("the row"), row);
-        }
-        for id in &self.model.deleted {
-            assert!(
-                !pinned.exists(*id).expect("existence"),
-                "a deleted solid stays deleted"
-            );
+    /// Writes `write` on a process no fault meets.
+    fn commit(&mut self, write: &Write) {
+        let (after, done) = self.write(write);
+        assert!(done, "a fault-free commit lands");
+        self.model = after;
+        if matches!(write, Write::Chunked(_)) {
+            self.landed_chunked();
         }
     }
 
-    /// Runs `steps` drawn steps, then the closing checks.
-    pub fn run(mut self, steps: usize, trace: &mut Trace) {
+    /// Runs `steps` drawn steps, then the chunked commits the draws left,
+    /// a commit of shells past what one replica transfer holds (on a run
+    /// with chunked commits), and the closing checks. Returns what the run
+    /// met.
+    pub fn run(mut self, steps: usize, trace: &mut Trace) -> Coverage {
         for step in 0..steps {
             let kind = self.rng.weighted(&[5, 2, 2, 2, 2, 2]);
             trace.op(step, kind);
             match kind {
                 0 => {
                     let write = self.draw();
-                    let (after, done) = self.write(&write);
-                    assert!(done, "a fault-free commit lands");
-                    self.model = after;
+                    self.commit(&write);
                 }
                 1 => self.cut(trace),
                 2 => self.sweep(),
@@ -319,9 +334,20 @@ impl World {
                 }
             }
         }
+        let chunked = self.chunked > 0 || self.coverage.chunked > 0;
+        while self.chunked > 0 {
+            let write = self.chunked();
+            self.commit(&write);
+        }
+        if chunked {
+            // Ships in parts, as a tail or within a fresh base.
+            let hulls = (0..2).map(|n| solid("hull", 17 * MIB, n)).collect();
+            self.commit(&Write::Solids(hulls));
+        }
         self.check();
         self.replicate();
         self.archive_step();
         self.restore();
+        self.coverage
     }
 }

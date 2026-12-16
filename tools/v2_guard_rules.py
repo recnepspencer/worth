@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import pathlib
 import re
+import tomllib
 
 from v2_guard_syntax import impl_ranges, line_of, matching, sanitize
 
@@ -263,21 +264,35 @@ def check_package_lints(guard: Guard, where: str, manifest: dict) -> None:
 
 
 def check_userland_courts(guard: Guard) -> None:
-    """A userland court tree names only the consumer facades and its court's instruments."""
+    """A userland court tree names only the consumer facades and its court's instruments.
+
+    A crate is named however it is spelled: by path, in a `use` group, under
+    an alias or bare. Its court is named only by a path to its instruments,
+    never aliased or globbed.
+    """
+    members = tomllib.loads(guard.tree.read(ROOT / "Cargo.toml"))["workspace"]["members"]
+    crates = {pathlib.Path(member).name.replace("-", "_") for member in members} | {"serde_json"}
     for tree, (court, instruments) in USERLAND_COURTS.items():
         root = ROOT / tree
         if not root.with_suffix(".rs").exists():
             guard.error(tree, "userland court tree is missing")
             continue
+        named = re.compile(r"\b(?:" + "|".join(sorted(crates - USERLAND_CRATES - {court})) + r")\b")
         for path in [root.with_suffix(".rs"), *guard.tree.rust(root)]:
             code, rel = sanitize(guard.tree.read(path)), guard.rel(path)
+            found_at = {}
             for found in CRATE_PATH.finditer(code):
                 crate = found.group(1) or found.group(2)
-                if crate.startswith("worth_") or crate == "serde_json":
-                    if crate not in USERLAND_CRATES:
-                        guard.error(f"{rel}:{line_of(code, found.start())}",
-                                    f"userland court names {crate}; import only {sorted(USERLAND_CRATES)}")
-            for found in re.finditer(rf"\b{court}\s*::\s*(\{{[^}}]*\}}|\w+)", code):
-                for name in set(re.findall(r"\w+", found.group(1))) - instruments:
-                    guard.error(f"{rel}:{line_of(code, found.start())}",
-                                f"userland court names {court}::{name}; only its instruments {sorted(instruments)}")
+                if (crate.startswith("worth_") or crate == "serde_json") and crate not in USERLAND_CRATES:
+                    found_at.setdefault((line_of(code, found.start()), crate), None)
+            for found in named.finditer(code):
+                found_at.setdefault((line_of(code, found.start()), found.group()), None)
+            for line, crate in sorted(found_at):
+                guard.error(f"{rel}:{line}", f"userland court names {crate}; import only {sorted(USERLAND_CRATES)}")
+            for found in re.finditer(rf"\b{court}\b(\s*::\s*(\{{[^}}]*\}}|\w+))?", code):
+                where = f"{rel}:{line_of(code, found.start())}"
+                if found.group(1) is None:
+                    guard.error(where, f"userland court names {court} other than by a path to its instruments {sorted(instruments)}")
+                    continue
+                for name in set(re.findall(r"\w+", found.group(2))) - instruments:
+                    guard.error(where, f"userland court names {court}::{name}; only its instruments {sorted(instruments)}")
