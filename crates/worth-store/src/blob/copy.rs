@@ -1,11 +1,11 @@
-//! Bulk copies of verified blobs into another store: the frames of many
-//! blobs append as a few runs, and the segments they land in sync once.
+//! Bulk copies of verified blobs into another store: the chunks of many
+//! blobs append as a few runs, the object frames of all of them append
+//! once every blob verified, and the segments they land in sync once.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use sha2::{Digest, Sha256};
 
-use crate::blob::index::ObjectEntry;
 use crate::blob::object::ObjectRecord;
 use crate::blob::store::{Attachment, BlobsState};
 use crate::blob::writer::append_frames;
@@ -26,13 +26,14 @@ impl BlobStore {
 
     /// Copies `ids` into `to`, each pinned there until the caller publishes
     /// a reference to it. Whole chunks gather until `to`'s batch size and
-    /// append, with the object frames of the blobs they complete, as one
-    /// run; every segment the copy reached syncs once, at the end, so the
-    /// copy is durable as a whole when it returns. Until then the chunks of
-    /// the blob in flight are owed to a staging lease that is never logged,
-    /// and each placed object is young, so no collection takes either. A
-    /// refused copy unindexes every object it placed and leaves its chunks
-    /// to collection, as an aborted upload does. Copying nothing writes and
+    /// append as one run, owed to a staging lease that is never logged, so
+    /// no collection takes them. No object is framed or indexed until every
+    /// blob of `ids` verified: then the object frames append as one run and
+    /// every segment the copy reached syncs once, so the copy is durable as
+    /// a whole when it returns. A blob `to` already stores keeps its entry.
+    /// A refused copy indexes none of its blobs and leaves its chunks to
+    /// collection, as an aborted upload does; one a failed sync refused
+    /// unindexes the objects it framed. Copying nothing writes and
     /// allocates nothing.
     pub(super) fn copy_verified(
         &self,
@@ -47,7 +48,7 @@ impl BlobStore {
         let mut copy = BulkCopy::new(to)?;
         let copied = ids
             .try_for_each(|id| copy.blob(self, id, quarantine))
-            .and_then(|()| copy.place())
+            .and_then(|()| copy.append(true))
             .and_then(|()| {
                 to.sync_segments(&copy.plan.iter().map(|(s, n)| (*s, *n)).collect::<Vec<_>>())
             });
@@ -58,17 +59,17 @@ impl BlobStore {
 /// One bulk copy in flight into `to`.
 struct BulkCopy<'a> {
     to: &'a BlobStore,
-    /// The lease the appended chunks of the blob in flight are owed to.
+    /// The lease every chunk the copy appended is owed to.
     staging: Attachment,
     /// Chunks read and not yet appended, and their total length.
     chunks: Vec<(ChunkId, Vec<u8>)>,
     bytes: usize,
-    /// Whole blobs whose object frame is not appended yet.
+    /// Each verified blob, the lease its frame names, and its record.
     objects: Vec<(BlobId, LeaseId, ObjectRecord)>,
     /// The chunks of the blob being read.
     current: Vec<ChunkId>,
-    /// Each object placed, the lease its frame names, and the entry it replaced.
-    placed: Vec<(BlobId, LeaseId, Option<ObjectEntry>)>,
+    /// Each object framed and indexed, and the lease its frame names.
+    placed: Vec<(BlobId, LeaseId)>,
     pins: Vec<BlobPin>,
     /// The length each reached segment must sync to.
     plan: BTreeMap<u64, u64>,
@@ -90,7 +91,7 @@ impl<'a> BulkCopy<'a> {
     }
 
     /// Reads `id` from `from` chunk by chunk, verifying the whole blob
-    /// against its name, and queues its object frame.
+    /// against its name, and queues its record.
     fn blob(&mut self, from: &BlobStore, id: BlobId, quarantine: bool) -> Result<(), Error> {
         let reader = from.reader_quarantining(id, quarantine)?;
         let mut whole = Sha256::new();
@@ -100,7 +101,11 @@ impl<'a> BulkCopy<'a> {
             self.current.push(chunk_id);
             self.chunks.push((chunk_id, chunk.to_vec()));
             self.bytes += chunk.len();
-            self.place_when_full()
+            if self.bytes >= self.to.inner.settings.batch_bytes {
+                self.append(false)
+            } else {
+                Ok(())
+            }
         })?;
         if BlobId::from_bytes(whole.finalize().into()) != id {
             return Err(Error::ArchiveDiverged);
@@ -111,24 +116,14 @@ impl<'a> BulkCopy<'a> {
             chunks: std::mem::take(&mut self.current),
         };
         self.objects.push((id, lease, record));
-        self.place_when_full()
+        Ok(())
     }
 
-    fn place_when_full(&mut self) -> Result<(), Error> {
-        if self.bytes >= self.to.inner.settings.batch_bytes {
-            self.place()
-        } else {
-            Ok(())
-        }
-    }
-
-    /// Appends the queued chunks and object frames as one run and indexes
-    /// them in the same hold of the lock that hands the in-flight blob's
-    /// chunks to the staging lease.
-    fn place(&mut self) -> Result<(), Error> {
-        if self.chunks.is_empty() && self.objects.is_empty() {
-            return Ok(());
-        }
+    /// Appends the gathered chunks as one run, owed to the staging lease
+    /// from this same hold of the lock. With `publish`, the run also frames
+    /// and indexes every verified blob `to` does not store yet, and every
+    /// blob of the copy becomes young and pinned.
+    fn append(&mut self, publish: bool) -> Result<(), Error> {
         let to = self.to;
         let mut state = to.inner.state()?;
         let BlobsState {
@@ -141,52 +136,54 @@ impl<'a> BulkCopy<'a> {
         let open = leases.get_mut(&staging).ok_or(Error::LeaseMissing {
             lease: staging.get(),
         })?;
-        let previous: Vec<_> = self
-            .objects
-            .iter()
-            .map(|(blob, ..)| index.object(blob))
-            .collect();
+        let mut blobs = BTreeSet::new();
+        let mut fresh = Vec::new();
+        let mut stored = Vec::new();
+        let queued = if publish {
+            self.objects.as_slice()
+        } else {
+            &[]
+        };
+        for (blob, lease, record) in queued {
+            if blobs.insert(*blob) {
+                match index.object(blob) {
+                    Some(entry) => stored.push(entry.at),
+                    None => fresh.push((*blob, *lease, record)),
+                }
+            }
+        }
         let chunks: Vec<_> = self
             .chunks
             .iter()
             .map(|(id, bytes)| (*id, bytes.as_slice()))
             .collect();
-        let objects: Vec<_> = self
-            .objects
-            .iter()
-            .map(|(blob, lease, record)| (*blob, *lease, record))
-            .collect();
-        let plan = append_frames(index, to.inner.media.as_ref(), &chunks, &objects)?;
-        open.pending.clone_from(&self.current);
-        let placed = self.placed.len();
-        for ((blob, lease, _), previous) in self.objects.drain(..).zip(previous) {
-            young.insert(blob);
-            self.placed.push((blob, lease, previous));
-        }
+        let mut plan = append_frames(index, to.inner.media.as_ref(), &chunks, &fresh)?;
+        plan.extend(index.unsynced(stored));
+        open.pending.extend(self.chunks.iter().map(|(id, _)| *id));
+        self.placed
+            .extend(fresh.iter().map(|(blob, lease, _)| (*blob, *lease)));
+        young.extend(blobs.iter().copied());
         for (segment, needed) in plan {
             let at = self.plan.entry(segment).or_default();
             *at = (*at).max(needed);
         }
-        for (blob, ..) in self.placed.iter().skip(placed) {
-            self.pins.push(to.pin(&mut state, *blob));
+        for blob in blobs {
+            self.pins.push(to.pin(&mut state, blob));
         }
         self.chunks.clear();
         self.bytes = 0;
         Ok(())
     }
 
-    /// Drops the staging lease and, if the copy was refused, unindexes
-    /// every object it placed, restoring any entry an object replaced.
+    /// Drops the staging lease and, if a failed sync refused the copy,
+    /// unindexes every object it framed.
     fn finish(mut self, copied: Result<(), Error>) -> Result<Vec<BlobPin>, Error> {
         let mut state = self.to.inner.state_unchecked();
         state.leases.remove(&self.staging.lease());
         if copied.is_err() {
-            for (blob, lease, previous) in self.placed.iter().rev() {
+            for (blob, lease) in &self.placed {
                 if state.index.object(blob).map(|entry| entry.lease) == Some(*lease) {
                     state.index.remove_object(*blob);
-                    if let Some(previous) = previous {
-                        state.index.insert_object(*blob, *previous);
-                    }
                 }
             }
         }

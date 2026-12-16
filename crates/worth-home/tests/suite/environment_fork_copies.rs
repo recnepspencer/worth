@@ -148,8 +148,9 @@ fn a_fork_writes_its_pages_in_runs_and_flushes_a_bounded_number_of_times() {
 }
 
 /// A [`RamMedia`] whose power fails at its `cut`-th mutation, a write or
-/// append of which lands half its bytes first; from then on it refuses
-/// everything, as the process that held it is gone.
+/// append of which lands half its bytes on the platter first, with every
+/// earlier byte of its file; from then on it refuses everything, as the
+/// process that held it is gone.
 struct PowerCut {
     inner: RamMedia,
     disk: RamDisk,
@@ -176,11 +177,17 @@ impl PowerCut {
         }
     }
 
-    /// Counts one mutation; at the cut the power fails after `torn` lands.
-    fn mutation(&self, torn: impl FnOnce()) -> Result<(), worth_store::Error> {
+    /// Counts one mutation; at the cut the power fails once `torn` lands
+    /// and the file it tore reached the platter.
+    fn mutation<'a>(
+        &self,
+        torn: impl FnOnce() -> Option<&'a str>,
+    ) -> Result<(), worth_store::Error> {
         self.alive()?;
         if self.seen.fetch_add(1, Ordering::SeqCst) == self.cut {
-            torn();
+            if let Some(name) = torn() {
+                drop(self.inner.sync(name, SyncStrength::Full));
+            }
             self.dead.store(true, Ordering::SeqCst);
             self.disk.crash();
             return Err(worth_store::Error::Crashed);
@@ -210,12 +217,18 @@ impl Media for PowerCut {
     }
 
     fn write_at(&self, name: &str, offset: u64, bytes: &[u8]) -> Result<(), worth_store::Error> {
-        self.mutation(|| drop(self.inner.write_at(name, offset, half(bytes))))?;
+        self.mutation(|| {
+            drop(self.inner.write_at(name, offset, half(bytes)));
+            Some(name)
+        })?;
         self.inner.write_at(name, offset, bytes)
     }
 
     fn append(&self, name: &str, bytes: &[u8]) -> Result<u64, worth_store::Error> {
-        self.mutation(|| drop(self.inner.append(name, half(bytes))))?;
+        self.mutation(|| {
+            drop(self.inner.append(name, half(bytes)));
+            Some(name)
+        })?;
         self.inner.append(name, bytes)
     }
 
@@ -224,27 +237,27 @@ impl Media for PowerCut {
         name: &str,
         strength: SyncStrength,
     ) -> Result<AchievedDurability, worth_store::Error> {
-        self.mutation(|| ())?;
+        self.mutation(|| None)?;
         self.inner.sync(name, strength)
     }
 
     fn sync_namespace(&self, dir: &str) -> Result<(), worth_store::Error> {
-        self.mutation(|| ())?;
+        self.mutation(|| None)?;
         self.inner.sync_namespace(dir)
     }
 
     fn atomic_replace(&self, name: &str, bytes: &[u8]) -> Result<(), worth_store::Error> {
-        self.mutation(|| ())?;
+        self.mutation(|| None)?;
         self.inner.atomic_replace(name, bytes)
     }
 
     fn truncate(&self, name: &str, len: u64) -> Result<(), worth_store::Error> {
-        self.mutation(|| ())?;
+        self.mutation(|| None)?;
         self.inner.truncate(name, len)
     }
 
     fn remove(&self, name: &str) -> Result<(), worth_store::Error> {
-        self.mutation(|| ())?;
+        self.mutation(|| None)?;
         self.inner.remove(name)
     }
 
