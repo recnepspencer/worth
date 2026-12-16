@@ -9,7 +9,7 @@ use worth_value::{
 };
 
 use super::super::bundle::EntityBundle;
-use super::super::cell::{Phase, RowVersion, StoredCell};
+use super::super::cell::{CellFields, Phase, RowVersion, StoredCell};
 use super::super::key::{RowKey, Scope, RESERVED_CLUSTERS};
 use super::super::spill::{stays_inline, SpillKind, SpillRef, StoredValue};
 use crate::pages::{Incoming, Outgoing, PageCodec, Pages};
@@ -239,11 +239,12 @@ impl WorthBinaryValue for StoredCell {
         out.write(&self.slots().map(StoredValueWire).collect::<Vec<_>>())
     }
 
+    // Fields decode straight into the cell: an inline cell's values are
+    // collected once, as a list of values.
     fn decode(input: &mut ColumnReader<'_>) -> Result<Self, Error> {
-        let fields: Vec<StoredValueWire> = input.read()?;
-        Ok(StoredCell::from_slots(
-            fields.into_iter().map(|field| field.0).collect(),
-        ))
+        let start = |capacity| Ok(CellFields::with_capacity(capacity));
+        let push = |fields: &mut CellFields, field: StoredValueWire| fields.push(field.0);
+        input.read_list(start, push).map(CellFields::into_cell)
     }
 }
 

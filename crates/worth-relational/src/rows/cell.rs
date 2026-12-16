@@ -55,12 +55,11 @@ impl StoredCell {
     /// The cell of `slots`, each already classified.
     pub(crate) fn from_slots(slots: Vec<StoredValue>) -> Self {
         if slots.iter().any(|slot| slot.spill().is_some()) {
-            let held = slots.iter().map(|slot| slot.held().cloned()).collect();
-            let slots = Arc::from(slots);
-            return Self(Repr::Spilled { slots, held });
+            return CellFields::Spilled(slots).into_cell();
         }
-        let inline = slots.into_iter().filter_map(StoredValue::into_inline);
-        Self(Repr::Inline(inline.collect()))
+        let mut fields = CellFields::with_capacity(slots.len());
+        slots.into_iter().for_each(|slot| fields.push(slot));
+        fields.into_cell()
     }
 
     pub fn len(&self) -> usize {
@@ -103,7 +102,7 @@ impl StoredCell {
     /// Field `at`, as stored.
     pub fn slot(&self, at: usize) -> Option<StoredValue> {
         match &self.0 {
-            Repr::Inline(values) => values.get(at).map(StoredValue::of_inline),
+            Repr::Inline(values) => values.get(at).cloned().map(StoredValue::of_inline),
             Repr::Spilled { slots, .. } => slots.get(at).cloned(),
         }
     }
@@ -136,7 +135,7 @@ impl StoredCell {
     /// The cell with every entity it names replaced by `renamed`'s answer.
     pub(crate) fn renamed(&self, renamed: impl Fn(EntityId) -> EntityId) -> Self {
         let rename = |slot: StoredValue| match slot.inline() {
-            Some(Value::Entity(id)) => StoredValue::of_inline(&Value::Entity(renamed(*id))),
+            Some(Value::Entity(id)) => StoredValue::of_inline(Value::Entity(renamed(*id))),
             _ => slot,
         };
         Self::from_slots(self.slots().map(rename).collect())
@@ -194,6 +193,46 @@ impl StoredCell {
             (Repr::Spilled { slots: a, .. }, Repr::Spilled { slots: b, .. }) => Arc::ptr_eq(a, b),
             (Repr::Inline(_), Repr::Spilled { .. }) | (Repr::Spilled { .. }, Repr::Inline(_)) => {
                 false
+            }
+        }
+    }
+}
+
+/// A cell's fields as they are read, kept as values until one is spilled:
+/// a cell with none is built from its values without a list of slots.
+pub(super) enum CellFields {
+    Inline(Vec<Value>),
+    Spilled(Vec<StoredValue>),
+}
+
+impl CellFields {
+    pub(super) fn with_capacity(capacity: usize) -> Self {
+        Self::Inline(Vec::with_capacity(capacity))
+    }
+
+    /// Appends the next field, as stored.
+    pub(super) fn push(&mut self, slot: StoredValue) {
+        match self {
+            Self::Inline(values) => match slot.into_inline() {
+                Ok(value) => values.push(value),
+                Err(spilled) => {
+                    let mut slots = Vec::with_capacity(values.capacity());
+                    slots.extend(values.drain(..).map(StoredValue::of_inline));
+                    slots.push(spilled);
+                    *self = Self::Spilled(slots);
+                }
+            },
+            Self::Spilled(slots) => slots.push(slot),
+        }
+    }
+
+    pub(super) fn into_cell(self) -> StoredCell {
+        match self {
+            Self::Inline(values) => StoredCell(Repr::Inline(Arc::from(values))),
+            Self::Spilled(slots) => {
+                let held = slots.iter().map(|slot| slot.held().cloned()).collect();
+                let slots = Arc::from(slots);
+                StoredCell(Repr::Spilled { slots, held })
             }
         }
     }

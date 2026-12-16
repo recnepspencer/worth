@@ -261,6 +261,24 @@ impl<'a> ColumnReader<'a> {
         Ok(())
     }
 
+    /// Reads a list as `Vec<T>` writes it: a count admitted against what
+    /// remains and the budget's items, then each item in order, handed to
+    /// `push`. `start` takes the reservation for the items, never above the
+    /// verified ceiling, so a decoder keeping them in a form of its own
+    /// builds no `Vec<T>` first.
+    pub fn read_list<T: WorthBinaryValue, L>(
+        &mut self,
+        start: impl FnOnce(usize) -> Result<L, Error>,
+        mut push: impl FnMut(&mut L, T),
+    ) -> Result<L, Error> {
+        let count = self.take_items(T::MIN_WIRE_BYTES)?;
+        let mut list = start(kernel::prealloc_capacity(count))?;
+        for _ in 0..count {
+            push(&mut list, self.read()?);
+        }
+        Ok(list)
+    }
+
     /// An empty vector whose reservation never exceeds the verified ceiling.
     pub(crate) fn reserve<T>(count: usize) -> Result<Vec<T>, Error> {
         let mut items = Vec::new();

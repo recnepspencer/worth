@@ -150,15 +150,15 @@ impl StoredValue {
     }
 
     /// The field stored in its row, as a value.
-    pub(super) fn of_inline(value: &Value) -> Self {
-        Self(StoredValueInner::Inline(value.clone()))
+    pub(super) fn of_inline(value: Value) -> Self {
+        Self(StoredValueInner::Inline(value))
     }
 
-    /// The value of a field stored in its row.
-    pub(super) fn into_inline(self) -> Option<Value> {
+    /// The value of a field stored in its row; a spilled one back as it is.
+    pub(super) fn into_inline(self) -> Result<Value, Self> {
         match self.0 {
-            StoredValueInner::Inline(value) => Some(value),
-            StoredValueInner::Resident { .. } | StoredValueInner::Cold { .. } => None,
+            StoredValueInner::Inline(value) => Ok(value),
+            StoredValueInner::Resident { .. } | StoredValueInner::Cold { .. } => Err(self),
         }
     }
 
