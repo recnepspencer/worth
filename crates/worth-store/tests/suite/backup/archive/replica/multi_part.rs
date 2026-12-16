@@ -6,7 +6,7 @@ use crate::suite::chunked_wal::{payload, MIB};
 use worth_store::{BlobId, ReplicaPoint, REPLICA_PART_BYTES};
 
 /// A base holding a 48 MiB blob: four parts.
-fn wide_base(store: &Store) -> (ExportCursor, Vec<Vec<u8>>, ReplicaPoint, BlobId) {
+pub(super) fn wide_base(store: &Store) -> (ExportCursor, Vec<Vec<u8>>, ReplicaPoint, BlobId) {
     let id = store.blobs().put(&payload(48 * MIB, 2)).unwrap();
     let (mut cursor, first) = ExportCursor::base_part(store, binding(), request(), |dst, req| {
         let mut parts = dst.begin(req)?;

@@ -4,8 +4,8 @@
 //! point without the source ever packing either object twice.
 use crate::suite::fixture::{clock, entrant, grant, principal, Drawing, EDITOR, HOME};
 use worth_query_decl::{
-    worth_program, BlobField, BranchAuthorization, RebacPolicy, WorthAbilities, WorthAction,
-    WorthSchema,
+    worth_program, BlobField, BranchAuthorization, EntityRef, RebacPolicy, WorthAbilities,
+    WorthAction, WorthSchema,
 };
 use worth_query_host::{
     Acted, CursorKey, EntityId, Home, HomeConfig, RamDisk, RamMedia, ReadReplica, ReplicaPoint,
@@ -56,7 +56,7 @@ pub fn noise(len: usize, seed: u64) -> Vec<u8> {
 }
 
 /// Commits one sheet whose drawing holds `bytes`, in a single commit.
-fn draw(home: &Home<Sheets>, who: EntityId, number: u64, bytes: &[u8]) {
+pub fn draw(home: &Home<Sheets>, who: EntityId, number: u64, bytes: &[u8]) -> EntityRef<Sheet> {
     let session = home.session(who).unwrap();
     let mut writer = session.blobs().writer().unwrap();
     for chunk in bytes.chunks(MIB) {
@@ -69,13 +69,15 @@ fn draw(home: &Home<Sheets>, who: EntityId, number: u64, bytes: &[u8]) {
                 number,
                 drawing: None,
             })?;
-            w.attach_blob(row, Sheet::DRAWING, ticket)
+            w.attach_blob(row, Sheet::DRAWING, ticket)?;
+            Ok(row)
         })
         .and_then(Acted::executed)
-        .unwrap();
+        .unwrap()
+        .0
 }
 
-fn config() -> HomeConfig {
+pub fn config() -> HomeConfig {
     HomeConfig::new(HOME, clock(), CursorKey::new([2; 32]))
 }
 

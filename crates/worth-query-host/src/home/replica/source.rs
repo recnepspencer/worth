@@ -158,8 +158,8 @@ impl<P> ReplicaSource<'_, P> {
             None => home.replica_base(self.binding, self.site.deployment)?,
         };
         let point = transfer.point();
+        let token = self.token(point, transfer.completes());
         let bytes = transfer.into_bytes();
-        let token = self.token(point);
         let tag = self.site.import_tag(self.channel(), token, &bytes);
         Ok((
             cursor,

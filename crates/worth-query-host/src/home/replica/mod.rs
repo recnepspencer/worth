@@ -192,25 +192,31 @@ impl<P> ReplicaSource<'_, P> {
     pub fn authorize(&self, principal: PrincipalId) -> Result<(), Error> {
         self.site.authorize(&self.home.core, principal)
     }
-    fn token(&self, point: ReplicaPoint) -> Digest {
+    /// Evidence for `point` itself on a packet completing its offer, else for a prefix.
+    fn token(&self, point: ReplicaPoint, completes: bool) -> Digest {
+        let label: &[u8] = if completes {
+            b"replica resume"
+        } else {
+            b"replica resume prefix"
+        };
         derive(
             Domain::Cursor,
             &[
-                b"replica resume",
+                label,
                 self.home.core.config.cursor_secret(),
                 &self.binding.channel,
                 &point.to_bytes(),
             ],
         )
     }
-    /// The token must be this source's own for the resumed point, so a
-    /// peer cannot claim progress it was never offered.
+    /// The token must be this source's own for the resumed point or held
+    /// prefix, so a peer cannot claim progress it was never offered.
     fn resume(&self, bytes: &[u8]) -> Result<Option<ReplicaResume>, Error> {
         if bytes.is_empty() {
             return Ok(None);
         }
         let resume = ReplicaResume::from_bytes(bytes)?;
-        if self.token(resume.point) != resume.token {
+        if self.token(resume.point, resume.held.is_none()) != resume.token {
             return Err(Error::ReplicaRole);
         }
         Ok(Some(resume))

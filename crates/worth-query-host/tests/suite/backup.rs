@@ -1,3 +1,4 @@
+mod prefix_receipts;
 mod reset;
 mod wide_transfers;
 use super::fixture::{config, part, principal, Cad, Edit, EDITOR};

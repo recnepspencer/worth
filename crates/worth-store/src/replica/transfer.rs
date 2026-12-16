@@ -20,6 +20,7 @@ const EXTENSION: u8 = 2;
 pub struct ReplicaTransfer {
     point: ReplicaPoint,
     bytes: Vec<u8>,
+    completes: bool,
 }
 impl ReplicaTransfer {
     /// The largest packet; a larger stream travels in parts.
@@ -39,16 +40,31 @@ impl ReplicaTransfer {
     pub fn into_bytes(self) -> Vec<u8> {
         self.bytes
     }
+    /// Whether this packet completes its offer: a whole offer or its last
+    /// part. Only such a packet may carry the source's evidence for
+    /// `point` itself; an earlier part carries evidence for a held prefix,
+    /// so a receipt for a prefix can never pass as one for the whole point.
+    pub fn completes(&self) -> bool {
+        self.completes
+    }
     /// The largest stream one offer packs, however many parts carry it: a
     /// commit at the protocol ceiling over all its frames, with its blob
     /// closure and metadata, always packs.
     pub fn max_stream_bytes() -> u64 {
         super::parts::max_stream_bytes()
     }
-    pub(super) fn finish(point: ReplicaPoint, out: LeWriter) -> Result<Self, Error> {
+    pub(super) fn finish(
+        point: ReplicaPoint,
+        out: LeWriter,
+        completes: bool,
+    ) -> Result<Self, Error> {
         let bytes = out.finish_with_crc();
         bound(bytes.len())?;
-        Ok(Self { point, bytes })
+        Ok(Self {
+            point,
+            bytes,
+            completes,
+        })
     }
 }
 
@@ -154,14 +170,23 @@ impl ExportCursor {
         self.resume_part(point, None)
     }
 
-    /// `None` confirms `point` whole, as [`Self::resume`]; resuming from
-    /// the acknowledged point while an offer is outstanding resends that
-    /// offer from its first part, as after a receiver restart. `Some(held)`
+    /// `None` confirms `point` whole, as [`Self::resume`], once every part
+    /// of an offer sent in parts is sent; resuming from the acknowledged
+    /// point while an offer is outstanding resends that offer from its
+    /// first part, as after a receiver restart. `Some(held)`
     /// reports that the receiver holds the first `held` parts of the offer
     /// for `point` (see [`crate::ReplicaStore::staged_parts`]): sending
     /// continues from part `held`, which also rewinds after a disconnect.
     pub fn resume_part(&mut self, point: ReplicaPoint, held: Option<u32>) -> Result<(), Error> {
         let Some(held) = held else {
+            // A receiver cannot hold a point whose last part was never sent.
+            let unsent = self
+                .stream
+                .as_ref()
+                .is_some_and(|stream| self.sent < stream.parts());
+            if self.offered == Some(point) && unsent {
+                return Err(Error::OutsideCoverage);
+            }
             if self.offered == Some(point) {
                 self.acknowledged = self.offered.take();
                 self.stream = None;
@@ -199,7 +224,7 @@ impl ExportCursor {
                 // The tag byte and the closing CRC32C.
                 let mut out = LeWriter::with_capacity(body.len().saturating_add(5));
                 out.u8(tag).bytes(&body);
-                (ReplicaTransfer::finish(point, out)?, None)
+                (ReplicaTransfer::finish(point, out, true)?, None)
             }
             Packed::Spilled(spill) => {
                 let part_tag = if tag == BASE {

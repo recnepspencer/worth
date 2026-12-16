@@ -1,8 +1,11 @@
 //! What a receiver resumes from, on the wire: `token || point` for its
 //! durable point, or `token || point || held: u32 || tag (3 base | 4
 //! extension)` for the first `held` parts of the offer for `point`. The
-//! token is the source's own for `point`, as its packets carried it, so a
-//! source that checks it never confirms progress it did not offer.
+//! token is the source's own, as its packets carried it, so a source that
+//! checks it never confirms progress it did not offer. A source gives a
+//! packet that completes its offer ([`crate::ReplicaTransfer::completes`])
+//! a token for `point` itself and an earlier part a distinct token for a
+//! held prefix, so a prefix receipt cut down to `token || point` fails.
 use super::parts::{BASE_PART, EXTENSION_PART};
 use super::ReplicaStore;
 use crate::{Error, ReplicaPoint};
@@ -13,7 +16,8 @@ use crate::{Error, ReplicaPoint};
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ReplicaResume {
     pub point: ReplicaPoint,
-    /// The source's token for `point`.
+    /// The source's token: for `point` itself without `held`, else for a
+    /// held prefix of its offer.
     pub token: [u8; 32],
     pub held: Option<HeldParts>,
 }

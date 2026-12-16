@@ -1,6 +1,8 @@
 //! What a multi-part offer may resend, resume or refuse: the covered
 //! boundary, a receiver restart, a divergent first part, a torn staging
-//! header, a refused packing and the lowered admission of a replica.
+//! header, a refused packing, the lowered admission of a replica, the
+//! offer a replica reports while parts are refused or repeated, and when
+//! a cursor may confirm an offer in parts whole.
 
 use super::*;
 use crate::suite::chunked_wal::{payload, MIB};
@@ -217,4 +219,130 @@ fn a_replica_with_a_lower_admission_ceiling_imports_a_wider_record() {
     let source = StoreSource::Shared(Arc::new(RamMedia::new(&disk)));
     let (_, records) = ReplicaStore::open(source, lower(), binding()).unwrap();
     assert_eq!(records.last().unwrap().payload(), wide.as_slice());
+}
+
+/// What a replica reports: the offer it holds a prefix of, and what it
+/// resumes from.
+fn reported(r: &ReplicaStore) -> (Option<ReplicaResume>, Option<ReplicaResume>) {
+    (r.staged().unwrap(), r.resume().unwrap())
+}
+
+fn install(r: &mut ReplicaStore, packet: &[u8], token: u8) -> Result<(), Error> {
+    r.install(packet, [token; 32], |_| Ok::<_, Error>(()))
+}
+
+fn receive_as(r: &mut ReplicaStore, packet: &[u8], token: u8) -> Result<Option<()>, Error> {
+    r.receive(packet, [token; 32], |_| Ok(((), Default::default())))
+}
+
+/// Only a part that lands moves the offer a replica reports: a part before
+/// its turn, a part of another base before its turn, or an earlier part
+/// again under another token leaves `staged` and `resume` as they were.
+#[test]
+fn a_refused_or_repeated_part_leaves_the_reported_offer_unchanged() {
+    let (store, _) = open_ram(&RamDisk::new(), config(1));
+    append(&store, 1);
+    let (_, packets, base, _) = super::multi_part::wide_base(&store);
+    let (fork, _) = open_ram(&RamDisk::new(), config(1));
+    append(&fork, 2);
+    let (_, other, other_base, _) = super::multi_part::wide_base(&fork);
+    assert_ne!(other_base, base);
+    let mut replica = open(&RamDisk::new());
+    assert!(matches!(
+        install(&mut replica, &packets[1], 1),
+        Err(Error::OutsideCoverage)
+    ));
+    assert_eq!(reported(&replica), (None, None));
+    for packet in &packets[..2] {
+        install(&mut replica, packet, 2).unwrap();
+    }
+    let held = Some(ReplicaResume {
+        point: base,
+        token: [2; 32],
+        held: Some(HeldParts {
+            parts: 2,
+            base: true,
+        }),
+    });
+    assert_eq!(reported(&replica), (held, held));
+    assert!(matches!(
+        install(&mut replica, &other[2], 3),
+        Err(Error::OutsideCoverage)
+    ));
+    assert_eq!(reported(&replica), (held, held));
+    install(&mut replica, &packets[1], 4).unwrap();
+    assert_eq!(reported(&replica), (held, held));
+    for packet in &packets[2..] {
+        install(&mut replica, packet, 5).unwrap();
+    }
+    assert_eq!(replica.point(), Some(base));
+    let whole = Some(ReplicaResume {
+        point: base,
+        token: [5; 32],
+        held: None,
+    });
+    assert_eq!(reported(&replica), (None, whole));
+}
+
+/// Only a whole offer or the last part of one completes it, and a cursor
+/// confirms an offer in parts whole only once that part is sent. A part
+/// before its turn stages nothing the replica reports; the replica takes
+/// each token as the packet that moved it carried it.
+#[test]
+fn an_offer_in_parts_is_confirmed_whole_only_after_its_last_part() {
+    let (store, _) = open_ram(&RamDisk::new(), config(1));
+    append(&store, 1);
+    assert!(export(&store).1.completes());
+    let (mut cursor, mut replica, start) = follower(&store, &RamDisk::new());
+    let durable = Some(ReplicaResume {
+        point: start,
+        token: [7; 32],
+        held: None,
+    });
+    commit_wide(&store, 8);
+    let first = send(&store, u64::MAX, &mut cursor).unwrap();
+    let target = first.point();
+    let second = send(&store, u64::MAX, &mut cursor).unwrap();
+    assert!(!first.completes() && !second.completes());
+    assert!(matches!(cursor.resume(target), Err(Error::OutsideCoverage)));
+    assert_eq!(
+        (cursor.acknowledged(), cursor.offered()),
+        (Some(start), Some(target))
+    );
+    let (first, second) = (first.into_bytes(), second.into_bytes());
+    assert!(matches!(
+        receive_as(&mut replica, &second, 1),
+        Err(Error::OutsideCoverage)
+    ));
+    assert_eq!(reported(&replica), (None, durable));
+    assert_eq!(receive_as(&mut replica, &first, 2).unwrap(), None);
+    assert_eq!(receive_as(&mut replica, &second, 2).unwrap(), None);
+    let held = Some(ReplicaResume {
+        point: target,
+        token: [2; 32],
+        held: Some(HeldParts {
+            parts: 2,
+            base: false,
+        }),
+    });
+    assert_eq!(reported(&replica), (held, held));
+    cursor.resume_part(target, Some(2)).unwrap();
+    assert!(matches!(cursor.resume(target), Err(Error::OutsideCoverage)));
+    let last = send(&store, u64::MAX, &mut cursor).unwrap();
+    assert!(last.completes());
+    assert_eq!(
+        receive_as(&mut replica, &last.into_bytes(), 3).unwrap(),
+        Some(())
+    );
+    let whole = Some(ReplicaResume {
+        point: target,
+        token: [3; 32],
+        held: None,
+    });
+    assert_eq!(reported(&replica), (None, whole));
+    cursor.resume(target).unwrap();
+    assert_eq!(
+        (cursor.acknowledged(), cursor.offered()),
+        (Some(target), None)
+    );
 }

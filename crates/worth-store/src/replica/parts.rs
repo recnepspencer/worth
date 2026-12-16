@@ -103,7 +103,8 @@ impl Stream {
             .u32(self.parts)
             .count(slice.len())?
             .bytes(&slice);
-        ReplicaTransfer::finish(self.point, out)
+        let completes = index.checked_add(1) == Some(self.parts);
+        ReplicaTransfer::finish(self.point, out, completes)
     }
 }
 
@@ -209,19 +210,13 @@ impl ReplicaStore {
     /// Stages `part` and returns the whole verified stream once its last
     /// part is in. An earlier part arriving again changes nothing; a part
     /// past the staged prefix is refused so the sender resumes in order.
+    /// Only a part that lands moves the offer [`Self::staged`] reports,
+    /// with the token it arrived with.
     pub(super) fn stage(
         &mut self,
         part: &Part<'_>,
         token: [u8; 32],
     ) -> Result<Option<Staged>, Error> {
-        self.staging = Some(ReplicaResume {
-            point: part.point,
-            token,
-            held: Some(HeldParts {
-                parts: 0,
-                base: part.tag == BASE_PART,
-            }),
-        });
         let media = self.media.as_ref();
         let name = staging_name(part.point);
         let header = part.header();
@@ -241,6 +236,8 @@ impl ReplicaStore {
             return Err(Error::OutsideCoverage);
         }
         if staged == 0 {
+            // The sweep drops whatever prefix was held before.
+            self.staging = None;
             self.sweep_staging()?;
             media.append(&name, &header)?;
         } else {
@@ -253,6 +250,14 @@ impl ReplicaStore {
         }
         media.append(&name, part.slice)?;
         if part.index.checked_add(1) != Some(part.parts) {
+            self.staging = Some(ReplicaResume {
+                point: part.point,
+                token,
+                held: Some(HeldParts {
+                    parts: 0,
+                    base: part.tag == BASE_PART,
+                }),
+            });
             return Ok(None);
         }
         self.staging = None;

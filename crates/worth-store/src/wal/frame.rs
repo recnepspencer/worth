@@ -174,7 +174,7 @@ impl<'a> ValidatedRecord<'a> {
     /// The bytes the record occupies in its segment, over all its frames.
     pub(super) fn wire_len(&self) -> usize {
         match &self.body {
-            Body::Single { bytes, .. } => FRAME_HEADER_BYTES + bytes.len(),
+            Body::Single { bytes, .. } => FRAME_HEADER_BYTES.saturating_add(bytes.len()),
             Body::Chunked(chunked) => chunked.wire_len(),
         }
     }
@@ -312,8 +312,8 @@ impl ChunkedRecord {
             FrameRole::Cont
         };
         let prefix = prefix.finish();
-        let declared_len =
-            u32::try_from(prefix.len() + slice.len()).map_err(|_| Error::Exhausted)?;
+        let declared_len = u32::try_from(prefix.len().saturating_add(slice.len()))
+            .map_err(|_| Error::Exhausted)?;
         let fields = covered_fields(self.lsn, self.epoch, chunk_kind(role, self.clustered));
         let crc = checksum(&[&fields, &prefix, slice]);
         out.clear();
