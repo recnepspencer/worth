@@ -2,8 +2,8 @@
 //! closed under the owned-cascade and delete rules, whether a prepared delta
 //! is admitted under the writer fence, whether two deltas are disjoint, the
 //! O(V + E) mint order of a naming batch, the idempotency of keyed runs
-//! and effect reconciliation, and the grant windows and reach an authority
-//! posture rests on.
+//! and effect reconciliation, the grant windows and reach an authority
+//! posture rests on, and where a field's bytes are stored.
 //!
 //! `python3 tools/verus/run_verus.py check crates/worth-relational/src/kernel/mod.rs
 //! --crate-type lib` proves these exact bodies; `cargo` compiles them with the
@@ -24,6 +24,7 @@ mod cascade;
 mod idempotency;
 mod mint_order;
 mod posture;
+mod spill;
 
 pub(crate) use admission::{admit_commit, disjoint_deltas, Dependency, Verdict};
 pub(crate) use cascade::{admit_cascade, CascadeEdge, EdgeRule};
@@ -34,6 +35,9 @@ pub(crate) use idempotency::{
 };
 pub(crate) use mint_order::{check_order, kahn, MAX_BATCH};
 pub(crate) use posture::{reach_step, window, Window};
+pub(crate) use spill::{
+    admit_stored_slot, classify_spill, SpillDisposition, MAX_STORED_BYTES, SPILL_THRESHOLD_BYTES,
+};
 
 #[cfg(verus_keep_ghost)]
 verus! {

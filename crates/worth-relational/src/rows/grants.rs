@@ -148,11 +148,7 @@ impl Grants {
                 phase: AUTHORED,
             })
         };
-        let next = change
-            .after
-            .as_ref()
-            .map(|v| GrantRow::decode(v))
-            .transpose()?;
+        let next = change.after.as_ref().map(GrantRow::decode).transpose()?;
         if let Some(old) = index.get(&key)?
             && !old.cell().is_empty()
         {

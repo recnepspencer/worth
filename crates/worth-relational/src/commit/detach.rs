@@ -5,7 +5,7 @@
 use super::tx_graph::EdgeOrigin;
 use super::Tx;
 use crate::naming::{is_lineage_row, LineageOp, NameHolder, Record};
-use crate::rows::{directory_key, Cell, Draft, Edge, RowKey, RowRead, RowSpace};
+use crate::rows::{directory_key, Draft, Edge, RowKey, RowRead, RowSpace, StoredCell};
 use crate::schema::Schema;
 use crate::Error;
 use worth_value::DeleteRule;
@@ -16,7 +16,7 @@ pub enum Destination<'a> {
 }
 
 impl Destination<'_> {
-    fn row(&self, key: &RowKey) -> Result<Option<Cell>, Error> {
+    fn row(&self, key: &RowKey) -> Result<Option<StoredCell>, Error> {
         match self {
             Self::Snapshot(rows) => rows.row(key),
             Self::Candidate(rows) => rows.peek(key),
@@ -104,7 +104,10 @@ impl Tx {
 
     /// A replay has no erase call. Recover cleanup from the settled net
     /// change, before any caller note can author a link or transfer a name.
-    pub fn note_detachments(&mut self, writes: &[(RowKey, Option<Cell>)]) -> Result<(), Error> {
+    pub fn note_detachments(
+        &mut self,
+        writes: &[(RowKey, Option<StoredCell>)],
+    ) -> Result<(), Error> {
         if self.authority.write_actor().is_none() {
             return Ok(());
         }

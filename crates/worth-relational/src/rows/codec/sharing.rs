@@ -6,7 +6,7 @@
 use worth_authz::{BranchPolicyId, BranchProtection};
 use worth_value::Value;
 
-use super::super::cell::{cell, Cell};
+use super::super::cell::{cell, StoredCell};
 use crate::Error;
 
 /// A branch protection row, one named flag per protection.
@@ -91,7 +91,7 @@ impl BranchSharingRow {
 
     /// The home row: one boolean field per flag, then the policy id, or
     /// `false` when the protection names none.
-    pub fn cell(self) -> Cell {
+    pub fn cell(self) -> StoredCell {
         let mut fields: Vec<Value> = self.flags().into_iter().map(Value::Bool).collect();
         fields.push(
             self.policy
@@ -100,7 +100,8 @@ impl BranchSharingRow {
         cell(fields)
     }
 
-    pub fn decode(fields: &[Value]) -> Result<Self, Error> {
+    pub fn decode(cell: &StoredCell) -> Result<Self, Error> {
+        let fields = cell.fields()?;
         let [Value::Bool(forbids_direct_writes), Value::Bool(requires_distinct_approver), Value::Bool(forbids_delete), Value::Bool(forbids_merge_as_source), Value::Bool(forbids_merge_into), Value::Bool(forbids_branch_from), Value::Bool(shares_workspace), ref policy] =
             *fields
         else {

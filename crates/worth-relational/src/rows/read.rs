@@ -10,7 +10,8 @@ use std::sync::Arc;
 use worth_ptree::{CountAndMaxStamp, RangeCursor};
 
 use super::bundle::EntityBundle;
-use super::cell::{Atom, Cell, RowVersion};
+use super::cell::StoredCell;
+use super::cell::{Atom, RowVersion};
 use super::draft::Draft;
 use super::key::RowKey;
 use super::space::{as_bundle, RangeStamp, RowSpace};
@@ -22,11 +23,11 @@ pub trait RowRead {
     fn indexed(&self) -> Option<&RowSpace> {
         None
     }
-    fn row(&self, key: &RowKey) -> Result<Option<Cell>, Error>;
+    fn row(&self, key: &RowKey) -> Result<Option<StoredCell>, Error>;
     fn rows(
         &self,
         range: &RangeInclusive<RowKey>,
-        each: &mut dyn FnMut(&RowKey, &Cell),
+        each: &mut dyn FnMut(&RowKey, &StoredCell),
     ) -> Result<(), Error>;
 }
 
@@ -34,28 +35,28 @@ impl RowRead for RowSpace {
     fn indexed(&self) -> Option<&RowSpace> {
         Some(self)
     }
-    fn row(&self, key: &RowKey) -> Result<Option<Cell>, Error> {
+    fn row(&self, key: &RowKey) -> Result<Option<StoredCell>, Error> {
         Ok(self.get(key)?.map(|row| row.cell().clone()))
     }
 
     fn rows(
         &self,
         range: &RangeInclusive<RowKey>,
-        each: &mut dyn FnMut(&RowKey, &Cell),
+        each: &mut dyn FnMut(&RowKey, &StoredCell),
     ) -> Result<(), Error> {
         self.scan(range, |key, row| each(key, row.cell()))
     }
 }
 
 impl RowRead for RefCell<Draft> {
-    fn row(&self, key: &RowKey) -> Result<Option<Cell>, Error> {
+    fn row(&self, key: &RowKey) -> Result<Option<StoredCell>, Error> {
         self.borrow_mut().get(key)
     }
 
     fn rows(
         &self,
         range: &RangeInclusive<RowKey>,
-        each: &mut dyn FnMut(&RowKey, &Cell),
+        each: &mut dyn FnMut(&RowKey, &StoredCell),
     ) -> Result<(), Error> {
         self.borrow_mut().scan(range, |key, cell| each(key, cell))
     }
@@ -68,14 +69,14 @@ impl RowRead for RefCell<Draft> {
 pub struct Committed<'a>(pub(crate) RefCell<&'a mut Draft>);
 
 impl RowRead for Committed<'_> {
-    fn row(&self, key: &RowKey) -> Result<Option<Cell>, Error> {
+    fn row(&self, key: &RowKey) -> Result<Option<StoredCell>, Error> {
         self.0.borrow_mut().get_committed(key)
     }
 
     fn rows(
         &self,
         range: &RangeInclusive<RowKey>,
-        each: &mut dyn FnMut(&RowKey, &Cell),
+        each: &mut dyn FnMut(&RowKey, &StoredCell),
     ) -> Result<(), Error> {
         self.0
             .borrow_mut()
@@ -157,14 +158,14 @@ impl RowRead for RowCursor<'_> {
     fn indexed(&self) -> Option<&RowSpace> {
         Some(self.space)
     }
-    fn row(&self, key: &RowKey) -> Result<Option<Cell>, Error> {
+    fn row(&self, key: &RowKey) -> Result<Option<StoredCell>, Error> {
         self.space.row(key)
     }
 
     fn rows(
         &self,
         range: &RangeInclusive<RowKey>,
-        each: &mut dyn FnMut(&RowKey, &Cell),
+        each: &mut dyn FnMut(&RowKey, &StoredCell),
     ) -> Result<(), Error> {
         if super::grants::partition(range.start()).is_some()
             || range.start().bundled()

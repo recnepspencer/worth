@@ -61,7 +61,8 @@ impl Moved {
         let mut aspects = Vec::with_capacity(reads.len());
         for aspect in reads {
             let cell = self.before.row(&aspect_key(placement, entity, *aspect))?;
-            aspects.push(cell.map(|cell| cell.to_vec()));
+            let cell = cell.map(|cell| cell.materialize(self.before.pages()));
+            aspects.push(cell.transpose()?.map(|cell| cell.to_vec()));
         }
         Ok(RowBefore::Stood {
             scope: placement.scope,

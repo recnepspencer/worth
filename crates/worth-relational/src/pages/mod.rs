@@ -185,6 +185,14 @@ impl Pages {
         self.shared.loads.load(Ordering::Relaxed)
     }
 
+    /// Whether a spilled field can be read through these pages.
+    pub(crate) fn reads_blobs(&self) -> bool {
+        match &self.shared.backing {
+            Backing::Standalone(_) => self.audit.as_ref().is_some_and(|a| a.blobs.is_some()),
+            Backing::Home { .. } => true,
+        }
+    }
+
     /// The bytes `blob` refers to.
     pub(crate) fn blob(&self, blob: &BlobRef) -> Result<Vec<u8>, Error> {
         let id = BlobId::from_bytes(blob.chunk_root());

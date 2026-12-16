@@ -2,7 +2,7 @@
 //! immutable root is held by its movement and cannot rebase.
 use super::{Observation, Observes};
 use crate::indexes::{GroupEdit, IndexProbe, IndexSet};
-use crate::rows::{aspect_key, require, Draft, RowSpace};
+use crate::rows::{aspect_key, require, Draft, RowSpace, StoredCell};
 use crate::schema::{contribution, IndexDecl, InvariantDecl, Schema};
 use crate::Error;
 use std::collections::{BTreeMap, BTreeSet};
@@ -134,9 +134,13 @@ fn existing(
     for (id, _) in super::scoped::table_rows(draft, rule.table)? {
         let at = require(draft, id)?;
         let [a, b, c] = sources.map(|key| draft.get(&aspect_key(at, id, key)));
-        let (owner, bucket, _) =
-            contribution(class.owner, [a?.as_deref(), b?.as_deref(), c?.as_deref()])
-                .map_err(Error::Corrupt)?;
+        let (owner, bucket, _) = contribution(
+            class.owner,
+            [a?, b?, c?]
+                .each_ref()
+                .map(|c| c.as_ref().and_then(StoredCell::inline)),
+        )
+        .map_err(Error::Corrupt)?;
         groups.insert((owner, bucket));
     }
     Ok(())

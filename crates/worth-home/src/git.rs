@@ -342,10 +342,10 @@ impl Home {
     }
 
     pub fn memo(&self, key: EntityId, aspect: SchemaAspectId) -> Result<Option<Vec<Value>>, Error> {
-        Ok(self
-            .root()?
+        self.root()?
             .home_rows
             .get(&memo_key(key, aspect))?
-            .map(|row| row.cell().to_vec()))
+            .map(|row| row.cell().fields().map(<[Value]>::to_vec))
+            .transpose()
     }
 }

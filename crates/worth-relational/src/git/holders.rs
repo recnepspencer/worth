@@ -12,7 +12,7 @@ use crate::naming::{
     held_by, holder_key, is_lineage_row, lineage_key, lineage_record, placed, release_index,
     LineageOp, NameHolder, NameState, Record,
 };
-use crate::rows::{Cell, Draft, NameHolderRow, RowKey, RowRead, RowSpace};
+use crate::rows::{Draft, NameHolderRow, RowKey, RowRead, RowSpace, StoredCell};
 use crate::Error;
 
 /// Brings `rows`' holder index in line with the lineage records in
@@ -21,8 +21,8 @@ use crate::Error;
 pub fn reconcile_holders(
     rows: &mut Draft,
     sides: (&RowSpace, &RowSpace),
-    remap: &dyn Fn(&mut Cell),
-    written: &[(RowKey, Option<Cell>)],
+    remap: &dyn Fn(&mut StoredCell),
+    written: &[(RowKey, Option<StoredCell>)],
     resolutions: &Resolutions,
     clock: u64,
 ) -> Result<Vec<MergeConflict>, Error> {
@@ -68,7 +68,7 @@ pub fn reconcile_holders(
 fn chosen<'a>(
     (target, source): (&RowSpace, &RowSpace),
     side: Side,
-    remap: &dyn Fn(&mut Cell),
+    remap: &dyn Fn(&mut StoredCell),
     holder: NameHolder,
     names: impl IntoIterator<Item = &'a PersistentNameId>,
 ) -> Result<Option<PersistentNameId>, Error> {
@@ -106,10 +106,10 @@ fn retire(rows: &mut Draft, name: PersistentNameId, clock: u64) -> Result<(), Er
 pub fn restore_name(
     rows: &mut Draft,
     keeper: &RowSpace,
-    remap: &dyn Fn(&mut Cell),
+    remap: &dyn Fn(&mut StoredCell),
     holder: NameHolder,
     resolutions: &Resolutions,
-) -> Result<Vec<(RowKey, Option<Cell>)>, Error> {
+) -> Result<Vec<(RowKey, Option<StoredCell>)>, Error> {
     let Some(index) = holder_key(holder)
         .map(|index| keeper.row(&index))
         .transpose()?
@@ -146,7 +146,7 @@ pub fn restore_name(
 pub fn settle_dead_name(
     rows: &mut Draft,
     sides: (&RowSpace, &RowSpace),
-    remap: &dyn Fn(&mut Cell),
+    remap: &dyn Fn(&mut StoredCell),
     name: PersistentNameId,
     resolutions: &Resolutions,
     (clock, reported): (u64, &BTreeSet<RowKey>),

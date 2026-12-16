@@ -141,7 +141,7 @@ impl CommitRecord {
 }
 
 impl WorthBinaryValue for CommitRecord {
-    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.relational.commit_record", 5)
+    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.relational.commit_record", 6)
         .field("attribution", Attribution::FINGERPRINT);
     const MIN_WIRE_BYTES: usize = 1;
 
@@ -184,7 +184,7 @@ impl WorthBinaryValue for CommitRecord {
 }
 
 impl WorthBinaryValue for RootDelta {
-    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.relational.root_delta", 13)
+    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.relational.root_delta", 14)
         .field("bootstrap", Option::<Genesis>::FINGERPRINT)
         .field("declarations", DeclarationBinding::FINGERPRINT)
         .field("commit", CommitRecord::FINGERPRINT);

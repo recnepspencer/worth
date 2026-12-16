@@ -10,7 +10,7 @@ use worth_id::{usize_to_u64, EntityId, SchemaAspectId, ScopeKey};
 use worth_value::{InlineBytes, PersistentNameId, Value};
 
 use super::name::{Discriminator, Grammar, NameHolder, RelationEdge};
-use crate::rows::{cell, key_entities, Cell, RowKey, Scope, SystemCluster};
+use crate::rows::{cell, key_entities, RowKey, Scope, StoredCell, SystemCluster};
 use crate::Error;
 use worth_schema::SplitKey;
 
@@ -151,7 +151,7 @@ impl Record {
         self.roles.last().copied().unwrap_or(0)
     }
 
-    pub(crate) fn cell(&self) -> Cell {
+    pub(crate) fn cell(&self) -> StoredCell {
         let (live, holder) = match self.state {
             NameState::Live { holder } => (true, holder),
             NameState::Retired { last_holder } => (false, last_holder),
@@ -197,9 +197,9 @@ impl Record {
         cell(out)
     }
 
-    pub fn decode(cell: &Cell) -> Result<Self, Error> {
+    pub fn decode(cell: &StoredCell) -> Result<Self, Error> {
         let mut at = Reader {
-            fields: cell,
+            fields: cell.fields()?,
             at: 0,
         };
         let name = at.name()?;

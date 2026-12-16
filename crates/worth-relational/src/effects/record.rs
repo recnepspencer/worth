@@ -4,9 +4,9 @@
 use worth_id::{
     BranchId, Derivation, Domain, EntityId, HomeId, HomeIncarnation, SchemaAspectId, TableId,
 };
-use worth_value::{BlobRef, InlineBytes, Value};
+use worth_value::{BlobRef, InlineBytes};
 
-use crate::rows::{Cell, EffectRow, PayloadCell, RowKey, SystemCluster};
+use crate::rows::{EffectRow, PayloadCell, RowKey, StoredCell, SystemCluster};
 use crate::Error;
 
 /// Where an effect's state machine stands.
@@ -165,7 +165,7 @@ pub struct EffectRecord {
 #[derive(Debug)]
 pub struct ReplayEffects {
     pub(crate) branch: BranchId,
-    pub(crate) rows: Vec<(u64, Cell)>,
+    pub(crate) rows: Vec<(u64, StoredCell)>,
 }
 
 impl EffectRecord {
@@ -278,7 +278,7 @@ impl EffectRecord {
     }
 }
 
-pub fn encode_effect(record: &EffectRecord) -> Cell {
+pub fn encode_effect(record: &EffectRecord) -> StoredCell {
     let EffectRecord {
         id,
         intent:
@@ -311,7 +311,7 @@ pub fn encode_effect(record: &EffectRecord) -> Cell {
     .cell()
 }
 
-pub fn decode_effect(fields: &[Value]) -> Result<EffectRecord, Error> {
+pub fn decode_effect(fields: &StoredCell) -> Result<EffectRecord, Error> {
     let EffectRow {
         id,
         destination,

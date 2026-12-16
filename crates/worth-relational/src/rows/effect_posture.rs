@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 use worth_id::{EntityId, SchemaAspectId, TableId};
 use worth_value::Value;
 
-use crate::rows::{cell, Cell, RowKey, RowSpace, SystemCluster};
+use crate::rows::{cell, RowKey, RowSpace, StoredCell, SystemCluster};
 use crate::Error;
 
 /// Which effects a home may dispatch.
@@ -65,8 +65,8 @@ impl HomePosture {
         Self::from_cell(row.as_ref().map(|row| row.cell()))
     }
 
-    pub fn from_cell(row: Option<&Cell>) -> Result<Self, Error> {
-        row.map_or_else(|| Ok(Self::default()), |fields| Self::decode(fields))
+    pub fn from_cell(row: Option<&StoredCell>) -> Result<Self, Error> {
+        row.map_or_else(|| Ok(Self::default()), Self::decode)
     }
 
     // Disjoint from the former leading effect tags (0..=2). In particular
@@ -74,7 +74,7 @@ impl HomePosture {
     const PAUSED: u64 = 3;
     const RUNNING: u64 = 4;
 
-    pub fn cell(&self) -> Cell {
+    pub fn cell(&self) -> StoredCell {
         let schedules = match self.schedules {
             SchedulePosture::Paused => Self::PAUSED,
             SchedulePosture::Running => Self::RUNNING,
@@ -91,14 +91,15 @@ impl HomePosture {
         cell(fields)
     }
 
-    pub fn validate(key: &RowKey, row: Option<&Cell>) -> Result<(), Error> {
+    pub fn validate(key: &RowKey, row: Option<&StoredCell>) -> Result<(), Error> {
         if *key != posture_key() {
             return Err(Error::Corrupt("home posture key"));
         }
         Self::decode(row.ok_or(Error::Corrupt("deleted home posture"))?).map(drop)
     }
 
-    fn decode(fields: &[Value]) -> Result<Self, Error> {
+    fn decode(cell: &StoredCell) -> Result<Self, Error> {
+        let fields = cell.fields()?;
         const CORRUPT: Error = Error::Corrupt("home posture row");
         let [Value::UInt(timer), Value::UInt(tag), destinations @ ..] = fields else {
             return Err(CORRUPT);

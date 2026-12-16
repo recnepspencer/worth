@@ -67,7 +67,7 @@ impl RowSpace {
                         key,
                         RowVersion::Cell {
                             stamp,
-                            cell: Arc::clone(cell),
+                            cell: cell.clone(),
                         },
                     ),
                     None => Edit::Remove(key),

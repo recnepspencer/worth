@@ -7,6 +7,8 @@ pub use emission::EmittedEndpoint;
 pub(crate) use emission::{Emissions, Local, PlannedName};
 mod logical;
 mod rank;
+mod stored;
+pub(crate) use stored::StoredDerivedOutput;
 
 use std::ops::RangeInclusive;
 use std::sync::Arc;
@@ -18,17 +20,17 @@ use worth_value::Value;
 use worth_ptree::CountAndMaxStamp;
 
 use self::logical::LogicalRows;
-use super::{DerivedDecl, DerivedOutput, Schema};
-use crate::pages::PagedTreeStore;
+use super::{DerivedDecl, Schema};
+use crate::pages::{PagedTreeStore, Pages};
 use crate::rows::{
-    aspect_key, directory_key, Cell, DirectoryRow, RowKey, RowVersion, Scope, NO_ITEM,
+    aspect_key, directory_key, DirectoryRow, RowKey, RowVersion, Scope, StoredCell, NO_ITEM,
     RESERVED_CLUSTERS,
 };
 
 /// The paged row tree a producer reads.
 pub(crate) type RowStore = PagedTreeStore<RowKey, RowVersion, CountAndMaxStamp>;
 /// A producer's answer: its output, or why it refused its inputs.
-pub(crate) type Produced = Result<(DerivedOutput, Emissions), ProducerFailure>;
+pub(crate) type Produced = Result<(StoredDerivedOutput, Emissions), ProducerFailure>;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) enum ProducerFailure {
@@ -115,6 +117,8 @@ fn part_stamp(row: &RowVersion, key: &RowKey) -> Option<Stamp> {
 /// aspect's fields would: a read of any other aspect refuses the commit.
 pub struct DerivedReads<'r, 'g> {
     reads: &'r mut GraphReads<'g>,
+    /// Where a spilled field the producer reads is loaded from.
+    pages: &'r Pages,
     source: SourceId,
     subject: EntityId,
     /// The aspect the output is written to.
@@ -137,7 +141,7 @@ pub struct DerivedReads<'r, 'g> {
 
 impl<'r, 'g> DerivedReads<'r, 'g> {
     pub(crate) fn new(
-        reads: &'r mut GraphReads<'g>,
+        (reads, pages): (&'r mut GraphReads<'g>, &'r Pages),
         source: SourceId,
         (subject, output): (EntityId, SchemaAspectId),
         schema: &'r Schema,
@@ -145,6 +149,7 @@ impl<'r, 'g> DerivedReads<'r, 'g> {
     ) -> Self {
         Self {
             reads,
+            pages,
             source,
             subject,
             output,
@@ -182,8 +187,11 @@ impl<'r, 'g> DerivedReads<'r, 'g> {
                 "invalid emitted row set".into(),
             )));
         }
-        match result {
-            Ok(output) => Ok(Ok((output, self.emitted))),
+        match result.map(StoredDerivedOutput::classify) {
+            Ok(Ok(output)) => Ok(Ok((output, self.emitted))),
+            Ok(Err(_)) => Ok(Err(ProducerFailure::Refused(
+                "a produced field exceeds the stored budget".into(),
+            ))),
             Err(error) => error.into_output(),
         }
     }
@@ -232,18 +240,19 @@ impl<'r, 'g> DerivedReads<'r, 'g> {
         let Some(placement) = self.read_placement(entity, derived.then_some(aspect))? else {
             return Ok(None);
         };
-        self.tracked(&aspect_key(placement, entity, aspect))
+        let cell = self.tracked(&aspect_key(placement, entity, aspect))?;
+        cell.map(|cell| self.values(&cell)).transpose()
     }
 
     /// The settled value behind an output row, including bytes that will
-    /// only reach the blob store when the transaction materializes. Missing
+    /// only reach the blob store when the transaction seals. Missing
     /// and undisclosed entities both answer absent. A missing producer on
     /// an existing entity cannot supply an authoritative value.
     pub fn produced(
         &mut self,
         entity: EntityId,
         aspect: SchemaAspectId,
-    ) -> Result<Option<&'g DerivedOutput>, Unproduced> {
+    ) -> Result<Option<Arc<[Value]>>, Unproduced> {
         self.admit_fields(aspect)?;
         let unproduced = || Unproduced::refused("no producer for this row aspect");
         if !self.schema.produces(aspect) {
@@ -255,8 +264,8 @@ impl<'r, 'g> DerivedReads<'r, 'g> {
         let key = aspect_key(place, entity, aspect);
         let read = self.reads.producer_value(self.source, &key);
         match self.record(read)? {
-            Some(Ok((DerivedOutput::Absent, _))) => Ok(None),
-            Some(Ok((output, _))) => Ok(Some(output)),
+            Some(Ok((StoredDerivedOutput::Absent, _))) => Ok(None),
+            Some(Ok((StoredDerivedOutput::Inline(fields), _))) => self.values(fields).map(Some),
             Some(Err(ProducerFailure::Refused(reason))) => Err(Unproduced::refused(reason)),
             Some(Err(ProducerFailure::Store(fault))) => Err(self.unavailable(Arc::clone(fault))),
             // A live producer always takes precedence over the reopen
@@ -295,11 +304,11 @@ impl<'r, 'g> DerivedReads<'r, 'g> {
     pub(crate) fn scan_keys(
         &mut self,
         range: &RangeInclusive<RowKey>,
-        mut each: impl FnMut(&RowKey, &[Value]),
+        mut each: impl FnMut(&RowKey, &StoredCell),
     ) -> Result<u64, Unproduced> {
         let start = range.start().physical();
         let mut rows = LogicalRows::default();
-        let mut shown = |key: &RowKey, cell: &Cell| {
+        let mut shown = |key: &RowKey, cell: &StoredCell| {
             if range.contains(key) {
                 each(key, cell);
             }
@@ -316,10 +325,10 @@ impl<'r, 'g> DerivedReads<'r, 'g> {
 
     /// A tracked read of the logical row at `key`, present or absent,
     /// consuming only that row of its tree entry.
-    pub(crate) fn tracked(&mut self, key: &RowKey) -> Result<Option<Arc<[Value]>>, Unproduced> {
+    pub(crate) fn tracked(&mut self, key: &RowKey) -> Result<Option<StoredCell>, Unproduced> {
         let read = self.reads.row(self.source, key);
         let row = self.record(read)?;
-        Ok(row.and_then(|row| row.cell_of(key.aspect()).map(Arc::clone)))
+        Ok(row.and_then(|row| row.cell_of(key.aspect()).cloned()))
     }
 
     /// Calls `each` with every entity of `cluster` holding `aspect`, in
@@ -358,12 +367,15 @@ impl<'r, 'g> DerivedReads<'r, 'g> {
         }
         let range = RowKey::cluster_range(Scope::Branch, cluster);
         let part = RowKey::new(Scope::Branch, cluster, NO_ITEM, aspect);
-        let mut matched = 0;
+        let (mut matched, mut unread, pages) = (0, None, self.pages);
         let mut rows = LogicalRows::default();
-        let mut shown = |key: &RowKey, cell: &Cell| {
+        let mut shown = |key: &RowKey, cell: &StoredCell| {
             if key.item() == NO_ITEM && key.aspect() == aspect {
                 matched += 1;
-                each(key.entity(), cell);
+                match cell.materialize(pages) {
+                    Ok(fields) => each(key.entity(), &fields),
+                    Err(error) => unread = unread.take().or(Some(error)),
+                }
             }
         };
         let read = self.reads.scan_part(
@@ -376,6 +388,9 @@ impl<'r, 'g> DerivedReads<'r, 'g> {
         );
         self.record(read)?;
         rows.flush(&mut shown);
-        Ok(matched)
+        match unread {
+            Some(error) => Err(self.unread(error)),
+            None => Ok(matched),
+        }
     }
 }

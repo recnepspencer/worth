@@ -11,7 +11,7 @@ use crate::rows::{
     aspect_key, directory_key, phase_stamp, DirectoryRow, LoggedWrite, RowKey, RowSpace, AUTHORED,
     OUTPUTS,
 };
-use crate::schema::{DerivedOutput, Schema};
+use crate::schema::{Schema, StoredDerivedOutput};
 use crate::Error;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -320,10 +320,8 @@ fn implicit(
                 seen: rows.1.get(&key)?.map(|a| a.stamp()),
             });
         }
-        let value = w
-            .after
-            .as_ref()
-            .map_or(DerivedOutput::Absent, |v| DerivedOutput::Inline(v.to_vec()));
+        let value =
+            (w.after.clone()).map_or(StoredDerivedOutput::Absent, StoredDerivedOutput::Inline);
         let changed = phase_stamp(clock, AUTHORED);
         let settled = Settled {
             value: Ok((value, Default::default())),

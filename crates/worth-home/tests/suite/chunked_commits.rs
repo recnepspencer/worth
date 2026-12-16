@@ -5,7 +5,7 @@
 //! same head and every row byte-for-byte.
 
 use worth_id::EntityId;
-use worth_relational::MAIN;
+use worth_relational::{MAIN, SPILL_THRESHOLD_BYTES};
 use worth_store::{Media, RamDisk, RamMedia};
 use worth_value::Value;
 
@@ -35,12 +35,13 @@ fn wal_frames(disk: &RamDisk) -> Vec<(u64, u8)> {
     found
 }
 
-/// Labels whose names add up to [`TOTAL`] bytes, a MiB at most each.
+/// Labels whose names add up to [`TOTAL`] bytes, each at most the longest
+/// a row holds in place: a longer one would leave the record.
 fn names() -> Vec<String> {
     let mut left = TOTAL;
     let mut names = Vec::new();
     while left > 0 {
-        let len = left.min(MIB);
+        let len = left.min(SPILL_THRESHOLD_BYTES - 1);
         let tag = format!("{:08}", names.len());
         names.push(format!("{tag}{}", "w".repeat(len - tag.len())));
         left -= len;

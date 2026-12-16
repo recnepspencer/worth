@@ -273,7 +273,7 @@ fn damaged_chain(catch: bool) -> (Home, EntityId, EntityId, worth_store::Error) 
             let value = int_of(r.get(id, VALUE)?.as_deref());
             let prior = match r.follow(id, PREVIOUS, 0)? {
                 Some(parent) => match r.produced(parent, TOTAL) {
-                    Ok(Some(DerivedOutput::Inline(fields))) => int_of(Some(fields)),
+                    Ok(Some(fields)) => int_of(Some(&fields)),
                     Ok(_) => 0,
                     Err(_) if catch => 0,
                     Err(error) => return Err(error),

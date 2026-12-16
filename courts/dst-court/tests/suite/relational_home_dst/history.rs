@@ -390,6 +390,8 @@ pub(super) fn replay(
             }
         }
         Err(Error::MergeConflicts { .. }) if merged.orphans > 0 => {}
+        Err(Error::Store(worth_store::Error::BlobMissing { .. }))
+            if super::spills::unreached(&sim.model, commit) => {}
         Err(error) => panic!("{name} refused: {error:?}"),
     }
     Ok(branch)

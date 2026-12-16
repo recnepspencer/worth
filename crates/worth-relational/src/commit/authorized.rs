@@ -13,15 +13,14 @@ use std::collections::{BTreeMap, BTreeSet};
 use worth_authz::{Ability, Audience, BranchAuthorization, RowRef, ScopeWriteProbe, WriteRequest};
 use worth_exec::Work;
 use worth_id::{EntityId, ScopeKey};
-use worth_store::BlobStore;
 
 use super::settle::{settle_derived, Settlement};
 use super::tx::Tx;
 use crate::constraints::{check_referential_integrity, Facts};
 use crate::naming::{NameHolder, Record};
 use crate::rows::{
-    directory_key, Cell, Committed, DirectoryRow, Draft, Edge, LoggedWrite, RowChange, RowKey,
-    SystemCluster,
+    directory_key, Committed, DirectoryRow, Draft, Edge, LoggedWrite, RowChange, RowKey,
+    StoredCell, SystemCluster,
 };
 use crate::Error;
 
@@ -72,7 +71,7 @@ impl CommittedRowRef {
 
 /// A row only the target of a landing held, and the cell it must still hold
 /// for the landing to have changed nothing but its clock.
-pub(super) type Restamp = (RowKey, Option<Cell>);
+pub(super) type Restamp = (RowKey, Option<StoredCell>);
 
 /// A draft whose every attempted entity write the actor was admitted for.
 pub(super) struct AuthorizedDraft<'t> {
@@ -119,12 +118,11 @@ impl AuthorizedDraft<'_> {
         (edited, restamped): (&[RowChange], &[Restamp]),
         settled: Option<Settlement>,
         work: &Work,
-        blobs: &BlobStore,
     ) -> Result<(Option<Settlement>, CheckedDraft), Error> {
         let tx = self.tx;
         let mut settled = settled;
         if tx.rows.changes()? != edited {
-            settled = settle_derived(tx, work, Some(blobs))?.or(settled);
+            settled = settle_derived(tx, work)?.or(settled);
             tx.check()?;
         }
         Ok((settled, CheckedDraft::check(tx, restamped)?))

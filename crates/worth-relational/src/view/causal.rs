@@ -14,8 +14,8 @@ use crate::derived::{signal, DerivedState};
 use crate::rows::{RowKey, PRESENCE};
 use crate::Error;
 
-type Cell<F = SchemaAspectId> = (EntityId, F);
-type Downstream<F> = BTreeSet<(usize, Cell<F>)>;
+type StoredCell<F = SchemaAspectId> = (EntityId, F);
+type Downstream<F> = BTreeSet<(usize, StoredCell<F>)>;
 
 /// The aspect being read and the caller's field coordinates. A formula
 /// source and its evaluated value can name the same field. Project only
@@ -46,17 +46,17 @@ impl From<SchemaAspectId> for CausalField<'_, SchemaAspectId> {
 // v2-guard: plain-data
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct DerivedCauseTree<F = SchemaAspectId> {
-    pub root: Cell<F>,
-    pub edges: Vec<(Cell<F>, Cell<F>)>,
+    pub root: StoredCell<F>,
+    pub edges: Vec<(StoredCell<F>, StoredCell<F>)>,
     pub truncated: bool,
 }
 
 impl<F: Copy + Ord> DerivedCauseTree<F> {
     fn walk(
-        root: Cell<F>,
+        root: StoredCell<F>,
         node: NodeId,
         budget: CausalBudget,
-        dependencies: impl Fn(NodeId) -> Result<BTreeMap<Cell<F>, Option<NodeId>>, Error>,
+        dependencies: impl Fn(NodeId) -> Result<BTreeMap<StoredCell<F>, Option<NodeId>>, Error>,
     ) -> Result<Self, Error> {
         let mut tree = DerivedCauseTree {
             root,
@@ -94,7 +94,7 @@ impl<F: Copy + Ord> DerivedCauseTree<F> {
 // v2-guard: plain-data
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ImpactReport<F = SchemaAspectId> {
-    pub derived: Vec<Cell<F>>,
+    pub derived: Vec<StoredCell<F>>,
     pub invariants: Vec<&'static str>,
     pub truncated: bool,
 }
@@ -148,7 +148,7 @@ impl ReadView {
 
     fn disclosed_key(
         &self,
-        (entity, aspect): Cell,
+        (entity, aspect): StoredCell,
         disclosure: &Disclosure<'_>,
     ) -> Result<Option<RowKey>, Error> {
         if aspect == PRESENCE {
@@ -204,7 +204,7 @@ impl ReadView {
         node: NodeId,
         disclosure: &Disclosure<'_>,
         project: &dyn Fn(TableId, SchemaAspectId) -> Option<F>,
-    ) -> Result<BTreeMap<Cell<F>, Option<NodeId>>, Error> {
+    ) -> Result<BTreeMap<StoredCell<F>, Option<NodeId>>, Error> {
         let mut inputs = BTreeMap::new();
         let mut admit = |key: RowKey, upstream: Option<NodeId>| -> Result<(), Error> {
             let cell = (key.entity(), key.aspect());

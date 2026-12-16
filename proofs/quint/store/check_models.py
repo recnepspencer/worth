@@ -24,7 +24,8 @@ through `DirectoryOpenTrace`, and the worth-store traces: `recovery.itf.json`
 through `UnifiedCheckpointTrace` and `BlobStagingGcTrace`, and `backup.itf.json`
 (tests/suite/backup.rs) through `CheckpointBackupTrace`. Replay `archive.itf.json`
 from worth-relational (tests/suite/blob_retention/archive.rs) through
-`ContinuousArchiveTrace`. WitnessedAudit checks the independently expected
+`ContinuousArchiveTrace`, and `column_spill_gc.itf.json` from worth-home
+(tests/suite/quint_traces/column_spill.rs) through `ColumnSpillTrace`. WitnessedAudit checks the independently expected
 terminal and pending rollover. Replay `audit.itf.json` from worth-devtools
 (tests/suite/audit.rs) through `WitnessedAuditTrace`. `--replica` runs only the
 ReplicaImport and ReplicaParts rows, and replays `replica_parts.itf.json`
@@ -50,6 +51,7 @@ import run_batch  # noqa: E402  (the shared Quint scheduler, beside run_quint.py
 MODELS = HERE / "StoreModels.qnt"
 DIRECTORY = "11"  # two five-phase creates separated by a close
 RECOVERY, CHECKPOINT, BLOBS = "13", "10", "6"  # repeated recovery needs 13 steps
+SPILLS = "7"  # a long field written, checkpointed, deleted and swept takes 7 steps
 SAMPLES, STEPS = "5000", "14"
 
 # (module, invariant, must hold, Apalache step bound)
@@ -92,6 +94,11 @@ RUNS: list[tuple[str, str, bool, str]] = [
     ("IgnoresReaders", "ReadersResolve", False, BLOBS),
     ("IgnoresLeases", "StagedChunksPresent", False, BLOBS),
     ("CollectsYoungBlobs", "ReferencesResolve", False, BLOBS),
+    ("SpillsColumns", "Safe", True, SPILLS),
+    ("FlushWalBeforeSpillBlob", "LoggedResolve", False, SPILLS),
+    ("DropSpillFromLiveTrace", "RowsResolve", False, SPILLS),
+    ("DropDerivedSettledRoot", "SettledResolve", False, SPILLS),
+    ("ReleaseSpillPinBeforePublish", "PendingResolve", False, SPILLS),
     ("Examines", "WitnessedExtendsExpected", True, "7"),
     ("TrustsPackage", "WitnessedExtendsExpected", False, "2"),
     ("Archives", "Safe", True, "8"),
@@ -122,6 +129,8 @@ WITNESSES: list[tuple[str, str, str]] = [
     ("Checkpoints", "witnessPublishedAndRetired", CHECKPOINT),
     ("Collects", "witnessReaderAlone", BLOBS),
     ("Collects", "witnessLeaseSurvivesSweep", BLOBS),
+    ("SpillsColumns", "witnessReclaimed", SPILLS),
+    ("SpillsColumns", "witnessColdSettledKept", SPILLS),
     ("BacksUp", "witnessRetiredMidCopy", CHECKPOINT),
     ("Examines", "witnessRolloverPending", "5"),
     ("Archives", "witnessPartialDoubleCrash", "8"),
@@ -138,6 +147,7 @@ TRACES: list[tuple[pathlib.Path, str, pathlib.Path]] = [
     (HERE / "DoubleCrashRecoveryTrace.qnt", "ChunkedWalTrace", HERE / "chunked_wal.itf.json"),
     (HERE / "UnifiedCheckpoint.qnt", "UnifiedCheckpointTrace", HERE / "checkpoint.itf.json"),
     (HERE / "BlobStagingGc.qnt", "BlobStagingGcTrace", HERE / "blob_gc.itf.json"),
+    (HERE / "BlobStagingGc.qnt", "ColumnSpillTrace", HERE / "column_spill_gc.itf.json"),
     (HERE / "WitnessedAudit.qnt", "WitnessedAuditTrace", HERE / "audit.itf.json"),
     (HERE / "ContinuousArchive.qnt", "ContinuousArchiveTrace", HERE / "archive.itf.json"),
     (HERE / "CheckpointBackup.qnt", "CheckpointBackupTrace", HERE / "backup.itf.json"),

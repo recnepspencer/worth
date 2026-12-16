@@ -9,7 +9,7 @@ use super::laws::{kept, law_of};
 use super::merge::{ConflictKind, MergeConflict, MergeOutcome, MergeSides, Resolutions, Side};
 use crate::naming::Record;
 use crate::rows::{
-    aspect_key, directory_key, Atom, Cell, DirectoryRow, RowKey, RowSpace, PRESENCE,
+    aspect_key, directory_key, Atom, DirectoryRow, RowKey, RowSpace, StoredCell, PRESENCE,
 };
 use crate::schema::Schema;
 use crate::Error;
@@ -143,7 +143,10 @@ fn edited(
 /// Scopes on an otherwise identical live name follow the directory
 /// decision. A retired holder keeps its own historical scopes. An equal
 /// rewrite is not evidence of a scope change.
-pub fn only_holder_scopes(target: Option<&Cell>, source: Option<&Cell>) -> Result<bool, Error> {
+pub fn only_holder_scopes(
+    target: Option<&StoredCell>,
+    source: Option<&StoredCell>,
+) -> Result<bool, Error> {
     let (Some(target), Some(source)) = (target, source) else {
         return Ok(false);
     };

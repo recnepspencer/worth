@@ -34,7 +34,7 @@ pub(crate) struct Submission {
     pub branch: BranchId,
     pub lease: Option<EntityId>,
     pub prepared: Box<Prepared>,
-    /// The overlay `prepared` stored its derived blobs in, flushed to the
+    /// The overlay `prepared` stored its long fields in, flushed to the
     /// store only once the cut admits the action.
     pub blobs: worth_store::BlobStore,
     pub expected: Option<worth_relational::ExpectedHeadToken>,

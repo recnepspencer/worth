@@ -17,8 +17,8 @@ use worth_value::Value;
 use super::branch_plane::stored_protection;
 use super::grant_rows::{decode_grant, grant_key, grants_range, readable_allow, ENTITY_TARGET};
 use crate::rows::{
-    aspect_key, directory_key, in_range, out_range, Cell, DirectoryRow, PrincipalRow, RowKey,
-    RowRead, Scope, SystemCluster, NO_ITEM, PRESENCE,
+    aspect_key, directory_key, in_range, out_range, DirectoryRow, PrincipalRow, RowKey, RowRead,
+    Scope, StoredCell, SystemCluster, NO_ITEM, PRESENCE,
 };
 use crate::Error;
 
@@ -263,7 +263,7 @@ impl<H: RowRead + ?Sized, B: RowRead + ?Sized> FactReader for Facts<'_, H, B> {
                 .row(&aspect_key(placement, entity, field.aspect())),
         )?;
         let index = usize::try_from(field.index()).ok()?;
-        row.get(index).cloned()
+        row.inline()?.get(index).cloned()
     }
 
     fn branch_vote(
@@ -361,6 +361,6 @@ impl<H: RowRead + ?Sized, B: RowRead + ?Sized> FactReader for Facts<'_, H, B> {
 }
 
 /// A principal's status row.
-pub(crate) fn principal_cell(active: bool) -> Cell {
+pub(crate) fn principal_cell(active: bool) -> StoredCell {
     PrincipalRow { active }.cell()
 }

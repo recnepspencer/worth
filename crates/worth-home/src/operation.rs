@@ -53,7 +53,7 @@ impl Owner {
         let Some(value) = root.home_rows.get(&key)? else {
             return Ok(None);
         };
-        Ok(Some(match value.cell().as_ref() {
+        Ok(Some(match value.cell().fields()? {
             [Value::UInt(id)] => Self {
                 current: *id,
                 anchor: *id,

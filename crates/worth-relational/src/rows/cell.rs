@@ -2,45 +2,255 @@
 
 use std::sync::Arc;
 
-use worth_id::{usize_to_u64, CommitSeq, RecoveryEpoch, SchemaAspectId, Stamp};
+use worth_id::{usize_to_u64, CommitSeq, EntityId, RecoveryEpoch, SchemaAspectId, Stamp};
 use worth_ptree::Stamped;
-use worth_value::Value;
+use worth_value::{BlobRef, Value};
 
 use super::bundle::EntityBundle;
+use super::key::{RowKey, RESERVED_CLUSTERS};
+use super::spill::{disposition, too_large, SpillRef, StoredValue};
+use crate::kernel::SpillDisposition;
+use crate::pages::Pages;
+use crate::Error;
 
-/// An aspect's fields. Shared, so a fork or an index copy never clones values.
-pub type Cell = Arc<[Value]>;
+/// An aspect's fields as a row stores them. Shared, so a fork or an index
+/// copy never clones values. A cell none of whose fields is spilled is the
+/// fields themselves; one with a spilled field holds each as a
+/// [`StoredValue`].
+#[derive(Clone, Debug)]
+pub struct StoredCell(Repr);
 
-pub fn cell(values: Vec<Value>) -> Cell {
-    Arc::from(values)
+#[derive(Clone, Debug)]
+enum Repr {
+    Inline(Arc<[Value]>),
+    /// At least one field is spilled. `held` is every field's value while
+    /// all of them are in memory.
+    Spilled {
+        slots: Arc<[StoredValue]>,
+        held: Option<Arc<[Value]>>,
+    },
 }
+
+/// The cell of `values`, for a row whose own layout bounds its fields.
+pub fn cell(values: Vec<Value>) -> StoredCell {
+    let spills = |value: &Value| disposition(value) == SpillDisposition::Spill;
+    if !values.iter().any(spills) {
+        return StoredCell(Repr::Inline(Arc::from(values)));
+    }
+    let slots = values.iter().cloned().map(StoredValue::bounded).collect();
+    let held = Some(Arc::from(values));
+    StoredCell(Repr::Spilled { slots, held })
+}
+
+impl StoredCell {
+    /// Classifies every field of a row an application or a producer wrote.
+    pub(crate) fn from_values(values: Vec<Value>) -> Result<Self, Error> {
+        let rejected = |value: &Value| disposition(value) == SpillDisposition::RejectTooLarge;
+        match values.iter().any(rejected) {
+            true => Err(too_large()),
+            false => Ok(cell(values)),
+        }
+    }
+
+    /// The cell of `slots`, each already classified.
+    pub(crate) fn from_slots(slots: Vec<StoredValue>) -> Self {
+        if slots.iter().any(|slot| slot.spill().is_some()) {
+            let held = slots.iter().map(|slot| slot.held().cloned()).collect();
+            let slots = Arc::from(slots);
+            return Self(Repr::Spilled { slots, held });
+        }
+        let inline = slots.into_iter().filter_map(StoredValue::into_inline);
+        Self(Repr::Inline(inline.collect()))
+    }
+
+    pub fn len(&self) -> usize {
+        match &self.0 {
+            Repr::Inline(values) => values.len(),
+            Repr::Spilled { slots, .. } => slots.len(),
+        }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    /// The fields in place, when none is spilled. Every row whose layout
+    /// keeps its fields short is matched through this.
+    pub fn inline(&self) -> Option<&[Value]> {
+        match &self.0 {
+            Repr::Inline(values) => Some(values),
+            Repr::Spilled { .. } => None,
+        }
+    }
+
+    /// The fields in place. A cell with a cold field has none to lend: a
+    /// row of relational's own is read with its fields in memory
+    /// ([`Atom::read`]), and an application row's reader materializes it.
+    pub fn fields(&self) -> Result<&[Value], Error> {
+        match &self.0 {
+            Repr::Inline(values) => Ok(values),
+            Repr::Spilled { held, .. } => held
+                .as_deref()
+                .ok_or(Error::Schema("a spilled field is read without its blob")),
+        }
+    }
+
+    /// Field `at`, as stored.
+    pub fn slot(&self, at: usize) -> Option<StoredValue> {
+        match &self.0 {
+            Repr::Inline(values) => values.get(at).map(StoredValue::of_inline),
+            Repr::Spilled { slots, .. } => slots.get(at).cloned(),
+        }
+    }
+
+    /// Field `at` in place, unless it is spilled.
+    pub fn field(&self, at: usize) -> Option<&Value> {
+        match &self.0 {
+            Repr::Inline(values) => values.get(at),
+            Repr::Spilled { slots, .. } => slots.get(at).and_then(StoredValue::inline),
+        }
+    }
+
+    /// Every field, as stored, in order.
+    pub fn slots(&self) -> impl Iterator<Item = StoredValue> + '_ {
+        (0..self.len()).filter_map(|at| self.slot(at))
+    }
+
+    /// Every entity a field names. An entity is never a spilled field.
+    pub(crate) fn entities(&self) -> impl Iterator<Item = EntityId> + '_ {
+        let named = |value: &Value| {
+            if let Value::Entity(id) = value {
+                Some(*id)
+            } else {
+                None
+            }
+        };
+        (0..self.len()).filter_map(move |at| self.field(at).and_then(named))
+    }
+
+    /// The cell with every entity it names replaced by `renamed`'s answer.
+    pub(crate) fn renamed(&self, renamed: impl Fn(EntityId) -> EntityId) -> Self {
+        let rename = |slot: StoredValue| match slot.inline() {
+            Some(Value::Entity(id)) => StoredValue::of_inline(&Value::Entity(renamed(*id))),
+            _ => slot,
+        };
+        Self::from_slots(self.slots().map(rename).collect())
+    }
+
+    fn spilled(&self) -> &[StoredValue] {
+        match &self.0 {
+            Repr::Inline(_) => &[],
+            Repr::Spilled { slots, .. } => slots,
+        }
+    }
+
+    /// Every blob the cell keeps alive, explicit or spilled.
+    pub fn held_blobs(&self) -> impl Iterator<Item = &BlobRef> + '_ {
+        let inline = self.inline().unwrap_or_default();
+        (inline.iter().filter_map(Value::held_blob))
+            .chain(self.spilled().iter().filter_map(StoredValue::held_blob))
+    }
+
+    /// Each spilled field whose bytes are still in memory.
+    pub(crate) fn unflushed(&self) -> impl Iterator<Item = (&SpillRef, &[u8])> + '_ {
+        self.spilled().iter().filter_map(StoredValue::unflushed)
+    }
+
+    /// The fields' values, reading each cold field from the blob store. A
+    /// cell whose fields are all in memory is shared, not copied.
+    pub fn materialize(&self, pages: &Pages) -> Result<Arc<[Value]>, Error> {
+        match &self.0 {
+            Repr::Inline(values) => Ok(Arc::clone(values)),
+            Repr::Spilled {
+                held: Some(values), ..
+            } => Ok(Arc::clone(values)),
+            Repr::Spilled { slots, held: None } => {
+                slots.iter().map(|slot| slot.materialize(pages)).collect()
+            }
+        }
+    }
+
+    /// The cell with every field in memory, as [`fields`](Self::fields)
+    /// lends them. Pages that read no blobs leave a cold field cold.
+    pub fn warm(&self, pages: &Pages) -> Result<Self, Error> {
+        match &self.0 {
+            Repr::Spilled { slots, held: None } if pages.reads_blobs() => {
+                let warm: Result<Vec<_>, _> = slots.iter().map(|slot| slot.warm(pages)).collect();
+                Ok(Self::from_slots(warm?))
+            }
+            Repr::Inline(_) | Repr::Spilled { .. } => Ok(self.clone()),
+        }
+    }
+
+    /// Whether both cells are one allocation: equal without comparing.
+    pub(crate) fn shares(&self, other: &Self) -> bool {
+        match (&self.0, &other.0) {
+            (Repr::Inline(a), Repr::Inline(b)) => Arc::ptr_eq(a, b),
+            (Repr::Spilled { slots: a, .. }, Repr::Spilled { slots: b, .. }) => Arc::ptr_eq(a, b),
+            (Repr::Inline(_), Repr::Spilled { .. }) | (Repr::Spilled { .. }, Repr::Inline(_)) => {
+                false
+            }
+        }
+    }
+}
+
+/// A cell holds a spilled field exactly when one of its fields is long
+/// enough to spill, so cells of different forms differ in a field.
+impl PartialEq for StoredCell {
+    fn eq(&self, other: &Self) -> bool {
+        match (&self.0, &other.0) {
+            (Repr::Inline(a), Repr::Inline(b)) => a == b,
+            (Repr::Spilled { slots: a, .. }, Repr::Spilled { slots: b, .. }) => a == b,
+            (Repr::Inline(_), Repr::Spilled { .. }) | (Repr::Spilled { .. }, Repr::Inline(_)) => {
+                false
+            }
+        }
+    }
+}
+
+impl Eq for StoredCell {}
 
 /// One logical row: an aspect's fields and the stamp of the commit phase
 /// that last wrote them.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Atom {
     stamp: Stamp,
-    cell: Cell,
+    cell: StoredCell,
 }
 
 impl Atom {
-    pub(crate) fn new(stamp: Stamp, cell: Cell) -> Self {
+    pub(crate) fn new(stamp: Stamp, cell: StoredCell) -> Self {
         Self { stamp, cell }
+    }
+
+    /// The row at `key` as its typed reader takes it. A row of relational's
+    /// own clusters has every spilled field in memory, because its decoder
+    /// reads the fields in place; an application row stays as stored.
+    pub(super) fn read(
+        key: &RowKey,
+        version: (Stamp, &StoredCell),
+        pages: &Pages,
+    ) -> Result<Self, Error> {
+        let (stamp, cell) = version;
+        let cell = match key.cluster() < RESERVED_CLUSTERS {
+            true => cell.clone(),
+            false => cell.warm(pages)?,
+        };
+        Ok(Self { stamp, cell })
     }
 
     pub fn stamp(&self) -> Stamp {
         self.stamp
     }
 
-    pub fn cell(&self) -> &Cell {
+    pub fn cell(&self) -> &StoredCell {
         &self.cell
     }
 
     /// Whether two atoms are one version: one stamp and one cell, compared
     /// by pointer before by value.
     pub(crate) fn same(&self, other: &Atom) -> bool {
-        self.stamp == other.stamp
-            && (Arc::ptr_eq(&self.cell, &other.cell) || self.cell == other.cell)
+        self.stamp == other.stamp && (self.cell.shares(&other.cell) || self.cell == other.cell)
     }
 }
 
@@ -49,14 +259,14 @@ impl Atom {
 /// own clusters, home and volatile rows) is one cell.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum RowVersion {
-    Cell { stamp: Stamp, cell: Cell },
+    Cell { stamp: Stamp, cell: StoredCell },
     Bundle(Arc<EntityBundle>),
 }
 
 impl RowVersion {
     /// The fields this entry holds for `aspect`, lent in place: a cell's
     /// own, whatever the aspect, or the bundle's aspect.
-    pub fn cell_of(&self, aspect: SchemaAspectId) -> Option<&Cell> {
+    pub fn cell_of(&self, aspect: SchemaAspectId) -> Option<&StoredCell> {
         match self {
             Self::Cell { cell, .. } => Some(cell),
             Self::Bundle(bundle) => bundle.cell(aspect),

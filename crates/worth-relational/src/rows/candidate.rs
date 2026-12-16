@@ -5,7 +5,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::{Bound, RangeInclusive};
 
-use super::cell::{Cell, Phase, AUTHORED};
+use super::cell::StoredCell;
+use super::cell::{Phase, AUTHORED};
 use super::key::RowKey;
 use super::read::RowCursor;
 use super::space::{RowChange, RowSpace};
@@ -14,7 +15,7 @@ use crate::Error;
 /// One pending write: the fields (`None` deletes) and the phase it took.
 #[derive(Clone)]
 struct Written {
-    after: Option<Cell>,
+    after: Option<StoredCell>,
     phase: Phase,
     // A producer can replace an attempted action write before admission.
     authored: bool,
@@ -68,7 +69,7 @@ impl RowCandidate {
         &self,
         key: &RowKey,
         base: Option<super::Atom>,
-    ) -> Result<Option<Cell>, Error> {
+    ) -> Result<Option<StoredCell>, Error> {
         if self.opening.is_some() {
             return self.get(key);
         }
@@ -78,7 +79,7 @@ impl RowCandidate {
         })
     }
 
-    pub(crate) fn get(&self, key: &RowKey) -> Result<Option<Cell>, Error> {
+    pub(crate) fn get(&self, key: &RowKey) -> Result<Option<StoredCell>, Error> {
         match self.writes.get(key) {
             Some(write) => Ok(write.after.clone()),
             None => Ok(self.root.get(key)?.map(|row| row.cell().clone())),
@@ -92,7 +93,7 @@ impl RowCandidate {
         }
     }
 
-    pub(crate) fn put(&mut self, key: RowKey, cell: Cell) {
+    pub(crate) fn put(&mut self, key: RowKey, cell: StoredCell) {
         self.write(key, Some(cell));
     }
 
@@ -101,7 +102,7 @@ impl RowCandidate {
         self.write(key, None);
     }
 
-    fn write(&mut self, key: RowKey, after: Option<Cell>) {
+    fn write(&mut self, key: RowKey, after: Option<StoredCell>) {
         let write = self.writes.entry(key).or_insert(Written {
             after: None,
             phase: self.phase,
@@ -115,7 +116,7 @@ impl RowCandidate {
     /// Writes `cell` at `key` as a change even when it is the base's cell,
     /// so the row takes this commit's stamp: a merge writes every key it
     /// decides at the merge clock unless it may keep the target's atom.
-    pub(crate) fn restamp(&mut self, key: RowKey, cell: Cell) {
+    pub(crate) fn restamp(&mut self, key: RowKey, cell: StoredCell) {
         self.restamped.insert(key);
         self.put(key, cell);
     }
@@ -124,7 +125,7 @@ impl RowCandidate {
     pub(crate) fn scan(
         &self,
         range: &RangeInclusive<RowKey>,
-        mut each: impl FnMut(&RowKey, &Cell),
+        mut each: impl FnMut(&RowKey, &StoredCell),
     ) -> Result<(), Error> {
         self.scan_while(range, |key, cell| {
             each(key, cell);
@@ -136,7 +137,7 @@ impl RowCandidate {
     pub(crate) fn scan_while(
         &self,
         range: &RangeInclusive<RowKey>,
-        mut each: impl FnMut(&RowKey, &Cell) -> Result<bool, Error>,
+        mut each: impl FnMut(&RowKey, &StoredCell) -> Result<bool, Error>,
     ) -> Result<(), Error> {
         let mut written = self.overlay(range).peekable();
         let mut more = true;
@@ -238,7 +239,7 @@ impl RowCandidate {
     fn overlay<'a>(
         &'a self,
         range: &RangeInclusive<RowKey>,
-    ) -> impl Iterator<Item = (&'a RowKey, &'a Option<Cell>)> + 'a {
+    ) -> impl Iterator<Item = (&'a RowKey, &'a Option<StoredCell>)> + 'a {
         self.writes
             .range((
                 Bound::Included(*range.start()),

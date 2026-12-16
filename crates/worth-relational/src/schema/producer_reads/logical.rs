@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use worth_id::SchemaAspectId;
 
-use crate::rows::{aspect_of, Cell, EntityBundle, RowKey, RowVersion};
+use crate::rows::{aspect_of, EntityBundle, RowKey, RowVersion, StoredCell};
 
 /// The logical rows of a scan in key order. A produced aspect of an entity
 /// follows the entity's bundle in the scan and stands in place of the
@@ -12,7 +12,7 @@ use crate::rows::{aspect_of, Cell, EntityBundle, RowKey, RowVersion};
 #[derive(Default)]
 pub(super) struct LogicalRows {
     held: Option<(RowKey, Arc<EntityBundle>)>,
-    produced: Vec<(SchemaAspectId, Cell)>,
+    produced: Vec<(SchemaAspectId, StoredCell)>,
 }
 
 impl LogicalRows {
@@ -20,7 +20,7 @@ impl LogicalRows {
         &mut self,
         key: &RowKey,
         row: &RowVersion,
-        each: &mut dyn FnMut(&RowKey, &Cell),
+        each: &mut dyn FnMut(&RowKey, &StoredCell),
     ) {
         match row {
             RowVersion::Cell { cell, .. }
@@ -30,7 +30,7 @@ impl LogicalRows {
                         .as_ref()
                         .is_some_and(|(entry, _)| *entry == key.physical()) =>
             {
-                self.produced.push((key.aspect(), Arc::clone(cell)));
+                self.produced.push((key.aspect(), cell.clone()));
             }
             RowVersion::Cell { cell, .. } => {
                 self.flush(each);
@@ -44,7 +44,7 @@ impl LogicalRows {
     }
 
     /// Shows the held bundle's aspects, each produced one in its place.
-    pub(super) fn flush(&mut self, each: &mut dyn FnMut(&RowKey, &Cell)) {
+    pub(super) fn flush(&mut self, each: &mut dyn FnMut(&RowKey, &StoredCell)) {
         let Some((entry, bundle)) = self.held.take() else {
             return;
         };

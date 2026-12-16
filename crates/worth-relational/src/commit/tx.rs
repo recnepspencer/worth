@@ -24,8 +24,8 @@ use crate::indexes::IndexSet;
 use crate::lifecycle::{Holder, Transition};
 use crate::naming::PostureCheck;
 use crate::rows::{
-    aspect_key, cell, locate, require, Committed, DirectoryRow, Draft, RowChange, RowKey, RowSpace,
-    Scope, RESERVED_CLUSTERS,
+    aspect_key, locate, require, Committed, DirectoryRow, Draft, RowChange, RowKey, RowSpace,
+    Scope, StoredCell, RESERVED_CLUSTERS,
 };
 use crate::schema::Schema;
 use crate::Error;
@@ -250,11 +250,11 @@ impl Tx {
         fields: Vec<Value>,
     ) -> Result<(), Error> {
         self.schema.authored(aspect)?;
-        check_shape(&self.schema, entity, aspect, &fields)?;
+        let after = StoredCell::from_values(fields)?;
+        check_shape(&self.schema, entity, aspect, &after)?;
         let placement = require(&mut self.rows, entity)?;
         let key = aspect_key(placement, entity, aspect);
         let before = self.rows.get(&key)?;
-        let after = cell(fields);
         reclaim(
             &self.schema,
             &mut self.rows,

@@ -133,6 +133,9 @@ fn signed(sim: &mut Sim, span: u64) -> i64 {
 
 /// One random field image of a cell aspect.
 pub(super) fn cell_fields(sim: &mut Sim, aspect: SchemaAspectId) -> Vec<Value> {
+    if aspect == NOTE && sim.rng.chance(1, 3) {
+        return super::spills::long_note(sim);
+    }
     let ints: Vec<i64> = match aspect {
         SPAN => {
             let low = signed(sim, 40);

@@ -148,18 +148,14 @@ impl RowSpace {
     fn bind_revision(
         &self,
         change: &mut RowChange,
-        setting: Option<&super::Cell>,
+        setting: Option<&super::StoredCell>,
     ) -> Result<(Option<EffectRow>, Option<EffectRow>), Error> {
         let before = change
             .before
             .as_ref()
             .map(|v| EffectRow::decode(v.cell()))
             .transpose()?;
-        let mut after = change
-            .after
-            .as_ref()
-            .map(|v| EffectRow::decode(v))
-            .transpose()?;
+        let mut after = change.after.as_ref().map(EffectRow::decode).transpose()?;
         if let Some(row) = after.as_mut()
             && before.is_none()
             && row.dispatchable
@@ -172,7 +168,7 @@ impl RowSpace {
                     .cell()
                     .clone(),
             };
-            let [Value::UInt(revision)] = active.as_ref() else {
+            let Some([Value::UInt(revision)]) = active.inline() else {
                 return Err(Error::Corrupt("effect policy revision"));
             };
             row.progress.policy = *revision;

@@ -20,11 +20,12 @@ fn malformed() -> RamDisk {
         .unwrap();
     home.checkpoint().unwrap();
     drop(home);
-    // Three UInt fields: schedule tag, Scoped tag, unique destination.
+    // Three UInt fields, each stored in its row: schedule tag, Scoped tag,
+    // unique destination.
     let wire = |timer| {
         [timer, 2_u64, 987654321]
             .into_iter()
-            .flat_map(|v| std::iter::once(2).chain(v.to_le_bytes()))
+            .flat_map(|v| [0, 2].into_iter().chain(v.to_le_bytes()))
             .collect::<Vec<_>>()
     };
     corrupt_record(&disk, &wire(3), &wire(99));

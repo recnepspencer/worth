@@ -1,8 +1,8 @@
 //! Speculate by rank, then publish one canonical bucket at a time. The
 //! cache survives projection passes and any newly discovered child stage.
 use super::{
-    fence_reads, materialize, BTreeSet, BlobStore, DerivedReport, Error, NodeId, Pending, Stages,
-    Target, Tx, Work,
+    fence_reads, materialize, BTreeSet, DerivedReport, Error, NodeId, Pending, Stages, Target, Tx,
+    Work,
 };
 use crate::derived::wave::{Bucket, OrderKey, Proposal};
 use crate::rows::{RowChange, RowSpace};
@@ -15,7 +15,6 @@ pub(super) struct Publication<'a> {
     pub(super) names: &'a mut Pending,
     pub(super) targets: &'a mut BTreeSet<Target>,
     pub(super) report: &'a mut DerivedReport,
-    pub(super) blobs: Option<&'a BlobStore>,
     pub(super) clock: u64,
 }
 
@@ -181,7 +180,6 @@ impl Publication<'_> {
                     names: &mut names.clone(),
                     targets: &mut BTreeSet::new(),
                     report: &mut DerivedReport::default(),
-                    blobs: None,
                     clock,
                 };
                 // A speculative error only cuts this chain short. The real
@@ -244,7 +242,7 @@ impl Publication<'_> {
             }
         }
         let advanced = stages.advance(self.tx, |tx, s| {
-            materialize(tx, &s.state, &touched, self.blobs, self.names)
+            materialize(tx, &s.state, &touched, self.names)
         })?;
         Ok(advanced || stages.indexes.is_some())
     }

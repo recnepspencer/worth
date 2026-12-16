@@ -11,7 +11,9 @@ use super::merge_inputs::MergeInputs;
 use crate::Error;
 use worth_relational::Schema;
 use worth_relational::{is_lineage_row, NameHolder, Record};
-use worth_relational::{Cell, ClusterSpec, Draft, Edge, LoggedWrite, RowKey, RowRead, RowSpace};
+use worth_relational::{
+    ClusterSpec, Draft, Edge, LoggedWrite, RowKey, RowRead, RowSpace, StoredCell,
+};
 use worth_relational::{Destination, MergeConflict, Tx};
 
 /// Cleanup is established on the source's own change. The target may
@@ -87,7 +89,7 @@ impl MergeInputs {
     pub(crate) fn landing_keys(
         &self,
         tx: &Tx,
-    ) -> Result<(BTreeSet<RowKey>, Vec<(RowKey, Option<Cell>)>), Error> {
+    ) -> Result<(BTreeSet<RowKey>, Vec<(RowKey, Option<StoredCell>)>), Error> {
         let mut written = self.source_keys.clone();
         let mut restamped = Vec::new();
         for key in tx.schema().admission_keys(tx.branch_draft())? {
@@ -170,7 +172,7 @@ pub(super) fn restamp_again(
     tx: &mut Tx,
     replayed: &[LoggedWrite],
     written: &BTreeSet<RowKey>,
-) -> Result<Vec<(RowKey, Option<Cell>)>, Error> {
+) -> Result<Vec<(RowKey, Option<StoredCell>)>, Error> {
     let mut restamped = Vec::new();
     for LoggedWrite { key, .. } in replayed.iter().filter(|write| write.restamped) {
         let standing = tx.edit_draft().get_committed(key)?;
@@ -189,7 +191,7 @@ pub(super) fn restamp_again(
 pub(super) fn note_landing(
     tx: &mut Tx,
     note: Option<&mut dyn FnMut(&mut Tx) -> Result<(), Error>>,
-    restamped: &mut Vec<(RowKey, Option<Cell>)>,
+    restamped: &mut Vec<(RowKey, Option<StoredCell>)>,
 ) -> Result<(), Error> {
     if let Some(note) = note {
         tx.edit_draft().begin_stage();

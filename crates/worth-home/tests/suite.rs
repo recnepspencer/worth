@@ -135,6 +135,7 @@ mod suite {
     mod schedule_firing;
     mod scope_move;
     mod speculative_discard_lanes;
+    mod spilled_disclosure;
     mod staged_derived_blobs;
     mod strict_throughput;
     mod unknown_grant_abilities;

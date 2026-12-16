@@ -128,7 +128,7 @@ pub(crate) fn seal(
         refreshed.push((key, tx.rows.peek(&key)?));
     }
     stages.push(CommitStage::UpdateIndirectIndexKeysAndDerivedViews);
-    let settled = settle_derived(&mut tx, &work, Some(blobs))?;
+    let settled = settle_derived(&mut tx, &work)?;
     stages.push(CommitStage::DiscoverUnopenedAffectedScopes);
     let affected = discover_affected_scopes(&mut tx)?;
     stages.push(CommitStage::RunConstraintsAndInvariants);
@@ -138,8 +138,7 @@ pub(crate) fn seal(
     let unchanged = unchanged_keys(&tx, &refreshed)?;
     let authorized = authorize(&mut tx, &unchanged)?;
     stages.push(CommitStage::SettleRemainingRequiredOutputs);
-    let (settled, checked) =
-        authorized.settle_remaining((&edited, &restamped), settled, &work, blobs)?;
+    let (settled, checked) = authorized.settle_remaining((&edited, &restamped), settled, &work)?;
     let merge_from = if let Some(MergeSeal::Branch {
         source, readmit, ..
     }) = merge
@@ -239,6 +238,12 @@ pub(crate) fn seal(
     } else {
         None
     };
+    // A settled record no row materializes still stores its own cells.
+    if let Some(RootDelta::Commit(commit, _)) = &delta {
+        for cell in commit.derived.settled_cells() {
+            tx.blobs.hold(blobs, cell)?;
+        }
+    }
     Ok(Prepared {
         held: tx.held,
         observations: tx.observations,

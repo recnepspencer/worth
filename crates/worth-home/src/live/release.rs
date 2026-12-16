@@ -10,10 +10,11 @@ use worth_value::Value;
 
 use super::{scope_of, FieldRange, Home, RangeKey};
 use crate::Error;
-use worth_relational::CommitNode;
 use worth_relational::{
-    aspect_key, directory_key, DirectoryRow, RowChange, RowSpace, PRESENCE, RESERVED_CLUSTERS,
+    aspect_key, cell, directory_key, disclosable, DirectoryRow, RowChange, RowSpace, PRESENCE,
+    RESERVED_CLUSTERS,
 };
+use worth_relational::{CommitNode, Pages, StoredCell};
 
 /// Births, deletions and changes of physical cluster alone already have
 /// program row changes. A new scope must also reach the fence when the
@@ -77,10 +78,11 @@ impl Home {
             };
             let reference = RowRef::new(entity, scope);
             let cells = (
-                change.before.as_ref().map(|row| row.cell().as_ref()),
-                change.after.as_deref(),
+                change.before.as_ref().map(|row| row.cell()),
+                change.after.as_ref(),
             );
-            if !observed((before, after), reference, &shape, cells, range)? {
+            let pages = new.snapshot.rows.pages();
+            if !observed((before, after), (reference, &shape), cells, range, pages)? {
                 continue;
             }
             // A same-scope re-placement can interleave old and new rows
@@ -107,13 +109,13 @@ impl Home {
             return Ok(None);
         };
         let reference = RowRef::new(entity, at.scope);
-        let tell = |shape: &RowShape, values: &[Value]| {
+        let tell = |shape: &RowShape, values: &StoredCell| {
             let cells = if leaving {
                 (Some(values), None)
             } else {
                 (None, Some(values))
             };
-            observed(disclosures, reference, shape, cells, range)
+            observed(disclosures, (reference, shape), cells, range, rows.pages())
         };
         let shown = if let Some(range) = range
             && let RangeKey::Aspect(aspect, _) = range.key
@@ -126,7 +128,7 @@ impl Home {
             };
             tell(&self.shared.schema.aspect(aspect)?.shape(), cell.cell())?
         } else {
-            tell(&RowShape::new([]), &[])?
+            tell(&RowShape::new([]), &cell(Vec::new()))?
         };
         Ok(shown.then_some(reference))
     }
@@ -136,11 +138,19 @@ impl Home {
 /// a separate change, so neither can grant access to the other.
 fn observed(
     (before, after): (&Disclosure<'_>, &Disclosure<'_>),
-    reference: RowRef,
-    shape: &RowShape,
-    (old, new): (Option<&[Value]>, Option<&[Value]>),
+    (reference, shape): (RowRef, &RowShape),
+    (old, new): (Option<&StoredCell>, Option<&StoredCell>),
     range: Option<FieldRange>,
+    pages: &Pages,
 ) -> Result<bool, Error> {
+    // Each side's verdict comes before its values: a spilled field its
+    // audience may not observe stands empty, and its blob is never read.
+    let load = |disclosure: &Disclosure<'_>, cell: Option<&StoredCell>| {
+        cell.map(|cell| disclosable(disclosure, pages, (reference, shape), cell))
+            .transpose()
+    };
+    let (old, new) = (load(before, old)?, load(after, new)?);
+    let (old, new) = (old.as_deref(), new.as_deref());
     let change = match (old, new) {
         (None, Some(now)) => Change::inserted(reference, shape, now),
         (Some(was), Some(now)) => Change::updated(reference, shape, was, now),

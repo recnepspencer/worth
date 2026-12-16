@@ -13,7 +13,8 @@ use worth_id::{SchemaAspectId, Stamp};
 use worth_ptree::{CountAndMaxStamp, PTree};
 
 use super::bundle::{bundle_diff, EntityBundle};
-use super::cell::{Atom, Cell, Phase, RowVersion, AUTHORED};
+use super::cell::StoredCell;
+use super::cell::{Atom, Phase, RowVersion, AUTHORED};
 use super::key::{RowKey, NO_ITEM};
 use super::lease_expiry::LeaseWake;
 use crate::pages::{PagedTreeStore, Pages};
@@ -59,7 +60,7 @@ impl From<CountAndMaxStamp> for RangeStamp {
 pub struct RowChange {
     pub key: RowKey,
     pub before: Option<Atom>,
-    pub after: Option<Cell>,
+    pub after: Option<StoredCell>,
     pub phase: Phase,
 }
 
@@ -93,7 +94,7 @@ pub(super) fn as_bundle(row: Option<&RowVersion>) -> Result<Option<&Arc<EntityBu
 fn as_cell(row: Option<&RowVersion>) -> Result<Option<Atom>, Error> {
     match row {
         None => Ok(None),
-        Some(RowVersion::Cell { stamp, cell }) => Ok(Some(Atom::new(*stamp, Arc::clone(cell)))),
+        Some(RowVersion::Cell { stamp, cell }) => Ok(Some(Atom::new(*stamp, cell.clone()))),
         Some(RowVersion::Bundle(_)) => Err(misshapen()),
     }
 }
@@ -126,6 +127,11 @@ impl RowSpace {
         &self.0
     }
 
+    /// The pages the rows live in, through which a spilled field is read.
+    pub fn pages(&self) -> &Pages {
+        self.0.store().pages()
+    }
+
     pub fn get(&self, key: &RowKey) -> Result<Option<Atom>, Error> {
         if let Some(branch) = super::grants::partition(key) {
             return self.2.get(&branch).map_or(Ok(None), |g| g.get(key.item()));
@@ -139,7 +145,7 @@ impl RowSpace {
         match (&*row, key.bundled()) {
             (RowVersion::Bundle(bundle), true) => Ok(bundle.get(key.aspect())),
             (RowVersion::Cell { stamp, cell }, false) => {
-                Ok(Some(Atom::new(*stamp, Arc::clone(cell))))
+                Atom::read(key, (*stamp, cell), self.pages()).map(Some)
             }
             _ => Err(misshapen()),
         }
@@ -245,7 +251,8 @@ impl RowSpace {
                 match row {
                     RowVersion::Cell { stamp, cell } if !key.bundled() => {
                         if range.contains(key) {
-                            result = each(key, &Atom::new(*stamp, Arc::clone(cell)));
+                            result = Atom::read(key, (*stamp, cell), self.pages())
+                                .and_then(|atom| each(key, &atom));
                         }
                     }
                     RowVersion::Bundle(bundle) if key.bundled() => {
@@ -344,6 +351,11 @@ impl RowSpace {
                     }
                 }
             })?;
+        for row in &mut found {
+            for atom in [&mut row.before, &mut row.after].into_iter().flatten() {
+                *atom = Atom::read(&row.key, (atom.stamp(), atom.cell()), self.pages())?;
+            }
+        }
         corrupt.map_or(Ok((found, entered)), Err)
     }
 

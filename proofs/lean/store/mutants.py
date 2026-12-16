@@ -121,6 +121,24 @@ MUTANTS: list[tuple[str, str, str, str]] = [
      "    match g commit with\n    | none => none", "    match g commit with\n    | none => walk g fuel tips reach"),
     ("live: everything stored is kept", "BlobLiveSet.lean",
      "(walk h.graph fuel (tips h) ⟨[], direct h⟩)", "(walk h.graph fuel (tips h) ⟨[], List.range 99⟩)"),
+    ("live: a long bytes field holds nothing", "BlobLiveSet.lean",
+     "  | .spilledBytes id => some id\n", "  | .spilledBytes _ => none\n"),
+    ("live: a long text field holds nothing", "BlobLiveSet.lean",
+     "  | .spilledText id => some id\n", "  | .spilledText _ => none\n"),
+    ("live: the walk skips what a commit settled", "BlobLiveSet.lean",
+     "writesHeld node.writes ++ node.derivedDelta.flatMap held", "writesHeld node.writes"),
+    ("live: a head's derived state is dropped", "BlobLiveSet.lean",
+     " ++\n    h.branches.flatMap (·.coldParts.flatMap held)", ""),
+    ("spill: a field is classified at seal, not as it is put", "SpillEqualitySeam.lean",
+     "(v : Logical) : Stored := classify limit hash v", "(v : Logical) : Stored := .inline v"),
+    ("spill: the tiebreak tells a resident field from a cold one", "SpillEqualitySeam.lean",
+     "(field : Stored) : Nat := key (image field)",
+     "(field : Stored) : Nat :=\n  match field with\n  | .resident _ _ _ _ => key (image field) + 1\n"
+     "  | _ => key (image field)"),
+    ("spill: a field is read in full before its verdict", "SpillDisclosureSeam.lean",
+     "  | .withheld => (some .withheld, [])\n  | .sealed => (some .sealed, [])",
+     "  | .withheld => ((materialize store field).1.map fun _ => .withheld, (materialize store field).2)\n"
+     "  | .sealed => ((materialize store field).1.map fun _ => .sealed, (materialize store field).2)"),
 ]
 
 

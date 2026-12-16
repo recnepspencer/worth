@@ -2,7 +2,7 @@
 
 use worth_value::Value;
 
-use super::super::cell::{cell, Cell};
+use super::super::cell::{cell, StoredCell};
 use crate::Error;
 
 /// A principal's status row.
@@ -13,12 +13,13 @@ pub struct PrincipalRow {
 }
 
 impl PrincipalRow {
-    pub(crate) fn cell(self) -> Cell {
+    pub(crate) fn cell(self) -> StoredCell {
         let Self { active } = self;
         cell(vec![Value::Bool(active)])
     }
 
-    pub fn decode(fields: &[Value]) -> Result<Self, Error> {
+    pub fn decode(cell: &StoredCell) -> Result<Self, Error> {
+        let fields = cell.fields()?;
         match *fields {
             [Value::Bool(active)] => Ok(Self { active }),
             _ => Err(Error::Corrupt("principal row")),

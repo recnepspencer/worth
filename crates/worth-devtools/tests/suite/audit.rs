@@ -39,7 +39,7 @@ fn pins() -> TrustedAuditPolicy {
 
 #[test]
 fn audit_bank_report() {
-    // Keep the original signed archive and its Lean and tamper vectors frozen.
+    // The Bank's signed archive, with its Lean and tamper vectors.
     check_bank(BANK, pins(), bank_expected(), PICK);
 }
 

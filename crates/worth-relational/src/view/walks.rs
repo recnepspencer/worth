@@ -28,7 +28,7 @@ struct Disclosed<'a, 'd> {
 impl Disclosed<'_, '_> {
     /// Whether the audience may follow an edge whose half holds `fields`:
     /// any plain edge, and an identified one whose row it may see.
-    fn follows(&mut self, fields: &[worth_value::Value]) -> Result<bool, Error> {
+    fn follows(&mut self, fields: &crate::rows::StoredCell) -> Result<bool, Error> {
         match named(fields) {
             Some(row) => self.admits(row),
             None => Ok(true),

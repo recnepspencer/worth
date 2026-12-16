@@ -20,10 +20,11 @@ mod lease_expiry;
 mod read;
 mod space;
 mod spec;
+mod spill;
 mod write;
 
 pub(crate) use bundle::EntityBundle;
-pub use cell::{cell, Cell, RowVersion, AUTHORED};
+pub use cell::{cell, RowVersion, StoredCell, AUTHORED};
 pub(crate) use cell::{phase_stamp, Atom, OUTPUTS, REPOINTED};
 pub(crate) use codec::{
     ownership, EffectProgress, KeptMerge, KeyedReceiptRow, OwnershipRow, PayloadCell, RetentionRow,
@@ -58,3 +59,5 @@ pub(crate) use space::RangeStamp;
 pub use space::{aspect_of, RowChange, RowSpace};
 pub use spec::{ClusterSpec, DisclosureInput, RowMergeMode};
 pub(crate) use spec::{OnDelete, ReferentialRule};
+pub(crate) use spill::stays_inline;
+pub use spill::{SpillKind, SpillRef, StoredValue, SPILL_THRESHOLD_BYTES};

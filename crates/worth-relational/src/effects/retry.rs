@@ -99,8 +99,9 @@ impl EffectRetry {
         let row = rows
             .get(&policy_key(revision))?
             .ok_or(Error::Corrupt("missing effect policy version"))?;
-        let [Value::UInt(base), Value::UInt(cap), Value::UInt(sends), Value::UInt(probes), Value::UInt(lease), Value::UInt(runtime)] =
-            row.cell().as_ref()
+        let Some(
+            [Value::UInt(base), Value::UInt(cap), Value::UInt(sends), Value::UInt(probes), Value::UInt(lease), Value::UInt(runtime)],
+        ) = row.cell().inline()
         else {
             return Err(Error::Corrupt("effect retry policy"));
         };
@@ -121,7 +122,7 @@ impl EffectRetry {
     ) -> Result<(), Error> {
         let policy = requested.unwrap_or_default();
         let rev = if let Some(active) = rows.get(&policy_key(0))? {
-            let [Value::UInt(rev)] = active.cell().as_ref() else {
+            let Some([Value::UInt(rev)]) = active.cell().inline() else {
                 return Err(Error::Corrupt("effect policy revision"));
             };
             let current = Self::load(rows, *rev)?;

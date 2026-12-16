@@ -140,6 +140,7 @@ mod suite {
     mod standing_races;
     mod tier_one_producers;
     mod transition_gates;
+    mod transparent_spillover;
     mod typed_batches;
     mod typed_splits;
     mod undeclared_rows;

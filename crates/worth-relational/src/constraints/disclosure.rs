@@ -95,7 +95,8 @@ fn check_entity(
             let target = owner_of(draft, entity, child.via, at)?;
             if let Some(reference) = child.reference {
                 let value = draft.get(&crate::rows::aspect_key(at, entity, reference))?;
-                if value.as_deref() != Some(&[worth_value::Value::Entity(target)][..]) {
+                let named = value.as_ref().and_then(crate::rows::named);
+                if named != Some(target) {
                     return Err(refuse(GraphBreach::SamePartition, entity));
                 }
             }

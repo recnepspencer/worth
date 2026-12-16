@@ -16,7 +16,7 @@ use worth_query_decl::{
     decode_atomic, EntityDecl, EntityRef, FieldRef, FieldType, IndexDecl, RelationDecl,
     WorthEntity, WorthProducer, WorthRelation,
 };
-use worth_relational::{DerivedOutput, DerivedReads, Unproduced, WalkDirection};
+use worth_relational::{DerivedReads, Unproduced, WalkDirection};
 
 use crate::schema::EntityLayout;
 
@@ -252,17 +252,10 @@ impl<'p, 'r, 'g> ProducerReads<'p, 'r, 'g> {
             ));
         }
         let aspect = crate::schema::aspect_id(W::NAME, "produced", 0);
-        match self.reads.produced(id.id(), aspect)? {
-            None | Some(DerivedOutput::Absent) => Ok(None),
-            Some(DerivedOutput::Blob(bytes)) => {
-                worth_value::decode_admitted(bytes, worth_value::DecodeBudget::STORED)
-                    .map(Some)
-                    .map_err(refusal)
-            }
-            Some(DerivedOutput::Inline(fields)) => match fields.as_slice() {
-                [value] => decode_atomic(value).map(Some).map_err(refusal),
-                _ => Err(Unproduced::refused("invalid required output")),
-            },
+        match self.reads.produced(id.id(), aspect)?.as_deref() {
+            None => Ok(None),
+            Some([value]) => decode_atomic(value).map(Some).map_err(refusal),
+            Some(_) => Err(Unproduced::refused("invalid required output")),
         }
     }
 

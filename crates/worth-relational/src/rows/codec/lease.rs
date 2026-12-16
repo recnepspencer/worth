@@ -3,7 +3,7 @@
 use worth_id::EntityId;
 use worth_value::{Timestamp, Value};
 
-use super::super::{cell, Cell};
+use super::super::{cell, StoredCell};
 use crate::Error;
 
 /// The last grant for a subject, including released and expired grants.
@@ -24,7 +24,7 @@ pub struct LeaseState {
 }
 
 impl LeaseState {
-    pub(crate) fn cell(self) -> Cell {
+    pub(crate) fn cell(self) -> StoredCell {
         let Self {
             subject: _,
             holder,
@@ -44,7 +44,8 @@ impl LeaseState {
         ])
     }
 
-    pub fn decode(subject: EntityId, fields: &[Value]) -> Result<Self, Error> {
+    pub fn decode(subject: EntityId, cell: &StoredCell) -> Result<Self, Error> {
+        let fields = cell.fields()?;
         let [Value::Entity(holder), Value::UInt(generation), Value::UInt(term), Value::Timestamp(expires_at), Value::UInt(revision), Value::Bool(released)] =
             *fields
         else {

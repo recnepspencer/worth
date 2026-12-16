@@ -100,11 +100,11 @@ pub use worth_value::RankedFootprint;
 
 pub use commit::{
     apply, check_preview_changes, diff_rows, expectation_digest, follow_identified_edges,
-    keyed_fields, keyed_row, lanes_of, moves_relation, record_id, record_key, resplice,
-    settle_unsealed, sharing_fields, sharing_of, splice, stage, unavailable, with_bypass, Advance,
-    Advancing, DbRoot, DeclarationBinding, Destination, Expectation, LogPosition, LoggedDelta,
-    MergeSeal, Move, PendingSpends, Prepared, PreparedLog, Remap, RootDelta, SnapshotPin,
-    SnapshotPins, Staged, Step, Validity,
+    keep_spills, keyed_fields, keyed_row, lanes_of, moves_relation, record_id, record_key,
+    resplice, settle_unsealed, sharing_fields, sharing_of, splice, stage, unavailable, with_bypass,
+    Advance, Advancing, DbRoot, DeclarationBinding, Destination, Expectation, LogPosition,
+    LoggedDelta, MergeSeal, Move, PendingSpends, Prepared, PreparedLog, Remap, RootDelta,
+    SnapshotPin, SnapshotPins, Staged, Step, Validity,
 };
 pub use constraints::{
     approval_key, approvals_of, check_shape, class_grant, each_grant, fork_plane, gate_scope,
@@ -112,7 +112,7 @@ pub use constraints::{
     reconcile_by_law, require_gates, rights_masks, rights_of, stands, AuthorityLanes, Facts,
     FloorCheck, Genesis, Lane, MembershipClosure, Moved, Observation, Observes, Reach,
 };
-pub use derived::{put_heads, take_heads, DerivedHeads, HeadWire};
+pub use derived::{put_heads, take_heads, BranchDerived, DerivedHeads, HeadWire};
 pub use effects::{cancel, deadline, effect_key, inherit, ledger_range, reinstate, report};
 pub use effects::{reserve_effect, revise_effect, schedule_effect, EffectRevision, EffectSchedule};
 pub use git::{
@@ -136,14 +136,15 @@ pub use pages::{put_tree, read_body, take_tree, transplant, write_body, Pages, T
 pub use rows::{
     all_edges, aspect_key, aspect_of, cell, dead_key, directory_key, due_key, flight_key,
     key_entities, locate, named, ordered_time, policy_key, posture_key, source_record, turn_key,
-    validate_emission, wait_key, ApprovalRow, BranchSharingRow, Cell, ClusterSpec, CustodyRow,
+    validate_emission, wait_key, ApprovalRow, BranchSharingRow, ClusterSpec, CustodyRow,
     DirectoryRow, DisclosureInput, Draft, Edge, EffectRow, EmissionSource, GrantRow, GrantWire,
     HomePosture, LoggedWrite, MergeReviewRow, NameHolderRow, PrincipalRow, ReferenceMarkerRow,
-    RowChange, RowKey, RowMergeMode, RowRead, RowSpace, RowVersion, Scope, SystemCluster, TagRow,
-    UniqueClaimRow, ALL_DESTINATIONS, AUTHORED, MAX_DESTINATIONS, NO_ITEM, RESERVED_CLUSTERS,
+    RowChange, RowKey, RowMergeMode, RowRead, RowSpace, RowVersion, Scope, SpillKind, SpillRef,
+    StoredCell, StoredValue, SystemCluster, TagRow, UniqueClaimRow, ALL_DESTINATIONS, AUTHORED,
+    MAX_DESTINATIONS, NO_ITEM, RESERVED_CLUSTERS, SPILL_THRESHOLD_BYTES,
 };
 pub use schema::Order;
 pub use view::{
-    next_boundary, posture_lanes, posture_of, relation_bound, require_branch_right, upcoming,
-    AccessCache, Landing,
+    disclosable, next_boundary, posture_lanes, posture_of, relation_bound, require_branch_right,
+    upcoming, AccessCache, Landing,
 };

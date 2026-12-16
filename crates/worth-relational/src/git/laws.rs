@@ -16,18 +16,18 @@ use worth_merge::{
 use worth_value::{encode_column, Value};
 
 use super::merge::ConflictKind;
-use crate::rows::{cell, Atom, Cell, RowKey, Scope, RESERVED_CLUSTERS};
+use crate::rows::{Atom, RowKey, Scope, StoredCell, StoredValue, RESERVED_CLUSTERS};
 use crate::schema::{AspectMerge, Schema};
 
 /// A key both sides changed differently: `Ok(Some(row))` writes the row,
 /// `Ok(None)` keeps the target's, `Err` is a conflict.
-pub(super) type Resolution = Result<Option<Option<Cell>>, ConflictKind>;
+pub(super) type Resolution = Result<Option<Option<StoredCell>>, ConflictKind>;
 
 /// One key's three versions: base, target and source.
 pub(super) type Sides<'a> = (&'a Option<Atom>, &'a Option<Atom>, &'a Option<Atom>);
 
 /// Set members by the digest that names them, with their bytes and value.
-type Named = BTreeMap<u64, (Vec<u8>, Value)>;
+type Named = BTreeMap<u64, (Vec<u8>, StoredValue)>;
 
 /// One key's decision against one base, with worth-merge's outcome for it:
 /// what the bases of a criss-cross must agree on.
@@ -61,7 +61,7 @@ pub(super) fn by_law(merge: AspectMerge, sides: Sides<'_>, overlap: i128) -> Dec
                     FieldOutcome::Source,
                 );
             }
-            Ok(Some(Some(cell(vec![Value::Int(value)]))))
+            Ok(Some(Some(crate::rows::cell(vec![Value::Int(value)]))))
         }
         FieldOutcome::Entries(merged) => {
             // A merged set equal to one side is that side, the outcome a
@@ -187,19 +187,16 @@ fn versions<T>(
     })
 }
 
-/// A cell's canonical bytes; a cell no codec admits cannot be merged.
+/// A cell's canonical bytes; a cell no codec admits cannot be merged. A
+/// spilled field's bytes are its reference, the same on every branch and
+/// replica whether or not its blob is in memory, so no law here reads one.
 fn image(atom: &Atom) -> Result<Vec<u8>, ConflictKind> {
-    bytes(atom.cell()).ok_or(ConflictKind::BothModified)
+    let bytes = encode_column(atom.cell()).map_err(|_| ConflictKind::BothModified)?;
+    Ok(bytes.into_vec())
 }
 
-fn bytes(cell: &[Value]) -> Option<Vec<u8>> {
-    encode_column(&cell.to_vec())
-        .ok()
-        .map(|bytes| bytes.into_vec())
-}
-
-pub(super) fn count(cell: Option<&Cell>) -> Option<i64> {
-    match cell.map(|cell| &**cell) {
+pub(super) fn count(cell: Option<&StoredCell>) -> Option<i64> {
+    match cell.and_then(StoredCell::inline) {
         Some([Value::Int(count)]) => Some(*count),
         _ => None,
     }
@@ -280,14 +277,14 @@ fn members(side: &Option<Atom>, named: &mut Named) -> Result<Vec<SetEntry>, Conf
         return Ok(Vec::new());
     };
     let mut entries = Vec::with_capacity(atom.cell().len());
-    for value in atom.cell().iter() {
-        let encoded = bytes(std::slice::from_ref(value)).ok_or(ConflictKind::BothModified)?;
+    for value in atom.cell().slots() {
+        let encoded = value.image().map_err(|_| ConflictKind::BothModified)?;
         let member = Derivation::new(Domain::SetMember).framed(&encoded).word();
         match named.get(&member) {
             Some((held, _)) if *held != encoded => return Err(ConflictKind::BothModified),
             Some(_) => {}
             None => {
-                named.insert(member, (encoded, value.clone()));
+                named.insert(member, (encoded, value));
             }
         }
         entries.push(SetEntry { member, tag: 0 });
@@ -303,12 +300,13 @@ fn additive_cell(
     merged: &[SetEntry],
     named: &Named,
     target: &Option<Atom>,
-) -> Option<Option<Cell>> {
-    let mut kept: Vec<&(Vec<u8>, Value)> = (merged.iter())
+) -> Option<Option<StoredCell>> {
+    let mut kept: Vec<&(Vec<u8>, StoredValue)> = (merged.iter())
         .filter_map(|entry| named.get(&entry.member))
         .collect();
     kept.sort_by(|left, right| left.0.cmp(&right.0));
-    let merged = cell(kept.into_iter().map(|(_, value)| value.clone()).collect());
+    let merged = kept.into_iter().map(|(_, value)| value.clone());
+    let merged = StoredCell::from_slots(merged.collect());
     match target.as_ref().map(Atom::cell) == Some(&merged) {
         true => None,
         false => Some(Some(merged)),

@@ -2,7 +2,7 @@
 //! with the graph. Only a changed owner, extent and rank can reach a reader.
 use super::{signal, DerivedState, Target};
 use crate::indexes::{box_of, corners, field, interval_of, meets, rank_of, Extent, Watch};
-use crate::rows::{source_record, RowChange, RowSpace};
+use crate::rows::{source_record, RowChange, RowSpace, StoredCell};
 use crate::schema::{IndexDecl, Schema};
 use crate::Error;
 use std::collections::BTreeSet;
@@ -142,10 +142,7 @@ impl Posting {
         via: SchemaAspectId,
     ) -> Result<Option<Self>, Error> {
         let aspect = decl.aspect();
-        let Some(owner) = field(rows, id, via)?
-            .as_deref()
-            .and_then(crate::rows::named)
-        else {
+        let Some(owner) = field(rows, id, via)?.as_ref().and_then(crate::rows::named) else {
             return Ok(None);
         };
         let index = schema.aspect(aspect)?;
@@ -154,14 +151,17 @@ impl Posting {
                 let [source] = index.index_sources() else {
                     return Ok(None);
                 };
-                box_of(index, field(rows, id, *source)?.as_deref())?.map(Image::Box)
+                let source = field(rows, id, *source)?;
+                box_of(index, source.as_ref().and_then(StoredCell::inline))?.map(Image::Box)
             }
             IndexDecl::Interval { low, high, .. } => field(rows, id, aspect)?
-                .as_deref()
+                .as_ref()
+                .and_then(StoredCell::inline)
                 .and_then(|c| interval_of(c, low, high))
                 .map(|(lo, hi)| Image::Interval(lo, hi)),
             IndexDecl::Ordered { field: at, .. } => field(rows, id, aspect)?
-                .as_deref()
+                .as_ref()
+                .and_then(StoredCell::inline)
                 .and_then(|c| c.get(at))
                 .and_then(Value::ordered_key)
                 .map(Image::Key),

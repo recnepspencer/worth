@@ -1,0 +1,22 @@
+{
+  "#meta": { "format": "ITF" },
+  "vars": ["trace"],
+  "states": [
+    { "#meta": { "index": 0 }, "op": "start", "blob": { "#bigint": "0" }, "stored": { "#set": [] } },
+    { "#meta": { "index": 1 }, "op": "commit", "blob": { "#bigint": "1" }, "stored": { "#set": [{ "#bigint": "1" }] } },
+    { "#meta": { "index": 2 }, "op": "commit", "blob": { "#bigint": "2" }, "stored": { "#set": [{ "#bigint": "1" }, { "#bigint": "2" }] } },
+    { "#meta": { "index": 3 }, "op": "checkpoint", "blob": { "#bigint": "0" }, "stored": { "#set": [{ "#bigint": "1" }, { "#bigint": "2" }] } },
+    { "#meta": { "index": 4 }, "op": "sweep", "blob": { "#bigint": "0" }, "stored": { "#set": [{ "#bigint": "1" }, { "#bigint": "2" }] } },
+    { "#meta": { "index": 5 }, "op": "crash", "blob": { "#bigint": "0" }, "stored": { "#set": [{ "#bigint": "1" }, { "#bigint": "2" }] } },
+    { "#meta": { "index": 6 }, "op": "sweep", "blob": { "#bigint": "0" }, "stored": { "#set": [{ "#bigint": "1" }, { "#bigint": "2" }] } },
+    { "#meta": { "index": 7 }, "op": "pin", "blob": { "#bigint": "0" }, "stored": { "#set": [{ "#bigint": "1" }, { "#bigint": "2" }] } },
+    { "#meta": { "index": 8 }, "op": "delete", "blob": { "#bigint": "1" }, "stored": { "#set": [{ "#bigint": "1" }, { "#bigint": "2" }] } },
+    { "#meta": { "index": 9 }, "op": "delete", "blob": { "#bigint": "2" }, "stored": { "#set": [{ "#bigint": "1" }, { "#bigint": "2" }] } },
+    { "#meta": { "index": 10 }, "op": "checkpoint", "blob": { "#bigint": "0" }, "stored": { "#set": [{ "#bigint": "1" }, { "#bigint": "2" }] } },
+    { "#meta": { "index": 11 }, "op": "sweep", "blob": { "#bigint": "0" }, "stored": { "#set": [{ "#bigint": "1" }, { "#bigint": "2" }] } },
+    { "#meta": { "index": 12 }, "op": "read", "blob": { "#bigint": "1" }, "stored": { "#set": [{ "#bigint": "1" }, { "#bigint": "2" }] } },
+    { "#meta": { "index": 13 }, "op": "read", "blob": { "#bigint": "2" }, "stored": { "#set": [{ "#bigint": "1" }, { "#bigint": "2" }] } },
+    { "#meta": { "index": 14 }, "op": "unpin", "blob": { "#bigint": "0" }, "stored": { "#set": [{ "#bigint": "1" }, { "#bigint": "2" }] } },
+    { "#meta": { "index": 15 }, "op": "sweep", "blob": { "#bigint": "0" }, "stored": { "#set": [] } }
+  ]
+}

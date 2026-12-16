@@ -124,7 +124,7 @@ impl ActionPlan {
             if !subject.includes(aspect) {
                 continue;
             }
-            let bytes = encode_column(&atom.cell().to_vec())?;
+            let bytes = encode_column(atom.cell())?;
             hash = hash
                 .fixed(&aspect.get().to_le_bytes())
                 .framed(bytes.as_bytes());

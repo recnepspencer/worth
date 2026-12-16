@@ -147,7 +147,7 @@ impl Home {
     fn check_upload(&self, owner: EntityId, id: StagedBlobId) -> Result<(), Error> {
         let root = self.root()?;
         let row = root.home_rows.get(&id.key())?;
-        let fields = row.as_ref().map(|r| r.cell().as_ref());
+        let fields = row.as_ref().map(|r| r.cell());
         match id.held(root.home, owner, self.now()?, fields)? {
             CustodyRow::Uploading(_) => Ok(()),
             CustodyRow::Finished(..) | CustodyRow::Attached(_) => Err(Error::UploadFinished),
@@ -169,7 +169,7 @@ impl Home {
             limits.retain(Some(id.expires_at()));
             let key = id.key();
             let row = root.home_rows.get(&key)?;
-            let fields = row.as_ref().map(|r| r.cell().as_ref());
+            let fields = row.as_ref().map(|r| r.cell());
             let after = match change {
                 Change::Start if row.is_none() => Some(CustodyRow::Uploading(owner).cell()),
                 Change::Start => return Err(unavailable()),

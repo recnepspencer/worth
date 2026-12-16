@@ -149,7 +149,9 @@ impl FieldReader<'_> {
         if self.committed {
             let at = self.committed_at(entity)?;
             let key = aspect_key(at.ok_or(Error::UnknownEntity(entity))?, entity, aspect);
-            return Ok(self.rows.get_committed(&key)?.map(|c| c.to_vec()));
+            let fields = self.rows.get_committed(&key)?;
+            let fields = fields.map(|c| c.materialize(self.rows.base().pages()));
+            return Ok(fields.transpose()?.map(|c| c.to_vec()));
         }
         self.rows.aspect_cell(entity, aspect)
     }

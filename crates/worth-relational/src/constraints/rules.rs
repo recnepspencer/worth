@@ -6,7 +6,9 @@ use std::collections::BTreeSet;
 use worth_id::{EntityId, SchemaAspectId, TableId};
 use worth_value::{GraphBreach, Value};
 
-use crate::rows::{aspect_key, locate, DirectoryRow, Draft, RowKey, Scope, SystemCluster};
+use crate::rows::{
+    aspect_key, locate, DirectoryRow, Draft, RowKey, Scope, StoredCell, SystemCluster,
+};
 use crate::schema::{AspectMerge, PartitionRule, Schema};
 use crate::Error;
 
@@ -17,7 +19,7 @@ pub fn check_shape(
     schema: &Schema,
     entity: EntityId,
     aspect: SchemaAspectId,
-    fields: &[Value],
+    fields: &StoredCell,
 ) -> Result<(), Error> {
     let decl = schema.aspect(aspect)?;
     if decl.table() != entity.table() {
@@ -42,8 +44,8 @@ pub fn check_shape(
     }
     if let AspectMerge::Counter { minimum, maximum } = decl.merge() {
         let in_range = matches!(
-            fields.first(),
-            Some(Value::Int(count)) if (minimum..=maximum).contains(count)
+            fields.inline(),
+            Some([Value::Int(count)]) if (minimum..=maximum).contains(count)
         );
         if !in_range {
             return Err(Error::Invariant {
@@ -85,7 +87,7 @@ pub(super) fn check_isolated(
     schema: &Schema,
     draft: &mut Draft,
     key: &RowKey,
-    cell: &[Value],
+    cell: &StoredCell,
 ) -> Result<(), Error> {
     let isolated =
         (schema.aspect(key.aspect())).is_ok_and(|decl| decl.partition() == PartitionRule::Isolated);
@@ -95,11 +97,8 @@ pub(super) fn check_isolated(
     let Some(own) = locate(draft, key.entity())? else {
         return Ok(());
     };
-    for value in cell {
-        let Value::Entity(target) = value else {
-            continue;
-        };
-        match locate(draft, *target)? {
+    for target in cell.entities() {
+        match locate(draft, target)? {
             Some(at) if at.scope == own.scope => {}
             _ => {
                 return Err(Error::Law {
@@ -134,10 +133,7 @@ pub(super) fn check_departed(
             check_rows_of(schema, draft, (*entity, placement), &isolated, |_| true)?;
         }
     }
-    let names = |cell: &[Value]| {
-        (cell.iter())
-            .any(|value| matches!(value, Value::Entity(target) if departed.contains(target)))
-    };
+    let names = |cell: &StoredCell| cell.entities().any(|target| departed.contains(&target));
     check_isolated_rows(schema, draft, &isolated, names)
 }
 
@@ -163,7 +159,7 @@ fn check_isolated_rows(
     schema: &Schema,
     draft: &mut Draft,
     isolated: &[(SchemaAspectId, TableId)],
-    chosen: impl Fn(&[Value]) -> bool,
+    chosen: impl Fn(&StoredCell) -> bool,
 ) -> Result<(), Error> {
     if isolated.is_empty() {
         return Ok(());
@@ -186,7 +182,7 @@ fn check_rows_of(
     draft: &mut Draft,
     (entity, placement): (EntityId, DirectoryRow),
     isolated: &[(SchemaAspectId, TableId)],
-    chosen: impl Fn(&[Value]) -> bool,
+    chosen: impl Fn(&StoredCell) -> bool,
 ) -> Result<(), Error> {
     for (aspect, table) in isolated {
         if *table != entity.table() {

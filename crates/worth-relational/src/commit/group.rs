@@ -11,7 +11,7 @@ use crate::constraints::{owner_of, FloorEdits};
 use crate::indexes::{Contribution, GroupEdit, IndexSet};
 use crate::rows::{
     aspect_key, directory_key, locate, out_range, presence_key, DirectoryRow, Edge, RowKey,
-    PRESENCE, RESERVED_CLUSTERS,
+    StoredCell, PRESENCE, RESERVED_CLUSTERS,
 };
 use crate::schema::{contribution, IndexDecl, InvariantInput, Schema};
 use crate::Error;
@@ -332,9 +332,13 @@ impl Projection {
             return Err(Error::Corrupt("missing group member presence"));
         }
         let [a, b, c] = self.sources.map(|aspect| read(aspect_key(at, id, aspect)));
-        let (owner, bucket, amount) =
-            contribution(self.owner, [a?.as_deref(), b?.as_deref(), c?.as_deref()])
-                .map_err(Error::Corrupt)?;
+        let (owner, bucket, amount) = contribution(
+            self.owner,
+            [a?, b?, c?]
+                .each_ref()
+                .map(|c| c.as_ref().and_then(StoredCell::inline)),
+        )
+        .map_err(Error::Corrupt)?;
         let matches = if base {
             // A deletion has no candidate edge left to read.
             let mut targets = Vec::new();

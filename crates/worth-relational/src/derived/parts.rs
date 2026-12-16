@@ -7,8 +7,7 @@
 use worth_id::{u32_to_usize, Stamp};
 use worth_ptree::{Edit, PTree};
 use worth_value::{
-    ColumnReader, ColumnWriter, Error as ValueError, InlineBytes, TypeFingerprint, Value,
-    WorthBinaryValue,
+    ColumnReader, ColumnWriter, Error as ValueError, TypeFingerprint, WorthBinaryValue,
 };
 
 use super::footprint::Footprint;
@@ -16,8 +15,8 @@ use super::persist::{DerivedParts, Read, Settled};
 use super::state::{DerivedState, Target};
 use super::wave::FootprintIndex;
 use crate::pages::{Incoming, Outgoing, PageCodec, PagedTreeStore, Pages};
-use crate::rows::{LoggedWrite, RowKey, RowSpace};
-use crate::schema::{DerivedOutput, Produced, ProducerFailure, Schema};
+use crate::rows::{LoggedWrite, RowKey, RowSpace, StoredCell};
+use crate::schema::{Produced, ProducerFailure, Schema, StoredDerivedOutput};
 use crate::Error;
 
 /// Every target of a head with its settled state, on pages.
@@ -151,10 +150,10 @@ impl ColdParts {
 
 impl WorthBinaryValue for Settled {
     const FINGERPRINT: TypeFingerprint =
-        TypeFingerprint::new("worth.relational.derived_settled", 2)
+        TypeFingerprint::new("worth.relational.derived_settled", 3)
             .field("changed", Stamp::FINGERPRINT)
             .field("key", RowKey::FINGERPRINT)
-            .field("value", Value::FINGERPRINT);
+            .field("value", StoredCell::FINGERPRINT);
     const MIN_WIRE_BYTES: usize = 4;
 
     fn encode(&self, out: &mut ColumnWriter) -> Result<(), ValueError> {
@@ -180,25 +179,14 @@ impl PageCodec for Option<Settled> {
 
 fn put_produced(out: &mut ColumnWriter, produced: &Produced) -> Result<(), ValueError> {
     match produced {
-        Ok((DerivedOutput::Inline(fields), rows)) => {
+        Ok((StoredDerivedOutput::Inline(fields), rows)) => {
             if rows.is_empty() {
                 out.write_tag_u8(0);
             } else {
                 out.write_tag_u8(4);
                 out.write(rows)?;
             }
-            out.write(&wire_count(fields.len(), "derived output field count")?)?;
-            fields.iter().try_for_each(|field| out.write(field))
-        }
-        Ok((DerivedOutput::Blob(bytes), rows)) => {
-            if rows.is_empty() {
-                out.write_tag_u8(1);
-            } else {
-                out.write_tag_u8(5);
-                out.write(rows)?;
-            }
-            // A payload spends bytes, not one collection item per byte.
-            out.write(&InlineBytes::try_new(bytes.as_slice())?)
+            out.write(fields)
         }
         Err(ProducerFailure::Store(_)) => Err(ValueError::NonCanonical {
             reason: "a failed store read is never a settled output",
@@ -207,7 +195,7 @@ fn put_produced(out: &mut ColumnWriter, produced: &Produced) -> Result<(), Value
             out.write_tag_u8(2);
             out.write(reason)
         }
-        Ok((DerivedOutput::Absent, rows)) => {
+        Ok((StoredDerivedOutput::Absent, rows)) => {
             if rows.is_empty() {
                 out.write_tag_u8(3);
                 Ok(())
@@ -229,37 +217,18 @@ fn get_produced(input: &mut ColumnReader<'_>) -> Result<Produced, ValueError> {
         }
         Ok(rows)
     };
-    let read_fields = |input: &mut ColumnReader<'_>| -> Result<Vec<Value>, ValueError> {
-        let count: u32 = input.read()?;
-        let mut fields = Vec::with_capacity(u32_to_usize(count).min(64));
-        for _ in 0..count {
-            fields.push(input.read::<Value>()?);
-        }
-        Ok(fields)
-    };
     Ok(match input.read_tag_u8()? {
         0 => Ok((
-            DerivedOutput::Inline(read_fields(input)?),
-            Default::default(),
-        )),
-        1 => Ok((
-            DerivedOutput::Blob(input.read::<InlineBytes>()?.as_bytes().to_vec()),
+            StoredDerivedOutput::Inline(input.read()?),
             Default::default(),
         )),
         2 => Err(ProducerFailure::Refused(input.read()?)),
-        3 => Ok((DerivedOutput::Absent, Default::default())),
+        3 => Ok((StoredDerivedOutput::Absent, Default::default())),
         4 => {
             let rows = read_rows(input)?;
-            Ok((DerivedOutput::Inline(read_fields(input)?), rows))
+            Ok((StoredDerivedOutput::Inline(input.read()?), rows))
         }
-        5 => {
-            let rows = read_rows(input)?;
-            Ok((
-                DerivedOutput::Blob(input.read::<InlineBytes>()?.as_bytes().to_vec()),
-                rows,
-            ))
-        }
-        6 => Ok((DerivedOutput::Absent, read_rows(input)?)),
+        6 => Ok((StoredDerivedOutput::Absent, read_rows(input)?)),
         _ => {
             return Err(ValueError::OutOfRange {
                 what: "derived output tag",

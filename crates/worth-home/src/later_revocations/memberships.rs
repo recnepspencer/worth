@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use worth_authz::{ClosureIndex, GrantEffect, PathEffect, RebacPolicy};
 use worth_id::EntityId;
 use worth_relational::{
-    each_grant, grant_at, Cell, DbRoot, Error, LoggedWrite, RowKey, Scope, SystemCluster,
+    each_grant, grant_at, DbRoot, Error, LoggedWrite, RowKey, Scope, StoredCell, SystemCluster,
 };
 
 use super::Change;
@@ -100,7 +100,7 @@ impl Subjects {
         &self,
         group: EntityId,
         (was, is): (bool, bool),
-        row: Option<&Cell>,
+        row: Option<&StoredCell>,
     ) -> Change {
         let allows = self.rules_allow || reaches(&self.groups, group, &self.allowed);
         let (withdraws, opens) = match (was, is) {

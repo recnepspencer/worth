@@ -5,13 +5,13 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::naming::{holder_key, is_lineage_row, lineage_key, NameHolder, NameState, Record};
-use crate::rows::{Cell, Edge, RowKey, RowSpace};
+use crate::rows::{Edge, RowKey, RowSpace, StoredCell};
 use crate::schema::Schema;
 use crate::Error;
 
 use super::merge::{ConflictKind, MergeConflict, MergeOutcome, MergeSides, Resolutions, Side};
 
-pub(super) fn typed(schema: &Schema, cell: &Cell) -> Result<bool, Error> {
+pub(super) fn typed(schema: &Schema, cell: &StoredCell) -> Result<bool, Error> {
     Ok(schema
         .scheme(Record::decode(cell)?.scheme)?
         .entity_table()

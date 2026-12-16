@@ -2,12 +2,26 @@
 
 use super::KeyRange;
 
-use worth_id::{EntityId, TableId};
+use worth_id::{usize_to_u64, EntityId, TableId};
 use worth_ptree::{Count, Edit, PTree};
 use worth_value::Value;
 
 use crate::pages::{PagedTreeStore, Pages};
+use crate::rows::{stays_inline, SPILL_THRESHOLD_BYTES};
 use crate::Error;
+
+/// The longest `Bytes` or `Text` value an ordered or a unique index keys.
+/// A key lives in a tree page whole, so a field long enough to spill is
+/// refused as a key rather than written into one.
+const MAX_ORDERED_KEY_BYTES: usize = SPILL_THRESHOLD_BYTES - 1;
+
+/// The refusal of a value too long to key an ordered or a unique index.
+pub(crate) fn key_over_budget() -> Error {
+    Error::Value(worth_value::Error::OverBudget {
+        what: "indexed key bytes",
+        maximum: usize_to_u64(MAX_ORDERED_KEY_BYTES),
+    })
+}
 
 pub(super) fn entity_bounds() -> (EntityId, EntityId) {
     (
@@ -36,6 +50,9 @@ impl OrderedIndex {
         for (entity, before, after) in changes {
             if let Some(key) = before.and_then(Value::ordered_key) {
                 edits.push(Edit::Remove((key, entity)));
+            }
+            if after.is_some_and(|value| !stays_inline(value)) {
+                return Err(key_over_budget());
             }
             if let Some(key) = after.and_then(Value::ordered_key) {
                 edits.push(Edit::Put((key, entity), ()));

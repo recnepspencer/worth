@@ -12,8 +12,9 @@ use std::sync::Arc;
 use worth_authz::{DisclosedRow, Disclosure, RowRef, RowShape};
 use worth_id::{EntityId, SchemaAspectId};
 
+use super::fields::disclosable;
 use super::ReadView;
-use crate::rows::{aspect_key, Cell, DirectoryRow, EntityBundle, RowKey, PRESENCE};
+use crate::rows::{aspect_key, DirectoryRow, EntityBundle, RowKey, StoredCell, PRESENCE};
 use crate::schema::ActionSubject;
 use crate::Error;
 
@@ -158,10 +159,13 @@ impl ReadView {
         let Some(cell) = bundle.cell(aspect) else {
             return Ok(None);
         };
-        Ok(Some(match disclosure.project(at.row(), shape, cell)? {
-            Some(row) => DisclosedLookup::Visible((row, bundle)),
-            None => DisclosedLookup::Hidden,
-        }))
+        let values = disclosable(disclosure, self.rows().pages(), (at.row(), shape), cell)?;
+        Ok(Some(
+            match disclosure.project(at.row(), shape, &values)? {
+                Some(row) => DisclosedLookup::Visible((row, bundle)),
+                None => DisclosedLookup::Hidden,
+            },
+        ))
     }
 
     /// The stored `aspect` row of a visible entity, before projection.
@@ -169,7 +173,7 @@ impl ReadView {
         &self,
         at: &Located,
         aspect: SchemaAspectId,
-    ) -> Result<Option<Cell>, Error> {
+    ) -> Result<Option<StoredCell>, Error> {
         Ok(self
             .rows()
             .get(&at.key(aspect))?

@@ -56,7 +56,7 @@ pub(super) fn lanes(root: &DbRoot, incarnation: u64, rotate: bool) -> Result<Pag
     let rows = &root.home_rows;
     let posture = EffectPosture::of(rows)?;
     let last = if rotate && let Some(turn) = rows.get(&turn_key())? {
-        Some(decode_turn(turn.cell())?)
+        Some(decode_turn(turn.cell().fields()?)?)
     } else {
         None
     };

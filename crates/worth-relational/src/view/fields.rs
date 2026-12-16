@@ -15,8 +15,9 @@ use worth_value::Value;
 
 use super::lookup::DisclosedLookup;
 use super::ReadView;
+use crate::pages::Pages;
 use crate::rows::{
-    directory_range, DirectoryRow, EntityBundle, RowCursor, RowKey, Scope, PRESENCE,
+    directory_range, DirectoryRow, EntityBundle, RowCursor, RowKey, Scope, StoredCell, PRESENCE,
 };
 use crate::Error;
 
@@ -147,7 +148,8 @@ impl ReadView {
                 work.charge(1, bytes)?;
             }
             let bundle = bundles.bundle(at.key(PRESENCE))?;
-            rows.push(selection.read(disclosure, at.row(), bundle.as_deref(), None)?);
+            let pages = self.rows().pages();
+            rows.push(selection.read(pages, disclosure, at.row(), bundle.as_deref(), None)?);
         }
         self.note_projected(count, rows.len());
         self.note_fields(rows.len(), aspects.len());
@@ -273,12 +275,50 @@ impl ReadView {
     }
 }
 
+/// The values a projection of `cell` reads: the row's verdict is taken
+/// first, and a spilled field is loaded only where the audience observes
+/// it. A withheld one stands as an empty field of its kind, which no
+/// projection shows, so its blob is never read.
+pub fn disclosable(
+    disclosure: &Disclosure<'_>,
+    pages: &Pages,
+    (row, shape): (RowRef, &RowShape),
+    cell: &StoredCell,
+) -> Result<Arc<[Value]>, Error> {
+    if cell.inline().is_some() {
+        return cell.materialize(pages);
+    }
+    let access = disclosure.row(row, shape)?;
+    let mut values = Vec::with_capacity(cell.len());
+    for (at, slot) in cell.slots().enumerate() {
+        // Every member of a one-field aspect shares its one verdict.
+        let field = if shape.len() == 1 { 0 } else { at };
+        values.push(match access.field_access(field) {
+            FieldAccess::Withheld | FieldAccess::Sealed => slot.withheld()?,
+            FieldAccess::Revealable | FieldAccess::Observed => slot.materialize(pages)?,
+        });
+    }
+    Ok(values.into())
+}
+
 pub(super) struct Selection(Vec<(SchemaAspectId, RowShape)>);
+
+/// A disclosed cell's values, each spilled field read from its blob.
+fn loaded(
+    pages: &Pages,
+    cell: Option<StoredCell>,
+) -> Result<DisclosedOptional<Arc<[Value]>>, Error> {
+    Ok(match cell {
+        Some(cell) => DisclosedOptional::Present(cell.materialize(pages)?),
+        None => DisclosedOptional::Absent,
+    })
+}
 
 impl Selection {
     /// A probe on a requested single-field aspect supplies its own verdict.
     pub(super) fn read(
         &self,
+        pages: &Pages,
         disclosure: &Disclosure<'_>,
         row: RowRef,
         bundle: Option<&EntityBundle>,
@@ -298,7 +338,7 @@ impl Selection {
             {
                 // A one-field aspect has one policy for all its members.
                 fields.push(if projected.observed() {
-                    cell().map_or(DisclosedOptional::Absent, DisclosedOptional::Present)
+                    loaded(pages, cell())?
                 } else {
                     DisclosedOptional::Withheld
                 });
@@ -314,7 +354,12 @@ impl Selection {
             }) {
                 fields.push(DisclosedOptional::Withheld);
             } else {
-                fields.push(access.optional(0, cell));
+                // The verdict comes first: a withheld cell is never loaded.
+                fields.push(match access.optional(0, cell) {
+                    DisclosedOptional::Present(cell) => loaded(pages, Some(cell))?,
+                    DisclosedOptional::Absent => DisclosedOptional::Absent,
+                    DisclosedOptional::Withheld => DisclosedOptional::Withheld,
+                });
             }
         }
         Ok((row, fields))

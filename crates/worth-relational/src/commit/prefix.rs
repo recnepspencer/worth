@@ -3,7 +3,7 @@
 use super::FieldReader;
 use crate::indexes::box_of;
 use crate::indexes::{IndexImpact, IndexProbe, IndexQuery, IndexSet, IndexedChange};
-use crate::rows::{cell, Cell, Draft, RowKey};
+use crate::rows::{Draft, RowKey, StoredCell};
 use crate::schema::{DerivedOutput, IndexDecl, Schema};
 use crate::Error;
 use std::collections::{BTreeMap, BTreeSet};
@@ -99,7 +99,7 @@ impl FieldReader<'_> {
     }
 }
 
-type Originals = BTreeMap<RowKey, Option<Cell>>;
+type Originals = BTreeMap<RowKey, Option<StoredCell>>;
 
 impl IndexSet {
     pub(super) fn advance_stage<'a>(
@@ -144,6 +144,12 @@ impl IndexSet {
                 }
             }
         }
+        // An index reads values, so a spilled field it watches is loaded here.
+        let pages = rows.base().pages().clone();
+        let values = |cell: &Option<StoredCell>| {
+            let cell = cell.as_ref().map(|cell| cell.materialize(&pages));
+            cell.transpose()
+        };
         let mut exact = Vec::new();
         let mut edits = Vec::new();
         for key in affected {
@@ -165,14 +171,12 @@ impl IndexSet {
                     .producer(key.aspect())
                     .and_then(|(_, d)| d.fixed.as_ref())
                     .ok_or(Error::Schema("missing index projection"))?;
-                let image = |cells: Vec<Option<Cell>>| {
-                    let fields = cells.iter().map(|c| c.as_deref()).collect::<Vec<_>>();
+                let image = |cells: Vec<Option<StoredCell>>| {
+                    let fields = cells.iter().map(values).collect::<Result<Vec<_>, _>>()?;
+                    let fields = fields.iter().map(|c| c.as_deref()).collect::<Vec<_>>();
                     match project(key.entity(), &fields).map_err(Error::Producer)? {
-                        DerivedOutput::Inline(values) => Ok(Some(cell(values))),
+                        DerivedOutput::Inline(values) => StoredCell::from_values(values).map(Some),
                         DerivedOutput::Absent => Ok(None),
-                        DerivedOutput::Blob(_) => {
-                            Err(Error::Schema("inline index projection required"))
-                        }
                     }
                 };
                 (image(prior)?, image(next)?)
@@ -182,7 +186,7 @@ impl IndexSet {
                 let k = RowKey::new(key.scope(), key.cluster(), key.entity(), owner);
                 let current = rows.get(&k)?;
                 owners = [originals.get(&k).unwrap_or(&current), &current]
-                    .map(|c| c.as_deref().and_then(crate::rows::named));
+                    .map(|c| c.as_ref().and_then(crate::rows::named));
             }
             let decl = schema.aspect(key.aspect())?;
             if decl.spatial_bounds().is_some()
@@ -193,7 +197,8 @@ impl IndexSet {
                 let prior = originals.get(&k).unwrap_or(&now);
                 if prior != &now || owners[0] != owners[1] {
                     for (owner, image) in owners.into_iter().zip([prior, &now]) {
-                        if let Some(area) = box_of(decl, image.as_deref())? {
+                        let image = image.as_ref().and_then(StoredCell::inline);
+                        if let Some(area) = box_of(decl, image)? {
                             exact.push((
                                 owner,
                                 IndexImpact::Bounds(key.aspect(), key.entity(), area),
@@ -203,7 +208,7 @@ impl IndexSet {
                 }
             }
             if before != after || owners[0] != owners[1] {
-                edits.push((key, before, after, owners));
+                edits.push((key, values(&before)?, values(&after)?, owners));
             }
         }
         let mut changes: Vec<_> = edits

@@ -280,10 +280,14 @@ impl<'a> Records<'a> {
     pub(super) fn get(&self, space: &str, key: &[u8]) -> Result<Option<Vec<Value>>, Error> {
         let address = record_key(HomeRecords::record_id(space, key));
         let row = match self.writes.iter().rev().find(|write| write.key == address) {
-            Some(write) => write.after.as_ref().map(|cell| cell.to_vec()),
-            None => self.rows.get(&address)?.map(|r| r.cell().to_vec()),
+            Some(write) => write.after.clone(),
+            None => self.rows.get(&address)?.map(|row| row.cell().clone()),
         };
-        keyed_fields(row, key)
+        keyed_fields(
+            row.map(|cell| cell.fields().map(<[Value]>::to_vec))
+                .transpose()?,
+            key,
+        )
     }
 
     pub(super) fn lines(&self) -> Result<Vec<HistoryLine>, Error> {

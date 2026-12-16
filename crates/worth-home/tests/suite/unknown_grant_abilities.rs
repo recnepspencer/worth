@@ -27,11 +27,12 @@ const KNOWN: u64 = 1 | 1 << 2 | 1 << 5 | 1 << 11;
 const UNKNOWN: u64 = KNOWN | 1 << 12;
 
 /// The stored `(builtin mask, allow)` prefix of a grant row: a `UInt`
-/// tagged `2`, then a `Bool` tagged `0`.
+/// tagged `2`, then a `Bool` tagged `0`, each behind the `0` of a field
+/// stored in its row.
 fn grant_bytes(mask: u64, allow: bool) -> Vec<u8> {
-    let mut bytes = vec![2];
+    let mut bytes = vec![0, 2];
     bytes.extend_from_slice(&mask.to_le_bytes());
-    bytes.extend_from_slice(&[0, u8::from(allow)]);
+    bytes.extend_from_slice(&[0, 0, u8::from(allow)]);
     bytes
 }
 

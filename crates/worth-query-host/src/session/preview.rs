@@ -16,7 +16,7 @@ impl<P> Session<P> {
     /// bound rule judged — but never commits it: `inspect` reads the
     /// settled head, with what `write` answered, and then it is dropped.
     /// Nothing reaches the home: no WAL record, no LSN, no branch, no
-    /// stored blob; derived blobs live in memory only while `inspect` runs.
+    /// stored blob; long fields live in memory only while `inspect` runs.
     /// A refusal is the typed one the commit would have met. `inspect`
     /// sees the head as the actor would observe it once committed, through
     /// a [`PreviewSnapshot`] lent for the call alone. What it answers, a

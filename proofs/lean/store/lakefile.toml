@@ -1,6 +1,6 @@
 name = "store"
 version = "0.1.0"
-defaultTargets = ["StoreBudgetEnvelope", "SealedWalModel", "SealedWalReceipt", "SealedWalChunkedRecovery", "ReclamationSafety", "AuditSequence", "ClusterQuorum", "BlobLiveSet"]
+defaultTargets = ["StoreBudgetEnvelope", "SealedWalModel", "SealedWalReceipt", "SealedWalChunkedRecovery", "ReclamationSafety", "AuditSequence", "ClusterQuorum", "BlobLiveSet", "SpillEqualitySeam", "SpillDisclosureSeam"]
 
 [[lean_lib]]
 name = "StoreBudgetEnvelope"
@@ -25,3 +25,9 @@ name = "ClusterQuorum"
 
 [[lean_lib]]
 name = "BlobLiveSet"
+
+[[lean_lib]]
+name = "SpillEqualitySeam"
+
+[[lean_lib]]
+name = "SpillDisclosureSeam"

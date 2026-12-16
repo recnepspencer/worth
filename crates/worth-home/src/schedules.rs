@@ -17,7 +17,7 @@ use super::publish::{CommitOutcome, Receipt};
 use super::Home;
 use crate::Error;
 use worth_relational::{admit, FireScheduleOp, GatePass};
-use worth_relational::{posture_key, Cell, HomePosture, SchedulePosture};
+use worth_relational::{posture_key, HomePosture, SchedulePosture, StoredCell};
 use worth_relational::{schedule_key, schedules_range, Definition};
 use worth_relational::{DbRoot, Tx};
 
@@ -324,11 +324,11 @@ impl Home {
 /// definition also needs its origin persisted if it does not fire yet.
 fn timing(
     definition: &Definition,
-    stored: Option<Cell>,
+    stored: Option<StoredCell>,
     now: Tick,
 ) -> Result<(Due, Option<Frontier>), Error> {
     if let Some(cell) = stored {
-        let prior = Frontier::decode(&cell)?;
+        let prior = Frontier::decode(cell.fields()?)?;
         if prior.generation == definition.generation {
             return Ok((due(definition, &prior, now)?, None));
         }

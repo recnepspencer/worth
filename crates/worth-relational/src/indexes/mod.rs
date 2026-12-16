@@ -47,6 +47,7 @@ use group::GroupSlot;
 pub(crate) use interval::interval_of;
 use interval::IntervalSlot;
 use multikey::{keys_of, MultikeySlot};
+pub(crate) use ordered::key_over_budget;
 use ordered::OrderedIndex;
 use spatial::GridIndex;
 use text::TextIndex;

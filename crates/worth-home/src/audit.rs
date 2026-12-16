@@ -34,13 +34,23 @@ pub enum RecordedAccount {
     Elevated(EntityId),
 }
 
-/// Complete canonical row key, phase and cell. A missing cell records a deletion.
+/// Complete canonical row key, phase and cell. A field stored outside its
+/// row is the reference to its bytes. A missing cell records a deletion.
 // v2-guard: plain-data
 pub struct AuditWrite {
     pub key: Vec<u8>,
     pub home: bool,
     pub phase: u16,
     pub after: Option<Vec<Value>>,
+}
+
+/// The fields of `cell` as an auditor reads them, without its blobs.
+fn audited(cell: &worth_relational::StoredCell) -> Vec<Value> {
+    let stored = |at| match cell.field(at) {
+        Some(value) => Some(value.clone()),
+        None => Some(Value::blob(*cell.slot(at)?.held_blob()?)),
+    };
+    (0..cell.len()).filter_map(stored).collect()
 }
 
 /// One effect intent as an auditor reads it.
@@ -195,7 +205,7 @@ pub fn audit_publications(chain: &VerifiedChain) -> Result<Vec<AuditPublication>
                     key: worth_value::encode_column(&row.key)?.into_vec(),
                     home: row.key.scope() == worth_relational::Scope::Home,
                     phase: row.phase,
-                    after: row.after.map(|v| v.to_vec()),
+                    after: row.after.as_ref().map(audited),
                 });
             }
             for intent in effects {

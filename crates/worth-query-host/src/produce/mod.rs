@@ -109,9 +109,6 @@ impl ProducerRegistry {
             let value = produce(reads, id, &mut rows)?;
             rows.finish(reads)?;
             let bytes = encode_column(&value).map_err(refusal)?.into_vec();
-            if bytes.len() > worth_store::MAX_PAGE_BYTES {
-                return Ok(DerivedOutput::Blob(bytes));
-            }
             let inline = InlineBytes::try_new(bytes).map_err(refusal)?;
             Ok(DerivedOutput::Inline(vec![Value::Bytes(inline)]))
         });

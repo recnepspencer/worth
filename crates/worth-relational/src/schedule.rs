@@ -3,9 +3,8 @@
 
 use worth_id::{EntityId, SchemaAspectId};
 use worth_signal::{MissedTicks, Temporal, Tick, TickSpan};
-use worth_value::Value;
 
-use crate::rows::{Cell, RowKey, ScheduleRow, Scope, SystemCluster};
+use crate::rows::{RowKey, ScheduleRow, Scope, StoredCell, SystemCluster};
 use crate::Error;
 
 /// A schedule: when the temporal combinator lets it, run action `action`.
@@ -103,7 +102,7 @@ fn temporal_from(fields: [u64; 3]) -> Result<Temporal, Error> {
 }
 
 impl Definition {
-    pub(crate) fn cell(&self) -> Cell {
+    pub(crate) fn cell(&self) -> StoredCell {
         let Self {
             spec,
             generation,
@@ -118,7 +117,7 @@ impl Definition {
         .cell()
     }
 
-    pub fn decode(id: EntityId, fields: &[Value]) -> Result<Self, Error> {
+    pub fn decode(id: EntityId, fields: &StoredCell) -> Result<Self, Error> {
         let ScheduleRow {
             action,
             generation,
