@@ -197,8 +197,7 @@ impl IndexSet {
                 let prior = originals.get(&k).unwrap_or(&now);
                 if prior != &now || owners[0] != owners[1] {
                     for (owner, image) in owners.into_iter().zip([prior, &now]) {
-                        let image = image.as_ref().and_then(StoredCell::inline);
-                        if let Some(area) = box_of(decl, image)? {
+                        if let Some(area) = box_of(decl, values(image)?.as_deref())? {
                             exact.push((
                                 owner,
                                 IndexImpact::Bounds(key.aspect(), key.entity(), area),

@@ -3,7 +3,7 @@
 //!
 //! A `Bytes` or `Text` field of [`SPILL_THRESHOLD_BYTES`] or more is spilled;
 //! every shorter one, and every other kind, stays in the row. The field is
-//! classified once, as it enters ([`StoredValue::from_value`]), and its
+//! classified once, as it enters ([`super::StoredCell::from_values`]), and its
 //! reference is the SHA-256 of its bytes, so two holders of one value agree
 //! on its stored form whether either still has the bytes in memory. Equality,
 //! merging and reachability read the reference; only a reader the field is

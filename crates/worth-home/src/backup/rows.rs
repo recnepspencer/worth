@@ -106,6 +106,9 @@ fn system_cell(root: &DbRoot, key: &RowKey, fields: &StoredCell) -> Result<(), E
                 .home_rows
                 .get(&worth_relational::effect_key(id))?
                 .ok_or(Error::Corrupt("orphan effect projection"))?;
+            if fields.is_empty() && crate::ledger::cold(root, id)? {
+                return Ok(());
+            }
             if !fields.is_empty()
                 || !worth_relational::EffectRow::decode(ledger.cell())?
                     .projections()

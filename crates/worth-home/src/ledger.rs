@@ -52,6 +52,14 @@ pub(crate) fn check_pin(
     }
 }
 
+/// Whether effect `id`'s ledger row is held with its payload cold: pages
+/// that read no blobs check the row, and what is checked against it, only
+/// when its blob can be read.
+pub(super) fn cold(root: &DbRoot, id: u64) -> Result<bool, Error> {
+    let row = root.home_rows.get(&effect_key(id))?;
+    Ok(row.is_some_and(|row| row.cell().fields().is_err()))
+}
+
 pub(super) fn record(root: &DbRoot, id: u64) -> Result<worth_relational::EffectRecord, Error> {
     let row = root
         .home_rows

@@ -209,8 +209,8 @@ pub(crate) fn bounds(
         return Err(Error::Schema("expected box source"));
     };
     let source = field(rows, id, *source)?;
-    box_of(decl, source.as_ref().and_then(StoredCell::inline))?
-        .ok_or(Error::Corrupt("missing spatial source"))
+    let source = source.map(|c| c.materialize(rows.pages())).transpose()?;
+    box_of(decl, source.as_deref())?.ok_or(Error::Corrupt("missing spatial source"))
 }
 
 pub(crate) fn box_of(

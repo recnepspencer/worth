@@ -13,9 +13,9 @@ use super::bundle::EntityBundle;
 use super::cell::StoredCell;
 use super::cell::{Atom, RowVersion};
 use super::draft::Draft;
-use super::key::RowKey;
+use super::key::{RowKey, RESERVED_CLUSTERS};
 use super::space::{as_bundle, RangeStamp, RowSpace};
-use crate::pages::PagedTreeStore;
+use crate::pages::{PagedTreeStore, Pages};
 use crate::Error;
 
 // v2-guard: law-trait
@@ -24,6 +24,8 @@ pub trait RowRead {
         None
     }
     fn row(&self, key: &RowKey) -> Result<Option<StoredCell>, Error>;
+    /// The pages its rows' spilled fields load from.
+    fn pages(&self) -> Pages;
     fn rows(
         &self,
         range: &RangeInclusive<RowKey>,
@@ -38,6 +40,9 @@ impl RowRead for RowSpace {
     fn row(&self, key: &RowKey) -> Result<Option<StoredCell>, Error> {
         Ok(self.get(key)?.map(|row| row.cell().clone()))
     }
+    fn pages(&self) -> Pages {
+        RowSpace::pages(self).clone()
+    }
 
     fn rows(
         &self,
@@ -51,6 +56,9 @@ impl RowRead for RowSpace {
 impl RowRead for RefCell<Draft> {
     fn row(&self, key: &RowKey) -> Result<Option<StoredCell>, Error> {
         self.borrow_mut().get(key)
+    }
+    fn pages(&self) -> Pages {
+        self.borrow().base().pages().clone()
     }
 
     fn rows(
@@ -71,6 +79,9 @@ pub struct Committed<'a>(pub(crate) RefCell<&'a mut Draft>);
 impl RowRead for Committed<'_> {
     fn row(&self, key: &RowKey) -> Result<Option<StoredCell>, Error> {
         self.0.borrow_mut().get_committed(key)
+    }
+    fn pages(&self) -> Pages {
+        self.0.borrow().base().pages().clone()
     }
 
     fn rows(
@@ -110,8 +121,10 @@ impl<'a> RowCursor<'a> {
         let physical = key.physical();
         match self.cursor.get_mut().window(&(physical..=physical)) {
             Some(rows) if !key.bundled() => match rows.first() {
+                // Read as `RowSpace::get` reads it: a row of relational's
+                // own clusters with its spilled fields in memory.
                 Some((_, RowVersion::Cell { stamp, cell })) => {
-                    Ok(Some(Atom::new(*stamp, cell.clone())))
+                    Atom::read(key, (*stamp, cell), self.space.pages()).map(Some)
                 }
                 None => Ok(None),
                 Some((_, RowVersion::Bundle(_))) => Err(super::space::misshapen()),
@@ -138,10 +151,15 @@ impl<'a> RowCursor<'a> {
         }
         let rows = self.cursor.get_mut().window(range)?;
         let mut seen = RangeStamp::default();
-        for (_, row) in rows {
-            let RowVersion::Cell { stamp, .. } = row else {
+        for (key, row) in rows {
+            let RowVersion::Cell { stamp, cell } = row else {
                 return None;
             };
+            // Rows lent in place are read as stored: one of relational's
+            // own with a cold field takes the warming scan.
+            if key.cluster() >= RESERVED_CLUSTERS && cell.cold() {
+                return None;
+            }
             seen.count += 1;
             seen.newest = seen.newest.max(Some(*stamp));
         }
@@ -160,6 +178,9 @@ impl RowRead for RowCursor<'_> {
     }
     fn row(&self, key: &RowKey) -> Result<Option<StoredCell>, Error> {
         self.space.row(key)
+    }
+    fn pages(&self) -> Pages {
+        self.space.pages().clone()
     }
 
     fn rows(
@@ -183,7 +204,10 @@ impl RowRead for RowCursor<'_> {
         };
         for (key, row) in rows {
             match row {
-                RowVersion::Cell { cell, .. } => each(key, cell),
+                RowVersion::Cell { stamp, cell } => each(
+                    key,
+                    Atom::read(key, (*stamp, cell), self.space.pages())?.cell(),
+                ),
                 RowVersion::Bundle(_) => return Err(super::space::misshapen()),
             }
         }

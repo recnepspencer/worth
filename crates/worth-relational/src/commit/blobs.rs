@@ -219,13 +219,14 @@ impl Tx {
         for cell in writes.iter().chain(home).filter_map(|w| w.after.as_ref()) {
             self.blobs.hold(store, cell)?;
         }
+        // A ledger row stores its payload as a row stores a field.
         for effect in &self.effects {
-            if let EffectPayload::Blob(blob) = effect.payload {
-                if self.authority.disclosure_audience().is_some() {
-                    return Err(unavailable());
-                }
-                self.blobs.retain(store, blob)?;
+            if let EffectPayload::Blob(_) = effect.payload
+                && self.authority.disclosure_audience().is_some()
+            {
+                return Err(unavailable());
             }
+            self.blobs.hold(store, &effect.payload.stored())?;
         }
         Ok(())
     }

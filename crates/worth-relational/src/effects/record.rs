@@ -109,6 +109,19 @@ impl EffectPayload {
             PayloadCell::Blob(blob) => Self::Blob(blob),
         }
     }
+
+    /// The payload as its ledger row stores it, so what seals, stages or
+    /// traces an effect stores and keeps the blob its row will name.
+    pub(crate) fn stored(&self) -> StoredCell {
+        self.cell().stored()
+    }
+
+    /// The blob the payload keeps alive: a committed blob's, or the one
+    /// its ledger row spills long inline bytes into. Every walk that
+    /// retains, copies or collects blobs asks this.
+    pub fn held_blob(&self) -> Option<BlobRef> {
+        self.stored().held_blobs().next().copied()
+    }
 }
 
 /// The destination reserved for audit records. An audit is delivered by

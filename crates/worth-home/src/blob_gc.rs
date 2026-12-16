@@ -16,7 +16,6 @@ use worth_value::BlobRef;
 use super::inventory::{durable_main, Inventory, PublishedCut};
 use super::Home;
 use crate::Error;
-use worth_relational::EffectPayload;
 use worth_relational::{admit, CheckpointOp, PinSnapshotOp, Role};
 use worth_relational::{CustodyRow, RowKey, Scope, StoredCell, SystemCluster, TagRow};
 use worth_relational::{DbRoot, LoggedDelta, RootDelta, Staged, Step};
@@ -110,11 +109,9 @@ impl Reachability {
                 self.home_row(&write.key, fields)?;
             }
         }
+        // The blob of a payload its ledger row spills, as of a sent one.
         for effect in effects {
-            match effect.payload {
-                EffectPayload::Blob(blob) => self.mark([&blob])?,
-                EffectPayload::Inline(_) => {}
-            }
+            self.mark(effect.payload.held_blob().as_ref())?;
         }
         Ok(())
     }

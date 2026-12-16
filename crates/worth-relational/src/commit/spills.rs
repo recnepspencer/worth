@@ -11,6 +11,7 @@ use worth_value::BlobRef;
 
 use super::record::RootDelta;
 use super::seal::store_blob;
+use crate::effects::EffectIntent;
 use crate::pages::Pages;
 use crate::rows::{LoggedWrite, SpillRef, StoredCell};
 use crate::Error;
@@ -73,8 +74,18 @@ impl RootDelta {
         self.lanes().into_iter().flatten()
     }
 
+    /// The effects the delta sends, each a ledger row once it applies.
+    fn effects(&self) -> &[EffectIntent] {
+        match self {
+            Self::Commit(commit, _) => &commit.effects,
+            Self::Move { effects, .. } | Self::Home { effects, .. } => effects,
+            Self::Fork { .. } | Self::Delete { .. } | Self::Incarnation { .. } => &[],
+        }
+    }
+
     /// Every cell of the delta holding a spilled field whose bytes are
-    /// still in memory: its rows' and its settled records'.
+    /// still in memory: its rows', its settled records' and the payloads
+    /// of the ledger rows its effects become.
     pub fn unflushed(&self) -> Vec<StoredCell> {
         let settled = match self {
             Self::Commit(commit, _) => Some(commit.derived.settled_cells()),
@@ -84,11 +95,15 @@ impl RootDelta {
             | Self::Home { .. }
             | Self::Incarnation { .. } => None,
         };
-        (self.writes().filter_map(|write| write.after.as_ref()))
+        let unflushed = |cell: &StoredCell| cell.unflushed().next().is_some();
+        let mut cells: Vec<StoredCell> = (self.writes().filter_map(|write| write.after.as_ref()))
             .chain(settled.into_iter().flatten())
-            .filter(|cell| cell.unflushed().next().is_some())
+            .filter(|cell| unflushed(cell))
             .cloned()
-            .collect()
+            .collect();
+        let payloads = self.effects().iter().map(|effect| effect.payload.stored());
+        cells.extend(payloads.filter(unflushed));
+        cells
     }
 
     /// Every blob the delta's settled records keep alive.

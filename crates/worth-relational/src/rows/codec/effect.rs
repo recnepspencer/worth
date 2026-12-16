@@ -12,6 +12,21 @@ pub(crate) enum PayloadCell {
     Blob(BlobRef),
 }
 
+impl PayloadCell {
+    fn value(self) -> Value {
+        match self {
+            Self::Inline(bytes) => Value::Bytes(bytes),
+            Self::Blob(blob) => Value::blob(blob),
+        }
+    }
+
+    /// The column as its ledger row stores it: bytes long enough to spill
+    /// are kept in the blob store, as any field's are.
+    pub(crate) fn stored(self) -> StoredCell {
+        cell(vec![self.value()])
+    }
+}
+
 /// Scheduling status, independent of the provider's terminal facts.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum EffectDisposition {
@@ -104,10 +119,7 @@ impl EffectRow {
             Value::UInt(id),
             Value::UInt(destination),
             Value::UInt(operation),
-            match payload {
-                PayloadCell::Inline(bytes) => Value::Bytes(bytes),
-                PayloadCell::Blob(blob) => Value::blob(blob),
-            },
+            payload.value(),
             Value::UInt(origin),
             Value::UInt(origin_clock),
             Value::UInt(claims),

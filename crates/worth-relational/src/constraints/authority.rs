@@ -263,7 +263,9 @@ impl<H: RowRead + ?Sized, B: RowRead + ?Sized> FactReader for Facts<'_, H, B> {
                 .row(&aspect_key(placement, entity, field.aspect())),
         )?;
         let index = usize::try_from(field.index()).ok()?;
-        row.inline()?.get(index).cloned()
+        // A spilled sibling leaves this field inline; a spilled field loads.
+        let slot = row.slot(index)?;
+        self.noted(slot.materialize(&self.branch.pages()).map(Some))
     }
 
     fn branch_vote(

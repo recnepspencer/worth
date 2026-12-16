@@ -95,6 +95,11 @@ impl StoredCell {
         }
     }
 
+    /// Whether a spilled field's value is not in memory.
+    pub(crate) fn cold(&self) -> bool {
+        matches!(&self.0, Repr::Spilled { held: None, .. })
+    }
+
     /// Field `at`, as stored.
     pub fn slot(&self, at: usize) -> Option<StoredValue> {
         match &self.0 {
