@@ -45,6 +45,7 @@ pub struct Schema(Arc<Catalog>);
 
 #[derive(Default)]
 struct Catalog {
+    sensitive: bool,
     program_name: Option<&'static str>,
     tables: BTreeSet<TableId>,
     aspects: Arc<BTreeMap<SchemaAspectId, AspectDecl>>,
@@ -83,6 +84,10 @@ pub struct SchemaBuilder(Catalog);
 impl Schema {
     pub fn builder() -> SchemaBuilder {
         SchemaBuilder::default()
+    }
+
+    pub(crate) fn has_sensitive_fields(&self) -> bool {
+        self.0.sensitive
     }
 
     pub fn program_name(&self) -> Option<&'static str> {
@@ -265,6 +270,11 @@ impl SchemaBuilder {
         ranks::bind(&mut catalog)?;
         stages::bind(&mut catalog)?;
         validate(&catalog)?;
+        catalog.sensitive = catalog.aspects.values().any(|aspect| {
+            aspect
+                .policies()
+                .contains(&worth_authz::FieldPolicy::Sensitive)
+        });
         let isolated: Vec<SchemaAspectId> = (catalog.aspects.values())
             .filter(|decl| decl.partition() == PartitionRule::Isolated)
             .map(AspectDecl::id)

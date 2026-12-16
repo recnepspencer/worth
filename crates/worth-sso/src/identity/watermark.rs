@@ -11,7 +11,6 @@ use crate::{
     federation::{PrincipalCutoff, RevocationDelta, SignedRevocationDelta, PUBLISH_INTERVAL},
     Error, KeyId,
 };
-use std::sync::PoisonError;
 use worth_net::{ProjectionStream, WorthNetServer};
 use worth_query_decl::InlineBytes;
 use worth_query_host::{ScopeKey, Timestamp};
@@ -35,11 +34,10 @@ impl IdentityHome {
     /// Refused with [`Error::WindowFull`] when the delta would not fit one
     /// frame; App Homes then fail closed once their copy is stale.
     pub fn publish_watermark(&self) -> Result<SignedRevocationDelta, Error> {
-        // The ring changes only with its records, under this lock, so the
-        // keys signed here are the keys stored.
-        let _keys = (self.0.key_changes.lock()).unwrap_or_else(PoisonError::into_inner);
-        let ring = &self.0.ring;
         self.act(|w| {
+            // Read in the attempt, so a key change committed meanwhile runs
+            // it again: the keys signed here are the keys stored.
+            let keys = self.0.unsealed.keys(w)?;
             let now = self.now()?;
             let mut window = Window::settled(w, now)?;
             let delta = RevocationDelta {
@@ -51,11 +49,11 @@ impl IdentityHome {
                         sign_outs: e.sign_outs,
                     })
                     .collect(),
-                active_kids: ring.trusted().iter().map(|key| key.key_id()).collect(),
-                retired_kids: ring.retired(),
+                active_kids: keys.verifying.keys().copied().collect(),
+                retired_kids: keys.retired.iter().copied().collect(),
                 issued_at: now,
             };
-            let signed = delta.sign(&ring.signer())?;
+            let signed = delta.sign(&keys.active)?;
             if signed.as_bytes().len() > SIGNED_DELTA_BYTES {
                 return Err(Error::WindowFull);
             }
@@ -82,7 +80,10 @@ impl IdentityHome {
         let mut session = self.session()?;
         let window = Window::read(&mut session)?;
         let now = self.now()?;
-        let retired_unchanged = retired(&self.0.ring.retired()) == window.published_retired;
+        let kids: Vec<KeyId> = (self.0.unsealed.keys(&mut session)?.retired)
+            .into_iter()
+            .collect();
+        let retired_unchanged = retired(&kids) == window.published_retired;
         match window.published_at {
             Some(at)
                 if retired_unchanged && EPOCH.count(&mut session)? == window.published_epoch =>

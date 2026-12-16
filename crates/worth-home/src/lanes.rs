@@ -50,17 +50,10 @@ impl Lane {
     }
 }
 
-#[derive(Default)]
-struct Registered {
-    lane: Arc<Lane>,
-    /// Last published undo/redo, independent of fast-forward read validation.
-    last_rewind: u64,
-}
-
 /// The lanes of a home's live branches.
 #[derive(Default)]
 pub(crate) struct Lanes {
-    lanes: Mutex<BTreeMap<BranchId, Registered>>,
+    lanes: Mutex<BTreeMap<BranchId, Arc<Lane>>>,
     /// One speculative merge across all branch pairs, independent of lane ownership.
     pub(super) preview: super::merge_inputs::PreviewSlot,
 }
@@ -71,7 +64,7 @@ pub(crate) struct LaneSet {
 }
 
 impl Lanes {
-    fn map(&self) -> MutexGuard<'_, BTreeMap<BranchId, Registered>> {
+    fn map(&self) -> MutexGuard<'_, BTreeMap<BranchId, Arc<Lane>>> {
         self.lanes.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
@@ -85,19 +78,11 @@ impl Lanes {
             if !root.branches.contains_key(&branch) {
                 continue;
             }
-            let lane = Arc::clone(&self.map().entry(branch).or_default().lane);
+            let lane = Arc::clone(self.map().entry(branch).or_default());
             lane.take();
             set.held.push((branch, lane));
         }
         set
-    }
-
-    /// Called with the publication write lock and the branch lane held.
-    pub(super) fn note_rewind(&self, branch: BranchId, lsn: u64) -> Result<(), Error> {
-        let mut lanes = self.map();
-        let lane = lanes.get_mut(&branch).ok_or(Error::Poisoned)?;
-        lane.last_rewind = lsn;
-        Ok(())
     }
 
     /// Forgets a deleted branch's lane. A holder keeps the lane it has;
@@ -117,16 +102,11 @@ impl Home {
     /// publication as the view or refuse a concurrent head replacement.
     pub fn observation_epoch(&self, view: &ReadView) -> Result<u64, Error> {
         let root = self.shared.published.read().map_err(|_| Error::Poisoned)?;
-        let branch = view.branch();
-        if root.reference(branch)?.rewinds != view.rewinds()? {
+        let reference = root.reference(view.branch())?;
+        if reference.rewinds != view.rewinds()? {
             return Err(Error::Conflict(ConflictReason::ObservationUnavailable));
         }
-        Ok(self
-            .shared
-            .lanes
-            .map()
-            .get(&branch)
-            .map_or(0, |lane| lane.last_rewind))
+        Ok(reference.undo_rewinds)
     }
 }
 

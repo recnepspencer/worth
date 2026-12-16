@@ -119,6 +119,36 @@ impl<P> PinnedSnapshot<P> {
         self.pinned.reader.purpose()
     }
 
+    /// Whether current governance guarantees Read on every row of this
+    /// branch and ReadSensitive on every sensitive field, without probing
+    /// any domain data. Even a deny on an absent entity prevents certification.
+    /// This neither authorizes secret reveal nor grants custom capabilities.
+    /// As for other historical reads, a revocation reaches an existing pin.
+    pub fn has_unrestricted_read_disclosure(&self) -> Result<bool, Error> {
+        Self::unrestricted_read(&self.pinned.core, self.branch(), self.pinned.reader)
+    }
+
+    // Historical pins share today's Home grants. Open only the branch head
+    // to avoid walking history, even when the reader's posture is unchanged:
+    // a grant to somebody else can introduce an uncovered scope.
+    pub(crate) fn unrestricted_read(
+        core: &Core,
+        branch: BranchId,
+        reader: Reader,
+    ) -> Result<bool, Error> {
+        crate::disclose::again(|| {
+            let Some(opened) = core.try_open_view(branch, reader, None)? else {
+                return Ok(false);
+            };
+            let fence = worth_home::ReleaseFence::DisclosureScopes(&opened.view);
+            core.release_after(fence, None, || {
+                Ok(opened
+                    .view
+                    .has_unrestricted_read_disclosure(core.lowered.has_home_records())?)
+            })
+        })
+    }
+
     /// The principal's disclosure posture on this snapshot's branch now:
     /// what decides what it may see, never the data it reads. Unrelated
     /// commits leave it byte-identical; a grant, a revocation or a window

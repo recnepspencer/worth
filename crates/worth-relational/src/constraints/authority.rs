@@ -54,7 +54,8 @@ pub(crate) struct Resolved {
     pub(crate) principal: EntityId,
     pub(crate) status: PrincipalStatus,
     pub(crate) subjects: Arc<BTreeSet<EntityId>>,
-    pub(crate) partition_only: bool,
+    pub(crate) entity_grants: bool,
+    pub(crate) edgeless: std::sync::OnceLock<bool>,
 }
 
 /// The facts of one branch: home rows `H` and branch rows `B`.
@@ -195,8 +196,19 @@ impl<H: RowRead + ?Sized, B: RowRead + ?Sized> FactReader for Facts<'_, H, B> {
         (resolved.principal == principal).then(|| resolved.subjects.clone())
     }
 
-    fn partition_only(&self, _inheriting: &[RelationKind]) -> bool {
-        self.resolved.as_ref().is_some_and(|r| r.partition_only)
+    fn partition_only(&self, inheriting: &[RelationKind]) -> bool {
+        let Some(resolved) = &self.resolved else {
+            return false;
+        };
+        !resolved.entity_grants
+            && (inheriting.is_empty()
+                || *resolved.edgeless.get_or_init(|| {
+                    let edges =
+                        RowKey::cluster_range(Scope::Branch, SystemCluster::RelationOut.id());
+                    self.branch.indexed().is_some_and(|rows| {
+                        rows.range_stamp(&edges).is_ok_and(|stamp| stamp.count == 0)
+                    })
+                }))
     }
 
     fn principal_status(&self, principal: EntityId) -> PrincipalStatus {
@@ -297,6 +309,25 @@ impl<H: RowRead + ?Sized, B: RowRead + ?Sized> FactReader for Facts<'_, H, B> {
         } else {
             self.grants_on(target, grants);
         }
+    }
+
+    fn disclosure_grants(&self, scopes: &mut Vec<ScopeKey>, grants: &mut Vec<Grant>) -> bool {
+        let Some(home) = self.home.indexed() else {
+            return false;
+        };
+        let inventory = RowKey::cluster_range(Scope::Home, SystemCluster::DisclosureScopes.id());
+        scopes.push(ScopeKey::new(0));
+        self.noted(home.scan(&inventory, |key, _| {
+            scopes.push(ScopeKey::new(key.entity().slot()))
+        }));
+        // Branch grants live in their own partitions and are decided by
+        // Access on the requested branch, including inherited fork cuts.
+        let global = RowKey::cluster_range(Scope::Home, SystemCluster::HomeGrants.id());
+        self.noted(home.scan_while(&global, |key, row| {
+            grants.push(super::grant_at(*key, row.cell())?);
+            Ok(true)
+        }));
+        true
     }
 
     fn grants_on(&self, target: GrantTarget, grants: &mut Vec<Grant>) {

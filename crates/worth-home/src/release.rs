@@ -20,6 +20,9 @@ pub enum ReleaseFence<'a> {
     /// the clock sampled once after the last lookup. A window crossing
     /// invalidates even unchanged rows.
     Views(&'a [&'a ReadView]),
+    /// A whole-program read also depends on scopes declared by grants
+    /// to subjects outside the reader's own authority lanes.
+    DisclosureScopes(&'a ReadView),
     /// A head-dependent aggregate: additionally the exact movement
     /// generation checked during computation, even across an ABA rewind.
     Head(&'a ReadView),
@@ -55,6 +58,11 @@ impl Home {
         let answer = compute();
         let released = match fence {
             ReleaseFence::Views(views) => self.release(views, deadline, false),
+            ReleaseFence::DisclosureScopes(view) => {
+                self.release_on(&[view], deadline, false, |root| {
+                    Ok(view.same_disclosure_scopes(root)?.then(|| root.clone()))
+                })
+            }
             ReleaseFence::Head(view) => self.release(&[view], deadline, true),
             ReleaseFence::Across(view, branch) if branch == view.branch() => {
                 self.release(&[view], deadline, false)

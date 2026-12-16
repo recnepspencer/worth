@@ -77,8 +77,6 @@ pub enum Error {
     RevocationStale,
     /// The live revocations no longer fit the window or one delta.
     WindowFull,
-    /// An App Home follows as many sessions as it may.
-    TooManySessions,
     /// A [`WorthSso`](crate::WorthSso) setting is malformed, or a router
     /// already serves one of its paths.
     InvalidConfig,
@@ -191,9 +189,6 @@ impl fmt::Display for Error {
             Self::WindowFull => f.write_str(
                 "too many revocations are still live to publish; wait until their tokens expire",
             ),
-            Self::TooManySessions => {
-                f.write_str("the App Home follows as many sessions as it may; retry later")
-            }
             Self::InvalidConfig => f.write_str(
                 "the issuer must be an https origin without a path, the login page a path or URL without a query, each client registered once with a redirect URI, and no other route may hold an /auth, /oauth or /.well-known path",
             ),

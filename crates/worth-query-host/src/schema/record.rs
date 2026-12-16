@@ -50,6 +50,12 @@ fn whole_row(fields: &[FieldDecl]) -> Vec<FieldPolicy> {
         .collect()
 }
 
+impl super::Lowered {
+    pub(crate) fn has_home_records(&self) -> bool {
+        !self.homes.is_empty()
+    }
+}
+
 impl HomeLayout {
     /// A home entity, which assembly admits only stored whole
     /// and without uniqueness, owner, exclusive group or index.

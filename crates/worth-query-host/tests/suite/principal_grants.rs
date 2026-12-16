@@ -1,0 +1,160 @@
+//! Every grant a principal holds and every group it belongs to, read from
+//! the home's governance plane: direct grants on entities, scopes and each
+//! branch, a fork's inherited ones included; groups through any number of
+//! memberships, cycles included; and the grants those groups hold. Each
+//! read follows the latest grant, revocation and membership at once.
+
+use worth_query_decl::EntityRef;
+use worth_query_host::{Acted, Grant, GrantTarget, Home, PrincipalId, Run, MAIN};
+
+use super::fixture::{
+    grant, part, principal, ram_home, Cad, Edit, Part, EDITED_ELSEWHERE, EDITOR, SCOPE, VIEWER,
+};
+
+/// The grants `list_grants` shows `who` holding on `targets`, in the order
+/// `grants_held_by` promises.
+fn listed(home: &Home<Cad>, who: PrincipalId, targets: &[GrantTarget]) -> Vec<Grant> {
+    let governance = home.governance();
+    let mut held: Vec<Grant> = targets
+        .iter()
+        .flat_map(|&target| governance.list_grants(target).unwrap())
+        .filter(|grant| grant.subject() == who)
+        .collect();
+    held.sort_by_key(|grant| (grant.target(), grant.id()));
+    held
+}
+
+/// A home where ada placed one part with her editor grants, then forked
+/// main; bo holds grants of his own on the same targets.
+fn placed() -> (Home<Cad>, PrincipalId, EntityRef<Part>, GrantTarget) {
+    let home = ram_home();
+    let ada = principal(&home, "ada", EDITOR);
+    let bo = principal(&home, "bo", VIEWER);
+    let session = home.session(ada).unwrap();
+    let (row, _) = session
+        .act::<Edit, _>(Run::Fresh, ada, None, |w| w.insert(part("bolt", 1, 1)))
+        .and_then(Acted::executed)
+        .unwrap();
+    grant(
+        &home,
+        ("ada@bolt", ada),
+        VIEWER,
+        GrantTarget::Entity(row.id()),
+    );
+    grant(
+        &home,
+        ("bo@bolt", bo),
+        VIEWER,
+        GrantTarget::Entity(row.id()),
+    );
+    let fork = GrantTarget::Branch(session.branches().create("ada/fork").unwrap());
+    (home, ada, row, fork)
+}
+
+#[test]
+fn a_principal_holds_its_grants_on_entities_scopes_and_every_branch() {
+    let (home, ada, row, fork) = placed();
+    let governance = home.governance();
+    let targets = [
+        GrantTarget::Entity(row.id()),
+        GrantTarget::Scope(SCOPE),
+        GrantTarget::Branch(MAIN),
+        fork,
+    ];
+    let held = governance.grants_held_by(ada).unwrap();
+    assert_eq!(held, listed(&home, ada, &targets));
+    for target in targets {
+        assert!(held.iter().any(|grant| grant.target() == target));
+    }
+    // The fork carries main's grant under the same id.
+    let on_main = governance.grant_id(b"ada@main");
+    assert!(held
+        .iter()
+        .any(|grant| (grant.target(), grant.id()) == (fork, on_main)));
+    assert!(held.iter().all(|grant| grant.subject() == ada));
+}
+
+#[test]
+fn a_revoked_grant_leaves_the_principal_at_once() {
+    let (home, ada, row, fork) = placed();
+    let governance = home.governance();
+    let entity = GrantTarget::Entity(row.id());
+    let main = GrantTarget::Branch(MAIN);
+    governance
+        .revoke(entity, governance.grant_id(b"ada@bolt"))
+        .unwrap();
+    governance
+        .revoke(main, governance.grant_id(b"ada@main"))
+        .unwrap();
+    let held = governance.grants_held_by(ada).unwrap();
+    let targets = [entity, GrantTarget::Scope(SCOPE), main, fork];
+    assert_eq!(held, listed(&home, ada, &targets));
+    let revoked = |grant: &Grant| grant.target() == entity || grant.target() == main;
+    assert!(!held.iter().any(revoked));
+    assert!(held.iter().any(|grant| grant.target() == fork));
+}
+
+#[test]
+fn groups_reach_through_every_membership_and_leave_with_it() {
+    let home = ram_home();
+    let governance = home.governance();
+    let [alice, team, org] = [b"alice".as_slice(), b"team-a", b"org-eng"]
+        .map(|key| governance.register_principal(key).unwrap());
+    governance.add_member(alice, team).unwrap();
+    governance.add_member(team, org).unwrap();
+    // A cycle: the org is a member of the team it contains.
+    governance.add_member(org, team).unwrap();
+    let elsewhere = GrantTarget::Scope(EDITED_ELSEWHERE[0]);
+    grant(&home, ("alice", alice), EDITOR, elsewhere);
+    grant(&home, ("team", team), VIEWER, GrantTarget::Scope(SCOPE));
+    grant(&home, ("org", org), VIEWER, GrantTarget::Branch(MAIN));
+    let sorted = |mut ids: Vec<_>| {
+        ids.sort();
+        ids
+    };
+    assert_eq!(
+        governance.principal_groups(alice).unwrap(),
+        sorted(vec![team, org])
+    );
+    // A group on a cycle is never its own group.
+    assert_eq!(governance.principal_groups(team).unwrap(), [org]);
+    let reaching = |members: &[_]| {
+        let mut grants: Vec<Grant> = members
+            .iter()
+            .flat_map(|&who| governance.grants_held_by(who).unwrap())
+            .collect();
+        grants.sort_by_key(|grant| (grant.target(), grant.id()));
+        grants
+    };
+    let all = governance.grants_reaching(alice).unwrap();
+    assert_eq!(all, reaching(&[alice, team, org]));
+    assert_eq!(all.len(), 3);
+    assert_eq!(governance.grants_held_by(alice).unwrap().len(), 1);
+
+    governance.remove_member(team, org).unwrap();
+    assert_eq!(governance.principal_groups(alice).unwrap(), [team]);
+    assert_eq!(
+        governance.grants_reaching(alice).unwrap(),
+        reaching(&[alice, team])
+    );
+    governance.remove_member(alice, team).unwrap();
+    assert!(governance.principal_groups(alice).unwrap().is_empty());
+    assert_eq!(
+        governance.grants_reaching(alice).unwrap(),
+        governance.grants_held_by(alice).unwrap()
+    );
+}
+
+#[test]
+fn an_unknown_or_ungranted_principal_holds_nothing() {
+    let home = ram_home();
+    principal(&home, "ada", EDITOR);
+    let governance = home.governance();
+    let (ghost, _) = governance.find_principal(b"ghost").unwrap();
+    let idle = governance.register_principal(b"idle").unwrap();
+    for who in [ghost, idle] {
+        assert!(governance.principal_groups(who).unwrap().is_empty());
+        assert!(governance.grants_held_by(who).unwrap().is_empty());
+        assert!(governance.grants_reaching(who).unwrap().is_empty());
+    }
+}

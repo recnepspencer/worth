@@ -4,6 +4,10 @@
     reason = "tests assert on fixed fixtures; a panic is the failure report"
 )]
 
+mod suite {
+    mod application_domain;
+}
+
 use proptest::prelude::*;
 
 use sha2::{Digest, Sha256};
@@ -252,6 +256,7 @@ const LABELS: [&str; Domain::ALL.len()] = [
     "worth.cluster.genesis.v1",
     "worth.keyed-entity.v1",
     "worth.sso.signing-key.v1",
+    "worth.application.v1",
 ];
 
 #[test]

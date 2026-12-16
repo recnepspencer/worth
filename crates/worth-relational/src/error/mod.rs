@@ -129,6 +129,11 @@ pub enum Error {
     StaleClaim {
         effect: u64,
     },
+    /// The effect is not live for this branch: settled, parked, never sent
+    /// from it or not in the ledger.
+    EffectClosed {
+        effect: u64,
+    },
     /// The effect is not in a state the transition starts from.
     EffectState {
         effect: u64,
@@ -321,6 +326,7 @@ impl fmt::Display for Error {
             Self::NothingToRedo => f.write_str("the branch has no redo tip; a new commit cleared it or nothing was undone"),
             Self::EffectAlreadySent { effect } => write!(f, "effect {effect} already left the home; undo cannot unsend it, so revert with a compensating commit"),
             Self::StaleClaim { effect } => write!(f, "the claim on effect {effect} was superseded or names a dead incarnation; discard the late result"),
+            Self::EffectClosed { effect } => write!(f, "effect {effect} is not live for this branch: settled, parked or never sent from it"),
             Self::EffectState { effect } => write!(f, "effect {effect} is not in a state this transition starts from"),
             Self::ForeignView => write!(f, "the read view belongs to another home or audience; take a view of this home for the same principal and purpose"),
             Self::EffectPinMismatch { effect } => write!(f, "the report for effect {effect} is pinned to another home, branch incarnation or effect; deliver it to the home that enqueued it"),

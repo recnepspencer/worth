@@ -1,10 +1,13 @@
 //! The authority plane read from the latest published root without a
-//! transaction: each principal's standing and the grants on one target,
-//! decoded by the same reader every authorization decision takes. These
-//! are the home's own rows for governance and registration checks.
+//! transaction: each principal's standing, its groups, and the grants on
+//! one target or held by one principal, read from the same rows every
+//! authorization decision takes. These are the home's own rows for
+//! governance and registration checks.
 //! No authority row is disclosed to a principal.
 
-use worth_authz::{Authorizer, FactReader, Grant, GrantEffect, GrantTarget, PrincipalStatus};
+use std::collections::BTreeSet;
+
+use worth_authz::{Authorizer, FactReader, Grant, GrantTarget, PrincipalStatus, PurposeId};
 use worth_id::{EntityId, Stamp};
 
 use super::Home;
@@ -52,22 +55,43 @@ impl Home {
         })
     }
 
-    /// Whether grant `grant` on `target` stands at the home's clock: live,
-    /// held by an active subject, and granting some right behind a parent
-    /// chain [`Authorizer::delegated_rights`] admits. An absent or revoked
-    /// grant does not stand.
-    pub fn grant_stands(&self, target: GrantTarget, grant: EntityId) -> Result<bool, Error> {
+    /// Every group `principal` belongs to transitively, ascending.
+    pub fn principal_groups(&self, principal: EntityId) -> Result<Vec<EntityId>, Error> {
+        Ok(self
+            .root()?
+            .principal_groups(principal)?
+            .into_iter()
+            .collect())
+    }
+
+    /// Every grant installed for `principal` itself on any target, live or
+    /// not, in `(target, id)` order.
+    pub fn grants_held_by(&self, principal: EntityId) -> Result<Vec<Grant>, Error> {
+        self.root()?.grants_held_by(&BTreeSet::from([principal]))
+    }
+
+    /// Every grant installed for `principal` or one of its groups, read
+    /// from one root, in `(target, id)` order.
+    pub fn grants_reaching(&self, principal: EntityId) -> Result<Vec<Grant>, Error> {
+        let root = self.root()?;
+        let mut subjects = root.principal_groups(principal)?;
+        subjects.insert(principal);
+        root.grants_held_by(&subjects)
+    }
+
+    /// Whether grant `grant` on `target` stands at the home's clock for
+    /// `purpose`, as [`Authorizer::grant_stands_until`] alone decides.
+    pub fn grant_stands(
+        &self,
+        target: GrantTarget,
+        grant: EntityId,
+        purpose: Option<PurposeId>,
+    ) -> Result<bool, Error> {
         let now = self.now()?;
         let policy = self.shared.schema.policy();
         self.authority(|facts| {
-            facts.grant(target, grant).is_some_and(|held| {
-                held.effect() == GrantEffect::Allow
-                    && held.is_live_at(now)
-                    && facts.principal_status(held.subject()) == PrincipalStatus::Active
-                    && Authorizer::new(facts, policy)
-                        .delegated_rights(&held, now)
-                        .is_ok_and(|rights| !rights.is_empty())
-            })
+            let authorizer = Authorizer::new(facts, policy);
+            (authorizer.grant_stands_until((target, grant), None, now, purpose)).is_ok()
         })
     }
 

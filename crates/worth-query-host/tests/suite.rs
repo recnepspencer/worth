@@ -20,6 +20,7 @@ mod suite {
     mod approval_trigger_identity;
     mod approvals_declared_later;
     mod atomic_branch_records;
+    mod atomic_governance;
     mod attempt_queries;
     mod backup;
     mod bank_world;
@@ -57,6 +58,8 @@ mod suite {
     mod durable_leases;
     mod edit_ordered;
     mod effect_dispatch;
+    mod effect_standing_from_origin;
+    mod effect_standing_races;
     mod effects_and_schedules;
     mod emergency_elevation;
     mod error_and_firewall;
@@ -107,6 +110,7 @@ mod suite {
     mod posture_isolation;
     mod prefix_and_open_ranges;
     mod principal_bound_replays;
+    mod principal_grants;
     mod producer_dependencies;
     mod query_pages;
     mod ranked_ties;
@@ -133,12 +137,14 @@ mod suite {
     mod spatial_and_each_indexes;
     mod speculative_branches_at_close;
     mod spine_projections;
+    mod standing_races;
     mod tier_one_producers;
     mod transition_gates;
     mod typed_batches;
     mod typed_splits;
     mod undeclared_rows;
     mod unique_rollout;
+    mod unrestricted_disclosure;
     mod wal_frames;
     mod whole_reads;
     mod wide_rows;

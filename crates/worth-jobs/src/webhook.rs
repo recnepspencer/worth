@@ -1,0 +1,150 @@
+//! The typed contract of one webhook provider: how its events decode,
+//! where each stands in the provider's order, which outbound effect a
+//! reply confirms, and which declared action admits it, for which purpose.
+use std::marker::PhantomData;
+
+use worth_query_decl::{Action, Declares, Record, WorthAction, WorthBinaryValue, WorthProgram};
+use worth_query_host::{PurposeId, WorthEffect};
+use worth_value::{ColumnReader, ColumnWriter, TypeFingerprint};
+
+use crate::inbox::{AppendWebhook, ExternalCursor, InboxKey, WebhookInbox, WebhookReply};
+use crate::AdmissionMode;
+
+/// One provider's webhooks, admitted through the durable inbox.
+///
+/// Each delivery's admission is an ordinary effect on lane
+/// `(DESTINATION, OPERATION)`, so the program declares
+/// `Declares<Effect, InboxDelivery<Self>>`. `Admit` declares
+/// `writes(worth_jobs::WebhookInbox, worth_jobs::ExternalCursor,
+/// worth_jobs::WebhookReply)`: the same commit settles the delivery,
+/// advances its subject's cursor and, for a reply, records what it
+/// answered.
+// v2-guard: law-trait
+pub trait WorthWebhook: 'static {
+    /// The provider's name, which also names its route.
+    const PROVIDER: &'static str;
+    const DESTINATION: u64;
+    const OPERATION: u64;
+    const PURPOSE: PurposeId;
+    const ADMISSION: AdmissionMode;
+    /// What a delivery older than its subject's cursor does.
+    const ORDER: OutOfOrderPolicy;
+    /// A verified body, decoded within the provider's budget.
+    type Event: WorthBinaryValue + Send + 'static;
+    /// The declared action that admits an event.
+    type Admit: WorthAction;
+
+    /// The subject `event` mirrors and its place in the provider's order.
+    fn version(event: &Self::Event) -> ExternalVersion;
+
+    /// The outbound effect `event` replies to, if it is a reply.
+    fn correlation(event: &Self::Event) -> Option<Correlation> {
+        let _ = event;
+        None
+    }
+}
+
+/// Where one event stands in its provider's order: deliveries for one
+/// subject are admitted only in increasing `seq`.
+// v2-guard: plain-data
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ExternalVersion {
+    pub subject: Vec<u8>,
+    pub seq: u64,
+}
+
+/// What a delivery whose `seq` is at or below its subject's cursor does.
+/// Either way it is marked superseded and domain state is left alone.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum OutOfOrderPolicy {
+    /// Nothing more.
+    IgnoreStale,
+    /// The mount's reconcile hook is handed the stale event and the
+    /// sequence its subject had reached, after the superseding commit,
+    /// to fetch the provider's present state.
+    ReconcileFromProvider,
+}
+
+/// The outbound webhook a reply answers: the effect's ledger id and the
+/// event id its delivery carried, which the ledger's idempotency key for
+/// that effect must reproduce. The reply is recorded in its event's own
+/// admission commit, quarantined on an intake or not, and the effect's
+/// next status question confirms the effect.
+// v2-guard: plain-data
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Correlation {
+    pub effect: u64,
+    pub event: [u8; 32],
+}
+
+/// The admission owed for one delivery: an ordinary effect the ingress
+/// commit sends with the inbox entry, which the home's worker dispatches.
+pub struct InboxDelivery<H: WorthWebhook> {
+    inbox: [u8; 32],
+    kind: PhantomData<fn() -> H>,
+}
+
+impl<H: WorthWebhook> InboxDelivery<H> {
+    pub(crate) fn of(key: InboxKey) -> Self {
+        Self {
+            inbox: key.to_bytes(),
+            kind: PhantomData,
+        }
+    }
+
+    pub(crate) fn key(&self) -> InboxKey {
+        InboxKey::from_bytes(self.inbox)
+    }
+}
+
+impl<H: WorthWebhook> WorthBinaryValue for InboxDelivery<H> {
+    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.jobs.inbox_delivery", 1)
+        .field("inbox", <[u8; 32]>::FINGERPRINT);
+    const MIN_WIRE_BYTES: usize = <[u8; 32]>::MIN_WIRE_BYTES;
+
+    fn encode(&self, out: &mut ColumnWriter) -> Result<(), worth_value::Error> {
+        out.write(&self.inbox)
+    }
+
+    fn decode(input: &mut ColumnReader<'_>) -> Result<Self, worth_value::Error> {
+        Ok(Self {
+            inbox: input.read()?,
+            kind: PhantomData,
+        })
+    }
+}
+
+impl<H: WorthWebhook> WorthEffect for InboxDelivery<H> {
+    const DESTINATION: u64 = H::DESTINATION;
+    const OPERATION: u64 = H::OPERATION;
+}
+
+/// A program that keeps a webhook inbox.
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` does not keep a webhook inbox",
+    note = "list `worth_jobs::WebhookInbox`, `worth_jobs::ExternalCursor` and `worth_jobs::WebhookReply` among the program's records and `worth_jobs::AppendWebhook` among its actions"
+)]
+// v2-guard: law-trait
+pub trait WebhookProgram:
+    WorthProgram
+    + Declares<Record, WebhookInbox>
+    + Declares<Record, ExternalCursor>
+    + Declares<Record, WebhookReply>
+    + Declares<Action, AppendWebhook>
+    + Send
+    + Sync
+    + 'static
+{
+}
+
+impl<P> WebhookProgram for P where
+    P: WorthProgram
+        + Declares<Record, WebhookInbox>
+        + Declares<Record, ExternalCursor>
+        + Declares<Record, WebhookReply>
+        + Declares<Action, AppendWebhook>
+        + Send
+        + Sync
+        + 'static
+{
+}

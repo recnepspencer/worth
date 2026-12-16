@@ -90,7 +90,9 @@ fn a_delegated_grant_decides_as_delegated_home_states_while_its_grantor_stands_o
             other => panic!("{decided} decides {other}"),
         };
         assert_eq!(bob_session.pin().unwrap().exists(row).unwrap(), opens);
-        let stands = home.governance().grant_stands(held.target(), held.id());
+        let stands = home
+            .governance()
+            .grant_stands(held.target(), held.id(), None);
         assert_eq!(stands.unwrap(), opens, "{decided}");
     }
 }

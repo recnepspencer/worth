@@ -4,6 +4,7 @@ mod suite {
     mod daemon;
     mod delivery;
     mod formal_vectors;
+    mod grant_boundary;
     mod heartbeat;
     mod keys;
     mod memory;

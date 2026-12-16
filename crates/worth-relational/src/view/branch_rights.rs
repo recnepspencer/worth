@@ -9,17 +9,39 @@ use worth_authz::{
     RowShape,
 };
 
-use worth_id::ScopeKey;
+use worth_id::{BranchId, ScopeKey};
 
 use super::lookup::DisclosedLookup;
+use super::next_boundary;
 use super::ReadView;
-use crate::commit::{DbRoot, MAIN};
+use crate::commit::{DbRoot, Tx, MAIN};
 use crate::constraints::Facts;
 use crate::rows::RowCursor;
 use crate::schema::Schema;
 use crate::Error;
 
 impl ReadView {
+    /// All branch rows and their sensitive fields, judged solely by the
+    /// Home ACL. The selected commit and head share the same Home facts.
+    pub fn has_unrestricted_read_disclosure(&self, home_records: bool) -> Result<bool, Error> {
+        // Unnamed relational schemas admit ungoverned placements.
+        if self.schema.program_name().is_none() {
+            return Ok(false);
+        }
+        on_branch(&self.root, &self.schema, self.audience, |access| {
+            access
+                .has_unrestricted_read_disclosure(home_records, self.schema.has_sensitive_fields())
+        })
+    }
+
+    /// Scope declarations only grow. An unrelated subject declaring a
+    /// scope changes coverage without changing this reader's posture.
+    pub fn same_disclosure_scopes(&self, other: &DbRoot) -> Result<bool, Error> {
+        use crate::rows::{RowKey, Scope, SystemCluster};
+        let range = RowKey::cluster_range(Scope::Home, SystemCluster::DisclosureScopes.id());
+        Ok(self.root.home_rows.range_stamp(&range)? == other.home_rows.range_stamp(&range)?)
+    }
+
     /// The branch head token and whether it is speculative, both from
     /// this view's root, even when the selected commit is historical.
     pub fn branch_head(&self) -> Result<(crate::ExpectedHeadToken, bool), Error> {
@@ -105,6 +127,29 @@ impl ReadView {
         let rows = RowCursor::new(&self.head.snapshot.rows);
         let head = self.head_facts(&home, &rows)?;
         decide_on_head(&self.root, &self.schema, self.audience, &head, decide)
+    }
+}
+
+impl Tx {
+    /// Whether the transaction's actor may enter `branch`, fenced to the
+    /// next grant boundary that could change it; `false` for a branch that
+    /// does not exist or a transaction with no actor.
+    pub(crate) fn may_enter_branch(&mut self, branch: BranchId) -> Result<bool, Error> {
+        let Some(actor) = self.authority.write_actor() else {
+            return Ok(false);
+        };
+        if self.base.reference(branch).is_err() {
+            return Ok(false);
+        }
+        let audience =
+            Audience::new(actor.principal(), branch, actor.at()).with_purpose(actor.purpose());
+        let policy = self.schema.policy().clone();
+        let allowed = self.with_auth_facts(|facts| {
+            let access = Authorizer::new(facts, &policy).access(audience)?;
+            Ok::<_, worth_authz::Error>(access.check_branch(Ability::Enter, branch).is_allowed())
+        })??;
+        self.retain_boundary(next_boundary(&self.base, audience)?);
+        Ok(allowed)
     }
 }
 

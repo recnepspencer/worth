@@ -1,6 +1,8 @@
 //! The signing keys the identity home keeps: every key sealed under its
 //! custody, the ring's membership in a record, and each retirement as a
-//! program nonce, so a reopened ring never trusts a retired key again.
+//! program nonce. Every change to the ring is decided in the attempt that
+//! records it, and every answer the ring gives reads those records, so no
+//! handle on the home ever trusts a key the home retired.
 use super::{
     act,
     ledger::Ledger,
@@ -8,14 +10,20 @@ use super::{
     IdentityHome,
 };
 use crate::{
-    key_id::KeyId, keys::HybridSigningKey, policy::InteropAlg, ring::HybridKeyRing, Error, KeyState,
+    key_id::KeyId,
+    keys::{HybridSigningKey, HybridVerifyingKey},
+    policy::InteropAlg,
+    ring::{HybridKeyRing, Keys},
+    Error,
 };
 use std::{
-    collections::BTreeSet,
-    sync::{Arc, PoisonError},
+    collections::{BTreeMap, BTreeSet},
+    sync::{Arc, PoisonError, RwLock},
 };
 use worth_query_decl::InlineBytes;
-use worth_query_host::{Draft, EntityId, HomeId, KeyProvider, KmsScope, Session, TableId, Value};
+use worth_query_host::{
+    Draft, EntityId, Home, HomeId, KeyProvider, KmsScope, PrincipalId, TableId, Value,
+};
 use worth_value::SecretBinding;
 
 /// Where the identity home's signing seeds are sealed: a provider's
@@ -74,137 +82,198 @@ fn id_of(stored: &InlineBytes<32>) -> KeyId {
     KeyId::new(stored.as_bytes().try_into().unwrap_or_default())
 }
 
-/// Trusts the classical keys `row` allows to sign for its key.
-fn allow_stored_interop(ring: &HybridKeyRing, row: &SigningKey) -> Result<(), Error> {
-    let id = id_of(&row.key);
-    let stored = [
-        (
-            InteropAlg::EdDsa,
-            row.eddsa_interop.as_ref().map(|k| k.as_bytes()),
-        ),
-        (
-            InteropAlg::Es256,
-            row.es256_interop.as_ref().map(|k| k.as_bytes()),
-        ),
-    ];
-    for (alg, public) in stored {
-        if let Some(public) = public {
-            ring.allow_interop(ring.with_interop(id, alg, public)?)?;
+/// The classical keys a key's record allows to sign for it.
+type Interop = (Option<InlineBytes<32>>, Option<InlineBytes<65>>);
+
+/// One unsealed key, and its verifying key with the interop keys its
+/// record allowed when it was read.
+#[derive(Clone)]
+struct Opened {
+    signing: Arc<HybridSigningKey>,
+    verifying: Arc<HybridVerifyingKey>,
+    interop: Interop,
+}
+
+/// Every key this home unsealed, by id. A key's seeds never change, so a
+/// key unsealed once serves every later read without its custody; which
+/// keys the ring holds, and how far each has moved, is read from the
+/// records every time.
+pub(super) struct Unsealed {
+    custody: KeyCustody,
+    opened: RwLock<BTreeMap<KeyId, Opened>>,
+}
+
+impl Unsealed {
+    fn new(custody: KeyCustody) -> Self {
+        Self {
+            custody,
+            opened: RwLock::default(),
         }
+    }
+
+    /// The ring as `ledger` reads it.
+    pub(super) fn keys(&self, ledger: &mut impl Ledger) -> Result<Keys, Error> {
+        let ring = ledger.read::<KeyRing>(&RING)?;
+        let ring = ring.ok_or(Error::UnknownKey(KeyId::new([0; 32])))?;
+        let (mut active, mut verifying, mut retired) = (None, BTreeMap::new(), BTreeSet::new());
+        for id in &ring.keys {
+            if *id != ring.active && ledger.spent(RETIRED_KEY, id.as_bytes())? {
+                retired.insert(id_of(id));
+                continue;
+            }
+            let row = ledger.read::<SigningKey>(&key(id.as_bytes())?)?;
+            let opened = self.open(&row.ok_or_else(|| Error::UnknownKey(id_of(id)))?)?;
+            if *id == ring.active {
+                active = Some(opened.signing);
+            }
+            verifying.insert(id_of(id), opened.verifying);
+        }
+        Ok(Keys {
+            active: active.ok_or_else(|| Error::UnknownKey(id_of(&ring.active)))?,
+            verifying,
+            retired,
+        })
+    }
+
+    /// The key `row` stores, unsealed at most once.
+    fn open(&self, row: &SigningKey) -> Result<Opened, Error> {
+        let id = id_of(&row.key);
+        let interop = (row.eddsa_interop.clone(), row.es256_interop.clone());
+        let known = self.read().get(&id).cloned();
+        if let Some(opened) = known.as_ref().filter(|o| o.interop == interop) {
+            return Ok(opened.clone());
+        }
+        let signing = match known {
+            Some(opened) => opened.signing,
+            None => Arc::new(self.custody.open(row)?),
+        };
+        let mut verifying = signing.verifying_key().clone();
+        let stored = [
+            (InteropAlg::EdDsa, interop.0.as_ref().map(|k| k.as_bytes())),
+            (InteropAlg::Es256, interop.1.as_ref().map(|k| k.as_bytes())),
+        ];
+        for (alg, public) in stored {
+            if let Some(public) = public {
+                verifying = verifying.with_interop(alg, public)?;
+            }
+        }
+        let opened = Opened {
+            signing,
+            verifying: Arc::new(verifying),
+            interop,
+        };
+        let mut known = self.opened.write().unwrap_or_else(PoisonError::into_inner);
+        known.insert(id, opened.clone());
+        Ok(opened)
+    }
+
+    /// Keeps `key`, just sealed into a record with no interop keys.
+    fn remember(&self, key: HybridSigningKey) {
+        let verifying = Arc::new(key.verifying_key().clone());
+        let opened = Opened {
+            signing: Arc::new(key),
+            verifying,
+            interop: (None, None),
+        };
+        let mut known = self.opened.write().unwrap_or_else(PoisonError::into_inner);
+        known.insert(opened.signing.key_id(), opened);
+    }
+
+    fn read(&self) -> std::sync::RwLockReadGuard<'_, BTreeMap<KeyId, Opened>> {
+        self.opened.read().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+/// Stores the first key and the ring of it, unless a ring exists.
+fn create(w: &mut Draft<'_, Identity, Record>, row: &SigningKey) -> Result<(), Error> {
+    if w.record::<KeyRing>(&RING)?.is_none() {
+        w.put_record(row.clone())?;
+        w.put_record(KeyRing {
+            slot: 0,
+            active: row.key.clone(),
+            keys: BTreeSet::from([row.key.clone()]),
+        })?;
     }
     Ok(())
 }
 
-fn stored_key(session: &mut Session<Identity>, id: &InlineBytes<32>) -> Result<SigningKey, Error> {
-    let row = session.read::<SigningKey>(&key(id.as_bytes())?)?;
-    row.ok_or_else(|| Error::UnknownKey(id_of(id)))
-}
-
-/// Stores the first key and the ring of it, unless a ring exists.
-fn create(w: &mut Draft<'_, Identity, Record>, row: &SigningKey) -> Result<Option<KeyRing>, Error> {
-    if let Some(ring) = w.record::<KeyRing>(&RING)? {
-        return Ok(Some(ring));
+/// The ring `home` keeps, created with one new key when it keeps none,
+/// and the keys it unsealed. Every key it trusts is unsealed here, so a
+/// custody that cannot open one refuses the open.
+pub(super) fn open_ring(
+    home: &Home<Identity>,
+    service: PrincipalId,
+    custody: &KeyCustody,
+) -> Result<(HybridKeyRing, Arc<Unsealed>), Error> {
+    let session = home.session(service)?;
+    if session.record::<KeyRing>(&RING)?.is_none() {
+        let (_, row) = custody.create()?;
+        act(&session, |w| create(w, &row))?;
     }
-    w.put_record(row.clone())?;
-    w.put_record(KeyRing {
-        slot: 0,
-        active: row.key.clone(),
-        keys: BTreeSet::from([row.key.clone()]),
-    })?;
-    Ok(None)
-}
-
-impl HybridKeyRing {
-    /// The ring `session`'s home keeps, created with one new key when it
-    /// keeps none.
-    pub(super) fn open_or_create(
-        mut session: Session<Identity>,
-        custody: &KeyCustody,
-    ) -> Result<Self, Error> {
-        let stored = match session.read::<KeyRing>(&RING)? {
-            Some(stored) => stored,
-            None => {
-                let (key, row) = custody.create()?;
-                match act(&session, |w| create(w, &row))? {
-                    None => return Ok(Self::new(key)),
-                    // Another opener created the ring first.
-                    Some(stored) => stored,
-                }
-            }
-        };
-        let active = stored_key(&mut session, &stored.active)?;
-        let ring = Self::new(custody.open(&active)?);
-        allow_stored_interop(&ring, &active)?;
-        for id in stored.keys.iter().filter(|id| **id != stored.active) {
-            if session.spent(RETIRED_KEY, id.as_bytes())? {
-                ring.tombstone(id_of(id));
-                continue;
-            }
-            let row = stored_key(&mut session, id)?;
-            ring.admit_retiring(custody.open(&row)?.verifying_key().clone())?;
-            allow_stored_interop(&ring, &row)?;
-        }
-        Ok(ring)
-    }
+    let unsealed = Arc::new(Unsealed::new(custody.clone()));
+    let (home, reader) = (home.clone(), unsealed.clone());
+    let ring = HybridKeyRing::new(move || reader.keys(&mut home.session(service)?));
+    ring.keys()?;
+    Ok((ring, unsealed))
 }
 
 impl IdentityHome {
-    /// Signs with a new key from now on, sealed under this home's custody.
-    /// The key it replaces keeps verifying until it is retired.
+    /// Signs with a new key from now on, sealed under this home's custody,
+    /// and returns the key it replaces, which keeps verifying until it is
+    /// retired.
     pub fn rotate_signing_key(&self) -> Result<KeyId, Error> {
-        let _changing = self
-            .0
-            .key_changes
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        let (key, row) = self.0.custody.create()?;
-        self.act(|w| {
+        let (next, row) = self.0.custody.create()?;
+        let replaced = self.act(|w| {
             let stored = w.record::<KeyRing>(&RING)?;
-            let mut ring = stored.ok_or_else(|| Error::UnknownKey(self.0.ring.active_key()))?;
-            ring.active = row.key.clone();
-            ring.keys.insert(row.key.clone());
+            let mut ring = stored.ok_or_else(|| Error::UnknownKey(next.key_id()))?;
+            if !ring.keys.insert(row.key.clone()) {
+                return Err(Error::KeyAlreadyKnown(next.key_id()));
+            }
+            let replaced = std::mem::replace(&mut ring.active, row.key.clone());
             w.put_record(row.clone())?;
-            Ok(w.put_record(ring)?)
+            w.put_record(ring)?;
+            Ok(id_of(&replaced))
         })?;
-        self.0.ring.rotate(key)
+        self.0.unsealed.remember(next);
+        Ok(replaced)
     }
 
     /// Ends a retiring key's trust for good, here and in every ring this
     /// home reopens. Retiring it again changes nothing.
     pub fn retire_signing_key(&self, id: KeyId) -> Result<(), Error> {
-        let _changing = self
-            .0
-            .key_changes
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        match self.0.ring.state(id) {
-            None => return Err(Error::UnknownKey(id)),
-            Some(KeyState::Active) => return Err(Error::ActiveKeyCannotRetire),
-            Some(KeyState::Retired) => return Ok(()),
-            Some(KeyState::Retiring) => {}
-        }
-        self.act(|w| Ok(w.spend_nonce(RETIRED_KEY, &id.to_bytes()).map(drop)?))?;
-        self.0.ring.retire(id)
+        let stored = bytes::<32>(&id.to_bytes())?;
+        self.act(|w| {
+            let ring = w.record::<KeyRing>(&RING)?.ok_or(Error::UnknownKey(id))?;
+            if ring.active == stored {
+                return Err(Error::ActiveKeyCannotRetire);
+            }
+            if !ring.keys.contains(&stored) {
+                return Err(Error::UnknownKey(id));
+            }
+            Ok(w.spend_nonce(RETIRED_KEY, &id.to_bytes()).map(drop)?)
+        })
     }
 
     /// Lets a separate classical key sign for key `id`: a raw Ed25519 key,
     /// or an uncompressed P-256 point. An Ed25519 key must not be the
-    /// Ed25519 half of any key the ring trusts. Only a verifier whose
-    /// policy is [`TokenPolicy::InteropAllowed`](crate::TokenPolicy) for
-    /// `alg` consults it.
+    /// Ed25519 half of any key the ring trusts, or a classical signature
+    /// would pass as half of a hybrid one. Only a verifier whose policy is
+    /// [`TokenPolicy::InteropAllowed`](crate::TokenPolicy) for `alg`
+    /// consults it.
     pub fn allow_interop(
         &self,
         id: KeyId,
         alg: InteropAlg,
         public_key: &[u8],
     ) -> Result<(), Error> {
-        let _changing = self
-            .0
-            .key_changes
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        let allowed = self.0.ring.with_interop(id, alg, public_key)?;
         self.act(|w| {
+            let keys = self.0.unsealed.keys(w)?;
+            let trusted = keys.verifying(id)?;
+            let aliased = |key: &Arc<HybridVerifyingKey>| key.ed25519() == public_key;
+            if alg == InteropAlg::EdDsa && keys.verifying.values().any(aliased) {
+                return Err(Error::InteropKeyReused);
+            }
+            HybridVerifyingKey::clone(&trusted).with_interop(alg, public_key)?;
             let stored = w.record::<SigningKey>(&key(&id.to_bytes())?)?;
             let mut row = stored.ok_or(Error::UnknownKey(id))?;
             match alg {
@@ -212,7 +281,6 @@ impl IdentityHome {
                 InteropAlg::Es256 => row.es256_interop = Some(bytes(public_key)?),
             }
             Ok(w.put_record(row)?)
-        })?;
-        self.0.ring.allow_interop(allowed)
+        })
     }
 }

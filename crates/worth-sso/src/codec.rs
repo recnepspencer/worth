@@ -10,15 +10,16 @@ use worth_query_host::Timestamp;
 /// Signs `claims` with both halves of the ring's active key. Every token
 /// written is hybrid; a policy widens only what is read.
 pub(crate) fn encode(ring: &HybridKeyRing, claims: &TokenClaims) -> Result<String, Error> {
-    let key = ring.signer();
+    let key = ring.signer()?;
     seal_hybrid(key.key_id(), &claims.to_payload()?, |signed| {
         key.sign(signed)
     })
 }
 
 /// Verifies tokens for one audience against a ring it can neither sign
-/// with nor change. Rotation and retirement on the ring take effect here
-/// at once.
+/// with nor change. The ring reads its identity home on every call, so a
+/// rotation or retirement through any handle takes effect here at once,
+/// and the verifier keeps that home open while it lives.
 #[derive(Clone, Debug)]
 pub struct TokenVerifier {
     ring: HybridKeyRing,

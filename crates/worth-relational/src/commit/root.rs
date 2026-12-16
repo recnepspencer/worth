@@ -2,13 +2,14 @@
 //! the retained commit graph. Readers clone an `Arc` of it; the writer
 //! fence replaces it whole.
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use worth_id::{BranchId, CommitId, HomeId, HomeIncarnation};
+use worth_id::{BranchId, CommitId, EntityId, HomeId, HomeIncarnation};
 use worth_merge::MergeAdvance;
 use worth_store::RootPin;
 
-use worth_authz::BranchProtection;
+use worth_authz::{BranchProtection, Grant};
 
 use crate::constraints::{stored_protection, AuthorityLanes, MembershipClosure};
 use crate::derived::{BranchDerived, DerivedHeads, DerivedState};
@@ -85,6 +86,7 @@ impl DbRoot {
             undo_group: 0,
             clock: 0,
             rewinds: 0,
+            undo_rewinds: 0,
             gesture: None,
             gesture_of: None,
             pinned: false,
@@ -109,6 +111,22 @@ impl DbRoot {
     pub fn protection(&self, branch: BranchId) -> Result<BranchProtection, Error> {
         let fallback = self.reference(branch)?.sharing.protection();
         stored_protection(&self.home_rows, branch, fallback)
+    }
+
+    /// Every group `principal` belongs to through one or more memberships,
+    /// ascending; never `principal` itself, even on a membership cycle.
+    pub fn principal_groups(&self, principal: EntityId) -> Result<BTreeSet<EntityId>, Error> {
+        let closure = self.membership.of(&self.home_rows)?;
+        let mut groups: BTreeSet<_> = closure.reachable_from(principal).collect();
+        groups.remove(&principal);
+        Ok(groups)
+    }
+
+    /// Every grant installed for one of `subjects` on any target, live or
+    /// not, in `(target, id)` order.
+    pub fn grants_held_by(&self, subjects: &BTreeSet<EntityId>) -> Result<Vec<Grant>, Error> {
+        let lanes = self.authority.of(&self.home_rows)?;
+        lanes.grants_held_by(&self.home_rows, subjects)
     }
 
     pub fn reference(&self, branch: BranchId) -> Result<&BranchRef, Error> {

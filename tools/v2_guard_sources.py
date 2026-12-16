@@ -6,8 +6,9 @@ import pathlib
 import re
 
 from v2_guard_modules import check_module_dag
-from v2_guard_rules import (CORE, DETERMINISTIC, PROC_MACRO, ROOT, check_global_state,
-                            check_lint_attributes, check_os_time)
+from v2_guard_rules import (CORE, DETERMINISTIC, PROC_MACRO, ROOT, SERVICE_CRATES,
+                            check_global_state, check_lint_attributes, check_os_time,
+                            check_unit_locks)
 from v2_guard_syntax import Fn, angle_end, impl_ranges, line_of, marked, matching, sanitize, split_top
 from v2_guard_tree import Findings, per_file, relative
 
@@ -83,6 +84,8 @@ def check_source(guard: Findings, name: str, local: str, rel: str, raw: str) -> 
     if name in DETERMINISTIC:
         each(r"\bserde\b|\b(?:Serialize|Deserialize)\b", "serde is banned in deterministic packages")
     check_global_state(guard, rel, code)
+    if name in SERVICE_CRATES:
+        check_unit_locks(guard, rel, code)
     check_lint_attributes(guard, rel, code)
     if name == PROC_MACRO:
         each(r"macro_rules", "worth-macros must not emit or define `macro_rules!`")

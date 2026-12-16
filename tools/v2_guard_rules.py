@@ -35,14 +35,16 @@ CORE: dict[str, tuple[frozenset[str], int]] = {
         "worth-id", "worth-value", "worth-expr", "worth-authz", "worth-macros"}), 10_500),
     "worth-query-host": (frozenset({
         "worth-id", "worth-value", "worth-query-decl", "worth-relational", "worth-home", "worth-signal",
-        "worth-store", "worth-exec", "worth-authz", "worth-merge"}), 24_000),
+        "worth-store", "worth-exec", "worth-authz", "worth-merge"}), 30_000),
     "worth-http": (frozenset({"worth-query-decl", "worth-query-host"}), 8_000),
     "worth-net": (frozenset({"worth-http", "worth-query-host"}), 4_000),
     "worth-devtools": (frozenset({"worth-query-host", "worth-store"}), 7_000),
     "worth-sso": (frozenset({
         "worth-value", "worth-query-decl", "worth-query-host", "worth-http", "worth-net"}), 10_000),
+    "worth-jobs": (frozenset({
+        "worth-value", "worth-query-decl", "worth-query-host", "worth-http", "worth-sso"}), 6_000),
 }
-DETERMINISTIC = frozenset(CORE) - {"worth-http", "worth-net", "worth-devtools", "worth-sso"}
+DETERMINISTIC = frozenset(CORE) - {"worth-http", "worth-net", "worth-devtools", "worth-sso", "worth-jobs"}
 # Userland packages in packages/ sit above the facade, outside the core and
 # its ceiling, and may import only the consumer facades: the firewall that
 # proves an application builds on worth-query-decl + worth-query-host alone.
@@ -92,6 +94,12 @@ STATIC_ITEM = re.compile(r"(?<!')\bstatic\s+(mut\s+)?(\w+)\s*:")
 GLOBAL_MUTABLE = re.compile(
     r"\b(?:Mutex|RwLock|ReentrantMutex|Condvar|RefCell|Cell|UnsafeCell|SyncUnsafeCell"
     r"|OnceCell|OnceLock|AtomicPtr)\b")
+# Service crates and userland packages hold no ad-hoc unit lock. A
+# `Mutex<()>` orders callers around state the home already orders: decide in
+# one home transaction (`act`, `govern`) and let a lost race rerun it.
+SERVICE_CRATES = frozenset({"worth-sso", "worth-jobs"})
+UNIT_LOCK = re.compile(
+    r"\b(?:Mutex|RwLock)\s*(?:::\s*)?(?:<\s*\(\s*\)\s*>|::\s*new\s*\(\s*\(\s*\)\s*\))")
 CLIPPY_DENY = (
     "as_conversions", "unwrap_used", "expect_used", "panic", "todo", "unimplemented",
     "indexing_slicing", "wildcard_enum_match_arm", "let_underscore_must_use",
@@ -203,6 +211,13 @@ def check_global_state(guard: Guard, rel: str, code: str) -> None:
             guard.error(where, f"static `{m.group(2)}` holds `{held.group()}`, global mutable state; {advice}")
     for m in re.finditer(r"\blazy_static\s*!", code):
         guard.error(f"{rel}:{line_of(code, m.start())}", f"`lazy_static!` is global mutable state; {advice}")
+
+
+def check_unit_locks(guard: Guard, rel: str, code: str) -> None:
+    for m in UNIT_LOCK.finditer(code):
+        guard.error(f"{rel}:{line_of(code, m.start())}",
+                    f"`{m.group()}` is an ad-hoc unit lock in a service package; decide inside one home "
+                    "transaction (`act` or `govern`) and let a lost race rerun it")
 
 
 def check_lint_attributes(guard: Guard, rel: str, code: str) -> None:

@@ -81,6 +81,7 @@ every_variant! {
     Error::NothingToRedo => Error::NothingToRedo,
     Error::EffectAlreadySent { .. } => Error::EffectAlreadySent { effect: 1 },
     Error::StaleClaim { .. } => Error::StaleClaim { effect: 1 },
+    Error::EffectClosed { .. } => Error::EffectClosed { effect: 1 },
     Error::EffectState { .. } => Error::EffectState { effect: 1 },
     Error::ForeignView => Error::ForeignView,
     Error::EffectPinMismatch { .. } => Error::EffectPinMismatch { effect: 1 },

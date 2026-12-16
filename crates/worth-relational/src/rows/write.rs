@@ -28,7 +28,8 @@ impl RowSpace {
         } else {
             self.write(changes, |_| stamp)?;
         }
-        self.1.apply(changes)
+        self.1.apply(changes);
+        Ok(())
     }
 
     /// Writes one commit's branch `changes` at branch clock `clock`, each

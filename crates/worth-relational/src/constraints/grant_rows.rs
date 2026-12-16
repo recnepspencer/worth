@@ -5,7 +5,10 @@ use worth_authz::{Ability, AbilityId, Grant, GrantEffect, GrantTarget, PurposeId
 use worth_id::{BranchId, Domain, EntityId, SchemaAspectId, ScopeKey, SystemTable, TableId};
 use worth_value::Value;
 
-use crate::rows::{Cell, GrantRow, RowKey, RowSpace, Scope, SystemCluster, NO_ITEM};
+use crate::rows::{
+    cell, Cell, GrantRow, RowChange, RowKey, RowSpace, Scope, SystemCluster, AUTHORED, NO_ITEM,
+    PRESENCE,
+};
 use crate::schema::Schema;
 use crate::Error;
 
@@ -50,6 +53,40 @@ pub(super) fn target_of(key: RowKey) -> Result<GrantTarget, Error> {
         2 => Ok(GrantTarget::Branch(BranchId::new(slot.slot()))),
         _ => Err(Error::Corrupt("initial grant target")),
     }
+}
+
+pub(super) fn scope_key(scope: ScopeKey) -> RowKey {
+    let (entity, _) = target_slot(GrantTarget::Scope(scope));
+    RowKey::system(SystemCluster::DisclosureScopes, entity, PRESENCE)
+}
+
+/// A scope is declared by its first grant, even before a row exists.
+/// Never infer these from placements or retire them with the last grant:
+/// a retained or rewound commit may still contain rows in that scope.
+pub(crate) fn declare_scopes(home: &RowSpace, changes: &mut Vec<RowChange>) -> Result<(), Error> {
+    let mut previous = None;
+    let mut declarations = Vec::new();
+    for change in changes.iter() {
+        if change.key.cluster() == SystemCluster::HomeGrants.id()
+            && change.after.is_some()
+            && let GrantTarget::Scope(scope) = target_of(change.key)?
+            && scope.get() != 0
+            && previous != Some(scope)
+        {
+            previous = Some(scope);
+            let key = scope_key(scope);
+            if home.get(&key)?.is_none() {
+                declarations.push(RowChange {
+                    key,
+                    before: None,
+                    after: Some(cell(Vec::new())),
+                    phase: AUTHORED,
+                });
+            }
+        }
+    }
+    changes.extend(declarations);
+    Ok(())
 }
 
 /// The branch the grant row at `key` targets, when it targets a branch.

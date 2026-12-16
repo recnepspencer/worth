@@ -120,6 +120,12 @@ pub enum Error<E = Infallible> {
         parent: EntityId,
         fault: DelegationFault,
     },
+    /// Grant `grant` on `target` is absent, a deny, outside its window,
+    /// bound to another purpose or held by another subject.
+    GrantWithdrawn {
+        grant: EntityId,
+        target: GrantTarget,
+    },
     /// A fresh-authentication proof does not satisfy the challenge.
     FreshAuthRefused {
         refusal: FreshAuthRefusal,

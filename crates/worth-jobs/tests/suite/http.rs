@@ -1,0 +1,166 @@
+//! `POST /jobs/complete`: a remote worker's result is admitted exactly as a
+//! local one, and each refusal answers its own status.
+use std::time::Duration;
+
+use worth_http::{
+    AuthenticatedCaller, HttpAuthenticator, HttpLimits, WorthHttpRouter, WorthHttpServer,
+};
+use worth_jobs::{Error, JobCompletion, JobCompletionReceipt, JobStatus, COMPLETE_PATH};
+use worth_query_host::{InlineBytes, Timestamp};
+use worth_value::{decode_admitted, encode_column, DecodeBudget};
+
+use super::world::{attach, Desk, Render, RenderOutput, Test, World, LEASE};
+
+const PATIENCE: Duration = Duration::from_secs(10);
+
+/// No caller signs in: a completion authenticates by its lease alone.
+pub struct Nobody;
+
+impl HttpAuthenticator for Nobody {
+    fn authenticate(&self, _: &http::HeaderMap, _: Timestamp) -> Option<AuthenticatedCaller> {
+        None
+    }
+}
+
+fn server(w: &World) -> Test<WorthHttpServer<Desk>> {
+    let mut routes = WorthHttpRouter::<Desk>::new();
+    let completions = w.jobs.completions().kind::<Render>(attach)?;
+    assert!(matches!(
+        w.jobs
+            .completions()
+            .kind::<Render>(attach)?
+            .kind::<Render>(attach),
+        Err(Error::InvalidConfig)
+    ));
+    completions.mount(&mut routes)?;
+    Ok(WorthHttpServer::new(
+        w.home.clone(),
+        routes,
+        Nobody,
+        HttpLimits::default(),
+    )?)
+}
+
+/// Posts `body` to the completion route and answers its status and body.
+fn post(server: &WorthHttpServer<Desk>, body: &[u8]) -> Test<(u16, Vec<u8>)> {
+    let mut request = format!(
+        "POST {COMPLETE_PATH} HTTP/1.1\r\nHost: jobs.example.com\r\nContent-Type: application/octet-stream\r\nContent-Length: {}\r\n\r\n",
+        body.len()
+    )
+    .into_bytes();
+    request.extend_from_slice(body);
+    exchange(server, &request)
+}
+
+/// Sends one whole `request` and answers the response's status and body.
+pub fn exchange<P: worth_query_decl::WorthProgram>(
+    server: &WorthHttpServer<P>,
+    request: &[u8],
+) -> Test<(u16, Vec<u8>)> {
+    let mut r = server.reactor()?;
+    let id = r.connect(None)?;
+    let (mut out, mut rest) = (Vec::new(), request);
+    for _ in 0..2048 {
+        let p = r.step(id, rest, &mut out)?;
+        rest = rest.split_at(p.consumed).1;
+        let idle = rest.is_empty() && !p.wants_write && !p.needs_step;
+        if p.closed || (idle && answered(&out)) {
+            r.disconnect(id);
+            let at = out
+                .windows(4)
+                .position(|s| s == b"\r\n\r\n")
+                .ok_or("no head")?;
+            let head = String::from_utf8(out.get(..at).ok_or("head")?.to_vec())?;
+            let status = head.split(' ').nth(1).ok_or("no status")?.parse()?;
+            return Ok((status, out.get(at + 4..).ok_or("body")?.to_vec()));
+        }
+        if idle && !r.wait(Some(PATIENCE))? {
+            return Err("the answer never came".into());
+        }
+    }
+    Err("the exchange did not finish".into())
+}
+
+/// Whether `out` holds a whole response: its head and the body its
+/// `Content-Length` promises.
+fn answered(out: &[u8]) -> bool {
+    let Some(at) = out.windows(4).position(|s| s == b"\r\n\r\n") else {
+        return false;
+    };
+    let head = String::from_utf8_lossy(out.get(..at).unwrap_or_default()).to_ascii_lowercase();
+    let length = head
+        .lines()
+        .find_map(|line| line.strip_prefix("content-length:"))
+        .and_then(|n| n.trim().parse::<usize>().ok())
+        .unwrap_or(0);
+    out.len() >= at + 4 + length
+}
+
+fn completion(lease: &[u8], output: &RenderOutput) -> Test<Vec<u8>> {
+    let body = JobCompletion {
+        lease: InlineBytes::try_new(lease.to_vec())?,
+        output: InlineBytes::try_new(encode_column(output)?.into_vec())?,
+    };
+    Ok(encode_column(&body)?.into_vec())
+}
+
+#[test]
+fn a_remote_completion_lands_once_and_each_refusal_answers_its_status() -> Test {
+    let w = World::new()?;
+    let server = server(&w)?;
+    let (mut worker, leases) = w.worker()?;
+    let job = w.request(1, w.workload())?;
+    worker.drain_due()?;
+    let leased = leases.try_recv()?;
+    let lease = leased.lease.as_bytes();
+    let output = RenderOutput { pages: 6 };
+
+    assert_eq!(post(&server, b"not a completion")?.0, 400);
+    let mut forged = lease.to_vec();
+    if let Some(last) = forged.last_mut() {
+        *last ^= 1;
+    }
+    assert_eq!(post(&server, &completion(&forged, &output)?)?.0, 401);
+    assert_eq!(w.renderings()?, 0);
+
+    let (status, body) = post(&server, &completion(lease, &output)?)?;
+    assert_eq!(status, 200);
+    let receipt = decode_admitted::<JobCompletionReceipt>(&body, DecodeBudget::STORED)?;
+    assert_eq!(
+        (receipt.job, receipt.attempt, receipt.replayed),
+        (job.to_bytes(), 1, false)
+    );
+    assert_eq!(w.jobs.status(job)?, JobStatus::Completed { attempt: 1 });
+    assert_eq!(w.renderings()?, 1);
+
+    let (status, body) = post(&server, &completion(lease, &output)?)?;
+    assert_eq!(status, 200);
+    assert!(decode_admitted::<JobCompletionReceipt>(&body, DecodeBudget::STORED)?.replayed);
+    assert_eq!(
+        post(&server, &completion(lease, &RenderOutput { pages: 7 })?)?.0,
+        409
+    );
+    w.advance(LEASE)?;
+    assert_eq!(post(&server, &completion(lease, &output)?)?.0, 409);
+    assert_eq!(w.renderings()?, 1);
+    Ok(())
+}
+
+#[test]
+fn a_remote_completion_refused_for_authority_lands_nothing() -> Test {
+    let w = World::new()?;
+    let server = server(&w)?;
+    let (mut worker, leases) = w.worker()?;
+    let job = w.request(1, w.delegated())?;
+    worker.drain_due()?;
+    let leased = leases.try_recv()?;
+    w.home.governance().deactivate_principal(w.people.ana)?;
+    let body = completion(leased.lease.as_bytes(), &RenderOutput { pages: 1 })?;
+    assert_eq!(post(&server, &body)?.0, 403);
+    assert_eq!(
+        w.jobs.status(job)?,
+        JobStatus::RefusedAuthority { attempt: 1 }
+    );
+    assert_eq!(w.renderings()?, 0);
+    Ok(())
+}

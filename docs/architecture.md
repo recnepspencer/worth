@@ -160,7 +160,7 @@ It does not authenticate history or certify unread lazy pages.
 ## 2. The Cargo DAG
 
 `tools/v2_guard.py` pins the dependency edges, the size ceilings and the token
-rules on every PR. The 19 core packages appear in guard order. Each arrow lists direct dependencies.
+rules on every PR. The 20 core packages appear in guard order. Each arrow lists direct dependencies.
 
 ```text
  1 worth-id          ← (none)
@@ -182,6 +182,7 @@ rules on every PR. The 19 core packages appear in guard order. Each arrow lists 
 17 worth-net         ← http, host
 18 worth-devtools    ← host, store
 19 worth-sso         ← value, decl, host, http, net
+20 worth-jobs        ← value, decl, host, http, sso
 packages/worth-review-pkg   ← worth-query-decl + worth-query-host only
 courts/*                    ← tier-2 test crates; no core package may depend on one
 ```
@@ -202,36 +203,49 @@ subscriptions, effect dispatch and schedules. It re-exports the engine's
 only `Submission::decide` can request admission on the preceding root.
 Applications continue to use the declaration and host facades.
 
+`worth-jobs` hosts jobs and webhooks on a Home through those facades
+alone. A staged kind (`AdmissionMode::StagingBranch`) quarantines each
+result on an intake branch of its own, in two commits: the result's rows
+on the intake, at its fork head, fenced by
+`Draft::require_effect_live_from(effect, MAIN)` because only `MAIN` sends
+effects; then the job's or inbox entry's home record on `MAIN`, fenced
+again. The result reaches `MAIN` only through a governed merge
+(`Intakes::land`), and an intake no record names is deleted. The Quint
+model `StagedAdmission` in `proofs/quint/jobs/external_admission.qnt`
+proves that no quarantined result touches `MAIN` without the merge its
+policy demands.
+
 Current sizes (`python3 -B tools/v2_guard.py --blast-radius --table`):
 
 | Package | Prod LOC | Ceiling | Blast LOC |
 |---|---:|---:|---:|
-| `worth-id` | 1,352 | 1,500 | 194,062 |
-| `worth-value` | 4,895 | 12,000 | 153,035 |
-| `worth-expr` | 12,267 | 16,000 | 71,129 |
-| `worth-ptree` | 3,253 | 8,000 | 150,436 |
-| `worth-exec` | 3,237 | 7,000 | 128,941 |
-| `worth-merge` | 4,420 | 8,500 | 121,135 |
-| `worth-signal` | 11,310 | 20,000 | 125,704 |
-| `worth-store` | 17,213 | 42,000 | 131,607 |
-| `worth-authz` | 8,786 | 10,000 | 135,873 |
-| `worth-schema` | 2,321 | 5,000 | 116,715 |
-| `worth-relational` | 48,676 | 56,000 | 114,394 |
-| `worth-home` | 17,228 | 20,000 | 65,718 |
-| `worth-macros` | 3,479 | 10,000 | 62,341 |
-| `worth-query-decl` | 10,372 | 10,500 | 58,862 |
-| `worth-query-host` | 23,962 | 24,000 | 48,490 |
-| `worth-http` | 7,950 | 8,000 | 20,066 |
-| `worth-net` | 2,939 | 4,000 | 12,116 |
+| `worth-id` | 1,363 | 1,500 | 198,736 |
+| `worth-value` | 4,895 | 12,000 | 157,698 |
+| `worth-expr` | 12,267 | 16,000 | 75,606 |
+| `worth-ptree` | 3,253 | 8,000 | 155,099 |
+| `worth-exec` | 3,237 | 7,000 | 133,554 |
+| `worth-merge` | 4,420 | 8,500 | 125,748 |
+| `worth-signal` | 11,310 | 20,000 | 130,317 |
+| `worth-store` | 17,213 | 42,000 | 136,220 |
+| `worth-authz` | 8,836 | 10,000 | 140,536 |
+| `worth-schema` | 2,321 | 5,000 | 121,328 |
+| `worth-relational` | 48,778 | 56,000 | 119,007 |
+| `worth-home` | 17,262 | 20,000 | 70,229 |
+| `worth-macros` | 3,479 | 10,000 | 66,818 |
+| `worth-query-decl` | 10,372 | 10,500 | 63,339 |
+| `worth-query-host` | 24,254 | 30,000 | 52,967 |
+| `worth-http` | 7,961 | 8,000 | 24,251 |
+| `worth-net` | 2,930 | 4,000 | 16,290 |
 | `worth-devtools` | 4,462 | 7,000 | 4,462 |
-| `worth-sso` | 9,177 | 10,000 | 9,177 |
-| **total** | **197,299** | 279,500 | |
+| `worth-sso` | 9,069 | 10,000 | 13,360 |
+| `worth-jobs` | 4,291 | 6,000 | 4,291 |
+| **total** | **201,973** | 291,500 | |
 
 "Blast LOC" is the code an edit can force to rebuild: the package's own LOC
 plus that of everything that depends on it, transitively. This is why the
 leaves stay small:
 
-- `worth-id` sits under seventeen packages, so it holds only opaque handles,
+- `worth-id` sits under eighteen packages, so it holds only opaque handles,
   fences and the registries every package shares: derivation domains
   (`Domain`), reserved system tables (`SystemTable`) and refusal specs
   (`ErrorSpec`).
@@ -1227,10 +1241,13 @@ refused before its signature is checked. A home that must
 accept classical tokens lists each algorithm in `InteropAllowed` and attaches
 the matching public key to a ring key.
 
-`HybridKeyRing` holds one active key. `rotate` makes a new key active and
-keeps the old one verifying, so tokens already issued stay valid. `retire`
-ends that overlap: the key admits no new request. A stream it had already
-admitted runs until its token expires or its login is revoked.
+The ring holds one active key. `IdentityHome::rotate_signing_key` makes a
+new key active and keeps the old one verifying, so tokens already issued stay
+valid. `retire_signing_key` ends that overlap: the key admits no new request.
+A stream it had already admitted runs until its token expires or its login is
+revoked. Each decides in one home transaction against the durable ring, and
+`HybridKeyRing` reads that ring from the home on every call, so every handle
+on one home signs and verifies with the same keys.
 
 `IdentityHome` keeps the ring, every sign-in and every grant in a home of its
 own program. Its records are home records, so undo, checkout and reopen leave

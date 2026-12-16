@@ -15,11 +15,14 @@ doctest = false
 worth-ptree.workspace = true
 
 [dev-dependencies]
+aws-lc-rs = { version = "1", default-features = false, features = ["aws-lc-sys"] }
+base64 = "0.22"
 http = "1"
 worth-authz.workspace = true
 worth-devtools = { path = "../../crates/worth-devtools" }
 worth-exec.workspace = true
 worth-id.workspace = true
+worth-jobs.workspace = true
 worth-merge.workspace = true
 worth-query-decl.workspace = true
 worth-query-host.workspace = true

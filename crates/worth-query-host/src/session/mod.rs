@@ -284,6 +284,13 @@ impl<P> Session<P> {
         PinnedSnapshot::head(&self.core, self.branch()?, self.reader())
     }
 
+    /// [Unrestricted read disclosure](PinnedSnapshot::has_unrestricted_read_disclosure)
+    /// on this session's current branch. A principal unable to enter answers false.
+    pub fn has_unrestricted_read_disclosure(&self) -> Result<bool, Error> {
+        self.core.admit(FrontDoorOp::Read)?;
+        PinnedSnapshot::<P>::unrestricted_read(&self.core, self.branch()?, self.reader())
+    }
+
     /// Pins `branch`'s head as the principal observes it, leaving the
     /// session where it stands: [`Session::pin`] of another branch,
     /// admitted as [`SessionBranches::switch`] admits a move there. A

@@ -1,0 +1,269 @@
+//! Stage 2 of the webhook inbox: each appended delivery's admission is an
+//! effect the home's worker dispatches, woken by the ingress commit and
+//! retried by the effect ledger, with no loop of its own. The body decodes
+//! within the provider's budget; a reply must name an outbound webhook
+//! this home sent; and the event lands in one commit of the provider's
+//! action as its integration principal, which re-reads the inbox entry and
+//! its subject's cursor: a delivery already settled lands nothing, one at
+//! or below the cursor is marked superseded and leaves domain state alone,
+//! and a higher sequence landing meanwhile moves what the commit read, so
+//! it runs again and is superseded rather than clobbering the newer state.
+//! A reply is recorded against the outbound webhook it answers in that
+//! same commit, so only an admitted reply confirms its effect: one whose
+//! integration principal's authority does not stand records nothing.
+//! A staged provider's event lands in two commits, as
+//! [`crate::inbox_quarantine`] tells; with every intake of its policy open
+//! the delivery stays accepted and its admission effect is retried.
+use worth_query_decl::{Action, Declares, Effect, WorthAction, Writes};
+use worth_query_host::{
+    BranchId, Draft, DriverOutcome, HomeWorkerBuilder, ReconcileOutcome, RefusalKind, Run, Value,
+};
+use worth_value::decode_admitted;
+
+use crate::inbox::{
+    cursor_key, ExternalCursor, InboxKey, InboxStatus, RejectReason, WebhookInbox, WebhookReply,
+};
+use crate::ingress::{Mount, WebhookMount};
+use crate::outbound::outbound_event;
+use crate::serve::failed;
+use crate::webhook::{Correlation, InboxDelivery, WebhookProgram, WorthWebhook};
+use crate::{AppendWebhook, Error};
+
+impl<P, H, V> WebhookMount<P, H, V>
+where
+    P: WebhookProgram + Declares<Action, H::Admit> + Declares<Effect, InboxDelivery<H>>,
+    H: WorthWebhook,
+    H::Admit: Writes<WebhookInbox> + Writes<ExternalCursor> + Writes<WebhookReply>,
+    V: Send + Sync + 'static,
+{
+    /// Admits the delivery under `key`, once, and answers where it stands.
+    /// A delivery already settled answers its settlement and lands nothing.
+    pub fn admit(&self, key: InboxKey) -> Result<InboxStatus, Error> {
+        self.0.admit(key)
+    }
+
+    /// Drains the provider's admissions on `worker`. A malformed body
+    /// fails its admission effect for good, so the ledger never sends it
+    /// again; every other settled delivery completes it, and one a full
+    /// staging policy left accepted is sent again.
+    pub fn serve<'a>(&self, worker: HomeWorkerBuilder<'a, P>) -> HomeWorkerBuilder<'a, P> {
+        let (sends, probes) = (self.clone(), self.clone());
+        worker
+            .on_effect::<InboxDelivery<H>>(move |_, delivery| match sends.admit(delivery.key()) {
+                Ok(InboxStatus::Rejected {
+                    reason: RejectReason::Malformed,
+                }) => DriverOutcome::Failed,
+                Ok(_) => DriverOutcome::Completed,
+                Err(Error::StagingFull) => DriverOutcome::Uncertain,
+                Err(error) => failed(&error, DriverOutcome::Uncertain),
+            })
+            .on_reconcile::<InboxDelivery<H>>(move |_, delivery| {
+                // An entry still accepted landed nothing on `MAIN`, and a
+                // staged event already on its intake is not written again,
+                // so sending it again is safe.
+                let key = delivery.key();
+                match probes.status(key).and_then(|s| probes.0.resealed(key, s)) {
+                    Ok(InboxStatus::Accepted) => ReconcileOutcome::ProvenNotExecuted,
+                    Ok(_) => ReconcileOutcome::Confirmed,
+                    Err(error) => failed(&error, ReconcileOutcome::StillUncertain),
+                }
+            })
+    }
+}
+
+/// What the admission commit came to, and the cursor a stale delivery met.
+pub(crate) type Landed = (InboxStatus, Option<u64>);
+
+impl<P, H, V> Mount<P, H, V>
+where
+    P: WebhookProgram + Declares<Action, H::Admit>,
+    H: WorthWebhook,
+    H::Admit: Writes<WebhookInbox> + Writes<ExternalCursor> + Writes<WebhookReply>,
+{
+    fn admit(&self, key: InboxKey) -> Result<InboxStatus, Error> {
+        let entry = self.entry(key)?;
+        if !entry.is_accepted() {
+            return self.resealed(key, entry.status()?);
+        }
+        let Ok(event) = decode_admitted::<H::Event>(entry.body(), self.budget) else {
+            return self.reject(key, RejectReason::Malformed);
+        };
+        let reply = H::correlation(&event);
+        if let Some(correlation) = reply
+            && !self.answers(correlation)?
+        {
+            return self.reject(key, RejectReason::UnknownCorrelation);
+        }
+        let reply = reply.map(|c| c.event);
+        let landed = match self.staging {
+            Some(policy) => self.quarantine(policy, key, &event, reply),
+            None => self.land(key, &event, reply),
+        };
+        match landed {
+            Ok((status, Some(seen))) => {
+                if let Some(reconcile) = &self.stale {
+                    reconcile(&event, seen);
+                }
+                Ok(status)
+            }
+            Ok((status, None)) => Ok(status),
+            Err(Error::Home(error)) if error.kind() == RefusalKind::Authz => {
+                self.reject(key, RejectReason::Authority)
+            }
+            Err(error) => Err(error),
+        }
+    }
+
+    /// The admission commit on `MAIN`, as the integration principal acting
+    /// for the provider's purpose. An admitted reply records, once, that it
+    /// answered the outbound webhook with event id `reply`.
+    fn land(
+        &self,
+        key: InboxKey,
+        event: &H::Event,
+        reply: Option<[u8; 32]>,
+    ) -> Result<Landed, Error> {
+        let reads = self.reads(key, event)?;
+        let session = self
+            .home
+            .session(self.integration)?
+            .with_purpose(Some(H::PURPOSE));
+        let acted =
+            session.try_act::<H::Admit, _, Error>(Run::Fresh, self.integration, None, |d| {
+                match opened(d, &reads)? {
+                    Opened::Owed(inbox) => {
+                        (self.admit)(d, event)?;
+                        book(d, inbox, (&reads, reply), None)
+                    }
+                    Opened::Stale(inbox, seen) => supersede(d, inbox, seen),
+                    Opened::Settled(status) => Ok((status, None)),
+                }
+            })?;
+        Ok(acted.executed()?.0)
+    }
+
+    /// What an admission commit of the delivery under `key` reads.
+    pub(crate) fn reads(&self, key: InboxKey, event: &H::Event) -> Result<Reads, Error> {
+        let version = H::version(event);
+        let (cursor, cursor_at) = cursor_key(self.provider, &version.subject)?;
+        Ok(Reads {
+            key,
+            inbox_at: key.key()?,
+            cursor,
+            cursor_at,
+            seq: version.seq,
+        })
+    }
+}
+
+/// The records an admission commit reads, and the event's sequence.
+pub(crate) struct Reads {
+    pub key: InboxKey,
+    inbox_at: [Value; 1],
+    cursor: [u8; 32],
+    cursor_at: [Value; 1],
+    seq: u64,
+}
+
+/// Where an admission commit finds its delivery.
+pub(crate) enum Opened {
+    /// Owed, and above its subject's cursor.
+    Owed(WebhookInbox),
+    /// At or below its subject's cursor, at `seen`.
+    Stale(WebhookInbox, u64),
+    /// Settled already.
+    Settled(InboxStatus),
+}
+
+/// The delivery `reads` names as the commit `d` finds it.
+pub(crate) fn opened<P: WebhookProgram, A: WorthAction>(
+    d: &mut Draft<'_, P, A>,
+    reads: &Reads,
+) -> Result<Opened, Error> {
+    let inbox = d
+        .record::<WebhookInbox>(&reads.inbox_at)?
+        .ok_or(Error::UnknownWebhook)?;
+    if !inbox.is_accepted() {
+        return Ok(Opened::Settled(inbox.status()?));
+    }
+    let seen = d
+        .record::<ExternalCursor>(&reads.cursor_at)?
+        .map(|c| c.last_seq());
+    Ok(match seen.filter(|&seen| reads.seq <= seen) {
+        Some(seen) => Opened::Stale(inbox, seen),
+        None => Opened::Owed(inbox),
+    })
+}
+
+/// Marks a stale delivery superseded, leaving domain state alone.
+pub(crate) fn supersede<P: WebhookProgram, A: WorthAction + Writes<WebhookInbox>>(
+    d: &mut Draft<'_, P, A>,
+    mut inbox: WebhookInbox,
+    seen: u64,
+) -> Result<Landed, Error> {
+    inbox.supersede(seen);
+    d.put_record(inbox)?;
+    Ok((InboxStatus::Superseded { seen_seq: seen }, Some(seen)))
+}
+
+/// Records an admitted delivery: its subject's cursor at its sequence, a
+/// reply to outbound event `reply` once, and the entry admitted, onto
+/// `intake` when staged.
+pub(crate) fn book<P, A>(
+    d: &mut Draft<'_, P, A>,
+    mut inbox: WebhookInbox,
+    (reads, reply): (&Reads, Option<[u8; 32]>),
+    intake: Option<BranchId>,
+) -> Result<Landed, Error>
+where
+    P: WebhookProgram,
+    A: WorthAction + Writes<WebhookInbox> + Writes<ExternalCursor> + Writes<WebhookReply>,
+{
+    d.put_record(ExternalCursor::at(reads.cursor, reads.seq)?)?;
+    if let Some(event) = reply
+        && d.record::<WebhookReply>(&WebhookReply::key(event)?)?
+            .is_none()
+    {
+        d.put_record(WebhookReply::of(event, reads.key)?)?;
+    }
+    let at = d.now()?;
+    inbox.admit(at, intake);
+    let status = inbox.status()?;
+    d.put_record(inbox)?;
+    Ok((status, None))
+}
+
+impl<P: WebhookProgram, H: WorthWebhook, V> Mount<P, H, V> {
+    /// Rejects the delivery under `key` for `reason`, as the ingress, if it
+    /// is still owed; answers where it stands.
+    fn reject(&self, key: InboxKey, reason: RejectReason) -> Result<InboxStatus, Error> {
+        let session = self.home.session(self.ingress)?;
+        let at = key.key()?;
+        let acted =
+            session.try_act::<AppendWebhook, _, Error>(Run::Fresh, self.ingress, None, |d| {
+                let mut inbox = d
+                    .record::<WebhookInbox>(&at)?
+                    .ok_or(Error::UnknownWebhook)?;
+                if inbox.is_accepted() {
+                    inbox.reject(reason);
+                    d.put_record(inbox.clone())?;
+                }
+                inbox.status()
+            })?;
+        Ok(acted.executed()?.0)
+    }
+
+    /// Whether `correlation` names an outbound webhook this home sent: its
+    /// event id must be the one the effect's own idempotency key gives, so
+    /// a reply cannot name an effect by id alone.
+    fn answers(&self, correlation: Correlation) -> Result<bool, Error> {
+        match self.home.effects().effect(correlation.effect) {
+            Ok(record) => {
+                let key = record.intent().key(self.home.home_id());
+                Ok(record.state().was_sent() && outbound_event(&key) == correlation.event)
+            }
+            Err(error) if error.kind() == RefusalKind::NotFound => Ok(false),
+            Err(error) => Err(error.into()),
+        }
+    }
+}

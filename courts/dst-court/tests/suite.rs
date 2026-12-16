@@ -25,6 +25,7 @@ mod suite {
     mod governed_home;
     mod host_session_dst;
     mod index_corpus_dst;
+    mod job_admission_dst;
     mod matrix_run;
     mod merge_dst;
     mod pinned_pages_dst;
@@ -34,4 +35,5 @@ mod suite {
     mod restore_access_dst;
     mod sso_revocation_dst;
     mod store_dst;
+    mod webhook_inbox_dst;
 }

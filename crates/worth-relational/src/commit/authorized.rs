@@ -93,7 +93,8 @@ impl CheckedDraft {
     fn check(tx: &mut Tx, restamped: &[Restamp]) -> Result<Self, Error> {
         tx.consume_blobs()?;
         let changes = tx.rows.changes()?;
-        check_referential_integrity(&mut tx.rows, &changes)?;
+        let governed = tx.schema.program_name().map(|_| &tx.base.home_rows);
+        check_referential_integrity(&mut tx.rows, &changes, governed)?;
         Ok(Self {
             writes: logged(&changes, restamped),
             home: logged(&tx.home.changes()?, &[]),

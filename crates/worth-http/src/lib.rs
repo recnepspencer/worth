@@ -54,7 +54,9 @@ mod wire;
 mod worker;
 
 #[cfg(feature = "http")]
-pub use admission::{AuthenticatedCaller, BackpressurePolicy, HttpAuthenticator, HttpLimits};
+pub use admission::{
+    AuthenticatedCaller, BackpressurePolicy, CredentialStanding, HttpAuthenticator, HttpLimits,
+};
 pub use binary::{BinaryCodec, BinaryFrame, ExpectedHead, MAX_FRAME_BYTES};
 pub use binary::{ProjectedRow, ProjectionValue, Scalar};
 #[cfg(feature = "http")]

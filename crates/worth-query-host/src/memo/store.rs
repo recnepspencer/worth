@@ -7,9 +7,6 @@ use std::collections::BTreeMap;
 use std::num::NonZeroUsize;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
-use worth_signal::{
-    AsyncPolicy, Batch, Command, Completion, CompletionToken, EdgeGraph, NodeId, Serving, Signal,
-};
 use worth_value::Value;
 
 use crate::Error;
@@ -149,15 +146,11 @@ pub(crate) enum Lookup<'a> {
     Lead(Leader<'a>),
 }
 
-type Reading = EdgeGraph<Option<Arc<Value>>>;
-
 struct Flight {
     owner: std::thread::ThreadId,
-    graph: Reading,
-    request: NodeId,
-    // Park synchronous callers until the settled graph is available. Its
-    // serving decision is the only source of the shared value.
-    settled: Arc<OnceLock<Reading>>,
+    // Parks synchronous callers until the leader settles: the published
+    // output, or `None` when it aborted or published nothing.
+    settled: Arc<OnceLock<Option<Arc<Value>>>>,
 }
 
 impl MemoStore {
@@ -171,45 +164,26 @@ impl MemoStore {
         // Identify the calling thread for cycle detection. All execution
         // stays on the caller, including retries after an aborted flight.
         let owner = std::thread::current().id();
-        let signal = worth_relational::Error::Signal;
         if let Some(producer) = memo.flights.get(&key).map(|f| f.owner) {
             memo.before_wait(owner, key, producer)?;
-        }
-        let flight = match memo.flights.entry(key) {
-            std::collections::btree_map::Entry::Occupied(entry) => entry.into_mut(),
-            std::collections::btree_map::Entry::Vacant(entry) => {
-                let mut graph = Reading::new();
-                let once = Signal::request(AsyncPolicy::once(), |_| Ok(None));
-                let request = graph.add(once).map_err(signal)?;
-                entry.insert(Box::new(Flight {
-                    owner,
-                    graph,
-                    request,
-                    settled: Arc::default(),
-                }))
-            }
-        };
-        let request = flight.request;
-        let read = Signal::derive(move |r| r.get(request).cloned());
-        let reader = flight.graph.add(read).map_err(signal)?;
-        let report = flight.graph.settle().map_err(signal)?;
-        let [Command::Start { token, .. }] = report.commands() else {
-            let settled = flight.settled.clone();
+            let settled = memo.flights.get(&key).map(|f| f.settled.clone());
             drop(memo);
-            let output = settled.wait().serving(reader).map_err(signal)?;
-            return Ok(if let Serving::Ready(Some(value)) = output {
-                Lookup::Shared(value.clone())
-            } else {
-                Lookup::Retry
-            });
-        };
+            let output = settled.and_then(|settled| settled.wait().clone());
+            return Ok(output.map_or(Lookup::Retry, Lookup::Shared));
+        }
+        memo.flights.insert(
+            key,
+            Box::new(Flight {
+                owner,
+                settled: Arc::default(),
+            }),
+        );
         if matches!(key, FlightKey::Produce(_)) {
             memo.stats.misses += 1;
         }
         Ok(Lookup::Lead(Leader {
             store,
             key,
-            token: token.clone(),
             output: None,
         }))
     }
@@ -247,7 +221,6 @@ impl MemoStore {
 pub(crate) struct Leader<'a> {
     store: &'a Mutex<MemoStore>,
     key: FlightKey,
-    token: CompletionToken,
     output: Option<Arc<Value>>,
 }
 
@@ -260,25 +233,17 @@ impl Leader<'_> {
 impl Drop for Leader<'_> {
     fn drop(&mut self) {
         let mut memo = self.store.lock().unwrap_or_else(PoisonError::into_inner);
-        let Some(mut flight) = memo.flights.remove(&self.key) else {
+        let Some(flight) = memo.flights.remove(&self.key) else {
             return;
         };
         memo.dependencies.retain(|(_, key)| *key != self.key);
-        let mut batch = Batch::new();
-        let outcome = self
-            .output
-            .take()
-            .map_or(Completion::Failed, |v| Completion::Succeeded(Some(v)));
-        batch.complete(flight.request, self.token.clone(), outcome);
-        if flight.graph.commit_and_settle(batch).is_ok()
-            && let FlightKey::Produce(key) = self.key
-            && let Ok(Serving::Ready(Some(value))) = flight.graph.serving(flight.request)
-        {
+        let output = self.output.take();
+        if let (FlightKey::Produce(key), Some(value)) = (self.key, &output) {
             memo.record(key, value.clone());
         }
         drop(memo);
         // Aborted producers and durable-slot owners release every caller
         // to recheck its own current disclosure and conditional write.
-        drop(flight.settled.set(flight.graph));
+        drop(flight.settled.set(output));
     }
 }

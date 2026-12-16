@@ -5,12 +5,13 @@
 //! advances and the effects it sends. Time is the home's clock, so a
 //! manual clock drives every firing deterministically; nothing sleeps.
 
+use std::cell::RefCell;
 use std::sync::Arc;
 
-use worth_home::{Fired, Occurrence, Receipt, ScheduleTick};
+use worth_home::{Fired, Firing, Occurrence, Receipt, ScheduleTick};
 use worth_id::{BranchId, EntityId};
 use worth_query_decl::WorthAction;
-use worth_relational::SchedulePosture;
+use worth_relational::{SchedulePosture, Tx};
 use worth_signal::Tick;
 
 use crate::home::{Core, Handler, Home, ScheduleRegistry};
@@ -43,63 +44,90 @@ impl ScheduleRegistry {
         (self.handlers.values()).try_for_each(|(decl, _)| schedulable(decl))
     }
 
-    /// Gives the spine every handler, each reaching the home weakly so the
-    /// home's own registry never keeps it open.
-    pub(crate) fn install(&self, core: &Arc<Core>) -> Result<(), Error> {
-        for (&id, (_, handler)) in &self.handlers {
-            let handler = Arc::downgrade(handler);
-            let home = Arc::downgrade(core);
-            core.rel.register_action(id, move |tx, occurrence| {
-                let core = home.upgrade().ok_or(worth_relational::Error::HomeClosed)?;
-                let handler = handler
-                    .upgrade()
-                    .ok_or(worth_relational::Error::UnknownAction(id))?;
-                let run = || handler(&core, tx, occurrence);
-                std::panic::catch_unwind(std::panic::AssertUnwindSafe(run))
-                    .unwrap_or_else(|_| Err(worth_exec::Error::WorkerPanicked { index: 0 }.into()))
-                    .map_err(|error| core.schedule_fault(id, error))
-            })?;
+    /// The handler of spine action `id`: the home's own, or the running
+    /// worker's while it lives.
+    fn handler(&self, core: &Core, id: u64) -> Option<Handler> {
+        if let Some((_, handler)) = self.handlers.get(&id) {
+            return Some(handler.clone());
         }
-        Ok(())
+        let worker = core.worker_schedules.lock().ok()?.upgrade()?;
+        worker.handlers.get(&id).map(|(_, handler)| handler.clone())
+    }
+}
+
+/// The front-door refusal a schedule handler raised in one tick: it
+/// travels back up that tick's own call, so no other tick sees it.
+type Fault = RefCell<Option<Error>>;
+
+/// The spine's form of `error`, raised by schedule action `id`'s handler.
+/// A row the definer may no longer see and an authorization refusal are
+/// the spine's own refusals of the definer's rights, which refuse that
+/// occurrence terminally while the branch's other schedules fire; any
+/// other front-door refusal is kept in `fault` for the tick to answer.
+fn schedule_fault(fault: &Fault, id: u64, error: Error) -> worth_relational::Error {
+    if let Some(fatal) = error.fatal_schedule_cause() {
+        *fault.borrow_mut() = Some(error);
+        return fatal;
+    }
+    if let Error::Relational(error) = error {
+        return *error;
+    }
+    if let Error::NotFound(entity) = error {
+        return worth_relational::Error::UnknownEntity(entity);
+    }
+    if let Error::Authz(refusal) = error {
+        return worth_relational::Error::Authz(*refusal);
+    }
+    *fault.borrow_mut() = Some(error);
+    worth_relational::Error::UnknownAction(id)
+}
+
+/// The tick's answer for `error`: the handler's own refusal when it raised
+/// one, else the spine's.
+fn take_fault(fault: &Fault, error: worth_relational::Error) -> Error {
+    fault.borrow_mut().take().unwrap_or_else(|| error.into())
+}
+
+/// One tick of a branch's schedules, which no other tick of that branch
+/// overlaps while it runs.
+struct Ticking<'a> {
+    core: &'a Core,
+    branch: BranchId,
+}
+
+impl Drop for Ticking<'_> {
+    fn drop(&mut self) {
+        let mut ticking = self.core.ticking.lock().unwrap_or_else(|p| p.into_inner());
+        ticking.remove(&self.branch);
     }
 }
 
 impl Core {
-    fn begin_tick(&self) -> Result<std::sync::MutexGuard<'_, ()>, Error> {
-        use std::sync::TryLockError;
-        let guard = match self.ticking.try_lock() {
-            Ok(guard) => guard,
-            Err(TryLockError::Poisoned(poison)) => poison.into_inner(),
-            Err(TryLockError::WouldBlock) => return Err(Error::Contended { attempts: 1 }),
-        };
-        self.fault.lock()?.take();
-        Ok(guard)
-    }
-
-    fn take_fault(&self, error: worth_relational::Error) -> Error {
-        self.fault
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .take()
-            .unwrap_or_else(|| error.into())
+    /// Claims `branch` for one tick, refused while another tick of it runs:
+    /// a publication wake can re-enter a tick, and a firing in flight must
+    /// not fire again.
+    fn begin_tick(&self, branch: BranchId) -> Result<Ticking<'_>, Error> {
+        if !self.ticking.lock()?.insert(branch) {
+            return Err(Error::Contended { attempts: 1 });
+        }
+        Ok(Ticking { core: self, branch })
     }
 
     fn report_schedule(
-        &self,
         tick: &mut ScheduleTick<'_, Error>,
-        first: &mut Option<Error>,
+        (fault, first): (&Fault, &mut Option<Error>),
         id: EntityId,
         error: worth_relational::Error,
     ) {
         if error.is_fatal() {
             // A fatal error also ends the tick. Keep the original for its caller.
             if let Some(on_error) = &mut tick.on_error {
-                let fault = self.fault.lock().unwrap_or_else(|p| p.into_inner()).clone();
-                on_error(id, fault.unwrap_or_else(|| error.into()));
+                let kept = fault.borrow().clone();
+                on_error(id, kept.unwrap_or_else(|| error.into()));
             }
             return;
         }
-        let cause = self.take_fault(error);
+        let cause = take_fault(fault, error);
         if let Some(on_error) = &mut tick.on_error {
             on_error(id, cause);
         } else {
@@ -147,27 +175,47 @@ impl<P> Home<P> {
         tick: impl Into<ScheduleTick<'a, Error>>,
     ) -> Result<Vec<Fired>, Error> {
         self.core.admit(FrontDoorOp::Schedules)?;
-        // A publication wake can re-enter. Only the outer turn may consume
-        // handler faults. The mutex protects no data that a panic can spoil.
-        let _ticking = self.core.begin_tick()?;
         let mut tick = tick.into();
-        let mut first = None;
-        let fired = self
-            .core
-            .rel
-            .fire_due(ScheduleTick {
-                branch: tick.branch,
-                on_error: Some(&mut |id, error| {
-                    self.core.report_schedule(&mut tick, &mut first, id, error)
-                }),
+        let _ticking = self.core.begin_tick(tick.branch)?;
+        let (fault, mut first) = (Fault::default(), None);
+        let run = |id, tx: &mut Tx, occurrence: &Occurrence| {
+            self.run_schedule(&fault, id, tx, occurrence)
+        };
+        let branch = tick.branch;
+        let mut report =
+            |id, error| Core::report_schedule(&mut tick, (&fault, &mut first), id, error);
+        let fired = (self.core.rel)
+            .fire_due(Firing {
+                tick: ScheduleTick {
+                    branch,
+                    on_error: Some(&mut report),
+                },
+                run: Some(&run),
             })
-            .map_err(|error| self.core.take_fault(error))?;
+            .map_err(|error| take_fault(&fault, error))?;
         if fired.is_empty()
             && let Some(error) = first
         {
             return Err(error);
         }
         Ok(fired)
+    }
+
+    /// Runs schedule action `id`'s handler; what it raises stays in `fault`,
+    /// on this call's stack, and the spine sees only its cause.
+    fn run_schedule(
+        &self,
+        fault: &Fault,
+        id: u64,
+        tx: &mut Tx,
+        occurrence: &Occurrence,
+    ) -> Result<(), worth_relational::Error> {
+        let handler = (self.schedules.handler(&self.core, id))
+            .ok_or(worth_relational::Error::UnknownAction(id))?;
+        let run = || handler(&self.core, tx, occurrence);
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(run))
+            .unwrap_or_else(|_| Err(worth_exec::Error::WorkerPanicked { index: 0 }.into()))
+            .map_err(|error| schedule_fault(fault, id, error))
     }
 
     /// A new schedule needs an immediate tick to persist its origin.

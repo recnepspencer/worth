@@ -1889,6 +1889,19 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
 - **Other branches.** `session.pin_branch(branch)` pins another branch's
   head without switching to it. It refuses a branch the session may not
   enter exactly as it refuses one that does not exist.
+- **Release disclosure.** `pin.has_unrestricted_read_disclosure()?` and
+  `session.has_unrestricted_read_disclosure()?` check current Home governance
+  for the reader's branch and purpose, including on a historical pin.
+  They require branch entry and sensitive read, branch read for Home
+  records, and read in every disclosure scope (including sensitive read
+  when the program has sensitive branch fields). A live read denial, even
+  on an absent entity, or a policy that could withhold those rights by
+  relation returns `false`. No domain rows are inspected. Secret reveal
+  and custom capabilities remain separate. Check at the point of use.
+  Scope zero is implicit. Declare each other scope with a scope grant
+  before placing rows there. Revoking the last grant leaves the declaration
+  in place because historical rows can still belong to it. Named programs
+  require a new store if their existing image predates scope declarations.
 - **Asking first.** `session.can(ability, target)` answers whether an
   attempt needing `ability` on a row, scope or branch would be allowed, for
   enabling a button before trying. On a branch it also applies the
@@ -2329,6 +2342,104 @@ session.branches().merge_branch(explore, &Resolutions::default(), Some(review.di
   Messages and witnesses stay private.
   Pick tags that every caller may see. Never select distinct tags based
   on a hidden value, identity or row's existence.
+
+### Quarantine AI and bulk intake on staging branches
+
+A `worth-jobs` job or webhook provider whose results should not reach
+`MAIN` until someone reviews them declares
+`AdmissionMode::StagingBranch`. Each result then lands on an intake
+branch of its own, and `MAIN` holds none of it until a governed merge
+lands it.
+
+```rust
+use worth_jobs::{AdmissionMode, StagingPolicy, WorthJob};
+
+pub const AI_QUOTES: StagingPolicy = StagingPolicy {
+    branch_prefix: "intake/ai-quote",
+    max_open_branches: 8,
+    require_quorum: true,
+};
+
+impl WorthJob for ExtractQuote {
+    const ADMISSION: AdmissionMode = AdmissionMode::StagingBranch(AI_QUOTES);
+    // DESTINATION, OPERATION, PURPOSE, Input, Output, Admit as for any job
+}
+
+// Give the agent `Enter` and `Read` on `MAIN` and nothing more there;
+// its row rights come from scope or entity grants as usual.
+home.governance().protect(MAIN, BranchProtection::open().require_distinct_approver())?;
+
+let admitted = jobs.complete_job::<ExtractQuote>(token, &output, attach)?;
+let intake = admitted.intake.expect("a staged result names its intake");
+
+// Review and land: another principal approves, the lead merges.
+let review = rev.branches().preview_merge(intake, &Resolutions::new())?;
+let approval = rev.branches().approve_plan((MAIN, intake), &Resolutions::new(), review.digest())?;
+jobs.intakes().land(AI_QUOTES, &lead, (intake, &Resolutions::new()), Some(&approval))?;
+// Or throw it away: nothing of it reaches MAIN.
+jobs.intakes().reject(AI_QUOTES, &lead, other_intake)?;
+```
+
+- **One intake per result.** A job's intake is named for its job,
+  attempt and result digest (`<prefix>/<job>-a<attempt>-<digest>`), and a
+  webhook's for its inbox key (`<prefix>/<key>`). A worker's retry finds
+  the same intake, and no other attempt or result ever does. Intakes are
+  listed by `<prefix>/`, so give distinct policies in one home prefixes
+  that do not nest.
+- **Two commits.** A fork may change no home record, so admission takes
+  two commits. The first runs on the intake, as the agent or integration
+  principal, only at the intake's fork head. It requires every fence a
+  direct admission does: the lease, the live attempt, the dispatch `MAIN`
+  sent (`Draft::require_effect_live_from`), a named delegation, and the
+  agent's grant on the intake. It then writes the result's rows there. The
+  second runs on `MAIN` as the service. It requires those fences again with
+  the agent active, then ends the job `JobStatus::Quarantined { attempt,
+  branch }`, or the inbox entry `InboxStatus::Quarantined { branch_id }`
+  with its subject's cursor advanced. If either commit is refused, the
+  intake is deleted, so no intake is ever orphaned. A crash between the
+  commits leaves the intake ahead of its fork, and the retry goes straight
+  to the second commit: the result is written once. Once the second commit
+  lands, the agent's grant on the intake is revoked, so what is reviewed is
+  what lands. The job's other intakes are retired.
+- **Recovery.** A crash between an attempt's fork and its record leaves an
+  intake no record names. The next attempt retires older attempts'
+  intakes before it forks, so an orphan never holds a slot against it.
+  When the ledger closes an attempt or ends the job, every intake that
+  can no longer be recorded is retired. Each retirement also revokes
+  the agent's grant on the recorded intake again, as does the next
+  admission or reconciliation of a quarantined webhook delivery, so a
+  crash after the record never leaves the agent able to commit there.
+- **Backpressure.** At most `max_open_branches` intakes of a policy are
+  open at once. A job result past the cap is refused with
+  `Error::StagingFull` and its job keeps running, so the worker retries it
+  on its lease. A webhook delivery past the cap stays `Accepted` until a
+  landing or rejection frees a slot.
+- **Quarantine fence.** A staged kind is refused with
+  `Error::StagingOverPrivileged` when its agent holds, through its own
+  grant or a group's, any of `Commit`, `Write`, `Merge`, `Approve`,
+  `Protect` or `BreakGlass` on `MAIN`. Each intake grants the agent only
+  `Enter` and `Commit`, and copies no lifecycle right from `MAIN`.
+- **Quorum.** `require_quorum: true` needs `MAIN` protected with
+  `require_distinct_approver()` or `governed_by(policy)`, otherwise the kind
+  is refused with `Error::InvalidConfig`. `Intakes::land` then refuses with
+  `Error::QuorumRequired` unless a principal other than the lander approved
+  the plan. `MAIN`'s protection decides the merge at its fence either way.
+  `land` refuses an intake its record does not name with
+  `Error::UnknownIntake`, and deletes the intake once it merges.
+- **No `forbid_direct_writes` on `MAIN`.** The second commit is a
+  service commit on `MAIN`, so a `MAIN` protected with
+  `forbid_direct_writes()` is refused as a staging setup with
+  `Error::InvalidConfig` when the kind is served or mounted, and again
+  before each admission forks anything, so it fails closed rather than
+  between the two commits. Gather approvals with
+  `require_distinct_approver()` or `governed_by(policy)` instead.
+- **Conflicts and undo.** An intake is a fork of `MAIN`. `preview_merge`
+  shows field conflicts with edits made on `MAIN` since the fork, and
+  `land` takes the same `Resolutions`. An undo on `MAIN` rewinds its ref,
+  so an intake forked before the undo carries the undone rows back as its
+  own. Its review shows them, so read the review before approving.
+- **Replies.** A quarantined webhook reply still confirms the outbound
+  webhook it answers, which its sender plainly received.
 
 ## 9. Effects and schedules
 

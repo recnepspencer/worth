@@ -5,11 +5,12 @@ use super::{
     ledger::{ended, Ledger},
     records::{bytes, key, CookieGrant, Family},
     sessions::{begin, draw_family_id, Terms},
+    subjects::require_active,
     IdentityHome,
 };
 use crate::{grant::CookieSecret, Error, RefreshTokenSecret};
 use std::time::Duration;
-use worth_query_host::Timestamp;
+use worth_query_host::{PrincipalStatus, Timestamp};
 
 /// A browser's access token, minted from its cookie.
 pub(crate) struct BrowserAccess {
@@ -34,7 +35,7 @@ impl IdentityHome {
         let refresh = RefreshTokenSecret::draw()?.digest();
         let digest = bytes(&cookie.digest())?;
         let (family, now) = self.act(|w| {
-            self.require_active(terms.subject.as_bytes())?;
+            require_active(w, terms.subject.as_bytes())?;
             let now = self.now()?;
             let family = begin(w, &terms, id, refresh, now)?;
             w.put_record(CookieGrant {
@@ -70,7 +71,7 @@ impl IdentityHome {
         let grant = grant.ok_or(Error::UnknownGrant)?;
         let family = session.read::<Family>(&key(grant.family.as_bytes())?)?;
         let family = family.ok_or(Error::UnknownGrant)?;
-        let active = self.require_active(family.subject.as_bytes()).is_ok();
+        let active = self.standing_of(family.subject.as_bytes())? == PrincipalStatus::Active;
         if !active || now >= family.refresh_expires_at || ended(&mut session, &family)? {
             return Err(Error::FamilyRevoked);
         }

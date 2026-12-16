@@ -137,7 +137,7 @@ fn a_real_identity_home_and_app_home_follow_the_revocation_federation_model() ->
     let policy = RevocationPolicy {
         max_staleness: 2 * TICK,
     };
-    let cache = FederatedRevocationCache::new(idp.idp.ring().verifying_keys(), policy)?;
+    let cache = FederatedRevocationCache::new(idp.idp.ring().verifying_keys()?, policy)?;
     let app_home = SsoAuthenticator::federated_to_identity_home(
         cache.clone(),
         TokenPolicy::HybridPqOnly,

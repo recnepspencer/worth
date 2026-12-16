@@ -1,0 +1,110 @@
+//! The effect that carries a job to its worker: an ordinary inline message
+//! of the home effect ledger, committed with the enqueue and claimed,
+//! retried, probed and dead-lettered by the ledger like any other.
+use std::marker::PhantomData;
+
+use worth_query_decl::{Declares, Effect, Record, WorthAction, Writes};
+use worth_query_host::{Draft, WorthEffect};
+use worth_value::{ColumnReader, ColumnWriter, TypeFingerprint, WorthBinaryValue};
+
+use crate::{Error, JobId, JobOptions, JobRun, WorthJob};
+
+/// The dispatch of one job of kind `J`. The program declares
+/// `Declares<Effect, JobDispatch<J>>` for each kind it enqueues.
+pub struct JobDispatch<J: WorthJob> {
+    job: [u8; 32],
+    input: J::Input,
+    kind: PhantomData<fn() -> J>,
+}
+
+impl<J: WorthJob> JobDispatch<J> {
+    pub(crate) fn job(&self) -> JobId {
+        JobId::from_bytes(self.job)
+    }
+
+    pub(crate) fn input(&self) -> &J::Input {
+        &self.input
+    }
+}
+
+impl<J: WorthJob> WorthBinaryValue for JobDispatch<J> {
+    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.jobs.dispatch", 1)
+        .field("job", <[u8; 32]>::FINGERPRINT)
+        .field("input", <J::Input>::FINGERPRINT);
+    const MIN_WIRE_BYTES: usize =
+        <[u8; 32]>::MIN_WIRE_BYTES.saturating_add(<J::Input>::MIN_WIRE_BYTES);
+
+    fn encode(&self, out: &mut ColumnWriter) -> Result<(), worth_value::Error> {
+        out.write(&self.job)?;
+        out.write(&self.input)
+    }
+
+    fn decode(input: &mut ColumnReader<'_>) -> Result<Self, worth_value::Error> {
+        Ok(Self {
+            job: input.read()?,
+            input: input.read()?,
+            kind: PhantomData,
+        })
+    }
+}
+
+impl<J: WorthJob> WorthEffect for JobDispatch<J> {
+    const DESTINATION: u64 = J::DESTINATION;
+    const OPERATION: u64 = J::OPERATION;
+}
+
+/// A draft that may enqueue jobs of kind `J`: its program keeps job runs
+/// and declares their dispatch, and its action writes them.
+#[diagnostic::on_unimplemented(
+    message = "this draft cannot enqueue `{J}`",
+    note = "list `worth_jobs::JobRun` among the program's records, implement `Declares<Effect, JobDispatch<{J}>>` for it, and declare `writes(worth_jobs::JobRun)` and `effect = external` on the action"
+)]
+// v2-guard: law-trait
+pub trait EnqueuesJob<J: WorthJob> {
+    #[doc(hidden)]
+    fn stage(&mut self, run: JobRun, dispatch: &JobDispatch<J>) -> Result<(), Error>;
+}
+
+impl<P, A, J> EnqueuesJob<J> for Draft<'_, P, A>
+where
+    J: WorthJob,
+    P: Declares<Record, JobRun> + Declares<Effect, JobDispatch<J>>,
+    A: WorthAction + Writes<JobRun>,
+{
+    fn stage(&mut self, run: JobRun, dispatch: &JobDispatch<J>) -> Result<(), Error> {
+        if self.record::<JobRun>(&dispatch.job().key()?)?.is_some() {
+            return Err(Error::JobExists);
+        }
+        self.put_record(run)?;
+        Ok(self.send(dispatch)?)
+    }
+}
+
+/// Enqueues `input` as a job of kind `J` in `draft`'s own commit: its
+/// record lands pending and its dispatch effect lands with it, so the job
+/// exists exactly when the action's commit does. The worker never sees a
+/// transaction; its result comes back through a fenced admission.
+pub fn enqueue<J: WorthJob>(
+    draft: &mut impl EnqueuesJob<J>,
+    input: &J::Input,
+    options: JobOptions,
+) -> Result<JobId, Error> {
+    J::ADMISSION.staging()?;
+    let lease = options.lease_micros()?;
+    let encoded = worth_value::encode_column(input)?;
+    let job = JobId::of_encoded::<J>(encoded.as_bytes());
+    let run = JobRun::pending::<J>(
+        job,
+        encoded.as_bytes(),
+        options.authority,
+        lease,
+        options.max_attempts,
+    )?;
+    let dispatch = JobDispatch {
+        job: job.to_bytes(),
+        input: input.clone(),
+        kind: PhantomData,
+    };
+    draft.stage(run, &dispatch)?;
+    Ok(job)
+}

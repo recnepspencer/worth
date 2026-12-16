@@ -7,13 +7,14 @@
 //! alone, so a replay, a checkpoint and a reopen all reach the same lanes,
 //! and no second record of authority is ever kept.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, OnceLock};
 
+use worth_authz::{Grant, GrantTarget};
 use worth_id::{BranchId, EntityId, Stamp};
 use worth_value::Timestamp;
 
-use super::grant_rows::{granted_branch, ENTITY_TARGET};
+use super::grant_rows::{decode_grant, grant_at, granted_branch, ENTITY_TARGET};
 use crate::rows::{
     Cell, ClusterSpec, DisclosureInput, GrantRow, RowChange, RowKey, RowSpace, Scope, SystemCluster,
 };
@@ -93,17 +94,12 @@ impl Lanes {
         subject: EntityId,
     ) -> Result<(), Error> {
         let mut result = Ok(());
-        home.branch_grants(
-            branch,
-            Some(&std::collections::BTreeSet::from([subject])),
-            |id, row| {
-                let key =
-                    super::grant_rows::grant_key(worth_authz::GrantTarget::Branch(branch), id);
-                if result.is_ok() {
-                    result = self.place(key, Some((row.cell(), row.stamp())));
-                }
-            },
-        )?;
+        home.branch_grants(branch, Some(&BTreeSet::from([subject])), |id, row| {
+            let key = super::grant_rows::grant_key(GrantTarget::Branch(branch), id);
+            if result.is_ok() {
+                result = self.place(key, Some((row.cell(), row.stamp())));
+            }
+        })?;
         result
     }
 
@@ -117,6 +113,35 @@ impl Lanes {
     /// The rows of `lane`, in key order.
     pub fn lane(&self, lane: Lane) -> impl Iterator<Item = (&RowKey, &LaneRow)> {
         self.rows.get(&lane).into_iter().flatten()
+    }
+
+    /// Every grant installed in `home` for one of `subjects`, live or not,
+    /// in `(target, id)` order: the entity and scope grants of their lanes,
+    /// and each branch's grants as its partition holds them, without the
+    /// ones it shadows.
+    pub(crate) fn grants_held_by(
+        &self,
+        home: &RowSpace,
+        subjects: &BTreeSet<EntityId>,
+    ) -> Result<Vec<Grant>, Error> {
+        let mut grants = Vec::new();
+        for &subject in subjects {
+            for (key, _) in self.lane(Lane::Subject(subject)) {
+                if key.cluster() == SystemCluster::HomeGrants.id() {
+                    let row = home.get(key)?.ok_or(Error::Corrupt("laned grant row"))?;
+                    grants.push(grant_at(*key, row.cell())?);
+                }
+            }
+        }
+        for branch in home.grant_branches() {
+            let mut rows = Vec::new();
+            home.branch_grants(branch, Some(subjects), |_, row| rows.push(row))?;
+            for row in rows {
+                grants.push(decode_grant(GrantTarget::Branch(branch), row.cell())?);
+            }
+        }
+        grants.sort_by_key(|grant| (grant.target(), grant.id()));
+        Ok(grants)
     }
 
     /// The subjects holding grant `grant` on any target.
@@ -212,6 +237,8 @@ fn in_a_lane(key: &RowKey) -> bool {
         && !(key.cluster() == SystemCluster::HomeGrants.id() && granted_branch(key).is_some())
         && ClusterSpec::of(key).is_ok_and(|spec| spec.disclosure == DisclosureInput::Decides)
         && key.cluster() != SystemCluster::BranchProtections.id()
+        // Scope declarations are global and fenced only for completeness.
+        && key.cluster() != SystemCluster::DisclosureScopes.id()
 }
 
 /// The clusters whose rows lie in lanes, in id order.

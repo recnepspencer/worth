@@ -83,7 +83,6 @@ impl<'a, P: 'static> HomeWorker<'a, P> {
                     "schedule handler already registered",
                 ));
             }
-            schedules.install(&home.core)?;
             *owner = Arc::downgrade(&schedules);
         }
         Ok(Self {

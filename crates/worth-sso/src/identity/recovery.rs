@@ -3,6 +3,7 @@
 use super::{
     ledger::Chain,
     records::{bytes, key, RecoveryGrant, USED_RECOVERY},
+    subjects::require_active,
     IdentityHome, SubjectId,
 };
 use crate::{grant::RecoveryCode, Error};
@@ -31,7 +32,7 @@ impl IdentityHome {
             .collect::<Result<Vec<_>, _>>()?;
         let principal_key = subject.principal_key();
         self.act(|w| {
-            self.require_active(&principal_key)?;
+            require_active(w, &principal_key)?;
             let set = sets(&principal_key).bump(w)?;
             for code in &codes {
                 w.put_record(RecoveryGrant {
@@ -55,7 +56,7 @@ impl IdentityHome {
             if grant.set != sets(subject).count(w)? || !w.spend_nonce(USED_RECOVERY, &digest)? {
                 return Err(Error::CredentialRefused);
             }
-            self.require_active(subject)?;
+            require_active(w, subject)?;
             w.delete_record::<RecoveryGrant>(&key(&digest)?)?;
             Ok(subject.to_vec())
         })?;
