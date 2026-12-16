@@ -12,7 +12,7 @@ use super::{posture_lanes, upcoming, AuthorityPosture, ReadView, ViewFacts};
 use crate::commit::DbRoot;
 use crate::constraints::Resolved;
 use crate::git::CommitNode;
-use crate::rows::{RowCursor, RowKey, Scope, SystemCluster};
+use crate::rows::RowCursor;
 use crate::Error;
 
 #[derive(Default)]
@@ -88,7 +88,6 @@ impl ReadView {
         head: &'a RowCursor<'a>,
     ) -> Result<ViewFacts<'a>, Error> {
         let root = &self.root;
-        let rows = &self.head.snapshot.rows;
         let facts = ViewFacts::new(home, head);
         let Some(cache) = &self.access else {
             return Ok(facts);
@@ -119,15 +118,12 @@ impl ReadView {
                     .groups_of(principal)?,
             );
         }
-        let edges = RowKey::cluster_range(Scope::Branch, SystemCluster::RelationOut.id());
-        let partition_only = !lanes.has_entity_grants()
-            && (self.schema.policy().inheriting().is_empty()
-                || rows.range_stamp(&edges).is_ok_and(|stamp| stamp.count == 0));
         let resolved = Arc::new(Resolved {
             principal,
             status,
             subjects: Arc::new(subjects),
-            partition_only,
+            entity_grants: lanes.has_entity_grants(),
+            edgeless: Default::default(),
         });
         if let Ok(mut slot) = cache.slot.lock() {
             *slot = Some(Seed {

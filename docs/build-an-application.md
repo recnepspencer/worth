@@ -1889,6 +1889,19 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
 - **Other branches.** `session.pin_branch(branch)` pins another branch's
   head without switching to it. It refuses a branch the session may not
   enter exactly as it refuses one that does not exist.
+- **Release disclosure.** `pin.has_unrestricted_read_disclosure()?` and
+  `session.has_unrestricted_read_disclosure()?` check current Home governance
+  for the reader's branch and purpose, including on a historical pin.
+  They require branch entry and sensitive read, branch read for Home
+  records, and read in every disclosure scope (including sensitive read
+  when the program has sensitive branch fields). A live read denial, even
+  on an absent entity, or a policy that could withhold those rights by
+  relation returns `false`. No domain rows are inspected. Secret reveal
+  and custom capabilities remain separate. Check at the point of use.
+  Scope zero is implicit. Declare each other scope with a scope grant
+  before placing rows there. Revoking the last grant leaves the declaration
+  in place because historical rows can still belong to it. Named programs
+  require a new store if their existing image predates scope declarations.
 - **Asking first.** `session.can(ability, target)` answers whether an
   attempt needing `ability` on a row, scope or branch would be allowed, for
   enabling a button before trying. On a branch it also applies the

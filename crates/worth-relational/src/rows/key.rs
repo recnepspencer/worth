@@ -188,6 +188,9 @@ system_clusters! {
     /// Deferred duplicates by stable operation anchor, then ledger id.
     EffectWait = 31 =>
         AuthoritativeHome, Raw, Authored, Unchecked, NoEntity, Inert, Forbidden;
+    /// Disclosure partitions declared by governance, retained after revocation.
+    DisclosureScopes = 32 =>
+        AuthoritativeHome, Raw, Authored, Unchecked, NoEntity, Decides, Forbidden;
 }
 
 impl SystemCluster {

@@ -1,6 +1,6 @@
 //! One audience's resolved subjects, and the decisions made from them.
 
-use std::cell::{Cell, RefCell};
+use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::sync::Arc;
@@ -37,7 +37,7 @@ pub struct Access<'a> {
     // spill into the map once, and grow only with distinct scopes read.
     first_partition: Cell<Option<(ScopeKey, Tally)>>,
     partitions: RefCell<BTreeMap<ScopeKey, Tally>>,
-    partition_only: bool,
+    partition_only: OnceCell<bool>,
     pub(super) inherited: RefCell<InheritedTallies>,
 }
 
@@ -57,12 +57,6 @@ impl<'a> Access<'a> {
         subjects: Arc<BTreeSet<EntityId>>,
         standing: Standing,
     ) -> Self {
-        let policy = authorizer.policy();
-        let partition_only = policy.path_rules().is_empty()
-            && policy.conflict_rules().is_empty()
-            // Even an edgeless inheritance walk charges the root.
-            && (policy.inheriting().is_empty() || policy.traversal_budget() > 0)
-            && authorizer.facts().partition_only(policy.inheriting());
         Self {
             authorizer,
             audience,
@@ -71,7 +65,7 @@ impl<'a> Access<'a> {
             last_row: Cell::default(),
             first_partition: Cell::default(),
             partitions: RefCell::default(),
-            partition_only,
+            partition_only: OnceCell::new(),
             inherited: RefCell::default(),
         }
     }
@@ -107,7 +101,17 @@ impl<'a> Access<'a> {
         {
             return Ok(rights);
         }
-        let tally = if self.partition_only {
+        // Branch entry and governance-only decisions must never probe
+        // relation data, even to select a row traversal optimization.
+        let partition_only = self.partition_only.get_or_init(|| {
+            let policy = self.authorizer.policy();
+            policy.path_rules().is_empty()
+                && policy.conflict_rules().is_empty()
+                // Even an edgeless inheritance walk charges the root.
+                && (policy.inheriting().is_empty() || policy.traversal_budget() > 0)
+                && self.authorizer.facts().partition_only(policy.inheriting())
+        });
+        let tally = if *partition_only {
             self.partition_tally(row.scope())
         } else {
             self.row_tally(row)?
@@ -218,6 +222,56 @@ impl<'a> Access<'a> {
         }
     }
 
+    /// Certify coverage without consulting any entity, placement or edge.
+    /// A branch allow never supplies row rights. Conversely, any live read
+    /// deny can withhold a row, even if its target has never been placed.
+    pub fn has_unrestricted_read_disclosure(&self, home_records: bool, sensitive: bool) -> bool {
+        let read = Rights::of(&[Ability::Read, Ability::ReadSensitive]);
+        let policy = self.authorizer.policy();
+        let withholdable = policy.conflictable().union(policy.path_deniable());
+        if !self.is_active() || !withholdable.intersect(read).is_empty() {
+            return false;
+        }
+        let branch = self.tally(&[GrantTarget::Branch(self.audience.branch())]);
+        let required = Rights::of(&[Ability::Enter, Ability::ReadSensitive]);
+        if !branch.deny.intersect(read).is_empty()
+            || !branch.effective().covers(required)
+            || (home_records && !branch.effective().contains(Ability::Read))
+        {
+            return false;
+        }
+        let (mut scopes, mut grants) = (Vec::new(), Vec::new());
+        if !self
+            .authorizer
+            .facts()
+            .disclosure_grants(&mut scopes, &mut grants)
+        {
+            return false;
+        }
+        let needed = if sensitive {
+            read
+        } else {
+            Rights::NONE.with(Ability::Read)
+        };
+        // Walk the ordered grants and declarations together. One tally
+        // per target, with the same live rights as a concrete row read.
+        let mut scopes = scopes.into_iter();
+        for group in grants.chunk_by(|a, b| a.target() == b.target()) {
+            let Some(first) = group.first() else { continue };
+            let target = first.target();
+            let tally = self.fold_grants(target, group);
+            if !tally.deny.intersect(read).is_empty() {
+                return false;
+            }
+            if let GrantTarget::Scope(scope) = target
+                && (scopes.next() != Some(scope) || !tally.allow.covers(needed))
+            {
+                return false;
+            }
+        }
+        scopes.next().is_none()
+    }
+
     /// Every live grant reaching `row`: its entity and everything the entity
     /// inherits from, its scope, the denies on the audience's branch, and
     /// every path rule matching it.
@@ -293,6 +347,10 @@ impl<'a> Access<'a> {
         self.authorizer
             .facts()
             .grants_for(target, &self.subjects, grants);
+        self.fold_grants(target, grants)
+    }
+
+    fn fold_grants(&self, target: GrantTarget, grants: &[Grant]) -> Tally {
         grants.iter().fold(Tally::default(), |tally, grant| {
             tally.with_rights(grant.effect(), self.live_rights(target, grant))
         })

@@ -38,7 +38,10 @@ fn system_cell(root: &DbRoot, key: &RowKey, fields: &Cell) -> Result<(), Error> 
         SystemCluster::Leases => {
             worth_relational::LeaseState::decode(key.entity(), fields).map(|_| ())
         }
-        SystemCluster::Memberships | SystemCluster::SpentNonces | SystemCluster::LeaseExpiries => {
+        SystemCluster::Memberships
+        | SystemCluster::DisclosureScopes
+        | SystemCluster::SpentNonces
+        | SystemCluster::LeaseExpiries => {
             if !fields.is_empty() {
                 return Err(Error::Corrupt("nonempty marker row"));
             }

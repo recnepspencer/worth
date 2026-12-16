@@ -292,6 +292,7 @@ fn apply_home(
             phase: AUTHORED,
         });
     }
+    crate::constraints::declare_scopes(&root.home_rows, &mut changes)?;
     changes.sort_by_key(|change| change.key);
     root.home_rows.apply(&changes, at.stamp)?;
     root.membership = root.membership.advanced(&changes)?;

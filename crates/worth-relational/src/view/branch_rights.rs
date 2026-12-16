@@ -20,6 +20,27 @@ use crate::schema::Schema;
 use crate::Error;
 
 impl ReadView {
+    /// All branch rows and their sensitive fields, judged solely by the
+    /// Home ACL. The selected commit and head share the same Home facts.
+    pub fn has_unrestricted_read_disclosure(&self, home_records: bool) -> Result<bool, Error> {
+        // Unnamed relational schemas admit ungoverned placements.
+        if self.schema.program_name().is_none() {
+            return Ok(false);
+        }
+        on_branch(&self.root, &self.schema, self.audience, |access| {
+            access
+                .has_unrestricted_read_disclosure(home_records, self.schema.has_sensitive_fields())
+        })
+    }
+
+    /// Scope declarations only grow. An unrelated subject declaring a
+    /// scope changes coverage without changing this reader's posture.
+    pub fn same_disclosure_scopes(&self, other: &DbRoot) -> Result<bool, Error> {
+        use crate::rows::{RowKey, Scope, SystemCluster};
+        let range = RowKey::cluster_range(Scope::Home, SystemCluster::DisclosureScopes.id());
+        Ok(self.root.home_rows.range_stamp(&range)? == other.home_rows.range_stamp(&range)?)
+    }
+
     /// The branch head token and whether it is speculative, both from
     /// this view's root, even when the selected commit is historical.
     pub fn branch_head(&self) -> Result<(crate::ExpectedHeadToken, bool), Error> {
