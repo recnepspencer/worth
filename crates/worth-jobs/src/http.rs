@@ -146,6 +146,11 @@ fn refusal(error: &Error) -> StatusCode {
         | Error::Signing(_)
         | Error::StagingUnavailable
         | Error::JobExists
+        | Error::WebhookRefused
+        | Error::DeliveryOutsideWindow
+        | Error::BodyTooLarge
+        | Error::UnknownWebhook
+        | Error::IngressOverPrivileged
         | Error::InvalidConfig => StatusCode::SERVICE_UNAVAILABLE,
     }
 }

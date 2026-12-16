@@ -207,27 +207,27 @@ Current sizes (`python3 -B tools/v2_guard.py --blast-radius --table`):
 
 | Package | Prod LOC | Ceiling | Blast LOC |
 |---|---:|---:|---:|
-| `worth-id` | 1,363 | 1,500 | 195,867 |
-| `worth-value` | 4,895 | 12,000 | 154,829 |
-| `worth-expr` | 12,267 | 16,000 | 72,841 |
-| `worth-ptree` | 3,253 | 8,000 | 152,230 |
-| `worth-exec` | 3,237 | 7,000 | 130,685 |
-| `worth-merge` | 4,420 | 8,500 | 122,879 |
-| `worth-signal` | 11,310 | 20,000 | 127,448 |
-| `worth-store` | 17,213 | 42,000 | 133,351 |
-| `worth-authz` | 8,836 | 10,000 | 137,667 |
-| `worth-schema` | 2,321 | 5,000 | 118,459 |
-| `worth-relational` | 48,701 | 56,000 | 116,138 |
-| `worth-home` | 17,235 | 20,000 | 67,437 |
-| `worth-macros` | 3,479 | 10,000 | 64,053 |
-| `worth-query-decl` | 10,372 | 10,500 | 60,574 |
-| `worth-query-host` | 24,220 | 30,000 | 50,202 |
-| `worth-http` | 7,961 | 8,000 | 21,520 |
-| `worth-net` | 2,930 | 4,000 | 13,559 |
+| `worth-id` | 1,363 | 1,500 | 197,642 |
+| `worth-value` | 4,895 | 12,000 | 156,604 |
+| `worth-expr` | 12,267 | 16,000 | 74,547 |
+| `worth-ptree` | 3,253 | 8,000 | 154,005 |
+| `worth-exec` | 3,237 | 7,000 | 132,460 |
+| `worth-merge` | 4,420 | 8,500 | 124,654 |
+| `worth-signal` | 11,310 | 20,000 | 129,223 |
+| `worth-store` | 17,213 | 42,000 | 135,126 |
+| `worth-authz` | 8,836 | 10,000 | 139,442 |
+| `worth-schema` | 2,321 | 5,000 | 120,234 |
+| `worth-relational` | 48,743 | 56,000 | 117,913 |
+| `worth-home` | 17,262 | 20,000 | 69,170 |
+| `worth-macros` | 3,479 | 10,000 | 65,759 |
+| `worth-query-decl` | 10,372 | 10,500 | 62,280 |
+| `worth-query-host` | 24,245 | 30,000 | 51,908 |
+| `worth-http` | 7,961 | 8,000 | 23,201 |
+| `worth-net` | 2,930 | 4,000 | 15,240 |
 | `worth-devtools` | 4,462 | 7,000 | 4,462 |
-| `worth-sso` | 9,069 | 10,000 | 10,629 |
-| `worth-jobs` | 1,560 | 6,000 | 1,560 |
-| **total** | **199,104** | 291,500 | |
+| `worth-sso` | 9,069 | 10,000 | 12,310 |
+| `worth-jobs` | 3,241 | 6,000 | 3,241 |
+| **total** | **200,879** | 291,500 | |
 
 "Blast LOC" is the code an edit can force to rebuild: the package's own LOC
 plus that of everything that depends on it, transitively. This is why the

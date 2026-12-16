@@ -35,4 +35,5 @@ mod suite {
     mod restore_access_dst;
     mod sso_revocation_dst;
     mod store_dst;
+    mod webhook_inbox_dst;
 }

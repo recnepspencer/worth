@@ -6,6 +6,12 @@ mod suite {
     mod epochs;
     mod http;
     mod lifecycle;
+    mod outbound_webhook;
     mod sealed_surface;
+    mod webhook_admission;
+    mod webhook_http;
+    mod webhook_ingress;
+    mod webhook_races;
+    mod webhook_world;
     mod world;
 }

@@ -2,15 +2,20 @@
 //! drives a real home and jobs host through two jobs: a workload's, whose
 //! lease expires and is reissued, whose zombie and pre-crash workers come
 //! back, and whose live attempt lands; then a delegated one, whose grantor
-//! is deactivated mid-flight. Its ITF trace must equal the committed file,
+//! is deactivated mid-flight; then a shop's billing webhooks, repeated,
+//! admitted out of order, undone on `MAIN` and retried by their sender.
+//! Its ITF trace must equal the committed file,
 //! which `run_quint.py trace` replays through `ExternalAdmissionTrace`. Set
 //! `WORTH_BLESS_TRACES=1` to rewrite it after an intended change.
 use std::sync::mpsc::Receiver;
 use std::time::Duration;
 
-use worth_jobs::{Error, JobId, JobStatus, LeasedJob};
+use worth_jobs::{
+    Error, HmacVerifier, InboxKey, InboxStatus, JobId, JobStatus, LeasedJob, WebhookMount,
+};
 use worth_query_host::HomeWorker;
 
+use super::webhook_world::{self, paid, signed, Billing, Shop, SECRET};
 use super::world::{attach, Desk, Render, RenderOutput, Test, World};
 
 const TRACE: &str = include_str!("../../../../proofs/quint/jobs/external_admission.itf.json");
@@ -37,9 +42,16 @@ enum Call {
     Deactivate,
     Crash,
     Complete(usize),
+    /// The billing provider delivers webhook `n`, sequence `n` of one
+    /// invoice.
+    Webhook(usize),
+    /// The shop's worker admits webhook `n`.
+    AdmitWebhook(usize),
+    /// Billing undoes its newest change on the shop's `MAIN`.
+    Undo,
 }
 
-const SCRIPT: [Call; 18] = [
+const SCRIPT: [Call; 26] = [
     Call::Enqueue(Agent::Workload),
     Call::Dispatch,
     Call::Advance,
@@ -58,6 +70,14 @@ const SCRIPT: [Call; 18] = [
     Call::Complete(1),
     Call::Advance,
     Call::Complete(1),
+    Call::Webhook(2),
+    Call::Webhook(2),
+    Call::Webhook(1),
+    Call::AdmitWebhook(2),
+    Call::Undo,
+    Call::Webhook(2),
+    Call::AdmitWebhook(2),
+    Call::AdmitWebhook(1),
 ];
 
 fn int(value: usize) -> String {
@@ -81,6 +101,52 @@ fn outcome<T>(answer: Result<T, Error>) -> Test<&'static str> {
     })
 }
 
+/// The shop whose billing webhooks the script delivers.
+struct Inbox {
+    shop: webhook_world::World,
+    mount: WebhookMount<Shop, Billing, HmacVerifier>,
+    keys: Vec<(usize, InboxKey)>,
+}
+
+impl Inbox {
+    fn new() -> Test<Self> {
+        let shop = webhook_world::World::new()?;
+        let mount = shop.billing(shop.hmac(SECRET, None)?)?;
+        Ok(Self {
+            shop,
+            mount,
+            keys: Vec::new(),
+        })
+    }
+
+    fn deliver(&mut self, n: usize) -> Test<&'static str> {
+        let seq = u64::try_from(n)?;
+        let body = paid(1, seq)?;
+        let sent = signed(SECRET, &format!("inv1_seq{n}"), self.shop.seconds()?, &body)?;
+        let receipt = self.mount.receive(&sent, &body)?;
+        self.keys.push((n, receipt.key));
+        Ok(match receipt.status {
+            InboxStatus::Accepted => "ok",
+            InboxStatus::Deduplicated => "dedup",
+            other => return Err(format!("a delivery answered {other:?}").into()),
+        })
+    }
+
+    fn admit(&self, n: usize) -> Test<&'static str> {
+        let key = self
+            .keys
+            .iter()
+            .find(|(m, _)| *m == n)
+            .ok_or("no delivery")?
+            .1;
+        Ok(match self.mount.admit(key)? {
+            InboxStatus::Admitted { .. } => "admitted",
+            InboxStatus::Superseded { .. } => "superseded",
+            other => return Err(format!("an admission answered {other:?}").into()),
+        })
+    }
+}
+
 struct Bench {
     /// Always present; taken only while the home crashes and reopens.
     world: Option<World>,
@@ -89,6 +155,7 @@ struct Bench {
     /// The current job's leases, by slot, and the renderings before it.
     leases: Vec<LeasedJob<Render>>,
     before: usize,
+    inbox: Inbox,
     states: Vec<String>,
 }
 
@@ -156,6 +223,13 @@ impl Bench {
                     .and_then(|token| w.jobs.complete_job::<Render>(token, &OUT, attach));
                 ("complete", slot, outcome(answer)?)
             }
+            Call::Webhook(n) => ("webhook", n, self.inbox.deliver(n)?),
+            Call::AdmitWebhook(n) => ("admitWebhook", n, self.inbox.admit(n)?),
+            Call::Undo => {
+                let shop = &self.inbox.shop;
+                shop.home.session(shop.people.billing)?.history().undo()?;
+                ("undo", 0, "ok")
+            }
         })
     }
 
@@ -176,6 +250,7 @@ impl Bench {
             ("status", string(status)),
             ("attempt", int(usize::try_from(attempt)?)),
             ("landed", int(landed)),
+            ("webhooks", int(self.inbox.shop.payments()?.len())),
         ];
         let fields: Vec<String> = fields
             .iter()
@@ -200,6 +275,7 @@ fn a_real_jobs_host_follows_the_external_admission_model() -> Test {
         job: None,
         leases: Vec::new(),
         before: 0,
+        inbox: Inbox::new()?,
         states: Vec::new(),
     };
     for call in SCRIPT {

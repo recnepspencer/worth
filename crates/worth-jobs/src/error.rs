@@ -1,4 +1,5 @@
-//! Why a job was not enqueued, leased or admitted.
+//! Why a job was not enqueued, leased or admitted, or a webhook not
+//! received, admitted or sent.
 use std::fmt;
 
 /// A refusal of this crate. A lease refusal never says more than which
@@ -33,6 +34,21 @@ pub enum Error {
     JobExists,
     /// No job with this id, or no handler for its kind.
     UnknownJob,
+    /// A webhook delivery's headers are missing or malformed, or no
+    /// signature it carries verifies over its exact bytes. Every such
+    /// refusal reads alike.
+    WebhookRefused,
+    /// A verified delivery's send time lies outside the provider's replay
+    /// window of the home clock, too old or too far ahead.
+    DeliveryOutsideWindow,
+    /// A delivery's body exceeds the provider's limit.
+    BodyTooLarge,
+    /// The inbox holds no delivery under this key.
+    UnknownWebhook,
+    /// The webhook ingress principal holds a grant outside the inbox: any
+    /// grant but its own on `MAIN`, a grant on another branch or on a
+    /// target the provider's admission writes. Nothing was mounted.
+    IngressOverPrivileged,
     /// Options need a timeout of 1µs to [`MAX_JOB_TIMEOUT`](crate::MAX_JOB_TIMEOUT)
     /// and at least one attempt,
     /// and a kind is served once.
@@ -85,6 +101,15 @@ impl fmt::Display for Error {
                 "a job with this input is already enqueued; add an identifier to the input",
             ),
             Self::UnknownJob => f.write_str("no job by this id or kind is served here"),
+            Self::WebhookRefused => f.write_str("the webhook delivery does not verify"),
+            Self::DeliveryOutsideWindow => {
+                f.write_str("the webhook delivery was sent outside the replay window")
+            }
+            Self::BodyTooLarge => f.write_str("the webhook body exceeds the provider's limit"),
+            Self::UnknownWebhook => f.write_str("the inbox holds no such delivery"),
+            Self::IngressOverPrivileged => f.write_str(
+                "the webhook ingress principal holds a grant outside the inbox; nothing was mounted",
+            ),
             Self::InvalidConfig => f.write_str(
                 "a job needs a timeout of 1µs to fifteen minutes and at least one attempt, and a kind is served once",
             ),
@@ -106,6 +131,11 @@ impl std::error::Error for Error {
             | Self::StagingUnavailable
             | Self::JobExists
             | Self::UnknownJob
+            | Self::WebhookRefused
+            | Self::DeliveryOutsideWindow
+            | Self::BodyTooLarge
+            | Self::UnknownWebhook
+            | Self::IngressOverPrivileged
             | Self::InvalidConfig => None,
         }
     }
