@@ -5,7 +5,10 @@
 use std::time::Duration;
 
 use worth_jobs::{Error, JobHost, JobStatus, SignedJobLease};
-use worth_query_host::{EffectPosture, EffectState, HomeId, RamDisk, RamMedia};
+use worth_query_host::{
+    Dispatch, DriverOutcome, EffectDriver, EffectIntent, EffectPosture, EffectState, HomeId, Probe,
+    RamDisk, RamMedia, ReconcileOutcome,
+};
 
 use super::world::{attach, config, RenderOutput, Test, World, LEASE};
 
@@ -228,5 +231,55 @@ fn a_lease_expiring_before_its_admission_seals_lands_nothing() -> Test {
     assert!(matches!(result, Err(Error::LeaseExpired)), "{result:?}");
     assert_eq!(w.renderings()?, 0);
     assert_eq!(w.jobs.status(job)?, JobStatus::Running { attempt: 1 });
+    Ok(())
+}
+
+/// A provider that confirms every dispatch it is asked about.
+struct Confirms;
+
+impl EffectDriver for Confirms {
+    fn dispatch(&self, _: &Dispatch<'_>, _: &EffectIntent) -> DriverOutcome {
+        DriverOutcome::Completed
+    }
+
+    fn reconcile(&self, _: &Probe<'_>) -> ReconcileOutcome {
+        ReconcileOutcome::Confirmed
+    }
+}
+
+#[test]
+fn a_dispatch_settled_while_its_admission_is_drafted_lands_nothing() -> Test {
+    let w = World::new()?;
+    let (mut worker, leases) = w.worker()?;
+    let job = w.request(1, w.workload())?;
+    worker.drain_due()?;
+    let lease = leases.try_recv()?.lease;
+    let token = w.jobs.verify(&lease)?;
+    let effect = token.effect();
+    let mut raced = false;
+    let result = w
+        .jobs
+        .complete_job::<super::world::Render>(token, &OUT, |d, output| {
+            if !raced {
+                raced = true;
+                // The ledger asks another driver, which confirms the
+                // dispatch, while the lease is still live.
+                w.advance(Duration::from_secs(1))
+                    .map_err(|_| Error::InvalidConfig)?;
+                w.home.effects().drive_effects(&Confirms, 1)?;
+            }
+            attach(d, output)
+        });
+    assert!(raced);
+    assert!(matches!(result, Err(Error::JobEnded)), "{result:?}");
+    assert!(w.home.effects().effect(effect)?.state().is_terminal());
+    assert_eq!(w.renderings()?, 0);
+    assert_eq!(w.jobs.status(job)?, JobStatus::Running { attempt: 1 });
+    // Presented again, the settled dispatch refuses it before it drafts.
+    let again = w
+        .jobs
+        .complete_job::<super::world::Render>(w.jobs.verify(&lease)?, &OUT, attach);
+    assert!(matches!(again, Err(Error::JobEnded)), "{again:?}");
+    assert_eq!(w.renderings()?, 0);
     Ok(())
 }

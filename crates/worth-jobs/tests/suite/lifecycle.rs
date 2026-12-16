@@ -4,8 +4,8 @@
 use std::time::Duration;
 
 use worth_jobs::{
-    enqueue, AdmissionMode, Error, JobAuthority, JobId, JobOptions, JobStatus, StagingPolicy,
-    WorthJob, MAX_JOB_TIMEOUT,
+    enqueue, AdmissionMode, Error, JobAdmission, JobAuthority, JobId, JobOptions, JobStatus,
+    StagingPolicy, WorthJob, MAX_JOB_TIMEOUT,
 };
 use worth_query_host::{EffectState, PurposeId, Run};
 
@@ -177,5 +177,88 @@ fn a_staged_kind_fails_closed_at_enqueue_serve_and_mount() -> Test {
     let mounted = w.jobs.completions().kind::<Staged>(attach);
     assert!(matches!(mounted, Err(Error::StagingUnavailable)));
     assert!(w.home.effects().due_effects(8)?.is_empty());
+    Ok(())
+}
+
+/// A kind sharing `Render`'s destination and operation, acting for
+/// another purpose.
+struct Proof;
+
+impl WorthJob for Proof {
+    const DESTINATION: u64 = Render::DESTINATION;
+    const OPERATION: u64 = Render::OPERATION;
+    const PURPOSE: PurposeId = PurposeId::new(9);
+    const ADMISSION: AdmissionMode = AdmissionMode::Direct;
+    type Input = RenderInput;
+    type Output = RenderOutput;
+    type Admit = Attach;
+}
+
+impl worth_query_decl::Declares<worth_query_decl::Effect, worth_jobs::JobDispatch<Proof>> for Desk {}
+
+#[test]
+fn a_lease_signed_for_one_purpose_never_admits_another_kinds_result() -> Test {
+    let w = World::new()?;
+    let (mut worker, leases) = w.worker()?;
+    let job = w.request(5, w.workload())?;
+    worker.drain_due()?;
+    let leased = leases.try_recv()?;
+    let token = w.jobs.verify(&leased.lease)?;
+    let crossed = w
+        .jobs
+        .complete_job::<Proof>(token, &RenderOutput { pages: 4 }, attach);
+    assert!(matches!(crossed, Err(Error::LeaseRefused)), "{crossed:?}");
+    assert_eq!(w.renderings()?, 0);
+    assert_eq!(w.jobs.status(job)?, JobStatus::Running { attempt: 1 });
+    // The lease still lands the kind it was signed for.
+    let token = w.jobs.verify(&leased.lease)?;
+    w.jobs
+        .complete_job::<Render>(token, &RenderOutput { pages: 4 }, attach)?;
+    assert_eq!(w.renderings()?, 1);
+    Ok(())
+}
+
+/// Presents attempt 1's `mine` while the same attempt's `theirs` lands
+/// as the admission is drafted, and answers what `mine` came to.
+fn raced(w: &World, mine: u32, theirs: u32) -> Test<Result<JobAdmission, Error>> {
+    let (mut worker, leases) = w.worker()?;
+    w.request(6, w.workload())?;
+    worker.drain_due()?;
+    let lease = leases.try_recv()?.lease;
+    let mut racer = None;
+    let result = w.jobs.complete_job::<Render>(
+        w.jobs.verify(&lease)?,
+        &RenderOutput { pages: mine },
+        |d, output| {
+            if racer.is_none() {
+                let token = w.jobs.verify(&lease)?;
+                let out = RenderOutput { pages: theirs };
+                racer = Some(w.jobs.complete_job::<Render>(token, &out, attach));
+            }
+            attach(d, output)
+        },
+    );
+    let landed = racer.ok_or("the racer never ran")??;
+    assert!(landed.stamp.is_some());
+    assert_eq!(w.renderings()?, 1);
+    Ok(result)
+}
+
+#[test]
+fn the_same_result_landing_while_its_admission_is_drafted_is_answered_landed() -> Test {
+    let w = World::new()?;
+    let replayed = raced(&w, 4, 4)?;
+    assert!(
+        matches!(replayed, Ok(JobAdmission { stamp: None, .. })),
+        "{replayed:?}"
+    );
+    Ok(())
+}
+
+#[test]
+fn another_result_landing_while_an_admission_is_drafted_ends_that_admission() -> Test {
+    let w = World::new()?;
+    let refused = raced(&w, 4, 5)?;
+    assert!(matches!(refused, Err(Error::JobEnded)), "{refused:?}");
     Ok(())
 }

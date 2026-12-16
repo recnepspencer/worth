@@ -73,9 +73,10 @@ pub enum JobAuthority {
     /// A workload principal acting on its own grants.
     Workload(PrincipalId),
     /// `agent` acting through grant `grant` on `target`, which another
-    /// principal delegated to it. The admission refuses once that principal
-    /// is deactivated or the grant is revoked or out of its window. The
-    /// agent should hold its rights on the admitted rows only through it.
+    /// principal delegated to it. The admission's commit refuses unless the
+    /// grant stands for the agent and the job's purpose until it seals, so
+    /// a revocation, a lapse or a deactivation anywhere in its chain before
+    /// then refuses it, whatever other right the agent holds.
     Delegated {
         agent: PrincipalId,
         grant: EntityId,

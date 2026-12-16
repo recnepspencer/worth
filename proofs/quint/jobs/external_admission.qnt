@@ -29,11 +29,14 @@
 //   `Inner::gate` in crates/worth-jobs/src/admit.rs
 // - NoDelegationCheck: an admission requires the job's authority to stand
 //   at the home clock, and ends the job refused when it does not.
-//   `Inner::stands`, `Inner::gate` and `Inner::admitted` in
-//   crates/worth-jobs/src/admit.rs; `Governance::grant_stands` in
-//   crates/worth-query-host/src/home/governance.rs, which decides the
-//   chain by `Authorizer::delegated_rights` and `Authorizer::parent_link`
-//   in crates/worth-authz/src/rebac/delegation.rs
+//   `opened` and `Inner::admitted` in crates/worth-jobs/src/admit.rs;
+//   `Draft::require_grant_stands` in
+//   crates/worth-query-host/src/write/standing.rs and
+//   `Tx::require_grant_stands` in
+//   crates/worth-relational/src/commit/tx_standing.rs, which decide it by
+//   `Authorizer::grant_stands_until` (with `Authorizer::delegated_rights`
+//   and `Authorizer::parent_link`) in
+//   crates/worth-authz/src/rebac/delegation.rs
 // - NoEpochCheck: a lease verifies only at the home's present recovery
 //   epoch. `JobLeaseToken::verify` in crates/worth-jobs/src/lease.rs
 // Environment: the effect ledger may claim the job's dispatch again at any
@@ -42,12 +45,24 @@
 // before the ledger sends again (`JobRun::probe`). The job's record is a
 // home record: no undo rewinds it, and the admission reads and ends it in
 // its own commit, so a fence or reissue racing an admission moves what the
-// admission read. The model checks an admission's expiry atomically with
-// it: the admission commit requires its lease's expiry again as it seals
-// (`Draft::require_before` in crates/worth-query-host/src/write/leases.rs;
+// admission read. The model checks an admission's expiry, record, claim
+// and authority atomically with it, as the admission commit decides each
+// until it seals: its lease unexpired (`Draft::require_before` in
+// crates/worth-query-host/src/write/leases.rs;
 // crates/worth-jobs/tests/suite/epochs.rs,
 // a_lease_expiring_before_its_admission_seals_lands_nothing and
-// a_fence_landing_while_an_admission_is_drafted_refuses_that_admission).
+// a_fence_landing_while_an_admission_is_drafted_refuses_that_admission),
+// the job's record re-read, so a racing landing of the same result is
+// answered landed and any other refused
+// (crates/worth-jobs/tests/suite/lifecycle.rs), its dispatch unsettled
+// (`Draft::require_effect_live` in
+// crates/worth-query-host/src/write/standing.rs;
+// crates/worth-jobs/tests/suite/epochs.rs,
+// a_dispatch_settled_while_its_admission_is_drafted_lands_nothing), and a
+// named delegation standing through tracked authority reads and its
+// window (`Draft::require_grant_stands`;
+// crates/worth-jobs/tests/suite/authority.rs, the
+// ..._while_its_admission_is_drafted_lands_nothing tests).
 // Every reopen and every restore begins a later recovery epoch
 // (`Store::epoch`); the model lets a restore keep the home id, so the epoch
 // alone must fence it, though production also gives a restored child a
@@ -61,8 +76,8 @@
 // - crates/worth-jobs/src/serve.rs: dispatch, reconcile;
 // - crates/worth-jobs/src/record.rs: JobRun::issue, probe, require_live,
 //   completed_by, complete, refuse;
-// - crates/worth-jobs/src/admit.rs: JobHost::complete_job, Inner::gate,
-//   Inner::admitted, Inner::stands;
+// - crates/worth-jobs/src/admit.rs: JobHost::complete_job, opened,
+//   Inner::gate, Inner::admitted;
 // - crates/worth-jobs/src/lease.rs: JobLeaseToken::verify, LeaseTerms::sign.
 // crates/worth-jobs/tests/suite/admission_trace.rs records
 // external_admission.itf.json from a real home and jobs host;
