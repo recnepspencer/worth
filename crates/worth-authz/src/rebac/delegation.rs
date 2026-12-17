@@ -158,11 +158,12 @@ impl Authorizer<'_> {
     /// Until when grant `grant` on `target` stands, judged at `at`: an
     /// allow, live, open to `purpose` as an audience acting for it is
     /// judged, held by `subject` when one is named, its subject active, and
-    /// granting some right behind a chain
-    /// [`delegated_rights`](Self::delegated_rights) admits. Every link only
-    /// attenuates its parent, so the grant's own expiry is its chain's
-    /// earliest: `Ok(None)` never lapses. Refuses naming why it does not
-    /// stand.
+    /// granting some right the policy declares behind a chain
+    /// [`delegated_rights`](Self::delegated_rights) admits. A grant of only
+    /// undeclared domain abilities opens no access, so it does not stand
+    /// either. Every link only attenuates its parent, so the grant's own
+    /// expiry is its chain's earliest: `Ok(None)` never lapses. Refuses
+    /// naming why it does not stand.
     pub fn grant_stands_until(
         &self,
         (target, grant): (GrantTarget, EntityId),
@@ -184,7 +185,8 @@ impl Authorizer<'_> {
                 principal: held.subject(),
             });
         }
-        match self.delegated_rights(&held, at)?.is_empty() {
+        let rights = self.delegated_rights(&held, at)?;
+        match self.policy().table().mask(&rights).is_empty() {
             true => Err(withdrawn),
             false => Ok(held.expires_at()),
         }

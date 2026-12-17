@@ -113,6 +113,19 @@ impl Rights {
     /// [`DOMAIN_CAPACITY`](Self::DOMAIN_CAPACITY) domain abilities.
     #[must_use]
     pub const fn union(self, other: Self) -> Self {
+        let both = self.try_union(other);
+        assert!(
+            both.is_some(),
+            "a set of abilities holds at most 256 domain abilities"
+        );
+        within(both)
+    }
+
+    /// The abilities in either set, or `None` when together they hold more
+    /// than [`DOMAIN_CAPACITY`](Self::DOMAIN_CAPACITY) domain abilities, so
+    /// no one set holds them all.
+    #[must_use]
+    pub const fn try_union(self, other: Self) -> Option<Self> {
         merge(
             self.builtin | other.builtin,
             self.domain(),
@@ -124,14 +137,24 @@ impl Rights {
     #[must_use]
     pub const fn intersect(self, other: Self) -> Self {
         let builtin = self.builtin & other.builtin;
-        merge(builtin, self.domain(), other.domain(), Merge::Intersect)
+        within(merge(
+            builtin,
+            self.domain(),
+            other.domain(),
+            Merge::Intersect,
+        ))
     }
 
     /// This set less every ability in `other`.
     #[must_use]
     pub const fn without(self, other: Self) -> Self {
         let builtin = self.builtin & !other.builtin;
-        merge(builtin, self.domain(), other.domain(), Merge::Without)
+        within(merge(
+            builtin,
+            self.domain(),
+            other.domain(),
+            Merge::Without,
+        ))
     }
 
     /// The set with domain ability `id` added, appending in place when `id`
@@ -242,14 +265,24 @@ pub(crate) const fn find(mut ids: &[AbilityId], id: AbilityId) -> Result<usize, 
     }
 }
 
+/// The set a merge keeps, which fits: an intersection or a difference holds
+/// at most what its left side does, and a union was checked to.
+const fn within(kept: Option<Rights>) -> Rights {
+    match kept {
+        Some(kept) => kept,
+        None => unreachable!(),
+    }
+}
+
 /// A set of `builtin` and the domain abilities `how` keeps of the ascending
-/// `left` and `right`.
+/// `left` and `right`, or `None` when they exceed
+/// [`Rights::DOMAIN_CAPACITY`], which only a union can.
 const fn merge(
     builtin: u16,
     mut left: &[AbilityId],
     mut right: &[AbilityId],
     how: Merge,
-) -> Rights {
+) -> Option<Rights> {
     let mut merged = Rights::NONE;
     merged.builtin = builtin;
     let mut len = 0;
@@ -280,21 +313,16 @@ const fn merge(
             ([], []) => break,
         };
         if keep {
-            let slots = free;
-            // Only a union grows past the capacity; an intersection or a
-            // difference holds at most what its left side does.
-            assert!(
-                !slots.is_empty(),
-                "a set of abilities holds at most 256 domain abilities"
-            );
-            let [slot, rest @ ..] = slots else { break };
+            let [slot, rest @ ..] = free else {
+                return None;
+            };
             *slot = next;
             free = rest;
             len += 1;
         }
     }
     merged.len = len;
-    merged
+    Some(merged)
 }
 
 /// The rights a read at a selected snapshot may use: those it held at the

@@ -1,14 +1,16 @@
 //! Whether one grant stands, and until when, is one answer: an allow, live,
 //! open to the purpose asked for as an audience acting for it is judged,
 //! held by the subject named and an active one, granting some right behind
-//! a chain that only attenuates. A refusal names why it does not stand.
+//! a chain that only attenuates, and some right the policy declares. A
+//! refusal names why it does not stand.
 
 use worth_authz::{
-    Ability, Authorizer, DelegationFault, Error, Grant, GrantTarget, PurposeId, RebacPolicy,
+    Ability, AbilityId, Audience, Authorizer, Decision, DelegationFault, Error, Grant, GrantTarget,
+    PurposeId, RebacPolicy, Rights,
 };
 use worth_value::Timestamp;
 
-use super::world::{at, grant_id, principal, rights, row, FactWorld};
+use super::world::{at, grant_id, principal, rights, row, FactWorld, MAIN};
 
 fn scope() -> GrantTarget {
     GrantTarget::Scope(row(1, 1).scope())
@@ -29,9 +31,22 @@ fn until(
     subject: Option<u64>,
     (micros, purpose): (i64, Option<PurposeId>),
 ) -> Result<Option<Timestamp>, Error> {
-    let policy = RebacPolicy::new();
+    until_under(
+        &RebacPolicy::new(),
+        world,
+        grant,
+        (subject, micros, purpose),
+    )
+}
+
+fn until_under(
+    policy: &RebacPolicy,
+    world: &FactWorld,
+    grant: &Grant,
+    (subject, micros, purpose): (Option<u64>, i64, Option<PurposeId>),
+) -> Result<Option<Timestamp>, Error> {
     let holder = subject.map(principal);
-    Authorizer::new(world, &policy).grant_stands_until(
+    Authorizer::new(world, policy).grant_stands_until(
         (scope(), grant.id()),
         holder,
         at(micros),
@@ -121,4 +136,38 @@ fn a_suspended_holder_or_grantor_withdraws_the_grant() {
             ..
         })
     ));
+}
+
+#[test]
+fn a_grant_of_only_undeclared_abilities_stands_no_more_than_it_opens_access() {
+    let audit = Ability::Custom(AbilityId::named("acme.ledger", "audit"));
+    let mut world = FactWorld::new();
+    let grant = world.push(
+        Grant::allow(grant_id(1), principal(1), Rights::NONE.with(audit), scope()).delegable(),
+    );
+    let delegated = world.push(
+        Grant::allow(grant_id(2), principal(2), Rights::NONE.with(audit), scope())
+            .delegated_from(grant_id(1)),
+    );
+    let undeclared = RebacPolicy::new();
+    let declared = RebacPolicy::new().with_abilities(Rights::NONE.with(audit));
+    for (policy, stands) in [(&undeclared, false), (&declared, true)] {
+        let check = Authorizer::new(&world, policy)
+            .access(Audience::new(principal(1), MAIN, at(0)))
+            .and_then(|access| access.check(audit, row(1, 1)));
+        assert_eq!(check.map(|d| d == Decision::Allowed), Ok(stands));
+        for held in [&grant, &delegated] {
+            let standing = until_under(policy, &world, held, (None, 0, None));
+            match stands {
+                true => assert_eq!(standing, Ok(None)),
+                false => assert_eq!(
+                    standing,
+                    Err(Error::GrantWithdrawn {
+                        grant: held.id(),
+                        target: scope(),
+                    })
+                ),
+            }
+        }
+    }
 }

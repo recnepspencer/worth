@@ -1,15 +1,16 @@
 //! A policy declaring far more than 64 domain abilities, across several
 //! namespaces, decides each one by its own dense slot: grants, denies,
 //! capability fields and revocations reach exactly the ability they name,
-//! in every lane of the mask.
+//! in every lane of the mask. Sets wider together than any one set holds
+//! are refused, never a panic.
 
 use worth_authz::{
     Ability, AbilityId, Audience, Authorizer, Decision, DenialReason, DisclosedField, Disclosure,
-    FieldPolicy, GrantTarget, RebacPolicy, Rights, RowShape,
+    DisclosureReads, FieldPolicy, Grant, GrantTarget, RebacPolicy, Rights, RowShape,
 };
 use worth_value::Value;
 
-use super::world::{at, principal, row, FactWorld, MAIN};
+use super::world::{at, grant_id, principal, row, FactWorld, MAIN};
 
 /// `count` abilities of `namespace`.
 fn abilities(namespace: &str, count: usize) -> Vec<Ability> {
@@ -109,4 +110,62 @@ fn a_capability_field_in_any_lane_needs_exactly_its_own_ability() {
         world.revoke(grant);
         assert_eq!(seen(&world), Some(withheld), "slot {probe}: revoked");
     }
+}
+
+#[test]
+fn a_union_wider_than_one_set_is_refused_and_one_that_fits_is_kept() {
+    let (left, right) = (abilities("acme.left", 200), abilities("acme.right", 57));
+    let wide = Rights::of(&left).try_union(Rights::of(&right));
+    assert_eq!(wide, None, "257 distinct domain abilities");
+    let fits = Rights::of(&left).try_union(Rights::of(&right[..56]));
+    assert_eq!(fits.map(|both| both.domain().len()), Some(256));
+    let shared = Rights::of(&left).try_union(Rights::of(&[left.as_slice(), &right[..56]].concat()));
+    assert_eq!(shared, fits, "a shared ability counts once");
+}
+
+#[test]
+fn two_denials_of_one_grant_wider_than_one_row_span_to_none() {
+    let item = GrantTarget::Scope(row(1, 1).scope());
+    let deny = |namespace: &str, count: usize, from: i64| {
+        Grant::deny(
+            grant_id(1),
+            principal(1),
+            Rights::of(&abilities(namespace, count)),
+            item,
+        )
+        .starting_at(at(from))
+    };
+    let (was, is) = (deny("acme.before", 200, 0), deny("acme.after", 200, 5));
+    assert_eq!(was.denied_by_either(&is), None);
+    assert_eq!(is.denied_by_either(&was), None);
+    let narrow = deny("acme.after", 56, 5);
+    let spanning = was.denied_by_either(&narrow).expect("256 fit one row");
+    assert_eq!(spanning.rights(), was.rights().union(narrow.rights()));
+    assert_eq!(spanning.valid_from(), Some(at(0)));
+}
+
+#[test]
+fn recording_a_row_gating_more_fields_than_one_set_holds_notes_only_held_ones() {
+    let declared = abilities("acme.fields", 256);
+    let policy = RebacPolicy::new().with_abilities(Rights::of(&declared));
+    let alice = principal(1);
+    let item = row(1, 1);
+    let mut world = FactWorld::new();
+    let held = [Ability::Read, declared[3], declared[200]];
+    world.allow(alice, &held, GrantTarget::Scope(item.scope()));
+    let gates = [("acme.fields", 256), ("acme.undeclared", 64)]
+        .into_iter()
+        .flat_map(|(namespace, count)| {
+            (0..count).map(move |n| AbilityId::named(namespace, &format!("ability_{n}")))
+        });
+    let shape = RowShape::new(gates.map(FieldPolicy::Capability));
+    assert_eq!(shape.len(), 320);
+    let access = Authorizer::new(&world, &policy)
+        .access(Audience::new(alice, MAIN, at(0)))
+        .expect("access");
+    let reads = DisclosureReads::default();
+    let disclosure = Disclosure::at_head(access).recording(&reads);
+    let shown = disclosure.row(item, &shape).expect("discloses");
+    assert!(shown.is_visible());
+    assert_eq!(reads.still_allowed(&disclosure), Ok(true));
 }

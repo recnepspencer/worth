@@ -3,7 +3,9 @@
 
 use std::sync::Arc;
 
-use worth_authz::{Ability, Grant, GrantTarget, IntentDigest, RebacPolicy, RelationKind, Rights};
+use worth_authz::{
+    Ability, AbilityId, Grant, GrantTarget, IntentDigest, RebacPolicy, RelationKind, Rights,
+};
 use worth_home::{
     inspect_prefix, ForkNote, Home, HomeConfig, LaterAuthority, LaterRevocations, PrefixReport,
     Restored,
@@ -292,4 +294,33 @@ fn a_program_nonce_spent_since_the_point_stays_spent_once_applied() {
         "the restored point accepts no digest spent after it"
     );
     assert!(!records.program_nonce_spent(space, b"never").unwrap());
+}
+
+#[test]
+fn two_denials_of_one_grant_wider_than_any_one_row_are_inapplicable() {
+    let home = home();
+    let who = principal(1);
+    let scope = GrantTarget::Scope(SCOPE);
+    let wide = |namespace: &str| {
+        let ids = (0..200).map(|n| Ability::Custom(AbilityId::named(namespace, &format!("a{n}"))));
+        Grant::deny(
+            grant_id(1),
+            who,
+            Rights::of(&ids.collect::<Vec<_>>()),
+            scope,
+        )
+    };
+    change(&home, |tx| tx.grant(&wide("acme.before")));
+    let mut archived = Archived::start(&home);
+    change(&home, |tx| tx.grant(&wide("acme.after")));
+    let chain = archived.through_now(&home);
+    let found = archived.inspect(&chain, archived.base.cut.through);
+    assert_eq!(found.later_revocations.grants, 1);
+    assert_eq!(found.later_revocations.inapplicable, 1);
+    let Restored::RevokedLater(refused) =
+        archived.restore(&chain, &RamDisk::new(), LaterAuthority::Refuse)
+    else {
+        panic!("a denial no row over the point holds withholds it");
+    };
+    assert_eq!(*refused, found);
 }
