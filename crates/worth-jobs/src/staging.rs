@@ -113,8 +113,15 @@ impl<P: WorthProgram> Intakes<P> {
     /// records are kept by commits on `MAIN` that such a protection
     /// refuses, so the setup fails here rather than mid-admission.
     pub(crate) fn require_policy(&self, policy: StagingPolicy) -> Result<(), Error> {
+        self.home.govern_read(|g| Self::check_policy(g, policy))
+    }
+
+    fn check_policy(
+        g: &mut GovernanceTx<'_, P, false>,
+        policy: StagingPolicy,
+    ) -> Result<(), Error> {
         policy.validate()?;
-        let main = self.home.governance().protection(MAIN)?;
+        let main = g.protection(MAIN)?;
         let demands = main.requires_distinct_approver() || main.policy().is_some();
         match (!policy.require_quorum || demands) && !main.forbids_direct_writes() {
             true => Ok(()),
@@ -130,7 +137,17 @@ impl<P: WorthProgram> Intakes<P> {
         policy: StagingPolicy,
         agent: PrincipalId,
     ) -> Result<(), Error> {
-        self.require_policy(policy)?;
+        self.home
+            .govern_read(|g| Self::check_quarantine(g, policy, agent))
+    }
+
+    pub(crate) fn check_quarantine(
+        g: &mut GovernanceTx<'_, P, false>,
+        policy: StagingPolicy,
+        agent: PrincipalId,
+    ) -> Result<(), Error> {
+        Self::check_policy(g, policy)?;
+        let reaching = g.grants_reaching(agent)?;
         let main = GrantTarget::Branch(MAIN);
         let deny = Grant::deny(EntityId::from_le_bytes([0; 16]), agent, Rights::NONE, main);
         let escapes = |grant: &Grant| {
@@ -138,13 +155,7 @@ impl<P: WorthProgram> Intakes<P> {
                 && grant.effect() != deny.effect()
                 && ESCAPES.iter().any(|&a| grant.rights().contains(a))
         };
-        match self
-            .home
-            .governance()
-            .grants_reaching(agent)?
-            .iter()
-            .any(escapes)
-        {
+        match reaching.iter().any(escapes) {
             true => Err(Error::StagingOverPrivileged),
             false => Ok(()),
         }

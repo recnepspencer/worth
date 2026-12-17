@@ -13,7 +13,7 @@ use worth_relational::{DelegatedChange, DurabilityPolicy, Error, Schema, Sharing
 use worth_store::RamDisk;
 use worth_value::Timestamp;
 
-use super::fixture::{admit, clock, label, labelled, open, principal, schema, NODE, SCOPE};
+use super::fixture::{admit, clock, label, labelled, listed, open, principal, schema, NODE, SCOPE};
 
 const PARENT: EntityId = EntityId::new(TableId::new(95), 1, 0);
 const CHILD: EntityId = EntityId::new(TableId::new(95), 2, 0);
@@ -52,8 +52,7 @@ fn delegating() -> (Home, std::sync::Arc<worth_value::ManualClock>, EntityId) {
 }
 
 fn granted(home: &Home) -> bool {
-    home.grants_on(GrantTarget::Scope(SCOPE))
-        .unwrap()
+    listed(home, GrantTarget::Scope(SCOPE))
         .iter()
         .any(|grant| grant.id() == CHILD)
 }
@@ -131,7 +130,7 @@ fn a_rows_protection_revokes_its_grants_from_main_alone() {
     let mut on_main = home.begin(MAIN, Some(protector)).unwrap();
     on_main.govern(revoke).unwrap();
     home.commit(on_main).into_result().unwrap();
-    assert!(home.grants_on(target).unwrap().is_empty());
+    assert!(listed(&home, target).is_empty());
 }
 
 /// A protector of `SCOPE` making a fresh `NODE` row on `MAIN` a group it

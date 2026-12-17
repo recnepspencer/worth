@@ -60,7 +60,7 @@ fn a_crash_anywhere_in_a_staged_completion_leaves_one_intake_and_one_result() ->
 
 /// The grants by which the importer may commit to `intake`.
 fn commits(s: &Staging, intake: BranchId) -> Test<usize> {
-    let reaching = s.w.home.governance().grants_reaching(s.importer)?;
+    let reaching = s.w.home.govern_read(|tx| tx.grants_reaching(s.importer))?;
     let on = |g: &&Grant| g.target() == GrantTarget::Branch(intake);
     let commits = reaching
         .iter()

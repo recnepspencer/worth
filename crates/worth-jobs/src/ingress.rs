@@ -14,7 +14,8 @@ use http::{HeaderMap, Method};
 use worth_http::WorthHttpRouter;
 use worth_query_decl::{Declares, Effect, WorthProgram};
 use worth_query_host::{
-    Ability, Draft, Grant, GrantTarget, Home, PrincipalId, PrincipalStatus, Rights, Run, MAIN,
+    Ability, Draft, GovernanceTx, Grant, GrantTarget, Home, PrincipalId, PrincipalStatus, Rights,
+    Run, MAIN,
 };
 use worth_value::DecodeBudget;
 
@@ -227,11 +228,13 @@ impl<P: WebhookProgram> WorthWebhookIngress<P> {
         if !valid {
             return Err(Error::InvalidConfig);
         }
-        self.require_least_privilege()?;
-        match staging {
-            Some(policy) => self.0.intakes.require_quarantined(policy, integration),
-            None => Ok(()),
-        }
+        self.0.home.govern_read(|g| {
+            self.require_least_privilege(g)?;
+            match staging {
+                Some(policy) => Intakes::check_quarantine(g, policy, integration),
+                None => Ok(()),
+            }
+        })
     }
 
     /// Refuses unless the ingress principal is active and every grant
@@ -240,19 +243,18 @@ impl<P: WebhookProgram> WorthWebhookIngress<P> {
     /// inherited copy of that grant on another branch, with no more rights.
     /// Each is compared whole with the grant it must be, so a grant field
     /// added later is refused until it is decided here.
-    fn require_least_privilege(&self) -> Result<(), Error> {
-        let (home, principal) = (&self.0.home, &self.0.principal);
-        let g = home.governance();
-        let id = g.grant_id(INGRESS);
-        let reaching = g.grants_reaching(*principal)?;
+    fn require_least_privilege(&self, g: &mut GovernanceTx<'_, P, false>) -> Result<(), Error> {
+        let principal = self.0.principal;
+        let id = self.0.home.governance().grant_id(INGRESS);
+        let reaching = g.grants_reaching(principal)?;
         let fits = |grant: &Grant| match grant.target() {
             GrantTarget::Branch(MAIN) => {
-                *grant == Grant::allow(id, *principal, inbox_rights(), GrantTarget::Branch(MAIN))
+                *grant == Grant::allow(id, principal, inbox_rights(), GrantTarget::Branch(MAIN))
             }
             GrantTarget::Branch(branch) => {
                 let rights = grant.rights();
                 inbox_rights().covers(rights)
-                    && *grant == Grant::allow(id, *principal, rights, GrantTarget::Branch(branch))
+                    && *grant == Grant::allow(id, principal, rights, GrantTarget::Branch(branch))
             }
             GrantTarget::Entity(_) | GrantTarget::Scope(_) => false,
         };
@@ -262,7 +264,7 @@ impl<P: WebhookProgram> WorthWebhookIngress<P> {
             .count();
         let least = on_main == 1
             && reaching.iter().all(fits)
-            && g.principal_status(*principal)? == PrincipalStatus::Active;
+            && g.principal_status(principal)? == PrincipalStatus::Active;
         match least {
             true => Ok(()),
             false => Err(Error::IngressOverPrivileged),

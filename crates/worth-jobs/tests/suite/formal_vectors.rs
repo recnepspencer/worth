@@ -64,7 +64,9 @@ fn an_install_splits_each_entry_as_the_lean_model_does() -> Test {
         })
         .collect();
     let installed = w.install_spec(plugin, manifest)?.installed;
-    let held = w.home.governance().grants_held_by(installed.principal())?;
+    let held = w
+        .home
+        .govern_read(|tx| tx.grants_held_by(installed.principal()))?;
     let mut table = Vec::new();
     for mask in 1..16u64 {
         let target = GrantTarget::Scope(ScopeKey::new(100 + mask));

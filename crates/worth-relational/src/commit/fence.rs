@@ -135,6 +135,7 @@ pub(crate) fn admit_prepared(
 ) -> Result<Option<(RootDelta, Option<Snapshot>)>, Error> {
     validate(&prepared.home_reads, &now.home_rows, false)?;
     prepared.catalog.hold(&now.branches)?;
+    prepared.grant_reads.hold(now)?;
     // A home-only delta (records, effects) still rests on every branch row
     // its action read: an effect enqueued for a row since rewritten, undone
     // or deleted must not publish.

@@ -71,39 +71,6 @@ impl<'h> Governance<'h> {
         Ok(self.core.rel.principal_status(principal)?)
     }
 
-    /// Every grant installed on `target`, in grant-id order, whether its
-    /// window is open, not yet open or lapsed: what [`Self::grant`]
-    /// installed and [`Self::revoke`] has not removed.
-    pub fn list_grants(&self, target: GrantTarget) -> Result<Vec<Grant>, Error> {
-        self.core.admit(FrontDoorOp::Governance)?;
-        Ok(self.core.rel.grants_on(target)?)
-    }
-
-    /// Every group `principal` belongs to through one or more memberships,
-    /// ascending; never `principal` itself, even on a membership cycle.
-    pub fn principal_groups(&self, principal: PrincipalId) -> Result<Vec<PrincipalId>, Error> {
-        self.core.admit(FrontDoorOp::Governance)?;
-        Ok(self.core.rel.principal_groups(principal)?)
-    }
-
-    /// Every grant `principal` itself holds on any target (entities,
-    /// scopes and each branch, a fork's inherited grants included), in
-    /// `(target, id)` order, whether its window is open or not: what
-    /// [`Self::list_grants`] lists for that subject.
-    pub fn grants_held_by(&self, principal: PrincipalId) -> Result<Vec<Grant>, Error> {
-        self.core.admit(FrontDoorOp::Governance)?;
-        Ok(self.core.rel.grants_held_by(principal)?)
-    }
-
-    /// Every grant held by `principal` or by one of its
-    /// [`Self::principal_groups`], read from one published root, in
-    /// `(target, id)` order: everything that may reach it, before any
-    /// standing, window or deny is decided.
-    pub fn grants_reaching(&self, principal: PrincipalId) -> Result<Vec<Grant>, Error> {
-        self.core.admit(FrontDoorOp::Governance)?;
-        Ok(self.core.rel.grants_reaching(principal)?)
-    }
-
     /// Whether grant `grant` on `target` stands at the home's clock for
     /// `purpose`: live, open to that purpose, held by an active subject,
     /// and granting some right behind a parent chain whose every ancestor
@@ -137,12 +104,6 @@ impl<'h> Governance<'h> {
         self.change(|tx| tx.link_principals(a, b))
     }
 
-    /// Audit all other identities linked to this author, transitively.
-    pub fn linked_principals(&self, principal: PrincipalId) -> Result<Vec<PrincipalId>, Error> {
-        self.core.admit(FrontDoorOp::Governance)?;
-        Ok(self.core.rel.linked_principals(principal)?)
-    }
-
     /// Requires `threshold` approvers from `group` for a `BranchGroups`
     /// quorum on `branch`, keeping every other group: one change, as
     /// [`GovernanceTx::add_approval_group`](crate::GovernanceTx::add_approval_group) makes it.
@@ -159,15 +120,6 @@ impl<'h> Governance<'h> {
     /// branch left with none leaves its group quorum unmet.
     pub fn remove_approval_group(&self, branch: BranchId, group: EntityId) -> Result<(), Error> {
         self.change(|tx| tx.set_approval_group(branch, group, None))
-    }
-
-    /// The current group thresholds in group order.
-    pub fn approval_groups(
-        &self,
-        branch: BranchId,
-    ) -> Result<Vec<(EntityId, std::num::NonZeroU8)>, Error> {
-        self.core.admit(FrontDoorOp::Governance)?;
-        Ok(self.core.rel.approval_groups(branch)?)
     }
 
     pub fn add_member(&self, member: PrincipalId, group: PrincipalId) -> Result<(), Error> {

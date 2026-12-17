@@ -32,14 +32,18 @@ pub(super) fn grants() -> [(GrantTarget, Rights); 2] {
 }
 
 pub(super) fn check_grants<P>(home: &Home<P>, owner: EntityId) {
-    for (target, rights) in grants() {
-        let installed = home.governance().list_grants(target).unwrap();
-        assert_eq!(installed.len(), 1);
-        assert_eq!(
-            installed[0],
-            Grant::allow(installed[0].id(), owner, rights, target)
-        );
-    }
+    home.govern_read(|tx| {
+        for (target, rights) in grants() {
+            let installed = tx.list_grants(target)?;
+            assert_eq!(installed.len(), 1);
+            assert_eq!(
+                installed[0],
+                Grant::allow(installed[0].id(), owner, rights, target)
+            );
+        }
+        Ok::<_, Error>(())
+    })
+    .unwrap();
 }
 
 fn edit(home: &Home<Drive>, owner: EntityId) -> Result<(), Error> {
@@ -168,8 +172,11 @@ fn no_repair(path: &Path, suspend: bool) {
     if suspend {
         governance.deactivate_principal(owner).unwrap();
     } else {
-        let id = governance.list_grants(scope).unwrap()[0].id();
-        governance.revoke(scope, id).unwrap();
+        home.govern(|tx| {
+            let id = tx.list_grants(scope)?[0].id();
+            tx.revoke(scope, id)
+        })
+        .unwrap();
     }
     let verify = |home: &Home<Drive>| {
         let gov = home.governance();
@@ -179,7 +186,10 @@ fn no_repair(path: &Path, suspend: bool) {
             PrincipalStatus::Active
         };
         assert_eq!(gov.find_principal(b"owner").unwrap(), (owner, standing));
-        assert_eq!(gov.list_grants(scope).unwrap().len(), usize::from(suspend));
+        assert_eq!(
+            home.govern_read(|tx| tx.list_grants(scope)).unwrap().len(),
+            usize::from(suspend)
+        );
         assert_eq!(edit(home, owner).unwrap_err().kind(), RefusalKind::Authz);
     };
     let disk = RamDisk::new();
@@ -330,7 +340,9 @@ fn reopen_before_checkpoint_allows_revoking_a_newly_co_disclosed_owner_grant() {
         let refusal = reopened.reconcile_branch(MAIN).unwrap_err();
         assert_eq!(refusal.spec().code, "REL_CO_DISCLOSED_GRANT");
 
-        let installed = reopened.governance().list_grants(note_target).unwrap();
+        let installed = reopened
+            .govern_read(|tx| tx.list_grants(note_target))
+            .unwrap();
         assert_eq!(installed.len(), 1);
         reopened
             .governance()

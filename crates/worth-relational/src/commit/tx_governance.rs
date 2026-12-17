@@ -1,23 +1,19 @@
-//! A transaction's governance of branches: each branch's approval group
-//! thresholds, edited one group at a time, and every protected branch with
-//! its rules. Each read goes through the tracked home draft, and each
-//! branch it relies on, or the whole catalog it lists, is checked again at
-//! the fence, so a change landing after the transaction began refuses it
-//! there and the caller decides again on what that change left: two
-//! stewards each adding a group both land, and a group added to a branch
-//! deleted meanwhile is refused, not left behind.
+//! Governance at the transaction's opening root. The fence checks home
+//! row ranges, grant index predicates and the branch catalog before a
+//! decision can publish. Approval edits also see their own pending writes.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::num::NonZeroU8;
 
-use worth_authz::BranchProtection;
-use worth_id::{BranchId, EntityId};
+use worth_authz::{Authorizer, BranchProtection, FactReader, Grant, GrantTarget};
+use worth_id::{BranchId, EntityId, Stamp};
 use worth_value::Value;
 
 use super::tx::Tx;
-use crate::constraints::{approval_groups_key, decode_approval_groups};
-use crate::rows::cell;
-use crate::Error;
+use super::DbRoot;
+use crate::constraints::{approval_groups_key, decode_approval_groups, grant_at, membership_key};
+use crate::rows::{cell, RowKey, NO_ITEM};
+use crate::{ConflictReason, Error};
 
 /// A branch whose enforced protection is not open, as one transaction
 /// reads it: its protection and its approval group thresholds.
@@ -29,7 +25,108 @@ pub struct ProtectedBranch {
     pub approval_groups: Vec<(EntityId, NonZeroU8)>,
 }
 
+/// The by-subject grant index spans global lanes and all branch
+/// partitions. A point read of each hit would miss new grants, including
+/// inherited ones on a new fork. Retain the predicate even for zero hits.
+#[derive(Default)]
+pub(super) struct GrantReads {
+    subjects: BTreeSet<EntityId>,
+    versions: BTreeMap<RowKey, Stamp>,
+}
+
+impl GrantReads {
+    pub(super) fn hold(&self, now: &DbRoot) -> Result<(), Error> {
+        if self.subjects.is_empty() {
+            return Ok(());
+        }
+        let home = &now.home_rows;
+        let mut count = 0;
+        let mut changed = false;
+        now.authority
+            .of(home)?
+            .visit_grants(home, &self.subjects, |key, row| {
+                count += 1;
+                changed |= self.versions.get(&key) != Some(&row.stamp());
+            })?;
+        if changed || count != self.versions.len() {
+            return Err(Error::Conflict(ConflictReason::ReadSetChanged));
+        }
+        Ok(())
+    }
+}
+
 impl Tx {
+    /// Installed grants on the target at the opening root, in id order.
+    pub fn list_grants(&mut self, target: GrantTarget) -> Result<Vec<Grant>, Error> {
+        self.with_facts(|facts| {
+            let mut grants = Vec::new();
+            facts.grants_on(target, &mut grants);
+            grants
+        })
+    }
+
+    /// All transitive groups, excluding the principal even on a cycle.
+    pub fn principal_groups(&mut self, principal: EntityId) -> Result<Vec<EntityId>, Error> {
+        let mut subjects = self.subjects_of(principal)?;
+        subjects.remove(&principal);
+        Ok(subjects.into_iter().collect())
+    }
+
+    /// Fence every outgoing membership range in the closure, including
+    /// its leaves: any new path must start with an edge from this set.
+    fn subjects_of(&mut self, principal: EntityId) -> Result<BTreeSet<EntityId>, Error> {
+        let closure = self.base.membership.of(&self.base.home_rows)?;
+        let mut subjects: BTreeSet<_> = closure.reachable_from(principal).collect();
+        subjects.insert(principal);
+        for &member in &subjects {
+            self.home
+                .note_range_read(&membership_key(member, NO_ITEM).items_range())?;
+        }
+        Ok(subjects)
+    }
+
+    /// All installed grants held directly, in (target, id) order.
+    pub fn grants_held_by(&mut self, principal: EntityId) -> Result<Vec<Grant>, Error> {
+        self.subject_grants(BTreeSet::from([principal]))
+    }
+
+    /// All installed grants held directly or by a transitive group.
+    pub fn grants_reaching(&mut self, principal: EntityId) -> Result<Vec<Grant>, Error> {
+        let subjects = self.subjects_of(principal)?;
+        self.subject_grants(subjects)
+    }
+
+    fn subject_grants(&mut self, subjects: BTreeSet<EntityId>) -> Result<Vec<Grant>, Error> {
+        let home = &self.base.home_rows;
+        let mut grants = Vec::new();
+        self.base
+            .authority
+            .of(home)?
+            .visit_grants(home, &subjects, |key, row| {
+                self.grant_reads.versions.insert(key, row.stamp());
+                grants.push(grant_at(key, row.cell()));
+            })?;
+        self.grant_reads.subjects.extend(subjects);
+        let mut grants = grants.into_iter().collect::<Result<Vec<_>, _>>()?;
+        grants.sort_by_key(|grant| (grant.target(), grant.id()));
+        Ok(grants)
+    }
+
+    /// Every other author in the principal's linked component, in id order.
+    pub fn linked_principals(&mut self, principal: EntityId) -> Result<Vec<EntityId>, Error> {
+        let policy = self.schema.policy().clone();
+        let links =
+            self.with_facts(|facts| Authorizer::new(facts, &policy).linked_principals(principal))??;
+        Ok(links.into_iter().collect())
+    }
+
+    /// The branch's enforced protection at the opening root.
+    pub fn protection(&mut self, branch: BranchId) -> Result<BranchProtection, Error> {
+        let sharing = self.catalog.rely_on(&self.base.branches, branch)?.sharing;
+        let recorded = self.with_facts(|facts| facts.protection(branch, sharing.protection()))?;
+        Ok(self.schema.enforced(recorded))
+    }
+
     /// `branch`'s approval group thresholds as this transaction leaves
     /// them, in group order; the read joins its read set, and the branch
     /// must still exist when it publishes.
@@ -79,9 +176,7 @@ impl Tx {
     pub fn protected_branches(&mut self) -> Result<Vec<ProtectedBranch>, Error> {
         let mut protected = Vec::new();
         for branch in self.catalog.list(&self.base.branches) {
-            let sharing = self.base.reference(branch)?.sharing;
-            let recorded = self.with_facts(|f| f.protection(branch, sharing.protection()))?;
-            let protection = self.schema.enforced(recorded);
+            let protection = self.protection(branch)?;
             if protection != BranchProtection::open() {
                 let approval_groups = self.approval_groups(branch)?;
                 protected.push(ProtectedBranch {

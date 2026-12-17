@@ -478,10 +478,24 @@ let session = home.session(ada)?;
 
 `governance.find_principal(b"ada")` returns the principal a key names and
 its `PrincipalStatus` (`Active`, `Suspended` or `Unknown`) without
-registering it, and `governance.list_grants(target)` lists the grants on a
-target. Unlike `register_principal`, a lookup never reactivates a
-deactivated principal. Governance belongs to the home's owner: a session
-has no way to list principals or grants.
+registering or reactivating it. Only the home's owner can enumerate grants.
+Use `home.govern_read` to inspect several facts on one snapshot, without a
+commit or WAL write. The closure runs once and has no write methods.
+
+```rust
+let (groups, grants) = home.govern_read(|g| {
+    Ok::<_, Error>((g.principal_groups(ada)?, g.grants_reaching(ada)?))
+})?;
+```
+
+Inside either `govern_read` or `govern`, `g.list_grants(target)` lists
+installed grants on a target. `g.grants_held_by(ada)` lists direct grants
+across all targets, including inherited branch grants. `grants_reaching`
+also includes grants held by transitive groups. These lists include expired
+grants and reflect the opening root, even after the attempt stages changes.
+For a write that depends on any of these answers, read and write inside
+the same `home.govern` closure. A change to a range it read, even an empty
+one, makes the commit retry the closure.
 
 **Placed principals.** In a program with a principal entity, a principal's
 standing (registered, active, suspended) stays a home row that never
@@ -762,7 +776,7 @@ const TEAMS: QuorumExpr = QuorumExpr::BranchGroups { distinct_signers: true, dis
 let one = NonZeroU8::MIN;
 governance.add_approval_group(MAIN, quality, one)?;   // no groups: unmet
 governance.add_approval_group(MAIN, structural, one)?;
-assert_eq!(governance.approval_groups(MAIN)?.len(), 2);
+assert_eq!(home.govern_read(|g| g.approval_groups(MAIN))?.len(), 2);
 governance.remove_approval_group(MAIN, structural)?;
 ```
 
@@ -796,7 +810,7 @@ the same author. Links are transitive and permanent. They only affect author
 separation, and no grants or standing move. Once linked, a vote by any
 linked identity on a subject that another linked identity authored returns
 `AuthorCannotApprove`. This holds for single-commit and multi-commit
-merges. `linked_principals(p)` lists the links for audit. Authorship that
+merges. `g.linked_principals(p)` lists the links for audit. Authorship that
 cannot be read fails closed with `AuthorsUnknown`.
 
 Pass the same handle throughout. Inspect it with `plan.subject()`,

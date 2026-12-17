@@ -8,7 +8,7 @@ use worth_relational::{DurabilityPolicy, ForkGrantCeiling, MAIN};
 use worth_store::RamDisk;
 
 use super::{change, grant_id, Archived};
-use crate::suite::fixture::{admit, home, principal, SCOPE};
+use crate::suite::fixture::{admit, home, listed, principal, SCOPE};
 
 /// A home whose one member may enter `MAIN`, and a fork of it under
 /// `ceiling`.
@@ -71,6 +71,6 @@ fn an_allow_narrowed_on_a_fork_that_inherited_none_keeps_what_is_left() {
     let narrowed = allow(&[Ability::Enter]);
     let child = withdrawn(&home, &narrowed);
     assert_eq!(rights_on(&child, who, fork), [true, false]);
-    let held = child.grants_on(GrantTarget::Branch(fork)).unwrap();
+    let held = listed(&child, GrantTarget::Branch(fork));
     assert_eq!(held, [narrowed]);
 }

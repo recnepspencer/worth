@@ -46,6 +46,7 @@ pub struct Tx {
     pub(crate) home: Draft,
     /// Branches its governance relied on, checked again at the fence.
     pub(crate) catalog: super::catalog_reads::CatalogReads,
+    pub(super) grant_reads: super::tx_governance::GrantReads,
     pub(crate) indexes: IndexSet,
     /// Earliest deadline relied upon by a lease acquisition or renewal, or
     /// required by [`Tx::require_before`].

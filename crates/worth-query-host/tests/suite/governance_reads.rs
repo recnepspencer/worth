@@ -63,17 +63,21 @@ fn the_grants_on_a_target_list_as_installed_and_revoked() {
         installed("viewer", viewer, VIEWER, scope),
     ];
     expected.sort_by_key(Grant::id);
-    assert_eq!(governance.list_grants(scope).unwrap(), expected);
-    let main = GrantTarget::Branch(MAIN);
-    let on_main = governance.list_grants(main).unwrap();
-    assert_eq!(on_main.len(), 2);
-    assert!(on_main.contains(&installed("viewer@main", viewer, VIEWER, main)));
-    let elsewhere = GrantTarget::Scope(EDITED_ELSEWHERE[0]);
-    assert!(governance.list_grants(elsewhere).unwrap().is_empty());
+    home.govern_read(|tx| {
+        assert_eq!(tx.list_grants(scope)?, expected);
+        let main = GrantTarget::Branch(MAIN);
+        let on_main = tx.list_grants(main)?;
+        assert_eq!(on_main.len(), 2);
+        assert!(on_main.contains(&installed("viewer@main", viewer, VIEWER, main)));
+        let elsewhere = GrantTarget::Scope(EDITED_ELSEWHERE[0]);
+        assert!(tx.list_grants(elsewhere)?.is_empty());
+        Ok::<_, worth_query_host::Error>(())
+    })
+    .unwrap();
     governance
         .revoke(scope, governance.grant_id(b"viewer"))
         .unwrap();
-    let left = governance.list_grants(scope).unwrap();
+    let left = home.govern_read(|tx| tx.list_grants(scope)).unwrap();
     assert_eq!(left, [installed("editor", editor, EDITOR, scope)]);
 }
 

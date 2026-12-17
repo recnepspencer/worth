@@ -46,6 +46,7 @@ pub struct Prepared {
     pub(crate) home_reads: ReadSet,
     /// What the action relied on of the branch catalog.
     pub(crate) catalog: super::catalog_reads::CatalogReads,
+    pub(super) grant_reads: super::tx_governance::GrantReads,
     /// For a gesture adoption: the gesture and the head it adopted.
     pub(crate) adopts: Option<(BranchId, CommitId)>,
     /// What settling derived outputs did.
@@ -257,6 +258,7 @@ pub(crate) fn seal(
         reads: tx.rows.reads().clone(),
         home_reads: tx.home.reads().clone(),
         catalog: tx.catalog,
+        grant_reads: tx.grant_reads,
         adopts: tx.advancing.adopts,
         derived: report,
         stages,

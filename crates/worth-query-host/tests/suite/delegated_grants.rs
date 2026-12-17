@@ -110,7 +110,7 @@ fn a_subset_delegated_from_a_held_delegable_grant_discloses_to_its_subject() {
     );
     teams.ada.governance().grant(&read).unwrap();
     assert!(reads(&teams.bob, teams.expense_a));
-    let listed = teams.home.governance().list_grants(a).unwrap();
+    let listed = teams.home.govern_read(|tx| tx.list_grants(a)).unwrap();
     assert!(listed.contains(&read), "the delegated grant is a home row");
 }
 
@@ -170,7 +170,7 @@ fn every_widening_of_the_parent_refuses_alike_and_lands_nothing() {
     let stolen = child(&teams.bob, "w9", (bob, &[Ability::Read]), (parent, a));
     refused_on(teams.bob.governance().grant(&stolen), &teams.bob, a);
     assert!(!reads(&teams.bob, teams.expense_a), "nothing landed");
-    let held = teams.home.governance().list_grants(a).unwrap();
+    let held = teams.home.govern_read(|tx| tx.list_grants(a)).unwrap();
     assert!(held.iter().all(|grant| grant.subject() != bob));
 }
 
@@ -255,6 +255,10 @@ fn a_fork_clamped_by_its_ceiling_delegates_only_what_the_clamp_left() {
         (on_main, on_draft),
     );
     teams.ada.governance().grant(&enter).unwrap();
-    assert!(governance.list_grants(on_draft).unwrap().contains(&enter));
+    assert!(teams
+        .home
+        .govern_read(|tx| tx.list_grants(on_draft))
+        .unwrap()
+        .contains(&enter));
     assert!(!teams.bob.can(Ability::Commit, on_draft).unwrap());
 }

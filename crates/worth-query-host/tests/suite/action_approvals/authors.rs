@@ -194,8 +194,13 @@ fn linking_a_local_author_rejudges_pending_votes_in_both_directions() {
     g.link_principals(other, old).unwrap();
     g.link_principals(other, linked).unwrap();
     g.deactivate_principal(other).unwrap();
-    assert!(g.linked_principals(old).unwrap().contains(&linked));
-    assert!(g.linked_principals(linked).unwrap().contains(&old));
+    r.home
+        .govern_read(|tx| {
+            assert!(tx.linked_principals(old)?.contains(&linked));
+            assert!(tx.linked_principals(linked)?.contains(&old));
+            Ok::<_, worth_query_host::Error>(())
+        })
+        .unwrap();
     assert_eq!(
         r.readiness().discarded[0].1,
         ApprovalDiscard::AuthorCannotApprove
@@ -206,8 +211,7 @@ fn linking_a_local_author_rejudges_pending_votes_in_both_directions() {
     drop(r);
     let reopened = super::open(&disk);
     assert!(reopened
-        .governance()
-        .linked_principals(old)
+        .govern_read(|tx| tx.linked_principals(old))
         .unwrap()
         .contains(&linked));
 }

@@ -74,7 +74,10 @@ fn two_stewards_adding_different_approval_groups_both_keep_theirs() {
     assert_eq!(attempts, 2, "ann's attempt ran again on bea's groups");
     let mut both = vec![(quality, ONE), (structural, ONE)];
     both.sort();
-    assert_eq!(home.governance().approval_groups(MAIN).unwrap(), both);
+    assert_eq!(
+        home.govern_read(|tx| tx.approval_groups(MAIN)).unwrap(),
+        both
+    );
 
     let two = NonZeroU8::new(2).unwrap();
     home.governance()
@@ -83,7 +86,7 @@ fn two_stewards_adding_different_approval_groups_both_keep_theirs() {
     home.governance()
         .remove_approval_group(MAIN, structural)
         .unwrap();
-    let left = home.governance().approval_groups(MAIN).unwrap();
+    let left = home.govern_read(|tx| tx.approval_groups(MAIN)).unwrap();
     assert_eq!(left, vec![(quality, two)], "one group changed, one dropped");
 }
 
@@ -111,9 +114,12 @@ fn a_steward_revoked_mid_attempt_is_refused_and_lands_nothing() {
     });
     assert_eq!(missing(refused), protect_refused(ann, MAIN));
     assert_eq!(attempts, 2, "the revocation ran the attempt again");
-    let governance = home.governance();
-    assert!(governance.approval_groups(MAIN).unwrap().is_empty());
-    assert!(!governance.linked_principals(old).unwrap().contains(&new));
+    home.govern_read(|tx| {
+        assert!(tx.approval_groups(MAIN)?.is_empty());
+        assert!(!tx.linked_principals(old)?.contains(&new));
+        Ok::<_, Error>(())
+    })
+    .unwrap();
 }
 
 #[test]
@@ -126,7 +132,10 @@ fn a_steward_without_the_right_is_refused_on_the_branch_it_names() {
         g.add_approval_group(MAIN, quality, ONE)
     });
     assert_eq!(missing(refused), protect_refused(reader, MAIN));
-    assert!(home.governance().approval_groups(MAIN).unwrap().is_empty());
+    assert!(home
+        .govern_read(|tx| tx.approval_groups(MAIN))
+        .unwrap()
+        .is_empty());
     let unknown = worth_query_host::BranchId::new(9_999);
     let absent = home.govern(|g| g.require_branch_right(reader, unknown, Ability::Protect));
     assert!(absent.is_err(), "a branch that does not exist refuses");

@@ -112,7 +112,10 @@ fn a_right_expiring_mid_attempt_reruns_it_which_refuses_and_lands_nothing() {
     assert_eq!(missing(refused), protect_refused(ann, MAIN));
     assert_eq!(attempts, 2, "the expiry ran the attempt again");
     nothing_landed(feed);
-    let governance = home.governance();
-    assert!(governance.approval_groups(MAIN).unwrap().is_empty());
-    assert!(!governance.linked_principals(old).unwrap().contains(&new));
+    home.govern_read(|tx| {
+        assert!(tx.approval_groups(MAIN)?.is_empty());
+        assert!(!tx.linked_principals(old)?.contains(&new));
+        Ok::<_, Error>(())
+    })
+    .unwrap();
 }

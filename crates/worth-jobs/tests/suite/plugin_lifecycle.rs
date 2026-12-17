@@ -146,9 +146,10 @@ fn an_install_provisions_once_and_a_conflicting_manifest_is_refused() -> Test {
     let erp = w.install("erp", ERP, 0x4552_5001)?;
     let principal = erp.installed.principal();
     assert_eq!(erp.installed.state(), PluginState::Active);
-    let g = w.home.governance();
-    assert_eq!(g.principal_status(principal)?, PrincipalStatus::Active);
-    let held = g.grants_held_by(principal)?;
+    let held = w.home.govern_read(|tx| {
+        assert_eq!(tx.principal_status(principal)?, PrincipalStatus::Active);
+        tx.grants_held_by(principal)
+    })?;
     assert_eq!(held.len(), 3);
     assert!(held.iter().all(|grant| !grant.is_delegable()));
     // What it only reads it reads for its purpose; no purpose binds a write.
@@ -164,7 +165,10 @@ fn an_install_provisions_once_and_a_conflicting_manifest_is_refused() -> Test {
     let manifest = PluginManifest::verify_pq(&erp.signed, w.publisher.verifying_key())?;
     let again = PluginHost::install(&w.home, &w.idp, manifest)?;
     assert_eq!(again.principal(), principal);
-    assert_eq!(g.grants_held_by(principal)?.len(), 3);
+    assert_eq!(
+        w.home.govern_read(|tx| tx.grants_held_by(principal))?.len(),
+        3
+    );
     // Another manifest under the same id never replaces it.
     let other = PluginManifest::new(spec("erp", &key("other")?, ERP, 0x4552_5001))?;
     let conflict = PluginHost::install(&w.home, &w.idp, other);
@@ -172,7 +176,10 @@ fn an_install_provisions_once_and_a_conflicting_manifest_is_refused() -> Test {
         matches!(conflict, Err(Error::PluginConflict)),
         "{conflict:?}"
     );
-    assert_eq!(g.grants_held_by(principal)?.len(), 3);
+    assert_eq!(
+        w.home.govern_read(|tx| tx.grants_held_by(principal))?.len(),
+        3
+    );
     Ok(())
 }
 
@@ -223,10 +230,12 @@ fn one_suspension_severs_every_plane_of_one_plugin_and_spares_its_sibling() -> T
     let mount = w.erp(&erp)?;
     PluginHost::suspend(&w.home, &w.idp, erp.installed.plugin_id())?;
     // Governance: principal deactivated, grants gone, record suspended.
-    let g = w.home.governance();
     let principal = erp.installed.principal();
-    assert_ne!(g.principal_status(principal)?, PrincipalStatus::Active);
-    assert!(g.grants_held_by(principal)?.is_empty());
+    w.home.govern_read(|tx| {
+        assert_ne!(tx.principal_status(principal)?, PrincipalStatus::Active);
+        assert!(tx.grants_held_by(principal)?.is_empty());
+        Ok::<_, Error>(())
+    })?;
     let record = PluginHost::record(&w.home, erp.installed.plugin_id())?.ok_or("a record")?;
     assert_eq!(record.state(), PluginState::Suspended);
     // Identity: no token is issued to it any more.

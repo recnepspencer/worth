@@ -37,13 +37,15 @@ fn a_suspension_cut_off_between_the_homes_converges_when_called_again() -> Test 
         cut += 1;
         // The home's plane was severed before the identity home's.
         let principal = erp.installed.principal();
-        let g = w.home.governance();
-        assert_ne!(
-            g.principal_status(principal)?,
-            PrincipalStatus::Active,
-            "sync {k}"
-        );
-        assert!(g.grants_held_by(principal)?.is_empty(), "sync {k}");
+        w.home.govern_read(|tx| {
+            assert_ne!(
+                tx.principal_status(principal)?,
+                PrincipalStatus::Active,
+                "sync {k}"
+            );
+            assert!(tx.grants_held_by(principal)?.is_empty(), "sync {k}");
+            Ok::<_, Error>(())
+        })?;
         w.reopen_idp(w.clock.clone())?;
         PluginHost::suspend(&w.home, &w.idp, &id)?;
         let record = PluginHost::record(&w.home, &id)?.ok_or("a record")?;
@@ -87,15 +89,15 @@ fn an_install_cut_off_between_the_homes_activates_once_when_called_again() -> Te
         assert_eq!(claimed.state(), PluginState::Installing, "sync {k}");
         assert!(w
             .home
-            .governance()
-            .grants_held_by(claimed.principal())?
+            .govern_read(|tx| tx.grants_held_by(claimed.principal()))?
             .is_empty());
         w.reopen_idp(w.clock.clone())?;
         let installed = PluginHost::install(&w.home, &w.idp, manifest()?)?;
         assert_eq!(installed.state(), PluginState::Active, "sync {k}");
-        let g = w.home.governance();
         assert_eq!(
-            g.grants_held_by(installed.principal())?.len(),
+            w.home
+                .govern_read(|tx| tx.grants_held_by(installed.principal()))?
+                .len(),
             3,
             "sync {k}"
         );

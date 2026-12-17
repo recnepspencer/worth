@@ -314,7 +314,7 @@ fn a_crash_anywhere_in_a_staged_admission_leaves_one_intake_and_one_payment() ->
             .map_err(|e| format!("crash at sync {k}: {e}"))?;
         assert_eq!(d.open()?, [intake], "crash at sync {k}");
         assert_eq!(d.payments_on(intake)?, [(1, 1)], "crash at sync {k}");
-        let reaching = d.w.home.governance().grants_reaching(d.importer)?;
+        let reaching = d.w.home.govern_read(|tx| tx.grants_reaching(d.importer))?;
         let on = |g: &&Grant| g.target() == GrantTarget::Branch(intake);
         let commits = reaching
             .iter()
