@@ -147,7 +147,7 @@ impl DerivedState {
                     }
                     if at >= stage {
                         self.footprints
-                            .require_edge(schema, stage, at, item.1, root)?;
+                            .require_edge(schema, (stage, at), item.1, root)?;
                     }
                 }
                 Ok(())

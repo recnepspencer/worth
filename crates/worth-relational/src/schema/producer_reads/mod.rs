@@ -133,7 +133,8 @@ pub struct DerivedReads<'r, 'g> {
     probe: Option<&'r mut Probe<'r>>,
     emitted: Emissions,
     emission_failed: bool,
-    forward_read: bool,
+    /// A refusal the callback cannot catch: the output refuses with it.
+    standing: Option<&'static str>,
     pending: Option<Pending>,
     deferred: &'r dyn Fn(RowKey) -> Option<worth_store::Error>,
     fault: Option<Arc<worth_store::Error>>,
@@ -160,7 +161,7 @@ impl<'r, 'g> DerivedReads<'r, 'g> {
             probe: None,
             emitted: Emissions::default(),
             emission_failed: false,
-            forward_read: false,
+            standing: None,
             pending: None,
             deferred,
             fault: None,

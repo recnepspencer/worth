@@ -53,6 +53,11 @@ pub(super) fn slot_key(
 }
 
 impl Pending {
+    /// Each writer whose names have yet to settle.
+    pub(in crate::commit) fn unnamed(&self) -> impl Iterator<Item = SchemaAspectId> + '_ {
+        self.pools.keys().map(|(writer, _)| *writer)
+    }
+
     /// Gives `child` the slot `local` of `writer`; its name is yet to settle.
     pub(super) fn hold(
         &mut self,

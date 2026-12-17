@@ -14,6 +14,8 @@ use worth_signal::NodeId;
 
 mod dag;
 pub(crate) use dag::{Dag, FootprintIndex, FootprintWire, Item, Projections};
+mod hold;
+pub(crate) use hold::StageKey;
 mod proposal;
 pub(crate) use proposal::Proposal;
 
@@ -68,6 +70,17 @@ pub(crate) enum Stage {
     Withheld,
 }
 
+impl Stage {
+    /// Whether no producer could run.
+    pub(crate) fn idle(&self) -> bool {
+        match self {
+            Stage::Withheld => true,
+            Stage::Settled(nodes) | Stage::Dag(nodes) => nodes.is_empty(),
+            Stage::Ranked(window) => window.is_empty(),
+        }
+    }
+}
+
 impl DerivedState {
     fn buckets<'a>(&self, schema: &'a Schema, rows: &RowSpace) -> Result<Buckets<'a>, Error> {
         let mut buckets = BTreeMap::<_, Vec<_>>::new();
@@ -76,6 +89,9 @@ impl DerivedState {
                 .target_of(node)
                 .ok_or(Error::Corrupt("missing producer target"))?;
             let decl = schema.numbered(target.0)?;
+            if self.holds_blocked(decl) {
+                continue;
+            }
             let order = match decl.order {
                 Order::Ranked { stage, .. } => (1, rank_of(schema, rows, target.1)?, stage),
                 Order::Index(_) => (0, 0, 0),
@@ -271,7 +287,7 @@ impl DerivedState {
             let blocked = cycle.is_some();
             let mut nodes = Vec::new();
             for (node, entity, decl) in bucket {
-                if tier == 4 && decl.indexed > 1 && blocked {
+                if tier == 4 && (decl.indexed > 1 && blocked || !blocked && self.holds(decl)) {
                     continue;
                 }
                 nodes.push(node);

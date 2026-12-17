@@ -50,11 +50,27 @@ pub enum ResolvedName<T> {
 }
 
 /// What resolution reads: lineage records, and whether the reader may see
-/// a holder.
+/// a holder. A source may answer only the records its reader may see,
+/// reading every other as one never born; it then answers what a
+/// successor a visible record lists is, when it answers no record of it.
 pub(crate) trait LineageSource {
     type Fault;
     fn record(&mut self, name: PersistentNameId) -> Result<Option<Record>, Self::Fault>;
     fn visible(&mut self, holder: &Record) -> Result<bool, Self::Fault>;
+
+    fn hidden(&mut self, _successor: PersistentNameId) -> Result<Hidden, Self::Fault> {
+        Ok(Hidden::Gone)
+    }
+}
+
+/// A successor of a visible record whose own record the source withholds.
+pub(crate) enum Hidden {
+    /// No such name.
+    Gone,
+    /// Live, and withheld from the reader.
+    Live,
+    /// Retired: resolution goes on through its successors.
+    Retired(Vec<PersistentNameId>),
 }
 
 /// One live candidate: its name and holder.
@@ -122,6 +138,11 @@ fn descendants<S: LineageSource>(
             continue;
         }
         let Some(found) = source.record(next)? else {
+            match source.hidden(next)? {
+                Hidden::Gone => {}
+                Hidden::Live => withheld = true,
+                Hidden::Retired(successors) => frontier.extend(successors),
+            }
             continue;
         };
         if !found.state.is_live() {

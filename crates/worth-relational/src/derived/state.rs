@@ -55,6 +55,8 @@ pub struct DerivedState {
     pub(super) deferred: Arc<BTreeMap<Target, Deferred>>,
     pub(super) subset: Option<Box<super::subset::Subset>>,
     pub(crate) changed_targets: std::collections::BTreeSet<Target>,
+    /// The last stage that may run while an earlier stage's names settle.
+    pub(super) held: Option<super::wave::StageKey>,
 }
 
 impl DerivedState {
@@ -77,6 +79,7 @@ impl DerivedState {
             deferred: Arc::default(),
             subset: None,
             changed_targets: Default::default(),
+            held: None,
         })
     }
 
@@ -84,7 +87,7 @@ impl DerivedState {
     /// rows hold: nothing evaluates until the next settlement, which then
     /// evaluates them all. The reconstructive lane, taken when no settled
     /// state of the head survives.
-    pub(super) fn rebuilt(schema: &Schema, rows: &RowSpace) -> Result<Self, Error> {
+    pub(crate) fn rebuilt(schema: &Schema, rows: &RowSpace) -> Result<Self, Error> {
         let mut state = Self::fresh(rows)?;
         for target in targets_of(schema, rows)? {
             state.declare(schema, rows, target)?;

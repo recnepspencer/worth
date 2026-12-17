@@ -997,10 +997,16 @@ include their endpoints. `Footprint::Keys(vec![key])` groups operations
 using a shared discrete key. These are separate coordinate spaces.
 Use `Footprint::All` when an operation can touch any earlier item.
 For a nonlocal dependency, return
-`extent.referencing([source.id()])` from the projection. References name
-earlier authored roots in the same disclosure partition. For example,
-a projection over an optional reference can return
-`Footprint::Keys(vec![]).referencing(parent.map(|r| r.id()))`.
+`extent.referencing([source.id()])` from the projection. A reference
+names an earlier authored root, or an emitted row such as a named stud.
+An emitted row schedules the reader on whichever earlier root in the
+reader's own disclosure partition publishes it now. When the publisher
+moves to another member, the edge moves with it, and it survives
+adoption, merge and reopen. A row that is missing, foreign, unranked,
+or published at or after the reader's rank resolves to no publisher.
+The reader then waits behind every earlier root, any of which may
+claim it. For example, a projection over an optional reference can
+return `Footprint::Keys(vec![]).referencing(parent.map(|r| r.id()))`.
 
 The closure receives the current field value. WORTH automatically takes
 the union of old and new postings for an edit, including when a box

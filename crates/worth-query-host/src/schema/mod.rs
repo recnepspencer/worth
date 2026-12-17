@@ -8,6 +8,8 @@ mod entity;
 mod formula;
 mod ids;
 mod index;
+mod naming;
+pub(crate) use naming::lower_scheme;
 mod policy;
 mod predicate;
 pub(crate) use predicate::Predicate;
@@ -24,7 +26,7 @@ use worth_query_decl::{
     NamedKind, NamingSchemeDecl, ProgramDecl, ProgramParts, QueryDecl,
     RelationDecl as DeclRelation, RowScope, WorthEntity, WorthNamingScheme,
 };
-use worth_relational::{AspectDecl, DerivedDecl, NamingScheme, RelationDecl, Schema};
+use worth_relational::{AspectDecl, DerivedDecl, RelationDecl, Schema};
 
 pub(crate) use cells::{AspectWrite, RowState};
 pub(crate) use class::ClassSide;
@@ -62,7 +64,7 @@ pub(crate) struct Lowered {
     homes: BTreeMap<&'static str, HomeLayout>,
     relations: BTreeMap<&'static str, u32>,
     indexes: BTreeMap<&'static str, LoweredIndex>,
-    schemes: BTreeMap<&'static str, (u32, NamingSchemeDecl)>,
+    schemes: Schemes,
     produced: BTreeMap<&'static str, (TableId, SchemaAspectId)>,
 }
 
@@ -295,45 +297,26 @@ impl Lowered {
     where
         S::Target: WorthEntity,
     {
-        let name = S::SCHEME.name();
-        if !self
-            .schemes
-            .get(name)
-            .is_some_and(|(_, decl)| *decl == S::SCHEME)
-        {
-            return Err(Error::Undeclared { name });
-        }
-        self.scheme::<S::Target>(name)
+        admit_scheme::<S>(&self.schemes)
     }
 }
 
-fn lower_scheme(program: &ProgramDecl, scheme: &NamingSchemeDecl) -> Result<NamingScheme, Error> {
-    let name = scheme.name();
-    if scheme.split_rules().is_empty() {
-        return Ok(NamingScheme::new(worth_id::name_id("scheme", name)));
-    }
-    let NamedKind::Entity(target) = scheme.kind() else {
-        return Err(Error::unsupported(
-            name,
-            "only entity naming schemes are lowered",
-        ));
-    };
-    let entity = program
-        .entity(target)
-        .ok_or(Error::Undeclared { name: target })?;
-    let rules = scheme
-        .split_rules()
-        .iter()
-        .map(|r| (r.role(), r.discriminator()))
-        .collect();
-    Ok(NamingScheme::entity(
-        program.name(),
-        name,
-        scheme.version(),
-        scheme.role_namespace(),
-        entity.table(),
-        rules,
-    ))
+/// Each declared naming scheme's lowered id and declaration, by name.
+pub(crate) type Schemes = BTreeMap<&'static str, (u32, NamingSchemeDecl)>;
+
+/// The lowered id of `S`: a scheme the program declares exactly as `S`
+/// states it, naming `S::Target`. Every typed use of a scheme admits it
+/// here, so no witness names a scheme for an entity it does not name.
+pub(crate) fn admit_scheme<S: WorthNamingScheme>(schemes: &Schemes) -> Result<u32, Error>
+where
+    S::Target: WorthEntity,
+{
+    let name = S::SCHEME.name();
+    let target = NamedKind::Entity(<S::Target as WorthEntity>::ENTITY.name());
+    (schemes.get(name))
+        .filter(|(_, decl)| *decl == S::SCHEME && decl.kind() == target)
+        .map(|(id, _)| *id)
+        .ok_or(Error::Undeclared { name })
 }
 
 fn lower_relation(

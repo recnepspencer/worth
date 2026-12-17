@@ -1,0 +1,244 @@
+//! A reader may name a stud of another frame. That frame's partition never
+//! publishes to the reader, so whether the stud stands there changes neither
+//! the reader's schedule nor what a reviewer denied that frame sees. A
+//! tracer asking that stud's name learns it holds none, and nothing of the
+//! stud's own edges, so no move of the stud wakes it. A merge reviewed by
+//! someone denied a frame settles the stages they see as if that frame's
+//! layout had not changed.
+use super::super::fixture::VIEWER;
+use super::*;
+use worth_query_host::{Grant, GrantTarget, Resolutions, Rights, MAIN};
+
+/// What the owner, denied the hidden frame, sees of a merge that edits the
+/// visible frame's publisher and reader. The hidden frame's stud stands only
+/// if `standing`.
+fn review(standing: bool) -> String {
+    let w = setup(&RamDisk::new(), &["a:1=a", ""]);
+    let who = w.s.principal();
+    let ((hidden, other), _) =
+        w.s.act::<Build, _>(Run::Fresh, who, None, |d| {
+            let frame = d.insert(Frame { revision: 0 })?;
+            Ok((frame, d.insert(member(frame, 0, "f:3=f"))?))
+        })
+        .and_then(Acted::executed)
+        .unwrap();
+    let foreign = w.stud("f");
+    let (reader, first) = (w.members[1], w.members[0]);
+    w.s.act::<Build, _>(Run::Fresh, who, None, |d| {
+        d.set(reader, Member::HOST, Some(foreign))?;
+        d.set(reader, Member::AFTER, Some(first))
+    })
+    .and_then(Acted::executed)
+    .unwrap();
+    if !standing {
+        w.s.act::<Build, _>(Run::Fresh, who, None, |d| {
+            d.set(other, Member::PLAN, text(""))
+        })
+        .and_then(Acted::executed)
+        .unwrap();
+    }
+    let branches = w.s.branches();
+    let source = branches.create("proposals").unwrap();
+    branches.switch(source).unwrap();
+    // Lawful one at a time, the two edits arrive together on main.
+    w.edit(&[(0, Edit::Plan("a:2=a"))]).unwrap();
+    w.edit(&[(1, Edit::Bias(5))]).unwrap();
+    branches.switch(MAIN).unwrap();
+    let gov = w.home.governance();
+    let deny = Grant::deny(
+        gov.grant_id(b"hidden frame"),
+        who,
+        Rights::of(VIEWER),
+        GrantTarget::Entity(hidden.id()),
+    );
+    gov.grant(&deny).unwrap();
+    let shown = branches.preview_merge(source, &Resolutions::new());
+    let shown = shown.unwrap();
+    format!("{:?} {:?}", shown.conflicts(), shown.landed_values())
+}
+
+#[test]
+fn a_foreign_stud_standing_or_not_never_reaches_a_reader_or_its_reviewer() {
+    assert_eq!(review(true), review(false));
+}
+
+#[test]
+fn a_reader_naming_a_foreign_stud_still_waits_for_its_own_frame() {
+    for standing in [true, false] {
+        let w = setup(&RamDisk::new(), &["a:1=a", ""]);
+        let who = w.s.principal();
+        let (other, _) =
+            w.s.act::<Build, _>(Run::Fresh, who, None, |d| {
+                let frame = d.insert(Frame { revision: 0 })?;
+                d.insert(member(frame, 0, "f:3=f"))
+            })
+            .and_then(Acted::executed)
+            .unwrap();
+        let foreign = w.stud("f");
+        w.edit(&[(1, Edit::Host(Some(foreign)))]).unwrap();
+        if !standing {
+            w.s.act::<Build, _>(Run::Fresh, who, None, |d| {
+                d.set(other, Member::PLAN, text(""))
+            })
+            .and_then(Acted::executed)
+            .unwrap();
+        }
+        // The other frame's stud is never read from this frame.
+        assert_eq!(w.output(1), 0);
+        let receipt = w.edit(&[(0, Edit::Plan("a:2=a")), (1, Edit::Bias(5))]);
+        assert_eq!(receipt.unwrap().derived().dag_waves, 2);
+        assert_eq!(w.output(1), 5);
+    }
+}
+
+/// What the other frame's writer, denied this frame, is told of each
+/// commit that retracts and restores its own stud, while this frame's
+/// blind reader names that stud or none.
+fn told(named: bool) -> Vec<String> {
+    let w = setup(&RamDisk::new(), &["", ""]);
+    let who = w.s.principal();
+    let (other, _) =
+        w.s.act::<Build, _>(Run::Fresh, who, None, |d| {
+            let frame = d.insert(Frame { revision: 0 })?;
+            d.insert(member(frame, 0, "f:3=f"))
+        })
+        .and_then(Acted::executed)
+        .unwrap();
+    let foreign = w.stud("f");
+    w.edit(&[(1, Edit::Blind(true))]).unwrap();
+    if named {
+        w.edit(&[(1, Edit::Host(Some(foreign)))]).unwrap();
+    }
+    let gov = w.home.governance();
+    let deny = Grant::deny(
+        gov.grant_id(b"reader frame"),
+        who,
+        Rights::of(VIEWER),
+        GrantTarget::Entity(w.frame.id()),
+    );
+    gov.grant(&deny).unwrap();
+    ["", "f:3=f", "f:4=f"]
+        .into_iter()
+        .map(|plan| {
+            let (_, receipt) =
+                w.s.act::<Build, _>(Run::Fresh, who, None, |d| {
+                    d.set(other, Member::PLAN, text(plan))
+                })
+                .and_then(Acted::executed)
+                .unwrap();
+            let derived = receipt.derived();
+            let shown = (derived.footprint_updates, derived.dag_waves);
+            format!("{shown:?} {}", derived.dag_nodes_executed)
+        })
+        .collect()
+}
+
+#[test]
+fn a_foreign_writer_learns_nothing_of_a_reader_naming_its_stud() {
+    assert_eq!(told(true), told(false));
+}
+
+/// [`told`], where the blind reader's tracer asks its host's name.
+fn told_by_name(named: bool) -> Vec<String> {
+    let home = builder(&RamDisk::new()).produce_rows::<Layout, Member>(layout);
+    let home = home.produce::<Trace, Member>(|r, id| match r.field(id, Member::HOST)? {
+        Some(host) => Ok(u64::from(r.name_of(host.id())?.is_some())),
+        None => Ok(2),
+    });
+    let w = setup_in(home.open().unwrap().0, &["", ""]);
+    let who = w.s.principal();
+    let (other, _) =
+        w.s.act::<Build, _>(Run::Fresh, who, None, |d| {
+            let frame = d.insert(Frame { revision: 0 })?;
+            d.insert(member(frame, 0, "f:3=f"))
+        })
+        .and_then(Acted::executed)
+        .unwrap();
+    let foreign = w.stud("f");
+    w.edit(&[(1, Edit::Blind(true))]).unwrap();
+    if named {
+        w.edit(&[(1, Edit::Host(Some(foreign)))]).unwrap();
+        let pin = w.s.pin().unwrap();
+        assert_eq!(pin.produced::<Trace, _>(w.members[1]).unwrap(), Some(0));
+    }
+    let gov = w.home.governance();
+    let deny = Grant::deny(
+        gov.grant_id(b"reader frame"),
+        who,
+        Rights::of(VIEWER),
+        GrantTarget::Entity(w.frame.id()),
+    );
+    gov.grant(&deny).unwrap();
+    ["", "f:3=f", "f:4=f"]
+        .into_iter()
+        .map(|plan| {
+            let (_, receipt) =
+                w.s.act::<Build, _>(Run::Fresh, who, None, |d| {
+                    d.set(other, Member::PLAN, text(plan))
+                })
+                .and_then(Acted::executed)
+                .unwrap();
+            let d = receipt.derived();
+            let work = (d.evaluated, d.cut_off, d.verified, d.phases);
+            let waves = (d.footprint_updates, d.dag_waves, d.dag_nodes_executed);
+            format!("{work:?} {waves:?}")
+        })
+        .collect()
+}
+
+#[test]
+fn a_foreign_writer_learns_nothing_of_a_tracer_asking_its_studs_name() {
+    assert_eq!(told_by_name(true), told_by_name(false));
+}
+
+/// What the owner, denied a second frame, sees of a merge that moves the
+/// visible member's bias, which its tracer reads a stage after the
+/// layouts; the merge also changes the hidden frame's layout if
+/// `hidden_edit`.
+fn previewed(hidden_edit: bool) -> String {
+    let home = builder(&RamDisk::new()).produce_rows::<Layout, Member>(layout);
+    let home = home.produce::<Trace, Member>(|r, id| r.field(id, Member::BIAS));
+    let w = setup_in(home.open().unwrap().0, &["a:1=a"]);
+    let who = w.s.principal();
+    let ((hidden, other), _) =
+        w.s.act::<Build, _>(Run::Fresh, who, None, |d| {
+            let frame = d.insert(Frame { revision: 0 })?;
+            Ok((frame, d.insert(member(frame, 0, "h:2=h"))?))
+        })
+        .and_then(Acted::executed)
+        .unwrap();
+    let branches = w.s.branches();
+    let source = branches.create("proposals").unwrap();
+    branches.switch(source).unwrap();
+    if hidden_edit {
+        w.s.act::<Build, _>(Run::Fresh, who, None, |d| {
+            d.set(other, Member::PLAN, text("h:3=h"))
+        })
+        .and_then(Acted::executed)
+        .unwrap();
+    }
+    w.edit(&[(0, Edit::Bias(5))]).unwrap();
+    branches.switch(MAIN).unwrap();
+    // Main moves on too, so the merge settles what it lands.
+    (w.s.act::<Build, _>(Run::Fresh, who, None, |d| d.insert(Frame { revision: 1 })))
+        .and_then(Acted::executed)
+        .unwrap();
+    let gov = w.home.governance();
+    let deny = Grant::deny(
+        gov.grant_id(b"hidden frame"),
+        who,
+        Rights::of(VIEWER),
+        GrantTarget::Entity(hidden.id()),
+    );
+    gov.grant(&deny).unwrap();
+    let shown = branches.preview_merge(source, &Resolutions::new());
+    let shown = shown.unwrap();
+    format!("{:?} {:?}", shown.conflicts(), shown.landed_values())
+}
+
+#[test]
+fn a_reviewer_denied_a_frame_sees_the_same_merge_whether_its_layout_changed() {
+    let shown = previewed(false);
+    assert!(shown.contains("5"), "{shown}");
+    assert_eq!(previewed(true), shown);
+}

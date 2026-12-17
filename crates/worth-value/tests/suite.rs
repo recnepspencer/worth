@@ -13,6 +13,7 @@ mod suite {
     mod column_law;
     mod decode_budget;
     mod footprint;
+    mod footprint_resolution;
     mod hybrid_key_wrap;
     mod ordered_keys;
     mod refusals;

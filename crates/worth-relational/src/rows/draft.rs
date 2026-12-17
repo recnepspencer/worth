@@ -83,7 +83,7 @@ impl ReadSet {
 pub struct Draft {
     candidate: Arc<RowCandidate>,
     reads: ReadSet,
-    originals: Option<BTreeMap<RowKey, Option<StoredCell>>>,
+    pub(super) originals: Option<BTreeMap<RowKey, Option<StoredCell>>>,
 }
 
 impl Draft {

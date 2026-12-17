@@ -6,6 +6,7 @@ mod dag;
 mod materialize;
 mod ranked;
 mod reads;
+mod wakes;
 use crate::constraints::Observation;
 use crate::schema::Schema;
 use materialize::materialize;
@@ -38,6 +39,7 @@ pub(super) struct Settlement {
 /// the action wrote nothing or the cold head proves its outputs still hold.
 /// Nothing is stored: a long output field is its reference until sealing.
 pub(super) fn settle_derived(tx: &mut Tx, work: &Work) -> Result<Option<Settlement>, Error> {
+    tx.refresh_written_gates()?;
     let schema = tx.schema.clone();
     if schema.derived().is_empty() {
         return Ok(None);
@@ -52,6 +54,7 @@ pub(super) fn settle_derived(tx: &mut Tx, work: &Work) -> Result<Option<Settleme
         tx.detach_unplaced()?;
         return Ok(None);
     }
+    let changes = tx.verify_gates(changes)?;
     let base = tx.rows.base().clone();
     let clock = tx.commit_clock()?;
     let authored = phase_rows(&base, &changes, clock)?;
@@ -96,8 +99,7 @@ pub(super) fn settle_derived(tx: &mut Tx, work: &Work) -> Result<Option<Settleme
             prepare_children(tx, &s.materialized.0, &mut names)
         })?;
     }
-    // Swept references and settled names can each wake every level again.
-    let mut remaining = levels.saturating_mul(levels.saturating_add(2));
+    let mut wakes = wakes::Wakes::new(levels);
     let mut first_blocked = false;
     let mut cache = ranked::Cache::default();
     let mut prefix = dag::Prefix::default();
@@ -110,22 +112,35 @@ pub(super) fn settle_derived(tx: &mut Tx, work: &Work) -> Result<Option<Settleme
             clock,
         };
         let before = cache.before(&stages);
+        let mut woke = false;
         if let Some(roots) = &stages.indexes {
-            use crate::derived::wave::{Dispatch, Stage};
+            use crate::derived::wave::{Dispatch, Stage, Visible};
             let sees = |root| crate::constraints::preview_sees(previewer.as_ref(), root);
+            let preview: Option<&Visible<'_>> = previewer.is_some().then_some(&sees);
+            let unnamed = publication.names.unnamed();
+            let rows = &stages.materialized.1;
+            let held = (stages.state).hold_after(&schema, unnamed, (rows, preview))?;
             let stage = stages.state.settle_stage(
                 &schema,
                 (&stages.materialized.1, roots),
                 work,
                 publication.report,
                 (std::mem::take(&mut first_blocked), stages.causes.as_ref()),
-                if previewer.is_some() {
-                    Dispatch::Preview(&sees)
-                } else {
-                    Dispatch::Commit
-                },
+                preview.map_or(Dispatch::Commit, Dispatch::Preview),
             )?;
             match stage {
+                _ if held && stage.idle() => {
+                    // The emitting stage is done: settle its names before
+                    // any later stage reads them.
+                    cache = ranked::Cache::default();
+                    wakes.before(&stages.state, names.unnamed().next().is_some());
+                    stages.advance(tx, |tx, _| {
+                        names.sweep(tx)?;
+                        tx.detach_unplaced()
+                    })?;
+                    stages.advance(tx, |tx, _| names.settle(tx))?;
+                    woke = true;
+                }
                 Stage::Withheld => {}
                 Stage::Settled(nodes) => {
                     let advanced = publication.publish(&mut stages, nodes, Vec::new())?;
@@ -161,6 +176,7 @@ pub(super) fn settle_derived(tx: &mut Tx, work: &Work) -> Result<Option<Settleme
         }
         if !stages.pending(tx)? {
             cache = ranked::Cache::default();
+            wakes.before(&stages.state, names.unnamed().next().is_some());
             stages.advance(tx, |tx, _| {
                 names.sweep(tx)?;
                 tx.detach_unplaced()
@@ -171,13 +187,14 @@ pub(super) fn settle_derived(tx: &mut Tx, work: &Work) -> Result<Option<Settleme
             if !stages.pending(tx)? {
                 break;
             }
+            woke = true;
         }
-        if stages.indexes.is_none() {
-            remaining = remaining
-                .checked_sub(1)
-                .ok_or(Error::Schema("cyclic emitted subject dependency"))?;
+        // Settled names may wake the same readers only boundedly often.
+        if woke || stages.indexes.is_none() {
+            wakes.pass(&stages.state)?;
         }
     }
+    stages.state.release_hold();
     stages.materialized.0 = tx.rows.changes()?;
     if levels != 0 && !schema.unique().is_empty() {
         stages.advance(tx, |tx, s| claims(tx, &s.materialized.0))?;
@@ -253,7 +270,7 @@ impl Stages<'_> {
     ) -> Result<bool, Error> {
         tx.rows.begin_stage();
         tx.rows.enter_phase(self.phase);
-        let result = write(tx, self);
+        let result = write(tx, self).and_then(|()| tx.refresh_stage_gates());
         tx.rows.enter_phase(AUTHORED);
         result?;
         // Read only writes in this wave. A key previously written by the

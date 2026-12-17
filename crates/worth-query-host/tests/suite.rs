@@ -63,6 +63,7 @@ mod suite {
     mod effect_standing_races;
     mod effects_and_schedules;
     mod emergency_elevation;
+    mod emitted_member_footprints;
     mod error_and_firewall;
     mod field_history;
     mod field_merge;
@@ -105,7 +106,9 @@ mod suite {
     mod merge_review_rights;
     mod merged_invariants;
     mod merged_relation_invariants;
+    mod name_relays;
     mod named_abilities;
+    mod naming_feedback;
     mod observed_channels;
     mod pinned_revocation;
     mod placed_principals;

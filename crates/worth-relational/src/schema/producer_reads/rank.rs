@@ -140,8 +140,8 @@ impl DerivedReads<'_, '_> {
             self.rank()?;
         }
         let result = (decl.producer)(self, self.subject);
-        if self.forward_read {
-            return Err(Unproduced::refused(OUT_OF_ORDER));
+        if let Some(reason) = self.standing {
+            return Err(Unproduced::refused(reason));
         }
         result
     }
@@ -184,15 +184,20 @@ impl DerivedReads<'_, '_> {
             return self.check_range_writer(derived.then_some(aspect));
         }
         if derived || self.schema.emitted(table) || self.schema.rank_field(table).is_some() {
-            self.forward_read = true;
+            self.standing.get_or_insert(OUT_OF_ORDER);
             return Err(Unproduced::refused("use earlier to scan ranked subjects"));
         }
         Ok(())
     }
 
     fn out_of_order(&mut self) -> Unproduced {
-        self.forward_read = true;
-        Unproduced::refused(OUT_OF_ORDER)
+        self.refuse_standing(OUT_OF_ORDER)
+    }
+
+    /// Refuses the output with `reason` even if the callback catches it.
+    pub(crate) fn refuse_standing(&mut self, reason: &'static str) -> Unproduced {
+        self.standing.get_or_insert(reason);
+        Unproduced::refused(reason)
     }
 
     fn check_range_writer(&mut self, writer: Option<SchemaAspectId>) -> Result<(), Unproduced> {
@@ -343,7 +348,7 @@ impl DerivedReads<'_, '_> {
             Ok(()) => Ok(()),
             Err(crate::Error::Store(e)) => Err(self.unavailable(std::sync::Arc::new(e))),
             Err(error) => {
-                self.forward_read = true;
+                self.standing.get_or_insert(OUT_OF_ORDER);
                 Err(Unproduced::refused(error.to_string()))
             }
         }

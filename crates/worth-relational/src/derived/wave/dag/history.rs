@@ -1,11 +1,12 @@
 //! The one way committed changes reach the scheduling index, live, cold,
 //! replayed or moved through history. A missing or incompatible image is
 //! rebuilt first; otherwise only roots whose placement, rank or bound
-//! input changed reproject.
+//! input changed reproject, and readers of an emitted member whose
+//! publisher or placement changed, in that member's old or new partition.
 use super::{
     project_root, rank_of, EntityId, Error, FootprintIndex, Projections, RowSpace, Schema, Visible,
 };
-use crate::rows::{directory_key, DirectoryRow, RowKey, Scope, SystemCluster};
+use crate::rows::{directory_key, source_record, DirectoryRow, RowKey, Scope, SystemCluster};
 use std::collections::BTreeSet;
 
 impl FootprintIndex {
@@ -28,12 +29,29 @@ impl FootprintIndex {
             return self.reconstruct(schema, rows, sees);
         }
         let mut ids = BTreeSet::new();
+        let mut moved = BTreeSet::new();
         for key in keys {
             ids.extend(schema.footprint_moves(&key).map(|s| (s, key.entity())));
+            let member = key.entity();
+            if schema.emitted(member.table())
+                && (key == directory_key(member) || key == source_record(member))
+            {
+                moved.insert(member);
+            }
+        }
+        // A member's publisher or placement moved under an unchanged
+        // reader. A plan may have projected that reader before the move.
+        let mut readers = BTreeSet::new();
+        for member in moved {
+            let home = (rows.get(&directory_key(member))?)
+                .map(|place| Ok::<_, Error>(DirectoryRow::decode(place.cell())?.cluster))
+                .transpose()?;
+            readers.extend(self.readers_of(member, home)?);
         }
         let mut count = 0;
-        for (stage, id) in ids {
-            if sees(id)? && self.replace(schema, rows, id, stage, projected)? {
+        for (stage, id) in ids.union(&readers) {
+            let image = projected.filter(|_| !readers.contains(&(*stage, *id)));
+            if sees(*id)? && self.replace(schema, rows, *id, *stage, image)? {
                 count += 1;
             }
         }

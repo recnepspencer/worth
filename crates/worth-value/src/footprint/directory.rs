@@ -90,6 +90,7 @@ impl WorthBinaryValue for Lane {
             Self::Reader(id) => (3, (0, Some(id))),
             Self::Interval => (4, (0, None)),
             Self::Spatial => (5, (0, None)),
+            Self::Member(id) => (6, (0, Some(id))),
         };
         wire.encode(out)
     }
@@ -101,6 +102,7 @@ impl WorthBinaryValue for Lane {
             (3, (0, Some(id))) => Ok(Self::Reader(id)),
             (4, (0, None)) => Ok(Self::Interval),
             (5, (0, None)) => Ok(Self::Spatial),
+            (6, (0, Some(id))) => Ok(Self::Member(id)),
             _ => Err(ValueError::OutOfRange {
                 what: "footprint lane",
             }),

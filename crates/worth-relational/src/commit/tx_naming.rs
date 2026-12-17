@@ -77,6 +77,36 @@ impl Tx {
         })
     }
 
+    /// Refreshes the lineage gates every row the transaction wrote can
+    /// move, before any settlement reads them, whether or not the program
+    /// declares an output: a gate is kept for every program its branch may
+    /// later run.
+    pub(super) fn refresh_written_gates(&mut self) -> Result<(), Error> {
+        let written = self.rows.written();
+        crate::naming::refresh_gates(&self.schema, &mut self.rows, &written)
+    }
+
+    /// Rebuilds the gates when the branch's stamp names other classes than
+    /// the program's, before a producer runs, and answers the commit's
+    /// `changes` with every rebuilt gate, so a gate that moved wakes its
+    /// readers.
+    pub(super) fn verify_gates(
+        &mut self,
+        changes: Vec<RowChange>,
+    ) -> Result<Vec<RowChange>, Error> {
+        match crate::naming::verify_gates(&self.schema, &mut self.rows)? {
+            true => self.rows.changes(),
+            false => Ok(changes),
+        }
+    }
+
+    /// Refreshes the lineage gates the rows this stage wrote can move, in
+    /// the stage, so the gates wake their readers with its other writes.
+    pub(super) fn refresh_stage_gates(&mut self) -> Result<(), Error> {
+        let staged = self.rows.staged();
+        crate::naming::refresh_gates(&self.schema, &mut self.rows, &staged)
+    }
+
     /// Refreshes the recorded scopes without changing the name or lineage.
     /// A merge can bring a placement and its name from different parents.
     /// For admission, track the lineage keys written for the first time here.

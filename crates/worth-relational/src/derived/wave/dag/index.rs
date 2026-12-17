@@ -2,7 +2,7 @@
 //! posting from a path-copy scratch tree, so a dense key is visited once.
 use super::{Arc, EntityId, Error, Footprint, Item, RankedFootprint};
 use crate::pages::{PagedTreeStore, Pages};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use worth_ptree::{Count, PTree, Summary};
 
 mod wire;
@@ -12,6 +12,8 @@ type Tree<K, V, S> = PTree<K, V, S, PagedTreeStore<K, V, S>>;
 use worth_value::{FootprintBounds as Bounds, FootprintLane as Lane};
 type Axis = [u64; 3];
 type Partition = (u64, Lane);
+// Member lanes sit above every application cluster a placement uses.
+const MEMBERS: u64 = u64::MAX;
 type Key = (Partition, Axis, Item);
 
 #[derive(Clone, PartialEq)]
@@ -79,12 +81,13 @@ impl FootprintIndex {
     }
 
     // A clean predecessor is not in the dispatched wave. Its persisted
-    // image must still justify a read, even when only the reader ran.
+    // image must still justify a read, even when only the reader ran. A
+    // named member is resolved to the root that publishes it, so that
+    // root is among the reader's own and covers the read.
     pub(super) fn require_edge(
         &self,
         schema: &super::Schema,
-        stage: u16,
-        writer_stage: u16,
+        (stage, writer_stage): (u16, u16),
         writer: EntityId,
         reader: EntityId,
     ) -> Result<(), Error> {
@@ -123,6 +126,21 @@ impl FootprintIndex {
             .or_insert_with(|| Layer::new(&self.pages))
     }
 
+    /// Every stage's roots that name `member`, now placed in `home`, and
+    /// that its move can reschedule.
+    pub(super) fn readers_of(
+        &self,
+        member: EntityId,
+        home: Option<u64>,
+    ) -> Result<Vec<(u16, EntityId)>, Error> {
+        let mut found = Vec::new();
+        for (&stage, layer) in &self.layers {
+            let readers = layer.readers_of(member, home)?;
+            found.extend(readers.into_iter().map(|id| (stage, id)));
+        }
+        Ok(found)
+    }
+
     pub(super) fn remove(&mut self, id: EntityId) -> Result<(), Error> {
         for layer in self.layers.values_mut() {
             layer.remove(id)?;
@@ -153,20 +171,68 @@ impl Layer {
         (cluster, rank, value): &Posting,
         add: bool,
     ) -> Result<(), Error> {
-        let mut visit = |lane, b: Bounds| {
-            let key = ((*cluster, lane), b.low, (*rank, id));
+        let mut visit = |partition, b: Bounds| {
+            let key = (partition, b.low, (*rank, id));
             self.reverse = if add {
                 self.reverse.insert(key, b)?
             } else {
                 self.reverse.remove(&key)?
             };
-            Ok(())
+            Ok::<_, Error>(())
         };
-        visit(Lane::Population, Bounds::default())?;
-        for &source in value.references() {
-            visit(Lane::Reader(source), Bounds::default())?
+        let at = |lane| (*cluster, lane);
+        visit(at(Lane::Population), Bounds::default())?;
+        for source in value.roots().collect::<BTreeSet<_>>() {
+            visit(at(Lane::Reader(source)), Bounds::default())?
         }
-        value.lanes().try_for_each(|(lane, area)| visit(lane, area))
+        // Any earlier root may still publish an unresolved member.
+        if value.unresolved() && !matches!(value.extent(), Footprint::All) {
+            visit(at(Lane::Barrier), Bounds::default())?
+        }
+        value
+            .lanes()
+            .try_for_each(|(lane, area)| visit(at(lane), area))?;
+        // Members are found by entity alone: their publisher and partition
+        // may both change while the reader's declaration does not.
+        for member in value.members().collect::<BTreeSet<_>>() {
+            visit((MEMBERS, Lane::Member(member)), Bounds::default())?
+        }
+        Ok(())
+    }
+    /// The roots whose posting names `member` without resolving to it,
+    /// and that resolved it to a publisher or stand where it is placed
+    /// now, in `home`. Any other reader resolves it to none either side of
+    /// the move: no partition reschedules for another's rows.
+    pub(super) fn readers_of(
+        &self,
+        member: EntityId,
+        home: Option<u64>,
+    ) -> Result<Vec<EntityId>, Error> {
+        let p = (MEMBERS, Lane::Member(member));
+        let mut found = Vec::new();
+        self.reverse.visit(
+            ..,
+            |c| {
+                c.0.as_ref()
+                    .is_some_and(|e| (e.first..=e.last).contains(&p))
+            },
+            |&(part, _, (_, id)), _| {
+                if part == p {
+                    found.push(id)
+                }
+            },
+        )?;
+        let mut affected = Vec::with_capacity(found.len());
+        for id in found {
+            let Some((cluster, _, posting)) = self.get(id)? else {
+                continue;
+            };
+            let published = (posting.resolution()).any(|(m, root)| m == member && root.is_some());
+            if published || Some(cluster) == home {
+                affected.push(id);
+            }
+        }
+        Ok(affected)
     }
     pub(super) fn remove(&mut self, id: EntityId) -> Result<(), Error> {
         if let Some(v) = self.get(id)? {
