@@ -103,3 +103,77 @@ the platform's public owner.
   they are derived values: assert meaning.
 - Before adding an installed world, inspect the compile and link closure and
   use the narrowest existing surface. No new test binary per scenario.
+
+## Eight non-negotiable public WORTH guarantees
+
+Require all eight with zero workarounds. Check the affected CAD consequences
+through real production calls. Reuse existing evidence. If the pinned public
+facades lack a guarantee, report the public gap and hold that kernel feature
+until it ships. Never simulate the missing guarantee in a fixture.
+
+1. **Persisted derivations.** Exercise `Home::produce_persisted` with
+   `Reading::for_rows`. Edit one dependency and verify the changed geometry
+   and reuse of independent results. Reserve
+   `Reading::self_contained_untracked` for pure geometry with zero snapshot
+   reads. Reject ephemeral `.rows(&[])`, process-local `Mutex`, `RwLock` or
+   `OnceLock` caches and read-path `Author` commits.
+2. **Incremental edits and branches.** Check the affected objects for
+   `diff_from`, `edit_delta` and `MergeReview::landed()`, including removals
+   and unresolved conflicts. Reject whole-workspace `partition::<T>` rebuilds.
+3. **Derived updates.** Exercise derived producers in coarse `Stage::Dag`
+   transactions. Verify dependent geometry updates together and refusal
+   leaves no partial edit. Reject imperative write-path propagators and
+   one-item serial commit loops.
+4. **Identity.** Check selections across `NamePlan` operations (`birth`,
+   `split`, `merge`, `retire`). A replacement must never inherit a retired
+   identity via first-free `{slug}-{n}` reuse. Reject `Debug` string keys.
+5. **Lookup and traversal.** Exercise managed indexes (`WorthManagedIndex`,
+   `WorthMultikeyIndex`, `SpatialBox<3>`) and `Walk` with unrelated objects
+   present. Check matches and work. Reject linear `partition::<T>` lookups
+   and hardcoded `65536` scans.
+6. **Typed storage.** Reopen typed `#[derive(WorthBinaryValue)]` results
+   on both sides of 16 KiB, including platform spillover above that size.
+   Reject `StoredPayload`, `rmp_serde` and `serde_json` blobs in durable
+   rows or producer outputs.
+7. **Authority and disclosure.** Exercise `WorthGate` and `WorthInvariant`
+   at the commit door, including a direct edit bypassing the UI. Check S8
+   disclosure with two sessions and canonical lock order on competing
+   paths. Reject app-only gates, hardcoded `OWNER`, cross-session telemetry
+   leaks and AB-BA lock inversions.
+8. **Deterministic, cancellable work.** Exercise cancellation during
+   `Work::map_ordered` and check that partial geometry stays unpublished.
+   Use `Home::clock()` and the public re-export of `worth_id::Derivation`.
+   Reject raw `std::thread`, `&|| false`, `SystemTime::now()` and raw
+   `sha2::Sha256`.
+
+## Three mechanical contract courts and trust gate
+
+Require each court to run in **< 2 s**. Measure work at production boundaries
+and assert the CAD output independently. A fast wrong answer still fails.
+
+- **10x vs 100x scaling ratio.** Run the same edit with 10x and 100x
+  unrelated data. Hold affected objects fixed. Record both work counts
+  and assert their ratio against the operation's stated bound. Count
+  visits or allocations so a linear scan fails even on a fast machine.
+- **Cold reopen.** Populate, close, discard resident state and reopen.
+  Read unchanged geometry. Assert zero producer recomputations, zero read
+  mutations, unchanged head and intact undo/redo. Count writes too, since
+  a stable head alone can hide them.
+- **Steady paint.** Warm the view, then measure each unchanged frame.
+  Require zero model work per steady paint frame, including reads,
+  recomputations and queued jobs. Change one input to prove the counters
+  observe a real update.
+
+Run `scripts/check_worth_trust.py` in the kernel and record its scoreboard.
+Require **0 new violations** relative to the base. A removed violation
+cannot offset a new one.
+
+## Studio presentation
+
+Exercise actual Studio readouts, validation errors, file selection, HUDs
+and commit graphs at supported widths. Reject literal `" SI"` units,
+generic `"Outside the limit."` or `"An input is missing"` dead ends,
+duplicate readout rows, bare filesystem path inputs without a native file
+picker, `"serving"` jargon, clipped commit graphs and pill-in-pill HUDs.
+Check the affected input and corrective action in errors, and verify the
+picker opens and applies a selection.

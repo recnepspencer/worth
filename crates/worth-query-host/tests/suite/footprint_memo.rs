@@ -45,7 +45,7 @@ fn readings(
         .map(|id| {
             let key = id.id().to_le_bytes();
             let rows = [id.id()];
-            let reading = Reading::of(&key).rows(&rows);
+            let reading = Reading::for_rows(&key, &rows);
             observed(home, || {
                 snapshot
                     .produce::<PartCount>(reading, |reads| Ok(reads.view(*id)?.x as u64))
@@ -82,6 +82,31 @@ fn editing_one_of_two_hundred_entities_reuses_the_other_one_hundred_ninety_nine_
         after.restarts, 0,
         "the edit advanced the versions, it did not restart them"
     );
+}
+
+#[test]
+fn self_contained_untracked_reuses_only_matching_inputs_across_row_edits() {
+    let (home, editor) = editor_home();
+    let id = parts(&editor, 1)[0];
+    let square = |side: u8| {
+        let pin = editor.pin().unwrap();
+        let inputs = [side];
+        observed(&home, || {
+            pin.produce::<PartCount>(Reading::self_contained_untracked(&inputs), |_| {
+                Ok(u64::from(side).pow(2))
+            })
+            .unwrap()
+        })
+    };
+    assert_eq!(square(3), (9, Memo::Produced));
+    editor
+        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+            w.set(id, Part::X, 7)
+        })
+        .and_then(Acted::executed)
+        .unwrap();
+    assert_eq!(square(3), (9, Memo::Reused));
+    assert_eq!(square(4), (16, Memo::Produced));
 }
 
 #[test]
@@ -150,7 +175,7 @@ fn confined_full_reads_distinguish_hidden_rows_from_reads_outside_the_footprint(
     });
     assert_eq!(size.unwrap(), 7);
 
-    pin.produce::<SeenSize>(Reading::of(b"excluded").rows(&[]), |reads| {
+    pin.produce::<SeenSize>(Reading::self_contained_untracked(b"excluded"), |reads| {
         assert!(matches!(
             reads.get(doc),
             Err(Error::OutsideFootprint { .. })
@@ -181,7 +206,7 @@ fn a_reading_that_reads_outside_its_footprint_refuses() {
         .unwrap();
     let snapshot = editor.pin().unwrap();
     let rows = [ids[0].id()];
-    let other_row = snapshot.produce::<PartCount>(Reading::of(b"a").rows(&rows), |reads| {
+    let other_row = snapshot.produce::<PartCount>(Reading::for_rows(b"a", &rows), |reads| {
         Ok(reads.view(ids[1])?.x as u64)
     });
     assert!(
