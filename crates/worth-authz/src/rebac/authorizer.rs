@@ -134,6 +134,16 @@ impl<'a> Authorizer<'a> {
         self.facts
     }
 
+    /// Other identities linked to this author, regardless of current
+    /// standing. Reuse the membership walk's cycle and budget checks.
+    pub fn linked_principals(&self, principal: EntityId) -> Result<BTreeSet<EntityId>, Error> {
+        let mut links = reach(principal, self.policy.traversal_budget(), |who, out| {
+            self.facts.author_links(who, out)
+        })?;
+        links.remove(&principal);
+        Ok(links)
+    }
+
     /// Every group `member` belongs to, transitively.
     ///
     /// A walk expands `member` and each group it reaches once, so it fails

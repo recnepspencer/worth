@@ -20,6 +20,7 @@ mod suite {
     mod admission;
     mod algorithms;
     mod auth_codes;
+    mod cohosted_approvals;
     mod custody;
     mod durability;
     mod enterprise;

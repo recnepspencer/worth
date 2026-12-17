@@ -40,7 +40,9 @@ fn system_cell(root: &DbRoot, key: &RowKey, fields: &StoredCell) -> Result<(), E
         SystemCluster::Leases => {
             worth_relational::LeaseState::decode(key.entity(), fields).map(|_| ())
         }
-        SystemCluster::Memberships
+        SystemCluster::ApprovalGroups => worth_relational::decode_approval_groups(fields).map(drop),
+        SystemCluster::AuthorLinks
+        | SystemCluster::Memberships
         | SystemCluster::DisclosureScopes
         | SystemCluster::SpentNonces
         | SystemCluster::LeaseExpiries => {

@@ -191,6 +191,12 @@ system_clusters! {
     /// Disclosure partitions declared by governance, retained after revocation.
     DisclosureScopes = 32 =>
         AuthoritativeHome, Raw, Authored, Unchecked, NoEntity, Decides, Forbidden;
+    /// Symmetric author links, never grant-bearing memberships.
+    AuthorLinks = 33 =>
+        AuthoritativeHome, Raw, Authored, Unchecked, NoEntity, Inert, Forbidden;
+    /// The target branch's required approval groups.
+    ApprovalGroups = 34 =>
+        AuthoritativeHome, Raw, Authored, Unchecked, NoEntity, Inert, Forbidden;
 }
 
 impl SystemCluster {

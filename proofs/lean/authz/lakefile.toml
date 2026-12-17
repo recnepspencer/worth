@@ -1,12 +1,15 @@
 name = "authz"
 version = "0.1.0"
-defaultTargets = ["BranchDataSeparation", "FieldDisclosureNonInterference", "RebacEarlyExit", "RebacReachability"]
+defaultTargets = ["BranchDataSeparation", "FieldDisclosureNonInterference", "QuorumAllocation", "RebacEarlyExit", "RebacReachability"]
 
 [[lean_lib]]
 name = "BranchDataSeparation"
 
 [[lean_lib]]
 name = "FieldDisclosureNonInterference"
+
+[[lean_lib]]
+name = "QuorumAllocation"
 
 [[lean_lib]]
 name = "RebacEarlyExit"

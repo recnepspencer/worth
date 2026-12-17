@@ -153,7 +153,11 @@ fn a_small_commit_after_chunked_commits_costs_what_it_costs_where_nothing_chunke
 }
 
 /// Heap allocations of one 1 KiB commit before chunking existed.
+// Windows FsMedia also allocates for UTF-16 paths and file operations.
+#[cfg(windows)]
 const SINGLE_FRAME_ALLOCATIONS: u64 = 72;
+#[cfg(not(windows))]
+const SINGLE_FRAME_ALLOCATIONS: u64 = 7;
 /// The media of 32 such commits: one 1133 B WAL append, one sync and one
 /// manifest replace each.
 const SINGLE_FRAME_MEDIA: MediaCounterSnapshot = MediaCounterSnapshot {

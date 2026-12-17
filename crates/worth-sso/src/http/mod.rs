@@ -211,12 +211,8 @@ impl WorthSso {
     /// to the `FreshAuthIssuer` an application's fresh-auth policy trusts,
     /// then [`bind`](SsoStepUpAuthenticator::bind) the application home.
     pub fn step_up_authenticator(&self) -> SsoStepUpAuthenticator {
-        SsoStepUpAuthenticator {
-            idp: self.0.idp.clone(),
-            rp: self.0.config.rp.clone(),
-            device_bound: self.0.config.device_bound,
-            principal_of: Arc::default(),
-        }
+        self.identity()
+            .step_up_authenticator(self.0.config.rp.clone(), self.0.config.device_bound)
     }
 
     /// Serves every route on `router`.

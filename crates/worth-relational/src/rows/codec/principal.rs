@@ -7,21 +7,35 @@ use crate::Error;
 
 /// A principal's status row.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-// v2-guard: plain-data
 pub struct PrincipalRow {
-    pub active: bool,
+    pub(crate) local: bool,
+    pub(crate) suspended_by_provider: bool,
 }
 
 impl PrincipalRow {
+    pub fn active(self) -> bool {
+        self.local && !self.suspended_by_provider
+    }
+
     pub(crate) fn cell(self) -> StoredCell {
-        let Self { active } = self;
-        cell(vec![Value::Bool(active)])
+        // A provider hold is an optional veto, independent of local standing.
+        let mut fields = vec![Value::Bool(self.local)];
+        if self.suspended_by_provider {
+            fields.push(Value::Bool(false));
+        }
+        cell(fields)
     }
 
     pub fn decode(cell: &StoredCell) -> Result<Self, Error> {
-        let fields = cell.fields()?;
-        match *fields {
-            [Value::Bool(active)] => Ok(Self { active }),
+        match *cell.fields()? {
+            [Value::Bool(local)] => Ok(Self {
+                local,
+                suspended_by_provider: false,
+            }),
+            [Value::Bool(local), Value::Bool(false)] => Ok(Self {
+                local,
+                suspended_by_provider: true,
+            }),
             _ => Err(Error::Corrupt("principal row")),
         }
     }

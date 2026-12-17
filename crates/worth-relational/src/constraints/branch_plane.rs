@@ -112,6 +112,40 @@ pub fn protection_key(branch: BranchId) -> RowKey {
     )
 }
 
+pub(crate) fn approval_groups_key(branch: BranchId) -> RowKey {
+    RowKey::system(
+        SystemCluster::ApprovalGroups,
+        protection_key(branch).entity(),
+        SchemaAspectId::new(0),
+    )
+}
+
+/// Canonical pairs in group order. Missing rows refuse a group quorum;
+/// malformed ones invalidate the whole decision through Facts::settle.
+pub fn decode_approval_groups(
+    row: &crate::rows::StoredCell,
+) -> Result<Vec<(EntityId, std::num::NonZeroU8)>, Error> {
+    use worth_value::Value;
+    let mut groups = Vec::new();
+    let invalid = Error::Corrupt("approval groups");
+    for pair in row.fields()?.chunks(2) {
+        let [Value::Entity(group), Value::UInt(count)] = pair else {
+            return Err(invalid);
+        };
+        let Some(count) = u8::try_from(*count).ok().and_then(std::num::NonZeroU8::new) else {
+            return Err(invalid);
+        };
+        if groups.last().is_some_and(|(prior, _)| prior >= group) {
+            return Err(invalid);
+        }
+        groups.push((*group, count));
+    }
+    if groups.is_empty() {
+        return Err(invalid);
+    }
+    Ok(groups)
+}
+
 /// `branch`'s protection as `home` stores it: its protection row, else
 /// `fallback`, what the branch's sharing stands for. The one reading of a
 /// stored protection, for a decision under the writer lock and a tracked
@@ -135,11 +169,10 @@ pub fn fork_plane(
     to: BranchId,
 ) -> Result<Vec<LoggedWrite>, Error> {
     let mut writes = Vec::new();
-    if let Some(row) = home.get(&protection_key(from))? {
-        writes.push(LoggedWrite::authored(
-            protection_key(to),
-            Some(row.cell().clone()),
-        ));
+    for key in [protection_key, approval_groups_key] {
+        if let Some(row) = home.get(&key(from))? {
+            writes.push(LoggedWrite::authored(key(to), Some(row.cell().clone())));
+        }
     }
     Ok(writes)
 }
@@ -148,8 +181,10 @@ pub fn fork_plane(
 /// going away. The splice drops its grant roots with its reference.
 pub(crate) fn drop_plane(home: &RowSpace, branch: BranchId) -> Result<Vec<LoggedWrite>, Error> {
     let mut writes = Vec::new();
-    if home.get(&protection_key(branch))?.is_some() {
-        writes.push(LoggedWrite::authored(protection_key(branch), None));
+    for key in [protection_key(branch), approval_groups_key(branch)] {
+        if home.get(&key)?.is_some() {
+            writes.push(LoggedWrite::authored(key, None));
+        }
     }
     Ok(writes)
 }

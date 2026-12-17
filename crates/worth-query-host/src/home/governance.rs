@@ -27,6 +27,37 @@ use crate::Error;
 /// A principal: the identity sessions act and read as.
 pub type PrincipalId = EntityId;
 
+/// A provider's weak binding to an application directory. It may only
+/// veto local standing or withdraw its own veto, never grant local access.
+#[derive(Clone)]
+pub struct StandingBinding(std::sync::Weak<Core>);
+
+impl<P> super::Home<P> {
+    /// Bind a co-hosted identity provider without keeping this home open.
+    pub fn standing_binding(&self) -> StandingBinding {
+        StandingBinding(std::sync::Arc::downgrade(&self.core))
+    }
+}
+
+impl StandingBinding {
+    /// The active local principal answering this directory key.
+    pub fn active_principal(&self, key: &[u8]) -> Option<PrincipalId> {
+        let core = self.0.upgrade()?;
+        let (id, status) = Governance::new(&core).find_principal(key).ok()?;
+        (status == PrincipalStatus::Active).then_some(id)
+    }
+
+    /// Publish the provider's standing. False means the home was dropped.
+    pub fn set_active(&self, key: &[u8], active: bool) -> Result<bool, Error> {
+        let Some(core) = self.0.upgrade() else {
+            return Ok(false);
+        };
+        let principal = core.lowered.schema.principal_named(key);
+        Governance::new(&core).change(|tx| tx.set_provider_standing(principal, active))?;
+        Ok(true)
+    }
+}
+
 /// Governance of one home.
 pub struct Governance<'h> {
     core: &'h Core,
@@ -129,6 +160,37 @@ impl<'h> Governance<'h> {
     /// right, whatever its grants say.
     pub fn deactivate_principal(&self, principal: PrincipalId) -> Result<(), Error> {
         self.change(|tx| tx.set_principal(principal, false))
+    }
+
+    /// Permanently attest that two registered principals share authorship.
+    /// This changes author separation only. No grants or standing transfer.
+    pub fn link_principals(&self, a: PrincipalId, b: PrincipalId) -> Result<(), Error> {
+        self.change(|tx| tx.link_principals(a, b))
+    }
+
+    /// Audit all other identities linked to this author, transitively.
+    pub fn linked_principals(&self, principal: PrincipalId) -> Result<Vec<PrincipalId>, Error> {
+        self.core.admit(FrontDoorOp::Governance)?;
+        Ok(self.core.rel.linked_principals(principal)?)
+    }
+
+    /// Replace the group thresholds used by BranchGroups on this branch.
+    /// An empty list removes configuration and leaves that quorum unmet.
+    pub fn set_approval_groups(
+        &self,
+        branch: BranchId,
+        groups: &[(EntityId, std::num::NonZeroU8)],
+    ) -> Result<(), Error> {
+        self.change(|tx| tx.set_approval_groups(branch, groups))
+    }
+
+    /// The current group thresholds in group order.
+    pub fn approval_groups(
+        &self,
+        branch: BranchId,
+    ) -> Result<Vec<(EntityId, std::num::NonZeroU8)>, Error> {
+        self.core.admit(FrontDoorOp::Governance)?;
+        Ok(self.core.rel.approval_groups(branch)?)
     }
 
     pub fn add_member(&self, member: PrincipalId, group: PrincipalId) -> Result<(), Error> {

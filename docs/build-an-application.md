@@ -720,6 +720,40 @@ this plan. A repeat leaves one vote. A subject author can record a vote
 that returns `Discarded(ApprovalDiscard::AuthorCannotApprove)`. The receipt
 describes that write, and current grants and authorship decide later tallies.
 
+Group quorums count only members of a group principal who also hold
+`Approve` on the target. `QuorumExpr::Group { count, group, .. }` and
+`ApprovalClause::group` name a group whose id is fixed when the program is
+built. For groups created at runtime, such as SCIM or org groups, use
+`QuorumExpr::BranchGroups`. It reads the thresholds that governance installs
+on each branch. A branch without thresholds stays unmet. `QuorumExpr::All`
+lets one approver satisfy every clause they qualify for.
+`QuorumExpr::AllDistinct` and `distinct_signers` need a different signer
+for each counted slot. The tally finds an exact assignment of signers to
+slots, so the order of votes never matters:
+
+```rust
+const RELEASE: QuorumExpr = QuorumExpr::AllDistinct(&[
+    ApprovalClause::ability(NonZeroU8::new(2).unwrap(), Role::Qa.ability(), true),
+    ApprovalClause::ability(NonZeroU8::MIN, Role::Lead.ability(), true),
+]);
+const TEAMS: QuorumExpr = QuorumExpr::BranchGroups { distinct_signers: true, distinct_from_authors: true };
+
+let one = NonZeroU8::MIN;
+governance.set_approval_groups(MAIN, &[(quality, one), (structural, one)])?; // empty list: unmet
+assert_eq!(governance.approval_groups(MAIN)?.len(), 2);
+```
+
+Leaving a group discards that principal's vote with `LacksAbility`.
+
+One person can author under an old identity and vote under a new one.
+`governance.link_principals(old, new)` records that both identities are
+the same author. Links are transitive and permanent. They only affect author
+separation, and no grants or standing move. Once linked, a vote by any
+linked identity on a subject that another linked identity authored returns
+`AuthorCannotApprove`. This holds for single-commit and multi-commit
+merges. `linked_principals(p)` lists the links for audit. Authorship that
+cannot be read fails closed with `AuthorsUnknown`.
+
 Pass the same handle throughout. Inspect it with `plan.subject()`,
 `plan.input()?` and `plan.digest()`. Use the approved input in the closure.
 A different input needs its own preview and approvals. A stored field
@@ -1641,6 +1675,11 @@ let (app, _) = Home::<Vault>::open(media, config.fresh_auth(policy))?;
 step_up.bind(&app)?;
 ```
 
+A home that hosts both the identity home and the app can build the same
+verifier with `identity.step_up_authenticator(RelyingParty::new(issuer)?,
+device_bound)`. Bind each verifier to exactly one application home. A
+second `bind` fails.
+
 `auth.stepUp` reads the 401 challenge and signs it with a passkey, so the
 proof covers only that intent and coverage. Each proof works once. Every
 `/auth` refusal is the same empty 401, whatever the reason.
@@ -1704,6 +1743,16 @@ to what the home holds when it lands, so concurrent writes are not lost.
 `active: false` or a DELETE deactivates the user, ends every session and
 closes its streams; a write that leaves `active` out keeps the standing.
 A sign-in that was waiting on the provider at that moment does not stand.
+
+SCIM changes also reach every application home bound to a step-up
+verifier. The change matches users by directory key. A suspension or
+DELETE takes effect in the app before the SCIM response. Pending approvals
+from that user then return `ApprovalDiscard::Inactive`. Reactivation lifts
+only the provider's suspension. A local `deactivate_principal` stays in
+place until the app lifts it. Standing changes made while no app is bound
+are not replayed when an app binds later. Bind before you mount the SCIM
+routes. To link a federated user with an earlier local author in the app,
+call `identity.link_federated_author(&app, local, &subject)`.
 
 ## 6. Read through `Session::pin`
 

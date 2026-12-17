@@ -38,7 +38,7 @@ pub(crate) use fenced::{discloses_alike, Fenced, Mark};
 pub use fenced::{DisclosureFingerprint, InspectionRevision};
 pub use govern::GovernanceTx;
 pub(crate) use govern::{lost_race, ATTEMPTS};
-pub use governance::{Governance, PrincipalId};
+pub use governance::{Governance, PrincipalId, StandingBinding};
 pub use observed::{ObservedValue, ReportConnection, ReportStatus};
 pub(crate) use records::{corrupt, program_space, read_keyed, write_keyed};
 pub(crate) use standing::{Occupancy, Standing};

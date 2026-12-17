@@ -107,14 +107,55 @@ pub(super) fn local_commit_write(write: &LoggedWrite, branch: BranchId) -> bool 
 impl Tx {
     /// Registers `principal`, active or suspended.
     pub fn set_principal(&mut self, principal: EntityId, active: bool) -> Result<(), Error> {
-        self.home
-            .put(principal_key(principal), principal_cell(active))
+        let key = principal_key(principal);
+        let Some(row) = self.home.get(&key)? else {
+            return self.home.put(key, principal_cell(active));
+        };
+        let mut standing = crate::rows::PrincipalRow::decode(&row)?;
+        standing.local = active;
+        self.home.put(key, standing.cell())
     }
 
     /// Whether `principal` is registered, active or suspended, as this
     /// transaction sees it; the read joins its read set.
     pub fn principal_registered(&mut self, principal: EntityId) -> Result<bool, Error> {
         Ok(self.home.get(&principal_key(principal))?.is_some())
+    }
+
+    /// The owner's permanent attestation that two registered principals
+    /// share authorship. Both directions commit together.
+    pub fn link_principals(&mut self, a: EntityId, b: EntityId) -> Result<(), Error> {
+        if a == b || !self.principal_registered(a)? || !self.principal_registered(b)? {
+            return Err(Error::Schema("link two different registered principals"));
+        }
+        for (who, other) in [(a, b), (b, a)] {
+            self.home.put(
+                crate::constraints::author_link(who, other),
+                cell(Vec::new()),
+            )?;
+        }
+        Ok(())
+    }
+
+    /// Replace one branch's approval group thresholds as one tracked row.
+    pub fn set_approval_groups(
+        &mut self,
+        branch: BranchId,
+        groups: &[(EntityId, std::num::NonZeroU8)],
+    ) -> Result<(), Error> {
+        self.base.reference(branch)?;
+        let key = crate::constraints::approval_groups_key(branch);
+        if groups.is_empty() {
+            return self.home.delete(key);
+        }
+        let ordered: std::collections::BTreeMap<_, _> = groups.iter().copied().collect();
+        if ordered.len() != groups.len() {
+            return Err(Error::Schema("duplicate approval group"));
+        }
+        let fields = ordered
+            .into_iter()
+            .flat_map(|(group, count)| [Value::Entity(group), Value::UInt(u64::from(count.get()))]);
+        self.home.put(key, cell(fields.collect()))
     }
 
     pub fn add_member(&mut self, member: EntityId, group: EntityId) -> Result<(), Error> {

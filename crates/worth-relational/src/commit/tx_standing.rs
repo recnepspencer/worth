@@ -19,6 +19,30 @@ impl Tx {
         self.with_facts(|facts| facts.principal_status(principal))
     }
 
+    /// A provider can veto local standing, never grant it. Remember a
+    /// suspension even before local registration. Lifting such a hold
+    /// still needs the application to register the principal.
+    pub fn set_provider_standing(
+        &mut self,
+        principal: EntityId,
+        active: bool,
+    ) -> Result<(), Error> {
+        let key = crate::constraints::principal_key(principal);
+        let mut standing = match self.home.get(&key)? {
+            Some(row) => crate::rows::PrincipalRow::decode(&row)?,
+            None if active => return Ok(()),
+            None => crate::rows::PrincipalRow {
+                local: false,
+                suspended_by_provider: false,
+            },
+        };
+        if standing.suspended_by_provider == active {
+            standing.suspended_by_provider = !active;
+            self.home.put(key, standing.cell())?;
+        }
+        Ok(())
+    }
+
     /// Refuses unless `principal` is active
     /// ([`worth_authz::Error::PrincipalInactive`]).
     pub fn require_principal_active(&mut self, principal: EntityId) -> Result<(), Error> {

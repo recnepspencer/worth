@@ -58,8 +58,8 @@ Assumptions:
      is who approved this plan.
 
 Modeled Rust paths:
-  - crates/worth-authz/src/governance/quorum.rs (`satisfied`, `holds`,
-    `counting`, `answered`, `require_quorum`)
+  - crates/worth-authz/src/governance/quorum.rs (`satisfied`, `thresholds`,
+    `assess`, `counting`, `tally`, `require_quorum`)
   - crates/worth-authz/src/kernel/tally.rs (`approval_holds`, `quorum_tally`)
   - crates/worth-relational/src/commit/governed.rs (`with_bypass`,
     `check_policy`, `decide_action_quorum`)
@@ -71,6 +71,12 @@ Modeled Rust paths:
   - crates/worth-home/src/break_glass.rs (`confined`)
 
 Unmodeled Rust paths:
+  - Group-scoped clauses, `AllDistinct` and a branch's stored group
+    thresholds: an approver qualifies for a group clause as for an `atLeast`
+    clause on approve, and how distinct signers share slots is
+    proofs/lean/authz/QuorumAllocation.lean. The identities linked to an
+    author are authors here too (`excludes`,
+    crates/worth-authz/src/governance/quorum.rs); these facts link none.
   - The merging principal's own rights on both branches and every row, and the
     protection's named distinct approver: crates/worth-authz/src/governance/merge.rs.
   - What a gate computes over its rows, and which rows a change touches.

@@ -80,6 +80,7 @@ pub use oidc::OidcClient;
 pub use policy::{InteropAlg, TokenPolicy};
 pub use ring::{HybridKeyRing, KeyState};
 pub use rp::{FederatedSubject, OidcProviderConfig, ProviderRequest};
+pub use webauthn::ceremony::RelyingParty;
 pub use webauthn::cose::CoseAlg;
 pub use workload::{
     CertFingerprint, WorkloadCredential, WorkloadKind, WorkloadRegistration, WorkloadSpec,

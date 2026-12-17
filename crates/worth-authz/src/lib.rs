@@ -76,10 +76,11 @@ pub use facts::{
     GrantTarget, PrincipalStatus, PurposeId, RelationKind, Rights, RowRef,
 };
 pub use governance::{
-    require_distinct_recorded_actor, ActionApprovalRequest, ApprovalDiscard, ApprovalSubject,
-    AuthorSet, BranchAdmission, BranchAuthorization, BranchOperation, BranchPolicyId,
-    BranchProtection, Bypass, GateId, MergeAdmission, MergeRequest, ProtectionRule, QuorumExpr,
-    QuorumProgress, RebacMergeGate, RuleId, ScopeWriteProbe, WriteAdmission, WriteRequest,
+    require_distinct_recorded_actor, ActionApprovalRequest, ApprovalClause, ApprovalDiscard,
+    ApprovalSubject, AuthorSet, BranchAdmission, BranchAuthorization, BranchOperation,
+    BranchPolicyId, BranchProtection, Bypass, GateId, MergeAdmission, MergeRequest, ProtectionRule,
+    QuorumExpr, QuorumProgress, RebacMergeGate, RuleId, ScopeWriteProbe, WriteAdmission,
+    WriteRequest,
 };
 pub use ranking::{
     CorpusEdit, CorpusEntry, CorpusRoots, CorpusStats, CorpusStore, DocumentKey, PostingKey,

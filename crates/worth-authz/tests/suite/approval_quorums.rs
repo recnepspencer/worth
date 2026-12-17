@@ -6,6 +6,8 @@
 //! a merge does (enter it, read them on its facts). Only approvers a
 //! demanded quorum counts are answered.
 
+mod allocation;
+
 use std::num::NonZeroU8;
 
 use worth_authz::{
