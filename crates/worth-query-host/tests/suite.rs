@@ -120,6 +120,7 @@ mod suite {
     mod producer_dependencies;
     mod provider_standing_list;
     mod query_pages;
+    mod rank_stage_holds;
     mod ranked_ties;
     mod readiness_disclosure;
     mod records_and_home_rows;

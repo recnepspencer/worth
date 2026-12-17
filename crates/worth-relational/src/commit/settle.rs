@@ -4,6 +4,7 @@
 
 mod dag;
 mod materialize;
+mod names;
 mod ranked;
 mod reads;
 mod wakes;
@@ -133,12 +134,7 @@ pub(super) fn settle_derived(tx: &mut Tx, work: &Work) -> Result<Option<Settleme
                     // The emitting stage is done: settle its names before
                     // any later stage reads them.
                     cache = ranked::Cache::default();
-                    wakes.before(&stages.state, names.unnamed().next().is_some());
-                    stages.advance(tx, |tx, _| {
-                        names.sweep(tx)?;
-                        tx.detach_unplaced()
-                    })?;
-                    stages.advance(tx, |tx, _| names.settle(tx))?;
+                    stages.settle_boundary(tx, (&schema, preview), &mut names, &mut wakes)?;
                     woke = true;
                 }
                 Stage::Withheld => {}
@@ -176,18 +172,10 @@ pub(super) fn settle_derived(tx: &mut Tx, work: &Work) -> Result<Option<Settleme
         }
         if !stages.pending(tx)? {
             cache = ranked::Cache::default();
-            wakes.before(&stages.state, names.unnamed().next().is_some());
-            stages.advance(tx, |tx, _| {
-                names.sweep(tx)?;
-                tx.detach_unplaced()
-            })?;
-        }
-        if !stages.pending(tx)? {
-            stages.advance(tx, |tx, _| names.settle(tx))?;
-            if !stages.pending(tx)? {
-                break;
+            match stages.settle_last(tx, &mut names, &mut wakes)? {
+                None => break,
+                Some(settled) => woke |= settled,
             }
-            woke = true;
         }
         // Settled names may wake the same readers only boundedly often.
         if woke || stages.indexes.is_none() {

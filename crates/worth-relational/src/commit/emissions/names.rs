@@ -5,7 +5,6 @@
 //! a subject: a parent key means the subject's own departing row first.
 use super::landing::Landed;
 use super::{Emissions, Error, Local, Owned, Pending, Settled, Tx};
-use crate::constraints::preview_sees;
 use crate::naming::{
     grammar_of, held_by, Discriminator, MergePosture, NameHolder, NameInput, NameKind, NameSpec,
     NamingBatch, OfEntity, PersistentName,
@@ -32,6 +31,17 @@ pub(super) fn held(tx: &mut Tx, id: EntityId) -> Result<Option<PersistentNameId>
     held_by(&mut tx.rows, NameHolder::Entity(id))
 }
 
+pub(super) fn birth_name(scheme: u32, occurrence: &InlineBytes) -> PersistentNameId {
+    let spec = NameSpec::new(scheme, occurrence.as_bytes());
+    grammar_of(OfEntity::TAG, &spec).mint()
+}
+
+/// A split needs at least two sides with pairwise distinct labels.
+pub(super) fn complete_split<'a>(mut sides: impl ExactSizeIterator<Item = &'a SplitKey>) -> bool {
+    let mut labels = BTreeSet::new();
+    sides.len() >= 2 && sides.all(|side| labels.insert((&side.context, &side.column)))
+}
+
 /// Whether the row `name` in the slot `local` may settle under `plan`, when
 /// `settled` is the kept merge that slot last settled.
 pub(super) fn continues(
@@ -43,10 +53,7 @@ pub(super) fn continues(
 ) -> Result<bool, Error> {
     Ok(match plan {
         PlannedName::Retire => true,
-        PlannedName::Birth(scheme, occurrence) => {
-            let spec = NameSpec::new(*scheme, occurrence.as_bytes());
-            name == grammar_of(OfEntity::TAG, &spec).mint()
-        }
+        PlannedName::Birth(scheme, occurrence) => name == birth_name(*scheme, occurrence),
         PlannedName::Split(_, side) => {
             let record = tx.with_naming(|n| n.record(name))?;
             record.discriminator == Discriminator::Typed(side.clone())
@@ -105,43 +112,31 @@ fn joined(
     Ok(names)
 }
 
+/// The departing row each subject held under a key.
+pub(super) type Departing = BTreeMap<Local, BTreeMap<EntityId, EntityId>>;
+
 /// The subjects of one writer that share a disclosure owner.
 #[derive(Clone, Default)]
 pub(super) struct Pool {
     /// The departing row each subject held under a key.
-    pub(super) departing: BTreeMap<Local, BTreeMap<EntityId, EntityId>>,
+    pub(super) departing: Departing,
     /// Each subject's rows and their names, as its last wave left them.
     pub(super) plans: BTreeMap<EntityId, (Owned, BTreeMap<Local, PlannedName>)>,
+    /// The rank each subject's writer runs at.
+    pub(super) ranks: BTreeMap<EntityId, u64>,
 }
 
 impl Pending {
-    pub(super) fn plan(&mut self, writer: RowKey, owner: EntityId, rows: Owned, plan: &Emissions) {
+    pub(super) fn plan(
+        &mut self,
+        (writer, rank): (RowKey, u64),
+        owner: EntityId,
+        rows: Owned,
+        plan: &Emissions,
+    ) {
         let pool = self.pools.entry((writer.aspect(), owner)).or_default();
         (pool.plans).insert(writer.entity(), (rows, plan.names.clone()));
-    }
-
-    pub(in crate::commit) fn settle(&mut self, tx: &mut Tx) -> Result<(), Error> {
-        if !self.lent.is_empty() {
-            return Err(Error::Schema("emitted identity already exists"));
-        }
-        self.fresh.clear();
-        let settled = std::mem::take(&mut self.settled);
-        let mut pools = std::mem::take(&mut self.pools);
-        for key in tx.imported.drafted.pools() {
-            if preview_sees(tx.previewer.as_ref(), key.1)? {
-                pools.entry(key).or_default();
-            }
-        }
-        let plans = pools.values().flat_map(|pool| pool.plans.values());
-        let live = plans.flat_map(|(rows, _)| rows.values().copied());
-        let live: BTreeSet<_> = live.collect();
-        for (&key, pool) in &mut pools {
-            // A row that returned keeps its name, whatever its plan states.
-            pool.part(|id| !live.contains(id));
-            let landed = pool.carry(tx, key, &settled)?;
-            pool.apply(tx, key.0, &landed, &settled)?;
-        }
-        Ok(())
+        pool.ranks.insert(writer.entity(), rank);
     }
 }
 
@@ -209,13 +204,15 @@ impl Pool {
         })
     }
 
-    fn apply(
+    /// Settles the pool's names. With `keep`, a departing row that no
+    /// lineage consumed keeps its name and is returned, still departing.
+    pub(super) fn apply(
         &self,
         tx: &mut Tx,
-        output: SchemaAspectId,
+        (output, keep): (SchemaAspectId, bool),
         landed: &Landed,
         settled: &Settled,
-    ) -> Result<(), Error> {
+    ) -> Result<Departing, Error> {
         // Retired names land first, so another row can continue a birth.
         let (mut retired, mut batch) = (Vec::new(), NamingBatch::<OfEntity>::new());
         let mut splits: BTreeMap<EntityId, Vec<(SplitKey, EntityId)>> = BTreeMap::new();
@@ -288,18 +285,26 @@ impl Pool {
             }
         }
         for (prior, parts) in splits {
-            let labels = parts.iter().map(|(side, _)| (&side.context, &side.column));
-            if parts.len() < 2 || labels.collect::<BTreeSet<_>>().len() != parts.len() {
+            if !complete_split(parts.iter().map(|(side, _)| side)) {
                 return Err(Error::Naming("split requires distinct sides"));
             }
             batch.split_emitted(input(consume(tx, &mut used, prior)?), parts);
         }
-        retired.extend(self.departing.values().flat_map(BTreeMap::values));
+        let mut kept = Departing::new();
+        for (local, holders) in &self.departing {
+            for (&subject, &id) in holders.iter().filter(|(_, id)| !used.contains(id)) {
+                match keep {
+                    true => drop(kept.entry(local.clone()).or_default().insert(subject, id)),
+                    false => retired.push(id),
+                }
+            }
+        }
         for id in retired.into_iter().filter(|id| !used.contains(id)) {
             if let Some(name) = held(tx, id)? {
                 tx.with_naming(|n| n.retire(name))?;
             }
         }
-        tx.with_naming(|n| batch.apply_emitted(n))
+        tx.with_naming(|n| batch.apply_emitted(n))?;
+        Ok(kept)
     }
 }

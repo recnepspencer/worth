@@ -1,0 +1,63 @@
+//! Settling the names a stage boundary, or the settlement's end, leaves
+//! pending. Names settle first with every row that left still held: they
+//! may wake the very producer that claims or splits one. Only the boundary
+//! those wakes leave sweeps the rows no producer may still claim, and
+//! retires their names.
+
+use super::wakes::Wakes;
+use super::{Stages, Tx};
+use crate::commit::emissions::{Boundary, Pending};
+use crate::derived::wave::Visible;
+use crate::schema::Schema;
+use crate::Error;
+
+impl Stages<'_> {
+    /// Settles the names of the emitting stage just done, before any later
+    /// stage reads them.
+    pub(super) fn settle_boundary(
+        &mut self,
+        tx: &mut Tx,
+        (schema, preview): (&Schema, Option<&Visible<'_>>),
+        names: &mut Pending,
+        wakes: &mut Wakes,
+    ) -> Result<(), Error> {
+        let boundary = names.boundary(tx, schema, &self.state, (&self.materialized.1, preview))?;
+        wakes.before(&self.state, names.settles(&boundary));
+        self.advance(tx, |tx, _| names.settle(tx, &boundary.provisional()))?;
+        let boundary = names.boundary(tx, schema, &self.state, (&self.materialized.1, preview))?;
+        self.advance(tx, |tx, _| {
+            names.sweep(tx, &boundary)?;
+            tx.detach_unplaced()
+        })?;
+        self.advance(tx, |tx, _| names.settle(tx, &boundary))?;
+        Ok(())
+    }
+
+    /// Settles every name left once nothing is pending. Answers `None` once
+    /// all have settled and nothing is pending again, otherwise whether the
+    /// names settled woke a reader.
+    pub(super) fn settle_last(
+        &mut self,
+        tx: &mut Tx,
+        names: &mut Pending,
+        wakes: &mut Wakes,
+    ) -> Result<Option<bool>, Error> {
+        let last = Boundary::default();
+        wakes.before(&self.state, names.settles(&last));
+        self.advance(tx, |tx, _| {
+            names.settle(tx, &Boundary::default().provisional())
+        })?;
+        if self.pending(tx)? {
+            return Ok(Some(true));
+        }
+        self.advance(tx, |tx, _| {
+            names.sweep(tx, &last)?;
+            tx.detach_unplaced()
+        })?;
+        if self.pending(tx)? {
+            return Ok(Some(false));
+        }
+        self.advance(tx, |tx, _| names.settle(tx, &last))?;
+        Ok(self.pending(tx)?.then_some(true))
+    }
+}

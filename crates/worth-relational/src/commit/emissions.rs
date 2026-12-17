@@ -1,12 +1,14 @@
 //! Diff one complete set against the current branch. The ownership rows
 //! participate in the same snapshot, read fence and log as their children.
 
+mod boundary;
 mod handoff;
 mod import;
 pub use import::Remap;
 mod landing;
 mod links;
 mod names;
+pub(super) use boundary::Boundary;
 pub(super) use handoff::Pending;
 use handoff::{slot_key, Settled};
 
@@ -314,7 +316,7 @@ pub(super) fn materialize(
         names.depart(tx, writer, local, child)?;
     }
     (names.lent).retain(|(from, local)| *from != writer || rows.rows.contains_key(local));
-    names.plan(writer, owner, current, rows);
+    names.plan((writer, rank.map_or(0, |r| r.rank)), owner, current, rows);
     Ok(())
 }
 

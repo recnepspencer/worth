@@ -7,7 +7,7 @@ use super::{Error, NodeId, Publication, Schema, Stages, Target, Work};
 use crate::constraints::{preview_sees, Observes};
 use crate::derived::{
     signal,
-    wave::{Dag, Item},
+    wave::{order_of, Dag, Item},
 };
 use crate::schema::Order;
 pub(super) use prefix::Prefix;
@@ -40,22 +40,11 @@ impl Stages<'_> {
         if tx.previewer.is_none() || !tx.schema.has_footprints() {
             return Ok(self.state.has_unsettled());
         }
-        for node in self.state.unsettled() {
-            let Some((decl, id)) = self.state.target_of(node) else {
-                continue;
-            };
-            let d = tx.schema.numbered(decl)?;
-            if matches!(d.order, Order::Unranked) && d.fixed.is_none() {
-                return Ok(true);
-            }
-            let root = self
-                .state
-                .preview_root(&tx.schema, &self.materialized.1, node, id)?;
-            if preview_sees(tx.previewer.as_ref(), root)? {
-                return Ok(true);
-            }
-        }
-        Ok(false)
+        let sees = |id| preview_sees(tx.previewer.as_ref(), id);
+        let mut settling = self
+            .state
+            .settling(&tx.schema, &self.materialized.1, Some(&sees));
+        Ok(settling.next().transpose()?.is_some())
     }
 }
 
@@ -142,14 +131,16 @@ impl Frontier {
                         self.rescan |= stages.entered.is_some();
                         continue;
                     }
-                    if stage > current {
-                        // Still marked in the graph. Its own frontier will
-                        // plan after all lower-stage publications.
-                        continue;
-                    }
                 }
-                if state.holds(d) {
+                if state.holds(order_of(d, item.0)) {
                     // Still marked; it runs once the earlier names settle.
+                    // A later root of this queue may read what it publishes,
+                    // so none runs before the hold is weighed again.
+                    self.rescan |= stages.entered.is_some();
+                    continue;
+                }
+                if self.stage.is_some_and(|current| stage > current) {
+                    // Its frontier follows the lower-stage publications.
                     continue;
                 }
                 // Graph invalidation brings along the placement's whole
@@ -197,11 +188,18 @@ impl Frontier {
                 continue;
             };
             if !stages.state.graph.is_current(node).map_err(signal)? {
-                nodes.push(node);
-                if matches!(schema.numbered(target.0)?.order, Order::Ranked { .. }) {
+                let decl = schema.numbered(target.0)?;
+                if matches!(decl.order, Order::Ranked { .. }) {
                     let item = stages.state.item(schema, &stages.materialized.1, node)?;
+                    // An emitter woken since enqueue may now hold this
+                    // layer. Leave its marks for the next frontier.
+                    if stages.state.holds(order_of(decl, item.0)) {
+                        self.rescan = true;
+                        return Ok(Vec::new());
+                    }
                     members.insert(target, item);
                 }
+                nodes.push(node);
             }
         }
         Ok(nodes)
@@ -278,12 +276,11 @@ impl Publication<'_> {
                 return Ok(());
             }
             self.report.dag_waves += 1;
-            self.report.dag_nodes_executed += wave.len();
             let before = stages.materialized.1.clone();
             let start = stages.materialized.0.len();
 
             let mut replan = false;
-            loop {
+            while !queue.rescan {
                 let ranked = queue.projections.is_empty();
                 let mut members = BTreeMap::new();
                 let targets = queue.next(&wave);
@@ -328,7 +325,12 @@ impl Publication<'_> {
                     continue;
                 }
                 if !self.publish(stages, settled, Vec::new())? {
-                    let pending = stages.state.unsettled();
+                    let sees = |id| preview_sees(self.tx.previewer.as_ref(), id);
+                    let pending = stages
+                        .state
+                        .settling(&self.tx.schema, &stages.materialized.1, Some(&sees))
+                        .map(|entry| entry.map(|(node, _, _)| node))
+                        .collect::<Result<_, _>>()?;
                     replan |= queue.enqueue(stages, &self.tx.schema, pending, self.targets)?;
                     continue;
                 }
@@ -357,12 +359,16 @@ impl Publication<'_> {
                     &|id| preview_sees(queue.preview.as_ref(), id),
                 )?;
             }
+            if queue.rescan {
+                return Ok(());
+            }
+            self.report.dag_nodes_executed += wave.len();
             for item in wave {
                 queue.roots.remove(&item);
                 queue.pending.remove(&item);
                 dag.release(item)?;
             }
-            if replan || queue.rescan {
+            if replan {
                 return Ok(());
             }
         }

@@ -3,7 +3,7 @@
 //! reductions wait for all writers, including newly emitted subjects.
 use super::state::GraphReads;
 use super::{signal, DerivedReport, DerivedState, Target};
-use crate::indexes::{rank_of, IndexSet, Watch};
+use crate::indexes::{IndexSet, Watch};
 use crate::rows::RowSpace;
 use crate::schema::{DerivedDecl, Order, Produced, ProducerFailure, Schema};
 use crate::Error;
@@ -15,7 +15,7 @@ use worth_signal::NodeId;
 mod dag;
 pub(crate) use dag::{Dag, FootprintIndex, FootprintWire, Item, Projections};
 mod hold;
-pub(crate) use hold::StageKey;
+pub(crate) use hold::{order_of, Hold};
 mod proposal;
 pub(crate) use proposal::Proposal;
 
@@ -82,30 +82,19 @@ impl Stage {
 }
 
 impl DerivedState {
-    fn buckets<'a>(&self, schema: &'a Schema, rows: &RowSpace) -> Result<Buckets<'a>, Error> {
+    fn buckets<'a>(
+        &self,
+        schema: &'a Schema,
+        rows: &RowSpace,
+        sees: Option<&Visible<'_>>,
+    ) -> Result<Buckets<'a>, Error> {
         let mut buckets = BTreeMap::<_, Vec<_>>::new();
-        for node in self.unsettled() {
-            let target = self
-                .target_of(node)
-                .ok_or(Error::Corrupt("missing producer target"))?;
-            let decl = schema.numbered(target.0)?;
-            if self.holds_blocked(decl) {
-                continue;
+        for entry in self.settling(schema, rows, sees) {
+            let (node, id, decl) = entry?;
+            let order = hold::order_in(schema, rows, decl, id)?;
+            if !self.holds_blocked(order) {
+                buckets.entry(order).or_default().push((node, id, decl));
             }
-            let order = match decl.order {
-                Order::Ranked { stage, .. } => (1, rank_of(schema, rows, target.1)?, stage),
-                Order::Index(_) => (0, 0, 0),
-                Order::Unranked if decl.fixed.is_some() => (0, 0, 0),
-                Order::Unranked => match decl.terminal {
-                    Some(stage) => (2, u64::from(stage), 0),
-                    None if !decl.emits.is_empty() => (3, 0, 0),
-                    None => (4, 0, 0),
-                },
-            };
-            buckets
-                .entry(order)
-                .or_default()
-                .push((node, target.1, decl));
         }
         Ok(buckets)
     }
@@ -121,23 +110,17 @@ impl DerivedState {
         (first_blocked, causes): (bool, Option<&WakeCauses>),
         dispatch: Dispatch<'_>,
     ) -> Result<Stage, Error> {
-        let mut buckets = self.buckets(schema, roots.0)?;
+        let preview = match dispatch {
+            Dispatch::Preview(sees) => Some(sees),
+            Dispatch::Commit | Dispatch::View => None,
+        };
+        let buckets = self.buckets(schema, roots.0, preview)?;
         if schema.has_footprints() && !matches!(dispatch, Dispatch::View) {
             let mut ranked = Vec::new();
             let mut declared = false;
-            for (key, entries) in &mut buckets {
+            for (key, entries) in &buckets {
                 if key.0 > 1 {
                     break;
-                }
-                if let Dispatch::Preview(sees) = dispatch {
-                    let mut visible = Vec::new();
-                    for (node, id, decl) in std::mem::take(entries) {
-                        let root = self.preview_root(schema, roots.0, node, id)?;
-                        if sees(root)? {
-                            visible.push((node, id, decl))
-                        }
-                    }
-                    *entries = visible;
                 }
                 for &(node, _, decl) in entries.iter() {
                     declared |= matches!(decl.order, Order::Ranked { .. });
@@ -147,11 +130,7 @@ impl DerivedState {
             if declared {
                 return Ok(Stage::Dag(ranked));
             }
-            buckets.retain(|_, v| !v.is_empty());
-            if matches!(dispatch, Dispatch::Preview(_))
-                && buckets.is_empty()
-                && self.has_unsettled()
-            {
+            if preview.is_some() && buckets.is_empty() && self.has_unsettled() {
                 return Ok(Stage::Withheld);
             }
         }
@@ -222,7 +201,7 @@ impl DerivedState {
         causes: &WakeCauses,
         base: &DerivedState,
     ) -> Result<Option<Bucket>, Error> {
-        let buckets = self.buckets(schema, rows)?;
+        let buckets = self.buckets(schema, rows, None)?;
         if let Some((&order @ (0, _, _), nodes)) = buckets.first_key_value() {
             return Ok(Some(Bucket {
                 order,
@@ -277,7 +256,7 @@ impl DerivedState {
     ) -> Result<Vec<NodeId>, Error> {
         let mut cycle = None;
         let mut ordered = false;
-        for ((tier, _, _), bucket) in buckets {
+        for (key @ (tier, _, _), bucket) in buckets {
             // Never pass an unsettled rank or stage to run a later writer.
             if ordered && tier <= 3 {
                 continue;
@@ -287,7 +266,7 @@ impl DerivedState {
             let blocked = cycle.is_some();
             let mut nodes = Vec::new();
             for (node, entity, decl) in bucket {
-                if tier == 4 && (decl.indexed > 1 && blocked || !blocked && self.holds(decl)) {
+                if tier == 4 && (decl.indexed > 1 && blocked || !blocked && self.holds(key)) {
                     continue;
                 }
                 nodes.push(node);
