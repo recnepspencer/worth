@@ -13,10 +13,10 @@ use worth_query_host::{
 
 use super::fixture::{grant, principal, ram_home, Cad, OWNER, VIEWER};
 
-const ONE: NonZeroU8 = NonZeroU8::MIN;
+pub(super) const ONE: NonZeroU8 = NonZeroU8::MIN;
 
 /// Registers `name`, a reader of `MAIN` that may protect it.
-fn steward(home: &Home<Cad>, name: &str) -> EntityId {
+pub(super) fn steward(home: &Home<Cad>, name: &str) -> EntityId {
     let who = principal(home, name, VIEWER);
     let label = format!("{name} protects");
     grant(
@@ -33,14 +33,14 @@ fn protects_grant(home: &Home<Cad>, name: &str) -> EntityId {
         .grant_id(format!("{name} protects").as_bytes())
 }
 
-fn missing(result: Result<impl std::fmt::Debug, Error>) -> Refusal {
+pub(super) fn missing(result: Result<impl std::fmt::Debug, Error>) -> Refusal {
     match result {
         Err(Error::Authz(refused)) => *refused,
         other => panic!("not an authorization refusal: {other:?}"),
     }
 }
 
-fn protect_refused(who: EntityId, branch: worth_query_host::BranchId) -> Refusal {
+pub(super) fn protect_refused(who: EntityId, branch: worth_query_host::BranchId) -> Refusal {
     Refusal::MissingRight {
         principal: who,
         ability: Ability::Protect,

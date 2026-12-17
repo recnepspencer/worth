@@ -6,6 +6,7 @@
 mod apply;
 mod authorized;
 mod blobs;
+mod catalog_reads;
 mod detach;
 pub use detach::Destination;
 mod adjacency;

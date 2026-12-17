@@ -75,6 +75,8 @@ pub(crate) struct Core {
     /// would; independent branches tick at once.
     pub(crate) ticking: Mutex<BTreeSet<BranchId>>,
     pub(crate) worker_schedules: Mutex<std::sync::Weak<ScheduleRegistry>>,
+    /// The directories this home publishes standing to as their provider.
+    pub(crate) standing_bindings: Mutex<Vec<governance::StandingBinding>>,
 }
 
 impl Core {
@@ -278,6 +280,7 @@ impl Core {
             footprints: Mutex::new(FootprintClock::default()),
             ticking: Mutex::default(),
             worker_schedules: Mutex::default(),
+            standing_bindings: Mutex::default(),
             rel,
             program,
             lowered,

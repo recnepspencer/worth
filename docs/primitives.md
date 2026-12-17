@@ -324,7 +324,9 @@ Undo cannot restore the deleted records.
 **Head tokens and S8.** `Session::expected_head` and
 `durable_expected_head` answer the branch head token (home, branch, head
 commit, movement generation, speculative flag) to any principal holding
-`Enter` on the branch, and refuse one that does not. The token is branch
+`Enter` on the branch, and refuse one that does not.
+`durable_expected_head` (like `durable_head_pin`) also refuses a memory-only
+fork or gesture with `Error::SpeculativeBranch`, even to a holder of `Enter`. The token is branch
 metadata outside the row and field disclosure S8 governs: a commit moves it
 even when every row it wrote is one the reader may not see, and
 `act_expected` then refuses with `Error::HeadMoved`. What the reader is

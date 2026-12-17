@@ -152,7 +152,7 @@ impl Tx {
     pub fn grant(&mut self, grant: &Grant) -> Result<(), Error> {
         check_grant_target(&self.schema, grant.target())?;
         if let GrantTarget::Branch(branch) = grant.target() {
-            self.base.reference(branch)?;
+            self.catalog.rely_on(&self.base.branches, branch)?;
         }
         self.home
             .put(grant_key(grant.target(), grant.id()), grant_cell(grant))
@@ -162,7 +162,7 @@ impl Tx {
     /// grants nothing from then on.
     pub fn revoke(&mut self, target: GrantTarget, grant: EntityId) -> Result<(), Error> {
         if let GrantTarget::Branch(branch) = target {
-            self.base.reference(branch)?;
+            self.catalog.rely_on(&self.base.branches, branch)?;
         }
         self.home.delete(grant_key(target, grant))
     }

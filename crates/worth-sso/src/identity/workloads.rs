@@ -3,9 +3,11 @@
 //! to PQ-mTLS certificates, delegated to by users, and revoked at once.
 use super::{
     ledger::{end_all, ended, logouts, Ledger, Writer},
+    provisioning::propagate,
     records::{
         bytes, key, Family, Workload, WorkloadCert, DELEGATIONS, REVOKED_WORKLOAD, USED_ASSERTION,
     },
+    roster::enlist,
     sessions::{after, draw_family_id, family_id},
     subjects::require_active,
     watermark::WATERMARK_SCOPE,
@@ -147,8 +149,10 @@ impl IdentityHome {
 
     /// Revokes workload `name` for good: its own family and every
     /// delegation it holds end, the revocation epoch moves, and its
-    /// principal is deactivated. Revoking it again changes nothing.
+    /// principal is deactivated: every bound application suspends it, and
+    /// every one bound later does too. Revoking it again changes nothing.
     pub fn revoke_workload(&self, name: &str) -> Result<(), Error> {
+        let mut apps = self.applications()?;
         self.0.home.govern(|g| {
             let now = g.now()?;
             let workload = self.workload(g, name)?;
@@ -164,8 +168,10 @@ impl IdentityHome {
                 }
             }
             end_all(g, &families, now)?;
-            g.set_principal(&principal_key(name), false)?;
-            Ok(())
+            let principal_key = principal_key(name);
+            enlist(g, &principal_key)?;
+            g.set_principal(&principal_key, false)?;
+            propagate(&mut apps, &principal_key, false)
         })
     }
 

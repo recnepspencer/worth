@@ -1,9 +1,11 @@
 //! A transaction's governance of branches: each branch's approval group
 //! thresholds, edited one group at a time, and every protected branch with
-//! its rules. Each read goes through the tracked home draft, so a change
-//! landing after the transaction began refuses it at the fence and the
-//! caller decides again on the new rows: two stewards each adding a group
-//! both land.
+//! its rules. Each read goes through the tracked home draft, and each
+//! branch it relies on, or the whole catalog it lists, is checked again at
+//! the fence, so a change landing after the transaction began refuses it
+//! there and the caller decides again on what that change left: two
+//! stewards each adding a group both land, and a group added to a branch
+//! deleted meanwhile is refused, not left behind.
 
 use std::collections::BTreeMap;
 use std::num::NonZeroU8;
@@ -13,8 +15,8 @@ use worth_id::{BranchId, EntityId};
 use worth_value::Value;
 
 use super::tx::Tx;
-use crate::constraints::{approval_groups_key, decode_approval_groups, protection_key};
-use crate::rows::{cell, BranchSharingRow};
+use crate::constraints::{approval_groups_key, decode_approval_groups};
+use crate::rows::cell;
 use crate::Error;
 
 /// A branch whose enforced protection is not open, as one transaction
@@ -29,12 +31,13 @@ pub struct ProtectedBranch {
 
 impl Tx {
     /// `branch`'s approval group thresholds as this transaction leaves
-    /// them, in group order; the read joins its read set.
+    /// them, in group order; the read joins its read set, and the branch
+    /// must still exist when it publishes.
     pub fn approval_groups(
         &mut self,
         branch: BranchId,
     ) -> Result<Vec<(EntityId, NonZeroU8)>, Error> {
-        self.base.reference(branch)?;
+        self.catalog.rely_on(&self.base.branches, branch)?;
         match self.home.get(&approval_groups_key(branch))? {
             Some(row) => decode_approval_groups(&row),
             None => Ok(Vec::new()),
@@ -70,15 +73,14 @@ impl Tx {
     /// protection is not open, in branch order, whether or not anyone may
     /// enter it: governance answers for each, and a front door serving a
     /// steward decides the steward's right in the same transaction. Every
-    /// protection and group row read joins the read set.
+    /// protection and group row read joins the read set, and the list of
+    /// branches is checked again at the fence: a branch forked or deleted
+    /// meanwhile reruns the transaction.
     pub fn protected_branches(&mut self) -> Result<Vec<ProtectedBranch>, Error> {
-        let branches: Vec<BranchId> = self.base.branches.keys().copied().collect();
         let mut protected = Vec::new();
-        for branch in branches {
-            let recorded = match self.home.get(&protection_key(branch))? {
-                Some(row) => BranchSharingRow::decode(&row)?.protection(),
-                None => self.base.reference(branch)?.sharing.protection(),
-            };
+        for branch in self.catalog.list(&self.base.branches) {
+            let sharing = self.base.reference(branch)?.sharing;
+            let recorded = self.with_facts(|f| f.protection(branch, sharing.protection()))?;
             let protection = self.schema.enforced(recorded);
             if protection != BranchProtection::open() {
                 let approval_groups = self.approval_groups(branch)?;

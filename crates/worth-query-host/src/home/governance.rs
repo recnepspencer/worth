@@ -37,6 +37,15 @@ impl<P> super::Home<P> {
     pub fn standing_binding(&self) -> StandingBinding {
         StandingBinding(std::sync::Arc::downgrade(&self.core))
     }
+
+    /// The directories this home, as their identity provider, publishes
+    /// standing to: one list for this open of the home, shared by every
+    /// handle on it. A standing change holds its lock from its commit to
+    /// its publication, and a new binding from its catch-up to joining the
+    /// list, so neither misses the other whichever handle made it.
+    pub fn standing_bindings(&self) -> &std::sync::Mutex<Vec<StandingBinding>> {
+        &self.core.standing_bindings
+    }
 }
 
 impl StandingBinding {

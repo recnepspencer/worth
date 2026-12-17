@@ -140,11 +140,7 @@ impl IdentityHome {
     ) -> Result<(), Error> {
         let (given_name, given_active) = change;
         let principal_key = subject.principal_key();
-        let mut apps = self
-            .0
-            .applications
-            .lock()
-            .map_err(|_| Error::InvalidConfig)?;
+        let mut apps = self.applications()?;
         let active = self.0.home.govern(|g| {
             let (_, status) = standing(g, &principal_key)?;
             let was_active = status == PrincipalStatus::Active;
@@ -216,11 +212,7 @@ impl IdentityHome {
     /// provider claims stay recorded, so a later sign-in still moves them.
     fn deprovision_user(&self, subject: &FederatedSubject) -> Result<(), Error> {
         let principal_key = subject.principal_key();
-        let mut apps = self
-            .0
-            .applications
-            .lock()
-            .map_err(|_| Error::InvalidConfig)?;
+        let mut apps = self.applications()?;
         self.0.home.govern(|g| {
             let stored = g.read::<FederatedUser>(&key(&principal_key)?)?;
             let Some(mut user) = stored.filter(|u| u.user_name.is_some()) else {

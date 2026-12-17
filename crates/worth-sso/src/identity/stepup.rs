@@ -123,12 +123,7 @@ impl SsoStepUpAuthenticator {
     /// until it closes. Reopened, it takes a fresh authenticator, bound
     /// again: catching up twice changes nothing.
     pub fn bind<P: WorthProgram>(&self, app: &Home<P>) -> Result<(), Error> {
-        let mut applications = self
-            .idp
-            .0
-            .applications
-            .lock()
-            .map_err(|_| Error::InvalidConfig)?;
+        let mut applications = self.idp.applications()?;
         if self.application.get().is_some() {
             return Err(Error::InvalidConfig);
         }

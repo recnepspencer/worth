@@ -17,14 +17,14 @@ use worth_sso::{
     FederatedSubject, IdentityHome, RelyingParty, ScimUserWrite, SsoStepUpAuthenticator,
 };
 
-const APP: HomeId = HomeId::from_bytes([7; 16]);
-const ALICE: &[u8] = b"idp:okta:sub:alice";
+pub(super) const APP: HomeId = HomeId::from_bytes([7; 16]);
+pub(super) const ALICE: &[u8] = b"idp:okta:sub:alice";
 
-fn alice() -> Test<FederatedSubject> {
+pub(super) fn alice() -> Test<FederatedSubject> {
     Ok(FederatedSubject::from_principal_key(ALICE).ok_or("a subject")?)
 }
 
-fn set_active(idp: &IdentityHome, active: bool) -> Test {
+pub(super) fn set_active(idp: &IdentityHome, active: bool) -> Test {
     let write = ScimUserWrite::Update {
         user_name: None,
         active: Some(active),
@@ -33,13 +33,13 @@ fn set_active(idp: &IdentityHome, active: bool) -> Test {
 }
 
 /// Opens the application home on `disk`, closed first if it was open.
-fn open(disk: &RamDisk, clock: &std::sync::Arc<ManualClock>) -> Test<Home<App>> {
+pub(super) fn open(disk: &RamDisk, clock: &std::sync::Arc<ManualClock>) -> Test<Home<App>> {
     let config = HomeConfig::new(APP, clock.clone(), CursorKey::new([17; 32]));
     Ok(Home::<App>::open(RamMedia::new(disk), config)?.0)
 }
 
 /// A fresh step-up verifier of `idp`, bound to `app`.
-fn bind(idp: &IdentityHome, app: &Home<App>) -> Test<SsoStepUpAuthenticator> {
+pub(super) fn bind(idp: &IdentityHome, app: &Home<App>) -> Test<SsoStepUpAuthenticator> {
     let verifier = idp.step_up_authenticator(RelyingParty::new(ORIGIN)?, true);
     verifier.bind(app)?;
     Ok(verifier)
@@ -47,16 +47,22 @@ fn bind(idp: &IdentityHome, app: &Home<App>) -> Test<SsoStepUpAuthenticator> {
 
 /// Provisions Alice, opens a proposal on the application home that only
 /// her team's vote lands, and has her vote for it.
-fn proposal_alice_approved(idp: &IdentityHome, app: &Home<App>) -> Test {
+pub(super) fn proposal_alice_approved(idp: &IdentityHome, app: &Home<App>) -> Test {
     let create = ScimUserWrite::Create {
         user_name: "alice".into(),
         active: None,
     };
     idp.apply_scim_user(&alice()?, &create)?;
+    proposal_approved_by(app, ALICE)
+}
+
+/// Opens a proposal on the application home that only the team of the
+/// principal `reviewer` names lands, and has that principal vote for it.
+pub(super) fn proposal_approved_by(app: &Home<App>, reviewer: &[u8]) -> Test {
     let (lander, author, reviewer) = (
         signer(app, b"lander")?,
         signer(app, b"author")?,
-        signer(app, ALICE)?,
+        signer(app, reviewer)?,
     );
     let g = app.governance();
     let quality = g.register_principal(b"quality")?;
@@ -70,17 +76,17 @@ fn proposal_alice_approved(idp: &IdentityHome, app: &Home<App>) -> Test {
     let none = Resolutions::new();
     let digest = lander.branches().preview_merge(source, &none)?.digest();
     reviewer.branches().approve(MAIN, source, digest)?;
-    assert_eq!(review(app)?, (true, vec![]), "alice's vote lands it");
+    assert_eq!(review(app)?, (true, vec![]), "the reviewer's vote lands it");
     Ok(())
 }
 
 /// Alice's standing in `app`, as its own governance answers.
-fn standing(app: &Home<App>) -> Test<PrincipalStatus> {
+pub(super) fn standing(app: &Home<App>) -> Test<PrincipalStatus> {
     Ok(app.governance().find_principal(ALICE)?.1)
 }
 
 /// Whether the proposal's quorum is met, and why each vote is discarded.
-fn review(app: &Home<App>) -> Test<(bool, Vec<ApprovalDiscard>)> {
+pub(super) fn review(app: &Home<App>) -> Test<(bool, Vec<ApprovalDiscard>)> {
     let lander = app.governance().find_principal(b"lander")?.0;
     let lander = app.session(lander)?;
     let source = lander.branches().lookup("proposal")?;
@@ -100,9 +106,9 @@ fn review(app: &Home<App>) -> Test<(bool, Vec<ApprovalDiscard>)> {
     ))
 }
 
-const INACTIVE: (bool, &[ApprovalDiscard]) = (false, &[ApprovalDiscard::Inactive]);
+pub(super) const INACTIVE: (bool, &[ApprovalDiscard]) = (false, &[ApprovalDiscard::Inactive]);
 
-fn assert_review(app: &Home<App>, (met, discarded): (bool, &[ApprovalDiscard])) -> Test {
+pub(super) fn assert_review(app: &Home<App>, (met, discarded): (bool, &[ApprovalDiscard])) -> Test {
     assert_eq!(review(app)?, (met, discarded.to_vec()));
     Ok(())
 }

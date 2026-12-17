@@ -48,9 +48,10 @@ pub use workloads::WorkloadToken;
 use crate::{codec::TokenVerifier, policy::TokenPolicy, ring::HybridKeyRing, Error};
 use keys::{open_ring, Unsealed};
 use records::Record;
-use std::sync::Arc;
+use std::sync::{Arc, MutexGuard};
 use worth_query_host::{
-    Ability, Draft, Grant, GrantTarget, Home, PrincipalId, Rights, Run, Session, Timestamp, MAIN,
+    Ability, Draft, Grant, GrantTarget, Home, PrincipalId, Rights, Run, Session, StandingBinding,
+    Timestamp, MAIN,
 };
 
 /// The principal the identity home writes as.
@@ -69,7 +70,6 @@ struct Inner {
     ring: HybridKeyRing,
     unsealed: Arc<Unsealed>,
     revocations: RevocationView,
-    applications: std::sync::Mutex<Vec<worth_query_host::StandingBinding>>,
 }
 
 impl IdentityHome {
@@ -107,7 +107,6 @@ impl IdentityHome {
             ring,
             unsealed,
             revocations,
-            applications: std::sync::Mutex::default(),
         })))
     }
 
@@ -142,6 +141,15 @@ impl IdentityHome {
 
     pub(crate) fn now(&self) -> Result<Timestamp, Error> {
         Ok(self.0.home.clock()?)
+    }
+
+    /// The applications bound to this home, locked: one list for every
+    /// handle opened on the home, so a standing change made through one
+    /// reaches an application bound through another. Hold it from a
+    /// standing change's commit to its publication, and from a binding's
+    /// catch-up to its joining the list.
+    fn applications(&self) -> Result<MutexGuard<'_, Vec<StandingBinding>>, Error> {
+        (self.0.home.standing_bindings().lock()).map_err(|_| Error::InvalidConfig)
     }
 
     fn session(&self) -> Result<Session<Identity>, Error> {

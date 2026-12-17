@@ -148,6 +148,7 @@ mod suite {
     mod spilled_sibling_writes;
     mod spine_projections;
     mod standing_races;
+    mod steward_fences;
     mod steward_governance;
     mod tier_one_producers;
     mod transition_gates;
