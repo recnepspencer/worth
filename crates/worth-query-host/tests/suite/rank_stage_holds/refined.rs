@@ -1,6 +1,9 @@
+//! Refined dispatch orders names across ranks as well as stages.
+//!
 //! A stock and eight disjoint cuts. Each cut needs the stock's whole
 //! chain first. The cuts then share a frontier at each of seven stages,
 //! including the stage whose extent comes from Influence.
+mod departures;
 use super::*;
 use crate::suite::fixture::{principal, OWNER};
 use std::sync::{
@@ -318,4 +321,19 @@ fn disjoint_instances_share_four_workers_with_terminal_names() {
 #[test]
 fn disjoint_named_instances_share_four_workers_before_their_readers() {
     separated_cuts(true);
+}
+
+#[test]
+fn an_earlier_rank_sees_the_later_layouts_explicit_retirement() {
+    departures::check(departures::Change::Retire);
+}
+
+#[test]
+fn an_earlier_rank_sees_the_later_layouts_omitted_stud_as_retired() {
+    departures::check(departures::Change::Omit);
+}
+
+#[test]
+fn an_earlier_rank_sees_its_split_side_when_a_later_layout_completes_the_split() {
+    departures::check(departures::Change::Split);
 }

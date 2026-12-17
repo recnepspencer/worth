@@ -242,6 +242,9 @@ impl DerivedState {
         parts.nodes.sort_unstable_by_key(|(t, _)| *t);
         let mut expanded = Self::hydrated(schema, before, &parts)?;
         expanded.footprints = self.footprints.clone();
+        // Expansion can resume the same DAG frontier. Its hold belongs to
+        // this dispatch, independent of the graph's new node numbers.
+        expanded.held = std::mem::take(&mut self.held);
         expanded.changed_targets = std::mem::take(&mut self.changed_targets);
         *self = expanded;
         Ok(())
