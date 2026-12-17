@@ -151,6 +151,36 @@ impl Tx {
         self.retain_boundary(next_boundary(&self.base, audience)?);
         Ok(allowed)
     }
+
+    /// Refuses unless `principal` holds `ability` on `branch` itself at
+    /// `at`, decided on the grants, memberships and standing committed when
+    /// this transaction began. Every fact read joins its read set and the
+    /// commit is fenced to the next grant boundary, so a revocation,
+    /// suspension or lapse landing before the seal refuses the commit and
+    /// the caller, run again, is refused here.
+    pub fn require_branch_ability(
+        &mut self,
+        (principal, at): (worth_id::EntityId, worth_value::Timestamp),
+        branch: BranchId,
+        ability: Ability,
+    ) -> Result<(), Error> {
+        self.base.reference(branch)?;
+        let audience = Audience::new(principal, branch, at);
+        let policy = self.schema.policy().clone();
+        let allowed = self.with_facts(|facts| {
+            let access = Authorizer::new(facts, &policy).access(audience)?;
+            Ok::<_, worth_authz::Error>(access.check_branch(ability, branch).is_allowed())
+        })??;
+        self.retain_boundary(next_boundary(&self.base, audience)?);
+        match allowed {
+            true => Ok(()),
+            false => Err(Error::Authz(worth_authz::Error::MissingRight {
+                principal,
+                ability,
+                target: GrantTarget::Branch(branch),
+            })),
+        }
+    }
 }
 
 /// Refuses `actor`, when one is bound, unless it may exercise `ability`

@@ -12,7 +12,7 @@
 //! name and is never listed.
 
 use crate::{EffectPosture, Home};
-use worth_authz::{Ability, BranchProtection};
+use worth_authz::{Ability, BranchProtection, Rights};
 use worth_home::{ForkPlan, ForkProtection};
 use worth_id::BranchId;
 use worth_relational::{DurabilityPolicy, ForkGrantCeiling, Sharing};
@@ -112,11 +112,27 @@ impl<'s, P> SessionBranches<'s, P> {
     /// Forks the session's branch as `name`, durable, inheriting every
     /// branch grant.
     pub fn create(&self, name: &str) -> Result<BranchId, Error> {
-        self.fork(
-            name,
-            DurabilityPolicy::PowerLossDurable,
-            ForkGrantCeiling::inherit_all(),
-        )
+        self.create_withholding(name, Rights::NONE)
+    }
+
+    /// Forks the session's branch as `name`, durable, inheriting every
+    /// branch grant without the rights `withheld`, domain abilities kept.
+    /// The name, the protection its branch rules declare and the copied
+    /// grants land in the fork's one delta, so withholding
+    /// [`Ability::Protect`] and [`Ability::Fork`] seals a release branch:
+    /// no copied grant ever lets its creator reopen it or branch from it.
+    pub fn create_withholding(&self, name: &str, withheld: Rights) -> Result<BranchId, Error> {
+        let ceiling = match withheld.is_empty() {
+            true => ForkGrantCeiling::inherit_all(),
+            // An undeclared domain ability is never held, so the built-in
+            // rights and the declared ones are every right a grant holds.
+            false => {
+                let domain = self.core().program.domain_rights();
+                let every = Rights::of(&Ability::ALL).union(domain);
+                ForkGrantCeiling::at_most(every.without(withheld))
+            }
+        };
+        self.fork(name, DurabilityPolicy::PowerLossDurable, ceiling)
     }
 
     /// Forks the session's branch as `name` with `durability`, carrying no

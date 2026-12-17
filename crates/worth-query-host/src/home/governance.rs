@@ -49,11 +49,28 @@ impl StandingBinding {
 
     /// Publish the provider's standing. False means the home was dropped.
     pub fn set_active(&self, key: &[u8], active: bool) -> Result<bool, Error> {
+        self.set_standings([(key, active)])
+    }
+
+    /// Publish the provider's standing of every directory key in one
+    /// transaction: all of them land or none. Each is idempotent; an
+    /// active one for a key this home never registered records nothing,
+    /// an inactive one vetoes the key before it registers. False means
+    /// the home was dropped.
+    pub fn set_standings<'k>(
+        &self,
+        standings: impl IntoIterator<Item = (&'k [u8], bool)>,
+    ) -> Result<bool, Error> {
         let Some(core) = self.0.upgrade() else {
             return Ok(false);
         };
-        let principal = core.lowered.schema.principal_named(key);
-        Governance::new(&core).change(|tx| tx.set_provider_standing(principal, active))?;
+        let schema = &core.lowered.schema;
+        let standings: Vec<_> = (standings.into_iter())
+            .map(|(key, active)| (schema.principal_named(key), active))
+            .collect();
+        Governance::new(&core).change(|tx| {
+            (standings.iter()).try_for_each(|&(who, active)| tx.set_provider_standing(who, active))
+        })?;
         Ok(true)
     }
 }
@@ -174,14 +191,22 @@ impl<'h> Governance<'h> {
         Ok(self.core.rel.linked_principals(principal)?)
     }
 
-    /// Replace the group thresholds used by BranchGroups on this branch.
-    /// An empty list removes configuration and leaves that quorum unmet.
-    pub fn set_approval_groups(
+    /// Requires `threshold` approvers from `group` for a `BranchGroups`
+    /// quorum on `branch`, keeping every other group: one change, as
+    /// [`GovernanceTx::add_approval_group`](crate::GovernanceTx::add_approval_group) makes it.
+    pub fn add_approval_group(
         &self,
         branch: BranchId,
-        groups: &[(EntityId, std::num::NonZeroU8)],
+        group: EntityId,
+        threshold: std::num::NonZeroU8,
     ) -> Result<(), Error> {
-        self.change(|tx| tx.set_approval_groups(branch, groups))
+        self.change(|tx| tx.set_approval_group(branch, group, Some(threshold)))
+    }
+
+    /// Drops `group` from `branch`'s approval groups, keeping the rest; a
+    /// branch left with none leaves its group quorum unmet.
+    pub fn remove_approval_group(&self, branch: BranchId, group: EntityId) -> Result<(), Error> {
+        self.change(|tx| tx.set_approval_group(branch, group, None))
     }
 
     /// The current group thresholds in group order.

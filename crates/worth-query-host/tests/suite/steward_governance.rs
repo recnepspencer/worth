@@ -1,0 +1,192 @@
+//! A steward's governance change checks the steward's right in the same
+//! transaction that makes it: a revocation landing before the commit
+//! refuses the whole change, and two stewards each adding an approval
+//! group both keep theirs. A steward's summary of the protected branches
+//! lists every one, whatever the steward may enter.
+
+use std::num::NonZeroU8;
+
+use worth_authz::Error as Refusal;
+use worth_query_host::{
+    Ability, BranchProtection, EntityId, Error, Grant, GrantTarget, Home, Rights, MAIN,
+};
+
+use super::fixture::{grant, principal, ram_home, Cad, OWNER, VIEWER};
+
+const ONE: NonZeroU8 = NonZeroU8::MIN;
+
+/// Registers `name`, a reader of `MAIN` that may protect it.
+fn steward(home: &Home<Cad>, name: &str) -> EntityId {
+    let who = principal(home, name, VIEWER);
+    let label = format!("{name} protects");
+    grant(
+        home,
+        (&label, who),
+        &[Ability::Protect],
+        GrantTarget::Branch(MAIN),
+    );
+    who
+}
+
+fn protects_grant(home: &Home<Cad>, name: &str) -> EntityId {
+    home.governance()
+        .grant_id(format!("{name} protects").as_bytes())
+}
+
+fn missing(result: Result<impl std::fmt::Debug, Error>) -> Refusal {
+    match result {
+        Err(Error::Authz(refused)) => *refused,
+        other => panic!("not an authorization refusal: {other:?}"),
+    }
+}
+
+fn protect_refused(who: EntityId, branch: worth_query_host::BranchId) -> Refusal {
+    Refusal::MissingRight {
+        principal: who,
+        ability: Ability::Protect,
+        target: GrantTarget::Branch(branch),
+    }
+}
+
+#[test]
+fn two_stewards_adding_different_approval_groups_both_keep_theirs() {
+    let home = ram_home();
+    let (ann, bea) = (steward(&home, "ann"), steward(&home, "bea"));
+    let quality = home.governance().register_principal(b"quality").unwrap();
+    let structural = home.governance().register_principal(b"structural").unwrap();
+    let mut attempts = 0;
+    home.govern(|g| {
+        attempts += 1;
+        g.require_branch_right(ann, MAIN, Ability::Protect)?;
+        let before = g.approval_groups(MAIN)?;
+        if attempts == 1 {
+            // Bea's change lands after Ann's attempt read the groups.
+            home.govern(|g| {
+                g.require_branch_right(bea, MAIN, Ability::Protect)?;
+                g.add_approval_group(MAIN, structural, ONE)
+            })
+            .unwrap();
+        }
+        g.add_approval_group(MAIN, quality, ONE)?;
+        Ok::<_, Error>(before)
+    })
+    .unwrap();
+    assert_eq!(attempts, 2, "ann's attempt ran again on bea's groups");
+    let mut both = vec![(quality, ONE), (structural, ONE)];
+    both.sort();
+    assert_eq!(home.governance().approval_groups(MAIN).unwrap(), both);
+
+    let two = NonZeroU8::new(2).unwrap();
+    home.governance()
+        .add_approval_group(MAIN, quality, two)
+        .unwrap();
+    home.governance()
+        .remove_approval_group(MAIN, structural)
+        .unwrap();
+    let left = home.governance().approval_groups(MAIN).unwrap();
+    assert_eq!(left, vec![(quality, two)], "one group changed, one dropped");
+}
+
+#[test]
+fn a_steward_revoked_mid_attempt_is_refused_and_lands_nothing() {
+    let home = ram_home();
+    let ann = steward(&home, "ann");
+    let quality = home.governance().register_principal(b"quality").unwrap();
+    let (old, new) = (
+        home.governance().register_principal(b"old").unwrap(),
+        home.governance().register_principal(b"new").unwrap(),
+    );
+    let mut attempts = 0;
+    let refused = home.govern(|g| {
+        attempts += 1;
+        g.require_branch_right(ann, MAIN, Ability::Protect)?;
+        if attempts == 1 {
+            let revoked = protects_grant(&home, "ann");
+            home.governance()
+                .revoke(GrantTarget::Branch(MAIN), revoked)
+                .unwrap();
+        }
+        g.add_approval_group(MAIN, quality, ONE)?;
+        g.link_principals(old, new)
+    });
+    assert_eq!(missing(refused), protect_refused(ann, MAIN));
+    assert_eq!(attempts, 2, "the revocation ran the attempt again");
+    let governance = home.governance();
+    assert!(governance.approval_groups(MAIN).unwrap().is_empty());
+    assert!(!governance.linked_principals(old).unwrap().contains(&new));
+}
+
+#[test]
+fn a_steward_without_the_right_is_refused_on_the_branch_it_names() {
+    let home = ram_home();
+    let reader = principal(&home, "reader", OWNER);
+    let quality = home.governance().register_principal(b"quality").unwrap();
+    let refused = home.govern(|g| {
+        g.require_branch_right(reader, MAIN, Ability::Protect)?;
+        g.add_approval_group(MAIN, quality, ONE)
+    });
+    assert_eq!(missing(refused), protect_refused(reader, MAIN));
+    assert!(home.governance().approval_groups(MAIN).unwrap().is_empty());
+    let unknown = worth_query_host::BranchId::new(9_999);
+    let absent = home.govern(|g| g.require_branch_right(reader, unknown, Ability::Protect));
+    assert!(absent.is_err(), "a branch that does not exist refuses");
+}
+
+#[test]
+fn the_protected_branch_summary_lists_branches_the_steward_cannot_enter() {
+    let home = ram_home();
+    let ann = steward(&home, "ann");
+    let owner = home.session(principal(&home, "owner", OWNER)).unwrap();
+    let release = owner.branches().create("release/1.0").unwrap();
+    let explore = owner.branches().create("explore").unwrap();
+    let quality = home.governance().register_principal(b"quality").unwrap();
+    home.governance()
+        .add_approval_group(release, quality, ONE)
+        .unwrap();
+    let keeps_out = home.governance().grant_id(b"ann kept out of release");
+    let deny = Grant::deny(
+        keeps_out,
+        ann,
+        Rights::of(&[Ability::Enter]),
+        GrantTarget::Branch(release),
+    );
+    home.governance().grant(&deny).unwrap();
+
+    let ann_sees = home.session(ann).unwrap().branches().list("").unwrap();
+    assert!(!ann_sees.iter().any(|(_, branch)| *branch == release));
+    let summary = home.govern(|g| g.protected_branches(ann)).unwrap();
+    let listed = summary.iter().find(|held| held.branch == release);
+    let listed = listed.expect("release is listed though ann cannot enter it");
+    assert_eq!(listed.name.as_deref(), Some("release/1.0"));
+    let declared = home.governance().protection(release).unwrap();
+    assert_eq!(listed.protection, declared);
+    assert_eq!(listed.approval_groups, vec![(quality, ONE)]);
+    assert!(
+        summary.iter().all(|held| held.branch != explore),
+        "an open branch is no protected branch"
+    );
+    assert!(summary
+        .iter()
+        .all(|held| held.protection != BranchProtection::open()));
+
+    let shared = BranchProtection::open().forbid_delete();
+    home.governance().protect(explore, shared).unwrap();
+    let summary = home.govern(|g| g.protected_branches(ann)).unwrap();
+    let explore_listed = summary.iter().find(|held| held.branch == explore);
+    assert_eq!(explore_listed.map(|held| held.protection), Some(shared));
+}
+
+#[test]
+fn the_protected_branch_summary_refuses_a_caller_without_protect_on_main() {
+    let home = ram_home();
+    let owner = principal(&home, "owner", OWNER);
+    let ann = steward(&home, "ann");
+    let summary = home.govern(|g| g.protected_branches(owner));
+    assert_eq!(missing(summary), protect_refused(owner, MAIN));
+    let revoked = protects_grant(&home, "ann");
+    home.governance()
+        .revoke(GrantTarget::Branch(MAIN), revoked)
+        .unwrap();
+    let summary = home.govern(|g| g.protected_branches(ann));
+    assert_eq!(missing(summary), protect_refused(ann, MAIN));
+}

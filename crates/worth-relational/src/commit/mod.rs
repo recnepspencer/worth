@@ -39,6 +39,8 @@ mod submission;
 mod tx;
 mod tx_class;
 mod tx_delegated;
+mod tx_governance;
+pub use tx_governance::ProtectedBranch;
 mod tx_graph;
 mod tx_home;
 mod tx_laws;

@@ -58,7 +58,7 @@ worth_program! {
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
-fn signer(home: &Home<App>, key: &[u8]) -> Test<Session<App>> {
+pub(super) fn signer(home: &Home<App>, key: &[u8]) -> Test<Session<App>> {
     let g = home.governance();
     let who = g.register_principal(key)?;
     for (tag, target) in [
@@ -156,7 +156,8 @@ fn scim_rejudges_a_pending_team_vote_and_never_lifts_a_local_suspension() -> Tes
     };
     reviewer.branches().approve(MAIN, source, digest)?;
     assert!(!progress()?.met);
-    g.set_approval_groups(MAIN, &[(quality, one), (structural, one)])?;
+    g.add_approval_group(MAIN, quality, one)?;
+    g.add_approval_group(MAIN, structural, one)?;
     assert!(g.approval_groups(source)?.is_empty());
     assert!(!progress()?.met);
     other.branches().approve(MAIN, source, digest)?;
@@ -176,7 +177,7 @@ fn scim_rejudges_a_pending_team_vote_and_never_lifts_a_local_suspension() -> Tes
     idp.link_federated_author(&app, local.principal(), &alice)?;
     assert_eq!(discard()?, ApprovalDiscard::AuthorCannotApprove);
     assert!(!progress()?.met);
-    g.set_approval_groups(MAIN, &[(quality, one)])?;
+    g.remove_approval_group(MAIN, structural)?;
     assert!(progress()?.met);
     active(false)?;
     g.deactivate_principal(who)?;

@@ -48,7 +48,7 @@ pub use action_plan::{
 pub use authors::authors_of;
 pub use commit::{
     CommitStage, DelegatedChange, FieldReader, FieldWrites, FreshAuthSpend, ObservationRevision,
-    StagedBlobId, Tx, MAIN,
+    ProtectedBranch, StagedBlobId, Tx, MAIN,
 };
 pub use constraints::{grant_named, ForkGrantCeiling, InitialOwner};
 pub use derived::DerivedReport;

@@ -6,6 +6,7 @@
 use super::{
     ledger::{Ledger, Writer},
     records::{bytes, key, FederatedGroup, FederatedName, FederatedUser, GROUP, MEMBERS, PARAM},
+    roster::enlist,
     subjects::{set_standing, standing},
     IdentityHome,
 };
@@ -20,7 +21,11 @@ use worth_query_host::{PrincipalStatus, StandingBinding};
 /// Serialize SCIM writes with binding. Apply vetoes before committing a
 /// suspension, lift them only after committing activation. Repeated writes
 /// are idempotent. A failed cross-home write can only leave extra vetoes.
-fn propagate(apps: &mut Vec<StandingBinding>, key: &[u8], active: bool) -> Result<(), Error> {
+pub(super) fn propagate(
+    apps: &mut Vec<StandingBinding>,
+    key: &[u8],
+    active: bool,
+) -> Result<(), Error> {
     let mut result = Ok(());
     apps.retain(|app| match app.set_active(key, active) {
         Ok(live) => live,
@@ -41,13 +46,26 @@ pub(crate) struct ScimUser {
     pub active: bool,
 }
 
-/// What a SCIM write sets on a user: each field it names, and nothing
-/// else.
+/// One SCIM write to a provider's user, as [`IdentityHome::apply_scim_user`]
+/// applies it in process and the SCIM routes apply it over HTTP.
 // v2-guard: plain-data
-#[derive(Clone, Debug, Default)]
-pub(crate) struct UserChange {
-    pub user_name: Option<String>,
-    pub active: Option<bool>,
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum ScimUserWrite {
+    /// Creates the user under `user_name`, which no other user of its
+    /// provider may hold: active unless `active` is `Some(false)`.
+    Create {
+        user_name: String,
+        active: Option<bool>,
+    },
+    /// Changes the user its SCIM client created: each field it names,
+    /// and nothing else, so leaving `active` out never reactivates a user
+    /// deactivated meanwhile.
+    Update {
+        user_name: Option<String>,
+        active: Option<bool>,
+    },
+    /// Deactivates the user, signs it out everywhere and forgets its name.
+    Delete,
 }
 
 /// One change a SCIM write makes to a group's members, applied in order
@@ -92,17 +110,35 @@ impl IdentityHome {
         Ok(stored.and_then(|n| FederatedSubject::from_principal_key(n.principal.as_bytes())))
     }
 
-    /// Creates the user `subject` (`create`), active unless `change` says
-    /// otherwise, or changes the one its SCIM client created. Its name,
-    /// which no other user of its provider may hold, and its standing
-    /// change only where `change` names them: a write that leaves
-    /// `active` out never reactivates a user deactivated meanwhile.
-    pub(crate) fn provision_user(
+    /// Applies one SCIM `write` to the user `subject` in one commit, the
+    /// same one the SCIM routes make. A standing change reaches every bound
+    /// application, and every application bound later catches up on it.
+    pub fn apply_scim_user(
         &self,
         subject: &FederatedSubject,
-        change: &UserChange,
+        write: &ScimUserWrite,
+    ) -> Result<(), Error> {
+        match write {
+            ScimUserWrite::Create { user_name, active } => {
+                self.provision_user(subject, (Some(user_name), *active), true)
+            }
+            ScimUserWrite::Update { user_name, active } => {
+                self.provision_user(subject, (user_name.as_deref(), *active), false)
+            }
+            ScimUserWrite::Delete => self.deprovision_user(subject),
+        }
+    }
+
+    /// Creates the user `subject` (`create`) or changes the one its SCIM
+    /// client created, setting its name and standing only where `change`
+    /// names them.
+    fn provision_user(
+        &self,
+        subject: &FederatedSubject,
+        change: (Option<&str>, Option<bool>),
         create: bool,
     ) -> Result<(), Error> {
+        let (given_name, given_active) = change;
         let principal_key = subject.principal_key();
         let mut apps = self
             .0
@@ -119,7 +155,7 @@ impl IdentityHome {
                 (false, None) => return Err(Error::NotProvisioned),
                 _ => {}
             }
-            let user_name = match (&change.user_name, &held) {
+            let user_name = match (given_name, &held) {
                 (Some(given), _) => {
                     BoundedString::<PARAM>::new(given).map_err(|_| Error::ProvisioningRefused)?
                 }
@@ -152,14 +188,17 @@ impl IdentityHome {
             // Only a write that names `active` changes it. A user created
             // inactive is suspended, never left unknown: an unknown
             // principal's first federated sign-in would activate it.
-            let active = change.active.unwrap_or(was_active || create);
+            let active = given_active.unwrap_or(was_active || create);
             let target = if active {
                 PrincipalStatus::Active
             } else {
                 PrincipalStatus::Suspended
             };
-            if status != target {
-                set_standing(g, &principal_key, active)?;
+            // A user whose standing stays as it was is enlisted all the
+            // same: a later binding learns it from this home either way.
+            match status != target {
+                true => set_standing(g, &principal_key, active)?,
+                false => enlist(g, &principal_key)?,
             }
             if !active {
                 propagate(&mut apps, &principal_key, false)?;
@@ -175,7 +214,7 @@ impl IdentityHome {
     /// Deprovisions the user `subject` in one commit: deactivates it,
     /// signs it out everywhere and forgets its name. The groups its
     /// provider claims stay recorded, so a later sign-in still moves them.
-    pub(crate) fn deprovision_user(&self, subject: &FederatedSubject) -> Result<(), Error> {
+    fn deprovision_user(&self, subject: &FederatedSubject) -> Result<(), Error> {
         let principal_key = subject.principal_key();
         let mut apps = self
             .0

@@ -76,6 +76,7 @@ mod suite {
     mod grant_standing;
     mod graph_and_names;
     mod graph_walks;
+    mod head_token_disclosure;
     mod history_tree;
     mod history_vectors;
     mod home_reads_and_nonces_in_actions;
@@ -137,6 +138,7 @@ mod suite {
     mod schedule_reads;
     mod scope_twins;
     mod sealed_home_records;
+    mod sealed_release_branches;
     mod secret_reveal;
     mod settlement_indexes;
     mod spatial_and_each_indexes;
@@ -146,6 +148,7 @@ mod suite {
     mod spilled_sibling_writes;
     mod spine_projections;
     mod standing_races;
+    mod steward_governance;
     mod tier_one_producers;
     mod transition_gates;
     mod transparent_spillover;

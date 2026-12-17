@@ -1,0 +1,226 @@
+//! An application home bound to a co-hosted identity home learns every
+//! standing change it missed while it was closed: binding suspends a user
+//! deactivated meanwhile, discarding its pending approvals as `Inactive`,
+//! lifts the provider's suspension of one reactivated, and changes nothing
+//! when bound again, after a warm or a cold reopen alike.
+use super::{
+    cohosted_approvals::{signer, App, Edit, Part},
+    fixture::{subject, Idp, Test},
+    passkey_device::ORIGIN,
+};
+use std::num::NonZeroU8;
+use worth_query_host::{
+    ApprovalDiscard, CursorKey, Home, HomeConfig, HomeId, ManualClock, PrincipalId,
+    PrincipalStatus, RamDisk, RamMedia, Resolutions, Run, MAIN,
+};
+use worth_sso::{
+    FederatedSubject, IdentityHome, RelyingParty, ScimUserWrite, SsoStepUpAuthenticator,
+};
+
+const APP: HomeId = HomeId::from_bytes([7; 16]);
+const ALICE: &[u8] = b"idp:okta:sub:alice";
+
+fn alice() -> Test<FederatedSubject> {
+    Ok(FederatedSubject::from_principal_key(ALICE).ok_or("a subject")?)
+}
+
+fn set_active(idp: &IdentityHome, active: bool) -> Test {
+    let write = ScimUserWrite::Update {
+        user_name: None,
+        active: Some(active),
+    };
+    Ok(idp.apply_scim_user(&alice()?, &write)?)
+}
+
+/// Opens the application home on `disk`, closed first if it was open.
+fn open(disk: &RamDisk, clock: &std::sync::Arc<ManualClock>) -> Test<Home<App>> {
+    let config = HomeConfig::new(APP, clock.clone(), CursorKey::new([17; 32]));
+    Ok(Home::<App>::open(RamMedia::new(disk), config)?.0)
+}
+
+/// A fresh step-up verifier of `idp`, bound to `app`.
+fn bind(idp: &IdentityHome, app: &Home<App>) -> Test<SsoStepUpAuthenticator> {
+    let verifier = idp.step_up_authenticator(RelyingParty::new(ORIGIN)?, true);
+    verifier.bind(app)?;
+    Ok(verifier)
+}
+
+/// Provisions Alice, opens a proposal on the application home that only
+/// her team's vote lands, and has her vote for it.
+fn proposal_alice_approved(idp: &IdentityHome, app: &Home<App>) -> Test {
+    let create = ScimUserWrite::Create {
+        user_name: "alice".into(),
+        active: None,
+    };
+    idp.apply_scim_user(&alice()?, &create)?;
+    let (lander, author, reviewer) = (
+        signer(app, b"lander")?,
+        signer(app, b"author")?,
+        signer(app, ALICE)?,
+    );
+    let g = app.governance();
+    let quality = g.register_principal(b"quality")?;
+    g.add_member(reviewer.principal(), quality)?;
+    g.add_approval_group(MAIN, quality, NonZeroU8::MIN)?;
+    let source = author.branches().create("proposal")?;
+    author.branches().switch(source)?;
+    let principal = author.principal();
+    (author.act::<Edit, _>(Run::Fresh, principal, None, |d| d.insert(Part { size: 5 })))?
+        .executed()?;
+    let none = Resolutions::new();
+    let digest = lander.branches().preview_merge(source, &none)?.digest();
+    reviewer.branches().approve(MAIN, source, digest)?;
+    assert_eq!(review(app)?, (true, vec![]), "alice's vote lands it");
+    Ok(())
+}
+
+/// Alice's standing in `app`, as its own governance answers.
+fn standing(app: &Home<App>) -> Test<PrincipalStatus> {
+    Ok(app.governance().find_principal(ALICE)?.1)
+}
+
+/// Whether the proposal's quorum is met, and why each vote is discarded.
+fn review(app: &Home<App>) -> Test<(bool, Vec<ApprovalDiscard>)> {
+    let lander = app.governance().find_principal(b"lander")?.0;
+    let lander = app.session(lander)?;
+    let source = lander.branches().lookup("proposal")?;
+    let preview = lander
+        .branches()
+        .preview_merge(source, &Resolutions::new())?;
+    let rule = preview
+        .readiness()
+        .approvals
+        .first()
+        .ok_or("one rule")?
+        .1
+        .clone();
+    Ok((
+        rule.met,
+        rule.discarded.into_iter().map(|(_, why)| why).collect(),
+    ))
+}
+
+const INACTIVE: (bool, &[ApprovalDiscard]) = (false, &[ApprovalDiscard::Inactive]);
+
+fn assert_review(app: &Home<App>, (met, discarded): (bool, &[ApprovalDiscard])) -> Test {
+    assert_eq!(review(app)?, (met, discarded.to_vec()));
+    Ok(())
+}
+
+#[test]
+fn binding_after_a_deactivation_missed_while_closed_suspends_and_discards() -> Test {
+    let idp = Idp::new()?;
+    let disk = RamDisk::new();
+    let app = open(&disk, &idp.clock)?;
+    let verifier = bind(&idp.idp, &app)?;
+    proposal_alice_approved(&idp.idp, &app)?;
+    drop((verifier, app));
+
+    set_active(&idp.idp, false)?;
+    let app = open(&disk, &idp.clock)?;
+    assert_eq!(standing(&app)?, PrincipalStatus::Active, "not yet told");
+    let verifier = bind(&idp.idp, &app)?;
+    assert_eq!(standing(&app)?, PrincipalStatus::Suspended);
+    assert_review(&app, INACTIVE)?;
+    let source = app.session(app.governance().find_principal(b"lander")?.0)?;
+    let proposal = source.branches().lookup("proposal")?;
+    let none = Resolutions::new();
+    assert!(source
+        .branches()
+        .merge_branch(proposal, &none, None, None)
+        .is_err());
+
+    // Bound again, on the same open home: nothing moves.
+    bind(&idp.idp, &app)?;
+    assert_eq!(standing(&app)?, PrincipalStatus::Suspended);
+    assert_review(&app, INACTIVE)?;
+    drop(verifier);
+    Ok(())
+}
+
+#[test]
+fn binding_after_a_reactivation_missed_while_closed_lifts_the_suspension() -> Test {
+    let idp = Idp::new()?;
+    let disk = RamDisk::new();
+    let app = open(&disk, &idp.clock)?;
+    let verifier = bind(&idp.idp, &app)?;
+    proposal_alice_approved(&idp.idp, &app)?;
+    set_active(&idp.idp, false)?;
+    assert_eq!(standing(&app)?, PrincipalStatus::Suspended, "told live");
+    drop((verifier, app));
+
+    set_active(&idp.idp, true)?;
+    let app = open(&disk, &idp.clock)?;
+    assert_eq!(standing(&app)?, PrincipalStatus::Suspended, "not yet told");
+    let _verifier = bind(&idp.idp, &app)?;
+    assert_eq!(standing(&app)?, PrincipalStatus::Active);
+    assert_review(&app, (true, &[]))?;
+    Ok(())
+}
+
+#[test]
+fn a_cold_reopen_of_both_homes_still_catches_up_and_a_local_suspension_stays() -> Test {
+    let idp = Idp::new()?;
+    let disk = RamDisk::new();
+    let app = open(&disk, &idp.clock)?;
+    let verifier = bind(&idp.idp, &app)?;
+    proposal_alice_approved(&idp.idp, &app)?;
+    let local = app.governance().register_principal(b"local")?;
+    drop((verifier, app));
+
+    idp.idp.apply_scim_user(&alice()?, &ScimUserWrite::Delete)?;
+    let idp = idp.reopen()?;
+    let app = open(&disk, &idp.clock)?;
+    let verifier = bind(&idp.idp, &app)?;
+    assert_eq!(standing(&app)?, PrincipalStatus::Suspended);
+    assert_review(&app, INACTIVE)?;
+    drop((verifier, app));
+
+    // A principal the identity home never set the standing of keeps the
+    // standing the application gave it.
+    let idp = idp.reopen()?;
+    let app = open(&disk, &idp.clock)?;
+    app.governance().deactivate_principal(local)?;
+    let _verifier = bind(&idp.idp, &app)?;
+    assert_eq!(
+        app.governance().principal_status(local)?,
+        PrincipalStatus::Suspended
+    );
+    assert_eq!(standing(&app)?, PrincipalStatus::Suspended);
+    Ok(())
+}
+
+#[test]
+fn a_subject_deactivated_directly_is_suspended_live_and_on_a_later_bind() -> Test {
+    let idp = Idp::new()?;
+    let disk = RamDisk::new();
+    let app = open(&disk, &idp.clock)?;
+    let register = |n| -> Test<PrincipalId> {
+        idp.idp.register_subject(subject(n))?;
+        Ok(app
+            .governance()
+            .register_principal(&subject(n).principal_key())?)
+    };
+    let (first, second) = (register(1)?, register(2)?);
+    let status = |app: &Home<App>, who| app.governance().principal_status(who);
+    let verifier = bind(&idp.idp, &app)?;
+    idp.idp.deactivate_subject(subject(1))?;
+    assert_eq!(
+        status(&app, first)?,
+        PrincipalStatus::Suspended,
+        "told live"
+    );
+    drop((verifier, app));
+
+    idp.idp.deactivate_subject(subject(2))?;
+    let app = open(&disk, &idp.clock)?;
+    assert_eq!(
+        status(&app, second)?,
+        PrincipalStatus::Active,
+        "not yet told"
+    );
+    let _verifier = bind(&idp.idp, &app)?;
+    assert_eq!(status(&app, first)?, PrincipalStatus::Suspended);
+    assert_eq!(status(&app, second)?, PrincipalStatus::Suspended);
+    Ok(())
+}

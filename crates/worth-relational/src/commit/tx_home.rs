@@ -137,27 +137,6 @@ impl Tx {
         Ok(())
     }
 
-    /// Replace one branch's approval group thresholds as one tracked row.
-    pub fn set_approval_groups(
-        &mut self,
-        branch: BranchId,
-        groups: &[(EntityId, std::num::NonZeroU8)],
-    ) -> Result<(), Error> {
-        self.base.reference(branch)?;
-        let key = crate::constraints::approval_groups_key(branch);
-        if groups.is_empty() {
-            return self.home.delete(key);
-        }
-        let ordered: std::collections::BTreeMap<_, _> = groups.iter().copied().collect();
-        if ordered.len() != groups.len() {
-            return Err(Error::Schema("duplicate approval group"));
-        }
-        let fields = ordered
-            .into_iter()
-            .flat_map(|(group, count)| [Value::Entity(group), Value::UInt(u64::from(count.get()))]);
-        self.home.put(key, cell(fields.collect()))
-    }
-
     pub fn add_member(&mut self, member: EntityId, group: EntityId) -> Result<(), Error> {
         self.home
             .put(membership_key(member, group), cell(Vec::new()))

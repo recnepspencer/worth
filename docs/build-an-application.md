@@ -760,11 +760,35 @@ const RELEASE: QuorumExpr = QuorumExpr::AllDistinct(&[
 const TEAMS: QuorumExpr = QuorumExpr::BranchGroups { distinct_signers: true, distinct_from_authors: true };
 
 let one = NonZeroU8::MIN;
-governance.set_approval_groups(MAIN, &[(quality, one), (structural, one)])?; // empty list: unmet
+governance.add_approval_group(MAIN, quality, one)?;   // no groups: unmet
+governance.add_approval_group(MAIN, structural, one)?;
 assert_eq!(governance.approval_groups(MAIN)?.len(), 2);
+governance.remove_approval_group(MAIN, structural)?;
 ```
 
+Each edit reads the installed groups in its own commit and changes only the
+one it names, so two stewards adding different groups at once keep both.
 Leaving a group discards that principal's vote with `LacksAbility`.
+
+A steward acting on its own authority checks that authority in the same
+commit as the change. Inside `home.govern`, `require_branch_right(steward,
+branch, Ability::Protect)` reads the steward's grants through the
+transaction, so a revocation that lands first makes the whole change fail
+and one that lands meanwhile runs it again, refused:
+
+```rust
+home.govern(|g| {
+    g.require_branch_right(steward, MAIN, Ability::Protect)?;
+    g.add_approval_group(MAIN, quality, one)?;
+    g.link_principals(old, new) // same commit, same check
+})?;
+```
+
+`g.protected_branches(steward)` lists every branch whose protection is not
+`BranchProtection::open()`, with its name, protection and approval groups,
+whatever the steward may enter. It refuses a steward without `Protect` on
+`MAIN`, checked in the same attempt. `session.branches().list` shows only
+the branches its reader may enter, so it is no governance summary.
 
 One person can author under an old identity and vote under a new one.
 `governance.link_principals(old, new)` records that both identities are
@@ -1776,10 +1800,24 @@ verifier. The change matches users by directory key. A suspension or
 DELETE takes effect in the app before the SCIM response. Pending approvals
 from that user then return `ApprovalDiscard::Inactive`. Reactivation lifts
 only the provider's suspension. A local `deactivate_principal` stays in
-place until the app lifts it. Standing changes made while no app is bound
-are not replayed when an app binds later. Bind before you mount the SCIM
+place until the app lifts it. The identity home keeps a durable list of
+every user whose standing it set. `bind` first gives the app each listed
+user's current standing, so a user deactivated while the app was closed is
+suspended before the app trusts anything, and its pending approvals return
+`Inactive`. A user reactivated meanwhile has the provider's suspension
+lifted. Binding again after a reopen, even a cold one, changes nothing.
+Each open of the app takes a fresh verifier. Bind before you mount the SCIM
 routes. To link a federated user with an earlier local author in the app,
 call `identity.link_federated_author(&app, local, &subject)`.
+
+An in-process provisioner applies the same writes without HTTP. Each one
+takes the same path the routes take:
+
+```rust
+identity.apply_scim_user(&subject, &ScimUserWrite::Create { user_name: "alice".into(), active: None })?;
+identity.apply_scim_user(&subject, &ScimUserWrite::Update { user_name: None, active: Some(false) })?;
+identity.apply_scim_user(&subject, &ScimUserWrite::Delete)?;
+```
 
 ## 6. Read through `Session::pin`
 
@@ -2329,6 +2367,12 @@ session.branches().merge_branch(explore, &Resolutions::default(), Some(review.di
   outside world. A clean `Home::close` discards every memory-only branch whose
   protection does not forbid deleting it, with its name and any history line
   or bookmark it is, so each name is free again; a protected one is kept.
+- **Sealed releases.** `branches().create_withholding("release/1.0",
+  Rights::of(&[Ability::Protect, Ability::Fork]))` forks durably, every
+  copied grant without the rights withheld. The name, the protection its
+  `WorthBranch` rule declares and the narrowed grants land in one commit,
+  so even the steward who created it cannot `protect` it open or fork it
+  through a copied grant, while `Enter`, `Merge` and the rest stay.
 - **Tags.** Read a branch-local `u32` slot with `branches().tag(branch, slot)`.
   Pass `TagChange::Create(commit)`, `Move { expected, to }` or
   `Delete { expected }` to `branches().change_tag(branch, slot, change)`.
