@@ -8,7 +8,11 @@
 //! producers refuses within a few passes, never after thousands. A pass
 //! wakes only what it left unsettled that was not already: a reader marked
 //! before the names settled, held behind an earlier stage, waits for that
-//! stage, not for the names, and is not woken by them.
+//! stage, not for the names, and is not woken by them. Names that settle
+//! and wake no reader at all are progress too, and free: settling empties
+//! the names pending, which only a producer emitting again refills. A pass
+//! with no names pending that wakes nothing still costs one, so a boundary
+//! with nothing to settle cannot repeat without end.
 
 use std::collections::BTreeSet;
 
@@ -20,6 +24,8 @@ pub(super) struct Wakes {
     remaining: usize,
     /// What was unsettled before the pass, which it did not wake.
     waiting: BTreeSet<Target>,
+    /// Whether the pass found names pending to settle.
+    pending: bool,
 }
 
 impl Wakes {
@@ -29,22 +35,26 @@ impl Wakes {
             woken: BTreeSet::new(),
             remaining: levels.saturating_mul(levels.saturating_add(2)),
             waiting: BTreeSet::new(),
+            pending: false,
         }
     }
 
-    /// Notes what `state` leaves unsettled before names settle.
-    pub(super) fn before(&mut self, state: &DerivedState) {
+    /// Notes what `state` leaves unsettled before names settle, and whether
+    /// any are `pending`.
+    pub(super) fn before(&mut self, state: &DerivedState, pending: bool) {
         self.waiting = unsettled(state).collect();
+        self.pending = pending;
     }
 
     /// Counts the pass that woke what `state` now leaves unsettled.
     pub(super) fn pass(&mut self, state: &DerivedState) -> Result<(), Error> {
         let waiting = std::mem::take(&mut self.waiting);
-        let mut progressed = false;
+        let (mut woke, mut progressed) = (false, false);
         for target in unsettled(state).filter(|t| !waiting.contains(t)) {
+            woke = true;
             progressed |= self.woken.insert(target);
         }
-        if progressed {
+        if progressed || (std::mem::take(&mut self.pending) && !woke) {
             return Ok(());
         }
         self.remaining = (self.remaining.checked_sub(1))

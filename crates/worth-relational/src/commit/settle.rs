@@ -133,7 +133,7 @@ pub(super) fn settle_derived(tx: &mut Tx, work: &Work) -> Result<Option<Settleme
                     // The emitting stage is done: settle its names before
                     // any later stage reads them.
                     cache = ranked::Cache::default();
-                    wakes.before(&stages.state);
+                    wakes.before(&stages.state, names.unnamed().next().is_some());
                     stages.advance(tx, |tx, _| {
                         names.sweep(tx)?;
                         tx.detach_unplaced()
@@ -176,7 +176,7 @@ pub(super) fn settle_derived(tx: &mut Tx, work: &Work) -> Result<Option<Settleme
         }
         if !stages.pending(tx)? {
             cache = ranked::Cache::default();
-            wakes.before(&stages.state);
+            wakes.before(&stages.state, names.unnamed().next().is_some());
             stages.advance(tx, |tx, _| {
                 names.sweep(tx)?;
                 tx.detach_unplaced()
