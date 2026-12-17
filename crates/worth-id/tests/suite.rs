@@ -257,6 +257,7 @@ const LABELS: [&str; Domain::ALL.len()] = [
     "worth.keyed-entity.v1",
     "worth.sso.signing-key.v1",
     "worth.application.v1",
+    "worth.relational.name_scope",
 ];
 
 #[test]

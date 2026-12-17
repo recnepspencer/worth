@@ -38,6 +38,7 @@ pub(super) struct Settlement {
 /// the action wrote nothing or the cold head proves its outputs still hold.
 /// Nothing is stored: a long output field is its reference until sealing.
 pub(super) fn settle_derived(tx: &mut Tx, work: &Work) -> Result<Option<Settlement>, Error> {
+    tx.refresh_written_gates()?;
     let schema = tx.schema.clone();
     if schema.derived().is_empty() {
         return Ok(None);
@@ -52,6 +53,7 @@ pub(super) fn settle_derived(tx: &mut Tx, work: &Work) -> Result<Option<Settleme
         tx.detach_unplaced()?;
         return Ok(None);
     }
+    let changes = tx.verify_gates(changes)?;
     let base = tx.rows.base().clone();
     let clock = tx.commit_clock()?;
     let authored = phase_rows(&base, &changes, clock)?;
@@ -110,8 +112,12 @@ pub(super) fn settle_derived(tx: &mut Tx, work: &Work) -> Result<Option<Settleme
             clock,
         };
         let before = cache.before(&stages);
+        let mut woke = false;
         if let Some(roots) = &stages.indexes {
             use crate::derived::wave::{Dispatch, Stage};
+            let held = stages
+                .state
+                .hold_after(&schema, publication.names.unnamed())?;
             let sees = |root| crate::constraints::preview_sees(previewer.as_ref(), root);
             let stage = stages.state.settle_stage(
                 &schema,
@@ -126,6 +132,17 @@ pub(super) fn settle_derived(tx: &mut Tx, work: &Work) -> Result<Option<Settleme
                 },
             )?;
             match stage {
+                _ if held && stage.idle() => {
+                    // The emitting stage is done: settle its names before
+                    // any later stage reads them.
+                    cache = ranked::Cache::default();
+                    stages.advance(tx, |tx, _| {
+                        names.sweep(tx)?;
+                        tx.detach_unplaced()
+                    })?;
+                    stages.advance(tx, |tx, _| names.settle(tx))?;
+                    woke = true;
+                }
                 Stage::Withheld => {}
                 Stage::Settled(nodes) => {
                     let advanced = publication.publish(&mut stages, nodes, Vec::new())?;
@@ -171,13 +188,16 @@ pub(super) fn settle_derived(tx: &mut Tx, work: &Work) -> Result<Option<Settleme
             if !stages.pending(tx)? {
                 break;
             }
+            woke = true;
         }
-        if stages.indexes.is_none() {
+        // Settled names may wake their readers only boundedly often.
+        if woke || stages.indexes.is_none() {
             remaining = remaining
                 .checked_sub(1)
                 .ok_or(Error::Schema("cyclic emitted subject dependency"))?;
         }
     }
+    stages.state.release_hold();
     stages.materialized.0 = tx.rows.changes()?;
     if levels != 0 && !schema.unique().is_empty() {
         stages.advance(tx, |tx, s| claims(tx, &s.materialized.0))?;
@@ -253,7 +273,7 @@ impl Stages<'_> {
     ) -> Result<bool, Error> {
         tx.rows.begin_stage();
         tx.rows.enter_phase(self.phase);
-        let result = write(tx, self);
+        let result = write(tx, self).and_then(|()| tx.refresh_stage_gates());
         tx.rows.enter_phase(AUTHORED);
         result?;
         // Read only writes in this wave. A key previously written by the

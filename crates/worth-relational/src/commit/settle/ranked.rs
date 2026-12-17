@@ -244,6 +244,8 @@ impl Publication<'_> {
         let advanced = stages.advance(self.tx, |tx, s| {
             materialize(tx, &s.state, &touched, self.names)
         })?;
+        // A reader this wave woke, or declared, waits for the names it planned.
+        (stages.state).hold_unnamed(&self.tx.schema, self.names.unnamed())?;
         Ok(advanced || stages.indexes.is_some())
     }
 }

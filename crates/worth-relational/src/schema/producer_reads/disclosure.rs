@@ -84,6 +84,13 @@ impl DerivedReads<'_, '_> {
         }
     }
 
+    /// The disclosure scope of the subject, whose lineage gates its
+    /// producer reads names through: its discloser, or itself outside
+    /// every class.
+    pub(crate) fn subject_scope(&mut self) -> Result<EntityId, Unproduced> {
+        Ok(self.subject_discloser()?.unwrap_or(self.subject))
+    }
+
     pub(super) fn subject_discloser(&mut self) -> Result<Discloser, Unproduced> {
         if let Some(known) = self.discloser_of_subject {
             return Ok(known);

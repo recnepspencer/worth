@@ -82,12 +82,13 @@ impl FootprintIndex {
 
     // A clean predecessor is not in the dispatched wave. Its persisted
     // image must still justify a read, even when only the reader ran. A
-    // named member justifies its read from whichever root publishes it.
+    // named member is resolved to the root that publishes it, so that
+    // root is among the reader's own and covers the read.
     pub(super) fn require_edge(
         &self,
         schema: &super::Schema,
         (stage, writer_stage): (u16, u16),
-        (read, writer): (EntityId, EntityId),
+        writer: EntityId,
         reader: EntityId,
     ) -> Result<(), Error> {
         // A later-stage read is justified by the very authored edge that
@@ -108,7 +109,7 @@ impl FootprintIndex {
         };
         let (_, _, a) = posting(writer)?;
         let (_, _, b) = posting(reader)?;
-        if !b.references().contains(&read) && !b.covers(writer, &a) {
+        if !b.covers(writer, &a) {
             if writer_stage > stage {
                 return Err(Error::Producer(
                     "read outside the ranked prerequisite footprint".into(),
@@ -125,11 +126,17 @@ impl FootprintIndex {
             .or_insert_with(|| Layer::new(&self.pages))
     }
 
-    /// Every stage's roots that name `member` through its publisher.
-    pub(super) fn readers_of(&self, member: EntityId) -> Result<Vec<(u16, EntityId)>, Error> {
+    /// Every stage's roots that name `member`, now placed in `home`, and
+    /// that its move can reschedule.
+    pub(super) fn readers_of(
+        &self,
+        member: EntityId,
+        home: Option<u64>,
+    ) -> Result<Vec<(u16, EntityId)>, Error> {
         let mut found = Vec::new();
         for (&stage, layer) in &self.layers {
-            found.extend(layer.readers_of(member)?.into_iter().map(|id| (stage, id)));
+            let readers = layer.readers_of(member, home)?;
+            found.extend(readers.into_iter().map(|id| (stage, id)));
         }
         Ok(found)
     }
@@ -192,8 +199,15 @@ impl Layer {
         }
         Ok(())
     }
-    /// The roots whose posting names `member` without resolving to it.
-    pub(super) fn readers_of(&self, member: EntityId) -> Result<Vec<EntityId>, Error> {
+    /// The roots whose posting names `member` without resolving to it,
+    /// and that resolved it to a publisher or stand where it is placed
+    /// now, in `home`. Any other reader resolves it to none either side of
+    /// the move: no partition reschedules for another's rows.
+    pub(super) fn readers_of(
+        &self,
+        member: EntityId,
+        home: Option<u64>,
+    ) -> Result<Vec<EntityId>, Error> {
         let p = (MEMBERS, Lane::Member(member));
         let mut found = Vec::new();
         self.reverse.visit(
@@ -208,7 +222,17 @@ impl Layer {
                 }
             },
         )?;
-        Ok(found)
+        let mut affected = Vec::with_capacity(found.len());
+        for id in found {
+            let Some((cluster, _, posting)) = self.get(id)? else {
+                continue;
+            };
+            let published = (posting.resolution()).any(|(m, root)| m == member && root.is_some());
+            if published || Some(cluster) == home {
+                affected.push(id);
+            }
+        }
+        Ok(affected)
     }
     pub(super) fn remove(&mut self, id: EntityId) -> Result<(), Error> {
         if let Some(v) = self.get(id)? {

@@ -197,6 +197,11 @@ system_clusters! {
     /// The target branch's required approval groups.
     ApprovalGroups = 34 =>
         AuthoritativeHome, Raw, Authored, Unchecked, NoEntity, Inert, Forbidden;
+    /// Disclosure-scoped lineage gates: `(scope, name)` while the name is
+    /// disclosed in that scope, each name's scope and liveness, and the
+    /// names each child-table entity discloses.
+    NameScopes = 35 =>
+        AuthoritativeBranch, Rebuild, DerivedCleanup, Unchecked, NoEntity, Inert, Forbidden;
 }
 
 impl SystemCluster {

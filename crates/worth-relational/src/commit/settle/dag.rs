@@ -148,6 +148,10 @@ impl Frontier {
                         continue;
                     }
                 }
+                if state.holds(d) {
+                    // Still marked; it runs once the earlier names settle.
+                    continue;
+                }
                 // Graph invalidation brings along the placement's whole
                 // downstream chain. Attribute these marks after seeing the
                 // entire delta, independent of node registration order.

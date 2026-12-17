@@ -17,7 +17,7 @@ use worth_relational::{
     WalkDirection, MAIN,
 };
 use worth_store::RamDisk;
-use worth_value::{DeleteRule, GraphLaw, Value};
+use worth_value::{DeleteRule, GraphLaw, ManualClock, Value};
 
 use super::classes::Class;
 use super::fixture::{clock, open, SCOPE};
@@ -55,6 +55,8 @@ pub(super) const CELLS: Class = Class {
     via: 70,
 };
 pub(super) const NAMES: u32 = 1;
+/// Cell names that split into parts `1` and `2`.
+pub(super) const PARTS: u32 = 2;
 /// A scope apart from `SCOPE`.
 pub(super) const HIDDEN: ScopeKey = ScopeKey::new(2);
 
@@ -133,10 +135,16 @@ pub(super) fn tables() -> SchemaBuilder {
     builder
 }
 
-fn schema(held: &Held) -> Schema {
+/// The sheets program; without `classed`, its cells are disclosed with
+/// nothing but themselves.
+fn schema(held: &Held, classed: bool) -> Schema {
     let held = held.clone();
-    CELLS
-        .declare(tables())
+    let tables = tables().naming(NamingScheme::new(PARTS).split_into(&[1, 2]));
+    let classes = match classed {
+        true => CELLS.declare(tables),
+        false => tables.relation(CELLS.relation()),
+    };
+    classes
         .policy(CELLS.inherited(RebacPolicy::new()))
         .derived(DerivedDecl::tracked(PEEK, |reads, cell| {
             output(peek(reads, cell)?)
@@ -171,8 +179,13 @@ pub(super) struct World {
 
 impl World {
     pub(super) fn new() -> Self {
+        Self::on(&RamDisk::new(), &clock(), true)
+    }
+
+    /// The home on `disk`, opened with or without the sheets' class.
+    pub(super) fn on(disk: &RamDisk, clock: &Arc<ManualClock>, classed: bool) -> Self {
         let held = Held::default();
-        let home = open(&RamDisk::new(), schema(&held), &clock());
+        let home = open(disk, schema(&held, classed), clock);
         Self { home, held }
     }
 

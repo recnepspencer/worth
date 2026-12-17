@@ -1,58 +1,85 @@
-//! Persistent names inside a derived producer: every holder-index row and
-//! lineage record a lookup or resolution reads is a tracked read of its
-//! exact key, so the producer re-evaluates when one of those names splits,
-//! merges, retires or comes back, and never for a naming write elsewhere.
-//! A name resolves only to holders disclosed with the producer's subject,
-//! as any read across entities does.
+//! Persistent names inside a derived producer. A name reaches a producer
+//! only through the gate of its subject's disclosure scope, a tracked read
+//! of one exact key that stands while every entity holding the name, or
+//! that last held it, is disclosed with the subject; only then is its
+//! lineage record read, also tracked. A name never born and one withheld
+//! from the subject both read as a gate that does not stand, so a producer
+//! that catches the refusal commits its fallback alike in both, and no
+//! move of the withheld name's lineage or holders wakes it. A successor a
+//! visible record lists, when withheld, shows the producer only whether it
+//! lives. The producer re-evaluates when one of the names it read splits,
+//! merges, retires, comes back or moves into or out of its scope, and
+//! never for a naming write elsewhere. A ranked producer reads a live
+//! holder only in its strict predecessor order.
 
 use worth_id::EntityId;
 use worth_value::PersistentNameId;
 
 use crate::naming::{
-    holder_key, lineage_key, resolve_raw, typed, EntityName, LineageSource, NameHolder, NameKind,
-    NameSelection, NameState, PersistentName, Record, ResolvedName,
+    gate_key, holder_key, lineage_key, live_key, resolve_raw, typed, EntityName, Hidden,
+    LineageSource, NameHolder, NameKind, NameSelection, NameState, PersistentName, Record,
+    ResolvedName,
 };
 use crate::rows::NameHolderRow;
 use crate::schema::{DerivedReads, Unproduced};
 
 struct Tracked<'a, 'r, 'g>(&'a mut DerivedReads<'r, 'g>);
 
-impl LineageSource for Tracked<'_, '_, '_> {
-    type Fault = Unproduced;
-
-    fn record(&mut self, name: PersistentNameId) -> Result<Option<Record>, Unproduced> {
+impl Tracked<'_, '_, '_> {
+    /// The lineage record of `name`, read whatever its gate.
+    fn lineage(&mut self, name: PersistentNameId) -> Result<Option<Record>, Unproduced> {
         self.0
             .tracked(&lineage_key(name))?
             .map(|cell| Record::decode(&cell))
             .transpose()
             .map_err(|_| Unproduced::refused("a lineage record does not decode"))
     }
+}
 
-    /// A holder is visible to a producer only when every entity holding
-    /// the name, or that last held it, is disclosed with the producer's
-    /// subject; a group, held through members it does not read, never is.
-    /// A withheld holder reads exactly like a name never born.
-    fn visible(&mut self, record: &Record) -> Result<bool, Unproduced> {
-        let (NameState::Live { holder }
-        | NameState::Retired {
-            last_holder: holder,
-        }) = record.state;
-        if holder == NameHolder::Group {
-            return Ok(false);
+impl LineageSource for Tracked<'_, '_, '_> {
+    type Fault = Unproduced;
+
+    /// The record of `name` when its gate in the subject's scope stands;
+    /// otherwise none, as for a name never born, its lineage unread.
+    fn record(&mut self, name: PersistentNameId) -> Result<Option<Record>, Unproduced> {
+        let scope = self.0.subject_scope()?;
+        if self.0.tracked(&gate_key(scope, name))?.is_none() {
+            return Ok(None);
         }
-        for entity in record.disclosers() {
-            if !self.0.disclosed_with_subject(entity)? {
-                return Ok(false);
-            }
+        self.lineage(name)
+    }
+
+    /// A record read through its gate is disclosed with the subject. A
+    /// live holder is a row the producer reads, in rank order.
+    fn visible(&mut self, record: &Record) -> Result<bool, Unproduced> {
+        if let NameState::Live {
+            holder: NameHolder::Entity(entity),
+        } = record.state
+        {
+            self.0.read_placement(entity, None)?;
         }
         Ok(true)
+    }
+
+    /// A withheld successor: whether it lives, by its own liveness row,
+    /// which no move of its holders writes. A retired one's record, which
+    /// only a restore changes, carries resolution on to its successors.
+    fn hidden(&mut self, successor: PersistentNameId) -> Result<Hidden, Unproduced> {
+        if self.0.tracked(&live_key(successor))?.is_some() {
+            return Ok(Hidden::Live);
+        }
+        Ok(match self.lineage(successor)? {
+            Some(record) if record.state.is_live() => Hidden::Live,
+            Some(record) => Hidden::Retired(record.successors),
+            None => Hidden::Gone,
+        })
     }
 }
 
 impl DerivedReads<'_, '_> {
-    /// The live name `entity` holds, if any.
+    /// The live name `entity` holds, if it is a row the producer may read.
     pub fn name_of(&mut self, entity: EntityId) -> Result<Option<EntityName>, Unproduced> {
-        if !self.disclosed_with_subject(entity)? {
+        if self.read_placement(entity, None)?.is_none() {
             return Ok(None);
         }
         let holder = NameHolder::Entity(entity);

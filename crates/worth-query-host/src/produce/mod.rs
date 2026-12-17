@@ -253,7 +253,7 @@ impl ProducerRegistry {
             schemes: (program.parts().naming.iter())
                 .map(|scheme| {
                     let lowered = crate::schema::lower_scheme(program, scheme)?;
-                    Ok((scheme.name(), lowered.id()))
+                    Ok((scheme.name(), (lowered.id(), *scheme)))
                 })
                 .collect::<Result<_, Error>>()?,
             relations: program.parts().relations,

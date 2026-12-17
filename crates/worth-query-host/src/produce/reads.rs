@@ -28,8 +28,8 @@ pub(super) struct Inputs {
     /// never a same-named twin sharing its table.
     pub(super) declared: BTreeMap<TableId, EntityDecl>,
     pub(super) naming: &'static [worth_query_decl::NamingSchemeDecl],
-    /// Each declared naming scheme's lowered id, by scheme name.
-    pub(super) schemes: BTreeMap<&'static str, u32>,
+    /// Each declared naming scheme, lowered, by scheme name.
+    pub(super) schemes: crate::schema::Schemes,
     /// Each index on a read entity, with the program's own declaration of
     /// it: a same-named index declared otherwise never stands in for it.
     pub(super) indexes: BTreeMap<&'static str, (IndexDecl, crate::schema::LoweredIndex)>,
@@ -87,7 +87,7 @@ impl<'p, 'r, 'g> ProducerReads<'p, 'r, 'g> {
     }
 
     /// Whether `E` is exactly the program's declaration of its table.
-    fn declares<E: WorthEntity>(&self) -> bool {
+    pub(super) fn declares<E: WorthEntity>(&self) -> bool {
         self.inputs.declared.get(&E::ENTITY.table()) == Some(&E::ENTITY)
     }
 

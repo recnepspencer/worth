@@ -19,6 +19,7 @@ fn system_cell(root: &DbRoot, key: &RowKey, fields: &StoredCell) -> Result<(), E
             .map(|_| ())
             .ok_or(Error::Corrupt("unique claim")),
         SystemCluster::Names => worth_relational::Record::decode(fields).map(|_| ()),
+        SystemCluster::NameScopes => worth_relational::validate_name_scope(key, fields),
         SystemCluster::NameHolders | SystemCluster::EdgeNames => {
             worth_relational::NameHolderRow::decode(fields).map(|_| ())
         }

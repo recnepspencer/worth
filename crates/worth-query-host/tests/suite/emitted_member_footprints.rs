@@ -8,17 +8,19 @@
 //! another. `key:length<parent#side` splits a stud of the same plan,
 //! `key:length<a+b` merges, `key:length<<keeper+absorbed` keeps the
 //! keeper's name and `key:length!` retires.
+mod hand_downs;
 mod lineage;
 mod partitions;
+mod refined;
 mod reopen;
 mod transitions;
 
 use super::fixture::{config, principal, OWNER};
 use worth_id::EntityId;
 use worth_query_decl::{
-    worth_program, BoundedString, BranchAuthorization, Emits, EntityRef, Footprint, RebacPolicy,
-    WorthAction, WorthNameDiscriminator, WorthNameRole, WorthNamingScheme, WorthProducer,
-    WorthQuery, WorthSchema,
+    worth_program, Action, BoundedString, BranchAuthorization, Declares, Emits, Entity, EntityRef,
+    Footprint, Producer, Query, RebacPolicy, WorthAction, WorthNameDiscriminator, WorthNameRole,
+    WorthNamingScheme, WorthProducer, WorthProgram, WorthQuery, WorthSchema,
 };
 use worth_query_host::{
     Acted, Committed, Emit, Error, ExecutionRequestPolicy, Home, HomeBuilder, NamePlan, RamDisk,
@@ -99,6 +101,31 @@ worth_program! {
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
+/// A program that lays out frames, with or without other declarations.
+pub(super) trait Framed:
+    WorthProgram
+    + Declares<Entity, Frame>
+    + Declares<Entity, Member>
+    + Declares<Entity, Stud>
+    + Declares<Action, Build>
+    + Declares<Producer, Layout>
+    + Declares<Producer, Trace>
+    + Declares<Query, Studs>
+{
+}
+
+impl<P> Framed for P where
+    P: WorthProgram
+        + Declares<Entity, Frame>
+        + Declares<Entity, Member>
+        + Declares<Entity, Stud>
+        + Declares<Action, Build>
+        + Declares<Producer, Layout>
+        + Declares<Producer, Trace>
+        + Declares<Query, Studs>
+{
+}
+
 pub(super) fn text<const N: usize>(value: &str) -> BoundedString<N> {
     BoundedString::new(value).unwrap()
 }
@@ -174,8 +201,13 @@ where
 
 /// A home whose members name their host as their footprint.
 pub(super) fn builder(disk: &RamDisk) -> HomeBuilder<Framing> {
+    builder_of(disk)
+}
+
+/// As [`builder`], for any program that lays out frames.
+pub(super) fn builder_of<P: Framed>(disk: &RamDisk) -> HomeBuilder<P> {
     let policy = ExecutionRequestPolicy::Automatic(8.try_into().unwrap());
-    Home::<Framing>::builder(RamMedia::new(disk), config().workers(policy)).footprint(
+    Home::<P>::builder(RamMedia::new(disk), config().workers(policy)).footprint(
         Member::HOST,
         |host: Option<EntityRef<Stud>>| {
             Footprint::Keys(Vec::new()).referencing(host.map(|stud| stud.id()))
@@ -191,9 +223,9 @@ pub(super) fn open(disk: &RamDisk) -> Home<Framing> {
         .0
 }
 
-pub(super) struct World {
-    pub(super) home: Home<Framing>,
-    pub(super) s: Session<Framing>,
+pub(super) struct World<P: Framed = Framing> {
+    pub(super) home: Home<P>,
+    pub(super) s: Session<P>,
     pub(super) frame: EntityRef<Frame>,
     pub(super) members: Vec<EntityRef<Member>>,
 }
@@ -203,7 +235,7 @@ pub(super) fn setup(disk: &RamDisk, plans: &[&str]) -> World {
     setup_in(open(disk), plans)
 }
 
-pub(super) fn setup_in(home: Home<Framing>, plans: &[&str]) -> World {
+pub(super) fn setup_in<P: Framed>(home: Home<P>, plans: &[&str]) -> World<P> {
     let who = principal(&home, "framer", OWNER);
     let s = home.session(who).unwrap();
     let ((frame, members), _) = s
@@ -245,7 +277,7 @@ pub(super) enum Edit<'a> {
     Blind(bool),
 }
 
-impl World {
+impl<P: Framed> World<P> {
     /// Apply `edits` in one commit.
     pub(super) fn edit(&self, edits: &[(usize, Edit<'_>)]) -> Result<Committed, Error> {
         self.s

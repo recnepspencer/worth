@@ -55,6 +55,8 @@ pub struct DerivedState {
     pub(super) deferred: Arc<BTreeMap<Target, Deferred>>,
     pub(super) subset: Option<Box<super::subset::Subset>>,
     pub(crate) changed_targets: std::collections::BTreeSet<Target>,
+    /// The last stage that may run while an earlier stage's names settle.
+    pub(super) held: Option<super::wave::StageKey>,
 }
 
 impl DerivedState {
@@ -77,6 +79,7 @@ impl DerivedState {
             deferred: Arc::default(),
             subset: None,
             changed_targets: Default::default(),
+            held: None,
         })
     }
 

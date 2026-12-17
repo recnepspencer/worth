@@ -2,7 +2,7 @@
 //! replayed or moved through history. A missing or incompatible image is
 //! rebuilt first; otherwise only roots whose placement, rank or bound
 //! input changed reproject, and readers of an emitted member whose
-//! publisher or placement changed.
+//! publisher or placement changed, in that member's old or new partition.
 use super::{
     project_root, rank_of, EntityId, Error, FootprintIndex, Projections, RowSpace, Schema, Visible,
 };
@@ -43,7 +43,10 @@ impl FootprintIndex {
         // reader. A plan may have projected that reader before the move.
         let mut readers = BTreeSet::new();
         for member in moved {
-            readers.extend(self.readers_of(member)?);
+            let home = (rows.get(&directory_key(member))?)
+                .map(|place| Ok::<_, Error>(DirectoryRow::decode(place.cell())?.cluster))
+                .transpose()?;
+            readers.extend(self.readers_of(member, home)?);
         }
         let mut count = 0;
         for (stage, id) in ids.union(&readers) {

@@ -2,6 +2,9 @@
 //! a tracked read: the tracer re-runs when a traced name is born, split,
 //! merged, kept by a merge or retired, never for a naming write elsewhere,
 //! and it reads each name exactly as a pinned snapshot does.
+mod lookups;
+mod order;
+
 use super::*;
 use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 use std::sync::{Arc, Mutex};
@@ -229,8 +232,10 @@ fn a_name_held_in_another_frame_reads_like_one_never_born() {
 }
 
 /// Names settle after every wave of the stage that plans them, and each
-/// tracer that read them runs again: declared or not, it ends on the
-/// settled names, never on the ones its own wave saw.
+/// tracer that read them runs again, ending on the settled names, never on
+/// the ones its own wave saw. A resolution reads each live holder as a row
+/// in rank order: a tracer running in the same wave as the holder's
+/// publisher must declare it, as any sibling read must.
 #[test]
 fn a_tracer_in_the_publishing_stage_ends_on_the_settled_names() {
     for declared in [false, true] {
@@ -242,15 +247,75 @@ fn a_tracer_in_the_publishing_stage_ends_on_the_settled_names() {
         }
         tracer.follow(&w, 1, &["a"], Selection::All);
         let before = tracer.pinned(&w);
+        let both = [(0, Edit::Plan("l:1<a#1 r:1<a#2")), (1, Edit::Bias(2))];
+        if !declared {
+            let raced = w.edit(&both);
+            assert!(matches!(raced, Err(Error::FootprintViolation)), "{raced:?}");
+            w.edit(&both[1..]).unwrap();
+        }
         let runs = tracer.runs();
-        let split = w.edit(&[(0, Edit::Plan("l:1<a#1 r:1<a#2")), (1, Edit::Bias(2))]);
-        let waves = split.unwrap().derived().dag_waves;
+        let split = w.edit(if declared { &both } else { &both[..1] }).unwrap();
+        // Declared, the tracer waits a wave for its publisher; undeclared, it
+        // first runs on the retired holder the split wrote. Either way it
+        // runs once more, on the settled names.
+        assert_eq!(split.derived().dag_waves, 3);
+        assert_eq!(tracer.runs() - runs, 2);
         let pin = w.s.pin().unwrap();
         let output = pin.produced::<Layout, _>(w.members[1]).unwrap().unwrap();
         assert_ne!(tracer.pinned(&w), before);
         assert_eq!(output, 2 + tracer.pinned(&w));
-        // A declared tracer also waits a wave for its publisher.
-        assert_eq!(waves, if declared { 3 } else { 2 });
-        assert_eq!(tracer.runs() - runs, 2);
+    }
+}
+
+/// A tracer a stage after the studs that sums the length of every stud
+/// the traced name resolves to, reading each as a row.
+fn measured(tracer: &Arc<Tracer>) -> Home<Framing> {
+    let tracer = tracer.clone();
+    let home = builder(&RamDisk::new()).produce_rows::<Layout, Member>(layout);
+    home.produce::<Trace, Member>(move |r, id| {
+        r.field(id, Member::BIAS)?;
+        let plan = tracer.plan.lock().unwrap().clone();
+        let Some((_, names, _)) = plan.filter(|(at, ..)| *at == id.id()) else {
+            return Ok(0);
+        };
+        let mut total = 0;
+        for name in names {
+            let held = match r.resolve_name(name, NameSelection::AllDescendants)? {
+                ResolvedName::Exact(one) => vec![one],
+                ResolvedName::Plural(many) => many,
+                ResolvedName::Retired { .. } | ResolvedName::Ambiguous { .. } => Vec::new(),
+            };
+            for stud in held {
+                let stud =
+                    EntityRef::<Stud>::new(stud).map_err(|e| Unproduced::refused(e.to_string()))?;
+                total += r.field(stud, Stud::LENGTH)?;
+            }
+        }
+        Ok(total)
+    })
+    .open()
+    .unwrap()
+    .0
+}
+
+/// The stage after the studs reads every stud a resolution answers: each
+/// is settled and stands, whatever its stage did to the name.
+#[test]
+fn a_later_stage_reads_each_stud_a_moved_name_resolves_to() {
+    let tracer = Arc::new(Tracer::default());
+    let w = setup_in(measured(&tracer), &["a:5=s b:1=t", "", ""]);
+    tracer.follow(&w, 2, &["a"], Selection::All);
+    assert_eq!(traced_output(&w, 2), 5);
+    for (plan, length) in [
+        // Retired with its row, then born again.
+        ("b:1=t", 0),
+        ("a:7=s b:1=t", 7),
+        ("a:6<<a+b", 6),
+        ("l:1<a#1 r:2<a#2", 3),
+        ("m:4<l+r", 4),
+        ("m:4!", 0),
+    ] {
+        w.edit(&[(0, Edit::Plan(plan))]).unwrap();
+        assert_eq!(traced_output(&w, 2), length, "{plan}");
     }
 }

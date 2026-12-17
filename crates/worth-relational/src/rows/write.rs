@@ -15,6 +15,16 @@ use super::space::{as_bundle, RowChange, RowSpace};
 use crate::pages::PagedTreeStore;
 use crate::Error;
 
+impl super::Draft {
+    /// The keys written since the stage began, in key order.
+    pub(crate) fn staged(&self) -> Vec<RowKey> {
+        self.originals
+            .iter()
+            .flat_map(|o| o.keys().copied())
+            .collect()
+    }
+}
+
 impl RowSpace {
     /// Writes `changes` in one descent, stamping every written row `stamp`.
     pub fn apply(&mut self, changes: &[RowChange], stamp: Stamp) -> Result<(), Error> {

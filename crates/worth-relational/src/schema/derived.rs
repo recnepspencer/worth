@@ -205,6 +205,11 @@ impl Schema {
         self.classes().class_of(table).is_some()
     }
 
+    /// Whether producers may name the rows they emit.
+    pub(crate) fn names_emissions(&self) -> bool {
+        !self.0.schemes.is_empty() && !self.0.emitted.is_empty()
+    }
+
     pub(crate) fn emitter(&self, table: TableId) -> Option<SchemaAspectId> {
         self.0.emitted.get(&table).copied()
     }

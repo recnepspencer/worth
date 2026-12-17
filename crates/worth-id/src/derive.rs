@@ -136,6 +136,8 @@ domains! {
     /// A downstream application's domain-separated content digest,
     /// sub-scoped by its non-empty application label via [`Derivation::application`].
     Application => "worth.application.v1",
+    /// A lineage gate's row from its disclosure scope and name.
+    NameScope => "worth.relational.name_scope",
 }
 
 /// A running domain-separated SHA-256 over one domain's input grammar.

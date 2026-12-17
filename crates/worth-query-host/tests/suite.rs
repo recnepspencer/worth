@@ -107,6 +107,7 @@ mod suite {
     mod merged_invariants;
     mod merged_relation_invariants;
     mod named_abilities;
+    mod naming_feedback;
     mod observed_channels;
     mod pinned_revocation;
     mod placed_principals;

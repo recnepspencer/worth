@@ -96,9 +96,14 @@ fn a_reader_rehosting_in_the_commit_that_edits_both_studs_plans_both_images() {
     ]);
     assert_eq!(waves(receipt.unwrap()), 2);
     assert_eq!(w.output(2), 4);
-    // The prior image still orders the reader behind its old publisher.
+    // Rehosting onto a clean publisher, the prior image still orders the
+    // reader behind its old one, edited in the same commit.
     let first = w.stud("a");
-    let receipt = w.edit(&[(0, Edit::Plan("a:9=s")), (2, Edit::Host(Some(first)))]);
+    let receipt = w.edit(&[(1, Edit::Plan("b:9=t")), (2, Edit::Host(Some(first)))]);
     assert_eq!(waves(receipt.unwrap()), 2);
-    assert_eq!(w.output(2), 9);
+    assert_eq!(w.output(2), 6);
+    // From then on the old publisher no longer orders it.
+    let receipt = w.edit(&[(1, Edit::Plan("b:10=t")), (2, Edit::Bias(1))]);
+    assert_eq!(waves(receipt.unwrap()), 1);
+    assert_eq!(w.output(2), 7);
 }

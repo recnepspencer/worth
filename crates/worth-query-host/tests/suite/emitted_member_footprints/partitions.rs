@@ -86,3 +86,50 @@ fn a_reader_naming_a_foreign_stud_still_waits_for_its_own_frame() {
         assert_eq!(w.output(1), 5);
     }
 }
+
+/// What the other frame's writer, denied this frame, is told of each
+/// commit that retracts and restores its own stud, while this frame's
+/// blind reader names that stud or none.
+fn told(named: bool) -> Vec<String> {
+    let w = setup(&RamDisk::new(), &["", ""]);
+    let who = w.s.principal();
+    let (other, _) =
+        w.s.act::<Build, _>(Run::Fresh, who, None, |d| {
+            let frame = d.insert(Frame { revision: 0 })?;
+            d.insert(member(frame, 0, "f:3=f"))
+        })
+        .and_then(Acted::executed)
+        .unwrap();
+    let foreign = w.stud("f");
+    w.edit(&[(1, Edit::Blind(true))]).unwrap();
+    if named {
+        w.edit(&[(1, Edit::Host(Some(foreign)))]).unwrap();
+    }
+    let gov = w.home.governance();
+    let deny = Grant::deny(
+        gov.grant_id(b"reader frame"),
+        who,
+        Rights::of(VIEWER),
+        GrantTarget::Entity(w.frame.id()),
+    );
+    gov.grant(&deny).unwrap();
+    ["", "f:3=f", "f:4=f"]
+        .into_iter()
+        .map(|plan| {
+            let (_, receipt) =
+                w.s.act::<Build, _>(Run::Fresh, who, None, |d| {
+                    d.set(other, Member::PLAN, text(plan))
+                })
+                .and_then(Acted::executed)
+                .unwrap();
+            let derived = receipt.derived();
+            let shown = (derived.footprint_updates, derived.dag_waves);
+            format!("{shown:?} {}", derived.dag_nodes_executed)
+        })
+        .collect()
+}
+
+#[test]
+fn a_foreign_writer_learns_nothing_of_a_reader_naming_its_stud() {
+    assert_eq!(told(true), told(false));
+}

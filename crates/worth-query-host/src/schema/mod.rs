@@ -64,7 +64,7 @@ pub(crate) struct Lowered {
     homes: BTreeMap<&'static str, HomeLayout>,
     relations: BTreeMap<&'static str, u32>,
     indexes: BTreeMap<&'static str, LoweredIndex>,
-    schemes: BTreeMap<&'static str, (u32, NamingSchemeDecl)>,
+    schemes: Schemes,
     produced: BTreeMap<&'static str, (TableId, SchemaAspectId)>,
 }
 
@@ -297,16 +297,26 @@ impl Lowered {
     where
         S::Target: WorthEntity,
     {
-        let name = S::SCHEME.name();
-        if !self
-            .schemes
-            .get(name)
-            .is_some_and(|(_, decl)| *decl == S::SCHEME)
-        {
-            return Err(Error::Undeclared { name });
-        }
-        self.scheme::<S::Target>(name)
+        admit_scheme::<S>(&self.schemes)
     }
+}
+
+/// Each declared naming scheme's lowered id and declaration, by name.
+pub(crate) type Schemes = BTreeMap<&'static str, (u32, NamingSchemeDecl)>;
+
+/// The lowered id of `S`: a scheme the program declares exactly as `S`
+/// states it, naming `S::Target`. Every typed use of a scheme admits it
+/// here, so no witness names a scheme for an entity it does not name.
+pub(crate) fn admit_scheme<S: WorthNamingScheme>(schemes: &Schemes) -> Result<u32, Error>
+where
+    S::Target: WorthEntity,
+{
+    let name = S::SCHEME.name();
+    let target = NamedKind::Entity(<S::Target as WorthEntity>::ENTITY.name());
+    (schemes.get(name))
+        .filter(|(_, decl)| *decl == S::SCHEME && decl.kind() == target)
+        .map(|(id, _)| *id)
+        .ok_or(Error::Undeclared { name })
 }
 
 fn lower_relation(

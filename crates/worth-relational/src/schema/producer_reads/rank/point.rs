@@ -41,7 +41,7 @@ impl DerivedReads<'_, '_> {
 
     /// A missing row and a withheld one must give the same answer,
     /// including any refusal determined by the schema alone.
-    pub(in super::super) fn read_placement(
+    pub(crate) fn read_placement(
         &mut self,
         entity: EntityId,
         output: Option<SchemaAspectId>,
