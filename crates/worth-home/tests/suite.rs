@@ -15,6 +15,7 @@ mod suite {
     mod co_disclosure_world;
     mod fixture;
     mod gates;
+    mod governance_reads;
     mod governance_twins;
     mod governed;
     mod group_publication;

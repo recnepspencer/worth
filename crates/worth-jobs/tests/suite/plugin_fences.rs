@@ -75,8 +75,7 @@ fn a_workload_registered_otherwise_under_the_name_is_never_adopted() -> Test {
     assert_eq!(record.state(), PluginState::Installing);
     assert!(w
         .home
-        .governance()
-        .grants_held_by(record.principal())?
+        .govern_read(|tx| tx.grants_held_by(record.principal()))?
         .is_empty());
     Ok(())
 }
@@ -100,8 +99,7 @@ fn a_revoked_workload_under_the_name_refuses_the_install_as_inactive() -> Test {
     let record = PluginHost::record(&w.home, &PluginId::new("erp")?)?.ok_or("a record")?;
     assert!(w
         .home
-        .governance()
-        .grants_held_by(record.principal())?
+        .govern_read(|tx| tx.grants_held_by(record.principal()))?
         .is_empty());
     Ok(())
 }
@@ -202,8 +200,7 @@ fn restricted_fields_open_only_for_the_plugins_purpose_and_both_halves_are_revok
     s.webhooks.clear();
     let plugin = w.install_spec(k, s)?;
     let principal = plugin.installed.principal();
-    let g = w.home.governance();
-    let held = g.grants_held_by(principal)?;
+    let held = w.home.govern_read(|tx| tx.grants_held_by(principal))?;
     let on_vault: Vec<_> = held
         .iter()
         .filter(|g| g.target() == GrantTarget::Scope(VAULT))
@@ -228,7 +225,10 @@ fn restricted_fields_open_only_for_the_plugins_purpose_and_both_halves_are_revok
         );
     }
     PluginHost::suspend(&w.home, &w.idp, plugin.installed.plugin_id())?;
-    assert!(g.grants_held_by(principal)?.is_empty());
+    assert!(w
+        .home
+        .govern_read(|tx| tx.grants_held_by(principal))?
+        .is_empty());
     let _ = MAIN;
     Ok(())
 }

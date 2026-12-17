@@ -53,14 +53,40 @@ pub struct ProtectedBranch {
     pub approval_groups: Vec<(EntityId, NonZeroU8)>,
 }
 
-/// One attempt of a [`Home::govern`] transaction on program `P`'s home.
-pub struct GovernanceTx<'a, P> {
+/// One attempt on the home's owner authority. [`Home::govern_read`]
+/// exposes only the read methods. Enumerations read the opening root,
+/// ignoring this attempt's writes unless a method says otherwise.
+pub struct GovernanceTx<'a, P, const WRITE: bool = true> {
     pub(super) tx: &'a mut Tx,
     core: &'a Core,
     program: PhantomData<fn() -> P>,
 }
 
 impl<P> Home<P> {
+    /// Reads one governance snapshot exactly once, without a commit or WAL
+    /// write. Use [`Self::govern`] for decisions that must still hold at publication.
+    ///
+    /// ```compile_fail,E0599
+    /// use worth_query_host::{Error, Home};
+    /// fn change<P>(home: &Home<P>) -> Result<(), Error> {
+    ///     home.govern_read(|g| {
+    ///         g.set_principal(b"reader", true)?;
+    ///         Ok(())
+    ///     })
+    /// }
+    /// ```
+    pub fn govern_read<R, E: From<Error>>(
+        &self,
+        read: impl FnOnce(&mut GovernanceTx<'_, P, false>) -> Result<R, E>,
+    ) -> Result<R, E> {
+        let mut tx = self.core.open_home_tx(FrontDoorOp::Governance)?;
+        read(&mut GovernanceTx {
+            tx: &mut tx,
+            core: &self.core,
+            program: PhantomData,
+        })
+    }
+
     /// Runs `write` as one governance transaction on the home's owner
     /// authority: all of it lands or none does. Reads join its read set,
     /// so a commit that moves one runs `write` again on the new rows;
@@ -98,7 +124,7 @@ pub(super) fn transact<P, R, E: From<Error>>(
     Err(Error::Contended { attempts: ATTEMPTS }.into())
 }
 
-impl<P> GovernanceTx<'_, P> {
+impl<P, const WRITE: bool> GovernanceTx<'_, P, WRITE> {
     /// The home's clock, read afresh; rely on it only through
     /// [`Self::require_before`].
     pub fn now(&self) -> Result<Timestamp, Error> {
@@ -132,27 +158,37 @@ impl<P> GovernanceTx<'_, P> {
         Ok(self.tx.require_principal_active(principal)?)
     }
 
-    /// Registers the principal `key` names, active or deactivated.
-    pub fn set_principal(&mut self, key: &[u8], active: bool) -> Result<PrincipalId, Error> {
-        let principal = self.principal_id(key);
-        self.tx.set_principal(principal, active)?;
-        Ok(principal)
+    /// Every installed grant on this target in grant-id order, including
+    /// grants outside their validity windows.
+    pub fn list_grants(&mut self, target: GrantTarget) -> Result<Vec<Grant>, Error> {
+        Ok(self.tx.list_grants(target)?)
     }
 
-    pub fn add_member(&mut self, member: PrincipalId, group: PrincipalId) -> Result<(), Error> {
-        Ok(self.tx.add_member(member, group)?)
+    /// Transitive groups in ascending order, excluding the principal even on a cycle.
+    pub fn principal_groups(&mut self, principal: PrincipalId) -> Result<Vec<PrincipalId>, Error> {
+        Ok(self.tx.principal_groups(principal)?)
     }
 
-    pub fn remove_member(&mut self, member: PrincipalId, group: PrincipalId) -> Result<(), Error> {
-        Ok(self.tx.remove_member(member, group)?)
+    /// Direct grants on all targets, including inherited branch grants,
+    /// in (target, id) order, whether or not they stand.
+    pub fn grants_held_by(&mut self, principal: PrincipalId) -> Result<Vec<Grant>, Error> {
+        Ok(self.tx.grants_held_by(principal)?)
     }
 
-    pub fn grant(&mut self, grant: &Grant) -> Result<(), Error> {
-        Ok(self.tx.grant(grant)?)
+    /// Installed grants held by this principal or any transitive group,
+    /// in (target, id) order, whether or not they stand.
+    pub fn grants_reaching(&mut self, principal: PrincipalId) -> Result<Vec<Grant>, Error> {
+        Ok(self.tx.grants_reaching(principal)?)
     }
 
-    pub fn revoke(&mut self, target: GrantTarget, grant: EntityId) -> Result<(), Error> {
-        Ok(self.tx.revoke(target, grant)?)
+    /// All other identities linked to this author, transitively, in id order.
+    pub fn linked_principals(&mut self, principal: PrincipalId) -> Result<Vec<PrincipalId>, Error> {
+        Ok(self.tx.linked_principals(principal)?)
+    }
+
+    /// The branch's enforced protection.
+    pub fn protection(&mut self, branch: BranchId) -> Result<BranchProtection, Error> {
+        Ok(self.tx.protection(branch)?)
     }
 
     /// Refuses unless grant `grant` on `target`, held by `subject`, stands
@@ -190,12 +226,6 @@ impl<P> GovernanceTx<'_, P> {
             .require_branch_ability((principal, at), branch, ability)?)
     }
 
-    /// The permanent attestation that two registered principals share
-    /// authorship ([`Governance::link_principals`](crate::Governance::link_principals)).
-    pub fn link_principals(&mut self, a: PrincipalId, b: PrincipalId) -> Result<(), Error> {
-        Ok(self.tx.link_principals(a, b)?)
-    }
-
     /// `branch`'s approval group thresholds as this attempt leaves them,
     /// in group order.
     pub fn approval_groups(
@@ -203,29 +233,6 @@ impl<P> GovernanceTx<'_, P> {
         branch: BranchId,
     ) -> Result<Vec<(EntityId, NonZeroU8)>, Error> {
         Ok(self.tx.approval_groups(branch)?)
-    }
-
-    /// Requires `threshold` approvers from `group` for a `BranchGroups`
-    /// quorum on `branch`, replacing only that group's threshold: every
-    /// other group stays, and a racing change to the branch's groups runs
-    /// this attempt again on its result.
-    pub fn add_approval_group(
-        &mut self,
-        branch: BranchId,
-        group: EntityId,
-        threshold: NonZeroU8,
-    ) -> Result<(), Error> {
-        Ok(self.tx.set_approval_group(branch, group, Some(threshold))?)
-    }
-
-    /// Drops `group` from `branch`'s approval groups, keeping the rest; a
-    /// branch left with none leaves its group quorum unmet.
-    pub fn remove_approval_group(
-        &mut self,
-        branch: BranchId,
-        group: EntityId,
-    ) -> Result<(), Error> {
-        Ok(self.tx.set_approval_group(branch, group, None)?)
     }
 
     /// Every branch whose protection is not open, in branch order, with
@@ -264,6 +271,74 @@ impl<P> GovernanceTx<'_, P> {
             .transpose()?)
     }
 
+    /// Whether `digest` is spent in nonce space `space`, as this attempt
+    /// leaves it.
+    pub fn nonce_spent(&mut self, space: &str, digest: &[u8]) -> Result<bool, Error> {
+        Ok(self.tx.program_nonce_spent(space, digest)?)
+    }
+
+    fn durable(&self, name: &'static str) -> Result<HomeLayout, Error> {
+        let home = self.core.lowered.home(name)?;
+        if home.scope != RowScope::Home {
+            return Err(Error::unsupported(name, "a volatile row is never governed"));
+        }
+        Ok(home.clone())
+    }
+}
+
+impl<P> GovernanceTx<'_, P> {
+    /// Registers the principal `key` names, active or deactivated.
+    pub fn set_principal(&mut self, key: &[u8], active: bool) -> Result<PrincipalId, Error> {
+        let principal = self.principal_id(key);
+        self.tx.set_principal(principal, active)?;
+        Ok(principal)
+    }
+
+    pub fn add_member(&mut self, member: PrincipalId, group: PrincipalId) -> Result<(), Error> {
+        Ok(self.tx.add_member(member, group)?)
+    }
+
+    pub fn remove_member(&mut self, member: PrincipalId, group: PrincipalId) -> Result<(), Error> {
+        Ok(self.tx.remove_member(member, group)?)
+    }
+
+    pub fn grant(&mut self, grant: &Grant) -> Result<(), Error> {
+        Ok(self.tx.grant(grant)?)
+    }
+
+    pub fn revoke(&mut self, target: GrantTarget, grant: EntityId) -> Result<(), Error> {
+        Ok(self.tx.revoke(target, grant)?)
+    }
+
+    /// The permanent attestation that two registered principals share
+    /// authorship ([`Governance::link_principals`](crate::Governance::link_principals)).
+    pub fn link_principals(&mut self, a: PrincipalId, b: PrincipalId) -> Result<(), Error> {
+        Ok(self.tx.link_principals(a, b)?)
+    }
+
+    /// Requires `threshold` approvers from `group` for a `BranchGroups`
+    /// quorum on `branch`, replacing only that group's threshold: every
+    /// other group stays, and a racing change to the branch's groups runs
+    /// this attempt again on its result.
+    pub fn add_approval_group(
+        &mut self,
+        branch: BranchId,
+        group: EntityId,
+        threshold: NonZeroU8,
+    ) -> Result<(), Error> {
+        Ok(self.tx.set_approval_group(branch, group, Some(threshold))?)
+    }
+
+    /// Drops `group` from `branch`'s approval groups, keeping the rest; a
+    /// branch left with none leaves its group quorum unmet.
+    pub fn remove_approval_group(
+        &mut self,
+        branch: BranchId,
+        group: EntityId,
+    ) -> Result<(), Error> {
+        Ok(self.tx.set_approval_group(branch, group, None)?)
+    }
+
     /// Writes durable keyed record `record`, replacing the one under its key.
     pub fn put_record<R: WorthRecord>(&mut self, record: R) -> Result<(), Error>
     where
@@ -287,19 +362,5 @@ impl<P> GovernanceTx<'_, P> {
     /// Spends `digest` in nonce space `space`; `false` when already spent.
     pub fn spend_nonce(&mut self, space: &str, digest: &[u8]) -> Result<bool, Error> {
         Ok(self.tx.spend_program_nonce(space, digest)?)
-    }
-
-    /// Whether `digest` is spent in nonce space `space`, as this attempt
-    /// leaves it.
-    pub fn nonce_spent(&mut self, space: &str, digest: &[u8]) -> Result<bool, Error> {
-        Ok(self.tx.program_nonce_spent(space, digest)?)
-    }
-
-    fn durable(&self, name: &'static str) -> Result<HomeLayout, Error> {
-        let home = self.core.lowered.home(name)?;
-        if home.scope != RowScope::Home {
-            return Err(Error::unsupported(name, "a volatile row is never governed"));
-        }
-        Ok(home.clone())
     }
 }

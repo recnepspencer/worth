@@ -14,7 +14,9 @@ use worth_relational::{AspectDecl, DurabilityPolicy, Error, Schema, MAIN};
 use worth_store::RamDisk;
 use worth_value::{DecodeBudget, Value};
 
-use super::fixture::{clock, label, labelled, open, schema, schema_with, LENGTH, NODE, SCOPE};
+use super::fixture::{
+    clock, label, labelled, listed, open, schema, schema_with, LENGTH, NODE, SCOPE,
+};
 
 #[test]
 fn durable_commits_survive_a_crash_and_reopen_bit_identically() {
@@ -198,7 +200,7 @@ fn losing_the_open_reply_repeatedly_preserves_history_authority_and_effects() {
     let home = open(&disk, schema(), &clock);
     let who = principal(1);
     admit(&home, who, SCOPE, &[Ability::Read, Ability::Write]);
-    let grants = home.grants_on(GrantTarget::Scope(SCOPE)).unwrap();
+    let grants = listed(&home, GrantTarget::Scope(SCOPE));
     let run = KeyedRun::new(MAIN, who, [7; 32], [8; 32], KeyedRun::NEVER_RETIRED);
     let KeyedOutcome::Executed(_, receipt) = home
         .run_with_key::<_, Error>(run.clone(), |tx| {
@@ -238,7 +240,7 @@ fn losing_the_open_reply_repeatedly_preserves_history_authority_and_effects() {
     assert!(tx.exists(node).unwrap());
     assert!(!tx.exists(discard).unwrap());
     drop(tx);
-    assert_eq!(home.grants_on(GrantTarget::Scope(SCOPE)).unwrap(), grants);
+    assert_eq!(listed(&home, GrantTarget::Scope(SCOPE)), grants);
     let replay = home
         .run_with_key::<(), Error>(run, |_| panic!("ran twice"))
         .unwrap();

@@ -5,7 +5,7 @@
 //! read follows the latest grant, revocation and membership at once.
 
 use worth_query_decl::EntityRef;
-use worth_query_host::{Acted, Grant, GrantTarget, Home, PrincipalId, Run, MAIN};
+use worth_query_host::{Acted, Error, Grant, GrantTarget, Home, PrincipalId, Run, MAIN};
 
 use super::fixture::{
     grant, part, principal, ram_home, Cad, Edit, Part, EDITED_ELSEWHERE, EDITOR, SCOPE, VIEWER,
@@ -14,12 +14,19 @@ use super::fixture::{
 /// The grants `list_grants` shows `who` holding on `targets`, in the order
 /// `grants_held_by` promises.
 fn listed(home: &Home<Cad>, who: PrincipalId, targets: &[GrantTarget]) -> Vec<Grant> {
-    let governance = home.governance();
-    let mut held: Vec<Grant> = targets
-        .iter()
-        .flat_map(|&target| governance.list_grants(target).unwrap())
-        .filter(|grant| grant.subject() == who)
-        .collect();
+    let mut held = home
+        .govern_read(|tx| {
+            let mut held = Vec::new();
+            for &target in targets {
+                held.extend(
+                    tx.list_grants(target)?
+                        .into_iter()
+                        .filter(|grant| grant.subject() == who),
+                );
+            }
+            Ok::<_, Error>(held)
+        })
+        .unwrap();
     held.sort_by_key(|grant| (grant.target(), grant.id()));
     held
 }
@@ -61,7 +68,7 @@ fn a_principal_holds_its_grants_on_entities_scopes_and_every_branch() {
         GrantTarget::Branch(MAIN),
         fork,
     ];
-    let held = governance.grants_held_by(ada).unwrap();
+    let held = home.govern_read(|tx| tx.grants_held_by(ada)).unwrap();
     assert_eq!(held, listed(&home, ada, &targets));
     for target in targets {
         assert!(held.iter().any(|grant| grant.target() == target));
@@ -86,7 +93,7 @@ fn a_revoked_grant_leaves_the_principal_at_once() {
     governance
         .revoke(main, governance.grant_id(b"ada@main"))
         .unwrap();
-    let held = governance.grants_held_by(ada).unwrap();
+    let held = home.govern_read(|tx| tx.grants_held_by(ada)).unwrap();
     let targets = [entity, GrantTarget::Scope(SCOPE), main, fork];
     assert_eq!(held, listed(&home, ada, &targets));
     let revoked = |grant: &Grant| grant.target() == entity || grant.target() == main;
@@ -113,35 +120,52 @@ fn groups_reach_through_every_membership_and_leave_with_it() {
         ids
     };
     assert_eq!(
-        governance.principal_groups(alice).unwrap(),
+        home.govern_read(|tx| tx.principal_groups(alice)).unwrap(),
         sorted(vec![team, org])
     );
     // A group on a cycle is never its own group.
-    assert_eq!(governance.principal_groups(team).unwrap(), [org]);
+    assert_eq!(
+        home.govern_read(|tx| tx.principal_groups(team)).unwrap(),
+        [org]
+    );
     let reaching = |members: &[_]| {
-        let mut grants: Vec<Grant> = members
-            .iter()
-            .flat_map(|&who| governance.grants_held_by(who).unwrap())
-            .collect();
-        grants.sort_by_key(|grant| (grant.target(), grant.id()));
-        grants
+        home.govern_read(|tx| {
+            let mut grants = Vec::new();
+            for &who in members {
+                grants.extend(tx.grants_held_by(who)?);
+            }
+            grants.sort_by_key(|grant| (grant.target(), grant.id()));
+            Ok::<_, Error>(grants)
+        })
+        .unwrap()
     };
-    let all = governance.grants_reaching(alice).unwrap();
+    let all = home.govern_read(|tx| tx.grants_reaching(alice)).unwrap();
     assert_eq!(all, reaching(&[alice, team, org]));
     assert_eq!(all.len(), 3);
-    assert_eq!(governance.grants_held_by(alice).unwrap().len(), 1);
+    assert_eq!(
+        home.govern_read(|tx| tx.grants_held_by(alice))
+            .unwrap()
+            .len(),
+        1
+    );
 
     governance.remove_member(team, org).unwrap();
-    assert_eq!(governance.principal_groups(alice).unwrap(), [team]);
     assert_eq!(
-        governance.grants_reaching(alice).unwrap(),
+        home.govern_read(|tx| tx.principal_groups(alice)).unwrap(),
+        [team]
+    );
+    assert_eq!(
+        home.govern_read(|tx| tx.grants_reaching(alice)).unwrap(),
         reaching(&[alice, team])
     );
     governance.remove_member(alice, team).unwrap();
-    assert!(governance.principal_groups(alice).unwrap().is_empty());
+    assert!(home
+        .govern_read(|tx| tx.principal_groups(alice))
+        .unwrap()
+        .is_empty());
     assert_eq!(
-        governance.grants_reaching(alice).unwrap(),
-        governance.grants_held_by(alice).unwrap()
+        home.govern_read(|tx| tx.grants_reaching(alice)).unwrap(),
+        home.govern_read(|tx| tx.grants_held_by(alice)).unwrap()
     );
 }
 
@@ -152,9 +176,13 @@ fn an_unknown_or_ungranted_principal_holds_nothing() {
     let governance = home.governance();
     let (ghost, _) = governance.find_principal(b"ghost").unwrap();
     let idle = governance.register_principal(b"idle").unwrap();
-    for who in [ghost, idle] {
-        assert!(governance.principal_groups(who).unwrap().is_empty());
-        assert!(governance.grants_held_by(who).unwrap().is_empty());
-        assert!(governance.grants_reaching(who).unwrap().is_empty());
-    }
+    home.govern_read(|tx| {
+        for who in [ghost, idle] {
+            assert!(tx.principal_groups(who)?.is_empty());
+            assert!(tx.grants_held_by(who)?.is_empty());
+            assert!(tx.grants_reaching(who)?.is_empty());
+        }
+        Ok::<_, Error>(())
+    })
+    .unwrap();
 }

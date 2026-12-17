@@ -11,7 +11,7 @@ use worth_store::{RamDisk, RamMedia};
 
 use super::fixture::checkpoint::{corrupt_record, corrupt_record_hits};
 
-use super::fixture::{admit, clock, config, label, open, principal, schema, SCOPE};
+use super::fixture::{admit, clock, config, label, listed, open, principal, schema, SCOPE};
 
 const READER: u64 = 61;
 /// The rights the planted grant holds: a mask no other row of the home
@@ -102,7 +102,7 @@ fn rights_of_rejects_unknown_builtin_bits_on_persisted_allows_and_denies() {
 fn a_persisted_domain_ability_keeps_its_digest_after_reopen() {
     let (disk, node) = planted(true);
     let home = open(&disk, schema(), &clock());
-    let grants = home.grants_on(GrantTarget::Entity(node)).unwrap();
+    let grants = listed(&home, GrantTarget::Entity(node));
     assert_eq!(grants.len(), 1);
     assert_eq!(grants[0].rights(), Rights::of(PLANTED));
     assert_eq!(grants[0].rights().domain(), [AUDIT]);

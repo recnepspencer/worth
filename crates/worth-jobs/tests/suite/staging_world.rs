@@ -294,7 +294,7 @@ impl Staging {
 
     /// Every grant reaching `who` on `branch`.
     pub fn grants_on(&self, who: EntityId, branch: BranchId) -> Test<usize> {
-        let reaching = self.w.home.governance().grants_reaching(who)?;
+        let reaching = self.w.home.govern_read(|tx| tx.grants_reaching(who))?;
         let on = GrantTarget::Branch(branch);
         Ok(reaching.iter().filter(|g| g.target() == on).count())
     }

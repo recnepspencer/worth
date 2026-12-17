@@ -43,6 +43,7 @@ impl Tx {
             imported: Default::default(),
             home: Draft::new(base.home_rows.clone()),
             catalog: Default::default(),
+            grant_reads: Default::default(),
             indexes: head.snapshot.indexes.clone(),
             lease_deadline: None,
             effects: Vec::new(),

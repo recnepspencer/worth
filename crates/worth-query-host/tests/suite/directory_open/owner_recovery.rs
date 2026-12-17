@@ -49,19 +49,27 @@ impl Clock for Cut {
 fn observe(op: &str, home: Option<&Home<ProtectedDrive>>) -> String {
     let accepted = home.is_some();
     let (owner, active, scope, branch) = if let Some(home) = home {
-        let gov = home.governance();
-        let (id, status) = gov.find_principal(b"owner").unwrap();
-        let rival = gov.find_principal(b"rival").unwrap().1;
-        let owner = if rival != PrincipalStatus::Unknown {
-            2
-        } else {
-            u8::from(status != PrincipalStatus::Unknown)
-        };
-        let [scope, branch] = grants().map(|(target, rights)| {
-            let rows = gov.list_grants(target).unwrap();
-            matches!(rows.as_slice(), [g] if g.subject() == id && g.rights() == rights)
-        });
-        (owner, status == PrincipalStatus::Active, scope, branch)
+        home.govern_read(|tx| {
+            let id = tx.principal_id(b"owner");
+            let status = tx.principal_status(id)?;
+            let rival = tx.principal_status(tx.principal_id(b"rival"))?;
+            let owner = if rival != PrincipalStatus::Unknown {
+                2
+            } else {
+                u8::from(status != PrincipalStatus::Unknown)
+            };
+            let [scope, branch] = grants().map(|(target, rights)| {
+                let rows = tx.list_grants(target).unwrap();
+                matches!(rows.as_slice(), [g] if g.subject() == id && g.rights() == rights)
+            });
+            Ok::<_, worth_query_host::Error>((
+                owner,
+                status == PrincipalStatus::Active,
+                scope,
+                branch,
+            ))
+        })
+        .unwrap()
     } else {
         (0, false, false, false)
     };
@@ -98,8 +106,11 @@ fn recovered(path: &Path) {
         .executed()
         .unwrap();
     let [(scope, _), _] = grants();
-    let id = home.governance().list_grants(scope).unwrap()[0].id();
-    home.governance().revoke(scope, id).unwrap();
+    home.govern(|tx| {
+        let id = tx.list_grants(scope)?[0].id();
+        tx.revoke(scope, id)
+    })
+    .unwrap();
     states.push(observe("revoke", Some(&home)));
     home.checkpoint().unwrap();
     states.push(observe("checkpoint", Some(&home)));

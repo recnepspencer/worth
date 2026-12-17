@@ -96,7 +96,10 @@ pub(super) fn grant(sim: &mut Sim, step: usize, trace: &mut Trace) -> Result<Bra
         bits: granted,
     };
     if on != MAIN {
-        let grants = || must(sim.home().grants_on(grant_target), "read grants");
+        let grants = || {
+            let mut tx = must(sim.home().begin(MAIN, None), "begin grant inspection")?;
+            must(tx.list_grants(grant_target), "read grants")
+        };
         let before = grants()?;
         let outcome = regrant.submit(sim, on)?;
         assert!(matches!(

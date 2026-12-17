@@ -49,6 +49,11 @@ pub(crate) const SCOPE: ScopeKey = ScopeKey::new(1);
 /// The naming scheme: births, and splits into three parts.
 pub(crate) const NAMES: u32 = 1;
 
+/// Installed grants on a single opening root.
+pub(crate) fn listed(home: &Home, target: GrantTarget) -> Vec<Grant> {
+    home.begin(MAIN, None).unwrap().list_grants(target).unwrap()
+}
+
 pub(crate) fn schema() -> Schema {
     schema_with(|_, _| {})
 }

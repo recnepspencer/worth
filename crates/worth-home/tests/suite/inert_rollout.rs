@@ -3,7 +3,7 @@ mod admission;
 mod retirement;
 mod review;
 use super::effect_ledger::{intent, provider};
-use super::fixture::{clock, label, open, principal, schema};
+use super::fixture::{clock, label, listed, open, principal, schema};
 use worth_authz::{Ability, Grant, GrantTarget, Rights};
 use worth_home::{ForkNote, ForkPlan, ForkProtection, ReplayActor};
 use worth_relational::{
@@ -50,7 +50,7 @@ fn nested_grants_match_eager_copy_through_replacement_revocation_and_reopen() {
         .iter()
         .filter_map(|g| ceiling.clamp(g, first))
         .collect();
-    assert_eq!(home.grants_on(target(first)).unwrap(), eager);
+    assert_eq!(listed(&home, target(first)), eager);
     home.act(MAIN, |tx| {
         tx.grant(&grant(2, 200, first))?;
         tx.revoke(target(first), principal(3))?;
@@ -72,7 +72,7 @@ fn nested_grants_match_eager_copy_through_replacement_revocation_and_reopen() {
     home.checkpoint().unwrap();
     drop(home);
     let home = open(&disk, schema(), &clock);
-    let actual = home.grants_on(target(child)).unwrap();
+    let actual = listed(&home, target(child));
     assert_eq!(actual, expected);
     let vector = include_str!("../../../../proofs/lean/relational/Environment.lean");
     let bit = |g: &Grant| u8::from(g.rights().contains(Ability::Commit));
@@ -94,7 +94,7 @@ fn nested_grants_match_eager_copy_through_replacement_revocation_and_reopen() {
         )
         .unwrap();
     assert_eq!(
-        home.grants_on(target(none)).unwrap(),
+        listed(&home, target(none)),
         [ForkGrantCeiling::nothing().clamp(&actual[2], none).unwrap()]
     );
 }

@@ -158,7 +158,7 @@ fn scim_rejudges_a_pending_team_vote_and_never_lifts_a_local_suspension() -> Tes
     assert!(!progress()?.met);
     g.add_approval_group(MAIN, quality, one)?;
     g.add_approval_group(MAIN, structural, one)?;
-    assert!(g.approval_groups(source)?.is_empty());
+    assert!(app.govern_read(|tx| tx.approval_groups(source))?.is_empty());
     assert!(!progress()?.met);
     other.branches().approve(MAIN, source, digest)?;
     assert!(progress()?.met);

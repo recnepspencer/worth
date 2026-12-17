@@ -72,6 +72,7 @@ mod suite {
     mod front_door_security;
     mod gesture_vectors;
     mod gestures_and_media;
+    mod governance_races;
     mod governance_reads;
     mod grant_standing;
     mod graph_and_names;
