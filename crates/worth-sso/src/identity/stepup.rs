@@ -114,22 +114,32 @@ impl IdentityHome {
 }
 
 impl SsoStepUpAuthenticator {
-    /// Bind once, before serving SCIM. Subsequent SCIM standing changes
-    /// reach this application by directory key until the app closes.
-    /// Changes made while no application is bound are not replayed.
+    /// Bind once per open of the application, before serving SCIM. The
+    /// binding first brings the application to the standing the identity
+    /// home holds for every principal whose standing it set, so a user
+    /// deactivated while the application was closed is suspended there,
+    /// with its pending approvals discarded, before anything trusts it;
+    /// then later standing changes reach the application by directory key
+    /// until it closes. Reopened, it takes a fresh authenticator, bound
+    /// again: catching up twice changes nothing. The identity home itself
+    /// is refused with [`Error::BindingRefused`], binding nothing: its own
+    /// standing changes would otherwise rewrite the principal they change.
     pub fn bind<P: WorthProgram>(&self, app: &Home<P>) -> Result<(), Error> {
-        let mut applications = self
-            .idp
-            .0
-            .applications
-            .lock()
-            .map_err(|_| Error::InvalidConfig)?;
+        if self.idp.0.home.is_same_open(app) {
+            return Err(Error::BindingRefused);
+        }
+        let mut applications = self.idp.applications()?;
+        if self.application.get().is_some() {
+            return Err(Error::InvalidConfig);
+        }
         let binding = app.standing_binding();
+        self.idp.catch_up(&binding)?;
+        if !applications.register(binding.clone()) {
+            return Err(Error::BindingRefused);
+        }
         self.application
-            .set(binding.clone())
-            .map_err(|_| Error::InvalidConfig)?;
-        applications.push(binding);
-        Ok(())
+            .set(binding)
+            .map_err(|_| Error::InvalidConfig)
     }
 }
 

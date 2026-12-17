@@ -92,6 +92,9 @@ pub enum Error {
     ProvisioningRefused,
     /// No SCIM user or group by this id is provisioned.
     NotProvisioned,
+    /// A step-up authenticator was asked to bind the identity home itself
+    /// as an application.
+    BindingRefused,
     /// A SCIM user or group by this id or `userName` is already
     /// provisioned.
     AlreadyProvisioned,
@@ -202,6 +205,9 @@ impl fmt::Display for Error {
                 f.write_str("the SCIM request is malformed or names a member never provisioned")
             }
             Self::NotProvisioned => f.write_str("no SCIM resource by this id is provisioned"),
+            Self::BindingRefused => f.write_str(
+                "the identity home cannot be its own application; bind the application's home",
+            ),
             Self::AlreadyProvisioned => {
                 f.write_str("a SCIM resource by this id or userName is already provisioned")
             }

@@ -42,6 +42,7 @@ impl Tx {
             rows: Draft::new(head.snapshot.rows.clone()),
             imported: Default::default(),
             home: Draft::new(base.home_rows.clone()),
+            catalog: Default::default(),
             indexes: head.snapshot.indexes.clone(),
             lease_deadline: None,
             effects: Vec::new(),

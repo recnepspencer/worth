@@ -137,27 +137,6 @@ impl Tx {
         Ok(())
     }
 
-    /// Replace one branch's approval group thresholds as one tracked row.
-    pub fn set_approval_groups(
-        &mut self,
-        branch: BranchId,
-        groups: &[(EntityId, std::num::NonZeroU8)],
-    ) -> Result<(), Error> {
-        self.base.reference(branch)?;
-        let key = crate::constraints::approval_groups_key(branch);
-        if groups.is_empty() {
-            return self.home.delete(key);
-        }
-        let ordered: std::collections::BTreeMap<_, _> = groups.iter().copied().collect();
-        if ordered.len() != groups.len() {
-            return Err(Error::Schema("duplicate approval group"));
-        }
-        let fields = ordered
-            .into_iter()
-            .flat_map(|(group, count)| [Value::Entity(group), Value::UInt(u64::from(count.get()))]);
-        self.home.put(key, cell(fields.collect()))
-    }
-
     pub fn add_member(&mut self, member: EntityId, group: EntityId) -> Result<(), Error> {
         self.home
             .put(membership_key(member, group), cell(Vec::new()))
@@ -173,7 +152,7 @@ impl Tx {
     pub fn grant(&mut self, grant: &Grant) -> Result<(), Error> {
         check_grant_target(&self.schema, grant.target())?;
         if let GrantTarget::Branch(branch) = grant.target() {
-            self.base.reference(branch)?;
+            self.catalog.rely_on(&self.base.branches, branch)?;
         }
         self.home
             .put(grant_key(grant.target(), grant.id()), grant_cell(grant))
@@ -183,7 +162,7 @@ impl Tx {
     /// grants nothing from then on.
     pub fn revoke(&mut self, target: GrantTarget, grant: EntityId) -> Result<(), Error> {
         if let GrantTarget::Branch(branch) = target {
-            self.base.reference(branch)?;
+            self.catalog.rely_on(&self.base.branches, branch)?;
         }
         self.home.delete(grant_key(target, grant))
     }

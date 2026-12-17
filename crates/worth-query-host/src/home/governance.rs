@@ -27,37 +27,6 @@ use crate::Error;
 /// A principal: the identity sessions act and read as.
 pub type PrincipalId = EntityId;
 
-/// A provider's weak binding to an application directory. It may only
-/// veto local standing or withdraw its own veto, never grant local access.
-#[derive(Clone)]
-pub struct StandingBinding(std::sync::Weak<Core>);
-
-impl<P> super::Home<P> {
-    /// Bind a co-hosted identity provider without keeping this home open.
-    pub fn standing_binding(&self) -> StandingBinding {
-        StandingBinding(std::sync::Arc::downgrade(&self.core))
-    }
-}
-
-impl StandingBinding {
-    /// The active local principal answering this directory key.
-    pub fn active_principal(&self, key: &[u8]) -> Option<PrincipalId> {
-        let core = self.0.upgrade()?;
-        let (id, status) = Governance::new(&core).find_principal(key).ok()?;
-        (status == PrincipalStatus::Active).then_some(id)
-    }
-
-    /// Publish the provider's standing. False means the home was dropped.
-    pub fn set_active(&self, key: &[u8], active: bool) -> Result<bool, Error> {
-        let Some(core) = self.0.upgrade() else {
-            return Ok(false);
-        };
-        let principal = core.lowered.schema.principal_named(key);
-        Governance::new(&core).change(|tx| tx.set_provider_standing(principal, active))?;
-        Ok(true)
-    }
-}
-
 /// Governance of one home.
 pub struct Governance<'h> {
     core: &'h Core,
@@ -70,7 +39,7 @@ impl<'h> Governance<'h> {
 
     /// One home-row change, published in its own transaction without
     /// moving any branch, run again when a racing commit moved a row it read.
-    fn change(
+    pub(super) fn change(
         &self,
         write: impl Fn(&mut Tx) -> Result<(), worth_relational::Error>,
     ) -> Result<(), Error> {
@@ -174,14 +143,22 @@ impl<'h> Governance<'h> {
         Ok(self.core.rel.linked_principals(principal)?)
     }
 
-    /// Replace the group thresholds used by BranchGroups on this branch.
-    /// An empty list removes configuration and leaves that quorum unmet.
-    pub fn set_approval_groups(
+    /// Requires `threshold` approvers from `group` for a `BranchGroups`
+    /// quorum on `branch`, keeping every other group: one change, as
+    /// [`GovernanceTx::add_approval_group`](crate::GovernanceTx::add_approval_group) makes it.
+    pub fn add_approval_group(
         &self,
         branch: BranchId,
-        groups: &[(EntityId, std::num::NonZeroU8)],
+        group: EntityId,
+        threshold: std::num::NonZeroU8,
     ) -> Result<(), Error> {
-        self.change(|tx| tx.set_approval_groups(branch, groups))
+        self.change(|tx| tx.set_approval_group(branch, group, Some(threshold)))
+    }
+
+    /// Drops `group` from `branch`'s approval groups, keeping the rest; a
+    /// branch left with none leaves its group quorum unmet.
+    pub fn remove_approval_group(&self, branch: BranchId, group: EntityId) -> Result<(), Error> {
+        self.change(|tx| tx.set_approval_group(branch, group, None))
     }
 
     /// The current group thresholds in group order.

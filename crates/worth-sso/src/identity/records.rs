@@ -280,6 +280,25 @@ pub(crate) struct FederatedGroup {
     pub members: BTreeSet<InlineBytes<PRINCIPAL_KEY>>,
 }
 
+/// A principal whose standing the identity home has set, and the one
+/// enlisted before it: the list every newly bound application learns the
+/// standing of.
+#[derive(Clone, WorthRecord)]
+#[worth(record = "worth.sso.standing_entry", key(principal))]
+pub(crate) struct StandingEntry {
+    pub principal: InlineBytes<PRINCIPAL_KEY>,
+    pub next: Option<InlineBytes<PRINCIPAL_KEY>>,
+}
+
+/// The principal enlisted last, where the list of [`StandingEntry`]s
+/// starts.
+#[derive(Clone, WorthRecord)]
+#[worth(record = "worth.sso.standing_roster", key(slot))]
+pub(crate) struct StandingRoster {
+    pub slot: u64,
+    pub first: InlineBytes<PRINCIPAL_KEY>,
+}
+
 /// The revocations other homes must still learn of, and when the
 /// watermark was last published.
 #[derive(Clone, WorthRecord)]
@@ -330,6 +349,8 @@ pub struct RevocationWatermark;
         FederatedUser,
         FederatedName,
         FederatedGroup,
+        StandingEntry,
+        StandingRoster,
         Watermark
     )
 )]
@@ -343,7 +364,8 @@ worth_program! {
     entities: [Watermark],
     records: [Family, RefreshGrant, CodeGrant, SigningKey, KeyRing, Counter, Passkey, Ceremony,
         RecoveryGrant, TotpSeed, AuthTx, OidcCode, CookieGrant, Workload, WorkloadCert,
-        RevocationWindow, Federation, FederatedTx, FederatedUser, FederatedName, FederatedGroup],
+        RevocationWindow, Federation, FederatedTx, FederatedUser, FederatedName, FederatedGroup,
+        StandingEntry, StandingRoster],
     actions: [Record],
     queries: [RevocationWatermark],
     authorization: BranchAuthorization::all_from(RebacPolicy::new())

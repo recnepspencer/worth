@@ -70,9 +70,9 @@ pub use grant::{AuthCode, RecoveryCode, RefreshTokenDigest, RefreshTokenSecret};
 pub use http::{mount_scim_routes, BackchannelLogout, SsoConfig, WorthSso, SCIM_AUDIENCE};
 pub use identity::{
     step_up_challenge, watermark_stream, Identity, IdentityHome, IssuedSession, KeyCustody,
-    PasskeyAssertion, RestoredIdentity, RevocationView, RevocationWatermark, SsoAuthenticator,
-    SsoStepUpAuthenticator, StepUpAssertion, StepUpCredential, SubjectAuth, SubjectId, TotpAlg,
-    TotpEnrollment, Watermark, WorkloadToken,
+    PasskeyAssertion, RestoredIdentity, RevocationView, RevocationWatermark, ScimUserWrite,
+    SsoAuthenticator, SsoStepUpAuthenticator, StepUpAssertion, StepUpCredential, SubjectAuth,
+    SubjectId, TotpAlg, TotpEnrollment, Watermark, WorkloadToken,
 };
 pub use key_id::KeyId;
 pub use keys::{HybridSigningKey, HybridVerifyingKey};

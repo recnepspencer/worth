@@ -13,9 +13,8 @@
 //! when it lands or is rejected.
 use worth_query_decl::WorthProgram;
 use worth_query_host::{
-    Ability, BranchId, DurabilityPolicy, EntityId, Error as HomeError, ExpectedHeadToken,
-    ForkGrantCeiling, GovernanceTx, Grant, GrantTarget, Home, MergeApproval, PrincipalId, Receipt,
-    Resolutions, Rights, Session, MAIN,
+    Ability, BranchId, EntityId, Error as HomeError, ExpectedHeadToken, GovernanceTx, Grant,
+    GrantTarget, Home, MergeApproval, PrincipalId, Receipt, Resolutions, Rights, Session, MAIN,
 };
 
 use crate::{Error, StagingPolicy};
@@ -210,12 +209,7 @@ impl<P: WorthProgram> Intakes<P> {
         if open >= usize::from(policy.max_open_branches) {
             return Err(Error::StagingFull);
         }
-        // Every right the program can hold: an undeclared domain ability
-        // is never held, so a fork copying the declared ones copies all.
-        let every = Rights::of(&Ability::ALL).union(self.home.program().domain_rights());
-        let ceiling = ForkGrantCeiling::at_most(every.without(UNCOPIED));
-        let durable = DurabilityPolicy::PowerLossDurable;
-        match steward.branches().fork(name, durable, ceiling) {
+        match steward.branches().create_withholding(name, UNCOPIED) {
             Err(HomeError::BranchName { exists: true }) => Ok(steward.branches().lookup(name)?),
             forked => Ok(forked?),
         }

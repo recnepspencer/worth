@@ -1,14 +1,19 @@
 //! Atomic governance: one home-plane transaction that changes principals,
-//! memberships, grants, durable keyed records and spent nonces together,
-//! deciding on standing read through its own read set. A commit that moved
-//! a row it read runs it again on the new rows, so no process lock is
-//! needed to read standing and write on it.
+//! memberships, grants, author links, approval groups, durable keyed
+//! records and spent nonces together, deciding on standing read through
+//! its own read set. A commit that moved a row it read runs it again on the
+//! new rows, so no process lock is needed to read standing and write on it:
+//! a front door acting for a steward checks the steward's right in the
+//! same attempt ([`GovernanceTx::require_branch_right`]), so a revocation
+//! landing before the commit refuses it, and two stewards each adding an
+//! approval group both land.
 
 use std::marker::PhantomData;
+use std::num::NonZeroU8;
 
-use worth_authz::{Grant, GrantTarget, PrincipalStatus, PurposeId};
-use worth_home::CommitOutcome;
-use worth_id::EntityId;
+use worth_authz::{Ability, BranchProtection, Grant, GrantTarget, PrincipalStatus, PurposeId};
+use worth_home::{CommitOutcome, HomeRecords};
+use worth_id::{BranchId, EntityId};
 use worth_query_decl::{Declares, Record, RowScope, WorthRecord};
 use worth_relational::{ConflictReason, Tx};
 use worth_value::{Timestamp, Value};
@@ -34,6 +39,18 @@ pub(crate) fn lost_race(error: &worth_relational::Error) -> bool {
                     | ConflictReason::Rewound
             )
     )
+}
+
+/// A branch whose protection is not open, as governance answers for it
+/// whoever may enter it: its name, if it has one, its enforced protection
+/// and its approval group thresholds in group order.
+// v2-guard: plain-data
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ProtectedBranch {
+    pub branch: BranchId,
+    pub name: Option<String>,
+    pub protection: BranchProtection,
+    pub approval_groups: Vec<(EntityId, NonZeroU8)>,
 }
 
 /// One attempt of a [`Home::govern`] transaction on program `P`'s home.
@@ -153,6 +170,86 @@ impl<P> GovernanceTx<'_, P> {
         Ok(self
             .tx
             .require_grant_stands((target, grant), subject, now, purpose)?)
+    }
+
+    /// Refuses unless `principal` holds `ability` on `branch` itself, as
+    /// committed when this attempt began: an active principal, through its
+    /// own grants or its groups', within their windows. The facts join the
+    /// read set and the commit is fenced to the next grant boundary, so a
+    /// revocation, suspension or lapse landing before the commit seals
+    /// runs the attempt again, which refuses.
+    pub fn require_branch_right(
+        &mut self,
+        principal: PrincipalId,
+        branch: BranchId,
+        ability: Ability,
+    ) -> Result<(), Error> {
+        let at = self.now()?;
+        Ok(self
+            .tx
+            .require_branch_ability((principal, at), branch, ability)?)
+    }
+
+    /// The permanent attestation that two registered principals share
+    /// authorship ([`Governance::link_principals`](crate::Governance::link_principals)).
+    pub fn link_principals(&mut self, a: PrincipalId, b: PrincipalId) -> Result<(), Error> {
+        Ok(self.tx.link_principals(a, b)?)
+    }
+
+    /// `branch`'s approval group thresholds as this attempt leaves them,
+    /// in group order.
+    pub fn approval_groups(
+        &mut self,
+        branch: BranchId,
+    ) -> Result<Vec<(EntityId, NonZeroU8)>, Error> {
+        Ok(self.tx.approval_groups(branch)?)
+    }
+
+    /// Requires `threshold` approvers from `group` for a `BranchGroups`
+    /// quorum on `branch`, replacing only that group's threshold: every
+    /// other group stays, and a racing change to the branch's groups runs
+    /// this attempt again on its result.
+    pub fn add_approval_group(
+        &mut self,
+        branch: BranchId,
+        group: EntityId,
+        threshold: NonZeroU8,
+    ) -> Result<(), Error> {
+        Ok(self.tx.set_approval_group(branch, group, Some(threshold))?)
+    }
+
+    /// Drops `group` from `branch`'s approval groups, keeping the rest; a
+    /// branch left with none leaves its group quorum unmet.
+    pub fn remove_approval_group(
+        &mut self,
+        branch: BranchId,
+        group: EntityId,
+    ) -> Result<(), Error> {
+        Ok(self.tx.set_approval_group(branch, group, None)?)
+    }
+
+    /// Every branch whose protection is not open, in branch order, with
+    /// its name, protection and approval groups, for `steward`: refused
+    /// unless it holds [`Ability::Protect`] on `MAIN`, the right that
+    /// governs the home, checked in this attempt. It lists each such
+    /// branch whether or not `steward` may enter it, read through this
+    /// attempt's read set, so a protection, name or group change landing
+    /// meanwhile runs it again.
+    pub fn protected_branches(
+        &mut self,
+        steward: PrincipalId,
+    ) -> Result<Vec<ProtectedBranch>, Error> {
+        self.require_branch_right(steward, worth_relational::MAIN, Ability::Protect)?;
+        let mut answer = Vec::new();
+        for held in self.tx.protected_branches()? {
+            answer.push(ProtectedBranch {
+                branch: held.branch,
+                name: HomeRecords::name_in(self.tx, held.branch)?,
+                protection: held.protection,
+                approval_groups: held.approval_groups,
+            });
+        }
+        Ok(answer)
     }
 
     /// Durable keyed record `R` under `key`, as this attempt leaves it.

@@ -3,7 +3,7 @@
 //! session it holds before the request is answered.
 use super::{filtered, listed, member, operations, scim, unhex_id, Request};
 use crate::{
-    identity::{hex, IdentityHome, ScimUser, UserChange},
+    identity::{hex, IdentityHome, ScimUser, ScimUserWrite},
     rp::FederatedSubject,
     wire::json::{object, quote, Json},
     Error,
@@ -59,13 +59,13 @@ fn text(value: Option<&Json>) -> Result<&str, Error> {
         .ok_or(Error::ProvisioningRefused)
 }
 
-/// The user a `POST` or `PUT` body describes. Left out, `active` is true
-/// for a new user and unchanged for one replaced.
-fn described(body: &Json) -> Result<UserChange, Error> {
-    Ok(UserChange {
-        user_name: Some(text(member(body, "userName"))?.into()),
-        active: member(body, "active").map(active).transpose()?,
-    })
+/// The name and standing a `POST` or `PUT` body describes. Left out,
+/// `active` is true for a new user and unchanged for one replaced.
+fn described(body: &Json) -> Result<(String, Option<bool>), Error> {
+    Ok((
+        text(member(body, "userName"))?.into(),
+        member(body, "active").map(active).transpose()?,
+    ))
 }
 
 pub(super) fn get(idp: &IdentityHome, request: &Request<'_>) -> Reply {
@@ -92,7 +92,8 @@ pub(super) fn list(idp: &IdentityHome, request: &Request<'_>) -> Reply {
 
 pub(super) fn create(idp: &IdentityHome, request: &Request<'_>) -> Reply {
     let subject = subject(request, text(member(&request.body, "externalId"))?)?;
-    idp.provision_user(&subject, &described(&request.body)?, true)?;
+    let (user_name, active) = described(&request.body)?;
+    idp.apply_scim_user(&subject, &ScimUserWrite::Create { user_name, active })?;
     answer(idp, &subject, StatusCode::CREATED)
 }
 
@@ -102,7 +103,9 @@ pub(super) fn replace(idp: &IdentityHome, request: &Request<'_>) -> Reply {
     if external.transpose()?.is_some_and(|id| id != subject.sub()) {
         return Err(Error::ProvisioningRefused);
     }
-    idp.provision_user(&subject, &described(&request.body)?, false)?;
+    let (user_name, active) = described(&request.body)?;
+    let user_name = Some(user_name);
+    idp.apply_scim_user(&subject, &ScimUserWrite::Update { user_name, active })?;
     answer(idp, &subject, StatusCode::OK)
 }
 
@@ -111,12 +114,12 @@ pub(super) fn replace(idp: &IdentityHome, request: &Request<'_>) -> Reply {
 /// keep, and are ignored. Only what the operations name changes.
 pub(super) fn patch(idp: &IdentityHome, request: &Request<'_>) -> Reply {
     let subject = named(request)?;
-    let mut change = UserChange::default();
+    let (mut user_name, mut standing) = (None, None);
     let mut set = |name: &str, value: &Json| -> Result<(), Error> {
         if name.eq_ignore_ascii_case("active") {
-            change.active = Some(active(value)?);
+            standing = Some(active(value)?);
         } else if name.eq_ignore_ascii_case("userName") {
-            change.user_name = Some(text(Some(value))?.into());
+            user_name = Some(text(Some(value))?.into());
         }
         Ok(())
     };
@@ -135,11 +138,12 @@ pub(super) fn patch(idp: &IdentityHome, request: &Request<'_>) -> Reply {
             _ => return Err(Error::ProvisioningRefused),
         }
     }
-    idp.provision_user(&subject, &change, false)?;
+    let active = standing;
+    idp.apply_scim_user(&subject, &ScimUserWrite::Update { user_name, active })?;
     answer(idp, &subject, StatusCode::OK)
 }
 
 pub(super) fn delete(idp: &IdentityHome, request: &Request<'_>) -> Reply {
-    idp.deprovision_user(&named(request)?)?;
+    idp.apply_scim_user(&named(request)?, &ScimUserWrite::Delete)?;
     done()
 }

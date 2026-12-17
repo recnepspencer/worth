@@ -4,7 +4,7 @@ use super::HomeRecords;
 use crate::Error;
 use std::collections::BTreeMap;
 use worth_id::{BranchId, CommitId, EntityId};
-use worth_relational::{cell, LoggedWrite, RowSpace};
+use worth_relational::{cell, LoggedWrite, RowSpace, Tx};
 use worth_relational::{keyed_fields, keyed_row, record_key, DbRoot};
 use worth_value::{BlobRef, InlineBytes, Value};
 
@@ -76,6 +76,13 @@ const CHECKPOINT: &str = "worth.host.compute-checkpoint";
 pub(super) const INDEX: &[u8] = b"\0index";
 
 impl HomeRecords {
+    /// `branch`'s name as `tx` leaves it, the read joining its read set.
+    pub fn name_in(tx: &mut Tx, branch: BranchId) -> Result<Option<String>, Error> {
+        let key = branch.get().to_le_bytes();
+        let row = keyed_fields(tx.record(Self::record_id(LABEL, &key))?, &key)?;
+        Ok(row.as_deref().map(label).transpose()?.map(str::to_owned))
+    }
+
     /// Canonical address of a keyed host record.
     pub fn record_id(space: &str, key: &[u8]) -> EntityId {
         worth_relational::record_id(space, key)

@@ -7,6 +7,7 @@ mod fenced;
 mod govern;
 mod governance;
 mod isolated;
+mod provider_standing;
 pub use isolated::{IsolatedHome, RestoreReport};
 mod observed;
 mod records;
@@ -36,10 +37,11 @@ pub use backup::{
 };
 pub(crate) use fenced::{discloses_alike, Fenced, Mark};
 pub use fenced::{DisclosureFingerprint, InspectionRevision};
-pub use govern::GovernanceTx;
 pub(crate) use govern::{lost_race, ATTEMPTS};
-pub use governance::{Governance, PrincipalId, StandingBinding};
+pub use govern::{GovernanceTx, ProtectedBranch};
+pub use governance::{Governance, PrincipalId};
 pub use observed::{ObservedValue, ReportConnection, ReportStatus};
+pub use provider_standing::{StandingBinding, StandingBindings};
 pub(crate) use records::{corrupt, program_space, read_keyed, write_keyed};
 pub(crate) use standing::{Occupancy, Standing};
 pub use storage::HomeStorage;
@@ -75,6 +77,8 @@ pub(crate) struct Core {
     /// would; independent branches tick at once.
     pub(crate) ticking: Mutex<BTreeSet<BranchId>>,
     pub(crate) worker_schedules: Mutex<std::sync::Weak<ScheduleRegistry>>,
+    /// The directories this home publishes standing to as their provider.
+    pub(crate) standing_bindings: Mutex<Vec<StandingBinding>>,
 }
 
 impl Core {
@@ -278,6 +282,7 @@ impl Core {
             footprints: Mutex::new(FootprintClock::default()),
             ticking: Mutex::default(),
             worker_schedules: Mutex::default(),
+            standing_bindings: Mutex::default(),
             rel,
             program,
             lowered,

@@ -44,6 +44,8 @@ pub struct Tx {
     /// Source identities by exact writer key while re-settling merged intent.
     pub(crate) imported: super::emissions::Remap,
     pub(crate) home: Draft,
+    /// Branches its governance relied on, checked again at the fence.
+    pub(crate) catalog: super::catalog_reads::CatalogReads,
     pub(crate) indexes: IndexSet,
     /// Earliest deadline relied upon by a lease acquisition or renewal, or
     /// required by [`Tx::require_before`].

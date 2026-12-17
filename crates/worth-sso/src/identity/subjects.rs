@@ -1,6 +1,8 @@
 use super::{
     ledger::sign_out,
+    provisioning::propagate,
     records::{Identity, Record},
+    roster::enlist,
     IdentityHome,
 };
 use crate::Error;
@@ -51,19 +53,32 @@ pub(crate) fn hex(bytes: &[u8]) -> String {
 }
 
 impl IdentityHome {
-    /// Registers `subject` as a principal of the identity home, active.
+    /// Registers `subject` as a principal of the identity home, active,
+    /// reactivating it once deactivated. Every bound application lifts the
+    /// suspension this home made of it, after the commit, and every one
+    /// bound later learns it active; one that suspended it locally keeps
+    /// it suspended.
     pub fn register_subject(&self, subject: SubjectId) -> Result<PrincipalId, Error> {
-        let g = self.0.home.governance();
-        Ok(g.register_principal(&subject.principal_key())?)
+        let principal_key = subject.principal_key();
+        let mut apps = self.applications()?;
+        let principal = self.0.home.govern(|g| {
+            set_standing(g, &principal_key, true)?;
+            Ok::<_, Error>(g.principal_id(&principal_key))
+        })?;
+        propagate(&mut apps, &principal_key, true)?;
+        Ok(principal)
     }
 
     /// Deactivates `subject` and signs it out everywhere, in one commit:
-    /// none of its sessions stands again, even if it is reactivated.
+    /// none of its sessions stands again, even if it is reactivated. Every
+    /// bound application suspends it, and every one bound later does too.
     pub fn deactivate_subject(&self, subject: SubjectId) -> Result<(), Error> {
         let principal_key = subject.principal_key();
-        self.0
-            .home
-            .govern(|g| set_standing(g, &principal_key, false))
+        let mut apps = self.applications()?;
+        self.0.home.govern(|g| {
+            set_standing(g, &principal_key, false)?;
+            propagate(&mut apps, &principal_key, false)
+        })
     }
 }
 
@@ -101,6 +116,7 @@ pub(super) fn set_standing(
     active: bool,
 ) -> Result<(), Error> {
     let (_, status) = standing(g, principal_key)?;
+    enlist(g, principal_key)?;
     g.set_principal(principal_key, active)?;
     if !active && status == PrincipalStatus::Active {
         let now = g.now()?;
