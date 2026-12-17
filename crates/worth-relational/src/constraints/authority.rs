@@ -40,6 +40,10 @@ pub(crate) fn membership_key(member: EntityId, group: EntityId) -> RowKey {
     RowKey::system(SystemCluster::Memberships, member, PRESENCE).with_item(group)
 }
 
+pub(crate) fn author_link(principal: EntityId, other: EntityId) -> RowKey {
+    RowKey::system(SystemCluster::AuthorLinks, principal, PRESENCE).with_item(other)
+}
+
 /// What an unreadable protection row stands for: every operation guarded.
 const FULLY: BranchProtection = BranchProtection::open()
     .forbid_direct_writes()
@@ -221,10 +225,22 @@ impl<H: RowRead + ?Sized, B: RowRead + ?Sized> FactReader for Facts<'_, H, B> {
             .noted(self.home.row(&principal_key(principal)))
             .map(|fields| PrincipalRow::decode(&fields))
         {
-            Some(Ok(PrincipalRow { active: true })) => PrincipalStatus::Active,
+            Some(Ok(row)) if row.active() => PrincipalStatus::Active,
             Some(_) => PrincipalStatus::Suspended,
             None => PrincipalStatus::Unknown,
         }
+    }
+
+    fn author_links(&self, principal: EntityId, links: &mut Vec<EntityId>) {
+        let range = author_link(principal, NO_ITEM).items_range();
+        self.noted(self.home.rows(&range, &mut |key, _| links.push(key.item())));
+    }
+
+    fn approval_groups(&self, branch: BranchId) -> Vec<(EntityId, std::num::NonZeroU8)> {
+        let key = super::branch_plane::approval_groups_key(branch);
+        self.noted(self.home.row(&key))
+            .map(|row| self.noted(super::branch_plane::decode_approval_groups(&row)))
+            .unwrap_or_default()
     }
 
     fn groups_of(&self, member: EntityId, groups: &mut Vec<EntityId>) {
@@ -364,5 +380,9 @@ impl<H: RowRead + ?Sized, B: RowRead + ?Sized> FactReader for Facts<'_, H, B> {
 
 /// A principal's status row.
 pub(crate) fn principal_cell(active: bool) -> StoredCell {
-    PrincipalRow { active }.cell()
+    PrincipalRow {
+        local: active,
+        suspended_by_provider: false,
+    }
+    .cell()
 }

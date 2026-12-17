@@ -2,59 +2,15 @@
 //! Each clause checks the current branch ability and author separation.
 
 use std::collections::BTreeSet;
-use std::num::NonZeroU8;
 
 use worth_id::EntityId;
 
+use super::allocation::Allocation;
 use super::branch::require_on_rows;
-use super::ApprovalSubject;
-use crate::facts::{Ability, FactReader, Rights};
+use super::{ApprovalClause, ApprovalSubject, QuorumExpr};
+use crate::facts::{Ability, FactReader};
 use crate::rebac::{Access, Audience, Authorizer};
 use crate::{BranchAuthorization, Error};
-
-/// Approval requirements for a merge or action.
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
-pub enum QuorumExpr {
-    /// Every clause holds.
-    All(&'static [QuorumExpr]),
-    /// At least one clause holds; an empty list never does.
-    Any(&'static [QuorumExpr]),
-    /// At least `count` counted approvers hold `ability` on the target
-    /// branch; with `distinct_from_authors`, none of them authored a
-    /// part of the subject.
-    AtLeast {
-        count: NonZeroU8,
-        ability: Ability,
-        distinct_from_authors: bool,
-    },
-}
-
-impl QuorumExpr {
-    /// Every ability that qualifies a principal for at least one clause.
-    pub fn abilities(self) -> Rights {
-        match self {
-            Self::AtLeast { ability, .. } => Rights::NONE.with(ability),
-            Self::All(clauses) | Self::Any(clauses) => {
-                clauses.iter().fold(Rights::NONE, |rights, clause| {
-                    rights.union(clause.abilities())
-                })
-            }
-        }
-    }
-
-    /// Whether this rule needs the subject's commit authors.
-    pub fn separates_authors(self) -> bool {
-        match self {
-            Self::AtLeast {
-                distinct_from_authors,
-                ..
-            } => distinct_from_authors,
-            Self::All(clauses) | Self::Any(clauses) => {
-                clauses.iter().any(|clause| clause.separates_authors())
-            }
-        }
-    }
-}
 
 /// The principals who authored the subject, including replayed commits.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -106,10 +62,14 @@ impl AuthorSet {
     }
 
     /// Whether `principal` is known not to be an author.
-    fn excludes(&self, principal: EntityId) -> Option<bool> {
+    fn excludes(&self, principal: EntityId, auth: &Authorizer<'_>) -> Result<Option<bool>, Error> {
         match self {
-            Self::Known(authors) => Some(!authors.contains(&principal)),
-            Self::Unknown => None,
+            Self::Known(authors) => Ok(Some(
+                !authors.contains(&principal)
+                    && (authors.is_empty()
+                        || authors.is_disjoint(&auth.linked_principals(principal)?)),
+            )),
+            Self::Unknown => Ok(None),
         }
     }
 }
@@ -118,121 +78,86 @@ impl AuthorSet {
 /// unknown, so it neither holds nor fails.
 type Verdict = Option<bool>;
 
-/// `Some(true)` when any verdict holds, else unknown when any is.
-fn any_of(verdicts: impl Iterator<Item = Verdict>) -> Verdict {
-    let mut unknown = false;
-    for verdict in verdicts {
-        match verdict {
-            Some(true) => return Some(true),
-            Some(false) => {}
-            None => unknown = true,
-        }
-    }
-    (!unknown).then_some(false)
+/// An approval that passed standing, lander and both row checks.
+/// Keep the best explanation across *all* leaves, even for a short-circuit
+/// result, so progress and the final commit name the same signers.
+struct Voter<'a> {
+    access: Access<'a>,
+    excluded: Verdict,
+    discard: Option<ApprovalDiscard>,
 }
 
-/// `Some(false)` when any verdict fails, else unknown when any is.
-fn all_of(verdicts: impl Iterator<Item = Verdict>) -> Verdict {
-    let mut unknown = false;
-    for verdict in verdicts {
-        match verdict {
-            Some(true) => {}
-            Some(false) => return Some(false),
-            None => unknown = true,
+impl Voter<'_> {
+    fn assess(&mut self, clause: ApprovalClause) -> Verdict {
+        let branch = self.access.audience().branch();
+        let allowed = clause.group.is_none_or(|g| self.access.member_of(g))
+            && self
+                .access
+                .check_branch(clause.ability, branch)
+                .is_allowed();
+        let held = crate::kernel::approval_holds(allowed, clause.separate, self.excluded);
+        if allowed {
+            self.discard = match held {
+                Some(true) => None,
+                Some(false) => self.discard.map(|_| ApprovalDiscard::AuthorCannotApprove),
+                None => self.discard.map(|_| ApprovalDiscard::AuthorsUnknown),
+            };
         }
+        held
     }
-    (!unknown).then_some(true)
 }
 
-/// Approvers paired with their access on the target.
-type Counted<'a> = Vec<(EntityId, Access<'a>)>;
-/// Approvers paired with why they count toward no clause.
-type Discarded = Vec<(EntityId, ApprovalDiscard)>;
-
-/// Every recorded approver of `request` whose approval counts at all, and
-/// every other one with why not; refused when one is named twice.
-fn counted<'a>(
-    authorization: &'a BranchAuthorization,
-    facts: &'a dyn FactReader,
+fn tally(
+    authorization: &BranchAuthorization,
+    facts: &dyn FactReader,
     request: &ApprovalSubject<'_>,
-) -> Result<(Counted<'a>, Discarded), Error> {
+) -> Result<(QuorumProgress, Option<Error>), Error> {
     let mut seen = BTreeSet::new();
-    let (mut counted, mut discarded) = (Vec::new(), Vec::new());
+    let mut voters = Vec::new();
+    let mut progress = QuorumProgress::default();
+    let auth = Authorizer::new(facts, authorization.policy());
+    let separates = request.quorum.iter().any(|(_, q)| q.separates_authors());
     for &approver in request.approvers {
         if !seen.insert(approver) {
             return Err(Error::ApproverRepeated { approver });
         }
         match counting(authorization, facts, request, approver)? {
-            Ok(access) => counted.push((approver, access)),
-            Err(discard) => discarded.push((approver, discard)),
+            Ok(access) => {
+                let excluded = match request.authors {
+                    Some(authors) if separates => authors.excludes(approver, &auth)?,
+                    _ => None,
+                };
+                voters.push(Voter {
+                    access,
+                    excluded,
+                    discard: Some(ApprovalDiscard::LacksAbility),
+                });
+            }
+            Err(discard) => progress.discarded.push((approver, discard)),
         }
     }
-    Ok((counted, discarded))
-}
-
-/// The counted approvers some clause of a demanded quorum counts, and
-/// every other one with why it holds none; authors unknown to a clause
-/// only leave the approver out of it.
-fn answered(
-    counted: &[(EntityId, Access<'_>)],
-    request: &ApprovalSubject<'_>,
-) -> (Vec<EntityId>, Discarded) {
-    let (mut answered, mut unheld) = (Vec::with_capacity(counted.len()), Vec::new());
-    for (approver, access) in counted {
-        let mut quorums = request.quorum.iter();
-        let holds_any =
-            quorums.any(|&(_, quorum)| holds(quorum, (*approver, access), request) == Some(true));
-        match holds_any {
-            true => answered.push(*approver),
-            false => {
-                let quorums = request.quorum.iter().map(|&(_, quorum)| quorum);
-                let why = quorums
-                    .filter_map(|quorum| separated(quorum, (*approver, access), request))
-                    .min()
-                    .unwrap_or(ApprovalDiscard::LacksAbility);
-                unheld.push((*approver, why));
-            }
+    let branch = request.actor.branch();
+    let mut refusal = None;
+    for &(rule, quorum) in request.quorum {
+        match satisfied(quorum, &mut voters, facts, branch) {
+            Some(true) => continue,
+            Some(false) => refusal.get_or_insert(Error::QuorumUnmet { branch, rule }),
+            None => refusal.get_or_insert(Error::AuthorsUnknown { branch }),
+        };
+    }
+    progress.met = refusal.is_none();
+    for voter in voters {
+        let who = voter.access.audience().principal();
+        match voter.discard {
+            Some(why) => progress.discarded.push((who, why)),
+            None => progress.counted.push(who),
         }
     }
-    (answered, unheld)
+    Ok((progress, refusal))
 }
 
-/// Why `approver`, who holds no clause of `quorum`, was left out of a
-/// clause whose ability it holds: it authored the subject or its authors are
-/// unknown. `None` when it holds no clause's ability at all.
-fn separated(
-    quorum: QuorumExpr,
-    (approver, access): (EntityId, &Access<'_>),
-    request: &ApprovalSubject<'_>,
-) -> Option<ApprovalDiscard> {
-    match quorum {
-        QuorumExpr::All(clauses) | QuorumExpr::Any(clauses) => clauses
-            .iter()
-            .filter_map(|clause| separated(*clause, (approver, access), request))
-            .min(),
-        QuorumExpr::AtLeast {
-            ability,
-            distinct_from_authors,
-            ..
-        } => {
-            let target = request.actor.branch();
-            if !distinct_from_authors || !access.check_branch(ability, target).is_allowed() {
-                return None;
-            }
-            match request
-                .authors
-                .and_then(|authors| authors.excludes(approver))
-            {
-                Some(true) => None,
-                Some(false) => Some(ApprovalDiscard::AuthorCannotApprove),
-                None => Some(ApprovalDiscard::AuthorsUnknown),
-            }
-        }
-    }
-}
-
-/// `approver`'s access on the target, when its approval counts at all: a
-/// an active principal reading every touched row. For a merge the
+/// `approver`'s access on the target, when its approval counts at all: an
+/// active principal reading every touched row. For a merge the
 /// approver also reads the source and differs from the lander.
 fn counting<'a>(
     authorization: &'a BranchAuthorization,
@@ -268,65 +193,101 @@ fn counting<'a>(
     }
 }
 
-/// Whether `quorum` is met by the `counted` approvers.
-fn satisfied(
-    quorum: QuorumExpr,
-    counted: &[(EntityId, Access<'_>)],
-    request: &ApprovalSubject<'_>,
+/// Fold three-valued decisions without skipping any voter's explanation.
+/// False decides a conjunction, true decides a disjunction.
+fn combine(verdicts: impl Iterator<Item = Verdict>, all: bool) -> Verdict {
+    let (mut decided, mut unknown) = (false, false);
+    for verdict in verdicts {
+        decided |= verdict == Some(!all);
+        unknown |= verdict.is_none();
+    }
+    match (decided, unknown) {
+        (true, _) => Some(!all),
+        (false, true) => None,
+        (false, false) => Some(all),
+    }
+}
+
+fn thresholds(
+    clauses: impl IntoIterator<Item = ApprovalClause>,
+    voters: &mut [Voter<'_>],
+    distinct: bool,
 ) -> Verdict {
-    match quorum {
-        QuorumExpr::All(clauses) => all_of(
-            clauses
-                .iter()
-                .map(|clause| satisfied(*clause, counted, request)),
-        ),
-        QuorumExpr::Any(clauses) => any_of(
-            clauses
-                .iter()
-                .map(|clause| satisfied(*clause, counted, request)),
-        ),
-        QuorumExpr::AtLeast { count, .. } => {
-            let (mut holding, mut unknown) = (0usize, false);
-            for (approver, access) in counted {
-                match holds(quorum, (*approver, access), request) {
-                    Some(true) => holding += 1,
+    let mut allocation = Allocation::default();
+    let verdict = combine(
+        clauses.into_iter().map(|clause| {
+            let mut holding = 0;
+            let mut unknown = false;
+            let mut eligible = Vec::new();
+            for (index, voter) in voters.iter_mut().enumerate() {
+                match voter.assess(clause) {
+                    Some(true) => {
+                        holding += 1;
+                        if distinct {
+                            eligible.push(index);
+                        }
+                    }
                     Some(false) => {}
                     None => unknown = true,
                 }
             }
-            crate::kernel::quorum_tally(holding, usize::from(count.get()), unknown)
-        }
-    }
+            let needed = usize::from(clause.count.get());
+            if distinct && holding >= needed {
+                allocation.require(eligible, needed);
+            }
+            crate::kernel::quorum_tally(holding, needed, unknown)
+        }),
+        true,
+    );
+    verdict.map(|met| met && (!distinct || allocation.possible(voters.len())))
 }
 
-/// Whether one counted approver satisfies some `AtLeast` clause of
-/// `quorum`: holding its ability on the target and, when it separates
-/// approvers from authors, known not to be one. A clause whose ability it
-/// lacks fails whatever the authors; one turning on unknown authors leaves
-/// every other clause to decide.
-fn holds(
+fn satisfied(
     quorum: QuorumExpr,
-    (approver, access): (EntityId, &Access<'_>),
-    request: &ApprovalSubject<'_>,
+    voters: &mut [Voter<'_>],
+    facts: &dyn FactReader,
+    branch: worth_id::BranchId,
 ) -> Verdict {
     match quorum {
-        QuorumExpr::All(clauses) | QuorumExpr::Any(clauses) => any_of(
-            clauses
-                .iter()
-                .map(|clause| holds(*clause, (approver, access), request)),
+        QuorumExpr::All(clauses) | QuorumExpr::Any(clauses) => combine(
+            clauses.iter().map(|c| satisfied(*c, voters, facts, branch)),
+            matches!(quorum, QuorumExpr::All(_)),
         ),
         QuorumExpr::AtLeast {
+            count,
             ability,
             distinct_from_authors,
-            ..
+        } => thresholds(
+            [ApprovalClause::ability(
+                count,
+                ability,
+                distinct_from_authors,
+            )],
+            voters,
+            false,
+        ),
+        QuorumExpr::Group {
+            count,
+            group,
+            distinct_from_authors,
+        } => thresholds(
+            [ApprovalClause::group(count, group, distinct_from_authors)],
+            voters,
+            false,
+        ),
+        QuorumExpr::AllDistinct(clauses) => thresholds(clauses.iter().copied(), voters, true),
+        QuorumExpr::BranchGroups {
+            distinct_signers,
+            distinct_from_authors,
         } => {
-            let allowed = access
-                .check_branch(ability, request.actor.branch())
-                .is_allowed();
-            let excluded = request
-                .authors
-                .and_then(|authors| authors.excludes(approver));
-            crate::kernel::approval_holds(allowed, distinct_from_authors, excluded)
+            let groups = facts.approval_groups(branch);
+            if groups.is_empty() {
+                return Some(false);
+            }
+            let clauses = groups
+                .into_iter()
+                .map(|(group, count)| ApprovalClause::group(count, group, distinct_from_authors));
+            thresholds(clauses, voters, distinct_signers)
         }
     }
 }
@@ -339,22 +300,8 @@ impl BranchAuthorization {
         facts: &dyn FactReader,
         request: impl Into<ApprovalSubject<'a>>,
     ) -> Result<Vec<EntityId>, Error> {
-        let request = &request.into();
-        let target = request.actor.branch();
-        let (counted, _) = counted(self, facts, request)?;
-        for &(rule, quorum) in request.quorum {
-            match satisfied(quorum, &counted, request) {
-                Some(true) => {}
-                Some(false) => {
-                    return Err(Error::QuorumUnmet {
-                        branch: target,
-                        rule,
-                    })
-                }
-                None => return Err(Error::AuthorsUnknown { branch: target }),
-            }
-        }
-        Ok(answered(&counted, request).0)
+        let (progress, refusal) = tally(self, facts, &request.into())?;
+        refusal.map_or(Ok(progress.counted), Err)
     }
 
     /// How far `request`'s recorded approvals go toward the quorums it
@@ -368,16 +315,6 @@ impl BranchAuthorization {
         facts: &dyn FactReader,
         request: impl Into<ApprovalSubject<'a>>,
     ) -> Result<QuorumProgress, Error> {
-        let request = &request.into();
-        let (counted, mut discarded) = counted(self, facts, request)?;
-        let mut quorums = request.quorum.iter();
-        let met = quorums.all(|&(_, quorum)| satisfied(quorum, &counted, request) == Some(true));
-        let (counted, unheld) = answered(&counted, request);
-        discarded.extend(unheld);
-        Ok(QuorumProgress {
-            met,
-            counted,
-            discarded,
-        })
+        Ok(tally(self, facts, &request.into())?.0)
     }
 }

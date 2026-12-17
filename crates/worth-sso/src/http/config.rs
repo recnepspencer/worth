@@ -41,24 +41,9 @@ impl SsoConfig {
     /// A provider at `issuer`, an `https` origin without a path. Its
     /// passkeys are bound to the issuer's host and origin.
     pub fn new(issuer: &str) -> Result<Self, Error> {
-        let authority = issuer
-            .strip_prefix("https://")
-            .ok_or(Error::InvalidConfig)?;
-        let (host, port) = match authority.split_once(':') {
-            Some((host, port)) => (host, Some(port)),
-            None => (authority, None),
-        };
-        let allowed = |b: u8| b.is_ascii_lowercase() || b.is_ascii_digit() || b"-.".contains(&b);
-        let number = |port: &str| !port.is_empty() && port.bytes().all(|b| b.is_ascii_digit());
-        if host.is_empty() || !host.bytes().all(allowed) || !port.is_none_or(number) {
-            return Err(Error::InvalidConfig);
-        }
         Ok(Self {
             issuer: issuer.into(),
-            rp: RelyingParty {
-                id: host.into(),
-                origin: issuer.into(),
-            },
+            rp: RelyingParty::new(issuer)?,
             login_ui: "/login".into(),
             audience: issuer.into(),
             ttl: Duration::from_secs(300),

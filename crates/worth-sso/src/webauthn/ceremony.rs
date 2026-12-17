@@ -17,9 +17,9 @@ const EXTENSIONS: u8 = 0x80;
 /// The relying party a passkey is bound to: the id whose SHA-256 opens
 /// every authenticator data, and the one origin a browser may report.
 #[derive(Clone, Debug)]
-pub(crate) struct RelyingParty {
-    pub id: Box<str>,
-    pub origin: Box<str>,
+pub struct RelyingParty {
+    pub(crate) id: Box<str>,
+    pub(crate) origin: Box<str>,
 }
 
 /// What a ceremony demands of the authenticator beyond presence.
@@ -55,6 +55,27 @@ pub(crate) fn challenge_of(client_data_json: &[u8]) -> Option<[u8; 32]> {
 }
 
 impl RelyingParty {
+    /// Bind passkeys to one HTTPS origin and its host, without a path.
+    pub fn new(issuer: &str) -> Result<Self, crate::Error> {
+        use crate::Error;
+        let authority = issuer
+            .strip_prefix("https://")
+            .ok_or(Error::InvalidConfig)?;
+        let (host, port) = match authority.split_once(':') {
+            Some((host, port)) => (host, Some(port)),
+            None => (authority, None),
+        };
+        let allowed = |b: u8| b.is_ascii_lowercase() || b.is_ascii_digit() || b"-.".contains(&b);
+        let number = |port: &str| !port.is_empty() && port.bytes().all(|b| b.is_ascii_digit());
+        if host.is_empty() || !host.bytes().all(allowed) || !port.is_none_or(number) {
+            return Err(Error::InvalidConfig);
+        }
+        Ok(Self {
+            id: host.into(),
+            origin: issuer.into(),
+        })
+    }
+
     /// Checks a registration answering `challenge` and returns its passkey.
     pub(crate) fn register(
         &self,

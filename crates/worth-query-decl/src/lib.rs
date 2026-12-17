@@ -89,10 +89,10 @@ pub use row::{
 };
 
 pub use worth_authz::{
-    Ability, AbilityId, AuthChallengePolicy, AuthorSet, BranchAuthorization, BranchPolicyId,
-    BranchProtection, Bypass, Comparison, DisclosedField, FieldPolicy, GateId, Hop, HopPredicate,
-    PathEffect, PathRule, PurposeId, QuorumExpr, RebacPolicy, RelationKind, Rights, RowFilter,
-    RowOrder, RuleId, SortDirection,
+    Ability, AbilityId, ApprovalClause, AuthChallengePolicy, AuthorSet, BranchAuthorization,
+    BranchPolicyId, BranchProtection, Bypass, Comparison, DisclosedField, FieldPolicy, GateId, Hop,
+    HopPredicate, PathEffect, PathRule, PurposeId, QuorumExpr, RebacPolicy, RelationKind, Rights,
+    RowFilter, RowOrder, RuleId, SortDirection,
 };
 pub use worth_id::{EntityId, ScopeKey, TableId};
 pub use worth_macros::{

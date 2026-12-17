@@ -1,0 +1,191 @@
+//! Pending votes on a protected application branch during SCIM changes.
+use super::{
+    enterprise_world::{Enterprise, OKTA},
+    fixture::Test,
+    passkey_device::ORIGIN,
+    scim::{hex, patch, user},
+};
+use std::{num::NonZeroU8, sync::Arc};
+use worth_query_decl::{
+    worth_program, Ability, ApprovalRule, ApprovalTrigger, BranchAuthorization, BranchPolicyDecl,
+    QuorumExpr, RebacPolicy, WorthAction, WorthBranch, WorthBranchPolicy, WorthSchema,
+};
+use worth_query_host::{
+    ApprovalDiscard, CursorKey, Grant, GrantTarget, Home, HomeConfig, HomeId, PrincipalStatus,
+    RamDisk, RamMedia, Resolutions, Rights, Run, ScopeKey, Session, MAIN,
+};
+use worth_sso::{FederatedSubject, RelyingParty};
+
+#[derive(WorthSchema)]
+#[worth(entity = "review.part")]
+pub struct Part {
+    pub size: u32,
+}
+
+#[derive(WorthAction)]
+#[worth(action = "review.edit", writes(Part))]
+pub struct Edit {}
+
+const TEAMS: QuorumExpr = QuorumExpr::BranchGroups {
+    distinct_signers: true,
+    distinct_from_authors: true,
+};
+
+#[derive(WorthAction)]
+#[worth(action = "review.release", writes(Part), quorum = TEAMS)]
+pub struct Release {}
+
+pub struct Review;
+impl WorthBranchPolicy for Review {
+    const POLICY: BranchPolicyDecl = BranchPolicyDecl::new(
+        "review.policy",
+        &[],
+        &[ApprovalRule::new(
+            "review.teams",
+            ApprovalTrigger::Always,
+            TEAMS,
+        )],
+    );
+}
+
+#[derive(WorthBranch)]
+#[worth(branch = "main", policy = Review, forbid_direct_writes)]
+pub struct Main;
+
+worth_program! {
+    pub struct App;
+    name: "review", entities: [Part], actions: [Edit, Release], branches: [Main], policies: [Review],
+    authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+}
+
+fn signer(home: &Home<App>, key: &[u8]) -> Test<Session<App>> {
+    let g = home.governance();
+    let who = g.register_principal(key)?;
+    for (tag, target) in [
+        (0, GrantTarget::Branch(MAIN)),
+        (1, GrantTarget::Scope(ScopeKey::new(0))),
+    ] {
+        let label = [key, &[tag]].concat();
+        let rights = Rights::of(&[
+            Ability::Enter,
+            Ability::Fork,
+            Ability::Commit,
+            Ability::Read,
+            Ability::Write,
+            Ability::ReadSensitive,
+            Ability::Approve,
+            Ability::Merge,
+        ]);
+        g.grant(&Grant::allow(g.grant_id(&label), who, rights, target))?;
+    }
+    Ok(home.session(who)?)
+}
+
+#[test]
+fn scim_rejudges_a_pending_team_vote_and_never_lifts_a_local_suspension() -> Test {
+    let w = Enterprise::open()?;
+    let idp = Arc::new(w.sso.identity().clone());
+    let auth = idp.step_up_authenticator(RelyingParty::new(ORIGIN)?, true);
+    let config = HomeConfig::new(
+        HomeId::from_bytes([6; 16]),
+        w.clock.clone(),
+        CursorKey::new([17; 32]),
+    );
+    let (app, _) = Home::<App>::open(RamMedia::new(&RamDisk::new()), config)?;
+    auth.bind(&app)?;
+    assert!(auth.clone().bind(&w.bank).is_err());
+    let token = w.scim_token(OKTA, 1)?;
+    let alice = FederatedSubject::from_principal_key(b"idp:okta:sub:alice").ok_or("subject")?;
+    let path = format!("/scim/v2/Users/{}", hex("alice"));
+    let active = |value| -> Test {
+        let op = format!(r#"{{"op":"replace","path":"active","value":{value}}}"#);
+        assert_eq!(w.scim("PATCH", &path, &token, &patch(&[&op]))?.status, 200);
+        Ok(())
+    };
+    assert_eq!(
+        w.scim(
+            "POST",
+            "/scim/v2/Users",
+            &token,
+            &user("alice", "alice@example.com", true)
+        )?
+        .status,
+        201
+    );
+    let lander = signer(&app, b"lander")?;
+    let local = signer(&app, b"local")?;
+    let reviewer = signer(&app, &alice.principal_key())?;
+    let other = signer(&app, b"idp:okta:sub:other")?;
+    let g = app.governance();
+    let quality = g.register_principal(b"quality")?;
+    let structural = g.register_principal(b"structural")?;
+    let one = NonZeroU8::MIN;
+    let who = reviewer.principal();
+    g.add_member(who, quality)?;
+    g.add_member(who, structural)?;
+    g.add_member(other.principal(), quality)?;
+    let source = local.branches().create("proposal")?;
+    local.branches().switch(source)?;
+    for size in [5, 6] {
+        local
+            .act::<Edit, _>(Run::Fresh, local.principal(), None, |d| {
+                d.insert(Part { size })
+            })?
+            .executed()?;
+    }
+    let none = Resolutions::new();
+    let digest = lander.branches().preview_merge(source, &none)?.digest();
+    let progress = || -> Test<_> {
+        Ok(lander
+            .branches()
+            .preview_merge(source, &none)?
+            .readiness()
+            .approvals
+            .first()
+            .ok_or("one rule")?
+            .1
+            .clone())
+    };
+    let discard = || -> Test<_> {
+        Ok(progress()?
+            .discarded
+            .into_iter()
+            .next()
+            .ok_or("a discard")?
+            .1)
+    };
+    reviewer.branches().approve(MAIN, source, digest)?;
+    assert!(!progress()?.met);
+    g.set_approval_groups(MAIN, &[(quality, one), (structural, one)])?;
+    assert!(g.approval_groups(source)?.is_empty());
+    assert!(!progress()?.met);
+    other.branches().approve(MAIN, source, digest)?;
+    assert!(progress()?.met);
+    g.remove_member(other.principal(), quality)?;
+    assert_eq!(discard()?, ApprovalDiscard::LacksAbility);
+    g.add_member(other.principal(), quality)?;
+    active(false)?;
+    assert_eq!(g.principal_status(who)?, PrincipalStatus::Suspended);
+    assert_eq!(discard()?, ApprovalDiscard::Inactive);
+    assert!(lander
+        .branches()
+        .merge_branch(source, &none, None, None)
+        .is_err());
+    active(true)?;
+    assert!(progress()?.met);
+    idp.link_federated_author(&app, local.principal(), &alice)?;
+    assert_eq!(discard()?, ApprovalDiscard::AuthorCannotApprove);
+    assert!(!progress()?.met);
+    g.set_approval_groups(MAIN, &[(quality, one)])?;
+    assert!(progress()?.met);
+    active(false)?;
+    g.deactivate_principal(who)?;
+    active(true)?;
+    assert_eq!(g.principal_status(who)?, PrincipalStatus::Suspended);
+    g.register_principal(&alice.principal_key())?;
+    assert_eq!(w.scim("DELETE", &path, &token, "")?.status, 204);
+    assert_eq!(g.principal_status(who)?, PrincipalStatus::Suspended);
+    assert_eq!(discard()?, ApprovalDiscard::Inactive);
+    lander.branches().merge_branch(source, &none, None, None)?;
+    Ok(())
+}

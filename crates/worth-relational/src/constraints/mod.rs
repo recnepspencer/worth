@@ -32,13 +32,13 @@ use std::collections::BTreeSet;
 
 pub(crate) use approvals::{action_approval_key, action_nonce_key, approvals_at};
 pub use approvals::{approval_key, approvals_of, program_nonce_key};
-pub(crate) use authority::{membership_key, nonce_key, principal_cell, Resolved};
+pub(crate) use authority::{author_link, membership_key, nonce_key, principal_cell, Resolved};
 pub use authority::{principal_key, Facts};
 pub(crate) use authority_lanes::Lanes;
 pub use authority_lanes::{AuthorityLanes, Lane, Reach};
 pub use branch_plane::ForkGrantCeiling;
-pub(crate) use branch_plane::{drop_plane, stored_protection};
-pub use branch_plane::{fork_plane, protection_key};
+pub(crate) use branch_plane::{approval_groups_key, drop_plane, stored_protection};
+pub use branch_plane::{decode_approval_groups, fork_plane, protection_key};
 pub(crate) use cascade::deletion_set;
 pub(crate) use disclosure::owner_of;
 pub use disclosure::{check_class_grants, class_grant};

@@ -176,7 +176,7 @@ fn written(withdrawn: bool, is: Option<&StoredCell>) -> Change {
 }
 
 fn active(row: Option<&StoredCell>) -> Result<bool, Error> {
-    row.map_or(Ok(false), |cell| Ok(PrincipalRow::decode(cell)?.active))
+    row.map_or(Ok(false), |cell| Ok(PrincipalRow::decode(cell)?.active()))
 }
 
 /// What rewriting the grant at `key` from `was` to `is` withdraws. An allow

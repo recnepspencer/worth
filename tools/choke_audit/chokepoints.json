@@ -480,13 +480,14 @@
     {
       "id": "sso-untracked-standing-reads",
       "crates": ["worth-sso"],
-      "match": {"kind": "reference", "names": ["find_principal", "principal_status", "grant_stands", "standing_of"]},
+      "match": {"kind": "reference", "names": ["find_principal", "principal_status", "grant_stands", "standing_of", "active_principal"]},
       "allow": [
         {"file": "crates/worth-sso/src/identity/subjects.rs", "fn": "standing"},
         {"file": "crates/worth-sso/src/identity/federation.rs", "fn": "IdentityHome::federated_principal"},
+        {"file": "crates/worth-sso/src/identity/federation.rs", "fn": "IdentityHome::link_federated_author"},
         {"file": "crates/worth-sso/src/identity/federation.rs", "fn": "IdentityHome::standing_of"},
         {"file": "crates/worth-sso/src/identity/revocation.rs", "fn": "RevocationView::admits"},
-        {"file": "crates/worth-sso/src/identity/stepup.rs", "fn": "SsoStepUpAuthenticator::bind"},
+        {"file": "crates/worth-sso/src/identity/stepup.rs", "fn": "IdentityHome::step_up"},
         {"file": "crates/worth-sso/src/identity/browser.rs", "fn": "IdentityHome::cookie_admits"},
         {"file": "crates/worth-sso/src/identity/workloads.rs", "fn": "IdentityHome::workload_for_certificate"},
         {"file": "crates/worth-sso/src/http/scim/mod.rs", "fn": "Scim::caller"}

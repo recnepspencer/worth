@@ -19,7 +19,7 @@ use worth_http::StepUpChallenge;
 use worth_query_decl::{WorthBinaryValue, WorthProgram};
 use worth_query_host::{
     AuthenticatedEvent, EntityId, FreshAuthIssuer, FreshAuthProof, FreshAuthRequest,
-    FreshAuthenticator, GrantTarget, Home, IntentDigest, PrincipalStatus,
+    FreshAuthenticator, GrantTarget, Home, IntentDigest, StandingBinding,
 };
 use worth_value::{decode_admitted, DecodeBudget};
 
@@ -83,8 +83,6 @@ impl StepUpAssertion {
     }
 }
 
-type Resolver = Box<dyn Fn(&[u8]) -> Option<EntityId> + Send + Sync>;
-
 /// Verifies step-up assertions against the identity home's passkeys,
 /// mapping an application's principal to its subject by directory key.
 /// Clones share one binding to the application home: an application's
@@ -92,26 +90,46 @@ type Resolver = Box<dyn Fn(&[u8]) -> Option<EntityId> + Send + Sync>;
 /// home is bound afterwards, and until then every assertion is refused.
 #[derive(Clone)]
 pub struct SsoStepUpAuthenticator {
-    pub(crate) idp: IdentityHome,
-    pub(crate) rp: RelyingParty,
-    pub(crate) device_bound: bool,
-    /// The application principal of an active subject's directory key.
-    pub(crate) principal_of: Arc<OnceLock<Resolver>>,
+    idp: IdentityHome,
+    rp: RelyingParty,
+    device_bound: bool,
+    application: Arc<OnceLock<StandingBinding>>,
+}
+
+impl IdentityHome {
+    /// Construct a passkey verifier from this open identity home. Trust
+    /// its issuer in the app policy, then bind the opened application.
+    pub fn step_up_authenticator(
+        &self,
+        rp: RelyingParty,
+        device_bound: bool,
+    ) -> SsoStepUpAuthenticator {
+        SsoStepUpAuthenticator {
+            idp: self.clone(),
+            rp,
+            device_bound,
+            application: Arc::default(),
+        }
+    }
 }
 
 impl SsoStepUpAuthenticator {
-    /// Binds the application home whose principals step up: each is the
-    /// subject whose directory key names it, while active there. Refused
-    /// once bound.
+    /// Bind once, before serving SCIM. Subsequent SCIM standing changes
+    /// reach this application by directory key until the app closes.
+    /// Changes made while no application is bound are not replayed.
     pub fn bind<P: WorthProgram>(&self, app: &Home<P>) -> Result<(), Error> {
-        let app = app.clone();
-        let resolve: Resolver = Box::new(move |key| {
-            let (id, status) = app.governance().find_principal(key).ok()?;
-            matches!(status, PrincipalStatus::Active).then_some(id)
-        });
-        self.principal_of
-            .set(resolve)
-            .map_err(|_| Error::InvalidConfig)
+        let mut applications = self
+            .idp
+            .0
+            .applications
+            .lock()
+            .map_err(|_| Error::InvalidConfig)?;
+        let binding = app.standing_binding();
+        self.application
+            .set(binding.clone())
+            .map_err(|_| Error::InvalidConfig)?;
+        applications.push(binding);
+        Ok(())
     }
 }
 
@@ -153,8 +171,8 @@ impl IdentityHome {
             let now = self.now()?;
             let subject = answer(w, STEP_UP, &nonce, now)?.ok_or(Error::CredentialRefused)?;
             let subject = subject.as_bytes();
-            let principal_of = by.principal_of.get().ok_or(Error::CredentialRefused)?;
-            if principal_of(subject) != Some(request.principal) {
+            let application = by.application.get().ok_or(Error::CredentialRefused)?;
+            if application.active_principal(subject) != Some(request.principal) {
                 return Err(Error::CredentialRefused);
             }
             let challenge = step_up_challenge(subject, &request.intent, request.coverage, &nonce);

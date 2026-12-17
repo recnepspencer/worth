@@ -193,6 +193,24 @@ impl IdentityHome {
             .find_principal(&subject.principal_key())?)
     }
 
+    /// Attest a verified pre-join identity on the application's owner
+    /// authority. Call only after establishing common ownership. Resolve
+    /// the stable provider and subject key in the *application* directory,
+    /// never an email, display name or identity-home entity id.
+    pub fn link_federated_author<P>(
+        &self,
+        app: &worth_query_host::Home<P>,
+        local: PrincipalId,
+        subject: &FederatedSubject,
+    ) -> Result<(), Error> {
+        if self.federated_principal(subject)?.1 == PrincipalStatus::Unknown {
+            return Err(Error::NotProvisioned);
+        }
+        let g = app.governance();
+        let (federated, _) = g.find_principal(&subject.principal_key())?;
+        Ok(g.link_principals(local, federated)?)
+    }
+
     /// The standing of the principal `principal_key` names.
     pub(crate) fn standing_of(&self, principal_key: &[u8]) -> Result<PrincipalStatus, Error> {
         Ok(self.0.home.governance().find_principal(principal_key)?.1)

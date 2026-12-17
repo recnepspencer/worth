@@ -180,3 +180,34 @@ fn a_short_branch_cannot_exceed_the_author_limit_through_a_replayed_merge() {
         .iter()
         .all(|(_, why)| *why == ApprovalDiscard::AuthorsUnknown));
 }
+
+#[test]
+fn linking_a_local_author_rejudges_pending_votes_in_both_directions() {
+    let disk = RamDisk::new();
+    let r = Review::new(&disk);
+    r.approve_pair();
+    assert_eq!(r.readiness().verdict, GateReadiness::Pass);
+    let g = r.home.governance();
+    let old = r.author.principal();
+    let other = g.register_principal(b"old-device").unwrap();
+    let linked = r.qa[0].principal();
+    g.link_principals(other, old).unwrap();
+    g.link_principals(other, linked).unwrap();
+    g.deactivate_principal(other).unwrap();
+    assert!(g.linked_principals(old).unwrap().contains(&linked));
+    assert!(g.linked_principals(linked).unwrap().contains(&old));
+    assert_eq!(
+        r.readiness().discarded[0].1,
+        ApprovalDiscard::AuthorCannotApprove
+    );
+    assert!(r.release(Run::Fresh).is_err());
+    r.approve(2);
+    assert_eq!(r.readiness().verdict, GateReadiness::Pass);
+    drop(r);
+    let reopened = super::open(&disk);
+    assert!(reopened
+        .governance()
+        .linked_principals(old)
+        .unwrap()
+        .contains(&linked));
+}

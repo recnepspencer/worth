@@ -67,6 +67,7 @@ struct Inner {
     ring: HybridKeyRing,
     unsealed: Arc<Unsealed>,
     revocations: RevocationView,
+    applications: std::sync::Mutex<Vec<worth_query_host::StandingBinding>>,
 }
 
 impl IdentityHome {
@@ -104,6 +105,7 @@ impl IdentityHome {
             ring,
             unsealed,
             revocations,
+            applications: std::sync::Mutex::default(),
         })))
     }
 

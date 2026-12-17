@@ -1,5 +1,5 @@
 {
-  "imports": ["BranchDataSeparation", "FieldDisclosureNonInterference", "RebacEarlyExit", "RebacReachability"],
+  "imports": ["BranchDataSeparation", "FieldDisclosureNonInterference", "QuorumAllocation", "RebacEarlyExit", "RebacReachability"],
   "theorems": [
     {"name": "FieldDisclosureNonInterference.field_noninterference",
      "type": "∀ (summary : Nat → Nat) {r : FieldDisclosureNonInterference.Rights} {p : FieldDisclosureNonInterference.Policy} {v₁ v₂ : Nat}, (FieldDisclosureNonInterference.influences r p = Bool.true → v₁ = v₂) → FieldDisclosureNonInterference.discloseField summary r p v₁ = FieldDisclosureNonInterference.discloseField summary r p v₂"},
@@ -80,7 +80,15 @@
     {"name": "RebacReachability.diamond_survives_one_revocation",
      "type": "RebacReachability.reachWithin [(1, 2), (1, 3), (3, 4)] 3 1 4 = Bool.true"},
     {"name": "RebacReachability.diamond_falls_with_both_revocations",
-     "type": "RebacReachability.reachWithin [(1, 2), (1, 3)] 3 1 4 = Bool.false"}
+     "type": "RebacReachability.reachWithin [(1, 2), (1, 3)] 3 1 4 = Bool.false"},
+    {"name": "QuorumAllocation.fits_iff",
+     "type": "∀ (slots : List (List Nat)) (free : List Nat), free.Nodup → (QuorumAllocation.fits slots free = Bool.true ↔ QuorumAllocation.Allocated slots free)"},
+    {"name": "QuorumAllocation.a_dual_holder_fills_one_slot",
+     "type": "QuorumAllocation.met [(1, [0]), (1, [0])] [0] = Bool.false ∧ QuorumAllocation.met [(1, [0]), (1, [0, 1])] [0, 1] = Bool.true"},
+    {"name": "QuorumAllocation.a_later_clause_moves_an_earlier_slot",
+     "type": "QuorumAllocation.met [(1, [0, 1]), (1, [0])] [0, 1] = Bool.true ∧ QuorumAllocation.met [(2, [0, 1]), (1, [0])] [0, 1, 2] = Bool.false ∧ QuorumAllocation.met [(2, [0, 1, 2]), (1, [0]), (1, [1, 3])] [0, 1, 2, 3] = Bool.true"},
+    {"name": "QuorumAllocation.allocation_vector",
+     "type": "QuorumAllocation.allocationCells = QuorumAllocation.allocationVector"}
   ],
   "allowed_axioms": []
 }

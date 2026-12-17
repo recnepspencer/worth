@@ -27,6 +27,16 @@ pub enum PrincipalStatus {
 pub trait FactReader {
     fn principal_status(&self, principal: EntityId) -> PrincipalStatus;
 
+    /// Direct, symmetric links between identities of the same author.
+    /// These are never membership edges and convey no rights.
+    fn author_links(&self, _principal: EntityId, _links: &mut Vec<EntityId>) {}
+
+    /// The target branch's required groups and their thresholds. No
+    /// configuration leaves a BranchGroups requirement unmet.
+    fn approval_groups(&self, _branch: worth_id::BranchId) -> Vec<(EntityId, std::num::NonZeroU8)> {
+        Vec::new()
+    }
+
     /// Optional exact closure including the principal itself. Like a maintained
     /// membership index, this must cover the reader's own immutable snapshot.
     fn resolved_subjects(&self, _principal: EntityId) -> Option<Arc<BTreeSet<EntityId>>> {

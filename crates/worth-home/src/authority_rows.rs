@@ -46,6 +46,20 @@ impl Home {
             .is_some_and(|row| row.stamp() == registration))
     }
 
+    pub fn linked_principals(&self, principal: EntityId) -> Result<Vec<EntityId>, Error> {
+        let links = self.authority(|facts| {
+            Authorizer::new(facts, self.shared.schema.policy()).linked_principals(principal)
+        })??;
+        Ok(links.into_iter().collect())
+    }
+
+    pub fn approval_groups(
+        &self,
+        branch: worth_id::BranchId,
+    ) -> Result<Vec<(EntityId, std::num::NonZeroU8)>, Error> {
+        self.authority(|facts| facts.approval_groups(branch))
+    }
+
     /// Every grant installed on `target`, live or not, in grant-id order.
     pub fn grants_on(&self, target: GrantTarget) -> Result<Vec<Grant>, Error> {
         self.authority(|facts| {

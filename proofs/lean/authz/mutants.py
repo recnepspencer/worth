@@ -24,6 +24,7 @@ R = "RebacReachability.lean"
 E = "RebacEarlyExit.lean"
 F = "FieldDisclosureNonInterference.lean"
 B = "BranchDataSeparation.lean"
+Q = "QuorumAllocation.lean"
 MUTANTS: list[tuple[str, str, str, str]] = [
     ("early exit drops the no-active-deny guard", E,
      "    (guard : NoActiveDenyFor holds grants) (needed reached : List Nat) :\n"
@@ -96,6 +97,17 @@ MUTANTS: list[tuple[str, str, str, str]] = [
     ("the separation vector is wrong", B,
      "theorem separation_vector : separationDecisions = [true, false, false, false, false, false] := by decide",
      "theorem separation_vector : separationDecisions = [true, true, false, false, false, false] := by decide"),
+    ("an approver stays available after filling a slot", Q,
+     "  | slot :: slots, free => free.any fun p => slot.contains p && fits slots (free.erase p)",
+     "  | slot :: slots, free => free.any fun p => slot.contains p && fits slots free"),
+    ("a slot keeps the first eligible approver", Q,
+     "  | slot :: slots, free => free.any fun p => slot.contains p && fits slots (free.erase p)",
+     "  | slot :: slots, free => match free.find? slot.contains with\n"
+     "    | some p => fits slots (free.erase p)\n"
+     "    | none => false"),
+    ("a clause of any count is one slot", Q,
+     "  clauses.flatMap fun (count, eligible) => List.replicate count eligible",
+     "  clauses.flatMap fun (_, eligible) => [eligible]"),
 ]
 
 

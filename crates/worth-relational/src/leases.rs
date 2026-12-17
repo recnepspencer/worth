@@ -84,7 +84,7 @@ impl Tx {
                 .home
                 .peek(&principal_key(id))?
                 .ok_or(Error::UnknownEntity(id))?;
-            if !PrincipalRow::decode(&fields)?.active {
+            if !PrincipalRow::decode(&fields)?.active() {
                 return Err(Error::UnknownEntity(id));
             }
             Ok(())

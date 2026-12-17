@@ -79,6 +79,10 @@ impl<'a> Access<'a> {
         self.standing.active
     }
 
+    pub(crate) fn member_of(&self, group: EntityId) -> bool {
+        group != self.audience.principal() && self.subjects.contains(&group)
+    }
+
     /// The principal and every group it belongs to, ascending.
     pub fn subjects(&self) -> impl Iterator<Item = EntityId> + '_ {
         self.subjects.iter().copied()

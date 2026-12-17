@@ -15,7 +15,22 @@ use crate::{
 };
 use std::collections::BTreeSet;
 use worth_query_decl::BoundedString;
-use worth_query_host::PrincipalStatus;
+use worth_query_host::{PrincipalStatus, StandingBinding};
+
+/// Serialize SCIM writes with binding. Apply vetoes before committing a
+/// suspension, lift them only after committing activation. Repeated writes
+/// are idempotent. A failed cross-home write can only leave extra vetoes.
+fn propagate(apps: &mut Vec<StandingBinding>, key: &[u8], active: bool) -> Result<(), Error> {
+    let mut result = Ok(());
+    apps.retain(|app| match app.set_active(key, active) {
+        Ok(live) => live,
+        Err(error) => {
+            result = Err(Error::from(error));
+            true
+        }
+    });
+    result
+}
 
 /// A provisioned user: the name its SCIM client gave it, and whether it
 /// is active.
@@ -89,7 +104,12 @@ impl IdentityHome {
         create: bool,
     ) -> Result<(), Error> {
         let principal_key = subject.principal_key();
-        self.0.home.govern(|g| {
+        let mut apps = self
+            .0
+            .applications
+            .lock()
+            .map_err(|_| Error::InvalidConfig)?;
+        let active = self.0.home.govern(|g| {
             let (_, status) = standing(g, &principal_key)?;
             let was_active = status == PrincipalStatus::Active;
             let stored = g.read::<FederatedUser>(&key(&principal_key)?)?;
@@ -138,11 +158,18 @@ impl IdentityHome {
             } else {
                 PrincipalStatus::Suspended
             };
-            if status == target {
-                return Ok(());
+            if status != target {
+                set_standing(g, &principal_key, active)?;
             }
-            set_standing(g, &principal_key, active)
-        })
+            if !active {
+                propagate(&mut apps, &principal_key, false)?;
+            }
+            Ok(active)
+        })?;
+        if active {
+            propagate(&mut apps, &principal_key, true)?;
+        }
+        Ok(())
     }
 
     /// Deprovisions the user `subject` in one commit: deactivates it,
@@ -150,6 +177,11 @@ impl IdentityHome {
     /// provider claims stay recorded, so a later sign-in still moves them.
     pub(crate) fn deprovision_user(&self, subject: &FederatedSubject) -> Result<(), Error> {
         let principal_key = subject.principal_key();
+        let mut apps = self
+            .0
+            .applications
+            .lock()
+            .map_err(|_| Error::InvalidConfig)?;
         self.0.home.govern(|g| {
             let stored = g.read::<FederatedUser>(&key(&principal_key)?)?;
             let Some(mut user) = stored.filter(|u| u.user_name.is_some()) else {
@@ -159,7 +191,8 @@ impl IdentityHome {
             if let Some(old) = user.user_name.take() {
                 g.delete::<FederatedName>(&key(&name_key(subject.provider(), old.as_str()))?)?;
             }
-            Ok(g.put(user)?)
+            g.put(user)?;
+            propagate(&mut apps, &principal_key, false)
         })
     }
 
