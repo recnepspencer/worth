@@ -27,9 +27,9 @@ pub struct DerivedReport {
     pub retained_across_rescan: usize,
     /// Evaluation batches, including serial fallback and projection passes.
     pub settlement_waves: usize,
-    /// Kahn frontiers of dirty ranked items, independent of worker width.
+    /// Kahn frontiers that executed ranked work, including partial frontiers.
     pub dag_waves: usize,
-    /// Dirty ranked roots released by these frontiers.
+    /// Dirty ranked roots executed, counted once per frontier across layers.
     pub dag_nodes_executed: usize,
     /// Authored and prerequisite footprint projections evaluated for this commit.
     pub footprint_updates: usize,

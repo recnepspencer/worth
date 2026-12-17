@@ -74,7 +74,14 @@ fn plane(names: &NamingScheme) -> DerivedDecl {
     })
 }
 
-fn schema(dag: bool) -> Schema {
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Schedule {
+    Ranked,
+    Authored,
+    Refined,
+}
+
+fn schema(schedule: Schedule) -> Schema {
     let names = NamingScheme::entity("planing", "shavings", 1, "cuts", SHAVING, vec![]);
     let plane = plane(&names);
     let measure = DerivedDecl::tracked(MEASURE, |r, id| {
@@ -93,11 +100,16 @@ fn schema(dag: bool) -> Schema {
         )?)]))
     });
     let (field, posting) = DerivedDecl::rank_index(PLANK, RANK, FieldPolicy::Open);
-    let posting = if dag {
+    let posting = if schedule != Schedule::Ranked {
         // Both planks share a footprint, so rank one follows rank zero.
         posting.footprint(RANK, |_| Ok(Footprint::Keys(vec![1]).into()))
     } else {
         posting
+    };
+    let plane = if schedule == Schedule::Refined {
+        plane.footprint(MEASURE, |_| Ok(Footprint::All.into()))
+    } else {
+        plane
     };
     let mut builder = Schema::builder().table(BENCH).table(PLANK).table(SHAVING);
     for aspect in [OWNER, WIDTH, RANK, GUIDE, CHECK, MEASURE, PLANE, INSPECT] {
@@ -142,8 +154,8 @@ fn schema(dag: bool) -> Schema {
         .unwrap()
 }
 
-fn finish_cut(policy: ExecutionRequestPolicy, dag: bool, same_plank: bool) {
-    let schema = schema(dag);
+fn finish_cut(policy: ExecutionRequestPolicy, schedule: Schedule, same_plank: bool) {
+    let schema = schema(schedule);
     let home = HomeId::from_bytes([7; 16]);
     let (store, _) = Store::open(RamMedia::new(&RamDisk::new()), StoreConfig::new(home)).unwrap();
     let pages = Pages::recovering(store.checkpoint_reader().unwrap());
@@ -169,7 +181,14 @@ fn finish_cut(policy: ExecutionRequestPolicy, dag: bool, same_plank: bool) {
         let (delta, snapshot) = prepared.admit_on_root(root, None).unwrap().unwrap();
         let stamp = Stamp::new(RecoveryEpoch::new(1), CommitSeq::new(lsn));
         let next = apply(root, &schema, &delta, LogPosition { lsn, stamp }, snapshot).unwrap();
-        assert_eq!(prepared.take_details().0.dag_waves > 0, dag);
+        let report = prepared.take_details().0;
+        assert_eq!(report.dag_waves > 0, schedule != Schedule::Ranked);
+        if schedule == Schedule::Authored && lsn == 2 {
+            // Measure and the woken Plane run as one root. A hold either
+            // cuts that wave short before Inspect or stops the next wave
+            // before Measure starts. Only the resumed reader adds a wave.
+            assert_eq!((report.dag_waves, report.dag_nodes_executed), (2, 2));
+        }
         Arc::new(next)
     };
     let mut seed = begin(root.clone(), 1);
@@ -210,9 +229,9 @@ fn finish_cut(policy: ExecutionRequestPolicy, dag: bool, same_plank: bool) {
 
 fn check_modes(same_plank: bool) {
     let parallel = ExecutionRequestPolicy::Automatic(8.try_into().unwrap());
-    finish_cut(ExecutionRequestPolicy::Serial, false, same_plank);
-    finish_cut(parallel, false, same_plank);
-    finish_cut(parallel, true, same_plank);
+    finish_cut(ExecutionRequestPolicy::Serial, Schedule::Ranked, same_plank);
+    finish_cut(parallel, Schedule::Ranked, same_plank);
+    finish_cut(parallel, Schedule::Authored, same_plank);
 }
 
 #[test]
@@ -223,4 +242,16 @@ fn a_queued_measure_in_the_next_wave_waits_for_the_woken_planes_retirement() {
 #[test]
 fn a_queued_inspection_in_the_same_wave_waits_for_the_woken_planes_retirement() {
     check_modes(true);
+}
+
+// The shared authored key blocks the second Measure (stage 0) until the
+// first Plane (stage 1) runs. Its retirement must settle before that
+// Measure reads the curl, even though the selected stage goes backwards.
+#[test]
+fn a_refined_prefix_finishes_the_prior_ranks_retirement_before_restarting_stage_zero() {
+    finish_cut(
+        ExecutionRequestPolicy::Automatic(4.try_into().unwrap()),
+        Schedule::Refined,
+        false,
+    );
 }
