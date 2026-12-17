@@ -13,10 +13,9 @@ use worth_query_decl::{
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthAbilities)]
 #[worth(abilities = "shop.abilities")]
-#[repr(u8)]
 pub enum ShopAbility {
-    Link = 1,
-    ApprovePo = 2,
+    Link,
+    ApprovePo,
 }
 
 #[derive(WorthSchema)]
@@ -100,7 +99,7 @@ fn refusal(entities: &'static [EntityDecl], relations: &'static [RelationDecl]) 
 fn an_undeclared_domain_ability_is_refused_for_a_link_or_an_action() {
     let undeclared = |by: &str| Error::Undeclared {
         by: by.into(),
-        missing: "custom-1".into(),
+        missing: ShopAbility::Link.ability().to_string(),
         list: "abilities",
     };
     const LINKS: ProgramParts = ProgramParts::new()

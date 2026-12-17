@@ -6,11 +6,22 @@
 //! any grants, then stop at the first live one.
 
 use super::{
-    by_id, Atom, BranchId, EntityId, Error, GrantRow, Grants, Masks, RowChange, RowKey, RowSpace,
+    by_id, Atom, BranchId, EntityId, Error, GrantRow, Grants, RowChange, RowKey, RowSpace,
     SchemaAspectId, Stamp, SystemCluster, AUTHORED,
 };
+use crate::rows::Scope;
 use std::collections::BTreeSet;
+use worth_authz::{Ability, Rights};
 use worth_value::Timestamp;
+
+/// Where one ability's votes sit: a built-in ability by its bit, a domain
+/// ability by its full canonical digest, so no two abilities ever share
+/// an index entry and a declaration's order never reaches the index.
+#[derive(Clone, Copy)]
+enum Lane {
+    Builtin(u32),
+    Domain(u64),
+}
 
 fn prefix(subject: EntityId, aspect: u32) -> RowKey {
     RowKey::system(
@@ -25,43 +36,52 @@ fn ordered(at: Timestamp) -> u64 {
 }
 
 // In the private overlay, low Home clusters are disjoint from HomeGrants.
-// Pack the subject generation, seven-bit ability and polarity there. The
-// remaining subject prefix precedes the full ordered expiry, then grant id
-// as a tie breaker. No timestamp or grant id is reserved as a sentinel.
-fn expiring(subject: EntityId, bit: u32, allow: bool, expiry: u64) -> RowKey {
-    let lane = u64::from(subject.generation()) << 8 | u64::from(bit) << 1 | u64::from(allow);
+// Pack the subject generation, built-in ability bit and polarity there.
+// The remaining subject prefix precedes the full ordered expiry, then
+// grant id as a tie breaker. No timestamp or grant id is reserved as a
+// sentinel. A domain ability's digest is the cluster of a Volatile key,
+// which nothing else in the overlay uses: its expiring votes leave no
+// room for the subject generation or polarity, so a scan confirms both
+// on the grant, and their aspect is at least four, apart from the exact
+// unbounded votes below. Both maps are monotone in the expiry, so a seek
+// past `at` still misses no vote expiring after it.
+fn expiring(subject: EntityId, lane: Lane, allow: bool, expiry: u64) -> RowKey {
     let [a, b, c, d, e, f, g, h] = expiry.to_be_bytes();
     let high = u32::from_be_bytes([a, b, c, d]);
     let low = u32::from_be_bytes([e, f, g, h]);
-    RowKey::new(
-        crate::rows::Scope::Home,
-        lane,
-        EntityId::new(subject.table(), subject.slot(), high),
-        SchemaAspectId::new(low),
-    )
+    let entity = EntityId::new(subject.table(), subject.slot(), high);
+    match lane {
+        Lane::Builtin(bit) => {
+            let lane =
+                u64::from(subject.generation()) << 8 | u64::from(bit) << 1 | u64::from(allow);
+            RowKey::new(Scope::Home, lane, entity, SchemaAspectId::new(low))
+        }
+        Lane::Domain(id) => {
+            RowKey::new(Scope::Volatile, id, entity, SchemaAspectId::new(low.max(4)))
+        }
+    }
 }
 
-fn vote(subject: EntityId, bit: u32, allow: bool, conditional: bool) -> RowKey {
-    prefix(
-        subject,
-        4 + bit * 4 + u32::from(allow) * 2 + u32::from(conditional),
-    )
+fn vote(subject: EntityId, lane: Lane, allow: bool, conditional: bool) -> RowKey {
+    let polarity = u32::from(allow) * 2 + u32::from(conditional);
+    match lane {
+        Lane::Builtin(bit) => prefix(subject, 4 + bit * 4 + polarity),
+        Lane::Domain(id) => {
+            RowKey::new(Scope::Volatile, id, subject, SchemaAspectId::new(polarity))
+        }
+    }
 }
 
-fn bits((mut builtin, mut custom): Masks) -> impl Iterator<Item = u32> {
-    std::iter::from_fn(move || {
-        if builtin != 0 {
+fn lanes(rights: &Rights) -> impl Iterator<Item = Lane> + '_ {
+    let mut builtin = rights.builtin_bits();
+    let builtin = std::iter::from_fn(move || {
+        (builtin != 0).then(|| {
             let bit = builtin.trailing_zeros();
             builtin &= builtin - 1;
-            Some(bit)
-        } else if custom != 0 {
-            let bit = custom.trailing_zeros();
-            custom &= custom - 1;
-            Some(64 + bit)
-        } else {
-            None
-        }
-    })
+            Lane::Builtin(bit)
+        })
+    });
+    builtin.chain(rights.domain().iter().map(|id| Lane::Domain(id.get())))
 }
 
 impl Grants {
@@ -93,10 +113,10 @@ impl Grants {
                     phase: AUTHORED,
                 })
             };
-            for bit in bits((grant.builtin, grant.custom)) {
+            for lane in lanes(&grant.rights) {
                 edit(match grant.expires_at {
-                    Some(end) => expiring(grant.subject, bit, grant.allow, ordered(end)),
-                    None => vote(grant.subject, bit, grant.allow, conditional),
+                    Some(end) => expiring(grant.subject, lane, grant.allow, ordered(end)),
+                    None => vote(grant.subject, lane, grant.allow, conditional),
                 });
             }
         }
@@ -109,24 +129,25 @@ impl RowSpace {
         &self,
         branch: BranchId,
         subjects: &BTreeSet<EntityId>,
-        masks: Masks,
+        ability: Ability,
         allow: bool,
         at: Timestamp,
         mut accept: impl FnMut(&Atom) -> Result<bool, Error>,
     ) -> Result<bool, Error> {
         let grants = self.2.get(&branch).ok_or(Error::UnknownBranch(branch))?;
-        let Some(bit) = bits(masks).next() else {
+        let Some(lane) = lanes(&Rights::NONE.with(ability)).next() else {
             return Ok(false);
         };
+        // Cuts keep more as they get newer: an inherited allow older than
+        // the newest cut without the ability lost it there.
         let cut = grants
             .cuts
             .iter()
-            .find_map(|&(at, (b, c))| {
-                (allow && (b & masks.0 != 0 || c & masks.1 != 0)).then_some(at)
-            })
-            .unwrap_or(Stamp::ZERO);
+            .rev()
+            .find(|(_, kept)| allow && !kept.contains(ability))
+            .map_or(Stamp::ZERO, |&(at, _)| at);
         for &subject in subjects {
-            let range = vote(subject, bit, allow, false).items_range();
+            let range = vote(subject, lane, allow, false).items_range();
             if grants
                 .local
                 .range_stamp(&range)?
@@ -138,16 +159,17 @@ impl RowSpace {
         }
         for &subject in subjects {
             let mut found = false;
-            let unbounded = vote(subject, bit, allow, true).items_range();
+            let unbounded = vote(subject, lane, allow, true).items_range();
             let finite = ordered(at).checked_add(1).map(|start| {
-                let low = expiring(subject, bit, allow, start);
-                let high = expiring(subject, bit, allow, u64::MAX);
+                let low = expiring(subject, lane, allow, start);
+                let high = expiring(subject, lane, allow, u64::MAX);
                 low..=*high.items_range().end()
             });
             for range in [Some(unbounded), finite].into_iter().flatten() {
                 grants.local.scan_while(&range, |key, row| {
                     if row.stamp() >= cut
                         && let Some(row) = grants.get(key.item())?
+                        && (key.scope() != Scope::Volatile || votes_for(&row, subject, allow)?)
                     {
                         found = accept(&row)?;
                     }
@@ -160,4 +182,11 @@ impl RowSpace {
         }
         Ok(false)
     }
+}
+
+/// Whether the grant `row` is a vote of `subject` with polarity `allow`:
+/// what a domain ability's expiring vote key leaves out.
+fn votes_for(row: &Atom, subject: EntityId, allow: bool) -> Result<bool, Error> {
+    let grant = GrantRow::decode(row.cell())?;
+    Ok(grant.subject == subject && grant.allow == allow)
 }

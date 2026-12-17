@@ -29,10 +29,7 @@ fn system_cell(root: &DbRoot, key: &RowKey, fields: &StoredCell) -> Result<(), E
             crate::occurrence::Frontier::decode(fields.fields()?).map(|_| ())
         }
         SystemCluster::Principals => worth_relational::PrincipalRow::decode(fields).map(|_| ()),
-        SystemCluster::HomeGrants => {
-            let grant = worth_relational::GrantRow::decode(fields)?;
-            worth_relational::rights_of(grant.builtin, grant.custom).map(drop)
-        }
+        SystemCluster::HomeGrants => worth_relational::GrantRow::decode(fields).map(drop),
         SystemCluster::Approvals => worth_relational::ApprovalRow::decode(fields).map(|_| ()),
         SystemCluster::BranchProtections => {
             worth_relational::BranchSharingRow::decode(fields).map(|_| ())

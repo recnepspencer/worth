@@ -8,7 +8,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use cad_graph_court::{clock, config, reader, SCOPE};
-use worth_authz::{Ability, AbilityId, BranchProtection, FieldPolicy, Grant, GrantTarget, Rights};
+use worth_authz::{
+    Ability, AbilityId, BranchProtection, FieldPolicy, Grant, GrantTarget, RebacPolicy, Rights,
+};
 use worth_home::EffectPin;
 use worth_home::{ForkNote, Home, MergeOptions};
 use worth_id::{BranchId, CommitId, EntityId, SchemaAspectId, TableId};
@@ -33,10 +35,8 @@ pub(super) const STRANGER: EntityId = EntityId::new(TableId::new(81), 2, 0);
 /// (and so to its forks), and may read or enter nowhere.
 pub(super) const UNREAD: EntityId = EntityId::new(TableId::new(81), 3, 0);
 /// The ability a program transition needs.
-pub(super) const TRANSITION: Ability = match AbilityId::new(1) {
-    Some(id) => Ability::Custom(id),
-    None => Ability::Read,
-};
+pub(super) const TRANSITION: Ability =
+    Ability::Custom(AbilityId::named("cad.lifecycle", "transition"));
 pub(super) const ACTION: u64 = 4;
 const SCHEDULE: EntityId = EntityId::new(TableId::new(83), 1, 0);
 
@@ -45,6 +45,7 @@ fn schema() -> Schema {
         .table(ITEM)
         .aspect(AspectDecl::fields(VALUE, ITEM, &[FieldPolicy::Open]))
         .program_transitions(TRANSITION)
+        .policy(RebacPolicy::new().with_abilities(Rights::NONE.with(TRANSITION)))
         .build()
         .expect("the lifecycle schema is valid")
 }

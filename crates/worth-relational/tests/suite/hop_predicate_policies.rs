@@ -26,12 +26,17 @@ const PAYMENT_FIELDS: SchemaAspectId = SchemaAspectId::new(1);
 /// `[grade: open, salary: sensitive, review: capability]` of a staff row.
 const STAFF_FIELDS: SchemaAspectId = SchemaAspectId::new(2);
 
+/// A payment's risk and a staff review: what a capability field needs.
+const ASSESS: AbilityId = AbilityId::named("acme.payments", "assess");
+/// What a manager does to a payment beyond reading it.
+const SIGN_OFF: AbilityId = AbilityId::named("acme.payments", "sign_off");
+
 /// The field policies of each aspect, by position.
 fn fields() -> [FieldPolicy; 3] {
     [
         FieldPolicy::Open,
         FieldPolicy::Sensitive,
-        FieldPolicy::Capability(AbilityId::slot::<3>()),
+        FieldPolicy::Capability(ASSESS),
     ]
 }
 
@@ -43,7 +48,7 @@ fn at_least_one(aspect: SchemaAspectId, index: u32) -> HopPredicate {
 /// A payment's manager approves it: out to its submitter, a placed
 /// principal's row the predicate compares, then back to who manages them.
 fn manager_approves(staff_field: u32) -> PathRule {
-    let approve = Rights::of(&[Ability::Read, Ability::Custom(AbilityId::slot::<1>())]);
+    let approve = Rights::of(&[Ability::Read, Ability::Custom(SIGN_OFF)]);
     PathRule::allow(approve)
         .hop(
             Hop::out(RelationKind::new(SUBMITTED_BY)).when(at_least_one(STAFF_FIELDS, staff_field)),
@@ -72,7 +77,15 @@ fn schema_under(rule: PathRule) -> Result<Schema, Error> {
         .relation(RelationDecl::new(SUBMITTED_BY, PAYMENT, STAFF))
         .relation(RelationDecl::new(APPROVER, PAYMENT, STAFF))
         .relation(RelationDecl::new(MANAGES, STAFF, STAFF))
-        .policy(RebacPolicy::new().path(rule))
+        .policy(
+            RebacPolicy::new()
+                .with_abilities(
+                    Rights::NONE
+                        .with(Ability::Custom(ASSESS))
+                        .with(Ability::Custom(SIGN_OFF)),
+                )
+                .path(rule),
+        )
         .build()
 }
 

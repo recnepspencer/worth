@@ -1,5 +1,7 @@
 //! Unknown persisted rights are corrupt on either grant effect. In particular,
-//! narrowing a deny could disclose a row covered by a broader allow.
+//! narrowing a deny could disclose a row covered by a broader allow. A
+//! domain ability persists as its canonical digest, so the same holds for
+//! a domain list that is not the ascending, repeat-free form of any set.
 
 use worth_authz::{Ability, AbilityId, Grant, GrantTarget, Rights};
 use worth_home::Home;
@@ -19,8 +21,10 @@ const PLANTED: &[Ability] = &[
     Ability::Reveal,
     Ability::Approve,
     Ability::Delete,
-    Ability::Custom(AbilityId::slot::<63>()),
+    Ability::Custom(AUDIT),
 ];
+/// A domain ability the planted grant holds, stored as its digest.
+const AUDIT: AbilityId = AbilityId::named("planted", "audit");
 /// The mask of [`PLANTED`], and the same with bit 12 set: the first bit
 /// no built-in ability of this build holds.
 const KNOWN: u64 = 1 | 1 << 2 | 1 << 5 | 1 << 11;
@@ -39,6 +43,11 @@ fn grant_bytes(mask: u64, allow: bool) -> Vec<u8> {
 /// A checkpointed home where `READER` may read the shared scope and holds
 /// the planted grant on one node, the node, and the disk it lives on.
 fn planted(allow: bool) -> (RamDisk, EntityId) {
+    planted_with(Rights::of(PLANTED), allow)
+}
+
+/// [`planted`], the grant holding `rights`.
+fn planted_with(rights: Rights, allow: bool) -> (RamDisk, EntityId) {
     let (disk, clock) = (RamDisk::new(), clock());
     let home = open(&disk, schema(), &clock);
     admit(&home, principal(READER), SCOPE, &[Ability::Read]);
@@ -46,7 +55,7 @@ fn planted(allow: bool) -> (RamDisk, EntityId) {
         .act(MAIN, |tx| {
             let node = label(tx, "guarded", 1);
             let id = EntityId::new(TableId::new(95), 1, 0);
-            let (rights, target) = (Rights::of(PLANTED), GrantTarget::Entity(node));
+            let target = GrantTarget::Entity(node);
             let grant = match allow {
                 true => Grant::allow(id, principal(READER), rights, target),
                 false => Grant::deny(id, principal(READER), rights, target),
@@ -90,12 +99,48 @@ fn rights_of_rejects_unknown_builtin_bits_on_persisted_allows_and_denies() {
 }
 
 #[test]
-fn rights_of_preserves_the_highest_custom_slot_after_reopen() {
+fn a_persisted_domain_ability_keeps_its_digest_after_reopen() {
     let (disk, node) = planted(true);
     let home = open(&disk, schema(), &clock());
     let grants = home.grants_on(GrantTarget::Entity(node)).unwrap();
     assert_eq!(grants.len(), 1);
     assert_eq!(grants[0].rights(), Rights::of(PLANTED));
+    assert_eq!(grants[0].rights().domain(), [AUDIT]);
+}
+
+/// One stored domain digest: a `UInt` tagged `2` behind the `0` of a
+/// field stored in its row.
+fn digest_bytes(ids: &[AbilityId]) -> Vec<u8> {
+    let field = |id: &AbilityId| [&[0, 2][..], &id.get().to_le_bytes()].concat();
+    ids.iter().flat_map(field).collect()
+}
+
+#[test]
+fn a_persisted_domain_list_out_of_order_or_repeated_is_corrupt() {
+    let mut pair = [AUDIT, AbilityId::named("planted", "sign")];
+    pair.sort_by_key(|id| id.get());
+    let [low, high] = pair;
+    let rights = Rights::NONE
+        .with(Ability::Read)
+        .with(Ability::Custom(low))
+        .with(Ability::Custom(high));
+    for (allow, forged) in [
+        (true, [high, low]),
+        (false, [high, low]),
+        (true, [low, low]),
+    ] {
+        let (disk, node) = planted_with(rights, allow);
+        corrupt_record(&disk, &digest_bytes(&pair), &digest_bytes(&forged));
+        let reopened = Home::open(RamMedia::new(&disk), schema(), config(&clock()))
+            .and_then(|(home, _)| home.view(MAIN, principal(READER), None)?.exists(node));
+        assert!(
+            matches!(
+                reopened,
+                Err(Error::Corrupt("unknown or unordered abilities"))
+            ),
+            "allow={allow} {forged:?}: {reopened:?}"
+        );
+    }
 }
 
 #[test]
@@ -129,7 +174,7 @@ fn backup_inspection_rejects_an_unknown_right_on_a_deny() {
     );
     assert!(matches!(
         checked,
-        Err(Error::Corrupt("unknown built-in ability"))
+        Err(Error::Corrupt("unknown or unordered abilities"))
     ));
 }
 
@@ -156,7 +201,15 @@ fn break_glass_audit_with_unknown_right_is_corrupt_instead_of_absent() {
                 (
                     audit.branch.get(),
                     (
-                        (mask, 0_u64),
+                        (
+                            mask,
+                            audit
+                                .rights
+                                .domain()
+                                .iter()
+                                .map(|id| id.get())
+                                .collect::<Vec<_>>(),
+                        ),
                         (audit.activated, (audit.expires, audit.reason.clone())),
                     ),
                 ),
@@ -169,7 +222,7 @@ fn break_glass_audit_with_unknown_right_is_corrupt_instead_of_absent() {
     let home = open(&disk, schema(), &clock());
     assert!(matches!(
         AuditEffect::of(home.effect(id).unwrap().intent()),
-        Err(Error::Corrupt("unknown built-in ability"))
+        Err(Error::Corrupt("unknown or unordered abilities"))
     ));
 }
 
@@ -222,7 +275,10 @@ fn backup_inspection_rejects_an_unknown_right_on_a_branch_grant() {
             limits,
         );
         assert!(
-            matches!(checked, Err(Error::Corrupt("unknown built-in ability"))),
+            matches!(
+                checked,
+                Err(Error::Corrupt("unknown or unordered abilities"))
+            ),
             "allow={allow}: {checked:?}"
         );
     }

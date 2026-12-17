@@ -43,14 +43,14 @@ pub(crate) fn ability(path: &Path) -> Result<TokenStream> {
     }
 }
 
-/// The domain slot of `path`, a `#[derive(WorthAbilities)]` variant, as a
+/// The identity of `path`, a `#[derive(WorthAbilities)]` variant, as a
 /// constant expression; a built-in ability is refused.
-pub(crate) fn domain_slot(path: &Path) -> Result<TokenStream> {
+pub(crate) fn domain_id(path: &Path) -> Result<TokenStream> {
     let segments: Vec<&Ident> = path.segments.iter().map(|s| &s.ident).collect();
     match segments.as_slice() {
         [_] => Err(Error::new_spanned(path, "a capability field is gated by a domain ability: name a #[derive(WorthAbilities)] variant such as `AcmeAbility::SeeSalary`")),
         [qualifier, _] if *qualifier == "Ability" => Err(Error::new_spanned(path, "a capability field is gated by a domain ability, not a built-in one: name a #[derive(WorthAbilities)] variant such as `AcmeAbility::SeeSalary`")),
-        _ => Ok(quote!((#path).slot())),
+        _ => Ok(quote!((#path).id())),
     }
 }
 

@@ -95,7 +95,7 @@ pub fn stage(
                     durability: reference.durability,
                     gesture_of: None,
                     pinned: false,
-                    ceiling: ForkGrantCeiling::inherit_all().masks(),
+                    ceiling: ForkGrantCeiling::inherit_all(),
                 };
                 kept.stage(base, &mut staged)?;
             }

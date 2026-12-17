@@ -221,9 +221,8 @@ pub struct Label {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthAbilities)]
 #[worth(abilities = "store.abilities")]
-#[repr(u8)]
 pub enum StoreAbility {
-    Audit = 8,
+    Audit,
 }
 
 #[derive(WorthSchema)]

@@ -16,9 +16,8 @@ use worth_query_host::{
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthAbilities)]
 #[worth(abilities = "build.abilities")]
-#[repr(u8)]
 pub enum BuildAbility {
-    Override = 1,
+    Override,
 }
 
 #[derive(WorthSchema)]
@@ -35,7 +34,7 @@ fn whole(_: &Landing) -> ScopeSelect {
 }
 const CHECK: BranchGateDecl =
     BranchGateDecl::expression::<Build>("build.check", whole, "status >= 0")
-        .bypassable_by(BuildAbility::Override.slot());
+        .bypassable_by(BuildAbility::Override.id());
 pub struct Policy;
 impl WorthBranchPolicy for Policy {
     const POLICY: BranchPolicyDecl = BranchPolicyDecl::new("build.policy", &[CHECK], &[]);

@@ -12,9 +12,8 @@ use worth_query_decl::{
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthAbilities)]
 #[worth(abilities = "review.abilities")]
-#[repr(u8)]
 pub enum ReviewAbility {
-    Score = 3,
+    Score,
 }
 
 #[derive(WorthSchema)]
@@ -187,8 +186,9 @@ fn governance_refuses_bad_windows_undeclared_conflicts_and_repeated_branch_rules
     );
     assert!(ProgramDecl::assemble("review.ok", 1, &ROWS.relations(&[Authored::RELATION])).is_ok());
     let undeclared = refusal(&BARE.relations(&[Authored::RELATION]));
+    let score = ReviewAbility::Score.ability();
     assert!(
-        undeclared.contains("`review.authored` refers to `custom-3`"),
+        undeclared.contains(&format!("`review.authored` refers to `{score}`")),
         "{undeclared}"
     );
     let repeated = refusal(&ROWS.branches(&[Control::RULE, Control::RULE]));

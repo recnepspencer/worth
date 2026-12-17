@@ -8,7 +8,7 @@ use super::super::governed::{
     act_as, distinct, fork, govern_merges, grant, plan, BOB, CAROL, POLICY, REVIEW,
 };
 use super::{CATALOG, EDIT, LINK_PART};
-use worth_authz::{Ability, Error as AuthzError, FieldPolicy, GrantTarget};
+use worth_authz::{Ability, Error as AuthzError, FieldPolicy, GrantTarget, RebacPolicy, Rights};
 use worth_home::{Home, ReplayActor, ReplayAs};
 use worth_id::{BranchId, EntityId};
 use worth_relational::{
@@ -20,6 +20,11 @@ use worth_value::{DeleteRule, GraphLaw};
 
 // A relation kind and an application aspect intentionally share a number.
 const USES: u32 = LABEL.get();
+
+/// A builder whose policy declares the ability linking a part needs.
+fn linking() -> SchemaBuilder {
+    Schema::builder().policy(RebacPolicy::new().with_abilities(Rights::NONE.with(LINK_PART)))
+}
 
 fn shop(builder: SchemaBuilder, touch: ApprovalTouch) -> Home {
     let rule = ApprovalDecl::new(REVIEW, touch, distinct(1));
@@ -89,7 +94,7 @@ fn approval_count(home: &Home, source: BranchId) -> usize {
 
 fn concurrent(delete: bool, approve: bool) {
     for linked in [false, true] {
-        let home = shop(Schema::builder(), ApprovalTouch::Table(OTHER));
+        let home = shop(linking(), ApprovalTouch::Table(OTHER));
         let (part, rows) = orders(&home, linked);
         let source = delete_part(&home, part);
         act_as(&home, (MAIN, CAROL), |tx| {
@@ -158,7 +163,7 @@ fn approval_after_concurrent_unlink_or_order_delete() {
 
 fn governed_twins(touch: ApprovalTouch) {
     for linked in [false, true] {
-        let home = shop(Schema::builder(), touch);
+        let home = shop(linking(), touch);
         let (part, _) = orders(&home, linked);
         let source = delete_part(&home, part);
         govern_merges(&home, MAIN);
@@ -184,7 +189,7 @@ fn approval_aspect_ignores_colliding_detach() {
 
 #[test]
 fn approval_aspect_ignores_colliding_link_creation() {
-    let home = shop(Schema::builder(), ApprovalTouch::Aspect(LABEL));
+    let home = shop(linking(), ApprovalTouch::Aspect(LABEL));
     admit(&home, principal(ACTOR), SCOPE, EDIT);
     admit(
         &home,
@@ -207,7 +212,7 @@ fn direct_edits_still_trigger_each_approval() {
         ApprovalTouch::Scope(SCOPE),
         ApprovalTouch::Aspect(LABEL),
     ] {
-        let home = shop(Schema::builder(), touch);
+        let home = shop(linking(), touch);
         admit(&home, principal(ACTOR), SCOPE, EDIT);
         let (_, rows) = orders(&home, false);
         let source = fork(&home);
@@ -231,10 +236,12 @@ fn direct_edits_still_trigger_each_approval() {
 #[test]
 fn replay_detach_with_an_unrelated_floor() {
     use super::super::{
-        co_disclosure_world::CELL,
+        co_disclosure_world::{CELL, CELLS},
         group_summary::{builder, measure, SUM},
     };
+    let declared = RebacPolicy::new().with_abilities(Rights::NONE.with(LINK_PART));
     let schema = builder()
+        .policy(CELLS.inherited(declared))
         .index(measure("bank.cent"))
         .program_transitions(Ability::Approve)
         .invariant(worth_relational::InvariantDecl::nonnegative(

@@ -12,6 +12,7 @@ use super::counting_facts::{CountingFacts, Voucher};
 use super::world::{at, principal, row, FactWorld, Seed, MAIN, PARENT};
 
 const ANCESTORS: u64 = 10_000;
+const PUBLISH: Ability = Ability::Custom(AbilityId::named("acme.abilities", "publish"));
 
 fn ancestor(depth: u64) -> EntityId {
     row(1, depth).entity()
@@ -37,7 +38,9 @@ fn chain(ancestors: u64) -> FactWorld {
 }
 
 fn decide(facts: &CountingFacts<'_>, needed: Rights) -> Decision {
-    let policy = RebacPolicy::new().inherit_through(PARENT);
+    let policy = RebacPolicy::new()
+        .inherit_through(PARENT)
+        .with_abilities(Rights::NONE.with(PUBLISH));
     Authorizer::new(facts, &policy)
         .access(Audience::new(principal(1), MAIN, at(0)))
         .expect("access")
@@ -110,7 +113,7 @@ fn a_deny_met_despite_the_voucher_hands_the_decision_to_the_full_walk() {
 #[test]
 fn needed_rights_accumulate_across_ancestors_before_the_walk_stops() {
     let mut world = deep_chain();
-    let publish = Ability::Custom(AbilityId::new(3).expect("slot"));
+    let publish = PUBLISH;
     world.allow(principal(1), &[publish], GrantTarget::Entity(ancestor(40)));
     let facts = CountingFacts::new(&world, Voucher::Honest);
     let both = Rights::of(&[Ability::Read, publish]);

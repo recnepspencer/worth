@@ -5,7 +5,7 @@
 mod merge_detach;
 
 use worth_authz::{
-    Ability, AbilityId, Error as AuthzError, FieldPolicy, Grant, GrantTarget, Rights,
+    Ability, AbilityId, Error as AuthzError, FieldPolicy, Grant, GrantTarget, RebacPolicy, Rights,
 };
 use worth_home::{ForkNote, Home, MergeOptions, ReplayActor, ReplayAs};
 use worth_id::{BranchId, EntityId, ScopeKey, TableId};
@@ -21,7 +21,7 @@ use super::fixture::{
 };
 
 const CATALOG: ScopeKey = ScopeKey::new(2);
-const LINK_PART: Ability = Ability::Custom(AbilityId::slot::<1>());
+const LINK_PART: Ability = Ability::Custom(AbilityId::named("catalog", "link_part"));
 const EDIT: &[Ability] = &[Ability::Read, Ability::Write];
 
 fn shop() -> Home {
@@ -38,6 +38,7 @@ fn shop() -> Home {
                     GraphLaw::OnDelete(DeleteRule::Detach),
                 ]),
         )
+        .policy(RebacPolicy::new().with_abilities(Rights::NONE.with(LINK_PART)))
         .build()
         .unwrap();
     open(&RamDisk::new(), schema, &clock())

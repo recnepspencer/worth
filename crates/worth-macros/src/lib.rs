@@ -147,8 +147,8 @@ pub fn worth_name_discriminator(input: TokenStream) -> TokenStream {
     )))
 }
 
-/// A fieldless enum of domain abilities (`abilities = "..."`), one explicit
-/// slot below 64 per variant.
+/// A plain fieldless enum of domain abilities (`abilities = "..."`): each
+/// variant's identity is its namespace and persisted name, never a number.
 #[proc_macro_derive(WorthAbilities, attributes(worth))]
 pub fn worth_abilities(input: TokenStream) -> TokenStream {
     emit(abilities::derive(parse_macro_input!(input as DeriveInput)))

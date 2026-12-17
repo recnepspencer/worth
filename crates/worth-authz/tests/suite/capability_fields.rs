@@ -4,15 +4,24 @@
 
 use worth_authz::{
     Ability, AbilityId, Audience, Authorizer, DisclosedField, DisclosedOptional, Disclosure,
-    FieldPolicy, GrantTarget, RebacPolicy, RowShape,
+    FieldPolicy, GrantTarget, RebacPolicy, Rights, RowShape,
 };
 use worth_id::ScopeKey;
 use worth_value::Value;
 
 use super::world::{at, principal, row, FactWorld, MAIN};
 
-const SALARY: AbilityId = AbilityId::slot::<3>();
-const MEDICAL: AbilityId = AbilityId::slot::<4>();
+const SALARY: AbilityId = AbilityId::named("acme.hr", "salary");
+const MEDICAL: AbilityId = AbilityId::named("acme.hr", "medical");
+
+/// The policy declares both capabilities; an undeclared one is never held.
+fn policy() -> RebacPolicy {
+    RebacPolicy::new().with_abilities(
+        Rights::NONE
+            .with(Ability::Custom(SALARY))
+            .with(Ability::Custom(MEDICAL)),
+    )
+}
 
 fn shape() -> RowShape {
     RowShape::new([
@@ -25,7 +34,7 @@ fn shape() -> RowShape {
 fn seen(granted: &[Ability]) -> Option<Vec<DisclosedField>> {
     let mut world = FactWorld::new();
     world.allow(principal(1), granted, GrantTarget::Scope(ScopeKey::new(1)));
-    let policy = RebacPolicy::new();
+    let policy = policy();
     let access = Authorizer::new(&world, &policy)
         .access(Audience::new(principal(1), MAIN, at(0)))
         .expect("access");
@@ -77,7 +86,7 @@ fn a_withheld_capability_field_hides_whether_it_is_set() {
         &sensitive,
         GrantTarget::Scope(ScopeKey::new(1)),
     );
-    let policy = RebacPolicy::new();
+    let policy = policy();
     let access = Authorizer::new(&world, &policy)
         .access(Audience::new(principal(1), MAIN, at(0)))
         .expect("access");

@@ -11,7 +11,7 @@
 //! intakes never exceed the bound. An intake lands on `MAIN` only once its
 //! job's or delivery's record names it, through a governed merge, and goes
 //! when it lands or is rejected.
-use worth_query_decl::{AbilityId, WorthProgram};
+use worth_query_decl::WorthProgram;
 use worth_query_host::{
     Ability, BranchId, DurabilityPolicy, EntityId, Error as HomeError, ExpectedHeadToken,
     ForkGrantCeiling, GovernanceTx, Grant, GrantTarget, Home, MergeApproval, PrincipalId, Receipt,
@@ -210,10 +210,9 @@ impl<P: WorthProgram> Intakes<P> {
         if open >= usize::from(policy.max_open_branches) {
             return Err(Error::StagingFull);
         }
-        let custom = (0..AbilityId::CAPACITY).filter_map(AbilityId::new);
-        let every = custom.fold(Rights::of(&Ability::ALL), |r, id| {
-            r.with(Ability::Custom(id))
-        });
+        // Every right the program can hold: an undeclared domain ability
+        // is never held, so a fork copying the declared ones copies all.
+        let every = Rights::of(&Ability::ALL).union(self.home.program().domain_rights());
         let ceiling = ForkGrantCeiling::at_most(every.without(UNCOPIED));
         let durable = DurabilityPolicy::PowerLossDurable;
         match steward.branches().fork(name, durable, ceiling) {

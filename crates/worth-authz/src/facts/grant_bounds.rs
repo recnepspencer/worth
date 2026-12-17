@@ -60,12 +60,17 @@ impl Grant {
     /// A denial withholding everything `self` and `other` withhold, two
     /// denials that hold one grant id and target, over a window that spans
     /// both. `None` when they name different subjects, which one row cannot
-    /// cover, or either is not a denial. The fields that bind only allows
-    /// stay as `self` has them.
+    /// cover, either is not a denial, or together they withhold more than
+    /// [`DOMAIN_CAPACITY`](super::Rights::DOMAIN_CAPACITY) domain abilities,
+    /// which no one row holds. The fields that bind only allows stay as
+    /// `self` has them.
     pub fn denied_by_either(&self, other: &Self) -> Option<Self> {
         let (one, two) = (self.parts(), other.parts());
         let fixed = (one.id, one.subject, one.target, one.effect)
             == (two.id, two.subject, two.target, two.effect);
+        if !(fixed && one.effect == GrantEffect::Deny) {
+            return None;
+        }
         let GrantParts {
             id,
             subject,
@@ -83,7 +88,7 @@ impl Grant {
         let spanning = GrantParts {
             id,
             subject,
-            rights: rights.union(two.rights),
+            rights: rights.try_union(two.rights)?,
             target,
             effect,
             valid_from: valid_from.min(two.valid_from),
@@ -94,7 +99,7 @@ impl Grant {
             ceiling,
             emergency: emergency.filter(|_| emergency == two.emergency),
         };
-        (fixed && effect == GrantEffect::Deny).then(|| Self::from_parts(spanning))
+        Some(Self::from_parts(spanning))
     }
 }
 

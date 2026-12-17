@@ -1,15 +1,15 @@
 error[E0271]: type mismatch resolving `<Priced as WorthEntity>::Openness == Openness<true>`
-  --> tests/suite/ui/whole_read_of_a_gated_row.rs:54:26
+  --> tests/suite/ui/whole_read_of_a_gated_row.rs:53:26
    |
-54 |     let _ = snapshot.get(id);
+53 |     let _ = snapshot.get(id);
    |                      --- ^^ type mismatch resolving `<Priced as WorthEntity>::Openness == Openness<true>`
    |                      |
    |                      required by a bound introduced by this call
    |
 note: expected this to be `Openness<true>`
-  --> tests/suite/ui/whole_read_of_a_gated_row.rs:20:10
+  --> tests/suite/ui/whole_read_of_a_gated_row.rs:19:10
    |
-20 | #[derive(WorthSchema)]
+19 | #[derive(WorthSchema)]
    |          ^^^^^^^^^^^
    = note: expected struct `Openness<true>`
               found struct `Openness<false>`
@@ -22,17 +22,17 @@ note: required by a bound in `worth_query_host::read::access::<impl PinnedSnapsh
    = note: this error originates in the derive macro `WorthSchema` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0271]: type mismatch resolving `<Audited as WorthEntity>::Openness == Openness<true>`
-  --> tests/suite/ui/whole_read_of_a_gated_row.rs:58:26
+  --> tests/suite/ui/whole_read_of_a_gated_row.rs:57:26
    |
-58 |     let _ = snapshot.row(id);
+57 |     let _ = snapshot.row(id);
    |                      --- ^^ type mismatch resolving `<Audited as WorthEntity>::Openness == Openness<true>`
    |                      |
    |                      required by a bound introduced by this call
    |
 note: expected this to be `Openness<true>`
-  --> tests/suite/ui/whole_read_of_a_gated_row.rs:28:10
+  --> tests/suite/ui/whole_read_of_a_gated_row.rs:27:10
    |
-28 | #[derive(WorthSchema)]
+27 | #[derive(WorthSchema)]
    |          ^^^^^^^^^^^
    = note: expected struct `Openness<true>`
               found struct `Openness<false>`
@@ -45,17 +45,17 @@ note: required by a bound in `worth_query_host::read::access::<impl PinnedSnapsh
    = note: this error originates in the derive macro `WorthSchema` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0271]: type mismatch resolving `<Vault as WorthEntity>::Openness == Openness<true>`
-  --> tests/suite/ui/whole_read_of_a_gated_row.rs:62:26
+  --> tests/suite/ui/whole_read_of_a_gated_row.rs:61:26
    |
-62 |     let _ = snapshot.row(id);
+61 |     let _ = snapshot.row(id);
    |                      --- ^^ type mismatch resolving `<Vault as WorthEntity>::Openness == Openness<true>`
    |                      |
    |                      required by a bound introduced by this call
    |
 note: expected this to be `Openness<true>`
-  --> tests/suite/ui/whole_read_of_a_gated_row.rs:35:10
+  --> tests/suite/ui/whole_read_of_a_gated_row.rs:34:10
    |
-35 | #[derive(WorthSchema)]
+34 | #[derive(WorthSchema)]
    |          ^^^^^^^^^^^
    = note: expected struct `Openness<true>`
               found struct `Openness<false>`

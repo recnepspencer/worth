@@ -60,7 +60,7 @@ pub enum Step {
     Graph(Node),
     Ref(BranchId, Option<BranchRef>),
     Derived(BranchId, Option<BranchDerived>),
-    Fork(BranchId, BranchId, (u64, u64)),
+    Fork(BranchId, BranchId, crate::constraints::ForkGrantCeiling),
     Incarnation(HomeIncarnation),
 }
 
@@ -223,7 +223,7 @@ pub fn resplice(root: &mut DbRoot, staged: &Staged, at: LogPosition) -> Result<V
             Step::Fork(from, branch, ceiling) => {
                 root.next_branch = root.next_branch.max(branch.get() + 1);
                 root.home_rows
-                    .fork_grants(*from, *branch, *ceiling, at.stamp)?;
+                    .fork_grants(*from, *branch, ceiling.kept(), at.stamp)?;
             }
             Step::Incarnation(incarnation) => root.incarnation = *incarnation,
         }

@@ -26,10 +26,9 @@ use super::fixture::{clock, grant, seeded, text, HOME};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthAbilities)]
 #[worth(abilities = "shop.abilities")]
-#[repr(u8)]
 pub enum ShopAbility {
-    Pricing = 1,
-    Override = 2,
+    Pricing,
+    Override,
 }
 
 #[derive(WorthSchema)]
@@ -52,7 +51,7 @@ fn whole(_: &Landing) -> ScopeSelect {
 
 const PRICED: BranchGateDecl =
     BranchGateDecl::expression::<Item>("shop.priced", whole, "price >= 0")
-        .bypassable_by(ShopAbility::Override.slot());
+        .bypassable_by(ShopAbility::Override.id());
 const REVIEWED: ApprovalRule = ApprovalRule::new(
     "shop.reviewed",
     ApprovalTrigger::Always,

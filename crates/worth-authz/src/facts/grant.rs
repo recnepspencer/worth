@@ -270,6 +270,10 @@ impl Grant {
         self.rights
     }
 
+    pub(crate) fn rights_ref(&self) -> &Rights {
+        &self.rights
+    }
+
     pub fn target(&self) -> GrantTarget {
         self.target
     }

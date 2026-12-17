@@ -18,7 +18,7 @@ mod scheme;
 mod written;
 
 pub(crate) use ability::check_ability_sets;
-pub use ability::{custom_slot, AbilitySetDecl, WorthAbilities};
+pub use ability::{AbilitySetDecl, WorthAbilities};
 pub use action::{
     ActionDecl, ActionPlanDigest, ActionWrite, EffectPosture, WorthAction, WritableField, Writes,
     WritesField,

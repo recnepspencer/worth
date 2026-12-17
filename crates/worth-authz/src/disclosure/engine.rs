@@ -104,14 +104,19 @@ impl<'a> Disclosure<'a> {
         let rights = self.effective(row)?;
         let decision = RowDisclosure::from_rights(rights, shape);
         if self.observed.is_some() && decision.is_visible() {
+            // Only held abilities are noted, so the set never outgrows the
+            // rights it is drawn from, however many fields the shape gates.
             let mut used = Rights::NONE.with(Ability::Read);
             for policy in shape.policies() {
-                used = used.with(match policy {
+                let ability = match policy {
                     FieldPolicy::Open => continue,
                     FieldPolicy::Sensitive => Ability::ReadSensitive,
                     FieldPolicy::Capability(id) => Ability::Custom(*id),
                     FieldPolicy::Secret => Ability::Reveal,
-                });
+                };
+                if rights.contains(ability) {
+                    used = used.with(ability);
+                }
             }
             self.note(row, used.intersect(rights));
         }

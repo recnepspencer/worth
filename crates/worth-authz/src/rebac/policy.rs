@@ -4,8 +4,10 @@
 
 use worth_id::SchemaAspectId;
 
+use super::abilities::AbilityTable;
 use super::path::{Hop, PathEffect, PathRule};
 use crate::facts::{RelationKind, Rights};
+use crate::kernel::Mask;
 
 /// The default bound on entities one traversal may expand.
 pub const DEFAULT_TRAVERSAL_BUDGET: usize = 65_536;
@@ -26,8 +28,14 @@ pub const DEFAULT_TRAVERSAL_BUDGET: usize = 65_536;
 /// A [`PathRule`] ([`path`](Self::path)) generalizes both to a bounded chain
 /// of hops, each optionally conditioned on a field of the entity it reaches;
 /// a matching deny dominates every allow too.
+///
+/// A decision holds only the domain abilities the policy declares
+/// ([`with_abilities`](Self::with_abilities)); a program's policy declares
+/// every ability the program does. A grant of an undeclared domain ability
+/// opens nothing, and a request needing one is never allowed.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct RebacPolicy {
+    abilities: AbilityTable,
     inheriting: Vec<RelationKind>,
     conflicts: Vec<(RelationKind, Rights)>,
     paths: Vec<PathRule>,
@@ -44,11 +52,36 @@ impl RebacPolicy {
     /// Membership only, with [`DEFAULT_TRAVERSAL_BUDGET`].
     pub fn new() -> Self {
         Self {
+            abilities: AbilityTable::default(),
             inheriting: Vec::new(),
             conflicts: Vec::new(),
             paths: Vec::new(),
             traversal_budget: DEFAULT_TRAVERSAL_BUDGET,
         }
+    }
+
+    /// Declares the domain abilities of `abilities` too, so decisions under
+    /// the policy can hold them. Declarations accumulate; at most
+    /// [`Rights::DOMAIN_CAPACITY`] are declared in all.
+    ///
+    /// # Panics
+    ///
+    /// When the declarations together exceed
+    /// [`Rights::DOMAIN_CAPACITY`]; program assembly refuses such a program
+    /// first.
+    #[must_use]
+    pub fn with_abilities(mut self, abilities: Rights) -> Self {
+        self.abilities = self.abilities.declare(abilities);
+        self
+    }
+
+    /// Every declared domain ability.
+    pub fn abilities(&self) -> Rights {
+        self.abilities.rights()
+    }
+
+    pub(crate) fn table(&self) -> &AbilityTable {
+        &self.abilities
     }
 
     /// Grants on an entity also cover entities that point at it through
@@ -140,22 +173,18 @@ impl RebacPolicy {
         aspects
     }
 
-    /// Every ability some path rule can deny.
-    pub(super) fn path_deniable(&self) -> Rights {
-        self.paths
-            .iter()
-            .fold(Rights::NONE, |rights, rule| match rule.effect() {
-                PathEffect::Deny(denied) => rights.union(denied),
-                PathEffect::Allow(_) => rights,
-            })
-    }
-
-    /// Every ability some conflict-of-interest rule can withhold.
-    pub(super) fn conflictable(&self) -> Rights {
-        self.conflicts
-            .iter()
-            .fold(Rights::NONE, |rights, &(_, withheld)| {
-                rights.union(withheld)
+    /// Every declared ability some path rule can deny or some
+    /// conflict-of-interest rule can withhold.
+    pub(super) fn withholdable(&self) -> Mask {
+        let denied = (self.paths.iter()).filter_map(|rule| match rule.effect() {
+            PathEffect::Deny(denied) => Some(denied),
+            PathEffect::Allow(_) => None,
+        });
+        let withheld = self.conflicts.iter().map(|&(_, withheld)| withheld);
+        denied
+            .chain(withheld)
+            .fold(Mask::default(), |mask, rights| {
+                mask.union(self.abilities.mask(&rights))
             })
     }
 

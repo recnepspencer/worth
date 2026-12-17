@@ -246,9 +246,8 @@ pub(super) fn check_structure(
             return Err(Error::Corrupt("derived branch head"));
         }
     }
-    root.home_rows.inspect_grants(|grant| {
-        worth_relational::rights_of(grant.builtin, grant.custom).map(drop)
-    })?;
+    // Decoding a grant refuses any ability set it cannot hold whole.
+    root.home_rows.inspect_grants(|_| Ok(()))?;
     rows(root, &root.home_rows, Scope::Home, schema, None)?;
     let graph = &root.graph;
     if graph.by_id.len() != graph.by_ordinal.len() {

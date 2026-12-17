@@ -5,7 +5,7 @@
 use worth_authz::{
     Ability, AbilityId, Aggregate, AggregateValue, Audience, Authorizer, ClosureDelta,
     ClosureIndex, DisclosedOptional, DisclosedRow, Disclosure, FieldPolicy, GrantTarget,
-    RebacPolicy, RowFilter, RowOrder, RowRef, RowShape, SortDirection,
+    RebacPolicy, Rights, RowFilter, RowOrder, RowRef, RowShape, SortDirection,
 };
 use worth_id::{EntityId, ScopeKey};
 use worth_value::Value;
@@ -236,7 +236,11 @@ fn disclosed_optional(abilities: &[Ability], policy: FieldPolicy, set: bool, val
             GrantTarget::Entity(row(1, 0).entity()),
         );
     }
-    let rules = RebacPolicy::new();
+    let declared = match policy {
+        FieldPolicy::Capability(gate) => Rights::NONE.with(Ability::Custom(gate)),
+        FieldPolicy::Open | FieldPolicy::Sensitive | FieldPolicy::Secret => Rights::NONE,
+    };
+    let rules = RebacPolicy::new().with_abilities(declared);
     let access = Authorizer::new(&world, &rules)
         .access(Audience::new(principal(1), MAIN, at(0)))
         .expect("access");
@@ -252,7 +256,7 @@ fn disclosed_optional(abilities: &[Ability], policy: FieldPolicy, set: bool, val
 
 #[test]
 fn production_capability_fields_match_the_lean_capability_vector() {
-    let gate = AbilityId::new(0).expect("slot 0");
+    let gate = AbilityId::named("lean.disclosure", "gate");
     let produced: Vec<u64> = numbers(definition(DISCLOSURE, "capabilityCases"))
         .chunks(5)
         .map(|case| {

@@ -5,10 +5,11 @@
 //! [`ForkGrantCeiling`] and every deny copied whole, and copies the
 //! source's protection, all in the fork's own root delta.
 
-use worth_authz::{BranchProtection, Grant, GrantEffect, GrantParts, GrantTarget, Rights};
+use worth_authz::{
+    AbilityId, BranchProtection, Grant, GrantEffect, GrantParts, GrantTarget, Rights,
+};
 use worth_id::{BranchId, EntityId, SchemaAspectId, SystemTable, TableId};
 
-use super::grant_rows::rights_masks;
 use crate::rows::{BranchSharingRow, LoggedWrite, RowKey, RowRead, RowSpace, SystemCluster};
 use crate::Error;
 
@@ -22,6 +23,10 @@ const PROTECTED_BRANCHES: TableId = SystemTable::ProtectedBranches.table();
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ForkGrantCeiling(Ceiling);
 
+/// The head of an unclamped ceiling in a fork's record: no set of rights
+/// has every built-in bit.
+const UNCLAMPED: (u64, u64) = (u64::MAX, u64::MAX);
+
 /// No clamp at all, or a clamp to these rights: inheriting everything
 /// names no ability list, so an ability added later is inherited too.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -31,11 +36,44 @@ enum Ceiling {
 }
 
 impl ForkGrantCeiling {
-    pub fn masks(self) -> (u64, u64) {
-        match self.0 {
-            Ceiling::Unclamped => (u64::MAX, u64::MAX),
-            Ceiling::Clamped(rights) => rights_masks(rights),
+    /// The rights a copied allow keeps, or `None` when it keeps them all.
+    pub(crate) fn kept(&self) -> Option<&Rights> {
+        match &self.0 {
+            Ceiling::Unclamped => None,
+            Ceiling::Clamped(rights) => Some(rights),
         }
+    }
+
+    /// The ceiling as a fork's record stores it: a head of every bit of
+    /// both words when unclamped, else of the built-in bits kept and how
+    /// many domain abilities follow it, by ascending digest.
+    pub(crate) fn stored(&self) -> ((u64, u64), &[AbilityId]) {
+        let Some(rights) = self.kept() else {
+            return (UNCLAMPED, &[]);
+        };
+        let domain = rights.domain();
+        let count = u64::try_from(domain.len()).unwrap_or(u64::MAX);
+        ((u64::from(rights.builtin_bits()), count), domain)
+    }
+
+    /// How many domain digests follow `head` in a fork's record, or `None`
+    /// when no ceiling stores it.
+    pub(crate) fn stored_count(head: (u64, u64)) -> Option<usize> {
+        if head == UNCLAMPED {
+            return Some(0);
+        }
+        usize::try_from(head.1)
+            .ok()
+            .filter(|count| *count <= Rights::DOMAIN_CAPACITY)
+    }
+
+    /// The ceiling a fork's record stores as `head` and the `domain`
+    /// digests after it, or `None` when they store no valid set of rights.
+    pub(crate) fn from_stored(head: (u64, u64), domain: Vec<u64>) -> Option<Self> {
+        if head == UNCLAMPED {
+            return domain.is_empty().then(Self::inherit_all);
+        }
+        Rights::from_stored(head.0, domain).map(Self::at_most)
     }
 
     /// Copies every branch grant as it stands, domain abilities included.
@@ -45,7 +83,7 @@ impl ForkGrantCeiling {
 
     /// Copies no allow grant; the fork starts with its source's denies.
     pub fn nothing() -> Self {
-        Self(Ceiling::Clamped(Rights::NONE))
+        Self::at_most(Rights::NONE)
     }
 
     /// Copies allow grants clamped to `rights`.
@@ -62,7 +100,7 @@ impl ForkGrantCeiling {
     /// The grant is taken apart field by field with no rest pattern, so a
     /// field added to [`Grant`] stops this compiling until the fork copy
     /// decides it.
-    pub fn clamp(self, grant: &Grant, fork: BranchId) -> Option<Grant> {
+    pub fn clamp(&self, grant: &Grant, fork: BranchId) -> Option<Grant> {
         let GrantParts {
             id,
             subject,
@@ -80,9 +118,9 @@ impl ForkGrantCeiling {
         if emergency.is_some() {
             return None;
         }
-        let rights = match (effect, self.0) {
+        let rights = match (effect, &self.0) {
             (GrantEffect::Deny, _) | (GrantEffect::Allow, Ceiling::Unclamped) => rights,
-            (GrantEffect::Allow, Ceiling::Clamped(at_most)) => rights.intersect(at_most),
+            (GrantEffect::Allow, Ceiling::Clamped(at_most)) => rights.intersect(*at_most),
         };
         if rights.is_empty() {
             return None;

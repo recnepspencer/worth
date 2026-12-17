@@ -1,18 +1,19 @@
-//! `#[derive(WorthAbilities)]`: a fieldless enum of domain abilities, one
-//! explicit `Ability::Custom` slot per variant.
+//! `#[derive(WorthAbilities)]`: a plain fieldless enum of domain abilities.
+//! Each variant's identity is its namespace and persisted name
+//! (`AbilityId::named`), so there is no number to pick: reordering or adding
+//! variants never moves a persisted grant.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 use proc_macro2::TokenStream;
 use quote::quote;
 use syn::{Data, DeriveInput, Error, Fields, Result};
 
 use crate::attr::{is_persisted_name, refuse_on, Attrs};
-use crate::binary::explicit_tag;
 use crate::fields::persisted;
 
-/// `Ability::CAPACITY`: one bit of a rights mask per domain ability.
-const CAPACITY: u16 = 64;
+/// `Rights::DOMAIN_CAPACITY`: the domain abilities one program holds.
+const CAPACITY: usize = 256;
 
 pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     let mut attrs = Attrs::parse(&input.attrs, input.ident.span())?;
@@ -36,10 +37,16 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
             "domain abilities are a concrete enum; remove the generic parameters",
         ));
     }
+    if let Some(repr) = input.attrs.iter().find(|attr| attr.path().is_ident("repr")) {
+        return Err(Error::new_spanned(
+            repr,
+            "remove `#[repr(..)]`: an ability's identity is its namespace and name, never a number",
+        ));
+    }
     let Data::Enum(data) = &input.data else {
         return Err(Error::new(
             input.ident.span(),
-            "domain abilities are a fieldless enum with an explicit slot per ability",
+            "domain abilities are a fieldless enum, one variant per ability",
         ));
     };
     if data.variants.is_empty() {
@@ -48,18 +55,17 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
             "declare at least one ability",
         ));
     }
-    if data.variants.len() > usize::from(CAPACITY) {
+    if data.variants.len() > CAPACITY {
         return Err(Error::new(
             input.ident.span(),
             format!(
-                "{} domain abilities declared; a program has at most {CAPACITY} (one bit of a rights mask each)",
+                "{} domain abilities declared; a program holds at most {CAPACITY}",
                 data.variants.len()
             ),
         ));
     }
-    let mut slots = BTreeMap::new();
-    let mut names = BTreeSet::new();
-    let (mut pairs, mut tags, mut variants) = (Vec::new(), Vec::new(), Vec::new());
+    let mut seen = BTreeSet::new();
+    let (mut names, mut variants) = (Vec::new(), Vec::new());
     for variant in &data.variants {
         refuse_on(&variant.attrs, "an ability's variant")?;
         if !matches!(variant.fields, Fields::Unit) {
@@ -68,20 +74,13 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
                 "an ability carries no data",
             ));
         }
-        let tag = explicit_tag(variant, 8)?;
-        if tag >= CAPACITY {
-            return Err(Error::new(
-                variant.ident.span(),
+        if let Some((_, discriminant)) = &variant.discriminant {
+            return Err(Error::new_spanned(
+                discriminant,
                 format!(
-                    "ability slot {tag} is out of range; slots are 0 to {}",
-                    CAPACITY - 1
+                    "remove `= ..` from `{}`: an ability's identity is its namespace and name, so it has no number to pick or keep stable",
+                    variant.ident
                 ),
-            ));
-        }
-        if let Some(first) = slots.insert(tag, variant.ident.to_string()) {
-            return Err(Error::new(
-                variant.ident.span(),
-                format!("`{}` reuses slot {tag} of `{first}`; two abilities sharing a slot share every grant", variant.ident),
             ));
         }
         let name = snake(&persisted(&variant.ident));
@@ -91,45 +90,36 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
                 format!("`{name}` is not a persisted ability name; name the variant in CamelCase, such as `ReadSymbol`"),
             ));
         }
-        if !names.insert(name.clone()) {
+        if !seen.insert(name.clone()) {
             return Err(Error::new(
                 variant.ident.span(),
                 format!("`{}` persists as `{name}`, like an earlier variant; every ability has its own name", variant.ident),
             ));
         }
-        let tag = u32::from(tag);
-        pairs.push(quote!((::worth_query_decl::custom_slot::<#tag>(), #name)));
-        tags.push(tag);
+        names.push(name);
         variants.push(variant.ident.clone());
     }
     let ident = &input.ident;
     Ok(quote! {
         impl #ident {
-            /// This ability as an [`Ability::Custom`] slot, usable in constants.
+            /// This ability as an [`Ability::Custom`], usable in constants.
             pub const fn ability(self) -> ::worth_query_decl::Ability {
-                match self {
-                    #(Self::#variants => ::worth_query_decl::Ability::Custom(::worth_query_decl::custom_slot::<#tags>()),)*
-                }
+                ::worth_query_decl::Ability::Custom(self.id())
             }
-            /// This ability's domain slot, usable in constants.
-            pub const fn slot(self) -> ::worth_query_decl::AbilityId {
+            /// This ability's identity, its namespace and persisted name,
+            /// usable in constants.
+            pub const fn id(self) -> ::worth_query_decl::AbilityId {
                 match self {
-                    #(Self::#variants => ::worth_query_decl::custom_slot::<#tags>(),)*
+                    #(Self::#variants => const { ::worth_query_decl::AbilityId::named(#namespace, #names) },)*
                 }
             }
         }
         impl ::worth_query_decl::WorthAbilities for #ident {
             const ABILITIES: ::worth_query_decl::AbilitySetDecl =
-                ::worth_query_decl::AbilitySetDecl::new(#namespace, &[#(#pairs),*]);
+                ::worth_query_decl::AbilitySetDecl::new(#namespace, &[#(#names),*]);
             const ALL: &'static [Self] = &[#(Self::#variants),*];
-            fn slot(self) -> ::worth_query_decl::AbilityId {
-                #ident::slot(self)
-            }
-            fn from_slot(slot: ::worth_query_decl::AbilityId) -> ::core::option::Option<Self> {
-                match slot.get() {
-                    #(#tags => ::core::option::Option::Some(Self::#variants),)*
-                    _ => ::core::option::Option::None,
-                }
+            fn id(self) -> ::worth_query_decl::AbilityId {
+                #ident::id(self)
             }
         }
         impl ::core::convert::From<#ident> for ::worth_query_decl::Ability {

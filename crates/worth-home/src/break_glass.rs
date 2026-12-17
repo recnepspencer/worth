@@ -19,7 +19,6 @@ use worth_value::{decode_admitted, encode_column, DecodeBudget, Timestamp};
 use super::publish::Receipt;
 use super::Home;
 use crate::Error;
-use worth_relational::{rights_masks, rights_of};
 
 /// The longest an emergency elevation may last.
 pub const MAX_BREAK_GLASS_TTL: Duration = Duration::from_secs(24 * 60 * 60);
@@ -108,12 +107,13 @@ pub struct BreakGlassAudit {
     pub reason: String,
 }
 
-/// `(principal, (grant, (branch, ((builtin, custom), (activated, (expires, reason))))))`.
+/// `(principal, (grant, (branch, ((builtin, domain), (activated, (expires, reason))))))`,
+/// the domain abilities by ascending digest.
 type AuditWire = (
     EntityId,
     (
         EntityId,
-        (u64, ((u64, u64), (Timestamp, (Timestamp, String)))),
+        (u64, ((u64, Vec<u64>), (Timestamp, (Timestamp, String)))),
     ),
 );
 
@@ -123,13 +123,14 @@ impl BreakGlassAudit {
     pub(crate) fn decode(bytes: &[u8]) -> Result<Self, Error> {
         let wire: AuditWire = decode_admitted(bytes, DecodeBudget::STORED)
             .map_err(|_| Error::Corrupt("break-glass audit"))?;
-        let (principal, (grant, (branch, ((builtin, custom), (activated, (expires, reason)))))) =
+        let (principal, (grant, (branch, ((builtin, domain), (activated, (expires, reason)))))) =
             wire;
         Ok(Self {
             principal,
             grant,
             branch: BranchId::new(branch),
-            rights: rights_of(builtin, custom)?,
+            rights: Rights::from_stored(builtin, domain)
+                .ok_or(Error::Corrupt("unknown or unordered abilities"))?,
             activated,
             expires,
             reason,
@@ -144,7 +145,7 @@ impl BreakGlassAudit {
                 (
                     self.branch.get(),
                     (
-                        rights_masks(self.rights),
+                        self.rights.stored(),
                         (self.activated, (self.expires, self.reason.clone())),
                     ),
                 ),
@@ -213,7 +214,8 @@ impl Home {
         }
         // Every field of the request and the transaction's own distinction
         // name the grant, so two elevations never share a row.
-        let (builtin, custom) = rights_masks(request.rights);
+        let (builtin, domain) = request.rights.stored();
+        let domain: Vec<u8> = domain.iter().flat_map(|id| id.to_le_bytes()).collect();
         // Each variable-length field is length-framed, so no two requests
         // spell one key.
         let slot = Derivation::new(Domain::Grant)
@@ -222,7 +224,7 @@ impl Home {
             .fixed(&activated.unix_micros().to_le_bytes())
             .framed(&tx.distinction())
             .fixed(&builtin.to_le_bytes())
-            .fixed(&custom.to_le_bytes())
+            .framed(&domain)
             .framed(request.target.to_string().as_bytes())
             .u64(request.purpose.map_or(u64::MAX, |p| u64::from(p.get())))
             .framed(request.reason.as_str().as_bytes())

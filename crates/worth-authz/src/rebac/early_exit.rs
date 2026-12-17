@@ -5,9 +5,11 @@ use std::collections::{BTreeSet, VecDeque};
 
 use worth_id::EntityId;
 
+use super::abilities::Need;
 use super::tally::Tally;
 use super::{Access, Decision, DenialReason};
-use crate::facts::{Grant, GrantTarget, Rights, RowRef};
+use crate::facts::{Grant, GrantTarget, RowRef};
+use crate::kernel::Mask;
 use crate::Error;
 
 /// Whether the targets visited so far settle the request.
@@ -22,8 +24,8 @@ enum Progress {
 /// The allows folded so far, against what the request needs.
 struct Search<'s, 'a> {
     access: &'s Access<'a>,
-    needed: Rights,
-    allowed: Rights,
+    needed: Need,
+    allowed: Mask,
     grants: Vec<Grant>,
 }
 
@@ -39,7 +41,7 @@ impl Search<'_, '_> {
             return Progress::DenySeen;
         }
         self.allowed = self.allowed.union(tally.allow);
-        if self.allowed.covers(self.needed) {
+        if !self.needed.undeclared && self.allowed.covers(self.needed.mask) {
             Progress::Covered
         } else {
             Progress::Open
@@ -58,12 +60,12 @@ impl Access<'_> {
     pub(super) fn decide_deny_free(
         &self,
         row: RowRef,
-        needed: Rights,
+        needed: Need,
     ) -> Result<Option<Decision>, Error> {
         let mut search = Search {
             access: self,
             needed,
-            allowed: Rights::NONE,
+            allowed: Mask::default(),
             grants: Vec::new(),
         };
         let mut progress = search.fold(self.path_tally(row.entity())?);
@@ -84,7 +86,12 @@ impl Access<'_> {
             progress = self.search_ancestors(row.entity(), &mut search)?;
         }
         Ok(match progress {
-            Progress::Covered if !self.conflicts_on(row.entity()).intersect(needed).is_empty() => {
+            Progress::Covered
+                if !self
+                    .conflicts_on(row.entity())
+                    .intersect(needed.mask)
+                    .is_empty() =>
+            {
                 Some(Decision::Denied(DenialReason::ConflictOfInterest))
             }
             Progress::Covered => Some(Decision::Allowed),

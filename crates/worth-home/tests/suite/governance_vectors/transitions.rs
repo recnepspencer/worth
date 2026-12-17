@@ -1,18 +1,19 @@
 //! A program transition, the one route a principal moves `MAIN` by that
 //! answers to the gates and its own right alone.
 
-use worth_authz::{AbilityId, RebacPolicy};
+use worth_authz::{AbilityId, Rights};
 use worth_relational::Tx;
 
-use super::super::governed::{builder, NO_BAD};
+use super::super::governed::{builder, rebac, NO_BAD};
 use super::*;
 
 /// The right the program declares for migrating a branch.
-const MIGRATE: Ability = Ability::Custom(AbilityId::slot::<3>());
+const MIGRATE: Ability = Ability::Custom(AbilityId::named("governed.labels", "migrate"));
 
 fn migrating(policy: BranchPolicyDecl) -> Schema {
     let program = builder(policy, None, &[]).program_transitions(MIGRATE);
-    program.policy(RebacPolicy::new()).build().unwrap()
+    let policy = rebac().with_abilities(Rights::NONE.with(MIGRATE));
+    program.policy(policy).build().unwrap()
 }
 
 fn gated() -> BranchPolicyDecl {

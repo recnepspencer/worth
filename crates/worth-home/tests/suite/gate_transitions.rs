@@ -10,7 +10,7 @@
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use worth_authz::{Ability, Bypass, Grant, GrantTarget, RebacPolicy, Rights};
+use worth_authz::{Ability, Bypass, Grant, GrantTarget, Rights};
 use worth_home::{CommitOutcome, Home, ReplayActor};
 use worth_id::{EntityId, TableId};
 use worth_relational::{
@@ -209,7 +209,7 @@ fn a_program_transition_moves_the_ref_as_its_authorized_principal() {
     let seen = Seen::default();
     let policy = BranchPolicyDecl::new(POLICY).gate(refusing(&seen));
     let migrating = builder(policy, None, &[]).program_transitions(Ability::Approve);
-    let home = home(migrating.policy(RebacPolicy::new()).build().unwrap());
+    let home = home(migrating.policy(super::governed::rebac()).build().unwrap());
     let item = home.act(MAIN, |tx| item(tx, "item", 1)).unwrap().0;
     govern(&home, MAIN);
     let rights = [Ability::Approve, Ability::Custom(OVERRIDE)];
@@ -229,7 +229,7 @@ fn transition_bypassing(lapsing: bool) -> Result<(), Error> {
     let policy = BranchPolicyDecl::new(POLICY).gate(refusing(&Seen::default()));
     let migrating = builder(policy, None, &[]).program_transitions(Ability::Approve);
     let clock = clock();
-    let schema = migrating.policy(RebacPolicy::new()).build().unwrap();
+    let schema = migrating.policy(super::governed::rebac()).build().unwrap();
     let home = open(&RamDisk::new(), schema, &clock);
     let item = home.act(MAIN, |tx| item(tx, "item", 1)).unwrap().0;
     govern(&home, MAIN);

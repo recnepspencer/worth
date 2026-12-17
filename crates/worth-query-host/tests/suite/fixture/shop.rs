@@ -15,10 +15,9 @@ use super::{clock, grant, text, HOME};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthAbilities)]
 #[worth(abilities = "shop.abilities")]
-#[repr(u8)]
 pub enum ShopAbility {
-    Link = 1,
-    ApprovePo = 2,
+    Link,
+    ApprovePo,
 }
 
 #[derive(WorthSchema)]

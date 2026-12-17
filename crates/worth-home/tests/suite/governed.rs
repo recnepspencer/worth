@@ -37,9 +37,18 @@ pub(crate) const POLICY: BranchPolicyId = BranchPolicyId::new(7);
 pub(crate) const NO_BAD: GateId = GateId::new(1);
 pub(crate) const REVIEW: RuleId = RuleId::new(11);
 /// The domain ability that bypasses what a test declares bypassable.
-pub(crate) const OVERRIDE: AbilityId = AbilityId::slot::<1>();
+pub(crate) const OVERRIDE: AbilityId = AbilityId::named("governed.labels", "override");
 /// The domain ability resolving a manual price needs.
-pub(crate) const PRICING: AbilityId = AbilityId::slot::<2>();
+pub(crate) const PRICING: AbilityId = AbilityId::named("governed.labels", "pricing");
+
+/// The ReBAC policy of [`schema_with`]: nothing but the domain abilities
+/// the governed program declares.
+pub(crate) fn rebac() -> RebacPolicy {
+    let declared = Rights::NONE
+        .with(Ability::Custom(OVERRIDE))
+        .with(Ability::Custom(PRICING));
+    RebacPolicy::new().with_abilities(declared)
+}
 
 pub(crate) const ALICE: u64 = 1;
 pub(crate) const BOB: u64 = 2;
@@ -117,7 +126,7 @@ pub(crate) fn schema_with(
     terms: &[ManualField],
 ) -> Schema {
     builder(policy, price, terms)
-        .policy(RebacPolicy::new())
+        .policy(rebac())
         .build()
         .expect("the governed schema is valid")
 }

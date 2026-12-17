@@ -3,10 +3,11 @@
 use super::{FieldMask, RowShape};
 use worth_id::BranchId;
 
+use super::FieldPolicy;
 use crate::facts::{Ability, Rights};
 pub use crate::kernel::FieldAccess;
-use crate::kernel::{field_access, field_bits, FieldBits};
-use crate::rebac::Access;
+use crate::kernel::{field_access, field_bits, FieldBits, DOMAIN_SLOTS};
+use crate::rebac::{AbilityTable, Access};
 
 /// The disclosure of one row to one audience: its visibility, the fields that
 /// may influence the audience's observations, the secret fields released
@@ -28,8 +29,18 @@ impl RowDisclosure {
         let mut sealed = FieldMask::clear(shape.len());
         let visible = rights.contains(Ability::Read);
         if visible {
+            // The rights number their own domain abilities, so a capability
+            // field resolves against exactly what they hold.
+            let table = AbilityTable::default().declare(rights);
+            let mask = table.mask(&rights);
             for (field, &policy) in shape.policies().iter().enumerate() {
-                let bits = field_bits(policy, rights);
+                let slot = match policy {
+                    FieldPolicy::Capability(id) => table.slot(id),
+                    FieldPolicy::Open | FieldPolicy::Sensitive | FieldPolicy::Secret => {
+                        DOMAIN_SLOTS
+                    }
+                };
+                let bits = field_bits(policy, mask, slot);
                 if bits.disclosed {
                     disclosed.set(field);
                 }

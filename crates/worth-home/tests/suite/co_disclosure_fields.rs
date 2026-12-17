@@ -7,7 +7,7 @@
 //! reads a capability's field or a secret. Any other read refuses the
 //! commit, whatever the rows hold.
 
-use worth_authz::{AbilityId, FieldPolicy, RebacPolicy};
+use worth_authz::{Ability, AbilityId, FieldPolicy, RebacPolicy, Rights};
 use worth_id::{EntityId, SchemaAspectId};
 use worth_relational::{
     AspectDecl, DerivedDecl, DerivedOutput, DerivedReads, Error, Schema, Unproduced, MAIN,
@@ -25,8 +25,11 @@ const OUTPUT: SchemaAspectId = SchemaAspectId::new(80);
 const CELL_INPUTS: u32 = 81;
 const SHEET_INPUTS: u32 = 85;
 
+/// What the capability field of each cell and sheet needs.
+const AUDIT: AbilityId = AbilityId::named("cells", "audit");
+
 fn policies() -> [FieldPolicy; 4] {
-    let capability = AbilityId::new(1).expect("a custom ability");
+    let capability = AUDIT;
     [
         FieldPolicy::Open,
         FieldPolicy::Sensitive,
@@ -81,7 +84,9 @@ fn admitted(output: &'static [FieldPolicy], source: Source, input: u32) -> bool 
             .aspect(AspectDecl::fields(on_sheet, CELLS.owner, &[policy]));
     }
     let schema = (CELLS.declare(schema))
-        .policy(CELLS.inherited(RebacPolicy::new()))
+        .policy(CELLS.inherited(
+            RebacPolicy::new().with_abilities(Rights::NONE.with(Ability::Custom(AUDIT))),
+        ))
         .derived(DerivedDecl::tracked(OUTPUT, move |reads, cell| {
             read(reads, cell, source, input)?;
             Ok(DerivedOutput::Inline(vec![Value::Int(0); output.len()]))

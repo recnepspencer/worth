@@ -1,7 +1,7 @@
 //! Grant rows: where a grant on each kind of target is keyed among the
 //! home's rows, and every field of it as its row stores it.
 
-use worth_authz::{Ability, AbilityId, Grant, GrantEffect, GrantTarget, PurposeId, Rights};
+use worth_authz::{Grant, GrantEffect, GrantTarget, PurposeId};
 use worth_id::{BranchId, Domain, EntityId, SchemaAspectId, ScopeKey, SystemTable, TableId};
 
 use crate::rows::{
@@ -103,65 +103,14 @@ pub(super) fn grants_range(target: GrantTarget) -> std::ops::RangeInclusive<RowK
     grant_key(target, NO_ITEM).items_range()
 }
 
-/// A grant's rights as its built-in and custom bit masks.
-pub fn rights_masks(rights: Rights) -> (u64, u64) {
-    rights
-        .iter()
-        .fold((0, 0), |(builtin, custom), ability| match ability {
-            Ability::Custom(id) => (builtin, custom | 1 << id.get()),
-            builtin_ability @ (Ability::Read
-            | Ability::ReadSensitive
-            | Ability::Reveal
-            | Ability::Write
-            | Ability::Merge
-            | Ability::Approve
-            | Ability::Enter
-            | Ability::Commit
-            | Ability::Fork
-            | Ability::Protect
-            | Ability::BreakGlass
-            | Ability::Delete) => {
-                let bit = Ability::ALL
-                    .iter()
-                    .position(|a| *a == builtin_ability)
-                    .unwrap_or(0);
-                (builtin | 1 << bit, custom)
-            }
-        })
-}
-
-/// Decode every set bit or reject the whole mask. Dropping even one
-/// unknown right can turn a persisted deny into permission.
-pub fn rights_of(mut builtin: u64, mut custom: u64) -> Result<Rights, Error> {
-    let mut rights = Rights::NONE;
-    for ability in Ability::ALL {
-        if builtin & 1 != 0 {
-            rights = rights.with(ability);
-        }
-        builtin >>= 1;
-    }
-    if builtin != 0 {
-        return Err(Error::Corrupt("unknown built-in ability"));
-    }
-    while custom != 0 {
-        let id = AbilityId::new(custom.trailing_zeros())
-            .ok_or(Error::Corrupt("unknown custom ability"))?;
-        rights = rights.with(Ability::Custom(id));
-        custom &= custom - 1;
-    }
-    Ok(rights)
-}
-
 /// A grant as its row.
 pub fn grant_cell(grant: &Grant) -> StoredCell {
-    let (builtin, custom) = rights_masks(grant.rights());
     GrantRow {
         id: grant.id(),
         subject: grant.subject(),
-        builtin,
+        rights: grant.rights(),
         allow: grant.effect() == GrantEffect::Allow,
         expires_at: grant.expires_at(),
-        custom,
         valid_from: grant.valid_from(),
         parent: grant.parent_grant(),
         delegable: grant.is_delegable(),
@@ -203,10 +152,9 @@ pub(crate) fn decode_grant(target: GrantTarget, fields: &StoredCell) -> Result<G
     let GrantRow {
         id,
         subject,
-        builtin,
+        rights,
         allow,
         expires_at,
-        custom,
         valid_from,
         parent,
         delegable,
@@ -214,7 +162,6 @@ pub(crate) fn decode_grant(target: GrantTarget, fields: &StoredCell) -> Result<G
         ceiling,
         emergency,
     } = GrantRow::decode(fields)?;
-    let rights = rights_of(builtin, custom)?;
     let mut grant = if allow {
         Grant::allow(id, subject, rights, target)
     } else {
@@ -246,6 +193,5 @@ pub(crate) fn decode_grant(target: GrantTarget, fields: &StoredCell) -> Result<G
 
 /// Whether a grant row is a readable allow; any other row may deny.
 pub(super) fn readable_allow(fields: &StoredCell) -> bool {
-    GrantRow::decode(fields)
-        .is_ok_and(|row| row.allow && rights_of(row.builtin, row.custom).is_ok())
+    GrantRow::decode(fields).is_ok_and(|row| row.allow)
 }
