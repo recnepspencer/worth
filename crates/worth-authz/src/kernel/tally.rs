@@ -13,7 +13,7 @@ use vstd::prelude::*;
 
 #[cfg(verus_keep_ghost)]
 use super::rights::{joins, lemma_join_none, lemma_zero_none, none};
-use super::rights::{rights_union, Rights};
+use super::rights::{mask_union, Mask};
 
 verus_items! {
     /// What the applicable grants over some targets allow and deny, and what
@@ -21,9 +21,9 @@ verus_items! {
     #[derive(Clone, Copy, Default, Eq, PartialEq)]
     #[cfg_attr(not(verus_keep_ghost), derive(Debug))]
     pub(crate) struct Tally {
-        pub(crate) allow: Rights,
-        pub(crate) deny: Rights,
-        pub(crate) conflict: Rights,
+        pub(crate) allow: Mask,
+        pub(crate) deny: Mask,
+        pub(crate) conflict: Mask,
     }
 }
 
@@ -51,9 +51,9 @@ verus_fn! {
     }
     body {
         let folded = Tally {
-            allow: rights_union(a.allow, b.allow),
-            deny: rights_union(a.deny, b.deny),
-            conflict: rights_union(a.conflict, b.conflict),
+            allow: mask_union(a.allow, b.allow),
+            deny: mask_union(a.deny, b.deny),
+            conflict: mask_union(a.conflict, b.conflict),
         };
         verified! {
             lemma_join_none(folded.deny, a.deny, b.deny);
@@ -79,7 +79,7 @@ verus_fn! {
     }
     body {
         let share = Tally {
-            allow: Rights { builtin: 0, custom: 0 },
+            allow: Mask { builtin: 0, d0: 0, d1: 0, d2: 0, d3: 0 },
             deny: branch.deny,
             conflict: branch.conflict,
         };

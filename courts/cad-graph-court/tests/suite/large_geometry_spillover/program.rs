@@ -123,9 +123,8 @@ pub struct Edit {}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthAbilities)]
 #[worth(abilities = "cad.operations")]
-#[repr(u8)]
 pub enum Operations {
-    Replicate = 1,
+    Replicate,
 }
 
 worth_program! {

@@ -15,9 +15,8 @@ use worth_store::{
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthAbilities)]
 #[worth(abilities = "reset.operations")]
-#[repr(u8)]
 pub enum Operations {
-    Replicate = 1,
+    Replicate,
 }
 
 #[derive(WorthSchema)]

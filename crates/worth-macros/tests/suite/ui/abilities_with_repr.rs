@@ -2,8 +2,8 @@
 #[worth(abilities = "acme.abilities")]
 #[repr(u8)]
 pub enum Acme {
-    Publish = 0,
-    Archive = 64,
+    Publish,
+    Archive,
 }
 
 fn main() {}

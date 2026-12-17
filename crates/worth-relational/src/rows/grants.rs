@@ -4,6 +4,7 @@
 //! shadows a revoked basis grant, including after a change of subject.
 
 use std::collections::BTreeSet;
+use worth_authz::{Ability, Rights};
 use worth_id::{BranchId, EntityId, SchemaAspectId, Stamp, SystemTable};
 
 use super::{
@@ -14,10 +15,17 @@ use crate::pages::{put_tree, take_tree, Incoming, Outgoing, Pages, TreeWire};
 use crate::Error;
 
 mod votes;
-type Masks = (u64, u64);
-type Cut = (Stamp, Masks);
+/// From this stamp on, inherited allows keep at most these rights.
+type Cut = (Stamp, Rights);
+/// A cut as a checkpoint stores it: its stamp, built-in mask and the
+/// ascending digests of the domain abilities it keeps.
+type CutWire = (Stamp, (u64, Vec<u64>));
 type Wire = TreeWire<(u64, Option<Stamp>)>;
-pub type GrantWire = (((u64, u64), (Stamp, Vec<Cut>)), (Wire, Wire));
+pub type GrantWire = (((u64, u64), (Stamp, Vec<CutWire>)), (Wire, Wire));
+/// The longest chain of cuts: each keeps strictly more than the one
+/// before, so a chain holds at most one cut per ability and one keeping
+/// nothing.
+const MAX_CUTS: usize = Ability::ALL.len() + Rights::DOMAIN_CAPACITY + 1;
 pub(super) type Partitions = BranchCatalog<Grants>;
 
 #[derive(Clone)]
@@ -44,18 +52,33 @@ fn by_subject(subject: EntityId) -> RowKey {
 }
 
 impl Grants {
-    // Only the newest exclusion of each bit matters. The disjoint masks
-    // thus have at most 128 entries, independent of the fork depth.
-    fn narrow(&mut self, (builtin, custom): Masks, at: Stamp) {
+    // An inherited allow keeps what every later cut keeps, so each older
+    // cut is narrowed to the newest and dropped once it keeps no less than
+    // the cut after it. The cuts thus keep strictly more as they get
+    // newer: at most MAX_CUTS of them, independent of the fork depth.
+    fn narrow(&mut self, kept: Option<&Rights>, at: Stamp) {
         self.fork = at;
-        for (_, (b, c)) in &mut self.cuts {
-            *b &= builtin;
-            *c &= custom;
+        let Some(&kept) = kept else {
+            return;
+        };
+        let mut chain: Vec<Cut> = Vec::with_capacity(self.cuts.len() + 1);
+        chain.push((at, kept));
+        for &(older, rights) in self.cuts.iter().rev() {
+            let rights = rights.intersect(kept);
+            if chain.last().is_none_or(|(_, newer)| *newer != rights) {
+                chain.push((older, rights));
+            }
         }
-        self.cuts.retain(|(_, mask)| *mask != (0, 0));
-        if (!builtin, !custom) != (0, 0) {
-            self.cuts.push((at, (!builtin, !custom)));
-        }
+        chain.reverse();
+        self.cuts = chain;
+    }
+
+    /// The oldest cut after `stamp`: the least an allow from then keeps.
+    fn ceiling_after(&self, stamp: Stamp) -> Option<&Rights> {
+        self.cuts
+            .iter()
+            .find(|(at, _)| stamp < *at)
+            .map(|(_, kept)| kept)
     }
 
     fn effective(&self, row: Atom) -> Result<Option<Atom>, Error> {
@@ -69,15 +92,12 @@ impl Grants {
         if grant.emergency.is_some() {
             return Ok(None);
         }
-        if grant.allow {
-            for &(at, (b, c)) in &self.cuts {
-                if row.stamp() < at {
-                    grant.builtin &= !b;
-                    grant.custom &= !c;
-                }
-            }
+        if grant.allow
+            && let Some(kept) = self.ceiling_after(row.stamp())
+        {
+            grant.rights = grant.rights.intersect(*kept);
         }
-        if grant.builtin == 0 && grant.custom == 0 {
+        if grant.rights.is_empty() {
             return Ok(None);
         }
         Ok(Some(Atom::new(row.stamp(), grant.cell())))
@@ -189,7 +209,7 @@ impl RowSpace {
         &mut self,
         from: BranchId,
         to: BranchId,
-        ceiling: Masks,
+        ceiling: Option<&Rights>,
         at: Stamp,
     ) -> Result<(), Error> {
         let mut grants = self.2.get(&from).ok_or(Error::UnknownBranch(from))?.clone();
@@ -276,7 +296,7 @@ impl RowSpace {
             .iter()
             .map(|(id, g)| {
                 Ok((
-                    ((id.get(), g.source.get()), (g.fork, g.cuts.clone())),
+                    ((id.get(), g.source.get()), (g.fork, cut_wires(&g.cuts))),
                     (
                         put_tree(g.basis.tree(), out)?,
                         put_tree(g.local.tree(), out)?,
@@ -292,23 +312,10 @@ impl RowSpace {
         input: &mut Incoming<'_>,
     ) -> Result<(), Error> {
         for (((id, source), (fork, cuts)), (basis, local)) in wires {
-            if source != 0 || (id == source) != (fork == Stamp::ZERO) || cuts.len() > 128 {
+            if source != 0 || (id == source) != (fork == Stamp::ZERO) || cuts.len() > MAX_CUTS {
                 return Err(Error::Corrupt("grant basis"));
             }
-            let mut previous = Stamp::ZERO;
-            let mut excluded = (0u64, 0u64);
-            for &(at, (b, c)) in &cuts {
-                if at <= previous
-                    || at > fork
-                    || (b, c) == (0, 0)
-                    || (excluded.0 & b, excluded.1 & c) != (0, 0)
-                {
-                    return Err(Error::Corrupt("invalid grant ceiling"));
-                }
-                previous = at;
-                excluded.0 |= b;
-                excluded.1 |= c;
-            }
+            let cuts = take_cuts(cuts, fork)?;
             let grants = Grants {
                 source: BranchId::new(source),
                 fork,
@@ -325,6 +332,28 @@ impl RowSpace {
     }
 }
 
+fn cut_wires(cuts: &[Cut]) -> Vec<CutWire> {
+    cuts.iter().map(|(at, kept)| (*at, kept.stored())).collect()
+}
+
+/// The cuts a checkpoint stores, refused unless their stamps ascend to at
+/// most the fork and each keeps strictly more than the one before.
+fn take_cuts(wires: Vec<CutWire>, fork: Stamp) -> Result<Vec<Cut>, Error> {
+    let mut cuts: Vec<Cut> = Vec::with_capacity(wires.len());
+    for (at, (builtin, domain)) in wires {
+        let kept =
+            Rights::from_stored(builtin, domain).ok_or(Error::Corrupt("invalid grant ceiling"))?;
+        let follows = cuts
+            .last()
+            .is_none_or(|(before, older)| *before < at && kept.covers(*older) && kept != *older);
+        if !follows || at > fork || at == Stamp::ZERO {
+            return Err(Error::Corrupt("invalid grant ceiling"));
+        }
+        cuts.push((at, kept));
+    }
+    Ok(cuts)
+}
+
 fn inspect_entry(
     key: &RowKey,
     row: &super::RowVersion,
@@ -334,7 +363,7 @@ fn inspect_entry(
     let super::RowVersion::Cell { cell, .. } = row else {
         return Err(Error::Corrupt("bundled grant"));
     };
-    if cell.is_empty() && local && key.scope() == super::Scope::Home {
+    if cell.is_empty() && local {
         // Vote index marker or a local tombstone.
         return Ok(());
     }

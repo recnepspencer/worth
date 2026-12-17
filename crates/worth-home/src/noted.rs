@@ -175,7 +175,7 @@ impl Home {
                 durability: plan.durability,
                 gesture_of: None,
                 pinned,
-                ceiling: ceiling.masks(),
+                ceiling,
                 home,
             };
             Ok((delta, branch))

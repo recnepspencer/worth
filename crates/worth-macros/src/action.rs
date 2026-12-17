@@ -4,7 +4,7 @@ use proc_macro2::TokenStream;
 use quote::quote;
 use syn::{DeriveInput, Error, Result};
 
-use crate::ability_expr::{ability, domain_slot};
+use crate::ability_expr::{ability, domain_id};
 use crate::attr::{Attrs, Value};
 use crate::fields::{emit_row, named_fields};
 
@@ -50,7 +50,7 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
         let quorum = entry.path()?;
         posture.extend(quote!(.quorum(#quorum)));
         if let Some(entry) = attrs.take("bypassable_by")? {
-            let bypass = domain_slot(entry.path()?)?;
+            let bypass = domain_id(entry.path()?)?;
             posture.extend(quote!(.bypassable_by(#bypass)));
         }
     }

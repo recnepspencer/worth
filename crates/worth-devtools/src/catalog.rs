@@ -292,7 +292,7 @@ fn rules_of(program: &ProgramDecl) -> NamedRules {
         .collect();
     let mut policies: Vec<NamedEntry> = (program.parts().abilities.iter())
         .map(|set| {
-            let abilities = set.abilities().iter().map(|(_, name)| *name);
+            let abilities = set.names().iter().copied();
             named(
                 set.namespace(),
                 "abilities",

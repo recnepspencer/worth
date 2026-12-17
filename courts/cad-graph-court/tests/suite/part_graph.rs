@@ -48,10 +48,7 @@ pub(super) const LINK: u32 = 60;
 /// Part -> its author, who may not write it.
 pub(super) const AUTHORED: u32 = 61;
 /// The ability a program transition needs.
-pub(super) const TRANSITION: Ability = match AbilityId::new(1) {
-    Some(id) => Ability::Custom(id),
-    None => Ability::Read,
-};
+pub(super) const TRANSITION: Ability = Ability::Custom(AbilityId::named("cad.parts", "transition"));
 /// The scope `cad_graph_court::reader` sees.
 pub(super) const SEEN: ScopeKey = cad_graph_court::SCOPE;
 /// A scope only `ADMIN` sees.
@@ -82,33 +79,36 @@ pub(super) type Show =
 pub(super) fn schema(calls: &Calls, show: Show) -> Schema {
     let open = [FieldPolicy::Open];
     let calls = calls.clone();
-    let schema =
-        Schema::builder()
-            .table(PART)
-            .table(LABEL)
-            .table(PERSON)
-            .table(ASSEMBLY)
-            .aspect(AspectDecl::fields(SHAPE, PART, &open))
-            .aspect(AspectDecl::fields(BOX, PART, &[FieldPolicy::Open; 6]))
-            .aspect(AspectDecl::fields(ROOT, LABEL, &open))
-            .aspect(AspectDecl::fields(SHOWN, LABEL, &open))
-            .relation(RelationDecl::new(LINK, PART, PART).laws(&[
-                GraphLaw::NoSelfEdge,
-                GraphLaw::OnDelete(DeleteRule::Detach),
-                GraphLaw::CrossContext,
-            ]))
-            .relation(
-                RelationDecl::new(AUTHORED, PART, PERSON)
-                    .laws(&[GraphLaw::NoSelfEdge, GraphLaw::OnDelete(DeleteRule::Detach)]),
-            )
-            .policy(LABELS_IN.inherited(
+    let schema = Schema::builder()
+        .table(PART)
+        .table(LABEL)
+        .table(PERSON)
+        .table(ASSEMBLY)
+        .aspect(AspectDecl::fields(SHAPE, PART, &open))
+        .aspect(AspectDecl::fields(BOX, PART, &[FieldPolicy::Open; 6]))
+        .aspect(AspectDecl::fields(ROOT, LABEL, &open))
+        .aspect(AspectDecl::fields(SHOWN, LABEL, &open))
+        .relation(RelationDecl::new(LINK, PART, PART).laws(&[
+            GraphLaw::NoSelfEdge,
+            GraphLaw::OnDelete(DeleteRule::Detach),
+            GraphLaw::CrossContext,
+        ]))
+        .relation(
+            RelationDecl::new(AUTHORED, PART, PERSON)
+                .laws(&[GraphLaw::NoSelfEdge, GraphLaw::OnDelete(DeleteRule::Detach)]),
+        )
+        .policy(
+            LABELS_IN.inherited(
                 PARTS_IN.inherited(
-                    RebacPolicy::new().deny_on_relation(
-                        RelationKind::new(AUTHORED),
-                        Rights::of(&[Ability::Write]),
-                    ),
+                    RebacPolicy::new()
+                        .with_abilities(Rights::NONE.with(TRANSITION))
+                        .deny_on_relation(
+                            RelationKind::new(AUTHORED),
+                            Rights::of(&[Ability::Write]),
+                        ),
                 ),
-            ));
+            ),
+        );
     LABELS_IN
         .declare(PARTS_IN.declare(schema))
         .program_transitions(TRANSITION)

@@ -1,39 +1,56 @@
-//! What a principal may do, one ability at a time or as a set.
+//! What a principal may do, one ability at a time, and the canonical
+//! identity of a consumer-defined one.
 
 use std::fmt;
 
-use crate::kernel::{rights_none, rights_union, READ_BIT, READ_SENSITIVE_BIT, REVEAL_BIT};
-pub use crate::kernel::{AbilityId, Rights};
+use super::Rights;
+pub use crate::kernel::AbilityId;
+use crate::kernel::{READ_BIT, READ_SENSITIVE_BIT, REVEAL_BIT};
+
+/// The domain separator of every [`AbilityId`] digest.
+const ABILITY_DOMAIN: &[u8] = b"worth.ability.v1\0";
+const FNV_OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
+const FNV_PRIME: u64 = 0x0000_0100_0000_01b3;
 
 impl AbilityId {
-    /// Distinct domain abilities one application may define. Each is one bit
-    /// of a [`Rights`] set, so every set check stays a mask test.
-    pub const CAPACITY: u32 = u64::BITS;
-
-    /// The domain ability in `slot`, or `None` when `slot` is not below
-    /// [`CAPACITY`](Self::CAPACITY).
-    pub const fn new(slot: u32) -> Option<Self> {
-        if slot < Self::CAPACITY {
-            Some(Self(slot))
-        } else {
-            None
-        }
+    /// The canonical identity of the domain ability `name` declared in
+    /// `namespace`: a 64-bit FNV-1a digest of
+    /// `"worth.ability.v1\0" || namespace || "\0" || name`. It depends on
+    /// nothing but the two strings, so it is the same in every build, home,
+    /// fork and backup, and declaring, reordering or removing other
+    /// abilities never changes it. Program assembly refuses two declared
+    /// abilities whose digests meet.
+    pub const fn named(namespace: &str, name: &str) -> Self {
+        let hash = fold(FNV_OFFSET, ABILITY_DOMAIN);
+        let hash = fold(hash, namespace.as_bytes());
+        let hash = fold(hash, b"\0");
+        Self(fold(hash, name.as_bytes()))
     }
 
-    /// The domain ability in `SLOT`, refused at compile time when `SLOT` is
-    /// not below [`CAPACITY`](Self::CAPACITY).
-    pub const fn slot<const SLOT: u32>() -> Self {
-        const { assert!(SLOT < Self::CAPACITY, "a domain ability slot is below 64") };
-        Self(SLOT)
+    /// The identity a stored or transmitted digest names.
+    pub const fn from_digest(digest: u64) -> Self {
+        Self(digest)
     }
 
-    pub const fn get(self) -> u32 {
+    /// The digest grants, the wire and backups store.
+    pub const fn get(self) -> u64 {
         self.0
     }
+}
 
-    const fn bit(self) -> u64 {
-        1 << self.0
+impl fmt::Display for AbilityId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "ability#{:016x}", self.0)
     }
+}
+
+const fn fold(mut hash: u64, mut bytes: &[u8]) -> u64 {
+    while let [byte, rest @ ..] = bytes {
+        hash ^= u64::from_le_bytes([*byte, 0, 0, 0, 0, 0, 0, 0]);
+        hash = hash.wrapping_mul(FNV_PRIME);
+        bytes = rest;
+    }
+    hash
 }
 
 /// One thing a principal may do to a row or a branch.
@@ -81,8 +98,9 @@ pub enum Ability {
     /// and `main` is never deleted: held on `main`, it reaches only the
     /// forks that copy it.
     Delete,
-    /// A domain ability the application defines. It is granted, denied,
-    /// inherited and fenced exactly like a built-in data ability.
+    /// A domain ability the application defines, by canonical identity. It
+    /// is granted, denied, inherited and fenced exactly like a built-in
+    /// data ability, and held only under a policy that declares it.
     Custom(AbilityId),
 }
 
@@ -109,23 +127,22 @@ impl Ability {
         Rights::BRANCH_LIFECYCLE.contains(self)
     }
 
-    /// The built-in mask bit and the domain mask bit of this ability; one of
-    /// them is zero.
-    const fn bits(self) -> (u16, u64) {
+    /// The built-in mask bit of this ability, or its domain identity.
+    pub(crate) const fn bit(self) -> Result<u16, AbilityId> {
         match self {
-            Self::Read => (1 << READ_BIT, 0),
-            Self::ReadSensitive => (1 << READ_SENSITIVE_BIT, 0),
-            Self::Reveal => (1 << REVEAL_BIT, 0),
-            Self::Write => (1 << 3, 0),
-            Self::Merge => (1 << 4, 0),
-            Self::Approve => (1 << 5, 0),
-            Self::Enter => (1 << 6, 0),
-            Self::Commit => (1 << 7, 0),
-            Self::Fork => (1 << 8, 0),
-            Self::Protect => (1 << 9, 0),
-            Self::BreakGlass => (1 << 10, 0),
-            Self::Delete => (1 << 11, 0),
-            Self::Custom(id) => (0, id.bit()),
+            Self::Read => Ok(1 << READ_BIT),
+            Self::ReadSensitive => Ok(1 << READ_SENSITIVE_BIT),
+            Self::Reveal => Ok(1 << REVEAL_BIT),
+            Self::Write => Ok(1 << 3),
+            Self::Merge => Ok(1 << 4),
+            Self::Approve => Ok(1 << 5),
+            Self::Enter => Ok(1 << 6),
+            Self::Commit => Ok(1 << 7),
+            Self::Fork => Ok(1 << 8),
+            Self::Protect => Ok(1 << 9),
+            Self::BreakGlass => Ok(1 << 10),
+            Self::Delete => Ok(1 << 11),
+            Self::Custom(id) => Err(id),
         }
     }
 }
@@ -145,101 +162,8 @@ impl fmt::Display for Ability {
             Self::Protect => "protect",
             Self::BreakGlass => "break-glass",
             Self::Delete => "delete",
-            Self::Custom(id) => return write!(f, "custom-{}", id.get()),
+            Self::Custom(id) => return id.fmt(f),
         };
         f.write_str(name)
     }
-}
-
-impl Rights {
-    pub const NONE: Self = Self {
-        builtin: 0,
-        custom: 0,
-    };
-
-    /// Every branch lifecycle ability: the only rights an allow on a branch
-    /// opens, and none of them a right on a row.
-    pub const BRANCH_LIFECYCLE: Self = Self::NONE
-        .with(Ability::Enter)
-        .with(Ability::Commit)
-        .with(Ability::Merge)
-        .with(Ability::Approve)
-        .with(Ability::Fork)
-        .with(Ability::Protect)
-        .with(Ability::BreakGlass)
-        .with(Ability::Delete);
-
-    /// The set holding exactly `abilities`.
-    pub fn of(abilities: &[Ability]) -> Self {
-        abilities
-            .iter()
-            .fold(Self::NONE, |rights, ability| rights.with(*ability))
-    }
-
-    #[must_use]
-    pub const fn with(self, ability: Ability) -> Self {
-        let (builtin, custom) = ability.bits();
-        self.union(Self { builtin, custom })
-    }
-
-    pub const fn contains(self, ability: Ability) -> bool {
-        let (builtin, custom) = ability.bits();
-        self.builtin & builtin != 0 || self.custom & custom != 0
-    }
-
-    /// Whether every ability in `other` is in this set.
-    pub const fn covers(self, other: Self) -> bool {
-        self.builtin & other.builtin == other.builtin && self.custom & other.custom == other.custom
-    }
-
-    pub const fn is_empty(self) -> bool {
-        rights_none(self)
-    }
-
-    #[must_use]
-    pub const fn union(self, other: Self) -> Self {
-        rights_union(self, other)
-    }
-
-    #[must_use]
-    pub const fn intersect(self, other: Self) -> Self {
-        Self {
-            builtin: self.builtin & other.builtin,
-            custom: self.custom & other.custom,
-        }
-    }
-
-    /// This set less every ability in `other`.
-    #[must_use]
-    pub const fn without(self, other: Self) -> Self {
-        Self {
-            builtin: self.builtin & !other.builtin,
-            custom: self.custom & !other.custom,
-        }
-    }
-
-    /// The abilities in this set: the built-in ones in [`Ability::ALL`]
-    /// order, then the domain ones by ascending slot.
-    pub fn iter(self) -> impl Iterator<Item = Ability> {
-        let custom = (0..AbilityId::CAPACITY)
-            .filter_map(AbilityId::new)
-            .map(Ability::Custom);
-        Ability::ALL
-            .into_iter()
-            .chain(custom)
-            .filter(move |ability| self.contains(*ability))
-    }
-}
-
-impl fmt::Debug for Rights {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_set().entries(self.iter()).finish()
-    }
-}
-
-/// The rights a read at a selected snapshot may use: those it held at the
-/// snapshot that it still holds at the current head. A revocation at the head
-/// therefore applies to every older pinned read at once.
-pub fn effective_rights(selected: Rights, current_head: Rights) -> Rights {
-    selected.intersect(current_head)
 }

@@ -7,11 +7,14 @@ use std::sync::Arc;
 
 use worth_id::{BranchId, EntityId, ScopeKey};
 
+use super::abilities::AbilityTable;
 use super::inherited::InheritedTallies;
 use super::tally::Tally;
 use super::{Audience, Authorizer, Decision, DenialReason, PartitionAccess};
+
+mod unrestricted;
 use crate::facts::{Ability, Grant, GrantEffect, GrantTarget, Rights, RowRef};
-use crate::kernel::branch_row_share;
+use crate::kernel::{branch_row_share, Mask};
 use crate::Error;
 
 /// An audience bound to its subjects: the principal and every group it
@@ -32,7 +35,7 @@ pub struct Access<'a> {
     // A field batch asks about the same row for presence and each aspect,
     // and consecutive rows often share a scope. Both answers are fixed
     // only within this access, including its audience, instant and facts.
-    last_row: Cell<Option<(RowRef, Rights)>>,
+    last_row: Cell<Option<(RowRef, Mask)>>,
     // Keep the common one-scope case allocation-free. Interleaved scopes
     // spill into the map once, and grow only with distinct scopes read.
     first_partition: Cell<Option<(ScopeKey, Tally)>>,
@@ -97,13 +100,17 @@ impl<'a> Access<'a> {
     /// This visits every inherited entity; [`decide`](Self::decide) can stop
     /// sooner when only some rights matter.
     pub fn rights_on_row(&self, row: RowRef) -> Result<Rights, Error> {
+        Ok(self.table().decode(self.mask_on_row(row)?))
+    }
+
+    fn mask_on_row(&self, row: RowRef) -> Result<Mask, Error> {
         if !self.standing.active {
-            return Ok(Rights::NONE);
+            return Ok(Mask::default());
         }
-        if let Some((last, rights)) = self.last_row.get()
+        if let Some((last, mask)) = self.last_row.get()
             && last == row
         {
-            return Ok(rights);
+            return Ok(mask);
         }
         // Branch entry and governance-only decisions must never probe
         // relation data, even to select a row traversal optimization.
@@ -120,9 +127,14 @@ impl<'a> Access<'a> {
         } else {
             self.row_tally(row)?
         };
-        let rights = tally.effective();
-        self.last_row.set(Some((row, rights)));
-        Ok(rights)
+        let mask = tally.effective();
+        self.last_row.set(Some((row, mask)));
+        Ok(mask)
+    }
+
+    /// The deciding policy's ability table.
+    fn table(&self) -> &'a AbilityTable {
+        self.authorizer.policy().table()
     }
 
     /// The rights grants on `branch` itself give the audience: what it may
@@ -131,7 +143,8 @@ impl<'a> Access<'a> {
         if !self.standing.active {
             return Rights::NONE;
         }
-        self.tally(&[GrantTarget::Branch(branch)]).effective()
+        let mask = self.tally(&[GrantTarget::Branch(branch)]).effective();
+        self.table().decode(mask)
     }
 
     /// Whether the audience holds every right in `needed` on `row`, and why
@@ -144,6 +157,7 @@ impl<'a> Access<'a> {
     /// grant near the row decides without expanding the rest of the
     /// hierarchy. Otherwise every inherited entity is visited.
     pub fn decide(&self, row: RowRef, needed: Rights) -> Result<Decision, Error> {
+        let needed = self.table().need(&needed);
         if !self.standing.active {
             return Ok(Decision::Denied(DenialReason::PrincipalInactive));
         }
@@ -171,7 +185,8 @@ impl<'a> Access<'a> {
             return Decision::Denied(DenialReason::PrincipalInactive);
         }
         let target = GrantTarget::Branch(branch);
-        let needed = Rights::NONE.with(ability);
+        let table = self.table();
+        let needed = table.need(&Rights::NONE.with(ability));
         for effect in [GrantEffect::Deny, GrantEffect::Allow] {
             let found = self.authorizer.facts().branch_vote(
                 branch,
@@ -180,12 +195,15 @@ impl<'a> Access<'a> {
                 effect,
                 self.audience.at(),
                 &mut |grant| {
-                    grant.effect() == effect && self.live_rights(target, grant).contains(ability)
+                    grant.effect() == effect && table.holds(self.live_mask(target, grant), ability)
                 },
             );
             match found {
                 None => return self.tally(&[target]).decide(needed),
-                Some(true) => return Tally::default().with_rights(effect, needed).decide(needed),
+                Some(true) => {
+                    let voted = Tally::default().with_rights(effect, needed.mask);
+                    return voted.decide(needed);
+                }
                 Some(false) => {}
             }
         }
@@ -199,8 +217,8 @@ impl<'a> Access<'a> {
         if !self.standing.active {
             return Decision::Denied(DenialReason::PrincipalInactive);
         }
-        self.partition_tally(scope)
-            .decide(Rights::NONE.with(ability))
+        let needed = self.table().need(&Rights::NONE.with(ability));
+        self.partition_tally(scope).decide(needed)
     }
 
     /// How the rows of `scope` look to the audience when each needs `needs`.
@@ -209,13 +227,14 @@ impl<'a> Access<'a> {
             return PartitionAccess::Hidden;
         }
         let tally = self.partition_tally(scope);
-        let policy = self.authorizer.policy();
-        let withholdable = policy.conflictable().union(policy.path_deniable());
-        if !tally.deny.intersect(needs).is_empty() {
-            // A partition-wide deny reaches every row of the partition.
+        let needs = self.table().need(&needs);
+        let withholdable = self.authorizer.policy().withholdable();
+        if needs.undeclared || !tally.deny.intersect(needs.mask).is_empty() {
+            // A partition-wide deny reaches every row of the partition, and
+            // no row holds an undeclared ability.
             PartitionAccess::Hidden
-        } else if tally.allow.covers(needs)
-            && withholdable.intersect(needs).is_empty()
+        } else if tally.allow.covers(needs.mask)
+            && withholdable.intersect(needs.mask).is_empty()
             && !self.authorizer.facts().scope_has_row_denies(scope)
         {
             // No row deny, conflict rule or path rule can withhold a needed
@@ -224,56 +243,6 @@ impl<'a> Access<'a> {
         } else {
             PartitionAccess::PerRow
         }
-    }
-
-    /// Certify coverage without consulting any entity, placement or edge.
-    /// A branch allow never supplies row rights. Conversely, any live read
-    /// deny can withhold a row, even if its target has never been placed.
-    pub fn has_unrestricted_read_disclosure(&self, home_records: bool, sensitive: bool) -> bool {
-        let read = Rights::of(&[Ability::Read, Ability::ReadSensitive]);
-        let policy = self.authorizer.policy();
-        let withholdable = policy.conflictable().union(policy.path_deniable());
-        if !self.is_active() || !withholdable.intersect(read).is_empty() {
-            return false;
-        }
-        let branch = self.tally(&[GrantTarget::Branch(self.audience.branch())]);
-        let required = Rights::of(&[Ability::Enter, Ability::ReadSensitive]);
-        if !branch.deny.intersect(read).is_empty()
-            || !branch.effective().covers(required)
-            || (home_records && !branch.effective().contains(Ability::Read))
-        {
-            return false;
-        }
-        let (mut scopes, mut grants) = (Vec::new(), Vec::new());
-        if !self
-            .authorizer
-            .facts()
-            .disclosure_grants(&mut scopes, &mut grants)
-        {
-            return false;
-        }
-        let needed = if sensitive {
-            read
-        } else {
-            Rights::NONE.with(Ability::Read)
-        };
-        // Walk the ordered grants and declarations together. One tally
-        // per target, with the same live rights as a concrete row read.
-        let mut scopes = scopes.into_iter();
-        for group in grants.chunk_by(|a, b| a.target() == b.target()) {
-            let Some(first) = group.first() else { continue };
-            let target = first.target();
-            let tally = self.fold_grants(target, group);
-            if !tally.deny.intersect(read).is_empty() {
-                return false;
-            }
-            if let GrantTarget::Scope(scope) = target
-                && (scopes.next() != Some(scope) || !tally.allow.covers(needed))
-            {
-                return false;
-            }
-        }
-        scopes.next().is_none()
     }
 
     /// Every live grant reaching `row`: its entity and everything the entity
@@ -321,16 +290,17 @@ impl<'a> Access<'a> {
     /// The rights the policy's conflict-of-interest rules withhold on
     /// `entity`: those of every rule whose relation leads from it straight
     /// to one of the subjects.
-    pub(super) fn conflicts_on(&self, entity: EntityId) -> Rights {
+    pub(super) fn conflicts_on(&self, entity: EntityId) -> Mask {
         let mut related = Vec::new();
-        let mut withheld = Rights::NONE;
-        for &(relation, rights) in self.authorizer.policy().conflict_rules() {
+        let mut withheld = Mask::default();
+        for (relation, rights) in self.authorizer.policy().conflict_rules() {
+            let relation = *relation;
             related.clear();
             self.authorizer
                 .facts()
                 .related(entity, relation, &mut related);
             if related.iter().any(|target| self.subjects.contains(target)) {
-                withheld = withheld.union(rights);
+                withheld = withheld.union(self.table().mask(rights));
             }
         }
         withheld
@@ -356,11 +326,14 @@ impl<'a> Access<'a> {
 
     fn fold_grants(&self, target: GrantTarget, grants: &[Grant]) -> Tally {
         grants.iter().fold(Tally::default(), |tally, grant| {
-            tally.with_rights(grant.effect(), self.live_rights(target, grant))
+            tally.with_rights(grant.effect(), self.live_mask(target, grant))
         })
     }
 
-    fn live_rights(&self, target: GrantTarget, grant: &Grant) -> Rights {
+    /// The mask of what `grant` holds on `target` for the audience right
+    /// now: nothing unless it is live, open to the audience's purpose and
+    /// branch, held by a subject, and its delegation chain stands.
+    fn live_mask(&self, target: GrantTarget, grant: &Grant) -> Mask {
         let at = self.audience.at();
         if grant.target() != target
             || !grant.is_live_at(at)
@@ -369,11 +342,13 @@ impl<'a> Access<'a> {
             || !self.subjects.contains(&grant.subject())
             || matches!(target,GrantTarget::Branch(branch) if !grant.applies_on(branch))
         {
-            return Rights::NONE;
+            return Mask::default();
         }
-        self.authorizer
-            .delegated_rights(grant, at)
-            .unwrap_or(Rights::NONE)
+        if grant.parent_grant().is_none() {
+            return self.table().mask(grant.rights_ref());
+        }
+        (self.authorizer.delegated_rights(grant, at))
+            .map_or(Mask::default(), |rights| self.table().mask(&rights))
     }
 }
 

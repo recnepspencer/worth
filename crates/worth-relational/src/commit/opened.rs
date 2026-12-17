@@ -5,6 +5,7 @@ use worth_id::BranchId;
 
 use super::root::DbRoot;
 use super::splice::{Staged, Step};
+use crate::constraints::ForkGrantCeiling;
 use crate::git::{BranchRef, DurabilityPolicy, Execution, Sharing};
 use crate::Error;
 
@@ -15,7 +16,7 @@ pub(super) struct Opened {
     pub durability: DurabilityPolicy,
     pub gesture_of: Option<BranchId>,
     pub pinned: bool,
-    pub ceiling: (u64, u64),
+    pub ceiling: ForkGrantCeiling,
 }
 
 impl Opened {

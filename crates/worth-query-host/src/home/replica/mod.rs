@@ -84,13 +84,12 @@ impl ReplicaSite {
         ))
     }
     fn bind(&self, home: HomeId, program: &ProgramDecl) -> Result<ReplicaBinding, Error> {
-        let Ability::Custom(slot) = self.ability else {
+        let Ability::Custom(replicate) = self.ability else {
             return Err(Error::ReplicaRole);
         };
         if !program.parts().abilities.iter().any(|set| {
             set.abilities()
-                .iter()
-                .any(|&(id, name)| id == slot && name == "replicate")
+                .any(|(id, name)| id == replicate && name == "replicate")
         }) {
             return Err(Error::ReplicaRole);
         }
@@ -107,7 +106,7 @@ impl ReplicaSite {
                 &self.generation.to_be_bytes(),
                 &self.source,
                 &Self::pin(&self.destination),
-                &slot.get().to_le_bytes(),
+                &replicate.get().to_le_bytes(),
                 self.key.as_ref().as_ref(),
             ],
         );

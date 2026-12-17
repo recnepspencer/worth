@@ -1,0 +1,23 @@
+error[E0080]: evaluation panicked: two ability sets of this program share a namespace; every set has its own namespace
+  --> tests/suite/ui/program_reusing_an_ability_namespace.rs:15:1
+   |
+15 | / worth_program! {
+16 | |     pub struct Acme;
+17 | |     name: "acme.app",
+18 | |     abilities: [Publishing, Payroll],
+19 | |     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+20 | | }
+   | |_^ evaluation of `_` failed inside this call
+   |
+note: inside `AbilitySetDecl::check_program`
+  --> $RUST/core/src/panic.rs
+   |
+   = note: the failure occurred here
+   |
+  ::: src/decl/ability.rs
+   |
+   | /         assert!(
+   | |             !matches!(clash, Some(Clash::Namespace(_))),
+   | |             "two ability sets of this program share a namespace; every set has its own namespace"
+   | |         );
+   | |_________- in this macro invocation

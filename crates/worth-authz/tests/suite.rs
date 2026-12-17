@@ -42,5 +42,6 @@ mod suite {
     mod rebac_decisions;
     mod separation_of_duty;
     mod twin_worlds;
+    mod wide_ability_tables;
     mod world;
 }

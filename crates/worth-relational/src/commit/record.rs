@@ -3,7 +3,7 @@ use worth_id::{u32_to_usize, BranchId, CommitId};
 use worth_value::{ColumnReader, ColumnWriter, Error, TypeFingerprint, Value, WorthBinaryValue};
 
 use super::movement::{bad, get_branch, put_branch, Move};
-use crate::constraints::Genesis;
+use crate::constraints::{ForkGrantCeiling, Genesis};
 use crate::effects::{EffectIntent, EffectPayload};
 use crate::git::{kind_of, kind_tag, Attribution, CommitKind, DurabilityPolicy};
 use crate::rows::LoggedWrite;
@@ -60,7 +60,7 @@ pub enum RootDelta {
         /// The byte was always written false before pins were fixed, so a signed
         /// archive keeps its layout and its older pins replay as plain branches.
         pinned: bool,
-        ceiling: (u64, u64),
+        ceiling: ForkGrantCeiling,
         home: Vec<LoggedWrite>,
     },
     Delete {
@@ -226,7 +226,11 @@ impl WorthBinaryValue for RootDelta {
                 put_branch(out, *from)?;
                 out.write(&(*durability == DurabilityPolicy::PowerLossDurable))?;
                 out.write(pinned)?;
-                out.write(ceiling)?;
+                let (head, domain) = ceiling.stored();
+                out.write(&head)?;
+                for id in domain {
+                    out.write(&id.get())?;
+                }
                 out.write(&gesture_of.map(|parent| parent.get()))?;
                 out.write(home)
             }
@@ -278,7 +282,7 @@ impl WorthBinaryValue for RootDelta {
                     DurabilityPolicy::MemoryOnly
                 },
                 pinned: input.read()?,
-                ceiling: input.read()?,
+                ceiling: get_ceiling(input)?,
                 gesture_of: input.read::<Option<u64>>()?.map(BranchId::new),
                 home: input.read()?,
             },
@@ -302,4 +306,15 @@ impl WorthBinaryValue for RootDelta {
             _ => return Err(bad("root delta")),
         })
     }
+}
+
+/// A fork's grant ceiling: its head, then as many domain digests as the
+/// head counts.
+fn get_ceiling(input: &mut ColumnReader<'_>) -> Result<ForkGrantCeiling, Error> {
+    let head = input.read()?;
+    let count = ForkGrantCeiling::stored_count(head).ok_or_else(|| bad("fork grant ceiling"))?;
+    let domain = (0..count)
+        .map(|_| input.read())
+        .collect::<Result<Vec<u64>, _>>()?;
+    ForkGrantCeiling::from_stored(head, domain).ok_or_else(|| bad("fork grant ceiling"))
 }

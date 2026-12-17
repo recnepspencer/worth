@@ -20,10 +20,9 @@ use super::fixture::{clock, grant, principal, EDITOR, HOME, VIEWER};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthAbilities)]
 #[worth(abilities = "qms.abilities")]
-#[repr(u8)]
 pub enum Role {
-    Qa = 1,
-    Override = 2,
+    Qa,
+    Override,
 }
 
 #[derive(WorthSchema)]

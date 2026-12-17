@@ -1,8 +1,9 @@
-//! A manifest's canonical encoding: rights as builtin and custom bit sets,
-//! targets as the job records encode them, text bounded, and the signed
-//! envelope a publisher hands out.
-use worth_query_decl::{AbilityId, BoundedString, WorthBinaryValue};
-use worth_query_host::{Ability, PurposeId, Rights};
+//! A manifest's canonical encoding: rights as the built-in bit set and the
+//! ascending digests of their domain abilities, targets as the job records
+//! encode them, text bounded, and the signed envelope a publisher hands
+//! out.
+use worth_query_decl::{BoundedString, WorthBinaryValue};
+use worth_query_host::{PurposeId, Rights};
 use worth_sso::HybridVerifyingKey;
 use worth_value::{DecodeBudget, InlineBytes};
 
@@ -17,7 +18,7 @@ use crate::Error;
 #[worth(namespace = "worth.jobs.plugin_grant")]
 struct WireGrant {
     builtin: u16,
-    custom: u64,
+    domain: Vec<u64>,
     target: InlineBytes,
 }
 
@@ -61,34 +62,12 @@ pub(super) fn budget() -> DecodeBudget {
     DecodeBudget::new(MAX_MANIFEST * 2, 8, 1024)
 }
 
-/// `rights` as builtin and custom bit sets.
-fn bits(rights: Rights) -> (u16, u64) {
-    let builtin = Ability::ALL.iter().enumerate();
-    let builtin = builtin.filter(|&(_, &a)| rights.contains(a));
-    let custom = (0..AbilityId::CAPACITY).filter_map(AbilityId::new);
-    let custom = custom.filter(|&id| rights.contains(Ability::Custom(id)));
-    (
-        builtin.fold(0, |b, (i, _)| b | (1 << i)),
-        custom.fold(0, |b, id| b | (1 << id.get())),
-    )
-}
-
-fn rights((builtin, custom): (u16, u64)) -> Rights {
-    let set = |bit: usize| builtin & (1 << bit) != 0;
-    let held = Ability::ALL.iter().enumerate().filter(|(i, _)| set(*i));
-    let held = held.fold(Rights::NONE, |r, (_, &a)| r.with(a));
-    let slots = (0..AbilityId::CAPACITY).filter_map(AbilityId::new);
-    let slots = slots.filter(|id| custom & (1 << id.get()) != 0);
-    slots.fold(held, |r, id| r.with(Ability::Custom(id)))
-}
-
 pub(super) fn wire(spec: &PluginManifestSpec) -> Result<Wire, Error> {
     let grant = |g: &GrantSpec| -> Result<WireGrant, Error> {
-        let (builtin, custom) = bits(g.rights);
         let target = InlineBytes::try_new(encode_target(g.target))?;
         Ok(WireGrant {
-            builtin,
-            custom,
+            builtin: g.rights.builtin_bits(),
+            domain: g.rights.domain().iter().map(|id| id.get()).collect(),
             target,
         })
     };
@@ -132,7 +111,9 @@ pub(super) fn spec(wire: Wire) -> Result<PluginManifestSpec, Error> {
     let key = HybridVerifyingKey::new(wire.ml_dsa_65.as_bytes(), wire.ed25519.as_bytes());
     let grant = |g: WireGrant| -> Result<GrantSpec, Error> {
         Ok(GrantSpec {
-            rights: rights((g.builtin, g.custom)),
+            // A right this build cannot hold whole refuses the manifest.
+            rights: Rights::from_stored(u64::from(g.builtin), g.domain)
+                .ok_or(Error::ManifestRefused)?,
             target: decode_target(g.target.as_bytes()).map_err(refused)?,
         })
     };

@@ -22,9 +22,8 @@ const WIDE: usize = 34 * MIB;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthAbilities)]
 #[worth(abilities = "sheets.operations")]
-#[repr(u8)]
 pub enum Operations {
-    Replicate = 1,
+    Replicate,
 }
 
 #[derive(Debug, PartialEq, WorthBinaryValue)]

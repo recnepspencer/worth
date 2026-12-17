@@ -1,5 +1,7 @@
-//! Consumer-defined domain abilities: granted, denied, inherited, fenced by
-//! the head and demanded by the merge gate exactly like built-in ones.
+//! Consumer-defined domain abilities: named by a canonical identity,
+//! granted, denied, inherited, fenced by the head and demanded by the merge
+//! gate exactly like built-in ones, and held only under a policy that
+//! declares them.
 
 use worth_authz::{
     effective_rights, Ability, AbilityId, Audience, Authorizer, BranchAuthorization, Decision,
@@ -9,25 +11,57 @@ use worth_id::BranchId;
 
 use super::world::{at, principal, row, FactWorld, MAIN, PARENT};
 
-const PUBLISH: AbilityId = match AbilityId::new(0) {
-    Some(id) => id,
-    None => panic!("slot 0 exists"),
-};
+const PUBLISH: AbilityId = AbilityId::named("acme.abilities", "publish");
+const ARCHIVE: AbilityId = AbilityId::named("acme.abilities", "archive");
+const DECLARED: Rights = Rights::NONE
+    .with(Ability::Custom(PUBLISH))
+    .with(Ability::Custom(ARCHIVE));
 
-fn custom(slot: u32) -> Ability {
-    Ability::Custom(AbilityId::new(slot).expect("slot below capacity"))
+fn declared() -> RebacPolicy {
+    RebacPolicy::new().with_abilities(DECLARED)
+}
+
+#[test]
+fn an_ability_identity_is_the_digest_of_its_namespace_and_name() {
+    assert_eq!(
+        PUBLISH.get(),
+        0x8ebc_9c97_39d6_dd8f,
+        "the persisted digest never moves"
+    );
+    assert_eq!(AbilityId::named("acme.abilities", "publish"), PUBLISH);
+    assert_ne!(AbilityId::named("acme.billing", "publish"), PUBLISH);
+    assert_ne!(
+        AbilityId::named("acme.ab", "ilities.publish"),
+        AbilityId::named("acme.abilities", "publish"),
+        "the separator keeps namespace and name apart"
+    );
+    assert_eq!(AbilityId::from_digest(PUBLISH.get()), PUBLISH);
+    assert_eq!(
+        Ability::Custom(PUBLISH).to_string(),
+        "ability#8ebc9c9739d6dd8f"
+    );
 }
 
 #[test]
 fn rights_sets_mix_built_in_and_domain_abilities() {
-    let (publish, archive) = (Ability::Custom(PUBLISH), custom(63));
-    let mixed = Rights::of(&[Ability::Read, publish, archive]);
+    let (publish, archive) = (Ability::Custom(PUBLISH), Ability::Custom(ARCHIVE));
+    let mixed = Rights::of(&[publish, Ability::Read, archive]);
     assert!(mixed.contains(publish) && mixed.contains(archive) && mixed.contains(Ability::Read));
-    assert!(!mixed.contains(custom(1)) && !mixed.contains(Ability::Write));
+    let other = Ability::Custom(AbilityId::named("acme.abilities", "other"));
+    assert!(!mixed.contains(other) && !mixed.contains(Ability::Write));
+    let (low, high) = if PUBLISH < ARCHIVE {
+        (publish, archive)
+    } else {
+        (archive, publish)
+    };
     assert_eq!(
         mixed.iter().collect::<Vec<_>>(),
-        [Ability::Read, publish, archive],
-        "built-in abilities first, then domain abilities by slot"
+        [Ability::Read, low, high],
+        "built-in abilities first, then domain abilities by ascending identity"
+    );
+    assert_eq!(
+        Rights::of(&[archive, publish]),
+        Rights::of(&[publish, archive, publish])
     );
     let publish_only = Rights::NONE.with(publish);
     assert!(mixed.covers(publish_only) && !publish_only.covers(mixed));
@@ -42,12 +76,59 @@ fn rights_sets_mix_built_in_and_domain_abilities() {
     );
     assert!(mixed.without(mixed).is_empty() && !publish_only.is_empty());
     assert_eq!(effective_rights(mixed, publish_only), publish_only);
-    assert_eq!(AbilityId::new(AbilityId::CAPACITY), None);
-    assert_eq!(publish.to_string(), "custom-0");
+    assert_eq!(mixed.domain().len(), 2);
+}
+
+#[test]
+fn a_set_holds_at_most_one_programs_worth_of_domain_abilities() {
+    let full = (0..Rights::DOMAIN_CAPACITY).fold(Rights::NONE, |rights, n| {
+        rights.with(Ability::Custom(AbilityId::named(
+            "acme.wide",
+            &format!("a{n}"),
+        )))
+    });
+    assert_eq!(full.domain().len(), Rights::DOMAIN_CAPACITY);
+    assert!(full.domain().windows(2).all(|pair| pair[0] < pair[1]));
     assert_eq!(
-        format!("{mixed:?}"),
-        "{Read, Custom(AbilityId(0)), Custom(AbilityId(63))}"
+        full.union(full),
+        full,
+        "a union of held abilities does not grow"
     );
+    let past = Ability::Custom(AbilityId::named("acme.wide", "past"));
+    let refused = std::panic::catch_unwind(|| full.with(past));
+    assert!(refused.is_err(), "a 257th domain ability is refused");
+}
+
+#[test]
+fn an_undeclared_domain_ability_is_never_held() {
+    let mut world = FactWorld::new();
+    let alice = principal(1);
+    let item = row(1, 2);
+    let publish = Ability::Custom(PUBLISH);
+    world.allow(
+        alice,
+        &[Ability::Read, publish],
+        GrantTarget::Scope(item.scope()),
+    );
+    let undeclared = RebacPolicy::new();
+    let access = Authorizer::new(&world, &undeclared)
+        .access(Audience::new(alice, MAIN, at(0)))
+        .expect("access");
+    assert_eq!(access.rights_on_row(item), Ok(Rights::of(&[Ability::Read])));
+    assert_eq!(
+        access.check(publish, item),
+        Ok(Decision::Denied(DenialReason::NotGranted))
+    );
+    let policy = declared();
+    let access = Authorizer::new(&world, &policy)
+        .access(Audience::new(alice, MAIN, at(0)))
+        .expect("access");
+    assert_eq!(
+        access.rights_on_row(item),
+        Ok(Rights::of(&[Ability::Read, publish]))
+    );
+    assert_eq!(access.check(publish, item), Ok(Decision::Allowed));
+    assert_eq!(policy.abilities(), DECLARED);
 }
 
 #[test]
@@ -64,7 +145,7 @@ fn a_domain_ability_is_inherited_and_a_domain_deny_dominates() {
         &[Ability::Read, publish],
         GrantTarget::Entity(folder.entity()),
     );
-    let policy = RebacPolicy::new().inherit_through(PARENT);
+    let policy = declared().inherit_through(PARENT);
     let decide = |world: &FactWorld| {
         Authorizer::new(world, &policy)
             .access(Audience::new(alice, MAIN, at(0)))
@@ -80,7 +161,7 @@ fn a_domain_ability_is_inherited_and_a_domain_deny_dominates() {
         .expect("access");
     assert_eq!(access.rights_on_row(item), Ok(Rights::of(&[Ability::Read])));
     assert_eq!(
-        access.check(custom(5), item),
+        access.check(Ability::Custom(ARCHIVE), item),
         Ok(Decision::Denied(DenialReason::NotGranted))
     );
 }
@@ -95,7 +176,7 @@ fn a_domain_ability_revoked_at_the_head_is_fenced_from_older_reads() {
     let mut head_world = selected_world.clone();
     head_world.grants.clear();
     head_world.allow(alice, &[Ability::Read], scope);
-    let policy = RebacPolicy::new();
+    let policy = declared();
     let audience = Audience::new(alice, MAIN, at(0));
     let selected = Authorizer::new(&selected_world, &policy)
         .access(audience)
@@ -124,15 +205,22 @@ fn the_merge_gate_demands_a_domain_ability_on_the_target() {
     let touched = [];
     let request = MergeRequest::new(Audience::new(alice, MAIN, at(0)), FEATURE, &touched)
         .requiring(Rights::NONE.with(publish));
-    let governance = BranchAuthorization::all_from(RebacPolicy::new());
+    let governance = BranchAuthorization::all_from(declared());
+    let missing = Some(Error::MissingRight {
+        principal: alice,
+        ability: publish,
+        target: GrantTarget::Branch(MAIN),
+    });
     assert_eq!(
         governance.merge_gate().admit(&world, &request).err(),
-        Some(Error::MissingRight {
-            principal: alice,
-            ability: publish,
-            target: GrantTarget::Branch(MAIN),
-        })
+        missing
     );
     world.allow(alice, &[publish], GrantTarget::Branch(MAIN));
     assert!(governance.merge_gate().admit(&world, &request).is_ok());
+    let undeclared = BranchAuthorization::all_from(RebacPolicy::new());
+    assert_eq!(
+        undeclared.merge_gate().admit(&world, &request).err(),
+        missing,
+        "a granted ability the policy does not declare opens nothing"
+    );
 }

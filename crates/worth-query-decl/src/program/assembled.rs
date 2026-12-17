@@ -184,13 +184,16 @@ impl ProgramDecl {
         protection_for(self.parts.branches, branch)
     }
 
-    /// `authorization` with every relation's conflict-of-interest rule, so
-    /// rules declared on the schema are decided like the policy's own.
+    /// `authorization` with the program's domain abilities declared and
+    /// every relation's conflict-of-interest rule, so abilities and rules
+    /// declared on the schema are decided like the policy's own.
     pub fn governed(&self, authorization: &BranchAuthorization) -> BranchAuthorization {
+        let declared = authorization
+            .policy()
+            .clone()
+            .with_abilities(self.abilities);
         let policy = (self.parts.relations.iter())
-            .fold(authorization.policy().clone(), |policy, relation| {
-                relation.govern(policy)
-            });
+            .fold(declared, |policy, relation| relation.govern(policy));
         BranchAuthorization::all_from(policy)
     }
 }

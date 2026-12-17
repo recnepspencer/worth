@@ -487,9 +487,12 @@ session.act::<A, _>(run, subject, proof, |draft| { ... })? // -> Acted<R>
   already removed the links. Govern the deletion on the target's own scope
   or table. Aspect rules cover application fields and set members only.
   A relation kind sharing an aspect's number cannot trigger its rule.
-- **Persisted grants.** Both declarations use the existing 12 built-in
-  abilities and 64 custom slots. Unknown mask bits make an allow or deny
-  corrupt. Dropping even one deny bit could otherwise grant access.
+- **Persisted grants.** A grant row stores the mask of the 12 built-in
+  abilities and, after its other fields, the canonical digest of each
+  domain ability in ascending order: never a position in a declaration,
+  so reordering or adding abilities moves no persisted grant. An unknown
+  built-in bit or an unsorted or repeated domain list makes an allow or
+  deny corrupt. Dropping even one deny right could otherwise grant access.
 - **Placed principals.** A program's one principal entity
   (`#[worth(entity = "..", principal)]`) is the table principals are
   minted in: `Draft::place_principal` places a registered principal on a
@@ -774,7 +777,10 @@ law is checked. `assemble` refuses the following before a home can open:
 
 - undeclared or duplicate names;
 - references that cross row scopes the wrong way;
-- unauthorized queries, undeclared abilities and ability slot collisions;
+- unauthorized queries and undeclared abilities; ability sets sharing a
+  namespace, abilities sharing a name or an identity digest, and more
+  than 256 domain abilities (also refused at compile time by
+  `worth_program!`);
 - a `target_ability` relation that is symmetric, cascades, owns, is
   identifiable or touches a co-disclosure class;
 - indexes and filters that cannot be evaluated;

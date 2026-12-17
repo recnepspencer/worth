@@ -5,12 +5,15 @@ mod grant;
 mod grant_bounds;
 mod purpose;
 mod reader;
+mod rights;
 mod rows;
 mod value_order;
 
-pub use ability::{effective_rights, Ability, AbilityId, Rights};
+pub use ability::{Ability, AbilityId};
 pub use grant::{Grant, GrantEffect, GrantParts, GrantTarget};
 pub use purpose::PurposeId;
 pub use reader::{FactReader, PrincipalStatus};
+pub(crate) use rights::find;
+pub use rights::{effective_rights, Rights};
 pub use rows::{FieldRef, RelationKind, RowRef};
 pub(crate) use value_order::compare_values;

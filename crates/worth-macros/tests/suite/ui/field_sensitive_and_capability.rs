@@ -1,8 +1,7 @@
 #[derive(Clone, Copy, worth_macros::WorthAbilities)]
 #[worth(abilities = "acme.abilities")]
-#[repr(u8)]
 pub enum Acme {
-    SeeSalary = 0,
+    SeeSalary,
 }
 
 #[derive(worth_macros::WorthSchema)]

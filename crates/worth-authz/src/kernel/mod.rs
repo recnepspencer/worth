@@ -1,4 +1,4 @@
-//! The verified decisions of authorization: how rights and tallies fold,
+//! The verified decisions of authorization: how ability masks and tallies fold,
 //! what composing an inherited tally from memoized parent closures is
 //! charged against the traversal budget, what a visible row discloses of
 //! each field, and how field policies fold into what a derived output
@@ -30,8 +30,11 @@ pub(crate) use budget::{charge, charge_root};
 pub(crate) use field::{field_access, field_bits, field_view, FieldBits, FieldView};
 pub use field::{FieldAccess, FieldPolicy};
 pub(crate) use policy_fold::{feed, strictest, Feed, PolicyFold};
-pub(crate) use rights::{rights_none, rights_union, READ_BIT, READ_SENSITIVE_BIT, REVEAL_BIT};
-pub use rights::{AbilityId, Rights};
+pub use rights::AbilityId;
+pub(crate) use rights::{
+    holds_slot, mask_none, mask_union, mask_with_slot, Mask, DOMAIN_SLOTS, READ_BIT,
+    READ_SENSITIVE_BIT, REVEAL_BIT,
+};
 pub(crate) use tally::{approval_holds, branch_row_share, quorum_tally, tally_union, Tally};
 
 #[cfg(verus_keep_ghost)]

@@ -87,9 +87,8 @@ pub struct Seal {}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, worth_query_decl::WorthAbilities)]
 #[worth(abilities = "bank.operations")]
-#[repr(u8)]
 pub enum Operations {
-    Replicate = 1,
+    Replicate,
 }
 
 worth_program! {

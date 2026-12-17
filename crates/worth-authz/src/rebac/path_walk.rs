@@ -29,10 +29,11 @@ impl Access<'_> {
             if !applies || !self.path_reaches(rule, entity)? {
                 continue;
             }
-            tally = match rule.effect() {
-                PathEffect::Allow(rights) => tally.with_rights(GrantEffect::Allow, rights),
-                PathEffect::Deny(rights) => tally.with_rights(GrantEffect::Deny, rights),
+            let (effect, rights) = match rule.effect() {
+                PathEffect::Allow(rights) => (GrantEffect::Allow, rights),
+                PathEffect::Deny(rights) => (GrantEffect::Deny, rights),
             };
+            tally = tally.with_rights(effect, policy.table().mask(&rights));
         }
         Ok(tally)
     }

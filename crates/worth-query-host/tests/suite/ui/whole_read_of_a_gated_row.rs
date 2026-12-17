@@ -6,9 +6,8 @@ use worth_query_host::PinnedSnapshot;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthAbilities)]
 #[worth(abilities = "whole.abilities")]
-#[repr(u8)]
 pub enum Audit {
-    Read = 8,
+    Read,
 }
 
 #[derive(WorthSchema)]

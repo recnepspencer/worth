@@ -208,8 +208,8 @@ fn manual(attrs: &mut Attrs, field_ty: &syn::Type) -> Result<TokenStream> {
         calls.extend(quote!(.manual_when(#expression)));
     }
     if let Some(entry) = attrs.take("resolved_by")? {
-        let slot = crate::ability_expr::domain_slot(entry.path()?)?;
-        calls.extend(quote!(.resolved_by(#slot)));
+        let id = crate::ability_expr::domain_id(entry.path()?)?;
+        calls.extend(quote!(.resolved_by(#id)));
     }
     Ok(calls)
 }
@@ -253,8 +253,8 @@ pub(crate) fn emit_row(
             }
             (true, None) => Some(quote!(.sensitive())),
             (false, Some(entry)) => {
-                let slot = crate::ability_expr::domain_slot(entry.path()?)?;
-                Some(quote!(.capability(#slot)))
+                let id = crate::ability_expr::domain_id(entry.path()?)?;
+                Some(quote!(.capability(#id)))
             }
             (false, None) => None,
         };

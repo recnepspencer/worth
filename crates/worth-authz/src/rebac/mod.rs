@@ -1,5 +1,6 @@
 //! Relationship-based authorization: who reaches which grants.
 
+mod abilities;
 mod access;
 mod authorizer;
 mod decision;
@@ -12,6 +13,7 @@ mod policy;
 mod tally;
 mod traversal;
 
+pub(crate) use abilities::AbilityTable;
 pub use access::Access;
 pub use authorizer::{Audience, Authorizer};
 pub use decision::{Decision, DenialReason, PartitionAccess};

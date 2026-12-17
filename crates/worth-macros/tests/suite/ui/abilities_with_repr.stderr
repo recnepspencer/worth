@@ -1,0 +1,5 @@
+error: remove `#[repr(..)]`: an ability's identity is its namespace and name, never a number
+ --> tests/suite/ui/abilities_with_repr.rs:3:1
+  |
+3 | #[repr(u8)]
+  | ^^^^^^^^^^^

@@ -219,7 +219,7 @@ fn extended(policy: BranchPolicyDecl, rebac: RebacPolicy) -> Schema {
         .unique(UniqueDecl::new(NAME, 0))
         .naming(NamingScheme::new(NAMES))
         .relation(RelationDecl::new(FLAGS, NODE, NODE))
-        .policy(rebac)
+        .policy(rebac.with_abilities(super::governed::rebac().abilities()))
         .build()
         .unwrap()
 }

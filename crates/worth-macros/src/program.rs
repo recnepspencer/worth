@@ -213,6 +213,9 @@ pub(crate) fn expand(program: Program) -> Result<TokenStream> {
     });
     Ok(quote! {
         #(#declared)*
+        const _: () = ::worth_query_decl::AbilitySetDecl::check_program(
+            &[#(<#abilities as ::worth_query_decl::WorthAbilities>::ABILITIES),*],
+        );
         #vis struct #ident;
         impl ::worth_query_decl::WorthProgram for #ident {
             const NAME: &'static str = #name;

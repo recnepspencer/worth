@@ -118,7 +118,7 @@ fn a_hidden_row_or_branch_and_an_absent_one_probe_alike() {
     // The same ids: held but out of reach in one world, never held in
     // its twin.
     assert_eq!(in_held.principal(), in_empty.principal());
-    let custom = Ability::Custom(worth_query_decl::AbilityId::new(3).unwrap());
+    let custom = Ability::Custom(worth_query_decl::AbilityId::named("probe", "audit"));
     for ability in Ability::ALL.into_iter().chain([custom]) {
         for target in [GrantTarget::Entity(row), GrantTarget::Branch(branch)] {
             let held: Result<bool, Error> = in_held.can(ability, target);

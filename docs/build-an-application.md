@@ -91,8 +91,29 @@ pub struct Task {
 | `#[worth(capability = MyAbility::Variant)]` | `Disclosed<T>` | holders of that domain ability on the row; `ReadSensitive` alone does not reveal it |
 | `SecretField<T>` / `Option<SecretField<T>>` | `Sealed<T>` | sealed in an envelope; revealed only through key custody (`session.secrets().reveal`) |
 
-Domain abilities are a `#[derive(WorthAbilities)]` enum listed in the
-program's `abilities: [..]`. Each variant takes an explicit slot below 64.
+Domain abilities are a plain fieldless `#[derive(WorthAbilities)]` enum
+listed in the program's `abilities: [..]`:
+
+```rust,ignore
+#[derive(Clone, Copy, Debug, Eq, PartialEq, WorthAbilities)]
+#[worth(abilities = "acme.abilities")]
+pub enum AcmeAbility {
+    Publish,
+    SeeSalary,
+}
+
+const EDITOR: Rights = Rights::NONE.with(AcmeAbility::Publish.ability());
+```
+
+A variant has no number. Its identity is a digest of the namespace and its
+snake-case name (`AbilityId::named("acme.abilities", "see_salary")`). That
+digest is what grants persist, so reordering or adding variants never moves
+a grant across reopen, fork or backup and restore. A `#[repr(..)]`, a
+`= <n>` discriminant, a variant with data or two variants with the same
+persisted name do not compile. Neither do two sets in one program with the
+same namespace. A program holds up to 256 domain abilities. Abilities from
+several enums, or from several crates, compose without colliding: an
+identity collision is refused when the program is assembled.
 
 `#[worth(entity = "pm.task", view = "TaskRow")]` names the view `TaskRow`
 instead, leaving `TaskView` free for a type of your own. The name must be a
@@ -114,7 +135,7 @@ The declarations below all come from the crate test suites.
 | `WorthProducer` | a derived value | `#[worth(producer = "x.count", evaluation = fresh, output = u64, reads(E))]` |
 | `WorthBranch` | protection for branches by prefix | `#[worth(prefix = "release/", forbid_direct_writes, forbid_delete)]` |
 | `WorthInvariant` | a scoped rule the spine enforces | see below |
-| `WorthAbilities` | domain abilities | `#[worth(abilities = "x.abilities")]` on a `#[repr(u8)]` enum |
+| `WorthAbilities` | domain abilities | `#[worth(abilities = "x.abilities")]` on a plain fieldless enum |
 | `WorthSchema` linking relation | linking, unlinking and merging a link need `Write` on the source and `Read` plus the named ability on the target | `#[worth(relation = "x.uses", from = Order, to = Part, on_delete = detach, target_ability = Shop::Link)]`; any built-in or `WorthAbilities` ability. Not with `symmetric`, `on_delete = cascade`, an owning or `identifiable` relation, a co-disclosure class at either end, or a policy inheriting through it |
 | `WorthSchema` (identifiable relation) | an edge with a `RelationId`, rewired and edited in place | `#[worth(relation = "x.guarantees", from = C, to = A, identifiable)]` on a struct with payload fields |
 | `WorthSchema` partition isolation | entity references stay in the row's own disclosure scope | `partition_isolated` on the entity; `#[worth(cross_partition)]` on a field that may leave it |

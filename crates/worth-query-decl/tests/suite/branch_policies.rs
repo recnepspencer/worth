@@ -16,10 +16,9 @@ use worth_query_decl::{
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthAbilities)]
 #[worth(abilities = "shop.abilities")]
-#[repr(u8)]
 pub enum ShopAbility {
-    Pricing = 1,
-    Override = 2,
+    Pricing,
+    Override,
 }
 
 #[derive(WorthSchema)]
@@ -47,7 +46,7 @@ const TWO: QuorumExpr = QuorumExpr::AtLeast {
 
 const PRICED: BranchGateDecl =
     BranchGateDecl::expression::<Item>("shop.priced", whole, "price >= 0")
-        .bypassable_by(ShopAbility::Override.slot());
+        .bypassable_by(ShopAbility::Override.id());
 const REPRICED: ApprovalRule =
     ApprovalRule::new("shop.repriced", ApprovalTrigger::field(Item::PRICE), TWO);
 
@@ -84,7 +83,7 @@ fn a_manual_field_carries_its_condition_and_resolving_ability() {
     assert_eq!(price.shape().manual_condition(), Some("theirs < ours"));
     assert_eq!(
         price.shape().resolution_ability(),
-        Some(ShopAbility::Pricing.slot())
+        Some(ShopAbility::Pricing.id())
     );
     assert_eq!(Item::FIELDS[0].shape().merge(), MergeLaw::ThreeWay);
 }
@@ -146,7 +145,13 @@ fn a_gate_whose_expression_does_not_admit_is_refused() {
 fn a_bypass_or_quorum_ability_the_program_does_not_declare_is_refused() {
     const BARE: ProgramParts = ProgramParts::new().entities(&[Item::ENTITY]);
     let refused = refusal(&BARE.policies(&[Release::POLICY]));
-    assert!(refused.contains("custom-"), "{refused}");
+    let undeclared = [ShopAbility::Pricing, ShopAbility::Override];
+    assert!(
+        undeclared
+            .iter()
+            .any(|ability| refused.contains(&ability.ability().to_string())),
+        "{refused}"
+    );
 }
 
 #[test]
@@ -182,16 +187,17 @@ fn a_manual_condition_that_is_not_boolean_is_refused() {
 
 #[test]
 fn action_quorums_and_bypasses_validate_every_custom_ability() {
-    use worth_query_decl::{custom_slot, ActionDecl, ActionWrite, Error};
+    use worth_query_decl::{AbilityId, ActionDecl, ActionWrite, Error};
+    const UNDECLARED: AbilityId = AbilityId::named("shop.unknown", "override");
     const UNKNOWN: QuorumExpr = QuorumExpr::AtLeast {
         count: NonZeroU8::MIN,
-        ability: Ability::Custom(custom_slot::<9>()),
+        ability: Ability::Custom(UNDECLARED),
         distinct_from_authors: false,
     };
     const EDIT: ActionDecl =
         ActionDecl::new("shop.edit", 1).writes(&[ActionWrite::Row("shop.item")]);
     const NESTED: ActionDecl = EDIT.quorum(QuorumExpr::Any(&[TWO, UNKNOWN]));
-    const BYPASS: ActionDecl = EDIT.quorum(TWO).bypassable_by(custom_slot::<9>());
+    const BYPASS: ActionDecl = EDIT.quorum(TWO).bypassable_by(UNDECLARED);
     for parts in [ITEMS.actions(&[NESTED]), ITEMS.actions(&[BYPASS])] {
         assert!(matches!(
             ProgramDecl::assemble("shop", 1, &parts),

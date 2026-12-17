@@ -1,0 +1,5 @@
+error: remove `= ..` from `Archive`: an ability's identity is its namespace and name, so it has no number to pick or keep stable
+ --> tests/suite/ui/abilities_with_manual_discriminant.rs:5:15
+  |
+5 |     Archive = 3,
+  |               ^

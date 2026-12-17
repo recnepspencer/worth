@@ -16,9 +16,8 @@ use super::{clock, rights_on, text, HOME};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthAbilities)]
 #[worth(abilities = "org.abilities")]
-#[repr(u8)]
 pub enum OrgAbility {
-    Approve = 1,
+    Approve,
 }
 
 pub const APPROVE: Ability = OrgAbility::Approve.ability();
