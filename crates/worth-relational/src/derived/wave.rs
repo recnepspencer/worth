@@ -89,7 +89,7 @@ impl DerivedState {
                 .target_of(node)
                 .ok_or(Error::Corrupt("missing producer target"))?;
             let decl = schema.numbered(target.0)?;
-            if self.holds(decl) {
+            if self.holds_blocked(decl) {
                 continue;
             }
             let order = match decl.order {
@@ -287,7 +287,7 @@ impl DerivedState {
             let blocked = cycle.is_some();
             let mut nodes = Vec::new();
             for (node, entity, decl) in bucket {
-                if tier == 4 && decl.indexed > 1 && blocked {
+                if tier == 4 && (decl.indexed > 1 && blocked || !blocked && self.holds(decl)) {
                     continue;
                 }
                 nodes.push(node);

@@ -6,6 +6,7 @@ mod dag;
 mod materialize;
 mod ranked;
 mod reads;
+mod wakes;
 use crate::constraints::Observation;
 use crate::schema::Schema;
 use materialize::materialize;
@@ -98,8 +99,7 @@ pub(super) fn settle_derived(tx: &mut Tx, work: &Work) -> Result<Option<Settleme
             prepare_children(tx, &s.materialized.0, &mut names)
         })?;
     }
-    // Swept references and settled names can each wake every level again.
-    let mut remaining = levels.saturating_mul(levels.saturating_add(2));
+    let mut wakes = wakes::Wakes::new(levels);
     let mut first_blocked = false;
     let mut cache = ranked::Cache::default();
     let mut prefix = dag::Prefix::default();
@@ -114,22 +114,19 @@ pub(super) fn settle_derived(tx: &mut Tx, work: &Work) -> Result<Option<Settleme
         let before = cache.before(&stages);
         let mut woke = false;
         if let Some(roots) = &stages.indexes {
-            use crate::derived::wave::{Dispatch, Stage};
-            let held = stages
-                .state
-                .hold_after(&schema, publication.names.unnamed())?;
+            use crate::derived::wave::{Dispatch, Stage, Visible};
             let sees = |root| crate::constraints::preview_sees(previewer.as_ref(), root);
+            let preview: Option<&Visible<'_>> = previewer.is_some().then_some(&sees);
+            let unnamed = publication.names.unnamed();
+            let rows = &stages.materialized.1;
+            let held = (stages.state).hold_after(&schema, unnamed, (rows, preview))?;
             let stage = stages.state.settle_stage(
                 &schema,
                 (&stages.materialized.1, roots),
                 work,
                 publication.report,
                 (std::mem::take(&mut first_blocked), stages.causes.as_ref()),
-                if previewer.is_some() {
-                    Dispatch::Preview(&sees)
-                } else {
-                    Dispatch::Commit
-                },
+                preview.map_or(Dispatch::Commit, Dispatch::Preview),
             )?;
             match stage {
                 _ if held && stage.idle() => {
@@ -190,11 +187,9 @@ pub(super) fn settle_derived(tx: &mut Tx, work: &Work) -> Result<Option<Settleme
             }
             woke = true;
         }
-        // Settled names may wake their readers only boundedly often.
+        // Settled names may wake the same readers only boundedly often.
         if woke || stages.indexes.is_none() {
-            remaining = remaining
-                .checked_sub(1)
-                .ok_or(Error::Schema("cyclic emitted subject dependency"))?;
+            wakes.pass(&stages.state)?;
         }
     }
     stages.state.release_hold();

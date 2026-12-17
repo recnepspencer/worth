@@ -1,8 +1,13 @@
 //! Names settle at emitting-stage boundaries. While a stage still emits,
 //! or its emitters' names have yet to settle, no producer of a strictly
 //! later stage runs: a later reader of a name sees its settled holder.
-//! A schema whose producers name no emitted row keeps its rank order.
-use super::DerivedState;
+//! An unranked scalar held so still settles once every producer before it
+//! is blocked: it may be the prerequisite a blocked writer waits for, and
+//! names that settle later wake it again. A merge preview holds only
+//! behind the emitters it shows. A schema whose producers name no emitted
+//! row keeps its rank order.
+use super::{DerivedState, Visible};
+use crate::rows::RowSpace;
 use crate::schema::{DerivedDecl, Order, Schema};
 use crate::Error;
 use worth_id::SchemaAspectId;
@@ -27,11 +32,13 @@ pub(crate) fn stage_of(decl: &DerivedDecl) -> StageKey {
 impl DerivedState {
     /// Holds back every producer after the earliest stage that still has
     /// an unsettled emitter, or whose `unnamed` emitters' names have yet
-    /// to settle; answers whether a producer waits behind that stage.
+    /// to settle; answers whether a producer waits behind that stage. A
+    /// preview, `sees` given, counts only the producers it would settle.
     pub(crate) fn hold_after(
         &mut self,
         schema: &Schema,
         unnamed: impl IntoIterator<Item = SchemaAspectId>,
+        (rows, sees): (&RowSpace, Option<&Visible<'_>>),
     ) -> Result<bool, Error> {
         self.held = None;
         if !schema.names_emissions() {
@@ -44,6 +51,12 @@ impl DerivedState {
                 .target_of(node)
                 .ok_or(Error::Corrupt("missing producer target"))?;
             let decl = schema.numbered(target.0)?;
+            if let Some(sees) = sees.filter(|_| schema.has_footprints())
+                && !(matches!(decl.order, Order::Unranked) && decl.fixed.is_none())
+                && !sees(self.preview_root(schema, rows, node, target.1)?)?
+            {
+                continue;
+            }
             if !decl.emits.is_empty() {
                 self.lower(stage_of(decl));
             }
@@ -79,6 +92,13 @@ impl DerivedState {
     /// Whether `decl`'s producer waits for an earlier stage's names.
     pub(crate) fn holds(&self, decl: &DerivedDecl) -> bool {
         self.held.is_some_and(|cap| stage_of(decl) > cap)
+    }
+
+    /// Whether `decl`'s producer waits even while every producer before it
+    /// is blocked: any but an unranked scalar, which may be what they wait
+    /// for.
+    pub(crate) fn holds_blocked(&self, decl: &DerivedDecl) -> bool {
+        self.holds(decl) && stage_of(decl).0 != 4
     }
 
     pub(crate) fn release_hold(&mut self) {

@@ -10,20 +10,32 @@
 //! lives. The producer re-evaluates when one of the names it read splits,
 //! merges, retires, comes back or moves into or out of its scope, and
 //! never for a naming write elsewhere. A ranked producer reads a live
-//! holder only in its strict predecessor order.
+//! holder only in its strict predecessor order, and learns of a retired
+//! one only when its table may precede it. A caller confining the tables
+//! a producer names admits the holder table a standing gate names, a
+//! retired holder's included, before the lineage record or any row of the
+//! holder is read: a caught refusal depends on the gate alone.
 
-use worth_id::EntityId;
+use worth_id::{EntityId, TableId};
 use worth_value::PersistentNameId;
 
 use crate::naming::{
-    gate_key, holder_key, lineage_key, live_key, resolve_raw, typed, EntityName, Hidden,
-    LineageSource, NameHolder, NameKind, NameSelection, NameState, PersistentName, Record,
+    gate_key, gate_table, holder_key, lineage_key, live_key, resolve_raw, typed, EntityName,
+    Hidden, LineageSource, NameHolder, NameKind, NameSelection, NameState, PersistentName, Record,
     ResolvedName,
 };
 use crate::rows::NameHolderRow;
 use crate::schema::{DerivedReads, Unproduced};
 
-struct Tracked<'a, 'r, 'g>(&'a mut DerivedReads<'r, 'g>);
+/// Admits the table of a holder a resolution reaches, or refuses it.
+type AdmitTable<'a> = &'a dyn Fn(TableId) -> Result<(), Unproduced>;
+
+struct Tracked<'a, 'r, 'g>(&'a mut DerivedReads<'r, 'g>, AdmitTable<'a>);
+
+/// Every table is one a producer of no declared reads may name.
+fn any_table(_: TableId) -> Result<(), Unproduced> {
+    Ok(())
+}
 
 impl Tracked<'_, '_, '_> {
     /// The lineage record of `name`, read whatever its gate.
@@ -39,25 +51,34 @@ impl Tracked<'_, '_, '_> {
 impl LineageSource for Tracked<'_, '_, '_> {
     type Fault = Unproduced;
 
-    /// The record of `name` when its gate in the subject's scope stands;
-    /// otherwise none, as for a name never born, its lineage unread.
+    /// The record of `name` when its gate in the subject's scope stands
+    /// and admits the holder table it names; otherwise none, as for a name
+    /// never born, its lineage unread.
     fn record(&mut self, name: PersistentNameId) -> Result<Option<Record>, Unproduced> {
         let scope = self.0.subject_scope()?;
-        if self.0.tracked(&gate_key(scope, name))?.is_none() {
+        let Some(gate) = self.0.tracked(&gate_key(scope, name))? else {
             return Ok(None);
+        };
+        let held =
+            gate_table(&gate).map_err(|_| Unproduced::refused("a gate row does not decode"))?;
+        if let Some(table) = held {
+            (self.1)(table)?;
         }
         self.lineage(name)
     }
 
-    /// A record read through its gate is disclosed with the subject. A
-    /// live holder is a row the producer reads, in rank order.
+    /// A record read through its gate is disclosed with the subject, and
+    /// its holder's table admitted. A live holder is then a row the
+    /// producer reads, in rank order, and a retired one's table must be
+    /// one that may precede the producer.
     fn visible(&mut self, record: &Record) -> Result<bool, Unproduced> {
-        if let NameState::Live {
-            holder: NameHolder::Entity(entity),
-        } = record.state
-        {
-            self.0.read_placement(entity, None)?;
-        }
+        let NameHolder::Entity(entity) = record.state.holder() else {
+            return Ok(true);
+        };
+        match record.state {
+            NameState::Live { .. } => self.0.read_placement(entity, None).map(|_| ()),
+            NameState::Retired { .. } => self.0.admit_table_order(entity.table()),
+        }?;
         Ok(true)
     }
 
@@ -92,7 +113,7 @@ impl DerivedReads<'_, '_> {
         let name = NameHolderRow::decode(&cell)
             .map(|row| row.name)
             .map_err(|_| Unproduced::refused("a holder row does not decode"))?;
-        let record = Tracked(self).record(name)?;
+        let record = Tracked(self, &any_table).record(name)?;
         Ok(record
             .filter(|record| record.state == NameState::Live { holder })
             .map(|_| PersistentName::minted(name)))
@@ -104,7 +125,18 @@ impl DerivedReads<'_, '_> {
         held: PersistentName<K>,
         selection: NameSelection<'_>,
     ) -> Result<ResolvedName<K::Target>, Unproduced> {
-        let raw = resolve_raw(&mut Tracked(self), K::TAG, held.id(), selection)?
+        self.resolve_admitting(held, selection, &any_table)
+    }
+
+    /// [`resolve`](Self::resolve), refusing with `admit` a holder whose
+    /// table it does not admit, before any row of that holder is read.
+    pub fn resolve_admitting<K: NameKind>(
+        &mut self,
+        held: PersistentName<K>,
+        selection: NameSelection<'_>,
+        admit: AdmitTable<'_>,
+    ) -> Result<ResolvedName<K::Target>, Unproduced> {
+        let raw = resolve_raw(&mut Tracked(self, admit), K::TAG, held.id(), selection)?
             .ok_or_else(|| Unproduced::refused("the name was never born on this branch"))?;
         typed::<K>(raw).map_err(|_| Unproduced::refused("a lineage holder has the wrong kind"))
     }

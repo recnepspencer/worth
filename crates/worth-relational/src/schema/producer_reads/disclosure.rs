@@ -4,9 +4,12 @@
 //!
 //! Rows: the subject itself, and the rows of the subject's co-disclosure
 //! class with the same owner entity. Any other entity reads exactly as one
-//! that does not exist, and nothing of it is read beyond the one owner
-//! edge that places it, so no output carries what an audience of its
-//! subject is withheld, nor even whether it is withheld.
+//! that does not exist, and nothing of it is read beyond whether it holds
+//! the one owner edge into the subject's owner: a single edge key, absent
+//! for every entity of another owner or none, however that entity moves
+//! between them. So no output carries what an audience of its subject is
+//! withheld, nor even whether it is withheld, and no write to an entity
+//! outside the subject's owner wakes it.
 //!
 //! Fields: an aspect only when every policy of its fields is dominated by
 //! every policy of the output's fields, as the verified
@@ -18,7 +21,7 @@ use worth_authz::FieldPolicy;
 use worth_id::{EntityId, SchemaAspectId};
 
 use super::{DerivedReads, Unproduced};
-use crate::rows::{out_range, NO_ITEM};
+use crate::rows::{out_key, out_range, NO_ITEM};
 
 /// An entity's discloser: the owner entity every audience sees it with,
 /// once the owner of the subject's is known.
@@ -26,7 +29,10 @@ type Discloser = Option<EntityId>;
 
 impl DerivedReads<'_, '_> {
     /// Whether every audience of the subject also sees `entity`: it is the
-    /// subject, or both belong to one owner entity of one class.
+    /// subject, or both belong to one owner entity of one class. Of another
+    /// entity only the tracked edge key from it into the subject's owner is
+    /// read, never its own edges, which the commit that checks each child
+    /// has one owner edge keeps to at most one.
     pub(crate) fn disclosed_with_subject(&mut self, entity: EntityId) -> Result<bool, Unproduced> {
         if entity == self.subject {
             return Ok(true);
@@ -34,7 +40,13 @@ impl DerivedReads<'_, '_> {
         let Some(owner) = self.subject_discloser()? else {
             return Ok(false);
         };
-        Ok(self.discloser(entity)? == Some(owner))
+        let Some(child) = self.schema.classes().child(entity.table()) else {
+            return Ok(entity == owner);
+        };
+        if child.owner != owner.table() {
+            return Ok(false);
+        }
+        Ok(self.tracked(&out_key(entity, child.via, owner))?.is_some())
     }
 
     /// Whether a scan of `cluster` reads it: only the subject's own

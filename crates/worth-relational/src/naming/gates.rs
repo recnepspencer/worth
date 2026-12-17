@@ -5,7 +5,10 @@
 //! entity holding the name, or that last held it, is disclosed in that one
 //! scope. A name never born and one withheld from the subject read alike,
 //! as a gate that does not stand, so nothing of a withheld name's lineage
-//! or holders reaches the producer or wakes it. Whether a name lives is
+//! or holders reaches the producer or wakes it. A standing gate names the
+//! table of the entity holding the name, or that last held it, and only
+//! that, so a producer confined to some tables refuses a name of another
+//! before it reads the name's lineage. Whether a name lives is
 //! kept apart from where it is disclosed: a visible ancestor lists its
 //! successors, and a withheld successor's liveness is all the producer
 //! learns of it.
@@ -25,19 +28,23 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use worth_id::{Derivation, Domain, EntityId, SchemaAspectId};
+use worth_id::{Derivation, Domain, EntityId, SchemaAspectId, TableId};
 use worth_schema::CoDisclosure;
 use worth_value::{InlineBytes, PersistentNameId, Value};
 
 use super::record::{is_lineage_row, NameState, Record};
 use super::standing::lineage_record;
 use super::NameHolder;
-use crate::rows::NO_ITEM;
-use crate::rows::{cell, key_entities, out_range, Draft, RowKey, Scope, StoredCell, SystemCluster};
+use crate::rows::{cell, key_entities, Draft, RowKey, RowSpace, Scope, StoredCell, SystemCluster};
+
+mod placed;
+
 use crate::schema::Schema;
 use crate::Error;
+use placed::Placed;
 
-/// `(scope, name)`: an empty row while the name is disclosed in `scope`.
+/// `(scope, name)`: while the name is disclosed in `scope`, its holder's
+/// table, if an entity holds it.
 const GATE: u32 = 0;
 /// `name`: the scope its gate stands in and its child-table disclosers.
 const PLACED: u32 = 1;
@@ -73,6 +80,26 @@ pub(crate) fn gate_key(scope: EntityId, name: PersistentNameId) -> RowKey {
     keyed(GATE, &[&scope.to_le_bytes(), &name.to_bytes()])
 }
 
+/// The gate row of `record`: its holder's table, or none.
+fn gate_cell(record: &Record) -> StoredCell {
+    let NameHolder::Entity(entity) = record.state.holder() else {
+        return cell(Vec::new());
+    };
+    cell(vec![Value::UInt(entity.table().get().into())])
+}
+
+/// The holder table a standing gate names, if an entity holds its name.
+pub(crate) fn gate_table(gate: &StoredCell) -> Result<Option<TableId>, Error> {
+    let corrupt = || Error::Corrupt("name scope row");
+    match gate.fields()? {
+        [] => Ok(None),
+        [Value::UInt(table)] => Ok(Some(TableId::new(
+            (*table).try_into().map_err(|_| corrupt())?,
+        ))),
+        _ => Err(corrupt()),
+    }
+}
+
 /// The row that stands while `name` is live.
 pub(crate) fn live_key(name: PersistentNameId) -> RowKey {
     by_name(name, LIVE)
@@ -88,85 +115,6 @@ fn stamp(classes: &CoDisclosure) -> StoredCell {
     cell(vec![Value::Bytes(InlineBytes::from_array(
         &digest.finish(),
     ))])
-}
-
-/// The disclosure scope of `entity` as a producer's discloser reads it:
-/// the owner its one owner edge points at for a row of a child table, and
-/// the entity itself otherwise, so two entities share a scope exactly when
-/// one is the other or both are disclosed with one owner.
-fn scope_of(classes: &CoDisclosure, rows: &mut Draft, entity: EntityId) -> Result<EntityId, Error> {
-    let Some(child) = classes.child(entity.table()) else {
-        return Ok(entity);
-    };
-    let mut owner = None;
-    rows.scan(&out_range(entity, child.via), |key, _| {
-        if key.item() != NO_ITEM {
-            owner = owner.or(Some(key.item()));
-        }
-    })?;
-    Ok(owner.unwrap_or(entity))
-}
-
-/// Where a name is disclosed: the one scope every entity disclosing it
-/// shares, if they share one, and those of them that rows of a child table
-/// are, whose owner edge can move it.
-#[derive(Clone, Debug, Default, Eq, PartialEq)]
-struct Placed {
-    scope: Option<EntityId>,
-    children: Vec<EntityId>,
-}
-
-impl Placed {
-    fn of(classes: &CoDisclosure, rows: &mut Draft, record: &Record) -> Result<Self, Error> {
-        if record.state.holder() == NameHolder::Group {
-            return Ok(Self::default());
-        }
-        let mut scopes = BTreeSet::new();
-        let mut children = BTreeSet::new();
-        for entity in record.disclosers() {
-            if classes.child(entity.table()).is_some() {
-                children.insert(entity);
-            }
-            scopes.insert(scope_of(classes, rows, entity)?);
-        }
-        let scope = match <[EntityId; 1]>::try_from(Vec::from_iter(scopes)) {
-            Ok([scope]) => Some(scope),
-            Err(_) => None,
-        };
-        Ok(Self {
-            scope,
-            children: children.into_iter().collect(),
-        })
-    }
-
-    fn cell(&self) -> StoredCell {
-        let scope = Value::Entity(self.scope.unwrap_or(NO_ITEM));
-        cell(
-            [scope]
-                .into_iter()
-                .chain(self.children.iter().copied().map(Value::Entity))
-                .collect(),
-        )
-    }
-
-    fn decode(cell: &StoredCell) -> Result<Self, Error> {
-        let corrupt = Error::Corrupt("name scope row");
-        let Some((Value::Entity(scope), children)) = cell.fields()?.split_first() else {
-            return Err(corrupt);
-        };
-        let children = (children.iter())
-            .map(|value| {
-                let Value::Entity(entity) = value else {
-                    return Err(Error::Corrupt("name scope row"));
-                };
-                Ok(*entity)
-            })
-            .collect::<Result<_, _>>()?;
-        Ok(Self {
-            scope: (*scope != NO_ITEM).then_some(*scope),
-            children,
-        })
-    }
 }
 
 /// The name whose lineage record `key` holds.
@@ -263,18 +211,16 @@ fn refresh(classes: &CoDisclosure, rows: &mut Draft, name: PersistentNameId) -> 
         Some(cell) => Placed::decode(&cell)?,
         None => Placed::default(),
     };
-    let live = record.is_some_and(|record| record.state.is_live());
+    let live = record.as_ref().is_some_and(|record| record.state.is_live());
     put_or_clear(rows, live_key(name), live.then(|| cell(Vec::new())))?;
+    if let Some(scope) = was.scope.filter(|&scope| now.scope != Some(scope)) {
+        rows.delete(gate_key(scope, name))?;
+    }
+    if let Some(scope) = now.scope {
+        put_or_clear(rows, gate_key(scope, name), record.as_ref().map(gate_cell))?;
+    }
     if was == now {
         return Ok(());
-    }
-    if was.scope != now.scope {
-        if let Some(scope) = was.scope {
-            rows.delete(gate_key(scope, name))?;
-        }
-        if let Some(scope) = now.scope {
-            rows.put(gate_key(scope, name), cell(Vec::new()))?;
-        }
     }
     let (before, after) = (
         BTreeSet::from_iter(&was.children),
@@ -309,6 +255,22 @@ pub(crate) fn verify_gates(schema: &Schema, rows: &mut Draft) -> Result<bool, Er
     Ok(true)
 }
 
+/// The rows `rows` with their gates rebuilt under the program's classes,
+/// or none when they already stand under them: what a private evaluation
+/// of a retained or reconstructed snapshot reads, so a commit made under
+/// other classes never shows a producer a gate its program would not place.
+pub(crate) fn gated(schema: &Schema, rows: &RowSpace) -> Result<Option<RowSpace>, Error> {
+    let mut draft = Draft::new(rows.clone());
+    if !verify_gates(schema, &mut draft)? {
+        return Ok(None);
+    }
+    let mut gated = rows.clone();
+    if let Some(newest) = rows.tree().summary().max_stamp() {
+        gated.apply(&draft.changes()?, newest)?;
+    }
+    Ok(Some(gated))
+}
+
 /// Rebuilds every gate of the branch from its lineage records under the
 /// program's classes and stamps them, writing only the rows that differ,
 /// so a program whose classes changed reads each name where its classes
@@ -333,7 +295,7 @@ fn rebuild_gates(schema: &Schema, rows: &mut Draft) -> Result<(), Error> {
             wanted.insert(live_key(record.name), cell(Vec::new()));
         }
         if let Some(scope) = placed.scope {
-            wanted.insert(gate_key(scope, record.name), cell(Vec::new()));
+            wanted.insert(gate_key(scope, record.name), gate_cell(record));
         }
         for &entity in &placed.children {
             discloses.entry(entity).or_default().insert(record.name);
@@ -360,7 +322,8 @@ fn rebuild_gates(schema: &Schema, rows: &mut Draft) -> Result<(), Error> {
 /// Whether `cell` is a well-formed row at `key` of the gate cluster.
 pub fn validate_name_scope(key: &RowKey, cell: &StoredCell) -> Result<(), Error> {
     match key.aspect().get() {
-        GATE | LIVE if cell.fields()?.is_empty() => Ok(()),
+        GATE => gate_table(cell).map(drop),
+        LIVE if cell.fields()?.is_empty() => Ok(()),
         PLACED => Placed::decode(cell).map(drop),
         DISCLOSES if !decode_names(cell)?.is_empty() => Ok(()),
         STAMP if matches!(cell.fields()?, [Value::Bytes(digest)] if digest.len() == 32) => Ok(()),

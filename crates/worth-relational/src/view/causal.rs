@@ -103,13 +103,18 @@ impl ReadView {
     /// A retained snapshot has its own graph. On a cold head use the
     /// checkpoint's parts. History or replay can leave unsettled nodes;
     /// settle those on a private fork, never publishing a change.
+    /// Gates placed under other classes than the program's are rebuilt
+    /// first, and the graph with them, as a commit would rebuild them.
     fn causal_state(&self) -> Result<DerivedState, Error> {
-        let mut state = match &self.selected.snapshot.derived {
-            Some(state) => state.clone(),
-            None => {
+        let gated = crate::naming::gated(&self.schema, self.rows())?;
+        let rows = gated.as_ref().unwrap_or(self.rows());
+        let mut state = match (&self.selected.snapshot.derived, &gated) {
+            (_, Some(rows)) => DerivedState::rebuilt(&self.schema, rows)?,
+            (Some(state), None) => state.clone(),
+            (None, None) => {
                 self.root
                     .derived
-                    .state_at(&self.schema, self.branch, self.commit(), self.rows())?
+                    .state_at(&self.schema, self.branch, self.commit(), rows)?
             }
         };
         if state.graph.has_marked() {
@@ -132,7 +137,7 @@ impl ReadView {
                 while state.graph.has_marked() {
                     state.settle_stage(
                         &self.schema,
-                        (self.rows(), &self.selected.snapshot.indexes),
+                        (rows, &self.selected.snapshot.indexes),
                         &work,
                         &mut Default::default(),
                         (false, None),

@@ -106,6 +106,7 @@ mod suite {
     mod merge_review_rights;
     mod merged_invariants;
     mod merged_relation_invariants;
+    mod name_relays;
     mod named_abilities;
     mod naming_feedback;
     mod observed_channels;

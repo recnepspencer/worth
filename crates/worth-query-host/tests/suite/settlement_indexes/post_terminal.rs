@@ -2,6 +2,7 @@
 //! span cuts a piece. Later stages cap every piece and sort the pieces of
 //! all spans into the fixed buckets of separately authored tiles.
 use super::*;
+use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 use std::sync::OnceLock;
 use worth_query_decl::{WorthNameRole, WorthNamingScheme};
 use worth_query_host::{Draft, HomeBuilder, NamePlan, ProducerReads, RowSet, Unproduced};
@@ -152,6 +153,8 @@ struct Plan {
     attempt: Option<(Writer, Attempt)>,
     /// The owner that attempt probes in place of the writer's own.
     foreign: Arc<OnceLock<EntityRef<Track>>>,
+    /// Once set, each piece's seal retires its start cap's name.
+    retire: Arc<AtomicBool>,
 }
 
 impl Plan {
@@ -164,6 +167,7 @@ impl Plan {
             runs: Runs::default(),
             attempt: None,
             foreign: Arc::default(),
+            retire: Arc::default(),
         }
     }
 
@@ -287,7 +291,13 @@ fn seal(
         rows.link::<Capped>(id.into(), cap.clone().into())?;
         let mut occurrence = id.id().to_le_bytes().to_vec();
         occurrence.extend_from_slice(key);
-        rows.name(cap, NamePlan::birth::<Names>(&occurrence))?;
+        rows.name(
+            cap,
+            match key == b"start" && plan.retire.load(SeqCst) {
+                true => NamePlan::retire(),
+                false => NamePlan::birth::<Names>(&occurrence),
+            },
+        )?;
     }
     Ok(2)
 }

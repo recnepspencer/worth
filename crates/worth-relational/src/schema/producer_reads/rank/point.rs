@@ -24,6 +24,13 @@ impl DerivedReads<'_, '_> {
             .ok_or_else(|| self.out_of_order())
     }
 
+    /// Refuses whatever a read of a row of `table` would refuse by order
+    /// alone, reading no row: what a producer learning of a holder it
+    /// never reads must still respect.
+    pub(crate) fn admit_table_order(&mut self, table: TableId) -> Result<(), Unproduced> {
+        self.admit_order(table).map(|_| ())
+    }
+
     /// What ordering a read of `table` needs from the schema: its writer's
     /// phase, and for a ranked reader the field its rows are ranked by.
     fn admit_order(&mut self, table: TableId) -> Result<Option<Phase>, Unproduced> {

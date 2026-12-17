@@ -5,7 +5,7 @@
 //! a tracked dependency, so the producer re-runs when that name is born,
 //! split, merged or retired, and for no naming write elsewhere.
 
-use worth_id::EntityId;
+use worth_id::{EntityId, TableId};
 use worth_query_decl::{SplitsWith, WorthEntity, WorthNameDiscriminator, WorthNameRole};
 use worth_relational::{EntityName, NameSelection, ResolvedName, Unproduced};
 
@@ -20,25 +20,17 @@ impl ProducerReads<'_, '_, '_> {
     }
 
     /// What `name` names now, through splits, merges and retirement. Every
-    /// holder it answers is a row of an entity the producer reads.
+    /// holder it reaches, live or retired, is a row of an entity the
+    /// producer reads: an undeclared one refuses before any of its rows is
+    /// read, so a caught refusal depends on nothing of that holder.
     pub fn resolve_name(
         &mut self,
         name: EntityName,
         selection: NameSelection<'_>,
     ) -> Result<ResolvedName<EntityId>, Unproduced> {
-        let resolved = self.reads.resolve(name, selection)?;
-        let holders = match &resolved {
-            ResolvedName::Exact(holder) => std::slice::from_ref(holder),
-            ResolvedName::Plural(holders)
-            | ResolvedName::Ambiguous {
-                candidates: holders,
-            } => holders,
-            ResolvedName::Retired { .. } => &[],
-        };
-        for &holder in holders {
-            self.admit_named(holder)?;
-        }
-        Ok(resolved)
+        let (declared, producer) = (&self.inputs.declared, self.producer);
+        let admit = |table: TableId| admitted(declared.contains_key(&table), producer);
+        self.reads.resolve_admitting(name, selection, &admit)
     }
 
     /// Select a direct child by its role and complete typed label, then
@@ -72,12 +64,16 @@ impl ProducerReads<'_, '_, '_> {
     /// Refuses a name holder of an entity the producer's `reads` does not
     /// declare: the producer reads names only of rows it may read.
     fn admit_named(&self, holder: EntityId) -> Result<(), Unproduced> {
-        if self.inputs.declared.contains_key(&holder.table()) {
-            return Ok(());
-        }
-        Err(Unproduced::refused(format!(
-            "producer `{}` read the name of a row whose entity its `reads` does not declare",
-            self.producer
-        )))
+        let declared = self.inputs.declared.contains_key(&holder.table());
+        admitted(declared, self.producer)
     }
+}
+
+fn admitted(declared: bool, producer: &str) -> Result<(), Unproduced> {
+    if declared {
+        return Ok(());
+    }
+    Err(Unproduced::refused(format!(
+        "producer `{producer}` read the name of a row whose entity its `reads` does not declare"
+    )))
 }

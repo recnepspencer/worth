@@ -1,7 +1,9 @@
 //! Two producers each emit a named peg while the other's peg stands, or
 //! while it does not. Settled names wake each in turn, so a tilted board
 //! never settles: the commit refuses at once, even where an index over the
-//! emitted pegs stages every settlement.
+//! emitted pegs stages every settlement. The left peg stands at a height
+//! an unranked scalar derives from the board alone, which settles for the
+//! writer waiting on it although the writer's names are still to settle.
 use super::fixture::{config, principal, OWNER};
 use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 use std::sync::{Arc, Mutex};
@@ -73,6 +75,11 @@ pub struct Lift;
         required, emits(RightPeg))]
 pub struct Follow;
 
+/// The height the left peg stands at, from the board alone.
+#[derive(WorthProducer)]
+#[worth(producer = "seesaw.height", evaluation = fresh, output = u64, reads(Board), required)]
+pub struct Height;
+
 #[derive(WorthAction)]
 #[worth(action = "seesaw.tilt", writes(Board))]
 pub struct Tilt {}
@@ -83,7 +90,7 @@ worth_program! {
     entities: [Board, LeftPeg, RightPeg],
     indexes: [Heights],
     actions: [Tilt],
-    producers: [Lift, Follow],
+    producers: [Lift, Follow, Height],
     queries: [Lefts, Rights],
     naming: [LeftNames, RightNames],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
@@ -121,8 +128,9 @@ fn open(watch: &Arc<Watch>) -> Home<Seesaw> {
     let (left, right) = (watch.clone(), watch.clone());
     Home::<Seesaw>::builder(RamMedia::new(&RamDisk::new()), config())
         .produce_rows::<Lift, Board>(move |r, board, rows| {
+            let height = r.produced::<Height, _>(board)?.unwrap_or_default();
             if left.tilted_on(r, board, 1)? != Some(true) {
-                let peg = rows.put(b"peg", LeftPeg { board, height: 1 })?;
+                let peg = rows.put(b"peg", LeftPeg { board, height })?;
                 rows.name(peg, NamePlan::birth::<LeftNames>(b"left"))?;
             }
             Ok(0)
@@ -134,6 +142,7 @@ fn open(watch: &Arc<Watch>) -> Home<Seesaw> {
             }
             Ok(0)
         })
+        .produce::<Height, Board>(|r, board| Ok(2 + u64::from(r.field(board, Board::TILTED)?)))
         .open()
         .unwrap()
         .0
@@ -179,4 +188,18 @@ fn names_that_wake_each_other_forever_refuse_the_commit_at_once() {
     assert!(runs < 32, "{runs}");
     // Level again, the board settles.
     set(&s, board, false).unwrap();
+}
+
+#[test]
+fn a_writer_held_for_its_names_still_reads_the_scalar_it_waits_on() {
+    let home = open(&Arc::new(Watch::default()));
+    let who = principal(&home, "player", OWNER);
+    let s = home.session(who).unwrap();
+    s.act::<Tilt, _>(Run::Fresh, who, None, |d| d.insert(Board { tilted: false }))
+        .and_then(Acted::executed)
+        .expect("a level board settles its scalar before the peg that reads it");
+    let pin = s.pin().unwrap();
+    let page = pin.query(Lefts).unwrap();
+    let peg = pin.row(page.rows()[0].id().unwrap()).unwrap();
+    assert_eq!(peg.height, 2);
 }

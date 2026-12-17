@@ -35,7 +35,7 @@ pub use resolve::{NameSelection, ResolvedName};
 
 pub(crate) use batch::{birth, grammar_of};
 pub use gates::validate_name_scope;
-pub(crate) use gates::{gate_key, live_key, refresh_gates, verify_gates};
+pub(crate) use gates::{gate_key, gate_table, gated, live_key, refresh_gates, verify_gates};
 pub(crate) use name::Discriminator;
 pub(crate) use ops::Naming;
 pub(crate) use posture::{settle_postures, PostureCheck};

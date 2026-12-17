@@ -87,7 +87,7 @@ impl DerivedState {
     /// rows hold: nothing evaluates until the next settlement, which then
     /// evaluates them all. The reconstructive lane, taken when no settled
     /// state of the head survives.
-    pub(super) fn rebuilt(schema: &Schema, rows: &RowSpace) -> Result<Self, Error> {
+    pub(crate) fn rebuilt(schema: &Schema, rows: &RowSpace) -> Result<Self, Error> {
         let mut state = Self::fresh(rows)?;
         for target in targets_of(schema, rows)? {
             state.declare(schema, rows, target)?;

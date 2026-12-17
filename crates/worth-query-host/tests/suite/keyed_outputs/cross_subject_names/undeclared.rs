@@ -1,7 +1,8 @@
 //! A producer reads names only of the rows its `reads` and `emits`
 //! declare, and resolves sides only through a scheme that names such an
 //! entity. The crate packer declares no parcels, so it reads none of
-//! their names; no producer may pass another scheme off as one of its own.
+//! their names, live or retired, and its caught refusal depends on none of
+//! their lineage; no producer may pass another scheme off as one of its own.
 use super::*;
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
@@ -132,5 +133,63 @@ fn only_a_producer_declaring_parcels_reads_their_names_through_their_own_scheme(
             "{ask:?} {answers:?}"
         );
         assert!(!answers["stow"].contains(unread), "{ask:?} {answers:?}");
+    }
+}
+
+#[test]
+fn a_retired_parcel_name_refuses_the_packer_and_its_lineage_never_wakes_it() {
+    let probe = Arc::new(Probe::default());
+    let home = open(&probe);
+    let who = principal(&home, "keeper", OWNER);
+    let s = home.session(who).unwrap();
+    let warehouse = warehouse(&s);
+    let (shelf, _) = s
+        .act::<Arrange, _>(Run::Fresh, who, None, |d| {
+            d.insert(Shelf {
+                warehouse,
+                number: 0,
+                parcels: text("p=first"),
+                crates: text(""),
+            })
+        })
+        .and_then(Acted::executed)
+        .unwrap();
+    let set = |crates: Option<&str>, parcels: &str| {
+        s.act::<Arrange, _>(Run::Fresh, who, None, |d| {
+            if let Some(crates) = crates {
+                d.set(shelf, Shelf::CRATES, text(crates))?;
+            }
+            d.set(shelf, Shelf::PARCELS, text(parcels))
+        })
+        .and_then(Acted::executed)
+        .unwrap();
+        std::mem::take(&mut *probe.answers.lock().unwrap())
+    };
+    let pin = s.pin().unwrap();
+    let parcel = named(&pin)["0/p"];
+    let Ok(ResolvedName::Exact(id)) = pin.resolve_name(parcel, NameSelection::Exact) else {
+        panic!("the parcel holds its name")
+    };
+    set(None, "p!");
+    let retired = s.pin().unwrap().resolve_name(parcel, NameSelection::Exact);
+    assert!(
+        matches!(retired, Ok(ResolvedName::Retired { .. })),
+        "{retired:?}"
+    );
+    *probe.asked.lock().unwrap() = Some((Ask::Resolve, id, parcel));
+    let answers = set(Some("c=box"), "p! q=second");
+    let unread = "read the name of a row whose entity its `reads` does not declare";
+    assert!(answers["pack"].contains(unread), "{answers:?}");
+    assert!(answers["stow"].starts_with("Ok(Retired"), "{answers:?}");
+    // The name comes back and retires again: its lineage moves, and only
+    // the stower, which declares parcels, is woken by it.
+    for (plan, live) in [("p=first q=second", true), ("p! q=second", false)] {
+        let answers = set(None, plan);
+        assert!(!answers.contains_key("pack"), "{plan}: {answers:?}");
+        assert_eq!(
+            answers["stow"].starts_with("Ok(Exact"),
+            live,
+            "{plan}: {answers:?}"
+        );
     }
 }
