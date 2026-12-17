@@ -19,6 +19,10 @@ use crate::Error;
 
 /// One memoized reading: the caller's inputs, the seed of a seeded
 /// producer, and the rows it reads when it reads only some.
+///
+/// Prefer [`Reading::for_rows`] when the dependencies are known. Use
+/// [`Reading::of`] for whole tables and [`Reading::self_contained_untracked`]
+/// only for computations that need no snapshot data.
 #[derive(Clone, Copy, Debug)]
 pub struct Reading<'a> {
     pub(super) inputs: &'a [u8],
@@ -27,6 +31,22 @@ pub struct Reading<'a> {
 }
 
 impl<'a> Reading<'a> {
+    /// Tracks the named rows for both [`PinnedSnapshot::produce`] and
+    /// [`Home::produce_persisted`](crate::Home::produce_persisted).
+    /// Include every row the producer reads, and read it through [`Confined`].
+    /// An empty slice permits no row reads and tracks no row changes.
+    pub fn for_rows(inputs: &'a [u8], rows: &'a [EntityId]) -> Self {
+        Self::of(inputs).rows(rows)
+    }
+
+    /// Declares zero snapshot dependencies. Use only for pure computations
+    /// such as geometry fully determined by the inputs and any declared seed.
+    /// [`Confined`] refuses row and query reads. Capturing a snapshot or
+    /// other mutable state can cause stale results to be reused.
+    pub fn self_contained_untracked(inputs: &'a [u8]) -> Self {
+        Self::for_rows(inputs, &[])
+    }
+
     /// A reading of `inputs` over every entity its producer declares it
     /// reads: any change to one of those tables moves it.
     pub fn of(inputs: &'a [u8]) -> Self {
@@ -46,6 +66,10 @@ impl<'a> Reading<'a> {
 
     /// Declares that the reading reads only `rows`: a change to any other
     /// row never moves it, and a read of any other row refuses.
+    ///
+    /// **Warning:** `.rows(&[])` tracks no rows. Use [`Reading::for_rows`]
+    /// with the actual dependencies, or [`Reading::self_contained_untracked`]
+    /// for a pure computation with no snapshot reads.
     #[must_use]
     pub fn rows(mut self, rows: &'a [EntityId]) -> Self {
         self.rows = Some(rows);

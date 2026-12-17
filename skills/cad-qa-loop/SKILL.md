@@ -114,3 +114,68 @@ Findings regardless of what the specification says:
 - validation that moves, closes, flips or discards anything;
 - a decision, stored value, name or hash that depends on hash iteration
   order, thread completion order or a library transcendental.
+
+## Eight non-negotiable public WORTH guarantees
+
+Trace each affected path from its CAD caller to the public owner. Require
+all eight guarantees with zero workarounds. If a required capability is
+missing from the pinned public facades, report the gap and hold the affected
+kernel feature until public WORTH ships it.
+
+1. **Persisted derivations.** Use `Home::produce_persisted` for reusable
+   results. Declare every snapshot row with `Reading::for_rows` and read
+   through `Confined`. Reserve `Reading::self_contained_untracked` for pure
+   geometry fully determined by its inputs with zero snapshot reads.
+   Reject ephemeral `.rows(&[])`, process-local `Mutex`, `RwLock` or
+   `OnceLock` caches and read-path `Author` commits.
+2. **Incremental edits and branches.** Follow `diff_from`, `edit_delta` and
+   `MergeReview::landed()` through to the affected objects. Distinguish an
+   unresolved merge from an empty delta. Reject whole-workspace
+   `partition::<T>` rebuilds.
+3. **Derived updates.** Declare dependencies in derived producers and batch
+   related edits in coarse `Stage::Dag` transactions. Reject imperative
+   write-path propagators and one-item serial commit loops.
+4. **Identity.** Trace `NamePlan` through `birth`, `split`, `merge` and
+   `retire`. Reject first-free `{slug}-{n}` reuse and `Debug` string keys.
+5. **Lookup and traversal.** Require managed indexes (`WorthManagedIndex`,
+   `WorthMultikeyIndex`, `SpatialBox<3>`) and `Walk` for graph traversal.
+   Reject linear `partition::<T>` lookups and hardcoded `65536` scans.
+6. **Typed storage.** Require `#[derive(WorthBinaryValue)]` and platform
+   spillover for values above 16 KiB. Reject `StoredPayload`, `rmp_serde`
+   and `serde_json` blobs in durable rows or producer outputs.
+7. **Authority and disclosure.** Enforce `WorthGate` and `WorthInvariant`
+   at the commit door. Check S8 disclosure across sessions, including
+   telemetry, and canonical lock order across callbacks. Reject app-only
+   gates, hardcoded `OWNER`, cross-session leaks and AB-BA lock inversions.
+8. **Deterministic, cancellable work.** Propagate cancellation through
+   `Work::map_ordered`. Use `Home::clock()` and the public re-export of
+   `worth_id::Derivation`. Reject raw `std::thread`, `&|| false`,
+   `SystemTime::now()` and raw `sha2::Sha256`.
+
+## Mechanical contract courts and trust gate
+
+Require three courts, each **< 2 s**, on real CAD paths. Check independent
+work counters and output correctness. Timing alone cannot establish reuse.
+
+- **10x vs 100x scaling ratio.** Hold the edit and affected set fixed,
+  grow unrelated data and compare measured work at both sizes against the
+  operation's stated bound. Reject work proportional to workspace size.
+- **Cold reopen.** Reopen a saved result without resident state. An unchanged
+  read must return the right geometry with zero recomputations and zero
+  read mutations. Check the head, undo/redo and writes.
+- **Steady paint.** After initial display, require zero work per steady
+  paint frame from the model. Reject reads, recomputation or background
+  work submitted by an unchanged frame.
+
+Run `scripts/check_worth_trust.py` in the kernel. Require the scoreboard to
+show **0 new violations** against the base. Inspect new sites even if old
+ones disappeared.
+
+## Studio presentation
+
+Inspect rendered Studio states, including narrow layouts and error paths.
+Reject literal `" SI"` units, generic `"Outside the limit."` or
+`"An input is missing"` dead ends, duplicate readout rows, bare filesystem
+path inputs without a native file picker, `"serving"` jargon, clipped
+commit graphs and pill-in-pill HUDs. Errors must identify the affected
+input and how to correct it.

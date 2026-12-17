@@ -38,7 +38,7 @@ where
     (accounts.iter())
         .map(|account| {
             let rows = [account.id()];
-            let reading = Reading::of(b"headroom").rows(&rows);
+            let reading = Reading::for_rows(b"headroom", &rows);
             pinned
                 .produce::<W>(reading, |reads| headroom(reads, *account))
                 .unwrap()
@@ -158,6 +158,8 @@ fn persisted_headroom_survives_reopen_and_only_reuses_unchanged_disclosed_fields
     let home = open();
     let teller = home.session(who).unwrap();
     assert_eq!(home.memo_stats().unwrap().resident, 0);
+    // The builder's persisted entry must survive a switch to the row constructor.
+    let reading = Reading::for_rows(b"headroom", &rows);
     for label in ["ada", "renamed"] {
         if label != "ada" {
             act::<Teller, _>(&teller, |w| w.set(account, Account::LABEL, text(label))).unwrap();
