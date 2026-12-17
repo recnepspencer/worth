@@ -4,6 +4,7 @@
 
 mod dag;
 mod materialize;
+mod names;
 mod ranked;
 mod reads;
 mod wakes;
@@ -19,7 +20,7 @@ use worth_id::{EntityId, SchemaAspectId};
 use worth_signal::NodeId;
 
 use self::reads::fence_reads;
-use super::emissions::{claims, prepare_children, Boundary, Pending};
+use super::emissions::{claims, prepare_children, Pending};
 use super::tx::Tx;
 use crate::derived::wave::WakeCauses;
 use crate::derived::{commit_phase, signal, DerivedReport, DerivedState, Target};
@@ -133,13 +134,7 @@ pub(super) fn settle_derived(tx: &mut Tx, work: &Work) -> Result<Option<Settleme
                     // The emitting stage is done: settle its names before
                     // any later stage reads them.
                     cache = ranked::Cache::default();
-                    let boundary = names.boundary(&schema, &stages.state)?;
-                    wakes.before(&stages.state, names.settles(&boundary));
-                    stages.advance(tx, |tx, _| {
-                        names.sweep(tx, &boundary)?;
-                        tx.detach_unplaced()
-                    })?;
-                    stages.advance(tx, |tx, _| names.settle(tx, &boundary))?;
+                    stages.settle_boundary(tx, (&schema, preview), &mut names, &mut wakes)?;
                     woke = true;
                 }
                 Stage::Withheld => {}
@@ -177,18 +172,10 @@ pub(super) fn settle_derived(tx: &mut Tx, work: &Work) -> Result<Option<Settleme
         }
         if !stages.pending(tx)? {
             cache = ranked::Cache::default();
-            wakes.before(&stages.state, names.unnamed().next().is_some());
-            stages.advance(tx, |tx, _| {
-                names.sweep(tx, &Boundary::default())?;
-                tx.detach_unplaced()
-            })?;
-        }
-        if !stages.pending(tx)? {
-            stages.advance(tx, |tx, _| names.settle(tx, &Boundary::default()))?;
-            if !stages.pending(tx)? {
-                break;
+            match stages.settle_last(tx, &mut names, &mut wakes)? {
+                None => break,
+                Some(settled) => woke |= settled,
             }
-            woke = true;
         }
         // Settled names may wake the same readers only boundedly often.
         if woke || stages.indexes.is_none() {

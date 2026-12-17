@@ -31,6 +31,11 @@ pub(super) fn held(tx: &mut Tx, id: EntityId) -> Result<Option<PersistentNameId>
     held_by(&mut tx.rows, NameHolder::Entity(id))
 }
 
+pub(super) fn birth_name(scheme: u32, occurrence: &InlineBytes) -> PersistentNameId {
+    let spec = NameSpec::new(scheme, occurrence.as_bytes());
+    grammar_of(OfEntity::TAG, &spec).mint()
+}
+
 /// Whether the row `name` in the slot `local` may settle under `plan`, when
 /// `settled` is the kept merge that slot last settled.
 pub(super) fn continues(
@@ -42,10 +47,7 @@ pub(super) fn continues(
 ) -> Result<bool, Error> {
     Ok(match plan {
         PlannedName::Retire => true,
-        PlannedName::Birth(scheme, occurrence) => {
-            let spec = NameSpec::new(*scheme, occurrence.as_bytes());
-            name == grammar_of(OfEntity::TAG, &spec).mint()
-        }
+        PlannedName::Birth(scheme, occurrence) => name == birth_name(*scheme, occurrence),
         PlannedName::Split(_, side) => {
             let record = tx.with_naming(|n| n.record(name))?;
             record.discriminator == Discriminator::Typed(side.clone())

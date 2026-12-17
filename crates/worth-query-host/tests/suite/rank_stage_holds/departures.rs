@@ -1,17 +1,9 @@
 //! A boundary settles only the names of writers that are not held. A row
-//! that departed a writer's output keeps its name, unclaimed, while any
-//! writer of that output still runs, so a writer may split it or lay it again.
-//! Once every writer of the output settles, an unclaimed row's name retires.
+//! that departed a writer's output keeps its name, unclaimed, while a writer
+//! of its pool may still run, so a writer may split it or lay it again. Its
+//! name retires only once no writer of the pool may run, and the names
+//! settled before then have woken whoever reads them.
 use super::*;
-
-/// The names `name` splits into, sorted.
-fn descendants(rig: &Rig, name: EntityName) -> Vec<EntityId> {
-    let ResolvedName::Plural(mut found) = rig.resolve(name, NameSelection::AllDescendants) else {
-        panic!("the split leads to both successors");
-    };
-    found.sort();
-    found
-}
 
 #[test]
 fn a_held_raise_splits_a_peg_its_removed_neighbour_left_before_the_layout_boundary() {
@@ -27,7 +19,7 @@ fn a_held_raise_splits_a_peg_its_removed_neighbour_left_before_the_layout_bounda
     .unwrap();
     let mut both = vec![rig.peg("x").id(), rig.peg("y").id()];
     both.sort();
-    assert_eq!(descendants(&rig, p), both);
+    assert_eq!(rig.descendants(p), both);
 }
 
 #[test]
@@ -40,7 +32,7 @@ fn a_mark_splits_the_tag_its_stud_left_when_the_layout_rekeys_the_stud() {
     rig.edit(&[(0, Edit::Plan("t:1=s0"))]).unwrap();
     let mut both = vec![rig.tag("h").id(), rig.tag("k").id()];
     both.sort();
-    assert_eq!(descendants(&rig, g), both);
+    assert_eq!(rig.descendants(g), both);
 }
 
 #[test]
@@ -67,6 +59,22 @@ fn a_departed_tag_whose_mark_never_runs_again_retires_once_the_commit_settles() 
 
 #[test]
 fn a_raise_woken_at_the_layout_boundary_splits_a_peg_a_later_member_left() {
+    // Member 2 leaves while member 1's layout retires the stud name and lays
+    // a stud whose mark the layout's names hold. That boundary settles the
+    // retirement, which wakes member 1's raise; the later member's departed
+    // peg waits behind the boundary for that raise to split it.
+    split_on_retirement("s:1! t:1=t0");
+}
+
+#[test]
+fn a_raise_woken_by_the_last_names_settled_splits_a_peg_a_later_member_left() {
+    // No stage boundary forms: member 1's layout only retires the stud name,
+    // which settles once nothing else runs and wakes member 1's raise. The
+    // departed peg still waits for that raise to split it.
+    split_on_retirement("s:1!");
+}
+
+fn split_on_retirement(plan: &str) {
     let rig = Rig::new(&["", "s:1=s1", ""], &["", "", "p:3=p0"], &[]);
     let p = rig.name_of(rig.peg("p"));
     *rig.shared.watch.lock().unwrap() = Watch {
@@ -77,17 +85,13 @@ fn a_raise_woken_at_the_layout_boundary_splits_a_peg_a_later_member_left() {
     // Member 1's raise runs once to read the stud name it watches.
     rig.edit(&[(1, Edit::Bias(1))]).unwrap();
     rig.shared.seen.lock().unwrap().clear();
-    // Member 2 leaves while member 1's layout retires the stud name and lays
-    // a stud whose mark the layout's names hold. That boundary settles the
-    // retirement, which wakes member 1's raise; the later member's departed
-    // peg waits behind the boundary for that raise to split it.
-    rig.edit(&[(2, Edit::Delete), (1, Edit::Plan("s:1! t:1=t0"))])
+    rig.edit(&[(2, Edit::Delete), (1, Edit::Plan(plan))])
         .unwrap();
     let seen = rig.shared.seen.lock().unwrap().clone();
     assert_eq!(seen.last(), Some(&("raise", 1, Some(true))));
     let mut both = vec![rig.peg("x").id(), rig.peg("y").id()];
     both.sort();
-    assert_eq!(descendants(&rig, p), both);
+    assert_eq!(rig.descendants(p), both);
 }
 
 #[test]

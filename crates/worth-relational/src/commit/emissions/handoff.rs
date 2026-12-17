@@ -186,29 +186,45 @@ impl Pending {
     /// Drops the authored links of every row still unclaimed, as deleting
     /// them all at once would. A link may forbid it, and an identified one
     /// always does: its edge is an authored row. A row that left a writer
-    /// still waiting at `boundary`, or a producer that may still run, stays
-    /// unclaimed: that writer or a sibling may claim it yet.
+    /// still waiting at `boundary`, or a pool whose producer may still run,
+    /// stays unclaimed: that writer or a sibling may claim it yet. So does a
+    /// row linked to one that stays: only once both leave for good may the
+    /// link go with them.
     pub(in crate::commit) fn sweep(
         &mut self,
         tx: &mut Tx,
         boundary: &Boundary,
     ) -> Result<(), Error> {
         let mut gone = std::mem::take(&mut self.unclaimed);
-        for (&(output, _), pool) in &self.pools {
-            for (&subject, child) in pool.departing.values().flatten() {
-                if (boundary.runs(output) || boundary.waits(ownership(subject, output)))
-                    && let Some(stood) = gone.remove(child)
-                {
-                    self.unclaimed.insert(*child, stood);
+        for (&key, pool) in &self.pools {
+            if boundary.runs(key) {
+                for child in pool.departing.values().flat_map(BTreeMap::values) {
+                    self.unclaimed.extend(gone.remove_entry(child));
                 }
             }
         }
-        // A link to a row still unclaimed goes with the row that goes now.
-        let ends = |row: EntityId| gone.contains_key(&row) || self.unclaimed.contains_key(&row);
+        let anonymous = |tx: &Tx, kind| {
+            let decl = tx.schema.relation(kind).ok();
+            decl.is_none_or(|d| d.identified().is_none())
+        };
+        // Follow links out from reclaimable rows once, including chains.
+        let mut pending: Vec<_> = self.unclaimed.keys().copied().collect();
+        while let Some(row) = pending.pop() {
+            for edge in incident(&mut tx.rows, row)? {
+                let other = if edge.from == row { edge.to } else { edge.from };
+                if anonymous(tx, edge.kind)
+                    && let Some(stood) = gone.remove(&other)
+                {
+                    self.unclaimed.insert(other, stood);
+                    pending.push(other);
+                }
+            }
+        }
         for &row in gone.keys() {
             for edge in incident(&mut tx.rows, row)? {
-                let decl = tx.schema.relation(edge.kind).ok();
-                if decl.is_none_or(|d| d.identified().is_none()) && ends(edge.from) && ends(edge.to)
+                if anonymous(tx, edge.kind)
+                    && gone.contains_key(&edge.from)
+                    && gone.contains_key(&edge.to)
                 {
                     tx.drop_edge(edge)?;
                 }

@@ -6,10 +6,12 @@
 //! runs: a later reader of a name sees its settled holder. An earlier rank
 //! never waits for a later one, whatever its stage. Producers of one stage
 //! never hold each other: a lineage may cross their ranks, so their names
-//! settle together. An unranked scalar held so still settles once every
-//! producer before it is blocked: it may be the prerequisite a blocked
-//! writer waits for, and names that settle later wake it again. A merge
-//! preview holds only behind the emitters it shows. A schema whose
+//! settle together. A producer held so may be what a later one reads, even
+//! a scalar that emits nothing, so every producer that dispatches after the
+//! first one held waits too. An unranked scalar held so still settles once
+//! every producer before it is blocked: it may be the prerequisite a
+//! blocked writer waits for, and names that settle later wake it again. A
+//! merge preview holds only behind the emitters it shows. A schema whose
 //! producers name no emitted row keeps its rank order.
 use super::{DerivedState, OrderKey, Visible};
 use crate::indexes::rank_of;
@@ -18,6 +20,7 @@ use crate::schema::{DerivedDecl, Order, Schema};
 use crate::Error;
 use std::collections::BTreeMap;
 use worth_id::{EntityId, SchemaAspectId};
+use worth_signal::NodeId;
 
 /// Where `decl`'s producer of a subject at `rank` dispatches. Only a
 /// ranked producer has a rank of its own.
@@ -48,10 +51,12 @@ pub(super) fn order_in(
     Ok(order_of(decl, rank))
 }
 
-/// The earliest rank of each stage whose names have yet to settle.
+/// The earliest rank of each stage whose names have yet to settle, and
+/// the first producer they hold.
 #[derive(Clone, Default)]
 pub(crate) struct Hold {
     earliest: BTreeMap<(u8, u16), u64>,
+    first: Option<OrderKey>,
 }
 
 impl Hold {
@@ -61,11 +66,12 @@ impl Hold {
     }
 
     /// Whether a producer at `key` waits: some other stage that
-    /// dispatches before it still has names to settle.
-    fn holds(&self, (tier, rank, stage): OrderKey) -> bool {
-        (self.earliest.iter()).any(|(&level, &first)| {
-            level != (tier, stage) && (level.0, first, level.1) < (tier, rank, stage)
-        })
+    /// dispatches before it still has names to settle, or it dispatches
+    /// after a producer that waits so.
+    fn holds(&self, key @ (tier, _, stage): OrderKey) -> bool {
+        self.first.is_some_and(|first| first < key)
+            || (self.earliest.iter())
+                .any(|(&level, &first)| level != (tier, stage) && (level.0, first, level.1) < key)
     }
 }
 
@@ -81,34 +87,53 @@ impl DerivedState {
         unnamed: impl IntoIterator<Item = (SchemaAspectId, u64)>,
         (rows, sees): (&RowSpace, Option<&Visible<'_>>),
     ) -> Result<bool, Error> {
-        self.held = Hold::default();
         if !schema.names_emissions() {
+            self.release_hold();
             return Ok(false);
         }
+        let mut keys = Vec::new();
+        let mut held = Hold::default();
+        for entry in self.settling(schema, rows, sees) {
+            let (_, subject, decl) = entry?;
+            let key = order_in(schema, rows, decl, subject)?;
+            if !decl.emits.is_empty() {
+                held.lower(key);
+            }
+            keys.push(key);
+        }
+        self.held = held;
         self.hold_unnamed(schema, unnamed)?;
-        // A later producer may also wake while the earlier stage runs.
-        let mut latest = Hold::default();
-        for node in self.unsettled() {
-            let target = self
+        self.held.first = keys.into_iter().filter(|&key| self.held.holds(key)).min();
+        Ok(self.held.first.is_some())
+    }
+
+    /// Every unsettled producer a dispatch settles, with its target and
+    /// declaration. A preview, `sees` given, settles each ranked, fixed or
+    /// index producer only where it shows that producer's root, and every
+    /// other one.
+    pub(crate) fn settling<'s>(
+        &self,
+        schema: &'s Schema,
+        rows: &RowSpace,
+        sees: Option<&Visible<'_>>,
+    ) -> impl Iterator<Item = Result<(NodeId, EntityId, &'s DerivedDecl), Error>> {
+        let preview = sees.filter(|_| schema.has_footprints());
+        let visible = move |node| {
+            let (number, id) = self
                 .target_of(node)
                 .ok_or(Error::Corrupt("missing producer target"))?;
-            let decl = schema.numbered(target.0)?;
-            if let Some(sees) = sees.filter(|_| schema.has_footprints())
-                && !(matches!(decl.order, Order::Unranked) && decl.fixed.is_none())
-                && !sees(self.preview_root(schema, rows, node, target.1)?)?
+            let decl = schema.numbered(number)?;
+            if let Some(sees) = preview
+                && (!matches!(decl.order, Order::Unranked) || decl.fixed.is_some())
+                && !sees(self.preview_root(schema, rows, node, id)?)?
             {
-                continue;
+                return Ok(None);
             }
-            let key = order_in(schema, rows, decl, target.1)?;
-            if !decl.emits.is_empty() {
-                self.held.lower(key);
-            }
-            // Within a stage a later rank waits whenever an earlier one does.
-            let last = latest.earliest.entry((key.0, key.2)).or_insert(key.1);
-            *last = (*last).max(key.1);
-        }
-        let mut waiting = latest.earliest.iter();
-        Ok(waiting.any(|(&(tier, stage), &rank)| self.held.holds((tier, rank, stage))))
+            Ok(Some((node, id, decl)))
+        };
+        self.unsettled()
+            .into_iter()
+            .filter_map(move |node| visible(node).transpose())
     }
 
     /// Lowers the hold to each writer of `unnamed`, whose names have yet to
@@ -133,20 +158,6 @@ impl DerivedState {
     /// Whether the producer at `key` waits for earlier names.
     pub(crate) fn holds(&self, key: OrderKey) -> bool {
         self.held.holds(key)
-    }
-
-    /// Whether the writer of `output` for a subject at `rank` waits for
-    /// earlier names, and so do the names it has yet to settle.
-    pub(crate) fn holds_writer(
-        &self,
-        schema: &Schema,
-        output: SchemaAspectId,
-        rank: u64,
-    ) -> Result<bool, Error> {
-        let (_, decl) = schema
-            .producer(output)
-            .ok_or(Error::Corrupt("names pending for no producer"))?;
-        Ok(self.holds(order_of(decl, rank)))
     }
 
     /// Whether the producer at `key` waits even while every producer before

@@ -8,12 +8,19 @@
 //! behind every emitter earlier in that order whose names are unsettled,
 //! except one of its own stage, so an earlier member's raise never waits
 //! for a later member's layout, while a member's raise still waits for its
-//! own layout. A plan lists `key:length=occurrence` births,
-//! `key:length<parent#side` splits and `key:length!` retirements.
+//! own layout. Every producer after the first one held waits too: it may
+//! read what that one publishes. A plan lists `key:length=occurrence` births,
+//! `key:length<parent#side` splits, `key:length<a+b` merges and `key:length!` retirements.
+mod braces;
 mod departures;
+mod lineage;
 mod ordering;
+mod partitions;
+mod prerequisites;
+mod rig;
 
-use super::fixture::{config, principal, OWNER};
+use super::fixture::config;
+use rig::{Edit, Rig};
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 use worth_id::EntityId;
@@ -23,9 +30,8 @@ use worth_query_decl::{
     WorthNameRole, WorthNamingScheme, WorthProducer, WorthQuery, WorthSchema,
 };
 use worth_query_host::{
-    Acted, Committed, Emit, EntityName, Error, ExecutionRequestPolicy, Home, NamePlan,
-    NameSelection, ProducerReads, RamDisk, RamMedia, ResolvedName, RowSet, Run, Session,
-    Unproduced,
+    Emit, EntityName, ExecutionRequestPolicy, Home, NamePlan, NameSelection, ProducerReads,
+    RamDisk, RamMedia, ResolvedName, RowSet, Unproduced,
 };
 
 #[derive(WorthSchema)]
@@ -70,6 +76,11 @@ pub struct Tag {
     pub key: BoundedString<16>,
     pub length: u64,
 }
+
+/// An authored brace forbids the peg it rests on to leave from under it.
+#[derive(WorthSchema)]
+#[worth(relation = "rigging.brace", from = Peg, to = Peg, cross_context)]
+pub struct Brace;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthNameRole)]
 #[worth(namespace = "rigging.roles")]
@@ -127,13 +138,14 @@ pub struct Raise;
 pub struct Mark;
 
 #[derive(WorthAction)]
-#[worth(action = "rigging.build", writes(Frame, Member))]
+#[worth(action = "rigging.build", writes(Frame, Member, Brace))]
 pub struct Build {}
 
 worth_program! {
     pub struct Rigging;
     name: "rigging.core",
     entities: [Frame, Member, Stud, Peg, Tag],
+    relations: [Brace],
     actions: [Build],
     producers: [Layout, Raise, Mark],
     queries: [Studs, Pegs, Tags],
@@ -170,6 +182,9 @@ where
                 index: side.parse().unwrap(),
             };
             NamePlan::split::<S, _>(parent.as_bytes(), Role::Side, side)
+        } else if let Some(keys) = origin.strip_prefix('<') {
+            let parents: Vec<_> = keys.split('+').map(str::as_bytes).collect();
+            NamePlan::merge(&parents)
         } else if origin == "!" {
             NamePlan::retire()
         } else {
@@ -180,12 +195,14 @@ where
     Ok(())
 }
 
-/// The names member 1's layout and raise resolve; the raise lays `relay` once its name retired.
+/// The names member 1's layout and raise resolve; the raise lays `relay`
+/// once its name retired. Member 0's raise reads the length of `stud`.
 #[derive(Default)]
 struct Watch {
     layout: Option<EntityName>,
     raise: Option<EntityName>,
     relay: Option<&'static str>,
+    stud: Option<EntityRef<Stud>>,
 }
 
 /// One run: its producer, its member's position, and whether the name it
@@ -244,6 +261,10 @@ fn open(shared: &Shared) -> Home<Rigging> {
         })
         .produce_rows::<Raise, Member>(move |r, id, rows| {
             let (frame, position) = (r.field(id, Member::FRAME)?, r.field(id, Member::POSITION)?);
+            let stud = raise.watch.lock().unwrap().stud.filter(|_| position == 0);
+            if let Some(stud) = stud {
+                r.field(stud, Stud::LENGTH)?;
+            }
             let watch = (position == 1).then(|| {
                 let watch = raise.watch.lock().unwrap();
                 (watch.raise, watch.relay)
@@ -273,121 +294,6 @@ fn open(shared: &Shared) -> Home<Rigging> {
         .open()
         .unwrap()
         .0
-}
-
-/// An edit of one member, or the member's removal.
-enum Edit<'a> {
-    Plan(&'a str),
-    Pegs(&'a str),
-    Host(Option<EntityRef<Peg>>),
-    After(usize),
-    Bias(u64),
-    Delete,
-}
-
-struct Rig {
-    shared: Shared,
-    _home: Home<Rigging>,
-    s: Session<Rigging>,
-    members: Vec<EntityRef<Member>>,
-}
-
-impl Rig {
-    /// One frame with a member at each position, laying out `plans` and
-    /// raising `pegs`; each stud's mark lists the tags `marks` gives it.
-    fn new(plans: &[&str], pegs: &[&str], marks: &[(&str, &str)]) -> Self {
-        let shared = Shared::default();
-        shared.mark(marks);
-        let home = open(&shared);
-        let who = principal(&home, "rigger", OWNER);
-        let s = home.session(who).unwrap();
-        let (members, _) = s
-            .act::<Build, _>(Run::Fresh, who, None, |d| {
-                let frame = d.insert(Frame { revision: 0 })?;
-                let mut members = Vec::new();
-                for (position, (plan, pegs)) in (0..).zip(plans.iter().zip(pegs)) {
-                    members.push(d.insert(Member {
-                        frame,
-                        position,
-                        plan: text(plan),
-                        pegs: text(pegs),
-                        host: None,
-                        after: None,
-                        bias: 0,
-                    })?);
-                }
-                Ok(members)
-            })
-            .and_then(Acted::executed)
-            .unwrap();
-        Self {
-            shared,
-            _home: home,
-            s,
-            members,
-        }
-    }
-
-    /// Apply `edits` in one commit.
-    fn edit(&self, edits: &[(usize, Edit<'_>)]) -> Result<Committed, Error> {
-        self.s
-            .act::<Build, _>(Run::Fresh, self.s.principal(), None, |d| {
-                for (at, edit) in edits {
-                    let id = self.members[*at];
-                    match edit {
-                        Edit::Plan(plan) => d.set(id, Member::PLAN, text(plan))?,
-                        Edit::Pegs(pegs) => d.set(id, Member::PEGS, text(pegs))?,
-                        Edit::Host(host) => d.set(id, Member::HOST, *host)?,
-                        Edit::After(at) => d.set(id, Member::AFTER, Some(self.members[*at]))?,
-                        Edit::Bias(bias) => d.set(id, Member::BIAS, *bias)?,
-                        Edit::Delete => d.delete(id)?,
-                    }
-                }
-                Ok(())
-            })
-            .and_then(Acted::executed)
-            .map(|(_, receipt)| receipt)
-    }
-
-    /// The live row of `query` whose key `key_of` reads as `key`.
-    fn row<Q>(&self, query: Q, key: &str, key_of: fn(Q::From) -> String) -> EntityRef<Q::From>
-    where
-        Q: WorthQuery,
-        Q::From: AllOpen,
-        Rigging: Declares<Query, Q> + Declares<Entity, Q::From>,
-    {
-        let pin = self.s.pin().unwrap();
-        let page = pin.query(query).unwrap();
-        let mut ids = page.rows().iter().map(|r| r.id().unwrap());
-        ids.find(|&id| key_of(pin.row(id).unwrap()) == key).unwrap()
-    }
-
-    fn peg(&self, key: &str) -> EntityRef<Peg> {
-        self.row(Pegs, key, |peg| peg.key.as_str().to_owned())
-    }
-
-    fn stud(&self, key: &str) -> EntityRef<Stud> {
-        self.row(Studs, key, |stud| stud.key.as_str().to_owned())
-    }
-
-    fn tag(&self, key: &str) -> EntityRef<Tag> {
-        self.row(Tags, key, |tag| tag.key.as_str().to_owned())
-    }
-
-    fn name_of<E: WorthEntity>(&self, row: EntityRef<E>) -> EntityName {
-        self.s.pin().unwrap().name_of(row.id()).unwrap().unwrap()
-    }
-
-    fn resolve(&self, name: EntityName, selection: NameSelection) -> ResolvedName<EntityId> {
-        self.s.pin().unwrap().resolve_name(name, selection).unwrap()
-    }
-
-    fn output(&self, at: usize) -> u64 {
-        let pin = self.s.pin().unwrap();
-        pin.produced::<Layout, _>(self.members[at])
-            .unwrap()
-            .unwrap()
-    }
 }
 
 impl Shared {

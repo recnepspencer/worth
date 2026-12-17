@@ -40,22 +40,11 @@ impl Stages<'_> {
         if tx.previewer.is_none() || !tx.schema.has_footprints() {
             return Ok(self.state.has_unsettled());
         }
-        for node in self.state.unsettled() {
-            let Some((decl, id)) = self.state.target_of(node) else {
-                continue;
-            };
-            let d = tx.schema.numbered(decl)?;
-            if matches!(d.order, Order::Unranked) && d.fixed.is_none() {
-                return Ok(true);
-            }
-            let root = self
-                .state
-                .preview_root(&tx.schema, &self.materialized.1, node, id)?;
-            if preview_sees(tx.previewer.as_ref(), root)? {
-                return Ok(true);
-            }
-        }
-        Ok(false)
+        let sees = |id| preview_sees(tx.previewer.as_ref(), id);
+        let mut settling = self
+            .state
+            .settling(&tx.schema, &self.materialized.1, Some(&sees));
+        Ok(settling.next().transpose()?.is_some())
     }
 }
 
@@ -142,14 +131,16 @@ impl Frontier {
                         self.rescan |= stages.entered.is_some();
                         continue;
                     }
-                    if stage > current {
-                        // Still marked in the graph. Its own frontier will
-                        // plan after all lower-stage publications.
-                        continue;
-                    }
                 }
                 if state.holds(order_of(d, item.0)) {
                     // Still marked; it runs once the earlier names settle.
+                    // A later root of this queue may read what it publishes,
+                    // so none runs before the hold is weighed again.
+                    self.rescan |= stages.entered.is_some();
+                    continue;
+                }
+                if self.stage.is_some_and(|current| stage > current) {
+                    // Its frontier follows the lower-stage publications.
                     continue;
                 }
                 // Graph invalidation brings along the placement's whole
@@ -328,7 +319,12 @@ impl Publication<'_> {
                     continue;
                 }
                 if !self.publish(stages, settled, Vec::new())? {
-                    let pending = stages.state.unsettled();
+                    let sees = |id| preview_sees(self.tx.previewer.as_ref(), id);
+                    let pending = stages
+                        .state
+                        .settling(&self.tx.schema, &stages.materialized.1, Some(&sees))
+                        .map(|entry| entry.map(|(node, _, _)| node))
+                        .collect::<Result<_, _>>()?;
                     replan |= queue.enqueue(stages, &self.tx.schema, pending, self.targets)?;
                     continue;
                 }

@@ -1,7 +1,8 @@
 //! An earlier member's raise is never held behind a later member's layout,
 //! though that layout sits a stage before it: dispatch reaches the raise
 //! first, and the layout reads what the raise publishes once its names have
-//! settled. A member's own raise is still held behind its own layout.
+//! settled. A member's own raise is still held behind its own layout, even
+//! when what its layout emits wakes it in the middle of a wave.
 use super::*;
 
 #[test]
@@ -15,7 +16,7 @@ fn an_earlier_members_raise_settles_before_a_later_members_layout_reads_its_pegs
     *rig.shared.watch.lock().unwrap() = Watch {
         layout: Some(peg),
         raise: Some(stud),
-        relay: None,
+        ..Watch::default()
     };
     rig.shared.seen.lock().unwrap().clear();
 
@@ -52,4 +53,24 @@ fn an_earlier_members_raise_settles_before_a_later_members_layout_reads_its_pegs
         rig.resolve(rig.name_of(q), NameSelection::Exact),
         ResolvedName::Exact(q.id())
     );
+}
+
+#[test]
+fn a_held_raise_woken_inside_a_wave_still_publishes_before_a_later_layout_reads_it() {
+    let rig = Rig::new(&["s:1=s0", ""], &["q:3=q0", ""], &[]);
+    let q = rig.peg("q");
+    rig.shared.watch.lock().unwrap().stud = Some(rig.stud("s"));
+    rig.edit(&[
+        (0, Edit::Bias(2)),
+        (1, Edit::Host(Some(q))),
+        (1, Edit::After(0)),
+    ])
+    .unwrap();
+    assert_eq!(rig.output(1), 2 + 3);
+    // Member 0's raise reads its own layout's stud, so the layout's new
+    // length wakes the raise while it is held behind that layout's names.
+    // Member 1's layout reads what the raise publishes.
+    rig.edit(&[(0, Edit::Plan("s:2=s0")), (1, Edit::Bias(1))])
+        .unwrap();
+    assert_eq!(rig.output(1), 1 + 2 + 3);
 }

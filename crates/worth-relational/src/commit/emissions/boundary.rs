@@ -1,58 +1,94 @@
 //! A stage boundary settles only the names of writers that no longer wait.
-//! A writer held behind the boundary may still run, and claim or split the
-//! rows that already left its slots, so its plans, its departing rows and
-//! the rows that left it stay pending until a boundary it runs before, or
-//! the settlement's end, settles them. A writer that settles may still have
-//! siblings to run, each a subject of the same producer, and a sibling may
-//! split or merge a row that left this one: while any may still run, a
-//! departing row no lineage consumed keeps its name and stays unclaimed.
-use super::names::{Departing, Pool};
-use super::{Error, Pending, Tx};
+//! A writer held behind the boundary may still run and claim its own plans,
+//! so they stay pending until a boundary it runs before, or the
+//! settlement's end, settles them. Rows that already left a slot settle
+//! with whichever writer of the pool settles now: a sibling may split or
+//! merge them, and while a writer of the pool may still run, a departing row
+//! no lineage consumed keeps its name and stays unclaimed. A split, which
+//! one of those writers may give another side, a merge whose prior has yet
+//! to depart, or a birth of the name a row that left still keeps, waits for
+//! them too, without holding any reader.
+use super::names::{birth_name, held, parents, Pool};
+use super::{Error, Pending, Settled, Tx};
 use crate::constraints::preview_sees;
+use crate::derived::wave::{order_of, Visible};
 use crate::derived::DerivedState;
-use crate::rows::{ownership, RowKey};
-use crate::schema::Schema;
+use crate::rows::{ownership, targets, RowKey, RowSpace};
+use crate::schema::{PlannedName, Schema};
 use std::collections::{BTreeMap, BTreeSet};
 use worth_id::{EntityId, SchemaAspectId};
+use worth_value::PersistentNameId;
+
+/// A writer's output and the disclosure owner its subject's rows share.
+type PoolKey = (SchemaAspectId, EntityId);
 
 /// What a boundary leaves pending: the writers, each a subject's ownership
-/// range, still held behind it, and the outputs of producers that may run.
+/// range, still held behind it, and the pools whose producers may run.
 #[derive(Default)]
 pub(in crate::commit) struct Boundary {
     waiting: BTreeSet<RowKey>,
-    running: BTreeSet<SchemaAspectId>,
+    running: BTreeSet<PoolKey>,
+    /// Whether every pool may still run: the names settled may yet wake a
+    /// producer that claims or splits a row that left.
+    provisional: bool,
 }
 
 impl Boundary {
     /// Whether the writer `writer` of a subject waits for a later boundary.
-    pub(super) fn waits(&self, writer: RowKey) -> bool {
+    fn waits(&self, writer: RowKey) -> bool {
         self.waiting.contains(&writer)
     }
 
-    /// Whether some subject of the producer of `output` may still run.
-    pub(super) fn runs(&self, output: SchemaAspectId) -> bool {
-        self.running.contains(&output)
+    /// Whether some subject of the pool `key` may still run.
+    pub(super) fn runs(&self, key: PoolKey) -> bool {
+        self.running.contains(&key)
+    }
+
+    /// Whether the pool `key` keeps what may still settle otherwise: a row
+    /// that left, a lineage not yet complete, a draft's names.
+    fn keeps(&self, key: PoolKey) -> bool {
+        self.provisional || self.runs(key)
+    }
+
+    /// The same boundary before the names it settles wake their readers:
+    /// every row that left stays, unclaimed and named.
+    pub(in crate::commit) fn provisional(mut self) -> Self {
+        self.provisional = true;
+        self
     }
 }
 
+/// The disclosure owner whose pool the rows `subject` emits settle in.
+fn owner_of(tx: &mut Tx, subject: EntityId) -> Result<EntityId, Error> {
+    let Some(via) = (tx.schema.classes().child(subject.table())).map(|class| class.via) else {
+        return Ok(subject);
+    };
+    let owners = targets(&mut tx.rows, subject, via)?;
+    Ok(owners.first().copied().unwrap_or(subject))
+}
+
 impl Pending {
-    /// The boundary `state` reaches once no producer can run.
+    /// Only visible, unsettled writers can wait. A deleted subject may
+    /// still have a rank in the pool, but no writer to run at that rank.
     pub(in crate::commit) fn boundary(
         &self,
+        tx: &mut Tx,
         schema: &Schema,
         state: &DerivedState,
+        (rows, sees): (&RowSpace, Option<&Visible<'_>>),
     ) -> Result<Boundary, Error> {
         let mut boundary = Boundary::default();
-        for (&(output, _), pool) in &self.pools {
-            for (&subject, &rank) in &pool.ranks {
-                if state.holds_writer(schema, output, rank)? {
-                    boundary.waiting.insert(ownership(subject, output));
-                }
+        for entry in state.settling(schema, rows, sees) {
+            let (_, subject, decl) = entry?;
+            if decl.emits.is_empty() {
+                continue;
             }
-        }
-        for node in state.unsettled() {
-            if let Some((decl, _)) = state.target_of(node) {
-                boundary.running.insert(schema.numbered(decl)?.output());
+            let key = (decl.output(), owner_of(tx, subject)?);
+            boundary.running.insert(key);
+            if let Some(rank) = self.pools.get(&key).and_then(|p| p.ranks.get(&subject))
+                && state.holds(order_of(decl, *rank))
+            {
+                boundary.waiting.insert(ownership(subject, key.0));
             }
         }
         Ok(boundary)
@@ -61,10 +97,10 @@ impl Pending {
     /// Whether `boundary` settles any name: a writer's that no longer
     /// waits, or a departing row's whose producer no longer runs.
     pub(in crate::commit) fn settles(&self, boundary: &Boundary) -> bool {
-        (self.pools.iter()).any(|(&(output, _), pool)| {
+        (self.pools.iter()).any(|(&key, pool)| {
             let mut writers = pool.ranks.keys();
-            writers.any(|&subject| !boundary.waits(ownership(subject, output)))
-                || !boundary.runs(output) && !pool.departing.is_empty()
+            writers.any(|&subject| !boundary.waits(ownership(subject, key.0)))
+                || !boundary.runs(key) && !pool.departing.is_empty()
         })
     }
 
@@ -74,11 +110,17 @@ impl Pending {
         tx: &mut Tx,
         boundary: &Boundary,
     ) -> Result<(), Error> {
-        let mut lent = self.lent.iter();
-        if lent.any(|(w, _)| !boundary.waits(*w) && !boundary.runs(w.aspect())) {
-            return Err(Error::Schema("emitted identity already exists"));
+        for &(writer, _) in &self.lent {
+            let key = (writer.aspect(), owner_of(tx, writer.entity())?);
+            if !boundary.runs(key) {
+                return Err(Error::Schema("emitted identity already exists"));
+            }
         }
         let mut pools = std::mem::take(&mut self.pools);
+        let plans = pools.values().flat_map(|pool| pool.plans.values());
+        let live: BTreeSet<_> = plans.flat_map(|(rows, _)| rows.values().copied()).collect();
+        // A draft can consume names even with no new rows. Its lineage must
+        // land as a whole, including when this pool also has local plans.
         let mut drafted = BTreeSet::new();
         for key in tx.imported.drafted.pools() {
             if preview_sees(tx.previewer.as_ref(), key.1)? {
@@ -86,76 +128,149 @@ impl Pending {
                 drafted.insert(key);
             }
         }
-        let plans = pools.values().flat_map(|pool| pool.plans.values());
-        let live = plans.flat_map(|(rows, _)| rows.values().copied());
-        let live: BTreeSet<_> = live.collect();
-        for (&key, pool) in &mut pools {
-            // A row that returned keeps its name, whatever its plan states.
+        for (key, mut pool) in pools {
             pool.part(|id| !live.contains(id));
-            let later = pool.defer(key.0, boundary);
+            let keep = boundary.keeps(key);
+            let mut later = pool.defer(key.0, boundary);
+            if keep && drafted.contains(&key) {
+                later.plans.append(&mut pool.plans);
+                later.departing = pool.departing;
+            } else {
+                if keep {
+                    pool.defer_incomplete(tx, &mut later, &self.settled)?;
+                }
+                let landed = pool.carry(tx, key, &self.settled)?;
+                later.departing = pool.apply(tx, (key.0, keep), &landed, &self.settled)?;
+            }
             if !later.is_empty() {
                 self.pools.insert(key, later);
             }
         }
-        // Only a draft's landing settles a pool whose writers all wait.
-        pools.retain(|key, pool| !pool.is_empty() || drafted.contains(key));
-        let settled = std::mem::take(&mut self.settled);
-        for (&key, pool) in &mut pools {
-            let landed = pool.carry(tx, key, &settled)?;
-            let kept = pool.apply(tx, (key.0, boundary.runs(key.0)), &landed, &settled)?;
-            let later = &mut self.pools.entry(key).or_default().departing;
-            for (local, holders) in kept {
-                later.entry(local).or_default().extend(holders);
-            }
-        }
         // What still waits is still unnamed, or still stands where it did.
-        self.pools.retain(|_, pool| !pool.is_empty());
         let pending: BTreeSet<_> = self.pools.values().flat_map(Pool::rows).collect();
         self.fresh.retain(|id| pending.contains(id));
-        let stands = settled.into_iter().filter(|(id, _)| pending.contains(id));
-        self.settled = stands.collect();
+        self.settled.retain(|id, _| pending.contains(id));
         Ok(())
     }
 }
 
+/// Whether a planned name's lineage may yet change, and the departing rows
+/// whose names it takes.
+type Lineage = (bool, Vec<EntityId>);
+
 impl Pool {
-    /// Takes out the subjects whose writer of `output` waits at `boundary`.
+    /// Takes out the plans and ranks of the subjects whose writer of
+    /// `output` waits at `boundary`. The rows that left them stay.
     fn defer(&mut self, output: SchemaAspectId, boundary: &Boundary) -> Pool {
-        let waits = |subject: &EntityId| boundary.waits(ownership(*subject, output));
         let mut later = Pool::default();
-        (later.plans, self.plans) = take_where(&mut self.plans, waits);
-        (later.ranks, self.ranks) = take_where(&mut self.ranks, waits);
-        let mut stay = Departing::new();
-        for (local, mut holders) in std::mem::take(&mut self.departing) {
-            let (left, stays) = take_where(&mut holders, waits);
-            for (part, holders) in [(&mut later.departing, left), (&mut stay, stays)] {
-                if !holders.is_empty() {
-                    part.insert(local.clone(), holders);
-                }
-            }
+        for (subject, rank) in self
+            .ranks
+            .extract_if(.., |&id, _| boundary.waits(ownership(id, output)))
+        {
+            later.ranks.insert(subject, rank);
+            later.plans.extend(self.plans.remove_entry(&subject));
         }
-        self.departing = stay;
         later
     }
 
-    pub(super) fn is_empty(&self) -> bool {
-        self.plans.is_empty() && self.departing.is_empty()
+    /// Moves to `later` the plan of each subject with a lineage a writer
+    /// that may still run could yet complete: a split, which another writer
+    /// may give a side; a merge whose prior has yet to depart; a birth of a
+    /// name a departing row keeps until it retires; or one taking a name a
+    /// plan in `later` takes too, which settles with it. Its rank stays
+    /// behind, so no reader waits for it.
+    fn defer_incomplete(
+        &mut self,
+        tx: &mut Tx,
+        later: &mut Pool,
+        settled: &Settled,
+    ) -> Result<(), Error> {
+        if self.plans.is_empty() {
+            return Ok(());
+        }
+        let mut kept = BTreeSet::new();
+        for &id in self.departing.values().flat_map(BTreeMap::values) {
+            kept.extend(held(tx, id)?);
+        }
+        // A subject's plans settle together. Follow shared priors once,
+        // without rereading the naming index on each transitive step.
+        let mut users = BTreeMap::<_, Vec<_>>::new();
+        let mut inputs = BTreeMap::<_, Vec<_>>::new();
+        let mut waiting: Vec<_> = later.plans.keys().copied().collect();
+        for (&subject, (rows, plans)) in self.plans.iter().chain(&later.plans) {
+            for (local, plan) in plans {
+                let Some(&id) = rows.get(local) else { continue };
+                let (wait, priors) =
+                    self.lineage(tx, (subject, local, id), plan, (settled, &kept))?;
+                if wait {
+                    waiting.push(subject);
+                }
+                for prior in priors {
+                    users.entry(prior).or_default().push(subject);
+                    inputs.entry(subject).or_default().push(prior);
+                }
+            }
+        }
+        while let Some(subject) = waiting.pop() {
+            later.plans.extend(self.plans.remove_entry(&subject));
+            self.ranks.remove(&subject);
+            for prior in inputs.remove(&subject).into_iter().flatten() {
+                waiting.extend(users.remove(&prior).into_iter().flatten());
+            }
+        }
+        Ok(())
+    }
+
+    /// The lineage `plan` gives the row `id` in the slot `local` of
+    /// `subject`, while departing rows keep the names `kept`.
+    fn lineage(
+        &self,
+        tx: &mut Tx,
+        (subject, local, id): (EntityId, &super::Local, EntityId),
+        plan: &PlannedName,
+        (settled, kept): (&Settled, &BTreeSet<PersistentNameId>),
+    ) -> Result<Lineage, Error> {
+        let named = held(tx, id)?.is_some();
+        let needs: Vec<_> = match plan {
+            PlannedName::Birth(scheme, occurrence) => {
+                let wait =
+                    !named && !kept.is_empty() && kept.contains(&birth_name(*scheme, occurrence));
+                return Ok((wait, Vec::new()));
+            }
+            PlannedName::Retire => return Ok((false, Vec::new())),
+            PlannedName::Split(..) | PlannedName::Merge(_) if named => {
+                return Ok((false, Vec::new()))
+            }
+            PlannedName::Split(..) | PlannedName::Merge(_) => parents(local.0, plan),
+            PlannedName::MergeKeeping(keeper, absorbed) => {
+                let stood = settled.get(&id).map(|stood| &stood.merge);
+                if named
+                    && (*keeper != local.1 || stood.is_some_and(|s| s.states(keeper, absorbed)))
+                {
+                    return Ok((false, Vec::new()));
+                }
+                let keeps = (!named).then(|| (local.0, keeper.clone()));
+                (absorbed.iter().map(|key| (local.0, key.clone())))
+                    .chain(keeps)
+                    .collect()
+            }
+        };
+        let priors: Vec<_> = needs
+            .iter()
+            .filter_map(|key| self.prior(subject, key).ok())
+            .collect();
+        let splits = matches!(plan, PlannedName::Split(..));
+        Ok((splits || priors.len() < needs.len(), priors))
+    }
+
+    fn is_empty(&self) -> bool {
+        self.plans.is_empty() && self.departing.is_empty() && self.ranks.is_empty()
     }
 
     /// Every row the pool holds or saw depart.
-    pub(super) fn rows(&self) -> impl Iterator<Item = EntityId> + '_ {
+    fn rows(&self) -> impl Iterator<Item = EntityId> + '_ {
         let planned = self.plans.values().flat_map(|(rows, _)| rows.values());
         let departing = self.departing.values().flat_map(BTreeMap::values);
         planned.chain(departing).copied()
     }
-}
-
-/// Splits `map` into the entries whose key `pick` accepts and the rest.
-fn take_where<V>(
-    map: &mut BTreeMap<EntityId, V>,
-    pick: impl Fn(&EntityId) -> bool,
-) -> (BTreeMap<EntityId, V>, BTreeMap<EntityId, V>) {
-    std::mem::take(map)
-        .into_iter()
-        .partition(|(id, _)| pick(id))
 }
