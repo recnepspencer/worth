@@ -3,7 +3,7 @@
 //! reductions wait for all writers, including newly emitted subjects.
 use super::state::GraphReads;
 use super::{signal, DerivedReport, DerivedState, Target};
-use crate::indexes::{rank_of, IndexSet, Watch};
+use crate::indexes::{IndexSet, Watch};
 use crate::rows::RowSpace;
 use crate::schema::{DerivedDecl, Order, Produced, ProducerFailure, Schema};
 use crate::Error;
@@ -15,7 +15,7 @@ use worth_signal::NodeId;
 mod dag;
 pub(crate) use dag::{Dag, FootprintIndex, FootprintWire, Item, Projections};
 mod hold;
-pub(crate) use hold::StageKey;
+pub(crate) use hold::{order_of, Hold};
 mod proposal;
 pub(crate) use proposal::Proposal;
 
@@ -89,19 +89,10 @@ impl DerivedState {
                 .target_of(node)
                 .ok_or(Error::Corrupt("missing producer target"))?;
             let decl = schema.numbered(target.0)?;
-            if self.holds_blocked(decl) {
+            let order = hold::order_in(schema, rows, decl, target.1)?;
+            if self.holds_blocked(order) {
                 continue;
             }
-            let order = match decl.order {
-                Order::Ranked { stage, .. } => (1, rank_of(schema, rows, target.1)?, stage),
-                Order::Index(_) => (0, 0, 0),
-                Order::Unranked if decl.fixed.is_some() => (0, 0, 0),
-                Order::Unranked => match decl.terminal {
-                    Some(stage) => (2, u64::from(stage), 0),
-                    None if !decl.emits.is_empty() => (3, 0, 0),
-                    None => (4, 0, 0),
-                },
-            };
             buckets
                 .entry(order)
                 .or_default()
@@ -277,7 +268,7 @@ impl DerivedState {
     ) -> Result<Vec<NodeId>, Error> {
         let mut cycle = None;
         let mut ordered = false;
-        for ((tier, _, _), bucket) in buckets {
+        for (key @ (tier, _, _), bucket) in buckets {
             // Never pass an unsettled rank or stage to run a later writer.
             if ordered && tier <= 3 {
                 continue;
@@ -287,7 +278,7 @@ impl DerivedState {
             let blocked = cycle.is_some();
             let mut nodes = Vec::new();
             for (node, entity, decl) in bucket {
-                if tier == 4 && (decl.indexed > 1 && blocked || !blocked && self.holds(decl)) {
+                if tier == 4 && (decl.indexed > 1 && blocked || !blocked && self.holds(key)) {
                     continue;
                 }
                 nodes.push(node);

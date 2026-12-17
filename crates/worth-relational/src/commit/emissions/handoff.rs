@@ -1,6 +1,7 @@
 //! Which rows a settlement still holds. A row leaves its slot for good only
 //! if nothing claims it before the settlement ends: readers lose it with the
 //! wave, its authored links are swept last.
+use super::boundary::Boundary;
 use super::names::{continues, held, Pool};
 use super::{source, Error, Local, Tx};
 use crate::constraints::deletion_set;
@@ -53,9 +54,11 @@ pub(super) fn slot_key(
 }
 
 impl Pending {
-    /// Each writer whose names have yet to settle.
-    pub(in crate::commit) fn unnamed(&self) -> impl Iterator<Item = SchemaAspectId> + '_ {
-        self.pools.keys().map(|(writer, _)| *writer)
+    /// Each writer whose names have yet to settle: its output, and the rank
+    /// of its subject.
+    pub(in crate::commit) fn unnamed(&self) -> impl Iterator<Item = (SchemaAspectId, u64)> + '_ {
+        (self.pools.iter())
+            .flat_map(|(&(output, _), pool)| pool.ranks.values().map(move |&rank| (output, rank)))
     }
 
     /// Gives `child` the slot `local` of `writer`; its name is yet to settle.
@@ -166,8 +169,13 @@ impl Pending {
             None => None,
         };
         let key = (writer.aspect(), owner.unwrap_or(subject));
+        // The row inherited its rank from the subject, which may be gone.
+        let rank = source(tx, child)?
+            .and_then(|s| s.rank)
+            .map_or(0, |r| r.rank);
         let pool = self.pools.entry(key).or_default();
         pool.plans.remove(&subject);
+        pool.ranks.insert(subject, rank);
         if !self.fresh.remove(&child) {
             (pool.departing.entry(local).or_default()).insert(subject, child);
         }
@@ -177,15 +185,30 @@ impl Pending {
 
     /// Drops the authored links of every row still unclaimed, as deleting
     /// them all at once would. A link may forbid it, and an identified one
-    /// always does: its edge is an authored row.
-    pub(in crate::commit) fn sweep(&mut self, tx: &mut Tx) -> Result<(), Error> {
-        let gone = std::mem::take(&mut self.unclaimed);
+    /// always does: its edge is an authored row. A row that left a writer
+    /// still waiting at `boundary`, or a producer that may still run, stays
+    /// unclaimed: that writer or a sibling may claim it yet.
+    pub(in crate::commit) fn sweep(
+        &mut self,
+        tx: &mut Tx,
+        boundary: &Boundary,
+    ) -> Result<(), Error> {
+        let mut gone = std::mem::take(&mut self.unclaimed);
+        for (&(output, _), pool) in &self.pools {
+            for (&subject, child) in pool.departing.values().flatten() {
+                if (boundary.runs(output) || boundary.waits(ownership(subject, output)))
+                    && let Some(stood) = gone.remove(child)
+                {
+                    self.unclaimed.insert(*child, stood);
+                }
+            }
+        }
+        // A link to a row still unclaimed goes with the row that goes now.
+        let ends = |row: EntityId| gone.contains_key(&row) || self.unclaimed.contains_key(&row);
         for &row in gone.keys() {
             for edge in incident(&mut tx.rows, row)? {
                 let decl = tx.schema.relation(edge.kind).ok();
-                if decl.is_none_or(|d| d.identified().is_none())
-                    && gone.contains_key(&edge.from)
-                    && gone.contains_key(&edge.to)
+                if decl.is_none_or(|d| d.identified().is_none()) && ends(edge.from) && ends(edge.to)
                 {
                     tx.drop_edge(edge)?;
                 }

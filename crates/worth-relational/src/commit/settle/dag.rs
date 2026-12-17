@@ -7,7 +7,7 @@ use super::{Error, NodeId, Publication, Schema, Stages, Target, Work};
 use crate::constraints::{preview_sees, Observes};
 use crate::derived::{
     signal,
-    wave::{Dag, Item},
+    wave::{order_of, Dag, Item},
 };
 use crate::schema::Order;
 pub(super) use prefix::Prefix;
@@ -148,7 +148,7 @@ impl Frontier {
                         continue;
                     }
                 }
-                if state.holds(d) {
+                if state.holds(order_of(d, item.0)) {
                     // Still marked; it runs once the earlier names settle.
                     continue;
                 }
