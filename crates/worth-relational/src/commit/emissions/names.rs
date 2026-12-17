@@ -36,6 +36,12 @@ pub(super) fn birth_name(scheme: u32, occurrence: &InlineBytes) -> PersistentNam
     grammar_of(OfEntity::TAG, &spec).mint()
 }
 
+/// A split needs at least two sides with pairwise distinct labels.
+pub(super) fn complete_split<'a>(mut sides: impl ExactSizeIterator<Item = &'a SplitKey>) -> bool {
+    let mut labels = BTreeSet::new();
+    sides.len() >= 2 && sides.all(|side| labels.insert((&side.context, &side.column)))
+}
+
 /// Whether the row `name` in the slot `local` may settle under `plan`, when
 /// `settled` is the kept merge that slot last settled.
 pub(super) fn continues(
@@ -279,8 +285,7 @@ impl Pool {
             }
         }
         for (prior, parts) in splits {
-            let labels = parts.iter().map(|(side, _)| (&side.context, &side.column));
-            if parts.len() < 2 || labels.collect::<BTreeSet<_>>().len() != parts.len() {
+            if !complete_split(parts.iter().map(|(side, _)| side)) {
                 return Err(Error::Naming("split requires distinct sides"));
             }
             batch.split_emitted(input(consume(tx, &mut used, prior)?), parts);

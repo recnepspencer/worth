@@ -17,21 +17,71 @@ fn a_drafted_stud_split_wakes_the_raise_that_splits_a_departing_peg() {
     branches.switch(MAIN).unwrap();
     // Main never saw the original stud. Only the arrival of its lineage
     // can wake the reader registered here.
+    watch_split(&rig, stud);
+    branches
+        .merge_branch(draft, &Resolutions::new(), None, None)
+        .unwrap();
+    check_splits(&rig, stud, peg);
+}
+
+#[test]
+fn a_completed_stud_split_wakes_the_raise_that_splits_a_departing_peg() {
+    let rig = Rig::new(&["", "s:3=s0", ""], &["", "", "p:3=p0"], &[]);
+    let stud = rig.name_of(rig.stud("s"));
+    let peg = rig.name_of(rig.peg("p"));
+    let split = "a:1<s#1 b:2<s#2";
+    // Learn the stable name of one side, then undo. Watching that side
+    // avoids waking Raise on the removal of the original stud.
+    rig.edit(&[(1, Edit::Plan(split))]).unwrap();
+    let side = rig.name_of(rig.stud("a"));
+    rig.s.history().undo().unwrap();
+    watch_split(&rig, side);
+    rig.edit(&[(1, Edit::Plan(split)), (2, Edit::Delete)])
+        .unwrap();
+    assert_eq!(rig.name_of(rig.stud("a")), side);
+    check_splits(&rig, stud, peg);
+}
+
+fn watch_split(rig: &Rig, name: EntityName) {
     *rig.shared.watch.lock().unwrap() = Watch {
-        split: Some(stud),
+        split: Some(name),
         relay: Some("x:1<p#1 y:2<p#2"),
         ..Watch::default()
     };
     rig.edit(&[(1, Edit::Bias(1))]).unwrap();
-    branches
-        .merge_branch(draft, &Resolutions::new(), None, None)
-        .unwrap();
+}
+
+fn check_splits(rig: &Rig, stud: EntityName, peg: EntityName) {
     let mut studs = [rig.stud("a").id(), rig.stud("b").id()];
     let mut pegs = [rig.peg("x").id(), rig.peg("y").id()];
     studs.sort();
     pegs.sort();
     assert_eq!(rig.descendants(stud), studs);
     assert_eq!(rig.descendants(peg), pegs);
+}
+
+#[test]
+fn a_birth_in_a_drafted_pool_waits_for_the_departing_studs_name() {
+    let rig = Rig::new(&["s:3=s0", "old:1=s1"], &["", ""], &[]);
+    let stud = rig.name_of(rig.stud("s"));
+    let old = rig.stud("old");
+    let name = rig.name_of(old);
+    let branches = rig.s.branches();
+    let draft = branches.create("divide-and-rekey").unwrap();
+    branches.switch(draft).unwrap();
+    rig.edit(&[
+        (0, Edit::Plan("a:1<s#1 b:2<s#2")),
+        (1, Edit::Plan("new:1=s1")),
+    ])
+    .unwrap();
+    branches.switch(MAIN).unwrap();
+    rig.edit(&[(1, Edit::Bias(1))]).unwrap();
+    branches
+        .merge_branch(draft, &Resolutions::new(), None, None)
+        .unwrap();
+    assert_ne!(rig.stud("new"), old);
+    assert_eq!(rig.name_of(rig.stud("new")), name);
+    assert_eq!(rig.descendants(stud).len(), 2);
 }
 
 #[test]

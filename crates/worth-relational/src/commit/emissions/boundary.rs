@@ -8,7 +8,8 @@
 //! one of those writers may give another side, a merge whose prior has yet
 //! to depart, or a birth of the name a row that left still keeps, waits for
 //! them too, without holding any reader.
-use super::names::{birth_name, held, parents, Pool};
+use super::landing::Landed;
+use super::names::{birth_name, complete_split, held, parents, Pool};
 use super::{Error, Pending, Settled, Tx};
 use crate::constraints::preview_sees;
 use crate::derived::wave::{order_of, Visible};
@@ -139,17 +140,17 @@ impl Pending {
             pool.part(|id| !live.contains(id));
             let keep = boundary.keeps(key);
             let mut later = pool.defer(key.0, boundary);
-            let drafted = drafted.contains(&key);
-            if drafted && boundary.runs(key) {
+            let running = boundary.runs(key);
+            if running && drafted.contains(&key) {
                 later.plans.append(&mut pool.plans);
                 later.departing = pool.departing;
             } else {
-                // A completed draft supplies its own lineage. Land it
-                // before sweeping rows its readers may yet claim.
-                if keep && !drafted {
-                    pool.defer_incomplete(tx, &mut later, &self.settled)?;
-                }
+                // Land the draft first. Local births still have to wait
+                // for departing names the draft did not consume.
                 let landed = pool.carry(tx, key, &self.settled)?;
+                if keep {
+                    pool.defer_incomplete(tx, &mut later, &self.settled, running, &landed)?;
+                }
                 later.departing = pool.apply(tx, (key.0, keep), &landed, &self.settled)?;
             }
             if !later.is_empty() {
@@ -194,6 +195,8 @@ impl Pool {
         tx: &mut Tx,
         later: &mut Pool,
         settled: &Settled,
+        running: bool,
+        landed: &Landed,
     ) -> Result<(), Error> {
         if self.plans.is_empty() {
             return Ok(());
@@ -204,21 +207,35 @@ impl Pool {
         }
         // A subject's plans settle together. Follow shared priors once,
         // without rereading the naming index on each transitive step.
+        let mut splits = BTreeMap::<_, Vec<_>>::new();
         let mut users = BTreeMap::<_, Vec<_>>::new();
         let mut inputs = BTreeMap::<_, Vec<_>>::new();
         let mut waiting: Vec<_> = later.plans.keys().copied().collect();
         for (&subject, (rows, plans)) in self.plans.iter().chain(&later.plans) {
             for (local, plan) in plans {
                 let Some(&id) = rows.get(local) else { continue };
+                if landed.rows.contains(&id) || landed.merges.contains_key(&id) {
+                    continue;
+                }
                 let (wait, priors) =
                     self.lineage(tx, (subject, local, id), plan, (settled, &kept))?;
                 if wait {
                     waiting.push(subject);
                 }
                 for prior in priors {
+                    if let PlannedName::Split(_, side) = plan {
+                        splits.entry(prior).or_default().push(side);
+                    }
                     users.entry(prior).or_default().push(subject);
                     inputs.entry(subject).or_default().push(prior);
                 }
+            }
+        }
+        // A running sibling can add a side even to a valid split.
+        // Otherwise settle it now so its readers wake before the sweep.
+        for (prior, sides) in splits {
+            if running || !complete_split(sides.into_iter()) {
+                waiting.extend(users.remove(&prior).into_iter().flatten());
             }
         }
         while let Some(subject) = waiting.pop() {
@@ -269,8 +286,7 @@ impl Pool {
             .iter()
             .filter_map(|key| self.prior(subject, key).ok())
             .collect();
-        let splits = matches!(plan, PlannedName::Split(..));
-        Ok((splits || priors.len() < needs.len(), priors))
+        Ok((priors.len() < needs.len(), priors))
     }
 
     fn is_empty(&self) -> bool {

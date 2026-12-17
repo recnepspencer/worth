@@ -279,7 +279,7 @@ fn open(shared: &Shared) -> Home<Rigging> {
             let divided = match split {
                 Some(name) => matches!(
                     r.resolve_name(name, NameSelection::AllDescendants),
-                    Ok(ResolvedName::Plural(_))
+                    Ok(ResolvedName::Exact(_) | ResolvedName::Plural(_))
                 ),
                 None => false,
             };
