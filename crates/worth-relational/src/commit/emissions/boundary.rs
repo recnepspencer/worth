@@ -44,8 +44,8 @@ impl Boundary {
         self.running.contains(&key)
     }
 
-    /// Whether the pool `key` keeps what may still settle otherwise: a row
-    /// that left, a lineage not yet complete, a draft's names.
+    /// Keep departing rows and loans until readers of newly settled
+    /// names have had a chance to wake their writers.
     fn keeps(&self, key: PoolKey) -> bool {
         self.provisional || self.runs(key)
     }
@@ -110,10 +110,17 @@ impl Pending {
         tx: &mut Tx,
         boundary: &Boundary,
     ) -> Result<(), Error> {
-        for &(writer, _) in &self.lent {
+        for (writer, local) in &self.lent {
             let key = (writer.aspect(), owner_of(tx, writer.entity())?);
-            if !boundary.runs(key) {
+            if !boundary.keeps(key) {
                 return Err(Error::Schema("emitted identity already exists"));
+            }
+            // The lender must omit this slot on a later run. Its current
+            // plan cannot give the borrowed name to a replacement row.
+            if let Some(pool) = self.pools.get_mut(&key)
+                && let Some((_, plans)) = pool.plans.get_mut(&writer.entity())
+            {
+                plans.remove(local);
             }
         }
         let mut pools = std::mem::take(&mut self.pools);
@@ -132,11 +139,14 @@ impl Pending {
             pool.part(|id| !live.contains(id));
             let keep = boundary.keeps(key);
             let mut later = pool.defer(key.0, boundary);
-            if keep && drafted.contains(&key) {
+            let drafted = drafted.contains(&key);
+            if drafted && boundary.runs(key) {
                 later.plans.append(&mut pool.plans);
                 later.departing = pool.departing;
             } else {
-                if keep {
+                // A completed draft supplies its own lineage. Land it
+                // before sweeping rows its readers may yet claim.
+                if keep && !drafted {
                     pool.defer_incomplete(tx, &mut later, &self.settled)?;
                 }
                 let landed = pool.carry(tx, key, &self.settled)?;

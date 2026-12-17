@@ -14,9 +14,11 @@
 mod braces;
 mod departures;
 mod lineage;
+mod name_wakes;
 mod ordering;
 mod partitions;
 mod prerequisites;
+mod queued_readers;
 mod rig;
 
 use super::fixture::config;
@@ -201,6 +203,7 @@ where
 struct Watch {
     layout: Option<EntityName>,
     raise: Option<EntityName>,
+    split: Option<EntityName>,
     relay: Option<&'static str>,
     stud: Option<EntityRef<Stud>>,
 }
@@ -267,13 +270,20 @@ fn open(shared: &Shared) -> Home<Rigging> {
             }
             let watch = (position == 1).then(|| {
                 let watch = raise.watch.lock().unwrap();
-                (watch.raise, watch.relay)
+                (watch.raise, watch.split, watch.relay)
             });
-            let (watched, relay) = watch.unwrap_or_default();
+            let (watched, split, relay) = watch.unwrap_or_default();
             let seen = retired(r, watched)?;
             raise.seen.lock().unwrap().push(("raise", position, seen));
             let pegs = r.field(id, Member::PEGS)?;
-            let laid = relay.filter(|_| seen == Some(true));
+            let divided = match split {
+                Some(name) => matches!(
+                    r.resolve_name(name, NameSelection::AllDescendants),
+                    Ok(ResolvedName::Plural(_))
+                ),
+                None => false,
+            };
+            let laid = relay.filter(|_| seen == Some(true) || divided);
             lay::<_, PegNames, _>(rows, laid.unwrap_or(pegs.as_str()), |key, length| Peg {
                 frame,
                 key: text(key),

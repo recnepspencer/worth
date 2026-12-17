@@ -188,11 +188,18 @@ impl Frontier {
                 continue;
             };
             if !stages.state.graph.is_current(node).map_err(signal)? {
-                nodes.push(node);
-                if matches!(schema.numbered(target.0)?.order, Order::Ranked { .. }) {
+                let decl = schema.numbered(target.0)?;
+                if matches!(decl.order, Order::Ranked { .. }) {
                     let item = stages.state.item(schema, &stages.materialized.1, node)?;
+                    // An emitter woken since enqueue may now hold this
+                    // layer. Leave its marks for the next frontier.
+                    if stages.state.holds(order_of(decl, item.0)) {
+                        self.rescan = true;
+                        return Ok(Vec::new());
+                    }
                     members.insert(target, item);
                 }
+                nodes.push(node);
             }
         }
         Ok(nodes)
@@ -269,12 +276,11 @@ impl Publication<'_> {
                 return Ok(());
             }
             self.report.dag_waves += 1;
-            self.report.dag_nodes_executed += wave.len();
             let before = stages.materialized.1.clone();
             let start = stages.materialized.0.len();
 
             let mut replan = false;
-            loop {
+            while !queue.rescan {
                 let ranked = queue.projections.is_empty();
                 let mut members = BTreeMap::new();
                 let targets = queue.next(&wave);
@@ -353,12 +359,16 @@ impl Publication<'_> {
                     &|id| preview_sees(queue.preview.as_ref(), id),
                 )?;
             }
+            if queue.rescan {
+                return Ok(());
+            }
+            self.report.dag_nodes_executed += wave.len();
             for item in wave {
                 queue.roots.remove(&item);
                 queue.pending.remove(&item);
                 dag.release(item)?;
             }
-            if replan || queue.rescan {
+            if replan {
                 return Ok(());
             }
         }
