@@ -63,6 +63,7 @@ mod suite {
     mod effect_standing_races;
     mod effects_and_schedules;
     mod emergency_elevation;
+    mod emitted_member_footprints;
     mod error_and_firewall;
     mod field_history;
     mod field_merge;

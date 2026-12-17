@@ -10,6 +10,8 @@ pub enum Lane {
     Reader(EntityId),
     Interval,
     Spatial,
+    /// An emitted member a reader names. Only resolution looks it up.
+    Member(EntityId),
 }
 
 type Axis = [u64; 3];
@@ -71,7 +73,8 @@ impl RankedFootprint {
 
     /// Does this declaration justify a read from an earlier root?
     pub fn covers(&self, writer: EntityId, prior: &Self) -> bool {
-        if self.references().contains(&writer)
+        if self.unresolved()
+            || self.roots().any(|root| root == writer)
             || matches!(self.extent(), Footprint::All)
             || matches!(prior.extent(), Footprint::All)
         {

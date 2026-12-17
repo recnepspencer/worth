@@ -18,11 +18,18 @@ pub enum Footprint {
     All,
 }
 
-/// A conservative extent plus references to earlier ranked roots.
+/// A conservative extent plus references to earlier ranked entities.
+///
+/// A reference names a semantic member: an authored ranked root or a row
+/// one emits. Scheduling orders roots, so projection resolves each member
+/// to the root that currently publishes it. Until then every reference is
+/// its own root.
 #[derive(Clone, Debug, PartialEq)]
 pub struct RankedFootprint {
     extent: Footprint,
     references: Vec<EntityId>,
+    // Empty until projection; then one publisher per member, in order.
+    resolution: Vec<Option<EntityId>>,
 }
 
 impl Footprint {
@@ -30,6 +37,7 @@ impl Footprint {
         RankedFootprint {
             extent: self,
             references: references.into_iter().collect(),
+            resolution: Vec::new(),
         }
     }
 }
@@ -54,6 +62,9 @@ impl RankedFootprint {
             {
                 Err("invalid spatial footprint")
             }
+            _ if !self.resolution.is_empty() && self.resolution.len() != self.references.len() => {
+                Err("footprint resolution length")
+            }
             Footprint::Interval { .. }
             | Footprint::SpatialBox3D { .. }
             | Footprint::All
@@ -63,14 +74,57 @@ impl RankedFootprint {
     pub fn extent(&self) -> &Footprint {
         &self.extent
     }
+    /// The semantic members this declaration names.
     pub fn references(&self) -> &[EntityId] {
         &self.references
+    }
+
+    /// Each member with the root that publishes it, if any. Before
+    /// projection every member is its own root.
+    pub fn resolution(&self) -> impl Iterator<Item = (EntityId, Option<EntityId>)> + '_ {
+        let own = self.resolution.is_empty();
+        self.references.iter().enumerate().map(move |(i, &member)| {
+            let root = if own {
+                Some(member)
+            } else {
+                self.resolution.get(i).copied().flatten()
+            };
+            (member, root)
+        })
+    }
+
+    /// The scheduling roots the members resolved to.
+    pub fn roots(&self) -> impl Iterator<Item = EntityId> + '_ {
+        self.resolution().filter_map(|(_, root)| root)
+    }
+
+    /// Whether some member resolved to no root of this partition. Any
+    /// earlier root may still publish it, so the reader waits for all.
+    pub fn unresolved(&self) -> bool {
+        self.resolution().any(|(_, root)| root.is_none())
+    }
+
+    /// The members a root does not stand for, indexed so a change of
+    /// their publisher finds this reader again.
+    pub fn members(&self) -> impl Iterator<Item = EntityId> + '_ {
+        self.resolution()
+            .filter(|&(member, root)| root != Some(member))
+            .map(|(member, _)| member)
+    }
+
+    /// The same declaration scheduled on each member's publisher at
+    /// projection, in member order.
+    #[must_use]
+    pub fn resolved(mut self, publishers: Vec<Option<EntityId>>) -> Self {
+        self.resolution = publishers;
+        self
     }
 }
 
 impl WorthBinaryValue for RankedFootprint {
-    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.ranked_footprint", 1);
-    const MIN_WIRE_BYTES: usize = 1 + Vec::<EntityId>::MIN_WIRE_BYTES;
+    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.ranked_footprint", 2);
+    const MIN_WIRE_BYTES: usize =
+        1 + Vec::<EntityId>::MIN_WIRE_BYTES + Vec::<Option<EntityId>>::MIN_WIRE_BYTES;
 
     fn encode(&self, out: &mut ColumnWriter) -> Result<(), Error> {
         self.validate().map_err(|what| Error::OutOfRange { what })?;
@@ -91,7 +145,8 @@ impl WorthBinaryValue for RankedFootprint {
                 out.write(&max.map(f64::to_bits))?;
             }
         }
-        out.write(&self.references)
+        out.write(&self.references)?;
+        out.write(&self.resolution)
     }
 
     fn decode(input: &mut ColumnReader<'_>) -> Result<Self, Error> {
@@ -115,6 +170,7 @@ impl WorthBinaryValue for RankedFootprint {
         let image = Self {
             extent,
             references: input.read()?,
+            resolution: input.read()?,
         };
         image
             .validate()

@@ -9,6 +9,7 @@
 //! output, disclosed with that row, never carries what another row's scope
 //! withholds.
 
+mod names;
 mod ranks;
 mod reads;
 mod rows;
@@ -249,6 +250,12 @@ impl ProducerRegistry {
             layouts: read,
             emitted,
             naming: program.parts().naming,
+            schemes: (program.parts().naming.iter())
+                .map(|scheme| {
+                    let lowered = crate::schema::lower_scheme(program, scheme)?;
+                    Ok((scheme.name(), lowered.id()))
+                })
+                .collect::<Result<_, Error>>()?,
             relations: program.parts().relations,
             outputs: self
                 .registered

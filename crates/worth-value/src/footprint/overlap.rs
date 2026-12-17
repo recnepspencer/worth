@@ -51,8 +51,20 @@ fn key_edges<E>(
                 edge(writer, item)?
             }
             for posting in values {
-                for named in posting.references() {
-                    if let Some(&writer) = earlier.get(named) {
+                // A member no root publishes yet, or one whose publisher
+                // runs now and may hand it over, may come from any of them.
+                let mut open = false;
+                for (member, root) in posting.resolution() {
+                    match root.and_then(|root| earlier.get(&root)) {
+                        Some(&writer) => {
+                            edge(writer, item)?;
+                            open |= root != Some(member);
+                        }
+                        None => open |= root.is_none(),
+                    }
+                }
+                if open {
+                    for &writer in &since {
                         edge(writer, item)?
                     }
                 }

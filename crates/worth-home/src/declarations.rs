@@ -130,8 +130,9 @@ impl Declarations {
         let binding = (identity.finish(), hash.finish());
         // Scheduling metadata may change without invalidating durable
         // outputs or WAL records. Bind the cache separately to both.
+        // Version 2 images resolve emitted members to their publishers.
         let mut digest = Derivation::new(Domain::Declarations)
-            .fixed(b"footprints-v1")
+            .fixed(b"footprints-v2")
             .fixed(&binding.0)
             .fixed(&binding.1);
         let mut present = false;

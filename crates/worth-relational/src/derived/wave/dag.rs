@@ -6,6 +6,7 @@ use crate::rows::directory_key;
 pub(crate) use index::{FootprintIndex, FootprintWire};
 mod history;
 mod honesty;
+mod publishers;
 use super::{BTreeMap, DerivedState, Error, NodeId, RowSpace, Schema, Work};
 use crate::indexes::{field, rank_of};
 use crate::rows::{source_record, EmissionSource};
@@ -47,7 +48,7 @@ pub(crate) fn project_root(
         None => Footprint::All.into(),
     };
     posting.validate().map_err(Error::Schema)?;
-    Ok(Arc::new(posting))
+    Ok(Arc::new(publishers::resolve(schema, rows, id, posting)?))
 }
 
 /// A posting across one change. Until publication retracts the prior

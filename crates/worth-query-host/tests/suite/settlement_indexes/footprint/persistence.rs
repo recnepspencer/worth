@@ -79,7 +79,7 @@ fn barrier(replay: bool, undo: bool, redo: bool) -> Vec<u8> {
 // Opening the WAL advances the home and main branch incarnations.
 // Compare every page byte, including the entire derived header, allowing
 // exactly these two increments and the containing manifest's checksum.
-fn checkpoint_parity(live: Vec<u8>, mut replay: Vec<u8>) {
+pub(crate) fn checkpoint_parity(live: Vec<u8>, mut replay: Vec<u8>) {
     const HEADER: usize = 16;
     const SLOT: usize = worth_store::MAX_PAGE_BYTES + HEADER;
     assert_eq!(live.len(), replay.len());

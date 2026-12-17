@@ -1,0 +1,88 @@
+//! A reader may name a stud of another frame. That frame's partition never
+//! publishes to the reader, so whether the stud stands there changes neither
+//! the reader's schedule nor what a reviewer denied that frame sees.
+use super::super::fixture::VIEWER;
+use super::*;
+use worth_query_host::{Grant, GrantTarget, Resolutions, Rights, MAIN};
+
+/// What the owner, denied the hidden frame, sees of a merge that edits the
+/// visible frame's publisher and reader. The hidden frame's stud stands only
+/// if `standing`.
+fn review(standing: bool) -> String {
+    let w = setup(&RamDisk::new(), &["a:1=a", ""]);
+    let who = w.s.principal();
+    let ((hidden, other), _) =
+        w.s.act::<Build, _>(Run::Fresh, who, None, |d| {
+            let frame = d.insert(Frame { revision: 0 })?;
+            Ok((frame, d.insert(member(frame, 0, "f:3=f"))?))
+        })
+        .and_then(Acted::executed)
+        .unwrap();
+    let foreign = w.stud("f");
+    let (reader, first) = (w.members[1], w.members[0]);
+    w.s.act::<Build, _>(Run::Fresh, who, None, |d| {
+        d.set(reader, Member::HOST, Some(foreign))?;
+        d.set(reader, Member::AFTER, Some(first))
+    })
+    .and_then(Acted::executed)
+    .unwrap();
+    if !standing {
+        w.s.act::<Build, _>(Run::Fresh, who, None, |d| {
+            d.set(other, Member::PLAN, text(""))
+        })
+        .and_then(Acted::executed)
+        .unwrap();
+    }
+    let branches = w.s.branches();
+    let source = branches.create("proposals").unwrap();
+    branches.switch(source).unwrap();
+    // Lawful one at a time, the two edits arrive together on main.
+    w.edit(&[(0, Edit::Plan("a:2=a"))]).unwrap();
+    w.edit(&[(1, Edit::Bias(5))]).unwrap();
+    branches.switch(MAIN).unwrap();
+    let gov = w.home.governance();
+    let deny = Grant::deny(
+        gov.grant_id(b"hidden frame"),
+        who,
+        Rights::of(VIEWER),
+        GrantTarget::Entity(hidden.id()),
+    );
+    gov.grant(&deny).unwrap();
+    let shown = branches.preview_merge(source, &Resolutions::new());
+    let shown = shown.unwrap();
+    format!("{:?} {:?}", shown.conflicts(), shown.landed_values())
+}
+
+#[test]
+fn a_foreign_stud_standing_or_not_never_reaches_a_reader_or_its_reviewer() {
+    assert_eq!(review(true), review(false));
+}
+
+#[test]
+fn a_reader_naming_a_foreign_stud_still_waits_for_its_own_frame() {
+    for standing in [true, false] {
+        let w = setup(&RamDisk::new(), &["a:1=a", ""]);
+        let who = w.s.principal();
+        let (other, _) =
+            w.s.act::<Build, _>(Run::Fresh, who, None, |d| {
+                let frame = d.insert(Frame { revision: 0 })?;
+                d.insert(member(frame, 0, "f:3=f"))
+            })
+            .and_then(Acted::executed)
+            .unwrap();
+        let foreign = w.stud("f");
+        w.edit(&[(1, Edit::Host(Some(foreign)))]).unwrap();
+        if !standing {
+            w.s.act::<Build, _>(Run::Fresh, who, None, |d| {
+                d.set(other, Member::PLAN, text(""))
+            })
+            .and_then(Acted::executed)
+            .unwrap();
+        }
+        // The other frame's stud is never read from this frame.
+        assert_eq!(w.output(1), 0);
+        let receipt = w.edit(&[(0, Edit::Plan("a:2=a")), (1, Edit::Bias(5))]);
+        assert_eq!(receipt.unwrap().derived().dag_waves, 2);
+        assert_eq!(w.output(1), 5);
+    }
+}

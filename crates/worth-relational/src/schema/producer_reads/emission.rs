@@ -173,6 +173,18 @@ impl DerivedReads<'_, '_> {
         self.schema.in_disclosure_class(table)
     }
 
+    /// The typed label of split side `side` under `role` in naming scheme
+    /// `scheme`, exactly as a pinned reader selects it.
+    pub fn split_label<D: WorthBinaryValue + Eq>(
+        &self,
+        scheme: u32,
+        role: u16,
+        side: &D,
+    ) -> Result<crate::SplitLabel, Unproduced> {
+        (self.schema.split_label(scheme, role, side))
+            .map_err(|error| Unproduced::refused(error.to_string()))
+    }
+
     pub fn emit_link(
         &mut self,
         kind: u32,

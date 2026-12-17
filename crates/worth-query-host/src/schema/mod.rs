@@ -8,6 +8,8 @@ mod entity;
 mod formula;
 mod ids;
 mod index;
+mod naming;
+pub(crate) use naming::lower_scheme;
 mod policy;
 mod predicate;
 pub(crate) use predicate::Predicate;
@@ -24,7 +26,7 @@ use worth_query_decl::{
     NamedKind, NamingSchemeDecl, ProgramDecl, ProgramParts, QueryDecl,
     RelationDecl as DeclRelation, RowScope, WorthEntity, WorthNamingScheme,
 };
-use worth_relational::{AspectDecl, DerivedDecl, NamingScheme, RelationDecl, Schema};
+use worth_relational::{AspectDecl, DerivedDecl, RelationDecl, Schema};
 
 pub(crate) use cells::{AspectWrite, RowState};
 pub(crate) use class::ClassSide;
@@ -305,35 +307,6 @@ impl Lowered {
         }
         self.scheme::<S::Target>(name)
     }
-}
-
-fn lower_scheme(program: &ProgramDecl, scheme: &NamingSchemeDecl) -> Result<NamingScheme, Error> {
-    let name = scheme.name();
-    if scheme.split_rules().is_empty() {
-        return Ok(NamingScheme::new(worth_id::name_id("scheme", name)));
-    }
-    let NamedKind::Entity(target) = scheme.kind() else {
-        return Err(Error::unsupported(
-            name,
-            "only entity naming schemes are lowered",
-        ));
-    };
-    let entity = program
-        .entity(target)
-        .ok_or(Error::Undeclared { name: target })?;
-    let rules = scheme
-        .split_rules()
-        .iter()
-        .map(|r| (r.role(), r.discriminator()))
-        .collect();
-    Ok(NamingScheme::entity(
-        program.name(),
-        name,
-        scheme.version(),
-        scheme.role_namespace(),
-        entity.table(),
-        rules,
-    ))
 }
 
 fn lower_relation(
