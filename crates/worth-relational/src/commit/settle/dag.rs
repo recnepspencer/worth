@@ -131,16 +131,17 @@ impl Frontier {
                         self.rescan |= stages.entered.is_some();
                         continue;
                     }
+                    // Later stages already wait for a new frontier and its
+                    // name boundary. They cannot interrupt this stage.
+                    if stage > current {
+                        continue;
+                    }
                 }
                 if state.holds(order_of(d, item.0)) {
                     // Still marked; it runs once the earlier names settle.
                     // A later root of this queue may read what it publishes,
                     // so none runs before the hold is weighed again.
                     self.rescan |= stages.entered.is_some();
-                    continue;
-                }
-                if self.stage.is_some_and(|current| stage > current) {
-                    // Its frontier follows the lower-stage publications.
                     continue;
                 }
                 // Graph invalidation brings along the placement's whole
@@ -275,7 +276,7 @@ impl Publication<'_> {
             if wave.is_empty() {
                 return Ok(());
             }
-            self.report.dag_waves += 1;
+            let mut executed = BTreeSet::new();
             let before = stages.materialized.1.clone();
             let start = stages.materialized.0.len();
 
@@ -324,6 +325,9 @@ impl Publication<'_> {
                 if settled.is_empty() {
                     continue;
                 }
+                // A frontier can run several layers for one root, then
+                // rescan before releasing it. Projections have no members.
+                executed.extend(members.values().copied());
                 if !self.publish(stages, settled, Vec::new())? {
                     let sees = |id| preview_sees(self.tx.previewer.as_ref(), id);
                     let pending = stages
@@ -359,10 +363,13 @@ impl Publication<'_> {
                     &|id| preview_sees(queue.preview.as_ref(), id),
                 )?;
             }
+            if !executed.is_empty() {
+                self.report.dag_waves += 1;
+                self.report.dag_nodes_executed += executed.len();
+            }
             if queue.rescan {
                 return Ok(());
             }
-            self.report.dag_nodes_executed += wave.len();
             for item in wave {
                 queue.roots.remove(&item);
                 queue.pending.remove(&item);

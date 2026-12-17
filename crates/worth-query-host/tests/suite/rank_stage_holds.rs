@@ -4,7 +4,7 @@
 //! host on a peg, which is its footprint: scheduling resolves the peg to
 //! the raise that publishes it.
 //!
-//! Dispatch orders ranked producers by rank, then stage. A producer is held
+//! In this rig, dispatch orders producers by rank, then stage. A producer is held
 //! behind every emitter earlier in that order whose names are unsettled,
 //! except one of its own stage, so an earlier member's raise never waits
 //! for a later member's layout, while a member's raise still waits for its
@@ -19,6 +19,7 @@ mod ordering;
 mod partitions;
 mod prerequisites;
 mod queued_readers;
+mod refined;
 mod rig;
 
 use super::fixture::config;

@@ -1,18 +1,13 @@
-//! Names settle at emitting-stage boundaries. Producers run in dispatch
-//! order: index projections, then ranked producers rank by rank and each
-//! rank stage by stage, then terminal stages, unranked emitters and every
-//! other unranked producer. While an emitter still runs, or its names have
-//! yet to settle, no producer of another stage that dispatches after it
-//! runs: a later reader of a name sees its settled holder. An earlier rank
-//! never waits for a later one, whatever its stage. Producers of one stage
-//! never hold each other: a lineage may cross their ranks, so their names
-//! settle together. A producer held so may be what a later one reads, even
-//! a scalar that emits nothing, so every producer that dispatches after the
-//! first one held waits too. An unranked scalar held so still settles once
-//! every producer before it is blocked: it may be the prerequisite a
-//! blocked writer waits for, and names that settle later wake it again. A
-//! merge preview holds only behind the emitters it shows. A schema whose
-//! producers name no emitted row keeps its rank order.
+//! Names settle between emitting stages. Ordinary ranked dispatch visits
+//! ranks in order, then stages within each rank. The refined DAG instead
+//! dispatches one stage across the ready prefix of ranks. Both must wait
+//! for a prior writer's names to settle before reading across stages.
+//! Peers of the same stage can contribute to a shared lineage.
+//!
+//! A held producer, even a scalar, may supply a later one, so the first
+//! hold closes the remaining rank-ordered suffix. An unranked scalar can
+//! still supply a blocked writer once every earlier producer is blocked.
+//! A merge preview counts only the producers it shows.
 use super::{DerivedState, OrderKey, Visible};
 use crate::indexes::rank_of;
 use crate::rows::RowSpace;
@@ -55,6 +50,7 @@ pub(super) fn order_in(
 /// the first producer they hold.
 #[derive(Clone, Default)]
 pub(crate) struct Hold {
+    refined: bool,
     earliest: BTreeMap<(u8, u16), u64>,
     first: Option<OrderKey>,
 }
@@ -70,17 +66,21 @@ impl Hold {
     /// after a producer that waits so.
     fn holds(&self, key @ (tier, _, stage): OrderKey) -> bool {
         self.first.is_some_and(|first| first < key)
-            || (self.earliest.iter())
-                .any(|(&level, &first)| level != (tier, stage) && (level.0, first, level.1) < key)
+            || self.earliest.iter().any(|(&level, &first)| {
+                // A refined stage can publish at a higher rank than its
+                // next reader. Rank order still applies when an authored
+                // prerequisite releases a new prefix at a lower stage.
+                level != (tier, stage)
+                    && ((level.0, first, level.1) < key
+                        || (self.refined && level.0 == 1 && tier == 1 && level.1 < stage))
+            })
     }
 }
 
 impl DerivedState {
-    /// Holds back every producer that dispatches after an unsettled
-    /// emitter of another stage, or after a writer of `unnamed` whose
-    /// names have yet to settle, each a writer's output and its subject's
-    /// rank; answers whether a producer waits so. A preview, `sees` given,
-    /// counts only the producers it would settle.
+    /// Build the holds needed in addition to the dispatcher's own
+    /// ordering. Each entry in `unnamed` identifies a published writer
+    /// by output and subject rank. Return whether any producer waits.
     pub(crate) fn hold_after(
         &mut self,
         schema: &Schema,
@@ -92,11 +92,19 @@ impl DerivedState {
             return Ok(false);
         }
         let mut keys = Vec::new();
-        let mut held = Hold::default();
+        let mut held = Hold {
+            refined: schema.refined(),
+            ..Hold::default()
+        };
         for entry in self.settling(schema, rows, sees) {
             let (_, subject, decl) = entry?;
             let key = order_in(schema, rows, decl, subject)?;
-            if !decl.emits.is_empty() {
+            // select_prefix already orders pending ranked writers by stage.
+            // A rank hold here would stall their peers behind a later stage
+            // of the first rank. Keep every reader in keys: pending plans
+            // still hold it, even as the prefix restarts at a lower stage.
+            let staged = held.refined && matches!(decl.order, Order::Ranked { .. });
+            if !staged && !decl.emits.is_empty() {
                 held.lower(key);
             }
             keys.push(key);
