@@ -48,9 +48,9 @@ pub use workloads::WorkloadToken;
 use crate::{codec::TokenVerifier, policy::TokenPolicy, ring::HybridKeyRing, Error};
 use keys::{open_ring, Unsealed};
 use records::Record;
-use std::sync::{Arc, MutexGuard};
+use std::sync::Arc;
 use worth_query_host::{
-    Ability, Draft, Grant, GrantTarget, Home, PrincipalId, Rights, Run, Session, StandingBinding,
+    Ability, Draft, Grant, GrantTarget, Home, PrincipalId, Rights, Run, Session, StandingBindings,
     Timestamp, MAIN,
 };
 
@@ -148,8 +148,8 @@ impl IdentityHome {
     /// reaches an application bound through another. Hold it from a
     /// standing change's commit to its publication, and from a binding's
     /// catch-up to its joining the list.
-    fn applications(&self) -> Result<MutexGuard<'_, Vec<StandingBinding>>, Error> {
-        (self.0.home.standing_bindings().lock()).map_err(|_| Error::InvalidConfig)
+    fn applications(&self) -> Result<StandingBindings<'_>, Error> {
+        Ok(self.0.home.lock_standing_bindings()?)
     }
 
     fn session(&self) -> Result<Session<Identity>, Error> {

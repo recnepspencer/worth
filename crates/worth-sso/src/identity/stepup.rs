@@ -134,11 +134,12 @@ impl SsoStepUpAuthenticator {
         }
         let binding = app.standing_binding();
         self.idp.catch_up(&binding)?;
+        if !applications.register(binding.clone()) {
+            return Err(Error::BindingRefused);
+        }
         self.application
-            .set(binding.clone())
-            .map_err(|_| Error::InvalidConfig)?;
-        applications.push(binding);
-        Ok(())
+            .set(binding)
+            .map_err(|_| Error::InvalidConfig)
     }
 }
 

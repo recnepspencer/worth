@@ -75,7 +75,8 @@ pub use home::{
     GovernanceTx, Home, HomeStorage, HomeTask, HomeTurn, HomeWork, HomeWorker, InspectionRevision,
     InstalledRelease, IsolatedHome, IssuedWork, ObservedValue, PrincipalId, ProtectedBranch,
     ReadReplica, ReplicaConnection, ReplicaSite, ReplicaSource, ReportConnection, ReportStatus,
-    RestoreReport, RunningHomeWorker, StandingBinding, TimeSelection, VerifiedBase, VerifiedPrefix,
+    RestoreReport, RunningHomeWorker, StandingBinding, StandingBindings, TimeSelection,
+    VerifiedBase, VerifiedPrefix,
 };
 pub use lifecycle::{Disclosure, FrontDoorOp, FrontDoorStageSpec};
 pub use live::{

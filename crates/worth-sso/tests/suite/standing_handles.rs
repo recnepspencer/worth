@@ -87,15 +87,25 @@ fn a_revoked_workload_is_suspended_in_every_bound_application_and_in_one_bound_l
 #[test]
 fn binding_the_identity_home_as_its_own_application_is_refused_and_binds_nothing() -> Test {
     let idp = Idp::new()?;
+    idp.idp.register_subject(subject(1))?;
+    idp.idp.deactivate_subject(subject(1))?;
     let verifier = idp
         .idp
         .step_up_authenticator(RelyingParty::new(ORIGIN)?, true);
     let other = second_handle(&idp)?.step_up_authenticator(RelyingParty::new(ORIGIN)?, true);
-    let bound = || idp.home.standing_bindings().lock().map(|apps| apps.len());
+    let bound = || idp.home.lock_standing_bindings().map(|apps| apps.len());
     for refused in [verifier.bind(&idp.home), other.bind(&idp.home.clone())] {
         assert!(matches!(refused, Err(Error::BindingRefused)), "{refused:?}");
     }
     assert_eq!(bound().ok(), Some(0), "nothing registered");
+    idp.idp.register_subject(subject(1))?;
+    let key = subject(1).principal_key();
+    let (_, now) = idp.home.governance().find_principal(&key)?;
+    assert_eq!(
+        now,
+        PrincipalStatus::Active,
+        "no catch-up vetoed it at home"
+    );
 
     let app = open(&RamDisk::new(), &idp.clock)?;
     verifier.bind(&app)?;

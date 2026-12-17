@@ -16,25 +16,17 @@ use crate::{
 };
 use std::collections::BTreeSet;
 use worth_query_decl::BoundedString;
-use worth_query_host::{PrincipalStatus, StandingBinding};
+use worth_query_host::{PrincipalStatus, StandingBindings};
 
 /// Serialize SCIM writes with binding. Apply vetoes before committing a
 /// suspension, lift them only after committing activation. Repeated writes
 /// are idempotent. A failed cross-home write can only leave extra vetoes.
 pub(super) fn propagate(
-    apps: &mut Vec<StandingBinding>,
+    apps: &mut StandingBindings<'_>,
     key: &[u8],
     active: bool,
 ) -> Result<(), Error> {
-    let mut result = Ok(());
-    apps.retain(|app| match app.set_active(key, active) {
-        Ok(live) => live,
-        Err(error) => {
-            result = Err(Error::from(error));
-            true
-        }
-    });
-    result
+    Ok(apps.publish(key, active)?)
 }
 
 /// A provisioned user: the name its SCIM client gave it, and whether it

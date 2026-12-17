@@ -27,69 +27,6 @@ use crate::Error;
 /// A principal: the identity sessions act and read as.
 pub type PrincipalId = EntityId;
 
-/// A provider's weak binding to an application directory. It may only
-/// veto local standing or withdraw its own veto, never grant local access.
-#[derive(Clone)]
-pub struct StandingBinding(std::sync::Weak<Core>);
-
-impl<P> super::Home<P> {
-    /// Bind a co-hosted identity provider without keeping this home open.
-    pub fn standing_binding(&self) -> StandingBinding {
-        StandingBinding(std::sync::Arc::downgrade(&self.core))
-    }
-
-    /// The directories this home, as their identity provider, publishes
-    /// standing to: one list for this open of the home, shared by every
-    /// handle on it. A standing change holds its lock from its commit to
-    /// its publication, and a new binding from its catch-up to joining the
-    /// list, so neither misses the other whichever handle made it.
-    pub fn standing_bindings(&self) -> &std::sync::Mutex<Vec<StandingBinding>> {
-        &self.core.standing_bindings
-    }
-
-    /// Whether `other` is a handle on this same open of the home, whatever
-    /// program either declares it with.
-    pub fn is_same_open<O>(&self, other: &super::Home<O>) -> bool {
-        std::sync::Arc::ptr_eq(&self.core, &other.core)
-    }
-}
-
-impl StandingBinding {
-    /// The active local principal answering this directory key.
-    pub fn active_principal(&self, key: &[u8]) -> Option<PrincipalId> {
-        let core = self.0.upgrade()?;
-        let (id, status) = Governance::new(&core).find_principal(key).ok()?;
-        (status == PrincipalStatus::Active).then_some(id)
-    }
-
-    /// Publish the provider's standing. False means the home was dropped.
-    pub fn set_active(&self, key: &[u8], active: bool) -> Result<bool, Error> {
-        self.set_standings([(key, active)])
-    }
-
-    /// Publish the provider's standing of every directory key in one
-    /// transaction: all of them land or none. Each is idempotent; an
-    /// active one for a key this home never registered records nothing,
-    /// an inactive one vetoes the key before it registers. False means
-    /// the home was dropped.
-    pub fn set_standings<'k>(
-        &self,
-        standings: impl IntoIterator<Item = (&'k [u8], bool)>,
-    ) -> Result<bool, Error> {
-        let Some(core) = self.0.upgrade() else {
-            return Ok(false);
-        };
-        let schema = &core.lowered.schema;
-        let standings: Vec<_> = (standings.into_iter())
-            .map(|(key, active)| (schema.principal_named(key), active))
-            .collect();
-        Governance::new(&core).change(|tx| {
-            (standings.iter()).try_for_each(|&(who, active)| tx.set_provider_standing(who, active))
-        })?;
-        Ok(true)
-    }
-}
-
 /// Governance of one home.
 pub struct Governance<'h> {
     core: &'h Core,
@@ -102,7 +39,7 @@ impl<'h> Governance<'h> {
 
     /// One home-row change, published in its own transaction without
     /// moving any branch, run again when a racing commit moved a row it read.
-    fn change(
+    pub(super) fn change(
         &self,
         write: impl Fn(&mut Tx) -> Result<(), worth_relational::Error>,
     ) -> Result<(), Error> {

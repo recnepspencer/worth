@@ -118,6 +118,7 @@ mod suite {
     mod principal_bound_replays;
     mod principal_grants;
     mod producer_dependencies;
+    mod provider_standing_list;
     mod query_pages;
     mod ranked_ties;
     mod readiness_disclosure;
