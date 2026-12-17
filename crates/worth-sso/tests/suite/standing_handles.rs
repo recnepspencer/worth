@@ -2,16 +2,18 @@
 //! to it: a standing change made through any handle reaches an application
 //! bound through another at once, suspending it there with its pending
 //! approvals discarded, and lifting the suspension again on reactivation.
-//! Revoking a workload reaches them the same way.
+//! Revoking a workload reaches them the same way. The identity home is
+//! never one of them.
 use super::{
     fixture::{subject, Idp, Test},
+    passkey_device::ORIGIN,
     standing_catch_up::{
         assert_review, bind, open, proposal_alice_approved, set_active, standing, INACTIVE,
     },
     workloads::{spec, workload_key, WORKER},
 };
 use worth_query_host::{PrincipalStatus, RamDisk};
-use worth_sso::IdentityHome;
+use worth_sso::{Error, IdentityHome, RelyingParty};
 
 /// A second handle on `idp`'s home, as another part of the process opens it.
 fn second_handle(idp: &Idp) -> Test<IdentityHome> {
@@ -79,5 +81,24 @@ fn a_revoked_workload_is_suspended_in_every_bound_application_and_in_one_bound_l
     let _verifier = bind(&idp.idp, &app)?;
     let status = app.governance().principal_status(worker)?;
     assert_eq!(status, PrincipalStatus::Suspended, "caught up when bound");
+    Ok(())
+}
+
+#[test]
+fn binding_the_identity_home_as_its_own_application_is_refused_and_binds_nothing() -> Test {
+    let idp = Idp::new()?;
+    let verifier = idp
+        .idp
+        .step_up_authenticator(RelyingParty::new(ORIGIN)?, true);
+    let other = second_handle(&idp)?.step_up_authenticator(RelyingParty::new(ORIGIN)?, true);
+    let bound = || idp.home.standing_bindings().lock().map(|apps| apps.len());
+    for refused in [verifier.bind(&idp.home), other.bind(&idp.home.clone())] {
+        assert!(matches!(refused, Err(Error::BindingRefused)), "{refused:?}");
+    }
+    assert_eq!(bound().ok(), Some(0), "nothing registered");
+
+    let app = open(&RamDisk::new(), &idp.clock)?;
+    verifier.bind(&app)?;
+    assert_eq!(bound().ok(), Some(1), "the refusal left it unbound");
     Ok(())
 }

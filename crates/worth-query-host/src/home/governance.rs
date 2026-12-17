@@ -46,6 +46,12 @@ impl<P> super::Home<P> {
     pub fn standing_bindings(&self) -> &std::sync::Mutex<Vec<StandingBinding>> {
         &self.core.standing_bindings
     }
+
+    /// Whether `other` is a handle on this same open of the home, whatever
+    /// program either declares it with.
+    pub fn is_same_open<O>(&self, other: &super::Home<O>) -> bool {
+        std::sync::Arc::ptr_eq(&self.core, &other.core)
+    }
 }
 
 impl StandingBinding {

@@ -2,10 +2,13 @@
 //! identity home's word reaches: every bound application lifts the
 //! suspension at once, counting its votes again, and one closed meanwhile
 //! lifts it when bound. A principal the application suspended itself
-//! stays suspended, whatever the identity home says.
+//! stays suspended, whatever the identity home says. A suspension left by a
+//! deactivation that failed at another application, landing nothing at the
+//! identity home, is lifted by the next registration once bound.
 use super::{
     cohosted_approvals::App,
     fixture::{subject, Idp, Test},
+    standing_batches::{open as open_on, CutOff},
     standing_catch_up::{assert_review, bind, open, proposal_approved_by, INACTIVE},
 };
 use worth_query_host::{Home, PrincipalStatus, RamDisk};
@@ -73,5 +76,41 @@ fn a_local_suspension_outlasts_the_identity_homes_reactivation_live_and_on_a_bin
     let app = open(&disk, &idp.clock)?;
     let _verifier = bind(&idp.idp, &app)?;
     assert_eq!(status(&app)?, PrincipalStatus::Suspended, "bound again");
+    Ok(())
+}
+
+#[test]
+fn a_suspension_left_by_a_deactivation_failing_at_another_application_is_lifted_on_a_bind() -> Test
+{
+    let idp = Idp::new()?;
+    let (disk, cut_off) = (RamDisk::new(), CutOff::new());
+    let first = open(&disk, &idp.clock)?;
+    let second = open_on(&RamDisk::new(), &cut_off)?;
+    let key = subject(1).principal_key();
+    let member = first.governance().register_principal(&key)?;
+    second.governance().register_principal(&key)?;
+    let verifiers = (bind(&idp.idp, &first)?, bind(&idp.idp, &second)?);
+    let status = |app: &Home<App>| app.governance().principal_status(member);
+
+    cut_off.cut_after(0);
+    assert!(idp.idp.deactivate_subject(subject(1)).is_err());
+    assert_eq!(
+        status(&first)?,
+        PrincipalStatus::Suspended,
+        "its veto landed"
+    );
+    let unknown = idp.home.governance().find_principal(&key)?.1;
+    assert_eq!(
+        unknown,
+        PrincipalStatus::Unknown,
+        "the identity home kept nothing"
+    );
+    drop((verifiers, first));
+
+    idp.idp.register_subject(subject(1))?;
+    let first = open(&disk, &idp.clock)?;
+    assert_eq!(status(&first)?, PrincipalStatus::Suspended, "not yet told");
+    let _verifier = bind(&idp.idp, &first)?;
+    assert_eq!(status(&first)?, PrincipalStatus::Active);
     Ok(())
 }

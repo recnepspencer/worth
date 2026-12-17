@@ -22,14 +22,14 @@ const MANAGED: u16 = 260;
 
 /// A clock whose one armed reading fails, as a time source cut off in the
 /// middle of a call. It counts every reading.
-struct CutOff {
+pub(super) struct CutOff {
     clock: ManualClock,
     /// Readings so far, and the one that fails.
     readings: Mutex<(u32, Option<u32>)>,
 }
 
 impl CutOff {
-    fn new() -> Arc<Self> {
+    pub(super) fn new() -> Arc<Self> {
         let (clock, readings) = (ManualClock::new(NOW), Mutex::new((0, None)));
         Arc::new(Self { clock, readings })
     }
@@ -39,7 +39,7 @@ impl CutOff {
     }
 
     /// Fails the first reading after the next `after`.
-    fn cut_after(&self, after: u32) {
+    pub(super) fn cut_after(&self, after: u32) {
         let mut readings = self.lock();
         readings.1 = Some(readings.0 + after + 1);
     }
@@ -80,7 +80,7 @@ fn keys() -> Vec<Box<[u8]>> {
 }
 
 /// The application home on `disk`, on a clock the test can cut off.
-fn open(disk: &RamDisk, clock: &Arc<CutOff>) -> Test<Home<App>> {
+pub(super) fn open(disk: &RamDisk, clock: &Arc<CutOff>) -> Test<Home<App>> {
     let config = HomeConfig::new(APP, clock.clone(), CursorKey::new([17; 32]));
     Ok(Home::<App>::open(RamMedia::new(disk), config)?.0)
 }

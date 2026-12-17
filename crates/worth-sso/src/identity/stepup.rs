@@ -121,8 +121,13 @@ impl SsoStepUpAuthenticator {
     /// with its pending approvals discarded, before anything trusts it;
     /// then later standing changes reach the application by directory key
     /// until it closes. Reopened, it takes a fresh authenticator, bound
-    /// again: catching up twice changes nothing.
+    /// again: catching up twice changes nothing. The identity home itself
+    /// is refused with [`Error::BindingRefused`], binding nothing: its own
+    /// standing changes would otherwise rewrite the principal they change.
     pub fn bind<P: WorthProgram>(&self, app: &Home<P>) -> Result<(), Error> {
+        if self.idp.0.home.is_same_open(app) {
+            return Err(Error::BindingRefused);
+        }
         let mut applications = self.idp.applications()?;
         if self.application.get().is_some() {
             return Err(Error::InvalidConfig);
