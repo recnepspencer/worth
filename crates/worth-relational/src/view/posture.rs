@@ -9,11 +9,9 @@
 //! protection, and, under a policy that inherits or withholds through
 //! relations, the branch head's relation epoch. A home row's stamp is its
 //! log position, unique and never rewound, so a lane's rows and stamps name
-//! its content exactly; a relation epoch is the commit that last added,
-//! removed or changed an edge, or moved an existing entity's placement.
-//! Authority about other principals never moves a posture, nor does a
-//! commit that only creates, rewrites or deletes entities without touching
-//! an edge; everything that can change what the principal sees does.
+//! its content exactly. A relation epoch names the last commit to change
+//! a policy edge, a path predicate's aspect or an existing placement.
+//! An edge the policy never reads leaves the posture unchanged.
 //! Every input is the root's own, so a view's posture is the posture it was
 //! disclosed under, and a replay or reopen reaches the same one.
 

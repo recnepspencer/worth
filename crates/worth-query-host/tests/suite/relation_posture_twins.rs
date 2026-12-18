@@ -8,6 +8,8 @@
 //! revocation beside such a move, before or after it, still drops every
 //! revoked row at the next poll.
 
+mod supplier;
+
 use std::time::Duration;
 
 use worth_query_decl::EntityRef;

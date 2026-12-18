@@ -10,6 +10,7 @@
 //! same poll forgets that adoption, whichever came first.
 
 mod dependencies;
+mod edges;
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;

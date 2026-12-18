@@ -169,7 +169,7 @@ impl<P> Confined<'_, P> {
     }
 
     /// Adjacency requires the declared relation and both endpoint tables.
-    /// The memo versions already partition reads by relation epoch.
+    /// The whole-table footprint tracks the relation's visible adjacency.
     fn admit_relation<R: WorthRelation>(&self) -> Result<(), Error> {
         self.admit(R::ROW_NAME, None)?;
         self.admit(R::From::ROW_NAME, None)?;

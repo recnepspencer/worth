@@ -219,11 +219,9 @@ impl ReadView {
         self.selected.id
     }
 
-    /// The relation epoch of the commit this view reads: the commit in its
-    /// history that last added, removed or changed a relation edge or moved
-    /// an existing entity. Under one posture, two commits of a branch with
-    /// one epoch hold the same edges and placements, so only their rows'
-    /// own changes disclose them differently.
+    /// The last commit that changed a policy edge, a path predicate's
+    /// aspect or an existing entity's placement. Under one posture and
+    /// epoch, unchanged rows disclose alike. Ordinary adjacency can differ.
     pub fn relation_epoch(&self) -> CommitId {
         self.selected.relation_epoch
     }
