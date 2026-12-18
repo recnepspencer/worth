@@ -6,18 +6,15 @@
 //! the subscription lagged and wakes it, so it resynchronizes under the new
 //! authority instead of delivering rows decided under the old.
 //!
-//! A commit that moves only its branch's relation epoch changes nothing the
-//! audience observes when it sees no entity whose rights the move may
-//! decide, before or after it: neither a touched entity nor any entity
-//! that inherits from one or reaches one through a path rule's relation.
-//! The subscription then adopts the new posture silently, so a hidden
-//! relation move wakes it no more than its absence would. A closure past
-//! the policy's traversal budget counts as seen.
+//! A deciding edge can join a hidden row to a readable one without
+//! changing the reader's rights. For an epoch-only move, compare the
+//! readable rights in the affected closure at both heads. Adopt silently
+//! when they agree. An undecidable comparison still forces a resync.
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use worth_authz::{Ability, Audience, Authorizer, Disclosure, FactReader, RebacPolicy, RowRef};
+use worth_authz::{Ability, Audience, Disclosure, FactReader, RebacPolicy, RowRef};
 use worth_id::{BranchId, EntityId};
 use worth_value::Timestamp;
 
@@ -32,7 +29,7 @@ use worth_relational::{posture_of, AuthorityPosture};
 use worth_relational::{RowChange, NO_ITEM};
 
 /// What a delta moved that authorization reads from its branch: the branch
-/// it committed to and the entities whose placements, relation edges (both
+/// it committed to and the entities whose placements, deciding edges (both
 /// ends) or path-compared fields it changed, ascending.
 pub(crate) struct Touched {
     branch: Option<BranchId>,
@@ -49,9 +46,9 @@ impl Touched {
         branch: Option<BranchId>,
         changes: &[RowChange],
     ) -> Self {
-        let compared = schema.policy().deciding_aspects();
+        let decides = moves_relation(schema);
         let mut entities = Vec::new();
-        for change in (changes.iter()).filter(|change| moves_relation(&compared, change)) {
+        for change in changes.iter().filter(|change| decides(change)) {
             entities.push(change.key.entity());
             if change.key.item() != NO_ITEM {
                 entities.push(change.key.item());
@@ -110,7 +107,7 @@ impl Home {
 
     /// Re-decides, on `after`, the posture of every subscription `change`
     /// may have moved, and defers each wake until publication, unless
-    /// only its branch's relation epoch moved and through nothing it sees.
+    /// only its branch's relation epoch moved and readable rights agree.
     pub(crate) fn live_postures_moved(
         &self,
         live: &mut Live,
@@ -183,8 +180,11 @@ impl Home {
         }
     }
 
-    /// Whether `audience` may read, before or after the delta, any entity
-    /// whose rights `touched` may decide; `true` past the traversal budget.
+    /// Whether any readable row gained or lost rights, including field
+    /// capabilities. A changed visible placement also requires resync.
+    /// Every changed policy edge has both ends in `touched`, so traversing
+    /// from those seeds reaches the same closure on either side: only
+    /// links between seeds can differ.
     pub(super) fn sees_any(
         &self,
         audience: Audience,
@@ -192,36 +192,29 @@ impl Home {
         touched: &Touched,
     ) -> Result<bool, Error> {
         let policy = self.shared.schema.policy();
-        for root in [roots.0, roots.1] {
-            let head = match root.head(audience.branch()) {
-                Ok(head) => head,
-                Err(Error::UnknownBranch(_)) => continue,
-                Err(refused) => return Err(refused),
-            };
-            let facts = Facts::new(&root.home_rows, &head.snapshot.rows);
-            let seen = (|| -> Result<bool, Error> {
-                let access = Authorizer::new(&facts, policy).access(audience)?;
-                let disclosure = Disclosure::at_head(access);
-                let Some(affected) = affected(&facts, policy, &touched.entities) else {
-                    return Ok(true);
+        let changed =
+            self.with_live_disclosures(audience, roots, |(old, new), (before, after)| {
+                let facts = Facts::new(&roots.0.home_rows, &old.snapshot.rows);
+                let entities = affected(&facts, policy, &touched.entities);
+                facts.settle()?;
+                let Some(entities) = entities else {
+                    return Ok(None);
                 };
-                for entity in affected {
-                    let Some(scope) = scope_of(&head.snapshot.rows, entity)? else {
-                        continue;
+                for entity in entities {
+                    let visible = |rows, disclosure: &Disclosure<'_>| -> Result<_, Error> {
+                        let Some(scope) = scope_of(rows, entity)? else {
+                            return Ok(None);
+                        };
+                        let rights = disclosure.rights(RowRef::new(entity, scope))?;
+                        Ok(rights.contains(Ability::Read).then_some((scope, rights)))
                     };
-                    let rights = disclosure.rights(RowRef::new(entity, scope))?;
-                    if rights.contains(Ability::Read) {
-                        return Ok(true);
+                    if visible(&old.snapshot.rows, before)? != visible(&new.snapshot.rows, after)? {
+                        return Ok(Some(true));
                     }
                 }
-                Ok(false)
-            })();
-            facts.settle()?;
-            if seen? {
-                return Ok(true);
-            }
-        }
-        Ok(false)
+                Ok(Some(false))
+            })?;
+        Ok(changed.unwrap_or(true))
     }
 }
 
@@ -276,9 +269,8 @@ pub struct Polled {
     /// grant window opening or lapsing with no commit included). Having
     /// missed any, it must resynchronize.
     pub lagged: u64,
-    /// The posture it last adopted, with no lag after it, through
-    /// entities its audience sees neither before nor after the move: its
-    /// fingerprint moved, yet nothing the audience observes did. A
+    /// The posture it last adopted, with no lag after it: its fingerprint
+    /// moved while the rights of every readable row stayed the same. A
     /// consumer keyed by the posture it read under may take this one as
     /// that posture rather than read afresh.
     pub readopted: Option<AuthorityPosture>,

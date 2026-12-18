@@ -71,9 +71,10 @@ between two evaluations; the mutant negating it):
      footprint: the posture path (`live_postures_moved`,
      crates/worth-home/src/live/posture.rs), which no footprint
      narrows, and `Admitted::update` rebuilding when the reopened posture
-     differs (crates/worth-query-host/src/live/admitted.rs). One move is
-     readopted instead: a commit moving only its branch's relation epoch
-     through entities the audience sees neither before nor after. The
+     differs (crates/worth-query-host/src/live/admitted.rs). An epoch-only
+     move is readopted when Home::sees_any finds the same readable scopes
+     and rights throughout the affected closure at both heads. An edge
+     outside the policy does not move the epoch or seed that closure. The
      subscription takes the new posture without a lag or a wake, a poll
      reports it only when it drains no lag with it, and `Admitted::update`
      keys the rows it holds under it rather than rebuilding, sound because

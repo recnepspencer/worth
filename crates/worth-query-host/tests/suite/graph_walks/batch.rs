@@ -169,7 +169,8 @@ fn hidden_neighbors_leave_the_visible_limit_and_projection_count_unchanged() {
 
 #[test]
 fn confined_batches_respect_named_rows_and_refresh_on_edge_changes() {
-    let (_home, editor, reader) = graph_home();
+    use super::super::fixture::{observed, Memo};
+    let (home, editor, reader) = graph_home();
     let v = edit(&editor, |w| nodes(w, SHARED, 2));
     let degree = || {
         reader
@@ -182,8 +183,15 @@ fn confined_batches_respect_named_rows_and_refresh_on_edge_changes() {
             .unwrap()
     };
     assert_eq!(degree(), 0);
+    edit(&editor, |w| {
+        let hidden = nodes(w, HIDDEN, 1)?;
+        w.relate::<Link>(v[0], hidden[0])
+    });
+    assert_eq!(observed(&home, degree), (0, Memo::Reused));
     edit(&editor, |w| w.relate::<Link>(v[0], v[1]));
     assert_eq!(degree(), 1);
+    edit(&editor, |w| w.unrelate::<Link>(v[0], v[1]));
+    assert_eq!(degree(), 0);
     let pin = reader.pin().unwrap();
     let rows = [v[0].id()];
     let limited = Reading::of(b"named").rows(&rows);

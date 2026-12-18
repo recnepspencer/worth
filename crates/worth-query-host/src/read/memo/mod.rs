@@ -3,7 +3,7 @@
 //! (producer, version and output schema), the same inputs and seed, the
 //! same disclosure posture, and the same versions of exactly the
 //! footprint it may read. Its comparator is digest equality; its
-//! invalidation basis is the disclosed row fields that changed since the
+//! invalidation basis is the disclosed fields and edges changed since the
 //! audience's previous commit, so an edit moves only the readings whose
 //! footprint it touched; a producer declaring `memo(Entity::FIELD, ..)`
 //! is moved by edits of those fields alone. An observational producer, or one declaring
@@ -242,7 +242,7 @@ fn footprint(
                 cells.fold(key.u64(2), |key, (row, aspect)| {
                     key.fixed(&row.to_le_bytes())
                         .u64(u64::from(aspect.get()))
-                        .fixed(&versions.cell(row, aspect).to_bytes())
+                        .fixed(&versions.cell(Cell::Field(row, aspect)).to_bytes())
                 })
             }
             None => (fields.into_iter()).fold(key.u64(3), |key, (table, aspect)| {
@@ -260,11 +260,20 @@ fn footprint(
             })
         }
         None => {
+            let mut key = key.u64(0);
+            for relation in pinned.core.program.parts().relations {
+                if decl.read_set().contains(&relation.name()) {
+                    let kind = relation.kind().get();
+                    key = key
+                        .u64(u64::from(kind))
+                        .fixed(&versions.cell(Cell::Adjacency(kind)).to_bytes());
+                }
+            }
             let tables: BTreeSet<_> = (decl.read_set().iter())
                 .filter_map(|name| pinned.core.program.entity(name))
                 .map(|entity| entity.table())
                 .collect();
-            (tables.into_iter()).fold(key.u64(0), |key, table| {
+            (tables.into_iter()).fold(key, |key, table| {
                 key.u64(u64::from(table.get()))
                     .fixed(&versions.table(table).to_bytes())
             })
@@ -304,8 +313,24 @@ fn changed_since(
     let within = disclosure
         .view
         .diff_from_within(&reopened.view, DIFF_LIMIT, &mut |diff| {
-            changed.insert((diff.entity, diff.aspect));
+            changed.insert(Cell::Field(diff.entity, diff.aspect));
             Ok(())
         })?;
+    // The audience clock is shared by all producers. A row-only read
+    // advancing it must also carry forward any adjacency dependencies.
+    let parts = pinned.core.program.parts();
+    let reads = |name| parts.producers.iter().any(|p| p.read_set().contains(&name));
+    let kinds: BTreeSet<_> = parts
+        .relations
+        .iter()
+        .filter(|r| reads(r.name()))
+        .map(|r| r.kind().get())
+        .collect();
+    if within && !kinds.is_empty() {
+        let moved = disclosure
+            .view
+            .changed_adjacency_from(&reopened.view, &kinds)?;
+        changed.extend(moved.into_iter().map(Cell::Adjacency));
+    }
     Ok(within.then_some(changed))
 }

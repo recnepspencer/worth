@@ -1,8 +1,7 @@
 //! Footprint versions: for one audience (a posture on a branch, over the
-//! commits of one relation epoch), the identity of what each table, each
-//! row, each field of a table and each field of a row discloses at a
-//! commit. A version is the commit at which the
-//! content was last seen to change, so two equal versions name equal
+//! commits of one relation epoch), the identity of what each table, row,
+//! field and declared adjacency discloses at a commit. A version is the
+//! commit at which content was last seen to change, so equal versions name equal
 //! disclosed content. Versions advance from the audience's previous commit
 //! by the disclosed rows that differ since it, so a commit costs what it
 //! changed, and an edit of one row leaves every other row's version where
@@ -24,8 +23,13 @@ const COMMITS_KEPT: usize = 64;
 /// How many audiences the clock follows.
 const AUDIENCES_KEPT: usize = 256;
 
-/// One field aspect of one row: the grain a field footprint reads at.
-pub(crate) type Cell = (EntityId, SchemaAspectId);
+/// A row field or a relation's disclosed adjacency. Relation kinds and
+/// field aspects may have the same numeric id.
+#[derive(Clone, Copy, Eq, Ord, PartialEq, PartialOrd)]
+pub(crate) enum Cell {
+    Field(EntityId, SchemaAspectId),
+    Adjacency(u32),
+}
 
 /// The disclosed content identity of every table, row and field at one
 /// commit.
@@ -64,16 +68,12 @@ impl Versions {
             .unwrap_or(self.base)
     }
 
-    /// The version of field aspect `aspect` of row `entity` alone.
-    pub(crate) fn cell(&self, entity: EntityId, aspect: SchemaAspectId) -> CommitId {
-        self.cells
-            .get(&(entity, aspect))
-            .copied()
-            .unwrap_or(self.base)
+    pub(crate) fn cell(&self, cell: Cell) -> CommitId {
+        self.cells.get(&cell).copied().unwrap_or(self.base)
     }
 
-    /// These versions moved to `commit`, at which the `changed` row fields
-    /// differ.
+    /// Advance changed fields and adjacency to `commit`. Only a field
+    /// change also moves the versions of its containing row and table.
     pub(crate) fn advanced(&self, commit: CommitId, changed: &BTreeSet<Cell>) -> Self {
         let mut next = Self {
             base: self.base,
@@ -82,11 +82,13 @@ impl Versions {
             fields: self.fields.clone(),
             cells: self.cells.clone(),
         };
-        for &(entity, aspect) in changed {
-            next.rows.insert(entity, commit);
-            next.tables.insert(entity.table(), commit);
-            next.fields.insert((entity.table(), aspect), commit);
-            next.cells.insert((entity, aspect), commit);
+        for &cell in changed {
+            if let Cell::Field(entity, aspect) = cell {
+                next.rows.insert(entity, commit);
+                next.tables.insert(entity.table(), commit);
+                next.fields.insert((entity.table(), aspect), commit);
+            }
+            next.cells.insert(cell, commit);
         }
         next
     }

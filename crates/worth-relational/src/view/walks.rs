@@ -13,7 +13,7 @@ use worth_id::{EntityId, SchemaAspectId};
 
 use super::lookup::DisclosedLookup;
 use super::{DisclosedFields, ReadView};
-use crate::rows::{named, out_key, RowKey};
+use crate::rows::{named, out_key, Edge, RowKey};
 use crate::schema::WalkDirection;
 use crate::walks::{adjacent, breadth_first, Adjacency, Route, WalkLimit, Walked};
 use crate::Error;
@@ -80,6 +80,36 @@ impl Adjacency for Disclosed<'_, '_> {
 }
 
 impl ReadView {
+    /// Changes to the stored edges of memoized relations, disclosed under
+    /// the same authority at both commits. The memo also tracks both
+    /// endpoint tables and partitions by epoch for changes of visibility.
+    pub fn changed_adjacency_from(
+        &self,
+        from: &Self,
+        kinds: &BTreeSet<u32>,
+    ) -> Result<BTreeSet<u32>, Error> {
+        if self.root.home != from.root.home
+            || self.posture()? != from.posture()?
+            || self.relation_epoch() != from.relation_epoch()
+        {
+            return Err(Error::ForeignView);
+        }
+        let mut moved = BTreeSet::new();
+        let (rows, entered) = from.rows().diff(self.rows())?;
+        self.note_entered(entered);
+        for row in rows {
+            if let Some(edge) = Edge::from_out_row(&row.key)
+                && kinds.contains(&edge.kind)
+                && !moved.contains(&edge.kind)
+                && from.related(edge.kind, edge.from, edge.to)?
+                    != self.related(edge.kind, edge.from, edge.to)?
+            {
+                moved.insert(edge.kind);
+            }
+        }
+        Ok(moved)
+    }
+
     fn over_relation<R>(
         &self,
         relation: u32,
