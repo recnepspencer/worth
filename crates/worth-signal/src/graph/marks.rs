@@ -179,6 +179,7 @@ impl NodeFlags for Marks {
 impl Index<usize> for Marks {
     type Output = bool;
 
+    #[inline]
     fn index(&self, node: usize) -> &bool {
         self.nodes.get(node).map_or(&false, |mark| &mark.marked)
     }

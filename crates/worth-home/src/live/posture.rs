@@ -9,7 +9,8 @@
 //! A deciding edge can join a hidden row to a readable one without
 //! changing the reader's rights. For an epoch-only move, compare the
 //! readable rights in the affected closure at both heads. Adopt silently
-//! when they agree. An undecidable comparison still forces a resync.
+//! when they agree and no deciding edge was disclosed. An undecidable
+//! comparison still forces a resync.
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -25,30 +26,35 @@ use crate::Home;
 use worth_relational::Facts;
 use worth_relational::Schema;
 use worth_relational::{moves_relation, DbRoot, Staged};
+use worth_relational::{named, RowChange, SystemCluster, NO_ITEM};
 use worth_relational::{posture_of, AuthorityPosture};
-use worth_relational::{RowChange, NO_ITEM};
 
 /// What a delta moved that authorization reads from its branch: the branch
 /// it committed to and the entities whose placements, deciding edges (both
 /// ends) or path-compared fields it changed, ascending.
-pub(crate) struct Touched {
+pub(crate) struct Touched<'a> {
     branch: Option<BranchId>,
     entities: Vec<EntityId>,
+    edges: Vec<&'a RowChange>,
 }
 
-impl Touched {
-    pub(crate) fn of(schema: &Schema, staged: &Staged) -> Self {
+impl<'a> Touched<'a> {
+    pub(crate) fn of(schema: &Schema, staged: &'a Staged) -> Self {
         Self::from_changes(schema, staged.branch, &staged.changes)
     }
 
     pub(super) fn from_changes(
         schema: &Schema,
         branch: Option<BranchId>,
-        changes: &[RowChange],
+        changes: &'a [RowChange],
     ) -> Self {
         let decides = moves_relation(schema);
         let mut entities = Vec::new();
+        let mut edges = Vec::new();
         for change in changes.iter().filter(|change| decides(change)) {
+            if change.key.cluster() == SystemCluster::RelationOut.id() {
+                edges.push(change);
+            }
             entities.push(change.key.entity());
             if change.key.item() != NO_ITEM {
                 entities.push(change.key.item());
@@ -56,7 +62,11 @@ impl Touched {
         }
         entities.sort_unstable();
         entities.dedup();
-        Self { branch, entities }
+        Self {
+            branch,
+            entities,
+            edges,
+        }
     }
 }
 
@@ -107,12 +117,12 @@ impl Home {
 
     /// Re-decides, on `after`, the posture of every subscription `change`
     /// may have moved, and defers each wake until publication, unless
-    /// only its branch's relation epoch moved and readable rights agree.
+    /// only its branch's relation epoch moved without a visible change.
     pub(crate) fn live_postures_moved(
         &self,
         live: &mut Live,
         transition: &Transition,
-        touched: &Touched,
+        touched: &Touched<'_>,
         woken: &mut Vec<worth_signal::Wakes>,
     ) {
         if live.watches.is_empty() {
@@ -181,7 +191,8 @@ impl Home {
     }
 
     /// Whether any readable row gained or lost rights, including field
-    /// capabilities. A changed visible placement also requires resync.
+    /// capabilities. Visible placements and deciding edge writes also
+    /// require resync, even when rights stay the same.
     /// Every changed policy edge has both ends in `touched`, so traversing
     /// from those seeds reaches the same closure on either side: only
     /// links between seeds can differ.
@@ -189,7 +200,7 @@ impl Home {
         &self,
         audience: Audience,
         roots: (&DbRoot, &DbRoot),
-        touched: &Touched,
+        touched: &Touched<'_>,
     ) -> Result<bool, Error> {
         let policy = self.shared.schema.policy();
         let changed =
@@ -200,15 +211,41 @@ impl Home {
                 let Some(entities) = entities else {
                     return Ok(None);
                 };
-                for entity in entities {
-                    let visible = |rows, disclosure: &Disclosure<'_>| -> Result<_, Error> {
-                        let Some(scope) = scope_of(rows, entity)? else {
-                            return Ok(None);
-                        };
-                        let rights = disclosure.rights(RowRef::new(entity, scope))?;
-                        Ok(rights.contains(Ability::Read).then_some((scope, rights)))
+                let visible = |rows, disclosure: &Disclosure<'_>, entity| -> Result<_, Error> {
+                    let Some(scope) = scope_of(rows, entity)? else {
+                        return Ok(None);
                     };
-                    if visible(&old.snapshot.rows, before)? != visible(&new.snapshot.rows, after)? {
+                    let rights = disclosure.rights(RowRef::new(entity, scope))?;
+                    Ok(rights.contains(Ability::Read).then_some((scope, rights)))
+                };
+                // A merge can restamp a disclosed policy edge without
+                // changing rights. Check both endpoints and the optional
+                // identity together under the authority of that snapshot.
+                for change in &touched.edges {
+                    for (rows, disclosure, cell) in [
+                        (
+                            &old.snapshot.rows,
+                            before,
+                            change.before.as_ref().map(|row| row.cell()),
+                        ),
+                        (&new.snapshot.rows, after, change.after.as_ref()),
+                    ] {
+                        let Some(cell) = cell else { continue };
+                        if visible(rows, disclosure, change.key.entity())?.is_some()
+                            && visible(rows, disclosure, change.key.item())?.is_some()
+                            && match named(cell) {
+                                Some(id) => visible(rows, disclosure, id)?.is_some(),
+                                None => true,
+                            }
+                        {
+                            return Ok(Some(true));
+                        }
+                    }
+                }
+                for entity in entities {
+                    if visible(&old.snapshot.rows, before, entity)?
+                        != visible(&new.snapshot.rows, after, entity)?
+                    {
                         return Ok(Some(true));
                     }
                 }

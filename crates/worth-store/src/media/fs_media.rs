@@ -65,7 +65,11 @@ impl FsMedia {
 
     #[cfg(unix)]
     fn directory(&self, dir: &str) -> io::Result<Dir> {
-        self.root.open_dir(if dir.is_empty() { "." } else { dir })
+        if dir.is_empty() {
+            self.root.try_clone()
+        } else {
+            self.root.open_dir(dir)
+        }
     }
 
     #[cfg(unix)]
@@ -129,16 +133,32 @@ impl FsMedia {
     /// can only be left over from a crashed process (this media holds the
     /// writer lock and numbers its own), so it is replaced.
     fn stage(dir: &Dir, staged: &str, bytes: &[u8]) -> io::Result<()> {
-        let mut options = OpenOptions::new();
-        options.write(true).create_new(true);
-        let mut file = match dir.open_with(staged, &options) {
+        // The parent is already pinned. Only a single generated leaf may
+        // reach openat, which creates exclusively and never follows a link.
+        #[cfg(unix)]
+        let create = || -> io::Result<File> {
+            use rustix::fs::{openat, Mode, OFlags};
+            if staged.contains('/') {
+                return Err(io::ErrorKind::InvalidInput.into());
+            }
+            let flags =
+                OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::CLOEXEC | OFlags::NOFOLLOW;
+            Ok(openat(dir, staged, flags, Mode::from_raw_mode(0o666))?.into())
+        };
+        #[cfg(windows)]
+        let create = || {
+            let mut options = OpenOptions::new();
+            options.write(true).create_new(true);
+            dir.open_with(staged, &options)
+                .map(cap_std::fs::File::into_std)
+        };
+        let mut file = match create() {
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
                 dir.remove_file(staged)?;
-                dir.open_with(staged, &options)?
+                create()?
             }
             opened => opened?,
-        }
-        .into_std();
+        };
         file.write_all(bytes)?;
         flush_file(&file, SyncStrength::Full)?;
         Ok(())

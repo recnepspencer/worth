@@ -153,3 +153,42 @@ fn larger_budgets_extend_the_same_prefix_for_permuted_seeds() {
         }
     }
 }
+
+#[test]
+fn simultaneous_reads_keep_their_own_stamps_when_one_changes_again() {
+    for width in [32, 33] {
+        let mut graph: Graph<u64, i64> = Graph::new();
+        let inputs: Vec<_> = (0..width).map(|_| graph.add_input(0).unwrap()).collect();
+        let first = inputs[0];
+        let last = inputs[width - 1];
+        let sum = graph
+            .add(Signal::derive(move |reads| {
+                let mut total = 0;
+                for &input in &inputs {
+                    total += reads.get(input)?;
+                }
+                Ok(total)
+            }))
+            .unwrap();
+        graph.settle_eager(&serial()).unwrap();
+        for (seq, writes) in [(1, vec![(first, 1), (last, 2)]), (2, vec![(first, 3)])] {
+            set_inputs(&mut graph, seq, &writes);
+            graph.settle_eager(&serial()).unwrap();
+            let readings = graph.explain(sum).unwrap().readings;
+            assert_eq!(readings.len(), width);
+            for (at, reading) in readings.iter().enumerate() {
+                let expected = if at == 0 {
+                    stamp(seq)
+                } else if at == width - 1 {
+                    stamp(1)
+                } else {
+                    worth_id::Stamp::ZERO
+                };
+                assert!(
+                    matches!(reading, Reading::Node { seen, .. } if *seen == expected),
+                    "{reading:?}"
+                );
+            }
+        }
+    }
+}
