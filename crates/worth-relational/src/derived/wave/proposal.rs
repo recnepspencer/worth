@@ -98,6 +98,7 @@ impl DerivedState {
         proposal: Proposal,
         work: &Work,
         report: &mut DerivedReport,
+        canonical: bool,
     ) -> Result<(Vec<NodeId>, bool), Error> {
         let compute = self.computations(&bucket.nodes, roots)?;
         let clock = proposal.clock;
@@ -115,6 +116,7 @@ impl DerivedState {
                 compute(node, reads)
             })
             .map_err(signal)?;
+        self.record_settlement(&settled, canonical);
         let nodes = self.finish_bucket(&bucket.nodes, settled, records, report)?;
         let reused = !missed.into_inner() && nodes.len() == bucket.nodes.len();
         Ok((nodes, reused))

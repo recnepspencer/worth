@@ -307,6 +307,7 @@ impl Publication<'_> {
                     (&stages.materialized.1, indexes),
                     work,
                     self.report,
+                    stages.canonical,
                 )?;
                 // A direct read of an outstanding producer blocks inside
                 // worth-signal even if the callback catches the wait.

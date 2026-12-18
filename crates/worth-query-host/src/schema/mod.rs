@@ -17,7 +17,11 @@ pub(crate) use predicate::Predicate;
 mod projection;
 mod record;
 mod rule;
+#[cfg(debug_assertions)]
+mod settlement;
 mod spatial;
+#[cfg(debug_assertions)]
+pub(crate) use settlement::Settlement;
 
 use std::collections::BTreeMap;
 
@@ -59,6 +63,8 @@ pub(crate) type Outputs<'o> = &'o dyn Fn(
 
 /// A program lowered onto the relational spine.
 pub(crate) struct Lowered {
+    #[cfg(debug_assertions)]
+    pub(crate) settlement: std::sync::Arc<Settlement>,
     pub(crate) schema: Schema,
     layouts: BTreeMap<TableId, EntityLayout>,
     aspects: BTreeMap<&'static str, AspectLayout>,
@@ -77,6 +83,7 @@ impl Lowered {
     pub(crate) fn lower(
         program: &ProgramDecl,
         policy: RebacPolicy,
+        #[cfg(debug_assertions)] settlement: std::sync::Arc<Settlement>,
         (transitions, outputs, bound): (Option<Ability>, Outputs<'_>, &crate::rules::RuleRegistry),
     ) -> Result<Self, Error> {
         let inherited = policy.inheriting().to_vec();
@@ -204,6 +211,8 @@ impl Lowered {
         }
         Ok(Self {
             schema,
+            #[cfg(debug_assertions)]
+            settlement,
             layouts,
             aspects: rows.aspects,
             homes,
@@ -376,14 +385,6 @@ fn lower_relation(
 }
 
 impl Lowered {
-    pub(crate) fn approval(
-        &self,
-        rule: &worth_query_decl::ApprovalRule,
-        entities: &[worth_query_decl::EntityDecl],
-    ) -> Result<worth_relational::ApprovalDecl, Error> {
-        policy::lower_approval(rule, entities, &self.layouts)
-    }
-
     /// The aspect and position holding declared field `field` of the entity
     /// in `table`: the field's own aspect, whose one field it is.
     pub(crate) fn field_cell(

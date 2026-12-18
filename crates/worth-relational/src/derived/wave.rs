@@ -23,7 +23,7 @@ pub(crate) type Visible<'a> = dyn Fn(worth_id::EntityId) -> Result<bool, Error> 
 pub(crate) enum Dispatch<'a> {
     View,
     Commit,
-    Preview(&'a Visible<'a>),
+    Preview(Option<&'a Visible<'a>>),
 }
 
 pub(crate) type OrderKey = (u8, u64, u16);
@@ -111,7 +111,7 @@ impl DerivedState {
         dispatch: Dispatch<'_>,
     ) -> Result<Stage, Error> {
         let preview = match dispatch {
-            Dispatch::Preview(sees) => Some(sees),
+            Dispatch::Preview(sees) => sees,
             Dispatch::Commit | Dispatch::View => None,
         };
         let buckets = self.buckets(schema, roots.0, preview)?;
@@ -142,8 +142,15 @@ impl DerivedState {
         {
             return Ok(Stage::Ranked(self.window(&buckets, causes, width)));
         }
-        self.settle_first(buckets, roots, work, report, first_blocked)
-            .map(Stage::Settled)
+        self.settle_first(
+            buckets,
+            roots,
+            work,
+            report,
+            first_blocked,
+            matches!(dispatch, Dispatch::Commit),
+        )
+        .map(Stage::Settled)
     }
 
     fn window(&self, buckets: &Buckets<'_>, causes: &WakeCauses, width: usize) -> Vec<Bucket> {
@@ -253,6 +260,7 @@ impl DerivedState {
         work: &Work,
         report: &mut DerivedReport,
         first_blocked: bool,
+        canonical: bool,
     ) -> Result<Vec<NodeId>, Error> {
         let mut cycle = None;
         let mut ordered = false;
@@ -274,7 +282,7 @@ impl DerivedState {
                 cycle.get_or_insert(Error::DerivedCycle { entity, output });
             }
             if !nodes.is_empty() && !(first_blocked && tier == 1) {
-                let accepted = self.settle_bucket(nodes, roots, work, report)?;
+                let accepted = self.settle_bucket(nodes, roots, work, report, canonical)?;
                 if !accepted.is_empty() {
                     return Ok(accepted);
                 }
@@ -289,6 +297,7 @@ impl DerivedState {
         roots: (&RowSpace, &IndexSet),
         work: &Work,
         report: &mut DerivedReport,
+        canonical: bool,
     ) -> Result<Vec<NodeId>, Error> {
         report.settlement_waves += 1;
         report.max_in_flight = report.max_in_flight.max(1);
@@ -297,6 +306,7 @@ impl DerivedState {
             .graph
             .settle_wave(&nodes, work, compute)
             .map_err(signal)?;
+        self.record_settlement(&settled, canonical);
         self.finish_bucket(&nodes, settled, records, report)
     }
 

@@ -22,6 +22,8 @@ pub(crate) fn lower(
     Lowered::lower(
         program,
         governed.policy().clone(),
+        #[cfg(debug_assertions)]
+        producers.settlement.clone(),
         (config.transitions, &outputs, rules),
     )
 }

@@ -121,6 +121,13 @@ impl Pinned {
         )
     }
 
+    #[cfg(debug_assertions)]
+    pub(crate) fn check_read(&self) {
+        if !matches!(self.fence, Fence::Confined(_)) {
+            self.core.lowered.settlement.check();
+        }
+    }
+
     pub(crate) fn producer_views(&self) -> Result<Vec<Arc<ReadView>>, Error> {
         let current = self.current.lock()?;
         let mut views = current.earlier.clone();

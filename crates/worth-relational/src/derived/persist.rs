@@ -122,7 +122,7 @@ impl DerivedState {
         parts: &DerivedParts,
         mut faults: BTreeMap<Target, worth_store::Error>,
     ) -> Result<Self, Error> {
-        let mut state = Self::fresh(rows)?;
+        let mut state = Self::fresh(schema, rows)?;
         // Every evaluator must see the full set of unavailable outputs,
         // including targets sorted after it and first read on a later edit.
         if !faults.is_empty() {

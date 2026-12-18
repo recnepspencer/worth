@@ -160,6 +160,12 @@ fn persisted_headroom_survives_reopen_and_only_reuses_unchanged_disclosed_fields
     assert_eq!(home.memo_stats().unwrap().resident, 0);
     // The builder's persisted entry must survive a switch to the row constructor.
     let reading = Reading::for_rows(b"headroom", &rows);
+    let stats = |selection| {
+        home.reading_stats::<Headroom>(&teller.pin().unwrap(), selection)
+            .unwrap()
+    };
+    let before = stats(Some(reading));
+    let all = stats(None);
     for label in ["ada", "renamed"] {
         if label != "ada" {
             act::<Teller, _>(&teller, |w| w.set(account, Account::LABEL, text(label))).unwrap();
@@ -171,6 +177,12 @@ fn persisted_headroom_survives_reopen_and_only_reuses_unchanged_disclosed_fields
             .unwrap();
         assert_eq!(result, 400);
     }
+    let hits = stats(Some(reading)).since(before);
+    assert_eq!(
+        (hits.executions, hits.memo_hits, hits.footprint_skips),
+        (0, 2, 1)
+    );
+    assert_eq!(stats(None).since(all), hits);
     for limit in [900, 700, 500] {
         act::<Teller, _>(&teller, |w| w.set(account, Account::CREDIT_LIMIT, limit)).unwrap();
         let result = home
@@ -180,6 +192,8 @@ fn persisted_headroom_survives_reopen_and_only_reuses_unchanged_disclosed_fields
             .unwrap();
         assert_eq!(result, limit - 100);
     }
+    let misses = stats(Some(reading)).since(before);
+    assert_eq!((misses.executions, misses.memo_misses), (3, 3));
     let other = home
         .session(super::super::fixture::entrant(&home, "other"))
         .unwrap();

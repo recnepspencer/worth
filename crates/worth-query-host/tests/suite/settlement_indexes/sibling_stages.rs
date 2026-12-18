@@ -308,6 +308,15 @@ fn the_commit_reports_reused_rank_chains_through_the_session() {
     );
     let who = principal(&home, "writer", EDITOR);
     let s = home.session(who).unwrap();
+    let stats = home.diagnostics();
+    let snapshot = || {
+        [
+            stats.settlement_stats::<Split>(None).unwrap(),
+            stats.settlement_stats::<Inspect>(None).unwrap(),
+            stats.settlement_stats::<Event>(None).unwrap(),
+        ]
+    };
+    let [before_split, before_inspect, before_event] = snapshot();
     let (_, committed) = s
         .act::<Edit, _>(Run::Fresh, who, None, |d| {
             let track = d.insert(Track {
@@ -321,6 +330,10 @@ fn the_commit_reports_reused_rank_chains_through_the_session() {
         .and_then(Acted::executed)
         .unwrap();
     let report = committed.derived();
+    let [split, inspect, event] = snapshot();
+    assert_eq!(split.since(before_split).executions, 2);
+    assert_eq!(inspect.since(before_inspect).executions, 4);
+    assert_eq!(event.since(before_event).executions, 4);
     assert_eq!(report.max_in_flight, 2);
     assert!(report.speculated_accepted >= 4, "{report:?}");
     assert_eq!(report.speculated_attempted, report.speculated_accepted);

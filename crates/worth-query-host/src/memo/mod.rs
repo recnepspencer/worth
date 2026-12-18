@@ -3,6 +3,9 @@
 //! reads no rows and decides no disclosure; the read side computes keys
 //! and diffs and hands them in.
 
+mod stats;
+pub use stats::ProducerStats;
+pub(crate) use stats::Selection;
 mod store;
 mod versions;
 

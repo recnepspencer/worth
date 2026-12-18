@@ -332,3 +332,5 @@ fn later_stage_reads_cannot_be_caught_even_on_an_empty_index() {
         assert_eq!(s.pin().unwrap().commit(), before);
     }
 }
+
+mod emitted_totals;

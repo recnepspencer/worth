@@ -84,7 +84,7 @@ pub use live::{
     Grouped, ImmediatePages, Live, LiveDelivery, LiveStats, LiveStreamController, Pace, PageFrame,
     Paged, RowDelta, Unfolded,
 };
-pub use memo::{MemoBudget, MemoStats};
+pub use memo::{MemoBudget, MemoStats, ProducerStats};
 pub use produce::{Emit, Endpoint, NamePlan, ProducerReads, RowSet, Slot};
 pub use query::{Cursor, QueryPage, QueryPlan, Ranked};
 pub use read::{

@@ -55,8 +55,11 @@ pub struct MemoStats {
     pub restarts: u64,
 }
 
+/// The producing commit distinguishes reuse after a footprint advance.
+type Cached = (worth_id::CommitId, Arc<Value>);
+
 struct Entry {
-    output: Arc<Value>,
+    output: Cached,
     used: u64,
 }
 
@@ -70,6 +73,7 @@ pub(crate) struct MemoStore {
     by_use: BTreeMap<u64, [u8; 32]>,
     tick: u64,
     stats: MemoStats,
+    pub(crate) samples: super::stats::Samples,
 }
 
 impl MemoStore {
@@ -82,6 +86,7 @@ impl MemoStore {
             by_use: BTreeMap::new(),
             tick: 0,
             stats: MemoStats::default(),
+            samples: BTreeMap::new(),
         }
     }
 
@@ -90,14 +95,14 @@ impl MemoStore {
         self.tick
     }
 
-    fn hit(&mut self, key: &[u8; 32]) -> Option<Arc<Value>> {
+    fn hit(&mut self, key: &[u8; 32]) -> Option<Cached> {
         let now = self.touch();
         let entry = self.entries.get_mut(key)?;
         self.by_use.remove(&entry.used);
         entry.used = now;
         self.by_use.insert(now, *key);
         self.stats.hits += 1;
-        Some(Arc::clone(&entry.output))
+        Some(entry.output.clone())
     }
 
     pub(crate) fn shared_hit(&mut self) {
@@ -106,7 +111,7 @@ impl MemoStore {
 
     /// Records `output` under `key`, evicting least recently used entries
     /// until the budget holds.
-    pub(crate) fn record(&mut self, key: [u8; 32], output: Arc<Value>) {
+    pub(crate) fn record(&mut self, key: [u8; 32], output: Cached) {
         let used = self.touch();
         if let Some(previous) = self.entries.insert(key, Entry { output, used }) {
             self.by_use.remove(&previous.used);
@@ -140,8 +145,8 @@ pub(crate) enum FlightKey {
 }
 
 pub(crate) enum Lookup<'a> {
-    Resident(Arc<Value>),
-    Shared(Arc<Value>),
+    Resident(Cached),
+    Shared(Cached),
     Retry,
     Lead(Leader<'a>),
 }
@@ -150,7 +155,7 @@ struct Flight {
     owner: std::thread::ThreadId,
     // Parks synchronous callers until the leader settles: the published
     // output, or `None` when it aborted or published nothing.
-    settled: Arc<OnceLock<Option<Arc<Value>>>>,
+    settled: Arc<OnceLock<Option<Cached>>>,
 }
 
 impl MemoStore {
@@ -221,11 +226,11 @@ impl MemoStore {
 pub(crate) struct Leader<'a> {
     store: &'a Mutex<MemoStore>,
     key: FlightKey,
-    output: Option<Arc<Value>>,
+    output: Option<Cached>,
 }
 
 impl Leader<'_> {
-    pub(crate) fn publish(mut self, output: Arc<Value>) {
+    pub(crate) fn publish(mut self, output: Cached) {
         self.output = Some(output);
     }
 }

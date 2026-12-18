@@ -120,10 +120,14 @@ impl Publication<'_> {
         );
         let (nodes, reused) =
             if let Some(attempt) = cache.take(bucket, self, &stages.materialized.0) {
-                let (nodes, reused) =
-                    stages
-                        .state
-                        .accept(bucket, roots, attempt.proposal, work, self.report)?;
+                let (nodes, reused) = stages.state.accept(
+                    bucket,
+                    roots,
+                    attempt.proposal,
+                    work,
+                    self.report,
+                    stages.canonical,
+                )?;
                 if reused {
                     self.report.speculated_accepted += 1;
                     self.report.retained_across_rescan += usize::from(attempt.retained);
@@ -133,9 +137,13 @@ impl Publication<'_> {
                 (nodes, reused)
             } else {
                 (
-                    stages
-                        .state
-                        .settle_bucket(bucket.nodes.clone(), roots, work, self.report)?,
+                    stages.state.settle_bucket(
+                        bucket.nodes.clone(),
+                        roots,
+                        work,
+                        self.report,
+                        stages.canonical,
+                    )?,
                     false,
                 )
             };
@@ -276,6 +284,7 @@ impl Chain {
             entered: None,
             projected: Default::default(),
             private: true,
+            canonical: false,
             state: base.clone(),
             causes: snapshot.causes.clone(),
             indexes: snapshot.indexes.clone(),
@@ -302,6 +311,7 @@ impl Chain {
                     roots,
                     &local,
                     publication.report,
+                    stages.canonical,
                 )?
             } else {
                 if self

@@ -1,0 +1,36 @@
+//! Counters exist only for selections requested by the operator. The key
+//! never escapes and retains neither inputs nor field values.
+use std::collections::BTreeMap;
+use worth_id::CommitId;
+
+/// Structural work since the operator first sampled this selection.
+// v2-guard: plain-data
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct ProducerStats {
+    /// Canonical settled evaluations or memo callback invocations.
+    pub executions: u64,
+    /// Settled outputs equal to their previous value.
+    pub early_cutoffs: u64,
+    /// Disjoint spatial subscriptions or memo hits across commits.
+    pub footprint_skips: u64,
+    /// Released reusable answers, including persisted and coalesced hits.
+    pub memo_hits: u64,
+    /// Reusable requests that invoked the callback.
+    pub memo_misses: u64,
+}
+
+impl ProducerStats {
+    /// Difference between successive samples of one selection.
+    pub fn since(self, before: Self) -> Self {
+        Self {
+            executions: self.executions.saturating_sub(before.executions),
+            early_cutoffs: self.early_cutoffs.saturating_sub(before.early_cutoffs),
+            footprint_skips: self.footprint_skips.saturating_sub(before.footprint_skips),
+            memo_hits: self.memo_hits.saturating_sub(before.memo_hits),
+            memo_misses: self.memo_misses.saturating_sub(before.memo_misses),
+        }
+    }
+}
+
+pub(crate) type Selection = (&'static str, [u8; 32], CommitId, Option<[u8; 32]>);
+pub(crate) type Samples = BTreeMap<Selection, ProducerStats>;

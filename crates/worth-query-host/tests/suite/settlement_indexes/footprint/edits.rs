@@ -3,7 +3,7 @@ use super::*;
 use worth_query_decl::{Action, Declares, Emits, Entity, Producer, WorthProgram};
 use worth_query_host::{ProducerReads, RowSet, Unproduced};
 
-type Visits = Arc<Mutex<Vec<(u64, i64)>>>;
+pub(super) type Visits = Arc<Mutex<Vec<(u64, i64)>>>;
 
 #[derive(WorthProducer)]
 #[worth(producer="schedule.area",evaluation=fresh,output=SpatialBox<2>,reads(Booking),required,
@@ -38,7 +38,7 @@ fn spatial(b: SpatialBox<2>) -> Footprint {
     }
 }
 
-fn reserve<W: WorthProducer + Emits<Span>>(
+pub(super) fn reserve<W: WorthProducer + Emits<Span>>(
     r: &mut ProducerReads<'_, '_, '_>,
     id: EntityRef<Booking>,
     rows: &mut RowSet<W>,
@@ -81,7 +81,7 @@ fn staged(disk: &RamDisk, workers: usize, calls: Visits) -> Home<Schedule> {
         .0
 }
 
-fn opening(disk: &RamDisk, dag: bool, calls: Visits) -> Home<Model> {
+pub(super) fn opening(disk: &RamDisk, dag: bool, calls: Visits) -> Home<Model> {
     let policy = if dag {
         ExecutionRequestPolicy::Automatic(8.try_into().unwrap())
     } else {

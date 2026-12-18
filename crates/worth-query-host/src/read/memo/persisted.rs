@@ -46,10 +46,12 @@ impl<P> Home<P> {
             ));
         }
         let slot = Slot::open(pinned, W::PRODUCER, &reading)?;
-        if let Some(output) = slot.lookup(pinned, W::PRODUCER, &reading)? {
+        if let Some((output, from)) = slot.lookup(pinned, W::PRODUCER, &reading)? {
             let answer = decode_atomic(&output);
             if slot.disclosure.current(pinned)? {
-                return Ok(answer?);
+                let answer = answer?;
+                super::stats::record(pinned, W::PRODUCER, &slot.disclosure, &reading, Some(from))?;
+                return Ok(answer);
             }
         }
         snapshot.produce_memo::<W>(reading, produce, Some(&slot))
@@ -99,7 +101,7 @@ impl Slot {
         pinned: &Pinned,
         decl: ProducerDecl,
         reading: &Reading<'_>,
-    ) -> Result<Option<Value>, Error> {
+    ) -> Result<Option<(Value, CommitId)>, Error> {
         let Some(row) = pinned.core.rel.memo(self.id, OUTPUT)? else {
             return Ok(None);
         };
@@ -127,7 +129,7 @@ impl Slot {
                 return Ok(None);
             }
         }
-        Ok(self.disclosure.current(pinned)?.then_some(output))
+        Ok(self.disclosure.current(pinned)?.then_some((output, from)))
     }
 
     pub(super) fn save(

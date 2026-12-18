@@ -40,6 +40,10 @@ pub(super) struct Settlement {
 /// the action wrote nothing or the cold head proves its outputs still hold.
 /// Nothing is stored: a long output field is its reference until sealing.
 pub(super) fn settle_derived(tx: &mut Tx, work: &Work) -> Result<Option<Settlement>, Error> {
+    settle(tx, work, true)
+}
+
+fn settle(tx: &mut Tx, work: &Work, canonical: bool) -> Result<Option<Settlement>, Error> {
     tx.refresh_written_gates()?;
     let schema = tx.schema.clone();
     if schema.derived().is_empty() {
@@ -68,6 +72,7 @@ pub(super) fn settle_derived(tx: &mut Tx, work: &Work) -> Result<Option<Settleme
         &tx.base.pages,
     )?;
     let previewer = tx.previewer.clone();
+    let canonical = canonical && previewer.is_none();
     let observes = |entity, field| match &previewer {
         Some(sees) => sees(entity, Observation::Field(field, None)),
         None => Ok(true),
@@ -84,6 +89,7 @@ pub(super) fn settle_derived(tx: &mut Tx, work: &Work) -> Result<Option<Settleme
         entered: None,
         projected: Default::default(),
         private: false,
+        canonical,
         state,
         causes,
         indexes,
@@ -127,7 +133,11 @@ pub(super) fn settle_derived(tx: &mut Tx, work: &Work) -> Result<Option<Settleme
                 work,
                 publication.report,
                 (std::mem::take(&mut first_blocked), stages.causes.as_ref()),
-                preview.map_or(Dispatch::Commit, Dispatch::Preview),
+                if canonical {
+                    Dispatch::Commit
+                } else {
+                    Dispatch::Preview(preview)
+                },
             )?;
             match stage {
                 _ if held && stage.idle() => {
@@ -164,7 +174,7 @@ pub(super) fn settle_derived(tx: &mut Tx, work: &Work) -> Result<Option<Settleme
                 (&stages.materialized.1, &stages.materialized.0, clock),
                 work,
                 &observes,
-                publication.report,
+                (publication.report, canonical),
             )?;
             if !publication.publish(&mut stages, nodes, changed)? && stages.state.has_unsettled() {
                 continue;
@@ -205,6 +215,7 @@ struct Stages<'a> {
     projected: crate::derived::wave::Projections,
     /// A worker writes only its own phases and stops at a cold miss.
     private: bool,
+    canonical: bool,
     state: DerivedState,
     causes: Option<WakeCauses>,
     indexes: Option<crate::indexes::IndexSet>,
@@ -226,7 +237,7 @@ impl Stages<'_> {
                 &edits.iter().collect::<Vec<_>>(),
                 phase_stamp(clock, phase),
                 self.observes,
-                self.causes.as_mut(),
+                (self.causes.as_mut(), self.canonical),
             )?;
             fence_reads(tx, &self.state, &refreshed)
         };
@@ -292,7 +303,7 @@ impl Stages<'_> {
             &named,
             phase_stamp(clock, self.phase),
             self.observes,
-            self.causes.as_mut(),
+            (self.causes.as_mut(), self.canonical),
         )?;
         if let Some(delta) = &mut self.entered {
             delta.extend(entered);
@@ -313,7 +324,7 @@ impl Stages<'_> {
 /// and the unique claims they move.
 pub fn settle_unsealed(tx: &mut Tx, workers: ExecutionRequestPolicy) -> Result<(), Error> {
     let work = Work::new(workers, tx.budget, CancellationToken::never());
-    settle_derived(tx, &work).map(drop)
+    settle(tx, &work, false).map(drop)
 }
 
 /// Resolve any new dependencies discovered while settling before
@@ -324,7 +335,7 @@ fn settle_passes(
     (authored, changes, clock): (&RowSpace, &[RowChange], u64),
     work: &Work,
     observes: &dyn Fn(EntityId, SchemaAspectId) -> Result<bool, Error>,
-    report: &mut DerivedReport,
+    (report, canonical): (&mut DerivedReport, bool),
 ) -> Result<(Vec<NodeId>, Vec<NodeId>), Error> {
     let (mut touched, mut changed) = (Vec::new(), Vec::new());
     loop {
@@ -333,6 +344,7 @@ fn settle_passes(
             .graph
             .settle_eager(work)
             .map_err(|error| refusal(state, schema, error))?;
+        state.record_settlement(&settled, canonical);
         report.evaluated += settled.evaluated();
         report.cut_off += settled.cut_off();
         report.verified += settled.verified();
