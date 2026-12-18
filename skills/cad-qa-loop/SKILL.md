@@ -34,14 +34,24 @@ budgets, defensive checks for states that cannot occur, and generality
 nobody asked for. Resource accounting needs a stated requirement or a
 measured failure.
 
-Formal proofs where relevant: when the governing specification carries a Verus,
-Lean 4, or TLA+ contract — or when the change implements or alters pure
-topology Euler/manifold operators, exact numerical/algebraic math, certified
-enclosures/contraction, or pure graph/database transitions — check that the
-required Verus (`tools/verus/run_verus.py`, zero `admit()` or unjustified
-`#[verifier::external_body]`) and/or Lean 4 (`tools/lean/run_lean.py`, zero
-`sorry` or unreviewed `axiom`) proofs exist, pass, and certify the real
-production logic. Missing or bypassed required proofs are a material finding.
+Formal proofs where relevant (exact geometry/math & physics truth
+ceilings only): when the governing specification carries a Verus or
+Lean 4 contract for pure topology Euler/manifold operators, exact
+numerical/algebraic math, certified enclosures/contraction, or physics
+truth ceilings (never certifying a failing or preliminary calculation as
+passing), check that the required proofs exist, pass, and certify the
+real production logic. Do **not** demand new Lean 4, Quint/Apalache,
+`proof-mirror:` pins, or surgical mutant harnesses for routine app, org,
+BOM, CLI, or Studio UX slices where focused Rust tests verify the real
+compiled behavior.
+
+Pragmatic S8 and concurrency boundaries: enforce strict byte-identical S8
+twin-world non-interference at **external / supplier / cross-org
+disclosure boundaries and secret reveals**, not as opaque riddles on
+trusted internal-team diagnostics or CLI outputs. Focus concurrency
+checks on real data-corruption races and lock-order deadlocks; do not
+block on negligible mid-millisecond benign races (such as an internal
+teammate's permission being revoked mid-action).
 
 ## What counts as a finding
 
@@ -144,9 +154,11 @@ kernel feature until public WORTH ships it.
    spillover for values above 16 KiB. Reject `StoredPayload`, `rmp_serde`
    and `serde_json` blobs in durable rows or producer outputs.
 7. **Authority and disclosure.** Enforce `WorthGate` and `WorthInvariant`
-   at the commit door. Check S8 disclosure across sessions, including
-   telemetry, and canonical lock order across callbacks. Reject app-only
-   gates, hardcoded `OWNER`, cross-session leaks and AB-BA lock inversions.
+   at the commit door. Check strict S8 disclosure at **external / supplier /
+   cross-org boundaries and secret reveals** (plus cross-session telemetry
+   isolation) and canonical lock order across callbacks — without forcing
+   opaque S8 errors onto trusted internal team diagnostics. Reject app-only
+   gates, hardcoded `OWNER`, external/supplier leaks and AB-BA lock inversions.
 8. **Deterministic, cancellable work.** Propagate cancellation through
    `Work::map_ordered`. Use `Home::clock()` and the public re-export of
    `worth_id::Derivation`. Reject raw `std::thread`, `&|| false`,

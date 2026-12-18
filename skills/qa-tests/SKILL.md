@@ -51,13 +51,15 @@ explicitly requests it.
   formats remain valid subjects when contractual.
 - Ensure setup reaches the intended action and observation. Consider affected
   error paths.
-- Formal verification when relevant (**Verus** / **Lean 4** / TLA+): do not
-  substitute spot unit tests where the specification or surface calls for a
-  machine-checked Verus proof (pure Rust graph/index/codec/storage transitions)
-  or Lean 4 proof (unbounded history, merge, authorization, or invalidation
-  invariants). Reject proofs relying on `admit()`, `sorry`, or unjustified
-  `#[verifier::external_body]` escapes, and keep proof harnesses isolated from
-  normal edit compile closure.
+- Formal verification when relevant (**Verus** / **Lean 4** / **Quint**,
+  core kernel only): do not substitute spot unit tests where the
+  specification calls for a machine-checked Verus/Lean 4 proof on core
+  storage/WAL/OCC/index/codec or invalidation invariants. Do **not**
+  demand new formal models or mutant suites on routine app, org, CLI, or
+  UX slices where focused Rust integration tests verify the real behavior.
+  Reject proofs relying on `admit()`, `sorry`, or unjustified
+  `#[verifier::external_body]` escapes, and keep proof harnesses isolated
+  from normal edit compile closure.
 
 ## Cost
 
@@ -77,15 +79,22 @@ explicitly requests it.
 ## Blocker allowlist and review-round freeze
 
 - **Blocker allowlist:** Landing blockers are strictly production defects
-  (correctness, soundness, authority, concurrency/deadlock, durability/data
+  (correctness, soundness, real authority breaches, S8 non-interference
+  at **external / supplier / cross-org disclosure boundaries and secret
+  reveals**, real data-corruption concurrency/deadlock, durability/data
   loss, resource bounds, public contract), architectural ownership violations
   (`GAP`, forbidden tokens/paths), or tests that genuinely cannot fail if the
-  defect returns or fail flakily under ordinary repo/CI runs. Toolchain
-  limitations (`rustdoc` ignoring `compile_fail,EXXXX` when a positive control
-  and `compile_fail` share a fixture), synthetic test-env nits (e.g.,
-  punctuation in `CARGO_TARGET_DIR`, hand-mutated `.rlib` mtimes), and requests
-  requiring custom compiler drivers, parsers, allocator models, or >50-line
-  bespoke test harnesses belong in non-blocking `Notes / Advisories`.
+  defect returns or fail flakily under ordinary repo/CI runs. Speculative
+  mid-millisecond benign races on ordinary internal team/app actions (such
+  as an internal teammate's permission being revoked mid-action), strict
+  byte-identical S8 hiding of trusted internal-team diagnostics/metadata,
+  demands for new Lean/Quint/mutant harnesses on routine app/org/CLI/UX
+  slices, toolchain limitations (`rustdoc` ignoring `compile_fail,EXXXX`
+  when a positive control and `compile_fail` share a fixture), synthetic
+  test-env nits (e.g., punctuation in `CARGO_TARGET_DIR`, hand-mutated
+  `.rlib` mtimes), and requests requiring custom compiler drivers, parsers,
+  allocator models, or >50-line bespoke test harnesses belong in
+  non-blocking `Notes / Advisories`.
 - **Round 3+ production-freeze rule:** Rounds 1–2 perform full adversarial
   review. Round 3+ re-checks verify prior production blockers and production
   regression safety only — do not introduce new test-harness or
