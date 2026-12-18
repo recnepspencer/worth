@@ -136,7 +136,7 @@ pub(crate) fn seal(
     let affected = discover_affected_scopes(&mut tx)?;
     stages.push(CommitStage::RunConstraintsAndInvariants);
     let edited = tx.rows.changes()?;
-    tx.check()?;
+    tx.check(Some(&work))?;
     settle_postures(&tx.postures, &mut tx.rows)?;
     let unchanged = unchanged_keys(&tx, &refreshed)?;
     let authorized = authorize(&mut tx, &unchanged)?;

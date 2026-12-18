@@ -123,7 +123,7 @@ fn suite_schema(
             ("rank is non-negative", NODE),
             &[LABEL],
             |changed| Ok(InvariantScope::Row(changed.entity)),
-            |_, rows| match rows.iter().any(|row| {
+            |_, rows, _| match rows.iter().any(|row| {
                 matches!(row.aspects[0].as_deref().and_then(|f| f.get(1)), Some(Value::Int(rank)) if *rank < 0)
             }) {
                 true => Err(InvariantRefusal("a rank below zero".into())),

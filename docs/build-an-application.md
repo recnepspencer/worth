@@ -1194,6 +1194,33 @@ wakes only the tiles whose probes or row reads it touches. Changing a
 writer's stage changes its declaration, so a checkpoint refuses to reopen
 under another stage.
 
+An invariant can return `Scope::changed()` from `prepare_scope` to inspect
+the affected subjects together, including deletions and subjects reached
+through `FOLLOWS`. In `check`, use `row.before()?` for the old region and
+check `row.exists()` before reading the new one. For example, to reject
+overlap with any other surviving entry in either region, use
+
+```rust
+for row in rows.iter() {
+    let old = row.before()?.map(|r| r.get(Entry::AREA)).transpose()?;
+    let new = row.exists().then(|| row.get(Entry::AREA)).transpose()?;
+    for area in old.into_iter().chain(new) {
+        let query = IndexProbe::overlapping(area)?;
+        if rows.probe::<ByArea>(&query)?.iter().any(|(id, _)| *id != row.id()) {
+            return Err(Violation::new("occupied region"));
+        }
+    }
+}
+```
+
+Each lookup costs one work unit plus one per disclosed result.
+`rows.lookup_work()?` reports the units spent in this decision.
+`probe_owned` confines the search to one parent. Empty predicates also
+fence publication. The invariant sees records under the attempt's opening
+authority. Hidden rows are omitted. A whole record with withheld fields
+cannot be decoded and refuses the check. Use `sources_before` and
+`targets_before` for a changed row's original endpoints.
+
 A trusted `WorthGate` with `Scope::changed()` can enforce a rule on a
 governed branch. Iterate `rows.iter()` and use `row.before()?` even when
 `row.exists()` is false. Call `rows.sources_before::<Link>(row.id())?`

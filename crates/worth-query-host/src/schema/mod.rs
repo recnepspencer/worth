@@ -8,6 +8,7 @@ mod entity;
 mod formula;
 mod ids;
 mod index;
+mod lookups;
 mod naming;
 pub(crate) use naming::lower_scheme;
 mod policy;
@@ -151,14 +152,21 @@ impl Lowered {
         }
         let (mut builder, mut indexes) =
             index::lower_indexes(program.indexes(), &layouts, builder)?;
+        // All checks share one immutable map of declared probes and relations.
+        let lookups = std::cell::LazyCell::new(|| {
+            std::sync::Arc::new(lookups::Lookups {
+                indexes: indexes.clone(),
+                kinds: kinds.clone(),
+            })
+        });
         for rule in rules {
             let rule = bound.decide(*rule)?;
             builder =
-                builder.invariant(rule::lower_rule(rule, program, &layouts, &kinds, &indexes)?);
+                builder.invariant(rule::lower_rule(rule, program, &layouts, lookups.clone())?);
         }
         for declared in policies {
             builder = builder.branch_policy(policy::lower_policy(
-                declared, entities, &layouts, &indexes, &kinds,
+                declared, entities, &layouts, &lookups,
             )?);
         }
         let mut produced = BTreeMap::new();

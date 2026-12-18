@@ -95,7 +95,7 @@ impl Tx {
             return Ok(());
         };
         let landing = self.landing();
-        let indexes = crate::constraints::GateIndexes {
+        let indexes = crate::constraints::RuleIndexes {
             schema: &schema,
             candidate,
             work,

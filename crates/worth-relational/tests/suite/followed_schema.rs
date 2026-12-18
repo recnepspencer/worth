@@ -35,7 +35,7 @@ fn with_follow(followed: InvariantFollow) -> Result<Schema, Error> {
                 ("followed", TASK),
                 &[STATE],
                 |changed| Ok(InvariantScope::Row(changed.entity)),
-                |_, _| Ok(()),
+                |_, _, _| Ok(()),
             )
             .follows(followed)
             .follows(follow(BLOCKED_BY, WalkDirection::In)),

@@ -167,7 +167,7 @@ fn milestone(slot: u64, reached: bool) -> StoredRow {
 /// `rule` over `row`, the scope chosen from its own key.
 fn decide(rule: RuleDecl, row: StoredRow) -> Result<(), Error> {
     let scope = rule.prepare(&KeyChange::new(row.entity(), SCOPE))?;
-    rule.check(scope, &[row])
+    rule.check(scope, &[row], None)
 }
 
 fn refused(outcome: Result<(), Error>, rule: &str, says: &str) {

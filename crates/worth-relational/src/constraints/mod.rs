@@ -16,7 +16,7 @@ pub use floor::FloorCheck;
 pub(crate) use floor::FloorEdits;
 mod followed;
 mod gate_reads;
-pub(crate) use gate_reads::GateIndexes;
+pub(crate) use gate_reads::{RuleAccess, RuleIndexes, RuleRead};
 mod gates;
 mod genesis;
 mod grant_rows;
@@ -73,7 +73,7 @@ pub(crate) fn check_stage(
     draft: &mut Draft,
     changes: &[RowChange],
     spine: TransitionLaws,
-    floors: FloorCheck<'_>,
+    (floors, access, work): (FloorCheck<'_>, RuleAccess<'_>, &worth_exec::Work),
     previewer: Option<&Observes>,
 ) -> Result<(), Error> {
     let (invariants, isolation) = (
@@ -175,7 +175,7 @@ pub(crate) fn check_stage(
         added: &added,
         removed: &removed,
     };
-    scoped::check_scoped(schema, draft, &touched, floors)
+    scoped::check_scoped(schema, draft, &touched, floors, access, work)
 }
 
 /// Runs the whole-branch check `transition`'s reconcile law demands of

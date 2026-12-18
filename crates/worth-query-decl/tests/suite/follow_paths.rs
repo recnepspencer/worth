@@ -2,8 +2,8 @@
 //! joins each hop to the entity the path stands on, assembly admits paths
 //! of one to four hops and refuses a longer one, one through a hop whose
 //! declaration joins other entities, and one followed twice; a check reads
-//! the rows a path reaches only along a path it follows, and never how a
-//! row stood before the movement, which only a gate reads.
+//! the rows a path reaches only along a path it follows, and an ordinary row
+//! scope cannot read the prior image available to changed-row checks.
 
 use worth_query_decl::{
     ChangedKey, EntityId, Error, FieldDecl, Follow, FollowPath, KeyChange, Prior, ProgramDecl,
@@ -210,7 +210,7 @@ fn project(slot: u64, archived: bool) -> StoredRow {
 
 fn decide(rule: RuleDecl, row: StoredRow) -> Result<(), Error> {
     let scope = rule.prepare(&KeyChange::new(row.entity(), SCOPE))?;
-    rule.check(scope, &[row])
+    rule.check(scope, &[row], None)
 }
 
 fn refused(outcome: Result<(), Error>, says: &str) {
@@ -243,9 +243,9 @@ fn a_check_reads_the_rows_a_path_reaches_only_along_a_path_it_follows() {
 }
 
 #[test]
-fn an_invariant_never_reads_how_a_row_stood_before_the_movement() {
+fn a_row_scope_refuses_prior_images_and_points_to_the_changed_scope() {
     let rule = RuleDecl::of::<ReadsBefore>();
-    refused(decide(rule, task(true)), "only a `WorthGate`");
+    refused(decide(rule, task(true)), "Scope::changed()");
     let stood = task(true).with_prior(Prior::Stood(Box::new(project(1, true))));
     assert!(matches!(decide(rule, stood), Err(Error::Value(_))));
 }

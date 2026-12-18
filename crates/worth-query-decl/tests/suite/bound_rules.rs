@@ -231,8 +231,8 @@ fn a_bound_invariant_scopes_like_a_declared_one_and_refuses_identically() {
     let scope = ScopeSelect::ChildrenOf(bay(2));
     let heavy = [slot(1, 6), slot(2, 6)];
     let strict = bound.decided_by(Some(loads(10))).unwrap();
-    let refused = strict.check(scope, &heavy);
-    assert_eq!(refused, declared.check(scope, &heavy));
+    let refused = strict.check(scope, &heavy, None);
+    assert_eq!(refused, declared.check(scope, &heavy, None));
     assert_eq!(
         refused,
         Err(Error::RuleViolated {
@@ -241,21 +241,21 @@ fn a_bound_invariant_scopes_like_a_declared_one_and_refuses_identically() {
         })
     );
     let lenient = bound.decided_by(Some(loads(20))).unwrap();
-    assert_eq!(lenient.check(scope, &heavy), Ok(()));
+    assert_eq!(lenient.check(scope, &heavy, None), Ok(()));
     // Rows are admitted before the binding sees them, as for a declared rule.
     let foreign = [StoredRow::new(bay(9), PARTITION, vec![None])];
     assert_eq!(
-        lenient.check(scope, &foreign),
-        declared.check(scope, &foreign)
+        lenient.check(scope, &foreign, None),
+        declared.check(scope, &foreign, None)
     );
-    assert!(lenient.check(scope, &foreign).is_err());
+    assert!(lenient.check(scope, &foreign, None).is_err());
 }
 
 #[test]
 fn a_host_bound_rule_never_decides_without_its_binding() {
     let bound = RuleDecl::of::<BoundLoad>();
     let scope = ScopeSelect::ChildrenOf(bay(2));
-    binding_refused(bound.check(scope, &[slot(1, 1)]), "dock.load");
+    binding_refused(bound.check(scope, &[slot(1, 1)], None), "dock.load");
     binding_refused(bound.decided_by(None), "dock.load");
     binding_refused(RuleDecl::of::<BoundSlots>().decided_by(None), "dock.slots");
 }

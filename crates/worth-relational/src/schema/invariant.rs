@@ -26,8 +26,15 @@ pub(crate) type ScopePrepare =
     Arc<dyn Fn(ChangedRow) -> Result<InvariantScope, InvariantRefusal> + Send + Sync>;
 
 /// Decides one scope over the rows it holds, in id order.
-pub(crate) type ScopeCheck =
-    Arc<dyn Fn(InvariantScope, &[ScopedRow]) -> Result<(), InvariantRefusal> + Send + Sync>;
+pub(crate) type ScopeCheck = Arc<
+    dyn Fn(
+            InvariantScope,
+            &[ScopedRow],
+            Option<super::GateReads<'_>>,
+        ) -> Result<(), InvariantRefusal>
+        + Send
+        + Sync,
+>;
 
 /// A named invariant over rows of one table.
 #[derive(Clone)]
@@ -61,7 +68,11 @@ impl InvariantDecl {
         (name, table): (&'static str, TableId),
         reads: &[SchemaAspectId],
         prepare: impl Fn(ChangedRow) -> Result<InvariantScope, InvariantRefusal> + Send + Sync + 'static,
-        check: impl Fn(InvariantScope, &[ScopedRow]) -> Result<(), InvariantRefusal>
+        check: impl Fn(
+                InvariantScope,
+                &[ScopedRow],
+                Option<super::GateReads<'_>>,
+            ) -> Result<(), InvariantRefusal>
             + Send
             + Sync
             + 'static,

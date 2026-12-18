@@ -58,7 +58,7 @@ fn rule(
         (name, TASK),
         &[STATE],
         |changed| Ok(InvariantScope::Row(changed.entity)),
-        move |_, rows| {
+        move |_, rows, _| {
             for row in rows {
                 seen.lock().unwrap().push((name, row.entity));
                 if flag(row) && row.neighbors[0].iter().any(|n| flag(n) != want) {

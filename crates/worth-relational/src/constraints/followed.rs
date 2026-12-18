@@ -15,7 +15,7 @@ use std::collections::BTreeSet;
 use worth_id::{EntityId, SchemaAspectId};
 
 use crate::rows::{aspect_key, directory_key, locate, DirectoryRow, Draft, Edge};
-use crate::schema::{InvariantDecl, ScopedRow, WalkDirection, MAX_FOLLOW_NODES};
+use crate::schema::{InvariantDecl, RowBefore, ScopedRow, WalkDirection, MAX_FOLLOW_NODES};
 use crate::walks::{draft_path, PathMemo};
 use crate::Error;
 
@@ -82,7 +82,7 @@ fn back(
     let reversed: Vec<(u32, WalkDirection)> = (hops.iter().rev())
         .map(|(relation, direction)| (*relation, reverse(*direction)))
         .collect();
-    let walked = draft_path(draft, &reversed, from, usize::MAX, None)?;
+    let walked = draft_path(draft, &reversed, from, usize::MAX, None, None)?;
     let reached = (walked.steps().iter())
         .filter(|(distance, e)| *distance == hops.len() && e.table() == invariant.table)
         .map(|(_, e)| *e);
@@ -148,6 +148,37 @@ pub(super) fn row_image(
     }))
 }
 
+/// Track both images, including the missing side of a birth or deletion.
+pub(super) fn transition(
+    draft: &mut Draft,
+    entity: EntityId,
+    fields: &[SchemaAspectId],
+) -> Result<Option<ScopedRow>, Error> {
+    let prior = row_image(draft, entity, fields, true)?;
+    let mut row = match read_row(draft, entity, fields)? {
+        Some(row) => row,
+        None => {
+            let Some(old) = &prior else { return Ok(None) };
+            ScopedRow {
+                entity,
+                scope: old.scope,
+                aspects: Vec::new(),
+                neighbors: Vec::new(),
+                before: None,
+                deleted: true,
+            }
+        }
+    };
+    row.before = Some(match prior {
+        None => RowBefore::Absent,
+        Some(old) => RowBefore::Stood {
+            scope: old.scope,
+            aspects: old.aspects,
+        },
+    });
+    Ok(Some(row))
+}
+
 /// Walk each path in declaration order for every subject. The candidate
 /// does not change during this check, so consecutive paths to the same
 /// endpoint can share its tracked read. Keep one row per declaration.
@@ -155,6 +186,7 @@ pub(super) fn neighbors(
     invariant: &InvariantDecl,
     draft: &mut Draft,
     subjects: &mut [ScopedRow],
+    mut access: Option<&mut super::RuleAccess<'_>>,
 ) -> Result<(), Error> {
     let mut paths: Vec<_> = invariant
         .follows
@@ -167,12 +199,22 @@ pub(super) fn neighbors(
     for subject in subjects {
         subject.neighbors.reserve(paths.len());
         for (follow, route, last) in &mut paths {
+            if subject.deleted {
+                subject.neighbors.push(Vec::new());
+                continue;
+            }
+            let filtered = access.is_some();
+            let mut admit = |draft: &mut Draft, id| match &mut access {
+                Some(reader) => reader.visible(draft, id, &[]),
+                None => Ok(true),
+            };
             let walked = draft_path(
                 draft,
                 route,
                 subject.entity,
                 MAX_FOLLOW_NODES,
                 memo.as_mut(),
+                if filtered { Some(&mut admit) } else { None },
             )?;
             if walked.truncated() {
                 return Err(Error::FollowBudget {
@@ -186,6 +228,11 @@ pub(super) fn neighbors(
                     continue;
                 }
                 if last.as_ref().is_none_or(|row| row.entity != *reached) {
+                    if let Some(reader) = &mut access
+                        && !reader.visible(draft, *reached, &follow.reads)?
+                    {
+                        return Err(Error::Schema("a followed row requires full disclosure"));
+                    }
                     *last = read_row(draft, *reached, &follow.reads)?;
                 }
                 rows.extend(last.iter().cloned());

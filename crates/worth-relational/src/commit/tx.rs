@@ -358,7 +358,7 @@ impl Tx {
     ) -> Result<(), Error> {
         let index = self.stages;
         self.stages += 1;
-        let checked = stage(self).and_then(|()| self.check());
+        let checked = stage(self).and_then(|()| self.check(None));
         checked.map_err(|cause| Error::Stage {
             stage: index,
             cause: Box::new(cause),

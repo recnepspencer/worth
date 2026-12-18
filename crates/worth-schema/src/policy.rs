@@ -79,6 +79,7 @@ pub enum IndexQuery {
 /// Reads beyond the changed rows. Other scopes cannot leave their boundary.
 // v2-guard: plain-data
 pub struct GateReads<'a> {
+    pub work: &'a dyn Fn() -> u64,
     pub probe: &'a dyn Fn(SchemaAspectId, Option<EntityId>, IndexQuery) -> Option<Vec<ScopedRow>>,
     pub before: &'a dyn Fn(u32, EntityId, super::WalkDirection) -> Option<Vec<EntityId>>,
 }

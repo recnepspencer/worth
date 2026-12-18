@@ -47,7 +47,9 @@ pub trait WorthBoundInvariant: 'static {
 }
 
 type ChangesCheck = dyn Fn(&RuleChanges<'_>) -> Result<(), Violation> + Send + Sync;
-type RowsCheck = dyn Fn(ScopeSelect, &[StoredRow]) -> Result<(), Error> + Send + Sync;
+type RowsCheck = dyn Fn(ScopeSelect, &[StoredRow], Option<super::GateReads<'_>>) -> Result<(), Error>
+    + Send
+    + Sync;
 
 #[derive(Clone)]
 enum Decide {
@@ -82,9 +84,10 @@ impl RuleBinding {
             + Sync
             + 'static,
     ) -> Self {
-        let check = move |scope: ScopeSelect, rows: &[StoredRow]| {
-            decide(I::NAME, I::FOLLOWS, (scope, rows), &check)
-        };
+        let check =
+            move |scope: ScopeSelect, rows: &[StoredRow], reads: Option<super::GateReads<'_>>| {
+                decide(I::NAME, I::FOLLOWS, (scope, rows, reads), &check)
+            };
         Self {
             made_for: RuleDecl::bound_invariant::<I>(),
             decide: Decide::Rows(Arc::new(check)),
@@ -177,10 +180,15 @@ impl RuleCheck {
     }
 
     /// Checks the rows of one scope.
-    pub fn check(&self, scope: ScopeSelect, rows: &[StoredRow]) -> Result<(), Error> {
+    pub fn check(
+        &self,
+        scope: ScopeSelect,
+        rows: &[StoredRow],
+        reads: Option<super::GateReads<'_>>,
+    ) -> Result<(), Error> {
         match &self.bound {
-            Some(Decide::Rows(check)) => check(scope, rows),
-            Some(Decide::Changes(_)) | None => self.rule.check(scope, rows),
+            Some(Decide::Rows(check)) => check(scope, rows, reads),
+            Some(Decide::Changes(_)) | None => self.rule.check(scope, rows, reads),
         }
     }
 

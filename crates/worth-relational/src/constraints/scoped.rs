@@ -16,7 +16,8 @@ use worth_id::{EntityId, ScopeKey, TableId};
 use worth_value::Value;
 
 use super::followed::{self, Touched};
-use super::{changes, FloorCheck};
+use super::{changes, FloorCheck, RuleAccess, RuleIndexes};
+use crate::indexes::IndexSet;
 use crate::rows::{
     aspect_key, directory_key, directory_range, locate, targets, DirectoryRow, Draft, Edge,
     StoredCell,
@@ -24,6 +25,7 @@ use crate::rows::{
 use crate::schema::{ChangedRow, InvariantDecl, InvariantScope, OwnerEdge, Schema, ScopedRow};
 use crate::schema::{InvariantInput, ScopeCheck, ScopePrepare};
 use crate::Error;
+use worth_exec::{CancellationToken, ExecutionBudget, ExecutionRequestPolicy, Work};
 
 /// Decides every scoped invariant over the scopes `touched` reaches: the
 /// rule's own rows it changed, and the rows whose followed edges or
@@ -32,8 +34,17 @@ pub(super) fn check_scoped(
     schema: &Schema,
     draft: &mut Draft,
     touched: &Touched<'_>,
-    mut floors: FloorCheck<'_>,
+    floors: FloorCheck<'_>,
+    access: RuleAccess<'_>,
+    work: &Work,
 ) -> Result<(), Error> {
+    let mut rules = Rules {
+        schema,
+        floors,
+        access,
+        work,
+        current: None,
+    };
     for invariant in schema.invariants() {
         let (select, check) = match &invariant.input {
             InvariantInput::Rows { prepare, check } => (prepare, check),
@@ -53,7 +64,9 @@ pub(super) fn check_scoped(
                 continue;
             }
             InvariantInput::Nonnegative(aspect) => {
-                floors.decide(schema, invariant, *aspect, draft, false)?;
+                rules
+                    .floors
+                    .decide(schema, invariant, *aspect, draft, false)?;
                 continue;
             }
         };
@@ -62,7 +75,7 @@ pub(super) fn check_scoped(
             .copied()
             .collect();
         followed::reach(invariant, draft, touched, &mut subjects)?;
-        decide(invariant, (select, check), draft, subjects)?;
+        rules.decide(invariant, (select, check), draft, subjects)?;
     }
     Ok(())
 }
@@ -72,10 +85,26 @@ pub(super) fn check_scoped(
 pub(super) fn check_every_scope(
     schema: &Schema,
     draft: &mut Draft,
-    mut floors: FloorCheck<'_>,
+    floors: FloorCheck<'_>,
     entities: &[EntityId],
     edges: &[Edge],
 ) -> Result<(), Error> {
+    let work = Work::new(
+        ExecutionRequestPolicy::Serial,
+        ExecutionBudget::UNLIMITED,
+        CancellationToken::never(),
+    );
+    let access = RuleAccess {
+        audience: None,
+        disclose: &mut |_, _, _| Ok(true),
+    };
+    let mut rules = Rules {
+        schema,
+        floors,
+        access,
+        work: &work,
+        current: None,
+    };
     for invariant in schema.invariants() {
         let (select, check) = match &invariant.input {
             InvariantInput::Rows { prepare, check } => (prepare, check),
@@ -90,13 +119,15 @@ pub(super) fn check_every_scope(
                 continue;
             }
             InvariantInput::Nonnegative(aspect) => {
-                floors.decide(schema, invariant, *aspect, draft, true)?;
+                rules
+                    .floors
+                    .decide(schema, invariant, *aspect, draft, true)?;
                 continue;
             }
         };
         let rows = table_rows(draft, invariant.table)?;
         let rows = rows.into_iter().map(|(entity, _)| entity);
-        decide(invariant, (select, check), draft, rows)?;
+        rules.decide(invariant, (select, check), draft, rows)?;
     }
     Ok(())
 }
@@ -106,49 +137,116 @@ fn prepare(
     select: &ScopePrepare,
     changed: ChangedRow,
 ) -> Result<InvariantScope, Error> {
-    let violated = |message: String| Error::RuleViolated {
+    select(changed).map_err(|refusal| Error::RuleViolated {
         rule: invariant.name,
-        message,
-    };
-    match select(changed).map_err(|refusal| violated(refusal.0))? {
-        InvariantScope::Changed => Err(violated(
-            "an invariant chooses the scope each changed key reaches; the changed-rows scope is a gate's".into(),
-        )),
-        scope @ (InvariantScope::Row(_)
-        | InvariantScope::ChildrenOf(_)
-        | InvariantScope::Partition(_)
-        | InvariantScope::Table) => Ok(scope),
-    }
+        message: refusal.0,
+    })
 }
 
-/// Checks each distinct scope `subjects` reach once.
-fn decide(
-    invariant: &InvariantDecl,
-    (select, check): (&ScopePrepare, &ScopeCheck),
-    draft: &mut Draft,
-    subjects: impl IntoIterator<Item = EntityId>,
-) -> Result<(), Error> {
-    let mut scopes = BTreeSet::new();
-    for entity in subjects {
-        for changed in changed_rows(invariant, draft, entity)? {
-            scopes.insert(prepare(invariant, select, changed)?);
+struct Rules<'a, 'f, 'd> {
+    schema: &'a Schema,
+    work: &'a Work,
+    floors: FloorCheck<'f>,
+    access: RuleAccess<'d>,
+    current: Option<IndexSet>,
+}
+
+impl Rules<'_, '_, '_> {
+    /// Checks each distinct scope `subjects` reach once.
+    fn decide(
+        &mut self,
+        invariant: &InvariantDecl,
+        (select, check): (&ScopePrepare, &ScopeCheck),
+        draft: &mut Draft,
+        subjects: impl IntoIterator<Item = EntityId>,
+    ) -> Result<(), Error> {
+        let mut scopes = BTreeSet::new();
+        let mut affected = BTreeSet::new();
+        for entity in subjects {
+            for changed in changed_rows(invariant, draft, entity)? {
+                let scope = prepare(invariant, select, changed)?;
+                if scope == InvariantScope::Changed {
+                    affected.insert(entity);
+                }
+                scopes.insert(scope);
+            }
         }
+        for scope in scopes {
+            let decision = if scope == InvariantScope::Changed {
+                self.changed(invariant, check, draft, &affected)?
+            } else {
+                let reading = ScopeReading {
+                    table: invariant.table,
+                    reads: &invariant.reads,
+                    owner: invariant.owner,
+                    changed: None,
+                };
+                let mut rows = load_scope(&reading, draft, scope)?;
+                followed::neighbors(invariant, draft, &mut rows, None)?;
+                check(scope, &rows, None)
+            };
+            decision.map_err(|refusal| Error::RuleViolated {
+                rule: invariant.name,
+                message: refusal.0,
+            })?;
+        }
+        Ok(())
     }
-    for scope in scopes {
-        let reading = ScopeReading {
-            table: invariant.table,
-            reads: &invariant.reads,
-            owner: invariant.owner,
-            changed: None,
+
+    fn changed(
+        &mut self,
+        invariant: &InvariantDecl,
+        check: &ScopeCheck,
+        draft: &mut Draft,
+        affected: &BTreeSet<EntityId>,
+    ) -> Result<Result<(), crate::schema::InvariantRefusal>, Error> {
+        let mut rows = Vec::new();
+        for &id in affected {
+            if !self.access.visible(draft, id, &[])? {
+                continue;
+            }
+            if !self.access.visible(draft, id, &invariant.reads)? {
+                return Err(Error::Schema(
+                    "a changed-row rule requires a fully disclosed record",
+                ));
+            }
+            if let Some(row) = followed::transition(draft, id, &invariant.reads)? {
+                rows.push(row);
+            }
+        }
+        if rows.is_empty() {
+            return Ok(Ok(()));
+        }
+        followed::neighbors(invariant, draft, &mut rows, Some(&mut self.access))?;
+        let (candidate, fence) = match &mut self.floors {
+            FloorCheck::Draft { base, probes, .. } => {
+                if self.current.is_none() {
+                    self.current = Some(base.prefix(self.schema, draft)?);
+                }
+                (
+                    self.current
+                        .as_ref()
+                        .ok_or(Error::Schema("missing rule indexes"))?,
+                    Some((*base, &mut **probes)),
+                )
+            }
+            FloorCheck::Selected(base) | FloorCheck::Review(base, ..) => (*base, None),
         };
-        let mut rows = load_scope(&reading, draft, scope)?;
-        followed::neighbors(invariant, draft, &mut rows)?;
-        check(scope, &rows).map_err(|refusal| Error::RuleViolated {
-            rule: invariant.name,
-            message: refusal.0,
-        })?;
+        let prior = draft.base().clone();
+        let mut indexes = RuleIndexes {
+            schema: self.schema,
+            candidate,
+            fence,
+            work: self.work,
+        };
+        indexes.decide(
+            (invariant.table, &invariant.reads),
+            draft,
+            (&prior, &rows),
+            &mut self.access,
+            |reads| check(InvariantScope::Changed, &rows, Some(reads)),
+        )
     }
-    Ok(())
 }
 
 /// Where `entity` stood on the base head and where it stands now: each

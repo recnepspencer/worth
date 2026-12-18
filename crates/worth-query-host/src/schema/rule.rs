@@ -7,8 +7,8 @@
 //! row when an edge of a path it follows or a row it reaches moves; the
 //! host only translates rows.
 
+use super::lookups::Lookups;
 use std::collections::BTreeMap;
-use std::sync::Arc;
 
 use worth_id::TableId;
 use worth_query_decl::{
@@ -33,9 +33,10 @@ pub(super) fn lower_rule(
     rule: RuleCheck,
     program: &ProgramDecl,
     layouts: &BTreeMap<TableId, EntityLayout>,
-    kinds: &BTreeMap<&'static str, u32>,
-    indexes: &BTreeMap<&'static str, super::LoweredIndex>,
+    lookups: std::sync::Arc<Lookups>,
 ) -> Result<InvariantDecl, Error> {
+    let kinds = &lookups.kinds;
+    let indexes = &lookups.indexes;
     let decl = rule.rule();
     let layout = (layouts.get(&decl.table())).ok_or(Error::unsupported(
         decl.name(),
@@ -107,12 +108,12 @@ pub(super) fn lower_rule(
         });
         followed.push(neighbor.clone());
     }
-    let readings = Arc::new((layout.clone(), followed));
+    let readings = (layout.clone(), followed);
     let lowered = InvariantDecl::new(
         (decl.name(), layout.table),
         &layout.field_aspects(),
         move |changed| prepare(decl, changed),
-        move |scope, scoped| check(&rule, &readings, scope, scoped),
+        move |scope, scoped, reads| check(&rule, &readings, scope, scoped, &lookups, reads),
     );
     let lowered = follows.into_iter().fold(lowered, InvariantDecl::follows);
     Ok(match layout.owner {
@@ -162,12 +163,19 @@ fn check(
     readings: &(EntityLayout, Vec<EntityLayout>),
     scope: InvariantScope,
     scoped: &[ScopedRow],
+    lookups: &Lookups,
+    reads: Option<worth_relational::GateReads<'_>>,
 ) -> Result<(), InvariantRefusal> {
     let rows = (scoped.iter())
         .map(|row| subject(readings, row))
         .collect::<Result<Vec<_>, Error>>()
         .map_err(|error| InvariantRefusal(error.to_string()))?;
-    rule.check(declared_scope(scope), &rows).map_err(refusal)
+    lookups
+        .decide(&readings.0, reads, |readers| {
+            rule.check(declared_scope(scope), &rows, readers)
+        })
+        .ok_or_else(|| InvariantRefusal("unsupported rule lookup".into()))?
+        .map_err(refusal)
 }
 
 /// One scoped row with its neighbours, each read through its own layout.
@@ -180,7 +188,7 @@ fn subject(
         let reached = (reached.iter()).map(|neighbor| stored(layout, neighbor));
         neighbors.push(reached.collect::<Result<Vec<_>, Error>>()?);
     }
-    Ok(stored(layout, row)?.with_neighbors(neighbors))
+    Ok(super::lookups::subject(layout, row)?.with_neighbors(neighbors))
 }
 
 /// One scoped row as a rule check reads it: one slot per declared field.

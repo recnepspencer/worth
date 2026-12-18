@@ -40,68 +40,40 @@ impl FieldReader<'_> {
         }
         self.rows.note_disclosure();
         let audience = Some(self.audience);
-        let mut visible = super::probes::visibility(
+        let visible = super::probes::visibility(
             self.schema,
             audience,
             self.rows.base(),
             self.home.base(),
             aspect,
         );
-        if matches!(query, IndexQuery::Neighbor { .. }) {
-            let (found, range) =
-                prefix
-                    .current
-                    .nearest(self.schema, aspect, owner, &query, &mut visible)?;
-            prefix.probes.push(prefix.base.gap(
-                self.schema,
-                aspect,
-                owner,
-                range,
-                audience,
-                visible,
-            )?);
-            return Ok(found);
-        }
-        let seen = super::probes::selection(
-            prefix.base.answer(self.schema, &query, aspect, owner)?,
-            &mut visible,
-        )?;
-        prefix.probes.push(IndexProbe::Selection {
+        let found = prefix.current.tracked(
+            self.schema,
+            (aspect, owner),
+            &query,
+            Some((prefix.base, prefix.probes)),
             audience,
-            owner,
-            aspect,
-            query: query.clone(),
-            seen,
-        });
-        let found = super::probes::selection(
-            prefix.current.answer(self.schema, &query, aspect, owner)?,
             visible,
         )?;
-        let IndexQuery::Overlap(_, area) = query else {
-            return Ok(found);
-        };
-        let [source] = decl.index_sources() else {
-            return Err(Error::Schema("overlap requires a box source"));
-        };
-        // A grid false positive is not a row read by the evaluator. Fence
-        // its source at publication but invalidate within the wave only
-        // against the exact old and new bounds below.
-        let mut hits = Vec::new();
-        for id in found {
-            let cell = prefix.basis.aspect_cell(id, *source)?;
-            let bounds = box_of(decl, cell.as_deref())?
-                .ok_or(Error::Corrupt("spatial index row lacks a box"))?;
-            if crate::indexes::meets(&area, &bounds) {
-                hits.push(id);
-            }
-        }
-        Ok(hits)
+        IndexSet::refine(self.schema, prefix.basis, aspect, &query, found)
     }
 }
 
 type Originals = BTreeMap<RowKey, Option<StoredCell>>;
 
 impl IndexSet {
+    /// A single candidate index root for all probes on this draft prefix.
+    pub(crate) fn prefix(&self, schema: &Schema, rows: &mut Draft) -> Result<Self, Error> {
+        let originals = rows
+            .changes()?
+            .into_iter()
+            .map(|c| (c.key, c.before.map(|a| a.cell().clone())))
+            .collect();
+        let mut current = self.clone();
+        current.advance_prefix(schema, rows, &originals)?;
+        Ok(current)
+    }
+
     pub(super) fn advance_stage<'a>(
         &mut self,
         schema: &Schema,

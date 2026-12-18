@@ -149,7 +149,7 @@ pub enum RuleInput {
     Rows {
         follows: fn() -> Vec<FollowDecl>,
         prepare: fn(&KeyChange) -> Result<ScopeSelect, Error>,
-        check: fn(ScopeSelect, &[StoredRow]) -> Result<(), Error>,
+        check: fn(ScopeSelect, &[StoredRow], Option<super::GateReads<'_>>) -> Result<(), Error>,
     },
     BoundRows {
         follows: fn() -> Vec<FollowDecl>,
@@ -169,7 +169,7 @@ impl<I: WorthInvariant> WorthRule for I {
         input: RuleInput::Rows {
             follows: || follows(I::FOLLOWS),
             prepare: |change| prepare(change, I::prepare_scope),
-            check: |scope, rows| decide(I::NAME, I::FOLLOWS, (scope, rows), I::check),
+            check: |scope, rows, reads| decide(I::NAME, I::FOLLOWS, (scope, rows, reads), I::check),
         },
         bound_type: None,
     };
@@ -327,9 +327,14 @@ impl RuleDecl {
 
     /// Checks the rows of one scope by the rule's declared check; a
     /// host-bound rule is checked by its home's binding ([`crate::RuleCheck`]).
-    pub fn check(&self, scope: ScopeSelect, rows: &[StoredRow]) -> Result<(), Error> {
+    pub fn check(
+        &self,
+        scope: ScopeSelect,
+        rows: &[StoredRow],
+        reads: Option<super::GateReads<'_>>,
+    ) -> Result<(), Error> {
         match self.input {
-            RuleInput::Rows { check, .. } => check(scope, rows),
+            RuleInput::Rows { check, .. } => check(scope, rows, reads),
             RuleInput::BoundRows { .. } => Err(super::bound::unbound(self.name)),
             RuleInput::Changes { .. } | RuleInput::BoundChanges { .. } => Err(Error::invalid(
                 self.name,
@@ -359,11 +364,14 @@ fn prepare<E: WorthEntity>(
 pub(super) fn decide<E: WorthEntity>(
     name: &'static str,
     follows: &'static [Follow<E>],
-    (scope, rows): (ScopeSelect, &[StoredRow]),
+    (scope, rows, reads): (ScopeSelect, &[StoredRow], Option<super::GateReads<'_>>),
     check: impl FnOnce(&Scope<E>, ScopeRows<'_, E>) -> Result<(), Violation>,
 ) -> Result<(), Error> {
     let scope = Scope::admit(scope)?;
-    let rows = ScopeRows::admit(rows, follows)?;
+    let mut rows = ScopeRows::admit(rows, follows)?;
+    if scope.select() == ScopeSelect::Changed {
+        rows.reads = reads;
+    }
     check(&scope, rows).map_err(|violation| Error::RuleViolated {
         rule: name,
         message: violation.described(),

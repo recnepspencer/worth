@@ -25,9 +25,7 @@ pub enum InvariantScope {
     Partition(ScopeKey),
     /// Every row of the table.
     Table,
-    /// The rows of the table a gated movement changed that stand after
-    /// it: a gate's incremental scope. An invariant decides the scope
-    /// each changed key reaches instead, so it never chooses this one.
+    /// The affected rows with prior images, including deletions.
     Changed,
 }
 
@@ -52,7 +50,7 @@ pub struct ChangedRow {
 /// One row of a scope as a check reads it: its identity, its disclosure
 /// scope, for each aspect the check reads its fields when present, for
 /// each path the invariant follows (in declaration order) the rows it
-/// reaches at the path's end, read the same way, and for a gate how it
+/// reaches at the path's end, read the same way, and when requested how it
 /// stood before the movement. A reached row carries no rows of its own.
 // v2-guard: plain-data
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -61,16 +59,13 @@ pub struct ScopedRow {
     pub scope: ScopeKey,
     pub aspects: Vec<Option<Vec<Value>>>,
     pub neighbors: Vec<Vec<ScopedRow>>,
-    /// How a gate's row stood before the movement; `None` for an
-    /// invariant's row, which decides only the rows a movement leaves.
+    /// The prior image for a gate or a changed-row invariant.
     pub before: Option<RowBefore>,
-    /// The movement deleted the row: a gate's changed-rows scope reads it
-    /// as it stood (`before`), with no `aspects` after. Never set on an
-    /// invariant's row.
+    /// A deletion carries only its prior values.
     pub deleted: bool,
 }
 
-/// How a row a gate reads stood on the head before the movement.
+/// How a row a rule reads stood on the head before the movement.
 // v2-guard: plain-data
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum RowBefore {

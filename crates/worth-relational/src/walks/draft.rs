@@ -1,8 +1,8 @@
 //! Walks inside a write: the graph laws a relation opts into, and the
 //! paths a scoped invariant follows, read the candidate through the draft,
 //! so every adjacency range they walk is in the batch's read set and
-//! re-proved at the writer fence. Every entity is admitted: a law judges
-//! the whole graph, whoever writes.
+//! re-proved at the writer fence. Changed-row decisions also admit each
+//! hop under the opening authority before spending the walk limit.
 
 use std::collections::BTreeMap;
 use std::ops::RangeInclusive;
@@ -19,12 +19,15 @@ use crate::Error;
 #[derive(Default)]
 pub(crate) struct PathMemo(BTreeMap<RowKey, Vec<EntityId>>);
 
-struct Candidate<'a> {
+type Admit<'a> = dyn FnMut(&mut Draft, EntityId) -> Result<bool, Error> + 'a;
+
+struct Candidate<'a, 'v> {
+    admit: Option<&'a mut Admit<'v>>,
     draft: &'a mut Draft,
     shared: Option<(EntityId, &'a mut PathMemo)>,
 }
 
-impl Adjacency for Candidate<'_> {
+impl Adjacency for Candidate<'_, '_> {
     type Fault = Error;
 
     fn scan(
@@ -32,6 +35,21 @@ impl Adjacency for Candidate<'_> {
         range: &RangeInclusive<RowKey>,
         each: &mut dyn FnMut(EntityId),
     ) -> Result<(), Error> {
+        if let Some(allow) = &mut self.admit {
+            // An identified edge may itself be hidden even between visible endpoints.
+            let mut scan = self.draft.fork();
+            let result = scan.scan_while(range, false, |key, half| {
+                if let Some(edge) = crate::rows::named(half)
+                    && !allow(self.draft, edge)?
+                {
+                    return Ok(true);
+                }
+                each(key.item());
+                Ok(true)
+            });
+            self.draft.adopt(scan.into_reads());
+            return result;
+        }
         if let Some((root, memo)) = &mut self.shared
             && *root != range.start().entity()
         {
@@ -50,8 +68,11 @@ impl Adjacency for Candidate<'_> {
         self.draft.scan(range, |key, _| each(key.item()))
     }
 
-    fn admits(&mut self, _: EntityId) -> Result<bool, Error> {
-        Ok(true)
+    fn admits(&mut self, id: EntityId) -> Result<bool, Error> {
+        match &mut self.admit {
+            Some(allow) => allow(self.draft, id),
+            None => Ok(true),
+        }
     }
 }
 
@@ -63,10 +84,12 @@ pub(crate) fn draft_path(
     root: EntityId,
     rows: usize,
     memo: Option<&mut PathMemo>,
+    admit: Option<&mut Admit<'_>>,
 ) -> Result<Walked, Error> {
     let bound = (WalkLimit::new(hops.len(), rows), None);
     let mut reader = Candidate {
         draft,
+        admit,
         shared: memo.map(|memo| (root, memo)),
     };
     breadth_first(&mut reader, Route::Path(hops), &[root], bound)
@@ -84,6 +107,7 @@ pub(crate) fn draft_reaches(
     let walked = breadth_first(
         &mut Candidate {
             draft,
+            admit: None,
             shared: None,
         },
         out,
@@ -107,6 +131,7 @@ pub(crate) fn draft_orbit_within(
     let walked = breadth_first(
         &mut Candidate {
             draft,
+            admit: None,
             shared: None,
         },
         both,
