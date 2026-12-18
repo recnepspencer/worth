@@ -93,9 +93,9 @@ pub use read::{
 };
 pub use session::{
     reveal_intent, ActionPlan, Approval, ChangeKind, ChooseField, CommitLogPage, CommitRecord,
-    DelegatedGovernance, FieldConflict, LandedEdge, LandedRow, LandingOutcome, LandingRequest,
-    LiveId, MergeReview, RefTransaction, RowChange, Session, SessionBlobs, SessionBranches,
-    SessionSecrets, SessionUndo, TagChange,
+    DelegatedGovernance, EdgeChange, FieldConflict, LandedEdge, LandedRow, LandingOutcome,
+    LandingRequest, LiveId, MergeReview, RefTransaction, RowChange, Session, SessionBlobs,
+    SessionBranches, SessionSecrets, SessionUndo, TagChange,
 };
 pub use worth_query_decl::{BlobSlot, Disclosed, FieldType, Seal, Sealed, WorthObservedChannel};
 pub use write::{
@@ -140,8 +140,8 @@ pub use worth_query_decl::ProgramDecl;
 pub use worth_relational::MAX_FOLLOW_NODES;
 pub use worth_relational::{
     ApprovalOutcome, ApprovalProgress, CausalBudget, CommitMeta, DerivedCauseTree, DerivedReport,
-    EntityLineage, GateReadiness, ImpactReport, LeaseGrant, LeaseState, ReadinessReason,
-    StagedBlobId,
+    EdgeChangeKind, EntityLineage, GateReadiness, ImpactReport, LeaseGrant, LeaseState,
+    ReadinessReason, StagedBlobId,
 };
 pub use worth_relational::{
     AspectMerge, Birth, ConflictKind, DurabilityPolicy, EntityName, ExpectedHeadToken, Fence,

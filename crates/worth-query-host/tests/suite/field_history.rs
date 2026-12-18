@@ -86,8 +86,10 @@ fn snapshot_diff_requires_one_home_principal_and_purpose() {
     grant(&foreign, ("branch", who), EDITOR, GrantTarget::Branch(MAIN));
     let elsewhere = foreign.session(who).unwrap();
     for session in [other, audit, elsewhere] {
+        let earlier = session.pin().unwrap();
+        assert!(matches!(pin.diff_from(&earlier), Err(Error::ForeignView)));
         assert!(matches!(
-            pin.diff_from(&session.pin().unwrap()),
+            pin.edge_diff_from(&earlier),
             Err(Error::ForeignView)
         ));
     }

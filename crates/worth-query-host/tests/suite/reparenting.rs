@@ -66,7 +66,15 @@ fn a_reparented_row_takes_its_owned_key_and_cascade_to_the_new_parent() {
     // Slot 2 is taken under `right`, so a hole keyed 2 cannot move there.
     let clash = hole(&editor, left, 2, 10);
     assert!(reparent(&editor, clash, right).is_err());
+    let before = editor.pin().unwrap();
     reparent(&editor, moved, right).unwrap();
+    // The generated owner edge is absent from the program relation catalog.
+    assert!(editor
+        .pin()
+        .unwrap()
+        .edge_diff_from(&before)
+        .unwrap()
+        .is_empty());
     assert_eq!(editor.pin().unwrap().view(moved).unwrap().slot, 1);
     // Slot 1 is free under `left` and taken under `right` now.
     hole(&editor, left, 1, 10);

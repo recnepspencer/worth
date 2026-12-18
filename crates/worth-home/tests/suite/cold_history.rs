@@ -125,3 +125,58 @@ fn a_concurrent_edit_keeps_shared_paths_across_both_checkpoints() {
         assert_eq!((mixed, cold), (resident, resident), "rows={rows}");
     }
 }
+
+#[test]
+fn one_edge_diff_skips_unrelated_subtrees_after_checkpoint() {
+    use super::fixture::{open, LINK};
+    use worth_relational::{EdgeChangeKind, EdgeDiff, RelationDecl};
+
+    let measure = |count| {
+        let schema = Schema::builder()
+            .table(NODE)
+            .relation(RelationDecl::new(LINK, NODE, NODE))
+            .build()
+            .unwrap();
+        let home = open(&RamDisk::new(), schema, &clock());
+        let reader = principal(1);
+        admit(&home, reader, SCOPE, &[Ability::Read]);
+        let ((from, to), _) = home
+            .act(MAIN, |tx| {
+                let from = tx.create(NODE, 0, SCOPE)?;
+                let to = tx.create(NODE, 0, SCOPE)?;
+                for _ in 0..count {
+                    let other = tx.create(NODE, 0, SCOPE)?;
+                    tx.relate(LINK, other, other)?;
+                }
+                Ok((from, to))
+            })
+            .unwrap();
+        let old = home.view(MAIN, reader, None).unwrap();
+        home.act(MAIN, |tx| tx.relate(LINK, from, to)).unwrap();
+        let new = home.view(MAIN, reader, None).unwrap();
+        assert_eq!(old.posture().unwrap(), new.posture().unwrap());
+        assert_eq!(old.relation_epoch(), new.relation_epoch());
+        home.checkpoint().unwrap();
+        let start = home.tree_loads().unwrap();
+        assert_eq!(
+            new.edge_diff_from(&old).unwrap(),
+            [EdgeDiff {
+                kind: LINK,
+                from,
+                to,
+                change: EdgeChangeKind::Added,
+            }]
+        );
+        let loads = home.tree_loads().unwrap() - start;
+        let entered = new.nodes_entered();
+        assert!(entered > 0 && entered <= 4 * u64::from(new.row_entries().ilog2()));
+        assert_eq!(old.rows_projected() + new.rows_projected(), 0);
+        loads
+    };
+    let small = measure(128);
+    let large = measure(1_280);
+    assert!(
+        small > 0 && large <= 3 * small,
+        "page loads: {small} vs {large}"
+    );
+}

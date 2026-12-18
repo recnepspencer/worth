@@ -1,12 +1,11 @@
-//! Row-level change classification shared by commit diffs and live change
-//! streams: which program rows were inserted, updated (and in which of
-//! their aspects) or removed between two commits, of one branch or two.
+//! Disclosed row and edge differences between snapshots. Live change
+//! streams use the same row classification.
 
 use std::collections::BTreeMap;
 
 use worth_id::{EntityId, SchemaAspectId};
 use worth_query_decl::FieldId;
-use worth_relational::{ReadView, RowDiff, PRESENCE};
+use worth_relational::{EdgeChangeKind, ReadView, RowDiff, PRESENCE};
 
 use crate::home::Core;
 use crate::{Error, PinnedSnapshot};
@@ -33,7 +32,38 @@ pub struct RowChange {
     pub kind: ChangeKind,
 }
 
+/// A directed edge added to or removed from the disclosed graph.
+// v2-guard: plain-data
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct EdgeChange {
+    /// The declared relation name.
+    pub relation: &'static str,
+    pub from: EntityId,
+    pub to: EntityId,
+    pub kind: EdgeChangeKind,
+}
+
 impl<P> PinnedSnapshot<P> {
+    /// Changes to visible endpoint pairs across commits or branches of one
+    /// home for the same principal and purpose. Both pins use current rights.
+    /// Rewiring a visible identified edge removes one pair and adds another.
+    /// Payload changes alone appear only in [row changes](Self::diff_from).
+    pub fn edge_diff_from(&self, earlier: &Self) -> Result<Vec<EdgeChange>, Error> {
+        let pinned = self.pinned();
+        let edges = pinned.snapshot_edge_diff(earlier.pinned())?;
+        Ok(edges
+            .into_iter()
+            .filter_map(|edge| {
+                Some(EdgeChange {
+                    relation: pinned.core.lowered.declared_relation_name(edge.kind)?,
+                    from: edge.from,
+                    to: edge.to,
+                    kind: edge.change,
+                })
+            })
+            .collect())
+    }
+
     /// Disclosed changes since `earlier`, across branches of one home
     /// for the same principal and purpose.
     pub fn diff_from(&self, earlier: &Self) -> Result<Vec<RowChange>, Error> {

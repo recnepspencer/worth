@@ -593,6 +593,11 @@ live views at once.
   must share a home, principal and purpose. Each update carries the exact
   `FieldId`s in declaration order. Commit diffs, previews and change streams
   use the same table and field registries.
+  `pin.edge_diff_from(&earlier)` uses the same two-view release fence
+  and compares directed pairs of declared relations. Each side checks
+  both endpoints and any identified edge row. With equal disclosure
+  filters and unchanged placements, only structurally changed forward
+  edges need checking.
 - `pin.why_changed(id, field, limit)` follows first parents from the pinned
   commit. The view filters writes by their disclosed effects. Branch read
   authority gates commit metadata and branch `ReadSensitive` gates the actor.

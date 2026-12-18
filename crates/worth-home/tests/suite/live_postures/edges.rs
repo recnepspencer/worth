@@ -79,3 +79,26 @@ fn adding_and_removing_inheritance_resyncs_the_reader_immediately() {
         assert_eq!(told(&watch), (Vec::new(), 1));
     }
 }
+
+#[test]
+fn edge_diff_includes_a_link_newly_disclosed_through_another_relation() {
+    use worth_relational::{EdgeChangeKind, EdgeDiff};
+    let home = home();
+    let (reader, [parent, child, _]) = beside_hidden(&home);
+    home.act(MAIN, |tx| tx.relate(LINK, parent, child)).unwrap();
+    let before = home.view(MAIN, reader, None).unwrap();
+    home.act(MAIN, |tx| tx.relate(OWNS, child, parent)).unwrap();
+    let after = home.view(MAIN, reader, None).unwrap();
+    let added = |kind, from, to| EdgeDiff {
+        kind,
+        from,
+        to,
+        change: EdgeChangeKind::Added,
+    };
+    let mut links = [added(LINK, parent, child), added(LINK, child, parent)];
+    links.sort_by_key(|edge| edge.from);
+    assert_eq!(
+        after.edge_diff_from(&before).unwrap(),
+        [added(OWNS, child, parent), links[0], links[1]]
+    );
+}

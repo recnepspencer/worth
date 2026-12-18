@@ -275,18 +275,19 @@
     {
       "id": "host-field-history",
       "crates": ["worth-query-host"],
-      "match": {"kind": "method", "names": ["why_changed", "why_merged", "diff_from"]},
+      "match": {"kind": "method", "names": ["why_changed", "why_merged", "diff_from", "edge_diff_from"]},
       "allow": [
         {"file": "crates/worth-query-host/src/disclose/revision.rs", "fn": "Pinned::revisions"},
         {"file": "crates/worth-query-host/src/disclose/pinned.rs", "fn": "Pinned::field_merge"},
-        {"file": "crates/worth-query-host/src/disclose/pinned.rs", "fn": "Pinned::snapshot_diff"}
+        {"file": "crates/worth-query-host/src/disclose/pinned.rs", "fn": "Pinned::snapshot_diff"},
+        {"file": "crates/worth-query-host/src/disclose/pinned.rs", "fn": "Pinned::snapshot_edge_diff"}
       ],
       "why": "reads field history or a snapshot diff outside Pinned, which fences each snapshot before reading"
     },
     {
       "id": "host-qualified-field-history",
       "crates": ["worth-query-host"],
-      "match": {"kind": "path", "paths": [["ReadView", "why_changed"], ["ReadView", "why_merged"], ["ReadView", "diff_from"]]},
+      "match": {"kind": "path", "paths": [["ReadView", "why_changed"], ["ReadView", "why_merged"], ["ReadView", "diff_from"], ["ReadView", "edge_diff_from"]]},
       "allow": [],
       "why": "bypasses the pinned history methods through a qualified ReadView call"
     },

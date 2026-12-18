@@ -42,7 +42,7 @@ pub use attributed::{ChooseField, FieldConflict, LandedEdge, LandedRow};
 pub use blobs::SessionBlobs;
 pub use branches::SessionBranches;
 pub(crate) use changes::changes_between;
-pub use changes::{ChangeKind, RowChange};
+pub use changes::{ChangeKind, EdgeChange, RowChange};
 pub use governance::DelegatedGovernance;
 pub use landing::{LandingOutcome, LandingRequest};
 pub use log::{CommitLogPage, CommitRecord};

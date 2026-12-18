@@ -11,7 +11,7 @@ use worth_exec::ExecutionRequestPolicy;
 use worth_id::{CommitSeq, EntityId, HomeId, RecoveryEpoch, ScopeKey, Stamp, TableId};
 use worth_relational::{
     admit, apply, ActOp, Admission, ConflictReason, DbRoot, Error, Fence, Holder, LogPosition,
-    Pages, Prepared, Schema, SnapshotPins, Tx, MAIN,
+    Pages, Prepared, ReadView, RelationDecl, Schema, SnapshotPins, Tx, MAIN,
 };
 use worth_store::{RamDisk, RamMedia, Store, StoreConfig};
 use worth_value::Timestamp;
@@ -28,12 +28,12 @@ struct World {
 }
 
 impl World {
-    fn new() -> Self {
+    fn new(schema: Schema) -> Self {
         let home = HomeId::from_bytes([7; 16]);
         let (store, _) =
             Store::open(RamMedia::new(&RamDisk::new()), StoreConfig::new(home)).unwrap();
         Self {
-            schema: Schema::builder().table(PART).build().unwrap(),
+            schema,
             store,
             admission: Arc::default(),
             pins: Arc::default(),
@@ -60,10 +60,8 @@ impl World {
         .unwrap()
     }
 
-    /// The head after a system transaction registers the reader, grants it
-    /// reads of scope one until the fifth second, and places a row in scope
-    /// two, which the reader may never see; and that row.
-    fn seeded(&self) -> (Arc<DbRoot>, EntityId) {
+    /// Register the reader and grant reads of scope one until the fifth second.
+    fn seeded<T>(&self, populate: impl FnOnce(&mut Tx) -> T) -> (Arc<DbRoot>, T) {
         let pages = Pages::recovering(self.store.checkpoint_reader().unwrap());
         let genesis = Arc::new(DbRoot::genesis(&self.schema, self.store.home(), &pages).unwrap());
         let mut seed = self.begin(&genesis, None, 1);
@@ -76,7 +74,7 @@ impl World {
         );
         seed.grant(&lapsing.expiring_at(Timestamp::from_unix_micros(5 * SECOND)))
             .unwrap();
-        let hidden = seed.create(PART, 0, ScopeKey::new(2)).unwrap();
+        let rows = populate(&mut seed);
         let prepared = Prepared::seal_tx(
             seed,
             None,
@@ -90,15 +88,15 @@ impl World {
             stamp: Stamp::new(RecoveryEpoch::new(1), CommitSeq::new(1)),
         };
         let head = apply(&genesis, &self.schema, &delta, at, snapshot).unwrap();
-        (Arc::new(head), hidden)
+        (Arc::new(head), rows)
     }
 }
 
 /// Asks whether the reader may read `target`, then refreshes the
 /// transaction's authority after the reader's grant has lapsed.
 fn asked_across_the_lapse(target: impl FnOnce(EntityId) -> EntityId) -> (bool, Result<(), Error>) {
-    let world = World::new();
-    let (head, hidden) = world.seeded();
+    let world = World::new(Schema::builder().table(PART).build().unwrap());
+    let (head, hidden) = world.seeded(|tx| tx.create(PART, 0, ScopeKey::new(2)).unwrap());
     let opened = Audience::new(READER, MAIN, Timestamp::from_unix_micros(SECOND));
     let mut tx = world.begin(&head, Some(opened), 2);
     let permitted = tx.permits(Ability::Read, target(hidden)).unwrap();
@@ -125,4 +123,51 @@ fn an_absent_row_and_a_hidden_one_are_refused_alike_when_a_grant_lapses_before_s
             "{world}: {refreshed:?}"
         );
     }
+}
+
+#[test]
+fn edge_diff_tracks_grant_boundaries_without_a_branch_write() {
+    use worth_relational::{EdgeChangeKind, EdgeDiff};
+
+    const LINK: u32 = 1;
+    let schema = Schema::builder()
+        .table(PART)
+        .relation(RelationDecl::new(LINK, PART, PART).law(worth_value::GraphLaw::CrossContext))
+        .build()
+        .unwrap();
+    let world = World::new(schema);
+    let (root, (from, to)) = world.seeded(|tx| {
+        let from = tx.create(PART, 0, ScopeKey::new(1)).unwrap();
+        let to = tx.create(PART, 0, ScopeKey::new(2)).unwrap();
+        tx.relate(LINK, from, to).unwrap();
+        let grant = Grant::allow(
+            EntityId::new(TableId::new(95), 2, 0),
+            READER,
+            Rights::of(&[Ability::Read]),
+            GrantTarget::Entity(to),
+        );
+        tx.grant(&grant.starting_at(Timestamp::from_unix_micros(2 * SECOND)))
+            .unwrap();
+        (from, to)
+    });
+    let at = |second| {
+        let audience = Audience::new(READER, MAIN, Timestamp::from_unix_micros(second * SECOND));
+        ReadView::at(world.schema.clone(), root.clone(), audience, None).unwrap()
+    };
+    let (early, both, late) = (at(1), at(2), at(5));
+    let edge = |change| EdgeDiff {
+        kind: LINK,
+        from,
+        to,
+        change,
+    };
+    assert_eq!(
+        both.edge_diff_from(&early).unwrap(),
+        [edge(EdgeChangeKind::Added)]
+    );
+    assert_eq!(
+        late.edge_diff_from(&both).unwrap(),
+        [edge(EdgeChangeKind::Removed)]
+    );
+    assert!(late.edge_diff_from(&early).unwrap().is_empty());
 }
