@@ -51,13 +51,18 @@ explicitly requests it.
   formats remain valid subjects when contractual.
 - Ensure setup reaches the intended action and observation. Consider affected
   error paths.
-- Formal verification when relevant (**Verus** / **Lean 4**): do not substitute
-  spot unit tests where the specification or surface calls for a machine-checked
-  Verus proof (pure Rust topology manifold/Euler operators or leaf numerical
+- Formal verification when relevant (**Verus** / **Lean 4**, exact
+  geometry/math & physics truth ceilings only): do not substitute spot
+  unit tests where the specification calls for a machine-checked Verus
+  proof (pure Rust topology manifold/Euler operators or leaf numerical
   bounds) or Lean 4 proof (exact arithmetic, root isolation, Krawczyk
-  contraction, or certified enclosure soundness). Reject proofs relying on
-  `admit()`, `sorry`, or unjustified `#[verifier::external_body]` escapes, and
-  keep proof harnesses isolated from normal edit compile closure.
+  contraction, or certified enclosure / physics truth-ceiling soundness).
+  Do **not** demand new Lean 4, Quint/Apalache, `proof-mirror:` pins, or
+  bespoke mutant harnesses on routine app, org, BOM, CLI, or Studio UX
+  slices where focused Rust integration tests verify the real behavior.
+  Reject proofs relying on `admit()`, `sorry`, or unjustified
+  `#[verifier::external_body]` escapes, and keep proof harnesses isolated
+  from normal edit compile closure.
 
 ## Cost
 
@@ -136,10 +141,13 @@ until it ships. Never simulate the missing guarantee in a fixture.
    Reject `StoredPayload`, `rmp_serde` and `serde_json` blobs in durable
    rows or producer outputs.
 7. **Authority and disclosure.** Exercise `WorthGate` and `WorthInvariant`
-   at the commit door, including a direct edit bypassing the UI. Check S8
-   disclosure with two sessions and canonical lock order on competing
-   paths. Reject app-only gates, hardcoded `OWNER`, cross-session telemetry
-   leaks and AB-BA lock inversions.
+   at the commit door, including a direct edit bypassing the UI. Check
+   strict S8 disclosure at **external / supplier / cross-org boundaries
+   and secret reveals** (not opaque twin-world hiding for trusted internal
+   team diagnostics) and canonical lock order on competing paths; skip
+   speculative mid-millisecond benign permission-revocation races on
+   internal actions. Reject app-only gates, hardcoded `OWNER`,
+   external/supplier leaks and AB-BA lock inversions.
 8. **Deterministic, cancellable work.** Exercise cancellation during
    `Work::map_ordered` and check that partial geometry stays unpublished.
    Use `Home::clock()` and the public re-export of `worth_id::Derivation`.

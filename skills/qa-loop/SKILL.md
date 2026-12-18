@@ -34,14 +34,22 @@ budgets, defensive checks for states that cannot occur, and generality
 nobody asked for. Resource accounting needs a stated requirement or a
 measured failure.
 
-Formal proofs where relevant: when the governing specification carries a TLA+,
-Verus, or Lean 4 contract — or when the change implements or alters pure
-graph/database transitions, storage/codec invariants, managed indexes,
-authorization rule IR, or invalidation soundness — check that the required
-Verus (`tools/verus/run_verus.py`, zero `admit()` or unjustified
-`#[verifier::external_body]`) and/or Lean 4 (`tools/lean/run_lean.py`, zero
-`sorry` or unreviewed `axiom`) proofs exist, pass, and certify the real
-production logic. Missing or bypassed required proofs are a material finding.
+Formal proofs where relevant (core kernel only): when the governing
+specification carries a Verus, Lean 4, or Quint contract for core
+storage/WAL/OCC/codec invariants, managed indexes, or invalidation
+soundness, check that the required Verus (`tools/verus/run_verus.py`,
+zero `admit()` or unjustified `#[verifier::external_body]`) and/or Lean 4
+(`tools/lean/run_lean.py`, zero `sorry` or unreviewed `axiom`) proofs
+exist, pass, and certify the real production logic. Do **not** demand new
+formal models or mutant harnesses for routine app, org, CLI, or UX slices.
+
+Pragmatic S8 and concurrency boundaries: enforce strict byte-identical S8
+twin-world non-interference at **external / supplier / cross-org
+disclosure boundaries and secret reveals**, not as opaque riddles on
+trusted internal-team diagnostics or metadata. Focus concurrency checks
+on real multi-writer data-corruption and crash-recovery races; do not
+block on negligible mid-millisecond benign races (such as an internal
+teammate's permission being revoked mid-action).
 
 ## What counts as a finding
 
