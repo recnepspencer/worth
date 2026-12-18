@@ -342,7 +342,7 @@ fn equal_total_does_not_preserve_a_reviewed_source_head() {
     })
     .unwrap();
     let stale = MergeOptions {
-        expected: Some(preview.digest),
+        expected: Some(preview.proposal.digest()),
         ..MergeOptions::default()
     };
     assert!(matches!(

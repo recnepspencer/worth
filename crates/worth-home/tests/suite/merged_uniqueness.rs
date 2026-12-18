@@ -32,7 +32,7 @@ fn renamed_apart(home: &Home) -> (BranchId, EntityId) {
 
 /// The merge of the fork into `MAIN` with its one conflict resolved to the
 /// target.
-fn keeping_target(home: &Home, fork: BranchId) -> MergeOptions {
+fn keeping_target(home: &Home, fork: BranchId) -> MergeOptions<'static> {
     let preview = home.preview_merge(MAIN, fork, &Resolutions::new()).unwrap();
     assert_eq!(preview.conflicts.len(), 1);
     let mut resolutions = Resolutions::new();

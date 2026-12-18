@@ -123,7 +123,7 @@ pub(super) fn run<P, A, R, E: From<Error>>(
         let outcome = core.rel.run_with_key(run, |tx: &mut Tx| {
             attempts = attempts.saturating_add(1);
             let view = basis.insert(tx.view()?);
-            action.seal(tx)?;
+            action.seal(core, tx)?;
             let written = super::write_in(core, (tx, &*view), Some(action.decl()), &mut write);
             let (answer, log) = written.map_err(Refused::Caller)?;
             action.fence(tx, principal)?;

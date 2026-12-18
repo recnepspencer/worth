@@ -8,9 +8,7 @@
 use worth_authz::{Ability, Bypass, Error as AuthzError, GrantTarget};
 use worth_home::{Home, Receipt, ReplayActor, ReplayAs};
 use worth_id::{BranchId, CommitId, EntityId};
-use worth_relational::{
-    ApprovalDecl, ApprovalTouch, BranchPolicyDecl, Error, Resolutions, Schema, MAIN,
-};
+use worth_relational::{ApprovalDecl, ApprovalTouch, BranchPolicyDecl, Error, Schema, MAIN};
 use worth_store::RamDisk;
 use worth_value::Value;
 
@@ -240,9 +238,8 @@ fn prepared(
 /// the standing says changed since.
 fn reviewed(home: &Home, source: BranchId, standing: Standing) {
     for &who in standing.approvers {
-        let approval = (&Resolutions::new(), plan(home, MAIN, source));
-        home.record_approval((MAIN, source), principal(who), approval)
-            .unwrap();
+        let approval = plan(home, MAIN, source);
+        home.record_approval(principal(who), &approval).unwrap();
     }
     grant(home, ERIN, &[Ability::Fork], GrantTarget::Scope(SCOPE));
     home.act(MAIN, |tx| tx.set_principal(principal(FRANK), false))

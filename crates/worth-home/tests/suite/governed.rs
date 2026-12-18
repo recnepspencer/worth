@@ -226,7 +226,7 @@ pub(crate) fn fork(home: &Home) -> BranchId {
 }
 
 /// Merging as principal `slot`.
-pub(crate) fn as_principal(slot: u64) -> MergeOptions {
+pub(crate) fn as_principal(slot: u64) -> MergeOptions<'static> {
     MergeOptions {
         actor: Some(principal(slot)),
         ..MergeOptions::default()
@@ -260,8 +260,8 @@ pub(crate) fn plan(
     home: &Home,
     target: BranchId,
     source: BranchId,
-) -> worth_merge::MergePlanDigest {
+) -> worth_home::ApprovalProposal {
     home.preview_merge(target, source, &Resolutions::new())
         .unwrap()
-        .digest
+        .proposal
 }

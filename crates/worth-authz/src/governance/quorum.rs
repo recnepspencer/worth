@@ -7,7 +7,7 @@ use worth_id::EntityId;
 
 use super::allocation::Allocation;
 use super::branch::require_on_rows;
-use super::{ApprovalClause, ApprovalSubject, QuorumExpr};
+use super::{ApprovalClause, QuorumExpr, QuorumRequest};
 use crate::facts::{Ability, FactReader};
 use crate::rebac::{Access, Audience, Authorizer};
 use crate::{BranchAuthorization, Error};
@@ -84,13 +84,15 @@ type Verdict = Option<bool>;
 struct Voter<'a> {
     access: Access<'a>,
     excluded: Verdict,
+    may_approve: bool,
     discard: Option<ApprovalDiscard>,
 }
 
 impl Voter<'_> {
     fn assess(&mut self, clause: ApprovalClause) -> Verdict {
         let branch = self.access.audience().branch();
-        let allowed = clause.group.is_none_or(|g| self.access.member_of(g))
+        let allowed = self.may_approve
+            && clause.group.is_none_or(|g| self.access.member_of(g))
             && self
                 .access
                 .check_branch(clause.ability, branch)
@@ -110,7 +112,7 @@ impl Voter<'_> {
 fn tally(
     authorization: &BranchAuthorization,
     facts: &dyn FactReader,
-    request: &ApprovalSubject<'_>,
+    request: &QuorumRequest<'_>,
 ) -> Result<(QuorumProgress, Option<Error>), Error> {
     let mut seen = BTreeSet::new();
     let mut voters = Vec::new();
@@ -127,7 +129,14 @@ fn tally(
                     Some(authors) if separates => authors.excludes(approver, &auth)?,
                     _ => None,
                 };
+                // Recorded branch votes always require Approve. Holding a
+                // clause's additional role cannot revive a revoked vote.
+                let may_approve = request.source.is_none()
+                    || access
+                        .check_branch(Ability::Approve, request.actor.branch())
+                        .is_allowed();
                 voters.push(Voter {
+                    may_approve,
                     access,
                     excluded,
                     discard: Some(ApprovalDiscard::LacksAbility),
@@ -162,7 +171,7 @@ fn tally(
 fn counting<'a>(
     authorization: &'a BranchAuthorization,
     facts: &'a dyn FactReader,
-    request: &ApprovalSubject<'_>,
+    request: &QuorumRequest<'_>,
     approver: EntityId,
 ) -> Result<Result<Access<'a>, ApprovalDiscard>, Error> {
     if request.source.is_some() && approver == request.actor.principal() {
@@ -298,7 +307,7 @@ impl BranchAuthorization {
     pub fn require_quorum<'a>(
         &self,
         facts: &dyn FactReader,
-        request: impl Into<ApprovalSubject<'a>>,
+        request: impl Into<QuorumRequest<'a>>,
     ) -> Result<Vec<EntityId>, Error> {
         let (progress, refusal) = tally(self, facts, &request.into())?;
         refusal.map_or(Ok(progress.counted), Err)
@@ -313,7 +322,7 @@ impl BranchAuthorization {
     pub fn quorum_progress<'a>(
         &self,
         facts: &dyn FactReader,
-        request: impl Into<ApprovalSubject<'a>>,
+        request: impl Into<QuorumRequest<'a>>,
     ) -> Result<QuorumProgress, Error> {
         Ok(tally(self, facts, &request.into())?.0)
     }

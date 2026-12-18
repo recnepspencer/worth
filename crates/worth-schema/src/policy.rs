@@ -274,14 +274,27 @@ impl ApprovalDecl {
 /// pass and the approvals a merge into it must gather.
 #[derive(Clone)]
 pub struct BranchPolicyDecl {
+    fresh: bool,
     id: BranchPolicyId,
     gates: Vec<GateDecl>,
     approvals: Vec<ApprovalDecl>,
 }
 
 impl BranchPolicyDecl {
+    /// Every publication into this branch needs a proof for its full intent.
+    #[must_use]
+    pub const fn require_fresh_auth(mut self) -> Self {
+        self.fresh = true;
+        self
+    }
+
+    pub const fn requires_fresh_auth(&self) -> bool {
+        self.fresh
+    }
+
     pub fn new(id: BranchPolicyId) -> Self {
         Self {
+            fresh: false,
             id,
             gates: Vec::new(),
             approvals: Vec::new(),

@@ -16,8 +16,9 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
+use super::proposal::Publication;
 use worth_id::{BranchId, CommitId};
-use worth_merge::{MergeAdvance, MergePlanDigest};
+use worth_merge::MergeAdvance;
 
 use super::blind::{observing, Blocked, Merge};
 use super::merge_inputs::{merge_inputs, written, MergeInputs, Planning};
@@ -66,7 +67,13 @@ impl Home {
         // too, is refused once the home began closing.
         let pass = admit::<PreviewMergeOp>(&self.shared.admission)?;
         let root = self.root()?;
-        let reviewed = self.reviewed(&pass, &root, (target, source), resolutions, None)?;
+        let reviewed = self.reviewed(
+            &pass,
+            &root,
+            (target, source),
+            (resolutions, &Publication::default()),
+            None,
+        )?;
         Ok(reviewed.landing.preview)
     }
 
@@ -81,11 +88,10 @@ impl Home {
         pass: &GatePass<PreviewMergeOp>,
         root: &Arc<DbRoot>,
         (target, source): (BranchId, BranchId),
-        resolutions: &Resolutions,
+        (resolutions, publication): (&Resolutions, &Publication),
         seen: Option<(Reader, &'v (ReadView, ReadView))>,
     ) -> Result<Reviewed<'v>, Error> {
-        let (into, from, (advance, bases), digest) =
-            self.plan(root, target, source, resolutions)?;
+        let (into, from, (advance, bases)) = self.plan(root, target, source)?;
         let up_to_date = advance == MergeAdvance::UpToDate;
         let inputs = merge_inputs(root, (into, from), &bases)?;
         let head = &root.head(target)?.snapshot.rows;
@@ -99,11 +105,19 @@ impl Home {
             ),
             None => (inputs.source_keys.clone(), BTreeSet::new()),
         };
+        let proposal = publication.proposal(
+            root.home,
+            (target, source),
+            (into, from),
+            resolutions,
+            Some((&bases, head, &visible)),
+        )?;
+        let digest = proposal.digest();
         // A history that fast-forwards still lands a merge commit when the
         // target's policy needs one to record the merge's approvals on, or
         // a manual field needs one to decide it — as far as the reader sees.
         let fast_forward = advance == MergeAdvance::FastForward
-            && !self.lands_by_commit(root, (target, source), &inputs, &visible)?;
+            && !self.lands_by_commit(root, (target, source), &inputs, &visible, publication)?;
         let schema = &self.shared.schema;
         let carried = root.reference(source)?.reconciled;
         let covered = carried.covers(schema.invariant_digest());
@@ -223,14 +237,14 @@ impl Home {
         Ok(Reviewed {
             landing: MergeLanding {
                 preview: MergePreview {
-                    digest,
+                    proposal,
                     conflicts,
                     fast_forward,
                     up_to_date,
                 },
                 landed,
             },
-            plan: (from, bases, digest),
+            plan: (from, bases),
             inputs,
             draft,
             views,
@@ -246,12 +260,10 @@ impl Home {
         root: &DbRoot,
         target: BranchId,
         source: BranchId,
-        resolutions: &Resolutions,
     ) -> Result<Planned, Error> {
         let (into, from) = (root.reference(target)?.head, root.reference(source)?.head);
         let (advance, bases) = root.graph.advance(into, from)?;
-        let digest = resolutions.plan(root.home, into, from, &bases)?.digest();
-        Ok((into, from, (advance, bases), digest))
+        Ok((into, from, (advance, bases)))
     }
 
     /// [`Home::merged`] on a transaction begun on `merge`'s root.
@@ -321,18 +333,13 @@ impl Home {
 
 /// A planned merge: the target and source heads, how the target moves
 /// with the merge bases, and the plan's digest.
-pub(super) type Planned = (
-    CommitId,
-    CommitId,
-    (MergeAdvance, Vec<CommitId>),
-    MergePlanDigest,
-);
+pub(super) type Planned = (CommitId, CommitId, (MergeAdvance, Vec<CommitId>));
 
 /// A preview worked out on one root, with what readiness reads of it.
 pub(super) struct Reviewed<'v> {
     pub(super) landing: MergeLanding,
     /// The source head, the merge bases and the plan's digest.
-    pub(super) plan: (CommitId, Vec<CommitId>, MergePlanDigest),
+    pub(super) plan: (CommitId, Vec<CommitId>),
     pub(super) inputs: MergeInputs,
     /// How the merge would move the target and the rows it would leave
     /// there, every conflict the reader may not see kept on the target;

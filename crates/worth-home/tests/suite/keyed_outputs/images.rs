@@ -93,7 +93,8 @@ fn a_law_on_a_new_line_is_disclosed_only_to_a_reader_of_its_scope() {
     let reader = principal(1);
     let blind = principal(2);
     let review = |home: &Home, source, who: worth_id::EntityId| {
-        home.review_merge((MAIN, source), &Resolutions::new(), (who.into(), who))
+        home.ref_transaction(MAIN, who.into())
+            .review_merge(source, &Resolutions::new(), who, &Default::default())
             .unwrap()
     };
     let (clean, other) = exclusive_lines(false);
@@ -179,7 +180,8 @@ fn an_earlier_hidden_breach_cannot_mask_a_visible_breach() {
     let trusted = home.preview_merge(MAIN, source, &choices).unwrap();
     assert_eq!(trusted.conflicts[0].entity().table(), LINE);
     let (shown, _) = home
-        .review_merge((MAIN, source), &choices, (who.into(), who))
+        .ref_transaction(MAIN, who.into())
+        .review_merge(source, &choices, who, &Default::default())
         .unwrap();
     assert_eq!(shown.preview.conflicts.len(), 1);
     let conflict = shown.preview.conflicts[0];

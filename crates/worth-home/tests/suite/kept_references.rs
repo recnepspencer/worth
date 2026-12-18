@@ -39,7 +39,7 @@ fn diverge(home: &Home, node: EntityId, fork: BranchId, changer: Side, moves: bo
     home.act(deletes, |tx| tx.delete(node)).unwrap();
 }
 
-fn settled(home: &Home, fork: BranchId, side: Side) -> MergeOptions {
+fn settled(home: &Home, fork: BranchId, side: Side) -> MergeOptions<'static> {
     MergeOptions {
         resolutions: keeping(home, fork, side),
         ..MergeOptions::default()

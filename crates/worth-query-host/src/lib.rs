@@ -92,10 +92,10 @@ pub use read::{
     WalkRelation,
 };
 pub use session::{
-    reveal_intent, ActionPlan, ChangeKind, ChooseField, CommitLogPage, CommitRecord,
+    reveal_intent, ActionPlan, Approval, ChangeKind, ChooseField, CommitLogPage, CommitRecord,
     DelegatedGovernance, FieldConflict, LandedEdge, LandedRow, LandingOutcome, LandingRequest,
-    LiveId, MergeApproval, MergeReview, RefTransaction, RowChange, Session, SessionBlobs,
-    SessionBranches, SessionSecrets, SessionUndo, TagChange,
+    LiveId, MergeReview, RefTransaction, RowChange, Session, SessionBlobs, SessionBranches,
+    SessionSecrets, SessionUndo, TagChange,
 };
 pub use worth_query_decl::{BlobSlot, Disclosed, FieldType, Seal, Sealed, WorthObservedChannel};
 pub use write::{
@@ -104,10 +104,11 @@ pub use write::{
 };
 
 pub use worth_authz::{
-    Ability, ApprovalDiscard, AuthChallengePolicy, AuthenticatedEvent, BranchOperation,
-    BranchProtection, DisclosedField, DisclosedRow, FieldAccess, FreshAuthIssuer, FreshAuthProof,
-    FreshAuthRequest, FreshAuthenticator, Grant, GrantTarget, IntentDigest, PrincipalStatus,
-    ProtectionRule, PurposeId, Rights, MAX_DELEGATION_DEPTH,
+    Ability, ApprovalDiscard, ApprovalFreshness, ApprovalSubject, AuthChallengePolicy,
+    AuthenticatedEvent, BranchOperation, BranchProtection, DisclosedField, DisclosedRow,
+    FieldAccess, FreshAuthIssuer, FreshAuthProof, FreshAuthRequest, FreshAuthenticator, Grant,
+    GrantTarget, IntentDigest, PrincipalStatus, ProtectionRule, PurposeId, Rights, RuleId,
+    MAX_DELEGATION_DEPTH,
 };
 pub use worth_exec::{
     CancellationSource, CancellationToken, ChargedBytes, ExecutionBudget, ExecutionRequestPolicy,
@@ -119,9 +120,9 @@ pub use worth_home::{
     ProviderAttempt, ProviderFence, ScheduleTick,
 };
 pub use worth_home::{
-    ApprovalProgress, AuditEffect, AuditEvent, AuditPublication, AuditWrite, BlobUpload,
-    CheckpointReport, LaterAuthority, LaterRevocations, MergeReadiness, PrefixReport,
-    ProbeResumption, RecordedAccount, ReplicaStatus, RetainedEffects,
+    ApprovalProposal, ApprovalReadiness, AuditEffect, AuditEvent, AuditPublication, AuditWrite,
+    BlobUpload, BranchIntent, CheckpointReport, ExtraClauses, LaterAuthority, LaterRevocations,
+    PrefixReport, ProbeResumption, RecordedAccount, ReplicaStatus, RetainedEffects,
 };
 pub use worth_home::{
     BreakGlassAudit, BreakGlassReason, BreakGlassRequest, Divergence, Elevation, OpenReport,
@@ -132,13 +133,13 @@ pub use worth_id::{
     BranchId, CommitId, CommitSeq, Derivation, Domain, EntityId, HomeId, RecoveryEpoch, ScopeKey,
     Stamp, TableId,
 };
-pub use worth_merge::MergePlanDigest;
-pub use worth_query_decl::{ActionPlanDigest, ProgramDecl};
+pub use worth_merge::ApprovalDigest;
+pub use worth_query_decl::ProgramDecl;
 /// The most rows an invariant's followed path may enter before a commit
 /// is refused with `FollowBudget`.
 pub use worth_relational::MAX_FOLLOW_NODES;
 pub use worth_relational::{
-    ActionReadiness, ApprovalOutcome, CausalBudget, CommitMeta, DerivedCauseTree, DerivedReport,
+    ApprovalOutcome, ApprovalProgress, CausalBudget, CommitMeta, DerivedCauseTree, DerivedReport,
     EntityLineage, GateReadiness, ImpactReport, LeaseGrant, LeaseState, ReadinessReason,
     StagedBlobId,
 };

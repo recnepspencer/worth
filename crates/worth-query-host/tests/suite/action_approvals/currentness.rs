@@ -72,7 +72,10 @@ fn a_branch_ability_never_substitutes_for_subject_read_access() {
         r.release(Run::Fresh).unwrap_err().kind(),
         RefusalKind::Approval
     );
-    let denied = r.qa[0].approve_action(&r.plan);
+    let denied = r.qa[0]
+        .branches()
+        .approve(r.plan.proposal())
+        .map(|vote| vote.outcome);
     assert_eq!(denied.unwrap_err().kind(), RefusalKind::NotFound);
 }
 
@@ -155,7 +158,12 @@ fn withheld_and_absent_subjects_have_no_preview_or_readiness() {
     for plan in &plans {
         let id = plan.subject();
         assert!(matches!(reader.preview_action(id, INPUT), Err(Error::NotFound(row)) if row == id));
-        let result = reader.action_readiness_for(plan).unwrap();
+        let result = reader
+            .approval_readiness(plan.proposal())
+            .unwrap()
+            .approvals
+            .remove(0)
+            .1;
         assert_eq!(result.verdict, GateReadiness::Unknown);
         assert_eq!(
             result.reason,
@@ -166,7 +174,14 @@ fn withheld_and_absent_subjects_have_no_preview_or_readiness() {
     // A reader without the approval ability gets the same refusal before
     // and after the subject revision changes.
     let plan = &plans[0];
-    let denied = || r.author.approve_action(plan).unwrap_err().kind();
+    let denied = || {
+        r.author
+            .branches()
+            .approve(plan.proposal())
+            .map(|vote| vote.outcome)
+            .unwrap_err()
+            .kind()
+    };
     assert_eq!(denied(), RefusalKind::Approval);
     let subject = worth_query_decl::EntityRef::<Restricted>::new(plan.subject()).unwrap();
     r.author
@@ -176,11 +191,24 @@ fn withheld_and_absent_subjects_have_no_preview_or_readiness() {
         .unwrap();
     assert_eq!(denied(), RefusalKind::Approval);
     assert_eq!(
-        reader.action_readiness_for(plan).unwrap(),
-        reader.action_readiness_for(&plans[1]).unwrap()
+        reader
+            .approval_readiness(plan.proposal())
+            .unwrap()
+            .approvals
+            .remove(0)
+            .1,
+        reader
+            .approval_readiness(plans[1].proposal())
+            .unwrap()
+            .approvals
+            .remove(0)
+            .1
     );
     assert_eq!(
-        r.author.action_readiness_for(plan).unwrap_err().kind(),
+        r.author
+            .approval_readiness(plan.proposal())
+            .unwrap_err()
+            .kind(),
         RefusalKind::StalePlan
     );
 }
@@ -189,7 +217,10 @@ fn withheld_and_absent_subjects_have_no_preview_or_readiness() {
 fn approval_of_a_partially_visible_subject_matches_an_absent_subject() {
     let (r, plans) = withheld_and_absent_subjects();
     for plan in &plans {
-        let outcome = r.qa[0].approve_action(plan);
+        let outcome = r.qa[0]
+            .branches()
+            .approve(plan.proposal())
+            .map(|vote| vote.outcome);
         assert!(
             matches!(outcome, Err(Error::NotFound(row)) if row == plan.subject()),
             "{outcome:?}"
@@ -231,7 +262,10 @@ fn disclosure_expiring_before_commit_preserves_the_approved_plan() {
             &[Ability::ReadSensitive],
             GrantTarget::Entity(id),
         );
-        qa.approve_action(&plan).unwrap();
+        qa.branches()
+            .approve(plan.proposal())
+            .map(|vote| vote.outcome)
+            .unwrap();
     }
     let who = principal(&r.home, "executor", &[Ability::Read, Ability::Write]);
     let governance = r.home.governance();

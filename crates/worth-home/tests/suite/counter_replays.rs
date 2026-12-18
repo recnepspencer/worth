@@ -33,7 +33,7 @@ fn merge(home: &Home, target: BranchId, source: BranchId, row: EntityId, expecte
         .unwrap();
     assert!(preview.conflicts.is_empty(), "{preview:?}");
     let options = MergeOptions {
-        expected: Some(preview.digest),
+        expected: Some(preview.proposal.digest()),
         ..MergeOptions::default()
     };
     home.merge_branch(target, source, &options, None).unwrap();

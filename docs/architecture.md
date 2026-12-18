@@ -510,7 +510,7 @@ session.act::<A, _>(run, subject, proof, |draft| { ... })? // -> Acted<R>
   reads, on that branch alone.
 - **Action approvals.** A declared `quorum` uses the same `QuorumExpr`,
   tally and bypass rules as a merge. A typed `ActionPlan<A>` keeps the
-  subject, canonical input and digest together. The `ActionPlanDigest` binds the home,
+  subject, canonical input and digest together. The `ApprovalDigest` binds the home,
   branch, action name and version, subject id, canonical input and ordered
   stored subject fields. Preview, approval and execution require complete
   subject disclosure before digest comparison. A withheld field and an
@@ -1165,7 +1165,14 @@ proofs are either inline or checked by executable vectors and traces.
   historical root and rule digest, even across activation.
 - `preview_merge` computes the whole merge in memory over one root. It
   returns the conflicts and the landed rows and edges, and seals the plan as
-  a `MergePlanDigest`.
+  an `ApprovalDigest`. An entity and a branch contribution use the same
+  `ApprovalProposal`, vote table and `ApprovalReadiness`. Exact proposals
+  pin both heads. Source-pinned proposals pin the source, common ancestry,
+  resolution inputs and ordered publication edits. A new target must still
+  merge cleanly under its current policy and the current approver grants.
+  Every source-exclusive author and replay origin participates in separation.
+  A required proof commits to this proposal and its actor. The writer fences
+  the deadline and spends any single-use nonce in the publication frame.
 - A ref transaction has one optional history advance followed by ordered
   opens, closes, gesture links and sharing changes. The writer holds the
   participating branch lanes together and rechecks Home facts at the cut.
@@ -1177,7 +1184,7 @@ proofs are either inline or checked by executable vectors and traces.
   operations. An audit lists every ref edit in order under one stamp.
 - `merge_branch` lands by compare-and-swap on that digest. It also checks
   `BranchProtection`: `forbid_merge_into`, and `require_distinct_approver`
-  backed by a `MergeApproval` the approver's own session mints.
+  backed by an `Approval` the approver's own session mints.
 - A reparent shows up in a merge as one owner edge removed and one added.
 
 **Disclosure of a floor decision.** Integrity uses all members. Before
@@ -1256,7 +1263,7 @@ actions and environment forks start inert, so exploring cannot send an
 email or start a payment. Dead ends are discarded for free. A winning
 branch lands through the same governed fence as a human change:
 `preview_merge`, invariants, branch protection and distinct-approver
-`MergeApproval`.
+`Approval`.
 
 ## 7. Outside the core, by design
 

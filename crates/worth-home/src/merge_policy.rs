@@ -6,9 +6,9 @@
 
 use std::collections::BTreeSet;
 
+use super::proposal::Publication;
 use worth_authz::{AbilityId, Audience, AuthorSet, GateId, RowRef};
 use worth_id::{BranchId, EntityId};
-use worth_merge::MergePlanDigest;
 
 use super::merge_inputs::MergeInputs;
 use super::merge_touches::{touched_rows, Writes};
@@ -25,6 +25,7 @@ use worth_relational::{RowKey, RowSpace, Scope, RESERVED_CLUSTERS};
 pub(super) struct MergeAdmitted {
     /// The merging actor as the gate judged it.
     pub(crate) mover: Option<Audience>,
+    pub(crate) step: Option<worth_authz::FreshAuthAdmission>,
     /// The recorded approvers the quorum counted.
     pub(crate) approvers: Vec<EntityId>,
     /// The approval rules the actor bypassed, recorded by id.
@@ -35,7 +36,7 @@ pub(super) struct MergeAdmitted {
 /// rows: the plan it lands and who authored what it carries.
 pub(crate) struct MergeEvidence {
     pub(super) writes: Writes,
-    pub(crate) digest: MergePlanDigest,
+    pub(crate) proposal: crate::ApprovalProposal,
     pub(crate) authors: AuthorSet,
     /// Every row whose escalated conflict the merge resolves, with the
     /// ability its resolution needs.
@@ -45,16 +46,31 @@ pub(crate) struct MergeEvidence {
 /// The rules of `policy` a merge writing `keys` triggers, each with its
 /// quorum, judged over the target head and source rows of `sides`.
 pub(crate) fn triggered<'p>(
-    policy: &'p BranchPolicyDecl,
+    policy: Option<&'p BranchPolicyDecl>,
+    extra: &'p [ApprovalDecl],
+    composed: bool,
     keys: &BTreeSet<RowKey>,
     touched: &[RowRef],
     sides: [&RowSpace; 2],
 ) -> Result<Vec<&'p ApprovalDecl>, Error> {
     let mut rules = Vec::new();
-    for rule in policy.approvals() {
-        if triggers(rule.touch(), keys, touched, sides)? {
+    for rule in policy.into_iter().flat_map(BranchPolicyDecl::approvals) {
+        if (composed && matches!(rule.touch(), ApprovalTouch::Always))
+            || triggers(rule.touch(), keys, touched, sides)?
+        {
             rules.push(rule);
         }
+    }
+    for rule in extra {
+        if policy
+            .into_iter()
+            .flat_map(BranchPolicyDecl::approvals)
+            .any(|other| other.id() == rule.id())
+            || rules.iter().any(|other| other.id() == rule.id())
+        {
+            return Err(Error::Schema("duplicate approval rule id"));
+        }
+        rules.push(rule);
     }
     Ok(rules)
 }
@@ -105,6 +121,7 @@ impl Home {
         (target, source): (BranchId, BranchId),
         inputs: &MergeInputs,
         keys: &BTreeSet<RowKey>,
+        publication: &Publication,
     ) -> Result<bool, Error> {
         let schema = &self.shared.schema;
         let reconciled = root.reference(source)?.reconciled;
@@ -126,12 +143,18 @@ impl Home {
         let facts = Facts::new(&root.home_rows, head);
         let protection = facts.protection(target, reference.sharing.protection());
         facts.settle()?;
-        let Some(policy) = schema.branch_policy(protection.policy())? else {
-            return Ok(false);
-        };
+        let policy = schema.branch_policy(protection.policy())?;
         let sides = [head, &inputs.source];
         let touched = inputs.touched(schema, keys, head, None)?;
-        Ok(!triggered(policy, keys, &touched, sides)?.is_empty())
+        Ok(!triggered(
+            policy,
+            &publication.terms.extra.rules(),
+            publication.composed,
+            keys,
+            &touched,
+            sides,
+        )?
+        .is_empty())
     }
 }
 

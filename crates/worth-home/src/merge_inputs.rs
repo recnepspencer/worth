@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex, Weak};
 
 use worth_id::{BranchId, CommitId};
-use worth_merge::MergePlanDigest;
+use worth_merge::ApprovalDigest;
 
 use super::Home;
 use worth_id::EntityId;
@@ -13,9 +13,11 @@ use worth_id::EntityId;
 /// shared or protected target — and who approves.
 // v2-guard: plain-data
 #[derive(Clone, Debug, Default)]
-pub struct MergeOptions {
+pub struct MergeOptions<'a> {
+    pub intent: crate::BranchIntent,
+    pub proof: Option<&'a worth_authz::FreshAuthProof>,
     pub resolutions: Resolutions,
-    pub expected: Option<MergePlanDigest>,
+    pub expected: Option<ApprovalDigest>,
     pub actor: Option<EntityId>,
     pub approver: Option<EntityId>,
 }
@@ -100,7 +102,7 @@ struct Preview {
     root: Weak<DbRoot>,
     pair: (BranchId, BranchId),
     reader: Option<Reader>,
-    digest: MergePlanDigest,
+    digest: ApprovalDigest,
     resolutions: Resolutions,
     blind: BTreeSet<RowKey>,
     source_keys: BTreeSet<RowKey>,
@@ -114,7 +116,7 @@ impl PreviewSlot {
         root: &Arc<DbRoot>,
         pair: (BranchId, BranchId),
         reader: Option<Reader>,
-        plan: (MergePlanDigest, &Resolutions),
+        plan: (ApprovalDigest, &Resolutions),
         inputs: &MergeInputs,
         blind: BTreeSet<RowKey>,
         decisions: Decisions,

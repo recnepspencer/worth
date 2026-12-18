@@ -1,45 +1,59 @@
 //! A merge commits the three-way result on the target under the ordinary
 //! laws and fence. The seal recomputes derived outputs from merged inputs.
 
-use std::collections::BTreeSet;
-use std::sync::Arc;
-
-use worth_id::{BranchId, CommitId};
-use worth_merge::{MergeAdvance, MergePlanDigest};
-
-use super::deleted::Deletions;
-use super::merge_inputs::{Decisions, MergeInputs, Planning};
-use super::merge_policy::{resolving, MergeEvidence};
-use super::merge_touches::Writes;
-use super::publish::Receipt;
-use super::Home;
 mod authored;
-use super::MergeOptions;
-use crate::Error;
-use worth_relational::authors_of;
-use worth_relational::Reader;
-use worth_relational::RefOp;
-use worth_relational::{admit, MergeBranchOp, Transition};
+mod landing;
+use crate::deleted::Deletions;
+use crate::merge_inputs::{Decisions, MergeInputs, Planning};
+use crate::{Error, Home, MergeOptions, Receipt};
+use worth_id::{BranchId, CommitId};
+use worth_relational::{Advance, Advancing};
+
+use std::collections::BTreeSet;
 use worth_relational::{
-    merge_rows, reconcile_holders, MergeConflict, MergeSides, Resolutions, SharedCounters,
+    merge_rows, reconcile_holders, MergeConflict, MergeSides, Resolutions, RowKey, RowSpace,
+    SharedCounters, Transition, Tx,
 };
-use worth_relational::{Advance, Advancing, MergeSeal, Move, RootDelta, Tx};
-use worth_relational::{GateLanding, RefMove};
-use worth_relational::{RowKey, RowSpace};
 
 /// What merging would do now.
 // v2-guard: plain-data
 #[derive(Clone, Debug)]
 pub struct MergePreview {
-    pub digest: MergePlanDigest,
+    pub proposal: crate::ApprovalProposal,
     pub conflicts: Vec<MergeConflict>,
     pub fast_forward: bool,
     pub up_to_date: bool,
 }
 
 impl Home {
+    /// Fast-forward or commit a three-way merge on the target, holding both
+    /// lanes in ascending order. An up-to-date target needs no new commit.
+    /// Unresolved conflicts, changed plans, broken rules and denied gates
+    /// refuse publication. Reviewed plans and measured rules also fence the
+    /// source head. The note runs only when the merge creates a commit.
+    /// Use [`Self::ref_transaction`] to publish other refs with this merge.
+    pub fn merge_branch(
+        &self,
+        target: BranchId,
+        source: BranchId,
+        options: &MergeOptions,
+        note: Option<super::CommitNote<'_>>,
+    ) -> Result<Receipt, Error> {
+        self.merge_with(target, source, options, note, None)
+    }
+}
+/// The Lamport merge clock stamps writes newer than either parent's history.
+pub(super) fn merge_advancing(from: CommitId) -> Advancing {
+    Advancing {
+        advance: Advance::Merge,
+        merge_source: Some(from),
+        adopts: None,
+    }
+}
+
+impl Home {
     /// Preview, merge and gesture adoption reconcile the same histories.
-    pub(super) fn merge_on(
+    pub(crate) fn merge_on(
         &self,
         tx: &mut Tx,
         inputs: &MergeInputs,
@@ -65,7 +79,7 @@ impl Home {
     /// Track each inspected key for the commit fence. Only a replay has
     /// no shared ancestry with its supplied base. Derived outputs and
     /// unique claims are rebuilt from the merged rows.
-    pub(super) fn three_way_on(
+    pub(crate) fn three_way_on(
         &self,
         tx: &mut Tx,
         rows: (&[RowSpace], &RowSpace),
@@ -184,213 +198,5 @@ impl Home {
             tx.hold_landed_records(&writes)?;
         }
         Ok(conflicts)
-    }
-
-    /// Fast-forward or commit a three-way merge on the target, holding both
-    /// lanes in ascending order. An up-to-date target needs no new commit.
-    /// Unresolved conflicts, changed plans, broken rules and denied gates
-    /// refuse publication. Reviewed plans and measured rules also fence the
-    /// source head. The note runs only when the merge creates a commit.
-    /// Use [`Self::ref_transaction`] to publish other refs with this merge.
-    pub fn merge_branch(
-        &self,
-        target: BranchId,
-        source: BranchId,
-        options: &MergeOptions,
-        note: Option<super::CommitNote<'_>>,
-    ) -> Result<Receipt, Error> {
-        self.merge_with(target, source, options, note, None)
-    }
-
-    pub(super) fn merge_with(
-        &self,
-        target: BranchId,
-        source: BranchId,
-        options: &MergeOptions,
-        note: Option<super::CommitNote<'_>>,
-        mut edits: Option<super::publish::group::Edits>,
-    ) -> Result<Receipt, Error> {
-        let pass = admit::<MergeBranchOp>(&self.shared.admission)?;
-        let root = self.root()?;
-        let rules = self.shared.schema.invariant_digest();
-        let carried = root.reference(source)?.reconciled;
-        let fence_source =
-            edits.is_some() || options.expected.is_some() || self.shared.schema.has_floors();
-        let (into, from, (advance, bases), digest) =
-            self.plan(&root, target, source, &options.resolutions)?;
-        if options.expected.is_some_and(|expected| expected != digest) {
-            return Err(Error::MergePlanChanged);
-        }
-        let (inputs, cached) =
-            self.landing_inputs(&root, (target, source), (into, from), &bases, options)?;
-        let (keys, source_rows) = (&inputs.source_keys, &inputs.source);
-        if advance == MergeAdvance::UpToDate && edits.is_none() {
-            let mut limits = Default::default();
-            self.admit_on_head(
-                &root,
-                (target, source),
-                (source_rows, keys),
-                (options, None),
-                &mut limits,
-            )?;
-            return self.up_to_date(&pass, root, target, limits);
-        }
-        if advance == MergeAdvance::UpToDate
-            && let Some(edits) = &mut edits
-        {
-            edits.at_current_head();
-        }
-        let landing = GateLanding {
-            target,
-            movement: RefMove::FastForward,
-            actor: options.actor,
-            source_head: Some(from),
-            bases: bases.clone(),
-        };
-        if advance == MergeAdvance::UpToDate
-            || advance == MergeAdvance::FastForward
-                && !self.lands_by_commit(&root, (target, source), &inputs, keys)?
-        {
-            let schema = &self.shared.schema;
-            if schema.has_floors() && !carried.covers(rules) {
-                self.admit_on_head(
-                    &root,
-                    (target, source),
-                    (source_rows, keys),
-                    (options, None),
-                    &mut Default::default(),
-                )?;
-            }
-            let fenced = advance == MergeAdvance::FastForward
-                && super::reconcile::fast_forward_reconciled(schema, &root, from, carried)?;
-            let reconciled = if fenced { rules } else { carried };
-            let mut branches = vec![target, source];
-            if let Some(edits) = &edits {
-                branches = edits.lanes(branches);
-            }
-            let lanes = self.lanes(&branches)?;
-            return self
-                .publish(&pass, lanes, |now, limits| {
-                    // Recheck whether the latest policy needs a commit for approvals.
-                    if now.reference(target)?.head != into
-                        || advance != MergeAdvance::UpToDate
-                            && self.lands_by_commit(now, (target, source), &inputs, keys)?
-                    {
-                        return Err(Error::HeadMoved { branch: target });
-                    }
-                    if fence_source && now.reference(source)?.head != from {
-                        return Err(Error::MergePlanChanged);
-                    }
-                    let forward = advance == MergeAdvance::FastForward;
-                    let judged = (options, forward.then_some(&landing));
-                    self.admit_on_head(now, (target, source), (source_rows, keys), judged, limits)?;
-                    let writes = worth_relational::MergeReviewRow::deletions(
-                        &now.home_rows,
-                        (target, source),
-                    )?;
-                    let ops = forward
-                        .then_some(RefOp::MoveRef {
-                            branch: target,
-                            movement: Move::FastForward {
-                                source,
-                                to: from,
-                                reconciled,
-                            },
-                        })
-                        .into_iter()
-                        .collect();
-                    let mut delta = RootDelta::transaction(ops, writes);
-                    if let Some(edits) = &edits {
-                        edits.compose(self, now, target, limits, &mut delta)?;
-                    }
-                    Ok(Some((delta, None)))
-                })
-                .into_result();
-        }
-        // Unreadable manual fields escalate without evaluating their conditions.
-        let blind = match options.actor {
-            Some(actor) => {
-                let views = self.views_of(&root, (target, source), Reader::new(actor))?;
-                let head = &root.head(target)?.snapshot.rows;
-                self.blind_keys(&views, (head, source_rows), &inputs.keys)?
-            }
-            None => BTreeSet::new(),
-        };
-        let mut tx = self.begin_tx(&pass, target, None)?;
-        if fence_source && tx.opening_root().reference(source)?.head != from {
-            return Err(Error::MergePlanChanged);
-        }
-        tx.set_advance(merge_advancing(from));
-        let planning = match cached {
-            Some((seen, plan)) if seen == blind && Arc::ptr_eq(&root, tx.opening_root()) => {
-                Planning::Reuse(plan)
-            }
-            _ => Planning::Compute,
-        };
-        let result = self.merge_on(&mut tx, &inputs, (&options.resolutions, &blind), planning);
-        if tx.opening_ref().head != into {
-            return Err(Error::HeadMoved { branch: target });
-        }
-        if !matches!(&result, Ok(conflicts) if conflicts.is_empty()) {
-            // S8: whether conflicts remain, and how many, is told only to
-            // an actor admitted to merge every row they and the merge touch.
-            let judged = inputs.told_keys(&tx, &result)?;
-            let source_ref = *tx.opening_root().reference(source)?;
-            let reference = tx.opening_ref();
-            self.admit_before_conflicts(
-                &mut tx,
-                (&reference, &source_ref),
-                &inputs,
-                &judged,
-                options.actor,
-            )?;
-            return Err(Error::MergeConflicts {
-                conflicts: result?.len(),
-            });
-        }
-        let (mut written, mut restamped) = inputs.landing_keys(&tx)?;
-        let mut evidence = MergeEvidence {
-            writes: Writes::landing(&tx, &inputs, &written)?,
-            digest,
-            authors: authors_of(&root, from, &bases)?,
-            resolving: resolving(&tx, source_rows)?,
-        };
-        self.admit_landing(&mut tx, source, &inputs, &written, options, &evidence)?;
-        tx.record_landing(from, bases);
-        super::merge_touches::note_landing(&mut tx, note, &mut restamped)?;
-        tx.reconcile(carried)?;
-        use super::publish::group::FenceCheck;
-        let check = FenceCheck::Merge {
-            source,
-            head: fence_source.then_some(from),
-            edits,
-        };
-        // A line may survive on both heads and retract only on the landing.
-        // Judge the expanded set together so every approval still counts.
-        let merge = MergeSeal::Branch {
-            source,
-            restamped,
-            readmit: &mut |tx, refreshed| {
-                let previous = written.len();
-                let keys = tx.schema().admission_keys(tx.branch_draft())?;
-                written.extend(keys.into_iter().filter(|key| !refreshed.contains(key)));
-                if written.len() == previous {
-                    return Ok(());
-                }
-                evidence.writes = Writes::landing(tx, &inputs, &written)?;
-                self.admit_landing(tx, source, &inputs, &written, options, &evidence)
-            },
-        };
-        self.commit_with(&pass, tx, Some(merge), check)
-            .into_result()
-    }
-}
-
-/// The Lamport merge clock stamps writes newer than either parent's history.
-pub(super) fn merge_advancing(from: CommitId) -> Advancing {
-    Advancing {
-        advance: Advance::Merge,
-        merge_source: Some(from),
-        adopts: None,
     }
 }

@@ -3,7 +3,7 @@
 use super::*;
 use crate::suite::fixture::lifecycle;
 use worth_authz::{Grant, GrantTarget, Rights};
-use worth_home::{ForkNote, MergeLanding, MergeReadiness};
+use worth_home::{ApprovalReadiness, ForkNote, MergeLanding};
 use worth_id::{BranchId, EntityId};
 use worth_relational::{
     ConflictKind, DurabilityPolicy, NameSpec, NamingScheme, Resolutions, UniqueDecl, Unproduced,
@@ -63,7 +63,7 @@ fn review(
     price: u64,
     standing: bool,
     deny: fn(BranchId, EntityId) -> GrantTarget,
-) -> (MergeLanding, MergeReadiness) {
+) -> (MergeLanding, ApprovalReadiness) {
     let home = billing();
     let reader = principal(1);
     admit(&home, reader, SCOPE, &[Ability::Read]);
@@ -109,7 +109,8 @@ fn review(
         1 => assert_eq!(trusted.unwrap().conflicts.len(), 1),
         _ => assert!(trusted.unwrap().conflicts.is_empty()),
     }
-    home.review_merge((MAIN, source), &choices, (reader.into(), reader))
+    home.ref_transaction(MAIN, reader.into())
+        .review_merge(source, &choices, reader, &Default::default())
         .unwrap()
 }
 
@@ -227,7 +228,8 @@ fn a_hidden_identified_row_cannot_block_a_visible_line_retraction_in_review() {
         ))
     ));
     let (review, _) = home
-        .review_merge((MAIN, b), &choices, (reader.into(), reader))
+        .ref_transaction(MAIN, reader.into())
+        .review_merge(b, &choices, reader, &Default::default())
         .unwrap();
     assert!(review.preview.conflicts.is_empty());
     assert!(review.landed.is_some());
@@ -262,7 +264,8 @@ fn a_reader_sees_competing_names_for_a_standing_line() {
     })
     .unwrap();
     let (review, _) = home
-        .review_merge((MAIN, source), &Resolutions::new(), (reader.into(), reader))
+        .ref_transaction(MAIN, reader.into())
+        .review_merge(source, &Resolutions::new(), reader, &Default::default())
         .unwrap();
     assert_eq!(review.preview.conflicts.len(), 1);
     let conflict = review.preview.conflicts[0];

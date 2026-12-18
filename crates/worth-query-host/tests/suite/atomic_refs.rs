@@ -93,11 +93,7 @@ fn a_single_frame_pins_the_opening_and_landed_heads_through_replay_and_checkpoin
         let last = change(&s, row, 1).unwrap();
         let from = s.pin().unwrap().commit();
         s.branches().switch(MAIN).unwrap();
-        let plan = s
-            .branches()
-            .preview_merge(source, &Resolutions::new())
-            .unwrap();
-        let receipt = s
+        let refs = s
             .branches()
             .ref_transaction()
             .unwrap()
@@ -105,7 +101,9 @@ fn a_single_frame_pins_the_opening_and_landed_heads_through_replay_and_checkpoin
             .pin("snapshot/after", LandedCommit)
             .pin("release/current", LandedCommit)
             .tag(7, Some(before), LandedCommit)
-            .protect(source, freeze())
+            .protect(source, freeze());
+        let plan = refs.preview_merge(source, &Resolutions::new()).unwrap();
+        let receipt = refs
             .merge(source, &Resolutions::new(), Some(plan.digest()), None)
             .unwrap();
         assert_eq!(receipt.lsn(), last + 1);
@@ -200,7 +198,7 @@ fn stationary_publications_and_up_to_date_merges_use_the_current_head() {
         .unwrap()
         .pin("export", BranchHead)
         .tag(8, None, BranchHead)
-        .publish()
+        .publish(None)
         .unwrap();
     assert_eq!(b.tag(MAIN, 8).unwrap(), Some(head));
     assert!(b
@@ -208,7 +206,7 @@ fn stationary_publications_and_up_to_date_merges_use_the_current_head() {
         .unwrap()
         .tag(9, None, BranchHead)
         .pin("export", BranchHead)
-        .publish()
+        .publish(None)
         .is_err());
     assert_eq!(b.tag(MAIN, 9).unwrap(), None);
     let done = b

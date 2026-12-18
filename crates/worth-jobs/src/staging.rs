@@ -13,8 +13,8 @@
 //! when it lands or is rejected.
 use worth_query_decl::WorthProgram;
 use worth_query_host::{
-    Ability, BranchId, EntityId, Error as HomeError, ExpectedHeadToken, GovernanceTx, Grant,
-    GrantTarget, Home, MergeApproval, PrincipalId, Receipt, Resolutions, Rights, Session, MAIN,
+    Ability, Approval, BranchId, EntityId, Error as HomeError, ExpectedHeadToken, GovernanceTx,
+    Grant, GrantTarget, Home, PrincipalId, Receipt, Resolutions, Rights, Session, MAIN,
 };
 
 use crate::{Error, StagingPolicy};
@@ -356,7 +356,7 @@ impl<P: WorthProgram> Intakes<P> {
         policy: StagingPolicy,
         lander: &Session<P>,
         (branch, resolutions): (BranchId, &Resolutions),
-        approval: Option<&MergeApproval>,
+        approval: Option<&Approval>,
     ) -> Result<Receipt, Error> {
         if lander.branch()? != MAIN {
             return Err(Error::InvalidConfig);
@@ -370,7 +370,7 @@ impl<P: WorthProgram> Intakes<P> {
         if policy.require_quorum && !distinct {
             return Err(Error::QuorumRequired);
         }
-        let digest = approval.map(MergeApproval::digest);
+        let digest = approval.map(Approval::digest);
         let receipt = lander
             .branches()
             .merge_branch(branch, resolutions, digest, approval)?;

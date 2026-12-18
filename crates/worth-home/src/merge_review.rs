@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use worth_authz::Ability;
 use worth_id::{BranchId, CommitId, EntityId};
-use worth_merge::MergePlanDigest;
+use worth_merge::ApprovalDigest;
 
 use super::{Home, Receipt};
 use crate::{Error, ReleaseFence};
@@ -39,7 +39,7 @@ impl Home {
         pair: Pair,
         reader: Reader,
         choices: &Resolutions,
-        expected: MergePlanDigest,
+        expected: ApprovalDigest,
     ) -> Result<Receipt, Error> {
         let preview = admit::<PreviewMergeOp>(&self.shared.admission)?;
         let draft = self.review_draft(&preview, pair, reader, choices, expected)?;
@@ -69,7 +69,7 @@ impl Home {
         pair: Pair,
         reader: Reader,
         choices: &Resolutions,
-        expected: MergePlanDigest,
+        expected: ApprovalDigest,
     ) -> Result<MergeReviewRow, Error> {
         let root = self.root()?;
         let bound = heads(&root, pair)?;
@@ -77,10 +77,11 @@ impl Home {
         let mut selected = Vec::new();
         let views = self.views_of(&root, pair, reader)?;
         let seen = Some((reader, &views));
-        let mut review = self.reviewed(preview, &root, pair, &accepted, seen)?;
+        let publication = super::proposal::Publication::default();
+        let mut review = self.reviewed(preview, &root, pair, (&accepted, &publication), seen)?;
         let [into, from] = bound;
-        if choices
-            .plan(root.home, into, from, &review.plan.1)?
+        if publication
+            .proposal(root.home, pair, (into, from), choices, None)?
             .digest()
             != expected
         {
@@ -107,7 +108,7 @@ impl Home {
             if accepted == *choices {
                 break;
             }
-            review = self.reviewed(preview, &root, pair, &accepted, seen)?;
+            review = self.reviewed(preview, &root, pair, (&accepted, &publication), seen)?;
         }
         Ok(MergeReviewRow {
             heads: bound,
@@ -123,7 +124,7 @@ impl Home {
         &self,
         pair: Pair,
         reader: Reader,
-    ) -> Result<Option<(Resolutions, MergePlanDigest)>, Error> {
+    ) -> Result<Option<(Resolutions, ApprovalDigest)>, Error> {
         let _pass = admit::<PreviewMergeOp>(&self.shared.admission)?;
         let root = self.root()?;
         let key = MergeReviewRow::base(pair).with_item(reader.principal());
@@ -140,7 +141,10 @@ impl Home {
                 return Ok(None);
             }
             let choices = resolutions(&draft.choices);
-            let (_, _, _, digest) = self.plan(&root, pair.0, pair.1, &choices)?;
+            let [into, from] = draft.heads;
+            let digest = super::proposal::Publication::default()
+                .proposal(root.home, pair, (into, from), &choices, None)?
+                .digest();
             Ok(Some((choices, digest)))
         })
     }

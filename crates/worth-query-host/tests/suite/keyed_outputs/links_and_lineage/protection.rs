@@ -58,7 +58,7 @@ fn an_approved_merge_carries_a_birth_followed_by_a_split() {
         .session(approver)
         .unwrap()
         .branches()
-        .approve(release, MAIN, review.digest())
+        .approve(review.proposal())
         .unwrap();
     w.s.branches()
         .merge_branch(MAIN, &choices, Some(review.digest()), None)

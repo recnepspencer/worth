@@ -205,21 +205,3 @@ fn action_quorums_and_bypasses_validate_every_custom_ability() {
         ));
     }
 }
-
-#[test]
-fn action_plan_digest_accepts_only_full_bytes_or_hexadecimal_text() {
-    use worth_query_decl::{ActionPlanDigest, Error};
-    let digest = ActionPlanDigest::from_bytes([0xab; 32]);
-    assert_eq!(digest.to_string(), "ab".repeat(32));
-    assert_eq!("AB".repeat(32).parse(), Ok(digest));
-    assert_eq!(
-        ActionPlanDigest::try_from(&[1u8; 31][..]),
-        Err(Error::InvalidPlanDigest)
-    );
-    for invalid in ["ab".repeat(31), "ab".repeat(33), "0x".repeat(32)] {
-        assert_eq!(
-            invalid.parse::<ActionPlanDigest>(),
-            Err(Error::InvalidPlanDigest)
-        );
-    }
-}

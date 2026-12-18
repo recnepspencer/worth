@@ -35,11 +35,7 @@ fn missing<T: std::fmt::Debug>(
 }
 
 /// What each branch-naming front door answers `stranger` about `branch`.
-fn probes(
-    stranger: &Session<Cad>,
-    branch: BranchId,
-    digest: worth_query_host::MergePlanDigest,
-) -> Vec<Ability> {
+fn probes(stranger: &Session<Cad>, branch: BranchId) -> Vec<Ability> {
     let who = stranger.principal();
     let branches = stranger.branches();
     let commit = stranger.pin().unwrap().commit();
@@ -62,7 +58,7 @@ fn probes(
                 .ref_transaction()
                 .unwrap()
                 .protect(branch, worth_query_host::BranchProtection::open())
-                .publish()
+                .publish(None)
                 .map(drop),
             who,
             branch,
@@ -80,7 +76,21 @@ fn probes(
             who,
             branch,
         ),
-        missing(branches.approve(branch, MAIN, digest), who, branch),
+        missing(
+            branches
+                .governed(
+                    worth_query_host::BranchIntent {
+                        source_pinned: true,
+                        ..Default::default()
+                    },
+                    None,
+                )
+                .ref_transaction()
+                .unwrap()
+                .preview_merge(branch, &Resolutions::new()),
+            who,
+            branch,
+        ),
     ]
 }
 
@@ -112,13 +122,9 @@ fn an_unknown_branch_refuses_exactly_as_one_the_principal_may_not_enter() {
     let merges = ("stranger merges", stranger);
     grant(&home, merges, &[Ability::Merge], GrantTarget::Branch(MAIN));
     let stranger = home.session(stranger).unwrap();
-    let digest = (stranger.branches())
-        .preview_merge(MAIN, &Resolutions::new())
-        .unwrap()
-        .digest();
-    let through_hidden = probes(&stranger, hidden, digest);
+    let through_hidden = probes(&stranger, hidden);
     for other in [unknown, scratch, gesture.branch()] {
-        assert_eq!(through_hidden, probes(&stranger, other, digest));
+        assert_eq!(through_hidden, probes(&stranger, other));
     }
     // Both are still there, and speculative, to a reader who may enter.
     for live in [scratch, gesture.branch()] {

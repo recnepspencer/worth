@@ -20,4 +20,4 @@ pub use merge::{MergeAdmission, MergeRequest, RebacMergeGate};
 pub use policy::{BranchPolicyId, Bypass, GateId, RuleId};
 pub use protection::{BranchOperation, BranchProtection, ProtectionRule};
 pub use quorum::{ApprovalDiscard, AuthorSet, QuorumProgress};
-pub use subject::{ActionApprovalRequest, ApprovalSubject};
+pub use subject::{ActionApprovalRequest, ApprovalFreshness, ApprovalSubject, QuorumRequest};

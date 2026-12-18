@@ -124,7 +124,7 @@ fn fork_for(home: &Home, path: Path) -> BranchId {
     fork
 }
 
-fn as_actor(actor: Option<EntityId>) -> MergeOptions {
+fn as_actor(actor: Option<EntityId>) -> MergeOptions<'static> {
     MergeOptions {
         actor,
         ..MergeOptions::default()

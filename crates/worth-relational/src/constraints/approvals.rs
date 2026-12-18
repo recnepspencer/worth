@@ -4,63 +4,35 @@
 //! them through its tracked home draft, so an approval recorded or replaced
 //! while it seals refuses it at the fence rather than going unseen.
 
-use worth_id::{derive, BranchId, Domain, EntityId, SchemaAspectId, SystemTable, TableId};
-use worth_merge::MergePlanDigest;
+use worth_id::{derive, Domain, EntityId, SchemaAspectId, SystemTable, TableId};
+use worth_merge::ApprovalDigest;
 
 use super::authority::Facts;
-use crate::rows::{key_entities, ApprovalRow, RowKey, RowRead, SystemCluster, NO_ITEM};
+use crate::rows::{key_entities, ApprovalRow, RowKey, RowRead, SystemCluster};
 use crate::Error;
 
 /// The table approval keys name their target branch in.
 const APPROVAL_TARGETS: TableId = SystemTable::ApprovalTargets.table();
 
-/// The key of `approver`'s approval of merging `source` into `target`.
-pub fn approval_key(
-    target: BranchId,
-    source: BranchId,
-    approver: EntityId,
-) -> Result<RowKey, Error> {
-    let source = u32::try_from(source.get())
-        .map_err(|_| Error::Schema("a merge source past branch 2^32 records no approval"))?;
-    let base = RowKey::system(
-        SystemCluster::Approvals,
-        EntityId::new(APPROVAL_TARGETS, target.get(), 0),
-        SchemaAspectId::new(source),
-    );
-    Ok(base.with_item(approver))
-}
-
-/// Every principal with a recorded approval of merging `source` into
-/// `target`: those approving exactly the plan `digest`, then those
-/// approving another plan of it, each in id order.
-pub fn approvals_of<R: RowRead + ?Sized>(
-    home: &R,
-    (target, source): (BranchId, BranchId),
-    digest: MergePlanDigest,
-) -> Result<(Vec<EntityId>, Vec<EntityId>), Error> {
-    approvals_at(
-        home,
-        approval_key(target, source, NO_ITEM)?,
-        digest.to_bytes(),
-    )
-}
-
-/// Merge targets have generation zero. Action subjects have generation
-/// one, with a bucket over the branch, action and entity. Only the full
-/// plan digest stored in each row can match.
-pub(crate) fn action_approval_key(branch: BranchId, name: &str, subject: EntityId) -> RowKey {
-    let (bucket, _) = key_entities(derive(
-        Domain::ActionPlan,
-        &[
-            b"approval",
-            &branch.get().to_le_bytes(),
-            name.as_bytes(),
-            &subject.to_le_bytes(),
-        ],
-    ));
+/// One vote per principal and stable subject. Revision, intent, home and
+/// choices are checked by full digest, never by bucket equality.
+pub fn approval_key(subject: worth_authz::ApprovalSubject, action: &str) -> RowKey {
+    use worth_authz::ApprovalSubject;
+    let branch = subject.target().get().to_le_bytes();
+    let digest = match subject {
+        ApprovalSubject::Entity { entity, .. } => derive(
+            Domain::ActionPlan,
+            &[b"entity", &branch, action.as_bytes(), &entity.to_le_bytes()],
+        ),
+        ApprovalSubject::BranchSource { source, .. } => derive(
+            Domain::ActionPlan,
+            &[b"branch", &branch, &source.get().to_le_bytes()],
+        ),
+    };
+    let (bucket, _) = key_entities(digest);
     RowKey::system(
         SystemCluster::Approvals,
-        EntityId::new(APPROVAL_TARGETS, bucket.slot(), 1),
+        EntityId::new(APPROVAL_TARGETS, bucket.slot(), 0),
         SchemaAspectId::new(bucket.generation()),
     )
 }
@@ -102,9 +74,14 @@ impl<H: RowRead + ?Sized, B: RowRead + ?Sized> Facts<'_, H, B> {
     /// source) approves exactly the plan `digest`, in id order.
     pub fn approvers(
         &self,
-        merge: (BranchId, BranchId),
-        digest: MergePlanDigest,
+        subject: worth_authz::ApprovalSubject,
+        digest: ApprovalDigest,
     ) -> Result<Vec<EntityId>, Error> {
-        Ok(approvals_of(self.home_rows(), merge, digest)?.0)
+        Ok(approvals_at(
+            self.home_rows(),
+            approval_key(subject, ""),
+            digest.to_bytes(),
+        )?
+        .0)
     }
 }

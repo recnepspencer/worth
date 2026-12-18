@@ -10,7 +10,7 @@ use worth_authz::{
 };
 use worth_home::{Home, MergeOptions, ReplayActor, ReplayAs};
 use worth_id::{BranchId, EntityId, TableId};
-use worth_relational::{BranchPolicyDecl, Error, Resolutions, Sharing, MAIN};
+use worth_relational::{BranchPolicyDecl, Error, Sharing, MAIN};
 use worth_value::Value;
 
 use super::fixture::{principal, SCOPE};
@@ -63,9 +63,8 @@ fn enter(home: &Home, who: u64, branch: BranchId) -> EntityId {
 }
 
 fn approve(home: &Home, source: BranchId, who: u64) -> Result<(), Error> {
-    let approval = (&Resolutions::new(), plan(home, MAIN, source));
-    home.record_approval((MAIN, source), principal(who), approval)
-        .map(drop)
+    let approval = plan(home, MAIN, source);
+    home.record_approval(principal(who), &approval).map(drop)
 }
 
 fn merge(home: &Home, source: BranchId) -> Result<(), Error> {
@@ -187,6 +186,8 @@ fn a_named_approver_reads_what_the_merge_carries_at_both_branches_and_is_recorde
     deny_read(&home, CAROL, FEATURE);
     refused(merge_by(CAROL));
     enter(&home, DAVE, FEATURE);
+    assert!(merge_by(DAVE).is_err());
+    approve(&home, FEATURE, DAVE).unwrap();
     merge_by(DAVE).unwrap();
     assert_eq!(newest(&home, MAIN).approvers, shown(&[DAVE]));
 }

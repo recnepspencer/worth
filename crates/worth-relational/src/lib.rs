@@ -20,7 +20,7 @@
 
 #![forbid(unsafe_code)]
 
-mod action_plan;
+mod approval;
 mod authors;
 mod commit;
 mod constraints;
@@ -41,11 +41,8 @@ mod tags;
 mod view;
 mod walks;
 
-pub use action_plan::{
-    disclosed_discards, ActionPlan, ActionReadiness, ApprovalOutcome, GateReadiness,
-    ReadinessReason,
-};
-pub use authors::authors_of;
+pub use approval::{ActionPlan, ApprovalOutcome, ApprovalProgress, GateReadiness};
+pub use authors::{authors_of, ReadinessReason};
 pub use commit::{
     CommitStage, DelegatedChange, FieldReader, FieldWrites, FreshAuthSpend, ObservationRevision,
     ProtectedBranch, StagedBlobId, Tx, MAIN,
@@ -107,8 +104,8 @@ pub use commit::{
     RootDelta, SnapshotPin, SnapshotPins, Staged, Step, Validity,
 };
 pub use constraints::{
-    approval_key, approvals_of, check_shape, class_grant, decode_approval_groups, each_grant,
-    fork_plane, gate_scope, grant_at, grant_cell, preview_sees, principal_key, program_nonce_key,
+    approval_key, check_shape, class_grant, decode_approval_groups, each_grant, fork_plane,
+    gate_scope, grant_at, grant_cell, nonce_key, preview_sees, principal_key, program_nonce_key,
     protection_key, reconcile_by_law, require_gates, stands, AuthorityLanes, Facts, FloorCheck,
     Genesis, Lane, MembershipClosure, Moved, Observation, Observes, Reach,
 };

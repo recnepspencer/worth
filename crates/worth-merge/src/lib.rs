@@ -53,4 +53,4 @@ pub use history::{
     FRONTIER_ENTRY_BYTES,
 };
 #[cfg(not(verus_keep_ghost))]
-pub use plan::{MergePlan, MergePlanDigest};
+pub use plan::{ApprovalDigest, MergePlan};

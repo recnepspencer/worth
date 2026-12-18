@@ -92,7 +92,7 @@ fn a_price_beyond_tolerance_lands_only_after_step_up_and_a_distinct_approval() -
     assert!(w.desk.land(&lead, intake, None).is_err());
     // The buyer approves the merge but never stood behind the price: the
     // gate on MAIN refuses it.
-    let approval = w.desk.approve(&buyer, intake, &review)?;
+    let approval = w.desk.approve(&buyer, &review)?;
     let refused = w.desk.land(&lead, intake, Some(&approval));
     assert!(refused_by_gate(refused), "the unapproved price is gated");
     assert!(
@@ -113,7 +113,7 @@ fn a_price_beyond_tolerance_lands_only_after_step_up_and_a_distinct_approval() -
     assert_eq!(bolt(&w)?, (BOLT_PRICE, QUOTED));
     // MAIN moved, so the buyer reviews and approves again.
     let review = w.desk.review(&buyer, intake)?;
-    let approval = w.desk.approve(&buyer, intake, &review)?;
+    let approval = w.desk.approve(&buyer, &review)?;
     w.desk.land(&lead, intake, Some(&approval))?;
     assert_eq!(bolt(&w)?, (QUOTED, QUOTED));
     assert_eq!(w.order(ORDER)?.total_cents, 100 * QUOTED + 100 * 40);

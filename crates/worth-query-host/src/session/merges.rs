@@ -10,14 +10,14 @@
 //! is attempted, failing closed.
 
 use worth_authz::{Ability, BranchOperation, GrantTarget};
-use worth_home::{Divergence, MergeOptions, MergeReadiness, Receipt, ReplayActor, ReplayAs};
+use worth_home::{ApprovalReadiness, Divergence, MergeOptions, Receipt, ReplayActor, ReplayAs};
 use worth_id::{BranchId, CommitId, EntityId};
-use worth_merge::MergePlanDigest;
+use worth_merge::ApprovalDigest;
 use worth_relational::{Reader, Resolutions};
 
-use super::approval::MergeApproval;
+use super::approval::Approval;
 use super::branches::SessionBranches;
-use super::review::{review, MergeReview};
+use super::review::MergeReview;
 use crate::diagnostics::TransactionKind;
 use crate::home::Core;
 use crate::lifecycle::FrontDoorOp;
@@ -47,7 +47,7 @@ impl<P> SessionBranches<'_, P> {
         source: BranchId,
         resolutions: &Resolutions,
         lander: EntityId,
-    ) -> Result<MergeReadiness, Error> {
+    ) -> Result<ApprovalReadiness, Error> {
         Ok(self.review_for(source, resolutions, lander)?.readiness)
     }
 
@@ -74,21 +74,25 @@ impl<P> SessionBranches<'_, P> {
         resolutions: &Resolutions,
         lander: EntityId,
     ) -> Result<MergeReview, Error> {
-        let target = self.review_target(source)?;
-        self.core().admit(FrontDoorOp::PreviewMerge)?;
-        let reader = (self.session.reader(), lander);
-        review(self.core(), reader, (target, source), resolutions)
+        self.ref_transaction()?
+            .review_for(source, resolutions, lander)
     }
 
     fn review_target(&self, source: BranchId) -> Result<BranchId, Error> {
         let target = self.session.branch()?;
+        self.require_review(target, source)?;
+        Ok(target)
+    }
+
+    pub(super) fn require_review(&self, target: BranchId, source: BranchId) -> Result<(), Error> {
         self.require(target, Ability::Enter)?;
         if let Err(refused) = self.require(target, Ability::Merge) {
             self.require(target, Ability::Approve)
                 .map_err(|_| refused)?;
         }
         self.require(source, Ability::Enter)?;
-        Ok(target)
+        self.core().admit(FrontDoorOp::PreviewMerge)?;
+        Ok(())
     }
 
     /// Replace your draft with all choices so far. Pass the digest from
@@ -97,7 +101,7 @@ impl<P> SessionBranches<'_, P> {
         &self,
         source: BranchId,
         choices: &Resolutions,
-        expected: MergePlanDigest,
+        expected: ApprovalDigest,
     ) -> Result<(), Error> {
         let target = self.review_target(source)?;
         self.core().rel.save_merge_review_choices(
@@ -113,7 +117,7 @@ impl<P> SessionBranches<'_, P> {
     pub fn resume_merge_review(
         &self,
         source: BranchId,
-    ) -> Result<Option<(Resolutions, MergePlanDigest)>, Error> {
+    ) -> Result<Option<(Resolutions, ApprovalDigest)>, Error> {
         let target = self.review_target(source)?;
         self.core().admit(FrontDoorOp::PreviewMerge)?;
         Ok(self
@@ -140,8 +144,8 @@ impl<P> SessionBranches<'_, P> {
         &self,
         source: BranchId,
         resolutions: &Resolutions,
-        expected: Option<MergePlanDigest>,
-        approval: Option<&MergeApproval>,
+        expected: Option<ApprovalDigest>,
+        approval: Option<&Approval>,
     ) -> Result<Receipt, Error> {
         self.ref_transaction()?
             .merge(source, resolutions, expected, approval)
@@ -267,13 +271,13 @@ pub(super) fn land(
     core: &Core,
     actor: Reader,
     (target, source): (BranchId, BranchId),
+    (intent, proof): (crate::BranchIntent, Option<&crate::FreshAuthProof>),
     (resolutions, expected, approval): Plan<'_>,
 ) -> Result<Receipt, Error> {
     let approver = match approval {
         None => None,
         Some(approval)
-            if approval.target == target
-                && approval.source == source
+            if matches!(approval.subject, crate::ApprovalSubject::BranchSource {target:t,source:s,..} if t==target && s==source)
                 && expected == Some(approval.digest) =>
         {
             Some(approval.approver)
@@ -281,6 +285,8 @@ pub(super) fn land(
         Some(_) => return Err(worth_relational::Error::MergePlanChanged.into()),
     };
     let options = MergeOptions {
+        intent,
+        proof,
         resolutions: resolutions.clone(),
         expected,
         actor: Some(actor.principal()),
@@ -305,6 +311,6 @@ pub(super) fn land(
 /// the approval it presents.
 type Plan<'a> = (
     &'a Resolutions,
-    Option<MergePlanDigest>,
-    Option<&'a MergeApproval>,
+    Option<ApprovalDigest>,
+    Option<&'a Approval>,
 );

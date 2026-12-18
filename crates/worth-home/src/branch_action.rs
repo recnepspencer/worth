@@ -1,0 +1,130 @@
+//! A declared action can be reviewed against a source contribution while
+//! remaining a direct write. Its transaction cannot rebase or switch sources.
+use super::merge_inputs::merge_inputs;
+use super::merge_policy::MergeEvidence;
+use super::merge_touches::Writes;
+use super::proposal::Publication;
+use crate::{ApprovalProposal, ApprovalReadiness, BranchIntent, Error, Home, MergeOptions};
+use worth_authz::{Ability, ApprovalSubject, Audience, FreshAuthProof};
+use worth_id::BranchId;
+use worth_relational::{admit, authors_of, ActionPlan, PreviewMergeOp, Reader, Tx};
+
+impl Home {
+    pub fn review_branch_action(
+        &self,
+        pair: (BranchId, BranchId),
+        reader: Reader,
+        action: ActionPlan,
+        terms: &BranchIntent,
+    ) -> Result<(ApprovalProposal, ApprovalReadiness), Error> {
+        let mut publication = Publication::new(terms, &[], true);
+        publication.action = Some(action);
+        let (landing, readiness) = self.review_merge(
+            pair,
+            &Default::default(),
+            (reader, reader.principal()),
+            &publication,
+        )?;
+        if !landing.preview.conflicts.is_empty() {
+            return Err(Error::MergePlanChanged);
+        }
+        Ok((landing.preview.proposal, readiness))
+    }
+
+    pub fn spend_approval(
+        &self,
+        tx: &mut Tx,
+        plan: &ApprovalProposal,
+        proof: Option<&FreshAuthProof>,
+        declared: Option<worth_authz::FreshAuthAdmission>,
+    ) -> Result<(), Error> {
+        if plan.subject().target() != tx.branch() {
+            return Err(Error::StalePlan);
+        }
+        let who = tx.actor().ok_or(Error::Schema("missing action actor"))?;
+        if let Some(admission) = declared {
+            tx.spend_fresh_auth(who, plan.intent(), admission)?;
+        }
+        let ApprovalSubject::BranchSource { target, source, .. } = plan.subject() else {
+            let super::proposal::Operation::Action(action) = &plan.operation else {
+                return Err(Error::StalePlan);
+            };
+            return tx.spend_action_approval(action, plan.digest().to_bytes());
+        };
+        let publication = plan.publication()?;
+        if publication.action.is_none() {
+            return Err(Error::StalePlan);
+        }
+        let now = self.now()?;
+        tx.require_branch_ability((who, now), source, Ability::Enter)?;
+        let root = tx.opening_root().clone();
+        let (into, from, (_, bases)) = self.plan(&root, target, source)?;
+        let inputs = merge_inputs(&root, (into, from), &bases)?;
+        let head = &root.head(target)?.snapshot.rows;
+        let keys = &inputs.source_keys;
+        let current = publication.proposal(
+            root.home,
+            (target, source),
+            (into, from),
+            &Default::default(),
+            Some((&bases, head, keys)),
+        )?;
+        if current.digest() != plan.digest() {
+            return Err(Error::MergePlanChanged);
+        }
+        let evidence = MergeEvidence {
+            writes: Writes::merging(self.schema(), keys, [head, &inputs.source])?,
+            authors: authors_of(&root, plan.subject(), &bases)?.0,
+            proposal: current,
+            resolving: Vec::new(),
+        };
+        let options = MergeOptions {
+            intent: publication.terms.clone(),
+            actor: Some(who),
+            proof,
+            ..Default::default()
+        };
+        let pair = (root.reference(target)?, root.reference(source)?);
+        let admitted = tx.with_facts(|facts| {
+            self.admit_merge(
+                pair,
+                (head, &inputs.source),
+                keys,
+                (&options, &evidence),
+                facts,
+            )
+        })??;
+        let pass = admit::<PreviewMergeOp>(&self.shared.admission)?;
+        let review = self.reviewed(
+            &pass,
+            &root,
+            (target, source),
+            (&Default::default(), publication),
+            None,
+        )?;
+        if !review.landing.preview.conflicts.is_empty() {
+            return Err(Error::MergePlanChanged);
+        }
+        for principal in &admitted.approvers {
+            for branch in [source, target] {
+                tx.fence_group_access(Audience::new(*principal, branch, now))?;
+            }
+        }
+        if let Some(admission) = admitted.step {
+            // Both policies inspect the same proof. Retire a shared
+            // nonce once while fencing the earlier of the two deadlines.
+            if admission.spends().is_some()
+                && admission.spends() == declared.and_then(|a| a.spends())
+            {
+                tx.retain_boundary(
+                    admission
+                        .deadline(who, plan.intent())
+                        .map_err(worth_authz::Error::from)?,
+                );
+            } else {
+                tx.spend_fresh_auth(who, plan.intent(), admission)?;
+            }
+        }
+        tx.record_branch_action(source, plan.digest().to_bytes(), admitted.approvers)
+    }
+}

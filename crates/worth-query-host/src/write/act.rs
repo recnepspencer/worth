@@ -32,20 +32,27 @@ pub(crate) fn act<P, A: WorthAction, R, E: From<Error>>(
     core: &Arc<Core>,
     (branch, actor): (BranchId, Reader),
     (subject, proof): (EntityId, Option<&FreshAuthProof>),
-    approved: Option<(ActionPlan, [u8; 32])>,
+    approved: Option<(&worth_home::ApprovalProposal, ActionPlan)>,
     run: Run,
     write: impl FnMut(&mut Draft<'_, P, A>) -> Result<R, E>,
 ) -> Result<Acted<R>, E> {
-    let intent = action_intent::<A>(subject);
+    let intent = approved.map_or_else(|| action_intent::<A>(subject), |(plan, _)| plan.intent());
     let declared = (A::ACTION, subject, intent);
-    let action = ActionRun::admit(core, (branch, actor), declared, proof, approved, run)?;
+    let action = ActionRun::admit(
+        core,
+        (branch, actor),
+        declared,
+        proof,
+        approved.map(|(plan, _)| plan),
+        run,
+    )?;
     match run {
         Run::Fresh => fresh(core, (branch, actor), &action, write),
         Run::Keyed { key, request } => {
             // A caller cannot substitute a less privileged action or subject
             // to replay a receipt. Approved plans already bind both.
             let request = match approved {
-                Some((plan, digest)) => plan.keyed_request(request, digest),
+                Some((proposal, plan)) => plan.keyed_request(request, proposal.digest().to_bytes()),
                 None => derive(Domain::KeyedReceipt, &[intent.as_bytes(), &request]),
             };
             keyed::run(core, (branch, actor), (key, request), &action, write)
@@ -65,7 +72,7 @@ fn fresh<P, A, R, E: From<Error>>(
         // Everything the attempt answers, a refusal included, rests on
         // what its writes disclosed through `view`.
         let attempt = || -> Result<Ended<R>, E> {
-            action.seal(&mut tx)?;
+            action.seal(core, &mut tx)?;
             let decl = Some(action.decl());
             let (answer, log) = super::write_in(core, (&mut tx, &view), decl, &mut write)?;
             action.fence(&mut tx, actor.principal())?;

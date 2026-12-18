@@ -47,7 +47,12 @@ fn shop(builder: SchemaBuilder, touch: ApprovalTouch) -> Home {
     for actor in [ACTOR, BOB] {
         admit(&home, principal(actor), CATALOG, EDIT);
     }
-    grant(&home, ACTOR, &[Ability::Merge], GrantTarget::Branch(MAIN));
+    grant(
+        &home,
+        ACTOR,
+        &[Ability::Merge, Ability::Read, Ability::ReadSensitive],
+        GrantTarget::Branch(MAIN),
+    );
     grant(&home, BOB, &[Ability::Approve], GrantTarget::Branch(MAIN));
     admit(&home, principal(CAROL), SCOPE, EDIT);
     admit(
@@ -85,7 +90,8 @@ fn delete_part(home: &Home, part: EntityId) -> BranchId {
 
 fn approval_count(home: &Home, source: BranchId) -> usize {
     let actor = principal(ACTOR);
-    home.review_merge((MAIN, source), &Resolutions::new(), (actor.into(), actor))
+    home.ref_transaction(MAIN, actor.into())
+        .review_merge(source, &Resolutions::new(), actor, &Default::default())
         .unwrap()
         .1
         .approvals
@@ -123,17 +129,16 @@ fn concurrent(delete: bool, approve: bool) {
                 "{refused:?}"
             );
             let digest = plan(&home, MAIN, source);
-            home.record_approval(
-                (MAIN, source),
-                principal(BOB),
-                (&Resolutions::new(), digest),
-            )
-            .unwrap();
+            home.record_approval(principal(BOB), &digest).unwrap();
             let actor = principal(ACTOR);
             let (_, readiness) = home
-                .review_merge((MAIN, source), &Resolutions::new(), (actor.into(), actor))
+                .ref_transaction(MAIN, actor.into())
+                .review_merge(source, &Resolutions::new(), actor, &Default::default())
                 .unwrap();
-            assert!(readiness.approvals[0].1.met);
+            assert_eq!(
+                readiness.approvals[0].1.verdict,
+                worth_relational::GateReadiness::Pass
+            );
         }
         home.merge_branch(MAIN, source, &as_actor(), None).unwrap();
         let mut landed = home.begin(MAIN, None).unwrap();

@@ -134,7 +134,7 @@ fn scim_rejudges_a_pending_team_vote_and_never_lifts_a_local_suspension() -> Tes
             .executed()?;
     }
     let none = Resolutions::new();
-    let digest = lander.branches().preview_merge(source, &none)?.digest();
+    let plan = lander.branches().preview_merge(source, &none)?;
     let progress = || -> Test<_> {
         Ok(lander
             .branches()
@@ -154,14 +154,14 @@ fn scim_rejudges_a_pending_team_vote_and_never_lifts_a_local_suspension() -> Tes
             .ok_or("a discard")?
             .1)
     };
-    reviewer.branches().approve(MAIN, source, digest)?;
-    assert!(!progress()?.met);
+    reviewer.branches().approve(plan.proposal())?;
+    assert!(!progress()?.met());
     g.add_approval_group(MAIN, quality, one)?;
     g.add_approval_group(MAIN, structural, one)?;
     assert!(app.govern_read(|tx| tx.approval_groups(source))?.is_empty());
-    assert!(!progress()?.met);
-    other.branches().approve(MAIN, source, digest)?;
-    assert!(progress()?.met);
+    assert!(!progress()?.met());
+    other.branches().approve(plan.proposal())?;
+    assert!(progress()?.met());
     g.remove_member(other.principal(), quality)?;
     assert_eq!(discard()?, ApprovalDiscard::LacksAbility);
     g.add_member(other.principal(), quality)?;
@@ -173,12 +173,12 @@ fn scim_rejudges_a_pending_team_vote_and_never_lifts_a_local_suspension() -> Tes
         .merge_branch(source, &none, None, None)
         .is_err());
     active(true)?;
-    assert!(progress()?.met);
+    assert!(progress()?.met());
     idp.link_federated_author(&app, local.principal(), &alice)?;
     assert_eq!(discard()?, ApprovalDiscard::AuthorCannotApprove);
-    assert!(!progress()?.met);
+    assert!(!progress()?.met());
     g.remove_approval_group(MAIN, structural)?;
-    assert!(progress()?.met);
+    assert!(progress()?.met());
     active(false)?;
     g.deactivate_principal(who)?;
     active(true)?;

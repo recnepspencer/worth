@@ -1,6 +1,6 @@
 //! A merge plan's digest names what it decides, not how it was assembled.
 use worth_id::CommitId;
-use worth_merge::{Error, MergePlan, MergePlanDigest};
+use worth_merge::{ApprovalDigest, Error, MergePlan};
 
 fn commit(byte: u8) -> CommitId {
     CommitId::from_bytes([byte; 32])
@@ -73,11 +73,11 @@ fn a_digest_round_trips_through_its_bytes_and_its_text() {
     let mut plan = MergePlan::new(commit(1), commit(2), &[commit(3)]);
     plan.resolve(b"stock", b"65").unwrap();
     let digest = plan.digest();
-    assert_eq!(MergePlanDigest::from_bytes(digest.to_bytes()), digest);
+    assert_eq!(ApprovalDigest::from_bytes(digest.to_bytes()), digest);
     assert_eq!(digest.as_bytes(), &digest.to_bytes());
     let text = digest.to_string();
-    assert_eq!(text.parse::<MergePlanDigest>(), Ok(digest));
-    assert_eq!(text.to_uppercase().parse::<MergePlanDigest>(), Ok(digest));
+    assert_eq!(text.parse::<ApprovalDigest>(), Ok(digest));
+    assert_eq!(text.to_uppercase().parse::<ApprovalDigest>(), Ok(digest));
     for malformed in [
         &text[1..],
         "",
@@ -85,9 +85,27 @@ fn a_digest_round_trips_through_its_bytes_and_its_text() {
         &text.replacen(|_: char| true, "g", 1),
     ] {
         assert_eq!(
-            malformed.parse::<MergePlanDigest>(),
+            malformed.parse::<ApprovalDigest>(),
             Err(Error::MalformedPlanDigest),
             "{malformed:?}"
+        );
+    }
+}
+
+#[test]
+fn approval_digest_accepts_only_full_bytes_or_hexadecimal_text() {
+    use worth_merge::{ApprovalDigest, Error};
+    let digest = ApprovalDigest::from_bytes([0xab; 32]);
+    assert_eq!(digest.to_string(), "ab".repeat(32));
+    assert_eq!("AB".repeat(32).parse(), Ok(digest));
+    assert_eq!(
+        ApprovalDigest::try_from(&[1u8; 31][..]),
+        Err(Error::MalformedPlanDigest)
+    );
+    for invalid in ["ab".repeat(31), "ab".repeat(33), "0x".repeat(32)] {
+        assert_eq!(
+            invalid.parse::<ApprovalDigest>(),
+            Err(Error::MalformedPlanDigest)
         );
     }
 }

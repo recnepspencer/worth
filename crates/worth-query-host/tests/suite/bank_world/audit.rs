@@ -69,10 +69,7 @@ fn audit_bank_window_preserves_every_durable_move() {
             |w| w.add(owner, Account::BALANCE, 10),
             |w| w.add(owner, Account::BALANCE, 20),
         );
-        let approval = clerk
-            .branches()
-            .approve(MAIN, fork, review.digest())
-            .unwrap();
+        let approval = clerk.branches().approve(review.proposal()).unwrap();
         teller
             .branches()
             .merge_branch(

@@ -1,7 +1,7 @@
 //! One action input bound to the committed subject. Approval reads, grant
 //! reads, subject reads and the single-use nonce join the same writer fence.
 
-use std::collections::BTreeSet;
+use worth_authz::{ApprovalSubject, QuorumProgress};
 
 use worth_authz::{
     ActionApprovalRequest, ApprovalDiscard, Audience, AuthorSet, BranchAuthorization,
@@ -10,56 +10,52 @@ use worth_authz::{
 use worth_id::{derive, BranchId, Derivation, Domain, EntityId, HomeId};
 use worth_value::encode_column;
 
-use crate::authors::CommitAuthors;
+use crate::authors::authors_of;
 
 use crate::commit::{ActionQuorum, DbRoot, Tx};
-use crate::constraints::{action_approval_key, action_nonce_key, approvals_at, Facts};
+use crate::constraints::{action_nonce_key, approval_key, approvals_at, Facts};
 
-use crate::rows::{
-    phase_stamp, presence_key, ApprovalRow, RowKey, RowSpace, Scope, AUTHORED, PRESENCE,
-};
+use crate::rows::{ApprovalRow, RowKey, RowSpace, Scope, PRESENCE};
 use crate::schema::{ActionSubject, ApprovalDecl};
 use crate::view::ReadView;
 use crate::Error;
 
-/// Includes both parents, replay origins and replayed merge ranges.
-const MAX_AUTHOR_WALK_COMMITS: usize = 1024;
-
 /// A declared action's identity, canonical input and approval rule.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub struct ActionPlan {
     name: &'static str,
     subject: EntityId,
     input: [u8; 32],
     rule: ApprovalDecl,
+    fresh: bool,
 }
 
 /// This principal's vote at the root where it was recorded. A later
 /// change of rights or authorship can change the tally.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ApprovalOutcome {
+    /// Eligibility for a branch vote depends on each rule and the eventual lander.
+    Recorded,
     Counted,
     AlreadyCounted,
     Discarded(ApprovalDiscard),
 }
 
-/// Why a reader cannot establish readiness from the available evidence.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum ReadinessReason {
-    SubjectUnavailable,
-    AccountIdentitiesHidden,
-    HistoryBoundExceeded,
-    AuthorsUnknown,
-}
-
+use crate::authors::ReadinessReason;
 /// The quorum as the requesting audience can observe it.
 // v2-guard: plain-data
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub struct ActionReadiness {
+pub struct ApprovalProgress {
     pub verdict: GateReadiness,
     pub reason: Option<ReadinessReason>,
     pub approvers: Vec<DisclosedField>,
     pub discarded: Vec<(DisclosedField, ApprovalDiscard)>,
+}
+
+impl ApprovalProgress {
+    pub fn met(&self) -> bool {
+        self.verdict == GateReadiness::Pass
+    }
 }
 
 impl ActionPlan {
@@ -85,7 +81,25 @@ impl ActionPlan {
             subject,
             input,
             rule,
+            fresh: false,
         }
+    }
+
+    #[must_use]
+    pub fn requiring_fresh_auth(mut self, required: bool) -> Self {
+        self.fresh = required;
+        self
+    }
+
+    pub fn requires_fresh_auth(&self) -> bool {
+        self.fresh
+    }
+
+    pub fn rule(&self) -> ApprovalDecl {
+        self.rule
+    }
+    pub fn input_digest(&self) -> [u8; 32] {
+        self.input
     }
 
     /// Bind a keyed receipt to both the submitted payload and the expected
@@ -98,7 +112,7 @@ impl ActionPlan {
     }
 
     fn key(&self, branch: BranchId) -> RowKey {
-        action_approval_key(branch, self.name, self.subject)
+        approval_key(self.subject(branch), self.name)
     }
 
     fn digest(
@@ -146,60 +160,22 @@ impl ActionPlan {
         Ok(subject.row())
     }
 
-    /// Exhaustion and missing evidence both close author separation.
-    /// Only the disclosed readiness view distinguishes their causes.
+    pub fn subject(&self, branch: BranchId) -> ApprovalSubject {
+        ApprovalSubject::Entity {
+            branch,
+            entity: self.subject,
+        }
+    }
+
     fn authors(
         &self,
         root: &DbRoot,
         branch: BranchId,
     ) -> Result<(AuthorSet, Option<ReadinessReason>), Error> {
-        match self.walk_authors(root, branch) {
-            Err(Error::Merge(worth_merge::Error::WalkBudgetExhausted)) => Ok((
-                AuthorSet::Unknown,
-                Some(ReadinessReason::HistoryBoundExceeded),
-            )),
-            Ok(AuthorSet::Unknown) => {
-                Ok((AuthorSet::Unknown, Some(ReadinessReason::AuthorsUnknown)))
-            }
-            result => Ok((result?, None)),
-        }
-    }
-
-    fn walk_authors(&self, root: &DbRoot, branch: BranchId) -> Result<AuthorSet, Error> {
         if !self.rule.quorum().separates_authors() {
-            return Ok(AuthorSet::known([]));
+            return Ok((AuthorSet::known([]), None));
         }
-        // Follow both parents only through the lifetime of this entity.
-        // An unrelated commit never supplies an author.
-        let mut pending = vec![root.reference(branch)?.head];
-        let mut seen = BTreeSet::new();
-        let mut authors = CommitAuthors::default();
-        while let Some(id) = pending.pop() {
-            if !seen.insert(id) {
-                continue;
-            }
-            if seen.len() > MAX_AUTHOR_WALK_COMMITS {
-                return Err(worth_merge::Error::WalkBudgetExhausted.into());
-            }
-            let node = root.commit(id)?;
-            let rows = &node.snapshot.rows;
-            let Some(placement) = rows.placement(self.subject)? else {
-                continue;
-            };
-            let Some(bundle) = rows.bundle(&presence_key(placement, self.subject))? else {
-                return Ok(AuthorSet::Unknown);
-            };
-            // Each commit clock exceeds both parents. The bundle stamp
-            // covers removed aspects too, without loading the write log.
-            if bundle.newest() >= phase_stamp(node.clock, AUTHORED) && !authors.record(&node) {
-                return Ok(AuthorSet::Unknown);
-            }
-            pending.extend(&node.parents);
-        }
-        authors.finish(
-            root,
-            Some((self.subject, MAX_AUTHOR_WALK_COMMITS - seen.len())),
-        )
+        authors_of(root, self.subject(branch), &[])
     }
 }
 
@@ -214,13 +190,13 @@ impl ReadView {
 
     /// Suppress other principals before counting whenever the branch
     /// withholds account identities. Even an empty tally is then unknown.
-    pub fn action_readiness_for(
+    pub fn entity_progress(
         &self,
         plan: &ActionPlan,
         expected: [u8; 32],
-    ) -> Result<ActionReadiness, Error> {
+    ) -> Result<ApprovalProgress, Error> {
         let Some(subject) = self.action_subject(plan.subject)? else {
-            return Ok(ActionReadiness {
+            return Ok(ApprovalProgress {
                 verdict: GateReadiness::Unknown,
                 reason: Some(ReadinessReason::SubjectUnavailable),
                 approvers: Vec::new(),
@@ -228,34 +204,60 @@ impl ReadView {
             });
         };
         let row = plan.verify(self.root.home, self.branch, self.rows(), subject, expected)?;
+        let (authors, history) = plan.authors(&self.root, self.branch)?;
+        let rules = [(plan.rule.id(), plan.rule.quorum())];
+        self.approval_progress(plan.key(self.branch), expected, history, true, |current| {
+            let request = ActionApprovalRequest::new(self.audience, row, current, &authors, &rules);
+            let facts = Facts::new(&self.root.home_rows, self.rows());
+            let auth = BranchAuthorization::all_from(self.schema.policy().clone());
+            let progress = auth.quorum_progress(&facts, &request);
+            facts.settle()?;
+            Ok(progress?)
+        })
+    }
+
+    /// Tally only observable candidates. A hidden account cannot change
+    /// the verdict, the number of signers, or a discard reason.
+    pub fn approval_progress(
+        &self,
+        key: RowKey,
+        expected: [u8; 32],
+        history: Option<ReadinessReason>,
+        single_use: bool,
+        tally: impl FnOnce(&[EntityId]) -> Result<QuorumProgress, Error>,
+    ) -> Result<ApprovalProgress, Error> {
         let reader = self.audience.principal();
         let visible = self
             .disclosed_principals(&[reader])?
             .first()
             .is_some_and(|field| field.value().is_some());
-        let (mut current, mut stale) =
-            approvals_at(&self.root.home_rows, plan.key(self.branch), expected)?;
+        let (mut current, mut stale) = approvals_at(&self.root.home_rows, key, expected)?;
         if !visible {
             current.retain(|id| *id == reader);
             stale.retain(|id| *id == reader);
         }
-        let (authors, history) = plan.authors(&self.root, self.branch)?;
-        let rules = [(plan.rule.id(), plan.rule.quorum())];
-        let request = ActionApprovalRequest::new(self.audience, row, &current, &authors, &rules);
-        let facts = Facts::new(&self.root.home_rows, self.rows());
-        let auth = BranchAuthorization::all_from(self.schema.policy().clone());
-        let progress = auth.quorum_progress(&facts, &request);
-        facts.settle()?;
-        let progress = progress?;
-        let verdict = if !visible {
-            GateReadiness::Unknown
-        } else if progress.met
+        let spent = single_use
             && self
                 .root
                 .home_rows
                 .get(&action_nonce_key(expected))?
-                .is_none()
-        {
+                .is_some();
+        let progress = tally(&current)?;
+        self.disclose_progress(progress, stale, visible, spent, history)
+    }
+
+    fn disclose_progress(
+        &self,
+        progress: QuorumProgress,
+        stale: Vec<EntityId>,
+        visible: bool,
+        spent: bool,
+        history: Option<ReadinessReason>,
+    ) -> Result<ApprovalProgress, Error> {
+        let reader = self.audience.principal();
+        let verdict = if !visible {
+            GateReadiness::Unknown
+        } else if progress.met && !spent {
             GateReadiness::Pass
         } else {
             GateReadiness::Fail
@@ -271,7 +273,7 @@ impl ReadView {
         } else {
             None
         };
-        Ok(ActionReadiness {
+        Ok(ApprovalProgress {
             verdict,
             reason,
             approvers: self.disclosed_principals(&progress.counted)?,
@@ -320,7 +322,7 @@ pub enum GateReadiness {
 /// it may see, and its own. Why an approver it may not see was discarded
 /// (an older plan, a deactivation, a missing right, an authorship) would
 /// tell it about that approver, so such an approval is left out whole.
-pub fn disclosed_discards(
+fn disclosed_discards(
     view: &ReadView,
     reader: EntityId,
     discards: &[(EntityId, ApprovalDiscard)],

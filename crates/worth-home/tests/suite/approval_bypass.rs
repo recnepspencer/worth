@@ -6,9 +6,7 @@
 use worth_authz::{Ability, BranchProtection, Error as AuthzError, GrantTarget};
 use worth_home::{ForkNote, ForkPlan, ForkProtection, Home, Receipt, ReplayActor, ReplayAs};
 use worth_id::{BranchId, CommitId, EntityId};
-use worth_relational::{
-    BranchPolicyDecl, DurabilityPolicy, Error, Resolutions, Schema, Sharing, MAIN,
-};
+use worth_relational::{BranchPolicyDecl, DurabilityPolicy, Error, Schema, Sharing, MAIN};
 use worth_store::RamDisk;
 
 use super::fixture::{clock, open, principal, SCOPE};
@@ -142,9 +140,8 @@ fn reapplying_an_undone_merge_cannot_skip_the_approvals() {
         // A quorum counts approvers apart from the authors it knows.
         write(home, (source, ACTOR), "merged").unwrap();
         written(home, MAIN, "diverged");
-        let approval = (&Resolutions::new(), plan(home, MAIN, source));
-        home.record_approval((MAIN, source), principal(BOB), approval)
-            .unwrap();
+        let approval = plan(home, MAIN, source);
+        home.record_approval(principal(BOB), &approval).unwrap();
         let merged = home.merge_branch(MAIN, source, &as_principal(ALICE), None);
         let merge = merged.unwrap().commit().expect("a merge commit");
         home.undo(MAIN, None).unwrap();

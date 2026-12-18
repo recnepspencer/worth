@@ -5,30 +5,96 @@ use std::collections::BTreeSet;
 use worth_authz::AuthorSet;
 use worth_id::{CommitId, EntityId};
 
-/// Who authored every commit `from` holds that no base does: each one's
-/// recorded principal, and, for a pick or revert, whoever authored the
-/// commit it replays, followed to its origin — a replayed merge commit
-/// with every commit it merged in. Unknown when any commit on the way
-/// records no principal: who wrote it cannot be told apart from an
-/// approver.
-pub fn authors_of(root: &DbRoot, from: CommitId, bases: &[CommitId]) -> Result<AuthorSet, Error> {
+/// Why a reader cannot establish readiness from the available evidence.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ReadinessReason {
+    SubjectUnavailable,
+    AccountIdentitiesHidden,
+    HistoryBoundExceeded,
+    AuthorsUnknown,
+}
+
+use crate::rows::{phase_stamp, presence_key, AUTHORED};
+use worth_authz::ApprovalSubject;
+
+const MAX_AUTHOR_WALK_COMMITS: usize = 1024;
+
+/// Charge ancestry, both parents and replay origins to one shared budget.
+pub fn authors_of(
+    root: &DbRoot,
+    subject: ApprovalSubject,
+    bases: &[CommitId],
+) -> Result<(AuthorSet, Option<ReadinessReason>), Error> {
+    let result = match subject {
+        ApprovalSubject::Entity { branch, entity } => entity_authors(root, branch, entity),
+        ApprovalSubject::BranchSource { source_head, .. } => {
+            branch_authors(root, source_head, bases)
+        }
+    };
+    match result {
+        Err(Error::Merge(worth_merge::Error::WalkBudgetExhausted)) => Ok((
+            AuthorSet::Unknown,
+            Some(ReadinessReason::HistoryBoundExceeded),
+        )),
+        Ok(AuthorSet::Unknown) => Ok((AuthorSet::Unknown, Some(ReadinessReason::AuthorsUnknown))),
+        result => Ok((result?, None)),
+    }
+}
+
+fn branch_authors(root: &DbRoot, from: CommitId, bases: &[CommitId]) -> Result<AuthorSet, Error> {
     let mut authors = CommitAuthors::default();
-    if !authors.record_range(root, from, bases)? {
+    let mut remaining = MAX_AUTHOR_WALK_COMMITS;
+    if bases.is_empty() || !authors.record_range(root, from, bases, &mut remaining)? {
         return Ok(AuthorSet::Unknown);
     }
-    authors.finish(root, None)
+    authors.finish(root, None, remaining)
+}
+
+fn entity_authors(
+    root: &DbRoot,
+    branch: worth_id::BranchId,
+    entity: EntityId,
+) -> Result<AuthorSet, Error> {
+    // Follow both parents only through the lifetime of this entity.
+    // An unrelated commit never supplies an author.
+    let mut pending = vec![root.reference(branch)?.head];
+    let mut seen = BTreeSet::new();
+    let mut authors = CommitAuthors::default();
+    while let Some(id) = pending.pop() {
+        if !seen.insert(id) {
+            continue;
+        }
+        if seen.len() > MAX_AUTHOR_WALK_COMMITS {
+            return Err(worth_merge::Error::WalkBudgetExhausted.into());
+        }
+        let node = root.commit(id)?;
+        let rows = &node.snapshot.rows;
+        let Some(placement) = rows.placement(entity)? else {
+            continue;
+        };
+        let Some(bundle) = rows.bundle(&presence_key(placement, entity))? else {
+            return Ok(AuthorSet::Unknown);
+        };
+        // Each commit clock exceeds both parents. The bundle stamp
+        // covers removed aspects too, without loading the write log.
+        if bundle.newest() >= phase_stamp(node.clock, AUTHORED) && !authors.record(&node) {
+            return Ok(AuthorSet::Unknown);
+        }
+        pending.extend(&node.parents);
+    }
+    authors.finish(root, Some(entity), MAX_AUTHOR_WALK_COMMITS - seen.len())
 }
 
 /// Record the actor and follow each replay origin once. Merge reviews
 /// include whole contributions. Actions restrict them to one subject.
 #[derive(Default)]
-pub(super) struct CommitAuthors {
+struct CommitAuthors {
     actors: BTreeSet<EntityId>,
     replays: Vec<CommitId>,
 }
 
 impl CommitAuthors {
-    pub(super) fn record(&mut self, node: &CommitNode) -> bool {
+    fn record(&mut self, node: &CommitNode) -> bool {
         let Some(meta) = node.meta.account() else {
             return false;
         };
@@ -42,15 +108,24 @@ impl CommitAuthors {
         root: &DbRoot,
         from: CommitId,
         bases: &[CommitId],
+        remaining: &mut usize,
     ) -> Result<bool, Error> {
-        for base in bases {
-            for commit in root.graph.exclusive(from, *base)? {
-                if !self.record(&commit) {
-                    return Ok(false);
-                }
-            }
+        // With criss-cross ancestry a contribution must be outside *all*
+        // common histories. A union would include already landed authors.
+        let Some((first, others)) = bases.split_first() else {
+            return Ok(false);
+        };
+        let mut range = root.graph.exclusive_with_budget(from, *first, remaining)?;
+        for base in others {
+            let ids: BTreeSet<_> = root
+                .graph
+                .exclusive_with_budget(from, *base, remaining)?
+                .into_iter()
+                .map(|node| node.ordinal)
+                .collect();
+            range.retain(|node| ids.contains(&node.ordinal));
         }
-        Ok(true)
+        Ok(range.iter().all(|node| self.record(node)))
     }
 
     /// A replay applies the delta relative to the mainline parent.
@@ -59,11 +134,11 @@ impl CommitAuthors {
         &mut self,
         root: &DbRoot,
         (first, other): (CommitId, CommitId),
-        subject: Option<&mut (EntityId, usize)>,
+        subject: Option<EntityId>,
+        remaining: &mut usize,
     ) -> Result<bool, Error> {
-        let Some((entity, remaining)) = subject else {
-            let bases = root.graph.merge_bases(first, other)?;
-            return self.record_range(root, other, &bases);
+        let Some(entity) = subject else {
+            return self.record_range(root, other, &[first], remaining);
         };
         if *remaining == 0 {
             return Err(worth_merge::Error::WalkBudgetExhausted.into());
@@ -74,7 +149,7 @@ impl CommitAuthors {
                 .writes
                 .load()?
                 .iter()
-                .any(|write| write.key.bundled() && write.key.entity() == *entity);
+                .any(|write| write.key.bundled() && write.key.entity() == entity);
             if touched && !self.record(&commit) {
                 return Ok(false);
             }
@@ -82,10 +157,11 @@ impl CommitAuthors {
         Ok(true)
     }
 
-    pub(super) fn finish(
+    fn finish(
         mut self,
         root: &DbRoot,
-        mut subject: Option<(EntityId, usize)>,
+        subject: Option<EntityId>,
+        mut remaining: usize,
     ) -> Result<AuthorSet, Error> {
         if subject.is_some() && self.actors.is_empty() {
             return Ok(AuthorSet::Unknown);
@@ -95,12 +171,10 @@ impl CommitAuthors {
             if !seen.insert(id) {
                 continue;
             }
-            if let Some((_, remaining)) = &mut subject {
-                if *remaining == 0 {
-                    return Err(worth_merge::Error::WalkBudgetExhausted.into());
-                }
-                *remaining -= 1;
+            if remaining == 0 {
+                return Err(worth_merge::Error::WalkBudgetExhausted.into());
             }
+            remaining -= 1;
             let node = root.commit(id)?;
             if !self.record(&node) {
                 return Ok(AuthorSet::Unknown);
@@ -109,7 +183,7 @@ impl CommitAuthors {
                 continue;
             };
             for other in others {
-                if !self.record_contributions(root, (*first, *other), subject.as_mut())? {
+                if !self.record_contributions(root, (*first, *other), subject, &mut remaining)? {
                     return Ok(AuthorSet::Unknown);
                 }
             }

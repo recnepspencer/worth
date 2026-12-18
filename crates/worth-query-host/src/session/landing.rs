@@ -54,16 +54,12 @@ impl<P> SessionBranches<'_, P> {
         let expected = Some(review.digest());
         match self.merge_branch(request.source, &request.resolutions, expected, None) {
             Ok(receipt) => Ok(LandingOutcome::Landed { receipt, review }),
-            // A conflict or a plan that changed since the review is not a
-            // refusal of the requester: the merge is not ready, as a fresh
-            // review now shows.
-            Err(Error::Relational(refused))
-                if matches!(
-                    *refused,
-                    worth_relational::Error::MergeConflicts { .. }
-                        | worth_relational::Error::MergePlanChanged
-                ) =>
+            Err(Error::Authz(refused))
+                if matches!(*refused, worth_authz::Error::QuorumUnmet { .. }) =>
             {
+                Ok(LandingOutcome::NotReady(review))
+            }
+            Err(Error::Relational(refused)) if changed(&refused) => {
                 let review = self.preview_merge(request.source, &request.resolutions)?;
                 Ok(LandingOutcome::NotReady(review))
             }
@@ -72,11 +68,21 @@ impl<P> SessionBranches<'_, P> {
     }
 }
 
+fn changed(error: &worth_relational::Error) -> bool {
+    matches!(
+        error,
+        worth_relational::Error::MergeConflicts { .. } | worth_relational::Error::MergePlanChanged
+    )
+}
+
 /// Whether `review` shows a merge the requester may land now.
 fn ready(review: &MergeReview) -> bool {
     let readiness = review.readiness();
     review.conflicts().is_empty()
         && (review.landed().is_some() || review.up_to_date())
         && readiness.gates.iter().all(|(_, gate)| *gate != Gate::Fail)
-        && readiness.approvals.iter().all(|(_, progress)| progress.met)
+        && readiness
+            .approvals
+            .iter()
+            .all(|(_, progress)| progress.verdict != Gate::Fail)
 }

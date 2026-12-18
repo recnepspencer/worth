@@ -18,8 +18,8 @@
 use std::collections::BTreeSet;
 
 use worth_authz::{
-    Ability, ApprovalDiscard, Audience, BranchAuthorization, DisclosedField, Disclosure,
-    FieldPolicy, GateId, GrantTarget, MergeRequest, PartitionAccess, Rights, RuleId,
+    Ability, Audience, BranchAuthorization, DisclosedField, Disclosure, FieldPolicy, GateId,
+    GrantTarget, MergeRequest, PartitionAccess, Rights, RuleId,
 };
 use worth_id::{BranchId, EntityId};
 
@@ -31,33 +31,17 @@ use crate::{Error, ReleaseFence};
 use worth_relational::DbRoot;
 use worth_relational::Resolutions;
 use worth_relational::{admit, PreviewMergeOp};
-use worth_relational::{approvals_of, gate_scope, Facts, Moved};
-use worth_relational::{authors_of, disclosed_discards, GateReadiness};
+use worth_relational::{approval_key, gate_scope, Facts, Moved};
+use worth_relational::{authors_of, ApprovalProgress, GateReadiness};
 use worth_relational::{Draft, RowSpace};
 use worth_relational::{GateDecl, GateLanding, InvariantScope, RefMove};
 use worth_relational::{ReadView, Reader};
 
-/// One triggered approval rule's progress.
-// v2-guard: plain-data
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct ApprovalProgress {
-    /// Whether the recorded approvals of the plan meet the rule's quorum
-    /// now, for this requester as the merging actor, over what it reads.
-    pub met: bool,
-    /// Every recorded approver of exactly this plan the rule counts,
-    /// disclosed as an account's actor is (a sensitive field).
-    pub approvers: Vec<DisclosedField>,
-    /// Every other recorded approver of this merge, of this plan or an
-    /// earlier one, with why the rule does not count it: only the
-    /// requester's own approval and those of approvers it may see (with
-    /// `ReadSensitive`), so a discard tells nothing of anyone it may not.
-    pub discarded: Vec<(DisclosedField, ApprovalDiscard)>,
-}
-
-/// A merge's readiness under its target's policy.
+/// Disclosed gates, approval clauses and proof requirements for a proposal.
 // v2-guard: plain-data
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
-pub struct MergeReadiness {
+pub struct ApprovalReadiness {
+    pub require_fresh_auth: bool,
     pub gates: Vec<(GateId, GateReadiness)>,
     pub approvals: Vec<(RuleId, ApprovalProgress)>,
 }
@@ -69,18 +53,25 @@ impl Home {
     /// A target under no policy is ready with nothing to report. A lander
     /// other than the reader is refused unless the reader's accounts on
     /// the target disclose its identity.
-    pub fn review_merge(
+    pub(crate) fn review_merge(
         &self,
         (target, source): (BranchId, BranchId),
         resolutions: &Resolutions,
         (reader, lander): (Reader, EntityId),
-    ) -> Result<(MergeLanding, MergeReadiness), Error> {
+        publication: &super::proposal::Publication,
+    ) -> Result<(MergeLanding, ApprovalReadiness), Error> {
         let pass = admit::<PreviewMergeOp>(&self.shared.admission)?;
         let root = self.root()?;
         let views = self.views_of(&root, (target, source), reader)?;
         self.release_after(ReleaseFence::Views(&[&views.0, &views.1]), None, || {
             let seen = Some((reader, &views));
-            let mut reviewed = self.reviewed(&pass, &root, (target, source), resolutions, seen)?;
+            let mut reviewed = self.reviewed(
+                &pass,
+                &root,
+                (target, source),
+                (resolutions, publication),
+                seen,
+            )?;
             let pair = (target, source);
             let readiness = self.readiness_of(&root, pair, &mut reviewed, (reader, lander))?;
             Ok((reviewed.landing, readiness))
@@ -93,17 +84,28 @@ impl Home {
         (target, source): (BranchId, BranchId),
         reviewed: &mut Reviewed<'_>,
         (reader, lander): (Reader, EntityId),
-    ) -> Result<MergeReadiness, Error> {
+    ) -> Result<ApprovalReadiness, Error> {
         let head = &root.head(target)?.snapshot.rows;
         let facts = Facts::new(&root.home_rows, head);
         let protection = facts.protection(target, root.reference(target)?.sharing.protection());
         facts.settle()?;
         let schema = &self.shared.schema;
-        let Some(policy) = schema.branch_policy(protection.policy())? else {
-            return Ok(MergeReadiness::default());
-        };
+        let policy = schema.branch_policy(protection.policy())?;
+        let proposal = &reviewed.landing.preview.proposal;
+        let publication = proposal.publication()?;
+        let extra = &publication.terms.extra;
+        let require_fresh_auth = extra.require_fresh_auth
+            || publication.action.is_some_and(|a| a.requires_fresh_auth())
+            || policy.is_some_and(|p| p.requires_fresh_auth());
+        let additional = publication.additional();
+        if policy.is_none() && additional.is_empty() {
+            return Ok(ApprovalReadiness {
+                require_fresh_auth,
+                ..Default::default()
+            });
+        }
         let Some((view, from_view)) = reviewed.views else {
-            return Ok(MergeReadiness::default());
+            return Ok(ApprovalReadiness::default());
         };
         let shown = view.disclosed_principals(&[lander])?;
         if lander != reader.principal() && !matches!(&shown[..], [DisclosedField::Value(_)]) {
@@ -114,7 +116,7 @@ impl Home {
             }
             .into());
         }
-        let (from, bases, digest) = reviewed.plan.clone();
+        let (from, bases) = reviewed.plan.clone();
         let movement = reviewed
             .draft
             .as_ref()
@@ -130,8 +132,8 @@ impl Home {
             Some((_, draft)) => Some(Moved::between(head, &landed(draft)?)?),
             None => None,
         };
-        let mut gates = Vec::with_capacity(policy.gates().len());
-        for gate in policy.gates() {
+        let mut gates = Vec::new();
+        for gate in policy.into_iter().flat_map(|p| p.gates()) {
             let verdict = match (&mut reviewed.draft, &moved) {
                 (Some((_, draft)), Some(moved)) => {
                     let sides = (view, from_view, &reviewed.inputs.source);
@@ -145,9 +147,16 @@ impl Home {
         let visible = &reviewed.visible;
         let landing = reviewed.draft.as_ref().map(|(_, draft)| draft);
         let touched = reviewed.inputs.touched(schema, visible, head, landing)?;
-        let rules = triggered(policy, visible, &touched, sides)?;
-        let (approvers, stale) = approvals_of(&root.home_rows, (target, source), digest)?;
-        let authors = authors_of(root, from, &bases)?;
+        let rules = triggered(
+            policy,
+            &additional,
+            publication.composed,
+            visible,
+            &touched,
+            sides,
+        )?;
+        let subject = proposal.subject();
+        let (authors, history) = authors_of(root, subject, &bases)?;
         let audience = Audience::new(lander, target, self.now()?);
         let authorization = BranchAuthorization::all_from(schema.policy().clone());
         let facts = Facts::new(&root.home_rows, head);
@@ -155,27 +164,30 @@ impl Home {
         let mut approvals = Vec::with_capacity(rules.len());
         for rule in rules {
             let demanded = [(rule.id(), rule.quorum())];
-            let request = MergeRequest::new(audience, source, &touched)
-                .source_facts(&at_source)
-                .approved_by_all(&approvers)
-                .authored_by(&authors)
-                .quorum(&demanded);
-            let progress = authorization.quorum_progress(&facts, &request)?;
-            let stale = stale.iter().map(|who| (*who, ApprovalDiscard::PlanChanged));
-            let discards: Vec<_> = stale.chain(progress.discarded).collect();
-            let discarded = disclosed_discards(view, reader.principal(), &discards)?;
-            approvals.push((
-                rule.id(),
-                ApprovalProgress {
-                    met: progress.met,
-                    approvers: view.disclosed_principals(&progress.counted)?,
-                    discarded,
+            let reason = history.filter(|_| rule.quorum().separates_authors());
+            let progress = view.approval_progress(
+                approval_key(subject, ""),
+                proposal.digest().to_bytes(),
+                reason,
+                publication.action.is_some(),
+                |approvers| {
+                    let request = MergeRequest::new(audience, source, &touched)
+                        .source_facts(&at_source)
+                        .approved_by_all(approvers)
+                        .authored_by(&authors)
+                        .quorum(&demanded);
+                    Ok(authorization.quorum_progress(&facts, &request)?)
                 },
-            ));
+            );
+            at_source.settle()?;
+            facts.settle()?;
+            approvals.push((rule.id(), progress?));
         }
-        at_source.settle()?;
-        facts.settle()?;
-        Ok(MergeReadiness { gates, approvals })
+        Ok(ApprovalReadiness {
+            gates,
+            approvals,
+            require_fresh_auth,
+        })
     }
 
     /// `gate`'s verdict over `draft`, known only when `view`'s audience

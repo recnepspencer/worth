@@ -8,7 +8,7 @@
 
 use worth_authz::{Ability, BranchProtection, GrantTarget};
 use worth_authz::{DisclosedField, Error as AuthzError};
-use worth_home::{ApprovalProgress, Home, ReplayActor, ReplayAs};
+use worth_home::{Home, ReplayActor, ReplayAs};
 use worth_id::BranchId;
 use worth_relational::{BranchPolicyDecl, Error, Resolutions, Sharing, MAIN};
 use worth_store::RamDisk;
@@ -70,9 +70,8 @@ fn governed() -> Home {
 
 fn approve(home: &Home, source: BranchId, who: u64) -> Result<(), Error> {
     let digest = plan(home, MAIN, source);
-    let approval = (&Resolutions::new(), digest);
-    home.record_approval((MAIN, source), principal(who), approval)
-        .map(drop)
+    let approval = digest;
+    home.record_approval(principal(who), &approval).map(drop)
 }
 
 fn merge(home: &Home, source: BranchId) -> Result<(), Error> {
@@ -125,35 +124,30 @@ fn readiness_reports_each_rules_progress_disclosing_approvers_as_actors() {
         GrantTarget::Branch(FEATURE),
     );
     let ready = |who: u64| {
-        let review = home.review_merge(
-            (MAIN, FEATURE),
-            &Resolutions::new(),
-            (principal(who).into(), principal(who)),
-        );
+        let review = home
+            .ref_transaction(MAIN, principal(who).into())
+            .review_merge(
+                FEATURE,
+                &Resolutions::new(),
+                principal(who),
+                &Default::default(),
+            );
         review.unwrap().1.approvals
     };
-    let progress = |met, approvers| {
-        let discarded = Vec::new();
-        vec![(
-            REVIEW,
-            ApprovalProgress {
-                met,
-                approvers,
-                discarded,
-            },
-        )]
-    };
-    assert_eq!(ready(ALICE), progress(false, vec![]));
-    approve(&home, FEATURE, BOB).unwrap();
-    // Alice reads no sensitive field: who approved is withheld from her.
+    let hidden = ready(ALICE);
     assert_eq!(
-        ready(ALICE),
-        progress(false, vec![DisclosedField::Withheld])
+        hidden[0].1.reason,
+        Some(worth_relational::ReadinessReason::AccountIdentitiesHidden)
     );
+    approve(&home, FEATURE, BOB).unwrap();
+    assert_eq!(ready(ALICE), hidden);
     approve(&home, FEATURE, CAROL).unwrap();
-    let withheld = vec![DisclosedField::Withheld; 2];
-    assert_eq!(ready(ALICE), progress(true, withheld));
-    assert_eq!(ready(auditor), progress(true, shown(&[BOB, CAROL])));
+    assert_eq!(ready(ALICE), hidden);
+    let told = ready(auditor);
+    assert_eq!(told[0].0, REVIEW);
+    assert_eq!(told[0].1.verdict, worth_relational::GateReadiness::Pass);
+    assert_eq!(told[0].1.approvers, shown(&[BOB, CAROL]));
+    assert!(told[0].1.discarded.is_empty());
 }
 
 #[test]
@@ -177,8 +171,8 @@ fn an_approval_of_a_plan_the_source_has_since_moved_past_counts_for_nothing() {
     approve(&home, FEATURE, CAROL).unwrap();
     act_as(&home, (FEATURE, ALICE), |tx| item(tx, "later", 2).map(drop)).unwrap();
     quorum_unmet(merge(&home, FEATURE));
-    let approval = (&Resolutions::new(), stale);
-    let refused = home.record_approval((MAIN, FEATURE), principal(DAVE), approval);
+    let approval = stale;
+    let refused = home.record_approval(principal(DAVE), &approval);
     assert!(
         matches!(refused, Err(Error::MergePlanChanged)),
         "{refused:?}"
@@ -206,7 +200,11 @@ fn a_revoked_approver_no_longer_counts() {
     approve(&home, FEATURE, CAROL).unwrap();
     let before = plan(&home, MAIN, FEATURE);
     grant(&home, CAROL, &[Ability::Enter], GrantTarget::Branch(MAIN));
-    assert_eq!(plan(&home, MAIN, FEATURE), before, "the plan did not move");
+    assert_eq!(
+        plan(&home, MAIN, FEATURE).digest(),
+        before.digest(),
+        "the plan did not move"
+    );
     quorum_unmet(merge(&home, FEATURE));
     approve(&home, FEATURE, DAVE).unwrap();
     merge(&home, FEATURE).unwrap();

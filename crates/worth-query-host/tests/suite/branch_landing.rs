@@ -175,10 +175,8 @@ fn an_approval_rule_on_a_counter_holds_only_merges_changing_that_counter() {
     let approvals = &review.readiness().approvals;
     assert_eq!(approvals.len(), 1);
     assert_eq!(approvals[0].0, COUNTED.id());
-    assert!(!approvals[0].1.met);
-    bob.branches()
-        .approve(MAIN, counted, review.digest())
-        .unwrap();
+    assert!(!approvals[0].1.met());
+    bob.branches().approve(review.proposal()).unwrap();
     let outcome = alice.branches().try_land(&landing(counted));
     assert!(
         matches!(outcome, Ok(LandingOutcome::Landed { .. })),

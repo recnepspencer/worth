@@ -38,7 +38,7 @@ pub(crate) fn preview<P, A: WorthAction, W, R>(
     let mut tx = core.open_tx(branch, actor, FrontDoorOp::Act)?;
     let view = tx.view()?;
     action.release_after(core, Some(&view), || {
-        action.seal(&mut tx)?;
+        action.seal(core, &mut tx)?;
         let (written, log) = super::write_in(core, (&mut tx, &view), Some(action.decl()), write)?;
         action.fence(&mut tx, actor.principal())?;
         super::note(core, &mut tx, actor.principal(), log.summary)?;

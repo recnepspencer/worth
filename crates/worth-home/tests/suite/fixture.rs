@@ -283,7 +283,7 @@ pub(crate) fn shared_main_with_fork(home: &Home) -> BranchId {
     fork
 }
 
-pub(crate) fn as_actor() -> MergeOptions {
+pub(crate) fn as_actor() -> MergeOptions<'static> {
     MergeOptions {
         actor: Some(principal(ACTOR)),
         ..MergeOptions::default()
