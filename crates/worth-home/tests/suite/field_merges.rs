@@ -101,7 +101,7 @@ fn a_reviewed_merge_refuses_a_source_save_between_admission_and_publication() {
         .preview_merge(MAIN, source, &Resolutions::new())
         .unwrap();
     let options = MergeOptions {
-        expected: Some(preview.digest),
+        expected: Some(preview.proposal.digest()),
         ..MergeOptions::default()
     };
     // Commit notes run after the merge gate, before acquiring both lanes.
@@ -120,7 +120,7 @@ fn a_reviewed_merge_refuses_a_source_save_between_admission_and_publication() {
     let fresh = home
         .preview_merge(MAIN, source, &Resolutions::new())
         .unwrap();
-    assert_ne!(preview.digest, fresh.digest);
+    assert_ne!(preview.proposal.digest(), fresh.proposal.digest());
 }
 
 #[test]

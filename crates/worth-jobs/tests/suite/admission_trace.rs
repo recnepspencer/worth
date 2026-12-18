@@ -15,7 +15,7 @@ use std::time::Duration;
 use worth_jobs::{
     Error, HmacVerifier, InboxKey, InboxStatus, JobId, JobStatus, LeasedJob, WebhookMount,
 };
-use worth_query_host::{BranchId, HomeWorker, MergeApproval, Resolutions, MAIN};
+use worth_query_host::{Approval, BranchId, HomeWorker, Resolutions, MAIN};
 
 use super::staging_world::{Extract, Staging, QUORATE};
 use super::webhook_world::{self, paid, signed, Billing, Shop, SECRET};
@@ -185,7 +185,7 @@ impl Inbox {
 /// The quarantined desk whose staged jobs the script completes.
 struct Quarantine {
     desk: Staging,
-    approvals: Vec<(u64, MergeApproval)>,
+    approvals: Vec<(u64, Approval)>,
 }
 
 impl Quarantine {

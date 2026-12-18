@@ -6,7 +6,7 @@ use super::super::{
     schedule_firing::spec,
 };
 use super::*;
-use worth_home::MergeReadiness;
+use worth_home::ApprovalReadiness;
 
 #[derive(Clone, Copy)]
 enum Edit {
@@ -16,7 +16,7 @@ enum Edit {
     DeleteSecret,
 }
 
-fn review(edit: Edit, diverge: bool) -> (Option<usize>, MergeReadiness) {
+fn review(edit: Edit, diverge: bool) -> (Option<usize>, ApprovalReadiness) {
     let home = open(&RamDisk::new(), schema(), &clock());
     let reader = principal(1);
     let (entity, _) = home
@@ -59,7 +59,14 @@ fn review(edit: Edit, diverge: bool) -> (Option<usize>, MergeReadiness) {
     .unwrap();
     let source = fork();
     let plan = Default::default();
-    let disclosed = || home.review_merge((target, source), &plan, (reader.into(), reader));
+    let disclosed = || {
+        home.ref_transaction(target, reader.into()).review_merge(
+            source,
+            &plan,
+            reader,
+            &Default::default(),
+        )
+    };
     let (answer, readiness) = disclosed().unwrap();
     assert_eq!(answer.preview.fast_forward, !diverge);
     assert!(!answer.preview.up_to_date && answer.preview.conflicts.is_empty());
@@ -94,7 +101,8 @@ fn review(edit: Edit, diverge: bool) -> (Option<usize>, MergeReadiness) {
             ))
         })
         .unwrap();
-        home.review_merge((target, MAIN), &plan, (reader.into(), reader))
+        home.ref_transaction(target, reader.into())
+            .review_merge(MAIN, &plan, reader, &Default::default())
             .unwrap();
     }
     let trusted = home.preview_merge(target, source, &plan);
@@ -201,7 +209,8 @@ fn ownership(gain: bool, inherit_read: bool, diverge: bool, production: bool) {
     assert_eq!(trusted.fast_forward, !diverge);
     assert!(trusted.conflicts.is_empty());
     let (review, _) = home
-        .review_merge((target, source), &plan, (reader.into(), reader))
+        .ref_transaction(target, reader.into())
+        .review_merge(source, &plan, reader, &Default::default())
         .unwrap();
     assert_eq!(review.preview.fast_forward, trusted.fast_forward);
     let landing = review.landed.unwrap();

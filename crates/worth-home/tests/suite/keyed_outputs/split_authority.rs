@@ -16,7 +16,7 @@ use worth_value::WorthBinaryValue;
 const HIDDEN: ScopeKey = ScopeKey::new(2);
 const EDIT: &[Ability] = &[Ability::Read, Ability::Write];
 
-fn choose_target(home: &Home, source: BranchId) -> MergeOptions {
+fn choose_target(home: &Home, source: BranchId) -> MergeOptions<'static> {
     let actor = principal(1);
     admit(home, actor, SCOPE, EDIT);
     grant(home, 1, &[Ability::Merge], GrantTarget::Branch(MAIN));
@@ -154,14 +154,11 @@ fn keeping_a_reviewed_relation_split_requires_both_endpoints_of_its_target_only_
     let mut options = choose_target(&home, source);
     let actor = principal(1);
     let (review, _) = home
-        .review_merge(
-            (MAIN, source),
-            &options.resolutions,
-            (Reader::new(actor), actor),
-        )
+        .ref_transaction(MAIN, Reader::new(actor))
+        .review_merge(source, &options.resolutions, actor, &Default::default())
         .unwrap();
     assert!(review.preview.conflicts.is_empty());
-    options.expected = Some(review.preview.digest);
+    options.expected = Some(review.preview.proposal.digest());
     let head = home.branch(MAIN).unwrap().head();
     let result = home.merge_branch(MAIN, source, &options, None);
     assert!(matches!(result, Err(Error::Authz(_))), "{result:?}");

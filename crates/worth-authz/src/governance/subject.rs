@@ -34,7 +34,7 @@ impl<'a> ActionApprovalRequest<'a> {
 
 /// The evidence the quorum engine reads. Only a merge also requires
 /// source access and separates the lander from the approvers.
-pub struct ApprovalSubject<'a> {
+pub struct QuorumRequest<'a> {
     pub(super) actor: Audience,
     pub(super) source: Option<(BranchId, Option<&'a dyn FactReader>)>,
     pub(super) touched: &'a [RowRef],
@@ -43,7 +43,7 @@ pub struct ApprovalSubject<'a> {
     pub(super) quorum: &'a [(RuleId, QuorumExpr)],
 }
 
-impl<'a> From<&'a MergeRequest<'_>> for ApprovalSubject<'a> {
+impl<'a> From<&'a MergeRequest<'_>> for QuorumRequest<'a> {
     fn from(request: &'a MergeRequest<'_>) -> Self {
         Self {
             actor: request.actor,
@@ -56,7 +56,7 @@ impl<'a> From<&'a MergeRequest<'_>> for ApprovalSubject<'a> {
     }
 }
 
-impl<'a> From<&'a ActionApprovalRequest<'_>> for ApprovalSubject<'a> {
+impl<'a> From<&'a ActionApprovalRequest<'_>> for QuorumRequest<'a> {
     fn from(request: &'a ActionApprovalRequest<'_>) -> Self {
         Self {
             actor: request.actor,
@@ -65,6 +65,39 @@ impl<'a> From<&'a ActionApprovalRequest<'_>> for ApprovalSubject<'a> {
             approvers: request.approvers,
             authors: Some(request.authors),
             quorum: request.rules,
+        }
+    }
+}
+
+/// What was reviewed, independent of the principal casting a vote.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ApprovalSubject {
+    Entity {
+        branch: BranchId,
+        entity: EntityId,
+    },
+    BranchSource {
+        target: BranchId,
+        source: BranchId,
+        source_head: worth_id::CommitId,
+        freshness: ApprovalFreshness,
+    },
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ApprovalFreshness {
+    ExactHeads {
+        target_head: worth_id::CommitId,
+    },
+    /// Recompute the merge and author separation against today's target.
+    SourcePinned,
+}
+
+impl ApprovalSubject {
+    pub fn target(self) -> BranchId {
+        match self {
+            Self::Entity { branch, .. } => branch,
+            Self::BranchSource { target, .. } => target,
         }
     }
 }

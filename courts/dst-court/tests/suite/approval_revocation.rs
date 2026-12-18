@@ -94,14 +94,12 @@ fn race(rng: &mut Rng, trace: &mut Trace) -> &'static str {
     let clock = Interleave::starting(Timestamp::from_unix_micros(1_000_000));
     let home = reviewed(&clock, &reviewers);
     let source = proposed(&home, diverged);
-    let reviewing = (
-        &Resolutions::new(),
-        home.preview_merge(MAIN, source, &Resolutions::new())
-            .expect("previews")
-            .digest,
-    );
+    let reviewing = home
+        .preview_merge(MAIN, source, &Resolutions::new())
+        .expect("previews")
+        .proposal;
     for &reviewer in &reviewers {
-        home.record_approval((MAIN, source), who(reviewer), reviewing)
+        home.record_approval(who(reviewer), &reviewing)
             .expect("approves");
     }
     let before = home.branch(MAIN).expect("main").head();

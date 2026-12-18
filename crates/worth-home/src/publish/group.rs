@@ -10,15 +10,10 @@ use worth_store::Store;
 use worth_value::Timestamp;
 
 use crate::posture::notify_all;
-use worth_authz::BranchProtection;
-use worth_id::CommitId;
-use worth_relational::{Reader, RefOrigin, Sharing};
-pub(crate) enum Edit {
-    Pin(String, RefOrigin, BranchProtection),
-    Tag(u32, Option<CommitId>, RefOrigin),
-    Share(BranchId, Sharing),
-}
 
+use crate::proposal::Edit;
+use worth_id::CommitId;
+use worth_relational::Reader;
 pub(crate) struct Edits {
     pub(crate) reader: Reader,
     pub(crate) edits: Vec<Edit>,

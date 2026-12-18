@@ -21,7 +21,7 @@
 use std::fmt;
 
 use worth_query_host::{
-    BranchId, ConflictKind, EntityId, MergeApproval, MergeConflict, MergePlanDigest, PrincipalId,
+    Approval, ApprovalDigest, BranchId, ConflictKind, EntityId, MergeConflict, PrincipalId,
     Receipt, Resolutions, Session, Side,
 };
 
@@ -85,8 +85,8 @@ pub struct ReviewCandidate {
     source: BranchId,
     author: PrincipalId,
     conflicts: Vec<(MergeConflict, Option<&'static str>, Option<Side>)>,
-    sealed: Option<MergePlanDigest>,
-    approval: Option<MergeApproval>,
+    sealed: Option<worth_query_host::ApprovalProposal>,
+    approval: Option<Approval>,
 }
 
 impl ReviewCandidate {
@@ -176,7 +176,7 @@ impl ReviewCandidate {
 
     /// Seals the plan every resolution makes: the digest the merge must
     /// still have when it lands.
-    pub fn seal<P>(&mut self, reviewer: &Session<P>) -> Result<MergePlanDigest, Error> {
+    pub fn seal<P>(&mut self, reviewer: &Session<P>) -> Result<ApprovalDigest, Error> {
         let preview = reviewer
             .branches()
             .preview_merge(self.source, &self.resolutions()?)?;
@@ -184,12 +184,12 @@ impl ReviewCandidate {
         if remaining > 0 {
             return Err(Error::Unresolved { remaining });
         }
-        (self.sealed, self.approval) = (Some(preview.digest()), None);
+        (self.sealed, self.approval) = (Some(preview.proposal().clone()), None);
         Ok(preview.digest())
     }
 
-    pub fn sealed(&self) -> Option<MergePlanDigest> {
-        self.sealed
+    pub fn sealed(&self) -> Option<ApprovalDigest> {
+        self.sealed.as_ref().map(|plan| plan.digest())
     }
 
     pub fn author(&self) -> PrincipalId {
@@ -200,15 +200,11 @@ impl ReviewCandidate {
     /// mints; the home refuses it unless that principal may approve on
     /// the target.
     pub fn approve<P>(&mut self, approver: &Session<P>) -> Result<(), Error> {
-        let digest = self.sealed.ok_or(Error::NotSealed)?;
+        let plan = self.sealed.as_ref().ok_or(Error::NotSealed)?;
         if approver.principal() == self.author {
             return Err(Error::SelfApproval);
         }
-        let resolutions = self.resolutions()?;
-        let approval =
-            approver
-                .branches()
-                .approve_plan((self.target, self.source), &resolutions, digest)?;
+        let approval = approver.branches().approve(plan)?;
         self.approval = Some(approval);
         Ok(())
     }
@@ -217,7 +213,7 @@ impl ReviewCandidate {
     /// plan no longer has the sealed digest or the approver lacks the
     /// right to approve.
     pub fn merge<P>(&self, merger: &Session<P>) -> Result<Receipt, Error> {
-        let digest = self.sealed.ok_or(Error::NotSealed)?;
+        let digest = self.sealed().ok_or(Error::NotSealed)?;
         let approval = self.approval.as_ref().ok_or(Error::NotApproved)?;
         let resolutions = self.resolutions()?;
         Ok(merger.branches().merge_branch(

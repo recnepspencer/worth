@@ -49,14 +49,14 @@ fn world() -> FactWorld {
         GrantTarget::Branch(MAIN),
     );
     world.allow(alice, &[Ability::Write], scope);
-    for slot in [1, 2, 3, 4, 6, 7] {
+    for slot in [1, 2, 3, 4, 6, 7, 8] {
         world.allow(
             principal(slot),
             &[Ability::Enter],
             GrantTarget::Branch(FEATURE),
         );
     }
-    for slot in [1, 2, 3, 4, 6] {
+    for slot in [1, 2, 3, 4, 6, 8] {
         world.allow(principal(slot), &[Ability::Read], scope);
     }
     for slot in [2, 3, 4, 7] {
@@ -66,6 +66,11 @@ fn world() -> FactWorld {
             GrantTarget::Branch(MAIN),
         );
     }
+    world.allow(
+        principal(8),
+        &[Ability::Approve, Ability::Protect],
+        GrantTarget::Branch(MAIN),
+    );
     world.allow(principal(6), &[Ability::Protect], GrantTarget::Branch(MAIN));
     world
 }
@@ -165,7 +170,8 @@ fn the_merging_principal_and_an_approver_who_cannot_read_never_count() {
 
 #[test]
 fn an_approver_holding_no_clause_ability_is_never_answered() {
-    // 6 reads and is active but holds no approve.
+    // 6 reads and still protects but has no active approval grant.
+    assert_eq!(progress(PROTECTOR, &[6], &nobody()), unmet(&[]));
     assert_eq!(progress(TWO_DISTINCT, &[6, 2, 3], &nobody()), met(&[2, 3]));
 }
 
@@ -215,12 +221,12 @@ fn all_needs_every_clause_and_any_needs_one() {
     static BOTH: [QuorumExpr; 2] = [APPROVER, PROTECTOR];
     let all = QuorumExpr::All(&BOTH);
     assert_eq!(progress(all, &[2], &nobody()), unmet(&[2]));
-    assert_eq!(progress(all, &[2, 6], &nobody()), met(&[2, 6]));
+    assert_eq!(progress(all, &[2, 8], &nobody()), met(&[2, 8]));
     let any = QuorumExpr::Any(&BOTH);
-    assert_eq!(progress(any, &[6], &nobody()), met(&[6]));
+    assert_eq!(progress(any, &[8], &nobody()), met(&[8]));
     assert_eq!(progress(any, &[7], &nobody()), unmet(&[]));
     assert_eq!(
-        progress(QuorumExpr::Any(&[]), &[2, 6], &nobody()),
+        progress(QuorumExpr::Any(&[]), &[2, 8], &nobody()),
         unmet(&[])
     );
 }
@@ -230,14 +236,14 @@ fn unknown_authors_leave_every_other_clause_of_a_composite_to_decide() {
     use ApprovalDiscard::AuthorsUnknown;
     static BOTH: [QuorumExpr; 2] = [TWO_DISTINCT, PROTECTOR];
     let unknown = AuthorSet::Unknown;
-    // 6 holds the protector clause; the separating clause before it
-    // neither holds nor fails, so it decides nothing for 6.
+    // 8 holds the protector clause; the separating clause before it
+    // neither holds nor fails, so it decides nothing for 8.
     let any = QuorumExpr::Any(&BOTH);
-    assert_eq!(progress(any, &[2, 3, 6], &unknown), met(&[6]));
+    assert_eq!(progress(any, &[2, 3, 8], &unknown), met(&[8]));
     let all = QuorumExpr::All(&BOTH);
-    assert_eq!(progress(all, &[2, 3, 6], &unknown), unmet(&[6]));
+    assert_eq!(progress(all, &[2, 3, 8], &unknown), unmet(&[8]));
     let left_out = [(2, AuthorsUnknown), (3, AuthorsUnknown)];
-    assert_eq!(discarded(all, &[2, 3, 6], &unknown), left_out);
+    assert_eq!(discarded(all, &[2, 3, 8], &unknown), left_out);
 }
 
 #[test]

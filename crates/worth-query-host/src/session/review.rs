@@ -2,11 +2,10 @@
 //! how ready it is, worked out in memory on one root as one principal may
 //! observe it, for a lander the principal names.
 
-use worth_home::MergeReadiness;
-use worth_id::{BranchId, EntityId};
-use worth_merge::MergePlanDigest;
+use worth_home::ApprovalReadiness;
+use worth_merge::ApprovalDigest;
 use worth_query_decl::WorthEntity;
-use worth_relational::{MergeConflict, Reader, Resolutions};
+use worth_relational::MergeConflict;
 
 use super::attributed::{self, FieldConflict, LandedEdge, LandedRow};
 use super::changes::{RowChange, RowChanges};
@@ -17,13 +16,13 @@ use crate::Error;
 /// principal may observe it.
 #[derive(Clone, Debug)]
 pub struct MergeReview {
-    digest: MergePlanDigest,
+    proposal: crate::ApprovalProposal,
     conflicts: Vec<MergeConflict>,
     fields: Vec<FieldConflict>,
     fast_forward: bool,
     up_to_date: bool,
     landed: Option<Landed>,
-    pub(super) readiness: MergeReadiness,
+    pub(super) readiness: ApprovalReadiness,
 }
 
 /// What a merge would land, as the principal may observe it.
@@ -37,8 +36,12 @@ struct Landed {
 impl MergeReview {
     /// The digest sealing the plan: the heads, the bases and every
     /// resolution.
-    pub fn digest(&self) -> MergePlanDigest {
-        self.digest
+    pub fn digest(&self) -> ApprovalDigest {
+        self.proposal.digest()
+    }
+
+    pub fn proposal(&self) -> &crate::ApprovalProposal {
+        &self.proposal
     }
 
     /// The conflicts on rows the principal may see on either side.
@@ -64,7 +67,7 @@ impl MergeReview {
     /// to land, as it may know it: a gate passes or fails only when it
     /// reads all the gate decides, and is unknown otherwise; each rule
     /// lists the approvals it counts and why it discards every other one.
-    pub fn readiness(&self) -> &MergeReadiness {
+    pub fn readiness(&self) -> &ApprovalReadiness {
         &self.readiness
     }
 
@@ -109,15 +112,8 @@ impl MergeReview {
 /// every other one is taken as kept on the target for its landing only.
 pub(super) fn review(
     core: &Core,
-    reader: (Reader, EntityId),
-    (target, source): (BranchId, BranchId),
-    resolutions: &Resolutions,
+    (landing, readiness): (worth_home::MergeLanding, ApprovalReadiness),
 ) -> Result<MergeReview, Error> {
-    // One root for the landing and its readiness: neither moves with a
-    // commit landing between them.
-    let (landing, readiness) = core
-        .rel
-        .review_merge((target, source), resolutions, reader)?;
     let preview = landing.preview;
     let landed = match landing.landed {
         None => None,
@@ -135,7 +131,7 @@ pub(super) fn review(
         }
     };
     Ok(MergeReview {
-        digest: preview.digest,
+        proposal: preview.proposal,
         fields: attributed::field_conflicts(core, &preview.conflicts),
         conflicts: preview.conflicts,
         fast_forward: preview.fast_forward,

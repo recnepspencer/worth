@@ -374,7 +374,8 @@ fn a_review_lists_a_kept_link_only_to_a_reader_of_its_row() {
         assert!(plan.choice(&directory_key(world.nodes[1])).is_some());
         let (review, _) = world
             .home
-            .review_merge((MAIN, world.fork), &plan, (reader.into(), reader))
+            .ref_transaction(MAIN, reader.into())
+            .review_merge(world.fork, &plan, reader, &Default::default())
             .unwrap();
         assert!(review.preview.conflicts.is_empty());
         let landed = review.landed.unwrap();

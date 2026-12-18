@@ -208,7 +208,8 @@ fn a_merge_surfaces_a_concurrent_edit_instead_of_overwriting_it() {
             .home
             .preview_merge(MAIN, fork, &resolutions)
             .unwrap()
-            .digest,
+            .proposal
+            .digest(),
     );
     court
         .home

@@ -45,7 +45,7 @@ impl MergeGovernance {
     }
 }
 
-use super::merge_touches::{Changes, Writes};
+use super::merge_touches::Writes;
 
 /// The rights merging `source` asks beyond its rows: a source not
 /// reconciled to the program's floors is judged completely, classes
@@ -75,7 +75,7 @@ impl Home {
         (target, source): (&BranchRef, &BranchRef),
         rows: (&RowSpace, &RowSpace),
         keys: &BTreeSet<RowKey>,
-        judged: (&MergeOptions, Option<&MergeEvidence>),
+        judged: (&MergeOptions, &MergeEvidence),
         facts: &Facts<'_, H, B>,
     ) -> Result<MergeAdmitted, Error> {
         let at_source = facts.with_branch(rows.1);
@@ -90,13 +90,16 @@ impl Home {
         (target, source): (&BranchRef, &BranchRef),
         rows: (&RowSpace, &RowSpace),
         keys: &BTreeSet<RowKey>,
-        (options, evidence): (&MergeOptions, Option<&MergeEvidence>),
+        (options, evidence): (&MergeOptions, &MergeEvidence),
         (facts, at_source): (&Facts<'_, H, B>, &dyn worth_authz::FactReader),
     ) -> Result<MergeAdmitted, Error> {
         // The source's protection binds whatever the target admits, actor
         // or not, so a sandbox that forbids merging out never lands.
         let source_protection = facts.protection(source.id, source.sharing.protection());
-        source_protection.require(BranchOperation::MergeAsSource, source.id)?;
+        let publication = evidence.proposal.publication()?;
+        if !publication.refs_only {
+            source_protection.require(BranchOperation::MergeAsSource, source.id)?;
+        }
         let protection = facts.protection(target.id, target.sharing.protection());
         let schema = &self.shared.schema;
         let policy = schema.branch_policy(protection.policy())?;
@@ -105,36 +108,36 @@ impl Home {
             MergeGovernance::of(protection, target.sharing),
         ) {
             (Some(actor), MergeGovernance::Ungoverned | MergeGovernance::Governed) => actor,
-            (None, MergeGovernance::Ungoverned) => return Ok(MergeAdmitted::default()),
-            (None, MergeGovernance::Governed) => {
+            (None, MergeGovernance::Ungoverned)
+                if options.intent.extra.rules().is_empty()
+                    && !options.intent.extra.require_fresh_auth =>
+            {
+                return Ok(MergeAdmitted::default())
+            }
+            (None, MergeGovernance::Governed | MergeGovernance::Ungoverned) => {
                 return Err(Error::Schema(
                     "a shared or protected branch merges only with an actor",
                 ))
             }
         };
-        let direct;
-        let writes = if let Some(evidence) = evidence {
-            &evidence.writes
-        } else {
-            let sides = [rows.0, rows.1];
-            let judged = Changes::between(sides).authority_keys(schema, keys)?;
-            direct = Writes::merging(schema, &judged, sides)?;
-            &direct
-        };
+        let writes = &evidence.writes;
         let touched = writes.touched();
         let audience = Audience::new(actor, target.id, self.now()?);
-        let rules = match (policy, evidence) {
-            (Some(policy), Some(_)) => triggered(policy, keys, &touched, [rows.0, rows.1])?,
-            _ => Vec::new(),
+        let extra = publication.additional();
+        let rules = triggered(
+            policy,
+            &extra,
+            publication.composed,
+            keys,
+            &touched,
+            [rows.0, rows.1],
+        )?;
+        let approvers = if rules.is_empty() && options.approver.is_none() {
+            Vec::new()
+        } else {
+            facts.approvers(evidence.proposal.subject(), evidence.proposal.digest())?
         };
-        // Recorded approvals are read only for a quorum to count them.
-        let approvers = match evidence {
-            Some(evidence) if !rules.is_empty() => {
-                facts.approvers((target.id, source.id), evidence.digest)?
-            }
-            _ => Vec::new(),
-        };
-        let resolving = evidence.map_or(&[][..], |evidence| &evidence.resolving[..]);
+        let resolving = &evidence.resolving;
         let mut request = MergeRequest::new(audience, source.id, &touched)
             .target_rights(&writes.required)
             .protected_by(protection)
@@ -142,21 +145,56 @@ impl Home {
             .source_facts(at_source)
             .approved_by_all(&approvers)
             .resolving(resolving);
+        // A missing or mismatched proof discloses nothing about which
+        // principals have already voted. The writer retires it only on success.
+        let fresh = options.intent.extra.require_fresh_auth
+            || policy.is_some_and(|p| p.requires_fresh_auth());
+        let step = fresh
+            .then(|| self.branch_step(audience, &evidence.proposal, options.proof))
+            .transpose()?;
+        let authorization = BranchAuthorization::all_from(schema.policy().clone());
+        if publication.refs_only {
+            // Each edit has already passed its own rights and direct-write
+            // checks. There is no merge right or commit to audit a bypass.
+            if publication.action.is_some() {
+                authorization.authorize_source_read(
+                    at_source,
+                    audience.on_branch(source.id),
+                    &touched,
+                )?;
+                authorization.authorize_source_read(facts, audience, &touched)?;
+            }
+            let demanded: Vec<_> = rules
+                .iter()
+                .map(|rule| (rule.id(), rule.quorum()))
+                .collect();
+            let request = request.authored_by(&evidence.authors).quorum(&demanded);
+            let approvers = authorization.require_quorum(facts, &request)?;
+            return Ok(MergeAdmitted {
+                mover: Some(audience),
+                step,
+                approvers,
+                bypassed: Vec::new(),
+            });
+        }
         if let Some(rights) = unreconciled_floors(schema, source)? {
             request = request.requiring(rights);
         }
-        if let Some(evidence) = evidence {
-            request = request.authored_by(&evidence.authors);
-        }
+        request = request.authored_by(&evidence.authors);
         if let Some(approver) = options.approver {
             request = request.approved_by(approver);
         }
-        let authorization = BranchAuthorization::all_from(schema.policy().clone());
         let gate = authorization.merge_gate();
         let (admission, bypassed) =
             with_bypass(&rules, (facts, schema.policy(), audience), |quorum| {
                 Ok(gate.admit(facts, &request.quorum(quorum))?)
             })?;
+        if options
+            .approver
+            .is_some_and(|who| !approvers.contains(&who))
+        {
+            return Err(Error::MergePlanChanged);
+        }
         // The named approver standing behind the merge is recorded with
         // every approver a quorum counted.
         let mut approvers = admission.approvers().to_vec();
@@ -168,6 +206,7 @@ impl Home {
         }
         Ok(MergeAdmitted {
             mover: Some(audience),
+            step,
             approvers,
             bypassed,
         })
@@ -181,7 +220,7 @@ impl Home {
         keys: &BTreeSet<RowKey>,
         options: &MergeOptions,
         evidence: &MergeEvidence,
-    ) -> Result<(), Error> {
+    ) -> Result<Option<worth_authz::FreshAuthAdmission>, Error> {
         let (reference, head) = (tx.opening_ref(), tx.branch_draft().base().clone());
         let source_ref = *tx.opening_root().reference(source)?;
         let admitted = tx.with_facts(|facts| {
@@ -189,11 +228,13 @@ impl Home {
                 (&reference, &source_ref),
                 (&head, &inputs.source),
                 keys,
-                (options, Some(evidence)),
+                (options, evidence),
                 facts,
             )
         })??;
-        admitted.record(tx, source)
+        let step = admitted.step;
+        admitted.record(tx, source)?;
+        Ok(step)
     }
 
     /// Admits telling `actor` a merge into `target` has conflicts: an
@@ -261,17 +302,37 @@ impl Home {
         root: &DbRoot,
         (target, source): (BranchId, BranchId),
         (source_rows, keys): (&RowSpace, &BTreeSet<RowKey>),
-        judged: (&MergeOptions, Option<&GateLanding>),
+        judged: (
+            &MergeOptions,
+            Option<&GateLanding>,
+            &crate::ApprovalProposal,
+        ),
         limits: &mut worth_relational::Validity,
-    ) -> Result<(), Error> {
+    ) -> Result<Option<worth_relational::LoggedWrite>, Error> {
         let head = &root.head(target)?.snapshot.rows;
         let facts = Facts::new(&root.home_rows, head);
         let reference = root.reference(target)?;
+        let sides = [head, source_rows];
+        let authority =
+            super::merge_touches::Changes::between(sides).authority_keys(self.schema(), keys)?;
+        let evidence = MergeEvidence {
+            writes: Writes::merging(self.schema(), &authority, sides)?,
+            proposal: judged.2.clone(),
+            // Never manufacture an empty author set for an advancing head.
+            authors: match judged.1 {
+                Some(landing) => {
+                    worth_relational::authors_of(root, judged.2.subject(), &landing.bases)?.0
+                }
+                None if keys.is_empty() => worth_authz::AuthorSet::known([]),
+                None => worth_authz::AuthorSet::Unknown,
+            },
+            resolving: Vec::new(),
+        };
         let admitted = self.admit_merge(
             (reference, root.reference(source)?),
             (head, source_rows),
             keys,
-            (judged.0, None),
+            (judged.0, &evidence),
             &facts,
         );
         let protection = facts.protection(target, reference.sharing.protection());
@@ -296,7 +357,13 @@ impl Home {
                 &root.head(source)?.snapshot.indexes,
             )?;
         }
-        Ok(())
+        if let Some(step) = admission.step {
+            let actor = admission
+                .mover
+                .ok_or(Error::Schema("missing publication actor"))?;
+            return self.step_write(root, actor, judged.2, step, limits);
+        }
+        Ok(None)
     }
 }
 

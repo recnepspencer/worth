@@ -51,14 +51,28 @@ fn limited_review(hidden: i64, visible: i64) -> Result<MergeReview, Error> {
     let choices = Resolutions::new();
     let review = reviewer.branches().preview_merge(fork, &choices);
     if let Ok(review) = &review {
-        // Changing the hidden write changes the content-addressed source.
-        // Only the exact heads, bases and home may affect this empty plan.
+        // Independently seal the two public branch identities, heads,
+        // home and empty terms. No hidden value enters the transcript.
+        use worth_id::{Derivation, Domain};
         let target = teller.pin().unwrap().commit();
-        let bases = branches.divergence(fork).unwrap().bases;
-        let mut plan = worth_merge::MergePlan::new(target, source, &bases);
-        plan.resolve(b"worth.relational.merge_plan.home", &super::HOME.to_bytes())
-            .unwrap();
-        assert_eq!(review.digest(), plan.digest());
+        let plan = choices.plan(super::HOME, target, source, &[]).unwrap();
+        let edits = Derivation::new(Domain::MergePlan)
+            .framed(b"edits")
+            .u64(0)
+            .finish();
+        let expected = Derivation::new(Domain::MergePlan)
+            .framed(b"publication")
+            .u64(worth_query_host::MAIN.get())
+            .u64(fork.get())
+            .fixed(&source.to_bytes())
+            .fixed(plan.resolutions_digest().as_bytes())
+            .fixed(&edits)
+            .framed(b"exact")
+            .fixed(&target.to_bytes())
+            .u64(0)
+            .framed(&[])
+            .finish();
+        assert_eq!(review.digest().to_bytes(), expected);
     }
     let landed = reviewer.branches().merge_branch(fork, &choices, None, None);
     assert!(

@@ -14,11 +14,21 @@ fn action_approval_on_a_measured_child_binds_its_source_fields() {
     let request = Reprice { cents: 70 };
     let plan = author.preview_action(row.id(), request).unwrap();
     assert_eq!(
-        reviewer.approve_action(&plan).unwrap(),
+        reviewer
+            .branches()
+            .approve(plan.proposal())
+            .map(|vote| vote.outcome)
+            .unwrap(),
         ApprovalOutcome::Counted
     );
     assert_eq!(
-        author.action_readiness_for(&plan).unwrap().verdict,
+        author
+            .approval_readiness(plan.proposal())
+            .unwrap()
+            .approvals
+            .remove(0)
+            .1
+            .verdict,
         GateReadiness::Pass
     );
     author
@@ -31,7 +41,10 @@ fn action_approval_on_a_measured_child_binds_its_source_fields() {
     assert_eq!(pin.row(row).unwrap().usd_cents, 70);
     assert_eq!(pair(&pin, owner, 7), (1, 70));
     assert_eq!(
-        author.action_readiness_for(&plan).unwrap_err().kind(),
+        author
+            .approval_readiness(plan.proposal())
+            .unwrap_err()
+            .kind(),
         worth_query_host::RefusalKind::StalePlan
     );
 }
@@ -52,8 +65,15 @@ fn action_approval_hides_measured_children_exactly_like_absent_ones() {
         assert!(
             matches!(reader.preview_action(id, request), Err(Error::NotFound(row)) if row == id)
         );
-        assert!(matches!(reader.approve_action(&plan), Err(Error::NotFound(row)) if row == id));
-        let result = reader.action_readiness_for(&plan).unwrap();
+        assert!(
+            matches!(reader.branches().approve(plan.proposal()).map(|vote|vote.outcome), Err(Error::NotFound(row)) if row == id)
+        );
+        let result = reader
+            .approval_readiness(plan.proposal())
+            .unwrap()
+            .approvals
+            .remove(0)
+            .1;
         assert_eq!(result.verdict, GateReadiness::Unknown);
         assert_eq!(result.reason, Some(ReadinessReason::SubjectUnavailable));
         assert!(result.approvers.is_empty() && result.discarded.is_empty());

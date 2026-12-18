@@ -1,72 +1,218 @@
-//! A merge approval: minted only by the approving principal's own session
-//! and recorded in the home, where it counts toward the target policy's
-//! quorums for exactly the plan it names.
+//! A typed action input and the subject revision its reviewers saw.
 
-use worth_authz::Ability;
-use worth_id::{BranchId, EntityId};
-use worth_merge::MergePlanDigest;
-use worth_relational::Resolutions;
+use std::marker::PhantomData;
 
-use super::branches::SessionBranches;
+use worth_authz::ApprovalSubject;
+use worth_authz::{Ability, FreshAuthProof};
+use worth_home::ApprovalProposal;
+use worth_id::EntityId;
+use worth_merge::ApprovalDigest;
+use worth_query_decl::{Action, ActionDecl, Declares, WorthAction, WorthRow};
+use worth_relational::{ActionPlan as BoundAction, ApprovalOutcome};
+use worth_value::{encode_column, Value};
+
+use super::Session;
+use crate::lifecycle::FrontDoorOp;
+use crate::write::{self, Acted, Draft, Run};
 use crate::Error;
 
-/// One principal's approval of one merge plan, minted by its own session:
-/// a merge presents it, and cannot claim an approver otherwise.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct MergeApproval {
-    pub(super) target: BranchId,
-    pub(super) source: BranchId,
-    pub(super) digest: MergePlanDigest,
-    pub(super) approver: EntityId,
+/// A previewed action. Keep the canonical slots private so even a non-Clone
+/// input can be reviewed repeatedly and executed exactly as previewed.
+pub struct ActionPlan<A> {
+    subject: EntityId,
+    slots: Vec<Option<Value>>,
+    bound: BoundAction,
+    proposal: ApprovalProposal,
+    action: PhantomData<fn() -> A>,
 }
 
-impl MergeApproval {
+impl<A: WorthAction + WorthRow> ActionPlan<A> {
+    pub fn subject(&self) -> EntityId {
+        self.subject
+    }
+
+    pub fn proposal(&self) -> &ApprovalProposal {
+        &self.proposal
+    }
+
+    pub fn input(&self) -> Result<A, Error> {
+        Ok(A::from_slots(&self.slots)?)
+    }
+
+    pub fn digest(&self) -> ApprovalDigest {
+        self.proposal.digest()
+    }
+}
+
+impl<P> Session<P> {
+    /// Bind the typed input to the subject on the current branch.
+    pub fn preview_action<A: WorthAction + WorthRow>(
+        &self,
+        subject: EntityId,
+        input: A,
+    ) -> Result<ActionPlan<A>, Error>
+    where
+        P: Declares<Action, A>,
+    {
+        self.core.admit(FrontDoorOp::Read)?;
+        let slots = input.into_slots()?;
+        let bound = self.bind_action(A::ACTION, subject, encode_column(&slots)?.as_bytes())?;
+        let view = self
+            .core
+            .open_view(self.branch()?, self.reader(), None)?
+            .view;
+        let digest = self
+            .core
+            .release_through(&view, || view.preview_action(&bound))?;
+        let digest = ApprovalDigest::from_bytes(digest);
+        Ok(ActionPlan {
+            subject,
+            slots,
+            bound,
+            proposal: ApprovalProposal::action(view.branch(), bound, digest),
+            action: PhantomData,
+        })
+    }
+
+    /// Review a declared action against the whole source contribution.
+    /// The row is the anchor for the action's declared ability, if any.
+    pub fn preview_branch_action<A: WorthAction + WorthRow>(
+        &self,
+        source: crate::BranchId,
+        subject: EntityId,
+        input: A,
+        intent: &crate::BranchIntent,
+    ) -> Result<ActionPlan<A>, Error>
+    where
+        P: Declares<Action, A>,
+    {
+        let target = self.branch()?;
+        self.branches().require_review(target, source)?;
+        let slots = input.into_slots()?;
+        let bound = self.bind_action(A::ACTION, subject, encode_column(&slots)?.as_bytes())?;
+        let (proposal, _) =
+            self.core
+                .rel
+                .review_branch_action((target, source), self.reader(), bound, intent)?;
+        Ok(ActionPlan {
+            subject,
+            slots,
+            bound,
+            proposal,
+            action: PhantomData,
+        })
+    }
+
+    fn bind_action(
+        &self,
+        decl: ActionDecl,
+        subject: EntityId,
+        payload: &[u8],
+    ) -> Result<BoundAction, Error> {
+        let rule = decl.approval_rule().ok_or(Error::unsupported(
+            decl.name(),
+            "the action declares no quorum",
+        ))?;
+        Ok(BoundAction::new(
+            decl.name(),
+            decl.version(),
+            subject,
+            payload,
+            (self.core.lowered).approval(&rule, self.core.program.parts().entities)?,
+        )
+        .requiring_fresh_auth(decl.fresh_auth_policy().is_some()))
+    }
+
+    /// Disclose every required clause on the same revision as the proposal.
+    pub fn approval_readiness(
+        &self,
+        proposal: &ApprovalProposal,
+    ) -> Result<crate::ApprovalReadiness, Error> {
+        self.core.admit(FrontDoorOp::Read)?;
+        match proposal.subject() {
+            ApprovalSubject::BranchSource { target, source, .. } => {
+                self.branches().require_review(target, source)?;
+                Ok(self.core.rel.branch_readiness(proposal, self.reader())?)
+            }
+            ApprovalSubject::Entity { branch, .. } => {
+                let view = self.core.open_view(branch, self.reader(), None)?.view;
+                self.core
+                    .release_through(&view, || proposal.entity_readiness(&view))
+            }
+        }
+    }
+
+    /// Each attempt checks the approved plan before invoking the closure.
+    /// A keyed replay returns its receipt.
+    pub fn act_approved<A: WorthAction + WorthRow, R>(
+        &self,
+        run: Run,
+        plan: &ActionPlan<A>,
+        proof: Option<&FreshAuthProof>,
+        mut write: impl FnMut(&mut Draft<'_, P, A>, &A) -> Result<R, Error>,
+    ) -> Result<Acted<R>, Error>
+    where
+        P: Declares<Action, A>,
+    {
+        let input = plan.input()?;
+        if self.branch()? != plan.proposal.subject().target() {
+            return Err(worth_relational::Error::StalePlan.into());
+        }
+        write::act(
+            &self.core,
+            (self.branch()?, self.reader()),
+            (plan.subject, proof),
+            Some((&plan.proposal, plan.bound)),
+            run,
+            |draft| write(draft, &input),
+        )
+    }
+}
+
+/// A receipt for a vote cast by the authenticated principal.
+#[derive(Clone, Debug, Eq, PartialEq)]
+// v2-guard: plain-data
+pub struct Approval {
+    pub(super) subject: ApprovalSubject,
+    pub(super) digest: ApprovalDigest,
+    pub(super) approver: EntityId,
+    pub outcome: ApprovalOutcome,
+}
+
+impl Approval {
+    pub fn digest(&self) -> ApprovalDigest {
+        self.digest
+    }
     pub fn approver(&self) -> EntityId {
         self.approver
     }
-
-    pub fn digest(&self) -> MergePlanDigest {
-        self.digest
-    }
 }
 
-impl<P> SessionBranches<'_, P> {
-    /// Approves merging `source` into `target` under the plan `digest`
-    /// with no resolutions, as the session's principal; see
-    /// [`Self::approve_plan`].
-    pub fn approve(
-        &self,
-        target: BranchId,
-        source: BranchId,
-        digest: MergePlanDigest,
-    ) -> Result<MergeApproval, Error> {
-        self.approve_plan((target, source), &Resolutions::new(), digest)
-    }
-
-    /// Approves merging `source` into `target` by the plan `resolutions`
-    /// make, which must still digest to `digest`, as the session's
-    /// principal. The approval is recorded in the home, where no rewind
-    /// takes it back, and counts toward the target policy's quorums for
-    /// exactly this plan; it is refused unless the principal may approve
-    /// on the target and read every row the merge touches.
-    pub fn approve_plan(
-        &self,
-        (target, source): (BranchId, BranchId),
-        resolutions: &Resolutions,
-        digest: MergePlanDigest,
-    ) -> Result<MergeApproval, Error> {
-        self.require(target, Ability::Approve)?;
-        self.require(source, Ability::Enter)?;
-        let principal = self.session.principal();
-        let plan = (resolutions, digest);
-        self.core()
-            .rel
-            .record_approval((target, source), principal, plan)?;
-        Ok(MergeApproval {
-            target,
-            source,
-            digest,
-            approver: self.session.principal(),
+impl<P> super::SessionBranches<'_, P> {
+    /// Validate and replace exactly one vote against the current authority.
+    pub fn approve(&self, proposal: &ApprovalProposal) -> Result<Approval, Error> {
+        let subject = proposal.subject();
+        match subject {
+            ApprovalSubject::Entity { branch, .. } => {
+                self.core().admit(FrontDoorOp::Act)?;
+                self.core().require(
+                    branch,
+                    write::writer(self.session.reader()),
+                    Ability::Enter,
+                )?;
+            }
+            ApprovalSubject::BranchSource { target, source, .. } => {
+                self.require(target, Ability::Approve)?;
+                self.require(source, Ability::Enter)?;
+            }
+        }
+        let approver = self.session.principal();
+        let outcome = self.core().rel.record_approval(approver, proposal)?;
+        Ok(Approval {
+            subject,
+            digest: proposal.digest(),
+            approver,
+            outcome,
         })
     }
 }

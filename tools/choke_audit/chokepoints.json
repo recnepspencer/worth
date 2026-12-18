@@ -95,7 +95,7 @@
       "match": {"kind": "method", "names": ["dispatch", "reconcile"]},
       "allow": [
         {"file": "crates/worth-home/src/publish/driving.rs", "fn": "AdmittedDriver::run"},
-        {"file": "crates/worth-home/src/merging.rs", "fn": "Home::merge_with"},
+        {"file": "crates/worth-home/src/merging/landing.rs", "fn": "Home::merge_with"},
         {"file": "crates/worth-home/src/merge_preview.rs", "fn": "Home::merged"},
         {"file": "crates/worth-home/src/transition.rs", "fn": "Home::with_program_transition"},
         {"file": "crates/worth-home/src/reconcile.rs", "fn": "Home::reconcile_branch"},
@@ -113,7 +113,7 @@
     {
       "id": "action-approval-spend",
       "crates": ["worth-query-host"],
-      "match": {"kind": "ident", "names": ["spend_action_approval"]},
+      "match": {"kind": "ident", "names": ["spend_approval", "spend_action_approval", "record_branch_action"]},
       "allow": [{"file": "crates/worth-query-host/src/write/action.rs", "fn": "ActionRun::seal"}],
       "why": "spends an action approval outside the transaction fence shared by fresh and keyed runs"
     },

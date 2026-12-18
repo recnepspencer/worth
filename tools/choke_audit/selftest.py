@@ -172,7 +172,7 @@ LIVE_PLANTS = {
     "exec-worker-creation": ("crates/worth-signal/src/lib.rs", "fn bypass() { std::thread::spawn(|| ()); }"),
     "exec-thread-import": ("crates/worth-store/src/store.rs", "use std::thread;"),
     "action-approval-spend": ("crates/worth-query-host/src/write/action.rs",
-                              "fn bypass(tx: &mut Tx) { let _ = tx.spend_action_approval(plan, digest); }"),
+                              "fn bypass(tx: &mut Tx) { let _ = home.spend_approval(tx, plan, proof, admission); }"),
     "home-fresh-auth-landing": ("crates/worth-relational/src/commit/fresh_auth.rs",
                                 "fn bypass(p: &mut Prepared, at: Stamp) { p.take_spends().land(at); }"),
     "http-dispatch-path": ("crates/worth-http/src/lib.rs", "fn bypass(s: S) { s.open_session(caller); }"),

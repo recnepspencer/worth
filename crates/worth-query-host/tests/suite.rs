@@ -19,6 +19,7 @@ mod suite {
     mod actions_and_producers;
     mod approval_trigger_identity;
     mod approvals_declared_later;
+    mod approved_publication;
     mod atomic_branch_records;
     mod atomic_governance;
     mod atomic_refs;

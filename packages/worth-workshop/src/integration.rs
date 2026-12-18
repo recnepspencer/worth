@@ -8,7 +8,7 @@ use worth_jobs::{
     WebhookAdmission, WebhookConfig, WebhookMount,
 };
 use worth_query_host::{
-    BranchId, HomeWorkerBuilder, MergeApproval, MergeReview, Receipt, Resolutions, Session, MAIN,
+    Approval, BranchId, HomeWorkerBuilder, MergeReview, Receipt, Resolutions, Session,
 };
 use worth_sso::HybridVerifyingKey;
 
@@ -113,13 +113,9 @@ impl PurchaseDesk {
     pub fn approve(
         &self,
         approver: &Session<Workshop>,
-        intake: BranchId,
         review: &MergeReview,
-    ) -> Result<MergeApproval, Error> {
-        let plan = (MAIN, intake);
-        Ok(approver
-            .branches()
-            .approve_plan(plan, &Resolutions::new(), review.digest())?)
+    ) -> Result<Approval, Error> {
+        Ok(approver.branches().approve(review.proposal())?)
     }
 
     /// `lander` lands `intake` on `MAIN` under `approval`; the intake is
@@ -128,7 +124,7 @@ impl PurchaseDesk {
         &self,
         lander: &Session<Workshop>,
         intake: BranchId,
-        approval: Option<&MergeApproval>,
+        approval: Option<&Approval>,
     ) -> Result<Receipt, Error> {
         let plan = (intake, &Resolutions::new());
         Ok(self

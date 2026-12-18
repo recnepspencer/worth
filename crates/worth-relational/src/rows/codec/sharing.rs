@@ -139,7 +139,7 @@ impl BranchSharingRow {
 
     /// The WAL and checkpoint form: one bit per flag, in declaration order,
     /// then [`POLICY_BIT`] and the policy id above it when one is named.
-    pub(crate) fn bits(self) -> u64 {
+    pub fn bits(self) -> u64 {
         let flags = self.flags().into_iter().enumerate();
         let flags = flags.fold(0, |bits, (at, on)| bits | u64::from(on) << at);
         match self.policy {

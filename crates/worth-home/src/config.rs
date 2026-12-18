@@ -13,6 +13,7 @@ use worth_relational::RolloutPosture;
 
 #[derive(Clone)]
 pub struct HomeConfig {
+    pub(crate) fresh_auth: Option<worth_authz::AuthChallengePolicy>,
     pub(crate) home: HomeId,
     archive_program: Option<(&'static str, u16)>,
     pub(crate) clock: Arc<dyn Clock>,
@@ -28,10 +29,17 @@ pub struct HomeConfig {
 const DEFAULT_LIVE_CAPACITY: NonZeroUsize = NonZeroUsize::MIN.saturating_add(63);
 
 impl HomeConfig {
+    #[must_use]
+    pub fn fresh_auth(mut self, policy: Option<worth_authz::AuthChallengePolicy>) -> Self {
+        self.fresh_auth = policy;
+        self
+    }
+
     /// A home that reads time only from `clock` and runs serially.
     pub fn new(home: HomeId, clock: Arc<dyn Clock>) -> Self {
         Self {
             home,
+            fresh_auth: None,
             archive_program: None,
             clock,
             workers: ExecutionRequestPolicy::Serial,

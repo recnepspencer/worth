@@ -56,6 +56,22 @@ impl GrantReads {
 }
 
 impl Tx {
+    /// A branch action only spends its approval on the heads it judged.
+    pub fn record_branch_action(
+        &mut self,
+        source: BranchId,
+        digest: [u8; 32],
+        approvers: Vec<EntityId>,
+    ) -> Result<(), Error> {
+        let head = self.base.reference(source)?.head;
+        self.catalog.approved_heads = Some([(self.branch, self.reference.head), (source, head)]);
+        self.governed.approvers = approvers;
+        self.spend_nonce(
+            crate::constraints::action_nonce_key(digest),
+            Error::ActionPlanSpent,
+        )
+    }
+
     /// Installed grants on the target at the opening root, in id order.
     pub fn list_grants(&mut self, target: GrantTarget) -> Result<Vec<Grant>, Error> {
         self.with_facts(|facts| {

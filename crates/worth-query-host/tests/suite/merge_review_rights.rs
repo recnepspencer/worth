@@ -13,9 +13,9 @@ use worth_query_decl::{
     WorthBranchPolicy, WorthSchema,
 };
 use worth_query_host::{
-    Acted, ApprovalDiscard, BranchId, CursorKey, Error, GrantTarget, Home, HomeConfig,
-    LandingOutcome, LandingRequest, MergePlanDigest, RamDisk, RamMedia, RefusalKind, Resolutions,
-    Run, ScopeKey, Session, MAIN,
+    Acted, ApprovalDigest, ApprovalDiscard, BranchId, CursorKey, Error, GrantTarget, Home,
+    HomeConfig, LandingOutcome, LandingRequest, RamDisk, RamMedia, RefusalKind, Resolutions, Run,
+    ScopeKey, Session, MAIN,
 };
 
 use super::fixture::{clock, grant, seeded, text, HOME};
@@ -175,20 +175,18 @@ fn readiness_names_each_discarded_approval_with_its_reason() {
         .alice
         .branches()
         .preview_merge(source, &Resolutions::new());
-    let digest = digest.unwrap().digest();
-    desks
-        .alice
-        .branches()
-        .approve(MAIN, source, digest)
-        .unwrap();
+    let plan = digest.unwrap();
+    let digest = plan.digest();
+    desks.alice.branches().approve(plan.proposal()).unwrap();
     assert_eq!(reasons(&desks.alice, source), [ApprovalDiscard::Lander]);
     assert_eq!(
         reasons(&desks.auditor, source),
         [ApprovalDiscard::AuthorCannotApprove]
     );
     // A digest carried as text through a review UI round-trips.
-    let carried: MergePlanDigest = digest.to_string().parse().unwrap();
-    desks.bob.branches().approve(MAIN, source, carried).unwrap();
+    let carried: ApprovalDigest = digest.to_string().parse().unwrap();
+    assert_eq!(carried, plan.digest());
+    desks.bob.branches().approve(plan.proposal()).unwrap();
     desks.alice.branches().switch(source).unwrap();
     file(&desks.alice, ScopeKey::new(0), "toner low");
     desks.alice.branches().switch(MAIN).unwrap();
@@ -204,24 +202,19 @@ fn readiness_for_another_lander_discards_that_landers_own_approval() {
     let desks = desks();
     let source = feature(&desks.alice, "feature", &["printer jam"]);
     let none = Resolutions::new();
-    let digest = desks
-        .alice
-        .branches()
-        .preview_merge(source, &none)
-        .unwrap()
-        .digest();
-    desks.bob.branches().approve(MAIN, source, digest).unwrap();
+    let plan = desks.alice.branches().preview_merge(source, &none).unwrap();
+    desks.bob.branches().approve(plan.proposal()).unwrap();
     let auditing = desks.auditor.branches();
     let for_alice = auditing
         .readiness_for(source, &none, desks.alice.principal())
         .unwrap();
-    assert!(for_alice.approvals[0].1.met, "{for_alice:?}");
+    assert!(for_alice.approvals[0].1.met(), "{for_alice:?}");
     let for_bob = auditing
         .readiness_for(source, &none, desks.bob.principal())
         .unwrap();
     let (_, progress) = &for_bob.approvals[0];
     assert!(
-        !progress.met && progress.approvers.is_empty(),
+        !progress.met() && progress.approvers.is_empty(),
         "{for_bob:?}"
     );
     assert_eq!(progress.discarded[0].1, ApprovalDiscard::Lander);
@@ -235,7 +228,10 @@ fn readiness_for_another_lander_discards_that_landers_own_approval() {
         .alice
         .branches()
         .readiness_for(source, &none, desks.alice.principal());
-    assert!(own.unwrap().approvals[0].1.met);
+    assert_eq!(
+        own.unwrap().approvals[0].1.verdict,
+        worth_query_host::GateReadiness::Unknown
+    );
 }
 
 #[test]
@@ -243,13 +239,8 @@ fn a_landing_answers_its_receipt_with_the_plan_it_landed() {
     let desks = desks();
     let source = feature(&desks.alice, "feature", &["printer jam", "toner low"]);
     let none = Resolutions::new();
-    let digest = desks
-        .alice
-        .branches()
-        .preview_merge(source, &none)
-        .unwrap()
-        .digest();
-    desks.bob.branches().approve(MAIN, source, digest).unwrap();
+    let plan = desks.alice.branches().preview_merge(source, &none).unwrap();
+    desks.bob.branches().approve(plan.proposal()).unwrap();
     let request = LandingRequest {
         source,
         resolutions: none,
@@ -258,7 +249,7 @@ fn a_landing_answers_its_receipt_with_the_plan_it_landed() {
     let LandingOutcome::Landed { receipt, review } = outcome else {
         panic!("the approved merge lands: {outcome:?}");
     };
-    assert_eq!(review.digest(), digest);
+    assert_eq!(review.digest(), plan.digest());
     assert_eq!(receipt.commit(), Some(desks.alice.pin().unwrap().commit()));
     assert_eq!(review.landed_of::<Ticket>().unwrap().len(), 2);
 }

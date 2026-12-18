@@ -736,14 +736,15 @@ pub struct ReleaseEco {
 let input = ReleaseEco { revision: 7 };
 let plan: ActionPlan<ReleaseEco> = session.preview_action(eco.id(), input)?;
 for reviewer in [&qa_one, &qa_two] {
-    match reviewer.approve_action(&plan)? {
+    match reviewer.branches().approve(plan.proposal())?.outcome {
+        ApprovalOutcome::Recorded => unreachable!("branch vote"),
         ApprovalOutcome::Counted => show_counted(),
         ApprovalOutcome::AlreadyCounted => show_duplicate(),
         ApprovalOutcome::Discarded(why) => show_discard(why),
     }
 }
-let readiness = session.action_readiness_for(&plan)?;
-if readiness.verdict == GateReadiness::Pass {
+let readiness = session.approval_readiness(plan.proposal())?;
+if readiness.approvals.iter().all(|(_, progress)| progress.met()) {
     session.act_approved(Run::Fresh, &plan, None, |draft, approved| {
         draft.set(eco, Eco::RELEASED, approved.revision)
     })?.executed()?;
@@ -2403,17 +2404,18 @@ session.branches().merge_branch(explore, &Resolutions::default(), Some(review.di
 ```
 
 For an atomic cutover, use the following in place of the final merge above.
-The session must hold fork and direct-write rights on the target and
+The session must hold fork and commit rights on the target and
 `Protect` on the source, in addition to the ordinary merge rights.
 
 ```rust
 use worth_query_host::{BranchProtection, RefOrigin};
 
-let receipt = session.branches().ref_transaction()?
+let cutover = session.branches().ref_transaction()?
     .pin("release/v1", RefOrigin::LandedCommit)
     .tag(7, None, RefOrigin::LandedCommit)
-    .protect(explore, BranchProtection::open().forbid_direct_writes())
-    .merge(explore, &Resolutions::default(), Some(review.digest()), None)?;
+    .protect(explore, BranchProtection::open().forbid_direct_writes());
+let review = cutover.preview_merge(explore, &Resolutions::default())?;
+let receipt = cutover.merge(explore, &Resolutions::default(), Some(review.digest()), None)?;
 ```
 
 The pin is immutable and takes the program's rules for its name. The tag
@@ -2423,7 +2425,49 @@ operation leaves every ref unchanged. The receipt identifies one WAL frame.
 `LandedCommit` selects the result of the merge, including a fast-forward or
 an already current target. `BranchHead` selects the head before the merge.
 For a publication without a merge use `BranchHead` and finish with
-`.publish()?`. All edits use the authority in force before the publication.
+`.publish(None)?`. All edits use the authority in force before the publication.
+A tag on the opening head also needs direct-write permission.
+
+To keep votes across unrelated target commits, bind the release terms before
+previewing. Here `team` is the additional group principal and `issuer` is the
+issuer trusted by `HomeConfig::fresh_auth`. The application supplies verified
+authentication evidence to that issuer.
+
+```rust
+use std::num::NonZeroU8;
+use worth_query_host::{BranchIntent, ExtraClauses, GrantTarget, RuleId};
+
+let mut extra = ExtraClauses::default().group(RuleId::new(73), team, NonZeroU8::MIN, true);
+extra.require_fresh_auth = true;
+let intent = BranchIntent { source_pinned: true, extra, payload: None };
+fn release<P>(branches: worth_query_host::SessionBranches<'_, P>)
+    -> Result<worth_query_host::RefTransaction<'_, P>, worth_query_host::Error> {
+    Ok::<_, worth_query_host::Error>(branches.ref_transaction()?
+        .pin("release/v2", RefOrigin::LandedCommit)
+        .tag(8, None, RefOrigin::LandedCommit)
+        .protect(explore, BranchProtection::open().forbid_delete()))
+}
+let choices = Resolutions::new();
+let review = release(session.branches().governed(intent.clone(), None))?
+    .preview_merge(explore, &choices)?;
+let proposal = review.proposal();
+reviewer.branches().approve(proposal)?;
+team_member.branches().approve(proposal)?;
+let proof = issuer.issue(&evidence, session.principal(), proposal.intent(),
+                         [GrantTarget::Branch(main)])?;
+let receipt = release(session.branches().governed(intent, Some(&proof)))?
+    .merge(explore, &choices, Some(proposal.digest()), None)?;
+```
+
+Each extra clause joins the installed policy. A changed source, new conflict,
+changed contribution or revoked grant can invalidate a previously ready
+release. The default `ExactHeads` also invalidates on every target advance.
+Use `preview_publication` and `publish(Some(proposal.digest()))` for a reviewed
+publication at the current head. For a typed branch action, call
+`session.preview_branch_action(explore, anchor.id(), input, &intent)` and
+`act_approved`. The anchor selects the declared ability. Author separation
+covers the entire source contribution, including replay origins. A branch
+vote returns `Recorded` and each rule assesses it at the current fence.
 
 - **Forks.** `branches().fork(name, DurabilityPolicy::MemoryOnly,
   ForkGrantCeiling::..)` makes a speculative fork. Effectful actions are
@@ -2441,7 +2485,7 @@ For a publication without a merge use `BranchHead` and finish with
   Pass `TagChange::Create(commit)`, `Move { expected, to }` or
   `Delete { expected }` to `branches().change_tag(branch, slot, change)`.
   Reads require entry. Changes also require direct commit authority.
-- **Approvals.** Only a merge gathers approvals. A policy that asks for them
+- **Approvals.** Merges, actions and ref publications can require approval. A branch policy that asks for votes
   must also declare `forbid_direct_writes` or the program is refused. That
   closes direct commits, cherry-picks, reverts, reapplied merges, gesture
   adoption, undo and redo. Protecting a branch under such a policy without
@@ -2462,7 +2506,7 @@ For a publication without a merge use `BranchHead` and finish with
   `session.branches().reapply_undone_merge(commit)?` reapplies a merge
   retained in the current branch's history or at its redo tip.
 - **Review.** `preview_merge` works out the whole three-way merge in memory.
-  It returns conflicts, landed rows and edges, and a `MergePlanDigest`.
+  It returns conflicts, landed rows and edges, and an `ApprovalDigest`.
   Settle conflicts with `Resolutions`, then land with `merge_branch`, which
   compares and swaps on the digest. `field_conflicts()` names each
   conflict's entity and field, and `choose_field(id, Account::CREDIT_LIMIT, side)`
@@ -2487,9 +2531,9 @@ For a publication without a merge use `BranchHead` and finish with
   `branches.discard_merge_review(source)?` to delete your own draft.
   Landing clears all reviewers' drafts for that branch pair atomically.
 - **Protected targets.** On a target with `require_distinct_approver`, the
-  approver's own session mints a `MergeApproval` with
-  `branches().approve(target, source, digest)`. A holder of `Approve` without
-  `Merge` may `preview_merge` the plan it approves. `MergePlanDigest` prints
+  approver's own session mints an `Approval` with
+  `branches().approve(review.proposal())`. A holder of `Approve` without
+  `Merge` may `preview_merge` the plan it approves. `ApprovalDigest` prints
   as 64 hex digits and parses back with `str::parse`. `from_bytes` and
   `as_bytes` give the raw 32 bytes.
   `BranchProtection::without(ProtectionRule::..)` lifts one rule and keeps
@@ -2565,7 +2609,7 @@ let intake = admitted.intake.expect("a staged result names its intake");
 
 // Review and land: another principal approves, the lead merges.
 let review = rev.branches().preview_merge(intake, &Resolutions::new())?;
-let approval = rev.branches().approve_plan((MAIN, intake), &Resolutions::new(), review.digest())?;
+let approval = rev.branches().approve(review.proposal())?;
 jobs.intakes().land(AI_QUOTES, &lead, (intake, &Resolutions::new()), Some(&approval))?;
 // Or throw it away: nothing of it reaches MAIN.
 jobs.intakes().reject(AI_QUOTES, &lead, other_intake)?;
@@ -3284,7 +3328,7 @@ takes four steps:
 let proof = buyer.step_up(&buyer_door, desk.issuer(), BOLTS)?; // WebAuthn, user-verified
 desk.accept_price(&buyer, BOLTS, quoted, Some(&proof))?;
 let review = desk.review(&buyer, intake)?;            // preview_merge
-let approval = desk.approve(&buyer, intake, &review)?; // approve_plan
+let approval = desk.approve(&buyer, &review)?;
 desk.land(&lead, intake, Some(&approval))?;           // a distinct lander
 ```
 

@@ -49,7 +49,13 @@ impl Home {
         let pass = admit::<TagFrontierOp>(&self.shared.admission)?;
         self.moved(&pass, &[], |root, limits| {
             let current = if let Some((branch, reader)) = by {
-                self.admit_tag(root, branch, reader, limits)?;
+                self.admit_tag(
+                    root,
+                    branch,
+                    reader,
+                    worth_relational::RefOrigin::BranchHead,
+                    limits,
+                )?;
                 if let Some(id) = target {
                     root.branch_commit(branch, id)?;
                 }
@@ -70,6 +76,7 @@ impl Home {
         root: &DbRoot,
         branch: BranchId,
         reader: Reader,
+        origin: worth_relational::RefOrigin,
         limits: &mut worth_relational::Validity,
     ) -> Result<(), Error> {
         let head = root.head(branch)?;
@@ -78,7 +85,15 @@ impl Home {
         let now = self.now()?;
         let actor = Audience::new(reader.principal(), branch, now);
         limits.grant(root, actor)?;
-        let protection = self.shared.schema.enforced(root.protection(branch)?);
+        // Only the merge itself can produce a landed commit. It already
+        // passed merge protection and quorum. Still demand the tag writer's
+        // Commit grant. Every other tag is a direct write.
+        let protection = match origin {
+            worth_relational::RefOrigin::LandedCommit => worth_authz::BranchProtection::open(),
+            worth_relational::RefOrigin::BranchHead => {
+                self.shared.schema.enforced(root.protection(branch)?)
+            }
+        };
         let write = WriteRequest::new(actor, protection, &[]);
         let admitted = auth
             .authorize_source_read(&facts, reader.on(branch, now), &[])

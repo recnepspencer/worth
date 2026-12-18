@@ -8,7 +8,8 @@ and gap-free positions: crates/worth-store/src/archive/chain.rs VerifiedChain.ex
 and crates/worth-home/src/blob_gc.rs Reachability.logged.
 Modeled paths: crates/worth-id/src/audit.rs AuditStream.link, framing length modeled
 as a Nat denoting its u64 LE field. Omitted previous and dropped length are
-mutated. The Bank conformance test binds both optional account suffixes and
+mutated. The Bank conformance test binds both optional account suffixes
+inside the commit operation (before the publication writes and effects) and
 the linked digests of the complete original payloads at 29 and 30.
 Unmodeled: SHA-256, Ed25519, deployment custody, semantic replay and I/O.
 -/
@@ -74,8 +75,11 @@ def suffix (metadata : Option Body) := account metadata ++ [0,0,0,0,0]
 
 def metaVector : Body := [160, 204, 105, 67, 177, 140, 134, 254, 110, 138, 45, 89, 0, 0, 0, 0, 64, 66, 15, 0, 0, 0, 0, 0, 8, 0, 0, 0, 116, 114, 97, 110, 115, 102, 101, 114, 0, 0, 0, 0, 0, 0, 0, 0, 0]
 def suffixVector : Body := [1, 160, 204, 105, 67, 177, 140, 134, 254, 110, 138, 45, 89, 0, 0, 0, 0, 64, 66, 15, 0, 0, 0, 0, 0, 8, 0, 0, 0, 116, 114, 97, 110, 115, 102, 101, 114, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
-def lengthVector : Body := [529, 830]
-def digestVector : Body := [39, 125, 44, 2, 234, 153, 90, 154, 133, 89, 248, 227, 87, 1, 111, 21, 8, 115, 166, 141, 218, 150, 227, 89, 57, 22, 4, 229, 23, 70, 195, 154, 97, 237, 245, 221, 152, 181, 204, 216, 110, 159, 82, 194, 51, 224, 207, 82, 212, 106, 136, 38, 238, 130, 126, 187, 234, 98, 238, 105, 229, 180, 192, 159]
+-- RootDelta::Transaction carries two publication writes after the first
+-- commit and none after the second. These offsets locate the account tag.
+def accountOffsets : Body := [354, 784]
+def lengthVector : Body := [542, 843]
+def digestVector : Body := [39, 143, 146, 59, 16, 82, 145, 183, 68, 64, 103, 16, 114, 224, 248, 138, 174, 39, 222, 182, 72, 131, 173, 110, 62, 98, 46, 189, 151, 107, 160, 161, 94, 203, 252, 201, 224, 131, 136, 27, 144, 27, 166, 19, 82, 100, 241, 222, 29, 141, 131, 73, 63, 46, 86, 155, 146, 228, 226, 182, 236, 104, 63, 138]
 
 theorem vector_conforms :
     suffix none = [0,0,0,0,0,0] ∧ suffix (some metaVector) = suffixVector ∧

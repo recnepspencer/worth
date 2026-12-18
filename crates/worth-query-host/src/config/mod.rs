@@ -280,6 +280,7 @@ impl HomeConfig {
 
     pub(crate) fn relational(&self) -> worth_home::HomeConfig {
         let config = worth_home::HomeConfig::new(self.home, self.clock.clone())
+            .fresh_auth(self.fresh_auth)
             .workers(self.workers)
             .cache_pool(
                 self.cache_pool

@@ -1,6 +1,7 @@
 //! Composed publications. All permissions, tag comparisons, names and
 //! allocations are decided together on the root receiving the WAL frame.
-use super::publish::group::{Edit, Edits};
+use super::proposal::Edit;
+use super::publish::group::Edits;
 use crate::{CommitNote, Error, ForkNote, Home, MergeOptions, Receipt};
 use worth_authz::{Ability, BranchProtection};
 use worth_id::{BranchId, CommitId};
@@ -32,6 +33,22 @@ impl Home {
 }
 
 impl RefTransaction<'_> {
+    pub fn review_merge(
+        &self,
+        source: BranchId,
+        choices: &worth_relational::Resolutions,
+        lander: worth_id::EntityId,
+        intent: &crate::BranchIntent,
+    ) -> Result<(crate::MergeLanding, crate::ApprovalReadiness), Error> {
+        let publication = super::proposal::Publication::new(intent, &self.edits, false);
+        self.home.review_merge(
+            (self.branch, source),
+            choices,
+            (self.reader, lander),
+            &publication,
+        )
+    }
+
     /// Open a durable immutable named ref under its declared policy.
     pub fn pin(mut self, name: &str, origin: RefOrigin, protection: BranchProtection) -> Self {
         self.edits
@@ -76,7 +93,26 @@ impl RefTransaction<'_> {
     }
 
     /// Publish without moving the head. Use BranchHead for pins and tags.
-    pub fn publish(self) -> Result<Receipt, Error> {
+    pub fn preview_publication(
+        &self,
+        intent: &crate::BranchIntent,
+    ) -> Result<(crate::ApprovalProposal, crate::ApprovalReadiness), Error> {
+        let publication = super::proposal::Publication::new(intent, &self.edits, true);
+        let (landing, readiness) = self.home.review_merge(
+            (self.branch, self.branch),
+            &Default::default(),
+            (self.reader, self.reader.principal()),
+            &publication,
+        )?;
+        Ok((landing.preview.proposal, readiness))
+    }
+
+    pub fn publish(
+        self,
+        intent: &crate::BranchIntent,
+        expected: Option<worth_merge::ApprovalDigest>,
+        proof: Option<&worth_authz::FreshAuthProof>,
+    ) -> Result<Receipt, Error> {
         if self.edits.is_empty() {
             return Err(Error::Schema("empty ref transaction"));
         }
@@ -92,11 +128,42 @@ impl RefTransaction<'_> {
             reader: self.reader,
             edits: self.edits,
         };
+        let publication = super::proposal::Publication::new(intent, &edits.edits, true);
         let pass = admit::<WriteRecordsOp>(&self.home.shared.admission)?;
         let lanes = edits.lanes(vec![self.branch]);
         self.home.moved(&pass, &lanes, |root, limits| {
+            let branch = self.branch;
+            let head = root.reference(branch)?.head;
+            let proposal = publication.proposal(
+                root.home,
+                (branch, branch),
+                (head, head),
+                &Default::default(),
+                None,
+            )?;
+            let options = MergeOptions {
+                actor: Some(self.reader.principal()),
+                intent: intent.clone(),
+                proof,
+                expected,
+                ..Default::default()
+            };
             let mut delta = RootDelta::transaction(Vec::new(), Vec::new());
             edits.compose(self.home, root, self.branch, limits, &mut delta)?;
+            if expected.is_some_and(|digest| digest != proposal.digest()) {
+                return Err(Error::MergePlanChanged);
+            }
+            let rows = &root.head(branch)?.snapshot.rows;
+            let spend = self.home.admit_on_head(
+                root,
+                (branch, branch),
+                (rows, &Default::default()),
+                (&options, None, &proposal),
+                limits,
+            )?;
+            if let RootDelta::Transaction { writes, .. } = &mut delta {
+                writes.extend(spend);
+            }
             Ok(delta)
         })
     }
@@ -190,7 +257,7 @@ impl Edits {
                 }
                 Edit::Tag(slot, expected, origin) => {
                     admit::<TagFrontierOp>(&home.shared.admission)?;
-                    home.admit_tag(root, target, self.reader, limits)?;
+                    home.admit_tag(root, target, self.reader, origin, limits)?;
                     let tag = branch_slot(target, slot);
                     if !slots.insert(slot) {
                         return Err(Error::TagMoved);

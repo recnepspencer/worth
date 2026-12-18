@@ -94,7 +94,13 @@ fn readiness(shown: &str, brought: Brought) -> (Vec<(GateId, GateReadiness)>, bo
     govern(&home, MAIN);
     let reviewer = (principal(ALICE).into(), principal(ALICE));
     let (_, readiness) = home
-        .review_merge((MAIN, FEATURE), &Resolutions::new(), reviewer)
+        .ref_transaction(MAIN, reviewer.0)
+        .review_merge(
+            FEATURE,
+            &Resolutions::new(),
+            reviewer.1,
+            &Default::default(),
+        )
         .unwrap();
     // Landed by Bob, who reads and writes both partitions: only the gate
     // decides it, where Alice herself may not move the hidden row.

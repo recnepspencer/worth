@@ -53,9 +53,9 @@ fn enough_voters_and_individual_counts_do_not_imply_a_matching() {
         .join(principal(3), QA)
         .join(principal(2), LEAD);
     w.allow(principal(4), &[Ability::Protect], GrantTarget::Branch(MAIN));
-    let test = |w: &FactWorld| progress_on(w, w, RULES, &[2, 3, 4, 6], &nobody());
+    let test = |w: &FactWorld| progress_on(w, w, RULES, &[2, 3, 4, 8], &nobody());
     let short = test(&w);
-    assert_eq!(slots(&short.counted), [2, 3, 4, 6]);
+    assert_eq!(slots(&short.counted), [2, 3, 4, 8]);
     assert!(!short.met);
     w.join(principal(4), QA);
     assert!(test(&w).met);

@@ -207,14 +207,13 @@ fn a_merge_lands_once_its_approval_rule_and_gate_are_satisfied() {
     // A gate over the whole table is judged only by the merge itself.
     assert_eq!(readiness.gates, vec![(PRICED.id(), GateReadiness::Unknown)]);
     let waiting = ApprovalProgress {
-        met: false,
+        verdict: GateReadiness::Unknown,
+        reason: Some(worth_query_host::ReadinessReason::AccountIdentitiesHidden),
         approvers: Vec::new(),
         discarded: Vec::new(),
     };
     assert_eq!(readiness.approvals, vec![(REVIEWED.id(), waiting)]);
-    bob.branches()
-        .approve(MAIN, source, review.digest())
-        .unwrap();
+    bob.branches().approve(review.proposal()).unwrap();
     let outcome = alice.branches().try_land(&request).unwrap();
     assert!(
         matches!(outcome, LandingOutcome::Landed { .. }),
@@ -275,9 +274,7 @@ fn a_price_cut_waits_for_a_resolution_by_a_holder_of_the_pricing_ability() {
         .branches()
         .preview_merge(source, &resolutions)
         .unwrap();
-    bob.branches()
-        .approve_plan((MAIN, source), &resolutions, resolved.digest())
-        .unwrap();
+    bob.branches().approve(resolved.proposal()).unwrap();
     let request = landing(source, resolutions);
     let refused = alice.branches().try_land(&request);
     assert!(matches!(refused, Err(Error::Authz(_))), "{refused:?}");

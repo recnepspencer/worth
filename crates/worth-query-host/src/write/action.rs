@@ -10,7 +10,7 @@ use worth_authz::{
 };
 use worth_id::{derive, BranchId, Domain, EntityId};
 use worth_query_decl::{ActionDecl, ActionWrite, EffectPosture, WorthAction};
-use worth_relational::{ActionPlan, ReadView, Reader, StepUp, Tx};
+use worth_relational::{ReadView, Reader, StepUp, Tx};
 
 use super::{Run, WriteLog};
 use crate::home::Core;
@@ -29,16 +29,17 @@ pub fn action_intent<A: WorthAction>(subject: EntityId) -> IntentDigest {
 }
 
 /// An admitted action about to run.
-pub(crate) struct ActionRun {
+pub(crate) struct ActionRun<'a> {
+    proof: Option<&'a FreshAuthProof>,
     decl: ActionDecl,
     subject: EntityId,
     intent: IntentDigest,
     view: Option<ReadView>,
     admission: Option<FreshAuthAdmission>,
-    approved: Option<(ActionPlan, [u8; 32])>,
+    approved: Option<&'a worth_home::ApprovalProposal>,
 }
 
-impl ActionRun {
+impl<'a> ActionRun<'a> {
     /// Admits `decl` on `branch` for `actor`: its effect posture, the
     /// ability it requires on `subject`, then its step-up with `proof` for
     /// `intent` on `subject`. A keyed run is admitted before its receipt
@@ -47,8 +48,8 @@ impl ActionRun {
         core: &Core,
         (branch, actor): (BranchId, Reader),
         (decl, subject, intent): (ActionDecl, EntityId, IntentDigest),
-        proof: Option<&FreshAuthProof>,
-        approved: Option<(ActionPlan, [u8; 32])>,
+        proof: Option<&'a FreshAuthProof>,
+        approved: Option<&'a worth_home::ApprovalProposal>,
         mode: Run,
     ) -> Result<Self, Error> {
         core.admit(FrontDoorOp::Act)?;
@@ -73,6 +74,7 @@ impl ActionRun {
             subject,
             intent,
             approved,
+            proof,
             admission: None,
             view: None,
         };
@@ -162,9 +164,20 @@ impl ActionRun {
     }
 
     /// Seal approvals against the committed subject before any caller writes.
-    pub(super) fn seal(&self, tx: &mut Tx) -> Result<(), Error> {
-        if let Some((plan, expected)) = &self.approved {
-            tx.spend_action_approval(plan, *expected)?;
+    pub(super) fn seal(&self, core: &Core, tx: &mut Tx) -> Result<(), Error> {
+        if let Some(proposal) = self.approved {
+            core.rel
+                .spend_approval(tx, proposal, self.proof, self.admission)
+                .map_err(|e| {
+                    if matches!(
+                        e,
+                        worth_relational::Error::Authz(worth_authz::Error::FreshAuthRefused { .. })
+                    ) {
+                        Error::StepUpRequired(self.subject)
+                    } else {
+                        e.into()
+                    }
+                })?;
         }
         Ok(())
     }
@@ -181,6 +194,9 @@ impl ActionRun {
             let permitted = tx.permits(ability, self.subject)?;
             Self::decide(&self.decl, self.subject, permitted, principal)?;
             tx.require(ability, self.subject);
+        }
+        if self.approved.is_some() {
+            return Ok(());
         }
         let Some(admission) = self.admission else {
             return Ok(());

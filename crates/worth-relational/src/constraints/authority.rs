@@ -27,7 +27,7 @@ pub fn principal_key(principal: EntityId) -> RowKey {
 }
 
 /// The home row recording that `principal` spent fresh-auth `nonce`.
-pub(crate) fn nonce_key(principal: EntityId, nonce: u64) -> RowKey {
+pub fn nonce_key(principal: EntityId, nonce: u64) -> RowKey {
     RowKey::system(
         SystemCluster::SpentNonces,
         principal,

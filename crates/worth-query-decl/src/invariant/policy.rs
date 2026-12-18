@@ -10,18 +10,31 @@ use worth_authz::{BranchPolicyId, GateId};
 /// One branch policy.
 #[derive(Clone, Copy, Debug)]
 pub struct BranchPolicyDecl {
+    fresh: bool,
     name: &'static str,
     gates: &'static [BranchGateDecl],
     approvals: &'static [ApprovalRule],
 }
 
 impl BranchPolicyDecl {
+    /// Every publication into this branch needs a proof for its full intent.
+    #[must_use]
+    pub const fn require_fresh_auth(mut self) -> Self {
+        self.fresh = true;
+        self
+    }
+
+    pub const fn requires_fresh_auth(&self) -> bool {
+        self.fresh
+    }
+
     pub const fn new(
         name: &'static str,
         gates: &'static [BranchGateDecl],
         approvals: &'static [ApprovalRule],
     ) -> Self {
         Self {
+            fresh: false,
             name,
             gates,
             approvals,

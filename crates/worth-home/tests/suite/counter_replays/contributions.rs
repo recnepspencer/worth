@@ -66,7 +66,7 @@ fn merge_with_choice(home: &Home, source: BranchId, choices: Resolutions) {
     assert!(preview.conflicts.is_empty(), "{preview:?}");
     let options = MergeOptions {
         resolutions: choices,
-        expected: Some(preview.digest),
+        expected: Some(preview.proposal.digest()),
         ..MergeOptions::default()
     };
     home.merge_branch(MAIN, source, &options, None).unwrap();
@@ -246,7 +246,7 @@ fn resolving_a_range_conflict_can_keep_either_side_back_at_the_base() {
             assert!(review.conflicts.is_empty());
             let options = MergeOptions {
                 resolutions: choices,
-                expected: Some(review.digest),
+                expected: Some(review.proposal.digest()),
                 ..MergeOptions::default()
             };
             home.merge_branch(MAIN, a, &options, None).unwrap();

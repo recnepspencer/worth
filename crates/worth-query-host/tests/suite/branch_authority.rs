@@ -106,11 +106,8 @@ fn merging_needs_merge_on_the_target_and_an_approval_the_approver_mints() {
         .branches()
         .preview_merge(feature, &Resolutions::new())
         .unwrap();
-    refused(merger.branches().approve(MAIN, feature, review.digest()));
-    let approval = approver
-        .branches()
-        .approve(MAIN, feature, review.digest())
-        .unwrap();
+    refused(merger.branches().approve(review.proposal()));
+    let approval = approver.branches().approve(review.proposal()).unwrap();
     assert_eq!(approval.approver(), approver.principal());
     let other = merger.branches().create("other").unwrap();
     let misapplied = merger.branches().merge_branch(

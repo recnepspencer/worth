@@ -17,6 +17,8 @@ use crate::{ConflictReason, Error};
 pub(crate) struct CatalogReads {
     /// Branches it relied on existing.
     present: BTreeSet<BranchId>,
+    /// Both heads the action judged must still be current at publication.
+    pub(super) approved_heads: Option<[(BranchId, worth_id::CommitId); 2]>,
     /// Every branch, with its sharing, as it listed them.
     listed: Option<Vec<(BranchId, Sharing)>>,
 }
@@ -46,6 +48,14 @@ impl CatalogReads {
     /// on or lists other branches than were listed.
     pub(crate) fn hold(&self, now: &BranchCatalog<BranchRef>) -> Result<(), Error> {
         let changed = Error::Conflict(ConflictReason::ReadSetChanged);
+        if self.approved_heads.is_some_and(|heads| {
+            heads.into_iter().any(|(branch, head)| {
+                now.get(&branch)
+                    .is_none_or(|reference| reference.head != head)
+            })
+        }) {
+            return Err(Error::MergePlanChanged);
+        }
         if !self.present.iter().all(|branch| now.contains_key(branch)) {
             return Err(changed);
         }

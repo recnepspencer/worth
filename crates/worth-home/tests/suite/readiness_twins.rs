@@ -3,7 +3,7 @@
 //! the source took to write what it shows never moves a trigger.
 
 use worth_authz::{Ability, Grant, GrantTarget, Rights};
-use worth_home::{Home, MergeReadiness};
+use worth_home::{ApprovalReadiness, Home};
 use worth_id::{BranchId, EntityId, TableId};
 use worth_relational::{
     ApprovalDecl, ApprovalTouch, BranchPolicyDecl, GateReadiness, Resolutions, Tx, MAIN,
@@ -29,13 +29,11 @@ fn rename(tx: &mut Tx, node: EntityId, name: &str) -> Result<(), worth_relationa
     tx.put(node, NAME, vec![Value::text(name)])
 }
 
-fn readiness(home: &Home) -> MergeReadiness {
+fn readiness(home: &Home) -> ApprovalReadiness {
     let resolutions = Resolutions::new();
-    let reviewed = home.review_merge(
-        (MAIN, FEATURE),
-        &resolutions,
-        (principal(ALICE).into(), principal(ALICE)),
-    );
+    let reviewed = home
+        .ref_transaction(MAIN, principal(ALICE).into())
+        .review_merge(FEATURE, &resolutions, principal(ALICE), &Default::default());
     reviewed.unwrap().1
 }
 

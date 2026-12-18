@@ -210,11 +210,11 @@ fn redo(world: &World) -> Result<(), Error> {
 /// its current plan.
 fn approve(world: &World) -> Result<(), Error> {
     let none = Resolutions::new();
-    let digest = world.home.preview_merge(MAIN, world.feature, &none)?.digest;
-    world
+    let digest = world
         .home
-        .record_approval((MAIN, world.feature), world.who, (&none, digest))
-        .map(drop)
+        .preview_merge(MAIN, world.feature, &none)?
+        .proposal;
+    world.home.record_approval(world.who, &digest).map(drop)
 }
 
 /// Drives the home-scoped `op` in `world`.

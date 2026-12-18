@@ -5,7 +5,6 @@
 //! borrowed sub-handles. It never hands out the home: the root governance
 //! plane and closing stay with the home's owner.
 
-mod action_approval;
 mod approval;
 mod attributed;
 mod blobs;
@@ -38,8 +37,7 @@ use worth_id::{BranchId, CommitId, EntityId};
 use worth_query_decl::{Action, Declares, WorthAction};
 use worth_relational::{ExpectedHeadToken, Reader, MAIN};
 
-pub use action_approval::ActionPlan;
-pub use approval::MergeApproval;
+pub use approval::{ActionPlan, Approval};
 pub use attributed::{ChooseField, FieldConflict, LandedEdge, LandedRow};
 pub use blobs::SessionBlobs;
 pub use branches::SessionBranches;

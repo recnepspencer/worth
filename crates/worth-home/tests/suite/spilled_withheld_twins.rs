@@ -170,7 +170,10 @@ fn answers(twin: &Twin) -> Vec<String> {
     }
     for pair in [(MAIN, twin.fork), (twin.fork, MAIN)] {
         let plan = Resolutions::new();
-        let review = twin.home.review_merge(pair, &plan, (reader.into(), reader));
+        let review = twin
+            .home
+            .ref_transaction(pair.0, reader.into())
+            .review_merge(pair.1, &plan, reader, &Default::default());
         let (landing, readiness) = review.unwrap();
         let preview = landing.preview;
         seen.push(format!(

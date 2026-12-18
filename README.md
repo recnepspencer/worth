@@ -173,7 +173,7 @@ both write the application and operate inside it.
   through the same merge fence as any human change. It goes through
   `preview_merge` with its digest-sealed plan, every declared invariant,
   branch protection (`forbid_direct_writes`, `require_distinct_approver`) and
-  `MergeApproval`s minted by the approver's own session. Agents get real
+  `Approval`s minted by the approver's own session. Agents get real
   autonomy, but no unchecked write access to production state.
 
 ## Verification

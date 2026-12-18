@@ -1,7 +1,7 @@
 //! One publication on the branch captured when the builder opens.
-use super::{MergeApproval, SessionBranches};
+use super::{Approval, SessionBranches};
 use crate::{
-    Ability, BranchId, BranchProtection, CommitId, Error, MergePlanDigest, Receipt, RefOrigin,
+    Ability, ApprovalDigest, BranchId, BranchProtection, CommitId, Error, Receipt, RefOrigin,
     Resolutions, Sharing,
 };
 
@@ -24,7 +24,7 @@ impl<'s, P> SessionBranches<'s, P> {
             .rel
             .ref_transaction(target, self.session.reader());
         Ok(RefTransaction {
-            door: SessionBranches::new(self.session),
+            door: SessionBranches::new(self.session).governed(self.intent.clone(), self.proof),
             target,
             refs,
             sharing: Vec::new(),
@@ -67,10 +67,43 @@ impl<P> RefTransaction<'_, P> {
     }
 
     /// Publish against the captured head's branch without merging.
-    pub fn publish(self) -> Result<Receipt, Error> {
+    pub fn preview_publication(
+        &self,
+    ) -> Result<(crate::ApprovalProposal, crate::ApprovalReadiness), Error> {
+        self.door.require_review(self.target, self.target)?;
+        self.enter()?;
+        Ok(self.refs.preview_publication(&self.door.intent)?)
+    }
+
+    pub fn publish(self, expected: Option<ApprovalDigest>) -> Result<Receipt, Error> {
         self.door.require(self.target, Ability::Enter)?;
         self.enter()?;
-        Ok(self.refs.publish()?)
+        Ok(self
+            .refs
+            .publish(&self.door.intent, expected, self.door.proof)?)
+    }
+
+    /// Review the exact edits this builder will submit, on one disclosed root.
+    pub fn preview_merge(
+        &self,
+        source: BranchId,
+        choices: &Resolutions,
+    ) -> Result<crate::MergeReview, Error> {
+        self.review_for(source, choices, self.door.session.principal())
+    }
+
+    pub(super) fn review_for(
+        &self,
+        source: BranchId,
+        choices: &Resolutions,
+        lander: crate::EntityId,
+    ) -> Result<crate::MergeReview, Error> {
+        self.door.require_review(self.target, source)?;
+        self.enter()?;
+        let reviewed = self
+            .refs
+            .review_merge(source, choices, lander, &self.door.intent)?;
+        super::review::review(self.door.core(), reviewed)
     }
 
     /// Land the merge and all requested edits in the same WAL frame.
@@ -78,8 +111,8 @@ impl<P> RefTransaction<'_, P> {
         self,
         source: BranchId,
         resolutions: &Resolutions,
-        expected: Option<MergePlanDigest>,
-        approval: Option<&MergeApproval>,
+        expected: Option<ApprovalDigest>,
+        approval: Option<&Approval>,
     ) -> Result<Receipt, Error> {
         self.door.require(self.target, Ability::Merge)?;
         self.door.require(source, Ability::Enter)?;
@@ -89,6 +122,7 @@ impl<P> RefTransaction<'_, P> {
             self.door.core(),
             self.door.session.reader(),
             (self.target, source),
+            (self.door.intent.clone(), self.door.proof),
             (resolutions, expected, approval),
         )
     }

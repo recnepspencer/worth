@@ -13,8 +13,8 @@ use std::time::Duration;
 
 use dst_court::{Matrix, Rng, Trace};
 use worth_query_host::{
-    Ability, Acted, BranchProtection, EntityId, Error, Grant, GrantTarget, Home, MergeApproval,
-    MergePlanDigest, RamDisk, Resolutions, Rights, Run, Session, Timestamp, MAIN,
+    Ability, Acted, Approval, BranchProtection, EntityId, Error, Grant, GrantTarget, Home, RamDisk,
+    Resolutions, Rights, Run, Session, Timestamp, MAIN,
 };
 
 use super::super::governed_home::{
@@ -72,13 +72,13 @@ fn propose(seed: u64, trace: &mut Trace) {
     };
     trace.op(0, format!("a chain {depth} deep, {lapse:?}"));
     let mut proposal = Proposal::create(depth);
-    let digest = (proposal.on(proposal.merger).branches())
+    let plan = (proposal.on(proposal.merger).branches())
         .preview_merge(proposal.feature, &Resolutions::new())
-        .expect("previews")
-        .digest();
+        .expect("previews");
+    let digest = plan.digest();
     let approver = proposal.chain.last().expect("a chain").0;
     let approval = (proposal.on(approver).branches())
-        .approve(MAIN, proposal.feature, digest)
+        .approve(plan.proposal())
         .expect("the chain's end approves");
     proposal.lapse(lapse);
     let merger = proposal.on(proposal.merger);
@@ -119,19 +119,20 @@ fn propose(seed: u64, trace: &mut Trace) {
                 replanned, digest,
                 "the plan is unchanged: the approval was refused"
             );
-            let reapproved =
-                proposal
-                    .on(approver)
-                    .branches()
-                    .approve(MAIN, proposal.feature, digest);
+            let reapproved = proposal.on(approver).branches().approve(plan.proposal());
             assert!(reapproved.is_err(), "the lapsed chain's end approves again");
-            standing_approval_lands(&proposal, &merger, digest);
+            standing_approval_lands(&proposal, &merger, &plan);
         }
     }
 }
 
 /// A standing approver's approval of the same plan lands it.
-fn standing_approval_lands(proposal: &Proposal, merger: &Session<Gov>, digest: MergePlanDigest) {
+fn standing_approval_lands(
+    proposal: &Proposal,
+    merger: &Session<Gov>,
+    plan: &worth_query_host::MergeReview,
+) {
+    let digest = plan.digest();
     let backup = governed_home::register(proposal.home(), "backup");
     enter(proposal.home(), backup, MAIN);
     enter(proposal.home(), backup, proposal.feature);
@@ -143,8 +144,8 @@ fn standing_approval_lands(proposal: &Proposal, merger: &Session<Gov>, digest: M
         &[Ability::Approve],
         GrantTarget::Branch(MAIN),
     );
-    let approval: MergeApproval = (proposal.on(backup).branches())
-        .approve(MAIN, proposal.feature, digest)
+    let approval: Approval = (proposal.on(backup).branches())
+        .approve(plan.proposal())
         .expect("a standing approver approves");
     (merger.branches())
         .merge_branch(

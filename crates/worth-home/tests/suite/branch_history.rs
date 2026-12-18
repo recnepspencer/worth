@@ -96,7 +96,7 @@ fn concurrent_edits_of_one_row_surface_a_conflict_until_resolved() {
     let resolved = home.preview_merge(MAIN, fork, &resolutions).unwrap();
     let options = MergeOptions {
         resolutions,
-        expected: Some(resolved.digest),
+        expected: Some(resolved.proposal.digest()),
         ..MergeOptions::default()
     };
     home.merge_branch(MAIN, fork, &options, None).unwrap();
@@ -115,7 +115,7 @@ fn a_merge_whose_plan_changed_since_preview_is_refused() {
     let preview = home.preview_merge(MAIN, fork, &Resolutions::new()).unwrap();
     set_rank(&home, fork, node, 5);
     let options = MergeOptions {
-        expected: Some(preview.digest),
+        expected: Some(preview.proposal.digest()),
         ..MergeOptions::default()
     };
     assert!(matches!(

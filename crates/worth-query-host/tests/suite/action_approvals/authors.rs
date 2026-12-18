@@ -83,9 +83,18 @@ fn unrelated_row_editor_on_replayed_merge() {
         let plan = r.author.preview_action(id, INPUT).unwrap();
         for qa in &r.qa {
             qa.branches().switch(branch).unwrap();
-            qa.approve_action(&plan).unwrap();
+            qa.branches()
+                .approve(plan.proposal())
+                .map(|vote| vote.outcome)
+                .unwrap();
         }
-        let readiness = r.author.action_readiness_for(&plan).unwrap();
+        let readiness = r
+            .author
+            .approval_readiness(plan.proposal())
+            .unwrap()
+            .approvals
+            .remove(0)
+            .1;
         assert_eq!(
             readiness.verdict,
             GateReadiness::Pass,
@@ -166,9 +175,18 @@ fn a_short_branch_cannot_exceed_the_author_limit_through_a_replayed_merge() {
     let plan = r.author.preview_action(id, INPUT).unwrap();
     for qa in &r.qa[..2] {
         qa.branches().switch(replay).unwrap();
-        qa.approve_action(&plan).unwrap();
+        qa.branches()
+            .approve(plan.proposal())
+            .map(|vote| vote.outcome)
+            .unwrap();
     }
-    let readiness = r.author.action_readiness_for(&plan).unwrap();
+    let readiness = r
+        .author
+        .approval_readiness(plan.proposal())
+        .unwrap()
+        .approvals
+        .remove(0)
+        .1;
     assert_eq!(readiness.verdict, GateReadiness::Fail);
     assert_eq!(
         readiness.reason,

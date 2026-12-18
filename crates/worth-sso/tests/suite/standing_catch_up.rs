@@ -74,8 +74,8 @@ pub(super) fn proposal_approved_by(app: &Home<App>, reviewer: &[u8]) -> Test {
     (author.act::<Edit, _>(Run::Fresh, principal, None, |d| d.insert(Part { size: 5 })))?
         .executed()?;
     let none = Resolutions::new();
-    let digest = lander.branches().preview_merge(source, &none)?.digest();
-    reviewer.branches().approve(MAIN, source, digest)?;
+    let plan = lander.branches().preview_merge(source, &none)?;
+    reviewer.branches().approve(plan.proposal())?;
     assert_eq!(review(app)?, (true, vec![]), "the reviewer's vote lands it");
     Ok(())
 }
@@ -101,7 +101,7 @@ pub(super) fn review(app: &Home<App>) -> Test<(bool, Vec<ApprovalDiscard>)> {
         .1
         .clone();
     Ok((
-        rule.met,
+        rule.met(),
         rule.discarded.into_iter().map(|(_, why)| why).collect(),
     ))
 }

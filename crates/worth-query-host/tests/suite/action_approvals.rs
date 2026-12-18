@@ -11,7 +11,7 @@ use worth_query_decl::{
     WorthAbilities, WorthAction, WorthSchema,
 };
 use worth_query_host::{
-    Acted, ActionPlan, ActionReadiness, ApprovalDiscard, ApprovalOutcome, CursorKey, Error,
+    Acted, ActionPlan, ApprovalDiscard, ApprovalOutcome, ApprovalProgress, CursorKey, Error,
     GateReadiness, GrantTarget, Home, HomeConfig, RamDisk, RamMedia, RefusalKind, Run, RunKey,
     Session, MAIN,
 };
@@ -123,7 +123,11 @@ impl Review {
     }
 
     fn approve(&self, index: usize) {
-        self.qa[index].approve_action(&self.plan).unwrap();
+        self.qa[index]
+            .branches()
+            .approve(self.plan.proposal())
+            .map(|vote| vote.outcome)
+            .unwrap();
     }
 
     fn approve_pair(&self) {
@@ -131,8 +135,13 @@ impl Review {
         self.approve(1);
     }
 
-    fn readiness(&self) -> ActionReadiness {
-        self.author.action_readiness_for(&self.plan).unwrap()
+    fn readiness(&self) -> ApprovalProgress {
+        self.author
+            .approval_readiness(self.plan.proposal())
+            .unwrap()
+            .approvals
+            .remove(0)
+            .1
     }
 
     fn release(&self, run: Run) -> Result<Acted<()>, Error> {
@@ -157,7 +166,12 @@ fn two_distinct_qa_principals_release_the_approved_revision_once() {
         .author
         .act::<ReleaseEco, _>(Run::Fresh, id, None, |_| Ok(()));
     assert_eq!(direct.unwrap_err().kind(), RefusalKind::Approval);
-    assert!(r.author.approve_action(&r.plan).is_err());
+    assert!(r
+        .author
+        .branches()
+        .approve(r.plan.proposal())
+        .map(|vote| vote.outcome)
+        .is_err());
     grant(
         &r.home,
         ("author.qa", r.author.principal()),
@@ -165,15 +179,27 @@ fn two_distinct_qa_principals_release_the_approved_revision_once() {
         GrantTarget::Branch(MAIN),
     );
     assert_eq!(
-        r.author.approve_action(&r.plan).unwrap(),
+        r.author
+            .branches()
+            .approve(r.plan.proposal())
+            .map(|vote| vote.outcome)
+            .unwrap(),
         ApprovalOutcome::Discarded(ApprovalDiscard::AuthorCannotApprove)
     );
     assert_eq!(
-        r.qa[0].approve_action(&r.plan).unwrap(),
+        r.qa[0]
+            .branches()
+            .approve(r.plan.proposal())
+            .map(|vote| vote.outcome)
+            .unwrap(),
         ApprovalOutcome::Counted
     );
     assert_eq!(
-        r.qa[0].approve_action(&r.plan).unwrap(),
+        r.qa[0]
+            .branches()
+            .approve(r.plan.proposal())
+            .map(|vote| vote.outcome)
+            .unwrap(),
         ApprovalOutcome::AlreadyCounted
     );
     let readiness = r.readiness();
@@ -235,10 +261,21 @@ fn a_changed_payload_or_stored_field_refuses_before_running_writes() {
     let current = r.author.preview_action(id, INPUT).unwrap();
     assert_ne!(current.digest(), r.plan.digest());
     assert_eq!(
-        r.qa[2].approve_action(&r.plan).unwrap_err().kind(),
+        r.qa[2]
+            .branches()
+            .approve(r.plan.proposal())
+            .map(|vote| vote.outcome)
+            .unwrap_err()
+            .kind(),
         RefusalKind::StalePlan
     );
-    let progress = r.author.action_readiness_for(&current).unwrap();
+    let progress = r
+        .author
+        .approval_readiness(current.proposal())
+        .unwrap()
+        .approvals
+        .remove(0)
+        .1;
     assert_eq!(progress.discarded.len(), 2);
     assert!(progress
         .discarded

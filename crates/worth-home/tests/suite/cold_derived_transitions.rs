@@ -315,11 +315,8 @@ fn a_cold_disclosed_merge_preview_expanding_dynamic_inputs_hides_withheld_rank_c
         home.checkpoint().unwrap();
 
         let (review, _) = home
-            .review_merge(
-                (MAIN, feature),
-                &Resolutions::new(),
-                (reader_p.into(), reader_p),
-            )
+            .ref_transaction(MAIN, reader_p.into())
+            .review_merge(feature, &Resolutions::new(), reader_p, &Default::default())
             .expect("disclosed cold preview must not leak withheld rank collision");
         review.preview.conflicts.len()
     };

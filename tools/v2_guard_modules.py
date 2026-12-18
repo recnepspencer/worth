@@ -20,7 +20,7 @@ _STORED_FIELD = "what a public `StoredCell` signature answers with; the host's c
 DEAD_EXPORT_ALLOW = {
     "worth-home": {
         "LiveChange": _H2B, "CommitNote": _SIGNATURE,
-        "MergeLanding": _SIGNATURE, "MergePreview": _SIGNATURE,
+        "MergePreview": _SIGNATURE,
     },
     "worth-relational": {
         **dict.fromkeys((

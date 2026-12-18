@@ -43,7 +43,7 @@ macro_rules! every_variant {
 every_variant! {
     unsampled: Error::SpeculativeCut { .. } | Error::RevokedLater(_),
     Error::AggregateOverflow { .. } => Error::AggregateOverflow { index: "i" },
-    Error::Declaration(_) => Error::Declaration(Box::new(worth_query_decl::Error::InvalidPlanDigest)),
+    Error::Declaration(_) => Error::Declaration(Box::new(worth_query_decl::Error::InvalidName { name: String::new() })),
     Error::Relational(_) => Error::Relational(Box::new(Spine::NameTaken)),
     Error::Store(_) => Error::Store(Box::new(worth_store::Error::WriterLocked)),
     Error::ArchiveBehind => Error::ArchiveBehind,

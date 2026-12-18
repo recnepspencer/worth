@@ -30,10 +30,11 @@
 
 #![forbid(unsafe_code)]
 
-mod action_plan;
 mod approval;
 mod archive;
 mod audit;
+mod branch_action;
+mod proposal;
 pub use audit::{
     audit_publications, AuditEffect, AuditEvent, AuditPublication, AuditWrite, RecordedAccount,
 };
@@ -88,6 +89,7 @@ mod replay;
 mod replica;
 mod restore;
 mod retention;
+mod step_up;
 pub use replica::{Replica, ReplicaGrant, ReplicaStatus};
 mod rewind;
 mod schedules;
@@ -135,10 +137,11 @@ pub use merging::MergePreview;
 pub use noted::{DeleteNote, ForkNote, ForkPlan, ForkProtection};
 pub use occurrence::{tick_of, timestamp_of, try_tick_of, Occurrence};
 pub use open::OpenReport;
+pub use proposal::{ApprovalProposal, BranchIntent, ExtraClauses};
 pub use publish::{CommitOutcome, Receipt};
 pub use publish::{Dispatch, Probe, ProviderAttempt};
 pub use publish::{DriveReport, EffectDriver, ProviderFence};
-pub use readiness::{ApprovalProgress, MergeReadiness};
+pub use readiness::ApprovalReadiness;
 pub use reconcile::{Reconciled, ReconciliationStatus};
 pub use record_edit::{Bookmark, HistoryLine, RecordChange};
 pub use refs::RefTransaction;

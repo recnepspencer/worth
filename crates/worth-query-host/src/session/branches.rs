@@ -26,6 +26,8 @@ use worth_home::{DeleteNote, ForkNote};
 /// The session's branch operations.
 pub struct SessionBranches<'s, P> {
     pub(super) session: &'s Session<P>,
+    pub(super) intent: crate::BranchIntent,
+    pub(super) proof: Option<&'s crate::FreshAuthProof>,
 }
 
 fn lookup(core: &Core, name: &str) -> Result<Option<BranchId>, Error> {
@@ -89,7 +91,23 @@ impl<'s, P> SessionBranches<'s, P> {
     }
 
     pub(super) fn new(session: &'s Session<P>) -> Self {
-        Self { session }
+        Self {
+            session,
+            intent: Default::default(),
+            proof: None,
+        }
+    }
+
+    /// Apply to the next preview, merge, or ref transaction on this handle.
+    #[must_use]
+    pub fn governed(
+        mut self,
+        intent: crate::BranchIntent,
+        proof: Option<&'s crate::FreshAuthProof>,
+    ) -> Self {
+        self.intent = intent;
+        self.proof = proof;
+        self
     }
 
     pub(super) fn core(&self) -> &Core {

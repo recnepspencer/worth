@@ -6,7 +6,7 @@
 use std::sync::{Arc, OnceLock};
 
 use worth_authz::{Ability, Grant, GrantTarget, Hop, PathRule, RebacPolicy, RelationKind, Rights};
-use worth_home::{Home, MergeLanding, MergeReadiness};
+use worth_home::{ApprovalReadiness, Home, MergeLanding};
 use worth_id::{BranchId, EntityId, TableId};
 use worth_relational::{
     ApprovalDecl, ApprovalTouch, BranchPolicyDecl, ConflictKind, Error, GateDecl, GateReadiness,
@@ -127,14 +127,11 @@ fn rename(tx: &mut Tx, node: EntityId, name: &str) -> Result<(), Error> {
 
 /// What reviewing the merge tells Alice, but the plan digest: it seals
 /// the source head, which differs between twins by construction.
-fn reviewed(home: &Home) -> (String, Option<String>, MergeReadiness) {
+fn reviewed(home: &Home) -> (String, Option<String>, ApprovalReadiness) {
     let resolutions = Resolutions::new();
     let (landing, readiness) = home
-        .review_merge(
-            (MAIN, FEATURE),
-            &resolutions,
-            (principal(ALICE).into(), principal(ALICE)),
-        )
+        .ref_transaction(MAIN, principal(ALICE).into())
+        .review_merge(FEATURE, &resolutions, principal(ALICE), &Default::default())
         .unwrap();
     let MergeLanding { preview, landed } = landing;
     let shown = format!(
@@ -284,7 +281,12 @@ fn a_row_gate_over_a_row_the_source_flags_out_of_sight_is_unknown_alike() {
             .0;
         admit(&home, reader);
         let resolutions = Resolutions::new();
-        let review = home.review_merge((MAIN, FEATURE), &resolutions, (reader.into(), reader));
+        let review = home.ref_transaction(MAIN, reader.into()).review_merge(
+            FEATURE,
+            &resolutions,
+            reader,
+            &Default::default(),
+        );
         review.unwrap().1.gates
     };
     let unknown = vec![(NO_BAD, GateReadiness::Unknown)];

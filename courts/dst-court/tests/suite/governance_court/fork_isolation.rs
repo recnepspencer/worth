@@ -213,7 +213,8 @@ fn a_merge_proposal_sealed_on_a_fork_is_refused_by_production() {
     let sealed = fork
         .preview_merge(MAIN, feature, &Resolutions::new())
         .expect("previews")
-        .digest;
+        .proposal
+        .digest();
     let options = MergeOptions {
         expected: Some(sealed),
         ..MergeOptions::default()

@@ -76,7 +76,8 @@ fn movement(entering: bool, diverge: bool) {
         .unwrap();
         let plan = Default::default();
         let (review, readiness) = home
-            .review_merge((target, source), &plan, (reader.into(), reader))
+            .ref_transaction(target, reader.into())
+            .review_merge(source, &plan, reader, &Default::default())
             .unwrap();
         assert_eq!(review.preview.fast_forward, !diverge);
         assert!(review.preview.conflicts.is_empty());
@@ -147,7 +148,8 @@ fn a_new_entity_has_no_comparable_secret_but_publication_still_refuses() {
     let source = fork();
     let plan = Default::default();
     let (review, _) = home
-        .review_merge((target, source), &plan, (reader.into(), reader))
+        .ref_transaction(target, reader.into())
+        .review_merge(source, &plan, reader, &Default::default())
         .unwrap();
     assert!(review
         .landed

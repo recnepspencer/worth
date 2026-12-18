@@ -6,7 +6,7 @@
 //! front-door `Result` through `?` with their owners' rows.
 
 use worth_query_host::{
-    Acted, BranchProtection, Error, FsMedia, MergePlanDigest, RefusalKind, Resolutions, Run,
+    Acted, ApprovalDigest, BranchProtection, Error, FsMedia, RefusalKind, Resolutions, Run,
     ScopeKey, Session, MAIN,
 };
 
@@ -113,8 +113,8 @@ fn a_stale_merge_plan_and_a_taken_name_are_stale_and_conflict() {
 }
 
 /// A digest read back from a UI or CLI, parsed in a front-door function.
-fn parsed(text: &str) -> Result<MergePlanDigest, Error> {
-    Ok(text.parse::<MergePlanDigest>()?)
+fn parsed(text: &str) -> Result<ApprovalDigest, Error> {
+    Ok(text.parse::<ApprovalDigest>()?)
 }
 
 /// Opens a directory home's media in a front-door function.
@@ -133,7 +133,7 @@ fn storage_and_digest_refusals_reach_a_front_door_result_through_the_question_ma
         (RefusalKind::Validation, 400)
     );
     assert_eq!(malformed.kind(), spec.kind);
-    let digest = MergePlanDigest::from_bytes([9; 32]);
+    let digest = ApprovalDigest::from_bytes([9; 32]);
     assert_eq!(parsed(&digest.to_string()).unwrap(), digest);
     let file = std::env::temp_dir().join(format!("worth-refusal-kinds-{}", std::process::id()));
     std::fs::write(&file, b"a file, not a directory").unwrap();

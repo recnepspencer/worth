@@ -33,6 +33,9 @@ pub(super) fn lower_policy(
     lookups: &Arc<Lookups>,
 ) -> Result<BranchPolicyDecl, Error> {
     let mut lowered = BranchPolicyDecl::new(policy.id());
+    if policy.requires_fresh_auth() {
+        lowered = lowered.require_fresh_auth();
+    }
     for gate in policy.gates() {
         let layout = layouts.get(&gate.table()).ok_or(Error::unsupported(
             gate.name(),

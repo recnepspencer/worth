@@ -134,7 +134,11 @@ fn a_review_saved_during_a_merge_is_retired_without_refusing_the_merge() {
     let preview = home.preview_merge(MAIN, source, &choices).unwrap();
     assert_eq!(preview.conflicts.len(), 1);
     choices.choose(&preview.conflicts[0], Side::Source);
-    let digest = home.preview_merge(MAIN, source, &choices).unwrap().digest;
+    let digest = home
+        .preview_merge(MAIN, source, &choices)
+        .unwrap()
+        .proposal
+        .digest();
     let options = MergeOptions {
         resolutions: choices.clone(),
         expected: Some(digest),
