@@ -81,8 +81,5 @@ pub(super) fn rewrite_with(
         Some(worth_relational::encode_effect(record)),
     ));
     writes.sort_by_key(|write| write.key);
-    RootDelta::Home {
-        writes,
-        effects: Vec::new(),
-    }
+    RootDelta::transaction(Vec::new(), writes)
 }

@@ -104,6 +104,19 @@ pub struct MergeReviewRow {
 }
 
 impl MergeReviewRow {
+    /// Explicit publication writes for every reviewer of this pair on
+    /// the writer's root. A racing review forces the decision to repeat.
+    pub fn deletions(
+        rows: &crate::rows::RowSpace,
+        pair: (BranchId, BranchId),
+    ) -> Result<Vec<crate::rows::LoggedWrite>, Error> {
+        let mut deleted = Vec::new();
+        rows.scan(&Self::base(pair).items_range(), |key, _| {
+            deleted.push(crate::rows::LoggedWrite::authored(*key, None));
+        })?;
+        Ok(deleted)
+    }
+
     // Records aspects 0 and 1 hold ordinary records and reference markers.
     // Both full-width branch ids fit in one EntityId, without hashing.
     pub fn base((target, source): (BranchId, BranchId)) -> RowKey {

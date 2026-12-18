@@ -204,9 +204,10 @@ One record per reviewer and ordered branch pair survives close and undo.
 A new save replaces it. A stale or inaccessible record stays dormant
 unless both saved heads and disclosure match again. Explicit discard
 deletes the caller's record. A merge commit or fast-forward deletes the
-whole pair range in its own delta. The version 8 root delta carries the
-source branch id outside the hashed commit record. Publication and WAL
-replay derive the deletions from the Home rows at that log position.
+whole pair range in its own transaction. At publication the writer reads
+that range and logs each deletion alongside the ref edits. A racing save
+forces a fresh decision. Replay applies those exact writes. The hashed
+commit excludes these deletions and any tag that names the landing.
 Saving or replacing a private draft cannot change the merge commit id.
 Undo cannot restore the deleted records.
 

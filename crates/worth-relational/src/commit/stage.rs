@@ -16,10 +16,10 @@ use super::record::{Advance, CommitRecord, RootDelta};
 use super::relation::relation_epoch;
 use super::root::{DbRoot, MAIN};
 use super::splice::{Node, Staged, StagedNode, Step};
-use crate::constraints::ForkGrantCeiling;
+use super::RefOp;
 use crate::git::{commit_id, transition, Movement, Snapshot};
 use crate::pages::Spilled;
-use crate::rows::{LoggedWrite, MergeReviewRow};
+
 use crate::schema::Schema;
 use crate::Error;
 use worth_value::encode_column;
@@ -42,148 +42,85 @@ pub fn stage(
     };
     let delta = delta.warmed(base.home_rows.pages())?;
     match &*delta {
-        RootDelta::Commit(commit, source) => {
-            stage_commit(base, schema, (commit, *source), sealed, &mut staged)?
-        }
-        RootDelta::Move {
-            branch,
-            movement,
-            home,
+        RootDelta::Transaction {
+            ops,
+            writes,
             effects,
         } => {
-            let reference = *base.reference(*branch)?;
-            let before = base.head(*branch)?.snapshot.rows.clone();
-            let mut writes = home.clone();
-            let mut moved = match *movement {
-                Move::Undo { to, .. } => transition(&reference, Movement::Undo { to })?,
-                Move::Redo { to } => transition(&reference, Movement::Redo { to })?,
-                Move::FastForward {
-                    source,
-                    to,
-                    reconciled,
-                } => {
-                    retire_reviews(base, (*branch, source), &mut writes)?;
-                    let clock = reference.clock.max(base.commit(to)?.clock);
-                    // A fast-forward replaces rows without a commit of this
-                    // branch, so it counts as a rewind for read validation.
-                    let mut moved = transition(&reference, Movement::Merge { head: to, clock })?;
-                    moved.rewinds += 1;
-                    moved.reconciled = reconciled;
-                    moved
+            let mut next = base.next_branch;
+            let mut sealed = sealed;
+            for (index, op) in ops.iter().enumerate() {
+                // One row history supplies the snapshot, effects and receipt.
+                // Following ref edits observe earlier edits to the same ref.
+                if index != 0 && matches!(op, RefOp::PublishCommit(_) | RefOp::MoveRef { .. }) {
+                    return Err(Error::Corrupt("landing must lead ref transaction"));
                 }
-                Move::Share(sharing) => transition(&reference, Movement::SetSharing(sharing))?,
+                match op {
+                    RefOp::PublishCommit(commit) => {
+                        stage_commit(base, schema, commit, sealed.take(), &mut staged)?
+                    }
+                    RefOp::MoveRef { branch, movement } => {
+                        stage_move(base, schema, branch, movement, &mut staged)?
+                    }
+                    RefOp::OpenRef {
+                        branch,
+                        from,
+                        origin,
+                        durability,
+                        gesture_of,
+                        pinned,
+                        ceiling,
+                    } => {
+                        staged.footprint.push(*from);
+                        Opened {
+                            branch: *branch,
+                            from: *from,
+                            origin: *origin,
+                            durability: *durability,
+                            gesture_of: *gesture_of,
+                            pinned: *pinned,
+                            ceiling: *ceiling,
+                        }
+                        .stage(base, &mut staged, &mut next)?;
+                    }
+                    RefOp::CloseRef { branch } => {
+                        staged.current(base, *branch)?;
+                        staged.footprint.push(*branch);
+                        retire_branch(&mut staged, *branch);
+                    }
+                    RefOp::UpdateGestureLink { branch, gesture } => {
+                        edit_ref(
+                            base,
+                            &mut staged,
+                            *branch,
+                            Movement::UpdateGestureLink(*gesture),
+                        )?;
+                    }
+                    RefOp::SetSharing { branch, sharing } => {
+                        edit_ref(base, &mut staged, *branch, Movement::SetSharing(*sharing))?;
+                    }
+                }
+            }
+            let origin = match staged.branch {
+                Some(branch) => (branch, staged.current(base, branch)?.clock),
+                None => (MAIN, 0),
             };
-            let after = base.commit(moved.head)?;
-            if matches!(movement, Move::Undo { .. } | Move::Redo { .. }) {
-                staged.rewind = Some(*branch);
-                moved.reconciled = after.reconciled;
+            let mut home = delta.commit().map(|c| c.home.clone()).unwrap_or_default();
+            home.extend_from_slice(writes);
+            let mut intents = delta
+                .commit()
+                .map(|c| c.effects.clone())
+                .unwrap_or_default();
+            intents.extend_from_slice(effects);
+            if intents.len() > usize::from(u16::MAX) + 1 {
+                return Err(Error::Corrupt("effect ordinal overflow"));
             }
             staged.steps.push(Step::Home {
-                writes,
-                effects: effects.clone(),
-                origin: (*branch, moved.clock),
+                writes: home,
+                effects: intents,
+                origin,
             });
-            staged.steps.push(Step::Ref(*branch, Some(moved)));
-            if let Move::Undo {
-                keeper: Some(keeper),
-                ..
-            } = movement
-            {
-                let kept = Opened {
-                    branch: *keeper,
-                    from: *branch,
-                    durability: reference.durability,
-                    gesture_of: None,
-                    pinned: false,
-                    ceiling: ForkGrantCeiling::inherit_all(),
-                };
-                kept.stage(base, &mut staged)?;
-            }
-            staged.changes = before.move_changes(&after.snapshot.rows)?;
-            if moved.head != reference.head && !schema.derived().is_empty() {
-                let entry = match movement {
-                    Move::FastForward { source, .. } => base
-                        .derived
-                        .entry(*source)
-                        .filter(|entry| entry.head() == moved.head)
-                        .cloned(),
-                    Move::Undo { .. } | Move::Redo { .. } | Move::Share(_) => base.move_derived(
-                        schema,
-                        *branch,
-                        moved.head,
-                        matches!(movement, Move::Redo { .. }),
-                        |node| staged.steps.push(Step::Graph(Node::Retain(node))),
-                    )?,
-                };
-                staged.steps.push(Step::Derived(*branch, entry));
-            }
-            // Graph reads observe stamps even when a value changed back.
-            // Only publish the rows whose fields actually differ.
-            staged
-                .changes
-                .retain(|row| row.before.as_ref().map(|row| row.cell()) != row.after.as_ref());
-            if let Move::FastForward { source, .. } = movement
-                && *source != MAIN
-            {
-                super::stages::check_preview_changes(*branch, &staged.changes, None)?;
-            }
-            staged.branch = Some(*branch);
-            staged.commit = Some(moved.head);
-            staged.footprint = vec![*branch];
         }
-        RootDelta::Fork {
-            branch,
-            from,
-            durability,
-            gesture_of,
-            pinned,
-            ceiling,
-            home,
-        } => {
-            staged.steps.push(Step::Home {
-                writes: home.clone(),
-                effects: Vec::new(),
-                origin: (*from, 0),
-            });
-            let opened = Opened {
-                branch: *branch,
-                from: *from,
-                durability: *durability,
-                gesture_of: *gesture_of,
-                pinned: *pinned,
-                ceiling: *ceiling,
-            };
-            opened.stage(base, &mut staged)?;
-            staged.footprint = vec![*from];
-            if let Some(parent) = gesture_of {
-                let under = transition(base.reference(*parent)?, Movement::OpenGesture(*branch))?;
-                staged.steps.push(Step::Ref(*parent, Some(under)));
-                staged.footprint.push(*parent);
-            }
-        }
-        RootDelta::Delete { branch, home } => {
-            let gone = *base.reference(*branch)?;
-            retire_branch(&mut staged, *branch);
-            staged.steps.push(Step::Home {
-                writes: home.clone(),
-                effects: Vec::new(),
-                origin: (*branch, 0),
-            });
-            staged.footprint = vec![*branch];
-            if let Some(parent) = gone.gesture_of
-                && let Some(found) = base.branches.get(&parent)
-            {
-                let mut closed = *found;
-                closed.gesture = None;
-                staged.steps.push(Step::Ref(parent, Some(closed)));
-                staged.footprint.push(parent);
-            }
-        }
-        RootDelta::Home { writes, effects } => staged.steps.push(Step::Home {
-            writes: writes.clone(),
-            effects: effects.clone(),
-            origin: (MAIN, 0),
-        }),
         RootDelta::Incarnation {
             number, bootstrap, ..
         } => {
@@ -204,8 +141,7 @@ pub fn stage(
                 if reference.gesture_of.is_some() {
                     retire_branch(&mut staged, reference.id);
                 } else if reference.gesture.is_some() {
-                    let mut parent = *reference;
-                    parent.gesture = None;
+                    let parent = transition(reference, Movement::UpdateGestureLink(None))?;
                     staged.steps.push(Step::Ref(parent.id, Some(parent)));
                 }
             }
@@ -223,24 +159,92 @@ fn retire_branch(staged: &mut Staged, branch: BranchId) {
     staged.steps.push(Step::Derived(branch, None));
 }
 
-/// Resolve the pair against the publication root, outside the hashed
-/// commit and its read set. A racing Home write restages the delta on
-/// the newest root. Replay sees that same range at this log position.
-fn retire_reviews(
+fn edit_ref(
     base: &DbRoot,
-    pair: (BranchId, BranchId),
-    writes: &mut Vec<LoggedWrite>,
+    staged: &mut Staged,
+    branch: BranchId,
+    movement: Movement,
 ) -> Result<(), Error> {
-    base.home_rows
-        .scan(&MergeReviewRow::base(pair).items_range(), |key, _| {
-            writes.push(LoggedWrite::authored(*key, None));
-        })
+    let next = transition(&staged.current(base, branch)?, movement)?;
+    if base.branches.contains_key(&branch) {
+        staged.footprint.push(branch);
+    }
+    staged.steps.push(Step::Ref(branch, Some(next)));
+    Ok(())
+}
+
+fn stage_move(
+    base: &DbRoot,
+    schema: &Schema,
+    branch: &BranchId,
+    movement: &Move,
+    staged: &mut Staged,
+) -> Result<(), Error> {
+    let reference = *base.reference(*branch)?;
+    let before = base.head(*branch)?.snapshot.rows.clone();
+
+    let mut moved = match *movement {
+        Move::Undo { to } => transition(&reference, Movement::Undo { to })?,
+        Move::Redo { to } => transition(&reference, Movement::Redo { to })?,
+        Move::FastForward {
+            source,
+            to,
+            reconciled,
+        } => {
+            staged.footprint.push(source);
+            let clock = reference.clock.max(base.commit(to)?.clock);
+            // A fast-forward replaces rows without a commit of this
+            // branch, so it counts as a rewind for read validation.
+            let mut moved = transition(&reference, Movement::Merge { head: to, clock })?;
+            moved.rewinds += 1;
+            moved.reconciled = reconciled;
+            moved
+        }
+    };
+    let after = base.commit(moved.head)?;
+    if matches!(movement, Move::Undo { .. } | Move::Redo { .. }) {
+        staged.rewind = Some(*branch);
+        moved.reconciled = after.reconciled;
+    }
+    staged.steps.push(Step::Ref(*branch, Some(moved)));
+    staged.changes = before.move_changes(&after.snapshot.rows)?;
+    if moved.head != reference.head && !schema.derived().is_empty() {
+        let entry = match movement {
+            Move::FastForward { source, .. } => base
+                .derived
+                .entry(*source)
+                .filter(|entry| entry.head() == moved.head)
+                .cloned(),
+            Move::Undo { .. } | Move::Redo { .. } => base.move_derived(
+                schema,
+                *branch,
+                moved.head,
+                matches!(movement, Move::Redo { .. }),
+                |node| staged.steps.push(Step::Graph(Node::Retain(node))),
+            )?,
+        };
+        staged.steps.push(Step::Derived(*branch, entry));
+    }
+    // Graph reads observe stamps even when a value changed back.
+    // Only publish the rows whose fields actually differ.
+    staged
+        .changes
+        .retain(|row| row.before.as_ref().map(|row| row.cell()) != row.after.as_ref());
+    if let Move::FastForward { source, .. } = movement
+        && *source != MAIN
+    {
+        super::stages::check_preview_changes(*branch, &staged.changes, None)?;
+    }
+    staged.branch = Some(*branch);
+    staged.commit = Some(moved.head);
+    staged.footprint.push(*branch);
+    Ok(())
 }
 
 fn stage_commit(
     base: &DbRoot,
     schema: &Schema,
-    (commit, source): (&CommitRecord, Option<BranchId>),
+    commit: &CommitRecord,
     sealed: Option<Snapshot>,
     staged: &mut Staged,
 ) -> Result<(), Error> {
@@ -255,14 +259,11 @@ fn stage_commit(
             branch: commit.branch,
         });
     }
-    let clock = base.next_clock(&reference, commit.merge_source())?;
+    let (id, parents, clock) = commit.identity(base)?;
     let head = base.graph.get(reference.head)?;
-    let mut parents = vec![reference.head];
-    parents.extend(commit.merge_source());
-    let id = commit_id(&parents, clock, encode_column(commit)?.as_bytes());
     let changes = changes_of(&head.snapshot.rows, &commit.writes)?;
-    if !reference.is_live() || source.is_some() {
-        super::stages::check_transfer(base, commit, source, &changes)?;
+    if !reference.is_live() {
+        super::stages::check_sealed_transfer(base, commit, &changes)?;
     }
     let on_original_head = sealed.is_some();
     let mut snapshot = match sealed {
@@ -336,15 +337,6 @@ fn stage_commit(
         derived_delta = delta.retain(before, &commit.writes)?;
         staged.steps.push(Step::Derived(commit.branch, entry));
     }
-    let mut writes = commit.home.clone();
-    if let Some(source) = source {
-        retire_reviews(base, (commit.branch, source), &mut writes)?;
-    }
-    staged.steps.push(Step::Home {
-        writes,
-        effects: commit.effects.clone(),
-        origin: (commit.branch, clock),
-    });
     staged
         .steps
         .push(Step::Graph(Node::Staged(Box::new(StagedNode {
@@ -370,13 +362,7 @@ fn stage_commit(
     let mut moved = transition(&reference, movement)?;
     moved.undo_group = commit.undo_group;
     moved.reconciled = commit.reconciled;
-    staged.footprint = vec![commit.branch];
-    if commit.advance == Advance::GestureAdopt
-        && let Some(gesture) = moved.gesture.take()
-    {
-        retire_branch(staged, gesture);
-        staged.footprint.push(gesture);
-    }
+    staged.footprint.push(commit.branch);
     staged.steps.push(Step::Ref(commit.branch, Some(moved)));
     staged.changes = changes;
     staged.commit = Some(id);
@@ -388,4 +374,23 @@ fn stage_commit(
 pub fn lanes_of(footprint: &[BranchId]) -> Vec<BranchId> {
     let lanes: BTreeSet<BranchId> = footprint.iter().copied().collect();
     lanes.into_iter().collect()
+}
+
+impl CommitRecord {
+    fn identity(
+        &self,
+        base: &DbRoot,
+    ) -> Result<(worth_id::CommitId, Vec<worth_id::CommitId>, u64), Error> {
+        let reference = base.reference(self.branch)?;
+        let clock = base.next_clock(reference, self.merge_source())?;
+        let mut parents = vec![reference.head];
+        parents.extend(self.merge_source());
+        let id = commit_id(&parents, clock, encode_column(self)?.as_bytes());
+        Ok((id, parents, clock))
+    }
+
+    /// The id a publication row may reference without entering the hash.
+    pub fn landed_id(&self, base: &DbRoot) -> Result<worth_id::CommitId, Error> {
+        Ok(self.identity(base)?.0)
+    }
 }

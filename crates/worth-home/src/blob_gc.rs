@@ -132,20 +132,15 @@ impl Reachability {
             retained: Some(BTreeMap::new()),
             ..Self::default()
         };
-        match delta {
-            RootDelta::Commit(commit, _) => {
-                reach.branch_writes(&commit.writes)?;
-                reach.home_writes(&commit.home, &commit.effects)?;
-            }
-            RootDelta::Move { home, effects, .. }
-            | RootDelta::Home {
-                writes: home,
-                effects,
-            } => reach.home_writes(home, effects)?,
-            RootDelta::Fork { home, .. } | RootDelta::Delete { home, .. } => {
-                reach.home_writes(home, &[])?
-            }
-            RootDelta::Incarnation { .. } => {}
+        if let Some(commit) = delta.commit() {
+            reach.branch_writes(&commit.writes)?;
+            reach.home_writes(&commit.home, &commit.effects)?;
+        }
+        if let RootDelta::Transaction {
+            writes, effects, ..
+        } = delta
+        {
+            reach.home_writes(writes, effects)?;
         }
         reach.mark(delta.settled_blobs())?;
         Ok(reach)

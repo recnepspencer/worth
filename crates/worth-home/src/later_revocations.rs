@@ -149,14 +149,20 @@ impl LaterRevocations {
 }
 
 fn home_writes(delta: RootDelta) -> Vec<LoggedWrite> {
-    match delta {
-        RootDelta::Commit(commit, _) => commit.home,
-        RootDelta::Move { home, .. }
-        | RootDelta::Fork { home, .. }
-        | RootDelta::Delete { home, .. }
-        | RootDelta::Home { writes: home, .. } => home,
-        RootDelta::Incarnation { .. } => Vec::new(),
+    let RootDelta::Transaction {
+        ops, mut writes, ..
+    } = delta
+    else {
+        return Vec::new();
+    };
+    // Match the order applied by stage. The last write to a key is the
+    // one the later-revocation scan must retain.
+    if let Some(worth_relational::RefOp::PublishCommit(commit)) = ops.into_iter().next() {
+        let mut rows = commit.home;
+        rows.append(&mut writes);
+        return rows;
     }
+    writes
 }
 
 /// Whether the row at `key` could apply in `root`: a grant on a branch made

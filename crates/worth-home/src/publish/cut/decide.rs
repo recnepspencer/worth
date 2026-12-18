@@ -71,7 +71,7 @@ impl Home {
         self.publish_decided(
             pass,
             lanes,
-            |root, _| action.decide(root),
+            |root, limits| action.decide(root, limits),
             wakes,
             Some((&action, details)),
         )

@@ -203,38 +203,46 @@ pub(crate) fn seal(
         None
     };
     let delta = if let Some(candidate) = &mut snapshot {
-        Some(RootDelta::Commit(
-            CommitRecord {
-                derived: crate::derived::DerivedDelta::capture(
-                    candidate.derived.as_mut(),
-                    tx.base
-                        .derived
-                        .entry(tx.branch)
-                        .filter(|entry| entry.head() == tx.reference.head),
-                    &tx.schema,
-                    (tx.rows.base(), &candidate.rows),
-                    &writes,
-                    tx.commit_clock()?,
-                )?,
-                branch: tx.branch,
-                kind: tx.kind,
-                advance: tx.advancing.advance,
-                source: if tx.kind == crate::git::CommitKind::CherryPick {
-                    tx.governed.replayed_from
-                } else {
-                    tx.advancing.merge_source
-                },
-                undo_group: tx.undo_group,
-                meta: tx.account(&candidate.rows, &writes)?,
-                writes,
-                home,
-                effects,
-                reconciled,
+        let commit = CommitRecord {
+            derived: crate::derived::DerivedDelta::capture(
+                candidate.derived.as_mut(),
+                tx.base
+                    .derived
+                    .entry(tx.branch)
+                    .filter(|entry| entry.head() == tx.reference.head),
+                &tx.schema,
+                (tx.rows.base(), &candidate.rows),
+                &writes,
+                tx.commit_clock()?,
+            )?,
+            branch: tx.branch,
+            kind: tx.kind,
+            advance: tx.advancing.advance,
+            source: if tx.kind == crate::git::CommitKind::CherryPick {
+                tx.governed.replayed_from
+            } else {
+                tx.advancing.merge_source
             },
-            merge_from,
+            undo_group: tx.undo_group,
+            meta: tx.account(&candidate.rows, &writes)?,
+            writes,
+            home,
+            effects,
+            reconciled,
+        };
+        if merge_from.is_some() || (!tx.reference.is_live() && commit.advance == Advance::Merge) {
+            // Only the admitting branch can authorize export of protected
+            // values. A preview may point at the very same commit as MAIN.
+            let changes = super::apply::changes_of(tx.rows.base(), &commit.writes)?;
+            super::stages::check_transfer(&tx.base, &commit, merge_from, &changes)?;
+        }
+        Some(RootDelta::transaction(
+            vec![super::RefOp::PublishCommit(Box::new(commit))],
+            Vec::new(),
         ))
     } else if !home.is_empty() || !effects.is_empty() {
-        Some(RootDelta::Home {
+        Some(RootDelta::Transaction {
+            ops: Vec::new(),
             writes: home,
             effects,
         })
@@ -242,7 +250,7 @@ pub(crate) fn seal(
         None
     };
     // A settled record no row materializes still stores its own cells.
-    if let Some(RootDelta::Commit(commit, _)) = &delta {
+    if let Some(commit) = delta.as_ref().and_then(RootDelta::commit) {
         for cell in commit.derived.settled_cells() {
             tx.blobs.hold(blobs, cell)?;
         }

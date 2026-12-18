@@ -166,12 +166,6 @@ impl DbRoot {
         })?;
 
         let retired = writes.len() - 1;
-        Ok((
-            RootDelta::Home {
-                writes,
-                effects: Vec::new(),
-            },
-            retired,
-        ))
+        Ok((RootDelta::transaction(Vec::new(), writes), retired))
     }
 }

@@ -103,8 +103,8 @@ pub use commit::{
     keep_spills, keyed_fields, keyed_row, lanes_of, moves_relation, record_id, record_key,
     resplice, settle_unsealed, sharing_fields, sharing_of, splice, stage, unavailable, with_bypass,
     Advance, Advancing, DbRoot, DeclarationBinding, Destination, Expectation, LogPosition,
-    LoggedDelta, MergeSeal, Move, PendingSpends, Prepared, PreparedLog, Remap, RootDelta,
-    SnapshotPin, SnapshotPins, Staged, Step, Validity,
+    LoggedDelta, MergeSeal, Move, PendingSpends, Prepared, PreparedLog, RefOp, RefOrigin, Remap,
+    RootDelta, SnapshotPin, SnapshotPins, Staged, Step, Validity,
 };
 pub use constraints::{
     approval_key, approvals_of, check_shape, class_grant, decode_approval_groups, each_grant,

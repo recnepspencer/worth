@@ -11,6 +11,7 @@ use super::publish::{CommitOutcome, Receipt};
 use super::Home;
 use crate::Error;
 use worth_relational::decode_effect;
+use worth_relational::RefOp;
 use worth_relational::{
     admit, BeginGestureOp, CancelGestureOp, GatePass, GatedOp, MemoPutOp, RedoOp, SetSharingOp,
     UndoOp,
@@ -126,16 +127,21 @@ impl Home {
                 return Err(Error::GestureActive(open));
             }
             let id = BranchId::new(root.next_branch);
-            let fork = RootDelta::Fork {
+            let fork = RefOp::OpenRef {
+                origin: worth_relational::RefOrigin::BranchHead,
                 branch: id,
                 from: branch,
                 durability: DurabilityPolicy::MemoryOnly,
                 gesture_of: Some(branch),
                 pinned: false,
                 ceiling: ForkGrantCeiling::inherit_all(),
-                home: fork_plane(&root.home_rows, branch, id)?,
             };
-            Ok((fork, id))
+            let link = RefOp::UpdateGestureLink {
+                branch,
+                gesture: Some(id),
+            };
+            let home = fork_plane(&root.home_rows, branch, id)?;
+            Ok((RootDelta::transaction(vec![fork, link], home), id))
         })
     }
 
@@ -150,16 +156,12 @@ impl Home {
             .ok_or(Error::NotAGesture(gesture))?;
         let lanes = self.lanes(&[gesture, parent])?;
         self.publish(&pass, lanes, |root, _| {
-            root.reference(gesture)?
+            let parent = root
+                .reference(gesture)?
                 .gesture_of
                 .ok_or(Error::NotAGesture(gesture))?;
-            Ok(Some((
-                RootDelta::Delete {
-                    branch: gesture,
-                    home: Vec::new(),
-                },
-                None,
-            )))
+            let ops = closing(root, gesture, Some(parent));
+            Ok(Some((RootDelta::transaction(ops, Vec::new()), None)))
         })
         .into_result()
     }
@@ -193,20 +195,30 @@ impl Home {
     ) -> Result<Receipt, Error> {
         let pass = admit::<SetSharingOp>(&self.shared.admission)?;
         self.moved(&pass, &[branch], |root, limits| {
-            root.reference(branch)?;
-            self.require_right(root, (branch, by), Ability::Protect, limits)?;
-            self.admit_protection(sharing.protection())?;
-            let protection = match sharing {
-                Sharing::Private => None,
-                Sharing::Shared(protection) => Some(BranchSharingRow::of(protection).cell()),
-            };
-            Ok(RootDelta::Move {
-                branch,
-                movement: Move::Share(sharing),
-                home: vec![LoggedWrite::authored(protection_key(branch), protection)],
-                effects: Vec::new(),
-            })
+            let row = self.sharing_write(root, branch, sharing, by, limits)?;
+            Ok(RootDelta::transaction(
+                vec![RefOp::SetSharing { branch, sharing }],
+                vec![row],
+            ))
         })
+    }
+
+    pub(super) fn sharing_write(
+        &self,
+        root: &DbRoot,
+        branch: BranchId,
+        sharing: Sharing,
+        by: Option<EntityId>,
+        limits: &mut Validity,
+    ) -> Result<LoggedWrite, Error> {
+        root.reference(branch)?;
+        self.require_right(root, (branch, by), Ability::Protect, limits)?;
+        self.admit_protection(sharing.protection())?;
+        let protection = match sharing {
+            Sharing::Private => None,
+            Sharing::Shared(protection) => Some(BranchSharingRow::of(protection).cell()),
+        };
+        Ok(LoggedWrite::authored(protection_key(branch), protection))
     }
 
     /// Rewinds `branch` by its head's undo group. Pending effects of the
@@ -220,12 +232,13 @@ impl Home {
         let pass = admit::<UndoOp>(&self.shared.admission)?;
         self.moved(&pass, &[branch], |root, limits| {
             let (to, home) = self.undone(root, (branch, by), limits)?;
-            Ok(RootDelta::Move {
-                branch,
-                movement: Move::Undo { to, keeper: None },
+            Ok(RootDelta::transaction(
+                vec![RefOp::MoveRef {
+                    branch,
+                    movement: Move::Undo { to },
+                }],
                 home,
-                effects: Vec::new(),
-            })
+            ))
         })
     }
 
@@ -295,12 +308,13 @@ impl Home {
                 }
             }
             home.sort_by_key(|write| write.key);
-            Ok(RootDelta::Move {
-                branch,
-                movement: Move::Redo { to: last.id },
+            Ok(RootDelta::transaction(
+                vec![RefOp::MoveRef {
+                    branch,
+                    movement: Move::Redo { to: last.id },
+                }],
                 home,
-                effects: Vec::new(),
-            })
+            ))
         })
     }
 
@@ -331,13 +345,13 @@ impl Home {
     ) -> Result<Receipt, Error> {
         let pass = admit::<MemoPutOp>(&self.shared.admission)?;
         self.moved(&pass, &[], |_, _| {
-            Ok(RootDelta::Home {
-                writes: vec![LoggedWrite::authored(
+            Ok(RootDelta::transaction(
+                Vec::new(),
+                vec![LoggedWrite::authored(
                     memo_key(key, aspect),
                     fields.clone().map(cell),
                 )],
-                effects: Vec::new(),
-            })
+            ))
         })
     }
 
@@ -348,4 +362,19 @@ impl Home {
             .map(|row| row.cell().fields().map(<[Value]>::to_vec))
             .transpose()
     }
+}
+
+/// An adopted outer gesture can leave a nested gesture with no parent.
+/// Cancelling the child still retires it, with no dangling unlink to replay.
+pub(super) fn closing(root: &DbRoot, branch: BranchId, parent: Option<BranchId>) -> Vec<RefOp> {
+    let mut ops = vec![RefOp::CloseRef { branch }];
+    if let Some(parent) = parent
+        && root.branches.contains_key(&parent)
+    {
+        ops.push(RefOp::UpdateGestureLink {
+            branch: parent,
+            gesture: None,
+        });
+    }
+    ops
 }

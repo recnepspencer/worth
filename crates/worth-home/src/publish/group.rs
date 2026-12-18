@@ -10,12 +10,26 @@ use worth_store::Store;
 use worth_value::Timestamp;
 
 use crate::posture::notify_all;
+use worth_authz::BranchProtection;
 use worth_id::CommitId;
+use worth_relational::{Reader, RefOrigin, Sharing};
+pub(crate) enum Edit {
+    Pin(String, RefOrigin, BranchProtection),
+    Tag(u32, Option<CommitId>, RefOrigin),
+    Share(BranchId, Sharing),
+}
+
+pub(crate) struct Edits {
+    pub(crate) reader: Reader,
+    pub(crate) edits: Vec<Edit>,
+}
+
 pub(crate) enum FenceCheck {
     Ordinary,
     Merge {
         source: BranchId,
-        head: CommitId,
+        head: Option<CommitId>,
+        edits: Option<Edits>,
     },
     Replay {
         source: Option<(BranchId, CommitId)>,

@@ -76,7 +76,7 @@ impl Home {
         // existing branch readers: the home rows it writes are that
         // branch's own, whether a fork or an undo's keeper. Its id is the
         // newest, so the branches stay ascending.
-        let opened = staged.forked_branch();
+        let opened = staged.opened();
         let mut branches = match relation_bound(self.shared.schema.policy()) {
             true => moved_epochs(staged, before, after),
             false => Vec::new(),
@@ -84,7 +84,7 @@ impl Home {
         branches.extend(opened);
         let change = PostureChange {
             lsn,
-            authority: opened.is_none() && moves_authority(staged, before),
+            authority: moves_authority(staged, before),
             branches,
         };
         (change.authority || !change.branches.is_empty()).then_some(change)
@@ -113,9 +113,13 @@ impl Home {
         if let Some(live) = live.as_mut() {
             for transition in &next.transitions {
                 // Nobody watches a branch this very delta opens.
-                let opened = transition.staged.forked_branch();
+                let opened = transition.staged.opened();
                 let watched = |change: &PostureChange| {
-                    change.authority || change.branches.iter().any(|id| Some(*id) != opened)
+                    change.authority
+                        || change
+                            .branches
+                            .iter()
+                            .any(|id| !opened.clone().any(|b| b == *id))
                 };
                 if transition.change.as_ref().is_some_and(watched) {
                     let touched = Touched::of(&self.shared.schema, &transition.staged);
@@ -165,7 +169,9 @@ fn moves_authority(staged: &Staged, before: &DbRoot) -> bool {
     let decides =
         |key| ClusterSpec::of(key).is_ok_and(|spec| spec.disclosure == DisclosureInput::Decides);
     staged.steps.iter().any(|step| match step {
-        Step::Home { writes, .. } => writes.iter().any(|write| decides(&write.key)),
+        Step::Home { writes, .. } => writes
+            .iter()
+            .any(|write| decides(&write.key) && !staged.installs_plane(write.key)),
         Step::DropPlane(_) => true,
         Step::Ref(branch, Some(reference)) => before
             .branches

@@ -50,10 +50,10 @@ fn refuse_missing_main(path: &Path, checkpoint: bool) {
     let wal = only_file(path, "wal", "");
     let valid = fs::read(&wal).unwrap();
     let manifest = fs::read(path.join("manifest")).unwrap();
-    // Retarget the real Delete after the fingerprint, clock and tag.
-    assert_eq!(deletion[16], 3);
-    assert_eq!(deletion[17..25], feature.get().to_le_bytes());
-    deletion[17..25].copy_from_slice(&MAIN.get().to_le_bytes());
+    // Fingerprint and clock, then a transaction containing one CloseRef.
+    assert_eq!(deletion[16..22], [0, 1, 0, 0, 0, 3]);
+    assert_eq!(deletion[22..30], feature.get().to_le_bytes());
+    deletion[22..30].copy_from_slice(&MAIN.get().to_le_bytes());
     append(store, &deletion);
     fs::create_dir_all(path.join("pages")).unwrap();
     let stale = path.join("pages/index-unpublished");

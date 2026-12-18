@@ -143,16 +143,8 @@ impl<P> SessionBranches<'_, P> {
         expected: Option<MergePlanDigest>,
         approval: Option<&MergeApproval>,
     ) -> Result<Receipt, Error> {
-        let target = self.session.branch()?;
-        self.require(target, Ability::Merge)?;
-        self.require(source, Ability::Enter)?;
-        let actor = self.session.reader();
-        land(
-            self.core(),
-            actor,
-            (target, source),
-            (resolutions, expected, approval),
-        )
+        self.ref_transaction()?
+            .merge(source, resolutions, expected, approval)
     }
 
     /// Replays `commit`'s changes onto the session's branch.
@@ -270,7 +262,8 @@ fn unknown_or(
 
 /// Lands `source` on `target` as `actor`; an approval counts only for
 /// exactly this target, source and plan.
-fn land(
+pub(super) fn land(
+    refs: worth_home::RefTransaction<'_>,
     core: &Core,
     actor: Reader,
     (target, source): (BranchId, BranchId),
@@ -294,10 +287,8 @@ fn land(
         approver,
     };
     let mut refusal = None;
-    let receipt = core
-        .rel
-        .merge_branch(
-            target,
+    let receipt = refs
+        .merge(
             source,
             &options,
             Some(&mut |tx| {

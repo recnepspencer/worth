@@ -9,6 +9,7 @@ use super::noted::deletable;
 use super::record_edit::Records;
 use super::Home;
 use crate::Error;
+use worth_relational::RefOp;
 use worth_relational::{admit, DeleteBranchOp, RootDelta};
 
 /// What became of a line retention asked to retire.
@@ -55,14 +56,11 @@ impl Home {
             }
             records.forget_line(line, true)?;
             let home = records.settled(Vec::new())?;
-            let delta = if held {
-                RootDelta::Delete { branch: line, home }
-            } else {
-                RootDelta::Home {
-                    writes: home,
-                    effects: Vec::new(),
-                }
-            };
+            let ops = held
+                .then_some(RefOp::CloseRef { branch: line })
+                .into_iter()
+                .collect();
+            let delta = RootDelta::transaction(ops, home);
             Ok(Some((delta, None)))
         })?
         .into_result()?;

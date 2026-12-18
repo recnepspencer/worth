@@ -95,7 +95,7 @@
       "match": {"kind": "method", "names": ["dispatch", "reconcile"]},
       "allow": [
         {"file": "crates/worth-home/src/publish/driving.rs", "fn": "AdmittedDriver::run"},
-        {"file": "crates/worth-home/src/merging.rs", "fn": "Home::merge_branch"},
+        {"file": "crates/worth-home/src/merging.rs", "fn": "Home::merge_with"},
         {"file": "crates/worth-home/src/merge_preview.rs", "fn": "Home::merged"},
         {"file": "crates/worth-home/src/transition.rs", "fn": "Home::with_program_transition"},
         {"file": "crates/worth-home/src/reconcile.rs", "fn": "Home::reconcile_branch"},

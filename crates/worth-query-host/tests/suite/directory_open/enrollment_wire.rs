@@ -43,16 +43,16 @@ fn only_canonical_genesis_can_enroll() {
     let [scope, branch] = grants();
     let record = incarnation("ordered", &[scope, branch]);
     assert_eq!(record, incarnation("reversed", &[branch, scope]));
-    // Column fingerprint, authority clock, tag, class, incarnation, declarations.
-    const OPTION: usize = 8 + 8 + 1 + 1 + 8 + 64;
+    // Column fingerprint, authority clock, tag, incarnation, declarations.
+    const OPTION: usize = 8 + 8 + 1 + 8 + 64;
     const STANDING: usize = OPTION + 1 + 4;
-    assert_eq!(record[16], 5);
+    assert_eq!(record[16], 1);
     assert_eq!(record[OPTION], 1);
     assert_eq!(record[OPTION + 1..STANDING], 3_u32.to_le_bytes());
     assert_eq!(record[STANDING], 1); // Home scope
     for (name, offset, byte, refusal) in [
-        ("wrong-class", 17, 0, "REL_VALUE"),
-        ("non-genesis", 18, 2, "REL_CORRUPT"),
+        ("unknown-delta", 16, 2, "REL_VALUE"),
+        ("non-genesis", 17, 2, "REL_CORRUPT"),
         ("invalid-option", OPTION, 2, "REL_VALUE"),
         ("branch-row", STANDING, 0, "REL_VALUE"),
         (
@@ -140,20 +140,32 @@ fn a_missing_or_unknown_fork_class_refuses_open_before_any_write() {
     let [genesis, fork] = log.as_slice() else {
         panic!("genesis and one atomic fork")
     };
-    // Fingerprint, clock, fork tag, branch id, source id, durability.
-    const CLASS: usize = 8 + 8 + 1 + 8 + 8 + 1;
-    assert_eq!((fork[16], fork[CLASS]), (2, 0));
-    for name in ["unknown-class", "missing-class"] {
+    // One OpenRef, then branch, source, origin, durability and pin.
+    assert_eq!(fork[16..22], [0, 1, 0, 0, 0, 2]);
+    const ORIGIN: usize = 22 + 8 + 8;
+    const CLASS: usize = ORIGIN + 2;
+    assert_eq!((fork[ORIGIN], fork[CLASS]), (0, 0));
+    for (name, offset, value) in [
+        ("unknown-operation", 21, Some(6)),
+        ("unknown-origin", ORIGIN, Some(2)),
+        ("missing-landing", ORIGIN, Some(1)),
+        ("unknown-class", CLASS, Some(2)),
+        ("missing-class", CLASS, None),
+    ] {
         in_directory(name, |path| {
             let mut bad = fork.clone();
-            if name == "unknown-class" {
-                bad[CLASS] = 2; // Neither a plain branch nor a pin.
-            } else {
-                bad.truncate(CLASS);
+            match value {
+                Some(byte) => bad[offset] = byte,
+                None => bad.truncate(offset),
             }
             append(path, genesis);
             append(path, &bad);
-            refused(path, ExistingOnly, HOME, "REL_VALUE");
+            let refusal = if name == "missing-landing" {
+                "REL_CORRUPT"
+            } else {
+                "REL_VALUE"
+            };
+            refused(path, ExistingOnly, HOME, refusal);
         });
     }
 }

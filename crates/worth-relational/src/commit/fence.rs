@@ -78,7 +78,7 @@ fn overlaps(
     seen: CommitId,
     head: CommitId,
 ) -> Result<bool, Error> {
-    let RootDelta::Commit(record, _) = delta else {
+    let Some(record) = delta.commit() else {
         return Ok(false);
     };
     let ours = ranks(record.writes.iter().map(|write| &write.key))?;
@@ -151,7 +151,11 @@ pub(crate) fn admit_prepared(
     }
     // An observation-dependent answer can disclose a decision even
     // when the action produced no writes.
-    let Some(delta @ RootDelta::Commit(record, _)) = &prepared.delta else {
+    let Some((delta, record)) = prepared
+        .delta
+        .as_ref()
+        .and_then(|d| d.commit().map(|r| (d, r)))
+    else {
         let observed = !prepared.observations.is_empty();
         if observed || !prepared.reads.is_empty() || !prepared.probes.0.is_empty() {
             branch_reads_hold(now, prepared, at)?;
@@ -204,7 +208,9 @@ pub(crate) fn admit_prepared(
             let target = prepared.probes.1.invariant_digest();
             let reconciled = restamped(record.reconciled, (&prepared.seen, current), target)?;
             let mut delta = delta;
-            if let RootDelta::Commit(rebased, _) = &mut delta {
+            if let RootDelta::Transaction { ops, .. } = &mut delta
+                && let Some(super::RefOp::PublishCommit(rebased)) = ops.first_mut()
+            {
                 rebased.reconciled = reconciled;
                 rebased
                     .derived

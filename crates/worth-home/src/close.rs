@@ -16,6 +16,7 @@ use super::record_edit::Records;
 use super::{Home, Writer};
 use crate::Error;
 use worth_relational::DurabilityPolicy;
+use worth_relational::RefOp;
 use worth_relational::{
     admit, CloseOp, GatePass, GatedOp, HoldSessionOp, Holder, HolderCensus, HomeLifecycle, Role,
     StageBlobOp,
@@ -188,7 +189,10 @@ impl Home {
                 let mut records = Records::new(root);
                 records.discard(branch)?;
                 let home = records.settled(Vec::new())?;
-                Ok::<_, Error>(Some((RootDelta::Delete { branch, home }, None)))
+                Ok::<_, Error>(Some((
+                    RootDelta::transaction(vec![RefOp::CloseRef { branch }], home),
+                    None,
+                )))
             });
             discarded?.into_result()?;
         }

@@ -18,6 +18,7 @@ use super::MergeOptions;
 use crate::Error;
 use worth_relational::authors_of;
 use worth_relational::Reader;
+use worth_relational::RefOp;
 use worth_relational::{admit, MergeBranchOp, Transition};
 use worth_relational::{
     merge_rows, reconcile_holders, MergeConflict, MergeSides, Resolutions, SharedCounters,
@@ -185,22 +186,12 @@ impl Home {
         Ok(conflicts)
     }
 
-    /// Merges `source` into `target`: up to date, a fast-forward, or a
-    /// merge commit. Refused with the conflict count when any remain, when
-    /// the plan differs from the previewed one, and when `target` moved
-    /// after the plan. Reviewed plans and measured rules also fence the
-    /// source head. The merge gate reads its facts as the fast-forward
-    /// is decided or through the merge commit's tracked drafts, so a
-    /// revocation racing the merge refuses it. `note`, when given, is
-    /// written into the merge commit (not run for a fast-forward or an
-    /// up-to-date merge, which make none).
-    ///
-    /// Both branches' lanes are held while the merge publishes, taken in
-    /// ascending order, so merges in opposite directions never wait on
-    /// each other in a cycle. A source that has not reconciled the program's rule set is
-    /// fenced: every rule is checked over what the target would hold, the
-    /// merge refused at the first broken one; a merge that passes stamps
-    /// the target reconciled.
+    /// Fast-forward or commit a three-way merge on the target, holding both
+    /// lanes in ascending order. An up-to-date target needs no new commit.
+    /// Unresolved conflicts, changed plans, broken rules and denied gates
+    /// refuse publication. Reviewed plans and measured rules also fence the
+    /// source head. The note runs only when the merge creates a commit.
+    /// Use [`Self::ref_transaction`] to publish other refs with this merge.
     pub fn merge_branch(
         &self,
         target: BranchId,
@@ -208,11 +199,23 @@ impl Home {
         options: &MergeOptions,
         note: Option<super::CommitNote<'_>>,
     ) -> Result<Receipt, Error> {
+        self.merge_with(target, source, options, note, None)
+    }
+
+    pub(super) fn merge_with(
+        &self,
+        target: BranchId,
+        source: BranchId,
+        options: &MergeOptions,
+        note: Option<super::CommitNote<'_>>,
+        mut edits: Option<super::publish::group::Edits>,
+    ) -> Result<Receipt, Error> {
         let pass = admit::<MergeBranchOp>(&self.shared.admission)?;
         let root = self.root()?;
         let rules = self.shared.schema.invariant_digest();
         let carried = root.reference(source)?.reconciled;
-        let fence_source = options.expected.is_some() || self.shared.schema.has_floors();
+        let fence_source =
+            edits.is_some() || options.expected.is_some() || self.shared.schema.has_floors();
         let (into, from, (advance, bases), digest) =
             self.plan(&root, target, source, &options.resolutions)?;
         if options.expected.is_some_and(|expected| expected != digest) {
@@ -221,7 +224,7 @@ impl Home {
         let (inputs, cached) =
             self.landing_inputs(&root, (target, source), (into, from), &bases, options)?;
         let (keys, source_rows) = (&inputs.source_keys, &inputs.source);
-        if advance == MergeAdvance::UpToDate {
+        if advance == MergeAdvance::UpToDate && edits.is_none() {
             let mut limits = Default::default();
             self.admit_on_head(
                 &root,
@@ -232,6 +235,11 @@ impl Home {
             )?;
             return self.up_to_date(&pass, root, target, limits);
         }
+        if advance == MergeAdvance::UpToDate
+            && let Some(edits) = &mut edits
+        {
+            edits.at_current_head();
+        }
         let landing = GateLanding {
             target,
             movement: RefMove::FastForward,
@@ -239,8 +247,9 @@ impl Home {
             source_head: Some(from),
             bases: bases.clone(),
         };
-        if advance == MergeAdvance::FastForward
-            && !self.lands_by_commit(&root, (target, source), &inputs, keys)?
+        if advance == MergeAdvance::UpToDate
+            || advance == MergeAdvance::FastForward
+                && !self.lands_by_commit(&root, (target, source), &inputs, keys)?
         {
             let schema = &self.shared.schema;
             if schema.has_floors() && !carried.covers(rules) {
@@ -252,35 +261,49 @@ impl Home {
                     &mut Default::default(),
                 )?;
             }
-            let fenced = super::reconcile::fast_forward_reconciled(schema, &root, from, carried)?;
+            let fenced = advance == MergeAdvance::FastForward
+                && super::reconcile::fast_forward_reconciled(schema, &root, from, carried)?;
             let reconciled = if fenced { rules } else { carried };
-            let lanes = self.lanes(&[target, source])?;
+            let mut branches = vec![target, source];
+            if let Some(edits) = &edits {
+                branches = edits.lanes(branches);
+            }
+            let lanes = self.lanes(&branches)?;
             return self
                 .publish(&pass, lanes, |now, limits| {
                     // Recheck whether the latest policy needs a commit for approvals.
                     if now.reference(target)?.head != into
-                        || self.lands_by_commit(now, (target, source), &inputs, keys)?
+                        || advance != MergeAdvance::UpToDate
+                            && self.lands_by_commit(now, (target, source), &inputs, keys)?
                     {
                         return Err(Error::HeadMoved { branch: target });
                     }
                     if fence_source && now.reference(source)?.head != from {
                         return Err(Error::MergePlanChanged);
                     }
-                    let judged = (options, Some(&landing));
+                    let forward = advance == MergeAdvance::FastForward;
+                    let judged = (options, forward.then_some(&landing));
                     self.admit_on_head(now, (target, source), (source_rows, keys), judged, limits)?;
-                    Ok(Some((
-                        RootDelta::Move {
+                    let writes = worth_relational::MergeReviewRow::deletions(
+                        &now.home_rows,
+                        (target, source),
+                    )?;
+                    let ops = forward
+                        .then_some(RefOp::MoveRef {
                             branch: target,
                             movement: Move::FastForward {
                                 source,
                                 to: from,
                                 reconciled,
                             },
-                            home: Vec::new(),
-                            effects: Vec::new(),
-                        },
-                        None,
-                    )))
+                        })
+                        .into_iter()
+                        .collect();
+                    let mut delta = RootDelta::transaction(ops, writes);
+                    if let Some(edits) = &edits {
+                        edits.compose(self, now, target, limits, &mut delta)?;
+                    }
+                    Ok(Some((delta, None)))
                 })
                 .into_result();
         }
@@ -337,10 +360,10 @@ impl Home {
         super::merge_touches::note_landing(&mut tx, note, &mut restamped)?;
         tx.reconcile(carried)?;
         use super::publish::group::FenceCheck;
-        let check = if fence_source {
-            FenceCheck::Merge { source, head: from }
-        } else {
-            FenceCheck::Ordinary
+        let check = FenceCheck::Merge {
+            source,
+            head: fence_source.then_some(from),
+            edits,
         };
         // A line may survive on both heads and retract only on the landing.
         // Judge the expanded set together so every approval still counts.

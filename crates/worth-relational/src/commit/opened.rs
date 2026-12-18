@@ -5,6 +5,7 @@ use worth_id::BranchId;
 
 use super::root::DbRoot;
 use super::splice::{Staged, Step};
+use super::RefOrigin;
 use crate::constraints::ForkGrantCeiling;
 use crate::git::{BranchRef, DurabilityPolicy, Execution, Sharing};
 use crate::Error;
@@ -13,6 +14,7 @@ use crate::Error;
 pub(super) struct Opened {
     pub branch: BranchId,
     pub from: BranchId,
+    pub origin: RefOrigin,
     pub durability: DurabilityPolicy,
     pub gesture_of: Option<BranchId>,
     pub pinned: bool,
@@ -20,13 +22,23 @@ pub(super) struct Opened {
 }
 
 impl Opened {
-    /// Stages the branch at the head `base` holds for `from`. It needs no
-    /// lane: no operation can take one for it before the delta is shown.
-    pub(super) fn stage(&self, base: &DbRoot, staged: &mut Staged) -> Result<(), Error> {
-        if self.branch.get() != base.next_branch || self.branch.get() == u64::MAX {
+    pub(super) fn stage(
+        &self,
+        base: &DbRoot,
+        staged: &mut Staged,
+        next: &mut u64,
+    ) -> Result<(), Error> {
+        if self.branch.get() != *next || self.branch.get() == u64::MAX {
             return Err(Error::Corrupt("invalid fork identity or class"));
         }
-        let source = *base.reference(self.from)?;
+        *next += 1;
+        let source = match self.origin {
+            RefOrigin::BranchHead => *base.reference(self.from)?,
+            RefOrigin::LandedCommit if staged.branch == Some(self.from) => {
+                staged.current(base, self.from)?
+            }
+            RefOrigin::LandedCommit => return Err(Error::Corrupt("missing landing for fork")),
+        };
         staged.steps.push(Step::Ref(
             self.branch,
             Some(BranchRef {
@@ -49,7 +61,23 @@ impl Opened {
             }),
         ));
         (staged.steps).push(Step::Fork(self.from, self.branch, self.ceiling));
-        let derived = base.derived.entry(self.from);
+        let derived = match self.origin {
+            RefOrigin::BranchHead => base.derived.entry(self.from),
+            RefOrigin::LandedCommit => staged
+                .steps
+                .iter()
+                .rev()
+                .find_map(|step| {
+                    if let Step::Derived(branch, entry) = step
+                        && *branch == self.from
+                    {
+                        Some(entry.as_ref())
+                    } else {
+                        None
+                    }
+                })
+                .unwrap_or_else(|| base.derived.entry(self.from)),
+        };
         if let Some(entry) = derived.filter(|entry| entry.head() == source.head) {
             (staged.steps).push(Step::Derived(self.branch, Some(entry.clone())));
         }

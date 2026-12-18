@@ -16,6 +16,7 @@ use super::{Home, RecordChange};
 use crate::Error;
 use worth_relational::require_branch_right;
 use worth_relational::DurabilityPolicy;
+use worth_relational::RefOp;
 use worth_relational::{
     admit, DeleteBranchOp, ForkHistoryLineOp, ForkOp, GatePass, GatedOp, WriteRecordsOp,
 };
@@ -169,16 +170,16 @@ impl Home {
                 (note, history),
                 Vec::new(),
             )?;
-            let delta = RootDelta::Fork {
+            let opened = RefOp::OpenRef {
+                origin: worth_relational::RefOrigin::BranchHead,
                 branch,
                 from,
                 durability: plan.durability,
                 gesture_of: None,
                 pinned,
                 ceiling,
-                home,
             };
-            Ok((delta, branch))
+            Ok((RootDelta::transaction(vec![opened], home), branch))
         })
     }
 
@@ -217,10 +218,8 @@ impl Home {
                 return Err(Error::BranchPinned(branch));
             }
             records.delete(note, branch)?;
-            Ok::<_, Error>(RootDelta::Delete {
-                branch,
-                home: records.settled(Vec::new())?,
-            })
+            let ops = super::git::closing(root, branch, root.reference(branch)?.gesture_of);
+            Ok::<_, Error>(RootDelta::transaction(ops, records.settled(Vec::new())?))
         })
     }
 
@@ -287,7 +286,7 @@ fn history_protection(root: &DbRoot, from: BranchId) -> Result<BranchProtection,
 /// The home rows a fork opening `branch` at `from`'s head writes: the
 /// security plane, `protection` in place of its source's when given, and
 /// the records `note` answers, landing with `beside`.
-fn opening_rows(
+pub(super) fn opening_rows(
     root: &DbRoot,
     (from, branch): (BranchId, BranchId),
     protection: Option<BranchProtection>,
@@ -335,15 +334,9 @@ impl Home {
             let mut records = Records::new(root);
             records.change(change)?;
             let writes = records.settled(Vec::new())?;
-            Ok::<_, Error>((!writes.is_empty()).then_some({
-                (
-                    RootDelta::Home {
-                        writes,
-                        effects: Vec::new(),
-                    },
-                    None,
-                )
-            }))
+            Ok::<_, Error>(
+                (!writes.is_empty()).then_some((RootDelta::transaction(Vec::new(), writes), None)),
+            )
         })?
         .into_result()
     }

@@ -29,6 +29,7 @@ use crate::Error;
 pub(super) use cut::Details;
 pub(crate) use cut::ProviderCall;
 pub use cut::{Dispatch, Probe, ProviderAttempt, Receipt};
+use worth_relational::RefOp;
 use worth_relational::{stage, DbRoot, LoggedDelta, RootDelta, Staged, Validity};
 use worth_relational::{DurabilityPolicy, PreparedLog, Snapshot};
 use worth_store::Store;
@@ -40,13 +41,16 @@ fn needs_sync(root: &DbRoot, delta: &RootDelta, staged: &Staged) -> bool {
             .get(branch)
             .is_none_or(|reference| reference.durability == DurabilityPolicy::PowerLossDurable)
     };
-    match delta {
-        RootDelta::Commit(commit, _) => durable(&commit.branch) || staged.touches_home(),
-        RootDelta::Move { branch, .. } => durable(branch) || staged.touches_home(),
-        RootDelta::Fork { durability, .. } => *durability == DurabilityPolicy::PowerLossDurable,
-        RootDelta::Delete { branch, home } => durable(branch) || !home.is_empty(),
-        RootDelta::Home { .. } | RootDelta::Incarnation { .. } => true,
-    }
+    delta.ops().is_empty()
+        || delta.ops().iter().any(|op| match op {
+            RefOp::OpenRef { durability, .. } => *durability == DurabilityPolicy::PowerLossDurable,
+            RefOp::CloseRef { branch } => durable(branch) || delta.writes().next().is_some(),
+            RefOp::MoveRef { branch, .. } | RefOp::SetSharing { branch, .. } => {
+                durable(branch) || staged.touches_home()
+            }
+            RefOp::PublishCommit(commit) => durable(&commit.branch) || staged.touches_home(),
+            RefOp::UpdateGestureLink { .. } => false,
+        })
 }
 
 /// `delta` encoded as the WAL record that would publish it, refused as the
@@ -157,6 +161,7 @@ impl Home {
             return Ok(self.shared.clock.maintenance_floor());
         }
         let at = prepared.check_fresh(|| self.now(), action.lease_deadline)?;
+        movement.check(at)?;
         Ok(at.unix_micros())
     }
 }

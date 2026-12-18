@@ -371,9 +371,7 @@ crates/worth-relational/src/commit/seal.rs commit::seal::Prepared Observations
 crates/worth-relational/src/commit/seal.rs commit::seal::seal EffectPosture
 crates/worth-relational/src/commit/splice.rs commit::splice::apply_home EffectRecord EffectState EffectState KeyedReceiptRow
 crates/worth-relational/src/commit/splice.rs reference EffectRecord EffectState KeyedReceiptRow
-crates/worth-relational/src/commit/stage.rs commit::stage::retire_reviews retire_reviews
-crates/worth-relational/src/commit/stage.rs commit::stage::stage retire_reviews
-crates/worth-relational/src/commit/stage.rs commit::stage::stage_commit EffectPosture retire_reviews
+crates/worth-relational/src/commit/stage.rs commit::stage::stage_commit EffectPosture
 crates/worth-relational/src/commit/stages.rs commit::stages::check_effect_posture EffectPosture
 crates/worth-relational/src/commit/stages.rs commit::stages::check_preview_changes EffectPosture
 crates/worth-relational/src/commit/tx.rs commit::tx::Tx Observations

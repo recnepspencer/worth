@@ -1166,6 +1166,15 @@ proofs are either inline or checked by executable vectors and traces.
 - `preview_merge` computes the whole merge in memory over one root. It
   returns the conflicts and the landed rows and edges, and seals the plan as
   a `MergePlanDigest`.
+- A ref transaction has one optional history advance followed by ordered
+  opens, closes, gesture links and sharing changes. The writer holds the
+  participating branch lanes together and rechecks Home facts at the cut.
+  Forking the opening head keeps an undo's abandoned future. Forking the
+  landing takes the staged head, clock, reconciliation stamp and derived
+  state. The commit hashes its own writes and effects. Publication rows,
+  including tags that reference that commit and explicit review deletions,
+  travel outside that hash in the same frame. Replay stages the same
+  operations. An audit lists every ref edit in order under one stamp.
 - `merge_branch` lands by compare-and-swap on that digest. It also checks
   `BranchProtection`: `forbid_merge_into`, and `require_distinct_approver`
   backed by a `MergeApproval` the approver's own session mints.

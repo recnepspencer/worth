@@ -165,22 +165,24 @@ impl Home {
         base: &DbRoot,
         delta: &mut RootDelta,
     ) -> Result<(), Error> {
-        let (branch, writes, effects) = match delta {
-            RootDelta::Commit(commit, _) => (commit.branch, &mut commit.home, &commit.effects),
-            RootDelta::Move {
-                branch,
-                home,
-                effects,
-                ..
-            } => (*branch, home, &*effects),
-            RootDelta::Home { writes, effects } => (worth_relational::MAIN, writes, &*effects),
-            RootDelta::Delete { .. } | RootDelta::Fork { .. } | RootDelta::Incarnation { .. } => {
-                return Ok(())
+        let RootDelta::Transaction {
+            ops,
+            writes,
+            effects,
+        } = delta
+        else {
+            return Ok(());
+        };
+        let (branch, has_effects) = match ops.first() {
+            Some(worth_relational::RefOp::PublishCommit(c)) => {
+                (c.branch, !c.effects.is_empty() || !effects.is_empty())
             }
+            Some(worth_relational::RefOp::MoveRef { branch, .. }) => (*branch, !effects.is_empty()),
+            _ => (worth_relational::MAIN, !effects.is_empty()),
         };
         // Held intents never dispatch. Even the first intent in a Home must
         // not install or rotate the shared retry policy from a preview.
-        if !effects.is_empty() && base.reference(branch)?.is_live() {
+        if has_effects && base.reference(branch)?.is_live() {
             EffectRetry::install(
                 &base.home_rows,
                 self.shared.config.effect_retry,

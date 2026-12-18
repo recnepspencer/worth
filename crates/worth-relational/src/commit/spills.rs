@@ -9,7 +9,7 @@ use std::borrow::Cow;
 use worth_store::{BlobId, BlobPin, BlobStore};
 use worth_value::BlobRef;
 
-use super::record::RootDelta;
+use super::record::{RefOp, RootDelta};
 use super::seal::store_blob;
 use crate::effects::EffectIntent;
 use crate::pages::Pages;
@@ -47,75 +47,48 @@ pub fn keep_spills(store: &BlobStore, cells: &[StoredCell]) -> Result<Vec<BlobPi
 }
 
 impl RootDelta {
-    fn lanes(&self) -> [&[LoggedWrite]; 2] {
-        match self {
-            Self::Commit(commit, _) => [&commit.writes, &commit.home],
-            Self::Move { home, .. } | Self::Fork { home, .. } | Self::Delete { home, .. } => {
-                [home, &[]]
-            }
-            Self::Home { writes, .. } => [writes, &[]],
-            Self::Incarnation { .. } => [&[], &[]],
-        }
-    }
-
-    fn lanes_mut(&mut self) -> [&mut [LoggedWrite]; 2] {
-        match self {
-            Self::Commit(commit, _) => [&mut commit.writes, &mut commit.home],
-            Self::Move { home, .. } | Self::Fork { home, .. } | Self::Delete { home, .. } => {
-                [home, &mut []]
-            }
-            Self::Home { writes, .. } => [writes, &mut []],
-            Self::Incarnation { .. } => [&mut [], &mut []],
-        }
-    }
-
-    /// Every row the delta writes, of a branch and of the home.
     pub fn writes(&self) -> impl Iterator<Item = &LoggedWrite> + '_ {
-        self.lanes().into_iter().flatten()
+        let branch = self
+            .commit()
+            .into_iter()
+            .flat_map(|c| c.writes.iter().chain(&c.home));
+        let extra = match self {
+            Self::Transaction { writes, .. } => writes.as_slice(),
+            Self::Incarnation { .. } => &[],
+        };
+        branch.chain(extra)
     }
 
-    /// The effects the delta sends, each a ledger row once it applies.
-    fn effects(&self) -> &[EffectIntent] {
-        match self {
-            Self::Commit(commit, _) => &commit.effects,
-            Self::Move { effects, .. } | Self::Home { effects, .. } => effects,
-            Self::Fork { .. } | Self::Delete { .. } | Self::Incarnation { .. } => &[],
-        }
+    pub fn effects(&self) -> impl Iterator<Item = &EffectIntent> + '_ {
+        let extra = match self {
+            Self::Transaction { effects, .. } => effects.as_slice(),
+            Self::Incarnation { .. } => &[],
+        };
+        self.commit()
+            .into_iter()
+            .flat_map(|c| &c.effects)
+            .chain(extra)
     }
 
     /// Every cell of the delta holding a spilled field whose bytes are
     /// still in memory: its rows', its settled records' and the payloads
     /// of the ledger rows its effects become.
     pub fn unflushed(&self) -> Vec<StoredCell> {
-        let settled = match self {
-            Self::Commit(commit, _) => Some(commit.derived.settled_cells()),
-            Self::Move { .. }
-            | Self::Fork { .. }
-            | Self::Delete { .. }
-            | Self::Home { .. }
-            | Self::Incarnation { .. } => None,
-        };
+        let settled = self.commit().map(|commit| commit.derived.settled_cells());
         let unflushed = |cell: &StoredCell| cell.unflushed().next().is_some();
         let mut cells: Vec<StoredCell> = (self.writes().filter_map(|write| write.after.as_ref()))
             .chain(settled.into_iter().flatten())
             .filter(|cell| unflushed(cell))
             .cloned()
             .collect();
-        let payloads = self.effects().iter().map(|effect| effect.payload.stored());
+        let payloads = self.effects().map(|effect| effect.payload.stored());
         cells.extend(payloads.filter(unflushed));
         cells
     }
 
     /// Every blob the delta's settled records keep alive.
     pub fn settled_blobs(&self) -> impl Iterator<Item = &BlobRef> + '_ {
-        let settled = match self {
-            Self::Commit(commit, _) => Some(commit.derived.held_blobs()),
-            Self::Move { .. }
-            | Self::Fork { .. }
-            | Self::Delete { .. }
-            | Self::Home { .. }
-            | Self::Incarnation { .. } => None,
-        };
+        let settled = self.commit().map(|commit| commit.derived.held_blobs());
         settled.into_iter().flatten()
     }
 
@@ -126,8 +99,17 @@ impl RootDelta {
             return Ok(Cow::Borrowed(self));
         }
         let mut warm = self.clone();
-        for write in warm.lanes_mut().into_iter().flatten() {
-            write.warm(pages)?;
+        if let Self::Transaction { ops, writes, .. } = &mut warm {
+            for op in ops {
+                if let RefOp::PublishCommit(c) = op {
+                    for write in c.writes.iter_mut().chain(&mut c.home) {
+                        write.warm(pages)?;
+                    }
+                }
+            }
+            for write in writes {
+                write.warm(pages)?;
+            }
         }
         Ok(Cow::Owned(warm))
     }

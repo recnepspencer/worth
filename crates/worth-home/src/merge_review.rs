@@ -54,10 +54,7 @@ impl Home {
                 return Err(Error::MergePlanChanged);
             }
             Ok(Some((
-                RootDelta::Home {
-                    writes: vec![LoggedWrite::authored(key, Some(row))],
-                    effects: Vec::new(),
-                },
+                RootDelta::transaction(Vec::new(), vec![LoggedWrite::authored(key, Some(row))]),
                 None,
             )))
         })?
@@ -157,10 +154,7 @@ impl Home {
                 return Ok::<_, Error>(None);
             }
             Ok(Some((
-                RootDelta::Home {
-                    writes: vec![LoggedWrite::authored(key, None)],
-                    effects: Vec::new(),
-                },
+                RootDelta::transaction(Vec::new(), vec![LoggedWrite::authored(key, None)]),
                 None,
             )))
         })?
