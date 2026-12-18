@@ -41,11 +41,14 @@ pub(crate) fn commit_phase(
     changes: &[&RowChange],
     stamp: Stamp,
     observes: &dyn Fn(EntityId, SchemaAspectId) -> Result<bool, Error>,
-    causes: Option<&mut super::wave::WakeCauses>,
+    (causes, canonical): (Option<&mut super::wave::WakeCauses>, bool),
 ) -> Result<(Vec<NodeId>, Vec<NodeId>), Error> {
     let affected = state
         .subscriptions
         .affected(schema, (before, rows), changes, causes)?;
+    if canonical {
+        state.record_skips(schema, (before, rows), changes);
+    }
     let mut targets = target_changes(state, schema, changes)?;
     // Other images wait for settlement, which still plans with the prior.
     let deleted = changes
@@ -133,7 +136,7 @@ pub(super) fn advance_marking(
             &named,
             phase_stamp(clock, phase),
             observes,
-            None,
+            (None, false),
         )?;
         before = rows;
         marked.extend(

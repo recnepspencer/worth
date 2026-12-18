@@ -901,7 +901,11 @@ draft.edit_ordered(
 ```
 
 The home worker policy bounds the batch. Use `view.work()` for nested
-calculations. Ordinary actions have no caller budget or cancellation token.
+calculations. Pure kernel libraries can take `&worth_exec::Work` directly.
+The host re-exports this type as `Work`. Pass the callback's child to
+`map_ordered` so nested maps stay on their current worker and share the
+request's budget, cancellation token and worker lease. The outer map
+uses scoped helpers. Ordinary actions have no caller budget or cancellation token.
 Evaluations must be deterministic and may repeat. Read through the supplied
 view under the action's opening authority. Keep both callbacks free of
 external effects. Only the serial stage can write. It supports `set`,
@@ -1939,7 +1943,23 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   fresh producer. Concurrent callers recheck the saved row before writing
   so an equivalent result is saved once. Bump the program version when
   changing disclosure rules and the producer version when changing its
-  computation.
+  computation. Read through `Confined` or `ProducerReads` inside callbacks.
+  Debug builds reject captured pins on the callback thread during persisted
+  computation and required producer settlement for the same installed program.
+- **Measure producer work.** From the trusted home, sample
+  `home.reading_stats::<W>(&pin, Some(reading))?` or use `None` for all
+  readings of a fresh producer under that disclosure posture and relation epoch. For required
+  producers use `home.diagnostics().settlement_stats::<W>(Some(subject.id()))?`
+  or `None` for all subjects. This latter measurement covers the installed
+  schema, including environment forks. Keep it private to operators.
+  Sample before and after an edit and call `after.since(before)`.
+  Memo hits include persisted reuse. A reuse across commits counts as a
+  footprint skip. Settlement counts canonical evaluations, equal outputs
+  and disjoint spatial subscriptions per changed posting for targets
+  the commit has not already reached. Preview, causal inspection, private
+  speculation and verification do not contribute. Attribution visits
+  matching spatial partitions while active. When finished call
+  `home.reset_producer_stats()?` to release selections and stop attribution.
 - **Display one face at a time.** Keep one pin for the frame. For each
   face use `Reading::of(&scale.to_le_bytes()).rows(&[face.id()])` in the
   call, include every other rendering option in the input bytes, and
@@ -2128,7 +2148,11 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
 
 For a bank program with an `Account` owner, put `Allocation` in the program's
 entities and `ByPocket` in its indexes. The owner reference is immutable.
-All three fields must be open, single-valued and authored. Bucket and
+All three fields must be open, single-valued stored fields. A required
+producer can emit the entire child entity through `produce_rows` with
+the same disclosure owner. Its replacements and retractions update the
+same index. Individual formula or derived fields and raw relation edges
+cannot supply these group inputs. Bucket and
 amount are exactly `i64`. Pick one fixed unit for the amount field.
 
 ```rust
@@ -2502,6 +2526,9 @@ vote returns `Recorded` and each rule assesses it at the current fence.
   how many commits the current branch is `ahead` of `other` and `behind` it.
 - **Gestures.** `session.begin_gesture()?` gives a `WorkspaceGesture`: an
   isolated edit you `adopt()` as one undo step, or `cancel()`.
+  `session.begin_gesture_with(DurabilityPolicy::MemoryOnly)?` selects
+  this same policy explicitly. Ticks write no WAL and copy no environment.
+  Dropping the gesture discards it. Only adoption can be durable.
 - **Undo and history.** `session.history()` provides `undo`, `redo`,
   `redo_choices`, `checkout_history`, and bookmarks. A bookmark's branch,
   `Bookmark::pin()`, is fixed: you can read it and fork from it, but a commit,

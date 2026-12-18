@@ -68,7 +68,22 @@ fn editing_one_of_two_hundred_entities_reuses_the_other_one_hundred_ninety_nine_
         .and_then(Acted::executed)
         .unwrap();
     let before = home.memo_stats().unwrap();
-    let second = readings(&home, &editor.pin().unwrap(), &ids);
+    let pin = editor.pin().unwrap();
+    let start = home.reading_stats::<PartCount>(&pin, None).unwrap();
+    let second = readings(&home, &pin, &ids);
+    let delta = home
+        .reading_stats::<PartCount>(&pin, None)
+        .unwrap()
+        .since(start);
+    assert_eq!(
+        (delta.executions, delta.memo_hits, delta.footprint_skips),
+        (1, 199, 199)
+    );
+    home.reset_producer_stats().unwrap();
+    assert_eq!(
+        home.reading_stats::<PartCount>(&pin, None).unwrap(),
+        Default::default()
+    );
     let produced: Vec<usize> = (second.iter().enumerate())
         .filter(|(_, (_, tag))| *tag == Memo::Produced)
         .map(|(i, _)| i)
@@ -289,3 +304,68 @@ fn a_reopened_footprint_under_revoked_rights_cannot_hide_a_deletion() {
 }
 
 mod sharing;
+
+#[cfg(debug_assertions)]
+#[test]
+fn persisted_producer_refuses_outer_reads_and_unwinds_before_retry() {
+    use super::fixture::PartsByName;
+    use std::panic::{catch_unwind, AssertUnwindSafe};
+    let (home, session) = editor_home();
+    let pin = session.pin().unwrap();
+    let reading = Reading::of(b"guard");
+    let attempt = catch_unwind(AssertUnwindSafe(|| {
+        home.produce_persisted::<PartCount>(&pin, reading, |_| {
+            Ok(pin.query(PartsByName)?.rows().len() as u64)
+        })
+    }));
+    assert!(attempt.is_err());
+    assert!(pin.query(PartsByName).unwrap().rows().is_empty());
+    let count = home
+        .produce_persisted::<PartCount>(&pin, reading, |reads| {
+            Ok(reads.query(PartsByName)?.rows().len() as u64)
+        })
+        .unwrap();
+    assert_eq!(count, 0);
+}
+
+#[test]
+fn operator_samples_isolate_readings_and_hidden_work_across_principals() {
+    use super::fixture::{entrant, PartsByName};
+    let world = |hidden| {
+        let (home, editor) = editor_home();
+        let supplier = home.session(entrant(&home, "supplier")).unwrap();
+        let ids = parts(&editor, hidden);
+        let pin = supplier.pin().unwrap();
+        let key = Reading::of(b"supplier");
+        let sample = |r| home.reading_stats::<PartCount>(&pin, r).unwrap();
+        let start = sample(Some(key));
+        let all = sample(None);
+        let other = Reading::of(b"other");
+        for r in [key, other, key] {
+            let count = pin
+                .produce::<PartCount>(r, |reads| Ok(reads.query(PartsByName)?.rows().len() as u64))
+                .unwrap();
+            assert_eq!(count, 0);
+        }
+        let editor_pin = editor.pin().unwrap();
+        readings(&home, &editor_pin, &ids);
+        let visible = editor_pin
+            .produce::<PartCount>(key, |reads| {
+                Ok(reads.query(PartsByName)?.rows().len() as u64)
+            })
+            .unwrap();
+        assert_eq!(visible, hidden.min(2) as u64);
+        let exact = sample(Some(key)).since(start);
+        let total = sample(None).since(all);
+        assert_eq!(
+            (exact.executions, exact.memo_hits, exact.memo_misses),
+            (1, 1, 1)
+        );
+        assert_eq!(
+            (total.executions, total.memo_hits, total.memo_misses),
+            (2, 1, 2)
+        );
+        (exact, total)
+    };
+    assert_eq!(world(1), world(5));
+}

@@ -1,4 +1,5 @@
 //! The last feature probes an earlier feature's emitted spatial posting.
+mod accounting;
 mod edits;
 mod ownership;
 pub(crate) mod persistence;
@@ -272,4 +273,39 @@ fn recorded_frontier_matches_the_verified_serial_result() {
         .map(|s| s.trim().parse::<usize>().unwrap())
         .collect::<Vec<_>>();
     assert_eq!(values.as_slice(), vector);
+}
+
+#[test]
+fn disjoint_spatial_edit_skips_the_later_reader() -> Result<(), Error> {
+    let calls = edits::Visits::default();
+    let home = edits::opening(&RamDisk::new(), true, calls.clone());
+    let who = principal(&home, "editor", EDITOR);
+    let s = home.session(who)?;
+    let ((a, b), _) = s
+        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+            let track = d.insert(Track {
+                calendar: 2,
+                support: 2,
+            })?;
+            Ok((
+                d.insert(booking(track, 1, 0, 2, 1.))?,
+                d.insert(booking(track, 2, 0, 3, 9.))?,
+            ))
+        })?
+        .executed()?;
+    let diagnostics = home.diagnostics();
+    let sample = || diagnostics.settlement_stats::<Pocket>(Some(b.id()));
+    let before = sample()?;
+    calls.lock().unwrap().clear();
+    s.act::<Edit, _>(Run::Fresh, who, None, |d| d.set(a, Booking::AREA, area(3.)))?
+        .executed()?;
+    let delta = sample()?.since(before);
+    assert_eq!(delta.executions, 0);
+    assert!(delta.footprint_skips > 0, "{delta:?}");
+    assert_eq!(*calls.lock().unwrap(), [(1, 3)]);
+    s.act::<Edit, _>(Run::Fresh, who, None, |d| d.set(a, Booking::AREA, area(9.)))?
+        .executed()?;
+    assert_eq!(sample()?.executions, 1);
+    assert_eq!(s.pin()?.produced::<Pocket, _>(b)?, Some(5));
+    Ok(())
 }

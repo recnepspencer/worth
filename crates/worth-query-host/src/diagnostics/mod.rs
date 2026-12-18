@@ -75,12 +75,37 @@ impl TransactionLog {
 
 /// The home's diagnostic feeds.
 pub struct Diagnostics {
+    lowered: Arc<crate::schema::Lowered>,
     log: Arc<Mutex<TransactionLog>>,
 }
 
 impl Diagnostics {
-    pub(crate) fn new(log: Arc<Mutex<TransactionLog>>) -> Self {
-        Self { log }
+    pub(crate) fn new(
+        log: Arc<Mutex<TransactionLog>>,
+        lowered: Arc<crate::schema::Lowered>,
+    ) -> Self {
+        Self { log, lowered }
+    }
+
+    /// Operator-only settlement counters for W or one subject across the
+    /// installed schema, including its environment forks. Counting starts
+    /// on first sample. Spatial attribution visits disjoint subscriptions.
+    pub fn settlement_stats<W: worth_query_decl::WorthProducer>(
+        &self,
+        subject: Option<EntityId>,
+    ) -> Result<crate::ProducerStats, Error> {
+        let (_, aspect) = self.lowered.produced(W::PRODUCER.name())?;
+        let worth_relational::SettlementStats {
+            executions,
+            early_cutoffs,
+            footprint_skips,
+        } = self.lowered.schema.settlement_stats(aspect, subject)?;
+        Ok(crate::ProducerStats {
+            executions,
+            early_cutoffs,
+            footprint_skips,
+            ..Default::default()
+        })
     }
 
     /// Every transaction published from now on, until the feed is dropped.

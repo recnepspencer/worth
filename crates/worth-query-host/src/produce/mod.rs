@@ -68,6 +68,8 @@ struct Order {
 /// The producer implementations a home is opened with, by name.
 #[derive(Default)]
 pub(crate) struct ProducerRegistry {
+    #[cfg(debug_assertions)]
+    pub(crate) settlement: Arc<crate::schema::Settlement>,
     stages: BTreeMap<&'static str, ranks::Projection>,
     footprints: BTreeMap<TableId, (EntityDecl, ranks::Binding)>,
     registered: BTreeMap<&'static str, Registration>,
@@ -287,8 +289,12 @@ impl ProducerRegistry {
             .any(|(_, i)| probeable(i) && (i.derived_input || emitted_tables.contains(&i.table)));
         let authored_index = !dynamic_index && read.indexes.values().any(|(_, i)| probeable(i));
         let run = run.clone();
+        #[cfg(debug_assertions)]
+        let settlement = self.settlement.clone();
         let mut derived = DerivedDecl::tracked(aspect, move |reads, entity| {
             let mut reads = ProducerReads::new(reads, &read, (name, entity));
+            #[cfg(debug_assertions)]
+            let _scope = settlement.enter();
             run(&mut reads, entity)
         });
         if let Production::TerminalRows(stage) = *production {

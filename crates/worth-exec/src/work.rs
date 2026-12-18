@@ -38,6 +38,7 @@ pub struct Work {
     nested: Option<StaticCeiling>,
     cancellation: CancellationToken,
     lease: WorkerLease,
+    pub(crate) in_ordered_batch: bool,
     ledger: Cell<WorkLedger>,
     refused: Cell<bool>,
     stopped: Cell<Option<Error>>,
@@ -55,6 +56,7 @@ impl Work {
             nested: None,
             cancellation,
             lease,
+            in_ordered_batch: false,
         };
         spawner.child(policy, Allowance::request(budget))
     }
@@ -159,6 +161,7 @@ impl Work {
             nested: self.nested,
             cancellation: self.cancellation.clone(),
             lease: self.lease.clone(),
+            in_ordered_batch: self.in_ordered_batch,
         }
     }
 
@@ -229,9 +232,17 @@ pub(crate) struct Spawner {
     nested: Option<StaticCeiling>,
     cancellation: CancellationToken,
     lease: WorkerLease,
+    pub(crate) in_ordered_batch: bool,
 }
 
 impl Spawner {
+    /// Ordered callbacks already run on a request worker. Further maps
+    /// stay there even if the outer batch left spare helpers.
+    pub(crate) fn ordered_child(mut self) -> Self {
+        self.in_ordered_batch = true;
+        self
+    }
+
     pub(crate) fn is_cancelled(&self) -> bool {
         self.cancellation.is_cancelled()
     }
@@ -269,6 +280,7 @@ impl Spawner {
             nested: self.nested,
             cancellation: self.cancellation,
             lease: self.lease,
+            in_ordered_batch: self.in_ordered_batch,
             ledger: Cell::new(WorkLedger::default()),
             refused: Cell::new(false),
             stopped: Cell::new(None),

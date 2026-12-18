@@ -6,7 +6,7 @@
 //! Cloning forks it in O(1): the graph, its source tree and both maps are
 //! persistent and share every page until one side writes.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use worth_id::{EntityId, Stamp};
@@ -44,6 +44,7 @@ type Bound = Arc<
 
 #[derive(Clone)]
 pub struct DerivedState {
+    schema: Schema,
     pub(crate) graph: DerivedGraph,
     pub(super) subscriptions: super::subscriptions::Subscriptions,
     pub(crate) source: SourceId,
@@ -54,14 +55,14 @@ pub struct DerivedState {
     /// declared only once a commit touches what they read.
     pub(super) deferred: Arc<BTreeMap<Target, Deferred>>,
     pub(super) subset: Option<Box<super::subset::Subset>>,
-    pub(crate) changed_targets: std::collections::BTreeSet<Target>,
+    pub(crate) changed_targets: BTreeSet<Target>,
     /// The stages whose names later producers wait for.
     pub(super) held: super::wave::Hold,
 }
 
 impl DerivedState {
     /// A graph over `rows` with no node yet, at the rows' newest stamp.
-    pub(crate) fn fresh(rows: &RowSpace) -> Result<Self, Error> {
+    pub(crate) fn fresh(schema: &Schema, rows: &RowSpace) -> Result<Self, Error> {
         let mut graph = DerivedGraph::new();
         if let Some(newest) = rows.tree().summary().max_stamp() {
             graph.commit(newest, Batch::new()).map_err(signal)?;
@@ -70,6 +71,7 @@ impl DerivedState {
             .add_source_with(rows.tree().clone(), row_layout())
             .map_err(signal)?;
         Ok(Self {
+            schema: schema.clone(),
             graph,
             subscriptions: Default::default(),
             footprints: super::wave::FootprintIndex::new(rows.tree().store().pages()),
@@ -88,11 +90,41 @@ impl DerivedState {
     /// evaluates them all. The reconstructive lane, taken when no settled
     /// state of the head survives.
     pub(crate) fn rebuilt(schema: &Schema, rows: &RowSpace) -> Result<Self, Error> {
-        let mut state = Self::fresh(rows)?;
+        let mut state = Self::fresh(schema, rows)?;
         for target in targets_of(schema, rows)? {
             state.declare(schema, rows, target)?;
         }
         Ok(state)
+    }
+
+    pub(crate) fn watches(&self, node: NodeId) -> Vec<Watch> {
+        self.target_of(node)
+            .map(|t| self.subscriptions.get(t))
+            .unwrap_or_default()
+    }
+
+    pub(super) fn invalidate(&mut self, changed: BTreeSet<Target>) -> Result<Vec<NodeId>, Error> {
+        let nodes: Vec<_> = changed
+            .into_iter()
+            .filter_map(|t| self.node_of(t))
+            .collect();
+        self.graph.invalidate(&nodes).map_err(signal)
+    }
+
+    pub(crate) fn record_settlement(
+        &self,
+        report: &worth_signal::SettleReport<Produced>,
+        canonical: bool,
+    ) {
+        if canonical && self.schema.tracing_settlement() {
+            for (nodes, equal) in [(report.changed(), false), (report.cut_off_nodes(), true)] {
+                for &node in nodes {
+                    if let Some(target) = self.target_of(node) {
+                        self.schema.record_evaluation(target, equal);
+                    }
+                }
+            }
+        }
     }
 
     /// The graph's revision.

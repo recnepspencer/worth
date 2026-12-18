@@ -13,6 +13,8 @@ mod producer_reads;
 mod ranks;
 mod rollout;
 mod stages;
+mod stats;
+pub use stats::SettlementStats;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -46,6 +48,7 @@ pub struct Schema(Arc<Catalog>);
 
 #[derive(Default)]
 struct Catalog {
+    stats: stats::Counters,
     sensitive: bool,
     program_name: Option<&'static str>,
     tables: BTreeSet<TableId>,

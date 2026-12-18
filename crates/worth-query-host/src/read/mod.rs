@@ -97,26 +97,28 @@ impl<P> PinnedSnapshot<P> {
     }
 
     pub(crate) fn pinned(&self) -> &Pinned {
+        #[cfg(debug_assertions)]
+        self.pinned.check_read();
         &self.pinned
     }
 
     pub fn branch(&self) -> BranchId {
-        self.pinned.branch()
+        self.pinned().branch()
     }
 
     /// The commit this snapshot shows.
     pub fn commit(&self) -> CommitId {
-        self.pinned.commit()
+        self.pinned().commit()
     }
 
     /// The principal this snapshot discloses to.
     pub fn principal(&self) -> EntityId {
-        self.pinned.reader.principal()
+        self.pinned().reader.principal()
     }
 
     /// The purpose this snapshot was disclosed for, if any.
     pub fn purpose(&self) -> Option<PurposeId> {
-        self.pinned.reader.purpose()
+        self.pinned().reader.purpose()
     }
 
     /// Whether current governance guarantees Read on every row of this
@@ -125,7 +127,7 @@ impl<P> PinnedSnapshot<P> {
     /// This neither authorizes secret reveal nor grants custom capabilities.
     /// As for other historical reads, a revocation reaches an existing pin.
     pub fn has_unrestricted_read_disclosure(&self) -> Result<bool, Error> {
-        Self::unrestricted_read(&self.pinned.core, self.branch(), self.pinned.reader)
+        Self::unrestricted_read(&self.pinned().core, self.branch(), self.pinned().reader)
     }
 
     // Historical pins share today's Home grants. Open only the branch head
@@ -160,13 +162,13 @@ impl<P> PinnedSnapshot<P> {
     /// the same principal on the same branch. Caches keyed by it (with
     /// what they read) never leak across audiences or across a revocation.
     pub fn disclosure_fingerprint(&self) -> Result<DisclosureFingerprint, Error> {
-        self.pinned.posture()
+        self.pinned().posture()
     }
 
     /// How many rows reads through this snapshot disclosed to its
     /// principal so far: rows it may not see never count, so the count
     /// tells nothing about them.
     pub fn rows_projected(&self) -> u64 {
-        self.pinned.rows_disclosed()
+        self.pinned().rows_disclosed()
     }
 }

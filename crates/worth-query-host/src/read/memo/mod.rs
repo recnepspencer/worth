@@ -11,6 +11,7 @@
 
 mod footprint;
 mod persisted;
+mod stats;
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -33,6 +34,17 @@ use crate::Error;
 
 /// How many written rows a footprint advance diffs before restarting.
 const DIFF_LIMIT: usize = 4096;
+
+fn fresh_producer<W: WorthProducer>() -> Result<ProducerDecl, Error> {
+    let decl = W::PRODUCER;
+    if decl.evaluation() != Evaluation::Fresh {
+        return Err(Error::unsupported(
+            decl.name(),
+            "only a fresh producer reaches the tier-two memo",
+        ));
+    }
+    Ok(decl)
+}
 
 impl<P> PinnedSnapshot<P> {
     /// Answers producer `W` for `reading` from the home's memo, or runs
@@ -62,13 +74,7 @@ impl<P> PinnedSnapshot<P> {
     where
         P: Declares<Producer, W>,
     {
-        let decl = W::PRODUCER;
-        if decl.evaluation() != Evaluation::Fresh {
-            return Err(Error::unsupported(
-                decl.name(),
-                "only a fresh producer reaches the tier-two memo",
-            ));
-        }
+        let decl = fresh_producer::<W>()?;
         let pinned = self.pinned();
         let memo = &pinned.core.memo;
         let mut refreshed = false;
@@ -80,7 +86,7 @@ impl<P> PinnedSnapshot<P> {
             // Reopening a footprint or waiting for another producer can
             // cross a revocation. Refresh before invoking the FnOnce.
             if disclosure.current(pinned)? {
-                let value = match lookup {
+                let (from, value) = match lookup {
                     Some(Lookup::Resident(value)) => value,
                     Some(Lookup::Retry) => continue,
                     Some(Lookup::Shared(value)) => {
@@ -98,7 +104,9 @@ impl<P> PinnedSnapshot<P> {
                     if let (Some(slot), Ok(_)) = (slot, &hit) {
                         slot.save(pinned, decl, &reading, &disclosure, &value)?;
                     }
-                    return Ok(hit?);
+                    let output = hit?;
+                    stats::record(pinned, decl, &disclosure, &reading, Some(from))?;
+                    return Ok(output);
                 }
             }
             if refreshed {
@@ -107,6 +115,7 @@ impl<P> PinnedSnapshot<P> {
             }
             refreshed = true;
         };
+        stats::record(pinned, decl, &disclosure, &reading, None)?;
         let snapshot = Self {
             pinned: Arc::new(
                 self.pinned
@@ -114,6 +123,8 @@ impl<P> PinnedSnapshot<P> {
             ),
             program: self.program,
         };
+        #[cfg(debug_assertions)]
+        let scope = slot.map(|_| pinned.core.lowered.settlement.enter());
         let produced = produce(&Confined {
             snapshot: &snapshot,
             reading: decl.name(),
@@ -122,6 +133,8 @@ impl<P> PinnedSnapshot<P> {
             fields: decl.memo_footprint().map(|footprint| footprint.fields()),
         })
         .and_then(|output| Ok((encode_atomic(&output)?, output)));
+        #[cfg(debug_assertions)]
+        drop(scope);
         let views = snapshot.pinned().producer_views()?;
         let evidence: Vec<_> = views.iter().map(Arc::as_ref).collect();
         let fence = ReleaseFence::Views(&evidence);
@@ -134,9 +147,10 @@ impl<P> PinnedSnapshot<P> {
             && disclosure.current(pinned)?
         {
             let encoded = Arc::new(encoded);
+            let cached = (pinned.commit(), Arc::clone(&encoded));
             match leader {
-                Some(leader) => leader.publish(Arc::clone(&encoded)),
-                None => memo.lock()?.record(key, Arc::clone(&encoded)),
+                Some(leader) => leader.publish(cached),
+                None => memo.lock()?.record(key, cached),
             }
             if let Some(slot) = slot {
                 slot.save(pinned, decl, &reading, &disclosure, &encoded)?;

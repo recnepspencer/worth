@@ -16,9 +16,8 @@ impl Work {
     /// An evaluator that unwinds returns [`Error::WorkerPanicked`] at its index.
     /// Under a parallel policy the calling thread runs items too, with as
     /// many helpers as the request's workers have spare. An item may nest
-    /// operations of its own: they draw helpers from the same lease and run
-    /// inline on their thread when none are spare, so nesting never runs
-    /// more threads than the policy allows and never waits for a worker.
+    /// operations of its own: nested maps run inline on the
+    /// current worker, without spawning threads or waiting for a permit.
     pub fn map_ordered<T, R, E, F>(&self, items: &[T], map: F) -> Result<Vec<R>, E>
     where
         T: Sync,
@@ -142,7 +141,7 @@ impl Work {
             self.checkpoint()?;
         }
         let mut speculated = self.speculate_map(items, &|work, item| evaluate(work, state, item));
-        let spawner = self.spawner();
+        let spawner = self.spawner().ordered_child();
         let mut settled = Vec::with_capacity(items.len());
         let mut longest = 0;
         for (index, item) in items.iter().enumerate() {
@@ -183,12 +182,15 @@ impl Work {
         E: Send,
         F: Fn(&Work, &T) -> Result<R, E> + Sync,
     {
+        if self.in_ordered_batch {
+            return Vec::new();
+        }
         let workers = self.policy().max_workers().get().min(items.len());
         let helpers = self.lease().take(workers.saturating_sub(1));
         if helpers.count() == 0 {
             return Vec::new();
         }
-        let (allowance, spawner) = (self.remaining(), self.spawner());
+        let (allowance, spawner) = (self.remaining(), self.spawner().ordered_child());
         speculate(
             items,
             map,

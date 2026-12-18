@@ -243,6 +243,8 @@ fn temporary_grant_never_shares_or_persists_a_transient_read() {
                 follower.produce::<SeenSize>(key, |r| Ok(r.get(doc)?.map_or(-1, |d| d.size)));
             tx.send(size).unwrap();
         });
+        // Observe the temporary grant outside the guarded producer thread.
+        let posture = || s.spawn(|| leader.disclosure_fingerprint()).join().unwrap();
         let result = home.produce_persisted::<SeenSize>(&leader, key, |reads| {
             start.wait();
             assert_waiting(&rx);
@@ -251,10 +253,10 @@ fn temporary_grant_never_shares_or_persists_a_transient_read() {
             let target = GrantTarget::Entity(second.id());
             let rights = Rights::of(&[Ability::Read]);
             governance.grant(&Grant::allow(id, reader.principal(), rights, target))?;
-            assert_ne!(leader.disclosure_fingerprint()?, initial);
+            assert_ne!(posture()?, initial);
             let size = reads.row(doc)?.size;
             governance.revoke(target, id)?;
-            assert_eq!(leader.disclosure_fingerprint()?, initial);
+            assert_eq!(posture()?, initial);
             revoked = Some(home.media_counters());
             Ok(size)
         });

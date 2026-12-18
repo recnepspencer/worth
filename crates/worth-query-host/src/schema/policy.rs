@@ -161,3 +161,13 @@ pub(super) fn lower_approval(
     };
     Ok(ApprovalDecl::new(rule.id(), touch, rule.quorum()).bypassable_by(rule.bypass()))
 }
+
+impl super::Lowered {
+    pub(crate) fn approval(
+        &self,
+        rule: &worth_query_decl::ApprovalRule,
+        entities: &[worth_query_decl::EntityDecl],
+    ) -> Result<worth_relational::ApprovalDecl, Error> {
+        lower_approval(rule, entities, &self.layouts)
+    }
+}

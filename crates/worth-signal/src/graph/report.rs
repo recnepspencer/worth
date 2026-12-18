@@ -80,7 +80,7 @@ pub struct SettleReport<V> {
     pub(crate) verified: u64,
     pub(crate) swept: u64,
     pub(crate) evaluated: u64,
-    pub(crate) cut_off: u64,
+    pub(crate) cut_off: Vec<NodeId>,
     pub(crate) held: u64,
     pub(crate) range_checks: u64,
     pub(crate) changed: Vec<NodeId>,
@@ -93,7 +93,7 @@ impl<V> Default for SettleReport<V> {
             verified: 0,
             swept: 0,
             evaluated: 0,
-            cut_off: 0,
+            cut_off: Vec::new(),
             held: 0,
             range_checks: 0,
             changed: Vec::new(),
@@ -123,7 +123,12 @@ impl<V> SettleReport<V> {
 
     /// Recomputed nodes whose output was unchanged, so nothing below reran.
     pub fn cut_off(&self) -> u64 {
-        self.cut_off
+        worth_id::usize_to_u64(self.cut_off.len())
+    }
+
+    /// Equal recomputations in settlement order, for structural accounting.
+    pub fn cut_off_nodes(&self) -> &[NodeId] {
+        &self.cut_off
     }
 
     /// Gated nodes that kept their output.

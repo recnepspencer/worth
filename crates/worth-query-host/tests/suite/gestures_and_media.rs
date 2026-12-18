@@ -101,6 +101,68 @@ fn sixty_drag_commits_sync_nothing_and_adoption_syncs_once() {
 }
 
 #[test]
+fn memory_only_drag_preserves_the_directory_and_recovers_as_one_undo_step() {
+    use super::directory_open::{image, in_directory};
+    use super::fixture::{config, Cad};
+    use worth_query_host::{DirectoryMode, DurabilityPolicy, Home};
+
+    in_directory("drag", |path| {
+        let open = |mode| {
+            Home::<Cad>::directory(path, mode, config())
+                .open()
+                .unwrap()
+                .0
+        };
+        let home = open(DirectoryMode::CreateOnly);
+        let who = principal(&home, "editor", EDITOR);
+        let session = home.session(who).unwrap();
+        let (bolt, _) = session
+            .act::<Edit, _>(Run::Fresh, who, None, |w| w.insert(part("bolt", 0, 0)))
+            .and_then(Acted::executed)
+            .unwrap();
+        let directory = path.parent().unwrap();
+        assert!(matches!(
+            session.begin_gesture_with(DurabilityPolicy::PowerLossDurable),
+            Err(Error::Unsupported { .. })
+        ));
+        let files = image(directory);
+        let before = home.media_counters();
+        let gesture = session
+            .begin_gesture_with(DurabilityPolicy::MemoryOnly)
+            .unwrap();
+        for x in [3, 6, 9] {
+            gesture
+                .act::<Edit, _>(Run::Fresh, who, None, |w| w.set(bolt, Part::X, x))
+                .and_then(Acted::executed)
+                .unwrap();
+            assert_eq!(image(directory), files);
+        }
+        let ticks = home.media_counters().since(&before);
+        assert_eq!(
+            (
+                ticks.writes,
+                ticks.write_bytes,
+                ticks.syncs(),
+                ticks.atomic_replaces,
+                ticks.truncations,
+                ticks.removals
+            ),
+            (0, 0, 0, 0, 0, 0)
+        );
+        gesture.adopt().unwrap();
+        drop(session);
+        home.close().unwrap();
+        drop(home);
+
+        let reopened = open(DirectoryMode::ExistingOnly);
+        let session = reopened.session(who).unwrap();
+        assert_eq!(session.pin().unwrap().view(bolt).unwrap().x, 9);
+        session.history().undo().unwrap();
+        assert_eq!(session.pin().unwrap().view(bolt).unwrap().x, 0);
+    });
+}
+
+#[test]
 fn cancelled_and_dropped_gestures_leave_the_parent_untouched() {
     let (home, session) = editor_home();
     let (bolt, _) = session
@@ -118,7 +180,9 @@ fn cancelled_and_dropped_gestures_leave_the_parent_untouched() {
         .unwrap();
     gesture.cancel().unwrap();
     {
-        let dropped = session.begin_gesture().unwrap();
+        let dropped = session
+            .begin_gesture_with(worth_query_host::DurabilityPolicy::MemoryOnly)
+            .unwrap();
         dropped
             .act::<Edit, _>(Run::Fresh, dropped.principal(), None, |w| {
                 w.set(bolt, Part::X, 6)

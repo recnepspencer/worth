@@ -75,6 +75,7 @@ pub use pages::{Incoming, Outgoing, PageCodec, PagedTreeStore};
 pub use rows::{cluster_of, LeaseState, LeaseState as LeaseGrant, PRESENCE};
 pub use rows::{EffectDisposition, EffectPosture, SchedulePosture};
 pub use schedule::{schedule_key, schedules_range, Definition, ScheduleSpec};
+pub use schema::SettlementStats;
 pub use schema::{
     decl_numbers, ApprovalDecl, ApprovalTouch, AspectDecl, AspectMerge, BranchPolicyDecl,
     ChangeInputs, ChangedRow, DerivedDecl, DerivedOutput, DerivedReads, EmittedEndpoint,

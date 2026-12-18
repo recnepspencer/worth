@@ -1,6 +1,7 @@
 //! Reverse postings for settled predicates. The same immutable trees fork
 //! with the graph. Only a changed owner, extent and rank can reach a reader.
-use super::{signal, DerivedState, Target};
+mod stats;
+use super::{DerivedState, Target};
 use crate::indexes::{box_of, corners, field, interval, meets, rank_of, Extent, Watch};
 use crate::rows::{source_record, RowChange, RowSpace, StoredCell};
 use crate::schema::{IndexDecl, Schema};
@@ -280,6 +281,51 @@ pub(super) fn affected<N: worth_ptree::NodeStore<Key, Watch, Cover>>(
     if reverse.is_empty() {
         return Ok(wake);
     }
+    changed_postings(schema, rows, changes, |index, id, old, new| {
+        for (root, other) in [(&old, &new), (&new, &old)] {
+            let Some(post) = root else { continue };
+            reverse
+                .visit(
+                    ..,
+                    |c| post.enters(c),
+                    |key, w| {
+                        if post.matches(w, id)
+                            && !other.as_ref().is_some_and(|p| {
+                                p.rank == post.rank
+                                    && p.matches(w, id)
+                                    && !matches!(post.image, Image::Key(_))
+                            })
+                        {
+                            wake.insert(key.2 .1);
+                            if let Some(causes) = &mut causes {
+                                causes.note(
+                                    key.2 .1,
+                                    w,
+                                    schema.emitter(index.table()),
+                                    index.index_sources(),
+                                );
+                            }
+                        }
+                    },
+                )
+                .map_err(&fault)?;
+        }
+        Ok(())
+    })?;
+    Ok(wake)
+}
+
+fn changed_postings(
+    schema: &Schema,
+    rows: (&RowSpace, &RowSpace),
+    changes: &[&RowChange],
+    mut visit: impl FnMut(
+        &crate::schema::AspectDecl,
+        EntityId,
+        Option<Posting>,
+        Option<Posting>,
+    ) -> Result<(), Error>,
+) -> Result<(), Error> {
     for &decl in schema.indexes() {
         let aspect = decl.aspect();
         let Some(via) = schema.index_owner(aspect) else {
@@ -309,55 +355,10 @@ pub(super) fn affected<N: worth_ptree::NodeStore<Key, Watch, Cover>>(
             if old == new {
                 continue;
             }
-            for (root, other) in [(&old, &new), (&new, &old)] {
-                let Some(post) = root else { continue };
-                reverse
-                    .visit(
-                        ..,
-                        |c| post.enters(c),
-                        |key, w| {
-                            if post.matches(w, id)
-                                && !other.as_ref().is_some_and(|p| {
-                                    p.rank == post.rank
-                                        && p.matches(w, id)
-                                        && !matches!(post.image, Image::Key(_))
-                                })
-                            {
-                                wake.insert(key.2 .1);
-                                if let Some(causes) = &mut causes {
-                                    causes.note(
-                                        key.2 .1,
-                                        w,
-                                        schema.emitter(index.table()),
-                                        index.index_sources(),
-                                    );
-                                }
-                            }
-                        },
-                    )
-                    .map_err(&fault)?;
-            }
+            visit(index, id, old, new)?;
         }
     }
-    Ok(wake)
-}
-
-impl DerivedState {
-    pub(crate) fn watches(&self, node: worth_signal::NodeId) -> Vec<Watch> {
-        self.target_of(node)
-            .map(|t| self.subscriptions.get(t))
-            .unwrap_or_default()
-    }
-    pub(super) fn invalidate(
-        &mut self,
-        changed: BTreeSet<Target>,
-    ) -> Result<Vec<worth_signal::NodeId>, Error> {
-        let nodes: Vec<_> = changed
-            .into_iter()
-            .filter_map(|t| self.node_of(t))
-            .collect();
-        self.graph.invalidate(&nodes).map_err(signal)
-    }
+    Ok(())
 }
 
 impl crate::pages::PageCodec for Cover {

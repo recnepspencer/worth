@@ -213,11 +213,23 @@ fn complete_sets_create_and_retract_descendants_in_the_same_commit() {
 
 #[test]
 fn stable_keys_cut_off_equal_sets_and_write_only_changed_fields() {
-    let (_home, s, invoice) = start(&RamDisk::new());
+    let (home, s, invoice) = start(&RamDisk::new());
     let ids = lines(&s);
     let fees = charges(&s);
     let before = s.pin().unwrap();
+    let diagnostics = home.diagnostics();
+    let base = diagnostics.settlement_stats::<Itemize>(None).unwrap();
+    let downstream = diagnostics.settlement_stats::<Bill>(None).unwrap();
     let report = change(&s, invoice, Invoice::REVISION, 3).unwrap().derived();
+    let delta = diagnostics
+        .settlement_stats::<Itemize>(None)
+        .unwrap()
+        .since(base);
+    assert_eq!((delta.executions, delta.early_cutoffs), (1, 1));
+    assert_eq!(
+        diagnostics.settlement_stats::<Bill>(None).unwrap(),
+        downstream
+    );
     assert_eq!((report.evaluated, report.cut_off), (1, 1));
     for &id in &ids {
         assert_eq!(

@@ -324,7 +324,7 @@ impl<P> Home<P> {
 
     /// The home's diagnostic feeds.
     pub fn diagnostics(&self) -> Diagnostics {
-        Diagnostics::new(self.core.transactions.clone())
+        Diagnostics::new(self.core.transactions.clone(), self.core.lowered.clone())
     }
 
     /// The home's storage: page cache, budget, blob reclamation and scrub.
@@ -342,6 +342,14 @@ impl<P> Home<P> {
     pub fn memo_stats(&self) -> Result<MemoStats, Error> {
         let restarts = self.core.footprints.lock()?.restarts();
         Ok(self.core.memo.lock()?.stats(restarts))
+    }
+
+    /// Stop selected producer measurements and discard their counters.
+    /// The resident memo and its lifetime totals are unchanged.
+    pub fn reset_producer_stats(&self) -> Result<(), Error> {
+        self.core.memo.lock()?.samples.clear();
+        self.core.lowered.schema.reset_settlement_stats();
+        Ok(())
     }
 
     /// The live holders of this home, by role.

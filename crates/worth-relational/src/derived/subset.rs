@@ -36,8 +36,8 @@ pub(super) fn output(schema: &Schema, rows: &RowSpace, target: Target) -> Result
 pub(super) struct Subset {
     parts: ColdParts,
     rows: RowSpace,
-    index: Postings,
-    loaded: BTreeMap<Target, Settled>,
+    pub(super) index: Postings,
+    pub(super) loaded: BTreeMap<Target, Settled>,
     reached: BTreeSet<Target>,
 }
 

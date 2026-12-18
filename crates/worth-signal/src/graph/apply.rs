@@ -306,7 +306,7 @@ impl<V: Clone + PartialEq> Change<V> {
             tolerant: unpack(next.tolerant),
         };
         if equal {
-            report.cut_off += 1;
+            report.cut_off.push(NodeId::new(self.node, slot.generation));
             return None;
         }
         if self.within.is_some() && !within_tolerance {
