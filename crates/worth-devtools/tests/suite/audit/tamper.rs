@@ -79,7 +79,7 @@ fn audit_rehashed_account_even_with_valid_crc_and_local_range_is_not_witnessed()
     // each. Checkpoint turnover separates the effect from incarnation.
     let mut previous = digest(&bytes, 2566 + 164);
     let mut parent = digest(&bytes, 2225 + 300);
-    for (descriptor, start, len) in [(2566, 16133, 862), (2907, 17013, 123)] {
+    for (descriptor, start, len) in [(2566, 16326, 875), (2907, 17219, 122)] {
         let frame = bytes.get_mut(start..start + len).expect("frame");
         let crc = worth_store::crc32c(frame.get(16..).expect("CRC body"));
         frame
@@ -118,16 +118,16 @@ fn audit_rehashed_account_even_with_valid_crc_and_local_range_is_not_witnessed()
     rejected(&bytes);
     let mut swapped = BANK.to_vec();
     swapped
-        .get_mut(11769..12284)
+        .get_mut(11769..12307)
         .expect("two records")
-        .rotate_left(236);
+        .rotate_left(246);
     assert!(matches!(
         AuditVerifier::new(pins(), Default::default())
             .verify(&mut swapped.as_slice(), bank_expected()),
         Err(worth_devtools::Error::AuditRange { after: 13 })
     ));
     let mut missing = BANK.to_vec();
-    missing.drain(12284..12422);
+    missing.drain(12307..12450);
     rejected(&missing);
 }
 

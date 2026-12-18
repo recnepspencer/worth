@@ -21,6 +21,7 @@ mod suite {
     mod approvals_declared_later;
     mod atomic_branch_records;
     mod atomic_governance;
+    mod atomic_refs;
     mod attempt_queries;
     mod backup;
     mod bank_world;

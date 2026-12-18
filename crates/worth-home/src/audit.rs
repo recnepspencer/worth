@@ -2,7 +2,7 @@
 use super::blob_gc::Reachability;
 use crate::{BreakGlassAudit, ProbeResumption};
 use worth_id::{BranchId, CommitId, EntityId, Stamp};
-use worth_relational::{Advance, Move, RootDelta};
+use worth_relational::{Advance, Move, RefOp, RootDelta};
 use worth_relational::{CommitMeta, EffectIntent, EffectPayload, Error, AUDIT_DESTINATION};
 use worth_store::VerifiedChain;
 use worth_value::{InlineBytes, Value};
@@ -16,6 +16,7 @@ pub enum AuditEvent {
     Undo,
     Redo,
     Share,
+    GestureLink(Option<BranchId>),
     Fork,
     Delete,
     Home,
@@ -116,7 +117,10 @@ impl BreakGlassAudit {
 pub struct AuditPublication {
     pub stamp: Stamp,
     pub clock: i64,
+    /// The leading event, or Home for a publication with only rows.
     pub event: AuditEvent,
+    /// Every ref edit in WAL order, including the leading event.
+    pub refs: Vec<(BranchId, AuditEvent)>,
     pub target: Option<BranchId>,
     pub source_head: Option<CommitId>,
     pub account: RecordedAccount,
@@ -141,66 +145,57 @@ pub fn audit_publications(chain: &VerifiedChain) -> Result<Vec<AuditPublication>
                 stamp: record.stamp(),
                 clock: logged.clock,
                 event: AuditEvent::Home,
+                refs: Vec::new(),
                 target: None,
                 source_head: None,
                 account: RecordedAccount::Unattributed,
                 writes: Vec::new(),
                 effects: Vec::new(),
             };
-            let (mut rows, effects) = match logged.delta {
-                RootDelta::Commit(commit, _) => {
-                    publication.target = Some(commit.branch);
-                    publication.source_head = commit.merge_source();
-                    publication.event = match commit.advance {
-                        Advance::UserCommit => AuditEvent::Commit,
-                        Advance::Merge => AuditEvent::Merge,
-                        Advance::GestureAdopt => AuditEvent::Adopt,
-                    };
-                    if let Some(meta) = commit.meta.account() {
-                        publication.account = RecordedAccount::Recorded(meta.clone());
-                    }
-                    let mut rows = commit.writes;
-                    rows.extend(commit.home);
-                    (rows, commit.effects)
-                }
-                RootDelta::Move {
-                    branch,
-                    movement,
-                    home,
-                    effects,
-                    ..
-                } => {
-                    publication.target = Some(branch);
-                    publication.event = match movement {
-                        Move::FastForward { to, .. } => {
-                            publication.source_head = Some(to);
-                            AuditEvent::FastForward
+            if let RootDelta::Incarnation { number, .. } = &logged.delta {
+                publication.event = AuditEvent::Incarnation(*number);
+            }
+            for op in logged.delta.ops() {
+                let edit = match op {
+                    RefOp::PublishCommit(commit) => {
+                        publication.source_head = commit.merge_source();
+                        if let Some(meta) = commit.meta.account() {
+                            publication.account = RecordedAccount::Recorded(meta.clone());
                         }
-                        Move::Share(_) => AuditEvent::Share,
-                        Move::Undo { .. } => AuditEvent::Undo,
-                        Move::Redo { .. } => AuditEvent::Redo,
-                    };
-                    (home, effects)
-                }
-                RootDelta::Fork { branch, home, .. } => {
-                    publication.event = AuditEvent::Fork;
-                    publication.target = Some(branch);
-                    (home, Vec::new())
-                }
-                RootDelta::Delete { branch, home } => {
-                    publication.event = AuditEvent::Delete;
-                    publication.target = Some(branch);
-                    (home, Vec::new())
-                }
-                RootDelta::Home {
-                    writes, effects, ..
-                } => (writes, effects),
-                RootDelta::Incarnation { number, .. } => {
-                    publication.event = AuditEvent::Incarnation(number);
-                    (Vec::new(), Vec::new())
-                }
-            };
-            for row in rows.drain(..) {
+                        (
+                            commit.branch,
+                            match commit.advance {
+                                Advance::UserCommit => AuditEvent::Commit,
+                                Advance::Merge => AuditEvent::Merge,
+                                Advance::GestureAdopt => AuditEvent::Adopt,
+                            },
+                        )
+                    }
+                    RefOp::MoveRef { branch, movement } => (
+                        *branch,
+                        match movement {
+                            Move::FastForward { to, .. } => {
+                                publication.source_head = Some(*to);
+                                AuditEvent::FastForward
+                            }
+                            Move::Undo { .. } => AuditEvent::Undo,
+                            Move::Redo { .. } => AuditEvent::Redo,
+                        },
+                    ),
+                    RefOp::OpenRef { branch, .. } => (*branch, AuditEvent::Fork),
+                    RefOp::CloseRef { branch } => (*branch, AuditEvent::Delete),
+                    RefOp::UpdateGestureLink { branch, gesture } => {
+                        (*branch, AuditEvent::GestureLink(*gesture))
+                    }
+                    RefOp::SetSharing { branch, .. } => (*branch, AuditEvent::Share),
+                };
+                publication.refs.push(edit);
+            }
+            if let Some((branch, event)) = publication.refs.first() {
+                publication.target = Some(*branch);
+                publication.event = *event;
+            }
+            for row in logged.delta.writes() {
                 publication.writes.push(AuditWrite {
                     key: worth_value::encode_column(&row.key)?.into_vec(),
                     home: row.key.scope() == worth_relational::Scope::Home,
@@ -208,8 +203,8 @@ pub fn audit_publications(chain: &VerifiedChain) -> Result<Vec<AuditPublication>
                     after: row.after.as_ref().map(audited),
                 });
             }
-            for intent in effects {
-                let effect = AuditEffect::of(&intent)?;
+            for intent in logged.delta.effects() {
+                let effect = AuditEffect::of(intent)?;
                 if let (RecordedAccount::Unattributed, AuditEffect::Elevated(audit)) =
                     (&publication.account, &effect)
                 {

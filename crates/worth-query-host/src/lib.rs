@@ -94,8 +94,8 @@ pub use read::{
 pub use session::{
     reveal_intent, ActionPlan, ChangeKind, ChooseField, CommitLogPage, CommitRecord,
     DelegatedGovernance, FieldConflict, LandedEdge, LandedRow, LandingOutcome, LandingRequest,
-    LiveId, MergeApproval, MergeReview, RowChange, Session, SessionBlobs, SessionBranches,
-    SessionSecrets, SessionUndo, TagChange,
+    LiveId, MergeApproval, MergeReview, RefTransaction, RowChange, Session, SessionBlobs,
+    SessionBranches, SessionSecrets, SessionUndo, TagChange,
 };
 pub use worth_query_decl::{BlobSlot, Disclosed, FieldType, Seal, Sealed, WorthObservedChannel};
 pub use write::{
@@ -145,8 +145,9 @@ pub use worth_relational::{
 pub use worth_relational::{
     AspectMerge, Birth, ConflictKind, DurabilityPolicy, EntityName, ExpectedHeadToken, Fence,
     FieldMerge, ForkGrantCeiling, HolderCensus, MergeConflict, MergeDecision, MergePosture,
-    NameInput, NameSelection, NamingBatch, OfEntity, PrincipalPolicy, Resolutions, ResolvedName,
-    Side, SplitPosture, Unproduced, WalkDirection, WalkLimit, AUDIT_DESTINATION, MAIN,
+    NameInput, NameSelection, NamingBatch, OfEntity, PrincipalPolicy, RefOrigin, Resolutions,
+    ResolvedName, Sharing, Side, SplitPosture, Unproduced, WalkDirection, WalkLimit,
+    AUDIT_DESTINATION, MAIN,
 };
 pub use worth_relational::{
     DriverOutcome, EffectDisposition, EffectIntent, EffectPayload, EffectPosture, EffectRecord,

@@ -9,6 +9,7 @@ use super::publish::Receipt;
 use super::record_edit::Records;
 use super::Home;
 use crate::Error;
+use worth_relational::RefOp;
 use worth_relational::{admit, UndoOp};
 use worth_relational::{DbRoot, Move, RootDelta};
 
@@ -47,7 +48,10 @@ impl Home {
         let mut line = None;
         let receipt = self.moved(&pass, &lanes, |root, limits| {
             let (to, mut home) = self.undone(root, (branch, by), limits)?;
-            let mut keeper = None;
+            let mut ops = vec![RefOp::MoveRef {
+                branch,
+                movement: Move::Undo { to },
+            }];
             line = None;
             if root.reference(branch)?.redo_tip.is_none() {
                 line = kept(root, branch, to)?.filter(|line| Some(*line) == held);
@@ -58,15 +62,19 @@ impl Home {
                         forked_at: Some(to),
                     };
                     home = super::noted::history_rows(root, (branch, id), note, home)?;
-                    (keeper, line) = (Some(id), Some(id));
+                    line = Some(id);
+                    ops.push(RefOp::OpenRef {
+                        branch: id,
+                        from: branch,
+                        origin: worth_relational::RefOrigin::BranchHead,
+                        durability: root.reference(branch)?.durability,
+                        pinned: false,
+                        gesture_of: None,
+                        ceiling: worth_relational::ForkGrantCeiling::inherit_all(),
+                    });
                 }
             }
-            Ok(RootDelta::Move {
-                branch,
-                movement: Move::Undo { to, keeper },
-                home,
-                effects: Vec::new(),
-            })
+            Ok(RootDelta::transaction(ops, home))
         })?;
         Ok((receipt, line))
     }

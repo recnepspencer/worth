@@ -92,16 +92,32 @@ impl Staged {
         })
     }
 
-    /// The branch the delta opens, alone or beside an undo. Only its new
-    /// reference gains authority when a grant basis is shared.
-    pub fn forked_branch(&self) -> Option<BranchId> {
-        self.steps.iter().find_map(|step| {
+    pub fn opened(&self) -> impl Iterator<Item = BranchId> + Clone + '_ {
+        self.steps.iter().filter_map(|step| {
             if let Step::Fork(_, branch, _) = step {
                 Some(*branch)
             } else {
                 None
             }
         })
+    }
+
+    pub fn installs_plane(&self, key: crate::rows::RowKey) -> bool {
+        self.opened().any(|branch| {
+            key == crate::constraints::protection_key(branch)
+                || key == crate::constraints::approval_groups_key(branch)
+        })
+    }
+
+    pub(super) fn current(&self, base: &DbRoot, branch: BranchId) -> Result<BranchRef, Error> {
+        for step in self.steps.iter().rev() {
+            if let Step::Ref(id, reference) = step
+                && *id == branch
+            {
+                return reference.ok_or(Error::UnknownBranch(branch));
+            }
+        }
+        base.reference(branch).copied()
     }
 
     /// Whether the delta adds or removes a branch, or allocates a branch
@@ -124,18 +140,16 @@ impl Staged {
     pub fn moves_reconciliation(&self, before: &DbRoot) -> bool {
         // A new branch inherits its source's reconciliation stamp and its
         // grants. It cannot change whether every branch is reconciled.
-        let opened = self.forked_branch();
+
         self.steps.iter().any(|step| match step {
             Step::Ref(branch, after) => {
-                opened != Some(*branch)
+                before.branches.contains_key(branch)
                     && before.branches.get(branch).map(|found| found.reconciled)
                         != after.map(|found| found.reconciled)
             }
             // A revoked grant may leave the home naming no co-disclosed row.
             Step::Home { writes, .. } => {
-                opened.is_none()
-                    && (writes.iter())
-                        .any(|write| write.key.cluster() == SystemCluster::HomeGrants.id())
+                (writes.iter()).any(|write| write.key.cluster() == SystemCluster::HomeGrants.id())
             }
             Step::DropPlane(_)
             | Step::Graph(_)

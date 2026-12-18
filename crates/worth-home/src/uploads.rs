@@ -190,10 +190,10 @@ impl Home {
                     None
                 }
             };
-            Ok::<_, Error>(RootDelta::Home {
-                writes: vec![LoggedWrite::authored(key, after)],
-                effects: Vec::new(),
-            })
+            Ok::<_, Error>(RootDelta::transaction(
+                Vec::new(),
+                vec![LoggedWrite::authored(key, after)],
+            ))
         })?;
         Ok(())
     }
@@ -235,13 +235,7 @@ impl Home {
             for write in &writes {
                 self.discard_log(LeaseId::new(write.key.item().slot()))?;
             }
-            Ok(Some((
-                RootDelta::Home {
-                    writes,
-                    effects: Vec::new(),
-                },
-                None,
-            )))
+            Ok(Some((RootDelta::transaction(Vec::new(), writes), None)))
         })?
         .into_result()?;
         Ok(more)

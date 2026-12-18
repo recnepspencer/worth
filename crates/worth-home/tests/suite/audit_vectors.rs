@@ -173,6 +173,7 @@ fn event_code(event: AuditEvent) -> u64 {
         AuditEvent::Fork => 7,
         AuditEvent::Delete => 8,
         AuditEvent::Home => 9,
+        AuditEvent::GestureLink(_) => 10,
         AuditEvent::Incarnation(number) => 100 + number,
     }
 }

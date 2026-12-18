@@ -362,8 +362,8 @@ impl Home {
                     cut.basis()
                 };
                 let decided = if action.fence.admits(self.lifecycle()) {
-                    self.prepare(basis.root(&cut.batch.root), lanes, |root, _| {
-                        action.decide(root)
+                    self.prepare(basis.root(&cut.batch.root), lanes, |root, limits| {
+                        action.decide(root, limits)
                     })
                 } else {
                     Decided::NoEffect(Error::HomeClosed)

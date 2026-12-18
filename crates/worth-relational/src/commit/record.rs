@@ -41,34 +41,48 @@ pub struct CommitRecord {
 pub type DeclarationBinding = ([u8; 32], [u8; 32]);
 
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub enum RootDelta {
-    /// A merge's source branch selects the private review range to retire.
-    /// Only the commit record contributes to the public commit id.
-    Commit(CommitRecord, Option<BranchId>),
-    Move {
+pub enum RefOp {
+    PublishCommit(Box<CommitRecord>),
+    MoveRef {
         branch: BranchId,
         movement: Move,
-        home: Vec<LoggedWrite>,
-        effects: Vec<EffectIntent>,
     },
-    Fork {
+    OpenRef {
         branch: BranchId,
         from: BranchId,
+        origin: RefOrigin,
         durability: DurabilityPolicy,
         gesture_of: Option<BranchId>,
-        /// Whether the new branch is a bookmark's pin, whose head never moves.
-        /// The byte was always written false before pins were fixed, so a signed
-        /// archive keeps its layout and its older pins replay as plain branches.
         pinned: bool,
         ceiling: ForkGrantCeiling,
-        home: Vec<LoggedWrite>,
     },
-    Delete {
+    CloseRef {
         branch: BranchId,
-        /// Global records written with the deletion.
-        home: Vec<LoggedWrite>,
     },
-    Home {
+    UpdateGestureLink {
+        branch: BranchId,
+        gesture: Option<BranchId>,
+    },
+    SetSharing {
+        branch: BranchId,
+        sharing: crate::git::Sharing,
+    },
+}
+
+/// A branch head is read at transaction entry, even after an undo.
+/// A landed commit is the result of this frame's preceding advance.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum RefOrigin {
+    BranchHead,
+    LandedCommit,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum RootDelta {
+    /// A single landing and any number of ref edits. Publication rows
+    /// are outside the hashed commit so they can name its exact id.
+    Transaction {
+        ops: Vec<RefOp>,
         writes: Vec<LoggedWrite>,
         effects: Vec<EffectIntent>,
     },
@@ -183,8 +197,32 @@ impl WorthBinaryValue for CommitRecord {
     }
 }
 
+impl RootDelta {
+    pub fn transaction(ops: Vec<RefOp>, writes: Vec<LoggedWrite>) -> Self {
+        Self::Transaction {
+            ops,
+            writes,
+            effects: Vec::new(),
+        }
+    }
+
+    pub fn ops(&self) -> &[RefOp] {
+        match self {
+            Self::Transaction { ops, .. } => ops,
+            Self::Incarnation { .. } => &[],
+        }
+    }
+
+    pub fn commit(&self) -> Option<&CommitRecord> {
+        match self.ops().first() {
+            Some(RefOp::PublishCommit(c)) => Some(c),
+            _ => None,
+        }
+    }
+}
+
 impl WorthBinaryValue for RootDelta {
-    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.relational.root_delta", 14)
+    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.relational.root_delta", 15)
         .field("bootstrap", Option::<Genesis>::FINGERPRINT)
         .field("declarations", DeclarationBinding::FINGERPRINT)
         .field("commit", CommitRecord::FINGERPRINT);
@@ -192,55 +230,16 @@ impl WorthBinaryValue for RootDelta {
 
     fn encode(&self, out: &mut ColumnWriter) -> Result<(), Error> {
         match self {
-            Self::Commit(commit, source) => {
-                out.write_tag_u8(if commit.derived.explicit() { 6 } else { 0 });
-                out.write(commit)?;
-                if commit.derived.explicit() {
-                    commit.derived.write(out)?;
-                }
-                out.write(&source.map(BranchId::get))
-            }
-            Self::Move {
-                branch,
-                movement,
-                home,
+            Self::Transaction {
+                ops,
+                writes,
                 effects,
             } => {
-                out.write_tag_u8(1);
-                put_branch(out, *branch)?;
-                movement.write(out)?;
-                out.write(home)?;
-                put_effects(out, effects)
-            }
-            Self::Fork {
-                branch,
-                from,
-                durability,
-                gesture_of,
-                pinned,
-                ceiling,
-                home,
-            } => {
-                out.write_tag_u8(2);
-                put_branch(out, *branch)?;
-                put_branch(out, *from)?;
-                out.write(&(*durability == DurabilityPolicy::PowerLossDurable))?;
-                out.write(pinned)?;
-                let (head, domain) = ceiling.stored();
-                out.write(&head)?;
-                for id in domain {
-                    out.write(&id.get())?;
+                out.write_tag_u8(0);
+                out.write(&u32::try_from(ops.len()).map_err(|_| bad("ref count"))?)?;
+                for op in ops {
+                    op.write(out)?;
                 }
-                out.write(&gesture_of.map(|parent| parent.get()))?;
-                out.write(home)
-            }
-            Self::Delete { branch, home } => {
-                out.write_tag_u8(3);
-                put_branch(out, *branch)?;
-                out.write(home)
-            }
-            Self::Home { writes, effects } => {
-                out.write_tag_u8(4);
                 out.write(writes)?;
                 put_effects(out, effects)
             }
@@ -249,8 +248,7 @@ impl WorthBinaryValue for RootDelta {
                 declarations,
                 bootstrap,
             } => {
-                out.write_tag_u8(5);
-                out.write(&true)?;
+                out.write_tag_u8(1);
                 out.write(number)?;
                 out.write(declarations)?;
                 out.write(bootstrap)
@@ -260,22 +258,107 @@ impl WorthBinaryValue for RootDelta {
 
     fn decode(input: &mut ColumnReader<'_>) -> Result<Self, Error> {
         Ok(match input.read_tag_u8()? {
-            tag @ (0 | 6) => {
+            0 => {
+                let count: u32 = input.read()?;
+                let mut ops = Vec::with_capacity(u32_to_usize(count).min(16));
+                for _ in 0..count {
+                    ops.push(RefOp::read(input)?);
+                }
+                Self::Transaction {
+                    ops,
+                    writes: input.read()?,
+                    effects: get_effects(input)?,
+                }
+            }
+            1 => Self::Incarnation {
+                number: input.read()?,
+                declarations: input.read()?,
+                bootstrap: input.read()?,
+            },
+            _ => return Err(bad("root delta")),
+        })
+    }
+}
+
+impl RefOp {
+    fn write(&self, out: &mut ColumnWriter) -> Result<(), Error> {
+        match self {
+            Self::PublishCommit(commit) => {
+                out.write_tag_u8(0);
+                out.write(commit.as_ref())?;
+                out.write(&commit.derived.explicit())?;
+                if commit.derived.explicit() {
+                    commit.derived.write(out)?;
+                }
+                Ok(())
+            }
+            Self::MoveRef { branch, movement } => {
+                out.write_tag_u8(1);
+                put_branch(out, *branch)?;
+                movement.write(out)
+            }
+            Self::OpenRef {
+                branch,
+                from,
+                origin,
+                durability,
+                gesture_of,
+                pinned,
+                ceiling,
+            } => {
+                out.write_tag_u8(2);
+                put_branch(out, *branch)?;
+                put_branch(out, *from)?;
+                out.write(&(*origin == RefOrigin::LandedCommit))?;
+                out.write(&(*durability == DurabilityPolicy::PowerLossDurable))?;
+                out.write(pinned)?;
+                let (head, domain) = ceiling.stored();
+                out.write(&head)?;
+                for id in domain {
+                    out.write(&id.get())?;
+                }
+                out.write(&gesture_of.map(BranchId::get))
+            }
+            Self::CloseRef { branch } => {
+                out.write_tag_u8(3);
+                put_branch(out, *branch)
+            }
+            Self::UpdateGestureLink { branch, gesture } => {
+                out.write_tag_u8(4);
+                put_branch(out, *branch)?;
+                out.write(&gesture.map(BranchId::get))
+            }
+            Self::SetSharing { branch, sharing } => {
+                out.write_tag_u8(5);
+                put_branch(out, *branch)?;
+                let (tag, bits) = super::movement::sharing_fields(*sharing);
+                out.write(&tag)?;
+                out.write(&bits)
+            }
+        }
+    }
+
+    fn read(input: &mut ColumnReader<'_>) -> Result<Self, Error> {
+        Ok(match input.read_tag_u8()? {
+            0 => {
                 let mut commit: CommitRecord = input.read()?;
-                if tag == 6 {
+                if input.read()? {
                     commit.derived = crate::derived::DerivedDelta::read(input)?;
                 }
-                Self::Commit(commit, input.read::<Option<u64>>()?.map(BranchId::new))
+                Self::PublishCommit(Box::new(commit))
             }
-            1 => Self::Move {
+            1 => Self::MoveRef {
                 branch: get_branch(input)?,
                 movement: Move::read(input)?,
-                home: input.read()?,
-                effects: get_effects(input)?,
             },
-            2 => Self::Fork {
+            2 => Self::OpenRef {
                 branch: get_branch(input)?,
                 from: get_branch(input)?,
+                origin: if input.read()? {
+                    RefOrigin::LandedCommit
+                } else {
+                    RefOrigin::BranchHead
+                },
                 durability: if input.read()? {
                     DurabilityPolicy::PowerLossDurable
                 } else {
@@ -284,26 +367,19 @@ impl WorthBinaryValue for RootDelta {
                 pinned: input.read()?,
                 ceiling: get_ceiling(input)?,
                 gesture_of: input.read::<Option<u64>>()?.map(BranchId::new),
-                home: input.read()?,
             },
-            3 => Self::Delete {
+            3 => Self::CloseRef {
                 branch: get_branch(input)?,
-                home: input.read()?,
             },
-            4 => Self::Home {
-                writes: input.read()?,
-                effects: get_effects(input)?,
+            4 => Self::UpdateGestureLink {
+                branch: get_branch(input)?,
+                gesture: input.read::<Option<u64>>()?.map(BranchId::new),
             },
-            5 => Self::Incarnation {
-                number: if input.read::<bool>()? {
-                    input.read()?
-                } else {
-                    return Err(bad("genesis class"));
-                },
-                declarations: input.read()?,
-                bootstrap: input.read()?,
+            5 => Self::SetSharing {
+                branch: get_branch(input)?,
+                sharing: super::movement::sharing_of(input.read()?, input.read()?)?,
             },
-            _ => return Err(bad("root delta")),
+            _ => return Err(bad("ref operation")),
         })
     }
 }

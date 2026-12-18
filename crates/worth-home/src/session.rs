@@ -32,7 +32,11 @@ impl Submission {
         }
     }
 
-    pub(super) fn decide(&self, root: &DbRoot) -> Result<Decision, Error> {
+    pub(super) fn decide(
+        &self,
+        root: &DbRoot,
+        limits: &mut worth_relational::Validity,
+    ) -> Result<Decision, Error> {
         if let Some(expected) = self.expected
             && root.reference(self.branch)?.token(root.home) != expected
         {
@@ -42,8 +46,9 @@ impl Submission {
         }
         match &self.check {
             FenceCheck::Ordinary => {}
-            FenceCheck::Merge { source, head } => {
-                if root.reference(*source)?.head != *head {
+            FenceCheck::Merge { source, head, .. } => {
+                let current = root.reference(*source)?.head;
+                if head.is_some_and(|id| current != id) {
                     return Err(Error::MergePlanChanged);
                 }
             }
@@ -60,7 +65,28 @@ impl Submission {
                 super::replay::custody_admits(root, node, *reverting)?;
             }
         }
-        self.home.validate_prepared(&self.prepared, root)
+        let mut decision = self.home.validate_prepared(&self.prepared, root)?;
+        if let Some((delta, _)) = &mut decision
+            && let worth_relational::RootDelta::Transaction { ops, writes, .. } = delta
+        {
+            if let Some(gesture) = self.prepared.adopted() {
+                ops.push(worth_relational::RefOp::CloseRef { branch: gesture });
+                ops.push(worth_relational::RefOp::UpdateGestureLink {
+                    branch: self.branch,
+                    gesture: None,
+                });
+            }
+            if let FenceCheck::Merge { source, edits, .. } = &self.check {
+                writes.extend(worth_relational::MergeReviewRow::deletions(
+                    &root.home_rows,
+                    (self.branch, *source),
+                )?);
+                if let Some(edits) = edits {
+                    edits.compose(&self.home, root, self.branch, limits, delta)?;
+                }
+            }
+        }
+        Ok(decision)
     }
 }
 
@@ -208,6 +234,12 @@ impl Home {
                 let mut branches = vec![prepared.branch()];
                 branches.extend(prepared.adopted());
                 branches.extend(merge_from);
+                if let FenceCheck::Merge {
+                    edits: Some(edits), ..
+                } = &check
+                {
+                    branches = edits.lanes(branches);
+                }
                 let strict = prepared.durable();
                 let action = Submission {
                     home: self.clone(),

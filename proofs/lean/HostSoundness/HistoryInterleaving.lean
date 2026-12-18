@@ -32,8 +32,8 @@ onto a line while one deletes it. Production does not enforce that proviso
 Assumptions:
   A1 One undo, with the fork of the keeper that holds the undone head, is one
      atomic publication (`undoOn`). Enforced by `Home::undo_keeping` in
-     crates/worth-home/src/keeping.rs: one delta, `RootDelta::Move` with
-     `Move::Undo`, moves the branch and opens the keeper, under the branch's
+     crates/worth-home/src/keeping.rs: one transaction with
+     `MoveRef` (undo) and `OpenRef` moves the branch and opens the keeper, under the branch's
      lane; `undo` in crates/worth-query-host/src/history/mod.rs calls it.
      The split machine below (`Flight`) models an undo that forks, rewinds
      and settles in three publications, and `late_undo_loses_raced_commit`

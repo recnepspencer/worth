@@ -46,6 +46,28 @@ fn probes(
     vec![
         missing(branches.tag(branch, 0), who, branch),
         missing(
+            branches
+                .ref_transaction()
+                .unwrap()
+                .pin("release", worth_query_host::RefOrigin::LandedCommit)
+                .tag(0, None, worth_query_host::RefOrigin::LandedCommit)
+                .protect(branch, worth_query_host::BranchProtection::open())
+                .merge(branch, &Resolutions::new(), None, None)
+                .map(drop),
+            who,
+            branch,
+        ),
+        missing(
+            branches
+                .ref_transaction()
+                .unwrap()
+                .protect(branch, worth_query_host::BranchProtection::open())
+                .publish()
+                .map(drop),
+            who,
+            branch,
+        ),
+        missing(
             branches.change_tag(branch, 0, worth_query_host::TagChange::Create(commit)),
             who,
             branch,

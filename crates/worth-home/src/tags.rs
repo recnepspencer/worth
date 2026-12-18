@@ -60,18 +60,12 @@ impl Home {
                 }
                 tagged(root, tag)?
             };
-            if current != expected || (expected.is_none() && target.is_none()) {
-                return Err(Error::TagMoved);
-            }
-            let after = target.map(|commit| TagRow { commit }.cell());
-            Ok(RootDelta::Home {
-                writes: vec![LoggedWrite::authored(tag_key(tag), after)],
-                effects: Vec::new(),
-            })
+            let row = tag_write(tag, current, expected, target)?;
+            Ok(RootDelta::transaction(Vec::new(), vec![row]))
         })
     }
 
-    fn admit_tag(
+    pub(super) fn admit_tag(
         &self,
         root: &DbRoot,
         branch: BranchId,
@@ -93,4 +87,17 @@ impl Home {
         admitted?;
         Ok(())
     }
+}
+
+pub(super) fn tag_write(
+    tag: EntityId,
+    current: Option<CommitId>,
+    expected: Option<CommitId>,
+    target: Option<CommitId>,
+) -> Result<LoggedWrite, Error> {
+    if current != expected || (expected.is_none() && target.is_none()) {
+        return Err(Error::TagMoved);
+    }
+    let after = target.map(|commit| TagRow { commit }.cell());
+    Ok(LoggedWrite::authored(tag_key(tag), after))
 }

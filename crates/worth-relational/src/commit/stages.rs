@@ -161,3 +161,27 @@ pub(super) fn check_transfer(
         production.as_ref().map(|node| &node.snapshot.rows),
     )
 }
+
+/// A merge has already cleared the admitting branch (or the recorded
+/// origin for reapplication) during sealing. A MAIN head may itself be a
+/// fast-forward to a preview commit. Check the exact second-parent rows
+/// again without trying to infer the admitting ref from the node author.
+pub(super) fn check_sealed_transfer(
+    base: &super::DbRoot,
+    commit: &super::record::CommitRecord,
+    changes: &[crate::rows::RowChange],
+) -> Result<(), Error> {
+    if commit.advance == super::record::Advance::Merge {
+        let parent = commit
+            .merge_source()
+            .map(|id| base.commit(id))
+            .transpose()?;
+        check_preview_changes(
+            commit.branch,
+            changes,
+            parent.as_ref().map(|n| &n.snapshot.rows),
+        )
+    } else {
+        check_transfer(base, commit, None, changes)
+    }
+}

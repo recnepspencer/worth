@@ -67,7 +67,7 @@ pub use observations::ObservationRevision;
 pub(crate) use observations::Observations;
 pub use observations::Validity;
 pub use pins::{SnapshotPin, SnapshotPins};
-pub use record::{Advance, DeclarationBinding, RootDelta};
+pub use record::{Advance, DeclarationBinding, RefOp, RefOrigin, RootDelta};
 pub use relation::moves_relation;
 pub use root::DbRoot;
 pub use root::MAIN;

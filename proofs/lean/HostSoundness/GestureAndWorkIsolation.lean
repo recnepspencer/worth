@@ -36,7 +36,7 @@ Assumptions:
   B3 One gesture is open over a branch at a time, and closing it, by adopt,
      by cancel or by a reopen, clears the parent's record and removes the
      child in one delta (`begin_gesture`, `cancel_gesture`;
-     `RootDelta::Delete`, the adopting commit and `RootDelta::Incarnation`
+     `CloseRef` with `UpdateGestureLink`, and `RootDelta::Incarnation`
      in crates/worth-relational/src/commit/stage.rs). Killed by the mutants
      that open a second gesture, leave the parent's record, and let a reopen
      keep gestures.

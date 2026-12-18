@@ -7,10 +7,15 @@ use worth_value::Timestamp;
 /// Only independent, single-subject lease actions can be ordered by
 /// subject. A mixed action always keeps its place and its own WAL frame.
 pub(super) fn single_subject(delta: Option<&worth_relational::RootDelta>) -> Option<EntityId> {
-    let worth_relational::RootDelta::Home { writes, effects } = delta? else {
+    let worth_relational::RootDelta::Transaction {
+        ops,
+        writes,
+        effects,
+    } = delta?
+    else {
         return None;
     };
-    if !effects.is_empty() {
+    if !ops.is_empty() || !effects.is_empty() {
         return None;
     }
     let mut subject = None;

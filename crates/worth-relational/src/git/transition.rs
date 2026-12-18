@@ -7,7 +7,7 @@
 //! | `UserCommit`, `Merge`, `GestureAdopt` | advances | bumps | cleared |
 //! | `Undo` | to the undone group's parent | bumps | kept, or set to the head undone |
 //! | `Redo` | one step toward the redo tip | bumps | consumed when reached |
-//! | `OpenGesture` | unchanged | unchanged | unchanged |
+//! | `UpdateGestureLink` | unchanged | unchanged | unchanged |
 //! | `SetSharing` | unchanged (refused while a gesture is open) | bumps | cleared |
 //! | `MemoWrite`, `EffectLedgerMaintenance`, `PinUpdate` | unchanged | unchanged | unchanged |
 //!
@@ -27,7 +27,7 @@ pub enum Movement {
     GestureAdopt { head: CommitId, clock: u64 },
     Undo { to: CommitId },
     Redo { to: CommitId },
-    OpenGesture(BranchId),
+    UpdateGestureLink(Option<BranchId>),
     SetSharing(Sharing),
     MemoWrite,
     EffectLedgerMaintenance,
@@ -44,7 +44,8 @@ impl Movement {
             | Self::GestureAdopt { .. }
             | Self::Undo { .. }
             | Self::Redo { .. }
-            | Self::OpenGesture(_) => true,
+            | Self::UpdateGestureLink(Some(_)) => true,
+            Self::UpdateGestureLink(None) => false,
             Self::SetSharing(_)
             | Self::MemoWrite
             | Self::EffectLedgerMaintenance
@@ -85,7 +86,7 @@ pub fn transition(reference: &BranchRef, movement: Movement) -> Result<BranchRef
             next.rewinds += 1;
             next.undo_rewinds += 1;
         }
-        Movement::OpenGesture(gesture) => next.gesture = Some(gesture),
+        Movement::UpdateGestureLink(gesture) => next.gesture = gesture,
         Movement::SetSharing(sharing) => {
             if let Some(gesture) = reference.gesture {
                 return Err(Error::GestureActive(gesture));

@@ -2375,6 +2375,29 @@ assert!(review.conflicts().is_empty());
 session.branches().merge_branch(explore, &Resolutions::default(), Some(review.digest()), None)?;
 ```
 
+For an atomic cutover, use the following in place of the final merge above.
+The session must hold fork and direct-write rights on the target and
+`Protect` on the source, in addition to the ordinary merge rights.
+
+```rust
+use worth_query_host::{BranchProtection, RefOrigin};
+
+let receipt = session.branches().ref_transaction()?
+    .pin("release/v1", RefOrigin::LandedCommit)
+    .tag(7, None, RefOrigin::LandedCommit)
+    .protect(explore, BranchProtection::open().forbid_direct_writes())
+    .merge(explore, &Resolutions::default(), Some(review.digest()), None)?;
+```
+
+The pin is immutable and takes the program's rules for its name. The tag
+belongs to the target branch. Pass `None` for an empty slot or `Some(old)`
+to compare and move it. A stale comparison, taken name, conflict or denied
+operation leaves every ref unchanged. The receipt identifies one WAL frame.
+`LandedCommit` selects the result of the merge, including a fast-forward or
+an already current target. `BranchHead` selects the head before the merge.
+For a publication without a merge use `BranchHead` and finish with
+`.publish()?`. All edits use the authority in force before the publication.
+
 - **Forks.** `branches().fork(name, DurabilityPolicy::MemoryOnly,
   ForkGrantCeiling::..)` makes a speculative fork. Effectful actions are
   refused there (`Error::SpeculativeEffect`), so exploring cannot reach the

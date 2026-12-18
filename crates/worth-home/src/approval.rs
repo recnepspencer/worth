@@ -66,8 +66,8 @@ impl Home {
 
 pub(super) fn recorded(key: RowKey, digest: [u8; 32], at: Timestamp) -> RootDelta {
     let row = ApprovalRow { digest, at };
-    RootDelta::Home {
-        writes: vec![LoggedWrite::authored(key, Some(row.cell()))],
-        effects: Vec::new(),
-    }
+    RootDelta::transaction(
+        Vec::new(),
+        vec![LoggedWrite::authored(key, Some(row.cell()))],
+    )
 }

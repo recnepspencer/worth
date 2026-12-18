@@ -115,7 +115,7 @@ impl Home {
             };
             revise_effect(&mut row, EffectRevision::ResumeProbe(resumed))?;
             let mut delta = rewrite(&row);
-            if let RootDelta::Home { effects, .. } = &mut delta {
+            if let RootDelta::Transaction { effects, .. } = &mut delta {
                 effects.push(crate::AuditEffect::ProbeResumed(audit).intent()?);
             }
             Ok(Some((delta, None)))
@@ -160,10 +160,10 @@ impl Home {
             }
             let row = posture.cell();
             Ok::<_, Error>(Some((
-                RootDelta::Home {
-                    writes: vec![LoggedWrite::authored(posture_key(), Some(row))],
-                    effects: Vec::new(),
-                },
+                RootDelta::transaction(
+                    Vec::new(),
+                    vec![LoggedWrite::authored(posture_key(), Some(row))],
+                ),
                 None,
             )))
         })?
