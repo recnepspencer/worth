@@ -18,8 +18,7 @@ pub enum ScopeSelect {
     Partition(ScopeKey),
     /// Every row of the table.
     Table,
-    /// The rows of the table a gated movement changed that stand after
-    /// it, read without scanning the rest: a gate's incremental scope.
+    /// Changed subjects, including deletions, in identity order.
     Changed,
 }
 
@@ -42,11 +41,8 @@ impl<E: WorthEntity> Scope<E> {
         Self::from_select(ScopeSelect::Table)
     }
 
-    /// The rows of `E` the movement a [`WorthGate`](crate::WorthGate)
-    /// decides changed (created, edited or moved), each with how it stood
-    /// before; rows it left alone are never read. An invariant chooses
-    /// the scope each changed key reaches instead: the spine refuses this
-    /// one from it.
+    /// Created, edited and deleted rows, including subjects affected by
+    /// followed paths. Enables prior images and metered candidate probes.
     pub fn changed() -> Self {
         Self::from_select(ScopeSelect::Changed)
     }

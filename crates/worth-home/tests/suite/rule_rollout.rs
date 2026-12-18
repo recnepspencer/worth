@@ -35,7 +35,7 @@ fn program(capped: bool, gate: Option<Arc<Gate>>) -> Schema {
             ("rank below ten", NODE),
             &[LABEL],
             |changed| Ok(InvariantScope::Row(changed.entity)),
-            move |_, rows| {
+            move |_, rows, _| {
                 if let Some(gate) = &gate {
                     gate.pass();
                 }

@@ -103,7 +103,7 @@ fn invariant_changes_name_the_scope_they_affect() {
         ScopeSelect::ChildrenOf(bay(2))
     );
     let scope = rule.prepare(&child).expect("an owned key");
-    rule.check(scope, &[slot_row(1, 4), slot_row(2, 6)])
+    rule.check(scope, &[slot_row(1, 4), slot_row(2, 6)], None)
         .expect("the bay carries 10 units");
 }
 
@@ -112,7 +112,7 @@ fn invariant_violations_name_the_rule_and_its_message() {
     let rule = RuleDecl::of::<BayLoad>();
     let change = KeyChange::new(slot(1), PARTITION).with_parent(bay(1));
     let scope = rule.prepare(&change).expect("an owned key");
-    match rule.check(scope, &[slot_row(1, 7), slot_row(2, 7)]) {
+    match rule.check(scope, &[slot_row(1, 7), slot_row(2, 7)], None) {
         Err(Error::RuleViolated { rule, message }) => {
             assert_eq!(rule, "yard.bay_load");
             assert_eq!(message, "bay carries 14 units; the limit is 10");
@@ -130,7 +130,7 @@ fn invariant_violations_name_the_rule_and_its_message() {
         .expect("an unowned key");
     assert_eq!(scope, ScopeSelect::Partition(PARTITION));
     assert!(matches!(
-        rule.check(scope, &duplicate),
+        rule.check(scope, &duplicate, None),
         Err(Error::RuleViolated {
             rule: "yard.distinct_codes",
             ..
@@ -170,7 +170,7 @@ fn invariant_scope_rows_refuse_foreign_or_misshapen_rows_and_name_bad_fields() {
     let scope = ScopeSelect::ChildrenOf(bay(1));
     let foreign = [StoredRow::new(bay(1), PARTITION, vec![None, None])];
     assert!(matches!(
-        rule.check(scope, &foreign),
+        rule.check(scope, &foreign, None),
         Err(Error::WrongTable { .. })
     ));
     let short = [StoredRow::new(
@@ -179,7 +179,7 @@ fn invariant_scope_rows_refuse_foreign_or_misshapen_rows_and_name_bad_fields() {
         vec![Some(Value::UInt(1))],
     )];
     assert!(matches!(
-        rule.check(scope, &short),
+        rule.check(scope, &short, None),
         Err(Error::Value(ValueError::SchemaMismatch { .. }))
     ));
     let mistyped = [StoredRow::new(
@@ -187,7 +187,7 @@ fn invariant_scope_rows_refuse_foreign_or_misshapen_rows_and_name_bad_fields() {
         PARTITION,
         vec![Some(Value::UInt(1)), Some(Value::Bool(true))],
     )];
-    match rule.check(scope, &mistyped) {
+    match rule.check(scope, &mistyped, None) {
         Err(Error::RuleViolated { message, .. }) => {
             assert!(message.contains("`load`"), "{message}")
         }
@@ -200,15 +200,17 @@ fn invariant_checks_refuse_scopes_outside_the_rules_entity() {
     let rule = RuleDecl::of::<BayLoad>();
     let rows = [slot_row(1, 2)];
     assert!(matches!(
-        rule.check(ScopeSelect::Row(bay(1)), &rows),
+        rule.check(ScopeSelect::Row(bay(1)), &rows, None),
         Err(Error::WrongTable { .. })
     ));
-    let foreign_parent = rule.check(ScopeSelect::ChildrenOf(slot(2)), &rows);
+    let foreign_parent = rule.check(ScopeSelect::ChildrenOf(slot(2)), &rows, None);
     assert!(
         matches!(foreign_parent, Err(Error::InvalidDeclaration { item, .. }) if item == "yard.slot")
     );
-    let unowned = RuleDecl::of::<DistinctCodes>().check(ScopeSelect::ChildrenOf(bay(1)), &[]);
+    let unowned = RuleDecl::of::<DistinctCodes>().check(ScopeSelect::ChildrenOf(bay(1)), &[], None);
     assert!(matches!(unowned, Err(Error::InvalidDeclaration { item, .. }) if item == "yard.bay"));
-    assert!(rule.check(ScopeSelect::Row(slot(1)), &rows).is_ok());
-    assert!(rule.check(ScopeSelect::ChildrenOf(bay(1)), &rows).is_ok());
+    assert!(rule.check(ScopeSelect::Row(slot(1)), &rows, None).is_ok());
+    assert!(rule
+        .check(ScopeSelect::ChildrenOf(bay(1)), &rows, None)
+        .is_ok());
 }

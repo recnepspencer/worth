@@ -207,14 +207,7 @@ impl Tx {
 
     fn field_checkpoint(&mut self) -> Result<(Rollback<'_>, FieldSnapshot), Error> {
         self.follow_written_edges()?;
-        let mut current = self.indexes.clone();
-        let original = self
-            .rows
-            .changes()?
-            .into_iter()
-            .map(|c| (c.key, c.before.map(|a| a.cell().clone())))
-            .collect();
-        current.advance_prefix(&self.schema, &mut self.rows, &original)?;
+        let current = self.indexes.prefix(&self.schema, &mut self.rows)?;
         let base = FieldSnapshot {
             base: self.indexes.clone(),
             current,

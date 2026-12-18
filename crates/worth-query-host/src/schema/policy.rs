@@ -12,14 +12,15 @@ use worth_authz::Bypass;
 use worth_id::TableId;
 use worth_query_decl::{
     ApprovalRule, ApprovalTrigger, BranchGateDecl, BranchPolicyDecl as DeclaredPolicy, EntityDecl,
-    Landing, LandingMove, LoweredGate, Principal, Prior, StoredRow,
+    Landing, LandingMove, LoweredGate, Principal,
 };
 use worth_relational::{
     ApprovalDecl, ApprovalTouch, BranchPolicyDecl, GateDecl, GateLanding, GateRefusal,
-    InvariantRefusal, InvariantScope, OwnerEdge, RefMove, RowBefore, ScopedRow,
+    InvariantRefusal, InvariantScope, OwnerEdge, RefMove, ScopedRow,
 };
 
-use super::rule::{declared_scope, refusal, spine_scope, stored};
+use super::lookups::{subject, Lookups};
+use super::rule::{declared_scope, refusal, spine_scope};
 use super::EntityLayout;
 use crate::Error;
 
@@ -29,8 +30,7 @@ pub(super) fn lower_policy(
     policy: &DeclaredPolicy,
     entities: &[EntityDecl],
     layouts: &BTreeMap<TableId, EntityLayout>,
-    indexes: &BTreeMap<&'static str, super::LoweredIndex>,
-    kinds: &BTreeMap<&'static str, u32>,
+    lookups: &Arc<Lookups>,
 ) -> Result<BranchPolicyDecl, Error> {
     let mut lowered = BranchPolicyDecl::new(policy.id());
     for gate in policy.gates() {
@@ -46,10 +46,7 @@ pub(super) fn lower_policy(
             gate,
             gate.lower(entity)?,
             layout,
-            Lookups {
-                indexes: indexes.clone(),
-                kinds: kinds.clone(),
-            },
+            Arc::clone(lookups),
         ));
     }
     for rule in policy.approvals() {
@@ -62,7 +59,7 @@ fn lower_gate(
     decl: &BranchGateDecl,
     gate: LoweredGate,
     layout: &EntityLayout,
-    lookups: Lookups,
+    lookups: Arc<Lookups>,
 ) -> GateDecl {
     let reads = layout.field_aspects();
     let rows = Arc::new(layout.clone());
@@ -111,18 +108,6 @@ fn prepare(gate: &LoweredGate, at: &GateLanding) -> Result<InvariantScope, Invar
     Ok(spine_scope(gate.prepare(&landing(at)).map_err(refusal)?))
 }
 
-struct Lookups {
-    indexes: BTreeMap<&'static str, super::LoweredIndex>,
-    kinds: BTreeMap<&'static str, u32>,
-}
-
-fn unsupported(name: &str) -> worth_query_decl::Error {
-    worth_query_decl::Error::InvalidDeclaration {
-        item: name.into(),
-        reason: "unsupported gate lookup".into(),
-    }
-}
-
 fn check(
     gate: &LoweredGate,
     layout: &EntityLayout,
@@ -132,78 +117,16 @@ fn check(
     reads: Option<worth_relational::GateReads<'_>>,
 ) -> Result<(), GateRefusal> {
     let rows = (scoped.iter())
-        .map(|row| gated(layout, row))
+        .map(|row| subject(layout, row))
         .collect::<Result<Vec<_>, Error>>()
         .map_err(|_| GateRefusal(None))?;
     let select = declared_scope(scope);
-    let invalid_probe = std::cell::Cell::new(false);
-    let probe = |name: &'static str, owner, query: &worth_query_decl::IndexProbe| {
-        let read = reads.as_ref().ok_or_else(|| unsupported(name))?;
-        let invalid = || {
-            invalid_probe.set(true);
-            unsupported(name)
-        };
-        let index = lookups
-            .indexes
-            .get(name)
-            .filter(|i| i.table == layout.table)
-            .ok_or_else(invalid)?;
-        let predicate = super::Predicate::new(name, index.plan, query).map_err(|_| invalid())?;
-        let found = (read.probe)(predicate.aspect, owner, predicate.query.clone())
-            .ok_or_else(|| unsupported(name))?;
-        let mut hits = Vec::new();
-        for row in found {
-            let hit = stored(layout, &row).map_err(|_| unsupported(name))?;
-            if predicate.matches(|i| hit.values().get(i)?.as_ref()) {
-                hits.push(hit);
-            }
-        }
-        Ok(hits)
-    };
-    let before = |name: &'static str, id, direction| {
-        let read = reads.as_ref().ok_or_else(|| unsupported(name))?;
-        let kind = lookups.kinds.get(name).ok_or_else(|| unsupported(name))?;
-        let direction = match direction {
-            worth_query_decl::FollowDirection::Sources => worth_relational::WalkDirection::In,
-            worth_query_decl::FollowDirection::Targets => worth_relational::WalkDirection::Out,
-        };
-        (read.before)(*kind, id, direction).ok_or_else(|| unsupported(name))
-    };
-    let readers = reads.as_ref().map(|_| worth_query_decl::GateReads {
-        probe: &probe,
-        before: &before,
-    });
-    let decision = gate.check(&landing(at), select, &rows, readers);
-    if invalid_probe.get() {
-        return Err(GateRefusal(None));
-    }
-    decision.map_err(|violation| GateRefusal(violation.reason()))
-}
-
-/// One row of a gate's scope with how it stood before the movement, or
-/// as it stood alone when the movement deleted it.
-fn gated(layout: &EntityLayout, row: &ScopedRow) -> Result<StoredRow, Error> {
-    let prior = match &row.before {
-        None => Prior::Unread,
-        Some(RowBefore::Unchanged) => Prior::Unchanged,
-        Some(RowBefore::Absent) => Prior::Absent,
-        Some(RowBefore::Stood { scope, aspects }) => {
-            let stood = ScopedRow {
-                entity: row.entity,
-                scope: *scope,
-                aspects: aspects.clone(),
-                neighbors: Vec::new(),
-                before: None,
-                deleted: false,
-            };
-            let stood = stored(layout, &stood)?;
-            if row.deleted {
-                return Ok(StoredRow::deleted(stood));
-            }
-            Prior::Stood(Box::new(stood))
-        }
-    };
-    Ok(stored(layout, row)?.with_prior(prior))
+    lookups
+        .decide(layout, reads, |readers| {
+            gate.check(&landing(at), select, &rows, readers)
+        })
+        .ok_or(GateRefusal(None))?
+        .map_err(|violation| GateRefusal(violation.reason()))
 }
 
 /// `rule` over the rows `layouts` store, its trigger naming an entity

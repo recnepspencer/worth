@@ -5,7 +5,7 @@
 //! own answer was empty and a racing commit put an entity in the box.
 
 use super::FieldReader;
-use crate::indexes::{IndexSet, Watch};
+use crate::indexes::{selection, IndexSet, Watch};
 use crate::rows::{Draft, RowSpace};
 use crate::schema::Schema;
 use crate::{ConflictReason, Error};
@@ -42,16 +42,6 @@ impl super::Prepared {
             IndexProbe::Group { .. } | IndexProbe::Producer { .. } => None,
         })
     }
-}
-
-/// Preserve entity order and propagate disclosure failures.
-pub(super) fn selection(
-    ids: Vec<EntityId>,
-    mut visible: impl FnMut(EntityId) -> Result<bool, Error>,
-) -> Result<Vec<EntityId>, Error> {
-    ids.into_iter()
-        .filter_map(|id| visible(id).map(|allowed| allowed.then_some(id)).transpose())
-        .collect()
 }
 
 pub(super) fn producer_watches(probes: &[IndexProbe]) -> impl Iterator<Item = &Watch> {

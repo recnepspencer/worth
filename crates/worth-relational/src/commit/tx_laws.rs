@@ -2,11 +2,12 @@
 //! operation fixed when it began, read by every spine law the transaction
 //! passes through, and the whole-branch reconcile that row may demand.
 
-use super::tx::Tx;
-use crate::constraints::{check_stage, reconcile_by_law, FloorCheck};
+use super::{tx::Tx, FieldReader};
+use crate::constraints::{check_stage, reconcile_by_law, FloorCheck, RuleRead};
 use crate::lifecycle::Transition;
 use crate::schema::InvariantSetDigest;
 use crate::Error;
+use worth_exec::{CancellationToken, ExecutionRequestPolicy, Work};
 
 impl Tx {
     /// The transition this transaction makes.
@@ -21,7 +22,20 @@ impl Tx {
     }
 
     /// Rebuild from the current authored prefix on every checked stage.
-    pub fn check(&mut self) -> Result<(), Error> {
+    /// Sealing shares the settlement ledger. Standalone checks run serially.
+    pub fn check(&mut self, work: Option<&Work>) -> Result<(), Error> {
+        let serial;
+        let work = match work {
+            Some(work) => work,
+            None => {
+                serial = Work::new(
+                    ExecutionRequestPolicy::Serial,
+                    self.budget,
+                    CancellationToken::never(),
+                );
+                &serial
+            }
+        };
         self.follow_written_edges()?;
         let changes = self.rows.changes()?;
         let edits = self.floor_edits()?;
@@ -35,12 +49,61 @@ impl Tx {
             probes: self.probes.get_mut(),
             preview,
         };
+        let audience = self.authority.disclosure_audience();
+        let mut disclose = |rows: &mut crate::rows::Draft, id, read: RuleRead<'_>| {
+            let fields = match &read {
+                RuleRead::Row(fields) => *fields,
+                RuleRead::Membership(aspect) => std::slice::from_ref(aspect),
+            };
+            if let Some(sees) = &self.previewer {
+                // A deleted subject or prior endpoint has only its committed
+                // sides to disclose. Survivors must also pass in their new scope.
+                let candidate = rows
+                    .peek(&crate::rows::directory_key(id))?
+                    .is_some()
+                    .then_some(&*rows);
+                for &field in std::iter::once(&crate::rows::PRESENCE).chain(fields) {
+                    if !sees(id, crate::constraints::Observation::Field(field, candidate))? {
+                        return Ok(false);
+                    }
+                }
+            }
+            let Some(audience) = audience else {
+                return Ok(true);
+            };
+            if let RuleRead::Membership(aspect) = read {
+                // Only the disclosed predicate fences skipped keys. In particular
+                // deletion of an invisible candidate cannot cause a writer retry.
+                return super::probes::visibility(
+                    &self.schema,
+                    Some(audience),
+                    rows.base(),
+                    self.home.base(),
+                    aspect,
+                )(id);
+            }
+            let mut reader = FieldReader {
+                rows,
+                home: &mut self.home,
+                schema: &self.schema,
+                audience,
+                committed: true,
+                prefix: None,
+            };
+            Ok(reader
+                .opening_aspects(id, fields, None)?
+                .is_some_and(|bits| bits.into_iter().all(|b| b)))
+        };
+        let access = crate::constraints::RuleAccess {
+            audience,
+            disclose: &mut disclose,
+        };
         check_stage(
             &self.schema,
             &mut self.rows,
             &changes,
             self.transition.laws(),
-            floors,
+            (floors, access, work),
             self.previewer.as_ref(),
         )
     }

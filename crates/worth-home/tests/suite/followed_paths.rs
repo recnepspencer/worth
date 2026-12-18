@@ -78,7 +78,10 @@ fn rule(
         Ok(())
     };
     let scope = |changed: worth_relational::ChangedRow| Ok(InvariantScope::Row(changed.entity));
-    InvariantDecl::new((name, TASK), &[ACTIVE], scope, check).follows(follow)
+    InvariantDecl::new((name, TASK), &[ACTIVE], scope, move |scope, rows, _| {
+        check(scope, rows)
+    })
+    .follows(follow)
 }
 
 fn schema(log: &Decided) -> Schema {
@@ -332,7 +335,7 @@ fn table_paths_match_independent_row_walks_through_a_diamond_and_cycle() {
         ("all", TASK),
         &[ACTIVE],
         |_| Ok(InvariantScope::Table),
-        move |_, rows| {
+        move |_, rows, _| {
             for row in rows {
                 let reached = row.neighbors[0].iter().map(|r| r.entity).collect();
                 recorded.lock().unwrap().push(("all", row.entity, reached));

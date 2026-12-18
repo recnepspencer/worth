@@ -63,9 +63,10 @@ impl IndexProbe {
     }
 }
 
-/// Lookups supplied only during a changed-row gate decision.
+/// Lookups supplied only during a changed-row decision.
 // v2-guard: plain-data
 pub struct GateReads<'a> {
+    pub work: &'a dyn Fn() -> u64,
     pub probe:
         &'a dyn Fn(&'static str, Option<EntityId>, &IndexProbe) -> Result<Vec<StoredRow>, Error>,
     pub before: &'a dyn Fn(&'static str, EntityId, FollowDirection) -> Result<Vec<EntityId>, Error>,
@@ -75,7 +76,12 @@ impl<E: WorthEntity> ScopeRows<'_, E> {
     fn reader(&self) -> Result<&GateReads<'_>, Error> {
         self.reads
             .as_ref()
-            .ok_or_else(|| Error::invalid("gate", "lookups require a changed-row gate"))
+            .ok_or_else(|| Error::invalid("rule", "lookups require Scope::changed()"))
+    }
+
+    /// Work charged for lookups in this decision, including empty reads.
+    pub fn lookup_work(&self) -> Result<u64, Error> {
+        Ok((self.reader()?.work)())
     }
 
     /// Matching surviving rows in the candidate, including unchanged hits.

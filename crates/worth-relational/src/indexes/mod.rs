@@ -17,6 +17,8 @@ mod probes;
 mod settlement;
 mod spatial;
 pub(crate) use settlement::{box_of, corners, field, rank_of, Extent, Watch};
+mod tracked;
+pub(crate) use tracked::selection;
 mod text;
 mod wire;
 

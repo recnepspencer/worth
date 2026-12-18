@@ -354,7 +354,7 @@ succeeds.
 > The host keeps no authoritative copy of spine truth and does no
 > enforcement the spine does not perform.
 
-Scoped invariants (`Scope::row`, `children_of`, `partition`, `table`) are
+Scoped invariants (`Scope::row`, `children_of`, `partition`, `table`, `changed`) are
 lowered into the `worth-relational` commit and merge fence. Every movement
 of a head enforces every declared invariant: a write, merge, cherry-pick,
 revert or gesture adoption. A rule may follow declared paths
@@ -375,6 +375,12 @@ spine owns the check, it can rebase same-branch writers safely:
   touched by a concurrent commit lands on the first attempt.
 - A commit whose reads were moved runs its write closure again on the new
   head.
+
+A changed-row invariant receives the prior and candidate images of its
+affected subjects. Its metered lookups share the ordered editor's index
+roots, predicate tracking and exact spatial refinement. A disclosed attempt
+filters hits and prior endpoints under its opening authority. The writer
+fence repeats even empty predicates on the landing head.
 
 A branch policy's gates (`WorthGate`) decide every movement of a governed
 branch's ref, undo and redo included, in the same fence. Unlike an

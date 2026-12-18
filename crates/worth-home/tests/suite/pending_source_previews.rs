@@ -31,7 +31,7 @@ fn program(capped: bool) -> Schema {
             ("rank below ten", NODE),
             &[LABEL],
             |changed| Ok(InvariantScope::Row(changed.entity)),
-            move |_, rows| match rows.iter().any(high) {
+            move |_, rows, _| match rows.iter().any(high) {
                 true => Err(InvariantRefusal("a rank of ten or more".into())),
                 false => Ok(()),
             },

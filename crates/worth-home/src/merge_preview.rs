@@ -301,7 +301,7 @@ impl Home {
         let workers = self.shared.config.workers;
         let checked = follow_identified_edges(&mut tx)
             .and_then(|()| settle_unsealed(&mut tx, workers))
-            .and_then(|()| tx.check());
+            .and_then(|()| tx.check(None));
         let broken = law_conflicts(checked)?;
         let Some(conflict) = broken.first() else {
             return Ok(Ok(tx));

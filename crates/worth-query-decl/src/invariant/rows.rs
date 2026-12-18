@@ -9,7 +9,7 @@ use crate::{EntityRef, Error, FieldRef, WorthEntity};
 
 /// One stored row, as the platform hands it to a rule check: its identity,
 /// its disclosure scope, one slot per declared field, for each path the
-/// rule follows the rows it reaches at the path's end and, for a gate, how
+/// rule follows the rows it reaches at the path's end and, when requested, how
 /// it stood before the movement, or that the movement deleted it.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct StoredRow {
@@ -21,11 +21,11 @@ pub struct StoredRow {
     deleted: bool,
 }
 
-/// How a row a gate reads stood on the head before the movement it
+/// How a row a rule reads stood on the head before the movement it
 /// decides.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Prior {
-    /// Not read: an invariant decides only the rows a movement leaves.
+    /// Not requested by this scope.
     Unread,
     /// The movement left the row as it was.
     Unchanged,
@@ -47,7 +47,7 @@ impl StoredRow {
         }
     }
 
-    /// A row a movement deleted, as a gate's changed-rows scope hands it:
+    /// A row a movement deleted, as a rule's changed-rows scope hands it:
     /// no values after the movement, and `stood`, how it stood before.
     pub fn deleted(stood: StoredRow) -> Self {
         Self {
@@ -73,7 +73,7 @@ impl StoredRow {
         Self { neighbors, ..self }
     }
 
-    /// The row with how it stood before the movement a gate decides.
+    /// The row with how it stood before the movement a rule decides.
     #[must_use]
     pub fn with_prior(self, prior: Prior) -> Self {
         Self { prior, ..self }
@@ -116,7 +116,7 @@ impl<'a, E: WorthEntity> Row<'a, E> {
     }
 
     /// Whether the row stands after the movement: `false` only for a row
-    /// a gate's [`Scope::changed`](crate::Scope::changed) reads because
+    /// a rule's [`Scope::changed`](crate::Scope::changed) reads because
     /// the movement deleted it, which holds no value but
     /// [`before`](Self::before).
     pub fn exists(&self) -> bool {
@@ -130,7 +130,7 @@ impl<'a, E: WorthEntity> Row<'a, E> {
     }
 
     /// The value of `field`, decoded as its declared type; refused for a
-    /// deleted row, so a gate that never asks [`exists`](Self::exists)
+    /// deleted row, so a rule that never asks [`exists`](Self::exists)
     /// refuses a deletion rather than judge it as some other change.
     pub fn get<T: FieldType, const I: u16>(&self, field: FieldRef<E, T, I>) -> Result<T, Error> {
         self.standing()?;
@@ -148,15 +148,13 @@ impl<'a, E: WorthEntity> Row<'a, E> {
         }
     }
 
-    /// The row as it stood on the head before the movement a gate
-    /// decides: itself when the movement left it unchanged, `None` when the
-    /// movement created it. Refused for an invariant's row, which decides
-    /// only the rows a movement leaves.
+    /// The prior image for gates and changed-row invariants. A new row
+    /// has no prior image. A deletion retains its former values here.
     pub fn before(&self) -> Result<Option<Row<'a, E>>, Error> {
         match &self.row.prior {
             Prior::Unread => Err(Error::invalid(
                 E::ROW_NAME,
-                "only a `WorthGate` reads a row as it stood before the movement; an invariant decides the rows a movement leaves",
+                "an invariant needs Scope::changed() to read prior values",
             )),
             Prior::Unchanged => Ok(Some(Row {
                 row: self.row,

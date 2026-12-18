@@ -45,7 +45,7 @@ fn schema(gate: Option<Arc<Gate>>) -> Schema {
             ("checked input", ITEM),
             &[INPUT],
             |changed| Ok(InvariantScope::Row(changed.entity)),
-            move |_, _| {
+            move |_, _, _| {
                 gate.pass();
                 Ok(())
             },

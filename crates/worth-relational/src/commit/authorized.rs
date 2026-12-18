@@ -123,7 +123,7 @@ impl AuthorizedDraft<'_> {
         let mut settled = settled;
         if tx.rows.changes()? != edited {
             settled = settle_derived(tx, work)?.or(settled);
-            tx.check()?;
+            tx.check(Some(work))?;
         }
         Ok((settled, CheckedDraft::check(tx, restamped)?))
     }

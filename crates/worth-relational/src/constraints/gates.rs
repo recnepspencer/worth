@@ -110,13 +110,22 @@ fn gate_holds(
     gate: &GateDecl,
     landing: &GateLanding,
     (draft, moved): (&mut Draft, &Moved),
-    indexes: &mut super::GateIndexes<'_>,
+    indexes: &mut super::RuleIndexes<'_>,
 ) -> Result<Result<(), GateRefusal>, Error> {
     let Some((scope, rows)) = gate_scope(gate, landing, (draft, moved))? else {
         return Ok(Err(GateRefusal(None)));
     };
     if scope == InvariantScope::Changed {
-        indexes.decide(gate, landing, &rows, draft, moved)
+        indexes.decide(
+            (gate.table(), gate.reads()),
+            draft,
+            (&moved.before, &rows),
+            &mut super::RuleAccess {
+                audience: None,
+                disclose: &mut |_, _, _| Ok(true),
+            },
+            |reads| gate.check(landing, scope, &rows, Some(reads)),
+        )
     } else {
         Ok(gate.check(landing, scope, &rows, None))
     }
@@ -178,7 +187,7 @@ pub(crate) fn refused_gates(
     landing: &GateLanding,
     draft: &mut Draft,
     moved: impl FnOnce(&Draft) -> Result<Moved, Error>,
-    mut indexes: super::GateIndexes<'_>,
+    mut indexes: super::RuleIndexes<'_>,
 ) -> Result<Vec<(GateId, Bypass, GateRefusal)>, Error> {
     if policy.gates().is_empty() {
         return Ok(Vec::new());
@@ -210,7 +219,7 @@ pub fn require_gates(
         worth_exec::ExecutionBudget::UNLIMITED,
         worth_exec::CancellationToken::never(),
     );
-    let indexes = super::GateIndexes {
+    let indexes = super::RuleIndexes {
         schema,
         candidate,
         work: &work,
