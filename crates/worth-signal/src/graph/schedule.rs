@@ -19,7 +19,6 @@ use crate::graph::bounds::{GraphKey, GraphRow, GraphStore, GraphValue};
 use crate::graph::branch::Buffers;
 use crate::graph::dependency::Dep;
 use crate::graph::evaluate::Interrupt;
-use crate::graph::frontier::Levels;
 use crate::graph::report::SettleReport;
 use crate::graph::Graph;
 use crate::time::TemporalState;
@@ -71,9 +70,9 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
             ..
         } = buffers;
         loop {
-            self.feed(levels, fed);
-            ready.clear();
-            if !levels.pop(ready) {
+            let incoming = self.branch.frontier.since(*fed);
+            *fed = self.branch.frontier.len();
+            if !levels.pop(ready, incoming, |node| self.height(node)) {
                 // Settle demanded requests touched by a completion, timer
                 // or reader change. A pull can change demand upstream.
                 ready.extend(self.branch.obligations.unconfirmed().filter(|&node| {
@@ -114,15 +113,6 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
                 }
             }
         }
-    }
-
-    /// Buckets every frontier entry pushed since `fed` by its height.
-    fn feed(&self, levels: &mut Levels, fed: &mut usize) {
-        let frontier = &self.branch.frontier;
-        for &node in frontier.since(*fed) {
-            levels.push(self.height(node), node);
-        }
-        *fed = frontier.len();
     }
 
     /// Whether frontier node `node` is a dirty eager node to evaluate. A

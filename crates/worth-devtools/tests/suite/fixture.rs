@@ -265,8 +265,12 @@ impl TempDir {
         let alone = DIRECTORY_TESTS
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
-        let path =
-            std::env::temp_dir().join(format!("worth-devtools-{}-{test}", std::process::id()));
+        // Archive custody rejects symlink ancestors. On macOS the system
+        // temporary directory commonly starts at /var -> /private/var.
+        let parent = std::env::temp_dir();
+        #[cfg(unix)]
+        let parent = parent.canonicalize().expect("physical temporary directory");
+        let path = parent.join(format!("worth-devtools-{}-{test}", std::process::id()));
         if path.exists() {
             std::fs::remove_dir_all(&path).expect("clears a stale directory");
         }

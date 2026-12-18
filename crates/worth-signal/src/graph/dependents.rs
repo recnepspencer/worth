@@ -95,6 +95,7 @@ impl Dependents {
     }
 
     /// The readers of `node`, in list order; none for a node past the end.
+    #[inline]
     pub(crate) fn of(&self, node: usize) -> impl Iterator<Item = usize> + '_ {
         self.lists
             .get(node)

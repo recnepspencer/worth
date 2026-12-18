@@ -1,25 +1,47 @@
 //! A fork shares an ordered dependency list. A fanout typically changes
-//! one point stamp per reader. Keep that observation inline against the
+//! one stamp across several reads. Keep that observation inline against the
 //! shared list, never chaining patches or moving reverse-index entries.
 
 use std::borrow::Cow;
 use std::num::NonZeroU32;
 use std::sync::Arc;
 
-use worth_id::{u32_to_usize, CommitSeq, RecoveryEpoch, Stamp};
+use worth_id::{CommitSeq, RecoveryEpoch, Stamp};
 
 use super::dependency::Dep;
 
 #[derive(Clone, Copy)]
 struct Observation {
-    ordinal: NonZeroU32,
+    positions: NonZeroU32,
     epoch: RecoveryEpoch,
     seq: CommitSeq,
 }
 
 impl Observation {
-    fn index(self) -> usize {
-        u32_to_usize(self.ordinal.get() - 1)
+    // Short lists can share one commit stamp across many reads. Long
+    // lists retain the full ordinal without growing every graph slot.
+    fn covers(self, at: usize, len: usize) -> bool {
+        if len <= 32 {
+            self.positions.get() & (1 << at) != 0
+        } else {
+            usize::try_from(self.positions.get()).ok() == Some(at + 1)
+        }
+    }
+
+    fn record(previous: Option<Self>, at: usize, len: usize, stamp: Stamp) -> Option<Self> {
+        let positions = match previous {
+            Some(old) if len <= 32 && old.epoch == stamp.epoch() && old.seq == stamp.seq() => {
+                old.positions.get() | (1 << at)
+            }
+            Some(_) => return None,
+            None if len <= 32 => 1 << at,
+            None => u32::try_from(at + 1).ok()?,
+        };
+        Some(Self {
+            positions: NonZeroU32::new(positions)?,
+            epoch: stamp.epoch(),
+            seq: stamp.seq(),
+        })
     }
 }
 
@@ -44,7 +66,7 @@ impl<K: Clone> Recorded<K> {
     pub(super) fn observed(&self) -> impl Iterator<Item = Cow<'_, Dep<K>>> + '_ {
         self.targets.iter().enumerate().map(|(at, dep)| {
             let mut dep = Cow::Borrowed(dep);
-            if let Some(change) = self.changed.filter(|c| c.index() == at) {
+            if let Some(change) = self.changed.filter(|c| c.covers(at, self.targets.len())) {
                 let stamp = Stamp::new(change.epoch, change.seq);
                 match dep.to_mut() {
                     Dep::Row { seen, .. } => *seen = Some(stamp),
@@ -57,7 +79,7 @@ impl<K: Clone> Recorded<K> {
     }
 }
 
-/// Compare as reads arrive. A second difference, a new target, or a
+/// Compare as reads arrive. A different stamp, a new target, or a
 /// different length materializes the prefix once. Compare against the
 /// original list even if the last settlement already patched a stamp.
 pub(super) struct Recording<'a, K> {
@@ -124,18 +146,12 @@ impl<'a, K: Clone + Eq> Recording<'a, K> {
                 Dep::Node { seen, .. } => Some(*seen),
                 Dep::Range { .. } => None,
             };
-            if self.changed.is_none()
-                && let Some(stamp) = stamp
+            if let Some(stamp) = stamp
                 && old.same_target(&dep)
-                && let Some(ordinal) = u32::try_from(self.matched + 1)
-                    .ok()
-                    .and_then(NonZeroU32::new)
+                && let Some(change) =
+                    Observation::record(self.changed, self.matched, self.base.len(), stamp)
             {
-                self.changed = Some(Observation {
-                    ordinal,
-                    epoch: stamp.epoch(),
-                    seq: stamp.seq(),
-                });
+                self.changed = Some(change);
                 self.matched += 1;
                 return;
             }

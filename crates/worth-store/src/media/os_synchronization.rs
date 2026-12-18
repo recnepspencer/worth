@@ -13,7 +13,8 @@ use std::io;
 use std::os::fd::AsFd;
 use std::os::unix::fs::FileExt;
 
-use cap_std::fs::{Dir, OpenOptions, OpenOptionsExt};
+use cap_std::fs::Dir;
+use rustix::fs::{openat, Mode, OFlags};
 
 use crate::{AchievedDurability, SyncStrength};
 
@@ -55,11 +56,8 @@ pub(super) fn flush_file<Fd: AsFd>(
 /// directory (falling back to `fsync` where it refuses), `fsync` elsewhere.
 pub(super) fn flush_directory(dir: &Dir) -> io::Result<()> {
     // Dir::open_dir uses O_PATH on Linux, which refuses fsync with EBADF.
-    let mut options = OpenOptions::new();
-    options
-        .read(true)
-        .custom_flags(rustix::fs::OFlags::DIRECTORY.bits().cast_signed());
-    let handle = dir.open_with(".", &options)?;
+    let flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC;
+    let handle = openat(dir, ".", flags, Mode::empty())?;
     directory(handle.as_fd())
 }
 

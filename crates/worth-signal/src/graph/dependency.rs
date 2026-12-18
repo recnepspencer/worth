@@ -92,11 +92,13 @@ impl<K> Dep<K> {
 }
 
 /// A stamp packed so that every real stamp is positive and order-preserving.
+#[inline]
 pub(super) fn pack(stamp: Stamp) -> u128 {
     ((u128::from(stamp.epoch().get()) << 64) | u128::from(stamp.seq().get())) + 1
 }
 
 /// The stamp [`pack`] packed.
+#[inline]
 pub(super) fn unpack(packed: u128) -> Stamp {
     let raw = packed - 1;
     // Each field is masked to its width first, so neither fallback is taken.

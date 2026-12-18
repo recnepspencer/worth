@@ -82,13 +82,31 @@ pub(super) struct Levels {
 }
 
 impl Levels {
-    pub(super) fn push(&mut self, height: u32, node: usize) {
-        self.heap.push(Reverse((height.max(self.lowest), node)));
-    }
-
-    /// Moves every node of the lowest level into `ready`, sorted and each
-    /// node once; `false` once none is left.
-    pub(super) fn pop(&mut self, ready: &mut Vec<usize>) -> bool {
+    /// Feed new entries and return the lowest level in node order, once
+    /// per node. A whole wave at one height needs no priority queue.
+    pub(super) fn pop(
+        &mut self,
+        ready: &mut Vec<usize>,
+        incoming: &[usize],
+        height: impl Fn(usize) -> u32,
+    ) -> bool {
+        ready.clear();
+        let level_of = |node| height(node).max(self.lowest);
+        if self.heap.is_empty()
+            && let Some((&first, rest)) = incoming.split_first()
+        {
+            let level = level_of(first);
+            if rest.iter().all(|&node| level_of(node) == level) {
+                self.lowest = level;
+                ready.extend_from_slice(incoming);
+                ready.sort_unstable();
+                ready.dedup();
+                return true;
+            }
+        }
+        for &node in incoming {
+            self.heap.push(Reverse((level_of(node), node)));
+        }
         let Some(&Reverse((level, _))) = self.heap.peek() else {
             self.lowest = 0;
             return false;
@@ -100,7 +118,7 @@ impl Levels {
             self.heap.pop();
             ready.push(node);
         }
-        ready.sort_unstable();
+        // Reverse((height, node)) already pops each level in node order.
         ready.dedup();
         true
     }
