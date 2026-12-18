@@ -257,11 +257,17 @@ impl Lowered {
             .any(|home| home.key.is_none() && home.scope == RowScope::Home && home.table == table)
     }
 
+    pub(crate) fn declared_relation_name(&self, kind: u32) -> Option<&'static str> {
+        self.relations
+            .iter()
+            .find(|(_, k)| **k == kind)
+            .map(|(name, _)| *name)
+    }
+
     /// The declared relation of kind `kind`, or for an owner edge the
     /// owned entity.
     pub(crate) fn relation_name(&self, kind: u32) -> Option<&'static str> {
-        let declared = self.relations.iter().find(|(_, k)| **k == kind);
-        declared.map(|(name, _)| *name).or_else(|| {
+        self.declared_relation_name(kind).or_else(|| {
             (self.layouts.values())
                 .find(|layout| layout.owner.is_some_and(|owner| owner.relation == kind))
                 .map(|layout| layout.name)

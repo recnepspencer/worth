@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use worth_home::ReleaseFence;
 use worth_id::{BranchId, CommitId, EntityId};
 use worth_query_decl::FieldId;
-use worth_relational::{FieldMerge, ReadView, Reader, RowDiff};
+use worth_relational::{EdgeDiff, FieldMerge, ReadView, Reader, RowDiff};
 use worth_store::BlobStore;
 
 use crate::home::{Core, DisclosureFingerprint, Fenced};
@@ -304,6 +304,18 @@ impl Pinned {
 
 impl Pinned {
     pub(crate) fn snapshot_diff(&self, earlier: &Self) -> Result<Vec<RowDiff>, Error> {
+        self.compare(earlier, |to, from| to.diff_from(from))
+    }
+
+    pub(crate) fn snapshot_edge_diff(&self, earlier: &Self) -> Result<Vec<EdgeDiff>, Error> {
+        self.compare(earlier, |to, from| to.edge_diff_from(from))
+    }
+
+    fn compare<T>(
+        &self,
+        earlier: &Self,
+        diff: impl Fn(&ReadView, &ReadView) -> Result<T, worth_relational::Error>,
+    ) -> Result<T, Error> {
         if !Arc::ptr_eq(&self.core, &earlier.core) {
             return Err(Error::ForeignView);
         }
@@ -311,7 +323,7 @@ impl Pinned {
             let (from, to) = (earlier.view()?, self.view()?);
             let fence = ReleaseFence::Views(&[&from, &to]);
             self.core
-                .release_after(fence, None, || Ok(to.diff_from(&from)?))
+                .release_after(fence, None, || Ok(diff(&to, &from)?))
         })
     }
 

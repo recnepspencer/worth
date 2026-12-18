@@ -60,6 +60,7 @@ pub use posture::{next_boundary, posture_lanes, posture_of, relation_bound, upco
 type ViewFacts<'a> = Facts<'a, RowCursor<'a>, RowCursor<'a>>;
 pub use reader::Reader;
 pub use reveal::{RevealAuthorization, RevealRequest};
+pub use walks::{EdgeChangeKind, EdgeDiff};
 
 /// A consistent, audience-scoped read of one commit of one branch.
 pub struct ReadView {

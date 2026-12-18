@@ -227,13 +227,6 @@ impl ReadView {
         from: &ReadView,
         include: impl Fn(&RowKey) -> bool,
     ) -> Result<BTreeSet<(EntityId, SchemaAspectId)>, Error> {
-        let (ours, theirs) = (self.audience, from.audience);
-        if self.root.home != from.root.home
-            || ours.principal() != theirs.principal()
-            || ours.purpose() != theirs.purpose()
-        {
-            return Err(Error::ForeignView);
-        }
         let (old, new) = (from.rows(), self.rows());
         // A change of filter can expose or hide an unchanged bundle. The
         // structural diff alone is complete only under equivalent filters.
@@ -256,7 +249,16 @@ impl ReadView {
         changed_aspects((old, new), rows.into_iter().map(|row| row.key), include)
     }
 
-    fn same_filter(&self, from: &Self) -> Result<bool, Error> {
+    /// Refuse unrelated audiences before comparing either rows or edges.
+    /// Equal filters disclose unchanged data alike at equal placements.
+    pub(super) fn same_filter(&self, from: &Self) -> Result<bool, Error> {
+        let (ours, theirs) = (self.audience, from.audience);
+        if self.root.home != from.root.home
+            || ours.principal() != theirs.principal()
+            || ours.purpose() != theirs.purpose()
+        {
+            return Err(Error::ForeignView);
+        }
         if self.branch == from.branch
             && self.relation_epoch() == from.relation_epoch()
             && self.posture()? == from.posture()?

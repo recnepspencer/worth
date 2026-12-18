@@ -2083,6 +2083,12 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   `Error::ForeignView`. For `ChangeKind::Updated { fields }`, check
   `fields.contains(&Task::COST.id())`. Fields are distinct and ordered by
   declaration. A rewire alone has an empty payload field list.
+  Use `let edges = pin.edge_diff_from(&earlier)?` alongside the row diff
+  to catch relation edits even when neither endpoint row changed. Each
+  `EdgeChange` names the declared relation, `from`, `to` and an
+  `EdgeChangeKind` of `Added` or `Removed`. Both pins apply current rights
+  on their respective branches. A visible rewire removes the old pair
+  and adds the new one. A payload edit alone leaves adjacency unchanged.
 - **Field revisions.** `pin.why_changed(task, Task::COST, 10)?` returns up
   to ten disclosed revisions, newest first. Each includes the commit,
   kind, typed `after` value (`None` for a clear), timestamp, summary, replay

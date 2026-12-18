@@ -6,6 +6,7 @@ mod program;
 
 mod batch;
 mod disclosure;
+mod edge_diff;
 mod shapes;
 
 #[test]

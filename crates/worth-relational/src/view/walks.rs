@@ -13,10 +13,27 @@ use worth_id::{EntityId, SchemaAspectId};
 
 use super::lookup::DisclosedLookup;
 use super::{DisclosedFields, ReadView};
-use crate::rows::{named, out_key, Edge, RowKey};
+use crate::rows::{directory_key, named, out_key, Edge, RowKey, Scope, SystemCluster};
 use crate::schema::WalkDirection;
 use crate::walks::{adjacent, breadth_first, Adjacency, Route, WalkLimit, Walked};
 use crate::Error;
+
+/// How membership in the disclosed graph changed.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum EdgeChangeKind {
+    Added,
+    Removed,
+}
+
+/// One directed relation whose disclosed presence changed between views.
+// v2-guard: plain-data
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct EdgeDiff {
+    pub kind: u32,
+    pub from: EntityId,
+    pub to: EntityId,
+    pub change: EdgeChangeKind,
+}
 
 struct Disclosed<'a, 'd> {
     view: &'a ReadView,
@@ -80,6 +97,69 @@ impl Adjacency for Disclosed<'_, '_> {
 }
 
 impl ReadView {
+    /// Changes to [disclosed adjacency](Self::related), in ascending
+    /// (relation kind, source, target) order. As for [row diffs](Self::diff_from),
+    /// the views must share a home, principal and purpose. Each side checks
+    /// both endpoints and any identified edge row under its own authority.
+    /// Rewiring a visible edge removes the old pair and adds the new one.
+    pub fn edge_diff_from(&self, from: &ReadView) -> Result<Vec<EdgeDiff>, Error> {
+        let mut changes = Vec::new();
+        for edge in self.edge_candidates(from)? {
+            // References to home records share the index but are not relations.
+            if edge.references_record() {
+                continue;
+            }
+            let Edge {
+                kind,
+                from: source,
+                to,
+            } = edge;
+            let before = from.related(kind, source, to)?;
+            let after = self.related(kind, source, to)?;
+            let change = match (before, after) {
+                (false, true) => EdgeChangeKind::Added,
+                (true, false) => EdgeChangeKind::Removed,
+                _ => continue,
+            };
+            changes.push(EdgeDiff {
+                kind,
+                from: source,
+                to,
+                change,
+            });
+        }
+        Ok(changes)
+    }
+
+    fn edge_candidates(&self, from: &Self) -> Result<BTreeSet<Edge>, Error> {
+        let (old, new) = (from.rows(), self.rows());
+        if self.same_filter(from)? {
+            let (rows, entered) = old.diff(new)?;
+            self.note_entered(entered);
+            // Births and deletions already change the incident half-edges.
+            // A move can hide an unchanged endpoint or identified edge row.
+            let moved = rows.iter().any(|row| {
+                row.key == directory_key(row.key.entity())
+                    && matches!((&row.before, &row.after),
+                        (Some(a), Some(b)) if a.cell() != b.cell())
+            });
+            if !moved {
+                return Ok(rows
+                    .iter()
+                    .filter_map(|row| Edge::from_out_row(&row.key))
+                    .collect());
+            }
+        }
+        // A different filter can change even untouched edges. Each directed
+        // pair needs only its forward half, from either side of the diff.
+        let range = RowKey::cluster_range(Scope::Branch, SystemCluster::RelationOut.id());
+        let mut edges = BTreeSet::new();
+        for rows in [old, new] {
+            rows.scan(&range, |key, _| edges.extend(Edge::from_out_row(key)))?;
+        }
+        Ok(edges)
+    }
+
     /// Changes to the stored edges of memoized relations, disclosed under
     /// the same authority at both commits. The memo also tracks both
     /// endpoint tables and partitions by epoch for changes of visibility.
