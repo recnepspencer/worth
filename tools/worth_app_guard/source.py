@@ -17,6 +17,7 @@ CFG_TEST = re.compile(r"#\s*\[\s*cfg\s*\(\s*test\s*\)\s*\]")
 INNER_CFG_TEST = re.compile(r"#\s*!\s*\[\s*cfg\s*\(\s*test\s*\)\s*\]")
 ATTRIBUTE = re.compile(r"\s*#\s*!?\s*\[")
 TEST_MODULE = re.compile(r"\bmod\s+(\w+)\s*;")
+INLINE_MODULE = re.compile(r"\bmod\s+(\w+)\s*$")
 NOT_NEWLINE = re.compile(r"[^\n]")
 
 
@@ -86,10 +87,21 @@ def blank(code: str, spans: list[tuple[int, int]]) -> str:
     return "".join(out)
 
 
-def strip_tests(code: str) -> tuple[str, list[str]]:
+def inline_path(code: str, offset: int) -> list[str]:
+    """The inline modules (`mod a { mod b { .. } }`) holding `offset`, outermost first."""
+    names = []
+    while block := enclosing_block(code, offset):
+        if named := INLINE_MODULE.search(code, 0, block[0]):
+            names.append(named.group(1))
+        offset = block[0]
+    return names[::-1]
+
+
+def strip_tests(code: str) -> tuple[str, list[tuple[str, ...]]]:
     """Blank every `#[cfg(test)]` item of sanitized `code`, and every block
     an inner `#![cfg(test)]` opens (the whole file at depth 0). Name the
-    modules declared out of line under `#[cfg(test)] mod name;`."""
+    modules declared out of line under `#[cfg(test)] mod name;`, each as its
+    path of inline modules ending in its name."""
     spans, modules = [], []
     for m in INNER_CFG_TEST.finditer(code):
         block = enclosing_block(code, m.start())
@@ -101,7 +113,7 @@ def strip_tests(code: str) -> tuple[str, list[str]]:
             item = matching(code, a.end() - 1, "[", "]") + 1
         end = item_end(code, item)
         if declared := TEST_MODULE.match(code[item:end].strip()):
-            modules.append(declared.group(1))
+            modules.append((*inline_path(code, m.start()), declared.group(1)))
         spans.append((m.start(), end))
         k = end
     return blank(code, spans), modules
@@ -113,7 +125,7 @@ class Source:
     raw: str
     sanitized: str = field(init=False)
     code: str = field(init=False)
-    test_modules: list[str] = field(init=False)
+    test_modules: list[tuple[str, ...]] = field(init=False)
 
     def __post_init__(self) -> None:
         self.sanitized = sanitize(self.raw)

@@ -55,13 +55,15 @@ def walk(root: pathlib.Path) -> list[pathlib.Path]:
 
 def test_module_files(sources: list[Source]) -> set[str]:
     """Files `#[cfg(test)] mod name;` declarations load: `name.rs` or
-    `name/mod.rs` beside a crate root or `mod.rs`, else under the file's stem."""
+    `name/mod.rs` beside a crate root or `mod.rs`, else under the file's stem,
+    below the inline modules holding the declaration (`mod a { mod name; }`
+    loads `a/name.rs`)."""
     out = set()
     for s in sources:
         path = pathlib.PurePosixPath(s.path)
         base = path.parent if path.name in ("lib.rs", "main.rs", "mod.rs") else path.with_suffix("")
-        out |= {str(base / f"{m}.rs") for m in s.test_modules}
-        out |= {str(base / m / "mod.rs") for m in s.test_modules}
+        for *inline, name in s.test_modules:
+            out |= {str(base.joinpath(*inline, f"{name}.rs")), str(base.joinpath(*inline, name, "mod.rs"))}
     return out
 
 

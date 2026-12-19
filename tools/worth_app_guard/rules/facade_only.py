@@ -37,9 +37,14 @@ def check(app: App):
             alias = "" if dep.key == dep.package else f" (as `{dep.key}`)"
             yield Finding(path, dep.line, f"[{dep.table}] depends on {dep.package}{alias}; "
                                           f"depend only on {FACADES} or the app's own path crates")
-    modules = {m.group(1) for s in app.sources for m in LOCAL_MODULE.finditer(s.code)}
+    modules: dict[str | None, set[str]] = {}  # a package's own module names, by its manifest
     for s in app.sources:
         package = app.package_of(s)
+        modules.setdefault(package and package.rel, set()).update(
+            m.group(1) for m in LOCAL_MODULE.finditer(s.code))
+    for s in app.sources:
+        package = app.package_of(s)
+        own = modules[package and package.rel]
         deps = app.dependencies[package.rel] if package else []
         allowed = {crate(p) for p in USERLAND_FACADE}
         allowed |= {crate(d.key) for d in deps if not refused(d)}
@@ -49,7 +54,7 @@ def check(app: App):
         for pattern in (USE_ROOT, PATH_ROOT):
             for m in pattern.finditer(s.code):
                 root = m.group(1)
-                if m.start(1) in seen or root in modules or (root in allowed and root not in banned):
+                if m.start(1) in seen or root in own or (root in allowed and root not in banned):
                     continue
                 if root in banned or root.startswith("worth_"):
                     seen.add(m.start(1))

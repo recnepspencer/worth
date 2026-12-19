@@ -3,7 +3,8 @@
 A root name (`ScopeKey`, `Arc`) holds everywhere. A `use .. X as Y` rename
 (of a name in scope there, or bound at another file's top level), or a
 `type Y = ..` alias whose right side qualifies, binds `Y` where the
-binding is written: inside the innermost `{}` block holding it, or, at a
+binding is written (a rename where its `use` statement stands, never inside
+a grouped `{..}` import tree): inside the innermost `{}` block holding it, or, at a
 file's top level, through that file and through each `use` naming `Y` in
 another file (the block holding that `use`). Bindings are found to a fixed
 point, so renames of aliases of renames resolve.
@@ -84,14 +85,14 @@ def resolve(sources: list[Source], roots: frozenset[str], qualifies: Qualifies =
         impls = impl_ranges(s.code, r"\w+")  # associated types such as `Target` are not aliases
         aliases += [(s, m) for m in TYPE_ALIAS.finditer(s.code)
                     if not any(a <= m.start() <= b for a, b in impls)]
-    renames = [(s, m) for s in sources for use in USE.finditer(s.code)
+    renames = [(s, m, use.start()) for s in sources for use in USE.finditer(s.code)
                for m in RENAME.finditer(s.code, use.start(), use.end())]
     changed = True
     while changed:
         changed = False
-        for s, m in renames:
+        for s, m, statement in renames:  # scoped by the `use`, not by `{..}` inside its tree
             if m.group(1) in names.exported or names.visible(s, m.group(1), m.start()):
-                changed |= names.bind(sources, s, m.group(2), m.start(2))
+                changed |= names.bind(sources, s, m.group(2), statement)
         for s, m in aliases:
             if qualifies(names, s, m.start(2), m.end(2)):
                 changed |= names.bind(sources, s, m.group(1), m.start(1))

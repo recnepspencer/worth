@@ -37,4 +37,8 @@ CASES = [
         "fn a(s: &S) -> R {\n    let job = s.compute_job(\"a\", budget())?;\n    job.run(|c| c.charge(1, 0))?;\n"
         "    let job = Other::new();\n    job.run(|| 41)\n}\n"
         "fn b(job: &Other) -> u32 { job.run(|| 42) }\n")}),
+    Case("an inner-block rebinding shadows the job only inside that block", {"src/lib.rs": (
+        "fn a(s: &S) -> R {\n    let job = s.compute_job(\"a\", budget())?;\n"
+        "    {\n        let job = Other::new();\n        job.run(|| 1);\n    }\n"
+        "    job.run(|c| Ok(2))\n}\n")}, errors=1),
 ]

@@ -39,4 +39,9 @@ CASES = [
         "src/scopes.rs": "use worth_query_host::ScopeKey as Key;\npub const A: Key = Key::new(1);\n",
         "src/lib.rs": "mod scopes;\nstruct Key;\nimpl Key { fn new() -> Self { Key } }\nfn f() { let _ = Key::new(); }\n",
     }, manifest={"scopes_module": "src/scopes.rs"}),
+    Case("a nested cfg(test) module file never hides a top-level namesake", {
+        "src/lib.rs": "mod a {\n    #[cfg(test)]\n    mod fixtures;\n}\nmod fixtures;\n",
+        "src/fixtures.rs": "pub const LIVE: ScopeKey = ScopeKey::new(1);\npub const MORE: ScopeKey = ScopeKey::new(2);\n",
+        "src/a/fixtures.rs": "const T: ScopeKey = ScopeKey::new(3);\n",
+    }, errors=2),
 ]

@@ -72,4 +72,12 @@ CASES = [
             name="app", deps='worth-build-model = { path = "../worth-build-model" }'),
         "crates/app/src/lib.rs": "use worth_build_model::Model;\n",
     }),
+    Case("one package's local module does not exempt another package's import", {
+        "Cargo.toml": '[workspace]\nmembers = ["crates/*"]\n',
+        "crates/a/Cargo.toml": MEMBER.format(name="a", deps=""),
+        "crates/a/src/lib.rs": "mod ids { pub struct Local; }\nuse ids::Local;\n",
+        "crates/b/Cargo.toml": MEMBER.format(
+            name="b", deps='ids = { git = "https://example.invalid/worth", package = "worth-id" }'),
+        "crates/b/src/lib.rs": "use ids::ScopeKey;\n",
+    }, errors=2),
 ]

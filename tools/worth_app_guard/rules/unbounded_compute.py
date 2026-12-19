@@ -45,7 +45,7 @@ def statement_end(code: str, k: int) -> int:
 def runs(code: str, call: re.Match[str]):
     """Offsets of the `(` of every `.run(` the job `call` makes: chained
     onto it, or on the `let` binding it initializes, within the block that
-    binding lives in and before the name is bound again."""
+    binding lives in and outside any later rebinding's block."""
     end = statement_end(code, call.start())
     head = code[statement_start(code, call.start()):call.start()]
     chained = re.compile(RUN).search(code, matching(code, call.end() - 1, "(", ")"), end)
@@ -55,10 +55,12 @@ def runs(code: str, call: re.Match[str]):
         name = re.escape(bound.group(1))
         block = enclosing_block(code, call.start())
         last = block[1] if block else len(code)
-        if rebound := re.compile(rf"\blet\s+(?:mut\s+)?{name}\b").search(code, end, last):
-            last = rebound.start()
+        rebinds = [(r.start(), enclosing_block(code, r.start()))
+                   for r in re.compile(rf"\blet\s+(?:mut\s+)?{name}\b").finditer(code, end, last)]
         for m in re.compile(rf"\b{name}{RUN}").finditer(code, end, last):
-            yield m.end() - 1
+            if not any(r < m.start() and (inner is None or inner[0] < m.start() < inner[1])
+                       for r, inner in rebinds):  # a rebinding shadows to the end of its own block
+                yield m.end() - 1
 
 
 def metered(body: str, fns: dict[str, str]) -> bool:
