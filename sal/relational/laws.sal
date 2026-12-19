@@ -1,0 +1,68 @@
+law stableStamp(count: UInt64, stamp: UInt128)
+  ensures holds(Dependency(seenCount: count, seenNewest: stamp, nowCount: count, nowNewest: stamp))
+end
+
+law distinctStamps(a: UInt128, b: UInt128)
+  requires a != b
+  ensures not holds(Dependency(seenCount: 1, seenNewest: a, nowCount: 1, nowNewest: b))
+end
+
+law reverseOwnership(a: Bool, b: Bool)
+  ensures edgeAllows(Owned, a, b) == edgeAllows(Cascade, b, a)
+  ensures edgeAllows(Block, a, b) == edgeAllows(Cascade, a, b)
+end
+
+law detachAlwaysAllows(a: Bool, b: Bool)
+  ensures edgeAllows(Detach, a, b)
+end
+
+law endpointsSymmetric(a: Int, b: Int, n: Int)
+  ensures validEndpoints(a, b, n) == validEndpoints(b, a, n)
+end
+
+law noSelfOrder(v: Int)
+  ensures not precedes(v, v)
+end
+
+law orderTransitive(a: Int, b: Int, c: Int)
+  requires precedes(a, b) and precedes(b, c)
+  ensures precedes(a, c)
+end
+
+law receiptWins(issued: Int, mark: Option<Int>)
+  ensures admitKey(true, issued, mark) == Answer
+end
+
+law permanentKey(mark: Option<Int>)
+  ensures admitKey(false, 9223372036854775807, mark) == Run
+end
+
+law watermarkMonotone(mark: Int, before: Int)
+  ensures raised(Some(mark), before) >= mark
+  ensures not retires(before, raised(Some(mark), before)) or before < mark
+end
+
+law noAmbiguousResend(state: Standing)
+  ensures reconcile(state, StillUncertain) != Resend
+  ensures reconcile(state, StillUncertain) != Complete
+end
+
+law settledStaysSettled(state: Standing, report: ReconcileOutcome)
+  requires state == Completed or state == Failed or state == Cancelled
+  ensures reconcile(state, report) == Already or reconcile(state, report) == Conflicting
+end
+
+law capFixed(cap: UInt64)
+  requires cap > 0
+  ensures doubled(cap, cap) == cap
+end
+
+law openGrant(at: Int)
+  ensures window(at, None, None).started
+  ensures not window(at, None, None).lapsed
+end
+
+law halfOpen(at: Int)
+  ensures window(at, Some(at), Some(at)).started
+  ensures window(at, Some(at), Some(at)).lapsed
+end

@@ -1,0 +1,195 @@
+-- CSR shape is checked once at each public boundary. Unlike Worth,
+-- the only size limits are the slice representation and address space.
+function rowsOk(n: Int, offsets: Slice<Int>, targets: Slice<Int>) returns Bool
+  if n < 0 or sliceLength(offsets) - 1 != n
+    return false
+  end
+  if sliceGet(offsets, 0) != 0 or sliceGet(offsets, n) != sliceLength(targets)
+    return false
+  end
+  for v in 0..n
+    if sliceGet(offsets, v) > sliceGet(offsets, v + 1)
+      return false
+    end
+  end
+  return targetsOk(targets, n)
+end
+
+function targetsOk(targets: Slice<Int>, n: Int) returns Bool
+  var i = 0
+  while i < sliceLength(targets)
+    invariant 0 <= i and i <= sliceLength(targets)
+    decreases sliceLength(targets) - i
+    let dst = sliceGet(targets, i)
+    if dst < 0 or dst >= n
+      return false
+    end
+    i = i + 1
+  end
+  return true
+end
+
+function fillRanks(edit degrees: Slice<Int>, value: Int) returns Int
+  for v in 0..sliceLength(degrees)
+    invariant v <= sliceLength(degrees)
+    sliceSet(edit degrees, v, value)
+  end
+  return sliceLength(degrees)
+end
+
+function clearPopped(edit popped: Slice<Bool>) returns Int
+  for i in 0..sliceLength(popped)
+    invariant i <= sliceLength(popped)
+    sliceSet(edit popped, i, false)
+  end
+  return sliceLength(popped)
+end
+
+function addIncoming(edit degrees: Slice<Int>, dst: Int) returns Int
+  requires 0 <= dst and dst < sliceLength(degrees)
+  requires sliceGet(degrees, dst) < 9223372036854775807
+  let count = sliceGet(degrees, dst) + 1
+  sliceSet(edit degrees, dst, count)
+  return count
+end
+
+function inDegrees(targets: Slice<Int>, edit degrees: Slice<Int>) returns Int
+  ensures result == sliceLength(degrees)
+  let nodes = fillRanks(edit degrees, 0)
+  for e in 0..sliceLength(targets)
+    invariant e <= sliceLength(targets)
+    let dst = sliceGet(targets, e)
+    let count = addIncoming(edit degrees, dst)
+  end
+  return sliceLength(degrees)
+end
+
+function sources(degrees: Slice<Int>, edit queue: Slice<Int>) returns Int
+  requires sliceLength(degrees) == sliceLength(queue)
+  ensures result >= 0 and result <= sliceLength(queue)
+  var tail = 0
+  for v in 0..sliceLength(degrees)
+    invariant 0 <= tail and tail <= v
+    invariant sliceLength(queue) == sliceLength(degrees)
+    if sliceGet(degrees, v) == 0
+      sliceSet(edit queue, tail, v)
+      tail = tail + 1
+    end
+  end
+  return tail
+end
+
+function releaseIncoming(edit degrees: Slice<Int>, dst: Int) returns Bool
+  requires 0 <= dst and dst < sliceLength(degrees)
+  let pending = sliceGet(degrees, dst)
+  if pending > 0
+    sliceSet(edit degrees, dst, pending - 1)
+  end
+  return pending == 1
+end
+
+-- Each positive degree crosses zero at most once. Only that transition
+-- enqueues the target, including when the row contains parallel edges.
+function releaseRow(targets: Slice<Int>, start: Int, stop: Int, tail: Int, edit degrees: Slice<Int>, edit queue: Slice<Int>) returns Int
+  requires start >= 0 and start <= stop and stop <= sliceLength(targets)
+  requires tail >= 0 and tail <= sliceLength(queue)
+  requires sliceLength(queue) == sliceLength(degrees)
+  ensures result >= tail and result <= sliceLength(queue)
+  ensures result - tail <= stop - start
+  var next = tail
+  for e in start..stop
+    invariant tail <= next and next <= sliceLength(queue)
+    invariant next - tail <= e - start
+    let dst = sliceGet(targets, e)
+    if releaseIncoming(edit degrees, dst)
+      sliceSet(edit queue, next, dst)
+      next = next + 1
+    end
+  end
+  return next
+end
+
+-- Some(fuel) publishes the whole queue; on None all scratch is unspecified.
+function kahn(offsets: Slice<Int>, targets: Slice<Int>, n: Int, edit degrees: Slice<Int>, edit queue: Slice<Int>, edit popped: Slice<Bool>) returns Option<UInt64>
+  requires rowsOk(n, offsets, targets)
+  requires sliceLength(degrees) == n and sliceLength(queue) == n and sliceLength(popped) == n
+  ensures isNone(result) or unwrapOr(result, 0) == (n as UInt64) + (sliceLength(targets) as UInt64)
+  let nodes = inDegrees(targets, edit degrees)
+  var tail = sources(degrees, edit queue)
+  let cleared = clearPopped(edit popped)
+  var head = 0
+  var fuel: UInt64 = 0
+  while head < tail and head < n
+    let v = sliceGet(queue, head)
+    if sliceGet(popped, v)
+      return None
+    end
+    let start = sliceGet(offsets, v)
+    let stop = sliceGet(offsets, v + 1)
+    tail = releaseRow(targets, start, stop, tail, edit degrees, edit queue)
+    sliceSet(edit popped, v, true)
+    fuel = fuel + 1 + ((stop - start) as UInt64)
+    head = head + 1
+  end
+  if head == n and tail == n
+    return Some(fuel)
+  end
+  return None
+end
+
+function permutation(order: Slice<Int>, position: Slice<Int>) returns Bool
+  let n = sliceLength(position)
+  if sliceLength(order) != n
+    return false
+  end
+  for i in 0..n
+    let v = sliceGet(order, i)
+    if v < 0 or v >= n or sliceGet(position, v) != i
+      return false
+    end
+  end
+  return true
+end
+
+function invert(order: Slice<Int>, edit position: Slice<Int>) returns Bool
+  ensures not result or permutation(order, position)
+  let n = sliceLength(position)
+  if sliceLength(order) != n
+    return false
+  end
+  let cleared = fillRanks(edit position, n)
+  for i in 0..n
+    let v = sliceGet(order, i)
+    if v < 0 or v >= n or sliceGet(position, v) != n
+      return false
+    end
+    sliceSet(edit position, v, i)
+  end
+  return true
+end
+
+function precedes(src: Int, dst: Int) returns Bool
+  ensures result == (src < dst)
+  return src < dst
+end
+
+function respects(offsets: Slice<Int>, targets: Slice<Int>, position: Slice<Int>) returns Bool
+  for v in 0..sliceLength(position)
+    for e in sliceGet(offsets, v)..sliceGet(offsets, v + 1)
+      if not precedes(sliceGet(position, v), sliceGet(position, sliceGet(targets, e)))
+        return false
+      end
+    end
+  end
+  return true
+end
+
+function checkOrder(offsets: Slice<Int>, targets: Slice<Int>, n: Int, order: Slice<Int>, edit position: Slice<Int>) returns Bool
+  requires rowsOk(n, offsets, targets)
+  requires sliceLength(position) == n
+  ensures not result or (permutation(order, position) and respects(offsets, targets, position))
+  if not invert(order, edit position)
+    return false
+  end
+  return respects(offsets, targets, position)
+end
