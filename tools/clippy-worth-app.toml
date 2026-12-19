@@ -4,12 +4,11 @@
 # `use .. as` rename, which the Python guard cannot follow. Install and keep
 # in step as tools/worth_app_guard/README.md describes; its clippy-policy
 # rule refuses a workspace that drops a path or does not deny the lint.
+# Platform doors the facades no longer export (`ExecutionBudget::new`,
+# `Work::new`, `CancellationToken::never`, `Reading::of`) are refused by
+# rustc itself and need no entry here.
 disallowed-methods = [
   { path = "worth_id::ScopeKey::new", reason = "mint scopes only in the app's declared scopes module" },
-  { path = "worth_exec::ExecutionBudget::new", reason = "take the budget the request was admitted with" },
-  { path = "worth_exec::Work::new", reason = "run under the Work the host hands a job or request" },
-  { path = "worth_exec::CancellationToken::never", reason = "pass the caller's cancellation token" },
-  { path = "worth_query_host::Reading::of", reason = "name the rows read with Reading::for_rows" },
-  { path = "std::thread::spawn", reason = "schedule work on the host's ExecPool or a ManagedComputeJob" },
-  { path = "std::thread::Builder::spawn", reason = "schedule work on the host's ExecPool or a ManagedComputeJob" },
+  { path = "std::thread::spawn", reason = "run parallel work under a ManagedComputeJob" },
+  { path = "std::thread::Builder::spawn", reason = "run parallel work under a ManagedComputeJob" },
 ]
