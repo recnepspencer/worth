@@ -900,12 +900,20 @@ draft.edit_ordered(
 )?;
 ```
 
+For independent compute outside a request, keep one
+`worth_query_host::ExecPool::new(worker_count)` with a
+`std::num::NonZeroUsize` worker count.
+`pool.par_map(len, |i| ...)` returns results in index order and
+`pool.par_for_each(len, |i| ...)` visits indices without collecting results.
+Both borrow inputs and run nested calls on the same pool inline.
+
 The home worker policy bounds the batch. Use `view.work()` for nested
 calculations. Pure kernel libraries can take `&worth_exec::Work` directly.
 The host re-exports this type as `Work`. Pass the callback's child to
 `map_ordered` so nested maps stay on their current worker and share the
 request's budget, cancellation token and worker lease. The outer map
-uses scoped helpers. Ordinary actions have no caller budget or cancellation token.
+reuses scoped helpers for the lifetime of the request. Ordinary actions have
+no caller budget or cancellation token.
 Evaluations must be deterministic and may repeat. Read through the supplied
 view under the action's opening authority. Keep both callbacks free of
 external effects. Only the serial stage can write. It supports `set`,

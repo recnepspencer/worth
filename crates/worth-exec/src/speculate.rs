@@ -4,10 +4,10 @@
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
-use std::thread;
 
 use crate::allowance::Allowance;
 use crate::budget::ExecutionRequestPolicy;
+use crate::lease::Helpers;
 use crate::ledger::WorkLedger;
 use crate::work::{Attempt, Spawner, Work};
 
@@ -17,7 +17,7 @@ use crate::work::{Attempt, Spawner, Work};
 pub(crate) fn speculate<T, R, E, F>(
     items: &[T],
     map: &F,
-    helpers: usize,
+    helpers: &Helpers<'_>,
     allowance: Allowance,
     spawner: &Spawner,
     policy: ExecutionRequestPolicy,
@@ -52,14 +52,15 @@ where
             ran.push((index, attempt));
         }
     };
-    let runs = thread::scope(|scope| {
-        let handles: Vec<_> = (0..helpers).map(|_| scope.spawn(run)).collect();
-        let mut runs = run();
-        runs.extend(handles.into_iter().flat_map(joined));
-        runs
+    let mut others: Vec<_> = (0..helpers.count()).map(|_| Vec::new()).collect();
+    let caller = helpers.scope(|scope| {
+        for slot in &mut others {
+            scope.execute(|| *slot = run());
+        }
+        run()
     });
     let mut speculated: Vec<Option<Attempt<R, E>>> = (0..items.len()).map(|_| None).collect();
-    for (index, attempt) in runs {
+    for (index, attempt) in caller.into_iter().chain(others.into_iter().flatten()) {
         // Every run claimed `index` through `items.get`, so the slot exists.
         if let Some(slot) = speculated.get_mut(index) {
             *slot = Some(attempt);
@@ -109,11 +110,4 @@ fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
-}
-
-/// Joins a scoped thread, resuming its panic on this thread.
-pub(crate) fn joined<T>(handle: thread::ScopedJoinHandle<'_, T>) -> T {
-    handle
-        .join()
-        .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
 }

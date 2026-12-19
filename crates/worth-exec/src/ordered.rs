@@ -186,19 +186,11 @@ impl Work {
             return Vec::new();
         }
         let workers = self.policy().max_workers().get().min(items.len());
-        let helpers = self.lease().take(workers.saturating_sub(1));
-        if helpers.count() == 0 {
+        let Some(helpers) = self.lease().take(workers.saturating_sub(1)) else {
             return Vec::new();
-        }
+        };
         let (allowance, spawner) = (self.remaining(), self.spawner().ordered_child());
-        speculate(
-            items,
-            map,
-            helpers.count(),
-            allowance,
-            &spawner,
-            self.policy(),
-        )
+        speculate(items, map, &helpers, allowance, &spawner, self.policy())
     }
 
     /// Combines the items pairwise, level by level, in a tree whose shape

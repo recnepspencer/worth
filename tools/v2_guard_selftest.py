@@ -41,8 +41,8 @@ cases = edge_cases + [
  ("binary-only transport", "crates/worth-net/Cargo.toml", "worth-http.workspace = true",
   'worth-http = { workspace = true, features = ["http"] }', 'serde_json is banned in the binary transport'),
  ("dag", 'crates/worth-ptree/Cargo.toml', '[dependencies]\n', '[dependencies]\nworth-value.workspace = true\n', 'not an allowed dependency'),
- ("exec value", 'crates/worth-exec/Cargo.toml', '[dev-dependencies]\n', '[dependencies]\nworth-value.workspace = true\n\n[dev-dependencies]\n', 'not an allowed dependency'),
- ("serde cargo", 'crates/worth-exec/Cargo.toml', '[dev-dependencies]', '[dependencies]\nserde = "1"\n[dev-dependencies]', 'serde (serde) is banned'),
+ ("exec value", 'crates/worth-exec/Cargo.toml', '[dependencies]\n', '[dependencies]\nworth-value.workspace = true\n', 'not an allowed dependency'),
+ ("serde cargo", 'crates/worth-exec/Cargo.toml', '[dependencies]', '[dependencies]\nserde = "1"', 'serde (serde) is banned'),
  ("serde derive", 'crates/worth-exec/src/error.rs', '#[derive(', '#[derive(Deserialize, ', 'serde is banned'),
  ("serde_json", 'crates/worth-id/src/stamp.rs', '\nuse ', '\nuse serde_json::Value;\nuse ', 'serde_json'),
  ("file lines", 'crates/worth-exec/src/budget.rs', '\nuse ', '\n'*400 + 'use ', 'exceeds 400'),
@@ -272,15 +272,15 @@ def plants(rel, old, new):
 
 if ANCHORS_ONLY:  # every case's anchors, and those of the fixed plants after the case loop
     edits = [e for _, *case, _ in cases + controls for e in plants(*case)] + [
-        (rel, old, '\0') for rel, old in [('Cargo.toml', '\nindexing_slicing = '), ('crates/worth-exec/Cargo.toml', '[dev-dependencies]\n'),
+        (rel, old, '\0') for rel, old in [('Cargo.toml', '\nindexing_slicing = '), ('crates/worth-exec/Cargo.toml', '[dependencies]\n'),
                                          ('crates/worth-relational/src/rows/codec/grant.rs', '\nuse '), ('crates/worth-id/Cargo.toml', '[lints]')]]
     missing = []
     for e in edits:
         try: edited(*e)
         except (AssertionError, OSError) as err: missing.append(f'{e[0]}: {err.args[-1]!r}')
-    # Text a plant requires absent (worth-exec declares no dependency), and paths it creates.
-    missing += [f'{rel}: already holds {text!r}' for rel, text in [('crates/worth-exec/Cargo.toml', '[dependencies]'),
-                ('crates/worth-exec/Cargo.toml', 'worth-id')] if P(rel).is_file() and text in P(rel).read_text()]
+    # The blast-radius plant needs a new edge.
+    if 'worth-id' in P('crates/worth-exec/Cargo.toml').read_text():
+        missing.append('worth-exec already depends on worth-id')
     missing += [f'{path}: a planted path already exists' for _, rel, old, new, _ in cases + controls
                 if rel is None for path in [*old, *([new] if new else [])] if P(path).exists()]
     print('\n'.join(f'ANCHOR MISSING {m}' for m in missing) or f'{len(edits)} selftest anchors present')
@@ -377,8 +377,8 @@ def radius_rows(out):
     return rows
 before = radius_rows(run('--blast-radius'))
 exec_manifest = P('crates/worth-exec/Cargo.toml'); text = exec_manifest.read_text()
-assert '[dependencies]' not in text and 'worth-id' not in text, 'blast-radius plant must add a new edge'
-exec_manifest.write_text(text.replace('[dev-dependencies]\n', '[dependencies]\nworth-id.workspace = true\n\n[dev-dependencies]\n', 1))
+assert '[dependencies]' in text and 'worth-id' not in text, 'blast-radius plant must add a new edge'
+exec_manifest.write_text(text.replace('[dependencies]\n', '[dependencies]\nworth-id.workspace = true\n', 1))
 radius = run('--blast-radius')
 exec_manifest.write_text(text)
 after = radius_rows(radius)
@@ -389,7 +389,7 @@ fails += not blast_hit
 print(('KILLED ' if blast_hit else 'SURVIVED ') + 'blast radius' + ('' if blast_hit else '\n' + radius[-600:]))
 # A cyclic manifest is reported, not a recursion crash.
 id_manifest = P('crates/worth-id/Cargo.toml'); id_text = id_manifest.read_text()
-exec_manifest.write_text(text.replace('[dev-dependencies]\n', '[dependencies]\nworth-id.workspace = true\n\n[dev-dependencies]\n', 1))
+exec_manifest.write_text(text.replace('[dependencies]\n', '[dependencies]\nworth-id.workspace = true\n', 1))
 id_manifest.write_text(id_text.replace('[lints]', '[dependencies]\nworth-exec.workspace = true\n\n[lints]', 1) if '[dependencies]' not in id_text
                        else id_text.replace('[dependencies]\n', '[dependencies]\nworth-exec.workspace = true\n', 1))
 cyclic = SCRATCH.cli('--blast-radius')  # a crash shows only in a real process

@@ -10,6 +10,9 @@ publish = false
 [lib]
 test = false
 
+[dependencies]
+scoped-thread-pool = "1.0.4"
+
 [dev-dependencies]
 proptest.workspace = true
 

@@ -111,8 +111,8 @@ pub use worth_authz::{
     MAX_DELEGATION_DEPTH,
 };
 pub use worth_exec::{
-    CancellationSource, CancellationToken, ChargedBytes, ExecutionBudget, ExecutionRequestPolicy,
-    ExecutionStop, Work, WorkLedger,
+    CancellationSource, CancellationToken, ChargedBytes, ExecPool, ExecutionBudget,
+    ExecutionRequestPolicy, ExecutionStop, Work, WorkLedger,
 };
 pub use worth_home::EffectPin;
 pub use worth_home::{

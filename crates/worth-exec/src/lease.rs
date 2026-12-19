@@ -2,9 +2,10 @@
 //! operation nested inside it.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, OnceLock};
 
 use crate::kernel;
+use crate::pool::Workers;
 
 /// The spare workers of one request: its policy's workers less the thread
 /// that made the request. Operations take helpers without ever waiting, and
@@ -14,39 +15,75 @@ use crate::kernel;
 /// and allocates nothing, keeping serial hot paths allocation-free.
 #[derive(Clone, Debug)]
 pub(crate) struct WorkerLease {
-    spare: Option<Arc<AtomicUsize>>,
+    team: Option<Arc<Team>>,
+}
+
+struct Team {
+    spare: AtomicUsize,
+    capacity: usize,
+    workers: OnceLock<Workers>,
+    growth: Mutex<usize>,
+}
+
+impl std::fmt::Debug for Team {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Team")
+            .field("spare", &self.spare)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Team {
+    fn workers(&self, needed: usize) -> &Workers {
+        let workers = self
+            .workers
+            .get_or_init(|| Workers(scoped_thread_pool::Pool::empty()));
+        let mut size = self
+            .growth
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        while *size < needed {
+            workers.0.expand();
+            *size += 1;
+        }
+        workers
+    }
 }
 
 impl WorkerLease {
     pub(crate) fn new(workers: usize) -> Self {
         let spare = workers.saturating_sub(1);
         Self {
-            spare: (spare > 0).then(|| Arc::new(AtomicUsize::new(spare))),
+            team: (spare > 0).then(|| {
+                Arc::new(Team {
+                    spare: AtomicUsize::new(spare),
+                    capacity: spare,
+                    workers: OnceLock::new(),
+                    growth: Mutex::new(0),
+                })
+            }),
         }
     }
 
     /// Takes up to `wanted` spare helpers, as many as are free now, held
     /// until the returned guard drops.
-    pub(crate) fn take(&self, wanted: usize) -> Helpers<'_> {
-        let Some(lease) = self.spare.as_deref() else {
-            return Helpers {
-                lease: None,
-                held: 0,
-            };
-        };
+    pub(crate) fn take(&self, wanted: usize) -> Option<Helpers<'_>> {
+        let team = self.team.as_deref()?;
+        let lease = &team.spare;
         let mut spare = lease.load(Ordering::Acquire);
         loop {
             let (remaining, held) = kernel::reserve(spare, wanted);
             if held == 0 {
-                return Helpers { lease: None, held };
+                return None;
             }
             match lease.compare_exchange_weak(spare, remaining, Ordering::AcqRel, Ordering::Acquire)
             {
                 Ok(_) => {
-                    return Helpers {
-                        lease: Some(lease),
+                    return Some(Helpers {
+                        team,
                         held,
-                    }
+                        needed: team.capacity - remaining,
+                    })
                 }
                 Err(now) => spare = now,
             }
@@ -57,11 +94,18 @@ impl WorkerLease {
 /// Helpers taken from a [`WorkerLease`], returned to it on drop, unwinding
 /// included.
 pub(crate) struct Helpers<'l> {
-    lease: Option<&'l AtomicUsize>,
+    team: &'l Team,
     held: usize,
+    needed: usize,
 }
 
 impl Helpers<'_> {
+    /// Grow to cover every outstanding permit, including parents waiting
+    /// for nested forks. Never hold the growth lock across a callback.
+    pub(crate) fn scope<'a, R>(&self, run: impl FnOnce(&scoped_thread_pool::Scope<'a>) -> R) -> R {
+        self.team.workers(self.needed).0.scoped(run)
+    }
+
     pub(crate) fn count(&self) -> usize {
         self.held
     }
@@ -69,8 +113,6 @@ impl Helpers<'_> {
 
 impl Drop for Helpers<'_> {
     fn drop(&mut self) {
-        if let Some(lease) = self.lease {
-            lease.fetch_add(self.held, Ordering::AcqRel);
-        }
+        self.team.spare.fetch_add(self.held, Ordering::AcqRel);
     }
 }

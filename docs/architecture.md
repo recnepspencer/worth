@@ -317,8 +317,10 @@ Only `worth-exec` creates worker threads in core production code.
 `tools/choke_audit.py --check` confines thread creation, imports of
 `std::thread` and Rayon to that crate. The edge shells hand blocking I/O to
 the one exception, `worth_http::Worker`. Scoped workers borrow inputs and
-callbacks. A request shares one `WorkerLease` across maps, reductions,
-forks and waves. Nested work runs inline when the lease is full.
+callbacks. An explicit `ExecPool` keeps a fixed team across indexed batches
+and runs nested calls on that team inline. A request grows its own persistent
+helper pool lazily to cover outstanding permits and shares one `WorkerLease`
+across maps, reductions, forks and waves. Nested work runs inline when the lease is full.
 Verus checks the reservation and return arithmetic in `kernel/lease.rs`.
 Rust supplies the atomic updates and returns each grant on guard drop.
 
