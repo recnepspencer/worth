@@ -8,7 +8,7 @@ use crate::derived::wave::{Bucket, OrderKey, Proposal};
 use crate::rows::{RowChange, RowSpace};
 use std::collections::BTreeMap;
 use std::sync::Mutex;
-use worth_exec::{issue_root_work, uncancellable_token, ExecutionRequestPolicy};
+use worth_exec::{budget_of, issue_root_work, uncancellable_token, ExecutionRequestPolicy};
 
 pub(super) struct Publication<'a> {
     pub(super) tx: &'a mut Tx,
@@ -276,7 +276,7 @@ impl Chain {
         // the request, once per reached node, including failures and cutoffs.
         let local = issue_root_work(
             ExecutionRequestPolicy::Serial,
-            piece.budget(),
+            budget_of(piece),
             uncancellable_token(),
         );
         let base = &snapshot.state;

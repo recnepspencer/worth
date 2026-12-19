@@ -5,21 +5,21 @@ error[E0433]: cannot find `ExecPool` in `worth_query_host`
    |                                   ^^^^^^^^ could not find `ExecPool` in `worth_query_host`
 
 error[E0425]: cannot find function `issue_root_work` in crate `worth_query_host`
-  --> tests/suite/ui/root_work_doors.rs:11:37
+  --> tests/suite/ui/root_work_doors.rs:12:27
    |
-11 |     let _issued = worth_query_host::issue_root_work(Serial, budget, CancellationSource::new().token());
-   |                                     ^^^^^^^^^^^^^^^ not found in `worth_query_host`
+12 |         worth_query_host::issue_root_work(Serial, budget, CancellationSource::new().token());
+   |                           ^^^^^^^^^^^^^^^ not found in `worth_query_host`
 
 error[E0425]: cannot find function `uncancellable_token` in crate `worth_query_host`
-  --> tests/suite/ui/root_work_doors.rs:12:38
+  --> tests/suite/ui/root_work_doors.rs:13:38
    |
-12 |     let _forever = worth_query_host::uncancellable_token();
+13 |     let _forever = worth_query_host::uncancellable_token();
    |                                      ^^^^^^^^^^^^^^^^^^^ not found in `worth_query_host`
 
 error[E0425]: cannot find function `unbounded_budget` in crate `worth_query_host`
-  --> tests/suite/ui/root_work_doors.rs:13:40
+  --> tests/suite/ui/root_work_doors.rs:14:40
    |
-13 |     let _unmetered = worth_query_host::unbounded_budget();
+14 |     let _unmetered = worth_query_host::unbounded_budget();
    |                                        ^^^^^^^^^^^^^^^^ not found in `worth_query_host`
 
 error[E0599]: no associated function or constant named `new` found for struct `worth_query_host::Work` in the current scope

@@ -28,7 +28,7 @@ fn an_exhausted_nested_scope_stops_locally_and_the_request_goes_on() {
         let source = CancellationSource::new();
         let work = issue_root_work(policy, units(100), source.token());
         let scoped = work.nested(units(10), |scope| {
-            assert_eq!(scope.budget().work_units(), Some(10));
+            assert_eq!(scope.work_unit_ceiling(), Some(10));
             loop {
                 scope.charge(4, ChargedBytes::ZERO)?;
             }
@@ -90,7 +90,7 @@ fn a_nested_scope_inside_fork_join_reads_the_same_ceilings_under_every_policy() 
         let answer = work.nested(units(30), |outer| {
             outer.fork_join(
                 |left| left.charge(25, ChargedBytes::ZERO).map(|()| 0),
-                |right| right.nested(units(100), |inner| Ok(inner.budget().work_units())),
+                |right| right.nested(units(100), |inner| Ok(inner.work_unit_ceiling())),
             )
         });
         assert_eq!(answer, Ok::<_, Error>((0, Some(30))), "{policy:?}");
@@ -109,7 +109,7 @@ fn a_nested_scope_inside_map_ordered_reads_the_same_ceilings_under_every_policy(
         let answer = work.nested(units(30), |outer| {
             outer.map_ordered(&[25, 0, 0], |piece, &cost| {
                 piece.charge(cost, ChargedBytes::ZERO)?;
-                piece.nested(units(100), |inner| Ok(inner.budget().work_units()))
+                piece.nested(units(100), |inner| Ok(inner.work_unit_ceiling()))
             })
         });
         assert_eq!(answer, Ok::<_, Error>(vec![Some(30); 3]), "{policy:?}");

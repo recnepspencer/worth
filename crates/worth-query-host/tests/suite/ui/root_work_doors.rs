@@ -8,7 +8,8 @@ fn main() {
     let _default = CancellationToken::default();
     let _never = CancellationToken::never();
     let _pool = worth_query_host::ExecPool::new(NonZeroUsize::MIN);
-    let _issued = worth_query_host::issue_root_work(Serial, budget, CancellationSource::new().token());
+    let _issued =
+        worth_query_host::issue_root_work(Serial, budget, CancellationSource::new().token());
     let _forever = worth_query_host::uncancellable_token();
     let _unmetered = worth_query_host::unbounded_budget();
 }

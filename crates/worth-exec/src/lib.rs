@@ -58,5 +58,5 @@ pub use pool::ExecPool;
 pub use reduction::{
     CanonicalBytes, DensityAdaptive, PartitionId, Reduce, ReductionTree, Rereduced,
 };
-pub use work::{issue_root_work, Work};
+pub use work::{budget_of, issue_root_work, Work};
 pub use worker::BackgroundWorker;

@@ -71,15 +71,35 @@ pub fn issue_root_work(
     spawner.child(policy, Allowance::request(budget))
 }
 
+/// The budget `work` spends under, for platform code that issues root work
+/// bounded exactly like an existing piece. Only the platform owners may name
+/// it: `work` may be platform-owned and unbounded.
+pub fn budget_of(work: &Work) -> ExecutionBudget {
+    work.ceilings()
+}
+
 impl Work {
     pub fn policy(&self) -> ExecutionRequestPolicy {
         self.policy
     }
 
-    /// The request's budget, narrowed by the nested scope the work runs in.
-    /// Every piece of a scope reads the same one, whatever earlier pieces
-    /// spent, so a piece answers alike under every policy.
-    pub fn budget(&self) -> ExecutionBudget {
+    /// The most work units this work may spend: the request's ceiling,
+    /// narrowed by the nested scope it runs in. Every piece of a scope reads
+    /// the same one, whatever earlier pieces spent, so a piece answers alike
+    /// under every policy. `None` only on platform-owned work.
+    pub fn work_unit_ceiling(&self) -> Option<u64> {
+        self.ceilings().work_units()
+    }
+
+    /// The most bytes this work may charge, read like
+    /// [`work_unit_ceiling`](Self::work_unit_ceiling).
+    pub fn byte_ceiling(&self) -> Option<ChargedBytes> {
+        self.ceilings().charged_bytes()
+    }
+
+    // Never handed out as a budget: platform-owned work is unbounded, and a
+    // caller holding its ceilings could open a request without any.
+    fn ceilings(&self) -> ExecutionBudget {
         self.nested
             .map_or(self.budget, |nested| self.budget.narrow(nested.get()))
     }

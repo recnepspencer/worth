@@ -3,9 +3,12 @@
 //! the run refuses even when the callback ignored the refused charge, and a
 //! checkpoint larger than the byte ceiling is refused before it is read.
 //! Applications cannot reach an unbounded budget, root work, a token that
-//! never stops or an unmetered worker pool through the facade.
+//! never stops or an unmetered worker pool through the facade, nor read an
+//! unbounded budget back out of the platform-owned work an action runs on.
 
-use worth_query_host::{ChargedBytes, Error, ExecutionStop, Home, RamDisk, RamMedia, Session};
+use worth_query_host::{
+    ChargedBytes, Error, ExecutionStop, Home, RamDisk, RamMedia, Session, Work,
+};
 
 use super::fixture::{budget, config, open_on, principal, Cad, EDITOR};
 
@@ -19,6 +22,13 @@ fn editor_under(max_job: worth_query_host::ExecutionBudget) -> (Home<Cad>, Sessi
     (home, session)
 }
 
+fn ceilings(work: &Work) -> (Option<u64>, Option<u64>) {
+    (
+        work.work_unit_ceiling(),
+        work.byte_ceiling().map(ChargedBytes::get),
+    )
+}
+
 fn stop<R: std::fmt::Debug>(run: Result<R, Error>) -> Option<ExecutionStop> {
     run.unwrap_err().stop()
 }
@@ -29,8 +39,12 @@ fn the_operator_ceiling_narrows_a_larger_caller_budget() {
     let job = session
         .compute_job("clamped", budget(1_000, 1 << 20))
         .unwrap();
-    let seen = job.run(|ctx| Ok(ctx.work().budget())).unwrap().0;
-    assert_eq!(seen, budget(5, 64), "the run reads the narrowed budget");
+    let seen = job.run(|ctx| Ok(ceilings(ctx.work()))).unwrap().0;
+    assert_eq!(
+        seen,
+        (Some(5), Some(64)),
+        "the run reads the narrowed budget"
+    );
     let refused = job.run(|ctx| ctx.charge(6, 0));
     assert!(
         matches!(
@@ -46,8 +60,8 @@ fn the_operator_ceiling_narrows_a_larger_caller_budget() {
     // A caller budget tighter than the ceiling is kept as it is.
     let tight = session.compute_job("tight", budget(2, 8)).unwrap();
     assert_eq!(
-        tight.run(|ctx| Ok(ctx.work().budget())).unwrap().0,
-        budget(2, 8)
+        tight.run(|ctx| Ok(ceilings(ctx.work()))).unwrap().0,
+        (Some(2), Some(8))
     );
 }
 
@@ -130,5 +144,6 @@ fn userland_cannot_reach_unbounded_budgets_root_work_or_worker_pools() {
     let cases = trybuild::TestCases::new();
     cases.compile_fail("tests/suite/ui/unbounded_budget.rs");
     cases.compile_fail("tests/suite/ui/root_work_doors.rs");
+    cases.compile_fail("tests/suite/ui/escaped_budget.rs");
     cases.pass("tests/suite/ui/bounded_job.rs");
 }

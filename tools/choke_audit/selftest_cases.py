@@ -323,5 +323,6 @@ EXEC_PLANTS = {
 EXEC_SPELLINGS = [
     ("exec-root-issuers", f"{HOST}/read/mod.rs", "fn bypass() { let _ = worth_exec::uncancellable_token(); }"),
     ("exec-root-issuers", f"{HOST}/session/mod.rs", "use worth_exec::{unbounded_budget as forever};"),
+    ("exec-root-issuers", f"{HOST}/write/draft.rs", "fn bypass(w: &W) { let _ = worth_exec::budget_of(w); }"),
     ("exec-pool-owner", "crates/worth-relational/src/lib.rs", "fn bypass(n: N) { let _ = worth_exec::ExecPool::new(n); }"),
 ]

@@ -1,0 +1,11 @@
+error[E0425]: cannot find function `budget_of` in crate `worth_query_host`
+  --> tests/suite/ui/escaped_budget.rs:42:66
+   |
+42 |         |view, _| Ok::<ExecutionBudget, Error>(worth_query_host::budget_of(view.work())),
+   |                                                                  ^^^^^^^^^ not found in `worth_query_host`
+
+error[E0599]: no method named `budget` found for reference `&worth_query_host::Work` in the current scope
+  --> tests/suite/ui/escaped_budget.rs:33:60
+   |
+33 |         |view, _| Ok::<ExecutionBudget, Error>(view.work().budget()),
+   |                                                            ^^^^^^ private field, not a method

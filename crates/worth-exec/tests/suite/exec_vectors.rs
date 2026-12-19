@@ -20,7 +20,7 @@ fn list(name: &str) -> Vec<u64> {
 }
 
 fn observe(answer: Result<Vec<u64>, Failure>, work: &Work) -> Vec<u64> {
-    let ceiling = work.budget().work_units().unwrap();
+    let ceiling = work.work_unit_ceiling().unwrap();
     let mut out = match answer {
         Err(Failure::Work(Error::WorkCeilingReached { ceiling: limit })) if limit == ceiling => {
             vec![99]

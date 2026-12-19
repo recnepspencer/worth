@@ -112,7 +112,7 @@
     },
     {
       "id": "exec-root-issuers",
-      "match": {"kind": "reference", "names": ["issue_root_work", "uncancellable_token", "unbounded_budget"]},
+      "match": {"kind": "reference", "names": ["budget_of", "issue_root_work", "uncancellable_token", "unbounded_budget"]},
       "allow": [
         {"crate": "worth-exec"},
         {"file": "crates/worth-query-host/src/compute/mod.rs"},

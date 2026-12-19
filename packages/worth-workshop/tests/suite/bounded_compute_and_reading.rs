@@ -14,7 +14,7 @@ use worth_query_decl::{
 use worth_query_host::{
     Ability, Acted, ChargedBytes, CursorKey, Error, ExecutionBudget, ExecutionStop, Grant,
     GrantTarget, Home, HomeConfig, HomeId, ManualClock, RamDisk, RamMedia, Reading, Rights, Run,
-    ScopeKey, Session, Timestamp, MAIN,
+    ScopeKey, Session, Timestamp, Work, MAIN,
 };
 
 use super::desk_world::Test;
@@ -111,9 +111,10 @@ fn a_desk_tally_spends_within_the_operator_ceiling_and_cannot_hide_an_overrun() 
             Ok(weights.iter().sum::<u64>())
         })
     };
+    let ceilings = |work: &Work| (work.work_unit_ceiling(), work.byte_ceiling());
     assert_eq!(
-        job.run(|ctx| Ok(ctx.work().budget()))?.0,
-        budget(10, 4_096)?
+        job.run(|ctx| Ok(ceilings(ctx.work())))?.0,
+        (Some(10), Some(ChargedBytes::new(4_096)))
     );
     assert_eq!(stop(tally(false)), Some(ExecutionStop::BudgetExceeded));
     assert_eq!(stop(tally(true)), Some(ExecutionStop::BudgetExceeded));
