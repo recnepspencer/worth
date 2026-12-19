@@ -1,0 +1,82 @@
+-- ── field.rs ────────────────────────────────────────────────────────────────
+
+function fieldBits(policy: FieldPolicy, rights: Rights) returns FieldBits
+  ensures (not result.revealable) or (result.disclosed and not result.sealed)
+  ensures (not result.sealed) or result.disclosed
+  return match policy
+    case Open
+      FieldBits(disclosed: true, revealable: false, sealed: false)
+    case Sensitive
+      FieldBits(disclosed: holdsBuiltin(rights, readSensitiveBit()), revealable: false, sealed: false)
+    case Capability(slot)
+      FieldBits(disclosed: holdsCustom(rights, slot), revealable: false, sealed: false)
+    case Secret
+      let mayReveal = holdsBuiltin(rights, revealBit())
+      FieldBits(disclosed: true, revealable: mayReveal, sealed: not mayReveal)
+  end
+end
+
+function fieldAccess(visible: Bool, bits: FieldBits) returns FieldAccess
+  if not visible or not bits.disclosed
+    return AccessWithheld
+  else if bits.sealed
+    return AccessSealed
+  else if bits.revealable
+    return AccessRevealable
+  else
+    return AccessObserved
+  end
+end
+
+function fieldView(access: FieldAccess, policy: FieldPolicy, sealedValue: Bool) returns FieldView
+  return match access
+    case AccessWithheld
+      ViewWithheld
+    case AccessSealed
+      match policy
+        case Secret
+          if not sealedValue
+            ViewUnsealed
+          else
+            ViewRedacted
+          end
+        else
+          if sealedValue
+            ViewMisplaced
+          else
+            ViewWithheld
+          end
+      end
+    case AccessRevealable
+      match policy
+        case Secret
+          if not sealedValue
+            ViewUnsealed
+          else
+            ViewRevealable
+          end
+        else
+          if sealedValue
+            ViewMisplaced
+          else
+            ViewWithheld
+          end
+      end
+    case AccessObserved
+      match policy
+        case Secret
+          if not sealedValue
+            ViewUnsealed
+          else
+            ViewRedacted
+          end
+        else
+          if sealedValue
+            ViewMisplaced
+          else
+            ViewPlain
+          end
+      end
+  end
+end
+
