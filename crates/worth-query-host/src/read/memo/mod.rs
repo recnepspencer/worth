@@ -130,6 +130,7 @@ impl<P> PinnedSnapshot<P> {
             reading: decl.name(),
             reads: decl.read_set(),
             rows: reading.rows,
+            relation: reading.relation,
             fields: decl.memo_footprint().map(|footprint| footprint.fields()),
         })
         .and_then(|output| Ok((encode_atomic(&output)?, output)));
@@ -199,13 +200,14 @@ fn memo_key(
         disclosure.posture.bytes(),
         pinned.branch(),
         disclosure.view.relation_epoch(),
+        reading.relation,
     );
     let versions = pinned
         .core
         .footprints
         .lock()?
         .at(audience, pinned.commit(), &mut |from| {
-            changed_since(pinned, &disclosure, from)
+            changed_since(pinned, &disclosure, from, reading.relation)
         })?;
     let key = recipe(decl, reading, disclosure.posture);
     Ok((
@@ -268,7 +270,16 @@ fn footprint(
     Ok(match reading.rows {
         Some(rows) => {
             let rows: BTreeSet<EntityId> = rows.iter().copied().collect();
-            (rows.into_iter()).fold(key.u64(1), |key, row| {
+            let key = if let Some(name) = reading.relation {
+                let kind = pinned.core.lowered.relation(name)?;
+                rows.iter()
+                    .fold(key.u64(4).framed(name.as_bytes()), |key, &owner| {
+                        key.fixed(&versions.cell(Cell::Incident(kind, owner)).to_bytes())
+                    })
+            } else {
+                key.u64(1)
+            };
+            (rows.into_iter()).fold(key, |key, row| {
                 key.fixed(&row.to_le_bytes())
                     .fixed(&versions.row(row).to_bytes())
             })
@@ -315,6 +326,7 @@ fn changed_since(
     pinned: &Pinned,
     disclosure: &MemoDisclosure,
     from: worth_id::CommitId,
+    relation: Option<&'static str>,
 ) -> Result<Option<BTreeSet<Cell>>, Error> {
     let opened = pinned
         .core
@@ -330,21 +342,53 @@ fn changed_since(
             changed.insert(Cell::Field(diff.entity, diff.aspect));
             Ok(())
         })?;
-    // The audience clock is shared by all producers. A row-only read
-    // advancing it must also carry forward any adjacency dependencies.
-    let parts = pinned.core.program.parts();
-    let reads = |name| parts.producers.iter().any(|p| p.read_set().contains(&name));
-    let kinds: BTreeSet<_> = parts
-        .relations
-        .iter()
-        .filter(|r| reads(r.name()))
-        .map(|r| r.kind().get())
-        .collect();
-    if within && !kinds.is_empty() {
-        let moved = disclosure
-            .view
-            .changed_adjacency_from(&reopened.view, &kinds)?;
-        changed.extend(moved.into_iter().map(Cell::Adjacency));
+    if !within {
+        return Ok(None);
     }
-    Ok(within.then_some(changed))
+    // Ordinary readings share table versions. Owner readings advance
+    // independently so an unused relation never needs endpoint postings.
+    let owner = relation
+        .map(|name| pinned.core.lowered.relation(name))
+        .transpose()?;
+    let kinds = match owner {
+        Some(kind) => BTreeSet::from([kind]),
+        None => {
+            let parts = pinned.core.program.parts();
+            parts
+                .relations
+                .iter()
+                .filter(|r| {
+                    parts
+                        .producers
+                        .iter()
+                        .any(|p| p.read_set().contains(&r.name()))
+                })
+                .map(|r| r.kind().get())
+                .collect()
+        }
+    };
+    if !kinds.is_empty()
+        && !disclosure.view.changed_adjacency_from(
+            &reopened.view,
+            kinds,
+            owner.is_some(),
+            &mut |kind, a, b| {
+                if owner.is_some() {
+                    changed.insert(Cell::Incident(kind, a));
+                    changed.insert(Cell::Incident(kind, b));
+                } else {
+                    changed.insert(Cell::Adjacency(kind));
+                }
+                changed.len() <= DIFF_LIMIT
+            },
+        )?
+    {
+        return Ok(None);
+    }
+    if let Some(kind) = owner
+        && !footprint::projected_changes(&disclosure.view, kind, &mut changed)?
+    {
+        return Ok(None);
+    }
+    Ok(Some(changed))
 }

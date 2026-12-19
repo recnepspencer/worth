@@ -94,9 +94,15 @@ fn merge_review_resumes_a_measured_child_modify_delete_choice() {
         .iter()
         .any(|c| c.kind() == ConflictKind::ModifyDelete));
     let mut choices = Resolutions::new();
-    for conflict in preview.conflicts() {
-        choices.choose(conflict, Side::Source);
-    }
+    let conflict = &preview.lifecycle_conflicts()[0];
+    assert_eq!(conflict.entity(), row.id());
+    preview
+        .choose_lifecycle(
+            &mut choices,
+            conflict,
+            worth_query_host::LifecycleChoice::RestoreEdited,
+        )
+        .unwrap();
     let branches = teller.branches();
     let resolved = branches.preview_merge(source, &choices).unwrap();
     assert!(resolved.conflicts().is_empty());

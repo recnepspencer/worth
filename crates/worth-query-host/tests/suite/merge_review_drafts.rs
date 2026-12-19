@@ -95,6 +95,7 @@ fn either_head_moving_refuses_an_old_save_and_hides_the_draft() {
         branches
             .save_merge_review_choices(source, &choices, digest)
             .unwrap();
+        let old = branches.preview_merge(source, &choices).unwrap();
         if advance_source {
             branches.switch(source).unwrap();
         }
@@ -102,6 +103,14 @@ fn either_head_moving_refuses_an_old_save_and_hides_the_draft() {
             .act::<Edit, _>(Run::Fresh, bolt.id(), None, |w| w.set(bolt, Part::Y, 8))
             .unwrap();
         branches.switch(MAIN).unwrap();
+        let mut attempted = choices.clone();
+        assert_eq!(
+            old.choose(&mut attempted, &old.field_conflicts()[0], Side::Source)
+                .unwrap_err()
+                .kind(),
+            RefusalKind::Stale
+        );
+        assert_eq!(attempted, choices);
         assert!(branches.resume_merge_review(source).unwrap().is_none());
         assert_eq!(
             branches
@@ -129,6 +138,10 @@ fn a_newly_hidden_field_resumes_like_no_choice_in_either_world() {
             .branches()
             .save_merge_review_choices(source, &choices, digest)
             .unwrap();
+        let old = actor
+            .branches()
+            .preview_merge(source, &Resolutions::new())
+            .unwrap();
         let gov = home.governance();
         gov.revoke(GrantTarget::Scope(SCOPE), gov.grant_id(b"reviewer"))
             .unwrap();
@@ -138,6 +151,14 @@ fn a_newly_hidden_field_resumes_like_no_choice_in_either_world() {
             &[Ability::Read],
             GrantTarget::Scope(SCOPE),
         );
+        let field = old
+            .field_conflicts()
+            .iter()
+            .find(|c| c.field == "cost")
+            .unwrap();
+        assert!(old
+            .choose(&mut Resolutions::new(), field, Side::Source)
+            .is_err());
         drop((actor, home));
         let home = open_on(RamMedia::new(&disk), config());
         let actor = home.session(who).unwrap();
@@ -346,4 +367,9 @@ fn fast_forward_retires_a_dormant_draft_even_when_the_old_heads_return() {
         digest
     );
     assert_eq!(branches.resume_merge_review(source).unwrap(), None);
+}
+
+#[test]
+fn callers_cannot_issue_review_conflicts() {
+    trybuild::TestCases::new().compile_fail("tests/suite/ui/forge_review_conflicts.rs");
 }

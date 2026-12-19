@@ -100,10 +100,29 @@ impl<P> RefTransaction<'_, P> {
     ) -> Result<crate::MergeReview, Error> {
         self.door.require_review(self.target, source)?;
         self.enter()?;
+        // Source-pinned votes may survive target movement. A conflict
+        // handle still belongs to the exact pair reviewed.
+        let pinned_target = self
+            .door
+            .intent
+            .source_pinned
+            .then(|| {
+                self.door
+                    .core()
+                    .open_view(self.target, self.door.session.reader(), None)
+                    .map(|opened| opened.view.commit())
+            })
+            .transpose()?;
         let reviewed = self
             .refs
             .review_merge(source, choices, lander, &self.door.intent)?;
-        super::review::review(self.door.core(), reviewed)
+        super::review::review(
+            &self.door.session.core,
+            self.door.session.reader(),
+            choices,
+            pinned_target,
+            reviewed,
+        )
     }
 
     /// Land the merge and all requested edits in the same WAL frame.

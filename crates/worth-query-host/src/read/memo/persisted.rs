@@ -116,7 +116,8 @@ impl Slot {
         };
         let from = CommitId::from_bytes(bytes);
         if pinned.commit() != from {
-            let Some(changed) = changed_since(pinned, &self.disclosure, from)? else {
+            let Some(changed) = changed_since(pinned, &self.disclosure, from, reading.relation)?
+            else {
                 return Ok(None);
             };
             let base = Versions::fresh(from);
