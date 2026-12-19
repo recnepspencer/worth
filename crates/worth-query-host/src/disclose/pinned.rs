@@ -310,8 +310,13 @@ impl Pinned {
 }
 
 impl Pinned {
-    pub(crate) fn snapshot_diff(&self, earlier: &Self) -> Result<Vec<RowDiff>, Error> {
-        self.compare(earlier, |to, from| to.diff_from(from))
+    /// Resolve any side-specific attribution before releasing either view.
+    pub(crate) fn snapshot_diff<T>(
+        &self,
+        earlier: &Self,
+        project: impl Fn(&ReadView, &ReadView, Vec<RowDiff>) -> Result<T, worth_relational::Error>,
+    ) -> Result<T, Error> {
+        self.compare(earlier, |to, from| project(from, to, to.diff_from(from)?))
     }
 
     pub(crate) fn snapshot_edge_diff(&self, earlier: &Self) -> Result<Vec<EdgeDiff>, Error> {

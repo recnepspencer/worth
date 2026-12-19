@@ -4,7 +4,7 @@
 //! never changes, and closing the account closes them.
 
 use worth_query_decl::EntityRef;
-use worth_query_host::{Ability, Error, Grant, GrantTarget, Rights};
+use worth_query_host::{Ability, ClassOwner, Error, Frame, Grant, GrantTarget, Rights};
 
 use super::program::{
     act, decimal, home, member, open_account, open_hub, Account, Bank, SubAccount, Teller, NORTH,
@@ -128,9 +128,97 @@ fn a_class_owner_moves_all_children_and_keeps_their_formula_dependencies() {
     assert!(after.partition::<SubAccount>(NORTH).unwrap().is_empty());
     assert_eq!(after.partition::<Account>(SOUTH).unwrap().len(), 1);
     assert_eq!(after.partition::<SubAccount>(SOUTH).unwrap().len(), 5);
+    let moved = after.diff_from(&before).unwrap();
     for child in children {
+        let change = moved.iter().find(|row| row.entity == child.id()).unwrap();
+        let owner = Some(opened.account.id());
+        assert_eq!((change.before_owner, change.after_owner), (owner, owner));
         let row = after.view(child).unwrap();
         assert_eq!(row.parent, opened.account);
         assert_eq!(row.interest, decimal("70.00"));
     }
+}
+
+#[test]
+fn class_owners_follow_the_disclosed_side_of_snapshots_and_live_changes() {
+    let home = home();
+    let teller = member(&home, "teller", TELLER);
+    let before = teller.pin().unwrap();
+    let hub = open_hub(&teller);
+    let account = open_account(&teller, NORTH, hub, "ada").account;
+    let child = sub_account(&teller, account);
+    let present = teller.pin().unwrap();
+    let root = account.id();
+    assert_eq!(present.class_owner(root).unwrap(), ClassOwner::Root(root));
+    assert_eq!(
+        present.class_owner(child.id()).unwrap(),
+        ClassOwner::OwnedBy(root)
+    );
+    assert_eq!(
+        present.class_owner(hub.id()).unwrap(),
+        ClassOwner::Unclassed
+    );
+    let inserted = present.diff_from(&before).unwrap();
+    let mut stream = teller.changes().unwrap();
+    act::<Teller, _>(&teller, |w| {
+        w.set(child, SubAccount::PRINCIPAL, decimal("25"))
+    })
+    .unwrap();
+    let updated = teller.pin().unwrap().diff_from(&present).unwrap();
+    assert_eq!(updated.len(), 1);
+    assert_eq!(
+        (updated[0].before_owner, updated[0].after_owner),
+        (Some(root), Some(root))
+    );
+    assert_eq!(stream.poll().unwrap(), Frame::Delta(updated));
+    act::<Teller, _>(&teller, |w| w.delete(account)).unwrap();
+    let after = teller.pin().unwrap();
+    let removed = after.diff_from(&present).unwrap();
+    for id in [root, child.id()] {
+        let added = inserted.iter().find(|row| row.entity == id).unwrap();
+        let gone = removed.iter().find(|row| row.entity == id).unwrap();
+        assert_eq!((added.before_owner, added.after_owner), (None, Some(root)));
+        assert_eq!((gone.before_owner, gone.after_owner), (Some(root), None));
+        assert_eq!(after.class_owner(id).unwrap(), ClassOwner::Undisclosed);
+    }
+}
+
+#[test]
+fn hidden_classes_and_absent_classes_give_the_same_viewer_answers() {
+    let home = home();
+    let teller = member(&home, "teller", TELLER);
+    let hub = open_hub(&teller);
+    let shown = open_account(&teller, NORTH, hub, "ada").account;
+    let reader = reader_of(&home, "reader", shown);
+    let absent = reader.pin().unwrap();
+    let mut stream = reader.changes().unwrap();
+    let hidden = open_account(&teller, NORTH, hub, "bea").account;
+    let child = sub_account(&teller, hidden);
+    let concealed = reader.pin().unwrap();
+    for id in [hidden.id(), child.id()] {
+        assert_eq!(absent.class_owner(id).unwrap(), ClassOwner::Undisclosed);
+        assert_eq!(
+            concealed.class_owner(id).unwrap(),
+            absent.class_owner(id).unwrap()
+        );
+    }
+    assert_eq!(stream.poll().unwrap(), Frame::Quiet);
+    let visible = sub_account(&teller, shown);
+    let now = reader.pin().unwrap();
+    let changes = now.diff_from(&absent).unwrap();
+    assert_eq!(changes, now.diff_from(&concealed).unwrap());
+    assert_eq!(changes.len(), 1);
+    assert_eq!(changes[0].entity, visible.id());
+    assert_eq!(changes[0].after_owner, Some(shown.id()));
+    home.governance()
+        .revoke(
+            GrantTarget::Entity(shown.id()),
+            home.governance().grant_id(b"reader@account"),
+        )
+        .unwrap();
+    assert_eq!(
+        now.class_owner(visible.id()).unwrap(),
+        ClassOwner::Undisclosed
+    );
+    assert!(now.diff_from(&absent).unwrap().is_empty());
 }

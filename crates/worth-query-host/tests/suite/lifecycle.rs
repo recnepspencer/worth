@@ -221,3 +221,61 @@ fn transaction_feed_reports_batches_and_undo() {
     );
     let _ = SCOPE;
 }
+
+#[test]
+fn checkpoint_requires_the_work_borrow_to_end() {
+    trybuild::TestCases::new().compile_fail("tests/suite/ui/job_checkpoint.rs");
+}
+
+#[test]
+fn cancelling_an_ordered_child_preserves_the_last_settled_checkpoint() {
+    use worth_query_host::{CancelHandle, ChargedBytes, ExecutionStop};
+
+    let (_home, session) = editor_home();
+    let launch = || {
+        session
+            .compute_job("ordered", ExecutionBudget::new(Some(5), None))
+            .unwrap()
+    };
+    let job = launch();
+    let cancel: CancelHandle = job.cancellation();
+    let stopped = job.run(|ctx| {
+        let settled = ctx.work().map_ordered(&[1u8, 2], |child, &item| {
+            child.charge(2, ChargedBytes::ZERO)?;
+            Ok::<_, Error>(item)
+        })?;
+        ctx.checkpoint(&settled)?;
+        let pending = ctx.work().map_ordered(&[3u8, 4], |child, &item| {
+            if item == 3 {
+                cancel.cancel();
+                assert!(child.is_cancelled());
+            }
+            child.checkpoint()?;
+            Ok::<_, Error>(item)
+        });
+        assert_eq!(pending.unwrap_err().stop(), Some(ExecutionStop::Cancelled));
+        ctx.checkpoint(&[3, 4])
+    });
+    assert_eq!(stopped.unwrap_err().stop(), Some(ExecutionStop::Cancelled));
+    let resumed = launch();
+    let (_, ledger) = resumed
+        .run(|ctx| {
+            assert_eq!(ctx.resumed(), Some([1, 2].as_slice()));
+            ctx.charge(1, 0)?;
+            ctx.work()
+                .map_ordered(&[3, 4], |child, _| child.charge(2, ChargedBytes::ZERO))?;
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(ledger.work_units(), 5);
+    let over = resumed.run(|ctx| {
+        ctx.charge(2, 0)?;
+        Ok(ctx
+            .work()
+            .map_ordered(&[3, 4], |child, _| child.charge(2, ChargedBytes::ZERO))?)
+    });
+    assert_eq!(
+        over.unwrap_err().stop(),
+        Some(ExecutionStop::BudgetExceeded)
+    );
+}

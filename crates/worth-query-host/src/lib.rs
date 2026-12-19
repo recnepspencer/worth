@@ -61,7 +61,7 @@ mod session;
 mod write;
 
 pub use builder::HomeBuilder;
-pub use compute::{JobContext, ManagedComputeJob};
+pub use compute::{CancelHandle, JobContext, ManagedComputeJob};
 pub use config::{CursorKey, HomeConfig};
 pub use diagnostics::{Diagnostics, TransactionEvent, TransactionFeed, TransactionKind};
 pub use disclose::{DisclosedEntity, FieldRevision, IndexProbe};
@@ -92,10 +92,10 @@ pub use read::{
     WalkRelation,
 };
 pub use session::{
-    reveal_intent, ActionPlan, Approval, ChangeKind, ChooseField, CommitLogPage, CommitRecord,
-    DelegatedGovernance, EdgeChange, FieldConflict, LandedEdge, LandedRow, LandingOutcome,
-    LandingRequest, LiveId, MergeReview, RefTransaction, RowChange, Session, SessionBlobs,
-    SessionBranches, SessionSecrets, SessionUndo, TagChange,
+    reveal_intent, ActionPlan, Approval, ChangeKind, ChooseField, ClassOwner, CommitLogPage,
+    CommitRecord, DelegatedGovernance, EdgeChange, FieldConflict, LandedEdge, LandedRow,
+    LandingOutcome, LandingRequest, LiveId, MergeReview, RefTransaction, RowChange, Session,
+    SessionBlobs, SessionBranches, SessionSecrets, SessionUndo, TagChange,
 };
 pub use worth_query_decl::{BlobSlot, Disclosed, FieldType, Seal, Sealed, WorthObservedChannel};
 pub use write::{
