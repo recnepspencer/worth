@@ -1,0 +1,59 @@
+from worth_app_guard.cases import Case
+
+WORKSPACE = """[workspace]
+members = ["crates/*"]
+
+[workspace.dependencies]
+worth-query-host = { git = "https://example.invalid/worth" }
+host = { git = "https://example.invalid/worth", package = "worth-query-host" }
+worth-build-model = { path = "crates/worth-build-model" }
+{extra}
+"""
+MEMBER = """[package]
+name = "{name}"
+version = "0.1.0"
+
+[dependencies]
+{deps}
+"""
+
+
+def workspace(extra: str, deps: str, src: str) -> dict[str, str]:
+    return {
+        "Cargo.toml": WORKSPACE.replace("{extra}", extra),
+        "crates/worth-build-model/Cargo.toml": MEMBER.format(name="worth-build-model", deps=""),
+        "crates/worth-build-model/src/lib.rs": "pub struct Model;\n",
+        "crates/app/Cargo.toml": MEMBER.format(name="app", deps=deps),
+        "crates/app/src/lib.rs": src,
+    }
+
+
+CASES = [
+    Case("direct core dependency and import", {
+        "Cargo.toml": '[package]\nname = "app"\n\n[dependencies]\nworth-id = "0.1"\n',
+        "src/lib.rs": "use worth_id::ScopeKey;\n",
+    }, errors=2),
+    Case("core crate inherited through workspace.dependencies", workspace(
+        'relational = { git = "https://example.invalid/worth", package = "worth-relational" }',
+        "relational.workspace = true\nworth-build-model.workspace = true",
+        "use relational::Graph;\nuse worth_build_model::Model;\n",
+    ), errors=3),  # the workspace entry, the member's inheriting key, and `relational::`
+    Case("renamed and target-specific core dependencies", {
+        "Cargo.toml": ('[package]\nname = "app"\n\n[dependencies]\nids = { version = "0.1", package = "worth-id" }\n'
+                       "\n[target.'cfg(unix)'.dependencies]\nworth-exec = \"0.1\"\n"),
+        "src/lib.rs": "fn f() { let _ = ids::ScopeKey::new(1); let _ = ::worth_exec::Work::new; }\n",
+    }, errors=4),
+    Case("facades, aliases and local worth-* members are lawful", workspace(
+        "", "worth-query-host.workspace = true\nhost.workspace = true\nworth-build-model.workspace = true",
+        "use worth_query_host::Session;\nuse host::Reading;\nuse worth_build_model::Model;\n",
+    )),
+    Case("crate names in comments, strings, tests and local modules", {
+        "src/lib.rs": (
+            "// use worth_id::ScopeKey;\n"
+            'const NOTE: &str = "worth_relational::Graph";\n'
+            "mod worth_util;\nuse crate::worth_util::helper;\nuse worth_util::helper as h;\n"
+            "#[cfg(test)]\nmod tests { use worth_id::ScopeKey; }\n"),
+        "src/worth_util.rs": "pub fn helper() {}\n",
+        "tests/suite.rs": "use worth_relational::Graph;\n",
+    }),
+]

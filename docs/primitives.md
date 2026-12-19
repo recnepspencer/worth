@@ -225,6 +225,7 @@ Undo cannot restore the deleted records.
 | Home admission | `worth-relational/src/lifecycle/state.rs::Admission` | Which operations a home admits while open or closing. |
 | Host admission | `worth-query-host/src/lifecycle/mod.rs::FrontDoorOp` | Every front-door operation's lifecycle gate. |
 | Decode budgets | `worth-value/src/codec/budget.rs::DecodeBudget` | Bytes, depth and items any stored value may cost to decode. |
+| Downstream app guard | `tools/worth_app_guard/check.py`, `tools/clippy-worth-app.toml` | The one check of an app built on the facades: facade-only dependencies, declared scopes, bounded budgets and cancellation, no shadow home authority, no macro internals, plus the Clippy `disallowed-methods` policy an app composes. Rules are `rules/*.py`; per-app ratchets live in its `worth_app_guard.json`. |
 
 ## 9. Wire codecs, ordered keys and page formats
 

@@ -1,0 +1,105 @@
+"""One Rust file seen three ways, every view offset-aligned with the raw text.
+
+`raw` is the file as written, so a rule can read a justification comment.
+`sanitized` blanks comments and literal contents (`v2_guard_syntax.sanitize`).
+`code` is `sanitized` with every `#[cfg(test)]` item blanked too: the
+production code most rules judge. Newlines survive in every view, so an
+offset found in one names the same line in the others.
+"""
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+
+from v2_guard_syntax import line_of, matching, sanitize
+
+CFG_TEST = re.compile(r"#\s*\[\s*cfg\s*\(\s*test\s*\)\s*\]")
+INNER_CFG_TEST = re.compile(r"#\s*!\s*\[\s*cfg\s*\(\s*test\s*\)\s*\]")
+ATTRIBUTE = re.compile(r"\s*#\s*!?\s*\[")
+TEST_MODULE = re.compile(r"\bmod\s+(\w+)\s*;")
+NOT_NEWLINE = re.compile(r"[^\n]")
+
+
+@dataclass(frozen=True)
+class Finding:
+    """What a rule reports; the runner adds the rule's name."""
+    path: str
+    line: int
+    message: str
+    severity: str = "error"
+
+
+def item_end(code: str, start: int) -> int:
+    """The offset just past the item starting at `start`: through its first
+    depth-0 brace block, or its first depth-0 `;`."""
+    depth, k = 0, start
+    while k < len(code):
+        c = code[k]
+        if c in "([":
+            depth += 1
+        elif c in ")]":
+            depth -= 1
+        elif depth == 0 and c == ";":
+            return k + 1
+        elif depth == 0 and c == "{":
+            return matching(code, k) + 1
+        k += 1
+    return len(code)
+
+
+def strip_tests(code: str) -> tuple[str, list[str]]:
+    """Blank every `#[cfg(test)]` item of sanitized `code`, and name the
+    modules it declares out of line (`#[cfg(test)] mod name;`)."""
+    if INNER_CFG_TEST.search(code):
+        return NOT_NEWLINE.sub(" ", code), []
+    spans, modules, k = [], [], 0
+    while m := CFG_TEST.search(code, k):
+        item = m.end()
+        while a := ATTRIBUTE.match(code, item):
+            item = matching(code, a.end() - 1, "[", "]") + 1
+        end = item_end(code, item)
+        if declared := TEST_MODULE.match(code[item:end].strip()):
+            modules.append(declared.group(1))
+        spans.append((m.start(), end))
+        k = end
+    out, done = [], 0
+    for a, b in spans:
+        out += [code[done:a], NOT_NEWLINE.sub(" ", code[a:b])]
+        done = b
+    out.append(code[done:])
+    return "".join(out), modules
+
+
+@dataclass
+class Source:
+    path: str  # relative to the scanned root, `/`-separated
+    raw: str
+    sanitized: str = field(init=False)
+    code: str = field(init=False)
+    test_modules: list[str] = field(init=False)
+
+    def __post_init__(self) -> None:
+        self.sanitized = sanitize(self.raw)
+        self.code, self.test_modules = strip_tests(self.sanitized)
+
+    def line(self, offset: int) -> int:
+        return line_of(self.raw, offset)
+
+    def in_comment(self, offset: int) -> bool:
+        """Whether `offset` lies in a comment: blanked by sanitize, yet outside
+        every string literal (sanitize keeps string delimiters, so an even
+        count of `"` before it means no literal is open)."""
+        return (self.sanitized[offset] == " " != self.raw[offset]
+                and self.sanitized.count('"', 0, offset) % 2 == 0)
+
+    def comment_marker(self, line: int, marker: re.Pattern[str]) -> bool:
+        """Whether 1-based `line` carries `marker` inside a `//` comment."""
+        start = 0
+        for _ in range(line - 1):
+            start = self.raw.index("\n", start) + 1
+        end = self.raw.find("\n", start)
+        end = len(self.raw) if end < 0 else end
+        for m in marker.finditer(self.raw, start, end):
+            if self.in_comment(m.start()):
+                return True
+        return False
