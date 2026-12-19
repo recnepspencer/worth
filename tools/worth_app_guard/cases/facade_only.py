@@ -56,4 +56,20 @@ CASES = [
         "src/worth_util.rs": "pub fn helper() {}\n",
         "tests/suite.rs": "use worth_relational::Graph;\n",
     }),
+    Case("a git dependency is never exempted by a local crate of the same name", {
+        "Cargo.toml": '[workspace]\nmembers = ["crates/*"]\n',
+        "crates/worth-id/Cargo.toml": MEMBER.format(name="worth-id", deps=""),
+        "crates/worth-id/src/lib.rs": "pub struct Local;\n",
+        "crates/app/Cargo.toml": MEMBER.format(
+            name="app", deps='ids = { git = "https://example.invalid/worth", package = "worth-id" }'),
+        "crates/app/src/lib.rs": "use ids::ScopeKey;\n",
+    }, errors=2),
+    Case("a path dependency inside the root is local without being a listed member", {
+        "Cargo.toml": '[workspace]\nmembers = ["crates/app"]\n',
+        "crates/worth-build-model/Cargo.toml": MEMBER.format(name="worth-build-model", deps=""),
+        "crates/worth-build-model/src/lib.rs": "pub struct Model;\n",
+        "crates/app/Cargo.toml": MEMBER.format(
+            name="app", deps='worth-build-model = { path = "../worth-build-model" }'),
+        "crates/app/src/lib.rs": "use worth_build_model::Model;\n",
+    }),
 ]

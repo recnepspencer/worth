@@ -30,4 +30,11 @@ CASES = [
         "const S: &str = \"ExecutionBudget::new(None, None)\";\n"
         "#[cfg(test)]\nmod tests {\n    fn t(s: &S) { let _ = CancellationToken::never();\n"
         "        s.compute_job(\"t\", ExecutionBudget::UNLIMITED).run(|c| Ok(1)); }\n}\n")}),
+    Case("each job binding is judged in its own block, once", {"src/lib.rs": (
+        "fn a(s: &S) -> R {\n    let job = s.compute_job(\"a\", budget())?;\n    job.run(|c| Ok(1))\n}\n"
+        "fn b(s: &S) -> R {\n    let job = s.compute_job(\"b\", budget())?;\n    job.run(|c| Ok(2))\n}\n")}, errors=2),
+    Case("a metered job leaves later same-named bindings alone", {"src/lib.rs": (
+        "fn a(s: &S) -> R {\n    let job = s.compute_job(\"a\", budget())?;\n    job.run(|c| c.charge(1, 0))?;\n"
+        "    let job = Other::new();\n    job.run(|| 41)\n}\n"
+        "fn b(job: &Other) -> u32 { job.run(|| 42) }\n")}),
 ]

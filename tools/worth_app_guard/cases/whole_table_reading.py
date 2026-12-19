@@ -24,4 +24,16 @@ CASES = [
         "const S: &str = \"Reading::of(x).rows(y)\";\n"
         "fn f(rows: &[u8]) { let _ = Reading::for_rows(b\"in\", rows); }\n"
         "#[cfg(test)]\nmod tests { fn t() { let _ = Reading::of(b\"in\").rows(&[]); } }\n")}),
+    Case("rows anywhere along a whole-table builder chain is an error", {"src/lib.rs": (
+        "use worth_query_host::Reading;\n"
+        "// worth-whole-table: seeded producer\n"
+        "fn a(ids: &[u8]) { let _ = Reading::of(b\"in\").seed(7).rows(ids); }\n"
+        "fn b(ids: &[u8]) { let _ = Reading::whole_tables(b\"in\")\n    .inputs(b\"x\")\n    .rows::<u8>(ids); }\n")},
+        errors=2),
+    Case("a chain without rows, or rows only inside an argument, stays lawful", {"src/lib.rs": (
+        "use worth_query_host::Reading;\n"
+        "// worth-whole-table: seeded producer\n"
+        "fn a(ids: &[u8]) { let _ = Reading::of(b\"in\").seed(seed(ids.rows(2))); }\n"
+        "fn b(ids: &[u8]) -> usize {\n    // worth-whole-table: catalog\n"
+        "    let r = Reading::of(b\"in\"); ids.rows(r)\n}\n")}),
 ]

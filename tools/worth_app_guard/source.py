@@ -29,30 +29,72 @@ class Finding:
     severity: str = "error"
 
 
+ITEM_KEYWORD = re.compile(
+    r"\s*(?:pub\s*(?:\([^)]*\))?\s*)?(?:fn|struct|enum|union|impl|mod|use|const|static|trait|type"
+    r"|extern|unsafe|async|macro_rules|let|default)\b")
+OPENERS, CLOSERS = "([{", ")]}"
+
+
+def enclosing_block(code: str, offset: int) -> tuple[int, int] | None:
+    """The `{`..`}` offsets of the innermost brace block holding `offset`."""
+    depth = 0
+    for k in range(offset - 1, -1, -1):
+        if code[k] == "}":
+            depth += 1
+        elif code[k] == "{":
+            if depth == 0:
+                return k, matching(code, k)
+            depth -= 1
+    return None
+
+
 def item_end(code: str, start: int) -> int:
-    """The offset just past the item starting at `start`: through its first
-    depth-0 brace block, or its first depth-0 `;`."""
+    """The offset just past the one attributed thing starting at `start`.
+
+    An item or statement ends after its depth-0 `;`, or after its first
+    depth-0 brace block. Anything else (a field, variant, arm or argument)
+    ends after its depth-0 `,`, angle brackets counted so `Map<K, V>` stays
+    whole. Either stops before a closer of the enclosing block.
+    """
+    item = ITEM_KEYWORD.match(code, start)
+    angles = not item
     depth, k = 0, start
     while k < len(code):
         c = code[k]
-        if c in "([":
+        if c in OPENERS or (angles and c == "<"):
+            if c == "{" and depth == 0 and (item or not code[start:k].strip()):
+                return matching(code, k) + 1
             depth += 1
-        elif c in ")]":
+        elif c in CLOSERS or (angles and c == ">" and code[k - 1] not in "-="):
+            if depth == 0:
+                return k
             depth -= 1
-        elif depth == 0 and c == ";":
+        elif depth == 0 and (c == ";" or (c == "," and not item)):
             return k + 1
-        elif depth == 0 and c == "{":
-            return matching(code, k) + 1
         k += 1
     return len(code)
 
 
+def blank(code: str, spans: list[tuple[int, int]]) -> str:
+    out, done = [], 0
+    for a, b in sorted(spans):
+        if b > done:
+            a = max(a, done)
+            out += [code[done:a], NOT_NEWLINE.sub(" ", code[a:b])]
+            done = b
+    out.append(code[done:])
+    return "".join(out)
+
+
 def strip_tests(code: str) -> tuple[str, list[str]]:
-    """Blank every `#[cfg(test)]` item of sanitized `code`, and name the
-    modules it declares out of line (`#[cfg(test)] mod name;`)."""
-    if INNER_CFG_TEST.search(code):
-        return NOT_NEWLINE.sub(" ", code), []
-    spans, modules, k = [], [], 0
+    """Blank every `#[cfg(test)]` item of sanitized `code`, and every block
+    an inner `#![cfg(test)]` opens (the whole file at depth 0). Name the
+    modules declared out of line under `#[cfg(test)] mod name;`."""
+    spans, modules = [], []
+    for m in INNER_CFG_TEST.finditer(code):
+        block = enclosing_block(code, m.start())
+        spans.append((block[0], block[1] + 1) if block else (0, len(code)))
+    k = 0
     while m := CFG_TEST.search(code, k):
         item = m.end()
         while a := ATTRIBUTE.match(code, item):
@@ -62,12 +104,7 @@ def strip_tests(code: str) -> tuple[str, list[str]]:
             modules.append(declared.group(1))
         spans.append((m.start(), end))
         k = end
-    out, done = [], 0
-    for a, b in spans:
-        out += [code[done:a], NOT_NEWLINE.sub(" ", code[a:b])]
-        done = b
-    out.append(code[done:])
-    return "".join(out), modules
+    return blank(code, spans), modules
 
 
 @dataclass

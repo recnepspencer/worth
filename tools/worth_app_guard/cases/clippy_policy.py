@@ -32,4 +32,10 @@ CASES = [
                                          'disallowed-methods = [\n  "my_app::legacy::open",')),
         manifest=ON),
     Case("no clippy_toml declared: the policy is not checked", tree("warn", APP, ""), manifest={}),
+    Case("a config Clippy never discovers does not count", {
+        **{k: v for k, v in tree("deny", APP + DENY, "").items() if k != "clippy.toml"}, "conf/worth.toml": FULL},
+        errors=2, manifest={"clippy_toml": "conf/worth.toml"}),  # the file itself, and the package left without one
+    Case("a hidden .clippy.toml at the workspace root is discovered", {
+        **{k: v for k, v in tree("deny", APP + DENY, "").items() if k != "clippy.toml"}, ".clippy.toml": FULL},
+        manifest={"clippy_toml": ".clippy.toml"}),
 ]

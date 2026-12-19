@@ -3,18 +3,16 @@ manifest's `scopes_module`, so every scope an app grants or keys rows in
 is declared, named and reviewable together."""
 from __future__ import annotations
 
-import re
-
-from worth_app_guard.app import App, alternation
+from worth_app_guard.app import App
 from worth_app_guard.source import Finding
 
 
 def check(app: App):
-    call = re.compile(rf"\b{alternation(app.names('ScopeKey'))}\s*::\s*new\s*\(")
+    scope_key = app.names("ScopeKey")
     home = app.policy.scopes_module
     where = f"`{home}`" if home else "a `scopes_module` the manifest declares"
     for s in app.sources:
         if s.path == home:
             continue
-        for m in call.finditer(s.code):
+        for m in scope_key.finditer(s, r"\s*::\s*new\s*\("):
             yield Finding(s.path, s.line(m.start()), f"`ScopeKey::new` outside {where}")

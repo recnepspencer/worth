@@ -29,8 +29,8 @@ stale and fails with the exact lower count. `--diff <ref>` judges only files
 that differ from `ref` or are untracked, so an untouched file raises no stale
 ratchet. Use it on a branch, and a full scan before landing.
 
-The scan skips `tests/` directories, `#[cfg(test)]` items and
-`#![cfg(test)]` files, the modules `#[cfg(test)] mod name;` loads, `target/`
+The scan skips `tests/` directories, `#[cfg(test)]` items, the blocks
+`#![cfg(test)]` opens, the modules `#[cfg(test)] mod name;` loads, `target/`
 and hidden directories. Comments and literal contents are blanked before
 matching. Rules that read justification comments read the raw text at the
 same offsets.
@@ -44,19 +44,26 @@ pair of files. No registry needs editing.
 
 | Rule | Severity | Refuses |
 |---|---|---|
-| `facade-only` | error | Cargo dependencies (`[workspace.dependencies]`, `package =` aliases and `target.'..'` tables resolved) and Rust paths that name a `worth-*` crate other than the userland facades (`v2_guard_rules.USERLAND_FACADE`) or the app's own local packages |
-| `whole-table-reading` | error | `.rows(..)` chained onto `Reading::of` / `Reading::whole_tables` |
+| `facade-only` | error | Cargo dependencies (`[workspace.dependencies]`, `package =` aliases and `target.'..'` tables resolved) on a `worth-*` package other than a userland facade (`v2_guard_rules.USERLAND_FACADE`) or the app's own code, which is a `path` dependency inside the root. A git, registry or outside path dependency is never exempt, even if a local crate has the same name. Rust paths are checked against the dependencies of the file's own package. |
+| `whole-table-reading` | error | `.rows(..)` anywhere in the builder chain of `Reading::of` / `Reading::whole_tables` (`Reading::of(..).seed(..).rows(..)`) |
 | | advisory | a whole-table `Reading` without `// worth-whole-table: <reason>` on its line or the line above |
 | `raw-scope` | error | `ScopeKey::new` outside the manifest's `scopes_module` |
 | `unbounded-compute` | error | `ExecutionBudget::new(None, ..)`, `::UNLIMITED`, `::default()`, `CancellationToken::never()` / `::default()`, a `compute_job` run never calling `.work()`, `.check_stop` or `.charge`, directly or through a function in the same file |
 | `shadow-authority` | error | outside `composition_root`, a struct keeping `Arc`/`Weak` of a `Home` beside a `PinnedSnapshot` or `Session`, or an `impl Deref` targeting one |
-| `unclassed-ref` | advisory | a `#[derive(WorthSchema)]` struct with an `EntityRef<..>` field and no `disclosed_with`. `#[worth(independent_disclosure)]` silences it and is never required. |
+| `unclassed-ref` | advisory | a `#[derive(WorthSchema)]` struct with an `EntityRef<..>` field and no `disclosed_with` |
 | `macro-private` | error | `__private` / `__derived` anywhere in app source, `#[cfg(test)]` items included |
-| `clippy-policy` | error | with `clippy_toml` declared: a Clippy config under the root that lacks a policy path, or a workspace or package that does not deny `clippy::disallowed_methods` |
+| `clippy-policy` | error | with `clippy_toml` declared: a declared file Clippy never discovers (it must be `clippy.toml` or `.clippy.toml` beside the root's workspace `Cargo.toml`), a package that discovers no config under the root, a config under the root that lacks a policy path, or a workspace or package that does not deny `clippy::disallowed_methods` |
 
-The type names `Reading`, `ScopeKey`, `ExecutionBudget`, `CancellationToken`,
-`Home`, `PinnedSnapshot`, `Session`, `EntityRef` and `WorthSchema` are followed
-through `use .. as` renames and `type` aliases anywhere in the app.
+The names `Reading`, `ScopeKey`, `ExecutionBudget`, `CancellationToken`,
+`Arc`, `Weak`, `Home`, `PinnedSnapshot`, `Session`, `EntityRef` and
+`WorthSchema` are followed through `use .. as` renames and `type` aliases
+(`names.py`). A binding applies only where it is in scope: inside the block
+that writes it or, when written at a file's top level, in that file and
+wherever another file imports it.
+
+`#[cfg(test)]` removes only the item, field, variant or statement it marks.
+An inner `#![cfg(test)]` removes only its enclosing block, or the whole file
+when it is written at the file's top level.
 
 ## Manifest
 
@@ -71,8 +78,11 @@ through `use .. as` renames and `type` aliases anywhere in the app.
 }
 ```
 
-Paths are relative to `--root`. Every key is optional, and an unknown key
-refuses the run. A ratchet pins the exact error count of one rule in one
+Paths are relative to `--root`. Every key is optional. An unknown key, or
+any malformed value (`ratchets` not a list, a ratchet without exactly
+`rule`, `path`, `count` and `reason`, an unknown rule, a count that is not a
+positive integer, a blank reason), refuses the run with exit 2, before
+`--diff` narrows anything. A ratchet pins the exact error count of one rule in one
 file. It never covers an advisory, so a ratchet on an advisory-only finding
 is stale.
 

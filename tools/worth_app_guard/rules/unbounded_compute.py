@@ -11,8 +11,8 @@ from __future__ import annotations
 import re
 
 from v2_guard_syntax import Fn, matching
-from worth_app_guard.app import App, alternation
-from worth_app_guard.source import Finding
+from worth_app_guard.app import App
+from worth_app_guard.source import Finding, enclosing_block
 
 COMPUTE_JOB = re.compile(r"\.\s*compute_job\s*\(")
 RUN = r"\s*\.\s*run\s*\("
@@ -44,15 +44,21 @@ def statement_end(code: str, k: int) -> int:
 
 def runs(code: str, call: re.Match[str]):
     """Offsets of the `(` of every `.run(` the job `call` makes: chained
-    onto it, or on the `let` binding it initializes."""
+    onto it, or on the `let` binding it initializes, within the block that
+    binding lives in and before the name is bound again."""
     end = statement_end(code, call.start())
     head = code[statement_start(code, call.start()):call.start()]
     chained = re.compile(RUN).search(code, matching(code, call.end() - 1, "(", ")"), end)
     if chained:
         yield chained.end() - 1
     elif bound := LET.search(head):
-        for m in re.finditer(rf"\b{bound.group(1)}{RUN}", code[end:]):
-            yield end + m.end() - 1
+        name = re.escape(bound.group(1))
+        block = enclosing_block(code, call.start())
+        last = block[1] if block else len(code)
+        if rebound := re.compile(rf"\blet\s+(?:mut\s+)?{name}\b").search(code, end, last):
+            last = rebound.start()
+        for m in re.compile(rf"\b{name}{RUN}").finditer(code, end, last):
+            yield m.end() - 1
 
 
 def metered(body: str, fns: dict[str, str]) -> bool:
@@ -61,17 +67,16 @@ def metered(body: str, fns: dict[str, str]) -> bool:
 
 
 def check(app: App):
-    budget = alternation(app.names("ExecutionBudget"))
-    token = alternation(app.names("CancellationToken"))
+    budget, token = app.names("ExecutionBudget"), app.names("CancellationToken")
     unbounded = [
-        (re.compile(rf"\b{budget}\s*::\s*new\s*\(\s*None\b"), "a budget with no work ceiling"),
-        (re.compile(rf"\b{budget}\s*::\s*UNLIMITED\b"), "an unlimited budget"),
-        (re.compile(rf"\b{budget}\s*::\s*default\s*\(\s*\)"), "an unlimited (default) budget"),
-        (re.compile(rf"\b{token}\s*::\s*(?:never|default)\s*\(\s*\)"), "a token nothing can cancel"),
+        (budget, r"\s*::\s*new\s*\(\s*None\b", "a budget with no work ceiling"),
+        (budget, r"\s*::\s*UNLIMITED\b", "an unlimited budget"),
+        (budget, r"\s*::\s*default\s*\(\s*\)", "an unlimited (default) budget"),
+        (token, r"\s*::\s*(?:never|default)\s*\(\s*\)", "a token nothing can cancel"),
     ]
     for s in app.sources:
-        for pattern, what in unbounded:
-            for m in pattern.finditer(s.code):
+        for names, suffix, what in unbounded:
+            for m in names.finditer(s, suffix):
                 yield Finding(s.path, s.line(m.start()), f"{what}; bound it and pass the caller's cancellation")
         fns = {}
         for m in FN.finditer(s.code):

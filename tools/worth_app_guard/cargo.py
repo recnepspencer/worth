@@ -1,11 +1,11 @@
 """Cargo manifests of a scanned app: which package each dependency names.
 
 A dependency's package is its `package = "..."` (in its own entry or in
-the `[workspace.dependencies]` entry it inherits), else its key. Local
-packages are the app's own: workspace members, or standalone packages,
-whose manifests lie under the scanned root. A workspace above the root
-(the root is one member of a larger workspace) is read only to resolve
-inherited entries; its other members are not the app's.
+the `[workspace.dependencies]` entry it inherits), else its key. It is
+local, the app's own code, only when its source is a `path` inside the
+scanned root, resolved from the manifest that wrote the path. A workspace
+above the root (the root is one member of a larger workspace) is read only
+to resolve inherited entries.
 """
 from __future__ import annotations
 
@@ -23,6 +23,7 @@ class Dependency:
     package: str  # the package it resolves to
     line: int
     table: str    # e.g. `dependencies` or `target.'cfg(unix)'.dependencies`
+    local: bool   # a path dependency inside the scanned root
 
 
 @dataclass
@@ -74,43 +75,31 @@ class Workspaces:
         return None
 
 
-def members(workspace: Manifest) -> set[pathlib.Path]:
-    """The resolved directories a workspace's `members` globs name."""
-    base = workspace.path.parent
-    dirs = {base} if "package" in workspace.data else set()
-    for pattern in workspace.data["workspace"].get("members", []):
-        dirs |= {p.resolve() for p in base.glob(pattern) if (p / "Cargo.toml").is_file()}
-    return {d.resolve() for d in dirs}
-
-
-def local_packages(manifests: list[Manifest], workspaces: Workspaces) -> set[str]:
-    local = set()
-    for m in manifests:
-        if not m.package:
-            continue
-        workspace = workspaces.of(m)
-        if workspace is None or m.path.parent.resolve() in members(workspace):
-            local.add(m.package)
-    return local
-
-
-def dependencies(manifest: Manifest, workspaces: Workspaces) -> list[Dependency]:
+def dependencies(manifest: Manifest, workspaces: Workspaces, root: pathlib.Path) -> list[Dependency]:
     """Every dependency the manifest declares, its own `[workspace.dependencies]`
-    included, each resolved to its package."""
+    included, each resolved to its package and its source."""
     workspace = workspaces.of(manifest)
     inherited = workspace.data["workspace"].get("dependencies", {}) if workspace else {}
-    tables = [(kind, manifest.data.get(kind, {})) for kind in KINDS]
+    tables = [(kind, manifest.data.get(kind, {}), manifest) for kind in KINDS]
     for target, spec in manifest.data.get("target", {}).items():
-        tables += [(f"target.'{target}'.{kind}", spec.get(kind, {})) for kind in KINDS]
+        tables += [(f"target.'{target}'.{kind}", spec.get(kind, {}), manifest) for kind in KINDS]
     if manifest.is_workspace():
-        tables.append(("workspace.dependencies", inherited))
+        tables.append(("workspace.dependencies", inherited, manifest))
     out = []
-    for table, entries in tables:
+    for table, entries, declaring in tables:
         for key, spec in entries.items():
-            entry = spec if isinstance(spec, dict) else {}
-            if entry.get("workspace") is True:
+            entry, base = (spec if isinstance(spec, dict) else {}), declaring
+            if entry.get("workspace") is True and workspace:
                 parent = inherited.get(key, {})
-                entry = {**(parent if isinstance(parent, dict) else {}), **entry}
+                entry, base = {**(parent if isinstance(parent, dict) else {}), **entry}, workspace
             out.append(Dependency(key, str(entry.get("package", key)),
-                                  key_line(manifest.text, key, table), table))
+                                  key_line(manifest.text, key, table), table,
+                                  is_local(entry, base.path.parent, root)))
     return out
+
+
+def is_local(entry: dict, base: pathlib.Path, root: pathlib.Path) -> bool:
+    """A `path` dependency resolving inside the scanned root is the app's own
+    code; a git, registry or outside path dependency never is, whatever its name."""
+    path = entry.get("path")
+    return isinstance(path, str) and "git" not in entry and (base / path).resolve().is_relative_to(root.resolve())

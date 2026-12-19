@@ -4,10 +4,10 @@ from __future__ import annotations
 
 import functools
 import pathlib
-import re
 from dataclasses import dataclass, field
 
 from worth_app_guard import cargo
+from worth_app_guard.names import Names, resolve
 from worth_app_guard.policy import Policy
 from worth_app_guard.source import Source
 
@@ -22,28 +22,16 @@ class App:
     workspaces: cargo.Workspaces = field(default_factory=cargo.Workspaces)
 
     @functools.cached_property
-    def local_packages(self) -> set[str]:
-        return cargo.local_packages(self.manifests, self.workspaces)
-
-    @functools.cached_property
     def dependencies(self) -> dict[str, list[cargo.Dependency]]:
-        return {m.rel: cargo.dependencies(m, self.workspaces) for m in self.manifests}
+        return {m.rel: cargo.dependencies(m, self.workspaces, self.root) for m in self.manifests}
+
+    def package_of(self, s: Source) -> cargo.Manifest | None:
+        """The package manifest nearest above a source file."""
+        packages = {pathlib.PurePosixPath(m.rel).parent: m for m in self.manifests if m.package}
+        here = pathlib.PurePosixPath(s.path).parent
+        return next((packages[d] for d in (here, *here.parents) if d in packages), None)
 
     @functools.cache
-    def names(self, ident: str) -> frozenset[str]:
-        """`ident` and every name the app binds to it, through `use .. as`
-        renames and `type` aliases, transitively and across files."""
-        found = {ident}
-        while True:
-            alt = "|".join(sorted(map(re.escape, found)))
-            renamed = re.compile(rf"\b(?:{alt})\s+as\s+(\w+)")
-            aliased = re.compile(rf"\btype\s+(\w+)\b[^=;]*=\s*(?:[\w:]*::)?(?:{alt})\b\s*(?:<[^;]*)?;")
-            more = {m.group(1) for s in self.sources for p in (renamed, aliased)
-                    for m in p.finditer(s.code)} - {"_"}
-            if more <= found:
-                return frozenset(found)
-            found |= more
-
-
-def alternation(names: frozenset[str]) -> str:
-    return "(?:" + "|".join(sorted(map(re.escape, names))) + ")"
+    def names(self, *roots: str) -> Names:
+        """Where `roots`, and every rename or plain alias of them, are in scope."""
+        return resolve(self.sources, frozenset(roots))

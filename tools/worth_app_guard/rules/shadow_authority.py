@@ -2,81 +2,70 @@
 
 Outside the manifest's `composition_root`, refused: a struct (braced, tuple,
 generic or multiline) that keeps a shared `Home` handle (`Arc<..Home..>` or
-`Weak<..Home..>`, any path, alias or rename) beside a `PinnedSnapshot` or
-`Session`, and an `impl Deref` whose `Target` is one of those views. Either
-lets code reach the home's authority around the session it was handed.
+`Weak<..Home..>`, through any path, rename of `Arc`, `Weak` or `Home`, or
+alias of the handle) beside a `PinnedSnapshot` or `Session`, and an
+`impl Deref` whose `Target` is one of those views. Either lets code reach
+the home's authority around the session it was handed.
 """
 from __future__ import annotations
 
 import re
 
-from v2_guard_syntax import angle_end, impl_ranges, matching
-from worth_app_guard.app import App, alternation
-from worth_app_guard.source import Finding
+from v2_guard_syntax import angle_end, matching
+from worth_app_guard.app import App
+from worth_app_guard.names import Names, resolve
+from worth_app_guard.source import Finding, Source
 
-SHARED = re.compile(r"\b(?:Weak|Arc)\s*<")
-TYPE_ALIAS = re.compile(r"\btype\s+(\w+)\b[^=;]*=([^;]*);")
 STRUCT = re.compile(r"\bstruct\s+(\w+)\s*")
 DEREF = re.compile(r"\bimpl\b[^{;]*?\bDeref\s+for\b[^{;]*\{")
 TARGET = re.compile(r"\btype\s+Target\s*=([^;]*);")
 
 
-class Names:
+class Handles:
+    """Names in scope for a shared home handle and for a session or snapshot."""
+
     def __init__(self, app: App):
-        self.home = re.compile(rf"\b{alternation(app.names('Home'))}\b")
-        self.view = app.names("PinnedSnapshot") | app.names("Session")
-        self.shared: set[str] = set()
-        aliases = []
-        for s in app.sources:
-            impls = impl_ranges(s.code, r"\w+")  # associated types such as `Target` are not aliases
-            aliases += [m.groups() for m in TYPE_ALIAS.finditer(s.code)
-                        if not any(a <= m.start() <= b for a, b in impls)]
-        while True:
-            shared = {n for n, rhs in aliases if self.holds_home(rhs)}
-            view = {n for n, rhs in aliases if self.holds_view(rhs)}
-            if shared <= self.shared and view <= self.view:
-                return
-            self.shared |= shared
-            self.view |= view
+        self.pointer, self.home = app.names("Arc", "Weak"), app.names("Home")
+        self.view = resolve(app.sources, frozenset({"PinnedSnapshot", "Session"}),
+                            lambda names, s, a, b: names.any(s, a, b))
+        self.shared = resolve(app.sources, frozenset(), self.shares_home)
 
-    def holds_home(self, text: str) -> bool:
-        if self.shared and re.search(rf"\b{alternation(frozenset(self.shared))}\b", text):
+    def shares_home(self, shared: Names, s: Source, start: int, end: int) -> bool:
+        if shared.any(s, start, end):
             return True
-        return any(self.home.search(text, m.end(), angle_end(text, m.end() - 1))
-                   for m in SHARED.finditer(text))
+        for m in self.pointer.finditer(s, r"\s*<", start, end):
+            if self.home.any(s, m.end(), angle_end(s.code, m.end() - 1)):
+                return True
+        return False
 
-    def holds_view(self, text: str) -> bool:
-        return bool(re.search(rf"\b{alternation(frozenset(self.view))}\b", text))
 
-
-def struct_body(code: str, m: re.Match[str]) -> str:
+def struct_body(code: str, m: re.Match[str]) -> tuple[int, int]:
     k = m.end()
     if code.startswith("<", k):
         k = angle_end(code, k) + 1
     while k < len(code) and code[k].isspace():
         k += 1
     if code.startswith("(", k):
-        return code[k:matching(code, k, "(", ")") + 1]
+        return k, matching(code, k, "(", ")") + 1
     brace, semi = code.find("{", k), code.find(";", k)
     if brace < 0 or 0 <= semi < brace:
-        return ""
-    return code[brace:matching(code, brace) + 1]
+        return k, k
+    return brace, matching(code, brace) + 1
 
 
 def check(app: App):
-    names = Names(app)
+    handles = Handles(app)
     for s in app.sources:
         if app.policy.in_composition_root(s.path):
             continue
         for m in STRUCT.finditer(s.code):
-            body = struct_body(s.code, m)
-            if names.holds_home(body) and names.holds_view(body):
+            a, b = struct_body(s.code, m)
+            if handles.shares_home(handles.shared, s, a, b) and handles.view.any(s, a, b):
                 yield Finding(s.path, s.line(m.start()),
                               f"`{m.group(1)}` keeps a shared Home beside a PinnedSnapshot/Session; "
                               "hold the session you were handed, or move it to the composition root")
         for m in DEREF.finditer(s.code):
-            body = s.code[m.end() - 1:matching(s.code, m.end() - 1) + 1]
-            target = TARGET.search(body)
-            if target and names.holds_view(target.group(1)):
+            target = TARGET.search(s.code, m.end() - 1, matching(s.code, m.end() - 1) + 1)
+            if target and handles.view.any(s, target.start(1), target.end(1)):
                 yield Finding(s.path, s.line(m.start()),
                               "`Deref` to a PinnedSnapshot/Session outside the composition root")

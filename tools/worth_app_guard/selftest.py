@@ -72,7 +72,7 @@ UNCLASSED = {"Cargo.toml": APP_CARGO,
              "src/lib.rs": "#[derive(WorthSchema)]\npub struct L { pub po: EntityRef<Po> }\n"}
 
 
-def ratchet(count: int, rule: str = "raw-scope", path: str = "src/program.rs") -> dict:
+def ratchet(count: object, rule: object = "raw-scope", path: str = "src/program.rs") -> dict:
     return {"ratchets": [{"rule": rule, "path": path, "count": count, "reason": "Migrated in Phase 6"}]}
 
 
@@ -104,6 +104,13 @@ def check_cli(tmp: pathlib.Path) -> list[str]:
            UNCLASSED, manifest=ratchet(1, "unclassed-ref", "src/lib.rs"))
     expect("unknown ratchet rule refuses", 2, "unknown rule", SCOPED, manifest=ratchet(2, "raw-scopes"))
     expect("unknown manifest key refuses", 2, "unknown manifest keys", SCOPED, manifest={"scope_module": "x"})
+    malformed = [("null ratchets", {"ratchets": None}, "`ratchets` must be a list"),
+                 ("object ratchets", {"ratchets": {}}, "`ratchets` must be a list"),
+                 ("string count", ratchet("2"), "positive integer count"),
+                 ("list rule", ratchet(2, ["raw-scope"]), "unknown rule"),
+                 ("blank reason", {"ratchets": [{**ratchet(2)["ratchets"][0], "reason": " "}]}, "needs a reason")]
+    for name, manifest, needle in malformed:  # refused before --diff narrows anything
+        expect(f"malformed manifest {name}", 2, needle, SCOPED, "--diff", "HEAD", manifest=manifest)
     expect("advisory alone passes", 0, "advisories (1, not failing)", UNCLASSED)
     expect("strict advisories fail", 1, "failing under --strict-advisories", UNCLASSED, "--strict-advisories")
     failures += check_diff(tmp / "diff")

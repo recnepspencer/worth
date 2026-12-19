@@ -29,4 +29,11 @@ CASES = [
         "struct Pins { home_id: HomeId, pinned: PinnedSnapshot<App> }\n"
         "// struct Shadow { home: Arc<Home<App>>, session: Session<App> }\n"
         "impl Deref for Wrapper { type Target = Vec<u8>; fn deref(&self) -> &Vec<u8> { &self.0 } }\n")}),
+    Case("renamed Arc and Weak still share the home", {"src/lib.rs": (
+        "use std::sync::Arc as Shared;\nuse std::sync::Weak as W;\n"
+        "struct Front<P> { home: Shared<Home<P>>, session: Session<P> }\n"
+        "struct Back<P> { home: W<worth_query_host::Home<P>>, pinned: PinnedSnapshot<P> }\n")}, errors=2),
+    Case("a rename of Arc in another module does not reach this one", {"src/lib.rs": (
+        "mod a { use std::sync::Arc as Shared; }\n"
+        "mod b { struct Shared<T>(T); struct Front<P> { home: Shared<Home<P>>, session: Session<P> } }\n")}),
 ]

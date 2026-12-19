@@ -46,6 +46,21 @@ class Policy:
         return root is not None and (path == root or path.startswith(root.rstrip("/") + "/"))
 
 
+def parse_ratchet(entry: object, rules: set[str]) -> Ratchet:
+    if not isinstance(entry, dict) or set(entry) != RATCHET_KEYS:
+        raise PolicyError(f"a ratchet has exactly the keys {sorted(RATCHET_KEYS)}: {entry!r}")
+    rule, path, count, reason = (entry[k] for k in ("rule", "path", "count", "reason"))
+    if not isinstance(rule, str) or rule not in rules:
+        raise PolicyError(f"ratchet names unknown rule {rule!r} (rules: {sorted(rules)})")
+    if not isinstance(path, str) or not path.strip():
+        raise PolicyError(f"ratchet {rule} needs a path, got {path!r}")
+    if type(count) is not int or count < 1:
+        raise PolicyError(f"ratchet {rule} {path} needs a positive integer count, got {count!r}")
+    if not isinstance(reason, str) or not reason.strip():
+        raise PolicyError(f"ratchet {rule} {path} needs a reason, got {reason!r}")
+    return Ratchet(rule, pathlib.PurePosixPath(path).as_posix(), count, reason)
+
+
 def parse(data: object, rules: set[str], root: pathlib.Path) -> Policy:
     if not isinstance(data, dict):
         raise PolicyError("the manifest is not a JSON object")
@@ -60,19 +75,11 @@ def parse(data: object, rules: set[str], root: pathlib.Path) -> Policy:
         if not isinstance(value, str) or not value or not (root / value).exists():
             raise PolicyError(f"`{key}` must name an existing path under the root, got {value!r}")
         setattr(policy, key, pathlib.PurePosixPath(value).as_posix())
-    for entry in data.get("ratchets", []):
-        if not isinstance(entry, dict) or set(entry) != RATCHET_KEYS:
-            raise PolicyError(f"a ratchet has exactly the keys {sorted(RATCHET_KEYS)}: {entry!r}")
-        path = entry["path"]
-        if not isinstance(path, str) or not path:
-            raise PolicyError(f"a ratchet names no path: {entry!r}")
-        ratchet = Ratchet(entry["rule"], pathlib.PurePosixPath(path).as_posix(), entry["count"], entry["reason"])
-        if ratchet.rule not in rules:
-            raise PolicyError(f"ratchet names unknown rule {ratchet.rule!r} (rules: {sorted(rules)})")
-        if type(ratchet.count) is not int or ratchet.count < 1:
-            raise PolicyError(f"ratchet {ratchet.rule} {ratchet.path} needs a positive integer count")
-        if not isinstance(ratchet.reason, str) or not ratchet.reason.strip():
-            raise PolicyError(f"ratchet {ratchet.rule} {ratchet.path} needs a reason")
+    ratchets = data.get("ratchets", [])
+    if not isinstance(ratchets, list):
+        raise PolicyError(f"`ratchets` must be a list, got {ratchets!r}")
+    for entry in ratchets:
+        ratchet = parse_ratchet(entry, rules)
         if (ratchet.rule, ratchet.path) in policy.ratchets:
             raise PolicyError(f"duplicate ratchet {ratchet.rule} {ratchet.path}")
         policy.ratchets[(ratchet.rule, ratchet.path)] = ratchet
