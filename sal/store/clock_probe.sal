@@ -1,0 +1,117 @@
+-- The bounded CLOCK hand. One probe walks a shard's ring at most twice from
+-- the hand: the first lap ages reference bits and takes the first unpinned
+-- cold probation frame, the second takes any unpinned frame, and an
+-- all-pinned ring fails closed after `2 * len` probes.
+
+-- Three `Bool`s: one byte each, so a frame is 3 bytes.
+record ClockEntry
+  pinned: Bool
+  referenced: Bool
+  protected: Bool
+end
+
+record ClockProbe
+  victim: Option<Int>
+  probes: Int
+end
+
+-- The slot `step` places after `hand` on a ring of `len`.
+function position(hand: Int, step: Int, len: Int) returns Int
+  requires hand >= 0
+  requires hand < len
+  requires step >= 0
+  requires step < len
+  requires len <= 0xFFFFFFFF
+  ensures result >= 0 and result < len
+  ensures hand + step >= len or result == hand + step
+  ensures hand + step < len or result == hand + step - len
+  -- Both candidates fit Int under the ring bound, even before selection.
+  let sum = hand + step
+  let wrapped = sum - len
+  return if sum < len
+    sum
+  else
+    wrapped
+  end
+end
+
+-- The first-lap aging of one unpinned frame that is not cold: a re-referenced
+-- frame is promoted to the protected tier, a protected one that went cold is
+-- demoted to probation.
+function agedEntry(entry: ClockEntry) returns ClockEntry
+  requires not entry.pinned
+  requires entry.referenced or entry.protected
+  ensures not result.pinned and not result.referenced
+  ensures result.protected == entry.referenced
+  return ClockEntry(pinned: false, referenced: false, protected: entry.referenced)
+end
+
+-- The victim, if any, is an unpinned frame of the ring.
+function victimUnpinned(ring: Slice<ClockEntry>, victim: Option<Int>) returns Bool
+  return match victim
+    case Some(at)
+      at >= 0 and at < sliceLength(ring) and not sliceGet(ring, at).pinned
+    case None
+      true
+  end
+end
+
+-- The first lap: age reference bits and take a cold probation frame.
+-- `position` keeps `at < len`, so Rust's "a missing frame reads as pinned"
+-- fallback is unreachable; `sliceGet` would trap rather than invent one.
+function firstLap(edit ring: Slice<ClockEntry>, hand: Int) returns ClockProbe
+  requires hand >= 0
+  requires hand < sliceLength(ring)
+  requires sliceLength(ring) <= 0xFFFFFFFF
+  ensures sliceLength(ring) == old(sliceLength(ring))
+  ensures result.probes <= sliceLength(ring)
+  ensures victimUnpinned(ring, result.victim)
+  let len = sliceLength(ring)
+  for step in 0..len
+    let at = position(hand, step, len)
+    let entry = sliceGet(ring, at)
+    if not entry.pinned
+      if entry.referenced or entry.protected
+        sliceSet(edit ring, at, agedEntry(entry))
+      else
+        return ClockProbe(victim: Some(at), probes: step + 1)
+      end
+    end
+  end
+  return ClockProbe(victim: None, probes: len)
+end
+
+-- The second lap takes any unpinned frame. clockProbe checks allPinned
+-- once on failure, rather than rescanning the whole ring in both functions.
+function secondLap(ring: Slice<ClockEntry>, hand: Int) returns ClockProbe
+  requires hand >= 0
+  requires hand < sliceLength(ring)
+  requires sliceLength(ring) <= 0xFFFFFFFF
+  ensures result.probes <= sliceLength(ring)
+  ensures victimUnpinned(ring, result.victim)
+  let len = sliceLength(ring)
+  for step in 0..len
+    let at = position(hand, step, len)
+    if not sliceGet(ring, at).pinned
+      return ClockProbe(victim: Some(at), probes: step + 1)
+    end
+  end
+  return ClockProbe(victim: None, probes: len)
+end
+
+-- Find a victim within two laps of the hand, or fail closed when every frame
+-- is pinned.
+function clockProbe(edit ring: Slice<ClockEntry>, hand: Int) returns ClockProbe
+  requires hand >= 0
+  requires hand < sliceLength(ring)
+  requires sliceLength(ring) <= 0xFFFFFFFF
+  ensures result.probes <= 2 * sliceLength(ring)
+  ensures victimUnpinned(ring, result.victim)
+  ensures isSome(result.victim) or allPinned(ring)
+  let first = firstLap(edit ring, hand)
+  if isSome(first.victim)
+    return first
+  end
+  let second = secondLap(ring, hand)
+  return ClockProbe(victim: second.victim, probes: first.probes + second.probes)
+end
