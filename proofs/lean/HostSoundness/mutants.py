@@ -32,6 +32,7 @@ R = "RefusalNonInterference.lean"
 V = "Governance.lean"
 A = "AuditProjection.lean"
 Y = "ReplayAuthority.lean"
+O = "ClassOwnerProjection.lean"
 MUTANTS: list[tuple[str, str, str, str]] = [
     ("posture: the reach walks memberships from group to member", P,
      "  | group {m g : Nat} : Reach A P m → A.groups m g = true → Reach A P g",
@@ -359,6 +360,12 @@ MUTANTS: list[tuple[str, str, str, str]] = [
     ("replay: an undo takes back a sent effect", Y,
      "  else if d = .undo ∧ passed.any Commit.sent = true then .error .effectSent\n", ""),
     ("replay: the home itself is refused", Y, "  | none, _ => true\n", "  | none, passed => passed.isEmpty\n"),
+    ("owner: a hidden row is named by its physical presence", O,
+     "  if shown s e then\n    some", "  if (s e).present then\n    some"),
+    ("owner: a visible unclassed row reports no class", O,
+     "      | .unclassed => .unclassed\n", "      | .unclassed => .undisclosed\n"),
+    ("owner: a visible root does not name itself", O,
+     "      | .root => .root e\n", "      | .root => .undisclosed\n"),
 ]
 
 

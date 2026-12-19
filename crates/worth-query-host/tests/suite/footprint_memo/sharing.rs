@@ -87,6 +87,8 @@ fn other_inputs_and_other_disclosures_finish_while_a_producer_is_blocked() {
     assert_eq!(home.memo_stats().unwrap().resident, 3);
 }
 
+// Debug builds trap the outer-pin read first (`outer_reads`).
+#[cfg(not(debug_assertions))]
 #[test]
 fn a_captured_snapshot_cannot_deadlock_two_nested_producers() {
     let (_home, editor) = editor_home();

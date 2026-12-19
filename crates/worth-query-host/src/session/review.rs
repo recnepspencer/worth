@@ -290,7 +290,7 @@ pub(super) fn review(
                 changes.note_row(core, (row.entity, row.aspect), shown);
             }
             Some(Landed {
-                changes: changes.into_changes(),
+                changes: changes.landed(&landing.owners),
                 rows: attributed::landed_rows(core, landing.rows)?,
                 edges: attributed::landed_edges(core, landing.edges),
             })

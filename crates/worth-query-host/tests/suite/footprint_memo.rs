@@ -303,30 +303,10 @@ fn a_reopened_footprint_under_revoked_rights_cannot_hide_a_deletion() {
     assert_eq!(result, 0);
 }
 
-mod sharing;
-
+mod memo_writer;
 #[cfg(debug_assertions)]
-#[test]
-fn persisted_producer_refuses_outer_reads_and_unwinds_before_retry() {
-    use super::fixture::PartsByName;
-    use std::panic::{catch_unwind, AssertUnwindSafe};
-    let (home, session) = editor_home();
-    let pin = session.pin().unwrap();
-    let reading = Reading::of(b"guard");
-    let attempt = catch_unwind(AssertUnwindSafe(|| {
-        home.produce_persisted::<PartCount>(&pin, reading, |_| {
-            Ok(pin.query(PartsByName)?.rows().len() as u64)
-        })
-    }));
-    assert!(attempt.is_err());
-    assert!(pin.query(PartsByName).unwrap().rows().is_empty());
-    let count = home
-        .produce_persisted::<PartCount>(&pin, reading, |reads| {
-            Ok(reads.query(PartsByName)?.rows().len() as u64)
-        })
-        .unwrap();
-    assert_eq!(count, 0);
-}
+mod outer_reads;
+mod sharing;
 
 #[test]
 fn operator_samples_isolate_readings_and_hidden_work_across_principals() {

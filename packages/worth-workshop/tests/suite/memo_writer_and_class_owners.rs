@@ -1,0 +1,222 @@
+//! A consumer built on the two facades alone: a producer host persists its
+//! readings through a memo writer without holding the home, and a clerk
+//! who reads one partition sees each changed ticket's desk exactly as that
+//! side of the change discloses it.
+
+use std::sync::Arc;
+
+use worth_query_decl::{
+    worth_program, BoundedString, BranchAuthorization, EntityRef, RebacPolicy, WorthAction,
+    WorthProducer, WorthSchema,
+};
+use worth_query_host::{
+    Ability, Acted, ChangeKind, ClassOwner, Error, Grant, GrantTarget, Home, HomeConfig, HomeId,
+    ManualClock, MemoWriter, PinnedSnapshot, RamDisk, RamMedia, Reading, Rights, Run, ScopeKey,
+    Session, Timestamp, MAIN,
+};
+
+type Test = Result<(), Box<dyn std::error::Error>>;
+
+#[derive(WorthSchema)]
+#[worth(entity = "shop.desk")]
+pub struct Desk {
+    pub name: BoundedString<16>,
+}
+
+#[derive(WorthSchema)]
+#[worth(entity = "shop.ticket", disclosed_with = Desk)]
+pub struct Ticket {
+    pub desk: EntityRef<Desk>,
+    pub hours: i64,
+}
+
+#[derive(WorthSchema)]
+#[worth(entity = "shop.label")]
+pub struct Label {
+    pub text: BoundedString<16>,
+}
+
+#[derive(WorthAction)]
+#[worth(action = "shop.file", writes(Desk, Ticket, Label))]
+pub struct File {}
+
+/// The hours of the tickets the reader sees.
+#[derive(WorthProducer)]
+#[worth(producer = "shop.hours", evaluation = fresh, output = i64, reads(Ticket))]
+pub struct Hours;
+
+worth_program! {
+    pub struct Shop;
+    name: "shop",
+    version: 1,
+    entities: [Desk, Ticket, Label],
+    actions: [File],
+    producers: [Hours],
+    authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+}
+
+const EAST: ScopeKey = ScopeKey::new(1);
+const WEST: ScopeKey = ScopeKey::new(2);
+
+fn open(disk: &RamDisk) -> Result<Home<Shop>, Error> {
+    let clock = Arc::new(ManualClock::new(Timestamp::from_unix_micros(1)));
+    let key = worth_query_host::CursorKey::new([5; 32]);
+    let config = HomeConfig::new(HomeId::from_bytes([5; 16]), clock, key);
+    Ok(Home::<Shop>::open(RamMedia::new(disk), config)?.0)
+}
+
+/// `name`, holding `abilities` on `scopes` and on `main`.
+fn member(
+    home: &Home<Shop>,
+    name: &str,
+    abilities: &[Ability],
+    scopes: &[ScopeKey],
+) -> Result<Session<Shop>, Error> {
+    let governance = home.governance();
+    let who = governance.register_principal(name.as_bytes())?;
+    let grant = |label: String, rights: Rights, target| {
+        let id = governance.grant_id(label.as_bytes());
+        governance.grant(&Grant::allow(id, who, rights, target))
+    };
+    for scope in scopes {
+        grant(
+            format!("{name}@{}", scope.get()),
+            Rights::of(abilities),
+            GrantTarget::Scope(*scope),
+        )?;
+    }
+    let mut on_main = vec![Ability::Enter, Ability::Commit];
+    on_main.extend_from_slice(abilities);
+    grant(
+        format!("{name}@main"),
+        Rights::of(&on_main),
+        GrantTarget::Branch(MAIN),
+    )?;
+    home.session(who)
+}
+
+fn file<R>(
+    clerk: &Session<Shop>,
+    write: impl FnMut(&mut worth_query_host::Draft<'_, Shop, File>) -> Result<R, Error>,
+) -> Result<R, Error> {
+    let acted = clerk.act::<File, _>(Run::Fresh, clerk.principal(), None, write);
+    Ok(acted.and_then(Acted::executed)?.0)
+}
+
+/// A producer host that holds a memo writer, never the home.
+fn hours(
+    writer: &MemoWriter<Shop>,
+    pin: &PinnedSnapshot<Shop>,
+    ticket: EntityRef<Ticket>,
+) -> Result<i64, Error> {
+    let rows = [ticket.id()];
+    let reading = Reading::of(b"hours").rows(&rows);
+    writer.produce_persisted::<Hours>(pin, reading, |reads| Ok(reads.row(ticket)?.hours))
+}
+
+#[test]
+fn a_producer_host_persists_through_a_memo_writer_that_never_holds_the_home() -> Test {
+    let disk = RamDisk::new();
+    let home = open(&disk)?;
+    let clerk = member(&home, "clerk", &[Ability::Read, Ability::Write], &[EAST])?;
+    let who = clerk.principal();
+    let ticket = file(&clerk, |w| {
+        w.in_scope(EAST);
+        let desk = w.insert(Desk {
+            name: BoundedString::new("front")?,
+        })?;
+        w.insert(Ticket { desk, hours: 3 })
+    })?;
+    let writer = home.memo_writer();
+    let pin = clerk.pin()?;
+    let worker = writer.clone();
+    let computed = std::thread::scope(|s| s.spawn(|| hours(&worker, &pin, ticket)).join());
+    assert_eq!(computed.map_err(|_| "the producer host panicked")??, 3);
+    drop((pin, clerk));
+    home.close()?;
+    drop(home);
+    let home = open(&disk)?;
+    let pin = home.session(who)?.pin()?;
+    let stale = hours(&writer, &pin, ticket);
+    assert!(
+        matches!(stale, Err(Error::Relational(_))),
+        "a dropped home's writer refuses"
+    );
+    let rows = [ticket.id()];
+    let reading = Reading::of(b"hours").rows(&rows);
+    let mut recomputed = false;
+    let warm = home
+        .memo_writer()
+        .produce_persisted::<Hours>(&pin, reading, |_| {
+            recomputed = true;
+            Ok(0)
+        });
+    assert_eq!(
+        (warm?, recomputed),
+        (3, false),
+        "the reopened home reuses the saved reading"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_ticket_moving_into_sight_names_its_desk_only_once_visible() -> Test {
+    let home = open(&RamDisk::new())?;
+    let teller = member(
+        &home,
+        "teller",
+        &[Ability::Read, Ability::Write],
+        &[EAST, WEST],
+    )?;
+    let clerk = member(&home, "clerk", &[Ability::Read], &[EAST])?;
+    let (desk, ticket, label) = file(&teller, |w| {
+        w.in_scope(WEST);
+        let desk = w.insert(Desk {
+            name: BoundedString::new("back")?,
+        })?;
+        let ticket = w.insert(Ticket { desk, hours: 1 })?;
+        w.in_scope(EAST);
+        let label = w.insert(Label {
+            text: BoundedString::new("rush")?,
+        })?;
+        Ok((desk, ticket, label))
+    })?;
+    let before = clerk.pin()?;
+    file(&teller, |w| {
+        w.move_scope(desk, EAST)?;
+        w.set(label, Label::TEXT, BoundedString::new("calm")?)
+    })?;
+    let changes = clerk.pin()?.diff_from(&before)?;
+    let of = |id| {
+        (changes.iter())
+            .find(|change| change.entity == id)
+            .ok_or("a changed row is missing")
+    };
+    let cases = [
+        (
+            desk.id(),
+            ChangeKind::Inserted,
+            None,
+            Some(ClassOwner::Root(desk.id())),
+        ),
+        (
+            ticket.id(),
+            ChangeKind::Inserted,
+            None,
+            Some(ClassOwner::OwnedBy(desk.id())),
+        ),
+    ];
+    for (id, kind, before, after) in cases {
+        let change = of(id)?;
+        assert_eq!(
+            (&change.kind, change.before_owner, change.after_owner),
+            (&kind, before, after)
+        );
+    }
+    let unclassed = Some(ClassOwner::Unclassed);
+    assert_eq!(
+        (of(label.id())?.before_owner, of(label.id())?.after_owner),
+        (unclassed, unclassed)
+    );
+    Ok(())
+}

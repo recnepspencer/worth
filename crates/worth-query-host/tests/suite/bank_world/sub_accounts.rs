@@ -131,7 +131,7 @@ fn a_class_owner_moves_all_children_and_keeps_their_formula_dependencies() {
     let moved = after.diff_from(&before).unwrap();
     for child in children {
         let change = moved.iter().find(|row| row.entity == child.id()).unwrap();
-        let owner = Some(opened.account.id());
+        let owner = Some(ClassOwner::OwnedBy(opened.account.id()));
         assert_eq!((change.before_owner, change.after_owner), (owner, owner));
         let row = after.view(child).unwrap();
         assert_eq!(row.parent, opened.account);
@@ -168,7 +168,10 @@ fn class_owners_follow_the_disclosed_side_of_snapshots_and_live_changes() {
     assert_eq!(updated.len(), 1);
     assert_eq!(
         (updated[0].before_owner, updated[0].after_owner),
-        (Some(root), Some(root))
+        (
+            Some(ClassOwner::OwnedBy(root)),
+            Some(ClassOwner::OwnedBy(root))
+        )
     );
     assert_eq!(stream.poll().unwrap(), Frame::Delta(updated));
     act::<Teller, _>(&teller, |w| w.delete(account)).unwrap();
@@ -177,8 +180,12 @@ fn class_owners_follow_the_disclosed_side_of_snapshots_and_live_changes() {
     for id in [root, child.id()] {
         let added = inserted.iter().find(|row| row.entity == id).unwrap();
         let gone = removed.iter().find(|row| row.entity == id).unwrap();
-        assert_eq!((added.before_owner, added.after_owner), (None, Some(root)));
-        assert_eq!((gone.before_owner, gone.after_owner), (Some(root), None));
+        let owner = Some(match id == root {
+            true => ClassOwner::Root(root),
+            false => ClassOwner::OwnedBy(root),
+        });
+        assert_eq!((added.before_owner, added.after_owner), (None, owner));
+        assert_eq!((gone.before_owner, gone.after_owner), (owner, None));
         assert_eq!(after.class_owner(id).unwrap(), ClassOwner::Undisclosed);
     }
 }
@@ -209,7 +216,10 @@ fn hidden_classes_and_absent_classes_give_the_same_viewer_answers() {
     assert_eq!(changes, now.diff_from(&concealed).unwrap());
     assert_eq!(changes.len(), 1);
     assert_eq!(changes[0].entity, visible.id());
-    assert_eq!(changes[0].after_owner, Some(shown.id()));
+    assert_eq!(
+        changes[0].after_owner,
+        Some(ClassOwner::OwnedBy(shown.id()))
+    );
     home.governance()
         .revoke(
             GrantTarget::Entity(shown.id()),

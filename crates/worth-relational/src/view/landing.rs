@@ -10,6 +10,7 @@ use std::ops::ControlFlow;
 use worth_authz::{Ability, DisclosedField, DisclosedRow, Disclosure, RowRef};
 use worth_id::{EntityId, SchemaAspectId};
 
+use super::class_owner::{disclosed_owner, ClassOwner};
 use super::history::changed_aspects;
 use super::ReadView;
 use crate::rows::{named, RowKey, RowSpace, SystemCluster};
@@ -43,6 +44,16 @@ pub struct LandedEdge {
     pub added: bool,
 }
 
+/// The class owner of one entity a merge would change, on the target
+/// before and after; `None` on a side where the entity is absent or hidden.
+// v2-guard: plain-data
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct LandedOwner {
+    pub entity: EntityId,
+    pub before: Option<ClassOwner>,
+    pub after: Option<ClassOwner>,
+}
+
 /// Everything a merge would land, as one audience would observe it.
 // v2-guard: plain-data
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
@@ -51,6 +62,8 @@ pub struct Landing {
     pub rows: Vec<LandedRow>,
     /// In key order: by source end, relation, then target end.
     pub edges: Vec<LandedEdge>,
+    /// One per entity of `rows`, in entity order.
+    pub owners: Vec<LandedOwner>,
 }
 
 impl LandedRow {
@@ -135,10 +148,34 @@ impl ReadView {
                         Ok(ControlFlow::Continue(()))
                     })
                     .map(drop)
-                })
+                })?;
+                landing.owners = self.landed_owners(&landing.rows, sides, (before, after))?;
+                Ok(())
             })
         })?;
         Ok(landing)
+    }
+}
+
+impl ReadView {
+    /// Each landed entity's class owner, resolved under the same two
+    /// disclosures the landing's rows were.
+    fn landed_owners(
+        &self,
+        rows: &[LandedRow],
+        (old, new): (&RowSpace, &RowSpace),
+        (before, after): (&Disclosure<'_>, &Disclosure<'_>),
+    ) -> Result<Vec<LandedOwner>, Error> {
+        let entities: BTreeSet<EntityId> = rows.iter().map(|row| row.entity).collect();
+        (entities.into_iter())
+            .map(|entity| {
+                Ok(LandedOwner {
+                    entity,
+                    before: disclosed_owner(&self.schema, old, before, entity)?,
+                    after: disclosed_owner(&self.schema, new, after, entity)?,
+                })
+            })
+            .collect()
     }
 }
 
