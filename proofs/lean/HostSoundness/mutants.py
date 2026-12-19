@@ -366,6 +366,9 @@ MUTANTS: list[tuple[str, str, str, str]] = [
      "      | .unclassed => .unclassed\n", "      | .unclassed => .undisclosed\n"),
     ("owner: a visible root does not name itself", O,
      "      | .root => .root e\n", "      | .root => .undisclosed\n"),
+    ("owner: a child names its owner without asking whether it is shown", O,
+     "        | some o => if shown s o then .ownedBy o else .undisclosed\n",
+     "        | some o => .ownedBy o\n"),
 ]
 
 

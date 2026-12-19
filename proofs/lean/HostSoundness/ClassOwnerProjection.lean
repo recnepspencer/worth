@@ -12,14 +12,18 @@ unclassed.
 `owner_noninterference` is the claim: two sides that disclose the same rows,
 with the same `via` on each, give every row the same owner, however their
 hidden rows differ. `hidden_has_no_owner` is its corollary for one row.
-`codisclosed_child_names_its_owner` shows why production never answers
-`undisclosed` for a visible row: a co-disclosed child is seen exactly with
-its owner.
+`codisclosed_child_names_its_owner` holds on a side that discloses a child
+exactly with its owner, as one commit's own rights do. A historical pin is
+not such a side: it is fenced row by row by the head's rights, so a child
+deleted since can stay visible there while its owner has since inherited a
+denial. `withheld_owner_is_undisclosed` says what that child answers: its
+owner is `undisclosed`, never the withheld row.
 -/
 
 /- Assumptions & Code-Path Map
 System guarantee: `owner_noninterference`, `hidden_has_no_owner`,
-`codisclosed_child_names_its_owner` and `owner_vector`.
+`codisclosed_child_names_its_owner`, `withheld_owner_is_undisclosed`,
+`owner_vector` and `withheld_owner_vector`.
 
 Assumptions:
   A1 Disclosure of a row is one decision per side: the view's (or a merge's
@@ -29,7 +33,10 @@ Assumptions:
      own, inherits its owner's rights through its `via`, and always names
      one owner (`CoDisclosure::validate`, crates/worth-schema/src/disclosure.rs;
      a `via` field is a required `EntityRef`, crates/worth-macros/src/class.rs).
-     `CoDisclosed` states it for one side.
+     `CoDisclosed` states it for one commit's rights. A historical side is
+     judged under its commit's rights and the head's together
+     (`ReadView::disclose_commit`, crates/worth-relational/src/view/mod.rs),
+     each row on its own, so it need not be `CoDisclosed`.
 
 Modeled Rust paths:
   - crates/worth-relational/src/view/class_owner.rs (`disclosed_owner`,
@@ -47,6 +54,10 @@ Conformance:
     crates/worth-query-host/tests/suite/bank_world/owner_vectors.rs: each case
     is realized on a bank home (a north reader; hidden rows in the south),
     and production's `RowChange` owners must match.
+  - `withheld_owner_vector` is replayed by
+    crates/worth-query-host/tests/suite/inherited_catalog/withheld_owner.rs:
+    a lot is deleted while its entry comes to inherit a denial, and the
+    lot's `RowChange` owners must match.
 -/
 
 namespace ClassOwnerProjection
@@ -131,6 +142,13 @@ theorem codisclosed_child_names_its_owner (kind : Nat → Kind) (s : Side)
       simp [hv, ho]
   · simp [h]
 
+/-- **A withheld owner.** A visible child whose `via` names a row its side
+does not show answers `undisclosed`, and so never names that row. -/
+theorem withheld_owner_is_undisclosed (kind : Nat → Kind) (s : Side) (e o : Nat)
+    (child : kind e = .child) (seen : shown s e = true) (via : (s e).via = some o)
+    (withheld : shown s o = false) : owner kind s e = some .undisclosed := by
+  simp [owner, child, seen, via, withheld]
+
 /-! ## The cases production replays
 
 Row 0 is the row under test; for a child, row 1 is its owner, present and
@@ -165,6 +183,20 @@ theorem owner_vector :
        (some (.root 0), some (.root 0)), (some (.ownedBy 1), some (.ownedBy 1)),
        (some .unclassed, some .unclassed), (some (.root 0), none),
        (some (.ownedBy 1), none), (some (.ownedBy 1), none)] := by
+  decide
+
+/-- The side of the withheld-owner case: child 0, present as `child` says
+and readable where it sits, names owner 1, which is present and withheld. -/
+def withheldSide (child : Bool) : Side := fun e =>
+  if e = 0 then ⟨child, true, some 1⟩
+  else if e = 1 then ⟨true, false, none⟩
+  else ⟨false, false, none⟩
+
+/-- Before, the child is seen beside its withheld owner; after, it is
+deleted. Neither side names row 1. -/
+theorem withheld_owner_vector :
+    (owner (kindOf .child) (withheldSide true) 0, owner (kindOf .child) (withheldSide false) 0) =
+      (some .undisclosed, none) := by
   decide
 
 end ClassOwnerProjection
