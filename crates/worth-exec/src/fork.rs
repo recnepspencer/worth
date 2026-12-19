@@ -1,10 +1,9 @@
 //! Fork-join: two pieces, the right one speculative on a leased helper.
 
 use std::num::NonZeroUsize;
-use std::thread;
 
 use crate::budget::ExecutionRequestPolicy;
-use crate::speculate::joined;
+
 use crate::work::{Attempt, Work};
 use crate::Error;
 
@@ -52,17 +51,18 @@ impl Work {
     {
         let (allowance, spawner) = (self.remaining(), self.spawner());
         let (left_policy, right_policy) = halves(self.policy());
-        let helper = self
+        let Some(helper) = self
             .lease()
-            .take(usize::from(self.policy().max_workers().get() > 1));
-        if helper.count() == 0 {
+            .take(usize::from(self.policy().max_workers().get() > 1))
+        else {
             return (spawner.attempt(left_policy, allowance, left), None);
-        }
-        thread::scope(|scope| {
-            let right = scope.spawn(|| spawner.attempt(right_policy, allowance, right));
-            let left = spawner.attempt(left_policy, allowance, left);
-            (left, Some(joined(right)))
-        })
+        };
+        let mut speculative = None;
+        let first = helper.scope(|scope| {
+            scope.execute(|| speculative = Some(spawner.attempt(right_policy, allowance, right)));
+            spawner.attempt(left_policy, allowance, left)
+        });
+        (first, speculative)
     }
 }
 

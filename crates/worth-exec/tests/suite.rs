@@ -16,6 +16,7 @@ mod suite {
     mod map_ordered;
     mod nested_budgets;
     mod ordered_boundaries;
+    mod persistent_workers;
     mod reduce;
     mod reduction_prefix;
     mod reduction_tree;
