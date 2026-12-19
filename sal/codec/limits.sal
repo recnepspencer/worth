@@ -1,0 +1,44 @@
+function checkedSpan(at: UInt64, length: UInt64, total: UInt64) returns Option<UInt64>
+  ensures isSome(result) == (at <= total and length <= total - at)
+  ensures isNone(result) or result == Some(at + length)
+  if at <= total and length <= total - at
+    return Some(at + length)
+  end
+  return None
+end
+
+-- Compare by division so even an unrepresentable product fails cleanly.
+function admitCount(count: UInt32, remaining: UInt64, minimum: UInt64) returns Option<UInt64>
+  requires minimum >= 1
+  ensures isSome(result) == ((count as UInt64) <= remaining / minimum)
+  ensures isNone(result) or result == Some(count as UInt64)
+  if (count as UInt64) <= remaining / minimum
+    return Some(count as UInt64)
+  end
+  return None
+end
+
+function preallocCapacity(count: UInt64) returns UInt64
+  ensures result <= 1024 and result <= count
+  ensures count > 1024 or result == count
+  ensures count <= 1024 or result == 1024
+  return min(count, 1024)
+end
+
+function boolToByte(value: Bool) returns UInt8
+  ensures (value and result == 1) or (not value and result == 0)
+  if value
+    return 1
+  end
+  return 0
+end
+
+function boolFromByte(byte: UInt8) returns Option<Bool>
+  ensures isSome(result) == (byte <= 1)
+  ensures (result == Some(true)) == (byte == 1)
+  ensures (result == Some(false)) == (byte == 0)
+  if byte <= 1
+    return Some(byte == 1)
+  end
+  return None
+end
