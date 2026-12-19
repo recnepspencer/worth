@@ -39,7 +39,23 @@ impl World {
             <Crate as WorthRow>::ROW_NAME,
         ];
         landed.retain(|change| !emitted.contains(&change.row));
-        assert_eq!(preview.landed().unwrap(), landed);
+        // The preview describes authored edits. The two committed pins
+        // additionally resolve each side against this world's warehouse.
+        let edits = preview.landed().unwrap();
+        assert_eq!(edits.len(), landed.len());
+        for (edit, change) in edits.iter().zip(landed) {
+            assert_eq!(
+                (edit.entity, edit.row, &edit.kind),
+                (change.entity, change.row, &change.kind)
+            );
+            let owner = Some(self.warehouse.id());
+            let expected = match change.kind {
+                worth_query_host::ChangeKind::Inserted => (None, owner),
+                worth_query_host::ChangeKind::Updated { .. } => (owner, owner),
+                worth_query_host::ChangeKind::Removed => (owner, None),
+            };
+            assert_eq!((change.before_owner, change.after_owner), expected);
+        }
     }
 }
 

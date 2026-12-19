@@ -20,6 +20,17 @@ use crate::read::PinnedSnapshot;
 use crate::session::Session;
 use crate::Error;
 
+/// An owned, cancel-only capability for the caller launching a job.
+/// Clones stop the same job, including all its ordered children.
+#[derive(Clone)]
+pub struct CancelHandle(CancellationSource);
+
+impl CancelHandle {
+    pub fn cancel(&self) {
+        self.0.cancel();
+    }
+}
+
 /// A job over one snapshot.
 pub struct ManagedComputeJob<P> {
     core: Arc<Core>,
@@ -71,9 +82,9 @@ impl<P> Session<P> {
 }
 
 impl<P> ManagedComputeJob<P> {
-    /// Cancels the job at its next stop check, from any thread.
-    pub fn cancellation(&self) -> &CancellationSource {
-        &self.cancel
+    /// Take this handle before launching the job to stop it from any thread.
+    pub fn cancellation(&self) -> CancelHandle {
+        CancelHandle(self.cancel.clone())
     }
 
     /// Runs `job`, handing it the last checkpoint of a previous run.
@@ -99,7 +110,7 @@ impl<P> ManagedComputeJob<P> {
             resumed,
         };
         let answer = job(&mut context)?;
-        context.work.check_stop()?;
+        context.work.checkpoint()?;
         Ok((answer, context.work.ledger()))
     }
 
@@ -124,6 +135,12 @@ impl<P> ManagedComputeJob<P> {
 }
 
 impl<P> JobContext<'_, P> {
+    /// Borrow this run's cancellation token, worker lease and budget together.
+    /// Finish ordered work before saving its settled result with [Self::checkpoint].
+    pub fn work(&self) -> &Work {
+        &self.work
+    }
+
     /// The snapshot the job reads; it never moves under the job.
     pub fn snapshot(&self) -> &PinnedSnapshot<P> {
         &self.job.snapshot

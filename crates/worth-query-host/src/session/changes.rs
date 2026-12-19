@@ -5,10 +5,58 @@ use std::collections::BTreeMap;
 
 use worth_id::{EntityId, SchemaAspectId};
 use worth_query_decl::FieldId;
-use worth_relational::{EdgeChangeKind, ReadView, RowDiff, PRESENCE};
+use worth_relational::{EdgeChangeKind, ReadView, RowDiff, WalkDirection, PRESENCE};
 
 use crate::home::Core;
 use crate::{Error, PinnedSnapshot};
+
+/// Immediate co-disclosure membership through a single pinned view.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ClassOwner {
+    Root(EntityId),
+    OwnedBy(EntityId),
+    /// A visible row outside all classes.
+    Unclassed,
+    /// Missing or withheld row or owner.
+    Undisclosed,
+}
+
+impl ClassOwner {
+    fn id(self) -> Option<EntityId> {
+        match self {
+            Self::Root(id) | Self::OwnedBy(id) => Some(id),
+            Self::Unclassed | Self::Undisclosed => None,
+        }
+    }
+}
+
+fn class_owner(view: &ReadView, id: EntityId) -> Result<ClassOwner, worth_relational::Error> {
+    if !view.exists(id)? {
+        return Ok(ClassOwner::Undisclosed);
+    }
+    let schema = view.schema();
+    if !schema.in_disclosure_class(id.table()) {
+        return Ok(ClassOwner::Unclassed);
+    }
+    if schema.disclosure_owner_table(id.table()) {
+        return Ok(ClassOwner::Root(id));
+    }
+    // CoDisclosure::validate admits exactly one inheriting relation out
+    // of a child table, its via. Adjacency discloses both endpoints.
+    for kind in schema.policy().inheriting() {
+        if schema
+            .relation(kind.get())
+            .is_ok_and(|relation| relation.from() == id.table())
+        {
+            let owners = view.adjacent((kind.get(), WalkDirection::Out), id, 1)?;
+            return Ok(match owners.steps().first() {
+                Some(&(_, owner)) => ClassOwner::OwnedBy(owner),
+                None => ClassOwner::Undisclosed,
+            });
+        }
+    }
+    Ok(ClassOwner::Undisclosed)
+}
 
 /// How one row changed.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -22,7 +70,9 @@ pub enum ChangeKind {
     Removed,
 }
 
-/// One program row that changed.
+/// One program row that changed. Snapshot and live differences resolve
+/// class roots on their respective pins. A merge preview has no committed
+/// after-pin and reports edge edits separately via [crate::MergeReview::landed_edges].
 // v2-guard: plain-data
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct RowChange {
@@ -30,6 +80,10 @@ pub struct RowChange {
     /// The declared entity the row belongs to.
     pub row: &'static str,
     pub kind: ChangeKind,
+    /// Disclosed class root on the earlier pin, including a root itself.
+    pub before_owner: Option<EntityId>,
+    /// Disclosed class root on the later pin, including a root itself.
+    pub after_owner: Option<EntityId>,
 }
 
 /// A directed edge added to or removed from the disclosed graph.
@@ -44,6 +98,11 @@ pub struct EdgeChange {
 }
 
 impl<P> PinnedSnapshot<P> {
+    /// Resolve one class hop under this pin's current disclosure fence.
+    pub fn class_owner(&self, id: EntityId) -> Result<ClassOwner, Error> {
+        self.pinned().read(|view| Ok(class_owner(view, id)?))
+    }
+
     /// Changes to visible endpoint pairs across commits or branches of one
     /// home for the same principal and purpose. Both pins use current rights.
     /// Rewiring a visible identified edge removes one pair and adds another.
@@ -68,11 +127,13 @@ impl<P> PinnedSnapshot<P> {
     /// for the same principal and purpose.
     pub fn diff_from(&self, earlier: &Self) -> Result<Vec<RowChange>, Error> {
         let pinned = self.pinned();
-        let mut rows = RowChanges::default();
-        for diff in pinned.snapshot_diff(earlier.pinned())? {
-            rows.note(&pinned.core, &diff);
-        }
-        Ok(rows.into_changes())
+        pinned.snapshot_diff(earlier.pinned(), |from, to, diffs| {
+            let mut rows = RowChanges::default();
+            for diff in diffs {
+                rows.note(&pinned.core, &diff);
+            }
+            rows.between(from, to)
+        })
     }
 }
 
@@ -94,7 +155,7 @@ pub(crate) fn changes_between(
     if !within {
         return Ok(None);
     }
-    let changes = rows.into_changes();
+    let changes = rows.between(from, view)?;
     let mut used = std::mem::size_of_val(changes.as_slice());
     for change in &changes {
         if let ChangeKind::Updated { fields } = &change.kind {
@@ -132,6 +193,8 @@ impl RowChanges {
         let change = self.0.entry(entity).or_insert_with(|| RowChange {
             entity,
             row: layout.name,
+            before_owner: None,
+            after_owner: None,
             kind: ChangeKind::Updated { fields: Vec::new() },
         });
         match (aspect == PRESENCE, shown) {
@@ -143,6 +206,26 @@ impl RowChanges {
                 }
             }
         }
+    }
+
+    fn between(
+        self,
+        from: &ReadView,
+        to: &ReadView,
+    ) -> Result<Vec<RowChange>, worth_relational::Error> {
+        let mut changes = self.into_changes();
+        for change in &mut changes {
+            if !to.schema().in_disclosure_class(change.entity.table()) {
+                continue;
+            }
+            if change.kind != ChangeKind::Inserted {
+                change.before_owner = class_owner(from, change.entity)?.id();
+            }
+            if change.kind != ChangeKind::Removed {
+                change.after_owner = class_owner(to, change.entity)?.id();
+            }
+        }
+        Ok(changes)
     }
 
     pub(crate) fn into_changes(self) -> Vec<RowChange> {
