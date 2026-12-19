@@ -29,9 +29,10 @@ impl Zeroize for Seeds {
 }
 
 impl WorthBinaryValue for Seeds {
-    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.sso.signing_seeds", 1)
-        .field("ml_dsa_65", <[u8; SEED]>::FINGERPRINT)
-        .field("ed25519", <[u8; SEED]>::FINGERPRINT);
+    const FINGERPRINT: TypeFingerprint =
+        TypeFingerprint::__derived_new("worth.sso.signing_seeds", 1)
+            .__derived_field("ml_dsa_65", <[u8; SEED]>::FINGERPRINT)
+            .__derived_field("ed25519", <[u8; SEED]>::FINGERPRINT);
     const MIN_WIRE_BYTES: usize = 2 * SEED;
 
     fn encode(&self, out: &mut ColumnWriter) -> Result<(), Error> {

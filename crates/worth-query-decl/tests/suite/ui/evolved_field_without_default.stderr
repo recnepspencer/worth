@@ -1,0 +1,11 @@
+error[E0277]: the trait bound `Sensor: Default` is not satisfied
+  --> tests/suite/ui/evolved_field_without_default.rs:14:17
+   |
+14 |     pub sensor: Sensor,
+   |                 ^^^^^^ the trait `Default` is not implemented for `Sensor`
+   |
+help: consider annotating `Sensor` with `#[derive(Default)]`
+   |
+ 5 + #[derive(Default)]
+ 6 | pub struct Sensor {
+   |

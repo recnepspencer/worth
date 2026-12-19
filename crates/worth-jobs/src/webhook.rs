@@ -98,8 +98,9 @@ impl<H: WorthWebhook> InboxDelivery<H> {
 }
 
 impl<H: WorthWebhook> WorthBinaryValue for InboxDelivery<H> {
-    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.jobs.inbox_delivery", 1)
-        .field("inbox", <[u8; 32]>::FINGERPRINT);
+    const FINGERPRINT: TypeFingerprint =
+        TypeFingerprint::__derived_new("worth.jobs.inbox_delivery", 1)
+            .__derived_field("inbox", <[u8; 32]>::FINGERPRINT);
     const MIN_WIRE_BYTES: usize = <[u8; 32]>::MIN_WIRE_BYTES;
 
     fn encode(&self, out: &mut ColumnWriter) -> Result<(), worth_value::Error> {

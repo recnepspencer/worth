@@ -12,6 +12,7 @@ mod suite {
     mod clock;
     mod column_law;
     mod decode_budget;
+    mod fingerprint_folds;
     mod footprint;
     mod footprint_resolution;
     mod hybrid_key_wrap;

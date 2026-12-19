@@ -16,8 +16,8 @@
 //! #[derive(Debug, PartialEq)]
 //! struct Point { x: i64, y: i64 }
 //! impl WorthBinaryValue for Point {
-//!     const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("acme.point", 1)
-//!         .field("x", i64::FINGERPRINT).field("y", i64::FINGERPRINT);
+//!     const FINGERPRINT: TypeFingerprint = TypeFingerprint::__derived_new("acme.point", 1)
+//!         .__derived_field("x", i64::FINGERPRINT).__derived_field("y", i64::FINGERPRINT);
 //!     const MIN_WIRE_BYTES: usize = 16;
 //!     fn encode(&self, out: &mut ColumnWriter) -> Result<(), Error> {
 //!         out.write(&self.x)?;
@@ -51,9 +51,9 @@ mod value;
 
 pub use clock::{Clock, ManualClock, MonotonicInstant, SystemClock};
 pub use codec::{
-    decode_admitted, decode_key, encode_column, encode_key, ColumnBytes, ColumnReader,
-    ColumnWriter, DecodeBudget, KeyBytes, KeyReader, KeyWriter, OrderedKey, TypeFingerprint,
-    WorthBinaryValue,
+    decode_admitted, decode_evolved, decode_key, encode_column, encode_key, ColumnBytes,
+    ColumnReader, ColumnWriter, DecodeBudget, KeyBytes, KeyReader, KeyWriter, OrderedKey,
+    TypeFingerprint, WorthBinaryValue,
 };
 pub use error::Error;
 pub use key_range::KeyRange;
@@ -62,7 +62,8 @@ pub use scalar::{
     Timestamp,
 };
 pub use schema::{
-    ContinuityRule, DeleteRule, FieldDescriptor, GraphBreach, GraphLaw, MergeLaw, SchemaDescriptor,
+    ContinuityRule, DeleteRule, FieldDescriptor, GraphBreach, GraphLaw, MergeLaw, OpaqueLayout,
+    SchemaDescriptor,
 };
 pub use secrets::{
     reveal_secret, rotate_secret, seal_secret, CipherSuite, DataKey, KeyProvider, KeyVersion,

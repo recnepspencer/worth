@@ -175,7 +175,10 @@ impl WorthNameRole for NoRoles {
 fn naming_schemes_refuse_empty_role_sets_and_unnamed_discriminators() {
     let empty = NamingSchemeDecl::new::<NoRoles>("solid.hand", 1, NamedKind::Entity("solid.face"));
     assert!(refusal(&with(empty)).contains("`solid.no_roles` declares no role"));
-    const UNNAMED: &[SplitRule] = &[SplitRule::new(1, TypeFingerprint::new("Solid Ordinal", 1))];
+    const UNNAMED: &[SplitRule] = &[SplitRule::new(
+        1,
+        TypeFingerprint::__derived_new("Solid Ordinal", 1),
+    )];
     let base = NamingSchemeDecl::new::<Role>("solid.hand", 1, NamedKind::Entity("solid.face"));
     let unnamed = ProgramDecl::assemble("solid.refused", 1, &with(base.splits(UNNAMED)));
     assert_eq!(

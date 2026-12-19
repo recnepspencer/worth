@@ -54,13 +54,14 @@ impl CommitMeta {
 }
 
 impl WorthBinaryValue for CommitMeta {
-    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.relational.commit_meta", 2)
-        .field("actor", EntityId::FINGERPRINT)
-        .field("at", Timestamp::FINGERPRINT)
-        .field("summary", String::FINGERPRINT)
-        .field("replayed_from", Option::<[u8; 32]>::FINGERPRINT)
-        .field("approvers", Vec::<EntityId>::FINGERPRINT)
-        .field("bypassed", Vec::<u32>::FINGERPRINT);
+    const FINGERPRINT: TypeFingerprint =
+        TypeFingerprint::__derived_new("worth.relational.commit_meta", 2)
+            .__derived_field("actor", EntityId::FINGERPRINT)
+            .__derived_field("at", Timestamp::FINGERPRINT)
+            .__derived_field("summary", String::FINGERPRINT)
+            .__derived_field("replayed_from", Option::<[u8; 32]>::FINGERPRINT)
+            .__derived_field("approvers", Vec::<EntityId>::FINGERPRINT)
+            .__derived_field("bypassed", Vec::<u32>::FINGERPRINT);
     const MIN_WIRE_BYTES: usize = 1;
 
     fn encode(&self, out: &mut ColumnWriter) -> Result<(), Error> {
@@ -117,9 +118,10 @@ impl Attribution {
 }
 
 impl WorthBinaryValue for Attribution {
-    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.relational.attribution", 2)
-        .field("account", Option::<CommitMeta>::FINGERPRINT)
-        .field("counters", Vec::<Contribution>::FINGERPRINT);
+    const FINGERPRINT: TypeFingerprint =
+        TypeFingerprint::__derived_new("worth.relational.attribution", 2)
+            .__derived_field("account", Option::<CommitMeta>::FINGERPRINT)
+            .__derived_field("counters", Vec::<Contribution>::FINGERPRINT);
     const MIN_WIRE_BYTES: usize = 5;
 
     fn encode(&self, out: &mut ColumnWriter) -> Result<(), Error> {
@@ -137,11 +139,11 @@ impl WorthBinaryValue for Attribution {
 
 impl WorthBinaryValue for Contribution {
     const FINGERPRINT: TypeFingerprint =
-        TypeFingerprint::new("worth.relational.counter_contribution", 1)
-            .field("entity", EntityId::FINGERPRINT)
-            .field("aspect", u32::FINGERPRINT)
-            .field("origin", Option::<[u8; 32]>::FINGERPRINT)
-            .field("weight", <[u8; 16]>::FINGERPRINT);
+        TypeFingerprint::__derived_new("worth.relational.counter_contribution", 1)
+            .__derived_field("entity", EntityId::FINGERPRINT)
+            .__derived_field("aspect", u32::FINGERPRINT)
+            .__derived_field("origin", Option::<[u8; 32]>::FINGERPRINT)
+            .__derived_field("weight", <[u8; 16]>::FINGERPRINT);
     const MIN_WIRE_BYTES: usize = EntityId::WIRE_BYTES + 4 + 1 + 16;
 
     fn encode(&self, out: &mut ColumnWriter) -> Result<(), Error> {

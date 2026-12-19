@@ -6,8 +6,9 @@ use worth_ptree::Aabb;
 use worth_value::{ColumnReader, ColumnWriter, Error, TypeFingerprint, WorthBinaryValue};
 
 impl WorthBinaryValue for Watch {
-    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.relational.index_read", 2)
-        .field("range", KeyRange::FINGERPRINT);
+    const FINGERPRINT: TypeFingerprint =
+        TypeFingerprint::__derived_new("worth.relational.index_read", 2)
+            .__derived_field("range", KeyRange::FINGERPRINT);
     const MIN_WIRE_BYTES: usize = 1;
     fn encode(&self, out: &mut ColumnWriter) -> Result<(), Error> {
         out.write(&(self.owner, (self.aspect.get(), self.limit)))?;

@@ -106,6 +106,7 @@ mod suite {
     mod live_and_naming;
     mod live_footprints;
     mod live_postures;
+    mod manifest_fingerprint;
     mod manual_fields;
     mod manual_resolution;
     mod merge_admission;

@@ -33,10 +33,11 @@ where
     V: WorthBinaryValue,
     S: WorthBinaryValue,
 {
-    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.relational.tree_node", 1)
-        .field("key", K::FINGERPRINT)
-        .field("value", V::FINGERPRINT)
-        .field("summary", S::FINGERPRINT);
+    const FINGERPRINT: TypeFingerprint =
+        TypeFingerprint::__derived_new("worth.relational.tree_node", 1)
+            .__derived_field("key", K::FINGERPRINT)
+            .__derived_field("value", V::FINGERPRINT)
+            .__derived_field("summary", S::FINGERPRINT);
     const MIN_WIRE_BYTES: usize = 1 + 4;
 
     fn encode(&self, out: &mut ColumnWriter) -> Result<(), ValueError> {

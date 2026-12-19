@@ -3,15 +3,21 @@
 
 use proc_macro2::{Literal, TokenStream};
 use quote::{format_ident, quote};
-use syn::{parse_quote, Data, DeriveInput, Error, Expr, ExprLit, Fields, Lit, Result};
+use syn::{Data, DeriveInput, Error, Expr, ExprLit, Fields, Lit, Result};
 
 use crate::attr::{refuse_on, Attrs};
+use crate::codec::{impls, Codec};
+use crate::evolution::Layouts;
 use crate::fields::{check_scalar, persisted};
 
-const KEYS: &str = "namespace, version";
+const KEYS: &str = "namespace, version, opaque(namespace, layout, max_bytes)";
 
 pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     let mut attrs = Attrs::parse(&input.attrs, input.ident.span())?;
+    if let Some(opaque) = attrs.group("opaque")? {
+        attrs.finish(KEYS)?;
+        return crate::opaque::emit(input, opaque);
+    }
     let codec = emit(input, &mut attrs)?;
     attrs.finish(KEYS)?;
     Ok(codec)
@@ -25,13 +31,13 @@ pub(crate) fn emit(input: DeriveInput, attrs: &mut Attrs) -> Result<TokenStream>
 }
 
 pub(crate) fn emit_named(
-    mut input: DeriveInput,
+    input: DeriveInput,
     namespace: String,
     version: u16,
 ) -> Result<TokenStream> {
     let codec = match &input.data {
-        Data::Struct(data) => struct_codec(&input, &data.fields)?,
-        Data::Enum(data) => enum_codec(&input, data)?,
+        Data::Struct(data) => struct_codec(&input, &data.fields, namespace, version)?,
+        Data::Enum(data) => enum_codec(&input, data, namespace, version)?,
         Data::Union(_) => {
             return Err(Error::new(
                 input.ident.span(),
@@ -39,87 +45,11 @@ pub(crate) fn emit_named(
             ))
         }
     };
-    let params: Vec<_> = input
-        .generics
-        .type_params()
-        .map(|param| param.ident.clone())
-        .collect();
-    let where_clause = input.generics.make_where_clause();
-    for param in &params {
-        where_clause
-            .predicates
-            .push(parse_quote!(#param: ::worth_query_decl::WorthBinaryValue));
-    }
-    let ident = &input.ident;
-    // A concrete type's width bound is checked where it is declared, not
-    // first where it is encoded.
-    let bounded = input
-        .generics
-        .params
-        .is_empty()
-        .then(|| quote!(const _: usize = <#ident as ::worth_query_decl::WorthBinaryValue>::MIN_WIRE_BYTES;));
-    // A stored field's identity is its Rust type's, so a type parameter of the
-    // field impl must itself be a storable field type: `Pair<String>` is a
-    // codec but not a column.
-    let mut field_generics = input.generics.clone();
-    let field_where = field_generics.make_where_clause();
-    for param in &params {
-        field_where
-            .predicates
-            .push(parse_quote!(#param: ::worth_query_decl::FieldType));
-    }
-    let (impl_generics, ty_generics, where_clause) = input.generics.split_for_impl();
-    let (field_impl_generics, _, field_where_clause) = field_generics.split_for_impl();
-    let Codec {
-        fingerprint,
-        min_wire_bytes,
-        encode,
-        decode,
-    } = codec;
-    Ok(quote! {
-        #bounded
-        impl #impl_generics ::worth_query_decl::WorthBinaryValue for #ident #ty_generics #where_clause {
-            const FINGERPRINT: ::worth_query_decl::TypeFingerprint =
-                ::worth_query_decl::TypeFingerprint::new(#namespace, #version) #fingerprint;
-            const MIN_WIRE_BYTES: usize = {
-                let width: usize = #min_wire_bytes;
-                ::core::assert!(width >= 1, "a WorthBinaryValue must encode to at least one byte");
-                ::core::assert!(
-                    width <= ::worth_query_decl::MAX_COLUMN_BYTES,
-                    "a WorthBinaryValue's minimum encoding exceeds the column bound; store large payloads in a BlobField"
-                );
-                width
-            };
-            fn encode(&self, out: &mut ::worth_query_decl::ColumnWriter) -> ::core::result::Result<(), ::worth_query_decl::ValueError> {
-                #encode
-                ::core::result::Result::Ok(())
-            }
-            fn decode(input: &mut ::worth_query_decl::ColumnReader<'_>) -> ::core::result::Result<Self, ::worth_query_decl::ValueError> {
-                #decode
-            }
-        }
-        impl #field_impl_generics ::worth_query_decl::FieldType for #ident #ty_generics #field_where_clause {
-            const SHAPE: ::worth_query_decl::FieldShape = ::worth_query_decl::FieldShape::atomic();
-            const IDENTITY: ::worth_query_decl::TypeFingerprint = <Self as ::worth_query_decl::WorthBinaryValue>::FINGERPRINT;
-            fn to_value(self) -> ::core::result::Result<::worth_query_decl::Value, ::worth_query_decl::Error> {
-                ::worth_query_decl::encode_atomic(&self)
-            }
-            fn from_value(value: &::worth_query_decl::Value) -> ::core::result::Result<Self, ::worth_query_decl::Error> {
-                ::worth_query_decl::decode_atomic(value)
-            }
-        }
-    })
-}
-
-struct Codec {
-    fingerprint: TokenStream,
-    min_wire_bytes: TokenStream,
-    encode: TokenStream,
-    decode: TokenStream,
+    Ok(impls(input, codec))
 }
 
 /// The fingerprint fold, minimum width, field bindings and constructor of
-/// one field list.
+/// one enum variant's field list.
 struct Shape {
     fingerprint: TokenStream,
     width: TokenStream,
@@ -131,7 +61,6 @@ struct Shape {
 fn shape(fields: &Fields) -> Result<Shape> {
     let mut fingerprint = TokenStream::new();
     let mut widths = Vec::new();
-    let mut names = Vec::new();
     for (index, field) in fields.iter().enumerate() {
         refuse_on(&field.attrs, "a binary value's field")?;
         check_scalar(&field.ty)?;
@@ -140,11 +69,8 @@ fn shape(fields: &Fields) -> Result<Shape> {
             .ident
             .as_ref()
             .map_or_else(|| index.to_string(), persisted);
-        fingerprint.extend(
-            quote!(.field(#label, <#ty as ::worth_query_decl::WorthBinaryValue>::FINGERPRINT)),
-        );
+        fingerprint.extend(quote!(.__derived_field(#label, <#ty as ::worth_query_decl::WorthBinaryValue>::FINGERPRINT)));
         widths.push(quote!(<#ty as ::worth_query_decl::WorthBinaryValue>::MIN_WIRE_BYTES));
-        names.push(format_ident!("field_{index}"));
     }
     let width = quote! {{
         let mut width: usize = 0;
@@ -152,23 +78,16 @@ fn shape(fields: &Fields) -> Result<Shape> {
         #(width = width.saturating_add(#widths);)*
         width
     }};
-    let reads = names.iter().map(|_| quote!(input.read()?));
-    let (bindings, construct) = match fields {
+    let reads = fields.iter().map(|_| quote!(input.read()?));
+    let construct = match fields {
         Fields::Named(named) => {
-            let idents: Vec<_> = named
-                .named
-                .iter()
-                .map(|field| field.ident.clone())
-                .collect();
-            (
-                quote!({ #(#idents: #names),* }),
-                quote!({ #(#idents: #reads),* }),
-            )
+            let idents = named.named.iter().map(|field| &field.ident);
+            quote!({ #(#idents: #reads),* })
         }
-        Fields::Unnamed(_) => (quote!(( #(#names),* )), quote!(( #(#reads),* ))),
-        Fields::Unit => (TokenStream::new(), TokenStream::new()),
+        Fields::Unnamed(_) => quote!(( #(#reads),* )),
+        Fields::Unit => TokenStream::new(),
     };
-    let writes = quote!(#(out.write(#names)?;)*);
+    let (bindings, writes) = bindings(fields);
     Ok(Shape {
         fingerprint,
         width,
@@ -178,29 +97,53 @@ fn shape(fields: &Fields) -> Result<Shape> {
     })
 }
 
-fn struct_codec(input: &DeriveInput, fields: &Fields) -> Result<Codec> {
+/// The pattern binding each field of `fields`, and the writes of each in
+/// declaration order.
+fn bindings(fields: &Fields) -> (TokenStream, TokenStream) {
+    let names: Vec<_> = (0..fields.len())
+        .map(|index| format_ident!("field_{index}"))
+        .collect();
+    let bindings = match fields {
+        Fields::Named(named) => {
+            let idents = named.named.iter().map(|field| &field.ident);
+            quote!({ #(#idents: #names),* })
+        }
+        Fields::Unnamed(_) => quote!(( #(#names),* )),
+        Fields::Unit => TokenStream::new(),
+    };
+    (bindings, quote!(#(out.write(#names)?;)*))
+}
+
+fn struct_codec(
+    input: &DeriveInput,
+    fields: &Fields,
+    namespace: String,
+    version: u16,
+) -> Result<Codec> {
     if fields.is_empty() {
         return Err(Error::new(
             input.ident.span(),
             "a WorthBinaryValue must encode to at least one byte; a zero-sized type would let a length prefix claim unbounded work. Add a field, or use a `bool` flag where presence is the value",
         ));
     }
-    let Shape {
-        fingerprint,
-        width,
-        bindings,
-        writes,
-        construct,
-    } = shape(fields)?;
+    let layouts = Layouts::parse(fields, namespace, version)?;
+    let (bindings, writes) = bindings(fields);
+    let construct = layouts.construct(version);
     Ok(Codec {
-        fingerprint,
-        min_wire_bytes: width,
+        fingerprint: layouts.fingerprint(version),
+        min_wire_bytes: layouts.min_wire_bytes(),
         encode: quote! { let Self #bindings = self; #writes },
         decode: quote! { ::core::result::Result::Ok(Self #construct) },
+        historical: layouts.historical(),
     })
 }
 
-fn enum_codec(input: &DeriveInput, data: &syn::DataEnum) -> Result<Codec> {
+fn enum_codec(
+    input: &DeriveInput,
+    data: &syn::DataEnum,
+    namespace: String,
+    version: u16,
+) -> Result<Codec> {
     let repr = tag_width(input)?;
     if data.variants.is_empty() {
         return Err(Error::new(input.ident.span(), "a WorthBinaryValue enum needs at least one variant: a type with no values encodes to no bytes"));
@@ -209,7 +152,8 @@ fn enum_codec(input: &DeriveInput, data: &syn::DataEnum) -> Result<Codec> {
         8 => (quote!(write_tag_u8), quote!(read_tag_u8), 1usize),
         _ => (quote!(write_tag_u16), quote!(read_tag_u16), 2usize),
     };
-    let mut fingerprint = TokenStream::new();
+    let mut fingerprint =
+        quote!(::worth_query_decl::TypeFingerprint::__derived_new(#namespace, #version));
     let mut widths = Vec::new();
     let mut encode_arms = Vec::new();
     let mut decode_arms = Vec::new();
@@ -217,14 +161,7 @@ fn enum_codec(input: &DeriveInput, data: &syn::DataEnum) -> Result<Codec> {
         refuse_on(&variant.attrs, "a binary value's variant")?;
         let tag = explicit_tag(variant, repr)?;
         let (name, literal) = (persisted(&variant.ident), Literal::u16_unsuffixed(tag));
-        let tag_lit = if repr == 8 {
-            let narrow = u8::try_from(tag).map_err(|_| {
-                Error::new(variant.ident.span(), "the tag does not fit #[repr(u8)]")
-            })?;
-            Literal::u8_suffixed(narrow)
-        } else {
-            Literal::u16_suffixed(tag)
-        };
+        let tag_lit = tag_literal(variant, repr, tag)?;
         let Shape {
             fingerprint: fields,
             width,
@@ -232,7 +169,7 @@ fn enum_codec(input: &DeriveInput, data: &syn::DataEnum) -> Result<Codec> {
             writes,
             construct,
         } = shape(&variant.fields)?;
-        fingerprint.extend(quote!(.variant(#literal, #name) #fields));
+        fingerprint.extend(quote!(.__derived_variant(#literal, #name) #fields));
         widths.push(width);
         let ident = &variant.ident;
         encode_arms.push(quote!(Self::#ident #bindings => { out.#write_tag(#tag_lit); #writes }));
@@ -253,7 +190,18 @@ fn enum_codec(input: &DeriveInput, data: &syn::DataEnum) -> Result<Codec> {
                 tag => ::core::result::Result::Err(::worth_query_decl::ValueError::UnknownTag { tag: ::core::convert::From::from(tag) }),
             }
         },
+        historical: TokenStream::new(),
     })
+}
+
+/// `tag` as a literal of the declared width.
+fn tag_literal(variant: &syn::Variant, repr: u8, tag: u16) -> Result<Literal> {
+    if repr != 8 {
+        return Ok(Literal::u16_suffixed(tag));
+    }
+    let narrow = u8::try_from(tag)
+        .map_err(|_| Error::new(variant.ident.span(), "the tag does not fit #[repr(u8)]"))?;
+    Ok(Literal::u8_suffixed(narrow))
 }
 
 /// The declared tag width, 8 or 16 bits; untagged enums are refused.

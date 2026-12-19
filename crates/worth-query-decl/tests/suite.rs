@@ -17,6 +17,8 @@ mod suite {
     mod branch_policies;
     mod compile_fences;
     mod domain_abilities;
+    mod evolved_layout_refusals;
+    mod evolved_layouts;
     mod expression_filters;
     mod field_indexes;
     mod field_types;
@@ -30,6 +32,7 @@ mod suite {
     mod naming_schemes;
     mod netlist_program;
     mod observed_channels;
+    mod opaque_payloads;
     mod persistent_names;
     mod principal_entities;
     mod query_plan;

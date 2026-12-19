@@ -75,10 +75,10 @@ impl StagedBlobId {
 /// Decoding recovers a lookup key. Authority always comes from the
 /// current home row and the principal at seal.
 impl WorthBinaryValue for StagedBlobId {
-    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.staged_blob_id", 1)
-        .field("home", <[u8; 16]>::FINGERPRINT)
-        .field("lease", u64::FINGERPRINT)
-        .field("expires", Timestamp::FINGERPRINT);
+    const FINGERPRINT: TypeFingerprint = TypeFingerprint::__derived_new("worth.staged_blob_id", 1)
+        .__derived_field("home", <[u8; 16]>::FINGERPRINT)
+        .__derived_field("lease", u64::FINGERPRINT)
+        .__derived_field("expires", Timestamp::FINGERPRINT);
     const MIN_WIRE_BYTES: usize = 16 + 8 + 8;
 
     fn encode(&self, out: &mut ColumnWriter) -> Result<(), worth_value::Error> {

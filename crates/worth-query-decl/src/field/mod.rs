@@ -19,14 +19,15 @@ pub use spatial::SpatialBox;
 
 use worth_authz::{AbilityId, FieldPolicy};
 use worth_value::{
-    decode_admitted, encode_column, DecodeBudget, MergeLaw, TypeFingerprint, Value, ValueKind,
+    decode_evolved, encode_column, DecodeBudget, MergeLaw, TypeFingerprint, Value, ValueKind,
     WorthBinaryValue,
 };
 
 use crate::Error;
 
 pub(crate) const fn reference_identity(target: &'static str) -> TypeFingerprint {
-    TypeFingerprint::new("worth.entity_ref", 1).field(target, worth_id::EntityId::FINGERPRINT)
+    TypeFingerprint::__derived_new("worth.entity_ref", 1)
+        .__derived_field(target, worth_id::EntityId::FINGERPRINT)
 }
 
 const KEY: u8 = 1;
@@ -52,6 +53,8 @@ pub struct FieldShape {
     when: Option<&'static str>,
     /// For a manual field: the domain ability resolving it needs.
     resolver: Option<AbilityId>,
+    /// An opaque payload field's payload type.
+    pub(crate) opaque: Option<TypeFingerprint>,
 }
 
 impl FieldShape {
@@ -67,12 +70,24 @@ impl FieldShape {
             spatial: 0,
             when: None,
             resolver: None,
+            opaque: None,
         }
     }
 
     /// An atomic [`WorthBinaryValue`] held as its fingerprinted column bytes.
     pub const fn atomic() -> Self {
         Self::stored(ValueKind::Bytes)
+    }
+
+    /// Holds values of `identity`, recording an opaque payload type's layout.
+    pub const fn holding(self, identity: TypeFingerprint) -> Self {
+        match identity.opaque_max_bytes() {
+            Some(_) => Self {
+                opaque: Some(identity),
+                ..self
+            },
+            None => self,
+        }
     }
 
     /// Encodes as an ordered index key.
@@ -227,6 +242,12 @@ impl FieldShape {
     }
 }
 
+/// Implemented by the built-in and derived field types, never by hand.
+#[doc(hidden)]
+#[diagnostic::on_unimplemented(message = "`{Self}` is not a derived field type")]
+// v2-guard: law-trait
+pub trait __DerivedFieldMarker {}
+
 /// A Rust type an authoritative field may hold.
 ///
 /// Raw `f64`, `f32`, `String` and `Vec<u8>` are not field types: their
@@ -239,7 +260,7 @@ impl FieldShape {
     note = "use CanonicalF64 for f64, CanonicalF32 for f32, BoundedString<N> for String, InlineBytes<N> or BlobField<T> for Vec<u8>, or derive WorthBinaryValue for an atomic value"
 )]
 // v2-guard: law-trait
-pub trait FieldType: Sized {
+pub trait FieldType: Sized + __DerivedFieldMarker {
     const SHAPE: FieldShape;
     /// The Rust type's identity: distinct for every field type, including
     /// each bound `N`, entity target and payload type, so a [`FieldRef`]
@@ -298,10 +319,11 @@ pub trait FieldType: Sized {
     }
 }
 
+impl<T> __DerivedFieldMarker for Option<T> {}
 impl<T: FieldType> FieldType for Option<T> {
     const SHAPE: FieldShape = T::SHAPE.optional();
     const IDENTITY: TypeFingerprint =
-        TypeFingerprint::new("worth.option", 1).field("some", T::IDENTITY);
+        TypeFingerprint::__derived_new("worth.option", 1).__derived_field("some", T::IDENTITY);
 
     fn to_value(self) -> Result<Value, Error> {
         match self {
@@ -326,33 +348,6 @@ impl<T: FieldType> FieldType for Option<T> {
     }
 }
 
-/// `identity` refined by a size bound, so `BoundedString<16>` and
-/// `BoundedString<64>` are different field types.
-///
-/// The bound folds in as the four 16-bit quarters of its 64-bit value, low
-/// quarter first.
-pub(crate) const fn bounded(identity: TypeFingerprint, bound: usize) -> TypeFingerprint {
-    let bytes = bound.to_le_bytes();
-    identity
-        .variant(quarter(&bytes, 0), "bound")
-        .variant(quarter(&bytes, 2), "bound")
-        .variant(quarter(&bytes, 4), "bound")
-        .variant(quarter(&bytes, 6), "bound")
-}
-
-/// The little-endian `u16` at byte `at` of a `usize`'s bytes. Bytes past a
-/// 32-bit `usize` read as zero, the zero-extension to 64 bits.
-const fn quarter(bytes: &[u8], at: usize) -> u16 {
-    u16::from_le_bytes([byte_or_zero(bytes, at), byte_or_zero(bytes, at + 1)])
-}
-
-const fn byte_or_zero(bytes: &[u8], at: usize) -> u8 {
-    match bytes.split_at_checked(at) {
-        Some((_, [byte, ..])) => *byte,
-        Some((_, [])) | None => 0,
-    }
-}
-
 /// The field value of an atomic [`WorthBinaryValue`]: its fingerprinted
 /// column bytes.
 pub fn encode_atomic<T: WorthBinaryValue>(value: &T) -> Result<Value, Error> {
@@ -361,12 +356,13 @@ pub fn encode_atomic<T: WorthBinaryValue>(value: &T) -> Result<Value, Error> {
 }
 
 /// Decodes an atomic field value, refusing bytes another type wrote even
-/// when their layout is identical.
+/// when their layout is identical; an evolving type's earlier layouts are
+/// admitted as [`decode_evolved`](worth_value::decode_evolved) admits them.
 pub fn decode_atomic<T: WorthBinaryValue>(value: &Value) -> Result<T, Error> {
     let Value::Bytes(bytes) = value else {
         return Err(kind_mismatch(ValueKind::Bytes, value));
     };
-    Ok(decode_admitted(bytes.as_bytes(), DecodeBudget::STORED)?)
+    Ok(decode_evolved(bytes.as_bytes(), DecodeBudget::STORED)?)
 }
 
 /// The refusal for a value of the wrong kind; the field is named by the

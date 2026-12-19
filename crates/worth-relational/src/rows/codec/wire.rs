@@ -15,12 +15,13 @@ use super::super::spill::{stays_inline, SpillKind, SpillRef, StoredValue};
 use crate::pages::{Incoming, Outgoing, PageCodec, Pages};
 
 impl WorthBinaryValue for RowKey {
-    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.relational.row_key", 1)
-        .field("scope", u8::FINGERPRINT)
-        .field("cluster", u64::FINGERPRINT)
-        .field("entity", EntityId::FINGERPRINT)
-        .field("aspect", u32::FINGERPRINT)
-        .field("item", EntityId::FINGERPRINT);
+    const FINGERPRINT: TypeFingerprint =
+        TypeFingerprint::__derived_new("worth.relational.row_key", 1)
+            .__derived_field("scope", u8::FINGERPRINT)
+            .__derived_field("cluster", u64::FINGERPRINT)
+            .__derived_field("entity", EntityId::FINGERPRINT)
+            .__derived_field("aspect", u32::FINGERPRINT)
+            .__derived_field("item", EntityId::FINGERPRINT);
     const MIN_WIRE_BYTES: usize = 1 + 8 + 16 + 4 + 16;
 
     fn encode(&self, out: &mut ColumnWriter) -> Result<(), Error> {
@@ -108,10 +109,11 @@ const FIELDS: u8 = 1;
 const RESTAMPED: u8 = 2;
 
 impl WorthBinaryValue for LoggedWrite {
-    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.relational.logged_write", 3)
-        .field("key", RowKey::FINGERPRINT)
-        .field("phase", u16::FINGERPRINT)
-        .field("after", Option::<StoredCell>::FINGERPRINT);
+    const FINGERPRINT: TypeFingerprint =
+        TypeFingerprint::__derived_new("worth.relational.logged_write", 3)
+            .__derived_field("key", RowKey::FINGERPRINT)
+            .__derived_field("phase", u16::FINGERPRINT)
+            .__derived_field("after", Option::<StoredCell>::FINGERPRINT);
     const MIN_WIRE_BYTES: usize = RowKey::MIN_WIRE_BYTES + 2 + 1;
 
     fn encode(&self, out: &mut ColumnWriter) -> Result<(), Error> {
@@ -171,12 +173,13 @@ fn non_canonical(reason: &'static str) -> Error {
 }
 
 impl WorthBinaryValue for StoredValueWire {
-    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.relational.stored_value", 1)
-        .variant(0, "inline")
-        .field("value", Value::FINGERPRINT)
-        .variant(1, "spilled")
-        .field("kind", u8::FINGERPRINT)
-        .field("blob", BlobRef::FINGERPRINT);
+    const FINGERPRINT: TypeFingerprint =
+        TypeFingerprint::__derived_new("worth.relational.stored_value", 1)
+            .__derived_variant(0, "inline")
+            .__derived_field("value", Value::FINGERPRINT)
+            .__derived_variant(1, "spilled")
+            .__derived_field("kind", u8::FINGERPRINT)
+            .__derived_field("blob", BlobRef::FINGERPRINT);
     const MIN_WIRE_BYTES: usize = 1 + Value::MIN_WIRE_BYTES;
 
     fn encode(&self, out: &mut ColumnWriter) -> Result<(), Error> {
@@ -262,15 +265,16 @@ pub enum RowWire {
 }
 
 impl WorthBinaryValue for RowWire {
-    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.relational.row_entry", 2)
-        .variant(0, "cell")
-        .field("stamp", Stamp::FINGERPRINT)
-        .field("fields", StoredCell::FINGERPRINT)
-        .variant(1, "bundle")
-        .field("newest", Stamp::FINGERPRINT)
-        .field("aspects", Vec::<u32>::FINGERPRINT)
-        .field("stamps", Vec::<u64>::FINGERPRINT)
-        .field("cells", Vec::<StoredCell>::FINGERPRINT);
+    const FINGERPRINT: TypeFingerprint =
+        TypeFingerprint::__derived_new("worth.relational.row_entry", 2)
+            .__derived_variant(0, "cell")
+            .__derived_field("stamp", Stamp::FINGERPRINT)
+            .__derived_field("fields", StoredCell::FINGERPRINT)
+            .__derived_variant(1, "bundle")
+            .__derived_field("newest", Stamp::FINGERPRINT)
+            .__derived_field("aspects", Vec::<u32>::FINGERPRINT)
+            .__derived_field("stamps", Vec::<u64>::FINGERPRINT)
+            .__derived_field("cells", Vec::<StoredCell>::FINGERPRINT);
     const MIN_WIRE_BYTES: usize = 1 + Stamp::MIN_WIRE_BYTES + 4;
 
     fn encode(&self, out: &mut ColumnWriter) -> Result<(), Error> {

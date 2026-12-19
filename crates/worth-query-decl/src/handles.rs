@@ -14,7 +14,7 @@ use worth_value::{
     ValueKind, WorthBinaryValue,
 };
 
-use crate::field::{kind_mismatch, FieldShape, FieldType};
+use crate::field::{__DerivedFieldMarker, kind_mismatch, FieldShape, FieldType};
 use crate::{Error, IdentifiableRelation, WorthEntity, WorthIndex, WorthRelation};
 
 /// A reference to one row of entity `E`. It is exactly an [`EntityId`] at
@@ -183,6 +183,7 @@ impl<E: WorthEntity> OrderedKey for EntityRef<E> {
     }
 }
 
+impl<E> __DerivedFieldMarker for EntityRef<E> {}
 impl<E: WorthEntity> FieldType for EntityRef<E> {
     const SHAPE: FieldShape = FieldShape::stored(ValueKind::Entity)
         .keyed()
@@ -221,8 +222,8 @@ impl Principal {
 }
 
 impl WorthBinaryValue for Principal {
-    const FINGERPRINT: TypeFingerprint =
-        TypeFingerprint::new("worth.principal", 1).field("id", EntityId::FINGERPRINT);
+    const FINGERPRINT: TypeFingerprint = TypeFingerprint::__derived_new("worth.principal", 1)
+        .__derived_field("id", EntityId::FINGERPRINT);
     const MIN_WIRE_BYTES: usize = EntityId::MIN_WIRE_BYTES;
 
     fn encode(&self, out: &mut ColumnWriter) -> Result<(), worth_value::Error> {
@@ -244,6 +245,7 @@ impl OrderedKey for Principal {
     }
 }
 
+impl __DerivedFieldMarker for Principal {}
 impl FieldType for Principal {
     const SHAPE: FieldShape = FieldShape::stored(ValueKind::Entity).keyed();
     const IDENTITY: TypeFingerprint = Self::FINGERPRINT;

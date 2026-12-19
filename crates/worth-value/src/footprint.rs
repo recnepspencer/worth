@@ -122,7 +122,8 @@ impl RankedFootprint {
 }
 
 impl WorthBinaryValue for RankedFootprint {
-    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.ranked_footprint", 2);
+    const FINGERPRINT: TypeFingerprint =
+        TypeFingerprint::__derived_new("worth.ranked_footprint", 2);
     const MIN_WIRE_BYTES: usize =
         1 + Vec::<EntityId>::MIN_WIRE_BYTES + Vec::<Option<EntityId>>::MIN_WIRE_BYTES;
 

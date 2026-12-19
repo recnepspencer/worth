@@ -2006,6 +2006,7 @@ dependencies = [
 name = "worth-query-decl"
 version = "0.1.0"
 dependencies = [
+ "proptest",
  "trybuild",
  "worth-authz",
  "worth-expr",

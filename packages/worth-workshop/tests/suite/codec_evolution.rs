@@ -1,0 +1,253 @@
+//! A desk's stored values outlive the build that wrote them. A bay's
+//! inspection gains a field in version 3: rows the version-2 build wrote
+//! read back with the declared default after a cold reopen in a fresh
+//! process, and a branch still holding the version-2 bytes diffs and merges
+//! cleanly against one rewritten in version 3. The bay's calendar invite is
+//! an opaque payload held exactly as the calendar sent it.
+
+use std::sync::Arc;
+
+use worth_query_decl::{BoundedString, EntityRef, WorthBinaryValue};
+use worth_query_host::{
+    Ability, Acted, ChangeKind, CursorKey, EntityId, FsMedia, Grant, GrantTarget, Home, HomeConfig,
+    HomeId, ManualClock, Media, RamDisk, RamMedia, Resolutions, Rights, Run, ScopeKey, Session,
+    Timestamp, MAIN,
+};
+
+use super::desk_world::Test;
+
+const DESK: HomeId = HomeId::from_bytes([91; 16]);
+const CHILD: &str = "WORTH_WORKSHOP_CODEC_EVOLUTION_CHILD";
+const BAY: &str = "WORTH_WORKSHOP_CODEC_EVOLUTION_BAY";
+const INVITE: &[u8] = b"BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n";
+
+/// A calendar invite exactly as the remote calendar sent it.
+#[derive(Clone, Debug, PartialEq, WorthBinaryValue)]
+#[worth(opaque(namespace = "workshop.ics", layout = 1, max_bytes = 4096))]
+pub struct RawIcsPayload(pub Vec<u8>);
+
+/// The desk as the version-2 build declared it.
+mod earlier {
+    use worth_query_decl::{
+        worth_program, BoundedString, BranchAuthorization, RebacPolicy, WorthAction,
+        WorthBinaryValue, WorthSchema,
+    };
+
+    #[derive(Clone, Debug, PartialEq, WorthBinaryValue)]
+    #[worth(namespace = "workshop.inspection", version = 2)]
+    pub struct Inspection {
+        pub passed: bool,
+        #[worth(since = 2)]
+        pub torque: u16,
+    }
+
+    #[derive(WorthSchema)]
+    #[worth(entity = "workshop.bay")]
+    pub struct Bay {
+        pub label: BoundedString<16>,
+        pub inspection: Inspection,
+        pub invite: super::RawIcsPayload,
+    }
+
+    #[derive(WorthAction)]
+    #[worth(action = "workshop.book", writes(Bay))]
+    pub struct Book {}
+
+    worth_program! {
+        pub struct Bays;
+        name: "workshop.bays", version: 1, entities: [Bay], actions: [Book],
+        authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+    }
+}
+
+/// The desk as the version-3 build declares it: inspections name their
+/// inspector, unknown (zero) for every inspection recorded before.
+mod current {
+    use worth_query_decl::{
+        worth_program, BoundedString, BranchAuthorization, RebacPolicy, WorthAction,
+        WorthBinaryValue, WorthSchema,
+    };
+
+    #[derive(Clone, Debug, PartialEq, WorthBinaryValue)]
+    #[worth(namespace = "workshop.inspection", version = 3)]
+    pub struct Inspection {
+        pub passed: bool,
+        #[worth(since = 2)]
+        pub torque: u16,
+        #[worth(since = 3)]
+        pub inspector: u32,
+    }
+
+    #[derive(WorthSchema)]
+    #[worth(entity = "workshop.bay")]
+    pub struct Bay {
+        pub label: BoundedString<16>,
+        pub inspection: Inspection,
+        pub invite: super::RawIcsPayload,
+    }
+
+    #[derive(WorthAction)]
+    #[worth(action = "workshop.book", writes(Bay))]
+    pub struct Book {}
+
+    worth_program! {
+        pub struct Bays;
+        name: "workshop.bays", version: 1, entities: [Bay], actions: [Book],
+        authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+    }
+}
+
+fn config() -> HomeConfig {
+    let clock = Arc::new(ManualClock::new(Timestamp::from_unix_micros(1_000_000)));
+    HomeConfig::new(DESK, clock, CursorKey::new([6; 32]))
+}
+
+/// The foreman's session: the same key and grant labels name the same
+/// principal and grants again on every reopen.
+fn foreman<P>(home: &Home<P>) -> Test<Session<P>> {
+    let governance = home.governance();
+    let who = governance.register_principal(b"foreman")?;
+    let rows = [Ability::Read, Ability::Write];
+    let branch = [
+        Ability::Read,
+        Ability::Write,
+        Ability::Merge,
+        Ability::Enter,
+        Ability::Fork,
+        Ability::Commit,
+    ];
+    for (label, rights, target) in [
+        (
+            "rows",
+            Rights::of(&rows),
+            GrantTarget::Scope(ScopeKey::new(0)),
+        ),
+        ("main", Rights::of(&branch), GrantTarget::Branch(MAIN)),
+    ] {
+        let id = governance.grant_id(label.as_bytes());
+        governance.grant(&Grant::allow(id, who, rights, target))?;
+    }
+    Ok(home.session(who)?)
+}
+
+/// Books one bay under the version-2 build and forks `review` from it.
+fn book_before_the_evolution(media: impl Media + 'static) -> Test<EntityId> {
+    let home = Home::<earlier::Bays>::open(media, config())?.0;
+    let session = foreman(&home)?;
+    let (bay, _) = session
+        .act::<earlier::Book, _>(Run::Fresh, session.principal(), None, |w| {
+            w.insert(earlier::Bay {
+                label: BoundedString::new("bay 4")?,
+                inspection: earlier::Inspection {
+                    passed: true,
+                    torque: 85,
+                },
+                invite: RawIcsPayload(INVITE.to_vec()),
+            })
+        })
+        .and_then(Acted::executed)?;
+    session.branches().create("review")?;
+    home.checkpoint()?;
+    drop(session);
+    home.close()?;
+    Ok(bay.id())
+}
+
+fn defaulted(passed: bool, torque: u16) -> current::Inspection {
+    current::Inspection {
+        passed,
+        torque,
+        inspector: 0,
+    }
+}
+
+/// Whether the version-3 build reads the bay back with the declared default.
+fn reads_back_in_child(path: std::ffi::OsString, bay: &str) -> Test<bool> {
+    let home = Home::<current::Bays>::open(FsMedia::open(path)?, config())?.0;
+    let pinned = foreman(&home)?.pin()?;
+    let id = u128::from_str_radix(bay, 16)?.to_le_bytes();
+    let view = pinned.view(EntityRef::<current::Bay>::new(EntityId::from_le_bytes(id))?)?;
+    Ok(view.inspection == defaulted(true, 85) && view.invite == RawIcsPayload(INVITE.to_vec()))
+}
+
+#[test]
+fn rows_of_the_earlier_build_read_back_with_defaults_after_a_cold_reopen_in_a_fresh_process() -> Test
+{
+    if let (Some(path), Ok(bay)) = (std::env::var_os(CHILD), std::env::var(BAY)) {
+        // Distinct exit codes keep an unmatched libtest filter from passing.
+        std::process::exit(match reads_back_in_child(path, &bay) {
+            Ok(true) => 42,
+            Ok(false) => 44,
+            Err(_) => 45,
+        });
+    }
+    let dir = std::env::temp_dir().join(format!("worth-workshop-codec-{}", std::process::id()));
+    if dir.exists() {
+        std::fs::remove_dir_all(&dir)?;
+    }
+    let bay = book_before_the_evolution(FsMedia::open(&dir)?)?;
+    let bay = format!("{:032x}", u128::from_le_bytes(bay.to_le_bytes()));
+    let status = std::process::Command::new(std::env::current_exe()?)
+        .args([
+            "--exact",
+            "suite::codec_evolution::rows_of_the_earlier_build_read_back_with_defaults_after_a_cold_reopen_in_a_fresh_process",
+        ])
+        .env(CHILD, &dir)
+        .env(BAY, bay)
+        .status()?;
+    std::fs::remove_dir_all(&dir)?;
+    assert_eq!(status.code(), Some(42));
+    Ok(())
+}
+
+#[test]
+fn a_branch_holding_the_earlier_layout_diffs_and_merges_against_the_current_one() -> Test {
+    let disk = RamDisk::new();
+    let bay = book_before_the_evolution(RamMedia::new(&disk))?;
+    let home = Home::<current::Bays>::open(RamMedia::new(&disk), config())?.0;
+    let session = foreman(&home)?;
+    let bay = EntityRef::<current::Bay>::new(bay)?;
+    let review = session.branches().lookup("review")?;
+    // On review the stored inspection stays as version 2 wrote it; on main
+    // it is rewritten in version 3.
+    session.branches().switch(review)?;
+    let east = BoundedString::new("bay 4 east")?;
+    session
+        .act::<current::Book, _>(Run::Fresh, session.principal(), None, |w| {
+            w.set(bay, current::Bay::LABEL, east.clone())
+        })
+        .and_then(Acted::executed)?;
+    let reviewed = session.pin()?;
+    assert_eq!(reviewed.view(bay)?.inspection, defaulted(true, 85));
+    session.branches().switch(MAIN)?;
+    let signed = current::Inspection {
+        inspector: 9,
+        ..defaulted(true, 85)
+    };
+    session
+        .act::<current::Book, _>(Run::Fresh, session.principal(), None, |w| {
+            w.set(bay, current::Bay::INSPECTION, signed.clone())
+        })
+        .and_then(Acted::executed)?;
+    let main = session.pin()?;
+    let changed = reviewed.diff_from(&main)?;
+    // Review changed the label and still holds the version-2 inspection;
+    // main signed the inspection in version 3.
+    let [change] = changed.as_slice() else {
+        return Err(format!("expected one changed row, found {}", changed.len()).into());
+    };
+    assert_eq!(change.entity, bay.id());
+    assert!(matches!(&change.kind, ChangeKind::Updated { fields } if fields.len() == 2));
+    let preview = session
+        .branches()
+        .preview_merge(review, &Resolutions::new())?;
+    assert!(preview.conflicts().is_empty() && preview.field_conflicts().is_empty());
+    session
+        .branches()
+        .merge_branch(review, &Resolutions::new(), None, None)?;
+    let merged = session.pin()?.view(bay)?;
+    assert_eq!(merged.label.as_str(), "bay 4 east");
+    assert_eq!(merged.inspection, signed);
+    assert_eq!(merged.invite, RawIcsPayload(INVITE.to_vec()));
+    Ok(())
+}

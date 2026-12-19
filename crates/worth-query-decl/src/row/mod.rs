@@ -221,11 +221,12 @@ pub(crate) fn lower(
         .iter()
         .map(|field| {
             let shape = field.shape();
-            if shape.is_optional() {
+            let descriptor = if shape.is_optional() {
                 FieldDescriptor::optional(field.name(), shape.kind())
             } else {
                 FieldDescriptor::required(field.name(), shape.kind())
-            }
+            };
+            descriptor.holding(shape.opaque)
         })
         .collect();
     Ok(SchemaDescriptor::new(name, version, fields)?)

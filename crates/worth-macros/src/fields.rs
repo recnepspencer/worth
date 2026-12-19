@@ -81,7 +81,7 @@ pub(crate) fn check_scalar(ty: &Type) -> Result<()> {
                 "f32" => Some("raw `f32` has no canonical encoding (NaN payloads, signed zero); use `CanonicalF32`"),
                 "String" => Some("unbounded `String` cannot be stored; use `BoundedString<N>` with an explicit byte bound"),
                 "Vec" if is_vec_of_u8(&last.arguments) => Some(
-                    "raw `Vec<u8>` cannot be stored; use `InlineBytes<N>` for small inline bytes or `BlobField<T>` for large payloads",
+                    "raw `Vec<u8>` cannot be stored; use `InlineBytes<N>` for small inline bytes, `BlobField<T>` for large payloads, or a `#[worth(opaque(..))]` newtype for a namespaced payload",
                 ),
                 _ => None,
             };
@@ -122,6 +122,18 @@ fn is_vec_of_u8(arguments: &PathArguments) -> bool {
         return false;
     };
     matches!(args.args.first(), Some(GenericArgument::Type(Type::Path(inner))) if inner.path.is_ident("u8"))
+}
+
+/// Whether `ty` is raw `Vec<u8>`: refused as a field, held only by a
+/// newtype declared `#[worth(opaque(..))]`.
+pub(crate) fn is_raw_bytes(ty: &Type) -> bool {
+    let Type::Path(path) = ty else {
+        return false;
+    };
+    path.path
+        .segments
+        .last()
+        .is_some_and(|last| last.ident == "Vec" && is_vec_of_u8(&last.arguments))
 }
 
 /// The persisted name of a field or variant: its identifier without `r#`.

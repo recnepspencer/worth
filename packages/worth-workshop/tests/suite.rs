@@ -5,6 +5,7 @@ mod suite {
     mod buyer;
     mod certification;
     mod certification_world;
+    mod codec_evolution;
     mod desk_world;
     mod forks;
     mod manifests;

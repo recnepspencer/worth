@@ -42,7 +42,7 @@ impl Emissions {
 }
 
 impl WorthBinaryValue for Emissions {
-    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.emissions", 3);
+    const FINGERPRINT: TypeFingerprint = TypeFingerprint::__derived_new("worth.emissions", 3);
     const MIN_WIRE_BYTES: usize = 12;
     fn encode(&self, out: &mut ColumnWriter) -> Result<(), Error> {
         out.write(&self.rows)?;
@@ -59,7 +59,8 @@ impl WorthBinaryValue for Emissions {
 }
 
 impl WorthBinaryValue for EmittedEndpoint {
-    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.emitted_endpoint", 1);
+    const FINGERPRINT: TypeFingerprint =
+        TypeFingerprint::__derived_new("worth.emitted_endpoint", 1);
     const MIN_WIRE_BYTES: usize = 5;
     fn encode(&self, out: &mut ColumnWriter) -> Result<(), Error> {
         match self {
@@ -85,7 +86,7 @@ impl WorthBinaryValue for EmittedEndpoint {
 }
 
 impl WorthBinaryValue for PlannedName {
-    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.emitted_name", 1);
+    const FINGERPRINT: TypeFingerprint = TypeFingerprint::__derived_new("worth.emitted_name", 1);
     const MIN_WIRE_BYTES: usize = 1;
     fn encode(&self, out: &mut ColumnWriter) -> Result<(), Error> {
         match self {

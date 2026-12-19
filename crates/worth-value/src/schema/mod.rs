@@ -14,6 +14,8 @@ pub struct FieldDescriptor {
     pub name: String,
     pub kind: ValueKind,
     pub optional: bool,
+    /// The declared layout of an opaque byte payload field.
+    pub opaque: Option<OpaqueLayout>,
 }
 
 impl FieldDescriptor {
@@ -22,6 +24,7 @@ impl FieldDescriptor {
             name: name.into(),
             kind,
             optional: false,
+            opaque: None,
         }
     }
 
@@ -30,7 +33,39 @@ impl FieldDescriptor {
             name: name.into(),
             kind,
             optional: true,
+            opaque: None,
         }
+    }
+
+    /// The field holds the opaque payload type `payload` names, if any:
+    /// its declared layout is recorded.
+    pub fn holding(self, payload: Option<TypeFingerprint>) -> Self {
+        Self {
+            opaque: payload.and_then(OpaqueLayout::of),
+            ..self
+        }
+    }
+}
+
+/// The declared namespace, layout and byte bound of an opaque payload
+/// type, as `#[worth(opaque(..))]` gave them.
+// v2-guard: plain-data
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct OpaqueLayout {
+    pub namespace: String,
+    pub layout: u16,
+    pub max_bytes: u64,
+}
+
+impl OpaqueLayout {
+    /// The layout of the opaque payload type `identity` names, if it is one.
+    pub fn of(identity: TypeFingerprint) -> Option<Self> {
+        let max_bytes = identity.opaque_max_bytes()?;
+        Some(Self {
+            namespace: identity.namespace().to_owned(),
+            layout: identity.version(),
+            max_bytes: worth_id::usize_to_u64(max_bytes),
+        })
     }
 }
 
@@ -125,16 +160,19 @@ impl SchemaDescriptor {
 }
 
 impl WorthBinaryValue for FieldDescriptor {
-    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.field_descriptor", 1)
-        .field("name", String::FINGERPRINT)
-        .field("kind", ValueKind::FINGERPRINT)
-        .field("optional", bool::FINGERPRINT);
-    const MIN_WIRE_BYTES: usize = 6;
+    const FINGERPRINT: TypeFingerprint =
+        TypeFingerprint::__derived_new("worth.field_descriptor", 1)
+            .__derived_field("name", String::FINGERPRINT)
+            .__derived_field("kind", ValueKind::FINGERPRINT)
+            .__derived_field("optional", bool::FINGERPRINT)
+            .__derived_field("opaque", Option::<OpaqueLayout>::FINGERPRINT);
+    const MIN_WIRE_BYTES: usize = 7;
 
     fn encode(&self, out: &mut ColumnWriter) -> Result<(), Error> {
         out.write(&self.name)?;
         out.write(&self.kind)?;
-        out.write(&self.optional)
+        out.write(&self.optional)?;
+        out.write(&self.opaque)
     }
 
     fn decode(input: &mut ColumnReader<'_>) -> Result<Self, Error> {
@@ -142,15 +180,39 @@ impl WorthBinaryValue for FieldDescriptor {
             name: input.read()?,
             kind: input.read()?,
             optional: input.read()?,
+            opaque: input.read()?,
+        })
+    }
+}
+
+impl WorthBinaryValue for OpaqueLayout {
+    const FINGERPRINT: TypeFingerprint = TypeFingerprint::__derived_new("worth.opaque_layout", 1)
+        .__derived_field("namespace", String::FINGERPRINT)
+        .__derived_field("layout", u16::FINGERPRINT)
+        .__derived_field("max_bytes", u64::FINGERPRINT);
+    const MIN_WIRE_BYTES: usize = 14;
+
+    fn encode(&self, out: &mut ColumnWriter) -> Result<(), Error> {
+        out.write(&self.namespace)?;
+        out.write(&self.layout)?;
+        out.write(&self.max_bytes)
+    }
+
+    fn decode(input: &mut ColumnReader<'_>) -> Result<Self, Error> {
+        Ok(Self {
+            namespace: input.read()?,
+            layout: input.read()?,
+            max_bytes: input.read()?,
         })
     }
 }
 
 impl WorthBinaryValue for SchemaDescriptor {
-    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.schema_descriptor", 1)
-        .field("name", String::FINGERPRINT)
-        .field("version", u16::FINGERPRINT)
-        .field("fields", Vec::<FieldDescriptor>::FINGERPRINT);
+    const FINGERPRINT: TypeFingerprint =
+        TypeFingerprint::__derived_new("worth.schema_descriptor", 1)
+            .__derived_field("name", String::FINGERPRINT)
+            .__derived_field("version", u16::FINGERPRINT)
+            .__derived_field("fields", Vec::<FieldDescriptor>::FINGERPRINT);
     const MIN_WIRE_BYTES: usize = 10;
 
     fn encode(&self, out: &mut ColumnWriter) -> Result<(), Error> {

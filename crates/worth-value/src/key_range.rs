@@ -115,7 +115,7 @@ impl KeyRange {
 }
 
 impl WorthBinaryValue for KeyRange {
-    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.key_range", 1);
+    const FINGERPRINT: TypeFingerprint = TypeFingerprint::__derived_new("worth.key_range", 1);
     const MIN_WIRE_BYTES: usize = 2;
 
     fn encode(&self, out: &mut ColumnWriter) -> Result<(), Error> {

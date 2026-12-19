@@ -232,11 +232,12 @@ Undo cannot restore the deleted records.
 
 | Primitive | Canonical owner | Single-owner responsibility |
 |---|---|---|
-| Column codec | `worth-value/src/codec/column.rs::encode_column` | The canonical little-endian bytes of a stored value; not ordered. |
+| Column codec | `worth-value/src/codec/column/admission.rs::encode_column` | The canonical little-endian bytes of a stored value; not ordered. A nested evolved value is framed by `column/frame.rs::ColumnWriter::frame` ([codecs.md](codecs.md#frames)). |
 | Ordered keys | `worth-value/src/codec/ordered.rs::encode_key` | Key bytes sort as their values sort. `Value::ordered_key` tags them by kind. `worth-value/src/key_range.rs::KeyRange` encodes range endpoints and includes all tied IDs at closed bounds. |
 | Stored field image | `worth-relational/src/rows/codec/wire.rs::StoredValueWire` | One field on a page or in a log record: tag 0 and its canonical `Value`, or tag 1, its kind and the 73-byte `BlobRef` of its bytes. A value has one image: a field held in place at 16 KiB or more, and a reference no long field could have (`kernel/spill.rs::admit_stored_slot`), are refused encoding and decoding. An ordered index key is at most `indexes/ordered.rs::MAX_ORDERED_KEY_BYTES`, one byte short of a long field, and a longer one is refused with `Error::OverBudget`. |
-| Admitted decode | `worth-value/src/codec/column.rs::decode_admitted` | The only decoder of stored values, under a `DecodeBudget`. |
-| Column writer | `worth-value/src/codec/column.rs::ColumnWriter` | Typed writes that refuse what no reader admits. |
+| Admitted decode | `worth-value/src/codec/column/admission.rs::decode_admitted`, `decode_evolved` | The only decoders of stored values, under a `DecodeBudget`. `decode_admitted` admits current layouts only. `decode_evolved`, which stored field reads use, also admits a type's `ADMITTED_HISTORICAL` layouts. `column/frame.rs::ColumnReader::layout` selects the layout from its wire tag. |
+| Column writer | `worth-value/src/codec/column.rs::ColumnWriter` | Typed writes that refuse what no reader admits. `column/opaque.rs` bounds opaque payloads before writing or reserving. |
+| Type fingerprints | `worth-value/src/codec/fingerprint.rs::TypeFingerprint` | Folded only by derive output and the built-in field types, through the hidden `__derived_*` functions. A framed type folds into its parent by lineage, and an opaque type folds in its byte bound. `#[derive(WorthBinaryValue)]` (`worth-macros/src/evolution.rs`, `opaque.rs`) validates `since` and `opaque(..)` at compile time. |
 | Row keys | `worth-relational/src/rows/key.rs::RowKey` | Scope, cluster, entity and aspect order of every row. |
 | Clusters | `worth-relational/src/rows/key.rs::cluster_of` | The cluster a placement puts a row in. |
 | Page frames | `worth-relational/src/pages/body.rs::write_body` | Inline, chunked and chunk frames of a checkpoint page. |

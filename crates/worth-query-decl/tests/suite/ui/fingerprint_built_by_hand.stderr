@@ -1,0 +1,13 @@
+error[E0599]: no associated function or constant named `new` found for struct `TypeFingerprint` in the current scope
+ --> tests/suite/ui/fingerprint_built_by_hand.rs:3:49
+  |
+3 | const POINT: TypeFingerprint = TypeFingerprint::new("acme.point", 1);
+  |                                                 ^^^ associated function or constant not found in `TypeFingerprint`
+  |
+note: if you're trying to build a new `TypeFingerprint`, consider using `TypeFingerprint::__derived_new` which returns `TypeFingerprint`
+ --> $WORKSPACE/crates/worth-value/src/codec/fingerprint.rs
+  |
+  |     pub const fn __derived_new(namespace: &'static str, version: u16) -> Self {
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+help: there is a method `ne` with a similar name, but with different arguments
+ --> $RUST/core/src/cmp.rs

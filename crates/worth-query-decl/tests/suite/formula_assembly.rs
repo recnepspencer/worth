@@ -107,10 +107,11 @@ pub struct Tally {
 
 struct Units<const MIN: u16 = 0>(i64);
 
+impl<const MIN: u16> worth_query_decl::__DerivedFieldMarker for Units<MIN> {}
 impl<const MIN: u16> FieldType for Units<MIN> {
     const SHAPE: FieldShape = i64::SHAPE;
     const IDENTITY: TypeFingerprint =
-        TypeFingerprint::new("formula.units", 1).variant(MIN, "minimum");
+        TypeFingerprint::__derived_new("formula.units", 1).__derived_variant(MIN, "minimum");
 
     fn to_value(self) -> Result<Value, Error> {
         self.0.to_value()

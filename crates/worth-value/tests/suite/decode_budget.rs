@@ -23,7 +23,7 @@ fn column<T: WorthBinaryValue>(payload: &[u8]) -> Vec<u8> {
 struct Nest(u32);
 
 impl WorthBinaryValue for Nest {
-    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("test.nest", 1);
+    const FINGERPRINT: TypeFingerprint = TypeFingerprint::__derived_new("test.nest", 1);
     const MIN_WIRE_BYTES: usize = 1;
 
     fn encode(&self, out: &mut ColumnWriter) -> Result<(), Error> {
@@ -48,7 +48,7 @@ impl WorthBinaryValue for Nest {
 struct Lenient(u8);
 
 impl WorthBinaryValue for Lenient {
-    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("test.lenient", 1);
+    const FINGERPRINT: TypeFingerprint = TypeFingerprint::__derived_new("test.lenient", 1);
     const MIN_WIRE_BYTES: usize = 1;
 
     fn encode(&self, out: &mut ColumnWriter) -> Result<(), Error> {
@@ -191,7 +191,7 @@ fn fixed_width_arrays_and_big_integer_limbs_spend_no_items() {
 struct Listed(Vec<u8>);
 
 impl WorthBinaryValue for Listed {
-    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("test.listed", 1);
+    const FINGERPRINT: TypeFingerprint = TypeFingerprint::__derived_new("test.listed", 1);
     const MIN_WIRE_BYTES: usize = 5;
 
     fn encode(&self, out: &mut ColumnWriter) -> Result<(), Error> {
