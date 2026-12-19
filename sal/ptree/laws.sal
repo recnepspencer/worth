@@ -1,0 +1,53 @@
+-- Closed form of the first k widths. Applies even to arbitrary partitions.
+function prefix(n: UInt64, chunks: UInt64, k: UInt64) returns UInt64
+  requires chunks > 0 and k <= chunks
+  ensures result <= n
+  let remainder = n % chunks
+  let spill = if k < remainder
+    k
+  else
+    remainder
+  end
+  return k * (n / chunks) + spill
+end
+
+-- h=17 already needs 2^65 entries, so only heights 1..16 can fit.
+function minEntries(h: Int) returns UInt64
+  requires h >= 1 and h <= 16
+  if h == 1
+    return 1
+  end
+  return (2 as UInt64) << (((h - 1) * 4) as UInt64)
+end
+
+law prefixBaseAndCover(n: UInt64, chunks: UInt64)
+  requires chunks > 0
+  ensures prefix(n, chunks, 0) == 0
+  ensures prefix(n, chunks, chunks) == n
+end
+
+law prefixStep(n: UInt64, chunks: UInt64, k: UInt64)
+  requires chunks > 0 and k < chunks
+  ensures prefix(n, chunks, k + 1) == prefix(n, chunks, k) + n / chunks + extra(k, n % chunks)
+end
+
+law eachWidthAddsToPrefix(n: UInt64, k: UInt64)
+  requires n > 0 and k < chunkCount(n)
+  ensures prefix(n, chunkCount(n), k + 1) == prefix(n, chunkCount(n), k) + chunkWidth(n, chunkCount(n), k)
+end
+
+law heightBoundsEveryTree(len: UInt64)
+  ensures forall h in 1..17 => minEntries(h) > len or h <= (heightCeiling(len) as Int)
+end
+
+law stampMonoid(a: Option<UInt128>, b: Option<UInt128>, c: Option<UInt128>)
+  ensures stampMax(stampMax(a, b), c) == stampMax(a, stampMax(b, c))
+  ensures stampMax(a, b) == stampMax(b, a)
+  ensures stampMax(a, None) == a
+end
+
+law countMonoid(a: UInt64, b: UInt64, c: UInt64)
+  ensures countSum(countSum(a, b), c) == countSum(a, countSum(b, c))
+  ensures countSum(a, b) == countSum(b, a)
+  ensures countSum(a, 0) == a
+end
