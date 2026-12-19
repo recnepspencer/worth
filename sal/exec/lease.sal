@@ -1,0 +1,16 @@
+record Grant
+  spare: UInt64
+  taken: UInt64
+end
+
+function reserve(spare: UInt64, wanted: UInt64) returns Grant
+  ensures result.spare + result.taken == spare
+  ensures result.taken <= wanted and result.taken <= spare
+  ensures result.taken == wanted or result.taken == spare
+  let taken = if wanted < spare
+    wanted
+  else
+    spare
+  end
+  return Grant(spare: spare - taken, taken: taken)
+end
