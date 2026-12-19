@@ -10,7 +10,8 @@
 use worth_id::EntityId;
 use worth_query_decl::{
     disclosed_slot, AllOpen, Declares, Disclosed, Entity, EntityRef, FieldId, FieldRef, FieldType,
-    Query, Relation, WorthEntity, WorthProjection, WorthQuery, WorthRelation, WorthRow,
+    Query, Relation, RelationDecl, WorthEntity, WorthProjection, WorthQuery, WorthRelation,
+    WorthRow,
 };
 
 use crate::query::QueryPage;
@@ -27,6 +28,7 @@ use crate::Error;
 pub struct Reading<'a> {
     pub(super) inputs: &'a [u8],
     pub(super) seed: u64,
+    pub(super) relation: Option<&'static str>,
     pub(super) rows: Option<&'a [EntityId]>,
 }
 
@@ -37,6 +39,24 @@ impl<'a> Reading<'a> {
     /// An empty slice permits no row reads and tracks no row changes.
     pub fn for_rows(inputs: &'a [u8], rows: &'a [EntityId]) -> Self {
         Self::of(inputs).rows(rows)
+    }
+
+    /// Tracks visible edges in either direction at these owners and the
+    /// rows projected through them. Owners may also be read directly.
+    /// Pass the declaration (for example, `Link::RELATION`). Supply
+    /// additional recipe inputs with [`Self::inputs`].
+    pub fn for_relation_owners(relation: RelationDecl, owners: &'a [EntityId]) -> Self {
+        Self {
+            relation: Some(relation.name()),
+            ..Self::for_rows(&[], owners)
+        }
+    }
+
+    /// Bind the caller's inputs to this reading's recipe.
+    #[must_use]
+    pub fn inputs(mut self, inputs: &'a [u8]) -> Self {
+        self.inputs = inputs;
+        self
     }
 
     /// Declares zero snapshot dependencies. Use only for pure computations
@@ -53,6 +73,7 @@ impl<'a> Reading<'a> {
         Self {
             inputs,
             seed: 0,
+            relation: None,
             rows: None,
         }
     }
@@ -83,6 +104,7 @@ pub struct Confined<'s, P> {
     pub(super) snapshot: &'s PinnedSnapshot<P>,
     pub(super) reading: &'static str,
     pub(super) reads: &'static [&'static str],
+    pub(super) relation: Option<&'static str>,
     pub(super) rows: Option<&'s [EntityId]>,
     /// The fields of a declared field footprint, the only ones it reads.
     pub(super) fields: Option<&'static [FieldId]>,
@@ -170,7 +192,26 @@ impl<P> Confined<'_, P> {
 
     /// Adjacency requires the declared relation and both endpoint tables.
     /// The whole-table footprint tracks the relation's visible adjacency.
-    fn admit_relation<R: WorthRelation>(&self) -> Result<(), Error> {
+    fn admit_relation<R: WorthRelation>(
+        &self,
+        mut sources: impl Iterator<Item = EntityId>,
+    ) -> Result<(), Error> {
+        if let Some(name) = self.relation {
+            let declared = [R::ROW_NAME, R::From::ROW_NAME, R::To::ROW_NAME];
+            if name == R::ROW_NAME
+                && self.fields.is_none()
+                && declared.iter().all(|row| self.reads.contains(row))
+                && self
+                    .rows
+                    .is_some_and(|owners| sources.all(|id| owners.contains(&id)))
+            {
+                return Ok(());
+            }
+            return Err(Error::OutsideFootprint {
+                reading: self.reading,
+                row: R::ROW_NAME,
+            });
+        }
         self.admit(R::ROW_NAME, None)?;
         self.admit(R::From::ROW_NAME, None)?;
         self.admit(R::To::ROW_NAME, None)
@@ -186,7 +227,7 @@ impl<P> Confined<'_, P> {
         M: WorthProjection<Of = R::To>,
         P: Declares<Relation, R>,
     {
-        self.admit_relation::<R>()?;
+        self.admit_relation::<R>(sources.iter().map(|id| id.id()))?;
         self.snapshot.neighbors_many::<R, M>(sources, rows)
     }
 
@@ -200,7 +241,7 @@ impl<P> Confined<'_, P> {
         M: WorthProjection<Of = R::From>,
         P: Declares<Relation, R>,
     {
-        self.admit_relation::<R>()?;
+        self.admit_relation::<R>(sources.iter().map(|id| id.id()))?;
         self.snapshot.neighbors_in_many::<R, M>(sources, rows)
     }
 
@@ -235,4 +276,47 @@ impl<P> Confined<'_, P> {
         let slot = self.snapshot.disclosed_field(id, field.index())?;
         Ok(disclosed_slot(slot.as_ref(), field.name())?)
     }
+}
+
+/// A visible neighbor supplies projected fields to the opposite endpoint.
+/// Removed edges already moved both owners in the adjacency diff.
+pub(super) fn projected_changes(
+    view: &worth_relational::ReadView,
+    kind: u32,
+    changed: &mut std::collections::BTreeSet<super::Cell>,
+) -> Result<bool, Error> {
+    use super::Cell;
+    use worth_relational::WalkDirection;
+    let rows: std::collections::BTreeSet<_> = changed
+        .iter()
+        .filter_map(|cell| match cell {
+            Cell::Field(row, _) => Some(*row),
+            Cell::Adjacency(_) | Cell::Incident(_, _) => None,
+        })
+        .collect();
+    let mut remaining = super::DIFF_LIMIT.saturating_sub(changed.len());
+    let relation = view.schema().relation(kind)?;
+    for (table, direction) in [
+        (relation.from(), WalkDirection::Out),
+        (relation.to(), WalkDirection::In),
+    ] {
+        let sources: Vec<_> = rows
+            .iter()
+            .copied()
+            .filter(|id| id.table() == table)
+            .collect();
+        if !sources.is_empty() {
+            let (pairs, truncated) = view.adjacent_many((kind, direction), &sources, remaining)?;
+            if truncated {
+                return Ok(false);
+            }
+            remaining -= pairs.len();
+            changed.extend(
+                pairs
+                    .into_iter()
+                    .map(|(_, owner)| Cell::Incident(kind, owner)),
+            );
+        }
+    }
+    Ok(true)
 }

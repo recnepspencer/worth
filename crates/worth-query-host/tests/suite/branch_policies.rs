@@ -269,7 +269,25 @@ fn a_price_cut_waits_for_a_resolution_by_a_holder_of_the_pricing_ability() {
         .unwrap();
     assert_eq!(review.conflicts().len(), 1, "the cut escalates");
     let mut resolutions = Resolutions::new();
-    resolutions.choose(&review.conflicts()[0], Side::Source);
+    assert!(matches!(
+        review.choose(&mut resolutions, &review.field_conflicts()[0], Side::Source),
+        Err(Error::Authz(_))
+    ));
+    assert_eq!(resolutions, Resolutions::new());
+    let authorized = carol
+        .branches()
+        .preview_merge(source, &resolutions)
+        .unwrap();
+    assert!(authorized
+        .choose(&mut resolutions, &review.field_conflicts()[0], Side::Source)
+        .is_err());
+    authorized
+        .choose(
+            &mut resolutions,
+            &authorized.field_conflicts()[0],
+            Side::Source,
+        )
+        .unwrap();
     let resolved = alice
         .branches()
         .preview_merge(source, &resolutions)

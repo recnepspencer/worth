@@ -94,8 +94,9 @@ pub use read::{
 pub use session::{
     reveal_intent, ActionPlan, Approval, ChangeKind, ChooseField, ClassOwner, CommitLogPage,
     CommitRecord, DelegatedGovernance, EdgeChange, FieldConflict, LandedEdge, LandedRow,
-    LandingOutcome, LandingRequest, LiveId, MergeReview, RefTransaction, RowChange, Session,
-    SessionBlobs, SessionBranches, SessionSecrets, SessionUndo, TagChange,
+    LandingOutcome, LandingRequest, LifecycleChoice, LifecycleConflict, LiveId, MergeReview,
+    RefTransaction, RowChange, Session, SessionBlobs, SessionBranches, SessionSecrets, SessionUndo,
+    TagChange,
 };
 pub use worth_query_decl::{BlobSlot, Disclosed, FieldType, Seal, Sealed, WorthObservedChannel};
 pub use write::{

@@ -47,7 +47,7 @@ pub use governance::DelegatedGovernance;
 pub use landing::{LandingOutcome, LandingRequest};
 pub use log::{CommitLogPage, CommitRecord};
 pub use refs::RefTransaction;
-pub use review::MergeReview;
+pub use review::{LifecycleChoice, LifecycleConflict, MergeReview};
 pub use secrets::{reveal_intent, SessionSecrets};
 pub(crate) use shared::{changed_fields, PageRows, Point, SharedPage, Transition};
 pub use tags::TagChange;

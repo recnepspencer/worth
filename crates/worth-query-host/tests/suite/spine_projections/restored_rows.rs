@@ -54,3 +54,69 @@ fn a_restored_row_reclaims_a_key_another_row_gives_up_in_the_same_merge() {
     // The key `second` gave up is free again.
     edit(&session, |w| w.insert(keyed(1, 2, "freed"))).unwrap();
 }
+
+#[test]
+fn restored_claims_survive_review_reopen_and_refuse_a_reused_key() {
+    use worth_query_host::{LifecycleChoice, RamDisk};
+    for reuse in [false, true] {
+        let disk = RamDisk::new();
+        let (home, session) = super::slate_on(&disk, "merger");
+        let row = insert(&session, keyed(1, 2, "first"));
+        let feature = fork(&session);
+        on(&session, feature, || {
+            edit(&session, |w| w.set(row, Slot::TITLE, super::text("edited"))).unwrap();
+        });
+        edit(&session, |w| w.delete(row)).unwrap();
+        if reuse {
+            insert(&session, keyed(1, 2, "replacement"));
+        }
+        let mut choices = Resolutions::new();
+        let review = session.branches().preview_merge(feature, &choices).unwrap();
+        review
+            .choose_lifecycle(
+                &mut choices,
+                &review.lifecycle_conflicts()[0],
+                LifecycleChoice::RestoreEdited,
+            )
+            .unwrap();
+        let branches = session.branches();
+        if reuse {
+            let before = session.pin().unwrap().commit();
+            let err = branches
+                .merge_branch(feature, &choices, None, None)
+                .unwrap_err();
+            assert!(is_unique_refusal(&err), "{err:?}");
+            assert_eq!(session.pin().unwrap().commit(), before);
+            continue;
+        }
+        let digest = branches.preview_merge(feature, &choices).unwrap().digest();
+        branches
+            .save_merge_review_choices(feature, &choices, digest)
+            .unwrap();
+        home.checkpoint().unwrap();
+        let who = session.principal();
+        drop((session, home));
+        let config = worth_query_host::HomeConfig::new(
+            super::HOME,
+            super::clock(),
+            worth_query_host::CursorKey::new([7; 32]),
+        );
+        let (home, _) = worth_query_host::Home::<super::Slate>::open(
+            worth_query_host::RamMedia::new(&disk),
+            config,
+        )
+        .unwrap();
+        let session = home.session(who).unwrap();
+        let branches = session.branches();
+        let (saved, seal) = branches.resume_merge_review(feature).unwrap().unwrap();
+        assert_eq!((&saved, seal), (&choices, digest));
+        branches
+            .merge_branch(feature, &saved, Some(seal), None)
+            .unwrap();
+        let restored = session.pin().unwrap().view(row).unwrap();
+        assert_eq!(
+            (restored.title, restored.body),
+            (super::text("edited"), super::text("keyed"))
+        );
+    }
+}

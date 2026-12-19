@@ -163,31 +163,41 @@ impl ReadView {
     /// Changes to the stored edges of memoized relations, disclosed under
     /// the same authority at both commits. The memo also tracks both
     /// endpoint tables and partitions by epoch for changes of visibility.
+    /// Visit one changed pair per kind or every pair for owner tracking.
+    /// A false return discards a partial diff at the caller's budget.
     pub fn changed_adjacency_from(
         &self,
         from: &Self,
-        kinds: &BTreeSet<u32>,
-    ) -> Result<BTreeSet<u32>, Error> {
+        mut kinds: BTreeSet<u32>,
+        per_owner: bool,
+        visit: &mut dyn FnMut(u32, EntityId, EntityId) -> bool,
+    ) -> Result<bool, Error> {
         if self.root.home != from.root.home
             || self.posture()? != from.posture()?
             || self.relation_epoch() != from.relation_epoch()
         {
             return Err(Error::ForeignView);
         }
-        let mut moved = BTreeSet::new();
         let (rows, entered) = from.rows().diff(self.rows())?;
         self.note_entered(entered);
         for row in rows {
             if let Some(edge) = Edge::from_out_row(&row.key)
                 && kinds.contains(&edge.kind)
-                && !moved.contains(&edge.kind)
                 && from.related(edge.kind, edge.from, edge.to)?
                     != self.related(edge.kind, edge.from, edge.to)?
             {
-                moved.insert(edge.kind);
+                if !visit(edge.kind, edge.from, edge.to) {
+                    return Ok(false);
+                }
+                if !per_owner {
+                    kinds.remove(&edge.kind);
+                    if kinds.is_empty() {
+                        break;
+                    }
+                }
             }
         }
-        Ok(moved)
+        Ok(true)
     }
 
     fn over_relation<R>(
@@ -284,11 +294,17 @@ impl ReadView {
         rows: usize,
     ) -> Result<(Vec<(EntityId, EntityId)>, bool), Error> {
         self.over_relation(route.0, |reader| {
+            // A single directed range already orders distinct neighbors.
+            // Bound the scan itself before adjacent collects its level.
+            // Both directions can contain the same neighbor twice.
+            if route.1 != WalkDirection::Both {
+                reader.remaining = Some(rows);
+            }
             let mut pairs = Vec::new();
             for from in sources.iter().copied().collect::<BTreeSet<_>>() {
                 let step = adjacent(reader, route, from, rows - pairs.len())?;
                 pairs.extend(step.steps().iter().map(|&(_, to)| (from, to)));
-                if step.truncated() {
+                if step.truncated() || reader.truncated {
                     return Ok((pairs, true));
                 }
             }

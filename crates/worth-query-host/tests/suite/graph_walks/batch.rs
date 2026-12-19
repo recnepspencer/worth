@@ -1,5 +1,5 @@
 //! One projection per distinct visible target, with per-source attribution.
-use worth_query_decl::{BoundedString, WorthProjection};
+use worth_query_decl::{BoundedString, WorthProjection, WorthRelation};
 use worth_query_host::{Error, Reading, ScopeKey};
 
 use super::super::fixture::text;
@@ -205,4 +205,122 @@ fn confined_batches_respect_named_rows_and_refresh_on_edge_changes() {
         Ok(0)
     });
     assert!(matches!(refused, Err(Error::OutsideFootprint { .. })));
+}
+
+#[test]
+fn persisted_owner_adjacency_observes_only_incident_disclosed_changes() {
+    let observe = |hidden| {
+        let (home, editor, reader) = graph_home();
+        let v = edit(&editor, |w| nodes(w, SHARED, 4));
+        let secret = edit(&editor, |w| nodes(w, HIDDEN, 1))[0];
+        let ids = [v[0].id()];
+        let reading = Reading::for_relation_owners(Link::RELATION, &ids).inputs(b"degree");
+        let pin = reader.pin().unwrap();
+        let refused = home.produce_persisted::<Degree>(&pin, reading, |c| {
+            c.neighbors_many::<Link, Label>(&[v[0], v[1]], 5)?;
+            Ok(0)
+        });
+        assert!(matches!(refused, Err(Error::OutsideFootprint { .. })));
+        let calls = std::cell::Cell::new(0);
+        let read = || {
+            let value = home
+                .produce_persisted::<Degree>(&reader.pin().unwrap(), reading, |c| {
+                    calls.set(calls.get() + 1);
+                    let out = c.neighbors_many::<Link, Label>(&[v[0]], 5)?;
+                    let incoming = c.neighbors_in_many::<Link, Label>(&[v[0]], 5)?;
+                    Ok(
+                        u64::try_from(out.unique_targets().len() + incoming.unique_targets().len())
+                            .unwrap(),
+                    )
+                })
+                .unwrap();
+            (value, calls.get())
+        };
+        let mut trace = vec![read()];
+        edit(&editor, |w| {
+            if hidden {
+                w.relate::<Link>(v[0], secret)?;
+            }
+            w.relate::<Link>(v[2], v[3])
+        });
+        trace.push(read());
+        edit(&editor, |w| {
+            if hidden {
+                w.unrelate::<Link>(v[0], secret)?;
+            }
+            w.unrelate::<Link>(v[2], v[3])
+        });
+        trace.push(read());
+        edit(&editor, |w| w.relate::<Link>(v[0], v[1]));
+        trace.push(read());
+        edit(&editor, |w| w.set(v[1], Node::LABEL, text("updated")));
+        trace.push(read());
+        edit(&editor, |w| w.unrelate::<Link>(v[0], v[1]));
+        trace.push(read());
+        edit(&editor, |w| w.relate::<Link>(v[1], v[0]));
+        trace.push(read());
+        trace
+    };
+    let visible = observe(false);
+    assert_eq!(
+        visible,
+        [(0, 1), (0, 1), (0, 1), (1, 2), (1, 3), (0, 4), (1, 5)]
+    );
+    assert_eq!(observe(true), visible);
+}
+
+#[test]
+fn a_high_degree_projection_restarts_only_the_owner_clock() {
+    let (home, editor, reader) = graph_home();
+    let hub = edit(&editor, |w| Ok(nodes(w, SHARED, 1)?[0]));
+    // 4,100 directed edges, but only 2,050 distinct neighbors. A cap
+    // checked after deduplication would miss the excess traversal.
+    let mut leaves = Vec::new();
+    for _ in 0..10 {
+        leaves.extend(edit(&editor, |w| {
+            let group = nodes(w, SHARED, 205)?;
+            for &leaf in &group {
+                w.relate::<Link>(hub, leaf)?;
+                w.relate::<Link>(leaf, hub)?;
+            }
+            Ok(group)
+        }));
+    }
+    let owner = leaves[0];
+    let ids = [owner.id()];
+    let direct = || {
+        reader
+            .pin()
+            .unwrap()
+            .produce::<Degree>(Reading::for_rows(b"direct", &ids), |c| {
+                Ok(u64::from(c.exists(owner)?))
+            })
+            .unwrap()
+    };
+    let projected = || {
+        home.produce_persisted::<Degree>(
+            &reader.pin().unwrap(),
+            Reading::for_relation_owners(Link::RELATION, &ids),
+            |c| {
+                let batch = c.neighbors_many::<Link, Label>(&[owner], 1)?;
+                Ok(u64::from(
+                    batch.target(hub).unwrap().label.as_str() == "after",
+                ))
+            },
+        )
+        .unwrap()
+    };
+    assert_eq!(direct(), 1);
+    let before = home.memo_stats().unwrap();
+    edit(&editor, |w| w.set(hub, Node::LABEL, text("before")));
+    assert_eq!(direct(), 1);
+    assert_eq!(home.memo_stats().unwrap().restarts, before.restarts);
+    assert_eq!(projected(), 0);
+    edit(&editor, |w| w.set(hub, Node::LABEL, text("after")));
+    assert_eq!(direct(), 1);
+    assert_eq!(home.memo_stats().unwrap().restarts, before.restarts);
+    assert_eq!(projected(), 1);
+    assert_eq!(home.memo_stats().unwrap().restarts, before.restarts + 1);
+    assert_eq!(projected(), 1);
+    assert_eq!(home.memo_stats().unwrap().restarts, before.restarts + 1);
 }

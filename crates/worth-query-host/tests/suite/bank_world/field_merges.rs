@@ -8,7 +8,7 @@ use std::collections::BTreeSet;
 
 use worth_query_decl::{BoundedString, Counter, EntityRef};
 use worth_query_host::{
-    AspectMerge, ChooseField, ConflictKind, MergeDecision, Resolutions, Session, Side, MAIN,
+    AspectMerge, ConflictKind, MergeDecision, Resolutions, Session, Side, MAIN,
 };
 
 use super::super::fixture::text;
@@ -115,14 +115,21 @@ fn resolving_the_credit_limit_by_its_source_keeps_the_targets_label_edit() {
     );
     let conflicts = review.field_conflicts();
     assert_eq!(conflicts.len(), 1, "{conflicts:?}");
-    let conflict = conflicts[0];
+    let conflict = &conflicts[0];
     assert_eq!(
         (conflict.entity, conflict.row),
         (north.id(), "bank.account")
     );
     assert_eq!(conflict.field, "credit_limit");
     let mut resolutions = Resolutions::new();
-    resolutions.choose_field(north, Account::CREDIT_LIMIT, Side::Source);
+    let other = teller.branches().preview_merge(fork, &resolutions).unwrap();
+    assert!(other
+        .choose(&mut resolutions, conflict, Side::Source)
+        .is_err());
+    assert_eq!(resolutions, Resolutions::new());
+    review
+        .choose(&mut resolutions, conflict, Side::Source)
+        .unwrap();
     merge(&teller, fork, &resolutions);
     let merged = teller.pin().unwrap().view(north).unwrap();
     assert_eq!(merged.credit_limit, 300);
@@ -164,7 +171,8 @@ fn a_cleared_note_stays_cleared_beside_a_sibling_edit() {
 
 #[test]
 fn an_edit_against_a_delete_resolves_toward_either_side() {
-    for (side, kept) in [(Side::Target, true), (Side::Source, false)] {
+    use worth_query_host::LifecycleChoice::{KeepDeleted, RestoreEdited};
+    for (choice, kept) in [(RestoreEdited, true), (KeepDeleted, false)] {
         let (_home, teller, north) = opened();
         let (fork, review) = diverge(
             &teller,
@@ -174,16 +182,65 @@ fn an_edit_against_a_delete_resolves_toward_either_side() {
         let kinds: Vec<ConflictKind> = review.conflicts().iter().map(|c| c.kind()).collect();
         assert!(kinds.contains(&ConflictKind::ModifyDelete), "{kinds:?}");
         let mut resolutions = Resolutions::new();
-        for conflict in review.conflicts() {
-            resolutions.choose(conflict, side);
-        }
+        assert_eq!(review.lifecycle_conflicts().len(), 1);
+        review
+            .choose_lifecycle(&mut resolutions, &review.lifecycle_conflicts()[0], choice)
+            .unwrap();
         merge(&teller, fork, &resolutions);
         let pin = teller.pin().unwrap();
-        assert_eq!(pin.exists(north).unwrap(), kept, "{side:?}");
+        assert_eq!(pin.exists(north).unwrap(), kept, "{choice:?}");
         if kept {
             let account = pin.view(north).unwrap();
             assert_eq!(account.label, text("North Main"));
             assert_eq!(account.balance, Counter::new(100));
+        }
+    }
+}
+
+#[test]
+fn restoring_an_account_requires_its_customer_and_preserves_its_hub() {
+    for remove_customer in [false, true] {
+        let (_home, teller, north) = opened();
+        let prior = teller.pin().unwrap().view(north).unwrap();
+        let (fork, review) = diverge(
+            &teller,
+            |w| {
+                w.set(north, Account::LABEL, text("restored"))?;
+                w.set(north, Account::REGION, text("west"))
+            },
+            |w| {
+                w.delete(north)?;
+                if remove_customer {
+                    w.delete(prior.owner)?;
+                }
+                Ok(())
+            },
+        );
+        let mut choices = Resolutions::new();
+        assert_eq!(review.lifecycle_conflicts().len(), 1);
+        review
+            .choose_lifecycle(
+                &mut choices,
+                &review.lifecycle_conflicts()[0],
+                worth_query_host::LifecycleChoice::RestoreEdited,
+            )
+            .unwrap();
+        if remove_customer {
+            let before = teller.pin().unwrap().commit();
+            assert!(teller
+                .branches()
+                .merge_branch(fork, &choices, None, None)
+                .is_err());
+            assert_eq!(teller.pin().unwrap().commit(), before);
+            assert!(!teller.pin().unwrap().exists(north).unwrap());
+        } else {
+            merge(&teller, fork, &choices);
+            let row = teller.pin().unwrap().view(north).unwrap();
+            assert_eq!(
+                (row.owner, row.clearing_hub),
+                (prior.owner, prior.clearing_hub)
+            );
+            assert_eq!((row.label, row.region), (text("restored"), text("west")));
         }
     }
 }

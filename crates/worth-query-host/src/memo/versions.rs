@@ -29,6 +29,7 @@ const AUDIENCES_KEPT: usize = 256;
 pub(crate) enum Cell {
     Field(EntityId, SchemaAspectId),
     Adjacency(u32),
+    Incident(u32, EntityId),
 }
 
 /// The disclosed content identity of every table, row and field at one
@@ -108,7 +109,9 @@ struct Line {
 /// edges, but a historical commit is disclosed through its own edges too,
 /// so two commits under one posture differ by their rows' changes alone
 /// only when they share an epoch; versions never advance across epochs.
-pub(crate) type Audience = ([u8; 32], BranchId, CommitId);
+/// The final component isolates an owner-scoped relation. Its clock
+/// advances only on those readings, including across intervening row reads.
+pub(crate) type Audience = ([u8; 32], BranchId, CommitId, Option<&'static str>);
 
 /// The versions of every audience the home's memo followed recently.
 #[derive(Default)]

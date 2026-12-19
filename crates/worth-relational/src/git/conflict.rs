@@ -2,7 +2,7 @@
 
 use worth_id::{EntityId, SchemaAspectId};
 
-use super::merge::subject;
+use super::merge::{subject, Side};
 use crate::naming::{is_lineage_row, Record};
 use crate::rows::{RowKey, RowSpace};
 use crate::Error;
@@ -41,6 +41,7 @@ pub struct MergeConflict {
     pub(crate) key: RowKey,
     pub(crate) kind: ConflictKind,
     holder: Option<EntityId>,
+    edited: Option<Side>,
 }
 
 impl MergeConflict {
@@ -52,12 +53,26 @@ impl MergeConflict {
             key,
             kind,
             holder: None,
+            edited: None,
         }
     }
 
     /// Bind the displayed entity only after the preview has decided
     /// visibility. A digest key has no entity bits to present to a reader.
     pub fn identify(&mut self, sides: [&RowSpace; 2]) -> Result<(), Error> {
+        if matches!(self.kind, ConflictKind::ModifyDelete | ConflictKind::Manual)
+            && (self.key.bundled() || self.key == crate::rows::directory_key(self.entity()))
+        {
+            let [target, source] = sides;
+            self.edited = match (
+                target.placement(self.entity())?,
+                source.placement(self.entity())?,
+            ) {
+                (Some(_), None) => Some(Side::Target),
+                (None, Some(_)) => Some(Side::Source),
+                _ => None,
+            };
+        }
         if is_lineage_row(&self.key) {
             for side in sides {
                 if let Some(row) = side.get(&self.key)? {
@@ -75,6 +90,12 @@ impl MergeConflict {
     /// the persistent name, independent of the holder.
     pub fn entity(&self) -> EntityId {
         self.holder.unwrap_or_else(|| self.key.entity())
+    }
+
+    /// Which head still places this entity in an edit/delete dispute.
+    /// Clearing an optional aspect on a live entity is not a deletion.
+    pub fn edited_side(&self) -> Option<Side> {
+        self.edited
     }
 
     pub fn aspect(&self) -> SchemaAspectId {

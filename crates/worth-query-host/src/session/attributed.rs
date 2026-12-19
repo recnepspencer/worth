@@ -4,6 +4,7 @@
 //! field, so a reviewer reads `Account.label`, never an aspect id. A
 //! resolution is chosen per field the same way, by its typed handle.
 
+use std::sync::Arc;
 use worth_authz::{DisclosedField, DisclosedRow};
 use worth_id::EntityId;
 use worth_query_decl::{EntityRef, FieldRef, FieldType, WorthEntity};
@@ -45,8 +46,10 @@ pub struct LandedEdge {
 
 /// One declared field a merge could not decide on its own.
 // v2-guard: plain-data
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct FieldConflict {
+    pub(super) review: Arc<()>,
+    pub(super) index: usize,
     pub entity: EntityId,
     pub row: &'static str,
     pub field: &'static str,
@@ -135,11 +138,18 @@ pub(super) fn landed_edges(core: &Core, edges: Vec<Edge>) -> Vec<LandedEdge> {
 }
 
 /// The conflicts of `conflicts` on declared fields, named.
-pub(super) fn field_conflicts(core: &Core, conflicts: &[MergeConflict]) -> Vec<FieldConflict> {
+pub(super) fn field_conflicts(
+    core: &Core,
+    conflicts: &[MergeConflict],
+    review: &Arc<()>,
+) -> Vec<FieldConflict> {
     (conflicts.iter())
-        .filter_map(|conflict| {
+        .enumerate()
+        .filter_map(|(index, conflict)| {
             let (layout, field) = field_named(core, conflict.entity(), conflict.aspect())?;
             Some(FieldConflict {
+                review: review.clone(),
+                index,
                 entity: conflict.entity(),
                 row: layout.name,
                 field: layout.fields.get(field)?.name(),
