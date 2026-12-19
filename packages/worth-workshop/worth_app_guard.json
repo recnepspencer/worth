@@ -1,0 +1,10 @@
+{
+  "ratchets": [
+    {
+      "rule": "raw-scope",
+      "path": "src/program.rs",
+      "count": 2,
+      "reason": "Migrated in Phase 6"
+    }
+  ]
+}
