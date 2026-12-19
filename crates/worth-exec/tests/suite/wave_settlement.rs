@@ -2,9 +2,10 @@
 use std::sync::{Condvar, Mutex};
 use std::time::Duration;
 
+use worth_exec::{issue_root_work, unbounded_budget, uncancellable_token};
 use worth_exec::{
-    CancellationSource, CancellationToken, CanonicalBytes, ChargedBytes, Error, ExecutionBudget,
-    ExecutionRequestPolicy, Reduce, ReductionTree, Work,
+    CancellationSource, CanonicalBytes, ChargedBytes, Error, ExecutionRequestPolicy, Reduce,
+    ReductionTree,
 };
 
 use crate::{policies, Failure};
@@ -15,11 +16,7 @@ fn automatic(workers: usize) -> ExecutionRequestPolicy {
 
 #[test]
 fn an_unready_head_runs_alone_and_a_collision_preserves_later_independent_work() {
-    let work = Work::new(
-        automatic(2),
-        ExecutionBudget::UNLIMITED,
-        CancellationToken::never(),
-    );
+    let work = issue_root_work(automatic(2), unbounded_budget(), uncancellable_token());
     let observed = Mutex::new(Vec::new());
     let answer = work.speculate_ordered_waves(
         &Vec::new(),
@@ -49,11 +46,7 @@ fn an_unready_head_runs_alone_and_a_collision_preserves_later_independent_work()
 #[test]
 fn a_no_op_preserves_reuse_and_an_extra_write_invalidates_only_its_reader() {
     for policy in policies().into_iter().chain([automatic(1)]) {
-        let work = Work::new(
-            policy,
-            ExecutionBudget::UNLIMITED,
-            CancellationToken::never(),
-        );
+        let work = issue_root_work(policy, unbounded_budget(), uncancellable_token());
         let attempts = Mutex::new(Vec::new());
         let accepted = std::cell::RefCell::new(Vec::new());
         let result = work.speculate_ordered_waves(
@@ -98,11 +91,7 @@ fn a_no_op_preserves_reuse_and_an_extra_write_invalidates_only_its_reader() {
 #[test]
 fn a_retry_replaces_its_footprint_for_every_later_candidate() {
     for policy in policies().into_iter().chain([automatic(1)]) {
-        let work = Work::new(
-            policy,
-            ExecutionBudget::UNLIMITED,
-            CancellationToken::never(),
-        );
+        let work = issue_root_work(policy, unbounded_budget(), uncancellable_token());
         let state = work.speculate_ordered_waves(
             &0_u64,
             &[1, 2, 4],
@@ -134,10 +123,10 @@ fn a_retry_replaces_its_footprint_for_every_later_candidate() {
 fn a_stale_error_cannot_hide_the_first_real_failure_or_prefix_budget_stop() {
     for policy in policies() {
         for ceiling in [5, 10] {
-            let work = Work::new(
+            let work = issue_root_work(
                 policy,
-                ExecutionBudget::new(Some(ceiling), None),
-                CancellationToken::never(),
+                crate::budget(Some(ceiling), None),
+                uncancellable_token(),
             );
             let answer = work.speculate_ordered_waves(
                 &0,
@@ -173,10 +162,10 @@ fn a_stale_error_cannot_hide_the_first_real_failure_or_prefix_budget_stop() {
 #[test]
 fn a_smaller_serial_allowance_rechecks_a_success_even_without_a_conflict() {
     for policy in policies() {
-        let work = Work::new(
+        let work = issue_root_work(
             policy,
-            ExecutionBudget::new(None, Some(ChargedBytes::new(7))),
-            CancellationToken::never(),
+            crate::budget(None, Some(ChargedBytes::new(7))),
+            uncancellable_token(),
         );
         let answer = work.speculate_ordered_waves(
             &Vec::new(),
@@ -218,11 +207,7 @@ impl Pair {
 #[test]
 fn evaluator_panics_are_indexed_in_the_original_input_and_return_every_helper() {
     for earlier_error in [true, false] {
-        let work = Work::new(
-            automatic(2),
-            ExecutionBudget::UNLIMITED,
-            CancellationToken::never(),
-        );
+        let work = issue_root_work(automatic(2), unbounded_budget(), uncancellable_token());
         let pair = Pair::default();
         let answer = work.speculate_ordered_waves(
             &0,
@@ -266,7 +251,7 @@ fn evaluator_panics_are_indexed_in_the_original_input_and_return_every_helper() 
 #[test]
 fn mid_wave_cancellation_joins_both_workers_and_latches_the_request_stop() {
     let source = CancellationSource::new();
-    let work = Work::new(automatic(2), ExecutionBudget::UNLIMITED, source.token());
+    let work = issue_root_work(automatic(2), unbounded_budget(), source.token());
     let pair = Pair::default();
     let finished = Mutex::new(Vec::new());
     let answer = work.speculate_ordered_waves(
@@ -312,11 +297,7 @@ impl Reduce<u64> for Total {
 #[test]
 fn a_full_lease_runs_nested_maps_and_parallel_tree_builds_inline() {
     let run = |policy| {
-        let work = Work::new(
-            policy,
-            ExecutionBudget::UNLIMITED,
-            CancellationToken::never(),
-        );
+        let work = issue_root_work(policy, unbounded_budget(), uncancellable_token());
         let result = work.speculate_ordered_waves(
             &Vec::new(),
             &[3_u64, 7],

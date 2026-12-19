@@ -26,6 +26,10 @@ use crate::Error;
 /// work that observes it. A piece that observed one answers that stop once
 /// it returns, whatever it returned, so a callback that swallows the stop
 /// cannot pass off a partial result or a domain refusal as its answer.
+///
+/// Only a platform owner issues a request's root work, through
+/// [`issue_root_work`]; a caller receives a borrowed `&Work` from the owner
+/// and spends under the budget and token the owner bound to it.
 #[derive(Debug)]
 pub struct Work {
     policy: ExecutionRequestPolicy,
@@ -41,26 +45,33 @@ pub struct Work {
     pub(crate) in_ordered_batch: bool,
     ledger: Cell<WorkLedger>,
     refused: Cell<bool>,
+    /// The first request ceiling this work, or a piece it settled, refused.
+    exceeded: Cell<Option<Error>>,
     stopped: Cell<Option<Error>>,
 }
 
-impl Work {
-    pub fn new(
-        policy: ExecutionRequestPolicy,
-        budget: ExecutionBudget,
-        cancellation: CancellationToken,
-    ) -> Self {
-        let lease = WorkerLease::new(policy.max_workers().get());
-        let spawner = Spawner {
-            budget,
-            nested: None,
-            cancellation,
-            lease,
-            in_ordered_batch: false,
-        };
-        spawner.child(policy, Allowance::request(budget))
-    }
+/// The root work of one request, run under `policy`, spending at most
+/// `budget` and stopped by whoever owns `cancellation`. Only platform owners
+/// issue root work: the managed compute job, live reads, commit settlement
+/// and the engine's own law checks. No facade re-exports this, and
+/// `tools/choke_audit` confines its callers.
+pub fn issue_root_work(
+    policy: ExecutionRequestPolicy,
+    budget: ExecutionBudget,
+    cancellation: CancellationToken,
+) -> Work {
+    let lease = WorkerLease::new(policy.max_workers().get());
+    let spawner = Spawner {
+        budget,
+        nested: None,
+        cancellation,
+        lease,
+        in_ordered_batch: false,
+    };
+    spawner.child(policy, Allowance::request(budget))
+}
 
+impl Work {
     pub fn policy(&self) -> ExecutionRequestPolicy {
         self.policy
     }
@@ -100,6 +111,15 @@ impl Work {
         self.stopped.get().map_or(Ok(()), Err)
     }
 
+    /// The first request ceiling this work, or a piece it settled, refused a
+    /// charge at, even if every callback carried on past the refusal. A
+    /// nested scope's refusal is local and never counts. An owner for whom
+    /// passing the request budget ends the request refuses with this after
+    /// its callback returns, whatever the callback returned.
+    pub fn exceeded(&self) -> Option<Error> {
+        self.exceeded.get()
+    }
+
     /// Accounts `units` of work and `bytes` of held memory, or refuses without
     /// accounting anything when either would pass a ceiling: the nested
     /// scope's first, then the request's. A ceiling is passed exactly when
@@ -115,14 +135,17 @@ impl Work {
 
     fn admit(&self, held: WorkLedger, units: u64, bytes: ChargedBytes) -> Result<(), Error> {
         let refusal = match self.nested_refusal(held, units, bytes) {
-            Some(stop) => Some(Error::NestedBudgetExceeded(stop)),
-            None => self.request_refusal(held, units, bytes),
+            Some(stop) => Error::NestedBudgetExceeded(stop),
+            None => match self.request_refusal(held, units, bytes) {
+                Some(refusal) => {
+                    self.exceed(Some(refusal));
+                    refusal
+                }
+                None => return Ok(()),
+            },
         };
-        if let Some(refusal) = refusal {
-            self.refused.set(true);
-            return Err(refusal);
-        }
-        Ok(())
+        self.refused.set(true);
+        Err(refusal)
     }
 
     /// The request ceiling the charge would pass, named by the request budget.
@@ -178,6 +201,7 @@ impl Work {
         // child opened. Admit its entire debit against the current balance.
         let held = self.ledger.get();
         let spent = attempt.spent;
+        self.exceed(attempt.exceeded);
         let admission = self.admit(held, spent.work_units(), spent.charged_bytes());
         if admission.is_ok() {
             self.ledger.set(held.add_piece(spent, longest));
@@ -199,6 +223,13 @@ impl Work {
         }
     }
 
+    /// Records `refusal` unless an earlier request ceiling refusal is.
+    fn exceed(&self, refusal: Option<Error>) {
+        if self.exceeded.get().is_none() {
+            self.exceeded.set(refusal);
+        }
+    }
+
     /// Latches `stop` unless an earlier stop is latched, and answers the
     /// first.
     fn latch(&self, stop: Error) -> Error {
@@ -213,6 +244,7 @@ pub(crate) struct Attempt<R, E> {
     pub(crate) result: std::thread::Result<Result<R, E>>,
     pub(crate) spent: WorkLedger,
     pub(crate) refused: bool,
+    pub(crate) exceeded: Option<Error>,
     pub(crate) stopped: Option<Error>,
 }
 
@@ -268,6 +300,7 @@ impl Spawner {
             result,
             spent: child.ledger.get(),
             refused: child.refused.get(),
+            exceeded: child.exceeded.get(),
             stopped: child.stopped.get(),
         }
     }
@@ -283,6 +316,7 @@ impl Spawner {
             in_ordered_batch: self.in_ordered_batch,
             ledger: Cell::new(WorkLedger::default()),
             refused: Cell::new(false),
+            exceeded: Cell::new(None),
             stopped: Cell::new(None),
         }
     }

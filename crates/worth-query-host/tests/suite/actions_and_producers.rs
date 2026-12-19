@@ -138,7 +138,7 @@ fn a_producer_memo_is_reused_only_under_the_same_disclosure() {
         let snapshot = session.pin().unwrap();
         super::fixture::observed(&home, || {
             snapshot
-                .produce::<PartCount>(Reading::of(b"all"), |_| Ok(1))
+                .produce::<PartCount>(Reading::whole_tables(b"all"), |_| Ok(1))
                 .unwrap()
         })
     };

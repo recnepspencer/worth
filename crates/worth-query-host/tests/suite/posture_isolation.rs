@@ -211,7 +211,7 @@ pub(super) fn seen_through(
     doc: EntityRef<Doc>,
 ) -> (i64, Memo) {
     let rows = [doc.id()];
-    let reading = Reading::of(b"seen").rows(&rows);
+    let reading = Reading::for_rows(b"seen", &rows);
     observed(home, || {
         pinned
             .produce::<SeenSize>(reading, |reads| {

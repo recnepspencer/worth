@@ -110,7 +110,7 @@ fn hours(
     ticket: EntityRef<Ticket>,
 ) -> Result<i64, Error> {
     let rows = [ticket.id()];
-    let reading = Reading::of(b"hours").rows(&rows);
+    let reading = Reading::for_rows(b"hours", &rows);
     writer.produce_persisted::<Hours>(pin, reading, |reads| Ok(reads.row(ticket)?.hours))
 }
 
@@ -143,7 +143,7 @@ fn a_producer_host_persists_through_a_memo_writer_that_never_holds_the_home() ->
         "a dropped home's writer refuses"
     );
     let rows = [ticket.id()];
-    let reading = Reading::of(b"hours").rows(&rows);
+    let reading = Reading::for_rows(b"hours", &rows);
     let mut recomputed = false;
     let warm = home
         .memo_writer()

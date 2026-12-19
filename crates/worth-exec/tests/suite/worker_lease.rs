@@ -3,9 +3,8 @@
 //! answer exactly as serial.
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use worth_exec::{
-    CancellationToken, ChargedBytes, Error, ExecutionBudget, ExecutionRequestPolicy, Work,
-};
+use worth_exec::{issue_root_work, unbounded_budget, uncancellable_token};
+use worth_exec::{ChargedBytes, Error, ExecutionRequestPolicy, Work};
 
 use crate::policies;
 
@@ -43,20 +42,12 @@ fn nested_maps(work: &Work, concurrency: &Concurrency) -> Result<Vec<u64>, Error
 #[test]
 fn nested_maps_never_run_more_pieces_at_once_than_the_policy_allows() {
     let serial = {
-        let work = Work::new(
-            policies()[0],
-            ExecutionBudget::UNLIMITED,
-            CancellationToken::never(),
-        );
+        let work = issue_root_work(policies()[0], unbounded_budget(), uncancellable_token());
         (nested_maps(&work, &Concurrency::default()), work.ledger())
     };
     for policy in policies() {
         let concurrency = Concurrency::default();
-        let work = Work::new(
-            policy,
-            ExecutionBudget::UNLIMITED,
-            CancellationToken::never(),
-        );
+        let work = issue_root_work(policy, unbounded_budget(), uncancellable_token());
         assert_eq!(
             (nested_maps(&work, &concurrency), work.ledger()),
             serial,
@@ -83,11 +74,7 @@ fn deeply_nested_forks_and_maps_finish_with_one_or_two_workers() {
     }
     for workers in [1, 2] {
         let policy = ExecutionRequestPolicy::Automatic(workers.try_into().unwrap());
-        let work = Work::new(
-            policy,
-            ExecutionBudget::UNLIMITED,
-            CancellationToken::never(),
-        );
+        let work = issue_root_work(policy, unbounded_budget(), uncancellable_token());
         assert_eq!(tree(&work, 6), Ok(4_096), "{workers} workers");
         assert_eq!(work.ledger().work_units(), 4_096);
         // Each level's fork and map run their sides side by side, one after
@@ -102,9 +89,9 @@ fn a_ceiling_met_inside_a_nested_map_answers_the_serial_refusal() {
     // inner charge passes the work ceiling first. A speculative run of the
     // second item started with the whole budget, where only the byte
     // ceiling refuses; that answer must not be kept.
-    let budget = ExecutionBudget::new(Some(100), Some(ChargedBytes::new(5)));
+    let budget = crate::budget(Some(100), Some(ChargedBytes::new(5)));
     for policy in policies() {
-        let work = Work::new(policy, budget, CancellationToken::never());
+        let work = issue_root_work(policy, budget, uncancellable_token());
         let answer = work.map_ordered(&[0u8, 1], |work, &item| {
             if item == 0 {
                 return work.charge(95, ChargedBytes::ZERO);
@@ -123,10 +110,10 @@ fn a_ceiling_met_inside_a_nested_map_answers_the_serial_refusal() {
 
 #[test]
 fn nested_kernel_maps_stay_on_the_dispatching_worker_in_order() {
-    let work = Work::new(
+    let work = issue_root_work(
         ExecutionRequestPolicy::Automatic(8.try_into().unwrap()),
-        ExecutionBudget::UNLIMITED,
-        CancellationToken::never(),
+        unbounded_budget(),
+        uncancellable_token(),
     );
     let pair = std::sync::Barrier::new(2);
     let output = work

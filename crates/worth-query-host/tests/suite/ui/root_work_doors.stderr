@@ -1,0 +1,41 @@
+error[E0433]: cannot find `ExecPool` in `worth_query_host`
+  --> tests/suite/ui/root_work_doors.rs:10:35
+   |
+10 |     let _pool = worth_query_host::ExecPool::new(NonZeroUsize::MIN);
+   |                                   ^^^^^^^^ could not find `ExecPool` in `worth_query_host`
+
+error[E0425]: cannot find function `issue_root_work` in crate `worth_query_host`
+  --> tests/suite/ui/root_work_doors.rs:11:37
+   |
+11 |     let _issued = worth_query_host::issue_root_work(Serial, budget, CancellationSource::new().token());
+   |                                     ^^^^^^^^^^^^^^^ not found in `worth_query_host`
+
+error[E0425]: cannot find function `uncancellable_token` in crate `worth_query_host`
+  --> tests/suite/ui/root_work_doors.rs:12:38
+   |
+12 |     let _forever = worth_query_host::uncancellable_token();
+   |                                      ^^^^^^^^^^^^^^^^^^^ not found in `worth_query_host`
+
+error[E0425]: cannot find function `unbounded_budget` in crate `worth_query_host`
+  --> tests/suite/ui/root_work_doors.rs:13:40
+   |
+13 |     let _unmetered = worth_query_host::unbounded_budget();
+   |                                        ^^^^^^^^^^^^^^^^ not found in `worth_query_host`
+
+error[E0599]: no associated function or constant named `new` found for struct `worth_query_host::Work` in the current scope
+ --> tests/suite/ui/root_work_doors.rs:7:23
+  |
+7 |     let _root = Work::new(Serial, budget, CancellationSource::new().token());
+  |                       ^^^ associated function or constant not found in `worth_query_host::Work`
+
+error[E0599]: no associated function or constant named `default` found for struct `CancellationToken` in the current scope
+ --> tests/suite/ui/root_work_doors.rs:8:39
+  |
+8 |     let _default = CancellationToken::default();
+  |                                       ^^^^^^^ associated function or constant not found in `CancellationToken`
+
+error[E0599]: no associated function or constant named `never` found for struct `CancellationToken` in the current scope
+ --> tests/suite/ui/root_work_doors.rs:9:37
+  |
+9 |     let _never = CancellationToken::never();
+  |                                     ^^^^^ associated function or constant not found in `CancellationToken`

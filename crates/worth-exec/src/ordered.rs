@@ -63,8 +63,8 @@ impl Work {
     /// A child is shared. Its evaluator cannot replace it to erase charges
     /// or discard the request's cancellation token and worker lease.
     /// ```compile_fail,E0594
-    /// use worth_exec::{CancellationToken, Error, ExecutionBudget, ExecutionRequestPolicy, Work};
-    /// let fresh = || Work::new(ExecutionRequestPolicy::Serial, ExecutionBudget::UNLIMITED, CancellationToken::never());
+    /// use worth_exec::{issue_root_work, unbounded_budget, uncancellable_token, Error, ExecutionRequestPolicy};
+    /// let fresh = || issue_root_work(ExecutionRequestPolicy::Serial, unbounded_budget(), uncancellable_token());
     /// let _answer = fresh().speculate_ordered_waves(&(), &[()], |_, _| true, |child, _, _| {
     ///     *child = fresh();
     ///     Ok::<_, Error>(((), ()))
@@ -75,8 +75,8 @@ impl Work {
     /// reuse. Its `Sync` bound prevents capturing the parent work to spend
     /// from the balance used to validate the candidate.
     /// ```compile_fail,E0277
-    /// use worth_exec::{CancellationToken, ChargedBytes, Error, ExecutionBudget, ExecutionRequestPolicy, Work};
-    /// let work = Work::new(ExecutionRequestPolicy::Serial, ExecutionBudget::UNLIMITED, CancellationToken::never());
+    /// use worth_exec::{issue_root_work, unbounded_budget, uncancellable_token, ChargedBytes, Error, ExecutionRequestPolicy};
+    /// let work = issue_root_work(ExecutionRequestPolicy::Serial, unbounded_budget(), uncancellable_token());
     /// let _answer = work.speculate_ordered_waves(&(), &[(), ()], |_, _| true,
     ///     |_, _, _| Ok::<_, Error>(((), ())),
     ///     |_, _| work.charge(1, ChargedBytes::ZERO).is_err(), |_, _, _| Ok(()));

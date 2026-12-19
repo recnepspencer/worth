@@ -131,7 +131,7 @@ fn an_edit_outside_a_producers_read_set_reuses_its_table_reading() {
     let count = |snapshot: &PinnedSnapshot<Cad>| {
         observed(&home, || {
             snapshot
-                .produce::<PartCount>(Reading::of(b"all"), |reads| {
+                .produce::<PartCount>(Reading::whole_tables(b"all"), |reads| {
                     let page = reads.query(super::fixture::PartsByName)?;
                     Ok(page.rows().len() as u64)
                 })
@@ -182,7 +182,7 @@ fn confined_full_reads_distinguish_hidden_rows_from_reads_outside_the_footprint(
 
     let (_home, editor, reader, (first, second, doc)) = drive();
     let rows = [doc.id()];
-    let reading = Reading::of(b"size").rows(&rows);
+    let reading = Reading::for_rows(b"size", &rows);
     let pin = reader.pin().unwrap();
     let size = pin.produce::<SeenSize>(reading, |reads| {
         assert_eq!(reads.get(doc)?.map(|row| row.size), Some(7));
@@ -234,7 +234,7 @@ fn a_reading_that_reads_outside_its_footprint_refuses() {
         ),
         "{other_row:?}"
     );
-    let other_entity = snapshot.produce::<PartCount>(Reading::of(b"b"), |reads| {
+    let other_entity = snapshot.produce::<PartCount>(Reading::whole_tables(b"b"), |reads| {
         Ok(u64::from(reads.exists(vault)?))
     });
     assert!(
@@ -279,7 +279,7 @@ fn a_reopened_footprint_under_revoked_rights_cannot_hide_a_deletion() {
     let part = parts(&editor, 1)[0];
     let rows = [part.id()];
     let count = |pin: &PinnedSnapshot<Cad>| {
-        pin.produce::<PartCount>(Reading::of(b"count").rows(&rows), |r| {
+        pin.produce::<PartCount>(Reading::for_rows(b"count", &rows), |r| {
             Ok(u64::from(r.exists(part)?))
         })
         .unwrap()
@@ -316,11 +316,11 @@ fn operator_samples_isolate_readings_and_hidden_work_across_principals() {
         let supplier = home.session(entrant(&home, "supplier")).unwrap();
         let ids = parts(&editor, hidden);
         let pin = supplier.pin().unwrap();
-        let key = Reading::of(b"supplier");
+        let key = Reading::whole_tables(b"supplier");
         let sample = |r| home.reading_stats::<PartCount>(&pin, r).unwrap();
         let start = sample(Some(key));
         let all = sample(None);
-        let other = Reading::of(b"other");
+        let other = Reading::whole_tables(b"other");
         for r in [key, other, key] {
             let count = pin
                 .produce::<PartCount>(r, |reads| Ok(reads.query(PartsByName)?.rows().len() as u64))

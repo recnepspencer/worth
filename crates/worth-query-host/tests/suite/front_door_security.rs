@@ -9,9 +9,9 @@ use std::time::Duration;
 
 use worth_query_decl::EntityRef;
 use worth_query_host::{
-    reveal_intent, Ability, Acted, BranchId, CommitId, Disclosure, EffectPosture, Error,
-    ExecutionBudget, Fence, Frame, FrontDoorOp, Grant, GrantTarget, Home, KmsScope,
-    LocalKmsProvider, Pace, PrincipalPolicy, Resolutions, Rights, Run, RunKey, Session, MAIN,
+    reveal_intent, Ability, Acted, BranchId, CommitId, Disclosure, EffectPosture, Error, Fence,
+    Frame, FrontDoorOp, Grant, GrantTarget, Home, KmsScope, LocalKmsProvider, Pace,
+    PrincipalPolicy, Resolutions, Rights, Run, RunKey, Session, MAIN,
 };
 
 use super::fixture::{
@@ -174,7 +174,7 @@ fn drive(op: FrontDoorOp, world: &World, session: &Session<Cad>) -> Outcome {
             )
         }
         FrontDoorOp::Compute => {
-            outcome(session.compute_job("court", ExecutionBudget::new(Some(1_000), None)))
+            outcome(session.compute_job("court", super::fixture::budget(1_000, u64::MAX)))
         }
         FrontDoorOp::Gesture => outcome(session.begin_gesture()),
         FrontDoorOp::Branches => outcome(session.branches().create("court")),

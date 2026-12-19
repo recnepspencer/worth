@@ -300,7 +300,7 @@ impl Script {
         };
         let (size, memo) = observed(&open.home, || {
             pinned
-                .produce::<SeenSize>(Reading::of(b"seen").rows(&rows), |reads| {
+                .produce::<SeenSize>(Reading::for_rows(b"seen", &rows), |reads| {
                     Ok(reads.get(doc)?.map_or(-1, |doc| doc.size))
                 })
                 .unwrap()

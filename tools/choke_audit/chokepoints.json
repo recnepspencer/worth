@@ -111,6 +111,33 @@
       "why": "imports the thread module outside worth-exec; use the ordered operations on Work"
     },
     {
+      "id": "exec-root-issuers",
+      "match": {"kind": "reference", "names": ["issue_root_work", "uncancellable_token", "unbounded_budget"]},
+      "allow": [
+        {"crate": "worth-exec"},
+        {"file": "crates/worth-query-host/src/compute/mod.rs"},
+        {"file": "crates/worth-query-host/src/config/mod.rs"},
+        {"file": "crates/worth-query-host/src/live/admitted.rs"},
+        {"file": "crates/worth-query-host/src/write/ordered.rs"},
+        {"file": "crates/worth-relational/src/commit/seal.rs"},
+        {"file": "crates/worth-relational/src/commit/settle.rs"},
+        {"file": "crates/worth-relational/src/commit/settle/ranked.rs"},
+        {"file": "crates/worth-relational/src/commit/tx/open.rs"},
+        {"file": "crates/worth-relational/src/commit/tx_laws.rs"},
+        {"file": "crates/worth-relational/src/constraints/gates.rs"},
+        {"file": "crates/worth-relational/src/constraints/scoped.rs"},
+        {"file": "crates/worth-relational/src/view/causal.rs"},
+        {"file": "crates/worth-signal/src/edge/mod.rs"}
+      ],
+      "why": "issues root work, a never-cancelled token or an unbounded budget outside the platform owners that bound a request; a caller spends under the `&Work` the managed job or live read hands it, within a bounded budget, and the host re-exports none of these doors"
+    },
+    {
+      "id": "exec-pool-owner",
+      "match": {"kind": "reference", "names": ["ExecPool"]},
+      "allow": [{"crate": "worth-exec"}],
+      "why": "names the unmetered worker pool outside worth-exec; a caller's parallel work runs under the Work a platform owner issued, never a pool the host re-exports"
+    },
+    {
       "id": "action-approval-spend",
       "crates": ["worth-query-host"],
       "match": {"kind": "ident", "names": ["spend_approval", "spend_action_approval", "record_branch_action"]},

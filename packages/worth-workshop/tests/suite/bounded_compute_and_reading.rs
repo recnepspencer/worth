@@ -1,0 +1,166 @@
+//! A desk's background tally and memoized readings, written against the
+//! public facades alone. The tally runs as a managed job whose budget the
+//! home narrows to its operator ceiling, and a job that ignores a refused
+//! charge still fails. A reading over the rows it names survives an edit
+//! of another row; a whole-table reading of the same table does not.
+use std::num::NonZeroU64;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
+
+use worth_query_decl::{
+    worth_program, BoundedString, BranchAuthorization, EntityRef, RebacPolicy, WorthAction,
+    WorthProducer, WorthSchema,
+};
+use worth_query_host::{
+    Ability, Acted, ChargedBytes, CursorKey, Error, ExecutionBudget, ExecutionStop, Grant,
+    GrantTarget, Home, HomeConfig, HomeId, ManualClock, RamDisk, RamMedia, Reading, Rights, Run,
+    ScopeKey, Session, Timestamp, MAIN,
+};
+
+use super::desk_world::Test;
+
+#[derive(WorthSchema)]
+#[worth(entity = "bench.crate")]
+pub struct Crate {
+    pub label: BoundedString<16>,
+    pub weight: u64,
+}
+
+#[derive(WorthAction)]
+#[worth(action = "bench.pack", writes(Crate))]
+pub struct Pack {}
+
+/// The weight a reader sees.
+#[derive(WorthProducer)]
+#[worth(producer = "bench.weight", evaluation = fresh, output = u64, reads(Crate))]
+pub struct Weight;
+
+worth_program! {
+    pub struct Bench;
+    name: "bench",
+    version: 1,
+    entities: [Crate],
+    actions: [Pack],
+    producers: [Weight],
+    authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+}
+
+fn budget(units: u64, bytes: u64) -> Test<ExecutionBudget> {
+    let ceiling = |n| NonZeroU64::new(n).ok_or("a positive ceiling");
+    Ok(ExecutionBudget::bounded(ceiling(units)?, ceiling(bytes)?))
+}
+
+/// A packer on a bench home whose jobs spend at most `max_job`.
+fn packer(max_job: ExecutionBudget) -> Test<Session<Bench>> {
+    let clock = Arc::new(ManualClock::new(Timestamp::from_unix_micros(1)));
+    let config = HomeConfig::new(HomeId::from_bytes([9; 16]), clock, CursorKey::new([9; 32]))
+        .max_job_budget(max_job);
+    let (home, _) = Home::<Bench>::open(RamMedia::new(&RamDisk::new()), config)?;
+    let g = home.governance();
+    let packer = g.register_principal(b"packer")?;
+    let data = Rights::of(&[Ability::Read, Ability::Write]);
+    let branch = Rights::of(&[Ability::Enter, Ability::Commit]);
+    let scope = GrantTarget::Scope(ScopeKey::new(0));
+    g.grant(&Grant::allow(g.grant_id(b"packer"), packer, data, scope))?;
+    g.grant(&Grant::allow(
+        g.grant_id(b"packer@main"),
+        packer,
+        branch,
+        GrantTarget::Branch(MAIN),
+    ))?;
+    Ok(home.session(packer)?)
+}
+
+/// Packs crates of `weights`, returning the first two.
+fn pack(session: &Session<Bench>, weights: &[u64]) -> Test<Vec<EntityRef<Crate>>> {
+    let packed = session.act::<Pack, _>(Run::Fresh, session.principal(), None, |w| {
+        let crate_of = |weight| -> Result<Crate, Error> {
+            let label = BoundedString::new("crate")?;
+            Ok(Crate { label, weight })
+        };
+        weights
+            .iter()
+            .map(|&weight| w.insert(crate_of(weight)?))
+            .collect()
+    });
+    Ok(packed.and_then(Acted::executed)?.0)
+}
+
+/// The run's refusal, if it refused.
+fn stop<R>(run: Result<R, Error>) -> Option<ExecutionStop> {
+    run.err().and_then(|refusal| refusal.stop())
+}
+
+#[test]
+fn a_desk_tally_spends_within_the_operator_ceiling_and_cannot_hide_an_overrun() -> Test {
+    let session = packer(budget(10, 4_096)?)?;
+    let crates = pack(&session, &[4, 4, 4])?;
+    let job = session.compute_job("tally", budget(1_000_000, 1 << 20)?)?;
+    let tally = |swallow: bool| {
+        job.run(|ctx| {
+            let pin = ctx.snapshot();
+            let weights = ctx.work().map_ordered(&crates, |piece, &id| {
+                let weight = pin.row(id)?.weight;
+                match piece.charge(weight, ChargedBytes::ZERO) {
+                    Ok(()) => Ok(weight),
+                    // A careless tally counts a refused crate as empty.
+                    Err(_) if swallow => Ok(0),
+                    Err(refused) => Err(Error::from(refused)),
+                }
+            })?;
+            Ok(weights.iter().sum::<u64>())
+        })
+    };
+    assert_eq!(
+        job.run(|ctx| Ok(ctx.work().budget()))?.0,
+        budget(10, 4_096)?
+    );
+    assert_eq!(stop(tally(false)), Some(ExecutionStop::BudgetExceeded));
+    assert_eq!(stop(tally(true)), Some(ExecutionStop::BudgetExceeded));
+    let light = session.compute_job("light", budget(8, 4_096)?)?;
+    let (sum, ledger) = light.run(|ctx| {
+        let pin = ctx.snapshot();
+        let weights =
+            ctx.work()
+                .map_ordered(crates.get(..2).unwrap_or_default(), |piece, &id| {
+                    let weight = pin.row(id)?.weight;
+                    piece.charge(weight, ChargedBytes::ZERO)?;
+                    Ok::<_, Error>(weight)
+                })?;
+        Ok(weights.iter().sum::<u64>())
+    })?;
+    assert_eq!((sum, ledger.work_units()), (8, 8));
+    Ok(())
+}
+
+#[test]
+fn a_row_reading_survives_an_edit_a_whole_table_reading_does_not() -> Test {
+    let session = packer(budget(10, 4_096)?)?;
+    let packed = pack(&session, &[1, 2])?;
+    let (Some(&named), Some(&other)) = (packed.first(), packed.get(1)) else {
+        return Err("two crates".into());
+    };
+    let runs = AtomicU64::new(0);
+    let read = |reading: Reading<'_>| -> Result<u64, Error> {
+        session.pin()?.produce::<Weight>(reading, |reads| {
+            runs.fetch_add(1, Ordering::Relaxed);
+            Ok(reads.view(named)?.weight)
+        })
+    };
+    let rows = [named.id()];
+    let both = || -> Test<u64> {
+        let before = runs.load(Ordering::Relaxed);
+        let by_rows = read(Reading::for_rows(b"named", &rows))?;
+        assert_eq!(by_rows, read(Reading::whole_tables(b"all"))?);
+        Ok(runs.load(Ordering::Relaxed) - before)
+    };
+    assert_eq!(both()?, 2, "both readings ran once");
+    assert_eq!(both()?, 0, "both were reused");
+    session
+        .act::<Pack, _>(Run::Fresh, session.principal(), None, |w| {
+            w.set(other, Crate::WEIGHT, 7)
+        })
+        .and_then(Acted::executed)?;
+    assert_eq!(both()?, 1, "only the whole-table reading ran again");
+    Ok(())
+}

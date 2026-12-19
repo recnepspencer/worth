@@ -55,10 +55,11 @@ fn a_set_field_the_reader_may_not_read_counts_no_disclosed_row() {
 
 #[test]
 fn overlapping_ordered_ranges_charge_each_candidate_once_and_disclose_only_visible_rows() {
+    use std::num::NonZeroU64;
     use std::ops::Bound::Included;
     use worth_exec::{
-        CancellationToken, ChargedBytes, ExecutionBudget, ExecutionRequestPolicy, ExecutionStop,
-        Work,
+        issue_root_work, uncancellable_token, ChargedBytes, ExecutionBudget,
+        ExecutionRequestPolicy, ExecutionStop,
     };
 
     let schema = Schema::builder()
@@ -91,10 +92,11 @@ fn overlapping_ordered_ranges_charge_each_candidate_once_and_disclose_only_visib
 
     let batch = home.view(MAIN, reader, None).unwrap();
     let bytes = ChargedBytes::new(16);
-    let work = Work::new(
+    let budget = ExecutionBudget::bounded(NonZeroU64::MIN, NonZeroU64::new(16).unwrap());
+    let work = issue_root_work(
         ExecutionRequestPolicy::Serial,
-        ExecutionBudget::new(Some(1), Some(bytes)),
-        CancellationToken::never(),
+        budget,
+        uncancellable_token(),
     );
     let rows = batch
         .ordered_fields(

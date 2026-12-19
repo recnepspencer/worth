@@ -216,7 +216,7 @@ fn memo(
 ) -> Result<(bool, i64), String> {
     let rows = [doc.id()];
     let memoized = pin
-        .produce::<Seen>(Reading::of(b"seen").rows(&rows), |reads| {
+        .produce::<Seen>(Reading::for_rows(b"seen", &rows), |reads| {
             Ok(match reads.exists(doc)? {
                 true => reads.view(doc)?.size,
                 false => -1,
@@ -274,7 +274,7 @@ fn answers(
         let size = pin.view(doc).map(|row| Some(row.size)).map_err(code);
         let rows = [doc.id()];
         let memoized = pin
-            .produce::<Seen>(Reading::of(b"seen").rows(&rows), |reads| {
+            .produce::<Seen>(Reading::for_rows(b"seen", &rows), |reads| {
                 Ok(match reads.exists(doc)? {
                     true => reads.view(doc)?.size,
                     false => -1,

@@ -15,13 +15,13 @@
 //! `O(log P)` per edit, bit-identical whatever the edit order or policy.
 //!
 //! ```
-//! use std::num::NonZeroUsize;
-//! use worth_exec::{
-//!     CancellationToken, ChargedBytes, Error, ExecutionBudget, ExecutionRequestPolicy, Work,
-//! };
+//! use std::num::{NonZeroU64, NonZeroUsize};
+//! use worth_exec::{issue_root_work, uncancellable_token, ChargedBytes, Error, ExecutionBudget};
+//! use worth_exec::ExecutionRequestPolicy::{Automatic, Serial};
 //!
+//! let budget = ExecutionBudget::bounded(NonZeroU64::new(100).unwrap(), NonZeroU64::MIN);
 //! let squares = |policy| {
-//!     let work = Work::new(policy, ExecutionBudget::new(Some(100), None), CancellationToken::never());
+//!     let work = issue_root_work(policy, budget, uncancellable_token());
 //!     let items: Vec<u64> = (1..=10).collect();
 //!     let squares = work.map_ordered(&items, |work, &item| {
 //!         work.charge(item, ChargedBytes::ZERO)?;
@@ -29,8 +29,8 @@
 //!     });
 //!     (squares, work.ledger())
 //! };
-//! let parallel = ExecutionRequestPolicy::Automatic(NonZeroUsize::new(4).unwrap());
-//! assert_eq!(squares(ExecutionRequestPolicy::Serial), squares(parallel));
+//! let parallel = Automatic(NonZeroUsize::new(4).unwrap());
+//! assert_eq!(squares(Serial), squares(parallel));
 //! assert_eq!(squares(parallel).1.work_units(), 55);
 //! ```
 
@@ -50,13 +50,13 @@ mod speculate;
 mod work;
 mod worker;
 
-pub use budget::{ExecutionBudget, ExecutionRequestPolicy};
-pub use cancellation::{CancellationSource, CancellationToken};
+pub use budget::{unbounded_budget, ExecutionBudget, ExecutionRequestPolicy};
+pub use cancellation::{uncancellable_token, CancellationSource, CancellationToken};
 pub use error::{Error, ExecutionStop, NestedBudgetStop};
 pub use ledger::{ChargedBytes, WorkLedger};
 pub use pool::ExecPool;
 pub use reduction::{
     CanonicalBytes, DensityAdaptive, PartitionId, Reduce, ReductionTree, Rereduced,
 };
-pub use work::Work;
+pub use work::{issue_root_work, Work};
 pub use worker::BackgroundWorker;

@@ -93,10 +93,14 @@ fn the_earliest_refusal_wins_and_cycles_name_the_same_subject() {
 
 #[test]
 fn discarded_attempts_do_not_spend_the_serial_work_budget() {
-    for ceiling in 0..6 {
+    for ceiling in 1..6 {
         let twins = Twins::new(items(Probe::Spatial, Arc::default()).build().unwrap());
         let failure = twins.refusal(|tx| {
-            tx.set_budget(worth_exec::ExecutionBudget::new(Some(ceiling), None));
+            let ceiling = std::num::NonZeroU64::new(ceiling).unwrap();
+            tx.set_budget(worth_exec::ExecutionBudget::bounded(
+                ceiling,
+                std::num::NonZeroU64::MAX,
+            ));
             let team = tx.create_owner(TEAM, ScopeKey::new(1)).unwrap();
             insert(tx, team, 1, 0);
             insert(tx, team, 2, 0);

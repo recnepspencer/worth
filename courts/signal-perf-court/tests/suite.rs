@@ -19,7 +19,9 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use signal_perf_court::{allocations_during, Allocations};
-use worth_exec::{CancellationSource, ExecutionBudget, ExecutionRequestPolicy, Work};
+use worth_exec::{
+    issue_root_work, unbounded_budget, CancellationSource, ExecutionRequestPolicy, Work,
+};
 use worth_id::{CommitSeq, RecoveryEpoch, Stamp};
 use worth_ptree::{CountAndMaxStamp, Edit, HeapNodeStore, PTree, Stamped};
 use worth_signal::{Batch, Graph, NodeId, Reads, RowChange, Signal};
@@ -50,9 +52,9 @@ pub fn stamp(seq: u64) -> Stamp {
 }
 
 pub fn serial() -> Work {
-    Work::new(
+    issue_root_work(
         ExecutionRequestPolicy::Serial,
-        ExecutionBudget::new(None, None),
+        unbounded_budget(),
         CancellationSource::new().token(),
     )
 }

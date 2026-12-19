@@ -25,8 +25,18 @@ mod suite {
     mod worker_lease;
 }
 
-use std::num::NonZeroUsize;
-use worth_exec::ExecutionRequestPolicy;
+use std::num::{NonZeroU64, NonZeroUsize};
+use worth_exec::{ChargedBytes, ExecutionBudget, ExecutionRequestPolicy};
+
+/// A budget of these ceilings, an absent one at the largest a budget holds.
+/// Every ceiling a caller sets is positive.
+pub fn budget(work_units: Option<u64>, charged_bytes: Option<ChargedBytes>) -> ExecutionBudget {
+    let ceiling = |ceiling: Option<u64>| NonZeroU64::new(ceiling.unwrap_or(u64::MAX)).unwrap();
+    ExecutionBudget::bounded(
+        ceiling(work_units),
+        ceiling(charged_bytes.map(ChargedBytes::get)),
+    )
+}
 
 /// Serial first, then parallel policies of several widths.
 pub fn policies() -> [ExecutionRequestPolicy; 4] {

@@ -3,8 +3,7 @@
 //! once; commit diffs name the rows that changed.
 
 use worth_query_host::{
-    Ability, Acted, ChangeKind, Error, ExecutionBudget, Grant, GrantTarget, Rights, Run, RunKey,
-    MAIN,
+    Ability, Acted, ChangeKind, Error, Grant, GrantTarget, Rights, Run, RunKey, MAIN,
 };
 
 use super::fixture::{config, editor_home, part, principal, ram_home, Edit, Part, EDITOR, SCOPE};
@@ -73,7 +72,7 @@ fn compute_job_checkpoints_and_resumes_and_stops_when_cancelled() {
         .and_then(Acted::executed)
         .unwrap();
     let job = session
-        .compute_job("tally", ExecutionBudget::new(Some(1_000), None))
+        .compute_job("tally", super::fixture::budget(1_000, u64::MAX))
         .unwrap();
     let (first, ledger) = job
         .run(|ctx| {
@@ -85,7 +84,7 @@ fn compute_job_checkpoints_and_resumes_and_stops_when_cancelled() {
         .unwrap();
     assert_eq!((first, ledger.work_units()), (5, 10));
     let again = session
-        .compute_job("tally", ExecutionBudget::new(Some(1_000), None))
+        .compute_job("tally", super::fixture::budget(1_000, u64::MAX))
         .unwrap();
     let resumed = again
         .run(|ctx| Ok(ctx.resumed().map(<[u8]>::to_vec)))
@@ -99,7 +98,7 @@ fn compute_job_checkpoints_and_resumes_and_stops_when_cancelled() {
         .stop()
         .is_some());
     let over = session
-        .compute_job("over", ExecutionBudget::new(Some(5), None))
+        .compute_job("over", super::fixture::budget(5, u64::MAX))
         .unwrap();
     assert!(over.run(|ctx| ctx.charge(10, 0)).is_err());
 }
@@ -234,7 +233,7 @@ fn cancelling_an_ordered_child_preserves_the_last_settled_checkpoint() {
     let (_home, session) = editor_home();
     let launch = || {
         session
-            .compute_job("ordered", ExecutionBudget::new(Some(5), None))
+            .compute_job("ordered", super::fixture::budget(5, u64::MAX))
             .unwrap()
     };
     let job = launch();

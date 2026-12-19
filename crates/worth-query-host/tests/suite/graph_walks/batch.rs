@@ -176,7 +176,7 @@ fn confined_batches_respect_named_rows_and_refresh_on_edge_changes() {
         reader
             .pin()
             .unwrap()
-            .produce::<Degree>(Reading::of(b"degree"), |c| {
+            .produce::<Degree>(Reading::whole_tables(b"degree"), |c| {
                 let batch = c.neighbors_many::<Link, Label>(&[v[0]], 5)?;
                 Ok(u64::try_from(c.project_many::<Label>(batch.unique_targets())?.len()).unwrap())
             })
@@ -194,7 +194,7 @@ fn confined_batches_respect_named_rows_and_refresh_on_edge_changes() {
     assert_eq!(degree(), 0);
     let pin = reader.pin().unwrap();
     let rows = [v[0].id()];
-    let limited = Reading::of(b"named").rows(&rows);
+    let limited = Reading::for_rows(b"named", &rows);
     let refused = pin.produce::<Degree>(limited, |c| {
         c.project_many::<Label>(&v)?;
         Ok(0)

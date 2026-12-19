@@ -54,7 +54,7 @@ fn count(fold: &mut Live<Cad, PartsByName, Folded>) -> u64 {
 /// A memoized count of the parts the snapshot's reader may see.
 fn counted(snapshot: &PinnedSnapshot<Cad>) -> u64 {
     snapshot
-        .produce::<PartCount>(Reading::of(b"all"), |reads| {
+        .produce::<PartCount>(Reading::whole_tables(b"all"), |reads| {
             Ok(reads.query(PartsByName)?.rows().len() as u64)
         })
         .unwrap()

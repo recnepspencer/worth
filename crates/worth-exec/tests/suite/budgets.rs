@@ -1,5 +1,6 @@
 //! Ceilings refuse at the same item, with the same ledger, under every policy.
-use worth_exec::{CancellationToken, ChargedBytes, Error, ExecutionBudget, Work};
+use worth_exec::{issue_root_work, uncancellable_token};
+use worth_exec::{ChargedBytes, Error};
 
 use crate::policies;
 
@@ -7,11 +8,7 @@ use crate::policies;
 fn a_work_ceiling_refuses_the_item_that_crosses_it() {
     let items: Vec<u64> = vec![10; 50];
     for policy in policies() {
-        let work = Work::new(
-            policy,
-            ExecutionBudget::new(Some(95), None),
-            CancellationToken::never(),
-        );
+        let work = issue_root_work(policy, crate::budget(Some(95), None), uncancellable_token());
         let answer = work.map_ordered(&items, |work, &units| {
             work.charge(units, ChargedBytes::ZERO)?;
             Ok::<_, Error>(units)
@@ -31,8 +28,8 @@ fn a_work_ceiling_refuses_the_item_that_crosses_it() {
 
 #[test]
 fn a_byte_ceiling_refuses_without_accounting_the_refused_charge() {
-    let budget = ExecutionBudget::new(None, Some(ChargedBytes::new(100)));
-    let work = Work::new(policies()[0], budget, CancellationToken::never());
+    let budget = crate::budget(None, Some(ChargedBytes::new(100)));
+    let work = issue_root_work(policies()[0], budget, uncancellable_token());
     work.charge(1, ChargedBytes::new(60)).unwrap();
     assert_eq!(
         work.charge(1, ChargedBytes::new(41)),
@@ -47,11 +44,7 @@ fn a_byte_ceiling_refuses_without_accounting_the_refused_charge() {
 fn nested_operations_spend_from_the_same_budget() {
     let outer: Vec<u64> = (0..6).collect();
     for policy in policies() {
-        let work = Work::new(
-            policy,
-            ExecutionBudget::new(Some(40), None),
-            CancellationToken::never(),
-        );
+        let work = issue_root_work(policy, crate::budget(Some(40), None), uncancellable_token());
         let answer = work.map_ordered(&outer, |work, _| {
             let inner = [1u64, 2, 3, 4];
             let sums = work.map_ordered(&inner, |work, &units| {
@@ -72,10 +65,10 @@ fn nested_operations_spend_from_the_same_budget() {
 #[test]
 fn every_piece_reads_the_request_budget_whatever_earlier_pieces_spent() {
     for policy in policies() {
-        let work = Work::new(
+        let work = issue_root_work(
             policy,
-            ExecutionBudget::new(Some(100), None),
-            CancellationToken::never(),
+            crate::budget(Some(100), None),
+            uncancellable_token(),
         );
         let seen = work.map_ordered(&[10u64; 4], |work, &units| {
             work.charge(units, ChargedBytes::ZERO)?;
@@ -95,8 +88,8 @@ fn every_piece_reads_the_request_budget_whatever_earlier_pieces_spent() {
 
 #[test]
 fn a_charge_whose_exact_sum_passes_u64_max_passes_a_u64_max_ceiling() {
-    let ceilings = ExecutionBudget::new(Some(u64::MAX), Some(ChargedBytes::new(u64::MAX)));
-    let work = Work::new(policies()[0], ceilings, CancellationToken::never());
+    let ceilings = crate::budget(Some(u64::MAX), Some(ChargedBytes::new(u64::MAX)));
+    let work = issue_root_work(policies()[0], ceilings, uncancellable_token());
     work.charge(u64::MAX - 1, ChargedBytes::new(u64::MAX - 1))
         .unwrap();
     assert_eq!(

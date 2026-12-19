@@ -1,5 +1,5 @@
 use super::*;
-use worth_exec::{CancellationSource, ExecutionBudget, ExecutionRequestPolicy, Work};
+use worth_exec::{issue_root_work, unbounded_budget, CancellationSource, ExecutionRequestPolicy};
 use worth_relational::{Error, IndexQuery};
 
 #[test]
@@ -10,9 +10,9 @@ fn cancellation_after_staging_discards_the_prefix_and_keeps_the_transaction_usab
     admit(&home, who, SCOPE, &[Ability::Read, Ability::Write]);
     let mut tx = home.begin(MAIN, Some(who)).unwrap();
     let source = CancellationSource::new();
-    let work = Work::new(
+    let work = issue_root_work(
         ExecutionRequestPolicy::Serial,
-        ExecutionBudget::UNLIMITED,
+        unbounded_budget(),
         source.token(),
     );
     let area = Aabb::new([1; 3], [3; 3]).unwrap();

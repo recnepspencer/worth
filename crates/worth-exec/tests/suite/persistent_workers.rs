@@ -1,9 +1,8 @@
 use std::sync::Barrier;
 use std::thread::{self, ThreadId};
 
-use worth_exec::{
-    CancellationToken, Error, ExecPool, ExecutionBudget, ExecutionRequestPolicy, Work,
-};
+use worth_exec::{issue_root_work, unbounded_budget, uncancellable_token};
+use worth_exec::{Error, ExecPool, ExecutionRequestPolicy};
 
 fn assert_reuse(batch: impl Fn() -> Vec<ThreadId>) {
     let warm = batch();
@@ -23,10 +22,10 @@ fn assert_reuse(batch: impl Fn() -> Vec<ThreadId>) {
 
 #[test]
 fn ordered_batches_reuse_all_workers() {
-    let work = Work::new(
+    let work = issue_root_work(
         ExecutionRequestPolicy::Automatic(4.try_into().unwrap()),
-        ExecutionBudget::UNLIMITED,
-        CancellationToken::never(),
+        unbounded_budget(),
+        uncancellable_token(),
     );
     let gate = Barrier::new(4);
     assert_reuse(|| {

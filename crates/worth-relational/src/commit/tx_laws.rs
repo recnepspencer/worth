@@ -7,7 +7,7 @@ use crate::constraints::{check_stage, reconcile_by_law, FloorCheck, RuleRead};
 use crate::lifecycle::Transition;
 use crate::schema::InvariantSetDigest;
 use crate::Error;
-use worth_exec::{CancellationToken, ExecutionRequestPolicy, Work};
+use worth_exec::{issue_root_work, uncancellable_token, ExecutionRequestPolicy, Work};
 
 impl Tx {
     /// The transition this transaction makes.
@@ -28,10 +28,10 @@ impl Tx {
         let work = match work {
             Some(work) => work,
             None => {
-                serial = Work::new(
+                serial = issue_root_work(
                     ExecutionRequestPolicy::Serial,
                     self.budget,
-                    CancellationToken::never(),
+                    uncancellable_token(),
                 );
                 &serial
             }

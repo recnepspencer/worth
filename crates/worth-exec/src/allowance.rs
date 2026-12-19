@@ -25,8 +25,8 @@ impl StaticCeiling {
         left: Option<RemainingBalance>,
         ceilings: ExecutionBudget,
     ) -> (Self, RemainingBalance) {
-        let outer = outer.map_or(ExecutionBudget::UNLIMITED, Self::get);
-        let left = left.map_or(ExecutionBudget::UNLIMITED, |left| left.0);
+        let outer = outer.map_or(crate::unbounded_budget(), Self::get);
+        let left = left.map_or(crate::unbounded_budget(), |left| left.0);
         let (scope, left) = outer.open_scope(left, ceilings);
         (Self(scope), RemainingBalance(left))
     }

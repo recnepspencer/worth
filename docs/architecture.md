@@ -318,7 +318,9 @@ Only `worth-exec` creates worker threads in core production code.
 `std::thread` and Rayon to that crate. The edge shells hand blocking I/O to
 the one exception, `worth_http::Worker`. Scoped workers borrow inputs and
 callbacks. An explicit `ExecPool` keeps a fixed team across indexed batches
-and runs nested calls on that team inline. A request grows its own persistent
+and runs nested calls on that team inline; the host does not re-export it,
+so applications reach parallelism only through a `Work` a platform owner
+issued (`issue_root_work`). A request grows its own persistent
 helper pool lazily to cover outstanding permits and shares one `WorkerLease`
 across maps, reductions, forks and waves. Nested work runs inline when the lease is full.
 Verus checks the reservation and return arithmetic in `kernel/lease.rs`.

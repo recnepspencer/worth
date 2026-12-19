@@ -8,7 +8,7 @@
 
 use std::sync::{Arc, OnceLock};
 
-use worth_exec::{CancellationSource, ExecutionBudget, ExecutionRequestPolicy, Work};
+use worth_exec::ExecutionRequestPolicy;
 use worth_ptree::{Edit, PTree};
 use worth_signal::{Batch, Error, NodeId, RowChange, SourceId};
 
@@ -95,11 +95,6 @@ impl Wave {
     }
 }
 
-fn budgeted(policy: ExecutionRequestPolicy, units: u64) -> Work {
-    let budget = ExecutionBudget::new(Some(units), None);
-    Work::new(policy, budget, CancellationSource::new().token())
-}
-
 #[test]
 fn failed_read_later_in_a_wave_refuses_before_an_earlier_pull_retries_it() {
     for policy in policies() {
@@ -138,7 +133,7 @@ fn failed_read_in_a_wave_is_not_masked_by_work_running_out() {
             let mut wave = wave();
             let before = wave.observed();
             wave.store.fail_after(0, true);
-            let settled = wave.graph.settle_eager(&budgeted(policy, units));
+            let settled = wave.graph.settle_eager(&crate::budgeted(policy, units));
             wave.store.heal();
             let case = format!("{policy:?} with {units} units: {settled:?}");
             match units {

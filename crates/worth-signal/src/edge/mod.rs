@@ -12,7 +12,9 @@ mod pool;
 pub use flight::{FlightLook, FlightPolicy, FlightTable, FlightTicket};
 pub use pool::{Obligation, ObligationPool, ObligationTicket};
 
-use worth_exec::{CancellationSource, ExecutionBudget, ExecutionRequestPolicy, Work};
+use worth_exec::{
+    issue_root_work, unbounded_budget, CancellationSource, ExecutionRequestPolicy, Work,
+};
 use worth_id::Stamp;
 use worth_ptree::HeapNodeStore;
 
@@ -137,7 +139,7 @@ impl<V: GraphValue> EdgeGraph<V> {
 /// Unbounded serial work, fresh for each settlement: an edge graph is
 /// shared across threads, and a `Work` ledger is not.
 fn serial() -> Work {
-    let budget = ExecutionBudget::new(None, None);
+    let budget = unbounded_budget();
     let token = CancellationSource::new().token();
-    Work::new(ExecutionRequestPolicy::Serial, budget, token)
+    issue_root_work(ExecutionRequestPolicy::Serial, budget, token)
 }

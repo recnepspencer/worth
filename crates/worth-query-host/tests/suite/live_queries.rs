@@ -217,9 +217,9 @@ fn a_fold_reduces_only_the_fields_its_principal_observes() {
 
 #[test]
 fn a_live_page_and_fold_share_one_ceiling_and_retry_without_serving_partial_results() {
-    use worth_query_host::{ExecutionBudget, ExecutionStop};
+    use worth_query_host::ExecutionStop;
     for count in 1..=3 {
-        let budget = ExecutionBudget::new(Some(3 * count), None);
+        let budget = super::fixture::budget(3 * count, u64::MAX);
         let clock = clock();
         let config = super::fixture::config_at(clock.clone()).execution_budget(budget);
         let home = open_on(RamMedia::new(&RamDisk::new()), config);
@@ -274,8 +274,9 @@ fn a_live_page_and_fold_share_one_ceiling_and_retry_without_serving_partial_resu
 
 #[test]
 fn the_projection_byte_budget_charges_visible_candidates_only() {
-    use worth_query_host::{ChargedBytes, ExecutionBudget, ExecutionStop};
-    let budget = ExecutionBudget::new(None, Some(ChargedBytes::ZERO));
+    use worth_query_host::ExecutionStop;
+    // One byte: any visible candidate passes it.
+    let budget = super::fixture::budget(u64::MAX, 1);
     let home = open_on(
         RamMedia::new(&RamDisk::new()),
         super::fixture::config().execution_budget(budget),

@@ -3,10 +3,8 @@
 //! applied one by one and when the tree is rebuilt.
 use std::collections::BTreeMap;
 
-use worth_exec::{
-    CancellationToken, CanonicalBytes, DensityAdaptive, ExecutionBudget, PartitionId, Reduce,
-    ReductionTree, Work,
-};
+use worth_exec::{issue_root_work, unbounded_budget, uncancellable_token};
+use worth_exec::{CanonicalBytes, DensityAdaptive, PartitionId, Reduce, ReductionTree, Work};
 
 use crate::policies;
 
@@ -29,11 +27,7 @@ impl Reduce<u64> for Count {
 }
 
 fn work() -> Work {
-    Work::new(
-        policies()[0],
-        ExecutionBudget::UNLIMITED,
-        CancellationToken::never(),
-    )
+    issue_root_work(policies()[0], unbounded_budget(), uncancellable_token())
 }
 
 /// The first `limit` entries of `model`, as a prefix lists them.

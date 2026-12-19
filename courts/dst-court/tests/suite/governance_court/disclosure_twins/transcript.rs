@@ -148,7 +148,7 @@ fn memo(session: &Session<Gov>, public: &[EntityRef<Item>]) -> Result<i64, Error
     let rows: Vec<EntityId> = public.iter().map(|item| item.id()).collect();
     session
         .pin()?
-        .produce::<Seen>(Reading::of(b"amounts").rows(&rows), |reads| {
+        .produce::<Seen>(Reading::for_rows(b"amounts", &rows), |reads| {
             let mut sum = 0;
             for item in public {
                 if reads.exists(*item)? {

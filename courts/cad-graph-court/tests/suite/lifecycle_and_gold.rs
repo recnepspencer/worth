@@ -10,6 +10,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use cad_graph_court::READER;
+use std::num::NonZeroU64;
 use worth_authz::{Grant, GrantTarget, Rights};
 use worth_exec::ExecutionBudget;
 use worth_home::{EffectDriver, ForkNote};
@@ -236,10 +237,14 @@ fn an_exhausted_work_budget_refuses_the_commit_as_an_execution_stop() {
     }));
     let root = parts.parts(1)[0];
     let mut tx = parts.home.begin(MAIN, None).unwrap();
-    tx.set_budget(ExecutionBudget::new(Some(0), None));
-    let label = (super::part_graph::LABELS_IN.create(&mut tx, 0, SEEN)).unwrap();
-    tx.put(label, super::part_graph::ROOT, vec![Value::Entity(root)])
-        .unwrap();
+    // One unit, and two labels: each evaluation charges one, so the
+    // second passes the ceiling.
+    tx.set_budget(ExecutionBudget::bounded(NonZeroU64::MIN, NonZeroU64::MAX));
+    for _ in 0..2 {
+        let label = (super::part_graph::LABELS_IN.create(&mut tx, 0, SEEN)).unwrap();
+        tx.put(label, super::part_graph::ROOT, vec![Value::Entity(root)])
+            .unwrap();
+    }
     let error = parts.home.commit(tx).into_result().unwrap_err();
     assert!(error.stop().is_some(), "a stop, not a refusal: {error:?}");
     assert!(!matches!(error, Error::Producer(_)));

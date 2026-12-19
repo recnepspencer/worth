@@ -1,0 +1,31 @@
+error[E0599]: no associated function or constant named `default` found for struct `ExecutionBudget` in the current scope
+ --> tests/suite/ui/unbounded_budget.rs:4:37
+  |
+4 |     let _default = ExecutionBudget::default();
+  |                                     ^^^^^^^ associated function or constant not found in `ExecutionBudget`
+  |
+note: if you're trying to build a new `ExecutionBudget`, consider using `ExecutionBudget::bounded` which returns `ExecutionBudget`
+ --> $WORKSPACE/crates/worth-exec/src/budget.rs
+  |
+  |     pub const fn bounded(work_units: NonZeroU64, charged_bytes: NonZeroU64) -> Self {
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[E0599]: no associated function or constant named `UNLIMITED` found for struct `ExecutionBudget` in the current scope
+ --> tests/suite/ui/unbounded_budget.rs:5:39
+  |
+5 |     let _unlimited = ExecutionBudget::UNLIMITED;
+  |                                       ^^^^^^^^^ associated function or constant not found in `ExecutionBudget`
+
+error[E0599]: no associated function or constant named `new` found for struct `ExecutionBudget` in the current scope
+ --> tests/suite/ui/unbounded_budget.rs:6:38
+  |
+6 |     let _optional = ExecutionBudget::new(None, None);
+  |                                      ^^^ associated function or constant not found in `ExecutionBudget`
+  |
+note: if you're trying to build a new `ExecutionBudget`, consider using `ExecutionBudget::bounded` which returns `ExecutionBudget`
+ --> $WORKSPACE/crates/worth-exec/src/budget.rs
+  |
+  |     pub const fn bounded(work_units: NonZeroU64, charged_bytes: NonZeroU64) -> Self {
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+help: there is a method `ne` with a similar name, but with different arguments
+ --> $RUST/core/src/cmp.rs

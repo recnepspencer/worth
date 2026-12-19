@@ -61,17 +61,22 @@ impl CancellationSource {
 /// let source = worth_exec::CancellationSource::new();
 /// source.token().cancel();
 /// ```
-#[derive(Clone, Debug, Default)]
+///
+/// A caller takes its token from a source it owns; only platform-owned work
+/// takes [`uncancellable_token`].
+#[derive(Clone, Debug)]
 pub struct CancellationToken {
     state: Option<Arc<AtomicU8>>,
 }
 
-impl CancellationToken {
-    /// A token that is never cancelled.
-    pub const fn never() -> Self {
-        Self { state: None }
-    }
+/// A token no source can stop, for platform-owned work no requester may
+/// abandon partway: commit settlement and standalone law checks. No facade
+/// re-exports it, and `tools/choke_audit` confines its callers.
+pub const fn uncancellable_token() -> CancellationToken {
+    CancellationToken { state: None }
+}
 
+impl CancellationToken {
     /// Whether the request was stopped, cancelled or timed out.
     pub fn is_cancelled(&self) -> bool {
         self.stopped().is_some()

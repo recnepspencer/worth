@@ -4,11 +4,11 @@
 //! One configuration for every [`Media`](worth_store::Media): a RAM home
 //! and a directory home differ only in the media they open on.
 
-use std::num::NonZeroUsize;
+use std::num::{NonZeroU64, NonZeroUsize};
 use std::sync::Arc;
 
 use worth_authz::{Ability, AuthChallengePolicy, FreshAuthIssuer};
-use worth_exec::{ExecutionBudget, ExecutionRequestPolicy};
+use worth_exec::{unbounded_budget, ExecutionBudget, ExecutionRequestPolicy};
 use worth_id::HomeId;
 use worth_query_decl::WorthAction;
 use worth_relational::RolloutPosture;
@@ -49,6 +49,7 @@ pub struct HomeConfig {
     pub(crate) home: HomeId,
     pub(crate) clock: Arc<dyn Clock>,
     pub(crate) execution_budget: ExecutionBudget,
+    pub(crate) max_job_budget: ExecutionBudget,
     pub(crate) workers: ExecutionRequestPolicy,
     pub(crate) budget: StorageBudgetEnvelope,
     pub(crate) cache_pool: Option<SharedCachePool>,
@@ -66,6 +67,12 @@ pub struct HomeConfig {
 }
 
 const MIB: u64 = 1 << 20;
+/// The operator ceiling on every managed compute job: 50 million work units
+/// and 256 MiB of charged bytes.
+const MAX_JOB_BUDGET: ExecutionBudget = ExecutionBudget::bounded(
+    NonZeroU64::MIN.saturating_add(50_000_000 - 1),
+    NonZeroU64::MIN.saturating_add(256 * MIB - 1),
+);
 const LIVE_CAPACITY: NonZeroUsize = NonZeroUsize::MIN.saturating_add(255);
 const DESKTOP_WORKERS: NonZeroUsize = NonZeroUsize::MIN.saturating_add(1);
 const SERVER_WORKERS: NonZeroUsize = NonZeroUsize::MIN.saturating_add(7);
@@ -80,7 +87,8 @@ impl HomeConfig {
             home,
             clock,
             workers: ExecutionRequestPolicy::Serial,
-            execution_budget: ExecutionBudget::new(None, None),
+            execution_budget: unbounded_budget(),
+            max_job_budget: MAX_JOB_BUDGET,
             budget: StorageBudgetEnvelope::default(),
             cache_pool: None,
             live_capacity: LIVE_CAPACITY,
@@ -163,6 +171,15 @@ impl HomeConfig {
     #[must_use]
     pub fn execution_budget(mut self, budget: ExecutionBudget) -> Self {
         self.execution_budget = budget;
+        self
+    }
+
+    /// The operator ceiling on every managed compute job, 50 million work
+    /// units and 256 MiB of charged bytes by default. A job's own budget is
+    /// narrowed to it, ceiling by ceiling, so no caller spends past it.
+    #[must_use]
+    pub fn max_job_budget(mut self, budget: ExecutionBudget) -> Self {
+        self.max_job_budget = budget;
         self
     }
 

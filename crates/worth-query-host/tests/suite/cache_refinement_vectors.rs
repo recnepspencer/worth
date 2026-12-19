@@ -191,7 +191,7 @@ impl Sheet {
         let rows: Vec<EntityId> = footprint.iter().map(|id| id.id()).collect();
         let pin = &self.pins[commit as usize - 1];
         let (out, memo) = observed(&self.home, || {
-            pin.produce::<PartCount>(Reading::of(b"recipe 0").rows(&rows), |reads| {
+            pin.produce::<PartCount>(Reading::for_rows(b"recipe 0", &rows), |reads| {
                 footprint.iter().try_fold(0, |sum, &id| {
                     let seen = reads.exists(id)?.then(|| reads.view(id)).transpose()?;
                     Ok(sum + seen.map_or(0, |row| row.x as u64))

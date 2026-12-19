@@ -51,6 +51,7 @@ mod suite {
 
 use std::num::NonZeroUsize;
 
+use worth_exec::{issue_root_work, unbounded_budget};
 use worth_exec::{CancellationSource, ExecutionBudget, ExecutionRequestPolicy, Work};
 use worth_id::{CommitSeq, RecoveryEpoch, Stamp};
 use worth_ptree::{CountAndMaxStamp, Edit, HeapNodeStore, NodeStore, PTree, Stamped};
@@ -171,11 +172,18 @@ where
 
 /// Unbounded, uncancelled work under `policy`.
 pub fn work(policy: ExecutionRequestPolicy) -> Work {
-    Work::new(
+    issue_root_work(
         policy,
-        ExecutionBudget::new(None, None),
+        unbounded_budget(),
         CancellationSource::new().token(),
     )
+}
+
+/// Uncancelled work under `policy` bounded to `units` work units.
+pub fn budgeted(policy: ExecutionRequestPolicy, units: u64) -> Work {
+    let units = std::num::NonZeroU64::new(units).expect("a positive ceiling");
+    let budget = ExecutionBudget::bounded(units, std::num::NonZeroU64::MAX);
+    issue_root_work(policy, budget, CancellationSource::new().token())
 }
 
 pub fn serial() -> Work {

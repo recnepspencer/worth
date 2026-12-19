@@ -4,7 +4,7 @@
 //! through produced keys is refused, and the key's snapshot row is shadowed
 //! for exactly as long as the producer lives.
 
-use worth_exec::{CancellationSource, ExecutionBudget, ExecutionRequestPolicy, Work};
+use worth_exec::{ExecutionRequestPolicy, Work};
 use worth_id::Stamp;
 use worth_signal::{Batch, Error, NodeId, SourceId};
 
@@ -65,12 +65,7 @@ fn chain_added(order: Vec<u64>) -> (CellGraph, NodeId, Vec<NodeId>) {
 }
 
 fn budget(units: u64) -> Work {
-    let budget = ExecutionBudget::new(Some(units), None);
-    Work::new(
-        ExecutionRequestPolicy::Serial,
-        budget,
-        CancellationSource::new().token(),
-    )
+    crate::budgeted(ExecutionRequestPolicy::Serial, units)
 }
 
 #[test]

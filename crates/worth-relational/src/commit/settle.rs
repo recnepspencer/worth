@@ -15,7 +15,7 @@ use ranked::Publication;
 
 use std::collections::BTreeSet;
 
-use worth_exec::{CancellationToken, ExecutionRequestPolicy, Work};
+use worth_exec::{issue_root_work, uncancellable_token, ExecutionRequestPolicy, Work};
 use worth_id::{EntityId, SchemaAspectId};
 use worth_signal::NodeId;
 
@@ -323,7 +323,7 @@ impl Stages<'_> {
 /// blob: a merge preview judges the outputs its merge commit would land,
 /// and the unique claims they move.
 pub fn settle_unsealed(tx: &mut Tx, workers: ExecutionRequestPolicy) -> Result<(), Error> {
-    let work = Work::new(workers, tx.budget, CancellationToken::never());
+    let work = issue_root_work(workers, tx.budget, uncancellable_token());
     settle(tx, &work, false).map(drop)
 }
 

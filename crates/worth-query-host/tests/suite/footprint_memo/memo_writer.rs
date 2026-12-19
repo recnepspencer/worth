@@ -27,7 +27,7 @@ fn a_memo_writer_and_its_home_share_one_persisted_reading() {
     let (home, editor) = editor_home();
     let writer = home.memo_writer();
     let pin = editor.pin().unwrap();
-    let reading = Reading::of(b"writer");
+    let reading = Reading::whole_tables(b"writer");
     let sample = || {
         home.reading_stats::<PartCount>(&pin, Some(reading))
             .unwrap()
@@ -59,11 +59,11 @@ fn a_memo_writer_refuses_a_snapshot_of_another_home() {
     let other = ram_home();
     let who = principal(&other, "editor", EDITOR);
     let pin = other.session(who).unwrap().pin().unwrap();
-    let refused =
-        home.memo_writer()
-            .produce_persisted::<PartCount>(&pin, Reading::of(b"foreign"), |_| {
-                panic!("ran on a foreign snapshot")
-            });
+    let refused = home.memo_writer().produce_persisted::<PartCount>(
+        &pin,
+        Reading::whole_tables(b"foreign"),
+        |_| panic!("ran on a foreign snapshot"),
+    );
     assert!(matches!(refused, Err(Error::Unsupported { .. })));
 }
 
@@ -74,9 +74,10 @@ fn a_memo_writer_refuses_once_its_home_is_closing() {
     let pin = editor.pin().unwrap();
     // The live pin keeps the home open, but its close fence is raised.
     assert!(home.close().is_err());
-    let refused = writer.produce_persisted::<PartCount>(&pin, Reading::of(b"late"), |_| {
-        panic!("ran on a closing home")
-    });
+    let refused =
+        writer.produce_persisted::<PartCount>(&pin, Reading::whole_tables(b"late"), |_| {
+            panic!("ran on a closing home")
+        });
     let Err(closed) = editor.pin() else {
         panic!("a closing home admits no snapshot");
     };
@@ -90,7 +91,7 @@ fn a_memo_writer_retains_nothing_once_its_home_is_dropped() {
     let home = open_on(RamMedia::new(&disk), config());
     let who = principal(&home, "editor", EDITOR);
     let writer = home.memo_writer();
-    let reading = Reading::of(b"durable");
+    let reading = Reading::whole_tables(b"durable");
     let pin = home.session(who).unwrap().pin().unwrap();
     let saved = writer.produce_persisted::<PartCount>(&pin, reading, |_| Ok(11));
     assert_eq!(saved.unwrap(), 11);

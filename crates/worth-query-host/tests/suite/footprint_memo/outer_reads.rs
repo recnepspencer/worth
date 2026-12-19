@@ -29,7 +29,7 @@ fn confined_count(pin: &PinnedSnapshot<Cad>, reading: Reading<'_>) -> u64 {
 fn a_plain_producer_traps_an_outer_read_and_recovers_after_unwinding() {
     let (_home, editor) = editor_home();
     let pin = editor.pin().unwrap();
-    let reading = Reading::of(b"plain guard");
+    let reading = Reading::whole_tables(b"plain guard");
     let message = trapped(|| {
         pin.produce::<PartCount>(reading, |_| Ok(pin.query(PartsByName)?.rows().len() as u64))
     });
@@ -42,7 +42,7 @@ fn a_plain_producer_traps_an_outer_read_and_recovers_after_unwinding() {
 fn a_producer_nested_on_its_outer_pin_traps_before_it_can_cycle() {
     let (_home, editor) = editor_home();
     let pin = editor.pin().unwrap();
-    let same = Reading::of(b"self");
+    let same = Reading::whole_tables(b"self");
     let message =
         trapped(|| pin.produce::<PartCount>(same, |_| pin.produce::<PartCount>(same, |_| Ok(1))));
     assert!(message.contains(TRAP), "{message}");
@@ -53,7 +53,7 @@ fn a_producer_nested_on_its_outer_pin_traps_before_it_can_cycle() {
 fn a_persisted_producer_traps_an_outer_read_and_recovers_after_unwinding() {
     let (home, editor) = editor_home();
     let pin = editor.pin().unwrap();
-    let reading = Reading::of(b"guard");
+    let reading = Reading::whole_tables(b"guard");
     let message = trapped(|| {
         home.memo_writer()
             .produce_persisted::<PartCount>(&pin, reading, |_| {

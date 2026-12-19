@@ -8,7 +8,9 @@
 
 use std::sync::Arc;
 
-use worth_exec::{CancellationSource, ChargedBytes, ExecutionBudget, Work, WorkLedger};
+use worth_exec::{
+    issue_root_work, CancellationSource, ChargedBytes, ExecutionBudget, Work, WorkLedger,
+};
 use worth_home::RecordChange;
 use worth_id::{Derivation, Domain};
 use worth_store::BlobId;
@@ -36,6 +38,7 @@ pub struct ManagedComputeJob<P> {
     core: Arc<Core>,
     snapshot: PinnedSnapshot<P>,
     key: [u8; 32],
+    /// The caller's budget narrowed to the home's operator ceiling.
     budget: ExecutionBudget,
     cancel: CancellationSource,
 }
@@ -62,7 +65,8 @@ fn job_key<P>(snapshot: &PinnedSnapshot<P>, name: &str) -> Result<[u8; 32], Erro
 }
 
 impl<P> Session<P> {
-    /// A job named `name` over the session's head now, within `budget`.
+    /// A job named `name` over the session's head now, within `budget`
+    /// narrowed to the home's [`max_job_budget`](crate::HomeConfig::max_job_budget).
     pub fn compute_job(
         &self,
         name: &str,
@@ -75,7 +79,7 @@ impl<P> Session<P> {
             core: self.core.clone(),
             snapshot,
             key,
-            budget,
+            budget: budget.narrow(self.core.config.max_job_budget),
             cancel: CancellationSource::new(),
         })
     }
@@ -88,30 +92,34 @@ impl<P> ManagedComputeJob<P> {
     }
 
     /// Runs `job`, handing it the last checkpoint of a previous run.
-    /// Answers its result with the work it was charged.
+    /// Answers its result with the work it was charged, the resumed bytes
+    /// included. Once the job was cancelled or passed its budget, the run
+    /// refuses with that stop, even when `job` carried on past it.
     pub fn run<R>(
         &self,
         job: impl FnOnce(&mut JobContext<'_, P>) -> Result<R, Error>,
     ) -> Result<(R, WorkLedger), Error> {
         self.core.admit(FrontDoorOp::Compute)?;
-        let resumed = self
-            .checkpointed()?
-            .map(|blob| {
-                self.core
-                    .rel
-                    .blobs()
-                    .read_all(BlobId::from_bytes(blob.chunk_root()))
-            })
-            .transpose()?;
-        let work = Work::new(self.core.config.workers, self.budget, self.cancel.token());
+        let checkpoint = self.checkpointed()?;
+        let work = issue_root_work(self.core.config.workers, self.budget, self.cancel.token());
+        // The run holds the resumed bytes throughout: one past the byte
+        // ceiling is refused before any of it is read.
+        let resumed = match checkpoint {
+            Some(blob) => {
+                work.charge(0, ChargedBytes::new(blob.length()))?;
+                let id = BlobId::from_bytes(blob.chunk_root());
+                Some(self.core.rel.blobs().read_all(id)?)
+            }
+            None => None,
+        };
         let mut context = JobContext {
             job: self,
             work,
             resumed,
         };
-        let answer = job(&mut context)?;
-        context.work.checkpoint()?;
-        Ok((answer, context.work.ledger()))
+        let answer = job(&mut context);
+        context.check_stop()?;
+        Ok((answer?, context.work.ledger()))
     }
 
     /// The job's last checkpoint, if it made one.
@@ -151,9 +159,11 @@ impl<P> JobContext<'_, P> {
         self.resumed.as_deref()
     }
 
-    /// Fails when the job was cancelled or ran out of budget.
+    /// Fails when the job was cancelled or passed its budget, even if the
+    /// refused charge was ignored: either stop ends the job.
     pub fn check_stop(&self) -> Result<(), Error> {
-        Ok(self.work.checkpoint()?)
+        self.work.checkpoint()?;
+        self.work.exceeded().map_or(Ok(()), |stop| Err(stop.into()))
     }
 
     /// Charges `units` of work and `bytes` of memory to the job's budget.
@@ -163,7 +173,7 @@ impl<P> JobContext<'_, P> {
 
     /// Durably records `state` as the job's progress.
     pub fn checkpoint(&mut self, state: &[u8]) -> Result<BlobRef, Error> {
-        self.work.checkpoint()?;
+        self.check_stop()?;
         let core = &self.job.core;
         core.admit(FrontDoorOp::Compute)?;
         let mut writer = core.rel.stage_blob()?;

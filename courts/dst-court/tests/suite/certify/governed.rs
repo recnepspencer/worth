@@ -294,7 +294,7 @@ impl Certifiable for Governed {
             })
             .collect::<Result<Vec<_>, String>>()?;
         let memo = pin
-            .produce::<Seen>(Reading::of(b"seen").rows(&known), |reads| {
+            .produce::<Seen>(Reading::for_rows(b"seen", &known), |reads| {
                 let mut total = 0;
                 for item in self.items.iter().chain(&self.gone) {
                     if reads.exists(*item)? {
