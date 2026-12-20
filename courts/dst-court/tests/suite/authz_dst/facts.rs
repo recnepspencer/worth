@@ -29,7 +29,7 @@ pub fn entity(i: u64) -> EntityId {
     EntityId::new(TableId::new(10), i, 0)
 }
 pub fn row(i: u64) -> RowRef {
-    RowRef::new(entity(i), ScopeKey::new(i % SCOPES))
+    RowRef::new(entity(i), ScopeKey::__from_raw_storage(i % SCOPES))
 }
 pub fn at(micros: i64) -> Timestamp {
     Timestamp::from_unix_micros(micros)

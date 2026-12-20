@@ -1,11 +1,9 @@
 """The app's guard manifest (`--manifest <json>`): what it declares lawful.
 
     {
-      "scopes_module": "src/scopes.rs",      # the one file minting ScopeKey
       "composition_root": "src/app",         # a file or directory
       "clippy_toml": "clippy.toml",          # the workspace Clippy config
-      "ratchets": [{"rule": "raw-scope", "path": "src/program.rs",
-                    "count": 2, "reason": "Migrated in Phase 6"}]
+      "ratchets": []
     }
 
 Every path is relative to the scanned root. A ratchet pins the exact
@@ -18,7 +16,7 @@ import json
 import pathlib
 from dataclasses import dataclass, field
 
-PATH_KEYS = ("scopes_module", "composition_root", "clippy_toml")
+PATH_KEYS = ("composition_root", "clippy_toml")
 RATCHET_KEYS = {"rule", "path", "count", "reason"}
 
 
@@ -36,7 +34,6 @@ class Ratchet:
 
 @dataclass
 class Policy:
-    scopes_module: str | None = None
     composition_root: str | None = None
     clippy_toml: str | None = None
     landing_doors: set[str] = field(default_factory=set)

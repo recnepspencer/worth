@@ -21,11 +21,11 @@ pub use program::{
 
 pub const HOME: HomeId = HomeId::from_bytes([0xD9; 16]);
 /// A scope the actor of a simulator may read and write.
-pub const OPEN: ScopeKey = ScopeKey::new(0);
+pub const OPEN: ScopeKey = ScopeKey::DEFAULT;
 /// A scope the actor may read but not write.
-pub const READONLY: ScopeKey = ScopeKey::new(1);
+pub const READONLY: ScopeKey = ScopeKey::__from_raw_storage(1);
 /// A scope the actor holds no right on.
-pub const SEALED: ScopeKey = ScopeKey::new(2);
+pub const SEALED: ScopeKey = ScopeKey::__from_raw_storage(2);
 pub const SCOPES: [ScopeKey; 3] = [OPEN, READONLY, SEALED];
 /// Every row right, sensitive fields included.
 pub const ROWS: &[Ability] = &[Ability::Read, Ability::ReadSensitive, Ability::Write];

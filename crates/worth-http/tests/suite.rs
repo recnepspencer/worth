@@ -8,6 +8,7 @@ mod suite {
     mod delivery;
     mod fences;
     mod fields;
+    mod gate_subjects;
     mod header_values;
     mod live_audiences;
     mod live_authority;

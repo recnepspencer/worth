@@ -15,6 +15,8 @@ use crate::{EntityDecl, Error, FieldRef, FieldType, WorthEntity, WorthRow};
 pub struct Violation {
     message: String,
     reason: Option<&'static str>,
+    pub(super) read_failed: bool,
+    pub(super) subject: Option<worth_id::EntityId>,
     witnesses: Vec<(&'static str, &'static str)>,
 }
 
@@ -23,6 +25,8 @@ impl Violation {
         Self {
             message: message.into(),
             reason: None,
+            subject: None,
+            read_failed: false,
             witnesses: Vec::new(),
         }
     }
@@ -75,7 +79,10 @@ impl Violation {
 
 impl From<Error> for Violation {
     fn from(error: Error) -> Self {
-        Self::new(error.to_string())
+        Self {
+            read_failed: true,
+            ..Self::new(error.to_string())
+        }
     }
 }
 

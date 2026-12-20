@@ -19,7 +19,7 @@ use super::fixture::{clock, config_at, open_on, principal, text, Cad, Edit, Unit
 
 /// The delegated chain's own partition: no grant there opens any row the
 /// action writes, so only the standing precondition can stop it.
-pub(super) const LENT: GrantTarget = GrantTarget::Scope(ScopeKey::new(9));
+pub(super) const LENT: GrantTarget = GrantTarget::Scope(ScopeKey::__from_raw_storage(9));
 pub(super) const TTL: Duration = Duration::from_secs(10);
 
 /// `ada` lends to `bob`, who lends on to `bot`; `bot` also holds its own

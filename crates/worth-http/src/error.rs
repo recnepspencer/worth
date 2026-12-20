@@ -83,7 +83,7 @@ impl Error {
                 if !spec.s8_oracle_safe {
                     return Self::Missing.problem();
                 }
-                gate_reason = spec.gate_reason;
+                gate_reason = spec.gate_reason.map(|reason| (reason, spec.gate_subject));
                 (
                     spec.http_status,
                     spec.code,
@@ -183,8 +183,11 @@ impl Error {
         let mut body = json!({"type":format!("urn:worth:problem:{code}"),"title":code,
             "status":status.as_u16(),"code":code,"kind":format!("{kind:?}"),
             "retryable":retryable,"fix_hint":hint});
-        if let (Some(reason), Some(fields)) = (gate_reason, body.as_object_mut()) {
+        if let (Some((reason, subject)), Some(fields)) = (gate_reason, body.as_object_mut()) {
             fields.insert("gate_reason".into(), Value::from(reason));
+            if let Some(id) = subject {
+                fields.insert("gate_subject".into(), Value::from(crate::entity_id::id(id)));
+            }
         }
         (status, body)
     }

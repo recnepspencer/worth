@@ -148,6 +148,13 @@ impl Schema {
         &self.0.classes
     }
 
+    pub(crate) fn has_gates(&self) -> bool {
+        self.0
+            .policies
+            .values()
+            .any(|policy| !policy.gates().is_empty())
+    }
+
     pub fn policy(&self) -> &RebacPolicy {
         &self.0.policy
     }

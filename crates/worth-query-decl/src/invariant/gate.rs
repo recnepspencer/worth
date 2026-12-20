@@ -1,8 +1,8 @@
 //! `WorthGate`: a branch quality gate, decided by the spine on every
 //! movement of a governed branch's ref — a commit, a merge, a revert, a
 //! fast-forward, an undo or a redo. Like a [`WorthInvariant`], it chooses
-//! one scope from the movement alone and reads that scope's rows once; a
-//! refusal names the gate and optionally a public schema tag. Unlike an invariant, it may judge the
+//! one scope from the movement alone. A disclosed refusal names the gate
+//! and optionally a public tag and subject. The gate may judge the
 //! movement itself: who makes it ([`Landing::actor`]), how
 //! ([`Landing::movement`]), and how each row stood before it
 //! ([`Row::before`](crate::Row::before)), over only the rows it changed
@@ -51,6 +51,25 @@ pub struct Landing {
     pub bases: Vec<CommitId>,
 }
 
+impl Violation {
+    /// Refuse a gate on a row of its scope. Only a declared reason and
+    /// a subject selected over disclosed rows can reach the caller.
+    pub fn with_subject<E: WorthEntity>(reason: &'static str, row: crate::EntityRef<E>) -> Self {
+        let mut refusal = Self::new("gate refused").with_reason(reason);
+        refusal.subject = Some(row.id());
+        refusal
+    }
+
+    /// A failed field read cannot witness a refusal under disclosure.
+    pub fn read_failed(&self) -> bool {
+        self.read_failed
+    }
+
+    pub fn subject(&self) -> Option<worth_id::EntityId> {
+        self.subject
+    }
+}
+
 /// A branch quality gate over rows of [`WorthGate::Entity`].
 // v2-guard: law-trait
 pub trait WorthGate: 'static {
@@ -61,6 +80,9 @@ pub trait WorthGate: 'static {
     /// Unlisted reasons and all message text are withheld, and a refusal
     /// without a listed reason reaches a remote caller as an absent
     /// resource: the gate may have judged rows the caller cannot read.
+    /// For a row-specific failure use [`Violation::with_subject`]. After
+    /// refusal the gate may run again over disclosed rows to select the
+    /// witness. Choose the first failing row in the supplied id order.
     const REASONS: &'static [&'static str] = &[];
     type Entity: WorthEntity;
 
@@ -264,7 +286,9 @@ fn check<G: WorthGate>(
     }
     // The public lowered check also keeps messages and witnesses private.
     G::check(landing, &scope, rows).map_err(|violation| {
-        let refused = Violation::new("gate refused");
+        let mut refused = Violation::new("gate refused");
+        refused.subject = violation.subject();
+        refused.read_failed = violation.read_failed();
         match G::REASONS
             .iter()
             .find(|tag| !tag.is_empty() && Some(**tag) == violation.reason())

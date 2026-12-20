@@ -67,13 +67,13 @@ def cli(*args: str) -> tuple[int, str]:
 
 
 SCOPED = {"Cargo.toml": APP_CARGO, "src/lib.rs": "mod program;\n",
-          "src/program.rs": "const A: ScopeKey = ScopeKey::new(1);\nconst B: ScopeKey = ScopeKey::new(2);\n"}
+          "src/program.rs": "const A: ScopeKey = ScopeKey::__from_raw_storage(1);\nconst B: ScopeKey = ScopeKey::__from_raw_storage(2);\n"}
 UNCLASSED = {"Cargo.toml": APP_CARGO,
              "src/lib.rs": "#[derive(WorthSchema)]\npub struct L { pub po: EntityRef<Po> }\n"}
 
 
 def ratchet(count: object, rule: object = "raw-scope", path: str = "src/program.rs") -> dict:
-    return {"ratchets": [{"rule": rule, "path": path, "count": count, "reason": "Migrated in Phase 6"}]}
+    return {"ratchets": [{"rule": rule, "path": path, "count": count, "reason": "Remove remaining fixture calls"}]}
 
 
 def check_cli(tmp: pathlib.Path) -> list[str]:
@@ -95,7 +95,7 @@ def check_cli(tmp: pathlib.Path) -> list[str]:
     expect("nonexistent root", 2, "is not a directory", None)
     expect("empty scan", 2, "no Rust source or Cargo.toml", {"README.md": "no code\n"})
     expect("violation fails", 1, "error [raw-scope]", SCOPED)
-    expect("exact ratchet passes", 0, "2 pinned: Migrated in Phase 6", SCOPED, manifest=ratchet(2))
+    expect("exact ratchet passes", 0, "2 pinned: Remove remaining fixture calls", SCOPED, manifest=ratchet(2))
     expect("over-ratcheted count is stale", 1, "ratchet pins 3 but 2 remain; lower its count to 2",
            SCOPED, manifest=ratchet(3))
     expect("ratchet on a missing file is stale", 1, "lower its count to 0 (delete it)",
@@ -126,12 +126,12 @@ def check_diff(root: pathlib.Path) -> list[str]:
     """Under --diff an untouched over-pinned file raises no stale ratchet; a
     changed file is judged, stale ratchet included."""
     failures = []
-    files = {**SCOPED, "src/other.rs": "const C: ScopeKey = ScopeKey::new(3);\n"}
+    files = {**SCOPED, "src/other.rs": "const C: ScopeKey = ScopeKey::__from_raw_storage(3);\n"}
     write(root, files)
     manifest = root.parent / "diff.json"
     manifest.write_text(json.dumps({"ratchets": [
-        {"rule": "raw-scope", "path": "src/program.rs", "count": 5, "reason": "Migrated in Phase 6"},
-        {"rule": "raw-scope", "path": "src/other.rs", "count": 1, "reason": "Migrated in Phase 6"}]}))
+        {"rule": "raw-scope", "path": "src/program.rs", "count": 5, "reason": "Remove remaining fixture calls"},
+        {"rule": "raw-scope", "path": "src/other.rs", "count": 1, "reason": "Remove remaining fixture calls"}]}))
     git = ["git", "-C", str(root), "-c", "user.name=guard", "-c", "user.email=guard@example.invalid"]
     for args in (["init", "-q"], ["add", "-A"], ["commit", "-q", "-m", "base"]):
         subprocess.run([*git, *args], check=True, capture_output=True)
@@ -141,10 +141,10 @@ def check_diff(root: pathlib.Path) -> list[str]:
         ("diff leaves an untouched over-pinned file alone", lambda: (root / "src/other.rs").write_text(
             files["src/other.rs"] + "// touched\n"), ("--diff", "HEAD"), 0, "OK", "ratchet pins 5"),
         ("diff judges a changed file", lambda: (root / "src/other.rs").write_text(
-            files["src/other.rs"] + "const D: ScopeKey = ScopeKey::new(4);\n"),
+            files["src/other.rs"] + "const D: ScopeKey = ScopeKey::__from_raw_storage(4);\n"),
          ("--diff", "HEAD"), 1, "src/other.rs:2: error [raw-scope]", "ratchet pins 5"),
         ("diff judges an untracked file", lambda: (root / "src/new.rs").write_text(
-            "const E: ScopeKey = ScopeKey::new(5);\n"), ("--diff", "HEAD"), 1, "src/new.rs:1: error", ""),
+            "const E: ScopeKey = ScopeKey::__from_raw_storage(5);\n"), ("--diff", "HEAD"), 1, "src/new.rs:1: error", ""),
         ("diff with the over-pinned file changed", lambda: (root / "src/program.rs").write_text(
             SCOPED["src/program.rs"] + "// touched\n"), ("--diff", "HEAD"), 1, "ratchet pins 5 but 2", ""),
         ("diff against a missing ref refuses", lambda: None, ("--diff", "no-such-ref"), 2, "git diff", ""),

@@ -1,7 +1,7 @@
 error[E0277]: action `Change` does not declare that it writes `Row`
   --> tests/suite/ui/move_scope_undeclared_write_entity.rs:25:30
    |
-25 |     let _ = draft.move_scope(row, ScopeKey::new(2));
+25 |     let _ = draft.move_scope(row, ScopeKey::named("private"));
    |                   ---------- ^^^ this write is outside the action's declaration
    |                   |
    |                   required by a bound introduced by this call

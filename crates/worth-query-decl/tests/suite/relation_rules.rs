@@ -151,7 +151,7 @@ impl WorthInvariant for ReadsSpoofed {
     }
 }
 
-const SCOPE: ScopeKey = ScopeKey::new(1);
+const SCOPE: ScopeKey = ScopeKey::__from_raw_storage(1);
 
 fn task(slot: u64, done: bool) -> StoredRow {
     let id = EntityId::new(Task::ENTITY.table(), slot, 0);

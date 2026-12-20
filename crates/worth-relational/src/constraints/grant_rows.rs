@@ -48,7 +48,9 @@ pub(super) fn target_of(key: RowKey) -> Result<GrantTarget, Error> {
     let slot = key.entity();
     match key.aspect().get() {
         0 => Ok(GrantTarget::Entity(slot)),
-        1 => Ok(GrantTarget::Scope(ScopeKey::new(slot.slot()))),
+        1 => Ok(GrantTarget::Scope(ScopeKey::__from_raw_storage(
+            slot.slot(),
+        ))),
         2 => Ok(GrantTarget::Branch(BranchId::new(slot.slot()))),
         _ => Err(Error::Corrupt("initial grant target")),
     }

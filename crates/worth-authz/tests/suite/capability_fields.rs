@@ -33,7 +33,11 @@ fn shape() -> RowShape {
 
 fn seen(granted: &[Ability]) -> Option<Vec<DisclosedField>> {
     let mut world = FactWorld::new();
-    world.allow(principal(1), granted, GrantTarget::Scope(ScopeKey::new(1)));
+    world.allow(
+        principal(1),
+        granted,
+        GrantTarget::Scope(ScopeKey::__from_raw_storage(1)),
+    );
     let policy = policy();
     let access = Authorizer::new(&world, &policy)
         .access(Audience::new(principal(1), MAIN, at(0)))
@@ -84,7 +88,7 @@ fn a_withheld_capability_field_hides_whether_it_is_set() {
     world.allow(
         principal(1),
         &sensitive,
-        GrantTarget::Scope(ScopeKey::new(1)),
+        GrantTarget::Scope(ScopeKey::__from_raw_storage(1)),
     );
     let policy = policy();
     let access = Authorizer::new(&world, &policy)

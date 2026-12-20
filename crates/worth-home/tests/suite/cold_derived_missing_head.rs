@@ -126,8 +126,10 @@ fn redoing_an_uncaptured_birth_from_genesis_still_settles_future_edits() {
 #[test]
 fn moving_scope_and_undoing_after_a_missing_derived_head_keeps_derived_state_sound() {
     let (home, item) = main_without_derived_head();
-    home.act(MAIN, |tx| tx.move_scope(item, ScopeKey::new(9)))
-        .unwrap();
+    home.act(MAIN, |tx| {
+        tx.move_scope(item, ScopeKey::__from_raw_storage(9))
+    })
+    .unwrap();
     home.undo(MAIN, None).unwrap();
     home.act(MAIN, |tx| tx.put(item, INPUT, vec![Value::Int(25)]))
         .unwrap();

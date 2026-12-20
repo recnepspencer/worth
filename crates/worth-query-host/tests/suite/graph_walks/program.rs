@@ -59,7 +59,7 @@ worth_program! {
 }
 
 /// The scope the reader holds nothing on.
-pub const HIDDEN: ScopeKey = ScopeKey::new(1);
+pub const HIDDEN: ScopeKey = ScopeKey::__from_raw_storage(1);
 
 /// A home on which an editor holds every scope and a reader the shared
 /// one alone, with each one's session.

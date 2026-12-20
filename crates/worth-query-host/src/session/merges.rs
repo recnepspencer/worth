@@ -202,6 +202,7 @@ impl<P> SessionBranches<'_, P> {
         let actor = (kind, principal);
         let mut refusal = None;
         let mut note = |tx: &mut worth_relational::Tx| {
+            tx.set_gate_purpose(self.session.purpose());
             crate::write::settle_movement(core, tx, principal, &mut refusal)
         };
         let replayed = if kind == TransactionKind::Revert {

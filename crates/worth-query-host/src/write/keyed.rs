@@ -122,6 +122,7 @@ pub(super) fn run<P, A, R, E: From<Error>>(
     let attempt = || -> Result<Acted<R>, Refused<E>> {
         let outcome = core.rel.run_with_key(run, |tx: &mut Tx| {
             attempts = attempts.saturating_add(1);
+            tx.set_gate_purpose(actor.purpose());
             let view = basis.insert(tx.view()?);
             action.seal(core, tx)?;
             let written = super::write_in(core, (tx, &*view), Some(action.decl()), &mut write);

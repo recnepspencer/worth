@@ -16,8 +16,8 @@ use super::fixture::{clock, config, NODE};
 
 /// A node's reference to another node.
 const REF: SchemaAspectId = SchemaAspectId::new(1);
-const NORTH: ScopeKey = ScopeKey::new(1);
-const SOUTH: ScopeKey = ScopeKey::new(2);
+const NORTH: ScopeKey = ScopeKey::__from_raw_storage(1);
+const SOUTH: ScopeKey = ScopeKey::__from_raw_storage(2);
 
 fn program(isolated: bool) -> Schema {
     let reference = AspectDecl::field(REF, NODE, FieldPolicy::Open);

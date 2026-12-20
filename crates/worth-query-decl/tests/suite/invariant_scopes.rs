@@ -71,7 +71,7 @@ impl WorthInvariant for DistinctCodes {
     }
 }
 
-const PARTITION: ScopeKey = ScopeKey::new(1);
+const PARTITION: ScopeKey = ScopeKey::__from_raw_storage(1);
 
 fn bay(slot: u64) -> EntityId {
     EntityId::new(Bay::ENTITY.table(), slot, 0)

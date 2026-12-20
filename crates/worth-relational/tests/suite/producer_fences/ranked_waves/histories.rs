@@ -5,7 +5,9 @@ fn seeded_edits_reorders_insertions_and_deletions_preserve_every_commit() {
     for seed in 0..8_u64 {
         let mut twins = Twins::new(items(Probe::History, Arc::default()).build().unwrap());
         let (team, mut rows) = twins.commit(|tx| {
-            let team = tx.create_owner(TEAM, ScopeKey::new(1)).unwrap();
+            let team = tx
+                .create_owner(TEAM, ScopeKey::__from_raw_storage(1))
+                .unwrap();
             (
                 team,
                 [1, 2, 3, 4].map(|rank| insert(tx, team, rank, rank as i64 * 4)),

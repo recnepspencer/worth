@@ -217,7 +217,7 @@ fn a_batch_on_cold_roots_preserves_scope_counts_and_rankings_even_after_a_failed
             final_scopes.remove(&entity);
             sequential.remove(entity).expect("remove");
         } else {
-            let scope = ScopeKey::new(1 + seed.below(4));
+            let scope = ScopeKey::__from_raw_storage(1 + seed.below(4));
             let tokens =
                 (0..seed.below(10)).map(|_| WORDS[seed.below(WORDS.len() as u64) as usize]);
             let doc = TextDocument::new(RowRef::new(entity, scope), tokens);

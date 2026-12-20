@@ -177,7 +177,7 @@ fn finish_cut(policy: ExecutionRequestPolicy, schedule: Schedule, same_plank: bo
         .unwrap()
     };
     let publish = |root: &DbRoot, tx, lsn| {
-        let mut prepared = Prepared::seal_tx(tx, None, policy, store.blobs()).unwrap();
+        let mut prepared = Prepared::seal_tx(tx, None, None, policy, store.blobs()).unwrap();
         let (delta, snapshot) = prepared.admit_on_root(root, None).unwrap().unwrap();
         let stamp = Stamp::new(RecoveryEpoch::new(1), CommitSeq::new(lsn));
         let next = apply(root, &schema, &delta, LogPosition { lsn, stamp }, snapshot).unwrap();
@@ -192,7 +192,9 @@ fn finish_cut(policy: ExecutionRequestPolicy, schedule: Schedule, same_plank: bo
         Arc::new(next)
     };
     let mut seed = begin(root.clone(), 1);
-    let bench = seed.create_owner(BENCH, ScopeKey::new(1)).unwrap();
+    let bench = seed
+        .create_owner(BENCH, ScopeKey::__from_raw_storage(1))
+        .unwrap();
     let [first, next] = [0, 1].map(|rank| {
         let id = seed.create_child(PLANK, bench).unwrap();
         seed.put(id, OWNER, vec![Value::Entity(bench)]).unwrap();

@@ -22,7 +22,7 @@ fn disclosed(values: &[(i64, i64)]) -> Vec<DisclosedRow> {
     world.allow(
         principal(1),
         &[Ability::Read],
-        GrantTarget::Scope(ScopeKey::new(1)),
+        GrantTarget::Scope(ScopeKey::__from_raw_storage(1)),
     );
     let policy = RebacPolicy::new();
     let access = Authorizer::new(&world, &policy)
@@ -109,7 +109,7 @@ fn tied_in(scopes: [u64; 6]) -> Vec<DisclosedRow> {
     let shape = RowShape::new([FieldPolicy::Open, FieldPolicy::Sensitive]);
     (scopes.iter().zip(0..))
         .map(|(&scope, slot)| {
-            let at = RowRef::new(row(1, slot).entity(), ScopeKey::new(scope));
+            let at = RowRef::new(row(1, slot).entity(), ScopeKey::__from_raw_storage(scope));
             disclosure
                 .project(at, &shape, &[Value::Int(5), Value::Int(5)])
                 .expect("projects")
@@ -176,7 +176,7 @@ fn sealed_or_revealable_secrets_never_reach_a_filter_predicate() {
         world.allow(
             principal(1),
             abilities,
-            GrantTarget::Scope(ScopeKey::new(1)),
+            GrantTarget::Scope(ScopeKey::__from_raw_storage(1)),
         );
         let policy = RebacPolicy::new();
         let access = Authorizer::new(&world, &policy)

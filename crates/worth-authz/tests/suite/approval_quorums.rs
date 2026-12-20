@@ -84,7 +84,7 @@ const TOUCHED: [RowRef; 1] = [row_ref()];
 /// The one touched row: `row(1, 1)`.
 const fn row_ref() -> RowRef {
     let entity = EntityId::new(worth_id::TableId::new(1), 1, 0);
-    RowRef::new(entity, worth_id::ScopeKey::new(1))
+    RowRef::new(entity, worth_id::ScopeKey::__from_raw_storage(1))
 }
 
 /// Whether `quorum` is met for Alice's merge of `FEATURE` approved by

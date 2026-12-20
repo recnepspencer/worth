@@ -22,7 +22,7 @@ worth_program! {
 }
 
 pub fn relocate(draft: &mut Draft<'_, Records, Change>, row: EntityRef<Row>) {
-    let _ = draft.move_scope(row, ScopeKey::new(2));
+    let _ = draft.move_scope(row, ScopeKey::named("private"));
 }
 
 fn main() {}

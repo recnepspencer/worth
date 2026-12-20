@@ -38,7 +38,7 @@ worth_program! {
     ),
 }
 
-const INTERNAL: ScopeKey = ScopeKey::new(7);
+const INTERNAL: ScopeKey = ScopeKey::__from_raw_storage(7);
 
 fn shared(home: &Home<SharedDrive>) -> (EntityId, EntityId, EntityRef<Folder>, EntityRef<Doc>) {
     let editor = principal(home, "editor", EDITOR);

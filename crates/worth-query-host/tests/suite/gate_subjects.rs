@@ -1,0 +1,343 @@
+//! A hidden earlier gate and lower ids must not select the explanation.
+use super::fixture::{config, grant, principal, seeded, OWNER};
+use worth_query_decl::{
+    worth_program, BranchAuthorization, BranchGateDecl, BranchPolicyDecl, EntityRef, Landing,
+    RebacPolicy, Scope, ScopeRows, Violation, WorthAction, WorthBranch, WorthBranchPolicy,
+    WorthGate, WorthSchema,
+};
+use worth_query_host::{
+    Ability, Error, Grant, GrantTarget, Home, PurposeId, RamDisk, RamMedia, Rights, Run, ScopeKey,
+    Session, MAIN,
+};
+
+#[test]
+fn application_scope_and_gate_doors_are_typed() {
+    let cases = trybuild::TestCases::new();
+    cases.compile_fail("tests/suite/ui/raw_scope_key.rs");
+    cases.pass("tests/suite/ui/named_scope_and_subject.rs");
+}
+
+#[derive(WorthSchema)]
+#[worth(entity = "parts.part")]
+pub struct Part {
+    pub state: i64,
+}
+
+#[derive(WorthAction)]
+#[worth(action = "parts.edit", writes(Part))]
+pub struct Edit {}
+
+struct Check<const EARLY: bool>;
+
+impl<const EARLY: bool> WorthGate for Check<EARLY> {
+    const NAME: &'static str = if EARLY {
+        "parts.private"
+    } else {
+        "parts.ready"
+    };
+    const REASONS: &'static [&'static str] = &["private", "incomplete"];
+    type Entity = Part;
+
+    fn prepare_scope(_: &Landing) -> Scope<Part> {
+        Scope::table()
+    }
+
+    fn check(_: &Landing, _: &Scope<Part>, rows: ScopeRows<'_, Part>) -> Result<(), Violation> {
+        for row in rows.iter() {
+            let tag = match row.get(Part::STATE)? {
+                -1 => "private",
+                1 if !EARLY => "incomplete",
+                2 if !EARLY => "unlisted",
+                3 if !EARLY => {
+                    return Err(Violation::with_subject(
+                        "incomplete",
+                        EntityRef::<Part>::keyed(hidden(), b"absent"),
+                    ))
+                }
+                _ => continue,
+            };
+            return Err(Violation::with_subject(tag, row.id()));
+        }
+        Ok(())
+    }
+}
+
+pub struct Ready;
+const READY: BranchGateDecl = BranchGateDecl::of::<Check<false>>();
+impl WorthBranchPolicy for Ready {
+    const POLICY: BranchPolicyDecl = BranchPolicyDecl::new(
+        "parts.policy",
+        &[BranchGateDecl::of::<Check<true>>(), READY],
+        &[],
+    );
+}
+
+#[derive(WorthBranch)]
+#[worth(branch = "main", policy = Ready)]
+pub struct Main;
+
+worth_program! {
+    pub struct Parts;
+    name: "parts", entities: [Part], actions: [Edit],
+    branches: [Main], policies: [Ready],
+    authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+}
+
+fn hidden() -> ScopeKey {
+    ScopeKey::derived("vendor", b"1")
+}
+fn visible() -> EntityRef<Part> {
+    EntityRef::keyed(ScopeKey::DEFAULT, b"visible")
+}
+
+fn world(count: usize) -> (Home<Parts>, Session<Parts>) {
+    let home = Home::<Parts>::open(RamMedia::new(&RamDisk::new()), config())
+        .unwrap()
+        .0;
+    let viewer = principal(&home, "viewer", OWNER);
+    let admin = principal(&home, "admin", OWNER);
+    grant(
+        &home,
+        ("vendor", admin),
+        OWNER,
+        GrantTarget::Scope(hidden()),
+    );
+    if count > 0 {
+        seeded(&home, || {
+            home.session(admin)
+                .unwrap()
+                .act::<Edit, _>(Run::Fresh, admin, None, |d| {
+                    let keys = (0_u32..1000)
+                        .map(u32::to_le_bytes)
+                        .filter(|key| EntityRef::<Part>::keyed(hidden(), key) < visible())
+                        .take(count);
+                    let mut inserted = 0;
+                    for key in keys {
+                        let row = d
+                            .in_scope(hidden())
+                            .insert_keyed(&key, Part { state: -1 })?;
+                        assert!(row < visible());
+                        inserted += 1;
+                    }
+                    assert_eq!(inserted, count);
+                    Ok(())
+                })
+                .unwrap()
+                .executed()
+                .unwrap();
+        });
+    }
+    let session = home.session(viewer).unwrap();
+    (home, session)
+}
+
+fn attempt(session: &Session<Parts>, state: i64) -> Result<(), Error> {
+    session
+        .act::<Edit, _>(Run::Fresh, session.principal(), None, |d| {
+            d.insert_keyed(b"visible", Part { state })
+        })?
+        .executed()
+        .map(drop)
+}
+
+fn bytes(error: Error) -> String {
+    format!(
+        "{error:?} | {error} | {:?} | {:?}",
+        error.spec(),
+        error.gate()
+    )
+}
+
+fn denied() -> String {
+    bytes(Error::Authz(Box::new(worth_authz::Error::RowsOutOfReach {
+        ability: Ability::Read,
+        branch: MAIN,
+        unreachable: 1,
+    })))
+}
+
+#[test]
+fn visible_failure_wins_over_earlier_hidden_rules_and_lower_ids() {
+    let refuse = |count| {
+        let (_home, session) = world(count);
+        let error = attempt(&session, 1).unwrap_err();
+        assert_eq!(error.gate(), Some(READY.id()));
+        assert_eq!(error.spec().gate_reason, Some("incomplete"));
+        assert_eq!(error.spec().gate_subject, Some(visible().id()));
+        assert!(!session.pin().unwrap().exists(visible()).unwrap());
+        bytes(error)
+    };
+    assert_eq!(refuse(0), refuse(5));
+}
+
+#[test]
+fn hidden_only_is_the_uniform_read_denial() {
+    for count in [1, 5] {
+        let (_home, session) = world(count);
+        assert_eq!(bytes(attempt(&session, 0).unwrap_err()), denied());
+        assert!(!session.pin().unwrap().exists(visible()).unwrap());
+    }
+    for invalid in [2, 3] {
+        let (_home, session) = world(0);
+        assert_eq!(bytes(attempt(&session, invalid).unwrap_err()), denied());
+    }
+}
+
+#[test]
+fn purpose_grant_changes_only_what_the_mover_can_learn() {
+    let (home, session) = world(1);
+    let audit = PurposeId::new(7);
+    let g = home.governance();
+    g.grant(
+        &Grant::allow(
+            g.grant_id(b"audit"),
+            session.principal(),
+            Rights::of(&[Ability::Read]),
+            GrantTarget::Scope(hidden()),
+        )
+        .for_purpose(audit),
+    )
+    .unwrap();
+    assert_eq!(bytes(attempt(&session, 0).unwrap_err()), denied());
+    let reader = session.with_purpose(Some(audit));
+    let spec = attempt(&reader, 0).unwrap_err().spec();
+    assert_eq!(spec.gate_reason, Some("private"));
+    assert!(reader
+        .pin()
+        .unwrap()
+        .exists(EntityRef::<Part>::new(spec.gate_subject.unwrap()).unwrap())
+        .unwrap());
+}
+
+#[test]
+fn both_merge_paths_select_the_same_disclosed_subject() {
+    for diverge in [false, true] {
+        let (home, session) = world(5);
+        let draft = session.branches().create("draft").unwrap();
+        session.branches().switch(draft).unwrap();
+        attempt(&session, 1).unwrap();
+        session.branches().switch(MAIN).unwrap();
+        if diverge {
+            seeded(&home, || {
+                session
+                    .act::<Edit, _>(Run::Fresh, session.principal(), None, |d| {
+                        d.insert_keyed(b"other", Part { state: 0 })
+                    })
+                    .unwrap()
+                    .executed()
+                    .unwrap();
+            });
+        }
+        let error = session
+            .branches()
+            .merge_branch(draft, None, None, None)
+            .unwrap_err();
+        assert_eq!(error.spec().gate_subject, Some(visible().id()), "{error:?}");
+        assert_eq!(error.spec().gate_reason, Some("incomplete"));
+    }
+}
+
+#[test]
+fn persisted_grants_round_trip_every_scope_namespace() {
+    let disk = RamDisk::new();
+    let open = || {
+        Home::<Parts>::open(RamMedia::new(&disk), config())
+            .unwrap()
+            .0
+    };
+    let home = open();
+    let holder = principal(&home, "holder", OWNER);
+    let scopes = [
+        ScopeKey::DEFAULT,
+        ScopeKey::named("commercial"),
+        hidden(),
+        ScopeKey::__from_raw_storage((1 << 63) + 42),
+        ScopeKey::__from_raw_storage(u64::MAX - 64),
+    ];
+    for scope in scopes.iter().skip(1) {
+        grant(
+            &home,
+            (&scope.get().to_string(), holder),
+            OWNER,
+            GrantTarget::Scope(*scope),
+        );
+    }
+    home.close().unwrap();
+    drop(home);
+    let home = open();
+    let grants = home.govern_read(|tx| tx.grants_held_by(holder)).unwrap();
+    for scope in scopes {
+        assert!(grants
+            .iter()
+            .any(|g| g.target() == GrantTarget::Scope(scope)));
+    }
+}
+
+#[test]
+fn rewinds_select_only_a_disclosed_failure_at_the_destination() {
+    for state in [0, 1] {
+        let (home, session) = world(5);
+        seeded(&home, || {
+            attempt(&session, state).unwrap();
+            session
+                .act::<Edit, _>(Run::Fresh, session.principal(), None, |d| {
+                    d.insert_keyed(b"other", Part { state: 0 })
+                })
+                .unwrap()
+                .executed()
+                .unwrap();
+        });
+        let error = session.history().undo().unwrap_err();
+        if state == 0 {
+            assert_eq!(bytes(error), denied());
+        } else {
+            assert_eq!(error.spec().gate_subject, Some(visible().id()), "{error:?}");
+            assert_eq!(error.spec().gate_reason, Some("incomplete"));
+        }
+    }
+    // Changing protection after an undo closes the in-place redo. Restore
+    // the policy first, then rewind to a valid head on the governed line.
+    let (home, session) = world(0);
+    attempt(&session, 0).unwrap();
+    seeded(&home, || {
+        session
+            .act::<Edit, _>(Run::Fresh, session.principal(), None, |d| {
+                d.set(visible(), Part::STATE, 1)
+            })
+            .unwrap()
+            .executed()
+            .unwrap();
+    });
+    session.history().undo().unwrap();
+    let error = session.history().redo_to(MAIN).unwrap_err();
+    assert_eq!(error.spec().gate_subject, Some(visible().id()), "{error:?}");
+    assert_eq!(error.spec().gate_reason, Some("incomplete"));
+}
+
+#[test]
+fn revocation_before_release_withholds_the_gate_witness() {
+    let answer = super::release_refusals::at_release(
+        |clock| {
+            let cfg = super::fixture::config_at(clock.clone());
+            let home = Home::<Parts>::open(RamMedia::new(&RamDisk::new()), cfg)
+                .unwrap()
+                .0;
+            let viewer = principal(&home, "viewer", OWNER);
+            let session = home.session(viewer).unwrap();
+            (home, session)
+        },
+        |(home, _)| {
+            let home = home.clone();
+            Box::new(move || {
+                let g = home.governance();
+                g.revoke(GrantTarget::Scope(ScopeKey::DEFAULT), g.grant_id(b"viewer"))
+                    .unwrap();
+            })
+        },
+        |(_, viewer)| attempt(viewer, 1),
+    );
+    assert!(
+        matches!(answer, Err(Error::ReleaseUnavailable)),
+        "{answer:?}"
+    );
+}

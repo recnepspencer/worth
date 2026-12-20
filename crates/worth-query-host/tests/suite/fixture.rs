@@ -299,7 +299,7 @@ worth_program! {
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
-pub const SCOPE: ScopeKey = ScopeKey::new(0);
+pub const SCOPE: ScopeKey = ScopeKey::DEFAULT;
 pub const HOME: HomeId = HomeId::from_bytes([42; 16]);
 
 pub fn clock() -> Arc<ManualClock> {

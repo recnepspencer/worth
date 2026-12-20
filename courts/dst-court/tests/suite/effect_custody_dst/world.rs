@@ -24,7 +24,7 @@ use crate::suite::power_loss::{crash_within, crashed};
 
 const ITEM: TableId = TableId::new(1);
 const COUNT: SchemaAspectId = SchemaAspectId::new(1);
-const SCOPE: ScopeKey = ScopeKey::new(1);
+const SCOPE: ScopeKey = ScopeKey::__from_raw_storage(1);
 const HOME: HomeId = HomeId::from_bytes([0xEC; 16]);
 /// Resuming a question records an audit effect of its own; only effects
 /// to this destination reach the provider.

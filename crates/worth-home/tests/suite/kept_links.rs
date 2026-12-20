@@ -23,7 +23,7 @@ const ENDS: SchemaAspectId = SchemaAspectId::new(2);
 /// `[note: Text]` of a link's row.
 const NOTED: SchemaAspectId = SchemaAspectId::new(3);
 /// Where every link's row lives.
-const LINKS: ScopeKey = ScopeKey::new(3);
+const LINKS: ScopeKey = ScopeKey::__from_raw_storage(3);
 /// The middle node sits between the two tables a link's row may be of, so
 /// a merge meets the row before its ends in one and after them in the other.
 const ROW_TABLES: [TableId; 2] = [TableId::new(0), OTHER];

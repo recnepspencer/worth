@@ -175,7 +175,10 @@ pub fn found(session: &Session<Slate>, term: &str) -> Vec<EntityId> {
 fn a_scope_move_transfers_composite_claims_and_indexes_at_both_cluster_distances() {
     use super::fixture::{entrant, grant, VIEWER};
     use worth_query_host::{GrantTarget, ScopeKey};
-    for scope in [ScopeKey::new(3), ScopeKey::new(u64::MAX - 64)] {
+    for scope in [
+        ScopeKey::__from_raw_storage(3),
+        ScopeKey::__from_raw_storage(u64::MAX - 64),
+    ] {
         let (home, editor) = slate();
         let target = GrantTarget::Scope(scope);
         let who = entrant(&home, "destination");

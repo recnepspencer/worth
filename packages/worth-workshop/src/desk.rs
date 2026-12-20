@@ -19,8 +19,9 @@ use worth_sso::{
 
 use crate::erp::{PoRef, SyncPurchaseOrderToErp, SYNC_LEASE};
 use crate::program::{
-    line_key, line_ref, order_key, order_ref, AcceptPrice, DraftOrder, PoLine, PurchaseOrder,
-    RevisePrice, SubmitOrder, Workshop, ERP_DRAFT, ERP_SUBMITTED, LINES, ORDERS, SHIPMENT_NONE,
+    line_key, line_ref, line_scope, order_key, order_ref, order_scope, AcceptPrice, DraftOrder,
+    PoLine, PurchaseOrder, RevisePrice, SubmitOrder, Workshop, ERP_DRAFT, ERP_SUBMITTED,
+    SHIPMENT_NONE,
 };
 use crate::Error;
 
@@ -183,7 +184,7 @@ impl PurchaseDesk {
             g.grant_id(&rows_label(who)),
             who,
             Rights::of(orders),
-            GrantTarget::Scope(ORDERS),
+            GrantTarget::Scope(order_scope()),
         );
         g.grant(&if delegable { grant.delegable() } else { grant })?;
         let label = [&b"workshop.lines\0"[..], &who.to_le_bytes()].concat();
@@ -191,7 +192,7 @@ impl PurchaseDesk {
             g.grant_id(&label),
             who,
             Rights::of(lines),
-            GrantTarget::Scope(LINES),
+            GrantTarget::Scope(line_scope()),
         ))?;
         Ok(who)
     }
@@ -226,7 +227,7 @@ impl PurchaseDesk {
         .concat();
         let grant = self.home.governance().grant_id(&label);
         let rows = Rights::of(&[Ability::Read, Ability::Write]);
-        let target = GrantTarget::Scope(ORDERS);
+        let target = GrantTarget::Scope(order_scope());
         let child = Grant::allow(grant, plugin.principal(), rows, target).delegated_from(parent);
         g.grant(&child.for_purpose(plugin.manifest().purpose()))?;
         Ok(JobAuthority::Delegated {
@@ -240,7 +241,7 @@ impl PurchaseDesk {
     pub fn draft(&self, buyer: &Session<Workshop>, order: &NewOrder) -> Result<(), Error> {
         let who = buyer.principal();
         let acted = buyer.try_act::<DraftOrder, _, Error>(Run::Fresh, who, None, |d| {
-            let d = d.in_scope(ORDERS);
+            let d = d.in_scope(order_scope());
             let po = d.insert_keyed(
                 &order_key(order.number),
                 PurchaseOrder {
@@ -255,7 +256,7 @@ impl PurchaseDesk {
                     internal_note: BoundedString::new(&order.internal_note)?,
                 },
             )?;
-            d.in_scope(LINES);
+            d.in_scope(line_scope());
             for (line, new) in (1..).zip(&order.lines) {
                 d.insert_keyed(
                     &line_key(order.number, line),

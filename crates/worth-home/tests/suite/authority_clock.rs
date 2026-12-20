@@ -47,7 +47,7 @@ fn elevated(disk: &RamDisk, clock: &Arc<SetClock>) -> (Home, EntityId) {
                 Rights::of(&[Ability::BreakGlass]),
                 GrantTarget::Branch(MAIN),
             ))?;
-            let node = tx.create(NODE, 0, worth_id::ScopeKey::new(2))?;
+            let node = tx.create(NODE, 0, worth_id::ScopeKey::__from_raw_storage(2))?;
             tx.put(node, LABEL, vec![text("incident"), Value::Int(1)])?;
             Ok(node)
         })

@@ -15,8 +15,8 @@ use super::fixture::{
     SCOPE,
 };
 
-const LOWER: ScopeKey = ScopeKey::new(0);
-const SAME: ScopeKey = ScopeKey::new(u64::MAX - 63);
+const LOWER: ScopeKey = ScopeKey::DEFAULT;
+const SAME: ScopeKey = ScopeKey::__from_raw_storage(u64::MAX - 63);
 
 fn create(home: &Home) -> EntityId {
     home.act(MAIN, |tx| {
@@ -109,7 +109,7 @@ fn adopting_a_move_into_a_write_only_scope_preserves_the_optional_name() {
 
 #[test]
 fn indexes_claims_and_names_follow_a_directory_move_in_either_key_order() {
-    for scope in [LOWER, SAME, ScopeKey::new(3)] {
+    for scope in [LOWER, SAME, ScopeKey::__from_raw_storage(3)] {
         let home = home();
         let row = create(&home);
         let reader = principal(40);
@@ -244,7 +244,7 @@ fn equal_moves_keep_independent_field_edits_against_the_original_base() {
 
 #[test]
 fn divergent_moves_and_edits_require_one_placement_choice_for_the_whole_bundle() {
-    for other in [None, Some(SAME), Some(ScopeKey::new(3))] {
+    for other in [None, Some(SAME), Some(ScopeKey::__from_raw_storage(3))] {
         for side in [Side::Source, Side::Target] {
             let home = home();
             let row = create(&home);

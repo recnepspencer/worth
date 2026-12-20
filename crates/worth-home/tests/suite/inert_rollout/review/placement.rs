@@ -9,8 +9,8 @@ fn movement(entering: bool, diverge: bool) {
     let home = open(&RamDisk::new(), schema(), &clock());
     let reader = principal(1);
     // Both scopes use cluster zero. Only the directory and edges change.
-    let visible = ScopeKey::new(0);
-    let hidden = ScopeKey::new(u64::MAX - 64);
+    let visible = ScopeKey::DEFAULT;
+    let hidden = ScopeKey::__from_raw_storage(u64::MAX - 64);
     let (start, end) = if entering {
         (hidden, visible)
     } else {

@@ -88,8 +88,8 @@ worth_program! {
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
-pub const PUBLIC: ScopeKey = ScopeKey::new(0);
-pub const HIDDEN: ScopeKey = ScopeKey::new(1);
+pub const PUBLIC: ScopeKey = ScopeKey::DEFAULT;
+pub const HIDDEN: ScopeKey = ScopeKey::__from_raw_storage(1);
 pub const HOME: HomeId = HomeId::from_bytes([42; 16]);
 pub const PIN: &str = "4711";
 

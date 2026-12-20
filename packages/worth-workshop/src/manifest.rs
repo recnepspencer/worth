@@ -11,7 +11,7 @@ use worth_query_host::{Ability, GrantTarget, Rights, ScopeKey, MAIN};
 use worth_sso::HybridVerifyingKey;
 
 use crate::erp::{ErpPrices, ErpShipments, SyncPurchaseOrderToErp};
-use crate::program::{ERP_PRICING, ERP_SYNC, LINES, ORDERS};
+use crate::program::{line_scope, order_scope, ERP_PRICING, ERP_SYNC};
 
 /// `abilities` on the rows of `scope`. Every field outside an admission's
 /// declared writes stays closed to it all the same.
@@ -49,8 +49,8 @@ pub fn erp_sync_manifest(plugin_id: &str, key: &HybridVerifyingKey) -> PluginMan
                 rights: Rights::of(&on_main),
                 target: GrantTarget::Branch(MAIN),
             },
-            rows(ORDERS, &[Ability::Read, Ability::Write]),
-            rows(LINES, &[Ability::Read]),
+            rows(order_scope(), &[Ability::Read, Ability::Write]),
+            rows(line_scope(), &[Ability::Read]),
         ],
         effects: vec![(
             SyncPurchaseOrderToErp::DESTINATION,
@@ -74,8 +74,8 @@ pub fn erp_pricing_manifest(plugin_id: &str, key: &HybridVerifyingKey) -> Plugin
                 rights: Rights::of(&[Ability::Enter, Ability::Read]),
                 target: GrantTarget::Branch(MAIN),
             },
-            rows(ORDERS, &[Ability::Read]),
-            rows(LINES, &[Ability::Read, Ability::Write]),
+            rows(order_scope(), &[Ability::Read]),
+            rows(line_scope(), &[Ability::Read, Ability::Write]),
         ],
         effects: Vec::new(),
         webhooks: vec![route::<ErpPrices>()],

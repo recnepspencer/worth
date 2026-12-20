@@ -41,7 +41,7 @@ CASES = [
     Case("renamed and target-specific core dependencies", {
         "Cargo.toml": ('[package]\nname = "app"\n\n[dependencies]\nids = { version = "0.1", package = "worth-id" }\n'
                        "\n[target.'cfg(unix)'.dependencies]\nworth-exec = \"0.1\"\n"),
-        "src/lib.rs": "fn f() { let _ = ids::ScopeKey::new(1); let _ = ::worth_exec::Work::new; }\n",
+        "src/lib.rs": "fn f() { let _ = ids::ScopeKey::__from_raw_storage(1); let _ = ::worth_exec::Work::new; }\n",
     }, errors=4),
     Case("facades, aliases and local worth-* members are lawful", workspace(
         "", "worth-query-host.workspace = true\nhost.workspace = true\nworth-build-model.workspace = true",

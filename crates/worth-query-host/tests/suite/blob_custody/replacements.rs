@@ -79,7 +79,7 @@ fn a_scope_move_keeps_blob_content_and_transfers_disclosure_without_another_uplo
     use super::super::fixture::{entrant, grant, EDITOR};
     use worth_query_host::{GrantTarget, ScopeKey};
     let (home, editor) = editor_home();
-    let scope = ScopeKey::new(5);
+    let scope = ScopeKey::__from_raw_storage(5);
     let destination = GrantTarget::Scope(scope);
     grant(&home, ("move", editor.principal()), EDITOR, destination);
     let reader = entrant(&home, "recipient");

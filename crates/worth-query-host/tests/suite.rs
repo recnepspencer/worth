@@ -73,6 +73,7 @@ mod suite {
     mod followed_path_invariants;
     mod footprint_memo;
     mod front_door_security;
+    mod gate_subjects;
     mod gesture_vectors;
     mod gestures_and_media;
     mod governance_races;

@@ -274,10 +274,11 @@ pub enum Error {
     /// protection naming it admits direct writes.
     ApprovalsBypassed(BranchPolicyId),
     /// A quality gate of the target branch's policy refused the rows the
-    /// movement would leave. Only its id and a public schema tag may leave.
+    /// movement would leave. Only a disclosed witness may accompany the public tag.
     GateRefused {
         gate: GateId,
         reason: Option<&'static str>,
+        subject: Option<EntityId>,
     },
 }
 

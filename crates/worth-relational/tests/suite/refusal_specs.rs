@@ -124,7 +124,7 @@ every_variant! {
     Error::ExternalEffectCannotRewind { .. } => Error::ExternalEffectCannotRewind { commit: CommitId::from_bytes([3; 32]), effect: 1 },
     Error::UnknownBranchPolicy(_) => Error::UnknownBranchPolicy(worth_authz::BranchPolicyId::new(7)),
     Error::ApprovalsBypassed(_) => Error::ApprovalsBypassed(worth_authz::BranchPolicyId::new(7)),
-    Error::GateRefused { .. } => Error::GateRefused { gate: worth_authz::GateId::new(9), reason: None },
+    Error::GateRefused { .. } => Error::GateRefused { gate: worth_authz::GateId::new(9), subject: None, reason: None },
     Error::Poisoned => Error::Poisoned,
     Error::SpeculativeBranches => Error::SpeculativeBranches,
 }
@@ -201,6 +201,7 @@ fn every_safe_code_is_ruled_on() {
     let published = Error::GateRefused {
         gate: worth_authz::GateId::new(9),
         reason: Some("capped"),
+        subject: None,
     };
     let samples = every_variant().into_iter().map(|(_, error)| error);
     let safe: BTreeSet<&str> = samples
@@ -218,7 +219,12 @@ fn every_safe_code_is_ruled_on() {
 fn a_gate_refusal_is_safe_only_under_a_declared_public_reason() {
     let refused = |reason| {
         let gate = worth_authz::GateId::new(9);
-        Error::GateRefused { gate, reason }.spec()
+        Error::GateRefused {
+            gate,
+            reason,
+            subject: None,
+        }
+        .spec()
     };
     let (withheld, published) = (refused(None), refused(Some("capped")));
     assert!(!withheld.s8_oracle_safe && withheld.gate_reason.is_none());

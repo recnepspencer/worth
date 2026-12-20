@@ -28,7 +28,7 @@ worth_program! {
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
-const DEST: ScopeKey = ScopeKey::new(9);
+const DEST: ScopeKey = ScopeKey::__from_raw_storage(9);
 
 fn relocate(session: &Session<Daymark>, row: EntityRef<Task>) -> Result<(), Error> {
     session
@@ -92,7 +92,7 @@ fn moving_a_task_requires_both_write_grants_and_never_distinguishes_hidden_from_
     assert_eq!(pin.view(row).unwrap().title.as_str(), "inventory");
 }
 
-const SAME_CLUSTER: ScopeKey = ScopeKey::new(u64::MAX - 64);
+const SAME_CLUSTER: ScopeKey = ScopeKey::__from_raw_storage(u64::MAX - 64);
 
 fn review_world(dest: ScopeKey) -> (Home<Daymark>, Session<Daymark>, [EntityId; 3]) {
     use super::fixture::OWNER;

@@ -181,7 +181,7 @@ impl PageCodec for ScopeKey {
     }
 
     fn unwire(wire: u64, _: &mut Incoming<'_>) -> Result<Self, Error> {
-        Ok(Self::new(wire))
+        Ok(Self::__from_raw_storage(wire))
     }
 }
 

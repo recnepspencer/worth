@@ -40,6 +40,8 @@ pub(crate) struct Governed {
     pub(crate) landing: Option<(CommitId, Vec<CommitId>)>,
     /// The commit a pick or revert replays.
     pub(crate) replayed_from: Option<CommitId>,
+    /// Purpose scopes the refusal only. It never authorizes a write.
+    pub(crate) gate_purpose: Option<worth_authz::PurposeId>,
     pub(crate) counters: Option<Box<Transfer>>,
     pub(crate) action: Option<Box<ActionQuorum>>,
     /// The approvers counted for the action or merge.
@@ -61,6 +63,17 @@ impl Tx {
         self.authority.account_principal()
     }
 
+    pub fn set_gate_purpose(&mut self, purpose: Option<worth_authz::PurposeId>) {
+        self.governed.gate_purpose = purpose;
+    }
+
+    /// Home fences a refusal against the same root and principal used at seal.
+    pub fn gate_audience(&self) -> Option<Audience> {
+        self.principal()
+            .filter(|_| self.schema.has_gates())
+            .map(|actor| actor.with_purpose(self.governed.gate_purpose.or(actor.purpose())))
+    }
+
     /// The movement the target's gates decide, made by the commit's
     /// principal.
     fn landing(&self) -> GateLanding {
@@ -80,13 +93,14 @@ impl Tx {
 
     /// Decides every gate of the policy the branch's protection names over
     /// the sealed rows, reading that protection and every bypass right
-    /// through the tracked drafts. Refused at the first gate neither held
-    /// nor bypassable by the commit's principal; a protection naming a
+    /// through the tracked drafts. Names only the first disclosed gate the
+    /// mover cannot bypass. A protection naming a
     /// policy the program does not declare refuses outright.
     pub(super) fn check_policy(
         &mut self,
-        candidate: &crate::indexes::IndexSet,
+        snapshot: &crate::git::Snapshot,
         work: &worth_exec::Work,
+        disclose: Option<&crate::constraints::GateDisclosure<'_>>,
     ) -> Result<(), Error> {
         let (branch, sharing) = (self.branch, self.reference.sharing);
         let protection = self.with_facts(|facts| facts.protection(branch, sharing.protection()))?;
@@ -97,24 +111,39 @@ impl Tx {
         let landing = self.landing();
         let indexes = crate::constraints::RuleIndexes {
             schema: &schema,
-            candidate,
+            candidate: &snapshot.indexes,
             work,
             fence: Some((&self.indexes, self.probes.get_mut())),
         };
-        let refused = refused_gates(policy, &landing, &mut self.rows, Moved::of_draft, indexes)?;
+        let refused = refused_gates(
+            policy,
+            &landing,
+            &mut self.rows,
+            Moved::of_draft,
+            indexes,
+            (disclose, &snapshot.rows),
+        )?;
         let mut bypassed = Vec::with_capacity(refused.len());
+        let mut hidden = false;
         for (gate, bypass, refusal) in refused {
             match bypass {
                 Bypass::By(ability) if self.may_bypass(Ability::Custom(ability))? => {
                     bypassed.push(gate);
                 }
                 Bypass::By(_) | Bypass::Never => {
-                    return Err(Error::GateRefused {
-                        gate,
-                        reason: refusal.0,
-                    })
+                    if let Some(shown) = refusal {
+                        return Err(Error::GateRefused {
+                            gate,
+                            reason: shown.reason,
+                            subject: shown.subject,
+                        });
+                    }
+                    hidden = true;
                 }
             }
+        }
+        if hidden {
+            return Err(crate::constraints::unreadable(branch));
         }
         self.governed.bypassed.extend(bypassed);
         Ok(())

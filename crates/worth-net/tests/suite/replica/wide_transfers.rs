@@ -15,7 +15,7 @@ use worth_query_host::{
 };
 
 const HOME: HomeId = HomeId::from_bytes([1; 16]);
-const SCOPE: ScopeKey = ScopeKey::new(0);
+const SCOPE: ScopeKey = ScopeKey::DEFAULT;
 const MIB: usize = 1 << 20;
 /// Past two 16 MiB parts: three parts, and more than one 32 MiB packet.
 const WIDE: usize = 34 * MIB;

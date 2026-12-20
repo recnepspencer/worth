@@ -50,7 +50,7 @@ positive and two negative cases per rule.
 | | advisory | a whole-table `Reading` without `// worth-whole-table: <reason>` on its line or the line above |
 | `conflict-ladder` | error | Comparing a field conflict's `.row` or `.field` to a string or `ROW_NAME`, or calling `choose_field`. Use `conflict.is(Task::DUE_DATE)` for typed dispatch. |
 | `landing-door` | error | Calls to `ref_transaction`, `merge_branch`, `try_land`, `.merge(...)` or `RefTransaction::merge` outside the exact Rust files listed in the manifest's `landing_doors` array. The default is empty. |
-| `raw-scope` | error | `ScopeKey::new` outside the manifest's `scopes_module` |
+| `raw-scope` | error | `ScopeKey::__from_raw_storage` in application code |
 | `unbounded-compute` | error | `ExecutionBudget::new(None, ..)`, `::UNLIMITED`, `::default()`, `CancellationToken::never()` / `::default()`, a `compute_job` run never calling `.work()`, `.check_stop` or `.charge`, directly or through a function in the same file |
 | `shadow-authority` | error | outside `composition_root`, a struct keeping `Arc`/`Weak` of a `Home` beside a `PinnedSnapshot` or `Session`, or an `impl Deref` targeting one |
 | `unclassed-ref` | advisory | a `#[derive(WorthSchema)]` struct with an `EntityRef<..>` field and no `disclosed_with` |
@@ -72,12 +72,9 @@ when it is written at the file's top level.
 
 ```json
 {
-  "scopes_module": "src/scopes.rs",
   "composition_root": "src/app",
   "clippy_toml": "clippy.toml",
-  "ratchets": [
-    {"rule": "raw-scope", "path": "src/program.rs", "count": 2, "reason": "Migrated in Phase 6"}
-  ]
+  "ratchets": []
 }
 ```
 
@@ -108,17 +105,15 @@ is stale.
    workspace = true
    ```
 
-3. Clippy refuses `ScopeKey::new` everywhere, including the declared
-   scopes module. Mark that module's mints
-   `#[expect(clippy::disallowed_methods, reason = "the app's scopes module")]`.
-   The scan's `raw-scope` rule still confines them to that file.
+3. Use `ScopeKey::DEFAULT`, `ScopeKey::named` or `ScopeKey::derived`.
+   Clippy and the scan both refuse the platform storage constructor.
 4. Declare `"clippy_toml": "clippy.toml"` in the guard manifest. From then
    on `clippy-policy` refuses a dropped path, a nested config that shadows
    the workspace one, and a member that stops inheriting the lint.
 5. Keep the pin: re-copy the entries when this file changes.
    `clippy_control.py` proves against this checkout that every path
    resolves, follows a rename such as
-   `use worth_query_host::ScopeKey as Sk; Sk::new(1)`, and leaves lawful
+   `use worth_query_host::ScopeKey as Sk; Sk::__from_raw_storage(1)`, and leaves lawful
    calls alone.
 
 `ExecutionBudget::new`, `Work::new`, `CancellationToken::never` and

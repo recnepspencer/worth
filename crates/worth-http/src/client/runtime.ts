@@ -7,6 +7,7 @@ export interface Problem {
   retryable: boolean;
   fix_hint: string;
   gate_reason?: string;
+  gate_subject?: string;
 }
 
 export type RequestAdapter = (method: 'GET', path: string) =>
@@ -66,7 +67,8 @@ export function problem(v: unknown, status: number): v is Problem {
     typeof v.title === 'string' && typeof v.code === 'string' &&
     typeof v.kind === 'string' && typeof v.retryable === 'boolean' &&
     typeof v.fix_hint === 'string' &&
-    (v.gate_reason === undefined || typeof v.gate_reason === 'string');
+    (v.gate_reason === undefined || typeof v.gate_reason === 'string') &&
+    (v.gate_subject === undefined || typeof v.gate_subject === 'string');
 }
 
 export async function get<T>(request: RequestAdapter, path: string,

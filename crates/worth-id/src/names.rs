@@ -26,11 +26,46 @@ nominal_u64!(
     /// A branch within one home.
     BranchId
 );
-nominal_u64!(
-    /// The disclosure partition a row belongs to; indexes and unique
-    /// constraints are partitioned by it.
-    ScopeKey
-);
+/// The disclosure partition of a row, its indexes and unique constraints.
+/// Named and derived keys use separate 62-bit hashes. Collisions within
+/// either namespace are possible. The upper half is reserved for WORTH.
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub struct ScopeKey(u64);
+
+impl ScopeKey {
+    /// The initial partition of every draft.
+    pub const DEFAULT: Self = Self(0);
+    const DERIVED: u64 = 1 << 62;
+    const MASK: u64 = Self::DERIVED - 1;
+
+    /// A stable application partition. Panics on an empty name.
+    pub fn named(name: &str) -> Self {
+        assert!(!name.is_empty(), "scope name must be nonempty");
+        let hash = Derivation::application("worth.scope.named.v1")
+            .framed(name.as_bytes())
+            .word();
+        Self((hash & Self::MASK).max(1))
+    }
+
+    /// A partition for one domain key. Panics on an empty namespace.
+    pub fn derived(namespace: &str, domain_bytes: &[u8]) -> Self {
+        assert!(!namespace.is_empty(), "scope namespace must be nonempty");
+        let hash = Derivation::application("worth.scope.derived.v1")
+            .framed(namespace.as_bytes())
+            .framed(domain_bytes)
+            .word();
+        Self(Self::DERIVED | (hash & Self::MASK))
+    }
+
+    #[doc(hidden)]
+    pub const fn __from_raw_storage(raw: u64) -> Self {
+        Self(raw)
+    }
+
+    pub const fn get(self) -> u64 {
+        self.0
+    }
+}
 
 /// An interned `(schema, aspect)` pair.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]

@@ -1,11 +1,5 @@
-//! Replaying one change onto a branch: cherry-pick, revert, re-applying an
-//! undone merge and adopting a gesture. Each is a three-way merge of the
-//! change onto the branch head, committed as an ordinary transaction. A
-//! replay bound to a principal (`ReplayActor::Principal`) names the branch it
-//! reads the change from: the lifecycle table's source-read requirement is
-//! cleared for the actor first, the commit must be in that branch's history, and
-//! the replayed writes are admitted on the target as the actor's own.
-
+//! Cherry-pick, revert, merge replay and gesture adoption land through
+//! a three-way merge, with source read and target write admission.
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
@@ -19,11 +13,10 @@ use super::publish::Receipt;
 use super::source_read::{read_protected, read_source};
 use super::Home;
 use crate::Error;
-use worth_relational::decode_effect;
-use worth_relational::effect_key;
 use worth_relational::{
     admit, AdoptGestureOp, CherryPickOp, CommitOp, GatePass, ReapplyMergeOp, RevertCommitOp,
 };
+use worth_relational::{decode_effect, effect_key};
 use worth_relational::{Advance, Advancing, DbRoot, MergeSeal, Tx};
 use worth_relational::{CommitKind, CommitNode, Resolutions, SharedCounters};
 
@@ -253,15 +246,19 @@ impl Home {
         super::merge_touches::note_landing(&mut tx, note, &mut restamped)?;
         // Custody again on the root the commit lands on: an effect claimed
         // since the replay began is sent, and its commit no longer rewinds.
-        let protected = tx.schema().has_floors();
         let source = match by {
-            Some(by) if protected => Some((by.source, root.reference(by.source)?.head)),
+            Some(by) if tx.schema().has_floors() => {
+                Some((by.source, root.reference(by.source)?.head))
+            }
             _ => None,
         };
         self.commit_with(
             pass,
             tx,
-            Some(MergeSeal::Direct { restamped }),
+            Some(MergeSeal::Direct {
+                restamped,
+                from: by.map(|by| by.source),
+            }),
             super::publish::group::FenceCheck::Replay {
                 source,
                 node,
@@ -391,7 +388,10 @@ impl Home {
         self.commit_with(
             &pass,
             tx,
-            Some(MergeSeal::Direct { restamped }),
+            Some(MergeSeal::Direct {
+                restamped,
+                from: Some(gesture),
+            }),
             super::publish::group::FenceCheck::Ordinary,
         )
         .into_result()

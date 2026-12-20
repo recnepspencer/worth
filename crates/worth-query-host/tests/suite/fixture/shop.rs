@@ -91,9 +91,9 @@ worth_program! {
 }
 
 /// The planners' partition: work orders and purchase orders.
-pub const FLOOR: ScopeKey = ScopeKey::new(0);
+pub const FLOOR: ScopeKey = ScopeKey::DEFAULT;
 /// The curators' partition: the parts catalog.
-pub const CATALOG: ScopeKey = ScopeKey::new(1);
+pub const CATALOG: ScopeKey = ScopeKey::__from_raw_storage(1);
 pub const LINK: Ability = ShopAbility::Link.ability();
 pub const APPROVE_PO: Ability = ShopAbility::ApprovePo.ability();
 

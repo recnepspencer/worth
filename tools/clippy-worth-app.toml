@@ -8,7 +8,7 @@
 # `Work::new`, `CancellationToken::never`, `Reading::of`) are refused by
 # rustc itself and need no entry here.
 disallowed-methods = [
-  { path = "worth_id::ScopeKey::new", reason = "mint scopes only in the app's declared scopes module" },
+  { path = "worth_id::ScopeKey::__from_raw_storage", reason = "raw scope keys are reserved for platform storage" },
   { path = "std::thread::spawn", reason = "run parallel work under a ManagedComputeJob" },
   { path = "std::thread::Builder::spawn", reason = "run parallel work under a ManagedComputeJob" },
 ]

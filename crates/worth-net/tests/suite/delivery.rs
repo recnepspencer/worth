@@ -269,7 +269,7 @@ fn concurrent_transcript(server: &Keys, client: &Keys, hidden: bool) -> Test<Vec
     use bank_program::{Account, BackedBy, Customer, Update};
     use worth_query_host::{Ability, Grant, Rights, Run, ScopeKey};
     let w = World::new()?;
-    let scope = ScopeKey::new(11);
+    let scope = ScopeKey::__from_raw_storage(11);
     let g = w.home.governance();
     g.grant(&Grant::allow(
         g.grant_id(b"private"),

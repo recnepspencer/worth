@@ -27,7 +27,7 @@
 //! let (home, _) = Home::<Notes>::open(RamMedia::new(&RamDisk::new()), config)?;
 //! let ada = home.governance().register_principal(b"ada")?;
 //! let rights = Rights::of(&[Ability::Read, Ability::Write]);
-//! home.governance().grant(&Grant::allow(home.governance().grant_id(b"ada"), ada, rights, GrantTarget::Scope(ScopeKey::new(0))))?;
+//! home.governance().grant(&Grant::allow(home.governance().grant_id(b"ada"), ada, rights, GrantTarget::Scope(ScopeKey::DEFAULT)))?;
 //! home.governance().grant(&Grant::allow(home.governance().grant_id(b"ada@main"), ada, Rights::of(&[Ability::Enter, Ability::Commit]), GrantTarget::Branch(MAIN)))?;
 //! let session = home.session(ada)?;
 //! let (note, _) = session.act::<WriteNote, _>(Run::Fresh, ada, None, |d| d.insert(Note { title: BoundedString::new("hello")? }))?.executed()?;

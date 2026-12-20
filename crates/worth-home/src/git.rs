@@ -231,7 +231,7 @@ impl Home {
     pub fn undo(&self, branch: BranchId, by: Option<EntityId>) -> Result<Receipt, Error> {
         let pass = admit::<UndoOp>(&self.shared.admission)?;
         self.moved(&pass, &[branch], |root, limits| {
-            let (to, home) = self.undone(root, (branch, by), limits)?;
+            let (to, home) = self.undone(root, (branch, by.map(Into::into)), limits)?;
             Ok(RootDelta::transaction(
                 vec![RefOp::MoveRef {
                     branch,
@@ -247,7 +247,7 @@ impl Home {
     pub(super) fn undone(
         &self,
         root: &DbRoot,
-        (branch, by): (BranchId, Option<EntityId>),
+        (branch, by): (BranchId, Option<worth_relational::Reader>),
         limits: &mut Validity,
     ) -> Result<(CommitId, Vec<LoggedWrite>), Error> {
         let (undone, to) = undo_span(root, branch)?;
@@ -264,7 +264,11 @@ impl Home {
     /// Replays the next undone group of `branch`, re-enqueueing the effects
     /// its undo cancelled; governed by `by` and the branch's policy exactly
     /// as [`Home::undo`] is.
-    pub fn redo(&self, branch: BranchId, by: Option<EntityId>) -> Result<Receipt, Error> {
+    pub fn redo(
+        &self,
+        branch: BranchId,
+        by: Option<worth_relational::Reader>,
+    ) -> Result<Receipt, Error> {
         let pass = admit::<RedoOp>(&self.shared.admission)?;
         self.moved(&pass, &[branch], |root, limits| {
             let reference = root.reference(branch)?;

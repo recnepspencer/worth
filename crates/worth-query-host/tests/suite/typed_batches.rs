@@ -106,7 +106,7 @@ fn commit_info_reports_parent_timestamp_actor_and_summary() {
 #[test]
 fn partition_and_table_invariants_read_every_row_of_their_real_scope() {
     let (_home, editor) = editor_home();
-    let other = worth_query_host::ScopeKey::new(1);
+    let other = worth_query_host::ScopeKey::__from_raw_storage(1);
     let vault = |scope, label: &str| {
         let row = || Vault {
             label: text(label),
@@ -134,7 +134,7 @@ fn partition_and_table_invariants_read_every_row_of_their_real_scope() {
         "{crowded:?}"
     );
     vault(other, "c").unwrap();
-    let over = vault(worth_query_host::ScopeKey::new(2), "d");
+    let over = vault(worth_query_host::ScopeKey::__from_raw_storage(2), "d");
     assert!(
         matches!(
             &over,

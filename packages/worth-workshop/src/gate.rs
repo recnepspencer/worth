@@ -1,4 +1,4 @@
-//! `MAIN`'s price gate: a line lands on `MAIN` only in [`LINES`], and only
+//! `MAIN`'s price gate: a line lands on `MAIN` only in [`line_scope`], and only
 //! at the price its buyer approved, by commit, merge or fast-forward alike.
 //! A line keyed in any other scope is refused, so a writer of the orders'
 //! scope slips none in. The desk exposes a line's approval through two
@@ -6,7 +6,7 @@
 //! drafts the line, and [`accept_price`](crate::PurchaseDesk::accept_price)
 //! moves it afterwards through [`AcceptPrice`](crate::AcceptPrice),
 //! spending a fresh WebAuthn step-up. [`DraftOrder`](crate::DraftOrder)
-//! writes a line only for a holder of a [`LINES`] write grant, which no
+//! writes a line only for a holder of a [`line_scope`] write grant, which no
 //! ERP plugin that commits on `MAIN` holds. So no ERP plugin, intake,
 //! lander or bare [`RevisePrice`](crate::RevisePrice) lands a price the
 //! buyer did not stand behind.
@@ -15,9 +15,9 @@ use worth_query_decl::{
     WorthBranch, WorthBranchPolicy, WorthGate,
 };
 
-use crate::program::{PoLine, LINES};
+use crate::program::{line_scope, PoLine};
 
-/// A line lands in [`LINES`], and a line whose price a movement sets lands
+/// A line lands in [`line_scope`], and a line whose price a movement sets lands
 /// at its approved price.
 pub struct ApprovedPrices;
 
@@ -40,7 +40,7 @@ impl WorthGate for ApprovedPrices {
             return Ok(());
         }
         for line in lines.iter().filter(|line| line.exists()) {
-            if line.scope_key() != LINES {
+            if line.scope_key() != line_scope() {
                 let refused = Violation::new("a line lands only in the lines' scope");
                 return Err(refused.with_reason("wrong_scope"));
             }

@@ -34,7 +34,7 @@ pub const LOOPS: u32 = 10;
 pub const ENDS: u32 = 11;
 /// Face <-> face.
 pub const ADJACENT: u32 = 12;
-pub const SCOPE: ScopeKey = ScopeKey::new(1);
+pub const SCOPE: ScopeKey = ScopeKey::__from_raw_storage(1);
 pub const HOME: HomeId = HomeId::from_bytes([3; 16]);
 
 /// The model schema; `calls` counts every derived-output computation.

@@ -258,7 +258,7 @@ pub fn principal(home: &Home<Parts>, name: &str, abilities: &[Ability]) -> Entit
     for (label, target, held) in [
         (
             name.to_owned(),
-            GrantTarget::Scope(ScopeKey::new(0)),
+            GrantTarget::Scope(ScopeKey::DEFAULT),
             abilities,
         ),
         (

@@ -12,7 +12,7 @@ use worth_value::Value;
 use super::fixture::{home, labelled, text, LABEL, NODE, SCOPE};
 
 /// The partition the entity moves into.
-const ENTERED: ScopeKey = ScopeKey::new(2);
+const ENTERED: ScopeKey = ScopeKey::__from_raw_storage(2);
 
 /// Creates a node labelled `[name, rank]` in `scope` on `branch`.
 fn create(

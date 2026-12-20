@@ -30,7 +30,7 @@ fn perform(tx: &mut Tx, step: &[u64]) -> Result<(), Error> {
     let &[kind, slot, cluster, scope, value, first, second] = step else {
         unreachable!("steps are seven wide");
     };
-    let (entity, scope) = (node(slot), ScopeKey::new(scope));
+    let (entity, scope) = (node(slot), ScopeKey::__from_raw_storage(scope));
     if kind == 0 {
         return tx.delete(entity).map(drop);
     }
@@ -82,9 +82,19 @@ fn indexes_and_rankings_follow_each_commit_as_the_lean_model_records() {
     let answers = lean_vector(INDEX_VECTORS, "answerVector");
     let home = home();
     for scope in 1..=3 {
-        admit(&home, AUDITOR, ScopeKey::new(scope), &[Ability::Read]);
+        admit(
+            &home,
+            AUDITOR,
+            ScopeKey::__from_raw_storage(scope),
+            &[Ability::Read],
+        );
     }
-    admit(&home, TENANT, ScopeKey::new(1), &[Ability::Read]);
+    admit(
+        &home,
+        TENANT,
+        ScopeKey::__from_raw_storage(1),
+        &[Ability::Read],
+    );
     let reads = Rights::of(&[Ability::Read]);
     let id = |slot| EntityId::new(TableId::new(95), slot, 0);
     home.act(MAIN, |tx| {
@@ -92,7 +102,7 @@ fn indexes_and_rankings_follow_each_commit_as_the_lean_model_records() {
             let target = GrantTarget::Entity(node(slot));
             tx.grant(&Grant::allow(id(slot), TENANT, reads, target))?;
         }
-        let target = GrantTarget::Scope(ScopeKey::new(3));
+        let target = GrantTarget::Scope(ScopeKey::__from_raw_storage(3));
         tx.grant(&Grant::deny(id(0), TENANT, reads, target))
     })
     .unwrap();

@@ -18,7 +18,7 @@ mod passages;
 
 const LEAN: &str = include_str!("../../../../proofs/lean/HostSoundness/ReplayAuthority.lean");
 /// The partition the actor's standing is about.
-const SEALED: ScopeKey = ScopeKey::new(2);
+const SEALED: ScopeKey = ScopeKey::__from_raw_storage(2);
 const ACTOR: u64 = 1;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -214,7 +214,7 @@ fn moved(movement: Movement, stage: &Stage) -> Result<Receipt, Error> {
         Movement::Revert => home.revert_commit(MAIN, commit, by, None),
         Movement::Reapply => home.reapply_undone_merge(MAIN, commit, by, None),
         Movement::Undo => home.undo(MAIN, Some(actor)),
-        Movement::Redo => home.redo(MAIN, Some(actor)),
+        Movement::Redo => home.redo(MAIN, Some(actor.into())),
     }
 }
 

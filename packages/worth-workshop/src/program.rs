@@ -1,5 +1,5 @@
 //! The desk's program: purchase orders keyed by their number in
-//! [`ORDERS`], their lines keyed by order and line in [`LINES`], and the
+//! [`order_scope`], their lines keyed by order and line in [`line_scope`], and the
 //! actions that write them. Each ERP admission declares only the fields it
 //! may write, and each plugin's grants open only the scope it works in: the
 //! sync plugin writes orders and only reads lines, the pricing plugin
@@ -16,10 +16,14 @@ use worth_query_host::{PurposeId, ScopeKey};
 use crate::gate::{Main, PriceReview};
 
 /// The scope every order is keyed in.
-pub const ORDERS: ScopeKey = ScopeKey::new(41);
+pub fn order_scope() -> ScopeKey {
+    ScopeKey::named("workshop.orders")
+}
 /// The scope every order's lines are keyed in, apart from the orders, so
 /// a grant to write an order's sync state writes no price.
-pub const LINES: ScopeKey = ScopeKey::new(42);
+pub fn line_scope() -> ScopeKey {
+    ScopeKey::named("workshop.lines")
+}
 /// The purpose the ERP sync plugin's reads are bound to.
 pub const ERP_SYNC: PurposeId = PurposeId::new(51);
 /// The purpose the ERP pricing plugin's reads are bound to.
@@ -82,7 +86,7 @@ pub struct PurchaseOrders;
 pub struct PoLines;
 
 /// The buyer drafts an order with its lines, each approved at the price
-/// it is drafted at. Only a writer of [`LINES`] inserts a line.
+/// it is drafted at. Only a writer of [`line_scope`] inserts a line.
 #[derive(WorthAction)]
 #[worth(action = "workshop.draft_order", writes(PurchaseOrder, PoLine))]
 pub struct DraftOrder {}
@@ -157,12 +161,12 @@ worth_program! {
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
-/// The key order `number` is stored under in [`ORDERS`].
+/// The key order `number` is stored under in [`order_scope`].
 pub fn order_key(number: u64) -> [u8; 8] {
     number.to_be_bytes()
 }
 
-/// The key line `line` of order `number` is stored under in [`LINES`].
+/// The key line `line` of order `number` is stored under in [`line_scope`].
 pub fn line_key(number: u64, line: u64) -> [u8; 16] {
     let mut key = [0; 16];
     let (head, tail) = key.split_at_mut(8);
@@ -173,10 +177,10 @@ pub fn line_key(number: u64, line: u64) -> [u8; 16] {
 
 /// Order `number`, wherever it stands.
 pub fn order_ref(number: u64) -> EntityRef<PurchaseOrder> {
-    EntityRef::keyed(ORDERS, &order_key(number))
+    EntityRef::keyed(order_scope(), &order_key(number))
 }
 
 /// Line `line` of order `number`.
 pub fn line_ref(number: u64, line: u64) -> EntityRef<PoLine> {
-    EntityRef::keyed(LINES, &line_key(number, line))
+    EntityRef::keyed(line_scope(), &line_key(number, line))
 }

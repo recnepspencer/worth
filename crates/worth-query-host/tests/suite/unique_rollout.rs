@@ -38,7 +38,7 @@ fn config(clock: &Arc<ManualClock>) -> HomeConfig {
 }
 
 fn file(tx: &mut Tx, number: i64) -> Result<EntityId, Error> {
-    let ticket = tx.create(TICKET, 0, ScopeKey::new(0))?;
+    let ticket = tx.create(TICKET, 0, ScopeKey::DEFAULT)?;
     tx.put(ticket, NUMBER, vec![Value::Int(number)])?;
     Ok(ticket)
 }

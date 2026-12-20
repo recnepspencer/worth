@@ -183,7 +183,9 @@ fn stock() -> (Twins, Arc<Kernels>, EntityId, EntityId) {
     let kernels = Arc::new(Kernels::default());
     let mut twins = Twins::new(pipeline(kernels.clone(), false));
     let (team, base) = twins.commit(|tx| {
-        let team = tx.create_owner(TEAM, ScopeKey::new(1)).unwrap();
+        let team = tx
+            .create_owner(TEAM, ScopeKey::__from_raw_storage(1))
+            .unwrap();
         (team, insert(tx, team, 1, 1))
     });
     (twins, kernels, team, base)
@@ -206,7 +208,9 @@ fn a_cold_rebuild_releases_all_plans_after_stock_settles() {
     let mut twins = Twins::new(pipeline(kernels.clone(), true));
     twins.observed(
         |tx| {
-            let team = tx.create_owner(TEAM, ScopeKey::new(1)).unwrap();
+            let team = tx
+                .create_owner(TEAM, ScopeKey::__from_raw_storage(1))
+                .unwrap();
             for r in (2..=5).rev() {
                 insert(tx, team, r, r as i64 * 10);
             }
@@ -311,7 +315,9 @@ fn another_settlement_in_the_same_transaction_preserves_prior_child_identities()
             .unwrap(),
     );
     let mut tx = db.begin(&db.genesis, 1);
-    let team = tx.create_owner(TEAM, ScopeKey::new(1)).unwrap();
+    let team = tx
+        .create_owner(TEAM, ScopeKey::__from_raw_storage(1))
+        .unwrap();
     let first = insert(&mut tx, team, 1, 1);
     insert(&mut tx, team, 2, 1);
     let area = Aabb::new([0; 3], [3; 3]).unwrap();

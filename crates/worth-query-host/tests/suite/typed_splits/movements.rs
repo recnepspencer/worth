@@ -10,7 +10,7 @@ use super::{
     OWNER,
 };
 
-const SECRET: ScopeKey = ScopeKey::new(3);
+const SECRET: ScopeKey = ScopeKey::__from_raw_storage(3);
 
 fn private_row(home: &Home<Lots>, owner: &Session<Lots>) -> Row {
     grant(

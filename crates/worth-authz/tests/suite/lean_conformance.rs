@@ -159,7 +159,10 @@ fn production_view() -> Vec<DisclosedRow> {
             let values: Vec<Value> = values.iter().map(|&v| Value::Int(v)).collect();
             disclosure
                 .project(
-                    RowRef::new(row(1, *id).entity(), ScopeKey::new(u64::MAX - id)),
+                    RowRef::new(
+                        row(1, *id).entity(),
+                        ScopeKey::__from_raw_storage(u64::MAX - id),
+                    ),
                     &shape,
                     &values,
                 )

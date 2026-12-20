@@ -84,8 +84,8 @@ const STAGED: SchemaAspectId = SchemaAspectId::new(69);
 /// Set by a schedule's action when it fires.
 const FIRED: SchemaAspectId = SchemaAspectId::new(70);
 
-const PUBLIC: ScopeKey = ScopeKey::new(1);
-const PRIVATE: ScopeKey = ScopeKey::new(2);
+const PUBLIC: ScopeKey = ScopeKey::__from_raw_storage(1);
+const PRIVATE: ScopeKey = ScopeKey::__from_raw_storage(2);
 /// Reads, reads sensitive fields and writes both scopes.
 const ADMIN: EntityId = EntityId::new(TableId::new(90), 1, 0);
 /// Sees only what its grants on the public scope and on branches admit.

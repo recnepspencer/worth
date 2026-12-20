@@ -306,7 +306,7 @@ fn hidden_and_missing_parents_and_holders_refuse_alike() {
     let home = open(&RamDisk::new());
     let (s, parent, [_root, a, b]) = setup(&home);
     let other = home.session(principal(&home, "reader", VIEWER)).unwrap();
-    let secret = ScopeKey::new(3);
+    let secret = ScopeKey::__from_raw_storage(3);
     grant(
         &home,
         ("secret", s.principal()),

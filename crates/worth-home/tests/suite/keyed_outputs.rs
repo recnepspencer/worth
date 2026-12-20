@@ -86,7 +86,7 @@ fn only_the_writer_can_create_mutate_move_or_delete_a_line() {
     );
     let reader = principal(1);
     admit(&home, reader, SCOPE, &[Ability::Read]);
-    let elsewhere = ScopeKey::new(19);
+    let elsewhere = ScopeKey::__from_raw_storage(19);
     let order = home.act(MAIN, |tx| tx.create(ORDER, 21, SCOPE)).unwrap().0;
     let view = home.view(MAIN, reader, None).unwrap();
     let ids = view.entities(LINE, None).unwrap();

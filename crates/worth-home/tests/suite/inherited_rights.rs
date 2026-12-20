@@ -14,7 +14,7 @@ use super::fixture::{admit, home, lifecycle, on, principal, text, LABEL, NODE, O
 
 const WRITER: u64 = 50;
 /// A partition the writer holds no grant on.
-const FOREIGN: ScopeKey = ScopeKey::new(2);
+const FOREIGN: ScopeKey = ScopeKey::__from_raw_storage(2);
 
 fn grant(home: &Home, slot: u64, grant: impl FnOnce(EntityId) -> Grant) {
     home.act(MAIN, |tx| {
@@ -128,8 +128,10 @@ fn shared_main(home: &Home) -> BranchId {
 /// `target_moved`) as a merge commit.
 fn merge(home: &Home, fork: BranchId, target_moved: bool) -> Result<(), Error> {
     if target_moved {
-        home.act(MAIN, |tx| tx.create(NODE, 0, ScopeKey::new(3)))
-            .unwrap();
+        home.act(MAIN, |tx| {
+            tx.create(NODE, 0, ScopeKey::__from_raw_storage(3))
+        })
+        .unwrap();
     }
     let options = MergeOptions {
         actor: Some(principal(WRITER)),

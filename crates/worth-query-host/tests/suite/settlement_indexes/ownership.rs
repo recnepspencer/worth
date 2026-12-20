@@ -146,7 +146,7 @@ fn merging_and_reverting_a_populated_track_delete_retract_emitted_children() {
 fn hidden_populated_track_deletion_does_not_leak_in_review_merge() {
     use super::super::fixture::{grant, OWNER, VIEWER};
     use worth_query_host::{GrantTarget, ScopeKey};
-    let hidden = ScopeKey::new(7);
+    let hidden = ScopeKey::__from_raw_storage(7);
     let review_landed = |with_emitted_span: bool| {
         let home = open(&RamDisk::new(), 2, Calls::default());
         let editor = principal(&home, "editor", OWNER);

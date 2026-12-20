@@ -84,11 +84,15 @@ worth_program! {
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
-const SEEN: [ScopeKey; 3] = [SCOPE, ScopeKey::new(1), ScopeKey::new(u64::MAX - 64)];
+const SEEN: [ScopeKey; 3] = [
+    SCOPE,
+    ScopeKey::__from_raw_storage(1),
+    ScopeKey::__from_raw_storage(u64::MAX - 64),
+];
 const HIDDEN: [ScopeKey; 3] = [
-    ScopeKey::new(7),
-    ScopeKey::new(3),
-    ScopeKey::new(u64::MAX - 70),
+    ScopeKey::__from_raw_storage(7),
+    ScopeKey::__from_raw_storage(3),
+    ScopeKey::__from_raw_storage(u64::MAX - 70),
 ];
 
 struct World {

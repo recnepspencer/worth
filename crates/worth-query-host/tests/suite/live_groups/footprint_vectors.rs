@@ -260,7 +260,10 @@ fn production_group_frames_exactly_as_the_fold_model_proves() {
 fn scope_moves_wake_only_disclosed_footprints_and_deliver_enter_and_leave() {
     use super::super::fixture::{entrant, grant, principal, EDITOR, VIEWER};
     use worth_query_host::{GrantTarget, ScopeKey};
-    for dest in [ScopeKey::new(u64::MAX - 64), super::BRANCH_OFFICE] {
+    for dest in [
+        ScopeKey::__from_raw_storage(u64::MAX - 64),
+        super::BRANCH_OFFICE,
+    ] {
         let World { home, editor, .. } = world();
         let target = GrantTarget::Scope(dest);
         grant(&home, ("move", editor.principal()), EDITOR, target);

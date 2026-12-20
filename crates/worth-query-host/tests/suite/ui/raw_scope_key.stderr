@@ -1,0 +1,25 @@
+error[E0599]: no associated function or constant named `new` found for struct `ScopeKey` in the current scope
+ --> tests/suite/ui/raw_scope_key.rs:4:23
+  |
+4 |     let _ = ScopeKey::new(0);
+  |                       ^^^ associated function or constant not found in `ScopeKey`
+  |
+note: if you're trying to build a new `ScopeKey` consider using one of the following associated functions:
+      ScopeKey::named
+      ScopeKey::derived
+      ScopeKey::__from_raw_storage
+ --> $WORKSPACE/crates/worth-id/src/names.rs
+  |
+  |     pub fn named(name: &str) -> Self {
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+  |     pub fn derived(namespace: &str, domain_bytes: &[u8]) -> Self {
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+  |     pub const fn __from_raw_storage(raw: u64) -> Self {
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+help: there is a method `ne` with a similar name
+  |
+4 -     let _ = ScopeKey::new(0);
+4 +     let _ = ScopeKey::ne(0);
+  |

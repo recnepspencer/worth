@@ -20,7 +20,7 @@ const LEAN: &str =
     include_str!("../../../../proofs/lean/HostSoundness/RefusalNonInterference.lean");
 
 /// The partition no test grants the actor anything in.
-const SEALED: ScopeKey = ScopeKey::new(2);
+const SEALED: ScopeKey = ScopeKey::__from_raw_storage(2);
 
 fn actor(home: &Home) -> EntityId {
     let actor = principal(1);

@@ -8,6 +8,8 @@
 pub struct ErrorSpec {
     /// A declared public gate rule tag, including on a staged refusal.
     pub gate_reason: Option<&'static str>,
+    /// The disclosed witness of a declared gate reason.
+    pub gate_subject: Option<crate::EntityId>,
     /// A stable SCREAMING_SNAKE identifier, unique within its error type.
     pub code: &'static str,
     /// What kind of refusal it is, for a caller to act on without reading
@@ -38,6 +40,7 @@ impl ErrorSpec {
     ) -> Self {
         Self {
             gate_reason: None,
+            gate_subject: None,
             code,
             kind,
             retryable,

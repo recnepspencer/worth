@@ -88,10 +88,10 @@ worth_program! {
 }
 
 /// The partition every org row is written in.
-pub const STAFF: ScopeKey = ScopeKey::new(0);
+pub const STAFF: ScopeKey = ScopeKey::DEFAULT;
 /// Two teams' partitions, for grants delegated from one to the other.
-pub const TEAM_A: ScopeKey = ScopeKey::new(1);
-pub const TEAM_B: ScopeKey = ScopeKey::new(2);
+pub const TEAM_A: ScopeKey = ScopeKey::__from_raw_storage(1);
+pub const TEAM_B: ScopeKey = ScopeKey::__from_raw_storage(2);
 
 pub fn org_home() -> Home<Org> {
     let config = HomeConfig::new(HOME, clock(), CursorKey::new([3; 32]));

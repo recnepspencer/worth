@@ -37,11 +37,14 @@ const AUDITOR: EntityId = EntityId::new(TableId::new(90), 1, 0);
 const TENANT: EntityId = EntityId::new(TableId::new(90), 2, 0);
 
 /// The tenant may read either whole, or lose it.
-const OPEN: [ScopeKey; 2] = [ScopeKey::new(1), ScopeKey::new(2)];
+const OPEN: [ScopeKey; 2] = [
+    ScopeKey::__from_raw_storage(1),
+    ScopeKey::__from_raw_storage(2),
+];
 /// Never allowed whole: the tenant sees only the rows granted to it.
-const PARTIAL: ScopeKey = ScopeKey::new(3);
+const PARTIAL: ScopeKey = ScopeKey::__from_raw_storage(3);
 /// Denied to the tenant at first, and never allowed whole.
-const SECRET: ScopeKey = ScopeKey::new(4);
+const SECRET: ScopeKey = ScopeKey::__from_raw_storage(4);
 const SCOPES: [ScopeKey; 4] = [OPEN[0], OPEN[1], PARTIAL, SECRET];
 
 const CARD: TableId = TableId::new(60);

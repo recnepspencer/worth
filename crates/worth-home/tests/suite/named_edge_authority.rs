@@ -27,7 +27,7 @@ fn named_link() -> (Home, EntityId, EntityId, RelationName) {
         .build()
         .unwrap();
     let home = open(&RamDisk::new(), schema, &clock());
-    let catalog = ScopeKey::new(2);
+    let catalog = ScopeKey::__from_raw_storage(2);
     let (writer, curator) = (principal(1), principal(2));
     let edit = &[Ability::Read, Ability::Write];
     admit(&home, writer, SCOPE, edit);
@@ -54,7 +54,7 @@ fn named_link() -> (Home, EntityId, EntityId, RelationName) {
 fn moving_a_link_target_with_or_without_a_name_needs_no_access_to_the_source() {
     for named in [false, true] {
         let (home, from, to, name) = named_link();
-        let dest = ScopeKey::new(3);
+        let dest = ScopeKey::__from_raw_storage(3);
         let curator = principal(2);
         admit(&home, curator, dest, &[Ability::Read, Ability::Write]);
         admit(&home, principal(1), dest, &[Ability::Read]);
@@ -76,7 +76,7 @@ fn moving_a_link_target_with_or_without_a_name_needs_no_access_to_the_source() {
             named.then_some(name)
         );
         home.undo(MAIN, Some(curator)).unwrap();
-        home.redo(MAIN, Some(curator)).unwrap();
+        home.redo(MAIN, Some(curator.into())).unwrap();
     }
 }
 
@@ -84,7 +84,7 @@ fn moving_a_link_target_with_or_without_a_name_needs_no_access_to_the_source() {
 fn replaying_a_named_link_target_move_needs_no_write_on_the_source() {
     let (home, from, to, name) = named_link();
     let curator = principal(2);
-    let dest = ScopeKey::new(3);
+    let dest = ScopeKey::__from_raw_storage(3);
     admit(&home, curator, dest, &[Ability::Read, Ability::Write]);
     admit(&home, curator, SCOPE, &[Ability::Read]);
     let by = ReplayActor::Principal(ReplayAs {
@@ -110,14 +110,14 @@ fn replaying_a_named_link_target_move_needs_no_write_on_the_source() {
     check(dest);
     home.revert_commit(MAIN, picked.commit().unwrap(), by, None)
         .unwrap();
-    check(ScopeKey::new(2));
+    check(ScopeKey::__from_raw_storage(2));
 }
 
 #[test]
 fn a_repeated_preserve_before_a_move_still_requires_holder_disclosure() {
     let (home, from, to, name) = named_link();
     let writer = principal(1);
-    let dest = ScopeKey::new(3);
+    let dest = ScopeKey::__from_raw_storage(3);
     admit(&home, writer, dest, &[Ability::Write]);
     let mut batch = NamingBatch::<OfRelation>::new();
     batch.preserve(NameInput::Existing(name), RelationEdge::new(LINK, from, to));
@@ -137,8 +137,8 @@ fn a_repeated_preserve_before_a_move_still_requires_holder_disclosure() {
 fn grouped_moves_of_a_named_target_require_write_at_the_intermediate_scope() {
     let (home, _, to, _) = named_link();
     let curator = principal(2);
-    let middle = ScopeKey::new(3);
-    let dest = ScopeKey::new(4);
+    let middle = ScopeKey::__from_raw_storage(3);
+    let dest = ScopeKey::__from_raw_storage(4);
     admit(&home, curator, dest, &[Ability::Write]);
     for scope in [middle, dest] {
         home.act(MAIN, |tx| {
@@ -153,7 +153,7 @@ fn grouped_moves_of_a_named_target_require_write_at_the_intermediate_scope() {
     ));
     admit(&home, curator, middle, &[Ability::Write]);
     home.undo(MAIN, Some(curator)).unwrap();
-    home.redo(MAIN, Some(curator)).unwrap();
+    home.redo(MAIN, Some(curator.into())).unwrap();
 }
 
 #[test]
@@ -225,7 +225,7 @@ fn transferring_a_name_requires_the_prior_source_even_after_detach() {
     // Can see both ends of the old link, delete its target and write the
     // replacement, but cannot write the old source.
     admit(&home, curator, SCOPE, &[Ability::Read]);
-    let catalog = ScopeKey::new(2);
+    let catalog = ScopeKey::__from_raw_storage(2);
     let (replacement, _) = home
         .act(MAIN, |tx| {
             let new_from = tx.create(NODE, 0, catalog)?;
@@ -292,7 +292,7 @@ fn adoption_requires_prior_source_write_to_transfer_a_name_during_detach() {
     let (home, _, to, name) = named_link();
     let curator = principal(2);
     admit(&home, curator, SCOPE, &[Ability::Read]);
-    let catalog = ScopeKey::new(2);
+    let catalog = ScopeKey::__from_raw_storage(2);
     let gesture = home.begin_gesture(MAIN, None).unwrap();
     home.act(gesture, |tx| {
         let from = tx.create(NODE, 0, catalog)?;

@@ -29,8 +29,10 @@ impl Home {
         source: BranchId,
         options: &MergeOptions,
         note: Option<crate::CommitNote<'_>>,
-        mut edits: Option<crate::publish::group::Edits>,
+        edits: Option<crate::publish::group::Edits>,
     ) -> Result<Receipt, Error> {
+        let purpose = edits.as_ref().and_then(|e| e.reader.purpose());
+        let mut edits = edits.filter(|e| !e.edits.is_empty());
         let pass = admit::<MergeBranchOp>(&self.shared.admission)?;
         let root = self.root()?;
         let rules = self.shared.schema.invariant_digest();
@@ -134,7 +136,7 @@ impl Home {
                         return Err(Error::MergePlanChanged);
                     }
                     let forward = advance == MergeAdvance::FastForward;
-                    let judged = (options, forward.then_some(&landing), &proposal);
+                    let judged = (options, forward.then_some((&landing, purpose)), &proposal);
                     let spend = self.admit_on_head(
                         now,
                         (target, source),
@@ -179,6 +181,7 @@ impl Home {
         if fence_source && tx.opening_root().reference(source)?.head != from {
             return Err(Error::MergePlanChanged);
         }
+        tx.set_gate_purpose(purpose);
         tx.set_advance(merge_advancing(from));
         let planning = match cached {
             Some((seen, plan)) if seen == blind && Arc::ptr_eq(&root, tx.opening_root()) => {

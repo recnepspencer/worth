@@ -30,7 +30,7 @@ fn tellers(subs: &[&str]) -> Test<(Enterprise, String)> {
     let rights = Rights::of(&[Ability::Enter, Ability::Read]);
     for (label, target) in [
         ("tellers.branch", GrantTarget::Branch(MAIN)),
-        ("tellers.scope", GrantTarget::Scope(ScopeKey::new(0))),
+        ("tellers.scope", GrantTarget::Scope(ScopeKey::DEFAULT)),
     ] {
         g.grant(&Grant::allow(
             g.grant_id(label.as_bytes()),

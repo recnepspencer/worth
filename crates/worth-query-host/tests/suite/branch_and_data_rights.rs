@@ -19,7 +19,7 @@ use super::fixture::{PartsByName, Seen, SCOPE, VIEWER};
 
 /// The confidential partition: the editor of `editor_home` edits it, no
 /// other principal is granted it.
-const CONFIDENTIAL: ScopeKey = ScopeKey::new(1);
+const CONFIDENTIAL: ScopeKey = ScopeKey::__from_raw_storage(1);
 
 #[test]
 fn every_right_on_main_reads_and_writes_no_ungranted_row() {

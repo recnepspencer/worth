@@ -202,7 +202,9 @@ fn insert(sim: &mut Sim, rows: &Rows, table: TableId) -> Act {
     };
     let entity = sim.entity(table);
     let scope = match owner {
-        Some(owner) => ScopeKey::new(int_of(rows.get(&(owner, DIR)), 0).unwrap_or(0) as u64),
+        Some(owner) => {
+            ScopeKey::__from_raw_storage(int_of(rows.get(&(owner, DIR)), 0).unwrap_or(0) as u64)
+        }
         None if sim.rng.chance(1, 3) => PRIVATE,
         None => PUBLIC,
     };

@@ -11,7 +11,7 @@ use worth_query_host::{PinnedSnapshot, WalkDirection, WalkLimit};
 use super::program::{edit, graph_home, nodes, Bridge, Graph, Link, Node};
 use worth_query_host::{ScopeKey, WalkRelation};
 
-const SHARED: ScopeKey = ScopeKey::new(0);
+const SHARED: ScopeKey = ScopeKey::DEFAULT;
 
 /// `ids` at `distance`, in `EntityId` order: one level of a walk.
 fn level(distance: usize, ids: &[EntityId]) -> Vec<(usize, EntityId)> {

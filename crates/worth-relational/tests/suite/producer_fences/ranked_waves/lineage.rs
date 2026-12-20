@@ -103,8 +103,12 @@ fn labels() -> Schema {
 fn split_kept_parent_and_retirement_preserve_links_and_disclosure() {
     let mut twins = Twins::new(labels());
     let ids = twins.commit(|tx| {
-        let owner = tx.create_owner(TEAM, ScopeKey::new(1)).unwrap();
-        let other = tx.create_owner(TEAM, ScopeKey::new(1)).unwrap();
+        let owner = tx
+            .create_owner(TEAM, ScopeKey::__from_raw_storage(1))
+            .unwrap();
+        let other = tx
+            .create_owner(TEAM, ScopeKey::__from_raw_storage(1))
+            .unwrap();
         let ids = [
             insert(tx, owner, 1, 1),
             insert(tx, owner, 2, 0),

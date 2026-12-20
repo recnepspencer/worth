@@ -6,6 +6,7 @@
 
 mod suite {
     mod application_domain;
+    mod scope_keys;
 }
 
 use proptest::prelude::*;
@@ -328,12 +329,12 @@ fn a_keyed_row_handle_is_its_table_scope_and_framed_key_digest() {
         b"ab",
     ]);
     let word = u64::from_le_bytes(digest[..8].try_into().unwrap());
-    let keyed = EntityId::keyed(table, ScopeKey::new(4), b"ab");
+    let keyed = EntityId::keyed(table, ScopeKey::__from_raw_storage(4), b"ab");
     assert_eq!(keyed, EntityId::new(table, word >> 1, 0));
     let others = [
-        EntityId::keyed(TableId::new(10), ScopeKey::new(4), b"ab"),
-        EntityId::keyed(table, ScopeKey::new(5), b"ab"),
-        EntityId::keyed(table, ScopeKey::new(4), b"abc"),
+        EntityId::keyed(TableId::new(10), ScopeKey::__from_raw_storage(4), b"ab"),
+        EntityId::keyed(table, ScopeKey::__from_raw_storage(5), b"ab"),
+        EntityId::keyed(table, ScopeKey::__from_raw_storage(4), b"abc"),
         EntityId::new(table, Domain::Slot.slot(b"ab"), 0),
     ];
     for other in others {

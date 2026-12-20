@@ -120,7 +120,7 @@ fn undo_and_redo_judge_the_written_parent() {
     let head = home.branch(MAIN).unwrap().head();
     home.undo(MAIN, Some(actor)).unwrap();
     assert_ne!(home.branch(MAIN).unwrap().head(), head);
-    home.redo(MAIN, Some(actor)).unwrap();
+    home.redo(MAIN, Some(actor.into())).unwrap();
     assert_eq!(home.branch(MAIN).unwrap().head(), head);
 }
 
@@ -151,12 +151,14 @@ fn a_merge_can_carry_the_parent_without_a_grant_to_read_its_outputs() {
 #[test]
 fn merging_an_order_move_can_refresh_a_named_edge_to_an_unreadable_receipt() {
     let (home, order, actor) = orders();
-    let destination = ScopeKey::new(3);
+    let destination = ScopeKey::__from_raw_storage(3);
     for scope in [SCOPE, destination] {
         admit(&home, actor, scope, &[Ability::Read, Ability::Write]);
     }
     let receipt = home
-        .act(MAIN, |tx| tx.create(RECEIPT, 4, ScopeKey::new(2)))
+        .act(MAIN, |tx| {
+            tx.create(RECEIPT, 4, ScopeKey::__from_raw_storage(2))
+        })
         .unwrap()
         .0;
     let source = fork(&home, actor);

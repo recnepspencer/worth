@@ -11,7 +11,7 @@ use worth_value::Value;
 pub(super) const ITEM: TableId = TableId::new(1);
 const COUNT: SchemaAspectId = SchemaAspectId::new(1);
 const LINK: u32 = 1;
-pub(super) const SCOPE: ScopeKey = ScopeKey::new(1);
+pub(super) const SCOPE: ScopeKey = ScopeKey::__from_raw_storage(1);
 pub(super) const ABILITIES: [Ability; 4] = [
     Ability::Enter,
     Ability::Read,

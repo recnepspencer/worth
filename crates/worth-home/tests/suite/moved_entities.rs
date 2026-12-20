@@ -14,7 +14,7 @@ use worth_value::{DeleteRule, GraphLaw, Value};
 
 use super::fixture::{clock, open, text, LABEL, LINK, NODE, SCOPE};
 
-pub(crate) const ELSEWHERE: ScopeKey = ScopeKey::new(2);
+pub(crate) const ELSEWHERE: ScopeKey = ScopeKey::__from_raw_storage(2);
 
 /// Labelled nodes whose links may cross partitions and go with either end.
 fn linking() -> Home {

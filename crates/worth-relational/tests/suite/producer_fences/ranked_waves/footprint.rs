@@ -36,7 +36,9 @@ fn an_authored_index_waits_for_the_ranked_scalar_without_bypassing_the_frontier(
         .unwrap();
     let mut twins = Twins::new(schema);
     let (a, b) = twins.commit(|tx| {
-        let team = tx.create_owner(TEAM, ScopeKey::new(1)).unwrap();
+        let team = tx
+            .create_owner(TEAM, ScopeKey::__from_raw_storage(1))
+            .unwrap();
         (insert(tx, team, 1, 5), insert(tx, team, 2, 7))
     });
     for report in twins.reports {
@@ -105,7 +107,9 @@ fn an_emitted_spatial_projection_can_wait_for_the_childs_derived_position() {
     .unwrap();
     let mut twins = Twins::new(schema);
     twins.commit(|tx| {
-        let team = tx.create_owner(TEAM, ScopeKey::new(1)).unwrap();
+        let team = tx
+            .create_owner(TEAM, ScopeKey::__from_raw_storage(1))
+            .unwrap();
         insert(tx, team, 1, 2)
     });
     for report in twins.reports {

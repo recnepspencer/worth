@@ -18,7 +18,7 @@ use super::fixture::{
 };
 
 /// A partition the actor holds no row grant on.
-const FOREIGN: ScopeKey = ScopeKey::new(2);
+const FOREIGN: ScopeKey = ScopeKey::__from_raw_storage(2);
 
 fn label_of(home: &Home, node: EntityId) -> Option<Vec<Value>> {
     home.begin(MAIN, None).unwrap().get(node, LABEL).unwrap()

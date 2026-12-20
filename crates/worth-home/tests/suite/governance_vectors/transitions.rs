@@ -51,6 +51,13 @@ fn transitioned(rights: &[Ability], closed: bool, name: &str, price: i64) -> u64
     let refused = outcome.is_err();
     let code = match outcome.map(|(_, receipt)| receipt) {
         Err(Error::Authz(AuthzError::MissingRight { ability, .. })) if ability == MIGRATE => 4,
+        // The model's gate refusal is opaque here. MIGRATE grants no row read.
+        Err(Error::Authz(AuthzError::RowsOutOfReach {
+            ability: Ability::Read,
+            branch: MAIN,
+            unreachable: 1,
+        })) if name == "bad" => 3,
+        Err(Error::GateRefused { .. }) => panic!("a transition disclosed an unread label"),
         outcome => code(&home, &cell, outcome),
     };
     if refused {

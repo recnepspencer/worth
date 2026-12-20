@@ -31,7 +31,7 @@ const BADGE: SchemaAspectId = SchemaAspectId::new(71);
 const INITIATED: u32 = 70;
 /// Staff -> the staff member acting as their proxy.
 const PROXY: u32 = 71;
-const SCOPE: ScopeKey = ScopeKey::new(1);
+const SCOPE: ScopeKey = ScopeKey::__from_raw_storage(1);
 
 pub const MATRIX: Matrix =
     Matrix::new("complementary_branch_edges_deny_on_the_merged_graph", 16, 1);

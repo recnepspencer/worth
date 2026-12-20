@@ -23,10 +23,14 @@ fn overlap_proof(separate: bool) {
     };
     let ids = twins.observed(
         |tx| {
-            let mut owner = tx.create_owner(TEAM, ScopeKey::new(1)).unwrap();
+            let mut owner = tx
+                .create_owner(TEAM, ScopeKey::__from_raw_storage(1))
+                .unwrap();
             [1, 2, 3, 4].map(|rank| {
                 if separate && rank > 1 {
-                    owner = tx.create_owner(TEAM, ScopeKey::new(rank)).unwrap();
+                    owner = tx
+                        .create_owner(TEAM, ScopeKey::__from_raw_storage(rank))
+                        .unwrap();
                 }
                 insert(tx, owner, rank, if separate { 0 } else { rank as i64 * 10 })
             })
@@ -65,7 +69,9 @@ fn a_moved_writer_delays_its_woken_reader_but_not_a_later_disjoint_rank() {
     let overlap = Arc::new(Overlap::default());
     let mut twins = Twins::new(items(Probe::Spatial, overlap.clone()).build().unwrap());
     let [writer, reader, distant] = twins.commit(|tx| {
-        let owner = tx.create_owner(TEAM, ScopeKey::new(1)).unwrap();
+        let owner = tx
+            .create_owner(TEAM, ScopeKey::__from_raw_storage(1))
+            .unwrap();
         [(4, 0), (2, 0), (3, 20)].map(|(rank, x)| insert(tx, owner, rank, x))
     });
     assert_eq!(twins.answer(reader), Value::UInt(0));

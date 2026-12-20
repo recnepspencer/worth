@@ -12,7 +12,7 @@ use super::{
 use worth_value::Value;
 
 const TRACE: &str = include_str!("../../../../../proofs/quint/relational/scope_move.itf.json");
-const LOCAL: ScopeKey = ScopeKey::new(u64::MAX - 64);
+const LOCAL: ScopeKey = ScopeKey::__from_raw_storage(u64::MAX - 64);
 
 fn observe(home: &Home, branch: BranchId, entity: EntityId) -> [i64; 4] {
     let mut tx = home.begin(branch, None).unwrap();
@@ -33,11 +33,11 @@ fn observe(home: &Home, branch: BranchId, entity: EntityId) -> [i64; 4] {
 #[test]
 fn the_scope_move_trace_matches_both_cluster_placements_and_merge_outcomes() {
     let mut states = Vec::new();
-    for (dest, scope) in [(1, LOCAL), (2, ScopeKey::new(1))] {
+    for (dest, scope) in [(1, LOCAL), (2, ScopeKey::__from_raw_storage(1))] {
         let home = home();
         let row = home
             .act(MAIN, |tx| {
-                let row = tx.create(NODE, 0, ScopeKey::new(0))?;
+                let row = tx.create(NODE, 0, ScopeKey::DEFAULT)?;
                 tx.put(row, LABEL, vec![text("item"), Value::Int(1)])?;
                 Ok(row)
             })

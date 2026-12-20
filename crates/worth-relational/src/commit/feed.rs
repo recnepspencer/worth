@@ -17,7 +17,7 @@ fn scope_of(rows: (&RowSpace, &RowSpace), change: &RowChange) -> Result<ScopeKey
     };
     match found {
         Some(row) => Ok(DirectoryRow::decode(row.cell())?.scope),
-        None => Ok(ScopeKey::new(0)),
+        None => Ok(ScopeKey::DEFAULT),
     }
 }
 

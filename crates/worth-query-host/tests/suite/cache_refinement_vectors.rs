@@ -77,7 +77,7 @@ impl Row {
         let row = items(literal);
         let writes = items(row[1]).into_iter().map(numbers);
         Self {
-            scope: ScopeKey::new(numbers(row[0])[0]),
+            scope: ScopeKey::__from_raw_storage(numbers(row[0])[0]),
             writes: writes.map(|write| (write[0], write[1])).collect(),
         }
     }
@@ -128,7 +128,7 @@ impl Sheet {
             .and_then(Acted::executed)
             .unwrap();
         let alice = entrant(&home, "subject 0");
-        allow(&home, (1, alice), ScopeKey::new(9), None);
+        allow(&home, (1, alice), ScopeKey::__from_raw_storage(9), None);
         let alice = home.session(alice).unwrap();
         let live = alice.live(PartsByName, Pace::immediate()).unwrap();
         Self {
@@ -160,13 +160,18 @@ impl Sheet {
                 );
                 let who = self.subject(fields[0]);
                 let expires = numbers(fields[4]).first().copied();
-                allow(&self.home, (n[0], who), ScopeKey::new(n[1]), expires);
+                allow(
+                    &self.home,
+                    (n[0], who),
+                    ScopeKey::__from_raw_storage(n[1]),
+                    expires,
+                );
                 Outcome::Done
             }
             [".write", "(.revoke", "(.scope", ..] => {
                 let governance = self.home.governance();
                 let id = governance.grant_id(format!("grant {}", n[1]).as_bytes());
-                let scope = GrantTarget::Scope(ScopeKey::new(n[0]));
+                let scope = GrantTarget::Scope(ScopeKey::__from_raw_storage(n[0]));
                 governance.revoke(scope, id).unwrap();
                 Outcome::Done
             }

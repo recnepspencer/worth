@@ -26,7 +26,7 @@ fn gated(bypass: Bypass) -> BranchPolicyDecl {
 
 fn refused_by_gate<T: std::fmt::Debug>(result: Result<T, Error>) {
     assert!(
-        matches!(result, Err(Error::GateRefused { gate, reason: Some("bad_label") }) if gate == NO_BAD),
+        matches!(result, Err(Error::GateRefused { gate, reason: Some("bad_label"), subject: None }) if gate == NO_BAD),
         "{result:?}"
     );
 }
@@ -283,7 +283,12 @@ fn only_nonempty_declared_gate_reasons_reach_commit_and_rewind_refusals() {
             (NO_BAD, super::fixture::NODE),
             &[NAME],
             |_| Ok(InvariantScope::Table),
-            move |_, _, _, _| Err(GateRefusal(Some(tag))),
+            move |_, _, _, _| {
+                Err(GateRefusal {
+                    reason: Some(tag),
+                    ..Default::default()
+                })
+            },
         )
         .reasons(&["public", ""]);
         let home = home(schema(BranchPolicyDecl::new(POLICY).gate(gate), None));
@@ -297,7 +302,8 @@ fn only_nonempty_declared_gate_reasons_reach_commit_and_rewind_refusals() {
                 error,
                 Error::GateRefused {
                     gate: NO_BAD,
-                    reason: expected
+                    reason: expected,
+                    subject: None
                 }
             );
         }

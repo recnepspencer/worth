@@ -29,7 +29,9 @@ fn check(builder: SchemaBuilder, aspect: SchemaAspectId, query: IndexQuery, move
         .unwrap();
     let db = Race::new(schema);
     let mut seed = db.begin(&db.genesis, 1);
-    let team = seed.create_owner(TEAM, ScopeKey::new(1)).unwrap();
+    let team = seed
+        .create_owner(TEAM, ScopeKey::__from_raw_storage(1))
+        .unwrap();
     let mut member = |rank| {
         let id = seed.create_child(MEMBER, team).unwrap();
         seed.put(id, OWNER, vec![Value::Entity(team)]).unwrap();

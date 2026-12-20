@@ -379,7 +379,7 @@ pub fn join(app: &Home<Vault>, n: u8) -> Test<PrincipalId> {
     ];
     for (label, target) in [
         ("branch", GrantTarget::Branch(MAIN)),
-        ("scope", GrantTarget::Scope(ScopeKey::new(0))),
+        ("scope", GrantTarget::Scope(ScopeKey::DEFAULT)),
     ] {
         let id = g.grant_id(format!("{n}.{label}").as_bytes());
         g.grant(&Grant::allow(id, who, Rights::of(&rights), target))?;

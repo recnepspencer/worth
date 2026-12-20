@@ -23,7 +23,7 @@ use held::{Held, Rows, Version};
 const NOTE: TableId = TableId::new(60);
 const BODY: SchemaAspectId = SchemaAspectId::new(60);
 const SECRET: SchemaAspectId = SchemaAspectId::new(61);
-const SCOPE: ScopeKey = ScopeKey::new(1);
+const SCOPE: ScopeKey = ScopeKey::__from_raw_storage(1);
 const OPERATOR: EntityId = EntityId::new(TableId::new(90), 1, 0);
 const AUDITOR: EntityId = EntityId::new(TableId::new(90), 2, 0);
 const GRANT: TableId = TableId::new(92);

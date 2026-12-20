@@ -22,7 +22,7 @@ use super::fixture::{
 };
 
 /// The partition only the editor is granted.
-const SEALED: ScopeKey = ScopeKey::new(1);
+const SEALED: ScopeKey = ScopeKey::__from_raw_storage(1);
 
 /// A wall clock a test sets anywhere, backwards included.
 struct SetClock(AtomicI64);

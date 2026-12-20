@@ -114,7 +114,7 @@ fn grants_expire_exactly_at_their_expiry_instant() {
         super::world::grant_id(1),
         principal(1),
         super::world::rights(&[Ability::Read]),
-        GrantTarget::Scope(ScopeKey::new(1)),
+        GrantTarget::Scope(ScopeKey::__from_raw_storage(1)),
     )
     .expiring_at(at(100));
     world.push(grant);
@@ -156,7 +156,7 @@ fn a_suspended_principal_holds_no_rights_whatever_its_grants() {
     world.allow(
         principal(1),
         &[Ability::Read],
-        GrantTarget::Scope(ScopeKey::new(1)),
+        GrantTarget::Scope(ScopeKey::__from_raw_storage(1)),
     );
     world.allow(principal(1), &[Ability::Enter], GrantTarget::Branch(MAIN));
     world.suspended.insert(principal(1));
@@ -185,7 +185,7 @@ fn membership_cycles_terminate_and_still_carry_grants() {
     world.allow(
         groups[3],
         &[Ability::Read],
-        GrantTarget::Scope(ScopeKey::new(1)),
+        GrantTarget::Scope(ScopeKey::__from_raw_storage(1)),
     );
     assert!(decide(&world, &RebacPolicy::new(), 1, Ability::Read, 1, 1).is_allowed());
 }

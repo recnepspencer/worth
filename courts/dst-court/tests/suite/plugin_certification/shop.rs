@@ -23,9 +23,9 @@ pub const HOME: HomeId = HomeId::from_bytes([71; 16]);
 pub const IDP: HomeId = HomeId::from_bytes([72; 16]);
 pub const FORK: HomeId = HomeId::from_bytes([73; 16]);
 /// The mirrored rows, which the plugin reads and writes.
-pub const SCOPE: ScopeKey = ScopeKey::new(31);
+pub const SCOPE: ScopeKey = ScopeKey::__from_raw_storage(31);
 /// The ledger, outside every plugin's grants.
-pub const VAULT: ScopeKey = ScopeKey::new(32);
+pub const VAULT: ScopeKey = ScopeKey::__from_raw_storage(32);
 pub const SYNC: PurposeId = PurposeId::new(41);
 pub const LEASE: Duration = Duration::from_secs(60);
 /// The mirrored row a job's result writes, and the one events write.

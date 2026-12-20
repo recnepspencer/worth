@@ -35,7 +35,7 @@ fn none_was_bad() -> GateDecl {
             _ => false,
         };
         match rows.iter().any(was_bad) {
-            true => Err(GateRefusal(None)),
+            true => Err(GateRefusal::default()),
             false => Ok(()),
         }
     };

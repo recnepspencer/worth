@@ -19,7 +19,7 @@ use worth_query_host::{ScopeKey, Timestamp};
 /// count, so an epoch is never signed twice.
 const PUBLISHES: Chain<'static> = Chain::new("worth.sso.watermark", b"");
 /// Where the watermark row lives; a service workload may read it.
-pub(crate) const WATERMARK_SCOPE: ScopeKey = ScopeKey::new(0);
+pub(crate) const WATERMARK_SCOPE: ScopeKey = ScopeKey::DEFAULT;
 
 /// The stream an App Home's `WorthNetClient<Identity>` subscribes to.
 pub fn watermark_stream() -> ProjectionStream<RevocationWatermark> {

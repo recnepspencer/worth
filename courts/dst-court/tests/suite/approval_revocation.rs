@@ -38,7 +38,7 @@ pub const MATRIX: Matrix = Matrix::new(
 
 const ITEM: TableId = TableId::new(1);
 const PRICE: SchemaAspectId = SchemaAspectId::new(1);
-const SCOPE: ScopeKey = ScopeKey::new(1);
+const SCOPE: ScopeKey = ScopeKey::__from_raw_storage(1);
 const POLICY: BranchPolicyId = BranchPolicyId::new(1);
 const REVIEW: RuleId = RuleId::new(1);
 const NEEDED: usize = 2;

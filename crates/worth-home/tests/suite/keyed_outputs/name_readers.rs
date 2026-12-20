@@ -14,7 +14,7 @@ const NAMES: u32 = 41;
 const VIA: u32 = 41;
 const OWNER: SchemaAspectId = SchemaAspectId::new(41);
 const SEEN: SchemaAspectId = SchemaAspectId::new(42);
-const ELSEWHERE: ScopeKey = ScopeKey::new(19);
+const ELSEWHERE: ScopeKey = ScopeKey::__from_raw_storage(19);
 
 /// The names the two lines were born with.
 type Born = Arc<OnceLock<[EntityName; 2]>>;

@@ -24,7 +24,9 @@ struct World {
 fn world(schema: Schema, members: &[(u64, i64)]) -> World {
     let db = Race::new(schema);
     let mut seed = db.begin(&db.genesis, 1);
-    let team = seed.create_owner(TEAM, ScopeKey::new(1)).unwrap();
+    let team = seed
+        .create_owner(TEAM, ScopeKey::__from_raw_storage(1))
+        .unwrap();
     let rows = members
         .iter()
         .map(|&(rank, score)| {

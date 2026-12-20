@@ -88,9 +88,10 @@ impl Prepared {
     pub fn seal_tx(
         tx: Tx,
         merge: Option<MergeSeal<'_>>,
+        disclose: Option<&crate::constraints::GateDisclosure<'_>>,
         policy: worth_exec::ExecutionRequestPolicy,
         blobs: &worth_store::BlobStore,
     ) -> Result<Self, crate::Error> {
-        seal(tx, merge, policy, blobs)
+        seal(tx, merge, disclose, policy, blobs)
     }
 }

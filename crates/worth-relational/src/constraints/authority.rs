@@ -333,9 +333,9 @@ impl<H: RowRead + ?Sized, B: RowRead + ?Sized> FactReader for Facts<'_, H, B> {
             return false;
         };
         let inventory = RowKey::cluster_range(Scope::Home, SystemCluster::DisclosureScopes.id());
-        scopes.push(ScopeKey::new(0));
+        scopes.push(ScopeKey::DEFAULT);
         self.noted(home.scan(&inventory, |key, _| {
-            scopes.push(ScopeKey::new(key.entity().slot()))
+            scopes.push(ScopeKey::__from_raw_storage(key.entity().slot()))
         }));
         // Branch grants live in their own partitions and are decided by
         // Access on the requested branch, including inherited fork cuts.

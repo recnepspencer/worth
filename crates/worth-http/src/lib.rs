@@ -28,6 +28,8 @@ mod client;
 mod codec;
 #[cfg(feature = "http")]
 mod connection;
+#[cfg(feature = "http")]
+mod entity_id;
 mod error;
 mod flight;
 #[cfg(feature = "http")]

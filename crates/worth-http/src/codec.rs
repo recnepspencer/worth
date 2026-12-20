@@ -1,5 +1,5 @@
 mod action;
-use crate::{framing::Head, wire::id, Error};
+use crate::{entity_id::id, framing::Head, Error};
 pub(crate) use action::ActionShape;
 pub use action::{DescribableActionCodec, JsonAction, JsonRecord};
 use serde::{de::DeserializeOwned, Serialize};

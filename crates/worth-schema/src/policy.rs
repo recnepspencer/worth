@@ -51,11 +51,15 @@ pub struct GateLanding {
 type GatePrepare =
     Arc<dyn Fn(&GateLanding) -> Result<InvariantScope, InvariantRefusal> + Send + Sync>;
 
-/// A gate refusal may disclose only a static schema tag. A failed
-/// projection or an untagged rule has no public reason.
+/// A private gate decision. The spine selects the public witness under disclosure.
 // v2-guard: plain-data
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub struct GateRefusal(pub Option<&'static str>);
+pub struct GateRefusal {
+    /// The rule could not evaluate a required field.
+    pub read_failed: bool,
+    pub reason: Option<&'static str>,
+    pub subject: Option<EntityId>,
+}
 
 /// A physical predicate over one installed index aspect.
 #[derive(Clone, Debug, PartialEq)]
@@ -174,13 +178,16 @@ impl GateDecl {
         rows: &[ScopedRow],
         reads: Option<GateReads<'_>>,
     ) -> Result<(), GateRefusal> {
-        (self.check)(landing, scope, rows, reads).map_err(|GateRefusal(reason)| {
+        (self.check)(landing, scope, rows, reads).map_err(|refusal| {
             let tag = self
                 .reasons
                 .iter()
                 .copied()
-                .find(|tag| !tag.is_empty() && Some(*tag) == reason);
-            GateRefusal(tag)
+                .find(|tag| !tag.is_empty() && Some(*tag) == refusal.reason);
+            GateRefusal {
+                reason: tag,
+                ..refusal
+            }
         })
     }
 

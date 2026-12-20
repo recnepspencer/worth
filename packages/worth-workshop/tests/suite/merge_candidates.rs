@@ -9,8 +9,8 @@ use worth_query_host::{
     MAIN,
 };
 use worth_workshop::{
-    line_key, line_ref, order_key, order_ref, AcceptPrice, DraftOrder, PoLine, PoLines,
-    PurchaseOrder, Workshop, LINES, ORDERS,
+    line_key, line_ref, line_scope, order_key, order_ref, order_scope, AcceptPrice, DraftOrder,
+    PoLine, PoLines, PurchaseOrder, Workshop,
 };
 
 type Test<T = ()> = Result<T, Box<dyn std::error::Error>>;
@@ -34,8 +34,8 @@ fn buyer(home: &Home<Workshop>, name: &str) -> Test<Session<Workshop>> {
     let g = home.governance();
     let who = g.register_principal(name.as_bytes())?;
     for (i, target) in [
-        GrantTarget::Scope(ORDERS),
-        GrantTarget::Scope(LINES),
+        GrantTarget::Scope(order_scope()),
+        GrantTarget::Scope(line_scope()),
         GrantTarget::Branch(MAIN),
     ]
     .into_iter()
@@ -64,7 +64,7 @@ fn draft(actor: &Session<Workshop>) -> Test {
     let who = actor.principal();
     actor
         .act::<DraftOrder, _>(Run::Fresh, who, None, |d| {
-            d.in_scope(ORDERS);
+            d.in_scope(order_scope());
             let po = d.insert_keyed(
                 &order_key(1),
                 PurchaseOrder {
@@ -79,7 +79,7 @@ fn draft(actor: &Session<Workshop>) -> Test {
                     internal_note: BoundedString::new("stock")?,
                 },
             )?;
-            d.in_scope(LINES);
+            d.in_scope(line_scope());
             for line in [1, 2] {
                 d.insert_keyed(
                     &line_key(1, line),
@@ -386,7 +386,7 @@ fn revocation_during_inspection_withholds_the_answer() -> Test {
             g.grant_id(b"withdraw"),
             actor.principal(),
             Rights::of(&[Ability::Read]),
-            GrantTarget::Scope(LINES),
+            GrantTarget::Scope(line_scope()),
         ))?;
         Ok(line.quantity)
     });

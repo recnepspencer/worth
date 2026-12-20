@@ -63,7 +63,7 @@ pub(super) fn signer(home: &Home<App>, key: &[u8]) -> Test<Session<App>> {
     let who = g.register_principal(key)?;
     for (tag, target) in [
         (0, GrantTarget::Branch(MAIN)),
-        (1, GrantTarget::Scope(ScopeKey::new(0))),
+        (1, GrantTarget::Scope(ScopeKey::DEFAULT)),
     ] {
         let label = [key, &[tag]].concat();
         let rights = Rights::of(&[

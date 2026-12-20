@@ -146,7 +146,7 @@ fn check_elevation(rng: &mut Rng, n: u64) {
     let target = if rng.chance(1, 2) {
         GrantTarget::Entity(entity(e))
     } else {
-        GrantTarget::Scope(ScopeKey::new(e % SCOPES))
+        GrantTarget::Scope(ScopeKey::__from_raw_storage(e % SCOPES))
     };
     let generated = generated(rng, n, target).parts();
     let elevation = Grant::from_parts(GrantParts {
