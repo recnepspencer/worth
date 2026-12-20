@@ -85,6 +85,15 @@ CASES = [
         "pub fn generic<F: Fn() -> u8>(_: F) -> /* " + "a comment well past two hundred characters " * 5
         + "*/ Fp { u8::FINGERPRINT }\n"
         "pub trait Made { fn made() -> Fp; }\n")}, errors=5),
+    Case("a fingerprint anywhere in a declared type: tuples, nesting, options and arrays", {"src/lib.rs": (
+        "use worth_query_decl::TypeFingerprint as r#Fp;\n"
+        "pub fn pair() -> (u8, Fp) { (0, u8::FINGERPRINT) }\n"
+        "pub const PAIR: (u8, Fp) = (0, u8::FINGERPRINT);\n"
+        "pub static COPY: (u8, Fp) = (0, u8::FINGERPRINT);\n"
+        "pub fn nested() -> Option<(u8, Fp)> { None }\n"
+        "pub fn deeper() -> (u8, (u8, worth_value::TypeFingerprint)) { (0, (0, u8::FINGERPRINT)) }\n"
+        "pub static TWO: [Fp; 2] = [u8::FINGERPRINT; 2];\n"
+        "pub fn both() -> (Fp, impl Fn() -> u8) { (u8::FINGERPRINT, || 0) }\n")}, errors=7),
     Case("aliases spaced, parenthesized, or renamed through a grouped self", {"src/lib.rs": (
         "type r#Tf = ::worth_query_decl :: r#TypeFingerprint;\n"
         "static A: Tf = u8::FINGERPRINT;\n"
@@ -100,7 +109,12 @@ CASES = [
         "pub fn tag3<F>(f: F) -> u64 where F: Fn() -> Fp { f().wire_tag() }\n"
         "pub fn tag4<F: Fn() -> Fp>(f: F) -> u64 { f().wire_tag() }\n"
         "pub type Make = fn() -> Fp;\n"
-        "type Tuple = (Fp, u8);\n")}),
+        "type Tuple = (Fp, u8);\n"
+        "pub fn maker() -> impl Fn() -> Fp { || u8::FINGERPRINT }\n"
+        "pub fn consumer() -> impl Fn(Fp) -> u64 { |f| f.wire_tag() }\n"
+        "pub const MAKE: fn() -> (u8, Fp) = || (0, u8::FINGERPRINT);\n"
+        "pub fn boxed() -> Box<dyn Fn() -> Vec<Fp> + Send> { Box::new(Vec::new) }\n"
+        "pub fn tag5<T>(t: T) -> u64 where T: Into<Fp> { t.into().wire_tag() }\n")}),
     Case("derived codecs, bounds and reading a derived fingerprint", {"src/lib.rs": (
         DERIVED + "pub fn tag() -> u64 { Reading::FINGERPRINT.wire_tag() }\n"
         "pub fn same<T: WorthBinaryValue>() -> bool { <T as FieldType>::IDENTITY.evolves() }\n"

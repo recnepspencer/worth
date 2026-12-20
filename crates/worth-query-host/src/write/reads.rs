@@ -103,6 +103,9 @@ impl<P, A> Draft<'_, P, A> {
     where
         P: Declares<Query, Q>,
     {
+        // Admitted first: a query refused here records no read, so an
+        // action that catches the refusal fences nothing it did not read.
+        let call = QueryCall::of(self.core, query, None)?;
         let audience = self.view.audience();
         // Reading the branch's grants for this fences them all, the
         // query's own branch right among them.
@@ -114,7 +117,6 @@ impl<P, A> Draft<'_, P, A> {
             }
             .into());
         }
-        let call = QueryCall::of(self.core, query, None)?;
         self.tx.read_table(Q::From::ENTITY.table())?;
         let reader = Reader::new(audience.principal()).for_purpose(audience.purpose());
         let fenced = Fenced {

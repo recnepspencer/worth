@@ -6,12 +6,15 @@ reference. Code that writes its own skips all of that:
 
 - an `impl` of `WorthBinaryValue` or `FieldType`, by any name in scope;
 - a fingerprint defined by the app: a `FINGERPRINT` or `IDENTITY` constant,
-  or a `const`, `static` or `fn` yielding a `TypeFingerprint`, bare or in
-  parentheses (`-> (Fp, u8)`), such as one delegating to
-  `<Other as WorthBinaryValue>::FINGERPRINT`. A `fn` yields only through
-  its own return type, after the first `->` at depth 0 past its parameter
-  list, so a callback parameter returning one (`f: fn() -> (Fp, u8)`)
-  stays free;
+  or a `const`, `static` or `fn` whose declared type holds a
+  `TypeFingerprint` anywhere (`Fp`, `(u8, Fp)`, `Option<(u8, Fp)>`,
+  `[Fp; 2]`), such as one delegating to
+  `<Other as WorthBinaryValue>::FINGERPRINT`. A `fn`'s declared type is
+  its own return type, from the first `->` at depth 0 past its parameter
+  list to its body, `;` or `where`; a constant's runs from its `:` to its
+  `=` or `;`. A callback signature inside either (`fn(..) -> R`,
+  `impl Fn(Fp) -> u8`) takes or yields values without declaring one, so
+  it stays free, as does a callback parameter (`f: fn() -> (Fp, u8)`);
 - in a file naming `ColumnWriter`, `ColumnReader` or `InlineBytes`, a serde
   byte format (`bincode::`, `postcard::`, `serde_json::`, ...) or a serde
   derive, which would put bytes no fingerprint describes into a column.
@@ -20,8 +23,8 @@ Every name is followed through renames and aliases, grouped imports
 included; paths may be absolute (`::worth_value::..`) and names raw
 (`r#FINGERPRINT`, `as r#Fp`). An `impl` header is read with its delimiters
 balanced, so `[u8; 4]`, `[u8; 1 << 2]` or `{ N }` inside its generics never
-ends it early. A declared type is read back to the `const`, `static` or
-`->` declaring it, however long a comment stands between.
+ends it early, and a comment of any length inside a declared type is
+read past.
 
 Reading a derived fingerprint (`Reading::FINGERPRINT.wire_tag()`) and
 bounding a generic by either trait stay free. `macro-private` refuses the
@@ -29,16 +32,15 @@ derive's `__derived_*` plumbing and `__DerivedFieldMarker`.
 """
 from __future__ import annotations
 
-import bisect
 import re
 
 from worth_app_guard.app import App
 from worth_app_guard.source import Finding
 
 FINGERPRINT_CONSTANT = re.compile(r"\bconst\s+(?:r#)?(FINGERPRINT|IDENTITY)\s*:")
-PATH = r"\s*(?:\(\s*)*(?:::\s*)?(?:(?:r#)?\w+\s*::\s*)*(?:r#)?"  # parentheses, then the path
-DECLARED = re.compile(r"\b(?:const|static)\s+(?:r#)?\w+\s*:" + PATH + r"\Z")
-TYPED = re.compile(PATH + r"\Z")  # what stands between a return arrow and its type's name
+CONSTANT_TYPE = re.compile(r"\b(?:const|static)\s+(?:mut\s+)?(?:r#)?(\w+)\s*:")
+CALLBACK = re.compile(r"\b(?:fn|Fn|FnMut|FnOnce)\s*\(")
+WHERE = re.compile(r"\bwhere\b")
 FN_ITEM = re.compile(r"\bfn\s+(?:r#)?\w+")
 ARROW = re.compile(r"\s*->")
 IMPL = re.compile(r"\bimpl\b")
@@ -76,12 +78,6 @@ def balanced_end(text: str, start: int, stop: str) -> int:
                 len(text))
 
 
-def declaration_start(code: str, offset: int) -> int:
-    """Where the statement holding `offset` starts: just past the last `;`,
-    `{` or `}` before it, none of which a declared type's path can hold."""
-    return max(code.rfind(c, 0, offset) for c in ";{}") + 1
-
-
 def return_types(code: str) -> list[int]:
     """Where the return type of each `fn` item starts, ascending: just past
     the first `->` after its parameter list, both at depth 0."""
@@ -97,15 +93,40 @@ def return_types(code: str) -> list[int]:
     return starts
 
 
-def yields(code: str, returns: list[int], offset: int) -> bool:
-    """Whether the type named at `offset` is what a `const`, `static` or
-    `fn` item declares it holds or returns (a `FINGERPRINT` or `IDENTITY`
-    constant is reported as such)."""
-    declared = DECLARED.search(code, declaration_start(code, offset), offset)
-    if declared:
-        return not FINGERPRINT_CONSTANT.match(declared.group())
-    before = bisect.bisect_right(returns, offset)
-    return before > 0 and bool(TYPED.match(code, returns[before - 1], offset))
+def declared_types(code: str) -> list[tuple[int, int]]:
+    """The span of each type a `const`, `static` or `fn` item declares it
+    holds or returns (a `FINGERPRINT` or `IDENTITY` constant is reported
+    as such): from a constant's `:` to its `=` or `;`, and from a `fn`'s
+    return type start to its body, `;` or `where`."""
+    spans = [(m.end(), balanced_end(code, m.end(), "=;")) for m in CONSTANT_TYPE.finditer(code)
+             if m.group(1) not in ("FINGERPRINT", "IDENTITY")]
+    for start in return_types(code):
+        end = balanced_end(code, start, "{;")
+        where = WHERE.search(code, start, end)
+        spans.append((start, where.start() if where else end))
+    return spans
+
+
+def callbacks(code: str, start: int, end: int) -> list[tuple[int, int]]:
+    """Each callback signature in `code[start:end]`, `fn(..) -> R` or
+    `Fn(..) -> R`: its parameters and return type, which end at the first
+    `,`, `+` or closer outside them."""
+    found = []
+    for m in CALLBACK.finditer(code, start, end):
+        stop = balanced_end(code, m.end(), ")") + 1
+        arrow = ARROW.match(code, stop)
+        if arrow:
+            stop = next((i for i, depth in depths(code, arrow.end())
+                         if depth == 0 and code[i] in ",+;={)]}>"), end)
+        found.append((m.start(), min(stop, end)))
+    return found
+
+
+def declared(code: str, spans: list[tuple[int, int]], offset: int) -> bool:
+    """Whether the type named at `offset` is part of a declared type, and
+    of no callback signature inside it."""
+    return any(a <= offset < b and not any(c <= offset < d for c, d in callbacks(code, a, b))
+               for a, b in spans)
 
 
 def implemented_trait(code: str, impl: re.Match[str]) -> tuple[str, int] | None:
@@ -137,9 +158,9 @@ def check(app: App):
         for m in FINGERPRINT_CONSTANT.finditer(s.code):
             yield Finding(s.path, s.line(m.start()),
                           f"`{m.group(1)}` defined by hand; only the derive folds a fingerprint")
-        returns = return_types(s.code)
+        spans = declared_types(s.code)
         for m in fingerprint.finditer(s, r"\b"):
-            if yields(s.code, returns, m.start()):
+            if declared(s.code, spans, m.start()):
                 yield Finding(s.path, s.line(m.start()),
                               "a fingerprint built or delegated by hand; derive `WorthBinaryValue`")
         if not column.any(s, 0, len(s.code)):
