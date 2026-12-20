@@ -57,6 +57,16 @@ Assumptions:
      reduction of its entries (crates/worth-exec, its Verus kernel); the
      model keeps the entries. Mutants: the refresh takes the delta path
      when the posture moved, or keeps changed rows.
+  A7 For a fixed recipe and standing posture, predicate_refines applies
+     A5 to disclosed rows encoded by natural numbers (absent or invisible
+     is none). The query and spatial predicates are deterministic on these
+     projections. crates/worth-query-host/src/read/memo/predicates.rs
+     checks old and new membership
+     through Matcher::admits and Predicate::matches. Mutants omit either
+     side or count a disjoint edit. predicate_vector is replayed by
+     crates/worth-query-host/tests/suite/footprint_memo/predicates.rs
+     for both tracked reads.
+     This lemma abstracts geometry, cursor encoding and index maintenance.
   Reachability: `refile_reruns_memo` shows a relation move makes a memo key
   miss; `revocation_rebuilds_aggregate` shows a revocation forces the
   rebuild path.
@@ -722,5 +732,45 @@ theorem cache_vector : outcomes sheet sheetFootprint (List.range 5) opened cache
     direct_seen regranted_direct, direct_version alice_direct,
     direct_version bob_direct, direct_version revoked_direct, direct_version regranted_direct, scope, changed, prod,
     sheetChanged, cell, sheetRows, List.range, List.range.loop]
+
+/-- A disclosed row contributes to a region or query exactly when admitted.
+    The value includes every projected field and order key. -/
+def selected (accept : Nat → Bool) (row : Option Nat) : Option Nat :=
+  row.filter accept
+
+/-- Validate both sides of a disclosed change, including an empty range. -/
+def touches (accept : Nat → Bool) (old new : Option Nat) : Bool :=
+  (selected accept old).isSome || (selected accept new).isSome
+
+/-- A complete disclosed diff with no affected row leaves the entire
+    selected map equal, hence every deterministic page and continuation. -/
+theorem predicate_refines (accept : Nat → Bool) (old new : Nat → Option Nat)
+    (changed : List Nat) (complete : ∀ r, old r ≠ new r → r ∈ changed)
+    (hit : ∀ r ∈ changed, touches accept (old r) (new r) = false) :
+    (fun r => selected accept (old r)) = (fun r => selected accept (new r)) := by
+  funext r
+  by_cases h : old r = new r
+  · rw [h]
+  have quiet := hit r (complete r h)
+  unfold touches at quiet
+  cases a : selected accept (old r) <;> cases b : selected accept (new r) <;>
+    simp_all only [Option.isSome_none, Option.isSome_some, Bool.or_false, Bool.or_true,
+      Bool.true_eq_false]
+
+/-- Zero deletes the variable row. The others set its height. The spatial
+    window ends at four and the query has two fixed rows before this one. -/
+def predicateScript : List Nat := [3, 0, 6, 5, 4, 3, 5, 0, 4, 0]
+
+def predicateTrace (old : Option Nat) : List Nat → List (Nat × Nat)
+  | [] => []
+  | z :: zs =>
+    let new := if z = 0 then none else some z
+    let inside := fun n => decide (n ≤ 4)
+    let rerun := old != new && touches inside old new
+    (rerun.toNat, (selected inside new).getD 0) :: predicateTrace new zs
+
+theorem predicate_vector : predicateTrace none predicateScript =
+    [(1,3), (1,0), (0,0), (0,0), (1,4), (1,3), (1,0), (0,0), (1,4), (1,0)] := by
+  decide
 
 end CacheRefinement

@@ -5,6 +5,7 @@ mod dependencies;
 mod footprint;
 mod keys;
 mod persisted;
+mod predicates;
 mod stats;
 
 use std::cell::RefCell;
@@ -297,6 +298,7 @@ impl<P> PinnedSnapshot<P> {
             call,
             snapshot: &snapshot,
             reading: decl.name(),
+            queries: reading.queries,
             reads: decl.read_set(),
             rows: reading.rows,
             relation: reading.relation,

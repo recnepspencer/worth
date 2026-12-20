@@ -30,13 +30,19 @@ pub(super) fn memo_key(
         disclosure.view.relation_epoch(),
         scope,
     );
-    let versions = pinned
-        .core
-        .footprints
-        .lock()?
-        .at(audience, pinned.commit(), &mut |from| {
-            changed_since(pinned, &disclosure, from, scope)
-        })?;
+    // Predicate-only readings have no direct versions. Their disclosed
+    // diff is limited to the predicate's projection during validation.
+    let versions = if reading.rows == Some(&[]) {
+        std::sync::Arc::new(Versions::fresh(pinned.commit()))
+    } else {
+        pinned
+            .core
+            .footprints
+            .lock()?
+            .at(audience, pinned.commit(), &mut |from| {
+                changed_since(pinned, &disclosure, from, scope)
+            })?
+    };
     let key = recipe(decl, reading, disclosure.posture)
         .fixed(&disclosure.view.relation_epoch().to_bytes());
     Ok((
@@ -79,6 +85,7 @@ pub(super) fn footprint(
     versions: &Versions,
     key: Derivation,
 ) -> Result<Derivation, Error> {
+    let key = if reading.queries { key.u64(5) } else { key };
     // Owner identity matters even when no declared field belongs to
     // the owner table, and even when its incident range is empty.
     let key = if let (Some(name), Some(rows)) = (reading.relation, reading.rows) {
@@ -164,6 +171,18 @@ fn field_aspect(
     Ok((layout.table, layout.aspect_of(index)?))
 }
 
+/// A revocation at reopen could hide a previously visible deletion.
+pub(super) fn previous(
+    pinned: &Pinned,
+    disclosure: &MemoDisclosure,
+    from: worth_id::CommitId,
+) -> Result<Option<crate::home::Fenced>, Error> {
+    let opened = pinned
+        .core
+        .try_open_view(pinned.branch(), pinned.reader, Some(from))?;
+    Ok(opened.filter(|old| old.posture == disclosure.posture))
+}
+
 /// Disclosed changes since `from`, or `None` if the prior commit cannot
 /// be compared under the original posture within the diff limit.
 pub(super) fn changed_since(
@@ -172,11 +191,7 @@ pub(super) fn changed_since(
     from: worth_id::CommitId,
     scope: Projection,
 ) -> Result<Option<BTreeSet<Cell>>, Error> {
-    let opened = pinned
-        .core
-        .try_open_view(pinned.branch(), pinned.reader, Some(from))?;
-    // A revocation at reopen could hide a previously visible deletion.
-    let Some(reopened) = opened.filter(|old| old.posture == disclosure.posture) else {
+    let Some(reopened) = previous(pinned, disclosure, from)? else {
         return Ok(None);
     };
     let mut watch = None;
