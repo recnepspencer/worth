@@ -5,12 +5,10 @@ use std::collections::BTreeSet;
 use worth_id::EntityId;
 use worth_query_decl::{
     disclosed_slot, AllOpen, Declares, Disclosed, Entity, EntityRef, FieldId, FieldRef, FieldType,
-    Query, Relation, RelationDecl, WorthEntity, WorthProjection, WorthQuery, WorthRelation,
-    WorthRow,
+    Relation, RelationDecl, WorthEntity, WorthProjection, WorthRelation, WorthRow,
 };
 use worth_relational::WalkDirection;
 
-use crate::query::{self, QueryPage};
 use crate::read::{NeighborBatch, PinnedSnapshot};
 use crate::Error;
 
@@ -20,12 +18,13 @@ use crate::Error;
 /// Prefer [`Reading::for_rows`] when the dependencies are known. Use
 /// [`Reading::whole_tables`] for whole tables and
 /// [`Reading::self_contained_untracked`] only for computations that need no
-/// snapshot data. A reading's footprint is fixed by the constructor that
-/// made it: no later call narrows a whole-table reading to rows.
+/// snapshot data. [`Reading::with_queries`] can add predicate dependencies
+/// without narrowing a reading's direct footprint.
 #[derive(Clone, Copy, Debug)]
 pub struct Reading<'a> {
     pub(super) inputs: &'a [u8],
     pub(super) seed: u64,
+    pub(super) queries: bool,
     pub(super) relation: Option<&'static str>,
     pub(super) rows: Option<&'a [EntityId]>,
 }
@@ -33,12 +32,13 @@ pub struct Reading<'a> {
 impl<'a> Reading<'a> {
     /// Tracks the named rows for both [`PinnedSnapshot::produce`] and
     /// [`Home::produce_persisted`](crate::Home::produce_persisted).
-    /// Include every row the producer reads, and read it through [`Confined`].
-    /// An empty slice permits no row reads and tracks no row changes.
+    /// Include every row the producer reads directly through [`Confined`].
+    /// An empty slice permits no direct row reads.
     pub fn for_rows(inputs: &'a [u8], rows: &'a [EntityId]) -> Self {
         Self {
             inputs,
             seed: 0,
+            queries: false,
             relation: None,
             rows: Some(rows),
         }
@@ -55,6 +55,16 @@ impl<'a> Reading<'a> {
             relation: Some(relation.name()),
             ..Self::for_rows(&[], owners)
         }
+    }
+
+    /// Also track spatial probes and declared queries on the producer's
+    /// entities. Each predicate covers all its disclosed matches, including
+    /// future entries. Bind variable operands in the recipe inputs.
+    /// Direct row, field and relation permissions stay unchanged.
+    #[must_use]
+    pub fn with_queries(mut self) -> Self {
+        self.queries = self.rows.is_some();
+        self
     }
 
     /// Bind the caller's inputs to this reading's recipe.
@@ -78,6 +88,7 @@ impl<'a> Reading<'a> {
         Self {
             inputs,
             seed: 0,
+            queries: false,
             relation: None,
             rows: None,
         }
@@ -97,6 +108,7 @@ pub struct Confined<'s, P> {
     pub(super) root: &'s PinnedSnapshot<P>,
     pub(super) call: &'s super::Call,
     pub(super) snapshot: &'s PinnedSnapshot<P>,
+    pub(super) queries: bool,
     pub(super) reading: &'static str,
     pub(super) reads: &'static [&'static str],
     pub(super) relation: Option<&'static str>,
@@ -124,13 +136,23 @@ impl<P> Confined<'_, P> {
         row: &'static str,
         entity: Option<EntityId>,
     ) -> Result<(), Error> {
-        let declared = self.reads.contains(&row);
         let named = match (self.rows, entity) {
             (None, _) => true,
             (Some(rows), Some(entity)) => rows.contains(&entity),
             (Some(_), None) => false,
         };
-        match declared && named && !self.call.suspended.get() {
+        self.admit_source(row, named)
+    }
+
+    pub(super) fn admit_query(&self, row: &'static str) -> Result<(), Error> {
+        self.admit_source(
+            row,
+            self.fields.is_none() && (self.queries || self.rows.is_none()),
+        )
+    }
+
+    fn admit_source(&self, row: &'static str, allowed: bool) -> Result<(), Error> {
+        match allowed && self.reads.contains(&row) && !self.call.suspended.get() {
             true => Ok(()),
             false => Err(Error::OutsideFootprint {
                 reading: self.reading,
@@ -301,16 +323,6 @@ impl<P> Confined<'_, P> {
             Some((M::Of::ROW_NAME, M::FIELDS)),
         )?;
         self.snapshot.neighbors_in_many::<R, M>(sources, rows)
-    }
-
-    /// The first page of query `Q`, for a reading over whole tables.
-    pub fn query<Q: WorthQuery>(&self, query: Q) -> Result<QueryPage<Q::From>, Error>
-    where
-        P: Declares<Query, Q>,
-    {
-        let layout = query::registered::<Q>(&self.snapshot.pinned().core)?;
-        self.admit(layout.name, None)?;
-        self.snapshot.query(query)
     }
 
     /// Field `field` of row `id` as the reader is disclosed it: one field

@@ -307,6 +307,7 @@ mod memo_writer;
 mod nested;
 #[cfg(debug_assertions)]
 mod outer_reads;
+mod predicates;
 mod sharing;
 
 #[test]

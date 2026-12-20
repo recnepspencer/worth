@@ -26,6 +26,29 @@ With `memo(Occurrence::WEIGHT)`, the projection may include only weight.
 An empty incident range counts. Adding, removing or moving its first or last
 edge changes the reading. Editing a neighbor's transform leaves it reusable.
 
+For spatial probes and paged queries, declare the source entities in
+`reads(..)`. Use `Reading::for_rows(inputs, &[]).with_queries()` when the
+producer needs no direct rows. The same opt-in works alongside named rows
+or relation owners. Whole-table readings already allow both operations
+and retain their broader dependencies. A field-only memo refuses both.
+
+```rust
+let hits = confined.probe::<Areas>(&IndexProbe::overlapping(bounds)?)?;
+let mut page = confined.query(Parts { batch })?;
+let mut count = page.rows().len();
+while let Some(cursor) = page.next() {
+    page = confined.query_after(Parts { batch }, cursor)?;
+    count += page.rows().len();
+}
+```
+
+Bind any caller-supplied bounds, parameters and starting cursor in `inputs`.
+All pages of the same query share one dependency, including matches beyond
+the last page read. The host checks disclosed changes against each predicate
+at both commits. A box entering an empty region, a departing
+match or a change to a returned field can each invalidate the result.
+A hit runs neither the probe nor the query.
+
 Use `confined.produced::<Placed, _>(subject)?` to read a required producer's
 settled output on a declared, admitted subject. This tracks the output aspect
 even when its inputs fall outside the memo's declared fields. A subject

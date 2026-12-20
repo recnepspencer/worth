@@ -1,0 +1,221 @@
+//! A predicate depends on its disclosed matches even when it found none.
+//! Recheck changed projections on both sides, never replay the index or page.
+use std::collections::BTreeMap;
+use worth_query_decl::{
+    Declares, Index, IndexProbe, Query, QueryParam, WorthEntity, WorthIndex, WorthQuery,
+};
+use worth_relational::{ReadView, WatchFootprint};
+use worth_value::{decode_admitted, encode_column, DecodeBudget, Value};
+
+use super::{keys, Confined, Dependency, Error, MemoDisclosure, Pinned, DIFF_LIMIT};
+use crate::disclose::{disclose_fields, DisclosedEntity};
+use crate::memo::Selector;
+use crate::query::{self, Cursor, Matcher, QueryCall, QueryPage};
+use crate::schema::{EntityLayout, IndexPlan, Predicate};
+
+impl<P> Confined<'_, P> {
+    /// The first page of a declared query. A row or relation reading
+    /// must opt in with [`Reading::with_queries`](super::Reading::with_queries).
+    pub fn query<Q: WorthQuery>(&self, query: Q) -> Result<QueryPage<Q::From>, Error>
+    where
+        P: Declares<Query, Q>,
+    {
+        self.page(query, None)
+    }
+
+    /// Continue the same disclosed query after its authenticated cursor.
+    /// All pages depend on the same predicate, including the final page.
+    pub fn query_after<Q: WorthQuery>(
+        &self,
+        query: Q,
+        cursor: &Cursor,
+    ) -> Result<QueryPage<Q::From>, Error>
+    where
+        P: Declares<Query, Q>,
+    {
+        self.page(query, Some(cursor))
+    }
+
+    fn page<Q: WorthQuery>(
+        &self,
+        query: Q,
+        cursor: Option<&Cursor>,
+    ) -> Result<QueryPage<Q::From>, Error> {
+        let pinned = self.snapshot.pinned();
+        self.admit_query(query::registered::<Q>(&pinned.core)?.name)?;
+        let call = QueryCall::of(&pinned.core, query, cursor)?;
+        if !self.queries {
+            return query::run(pinned, call);
+        }
+        let params: Vec<_> = call
+            .params()
+            .iter()
+            .map(|param| match param {
+                QueryParam::Scalar(value) => (false, value.iter().cloned().collect()),
+                QueryParam::In(values) => (true, values.clone()),
+            })
+            .collect();
+        self.track(
+            Selector::Query(Q::QUERY.name()),
+            encode_column(&params)?.into_vec(),
+            query::run(pinned, call),
+        )
+    }
+
+    /// Probe a spatial index with [`IndexProbe::overlapping`]. Returns the
+    /// same disclosed rows in entity order as [`crate::PinnedSnapshot::probe`].
+    pub fn probe<I: WorthIndex>(
+        &self,
+        probe: &IndexProbe,
+    ) -> Result<Vec<DisclosedEntity<I::On>>, Error>
+    where
+        P: Declares<Index, I>,
+        I::On: WorthEntity,
+    {
+        let name = I::INDEX.name();
+        let lowered = &self.snapshot.pinned().core.lowered;
+        let index = lowered.index(name)?;
+        let layout = lowered.layout(index.table)?;
+        layout.admit_row_type::<I::On>()?;
+        self.admit_query(layout.name)?;
+        let IndexProbe::Overlaps(area) = probe else {
+            return Err(Error::unsupported(
+                name,
+                "a confined probe requires a spatial overlap",
+            ));
+        };
+        if !self.queries {
+            return self.snapshot.probe::<I>(probe);
+        }
+        self.track(
+            Selector::Spatial(name),
+            encode_column(area)?.into_vec(),
+            self.snapshot.probe::<I>(probe),
+        )
+    }
+
+    fn track<T>(
+        &self,
+        selector: Selector,
+        operands: Vec<u8>,
+        answer: Result<T, Error>,
+    ) -> Result<T, Error> {
+        let mut evidence = self.call.evidence.borrow_mut();
+        if answer.is_ok() {
+            evidence
+                .dependencies
+                .insert(Dependency::Predicate(selector, operands));
+        } else {
+            // A handled refusal need not have a valid predicate to replay.
+            evidence.incomplete = true;
+        }
+        answer
+    }
+}
+
+type Operands = Vec<(bool, Vec<Value>)>;
+
+fn parameters(bytes: &[u8]) -> Result<Vec<QueryParam>, Error> {
+    let encoded: Operands = decode_admitted(bytes, DecodeBudget::STORED)?;
+    Ok(encoded
+        .into_iter()
+        .map(|(membership, mut values)| {
+            if membership {
+                QueryParam::In(values)
+            } else {
+                QueryParam::Scalar(values.pop())
+            }
+        })
+        .collect())
+}
+
+pub(super) fn valid(
+    pinned: &Pinned,
+    disclosure: &MemoDisclosure,
+    from: worth_id::CommitId,
+    predicates: BTreeMap<Selector, Vec<&[u8]>>,
+) -> Result<bool, Error> {
+    if predicates.is_empty() {
+        return Ok(true);
+    }
+    let Some(old) = keys::previous(pinned, disclosure, from)? else {
+        return Ok(false);
+    };
+    let core = &pinned.core;
+    let views = [&old.view, disclosure.view.as_ref()];
+    for (selector, operands) in predicates {
+        let unchanged = match selector {
+            Selector::Spatial(name) => {
+                let index = core.lowered.index(name)?;
+                let IndexPlan::Spatial { field, .. } = index.plan else {
+                    return Ok(false);
+                };
+                let layout = core.lowered.layout(index.table)?;
+                // A probe returns full rows, but only the box decides membership.
+                let watch = layout.slots.iter().fold(WatchFootprint::new(), |w, slot| {
+                    w.with(layout.table, slot.aspect)
+                });
+                let regions = operands
+                    .into_iter()
+                    .map(|bytes| {
+                        let area = decode_admitted(bytes, DecodeBudget::STORED)?;
+                        Predicate::new(name, index.plan, &IndexProbe::Overlaps(area))
+                    })
+                    .collect::<Result<Vec<_>, Error>>()?;
+                unaffected(views, &watch, (layout, &[field]), |row| {
+                    regions.iter().any(|region| row.matches(region))
+                })?
+            }
+            Selector::Query(name) => {
+                let (decl, _) = core.lowered.registered_query(&core.program, name)?;
+                let matchers = operands
+                    .into_iter()
+                    .map(|bytes| {
+                        Matcher::on_view(
+                            core,
+                            decl,
+                            &parameters(bytes)?,
+                            query::Serves::Page(&[]),
+                            (disclosure.posture, disclosure.view.clone()),
+                        )
+                    })
+                    .collect::<Result<Vec<_>, Error>>()?;
+                let Some(first) = matchers.first() else {
+                    continue;
+                };
+                // All bindings of this query read the same fields. If a filter
+                // now fails, let the producer handle that refusal on a miss.
+                unaffected(views, first.footprint(), first.selection(), |row| {
+                    matchers
+                        .iter()
+                        .any(|m| !matches!(m.admits(row.slots()), Ok(false)))
+                })?
+            }
+        };
+        if !unchanged {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+fn unaffected(
+    [old, new]: [&ReadView; 2],
+    watch: &WatchFootprint,
+    selection: (&EntityLayout, &[usize]),
+    matches: impl Fn(&DisclosedEntity<()>) -> bool,
+) -> Result<bool, Error> {
+    let Some(ids) = new.changed_rows_within(old, watch, DIFF_LIMIT)? else {
+        return Ok(false);
+    };
+    if !ids.is_empty() {
+        for view in [old, new] {
+            for (row, slots) in disclose_fields(view, selection, &ids)? {
+                if matches(&DisclosedEntity::new(row.entity(), slots)) {
+                    return Ok(false);
+                }
+            }
+        }
+    }
+    Ok(true)
+}

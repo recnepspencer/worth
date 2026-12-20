@@ -62,6 +62,13 @@ pub(crate) struct Cached {
     pub(crate) dependencies: BTreeSet<Dependency>,
 }
 
+/// A registered predicate. All pages of one call share its operands.
+#[derive(Clone, Copy, Eq, Ord, PartialEq, PartialOrd)]
+pub(crate) enum Selector {
+    Spatial(&'static str),
+    Query(&'static str),
+}
+
 /// Owned footprint descriptions survive eviction of every child entry.
 #[derive(Clone, Eq, Ord, PartialEq, PartialOrd)]
 pub(crate) enum Dependency {
@@ -71,6 +78,7 @@ pub(crate) enum Dependency {
         rows: Option<Vec<worth_id::EntityId>>,
     },
     Output(&'static str, worth_id::EntityId),
+    Predicate(Selector, Vec<u8>),
 }
 
 struct Entry {

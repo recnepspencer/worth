@@ -1960,6 +1960,10 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   returns a memoized producer output, confined to the producer's declared
   read set and the rows the reading names. `Reading::whole_tables` reads
   every row of those tables, and any change to one moves it.
+  Add `.with_queries()` to a row or relation-owner reading for
+  `confined.probe::<Areas>(&IndexProbe::overlapping(bounds)?)` and
+  `confined.query_after(query, cursor)` after `confined.query(query)`.
+  Include variable bounds and parameters in the recipe inputs.
   A producer declaring `memo(Account::BALANCE, ..)` reads only those
   authored fields through `confined.field(id, Account::BALANCE)`.
   Use `confined.produce::<Child, _, _>(reading, callback)` for nested readings

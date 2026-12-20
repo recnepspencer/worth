@@ -179,9 +179,18 @@ impl<'p> Matcher<'p> {
         params: &[QueryParam],
         serves: Serves<'_>,
     ) -> Result<Self, Error> {
-        let core = &*pinned.core;
+        Self::on_view(&pinned.core, called, params, serves, pinned.answer()?)
+    }
+
+    /// Memo validation must use the exact disclosure being checked.
+    pub(crate) fn on_view(
+        core: &'p Core,
+        called: &QueryDecl,
+        params: &[QueryParam],
+        serves: Serves<'_>,
+        (posture, view): (crate::home::DisclosureFingerprint, Arc<ReadView>),
+    ) -> Result<Self, Error> {
         let (decl, layout, reads, unshown) = reads(core, called, serves)?;
-        let (posture, view) = pinned.answer()?;
         if let Some(QueryAuthority::Requires(ability)) = decl.authority() {
             view.require_on_branch(ability)?;
         }
@@ -243,7 +252,11 @@ impl<'p> Matcher<'p> {
         work: &Work,
     ) -> Result<Vec<(RowRef, Slots)>, Error> {
         work.charge(usize_to_u64(ids.len()), self.projection_bytes(ids.len()))?;
-        disclose_fields(&self.view, (self.layout, &self.reads), ids)
+        disclose_fields(&self.view, self.selection(), ids)
+    }
+
+    pub(crate) fn selection(&self) -> (&EntityLayout, &[usize]) {
+        (self.layout, &self.reads)
     }
 
     /// The aspects of every field read of each row.

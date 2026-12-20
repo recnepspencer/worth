@@ -94,6 +94,10 @@ pub(crate) struct QueryCall<'q> {
 }
 
 impl<'q> QueryCall<'q> {
+    pub(crate) fn params(&self) -> &[QueryParam] {
+        &self.params
+    }
+
     /// The call `query` makes, after [`registered`] admits `Q`.
     pub(crate) fn of<Q: WorthQuery>(
         core: &Core,

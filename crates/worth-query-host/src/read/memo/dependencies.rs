@@ -1,10 +1,10 @@
 //! Validate the union at the caller's commit, independently of which
 //! children remain resident. Diff once per distinct projection scope.
 use super::{keys, Cached, Dependency, Error, MemoDisclosure, Pinned, Reading, Versions};
-use crate::memo::Cell;
+use crate::memo::{Cell, Selector};
 use std::collections::{BTreeMap, BTreeSet};
 use worth_query_decl::ProducerDecl;
-use worth_value::Value;
+use worth_value::{InlineBytes, Value};
 
 fn producer(pinned: &Pinned, name: &str) -> Option<ProducerDecl> {
     pinned
@@ -46,8 +46,12 @@ pub(super) fn valid(
     if let Some((decl, reading)) = direct {
         readings.push((decl, *reading));
     }
+    let mut predicates = BTreeMap::<Selector, Vec<&[u8]>>::new();
     for dep in &cached.dependencies {
         match dep {
+            Dependency::Predicate(selector, bytes) => {
+                predicates.entry(*selector).or_default().push(bytes);
+            }
             Dependency::Reading {
                 producer: name,
                 relation,
@@ -61,6 +65,7 @@ pub(super) fn valid(
                     Reading {
                         inputs: &[],
                         seed: 0,
+                        queries: false,
                         relation: *relation,
                         rows: rows.as_deref(),
                     },
@@ -101,7 +106,7 @@ pub(super) fn valid(
             return Ok(false);
         }
     }
-    Ok(true)
+    super::predicates::valid(pinned, disclosure, cached.from, predicates)
 }
 
 // Store ordinary typed Home fields. The enclosing slot binds program,
@@ -112,19 +117,36 @@ pub(super) fn encode(
     row: &mut Vec<Value>,
 ) -> Result<(), Error> {
     for dep in deps {
-        let name = match dep {
-            Dependency::Reading { producer, .. } | Dependency::Output(producer, _) => *producer,
+        let mut bind = |name: &'static str| -> Result<(), Error> {
+            let decl = producer(pinned, name).ok_or(Error::Undeclared { name })?;
+            row.push(Value::Text(name.into()));
+            row.push(Value::UInt(decl.version().into()));
+            row.push(Value::UInt(decl.output().schema_digest()));
+            Ok(())
         };
-        let decl = producer(pinned, name).ok_or(Error::Undeclared { name })?;
-        row.push(Value::Text(name.into()));
-        row.push(Value::UInt(decl.version().into()));
-        row.push(Value::UInt(decl.output().schema_digest()));
         match dep {
-            Dependency::Output(_, id) => row.push(Value::Entity(*id)),
-            Dependency::Reading { relation, rows, .. } => {
+            Dependency::Output(name, id) => {
+                bind(name)?;
+                row.push(Value::Entity(*id));
+            }
+            Dependency::Reading {
+                producer,
+                relation,
+                rows,
+            } => {
+                bind(producer)?;
                 row.push(Value::Text(relation.unwrap_or_default().into()));
                 row.push(Value::Bool(rows.is_some()));
                 row.extend(rows.iter().flatten().copied().map(Value::Entity));
+            }
+            Dependency::Predicate(selector, bytes) => {
+                let (spatial, name) = match selector {
+                    Selector::Spatial(name) => (true, *name),
+                    Selector::Query(name) => (false, *name),
+                };
+                row.push(Value::Bool(spatial));
+                row.push(Value::Text(name.into()));
+                row.push(Value::Bytes(InlineBytes::try_new(bytes.clone())?));
             }
         }
     }
@@ -134,6 +156,30 @@ pub(super) fn encode(
 pub(super) fn decode(pinned: &Pinned, mut tail: &[Value]) -> Option<BTreeSet<Dependency>> {
     let mut deps = BTreeSet::new();
     while !tail.is_empty() {
+        if let [Value::Bool(spatial), Value::Text(name), Value::Bytes(bytes), rest @ ..] = tail {
+            let program = &pinned.core.program;
+            let selector = if *spatial {
+                Selector::Spatial(
+                    program
+                        .indexes()
+                        .iter()
+                        .find(|i| i.name() == name.as_ref())?
+                        .name(),
+                )
+            } else {
+                Selector::Query(
+                    program
+                        .parts()
+                        .queries
+                        .iter()
+                        .find(|q| q.name() == name.as_ref())?
+                        .name(),
+                )
+            };
+            deps.insert(Dependency::Predicate(selector, bytes.as_bytes().to_vec()));
+            tail = rest;
+            continue;
+        }
         let [Value::Text(name), Value::UInt(version), Value::UInt(schema), rest @ ..] = tail else {
             return None;
         };
