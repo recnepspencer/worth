@@ -130,17 +130,26 @@ impl Postings {
                     {
                         continue;
                     }
-                    let id = (*target, idx);
-                    reads.push(if insert {
-                        IntervalEdit::Put(id, Interval::new(bounds.0, bounds.1)?)
-                    } else {
-                        IntervalEdit::Remove(id, bounds.0)
-                    });
+                    reads.push((bounds.0, (*target, idx), insert.then_some(bounds.1)));
                 }
             }
         }
         self.watches = self.watches.edit_batch(watches)?;
-        self.reverse = self.reverse.edit_batch(reads)?;
+        // Sort borrowed bounds into tree order before expanding to owned
+        // edits. This keeps the tree's merge scratch bounded even when a
+        // single target records millions of reads. For an equal (low, id)
+        // the removal sorts before the put, including across batch cuts.
+        reads.sort_unstable();
+        for batch in reads.chunks(16 * 1024) {
+            let mut edits = Vec::with_capacity(batch.len());
+            for &(low, id, high) in batch {
+                edits.push(match high {
+                    Some(high) => IntervalEdit::Put(id, Interval::new(*low, *high)?),
+                    None => IntervalEdit::Remove(id, *low),
+                });
+            }
+            self.reverse = self.reverse.edit_batch(edits)?;
+        }
         self.owners = self.owners.edit_batch(outputs)?;
         Ok(())
     }
@@ -165,8 +174,8 @@ impl Postings {
     }
 }
 
-fn interval(read: &Read) -> (RowKey, RowKey) {
-    match *read {
+fn interval(read: &Read) -> (&RowKey, &RowKey) {
+    match read {
         Read::Row { key, .. } | Read::Output { row: key, .. } => (key, key),
         Read::Range { low, high, .. } => (low, high),
     }

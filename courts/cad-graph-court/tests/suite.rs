@@ -25,6 +25,7 @@ mod suite {
     mod index_history;
     mod index_probes;
     mod indexed_disclosure;
+    mod journal_scaling;
     mod keyed_runs;
     mod large_geometry_spillover;
     mod lifecycle_and_gold;

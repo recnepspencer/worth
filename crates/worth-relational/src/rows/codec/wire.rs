@@ -237,9 +237,14 @@ impl WorthBinaryValue for StoredCell {
     const FINGERPRINT: TypeFingerprint = Vec::<StoredValueWire>::FINGERPRINT;
     const MIN_WIRE_BYTES: usize = Vec::<StoredValueWire>::MIN_WIRE_BYTES;
 
-    // The list codec counts the fields against the decode budget.
+    // An aspect with a single field is a scalar. Its arity word and
+    // field bytes stay identical to the sequence layout for commit IDs.
     fn encode(&self, out: &mut ColumnWriter) -> Result<(), Error> {
-        out.write(&self.slots().map(StoredValueWire).collect::<Vec<_>>())
+        out.write_scalar_or_list(self.len(), |i| {
+            self.slot(i)
+                .map(StoredValueWire)
+                .ok_or(non_canonical("missing field"))
+        })
     }
 
     // Fields decode straight into the cell, as the list encode writes:
@@ -247,7 +252,7 @@ impl WorthBinaryValue for StoredCell {
     fn decode(input: &mut ColumnReader<'_>) -> Result<Self, Error> {
         let push = |fields: &mut CellFields, field: StoredValueWire| fields.push(field.0);
         input
-            .read_list(CellFields::Inline, push)
+            .read_scalar_or_list(CellFields::Inline, push)
             .map(CellFields::into_cell)
     }
 }

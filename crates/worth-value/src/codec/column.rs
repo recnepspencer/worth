@@ -7,6 +7,7 @@ use crate::Error;
 mod admission;
 mod frame;
 mod opaque;
+mod sequence;
 
 pub use admission::{decode_admitted, decode_evolved, encode_column, ColumnBytes};
 
@@ -112,6 +113,16 @@ impl ColumnWriter {
                 "WorthBinaryValue types must encode to at least one byte"
             )
         };
+        self.descend(|out| {
+            if framed {
+                out.frame(value)
+            } else {
+                value.encode(out)
+            }
+        })
+    }
+
+    fn descend(&mut self, write: impl FnOnce(&mut Self) -> Result<(), Error>) -> Result<(), Error> {
         let maximum = DecodeBudget::STORED.depth();
         if self.depth >= maximum {
             let maximum = u64::from(maximum);
@@ -121,11 +132,7 @@ impl ColumnWriter {
             });
         }
         self.depth += 1;
-        let written = if framed {
-            self.frame(value)
-        } else {
-            value.encode(self)
-        };
+        let written = write(self);
         self.depth -= 1;
         written
     }
@@ -352,9 +359,18 @@ impl<'a> ColumnReader<'a> {
     pub(super) fn list<T: WorthBinaryValue, U, L>(
         &mut self,
         start: impl FnOnce(Vec<U>) -> L,
-        mut push: impl FnMut(&mut L, T),
+        push: impl FnMut(&mut L, T),
     ) -> Result<L, Error> {
         let count = self.take_items(T::MIN_WIRE_BYTES)?;
+        self.elements(count, start, push)
+    }
+
+    fn elements<T: WorthBinaryValue, U, L>(
+        &mut self,
+        count: usize,
+        start: impl FnOnce(Vec<U>) -> L,
+        mut push: impl FnMut(&mut L, T),
+    ) -> Result<L, Error> {
         let reserved = Self::reserve(count).map_err(|error| self.fail(error))?;
         let mut list = start(reserved);
         for _ in 0..count {

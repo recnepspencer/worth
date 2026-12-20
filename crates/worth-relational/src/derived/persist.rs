@@ -20,7 +20,17 @@ pub(crate) struct DerivedParts {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub struct Settled {
+pub struct Settled(pub(super) Arc<Settlement>);
+
+impl std::ops::Deref for Settled {
+    type Target = Settlement;
+    fn deref(&self) -> &Settlement {
+        &self.0
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Settlement {
     pub(super) value: Produced,
     pub(super) changed: Stamp,
     pub(super) tolerant: Stamp,
@@ -243,14 +253,14 @@ impl DerivedState {
                 }),
             })
             .collect::<Option<Vec<_>>>()?;
-        Some(Settled {
+        Some(Settled(Arc::new(Settlement {
             watches: self.watches(node.node),
             value: node.value?,
             changed: node.changed,
             tolerant: node.changed_beyond_tolerance,
             anchor: node.anchor,
             reads,
-        })
+        })))
     }
 
     /// `settled` as the parts of `node`, each output it read named by the

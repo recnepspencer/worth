@@ -31,6 +31,16 @@ pub struct Snapshot {
     pub rows: RowSpace,
     pub indexes: IndexSet,
     pub derived: Option<DerivedState>,
+    pub(crate) cold: Option<Box<(bool, crate::derived::wave::FootprintIndex)>>,
+}
+
+impl Snapshot {
+    /// A checkpoint can also turn a live base cold between seal and stage.
+    pub(crate) fn keep_cold(&mut self) {
+        if let Some(state) = self.derived.take() {
+            self.cold = Some(Box::new((state.has_deferred(), state.footprints)));
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

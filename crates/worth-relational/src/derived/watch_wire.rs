@@ -30,7 +30,12 @@ impl WorthBinaryValue for Watch {
                 out.write_tag_u8(3);
                 out.write(range)?;
                 out.write(predecessor)?;
-                out.write(hit)
+                out.write(&hit.is_some())?;
+                if let Some((key, id)) = hit {
+                    out.write_opaque(key, KeyRange::MAX_KEY_BYTES)?;
+                    out.write(id)?;
+                }
+                Ok(())
             }
         }
     }
@@ -49,7 +54,11 @@ impl WorthBinaryValue for Watch {
             3 => {
                 let range: KeyRange = input.read()?;
                 let predecessor = input.read()?;
-                let hit: Option<(Vec<u8>, worth_id::EntityId)> = input.read()?;
+                let hit = if input.read::<bool>()? {
+                    Some((input.read_opaque(KeyRange::MAX_KEY_BYTES)?, input.read()?))
+                } else {
+                    None
+                };
                 if hit
                     .as_ref()
                     .is_some_and(|(key, _)| !range.ends_at(predecessor, key))

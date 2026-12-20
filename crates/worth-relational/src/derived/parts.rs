@@ -11,7 +11,7 @@ use worth_value::{
 };
 
 use super::footprint::Footprint;
-use super::persist::{DerivedParts, Read, Settled};
+use super::persist::{DerivedParts, Read, Settled, Settlement};
 use super::state::{DerivedState, Target};
 use super::wave::FootprintIndex;
 use crate::pages::{Incoming, Outgoing, PageCodec, PagedTreeStore, Pages};
@@ -348,12 +348,12 @@ fn get_settled(input: &mut ColumnReader<'_>) -> Result<Settled, ValueError> {
             tag => reads.push(get_read(input, tag)?),
         }
     }
-    Ok(Settled {
+    Ok(Settled(std::sync::Arc::new(Settlement {
         watches,
         value,
         changed,
         tolerant,
         anchor,
         reads,
-    })
+    })))
 }

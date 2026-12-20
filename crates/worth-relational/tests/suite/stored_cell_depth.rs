@@ -58,3 +58,27 @@ fn an_empty_cell_one_level_past_what_a_writer_admits_is_refused_by_its_reader() 
         refused
     );
 }
+
+#[test]
+fn scalar_aspects_keep_their_wire_image_and_lists_share_the_column_budget() {
+    use worth_value::Value;
+    let scalar = cell(vec![Value::UInt(42)]);
+    let mut image = StoredCell::FINGERPRINT.wire_tag().to_le_bytes().to_vec();
+    image.extend(1_u32.to_le_bytes());
+    image.push(0); // inline
+    image.extend_from_slice(&encode_column(&Value::UInt(42)).unwrap().as_bytes()[8..]);
+    assert_eq!(encode_column(&scalar).unwrap().as_bytes(), image);
+    let fields = cell(vec![Value::UInt(4), Value::UInt(2)]);
+    let cells = vec![scalar, fields.clone(), fields];
+    let bytes = encode_column(&cells).unwrap();
+    let budget = |items| DecodeBudget::new(bytes.as_bytes().len(), 64, items);
+    // Three cells and two variable-length pairs. The scalar has fixed arity.
+    assert_eq!(decode_admitted(bytes.as_bytes(), budget(7)), Ok(cells));
+    assert_eq!(
+        decode_admitted::<Vec<StoredCell>>(bytes.as_bytes(), budget(6)),
+        Err(Error::OverBudget {
+            what: "items",
+            maximum: 6
+        })
+    );
+}
