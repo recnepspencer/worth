@@ -13,7 +13,7 @@ use worth_id::{EntityId, SchemaAspectId};
 
 use super::lookup::DisclosedLookup;
 use super::{DisclosedFields, ReadView};
-use crate::rows::{directory_key, named, out_key, Edge, RowKey, RowSpace, Scope, SystemCluster};
+use crate::rows::{named, out_key, Edge, RowKey, RowSpace, Scope, SystemCluster};
 use crate::schema::WalkDirection;
 use crate::walks::{adjacent, breadth_first, Adjacency, Route, WalkLimit, Walked};
 use crate::Error;
@@ -119,55 +119,69 @@ impl ReadView {
     /// both endpoints and any identified edge row under its own authority.
     /// Rewiring a visible edge removes the old pair and adds the new one.
     pub fn edge_diff_from(&self, from: &ReadView) -> Result<Vec<EdgeDiff>, Error> {
+        let candidates = self.edge_candidates(from)?;
+        let (old, new) = (from.rows(), self.rows());
         let mut changes = Vec::new();
-        for edge in self.edge_candidates(from)? {
-            // References to home records share the index but are not relations.
-            if edge.references_record() {
-                continue;
-            }
-            let Edge {
-                kind,
-                from: source,
-                to,
-            } = edge;
-            let before = from.related(kind, source, to)?;
-            let after = self.related(kind, source, to)?;
-            let change = match (before, after) {
-                (false, true) => EdgeChangeKind::Added,
-                (true, false) => EdgeChangeKind::Removed,
-                _ => continue,
-            };
-            changes.push(EdgeDiff {
-                kind,
-                from: source,
-                to,
-                change,
-            });
-        }
+        from.disclose(|before_d| {
+            self.disclose(|after_d| {
+                let mut before_admit = std::collections::BTreeMap::new();
+                let mut after_admit = std::collections::BTreeMap::new();
+                let mut before_reader = Disclosed::over(old, before_d);
+                let mut after_reader = Disclosed::over(new, after_d);
+                for edge in candidates {
+                    // References to home records share the index but are not relations.
+                    if edge.references_record() {
+                        continue;
+                    }
+                    let Edge {
+                        kind,
+                        from: source,
+                        to,
+                    } = edge;
+                    self.schema.relation(kind)?;
+                    let before =
+                        edge_visible(old, &mut before_reader, &mut before_admit, kind, source, to)?;
+                    let after =
+                        edge_visible(new, &mut after_reader, &mut after_admit, kind, source, to)?;
+                    let change = match (before, after) {
+                        (false, true) => EdgeChangeKind::Added,
+                        (true, false) => EdgeChangeKind::Removed,
+                        _ => continue,
+                    };
+                    changes.push(EdgeDiff {
+                        kind,
+                        from: source,
+                        to,
+                        change,
+                    });
+                }
+                Ok(())
+            })
+        })?;
         Ok(changes)
     }
 
     fn edge_candidates(&self, from: &Self) -> Result<BTreeSet<Edge>, Error> {
         let (old, new) = (from.rows(), self.rows());
-        if self.same_filter(from)? {
+        let same_filter = self.same_filter(from)?;
+        if same_filter || super::diff_scope::incremental_eligible(self, from)? {
             let (rows, entered) = old.diff(new)?;
             self.note_entered(entered);
-            // Births and deletions already change the incident half-edges.
-            // A move can hide an unchanged endpoint or identified edge row.
-            let moved = rows.iter().any(|row| {
-                row.key == directory_key(row.key.entity())
-                    && matches!((&row.before, &row.after),
-                        (Some(a), Some(b)) if a.cell() != b.cell())
-            });
-            if !moved {
-                return Ok(rows
+            if let Some(affected) =
+                super::diff_scope::affected_entities(self, from, &rows, same_filter)?
+            {
+                let mut edges: BTreeSet<Edge> = rows
                     .iter()
                     .filter_map(|row| Edge::from_out_row(&row.key))
-                    .collect());
+                    .collect();
+                if !affected.is_empty() {
+                    super::diff_scope::incident_edges(self, (old, new), &affected, &mut edges)?;
+                }
+                return Ok(edges);
             }
         }
-        // A different filter can change even untouched edges. Each directed
-        // pair needs only its forward half, from either side of the diff.
+        // A different home-tier filter or large propagation can change even
+        // untouched edges. Each directed pair needs only its forward half.
         let range = RowKey::cluster_range(Scope::Branch, SystemCluster::RelationOut.id());
         let mut edges = BTreeSet::new();
         for rows in [old, new] {
@@ -341,5 +355,38 @@ impl ReadView {
             breadth_first(reader, (relation, WalkDirection::Out), &[from], stop)
         })?;
         Ok(walked.steps().iter().any(|(_, entity)| *entity == to))
+    }
+}
+
+fn admits_cached(
+    reader: &mut Disclosed<'_, '_>,
+    cache: &mut std::collections::BTreeMap<EntityId, bool>,
+    entity: EntityId,
+) -> Result<bool, Error> {
+    if let Some(&allowed) = cache.get(&entity) {
+        return Ok(allowed);
+    }
+    let allowed = reader.admits(entity)?;
+    cache.insert(entity, allowed);
+    Ok(allowed)
+}
+
+fn edge_visible(
+    rows: &RowSpace,
+    reader: &mut Disclosed<'_, '_>,
+    cache: &mut std::collections::BTreeMap<EntityId, bool>,
+    kind: u32,
+    from: EntityId,
+    to: EntityId,
+) -> Result<bool, Error> {
+    if !admits_cached(reader, cache, from)? || !admits_cached(reader, cache, to)? {
+        return Ok(false);
+    }
+    match rows.get(&out_key(from, kind, to))? {
+        Some(half) => match named(half.cell()) {
+            Some(row) => admits_cached(reader, cache, row),
+            None => Ok(true),
+        },
+        None => Ok(false),
     }
 }

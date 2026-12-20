@@ -1,9 +1,12 @@
 //! Declaration checks without a running home.
 #![forbid(unsafe_code)]
 
-use std::collections::BTreeSet;
-use worth_id::TableId;
-use worth_schema::{validate_schemes, Error, NamingScheme};
+use std::collections::{BTreeMap, BTreeSet};
+use worth_authz::{Ability, Hop, PathRule, RebacPolicy, RelationKind, Rights};
+use worth_id::{SchemaAspectId, TableId};
+use worth_schema::{
+    validate_authority, validate_schemes, validate_shapes, Error, NamingScheme, RelationDecl,
+};
 use worth_value::WorthBinaryValue;
 
 #[test]
@@ -33,6 +36,40 @@ fn split_alphabet_requires_distinct_sides() {
         validate_schemes(&[scheme.split_into(&[1, 1])], &tables),
         Err(Error::Schema(
             "a naming scheme's split rule repeats a discriminator"
+        ))
+    ));
+}
+
+#[test]
+fn authority_rejects_reserved_record_reference_relation_kind() {
+    let reserved = RelationKind::new(u32::MAX);
+    let read = Rights::of(&[Ability::Read]);
+    let policies = [
+        RebacPolicy::new().inherit_through(reserved),
+        RebacPolicy::new().deny_on_relation(reserved, read),
+        RebacPolicy::new().path(PathRule::allow(read).hop(Hop::out(reserved))),
+    ];
+    let (tables, aspects) = (BTreeSet::new(), BTreeMap::new());
+    for policy in policies {
+        assert!(matches!(
+            validate_authority(None, &tables, &policy, &aspects),
+            Err(Error::Schema(
+                "a policy rule cannot use the reserved record-reference relation"
+            ))
+        ));
+    }
+}
+
+#[test]
+fn shape_validation_rejects_reserved_record_reference_relation_decl() {
+    let node = TableId::new(1);
+    let tables = BTreeSet::from([node]);
+    let aspects = BTreeMap::new();
+    let relations = BTreeMap::from([(u32::MAX, RelationDecl::new(u32::MAX, node, node))]);
+    assert!(matches!(
+        validate_shapes(&tables, &aspects, &relations, SchemaAspectId::new(0)),
+        Err(Error::Schema(
+            "relation kind u32::MAX is reserved for record references"
         ))
     ));
 }

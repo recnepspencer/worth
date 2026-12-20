@@ -175,7 +175,10 @@ impl Store {
                 checkpointed: manifest.checkpoint_lsn,
             });
         }
-        let generation = manifest.checkpoint_generation + 1;
+        let generation = manifest
+            .checkpoint_generation
+            .checked_add(1)
+            .ok_or(Error::Exhausted)?;
         drop(manifest);
         self.blobs.persist_index()?;
         let sealed = self.wal.seal()?;

@@ -259,7 +259,12 @@ impl DbRoot {
                     self.commit(parent)?
                 };
                 let writes = node.writes.load()?;
-                parts.advance_footprints(schema, &destination.snapshot.rows, &writes, None)?;
+                parts.advance_footprints(
+                    schema,
+                    &destination.snapshot.rows,
+                    writes.iter().map(|w| w.key),
+                    None,
+                )?;
             }
             let stamp = crate::rows::phase_stamp(node.clock, crate::rows::REPOINTED);
             let revision = parts.revision.max(stamp);

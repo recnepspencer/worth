@@ -2,7 +2,7 @@
 use super::parts::ColdParts;
 use super::DerivedDelta;
 use crate::pages::Spilled;
-use crate::rows::LoggedWrite;
+use crate::rows::{CommitWrite, LoggedWrite};
 use std::collections::BTreeSet;
 
 use super::advance::advance_marking;
@@ -60,12 +60,12 @@ impl DerivedDelta {
         parts: &ColdParts,
         schema: &Schema,
         (parent, rows): (&RowSpace, &RowSpace),
-        writes: &[LoggedWrite],
+        writes: &[CommitWrite],
     ) -> Result<Self, Error> {
         let mut targets = Vec::new();
         for write in writes
             .iter()
-            .filter(|w| super::advance::is_directory(&w.key) && w.after.is_some())
+            .filter(|w| super::advance::is_directory(&w.key) && w.present)
         {
             if parent.get(&write.key)?.is_none() {
                 super::advance::declare_for(schema, write.key.entity(), &mut targets)?;

@@ -9,6 +9,7 @@ mod branch_rights;
 mod causal;
 mod class_owner;
 mod commit_meta;
+mod diff_scope;
 mod fields;
 mod footprint;
 mod fresh_auth;

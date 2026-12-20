@@ -12,6 +12,7 @@
 
 mod suite {
     mod checkpoint_flush;
+    mod large_page_bodies;
     mod lease_counters;
     mod page_cache;
     mod refusal_specs;

@@ -4,6 +4,7 @@ mod suite {
     mod burst_reclaim;
     mod chunked_wal_scaling;
     mod cold_reopen;
+    mod lazy_index_and_truncation;
     mod small_commit_parity;
     mod steady_commits;
     mod warm_page_hits;

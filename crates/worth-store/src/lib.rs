@@ -88,7 +88,7 @@ pub use media::{
     AchievedDurability, DirectoryMode, FaultEffect, FaultPlan, FsMedia, Media,
     MediaCounterObserver, MediaCounterSnapshot, RamDisk, RamMedia, SyncStrength, WriterLease,
 };
-pub use pages::{PageRef, PagedNodeStore, PinnedFrame, RootPin, MAX_PAGE_BYTES};
+pub use pages::{PageRef, PagedNodeStore, PinnedFrame, RootPin, MAX_PAGE_BYTES, MAX_PAGE_CHILDREN};
 pub use recovery::{RecoveredRecord, Recovery, RecoveryReader, RecoveryReport};
 pub use store::{ArchiveControl, CoveredRange, DurableRange, Store, StoreSource};
 pub use wal::WalGroupCommitPolicy;

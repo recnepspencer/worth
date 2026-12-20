@@ -15,7 +15,7 @@ use super::persist::{DerivedParts, Read, Settled};
 use super::state::{DerivedState, Target};
 use super::wave::FootprintIndex;
 use crate::pages::{Incoming, Outgoing, PageCodec, PagedTreeStore, Pages};
-use crate::rows::{LoggedWrite, RowKey, RowSpace, StoredCell};
+use crate::rows::{RowKey, RowSpace, StoredCell};
 use crate::schema::{Produced, ProducerFailure, Schema, StoredDerivedOutput};
 use crate::Error;
 
@@ -65,13 +65,12 @@ impl ColdParts {
         &mut self,
         schema: &Schema,
         rows: &RowSpace,
-        writes: &[LoggedWrite],
+        keys: impl IntoIterator<Item = RowKey>,
         settled: Option<FootprintIndex>,
     ) -> Result<(), Error> {
         match settled {
             Some(index) => self.footprints = index,
             None => {
-                let keys = writes.iter().map(|w| w.key);
                 self.footprints
                     .sync_keys(schema, rows, keys, None, &|_| Ok(true))?;
             }

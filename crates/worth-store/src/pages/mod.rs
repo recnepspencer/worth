@@ -1,6 +1,9 @@
 //! Fixed-size page slots behind the frame cache.
 
 mod collection;
+mod disk_index;
+mod index_encode;
+mod index_wire;
 mod node_store;
 mod pins;
 mod table;
@@ -16,6 +19,8 @@ pub(crate) use crate::cache::PAGE_SLOT_BYTES;
 const PAGE_HEADER_BYTES: usize = 16;
 /// The largest page payload.
 pub const MAX_PAGE_BYTES: usize = PAGE_SLOT_BYTES - PAGE_HEADER_BYTES;
+/// The most child references one page may carry.
+pub const MAX_PAGE_CHILDREN: usize = 16_384;
 const SLOTS_NAME: &str = "pages/slots.dat";
 
 /// One page: its slot and the generation the slot was allocated at.

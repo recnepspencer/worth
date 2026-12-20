@@ -1,7 +1,7 @@
 //! Principal table and path predicate validation.
 use crate::{AspectDecl, Error};
 use std::collections::{BTreeMap, BTreeSet};
-use worth_authz::{FieldPolicy, Hop, RebacPolicy};
+use worth_authz::{FieldPolicy, Hop, RebacPolicy, RelationKind};
 use worth_id::{SchemaAspectId, TableId};
 
 /// Refuses a principal table the schema does not declare, and a path rule
@@ -17,6 +17,14 @@ pub fn validate_authority(
         && !tables.contains(&table)
     {
         return Err(Error::UnknownTable(table));
+    }
+    if policy
+        .deciding_relations()
+        .contains(&RelationKind::new(u32::MAX))
+    {
+        return Err(Error::Schema(
+            "a policy rule cannot use the reserved record-reference relation",
+        ));
     }
     let hops = policy.path_rules().iter().flat_map(|rule| rule.hops());
     for predicate in hops.filter_map(Hop::predicate) {

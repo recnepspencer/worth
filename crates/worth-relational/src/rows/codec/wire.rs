@@ -341,18 +341,3 @@ impl PageCodec for RowVersion {
         })
     }
 }
-
-impl PageCodec for Vec<LoggedWrite> {
-    type Wire = Vec<LoggedWrite>;
-
-    fn wire(&self, _: &mut Outgoing<'_>) -> Result<Self::Wire, crate::Error> {
-        Ok(self.clone())
-    }
-
-    fn unwire(mut wire: Self::Wire, incoming: &mut Incoming<'_>) -> Result<Self, crate::Error> {
-        for write in &mut wire {
-            write.warm(incoming.pages())?;
-        }
-        Ok(wire)
-    }
-}

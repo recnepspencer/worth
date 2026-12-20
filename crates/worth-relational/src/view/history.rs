@@ -231,25 +231,33 @@ impl ReadView {
         include: impl Fn(&RowKey) -> bool,
     ) -> Result<BTreeSet<(EntityId, SchemaAspectId)>, Error> {
         let (old, new) = (from.rows(), self.rows());
-        // A change of filter can expose or hide an unchanged bundle. The
-        // structural diff alone is complete only under equivalent filters.
-        if !self.same_filter(from)? {
-            let mut keys = BTreeSet::new();
-            let first = RowKey::cluster_range(Scope::Branch, 0);
-            let last = RowKey::cluster_range(Scope::Branch, RESERVED_CLUSTERS - 1);
-            let application = *first.start()..=*last.end();
-            for rows in [old, new] {
-                rows.scan(&application, |key, _| {
-                    if include(key) {
-                        keys.insert((key.entity(), key.aspect()));
-                    }
-                })?;
+        let same_filter = self.same_filter(from)?;
+        if same_filter || super::diff_scope::incremental_eligible(self, from)? {
+            let (rows, entered) = old.diff(new)?;
+            self.note_entered(entered);
+            if let Some(affected) =
+                super::diff_scope::affected_entities(self, from, &rows, same_filter)?
+            {
+                let mut aspects =
+                    changed_aspects((old, new), rows.into_iter().map(|row| row.key), &include)?;
+                super::diff_scope::entity_aspects((old, new), &affected, include, &mut aspects)?;
+                return Ok(aspects);
             }
-            return Ok(keys);
         }
-        let (rows, entered) = old.diff(new)?;
-        self.note_entered(entered);
-        changed_aspects((old, new), rows.into_iter().map(|row| row.key), include)
+        // A different home-tier filter or large propagation can expose or hide
+        // any unchanged bundle; fall back to scanning application clusters.
+        let mut keys = BTreeSet::new();
+        let first = RowKey::cluster_range(Scope::Branch, 0);
+        let last = RowKey::cluster_range(Scope::Branch, RESERVED_CLUSTERS - 1);
+        let application = *first.start()..=*last.end();
+        for rows in [old, new] {
+            rows.scan(&application, |key, _| {
+                if include(key) {
+                    keys.insert((key.entity(), key.aspect()));
+                }
+            })?;
+        }
+        Ok(keys)
     }
 
     /// Refuse unrelated audiences before comparing either rows or edges.

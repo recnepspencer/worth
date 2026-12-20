@@ -16,7 +16,7 @@ use super::Attribution;
 use crate::derived::DerivedState;
 use crate::indexes::IndexSet;
 use crate::pages::{PagedTreeStore, Pages, Spilled};
-use crate::rows::{LoggedWrite, RowSpace};
+use crate::rows::{CommitWrite, RowSpace};
 use crate::schema::InvariantSetDigest;
 use crate::Error;
 
@@ -93,7 +93,7 @@ pub struct CommitNode {
     pub kind: CommitKind,
     pub undo_group: u64,
     /// The commit's row writes, on their own pages once checkpointed.
-    pub writes: Spilled<Vec<LoggedWrite>>,
+    pub writes: Spilled<Vec<CommitWrite>>,
     pub derived_delta: Option<Spilled<crate::derived::DerivedDelta>>,
     pub effects: Vec<u64>,
     pub snapshot: Snapshot,

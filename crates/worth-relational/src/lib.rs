@@ -135,12 +135,13 @@ pub use pages::{put_tree, read_body, take_tree, transplant, write_body, Pages, T
 pub use rows::{
     all_edges, aspect_key, aspect_of, cell, dead_key, directory_key, due_key, flight_key,
     key_entities, locate, named, ordered_time, policy_key, posture_key, source_record, turn_key,
-    validate_emission, wait_key, ApprovalRow, BranchSharingRow, ClusterSpec, CustodyRow,
-    DirectoryRow, DisclosureInput, Draft, Edge, EffectRow, EmissionSource, GrantRow, GrantWire,
-    HomePosture, LoggedWrite, MergeReviewRow, NameHolderRow, PrincipalRow, ReferenceMarkerRow,
-    RowChange, RowKey, RowMergeMode, RowRead, RowSpace, RowVersion, Scope, SpillKind, SpillRef,
-    StoredCell, StoredValue, SystemCluster, TagRow, UniqueClaimRow, ALL_DESTINATIONS, AUTHORED,
-    MAX_DESTINATIONS, NO_ITEM, RESERVED_CLUSTERS, SPILL_THRESHOLD_BYTES,
+    validate_emission, wait_key, ApprovalRow, BranchSharingRow, ClusterSpec, CommitWrite,
+    CustodyRow, DirectoryRow, DisclosureInput, Draft, Edge, EffectRow, EmissionSource, GrantRow,
+    GrantWire, HomePosture, LoggedWrite, MergeReviewRow, NameHolderRow, PrincipalRow,
+    ReferenceMarkerRow, RowChange, RowKey, RowMergeMode, RowRead, RowSpace, RowVersion, Scope,
+    SpillKind, SpillRef, StoredCell, StoredValue, SystemCluster, TagRow, UniqueClaimRow,
+    ALL_DESTINATIONS, AUTHORED, MAX_DESTINATIONS, NO_ITEM, RESERVED_CLUSTERS,
+    SPILL_THRESHOLD_BYTES,
 };
 pub use schema::Order;
 pub use view::{

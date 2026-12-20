@@ -12,7 +12,7 @@ use crate::Error;
 use worth_relational::Schema;
 use worth_relational::{is_lineage_row, NameHolder, Record};
 use worth_relational::{
-    ClusterSpec, Draft, Edge, LoggedWrite, RowKey, RowRead, RowSpace, StoredCell,
+    ClusterSpec, CommitWrite, Draft, Edge, RowKey, RowRead, RowSpace, StoredCell,
 };
 use worth_relational::{Destination, MergeConflict, Tx};
 
@@ -170,11 +170,11 @@ impl MergeInputs {
 /// since, so they are stamped as they stand and none that is gone returns.
 pub(super) fn restamp_again(
     tx: &mut Tx,
-    replayed: &[LoggedWrite],
+    replayed: &[CommitWrite],
     written: &BTreeSet<RowKey>,
 ) -> Result<Vec<(RowKey, Option<StoredCell>)>, Error> {
     let mut restamped = Vec::new();
-    for LoggedWrite { key, .. } in replayed.iter().filter(|write| write.restamped) {
+    for CommitWrite { key, .. } in replayed.iter().filter(|write| write.restamped) {
         let standing = tx.edit_draft().get_committed(key)?;
         if let Some(cell) = &standing
             && !written.contains(key)

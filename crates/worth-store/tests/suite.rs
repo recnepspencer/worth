@@ -33,11 +33,14 @@ mod suite {
     mod fs_media;
     mod group_commit;
     mod media_failure_fusing;
+    mod page_index_integrity;
+    mod page_index_replay_and_caps;
     mod quint_traces;
     mod ram_media;
     mod recovery_oracle;
     mod recursive_recovery;
     mod refusal_specs;
+    mod tail_truncation_recovery;
     mod voter_recovery;
     mod writer_ownership;
 }

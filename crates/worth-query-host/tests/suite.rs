@@ -142,6 +142,8 @@ mod suite {
     mod reparenting;
     mod retention_races;
     mod retired_name_scopes;
+    mod s8_entity_identity_and_history;
+    mod s8_scaling_regressions;
     mod same_branch_rebase;
     mod schedule_definers;
     mod schedule_reads;

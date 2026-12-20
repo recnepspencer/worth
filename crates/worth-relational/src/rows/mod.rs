@@ -31,9 +31,9 @@ pub(crate) use codec::{
     RootRank, ScheduleRow,
 };
 pub use codec::{
-    source_record, validate_emission, ApprovalRow, BranchSharingRow, CustodyRow, DirectoryRow,
-    EffectRow, EmissionSource, GrantRow, LoggedWrite, MergeReviewRow, NameHolderRow, PrincipalRow,
-    ReferenceMarkerRow, TagRow, UniqueClaimRow,
+    source_record, validate_emission, ApprovalRow, BranchSharingRow, CommitWrite, CustodyRow,
+    DirectoryRow, EffectRow, EmissionSource, GrantRow, LoggedWrite, MergeReviewRow, NameHolderRow,
+    PrincipalRow, ReferenceMarkerRow, TagRow, UniqueClaimRow,
 };
 pub use codec::{EffectDisposition, LeaseState};
 pub use draft::Draft;
@@ -55,8 +55,8 @@ pub use key::{key_entities, RowKey, Scope, SystemCluster, NO_ITEM};
 pub(crate) use lease_expiry::expiry_key;
 pub use read::RowRead;
 pub(crate) use read::{Committed, RowCursor};
-pub(crate) use space::RangeStamp;
 pub use space::{aspect_of, RowChange, RowSpace};
+pub(crate) use space::{RangeStamp, RowDiffed};
 pub use spec::{ClusterSpec, DisclosureInput, RowMergeMode};
 pub(crate) use spec::{OnDelete, ReferentialRule};
 pub(crate) use spill::stays_inline;

@@ -299,12 +299,18 @@ fn reserve(media: &dyn Media, admitted: AdmittedRepair) -> Result<Recovered, Err
     })
 }
 
-/// Decode the published index before reserving the epoch. A broken
-/// index must not advance the manifest or discard other indexes.
+/// Open the published index lazily before reserving the epoch. A broken
+/// index header or root table must not advance the manifest or discard other indexes.
 pub(crate) fn load_pages(media: &dyn Media, manifest: &Manifest) -> Result<PageTable, Error> {
     if manifest.page_index == 0 {
         return Ok(PageTable::default());
     }
     let current = index_name(manifest.page_index);
-    PageTable::decode_index(&current, &read_all(media, &current)?)
+    PageTable::open_index(
+        media,
+        current,
+        manifest.home,
+        manifest.page_index,
+        &manifest.roots,
+    )
 }
