@@ -52,15 +52,12 @@ impl DerivedDelta {
 impl ColdParts {
     /// Hands `mark` every blob the settled parts keep alive.
     pub fn held_blobs(&self, mut mark: impl FnMut(&BlobRef)) -> Result<(), Error> {
-        self.tree.visit(
-            ..,
-            |_| true,
-            |_, settled| {
-                let cells = settled.iter().flat_map(Settled::cells);
-                cells.flat_map(StoredCell::held_blobs).for_each(&mut mark);
-            },
-        )?;
-        Ok(())
+        self.visit_settled(|_, settled| {
+            settled
+                .cells()
+                .flat_map(StoredCell::held_blobs)
+                .for_each(&mut mark);
+        })
     }
 }
 

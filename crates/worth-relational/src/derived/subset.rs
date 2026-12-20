@@ -147,8 +147,8 @@ impl Subset {
                     .parts
                     .tree
                     .get(&target)?
-                    .and_then(|part| part.clone())
-                    .ok_or(Error::Corrupt("missing derived target"))?;
+                    .ok_or(Error::Corrupt("missing derived target"))?
+                    .load()?;
                 pending.extend(settled.inputs());
                 slot.insert(settled);
             }

@@ -1,4 +1,4 @@
-//! One interval per recorded read, including absent keys, empty scans,
+//! One interval per target and lower bound, including absent keys, empty scans,
 //! rank gaps and the cluster scans behind spatial and interval probes.
 //! Output ownership also indexes producers a new read may demand.
 use super::delta::{Entry, Replacement};
@@ -16,11 +16,10 @@ use crate::Error;
 use std::collections::BTreeSet;
 use worth_ptree::{Count, Edit, Interval, IntervalEdit, IntervalIndex, IntervalSummary, PTree};
 
-type Reader = (Target, u32);
 type Reverse = IntervalIndex<
     RowKey,
-    Reader,
-    PagedTreeStore<(RowKey, Reader), RowKey, IntervalSummary<RowKey>>,
+    Target,
+    PagedTreeStore<(RowKey, Target), RowKey, IntervalSummary<RowKey>>,
 >;
 type ProbePostings = PTree<Key, Watch, Cover, PagedTreeStore<Key, Watch, Cover>>;
 type Owners = PTree<RowKey, Target, Count, PagedTreeStore<RowKey, Target, Count>>;
@@ -86,12 +85,11 @@ impl Postings {
     }
     pub(super) fn readers(&self, key: RowKey, pending: &mut Vec<Target>) -> Result<(), Error> {
         self.reverse
-            .stab(&key, |(target, _), _, _| pending.push(*target))?;
+            .stab(&key, |target, _, _| pending.push(*target))?;
         Ok(())
     }
 
     pub(super) fn edit(&mut self, changes: &[Replacement], forward: bool) -> Result<(), Error> {
-        let mut reads = Vec::new();
         let mut outputs = Vec::new();
         let mut watches = Vec::new();
         // Release all old keys before inserting new ones (rank swaps).
@@ -120,25 +118,38 @@ impl Postings {
                         });
                     }
                 }
-                for (idx, read) in (0..=u32::MAX).zip(&settled.reads) {
-                    let bounds = interval(read);
-                    if old
-                        .as_ref()
-                        .and_then(|o| o.1.reads.get(worth_id::u32_to_usize(idx)))
-                        .map(interval)
-                        == Some(bounds)
-                    {
-                        continue;
-                    }
-                    reads.push((bounds.0, (*target, idx), insert.then_some(bounds.1)));
-                }
             }
         }
         self.watches = self.watches.edit_batch(watches)?;
+        self.edit_reads(changes, forward)?;
+        self.owners = self.owners.edit_batch(outputs)?;
+        Ok(())
+    }
+
+    fn edit_reads(&mut self, changes: &[Replacement], forward: bool) -> Result<(), Error> {
+        let mut reads = Vec::new();
+        for (target, (before, after)) in changes {
+            let (old, new) = if forward {
+                (before, after)
+            } else {
+                (after, before)
+            };
+            let prior = intervals(old)?;
+            let next = intervals(new)?;
+            for &(low, _) in &prior {
+                if next.binary_search_by_key(&low, |pair| pair.0).is_err() {
+                    reads.push((low, *target, None));
+                }
+            }
+            for (low, high) in next {
+                if prior.binary_search(&(low, high)).is_err() {
+                    reads.push((low, *target, Some(high)));
+                }
+            }
+        }
         // Sort borrowed bounds into tree order before expanding to owned
         // edits. This keeps the tree's merge scratch bounded even when a
-        // single target records millions of reads. For an equal (low, id)
-        // the removal sorts before the put, including across batch cuts.
+        // single target records millions of reads.
         reads.sort_unstable();
         for batch in reads.chunks(16 * 1024) {
             let mut edits = Vec::with_capacity(batch.len());
@@ -150,7 +161,6 @@ impl Postings {
             }
             self.reverse = self.reverse.edit_batch(edits)?;
         }
-        self.owners = self.owners.edit_batch(outputs)?;
         Ok(())
     }
 
@@ -172,6 +182,29 @@ impl Postings {
         )?;
         Ok(())
     }
+}
+
+// For one reader, intervals with a common low have exactly the same
+// union as the widest one. Only the forward record needs read order and
+// multiplicity. Diff the unions so a removed maximum exposes its successor.
+fn intervals(entry: &Option<Entry>) -> Result<Vec<(&RowKey, &RowKey)>, Error> {
+    let Some((_, settled)) = entry else {
+        return Ok(Vec::new());
+    };
+    let mut bounds: Vec<_> = settled.reads.iter().map(interval).collect();
+    // A wider valid interval must never mask an inverted one on replay.
+    if bounds.iter().any(|(low, high)| low > high) {
+        return Err(worth_ptree::Error::InvertedInterval.into());
+    }
+    bounds.sort_unstable();
+    bounds.dedup_by(|later, earlier| {
+        if earlier.0 != later.0 {
+            return false;
+        }
+        earlier.1 = later.1;
+        true
+    });
+    Ok(bounds)
 }
 
 fn interval(read: &Read) -> (&RowKey, &RowKey) {

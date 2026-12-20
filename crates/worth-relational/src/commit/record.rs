@@ -224,7 +224,7 @@ impl RootDelta {
 
 impl WorthBinaryValue for RootDelta {
     const FINGERPRINT: TypeFingerprint =
-        TypeFingerprint::__derived_new("worth.relational.root_delta", 15)
+        TypeFingerprint::__derived_new("worth.relational.root_delta", 16)
             .__derived_field("bootstrap", Option::<Genesis>::FINGERPRINT)
             .__derived_field("declarations", DeclarationBinding::FINGERPRINT)
             .__derived_field("commit", CommitRecord::FINGERPRINT);

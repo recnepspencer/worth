@@ -5,6 +5,7 @@
 use worth_ptree::Summary;
 
 use super::advance::is_directory;
+use super::part::Part;
 use super::persist::{Read, Settled};
 use super::state::Target;
 use crate::pages::{Incoming, Outgoing, PageCodec};
@@ -37,18 +38,31 @@ fn aspect(key: &RowKey) -> u64 {
     1 << (id % 64)
 }
 
-impl Summary<Target, Option<Settled>> for Footprint {
+impl Summary<Target, Part> for Footprint {
     fn empty() -> Self {
         Self::default()
     }
 
-    fn entry(_: &Target, part: &Option<Settled>) -> Self {
-        let mut found = Self::default();
-        let Some(settled) = part else {
-            found.unsettled = true;
-            return found;
+    fn entry(_: &Target, part: &Part) -> Self {
+        part.footprint
+    }
+
+    fn combine(&self, right: &Self) -> Self {
+        Self {
+            aspects: self.aspects | right.aspects,
+            points: self.points | right.points,
+            ranges: self.ranges | right.ranges,
+            unsettled: self.unsettled || right.unsettled,
+        }
+    }
+}
+
+impl Footprint {
+    pub(super) fn of(settled: &Settled) -> Self {
+        let mut found = Self {
+            unsettled: !settled.watches.is_empty(),
+            ..Self::default()
         };
-        found.unsettled = !settled.watches.is_empty();
         for read in &settled.reads {
             match read {
                 Read::Row { key, .. } | Read::Output { row: key, .. } => {
@@ -69,17 +83,6 @@ impl Summary<Target, Option<Settled>> for Footprint {
         found
     }
 
-    fn combine(&self, right: &Self) -> Self {
-        Self {
-            aspects: self.aspects | right.aspects,
-            points: self.points | right.points,
-            ranges: self.ranges | right.ranges,
-            unsettled: self.unsettled || right.unsettled,
-        }
-    }
-}
-
-impl Footprint {
     pub(super) fn unaffected(self, schema: &Schema, changes: &[RowChange]) -> Result<bool, Error> {
         if self.unsettled {
             return Ok(false);

@@ -42,7 +42,7 @@ impl Pages {
         pages
     }
 
-    pub(super) fn inspecting(&self) -> bool {
+    pub(crate) fn inspecting(&self) -> bool {
         self.audit
             .as_ref()
             .is_some_and(|audit| audit.active.load(Ordering::Relaxed))
