@@ -35,3 +35,16 @@ fn gate_of(error: &Rel) -> Option<GateId> {
     }
     None
 }
+
+/// Why a cursor handed back to the home was refused.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum CursorRefusal {
+    /// The bytes are not a cursor this home's encoding produces.
+    Malformed,
+    /// The authentication tag does not match: the cursor was forged or
+    /// altered after it was issued.
+    Forged,
+    /// The cursor was issued for another home, branch, query, parameters,
+    /// filter or order.
+    Foreign,
+}

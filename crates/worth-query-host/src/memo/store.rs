@@ -3,7 +3,7 @@
 //! entry is derived state: losing it costs a rerun of its producer, never
 //! a wrong answer.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::num::NonZeroUsize;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
@@ -56,10 +56,25 @@ pub struct MemoStats {
 }
 
 /// The producing commit distinguishes reuse after a footprint advance.
-type Cached = (worth_id::CommitId, Arc<Value>);
+pub(crate) struct Cached {
+    pub(crate) from: worth_id::CommitId,
+    pub(crate) value: Value,
+    pub(crate) dependencies: BTreeSet<Dependency>,
+}
+
+/// Owned footprint descriptions survive eviction of every child entry.
+#[derive(Clone, Eq, Ord, PartialEq, PartialOrd)]
+pub(crate) enum Dependency {
+    Reading {
+        producer: &'static str,
+        relation: Option<&'static str>,
+        rows: Option<Vec<worth_id::EntityId>>,
+    },
+    Output(&'static str, worth_id::EntityId),
+}
 
 struct Entry {
-    output: Cached,
+    output: Arc<Cached>,
     used: u64,
 }
 
@@ -95,23 +110,33 @@ impl MemoStore {
         self.tick
     }
 
-    fn hit(&mut self, key: &[u8; 32]) -> Option<Cached> {
+    fn hit(&mut self, key: &[u8; 32]) -> Option<Arc<Cached>> {
         let now = self.touch();
         let entry = self.entries.get_mut(key)?;
         self.by_use.remove(&entry.used);
         entry.used = now;
         self.by_use.insert(now, *key);
-        self.stats.hits += 1;
         Some(entry.output.clone())
     }
 
-    pub(crate) fn shared_hit(&mut self) {
+    /// Discard only the candidate we checked outside the lock. A newer
+    /// producer may already have replaced it for another commit.
+    pub(crate) fn discard(&mut self, key: &[u8; 32], stale: &Arc<Cached>) {
+        if let Some(entry) = self.entries.get(key)
+            && Arc::ptr_eq(&entry.output, stale)
+        {
+            self.by_use.remove(&entry.used);
+            self.entries.remove(key);
+        }
+    }
+
+    pub(crate) fn validated_hit(&mut self) {
         self.stats.hits += 1;
     }
 
     /// Records `output` under `key`, evicting least recently used entries
     /// until the budget holds.
-    pub(crate) fn record(&mut self, key: [u8; 32], output: Cached) {
+    pub(crate) fn record(&mut self, key: [u8; 32], output: Arc<Cached>) {
         let used = self.touch();
         if let Some(previous) = self.entries.insert(key, Entry { output, used }) {
             self.by_use.remove(&previous.used);
@@ -145,8 +170,8 @@ pub(crate) enum FlightKey {
 }
 
 pub(crate) enum Lookup<'a> {
-    Resident(Cached),
-    Shared(Cached),
+    Resident(Arc<Cached>),
+    Shared(Arc<Cached>),
     Retry,
     Lead(Leader<'a>),
 }
@@ -155,7 +180,7 @@ struct Flight {
     owner: std::thread::ThreadId,
     // Parks synchronous callers until the leader settles: the published
     // output, or `None` when it aborted or published nothing.
-    settled: Arc<OnceLock<Option<Cached>>>,
+    settled: Arc<OnceLock<Option<Arc<Cached>>>>,
 }
 
 impl MemoStore {
@@ -193,7 +218,6 @@ impl MemoStore {
         }))
     }
 
-    // Confined exposes no producer, but a closure can capture another pin.
     // Refuse only the call that would close a cycle, including self-waits.
     fn before_wait(
         &mut self,
@@ -206,7 +230,7 @@ impl MemoStore {
         }
         loop {
             if owner == caller {
-                return Err(Error::unsupported("memo", "cyclic producer dependency"));
+                return Err(Error::CyclicProducerDependency);
             }
             let Some((_, next)) = self.dependencies.iter().find(|(id, _)| *id == owner) else {
                 break;
@@ -226,11 +250,11 @@ impl MemoStore {
 pub(crate) struct Leader<'a> {
     store: &'a Mutex<MemoStore>,
     key: FlightKey,
-    output: Option<Cached>,
+    output: Option<Arc<Cached>>,
 }
 
 impl Leader<'_> {
-    pub(crate) fn publish(mut self, output: Cached) {
+    pub(crate) fn publish(mut self, output: Arc<Cached>) {
         self.output = Some(output);
     }
 }

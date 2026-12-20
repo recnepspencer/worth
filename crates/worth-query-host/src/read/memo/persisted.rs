@@ -8,19 +8,19 @@
 use std::marker::PhantomData;
 use std::sync::{Arc, Weak};
 
-use worth_id::{CommitId, Derivation, EntityId, SchemaAspectId, SystemTable};
-use worth_query_decl::{
-    decode_atomic, Declares, Evaluation, Producer, ProducerDecl, WorthProducer,
-};
+use worth_id::{CommitId, EntityId, SchemaAspectId, SystemTable};
+use worth_query_decl::{Declares, Evaluation, Producer, ProducerDecl, WorthProducer};
 use worth_value::{InlineBytes, Value};
 
 use super::{
-    changed_since, footprint, recipe, Confined, MemoDisclosure, PinnedSnapshot, Reading, Versions,
+    dependencies,
+    keys::{footprint, recipe},
+    Call, Confined, MemoDisclosure, PinnedSnapshot, Reading, Versions,
 };
 use crate::disclose::Pinned;
 use crate::home::{Core, Home};
 use crate::lifecycle::FrontDoorOp;
-use crate::memo::{FlightKey, Lookup, MemoStore};
+use crate::memo::{Cached, FlightKey, Lookup, MemoStore};
 use crate::schema::{digest_u32_after_u64, digest_u64};
 use crate::Error;
 
@@ -92,28 +92,29 @@ impl<P> MemoWriter<P> {
                 "a memo belongs to the snapshot's home",
             ));
         }
-        let slot = Slot::open(pinned, W::PRODUCER, &reading)?;
-        if let Some((output, from)) = slot.lookup(pinned, W::PRODUCER, &reading)? {
-            let answer = decode_atomic(&output);
-            if slot.disclosure.current(pinned)? {
-                let answer = answer?;
-                super::stats::record(pinned, W::PRODUCER, &slot.disclosure, &reading, Some(from))?;
-                return Ok(answer);
-            }
-        }
-        snapshot.produce_memo::<W>(reading, produce, Some(&slot))
+        snapshot.produce_memo::<W>(
+            reading,
+            produce,
+            &mut Call {
+                persist: true,
+                ..Call::default()
+            },
+        )
     }
 }
 
 pub(super) struct Slot {
     id: EntityId,
     binding: [u8; 32],
-    recipe: Derivation,
-    disclosure: MemoDisclosure,
+    pub(super) disclosure: MemoDisclosure,
 }
 
 impl Slot {
-    fn open(pinned: &Pinned, decl: ProducerDecl, reading: &Reading<'_>) -> Result<Self, Error> {
+    pub(super) fn open(
+        pinned: &Pinned,
+        decl: ProducerDecl,
+        reading: &Reading<'_>,
+    ) -> Result<Self, Error> {
         if decl.evaluation() != Evaluation::Fresh || decl.requires_fresh_occurrence() {
             return Err(Error::unsupported(
                 decl.name(),
@@ -129,7 +130,7 @@ impl Slot {
         // Constant versions identify the footprint independently of the
         // process-local clock. The saved commit supplies the real versions.
         let base = Versions::fresh(CommitId::from_bytes([0; 32]));
-        let binding = footprint(pinned, decl, reading, &base, recipe.clone())?.finish();
+        let binding = footprint(pinned, decl, reading, &base, recipe)?.finish();
         let id = EntityId::new(
             SystemTable::HostRecords.table(),
             digest_u64(&binding),
@@ -138,21 +139,20 @@ impl Slot {
         Ok(Self {
             id,
             binding,
-            recipe,
             disclosure,
         })
     }
 
-    fn lookup(
+    pub(super) fn lookup(
         &self,
         pinned: &Pinned,
         decl: ProducerDecl,
         reading: &Reading<'_>,
-    ) -> Result<Option<(Value, CommitId)>, Error> {
+    ) -> Result<Option<Cached>, Error> {
         let Some(row) = pinned.core.rel.memo(self.id, OUTPUT)? else {
             return Ok(None);
         };
-        let Ok([Value::Bytes(binding), Value::Bytes(at), output]) = <[_; 3]>::try_from(row) else {
+        let [Value::Bytes(binding), Value::Bytes(at), output, tail @ ..] = row.as_slice() else {
             return Ok(None);
         };
         if binding.as_bytes() != self.binding {
@@ -161,23 +161,19 @@ impl Slot {
         let Ok(bytes) = at.as_bytes().try_into() else {
             return Ok(None);
         };
-        let from = CommitId::from_bytes(bytes);
-        if pinned.commit() != from {
-            let Some(changed) = changed_since(pinned, &self.disclosure, from, reading.relation)?
-            else {
-                return Ok(None);
-            };
-            let base = Versions::fresh(from);
-            let advanced = base.advanced(pinned.commit(), &changed);
-            let key = |versions| {
-                footprint(pinned, decl, reading, versions, self.recipe.clone())
-                    .map(Derivation::finish)
-            };
-            if key(&base)? != key(&advanced)? {
-                return Ok(None);
-            }
-        }
-        Ok(self.disclosure.current(pinned)?.then_some((output, from)))
+        let Some(dependencies) = dependencies::decode(pinned, tail) else {
+            return Ok(None);
+        };
+        let cached = Cached {
+            from: CommitId::from_bytes(bytes),
+            value: output.clone(),
+            dependencies,
+        };
+        // Reopening a footprint can cross a revocation. Validate before
+        // decoding and again at handoff, as for a resident candidate.
+        let valid = dependencies::valid(pinned, &self.disclosure, &cached, Some((decl, reading)))?
+            && self.disclosure.current(pinned)?;
+        Ok(valid.then_some(cached))
     }
 
     pub(super) fn save(
@@ -186,7 +182,7 @@ impl Slot {
         decl: ProducerDecl,
         reading: &Reading<'_>,
         disclosure: &MemoDisclosure,
-        output: &Value,
+        cached: &Cached,
     ) -> Result<(), Error> {
         if !self.disclosure.same_view(disclosure) {
             return Ok(());
@@ -203,7 +199,12 @@ impl Slot {
             };
             let binding = InlineBytes::try_new(self.binding.to_vec())?;
             let at = InlineBytes::try_new(pinned.commit().to_bytes().to_vec())?;
-            let row = vec![Value::Bytes(binding), Value::Bytes(at), output.clone()];
+            let mut row = vec![
+                Value::Bytes(binding),
+                Value::Bytes(at),
+                cached.value.clone(),
+            ];
+            dependencies::encode(pinned, &cached.dependencies, &mut row)?;
             pinned.core.rel.memo_put(self.id, OUTPUT, Some(row))?;
             return Ok(());
         }

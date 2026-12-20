@@ -63,6 +63,7 @@ impl Error {
             Self::ProducerUnregistered { .. } => ErrorSpec::new("HOST_PRODUCER_UNREGISTERED", Internal, FINAL, SAFE, 500, "Register every required producer with HomeBuilder::produce before opening."),
             Self::IdempotencyUnknown { .. } => ErrorSpec::new("HOST_IDEMPOTENCY_UNKNOWN", Conflict, FINAL, SAFE, 409, "Reconcile the request out of band; its receipt retired with the retention watermark."),
             Self::FootprintViolation => ErrorSpec::new("HOST_FOOTPRINT", Validation, FINAL, ORACLE, 422, "Declare the overlapping footprint or the earlier reference."),
+            Self::CyclicProducerDependency => ErrorSpec::new("HOST_MEMO_CYCLE", Validation, FINAL, ORACLE, 422, "Remove the cyclic memoized producer call."),
             Self::ProducerStageCycle => ErrorSpec::new("HOST_STAGE_CYCLE", Validation, FINAL, ORACLE, 422, "Remove the cyclic producer dependency."),
             Self::ProducerRefused { .. } => ErrorSpec::new("HOST_PRODUCER_REFUSED", Validation, FINAL, ORACLE, 422, "Change the batch so every required producer accepts what it reads."),
             Self::Formula { .. } => ErrorSpec::new("HOST_FORMULA_REFUSED", Validation, FINAL, SAFE, 422, "Correct the formula at the reported span: name fields of the row or its owner, of matching types, disclosed no more strictly than the field."),

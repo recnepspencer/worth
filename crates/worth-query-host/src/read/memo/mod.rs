@@ -1,26 +1,21 @@
-//! Declared producers memoized over one pinned snapshot (tier two). The
-//! equivalence contract: an output is reused only under the same recipe
-//! (producer, version and output schema), the same inputs and seed, the
-//! same disclosure posture, and the same versions of exactly the
-//! footprint it may read. Its comparator is digest equality; its
-//! invalidation basis is the disclosed fields and edges changed since the
-//! audience's previous commit, so an edit moves only the readings whose
-//! footprint it touched; a producer declaring `memo(Entity::FIELD, ..)`
-//! is moved by edits of those fields alone. An observational producer, or one declaring
-//! `require_fresh_occurrence`, runs afresh and records its output.
-
+//! A producer runs on a private answer view of the caller's pin. Direct
+//! footprints select candidates. Discovered dependencies travel with the
+//! output through every cache tier, including coalesced computations.
+mod dependencies;
 mod footprint;
+mod keys;
 mod persisted;
 mod stats;
 
+use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use worth_home::ReleaseFence;
-use worth_id::{Derivation, Domain, EntityId, SchemaAspectId, TableId};
+use worth_id::CommitId;
 use worth_query_decl::{
-    decode_atomic, encode_atomic, Declares, Evaluation, Producer, ProducerDecl, Reproducibility,
-    WorthProducer,
+    decode_atomic, encode_atomic, Declares, Entity, EntityRef, Evaluation, Producer, ProducerDecl,
+    WorthEntity, WorthProducer,
 };
 use worth_relational::ReadView;
 
@@ -30,11 +25,11 @@ pub use persisted::MemoWriter;
 use super::PinnedSnapshot;
 use crate::disclose::Pinned;
 use crate::home::DisclosureFingerprint;
-use crate::memo::{Cell, FlightKey, Lookup, MemoStore, Versions};
+use crate::memo::{Cached, Dependency, FlightKey, Lookup, MemoStore, Versions};
 use crate::Error;
 
-/// How many written rows a footprint advance diffs before restarting.
 const DIFF_LIMIT: usize = 4096;
+const MAX_DEPTH: usize = 16;
 
 fn fresh_producer<W: WorthProducer>() -> Result<ProducerDecl, Error> {
     let decl = W::PRODUCER;
@@ -47,14 +42,132 @@ fn fresh_producer<W: WorthProducer>() -> Result<ProducerDecl, Error> {
     Ok(decl)
 }
 
+#[derive(Default)]
+struct Call {
+    persist: bool,
+    stack: Vec<[u8; 32]>,
+    evidence: RefCell<Evidence>,
+    suspended: std::cell::Cell<bool>,
+}
+
+#[derive(Default)]
+struct Evidence {
+    dependencies: BTreeSet<Dependency>,
+    views: Vec<Arc<ReadView>>,
+    cached: Vec<Arc<ReadView>>,
+    incomplete: bool,
+}
+
+impl Call {
+    fn enter(
+        &mut self,
+        pinned: &Pinned,
+        decl: ProducerDecl,
+        reading: &Reading<'_>,
+    ) -> Result<(), Error> {
+        let base = Versions::fresh(CommitId::from_bytes([0; 32]));
+        let identity =
+            keys::footprint(pinned, decl, reading, &base, keys::inputs(decl, reading))?.finish();
+        if self.stack.contains(&identity) {
+            return Err(Error::CyclicProducerDependency);
+        }
+        if self.stack.len() >= MAX_DEPTH {
+            return Err(Error::Exec(worth_exec::Error::WorkCeilingReached {
+                ceiling: MAX_DEPTH.try_into().unwrap_or(u64::MAX),
+            }));
+        }
+        self.stack.push(identity);
+        Ok(())
+    }
+}
+
+impl Evidence {
+    fn merge(&mut self, decl: ProducerDecl, reading: Reading<'_>, evidence: Self) {
+        self.incomplete |= decl.requires_fresh_occurrence()
+            || evidence.incomplete
+            || (evidence.views.is_empty() && evidence.cached.is_empty());
+        self.cached.extend(evidence.cached);
+        self.views.extend(evidence.views);
+        self.dependencies.insert(Dependency::Reading {
+            producer: decl.name(),
+            relation: reading.relation,
+            rows: reading.rows.map(<[_]>::to_vec),
+        });
+        self.dependencies.extend(evidence.dependencies);
+    }
+
+    fn hit(&mut self, cached: &Cached, disclosure: &MemoDisclosure) {
+        self.dependencies.clone_from(&cached.dependencies);
+        // Only single-posture answers can be published. All their views
+        // reduce to one exact fence at this pin, including after reopen.
+        self.cached.push(disclosure.view.clone());
+    }
+
+    fn release(&self, pinned: &Pinned) -> Result<(), Error> {
+        let observed: Vec<_> = self.views.iter().map(Arc::as_ref).collect();
+        let cached: Vec<_> = self.cached.iter().map(Arc::as_ref).collect();
+        let fence = ReleaseFence::Memo {
+            observed: &observed,
+            cached: &cached,
+        };
+        pinned.core.release_after(fence, None, || Ok(()))
+    }
+}
+
+impl<P> Confined<'_, P> {
+    /// Demand a child on this same pin. A persisted computation also
+    /// persists its children. Every read contributes to the parent's
+    /// validity, including reads behind a refusal the parent handles.
+    pub fn produce<Pr, F, T>(&self, reading: Reading<'_>, produce: F) -> Result<T, Error>
+    where
+        Pr: WorthProducer<Output = T>,
+        P: Declares<Producer, Pr>,
+        F: FnOnce(&Confined<'_, P>) -> Result<T, Error>,
+    {
+        if self.call.suspended.replace(true) {
+            return Err(Error::CyclicProducerDependency);
+        }
+        let mut child = Call {
+            persist: self.call.persist,
+            stack: self.call.stack.clone(),
+            ..Call::default()
+        };
+        // An outer Confined cannot supply untracked inputs to its child.
+        // Merge even a refused demand before the parent handles it.
+        let answer = self.root.produce_memo::<Pr>(reading, produce, &mut child);
+        self.call.suspended.set(false);
+        self.call
+            .evidence
+            .borrow_mut()
+            .merge(Pr::PRODUCER, reading, child.evidence.into_inner());
+        answer
+    }
+
+    /// The settled output on an admitted subject, tracked independently
+    /// of any declared authored fields.
+    pub fn produced<Pr: WorthProducer, E: WorthEntity>(
+        &self,
+        subject: EntityRef<E>,
+    ) -> Result<Option<Pr::Output>, Error>
+    where
+        P: Declares<Producer, Pr> + Declares<Entity, E>,
+    {
+        self.admit_row(E::ROW_NAME, Some(subject.id()))?;
+        let (table, _) = self.snapshot.pinned().core.lowered.produced(Pr::NAME)?;
+        if table == subject.id().table() {
+            self.call
+                .evidence
+                .borrow_mut()
+                .dependencies
+                .insert(Dependency::Output(Pr::NAME, subject.id()));
+        }
+        self.snapshot.produced::<Pr, E>(subject)
+    }
+}
+
 impl<P> PinnedSnapshot<P> {
-    /// Answers producer `W` for `reading` from the home's memo, or runs
-    /// `produce` over this snapshot, confined to the reading's footprint,
-    /// and records its output. Whether it reused an output is the home
-    /// operator's to learn ([`Home::memo_stats`](crate::Home::memo_stats)),
-    /// never the reader's: reuse is no side channel. Concurrent equivalent
-    /// readings share a successful output. A captured snapshot must not
-    /// introduce cyclic producer dependencies.
+    /// Answer a declared producer on this snapshot. Equivalent callers
+    /// share released results. Use [`Confined::produce`] for nested demands.
     pub fn produce<W: WorthProducer>(
         &self,
         reading: Reading<'_>,
@@ -63,108 +176,140 @@ impl<P> PinnedSnapshot<P> {
     where
         P: Declares<Producer, W>,
     {
-        self.produce_memo::<W>(reading, produce, None)
+        self.pinned();
+        self.produce_memo::<W>(reading, produce, &mut Call::default())
     }
 
     fn produce_memo<W: WorthProducer>(
         &self,
         reading: Reading<'_>,
         produce: impl FnOnce(&Confined<'_, P>) -> Result<W::Output, Error>,
-        slot: Option<&persisted::Slot>,
+        call: &mut Call,
     ) -> Result<W::Output, Error>
     where
         P: Declares<Producer, W>,
     {
         let decl = fresh_producer::<W>()?;
-        let pinned = self.pinned();
+        let pinned = &self.pinned;
+        call.enter(pinned, decl, &reading)?;
+        let slot = call
+            .persist
+            .then(|| persisted::Slot::open(pinned, decl, &reading))
+            .transpose()?;
+        if let Some(slot) = &slot
+            && let Some(cached) = slot.lookup(pinned, decl, &reading)?
+        {
+            let answer = decode_atomic(&cached.value);
+            if slot.disclosure.current(pinned)? {
+                call.evidence.get_mut().hit(&cached, &slot.disclosure);
+                stats::record(pinned, decl, &slot.disclosure, &reading, Some(cached.from))?;
+                return Ok(answer?);
+            }
+        }
         let memo = &pinned.core.memo;
         let mut refreshed = false;
         let (disclosure, publication) = loop {
-            let (key, disclosure) = memo_key(pinned, decl, &reading)?;
+            let (key, disclosure) = keys::memo_key(pinned, decl, &reading)?;
             let lookup = (!decl.requires_fresh_occurrence())
                 .then(|| MemoStore::acquire(memo, FlightKey::Produce(key)))
                 .transpose()?;
-            // Reopening a footprint or waiting for another producer can
-            // cross a revocation. Refresh before invoking the FnOnce.
             if disclosure.current(pinned)? {
-                let (from, value) = match lookup {
-                    Some(Lookup::Resident(value)) => value,
+                let cached = match lookup {
+                    Some(Lookup::Resident(value) | Lookup::Shared(value)) => value,
                     Some(Lookup::Retry) => continue,
-                    Some(Lookup::Shared(value)) => {
-                        memo.lock()?.shared_hit();
-                        value
-                    }
                     Some(Lookup::Lead(leader)) => break (disclosure, Some((key, Some(leader)))),
                     None => break (disclosure, Some((key, None))),
                 };
-                let hit = decode_atomic(&value);
-                // A hit has no read evidence: it is released, and saved,
-                // only while its exact view is. A stale hit leaves the
-                // producer unused, so it can still answer a fresh key.
+                if !dependencies::valid(pinned, &disclosure, &cached, None)? {
+                    memo.lock()?.discard(&key, &cached);
+                    continue;
+                }
+                let answer = decode_atomic(&cached.value);
                 if disclosure.current(pinned)? {
-                    if let (Some(slot), Ok(_)) = (slot, &hit) {
-                        slot.save(pinned, decl, &reading, &disclosure, &value)?;
+                    if let (Some(slot), Ok(_)) = (&slot, &answer) {
+                        slot.save(pinned, decl, &reading, &disclosure, &cached)?;
+                        if !disclosure.current(pinned)? {
+                            continue;
+                        }
                     }
-                    let output = hit?;
-                    stats::record(pinned, decl, &disclosure, &reading, Some(from))?;
-                    return Ok(output);
+                    call.evidence.get_mut().hit(&cached, &disclosure);
+                    memo.lock()?.validated_hit();
+                    stats::record(pinned, decl, &disclosure, &reading, Some(cached.from))?;
+                    return Ok(answer?);
                 }
             }
             if refreshed {
-                // The key moved twice. Compute directly without a cache write.
                 break (MemoDisclosure::capture(pinned)?, None);
             }
             refreshed = true;
         };
         stats::record(pinned, decl, &disclosure, &reading, None)?;
+        let (value, output) = self.compute::<W>(&disclosure, reading, produce, call)?;
+        let evidence = call.evidence.get_mut();
+        if let Some((key, leader)) = publication
+            && !evidence.incomplete
+        {
+            let cached = Arc::new(Cached {
+                from: pinned.commit(),
+                value,
+                dependencies: evidence.dependencies.clone(),
+            });
+            match leader {
+                Some(leader) => leader.publish(cached.clone()),
+                None => memo.lock()?.record(key, cached.clone()),
+            }
+            if let Some(slot) = slot {
+                if let Err(error) = slot.save(pinned, decl, &reading, &disclosure, &cached) {
+                    evidence.incomplete = true;
+                    return Err(error);
+                }
+                evidence.release(pinned)?;
+            }
+        }
+        Ok(output)
+    }
+
+    fn compute<W: WorthProducer>(
+        &self,
+        disclosure: &MemoDisclosure,
+        reading: Reading<'_>,
+        produce: impl FnOnce(&Confined<'_, P>) -> Result<W::Output, Error>,
+        call: &mut Call,
+    ) -> Result<(worth_value::Value, W::Output), Error> {
+        let decl = W::PRODUCER;
+        let pinned = &self.pinned;
         let snapshot = Self {
-            pinned: Arc::new(
-                self.pinned
-                    .for_producer(disclosure.posture, &disclosure.view),
-            ),
+            pinned: Arc::new(pinned.for_producer(disclosure.posture, &disclosure.view)),
             program: self.program,
         };
-        // Every producer reads through `Confined`; an outer pin read traps.
         #[cfg(debug_assertions)]
         let scope = pinned.core.lowered.settlement.enter();
         let produced = produce(&Confined {
+            root: self,
+            call,
             snapshot: &snapshot,
             reading: decl.name(),
             reads: decl.read_set(),
             rows: reading.rows,
             relation: reading.relation,
-            fields: decl.memo_footprint().map(|footprint| footprint.fields()),
+            fields: decl.memo_footprint().map(|f| f.fields()),
         })
         .and_then(|output| Ok((encode_atomic(&output)?, output)));
         #[cfg(debug_assertions)]
         drop(scope);
-        let views = snapshot.pinned().producer_views()?;
-        let evidence: Vec<_> = views.iter().map(Arc::as_ref).collect();
-        let fence = ReleaseFence::Views(&evidence);
-        let (encoded, output) = pinned.core.release_after(fence, None, || produced)?;
-        // Only a released reading is shared or saved. A temporary grant can
-        // vanish, restoring the original fingerprint: never publish one
-        // that crossed postures under either key.
-        if let Some((key, leader)) = publication
-            && views.len() == 1
-            && disclosure.current(pinned)?
-        {
-            let encoded = Arc::new(encoded);
-            let cached = (pinned.commit(), Arc::clone(&encoded));
-            match leader {
-                Some(leader) => leader.publish(cached),
-                None => memo.lock()?.record(key, cached),
-            }
-            if let Some(slot) = slot {
-                slot.save(pinned, decl, &reading, &disclosure, &encoded)?;
-            }
-        }
-        Ok(output)
+        let evidence = call.evidence.get_mut();
+        let own = snapshot.pinned().producer_views()?;
+        // A still-suspended call unwound inside a caught child panic.
+        evidence.incomplete |= call.suspended.get() || own.len() != 1;
+        evidence.views.extend(own);
+        evidence.release(pinned)?;
+        // A transient posture may still release a freshly computed answer
+        // but must never be collapsed into a single cached authority.
+        evidence.incomplete |= !disclosure.current(pinned)?;
+        produced
     }
 }
 
-/// The exact view used for a cache key. Only a newly computed answer
-/// carries enough evidence to survive a change in disclosure posture.
 struct MemoDisclosure {
     posture: DisclosureFingerprint,
     view: Arc<ReadView>,
@@ -181,216 +326,14 @@ impl MemoDisclosure {
     }
 
     fn current(&self, pinned: &Pinned) -> Result<bool, Error> {
-        // A cached answer has no per-row evidence. Check its exact view
-        // after the release sample, which can itself race a publication.
-        match pinned.release_after(&self.view, || Ok(())) {
+        let fence = ReleaseFence::Memo {
+            observed: &[],
+            cached: &[&self.view],
+        };
+        match pinned.core.release_after(fence, None, || Ok(())) {
             Ok(()) => Ok(self.same_view(&Self::capture(pinned)?)),
             Err(Error::ReleaseUnavailable) => Ok(false),
             Err(failed) => Err(failed),
         }
     }
-}
-
-/// The equivalence key and the disclosure under which it was computed.
-fn memo_key(
-    pinned: &Pinned,
-    decl: ProducerDecl,
-    reading: &Reading<'_>,
-) -> Result<([u8; 32], MemoDisclosure), Error> {
-    let disclosure = MemoDisclosure::capture(pinned)?;
-    let audience = (
-        disclosure.posture.bytes(),
-        pinned.branch(),
-        disclosure.view.relation_epoch(),
-        reading.relation,
-    );
-    let versions = pinned
-        .core
-        .footprints
-        .lock()?
-        .at(audience, pinned.commit(), &mut |from| {
-            changed_since(pinned, &disclosure, from, reading.relation)
-        })?;
-    let key = recipe(decl, reading, disclosure.posture);
-    Ok((
-        footprint(pinned, decl, reading, &versions, key)?.finish(),
-        disclosure,
-    ))
-}
-
-fn recipe(decl: ProducerDecl, reading: &Reading<'_>, posture: DisclosureFingerprint) -> Derivation {
-    let output = decl.output();
-    let seed = match decl.reproducibility_posture() {
-        Reproducibility::Exact | Reproducibility::Observational => 0,
-        Reproducibility::Seeded => reading.seed,
-    };
-    Derivation::new(Domain::Memo)
-        .framed(decl.name().as_bytes())
-        .u64(u64::from(decl.version()))
-        .framed(output.namespace().as_bytes())
-        .u64(u64::from(output.version()))
-        .u64(output.schema_digest())
-        .framed(reading.inputs)
-        .u64(seed)
-        .fixed(&posture.bytes())
-}
-
-/// `key` extended with the versions of the reading's footprint: each row
-/// it names, or each entity table its producer reads; under a declared
-/// field footprint, only those fields of those rows or tables.
-fn footprint(
-    pinned: &Pinned,
-    decl: ProducerDecl,
-    reading: &Reading<'_>,
-    versions: &Versions,
-    key: Derivation,
-) -> Result<Derivation, Error> {
-    if let Some(footprint) = decl.memo_footprint() {
-        let mut fields = BTreeSet::new();
-        for field in footprint.fields() {
-            fields.insert(field_aspect(pinned, field.row(), field.index())?);
-        }
-        return Ok(match reading.rows {
-            Some(rows) => {
-                let rows: BTreeSet<EntityId> = rows.iter().copied().collect();
-                let cells = (rows.into_iter()).flat_map(|row| {
-                    let fields = fields.iter().filter(move |(t, _)| *t == row.table());
-                    fields.map(move |&(_, aspect)| (row, aspect))
-                });
-                cells.fold(key.u64(2), |key, (row, aspect)| {
-                    key.fixed(&row.to_le_bytes())
-                        .u64(u64::from(aspect.get()))
-                        .fixed(&versions.cell(Cell::Field(row, aspect)).to_bytes())
-                })
-            }
-            None => (fields.into_iter()).fold(key.u64(3), |key, (table, aspect)| {
-                key.u64(u64::from(aspect.get()))
-                    .fixed(&versions.field(table, aspect).to_bytes())
-            }),
-        });
-    }
-    Ok(match reading.rows {
-        Some(rows) => {
-            let rows: BTreeSet<EntityId> = rows.iter().copied().collect();
-            let key = if let Some(name) = reading.relation {
-                let kind = pinned.core.lowered.relation(name)?;
-                rows.iter()
-                    .fold(key.u64(4).framed(name.as_bytes()), |key, &owner| {
-                        key.fixed(&versions.cell(Cell::Incident(kind, owner)).to_bytes())
-                    })
-            } else {
-                key.u64(1)
-            };
-            (rows.into_iter()).fold(key, |key, row| {
-                key.fixed(&row.to_le_bytes())
-                    .fixed(&versions.row(row).to_bytes())
-            })
-        }
-        None => {
-            let mut key = key.u64(0);
-            for relation in pinned.core.program.parts().relations {
-                if decl.read_set().contains(&relation.name()) {
-                    let kind = relation.kind().get();
-                    key = key
-                        .u64(u64::from(kind))
-                        .fixed(&versions.cell(Cell::Adjacency(kind)).to_bytes());
-                }
-            }
-            let tables: BTreeSet<_> = (decl.read_set().iter())
-                .filter_map(|name| pinned.core.program.entity(name))
-                .map(|entity| entity.table())
-                .collect();
-            (tables.into_iter()).fold(key, |key, table| {
-                key.u64(u64::from(table.get()))
-                    .fixed(&versions.table(table).to_bytes())
-            })
-        }
-    })
-}
-
-/// The table and aspect of field `index` of entity `row`.
-fn field_aspect(
-    pinned: &Pinned,
-    row: &'static str,
-    index: usize,
-) -> Result<(TableId, SchemaAspectId), Error> {
-    let entity = (pinned.core.program.entity(row)).ok_or(Error::unsupported(
-        row,
-        "a memo footprint names fields of declared entities",
-    ))?;
-    let layout = pinned.core.lowered.layout(entity.table())?;
-    Ok((layout.table, layout.aspect_of(index)?))
-}
-
-/// Disclosed changes since `from`, or `None` if the prior commit cannot
-/// be compared under the original posture within the diff limit.
-fn changed_since(
-    pinned: &Pinned,
-    disclosure: &MemoDisclosure,
-    from: worth_id::CommitId,
-    relation: Option<&'static str>,
-) -> Result<Option<BTreeSet<Cell>>, Error> {
-    let opened = pinned
-        .core
-        .try_open_view(pinned.branch(), pinned.reader, Some(from))?;
-    // A revocation at reopen could hide a previously visible deletion.
-    let Some(reopened) = opened.filter(|old| old.posture == disclosure.posture) else {
-        return Ok(None);
-    };
-    let mut changed = BTreeSet::new();
-    let within = disclosure
-        .view
-        .diff_from_within(&reopened.view, DIFF_LIMIT, &mut |diff| {
-            changed.insert(Cell::Field(diff.entity, diff.aspect));
-            Ok(())
-        })?;
-    if !within {
-        return Ok(None);
-    }
-    // Ordinary readings share table versions. Owner readings advance
-    // independently so an unused relation never needs endpoint postings.
-    let owner = relation
-        .map(|name| pinned.core.lowered.relation(name))
-        .transpose()?;
-    let kinds = match owner {
-        Some(kind) => BTreeSet::from([kind]),
-        None => {
-            let parts = pinned.core.program.parts();
-            parts
-                .relations
-                .iter()
-                .filter(|r| {
-                    parts
-                        .producers
-                        .iter()
-                        .any(|p| p.read_set().contains(&r.name()))
-                })
-                .map(|r| r.kind().get())
-                .collect()
-        }
-    };
-    if !kinds.is_empty()
-        && !disclosure.view.changed_adjacency_from(
-            &reopened.view,
-            kinds,
-            owner.is_some(),
-            &mut |kind, a, b| {
-                if owner.is_some() {
-                    changed.insert(Cell::Incident(kind, a));
-                    changed.insert(Cell::Incident(kind, b));
-                } else {
-                    changed.insert(Cell::Adjacency(kind));
-                }
-                changed.len() <= DIFF_LIMIT
-            },
-        )?
-    {
-        return Ok(None);
-    }
-    if let Some(kind) = owner
-        && !footprint::projected_changes(&disclosure.view, kind, &mut changed)?
-    {
-        return Ok(None);
-    }
-    Ok(Some(changed))
 }

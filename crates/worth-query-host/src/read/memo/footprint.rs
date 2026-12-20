@@ -1,18 +1,14 @@
-//! A memoized reading's footprint and the confined reads that hold it to
-//! it: a reading declares what it reads (its producer's entities, or only
-//! the rows it names), and every read it makes outside that refuses. The
-//! memo key carries the versions of exactly that footprint, so a reading
-//! is reused precisely while what it may read is unchanged. A producer
-//! declaring a field footprint (`memo(Entity::FIELD, ..)`) reads only
-//! those fields, through [`Confined::field`]; its key carries their
-//! versions alone, so an edit of any other field never moves it.
+//! The declared reading and the access checks for its direct footprint.
+//! Nested demands add independent dependencies to the enclosing answer.
 
+use std::collections::BTreeSet;
 use worth_id::EntityId;
 use worth_query_decl::{
     disclosed_slot, AllOpen, Declares, Disclosed, Entity, EntityRef, FieldId, FieldRef, FieldType,
     Query, Relation, RelationDecl, WorthEntity, WorthProjection, WorthQuery, WorthRelation,
     WorthRow,
 };
+use worth_relational::WalkDirection;
 
 use crate::query::{self, QueryPage};
 use crate::read::{NeighborBatch, PinnedSnapshot};
@@ -51,6 +47,8 @@ impl<'a> Reading<'a> {
     /// Tracks visible edges in either direction at these owners and the
     /// rows projected through them. Owners may also be read directly.
     /// Pass the declaration (for example, `Link::RELATION`). Supply
+    /// ID-only reads are always available on admitted endpoints. A field
+    /// footprint restricts projected neighbors to its declared fields. Pass
     /// additional recipe inputs with [`Self::inputs`].
     pub fn for_relation_owners(relation: RelationDecl, owners: &'a [EntityId]) -> Self {
         Self {
@@ -96,6 +94,8 @@ impl<'a> Reading<'a> {
 /// The reads a memoized producer makes: the snapshot's, refused outside
 /// the reading's footprint.
 pub struct Confined<'s, P> {
+    pub(super) root: &'s PinnedSnapshot<P>,
+    pub(super) call: &'s super::Call,
     pub(super) snapshot: &'s PinnedSnapshot<P>,
     pub(super) reading: &'static str,
     pub(super) reads: &'static [&'static str],
@@ -119,14 +119,18 @@ impl<P> Confined<'_, P> {
         self.admit_row(row, entity)
     }
 
-    fn admit_row(&self, row: &'static str, entity: Option<EntityId>) -> Result<(), Error> {
+    pub(super) fn admit_row(
+        &self,
+        row: &'static str,
+        entity: Option<EntityId>,
+    ) -> Result<(), Error> {
         let declared = self.reads.contains(&row);
         let named = match (self.rows, entity) {
             (None, _) => true,
             (Some(rows), Some(entity)) => rows.contains(&entity),
             (Some(_), None) => false,
         };
-        match declared && named {
+        match declared && named && !self.call.suspended.get() {
             true => Ok(()),
             false => Err(Error::OutsideFootprint {
                 reading: self.reading,
@@ -190,11 +194,22 @@ impl<P> Confined<'_, P> {
     fn admit_relation<R: WorthRelation>(
         &self,
         mut sources: impl Iterator<Item = EntityId>,
+        projection: Option<(&'static str, &[usize])>,
     ) -> Result<(), Error> {
+        if let (Some(fields), Some((row, indices))) = (self.fields, projection)
+            && !indices
+                .iter()
+                .all(|&index| fields.iter().any(|f| f.row() == row && f.index() == index))
+        {
+            return Err(Error::OutsideFootprint {
+                reading: self.reading,
+                row,
+            });
+        }
         if let Some(name) = self.relation {
             let declared = [R::ROW_NAME, R::From::ROW_NAME, R::To::ROW_NAME];
-            if name == R::ROW_NAME
-                && self.fields.is_none()
+            if !self.call.suspended.get()
+                && name == R::ROW_NAME
                 && declared.iter().all(|row| self.reads.contains(row))
                 && self
                     .rows
@@ -212,6 +227,48 @@ impl<P> Confined<'_, P> {
         self.admit(R::To::ROW_NAME, None)
     }
 
+    /// Outgoing neighbor identities only, without reading any row fields.
+    pub fn neighbors<R: WorthRelation>(
+        &self,
+        from: EntityRef<R::From>,
+        rows: usize,
+    ) -> Result<Vec<EntityRef<R::To>>, Error>
+    where
+        P: Declares<Relation, R>,
+    {
+        self.neighbor_ids::<R, _>(from.id(), WalkDirection::Out, rows)
+    }
+
+    /// Incoming neighbor identities only, in entity order.
+    pub fn neighbors_in<R: WorthRelation>(
+        &self,
+        to: EntityRef<R::To>,
+        rows: usize,
+    ) -> Result<Vec<EntityRef<R::From>>, Error>
+    where
+        P: Declares<Relation, R>,
+    {
+        self.neighbor_ids::<R, _>(to.id(), WalkDirection::In, rows)
+    }
+
+    fn neighbor_ids<R: WorthRelation, E: WorthEntity>(
+        &self,
+        owner: EntityId,
+        direction: WalkDirection,
+        rows: usize,
+    ) -> Result<Vec<EntityRef<E>>, Error> {
+        self.admit_relation::<R>(std::iter::once(owner), None)?;
+        let pinned = self.snapshot.pinned();
+        let kind = pinned.core.lowered.relation(R::RELATION.name())?;
+        pinned.read(|view| {
+            view.adjacent((kind, direction), owner, rows)?
+                .into_steps()
+                .into_iter()
+                .map(|(_, id)| Ok(EntityRef::new(id)?))
+                .collect()
+        })
+    }
+
     pub fn neighbors_many<R, M>(
         &self,
         sources: &[EntityRef<R::From>],
@@ -222,7 +279,10 @@ impl<P> Confined<'_, P> {
         M: WorthProjection<Of = R::To>,
         P: Declares<Relation, R>,
     {
-        self.admit_relation::<R>(sources.iter().map(|id| id.id()))?;
+        self.admit_relation::<R>(
+            sources.iter().map(|id| id.id()),
+            Some((M::Of::ROW_NAME, M::FIELDS)),
+        )?;
         self.snapshot.neighbors_many::<R, M>(sources, rows)
     }
 
@@ -236,7 +296,10 @@ impl<P> Confined<'_, P> {
         M: WorthProjection<Of = R::From>,
         P: Declares<Relation, R>,
     {
-        self.admit_relation::<R>(sources.iter().map(|id| id.id()))?;
+        self.admit_relation::<R>(
+            sources.iter().map(|id| id.id()),
+            Some((M::Of::ROW_NAME, M::FIELDS)),
+        )?;
         self.snapshot.neighbors_in_many::<R, M>(sources, rows)
     }
 
@@ -279,14 +342,16 @@ impl<P> Confined<'_, P> {
 pub(super) fn projected_changes(
     view: &worth_relational::ReadView,
     kind: u32,
-    changed: &mut std::collections::BTreeSet<super::Cell>,
+    fields: Option<&worth_relational::WatchFootprint>,
+    changed: &mut BTreeSet<crate::memo::Cell>,
 ) -> Result<bool, Error> {
-    use super::Cell;
-    use worth_relational::WalkDirection;
-    let rows: std::collections::BTreeSet<_> = changed
+    use crate::memo::Cell;
+    let rows: BTreeSet<_> = changed
         .iter()
         .filter_map(|cell| match cell {
-            Cell::Field(row, _) => Some(*row),
+            Cell::Field(row, aspect) => fields
+                .is_none_or(|set| set.watches(row.table(), *aspect))
+                .then_some(*row),
             Cell::Adjacency(_) | Cell::Incident(_, _) => None,
         })
         .collect();

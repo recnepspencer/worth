@@ -48,6 +48,8 @@ positive and two negative cases per rule.
 | `facade-only` | error | Cargo dependencies (`[workspace.dependencies]`, `package =` aliases and `target.'..'` tables resolved) on a `worth-*` package other than a userland facade (`v2_guard_rules.USERLAND_FACADE`) or the app's own code, which is a `path` dependency inside the root. A git, registry or outside path dependency is never exempt, even if a local crate has the same name. Rust paths are checked against the dependencies of the file's own package. |
 | `whole-table-reading` | error | `.rows(..)` anywhere in the builder chain of `Reading::of` / `Reading::whole_tables` (`Reading::of(..).seed(..).rows(..)`) |
 | | advisory | a whole-table `Reading` without `// worth-whole-table: <reason>` on its line or the line above |
+| `memo-smuggle` | error | Ignoring the callback argument to probe with `Err(Error::NotExecuted { .. })` or put a bare precomputed value with `Ok(mass)`. Compute inside the callback. |
+| | advisory | A `produce` or `produce_persisted` closure mentions an outer `pin`, `snapshot`, `session` or `home`. Use `Confined::produce` for child readings. The scan checks common inline forms by name and cannot resolve aliases or local shadowing. |
 | `conflict-ladder` | error | Comparing a field conflict's `.row` or `.field` to a string or `ROW_NAME`, or calling `choose_field`. Use `conflict.is(Task::DUE_DATE)` for typed dispatch. |
 | `landing-door` | error | Calls to `ref_transaction`, `merge_branch`, `try_land`, `.merge(...)` or `RefTransaction::merge` outside the exact Rust files listed in the manifest's `landing_doors` array. The default is empty. |
 | `raw-scope` | error | `ScopeKey::__from_raw_storage` in application code |

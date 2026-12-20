@@ -304,6 +304,7 @@ fn a_reopened_footprint_under_revoked_rights_cannot_hide_a_deletion() {
 }
 
 mod memo_writer;
+mod nested;
 #[cfg(debug_assertions)]
 mod outer_reads;
 mod sharing;

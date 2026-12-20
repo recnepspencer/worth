@@ -1950,13 +1950,15 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   read set and the rows the reading names. `Reading::whole_tables` reads
   every row of those tables, and any change to one moves it.
   A producer declaring `memo(Account::BALANCE, ..)` reads only those
-  fields, through `confined.field(id, Account::BALANCE)`; its memo is
-  moved by edits of those fields alone (`Home::memo_stats`).
+  authored fields through `confined.field(id, Account::BALANCE)`.
+  Use `confined.produce::<Child, _, _>(reading, callback)` for nested readings
+  and `confined.produced::<Required, _>(id)?` for a settled output on an
+  admitted subject. Both add dependencies to the parent [memo](memoization.md).
   Concurrent equivalent readings share one successful computation unless
   the producer requires a fresh occurrence. If the producer fails, panics
   or reads through a changed disclosure, waiting callers retry with their
   own closures. A nested call that would close a wait cycle in the same
-  home returns `Error::Unsupported`.
+  home returns `Error::CyclicProducerDependency`.
   To reuse a result across reopen, the home owner can call
   `home.produce_persisted::<W>(&pin, reading, produce)?` for a reusable
   fresh producer. Concurrent callers recheck the saved row before writing
@@ -2081,8 +2083,9 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   A withheld field refuses the batch. Use `pin.rows_projected()`
   to count disclosed projections across reads. A memoized producer may
   project its declared rows through `Confined`. Batched adjacency needs
-  the relation and both endpoint tables in `reads(..)` and a whole-table
-  footprint.
+  the relation and both endpoint tables in `reads(..)`. Use a whole-table
+  reading or `Reading::for_relation_owners` for specific owners. A field-scoped
+  owner reading admits only the declared fields in neighbor projections.
 - **Field-grain reads.** `pin.project::<M>(id)` reads only projection
   `M`'s fields' aspects; `pin.aspects_read()` counts the aspects read so
   far. `pin.partition::<E>(scope)` returns one disclosure scope's rows from

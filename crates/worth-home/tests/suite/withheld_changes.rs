@@ -164,7 +164,7 @@ fn bounded_diff(hidden: usize, limit: usize) -> (bool, Vec<RowDiff>) {
     let within = home
         .view(MAIN, principal(READER), None)
         .unwrap()
-        .diff_from_within(&from.unwrap(), limit, &mut |diff| {
+        .diff_from_within(&from.unwrap(), None, limit, &mut |diff| {
             seen.push(diff);
             Ok(())
         })

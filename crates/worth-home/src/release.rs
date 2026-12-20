@@ -20,6 +20,12 @@ pub enum ReleaseFence<'a> {
     /// the clock sampled once after the last lookup. A window crossing
     /// invalidates even unchanged rows.
     Views(&'a [&'a ReadView]),
+    /// Observed reads together with cached answers, which require
+    /// exact posture because their per-row evidence is not persisted.
+    Memo {
+        observed: &'a [&'a ReadView],
+        cached: &'a [&'a ReadView],
+    },
     /// A whole-program read also depends on scopes declared by grants
     /// to subjects outside the reader's own authority lanes.
     DisclosureScopes(&'a ReadView),
@@ -57,19 +63,22 @@ impl Home {
     ) -> Result<T, E> {
         let answer = compute();
         let released = match fence {
-            ReleaseFence::Views(views) => self.release(views, deadline, false),
+            ReleaseFence::Memo { observed, cached } => {
+                self.release(observed, cached, deadline, false)
+            }
+            ReleaseFence::Views(views) => self.release(views, &[], deadline, false),
             ReleaseFence::DisclosureScopes(view) => {
-                self.release_on(&[view], deadline, false, |root| {
+                self.release_on(&[view], &[], deadline, false, |root| {
                     Ok(view.same_disclosure_scopes(root)?.then(|| root.clone()))
                 })
             }
-            ReleaseFence::Head(view) => self.release(&[view], deadline, true),
+            ReleaseFence::Head(view) => self.release(&[view], &[], deadline, true),
             ReleaseFence::Across(view, branch) if branch == view.branch() => {
-                self.release(&[view], deadline, false)
+                self.release(&[view], &[], deadline, false)
             }
             ReleaseFence::Across(view, branch) => view
                 .answer_on(branch)
-                .and_then(|other| self.release(&[view, &other], deadline, false)),
+                .and_then(|other| self.release(&[view, &other], &[], deadline, false)),
             ReleaseFence::Settled(preview, views) => preview.releases(views, deadline),
         };
         match released {
@@ -82,10 +91,13 @@ impl Home {
     pub(super) fn release(
         &self,
         views: &[&ReadView],
+        cached: &[&ReadView],
         until: Option<Timestamp>,
         same_head: bool,
     ) -> Result<bool, Error> {
-        self.release_on(views, until, same_head, |root| Ok(Some(root.clone())))
+        self.release_on(views, cached, until, same_head, |root| {
+            Ok(Some(root.clone()))
+        })
     }
 
     /// Releases `views` as judged on the root `basis` derives from each
@@ -95,6 +107,7 @@ impl Home {
     pub(super) fn release_on(
         &self,
         views: &[&ReadView],
+        cached: &[&ReadView],
         mut until: Option<Timestamp>,
         same_head: bool,
         basis: impl Fn(&Arc<DbRoot>) -> Result<Option<Arc<DbRoot>>, Error>,
@@ -107,7 +120,7 @@ impl Home {
         let Some(first) = basis(&root)? else {
             return Ok(false);
         };
-        if !self.matches(&first, views, &mut until, same_head)? {
+        if !self.matches(&first, views, cached, &mut until, same_head)? {
             return Ok(false);
         }
         let now = self.shared.clock.sample()?.timestamp();
@@ -117,7 +130,7 @@ impl Home {
             let Some(again) = basis(&latest)? else {
                 return Ok(false);
             };
-            if !self.matches(&again, views, &mut until, same_head)? {
+            if !self.matches(&again, views, cached, &mut until, same_head)? {
                 return Ok(false);
             }
         }
@@ -128,10 +141,12 @@ impl Home {
         &self,
         root: &Arc<DbRoot>,
         views: &[&ReadView],
+        cached: &[&ReadView],
         until: &mut Option<Timestamp>,
         same_head: bool,
     ) -> Result<bool, Error> {
-        for view in views {
+        let observed = views.iter().map(|view| (view, false));
+        for (view, exact) in observed.chain(cached.iter().map(|view| (view, true))) {
             let head = match root.head(view.branch()) {
                 Ok(head) => head,
                 Err(Error::UnknownBranch(_)) => return Ok(false),
@@ -148,7 +163,7 @@ impl Home {
             )?;
             if !view.observes_root(root)
                 && view.posture()? != current
-                && !view.still_disclosed(root)?
+                && (exact || !view.still_disclosed(root)?)
             {
                 return Ok(false);
             }

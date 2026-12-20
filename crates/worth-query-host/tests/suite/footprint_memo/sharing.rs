@@ -87,22 +87,20 @@ fn other_inputs_and_other_disclosures_finish_while_a_producer_is_blocked() {
     assert_eq!(home.memo_stats().unwrap().resident, 3);
 }
 
-// Debug builds trap the outer-pin read first (`outer_reads`).
-#[cfg(not(debug_assertions))]
 #[test]
-fn a_captured_snapshot_cannot_deadlock_two_nested_producers() {
+fn nested_producers_refuse_direct_and_cross_thread_wait_cycles() {
     let (_home, editor) = editor_home();
     let pin = editor.pin().unwrap();
     let same = Reading::whole_tables(b"self");
     assert!(matches!(
-        pin.produce::<PartCount>(same, |_| pin.produce::<PartCount>(same, |_| Ok(1))),
-        Err(Error::Unsupported { .. })
+        pin.produce::<PartCount>(same, |c| c.produce::<PartCount, _, _>(same, |_| Ok(1))),
+        Err(Error::CyclicProducerDependency)
     ));
     let running = Barrier::new(2);
     let nested = |outer, inner| {
-        pin.produce::<PartCount>(Reading::whole_tables(outer), |_| {
+        pin.produce::<PartCount>(Reading::whole_tables(outer), |c| {
             running.wait();
-            pin.produce::<PartCount>(Reading::whole_tables(inner), |_| Ok(10))
+            c.produce::<PartCount, _, _>(Reading::whole_tables(inner), |_| Ok(10))
         })
     };
     thread::scope(|s| {
@@ -111,7 +109,8 @@ fn a_captured_snapshot_cannot_deadlock_two_nested_producers() {
         let results = (a.join().unwrap(), b.join().unwrap());
         assert!(matches!(
             results,
-            (Ok(10), Err(Error::Unsupported { .. })) | (Err(Error::Unsupported { .. }), Ok(10))
+            (Ok(10), Err(Error::CyclicProducerDependency))
+                | (Err(Error::CyclicProducerDependency), Ok(10))
         ));
     });
 }
