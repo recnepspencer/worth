@@ -12,11 +12,8 @@ case "$SCOPE" in
   workspace)
     PATHS=(
       'crates/**/*.rs'
-      'workspaces/worth-devtools/crates/**/*.rs'
-      'workspaces/worth-query-bank-world/crates/**/*.rs'
-      'workspaces/worth-query/crates/**/*.rs'
-      'workspaces/worth-store/crates/**/*.rs'
-      'workspaces/worth-store/tools/**/*.rs'
+      'courts/**/*.rs'
+      'packages/**/*.rs'
     )
     ;;
   dirty)

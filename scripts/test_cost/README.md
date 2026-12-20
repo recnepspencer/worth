@@ -1,8 +1,9 @@
 # Governed test cost
 
-The standard-library census covers root, Query, Bank and Store. `worth-ui` is
-excluded. Timings, CPU parallelism and setup frequency are telemetry; they never
-decide whether a test passes.
+The source census covers the root workspace, including courts and packages.
+In checkouts with separate Query, Bank or Store manifests, `--all` also
+reports each of those workspaces. Timings, CPU parallelism and setup
+frequency are telemetry and never decide whether a test passes.
 
 Qualification inherits the checkout's pinned compiler and committed Cargo
 profiles/configuration. It refuses external profile, incremental, compiler,

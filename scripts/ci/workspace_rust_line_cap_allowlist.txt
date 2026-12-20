@@ -1,6 +1,1 @@
-# These are explicit aggregation-facade exemptions for the repository-wide
-# Rust line cap; they are audited facades, not unresolved split debt.
-
-crates/worth-foundational/src/facade.rs
-# Verus proof artifact outside Cargo (not compiled by any workspace): one
-# transliterated model plus its proofs; split only with the proof (public #56).
+# No exemptions from the 400-line cap.

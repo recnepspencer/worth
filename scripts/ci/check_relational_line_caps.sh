@@ -22,14 +22,6 @@ while IFS= read -r file; do
   fi
 done < <(find \
   crates/worth-relational/src \
-  crates/worth-relational-contracts/src \
-  crates/worth-relational-storage/src \
-  crates/worth-relational-branch/src \
-  crates/worth-relational-indexes/src \
-  crates/worth-relational-lineage/src \
-  crates/worth-relational-mutation/src \
-  crates/worth-relational-durability/src \
-  crates/worth-relational-publication/src \
   -type f -name '*.rs' | sort)
 
 if (( violations != 0 )); then

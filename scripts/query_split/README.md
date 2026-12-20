@@ -5,9 +5,6 @@ Requires Python 3.11+ and Git. `structural_measures.py` also runs
 
 ```text
 python scripts/query_split/structural_measures.py --out plans/query-split/measures/master
-python scripts/query_split/module_coupling.py report workspaces/worth-query/crates/worth-query-execution/src/lib.rs domain_computation::primary_graph --out plans/query-split/stage2/primary_graph
-python scripts/query_split/module_coupling.py baseline workspaces/worth-query/crates/worth-query-execution/src/lib.rs domain_computation::primary_graph --out scripts/query_split/primary_graph_layering.json
-python scripts/query_split/module_coupling.py check workspaces/worth-query/crates/worth-query-execution/src/lib.rs scripts/query_split/primary_graph_layering.json
 python scripts/query_split/churn_replay.py commits --ref master --count 400 --threshold 150 --out plans/query-split/stage3/churn-commits.txt
 python scripts/query_split/split_candidates.py --out plans/query-split/stage3/candidates
 python scripts/query_split/churn_replay.py score plans/query-split/stage3/churn-commits.txt plans/query-split/stage3/candidates/*.json --out plans/query-split/stage3

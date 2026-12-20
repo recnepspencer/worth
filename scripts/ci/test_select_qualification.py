@@ -53,7 +53,7 @@ class QualificationSelectionTests(unittest.TestCase):
         self.assertEqual(self.selected('docs/consumer.md'), (True, False))
         self.assertEqual(self.selected('README.md'), (True, False))
         self.assertEqual(self.selected('plans/task.md', 'docs/unlisted.md',
-                                       'scripts/test_cost/slots/query/index.json'), (False, False))
+                                       'scripts/test_cost/slots/root/index.json'), (False, False))
         self.discover.assert_not_called()
 
     def test_deleted_sources_manifests_lockfiles_and_inherited_configuration_still_reach(self):

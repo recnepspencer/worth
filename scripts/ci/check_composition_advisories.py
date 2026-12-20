@@ -46,10 +46,8 @@ FILE_CAP_ALLOWLIST = ROOT / "scripts/ci/workspace_rust_line_cap_allowlist.txt"
 
 WORKSPACE_GLOBS = (
     "crates/**/*.rs",
-    "workspaces/worth-query-bank-world/crates/**/*.rs",
-    "workspaces/worth-query/crates/**/*.rs",
-    "workspaces/worth-store/crates/**/*.rs",
-    "workspaces/worth-store/tools/**/*.rs",
+    "courts/**/*.rs",
+    "packages/**/*.rs",
 )
 
 FN_PATTERN = re.compile(r"\bfn\s+(?P<name>[A-Za-z_][A-Za-z0-9_]*)")
