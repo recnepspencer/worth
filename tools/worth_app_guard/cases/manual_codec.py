@@ -44,6 +44,36 @@ CASES = [
         "#[derive(Ser, De)]\nstruct Note { n: u8 }\n"
         "fn put(n: &Note) -> InlineBytes { InlineBytes::new(json::to_vec(n).unwrap()) }\n")},
         errors=3),
+    Case("the fingerprint and serde renamed to raw names, used raw or plain", {
+        "src/lib.rs": ("use worth_query_decl::{TypeFingerprint as r#Fp};\n"
+                       "pub fn borrowed() -> Fp { u8::FINGERPRINT }\n"
+                       "pub fn raw() -> r#Fp { u8::FINGERPRINT }\n"
+                       "type r#Tf = worth_value::TypeFingerprint;\n"
+                       "static COPY: Tf = u8::FINGERPRINT;\n"
+                       "const AGAIN: Tf = u8::FINGERPRINT;\n"
+                       "type Tf2 = ::worth_value::r#TypeFingerprint;\n"
+                       "static TWO: Tf2 = u8::FINGERPRINT;\n"),
+        "src/codec.rs": ("use serde_json as r#json;\n"
+                         "use serde::{Serialize as r#Ser};\n"
+                         "use worth_value::InlineBytes;\n"
+                         "#[derive(Ser)]\nstruct Note { n: u8 }\n"
+                         "fn put(n: &Note) -> InlineBytes { InlineBytes::new(json::to_vec(n).unwrap()) }\n"
+                         "fn raw(n: &Note) -> Vec<u8> { r#json::to_vec(n).unwrap() }\n"),
+    }, errors=8),
+    Case("shifts inside impl generics, and fingerprint types parenthesized or after a long comment", {
+        "src/lib.rs": (
+            "use worth_query_decl::WorthBinaryValue;\n"
+            "use worth_value::TypeFingerprint as Fp;\n"
+            "pub struct Hand<T>(T);\n"
+            "impl<T: From<[u8; 1 << 2]> + Into<[u8; 4]> + Copy> WorthBinaryValue for Hand<T> {}\n"
+            "pub struct Pair<T>(T);\n"
+            "impl<T: From<[[u8; 2 >> 1]; 4]>> worth_query_decl::FieldType for Pair<T> {}\n"
+            "pub fn borrowed() -> (TypeFingerprint) { u8::FINGERPRINT }\n"
+            "pub fn twice() -> ((Fp)) { u8::FINGERPRINT }\n"
+            "pub fn commented() -> /* " + "a comment well past two hundred characters " * 6 + "*/\n"
+            "    TypeFingerprint { u8::FINGERPRINT }\n"
+            "static SPACED: // " + "a line comment well past two hundred characters " * 5 + "\n"
+            "    Fp = u8::FINGERPRINT;\n")}, errors=6),
     Case("derived codecs, bounds and reading a derived fingerprint", {"src/lib.rs": (
         DERIVED + "pub fn tag() -> u64 { Reading::FINGERPRINT.wire_tag() }\n"
         "pub fn same<T: WorthBinaryValue>() -> bool { <T as FieldType>::IDENTITY.evolves() }\n"
@@ -53,7 +83,10 @@ CASES = [
         "pub fn each<T: FieldType>(items: &[T]) { for _ in items {} }\n"
         "impl<T> Wrap<T> { pub fn take(_: impl WorthBinaryValue) {} }\n"
         "pub fn made() -> impl FieldType + Send { for _ in 0..1 {} 0u8 }\n"
-        "impl<T> Wrap<T> where T: for<'a> Fn(&'a [u8; 4]) {}\n")}),
+        "impl<T> Wrap<T> where T: for<'a> Fn(&'a [u8; 4]) {}\n"
+        "impl<T: From<[u8; 1 << 2]>> std::fmt::Debug for Wrap<T> {}\n"
+        "use std::sync::Arc as r#Shared;\n"
+        "pub fn shared() -> (Shared<u8>, u64) { (Shared::new(0), Reading::FINGERPRINT.wire_tag()) }\n")}),
     Case("serde away from columns, and codecs in comments, strings and tests", {
         "src/api.rs": ("#[derive(serde::Serialize)]\npub struct Reply { ok: bool }\n"
                        "pub fn body(r: &Reply) -> String { serde_json::to_string(r).unwrap() }\n"),

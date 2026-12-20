@@ -229,17 +229,18 @@ impl Lowered {
             .ok_or(Error::ProducerUnregistered { producer: name })
     }
 
-    /// The layout of the entity `query` reads.
-    pub(crate) fn query_layout(
-        &self,
-        program: &ProgramDecl,
-        query: &QueryDecl,
-    ) -> Result<&EntityLayout, Error> {
+    /// The program's declaration of the query named `name`, with the
+    /// layout of the entity it reads.
+    pub(crate) fn registered_query<'p>(
+        &'p self,
+        program: &'p ProgramDecl,
+        name: &'static str,
+    ) -> Result<(&'p QueryDecl, &'p EntityLayout), Error> {
+        let query = (program.parts().queries.iter()).find(|query| query.name() == name);
+        let query = query.ok_or(Error::Undeclared { name })?;
         let from = program.entity(query.from());
-        self.layout(
-            from.ok_or(Error::Undeclared { name: query.from() })?
-                .table(),
-        )
+        let from = from.ok_or(Error::Undeclared { name: query.from() })?;
+        Ok((query, self.layout(from.table())?))
     }
 
     /// The layout of the branch entity whose rows live in `table`.

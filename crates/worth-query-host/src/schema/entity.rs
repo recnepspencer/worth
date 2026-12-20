@@ -14,7 +14,7 @@ use worth_authz::FieldPolicy;
 use worth_id::{SchemaAspectId, TableId};
 
 use worth_query_decl::{
-    EntityDecl, FieldDecl, FieldId, Formula, ManualCondition, MergeLaw, SetMembers,
+    EntityDecl, FieldDecl, FieldId, Formula, ManualCondition, MergeLaw, SetMembers, WorthEntity,
 };
 use worth_relational::{
     AspectDecl, AspectMerge, ManualField, ManualSides, RelationDecl, SchemaBuilder, UniqueDecl,
@@ -105,19 +105,25 @@ fn field_aspect(
 }
 
 impl EntityLayout {
-    /// Admits `declared`, a typed row standing for this entity: it holds
-    /// the registered field types, position by position. A row type that
-    /// only shares this entity's name, and so its table, would otherwise
-    /// reach the registered fields through field references of its own.
-    pub(crate) fn admit_row_type(&self, declared: &EntityDecl) -> Result<(), Error> {
-        let declared = declared.field_decls();
+    /// Admits `R`, a typed row standing for this entity: it names this
+    /// entity's table and its fields, which its field references check
+    /// against, hold the registered field types, position by position. A
+    /// row type that only shares this entity's name, and so its table,
+    /// would otherwise reach the registered fields through references of
+    /// its own.
+    pub(crate) fn admit_row_type<R: WorthEntity>(&self) -> Result<(), Error> {
+        let declared = R::FIELDS;
         let same = |(typed, registered): (&FieldDecl, &FieldDecl)| {
             typed.identity().identity_tag() == registered.identity().identity_tag()
         };
-        if declared.len() != self.fields.len() || !declared.iter().zip(self.fields).all(same) {
+        let table = R::ENTITY.table() == self.table;
+        if !table
+            || declared.len() != self.fields.len()
+            || !declared.iter().zip(self.fields).all(same)
+        {
             return Err(Error::unsupported(
                 self.name,
-                "a row type named after this entity declares other field types; use the registered entity",
+                "a row type standing for this entity names another table or declares other field types; use the registered entity",
             ));
         }
         Ok(())

@@ -6,16 +6,19 @@ reference. Code that writes its own skips all of that:
 
 - an `impl` of `WorthBinaryValue` or `FieldType`, by any name in scope;
 - a fingerprint defined by the app: a `FINGERPRINT` or `IDENTITY` constant,
-  or a `const`, `static` or `fn` yielding a `TypeFingerprint`, such as one
-  delegating to `<Other as WorthBinaryValue>::FINGERPRINT`;
+  or a `const`, `static` or `fn` yielding a `TypeFingerprint`, bare or in
+  parentheses, such as one delegating to
+  `<Other as WorthBinaryValue>::FINGERPRINT`;
 - in a file naming `ColumnWriter`, `ColumnReader` or `InlineBytes`, a serde
   byte format (`bincode::`, `postcard::`, `serde_json::`, ...) or a serde
   derive, which would put bytes no fingerprint describes into a column.
 
 Every name is followed through renames and aliases, grouped imports
 included; paths may be absolute (`::worth_value::..`) and names raw
-(`r#FINGERPRINT`). An `impl` header is read with its delimiters balanced,
-so `[u8; 4]` or `{ N }` inside its generics never ends it early.
+(`r#FINGERPRINT`, `as r#Fp`). An `impl` header is read with its delimiters
+balanced, so `[u8; 4]`, `[u8; 1 << 2]` or `{ N }` inside its generics never
+ends it early. A declared type is read back to the statement declaring it,
+however long a comment stands between.
 
 Reading a derived fingerprint (`Reading::FINGERPRINT.wire_tag()`) and
 bounding a generic by either trait stay free. `macro-private` refuses the
@@ -29,32 +32,47 @@ from worth_app_guard.app import App
 from worth_app_guard.source import Finding
 
 FINGERPRINT_CONSTANT = re.compile(r"\bconst\s+(?:r#)?(FINGERPRINT|IDENTITY)\s*:")
-PATH = r"\s*(?:::\s*)?(?:(?:r#)?\w+\s*::\s*)*(?:r#)?"
+PATH = r"\s*(?:\(\s*)*(?:::\s*)?(?:(?:r#)?\w+\s*::\s*)*(?:r#)?"  # parentheses, then the path
 YIELDS = re.compile(r"(?:\b(?:const|static)\s+(?:r#)?\w+\s*:|->)" + PATH + r"\Z")
 IMPL = re.compile(r"\bimpl\b")
 SERDE_FORMATS = ("bincode", "postcard", "serde_json", "serde_cbor", "ciborium", "rmp_serde",
                  "bcs", "borsh")
 DERIVE = re.compile(r"#\s*\[\s*derive\s*\(")
-OPENS, CLOSES = "([{<", ")]}>"
+OPENERS = {")": "(", "]": "[", "}": "{"}
 
 
 def depths(text: str, start: int = 0):
     """Each offset from `start` with its depth inside `()`, `[]`, `{}` and
-    `<>`, counted before the character there (an arrow's `>` closes nothing)."""
-    depth = 0
+    `<>`, counted before the character there. `<` and `>` are brackets only
+    where nothing or `<>` encloses them: a shift or a comparison
+    (`[u8; 1 << 2]`) is written inside `()`, `[]` or `{}`, where they count
+    for nothing. The `>` of an arrow (`->`, `=>`) is skipped."""
+    stack: list[str] = []
     for i in range(start, len(text)):
         c = text[i]
-        yield i, depth
-        if c in OPENS:
-            depth += 1
-        elif c in CLOSES and not (c == ">" and text[i - 1] == "-"):
-            depth = max(depth - 1, 0)
+        if c == ">" and i > start and text[i - 1] in "-=":
+            continue
+        yield i, len(stack)
+        angle = not stack or stack[-1] == "<"
+        if c in "([{" or (c == "<" and angle):
+            stack.append(c)
+        elif c in OPENERS:
+            while stack and stack.pop() != OPENERS[c]:
+                pass
+        elif c == ">" and angle and stack:
+            stack.pop()
 
 
 def balanced_end(text: str, start: int, stop: str) -> int:
     """The first offset from `start` holding a character of `stop` at depth 0."""
-    return next((i for i, depth in depths(text, start) if depth == 0 and text[i] in stop
-                 and not (text[i] == ">" and text[i - 1] == "-")), len(text))
+    return next((i for i, depth in depths(text, start) if depth == 0 and text[i] in stop),
+                len(text))
+
+
+def declaration_start(code: str, offset: int) -> int:
+    """Where the statement holding `offset` starts: just past the last `;`,
+    `{` or `}` before it, none of which a declared type's path can hold."""
+    return max(code.rfind(c, 0, offset) for c in ";{}") + 1
 
 
 def implemented_trait(code: str, impl: re.Match[str]) -> tuple[str, int] | None:
@@ -87,7 +105,7 @@ def check(app: App):
             yield Finding(s.path, s.line(m.start()),
                           f"`{m.group(1)}` defined by hand; only the derive folds a fingerprint")
         for m in fingerprint.finditer(s, r"\b"):
-            yields = YIELDS.search(s.code, max(0, m.start() - 160), m.start())
+            yields = YIELDS.search(s.code, declaration_start(s.code, m.start()), m.start())
             if yields and not FINGERPRINT_CONSTANT.match(yields.group()):
                 yield Finding(s.path, s.line(m.start()),
                               "a fingerprint built or delegated by hand; derive `WorthBinaryValue`")

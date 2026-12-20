@@ -92,12 +92,9 @@ fn reads<'c>(
     called: &QueryDecl,
     serves: Serves<'_>,
 ) -> Result<(&'c QueryDecl, &'c EntityLayout, Vec<usize>, Vec<usize>), Error> {
-    let decl = (core.program.parts().queries.iter())
-        .find(|query| query.name() == called.name())
-        .ok_or(Error::Undeclared {
-            name: called.name(),
-        })?;
-    let layout = core.lowered.query_layout(&core.program, decl)?;
+    let (decl, layout) = core
+        .lowered
+        .registered_query(&core.program, called.name())?;
     let mut fields: Vec<usize> = (decl.param_decls().iter())
         .map(|param| param.field().index())
         .collect();

@@ -105,7 +105,10 @@ otherwise identical type that does not evolve is another type and cannot
 name the field. Nor can a row type that only shares a registered entity's
 name, and so its table: a live view of a query over it does not open, and
 `expect_field` through it refuses unless the field reference names the
-registered field's own type (`Error::Unsupported`). A merge or diff sees a value
+registered field's own type (`Error::Unsupported`). A live view is
+evaluated as the query registered under its name, so it opens only when
+the row type it reads names that query's entity's table and declares its
+field types, position by position. A merge or diff sees a value
 rewritten in the current layout as changed.
 
 ## Opaque payloads

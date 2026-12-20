@@ -5,13 +5,21 @@
 //! dodge the compile-time refusal of byte uses on evolving fields (a
 //! grouped key, a precondition), and an unsigned label where the sensor's
 //! is signed: a live view over it does not open, so it never groups, and
-//! a precondition through any field of another type refuses.
+//! a precondition through any field of another type refuses. A query that
+//! borrows the registered sensors query's name is evaluated as that query,
+//! over the sensors, so a live view over it opens only when it reads the
+//! sensor itself: never the shadow, another registered entity even of the
+//! sensor's field types, or a hand-written row claiming the sensor's
+//! declaration over other fields.
 
 use worth_query_decl::{
-    worth_program, BranchAuthorization, Declares, Entity, EntityRef, InlineBytes, RebacPolicy,
-    WorthAction, WorthBinaryValue, WorthQuery, WorthSchema,
+    worth_program, BranchAuthorization, Declares, DisclosedField, Entity, EntityDecl, EntityRef,
+    Error as DeclError, FieldDecl, InlineBytes, Openness, Query, RebacPolicy, WorthAction,
+    WorthBinaryValue, WorthEntity, WorthQuery, WorthRow, WorthSchema,
 };
 use worth_query_host::{Acted, Error, Home, Pace, RamDisk, RamMedia, Run, Session};
+
+use worth_value::Value;
 
 use super::fixture::{config, principal, EDITOR};
 
@@ -48,6 +56,60 @@ pub struct Sensors;
 #[worth(query(name = "shadow.shadows", from = Shadow, public))]
 pub struct Shadows;
 
+/// A registered entity of its own with the sensor's field types, whose
+/// rows are not the sensor's.
+#[derive(WorthSchema)]
+#[worth(entity = "shadow.decoy")]
+pub struct Decoy {
+    pub rank: i64,
+    pub reading: Reading,
+    pub label: i32,
+}
+
+/// The sensor's declaration over the shadow's fields, which its field
+/// references would check against.
+pub enum Forged {}
+
+impl WorthRow for Forged {
+    const ROW_NAME: &'static str = "shadow.sensor";
+    const VERSION: u16 = 1;
+    const FIELDS: &'static [FieldDecl] = <Shadow as WorthRow>::FIELDS;
+
+    fn into_slots(self) -> Result<Vec<Option<Value>>, DeclError> {
+        match self {}
+    }
+
+    fn from_slots(_: &[Option<Value>]) -> Result<Self, DeclError> {
+        Err(DeclError::MissingField {
+            field: "rank".into(),
+        })
+    }
+}
+
+impl WorthEntity for Forged {
+    const ENTITY: EntityDecl = <Sensor as WorthEntity>::ENTITY;
+    type View = ();
+    type Openness = Openness<true>;
+
+    fn view(_: &[Option<DisclosedField>]) -> Result<(), DeclError> {
+        Ok(())
+    }
+}
+
+/// The registered sensors query's name over the shadow, the decoy and the
+/// forged row; none registered.
+#[derive(WorthQuery)]
+#[worth(query(name = "shadow.sensors", from = Shadow, public))]
+pub struct Impostor;
+
+#[derive(WorthQuery)]
+#[worth(query(name = "shadow.sensors", from = Decoy, public))]
+pub struct Decoyed;
+
+#[derive(WorthQuery)]
+#[worth(query(name = "shadow.sensors", from = Forged, public))]
+pub struct Forgery;
+
 #[derive(WorthAction)]
 #[worth(action = "shadow.record", writes(Sensor))]
 pub struct Record {}
@@ -55,13 +117,17 @@ pub struct Record {}
 worth_program! {
     pub struct Station;
     name: "shadow.station",
-    entities: [Sensor],
+    entities: [Sensor, Decoy],
     queries: [Sensors, Shadows],
     actions: [Record],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
 impl Declares<Entity, Shadow> for Station {}
+impl Declares<Entity, Forged> for Station {}
+impl Declares<Query, Impostor> for Station {}
+impl Declares<Query, Decoyed> for Station {}
+impl Declares<Query, Forgery> for Station {}
 
 fn station() -> (Home<Station>, Session<Station>) {
     let home = Home::<Station>::open(RamMedia::new(&RamDisk::new()), config())
@@ -86,6 +152,26 @@ fn a_live_view_over_a_shadow_row_type_does_not_open() {
         "{shadow:?}"
     );
     assert!(editor.live(Sensors, Pace::immediate()).is_ok());
+}
+
+#[test]
+fn a_live_view_over_a_query_borrowing_a_registered_name_does_not_open() {
+    let (_home, editor) = station();
+    let refused = |opened: Result<(), Error>| {
+        assert!(
+            matches!(
+                opened,
+                Err(Error::Unsupported {
+                    item: "shadow.sensor",
+                    ..
+                })
+            ),
+            "{opened:?}"
+        );
+    };
+    refused(editor.live(Impostor, Pace::immediate()).map(|_| ()));
+    refused(editor.live(Decoyed, Pace::immediate()).map(|_| ()));
+    refused(editor.live(Forgery, Pace::immediate()).map(|_| ()));
 }
 
 #[test]

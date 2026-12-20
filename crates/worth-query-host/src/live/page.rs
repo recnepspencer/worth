@@ -14,7 +14,7 @@ use std::marker::PhantomData;
 use std::sync::{Arc, Mutex};
 
 use worth_id::BranchId;
-use worth_query_decl::{Declares, FieldRef, Query, QueryParam, WorthEntity, WorthQuery};
+use worth_query_decl::{Declares, FieldRef, Query, QueryParam, WorthQuery};
 use worth_relational::Reader;
 use worth_value::Timestamp;
 
@@ -99,10 +99,14 @@ impl<P, Q: WorthQuery> Live<P, Q> {
         query: Q,
         pace: Pace,
     ) -> Result<Self, Error> {
-        // Field references of `Q::From` reach the registered entity's
-        // stored bytes (a grouped key, a fold), so it must be that entity.
-        let from = &<Q::From as WorthEntity>::ENTITY;
-        (cursor.core().lowered.layout(from.table())?).admit_row_type(from)?;
+        // The view evaluates the query registered under this name, while
+        // field references of `Q::From` (a grouped key, a fold) reach that
+        // query's entity's stored bytes, so `Q::From` must be that entity.
+        let core = cursor.core();
+        let (_, layout) = core
+            .lowered
+            .registered_query(&core.program, Q::QUERY.name())?;
+        layout.admit_row_type::<Q::From>()?;
         let reader = cursor.reader();
         let params = query.into_params()?;
         let footprint = query::footprint(cursor.core(), &Q::QUERY, &params, Serves::Page(&[]))?;

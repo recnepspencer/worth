@@ -7,7 +7,8 @@ binding is written (a rename where its `use` statement stands, never inside
 a grouped `{..}` import tree): inside the innermost `{}` block holding it, or, at a
 file's top level, through that file and through each `use` naming `Y` in
 another file (the block holding that `use`). Bindings are found to a fixed
-point, so renames of aliases of renames resolve.
+point, so renames of aliases of renames resolve. A raw identifier is its
+plain name (`as r#Fp` binds `Fp`, and `r#Fp` and `Fp` both name it).
 """
 from __future__ import annotations
 
@@ -19,9 +20,10 @@ from v2_guard_syntax import impl_ranges
 from worth_app_guard.source import Source, enclosing_block
 
 USE = re.compile(r"\buse\b[^;]*;")
-RENAME = re.compile(r"\b(\w+)\s+as\s+(\w+)")
-TYPE_ALIAS = re.compile(r"\btype\s+(\w+)\b[^=;]*=([^;]*);")
-PLAIN_ALIAS = re.compile(r"\s*(?:[\w:]*::)?(\w+)\s*(?:<.*>)?\s*", re.S)
+RAW = r"(?:r#)?"  # an identifier's raw prefix, never part of the name
+RENAME = re.compile(rf"\b(\w+)\s+as\s+{RAW}(\w+)")
+TYPE_ALIAS = re.compile(rf"\btype\s+{RAW}(\w+)\b[^=;]*=([^;]*);")
+PLAIN_ALIAS = re.compile(rf"\s*(?:[\w:#]*::)?{RAW}(\w+)\s*(?:<.*>)?\s*", re.S)
 
 
 @dataclass
