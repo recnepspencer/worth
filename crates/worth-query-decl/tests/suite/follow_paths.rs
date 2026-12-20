@@ -195,7 +195,7 @@ fn a_path_past_four_hops_through_a_forged_hop_or_twice_is_refused() {
     refused_as(&TWICE, "plan.path_twice", "followed the same way twice");
 }
 
-const SCOPE: ScopeKey = ScopeKey::new(1);
+const SCOPE: ScopeKey = ScopeKey::__from_raw_storage(1);
 
 fn task(done: bool) -> StoredRow {
     let id = EntityId::new(Task::ENTITY.table(), 1, 0);

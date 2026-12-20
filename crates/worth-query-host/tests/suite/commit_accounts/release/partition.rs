@@ -49,7 +49,7 @@ fn a_newly_hidden_match_outside_the_limit_cannot_influence_the_returned_score() 
         .0;
     let editor = home.session(principal(&home, "editor", EDITOR)).unwrap();
     let reader = home.session(principal(&home, "reader", VIEWER)).unwrap();
-    let elsewhere = ScopeKey::new(1);
+    let elsewhere = ScopeKey::__from_raw_storage(1);
     grant(
         &home,
         ("folders", editor.principal()),

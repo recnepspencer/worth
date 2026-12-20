@@ -305,7 +305,7 @@ fn a_hidden_relation_in_the_same_commit_cannot_reveal_itself_by_a_nonmatch_wake(
     let (home, visible) = indexed(RebacPolicy::new().inherit_through(RelationKind::new(1)));
     let (a, b) = home
         .act(MAIN, |tx| {
-            let hidden = worth_id::ScopeKey::new(2);
+            let hidden = worth_id::ScopeKey::__from_raw_storage(2);
             Ok((tx.create(NODE, 0, hidden)?, tx.create(NODE, 0, hidden)?))
         })
         .unwrap()

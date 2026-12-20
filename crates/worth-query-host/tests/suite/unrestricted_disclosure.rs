@@ -15,7 +15,7 @@ use super::fixture::{
 };
 use super::release_refusals::at_release;
 
-const OTHER: ScopeKey = ScopeKey::new(73);
+const OTHER: ScopeKey = ScopeKey::__from_raw_storage(73);
 
 #[test]
 fn coverage_needs_branch_and_scope_rights_and_follows_transitive_memberships() {

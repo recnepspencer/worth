@@ -15,11 +15,11 @@ use worth_query_host::{Draft, HomeId, PurposeId, ScopeKey};
 
 pub const HOME: HomeId = HomeId::from_bytes([61; 16]);
 pub const IDP: HomeId = HomeId::from_bytes([62; 16]);
-pub const SCOPE: ScopeKey = ScopeKey::new(9);
+pub const SCOPE: ScopeKey = ScopeKey::__from_raw_storage(9);
 /// The market's catalog, which plugins only read.
-pub const CATALOG: ScopeKey = ScopeKey::new(10);
+pub const CATALOG: ScopeKey = ScopeKey::__from_raw_storage(10);
 /// A vault whose codes are restricted fields.
-pub const VAULT: ScopeKey = ScopeKey::new(11);
+pub const VAULT: ScopeKey = ScopeKey::__from_raw_storage(11);
 pub const ERP: PurposeId = PurposeId::new(21);
 pub const SHIPPING: PurposeId = PurposeId::new(22);
 pub const LEASE: Duration = Duration::from_secs(60);

@@ -17,8 +17,8 @@ use worth_value::{ManualClock, Timestamp};
 const NODE: TableId = TableId::new(1);
 const LABEL: SchemaAspectId = SchemaAspectId::new(1);
 const NAMES: u32 = 1;
-const OLD: ScopeKey = ScopeKey::new(2);
-const NEW: ScopeKey = ScopeKey::new(3);
+const OLD: ScopeKey = ScopeKey::__from_raw_storage(2);
+const NEW: ScopeKey = ScopeKey::__from_raw_storage(3);
 
 fn home() -> Home {
     let schema = Schema::builder()

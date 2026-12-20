@@ -81,13 +81,17 @@ worth_program! {
 
 /// Scopes the reader reads alike; the last shares `SCOPE`'s cluster, so a
 /// move there rewrites only the directory.
-pub const SEEN: [ScopeKey; 3] = [SCOPE, ScopeKey::new(1), ScopeKey::new(u64::MAX - 64)];
+pub const SEEN: [ScopeKey; 3] = [
+    SCOPE,
+    ScopeKey::__from_raw_storage(1),
+    ScopeKey::__from_raw_storage(u64::MAX - 64),
+];
 /// The reader also reads sensitive fields here.
-pub const CLEARED: ScopeKey = ScopeKey::new(2);
+pub const CLEARED: ScopeKey = ScopeKey::__from_raw_storage(2);
 /// No grant names this scope for the reader.
-pub const HIDDEN: ScopeKey = ScopeKey::new(7);
+pub const HIDDEN: ScopeKey = ScopeKey::__from_raw_storage(7);
 /// The reader is granted this scope and denied it.
-pub const DENIED: ScopeKey = ScopeKey::new(8);
+pub const DENIED: ScopeKey = ScopeKey::__from_raw_storage(8);
 /// How many rows one page of every limited query holds.
 pub const LIMIT: usize = 3;
 pub const CODES: i64 = 3;

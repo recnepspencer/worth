@@ -92,7 +92,10 @@ pub const OWNER: &[Ability] = &[
 ];
 /// The partitions besides `SCOPE` the editor of [`editor_home`](super::editor_home) also
 /// edits; every other principal is granted `SCOPE` alone.
-pub const EDITED_ELSEWHERE: [ScopeKey; 2] = [ScopeKey::new(1), ScopeKey::new(2)];
+pub const EDITED_ELSEWHERE: [ScopeKey; 2] = [
+    ScopeKey::__from_raw_storage(1),
+    ScopeKey::__from_raw_storage(2),
+];
 pub const VIEWER: &[Ability] = &[Ability::Read];
 
 /// Writes main's first rows while it is briefly open, then closes it again

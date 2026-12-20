@@ -150,7 +150,11 @@ fn bounded_diff(hidden: usize, limit: usize) -> (bool, Vec<RowDiff>) {
     home.act(MAIN, |tx| {
         tx.put(node, GUARDED, guarded(50, 7))?;
         for _ in 0..hidden {
-            let unseen = tx.create(NODE, 0, worth_id::ScopeKey::new(SCOPE.get() + 1))?;
+            let unseen = tx.create(
+                NODE,
+                0,
+                worth_id::ScopeKey::__from_raw_storage(SCOPE.get() + 1),
+            )?;
             tx.put(unseen, GUARDED, guarded(1, 1))?;
         }
         Ok(())

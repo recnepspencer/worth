@@ -201,7 +201,7 @@ fn loads(limit: u32) -> RuleBinding {
     RuleBinding::invariant::<BoundLoad>(move |_, rows| over(rows, limit))
 }
 
-const PARTITION: ScopeKey = ScopeKey::new(1);
+const PARTITION: ScopeKey = ScopeKey::__from_raw_storage(1);
 
 fn bay(id: u64) -> EntityId {
     EntityId::new(Bay::ENTITY.table(), id, 0)

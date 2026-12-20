@@ -25,7 +25,7 @@ const SPAN: SchemaAspectId = SchemaAspectId::new(62);
 const BODY: SchemaAspectId = SchemaAspectId::new(63);
 /// One text field, BM25-indexed.
 const TEXT: SchemaAspectId = SchemaAspectId::new(64);
-const ELSEWHERE: ScopeKey = ScopeKey::new(2);
+const ELSEWHERE: ScopeKey = ScopeKey::__from_raw_storage(2);
 
 fn split_blob(input: &ExtractInput<'_>) -> Result<Vec<Value>, Error> {
     let Some(Value::Blob(blob)) = input.fields().first() else {

@@ -9,7 +9,7 @@ use worth_query_host::{
 
 pub type Server = WorthNetServer<Bank>;
 pub type Client = WorthNetClient<Bank>;
-pub const SCOPE: ScopeKey = ScopeKey::new(0);
+pub const SCOPE: ScopeKey = ScopeKey::DEFAULT;
 
 pub struct World {
     pub home: Home<Bank>,

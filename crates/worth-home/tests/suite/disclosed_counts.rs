@@ -75,7 +75,7 @@ fn overlapping_ordered_ranges_charge_each_candidate_once_and_disclose_only_visib
     let reader = principal(3);
     admit(&home, reader, SCOPE, &[Ability::Read]);
     home.act(MAIN, |tx| {
-        for scope in [SCOPE, worth_id::ScopeKey::new(2)] {
+        for scope in [SCOPE, worth_id::ScopeKey::__from_raw_storage(2)] {
             let node = tx.create(NODE, 0, scope)?;
             tx.put(node, LEVEL, vec![Value::Int(7)])?;
         }
@@ -138,7 +138,7 @@ fn a_probe_can_match_an_open_key_without_returning_a_withheld_column() {
     let reader = principal(3);
     admit(&home, reader, SCOPE, &[Ability::Read]);
     home.act(MAIN, |tx| {
-        for scope in [SCOPE, worth_id::ScopeKey::new(2)] {
+        for scope in [SCOPE, worth_id::ScopeKey::__from_raw_storage(2)] {
             let node = tx.create(NODE, 0, scope)?;
             tx.put(node, LEVEL, vec![Value::Int(7), Value::Int(9)])?;
         }

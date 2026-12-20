@@ -102,7 +102,7 @@ worth_program! {
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
-const ROWS: GrantTarget = GrantTarget::Scope(ScopeKey::new(0));
+const ROWS: GrantTarget = GrantTarget::Scope(ScopeKey::DEFAULT);
 const STOCKER: &[Ability] = &[Ability::Read, Ability::Write, Ability::Merge];
 
 fn home() -> Home<Shop> {

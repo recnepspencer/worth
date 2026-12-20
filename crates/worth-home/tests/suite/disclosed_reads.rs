@@ -15,7 +15,7 @@ use super::fixture::{
 mod ordered;
 pub(super) mod secrets;
 
-const ELSEWHERE: ScopeKey = ScopeKey::new(2);
+const ELSEWHERE: ScopeKey = ScopeKey::__from_raw_storage(2);
 
 #[test]
 fn rows_outside_the_audiences_scopes_are_hidden() {

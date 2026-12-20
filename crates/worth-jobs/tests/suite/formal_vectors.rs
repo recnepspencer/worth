@@ -60,7 +60,7 @@ fn an_install_splits_each_entry_as_the_lean_model_does() -> Test {
                     .map(|&(a, _)| a)
                     .collect::<Vec<_>>(),
             ),
-            target: GrantTarget::Scope(ScopeKey::new(100 + u64::from(mask))),
+            target: GrantTarget::Scope(ScopeKey::__from_raw_storage(100 + u64::from(mask))),
         })
         .collect();
     let installed = w.install_spec(plugin, manifest)?.installed;
@@ -69,7 +69,7 @@ fn an_install_splits_each_entry_as_the_lean_model_does() -> Test {
         .govern_read(|tx| tx.grants_held_by(installed.principal()))?;
     let mut table = Vec::new();
     for mask in 1..16u64 {
-        let target = GrantTarget::Scope(ScopeKey::new(100 + mask));
+        let target = GrantTarget::Scope(ScopeKey::__from_raw_storage(100 + mask));
         let half = |purpose| {
             held.iter()
                 .filter(|g| g.target() == target && g.purpose() == purpose)
@@ -126,7 +126,7 @@ fn a_one_entry_manifest_is_judged_as_the_lean_model_judges_it() -> Test {
     let targets = [
         GrantTarget::Branch(MAIN),
         GrantTarget::Branch(BranchId::new(7)),
-        GrantTarget::Scope(ScopeKey::new(9)),
+        GrantTarget::Scope(ScopeKey::__from_raw_storage(9)),
     ];
     let staged = PluginAdmission::StagingBranch {
         branch_prefix: "intake/erp".into(),

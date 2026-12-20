@@ -14,7 +14,7 @@ use super::fixture::SCOPE;
 use super::fixture::{editor_home, grant, part, principal, Cad, Edit, Hole, Part, EDITOR, OWNER};
 
 /// Another partition the editor edits.
-const ELSEWHERE: ScopeKey = ScopeKey::new(1);
+const ELSEWHERE: ScopeKey = ScopeKey::__from_raw_storage(1);
 
 fn plate(session: &Session<Cad>, scope: ScopeKey, name: &str) -> EntityRef<Part> {
     session

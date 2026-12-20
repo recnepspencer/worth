@@ -74,7 +74,12 @@ fn exclusive_lines(broken: bool) -> (Home, worth_id::BranchId) {
     let reader = principal(1);
     let blind = principal(2);
     admit(&home, reader, SCOPE, &[Ability::Read]);
-    admit(&home, blind, ScopeKey::new(33), &[Ability::Read]);
+    admit(
+        &home,
+        blind,
+        ScopeKey::__from_raw_storage(33),
+        &[Ability::Read],
+    );
     let order = home.act(MAIN, |tx| tx.create(ORDER, 4, SCOPE)).unwrap().0;
     let source = home
         .fork(MAIN, DurabilityPolicy::PowerLossDurable, ForkNote::None)
@@ -159,7 +164,7 @@ fn an_earlier_hidden_breach_cannot_mask_a_visible_breach() {
     admit(&home, who, SCOPE, &[Ability::Read]);
     let (orders, _) = home
         .act(MAIN, |tx| {
-            let hidden = tx.create(ORDER, 4, ScopeKey::new(44))?;
+            let hidden = tx.create(ORDER, 4, ScopeKey::__from_raw_storage(44))?;
             let visible = tx.create(ORDER, 5, SCOPE)?;
             tx.put(visible, EXTRA, vec![Value::UInt(1)])?;
             Ok([hidden, visible])

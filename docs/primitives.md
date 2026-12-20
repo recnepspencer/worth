@@ -55,13 +55,14 @@ application facades remain `worth-query-decl` and `worth-query-host`.
 |---|---|---|
 | Derivation domains | `worth-id/src/derive.rs::Domain` | Every domain-separated digest label, pinned byte for byte. |
 | Derivation builder | `worth-id/src/derive.rs::Derivation` | Fixed and length-framed fields, words and slots of one digest. |
+| Scope keys | `worth-id/src/names.rs::ScopeKey` | Drafts start at `ScopeKey::DEFAULT` (zero). `ScopeKey::named("commercial")` uses prefix `00` and remaps zero to one. `ScopeKey::derived("vendor", id)` uses `01`. Empty names and namespaces panic. The hashes use separate application domains with length-framed inputs. Their 62-bit payloads can collide within a namespace (roughly one chance in 2⁶² per pair, birthday scale 2³¹ keys). Prefixes `10` and `11` belong to the platform. Grant storage preserves all 64 bits. |
 | Application digests | `worth-id/src/derive.rs::Derivation::application` | A downstream application's digest under `Domain::Application`, sub-scoped by its length-framed label, so it never borrows a kernel domain. |
 | Name ids | `worth-id/src/derive.rs::name_id` | The 32-bit id a `(space, name)` pair derives. |
 | Reserved system tables | `worth-id/src/system_table.rs::SystemTable` | Every engine-owned table id, proved above `TableId::MAX_DERIVED`. |
 | Declared table ids | `worth-id/src/entity.rs::TableId::derive` | A declared table's id, folded out of the reserved band. |
 | Entity handle codec | `worth-id/src/entity.rs::EntityId::from_le_bytes` | The one decoder of a stored entity handle. |
 | Refusal specs | `worth-id/src/error_spec.rs::ErrorSpec::new` | Code, kind, retry, S8 safety, HTTP status and hint of each refusal. |
-| Public gate reasons | `worth-query-decl/src/invariant/gate.rs::WorthGate::REASONS` | The host passes the declared tags to `GateDecl::reasons`. The relational gate withholds empty and unlisted reasons before a commit or ref movement can expose them in `GateRefused.reason`, `ErrorSpec.gate_reason` or HTTP problems. A refusal without a declared tag is not S8-safe, so HTTP answers it as an absent resource. |
+| Public gate reasons and subjects | `worth-query-decl/src/invariant/gate.rs::WorthGate::REASONS` | `Violation::with_subject("incomplete", part_ref)` names a row with a declared, nonempty tag. The full candidate decides enforcement. The mover's fenced view selects the first disclosed refusal in policy order, with rows in entity id order. Only that tag and disclosed subject reach `ErrorSpec.gate_reason`, `ErrorSpec.gate_subject` and HTTP. If only hidden rows fail, both surfaces give the ordinary read denial. |
 | Table collisions | `worth-query-decl/src/program/tables.rs::claim_tables` | Refuses two tables, or a table and a system table, on one id. |
 | Grant ids | `worth-relational/src/constraints/grant_rows.rs::grant_named` | The same governance label names the same grant at creation and during ordinary governance. |
 | Initial owner | `worth-relational/src/constraints/genesis.rs::Genesis` | One active principal and explicit root allows, carried only by the creating incarnation. |

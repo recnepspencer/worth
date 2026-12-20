@@ -349,7 +349,7 @@ pub(crate) fn decode_target(bytes: &[u8]) -> Result<GrantTarget, Error> {
     };
     Ok(match tag {
         0 => GrantTarget::Entity(entity(body)?),
-        1 => GrantTarget::Scope(ScopeKey::new(low()?)),
+        1 => GrantTarget::Scope(ScopeKey::__from_raw_storage(low()?)),
         2 => GrantTarget::Branch(BranchId::new(low()?)),
         _ => return Err(Error::UnknownJob),
     })

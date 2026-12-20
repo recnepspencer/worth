@@ -245,7 +245,10 @@ fn interleaved_cluster_changes_disclose_each_entity_once_in_first_seen_order() {
     assert_eq!(expected, refs);
     // Physical order is A (cluster 0), B (1), A (2). Then leave the
     // visible scope on the return, so the directory owns A's reference.
-    for (cluster, scope, rank) in [(2, SCOPE, 5), (0, worth_id::ScopeKey::new(2), 6)] {
+    for (cluster, scope, rank) in [
+        (2, SCOPE, 5),
+        (0, worth_id::ScopeKey::__from_raw_storage(2), 6),
+    ] {
         home.act(MAIN, |tx| {
             tx.delete(a)?;
             tx.insert(a, cluster, scope)?;

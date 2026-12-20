@@ -20,7 +20,7 @@ use super::fixture::{
     admit, as_actor, clock, open, principal, text, ACTOR, LABEL, LINK, NAMES, NODE, OTHER, SCOPE,
 };
 
-const CATALOG: ScopeKey = ScopeKey::new(2);
+const CATALOG: ScopeKey = ScopeKey::__from_raw_storage(2);
 const LINK_PART: Ability = Ability::Custom(AbilityId::named("catalog", "link_part"));
 const EDIT: &[Ability] = &[Ability::Read, Ability::Write];
 
@@ -169,7 +169,7 @@ fn delete_by(movement: Movement, source: bool, links: u32, named: bool) -> Resul
         )?,
         Movement::Redo => {
             undo_for_redo(&home, source, links);
-            home.redo(MAIN, Some(actor))?
+            home.redo(MAIN, Some(actor.into()))?
         }
     };
     let mut landed = home.begin(MAIN, None).unwrap();

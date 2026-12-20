@@ -115,7 +115,14 @@ impl Race {
     }
 
     fn seal(&self, tx: Tx) -> Prepared {
-        Prepared::seal_tx(tx, None, ExecutionRequestPolicy::Serial, self.store.blobs()).unwrap()
+        Prepared::seal_tx(
+            tx,
+            None,
+            None,
+            ExecutionRequestPolicy::Serial,
+            self.store.blobs(),
+        )
+        .unwrap()
     }
 
     fn publish(&self, root: &DbRoot, prepared: &Prepared, lsn: u64) -> Arc<DbRoot> {
@@ -137,7 +144,9 @@ impl Race {
 fn race(predecessor: bool) {
     let db = Race::new(schema(predecessor));
     let mut seed = db.begin(&db.genesis, 1);
-    let team = seed.create_owner(TEAM, ScopeKey::new(1)).unwrap();
+    let team = seed
+        .create_owner(TEAM, ScopeKey::__from_raw_storage(1))
+        .unwrap();
     let mut members = Vec::new();
     for _ in 0..4 {
         let id = seed.create_child(MEMBER, team).unwrap();
@@ -201,7 +210,9 @@ fn ranked_schema() -> Schema {
 fn rank_race(score: i64, moved: i64, retag: bool) {
     let db = Race::new(ranked_schema());
     let mut seed = db.begin(&db.genesis, 1);
-    let team = seed.create_owner(TEAM, ScopeKey::new(1)).unwrap();
+    let team = seed
+        .create_owner(TEAM, ScopeKey::__from_raw_storage(1))
+        .unwrap();
     let mut member = |rank| {
         let id = seed.create_child(MEMBER, team).unwrap();
         seed.put(id, OWNER, vec![Value::Entity(team)]).unwrap();

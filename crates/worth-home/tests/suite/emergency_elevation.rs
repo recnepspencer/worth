@@ -22,7 +22,7 @@ use worth_value::{Clock, InlineBytes, MonotonicInstant, Timestamp, Value};
 use super::fixture::{admit, principal, schema, text, LABEL, NODE, SCOPE};
 
 /// The partition the responder holds no grant on.
-const SEALED: ScopeKey = ScopeKey::new(2);
+const SEALED: ScopeKey = ScopeKey::__from_raw_storage(2);
 pub(crate) const RESPONDER: u64 = 70;
 pub(crate) const TTL: Duration = Duration::from_secs(60);
 

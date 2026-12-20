@@ -1,0 +1,122 @@
+//! A facade-only parts catalog. Grants and keyed references survive reopening.
+use std::sync::Arc;
+use worth_query_decl::{
+    worth_program, BranchAuthorization, BranchGateDecl, BranchPolicyDecl, EntityRef, Landing,
+    RebacPolicy, Scope, ScopeRows, Violation, WorthAction, WorthBranch, WorthBranchPolicy,
+    WorthGate, WorthSchema,
+};
+use worth_query_host::{
+    Ability, CursorKey, Error, Grant, GrantTarget, Home, HomeConfig, HomeId, ManualClock, RamDisk,
+    RamMedia, Rights, Run, ScopeKey, Timestamp, MAIN,
+};
+
+#[derive(WorthSchema)]
+#[worth(entity = "catalog.part")]
+pub struct Part {
+    pub complete: bool,
+}
+
+#[derive(WorthAction)]
+#[worth(action = "catalog.file", writes(Part))]
+pub struct File {}
+
+pub struct Complete;
+impl WorthGate for Complete {
+    const NAME: &'static str = "catalog.complete";
+    const REASONS: &'static [&'static str] = &["incomplete"];
+    type Entity = Part;
+
+    fn prepare_scope(_: &Landing) -> Scope<Part> {
+        Scope::changed()
+    }
+
+    fn check(_: &Landing, _: &Scope<Part>, rows: ScopeRows<'_, Part>) -> Result<(), Violation> {
+        for row in rows.iter().filter(|row| row.exists()) {
+            if !row.get(Part::COMPLETE)? {
+                return Err(Violation::with_subject("incomplete", row.id()));
+            }
+        }
+        Ok(())
+    }
+}
+
+pub struct Ready;
+impl WorthBranchPolicy for Ready {
+    const POLICY: BranchPolicyDecl =
+        BranchPolicyDecl::new("catalog.ready", &[BranchGateDecl::of::<Complete>()], &[]);
+}
+
+#[derive(WorthBranch)]
+#[worth(branch = "main", policy = Ready)]
+pub struct Main;
+
+worth_program! {
+    pub struct Catalog;
+    name: "catalog", entities: [Part], actions: [File],
+    branches: [Main], policies: [Ready],
+    authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+}
+
+fn open(disk: &RamDisk) -> Result<Home<Catalog>, Error> {
+    let clock = Arc::new(ManualClock::new(Timestamp::from_unix_micros(1)));
+    let config = HomeConfig::new(HomeId::from_bytes([8; 16]), clock, CursorKey::new([4; 32]));
+    Ok(Home::<Catalog>::open(RamMedia::new(disk), config)?.0)
+}
+
+#[test]
+fn scoped_grants_reopen_and_a_refusal_names_the_exact_part(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let disk = RamDisk::new();
+    let home = open(&disk)?;
+    let g = home.governance();
+    let clerk = g.register_principal(b"clerk")?;
+    let scopes = [
+        ScopeKey::DEFAULT,
+        ScopeKey::named("commercial"),
+        ScopeKey::derived("vendor", b"42"),
+    ];
+    g.grant(&Grant::allow(
+        g.grant_id(b"main"),
+        clerk,
+        Rights::of(&[Ability::Enter, Ability::Commit]),
+        GrantTarget::Branch(MAIN),
+    ))?;
+    for scope in scopes {
+        let id = g.grant_id(&scope.get().to_le_bytes());
+        g.grant(&Grant::allow(
+            id,
+            clerk,
+            Rights::of(&[Ability::Read, Ability::Write]),
+            GrantTarget::Scope(scope),
+        ))?;
+    }
+    home.session(clerk)?
+        .act::<File, _>(Run::Fresh, clerk, None, |d| {
+            for scope in scopes {
+                if scope != ScopeKey::DEFAULT {
+                    d.in_scope(scope);
+                }
+                let row = d.insert_keyed(b"42", Part { complete: true })?;
+                assert_eq!(row, EntityRef::keyed(scope, b"42"));
+            }
+            Ok(())
+        })?
+        .executed()?;
+    home.close()?;
+    drop(home);
+    let home = open(&disk)?;
+    let session = home.session(clerk)?;
+    for scope in scopes {
+        let row = EntityRef::<Part>::keyed(scope, b"42");
+        let denied = session.act::<File, _>(Run::Fresh, clerk, None, |d| {
+            d.set(row, Part::COMPLETE, false)
+        });
+        let spec = denied.err().ok_or("incomplete part landed")?.spec();
+        assert_eq!(
+            (spec.gate_reason, spec.gate_subject),
+            (Some("incomplete"), Some(row.id()))
+        );
+        assert!(session.pin()?.view(row)?.complete);
+    }
+    Ok(())
+}

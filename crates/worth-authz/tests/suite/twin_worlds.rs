@@ -65,7 +65,7 @@ pub fn facts() -> FactWorld {
 }
 
 fn scope(scope: u64) -> GrantTarget {
-    GrantTarget::Scope(ScopeKey::new(scope))
+    GrantTarget::Scope(ScopeKey::__from_raw_storage(scope))
 }
 
 /// The scenario's declaration of what `who` sees: `None` for a hidden row,

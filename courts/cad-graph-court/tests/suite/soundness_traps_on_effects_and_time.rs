@@ -204,7 +204,7 @@ fn a_commit_touching_only_hidden_rows_wakes_no_subscriber() {
         .unwrap();
     court
         .home
-        .act(MAIN, |tx| face_in(tx, ScopeKey::new(2), 1))
+        .act(MAIN, |tx| face_in(tx, ScopeKey::__from_raw_storage(2), 1))
         .unwrap();
     assert_eq!(woken.load(Ordering::SeqCst), 0);
     assert!(subscription.poll().unwrap().changes.is_empty());

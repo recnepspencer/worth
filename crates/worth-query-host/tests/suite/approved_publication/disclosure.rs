@@ -12,7 +12,7 @@ fn private_rows_do_not_move_the_disclosed_landing_or_step_up_refusal() {
         let source = feature(&d.alice, "feature", &["shared"]);
         if extra_row {
             d.alice.branches().switch(source).unwrap();
-            file(&d.alice, ScopeKey::new(1), "private");
+            file(&d.alice, ScopeKey::__from_raw_storage(1), "private");
             d.alice.branches().switch(MAIN).unwrap();
         }
         let team = d.home.governance().register_principal(b"second").unwrap();

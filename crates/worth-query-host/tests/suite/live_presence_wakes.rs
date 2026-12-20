@@ -64,7 +64,7 @@ worth_program! {
 }
 
 /// A partition the reader holds nothing on.
-const ELSEWHERE: ScopeKey = ScopeKey::new(9);
+const ELSEWHERE: ScopeKey = ScopeKey::__from_raw_storage(9);
 
 /// A home whose editor writes everywhere and whose reader reads only the
 /// shared partition, without `ReadSensitive`.

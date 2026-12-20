@@ -104,7 +104,9 @@ impl Core {
         op: FrontDoorOp,
     ) -> Result<worth_relational::Tx, Error> {
         self.admit(op)?;
-        Ok(self.rel.begin(branch, Some(actor.principal()))?)
+        let mut tx = self.rel.begin(branch, Some(actor.principal()))?;
+        tx.set_gate_purpose(actor.purpose());
+        Ok(tx)
     }
 
     /// The home-plane door: admits `op`, then opens a transaction bound to

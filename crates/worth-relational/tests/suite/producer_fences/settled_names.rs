@@ -57,7 +57,9 @@ fn a_producer_that_reads_an_emitted_name_sees_the_settled_one() {
         let seen = Seen::default();
         let db = Race::new(labels(staged, &seen));
         let mut tx = db.begin(&db.genesis, 1);
-        let team = tx.create_owner(TEAM, ScopeKey::new(1)).unwrap();
+        let team = tx
+            .create_owner(TEAM, ScopeKey::__from_raw_storage(1))
+            .unwrap();
         let members = [1, 0].map(|score| {
             let id = tx.create_child(MEMBER, team).unwrap();
             tx.put(id, OWNER, vec![Value::Entity(team)]).unwrap();

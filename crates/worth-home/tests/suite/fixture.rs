@@ -45,7 +45,7 @@ pub(crate) const OWNS: u32 = 1;
 pub(crate) const LINK: u32 = 2;
 /// Node -> other; blocks deleting its target.
 pub(crate) const GUARDS: u32 = 3;
-pub(crate) const SCOPE: ScopeKey = ScopeKey::new(1);
+pub(crate) const SCOPE: ScopeKey = ScopeKey::__from_raw_storage(1);
 /// The naming scheme: births, and splits into three parts.
 pub(crate) const NAMES: u32 = 1;
 

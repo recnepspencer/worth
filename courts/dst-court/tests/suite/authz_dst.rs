@@ -133,7 +133,7 @@ fn mutate(sim: &mut Sim, rng: &mut Rng, step: usize, trace: &mut Trace) {
             let id = EntityId::new(TableId::new(98), sim.next_grant, 0);
             sim.next_grant += 1;
             let target = match rng.index(4) {
-                0 => GrantTarget::Scope(ScopeKey::new(rng.below(SCOPES))),
+                0 => GrantTarget::Scope(ScopeKey::__from_raw_storage(rng.below(SCOPES))),
                 1 => GrantTarget::Branch(BRANCH),
                 _ => GrantTarget::Entity(entity(rng.below(ENTITIES))),
             };

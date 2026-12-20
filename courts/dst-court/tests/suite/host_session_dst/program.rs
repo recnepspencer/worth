@@ -107,7 +107,7 @@ worth_program! {
 }
 
 pub const HOME: HomeId = HomeId::from_bytes([0xD8; 16]);
-pub const SCOPE: ScopeKey = ScopeKey::new(0);
+pub const SCOPE: ScopeKey = ScopeKey::DEFAULT;
 pub const EDITOR: &[Ability] = &[
     Ability::Read,
     Ability::ReadSensitive,

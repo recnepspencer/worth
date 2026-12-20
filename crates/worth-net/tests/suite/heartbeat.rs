@@ -100,7 +100,7 @@ impl World {
             g.grant_id(b"write"),
             planner,
             Rights::of(&[Ability::Read, Ability::Write]),
-            GrantTarget::Scope(ScopeKey::new(0)),
+            GrantTarget::Scope(ScopeKey::DEFAULT),
         ))?;
         home.session(planner)?
             .act::<Place, _>(Run::Fresh, planner, None, |d| {

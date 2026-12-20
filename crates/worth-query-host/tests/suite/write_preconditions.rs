@@ -8,7 +8,7 @@ use worth_query_host::{Ability, Acted, EntityId, Error, GrantTarget, Home, Run, 
 
 use super::fixture::{editor_home, grant, part, Attached, Cad, Edit, Part, SCOPE};
 
-const OTHER: ScopeKey = ScopeKey::new(1);
+const OTHER: ScopeKey = ScopeKey::__from_raw_storage(1);
 
 /// A writer of the shared scope's rows who may not see sensitive fields
 /// nor any other scope.

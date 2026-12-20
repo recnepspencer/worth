@@ -192,7 +192,11 @@ fn byte_limit_keeps_actions_intact_and_hidden_siblings_out_of_live_delivery() {
     let start = home.last_lsn().get();
     let before = home.media_counters();
     let mut workers = Vec::new();
-    for (scope, size) in [(SCOPE, 140), (ScopeKey::new(7), 1), (SCOPE, 140)] {
+    for (scope, size) in [
+        (SCOPE, 140),
+        (ScopeKey::__from_raw_storage(7), 1),
+        (SCOPE, 140),
+    ] {
         let mut tx = home.begin(MAIN, None).unwrap();
         let id = tx.create(NODE, 0, scope).unwrap();
         // Nine fields, each short enough to stay in the record.

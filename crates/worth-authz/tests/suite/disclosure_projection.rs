@@ -66,7 +66,7 @@ fn read_alone_discloses_open_fields_and_redacts_secrets() {
     world.allow(
         principal(1),
         &[Ability::Read],
-        GrantTarget::Scope(ScopeKey::new(1)),
+        GrantTarget::Scope(ScopeKey::__from_raw_storage(1)),
     );
     let secret = sealed(90_000);
     let seen = disclose(&world, &values_with(&secret))
@@ -93,7 +93,7 @@ fn revealing_needs_both_read_and_reveal() {
     world.allow(
         principal(1),
         &[Ability::Reveal, Ability::ReadSensitive],
-        GrantTarget::Scope(ScopeKey::new(1)),
+        GrantTarget::Scope(ScopeKey::__from_raw_storage(1)),
     );
     assert_eq!(
         disclose(&world, &values()),
@@ -128,7 +128,7 @@ fn hidden_rows_and_withheld_fields_are_never_read() {
     world.allow(
         principal(1),
         &[Ability::Read],
-        GrantTarget::Scope(ScopeKey::new(1)),
+        GrantTarget::Scope(ScopeKey::__from_raw_storage(1)),
     );
     let secret_in_sensitive = vec![
         Value::text("a"),
@@ -167,13 +167,13 @@ fn a_revocation_at_the_head_hides_rows_from_an_older_pinned_read() {
     pinned.allow(
         principal(1),
         &[Ability::Read, Ability::ReadSensitive],
-        GrantTarget::Scope(ScopeKey::new(1)),
+        GrantTarget::Scope(ScopeKey::__from_raw_storage(1)),
     );
     let mut head = FactWorld::new();
     head.allow(
         principal(1),
         &[Ability::Read, Ability::Write],
-        GrantTarget::Scope(ScopeKey::new(1)),
+        GrantTarget::Scope(ScopeKey::__from_raw_storage(1)),
     );
     let policy = RebacPolicy::new();
     let audience = Audience::new(principal(1), MAIN, at(0));

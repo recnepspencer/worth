@@ -26,7 +26,7 @@ impl DirectoryRow {
         match *fields {
             [Value::UInt(cluster), Value::UInt(scope)] => Ok(Self {
                 cluster,
-                scope: ScopeKey::new(scope),
+                scope: ScopeKey::__from_raw_storage(scope),
             }),
             _ => Err(Error::Corrupt("entity directory row")),
         }

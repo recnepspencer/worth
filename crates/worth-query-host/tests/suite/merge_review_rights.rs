@@ -56,8 +56,8 @@ worth_program! {
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
-const ROWS: GrantTarget = GrantTarget::Scope(ScopeKey::new(0));
-const PRIVATE: ScopeKey = ScopeKey::new(1);
+const ROWS: GrantTarget = GrantTarget::Scope(ScopeKey::DEFAULT);
+const PRIVATE: ScopeKey = ScopeKey::__from_raw_storage(1);
 const LANDER: &[Ability] = &[
     Ability::Read,
     Ability::Write,
@@ -129,7 +129,7 @@ pub(super) fn feature(session: &Session<Desk>, name: &str, titles: &[&str]) -> B
     let feature = session.branches().create(name).unwrap();
     session.branches().switch(feature).unwrap();
     for title in titles {
-        file(session, ScopeKey::new(0), title);
+        file(session, ScopeKey::DEFAULT, title);
     }
     session.branches().switch(MAIN).unwrap();
     feature
@@ -181,7 +181,7 @@ fn readiness_names_each_discarded_approval_with_its_reason() {
     assert_eq!(carried, plan.digest());
     desks.bob.branches().approve(plan.proposal()).unwrap();
     desks.alice.branches().switch(source).unwrap();
-    file(&desks.alice, ScopeKey::new(0), "toner low");
+    file(&desks.alice, ScopeKey::DEFAULT, "toner low");
     desks.alice.branches().switch(MAIN).unwrap();
     // Alice is told of her own approval only: Bob's is hidden from her.
     let moved = [ApprovalDiscard::PlanChanged];
@@ -251,7 +251,7 @@ fn divergence_counts_each_sides_commits_since_their_merge_base() {
     let base = desks.alice.pin().unwrap().commit();
     let source = feature(&desks.alice, "feature", &["printer jam", "toner low"]);
     seeded(&desks.home, || {
-        file(&desks.alice, ScopeKey::new(0), "on main")
+        file(&desks.alice, ScopeKey::DEFAULT, "on main")
     });
     let diverged = desks.alice.branches().divergence(source).unwrap();
     assert_eq!((diverged.ahead, diverged.behind), (1, 2));

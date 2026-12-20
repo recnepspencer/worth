@@ -193,7 +193,7 @@ fn refusing(seen: &Seen) -> GateDecl {
                       _: &[ScopedRow],
                       _: Option<worth_relational::GateReads<'_>>| {
         seen.lock().unwrap().push((landing.clone(), Vec::new()));
-        Err(worth_relational::GateRefusal(None))
+        Err(worth_relational::GateRefusal::default())
     };
     GateDecl::new(
         (NO_BAD, NODE),
@@ -259,7 +259,8 @@ fn a_program_transition_bypasses_a_gate_only_while_the_bypass_holds_as_it_commit
             lapsed,
             Err(Error::GateRefused {
                 gate: NO_BAD,
-                reason: None
+                reason: None,
+                subject: None
             })
         ),
         "{lapsed:?}"

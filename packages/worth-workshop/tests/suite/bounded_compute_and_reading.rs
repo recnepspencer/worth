@@ -60,7 +60,7 @@ fn packer(max_job: ExecutionBudget) -> Test<Session<Bench>> {
     let packer = g.register_principal(b"packer")?;
     let data = Rights::of(&[Ability::Read, Ability::Write]);
     let branch = Rights::of(&[Ability::Enter, Ability::Commit]);
-    let scope = GrantTarget::Scope(ScopeKey::new(0));
+    let scope = GrantTarget::Scope(ScopeKey::DEFAULT);
     g.grant(&Grant::allow(g.grant_id(b"packer"), packer, data, scope))?;
     g.grant(&Grant::allow(
         g.grant_id(b"packer@main"),

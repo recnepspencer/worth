@@ -50,7 +50,11 @@ pub(crate) fn history_plan(durability: DurabilityPolicy, by: EntityId) -> ForkPl
 
 /// Undoes `branch`'s newest undo group for `by`, in one delta with the line
 /// that keeps its head when no line keeps it yet.
-pub(crate) fn undo(core: &Core, branch: BranchId, by: EntityId) -> Result<Receipt, Error> {
+pub(crate) fn undo(
+    core: &Core,
+    branch: BranchId,
+    by: worth_relational::Reader,
+) -> Result<Receipt, Error> {
     let pending = core.occupied.reserve_fork();
     let (receipt, line) = core.rel.undo_keeping(branch, Some(by))?;
     drop(pending);

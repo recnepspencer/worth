@@ -30,7 +30,7 @@ use worth_value::{MasterKey, SecretBinding, SecretEnvelope};
 pub type Test<T = ()> = Result<T, Box<dyn StdError>>;
 
 pub const HOME: HomeId = HomeId::from_bytes([51; 16]);
-pub const SCOPE: ScopeKey = ScopeKey::new(5);
+pub const SCOPE: ScopeKey = ScopeKey::__from_raw_storage(5);
 pub const BILLING: PurposeId = PurposeId::new(11);
 pub const PARTNER: PurposeId = PurposeId::new(12);
 pub const START: i64 = 1_700_000_000_000_000;

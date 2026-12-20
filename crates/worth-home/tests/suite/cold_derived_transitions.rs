@@ -240,7 +240,7 @@ fn retracting_an_emitting_parent_on_a_cold_head_preserves_early_cutoff() {
 #[test]
 fn a_cold_disclosed_merge_preview_expanding_dynamic_inputs_hides_withheld_rank_collisions() {
     let open_f = FieldPolicy::Open;
-    let hidden_scope = ScopeKey::new(9);
+    let hidden_scope = ScopeKey::__from_raw_storage(9);
     let (rank_aspect, rank_decl) = DerivedDecl::rank_index(GROUP.child, RANK, open_f);
     let builder = Schema::builder()
         .table(GROUP.owner)

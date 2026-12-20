@@ -55,7 +55,9 @@ fn the_merge_gate_decides_an_entity_the_source_created_at_its_partition() {
         home.merge_branch(MAIN, fork, &as_actor(), None).unwrap();
         assert!(exists(&home, inside));
         let outside = home
-            .act(fork, |tx| tx.create(NODE, 0, ScopeKey::new(2)))
+            .act(fork, |tx| {
+                tx.create(NODE, 0, ScopeKey::__from_raw_storage(2))
+            })
             .unwrap()
             .0;
         let refused = home.merge_branch(MAIN, fork, &as_actor(), None);

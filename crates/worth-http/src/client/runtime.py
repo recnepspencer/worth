@@ -29,6 +29,7 @@ class Problem:
     retryable: bool
     fix_hint: str
     gate_reason: str | None = None
+    gate_subject: str | None = None
 
 
 T = TypeVar("T")
@@ -82,7 +83,8 @@ def problem(v: object, status: int) -> Problem:
         raise ValueError
     return Problem(text(v["type"]), text(v["title"]), status,
                    text(v["code"]), text(v["kind"]), boolean(v["retryable"]),
-                   text(v["fix_hint"]), text(v["gate_reason"]) if "gate_reason" in v else None)
+                   text(v["fix_hint"]), text(v["gate_reason"]) if "gate_reason" in v else None,
+                   text(v["gate_subject"]) if "gate_subject" in v else None)
 
 
 def get(request: RequestAdapter, path: str, row: Callable[[object], T]) -> ClientResult[list[T]]:

@@ -2,7 +2,7 @@
 //! opens in the undo's own delta, so a peer never sees a line whose undo
 //! did not land, and none is ever taken back.
 
-use worth_id::{BranchId, CommitId, EntityId};
+use worth_id::{BranchId, CommitId};
 
 use super::noted::ForkNote;
 use super::publish::Receipt;
@@ -38,7 +38,7 @@ impl Home {
     pub fn undo_keeping(
         &self,
         branch: BranchId,
-        by: Option<EntityId>,
+        by: Option<worth_relational::Reader>,
     ) -> Result<(Receipt, Option<BranchId>), Error> {
         let pass = admit::<UndoOp>(&self.shared.admission)?;
         // Only a line whose lane this holds may stand in for a new one.

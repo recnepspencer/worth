@@ -63,6 +63,7 @@ pub struct FourEyes;
 
 impl WorthGate for FourEyes {
     const NAME: &'static str = "review.four_eyes";
+    const REASONS: &'static [&'static str] = &["budget"];
     type Entity = Doc;
 
     fn prepare_scope(_: &Landing) -> Scope<Doc> {
@@ -73,6 +74,9 @@ impl WorthGate for FourEyes {
         // A deletion approves nothing.
         for doc in docs.iter().filter(|doc| doc.exists()) {
             let was = doc.before()?.map(|was| was.get(Doc::STATE)).transpose()?;
+            if doc.get(Doc::STATE)? == 3 && doc.get(Doc::BUDGET)? > 0 {
+                return Err(Violation::with_subject("budget", doc.id()));
+            }
             let approves = doc.get(Doc::STATE)? == APPROVED && was != Some(APPROVED);
             if approves && landing.actor == Some(doc.get(Doc::SUBMITTED_BY)?) {
                 return Err(
@@ -304,4 +308,22 @@ fn twins_differing_only_in_sensitive_budgets_refuse_alike() {
     ] {
         assert!(!shown.contains(hidden), "`{hidden}` leaks into `{shown}`");
     }
+}
+
+#[test]
+fn a_sensitive_field_alone_cannot_explain_a_visible_rows_refusal() {
+    let home = home();
+    let author = member(&home, "author", AUTHOR);
+    let auditor = member(&home, "auditor", AUDITOR);
+    let doc = submit(&author, 42);
+    let hidden = set_state(&author, doc, 3).unwrap_err();
+    assert!(
+        matches!(hidden, Error::Authz(ref cause) if matches!(**cause,
+            worth_authz::Error::RowsOutOfReach { ability: Ability::Read, unreachable: 1, .. }
+        )),
+        "{hidden:?}"
+    );
+    let shown = set_state(&auditor, doc, 3).unwrap_err().spec();
+    assert_eq!(shown.gate_reason, Some("budget"));
+    assert_eq!(shown.gate_subject, Some(doc.id()));
 }

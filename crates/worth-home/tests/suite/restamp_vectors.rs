@@ -19,7 +19,7 @@ const RESTAMP: &str =
 
 const FIELD: SchemaAspectId = SchemaAspectId::new(1);
 /// The partition of the vector's one key. Every author holds `SCOPE`.
-const SEALED: ScopeKey = ScopeKey::new(2);
+const SEALED: ScopeKey = ScopeKey::__from_raw_storage(2);
 
 /// The authors a row answers, with what each may do to its key.
 const AUTHORS: [(u64, &[Ability]); 3] = [
@@ -194,10 +194,11 @@ fn every_landing_stores_and_charges_what_the_lean_model_records() {
                 if undone.is_err() {
                     home.undo(MAIN, Some(principal(AUTHORS[0].0))).unwrap();
                 }
-                let redone = home.redo(MAIN, Some(principal(rewinder)));
+                let redone = home.redo(MAIN, Some(principal(rewinder).into()));
                 assert_eq!(told(&redone), charged, "redo by {rewinder} of {row:?}");
                 if redone.is_err() {
-                    home.redo(MAIN, Some(principal(AUTHORS[0].0))).unwrap();
+                    home.redo(MAIN, Some(principal(AUTHORS[0].0).into()))
+                        .unwrap();
                 }
             }
         }

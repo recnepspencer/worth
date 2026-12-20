@@ -164,7 +164,7 @@ fn open_on(media: RamMedia, home: u8, once: bool) -> Test<World> {
         }
         for (label, target) in [
             ("branch", GrantTarget::Branch(MAIN)),
-            ("scope", GrantTarget::Scope(ScopeKey::new(0))),
+            ("scope", GrantTarget::Scope(ScopeKey::DEFAULT)),
         ] {
             g.grant(&Grant::allow(
                 g.grant_id(format!("{name}.{label}").as_bytes()),

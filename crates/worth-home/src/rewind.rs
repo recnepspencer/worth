@@ -10,7 +10,7 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use worth_authz::{Ability, Audience, BranchAuthorization, WriteRequest};
-use worth_id::{BranchId, CommitId, EntityId};
+use worth_id::{BranchId, CommitId};
 
 use super::merge_touches::{Changes, Writes};
 use super::Home;
@@ -18,7 +18,7 @@ use crate::Error;
 use worth_relational::is_lineage_row;
 use worth_relational::DbRoot;
 use worth_relational::{only_holder_scopes, CommitNode};
-use worth_relational::{require_gates, Facts};
+use worth_relational::{Facts, Reader};
 use worth_relational::{GateLanding, RefMove, Schema};
 
 #[derive(Clone, Copy)]
@@ -78,17 +78,17 @@ impl Home {
     pub(super) fn rewind_admits(
         &self,
         root: &DbRoot,
-        (branch, by): (BranchId, Option<EntityId>),
+        (branch, by): (BranchId, Option<Reader>),
         direction: Direction,
         (passed, to): (&[Arc<CommitNode>], CommitId),
         limits: &mut worth_relational::Validity,
     ) -> Result<(), Error> {
         let reference = root.reference(branch)?;
         let head = &root.head(branch)?.snapshot.rows;
-        let destination = &root.commit(to)?.snapshot.rows;
         let facts = Facts::new(&root.home_rows, head);
         let schema = &self.shared.schema;
         let protection = schema.enforced(facts.protection(branch, reference.sharing.protection()));
+        let mut viewer = None;
         let admitted = match by {
             None => Ok(()),
             Some(actor) => {
@@ -105,7 +105,8 @@ impl Home {
                     }
                 }
                 let linked = Vec::from_iter(linked);
-                let audience = Audience::new(actor, branch, self.now()?);
+                let audience = Audience::new(actor.principal(), branch, self.now()?);
+                viewer = Some(audience.with_purpose(actor.purpose()));
                 limits.grant(root, audience)?;
                 BranchAuthorization::all_from(self.shared.schema.policy().clone())
                     .authorize_write(
@@ -123,16 +124,17 @@ impl Home {
         let landing = GateLanding {
             target: branch,
             movement: RefMove::Rewind,
-            actor: by,
+            actor: by.map(Reader::principal),
             source_head: None,
             bases: Vec::new(),
         };
-        require_gates(
+        self.ref_gates(
+            root,
             policy,
             &landing,
-            (head, destination),
-            &self.shared.schema,
-            &root.commit(to)?.snapshot.indexes,
+            &root.commit(to)?.snapshot,
+            viewer,
+            None,
         )
     }
 }

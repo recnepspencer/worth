@@ -5,7 +5,7 @@ use worth_query_host::{Error, Reading, ScopeKey};
 use super::super::fixture::text;
 use super::program::{edit, graph_home, nodes, Degree, Link, Node, Tag, HIDDEN};
 
-const SHARED: ScopeKey = ScopeKey::new(0);
+const SHARED: ScopeKey = ScopeKey::DEFAULT;
 
 #[derive(Debug, Eq, PartialEq, WorthProjection)]
 #[worth(of = Node)]

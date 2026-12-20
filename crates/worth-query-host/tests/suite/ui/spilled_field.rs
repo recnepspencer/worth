@@ -55,7 +55,7 @@ fn main() {
     let rows = [Ability::Read, Ability::ReadSensitive, Ability::Write];
     let branch = [rows.as_slice(), &[Ability::Enter, Ability::Fork, Ability::Commit]].concat();
     for (label, target, abilities) in [
-        ("rows", GrantTarget::Scope(ScopeKey::new(0)), rows.as_slice()),
+        ("rows", GrantTarget::Scope(ScopeKey::DEFAULT), rows.as_slice()),
         ("main", GrantTarget::Branch(MAIN), branch.as_slice()),
     ] {
         let id = governance.grant_id(label.as_bytes());

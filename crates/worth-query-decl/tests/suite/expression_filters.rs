@@ -18,7 +18,7 @@ use worth_query_decl::{
 use worth_value::{seal_secret, KmsScope, LocalKmsProvider, SecretBinding, SecretInput};
 
 const MAIN: BranchId = BranchId::new(0);
-const SCOPE: ScopeKey = ScopeKey::new(7);
+const SCOPE: ScopeKey = ScopeKey::__from_raw_storage(7);
 /// `(amount, note, salary)`: open, sensitive, secret.
 const AMOUNT: usize = 0;
 const NOTE: usize = 1;

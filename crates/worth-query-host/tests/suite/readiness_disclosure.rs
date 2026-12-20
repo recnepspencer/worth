@@ -30,7 +30,7 @@ fn moves_the_plan(desks: &Desks, source: BranchId) {
     desks.alice.branches().switch(source).unwrap();
     file(
         &desks.alice,
-        worth_query_host::ScopeKey::new(0),
+        worth_query_host::ScopeKey::DEFAULT,
         "toner low",
     );
     desks.alice.branches().switch(MAIN).unwrap();

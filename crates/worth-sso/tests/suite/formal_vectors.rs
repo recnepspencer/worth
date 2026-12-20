@@ -44,7 +44,7 @@ fn a_purpose_admits_what_the_lean_model_admits() -> Test {
 #[test]
 fn the_step_up_challenge_hashes_the_lean_preimage() -> Test {
     let preimage = lean_vector(STEP_UP, "stepUpVector")?;
-    let coverage = [GrantTarget::Scope(ScopeKey::new(7))];
+    let coverage = [GrantTarget::Scope(ScopeKey::__from_raw_storage(7))];
     assert_eq!(
         StepUpChallenge::canonical_coverage(&coverage),
         [1, 7, 0, 0, 0, 0, 0, 0, 0]

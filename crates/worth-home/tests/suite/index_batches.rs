@@ -11,7 +11,7 @@ use worth_value::{CanonicalF64, Value};
 
 use super::fixture::{admit, clock, open, principal, BOUNDS, LABEL, NODE, NOTE, READINGS, SCOPE};
 
-const OTHER: ScopeKey = ScopeKey::new(2);
+const OTHER: ScopeKey = ScopeKey::__from_raw_storage(2);
 
 fn indexed(disk: &RamDisk) -> Home {
     let open_field = FieldPolicy::Open;

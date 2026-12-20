@@ -100,7 +100,7 @@ worth_program! {
 
 /// A second partition: the viewer reads its rows, and the auditor reads
 /// them without their sensitive fields.
-pub const BRANCH_OFFICE: ScopeKey = ScopeKey::new(5);
+pub const BRANCH_OFFICE: ScopeKey = ScopeKey::__from_raw_storage(5);
 
 /// A desk home on a manual clock: an editor writing both partitions, a
 /// viewer reading both without sensitive fields, and an auditor reading

@@ -29,7 +29,10 @@ use super::matrix_run::run_matrix;
 pub const MATRIX: Matrix = Matrix::new("derived_completeness_dst", 24, 90);
 
 const HOME: HomeId = HomeId::from_bytes([0xDC; 16]);
-const SCOPES: [ScopeKey; 2] = [ScopeKey::new(1), ScopeKey::new(2)];
+const SCOPES: [ScopeKey; 2] = [
+    ScopeKey::__from_raw_storage(1),
+    ScopeKey::__from_raw_storage(2),
+];
 /// Reads both scopes, so that a view lists every row.
 const READER: EntityId = EntityId::new(TableId::new(90), 1, 0);
 

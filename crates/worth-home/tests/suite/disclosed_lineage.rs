@@ -8,7 +8,7 @@ use worth_relational::{
 
 use super::fixture::{admit, home, principal, NAMES, NODE, SCOPE};
 
-const OTHER: ScopeKey = ScopeKey::new(2);
+const OTHER: ScopeKey = ScopeKey::__from_raw_storage(2);
 
 #[test]
 fn an_invisible_split_successor_is_indistinguishable_from_no_split() {

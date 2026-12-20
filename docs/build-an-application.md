@@ -466,7 +466,7 @@ let ada = governance.register_principal(b"ada")?;
 // Rights on rows: granted on a disclosure scope (or a single entity).
 let data = Rights::of(&[Ability::Read, Ability::ReadSensitive, Ability::Write]);
 governance.grant(&Grant::allow(governance.grant_id(b"ada"), ada, data,
-    GrantTarget::Scope(ScopeKey::new(0))))?;
+    GrantTarget::Scope(ScopeKey::DEFAULT)))?;
 // Rights on the branch: the data abilities again, plus lifecycle rights.
 let branch = Rights::of(&[Ability::Read, Ability::ReadSensitive, Ability::Write,
     Ability::Enter, Ability::Commit, Ability::Fork, Ability::Merge]);
@@ -581,7 +581,7 @@ up that same principal on reopen.
 use worth_query_host::{Ability, DirectoryMode, GrantTarget, Home, PrincipalStatus, Rights, ScopeKey, MAIN};
 
 let grants = [
-    (GrantTarget::Scope(ScopeKey::new(0)), Rights::of(&[Ability::Read, Ability::Write])),
+    (GrantTarget::Scope(ScopeKey::DEFAULT), Rights::of(&[Ability::Read, Ability::Write])),
     (GrantTarget::Branch(MAIN), Rights::of(&[Ability::Enter, Ability::Commit, Ability::Fork])),
 ];
 let (drive, _) = Home::<Drive>::directory(&path, DirectoryMode::CreateOnly, config.clone())
@@ -870,6 +870,14 @@ rows disclosed with an owner, and home rows take no key. The key names
 the row, not one lifetime: after a delete it inserts again under the same
 id, and a row moved with `move_scope` keeps the id of its first scope, so
 the key there stays taken.
+
+**Choosing a scope.** Drafts start in `ScopeKey::DEFAULT`. Use
+`ScopeKey::named("commercial")` for a stable partition or
+`ScopeKey::derived("vendor", id)` for a partition keyed by domain bytes.
+Use the same constructor when granting access and when calling
+`draft.in_scope(scope)`. Names and namespaces must be nonempty. The
+three families are disjoint. Within a family, distinct inputs can collide
+in the 62-bit hash. Account for that risk when designing access boundaries.
 
 **Moving a row.** Declare `#[worth(writes(Task))]` on the action and call
 `draft.move_scope(task, destination)?` with an `EntityRef<Task>` and a
@@ -2615,12 +2623,16 @@ vote returns `Recorded` and each rule assesses it at the current fence.
   `const REASONS: &'static [&'static str] = &["reopen", "delete"];`.
   A check can return
   `Err(Violation::new("approved document").with_reason("reopen"))`.
-  The gate id remains stable across rules. Only a nonempty listed tag reaches
-  `ErrorSpec::gate_reason` and the optional HTTP `gate_reason` field.
-  A gate may judge rows the caller cannot read, so a refusal without a
-  listed tag reaches an HTTP caller as `404 NOT_FOUND`, exactly as a refused
-  invariant does. In process, `error.gate()` still names the gate.
-  Messages and witnesses stay private.
+  To identify a failing part, declare `"incomplete"` and return
+  `Err(Violation::with_subject("incomplete", part_ref))`. Write a pure
+  check and take the first failure in the supplied entity id order.
+  Enforcement sees every row. On refusal the check can run again over
+  disclosed rows to select the public explanation. Only a nonempty listed
+  tag and a subject in those rows can reach `ErrorSpec::gate_reason` and
+  `ErrorSpec::gate_subject`. HTTP uses `gate_reason` and `gate_subject`,
+  with the usual URL-safe base64 entity id. An untagged refusal reaches
+  HTTP as `404 NOT_FOUND`. Hidden-only failures give the ordinary read
+  denial in process and over HTTP, without a gate id, reason or subject.
   Pick tags that every caller may see. Never select distinct tags based
   on a hidden value, identity or row's existence.
 

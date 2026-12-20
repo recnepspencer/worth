@@ -15,7 +15,9 @@ fn an_inherited_child_stage_preempts_the_next_rank() {
         .unwrap();
     let mut twins = Twins::new(schema);
     let reader = twins.commit(|tx| {
-        let team = tx.create_owner(TEAM, ScopeKey::new(1)).unwrap();
+        let team = tx
+            .create_owner(TEAM, ScopeKey::__from_raw_storage(1))
+            .unwrap();
         insert(tx, team, 1, 0);
         insert(tx, team, 2, 0)
     });
@@ -43,7 +45,9 @@ fn blocked_predecessor_reads_resume_on_the_accepted_prefix() {
             .unwrap(),
     );
     let ids = twins.commit(|tx| {
-        let team = tx.create_owner(TEAM, ScopeKey::new(1)).unwrap();
+        let team = tx
+            .create_owner(TEAM, ScopeKey::__from_raw_storage(1))
+            .unwrap();
         [4, 1, 3, 2].map(|rank| insert(tx, team, rank, 0))
     });
     assert_eq!(
@@ -55,7 +59,9 @@ fn blocked_predecessor_reads_resume_on_the_accepted_prefix() {
 #[test]
 fn the_earliest_refusal_wins_and_cycles_name_the_same_subject() {
     let seed = |tx: &mut Tx| {
-        let team = tx.create_owner(TEAM, ScopeKey::new(1)).unwrap();
+        let team = tx
+            .create_owner(TEAM, ScopeKey::__from_raw_storage(1))
+            .unwrap();
         for rank in [4, 3, 2, 1] {
             insert(tx, team, rank, 0);
         }
@@ -101,7 +107,9 @@ fn discarded_attempts_do_not_spend_the_serial_work_budget() {
                 ceiling,
                 std::num::NonZeroU64::MAX,
             ));
-            let team = tx.create_owner(TEAM, ScopeKey::new(1)).unwrap();
+            let team = tx
+                .create_owner(TEAM, ScopeKey::__from_raw_storage(1))
+                .unwrap();
             insert(tx, team, 1, 0);
             insert(tx, team, 2, 0);
         });
@@ -117,7 +125,9 @@ fn a_late_probe_checks_every_write_in_the_prefix() {
     let calls = Arc::new(Overlap::default());
     let mut twins = Twins::new(items(Probe::Spatial, calls.clone()).build().unwrap());
     let ids = twins.commit(|tx| {
-        let team = tx.create_owner(TEAM, ScopeKey::new(1)).unwrap();
+        let team = tx
+            .create_owner(TEAM, ScopeKey::__from_raw_storage(1))
+            .unwrap();
         [(1, 0), (2, 10), (3, 20), (4, 0)].map(|(rank, x)| insert(tx, team, rank, x))
     });
     assert_eq!(

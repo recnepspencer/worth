@@ -66,11 +66,19 @@ fn sealed(
         .unwrap();
     let db = Race::new(schema);
     let mut tx = db.begin(&db.genesis, 1);
-    let team = tx.create_owner(TEAM, ScopeKey::new(1)).unwrap();
+    let team = tx
+        .create_owner(TEAM, ScopeKey::__from_raw_storage(1))
+        .unwrap();
     let id = tx.create_child(MEMBER, team).unwrap();
     tx.put(id, OWNER, vec![Value::Entity(team)]).unwrap();
     tx.put(id, RANK, vec![Value::UInt(10)]).unwrap();
-    match Prepared::seal_tx(tx, None, ExecutionRequestPolicy::Serial, db.store.blobs()) {
+    match Prepared::seal_tx(
+        tx,
+        None,
+        None,
+        ExecutionRequestPolicy::Serial,
+        db.store.blobs(),
+    ) {
         Ok(_) => Ok(()),
         Err(Error::Producer(reason)) => Err(reason),
         Err(other) => panic!("{other:?}"),
@@ -197,7 +205,9 @@ fn the_end_of_an_earlier_rows_link_is_not_itself_a_later_read() {
         .unwrap();
     let db = Race::new(schema);
     let mut tx = db.begin(&db.genesis, 1);
-    let team = tx.create_owner(TEAM, ScopeKey::new(1)).unwrap();
+    let team = tx
+        .create_owner(TEAM, ScopeKey::__from_raw_storage(1))
+        .unwrap();
     let ids = [1, 2].map(|rank| {
         let id = tx.create_child(MEMBER, team).unwrap();
         tx.put(id, OWNER, vec![Value::Entity(team)]).unwrap();

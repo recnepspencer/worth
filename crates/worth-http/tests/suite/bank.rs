@@ -85,8 +85,15 @@ impl WorthGate for BalanceLimit {
 
 pub struct BankPolicy;
 impl WorthBranchPolicy for BankPolicy {
-    const POLICY: BranchPolicyDecl =
-        BranchPolicyDecl::new("bank.policy", &[BranchGateDecl::of::<BalanceLimit>()], &[]);
+    const POLICY: BranchPolicyDecl = BranchPolicyDecl::new(
+        "bank.policy",
+        &[
+            BranchGateDecl::of::<BalanceLimit>(),
+            BranchGateDecl::of::<super::gate_subjects::Number<true>>(),
+            BranchGateDecl::of::<super::gate_subjects::Number<false>>(),
+        ],
+        &[],
+    );
 }
 
 #[derive(WorthBranch)]
@@ -156,8 +163,8 @@ pub fn caller(key: &[u8]) -> AuthenticatedCaller {
 /// What the clerk's other credential acts for.
 pub const AUDIT: PurposeId = PurposeId::new(3);
 pub const AUTH: &str = "Authorization: Bearer verified\r\n";
-pub const MAIN_SCOPE: ScopeKey = ScopeKey::new(0);
-pub const HIDDEN: ScopeKey = ScopeKey::new(9);
+pub const MAIN_SCOPE: ScopeKey = ScopeKey::DEFAULT;
+pub const HIDDEN: ScopeKey = ScopeKey::__from_raw_storage(9);
 
 pub struct World {
     pub server: WorthHttpServer<Bank>,

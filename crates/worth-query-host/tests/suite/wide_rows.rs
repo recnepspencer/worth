@@ -115,7 +115,7 @@ fn editor() -> Session<WideProgram> {
         &home,
         ("editor", who),
         EDITOR,
-        GrantTarget::Scope(ScopeKey::new(0)),
+        GrantTarget::Scope(ScopeKey::DEFAULT),
     );
     grant(
         &home,

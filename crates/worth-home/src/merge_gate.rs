@@ -15,8 +15,8 @@ use super::merge_policy::{triggered, MergeAdmitted, MergeEvidence};
 use super::Home;
 use super::MergeOptions;
 use crate::Error;
+use worth_relational::Facts;
 use worth_relational::GateLanding;
-use worth_relational::{require_gates, Facts};
 use worth_relational::{with_bypass, DbRoot, Tx};
 use worth_relational::{BranchRef, Schema, Sharing};
 use worth_relational::{RowKey, RowRead, RowSpace};
@@ -304,7 +304,7 @@ impl Home {
         (source_rows, keys): (&RowSpace, &BTreeSet<RowKey>),
         judged: (
             &MergeOptions,
-            Option<&GateLanding>,
+            Option<(&GateLanding, Option<worth_authz::PurposeId>)>,
             &crate::ApprovalProposal,
         ),
         limits: &mut worth_relational::Validity,
@@ -320,7 +320,7 @@ impl Home {
             proposal: judged.2.clone(),
             // Never manufacture an empty author set for an advancing head.
             authors: match judged.1 {
-                Some(landing) => {
+                Some((landing, _)) => {
                     worth_relational::authors_of(root, judged.2.subject(), &landing.bases)?.0
                 }
                 None if keys.is_empty() => worth_authz::AuthorSet::known([]),
@@ -345,16 +345,17 @@ impl Home {
                 }
             }
         }
-        if let (Some(landing), Some(policy)) = (
+        if let (Some((landing, purpose)), Some(policy)) = (
             judged.1,
             self.shared.schema.branch_policy(protection.policy())?,
         ) {
-            require_gates(
+            self.ref_gates(
+                root,
                 policy,
                 landing,
-                (head, source_rows),
-                &self.shared.schema,
-                &root.head(source)?.snapshot.indexes,
+                &root.head(source)?.snapshot,
+                admission.mover.map(|a| a.with_purpose(purpose)),
+                Some(source),
             )?;
         }
         if let Some(step) = admission.step {

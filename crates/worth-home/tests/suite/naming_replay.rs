@@ -231,7 +231,7 @@ fn the_same_retired_holder_in_different_scopes_is_a_conflict() {
     let fork = ahead(&home);
     home.act(fork, |tx| {
         tx.delete(node)?;
-        tx.insert(node, 0, ScopeKey::new(2))?;
+        tx.insert(node, 0, ScopeKey::__from_raw_storage(2))?;
         tx.name_entity(node, &NameSpec::new(NAMES, b"root"))
     })
     .unwrap();

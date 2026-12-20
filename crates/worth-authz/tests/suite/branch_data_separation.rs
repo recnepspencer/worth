@@ -57,7 +57,7 @@ fn branch_grants_disclose_no_row_of_an_ungranted_scope() {
         let reading = rights(&[Ability::Read]);
         let disclosure = Disclosure::at_head(access);
         assert_eq!(
-            disclosure.partition_access(ScopeKey::new(CONFIDENTIAL), reading),
+            disclosure.partition_access(ScopeKey::__from_raw_storage(CONFIDENTIAL), reading),
             PartitionAccess::PerRow,
             "a branch allow never makes a scope whole"
         );
@@ -112,7 +112,7 @@ fn revoking_the_scope_grant_hides_every_row_but_leaves_the_branch_open() {
     let public = world.allow(
         principal(1),
         &[Ability::Read],
-        GrantTarget::Scope(ScopeKey::new(PUBLIC)),
+        GrantTarget::Scope(ScopeKey::__from_raw_storage(PUBLIC)),
     );
     let policy = RebacPolicy::new();
     let decide = |world: &FactWorld| {
@@ -158,8 +158,10 @@ fn a_deny_on_the_branch_still_withholds_from_every_row() {
             Ok(rights(&[Ability::Read]))
         );
         assert_eq!(
-            Disclosure::at_head(access)
-                .partition_access(ScopeKey::new(PUBLIC), rights(&[Ability::Write])),
+            Disclosure::at_head(access).partition_access(
+                ScopeKey::__from_raw_storage(PUBLIC),
+                rights(&[Ability::Write])
+            ),
             PartitionAccess::Hidden
         );
     }

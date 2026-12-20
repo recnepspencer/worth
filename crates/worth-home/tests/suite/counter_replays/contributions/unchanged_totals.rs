@@ -169,7 +169,7 @@ fn a_balanced_revert_follows_the_counter_across_clusters() {
     histories(|home, reopen| {
         let (row, plus, joined) = balanced_join(&home, None);
         let picked = pick(&home, MAIN, joined);
-        let other = ScopeKey::new(2);
+        let other = ScopeKey::__from_raw_storage(2);
         assert_ne!(cluster_of(SCOPE), cluster_of(other));
         home.act(MAIN, |tx| tx.move_scope(row, other)).unwrap();
         let home = reopen(home);
@@ -247,8 +247,10 @@ fn a_balanced_revert_fences_an_edit_at_the_new_placement() {
     histories(|home, reopen| {
         let (row, _, joined) = balanced_join(&home, None);
         let picked = pick(&home, MAIN, joined);
-        home.act(MAIN, |tx| tx.move_scope(row, ScopeKey::new(2)))
-            .unwrap();
+        home.act(MAIN, |tx| {
+            tx.move_scope(row, ScopeKey::__from_raw_storage(2))
+        })
+        .unwrap();
         let home = reopen(home);
         let raced = home.revert_commit(
             MAIN,
@@ -277,8 +279,10 @@ fn a_balanced_pick_weighs_the_increment_already_held_at_the_new_placement() {
     histories(|home, reopen| {
         let (row, plus, joined) = balanced_join(&home, None);
         pick(&home, MAIN, plus);
-        home.act(MAIN, |tx| tx.move_scope(row, ScopeKey::new(2)))
-            .unwrap();
+        home.act(MAIN, |tx| {
+            tx.move_scope(row, ScopeKey::__from_raw_storage(2))
+        })
+        .unwrap();
         let home = reopen(home);
         assert_eq!(total(&home, row), 5);
         pick(&home, MAIN, joined);
@@ -290,8 +294,10 @@ fn a_balanced_pick_weighs_the_increment_already_held_at_the_new_placement() {
 fn a_replayed_value_change_still_conflicts_with_a_cross_cluster_move() {
     histories(|home, reopen| {
         let (row, plus, _) = balanced_join(&home, None);
-        home.act(MAIN, |tx| tx.move_scope(row, ScopeKey::new(2)))
-            .unwrap();
+        home.act(MAIN, |tx| {
+            tx.move_scope(row, ScopeKey::__from_raw_storage(2))
+        })
+        .unwrap();
         let home = reopen(home);
         assert!(matches!(
             home.cherry_pick(MAIN, plus, ReplayActor::System, None),

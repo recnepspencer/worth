@@ -199,7 +199,7 @@ fn adopt(world: &mut World) -> Result<(), Error> {
 /// it found it.
 fn redo(world: &World) -> Result<(), Error> {
     world.home.undo(MAIN, None)?;
-    let redone = world.home.redo(MAIN, Some(world.who));
+    let redone = world.home.redo(MAIN, Some(world.who.into()));
     if redone.is_err() {
         world.home.redo(MAIN, None)?;
     }

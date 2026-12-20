@@ -7,7 +7,7 @@ use worth_relational::{
 };
 use worth_value::DeleteRule;
 
-const OTHER: ScopeKey = ScopeKey::new(7);
+const OTHER: ScopeKey = ScopeKey::__from_raw_storage(7);
 fn shipments() -> (Home, EntityId, EntityId) {
     let producer = DerivedDecl::tracked(OUTPUT, |r, id| {
         if let Some(value) = r.get(id, SECOND)? {
@@ -83,7 +83,7 @@ fn moving_the_owner_refreshes_an_edge_name_without_writing_the_receipt() {
     let (home, order, receipt) = shipments();
     let line = emit(&home, MAIN, order);
     let held = reserve(&home, MAIN, receipt, line, b"reservation");
-    let new = ScopeKey::new(8);
+    let new = ScopeKey::__from_raw_storage(8);
     admit(&home, principal(1), new, &[Ability::Read, Ability::Write]);
     let mut tx = home.begin(MAIN, Some(principal(1))).unwrap();
     tx.move_scope(order, new).unwrap();

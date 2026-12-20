@@ -7,9 +7,9 @@ use worth_query_host::{DisclosedEntity, GrantTarget, Pace, ScopeKey};
 use super::super::fixture::{grant, Seen, EDITOR, SCOPE, VIEWER};
 use super::{commit, held, world, Member, MembersByCode, World};
 
-const OFFICE: ScopeKey = ScopeKey::new(5);
-const SHARED: ScopeKey = ScopeKey::new(6);
-const COLLIDING: ScopeKey = ScopeKey::new(u64::MAX - 64);
+const OFFICE: ScopeKey = ScopeKey::__from_raw_storage(5);
+const SHARED: ScopeKey = ScopeKey::__from_raw_storage(6);
+const COLLIDING: ScopeKey = ScopeKey::__from_raw_storage(u64::MAX - 64);
 
 #[test]
 fn a_principal_moving_across_the_read_boundary_leaves_and_reenters_its_page() {

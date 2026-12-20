@@ -58,7 +58,7 @@ pub(super) const NAMES: u32 = 1;
 /// Cell names that split into parts `1` and `2`.
 pub(super) const PARTS: u32 = 2;
 /// A scope apart from `SCOPE`.
-pub(super) const HIDDEN: ScopeKey = ScopeKey::new(2);
+pub(super) const HIDDEN: ScopeKey = ScopeKey::__from_raw_storage(2);
 
 /// The name a cell's `NAMED` resolves.
 pub(super) type Held = Arc<Mutex<Option<EntityName>>>;

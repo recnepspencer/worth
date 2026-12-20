@@ -117,13 +117,8 @@ impl RefTransaction<'_> {
             reader: self.reader,
             edits: self.edits,
         };
-        self.home.merge_with(
-            self.branch,
-            source,
-            options,
-            note,
-            (!edits.edits.is_empty()).then_some(edits),
-        )
+        self.home
+            .merge_with(self.branch, source, options, note, Some(edits))
     }
 
     /// Publish without moving the head. Use BranchHead for pins and tags.

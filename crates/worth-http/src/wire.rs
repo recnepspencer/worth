@@ -2,7 +2,7 @@ use crate::{binary::bounded, Error};
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD as BASE, Engine as _};
 use bytes::Bytes;
 use serde_json::Value;
-use worth_query_host::{Derivation, Domain, EntityId};
+use worth_query_host::{Derivation, Domain};
 
 pub type WorthFrame = crate::BinaryFrame<Value>;
 pub type WorthBin = crate::BinaryCodec<Value>;
@@ -22,10 +22,6 @@ pub(crate) fn cursor(page: &Value) -> Result<String, Error> {
             .framed(&canonical(page)?)
             .finish(),
     ))
-}
-
-pub(crate) fn id(entity: EntityId) -> String {
-    BASE.encode(entity.to_le_bytes())
 }
 
 pub(crate) fn frame(op: u8, data: &[u8]) -> Bytes {

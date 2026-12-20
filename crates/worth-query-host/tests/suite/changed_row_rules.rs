@@ -34,7 +34,7 @@ pub struct Edit {}
 
 const RULE: &str = "board.fits";
 const LARGE: &str = "pin exceeds board limit";
-const OTHER: ScopeKey = ScopeKey::new(1);
+const OTHER: ScopeKey = ScopeKey::__from_raw_storage(1);
 
 pub struct Fits;
 

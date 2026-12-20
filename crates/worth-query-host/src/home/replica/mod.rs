@@ -75,12 +75,13 @@ impl ReplicaSite {
     }
     /// The Home grant scope is independent of branch or data scopes.
     pub fn target(&self, home: HomeId) -> GrantTarget {
-        GrantTarget::Scope(ScopeKey::new(
+        GrantTarget::Scope(ScopeKey::__from_raw_storage(
             worth_id::Derivation::new(Domain::RecoveryLineage)
                 .framed(b"replication grant")
                 .fixed(&home.to_bytes())
                 .fixed(&self.member)
-                .word(),
+                .word()
+                | (1 << 63),
         ))
     }
     fn bind(&self, home: HomeId, program: &ProgramDecl) -> Result<ReplicaBinding, Error> {

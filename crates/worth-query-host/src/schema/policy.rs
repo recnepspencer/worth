@@ -122,14 +122,18 @@ fn check(
     let rows = (scoped.iter())
         .map(|row| subject(layout, row))
         .collect::<Result<Vec<_>, Error>>()
-        .map_err(|_| GateRefusal(None))?;
+        .map_err(|_| GateRefusal::default())?;
     let select = declared_scope(scope);
     lookups
         .decide(layout, reads, |readers| {
             gate.check(&landing(at), select, &rows, readers)
         })
-        .ok_or(GateRefusal(None))?
-        .map_err(|violation| GateRefusal(violation.reason()))
+        .ok_or(GateRefusal::default())?
+        .map_err(|violation| GateRefusal {
+            reason: violation.reason(),
+            subject: violation.subject(),
+            read_failed: violation.read_failed(),
+        })
 }
 
 /// `rule` over the rows `layouts` store, its trigger naming an entity

@@ -22,10 +22,10 @@ const SENSITIVE_RANK: SchemaAspectId = SchemaAspectId::new(31);
 const OPEN_BOX: SchemaAspectId = SchemaAspectId::new(32);
 const SENSITIVE_BOX: SchemaAspectId = SchemaAspectId::new(33);
 /// The audience reads every row of this partition, sensitive fields too.
-const WHOLE: ScopeKey = ScopeKey::new(1);
+const WHOLE: ScopeKey = ScopeKey::__from_raw_storage(1);
 /// The audience reads this partition's rows, but sensitive fields only of
 /// the rows granted to it one by one.
-const PER_ROW: ScopeKey = ScopeKey::new(2);
+const PER_ROW: ScopeKey = ScopeKey::__from_raw_storage(2);
 const AUDIENCE: EntityId = EntityId::new(TableId::new(99), 7, 0);
 const ROWS: i64 = 50;
 /// Where `PER_ROW`'s ranks and boxes start, apart from `WHOLE`'s.

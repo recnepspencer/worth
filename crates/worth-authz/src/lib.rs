@@ -37,8 +37,8 @@
 //!     fn grants_on(&self, on: GrantTarget, out: &mut Vec<Grant>) { out.extend(self.0.iter().filter(|grant| grant.target() == on)); }
 //! }
 //! let id = |slot| EntityId::new(TableId::new(1), slot, 0);
-//! let (alice, row) = (id(1), RowRef::new(id(2), ScopeKey::new(7)));
-//! let facts = Facts(vec![Grant::allow(id(9), alice, Rights::of(&[Ability::Read]), GrantTarget::Scope(ScopeKey::new(7)))]);
+//! let (alice, row) = (id(1), RowRef::new(id(2), ScopeKey::named("private")));
+//! let facts = Facts(vec![Grant::allow(id(9), alice, Rights::of(&[Ability::Read]), GrantTarget::Scope(ScopeKey::named("private")))]);
 //! let policy = RebacPolicy::new();
 //! let audience = Audience::new(alice, BranchId::new(0), Timestamp::from_unix_micros(0));
 //! let disclosure = Disclosure::at_head(Authorizer::new(&facts, &policy).access(audience)?);

@@ -1,0 +1,144 @@
+use super::*;
+
+pub const HOME: HomeId = HomeId::from_bytes([61; 16]);
+pub const FORK: HomeId = HomeId::from_bytes([62; 16]);
+pub const SCOPE: ScopeKey = ScopeKey::__from_raw_storage(4);
+pub const START: i64 = 1_700_000_000_000_000;
+/// The provider's body limit, small so a simulator can exceed it cheaply.
+pub const MAX_BODY: usize = 1024;
+pub const WINDOW: i64 = 300_000_000;
+pub const INVOICES: u64 = 3;
+/// The ledger's invoices, numbered apart from the billing provider's.
+pub const LEDGER_INVOICES: std::ops::RangeInclusive<u64> = 101..=102;
+/// Two intakes open at most; each lands on the lead's word.
+pub const INTAKE: StagingPolicy = StagingPolicy {
+    branch_prefix: "intake/ledger",
+    max_open_branches: 2,
+    require_quorum: false,
+};
+
+#[derive(WorthSchema)]
+#[worth(entity = "till.payment")]
+pub struct Payment {
+    pub invoice: u64,
+    pub seq: u64,
+}
+
+#[derive(WorthQuery)]
+#[worth(query = "till.payments", from = Payment, ability = Read, order_by(seq))]
+pub struct Payments;
+
+#[derive(WorthAction)]
+#[worth(
+    action = "till.record_payment",
+    writes(Payment, WebhookInbox, ExternalCursor, WebhookReply)
+)]
+pub struct RecordPayment {}
+
+#[derive(WorthAction)]
+#[worth(action = "till.notify", writes(Payment), effect = external)]
+pub struct Notify {}
+
+worth_program! {
+    pub struct Till;
+    name: "till",
+    version: 1,
+    entities: [Payment],
+    records: [WebhookInbox, ExternalCursor, WebhookReply],
+    queries: [Payments],
+    actions: [RecordPayment, Notify, AppendWebhook],
+    authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+}
+
+#[derive(Clone, Debug, WorthBinaryValue)]
+#[worth(namespace = "till.invoice_paid")]
+pub struct InvoicePaid {
+    pub invoice: u64,
+    pub seq: u64,
+}
+
+pub struct Billing;
+
+impl WorthWebhook for Billing {
+    const PROVIDER: &'static str = "billing";
+    const DESTINATION: u64 = 0x5449_4c01;
+    const OPERATION: u64 = 1;
+    const PURPOSE: PurposeId = PurposeId::new(21);
+    const ADMISSION: AdmissionMode = AdmissionMode::Direct;
+    const ORDER: OutOfOrderPolicy = OutOfOrderPolicy::IgnoreStale;
+    type Event = InvoicePaid;
+    type Admit = RecordPayment;
+
+    fn version(event: &InvoicePaid) -> ExternalVersion {
+        ExternalVersion {
+            subject: event.invoice.to_le_bytes().to_vec(),
+            seq: event.seq,
+        }
+    }
+}
+
+impl Declares<Effect, InboxDelivery<Billing>> for Till {}
+
+/// A ledger whose payments are quarantined, signed under its own secret.
+pub struct Ledger;
+
+impl WorthWebhook for Ledger {
+    const PROVIDER: &'static str = "ledger";
+    const DESTINATION: u64 = 0x5449_4c03;
+    const OPERATION: u64 = 1;
+    const PURPOSE: PurposeId = PurposeId::new(21);
+    const ADMISSION: AdmissionMode = AdmissionMode::StagingBranch(INTAKE);
+    const ORDER: OutOfOrderPolicy = OutOfOrderPolicy::IgnoreStale;
+    type Event = InvoicePaid;
+    type Admit = RecordPayment;
+
+    fn version(event: &InvoicePaid) -> ExternalVersion {
+        Billing::version(event)
+    }
+}
+
+impl Declares<Effect, InboxDelivery<Ledger>> for Till {}
+
+/// The ledger's signing secret; it never rotates.
+pub const LEDGER_SECRET: &[u8] = b"whsec-ledger-0123456789abcdef";
+
+/// A notice the home sends out signed; an environment fork never does.
+#[derive(Clone, Debug, WorthBinaryValue)]
+#[worth(namespace = "till.receipt_notice")]
+pub struct Notice {
+    pub order: u64,
+}
+
+impl WorthEffect for Notice {
+    const DESTINATION: u64 = 0x5449_4c02;
+    const OPERATION: u64 = 1;
+}
+
+impl Declares<Effect, Notice> for Till {}
+
+pub fn record(d: &mut Draft<'_, Till, RecordPayment>, event: &InvoicePaid) -> Result<(), Error> {
+    d.in_scope(SCOPE).insert(Payment {
+        invoice: event.invoice,
+        seq: event.seq,
+    })?;
+    Ok(())
+}
+
+pub fn config(id: HomeId, clock: &Arc<ManualClock>) -> HomeConfig {
+    HomeConfig::new(id, clock.clone(), CursorKey::new([8; 32]))
+}
+
+pub fn binding<'a>(scope: &'a KmsScope, field: &'static str) -> SecretBinding<'a> {
+    SecretBinding {
+        home: HOME,
+        entity: EntityId::from_le_bytes([0; 16]),
+        aspect: "till.webhook_secret",
+        field,
+        scope,
+    }
+}
+
+/// The provider's signing secret of rotation `generation`.
+pub fn secret(generation: usize) -> Vec<u8> {
+    format!("whsec-generation-{generation:04}-0123456789").into_bytes()
+}

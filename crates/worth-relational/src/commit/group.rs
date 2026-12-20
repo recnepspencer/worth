@@ -15,7 +15,7 @@ use crate::rows::{
 };
 use crate::schema::{contribution, IndexDecl, InvariantInput, Schema};
 use crate::Error;
-use worth_authz::{Ability, Audience, Authorizer, Disclosure, RowRef, RowShape};
+use worth_authz::{Audience, Authorizer, Disclosure, RowRef, RowShape};
 use worth_id::{EntityId, SchemaAspectId, TableId};
 use worth_value::GraphBreach;
 
@@ -23,17 +23,6 @@ struct Subject {
     id: EntityId,
     old: Option<DirectoryRow>,
     new: Option<DirectoryRow>,
-}
-
-// Stop at the first undisclosed class. Neither the parent identity nor the
-// number of hidden classes is part of the caller's write request.
-fn unreadable(actor: Audience) -> Error {
-    worth_authz::Error::RowsOutOfReach {
-        ability: Ability::Read,
-        branch: actor.branch(),
-        unreachable: 1,
-    }
-    .into()
 }
 
 struct Projection {
@@ -126,7 +115,7 @@ impl Tx {
             let new = locate(&mut self.rows, owner)?;
             if old.is_none() && self.transition == crate::lifecycle::Transition::Commit {
                 // Only an action's own birth may rely on creation authority.
-                let at = new.ok_or_else(|| unreadable(actor))?;
+                let at = new.ok_or_else(|| crate::constraints::unreadable(actor.branch()))?;
                 admit_scope_write(self, actor, at.scope)?;
                 continue;
             }
@@ -149,7 +138,7 @@ impl Tx {
                 home: &mut self.home,
             };
             if rows.is_empty() || !reader.decide_rows(&rows)?.into_iter().all(|v| v) {
-                return Err(unreadable(actor));
+                return Err(crate::constraints::unreadable(actor.branch()));
             }
         }
         if !destinations.is_empty() {
@@ -198,7 +187,7 @@ impl Tx {
                 let reader = Disclosure::at_head(Authorizer::new(&landed, &policy).access(actor)?);
                 for &owner in owners {
                     if !reader.row(owner, &RowShape::new([]))?.is_visible() {
-                        return Err(unreadable(actor));
+                        return Err(crate::constraints::unreadable(actor.branch()));
                     }
                 }
                 Ok(())

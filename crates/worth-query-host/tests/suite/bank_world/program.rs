@@ -260,9 +260,9 @@ worth_program! {
 }
 
 /// Each bank's partition, and the clearing hub's own.
-pub const NORTH: ScopeKey = ScopeKey::new(10);
-pub const SOUTH: ScopeKey = ScopeKey::new(11);
-pub const HUB: ScopeKey = ScopeKey::new(12);
+pub const NORTH: ScopeKey = ScopeKey::__from_raw_storage(10);
+pub const SOUTH: ScopeKey = ScopeKey::__from_raw_storage(11);
+pub const HUB: ScopeKey = ScopeKey::__from_raw_storage(12);
 
 /// A teller reads every field, a customer's sealed PIN included.
 pub const TELLER: &[Ability] = &[

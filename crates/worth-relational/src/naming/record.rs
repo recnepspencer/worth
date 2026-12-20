@@ -251,7 +251,7 @@ impl Record {
             } else {
                 None
             },
-            scopes: at.list(|at| at.uint().map(ScopeKey::new))?,
+            scopes: at.list(|at| at.uint().map(ScopeKey::__from_raw_storage))?,
             owner: (at.at < cell.len()).then(|| at.entity()).transpose()?,
         })
     }

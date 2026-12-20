@@ -52,7 +52,7 @@ pub(super) const TRANSITION: Ability = Ability::Custom(AbilityId::named("cad.par
 /// The scope `cad_graph_court::reader` sees.
 pub(super) const SEEN: ScopeKey = cad_graph_court::SCOPE;
 /// A scope only `ADMIN` sees.
-pub(super) const HIDDEN: ScopeKey = ScopeKey::new(2);
+pub(super) const HIDDEN: ScopeKey = ScopeKey::__from_raw_storage(2);
 /// The cluster of the assembly of each scope's parts.
 pub(super) const fn cluster_of(scope: ScopeKey) -> u64 {
     match scope.get() {

@@ -13,7 +13,7 @@ use super::fixture::{
 };
 
 /// A partition no actor here holds a grant on.
-const FORBIDDEN: ScopeKey = ScopeKey::new(2);
+const FORBIDDEN: ScopeKey = ScopeKey::__from_raw_storage(2);
 
 /// Deletes `node` and re-creates it, labelled, in `scope`.
 fn move_to(tx: &mut Tx, node: EntityId, scope: ScopeKey) -> Result<(), Error> {
@@ -95,12 +95,12 @@ fn a_scope_move_tells_only_the_visible_reference_once_even_with_no_cell_edit() {
     let misses = home
         .subscribe_range(MAIN, reader, LABEL, 1, (2, 2))
         .unwrap();
-    for scope in [FORBIDDEN, ScopeKey::new(3), SCOPE] {
+    for scope in [FORBIDDEN, ScopeKey::__from_raw_storage(3), SCOPE] {
         relabel_in(&home, node, scope, "same");
         for watch in [&whole, &presence, &hits] {
             let (changes, lag) = told(watch);
             assert_eq!(lag, 0);
-            if scope == ScopeKey::new(3) {
+            if scope == ScopeKey::__from_raw_storage(3) {
                 assert!(changes.is_empty());
             } else {
                 assert_eq!(changes.len(), 1);

@@ -88,7 +88,10 @@ fn round_trip(destination: ScopeKey, replace: bool) -> Vec<usize> {
 
 #[test]
 fn ordered_index_after_a_move_to_a_lower_cluster_keeps_the_same_principal() {
-    let counts = [ScopeKey::new(5), ScopeKey::new(u64::MAX - 64)]
-        .map(|scope| [round_trip(scope, true), round_trip(scope, false)]);
+    let counts = [
+        ScopeKey::__from_raw_storage(5),
+        ScopeKey::__from_raw_storage(u64::MAX - 64),
+    ]
+    .map(|scope| [round_trip(scope, true), round_trip(scope, false)]);
     assert_eq!(counts, [[[1, 1, 1]; 2]; 2]);
 }

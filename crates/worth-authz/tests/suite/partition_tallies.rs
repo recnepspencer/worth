@@ -33,7 +33,7 @@ fn alternating_partitions_read_each_scope_once_and_skip_entity_probes() {
     assert_eq!(facts.expansions(), (0, 0));
     for scope in 1..=5 {
         assert_eq!(
-            facts.grant_reads_of(GrantTarget::Scope(ScopeKey::new(scope))),
+            facts.grant_reads_of(GrantTarget::Scope(ScopeKey::__from_raw_storage(scope))),
             1
         );
     }
@@ -50,7 +50,7 @@ fn randomized_partition_decisions_match_the_full_walk_including_overrides() {
         world.join(who, group);
         let mut policy = RebacPolicy::new().inherit_through(PARENT);
         for scope in 1..=4 {
-            let target = GrantTarget::Scope(ScopeKey::new(scope));
+            let target = GrantTarget::Scope(ScopeKey::__from_raw_storage(scope));
             world.allow(group, &[Ability::Read, Ability::Write], target);
             if rng.below(2) == 0 {
                 world.deny(who, &[Ability::Write], target);

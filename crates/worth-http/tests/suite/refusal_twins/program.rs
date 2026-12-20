@@ -156,9 +156,9 @@ worth_program! {
 }
 
 /// Read by the clerk.
-pub const OPEN: ScopeKey = ScopeKey::new(0);
+pub const OPEN: ScopeKey = ScopeKey::DEFAULT;
 /// Read by the teller alone.
-pub const SEALED: ScopeKey = ScopeKey::new(9);
+pub const SEALED: ScopeKey = ScopeKey::__from_raw_storage(9);
 /// The unique code and the name occurrence the hidden row holds.
 pub const HIDDEN_CODE: i64 = 500;
 pub const HIDDEN_NAME: &[u8] = b"sealed";

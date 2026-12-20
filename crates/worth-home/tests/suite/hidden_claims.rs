@@ -15,7 +15,7 @@ use super::fixture::{
 };
 
 /// A partition the actor holds no row grant on.
-const SEALED: ScopeKey = ScopeKey::new(2);
+const SEALED: ScopeKey = ScopeKey::__from_raw_storage(2);
 
 /// The row the actor lands, between the two identities a holder takes.
 const LANDED: EntityId = EntityId::new(NODE, 50, 0);

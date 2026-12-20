@@ -77,7 +77,7 @@ fn reviewed_gesture_lands_after_three_resolved_conflicts_and_one_approval() {
         ),
     )
     .unwrap();
-    let rows = GrantTarget::Scope(ScopeKey::new(0));
+    let rows = GrantTarget::Scope(ScopeKey::DEFAULT);
     let designer = grant(
         &home,
         "designer",
@@ -185,7 +185,7 @@ fn a_plan_that_moved_after_its_seal_does_not_land() {
         ),
     )
     .unwrap();
-    let rows = GrantTarget::Scope(ScopeKey::new(0));
+    let rows = GrantTarget::Scope(ScopeKey::DEFAULT);
     let designer = grant(&home, "designer", &[Ability::Read, Ability::Write], rows);
     grant(&home, "designer", DESIGNING, GrantTarget::Branch(MAIN));
     let reviewer = grant(&home, "reviewer", &[Ability::Read], rows);

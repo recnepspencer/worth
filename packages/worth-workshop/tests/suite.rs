@@ -15,6 +15,7 @@ mod suite {
     mod price_review;
     mod purchase_flow;
     mod revocation;
+    mod scopes_and_gate_subjects;
     mod shipment_webhooks;
     mod sso_messages;
     mod suspension;

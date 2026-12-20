@@ -12,7 +12,7 @@ use super::super::fixture::text;
 use super::program::{edit, graph_home, nodes, Bridge, Graph, Link, Node, Tag, Tagged, HIDDEN};
 use worth_query_host::ScopeKey;
 
-const SHARED: ScopeKey = ScopeKey::new(0);
+const SHARED: ScopeKey = ScopeKey::DEFAULT;
 
 /// A graph the reader sees five nodes and one tag of, joined by links, a
 /// visible identified bridge and a tag edge. When `crowded`, it also holds

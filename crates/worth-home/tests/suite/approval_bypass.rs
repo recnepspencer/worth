@@ -169,13 +169,14 @@ fn undo_and_redo_cannot_skip_the_approvals() {
     let edit = |home: &Home| written(home, MAIN, "undone");
     only_lands_ungoverned(edit, |home, _| home.undo(MAIN, ACTOR));
     only_lands_ungoverned(edit, |home, _| {
-        home.undo_keeping(MAIN, ACTOR).map(|(receipt, _)| receipt)
+        home.undo_keeping(MAIN, ACTOR.map(Into::into))
+            .map(|(receipt, _)| receipt)
     });
     let undone = |home: &Home| {
         written(home, MAIN, "redone");
         home.undo(MAIN, None).unwrap();
     };
-    only_lands_ungoverned(undone, |home, ()| home.redo(MAIN, ACTOR));
+    only_lands_ungoverned(undone, |home, ()| home.redo(MAIN, ACTOR.map(Into::into)));
 }
 
 #[test]

@@ -19,7 +19,7 @@
 //! let config = HomeConfig::new(HomeId::from_bytes([1; 16]), clock);
 //! let (home, _) = Home::open(RamMedia::new(&RamDisk::new()), schema, config)?;
 //! let (parcel, receipt) = home.act(MAIN, |tx| {
-//!     let parcel = tx.create(item, 0, ScopeKey::new(1))?;
+//!     let parcel = tx.create(item, 0, ScopeKey::named("private"))?;
 //!     tx.put(parcel, weight, vec![Value::Int(7)])?;
 //!     Ok(parcel)
 //! })?;
@@ -57,6 +57,7 @@ mod effects;
 mod inventory;
 mod ledger;
 pub use ledger::EffectPin;
+mod gate_disclosure;
 mod git;
 mod home_records;
 mod keeping;

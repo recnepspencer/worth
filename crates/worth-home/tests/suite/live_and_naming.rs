@@ -35,7 +35,7 @@ fn a_commit_touching_only_hidden_rows_wakes_no_subscriber() {
     let subscription = home.subscribe(MAIN, reader).unwrap();
     let wakes = woken(&subscription);
     home.act(MAIN, |tx| {
-        let node = tx.create(NODE, 0, ScopeKey::new(2))?;
+        let node = tx.create(NODE, 0, ScopeKey::__from_raw_storage(2))?;
         tx.put(node, LABEL, vec![text("hidden"), Value::Int(1)])
     })
     .unwrap();
@@ -57,7 +57,9 @@ fn rebuilding_watch_coalesces_only_visible_changes_and_rearms_on_poll() -> Resul
     let watch = home.subscribe_invalidations(MAIN, reader.into(), move || {
         seen.fetch_add(1, Ordering::SeqCst);
     })?;
-    home.act(MAIN, |tx| tx.create(NODE, 0, ScopeKey::new(2)))?;
+    home.act(MAIN, |tx| {
+        tx.create(NODE, 0, ScopeKey::__from_raw_storage(2))
+    })?;
     assert_eq!(count.load(Ordering::SeqCst), 0);
     labelled(&home, "first", 1);
     labelled(&home, "second", 2);

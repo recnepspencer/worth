@@ -115,7 +115,10 @@ impl<P> WorkspaceGesture<P> {
             .adopt_gesture(
                 self.gesture,
                 ReplayActor::Principal(actor.1),
-                Some(&mut |tx| crate::write::settle_movement(core, tx, actor.1, &mut refusal)),
+                Some(&mut |tx| {
+                    tx.set_gate_purpose(self.actor.purpose());
+                    crate::write::settle_movement(core, tx, actor.1, &mut refusal)
+                }),
             )
             .map_err(|refused| refusal.take().unwrap_or(refused.into()))?;
         self.open = false;

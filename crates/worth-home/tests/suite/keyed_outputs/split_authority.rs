@@ -13,7 +13,7 @@ use worth_relational::{
 };
 use worth_value::WorthBinaryValue;
 
-const HIDDEN: ScopeKey = ScopeKey::new(2);
+const HIDDEN: ScopeKey = ScopeKey::__from_raw_storage(2);
 const EDIT: &[Ability] = &[Ability::Read, Ability::Write];
 
 fn choose_target(home: &Home, source: BranchId) -> MergeOptions<'static> {

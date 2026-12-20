@@ -65,7 +65,7 @@ fn intent(operation: u64) -> EffectIntent {
 fn enqueue(home: &Home, operation: u64) -> u64 {
     let (_, receipt) = home
         .act(MAIN, |tx| {
-            let note = tx.create(NOTE, 0, ScopeKey::new(0))?;
+            let note = tx.create(NOTE, 0, ScopeKey::DEFAULT)?;
             tx.put(note, TEXT, vec![Value::Int(operation as i64)])?;
             tx.enqueue_effect(intent(operation));
             Ok(())
@@ -203,7 +203,7 @@ fn a_merge_proposal_sealed_on_a_fork_is_refused_by_production() {
         .expect("forks");
     production
         .act(feature, |tx| {
-            let note = tx.create(NOTE, 0, ScopeKey::new(0))?;
+            let note = tx.create(NOTE, 0, ScopeKey::DEFAULT)?;
             tx.put(note, TEXT, vec![Value::Int(1)])
         })
         .expect("the feature lands");

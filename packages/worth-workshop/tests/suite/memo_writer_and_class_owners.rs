@@ -55,9 +55,6 @@ worth_program! {
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
-const EAST: ScopeKey = ScopeKey::new(1);
-const WEST: ScopeKey = ScopeKey::new(2);
-
 fn open(disk: &RamDisk) -> Result<Home<Shop>, Error> {
     let clock = Arc::new(ManualClock::new(Timestamp::from_unix_micros(1)));
     let key = worth_query_host::CursorKey::new([5; 32]);
@@ -118,10 +115,15 @@ fn hours(
 fn a_producer_host_persists_through_a_memo_writer_that_never_holds_the_home() -> Test {
     let disk = RamDisk::new();
     let home = open(&disk)?;
-    let clerk = member(&home, "clerk", &[Ability::Read, Ability::Write], &[EAST])?;
+    let clerk = member(
+        &home,
+        "clerk",
+        &[Ability::Read, Ability::Write],
+        &[ScopeKey::named("east")],
+    )?;
     let who = clerk.principal();
     let ticket = file(&clerk, |w| {
-        w.in_scope(EAST);
+        w.in_scope(ScopeKey::named("east"));
         let desk = w.insert(Desk {
             name: BoundedString::new("front")?,
         })?;
@@ -166,16 +168,16 @@ fn a_ticket_moving_into_sight_names_its_desk_only_once_visible() -> Test {
         &home,
         "teller",
         &[Ability::Read, Ability::Write],
-        &[EAST, WEST],
+        &[ScopeKey::named("east"), ScopeKey::named("west")],
     )?;
-    let clerk = member(&home, "clerk", &[Ability::Read], &[EAST])?;
+    let clerk = member(&home, "clerk", &[Ability::Read], &[ScopeKey::named("east")])?;
     let (desk, ticket, label) = file(&teller, |w| {
-        w.in_scope(WEST);
+        w.in_scope(ScopeKey::named("west"));
         let desk = w.insert(Desk {
             name: BoundedString::new("back")?,
         })?;
         let ticket = w.insert(Ticket { desk, hours: 1 })?;
-        w.in_scope(EAST);
+        w.in_scope(ScopeKey::named("east"));
         let label = w.insert(Label {
             text: BoundedString::new("rush")?,
         })?;
@@ -183,7 +185,7 @@ fn a_ticket_moving_into_sight_names_its_desk_only_once_visible() -> Test {
     })?;
     let before = clerk.pin()?;
     file(&teller, |w| {
-        w.move_scope(desk, EAST)?;
+        w.move_scope(desk, ScopeKey::named("east"))?;
         w.set(label, Label::TEXT, BoundedString::new("calm")?)
     })?;
     let changes = clerk.pin()?.diff_from(&before)?;

@@ -80,7 +80,7 @@ fn hidden_batch(hidden_code: i64) -> (Seen, LiveStats, u64) {
         viewer,
         ..
     } = world();
-    let office = ScopeKey::new(5);
+    let office = ScopeKey::__from_raw_storage(5);
     grant(
         &home,
         ("office", editor.principal()),

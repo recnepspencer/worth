@@ -28,7 +28,7 @@ pub type Test<T = ()> = Result<T, Box<dyn StdError>>;
 static FAILURES: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
 pub const HOME: HomeId = HomeId::from_bytes([42; 16]);
-pub const SCOPE: ScopeKey = ScopeKey::new(3);
+pub const SCOPE: ScopeKey = ScopeKey::__from_raw_storage(3);
 pub const RENDER_PURPOSE: PurposeId = PurposeId::new(7);
 pub const LEASE: Duration = Duration::from_secs(60);
 

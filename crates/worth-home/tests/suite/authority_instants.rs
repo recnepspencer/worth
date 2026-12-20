@@ -207,7 +207,7 @@ fn undo(world: &World) -> Result<(), Error> {
 }
 
 fn redo(world: &World) -> Result<(), Error> {
-    world.home.redo(world.undone, Some(ACTOR)).map(drop)
+    world.home.redo(world.undone, Some(ACTOR.into())).map(drop)
 }
 
 fn fork(world: &World) -> Result<(), Error> {

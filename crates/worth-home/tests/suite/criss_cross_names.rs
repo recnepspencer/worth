@@ -54,7 +54,10 @@ fn a_name_follows_the_scope_chosen_for_its_holder_across_a_criss_cross() {
         .0
          .0;
     let right = fork(&home);
-    let [left_scope, right_scope] = [ScopeKey::new(2), ScopeKey::new(3)];
+    let [left_scope, right_scope] = [
+        ScopeKey::__from_raw_storage(2),
+        ScopeKey::__from_raw_storage(3),
+    ];
     let readers = [(1, left_scope, false), (2, right_scope, true)];
     for (reader, scope, _) in readers {
         admit(&home, principal(reader), scope, &[Ability::Read]);

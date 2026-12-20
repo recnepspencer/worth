@@ -402,8 +402,12 @@ brought in from another partition stood nowhere in it (`Absent`), as a
 created row did not, so a reader of the partition is told the same
 readiness whatever the other partition held. A program transition moves
 the ref as the principal it was authorized for, judged, like an actor, at
-the instant it commits. A `GateRefused` names the gate and optionally a public
-rule tag declared in `WorthGate::REASONS`. Messages and row data stay private.
+the instant it commits. A gate judges the full candidate. A refusal may
+run the check again over rows disclosed on the input heads and candidate
+for the mover's actor and purpose. The first disclosed refusal in policy
+order can name a declared public tag and a subject in those rows. Home
+fences the answer against that root before release. A hidden-only failure
+blocks publication with the ordinary read denial. Messages stay private.
 
 The host owns only the typed projection of the program, approved application
 metadata, and caches that can be dropped (memos and live controllers).

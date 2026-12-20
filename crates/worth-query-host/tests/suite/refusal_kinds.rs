@@ -37,7 +37,8 @@ fn part_named(name: &str) -> Part {
 fn a_withheld_row_and_a_row_that_never_existed_are_one_kind() {
     let (home, editor) = editor_home();
     let hidden = edit(&editor, |w| {
-        w.in_scope(ScopeKey::new(1)).insert(part_named("hidden"))
+        w.in_scope(ScopeKey::__from_raw_storage(1))
+            .insert(part_named("hidden"))
     })
     .unwrap();
     let undone = edit(&editor, |w| w.insert(part_named("undone"))).unwrap();

@@ -172,11 +172,11 @@ fn moves_between_unreadable_scopes_are_unobservable() {
     }
     let stats = live.stats();
     let (before, folded) = (observe(), live.folded());
-    for (step, to) in [DENIED, ScopeKey::new(40), HIDDEN, DENIED]
+    for (step, to) in [DENIED, ScopeKey::__from_raw_storage(40), HIDDEN, DENIED]
         .into_iter()
         .enumerate()
     {
-        if to == ScopeKey::new(40) {
+        if to == ScopeKey::__from_raw_storage(40) {
             let editor = world.editor.principal();
             let edits = super::super::fixture::OWNER;
             grant(

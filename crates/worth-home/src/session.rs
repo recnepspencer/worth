@@ -229,7 +229,16 @@ impl Home {
         // Sealing writes nothing: long fields wait in memory until the
         // cut admits the commit (see `Batch::add`).
         let blobs = self.shared.store.blobs().overlay();
-        match Prepared::seal_tx(tx, merge, self.shared.config.workers, &blobs) {
+        let source = match &merge {
+            Some(MergeSeal::Direct { from, .. }) => *from,
+            Some(MergeSeal::Branch { .. }) | None => merge_from,
+        };
+        match self.gate_answer(
+            tx.opening_root().clone(),
+            tx.gate_audience(),
+            source,
+            |disclose| Prepared::seal_tx(tx, merge, disclose, self.shared.config.workers, &blobs),
+        ) {
             Ok(prepared) => {
                 let mut branches = vec![prepared.branch()];
                 branches.extend(prepared.adopted());

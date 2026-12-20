@@ -32,7 +32,7 @@ pub fn grant_id(slot: u64) -> EntityId {
 pub fn row(scope: u64, slot: u64) -> RowRef {
     RowRef::new(
         EntityId::new(TableId::new(scope as u32), slot, 0),
-        ScopeKey::new(scope),
+        ScopeKey::__from_raw_storage(scope),
     )
 }
 
@@ -96,7 +96,11 @@ impl FactWorld {
     /// `scopes`.
     pub fn allow_scopes(&mut self, subject: EntityId, granted: &[Ability], scopes: &[u64]) {
         for &scope in scopes {
-            self.allow(subject, granted, GrantTarget::Scope(ScopeKey::new(scope)));
+            self.allow(
+                subject,
+                granted,
+                GrantTarget::Scope(ScopeKey::__from_raw_storage(scope)),
+            );
         }
     }
 

@@ -82,7 +82,10 @@ pub enum MergeSeal<'a> {
         readmit: &'a mut dyn FnMut(&mut Tx, &BTreeSet<RowKey>) -> Result<(), Error>,
     },
     /// An adoption or a replay remains a direct write, with no merge gate.
-    Direct { restamped: Vec<Restamp> },
+    Direct {
+        restamped: Vec<Restamp>,
+        from: Option<BranchId>,
+    },
 }
 
 impl MergeSeal<'_> {
@@ -109,6 +112,7 @@ fn unchanged_keys(tx: &Tx, snapshot: &[Restamp]) -> Result<BTreeSet<RowKey>, Err
 pub(crate) fn seal(
     mut tx: Tx,
     mut merge: Option<MergeSeal<'_>>,
+    disclose: Option<&crate::constraints::GateDisclosure<'_>>,
     policy: ExecutionRequestPolicy,
     blobs: &BlobStore,
 ) -> Result<Prepared, Error> {
@@ -119,7 +123,7 @@ pub(crate) fn seal(
     follow_identified_edges(&mut tx)?;
     let track = tx.authority.write_actor().is_some() || merge.is_some();
     let restamped = match &mut merge {
-        Some(MergeSeal::Branch { restamped, .. } | MergeSeal::Direct { restamped }) => {
+        Some(MergeSeal::Branch { restamped, .. } | MergeSeal::Direct { restamped, .. }) => {
             std::mem::take(restamped)
         }
         None => Vec::new(),
@@ -196,7 +200,7 @@ pub(crate) fn seal(
         let mut snapshot = tx.candidate(materialized)?;
         snapshot.derived = state;
         if governs {
-            tx.check_policy(&snapshot.indexes, &work)?;
+            tx.check_policy(&snapshot, &work, disclose)?;
         }
         Some(snapshot)
     } else {

@@ -103,7 +103,7 @@ fn ranking_matches_the_independent_scorer_over_the_visible_rows() {
     world.allow(
         principal(1),
         &[Ability::Read],
-        GrantTarget::Scope(ScopeKey::new(1)),
+        GrantTarget::Scope(ScopeKey::__from_raw_storage(1)),
     );
     world.allow(
         principal(1),
@@ -148,7 +148,7 @@ fn a_partition_denied_whole_adds_nothing_to_ranking_statistics() {
     world.deny(
         principal(1),
         &[Ability::Read],
-        GrantTarget::Scope(ScopeKey::new(2)),
+        GrantTarget::Scope(ScopeKey::__from_raw_storage(2)),
     );
     let mut all: BTreeMap<RowRef, Vec<&str>> = BTreeMap::new();
     all.insert(row(1, 0), vec!["alpha", "beta"]);
@@ -167,12 +167,12 @@ fn a_partition_denied_whole_adds_nothing_to_ranking_statistics() {
         .expect("access");
     let reading = Rights::of(&[Ability::Read]);
     assert_eq!(
-        Disclosure::at_head(access).partition_access(ScopeKey::new(2), reading),
+        Disclosure::at_head(access).partition_access(ScopeKey::__from_raw_storage(2), reading),
         PartitionAccess::Hidden
     );
     let visible: BTreeMap<RowRef, Vec<&str>> = all
         .iter()
-        .filter(|(at, _)| at.scope() == ScopeKey::new(1))
+        .filter(|(at, _)| at.scope() == ScopeKey::__from_raw_storage(1))
         .map(|(at, words)| (*at, words.clone()))
         .collect();
     let ranked = rank(&world, &corpus, &["alpha", "beta"], 10).expect("ranks");
@@ -189,7 +189,7 @@ fn a_sensitive_text_field_counts_only_for_readers_of_sensitive_fields() {
     world.allow(
         principal(1),
         &[Ability::ReadSensitive],
-        GrantTarget::Scope(ScopeKey::new(1)),
+        GrantTarget::Scope(ScopeKey::__from_raw_storage(1)),
     );
     assert_eq!(
         rank(&world, &corpus, &["alpha"], 5).expect("ranks").len(),
@@ -208,7 +208,7 @@ fn equal_scores_rank_by_entity_in_whatever_scope_each_row_is() {
     for scopes in [[1, 1, 1, 1], [3, 1, 2, 1], [3, 2, 1, 1]] {
         let mut corpus = ScopedCorpus::new(FieldPolicy::Open).expect("indexes");
         for (scope, slot) in scopes.into_iter().zip(0..) {
-            let at = RowRef::new(row(1, slot).entity(), ScopeKey::new(scope));
+            let at = RowRef::new(row(1, slot).entity(), ScopeKey::__from_raw_storage(scope));
             let Ok(()) = corpus.upsert(TextDocument::new(at, ["alpha", "beta"]));
         }
         let best: Vec<u64> = (rank(&world, &corpus, &["alpha"], 2).expect("ranks").iter())
@@ -225,7 +225,7 @@ fn replacing_and_removing_documents_keeps_the_index_exact() {
     let mut corpus = ScopedCorpus::new(FieldPolicy::Open).expect("indexes");
     let Ok(()) = corpus.upsert(TextDocument::new(row(1, 1), ["alpha", "beta"]));
     let Ok(()) = corpus.upsert(TextDocument::new(row(1, 2), ["beta"]));
-    let moved = RowRef::new(row(1, 1).entity(), ScopeKey::new(2));
+    let moved = RowRef::new(row(1, 1).entity(), ScopeKey::__from_raw_storage(2));
     let Ok(()) = corpus.upsert(TextDocument::new(moved, ["gamma"]));
     assert_eq!(corpus.len(), 2, "re-scoping replaces the entity's document");
     assert_eq!(rank(&world, &corpus, &["alpha"], 5), Ok(vec![]));
@@ -248,8 +248,8 @@ fn corpus_batch_moves_replace_old_terms_and_count_only_the_final_visible_documen
     let a = row(1, 1);
     let b = row(1, 2);
     let c = row(2, 3);
-    let hidden = RowRef::new(a.entity(), ScopeKey::new(3));
-    let moved = RowRef::new(c.entity(), ScopeKey::new(1));
+    let hidden = RowRef::new(a.entity(), ScopeKey::__from_raw_storage(3));
+    let moved = RowRef::new(c.entity(), ScopeKey::__from_raw_storage(1));
     let put = |at, tokens: &[&str]| Upsert(TextDocument::new(at, tokens));
     corpus
         .edit_batch([put(a, &["old"]), put(b, &["beta", "old"]), put(c, &["old"])])

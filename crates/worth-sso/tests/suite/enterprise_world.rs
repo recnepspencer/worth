@@ -26,7 +26,7 @@ pub const ENTRA: &str = "entra";
 /// The purpose the SCIM routes are mounted for.
 pub const SCIM: PurposeId = PurposeId::new(9);
 pub const COMBINATION: &str = "31-7-22-never-in-a-page";
-const SCOPE: ScopeKey = ScopeKey::new(0);
+const SCOPE: ScopeKey = ScopeKey::DEFAULT;
 /// How old a step-up proof may be, in microseconds.
 const MAX_AGE: u64 = 60_000_000;
 

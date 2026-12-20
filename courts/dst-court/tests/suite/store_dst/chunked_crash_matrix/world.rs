@@ -96,7 +96,7 @@ pub fn engineer(home: &Home<Crashes>) -> EntityId {
     for (label, target, abilities) in [
         (
             "rows",
-            GrantTarget::Scope(ScopeKey::new(0)),
+            GrantTarget::Scope(ScopeKey::DEFAULT),
             rows.as_slice(),
         ),
         ("main", GrantTarget::Branch(MAIN), branch.as_slice()),

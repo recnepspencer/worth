@@ -161,7 +161,7 @@ pub(super) fn document(contract: &ClientContract<'_>) -> String {
     let problem = json!({"type":"object","required":["type","title","status","code","kind","retryable","fix_hint"],
         "properties":{"type":{"type":"string"},"title":{"type":"string"},"status":{"type":"integer"},
             "code":{"type":"string"},"kind":{"type":"string"},"retryable":{"type":"boolean"},
-            "fix_hint":{"type":"string"},"gate_reason":{"type":"string"}}});
+            "fix_hint":{"type":"string"},"gate_reason":{"type":"string"},"gate_subject":{"type":"string"}}});
     let mut doc = json!({"openapi":"3.1.0","info":{"title":"WORTH","version":"1"},"paths":paths,"components":{"schemas":{"Problem":problem}}});
     if !live.is_empty()
         && let Value::Object(root) = &mut doc

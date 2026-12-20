@@ -40,7 +40,7 @@ impl<'a, P, A> Draft<'a, P, A> {
             tx,
             core,
             view,
-            scope: ScopeKey::new(0),
+            scope: ScopeKey::DEFAULT,
             log,
             program: PhantomData,
         }

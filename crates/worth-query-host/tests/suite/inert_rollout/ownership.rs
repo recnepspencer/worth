@@ -77,7 +77,7 @@ fn land(change: Change, diverge: bool, production: bool) {
         })
         .and_then(Acted::executed)
         .unwrap();
-    let destination = ScopeKey::new(1);
+    let destination = ScopeKey::__from_raw_storage(1);
     grant(
         &home,
         ("destination", who),

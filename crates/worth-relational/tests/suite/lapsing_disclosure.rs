@@ -70,13 +70,14 @@ impl World {
             EntityId::new(TableId::new(95), 1, 0),
             READER,
             Rights::of(&[Ability::Read]),
-            GrantTarget::Scope(ScopeKey::new(1)),
+            GrantTarget::Scope(ScopeKey::__from_raw_storage(1)),
         );
         seed.grant(&lapsing.expiring_at(Timestamp::from_unix_micros(5 * SECOND)))
             .unwrap();
         let rows = populate(&mut seed);
         let prepared = Prepared::seal_tx(
             seed,
+            None,
             None,
             ExecutionRequestPolicy::Serial,
             self.store.blobs(),
@@ -96,7 +97,8 @@ impl World {
 /// transaction's authority after the reader's grant has lapsed.
 fn asked_across_the_lapse(target: impl FnOnce(EntityId) -> EntityId) -> (bool, Result<(), Error>) {
     let world = World::new(Schema::builder().table(PART).build().unwrap());
-    let (head, hidden) = world.seeded(|tx| tx.create(PART, 0, ScopeKey::new(2)).unwrap());
+    let (head, hidden) =
+        world.seeded(|tx| tx.create(PART, 0, ScopeKey::__from_raw_storage(2)).unwrap());
     let opened = Audience::new(READER, MAIN, Timestamp::from_unix_micros(SECOND));
     let mut tx = world.begin(&head, Some(opened), 2);
     let permitted = tx.permits(Ability::Read, target(hidden)).unwrap();
@@ -137,8 +139,8 @@ fn edge_diff_tracks_grant_boundaries_without_a_branch_write() {
         .unwrap();
     let world = World::new(schema);
     let (root, (from, to)) = world.seeded(|tx| {
-        let from = tx.create(PART, 0, ScopeKey::new(1)).unwrap();
-        let to = tx.create(PART, 0, ScopeKey::new(2)).unwrap();
+        let from = tx.create(PART, 0, ScopeKey::__from_raw_storage(1)).unwrap();
+        let to = tx.create(PART, 0, ScopeKey::__from_raw_storage(2)).unwrap();
         tx.relate(LINK, from, to).unwrap();
         let grant = Grant::allow(
             EntityId::new(TableId::new(95), 2, 0),

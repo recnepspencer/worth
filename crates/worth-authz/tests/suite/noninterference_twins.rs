@@ -193,7 +193,7 @@ fn ranking_uses_visible_statistics_whichever_partition_path_runs() {
     );
     assert!(worth_authz::FactReader::scope_has_row_denies(
         &whole,
-        worth_id::ScopeKey::new(4)
+        worth_id::ScopeKey::__from_raw_storage(4)
     ));
     assert_eq!(ranked(&whole), by_partition);
 }

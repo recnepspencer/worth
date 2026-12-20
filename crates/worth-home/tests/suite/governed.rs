@@ -32,7 +32,7 @@ pub(crate) const TERMS: SchemaAspectId = SchemaAspectId::new(3);
 pub(crate) const DISCOUNT: SchemaAspectId = SchemaAspectId::new(4);
 /// A partition the suites grant no principal anything in, unless a test
 /// says so.
-pub(crate) const HIDDEN: ScopeKey = ScopeKey::new(2);
+pub(crate) const HIDDEN: ScopeKey = ScopeKey::__from_raw_storage(2);
 pub(crate) const POLICY: BranchPolicyId = BranchPolicyId::new(7);
 pub(crate) const NO_BAD: GateId = GateId::new(1);
 pub(crate) const REVIEW: RuleId = RuleId::new(11);
@@ -92,7 +92,10 @@ fn refuse_bad(
 ) -> Result<(), worth_relational::GateRefusal> {
     let bad = |row: &worth_relational::ScopedRow| matches!(row.aspects[0].as_deref(), Some([Value::Text(name)]) if &**name == "bad");
     match rows.iter().any(bad) {
-        true => Err(worth_relational::GateRefusal(Some("bad_label"))),
+        true => Err(worth_relational::GateRefusal {
+            reason: Some("bad_label"),
+            ..Default::default()
+        }),
         false => Ok(()),
     }
 }

@@ -78,7 +78,8 @@ impl Twins {
             before(at);
             let mut tx = self.db.begin(&self.roots[at], self.step);
             let answer = edit(&mut tx);
-            let mut prepared = Prepared::seal_tx(tx, None, policy, self.db.store.blobs()).unwrap();
+            let mut prepared =
+                Prepared::seal_tx(tx, None, None, policy, self.db.store.blobs()).unwrap();
             let wire = prepared
                 .delta()
                 .cloned()
@@ -123,7 +124,7 @@ impl Twins {
         let run = |root, policy| {
             let mut tx = self.db.begin(root, self.step + 1);
             edit(&mut tx);
-            Prepared::seal_tx(tx, None, policy, self.db.store.blobs())
+            Prepared::seal_tx(tx, None, None, policy, self.db.store.blobs())
                 .err()
                 .expect("commit succeeded")
         };
@@ -335,7 +336,9 @@ fn an_earlier_insertion_retries_only_dependent_probes() {
         let count = Arc::new(Overlap::default());
         let mut twins = Twins::new(items(probe, count.clone()).build().unwrap());
         let ids = twins.commit(|tx| {
-            let team = tx.create_owner(TEAM, ScopeKey::new(1)).unwrap();
+            let team = tx
+                .create_owner(TEAM, ScopeKey::__from_raw_storage(1))
+                .unwrap();
             [1, 2].map(|rank| insert(tx, team, rank, 0))
         });
         assert_eq!(twins.answer(ids[0]), Value::UInt(0));

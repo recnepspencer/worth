@@ -23,7 +23,9 @@ fn a_prefix_receipt_cut_to_its_point_confirms_nothing() {
         (b"source", b"follower"),
     )
     .unwrap();
-    grant(&home, ("replicate", peer), &[ability], site.target(HOME));
+    let target = site.target(HOME);
+    assert!(matches!(target, worth_query_host::GrantTarget::Scope(key) if key.get() >> 63 == 1));
+    grant(&home, ("replicate", peer), &[ability], target);
     let row = draw(&home, editor, 1, &noise(64, 1));
     let source = home.replica_source(site.clone()).unwrap();
     let r = Home::<Sheets>::builder(RamMedia::new(&RamDisk::new()), config())
