@@ -122,11 +122,14 @@ fn every_earlier_layout_carries_the_fingerprint_its_own_build_declared() {
     assert!(!v1::Reading::FINGERPRINT.is_framed());
     assert!(v2::Reading::FINGERPRINT.is_framed() && v3::Reading::FINGERPRINT.is_framed());
     assert_eq!(v3::Reading::FINGERPRINT.version(), 3);
-    // A framed field folds its lineage, so the station's own fingerprint
-    // does not move as the reading evolves; the unframed v1 reading did
-    // fold its full tag, so that station is a different layout.
-    assert_eq!(v2::Station::FINGERPRINT, v3::Station::FINGERPRINT);
-    assert_ne!(v1::Station::FINGERPRINT, v3::Station::FINGERPRINT);
+    // A framed field folds its lineage, so the station's wire tag does not
+    // move as the reading evolves, while its identity names the reading it
+    // holds; the unframed v1 reading folded its full tag, so that station
+    // is a different layout.
+    let (v2_station, v3_station) = (v2::Station::FINGERPRINT, v3::Station::FINGERPRINT);
+    assert_eq!(v2_station.wire_tag(), v3_station.wire_tag());
+    assert_ne!(v2_station.identity_tag(), v3_station.identity_tag());
+    assert_ne!(v1::Station::FINGERPRINT.wire_tag(), v3_station.wire_tag());
     // A frame adds a length and a tag around the version-1 fields.
     assert_eq!(v3::Reading::MIN_WIRE_BYTES, ColumnWriter::FRAME_BYTES + 4);
 }

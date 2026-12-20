@@ -68,6 +68,12 @@ fn decode_top<T: WorthBinaryValue>(
     budget: DecodeBudget,
     evolved: bool,
 ) -> Result<T, Error> {
+    const {
+        assert!(
+            T::MIN_WIRE_BYTES >= 1,
+            "WorthBinaryValue types must encode to at least one byte"
+        )
+    };
     if bytes.len() > budget.bytes() {
         let maximum = worth_id::usize_to_u64(budget.bytes());
         return Err(Error::OverBudget {

@@ -38,7 +38,7 @@ impl<R: WorthRow, T: FieldType, const F: u16> FieldRef<R, T, F> {
             "FieldRef index is past the row's declared fields"
         );
         assert!(
-            matches!(declared, Some(field) if field.identity().wire_tag() == T::IDENTITY.wire_tag()),
+            matches!(declared, Some(field) if field.identity().identity_tag() == T::IDENTITY.identity_tag()),
             "FieldRef value type differs from the declared field type; use the generated field constant (e.g. `Account::BALANCE`)"
         );
         Self {

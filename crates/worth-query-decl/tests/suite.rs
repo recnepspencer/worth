@@ -19,6 +19,8 @@ mod suite {
     mod domain_abilities;
     mod evolved_layout_refusals;
     mod evolved_layouts;
+    mod evolving_field_comparisons;
+    mod evolving_field_identity;
     mod expression_filters;
     mod field_indexes;
     mod field_types;

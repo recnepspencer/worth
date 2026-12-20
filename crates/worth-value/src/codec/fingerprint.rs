@@ -64,15 +64,21 @@ const fn mix_str(state: u64, text: &str) -> u64 {
 /// A *framed* fingerprint belongs to a type that evolves by appending
 /// fields (`#[worth(since = N)]`): nested inside another value it is
 /// written in a length-delimited frame that carries its own wire tag, so an
-/// enclosing fingerprint folds only its [`Self::namespace`] lineage and
-/// admits every layout the frame's tag names. An *opaque* fingerprint
-/// belongs to a byte-payload newtype with a declared byte bound.
+/// enclosing wire tag folds only its [`Self::namespace`] lineage and
+/// admits every layout the frame's tag names. The schema digest, and so
+/// [`Self::identity_tag`] and equality, still fold every field's complete
+/// identity: `Option<Reading<u16>>` and `Option<Reading<u32>>` share a wire
+/// lineage but are different types. An *opaque* fingerprint belongs to a
+/// byte-payload newtype with a declared byte bound.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub struct TypeFingerprint {
     namespace: &'static str,
     version: u16,
     schema_digest: u64,
+    /// The digest [`Self::wire_tag`] folds: framed fields by lineage.
+    wire_digest: u64,
     framed: bool,
+    evolves: bool,
     opaque_max_bytes: Option<usize>,
 }
 
@@ -84,7 +90,9 @@ impl TypeFingerprint {
             namespace,
             version,
             schema_digest: FNV_OFFSET,
+            wire_digest: FNV_OFFSET,
             framed: false,
+            evolves: false,
             opaque_max_bytes: None,
         }
     }
@@ -93,7 +101,9 @@ impl TypeFingerprint {
     #[doc(hidden)]
     pub const fn __derived_field(self, name: &'static str, ty: TypeFingerprint) -> Self {
         Self {
-            schema_digest: mix_u64(mix_str(self.schema_digest, name), ty.folded_tag()),
+            schema_digest: mix_u64(mix_str(self.schema_digest, name), ty.identity_tag()),
+            wire_digest: mix_u64(mix_str(self.wire_digest, name), ty.folded_tag()),
+            evolves: self.evolves || ty.evolves,
             ..self
         }
     }
@@ -103,6 +113,7 @@ impl TypeFingerprint {
     pub const fn __derived_variant(self, tag: u16, name: &'static str) -> Self {
         Self {
             schema_digest: mix_str(mix_u16(self.schema_digest, tag), name),
+            wire_digest: mix_str(mix_u16(self.wire_digest, tag), name),
             ..self
         }
     }
@@ -114,6 +125,7 @@ impl TypeFingerprint {
     pub const fn __derived_framed(self) -> Self {
         Self {
             framed: true,
+            evolves: true,
             ..self
         }
     }
@@ -122,8 +134,10 @@ impl TypeFingerprint {
     /// the bound in, so payloads of different bounds never share a tag.
     #[doc(hidden)]
     pub const fn __derived_opaque(self, max_bytes: usize) -> Self {
+        let bound = usize_word(max_bytes);
         Self {
-            schema_digest: mix_str(mix_u64(self.schema_digest, usize_word(max_bytes)), "opaque"),
+            schema_digest: mix_str(mix_u64(self.schema_digest, bound), "opaque"),
+            wire_digest: mix_str(mix_u64(self.wire_digest, bound), "opaque"),
             opaque_max_bytes: Some(max_bytes),
             ..self
         }
@@ -137,6 +151,7 @@ impl TypeFingerprint {
         self.version
     }
 
+    /// The digest of every field name and every field's complete type.
     pub const fn schema_digest(self) -> u64 {
         self.schema_digest
     }
@@ -146,6 +161,14 @@ impl TypeFingerprint {
         self.framed
     }
 
+    /// Whether this type, or any type it holds, admits earlier layouts.
+    /// Its values then have no single stored image: a value written in an
+    /// earlier layout reads back upgraded but stays stored as written, so
+    /// stored bytes never stand in for its values in a comparison.
+    pub const fn evolves(self) -> bool {
+        self.evolves
+    }
+
     /// The byte bound of an opaque payload type; `None` for any other.
     pub const fn opaque_max_bytes(self) -> Option<usize> {
         self.opaque_max_bytes
@@ -153,10 +176,14 @@ impl TypeFingerprint {
 
     /// The 64-bit tag written ahead of column bytes.
     pub const fn wire_tag(self) -> u64 {
-        mix_u64(
-            mix_u16(mix_str(FNV_OFFSET, self.namespace), self.version),
-            self.schema_digest,
-        )
+        tag(self.namespace, self.version, self.wire_digest)
+    }
+
+    /// The 64-bit tag of the complete type: equal to [`Self::wire_tag`]
+    /// unless a framed type is held somewhere inside, and different for
+    /// any two different types even where their wire tags coincide.
+    pub const fn identity_tag(self) -> u64 {
+        tag(self.namespace, self.version, self.schema_digest)
     }
 
     /// What an enclosing fingerprint folds for a field of this type: the
@@ -169,4 +196,8 @@ impl TypeFingerprint {
             self.wire_tag()
         }
     }
+}
+
+const fn tag(namespace: &str, version: u16, digest: u64) -> u64 {
+    mix_u64(mix_u16(mix_str(FNV_OFFSET, namespace), version), digest)
 }

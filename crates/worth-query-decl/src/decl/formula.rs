@@ -255,11 +255,11 @@ fn uses(admitted: &AdmittedExpression, name: &str) -> bool {
 }
 
 /// The operand type of `field` when a formula may read it: a required
-/// scalar the expression language reads; a formula field reads as its
-/// value.
+/// scalar the expression language reads, not holding an evolving type; a
+/// formula field reads as its value.
 fn readable(field: &FieldDecl) -> Option<ExpressionType> {
     let shape = field.shape();
-    if shape.is_optional() || field.members().is_some() {
+    if shape.is_optional() || field.members().is_some() || field.identity().evolves() {
         return None;
     }
     operand_type(field.formula().unwrap_or(shape.kind()))

@@ -97,6 +97,27 @@ mod current {
     }
 }
 
+/// The version-3 desk with a query selecting bays by their inspection: a
+/// byte comparison the inspection's earlier layouts would miss.
+mod by_inspection {
+    use worth_query_decl::{worth_program, BranchAuthorization, RebacPolicy, WorthQuery};
+
+    use super::current::{Bay, Book, Inspection};
+
+    #[derive(WorthQuery)]
+    #[worth(query = "workshop.bays_inspected", from = Bay, ability = Read)]
+    pub struct BaysInspected {
+        pub inspection: Inspection,
+    }
+
+    worth_program! {
+        pub struct Bays;
+        name: "workshop.bays", version: 1, entities: [Bay], actions: [Book],
+        queries: [BaysInspected],
+        authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+    }
+}
+
 fn config() -> HomeConfig {
     let clock = Arc::new(ManualClock::new(Timestamp::from_unix_micros(1_000_000)));
     HomeConfig::new(DESK, clock, CursorKey::new([6; 32]))
@@ -249,5 +270,30 @@ fn a_branch_holding_the_earlier_layout_diffs_and_merges_against_the_current_one(
     assert_eq!(merged.label.as_str(), "bay 4 east");
     assert_eq!(merged.inspection, signed);
     assert_eq!(merged.invite, RawIcsPayload(INVITE.to_vec()));
+    Ok(())
+}
+
+#[test]
+fn an_earlier_inspection_is_compared_by_value_never_by_its_stored_bytes() -> Test {
+    let dir = std::env::temp_dir().join(format!("worth-workshop-compare-{}", std::process::id()));
+    if dir.exists() {
+        std::fs::remove_dir_all(&dir)?;
+    }
+    let bay = book_before_the_evolution(FsMedia::open(&dir)?)?;
+    // The stored bytes are version 2's, so a query by value would miss the
+    // bay: the program declaring it does not open.
+    let refused = match Home::<by_inspection::Bays>::open(FsMedia::open(&dir)?, config()) {
+        Ok(_) => return Err("a query comparing an evolving field opened".into()),
+        Err(error) => error.to_string(),
+    };
+    assert!(refused.contains("evolving type"), "{refused}");
+    // Read cold and compared as values, the earlier inspection is found.
+    let home = Home::<current::Bays>::open(FsMedia::open(&dir)?, config())?.0;
+    let view = foreman(&home)?
+        .pin()?
+        .view(EntityRef::<current::Bay>::new(bay)?)?;
+    assert_eq!(view.inspection, defaulted(true, 85));
+    drop(home);
+    std::fs::remove_dir_all(&dir)?;
     Ok(())
 }

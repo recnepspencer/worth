@@ -1,0 +1,29 @@
+error[E0080]: evaluation panicked: WorthBinaryValue types must encode to at least one byte
+ --> $RUST/core/src/panic.rs
+  |
+  = note: evaluation of `worth_value::codec::column::admission::decode_top::<[u8; 0]>::{constant#0}` failed here
+  |
+ ::: $WORKSPACE/crates/worth-value/src/codec/column/admission.rs
+  |
+  | /         assert!(
+  | |             T::MIN_WIRE_BYTES >= 1,
+  | |             "WorthBinaryValue types must encode to at least one byte"
+  | |         )
+  | |_________- in this macro invocation
+
+note: erroneous constant encountered
+ --> $WORKSPACE/crates/worth-value/src/codec/column/admission.rs
+  |
+  | /     const {
+  | |         assert!(
+  | |             T::MIN_WIRE_BYTES >= 1,
+  | |             "WorthBinaryValue types must encode to at least one byte"
+  | |         )
+  | |     };
+  | |_____^
+
+note: the above error was encountered while instantiating `fn worth_value::codec::column::admission::decode_top::<[u8; 0]>`
+ --> $WORKSPACE/crates/worth-value/src/codec/column/admission.rs
+  |
+  |     decode_top(bytes, budget, false)
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

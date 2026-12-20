@@ -72,14 +72,33 @@ budget before reading the frame, and refuses a frame its layout does not
 consume exactly (`TrailingBytes`). The tag selects the layout, so one column
 may hold a `Vec` whose elements were written by different versions.
 
-An enclosing type folds a framed child by its *lineage*, the child's
-namespace, not by its current wire tag. A parent's fingerprint therefore
-does not change when a child gains a field.
+An enclosing type's wire tag folds a framed child by its *lineage*, the
+child's namespace, not by its current wire tag. A parent's wire tag
+therefore does not change when a child gains a field. Its identity does:
+`identity_tag`, the schema digest and fingerprint equality fold every
+field's complete type. Field references, memo keys and naming labels use
+the identity, so `Option<Gauge<u16>>` and `Option<Gauge<u32>>` are
+different field types even though their wire tags coincide.
 
 Upgrade boundary: making a type framed changes how it nests. A value that
 holds it, written before its first `since` field, is refused loudly after
 the upgrade. A top-level column of the type is still admitted. Add the first
 `since` field before nesting the type in stored values.
+
+### Comparing evolving values
+
+A value written in an earlier layout reads back upgraded but stays stored as
+written, so its bytes differ from those of the value it reads as. A field
+whose type evolves, or holds an evolving type anywhere inside it
+(`TypeFingerprint::evolves`), is therefore never compared by its stored
+bytes:
+
+- a query parameter on it (`==`, `!=`, `IN`) is refused at assembly;
+- filters, derived formulas and manual merge conditions cannot read it;
+- `expect_field` on it does not build; expect the row's stamp instead.
+
+Read the field and compare the values. A merge or diff sees a value
+rewritten in the current layout as changed.
 
 ## Opaque payloads
 
@@ -97,8 +116,11 @@ pub struct RawIcs(pub Vec<u8>);
 
 Any other shape is refused at compile time: a named field, a second field,
 generics, or an element type other than `u8`. `max_bytes` must be at least 1
-and at most `MAX_COLUMN_BYTES`. Encoding refuses a longer payload, and
-decoding refuses a longer length prefix before reserving memory. The
+and at most `ColumnWriter::MAX_OPAQUE_BYTES`, the column bound less a wire
+tag and a length. Encoding refuses a longer payload, or one that would take
+the column past its bound with what it already holds, before reserving or
+copying any of it. Decoding refuses a longer length prefix before reserving
+memory. The
 namespace, layout and bound are part of the fingerprint. The schema
 descriptor records them as the field's `OpaqueLayout`, including through
 `Option`. Store payloads larger than a column in a `BlobField`.

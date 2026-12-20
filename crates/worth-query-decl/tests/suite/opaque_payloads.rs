@@ -4,8 +4,8 @@
 //! fingerprint and by the schema descriptor of a field holding it.
 
 use worth_query_decl::{
-    decode_admitted, decode_atomic, encode_atomic, encode_column, DecodeBudget, Error,
-    OpaqueLayout, ValueError, WorthBinaryValue, WorthEntity, WorthSchema,
+    decode_admitted, decode_atomic, encode_atomic, encode_column, ColumnWriter, DecodeBudget,
+    Error, OpaqueLayout, ValueError, WorthBinaryValue, WorthEntity, WorthSchema, MAX_COLUMN_BYTES,
 };
 
 /// A calendar invitation exactly as the remote calendar sent it.
@@ -36,6 +36,19 @@ pub struct Invite {
     pub ics: RawIcs,
     pub note: Option<WideIcs>,
     pub sequence: u32,
+}
+
+/// The largest payload a column holds: its bound less a wire tag and a
+/// length.
+#[derive(Clone, Debug, PartialEq, WorthBinaryValue)]
+#[worth(opaque(namespace = "acme.archive", layout = 1, max_bytes = 4294967278))]
+pub struct Archive(pub Vec<u8>);
+
+#[derive(Clone, Debug, PartialEq, WorthBinaryValue)]
+#[worth(namespace = "acme.bundle")]
+pub struct Bundle {
+    pub invite: RawIcs,
+    pub archive: Archive,
 }
 
 const STORED: DecodeBudget = DecodeBudget::STORED;
@@ -115,4 +128,22 @@ fn the_declared_layout_is_carried_by_fingerprints_and_schema_descriptors() {
     );
     assert_eq!(layout("note").map(|layout| layout.max_bytes), Some(32));
     assert_eq!(layout("sequence"), None);
+}
+
+#[test]
+fn opaque_payloads_together_never_take_a_column_past_its_bound() {
+    let largest = ColumnWriter::MAX_OPAQUE_BYTES;
+    assert_eq!(Archive::FINGERPRINT.opaque_max_bytes(), Some(largest));
+    // Zeroed and never touched: refused before it is copied.
+    let bundle = Bundle {
+        invite: RawIcs(vec![1; 16]),
+        archive: Archive(vec![0; largest]),
+    };
+    assert_eq!(
+        encode_column(&bundle).map(|_| ()),
+        Err(ValueError::TooLarge {
+            length: 8 + (4 + 16) + (4 + largest),
+            maximum: MAX_COLUMN_BYTES,
+        })
+    );
 }

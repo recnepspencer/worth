@@ -1,0 +1,18 @@
+error[E0080]: evaluation panicked: FieldRef value type differs from the declared field type; use the generated field constant (e.g. `Account::BALANCE`)
+  --> tests/suite/ui/field_ref_to_another_instantiation.rs:18:52
+   |
+18 | const WRONG: FieldRef<Panel, Option<Gauge<u32>>> = FieldRef::new(0);
+   |                                                    ^^^^^^^^^^^^^^^^ evaluation of `WRONG` failed inside this call
+   |
+note: inside `FieldRef::<Panel, Option<Gauge<u32>>, u16::MAX>::new`
+  --> $RUST/core/src/panic.rs
+   |
+   = note: the failure occurred here
+   |
+  ::: src/row/field_ref.rs
+   |
+   | /         assert!(
+   | |             matches!(declared, Some(field) if field.identity().identity_tag() == T::IDENTITY.identity_tag()),
+   | |             "FieldRef value type differs from the declared field type; use the generated field constant (e.g. `Account::BALANCE`)"
+   | |         );
+   | |_________- in this macro invocation

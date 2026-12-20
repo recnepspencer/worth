@@ -38,7 +38,9 @@ impl<P, A> Draft<'_, P, A> {
     /// absent or cleared), the whole field: an additive set's every
     /// member. The field must be disclosed to the writer in full, so a
     /// precondition can never confirm a guess at a withheld value
-    /// ([`Error::Withheld`]).
+    /// ([`Error::Withheld`]). A field holding an evolving type does not
+    /// build: a value stored in an earlier layout never equals the bytes of
+    /// the value it reads back as.
     pub fn expect_field<E: WorthEntity, T: FieldType, const I: u16>(
         &mut self,
         id: EntityRef<E>,
@@ -48,6 +50,12 @@ impl<P, A> Draft<'_, P, A> {
     where
         P: Declares<Entity, E>,
     {
+        const {
+            assert!(
+                !T::IDENTITY.evolves(),
+                "expect_field compares stored bytes, and a field holding an evolving type keeps earlier layouts as written; expect the row's stamp instead"
+            )
+        };
         let expected = match expected {
             Some(value) => value.write_slot()?,
             None => None,

@@ -35,8 +35,8 @@ pub(crate) fn emit(input: DeriveInput, mut attrs: Attrs) -> Result<TokenStream> 
     let codec = Codec {
         fingerprint: quote! {{
             ::core::assert!(
-                #max_bytes <= ::worth_query_decl::MAX_COLUMN_BYTES,
-                "an opaque payload's max_bytes exceeds the column bound; store large payloads in a BlobField"
+                #max_bytes <= ::worth_query_decl::ColumnWriter::MAX_OPAQUE_BYTES,
+                "an opaque payload's max_bytes leaves no room in a column for its wire tag and length; store large payloads in a BlobField"
             );
             ::worth_query_decl::TypeFingerprint::__derived_new(#namespace, #layout).__derived_opaque(#max_bytes)
         }},

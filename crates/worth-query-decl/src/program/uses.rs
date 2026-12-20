@@ -219,7 +219,8 @@ fn check_query(
     }
     for param in query.param_decls() {
         let what = format!("parameter `{}`", param.name());
-        let shape = query_field(query, entity, param.field(), &what)?.shape();
+        let field = query_field(query, entity, param.field(), &what)?;
+        let shape = field.shape();
         if shape.policy() == FieldPolicy::Secret {
             return Err(Error::invalid(
                 query.name(),
@@ -230,26 +231,22 @@ fn check_query(
             ));
         }
         let refused = match param.op() {
+            _ if field.identity().evolves() => Some("compares a field holding an evolving type, whose earlier layouts stay stored as written; read the field and compare its values"),
             CompareOp::Eq | CompareOp::Ne => None,
             CompareOp::StartsWith if shape.kind() != ValueKind::Text => {
-                Some("takes a prefix of a field that is not text")
+                Some("takes a prefix of a field that is not text; compare it with `==` or `!=`")
             }
             CompareOp::Lt
             | CompareOp::Le
             | CompareOp::Gt
             | CompareOp::Ge
-            | CompareOp::StartsWith => {
-                (!shape.is_key()).then_some("orders a field without an ordered encoding")
-            }
+            | CompareOp::StartsWith => (!shape.is_key()).then_some(
+                "orders a field without an ordered encoding; compare it with `==` or `!=`",
+            ),
         };
         if let Some(reason) = refused {
-            return Err(Error::invalid(
-                query.name(),
-                format!(
-                    "parameter `{}` {reason}; compare it with `==` or `!=`",
-                    param.name()
-                ),
-            ));
+            let message = format!("parameter `{}` {reason}", param.name());
+            return Err(Error::invalid(query.name(), message));
         }
     }
     if query.requires_index() {

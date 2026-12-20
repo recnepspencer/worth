@@ -16,6 +16,7 @@ mod suite {
     mod footprint;
     mod footprint_resolution;
     mod hybrid_key_wrap;
+    mod opaque_writes;
     mod ordered_keys;
     mod refusals;
     mod scalars;
