@@ -34,6 +34,7 @@ impl ReadView {
     /// with facts about an unpublished head.
     pub fn merged_view(mut self, snapshot: crate::Snapshot) -> Self {
         self.access = None;
+        self.merged = true;
         Arc::make_mut(&mut self.head).snapshot = snapshot;
         self.selected = self.head.clone();
         self

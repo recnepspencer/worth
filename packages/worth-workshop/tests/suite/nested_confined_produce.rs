@@ -57,7 +57,9 @@ worth_program! {
     actions:[Edit],
     producers:[Weight,Placed],
     naming:[candidate_reads::Names],
-    authorization:BranchAuthorization::all_from(RebacPolicy::new()),
+    authorization:BranchAuthorization::all_from(
+        RebacPolicy::new().inherit_through(Member::RELATION.kind())
+    ),
 }
 
 fn open(disk: &RamDisk) -> Test<Home<Assembly>> {

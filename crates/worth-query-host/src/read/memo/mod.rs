@@ -310,7 +310,7 @@ impl<P> PinnedSnapshot<P> {
             return produced;
         }
         let evidence = call.evidence.get_mut();
-        let own = snapshot.pinned().producer_views()?;
+        let own = snapshot.pinned().answer_views()?;
         // A still-suspended call unwound inside a caught child panic.
         evidence.incomplete |= call.suspended.get() || own.len() != 1;
         evidence.views.extend(own);

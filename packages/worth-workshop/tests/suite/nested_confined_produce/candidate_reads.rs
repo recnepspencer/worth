@@ -1,4 +1,6 @@
 //! One assembly inspection shared by the merge reviewer and the landed pin.
+mod graph;
+
 use super::{
     edit, editor, item, open, open_with_report, Assembly, Mass, Member, Occurrence, Placed, Test,
     Weight,

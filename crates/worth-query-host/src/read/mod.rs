@@ -23,13 +23,14 @@ pub use memo::{Confined, MemoWriter, Reading};
 pub use preview::PreviewSnapshot;
 
 use worth_authz::PurposeId;
+use worth_home::{CommitPreview, ReleaseFence};
 use worth_relational::Reader;
 use worth_store::BlobStore;
 
 use crate::disclose::Pinned;
 use crate::home::{Core, DisclosureFingerprint, Fenced};
 use crate::lifecycle::FrontDoorOp;
-use crate::Error;
+use crate::{Error, Timestamp};
 
 /// One branch commit as one principal observes it. It never moves: commits
 /// after it are invisible to it, and it keeps the commit's pages alive
@@ -100,6 +101,21 @@ impl<P> PinnedSnapshot<P> {
         #[cfg(debug_assertions)]
         self.pinned.check_read();
         &self.pinned
+    }
+
+    /// Release the settled observation and any other branches consulted by
+    /// differences together, including when inspection returned a refusal.
+    pub(crate) fn release_preview<T>(
+        &self,
+        preview: &CommitPreview,
+        deadline: Option<Timestamp>,
+        answer: Result<T, Error>,
+    ) -> Result<T, Error> {
+        let views = self.pinned.answer_views()?;
+        let seen: Vec<_> = views.iter().map(Arc::as_ref).collect();
+        self.pinned
+            .core
+            .release_after(ReleaseFence::Settled(preview, &seen), deadline, || answer)
     }
 
     pub fn branch(&self) -> BranchId {

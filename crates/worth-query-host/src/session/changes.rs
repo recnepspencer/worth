@@ -8,7 +8,7 @@ use worth_query_decl::FieldId;
 use worth_relational::{ClassOwner, EdgeChangeKind, LandedOwner, ReadView, RowDiff, PRESENCE};
 
 use crate::home::Core;
-use crate::{Error, PinnedSnapshot};
+use crate::{Error, PinnedSnapshot, PreviewSnapshot};
 
 /// How one row changed.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -50,6 +50,20 @@ pub struct EdgeChange {
     pub from: EntityId,
     pub to: EntityId,
     pub kind: EdgeChangeKind,
+}
+
+impl<P> PreviewSnapshot<'_, P> {
+    /// Disclosed row changes from a published pin to this settled head.
+    /// As after landing, the new head fences history on its branch.
+    pub fn diff_from(&self, earlier: &PinnedSnapshot<P>) -> Result<Vec<RowChange>, Error> {
+        PinnedSnapshot::diff_from(self.settled, earlier)
+    }
+
+    /// Disclosed link changes under the same audience and history checks
+    /// as [`Self::diff_from`].
+    pub fn edge_diff_from(&self, earlier: &PinnedSnapshot<P>) -> Result<Vec<EdgeChange>, Error> {
+        PinnedSnapshot::edge_diff_from(self.settled, earlier)
+    }
 }
 
 impl<P> PinnedSnapshot<P> {

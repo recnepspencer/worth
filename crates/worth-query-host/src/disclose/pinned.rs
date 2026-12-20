@@ -138,7 +138,7 @@ impl Pinned {
         }
     }
 
-    pub(crate) fn producer_views(&self) -> Result<Vec<Arc<ReadView>>, Error> {
+    pub(crate) fn answer_views(&self) -> Result<Vec<Arc<ReadView>>, Error> {
         let current = self.current.lock()?;
         let mut views = current.earlier.clone();
         views.push(current.view.clone());
@@ -337,8 +337,18 @@ impl Pinned {
         earlier: &Self,
         diff: impl Fn(&ReadView, &ReadView) -> Result<T, worth_relational::Error>,
     ) -> Result<T, Error> {
-        if !Arc::ptr_eq(&self.core, &earlier.core) {
+        if !Arc::ptr_eq(&self.core, &earlier.core) || self.reader != earlier.reader {
             return Err(Error::ForeignView);
+        }
+        if self.is_attempt() {
+            let (from, to) = (earlier.view()?, self.view()?);
+            // Landing fences the target's history by the new head. Share
+            // that head's evidence through the end of inspection as well.
+            if from.branch() == to.branch() {
+                return Ok(diff(&to, &to.revision(from.commit())?)?);
+            }
+            self.current.lock()?.earlier.push(from.clone());
+            return Ok(diff(&to, &from)?);
         }
         again(|| {
             let (from, to) = (earlier.view()?, self.view()?);

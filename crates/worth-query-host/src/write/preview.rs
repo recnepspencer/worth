@@ -18,7 +18,6 @@ use crate::home::Core;
 use crate::lifecycle::FrontDoorOp;
 use crate::read::{PinnedSnapshot, PreviewSnapshot};
 use crate::Error;
-use worth_home::ReleaseFence;
 
 /// Previews action `A` on `subject` on `branch` for `actor`: `write`
 /// drafts it, and `inspect` reads its settled head with what `write`
@@ -46,12 +45,7 @@ pub(crate) fn preview<P, A: WorthAction, W, R>(
         let settled = core.preview_view(&preview, actor)?;
         let snapshot = PinnedSnapshot::previewed((core, preview.blobs().clone()), settled, actor);
         let answer = inspect(written, &PreviewSnapshot::lend(&snapshot));
-        // The settled head is never refenced: its one view holds every row
-        // and edge `inspect` was disclosed, released to the same deadline.
-        let seen = snapshot.pinned().view()?;
         let deadline = action.deadline(&[&view])?;
-        core.release_after(ReleaseFence::Settled(&preview, &[&*seen]), deadline, || {
-            answer
-        })
+        snapshot.release_preview(&preview, deadline, answer)
     })
 }
