@@ -8,7 +8,7 @@ use crate::derived::wave::{Bucket, OrderKey, Proposal};
 use crate::rows::{RowChange, RowSpace};
 use std::collections::BTreeMap;
 use std::sync::Mutex;
-use worth_exec::{CancellationToken, ExecutionRequestPolicy};
+use worth_exec::{budget_of, issue_root_work, uncancellable_token, ExecutionRequestPolicy};
 
 pub(super) struct Publication<'a> {
     pub(super) tx: &'a mut Tx,
@@ -274,10 +274,10 @@ impl Chain {
     ) -> Result<(), Error> {
         // The parent lease owns parallelism. Only the canonical graph charges
         // the request, once per reached node, including failures and cutoffs.
-        let local = Work::new(
+        let local = issue_root_work(
             ExecutionRequestPolicy::Serial,
-            piece.budget(),
-            CancellationToken::never(),
+            budget_of(piece),
+            uncancellable_token(),
         );
         let base = &snapshot.state;
         let mut stages = Stages {

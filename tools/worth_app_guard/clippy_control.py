@@ -6,8 +6,9 @@ policy as its clippy.toml and `disallowed_methods = "deny"`, three times:
 
   lawful    calls neighbouring, allowed methods, and
             mints a scope under the README's `expect` -> clippy passes
-  aliased   `use worth_exec::CancellationToken as Ct; Ct::never()`
-                                                     -> fails, clippy::disallowed_methods
+  aliased   each policy path, called through a `use .. as` rename
+            (`use worth_query_host::ScopeKey as Sk; Sk::new(1)`)
+                                                     -> fails once per policy path
   every     each policy path, called through the facade re-exports
                                                      -> fails once per policy path
 
@@ -42,7 +43,6 @@ publish = false
 
 [dependencies]
 worth-query-host = {{ path = "{REPO / 'crates/worth-query-host'}" }}
-worth-exec = {{ path = "{REPO / 'crates/worth-exec'}" }}
 
 [lints.clippy]
 disallowed_methods = "deny"
@@ -50,15 +50,15 @@ disallowed_methods = "deny"
 [workspace]
 """
 
-LAWFUL = """use worth_exec::{CancellationSource, ExecutionBudget};
-use worth_query_host::{Reading, ScopeKey};
+LAWFUL = """use std::num::NonZeroU64;
+use worth_query_host::{CancellationSource, ExecutionBudget, Reading, ScopeKey};
 
 // The declared scopes module's mint, as the README installs it.
 #[expect(clippy::disallowed_methods, reason = "the app's scopes module")]
 pub const ORDERS: ScopeKey = ScopeKey::new(41);
 
 pub fn lawful(rows: &[worth_query_host::EntityId]) -> (Option<u64>, bool, usize) {
-    let budget = ExecutionBudget::UNLIMITED.work_units();
+    let budget = ExecutionBudget::bounded(NonZeroU64::MIN, NonZeroU64::MIN).work_units();
     let token = CancellationSource::new().token();
     let reading = Reading::for_rows(b"in", rows);
     let worker = std::thread::current();
@@ -66,22 +66,23 @@ pub fn lawful(rows: &[worth_query_host::EntityId]) -> (Option<u64>, bool, usize)
 }
 """
 
-ALIASED = """use worth_exec::CancellationToken as Ct;
+# One call per policy path, in policy order, each under a rename.
+ALIASED = """use std::thread::{spawn as sp, Builder as Spawner};
+use worth_query_host::ScopeKey as Sk;
 
-pub fn aliased() -> Ct {
-    Ct::never()
+pub fn aliased() {
+    let _ = Sk::new(1);
+    let _ = sp(|| ()).join();
+    let _ = Spawner::new().spawn(|| ()).map(std::thread::JoinHandle::join);
 }
 """
 
 # One call per policy path, in policy order, through the facade where it re-exports.
-EVERY = """use worth_query_host::{CancellationToken, ExecutionBudget, ExecutionRequestPolicy, Reading, ScopeKey, Work};
+EVERY = """use worth_query_host::ScopeKey;
 
 pub const SCOPE: ScopeKey = ScopeKey::new(1);
 
 pub fn every() {
-    let budget = ExecutionBudget::new(Some(1), None);
-    let _work = Work::new(ExecutionRequestPolicy::Serial, budget, CancellationToken::never());
-    let _reading = Reading::of(b"in");
     let _ = std::thread::spawn(|| ()).join();
     let _ = std::thread::Builder::new().spawn(|| ()).map(std::thread::JoinHandle::join);
 }
@@ -118,7 +119,7 @@ def main(argv: list[str]) -> int:
         shutil.copy(POLICY, crate / "clippy.toml")
         shutil.copy(REPO / "rust-toolchain.toml", crate / "rust-toolchain.toml")
         target = args.target_dir or pathlib.Path(tmp) / "target"
-        for name, src, want in (("lawful", LAWFUL, 0), ("aliased", ALIASED, 1), ("every", EVERY, len(paths))):
+        for name, src, want in (("lawful", LAWFUL, 0), ("aliased", ALIASED, len(paths)), ("every", EVERY, len(paths))):
             code, hits, log = clippy(crate, src, target)
             print(f"== {name}: exit {code}, {len(hits)} `{LINT}` errors\n{log}\n")
             if want == 0 and (code != 0 or hits):

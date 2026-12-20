@@ -2,7 +2,7 @@
 
 use super::{paced, settle, span, tick};
 use crate::{issued, serial, stamp, Cell, CellGraph, Fetch, Table};
-use worth_exec::{CancellationSource, ExecutionBudget, ExecutionRequestPolicy, Work};
+use worth_exec::ExecutionRequestPolicy;
 use worth_signal::{
     AsyncPolicy, Batch, Command, Completion, Graph, Phase, Serving, Signal, Supersede, Temporal,
     Tick,
@@ -240,11 +240,7 @@ fn a_lazy_request_with_unconfirmed_demand_starts_with_the_latest_input() {
     // Stop before the lazy pull, before handoff, or run straight through.
     for units in [1, 2, 3] {
         let mut branch = g.clone();
-        let work = Work::new(
-            ExecutionRequestPolicy::Serial,
-            ExecutionBudget::new(Some(units), None),
-            CancellationSource::new().token(),
-        );
+        let work = crate::budgeted(ExecutionRequestPolicy::Serial, units);
         let result = branch.settle_eager(&work);
         let report = if units < 3 {
             assert!(matches!(result, Err(worth_signal::Error::Work(_))));

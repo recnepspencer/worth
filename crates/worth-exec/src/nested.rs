@@ -57,7 +57,7 @@ impl Work {
         let passed = self.nested_allowance()?.passed(held, units, bytes)?;
         let ceilings = self
             .nested_ceilings()
-            .map_or(ExecutionBudget::UNLIMITED, StaticCeiling::get);
+            .map_or(crate::unbounded_budget(), StaticCeiling::get);
         Some(match passed {
             Passed::Work => NestedBudgetStop::WorkCeilingReached {
                 ceiling: ceilings.work_units().unwrap_or(0),

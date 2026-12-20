@@ -36,7 +36,7 @@ fn sixteen_cold_readers_share_one_output_and_count_fifteen_hits() {
             .map(|_| {
                 s.spawn(|| {
                     start.wait();
-                    pin.produce::<PartCount>(Reading::of(b"cold"), |reads| {
+                    pin.produce::<PartCount>(Reading::whole_tables(b"cold"), |reads| {
                         calls.fetch_add(1, Ordering::Relaxed);
                         let mut total = 0;
                         for _ in 0..100 {
@@ -70,12 +70,12 @@ fn other_inputs_and_other_disclosures_finish_while_a_producer_is_blocked() {
         alice.disclosure_fingerprint().unwrap(),
         bob.disclosure_fingerprint().unwrap()
     );
-    let key = Reading::of(b"same inputs");
+    let key = Reading::whole_tables(b"same inputs");
     let (tx, rx) = mpsc::channel();
     let result = thread::scope(|s| {
         alice.produce::<PartCount>(key, |_| {
             s.spawn(|| {
-                let other = alice.produce::<PartCount>(Reading::of(b"other"), |_| Ok(2));
+                let other = alice.produce::<PartCount>(Reading::whole_tables(b"other"), |_| Ok(2));
                 let private = bob.produce::<PartCount>(key, |_| Ok(3));
                 tx.send((other.unwrap(), private.unwrap())).unwrap();
             });
@@ -93,16 +93,16 @@ fn other_inputs_and_other_disclosures_finish_while_a_producer_is_blocked() {
 fn a_captured_snapshot_cannot_deadlock_two_nested_producers() {
     let (_home, editor) = editor_home();
     let pin = editor.pin().unwrap();
-    let same = Reading::of(b"self");
+    let same = Reading::whole_tables(b"self");
     assert!(matches!(
         pin.produce::<PartCount>(same, |_| pin.produce::<PartCount>(same, |_| Ok(1))),
         Err(Error::Unsupported { .. })
     ));
     let running = Barrier::new(2);
     let nested = |outer, inner| {
-        pin.produce::<PartCount>(Reading::of(outer), |_| {
+        pin.produce::<PartCount>(Reading::whole_tables(outer), |_| {
             running.wait();
-            pin.produce::<PartCount>(Reading::of(inner), |_| Ok(10))
+            pin.produce::<PartCount>(Reading::whole_tables(inner), |_| Ok(10))
         })
     };
     thread::scope(|s| {
@@ -119,7 +119,7 @@ fn a_captured_snapshot_cannot_deadlock_two_nested_producers() {
 fn retry_after_failure(panics: bool) {
     let (home, editor) = editor_home();
     let pin = editor.pin().unwrap();
-    let key = Reading::of(b"retry").rows(&[]);
+    let key = Reading::for_rows(b"retry", &[]);
     let start = Barrier::new(5);
     let calls = AtomicUsize::new(0);
     let (tx, rx) = mpsc::channel();
@@ -182,7 +182,7 @@ fn revoked_during_production_neither_publishes_nor_shares_the_old_answer() {
         let pin = reader.pin().unwrap();
         let authorized = editor.pin().unwrap();
         let rows = [doc.id()];
-        let key = Reading::of(b"size").rows(&rows);
+        let key = Reading::for_rows(b"size", &rows);
         let start = Barrier::new(3);
         let (tx, rx) = mpsc::channel();
         thread::scope(|s| {
@@ -234,7 +234,7 @@ fn temporary_grant_never_shares_or_persists_a_transient_read() {
     let initial = leader.disclosure_fingerprint().unwrap();
     assert!(!leader.exists(doc).unwrap());
     let rows = [doc.id()];
-    let key = Reading::of(b"size").rows(&rows);
+    let key = Reading::for_rows(b"size", &rows);
     let start = Barrier::new(2);
     let (tx, rx) = mpsc::channel();
     let mut revoked = None;
@@ -285,13 +285,13 @@ fn persisted_followers_save_once_even_when_the_leader_is_read_only() {
     let (home, editor) = editor_home();
     let pin = editor.pin().unwrap();
     let before = home.media_counters();
-    let one = home.produce_persisted::<PartCount>(&pin, Reading::of(b"one"), |_| Ok(19));
+    let one = home.produce_persisted::<PartCount>(&pin, Reading::whole_tables(b"one"), |_| Ok(19));
     assert_eq!(one.unwrap(), 19);
     let writes = home.media_counters().since(&before).writes;
     assert!(writes > 0);
     let before = home.media_counters();
     let start = Barrier::new(9);
-    let key = Reading::of(b"two");
+    let key = Reading::whole_tables(b"two");
     let (tx, rx) = mpsc::channel();
     thread::scope(|s| {
         for _ in 0..8 {
@@ -347,7 +347,7 @@ fn reports() -> (Home<Reports>, PinnedSnapshot<Reports>) {
 #[test]
 fn fresh_occurrences_all_run_and_record_without_counting_reuse() {
     let (home, pin) = reports();
-    let key = Reading::of(b"sample").seed(5);
+    let key = Reading::whole_tables(b"sample").seed(5);
     let start = Barrier::new(9);
     let (tx, rx) = mpsc::channel();
     thread::scope(|s| {
@@ -376,7 +376,7 @@ fn fresh_occurrences_all_run_and_record_without_counting_reuse() {
 #[test]
 fn a_large_encoded_output_survives_repeated_resident_hits() {
     let (home, pin) = reports();
-    let key = Reading::of(b"render");
+    let key = Reading::whole_tables(b"render");
     let bytes = vec![0x58; 65536];
     let first = pin
         .produce::<Render>(key, |_| Ok(Payload::new(bytes.clone())?))

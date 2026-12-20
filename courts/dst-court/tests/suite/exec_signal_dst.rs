@@ -23,6 +23,14 @@ use super::matrix_run::run_matrix;
 use formula::{eval, Cell, Env, Formula, Store, KEYS};
 
 pub const MATRIX: Matrix = Matrix::new("exec_signal_dst", 24, 160);
+
+/// A budget of at most `units` work units, or none at all.
+pub fn units(units: Option<u64>) -> worth_exec::ExecutionBudget {
+    units.map_or(worth_exec::unbounded_budget(), |units| {
+        let units = std::num::NonZeroU64::new(units).expect("a positive ceiling");
+        worth_exec::ExecutionBudget::bounded(units, std::num::NonZeroU64::MAX)
+    })
+}
 const INPUTS: usize = 4;
 const MAX_FORKS: usize = 3;
 

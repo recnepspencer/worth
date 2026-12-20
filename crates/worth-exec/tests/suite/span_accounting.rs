@@ -1,16 +1,13 @@
 //! The ledger keeps total work and the critical-path span, both fixed by the
 //! structure of the operations, so a serial run on one core reports the
 //! span a wide run would have.
-use worth_exec::{CancellationToken, ChargedBytes, Error, ExecutionBudget, Work};
+use worth_exec::{issue_root_work, unbounded_budget, uncancellable_token};
+use worth_exec::{ChargedBytes, Error, Work};
 
 use crate::policies;
 
 fn work(policy: worth_exec::ExecutionRequestPolicy) -> Work {
-    Work::new(
-        policy,
-        ExecutionBudget::UNLIMITED,
-        CancellationToken::never(),
-    )
+    issue_root_work(policy, unbounded_budget(), uncancellable_token())
 }
 
 #[test]

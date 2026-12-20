@@ -43,7 +43,7 @@ use crate::Error;
 ///     })
 /// }
 /// fn persisted(home: &Home<Tags>, session: &Session<Tags>) -> Result<i64, Error> {
-///     home.produce_persisted::<Count>(&session.pin()?, Reading::of(b""), |_| Ok(0))
+///     home.produce_persisted::<Count>(&session.pin()?, Reading::whole_tables(b""), |_| Ok(0))
 /// }
 /// fn leased(session: &Session<Tags>, subject: PrincipalId) -> Result<Option<LeaseState>, Error> {
 ///     session.pin()?.lease(subject)
@@ -106,7 +106,7 @@ use crate::Error;
 /// # }
 /// fn persisted(home: &Home<Tags>, session: &Session<Tags>, tag: EntityRef<Tag>) {
 ///     let _ = session.preview_act::<Mark, _, _>(tag.id(), None, |_| Ok(()), |(), seen| {
-///         home.produce_persisted::<Count>(seen, Reading::of(b""), |_| Ok(0))
+///         home.produce_persisted::<Count>(seen, Reading::whole_tables(b""), |_| Ok(0))
 ///     });
 /// }
 /// ```

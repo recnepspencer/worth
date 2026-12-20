@@ -61,7 +61,7 @@ fn matrix(
         if cancel {
             source.cancel();
         }
-        let work = Work::new(policy, budget, source.token());
+        let work = worth_exec::issue_root_work(policy, budget, source.token());
         let result = settle(&mut graph, &work);
         let outcome = (
             result,
@@ -88,7 +88,7 @@ fn matrix(
 
 /// A full settlement; every live node must then equal its cold value.
 pub fn unlimited(fork: &mut Fork, trace: &mut Trace) {
-    let (result, _) = matrix(fork, ExecutionBudget::UNLIMITED, false, |g, w| {
+    let (result, _) = matrix(fork, worth_exec::unbounded_budget(), false, |g, w| {
         g.settle_eager(w)
     });
     let report = result.expect("an unlimited settlement over healthy rows succeeds");
@@ -117,14 +117,11 @@ pub fn check_cold(fork: &Fork) {
 }
 
 pub fn budgeted(fork: &mut Fork, rng: &mut Rng, step: usize, trace: &mut Trace) {
-    let units = rng.range(0, 10);
+    let units = rng.range(1, 10);
     trace.op(step, format_args!("settle under a {units}-unit budget"));
-    let (result, _) = matrix(
-        fork,
-        ExecutionBudget::new(Some(units), None),
-        false,
-        |g, w| g.settle_eager(w),
-    );
+    let (result, _) = matrix(fork, super::units(Some(units)), false, |g, w| {
+        g.settle_eager(w)
+    });
     match result {
         Ok(_) => check_cold(fork),
         Err(GraphError::Work(worth_exec::Error::WorkCeilingReached { ceiling })) => {
@@ -135,15 +132,13 @@ pub fn budgeted(fork: &mut Fork, rng: &mut Rng, step: usize, trace: &mut Trace) 
 }
 
 pub fn nested(fork: &mut Fork, rng: &mut Rng, step: usize, trace: &mut Trace) {
-    let units = rng.range(0, 10);
+    let units = rng.range(1, 10);
     trace.op(
         step,
         format_args!("settle inside a nested {units}-unit scope"),
     );
-    let (result, _) = matrix(fork, ExecutionBudget::UNLIMITED, false, |g, w| {
-        let inner = w.nested(ExecutionBudget::new(Some(units), None), |piece| {
-            g.settle_eager(piece)
-        });
+    let (result, _) = matrix(fork, worth_exec::unbounded_budget(), false, |g, w| {
+        let inner = w.nested(super::units(Some(units)), |piece| g.settle_eager(piece));
         assert_eq!(
             w.check_stop(),
             Ok(()),
@@ -160,7 +155,7 @@ pub fn nested(fork: &mut Fork, rng: &mut Rng, step: usize, trace: &mut Trace) {
 
 pub fn cancelled(fork: &mut Fork, step: usize, trace: &mut Trace) {
     trace.op(step, "settle with a cancelled request");
-    let (result, before) = matrix(fork, ExecutionBudget::UNLIMITED, true, |g, w| {
+    let (result, before) = matrix(fork, worth_exec::unbounded_budget(), true, |g, w| {
         g.settle_eager(w)
     });
     match result {
@@ -185,7 +180,7 @@ pub fn faulted(fork: &mut Fork, rng: &mut Rng, step: usize, trace: &mut Trace) {
     trace.op(step, format_args!("settle with row page {page:?} poisoned"));
     let before = snapshot(fork, &fork.graph);
     store.poison(page);
-    let (result, _) = matrix(fork, ExecutionBudget::UNLIMITED, false, |g, w| {
+    let (result, _) = matrix(fork, worth_exec::unbounded_budget(), false, |g, w| {
         g.settle_eager(w)
     });
     store.heal();
@@ -251,9 +246,9 @@ pub fn hydrated(fork: &mut Fork, step: usize, trace: &mut Trace) {
             "node #{index} hydrates with its settled value"
         );
     }
-    let work = Work::new(
+    let work = worth_exec::issue_root_work(
         ExecutionRequestPolicy::Serial,
-        ExecutionBudget::UNLIMITED,
+        worth_exec::unbounded_budget(),
         CancellationSource::new().token(),
     );
     let report = twin.settle_eager(&work).expect("a hydrated graph settles");

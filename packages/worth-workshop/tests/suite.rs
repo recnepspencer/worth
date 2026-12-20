@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 
 mod suite {
+    mod bounded_compute_and_reading;
     mod buyer;
     mod certification;
     mod certification_world;

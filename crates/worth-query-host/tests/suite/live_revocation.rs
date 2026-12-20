@@ -190,7 +190,7 @@ fn elapsed_time_alone_releases_a_paced_reader_and_retries_its_failed_refresh() {
 #[test]
 fn a_new_commit_cannot_defer_a_failed_first_or_authority_read_behind_pacing() {
     use super::fixture::{Edit, Held, Part};
-    use worth_query_host::{Acted, ExecutionBudget, ExecutionStop, Run};
+    use worth_query_host::{Acted, ExecutionStop, Run};
 
     for pace in [
         Pace::debounce(span(1_000_000)),
@@ -198,7 +198,7 @@ fn a_new_commit_cannot_defer_a_failed_first_or_authority_read_behind_pacing() {
     ] {
         for posture in [false, true] {
             let config =
-                super::fixture::config().execution_budget(ExecutionBudget::new(Some(3), None));
+                super::fixture::config().execution_budget(super::fixture::budget(3, u64::MAX));
             let home = open_on(RamMedia::new(&RamDisk::new()), config);
             let editor = home.session(principal(&home, "editor", EDITOR)).unwrap();
             let reader = home.session(principal(&home, "reader", VIEWER)).unwrap();

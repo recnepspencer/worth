@@ -124,7 +124,7 @@ fn display(
         assert_eq!(pin.row(face).unwrap().width, width);
         let rows = [face.id()];
         let inputs = scale.to_le_bytes();
-        let reading = Reading::of(&inputs).rows(&rows);
+        let reading = Reading::for_rows(&inputs, &rows);
         let bounds = home
             .produce_persisted::<Outline>(pin, reading, |reads| {
                 computed.push(i);
@@ -188,7 +188,7 @@ fn display_edit_then_undo(
 fn check_retained_edit(edited: &PinnedSnapshot<Sheet>, face: EntityRef<Face>) {
     let rows = [face.id()];
     let scale = 2_u32.to_le_bytes();
-    let reading = Reading::of(&scale).rows(&rows);
+    let reading = Reading::for_rows(&scale, &rows);
     let old = edited
         .produce::<Outline>(reading, |r| outline(r, face, 2))
         .unwrap();

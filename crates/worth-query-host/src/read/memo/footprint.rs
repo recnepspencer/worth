@@ -22,8 +22,10 @@ use crate::Error;
 /// producer, and the rows it reads when it reads only some.
 ///
 /// Prefer [`Reading::for_rows`] when the dependencies are known. Use
-/// [`Reading::of`] for whole tables and [`Reading::self_contained_untracked`]
-/// only for computations that need no snapshot data.
+/// [`Reading::whole_tables`] for whole tables and
+/// [`Reading::self_contained_untracked`] only for computations that need no
+/// snapshot data. A reading's footprint is fixed by the constructor that
+/// made it: no later call narrows a whole-table reading to rows.
 #[derive(Clone, Copy, Debug)]
 pub struct Reading<'a> {
     pub(super) inputs: &'a [u8],
@@ -38,7 +40,12 @@ impl<'a> Reading<'a> {
     /// Include every row the producer reads, and read it through [`Confined`].
     /// An empty slice permits no row reads and tracks no row changes.
     pub fn for_rows(inputs: &'a [u8], rows: &'a [EntityId]) -> Self {
-        Self::of(inputs).rows(rows)
+        Self {
+            inputs,
+            seed: 0,
+            relation: None,
+            rows: Some(rows),
+        }
     }
 
     /// Tracks visible edges in either direction at these owners and the
@@ -69,7 +76,7 @@ impl<'a> Reading<'a> {
 
     /// A reading of `inputs` over every entity its producer declares it
     /// reads: any change to one of those tables moves it.
-    pub fn of(inputs: &'a [u8]) -> Self {
+    pub fn whole_tables(inputs: &'a [u8]) -> Self {
         Self {
             inputs,
             seed: 0,
@@ -82,18 +89,6 @@ impl<'a> Reading<'a> {
     #[must_use]
     pub fn seed(mut self, seed: u64) -> Self {
         self.seed = seed;
-        self
-    }
-
-    /// Declares that the reading reads only `rows`: a change to any other
-    /// row never moves it, and a read of any other row refuses.
-    ///
-    /// **Warning:** `.rows(&[])` tracks no rows. Use [`Reading::for_rows`]
-    /// with the actual dependencies, or [`Reading::self_contained_untracked`]
-    /// for a pure computation with no snapshot reads.
-    #[must_use]
-    pub fn rows(mut self, rows: &'a [EntityId]) -> Self {
-        self.rows = Some(rows);
         self
     }
 }

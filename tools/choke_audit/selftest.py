@@ -239,7 +239,7 @@ LIVE_PLANTS = {
     "grant-parent-walk": ("crates/worth-home/src/later_revocations.rs", "fn bypass(g: &G) { g.parent_grant(); }"),
     "signal-graph-owner": ("crates/worth-http/src/pending.rs",
                            "fn bypass() { let _ = worth_signal::Graph::<u64, u64>::new(); }"),
-    **selftest_cases.STANDING_PLANTS}
+    **selftest_cases.STANDING_PLANTS, **selftest_cases.EXEC_PLANTS}
 # Spellings a lexical rule could miss, planted into real files too.
 LIVE_SPELLINGS = [
     ("shown-export-limit", "crates/worth-devtools/src/audit.rs", "fn bypass(s: S) { s.covered_range(u64::MAX); }"),
@@ -312,7 +312,7 @@ LIVE_SPELLINGS = [
      "fn bypass() -> ManualMerge<'static> { crate::git::ManualMerge::Off }"),
     ("sha2-derivation-owner", "crates/worth-relational/src/view/posture.rs",
      "use sha2::{Digest as _, Sha256 as Hasher};"),
-    *selftest_cases.STANDING_SPELLINGS]
+    *selftest_cases.STANDING_SPELLINGS, *selftest_cases.EXEC_SPELLINGS]
 LIVE_CONTROLS = [
     ("a radius parameter is not a thread pool", "crates/worth-id/src/lib.rs",
      "fn radius(rayon: u32) -> u32 { rayon }"),

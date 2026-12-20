@@ -1,6 +1,6 @@
 //! What a request may run on and spend.
 
-use std::num::NonZeroUsize;
+use std::num::{NonZeroU64, NonZeroUsize};
 
 use crate::kernel;
 use crate::ledger::{ChargedBytes, WorkLedger};
@@ -25,29 +25,24 @@ impl ExecutionRequestPolicy {
     }
 }
 
-/// Optional ceilings on work units and charged bytes. A missing ceiling still
-/// accounts, without a limit.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+/// Ceilings on work units and charged bytes. A caller's budget bounds both:
+/// [`bounded`](Self::bounded) is the one way to make one, and a scope only
+/// ever [`narrow`](Self::narrow)s it. Platform-owned work that the request
+/// boundary already bounds takes [`unbounded_budget`](crate::unbounded_budget),
+/// which no facade re-exports.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ExecutionBudget {
     work_units: Option<u64>,
     charged_bytes: Option<u64>,
 }
 
 impl ExecutionBudget {
-    /// A budget with no ceilings.
-    pub const UNLIMITED: Self = Self {
-        work_units: None,
-        charged_bytes: None,
-    };
-
-    pub const fn new(work_units: Option<u64>, charged_bytes: Option<ChargedBytes>) -> Self {
-        let charged_bytes = match charged_bytes {
-            Some(bytes) => Some(bytes.get()),
-            None => None,
-        };
+    /// A budget of at most `work_units` work units and `charged_bytes`
+    /// charged bytes.
+    pub const fn bounded(work_units: NonZeroU64, charged_bytes: NonZeroU64) -> Self {
         Self {
-            work_units,
-            charged_bytes,
+            work_units: Some(work_units.get()),
+            charged_bytes: Some(charged_bytes.get()),
         }
     }
 
@@ -64,7 +59,8 @@ impl ExecutionBudget {
 
     /// The tighter of this budget and `ceilings`, ceiling by ceiling: what a
     /// nested scope bounded by `ceilings` may spend of a request bounded by
-    /// this budget. A ceiling missing from one side is the other's.
+    /// this budget, and what an operator ceiling leaves of a caller's
+    /// budget. A ceiling missing from one side is the other's.
     #[must_use]
     pub const fn narrow(self, ceilings: Self) -> Self {
         Self {
@@ -133,4 +129,16 @@ impl ExecutionBudget {
 pub(crate) enum Passed {
     Work,
     Bytes,
+}
+
+/// A budget with no ceiling, the identity of [`ExecutionBudget::narrow`], for
+/// platform-owned work whose bound the request boundary already decides:
+/// commit settlement, standalone law checks and serial edge settlement. No
+/// facade re-exports it, and `tools/choke_audit` confines its callers; a
+/// caller's budget is always [`ExecutionBudget::bounded`].
+pub const fn unbounded_budget() -> ExecutionBudget {
+    ExecutionBudget {
+        work_units: None,
+        charged_bytes: None,
+    }
 }

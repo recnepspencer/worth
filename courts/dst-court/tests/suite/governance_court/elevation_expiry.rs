@@ -132,7 +132,7 @@ fn costs(pin: &PinnedSnapshot<Gov>, items: &[EntityRef<Item>]) -> Result<Vec<Opt
 fn memo(pin: &PinnedSnapshot<Gov>, items: &[EntityRef<Item>]) -> (i64, i64) {
     let rows: Vec<EntityId> = items.iter().map(|item| item.id()).collect();
     let sum = pin
-        .produce::<Seen>(Reading::of(b"costs").rows(&rows), |reads| {
+        .produce::<Seen>(Reading::for_rows(b"costs", &rows), |reads| {
             let mut sum = 0;
             for item in items {
                 sum += 1_000_000 + reads.view(*item)?.cost.present().unwrap_or(0);

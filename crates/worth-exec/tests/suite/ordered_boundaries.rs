@@ -1,9 +1,10 @@
 //! An ordered piece spends and fails at the same boundary at every width.
 use std::cell::Cell;
+use worth_exec::{issue_root_work, unbounded_budget, uncancellable_token};
 use worth_exec::{
-    CancellationSource, CancellationToken, ChargedBytes, Error, ExecutionBudget,
+    CancellationSource, ChargedBytes, Error,
     ExecutionRequestPolicy::{self, Automatic, Serial},
-    NestedBudgetStop, Work,
+    NestedBudgetStop,
 };
 
 use crate::Failure;
@@ -20,14 +21,14 @@ const BYTE: ChargedBytes = ChargedBytes::new(1);
 
 fn nested_fork(ceiling: u64, fail_left: bool, expected: Failure, units: u64, span: u64) {
     for policy in widths() {
-        let work = Work::new(
+        let work = issue_root_work(
             policy,
-            ExecutionBudget::new(Some(ceiling), None),
-            CancellationToken::never(),
+            crate::budget(Some(ceiling), None),
+            uncancellable_token(),
         );
         // A singleton leaves helpers free for the inner fork even at width two.
         let answer = work.map_ordered(&[()], |piece, _| {
-            piece.nested(ExecutionBudget::UNLIMITED, |scope| {
+            piece.nested(unbounded_budget(), |scope| {
                 scope.fork_join(
                     |left| {
                         left.charge(1, BYTE)?;
@@ -88,17 +89,13 @@ fn a_reached_fork_panic_preserves_both_charges_and_the_longer_span() {
 #[test]
 fn a_panicking_ordered_evaluator_keeps_its_original_index_and_nested_charges() {
     for policy in widths() {
-        let work = Work::new(
-            policy,
-            ExecutionBudget::UNLIMITED,
-            CancellationToken::never(),
-        );
+        let work = issue_root_work(policy, unbounded_budget(), uncancellable_token());
         let answer = work.speculate_ordered_waves(
             &0,
             &[0, 1, 2],
             |_, _| true,
             |piece, _, &item| {
-                piece.nested(ExecutionBudget::UNLIMITED, |child| {
+                piece.nested(unbounded_budget(), |child| {
                     child.charge(1, BYTE)?;
                     assert_eq!(item, 0, "unwind after charging");
                     Ok::<_, Error>((1, ()))
@@ -120,20 +117,17 @@ fn a_panicking_ordered_evaluator_keeps_its_original_index_and_nested_charges() {
     }
 }
 
+/// Each item charges two units and one byte; `spent` items settle.
 fn cancel_after_first(ceiling: u64, expected: Error, spent: u64) {
     for policy in widths() {
         let source = CancellationSource::new();
-        let work = Work::new(
-            policy,
-            ExecutionBudget::new(Some(ceiling), None),
-            source.token(),
-        );
+        let work = issue_root_work(policy, crate::budget(Some(ceiling), None), source.token());
         let answer = work.speculate_ordered_waves(
             &0,
             &[0, 1],
             |_, _| true,
             |child, _, &item| {
-                let result = child.charge(1, BYTE);
+                let result = child.charge(2, BYTE);
                 if item == 0 {
                     source.cancel();
                 }
@@ -153,7 +147,7 @@ fn cancel_after_first(ceiling: u64, expected: Error, spent: u64) {
                 ledger.charged_bytes().get(),
                 ledger.span_units()
             ),
-            (spent, spent, spent),
+            (2 * spent, spent, 2 * spent),
             "{policy:?}"
         );
         assert_eq!(work.checkpoint(), Err(Error::Cancelled));
@@ -162,12 +156,12 @@ fn cancel_after_first(ceiling: u64, expected: Error, spent: u64) {
 
 #[test]
 fn cancellation_after_the_first_charge_preserves_the_completed_prefix() {
-    cancel_after_first(2, Error::Cancelled, 1);
+    cancel_after_first(3, Error::Cancelled, 1);
 }
 
 #[test]
 fn cancellation_after_the_first_refusal_preserves_the_budget_error() {
-    cancel_after_first(0, Error::WorkCeilingReached { ceiling: 0 }, 0);
+    cancel_after_first(1, Error::WorkCeilingReached { ceiling: 1 }, 0);
 }
 
 #[test]
@@ -176,11 +170,7 @@ fn a_stage_refusal_discards_scratch_but_keeps_its_reads_and_accepted_charges() {
 
     for policy in widths() {
         let base = vec![41];
-        let work = Work::new(
-            policy,
-            ExecutionBudget::UNLIMITED,
-            CancellationToken::never(),
-        );
+        let work = issue_root_work(policy, unbounded_budget(), uncancellable_token());
         let reads = std::cell::RefCell::new(Vec::new());
         let later_failed = AtomicBool::new(false);
         let answer = work.speculate_ordered_waves(
@@ -215,10 +205,10 @@ fn a_stage_refusal_discards_scratch_but_keeps_its_reads_and_accepted_charges() {
 #[test]
 fn apply_sees_only_the_budget_left_by_its_child() {
     for policy in widths() {
-        let work = Work::new(
+        let work = issue_root_work(
             policy,
-            ExecutionBudget::new(Some(1), Some(BYTE)),
-            CancellationToken::never(),
+            crate::budget(Some(1), Some(BYTE)),
+            uncancellable_token(),
         );
         let charged = Cell::new(None);
         let answer = work.speculate_ordered_waves(
@@ -252,10 +242,10 @@ fn apply_sees_only_the_budget_left_by_its_child() {
 #[test]
 fn a_charge_by_apply_reduces_the_next_items_allowance() {
     for policy in widths() {
-        let work = Work::new(
+        let work = issue_root_work(
             policy,
-            ExecutionBudget::new(Some(2), Some(ChargedBytes::new(2))),
-            CancellationToken::never(),
+            crate::budget(Some(2), Some(ChargedBytes::new(2))),
+            uncancellable_token(),
         );
         let answer = work.speculate_ordered_waves(
             &(),
@@ -291,9 +281,9 @@ fn a_nested_wave_and_its_reentrant_apply_share_the_request_ceiling() {
             (2, 1, Err(Error::ByteCeilingReached { ceiling: 1 })),
             (2, 2, Ok(())),
         ] {
-            let budget = ExecutionBudget::new(Some(units), Some(ChargedBytes::new(bytes)));
-            let request = Work::new(policy, budget, CancellationToken::never());
-            let answer = request.nested(ExecutionBudget::UNLIMITED, |scope| {
+            let budget = crate::budget(Some(units), Some(ChargedBytes::new(bytes)));
+            let request = issue_root_work(policy, budget, uncancellable_token());
+            let answer = request.nested(unbounded_budget(), |scope| {
                 scope.speculate_ordered_waves(
                     &(),
                     &[1, 0],
@@ -324,13 +314,9 @@ fn a_nested_wave_and_its_reentrant_apply_share_the_request_ceiling() {
 #[test]
 fn a_reentered_outer_scope_keeps_its_own_charge_and_refuses_the_whole_inner_debit() {
     for policy in widths() {
-        let request = Work::new(
-            policy,
-            ExecutionBudget::UNLIMITED,
-            CancellationToken::never(),
-        );
-        let answer = request.nested(ExecutionBudget::new(Some(2), None), |outer| {
-            outer.nested(ExecutionBudget::UNLIMITED, |inner| {
+        let request = issue_root_work(policy, unbounded_budget(), uncancellable_token());
+        let answer = request.nested(crate::budget(Some(2), None), |outer| {
+            outer.nested(unbounded_budget(), |inner| {
                 outer.charge(2, ChargedBytes::ZERO)?;
                 inner.charge(1, BYTE)
             })

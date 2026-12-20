@@ -1,5 +1,6 @@
 //! Replay the input and output lists proved in Lean through both public APIs.
-use worth_exec::{CancellationToken, ChargedBytes, Error, ExecutionBudget, Work};
+use worth_exec::{issue_root_work, uncancellable_token};
+use worth_exec::{ChargedBytes, Error, Work};
 
 use crate::{policies, Failure};
 
@@ -19,7 +20,7 @@ fn list(name: &str) -> Vec<u64> {
 }
 
 fn observe(answer: Result<Vec<u64>, Failure>, work: &Work) -> Vec<u64> {
-    let ceiling = work.budget().work_units().unwrap();
+    let ceiling = work.work_unit_ceiling().unwrap();
     let mut out = match answer {
         Err(Failure::Work(Error::WorkCeilingReached { ceiling: limit })) if limit == ceiling => {
             vec![99]
@@ -69,13 +70,8 @@ fn ordered_maps_and_conflicting_waves_replay_the_proved_vectors() {
     let second = list("secondWave");
     let items = [first.clone(), second.clone()].concat();
     for policy in policies() {
-        let budget = |n| {
-            Work::new(
-                policy,
-                ExecutionBudget::new(Some(n), None),
-                CancellationToken::never(),
-            )
-        };
+        let budget =
+            |n| issue_root_work(policy, crate::budget(Some(n), None), uncancellable_token());
         let mut mapped = Vec::new();
         for input in [&first, &second] {
             let work = budget(7);

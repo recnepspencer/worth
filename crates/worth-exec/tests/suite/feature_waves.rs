@@ -1,9 +1,8 @@
 //! Cube features discover their dependencies during evaluation.
 use std::sync::{Condvar, Mutex};
 use std::time::Duration;
-use worth_exec::{
-    CancellationToken, ChargedBytes, Error, ExecutionBudget, ExecutionRequestPolicy, Work,
-};
+use worth_exec::{issue_root_work, unbounded_budget, uncancellable_token};
+use worth_exec::{ChargedBytes, Error, ExecutionRequestPolicy};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum Feature {
@@ -125,11 +124,7 @@ fn pipeline(deep: bool) {
     use Feature::{Cube, Fillet, Hole, LeftBoss, RightBoss};
     let features = [Cube, Fillet, LeftBoss, RightBoss, Hole];
     let run = |policy: ExecutionRequestPolicy| {
-        let work = Work::new(
-            policy,
-            ExecutionBudget::UNLIMITED,
-            CancellationToken::never(),
-        );
+        let work = issue_root_work(policy, unbounded_budget(), uncancellable_token());
         let arrivals = Arrivals::default();
         let state = work
             .speculate_ordered_waves(

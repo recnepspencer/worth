@@ -61,7 +61,7 @@ fn work(
     budget: ExecutionBudget,
     source: &CancellationSource,
 ) -> Work {
-    Work::new(policy, budget, source.token())
+    worth_exec::issue_root_work(policy, budget, source.token())
 }
 
 pub fn step(rng: &mut Rng, step: usize, trace: &mut Trace) {
@@ -86,10 +86,10 @@ fn ordered_pieces(rng: &mut Rng, step: usize, trace: &mut Trace) {
     let reject = rng.chance(1, 4).then(|| rng.below(50));
     let cancel_at = rng.chance(1, 5).then(|| rng.below(50));
     let precancelled = rng.chance(1, 8);
-    let budget = ExecutionBudget::new(rng.chance(1, 2).then(|| rng.range(0, 60)), None);
+    let budget = super::units(rng.chance(1, 2).then(|| rng.range(1, 60)));
     let nested = rng
         .chance(1, 3)
-        .then(|| ExecutionBudget::new(Some(rng.range(0, 40)), None));
+        .then(|| super::units(Some(rng.range(1, 40))));
     trace.op(step, format_args!("exec pieces items={items:?} reject={reject:?} cancel_at={cancel_at:?} precancelled={precancelled} budget={budget:?} nested={nested:?}"));
     let fired = std::sync::atomic::AtomicBool::new(false);
     let run = |policy, cancel_at: Option<u64>| -> Observed {
@@ -173,7 +173,7 @@ fn reduction_tree(rng: &mut Rng, step: usize, trace: &mut Trace) {
     let source = CancellationSource::new();
     let unlimited = work(
         worth_exec::ExecutionRequestPolicy::Serial,
-        ExecutionBudget::UNLIMITED,
+        worth_exec::unbounded_budget(),
         &source,
     );
     let mut tree = Tree::new();
@@ -207,7 +207,7 @@ fn reduction_tree(rng: &mut Rng, step: usize, trace: &mut Trace) {
     assert_eq!(tree.len(), model.len());
     for policy in policies() {
         let built = Tree::build(
-            &work(policy, ExecutionBudget::UNLIMITED, &source),
+            &work(policy, worth_exec::unbounded_budget(), &source),
             model.iter().map(|(k, v)| (*k, *v)).collect(),
         )
         .expect("unlimited build");
@@ -222,7 +222,7 @@ fn reduction_tree(rng: &mut Rng, step: usize, trace: &mut Trace) {
     }
     let tight = work(
         worth_exec::ExecutionRequestPolicy::Serial,
-        ExecutionBudget::new(Some(rng.range(0, 2)), None),
+        super::units(Some(rng.range(1, 3))),
         &source,
     );
     let before = (tree.value().copied(), tree.len());

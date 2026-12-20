@@ -29,8 +29,9 @@ fn at(micros: i64) -> Timestamp {
     Timestamp::from_unix_micros(micros)
 }
 
+/// A token whose source is gone, so nothing ever cancels it.
 fn never() -> CancellationToken {
-    CancellationToken::never()
+    worth_query_host::CancellationSource::new().token()
 }
 
 #[test]

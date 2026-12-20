@@ -214,10 +214,10 @@ pub fn require_gates(
 ) -> Result<(), Error> {
     let draft = &mut Draft::new(after.clone());
     let moved = |_: &Draft| Moved::between(before, after);
-    let work = worth_exec::Work::new(
+    let work = worth_exec::issue_root_work(
         worth_exec::ExecutionRequestPolicy::Serial,
-        worth_exec::ExecutionBudget::UNLIMITED,
-        worth_exec::CancellationToken::never(),
+        worth_exec::unbounded_budget(),
+        worth_exec::uncancellable_token(),
     );
     let indexes = super::RuleIndexes {
         schema,

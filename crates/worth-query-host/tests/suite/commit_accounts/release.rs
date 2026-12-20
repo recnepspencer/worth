@@ -152,7 +152,7 @@ fn hidden_edges_do_not_change_a_produced_answer_or_publish_a_stale_key() {
         for add_edge in [false, true] {
             let (home, editor, reader, (_, second, doc)) = drive();
             let pin = reader.pin().unwrap();
-            let key = Reading::of(b"visible size");
+            let key = Reading::whole_tables(b"visible size");
             let mut after_edit = None;
             let produce = |reads: &Confined<'_, Drive>| {
                 let size = reads.row(doc)?.size;
@@ -225,7 +225,7 @@ fn a_hit_revoked_at_handoff_recomputes_under_the_new_rights() {
         let (home, editor, reader, (first, second, doc)) = drive_on(config_at(clock.clone()));
         let pin = reader.pin().unwrap();
         let size = || {
-            let key = Reading::of(b"size");
+            let key = Reading::whole_tables(b"size");
             let produce = |r: &Confined<'_, Drive>| Ok(r.get(doc)?.map_or(-1, |d| d.size));
             if persist {
                 home.produce_persisted::<SeenSize>(&pin, key, produce)
@@ -245,7 +245,7 @@ fn a_hit_revoked_at_handoff_recomputes_under_the_new_rights() {
 fn a_later_confined_read_cannot_erase_evidence_of_a_revoked_row() {
     let (home, editor, reader, (first, second, doc)) = drive();
     let pin = reader.pin().unwrap();
-    let result = pin.produce::<SeenSize>(Reading::of(b"before refile"), |reads| {
+    let result = pin.produce::<SeenSize>(Reading::whole_tables(b"before refile"), |reads| {
         let size = reads.row(doc)?.size;
         refile(&editor, doc, (first, second));
         assert!(!reads.exists(doc)?);

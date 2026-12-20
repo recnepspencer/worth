@@ -1,8 +1,7 @@
 //! Request stops are execution stops, never domain refusals: the first one
 //! wins, and a callback that swallows one cannot answer past it.
-use worth_exec::{
-    CancellationSource, ChargedBytes, Error, ExecutionBudget, ExecutionStop, NestedBudgetStop, Work,
-};
+use worth_exec::{issue_root_work, unbounded_budget, uncancellable_token};
+use worth_exec::{CancellationSource, ChargedBytes, Error, ExecutionStop, NestedBudgetStop, Work};
 
 use crate::{policies, Failure};
 
@@ -40,7 +39,7 @@ fn a_timed_out_request_answers_timed_out_and_a_later_cancel_does_not_replace_it(
     source.time_out();
     source.cancel();
     for policy in policies() {
-        let work = Work::new(policy, ExecutionBudget::UNLIMITED, source.token());
+        let work = issue_root_work(policy, unbounded_budget(), source.token());
         let answer = work.map_ordered(&[1, 2, 3], |_, &item| Ok::<_, Error>(item));
         assert_eq!(answer, Err(Error::TimedOut), "{policy:?}");
         assert_eq!(work.charge(1, ChargedBytes::ZERO), Err(Error::TimedOut));
@@ -51,7 +50,7 @@ fn a_timed_out_request_answers_timed_out_and_a_later_cancel_does_not_replace_it(
 fn a_callback_that_swallows_a_cancel_cannot_return_its_partial_result() {
     for policy in policies() {
         let source = CancellationSource::new();
-        let work = Work::new(policy, ExecutionBudget::UNLIMITED, source.token());
+        let work = issue_root_work(policy, unbounded_budget(), source.token());
         let answer = work.map_ordered(&[0usize, 1, 2], |work, &item| {
             if item == 2 {
                 source.cancel();
@@ -69,7 +68,7 @@ fn a_callback_that_swallows_a_cancel_cannot_return_its_partial_result() {
 fn a_swallowed_cancel_outranks_the_callbacks_own_domain_refusal() {
     for policy in policies() {
         let source = CancellationSource::new();
-        let work = Work::new(policy, ExecutionBudget::UNLIMITED, source.token());
+        let work = issue_root_work(policy, unbounded_budget(), source.token());
         let answer: Result<(usize, usize), Failure> = work.fork_join(
             |_| Ok(0),
             |work| {
@@ -88,7 +87,7 @@ fn only_a_stop_observed_during_staging_outranks_the_stage_refusal() {
         for stop in [Error::Cancelled, Error::TimedOut] {
             for observe in [true, false] {
                 let source = CancellationSource::new();
-                let work = Work::new(policy, ExecutionBudget::UNLIMITED, source.token());
+                let work = issue_root_work(policy, unbounded_budget(), source.token());
                 let answer = work.speculate_ordered_waves(
                     &(),
                     &[()],
@@ -125,7 +124,7 @@ fn only_a_stop_observed_during_staging_outranks_the_stage_refusal() {
 #[test]
 fn check_stop_answers_a_stop_a_hosts_own_callback_observed() {
     let source = CancellationSource::new();
-    let work = Work::new(policies()[0], ExecutionBudget::UNLIMITED, source.token());
+    let work = issue_root_work(policies()[0], unbounded_budget(), source.token());
     assert_eq!(work.check_stop(), Ok(()));
     let host_callback = |work: &Work| {
         source.time_out();
@@ -136,4 +135,39 @@ fn check_stop_answers_a_stop_a_hosts_own_callback_observed() {
         "the callback saw the stop and went on"
     );
     assert_eq!(work.check_stop(), Err(Error::TimedOut));
+}
+
+#[test]
+fn exceeded_reports_a_swallowed_request_ceiling_refusal_under_every_policy() {
+    for policy in policies() {
+        let work = issue_root_work(policy, crate::budget(Some(5), None), uncancellable_token());
+        assert_eq!(work.exceeded(), None);
+        let answer = work.map_ordered(&[3u64, 3, 1], |piece, &units| {
+            // The callback falls back to a free answer when refused.
+            Ok::<_, Error>(piece.charge(units, ChargedBytes::ZERO).is_ok())
+        });
+        assert_eq!(answer, Ok(vec![true, false, true]), "{policy:?}");
+        assert_eq!(work.ledger().work_units(), 4);
+        assert_eq!(
+            work.exceeded(),
+            Some(Error::WorkCeilingReached { ceiling: 5 }),
+            "{policy:?}"
+        );
+    }
+}
+
+#[test]
+fn exceeded_ignores_a_nested_scope_refusal_the_request_survives() {
+    for policy in policies() {
+        let work = issue_root_work(policy, crate::budget(Some(50), None), uncancellable_token());
+        let inner = work.nested(crate::budget(Some(2), None), |piece| {
+            piece.charge(3, ChargedBytes::ZERO)
+        });
+        assert_eq!(
+            inner.map_err(|e| e.stop()),
+            Err(ExecutionStop::NestedBudgetExceeded)
+        );
+        work.charge(10, ChargedBytes::ZERO).unwrap();
+        assert_eq!(work.exceeded(), None, "{policy:?}");
+    }
 }

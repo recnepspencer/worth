@@ -665,8 +665,8 @@ lost vote state.
 
 **Configuration.** `HomeConfig::desktop_default` and `server_default` choose
 production clocks and budgets. Builder methods tune the config further:
-`workers`, `storage_budget`, `execution_budget`, `live_capacity`, `fresh_auth`, `memo_budget`,
-`rollout`.
+`workers`, `storage_budget`, `execution_budget`, `max_job_budget`, `live_capacity`, `fresh_auth`,
+`memo_budget`, `rollout`.
 
 **Lifecycle rights.** `Enter`, `Commit`, `Fork`, `Merge`, `Approve`,
 `Protect` and `Delete` are granted on a branch. Deleting a branch needs
@@ -900,12 +900,13 @@ draft.edit_ordered(
 )?;
 ```
 
-For independent compute outside a request, keep one
-`worth_query_host::ExecPool::new(worker_count)` with a
-`std::num::NonZeroUsize` worker count.
-`pool.par_map(len, |i| ...)` returns results in index order and
-`pool.par_for_each(len, |i| ...)` visits indices without collecting results.
-Both borrow inputs and run nested calls on the same pool inline.
+For compute outside a request, run a managed job:
+`session.compute_job(name, ExecutionBudget::bounded(units, bytes))?` and
+`job.run(|ctx| ..)`, mapping with `ctx.work().map_ordered(..)`. The home
+narrows the budget to `HomeConfig::max_job_budget`, and a run that passed
+its budget or was cancelled refuses even if the callback carried on.
+Applications never build a root `Work`, a never-cancelled token or a
+worker pool of their own.
 
 The home worker policy bounds the batch. Use `view.work()` for nested
 calculations. Pure kernel libraries can take `&worth_exec::Work` directly.
@@ -1936,8 +1937,10 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   If a cursor is refused with `HOST_CURSOR`, restart from the first page.
 - **More reads.** `search` and
   `probe` use indexes. `aspect`, `stamp` and `name_of`/`resolve_name` read
-  aspects, stamps and names. `produce::<W>(Reading::of(b".."), |confined| ..)` returns a
-  memoized producer output, confined to the producer's declared read set.
+  aspects, stamps and names. `produce::<W>(Reading::for_rows(b"..", &rows), |confined| ..)`
+  returns a memoized producer output, confined to the producer's declared
+  read set and the rows the reading names. `Reading::whole_tables` reads
+  every row of those tables, and any change to one moves it.
   A producer declaring `memo(Account::BALANCE, ..)` reads only those
   fields, through `confined.field(id, Account::BALANCE)`; its memo is
   moved by edits of those fields alone (`Home::memo_stats`).
@@ -1969,7 +1972,7 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   matching spatial partitions while active. When finished call
   `home.reset_producer_stats()?` to release selections and stop attribution.
 - **Display one face at a time.** Keep one pin for the frame. For each
-  face use `Reading::of(&scale.to_le_bytes()).rows(&[face.id()])` in the
+  face use `Reading::for_rows(&scale.to_le_bytes(), &[face.id()])` in the
   call, include every other rendering option in the input bytes, and
   read the declared dimensions through `confined.field`. Both producer
   calls use the supplied pin. A persisted miss can write a Home memo

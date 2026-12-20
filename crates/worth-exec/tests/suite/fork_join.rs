@@ -1,16 +1,13 @@
 //! `fork_join` answers what running left then right serially answers.
-use worth_exec::{CancellationToken, ChargedBytes, Error, ExecutionBudget, Work};
+use worth_exec::{issue_root_work, unbounded_budget, uncancellable_token};
+use worth_exec::{ChargedBytes, Error, Work};
 
 use crate::{policies, Failure};
 
 #[test]
 fn both_sides_run_and_their_charges_are_summed() {
     for policy in policies() {
-        let work = Work::new(
-            policy,
-            ExecutionBudget::UNLIMITED,
-            CancellationToken::never(),
-        );
+        let work = issue_root_work(policy, unbounded_budget(), uncancellable_token());
         let joined = work.fork_join(
             |work| work.charge(3, ChargedBytes::ZERO).map(|()| "left"),
             |work| work.charge(4, ChargedBytes::ZERO).map(|()| 4),
@@ -23,10 +20,10 @@ fn both_sides_run_and_their_charges_are_summed() {
 #[test]
 fn a_right_side_admitted_only_in_parallel_is_refused_as_in_serial() {
     for policy in policies() {
-        let work = Work::new(
+        let work = issue_root_work(
             policy,
-            ExecutionBudget::new(Some(100), None),
-            CancellationToken::never(),
+            crate::budget(Some(100), None),
+            uncancellable_token(),
         );
         let joined = work.fork_join(
             |work| work.charge(60, ChargedBytes::ZERO),
@@ -44,11 +41,7 @@ fn a_right_side_admitted_only_in_parallel_is_refused_as_in_serial() {
 #[test]
 fn a_failing_left_side_decides_and_the_right_side_spends_nothing() {
     for policy in policies() {
-        let work = Work::new(
-            policy,
-            ExecutionBudget::UNLIMITED,
-            CancellationToken::never(),
-        );
+        let work = issue_root_work(policy, unbounded_budget(), uncancellable_token());
         let joined: Result<((), ()), Failure> = work.fork_join(
             |work| {
                 work.charge(2, ChargedBytes::ZERO)?;
@@ -68,11 +61,7 @@ fn a_failing_left_side_decides_and_the_right_side_spends_nothing() {
 fn nested_forks_divide_the_request_workers_instead_of_multiplying_them() {
     let workers = |work: &Work| Ok::<_, Error>(work.policy().max_workers().get());
     for (policy, sides) in policies().into_iter().zip([(1, 1), (1, 1), (2, 1), (4, 4)]) {
-        let work = Work::new(
-            policy,
-            ExecutionBudget::UNLIMITED,
-            CancellationToken::never(),
-        );
+        let work = issue_root_work(policy, unbounded_budget(), uncancellable_token());
         assert_eq!(work.fork_join(workers, workers), Ok(sides), "{policy:?}");
         let nested = work.fork_join(|work| work.fork_join(workers, workers), workers);
         let inner = if sides.0 == 4 { (2, 2) } else { (1, 1) };

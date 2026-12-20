@@ -114,14 +114,14 @@ fn a_field_footprint_memo_reads_nothing_beyond_its_fields() {
     let ada = open_account(&teller, NORTH, hub, "ada").account;
     let pinned = teller.pin().unwrap();
     let rows = [ada.id()];
-    let label = pinned.produce::<Headroom>(Reading::of(b"label").rows(&rows), |reads| {
+    let label = pinned.produce::<Headroom>(Reading::for_rows(b"label", &rows), |reads| {
         reads.field(ada, Account::LABEL).map(|_| 0)
     });
     assert!(
         matches!(label, Err(Error::OutsideFootprint { .. })),
         "{label:?}"
     );
-    let whole = pinned.produce::<Headroom>(Reading::of(b"whole").rows(&rows), |reads| {
+    let whole = pinned.produce::<Headroom>(Reading::for_rows(b"whole", &rows), |reads| {
         reads.view(ada).map(|_| 0)
     });
     assert!(
@@ -146,7 +146,7 @@ fn persisted_headroom_survives_reopen_and_only_reuses_unchanged_disclosed_fields
     let hub = open_hub(&teller);
     let account = open_account(&teller, NORTH, hub, "ada").account;
     let rows = [account.id()];
-    let reading = Reading::of(b"headroom").rows(&rows);
+    let reading = Reading::for_rows(b"headroom", &rows);
     let result = home
         .produce_persisted::<Headroom>(&teller.pin().unwrap(), reading, |r| headroom(r, account))
         .unwrap();

@@ -32,6 +32,7 @@ mod suite {
     mod bookmark_pins;
     mod bookmark_races;
     mod bound_rules;
+    mod bounded_jobs;
     mod branch_and_data_rights;
     mod branch_authority;
     mod branch_existence;
@@ -165,6 +166,7 @@ mod suite {
     mod unrestricted_disclosure;
     mod wal_frames;
     mod whole_reads;
+    mod whole_table_readings;
     mod wide_rows;
     mod worker_vectors;
     mod write_preconditions;

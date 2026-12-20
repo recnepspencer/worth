@@ -1,25 +1,24 @@
 //! A nested scope's own ceilings stop only the scope: the request's token
 //! and budget stay usable, and every policy answers alike.
-use worth_exec::{
-    CancellationSource, ChargedBytes, Error, ExecutionBudget, NestedBudgetStop, Work,
-};
+use worth_exec::{issue_root_work, unbounded_budget};
+use worth_exec::{CancellationSource, ChargedBytes, Error, ExecutionBudget, NestedBudgetStop};
 
 use crate::policies;
 
 fn units(work_units: u64) -> ExecutionBudget {
-    ExecutionBudget::new(Some(work_units), None)
+    crate::budget(Some(work_units), None)
 }
 
 #[test]
 fn narrow_takes_the_tighter_ceiling_of_each_kind() {
-    let request = ExecutionBudget::new(Some(100), None);
-    let scope = ExecutionBudget::new(Some(400), Some(ChargedBytes::new(64)));
+    let request = crate::budget(Some(100), None);
+    let scope = crate::budget(Some(400), Some(ChargedBytes::new(64)));
     let narrowed = request.narrow(scope);
     assert_eq!(narrowed.work_units(), Some(100));
     assert_eq!(narrowed.charged_bytes(), Some(ChargedBytes::new(64)));
     assert_eq!(
-        ExecutionBudget::UNLIMITED.narrow(ExecutionBudget::UNLIMITED),
-        ExecutionBudget::UNLIMITED
+        unbounded_budget().narrow(unbounded_budget()),
+        unbounded_budget()
     );
 }
 
@@ -27,9 +26,9 @@ fn narrow_takes_the_tighter_ceiling_of_each_kind() {
 fn an_exhausted_nested_scope_stops_locally_and_the_request_goes_on() {
     for policy in policies() {
         let source = CancellationSource::new();
-        let work = Work::new(policy, units(100), source.token());
+        let work = issue_root_work(policy, units(100), source.token());
         let scoped = work.nested(units(10), |scope| {
-            assert_eq!(scope.budget().work_units(), Some(10));
+            assert_eq!(scope.work_unit_ceiling(), Some(10));
             loop {
                 scope.charge(4, ChargedBytes::ZERO)?;
             }
@@ -54,7 +53,7 @@ fn an_exhausted_nested_scope_stops_locally_and_the_request_goes_on() {
 
 #[test]
 fn a_request_ceiling_met_inside_a_nested_scope_refuses_as_the_requests() {
-    let work = Work::new(policies()[0], units(20), CancellationSource::new().token());
+    let work = issue_root_work(policies()[0], units(20), CancellationSource::new().token());
     let scoped = work.nested(units(100), |scope| scope.charge(25, ChargedBytes::ZERO));
     assert_eq!(scoped, Err(Error::WorkCeilingReached { ceiling: 20 }));
     assert_eq!(work.ledger().work_units(), 0);
@@ -62,9 +61,9 @@ fn a_request_ceiling_met_inside_a_nested_scope_refuses_as_the_requests() {
 
 #[test]
 fn an_inner_scope_is_bounded_by_what_its_outer_scope_left() {
-    let work = Work::new(
+    let work = issue_root_work(
         policies()[0],
-        ExecutionBudget::UNLIMITED,
+        unbounded_budget(),
         CancellationSource::new().token(),
     );
     let outer = work.nested(units(30), |outer| {
@@ -83,15 +82,15 @@ fn an_inner_scope_is_bounded_by_what_its_outer_scope_left() {
 #[test]
 fn a_nested_scope_inside_fork_join_reads_the_same_ceilings_under_every_policy() {
     for policy in policies() {
-        let work = Work::new(
+        let work = issue_root_work(
             policy,
-            ExecutionBudget::UNLIMITED,
+            unbounded_budget(),
             CancellationSource::new().token(),
         );
         let answer = work.nested(units(30), |outer| {
             outer.fork_join(
                 |left| left.charge(25, ChargedBytes::ZERO).map(|()| 0),
-                |right| right.nested(units(100), |inner| Ok(inner.budget().work_units())),
+                |right| right.nested(units(100), |inner| Ok(inner.work_unit_ceiling())),
             )
         });
         assert_eq!(answer, Ok::<_, Error>((0, Some(30))), "{policy:?}");
@@ -102,15 +101,15 @@ fn a_nested_scope_inside_fork_join_reads_the_same_ceilings_under_every_policy() 
 #[test]
 fn a_nested_scope_inside_map_ordered_reads_the_same_ceilings_under_every_policy() {
     for policy in policies() {
-        let work = Work::new(
+        let work = issue_root_work(
             policy,
-            ExecutionBudget::UNLIMITED,
+            unbounded_budget(),
             CancellationSource::new().token(),
         );
         let answer = work.nested(units(30), |outer| {
             outer.map_ordered(&[25, 0, 0], |piece, &cost| {
                 piece.charge(cost, ChargedBytes::ZERO)?;
-                piece.nested(units(100), |inner| Ok(inner.budget().work_units()))
+                piece.nested(units(100), |inner| Ok(inner.work_unit_ceiling()))
             })
         });
         assert_eq!(answer, Ok::<_, Error>(vec![Some(30); 3]), "{policy:?}");
@@ -122,7 +121,7 @@ fn a_nested_scope_inside_map_ordered_reads_the_same_ceilings_under_every_policy(
 fn items_falling_back_from_exhausted_scopes_answer_as_serial() {
     let items: Vec<u64> = (0..40).map(|at| (at * 7) % 13).collect();
     let run = |policy| {
-        let work = Work::new(policy, units(600), CancellationSource::new().token());
+        let work = issue_root_work(policy, units(600), CancellationSource::new().token());
         let answer = work.map_ordered(&items, |work, &cost| {
             let precise = work.nested(units(8), |scope| {
                 scope.charge(cost, ChargedBytes::ZERO)?;

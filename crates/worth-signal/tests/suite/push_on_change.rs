@@ -7,7 +7,7 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
-use worth_exec::{CancellationSource, ExecutionBudget, ExecutionRequestPolicy, Work};
+use worth_exec::ExecutionRequestPolicy;
 use worth_signal::{Batch, Error, Graph, NodeId, Reading, Signal};
 
 use crate::{over_cells, serial, set_inputs, stamp, Cell, CellGraph, Table};
@@ -136,12 +136,7 @@ fn work_running_out_keeps_every_unvisited_push_for_the_next_settlement() {
     for units in 1..12 {
         let (mut graph, input, nodes) = chain(10);
         set_inputs(&mut graph, 1, &[(input, 100)]);
-        let budget = ExecutionBudget::new(Some(units), None);
-        let work = Work::new(
-            ExecutionRequestPolicy::Serial,
-            budget,
-            CancellationSource::new().token(),
-        );
+        let work = crate::budgeted(ExecutionRequestPolicy::Serial, units);
         match graph.settle_eager(&work) {
             Ok(_) => assert!(units >= 10, "{units} units settled ten links"),
             Err(error) => assert!(matches!(error, Error::Work(_)), "{error:?}"),

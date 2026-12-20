@@ -318,6 +318,12 @@ pub fn config_at(clock: Arc<dyn worth_query_host::Clock>) -> HomeConfig {
         .action_issuer::<Invoice, _>(issuer())
 }
 
+/// A budget of `work_units` work units and `charged_bytes` charged bytes.
+pub fn budget(work_units: u64, charged_bytes: u64) -> worth_query_host::ExecutionBudget {
+    let ceiling = |ceiling| std::num::NonZeroU64::new(ceiling).expect("a positive ceiling");
+    worth_query_host::ExecutionBudget::bounded(ceiling(work_units), ceiling(charged_bytes))
+}
+
 pub fn open_on(media: impl Media + 'static, config: HomeConfig) -> Home<Cad> {
     Home::<Cad>::open(media, config)
         .expect("the cad home opens")

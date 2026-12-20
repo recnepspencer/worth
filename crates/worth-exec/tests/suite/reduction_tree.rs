@@ -1,10 +1,8 @@
 //! A reduction tree's answer is a function of its partitions alone: any
 //! edit order, a bulk build and every policy reduce to the same bits, and an
 //! edit re-reduces one path, stopping where the bytes stay the same.
-use worth_exec::{
-    CancellationToken, CanonicalBytes, ChargedBytes, Error, ExecutionBudget, PartitionId, Reduce,
-    ReductionTree, Work,
-};
+use worth_exec::{issue_root_work, unbounded_budget, uncancellable_token};
+use worth_exec::{CanonicalBytes, ChargedBytes, Error, PartitionId, Reduce, ReductionTree, Work};
 
 use crate::policies;
 
@@ -48,11 +46,7 @@ impl Reduce<u64> for Max {
 type Sums = ReductionTree<PartitionId, f64, Sum>;
 
 fn unlimited() -> Work {
-    Work::new(
-        policies()[0],
-        ExecutionBudget::UNLIMITED,
-        CancellationToken::never(),
-    )
+    issue_root_work(policies()[0], unbounded_budget(), uncancellable_token())
 }
 
 fn entries(count: u64) -> Vec<(PartitionId, f64)> {
@@ -88,11 +82,7 @@ fn every_insertion_order_and_policy_reduces_to_the_same_bits() {
     assert_eq!(bits(&inserted(&reversed)), expected);
     assert_eq!(bits(&inserted(&shuffled)), expected);
     for policy in policies() {
-        let work = Work::new(
-            policy,
-            ExecutionBudget::UNLIMITED,
-            CancellationToken::never(),
-        );
+        let work = issue_root_work(policy, unbounded_budget(), uncancellable_token());
         assert_eq!(
             bits(&Sums::build(&work, shuffled.clone()).unwrap()),
             expected,
@@ -178,10 +168,10 @@ fn edits_of_an_absent_partition_change_nothing() {
 fn a_refused_edit_leaves_the_tree_as_it_was() {
     let mut tree = inserted(&entries(64));
     let before = (bits(&tree), tree.len());
-    let broke = Work::new(
+    let broke = issue_root_work(
         policies()[0],
-        ExecutionBudget::new(Some(2), None),
-        CancellationToken::never(),
+        crate::budget(Some(2), None),
+        uncancellable_token(),
     );
     let refused = tree.insert(&broke, PartitionId::new(1), 1e300);
     assert_eq!(refused, Err(Error::WorkCeilingReached { ceiling: 2 }));
@@ -201,11 +191,7 @@ fn a_refused_edit_leaves_the_tree_as_it_was() {
 fn a_bulk_build_keeps_one_ledger_under_every_policy_with_a_short_span() {
     let all = entries(20_000);
     let run = |policy| {
-        let work = Work::new(
-            policy,
-            ExecutionBudget::UNLIMITED,
-            CancellationToken::never(),
-        );
+        let work = issue_root_work(policy, unbounded_budget(), uncancellable_token());
         let tree = Sums::build(&work, all.clone()).unwrap();
         (bits(&tree), work.ledger())
     };

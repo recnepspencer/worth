@@ -8,8 +8,7 @@
 //! home that began closing admits no further mutation.
 
 use worth_query_host::{
-    Ability, Acted, BranchProtection, Error, ExecutionBudget, GrantTarget, Resolutions, Run,
-    Session, MAIN,
+    Ability, Acted, BranchProtection, Error, GrantTarget, Resolutions, Run, Session, MAIN,
 };
 
 use super::fixture::{
@@ -178,7 +177,7 @@ fn a_declared_query_needs_its_ability_on_the_branch_itself() {
 fn a_compute_checkpoint_is_resumed_only_by_its_own_principal() {
     let (home, editor) = editor_home();
     let other = home.session(principal(&home, "other", EDITOR)).unwrap();
-    let budget = ExecutionBudget::new(None, None);
+    let budget = super::fixture::budget(u64::MAX, u64::MAX);
     let job = editor.compute_job("layout", budget).unwrap();
     job.run(|context| context.checkpoint(b"half").map(|_| ()))
         .unwrap();

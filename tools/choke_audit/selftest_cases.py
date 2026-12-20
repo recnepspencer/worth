@@ -312,3 +312,17 @@ STANDING_CONTROLS = [
     ("a tracked standing read decides inside act", f"{IDENTITY}/sessions.rs",
      "fn tracked(w: &mut D, s: &str) -> Result<(), E> { require_active(w, s) }"),
 ]
+
+
+# -- live plants for the execution doors the host must not hand to callers ---
+
+EXEC_PLANTS = {
+    "exec-root-issuers": (f"{HOST}/lib.rs", "pub use worth_exec::issue_root_work;"),
+    "exec-pool-owner": (f"{HOST}/lib.rs", "pub use worth_exec::ExecPool;"),
+}
+EXEC_SPELLINGS = [
+    ("exec-root-issuers", f"{HOST}/read/mod.rs", "fn bypass() { let _ = worth_exec::uncancellable_token(); }"),
+    ("exec-root-issuers", f"{HOST}/session/mod.rs", "use worth_exec::{unbounded_budget as forever};"),
+    ("exec-root-issuers", f"{HOST}/write/draft.rs", "fn bypass(w: &W) { let _ = worth_exec::budget_of(w); }"),
+    ("exec-pool-owner", "crates/worth-relational/src/lib.rs", "fn bypass(n: N) { let _ = worth_exec::ExecPool::new(n); }"),
+]

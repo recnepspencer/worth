@@ -115,5 +115,9 @@ is stale.
 5. Keep the pin: re-copy the entries when this file changes.
    `clippy_control.py` proves against this checkout that every path
    resolves, follows a rename such as
-   `use worth_exec::CancellationToken as Ct; Ct::never()`, and leaves lawful
+   `use worth_query_host::ScopeKey as Sk; Sk::new(1)`, and leaves lawful
    calls alone.
+
+`ExecutionBudget::new`, `Work::new`, `CancellationToken::never` and
+`Reading::of` no longer exist in the facades, so `rustc` refuses them and the
+policy does not list them.

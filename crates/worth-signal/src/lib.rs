@@ -6,11 +6,11 @@
 //! cancel, and the host reports results back as commits.
 //!
 //! ```
-//! use worth_exec::{CancellationSource, ExecutionBudget, ExecutionRequestPolicy, Work};
+//! use worth_exec::{issue_root_work, unbounded_budget, CancellationSource, ExecutionRequestPolicy};
 //! use worth_id::{CommitSeq, RecoveryEpoch, Stamp};
 //! use worth_signal::{Signal, AsyncPolicy, Batch, Command, Completion, Graph, Serving};
 //!
-//! let work = Work::new(ExecutionRequestPolicy::Serial, ExecutionBudget::new(None, None), CancellationSource::new().token());
+//! let work = issue_root_work(ExecutionRequestPolicy::Serial, unbounded_budget(), CancellationSource::new().token());
 //! let mut graph: Graph<u64, i64> = Graph::new();
 //! let price = graph.add_input(10)?;
 //! let quote = graph.add(Signal::request(AsyncPolicy::once(), move |reads| Ok(reads.get(price)? * 2)))?;

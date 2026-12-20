@@ -25,7 +25,9 @@ use crate::rows::{
 use crate::schema::{ChangedRow, InvariantDecl, InvariantScope, OwnerEdge, Schema, ScopedRow};
 use crate::schema::{InvariantInput, ScopeCheck, ScopePrepare};
 use crate::Error;
-use worth_exec::{CancellationToken, ExecutionBudget, ExecutionRequestPolicy, Work};
+use worth_exec::{
+    issue_root_work, unbounded_budget, uncancellable_token, ExecutionRequestPolicy, Work,
+};
 
 /// Decides every scoped invariant over the scopes `touched` reaches: the
 /// rule's own rows it changed, and the rows whose followed edges or
@@ -89,10 +91,10 @@ pub(super) fn check_every_scope(
     entities: &[EntityId],
     edges: &[Edge],
 ) -> Result<(), Error> {
-    let work = Work::new(
+    let work = issue_root_work(
         ExecutionRequestPolicy::Serial,
-        ExecutionBudget::UNLIMITED,
-        CancellationToken::never(),
+        unbounded_budget(),
+        uncancellable_token(),
     );
     let access = RuleAccess {
         audience: None,

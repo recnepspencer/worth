@@ -5,7 +5,9 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
-use worth_exec::{CancellationToken, ExecutionBudget, ExecutionRequestPolicy, Work};
+use worth_exec::{
+    issue_root_work, unbounded_budget, uncancellable_token, ExecutionRequestPolicy, Work,
+};
 use worth_id::{CommitSeq, RecoveryEpoch, Stamp};
 use worth_ptree::{CountAndMaxStamp, Edit, PTree, Stamped};
 use worth_relational::{Error, Incoming, Outgoing, PageCodec, PagedTreeStore};
@@ -44,10 +46,10 @@ type Paged = PagedTreeStore<u64, Row, CountAndMaxStamp>;
 type PagedRows = PTree<u64, Row, CountAndMaxStamp, Paged>;
 
 fn serial() -> Work {
-    Work::new(
+    issue_root_work(
         ExecutionRequestPolicy::Serial,
-        ExecutionBudget::new(None, None),
-        CancellationToken::never(),
+        unbounded_budget(),
+        uncancellable_token(),
     )
 }
 

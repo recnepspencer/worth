@@ -1,0 +1,30 @@
+error[E0599]: no associated function or constant named `of` found for struct `Reading<'a>` in the current scope
+ --> tests/suite/ui/whole_table_rows.rs:5:29
+  |
+5 |     let _renamed = Reading::of(b"recipe");
+  |                             ^^ associated function or constant not found in `Reading<'_>`
+  |
+note: if you're trying to build a new `Reading<'_>` consider using one of the following associated functions:
+      Reading::<'a>::for_rows
+      Reading::<'a>::for_relation_owners
+      Reading::<'a>::self_contained_untracked
+      Reading::<'a>::whole_tables
+ --> src/read/memo/footprint.rs
+  |
+  |     pub fn for_rows(inputs: &'a [u8], rows: &'a [EntityId]) -> Self {
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+  |     pub fn for_relation_owners(relation: RelationDecl, owners: &'a [EntityId]) -> Self {
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+  |     pub fn self_contained_untracked(inputs: &'a [u8]) -> Self {
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+  |     pub fn whole_tables(inputs: &'a [u8]) -> Self {
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[E0599]: no method named `rows` found for struct `Reading<'a>` in the current scope
+ --> tests/suite/ui/whole_table_rows.rs:6:54
+  |
+6 |     let _narrowed = Reading::whole_tables(b"recipe").rows(&rows);
+  |                                                      ^^^^ private field, not a method

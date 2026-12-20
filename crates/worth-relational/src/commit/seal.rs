@@ -9,7 +9,7 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use worth_exec::{CancellationToken, ExecutionRequestPolicy, Work};
+use worth_exec::{issue_root_work, uncancellable_token, ExecutionRequestPolicy};
 use worth_id::{usize_to_u64, BranchId, CommitId};
 use worth_store::BlobStore;
 use worth_value::BlobRef;
@@ -112,7 +112,7 @@ pub(crate) fn seal(
     policy: ExecutionRequestPolicy,
     blobs: &BlobStore,
 ) -> Result<Prepared, Error> {
-    let work = Work::new(policy, tx.budget, CancellationToken::never());
+    let work = issue_root_work(policy, tx.budget, uncancellable_token());
     let mut stages = vec![CommitStage::ApplyEdits];
     tx.check_expectations()?;
     check_effect_posture(&tx)?;

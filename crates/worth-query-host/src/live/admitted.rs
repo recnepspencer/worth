@@ -15,7 +15,7 @@
 use std::sync::Arc;
 
 use worth_authz::RowOrder;
-use worth_exec::{CancellationSource, ChargedBytes, DensityAdaptive, Work};
+use worth_exec::{issue_root_work, CancellationSource, ChargedBytes, DensityAdaptive, Work};
 use worth_id::{usize_to_u64, EntityId};
 use worth_query_decl::QueryParam;
 
@@ -174,7 +174,7 @@ impl Admitted {
             pinned,
             matcher,
             order: Arc::new(query::order(matcher.decl)),
-            work: Work::new(
+            work: issue_root_work(
                 pinned.core.config.workers,
                 pinned.core.config.execution_budget,
                 CancellationSource::new().token(),

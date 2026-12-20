@@ -2,7 +2,8 @@
 //! scheduling: every policy, including entry states that stop before or
 //! during settlement, leaves the same graph and the same ledger.
 
-use worth_exec::{CancellationSource, ExecutionBudget, ExecutionRequestPolicy, Work, WorkLedger};
+use worth_exec::{issue_root_work, unbounded_budget, ChargedBytes};
+use worth_exec::{CancellationSource, ExecutionRequestPolicy, Work, WorkLedger};
 use worth_ptree::Stamped;
 use worth_signal::{Batch, Error, Explanation, Graph, NodeId, SettleReport, Signal};
 
@@ -150,16 +151,17 @@ fn pending() -> (Wide, Vec<(Option<i64>, bool, Explanation<u64>)>) {
 /// change nothing.
 fn refuses_untouched(wide: &mut Wide, work: &Work, refusal: worth_exec::Error) {
     let before = snapshot(&wide.graph, &wide.nodes);
+    let spent = work.ledger();
     assert_eq!(wide.graph.settle_eager(work), Err(Error::Work(refusal)));
-    assert_eq!(work.ledger(), WorkLedger::default());
+    assert_eq!(work.ledger(), spent);
     assert!(snapshot(&wide.graph, &wide.nodes) == before);
 }
 
-/// Over 50 commits, an already-cancelled and a zero-budget settlement each
+/// Over 50 commits, an already-cancelled and an exhausted-budget settlement each
 /// leave the graph exactly as committed, and the settlement that follows
 /// matches serial settlement, under every policy.
 #[test]
-fn already_cancelled_and_zero_budget_work_settle_nothing_for_50_commits_under_every_policy() {
+fn already_cancelled_and_exhausted_budget_work_settle_nothing_for_50_commits_under_every_policy() {
     let mut runs = Vec::new();
     for policy in policies() {
         let mut wide = wide(0xFACE);
@@ -178,17 +180,16 @@ fn already_cancelled_and_zero_budget_work_settle_nothing_for_50_commits_under_ev
             set_inputs(&mut wide.graph, seq, &writes);
             let source = CancellationSource::new();
             source.cancel();
-            let cancelled = Work::new(policy, ExecutionBudget::UNLIMITED, source.token());
+            let cancelled = issue_root_work(policy, unbounded_budget(), source.token());
             refuses_untouched(&mut wide, &cancelled, worth_exec::Error::Cancelled);
-            let empty = Work::new(
-                policy,
-                ExecutionBudget::new(Some(0), None),
-                CancellationSource::new().token(),
-            );
+            let empty = crate::budgeted(policy, 1);
+            empty
+                .charge(1, ChargedBytes::ZERO)
+                .expect("the whole budget");
             refuses_untouched(
                 &mut wide,
                 &empty,
-                worth_exec::Error::WorkCeilingReached { ceiling: 0 },
+                worth_exec::Error::WorkCeilingReached { ceiling: 1 },
             );
             let full = work(policy);
             let report = wide.graph.settle_eager(&full).expect("settle");
@@ -213,11 +214,7 @@ fn budget_capped_settlement_stops_identically_and_resumes_to_the_full_result() {
         let mut stopped = Vec::new();
         for policy in policies() {
             let (mut wide, _) = pending();
-            let capped = Work::new(
-                policy,
-                ExecutionBudget::new(Some(ceiling), None),
-                CancellationSource::new().token(),
-            );
+            let capped = crate::budgeted(policy, ceiling);
             let refused = wide.graph.settle_eager(&capped);
             assert_eq!(
                 refused,

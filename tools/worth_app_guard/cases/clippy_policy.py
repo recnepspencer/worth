@@ -1,7 +1,10 @@
+import tomllib
+
 from worth_app_guard.cases import Case
 from worth_app_guard.rules.clippy_policy import POLICY
 
 FULL = POLICY.read_text()
+PATHS = len(tomllib.loads(FULL)["disallowed-methods"])  # a shadowing config misses each
 DENY = "\n[lints]\nworkspace = true\n"
 WORKSPACE = """[workspace]
 members = ["crates/app"]
@@ -26,7 +29,7 @@ CASES = [
          errors=2, manifest=ON),
     Case("a nested clippy.toml shadows the workspace policy", tree(
         "deny", APP + DENY, FULL, **{"crates/app/clippy.toml": "too-many-arguments-threshold = 9\n"}),
-        errors=7, manifest=ON),
+        errors=PATHS, manifest=ON),
     Case("the full policy, denied and inherited, composed with app paths", tree(
         "deny", APP + DENY, FULL.replace("disallowed-methods = [",
                                          'disallowed-methods = [\n  "my_app::legacy::open",')),

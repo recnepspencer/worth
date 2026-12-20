@@ -3,9 +3,12 @@
 //! range bounds or raw range cardinalities leave this view.
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::num::NonZeroU64;
 
 use worth_authz::Disclosure;
-use worth_exec::{CancellationToken, ExecutionBudget, ExecutionRequestPolicy, Work};
+use worth_exec::{
+    issue_root_work, unbounded_budget, uncancellable_token, ExecutionBudget, ExecutionRequestPolicy,
+};
 use worth_id::{EntityId, SchemaAspectId, TableId};
 use worth_signal::{CausalBudget, ImpactSeed, NodeId, Reading};
 
@@ -128,10 +131,16 @@ impl ReadView {
             } else {
                 n.checked_mul(3)
             };
-            let work = Work::new(
+            // A walk too large to count is bounded by nothing but itself.
+            let budget = units
+                .and_then(NonZeroU64::new)
+                .map_or(unbounded_budget(), |units| {
+                    ExecutionBudget::bounded(units, NonZeroU64::MAX)
+                });
+            let work = issue_root_work(
                 ExecutionRequestPolicy::Serial,
-                ExecutionBudget::new(units, None),
-                CancellationToken::never(),
+                budget,
+                uncancellable_token(),
             );
             if self.schema.staged_indexes() {
                 while state.graph.has_marked() {
