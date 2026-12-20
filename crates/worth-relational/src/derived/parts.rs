@@ -1,5 +1,5 @@
 //! A head's settled derived parts on pages: a paged tree keyed by target,
-//! each entry the target's settled state or none. A checkpoint writes only
+//! each entry the target's settled state. A checkpoint writes only
 //! the targets whose settled state changed since the tree a head was last
 //! persisted as or hydrated from, so unchanged targets, and forks of one
 //! head, share every cold page.
@@ -11,7 +11,9 @@ use worth_value::{
 };
 
 use super::footprint::Footprint;
-use super::persist::{DerivedParts, Read, Settled, Settlement};
+use super::part::Part;
+use super::persist::{DerivedParts, Settled, Settlement};
+use super::read_wire::{get_read, put_reads};
 use super::state::{DerivedState, Target};
 use super::wave::FootprintIndex;
 use crate::pages::{Incoming, Outgoing, PageCodec, PagedTreeStore, Pages};
@@ -20,8 +22,7 @@ use crate::schema::{Produced, ProducerFailure, Schema, StoredDerivedOutput};
 use crate::Error;
 
 /// Every target of a head with its settled state, on pages.
-pub(crate) type PartsTree =
-    PTree<Target, Option<Settled>, Footprint, PagedTreeStore<Target, Option<Settled>, Footprint>>;
+pub(crate) type PartsTree = PTree<Target, Part, Footprint, PagedTreeStore<Target, Part, Footprint>>;
 
 /// A head's persisted parts: the graph revision they were settled at and
 /// the tree of every target.
@@ -50,12 +51,17 @@ impl ColdParts {
     /// Every entry, in target order, loading each page once.
     pub(super) fn entries(&self) -> Result<Vec<(Target, Option<Settled>)>, Error> {
         let mut entries = Vec::with_capacity(self.tree.len());
-        self.tree.visit(
-            ..,
-            |_| true,
-            |target, settled| entries.push((*target, settled.clone())),
-        )?;
+        self.visit_settled(|target, settled| entries.push((target, Some(settled))))?;
         Ok(entries)
+    }
+
+    pub(super) fn visit_settled(&self, mut each: impl FnMut(Target, Settled)) -> Result<(), Error> {
+        let mut result = Ok(());
+        self.tree.visit_while(.., false, |target, part| {
+            result = part.load().map(|settled| each(*target, settled));
+            result.is_ok()
+        })?;
+        result
     }
 
     /// Carry the scheduling index over one commit's `writes` to `rows`. A
@@ -132,7 +138,7 @@ impl ColdParts {
             .tree
             .edit_batch(changes.iter().map(|(target, (before, after))| {
                 match if forward { after } else { before } {
-                    Some((_, part)) => Edit::Put(*target, Some(part.clone())),
+                    Some((_, part)) => Edit::Put(*target, Part::new(part.clone())),
                     None => Edit::Remove(*target),
                 }
             }))?;
@@ -149,7 +155,7 @@ impl ColdParts {
 
 impl WorthBinaryValue for Settled {
     const FINGERPRINT: TypeFingerprint =
-        TypeFingerprint::__derived_new("worth.relational.derived_settled", 3)
+        TypeFingerprint::__derived_new("worth.relational.derived_settled", 4)
             .__derived_field("changed", Stamp::FINGERPRINT)
             .__derived_field("key", RowKey::FINGERPRINT)
             .__derived_field("value", StoredCell::FINGERPRINT);
@@ -164,14 +170,14 @@ impl WorthBinaryValue for Settled {
     }
 }
 
-impl PageCodec for Option<Settled> {
-    type Wire = Option<Settled>;
+impl PageCodec for Settled {
+    type Wire = Settled;
 
-    fn wire(&self, _: &mut Outgoing<'_>) -> Result<Option<Settled>, Error> {
+    fn wire(&self, _: &mut Outgoing<'_>) -> Result<Settled, Error> {
         Ok(self.clone())
     }
 
-    fn unwire(wire: Option<Settled>, _: &mut Incoming<'_>) -> Result<Self, Error> {
+    fn unwire(wire: Settled, _: &mut Incoming<'_>) -> Result<Self, Error> {
         Ok(wire)
     }
 }
@@ -238,75 +244,6 @@ fn get_produced(input: &mut ColumnReader<'_>) -> Result<Produced, ValueError> {
     })
 }
 
-fn put_read(out: &mut ColumnWriter, read: &Read) -> Result<(), ValueError> {
-    match read {
-        Read::Row { key, seen } => {
-            out.write_tag_u8(0);
-            out.write(key)?;
-            out.write(seen)
-        }
-        Read::Range {
-            low,
-            high,
-            part,
-            count,
-            newest,
-        } => {
-            out.write_tag_u8(1);
-            out.write(low)?;
-            out.write(high)?;
-            out.write(part)?;
-            out.write(&(*count, *newest))
-        }
-        Read::Output {
-            target,
-            row,
-            seen,
-            tolerant,
-        } => {
-            out.write_tag_u8(2);
-            out.write(target)?;
-            out.write(row)?;
-            out.write(&(*seen, *tolerant))
-        }
-    }
-}
-
-fn get_read(input: &mut ColumnReader<'_>, tag: u8) -> Result<Read, ValueError> {
-    Ok(match tag {
-        0 => Read::Row {
-            key: input.read()?,
-            seen: input.read()?,
-        },
-        1 => {
-            let (low, high, part) = (input.read()?, input.read()?, input.read()?);
-            let (count, newest) = input.read()?;
-            Read::Range {
-                low,
-                high,
-                part,
-                count,
-                newest,
-            }
-        }
-        2 => {
-            let (target, row) = (input.read()?, input.read()?);
-            let (seen, tolerant) = input.read()?;
-            Read::Output {
-                target,
-                row,
-                seen,
-                tolerant,
-            }
-        }
-        _ => {
-            return Err(ValueError::OutOfRange {
-                what: "derived read tag",
-            })
-        }
-    })
-}
-
 fn put_settled(out: &mut ColumnWriter, settled: &Settled) -> Result<(), ValueError> {
     put_produced(out, &settled.value)?;
     out.write(&(settled.changed, settled.tolerant))?;
@@ -321,10 +258,7 @@ fn put_settled(out: &mut ColumnWriter, settled: &Settled) -> Result<(), ValueErr
         out.write_tag_u8(3);
         out.write(watch)?;
     }
-    settled
-        .reads
-        .iter()
-        .try_for_each(|read| put_read(out, read))
+    put_reads(out, &settled.reads)
 }
 
 /// `len` as the `u32` count the wire carries; a longer list cannot be written.
@@ -345,9 +279,10 @@ fn get_settled(input: &mut ColumnReader<'_>) -> Result<Settled, ValueError> {
     for _ in 0..count {
         match input.read_tag_u8()? {
             3 if reads.is_empty() => watches.push(input.read()?),
-            tag => reads.push(get_read(input, tag)?),
+            tag => reads.push(get_read(input, tag, &reads)?),
         }
     }
+    reads.shrink_to_fit();
     Ok(Settled(std::sync::Arc::new(Settlement {
         watches,
         value,

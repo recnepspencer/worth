@@ -229,11 +229,7 @@ impl ColdParts {
         let Some(part) = self.tree.get(&t)? else {
             return Ok(None);
         };
-        Ok(Some((
-            output(schema, rows, t)?,
-            part.clone()
-                .ok_or(Error::Corrupt("unsettled derived target"))?,
-        )))
+        Ok(Some((output(schema, rows, t)?, part.load()?)))
     }
 }
 
