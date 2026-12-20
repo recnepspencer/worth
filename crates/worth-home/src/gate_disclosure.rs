@@ -4,11 +4,11 @@
 use crate::{Error, Home, ReleaseFence};
 use std::sync::Arc;
 use worth_authz::Audience;
-use worth_authz::{Disclosure, FieldAccess, RowRef};
+use worth_authz::{Disclosure, RowRef};
 use worth_id::{BranchId, EntityId, SchemaAspectId};
 use worth_relational::{
-    require_gates, BranchPolicyDecl, DbRoot, GateDisclosure, GateLanding, ReadView, RowSpace,
-    Snapshot,
+    require_gates, BranchPolicyDecl, DbRoot, GateDisclosure, GateLanding, Observation, ReadView,
+    RowSpace, Snapshot,
 };
 
 impl Home {
@@ -63,14 +63,7 @@ impl Home {
                 return Ok(true);
             }
             let allows = |access: &Disclosure<'_>, scope| {
-                let row = access.row(RowRef::new(id, scope), &shape)?;
-                Ok(row.is_visible()
-                    && (0..shape.len()).all(|i| {
-                        !matches!(
-                            row.field_access(i),
-                            FieldAccess::Withheld | FieldAccess::Sealed
-                        )
-                    }))
+                Observation::allows_field(access, RowRef::new(id, scope), &shape)
             };
             for side in std::iter::once(&target).chain(&from) {
                 if let Some(at) = root.head(side.branch())?.snapshot.rows.placement(id)?

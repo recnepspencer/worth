@@ -27,9 +27,9 @@ pub struct RelationDecl {
     pub(crate) min_in: Option<u64>,
     /// An identified relation's endpoints aspect: each edge follows the
     /// row holding it.
+    pub(crate) identified: Option<SchemaAspectId>,
     /// Source aspect storing the sole target and whether it may be empty.
     linked: Option<(SchemaAspectId, bool)>,
-    pub(crate) identified: Option<SchemaAspectId>,
     /// The ability relating to or from a target needs on the target in
     /// place of write; `None` needs write on both ends.
     pub(crate) target_ability: Option<Ability>,

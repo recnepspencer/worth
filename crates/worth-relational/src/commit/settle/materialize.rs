@@ -4,6 +4,9 @@ use crate::derived::{signal, DerivedState};
 use crate::rows::{aspect_key, locate, Scope};
 use crate::schema::ProducerFailure;
 use crate::Error;
+use std::cell::RefCell;
+use worth_authz::{Audience, Authorizer, Disclosure, RowRef};
+use worth_id::{EntityId, SchemaAspectId};
 use worth_signal::NodeId;
 
 /// Writes each settled output that differs from its row, or removes the
@@ -34,19 +37,27 @@ pub(super) fn materialize(
                 later.push(*node);
                 continue;
             }
-            let produced = state
-                .graph
-                .peek(*node)
-                .map_err(signal)?
-                .ok_or_else(|| Error::Producer("a settled output is missing".into()))?;
+            let produced = state.graph.peek(*node).map_err(signal)?;
+            let failed = produced.as_ref().is_none_or(|result| result.is_err());
             let declared = schema.numbered(decl)?;
             let aspect = declared.output;
-            if (declared.keyed() || produced.is_err())
+            if (declared.keyed() || failed)
                 && let Some(observes) = &tx.previewer
                 && !observes(entity, Observation::Field(aspect, Some(&tx.rows)))?
             {
                 continue;
             }
+            // A commit must still refuse. Decide what its writer can learn
+            // before inspecting the failure variant or copying a reason.
+            if failed
+                && tx.previewer.is_none()
+                && let Some(actor) = tx.authority.account_principal()
+                && !observes_output(tx, actor, entity, aspect).unwrap_or(false)
+            {
+                return Err(crate::constraints::unreadable(tx.branch()));
+            }
+            let produced =
+                produced.ok_or_else(|| Error::Producer("a settled output is missing".into()))?;
             let (output, emitted) = produced.as_ref().map_err(|error| match error {
                 ProducerFailure::Undisclosed => Error::ReleaseUnavailable,
                 ProducerFailure::Store(fault) => Error::Store((**fault).clone()),
@@ -99,4 +110,44 @@ pub(super) fn materialize(
         }
     }
     Ok(())
+}
+
+/// The edit cannot grant itself sight of the output, or carry a diagnostic
+/// out of a scope it just left. Check the head and the proposed placement.
+fn observes_output(
+    tx: &mut Tx,
+    actor: Audience,
+    entity: EntityId,
+    aspect: SchemaAspectId,
+) -> Result<bool, Error> {
+    let old = tx.committed_placement(entity)?;
+    let Some(at) = locate(&mut tx.rows, entity)? else {
+        return Ok(false);
+    };
+    let shape = tx.schema.aspect(aspect)?.shape();
+    let policy = tx.schema.policy().clone();
+    let rows = RefCell::new(tx.rows.fork());
+    let result = tx.with_auth_facts(|facts| {
+        let allows = |reader: &Disclosure<'_>, scope| {
+            Observation::allows_field(reader, RowRef::new(entity, scope), &shape)
+        };
+        let opening = Disclosure::at_head(Authorizer::new(facts, &policy).access(actor)?);
+        if let Some(old) = old
+            && old.scope != at.scope
+            && !allows(&opening, old.scope)?
+        {
+            return Ok(false);
+        }
+        if !allows(&opening, at.scope)? {
+            return Ok(false);
+        }
+        let landed = facts.with_branch(&rows);
+        let decision = (|| {
+            let reader = Disclosure::at_head(Authorizer::new(&landed, &policy).access(actor)?);
+            allows(&reader, at.scope)
+        })();
+        landed.settle().and(decision)
+    });
+    tx.rows.adopt(rows.into_inner().into_reads());
+    result?
 }

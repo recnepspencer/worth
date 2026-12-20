@@ -1128,7 +1128,10 @@ proofs are either inline or checked by executable vectors and traces.
   only from what that reader observes (S8): a key collision or producer
   refusal it reports needs the reader to see the key on the claiming row
   and on any row holding it (a hidden holder never hides a seen one), or
-  the output's row, and otherwise the merge alone refuses. A row restored
+  the output aspect, and otherwise the merge alone refuses. A commit
+  always stops on a required producer failure. Its writer receives the
+  original diagnostic only when the same field observation check discloses
+  the output row and every field of that aspect. A row restored
   by resolving a modify/delete conflict restores its fields, never its
   outputs, which the merge settles with every other key it moves. Its name,
   its references to home records and its edges to rows the merge keeps come
@@ -1215,7 +1218,13 @@ that reader observes. This covers row values, row counts, ordering, page
 cursors, folds, diffs, merge previews and conflict reports, live frames and
 wakes. `worth-authz` computes a per-field influence bit. Disclosure happens
 before filtering, ordering and aggregation. A merge refuses, closed, whenever
-an undisclosed row conflicts. The property is tested three ways: twin-world
+an undisclosed row conflicts. The same closed refusal principle applies
+when a catalog edit settles a required producer on a hidden design row.
+The commit preserves the producer invariant and reports one generic read
+denial, regardless of the producer name, reason or failure variant. The
+writer must be able to observe the output at its original and proposed
+placements to receive details. Permission to edit the linked input alone
+does not suffice. The property is tested three ways: twin-world
 suites in `worth-authz` and `worth-query-host` (`disclosure_twins`), the Lean
 proof `FieldDisclosureNonInterference`, and `certify` in the DST court.
 

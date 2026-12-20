@@ -182,7 +182,7 @@ impl WorthBinaryValue for Timestamp {
 }
 
 impl WorthBinaryValue for EntityId {
-    const REFERENCES: crate::References = crate::References::None;
+    const REFERENCES: crate::References = crate::References::Present;
     const FINGERPRINT: TypeFingerprint = TypeFingerprint::__derived_new("worth.entity", 1);
     const MIN_WIRE_BYTES: usize = EntityId::WIRE_BYTES;
 

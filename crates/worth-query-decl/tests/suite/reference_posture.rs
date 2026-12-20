@@ -2,7 +2,7 @@
 use super::relation_rules::{BlockedBy, Milestone, PartOf, Task};
 use std::collections::{BTreeMap, BTreeSet};
 use worth_query_decl::{
-    Direction, EntityRef, FieldDecl, ProgramDecl, ProgramParts, References, Watch,
+    Direction, EntityId, EntityRef, FieldDecl, ProgramDecl, ProgramParts, References, Watch,
     WorthBinaryValue, WorthEntity, WorthRelation, WorthSchema,
 };
 
@@ -70,6 +70,12 @@ pub enum Selection {
 }
 
 #[derive(WorthBinaryValue)]
+#[worth(namespace = "plan.archive")]
+pub struct Archive {
+    pub raw: Option<EntityId>,
+}
+
+#[derive(WorthBinaryValue)]
 #[worth(namespace = "plan.snapshot")]
 pub struct Snapshot {
     pub selected: Option<[Selection; 2]>,
@@ -99,6 +105,7 @@ fn unclassified_references_survive_nested_codecs_and_an_unrelated_class_owner() 
     let err = ProgramDecl::assemble("plan", 1, &parts).unwrap_err();
     assert!(err.to_string().contains("secondary"));
     const NESTED: FieldDecl = FieldDecl::of::<Option<Snapshot>>("history");
+    const ARCHIVE: FieldDecl = FieldDecl::of::<Archive>("archive");
     const RAW: FieldDecl = FieldDecl::of::<Import>("original");
     const INVALID: FieldDecl = NESTED.no_refs();
     const BLANK: FieldDecl = NESTED.weak_ref("  ");
@@ -108,6 +115,8 @@ fn unclassified_references_survive_nested_codecs_and_an_unrelated_class_owner() 
     assert!(admit(const { &[Task::ENTITY.fields(&[NESTED])] }).is_err());
     assert!(admit(const { &[Task::ENTITY.fields(&[INVALID])] }).is_err());
     assert!(admit(const { &[Task::ENTITY.fields(&[BLANK])] }).is_err());
+    assert_eq!(Archive::REFERENCES, References::Present);
+    assert!(admit(const { &[Task::ENTITY.fields(&[ARCHIVE])] }).is_err());
     assert!(admit(const { &[Task::ENTITY.fields(&[RAW])] }).is_err());
     admit(const { &[Task::ENTITY.fields(&[HISTORY, BYTES])] }).unwrap();
 }

@@ -9,7 +9,8 @@ use worth_query_decl::{
 };
 use worth_query_host::{
     Ability, Acted, CursorKey, Draft, Error, Grant, GrantTarget, Home, HomeConfig, HomeId,
-    ManualClock, RamDisk, RamMedia, Rights, Run, ScopeKey, Session, Side, Timestamp, MAIN,
+    ManualClock, RamDisk, RamMedia, Rights, Run, ScopeKey, Session, Side, Timestamp, Unproduced,
+    MAIN,
 };
 use worth_workshop::{line_ref, order_ref, DraftOrder, LineOf, PoLine, PurchaseOrder, Workshop};
 
@@ -57,6 +58,7 @@ fn purchase_lines_cannot_move_one_side_of_the_link() -> Test {
 #[worth(entity = "parts.definition")]
 pub struct Definition {
     pub slug: u64,
+    #[worth(sensitive)]
     pub private: bool,
 }
 
@@ -115,7 +117,8 @@ fn open(disk: &RamDisk) -> Result<Home<Parts>, Error> {
     );
     Ok(Home::<Parts>::builder(RamMedia::new(disk), config)
         .produce::<Geometry, Definition>(|reads, id| {
-            if reads.field(id, Definition::SLUG)? == 2 {
+            let slug = reads.field(id, Definition::SLUG)?;
+            if slug == 2 {
                 return Ok(reads
                     .linked_field::<Plugin, _, _>(id, Bundle::REVISION)?
                     .unwrap_or_default());
@@ -127,9 +130,20 @@ fn open(disk: &RamDisk) -> Result<Home<Parts>, Error> {
                     .unwrap_or(Some(99))
                     .unwrap_or_default());
             }
-            Ok(reads
-                .linked_field::<Plugin, _, _>(id, Bundle::MANIFEST)?
-                .unwrap_or_default())
+            let manifest = reads.linked_field::<Plugin, _, _>(id, Bundle::MANIFEST)?;
+            if manifest == Some(0) {
+                match slug {
+                    3 => return Err(Unproduced::refused("secret-reason-A")),
+                    4 => return Err(Unproduced::refused("secret-reason-B")),
+                    5 => {
+                        return Ok(reads
+                            .linked_field::<Plugin, _, _>(id, Bundle::INTERNAL)?
+                            .unwrap_or_default())
+                    }
+                    _ => {}
+                }
+            }
+            Ok(manifest.unwrap_or_default())
         })
         .open()?
         .0)
@@ -142,7 +156,7 @@ fn member(home: &Home<Parts>, writer: bool) -> Result<Session<Parts>, Error> {
     let rights = if writer {
         Rights::of(&Ability::ALL)
     } else {
-        Rights::of(&[Ability::Enter, Ability::Read])
+        Rights::of(&[Ability::Enter, Ability::Read, Ability::ReadSensitive])
     };
     for target in [
         GrantTarget::Branch(MAIN),
@@ -213,6 +227,88 @@ fn an_unreleased_target_has_one_refusal_even_when_absent_or_readable_by_the_inst
         assert_eq!(s.pin()?.commit(), before);
         assert_eq!(reader.pin()?.produced::<Geometry, _>(id)?, Some(0));
     }
+    Ok(())
+}
+
+#[test]
+fn catalog_writers_cannot_distinguish_hidden_design_failures() -> Test {
+    let mut answers = Vec::new();
+    for (slug, expected) in [
+        (3, Some("secret-reason-A")),
+        (4, Some("secret-reason-B")),
+        (5, None),
+    ] {
+        let home = open(&RamDisk::new())?;
+        let s = member(&home, true)?;
+        let g = home.governance();
+        let who = g.register_principal(b"catalog-editor")?;
+        for target in [GrantTarget::Branch(MAIN), GrantTarget::Scope(catalog())] {
+            let key = g.grant_id(format!("catalog-editor-{target:?}").as_bytes());
+            g.grant(&Grant::allow(
+                key,
+                who,
+                Rights::of(&[
+                    Ability::Enter,
+                    Ability::Read,
+                    Ability::Write,
+                    Ability::Commit,
+                ]),
+                target,
+            ))?;
+        }
+        let writer = home.session(who)?;
+        let (id, bundle) = edit(&s, |d| {
+            let id = d.insert(Definition {
+                slug,
+                private: false,
+            })?;
+            let bundle = d.in_scope(catalog()).insert(Bundle {
+                manifest: 1,
+                internal: 9,
+                revision: 1,
+            })?;
+            d.relate::<Plugin>(id, bundle)?;
+            Ok((id, bundle))
+        })?;
+        assert!(matches!(writer.pin()?.view(id), Err(Error::NotFound(_))));
+        let change =
+            |actor: &Session<Parts>, value| edit(actor, |d| d.set(bundle, Bundle::MANIFEST, value));
+        change(&writer, 2)?;
+        assert_eq!(s.pin()?.produced::<Geometry, _>(id)?, Some(2));
+        let before = s.pin()?.commit();
+        let refusal =
+            |actor: &Session<Parts>| change(actor, 0).err().ok_or("failed producer committed");
+        let hidden = refusal(&writer)?;
+        assert!(matches!(hidden, Error::Authz(_)), "{hidden:?}");
+        let answer = format!("{hidden:?} {hidden}");
+        assert!(!answer.contains("secret-reason") && !answer.contains("parts.geometry"));
+        // Row visibility alone does not disclose the sensitive output.
+        g.grant(&Grant::allow(
+            g.grant_id(b"design-read"),
+            who,
+            Rights::of(&[Ability::Read]),
+            GrantTarget::Scope(design()),
+        ))?;
+        writer.pin()?.view(id)?;
+        assert!(matches!(
+            writer.pin()?.produced::<Geometry, _>(id),
+            Err(Error::Withheld { .. })
+        ));
+        let withheld = refusal(&writer)?;
+        assert_eq!(format!("{withheld:?} {withheld}"), answer);
+        answers.push(answer);
+        let visible = refusal(&s)?;
+        match expected {
+            Some(text) => assert!(
+                matches!(&visible, Error::ProducerRefused { reason } if reason.as_ref() == text),
+                "{visible:?}"
+            ),
+            None => assert!(matches!(visible, Error::ReleaseUnavailable), "{visible:?}"),
+        }
+        assert_eq!(s.pin()?.commit(), before);
+        assert_eq!(writer.pin()?.row(bundle)?.manifest, 2);
+    }
+    assert!(answers.windows(2).all(|pair| pair.first() == pair.last()));
     Ok(())
 }
 

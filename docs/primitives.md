@@ -10,7 +10,7 @@ In the 20-package core, `worth-schema` owns declarations and their laws
 reads, extractors and commit checks (56,000 lines maximum). The two
 application facades remain `worth-query-decl` and `worth-query-host`.
 The reference metadata, coverage and linked-input declarations bring
-`worth-query-decl` to 10,869 production lines. Its guard ceiling rises
+`worth-query-decl` to 10,832 production lines. Its guard ceiling rises
 from 10,500 to that measured count.
 
 ## 1. Graph traversals and edge scans
@@ -33,7 +33,8 @@ from 10,500 to that measured count.
 `worth-query-decl/src/program/references.rs` checks every stored field at
 assembly. A co-disclosed child's inferred or explicit `via` field already
 has a backing edge. Classify every other pointer, including references
-inside options, collections, structs and enum variants.
+inside options, collections, structs and enum variants. A raw `EntityId`
+inside a derived value also counts as a reference.
 
 - Put `#[worth(link = LineOf)]` on `po: EntityRef<PurchaseOrder>` or its
   optional form. Register the exact directed relation from this row to
