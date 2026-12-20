@@ -101,12 +101,12 @@ impl<'a> Layouts<'a> {
         let namespace = &self.namespace;
         let mut fold =
             quote!(::worth_query_decl::TypeFingerprint::__derived_new(#namespace, #version));
-        let mut framed = false;
+        let mut since = Vec::new();
         for (index, (field, added)) in self.fields.iter().zip(&self.added).enumerate() {
             if added.since > version {
                 continue;
             }
-            framed |= added.since > 1;
+            since.push(added.since);
             let ty = &field.ty;
             let label = field
                 .ident
@@ -114,8 +114,8 @@ impl<'a> Layouts<'a> {
                 .map_or_else(|| index.to_string(), persisted);
             fold.extend(quote!(.__derived_field(#label, <#ty as ::worth_query_decl::WorthBinaryValue>::FINGERPRINT)));
         }
-        if framed {
-            fold.extend(quote!(.__derived_framed()));
+        if since.iter().any(|&since| since > 1) {
+            fold.extend(quote!(.__derived_framed(&[#(#since),*])));
         }
         fold
     }

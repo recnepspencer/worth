@@ -208,45 +208,37 @@ fn check_query(
     for field in query.selected() {
         query_field(query, entity, *field, "a selected field")?;
     }
-    for key in query.order_decls() {
-        let shape = query_field(query, entity, key.field(), "a sort key")?.shape();
-        if shape.policy() == FieldPolicy::Secret {
-            return Err(Error::invalid(
-                query.name(),
-                "a sort key orders by a secret field; secrets never position rows",
-            ));
-        }
-    }
-    for param in query.param_decls() {
-        let what = format!("parameter `{}`", param.name());
-        let field = query_field(query, entity, param.field(), &what)?;
+    // A sort key and a parameter both read the field's stored bytes.
+    let sorts =
+        (query.order_decls().iter()).map(|key| (key.field(), "a sort key".to_owned(), None));
+    let params = (query.param_decls().iter()).map(|param| {
+        (
+            param.field(),
+            format!("parameter `{}`", param.name()),
+            Some(param.op()),
+        )
+    });
+    for (id, what, op) in sorts.chain(params) {
+        let field = query_field(query, entity, id, &what)?;
         let shape = field.shape();
-        if shape.policy() == FieldPolicy::Secret {
-            return Err(Error::invalid(
-                query.name(),
-                format!(
-                    "parameter `{}` compares a secret field; secrets are never selected by value",
-                    param.name()
-                ),
-            ));
-        }
-        let refused = match param.op() {
-            _ if field.identity().evolves() => Some("compares a field holding an evolving type, whose earlier layouts stay stored as written; read the field and compare its values"),
-            CompareOp::Eq | CompareOp::Ne => None,
-            CompareOp::StartsWith if shape.kind() != ValueKind::Text => {
+        let refused = match op {
+            None if shape.policy() == FieldPolicy::Secret => {
+                Some("orders by a secret field; secrets never position rows")
+            }
+            _ if shape.policy() == FieldPolicy::Secret => {
+                Some("compares a secret field; secrets are never selected by value")
+            }
+            _ if field.identity().evolves() => Some("reads the bytes of a field holding an evolving type, whose earlier layouts stay stored as written; read the field and order or compare its values"),
+            None | Some(CompareOp::Eq | CompareOp::Ne) => None,
+            Some(CompareOp::StartsWith) if shape.kind() != ValueKind::Text => {
                 Some("takes a prefix of a field that is not text; compare it with `==` or `!=`")
             }
-            CompareOp::Lt
-            | CompareOp::Le
-            | CompareOp::Gt
-            | CompareOp::Ge
-            | CompareOp::StartsWith => (!shape.is_key()).then_some(
+            Some(_) => (!shape.is_key()).then_some(
                 "orders a field without an ordered encoding; compare it with `==` or `!=`",
             ),
         };
         if let Some(reason) = refused {
-            let message = format!("parameter `{}` {reason}", param.name());
-            return Err(Error::invalid(query.name(), message));
+            return Err(Error::invalid(query.name(), format!("{what} {reason}")));
         }
     }
     if query.requires_index() {

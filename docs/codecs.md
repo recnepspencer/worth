@@ -90,14 +90,19 @@ the upgrade. A top-level column of the type is still admitted. Add the first
 A value written in an earlier layout reads back upgraded but stays stored as
 written, so its bytes differ from those of the value it reads as. A field
 whose type evolves, or holds an evolving type anywhere inside it
-(`TypeFingerprint::evolves`), is therefore never compared by its stored
-bytes:
+(`TypeFingerprint::evolves`), is therefore never compared or ordered by
+its stored bytes:
 
-- a query parameter on it (`==`, `!=`, `IN`) is refused at assembly;
+- a query parameter on it (`==`, `!=`, `IN`) or a sort key (`order_by`) is
+  refused at assembly;
 - filters, derived formulas and manual merge conditions cannot read it;
-- `expect_field` on it does not build; expect the row's stamp instead.
+- `expect_field` on it does not build; expect the row's stamp instead;
+- `Live::group_by` on it does not build: buckets are keyed by bytes.
 
-Read the field and compare the values. A merge or diff sees a value
+Read the field and compare the values. The identity of an evolving type
+(`TypeFingerprint::identity_tag`) folds its evolution schedule, so an
+otherwise identical type that does not evolve is another type and cannot
+name the field. A merge or diff sees a value
 rewritten in the current layout as changed.
 
 ## Opaque payloads
@@ -131,8 +136,11 @@ descriptor records them as the field's `OpaqueLayout`, including through
 field types fold it through `#[doc(hidden)]` `__derived_*` functions, and
 `FieldType` requires the hidden `__DerivedFieldMarker`, which the derive
 emits. Application code should derive both. These hidden items are not a
-compile-time seal: code that names them compiles. Refusing hand-written
-codecs is left to the repository's codec guard.
+compile-time seal: code that names them compiles. The app guard refuses
+them in an app: `macro-private` refuses the hidden names, and
+`manual-codec` refuses hand-written `WorthBinaryValue` and `FieldType`
+impls, fingerprints defined or delegated by hand, and serde byte formats
+beside column bytes (`tools/worth_app_guard/README.md`).
 
 The fingerprints of WORTH's own storage records do not change with these
 rules. Known-answer tests pin `RootDelta`'s wire tag and the checkpoint

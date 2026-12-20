@@ -1,8 +1,8 @@
 use worth_query_decl::{
     decode_admitted, worth_program, BranchAuthorization, DecodeBudget, EntityRef, RebacPolicy,
-    WorthAction, WorthBinaryValue, WorthSchema,
+    WorthAction, WorthBinaryValue, WorthQuery, WorthSchema,
 };
-use worth_query_host::{Draft, Error};
+use worth_query_host::{Draft, Error, GroupBy, Live};
 
 #[derive(Clone, Debug, PartialEq, WorthBinaryValue)]
 #[worth(namespace = "expect.reading", version = 2)]
@@ -18,6 +18,10 @@ pub struct Row {
     pub rank: i64,
     pub reading: Option<Reading>,
 }
+
+#[derive(WorthQuery)]
+#[worth(query = "expect.rows", from = Row, public, order_by(rank))]
+pub struct Rows;
 
 #[derive(WorthAction)]
 #[worth(action = "expect.change", writes(Row::RANK))]
@@ -39,7 +43,13 @@ pub fn guard(draft: &mut Draft<'_, Records, Change>, row: EntityRef<Row>) -> Res
     Ok(())
 }
 
+// A key holding no evolving type groups rows by value.
+pub fn by_rank(live: Live<(), Rows>) -> GroupBy<(), Rows, i64> {
+    live.group_by(Row::RANK)
+}
+
 fn main() {
     let _: fn(&mut Draft<'_, Records, Change>, EntityRef<Row>) -> Result<(), Error> = guard;
+    let _: fn(Live<(), Rows>) -> GroupBy<(), Rows, i64> = by_rank;
     let _ = decode_admitted::<[u8; 1]>(&[], DecodeBudget::STORED);
 }

@@ -119,11 +119,20 @@ impl TypeFingerprint {
     }
 
     /// Marks an evolving type: nested, its values are framed and carry this
-    /// layout's wire tag. The layout's own digest is unchanged, so an
-    /// earlier unframed layout keeps its tag at the top level.
+    /// layout's wire tag. `since` is the version each field was added in,
+    /// in field order. Only the schema digest folds the marker and the
+    /// schedule, so the identity of an evolving type differs from that of
+    /// an otherwise identical type that does not evolve, or evolves on
+    /// another schedule, while the wire tag stays that of the fields alone.
     #[doc(hidden)]
-    pub const fn __derived_framed(self) -> Self {
+    pub const fn __derived_framed(self, mut since: &[u16]) -> Self {
+        let mut schema_digest = mix_str(self.schema_digest, "worth.framed");
+        while let [version, rest @ ..] = since {
+            schema_digest = mix_u16(schema_digest, *version);
+            since = rest;
+        }
         Self {
+            schema_digest,
             framed: true,
             evolves: true,
             ..self
@@ -180,8 +189,8 @@ impl TypeFingerprint {
     }
 
     /// The 64-bit tag of the complete type: equal to [`Self::wire_tag`]
-    /// unless a framed type is held somewhere inside, and different for
-    /// any two different types even where their wire tags coincide.
+    /// unless the type evolves, and different for any two different types
+    /// even where their wire tags coincide.
     pub const fn identity_tag(self) -> u64 {
         tag(self.namespace, self.version, self.schema_digest)
     }

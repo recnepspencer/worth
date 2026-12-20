@@ -68,6 +68,7 @@ mod suite {
     mod emergency_elevation;
     mod emitted_member_footprints;
     mod error_and_firewall;
+    mod evolving_byte_uses;
     mod field_history;
     mod field_merge;
     mod followed_path_invariants;

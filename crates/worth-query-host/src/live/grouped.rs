@@ -54,11 +54,19 @@ pub struct GroupBy<P, Q: WorthQuery, K> {
 impl<P, Q: WorthQuery> Live<P, Q> {
     /// Groups the rows the query admits by the disclosed value of `key`, a
     /// field of the query's own entity; [`GroupBy::fold`] names what each
-    /// group folds.
+    /// group folds. Buckets are keyed by the key's bytes, so a key holding
+    /// an evolving type, whose earlier layouts stay stored as written, does
+    /// not build: one value would fall in a bucket per layout.
     pub fn group_by<K: FieldType + Ord, const I: u16>(
         self,
         key: FieldRef<Q::From, K, I>,
     ) -> GroupBy<P, Q, K> {
+        const {
+            assert!(
+                !K::IDENTITY.evolves(),
+                "group_by buckets rows by their key's stored bytes, and a key holding an evolving type keeps earlier layouts as written; group by a field that does not evolve"
+            )
+        };
         GroupBy {
             live: self,
             key: key.index(),

@@ -1,13 +1,14 @@
 //! A field holding an evolving type is never compared by its stored bytes.
 //! A value written in an earlier layout reads back upgraded but stays
-//! stored as written, so a byte comparison would miss it. Assembly refuses
-//! every declared byte comparison of such a field: query parameters (`==`,
-//! `!=` and `IN`), filters, derived formulas and manual merge conditions.
+//! stored as written, so a byte comparison would miss it, and a byte order
+//! would put equal values apart. Assembly refuses every declared byte
+//! comparison or order of such a field: query parameters (`==`, `!=` and
+//! `IN`), sort keys, filters, derived formulas and manual merge conditions.
 //! The same declarations over a field holding no evolving type assemble.
 
 use worth_query_decl::{
-    CompareOp, EntityDecl, Error, ParamDecl, ProgramDecl, ProgramParts, QueryDecl,
-    WorthBinaryValue, WorthEntity, WorthSchema,
+    CompareOp, EntityDecl, Error, OrderDecl, ParamDecl, ProgramDecl, ProgramParts, QueryDecl,
+    SortDirection, WorthBinaryValue, WorthEntity, WorthSchema,
 };
 
 #[derive(Clone, Debug, PartialEq, WorthBinaryValue)]
@@ -65,7 +66,7 @@ fn refused_as(parts: &ProgramParts, item: &str, reason: &str) {
 }
 
 #[test]
-fn query_parameters_never_compare_a_field_holding_an_evolving_type() {
+fn query_parameters_and_sort_keys_never_read_a_field_holding_an_evolving_type() {
     const EQ: QueryDecl = QueryDecl::new("acme.by_reading", "acme.sensor")
         .public()
         .params(&[ParamDecl::new("reading", Sensor::READING, CompareOp::Eq)]);
@@ -76,6 +77,20 @@ fn query_parameters_never_compare_a_field_holding_an_evolving_type() {
     const BY_NE: ProgramParts = ProgramParts::new().entities(SENSORS).queries(&[NE]);
     refused_as(&BY_EQ, "acme.by_reading", "holding an evolving type");
     refused_as(&BY_NE, "acme.off_station", "holding an evolving type");
+    const SORTED: QueryDecl = QueryDecl::new("acme.sorted", "acme.sensor")
+        .public()
+        .order(&[OrderDecl::new(Sensor::READING, SortDirection::Ascending)]);
+    const BY_SORT: ProgramParts = ProgramParts::new().entities(SENSORS).queries(&[SORTED]);
+    refused_as(
+        &BY_SORT,
+        "acme.sorted",
+        "a sort key reads the bytes of a field holding an evolving type",
+    );
+    const RANKED: QueryDecl = QueryDecl::new("acme.ranked", "acme.sensor")
+        .public()
+        .order(&[OrderDecl::new(Sensor::RANK, SortDirection::Ascending)]);
+    const BY_RANKED: ProgramParts = ProgramParts::new().entities(SENSORS).queries(&[RANKED]);
+    assert!(ProgramDecl::assemble("acme.program", 1, &BY_RANKED).is_ok());
     const RANK: QueryDecl = QueryDecl::new("acme.by_rank", "acme.sensor")
         .public()
         .params(&[ParamDecl::new("rank", Sensor::RANK, CompareOp::Eq)]);

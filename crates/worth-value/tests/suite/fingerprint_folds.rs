@@ -23,7 +23,7 @@ fn a_framed_field_folds_its_lineage_and_keeps_its_own_wire_tag() {
     let fields = TypeFingerprint::__derived_new("acme.reading", 2)
         .__derived_field("celsius", i32::FINGERPRINT)
         .__derived_field("humidity", u8::FINGERPRINT);
-    let framed = fields.__derived_framed();
+    let framed = fields.__derived_framed(&[1, 2]);
     assert!(framed.is_framed() && !fields.is_framed());
     assert_eq!(framed.wire_tag(), fields.wire_tag());
     assert_eq!(framed.wire_tag(), 0x9974_9862_ef08_8a0e);
@@ -36,20 +36,29 @@ fn a_framed_field_folds_its_lineage_and_keeps_its_own_wire_tag() {
     let later = framed.__derived_field("sensor", u16::FINGERPRINT);
     assert_eq!(holder(later).wire_tag(), holder(framed).wire_tag());
     assert_ne!(holder(fields).wire_tag(), holder(framed).wire_tag());
-    // Identity folds every field's complete type, framed or not: the
-    // holder's identity is the wire tag it would have over the unframed
-    // layout, and a later layout is another type.
-    assert_eq!(holder(framed).identity_tag(), holder(fields).wire_tag());
+    // Identity folds every field's complete type and the framing with its
+    // schedule: an evolving type is neither its unframed twin nor one
+    // evolving on another schedule, alone or held, and a later layout is
+    // another type. A type that does not evolve keeps one tag.
+    let rescheduled = fields.__derived_framed(&[2, 2]);
+    assert_eq!(rescheduled.wire_tag(), framed.wire_tag());
+    assert_eq!(fields.identity_tag(), fields.wire_tag());
+    assert_ne!(framed.identity_tag(), fields.identity_tag());
+    assert_ne!(rescheduled.identity_tag(), framed.identity_tag());
+    assert_ne!(holder(framed).identity_tag(), holder(fields).identity_tag());
+    assert_ne!(
+        holder(framed).identity_tag(),
+        holder(rescheduled).identity_tag()
+    );
     assert_ne!(holder(later).identity_tag(), holder(framed).identity_tag());
     assert_ne!(holder(later), holder(framed));
-    assert_eq!(framed.identity_tag(), framed.wire_tag());
 }
 
 #[test]
 fn evolution_propagates_to_every_type_holding_an_evolving_one() {
     let reading = TypeFingerprint::__derived_new("acme.reading", 2)
         .__derived_field("celsius", i32::FINGERPRINT)
-        .__derived_framed();
+        .__derived_framed(&[2]);
     let station =
         TypeFingerprint::__derived_new("acme.station", 1).__derived_field("reading", reading);
     let list = Vec::<u8>::FINGERPRINT;

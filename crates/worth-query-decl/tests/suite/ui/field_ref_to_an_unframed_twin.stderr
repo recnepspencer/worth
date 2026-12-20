@@ -1,0 +1,18 @@
+error[E0080]: evaluation panicked: FieldRef value type differs from the declared field type; use the generated field constant (e.g. `Account::BALANCE`)
+  --> tests/suite/ui/field_ref_to_an_unframed_twin.rs:27:38
+   |
+27 | const TWIN: FieldRef<Sensor, Twin> = FieldRef::new(0);
+   |                                      ^^^^^^^^^^^^^^^^ evaluation of `TWIN` failed inside this call
+   |
+note: inside `FieldRef::<Sensor, Twin, u16::MAX>::new`
+  --> $RUST/core/src/panic.rs
+   |
+   = note: the failure occurred here
+   |
+  ::: src/row/field_ref.rs
+   |
+   | /         assert!(
+   | |             matches!(declared, Some(field) if field.identity().identity_tag() == T::IDENTITY.identity_tag()),
+   | |             "FieldRef value type differs from the declared field type; use the generated field constant (e.g. `Account::BALANCE`)"
+   | |         );
+   | |_________- in this macro invocation

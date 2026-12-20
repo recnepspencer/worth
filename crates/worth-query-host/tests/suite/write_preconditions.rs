@@ -141,14 +141,3 @@ fn unrelating_from_a_hidden_row_refuses_as_from_an_absent_one() {
         );
     }
 }
-
-/// A precondition compares stored bytes, which a field holding an evolving
-/// type does not keep in one layout, so expecting one does not build; nor
-/// does decoding a value that could encode to no bytes.
-#[test]
-fn byte_preconditions_on_evolving_fields_and_zero_width_decodes_do_not_build() {
-    let cases = trybuild::TestCases::new();
-    cases.pass("tests/suite/ui/expect_a_canonical_field.rs");
-    cases.compile_fail("tests/suite/ui/expect_an_evolving_field.rs");
-    cases.compile_fail("tests/suite/ui/decode_a_zero_width_value.rs");
-}
