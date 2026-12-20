@@ -10,7 +10,7 @@ mod classes;
 mod model;
 pub mod slots;
 
-pub use allocations::{allocations_during, Allocated};
+pub use allocations::{allocations_during, byte_balance, Allocated};
 pub use classes::Class;
 pub use model::{
     body, clock, config, face_box, reader, schema, schema_observed, Body, ADJACENT, AREA, BOUNDS,
