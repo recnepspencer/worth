@@ -22,8 +22,7 @@ PATTERNS = {
 }
 
 
-def normalized_source(text):
-    stream = tokens(text)
+def normalized_source(stream):
     normalized, offsets = '', []
     for index, token in enumerate(stream):
         value = token.value
@@ -40,10 +39,9 @@ def normalized_source(text):
     return normalized, offsets
 
 
-def imported_types(definitions):
+def imported_types(stream, definitions):
     result = {'cargo-command': {'Command'}, 'trybuild': {'trybuild::TestCases'},
               'cargo-metadata': {'cargo_metadata::MetadataCommand'}}
-    stream = tokens(definitions)
     for index, token in enumerate(stream[:-1]):
         if token.value != 'use' or stream[index + 1].value == '<':
             continue
@@ -69,10 +67,13 @@ def imported_types(definitions):
 
 
 def scan_text(text, context=''):
-    normalized, offsets = normalized_source(text)
-    definitions = normalized + '\n' + (normalized_source(context)[0] if context else '')
+    # Read imports from the original tokens. Normalizing division followed by
+    # dereference would turn `/ *span` into a block comment on a second lex.
+    source, surrounding = tokens(text), tokens(context)
+    normalized, offsets = normalized_source(source)
+    definitions = normalized + '\n' + (normalized_source(surrounding)[0] if context else '')
     result, recorded = [], set()
-    imported = imported_types(definitions)
+    imported = imported_types(source + surrounding, definitions)
     compiler_sessions = set()
     for constructor in imported['trybuild']:
         compiler_sessions.update(re.findall(r'\blet\s+(?:mut\s+)?(\w+)\s*=' + re.escape(constructor) + r'::new\(', definitions))

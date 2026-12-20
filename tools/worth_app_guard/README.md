@@ -14,6 +14,7 @@ what the other cannot:
 
 ```sh
 python3 tools/worth_app_guard/check.py --root <app> [--manifest <json>] [--diff <ref>] [--strict-advisories]
+python3 -B tools/worth_app_guard/check.py --root packages/worth-review-pkg --manifest packages/worth-review-pkg/worth_app_guard.json
 python3 tools/worth_app_guard/check.py --selftest
 python3 tools/worth_app_guard/clippy_control.py [--target-dir DIR]
 ```

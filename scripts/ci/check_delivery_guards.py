@@ -104,7 +104,10 @@ def scan_placeholder_bans() -> list[Finding]:
         except UnicodeDecodeError:
             continue
         for i, line in enumerate(text.splitlines(), start=1):
-            # Ignore comments in docs/tests? No: placeholders in production comments are often drift markers.
+            # Rustdoc may describe a valid placeholder value. Keep checking
+            # the rest of the line, including any unfinished-work markers.
+            if line.lstrip().startswith(("///", "//!")):
+                line = re.sub(r"\bvalid placeholder\b", "", line)
             for pat in PLACEHOLDER_PATTERNS:
                 if pat.search(line):
                     findings.append(Finding(path, i, f"placeholder pattern banned in production path: `{pat.pattern}`"))

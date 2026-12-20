@@ -19,6 +19,7 @@ import proof_ledger
 import proof_scope
 
 MEMO = "crates/worth-query-host/src/read/memo/mod.rs"
+MEMO_KEYS = "crates/worth-query-host/src/read/memo/keys.rs"
 SYSTEM = "proofs/quint/WholeSystemLifecycle.qnt"
 RUST = """//! Deleted `gone_item` lingers in this comment.
 pub(crate) struct Home { head: u64, rows: Arc<[u64]> }
@@ -93,13 +94,16 @@ def run() -> int:
     proofs, files = proof_scope.proof_texts(), proof_ledger.Tree.read(proof_scope.ROOT).files
     code, said = check(proofs, files)
     expect("PASS", "--check holds on the tree", code == 0, said)
+    # A mod.rs citation covers both the call and the submodule declaration.
+    renamed = files.copy()
+    for path in (MEMO, MEMO_KEYS):
+        renamed[path] = re.sub(r"\bmemo_key\b", "renamed_key", files[path])
     plants = {
         f"--check after deleting `{MEMO}`":
             (proofs, {path: text for path, text in files.items() if path != MEMO},
              [SYSTEM, f"missing Rust file `{MEMO}`"]),
-        f"--check after renaming `memo_key` in `{MEMO}`":
-            (proofs, {**files, MEMO: re.sub(r"\bmemo_key\b", "renamed_key", files[MEMO])},
-             [SYSTEM, "`memo_key`", MEMO]),
+        f"--check after renaming `memo_key` in `{MEMO_KEYS}` and its caller":
+            (proofs, renamed, [SYSTEM, "`memo_key`", MEMO]),
         f"--check after dropping the ledger title of `{SYSTEM}`":
             ({**proofs, SYSTEM: proofs[SYSTEM].replace(proof_ledger.TITLE, "Notes")}, files,
              [f"`{SYSTEM}` has no `{proof_ledger.TITLE}` ledger"]),

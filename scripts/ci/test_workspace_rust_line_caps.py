@@ -12,18 +12,14 @@ CHECKER = ROOT / "scripts/ci/check_workspace_rust_line_caps.sh"
 
 
 class WorkspaceRustLineCapTests(unittest.TestCase):
-    def test_workspace_scope_includes_query_bank_rust(self) -> None:
+    def test_workspace_scope_includes_all_member_roots(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            app = root / "workspaces/worth-query-bank-world/crates/bank-server/src/main.rs"
-            app.parent.mkdir(parents=True)
-            app.write_text(
-                "\n".join("// over cap" for _ in range(401)) + "\n",
-                encoding="utf-8",
-            )
-            allowlist = root / "scripts/ci/workspace_rust_line_cap_allowlist.txt"
-            allowlist.parent.mkdir(parents=True)
-            allowlist.write_text("", encoding="utf-8")
+            paths = [f"{member}/example/src/lib.rs" for member in ("crates", "courts", "packages")]
+            for path in paths:
+                app = root / path
+                app.parent.mkdir(parents=True)
+                app.write_text("// over cap\n" * 401, encoding="utf-8")
             subprocess.run(["git", "init", "--quiet"], cwd=root, check=True)
             subprocess.run(["git", "add", "."], cwd=root, check=True)
             environment = dict(os.environ, WORTH_WORKSPACE_ROOT=str(root))
@@ -37,7 +33,8 @@ class WorkspaceRustLineCapTests(unittest.TestCase):
                 capture_output=True, text=True, check=False,
             )
             self.assertNotEqual(result.returncode, 0)
-            self.assertIn("workspaces/worth-query-bank-world/crates/bank-server/src/main.rs", result.stdout)
+            for path in paths:
+                self.assertIn(f"FAIL: {path} is 401 lines", result.stdout)
 
 
 if __name__ == "__main__":

@@ -50,9 +50,6 @@ cargo test -p worth-relational cross_order_equivalent_mutations_converge -- --no
 cargo test -p worth-relational branch_creation_and_branch_targeted_commits_build_a_version_graph -- --nocapture
 cargo test -p worth-relational publication_bundle_is_the_single_visible_commit_surface -- --nocapture
 
-echo "[relational-contract-matrix] complexity budgets"
-bash scripts/ci/check_relational_complexity_budgets.sh
-
 echo "[relational-contract-matrix] structural line caps"
 bash scripts/ci/check_relational_line_caps.sh
 

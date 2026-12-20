@@ -20,6 +20,10 @@ class SourceCostTests(unittest.TestCase):
                           'trybuild-pass', 'cargo-metadata'})
         self.assertTrue(all(s['function'] == 'boundary' for s in sites))
 
+    def test_division_by_dereferenced_span_preserves_following_imports(self):
+        sites = scan_text('let n = at / *span;\nuse std::process::Command as Cmd;\nCmd::new("cargo");')
+        self.assertEqual([(s['kind'], s['line']) for s in sites], [('cargo-command', 3)])
+
     def test_comments_cannot_create_cost_sites(self):
         self.assertEqual(scan_text('// trybuild::TestCases\n/* thread::sleep( */'), [])
 

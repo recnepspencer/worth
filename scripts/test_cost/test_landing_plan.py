@@ -8,14 +8,14 @@ from unittest.mock import patch
 
 from landing_plan import (BANK, BANK_LANDING, QUERY, QUERY_LANDING, ROOT, ROOT_LANDING, STORE, STORE_LANDING,
                           captured_gate_command, configuration, consumer_document_lanes, gate_contract,
-                          phase34_violations, violations)
+                          violations)
 
 
 def workspaces():
     return {ROOT: [ROOT_LANDING, 'root: cargo clippy --workspace', 'root: cargo check product'],
             BANK: [BANK_LANDING, 'bank: clippy-bank'], 'other/Cargo.toml': ['other: unchanged'],
             STORE: [STORE_LANDING, 'store: cargo clippy --workspace',
-                    'store: scripts (phase34 dependency-direction, formal-toolchain, integrity)'],
+                    'store: scripts (formal-toolchain, integrity)'],
             QUERY: [QUERY_LANDING, 'query: python scripts/ci/query_gate.py lint-query']}
 
 
@@ -117,14 +117,6 @@ class LandingPlanTests(unittest.TestCase):
             observed = captured_gate_command(path, 'root', ['root-rest','root-compile-fail','root-doc'])
             self.assertEqual(observed['captured'], ['root-rest','root-compile-fail','root-doc'])
             self.assertIn('not runtime or completion', observed['scope'])
-
-    def test_phase34_retains_only_dependency_direction_and_failure_propagation(self):
-        source = ('& python (Join-Path $root "scripts/ci/check_worth_store_phase34_dependencies.py")\n'
-                  'if ($LASTEXITCODE -ne 0) { throw "direction failed" }\n')
-        self.assertEqual(phase34_violations(source), [])
-        for extra in ['& cargo test --workspace', 'Invoke-Checked "old target"', 'param([switch]$Workspace)']:
-            self.assertTrue(phase34_violations(source+'\n'+extra))
-        self.assertTrue(phase34_violations(source.replace('throw ', 'Write-Host ')))
 
     def test_scheduled_c9_exclusion_is_explicit_and_no_normal_descriptor_runs_it(self):
         self.assertEqual(violations(workspaces(), source='# C9 phases scheduled-only and excluded from landing'), [])

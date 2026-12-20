@@ -196,9 +196,15 @@ def main():
     parser.add_argument('command', nargs=argparse.REMAINDER)
     args = parser.parse_args()
     repository = repository_root(Path.cwd())
-    manifests = WORKSPACES.items() if args.all else [(args.workspace or next(
-        (name for name, path in WORKSPACES.items() if (repository / path).resolve() == args.manifest.resolve()),
-        args.manifest.resolve().parent.name), args.manifest)]
+    if args.all:
+        # The root is required. Only older checkouts have separate app and Store manifests.
+        manifests = [(name, path) for name, path in WORKSPACES.items()
+                     if name == 'root' or (repository / path).is_file()]
+    else:
+        name = args.workspace or next(
+            (name for name, path in WORKSPACES.items() if (repository / path).resolve() == args.manifest.resolve()),
+            args.manifest.resolve().parent.name)
+        manifests = [(name, args.manifest)]
     if args.all and (args.log or args.inventory or args.selection or args.llvm or args.command):
         parser.error('--all is a source census; supply measured inputs separately per workspace')
     result_code = 0

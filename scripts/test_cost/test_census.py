@@ -117,6 +117,20 @@ class CensusFixtureTests(unittest.TestCase):
             self.assertEqual(result['lanes']['lane']['timing_telemetry']['pass'], 1)
             self.assertIn('unknown', markdown(result))
 
+    def test_single_workspace_census_still_reports_forbidden_sites(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / '.git').mkdir()
+            (root / 'Cargo.toml').write_text('[package]\nname="fixture-court"\nversion="0.1.0"')
+            (root / 'tests').mkdir()
+            (root / 'tests/suite.rs').write_text('fn check() { Command::new("cargo"); }')
+            command = [sys.executable, '-B', str(Path(__file__).with_name('census.py').resolve()),
+                       '--all', '--check-sources']
+            observed = subprocess.run(command, cwd=root, capture_output=True, text=True)
+            self.assertEqual(observed.returncode, 1)
+            self.assertIn('forbidden cargo-command', observed.stdout + observed.stderr)
+            self.assertNotIn('Traceback', observed.stderr)
+
     def test_all_workspaces_keep_separate_reports_under_an_explicit_output_root(self):
         from workspace import WORKSPACES
         with tempfile.TemporaryDirectory() as temporary:

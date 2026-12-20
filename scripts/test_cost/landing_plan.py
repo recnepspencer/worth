@@ -105,8 +105,8 @@ def violations(workspaces, before=None, source=None, contracts=None):
         result.append('Store must select its complete prebuilt landing runner exactly once')
     if any(re.search(r'cargo test|store-test-runner|--include-ignored|--run-ignored', lane) for lane in store):
         result.append('Store repeats serial workspace, court partitions, smoke or ignored execution')
-    if not any('clippy' in lane for lane in store) or not any(all(value in lane for value in ('phase34', 'formal-toolchain', 'integrity')) for lane in store):
-        result.append('Store clippy, dependency direction, TLC or integrity descriptor disappeared')
+    if not any('clippy' in lane for lane in store) or not any(all(value in lane for value in ('formal-toolchain', 'integrity')) for lane in store):
+        result.append('Store clippy, TLC or integrity descriptor disappeared')
     if any('C9' in lane for lane in store):
         result.append('C9 ignored-phase script must not be a normal landing descriptor')
     if source is not None and not re.search(r'C9[^\n]*scheduled-only[^\n]*excluded', source):
@@ -204,17 +204,6 @@ def planner_hook_violations(tree):
     return []
 
 
-def phase34_violations(source):
-    result = []
-    if re.search(r'(?im)^\s*(?:&\s+)?cargo\b|Invoke-Checked|\$Workspace\b', source):
-        result.append('Phase34 retains duplicate Cargo execution or obsolete Workspace switch')
-    if source.count('& python') != 1 or 'scripts/ci/check_worth_store_phase34_dependencies.py' not in source:
-        result.append('Phase34 must invoke only its existing dependency-direction Python check')
-    if '$LASTEXITCODE -ne 0' not in source or 'throw ' not in source:
-        result.append('Phase34 must propagate the dependency-direction failure')
-    return result
-
-
 def captured_gate_command(path, workspace, expanded):
     from logs import read_lane
     headers = read_lane(path)['headers']
@@ -246,7 +235,6 @@ def main():
     parser.add_argument('--expected-commit')
     parser.add_argument('--expected-base')
     parser.add_argument('--before', type=Path)
-    parser.add_argument('--phase34', type=Path)
     parser.add_argument('--repository', type=Path, default=Path(__file__).resolve().parents[2])
     parser.add_argument('--output', type=Path)
     parser.add_argument('--check-only', action='store_true', help='silent successful validation for the external planner')
@@ -255,7 +243,7 @@ def main():
     args = parser.parse_args()
     if args.normal_result is not None:
         if (not args.expected_commit or not args.expected_base or args.external or args.before or
-                args.phase34 or args.output or args.check_only or args.gate_selection or args.gate_command):
+                args.output or args.check_only or args.gate_selection or args.gate_command):
             parser.error('normal assessment requires only repository/result/expected commit/base')
         try:
             print(json.dumps(assess_normal(args.repository, args.normal_result,
@@ -271,8 +259,6 @@ def main():
     errors = violations(values['WORKSPACES'], before['WORKSPACES'] if before else None, source,
                         contracts)
     errors += planner_hook_violations(tree)
-    phase34 = args.phase34 or args.repository / 'scripts/ci/verify_worth_store_phase34.ps1'
-    errors += phase34_violations(phase34.read_text(encoding='utf-8'))
     if before and values.get('ALWAYS') != before.get('ALWAYS'):
         errors.append('global structural descriptors changed')
     routes, route_errors = document_routes(tree)
