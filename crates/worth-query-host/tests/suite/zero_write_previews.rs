@@ -5,17 +5,16 @@
 /// Everything a pinned snapshot or a preview shows of a sheet: its
 /// fields, its rendering and its drawing's bytes, each as the reader is
 /// allowed to observe them.
-macro_rules! seen {
-    ($snapshot:expr, $sheet:expr) => {{
-        use crate::suite::zero_write_previews::{read_out, Render, Sheet};
-        let (snapshot, sheet) = ($snapshot, $sheet);
-        let view = snapshot.view(sheet).map(|view| (view.kind, view.size));
-        let rendering = snapshot.produced::<Render, _>(sheet);
-        let drawing = snapshot
-            .open_blob(sheet, Sheet::DRAWING)
-            .map(|reader| reader.map(read_out));
-        format!("{view:?} {rendering:?} {drawing:?}")
-    }};
+fn seen(
+    snapshot: &impl worth_query_host::SnapshotRead<Sheets>,
+    sheet: worth_query_decl::EntityRef<Sheet>,
+) -> String {
+    let view = snapshot.view(sheet).map(|view| (view.kind, view.size));
+    let rendering = snapshot.produced::<Render, _>(sheet);
+    let drawing = snapshot
+        .open_blob(sheet, Sheet::DRAWING)
+        .map(|reader| reader.map(read_out));
+    format!("{view:?} {rendering:?} {drawing:?}")
 }
 
 mod authority;

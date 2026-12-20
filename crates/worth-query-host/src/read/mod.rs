@@ -11,6 +11,7 @@ mod group;
 mod history;
 mod memo;
 mod preview;
+mod surface;
 
 use std::marker::PhantomData;
 use std::sync::Arc;
@@ -19,8 +20,9 @@ use worth_id::{BranchId, CommitId, EntityId};
 
 pub use graph::{NeighborBatch, Walk, WalkRelation};
 pub use group::GroupTotal;
-pub use memo::{Confined, MemoWriter, Reading};
+pub use memo::{Confined, MemoWriter, ProduceError, Reading};
 pub use preview::PreviewSnapshot;
+pub use surface::SnapshotRead;
 
 use worth_authz::PurposeId;
 use worth_home::{CommitPreview, ReleaseFence};

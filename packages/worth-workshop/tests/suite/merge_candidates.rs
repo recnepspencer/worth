@@ -5,8 +5,8 @@ use worth_query_decl::{BoundedString, Principal};
 use worth_query_host::{
     Ability, Acted, AuthenticatedEvent, BranchId, CursorKey, Error, FreshAuthIssuer,
     FreshAuthRequest, FreshAuthenticator, Grant, GrantTarget, Home, HomeConfig, HomeId,
-    ManualClock, OpenReport, RamDisk, RamMedia, RefusalKind, Rights, Run, Session, Side, Timestamp,
-    MAIN,
+    ManualClock, OpenReport, RamDisk, RamMedia, RefusalKind, Rights, Run, Session, Side,
+    SnapshotRead, Timestamp, MAIN,
 };
 use worth_workshop::{
     line_key, line_ref, line_scope, order_key, order_ref, order_scope, AcceptPrice, DraftOrder,

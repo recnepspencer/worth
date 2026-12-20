@@ -2,6 +2,7 @@
 //! footprints select candidates. Discovered dependencies travel with the
 //! output through every cache tier, including coalesced computations.
 mod dependencies;
+mod failure;
 mod footprint;
 mod keys;
 mod persisted;
@@ -20,6 +21,7 @@ use worth_query_decl::{
 };
 use worth_relational::ReadView;
 
+pub use failure::Failure as ProduceError;
 pub use footprint::{Confined, Reading};
 pub use persisted::MemoWriter;
 
@@ -46,6 +48,11 @@ fn fresh_producer<W: WorthProducer>() -> Result<ProducerDecl, Error> {
 #[derive(Default)]
 struct Call {
     persist: bool,
+    typed: bool,
+    // A typed ancestor can still refuse. Reuse validated children, but
+    // leave no independent entries behind, including resident promotions.
+    read_only: bool,
+    refusal: RefCell<Option<Error>>,
     stack: Vec<[u8; 32]>,
     evidence: RefCell<Evidence>,
     suspended: std::cell::Cell<bool>,
@@ -125,22 +132,37 @@ impl<P> Confined<'_, P> {
         P: Declares<Producer, Pr>,
         F: FnOnce(&Confined<'_, P>) -> Result<T, Error>,
     {
+        self.call
+            .read(|| self.child::<Pr, _>(reading, self.call.typed, produce))
+    }
+
+    fn child<W: WorthProducer, F: From<Error>>(
+        &self,
+        reading: Reading<'_>,
+        typed: bool,
+        produce: impl FnOnce(&Confined<'_, P>) -> Result<W::Output, F>,
+    ) -> Result<W::Output, F>
+    where
+        P: Declares<Producer, W>,
+    {
         if self.call.suspended.replace(true) {
-            return Err(Error::CyclicProducerDependency);
+            return Err(Error::CyclicProducerDependency.into());
         }
         let mut child = Call {
+            typed,
+            read_only: self.call.typed,
             persist: self.call.persist,
             stack: self.call.stack.clone(),
             ..Call::default()
         };
         // An outer Confined cannot supply untracked inputs to its child.
         // Merge even a refused demand before the parent handles it.
-        let answer = self.root.produce_memo::<Pr>(reading, produce, &mut child);
+        let answer = self.root.produce_memo::<W, _>(reading, produce, &mut child);
         self.call.suspended.set(false);
         self.call
             .evidence
             .borrow_mut()
-            .merge(Pr::PRODUCER, reading, child.evidence.into_inner());
+            .merge(W::PRODUCER, reading, child.evidence.into_inner());
         answer
     }
 
@@ -153,16 +175,18 @@ impl<P> Confined<'_, P> {
     where
         P: Declares<Producer, Pr> + Declares<Entity, E>,
     {
-        self.admit_row(E::ROW_NAME, Some(subject.id()))?;
-        let (table, _) = self.snapshot.pinned().core.lowered.produced(Pr::NAME)?;
-        if table == subject.id().table() {
-            self.call
-                .evidence
-                .borrow_mut()
-                .dependencies
-                .insert(Dependency::Output(Pr::NAME, subject.id()));
-        }
-        self.snapshot.produced::<Pr, E>(subject)
+        self.call.read(|| {
+            self.admit_row(E::ROW_NAME, Some(subject.id()))?;
+            let (table, _) = self.snapshot.pinned().core.lowered.produced(Pr::NAME)?;
+            if table == subject.id().table() {
+                self.call
+                    .evidence
+                    .borrow_mut()
+                    .dependencies
+                    .insert(Dependency::Output(Pr::NAME, subject.id()));
+            }
+            self.snapshot.produced::<Pr, E>(subject)
+        })
     }
 }
 
@@ -178,15 +202,15 @@ impl<P> PinnedSnapshot<P> {
         P: Declares<Producer, W>,
     {
         self.pinned();
-        self.produce_memo::<W>(reading, produce, &mut Call::default())
+        self.produce_memo::<W, _>(reading, produce, &mut Call::default())
     }
 
-    fn produce_memo<W: WorthProducer>(
+    fn produce_memo<W: WorthProducer, F: From<Error>>(
         &self,
         reading: Reading<'_>,
-        produce: impl FnOnce(&Confined<'_, P>) -> Result<W::Output, Error>,
+        produce: impl FnOnce(&Confined<'_, P>) -> Result<W::Output, F>,
         call: &mut Call,
-    ) -> Result<W::Output, Error>
+    ) -> Result<W::Output, F>
     where
         P: Declares<Producer, W>,
     {
@@ -198,7 +222,7 @@ impl<P> PinnedSnapshot<P> {
         if pinned.is_attempt() {
             let disclosure = MemoDisclosure::capture(pinned)?;
             return self
-                .compute::<W>(&disclosure, reading, produce, call)
+                .compute::<W, _>(&disclosure, reading, produce, call)
                 .map(|(_, output)| output);
         }
         let slot = call
@@ -212,7 +236,7 @@ impl<P> PinnedSnapshot<P> {
             if slot.disclosure.current(pinned)? {
                 call.evidence.get_mut().hit(&cached, &slot.disclosure);
                 stats::record(pinned, decl, &slot.disclosure, &reading, Some(cached.from))?;
-                return Ok(answer?);
+                return answer.map_err(Error::from).map_err(F::from);
             }
         }
         let memo = &pinned.core.memo;
@@ -230,21 +254,23 @@ impl<P> PinnedSnapshot<P> {
                     None => break (disclosure, Some((key, None))),
                 };
                 if !dependencies::valid(pinned, &disclosure, &cached, None)? {
-                    memo.lock()?.discard(&key, &cached);
+                    memo.lock().map_err(Error::from)?.discard(&key, &cached);
                     continue;
                 }
                 let answer = decode_atomic(&cached.value);
                 if disclosure.current(pinned)? {
-                    if let (Some(slot), Ok(_)) = (&slot, &answer) {
+                    if !call.read_only
+                        && let (Some(slot), Ok(_)) = (&slot, &answer)
+                    {
                         slot.save(pinned, decl, &reading, &disclosure, &cached)?;
                         if !disclosure.current(pinned)? {
                             continue;
                         }
                     }
                     call.evidence.get_mut().hit(&cached, &disclosure);
-                    memo.lock()?.validated_hit();
+                    memo.lock().map_err(Error::from)?.validated_hit();
                     stats::record(pinned, decl, &disclosure, &reading, Some(cached.from))?;
-                    return Ok(answer?);
+                    return answer.map_err(Error::from).map_err(F::from);
                 }
             }
             if refreshed {
@@ -253,9 +279,10 @@ impl<P> PinnedSnapshot<P> {
             refreshed = true;
         };
         stats::record(pinned, decl, &disclosure, &reading, None)?;
-        let (value, output) = self.compute::<W>(&disclosure, reading, produce, call)?;
+        let (value, output) = self.compute::<W, _>(&disclosure, reading, produce, call)?;
         let evidence = call.evidence.get_mut();
         if let Some((key, leader)) = publication
+            && !call.read_only
             && !evidence.incomplete
         {
             let cached = Arc::new(Cached {
@@ -265,12 +292,15 @@ impl<P> PinnedSnapshot<P> {
             });
             match leader {
                 Some(leader) => leader.publish(cached.clone()),
-                None => memo.lock()?.record(key, cached.clone()),
+                None => memo
+                    .lock()
+                    .map_err(Error::from)?
+                    .record(key, cached.clone()),
             }
             if let Some(slot) = slot {
                 if let Err(error) = slot.save(pinned, decl, &reading, &disclosure, &cached) {
                     evidence.incomplete = true;
-                    return Err(error);
+                    return Err(error.into());
                 }
                 evidence.release(pinned)?;
             }
@@ -278,13 +308,13 @@ impl<P> PinnedSnapshot<P> {
         Ok(output)
     }
 
-    fn compute<W: WorthProducer>(
+    fn compute<W: WorthProducer, F: From<Error>>(
         &self,
         disclosure: &MemoDisclosure,
         reading: Reading<'_>,
-        produce: impl FnOnce(&Confined<'_, P>) -> Result<W::Output, Error>,
+        produce: impl FnOnce(&Confined<'_, P>) -> Result<W::Output, F>,
         call: &mut Call,
-    ) -> Result<(worth_value::Value, W::Output), Error> {
+    ) -> Result<(worth_value::Value, W::Output), F> {
         let decl = W::PRODUCER;
         let pinned = &self.pinned;
         let snapshot = Self {
@@ -304,9 +334,13 @@ impl<P> PinnedSnapshot<P> {
             relation: reading.relation,
             fields: decl.memo_footprint().map(|f| f.fields()),
         })
-        .and_then(|output| Ok((encode_atomic(&output)?, output)));
+        .and_then(|output| Ok((encode_atomic(&output).map_err(Error::from)?, output)));
         #[cfg(debug_assertions)]
         drop(scope);
+        let produced = match call.refusal.take() {
+            Some(error) => Err(error.into()),
+            None => produced,
+        };
         if pinned.is_attempt() {
             // The preview releases the shared observation at callback exit.
             return produced;

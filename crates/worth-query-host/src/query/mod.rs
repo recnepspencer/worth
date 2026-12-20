@@ -117,7 +117,30 @@ impl<'q> QueryCall<'q> {
 pub(crate) fn run<E>(pinned: &Pinned, call: QueryCall<'_>) -> Result<QueryPage<E>, Error> {
     again(|| {
         let matcher = Matcher::new(pinned, call.decl, &call.params)?;
-        pinned.release_after(&matcher.view, || page(pinned, &call, &matcher))
+        pinned.release_after(&matcher.view, || page(pinned, &call, &matcher, call.after))
+    })
+}
+
+/// Consume authenticated continuations under one observation. A failed
+/// release discards the entire drain before retrying under fresh authority.
+pub(crate) fn all<E>(
+    pinned: &Pinned,
+    call: QueryCall<'_>,
+) -> Result<Vec<DisclosedEntity<E>>, Error> {
+    again(|| {
+        let matcher = Matcher::new(pinned, call.decl, &call.params)?;
+        pinned.release_after(&matcher.view, || {
+            let mut rows = Vec::new();
+            let mut after = None;
+            loop {
+                let part = page(pinned, &call, &matcher, after.as_ref())?;
+                rows.extend(part.rows);
+                let Some(next) = part.next else {
+                    return Ok(rows);
+                };
+                after = Some(next);
+            }
+        })
     })
 }
 
@@ -125,10 +148,11 @@ fn page<E>(
     pinned: &Pinned,
     call: &QueryCall<'_>,
     matcher: &Matcher<'_>,
+    after: Option<&Cursor>,
 ) -> Result<QueryPage<E>, Error> {
     let paging = Paging::new(pinned, matcher.decl, &call.params)?;
     let secret = pinned.core.config.cursor_secret();
-    let after = (call.after)
+    let after = after
         .map(|presented| cursor::verify(secret, &paging.binding, &paging.order, presented))
         .transpose()?;
     let (rows, plan) = matcher.candidates(None)?;

@@ -149,7 +149,7 @@ fn memory_only_drag_preserves_the_directory_and_recovers_as_one_undo_step() {
             ),
             (0, 0, 0, 0, 0, 0)
         );
-        gesture.adopt().unwrap();
+        let receipt = gesture.adopt_with_summary("Move bolt").unwrap();
         drop(session);
         home.close().unwrap();
         drop(home);
@@ -157,6 +157,10 @@ fn memory_only_drag_preserves_the_directory_and_recovers_as_one_undo_step() {
         let reopened = open(DirectoryMode::ExistingOnly);
         let session = reopened.session(who).unwrap();
         assert_eq!(session.pin().unwrap().view(bolt).unwrap().x, 9);
+        let log = session.commit_log(None, 1).unwrap();
+        let adopted = log.records().first().unwrap();
+        assert_eq!(Some(adopted.commit()), receipt.commit());
+        assert_eq!(adopted.summary(), "Move bolt");
         session.history().undo().unwrap();
         assert_eq!(session.pin().unwrap().view(bolt).unwrap().x, 0);
     });

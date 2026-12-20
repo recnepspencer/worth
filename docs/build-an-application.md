@@ -22,6 +22,7 @@ worth-query-host = { git = "https://github.com/recnepspencer/worth" }
 macro. `worth-query-host` holds the running home: `Home`, `Session`, reads,
 writes, live views, branches, effects. Both re-export the identity, value and
 authorization types you need, so you never import a core crate directly.
+For application digests, both facades export `Derivation::application(label)`.
 `packages/worth-review-pkg` is a complete feature built under this rule.
 
 An application that meets the outside world adds the public edge facades,
@@ -1948,6 +1949,11 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   An empty membership list matches no rows. The query's `limit` still
   controls page size. An ordered probe can project every matching candidate
   before the query sorts the results and applies that limit.
+- **Shared reads.** Import `worth_query_host::SnapshotRead` for preview
+  methods. A function taking `&impl SnapshotRead<MyProgram>` can read a
+  pin or a settled preview. Use `query_all(query)?` for all disclosed
+  rows in order. It collects every page into a vector under one release
+  check. Keep `query` and `query_after` for bounded lists.
 - **Row order.** Rows tie-break by entity, so a page's order is total. Moving a
   row between scopes its reader sees alike changes no page and no cursor.
   Use the same pin for `query(query)` and `query_after(query, cursor)` to walk
@@ -1963,6 +1969,10 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   Add `.with_queries()` to a row or relation-owner reading for
   `confined.probe::<Areas>(&IndexProbe::overlapping(bounds)?)` and
   `confined.query_after(query, cursor)` after `confined.query(query)`.
+  `confined.query_all(query)?` tracks the same full predicate.
+  Use `try_produce::<W, E>` or `try_produce_persisted::<W, E>` for
+  callbacks returning domain errors. Match `ProduceError::Host` and
+  `ProduceError::Callback` separately.
   Include variable bounds and parameters in the recipe inputs.
   A producer declaring `memo(Account::BALANCE, ..)` reads only those
   authored fields through `confined.field(id, Account::BALANCE)`.
@@ -2560,6 +2570,9 @@ vote returns `Recorded` and each rule assesses it at the current fence.
   how many commits the current branch is `ahead` of `other` and `behind` it.
 - **Gestures.** `session.begin_gesture()?` gives a `WorkspaceGesture`: an
   isolated edit you `adopt()` as one undo step, or `cancel()`.
+  Use `adopt_with_summary("Move bolt")` to label that step in
+  `session.commit_log(None, limit)?`. Every branch reader sees the
+  summary, even when the edited rows are hidden.
   `session.begin_gesture_with(DurabilityPolicy::MemoryOnly)?` selects
   this same policy explicitly. Ticks write no WAL and copy no environment.
   Dropping the gesture discards it. Only adoption can be durable.

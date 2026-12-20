@@ -1,5 +1,6 @@
 //! Two optional relations with the same endpoints cannot stand in for one another.
 use super::*;
+use worth_query_host::SnapshotRead;
 
 #[derive(WorthSchema)]
 #[worth(entity = "parts.selection")]

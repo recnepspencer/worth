@@ -1,7 +1,6 @@
 //! The declared reading and the access checks for its direct footprint.
 //! Nested demands add independent dependencies to the enclosing answer.
 
-use std::collections::BTreeSet;
 use worth_id::EntityId;
 use worth_query_decl::{
     disclosed_slot, AllOpen, Declares, Disclosed, Entity, EntityRef, FieldId, FieldRef, FieldType,
@@ -166,8 +165,10 @@ impl<P> Confined<'_, P> {
     where
         P: Declares<Entity, E>,
     {
-        self.admit(E::ROW_NAME, Some(id.id()))?;
-        self.snapshot.get(id)
+        self.call.read(|| {
+            self.admit(E::ROW_NAME, Some(id.id()))?;
+            self.snapshot.get(id)
+        })
     }
 
     /// Required full row, as in [`PinnedSnapshot::row`].
@@ -175,8 +176,10 @@ impl<P> Confined<'_, P> {
     where
         P: Declares<Entity, E>,
     {
-        self.admit(E::ROW_NAME, Some(id.id()))?;
-        self.snapshot.row(id)
+        self.call.read(|| {
+            self.admit(E::ROW_NAME, Some(id.id()))?;
+            self.snapshot.row(id)
+        })
     }
 
     /// Disclosed view, as in [`PinnedSnapshot::view`].
@@ -184,16 +187,20 @@ impl<P> Confined<'_, P> {
     where
         P: Declares<Entity, E>,
     {
-        self.admit(E::ROW_NAME, Some(id.id()))?;
-        self.snapshot.view(id)
+        self.call.read(|| {
+            self.admit(E::ROW_NAME, Some(id.id()))?;
+            self.snapshot.view(id)
+        })
     }
 
     pub fn exists<E: WorthEntity>(&self, id: EntityRef<E>) -> Result<bool, Error>
     where
         P: Declares<Entity, E>,
     {
-        self.admit(E::ROW_NAME, Some(id.id()))?;
-        self.snapshot.exists(id)
+        self.call.read(|| {
+            self.admit(E::ROW_NAME, Some(id.id()))?;
+            self.snapshot.exists(id)
+        })
     }
 
     /// Project only declared rows. A field-only footprint cannot observe
@@ -205,10 +212,12 @@ impl<P> Confined<'_, P> {
     where
         P: Declares<Entity, M::Of>,
     {
-        for id in refs {
-            self.admit(M::Of::ROW_NAME, Some(id.id()))?;
-        }
-        self.snapshot.project_many::<M>(refs)
+        self.call.read(|| {
+            for id in refs {
+                self.admit(M::Of::ROW_NAME, Some(id.id()))?;
+            }
+            self.snapshot.project_many::<M>(refs)
+        })
     }
 
     /// Adjacency requires the declared relation and both endpoint tables.
@@ -279,15 +288,17 @@ impl<P> Confined<'_, P> {
         direction: WalkDirection,
         rows: usize,
     ) -> Result<Vec<EntityRef<E>>, Error> {
-        self.admit_relation::<R>(std::iter::once(owner), None)?;
-        let pinned = self.snapshot.pinned();
-        let kind = pinned.core.lowered.relation(R::RELATION.name())?;
-        pinned.read(|view| {
-            view.adjacent((kind, direction), owner, rows)?
-                .into_steps()
-                .into_iter()
-                .map(|(_, id)| Ok(EntityRef::new(id)?))
-                .collect()
+        self.call.read(|| {
+            self.admit_relation::<R>(std::iter::once(owner), None)?;
+            let pinned = self.snapshot.pinned();
+            let kind = pinned.core.lowered.relation(R::RELATION.name())?;
+            pinned.read(|view| {
+                view.adjacent((kind, direction), owner, rows)?
+                    .into_steps()
+                    .into_iter()
+                    .map(|(_, id)| Ok(EntityRef::new(id)?))
+                    .collect()
+            })
         })
     }
 
@@ -301,11 +312,13 @@ impl<P> Confined<'_, P> {
         M: WorthProjection<Of = R::To>,
         P: Declares<Relation, R>,
     {
-        self.admit_relation::<R>(
-            sources.iter().map(|id| id.id()),
-            Some((M::Of::ROW_NAME, M::FIELDS)),
-        )?;
-        self.snapshot.neighbors_many::<R, M>(sources, rows)
+        self.call.read(|| {
+            self.admit_relation::<R>(
+                sources.iter().map(|id| id.id()),
+                Some((M::Of::ROW_NAME, M::FIELDS)),
+            )?;
+            self.snapshot.neighbors_many::<R, M>(sources, rows)
+        })
     }
 
     pub fn neighbors_in_many<R, M>(
@@ -318,11 +331,13 @@ impl<P> Confined<'_, P> {
         M: WorthProjection<Of = R::From>,
         P: Declares<Relation, R>,
     {
-        self.admit_relation::<R>(
-            sources.iter().map(|id| id.id()),
-            Some((M::Of::ROW_NAME, M::FIELDS)),
-        )?;
-        self.snapshot.neighbors_in_many::<R, M>(sources, rows)
+        self.call.read(|| {
+            self.admit_relation::<R>(
+                sources.iter().map(|id| id.id()),
+                Some((M::Of::ROW_NAME, M::FIELDS)),
+            )?;
+            self.snapshot.neighbors_in_many::<R, M>(sources, rows)
+        })
     }
 
     /// Field `field` of row `id` as the reader is disclosed it: one field
@@ -337,59 +352,16 @@ impl<P> Confined<'_, P> {
     where
         P: Declares<Entity, E>,
     {
-        self.admit_row(E::ROW_NAME, Some(id.id()))?;
-        if (self.fields).is_some_and(|fields| !fields.contains(&field.id())) {
-            return Err(Error::OutsideFootprint {
-                reading: self.reading,
-                row: E::ROW_NAME,
-            });
-        }
-        let slot = self.snapshot.disclosed_field(id, field.index())?;
-        Ok(disclosed_slot(slot.as_ref(), field.name())?)
-    }
-}
-
-/// A visible neighbor supplies projected fields to the opposite endpoint.
-/// Removed edges already moved both owners in the adjacency diff.
-pub(super) fn projected_changes(
-    view: &worth_relational::ReadView,
-    kind: u32,
-    fields: Option<&worth_relational::WatchFootprint>,
-    changed: &mut BTreeSet<crate::memo::Cell>,
-) -> Result<bool, Error> {
-    use crate::memo::Cell;
-    let rows: BTreeSet<_> = changed
-        .iter()
-        .filter_map(|cell| match cell {
-            Cell::Field(row, aspect) => fields
-                .is_none_or(|set| set.watches(row.table(), *aspect))
-                .then_some(*row),
-            Cell::Adjacency(_) | Cell::Incident(_, _) => None,
-        })
-        .collect();
-    let mut remaining = super::DIFF_LIMIT.saturating_sub(changed.len());
-    let relation = view.schema().relation(kind)?;
-    for (table, direction) in [
-        (relation.from(), WalkDirection::Out),
-        (relation.to(), WalkDirection::In),
-    ] {
-        let sources: Vec<_> = rows
-            .iter()
-            .copied()
-            .filter(|id| id.table() == table)
-            .collect();
-        if !sources.is_empty() {
-            let (pairs, truncated) = view.adjacent_many((kind, direction), &sources, remaining)?;
-            if truncated {
-                return Ok(false);
+        self.call.read(|| {
+            self.admit_row(E::ROW_NAME, Some(id.id()))?;
+            if (self.fields).is_some_and(|fields| !fields.contains(&field.id())) {
+                return Err(Error::OutsideFootprint {
+                    reading: self.reading,
+                    row: E::ROW_NAME,
+                });
             }
-            remaining -= pairs.len();
-            changed.extend(
-                pairs
-                    .into_iter()
-                    .map(|(_, owner)| Cell::Incident(kind, owner)),
-            );
-        }
+            let slot = self.snapshot.disclosed_field(id, field.index())?;
+            Ok(disclosed_slot(slot.as_ref(), field.name())?)
+        })
     }
-    Ok(true)
 }

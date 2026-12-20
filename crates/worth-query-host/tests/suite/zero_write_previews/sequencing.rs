@@ -5,7 +5,7 @@
 use std::sync::Barrier;
 
 use worth_query_decl::EntityRef;
-use worth_query_host::{PreviewSnapshot, Session};
+use worth_query_host::{PreviewSnapshot, Session, SnapshotRead};
 
 use super::super::fixture::{principal, EDITOR};
 use super::{draw, preview, ram, sheet, Render, Sheet, Sheets, ALLOWANCE};

@@ -143,6 +143,15 @@ impl<P> PinnedSnapshot<P> {
         query::run(self.pinned(), call)
     }
 
+    /// Drain every disclosed page in query order under one release fence.
+    pub fn query_all<Q: WorthQuery>(&self, query: Q) -> Result<Vec<DisclosedEntity<Q::From>>, Error>
+    where
+        P: Declares<Query, Q>,
+    {
+        let pinned = self.pinned();
+        query::all(pinned, QueryCall::of(&pinned.core, query, None)?)
+    }
+
     /// The page of `query` after `cursor`, disclosed afresh: a grant
     /// revoked since the previous page already applies.
     pub fn query_after<Q: WorthQuery>(

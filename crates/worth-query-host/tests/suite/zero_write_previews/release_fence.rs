@@ -7,7 +7,9 @@
 //! landing meanwhile withholds nothing it did not take away.
 
 use worth_query_decl::EntityRef;
-use worth_query_host::{Ability, Acted, Error, GrantTarget, Home, Run, Session, MAIN};
+use worth_query_host::{
+    Ability, Acted, Error, GrantTarget, Home, Run, Session, SnapshotRead, MAIN,
+};
 
 use super::super::fixture::{grant, Doc, Drive, DriveEdit, FiledIn, Folder, SCOPE};
 use super::super::posture_isolation::{drive, refile};

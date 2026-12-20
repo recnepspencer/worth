@@ -88,8 +88,8 @@ pub use memo::{MemoBudget, MemoStats, ProducerStats};
 pub use produce::{Emit, Endpoint, NamePlan, ProducerReads, RowSet, Slot};
 pub use query::{Cursor, QueryPage, QueryPlan, Ranked};
 pub use read::{
-    Confined, GroupTotal, MemoWriter, NeighborBatch, PinnedSnapshot, PreviewSnapshot, Reading,
-    Walk, WalkRelation,
+    Confined, GroupTotal, MemoWriter, NeighborBatch, PinnedSnapshot, PreviewSnapshot, ProduceError,
+    Reading, SnapshotRead, Walk, WalkRelation,
 };
 pub use session::{
     reveal_intent, ActionPlan, Approval, ChangeKind, CommitLogPage, CommitRecord,

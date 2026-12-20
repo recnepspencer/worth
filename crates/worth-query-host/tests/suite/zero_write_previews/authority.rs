@@ -4,7 +4,8 @@
 //! single-use step-up it demands stays unspent until a commit spends it.
 
 use worth_query_host::{
-    action_intent, Ability, Acted, BranchProtection, Draft, Error, GrantTarget, Run, Session, MAIN,
+    action_intent, Ability, Acted, BranchProtection, Draft, Error, GrantTarget, Run, Session,
+    SnapshotRead, MAIN,
 };
 
 use super::super::fixture::{
@@ -85,7 +86,7 @@ fn a_preview_hides_and_withholds_exactly_what_the_committed_head_does() {
     };
     let (previewed, unseen) = preview(&clerk, filed, |filed, snapshot| {
         assert!(!snapshot.exists(hidden)?);
-        Ok((seen!(snapshot, filed), seen!(snapshot, hidden)))
+        Ok((super::seen(snapshot, filed), super::seen(snapshot, hidden)))
     })
     .unwrap();
     let missing = Err::<(), _>(Error::NotFound(hidden.id()));
@@ -93,14 +94,14 @@ fn a_preview_hides_and_withholds_exactly_what_the_committed_head_does() {
     assert!(previewed.contains("Withheld"), "{previewed}");
     let (filed, _) = draw(&clerk, filed).unwrap();
     let pin = clerk.pin().unwrap();
-    assert_eq!(previewed, seen!(&pin, filed));
-    assert_eq!(unseen, seen!(&pin, hidden));
+    assert_eq!(previewed, super::seen(&pin, filed));
+    assert_eq!(unseen, super::seen(&pin, hidden));
     let owned = preview(
         &owner,
         |_| Ok(()),
-        |(), snapshot| Ok(seen!(snapshot, hidden)),
+        |(), snapshot| Ok(super::seen(snapshot, hidden)),
     );
-    assert_eq!(owned.unwrap(), seen!(&owner.pin().unwrap(), hidden));
+    assert_eq!(owned.unwrap(), super::seen(&owner.pin().unwrap(), hidden));
 }
 
 #[test]

@@ -7,7 +7,7 @@ use std::path::Path;
 
 use worth_query_decl::EntityRef;
 use worth_query_host::DirectoryMode::{CreateOnly, ExistingOnly};
-use worth_query_host::{Error, Home, Session, StagedBlobId};
+use worth_query_host::{Error, Home, Session, SnapshotRead, StagedBlobId};
 
 use super::super::directory_open::in_directory;
 use super::super::fixture::{principal, EDITOR};
@@ -151,7 +151,7 @@ fn twin(path: &Path, previews: bool) -> (Outcome, [super::Prints; 2]) {
     let home = opened(path, ExistingOnly);
     let (drafter, _) = home.governance().find_principal(b"drafter").unwrap();
     let pin = home.session(drafter).unwrap().pin().unwrap();
-    let reopened = [base, large].map(|sheet| seen!(&pin, sheet)).to_vec();
+    let reopened = [base, large].map(|sheet| super::seen(&pin, sheet)).to_vec();
     drop((pin, home));
     let outcome = Outcome { lsn, reopened };
     (outcome, [closed, fingerprint(path)])

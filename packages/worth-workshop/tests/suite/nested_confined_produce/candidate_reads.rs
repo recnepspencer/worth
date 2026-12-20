@@ -10,7 +10,7 @@ use worth_query_decl::{
 };
 use worth_query_host::{
     Ability, Confined, Error, Grant, GrantTarget, Home, NameSelection, RamDisk, Reading,
-    ResolvedName, Rights, Session, MAIN,
+    ResolvedName, Rights, Session, SnapshotRead, MAIN,
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthNameRole)]

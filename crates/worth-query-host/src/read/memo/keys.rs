@@ -1,5 +1,5 @@
 //! Direct footprint keys and disclosed changes for resident and durable reuse.
-use super::{footprint, MemoDisclosure, Reading, DIFF_LIMIT};
+use super::{MemoDisclosure, Reading, DIFF_LIMIT};
 use crate::disclose::Pinned;
 use crate::home::DisclosureFingerprint;
 use crate::memo::{Cell, Versions};
@@ -7,6 +7,7 @@ use crate::Error;
 use std::collections::BTreeSet;
 use worth_id::{Derivation, Domain, EntityId, SchemaAspectId, TableId};
 use worth_query_decl::{FieldId, ProducerDecl, Reproducibility};
+use worth_relational::WalkDirection;
 
 pub(super) type Projection = Option<(&'static str, Option<&'static [FieldId]>)>;
 
@@ -257,9 +258,53 @@ pub(super) fn changed_since(
         return Ok(None);
     }
     if let Some(kind) = owner
-        && !footprint::projected_changes(&disclosure.view, kind, watch.as_ref(), &mut changed)?
+        && !projected_changes(&disclosure.view, kind, watch.as_ref(), &mut changed)?
     {
         return Ok(None);
     }
     Ok(Some(changed))
+}
+
+/// A visible neighbor supplies projected fields to the opposite endpoint.
+/// Removed edges already moved both owners in the adjacency diff.
+fn projected_changes(
+    view: &worth_relational::ReadView,
+    kind: u32,
+    fields: Option<&worth_relational::WatchFootprint>,
+    changed: &mut BTreeSet<crate::memo::Cell>,
+) -> Result<bool, Error> {
+    let rows: BTreeSet<_> = changed
+        .iter()
+        .filter_map(|cell| match cell {
+            Cell::Field(row, aspect) => fields
+                .is_none_or(|set| set.watches(row.table(), *aspect))
+                .then_some(*row),
+            Cell::Adjacency(_) | Cell::Incident(_, _) => None,
+        })
+        .collect();
+    let mut remaining = super::DIFF_LIMIT.saturating_sub(changed.len());
+    let relation = view.schema().relation(kind)?;
+    for (table, direction) in [
+        (relation.from(), WalkDirection::Out),
+        (relation.to(), WalkDirection::In),
+    ] {
+        let sources: Vec<_> = rows
+            .iter()
+            .copied()
+            .filter(|id| id.table() == table)
+            .collect();
+        if !sources.is_empty() {
+            let (pairs, truncated) = view.adjacent_many((kind, direction), &sources, remaining)?;
+            if truncated {
+                return Ok(false);
+            }
+            remaining -= pairs.len();
+            changed.extend(
+                pairs
+                    .into_iter()
+                    .map(|(_, owner)| Cell::Incident(kind, owner)),
+            );
+        }
+    }
+    Ok(true)
 }

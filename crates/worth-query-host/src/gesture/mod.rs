@@ -105,7 +105,14 @@ impl<P> WorkspaceGesture<P> {
 
     /// Lands every gesture change on the parent as one durable commit,
     /// carrying its account in that same commit.
-    pub fn adopt(mut self) -> Result<Receipt, Error> {
+    pub fn adopt(self) -> Result<Receipt, Error> {
+        self.adopt_with_summary(String::new())
+    }
+
+    /// Adopt with a summary visible to every branch reader, even when
+    /// the changed rows are hidden. Keep private row contents out of it.
+    pub fn adopt_with_summary(mut self, summary: impl Into<String>) -> Result<Receipt, Error> {
+        let mut summary = Some(summary.into());
         may_land(&self.core, self.parent, self.actor)?;
         let actor = (TransactionKind::GestureAdopt, self.actor.principal());
         let core = &self.core;
@@ -117,7 +124,7 @@ impl<P> WorkspaceGesture<P> {
                 ReplayActor::Principal(actor.1),
                 Some(&mut |tx| {
                     tx.set_gate_purpose(self.actor.purpose());
-                    crate::write::settle_movement(core, tx, actor.1, &mut refusal)
+                    crate::write::settle_movement(core, tx, actor.1, summary.take(), &mut refusal)
                 }),
             )
             .map_err(|refused| refusal.take().unwrap_or(refused.into()))?;

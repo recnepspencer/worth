@@ -9,7 +9,7 @@ use std::path::Path;
 
 use worth_query_decl::EntityRef;
 use worth_query_host::DirectoryMode::{CreateOnly, ExistingOnly};
-use worth_query_host::{Error, Home, OpenReport, RamDisk, RamMedia};
+use worth_query_host::{Error, Home, OpenReport, RamDisk, RamMedia, SnapshotRead};
 use worth_store::{FaultEffect, FaultPlan, Media, MediaOp};
 
 use super::super::directory_open::in_directory;
@@ -44,7 +44,7 @@ fn dry_run(home: &Home<Sheets>, [base, large]: [EntityRef<Sheet>; 2]) -> Vec<Str
         .unwrap();
     let session = home.session(drafter).unwrap();
     let pin = session.pin().unwrap();
-    let mut seen = vec![seen!(&pin, base), seen!(&pin, large)];
+    let mut seen = vec![super::seen(&pin, base), super::seen(&pin, large)];
     let previewed = preview(
         &session,
         |w| {
@@ -62,7 +62,7 @@ fn dry_run(home: &Home<Sheets>, [base, large]: [EntityRef<Sheet>; 2]) -> Vec<Str
             );
             let drawing = snapshot.open_blob(large, Sheet::DRAWING)?.map(read_out);
             assert_eq!(drawing, Some(vec![9; 30_000]));
-            Ok(seen!(snapshot, base))
+            Ok(super::seen(snapshot, base))
         },
     );
     seen.push(previewed.unwrap());
