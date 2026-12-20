@@ -31,6 +31,8 @@ CASES = [
     Case("a cfg(test) generic fn or field never leaks its body", {"src/lib.rs": (
         "#[cfg(test)]\nfn helper<A, B>(a: A, b: B) { let _ = ScopeKey::new(4); }\n"
         "enum Mode {\n    #[cfg(test)]\n    Probe { key: [u8; 2], n: u8 },\n    Live,\n}\n")}),
+    Case("a scope renamed through a grouped self", {"src/lib.rs": (
+        "use worth_id::ScopeKey::{self as r#Sk};\nfn f() { let _ = Sk::new(9); }\n")}, errors=1),
     Case("a rename binds only in the module that writes it", {"src/lib.rs": (
         "mod a {\n    use worth_query_host::ScopeKey as Key;\n    fn f() { let _ = Key::new(1); }\n}\n"
         "mod b {\n    struct Key;\n    impl Key { fn new(_: u8) -> Self { Key } }\n"

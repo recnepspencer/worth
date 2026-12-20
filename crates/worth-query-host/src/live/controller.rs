@@ -2,6 +2,7 @@
 //! disclosed change to just the matching query windows before counting lag.
 use super::{Live, LiveCursor, Pace};
 use crate::home::Core;
+use crate::query;
 use crate::session::Watches;
 use crate::{DisclosedEntity, Error, Session};
 use std::sync::{Arc, Mutex, Weak};
@@ -138,6 +139,7 @@ impl<P: 'static> ImmediatePages<P> {
     where
         P: Declares<Query, Q>,
     {
+        query::registered::<Q>(&self.core)?;
         let params = query.into_params()?.into_boxed_slice();
         let pages = self.clone();
         let mut seen = 0;

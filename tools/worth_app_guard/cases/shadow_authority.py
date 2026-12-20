@@ -40,6 +40,9 @@ CASES = [
         "use std::sync::{Arc as Shared, Weak as W};\n"
         "struct Front<P> { home: Shared<Home<P>>, session: Session<P> }\n"
         "struct Back<P> { home: W<Home<P>>, pinned: PinnedSnapshot<P> }\n")}, errors=2),
+    Case("Arc renamed through a grouped self shares the home", {"src/lib.rs": (
+        "use std::sync::Arc::{self as r#Shared};\n"
+        "struct Front<P> { home: Shared<Home<P>>, session: Session<P> }\n")}, errors=1),
     Case("a grouped use inside one module stays in that module", {"src/lib.rs": (
         "mod a { use std::sync::{Arc as Shared}; }\n"
         "mod b { struct Shared<T>(T); struct Front<P> { home: Shared<Home<P>>, session: Session<P> } }\n")}),

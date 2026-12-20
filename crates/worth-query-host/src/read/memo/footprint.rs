@@ -14,7 +14,7 @@ use worth_query_decl::{
     WorthRow,
 };
 
-use crate::query::QueryPage;
+use crate::query::{self, QueryPage};
 use crate::read::{NeighborBatch, PinnedSnapshot};
 use crate::Error;
 
@@ -245,7 +245,8 @@ impl<P> Confined<'_, P> {
     where
         P: Declares<Query, Q>,
     {
-        self.admit(Q::QUERY.from(), None)?;
+        let layout = query::registered::<Q>(&self.snapshot.pinned().core)?;
+        self.admit(layout.name, None)?;
         self.snapshot.query(query)
     }
 

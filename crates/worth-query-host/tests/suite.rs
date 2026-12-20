@@ -31,6 +31,7 @@ mod suite {
     mod bookmark_authority;
     mod bookmark_pins;
     mod bookmark_races;
+    mod borrowed_query_names;
     mod bound_rules;
     mod bounded_jobs;
     mod branch_and_data_rights;

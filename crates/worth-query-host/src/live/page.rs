@@ -99,14 +99,9 @@ impl<P, Q: WorthQuery> Live<P, Q> {
         query: Q,
         pace: Pace,
     ) -> Result<Self, Error> {
-        // The view evaluates the query registered under this name, while
-        // field references of `Q::From` (a grouped key, a fold) reach that
-        // query's entity's stored bytes, so `Q::From` must be that entity.
-        let core = cursor.core();
-        let (_, layout) = core
-            .lowered
-            .registered_query(&core.program, Q::QUERY.name())?;
-        layout.admit_row_type::<Q::From>()?;
+        // Field references of `Q::From` (a grouped key, a fold) reach the
+        // registered query's entity's stored bytes.
+        query::registered::<Q>(cursor.core())?;
         let reader = cursor.reader();
         let params = query.into_params()?;
         let footprint = query::footprint(cursor.core(), &Q::QUERY, &params, Serves::Page(&[]))?;

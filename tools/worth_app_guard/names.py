@@ -8,7 +8,10 @@ a grouped `{..}` import tree): inside the innermost `{}` block holding it, or, a
 file's top level, through that file and through each `use` naming `Y` in
 another file (the block holding that `use`). Bindings are found to a fixed
 point, so renames of aliases of renames resolve. A raw identifier is its
-plain name (`as r#Fp` binds `Fp`, and `r#Fp` and `Fp` both name it).
+plain name (`as r#Fp` binds `Fp`, and `r#Fp` and `Fp` both name it). A
+grouped `self as Y` renames the path segment its group hangs from
+(`use std::sync::Arc::{self as Y}` renames `Arc`). An alias's right side
+may space its path (`:: a :: X`) and wrap it in parentheses (`((X))`).
 """
 from __future__ import annotations
 
@@ -23,7 +26,9 @@ USE = re.compile(r"\buse\b[^;]*;")
 RAW = r"(?:r#)?"  # an identifier's raw prefix, never part of the name
 RENAME = re.compile(rf"\b(\w+)\s+as\s+{RAW}(\w+)")
 TYPE_ALIAS = re.compile(rf"\btype\s+{RAW}(\w+)\b[^=;]*=([^;]*);")
-PLAIN_ALIAS = re.compile(rf"\s*(?:[\w:#]*::)?{RAW}(\w+)\s*(?:<.*>)?\s*", re.S)
+PLAIN_ALIAS = re.compile(rf"\s*(?:\(\s*)*(?:::\s*)?(?:{RAW}\w+\s*::\s*)*{RAW}(?P<name>\w+)"
+                         r"\s*(?:<.*>)?\s*(?:\)\s*)*", re.S)
+GROUP_PREFIX = re.compile(rf"{RAW}(\w+)\s*::\s*\Z")  # the segment a `{..}` group hangs from
 
 
 @dataclass
@@ -77,7 +82,24 @@ Qualifies = Callable[[Names, Source, int, int], bool]
 def plain_alias(names: Names, s: Source, start: int, end: int) -> bool:
     """`type Y = path::X<..>;` with `X` in scope: `Y` is another name for `X`."""
     m = PLAIN_ALIAS.fullmatch(s.code, start, end)
-    return bool(m) and names.visible(s, m.group(1), m.start(1))
+    return bool(m) and names.visible(s, m.group("name"), m.start("name"))
+
+
+def renamed(code: str, statement: int, m: re.Match[str]) -> tuple[str, int] | None:
+    """The name a rename in the `use` at `statement` renames, with its
+    offset: `X` of `X as Y`, or of `X::{self as Y}` (the innermost group)."""
+    if m.group(1) != "self":
+        return m.group(1), m.start(1)
+    depth = 0
+    for k in range(m.start() - 1, statement - 1, -1):
+        if code[k] == "}":
+            depth += 1
+        elif code[k] == "{" and depth:
+            depth -= 1
+        elif code[k] == "{":
+            prefix = GROUP_PREFIX.search(code, statement, k)
+            return (prefix.group(1), prefix.start(1)) if prefix else None
+    return None
 
 
 def resolve(sources: list[Source], roots: frozenset[str], qualifies: Qualifies = plain_alias) -> Names:
@@ -93,7 +115,8 @@ def resolve(sources: list[Source], roots: frozenset[str], qualifies: Qualifies =
     while changed:
         changed = False
         for s, m, statement in renames:  # scoped by the `use`, not by `{..}` inside its tree
-            if m.group(1) in names.exported or names.visible(s, m.group(1), m.start()):
+            source = renamed(s.code, statement, m)
+            if source and (source[0] in names.exported or names.visible(s, *source)):
                 changed |= names.bind(sources, s, m.group(2), statement)
         for s, m in aliases:
             if qualifies(names, s, m.start(2), m.end(2)):

@@ -114,6 +114,7 @@ impl<P, A> Draft<'_, P, A> {
             }
             .into());
         }
+        let call = QueryCall::of(self.core, query, None)?;
         self.tx.read_table(Q::From::ENTITY.table())?;
         let reader = Reader::new(audience.principal()).for_purpose(audience.purpose());
         let fenced = Fenced {
@@ -121,11 +122,6 @@ impl<P, A> Draft<'_, P, A> {
             view: self.view.revision(self.view.commit())?,
         };
         let pinned = Pinned::in_attempt(self.core.clone(), fenced, reader);
-        let call = QueryCall {
-            decl: &Q::QUERY,
-            params: query.into_params()?,
-            after: None,
-        };
         query::run(&pinned, call)
     }
 }

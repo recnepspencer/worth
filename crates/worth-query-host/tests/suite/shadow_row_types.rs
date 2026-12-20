@@ -15,7 +15,7 @@
 use worth_query_decl::{
     worth_program, BranchAuthorization, Declares, DisclosedField, Entity, EntityDecl, EntityRef,
     Error as DeclError, FieldDecl, InlineBytes, Openness, Query, RebacPolicy, WorthAction,
-    WorthBinaryValue, WorthEntity, WorthQuery, WorthRow, WorthSchema,
+    WorthBinaryValue, WorthEntity, WorthProducer, WorthQuery, WorthRow, WorthSchema,
 };
 use worth_query_host::{Acted, Error, Home, Pace, RamDisk, RamMedia, Run, Session};
 
@@ -110,6 +110,11 @@ pub struct Decoyed;
 #[worth(query(name = "shadow.sensors", from = Forged, public))]
 pub struct Forgery;
 
+/// Counts rows of a query over the sensors; it reads no other table.
+#[derive(WorthProducer)]
+#[worth(producer = "shadow.tally", evaluation = fresh, output = u64, reads(Sensor))]
+pub struct Tally;
+
 #[derive(WorthAction)]
 #[worth(action = "shadow.record", writes(Sensor))]
 pub struct Record {}
@@ -120,6 +125,7 @@ worth_program! {
     entities: [Sensor, Decoy],
     queries: [Sensors, Shadows],
     actions: [Record],
+    producers: [Tally],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -129,7 +135,7 @@ impl Declares<Query, Impostor> for Station {}
 impl Declares<Query, Decoyed> for Station {}
 impl Declares<Query, Forgery> for Station {}
 
-fn station() -> (Home<Station>, Session<Station>) {
+pub(super) fn station() -> (Home<Station>, Session<Station>) {
     let home = Home::<Station>::open(RamMedia::new(&RamDisk::new()), config())
         .unwrap()
         .0;

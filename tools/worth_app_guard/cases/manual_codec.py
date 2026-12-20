@@ -73,7 +73,34 @@ CASES = [
             "pub fn commented() -> /* " + "a comment well past two hundred characters " * 6 + "*/\n"
             "    TypeFingerprint { u8::FINGERPRINT }\n"
             "static SPACED: // " + "a line comment well past two hundred characters " * 5 + "\n"
-            "    Fp = u8::FINGERPRINT;\n")}, errors=6),
+            "    Fp = u8::FINGERPRINT;\n"
+            "type r#for = u8;\n"
+            "pub struct W<F>(F);\n"
+            "impl<F: Fn() -> r#for + Default> WorthBinaryValue for W<F> {}\n")}, errors=7),
+    Case("a fn's own return type, tupled, parenthesized or past bracketed parameters", {"src/lib.rs": (
+        "use worth_query_decl::TypeFingerprint as r#Fp;\n"
+        "pub fn pair() -> (Fp, u8) { (u8::FINGERPRINT, 0) }\n"
+        "pub fn twice() -> ((TypeFingerprint)) { u8::FINGERPRINT }\n"
+        "pub fn sized(_: [u8; 4]) -> Fp { u8::FINGERPRINT }\n"
+        "pub fn generic<F: Fn() -> u8>(_: F) -> /* " + "a comment well past two hundred characters " * 5
+        + "*/ Fp { u8::FINGERPRINT }\n"
+        "pub trait Made { fn made() -> Fp; }\n")}, errors=5),
+    Case("aliases spaced, parenthesized, or renamed through a grouped self", {"src/lib.rs": (
+        "type r#Tf = ::worth_query_decl :: r#TypeFingerprint;\n"
+        "static A: Tf = u8::FINGERPRINT;\n"
+        "use worth_value::TypeFingerprint as r#Fp;\n"
+        "type r#Tw = ((r#Fp));\n"
+        "static B: Tw = u8::FINGERPRINT;\n"
+        "use worth_query_decl::{TypeFingerprint::{self as r#Tfp}, FieldType};\n"
+        "static C: Tfp = u8::FINGERPRINT;\n")}, errors=3),
+    Case("callbacks returning a fingerprint, as parameters, bounds and types", {"src/lib.rs": (
+        "use worth_query_decl::TypeFingerprint as r#Fp;\n"
+        "pub fn tag(f: fn() -> (Fp, u8)) -> u64 { f().0.wire_tag() }\n"
+        "pub fn tag2(f: impl Fn() -> (Fp)) -> u64 { f().wire_tag() }\n"
+        "pub fn tag3<F>(f: F) -> u64 where F: Fn() -> Fp { f().wire_tag() }\n"
+        "pub fn tag4<F: Fn() -> Fp>(f: F) -> u64 { f().wire_tag() }\n"
+        "pub type Make = fn() -> Fp;\n"
+        "type Tuple = (Fp, u8);\n")}),
     Case("derived codecs, bounds and reading a derived fingerprint", {"src/lib.rs": (
         DERIVED + "pub fn tag() -> u64 { Reading::FINGERPRINT.wire_tag() }\n"
         "pub fn same<T: WorthBinaryValue>() -> bool { <T as FieldType>::IDENTITY.evolves() }\n"
