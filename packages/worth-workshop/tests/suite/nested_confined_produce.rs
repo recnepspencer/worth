@@ -8,8 +8,11 @@ use worth_query_decl::{
 };
 use worth_query_host::{
     Ability, Acted, CursorKey, Draft, Error, Grant, GrantTarget, Home, HomeConfig, HomeId,
-    ManualClock, RamDisk, RamMedia, Reading, Rights, Run, ScopeKey, Session, Timestamp, MAIN,
+    ManualClock, OpenReport, RamDisk, RamMedia, Reading, Rights, Run, ScopeKey, Session, Timestamp,
+    MAIN,
 };
+
+mod candidate_reads;
 
 #[derive(WorthSchema)]
 #[worth(entity = "assembly.occurrence")]
@@ -53,16 +56,20 @@ worth_program! {
     relations:[Member],
     actions:[Edit],
     producers:[Weight,Placed],
+    naming:[candidate_reads::Names],
     authorization:BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
 fn open(disk: &RamDisk) -> Test<Home<Assembly>> {
+    Ok(open_with_report(disk)?.0)
+}
+
+fn open_with_report(disk: &RamDisk) -> Test<(Home<Assembly>, OpenReport)> {
     let clock = Arc::new(ManualClock::new(Timestamp::from_unix_micros(1)));
     let config = HomeConfig::new(HomeId::from_bytes([3; 16]), clock, CursorKey::new([5; 32]));
     Ok(Home::<Assembly>::builder(RamMedia::new(disk), config)
         .produce::<Placed, Occurrence>(|r, id| Ok(2 * r.field(id, Occurrence::TRANSFORM)?))
-        .open()?
-        .0)
+        .open()?)
 }
 
 fn editor(home: &Home<Assembly>) -> Test<Session<Assembly>> {

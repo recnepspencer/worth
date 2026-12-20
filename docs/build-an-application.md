@@ -2578,6 +2578,11 @@ vote returns `Recorded` and each rule assesses it at the current fence.
   an identified edge. Each takes a conflict from the same review.
   `review.with_candidate(&choices, |p| p.view(account))?` reads the settled
   candidate without publication. Return owned data for the next UI frame.
+  Use `p.name_of(account.id())?`, `lineage_of`, `verify_name`, `resolve_name`
+  and `resolve_side` as on a published pin. Pass the same `Reading` and
+  `Confined` callback you use with `MemoWriter::produce_persisted` to
+  `p.produce::<W>(reading, inspect)`. Nested producers see the same settled
+  rows, edges and required outputs. No reading uses the home's memo caches.
   Hidden disputes keep the target during inspection and may prevent landing.
   Preview the complete choices again, then pass `Some(&choices)` and
   `Some(review.digest())` from that final preview to `merge_branch`.

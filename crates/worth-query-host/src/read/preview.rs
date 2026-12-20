@@ -1,16 +1,18 @@
 //! The settled head of an action or merge, readable only while its
 //! `inspect` runs: [`PreviewSnapshot`].
 
-use worth_id::Stamp;
+use worth_id::{EntityId, Stamp};
 use worth_query_decl::{
-    AllOpen, BlobSlot, Declares, Entity, EntityRef, FieldRef, Index, Producer, Query, Record,
-    Relation, WorthAspect, WorthEntity, WorthIndex, WorthProducer, WorthProjection, WorthQuery,
-    WorthRelation, WorthRow,
+    AllOpen, BlobSlot, Declares, Entity, EntityRef, FieldRef, Index, Naming, Producer, Query,
+    Record, Relation, SplitsWith, WorthAspect, WorthEntity, WorthIndex, WorthNameDiscriminator,
+    WorthProducer, WorthProjection, WorthQuery, WorthRelation, WorthRow,
 };
-use worth_relational::{WalkDirection, WalkLimit};
+use worth_relational::{
+    EntityLineage, EntityName, NameSelection, ResolvedName, WalkDirection, WalkLimit,
+};
 use worth_store::BlobReader;
 
-use super::{PinnedSnapshot, Walk};
+use super::{Confined, PinnedSnapshot, Reading, Walk};
 use crate::disclose::{DisclosedEntity, IndexProbe};
 use crate::query::{Cursor, QueryPage, Ranked};
 use crate::Error;
@@ -19,8 +21,8 @@ use crate::Error;
 /// or [`MergeReview::with_candidate`](crate::MergeReview::with_candidate) for
 /// the call alone. That head was never published: it reads as a
 /// [`PinnedSnapshot`] does, yet it is no snapshot of the home. It cannot be
-/// cloned, kept or returned, has no lease, memo or computed read, and
-/// never reaches [`Home::produce_persisted`](crate::Home::produce_persisted).
+/// cloned, kept or returned. It has no lease and never reaches
+/// [`Home::produce_persisted`](crate::Home::produce_persisted).
 ///
 /// Its reads are those of a pinned snapshot:
 ///
@@ -38,7 +40,7 @@ use crate::Error;
 /// # }
 /// fn code(session: &Session<Tags>, tag: EntityRef<Tag>) -> Result<i64, Error> {
 ///     session.preview_act::<Mark, _, _>(tag.id(), None, |_| Ok(()), |(), seen| {
-///         Ok(seen.row(tag)?.code)
+///         seen.produce::<Count>(Reading::for_rows(b"", &[tag.id()]), |c| Ok(c.row(tag)?.code))
 ///     })
 /// }
 /// fn persisted(home: &Home<Tags>, session: &Session<Tags>) -> Result<i64, Error> {
@@ -53,15 +55,12 @@ use crate::Error;
 ///
 /// ```compile_fail
 /// # use worth_query_decl::*;
-/// # use worth_query_host::{Error, Home, Reading, Session};
+/// # use worth_query_host::Session;
 /// # #[derive(WorthSchema)] #[worth(entity = "tag.tag")] pub struct Tag { pub code: i64 }
-/// # #[derive(WorthProducer)]
-/// # #[worth(producer = "tag.count", evaluation = fresh, output = i64, reads(Tag))]
-/// # pub struct Count;
 /// # #[derive(WorthAction)] #[worth(action = "tag.mark", writes(Tag))] pub struct Mark {}
 /// # worth_program! {
 /// #     pub struct Tags; name: "tag.program", entities: [Tag], actions: [Mark],
-/// #     producers: [Count], authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+/// #     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 /// # }
 /// fn kept(session: &Session<Tags>, tag: EntityRef<Tag>) {
 ///     let _ = session.preview_act::<Mark, _, _>(tag.id(), None, |_| Ok(()), |(), seen| Ok(seen));
@@ -72,15 +71,12 @@ use crate::Error;
 ///
 /// ```compile_fail
 /// # use worth_query_decl::*;
-/// # use worth_query_host::{Error, Home, PreviewSnapshot, Reading, Session};
+/// # use worth_query_host::{PreviewSnapshot, Session};
 /// # #[derive(WorthSchema)] #[worth(entity = "tag.tag")] pub struct Tag { pub code: i64 }
-/// # #[derive(WorthProducer)]
-/// # #[worth(producer = "tag.count", evaluation = fresh, output = i64, reads(Tag))]
-/// # pub struct Count;
 /// # #[derive(WorthAction)] #[worth(action = "tag.mark", writes(Tag))] pub struct Mark {}
 /// # worth_program! {
 /// #     pub struct Tags; name: "tag.program", entities: [Tag], actions: [Mark],
-/// #     producers: [Count], authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+/// #     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 /// # }
 /// fn cloned(session: &Session<Tags>, tag: EntityRef<Tag>) {
 ///     let _ = session.preview_act::<Mark, _, _>(tag.id(), None, |_| Ok(()), |(), seen| {
@@ -114,15 +110,12 @@ use crate::Error;
 ///
 /// ```compile_fail
 /// # use worth_query_decl::*;
-/// # use worth_query_host::{Error, PrincipalId, Session};
+/// # use worth_query_host::{PrincipalId, Session};
 /// # #[derive(WorthSchema)] #[worth(entity = "tag.tag")] pub struct Tag { pub code: i64 }
-/// # #[derive(WorthProducer)]
-/// # #[worth(producer = "tag.count", evaluation = fresh, output = i64, reads(Tag))]
-/// # pub struct Count;
 /// # #[derive(WorthAction)] #[worth(action = "tag.mark", writes(Tag))] pub struct Mark {}
 /// # worth_program! {
 /// #     pub struct Tags; name: "tag.program", entities: [Tag], actions: [Mark],
-/// #     producers: [Count], authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+/// #     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 /// # }
 /// fn leased(session: &Session<Tags>, tag: EntityRef<Tag>, subject: PrincipalId) {
 ///     let _ = session.preview_act::<Mark, _, _>(tag.id(), None, |_| Ok(()), |(), seen| {
@@ -137,6 +130,65 @@ pub struct PreviewSnapshot<'a, P> {
 impl<'a, P> PreviewSnapshot<'a, P> {
     pub(crate) fn lend(settled: &'a PinnedSnapshot<P>) -> Self {
         Self { settled }
+    }
+
+    /// As [`PinnedSnapshot::name_of`].
+    pub fn name_of(&self, entity: EntityId) -> Result<Option<EntityName>, Error> {
+        self.settled.name_of(entity)
+    }
+
+    /// As [`PinnedSnapshot::lineage_of`].
+    pub fn lineage_of<E: WorthEntity>(
+        &self,
+        entity: EntityRef<E>,
+    ) -> Result<Option<EntityLineage<EntityRef<E>>>, Error>
+    where
+        P: Declares<Entity, E>,
+    {
+        self.settled.lineage_of(entity)
+    }
+
+    /// As [`PinnedSnapshot::verify_name`].
+    pub fn verify_name(&self, bytes: [u8; 32]) -> Result<EntityName, Error> {
+        self.settled.verify_name(bytes)
+    }
+
+    /// As [`PinnedSnapshot::resolve_name`].
+    pub fn resolve_name(
+        &self,
+        name: EntityName,
+        selection: NameSelection<'_>,
+    ) -> Result<ResolvedName<EntityId>, Error> {
+        self.settled.resolve_name(name, selection)
+    }
+
+    /// As [`PinnedSnapshot::resolve_side`].
+    pub fn resolve_side<S, D>(
+        &self,
+        name: EntityName,
+        role: S::Role,
+        side: &D,
+    ) -> Result<ResolvedName<EntityId>, Error>
+    where
+        S: SplitsWith<D>,
+        S::Target: WorthEntity,
+        D: WorthNameDiscriminator<Role = S::Role>,
+        P: Declares<Naming, S> + Declares<Entity, S::Target>,
+    {
+        self.settled.resolve_side::<S, D>(name, role, side)
+    }
+
+    /// Run the same [`Confined`] callback as [`PinnedSnapshot::produce`].
+    /// This reading and all nested demands bypass the home's memo stores.
+    pub fn produce<W: WorthProducer>(
+        &self,
+        reading: Reading<'_>,
+        produce: impl FnOnce(&Confined<'_, P>) -> Result<W::Output, Error>,
+    ) -> Result<W::Output, Error>
+    where
+        P: Declares<Producer, W>,
+    {
+        self.settled.produce::<W>(reading, produce)
     }
 
     /// As [`PinnedSnapshot::get`].

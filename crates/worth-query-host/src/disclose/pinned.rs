@@ -107,6 +107,10 @@ impl Pinned {
         }
     }
 
+    pub(crate) fn is_attempt(&self) -> bool {
+        matches!(self.fence, Fence::Attempt)
+    }
+
     pub(crate) fn for_producer(
         self: &Arc<Self>,
         posture: DisclosureFingerprint,
@@ -117,7 +121,13 @@ impl Pinned {
             self.reader,
             Fence::Confined(self.clone()),
             posture,
-            view.for_answer(),
+            // The entire preview is one answer. Keep even handled child
+            // refusals in the view checked by ReleaseFence::Settled.
+            if self.is_attempt() {
+                view.clone()
+            } else {
+                view.for_answer()
+            },
         )
     }
 
@@ -214,11 +224,10 @@ impl Pinned {
         view: &ReadView,
         compute: impl FnOnce() -> Result<T, Error>,
     ) -> Result<T, Error> {
-        match self.fence {
+        match &self.fence {
             Fence::Attempt => compute(),
-            Fence::Head | Fence::Confined(_) => {
-                (self.core).release_after(ReleaseFence::Views(&[view]), None, compute)
-            }
+            Fence::Confined(source) => source.release_after(view, compute),
+            Fence::Head => (self.core).release_after(ReleaseFence::Views(&[view]), None, compute),
         }
     }
 
