@@ -15,6 +15,7 @@ mod suite {
     mod passkey_device;
     mod price_review;
     mod purchase_flow;
+    mod reference_and_keyed_child_seals;
     mod revocation;
     mod scopes_and_gate_subjects;
     mod shipment_webhooks;

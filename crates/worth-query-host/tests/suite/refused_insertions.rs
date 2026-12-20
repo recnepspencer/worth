@@ -12,13 +12,16 @@ use super::fixture::{clock, principal, text, Order, Supplier, EDITOR, HOME};
 #[derive(WorthSchema)]
 #[worth(entity = "orders.buyer", principal)]
 struct Buyer {
+    #[worth(weak_ref = "issuing supplier")]
     supplier: EntityRef<Supplier>,
 }
 
 #[derive(WorthSchema)]
 #[worth(relation = "orders.delivery", from = Buyer, to = Order, identifiable)]
 struct Delivery {
+    #[worth(weak_ref = "original dispatch supplier")]
     source: EntityRef<Supplier>,
+    #[worth(weak_ref = "fallback supplier at dispatch")]
     backup: EntityRef<Supplier>,
 }
 

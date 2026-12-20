@@ -8,7 +8,7 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use worth_authz::{DisclosedOptional, FieldAccess, RowRef, RowShape};
+use worth_authz::{DisclosedOptional, RowRef, RowShape};
 use worth_id::{BranchId, CommitId, EntityId};
 
 use super::merge_inputs::MergeInputs;
@@ -246,14 +246,7 @@ pub(super) fn observing(
         let shape = target.shape(aspect)?;
         for (view, _) in &sides {
             let observed = view.disclose(|disclosure| {
-                let access = disclosure.row(RowRef::new(entity, scope), &shape)?;
-                Ok(access.is_visible()
-                    && (0..shape.len()).all(|i| {
-                        !matches!(
-                            access.field_access(i),
-                            FieldAccess::Withheld | FieldAccess::Sealed
-                        )
-                    }))
+                Observation::allows_field(disclosure, RowRef::new(entity, scope), &shape)
             })?;
             if !observed {
                 return Ok(false);

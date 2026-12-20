@@ -9,12 +9,13 @@ mod governance;
 mod kind;
 mod parts;
 mod policy;
+mod references;
 mod storage;
 mod tables;
 mod uses;
 mod whole_rows;
 
-pub use assembled::ProgramDecl;
+pub use assembled::{Direction, ProgramDecl};
 pub use kind::{
     Action, Effect, Entity, Index, Naming, Observed, Producer, Query, Record, Relation, Rule,
 };

@@ -1,5 +1,4 @@
-//! An entry can carry a balance from an earlier entry. Selecting the prefix
-//! by scanning emitted amounts would first demand the later entry itself.
+//! Each entry can carry a balance from an earlier entry without a prefix scan.
 mod boundaries;
 mod footprint;
 use super::{config, principal, EDITOR, VIEWER};
@@ -23,6 +22,7 @@ pub struct Account {
 pub struct Entry {
     pub account: EntityRef<Account>,
     pub position: u64,
+    #[worth(weak_ref = "prior posting may be absent")]
     pub carry: Option<EntityRef<Entry>>,
     #[worth(sensitive)]
     pub amount: u64,

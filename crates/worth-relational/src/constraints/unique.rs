@@ -51,6 +51,20 @@ pub enum Observation<'a> {
     Retired(worth_value::PersistentNameId),
 }
 
+impl Observation<'_> {
+    /// A field observation requires the row and every cell of the aspect.
+    /// A sealed summary cannot disclose a producer's refusal.
+    pub fn allows_field(
+        disclosure: &worth_authz::Disclosure<'_>,
+        row: worth_authz::RowRef,
+        shape: &worth_authz::RowShape,
+    ) -> Result<bool, Error> {
+        let access = disclosure.row(row, shape)?;
+        Ok(access.is_visible()
+            && (0..shape.len()).all(|i| access.optional(i, || Some(())).influence_bit()))
+    }
+}
+
 pub type Observes = Arc<dyn Fn(EntityId, Observation<'_>) -> Result<bool, Error> + Send + Sync>;
 
 pub fn preview_sees(preview: Option<&Observes>, id: EntityId) -> Result<bool, Error> {

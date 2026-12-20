@@ -123,6 +123,7 @@ fn same_item_cycle_refuses_open_before_evaluation() {
 pub struct Reader {
     pub track: EntityRef<Track>,
     pub position: u64,
+    #[worth(weak_ref = "source booking may have been cancelled")]
     pub source: EntityRef<Booking>,
 }
 #[derive(WorthAction)]

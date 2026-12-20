@@ -142,7 +142,7 @@ fn an_account_opened_on_two_branches_with_unequal_balances_asks_which_balance_st
 }
 
 #[test]
-fn a_keyed_account_meets_its_invariant_and_its_sub_accounts_take_no_key() {
+fn a_keyed_account_meets_its_invariant_and_its_sub_accounts_require_owner_keys() {
     let home = home();
     let teller = member(&home, "teller", TELLER);
     let hub = open_hub(&teller);
@@ -166,17 +166,18 @@ fn a_keyed_account_meets_its_invariant_and_its_sub_accounts_take_no_key() {
     );
     let bea = open(500).unwrap();
     assert_eq!(bea, EntityRef::keyed(NORTH, b"bea"));
-    let keyed_sub = act::<Teller, _>(&teller, |w| {
-        let row = SubAccount {
-            parent: bea,
-            principal: decimal("1"),
-            interest: decimal("0"),
-        };
-        w.insert_keyed(b"sub", row)
-    });
+    let sub = || SubAccount {
+        parent: bea,
+        principal: decimal("1"),
+        interest: decimal("0"),
+    };
+    let keyed_sub = act::<Teller, _>(&teller, |w| w.insert_keyed(b"sub", sub()));
     assert!(
         matches!(&keyed_sub, Err(Error::Relational(inner))
-            if matches!(**inner, worth_relational::Error::Schema(why) if why.contains("never by a key"))),
+            if matches!(**inner, worth_relational::Error::Schema(_))),
         "{keyed_sub:?}"
     );
+    let child =
+        act::<Teller, _>(&teller, |w| w.insert_class_child_keyed(bea, b"sub", sub())).unwrap();
+    assert_eq!(teller.pin().unwrap().row(child).unwrap().parent, bea);
 }

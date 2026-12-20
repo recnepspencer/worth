@@ -1,0 +1,204 @@
+//! Admission sees through wrappers and checks relation declarations, not just names.
+use super::relation_rules::{BlockedBy, Milestone, PartOf, Task};
+use std::collections::{BTreeMap, BTreeSet};
+use worth_query_decl::{
+    Direction, EntityId, EntityRef, FieldDecl, ProgramDecl, ProgramParts, References, Watch,
+    WorthBinaryValue, WorthEntity, WorthRelation, WorthSchema,
+};
+
+#[derive(WorthSchema)]
+#[worth(relation = "plan.part_of", from = Task, to = Milestone, max_out = 1)]
+pub struct OtherDeclaration;
+
+#[derive(WorthSchema)]
+#[worth(relation = "plan.retired", from = Task, to = Milestone)]
+pub struct Retired;
+
+#[derive(WorthSchema)]
+#[worth(entity = "plan.task")]
+pub struct OtherTask {
+    pub revision: u64,
+}
+
+#[test]
+fn coverage_counts_a_self_relation_in_each_direction_and_requires_exact_watches() {
+    let parts = ProgramParts::new()
+        .entities(&[Task::ENTITY, Milestone::ENTITY])
+        .relations(&[PartOf::RELATION, BlockedBy::RELATION]);
+    let program = ProgramDecl::assemble("plan", 1, &parts).unwrap();
+    let parent = Watch::links::<PartOf>();
+    let blocked = Watch::links::<BlockedBy>();
+    let outgoing =
+        |entries: &[Watch]| program.require_relation_coverage::<Task>(Direction::Outgoing, entries);
+    outgoing(&[parent, blocked]).unwrap();
+    for invalid in [
+        &[parent][..],
+        &[blocked],
+        &[parent, parent, blocked],
+        &[blocked, Watch::links::<OtherDeclaration>()],
+        &[blocked, Watch::links::<Retired>()],
+        &[Watch::rows::<Task>(), parent, blocked],
+    ] {
+        assert!(outgoing(invalid).is_err());
+    }
+    program
+        .require_relation_coverage::<Task>(Direction::Incoming, [blocked])
+        .unwrap();
+    assert!(program
+        .require_relation_coverage::<Task>(Direction::Incoming, [])
+        .is_err());
+    assert!(program
+        .require_relation_coverage::<Task>(Direction::Incoming, [blocked, parent])
+        .is_err());
+    assert!(program
+        .require_relation_coverage::<OtherTask>(Direction::Incoming, [blocked])
+        .is_err());
+    program
+        .require_relation_coverage::<Milestone>(Direction::Incoming, [parent])
+        .unwrap();
+    program
+        .require_relation_coverage::<Milestone>(Direction::Outgoing, [])
+        .unwrap();
+}
+
+#[derive(WorthBinaryValue)]
+#[worth(namespace = "plan.selection")]
+#[repr(u8)]
+pub enum Selection {
+    Empty = 1,
+    Many(Vec<BTreeMap<u64, BTreeSet<EntityRef<Task>>>>) = 2,
+}
+
+#[derive(WorthBinaryValue)]
+#[worth(namespace = "plan.archive")]
+pub struct Archive {
+    pub raw: Option<EntityId>,
+}
+
+#[derive(WorthBinaryValue)]
+#[worth(namespace = "plan.snapshot")]
+pub struct Snapshot {
+    pub selected: Option<[Selection; 2]>,
+}
+
+#[derive(WorthBinaryValue)]
+#[worth(opaque(namespace = "plan.import", layout = 1, max_bytes = 16))]
+pub struct Import(pub Vec<u8>);
+
+#[derive(WorthSchema)]
+#[worth(entity = "plan.note", disclosed_with = Task)]
+pub struct Note {
+    pub task: EntityRef<Task>,
+    pub secondary: Option<EntityRef<Milestone>>,
+}
+
+#[test]
+fn unclassified_references_survive_nested_codecs_and_an_unrelated_class_owner() {
+    assert_eq!(Snapshot::REFERENCES, References::Present);
+    assert_eq!(Import::REFERENCES, References::Unknown);
+    assert_eq!(
+        BTreeMap::<EntityRef<Task>, u64>::REFERENCES,
+        References::Present
+    );
+    assert_eq!(Vec::<Option<(bool, u64)>>::REFERENCES, References::None);
+    let parts = ProgramParts::new().entities(&[Task::ENTITY, Milestone::ENTITY, Note::ENTITY]);
+    let err = ProgramDecl::assemble("plan", 1, &parts).unwrap_err();
+    assert!(err.to_string().contains("secondary"));
+    const NESTED: FieldDecl = FieldDecl::of::<Option<Snapshot>>("history");
+    const ARCHIVE: FieldDecl = FieldDecl::of::<Archive>("archive");
+    const RAW: FieldDecl = FieldDecl::of::<Import>("original");
+    const INVALID: FieldDecl = NESTED.no_refs();
+    const BLANK: FieldDecl = NESTED.weak_ref("  ");
+    const HISTORY: FieldDecl = NESTED.weak_ref("archived selection");
+    const BYTES: FieldDecl = RAW.no_refs();
+    let admit = |fields| ProgramDecl::assemble("plan", 1, &ProgramParts::new().entities(fields));
+    assert!(admit(const { &[Task::ENTITY.fields(&[NESTED])] }).is_err());
+    assert!(admit(const { &[Task::ENTITY.fields(&[INVALID])] }).is_err());
+    assert!(admit(const { &[Task::ENTITY.fields(&[BLANK])] }).is_err());
+    assert_eq!(Archive::REFERENCES, References::Present);
+    assert!(admit(const { &[Task::ENTITY.fields(&[ARCHIVE])] }).is_err());
+    assert!(admit(const { &[Task::ENTITY.fields(&[RAW])] }).is_err());
+    admit(const { &[Task::ENTITY.fields(&[HISTORY, BYTES])] }).unwrap();
+}
+
+#[derive(WorthSchema)]
+#[worth(entity = "plan.card")]
+pub struct Card {
+    #[worth(link = Current)]
+    pub current: EntityRef<Task>,
+    #[worth(link = Previous)]
+    pub previous: Option<EntityRef<Task>>,
+}
+
+#[derive(WorthSchema)]
+#[worth(relation = "plan.current", from = Card, to = Task, max_out = 1)]
+pub struct Current;
+
+#[derive(WorthSchema)]
+#[worth(relation = "plan.previous", from = Card, to = Task, max_out = 1, on_delete = cascade)]
+pub struct Previous;
+
+#[derive(WorthSchema)]
+#[worth(relation = "plan.current", from = Card, to = Task, max_out = 1)]
+pub struct Twin;
+
+#[test]
+fn parallel_links_require_both_registered_relations_and_the_exact_endpoints() {
+    let parts = ProgramParts::new().entities(&[Card::ENTITY, Task::ENTITY]);
+    let admit = |relations| ProgramDecl::assemble("plan", 1, &parts.relations(relations));
+    admit(const { &[Current::RELATION, Previous::RELATION] }).unwrap();
+    assert!(admit(const { &[Current::RELATION] }).is_err());
+    assert!(admit(const { &[Previous::RELATION, Twin::RELATION] }).is_err());
+    assert!(admit(const { &[Previous::RELATION, Current::RELATION.laws(&[])] }).is_err());
+    assert!(admit(const { &[Previous::RELATION, Current::RELATION.identifiable()] }).is_err());
+    let wrong = parts
+        .entities(&[Card::ENTITY, OtherTask::ENTITY])
+        .relations(&[Current::RELATION, Previous::RELATION]);
+    assert!(ProgramDecl::assemble("plan", 1, &wrong).is_err());
+}
+
+#[derive(WorthSchema)]
+#[worth(entity = "plan.queue")]
+pub struct Queue {
+    #[worth(link = Many)]
+    pub item: EntityRef<Task>,
+}
+#[derive(WorthSchema)]
+#[worth(relation = "plan.many", from = Queue, to = Task)]
+pub struct Many;
+
+#[derive(WorthSchema)]
+#[worth(entity = "plan.review")]
+pub struct Review {
+    #[worth(link = Detached)]
+    pub item: Option<EntityRef<Task>>,
+}
+#[derive(WorthSchema)]
+#[worth(relation = "plan.detached", from = Review, to = Task, max_out = 1, on_delete = detach)]
+pub struct Detached;
+
+#[derive(WorthSchema)]
+#[worth(entity = "plan.assignment")]
+pub struct Assignment {
+    #[worth(link = Reversed)]
+    pub item: EntityRef<Task>,
+}
+#[derive(WorthSchema)]
+#[worth(relation = "plan.reversed", from = Task, to = Assignment, max_out = 1)]
+pub struct Reversed;
+
+#[test]
+fn a_scalar_link_requires_the_forward_single_target_and_a_compatible_delete_rule() {
+    let rows = ProgramParts::new();
+    for parts in [
+        rows.entities(&[Queue::ENTITY, Task::ENTITY])
+            .relations(&[Many::RELATION]),
+        rows.entities(&[Review::ENTITY, Task::ENTITY])
+            .relations(&[Detached::RELATION]),
+        rows.entities(&[Assignment::ENTITY, Task::ENTITY])
+            .relations(&[Reversed::RELATION]),
+    ] {
+        let error = ProgramDecl::assemble("plan", 1, &parts).unwrap_err();
+        assert!(error.to_string().contains("item"), "{error}");
+    }
+}

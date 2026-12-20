@@ -28,6 +28,8 @@ pub struct RelationDecl {
     /// An identified relation's endpoints aspect: each edge follows the
     /// row holding it.
     pub(crate) identified: Option<SchemaAspectId>,
+    /// Source aspect storing the sole target and whether it may be empty.
+    linked: Option<(SchemaAspectId, bool)>,
     /// The ability relating to or from a target needs on the target in
     /// place of write; `None` needs write on both ends.
     pub(crate) target_ability: Option<Ability>,
@@ -59,6 +61,7 @@ impl RelationDecl {
             owned: false,
             reach_from: None,
             min_in: None,
+            linked: None,
             identified: None,
             target_ability: None,
         }
@@ -93,6 +96,17 @@ impl RelationDecl {
             GraphLaw::Owned => (self.owned, self.on_delete) = (true, DeleteRule::Block),
         }
         self
+    }
+
+    /// The source field and the outgoing edge must agree at every admission.
+    #[must_use]
+    pub fn linked_by(mut self, field: SchemaAspectId, optional: bool) -> Self {
+        self.linked = Some((field, optional));
+        self
+    }
+
+    pub fn linked_field(&self) -> Option<(SchemaAspectId, bool)> {
+        self.linked
     }
 
     /// Gives each edge an id: the edge is the row holding it in

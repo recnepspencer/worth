@@ -18,7 +18,7 @@
 //! pub struct Owner { pub name: BoundedString<64> }
 //! #[derive(WorthSchema)]
 //! #[worth(entity = "acme.account", unique(owner, code))]
-//! pub struct Account { pub owner: EntityRef<Owner>, pub code: BoundedString<16>, pub balance: Counter }
+//! pub struct Account { #[worth(weak_ref = "original holder")] pub owner: EntityRef<Owner>, pub code: BoundedString<16>, pub balance: Counter }
 //! #[derive(WorthAction)]
 //! #[worth(action = "acme.open", writes(Account))]
 //! pub struct Open { pub owner: EntityRef<Owner>, pub code: BoundedString<16> }
@@ -79,8 +79,8 @@ pub use names::name_digest;
 pub use naming::{WorthNameDiscriminator, WorthNameRole};
 pub use observed::{ObservedChannelDecl, WorthObservedChannel};
 pub use program::{
-    Action, Declares, Effect, Entity, Index, Naming, Observed, Producer, ProgramDecl, ProgramParts,
-    Query, Record, Relation, Rule, WorthProgram,
+    Action, Declares, Direction, Effect, Entity, Index, Naming, Observed, Producer, ProgramDecl,
+    ProgramParts, Query, Record, Relation, Rule, WorthProgram,
 };
 pub use row::{
     disclosed_slot, Disclosed, FieldDecl, FieldId, FieldRef, RowField, RowSlots, Seal, Sealed,
@@ -105,8 +105,8 @@ pub use worth_value::{
     decode_admitted, decode_evolved, decode_key, encode_column, encode_key, BigInt, BlobRef,
     CanonicalF32, CanonicalF64, CivilDate, ColumnReader, ColumnWriter, ContinuityRule, Decimal,
     DecodeBudget, DeleteRule, Footprint, GraphLaw, KeyReader, KeyWriter, MergeLaw, OpaqueLayout,
-    OrderedKey, PersistentNameId, RankedFootprint, SchemaDescriptor, SecretEnvelope, SecretField,
-    Timestamp, TypeFingerprint, Value, ValueKind, WorthBinaryValue,
+    OrderedKey, PersistentNameId, RankedFootprint, References, SchemaDescriptor, SecretEnvelope,
+    SecretField, Timestamp, TypeFingerprint, Value, ValueKind, WorthBinaryValue,
 };
 
 /// The largest column value: a [`WorthBinaryValue`] whose minimum encoding

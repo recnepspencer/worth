@@ -271,6 +271,7 @@ fn stage_commit(
         None => {
             let mut rows = head.snapshot.rows.clone();
             rows.apply_phased(&changes, clock)?;
+            crate::constraints::check_replayed_links(schema, &rows, &changes)?;
             let indexes = feed_indexes(
                 schema,
                 head.snapshot.indexes.clone(),

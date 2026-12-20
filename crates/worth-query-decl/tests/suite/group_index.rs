@@ -17,6 +17,7 @@ pub struct Entry {
     pub account: EntityRef<Account>,
     pub pocket: i64,
     pub amount: i64,
+    #[worth(weak_ref = "previous account assignment")]
     pub alternate: EntityRef<Account>,
     pub narrow: i32,
     pub missing: Option<i64>,

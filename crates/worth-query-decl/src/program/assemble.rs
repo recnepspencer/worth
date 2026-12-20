@@ -14,8 +14,8 @@ use worth_value::{GraphLaw, MergeLaw};
 /// Every declaration of a program, indexed by its unique name.
 pub(super) struct Catalog<'a> {
     pub(super) parts: &'a ProgramParts,
-    entities: BTreeMap<&'static str, &'a EntityDecl>,
-    rows: BTreeMap<&'static str, &'static [FieldDecl]>,
+    pub(super) entities: BTreeMap<&'static str, &'a EntityDecl>,
+    pub(super) rows: BTreeMap<&'static str, &'static [FieldDecl]>,
 }
 
 impl<'a> Catalog<'a> {

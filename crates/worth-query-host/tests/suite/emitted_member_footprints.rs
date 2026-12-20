@@ -39,7 +39,9 @@ pub struct Member {
     pub frame: EntityRef<Frame>,
     pub position: u64,
     pub plan: BoundedString<128>,
+    #[worth(weak_ref = "host may disappear during regeneration")]
     pub host: Option<EntityRef<Stud>>,
+    #[worth(weak_ref = "prior member may be removed")]
     pub after: Option<EntityRef<Member>>,
     pub bias: u64,
     /// A blind member names its host but never reads it.

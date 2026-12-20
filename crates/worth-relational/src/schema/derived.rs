@@ -32,6 +32,7 @@ pub struct DerivedDecl {
     pub(crate) terminal: Option<u16>,
     pub(crate) emits: Vec<TableId>,
     pub(crate) links: Vec<u32>,
+    linked_inputs: Vec<(u32, SchemaAspectId)>,
     pub(crate) disclose: bool,
     pub(super) partitions: Vec<(TableId, SchemaAspectId)>,
     pub(crate) indexed: u8,
@@ -42,6 +43,16 @@ pub struct DerivedDecl {
 }
 
 impl DerivedDecl {
+    #[must_use]
+    pub fn linked_input(mut self, kind: u32, field: SchemaAspectId) -> Self {
+        self.linked_inputs.push((kind, field));
+        self
+    }
+
+    pub fn linked_inputs(&self) -> &[(u32, SchemaAspectId)] {
+        &self.linked_inputs
+    }
+
     pub fn emission_tables(&self) -> &[TableId] {
         &self.emits
     }
@@ -103,6 +114,7 @@ impl DerivedDecl {
             terminal: None,
             emits: Vec::new(),
             links: Vec::new(),
+            linked_inputs: Vec::new(),
             disclose: false,
             partitions: Vec::new(),
             indexed: 0,

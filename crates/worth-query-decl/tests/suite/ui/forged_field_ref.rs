@@ -34,7 +34,7 @@ pub struct Vendor {
 pub struct Asset {
     pub image: BlobField<Photo>,
     pub pin: SecretField<u32>,
-    pub owner: EntityRef<Owner>,
+    #[worth(weak_ref = "original allocation provenance")] pub owner: EntityRef<Owner>,
     pub label: BoundedString<16>,
     pub bounds: SpatialBox<3>,
     pub floor: u16,

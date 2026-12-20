@@ -144,9 +144,11 @@ impl<P, A> EditStage<'_, P, A> {
         // its key may name already: that one may be hidden.
         let known = match placement {
             Placement::Principal(id) => Some(id),
-            Placement::Scoped | Placement::Owner | Placement::Child(_) | Placement::ByKey(_) => {
-                None
-            }
+            Placement::Scoped
+            | Placement::Owner
+            | Placement::Child(_)
+            | Placement::KeyedChild(_, _)
+            | Placement::ByKey(_) => None,
         };
         let empty = vec![None; layout.fields.len()];
         let prepared = self.prepare(
@@ -159,6 +161,9 @@ impl<P, A> EditStage<'_, P, A> {
             Placement::Scoped => self.tx.create(layout.table, self.scope)?,
             Placement::Owner => self.tx.create_owner(layout.table, self.scope)?,
             Placement::Child(owner) => self.tx.create_child(layout.table, owner)?,
+            Placement::KeyedChild(owner, key) => {
+                self.tx.insert_class_child_keyed(layout.table, owner, key)?
+            }
             Placement::Principal(id) => {
                 self.tx.insert(id, self.scope)?;
                 id
@@ -175,6 +180,7 @@ pub(super) enum Placement<'k> {
     Scoped,
     Owner,
     Child(EntityId),
+    KeyedChild(EntityId, &'k [u8]),
     Principal(EntityId),
     ByKey(&'k [u8]),
 }

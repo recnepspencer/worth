@@ -73,9 +73,22 @@ pub struct AspectDecl {
     merge: AspectMerge,
     manual: Option<ManualField>,
     partition: PartitionRule,
+    public_projection: Option<u64>,
 }
 
 impl AspectDecl {
+    /// This authored value and its presence are released to linked observers.
+    #[must_use]
+    pub fn public_projection(mut self, identity: u64) -> Self {
+        self.public_projection = Some(identity);
+        self
+    }
+
+    pub fn projection_identity(&self) -> Option<u64> {
+        self.public_projection
+            .filter(|_| self.policies() == [FieldPolicy::Open])
+    }
+
     pub fn index_sources(&self) -> &[SchemaAspectId] {
         &self.index_sources
     }
@@ -106,6 +119,7 @@ impl AspectDecl {
             merge: AspectMerge::ThreeWay,
             manual: None,
             partition: PartitionRule::Free,
+            public_projection: None,
         }
     }
 

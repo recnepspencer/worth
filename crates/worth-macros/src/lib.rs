@@ -23,7 +23,7 @@
 //! pub struct Owner { pub name: BoundedString<64> }
 //! #[derive(WorthSchema)]
 //! #[worth(entity = "acme.account", unique(owner, code))]
-//! pub struct Account { pub owner: EntityRef<Owner>, pub code: BoundedString<16>, pub balance: Counter }
+//! pub struct Account { #[worth(weak_ref = "original holder")] pub owner: EntityRef<Owner>, pub code: BoundedString<16>, pub balance: Counter }
 //! #[derive(WorthAction)]
 //! #[worth(action = "acme.open", writes(Account))]
 //! pub struct Open { pub owner: EntityRef<Owner>, pub code: BoundedString<16> }

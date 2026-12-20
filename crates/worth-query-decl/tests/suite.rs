@@ -38,6 +38,7 @@ mod suite {
     mod persistent_names;
     mod principal_entities;
     mod query_plan;
+    mod reference_posture;
     mod relation_rule_assembly;
     mod relation_rules;
     mod spatial_graph_program;

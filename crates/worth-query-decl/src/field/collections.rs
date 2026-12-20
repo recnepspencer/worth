@@ -162,6 +162,7 @@ impl fmt::Debug for ElementKeys {
 
 impl<T> __DerivedFieldMarker for BTreeSet<T> {}
 impl<T: FieldType + WorthBinaryValue + OrderedKey> FieldType for BTreeSet<T> {
+    const REFERENCE_CONTENT: crate::References = Self::REFERENCES;
     const SHAPE: FieldShape = FieldShape::atomic().multikey();
     const IDENTITY: TypeFingerprint = Self::FINGERPRINT;
 
@@ -181,6 +182,7 @@ where
     K: FieldType + WorthBinaryValue + OrderedKey,
     V: FieldType + WorthBinaryValue,
 {
+    const REFERENCE_CONTENT: crate::References = Self::REFERENCES;
     const SHAPE: FieldShape = FieldShape::atomic().multikey();
     const IDENTITY: TypeFingerprint = Self::FINGERPRINT;
 

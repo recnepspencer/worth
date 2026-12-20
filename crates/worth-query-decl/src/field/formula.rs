@@ -58,6 +58,7 @@ impl<T> fmt::Debug for FormulaField<T> {
 
 impl<T> __DerivedFieldMarker for FormulaField<T> {}
 impl<T: FieldType> FieldType for FormulaField<T> {
+    const REFERENCE_CONTENT: crate::References = crate::References::None;
     const SHAPE: FieldShape = FieldShape::stored(ValueKind::Text);
     const IDENTITY: TypeFingerprint = TypeFingerprint::__derived_new("worth.formula", 1)
         .__derived_field("evaluates", T::IDENTITY);

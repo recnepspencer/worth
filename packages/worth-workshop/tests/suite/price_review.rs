@@ -9,8 +9,8 @@ use worth_jobs::{InboxStatus, PluginHost};
 use worth_query_decl::BoundedString;
 use worth_query_host::{BranchId, HomeWorker, RefusalKind, Run};
 use worth_workshop::{
-    line_key, line_ref, line_scope, order_ref, order_scope, DraftOrder, Error, PoLine, PriceEvent,
-    RevisePrice, SupplierPrice, Workshop,
+    line_key, line_ref, line_scope, order_ref, order_scope, DraftOrder, Error, LineOf, PoLine,
+    PriceEvent, RevisePrice, SupplierPrice, Workshop,
 };
 
 use super::desk_world::{Test, World, BOLTS, BOLT_PRICE, ORDER};
@@ -205,8 +205,11 @@ fn the_sync_plugins_own_session_writes_no_line_on_main() -> Test {
     // The orders' scope, which it writes, holds no line MAIN lands: keyed
     // or not, the gate refuses it.
     let keyed = sync.act::<DraftOrder, _>(Run::Fresh, |d| {
-        Ok(d.in_scope(order_scope())
-            .insert_keyed(&line_key(ORDER, 3), rogue())?)
+        let line = d
+            .in_scope(order_scope())
+            .insert_keyed(&line_key(ORDER, 3), rogue())?;
+        d.relate::<LineOf>(line, order_ref(ORDER))?;
+        Ok(line)
     });
     assert!(
         matches!(&keyed, Err(e) if out_of_scope(e)),
@@ -214,7 +217,9 @@ fn the_sync_plugins_own_session_writes_no_line_on_main() -> Test {
         keyed.map(drop)
     );
     let unkeyed = sync.act::<DraftOrder, _>(Run::Fresh, |d| {
-        Ok(d.in_scope(order_scope()).insert(rogue())?)
+        let line = d.in_scope(order_scope()).insert(rogue())?;
+        d.relate::<LineOf>(line, order_ref(ORDER))?;
+        Ok(line)
     });
     assert!(
         matches!(&unkeyed, Err(e) if out_of_scope(e)),

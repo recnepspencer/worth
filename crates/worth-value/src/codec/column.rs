@@ -10,6 +10,25 @@ mod opaque;
 
 pub use admission::{decode_admitted, decode_evolved, encode_column, ColumnBytes};
 
+/// Whether a codec can carry entity references, including nested values.
+/// Manual and opaque encodings require a decision at the storage boundary.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum References {
+    None,
+    Unknown,
+    Present,
+}
+
+impl References {
+    pub const fn combine(self, other: Self) -> Self {
+        match (self, other) {
+            (Self::Present, _) | (_, Self::Present) => Self::Present,
+            (Self::Unknown, _) | (_, Self::Unknown) => Self::Unknown,
+            (Self::None, Self::None) => Self::None,
+        }
+    }
+}
+
 /// A value with exactly one canonical little-endian column encoding.
 ///
 /// Law 17: `decode(encode(v)) == Ok(v)` for every `v` within the decode's
@@ -26,6 +45,7 @@ pub use admission::{decode_admitted, decode_evolved, encode_column, ColumnBytes}
 /// canonical [`decode_admitted`] accepts the current layout alone.
 // v2-guard: law-trait
 pub trait WorthBinaryValue: Sized {
+    const REFERENCES: References = References::Unknown;
     /// Identity of the type's byte layout; see [`TypeFingerprint`].
     const FINGERPRINT: TypeFingerprint;
     /// The fewest bytes any value encodes to. Must be at least 1: a

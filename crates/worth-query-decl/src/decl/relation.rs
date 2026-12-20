@@ -1,5 +1,6 @@
 //! Relations: typed edges between entities and the graph laws they obey.
 
+use std::any::TypeId;
 use worth_authz::{Ability, RebacPolicy, RelationKind, Rights};
 use worth_value::{DeleteRule, GraphLaw, SchemaDescriptor};
 
@@ -10,6 +11,24 @@ use crate::Error;
 const fn declares(seen: u16, law: GraphLaw) -> bool {
     seen & (1 << law.ordinal()) != 0
 }
+
+// Resolve lazily. An endpoint's fields can themselves link to this relation.
+#[derive(Clone, Copy, Debug)]
+struct RelationType {
+    id: TypeId,
+    resolve: fn() -> (
+        &'static RelationDecl,
+        &'static super::EntityDecl,
+        &'static super::EntityDecl,
+    ),
+}
+
+impl PartialEq for RelationType {
+    fn eq(&self, other: &Self) -> bool {
+        self.id == other.id
+    }
+}
+impl Eq for RelationType {}
 
 /// The declaration of one relation.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -25,6 +44,7 @@ pub struct RelationDecl {
     expires_at: Option<u16>,
     identified: bool,
     target_ability: Option<Ability>,
+    typed: Option<RelationType>,
 }
 
 impl RelationDecl {
@@ -46,6 +66,18 @@ impl RelationDecl {
             expires_at: None,
             identified: false,
             target_ability: None,
+            typed: None,
+        }
+    }
+
+    #[doc(hidden)]
+    pub const fn typed<R: WorthRelation>(self) -> Self {
+        Self {
+            typed: Some(RelationType {
+                id: TypeId::of::<R>(),
+                resolve: || (&R::RELATION, &R::From::ENTITY, &R::To::ENTITY),
+            }),
+            ..self
         }
     }
 
@@ -197,6 +229,38 @@ impl RelationDecl {
         policy.deny_on_relation(self.kind(), self.deny)
     }
 
+    pub fn matches_endpoints<R: WorthRelation>(&self) -> bool {
+        self.binding() == Some((TypeId::of::<R>(), &R::From::ENTITY, &R::To::ENTITY))
+    }
+
+    pub(crate) fn binding(
+        &self,
+    ) -> Option<(
+        TypeId,
+        &'static super::EntityDecl,
+        &'static super::EntityDecl,
+    )> {
+        let ty = self.typed?;
+        let (decl, from, to) = (ty.resolve)();
+        (decl == self && self.from == from.name() && self.to == to.name())
+            .then_some((ty.id, from, to))
+    }
+
+    pub(crate) fn single_target(&self) -> bool {
+        !self.identified
+            && !self.has(GraphLaw::Symmetric)
+            && self.fields.is_empty()
+            && self.laws.iter().any(|law| {
+                matches!(
+                    law,
+                    GraphLaw::Cardinality {
+                        max_out: Some(1),
+                        ..
+                    }
+                )
+            })
+    }
+
     /// Whether exactly `law`, payload included, is declared.
     pub fn has(&self, law: GraphLaw) -> bool {
         self.laws.contains(&law)
@@ -227,6 +291,16 @@ impl RelationDecl {
     /// The schema of the edge payload.
     pub fn schema(&self) -> Result<SchemaDescriptor, Error> {
         lower(self.name, self.version, self.fields)
+    }
+}
+
+impl FieldDecl {
+    pub const fn link<R: WorthRelation>(self) -> Self {
+        self.classified(crate::row::Posture::Link(
+            R::ROW_NAME,
+            TypeId::of::<R>(),
+            TypeId::of::<R::To>(),
+        ))
     }
 }
 

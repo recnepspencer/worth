@@ -21,6 +21,13 @@ use crate::names::check_name;
 use crate::row::row_shape;
 use crate::{EntityDecl, Error, IndexDecl, RecordDecl, RelationDecl};
 
+/// Which end of a relation the covered entity occupies.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Direction {
+    Incoming,
+    Outgoing,
+}
+
 /// A checked program: every declaration resolves, every law holds, every
 /// row shape is lowered to its one [`SchemaDescriptor`].
 #[derive(Clone, Debug)]
@@ -42,6 +49,7 @@ impl ProgramDecl {
         let catalog = Catalog::new(parts)?;
         check_rows(&catalog)?;
         check_classes(&catalog)?;
+        super::references::check(&catalog)?;
         check_formulas(&catalog)?;
         let mut indexes = parts
             .indexes
@@ -96,6 +104,60 @@ impl ProgramDecl {
             abilities,
             produced,
         })
+    }
+
+    /// Requires one exact link watch per relation in this direction.
+    pub fn require_relation_coverage<E: crate::WorthEntity>(
+        &self,
+        direction: Direction,
+        watches: impl AsRef<[crate::Watch]>,
+    ) -> Result<(), Error> {
+        self.check_coverage(&E::ENTITY, direction, watches.as_ref())
+    }
+
+    fn check_coverage(
+        &self,
+        entity: &EntityDecl,
+        direction: Direction,
+        watches: &[crate::Watch],
+    ) -> Result<(), Error> {
+        let check = |e: &EntityDecl| {
+            if self.entity(e.name()) == Some(e) {
+                Ok(())
+            } else {
+                Err(Error::invalid(
+                    entity.name(),
+                    "coverage requires the registered entity declaration",
+                ))
+            }
+        };
+        check(entity)?;
+        let mut missing: std::collections::BTreeSet<_> = self
+            .parts
+            .relations
+            .iter()
+            .filter(|r| match direction {
+                Direction::Incoming => r.to() == entity.name(),
+                Direction::Outgoing => r.from() == entity.name(),
+            })
+            .map(RelationDecl::name)
+            .collect();
+        for watch in watches {
+            watch.check(entity.name(), self.parts.relations, &check)?;
+            if !watch.link().is_some_and(|(r, _)| missing.remove(r.name())) {
+                return Err(Error::invalid(
+                    entity.name(),
+                    "expected a distinct link watch in the requested direction",
+                ));
+            }
+        }
+        if let Some(name) = missing.first() {
+            return Err(Error::invalid(
+                entity.name(),
+                format!("missing {direction:?} relation `{name}`"),
+            ));
+        }
+        Ok(())
     }
 
     /// The policy required producer `name`'s output discloses under: the

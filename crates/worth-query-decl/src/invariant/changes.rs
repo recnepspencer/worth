@@ -25,6 +25,7 @@ pub struct Watch(Source);
 enum Source {
     Rows(&'static EntityDecl),
     Links(
+        std::any::TypeId,
         &'static RelationDecl,
         &'static EntityDecl,
         &'static EntityDecl,
@@ -38,6 +39,7 @@ impl Watch {
 
     pub const fn links<R: WorthRelation>() -> Self {
         Self(Source::Links(
+            std::any::TypeId::of::<R>(),
             &R::RELATION,
             &R::From::ENTITY,
             &R::To::ENTITY,
@@ -47,7 +49,7 @@ impl Watch {
     /// The watched row type, or the source of a watched relation.
     pub const fn entity(&self) -> &'static EntityDecl {
         match self.0 {
-            Source::Rows(entity) | Source::Links(_, entity, _) => entity,
+            Source::Rows(entity) | Source::Links(_, _, entity, _) => entity,
         }
     }
 
@@ -55,7 +57,7 @@ impl Watch {
     pub const fn link(&self) -> Option<(&'static RelationDecl, &'static EntityDecl)> {
         match self.0 {
             Source::Rows(_) => None,
-            Source::Links(relation, _, to) => Some((relation, to)),
+            Source::Links(_, relation, _, to) => Some((relation, to)),
         }
     }
 
@@ -68,7 +70,7 @@ impl Watch {
         check_entity: &impl Fn(&EntityDecl) -> Result<(), Error>,
     ) -> Result<(), Error> {
         check_entity(self.entity())?;
-        if let Some((relation, to)) = self.link() {
+        if let Source::Links(id, relation, _, to) = self.0 {
             let declared = relations
                 .iter()
                 .find(|r| r.name() == relation.name())
@@ -78,6 +80,7 @@ impl Watch {
                     list: "relations",
                 })?;
             if declared != relation
+                || relation.binding().is_some_and(|(ty, _, _)| ty != id)
                 || relation.from() != self.entity().name()
                 || relation.to() != to.name()
             {

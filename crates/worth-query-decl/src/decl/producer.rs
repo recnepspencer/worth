@@ -70,6 +70,7 @@ pub struct ProducerDecl {
     evaluation: Evaluation,
     output: TypeFingerprint,
     reads: &'static [&'static str],
+    linked: &'static [(crate::RelationDecl, FieldId)],
     // Const builders share their previous declaration, allowing any number
     // of targets without a fixed-size array on every scalar declaration.
     emission: Option<Emission>,
@@ -96,6 +97,7 @@ impl ProducerDecl {
             evaluation,
             output: T::FINGERPRINT,
             reads: &[],
+            linked: &[],
             emission: None,
             memo: None,
             required: false,
@@ -141,6 +143,21 @@ impl ProducerDecl {
     /// The entities, records and relations the producer reads.
     pub const fn reads(self, reads: &'static [&'static str]) -> Self {
         Self { reads, ..self }
+    }
+
+    /// Typed cross-class input, separate from ordinary row access.
+    pub const fn linked_field<R: crate::WorthRelation, T: FieldType, const I: u16>(
+        field: FieldRef<R::To, T, I>,
+    ) -> (crate::RelationDecl, FieldId) {
+        (R::RELATION, field.id())
+    }
+
+    pub const fn linked(self, linked: &'static [(crate::RelationDecl, FieldId)]) -> Self {
+        Self { linked, ..self }
+    }
+
+    pub const fn linked_inputs(&self) -> &'static [(crate::RelationDecl, FieldId)] {
+        self.linked
     }
 
     /// Adds one entity or relation whose complete set this producer owns.

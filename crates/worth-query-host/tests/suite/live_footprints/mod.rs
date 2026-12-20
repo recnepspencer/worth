@@ -54,6 +54,7 @@ impl worth_query_decl::FieldType for Amount {
 #[derive(Debug, WorthSchema)]
 #[worth(entity = "ledger.entry")]
 pub struct Entry {
+    #[worth(no_refs)]
     pub amount: Amount,
     pub label: BoundedString<32>,
     #[worth(merge = "additive_set")]

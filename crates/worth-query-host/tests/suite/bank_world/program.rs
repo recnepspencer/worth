@@ -35,8 +35,10 @@ pub struct ClearingHub {
 #[derive(WorthSchema)]
 #[worth(entity = "bank.account", partition_isolated, unique(ssn))]
 pub struct Account {
+    #[worth(weak_ref = "customer of record when the account was opened")]
     pub owner: EntityRef<Customer>,
     #[worth(cross_partition)]
+    #[worth(weak_ref = "hub assigned at account opening")]
     pub clearing_hub: EntityRef<ClearingHub>,
     #[worth(merge = "lww")]
     pub label: BoundedString<32>,
@@ -49,6 +51,7 @@ pub struct Account {
     pub tags: BTreeSet<BoundedString<16>>,
     /// Who may sign for the account: customers of its own bank.
     #[worth(merge = "additive_set")]
+    #[worth(weak_ref = "signatory history survives customer removal")]
     pub signers: BTreeSet<EntityRef<Customer>>,
     #[worth(sensitive)]
     pub tax_id: BoundedString<16>,
@@ -110,6 +113,7 @@ pub struct Regulator {
 #[derive(WorthSchema)]
 #[worth(entity = "bank.assessment")]
 pub struct Assessment {
+    #[worth(weak_ref = "assessment provenance")]
     pub regulator: Option<EntityRef<Regulator>>,
     pub base: i64,
     #[worth(sensitive)]

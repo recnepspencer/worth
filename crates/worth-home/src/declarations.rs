@@ -72,6 +72,20 @@ impl Declarations {
             hash = hash
                 .fixed(&ordinal.to_le_bytes())
                 .fixed(&decl.output().get().to_le_bytes());
+            for &(kind, field) in decl.linked_inputs() {
+                let relation = schema.relation(kind)?;
+                hash = hash
+                    .fixed(b"linked-input")
+                    .fixed(&ordinal.to_le_bytes())
+                    .fixed(&kind.to_le_bytes())
+                    .fixed(&field.get().to_le_bytes())
+                    .fixed(&relation.from().get().to_le_bytes())
+                    .fixed(&relation.to().get().to_le_bytes());
+                hash = match schema.aspect(field)?.projection_identity() {
+                    Some(identity) => hash.fixed(&[1]).u64(identity),
+                    None => hash.fixed(&[0]),
+                };
+            }
         }
         for (ordinal, decl) in decl_numbers(outputs).filter(|(_, d)| d.keyed()) {
             hash = hash
@@ -127,7 +141,7 @@ impl Declarations {
         if schema.program_name().is_some() {
             hash = hash.fixed(b"disclosure-scopes-v1");
         }
-        let binding = (identity.finish(), hash.finish());
+        let binding = (identity.finish(), schema.bind_links(hash).finish());
         // Scheduling metadata may change without invalidating durable
         // outputs or WAL records. Bind the cache separately to both.
         // Version 2 images resolve emitted members to their publishers.

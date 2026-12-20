@@ -19,6 +19,7 @@ pub struct Plank {
     pub bench: EntityRef<Bench>,
     pub position: u64,
     pub width: u64,
+    #[worth(weak_ref = "previously emitted shaving may be retired")]
     pub guide: Option<EntityRef<Shaving>>,
 }
 

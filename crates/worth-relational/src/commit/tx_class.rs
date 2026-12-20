@@ -86,7 +86,7 @@ impl Tx {
     /// sees it or no audience writes, and as [`Error::UnknownEntity`]
     /// where the writer does not see it, naming
     /// only the id the writer derived. A child table's rows are placed by
-    /// their owner, never by a key.
+    /// their owner. Use `insert_class_child_keyed` for owner-relative keys.
     pub fn insert_keyed(
         &mut self,
         table: TableId,
@@ -101,7 +101,7 @@ impl Tx {
             (true, _) => owner_cluster(entity),
             (false, true) => {
                 return Err(Error::Schema(
-                    "a row disclosed with an owner is created under it, never by a key",
+                    "a co-disclosed row needs an owner-relative key",
                 ))
             }
             (false, false) => cluster_of(scope),
@@ -130,6 +130,27 @@ impl Tx {
     /// Creates a row of child table `table` disclosed with `owner`: in its
     /// owner's cluster and scope, pointing at it through the class's `via`.
     pub fn create_child(&mut self, table: TableId, owner: EntityId) -> Result<EntityId, Error> {
+        let entity = self.mint(table);
+        self.place_child(entity, owner)
+    }
+
+    /// Names an occurrence by the complete owner handle, independent of scope moves.
+    pub fn insert_class_child_keyed(
+        &mut self,
+        table: TableId,
+        owner: EntityId,
+        key: &[u8],
+    ) -> Result<EntityId, Error> {
+        let slot = Derivation::new(Domain::KeyedClassChild)
+            .fixed(&table.get().to_le_bytes())
+            .fixed(&owner.to_le_bytes())
+            .framed(key)
+            .slot();
+        self.place_child(EntityId::new(table, slot, 0), owner)
+    }
+
+    fn place_child(&mut self, entity: EntityId, owner: EntityId) -> Result<EntityId, Error> {
+        let table = entity.table();
         let class =
             (self.schema.classes().child(table)).filter(|class| class.owner == owner.table());
         let Some(class) = class else {
@@ -138,7 +159,6 @@ impl Tx {
             ));
         };
         let placement = require(&mut self.rows, owner)?;
-        let entity = self.mint(table);
         self.insert(entity, placement.cluster, placement.scope)?;
         self.relate(class.via, entity, owner)?;
         Ok(entity)

@@ -123,6 +123,7 @@ pub struct Supplier {
 #[derive(WorthSchema)]
 #[worth(entity = "cad.order")]
 pub struct Order {
+    #[worth(weak_ref = "supplier of record on the order")]
     pub supplier: EntityRef<Supplier>,
 }
 

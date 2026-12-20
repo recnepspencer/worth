@@ -57,6 +57,7 @@ impl<const N: usize> fmt::Display for BoundedString<N> {
 }
 
 impl<const N: usize> WorthBinaryValue for BoundedString<N> {
+    const REFERENCES: crate::References = crate::References::None;
     /// The bound is part of the layout's identity, so a value nesting
     /// `BoundedString<16>` never decodes as one nesting `BoundedString<64>`.
     const FINGERPRINT: TypeFingerprint =
@@ -88,6 +89,7 @@ impl<const N: usize> OrderedKey for BoundedString<N> {
 
 impl<const N: usize> __DerivedFieldMarker for BoundedString<N> {}
 impl<const N: usize> FieldType for BoundedString<N> {
+    const REFERENCE_CONTENT: crate::References = crate::References::None;
     const SHAPE: FieldShape = FieldShape::stored(ValueKind::Text).keyed().text();
     const IDENTITY: TypeFingerprint = Self::FINGERPRINT;
 
@@ -132,6 +134,7 @@ impl<const N: usize> InlineBytes<N> {
 }
 
 impl<const N: usize> WorthBinaryValue for InlineBytes<N> {
+    const REFERENCES: crate::References = crate::References::None;
     const FINGERPRINT: TypeFingerprint =
         bounded(TypeFingerprint::__derived_new("worth.inline_bytes", 1), N);
     const MIN_WIRE_BYTES: usize = worth_value::InlineBytes::MIN_WIRE_BYTES;
@@ -157,6 +160,7 @@ impl<const N: usize> OrderedKey for InlineBytes<N> {
 
 impl<const N: usize> __DerivedFieldMarker for InlineBytes<N> {}
 impl<const N: usize> FieldType for InlineBytes<N> {
+    const REFERENCE_CONTENT: crate::References = crate::References::None;
     const SHAPE: FieldShape = FieldShape::stored(ValueKind::Bytes).keyed();
     const IDENTITY: TypeFingerprint = Self::FINGERPRINT;
 

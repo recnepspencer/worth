@@ -131,6 +131,7 @@ domains! {
     /// A branch row's slot from its table, scope and caller key
     /// ([`crate::EntityId::keyed`]).
     KeyedEntity => "worth.keyed-entity.v1",
+    KeyedClassChild => "worth.keyed-class-child.v1",
     /// A hybrid signing key's id from both of its public keys.
     SsoSigningKey => "worth.sso.signing-key.v1",
     /// A downstream application's domain-separated content digest,

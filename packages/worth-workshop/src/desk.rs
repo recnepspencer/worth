@@ -20,7 +20,7 @@ use worth_sso::{
 use crate::erp::{PoRef, SyncPurchaseOrderToErp, SYNC_LEASE};
 use crate::program::{
     line_key, line_ref, line_scope, order_key, order_ref, order_scope, AcceptPrice, DraftOrder,
-    PoLine, PurchaseOrder, RevisePrice, SubmitOrder, Workshop, ERP_DRAFT, ERP_SUBMITTED,
+    LineOf, PoLine, PurchaseOrder, RevisePrice, SubmitOrder, Workshop, ERP_DRAFT, ERP_SUBMITTED,
     SHIPMENT_NONE,
 };
 use crate::Error;
@@ -258,7 +258,7 @@ impl PurchaseDesk {
             )?;
             d.in_scope(line_scope());
             for (line, new) in (1..).zip(&order.lines) {
-                d.insert_keyed(
+                let id = d.insert_keyed(
                     &line_key(order.number, line),
                     PoLine {
                         po,
@@ -271,6 +271,7 @@ impl PurchaseDesk {
                         line_total_cents: 0,
                     },
                 )?;
+                d.relate::<LineOf>(id, po)?;
             }
             Ok(())
         })?;

@@ -111,7 +111,9 @@ atomic_field!(Outline, Scrawl, Digests);
 #[derive(WorthSchema)]
 #[worth(entity = "sketch.sketch")]
 pub struct Sketch {
+    #[worth(no_refs)]
     pub outline: Outline,
+    #[worth(no_refs)]
     pub scrawl: Scrawl,
 }
 
@@ -119,6 +121,7 @@ pub struct Sketch {
 #[derive(WorthSchema)]
 #[worth(entity = "sketch.release")]
 pub struct Release {
+    #[worth(no_refs)]
     pub digests: Digests,
     pub total: BigInt,
 }
