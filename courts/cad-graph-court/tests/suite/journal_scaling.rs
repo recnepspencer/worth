@@ -260,7 +260,9 @@ fn large_indexed_batch_survives_power_loss() {
     assert!(large.commit.bytes <= small.commit.bytes * 11);
     assert!(large.commit.count <= small.commit.count * 11);
     assert!(large.peak <= small.peak * 11);
-    // Linear growth alone would also admit a second full settlement graph.
+    // Linear growth alone also admits repeated merge buffers and a second
+    // full settlement graph. Bound both total requests and live storage.
+    assert!(large.commit.bytes < 8_000_000_000, "{:?}", large.commit);
     assert!(
         large.peak < 1_300_000_000,
         "live commit bytes {}",

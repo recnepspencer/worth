@@ -91,14 +91,16 @@ fn latest_changes<K: Ord, V>(edits: impl IntoIterator<Item = Edit<K, V>>) -> Vec
         })
         .collect();
     changes.sort_by(|left, right| left.0.cmp(&right.0));
-    let mut latest: Vec<Change<K, V>> = Vec::with_capacity(changes.len());
-    for change in changes {
-        match latest.last_mut() {
-            Some(last) if last.0 == change.0 => *last = change,
-            _ => latest.push(change),
+    // The sort is stable. dedup_by removes its first argument, so move
+    // the later edit into the retained slot, including its key.
+    changes.dedup_by(|later, earlier| {
+        if later.0 != earlier.0 {
+            return false;
         }
-    }
-    latest
+        mem::swap(later, earlier);
+        true
+    });
+    changes
 }
 
 /// Applies sorted, distinct `changes` below `node`, copying it first unless
@@ -126,7 +128,13 @@ where
                     0 => 0,
                     _ => rest.partition_point(|(key, _)| key < child.first()),
                 };
-                let part = rest.split_off(split);
+                // A sorted run often belongs entirely to one subtree.
+                // Hand down the buffer instead of copying it at every level.
+                let part = if split == 0 {
+                    mem::take(&mut rest)
+                } else {
+                    rest.split_off(split)
+                };
                 if part.is_empty() {
                     continue;
                 }
@@ -134,6 +142,9 @@ where
                 height = 1 + apply(&mut below, part, store)?;
                 child.link = Link::Resident(below);
                 child.refresh();
+                if rest.is_empty() {
+                    break;
+                }
             }
             rebalance(children, store)?;
             children.shrink_to_fit();
