@@ -192,6 +192,14 @@ impl<P> PinnedSnapshot<P> {
         let decl = fresh_producer::<W>()?;
         let pinned = &self.pinned;
         call.enter(pinned, decl, &reading)?;
+        // Nested demands come back through this same root. An unpublished
+        // view must never consult a slot, advance versions or join a flight.
+        if pinned.is_attempt() {
+            let disclosure = MemoDisclosure::capture(pinned)?;
+            return self
+                .compute::<W>(&disclosure, reading, produce, call)
+                .map(|(_, output)| output);
+        }
         let slot = call
             .persist
             .then(|| persisted::Slot::open(pinned, decl, &reading))
@@ -297,6 +305,10 @@ impl<P> PinnedSnapshot<P> {
         .and_then(|output| Ok((encode_atomic(&output)?, output)));
         #[cfg(debug_assertions)]
         drop(scope);
+        if pinned.is_attempt() {
+            // The preview releases the shared observation at callback exit.
+            return produced;
+        }
         let evidence = call.evidence.get_mut();
         let own = snapshot.pinned().producer_views()?;
         // A still-suspended call unwound inside a caught child panic.
