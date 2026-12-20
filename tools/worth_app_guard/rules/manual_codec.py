@@ -12,6 +12,11 @@ reference. Code that writes its own skips all of that:
   byte format (`bincode::`, `postcard::`, `serde_json::`, ...) or a serde
   derive, which would put bytes no fingerprint describes into a column.
 
+Every name is followed through renames and aliases, grouped imports
+included; paths may be absolute (`::worth_value::..`) and names raw
+(`r#FINGERPRINT`). An `impl` header is read with its delimiters balanced,
+so `[u8; 4]` or `{ N }` inside its generics never ends it early.
+
 Reading a derived fingerprint (`Reading::FINGERPRINT.wire_tag()`) and
 bounding a generic by either trait stay free. `macro-private` refuses the
 derive's `__derived_*` plumbing and `__DerivedFieldMarker`.
@@ -23,34 +28,78 @@ import re
 from worth_app_guard.app import App
 from worth_app_guard.source import Finding
 
-FINGERPRINT_CONSTANT = re.compile(r"\bconst\s+(FINGERPRINT|IDENTITY)\s*:")
-YIELDS = r"(?:\b(?:const|static)\s+\w+\s*:|->)\s*(?:\w+\s*::\s*)*"
-SERDE_FORMAT = re.compile(
-    r"\b(bincode|postcard|serde_json|serde_cbor|ciborium|rmp_serde|bcs|borsh)\s*::")
-SERDE_DERIVE = re.compile(r"#\s*\[\s*derive\s*\([^)]*\b(Serialize|Deserialize)\b")
+FINGERPRINT_CONSTANT = re.compile(r"\bconst\s+(?:r#)?(FINGERPRINT|IDENTITY)\s*:")
+PATH = r"\s*(?:::\s*)?(?:(?:r#)?\w+\s*::\s*)*(?:r#)?"
+YIELDS = re.compile(r"(?:\b(?:const|static)\s+(?:r#)?\w+\s*:|->)" + PATH + r"\Z")
+IMPL = re.compile(r"\bimpl\b")
+SERDE_FORMATS = ("bincode", "postcard", "serde_json", "serde_cbor", "ciborium", "rmp_serde",
+                 "bcs", "borsh")
+DERIVE = re.compile(r"#\s*\[\s*derive\s*\(")
+OPENS, CLOSES = "([{<", ")]}>"
+
+
+def depths(text: str, start: int = 0):
+    """Each offset from `start` with its depth inside `()`, `[]`, `{}` and
+    `<>`, counted before the character there (an arrow's `>` closes nothing)."""
+    depth = 0
+    for i in range(start, len(text)):
+        c = text[i]
+        yield i, depth
+        if c in OPENS:
+            depth += 1
+        elif c in CLOSES and not (c == ">" and text[i - 1] == "-"):
+            depth = max(depth - 1, 0)
+
+
+def balanced_end(text: str, start: int, stop: str) -> int:
+    """The first offset from `start` holding a character of `stop` at depth 0."""
+    return next((i for i, depth in depths(text, start) if depth == 0 and text[i] in stop
+                 and not (text[i] == ">" and text[i - 1] == "-")), len(text))
+
+
+def implemented_trait(code: str, impl: re.Match[str]) -> tuple[str, int] | None:
+    """The last path segment of the trait an `impl .. for` header names,
+    with its offset; `None` for an inherent `impl`."""
+    header = code[impl.end():balanced_end(code, impl.end(), "{;")]
+    generics = re.match(r"\s*<", header)
+    start = balanced_end(header, generics.end(), ">") + 1 if generics else 0
+    level = dict(depths(header, start))
+    for m in re.finditer(r"\bfor\b(?!\s*<)", header[start:]):
+        if level[start + m.start()] == 0:
+            trait = header[start:start + m.start()].rstrip()
+            trait = trait[:trait.index("<")].rstrip() if trait.endswith(">") else trait
+            name = re.search(r"(\w+)\Z", trait)
+            return (name.group(1), impl.end() + start + name.start(1)) if name else None
+    return None
 
 
 def check(app: App):
     codec, fingerprint = app.names("WorthBinaryValue", "FieldType"), app.names("TypeFingerprint")
     column = app.names("ColumnWriter", "ColumnReader", "InlineBytes")
+    formats, derives = app.names(*SERDE_FORMATS), app.names("Serialize", "Deserialize")
     for s in app.sources:
-        for m in codec.finditer(s, r"\s*(?:<[^{};]*>)?\s+for\b"):
-            header = max(s.code.rfind(c, 0, m.start()) for c in ";{}") + 1
-            if re.search(r"\bimpl\b", s.code[header:m.start()]):
-                yield Finding(s.path, s.line(m.start()),
-                              f"hand-written `{m.group('name')}` impl; derive `WorthBinaryValue`")
+        for impl in IMPL.finditer(s.code):
+            trait = implemented_trait(s.code, impl)
+            if trait and codec.visible(s, *trait):
+                yield Finding(s.path, s.line(trait[1]),
+                              f"hand-written `{trait[0]}` impl; derive `WorthBinaryValue`")
         for m in FINGERPRINT_CONSTANT.finditer(s.code):
             yield Finding(s.path, s.line(m.start()),
                           f"`{m.group(1)}` defined by hand; only the derive folds a fingerprint")
         for m in fingerprint.finditer(s, r"\b"):
-            yields = re.search(YIELDS + r"\Z", s.code[max(0, m.start() - 120):m.start()])
+            yields = YIELDS.search(s.code, max(0, m.start() - 160), m.start())
             if yields and not FINGERPRINT_CONSTANT.match(yields.group()):
                 yield Finding(s.path, s.line(m.start()),
                               "a fingerprint built or delegated by hand; derive `WorthBinaryValue`")
         if not column.any(s, 0, len(s.code)):
             continue
-        for pattern in (SERDE_FORMAT, SERDE_DERIVE):
-            for m in pattern.finditer(s.code):
+        for m in formats.finditer(s, r"\s*::"):
+            yield Finding(s.path, s.line(m.start()),
+                          f"serde `{m.group('name')}` beside column bytes; "
+                          "store values through `WorthBinaryValue`")
+        for d in DERIVE.finditer(s.code):
+            end = balanced_end(s.code, d.end(), ")")
+            for m in derives.finditer(s, "", d.end(), end):
                 yield Finding(s.path, s.line(m.start()),
-                              f"serde `{m.group(1)}` beside column bytes; "
+                              f"serde `{m.group('name')}` derive beside column bytes; "
                               "store values through `WorthBinaryValue`")

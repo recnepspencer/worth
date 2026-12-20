@@ -102,7 +102,10 @@ its stored bytes:
 Read the field and compare the values. The identity of an evolving type
 (`TypeFingerprint::identity_tag`) folds its evolution schedule, so an
 otherwise identical type that does not evolve is another type and cannot
-name the field. A merge or diff sees a value
+name the field. Nor can a row type that only shares a registered entity's
+name, and so its table: a live view of a query over it does not open, and
+`expect_field` through it refuses unless the field reference names the
+registered field's own type (`Error::Unsupported`). A merge or diff sees a value
 rewritten in the current layout as changed.
 
 ## Opaque payloads

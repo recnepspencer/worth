@@ -148,6 +148,7 @@ mod suite {
     mod sealed_release_branches;
     mod secret_reveal;
     mod settlement_indexes;
+    mod shadow_row_types;
     mod spatial_and_each_indexes;
     mod speculative_branches_at_close;
     mod spilled_effect_payloads;

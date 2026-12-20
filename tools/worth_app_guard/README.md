@@ -54,14 +54,15 @@ positive and two negative cases per rule.
 | `unbounded-compute` | error | `ExecutionBudget::new(None, ..)`, `::UNLIMITED`, `::default()`, `CancellationToken::never()` / `::default()`, a `compute_job` run never calling `.work()`, `.check_stop` or `.charge`, directly or through a function in the same file |
 | `shadow-authority` | error | outside `composition_root`, a struct keeping `Arc`/`Weak` of a `Home` beside a `PinnedSnapshot` or `Session`, or an `impl Deref` targeting one |
 | `unclassed-ref` | advisory | a `#[derive(WorthSchema)]` struct with an `EntityRef<..>` field and no `disclosed_with` |
-| `manual-codec` | error | an `impl` of `WorthBinaryValue` or `FieldType`; a `FINGERPRINT` or `IDENTITY` constant, or a `const`, `static` or `fn` yielding a `TypeFingerprint` (a fingerprint delegated to another type); in a file naming `ColumnWriter`, `ColumnReader` or `InlineBytes`, a serde byte format (`bincode::`, `postcard::`, `serde_json::`, ..) or serde derive |
-| `macro-private` | error | `__private` / `__derived` anywhere in app source, `#[cfg(test)]` items included |
+| `manual-codec` | error | an `impl` of `WorthBinaryValue` or `FieldType` (its header read with delimiters balanced); a `FINGERPRINT` or `IDENTITY` constant, or a `const`, `static` or `fn` yielding a `TypeFingerprint` (a fingerprint delegated to another type), absolute paths and raw names included; in a file naming `ColumnWriter`, `ColumnReader` or `InlineBytes`, a serde byte format (`bincode::`, `postcard::`, `serde_json::`, ..) or a `Serialize`/`Deserialize` derive, renames and grouped renames followed |
+| `macro-private` | error | any identifier beginning `__private`, `__derived` or `__Derived` (`TypeFingerprint::__derived_new`, `__DerivedFieldMarker`), raw (`r#..`) or not, anywhere in app source, `#[cfg(test)]` items included |
 | `clippy-policy` | error | with `clippy_toml` declared: a declared file Clippy never discovers (it must be `clippy.toml` or `.clippy.toml` beside the root's workspace `Cargo.toml`), a package that discovers no config under the root, a config under the root that lacks a policy path, or a workspace or package that does not deny `clippy::disallowed_methods` |
 
 The names `Reading`, `ScopeKey`, `ExecutionBudget`, `CancellationToken`,
 `Arc`, `Weak`, `Home`, `PinnedSnapshot`, `Session`, `EntityRef`,
 `WorthSchema`, `WorthBinaryValue`, `FieldType`, `TypeFingerprint`,
-`ColumnWriter`, `ColumnReader` and `InlineBytes` are followed through `use .. as` renames and `type` aliases
+`ColumnWriter`, `ColumnReader`, `InlineBytes`, `Serialize`, `Deserialize`
+and the serde format crates are followed through `use .. as` renames and `type` aliases
 (`names.py`). A binding applies only where it is in scope: inside the block
 that writes it or, when written at a file's top level, in that file and
 wherever another file imports it.

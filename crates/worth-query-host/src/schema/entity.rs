@@ -19,7 +19,7 @@ use worth_query_decl::{
 use worth_relational::{
     AspectDecl, AspectMerge, ManualField, ManualSides, RelationDecl, SchemaBuilder, UniqueDecl,
 };
-use worth_value::{GraphLaw, ValueKind};
+use worth_value::{GraphLaw, TypeFingerprint, ValueKind};
 
 use super::ids::{aspect_id, field_aspect_id};
 use super::projection::Projection;
@@ -105,6 +105,51 @@ fn field_aspect(
 }
 
 impl EntityLayout {
+    /// Admits `declared`, a typed row standing for this entity: it holds
+    /// the registered field types, position by position. A row type that
+    /// only shares this entity's name, and so its table, would otherwise
+    /// reach the registered fields through field references of its own.
+    pub(crate) fn admit_row_type(&self, declared: &EntityDecl) -> Result<(), Error> {
+        let declared = declared.field_decls();
+        let same = |(typed, registered): (&FieldDecl, &FieldDecl)| {
+            typed.identity().identity_tag() == registered.identity().identity_tag()
+        };
+        if declared.len() != self.fields.len() || !declared.iter().zip(self.fields).all(same) {
+            return Err(Error::unsupported(
+                self.name,
+                "a row type named after this entity declares other field types; use the registered entity",
+            ));
+        }
+        Ok(())
+    }
+
+    /// Admits a typed reference to `field` whose stored bytes are compared
+    /// or keyed: it names the registered field's own type, and that type
+    /// keeps one stored layout, so the bytes stand for the value.
+    pub(crate) fn admit_byte_use(
+        &self,
+        field: usize,
+        identity: TypeFingerprint,
+    ) -> Result<(), Error> {
+        let registered = (self.fields.get(field)).ok_or(Error::unsupported(
+            self.name,
+            "a field past the entity's declared fields",
+        ))?;
+        if registered.identity().identity_tag() != identity.identity_tag() {
+            return Err(Error::unsupported(
+                registered.name(),
+                "a row type named after this entity holds another type here; use the registered entity's field constants",
+            ));
+        }
+        if registered.identity().evolves() {
+            return Err(Error::unsupported(
+                registered.name(),
+                "the field holds an evolving type, whose earlier layouts stay stored as written; compare its values, never its bytes",
+            ));
+        }
+        Ok(())
+    }
+
     /// The layout of rows of `table` holding `fields`, one aspect each,
     /// with no key, owner or derived aspect: an entity's fields, or an
     /// identified edge's payload. An `isolated` row keeps its entity

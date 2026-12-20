@@ -5,6 +5,7 @@ use worth_authz::{Ability, DisclosedOptional};
 use worth_id::{EntityId, Stamp};
 use worth_query_decl::{Declares, Entity, EntityRef, FieldRef, FieldType, WorthEntity};
 use worth_relational::ExpectedHeadToken;
+use worth_value::TypeFingerprint;
 
 use super::Draft;
 use crate::Error;
@@ -40,7 +41,9 @@ impl<P, A> Draft<'_, P, A> {
     /// precondition can never confirm a guess at a withheld value
     /// ([`Error::Withheld`]). A field holding an evolving type does not
     /// build: a value stored in an earlier layout never equals the bytes of
-    /// the value it reads back as.
+    /// the value it reads back as. Nor does a row type that only shares the
+    /// entity's name reach it: `field` must name the registered field's own
+    /// type ([`Error::Unsupported`]).
     pub fn expect_field<E: WorthEntity, T: FieldType, const I: u16>(
         &mut self,
         id: EntityRef<E>,
@@ -60,7 +63,7 @@ impl<P, A> Draft<'_, P, A> {
             Some(value) => value.write_slot()?,
             None => None,
         };
-        self.expect_cell(id.id(), field.index(), expected)?;
+        self.expect_cell(id.id(), (field.index(), T::IDENTITY), expected)?;
         Ok(self)
     }
 
@@ -73,12 +76,13 @@ impl<P, A> Draft<'_, P, A> {
     fn expect_cell(
         &mut self,
         entity: EntityId,
-        field: usize,
+        (field, identity): (usize, TypeFingerprint),
         expected: Option<worth_value::Value>,
     ) -> Result<(), Error> {
+        let layout = self.core.lowered.layout(entity.table())?;
+        layout.admit_byte_use(field, identity)?;
         self.visible(entity)?;
         let (aspect, _) = self.core.lowered.field_cell(entity.table(), field)?;
-        let layout = self.core.lowered.layout(entity.table())?;
         // Compared only once the writer observes the cell in full, so a
         // precondition never confirms a guess at a withheld value; a
         // withheld cell is never read.
