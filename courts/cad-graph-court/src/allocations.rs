@@ -6,9 +6,14 @@ use std::cell::Cell;
 
 thread_local! {
     static ALLOCATIONS: Cell<(u64, u64)> = const { Cell::new((0, 0)) };
+    static RELEASED: Cell<u64> = const { Cell::new(0) };
 }
 
 struct CountingAllocator;
+
+fn release(bytes: usize) {
+    let _ = RELEASED.try_with(|count| count.set(count.get() + bytes as u64));
+}
 
 fn count(bytes: usize) {
     // `try_with`: an allocation during thread teardown is simply not counted.
@@ -36,12 +41,14 @@ unsafe impl GlobalAlloc for CountingAllocator {
     }
 
     unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
+        release(layout.size());
         count(new_size);
         // SAFETY: forwarded unchanged.
         unsafe { System.realloc(ptr, layout, new_size) }
     }
 
     unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
+        release(layout.size());
         // SAFETY: forwarded unchanged.
         unsafe { System.dealloc(ptr, layout) }
     }
@@ -49,6 +56,13 @@ unsafe impl GlobalAlloc for CountingAllocator {
 
 #[global_allocator]
 static COUNTING: CountingAllocator = CountingAllocator;
+
+/// Requested bytes less released bytes on this thread. Take differences
+/// around synchronous work. A release can predate the measurement's first
+/// allocation, so the balance is signed.
+pub fn byte_balance() -> i128 {
+    i128::from(ALLOCATIONS.with(Cell::get).1) - i128::from(RELEASED.with(Cell::get))
+}
 
 /// What a piece of work allocated on this thread.
 // v2-guard: plain-data

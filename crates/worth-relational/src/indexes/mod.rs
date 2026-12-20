@@ -4,6 +4,7 @@
 
 mod arena;
 mod corpus;
+mod empty;
 mod group;
 mod interval;
 mod inverse;
@@ -15,6 +16,7 @@ mod probe;
 pub(crate) use probe::meets;
 mod probes;
 mod settlement;
+mod slots;
 mod spatial;
 pub(crate) use settlement::{box_of, corners, field, rank_of, Extent, Watch};
 mod tracked;
@@ -45,6 +47,7 @@ use crate::rows::{RowKey, Scope, RESERVED_CLUSTERS};
 use crate::schema::{ExtractInput, IndexDecl, Schema};
 use crate::Error;
 use arena::DenseArena;
+use empty::EmptySlots;
 use group::GroupSlot;
 use interval::IntervalSlot;
 pub(crate) use interval::{interval, interval_of};
@@ -56,13 +59,13 @@ use text::TextIndex;
 
 #[derive(Clone)]
 enum IndexSlot {
-    GroupSum(GroupSlot),
-    Ordered(OrderedIndex),
-    Spatial(GridIndex),
-    Text(TextIndex),
-    Arena(DenseArena),
-    Interval(IntervalSlot),
-    Multikey(MultikeySlot),
+    GroupSum(Arc<GroupSlot>),
+    Ordered(Arc<OrderedIndex>),
+    Spatial(Arc<GridIndex>),
+    Text(Arc<TextIndex>),
+    Arena(Arc<DenseArena>),
+    Interval(Arc<IntervalSlot>),
+    Multikey(Arc<MultikeySlot>),
 }
 
 /// One row change as an index sees it.
@@ -76,23 +79,47 @@ pub(crate) struct IndexedChange<'a> {
     pub(crate) text_scope: Option<ScopeKey>,
 }
 
+impl IndexedChange<'_> {
+    fn feeds(&self, decl: &IndexDecl) -> bool {
+        if self.key.aspect() != decl.aspect() {
+            return false;
+        }
+        // Several ordered keys can read different fields of one aspect.
+        // Owner moves still feed their partitions below. A text posting
+        // can move scopes even when every field is unchanged.
+        let changed = |at: usize| {
+            self.before.and_then(|row| row.get(at)) != self.after.and_then(|row| row.get(at))
+        };
+        match *decl {
+            IndexDecl::Ordered { field, .. } => changed(field),
+            IndexDecl::Interval { low, high, .. } => changed(low) || changed(high),
+            IndexDecl::Text { .. }
+            | IndexDecl::GroupSum { .. }
+            | IndexDecl::Spatial { .. }
+            | IndexDecl::Arena { .. }
+            | IndexDecl::Multikey { .. } => true,
+        }
+    }
+}
+
 #[derive(Clone)]
 pub struct IndexSet {
-    slots: Arc<Vec<IndexSlot>>,
+    slots: slots::Slots,
     partitions: partitions::Partitions,
     pages: Pages,
 }
 
 impl IndexSet {
     pub(crate) fn new(schema: &Schema, pages: &Pages) -> Result<Self, Error> {
+        let mut empty = EmptySlots::default();
         let slots = schema
             .indexes()
             .iter()
             .enumerate()
-            .map(|(position, decl)| Self::empty_slot(schema, pages, position, decl))
+            .map(|(position, decl)| Self::empty_slot(schema, pages, position, decl, &mut empty))
             .collect::<Result<_, Error>>()?;
         Ok(Self {
-            slots: Arc::new(slots),
+            slots: slots::Slots::new(slots),
             partitions: worth_ptree::PTree::new(crate::pages::PagedTreeStore::over(pages)),
             pages: pages.clone(),
         })
@@ -141,7 +168,11 @@ impl IndexSet {
         if schema.indexes().len() != self.slots.len() {
             return Err(Error::Corrupt("index slot count"));
         }
-        for (position, (decl, slot)) in schema.indexes().iter().zip(self.slots.iter()).enumerate() {
+        for (position, decl) in schema.indexes().iter().enumerate() {
+            let slot = self
+                .slots
+                .get(position)
+                .ok_or(Error::Corrupt("index slot count"))?;
             match (decl, slot) {
                 (IndexDecl::GroupSum { aspect, unit, .. }, IndexSlot::GroupSum(index))
                     if index.binding == GroupSlot::binding(schema, position, *aspect, unit)? => {}
@@ -171,11 +202,14 @@ impl IndexSet {
         if changes.is_empty() {
             return Ok(());
         }
-        let slots = Arc::make_mut(&mut self.slots);
-        for (decl, slot) in schema.indexes().iter().zip(slots.iter_mut()) {
+        for (position, decl) in schema.indexes().iter().enumerate() {
             // A text index may share an ordered field. Its disclosure
             // scopes are fed only from complete committed row images.
-            if include(decl) {
+            if include(decl) && changes.iter().any(|change| change.feeds(decl)) {
+                let slot = self
+                    .slots
+                    .get_mut(position)
+                    .ok_or(Error::Corrupt("index slot count"))?;
                 Self::feed_slot(&self.pages, schema, changes, decl, slot)?;
             }
         }
@@ -187,21 +221,21 @@ impl IndexSet {
         pages: &Pages,
         position: usize,
         decl: &IndexDecl,
+        empty: &mut EmptySlots,
     ) -> Result<IndexSlot, Error> {
         Ok(match *decl {
-            IndexDecl::GroupSum { aspect, unit, .. } => IndexSlot::GroupSum(GroupSlot::new(
-                GroupSlot::binding(schema, position, aspect, unit)?,
-                pages,
+            IndexDecl::GroupSum { aspect, unit, .. } => IndexSlot::GroupSum(Arc::new(
+                GroupSlot::new(GroupSlot::binding(schema, position, aspect, unit)?, pages),
             )),
-            IndexDecl::Ordered { .. } => IndexSlot::Ordered(OrderedIndex::new(pages)),
-            IndexDecl::Spatial { .. } => IndexSlot::Spatial(GridIndex::new(pages)),
+            IndexDecl::Ordered { .. } => empty.ordered(pages),
+            IndexDecl::Spatial { .. } => empty.spatial(pages),
             IndexDecl::Text { aspect, field } => {
                 let policy = text_policy(schema, aspect, field)?;
-                IndexSlot::Text(TextIndex::new(field, policy, pages)?)
+                empty.text(pages, field, policy)?
             }
-            IndexDecl::Arena { .. } => IndexSlot::Arena(DenseArena::new(pages)),
-            IndexDecl::Interval { .. } => IndexSlot::Interval(IntervalSlot::new(pages)),
-            IndexDecl::Multikey { .. } => IndexSlot::Multikey(MultikeySlot::new(pages)),
+            IndexDecl::Arena { .. } => empty.arena(pages),
+            IndexDecl::Interval { .. } => empty.interval(pages),
+            IndexDecl::Multikey { .. } => empty.multikey(pages),
         })
     }
 
@@ -223,9 +257,11 @@ impl IndexSet {
                 .filter(|change| change.key.aspect() == decl.aspect())
         };
         match (decl, slot) {
-            (IndexDecl::GroupSum { .. }, IndexSlot::GroupSum(index)) => index.update(mine())?,
+            (IndexDecl::GroupSum { .. }, IndexSlot::GroupSum(index)) => {
+                Arc::make_mut(index).update(mine())?
+            }
             (IndexDecl::Ordered { field, .. }, IndexSlot::Ordered(index)) => {
-                index.update(mine().map(|change| {
+                Arc::make_mut(index).update(mine().map(|change| {
                     (
                         change.key.entity(),
                         change.before.and_then(|fields| fields.get(*field)),
@@ -233,14 +269,14 @@ impl IndexSet {
                     )
                 }))?
             }
-            (IndexDecl::Spatial { .. }, IndexSlot::Spatial(index)) => index
+            (IndexDecl::Spatial { .. }, IndexSlot::Spatial(index)) => Arc::make_mut(index)
                 .update(mine().map(|change| (change.key.entity(), change.before, change.after)))?,
             (IndexDecl::Text { .. }, IndexSlot::Text(index)) => {
-                index.update(mine(), |fields| keys(fields, decl))?;
+                Arc::make_mut(index).update(mine(), |fields| keys(fields, decl))?;
             }
             (IndexDecl::Interval { low, high, .. }, IndexSlot::Interval(index)) => {
                 let of = |fields: &[Value]| interval_of(fields, *low, *high);
-                index.update(mine().map(|change| {
+                Arc::make_mut(index).update(mine().map(|change| {
                     (
                         change.key.entity(),
                         change.before.and_then(of),
@@ -258,9 +294,9 @@ impl IndexSet {
                 for change in mine() {
                     postings.push((change.key.entity(), of(change.before)?, of(change.after)?));
                 }
-                index.update(postings)?;
+                Arc::make_mut(index).update(postings)?;
             }
-            (IndexDecl::Arena { .. }, IndexSlot::Arena(index)) => index.update(
+            (IndexDecl::Arena { .. }, IndexSlot::Arena(index)) => Arc::make_mut(index).update(
                 mine().map(|change| (change.key.cluster(), change.key.entity(), change.after)),
             )?,
             _ => return Err(Error::Schema("index slot does not match its declaration")),

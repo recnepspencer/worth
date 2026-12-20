@@ -42,6 +42,7 @@ impl IndexSet {
             return Ok(());
         }
         let mut edits = Vec::with_capacity(groups.len());
+        let mut roots = super::EmptySlots::default();
         for (key, group) in groups {
             let (pos, decl) = schema
                 .indexes()
@@ -54,7 +55,7 @@ impl IndexSet {
                 .ok_or(Error::Schema("missing partitioned index"))?;
             let mut slot = match self.partitions.get(&key)? {
                 Some(root) => (*root).clone(),
-                None => Self::empty_slot(schema, &self.pages, pos, decl)?,
+                None => Self::empty_slot(schema, &self.pages, pos, decl, &mut roots)?,
             };
             Self::feed_slot(&self.pages, schema, &group, decl, &mut slot)?;
             let empty = match &slot {

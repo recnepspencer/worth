@@ -42,6 +42,55 @@ fn id(slot: u64) -> EntityId {
     EntityId::new(NODE, slot, 0)
 }
 
+#[test]
+fn one_batch_updates_distant_ordered_roots_across_a_checkpoint_and_tail() {
+    let disk = RamDisk::new();
+    let mut builder = Schema::builder().table(NODE);
+    for i in 1..=1025 {
+        let aspect = SchemaAspectId::new(i);
+        builder = builder
+            .aspect(AspectDecl::field(aspect, NODE, FieldPolicy::Open))
+            .index(IndexDecl::Ordered { aspect, field: 0 });
+    }
+    let schema = builder.build().unwrap();
+    let home = open(&disk, schema.clone(), &clock());
+    let reader = principal(1);
+    admit(&home, reader, SCOPE, &[Ability::Read]);
+    let write = |tx: &mut Tx, i: u32, n| tx.put(id(1), SchemaAspectId::new(i), vec![Value::Int(n)]);
+    home.act(MAIN, |tx| {
+        tx.insert(id(1), cluster_of(SCOPE), SCOPE)?;
+        write(tx, 1, 10)?;
+        write(tx, 32, 20)?;
+        write(tx, 1025, 30)
+    })
+    .unwrap();
+    home.checkpoint().unwrap();
+    home.act(MAIN, |tx| {
+        write(tx, 32, 21)?;
+        write(tx, 33, 40)?;
+        write(tx, 1025, 31)
+    })
+    .unwrap();
+    drop(home);
+    let home = open(&disk, schema, &clock());
+    let current = home.view(MAIN, reader, None).unwrap();
+    home.undo(MAIN, None).unwrap();
+    let prior = home.view(MAIN, reader, None).unwrap();
+    for (view, values) in [(&prior, [10, 20, 30]), (&current, [10, 21, 31])] {
+        for (i, n) in [1, 32, 1025].into_iter().zip(values) {
+            let key = Value::Int(n);
+            assert_eq!(
+                view.ordered(SchemaAspectId::new(i), 0, key.clone()..=key)
+                    .unwrap(),
+                [id(1)]
+            );
+        }
+    }
+    let added = SchemaAspectId::new(33);
+    assert!(prior.ordered(added, 0, ..).unwrap().is_empty());
+    assert_eq!(current.ordered(added, 0, ..).unwrap(), [id(1)]);
+}
+
 fn setup(disk: &RamDisk) -> Home {
     let home = indexed(disk);
     for scope in [SCOPE, OTHER] {

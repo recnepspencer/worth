@@ -21,6 +21,7 @@ mod suite {
     mod fork_grants;
     mod grants_and_step_up;
     mod hundred_thousand_cell_gate;
+    mod index_history;
     mod index_probes;
     mod indexed_disclosure;
     mod keyed_runs;
