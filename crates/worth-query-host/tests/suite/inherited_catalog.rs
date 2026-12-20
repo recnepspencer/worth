@@ -11,6 +11,8 @@ use worth_query_host::{
 
 use super::fixture::{config, entrant, grant, principal, EDITOR};
 
+mod withheld_owner;
+
 #[derive(WorthSchema)]
 #[worth(entity = "catalog.entry")]
 pub struct Entry {

@@ -19,7 +19,7 @@ use worth_id::{BranchId, CommitId, EntityId};
 
 pub use graph::{NeighborBatch, Walk, WalkRelation};
 pub use group::GroupTotal;
-pub use memo::{Confined, Reading};
+pub use memo::{Confined, MemoWriter, Reading};
 pub use preview::PreviewSnapshot;
 
 use worth_authz::PurposeId;

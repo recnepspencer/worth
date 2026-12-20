@@ -88,15 +88,14 @@ pub use memo::{MemoBudget, MemoStats, ProducerStats};
 pub use produce::{Emit, Endpoint, NamePlan, ProducerReads, RowSet, Slot};
 pub use query::{Cursor, QueryPage, QueryPlan, Ranked};
 pub use read::{
-    Confined, GroupTotal, NeighborBatch, PinnedSnapshot, PreviewSnapshot, Reading, Walk,
-    WalkRelation,
+    Confined, GroupTotal, MemoWriter, NeighborBatch, PinnedSnapshot, PreviewSnapshot, Reading,
+    Walk, WalkRelation,
 };
 pub use session::{
-    reveal_intent, ActionPlan, Approval, ChangeKind, ChooseField, ClassOwner, CommitLogPage,
-    CommitRecord, DelegatedGovernance, EdgeChange, FieldConflict, LandedEdge, LandedRow,
-    LandingOutcome, LandingRequest, LifecycleChoice, LifecycleConflict, LiveId, MergeReview,
-    RefTransaction, RowChange, Session, SessionBlobs, SessionBranches, SessionSecrets, SessionUndo,
-    TagChange,
+    reveal_intent, ActionPlan, Approval, ChangeKind, ChooseField, CommitLogPage, CommitRecord,
+    DelegatedGovernance, EdgeChange, FieldConflict, LandedEdge, LandedRow, LandingOutcome,
+    LandingRequest, LifecycleChoice, LifecycleConflict, LiveId, MergeReview, RefTransaction,
+    RowChange, Session, SessionBlobs, SessionBranches, SessionSecrets, SessionUndo, TagChange,
 };
 pub use worth_query_decl::{BlobSlot, Disclosed, FieldType, Seal, Sealed, WorthObservedChannel};
 pub use write::{
@@ -140,9 +139,9 @@ pub use worth_query_decl::ProgramDecl;
 /// is refused with `FollowBudget`.
 pub use worth_relational::MAX_FOLLOW_NODES;
 pub use worth_relational::{
-    ApprovalOutcome, ApprovalProgress, CausalBudget, CommitMeta, DerivedCauseTree, DerivedReport,
-    EdgeChangeKind, EntityLineage, GateReadiness, ImpactReport, LeaseGrant, LeaseState,
-    ReadinessReason, StagedBlobId,
+    ApprovalOutcome, ApprovalProgress, CausalBudget, ClassOwner, CommitMeta, DerivedCauseTree,
+    DerivedReport, EdgeChangeKind, EntityLineage, GateReadiness, ImpactReport, LeaseGrant,
+    LeaseState, ReadinessReason, StagedBlobId,
 };
 pub use worth_relational::{
     AspectMerge, Birth, ConflictKind, DurabilityPolicy, EntityName, ExpectedHeadToken, Fence,

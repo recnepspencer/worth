@@ -13,7 +13,7 @@ use worth_id::{EntityId, SchemaAspectId};
 
 use super::lookup::DisclosedLookup;
 use super::{DisclosedFields, ReadView};
-use crate::rows::{directory_key, named, out_key, Edge, RowKey, Scope, SystemCluster};
+use crate::rows::{directory_key, named, out_key, Edge, RowKey, RowSpace, Scope, SystemCluster};
 use crate::schema::WalkDirection;
 use crate::walks::{adjacent, breadth_first, Adjacency, Route, WalkLimit, Walked};
 use crate::Error;
@@ -35,11 +35,24 @@ pub struct EdgeDiff {
     pub change: EdgeChangeKind,
 }
 
-struct Disclosed<'a, 'd> {
-    view: &'a ReadView,
+/// Adjacency over `rows` as one disclosure shows it: a view's own rows, or
+/// rows no commit holds yet, such as those a merge would land.
+pub(super) struct Disclosed<'a, 'd> {
+    rows: &'a RowSpace,
     disclosure: &'a Disclosure<'d>,
     remaining: Option<usize>,
     truncated: bool,
+}
+
+impl<'a, 'd> Disclosed<'a, 'd> {
+    pub(super) fn over(rows: &'a RowSpace, disclosure: &'a Disclosure<'d>) -> Self {
+        Self {
+            rows,
+            disclosure,
+            remaining: None,
+            truncated: false,
+        }
+    }
 }
 
 impl Disclosed<'_, '_> {
@@ -61,7 +74,7 @@ impl Adjacency for Disclosed<'_, '_> {
         range: &RangeInclusive<RowKey>,
         each: &mut dyn FnMut(EntityId),
     ) -> Result<(), Error> {
-        let rows = self.view.rows();
+        let rows = self.rows;
         rows.scan_while(range, |key, half| {
             if !self.follows(half.cell())? {
                 return Ok(true);
@@ -89,8 +102,11 @@ impl Adjacency for Disclosed<'_, '_> {
     }
 
     fn admits(&mut self, entity: EntityId) -> Result<bool, Error> {
+        let Some(placement) = self.rows.placement(entity)? else {
+            return Ok(false);
+        };
         Ok(matches!(
-            self.view.locate_in(entity, self.disclosure)?,
+            ReadView::disclose_placement(entity, placement, self.disclosure)?,
             DisclosedLookup::Visible(_)
         ))
     }
@@ -206,14 +222,7 @@ impl ReadView {
         read: impl FnOnce(&mut Disclosed<'_, '_>) -> Result<R, Error>,
     ) -> Result<R, Error> {
         self.schema.relation(relation)?;
-        self.disclose(|disclosure| {
-            read(&mut Disclosed {
-                view: self,
-                disclosure,
-                remaining: None,
-                truncated: false,
-            })
-        })
+        self.disclose(|disclosure| read(&mut Disclosed::over(self.rows(), disclosure)))
     }
 
     /// Walk the union in both directions and project its rows under one
@@ -240,12 +249,8 @@ impl ReadView {
             hops.push((relation, WalkDirection::Both));
         }
         self.disclose(|disclosure| {
-            let mut reader = Disclosed {
-                view: self,
-                disclosure,
-                remaining: Some(edges),
-                truncated: false,
-            };
+            let mut reader = Disclosed::over(self.rows(), disclosure);
+            reader.remaining = Some(edges);
             let limit = WalkLimit::new(usize::MAX, rows);
             let walked = breadth_first(&mut reader, Route::Union(&hops), &[root], (limit, None))?;
             let ids: Vec<_> = walked.steps().iter().map(|&(_, id)| id).collect();

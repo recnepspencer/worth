@@ -7,6 +7,7 @@ mod suite {
     mod desk_world;
     mod forks;
     mod manifests;
+    mod memo_writer_and_class_owners;
     mod passkey_device;
     mod price_review;
     mod purchase_flow;

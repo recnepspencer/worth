@@ -5,58 +5,10 @@ use std::collections::BTreeMap;
 
 use worth_id::{EntityId, SchemaAspectId};
 use worth_query_decl::FieldId;
-use worth_relational::{EdgeChangeKind, ReadView, RowDiff, WalkDirection, PRESENCE};
+use worth_relational::{ClassOwner, EdgeChangeKind, LandedOwner, ReadView, RowDiff, PRESENCE};
 
 use crate::home::Core;
 use crate::{Error, PinnedSnapshot};
-
-/// Immediate co-disclosure membership through a single pinned view.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ClassOwner {
-    Root(EntityId),
-    OwnedBy(EntityId),
-    /// A visible row outside all classes.
-    Unclassed,
-    /// Missing or withheld row or owner.
-    Undisclosed,
-}
-
-impl ClassOwner {
-    fn id(self) -> Option<EntityId> {
-        match self {
-            Self::Root(id) | Self::OwnedBy(id) => Some(id),
-            Self::Unclassed | Self::Undisclosed => None,
-        }
-    }
-}
-
-fn class_owner(view: &ReadView, id: EntityId) -> Result<ClassOwner, worth_relational::Error> {
-    if !view.exists(id)? {
-        return Ok(ClassOwner::Undisclosed);
-    }
-    let schema = view.schema();
-    if !schema.in_disclosure_class(id.table()) {
-        return Ok(ClassOwner::Unclassed);
-    }
-    if schema.disclosure_owner_table(id.table()) {
-        return Ok(ClassOwner::Root(id));
-    }
-    // CoDisclosure::validate admits exactly one inheriting relation out
-    // of a child table, its via. Adjacency discloses both endpoints.
-    for kind in schema.policy().inheriting() {
-        if schema
-            .relation(kind.get())
-            .is_ok_and(|relation| relation.from() == id.table())
-        {
-            let owners = view.adjacent((kind.get(), WalkDirection::Out), id, 1)?;
-            return Ok(match owners.steps().first() {
-                Some(&(_, owner)) => ClassOwner::OwnedBy(owner),
-                None => ClassOwner::Undisclosed,
-            });
-        }
-    }
-    Ok(ClassOwner::Undisclosed)
-}
 
 /// How one row changed.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -70,9 +22,9 @@ pub enum ChangeKind {
     Removed,
 }
 
-/// One program row that changed. Snapshot and live differences resolve
-/// class roots on their respective pins. A merge preview has no committed
-/// after-pin and reports edge edits separately via [crate::MergeReview::landed_edges].
+/// One program row that changed. Each owner is the row's class owner in
+/// that side's disclosed projection: snapshot and live differences resolve
+/// it on their two pins, a merge preview on its target before and after.
 // v2-guard: plain-data
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct RowChange {
@@ -80,10 +32,13 @@ pub struct RowChange {
     /// The declared entity the row belongs to.
     pub row: &'static str,
     pub kind: ChangeKind,
-    /// Disclosed class root on the earlier pin, including a root itself.
-    pub before_owner: Option<EntityId>,
-    /// Disclosed class root on the later pin, including a root itself.
-    pub after_owner: Option<EntityId>,
+    /// The class owner on the earlier side; `None` where the row is absent
+    /// or hidden there, so a row that only became visible never tells it
+    /// existed before.
+    pub before_owner: Option<ClassOwner>,
+    /// The class owner on the later side; `None` where the row is absent or
+    /// hidden there.
+    pub after_owner: Option<ClassOwner>,
 }
 
 /// A directed edge added to or removed from the disclosed graph.
@@ -98,9 +53,13 @@ pub struct EdgeChange {
 }
 
 impl<P> PinnedSnapshot<P> {
-    /// Resolve one class hop under this pin's current disclosure fence.
+    /// Resolve one class hop under this pin's current disclosure fence. A
+    /// missing or hidden row answers [`ClassOwner::Undisclosed`].
     pub fn class_owner(&self, id: EntityId) -> Result<ClassOwner, Error> {
-        self.pinned().read(|view| Ok(class_owner(view, id)?))
+        self.pinned().read(|view| {
+            let owner = view.class_owners(&[id])?.into_iter().flatten().next();
+            Ok(owner.unwrap_or(ClassOwner::Undisclosed))
+        })
     }
 
     /// Changes to visible endpoint pairs across commits or branches of one
@@ -208,27 +167,44 @@ impl RowChanges {
         }
     }
 
+    /// The changes with each side's owner resolved on that side's view.
     fn between(
         self,
         from: &ReadView,
         to: &ReadView,
     ) -> Result<Vec<RowChange>, worth_relational::Error> {
-        let mut changes = self.into_changes();
-        for change in &mut changes {
-            if !to.schema().in_disclosure_class(change.entity.table()) {
-                continue;
-            }
-            if change.kind != ChangeKind::Inserted {
-                change.before_owner = class_owner(from, change.entity)?.id();
-            }
-            if change.kind != ChangeKind::Removed {
-                change.after_owner = class_owner(to, change.entity)?.id();
-            }
-        }
-        Ok(changes)
+        let entities: Vec<EntityId> = self.0.keys().copied().collect();
+        let before = from.class_owners(&entities)?;
+        // `attributed` visits the changes in this same entity order.
+        let mut owners = before.into_iter().zip(to.class_owners(&entities)?);
+        Ok(self.attributed(|_| owners.next().unwrap_or_default()))
     }
 
-    pub(crate) fn into_changes(self) -> Vec<RowChange> {
+    /// The changes with their owners as a merge preview landed them.
+    pub(super) fn landed(self, owners: &[LandedOwner]) -> Vec<RowChange> {
+        self.attributed(|entity| {
+            (owners
+                .binary_search_by_key(&entity, |owner| owner.entity)
+                .ok())
+            .and_then(|at| owners.get(at))
+            .map_or((None, None), |owner| (owner.before, owner.after))
+        })
+    }
+
+    /// Every change, in entity order, with the owners `owner` gives its
+    /// entity on each side.
+    fn attributed(
+        self,
+        mut owner: impl FnMut(EntityId) -> (Option<ClassOwner>, Option<ClassOwner>),
+    ) -> Vec<RowChange> {
+        let mut changes = self.into_changes();
+        for change in &mut changes {
+            (change.before_owner, change.after_owner) = owner(change.entity);
+        }
+        changes
+    }
+
+    fn into_changes(self) -> Vec<RowChange> {
         self.0
             .into_values()
             .map(|mut change| {

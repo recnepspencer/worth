@@ -2,7 +2,7 @@
 //! shelves, and its preview settles the same one.
 use super::*;
 use worth_query_decl::WorthRow;
-use worth_query_host::{BranchId, ChooseField, Resolutions, Side as Keep};
+use worth_query_host::{BranchId, ChooseField, ClassOwner, Resolutions, Side as Keep};
 
 impl World {
     pub(super) fn fork(&self) -> BranchId {
@@ -39,16 +39,17 @@ impl World {
             <Crate as WorthRow>::ROW_NAME,
         ];
         landed.retain(|change| !emitted.contains(&change.row));
-        // The preview describes authored edits. The two committed pins
-        // additionally resolve each side against this world's warehouse.
+        // The preview describes authored edits, each owner resolved on the
+        // target before and as merged, exactly as the committed pins do.
         let edits = preview.landed().unwrap();
         assert_eq!(edits.len(), landed.len());
         for (edit, change) in edits.iter().zip(landed) {
-            assert_eq!(
-                (edit.entity, edit.row, &edit.kind),
-                (change.entity, change.row, &change.kind)
-            );
-            let owner = Some(self.warehouse.id());
+            assert_eq!(edit, &change);
+            let warehouse = self.warehouse.id();
+            let owner = Some(match change.entity == warehouse {
+                true => ClassOwner::Root(warehouse),
+                false => ClassOwner::OwnedBy(warehouse),
+            });
             let expected = match change.kind {
                 worth_query_host::ChangeKind::Inserted => (None, owner),
                 worth_query_host::ChangeKind::Updated { .. } => (owner, owner),

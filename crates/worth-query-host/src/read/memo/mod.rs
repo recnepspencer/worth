@@ -25,6 +25,7 @@ use worth_query_decl::{
 use worth_relational::ReadView;
 
 pub use footprint::{Confined, Reading};
+pub use persisted::MemoWriter;
 
 use super::PinnedSnapshot;
 use crate::disclose::Pinned;
@@ -123,8 +124,9 @@ impl<P> PinnedSnapshot<P> {
             ),
             program: self.program,
         };
+        // Every producer reads through `Confined`; an outer pin read traps.
         #[cfg(debug_assertions)]
-        let scope = slot.map(|_| pinned.core.lowered.settlement.enter());
+        let scope = pinned.core.lowered.settlement.enter();
         let produced = produce(&Confined {
             snapshot: &snapshot,
             reading: decl.name(),

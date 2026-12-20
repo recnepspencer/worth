@@ -1,6 +1,6 @@
 name = "host_soundness"
 version = "0.1.0"
-defaultTargets = ["PostureSoundness", "CacheRefinement", "Tier1Exposure", "WatermarkIdempotency", "HistoryInterleaving", "GestureAndWorkIsolation", "RefusalNonInterference", "Governance", "AuditProjection", "ReplayAuthority"]
+defaultTargets = ["PostureSoundness", "CacheRefinement", "Tier1Exposure", "WatermarkIdempotency", "HistoryInterleaving", "GestureAndWorkIsolation", "RefusalNonInterference", "Governance", "AuditProjection", "ReplayAuthority", "ClassOwnerProjection"]
 
 [[lean_lib]]
 name = "PostureSoundness"
@@ -31,3 +31,6 @@ name = "AuditProjection"
 
 [[lean_lib]]
 name = "ReplayAuthority"
+
+[[lean_lib]]
+name = "ClassOwnerProjection"
