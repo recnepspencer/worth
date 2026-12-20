@@ -14,13 +14,15 @@ reference. Code that writes its own skips all of that:
   list to its body, `;` or `where`; a constant's runs from its `:` to its
   `=` or `;`. A callback signature inside either (`fn(..) -> R`,
   `impl Fn(Fp) -> u8`) takes or yields values without declaring one, so
-  it stays free, as does a callback parameter (`f: fn() -> (Fp, u8)`);
+  it stays free (a raw trait too: `impl r#Fn() -> Fp`), as does a
+  callback parameter (`f: fn() -> (Fp, u8)`);
 - in a file naming `ColumnWriter`, `ColumnReader` or `InlineBytes`, a serde
   byte format (`bincode::`, `postcard::`, `serde_json::`, ...) or a serde
   derive, which would put bytes no fingerprint describes into a column.
 
 A `static FINGERPRINT` is no constant: its declared type decides. A
-const generic parameter (`<T, const N: usize>`) declares no item.
+const generic parameter (`<T, const N: usize>`) declares no item; a
+`const` in a macro call or block (`emit!(a, const X: Fp = ..;)`) does.
 
 Every name is followed through renames and aliases, grouped imports
 included; paths may be absolute (`::worth_value::..`) and names raw
@@ -44,7 +46,7 @@ from worth_app_guard.source import Finding
 KEYWORD = r"(?<!r#)\b"  # a keyword, never the raw identifier `r#where` spelled like one
 FINGERPRINT_CONSTANT = re.compile(KEYWORD + r"const\s+(?:r#)?(FINGERPRINT|IDENTITY)\s*:")
 CONSTANT_TYPE = re.compile(KEYWORD + r"(const|static)\s+(?:mut\s+)?(?:r#)?(\w+)\s*:")
-CALLBACK = re.compile(KEYWORD + r"(?:fn|Fn|FnMut|FnOnce)\s*\(")
+CALLBACK = re.compile(r"(?:" + KEYWORD + r"fn|(?:\br#)?\b(?:Fn|FnMut|FnOnce))\s*\(")  # traits may be raw
 WHERE = re.compile(KEYWORD + r"where\b")
 FOR = re.compile(KEYWORD + r"for\b(?!\s*<)")
 FN_ITEM = re.compile(KEYWORD + r"fn\s+(?:r#)?\w+")
@@ -86,22 +88,31 @@ def balanced_end(text: str, start: int, stop: str) -> int:
 
 def generic_parameter(code: str, offset: int) -> bool:
     """Whether the `const` at `offset` opens a const generic parameter
-    (`<T, const N: usize>`) rather than an item: what precedes it, past
-    whitespace and its attributes, is the list's `<` or `,`."""
-    k = offset
-    while True:
-        while k and code[k - 1].isspace():
-            k -= 1
-        if not k or code[k - 1] != "]":
-            return k > 0 and code[k - 1] in "<,"
-        depth = 0
-        for k in range(k - 1, -1, -1):
-            depth += {"]": 1, "[": -1}.get(code[k], 0)
-            if depth == 0:
-                break
-        k = k - 1 if k and code[k - 1] == "#" else k
-        if code[k] != "#":
-            return False
+    (`<T, const N: usize>`) rather than an item: read backwards with
+    `()`, `[]`, `{}` and `<>` balanced (angles only outside the others, an
+    arrow's `>` never), the innermost delimiter around it is a `<`. A
+    `(`, `[`, `{`, a `;` outside them or the file's start makes it an item, such as one
+    inside a macro call (`emit!(a, const X: Fp = ..;)`); attributes and
+    bounds before it (`#[cfg(x)]`, `T: Fn(u8, u8),`) are balanced groups."""
+    stack: list[str] = []
+    for k in range(offset - 1, -1, -1):
+        c = code[k]
+        angle = not stack or stack[-1] == ">"
+        if c in OPENERS or (c == ">" and angle and code[k - 1:k] not in ("-", "=")):
+            stack.append(c)
+        elif c == "<" and angle:
+            if not stack:
+                return True
+            stack.pop()
+        elif c == ";" and all(s == ">" for s in stack):
+            return False  # past the statement or item before it
+        elif c in "([{":
+            while stack and stack[-1] == ">":
+                stack.pop()  # a comparison, never a bracket
+            if not stack:
+                return False
+            stack.pop()
+    return False
 
 
 def constants(code: str):

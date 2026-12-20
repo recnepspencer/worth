@@ -8,7 +8,8 @@ a grouped `{..}` import tree): inside the innermost `{}` block holding it, or, a
 file's top level, through that file and through each `use` naming `Y` in
 another file (the block holding that `use`). Bindings are found to a fixed
 point, so renames of aliases of renames resolve. A raw identifier is its
-plain name (`as r#Fp` binds `Fp`, and `r#Fp` and `Fp` both name it). A
+plain name (`as r#Fp` binds `Fp`, and `r#Fp` and `Fp` both name it),
+except a keyword's, named only raw (`as r#impl`: `r#impl`, never `impl`). A
 grouped `self as Y` renames the path segment its group hangs from
 (`use std::sync::Arc::{self as Y}` renames `Arc`). An alias's right side
 may space its path (`:: a :: X`) and wrap it in parentheses (`((X))`).
@@ -29,6 +30,11 @@ TYPE_ALIAS = re.compile(rf"\btype\s+{RAW}(\w+)\b[^=;]*=([^;]*);")
 PLAIN_ALIAS = re.compile(rf"\s*(?:\(\s*)*(?:::\s*)?(?:{RAW}\w+\s*::\s*)*{RAW}(?P<name>\w+)"
                          r"\s*(?:<.*>)?\s*(?:\)\s*)*", re.S)
 GROUP_PREFIX = re.compile(rf"{RAW}(\w+)\s*::\s*\Z")  # the segment a `{..}` group hangs from
+# Named only raw (`as r#impl` binds `impl`, written `r#impl`): plain, each is its keyword.
+KEYWORDS = frozenset(
+    "abstract as async await become box break const continue do dyn else enum extern false final "
+    "fn for gen if impl in let loop macro match mod move mut override priv pub ref return static "
+    "struct trait true try type typeof unsafe unsized use virtual where while yield".split())
 
 
 @dataclass
@@ -47,7 +53,7 @@ class Names:
         names = self.roots | set(self.scopes)
         if not names:
             return
-        alt = "|".join(sorted(map(re.escape, names)))
+        alt = "|".join(("(?<=r#)" if n in KEYWORDS else "") + re.escape(n) for n in sorted(names))
         pattern = re.compile(rf"\b(?P<name>{alt})\b{suffix}")
         for m in pattern.finditer(s.code, start, len(s.code) if end is None else end):
             if self.visible(s, m.group("name"), m.start()):

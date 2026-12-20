@@ -105,14 +105,33 @@ CASES = [
         "use worth_query_decl::WorthBinaryValue as r#for;\n"
         "pub struct Hand;\n"
         "impl r#for for Hand {}\n"
-        "pub fn sized<const N: usize>() -> [Fp; N] { [u8::FINGERPRINT; N] }\n")}, errors=6),
+        "pub fn sized<const N: usize>() -> [Fp; N] { [u8::FINGERPRINT; N] }\n"
+        "use worth_query_decl::TypeFingerprint as r#impl;\n"
+        "pub fn raw() -> r#impl { u8::FINGERPRINT }\n"
+        "pub fn plain() -> impl Copy { 0u8 }\n")}, errors=7),
+    Case("constants inside macro calls and blocks are items", {"src/lib.rs": (
+        "use worth_value::TypeFingerprint as Fp;\n"
+        "emit!(copy, const FOO: Fp = u8::FINGERPRINT;);\n"
+        "emit!(copy, const FINGERPRINT: Fp = u8::FINGERPRINT;);\n"
+        "emit!([copy, const IDENTITY: u64 = 0;]);\n"
+        "emit! { copy, const BAR: (u8, Fp) = (0, u8::FINGERPRINT); }\n"
+        "pub fn wrapped<F: Fn(u8, u8) -> u8, const N: usize>(_: F) -> [Fp; N] { [u8::FINGERPRINT; N] }\n"
+        "pub fn compared(a: u8, b: u8) -> bool {\n"
+        "    a < b && { if a > b {} const Z: Fp = u8::FINGERPRINT; true }\n"
+        "}\n")}, errors=6),
     Case("const generic parameters declare no constant", {"src/lib.rs": (
         "use worth_value::TypeFingerprint as Fp;\n"
         "pub fn tag<T, const N: usize>(t: T, _: [u8; N]) -> u64 where T: Into<Fp> { t.into().wire_tag() }\n"
         "pub struct Rows<T, #[cfg(all())] const N: usize>(T) where T: Into<Fp>;\n"
         "pub struct Wrap<const FINGERPRINT: u8, T>(T) where T: Into<Fp>;\n"
         "impl<const N: usize, T: Into<Fp>> Rows<T, N> { pub fn tag(self) -> u64 { 0 } }\n"
-        "pub trait Tagged<const N: usize> { fn tag(&self, _: impl Into<Fp>) -> u64; }\n")}),
+        "pub trait Tagged<const N: usize> { fn tag(&self, _: impl Into<Fp>) -> u64; }\n"
+        "pub fn spaced<T, # [cfg(all())] const N: usize>(t: T, _: [u8; N]) -> u64 where T: Into<Fp> { t.into().wire_tag() }\n"
+        "pub fn noted<T, #/* why */[cfg(all())] const N: usize>(t: T) -> u64 where T: Into<Fp> { t.into().wire_tag() }\n"
+        "pub fn bounded<F: Fn(u8, u8) -> u8, const N: usize>(f: F) -> u64 where F: Into<Fp> { 0 }\n"
+        "pub fn shifted<T: From<[u8; 1 << 2]>, const N: usize>(t: T) -> u64 where T: Into<Fp> { 0 }\n"
+        "pub trait Pair<T, const N: usize> where T: Into<Fp> {}\n"
+        "impl<T, const N: usize> Pair<T, N> for Rows<T, N> where T: Into<Fp> {}\n")}),
     Case("aliases spaced, parenthesized, or renamed through a grouped self", {"src/lib.rs": (
         "type r#Tf = ::worth_query_decl :: r#TypeFingerprint;\n"
         "static A: Tf = u8::FINGERPRINT;\n"
@@ -133,7 +152,11 @@ CASES = [
         "pub fn consumer() -> impl Fn(Fp) -> u64 { |f| f.wire_tag() }\n"
         "pub const MAKE: fn() -> (u8, Fp) = || (0, u8::FINGERPRINT);\n"
         "pub fn boxed() -> Box<dyn Fn() -> Vec<Fp> + Send> { Box::new(Vec::new) }\n"
-        "pub fn tag5<T>(t: T) -> u64 where T: Into<Fp> { t.into().wire_tag() }\n")}),
+        "pub fn tag5<T>(t: T) -> u64 where T: Into<Fp> { t.into().wire_tag() }\n"
+        "pub fn raw_maker() -> impl r#Fn() -> Fp { || u8::FINGERPRINT }\n"
+        "pub fn raw_mut() -> impl r#FnMut(Fp) -> u8 { |_| 0 }\n"
+        "pub fn raw_once() -> Box<dyn r#FnOnce() -> (u8, Fp)> { Box::new(|| (0, u8::FINGERPRINT)) }\n"
+        "pub fn raw_arg(f: impl r#Fn() -> Fp) -> (u64, impl r#Fn(Fp) -> u8) { (f().wire_tag(), |_| 0) }\n")}),
     Case("derived codecs, bounds and reading a derived fingerprint", {"src/lib.rs": (
         DERIVED + "pub fn tag() -> u64 { Reading::FINGERPRINT.wire_tag() }\n"
         "pub fn same<T: WorthBinaryValue>() -> bool { <T as FieldType>::IDENTITY.evolves() }\n"
