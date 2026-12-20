@@ -1,5 +1,6 @@
 """Disclosed field dispatch and the application's named merge publication doors."""
 import re
+from itertools import chain
 
 from worth_app_guard.app import App
 from worth_app_guard.source import Finding, enclosing_block
@@ -10,7 +11,7 @@ SELECTED = rf"{FIELDS}\s*(?:\[[^\]]+\]|\.\s*(?:first|last)\(\)\s*\?)"
 MEMBER = rf"\b({SELECTED}|\w+)\s*\.\s*(?:row|field)\b"
 COMPARE = re.compile(rf"{MEMBER}\s*[!=]=\s*{VALUE}|{VALUE}\s*[!=]=\s*{MEMBER}")
 CHOOSER = re.compile(r"\bchoose_field\s*\(")
-PUBLICATION = re.compile(r"\bref_transaction\s*\(\s*\)|\.\s*merge\s*\(")
+PUBLICATION = re.compile(r"(?:\b(?:ref_transaction|merge_branch|try_land)|\.\s*merge)\s*\(")
 
 
 def conflicts(app, source):
@@ -51,10 +52,12 @@ def conflict_ladder(app: App):
 
 
 def landing_door(app: App):
+    transactions = app.names("RefTransaction")
     for source in app.sources:
         if source.path in app.policy.landing_doors:
             continue
-        for m in PUBLICATION.finditer(source.code):
+        associated = transactions.finditer(source, r"\s*::\s*merge\s*\(")
+        for m in chain(PUBLICATION.finditer(source.code), associated):
             yield Finding(source.path, source.line(m.start()), "publish only in a declared landing_doors file")
 
 

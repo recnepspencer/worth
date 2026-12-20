@@ -225,9 +225,10 @@ impl<P: WorthProgram> ReviewCandidate<P> {
         Ok(())
     }
 
-    /// Lands the approved plan as `merger`, refused by the home when the
-    /// plan no longer has the sealed digest or the approver lacks the
-    /// right to approve.
+    /// Lands the approved plan using the resolutions bound to the reviewer
+    /// who opened this candidate. The `merger` session must represent that
+    /// same principal on the target branch. Landing also checks the sealed
+    /// digest and the approver's right to approve.
     pub fn merge(&self, merger: &Session<P>) -> Result<Receipt, Error> {
         let digest = self.sealed().ok_or(Error::NotSealed)?;
         let approval = self.approval.as_ref().ok_or(Error::NotApproved)?;

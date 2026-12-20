@@ -41,13 +41,15 @@ pub enum LandingOutcome<P: WorthProgram> {
 }
 
 impl<P: WorthProgram> SessionBranches<'_, P> {
-    /// Lands `request` into the session's branch when its review shows it
-    /// ready, bound to the reviewed plan, as the session's principal; a
-    /// conflict or a moved plan the merge meets answers `NotReady` with a
-    /// fresh review. A principal no longer active or holding the
-    /// rights the merge needs, a lapsed elevation and every gate and quorum
-    /// are decided again by the merge itself — a gate readiness could not
-    /// judge for the requester too. A refusal may name the gate and a public rule.
+    /// Lands the reviewed plan into the session's branch as its principal.
+    /// A conflict or plan change during landing triggers a fresh review
+    /// and returns `NotReady` if that review succeeds. If supplied resolutions
+    /// are stale at either review, the call returns `MergePlanChanged`
+    /// ([`RefusalKind::Stale`](crate::RefusalKind::Stale)).
+    ///
+    /// Landing rechecks the principal's standing, rights, elevation, quorum
+    /// and every gate, including gates the requester could not judge.
+    /// A refusal may name the gate and a public rule.
     pub fn try_land(&self, request: &LandingRequest<P>) -> Result<LandingOutcome<P>, Error> {
         let review = self.preview_merge(request.source, request.resolutions.as_ref())?;
         if !ready(&review) {

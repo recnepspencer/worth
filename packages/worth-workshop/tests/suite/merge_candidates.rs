@@ -1,5 +1,4 @@
 //! Inspect a Workshop order before landing, including its settled line total.
-#![forbid(unsafe_code)]
 
 use std::sync::Arc;
 use worth_query_decl::{BoundedString, Principal};
@@ -168,7 +167,7 @@ fn settled_inspection_creates_no_branch_wal_or_memo_even_after_crash() -> Test {
 
 // Read the kernel-checked Workshop vector in path order, then the two twins.
 fn vectors() -> Test<Vec<i64>> {
-    let model = include_str!("../../../proofs/lean/merge_candidate/MergeCandidate.lean");
+    let model = include_str!("../../../../proofs/lean/merge_candidate/MergeCandidate.lean");
     let numbers = model
         .lines()
         .find_map(|l| l.strip_prefix("def vectors : List Nat := ["))
