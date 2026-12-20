@@ -84,7 +84,8 @@ CASES = [
         "pub fn sized(_: [u8; 4]) -> Fp { u8::FINGERPRINT }\n"
         "pub fn generic<F: Fn() -> u8>(_: F) -> /* " + "a comment well past two hundred characters " * 5
         + "*/ Fp { u8::FINGERPRINT }\n"
-        "pub trait Made { fn made() -> Fp; }\n")}, errors=5),
+        "pub fn wrapped<F: Fn() -> (u8)>(_: F) -> Fp { u8::FINGERPRINT }\n"
+        "pub trait Made { fn made() -> Fp; }\n")}, errors=6),
     Case("a fingerprint anywhere in a declared type: tuples, nesting, options and arrays", {"src/lib.rs": (
         "use worth_query_decl::TypeFingerprint as r#Fp;\n"
         "pub fn pair() -> (u8, Fp) { (0, u8::FINGERPRINT) }\n"
@@ -94,6 +95,24 @@ CASES = [
         "pub fn deeper() -> (u8, (u8, worth_value::TypeFingerprint)) { (0, (0, u8::FINGERPRINT)) }\n"
         "pub static TWO: [Fp; 2] = [u8::FINGERPRINT; 2];\n"
         "pub fn both() -> (Fp, impl Fn() -> u8) { (u8::FINGERPRINT, || 0) }\n")}, errors=7),
+    Case("a fingerprint static named like a constant, and names raw as keywords", {"src/lib.rs": (
+        "use worth_value::TypeFingerprint as Fp;\n"
+        "pub static FINGERPRINT: Fp = u8::FINGERPRINT;\n"
+        "pub static IDENTITY: (u8, Fp) = (0, u8::FINGERPRINT);\n"
+        "use worth_query_decl::TypeFingerprint as r#where;\n"
+        "pub fn borrowed() -> r#where { u8::FINGERPRINT }\n"
+        "pub fn bounded<T: Into<u8>>(t: T) -> (u8, r#where) where T: Copy { (t.into(), u8::FINGERPRINT) }\n"
+        "use worth_query_decl::WorthBinaryValue as r#for;\n"
+        "pub struct Hand;\n"
+        "impl r#for for Hand {}\n"
+        "pub fn sized<const N: usize>() -> [Fp; N] { [u8::FINGERPRINT; N] }\n")}, errors=6),
+    Case("const generic parameters declare no constant", {"src/lib.rs": (
+        "use worth_value::TypeFingerprint as Fp;\n"
+        "pub fn tag<T, const N: usize>(t: T, _: [u8; N]) -> u64 where T: Into<Fp> { t.into().wire_tag() }\n"
+        "pub struct Rows<T, #[cfg(all())] const N: usize>(T) where T: Into<Fp>;\n"
+        "pub struct Wrap<const FINGERPRINT: u8, T>(T) where T: Into<Fp>;\n"
+        "impl<const N: usize, T: Into<Fp>> Rows<T, N> { pub fn tag(self) -> u64 { 0 } }\n"
+        "pub trait Tagged<const N: usize> { fn tag(&self, _: impl Into<Fp>) -> u64; }\n")}),
     Case("aliases spaced, parenthesized, or renamed through a grouped self", {"src/lib.rs": (
         "type r#Tf = ::worth_query_decl :: r#TypeFingerprint;\n"
         "static A: Tf = u8::FINGERPRINT;\n"

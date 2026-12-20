@@ -10,8 +10,7 @@ use std::sync::Arc;
 use worth_query_decl::{BoundedString, EntityRef, WorthBinaryValue};
 use worth_query_host::{
     Ability, Acted, ChangeKind, CursorKey, EntityId, FsMedia, Grant, GrantTarget, Home, HomeConfig,
-    HomeId, ManualClock, Media, RamDisk, RamMedia, Resolutions, Rights, Run, ScopeKey, Session,
-    Timestamp, MAIN,
+    HomeId, ManualClock, Media, RamDisk, RamMedia, Rights, Run, ScopeKey, Session, Timestamp, MAIN,
 };
 
 use super::desk_world::Test;
@@ -259,13 +258,9 @@ fn a_branch_holding_the_earlier_layout_diffs_and_merges_against_the_current_one(
     };
     assert_eq!(change.entity, bay.id());
     assert!(matches!(&change.kind, ChangeKind::Updated { fields } if fields.len() == 2));
-    let preview = session
-        .branches()
-        .preview_merge(review, &Resolutions::new())?;
+    let preview = session.branches().preview_merge(review, None)?;
     assert!(preview.conflicts().is_empty() && preview.field_conflicts().is_empty());
-    session
-        .branches()
-        .merge_branch(review, &Resolutions::new(), None, None)?;
+    session.branches().merge_branch(review, None, None, None)?;
     let merged = session.pin()?.view(bay)?;
     assert_eq!(merged.label.as_str(), "bay 4 east");
     assert_eq!(merged.inspection, signed);

@@ -19,9 +19,13 @@ reference. Code that writes its own skips all of that:
   byte format (`bincode::`, `postcard::`, `serde_json::`, ...) or a serde
   derive, which would put bytes no fingerprint describes into a column.
 
+A `static FINGERPRINT` is no constant: its declared type decides. A
+const generic parameter (`<T, const N: usize>`) declares no item.
+
 Every name is followed through renames and aliases, grouped imports
 included; paths may be absolute (`::worth_value::..`) and names raw
-(`r#FINGERPRINT`, `as r#Fp`). An `impl` header is read with its delimiters
+(`r#FINGERPRINT`, `as r#Fp`), keywords included (`as r#where`, `as
+r#for`), which never read as the keyword. An `impl` header is read with its delimiters
 balanced, so `[u8; 4]`, `[u8; 1 << 2]` or `{ N }` inside its generics never
 ends it early, and a comment of any length inside a declared type is
 read past.
@@ -37,13 +41,15 @@ import re
 from worth_app_guard.app import App
 from worth_app_guard.source import Finding
 
-FINGERPRINT_CONSTANT = re.compile(r"\bconst\s+(?:r#)?(FINGERPRINT|IDENTITY)\s*:")
-CONSTANT_TYPE = re.compile(r"\b(?:const|static)\s+(?:mut\s+)?(?:r#)?(\w+)\s*:")
-CALLBACK = re.compile(r"\b(?:fn|Fn|FnMut|FnOnce)\s*\(")
-WHERE = re.compile(r"\bwhere\b")
-FN_ITEM = re.compile(r"\bfn\s+(?:r#)?\w+")
+KEYWORD = r"(?<!r#)\b"  # a keyword, never the raw identifier `r#where` spelled like one
+FINGERPRINT_CONSTANT = re.compile(KEYWORD + r"const\s+(?:r#)?(FINGERPRINT|IDENTITY)\s*:")
+CONSTANT_TYPE = re.compile(KEYWORD + r"(const|static)\s+(?:mut\s+)?(?:r#)?(\w+)\s*:")
+CALLBACK = re.compile(KEYWORD + r"(?:fn|Fn|FnMut|FnOnce)\s*\(")
+WHERE = re.compile(KEYWORD + r"where\b")
+FOR = re.compile(KEYWORD + r"for\b(?!\s*<)")
+FN_ITEM = re.compile(KEYWORD + r"fn\s+(?:r#)?\w+")
 ARROW = re.compile(r"\s*->")
-IMPL = re.compile(r"\bimpl\b")
+IMPL = re.compile(KEYWORD + r"impl\b")
 SERDE_FORMATS = ("bincode", "postcard", "serde_json", "serde_cbor", "ciborium", "rmp_serde",
                  "bcs", "borsh")
 DERIVE = re.compile(r"#\s*\[\s*derive\s*\(")
@@ -78,6 +84,33 @@ def balanced_end(text: str, start: int, stop: str) -> int:
                 len(text))
 
 
+def generic_parameter(code: str, offset: int) -> bool:
+    """Whether the `const` at `offset` opens a const generic parameter
+    (`<T, const N: usize>`) rather than an item: what precedes it, past
+    whitespace and its attributes, is the list's `<` or `,`."""
+    k = offset
+    while True:
+        while k and code[k - 1].isspace():
+            k -= 1
+        if not k or code[k - 1] != "]":
+            return k > 0 and code[k - 1] in "<,"
+        depth = 0
+        for k in range(k - 1, -1, -1):
+            depth += {"]": 1, "[": -1}.get(code[k], 0)
+            if depth == 0:
+                break
+        k = k - 1 if k and code[k - 1] == "#" else k
+        if code[k] != "#":
+            return False
+
+
+def constants(code: str):
+    """Each `const` or `static` item, its kind, name and where its type
+    starts; const generic parameters are no items."""
+    return [(m.group(1), m.group(2), m.end()) for m in CONSTANT_TYPE.finditer(code)
+            if m.group(1) == "static" or not generic_parameter(code, m.start())]
+
+
 def return_types(code: str) -> list[int]:
     """Where the return type of each `fn` item starts, ascending: just past
     the first `->` after its parameter list, both at depth 0."""
@@ -95,11 +128,11 @@ def return_types(code: str) -> list[int]:
 
 def declared_types(code: str) -> list[tuple[int, int]]:
     """The span of each type a `const`, `static` or `fn` item declares it
-    holds or returns (a `FINGERPRINT` or `IDENTITY` constant is reported
-    as such): from a constant's `:` to its `=` or `;`, and from a `fn`'s
+    holds or returns (a `const FINGERPRINT` or `IDENTITY` is reported as
+    such): from a constant's `:` to its `=` or `;`, and from a `fn`'s
     return type start to its body, `;` or `where`."""
-    spans = [(m.end(), balanced_end(code, m.end(), "=;")) for m in CONSTANT_TYPE.finditer(code)
-             if m.group(1) not in ("FINGERPRINT", "IDENTITY")]
+    spans = [(start, balanced_end(code, start, "=;")) for kind, name, start in constants(code)
+             if kind == "static" or name not in ("FINGERPRINT", "IDENTITY")]
     for start in return_types(code):
         end = balanced_end(code, start, "{;")
         where = WHERE.search(code, start, end)
@@ -136,7 +169,7 @@ def implemented_trait(code: str, impl: re.Match[str]) -> tuple[str, int] | None:
     generics = re.match(r"\s*<", header)
     start = balanced_end(header, generics.end(), ">") + 1 if generics else 0
     level = dict(depths(header, start))
-    for m in re.finditer(r"\bfor\b(?!\s*<)", header[start:]):
+    for m in FOR.finditer(header[start:]):
         if level[start + m.start()] == 0:
             trait = header[start:start + m.start()].rstrip()
             trait = trait[:trait.index("<")].rstrip() if trait.endswith(">") else trait
@@ -156,6 +189,8 @@ def check(app: App):
                 yield Finding(s.path, s.line(trait[1]),
                               f"hand-written `{trait[0]}` impl; derive `WorthBinaryValue`")
         for m in FINGERPRINT_CONSTANT.finditer(s.code):
+            if generic_parameter(s.code, m.start()):
+                continue
             yield Finding(s.path, s.line(m.start()),
                           f"`{m.group(1)}` defined by hand; only the derive folds a fingerprint")
         spans = declared_types(s.code)
