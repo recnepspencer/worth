@@ -107,11 +107,16 @@ fn callback_refusal_leaves_neither_parent_nor_child_in_either_cache() {
     let pin = home.session(who).unwrap().pin().unwrap();
     let parent = Reading::for_rows(b"parent", &[]);
     let child = Reading::for_rows(b"child", &[]);
+    let grandchild = Reading::for_rows(b"grandchild", &[]);
     let warm = Reading::for_rows(b"warm", &[]);
     pin.produce::<Measure>(warm, |_| Ok(9)).unwrap();
     let before = home.media_counters();
     let failed = home.try_produce_persisted::<Measure, _>(&pin, parent, |r| {
         assert_eq!(r.try_produce::<Measure, ()>(child, |_| Ok(12)).unwrap(), 12);
+        let ordinary = r.produce::<Measure, _, _>(Reading::for_rows(b"ordinary", &[]), |c| {
+            c.produce::<Measure, _, _>(grandchild, |_| Ok(13))
+        });
+        assert_eq!(ordinary.unwrap(), 13);
         assert_eq!(
             r.try_produce::<Measure, ()>(warm, |_| panic!("lost hit"))
                 .unwrap(),
@@ -124,7 +129,7 @@ fn callback_refusal_leaves_neither_parent_nor_child_in_either_cache() {
         Err(ProduceError::Callback("invalid shape"))
     ));
     assert_eq!(home.media_counters().since(&before).writes, 0);
-    for reading in [parent, child] {
+    for reading in [parent, child, grandchild] {
         let refused = pin.try_produce::<Measure, _>(reading, |_| Err(17));
         assert!(matches!(refused, Err(ProduceError::Callback(17))));
         assert_eq!(
@@ -137,7 +142,7 @@ fn callback_refusal_leaves_neither_parent_nor_child_in_either_cache() {
     drop(home);
     let home = open(&disk);
     let pin = home.session(who).unwrap().pin().unwrap();
-    for reading in [parent, child, warm] {
+    for reading in [parent, child, grandchild, warm] {
         let answer = home.try_produce_persisted::<Measure, ()>(&pin, reading, |_| Ok(27));
         assert_eq!(answer.unwrap(), 27);
         assert_eq!(
@@ -217,4 +222,108 @@ fn a_preview_drains_the_settled_rows_without_publishing_its_reading() {
             .unwrap(),
         0
     );
+}
+
+#[test]
+fn ordinary_child_handles_missing_rows_equally_on_miss_resident_hit_and_reopen() {
+    let disk = RamDisk::new();
+    let home = open(&disk);
+    let who = principal(&home, "editor", EDITOR);
+    let editor = home.session(who).unwrap();
+    let missing = edit(&editor, |d| d.insert(solid(0., 1)));
+    edit(&editor, |d| d.delete(missing));
+    let ids = [missing.id()];
+    let child = Reading::for_rows(b"optional", &ids);
+    let optional = |r: &Confined<'_, Shop>| match r.view(missing) {
+        Err(Error::NotFound(_)) => Ok(0),
+        Err(other) => Err(other),
+        Ok(_) => Ok(1),
+    };
+    let check = |home: &Home<Shop>, key: &[u8], expected_calls| {
+        let pin = home.session(who).unwrap().pin().unwrap();
+        let mut calls = 0;
+        let result =
+            home.try_produce_persisted::<Measure, _>(&pin, Reading::for_rows(key, &[]), |p| {
+                p.produce::<Measure, _, _>(child, |r| {
+                    calls += 1;
+                    optional(r)
+                })
+            });
+        assert!(matches!(result, Ok(0)), "{result:?}");
+        assert_eq!(calls, expected_calls);
+    };
+    check(&home, b"cold", 1);
+    let pin = editor.pin().unwrap();
+    assert_eq!(pin.produce::<Measure>(child, optional).unwrap(), 0);
+    check(&home, b"warm", 0);
+    let escaped = pin.try_produce::<Measure, _>(Reading::for_rows(b"required", &[]), |p| {
+        p.produce::<Measure, _, _>(Reading::for_rows(b"strict", &ids), |r| {
+            r.view(missing)?;
+            Ok(1)
+        })
+        .map_err(|_| "translated")
+    });
+    assert!(matches!(escaped, Err(ProduceError::Host(Error::NotFound(id))) if id == missing.id()));
+    home.produce_persisted::<Measure>(&pin, child, |_| panic!("lost resident child"))
+        .unwrap();
+    drop((pin, editor));
+    home.close().unwrap();
+    drop(home);
+    check(&open(&disk), b"reopened", 0);
+}
+
+#[test]
+fn exhaustive_order_matches_authenticated_pages_with_ties_and_hidden_rows() {
+    let home = open(&RamDisk::new());
+    let writer = principal(&home, "writer", EDITOR);
+    let private = ScopeKey::named("private");
+    grant(
+        &home,
+        ("private", writer),
+        EDITOR,
+        GrantTarget::Scope(private),
+    );
+    let hidden = edit(&home.session(writer).unwrap(), |d| {
+        for z in [4, 2, 2, 1, 2, 9, 3, 3] {
+            d.insert(solid(0., z))?;
+        }
+        d.in_scope(private).insert(solid(0., 2))
+    });
+    let reader = home.session(principal(&home, "reader", VIEWER)).unwrap();
+    let pin = reader.pin().unwrap();
+    let query = || Low { ceiling: 4 };
+    let mut page = pin.query(query()).unwrap();
+    let mut paged = Vec::new();
+    loop {
+        paged.extend(page.rows().iter().cloned());
+        let Some(next) = page.next() else { break };
+        page = pin.query_after(query(), next).unwrap();
+    }
+    let all = pin.query_all(query()).unwrap();
+    assert_eq!(all.len(), 7);
+    assert_eq!(paged.len(), all.len());
+    for (a, b) in all.iter().zip(paged) {
+        assert_ne!(a.entity(), hidden.id());
+        assert_eq!(a.entity(), b.entity());
+        assert!(a.fields().eq(b.fields()));
+    }
+}
+
+#[test]
+fn exhaustive_query_projects_each_candidate_once_across_two_hundred_pages() {
+    let home = open(&RamDisk::new());
+    let editor = home.session(principal(&home, "editor", EDITOR)).unwrap();
+    edit(&editor, |d| {
+        for z in (1..=400).rev() {
+            d.insert(solid(0., z))?;
+        }
+        Ok(())
+    });
+    let pin = editor.pin().unwrap();
+    let query = || Low { ceiling: 400 };
+    assert_eq!(pin.query(query()).unwrap().rows().len(), 2);
+    let one_scan = pin.rows_projected();
+    assert_eq!(one_scan, 400);
+    assert_eq!(pin.query_all(query()).unwrap().len(), 400);
+    assert_eq!(pin.rows_projected() - one_scan, one_scan);
 }

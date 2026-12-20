@@ -10,7 +10,7 @@ use worth_value::{decode_admitted, encode_column, DecodeBudget, Value};
 use super::{keys, Confined, Dependency, Error, MemoDisclosure, Pinned, DIFF_LIMIT};
 use crate::disclose::{disclose_fields, DisclosedEntity};
 use crate::memo::Selector;
-use crate::query::{self, Cursor, Matcher, QueryCall, QueryPage};
+use crate::query::{self, Cursor, Matcher, QueryCall, QueryPage, Window};
 use crate::schema::{EntityLayout, IndexPlan, Predicate};
 
 impl<P> Confined<'_, P> {
@@ -20,7 +20,7 @@ impl<P> Confined<'_, P> {
     where
         P: Declares<Query, Q>,
     {
-        self.run_query(query, None, query::run)
+        self.run_query(query, Window::First)
     }
 
     /// Continue the same disclosed query after its authenticated cursor.
@@ -33,29 +33,28 @@ impl<P> Confined<'_, P> {
     where
         P: Declares<Query, Q>,
     {
-        self.run_query(query, Some(cursor), query::run)
+        self.run_query(query, Window::After(cursor))
     }
 
-    /// Drain every disclosed page in query order under one release fence.
+    /// Return all disclosed matches in query order under one release fence.
     pub fn query_all<Q: WorthQuery>(&self, query: Q) -> Result<Vec<DisclosedEntity<Q::From>>, Error>
     where
         P: Declares<Query, Q>,
     {
-        self.run_query(query, None, query::all)
+        self.run_query(query, Window::All).map(QueryPage::into_rows)
     }
 
-    fn run_query<Q: WorthQuery, T>(
+    fn run_query<Q: WorthQuery>(
         &self,
         query: Q,
-        cursor: Option<&Cursor>,
-        run: impl FnOnce(&Pinned, QueryCall<'_>) -> Result<T, Error>,
-    ) -> Result<T, Error> {
+        window: Window<'_>,
+    ) -> Result<QueryPage<Q::From>, Error> {
         self.call.read(|| {
             let pinned = self.snapshot.pinned();
             self.admit_query(query::registered::<Q>(&pinned.core)?.name)?;
-            let call = QueryCall::of(&pinned.core, query, cursor)?;
+            let call = QueryCall::of(&pinned.core, query, window)?;
             if !self.queries {
-                return run(pinned, call);
+                return query::run(pinned, call);
             }
             let params: Vec<_> = call
                 .params()
@@ -68,7 +67,7 @@ impl<P> Confined<'_, P> {
             self.track(
                 Selector::Query(Q::QUERY.name()),
                 encode_column(&params)?.into_vec(),
-                run(pinned, call),
+                query::run(pinned, call),
             )
         })
     }

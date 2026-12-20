@@ -336,7 +336,7 @@ pub trait SnapshotRead<P>: sealed::Source<P> {
     {
         self.source(sealed::ACCESS).partition(scope)
     }
-    /// Drain every disclosed page in query order under one release fence.
+    /// Return all disclosed matches in query order under one release fence.
     fn query_all<Q: WorthQuery>(&self, query: Q) -> Result<Vec<DisclosedEntity<Q::From>>, Error>
     where
         P: Declares<Query, Q>,

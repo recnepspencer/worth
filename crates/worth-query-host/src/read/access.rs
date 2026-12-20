@@ -12,7 +12,7 @@ use worth_relational::{EntityName, NameSelection, ResolvedName};
 
 use super::PinnedSnapshot;
 use crate::disclose::{self, disclose_rows, record_slots, DisclosedEntity, IndexProbe};
-use crate::query::{self, Cursor, QueryCall, QueryPage, Ranked};
+use crate::query::{self, Cursor, QueryCall, QueryPage, Ranked, Window};
 use crate::{Error, LeaseState, PrincipalId};
 
 impl<P> PinnedSnapshot<P> {
@@ -139,17 +139,18 @@ impl<P> PinnedSnapshot<P> {
     where
         P: Declares<Query, Q>,
     {
-        let call = QueryCall::of(&self.pinned().core, query, None)?;
+        let call = QueryCall::of(&self.pinned().core, query, Window::First)?;
         query::run(self.pinned(), call)
     }
 
-    /// Drain every disclosed page in query order under one release fence.
+    /// Return all disclosed matches in query order under one release fence.
     pub fn query_all<Q: WorthQuery>(&self, query: Q) -> Result<Vec<DisclosedEntity<Q::From>>, Error>
     where
         P: Declares<Query, Q>,
     {
         let pinned = self.pinned();
-        query::all(pinned, QueryCall::of(&pinned.core, query, None)?)
+        let call = QueryCall::of(&pinned.core, query, Window::All)?;
+        query::run(pinned, call).map(QueryPage::into_rows)
     }
 
     /// The page of `query` after `cursor`, disclosed afresh: a grant
@@ -162,7 +163,7 @@ impl<P> PinnedSnapshot<P> {
     where
         P: Declares<Query, Q>,
     {
-        let call = QueryCall::of(&self.pinned().core, query, Some(cursor))?;
+        let call = QueryCall::of(&self.pinned().core, query, Window::After(cursor))?;
         query::run(self.pinned(), call)
     }
 

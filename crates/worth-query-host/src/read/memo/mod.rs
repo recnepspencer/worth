@@ -48,6 +48,7 @@ fn fresh_producer<W: WorthProducer>() -> Result<ProducerDecl, Error> {
 #[derive(Default)]
 struct Call {
     persist: bool,
+    // Only this callback decides how its own read errors are handled.
     typed: bool,
     // A typed ancestor can still refuse. Reuse validated children, but
     // leave no independent entries behind, including resident promotions.
@@ -133,7 +134,7 @@ impl<P> Confined<'_, P> {
         F: FnOnce(&Confined<'_, P>) -> Result<T, Error>,
     {
         self.call
-            .read(|| self.child::<Pr, _>(reading, self.call.typed, produce))
+            .read(|| self.child::<Pr, _>(reading, false, produce))
     }
 
     fn child<W: WorthProducer, F: From<Error>>(
@@ -150,7 +151,7 @@ impl<P> Confined<'_, P> {
         }
         let mut child = Call {
             typed,
-            read_only: self.call.typed,
+            read_only: self.call.read_only || self.call.typed,
             persist: self.call.persist,
             stack: self.call.stack.clone(),
             ..Call::default()

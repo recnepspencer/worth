@@ -1952,8 +1952,8 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
 - **Shared reads.** Import `worth_query_host::SnapshotRead` for preview
   methods. A function taking `&impl SnapshotRead<MyProgram>` can read a
   pin or a settled preview. Use `query_all(query)?` for all disclosed
-  rows in order. It collects every page into a vector under one release
-  check. Keep `query` and `query_after` for bounded lists.
+  rows in order. It collects the matches into a vector in one pass and
+  releases them together. Keep `query` and `query_after` for bounded lists.
 - **Row order.** Rows tie-break by entity, so a page's order is total. Moving a
   row between scopes its reader sees alike changes no page and no cursor.
   Use the same pin for `query(query)` and `query_after(query, cursor)` to walk

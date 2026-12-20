@@ -37,8 +37,9 @@ let hits = confined.probe::<Areas>(&IndexProbe::overlapping(bounds)?)?;
 let count = confined.query_all(Parts { batch })?.len();
 ```
 
-`query_all` follows authenticated cursors on one pin and releases the
-collected rows together. For a bounded list use `query` and `query_after`.
+`query_all` discloses and sorts the matches once on one pin, in the same
+order as concatenating all pages. It releases the collected rows together.
+For a bounded list use `query` and `query_after`.
 Bind any caller-supplied bounds, parameters and starting cursor in `inputs`.
 All pages of the same query share one dependency, including matches beyond
 the last page read. The host checks disclosed changes against each predicate
@@ -61,8 +62,10 @@ one stable posture can be cached. A hit requires that exact posture again.
 
 For a callback returning `Result<W::Output, E>`, use `try_produce::<W, E>`
 on a pin, preview or confined reader, or `try_produce_persisted::<W, E>`
-on a home or memo writer. A confined read failure takes precedence even
-if translated or caught. It and a failed release return `ProduceError::Host`.
+on a home or memo writer. A failed release or a read failure observed by
+the typed callback returns `ProduceError::Host`, even if translated or caught.
+An ordinary child can handle its own read errors. Only failures escaping
+that child reach the typed parent.
 A domain refusal returns `ProduceError::Callback(E)` and leaves no resident
 or persisted entry. Nested work inside a typed callback contributes to
 the parent evidence without publishing independently.
