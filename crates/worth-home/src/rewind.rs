@@ -55,7 +55,10 @@ fn rewind_touches(
             }
             if is_lineage_row(&write.key)
                 && let Some(prior) = before.get(&write.key)?
-                && only_holder_scopes(Some(prior.cell()), write.after.as_ref())?
+                && {
+                    let now = after.get(&write.key)?;
+                    only_holder_scopes(Some(prior.cell()), now.as_ref().map(|a| a.cell()))?
+                }
             {
                 continue;
             }

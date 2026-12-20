@@ -95,6 +95,10 @@ impl Reachability {
         Ok(())
     }
 
+    fn commit_writes(&mut self, writes: &[worth_relational::CommitWrite]) -> Result<(), Error> {
+        self.mark(writes.iter().flat_map(|write| write.held_blobs()))
+    }
+
     fn branch_writes(&mut self, writes: &[worth_relational::LoggedWrite]) -> Result<(), Error> {
         self.mark(writes.iter().flat_map(|write| write.held_blobs()))
     }
@@ -162,7 +166,7 @@ impl Reachability {
             }
             let node = root.commit(id)?;
             self.tips.extend(&node.parents);
-            self.branch_writes(node.writes.load()?.as_slice())?;
+            self.commit_writes(node.writes.load()?.as_slice())?;
             if let Some(settled) = &node.derived_delta {
                 self.mark(settled.load()?.held_blobs())?;
             }

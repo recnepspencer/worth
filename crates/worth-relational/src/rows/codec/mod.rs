@@ -10,6 +10,7 @@
 
 mod approval;
 mod claim;
+mod commit_write;
 mod directory;
 mod effect;
 mod emission;
@@ -27,6 +28,7 @@ mod wire;
 
 pub use approval::ApprovalRow;
 pub use claim::UniqueClaimRow;
+pub use commit_write::CommitWrite;
 pub use directory::DirectoryRow;
 pub use effect::EffectDisposition;
 pub use effect::EffectRow;

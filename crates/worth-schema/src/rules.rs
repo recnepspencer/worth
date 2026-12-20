@@ -62,6 +62,11 @@ pub fn validate_shapes(
     }
     let mut linked = BTreeSet::new();
     for relation in relations.values() {
+        if relation.kind() == u32::MAX {
+            return Err(Error::Schema(
+                "relation kind u32::MAX is reserved for record references",
+            ));
+        }
         if let Some((field, _)) = relation.linked_field() {
             let decl = aspects.get(&field).ok_or(Error::UnknownAspect(field))?;
             if decl.table() != relation.from()

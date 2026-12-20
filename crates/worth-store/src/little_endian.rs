@@ -49,6 +49,14 @@ impl LeWriter {
         self
     }
 
+    pub(crate) fn as_bytes(&self) -> &[u8] {
+        &self.bytes
+    }
+
+    pub(crate) fn clear(&mut self) {
+        self.bytes.clear();
+    }
+
     /// The fields so far.
     pub(crate) fn finish(self) -> Vec<u8> {
         self.bytes

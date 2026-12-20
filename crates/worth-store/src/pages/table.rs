@@ -1,238 +1,394 @@
-//! The page table: which slots hold which live page, at which generation.
-//!
-//! A slot moves `Free -> Live -> Retired -> Free`. A retired slot returns to
-//! the allocator only once a durable checkpoint has forgotten it and the
-//! verified generation guard admits it, and every allocation of a slot takes
-//! a generation strictly above the last one, so a stale [`PageRef`] can never
-//! read a newer page's bytes.
+//! The page table: lazy `WRSTPIX2` on-disk index plus an in-memory mutation
+//! overlay, with Verus-guarded slot reuse and safe tail trimming.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
-use worth_id::usize_to_u64;
+use worth_id::HomeId;
 
 use crate::cache::identity;
 use crate::kernel::{can_admit_for_reuse, GuardRange, ReuseBarrier};
-use crate::little_endian::{LeReader, LeWriter};
-use crate::{Error, PageRef};
+use crate::pages::disk_index::{ChildrenBuf, DiskIndex};
+use crate::pages::index_encode::encode_table;
+use crate::pages::index_wire::IndexContext;
+use crate::{Error, Media, PageRef};
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct LiveMeta {
+    pub(crate) generation: u64,
+    pub(crate) len: u32,
+    pub(crate) on_media: bool,
+}
 
 #[derive(Clone, Debug)]
 pub(crate) struct LivePage {
     pub(crate) generation: u64,
     pub(crate) len: u32,
-    pub(crate) crc: u32,
     pub(crate) children: Vec<PageRef>,
     pub(crate) on_media: bool,
 }
 
 #[derive(Clone, Debug)]
-enum Slot {
+pub(super) enum Slot {
     Free { generation: u64 },
     Live(LivePage),
     Retired { generation: u64 },
 }
 
-#[derive(Default)]
+/// Prepared durable index waiting for manifest publication.
+pub(super) struct PublishedIndex {
+    pub(super) disk: DiskIndex,
+    pub(super) snapshot_seq: u64,
+    pub(super) retiring_gens: Vec<(u64, u64)>,
+    pub(super) trimmed_slots: Vec<(u64, u64)>,
+}
+
 pub(crate) struct PageTable {
-    slots: Vec<Slot>,
-    free: BTreeSet<u64>,
+    disk: Option<DiskIndex>,
+    slot_count: u64,
+    min_new_generation: u64,
+    overlay: BTreeMap<u64, (u64, Slot)>,
+    seq: u64,
+    free: BTreeMap<u64, (u64, bool)>,
+    has_unscanned_disk_free: bool,
     retired: Vec<u64>,
 }
 
-const INDEX_MAGIC: &[u8; 8] = b"WRSTPIX1";
-
-impl PageTable {
-    /// The live page `page` names, refusing stale and missing references.
-    pub(crate) fn live(&self, page: PageRef) -> Result<&LivePage, Error> {
-        let missing = Error::PageMissing {
-            slot: page.slot(),
-            generation: page.generation(),
-        };
-        let slot = usize::try_from(page.slot())
-            .ok()
-            .and_then(|at| self.slots.get(at));
-        match slot {
-            Some(Slot::Live(live)) if live.generation == page.generation() => Ok(live),
-            Some(Slot::Live(live)) => Err(Error::StaleGeneration {
-                slot: page.slot(),
-                presented: page.generation(),
-                current: live.generation,
-            }),
-            Some(Slot::Free { generation } | Slot::Retired { generation })
-                if *generation != page.generation() =>
-            {
-                Err(Error::StaleGeneration {
-                    slot: page.slot(),
-                    presented: page.generation(),
-                    current: *generation,
-                })
-            }
-            _ => Err(missing),
+impl Default for PageTable {
+    fn default() -> Self {
+        Self {
+            disk: None,
+            slot_count: 0,
+            min_new_generation: 1,
+            overlay: BTreeMap::new(),
+            seq: 0,
+            free: BTreeMap::new(),
+            has_unscanned_disk_free: false,
+            retired: Vec::new(),
         }
-    }
-
-    pub(super) fn live_mut(&mut self, slot: u64) -> Option<&mut LivePage> {
-        match position(slot).and_then(|at| self.slots.get_mut(at)) {
-            Some(Slot::Live(live)) => Some(live),
-            Some(Slot::Free { .. } | Slot::Retired { .. }) | None => None,
-        }
-    }
-
-    /// Allocates the lowest admitted free slot (or a new one) at a fresh generation.
-    pub(super) fn allocate(&mut self, len: u32, crc: u32, children: Vec<PageRef>) -> PageRef {
-        // Only free slots are ever admitted to `free`; were one not, the
-        // allocation would take a new slot rather than overwrite it.
-        let reused = self.free.pop_first().and_then(|slot| {
-            match position(slot).and_then(|at| self.slots.get(at)) {
-                Some(Slot::Free { generation }) => Some((slot, generation + 1)),
-                Some(Slot::Live(_) | Slot::Retired { .. }) | None => None,
-            }
-        });
-        let (slot, generation) = reused.unwrap_or((usize_to_u64(self.slots.len()), 1));
-        let live = Slot::Live(LivePage {
-            generation,
-            len,
-            crc,
-            children,
-            on_media: false,
-        });
-        match position(slot).and_then(|at| self.slots.get_mut(at)) {
-            Some(entry) => *entry = live,
-            None => self.slots.push(live),
-        }
-        PageRef::new(slot, generation)
-    }
-
-    /// Undoes an allocation whose frame never made it into the cache.
-    pub(super) fn release_unwritten(&mut self, page: PageRef) {
-        if let Some(entry) = position(page.slot()).and_then(|at| self.slots.get_mut(at)) {
-            *entry = Slot::Free {
-                generation: page.generation(),
-            };
-            self.free.insert(page.slot());
-        }
-    }
-
-    /// Takes a live slot out of service until a durable checkpoint forgets it.
-    pub(crate) fn retire(&mut self, slot: u64) {
-        let Some(entry) = position(slot).and_then(|at| self.slots.get_mut(at)) else {
-            return;
-        };
-        if let Slot::Live(live) = entry {
-            let generation = live.generation;
-            *entry = Slot::Retired { generation };
-            self.retired.push(slot);
-        }
-    }
-
-    /// Returns retired slots to the allocator once a durable checkpoint no
-    /// longer references them, through the verified generation guard.
-    pub(super) fn admit_retired(&mut self, barrier: ReuseBarrier, writing: &[GuardRange]) -> usize {
-        let mut admitted = 0;
-        for slot in std::mem::take(&mut self.retired) {
-            let Some(entry) = position(slot).and_then(|at| self.slots.get_mut(at)) else {
-                continue;
-            };
-            let Slot::Retired { generation } = *entry else {
-                continue;
-            };
-            let seen = identity(slot, generation);
-            let next = generation.saturating_add(1);
-            if can_admit_for_reuse(seen.range, writing, barrier, &[seen], next) {
-                *entry = Slot::Free { generation };
-                self.free.insert(slot);
-                admitted += 1;
-            } else {
-                self.retired.push(slot);
-            }
-        }
-        admitted
-    }
-
-    pub(super) fn live_slots(&self) -> impl Iterator<Item = (u64, &LivePage)> {
-        self.slots
-            .iter()
-            .enumerate()
-            .filter_map(|(slot, state)| match state {
-                Slot::Live(live) => Some((usize_to_u64(slot), live)),
-                Slot::Free { .. } | Slot::Retired { .. } => None,
-            })
-    }
-
-    /// The durable index: retired slots, and the live `retiring` slots the
-    /// checkpoint publishing this index no longer references, are written as
-    /// free.
-    pub(super) fn encode_index(&self, retiring: &BTreeSet<u64>) -> Result<Vec<u8>, Error> {
-        let mut writer = LeWriter::with_capacity(16 + 24 * self.slots.len());
-        writer
-            .bytes(INDEX_MAGIC)
-            .u64(usize_to_u64(self.slots.len()));
-        for (at, slot) in self.slots.iter().enumerate() {
-            match slot {
-                Slot::Free { generation } | Slot::Retired { generation } => {
-                    writer.u8(0).u64(*generation);
-                }
-                Slot::Live(live) if retiring.contains(&usize_to_u64(at)) => {
-                    writer.u8(0).u64(live.generation);
-                }
-                Slot::Live(live) => {
-                    writer
-                        .u8(1)
-                        .u64(live.generation)
-                        .u32(live.len)
-                        .u32(live.crc);
-                    writer.count(live.children.len())?;
-                    for child in &live.children {
-                        writer.bytes(&child.to_bytes());
-                    }
-                }
-            }
-        }
-        Ok(writer.finish_with_crc())
-    }
-
-    /// The table a durable index describes; its free slots are admitted at once.
-    pub(crate) fn decode_index(name: &str, bytes: &[u8]) -> Result<Self, Error> {
-        let mut reader = LeReader::checked(name, bytes)?;
-        reader.expect(INDEX_MAGIC, "not a WRSTPIX1 page index")?;
-        let count = reader.u64()?;
-        if count > usize_to_u64(bytes.len()) / 9 {
-            return Err(Error::corrupt(name, 8, "slot count exceeds the index"));
-        }
-        let mut table = Self::default();
-        for slot in 0..count {
-            let tag = reader.u8()?;
-            let generation = reader.u64()?;
-            match tag {
-                0 => {
-                    table.slots.push(Slot::Retired { generation });
-                    table.retired.push(slot);
-                }
-                1 => {
-                    let (len, crc) = (reader.u32()?, reader.u32()?);
-                    let children_count = reader.count(16)?;
-                    let mut children = Vec::with_capacity(children_count);
-                    for _ in 0..children_count {
-                        children.push(PageRef::from_bytes(reader.array()?));
-                    }
-                    table.slots.push(Slot::Live(LivePage {
-                        generation,
-                        len,
-                        crc,
-                        children,
-                        on_media: true,
-                    }));
-                }
-                _ => return Err(Error::corrupt(name, 16, "unknown slot state")),
-            }
-        }
-        reader.end()?;
-        table.admit_retired(ReuseBarrier::CompletedRetirement, &[]);
-        Ok(table)
     }
 }
 
-/// The `slots` position of a page slot; one past the address space names
-/// no slot.
-fn position(slot: u64) -> Option<usize> {
-    usize::try_from(slot).ok()
+impl PageTable {
+    /// Opens a durable `WRSTPIX2` index lazily with a single `<= 4 KiB` read.
+    pub(crate) fn open_index(
+        media: &dyn Media,
+        name: String,
+        home: HomeId,
+        index_id: u64,
+        expected_roots: &[PageRef],
+    ) -> Result<Self, Error> {
+        let ctx = IndexContext::new(home, index_id);
+        let (disk, free_hints) = DiskIndex::open(media, name, ctx, expected_roots)?;
+        let (slot_count, min_new_generation) = (disk.slot_count, disk.min_new_generation);
+        let has_unscanned_disk_free = disk.free_count > worth_id::usize_to_u64(free_hints.len());
+        let mut free = BTreeMap::new();
+        for (slot, generation) in free_hints {
+            if admit_free(slot, generation, &[], ReuseBarrier::CompletedRetirement) {
+                free.insert(slot, (generation, false));
+            }
+        }
+        Ok(Self {
+            disk: Some(disk),
+            slot_count,
+            min_new_generation,
+            free,
+            has_unscanned_disk_free,
+            ..Self::default()
+        })
+    }
+
+    pub(super) fn slot_count(&self) -> u64 {
+        self.slot_count
+    }
+
+    pub(super) fn open_children_buf(&self, media: &dyn Media) -> Result<ChildrenBuf, Error> {
+        match &self.disk {
+            Some(disk) => disk.open_children_buf(media),
+            None => Ok(ChildrenBuf::empty()),
+        }
+    }
+
+    /// Checks that `page` is live at its generation without reading children.
+    pub(crate) fn live(&mut self, media: &dyn Media, page: PageRef) -> Result<LiveMeta, Error> {
+        let missing = || Error::PageMissing {
+            slot: page.slot(),
+            generation: page.generation(),
+        };
+        let stale = |current| Error::StaleGeneration {
+            slot: page.slot(),
+            presented: page.generation(),
+            current,
+        };
+        if let Some((_, slot)) = self.overlay.get(&page.slot()) {
+            return match slot {
+                Slot::Live(l) if l.generation == page.generation() => Ok(LiveMeta {
+                    generation: l.generation,
+                    len: l.len,
+                    on_media: l.on_media,
+                }),
+                Slot::Live(l) => Err(stale(l.generation)),
+                Slot::Free { generation: g } | Slot::Retired { generation: g }
+                    if *g != page.generation() =>
+                {
+                    Err(stale(*g))
+                }
+                Slot::Free { .. } | Slot::Retired { .. } => Err(missing()),
+            };
+        }
+        let Some(entry) = self
+            .disk
+            .as_mut()
+            .and_then(|d| d.slot(media, page.slot()).transpose())
+            .transpose()?
+        else {
+            return Err(missing());
+        };
+        if entry.live && entry.generation == page.generation() {
+            return Ok(LiveMeta {
+                generation: entry.generation,
+                len: entry.len,
+                on_media: true,
+            });
+        }
+        Err(if entry.live || entry.generation != page.generation() {
+            stale(entry.generation)
+        } else {
+            missing()
+        })
+    }
+
+    pub(super) fn children(
+        &mut self,
+        media: &dyn Media,
+        page: PageRef,
+    ) -> Result<Vec<PageRef>, Error> {
+        self.children_with_buf(media, &ChildrenBuf::empty(), page)
+    }
+
+    pub(super) fn children_with_buf(
+        &mut self,
+        media: &dyn Media,
+        buf: &ChildrenBuf,
+        page: PageRef,
+    ) -> Result<Vec<PageRef>, Error> {
+        self.live(media, page)?;
+        if let Some((_, Slot::Live(live))) = self.overlay.get(&page.slot()) {
+            return Ok(live.children.clone());
+        }
+        let missing = || Error::PageMissing {
+            slot: page.slot(),
+            generation: page.generation(),
+        };
+        let disk = self.disk.as_mut().ok_or_else(missing)?;
+        disk.children_for(media, buf, page)
+    }
+
+    pub(super) fn overlay_live_mut(&mut self, slot: u64) -> Option<&mut LivePage> {
+        match self.overlay.get_mut(&slot) {
+            Some((_, Slot::Live(live))) => Some(live),
+            Some((_, Slot::Free { .. } | Slot::Retired { .. })) | None => None,
+        }
+    }
+
+    /// Allocates the lowest admitted free slot (or extends `slot_count`) at a
+    /// generation strictly above any previously used generation for that slot.
+    pub(super) fn allocate(
+        &mut self,
+        media: &dyn Media,
+        len: u32,
+        children: Vec<PageRef>,
+    ) -> Result<PageRef, Error> {
+        if self.free.is_empty() && self.has_unscanned_disk_free {
+            self.refill_free_from_disk(media)?;
+        }
+        let (slot, generation) = match self.free.pop_first() {
+            Some((slot, (prev, verified))) => {
+                let next = prev.checked_add(1).ok_or(Error::Exhausted)?;
+                if !verified {
+                    self.verify_free_candidate(media, slot, prev)?;
+                }
+                (slot, next)
+            }
+            None => {
+                let slot = self.slot_count;
+                self.slot_count = self.slot_count.checked_add(1).ok_or(Error::Exhausted)?;
+                (slot, self.min_new_generation)
+            }
+        };
+        let live = LivePage {
+            generation,
+            len,
+            children,
+            on_media: false,
+        };
+        self.record_overlay(slot, Slot::Live(live));
+        Ok(PageRef::new(slot, generation))
+    }
+
+    /// Undoes an allocation whose frame never entered the cache.
+    pub(super) fn release_unwritten(&mut self, page: PageRef) {
+        let generation = page.generation();
+        self.record_overlay(page.slot(), Slot::Free { generation });
+        if generation < u64::MAX {
+            self.free.insert(page.slot(), (generation, true));
+        }
+    }
+
+    /// Streams every live slot `(slot, generation)` in ascending order.
+    pub(super) fn for_each_live_slot(
+        &self,
+        media: &dyn Media,
+        mut visit: impl FnMut(u64, u64) -> Result<(), Error>,
+    ) -> Result<(), Error> {
+        let disk_slots = self.disk.as_ref().map_or(0, |d| d.slot_count);
+        if let Some(disk) = &self.disk {
+            disk.for_each_slot(media, |slot, entry| match self.overlay.get(&slot) {
+                Some((_, Slot::Live(live))) => visit(slot, live.generation),
+                Some((_, Slot::Free { .. } | Slot::Retired { .. })) => Ok(()),
+                None if entry.live => visit(slot, entry.generation),
+                None => Ok(()),
+            })?;
+        }
+        for (&slot, (_, state)) in self.overlay.range(disk_slots..) {
+            if let Slot::Live(live) = state {
+                visit(slot, live.generation)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Encodes a new `WRSTPIX2` index, trimming trailing free/retiring slots
+    /// and advancing `min_new_generation` above every trimmed generation.
+    pub(super) fn encode_index(
+        &self,
+        media: &dyn Media,
+        buf: &ChildrenBuf,
+        name: String,
+        ctx: IndexContext,
+        roots: &[PageRef],
+        retiring: &BTreeSet<u64>,
+    ) -> Result<(Vec<u8>, PublishedIndex), Error> {
+        let meta = (self.slot_count, self.min_new_generation, self.seq);
+        encode_table(
+            self.disk.as_ref(),
+            &self.overlay,
+            meta,
+            (media, buf),
+            (name, ctx, roots, retiring),
+        )
+    }
+
+    /// Commits a published index, returning `Some(new_slot_count)` when safe to truncate.
+    pub(super) fn commit_published(
+        &mut self,
+        published: PublishedIndex,
+        barrier: ReuseBarrier,
+        writing: &[GuardRange],
+    ) -> Option<u64> {
+        let new_slots = published.disk.slot_count;
+        let snapshot_seq = published.snapshot_seq;
+        let has_tail = self
+            .overlay
+            .range(new_slots..)
+            .any(|(_, (seq, _))| *seq > snapshot_seq);
+        self.overlay.retain(|_, (seq, _)| *seq > snapshot_seq);
+        self.min_new_generation = self
+            .min_new_generation
+            .max(published.disk.min_new_generation);
+        let new_free = published.disk.free_count;
+        self.disk = Some(published.disk);
+        self.has_unscanned_disk_free &= new_free != 0;
+        for (slot, generation) in published.retiring_gens {
+            let admitted = admit_free(slot, generation, writing, barrier);
+            if slot < new_slots {
+                if admitted {
+                    self.free.insert(slot, (generation, true));
+                } else {
+                    self.record_retired(slot, generation);
+                }
+            } else if has_tail && !self.overlay.contains_key(&slot) {
+                if admitted {
+                    self.record_overlay(slot, Slot::Free { generation });
+                    self.free.insert(slot, (generation, true));
+                } else {
+                    self.record_retired(slot, generation);
+                }
+            }
+        }
+        if has_tail {
+            for (slot, generation) in published.trimmed_slots {
+                if !self.overlay.contains_key(&slot) {
+                    self.record_overlay(slot, Slot::Free { generation });
+                    if admit_free(slot, generation, writing, barrier) {
+                        self.free.insert(slot, (generation, true));
+                    }
+                }
+            }
+            self.free
+                .retain(|&slot, _| slot < new_slots || self.overlay.contains_key(&slot));
+            return None;
+        }
+        self.slot_count = new_slots;
+        self.free.retain(|&slot, _| slot < new_slots);
+        Some(new_slots)
+    }
+
+    fn record_overlay(&mut self, slot: u64, state: Slot) {
+        self.seq += 1;
+        self.overlay.insert(slot, (self.seq, state));
+    }
+
+    fn record_retired(&mut self, slot: u64, generation: u64) {
+        self.record_overlay(slot, Slot::Retired { generation });
+        self.retired.push(slot);
+    }
+
+    fn verify_free_candidate(
+        &mut self,
+        media: &dyn Media,
+        slot: u64,
+        expected_gen: u64,
+    ) -> Result<(), Error> {
+        if let Some((_, state)) = self.overlay.get(&slot) {
+            return match state {
+                Slot::Free { generation } if *generation == expected_gen => Ok(()),
+                Slot::Free { .. } | Slot::Live(_) | Slot::Retired { .. } => {
+                    Err(Error::corrupt("pages/index", slot, "free slot conflict"))
+                }
+            };
+        }
+        let disk = self
+            .disk
+            .as_mut()
+            .ok_or_else(|| Error::corrupt("pages/index", slot, "free slot without index"))?;
+        match disk.slot(media, slot)? {
+            Some(e) if !e.live && e.generation == expected_gen => Ok(()),
+            Some(_) | None => Err(Error::corrupt(&disk.name, slot, "free hint mismatch")),
+        }
+    }
+
+    fn refill_free_from_disk(&mut self, media: &dyn Media) -> Result<(), Error> {
+        if let Some(disk) = &self.disk {
+            let b = ReuseBarrier::CompletedRetirement;
+            disk.for_each_slot(media, |slot, entry| {
+                if !entry.live
+                    && !self.overlay.contains_key(&slot)
+                    && admit_free(slot, entry.generation, &[], b)
+                {
+                    self.free.insert(slot, (entry.generation, true));
+                }
+                Ok(())
+            })?;
+        }
+        self.has_unscanned_disk_free = false;
+        Ok(())
+    }
+}
+
+fn admit_free(slot: u64, generation: u64, writing: &[GuardRange], barrier: ReuseBarrier) -> bool {
+    let Some(next) = generation.checked_add(1) else {
+        return false;
+    };
+    let seen = identity(slot, generation);
+    can_admit_for_reuse(seen.range, writing, barrier, &[seen], next)
 }

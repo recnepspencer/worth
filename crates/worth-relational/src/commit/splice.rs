@@ -17,7 +17,7 @@ use crate::derived::BranchDerived;
 use crate::effects::{effect_key, EffectIntent, EffectRecord, EffectState, AUDIT_DESTINATION};
 use crate::git::{Attribution, BranchRef, CommitKind, CommitNode, Snapshot};
 use crate::pages::Spilled;
-use crate::rows::{KeyedReceiptRow, LoggedWrite, RowChange, SystemCluster, AUTHORED};
+use crate::rows::{CommitWrite, KeyedReceiptRow, LoggedWrite, RowChange, SystemCluster, AUTHORED};
 use crate::schema::InvariantSetDigest;
 use crate::Error;
 
@@ -31,7 +31,7 @@ pub struct StagedNode {
     pub(crate) clock: u64,
     pub(crate) kind: CommitKind,
     pub(crate) undo_group: u64,
-    pub(crate) writes: Spilled<Vec<LoggedWrite>>,
+    pub(crate) writes: Spilled<Vec<CommitWrite>>,
     pub(crate) derived_delta: Option<Spilled<crate::derived::DerivedDelta>>,
     pub(crate) snapshot: Snapshot,
     pub(crate) reconciled: InvariantSetDigest,

@@ -1,0 +1,350 @@
+//! S8 non-interference regression proofs through the public `PinnedSnapshot` API:
+//! - Blocker 1: Mixed-scope batch creations never perturb public `EntityId`s or
+//!   set bit 63 of any minted entity slot.
+//! - Blocker 3: Hidden-only graph changes (both traversal-budget exhaustion
+//!   `A -> B -> C` and crossing the incremental-to-full-scan threshold) produce
+//!   observationally identical `diff_from` / `edge_diff_from` answers and errors.
+
+use std::sync::Arc;
+
+use worth_query_decl::{
+    worth_program, Ability, Action, BoundedString, BranchAuthorization, Declares, EntityRef, Hop,
+    PathRule, PurposeId, RebacPolicy, Rights, WorthAction, WorthProgram, WorthQuery, WorthRelation,
+    WorthSchema,
+};
+use worth_query_host::{
+    Acted, CursorKey, EntityId, Error, Grant, GrantTarget, Home, HomeConfig, HomeId, ManualClock,
+    RamDisk, RamMedia, Run, ScopeKey, Session, Timestamp, MAIN,
+};
+
+const HOME: HomeId = HomeId::from_bytes([0x88; 16]);
+fn public_scope() -> ScopeKey {
+    ScopeKey::named("s8reg.public")
+}
+fn private_scope() -> ScopeKey {
+    ScopeKey::named("s8reg.private")
+}
+const SUPPLIER_PURPOSE: PurposeId = PurposeId::new(42);
+
+#[derive(Clone, Debug, PartialEq, WorthSchema)]
+#[worth(entity = "s8reg.node")]
+pub struct Node {
+    pub label: BoundedString<64>,
+}
+
+#[derive(WorthSchema)]
+#[worth(relation = "s8reg.parent", from = Node, to = Node)]
+pub struct Parent;
+
+#[derive(WorthSchema)]
+#[worth(relation = "s8reg.conflict", from = Node, to = Node)]
+pub struct Conflict;
+
+#[derive(WorthQuery)]
+#[worth(query = "s8reg.all_nodes", from = Node, public, order_by(label))]
+pub struct AllNodes;
+
+#[derive(WorthAction)]
+#[worth(action = "s8reg.mutate", writes(Node, Parent, Conflict))]
+pub struct Mutate {}
+
+worth_program! {
+    pub struct SmallBudgetProgram;
+    name: "s8reg.small_budget",
+    version: 1,
+    entities: [Node],
+    relations: [Parent, Conflict],
+    queries: [AllNodes],
+    actions: [Mutate],
+    authorization: BranchAuthorization::all_from(
+        RebacPolicy::new()
+            .path(
+                PathRule::allow(Rights::of(&[Ability::Read]))
+                    .for_purpose(SUPPLIER_PURPOSE)
+                    .hop(Hop::out(Parent::RELATION.kind()))
+                    .hop(Hop::out(Parent::RELATION.kind())),
+            )
+            .deny_on_relation(Conflict::RELATION.kind(), Rights::of(&[Ability::Read]))
+            .with_traversal_budget(2)
+    ),
+}
+
+worth_program! {
+    pub struct NormalBudgetProgram;
+    name: "s8reg.normal_budget",
+    version: 1,
+    entities: [Node],
+    relations: [Parent, Conflict],
+    queries: [AllNodes],
+    actions: [Mutate],
+    authorization: BranchAuthorization::all_from(
+        RebacPolicy::new()
+            .inherit_through(Parent::RELATION.kind())
+            .deny_on_relation(Conflict::RELATION.kind(), Rights::of(&[Ability::Read]))
+    ),
+}
+
+fn config() -> HomeConfig {
+    let clock = Arc::new(ManualClock::new(Timestamp::from_unix_micros(5_000_000)));
+    HomeConfig::new(HOME, clock, CursorKey::new([0x89; 32]))
+}
+
+fn setup_roles<P: WorthProgram>(home: &Home<P>) -> (EntityId, EntityId) {
+    let gov = home.governance();
+    let admin = gov.register_principal(b"admin").unwrap();
+    let supplier = gov.register_principal(b"supplier").unwrap();
+    let all = Rights::of(&[
+        Ability::Read,
+        Ability::ReadSensitive,
+        Ability::Write,
+        Ability::Delete,
+        Ability::Enter,
+        Ability::Commit,
+    ]);
+    for (tag, target) in [
+        ("admin-main", GrantTarget::Branch(MAIN)),
+        ("admin-pub", GrantTarget::Scope(public_scope())),
+        ("admin-priv", GrantTarget::Scope(private_scope())),
+    ] {
+        gov.grant(&Grant::allow(
+            gov.grant_id(tag.as_bytes()),
+            admin,
+            all,
+            target,
+        ))
+        .unwrap();
+    }
+    gov.grant(&Grant::allow(
+        gov.grant_id(b"sup-main"),
+        supplier,
+        Rights::of(&[Ability::Enter]),
+        GrantTarget::Branch(MAIN),
+    ))
+    .unwrap();
+    gov.grant(&Grant::allow(
+        gov.grant_id(b"sup-pub"),
+        supplier,
+        Rights::of(&[Ability::Read]),
+        GrantTarget::Scope(public_scope()),
+    ))
+    .unwrap();
+    (admin, supplier)
+}
+
+fn act<P, T>(
+    session: &Session<P>,
+    scope: ScopeKey,
+    mut write: impl FnMut(&mut worth_query_host::Draft<'_, P, Mutate>) -> Result<T, Error>,
+) -> T
+where
+    P: WorthProgram + Declares<Action, Mutate>,
+{
+    session
+        .act::<Mutate, _>(Run::Fresh, session.principal(), None, |d| {
+            d.in_scope(scope);
+            write(d)
+        })
+        .and_then(Acted::executed)
+        .unwrap()
+        .0
+}
+
+fn node(label: &str) -> Node {
+    Node {
+        label: BoundedString::new(label).unwrap(),
+    }
+}
+
+#[test]
+fn mixed_scope_batch_creations_keep_uncorrelated_ids_with_cleared_top_bit() {
+    let run_world = |interleave_private: bool| -> Vec<(String, EntityId)> {
+        let disk = RamDisk::new();
+        let (home, _) = Home::<NormalBudgetProgram>::builder(RamMedia::new(&disk), config())
+            .open()
+            .unwrap();
+        let (admin, supplier) = setup_roles(&home);
+        let admin_s = home.session(admin).unwrap();
+
+        // Single transaction creating public A, optional private H_0..H_11, then public B..P.
+        act(&admin_s, public_scope(), |d| {
+            let a = d.insert(node("pub-00"))?;
+            assert_eq!(a.id().slot() >> 63, 0, "bit 63 must stay cleared");
+            if interleave_private {
+                d.in_scope(private_scope());
+                for i in 0..12 {
+                    let h = d.insert(node(&format!("priv-{i:02}")))?;
+                    assert_eq!(h.id().slot() >> 63, 0, "bit 63 must stay cleared");
+                }
+                d.in_scope(public_scope());
+            }
+            for i in 1..16 {
+                let p = d.insert(node(&format!("pub-{i:02}")))?;
+                assert_eq!(p.id().slot() >> 63, 0, "bit 63 must stay cleared");
+            }
+            Ok(())
+        });
+
+        let sup_s = home.session(supplier).unwrap();
+        let pin = sup_s.pin().unwrap();
+        let rows = pin.query(AllNodes).unwrap();
+        rows.rows()
+            .iter()
+            .map(|r| {
+                (
+                    format!("{:?}", r.field(Node::LABEL).unwrap()),
+                    r.id().unwrap().id(),
+                )
+            })
+            .collect()
+    };
+
+    let without_hidden = run_world(false);
+    let with_hidden = run_world(true);
+    assert_eq!(without_hidden.len(), 16);
+    let labels_without: Vec<_> = without_hidden.iter().map(|(l, _)| l).collect();
+    let labels_with: Vec<_> = with_hidden.iter().map(|(l, _)| l).collect();
+    assert_eq!(labels_without, labels_with);
+    for world in [&without_hidden, &with_hidden] {
+        for (_, id) in world {
+            assert_eq!(id.slot() >> 63, 0, "public entity slot bit 63 must be 0");
+        }
+        for pair in world.windows(2) {
+            let (s0, s1) = (pair[0].1.slot(), pair[1].1.slot());
+            assert_ne!(
+                s0 >> 5,
+                s1 >> 5,
+                "adjacent slots must not share a batch prefix"
+            );
+            assert!(
+                (s0 ^ s1) >= 64,
+                "adjacent slots must not encode small XOR ordinals"
+            );
+        }
+    }
+}
+
+#[test]
+fn hidden_traversal_exhaustion_is_twin_world_identical_on_external_diff() {
+    let run_world = |attach_conflict_to_a: bool| -> (bool, bool) {
+        let disk = RamDisk::new();
+        let (home, _) = Home::<SmallBudgetProgram>::builder(RamMedia::new(&disk), config())
+            .open()
+            .unwrap();
+        let (admin, supplier) = setup_roles(&home);
+        let admin_s = home.session(admin).unwrap();
+
+        // Private chain A -> B -> C (exceeds traversal budget 2) plus private X, Y.
+        let (a, x, y): (EntityRef<Node>, EntityRef<Node>, EntityRef<Node>) =
+            act(&admin_s, private_scope(), |d| {
+                let a = d.insert(node("priv-a"))?;
+                let b = d.insert(node("priv-b"))?;
+                let c = d.insert(node("priv-c"))?;
+                let x = d.insert(node("priv-x"))?;
+                let y = d.insert(node("priv-y"))?;
+                d.relate::<Parent>(a, b)?;
+                d.relate::<Parent>(b, c)?;
+                Ok((a, x, y))
+            });
+
+        let sup_s = home
+            .session(supplier)
+            .unwrap()
+            .with_purpose(Some(SUPPLIER_PURPOSE));
+        let before = sup_s.pin().unwrap();
+
+        // World A adds private Conflict(X, Y); World B adds private Conflict(A, Y).
+        act(&admin_s, private_scope(), |d| {
+            let src = if attach_conflict_to_a { a } else { x };
+            d.relate::<Conflict>(src, y)
+        });
+
+        let after = sup_s.pin().unwrap();
+        let row_err = after.diff_from(&before).is_err();
+        let edge_err = after.edge_diff_from(&before).is_err();
+        (row_err, edge_err)
+    };
+
+    let world_a = run_world(false);
+    let world_b = run_world(true);
+    assert_eq!(
+        world_a, world_b,
+        "hidden Conflict(X,Y) vs Conflict(A,Y) must not diverge on TraversalBudgetExceeded"
+    );
+    assert_eq!(
+        world_a,
+        (true, true),
+        "both worlds must fail closed identically"
+    );
+}
+
+#[test]
+fn crossing_incremental_fallback_threshold_via_hidden_writes_is_twin_world_identical() {
+    // 1. Tight traversal budget (2) with private A -> B -> C: both below-cap and
+    //    above-cap hidden edge batches must produce identical refusal.
+    let run_tight = |hidden_edges: usize| -> (bool, bool) {
+        let disk = RamDisk::new();
+        let (home, _) = Home::<SmallBudgetProgram>::builder(RamMedia::new(&disk), config())
+            .open()
+            .unwrap();
+        let (admin, supplier) = setup_roles(&home);
+        let admin_s = home.session(admin).unwrap();
+        let target: EntityRef<Node> = act(&admin_s, private_scope(), |d| {
+            let a = d.insert(node("a"))?;
+            let b = d.insert(node("b"))?;
+            let c = d.insert(node("c"))?;
+            d.relate::<Parent>(a, b)?;
+            d.relate::<Parent>(b, c)?;
+            d.insert(node("sink"))
+        });
+        let sup_s = home
+            .session(supplier)
+            .unwrap()
+            .with_purpose(Some(SUPPLIER_PURPOSE));
+        let before = sup_s.pin().unwrap();
+        act(&admin_s, private_scope(), |d| {
+            for i in 0..hidden_edges {
+                let n = d.insert(node(&format!("h-{i}")))?;
+                d.relate::<Conflict>(n, target)?;
+            }
+            Ok(())
+        });
+        let after = sup_s.pin().unwrap();
+        (
+            after.diff_from(&before).is_err(),
+            after.edge_diff_from(&before).is_err(),
+        )
+    };
+    assert_eq!(run_tight(5), run_tight(300));
+    assert_eq!(run_tight(5), (true, true));
+
+    // 2. Normal traversal budget (65_536): both below-cap (incremental) and
+    //    above-cap (full-scan fallback) hidden edge batches must produce Ok([]).
+    let run_normal = |hidden_edges: usize| -> (usize, usize) {
+        let disk = RamDisk::new();
+        let (home, _) = Home::<NormalBudgetProgram>::builder(RamMedia::new(&disk), config())
+            .open()
+            .unwrap();
+        let (admin, supplier) = setup_roles(&home);
+        let admin_s = home.session(admin).unwrap();
+        let target: EntityRef<Node> = act(&admin_s, private_scope(), |d| d.insert(node("sink")));
+        let sup_s = home
+            .session(supplier)
+            .unwrap()
+            .with_purpose(Some(SUPPLIER_PURPOSE));
+        let before = sup_s.pin().unwrap();
+        act(&admin_s, private_scope(), |d| {
+            for i in 0..hidden_edges {
+                let n = d.insert(node(&format!("h-{i}")))?;
+                d.relate::<Conflict>(n, target)?;
+            }
+            Ok(())
+        });
+        let after = sup_s.pin().unwrap();
+        (
+            after.diff_from(&before).unwrap().len(),
+            after.edge_diff_from(&before).unwrap().len(),
+        )
+    };
+    assert_eq!(run_normal(5), (0, 0));
+    assert_eq!(run_normal(300), (0, 0));
+}

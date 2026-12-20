@@ -1,7 +1,7 @@
 mod rows;
 use super::inventory::{durable_main, recovery_lineage, Inventory};
 use super::{blob_gc::Reachability, checkpoint, declarations::Declarations, Home};
-use rows::{cell, key_scope, rows};
+use rows::{key_scope, rows};
 use std::collections::BTreeMap;
 use worth_id::HomeId;
 use worth_relational::check_shape;
@@ -227,8 +227,17 @@ fn commit(
     }
     for write in node.writes.load()?.iter() {
         key_scope(&write.key, Scope::Branch)?;
-        if let Some(fields) = &write.after {
-            cell(root, schema, &write.key, fields, retained)?;
+        let stored = node.snapshot.rows.get(&write.key)?;
+        if stored.is_some() != write.present {
+            return Err(Error::Corrupt("commit write presence mismatch"));
+        }
+        if let Some(atom) = &stored {
+            let expected: Vec<_> = atom.cell().held_blobs().copied().collect();
+            if write.blobs != expected {
+                return Err(Error::Corrupt("commit write blob mismatch"));
+            }
+        } else if !write.blobs.is_empty() {
+            return Err(Error::Corrupt("deleted commit write holds blobs"));
         }
     }
     node.snapshot.indexes.check_slots(schema)?;

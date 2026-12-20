@@ -1,13 +1,15 @@
-//! Page framing: every page a body is written to, the head and each of its
-//! overflow chunks alike, starts with a frame tag and the page's S.5.1
-//! security header. Then comes one encoded body; or, on a head page over
-//! overflow chunks, the chunk count, with the body's store links after the
-//! chunks in the head's link list; or, on a chunk, its share of the body.
+//! Page framing: every page a body is written to, the head, each overflow
+//! chunk, and any intermediate link group, starts with a frame tag and the
+//! page's S.5.1 security header. Ordinary small bodies fit in one `INLINE`
+//! page; larger bodies spill to `CHUNK` pages behind a `CHUNKED` head; and
+//! whenever chunks plus links exceed [`MAX_PAGE_CHILDREN`], a `CHUNKED_TREE`
+//! head folds the flat reference list through bounded `LINK_GROUP` pages so
+//! every written page stays within the store's child-reference cap.
 
 use std::collections::BTreeMap;
 
-use worth_id::u32_to_usize;
-use worth_store::{PageRef, PagedNodeStore, MAX_PAGE_BYTES};
+use worth_id::{u32_to_usize, usize_to_u64};
+use worth_store::{PageRef, PagedNodeStore, MAX_PAGE_BYTES, MAX_PAGE_CHILDREN};
 
 use super::security::PageSecurity;
 use crate::Error;
@@ -15,9 +17,18 @@ use crate::Error;
 const INLINE: u8 = 0;
 const CHUNKED: u8 = 1;
 const CHUNK: u8 = 2;
+const CHUNKED_TREE: u8 = 3;
+const LINK_GROUP: u8 = 4;
 
 /// The body bytes one framed overflow chunk holds.
 const CHUNK_BYTES: usize = MAX_PAGE_BYTES - 1 - PageSecurity::WIRE_BYTES;
+/// Bounded child fan-out for intermediate `LINK_GROUP` pages (`<= MAX_PAGE_CHILDREN`).
+const GROUP_FANOUT: usize = 4096;
+/// Maximum intermediate group levels (`4096^4` leaf links).
+const MAX_TREE_DEPTH: usize = 4;
+/// Hard ceiling on flattened references expanded from one `CHUNKED_TREE`
+/// (above `DecodeBudget::STORED.bytes() / CHUNK_BYTES` = 1,054,757 chunks).
+const MAX_TREE_LINKS: usize = 2 << 20;
 
 /// How many pages deep a page graph may reach from the root a copy starts
 /// at: far beyond any tree a checkpoint writes, so only a corrupt graph
@@ -49,17 +60,60 @@ pub fn write_body(
     body: &[u8],
     links: &[PageRef],
 ) -> Result<PageRef, Error> {
-    if body.len() < MAX_PAGE_BYTES - PageSecurity::WIRE_BYTES {
+    let limit = worth_value::DecodeBudget::STORED.bytes();
+    if body.len() > limit {
+        return Err(Error::Store(worth_store::Error::TooLarge {
+            bytes: usize_to_u64(body.len()),
+            limit: usize_to_u64(limit),
+        }));
+    }
+    let chunk_count = if body.is_empty() {
+        0
+    } else {
+        body.len().div_ceil(CHUNK_BYTES)
+    };
+    let total_links = chunk_count.checked_add(links.len());
+    if total_links.is_none_or(|n| n > MAX_TREE_LINKS) {
+        return Err(Error::Store(worth_store::Error::TooLarge {
+            bytes: total_links
+                .map(usize_to_u64)
+                .unwrap_or(u64::MAX)
+                .saturating_mul(16),
+            limit: usize_to_u64(MAX_TREE_LINKS).saturating_mul(16),
+        }));
+    }
+    if body.len() < MAX_PAGE_BYTES - PageSecurity::WIRE_BYTES && links.len() <= MAX_PAGE_CHILDREN {
         return Ok(store.write(&framed(INLINE, body), links)?);
     }
-    let chunks = body
-        .chunks(CHUNK_BYTES)
-        .map(|chunk| store.write(&framed(CHUNK, chunk), &[]))
-        .collect::<Result<Vec<_>, _>>()?;
+    let chunks = if body.is_empty() {
+        Vec::new()
+    } else {
+        body.chunks(CHUNK_BYTES)
+            .map(|chunk| store.write(&framed(CHUNK, chunk), &[]))
+            .collect::<Result<Vec<_>, _>>()?
+    };
     let count = u32::try_from(chunks.len()).map_err(|_| Error::Corrupt("page chunk count"))?;
     let mut all = chunks;
     all.extend_from_slice(links);
-    Ok(store.write(&framed(CHUNKED, &count.to_le_bytes()), &all)?)
+    if all.len() <= MAX_PAGE_CHILDREN {
+        return Ok(store.write(&framed(CHUNKED, &count.to_le_bytes()), &all)?);
+    }
+    let mut level = all;
+    let mut depth: u8 = 0;
+    while level.len() > MAX_PAGE_CHILDREN {
+        depth = depth
+            .checked_add(1)
+            .filter(|&d| usize::from(d) <= MAX_TREE_DEPTH)
+            .ok_or(Error::Corrupt("page link tree depth"))?;
+        let mut next = Vec::with_capacity(level.len().div_ceil(GROUP_FANOUT));
+        for group in level.chunks(GROUP_FANOUT) {
+            next.push(store.write(&framed(LINK_GROUP, &[]), group)?);
+        }
+        level = next;
+    }
+    let [c0, c1, c2, c3] = count.to_le_bytes();
+    let header = [c0, c1, c2, c3, depth];
+    Ok(store.write(&framed(CHUNKED_TREE, &header), &level)?)
 }
 
 /// The body `page` holds and the links written with it.
@@ -77,27 +131,88 @@ pub fn read_body(store: &super::Pages, page: PageRef) -> Result<(Vec<u8>, Vec<Pa
             if count < 2 || count > links.len() || count > limit.div_ceil(CHUNK_BYTES) {
                 return Err(Error::Corrupt("page chunk count"));
             }
-            let mut body = Vec::new();
-            for (position, chunk) in links.drain(..count).enumerate() {
-                match unframed(&store.read(chunk)?)? {
-                    (CHUNK, part)
-                        if !part.is_empty()
-                            && part.len() <= CHUNK_BYTES
-                            && body.len() + part.len() <= limit
-                            && (position + 1 == count || part.len() == CHUNK_BYTES) =>
-                    {
-                        if store.inspecting() && !store.children(chunk)?.is_empty() {
-                            return Err(Error::Corrupt("unexpected page chunk links"));
-                        }
-                        body.extend_from_slice(part)
-                    }
-                    (_, _) => return Err(Error::Corrupt("page chunk frame tag")),
-                }
+            let body = read_chunks(store, &mut links, count, limit)?;
+            Ok((body, links))
+        }
+        (CHUNKED_TREE, header) => {
+            let [c0, c1, c2, c3, depth_byte]: [u8; 5] = header
+                .try_into()
+                .map_err(|_| Error::Corrupt("page chunk header"))?;
+            let count = u32_to_usize(u32::from_le_bytes([c0, c1, c2, c3]));
+            let depth = usize::from(depth_byte);
+            let limit = worth_value::DecodeBudget::STORED.bytes();
+            if depth == 0 || depth > MAX_TREE_DEPTH || count > limit.div_ceil(CHUNK_BYTES) {
+                return Err(Error::Corrupt("page link tree header"));
             }
+            links = expand_link_tree(store, links, depth)?;
+            if links.len() <= MAX_PAGE_CHILDREN || count > links.len() {
+                return Err(Error::Corrupt("page link tree count"));
+            }
+            let body = if count == 0 {
+                Vec::new()
+            } else {
+                read_chunks(store, &mut links, count, limit)?
+            };
             Ok((body, links))
         }
         (_, _) => Err(Error::Corrupt("page frame tag")),
     }
+}
+
+fn expand_link_tree(
+    store: &super::Pages,
+    mut level: Vec<PageRef>,
+    depth: usize,
+) -> Result<Vec<PageRef>, Error> {
+    if level.is_empty() {
+        return Err(Error::Corrupt("empty page link tree"));
+    }
+    for _ in 0..depth {
+        let mut next = Vec::new();
+        for group in level {
+            let bytes = store.read(group)?;
+            match unframed(&bytes)? {
+                (LINK_GROUP, []) => {}
+                (_, _) => return Err(Error::Corrupt("page group frame tag")),
+            }
+            let children = store.children(group)?;
+            if children.is_empty()
+                || children.len() > MAX_PAGE_CHILDREN
+                || next.len().saturating_add(children.len()) > MAX_TREE_LINKS
+            {
+                return Err(Error::Corrupt("page group links"));
+            }
+            next.extend(children);
+        }
+        level = next;
+    }
+    Ok(level)
+}
+
+fn read_chunks(
+    store: &super::Pages,
+    links: &mut Vec<PageRef>,
+    count: usize,
+    limit: usize,
+) -> Result<Vec<u8>, Error> {
+    let mut body = Vec::new();
+    for (position, chunk) in links.drain(..count).enumerate() {
+        match unframed(&store.read(chunk)?)? {
+            (CHUNK, part)
+                if !part.is_empty()
+                    && part.len() <= CHUNK_BYTES
+                    && body.len() + part.len() <= limit
+                    && (position + 1 == count || part.len() == CHUNK_BYTES) =>
+            {
+                if store.inspecting() && !store.children(chunk)?.is_empty() {
+                    return Err(Error::Corrupt("unexpected page chunk links"));
+                }
+                body.extend_from_slice(part);
+            }
+            (_, _) => return Err(Error::Corrupt("page chunk frame tag")),
+        }
+    }
+    Ok(body)
 }
 
 /// Copies `root` and every page it reaches from `from` into `to`, page by

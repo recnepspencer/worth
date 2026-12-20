@@ -19,6 +19,7 @@ mod suite {
     mod governance_twins;
     mod governed;
     mod group_publication;
+    mod incremental_diff_and_history;
     mod inert_rollout;
     mod linked_projection;
 

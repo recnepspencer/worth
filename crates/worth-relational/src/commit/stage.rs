@@ -19,7 +19,6 @@ use super::splice::{Node, Staged, StagedNode, Step};
 use super::RefOp;
 use crate::git::{commit_id, transition, Movement, Snapshot};
 use crate::pages::Spilled;
-
 use crate::schema::Schema;
 use crate::Error;
 use worth_value::encode_column;
@@ -330,7 +329,12 @@ fn stage_commit(
                 if let BranchDerived::Cold { parts, .. } = &mut entry {
                     let (deferred, footprints) = settled.unzip();
                     parts.deferred = deferred.unwrap_or(parts.deferred);
-                    parts.advance_footprints(schema, &snapshot.rows, &commit.writes, footprints)?;
+                    parts.advance_footprints(
+                        schema,
+                        &snapshot.rows,
+                        commit.writes.iter().map(|w| w.key),
+                        footprints,
+                    )?;
                 }
                 Some(entry)
             }
@@ -348,7 +352,7 @@ fn stage_commit(
             clock,
             kind: commit.kind,
             undo_group: commit.undo_group,
-            writes: Spilled::new(commit.writes.clone()),
+            writes: Spilled::new(crate::rows::CommitWrite::from_slice(&commit.writes)),
             derived_delta,
             snapshot,
             reconciled: commit.reconciled,
@@ -377,11 +381,10 @@ pub fn lanes_of(footprint: &[BranchId]) -> Vec<BranchId> {
     lanes.into_iter().collect()
 }
 
+type CommitIdentity = (worth_id::CommitId, Vec<worth_id::CommitId>, u64);
+
 impl CommitRecord {
-    fn identity(
-        &self,
-        base: &DbRoot,
-    ) -> Result<(worth_id::CommitId, Vec<worth_id::CommitId>, u64), Error> {
+    fn identity(&self, base: &DbRoot) -> Result<CommitIdentity, Error> {
         let reference = base.reference(self.branch)?;
         let clock = base.next_clock(reference, self.merge_source())?;
         let mut parents = vec![reference.head];

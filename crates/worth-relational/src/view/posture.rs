@@ -95,6 +95,22 @@ fn basis_of(
     authority(hash, root, audience, (false, None)).map(|(basis, _)| Some(DisclosureBasis(basis)))
 }
 
+/// The audience's home-tier authority digest (excluding the branch relation
+/// epoch): equal between two views when every home-tier grant, membership,
+/// delegation, window state and branch protection deciding rows is identical.
+pub(super) fn home_authority_digest(
+    root: &DbRoot,
+    audience: Audience,
+    same_branch: bool,
+) -> Result<[u8; 32], Error> {
+    let hash = Derivation::new(if same_branch {
+        Domain::Posture
+    } else {
+        Domain::Disclosure
+    });
+    authority(hash, root, audience, (same_branch, None)).map(|(digest, _)| digest)
+}
+
 /// Folds into `hash` the authority `audience` reads under, naming its
 /// branch when `named` and the relation `epoch` when there is one.
 fn authority(

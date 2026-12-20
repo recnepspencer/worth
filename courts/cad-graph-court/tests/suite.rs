@@ -5,6 +5,7 @@ mod suite {
     mod close_under_publication;
     mod cold_derived;
     mod commit_pipeline;
+    mod composite_store_scaling;
     mod concurrent_branches;
     mod court_home;
     mod decoded_cache;

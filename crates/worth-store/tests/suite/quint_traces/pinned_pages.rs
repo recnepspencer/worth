@@ -8,7 +8,7 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 
 use worth_store::{
-    CheckpointReceipt, Error, MediaOp, PageRef, PagedNodeStore, RamDisk, RamMedia, RootPin,
+    CheckpointReceipt, Error, Media, MediaOp, PageRef, PagedNodeStore, RamDisk, RamMedia, RootPin,
     SharedCachePool, StorageBudgetEnvelope, Store,
 };
 
@@ -111,6 +111,8 @@ struct Pages {
     readers: [Option<Reader>; 2],
     /// Every live reference the script can name by its slot.
     newest: Vec<PageRef>,
+    /// Generation of the last durably published page index.
+    published_index: Option<u64>,
     checkpoint: Option<JoinHandle<Result<CheckpointReceipt, Error>>>,
     read: Option<JoinHandle<u64>>,
 }
@@ -132,6 +134,7 @@ impl Pages {
             written: 0,
             readers: [None, None],
             newest: Vec::new(),
+            published_index: None,
             checkpoint: None,
             read: None,
         }
@@ -193,8 +196,8 @@ impl Pages {
             }
             "publish" => {
                 self.publication.release.send(true).unwrap();
-                let published = self.checkpoint.take().unwrap().join().unwrap();
-                published.unwrap();
+                let published = self.checkpoint.take().unwrap().join().unwrap().unwrap();
+                self.published_index = Some(published.generation);
             }
             "load" => {
                 self.empty_the_cache();
@@ -235,6 +238,21 @@ impl Pages {
         [root, leaf].map(|page| value(self.pages().read(page)))
     }
 
+    /// Logical `slot_count` and persisted `min_new_generation` from the
+    /// currently published `WRSTPIX2` index on disk.
+    fn durable_index_meta(&self) -> (u64, u64) {
+        let Some(gen_id) = self.published_index else {
+            return (0, 1);
+        };
+        let media = RamMedia::new(&self.disk);
+        let name = format!("pages/index-{gen_id:016x}");
+        let header = media.read_range(&name, 0, 24).unwrap();
+        assert_eq!(&header[..8], b"WRSTPIX2");
+        let slots = u64::from_le_bytes(header[8..16].try_into().unwrap());
+        let min_new_gen = u64::from_le_bytes(header[16..24].try_into().unwrap());
+        (slots, min_new_gen)
+    }
+
     fn observe(
         &mut self,
         op: &str,
@@ -246,6 +264,7 @@ impl Pages {
         } else {
             0
         };
+        let (index_slots, min_new_gen) = self.durable_index_meta();
         let head = self.head.map_or([0; 2], |root| {
             let leaf = self.pages().children(root).unwrap()[0];
             self.version(root, leaf)
@@ -269,6 +288,8 @@ impl Pages {
                 "headGen",
                 int(self.head.map_or(0, |root| root.generation())),
             ),
+            ("indexSlots", int(index_slots)),
+            ("minNewGen", int(min_new_gen)),
             ("root", int(head[0])),
             ("leaf", int(head[1])),
             ("root1", int(seen[0][0])),
@@ -315,8 +336,10 @@ fn pinned_readers_outlive_slot_reuse_in_the_recorded_page_trace() {
         "write plan publish",
         // The newest root is read cold while its slot is retired and reused.
         "load:3 write:1 plan publish write:1 land",
-        // A crash before the next publication reopens the last one.
-        "plan crash write:1 plan publish write crash write",
+        // A crash before the next publication reopens the last one; then
+        // tail truncation shrinks `indexSlots`, advances `minNewGen`, and
+        // post-crash extension mints above the truncated tail's generation.
+        "plan crash write:1 plan publish write crash write plan publish crash write plan publish",
     ]
     .join(" ");
     let mut states = vec![run.observe("open", None, 0)];

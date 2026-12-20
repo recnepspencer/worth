@@ -140,10 +140,13 @@ impl<'a> History<'a> {
                 ),
                 None => write.key.bundled() && self.fields.contains(&key),
             };
-            if !relevant {
+            if !relevant || !write.present {
                 continue;
             }
-            let Some(after) = count(write.after.as_ref()) else {
+            let after_atom = node.snapshot.rows.get(&write.key)?.ok_or(Error::Corrupt(
+                "commit write marked present is missing from commit snapshot",
+            ))?;
+            let Some(after) = count(Some(after_atom.cell())) else {
                 continue;
             };
             let before = match &parent_node {

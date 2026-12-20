@@ -4,110 +4,28 @@
 //! commits link their write logs, rows and indexes for reclamation.
 //! Opening reads only the manifest and skips replay of covered commits.
 
+mod manifest;
 mod reference;
-use reference::{get_reference, put_reference};
+use manifest::Manifest;
 use std::collections::BTreeMap;
 use std::sync::{Arc, MutexGuard};
 
-use worth_id::{usize_to_u64, HomeId, HomeIncarnation, Stamp};
+use worth_id::{HomeId, HomeIncarnation};
 use worth_store::{PageRef, RootPin, Store};
-use worth_value::{
-    decode_admitted, encode_column, ColumnReader, ColumnWriter, DecodeBudget, Error as ValueError,
-    TypeFingerprint, WorthBinaryValue,
-};
+use worth_value::{decode_admitted, encode_column, DecodeBudget};
 
 use super::declarations::Declarations;
 use super::inventory::PublishedCut;
 use super::{Home, Writer};
 use crate::Error;
 use worth_relational::{admit, CheckpointOp};
-use worth_relational::{put_heads, take_heads, DerivedHeads, HeadWire};
+use worth_relational::{put_heads, take_heads, DerivedHeads};
 use worth_relational::{
-    put_tree, read_body, take_tree, transplant, write_body, Incoming, Outgoing, Pages, TreeWire,
+    put_tree, read_body, take_tree, transplant, write_body, Incoming, Outgoing, Pages,
 };
-use worth_relational::{resplice, DbRoot, DeclarationBinding, LogPosition, Staged};
+use worth_relational::{resplice, DbRoot, LogPosition, Staged};
 use worth_relational::{AuthorityLanes, MembershipClosure};
-use worth_relational::{BranchRef, CommitGraph};
-use worth_relational::{GrantWire, RowSpace};
-
-/// What a checkpoint's manifest page holds; the tree roots' pages are its
-/// links, in field order.
-struct Manifest {
-    declarations: DeclarationBinding,
-    incarnation: u64,
-    /// The latest authority-clock reading handed out before the checkpoint,
-    /// in unix micros: a reopened home's clock never reads earlier.
-    authority_clock: i64,
-    next_branch: u64,
-    branches: Vec<BranchRef>,
-    grants: Vec<GrantWire>,
-    home_rows: TreeWire<(u64, Option<Stamp>)>,
-    commit_ids: TreeWire<u64>,
-    commits: TreeWire<u64>,
-    /// Each branch head's settled derived parts, on pages after the trees'.
-    derived: Vec<HeadWire>,
-}
-
-fn corrupt(what: &'static str) -> ValueError {
-    ValueError::OutOfRange { what }
-}
-
-impl WorthBinaryValue for Manifest {
-    // Bind the cold commit tree's index format at the admission boundary.
-    const FINGERPRINT: TypeFingerprint =
-        TypeFingerprint::__derived_new("worth.relational.manifest", 14)
-            .__derived_field("commit_node", CommitGraph::PAGE_FORMAT)
-            .__derived_field("grants", Vec::<GrantWire>::FINGERPRINT)
-            .__derived_field("declarations", DeclarationBinding::FINGERPRINT)
-            .__derived_field("incarnation", u64::FINGERPRINT)
-            .__derived_field("authority_clock", i64::FINGERPRINT)
-            .__derived_field("next_branch", u64::FINGERPRINT)
-            .__derived_field("home_rows", TreeWire::<(u64, Option<Stamp>)>::FINGERPRINT)
-            .__derived_field("commit_ids", TreeWire::<u64>::FINGERPRINT)
-            .__derived_field("commits", TreeWire::<u64>::FINGERPRINT)
-            .__derived_field("derived", Vec::<HeadWire>::FINGERPRINT);
-    const MIN_WIRE_BYTES: usize = DeclarationBinding::MIN_WIRE_BYTES + 8 + 8 + 8 + 8 + 3 + 4;
-
-    fn encode(&self, out: &mut ColumnWriter) -> Result<(), ValueError> {
-        out.write(&self.declarations)?;
-        out.write(&(self.incarnation, self.next_branch))?;
-        out.write(&self.authority_clock)?;
-        out.write(&usize_to_u64(self.branches.len()))?;
-        for reference in &self.branches {
-            put_reference(out, reference)?;
-        }
-        out.write(&self.home_rows)?;
-        out.write(&self.grants)?;
-        out.write(&self.commit_ids)?;
-        out.write(&self.commits)?;
-        out.write(&self.derived)
-    }
-
-    fn decode(input: &mut ColumnReader<'_>) -> Result<Self, ValueError> {
-        let declarations = input.read()?;
-        let (incarnation, next_branch) = input.read()?;
-        let authority_clock = input.read()?;
-        let mut branches = Vec::new();
-        for _ in 0..input.read::<u64>()? {
-            branches.push(
-                get_reference(input, HomeIncarnation::new(incarnation))
-                    .map_err(|_| corrupt("branch reference"))?,
-            );
-        }
-        Ok(Self {
-            declarations,
-            incarnation,
-            authority_clock,
-            next_branch,
-            branches,
-            home_rows: input.read()?,
-            grants: input.read()?,
-            commit_ids: input.read()?,
-            commits: input.read()?,
-            derived: input.read()?,
-        })
-    }
-}
+use worth_relational::{BranchRef, CommitGraph, RowSpace};
 
 /// Persists every resident node `root` reaches and answers its manifest
 /// body, recording `clock` as the authority clock's high-water mark, and

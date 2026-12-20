@@ -42,7 +42,7 @@ pub struct CommitWire {
 
 impl WorthBinaryValue for CommitWire {
     const FINGERPRINT: TypeFingerprint =
-        TypeFingerprint::__derived_new("worth.relational.commit_page", 7)
+        TypeFingerprint::__derived_new("worth.relational.commit_page", 8)
             .__derived_field("id", <[u8; 32]>::FINGERPRINT)
             .__derived_field("parents", Vec::<[u8; 32]>::FINGERPRINT)
             .__derived_field("reconciled", <[u8; 32]>::FINGERPRINT)
