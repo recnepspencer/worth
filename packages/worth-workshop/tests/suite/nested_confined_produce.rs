@@ -71,7 +71,7 @@ fn editor(home: &Home<Assembly>) -> Test<Session<Assembly>> {
     for (label, target, abilities) in [
         (
             "edit",
-            GrantTarget::Scope(ScopeKey::new(0)),
+            GrantTarget::Scope(ScopeKey::DEFAULT),
             [Ability::Read, Ability::Write],
         ),
         (
