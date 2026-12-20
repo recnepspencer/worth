@@ -14,8 +14,8 @@ use worth_query_decl::{
 };
 use worth_query_host::{
     Acted, ApprovalDigest, ApprovalDiscard, BranchId, CursorKey, Error, GrantTarget, Home,
-    HomeConfig, LandingOutcome, LandingRequest, RamDisk, RamMedia, RefusalKind, Resolutions, Run,
-    ScopeKey, Session, MAIN,
+    HomeConfig, LandingOutcome, LandingRequest, RamDisk, RamMedia, RefusalKind, Run, ScopeKey,
+    Session, MAIN,
 };
 
 use super::fixture::{clock, grant, seeded, text, HOME};
@@ -136,10 +136,7 @@ pub(super) fn feature(session: &Session<Desk>, name: &str, titles: &[&str]) -> B
 }
 
 fn reasons(session: &Session<Desk>, source: BranchId) -> Vec<ApprovalDiscard> {
-    let review = session
-        .branches()
-        .preview_merge(source, &Resolutions::new())
-        .unwrap();
+    let review = session.branches().preview_merge(source, None).unwrap();
     let (_, progress) = &review.readiness().approvals[0];
     progress.discarded.iter().map(|(_, why)| *why).collect()
 }
@@ -151,19 +148,18 @@ fn an_approver_without_merge_previews_the_plan_it_approves() {
     desks.alice.branches().switch(source).unwrap();
     file(&desks.alice, PRIVATE, "salary review");
     desks.alice.branches().switch(MAIN).unwrap();
-    let none = Resolutions::new();
-    let landing = desks.alice.branches().preview_merge(source, &none).unwrap();
-    let approving = desks.bob.branches().preview_merge(source, &none).unwrap();
+    let landing = desks.alice.branches().preview_merge(source, None).unwrap();
+    let approving = desks.bob.branches().preview_merge(source, None).unwrap();
     assert_eq!(approving.digest(), landing.digest());
     // Each sees only what it may read: the private ticket is Alice's alone.
     assert_eq!(landing.landed_of::<Ticket>().unwrap().len(), 2);
     assert_eq!(approving.landed_of::<Ticket>().unwrap().len(), 1);
-    let reading = desks.carol.branches().preview_merge(source, &none);
+    let reading = desks.carol.branches().preview_merge(source, None);
     assert_eq!(reading.unwrap_err().kind(), RefusalKind::Authz);
     let refused = desks
         .carol
         .branches()
-        .merge_branch(source, &none, None, None);
+        .merge_branch(source, None, None, None);
     assert_eq!(refused.unwrap_err().kind(), RefusalKind::Authz);
 }
 
@@ -171,10 +167,7 @@ fn an_approver_without_merge_previews_the_plan_it_approves() {
 fn readiness_names_each_discarded_approval_with_its_reason() {
     let desks = desks();
     let source = feature(&desks.alice, "feature", &["printer jam"]);
-    let digest = desks
-        .alice
-        .branches()
-        .preview_merge(source, &Resolutions::new());
+    let digest = desks.alice.branches().preview_merge(source, None);
     let plan = digest.unwrap();
     let digest = plan.digest();
     desks.alice.branches().approve(plan.proposal()).unwrap();
@@ -201,16 +194,15 @@ fn readiness_names_each_discarded_approval_with_its_reason() {
 fn readiness_for_another_lander_discards_that_landers_own_approval() {
     let desks = desks();
     let source = feature(&desks.alice, "feature", &["printer jam"]);
-    let none = Resolutions::new();
-    let plan = desks.alice.branches().preview_merge(source, &none).unwrap();
+    let plan = desks.alice.branches().preview_merge(source, None).unwrap();
     desks.bob.branches().approve(plan.proposal()).unwrap();
     let auditing = desks.auditor.branches();
     let for_alice = auditing
-        .readiness_for(source, &none, desks.alice.principal())
+        .readiness_for(source, None, desks.alice.principal())
         .unwrap();
     assert!(for_alice.approvals[0].1.met(), "{for_alice:?}");
     let for_bob = auditing
-        .readiness_for(source, &none, desks.bob.principal())
+        .readiness_for(source, None, desks.bob.principal())
         .unwrap();
     let (_, progress) = &for_bob.approvals[0];
     assert!(
@@ -222,12 +214,12 @@ fn readiness_for_another_lander_discards_that_landers_own_approval() {
     let probing = desks
         .alice
         .branches()
-        .readiness_for(source, &none, desks.bob.principal());
+        .readiness_for(source, None, desks.bob.principal());
     assert_eq!(probing.unwrap_err().kind(), RefusalKind::Authz);
     let own = desks
         .alice
         .branches()
-        .readiness_for(source, &none, desks.alice.principal());
+        .readiness_for(source, None, desks.alice.principal());
     assert_eq!(
         own.unwrap().approvals[0].1.verdict,
         worth_query_host::GateReadiness::Unknown
@@ -238,12 +230,11 @@ fn readiness_for_another_lander_discards_that_landers_own_approval() {
 fn a_landing_answers_its_receipt_with_the_plan_it_landed() {
     let desks = desks();
     let source = feature(&desks.alice, "feature", &["printer jam", "toner low"]);
-    let none = Resolutions::new();
-    let plan = desks.alice.branches().preview_merge(source, &none).unwrap();
+    let plan = desks.alice.branches().preview_merge(source, None).unwrap();
     desks.bob.branches().approve(plan.proposal()).unwrap();
     let request = LandingRequest {
         source,
-        resolutions: none,
+        resolutions: None,
     };
     let outcome = desks.alice.branches().try_land(&request).unwrap();
     let LandingOutcome::Landed { receipt, review } = outcome else {

@@ -15,7 +15,7 @@ use worth_jobs::{
 };
 use worth_query_decl::{Declares, Effect};
 use worth_query_host::{
-    Ability, BranchId, Draft, EntityId, Grant, GrantTarget, HomeWorker, Resolutions, Rights, MAIN,
+    Ability, BranchId, Draft, EntityId, Grant, GrantTarget, HomeWorker, Rights, MAIN,
 };
 use worth_store::{FaultEffect, FaultPlan, MediaOp};
 
@@ -207,10 +207,9 @@ fn a_staged_event_waits_on_its_intake_until_a_merge_lands_it() -> Test {
     );
     assert_eq!(d.open()?, [intake]);
     let lead = d.w.home.session(d.lead)?;
-    let none = Resolutions::new();
     d.w.ingress
         .intakes()
-        .land(INBOUND, &lead, (intake, &none), None)?;
+        .land(INBOUND, &lead, (intake, None), None)?;
     assert_eq!((d.w.payments()?, d.open()?), (vec![(1, 1)], vec![]));
     Ok(())
 }

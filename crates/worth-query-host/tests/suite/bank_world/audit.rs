@@ -11,7 +11,7 @@ use super::program::{
 use worth_query_host::{
     Ability, Acted, ArchivePlan, AuditInterval, AuditSigner, BackupArchive, BackupRequest,
     BreakGlassReason, BreakGlassRequest, CursorKey, GrantTarget, Home, HomeConfig, RamDisk,
-    RamMedia, RecoveryLimits, Resolutions, Rights, Run, SignedAnchor, MAIN,
+    RamMedia, RecoveryLimits, Rights, Run, SignedAnchor, MAIN,
 };
 
 #[test]
@@ -49,7 +49,7 @@ fn audit_bank_window_preserves_every_durable_move() {
         teller.branches().switch(side).unwrap();
         super::program::act::<Teller, _>(&teller, |w| w.add(owner, Account::BALANCE, 1)).unwrap();
         teller.branches().switch(MAIN).unwrap();
-        merge(&teller, side, &Resolutions::new());
+        merge(&teller, side, None);
         let gesture = teller.begin_gesture().unwrap();
         gesture
             .act::<Teller, _>(Run::Fresh, gesture.principal(), None, |w| {
@@ -72,12 +72,7 @@ fn audit_bank_window_preserves_every_durable_move() {
         let approval = clerk.branches().approve(review.proposal()).unwrap();
         teller
             .branches()
-            .merge_branch(
-                fork,
-                &Resolutions::new(),
-                Some(review.digest()),
-                Some(&approval),
-            )
+            .merge_branch(fork, None, Some(review.digest()), Some(&approval))
             .unwrap();
 
         teller.branches().switch(fork).unwrap();

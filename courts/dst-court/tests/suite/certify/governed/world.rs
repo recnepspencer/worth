@@ -11,7 +11,7 @@ use std::sync::Arc;
 use worth_query_decl::EntityRef;
 use worth_query_host::{
     Ability, Acted, BranchId, DurabilityPolicy, EntityId, EntityName, Error, ForkGrantCeiling,
-    GrantTarget, Home, RamDisk, Resolutions, Run, Session, MAIN,
+    GrantTarget, Home, RamDisk, Run, Session, MAIN,
 };
 
 use super::super::super::governed_home::{
@@ -246,7 +246,7 @@ pub fn code<R>(class: &str, attempted: Result<R, &'static str>) -> Result<String
 /// it fast-forwards, or is up to date, is a fact of the commit graph, whose
 /// heads twins mint apart, so it is left out with the plan's digest.
 pub fn preview(reader: &Session<Gov>, source: BranchId) -> String {
-    let review = match reader.branches().preview_merge(source, &Resolutions::new()) {
+    let review = match reader.branches().preview_merge(source, None) {
         Ok(review) => review,
         Err(refused) => return format!("refused {}", refused.spec().code),
     };

@@ -3,7 +3,7 @@
 //! publishes a stud must justify reading it by the footprint naming it.
 use super::*;
 use std::sync::{Arc, Mutex};
-use worth_query_host::{Resolutions, MAIN};
+use worth_query_host::MAIN;
 
 #[derive(WorthSchema)]
 #[worth(entity = "framing.sheet")]
@@ -120,9 +120,7 @@ fn handed_down<P: Framed>(home: Home<P>, gesture: bool) -> [u64; 2] {
         branches.switch(MAIN).unwrap();
         w.edit(&[(1, Edit::Bias(3))]).unwrap();
         assert_eq!(w.output(2), 5);
-        branches
-            .merge_branch(source, &Resolutions::new(), None, None)
-            .map(drop)
+        branches.merge_branch(source, None, None, None).map(drop)
     };
     land.unwrap();
     assert_eq!(w.stud("a"), a);

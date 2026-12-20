@@ -17,6 +17,8 @@ pub struct MergeOptions<'a> {
     pub intent: crate::BranchIntent,
     pub proof: Option<&'a worth_authz::FreshAuthProof>,
     pub resolutions: Resolutions,
+    /// Even source-pinned votes cannot move a reviewer's choices to a new target.
+    pub reviewed_heads: Option<(CommitId, CommitId)>,
     pub expected: Option<ApprovalDigest>,
     pub actor: Option<EntityId>,
     pub approver: Option<EntityId>,

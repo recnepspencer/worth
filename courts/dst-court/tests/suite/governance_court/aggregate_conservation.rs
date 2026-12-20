@@ -7,7 +7,7 @@
 use dst_court::{Matrix, Rng, Trace};
 use worth_query_decl::EntityRef;
 use worth_query_host::{
-    Acted, BranchId, CommitId, EntityId, Error, Home, RamDisk, Resolutions, Run, Session, MAIN,
+    Acted, BranchId, CommitId, EntityId, Error, Home, RamDisk, Run, Session, MAIN,
 };
 
 use super::super::governed_home::{
@@ -48,7 +48,7 @@ fn conserve(seed: u64, trace: &mut Trace) {
         total(&main, &on_main, &on_feature),
     );
     let combined = ours.iter().sum::<i64>() + theirs.iter().sum::<i64>();
-    let merged = (main.branches()).merge_branch(feature, &Resolutions::new(), None, None);
+    let merged = (main.branches()).merge_branch(feature, None, None, None);
     trace.note(format!(
         "combined {combined}: {:?}",
         merged.as_ref().map(drop).map_err(|error| error.spec().code)

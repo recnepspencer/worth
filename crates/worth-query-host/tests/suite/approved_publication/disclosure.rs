@@ -24,14 +24,13 @@ fn private_rows_do_not_move_the_disclosed_landing_or_step_up_refusal() {
             payload: None,
         };
         let b = d.bob.branches().governed(intent, None);
-        let choices = Resolutions::new();
-        let review = b.preview_merge(source, &choices).unwrap();
+        let review = b.preview_merge(source, None).unwrap();
         let readiness = d.bob.approval_readiness(review.proposal()).unwrap();
         assert!(readiness.require_fresh_auth);
         assert_eq!(readiness.approvals.len(), 2);
         assert_eq!(review.landed_of::<Ticket>().unwrap().len(), 1);
         let refusal = b
-            .merge_branch(source, &choices, Some(review.digest()), None)
+            .merge_branch(source, None, Some(review.digest()), None)
             .unwrap_err();
         (
             readiness,
@@ -86,12 +85,11 @@ fn a_source_outside_the_principals_grants_matches_an_absent_branch() {
     let observe = |source| {
         let bogus = r.proof(outsider.principal(), IntentDigest::new([0; 32]));
         let b = outsider.branches().governed(r.intent.clone(), Some(&bogus));
-        let choices = Resolutions::new();
-        let review = b.preview_merge(source, &choices).unwrap_err();
+        let review = b.preview_merge(source, None).unwrap_err();
         let refusal = b
             .merge_branch(
                 source,
-                &choices,
+                None,
                 Some(ApprovalDigest::from_bytes([0; 32])),
                 None,
             )

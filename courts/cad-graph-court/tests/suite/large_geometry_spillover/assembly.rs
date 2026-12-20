@@ -6,9 +6,7 @@
 //! checkpoint and a cold reopen, and nothing of it is reclaimable.
 
 use worth_query_decl::{EntityRef, InlineBytes};
-use worth_query_host::{
-    PinnedSnapshot, RamDisk, RamMedia, ReclaimLimits, ReclaimReport, Resolutions, MAIN,
-};
+use worth_query_host::{PinnedSnapshot, RamDisk, RamMedia, ReclaimLimits, ReclaimReport, MAIN};
 
 use super::bounds::logged;
 use super::program::{
@@ -108,9 +106,7 @@ fn a_300_part_assembly_lands_in_one_commit_and_survives_merge_checkpoint_and_reo
         mesh: InlineBytes::new(shell(MESH, 1 << 20)).unwrap(),
     };
     let sibling = edit(&session, |d| d.insert(bracket.clone())).unwrap();
-    branches
-        .merge_branch(line, &Resolutions::new(), None, None)
-        .unwrap();
+    branches.merge_branch(line, None, None, None).unwrap();
     home.checkpoint().unwrap();
     drop(session);
     home.close().unwrap();

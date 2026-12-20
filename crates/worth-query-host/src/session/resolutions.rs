@@ -1,0 +1,107 @@
+//! Choices can only be issued for an immutable, disclosed proposal.
+//! The original digest includes any choices from an earlier review round.
+use crate::{ApprovalProposal, ApprovalSubject, BranchId, CommitId, Error, HomeId};
+use std::marker::PhantomData;
+use std::sync::Arc;
+use worth_query_decl::WorthProgram;
+use worth_relational::{ConflictKind, MergeConflict as RawConflict, Reader, Resolutions, Side};
+
+#[derive(Debug)]
+pub(super) struct Binding {
+    pub proposal: ApprovalProposal,
+    pub target_head: CommitId,
+    pub reader: Reader,
+    pub home: HomeId,
+}
+
+impl Binding {
+    pub fn branches(&self) -> Result<(BranchId, BranchId, CommitId), Error> {
+        match self.proposal.subject() {
+            ApprovalSubject::BranchSource {
+                target,
+                source,
+                source_head,
+                ..
+            } => Ok((target, source, source_head)),
+            _ => Err(worth_relational::Error::MergePlanChanged.into()),
+        }
+    }
+}
+
+/// A review's choices, including those already sealed in its proposal.
+/// Only the issuing review can add or change a choice.
+pub struct MergeResolutions<P: WorthProgram> {
+    pub(super) binding: Arc<Binding>,
+    pub(super) choices: Resolutions,
+    program: PhantomData<fn(P) -> P>,
+}
+
+impl<P: WorthProgram> MergeResolutions<P> {
+    pub(super) fn issued(binding: Arc<Binding>, choices: Resolutions) -> Self {
+        Self {
+            binding,
+            choices,
+            program: PhantomData,
+        }
+    }
+
+    pub(super) fn check(
+        &self,
+        home: HomeId,
+        reader: Reader,
+        pair: (BranchId, BranchId),
+    ) -> Result<(CommitId, CommitId), Error> {
+        let (target, source, from) = self.binding.branches()?;
+        if self.binding.home != home || self.binding.reader != reader || pair != (target, source) {
+            return Err(worth_relational::Error::MergePlanChanged.into());
+        }
+        Ok((self.binding.target_head, from))
+    }
+}
+
+impl<P: WorthProgram> Clone for MergeResolutions<P> {
+    fn clone(&self) -> Self {
+        Self::issued(self.binding.clone(), self.choices.clone())
+    }
+}
+
+impl<P: WorthProgram> std::fmt::Debug for MergeResolutions<P> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("MergeResolutions")
+            .field("proposal", &self.binding.proposal.digest())
+            .finish_non_exhaustive()
+    }
+}
+
+/// A disclosed edit against deletion of the whole entity.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct LifecycleConflict {
+    pub(super) entity: crate::EntityId,
+    pub(super) review: Arc<()>,
+}
+
+impl LifecycleConflict {
+    pub fn entity(&self) -> crate::EntityId {
+        self.entity
+    }
+}
+
+/// A disclosed conflict, with no public resolution key.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct MergeConflict {
+    pub(super) review: Arc<()>,
+    pub(super) raw: RawConflict,
+    pub(super) index: usize,
+}
+
+impl MergeConflict {
+    pub fn entity(&self) -> crate::EntityId {
+        self.raw.entity()
+    }
+    pub fn kind(&self) -> ConflictKind {
+        self.raw.kind()
+    }
+    pub fn edited_side(&self) -> Option<Side> {
+        self.raw.edited_side()
+    }
+}

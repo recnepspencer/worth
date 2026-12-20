@@ -107,8 +107,12 @@ fn a_commit_on_the_target_racing_a_merge_commit_refuses_it() {
     assert!(exists(&home, theirs), "a fresh merge plans on the new head");
 }
 
-#[test]
-fn a_review_saved_during_a_merge_is_retired_without_refusing_the_merge() {
+fn disputed_rank() -> (
+    Home,
+    worth_id::BranchId,
+    worth_relational::Reader,
+    worth_relational::Resolutions,
+) {
     use super::fixture::{principal, text, LABEL};
     use super::governed::{fork, grant, BOB};
     use worth_authz::Ability;
@@ -118,7 +122,6 @@ fn a_review_saved_during_a_merge_is_retired_without_refusing_the_merge() {
     let home = home();
     let node = labelled(&home, "base", 1);
     let source = fork(&home);
-    let pair = (MAIN, source);
     let reader = Reader::new(principal(BOB));
     let rights = &[Ability::Enter, Ability::Read, Ability::Merge];
     for (branch, rank) in [(MAIN, 2), (source, 3)] {
@@ -129,11 +132,39 @@ fn a_review_saved_during_a_merge_is_retired_without_refusing_the_merge() {
         .unwrap();
     }
     grant(&home, BOB, &[Ability::Read], GrantTarget::Scope(SCOPE));
-    let before = home.branch(MAIN).unwrap().head();
     let mut choices = Resolutions::new();
     let preview = home.preview_merge(MAIN, source, &choices).unwrap();
     assert_eq!(preview.conflicts.len(), 1);
     choices.choose(&preview.conflicts[0], Side::Source);
+    (home, source, reader, choices)
+}
+
+#[test]
+fn a_saved_review_is_stale_when_either_head_moves() {
+    for advance_source in [false, true] {
+        let (home, source, reader, choices) = disputed_rank();
+        let pair = (MAIN, source);
+        let digest = home
+            .preview_merge(MAIN, source, &choices)
+            .unwrap()
+            .proposal
+            .digest();
+        home.save_merge_review_choices(pair, reader, &choices, digest)
+            .unwrap();
+        assert!(home.resume_merge_review(pair, reader).unwrap().is_some());
+        on(&home, if advance_source { source } else { MAIN }, "new");
+        assert_eq!(
+            home.resume_merge_review(pair, reader),
+            Err(Error::MergePlanChanged)
+        );
+    }
+}
+
+#[test]
+fn a_review_saved_during_a_merge_is_retired_without_refusing_the_merge() {
+    let (home, source, reader, choices) = disputed_rank();
+    let pair = (MAIN, source);
+    let before = home.branch(MAIN).unwrap().head();
     let digest = home
         .preview_merge(MAIN, source, &choices)
         .unwrap()

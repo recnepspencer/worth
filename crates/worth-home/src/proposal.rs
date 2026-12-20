@@ -230,6 +230,18 @@ impl ApprovalProposal {
         }
     }
 
+    pub(crate) fn merge_source(&self) -> Result<(BranchId, BranchId, CommitId), Error> {
+        match self.subject {
+            ApprovalSubject::BranchSource {
+                target,
+                source,
+                source_head,
+                ..
+            } => Ok((target, source, source_head)),
+            _ => Err(Error::MergePlanChanged),
+        }
+    }
+
     pub(crate) fn publication(&self) -> Result<&Publication, Error> {
         match &self.operation {
             Operation::Branch(publication, _) => Ok(publication),

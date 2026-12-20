@@ -7,7 +7,7 @@
 //! its row does not, nor the reverse.
 
 use worth_query_decl::{EntityRef, RelationId};
-use worth_query_host::{ConflictKind, Error, Resolutions, Session, Side};
+use worth_query_host::{ConflictKind, Error, MergeResolutions, MergeReview, Session, Side};
 
 use super::super::fixture::text;
 use super::program::{
@@ -68,12 +68,15 @@ fn guarantees_to(world: &World, from: EntityRef<Customer>, to: EntityRef<Account
 }
 
 /// Every conflict of `review` resolved toward `side`.
-fn toward(conflicts: &[worth_query_host::MergeConflict], side: Side) -> Resolutions {
-    let mut resolutions = Resolutions::new();
-    for conflict in conflicts {
-        resolutions.choose(conflict, side);
+fn toward(review: &MergeReview<Bank>, side: Side) -> MergeResolutions<Bank> {
+    let mut choices = review.resolutions();
+    for c in review.lifecycle_conflicts() {
+        review.choose_lifecycle(&mut choices, c, side).unwrap();
     }
-    resolutions
+    for c in review.edge_conflicts() {
+        review.choose_edge(&mut choices, c, side).unwrap();
+    }
+    choices
 }
 
 #[test]
@@ -134,7 +137,7 @@ fn a_rewire_and_a_concurrent_cap_edit_merge_without_a_conflict() {
         |w| w.set_payload(id, Guarantees::CAP, 2_000),
     );
     assert!(review.conflicts().is_empty(), "{:?}", review.conflicts());
-    merge(&world.teller, fork, &Resolutions::new());
+    merge(&world.teller, fork, None);
     assert_eq!(edge(&world), Some((owner, account, 2_000)));
     assert!(guarantees(&world, owner));
     assert!(!guarantees(&world, world.guarantor));
@@ -177,7 +180,7 @@ fn concurrent_rewires_of_one_edge_conflict_and_the_graph_follows_the_side_kept()
             |w| w.rewire(id, world.guarantor, other),
         );
         assert!(!review.conflicts().is_empty(), "two rewires of one edge");
-        merge(&world.teller, fork, &toward(review.conflicts(), side));
+        merge(&world.teller, fork, Some(&toward(&review, side)));
         let (kept, lost) = match side {
             Side::Target => ((world.guarantor, other), (owner, world.north.account)),
             Side::Source => ((owner, world.north.account), (world.guarantor, other)),
@@ -256,7 +259,7 @@ fn an_edit_against_an_unrelate_resolves_toward_either_side_with_its_edge() {
         );
         let kinds: Vec<ConflictKind> = review.conflicts().iter().map(|c| c.kind()).collect();
         assert!(kinds.contains(&ConflictKind::ModifyDelete), "{kinds:?}");
-        merge(&world.teller, fork, &toward(review.conflicts(), side));
+        merge(&world.teller, fork, Some(&toward(&review, side)));
         let expected = kept.then_some((world.guarantor, world.north.account, 2_000));
         assert_eq!(edge(&world), expected, "{side:?}");
         assert_eq!(guarantees(&world, world.guarantor), kept, "{side:?}");
@@ -273,9 +276,9 @@ fn keeping_an_edge_edited_against_its_endpoints_delete_is_refused() {
         |w| w.set_payload(id, Guarantees::CAP, 2_000),
     );
     let branches = world.teller.branches();
-    let keep = toward(review.conflicts(), Side::Target);
-    let digest = branches.preview_merge(fork, &keep).unwrap().digest();
-    let refused = branches.merge_branch(fork, &keep, Some(digest), None);
+    let keep = toward(&review, Side::Target);
+    let digest = branches.preview_merge(fork, Some(&keep)).unwrap().digest();
+    let refused = branches.merge_branch(fork, Some(&keep), Some(digest), None);
     assert!(
         refused.is_err(),
         "the edge's row would outlive its endpoint"
@@ -284,8 +287,8 @@ fn keeping_an_edge_edited_against_its_endpoints_delete_is_refused() {
         edge(&world),
         Some((world.guarantor, world.north.account, 2_000))
     );
-    let drop = toward(review.conflicts(), Side::Source);
-    merge(&world.teller, fork, &drop);
+    let drop = toward(&review, Side::Source);
+    merge(&world.teller, fork, Some(&drop));
     assert_eq!(edge(&world), None);
     assert!(!guarantees(&world, world.guarantor));
 }
@@ -301,8 +304,12 @@ fn a_preview_lands_only_the_rewire_kept_and_judges_the_laws_on_it() {
         |w| w.rewire(id, guarantor, first),
         |w| w.rewire(id, guarantor, second),
     );
-    let keep = toward(review.conflicts(), Side::Source);
-    let preview = world.teller.branches().preview_merge(fork, &keep).unwrap();
+    let keep = toward(&review, Side::Source);
+    let preview = world
+        .teller
+        .branches()
+        .preview_merge(fork, Some(&keep))
+        .unwrap();
     // One guarantee per customer holds of the merged graph: the rewire
     // main made leaves as the fork's lands, and nothing else moves.
     assert!(preview.conflicts().is_empty(), "{:?}", preview.conflicts());
@@ -317,7 +324,7 @@ fn a_preview_lands_only_the_rewire_kept_and_judges_the_laws_on_it() {
     let mut edges = edges;
     edges.sort();
     assert_eq!(edges, expected);
-    merge(&world.teller, fork, &keep);
+    merge(&world.teller, fork, Some(&keep));
     assert_eq!(edge(&world), Some((guarantor, first, 1_000)));
 }
 
@@ -335,11 +342,7 @@ fn a_merge_keeps_an_endpoints_delete_against_a_concurrent_edge_to_it() {
         !review.conflicts().is_empty(),
         "the edge names a deleted end"
     );
-    merge(
-        &world.teller,
-        fork,
-        &toward(review.conflicts(), Side::Target),
-    );
+    merge(&world.teller, fork, Some(&toward(&review, Side::Target)));
     let pin = world.teller.pin().unwrap();
     assert!(!pin.exists(doomed).unwrap());
     assert_eq!(edge(&world), None, "the edge's row left with its end");

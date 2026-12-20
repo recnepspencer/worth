@@ -7,7 +7,7 @@ use worth_query_decl::{
 };
 use worth_query_host::{
     Ability, Acted, ChangeKind, DisclosedField, EntityId, Error, GrantTarget, Home, MergeReview,
-    RamDisk, RamMedia, Resolutions, Run, ScopeKey, Session, Value, MAIN,
+    RamDisk, RamMedia, Run, ScopeKey, Session, Value, MAIN,
 };
 
 #[derive(WorthSchema)]
@@ -127,7 +127,12 @@ fn insert_task(editor: &Session<Daymark>, title: &str) -> EntityRef<Task> {
         .0
 }
 
-fn preview_move(dest: ScopeKey, original: &str, rewrite: bool, diverge: bool) -> [MergeReview; 3] {
+fn preview_move(
+    dest: ScopeKey,
+    original: &str,
+    rewrite: bool,
+    diverge: bool,
+) -> [MergeReview<Daymark>; 3] {
     let (home, editor, reviewers) = review_world(dest);
     let writer = editor.principal();
     let task = insert_task(&editor, original);
@@ -151,7 +156,7 @@ fn preview_move(dest: ScopeKey, original: &str, rewrite: bool, diverge: bool) ->
             .session(who)
             .unwrap()
             .branches()
-            .preview_merge(source, &Resolutions::new())
+            .preview_merge(source, None)
             .unwrap();
         assert_eq!(review.fast_forward(), !diverge);
         review
@@ -239,7 +244,7 @@ fn a_source_field_hidden_on_its_branch_stays_hidden_when_the_target_moved() {
         .session(reviewer)
         .unwrap()
         .branches()
-        .preview_merge(source, &Resolutions::new())
+        .preview_merge(source, None)
         .unwrap();
     let values = review.landed_values().unwrap();
     assert_eq!(values.len(), 1);

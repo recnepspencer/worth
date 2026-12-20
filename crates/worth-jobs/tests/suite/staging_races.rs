@@ -7,7 +7,7 @@ use std::cell::{Cell, RefCell};
 
 use worth_jobs::{Error, JobStatus, WorthJob};
 use worth_query_decl::{Declares, Effect};
-use worth_query_host::{Ability, BranchProtection, GrantTarget, Resolutions, MAIN};
+use worth_query_host::{Ability, BranchProtection, GrantTarget, MAIN};
 
 use super::staging_world::{Extract, Import, Staging, BULK, QUORATE};
 use super::world::{attach, Attach, Desk, RenderOutput, Test, SCOPE};
@@ -113,11 +113,11 @@ fn a_main_closed_to_direct_writes_is_refused_as_a_staging_setup() -> Test {
     // and reaches `MAIN` only through an approved merge.
     s.require_approval()?;
     let intake = s.complete::<Extract>(&lease, 4)?.intake.ok_or("staged")?;
-    let (lead, none) = (s.session(s.lead)?, Resolutions::new());
-    let approval = s.approve(intake, &none)?;
+    let (lead, none) = (s.session(s.lead)?, None);
+    let approval = s.approve(intake, none)?;
     s.w.jobs
         .intakes()
-        .land(QUORATE, &lead, (intake, &none), Some(&approval))?;
+        .land(QUORATE, &lead, (intake, none), Some(&approval))?;
     assert_eq!(s.pages_on(MAIN)?, [4]);
     Ok(())
 }
@@ -208,11 +208,11 @@ fn protection_dropped_mid_commit_never_lets_a_quorate_intake_land_unapproved() -
         Ok(g.protect(MAIN, BranchProtection::open())?)
     })?;
     let intake = answer?.intake.ok_or("staged")?;
-    let (lead, none) = (s.session(s.lead)?, Resolutions::new());
+    let (lead, none) = (s.session(s.lead)?, None);
     let unapproved =
         s.w.jobs
             .intakes()
-            .land(QUORATE, &lead, (intake, &none), None);
+            .land(QUORATE, &lead, (intake, none), None);
     assert!(
         matches!(unapproved, Err(Error::QuorumRequired)),
         "{unapproved:?}"

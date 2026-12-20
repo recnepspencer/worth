@@ -19,7 +19,7 @@ use std::collections::BTreeMap;
 use worth_query_decl::EntityRef;
 use worth_query_host::{
     ChangeKind, Disclosed, DisclosedEntity, DisclosureFingerprint, EntityId, Error, Frame, Reading,
-    Resolutions, RowChange,
+    RowChange,
 };
 
 use super::ops::Op;
@@ -328,7 +328,7 @@ fn read_only_surfaces(
         // A merge preview may be refused (the feature deleted, or
         // nothing to merge); it must still write nothing.
         let _previewed = (world.editor.branches())
-            .preview_merge(feature, &Resolutions::new())
+            .preview_merge(feature, None)
             .is_ok();
     }
     Ok(())

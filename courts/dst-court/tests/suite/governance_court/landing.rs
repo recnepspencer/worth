@@ -11,8 +11,8 @@
 use std::sync::Arc;
 
 use worth_query_host::{
-    Ability, Acted, DisclosedField, EntityId, GrantTarget, LandedEdge, LandedRow, RamDisk,
-    Resolutions, Run, Value, MAIN,
+    Ability, Acted, DisclosedField, EntityId, GrantTarget, LandedEdge, LandedRow, RamDisk, Run,
+    Value, MAIN,
 };
 
 use super::super::governed_home::{
@@ -155,7 +155,7 @@ fn preview(hiding: bool) -> Landed {
         .expect("the review edits land");
     let session = home.session(reader).expect("a session opens");
     let review = (session.branches())
-        .preview_merge(review, &Resolutions::new())
+        .preview_merge(review, None)
         .expect("previews");
     Landed {
         rows: review.landed_values().expect("no conflict").to_vec(),

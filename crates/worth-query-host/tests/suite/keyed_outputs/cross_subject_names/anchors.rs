@@ -78,12 +78,9 @@ fn a_deleted_shelf_lands_without_the_links_its_producer_gave_it() {
             })
             .and_then(Acted::executed)
             .unwrap();
-            let choices = worth_query_host::Resolutions::new();
-            let preview = s.branches().preview_merge(draft, &choices).unwrap();
+            let preview = s.branches().preview_merge(draft, None).unwrap();
             assert!(!preview.fast_forward() && preview.conflicts().is_empty());
-            s.branches()
-                .merge_branch(draft, &choices, None, None)
-                .unwrap();
+            s.branches().merge_branch(draft, None, None, None).unwrap();
         }
         assert!(!rests(&s));
         let pin = s.pin().unwrap();

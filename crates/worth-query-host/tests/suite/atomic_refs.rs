@@ -3,7 +3,7 @@ use super::fixture::{config, grant, open_on, part, principal, Cad, Edit, Part, O
 use worth_query_decl::EntityRef;
 use worth_query_host::{
     Ability, Acted, BranchId, BranchProtection, CommitId, Error, GrantTarget, RamDisk, RamMedia,
-    RefOrigin, Resolutions, Run, Session, TagChange, MAIN,
+    RefOrigin, Run, Session, TagChange, MAIN,
 };
 use RefOrigin::{BranchHead, LandedCommit};
 
@@ -102,10 +102,8 @@ fn a_single_frame_pins_the_opening_and_landed_heads_through_replay_and_checkpoin
             .pin("release/current", LandedCommit)
             .tag(7, Some(before), LandedCommit)
             .protect(source, freeze());
-        let plan = refs.preview_merge(source, &Resolutions::new()).unwrap();
-        let receipt = refs
-            .merge(source, &Resolutions::new(), Some(plan.digest()), None)
-            .unwrap();
+        let plan = refs.preview_merge(source, None).unwrap();
+        let receipt = refs.merge(source, None, Some(plan.digest()), None).unwrap();
         assert_eq!(receipt.lsn(), last + 1);
         let landed = receipt.commit().unwrap();
         assert_ne!(landed, before);
@@ -146,7 +144,7 @@ fn late_protection_denial_stale_tag_and_conflicts_leave_every_ref_untouched() {
             .pin("release", LandedCommit)
             .tag(7, expected, LandedCommit)
             .protect(source, freeze())
-            .merge(source, &Resolutions::new(), None, None)
+            .merge(source, None, None, None)
     };
     let unchanged = |before| {
         assert_eq!(s.pin().unwrap().commit(), before);
@@ -215,7 +213,7 @@ fn stationary_publications_and_up_to_date_merges_use_the_current_head() {
         .pin("current", LandedCommit)
         .tag(9, None, LandedCommit)
         .protect(MAIN, freeze())
-        .merge(source, &Resolutions::new(), None, None)
+        .merge(source, None, None, None)
         .unwrap();
     assert_eq!(done.lsn(), start.lsn() + 1);
     assert_eq!(b.tag(MAIN, 9).unwrap(), Some(head));

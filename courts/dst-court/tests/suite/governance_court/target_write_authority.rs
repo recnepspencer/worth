@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 use dst_court::{Matrix, Rng, Trace};
 use worth_query_decl::EntityRef;
-use worth_query_host::{Ability, Acted, Error, GrantTarget, Home, RamDisk, Resolutions, Run, MAIN};
+use worth_query_host::{Ability, Acted, Error, GrantTarget, Home, RamDisk, Run, MAIN};
 
 use super::super::governed_home::{
     self, administer, administrator, allow, enter, Edit, FiledIn, Folder, Gov, Item, SetClock,
@@ -125,9 +125,7 @@ fn file(seed: u64, trace: &mut Trace) {
     );
     let merger = home.session(merger).expect("a session opens");
     let head = merger.pin().expect("pins").commit();
-    let merged = merger
-        .branches()
-        .merge_branch(feature, &Resolutions::new(), None, None);
+    let merged = merger.branches().merge_branch(feature, None, None, None);
     trace.note(format!(
         "{:?}",
         merged.as_ref().map(drop).map_err(|error| error.spec().code)

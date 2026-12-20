@@ -9,7 +9,7 @@ fn field_history_and_snapshot_diffs_hide_undisclosed_changes() -> Result<(), Err
     };
     use std::sync::Arc;
     use worth_query_host::{
-        Ability, Acted, ChangeKind, GrantTarget, MergeDecision, RamDisk, Resolutions, Run, MAIN,
+        Ability, Acted, ChangeKind, GrantTarget, MergeDecision, RamDisk, Run, MAIN,
     };
     let observe = |hidden: bool| -> Result<_, Error> {
         let home = open(&RamDisk::new(), &Arc::new(SetClock::at(START)));
@@ -65,9 +65,7 @@ fn field_history_and_snapshot_diffs_hide_undisclosed_changes() -> Result<(), Err
             })
             .and_then(Acted::executed)?;
         writer.branches().switch(MAIN)?;
-        writer
-            .branches()
-            .merge_branch(source, &Resolutions::new(), None, None)?;
+        writer.branches().merge_branch(source, None, None, None)?;
         let pin = reader.pin()?;
         assert_eq!(pin.view(row)?.amount, 3);
         assert!(pin.why_changed(row, Item::AMOUNT, 1)?.is_empty());

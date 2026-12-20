@@ -7,7 +7,7 @@ use super::program::{
 };
 use super::sub_accounts::reader_of;
 use worth_query_decl::{Declares, EntityRef, GroupIndex, Index, IndexDecl, IndexKind, WorthIndex};
-use worth_query_host::{Error, GrantTarget, Home, PinnedSnapshot, Resolutions, Session};
+use worth_query_host::{Error, GrantTarget, Home, PinnedSnapshot, Session};
 
 pub(super) fn opened() -> (Home<Bank>, Session<Bank>, EntityRef<Account>) {
     let home = home();
@@ -166,7 +166,7 @@ fn merge_uses_both_field_winners_and_rewinds_invalidate_even_identical_heads() {
         |w| w.set(row, Allocation::POCKET, 8),
     );
     assert!(review.conflicts().is_empty());
-    merge(&teller, fork, &Resolutions::new());
+    merge(&teller, fork, None);
     let check = |price: i64| {
         let pin = teller.pin().unwrap();
         let actual = pin.row(row).unwrap();
@@ -204,7 +204,7 @@ fn fast_forward_branch_removal_and_second_parent_selection_need_new_pins() {
     act::<Teller, _>(&teller, |w| w.set(row, Allocation::USD_CENTS, 70)).unwrap();
     let retained = teller.pin().unwrap();
     branches.switch(MAIN).unwrap();
-    merge(&teller, side, &Resolutions::new());
+    merge(&teller, side, None);
     stale(&before, owner);
     assert_eq!(pair(&teller.pin().unwrap(), owner, 7), (1, 70));
     branches.delete("side").unwrap();
@@ -215,7 +215,7 @@ fn fast_forward_branch_removal_and_second_parent_selection_need_new_pins() {
     let second = teller.pin().unwrap().commit();
     branches.switch(MAIN).unwrap();
     add(&teller, owner, 23);
-    merge(&teller, fork, &Resolutions::new());
+    merge(&teller, fork, None);
     stale(&teller.pin_at(second).unwrap(), owner);
     assert_eq!(pair(&teller.pin().unwrap(), owner, 7), (3, 114));
 }

@@ -27,3 +27,15 @@ impl Prepared {
         Ok(view)
     }
 }
+
+impl ReadView {
+    /// Read a settled merge as the target head. Both relation-based disclosure
+    /// and ordinary reads must use the same candidate. Never seed AccessCache
+    /// with facts about an unpublished head.
+    pub fn merged_view(mut self, snapshot: crate::Snapshot) -> Self {
+        self.access = None;
+        Arc::make_mut(&mut self.head).snapshot = snapshot;
+        self.selected = self.head.clone();
+        self
+    }
+}

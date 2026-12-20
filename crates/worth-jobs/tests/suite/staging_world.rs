@@ -10,7 +10,7 @@ use worth_jobs::{
 use worth_query_decl::{Declares, Effect, EntityRef};
 use worth_query_host::{
     Ability, Approval, BranchId, BranchProtection, EntityId, Grant, GrantTarget, HomeWorker,
-    PurposeId, Resolutions, Rights, Run, Session, MAIN,
+    PurposeId, Rights, Run, Session, MAIN,
 };
 use worth_store::FaultPlan;
 
@@ -283,7 +283,11 @@ impl Staging {
 
     /// The reviewer's approval of merging `intake` into `MAIN` as it would
     /// land under `resolutions`.
-    pub fn approve(&self, intake: BranchId, resolutions: &Resolutions) -> Test<Approval> {
+    pub fn approve(
+        &self,
+        intake: BranchId,
+        resolutions: Option<&worth_query_host::MergeResolutions<Desk>>,
+    ) -> Test<Approval> {
         let rev = self.session(self.rev)?;
         let review = rev.branches().preview_merge(intake, resolutions)?;
         Ok(rev.branches().approve(review.proposal())?)

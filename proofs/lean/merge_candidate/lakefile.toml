@@ -1,0 +1,6 @@
+name = "merge_candidate"
+version = "0.1.0"
+defaultTargets = ["MergeCandidate"]
+
+[[lean_lib]]
+name = "MergeCandidate"

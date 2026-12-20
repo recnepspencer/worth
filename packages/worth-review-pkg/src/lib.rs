@@ -19,10 +19,11 @@
 #![forbid(unsafe_code)]
 
 use std::fmt;
+use worth_query_decl::WorthProgram;
 
 use worth_query_host::{
-    Approval, ApprovalDigest, BranchId, ConflictKind, EntityId, MergeConflict, PrincipalId,
-    Receipt, Resolutions, Session, Side,
+    Approval, ApprovalDigest, BranchId, ConflictKind, EntityId, MergeConflict, MergeResolutions,
+    MergeReview, PrincipalId, Receipt, Session, Side,
 };
 
 /// Why a review step refused.
@@ -80,7 +81,8 @@ pub struct ConflictRow {
 }
 
 /// A change under review: `source` landing on `target`.
-pub struct ReviewCandidate {
+pub struct ReviewCandidate<P: WorthProgram> {
+    review: MergeReview<P>,
     target: BranchId,
     source: BranchId,
     author: PrincipalId,
@@ -89,14 +91,12 @@ pub struct ReviewCandidate {
     approval: Option<Approval>,
 }
 
-impl ReviewCandidate {
+impl<P: WorthProgram> ReviewCandidate<P> {
     /// Opens a review of the branch `author`'s session is on landing on
     /// `reviewer`'s branch; the author is that session's principal.
-    pub fn open<P, A>(reviewer: &Session<P>, author: &Session<A>) -> Result<Self, Error> {
+    pub fn open<A>(reviewer: &Session<P>, author: &Session<A>) -> Result<Self, Error> {
         let source = author.branch()?;
-        let preview = reviewer
-            .branches()
-            .preview_merge(source, &Resolutions::new())?;
+        let preview = reviewer.branches().preview_merge(source, None)?;
         let program = reviewer.program();
         let conflicts = (preview.conflicts().iter().cloned())
             .map(|conflict| {
@@ -111,6 +111,7 @@ impl ReviewCandidate {
             })
             .collect();
         Ok(Self {
+            review: preview,
             target: reviewer.branch()?,
             source,
             author: author.principal(),
@@ -157,29 +158,44 @@ impl ReviewCandidate {
         }
     }
 
-    fn resolutions(&self) -> Result<Resolutions, Error> {
-        let mut resolutions = Resolutions::new();
-        let mut remaining = 0;
-        for (conflict, _, side) in &self.conflicts {
-            match side {
-                Some(side) => {
-                    resolutions.choose(conflict, *side);
-                }
-                None => remaining += 1,
-            }
-        }
+    fn resolutions(&self) -> Result<MergeResolutions<P>, Error> {
+        let mut choices = self.review.resolutions();
+        let remaining = self
+            .conflicts
+            .iter()
+            .filter(|(_, _, side)| side.is_none())
+            .count();
         if remaining > 0 {
             return Err(Error::Unresolved { remaining });
         }
-        Ok(resolutions)
+        let side = |entity| {
+            self.conflicts
+                .iter()
+                .find(|(c, _, _)| c.entity() == entity)
+                .and_then(|(_, _, side)| *side)
+                .ok_or(Error::NoSuchConflict(entity))
+        };
+        for field in self.review.field_conflicts() {
+            self.review
+                .choose(&mut choices, field, side(field.entity)?)?;
+        }
+        for life in self.review.lifecycle_conflicts() {
+            self.review
+                .choose_lifecycle(&mut choices, life, side(life.entity())?)?;
+        }
+        for edge in self.review.edge_conflicts() {
+            self.review
+                .choose_edge(&mut choices, edge, side(edge.entity())?)?;
+        }
+        Ok(choices)
     }
 
     /// Seals the plan every resolution makes: the digest the merge must
     /// still have when it lands.
-    pub fn seal<P>(&mut self, reviewer: &Session<P>) -> Result<ApprovalDigest, Error> {
+    pub fn seal(&mut self, reviewer: &Session<P>) -> Result<ApprovalDigest, Error> {
         let preview = reviewer
             .branches()
-            .preview_merge(self.source, &self.resolutions()?)?;
+            .preview_merge(self.source, Some(&self.resolutions()?))?;
         let remaining = preview.conflicts().len();
         if remaining > 0 {
             return Err(Error::Unresolved { remaining });
@@ -199,7 +215,7 @@ impl ReviewCandidate {
     /// Records the approval of the sealed plan `approver`'s own session
     /// mints; the home refuses it unless that principal may approve on
     /// the target.
-    pub fn approve<P>(&mut self, approver: &Session<P>) -> Result<(), Error> {
+    pub fn approve(&mut self, approver: &Session<P>) -> Result<(), Error> {
         let plan = self.sealed.as_ref().ok_or(Error::NotSealed)?;
         if approver.principal() == self.author {
             return Err(Error::SelfApproval);
@@ -212,13 +228,13 @@ impl ReviewCandidate {
     /// Lands the approved plan as `merger`, refused by the home when the
     /// plan no longer has the sealed digest or the approver lacks the
     /// right to approve.
-    pub fn merge<P>(&self, merger: &Session<P>) -> Result<Receipt, Error> {
+    pub fn merge(&self, merger: &Session<P>) -> Result<Receipt, Error> {
         let digest = self.sealed().ok_or(Error::NotSealed)?;
         let approval = self.approval.as_ref().ok_or(Error::NotApproved)?;
         let resolutions = self.resolutions()?;
         Ok(merger.branches().merge_branch(
             self.source,
-            &resolutions,
+            Some(&resolutions),
             Some(digest),
             Some(approval),
         )?)

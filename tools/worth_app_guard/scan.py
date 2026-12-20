@@ -1,7 +1,7 @@
 """Scan an app's tree with every rule module and judge it against its ratchets.
 
 Rules are the modules of `rules/`, discovered by file name: `rules/raw_scope.py`
-is rule `raw-scope`. Each exports `check(app) -> Iterable[Finding]`, so a new
+is rule `raw-scope`. A module may register several checks in RULES. Otherwise it exports `check(app) -> Iterable[Finding]`, so a new
 rule is one new file. Tests (`tests/` directories, `#[cfg(test)]` items and the
 modules they declare out of line), build output and hidden directories are
 never scanned.
@@ -13,7 +13,7 @@ import pathlib
 import subprocess
 import tomllib
 from dataclasses import dataclass, field
-from types import ModuleType
+from collections.abc import Callable, Iterable
 
 from worth_app_guard import cargo
 from worth_app_guard.app import App
@@ -29,15 +29,20 @@ class ScanError(Exception):
     """The scan cannot be trusted: the run refuses rather than passes."""
 
 
-def rule_modules() -> dict[str, ModuleType]:
+Rule = Callable[[App], Iterable[Finding]]
+
+
+def rule_modules() -> dict[str, Rule]:
     modules = {}
     for path in sorted(RULES_DIR.glob("*.py")):
         if path.stem.startswith("_"):
             continue
         module = importlib.import_module(f"worth_app_guard.rules.{path.stem}")
-        if not callable(getattr(module, "check", None)):
-            raise ScanError(f"rule module {path.name} exports no check(app)")
-        modules[path.stem.replace("_", "-")] = module
+        default = {path.stem.replace("_", "-"): getattr(module, "check", None)}
+        for name, check in getattr(module, "RULES", default).items():
+            if not callable(check) or name in modules:
+                raise ScanError(f"invalid or duplicate rule {name} in {path.name}")
+            modules[name] = check
     return modules
 
 
@@ -105,12 +110,12 @@ class Report:
         return bool(self.violations or self.stale or (strict_advisories and self.advisories))
 
 
-def judge(app: App, rules: dict[str, ModuleType], changed: set[str] | None) -> Report:
+def judge(app: App, rules: dict[str, Rule], changed: set[str] | None) -> Report:
     """Run every rule; hold errors to their ratchets. With `changed`, judge
     only findings and ratchets in those paths."""
     report, errors = Report(), {}
-    for name, module in rules.items():
-        for finding in module.check(app):
+    for name, check in rules.items():
+        for finding in check(app):
             if changed is not None and finding.path not in changed:
                 continue
             if finding.severity == "advisory":

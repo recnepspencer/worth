@@ -3,8 +3,7 @@ use super::super::{config, entry, principal, Account, Entry, Link, Write};
 use crate::suite::fixture::{grant, OWNER};
 use worth_query_decl::{worth_program, BranchAuthorization, RebacPolicy, WorthProducer};
 use worth_query_host::{
-    Ability, Acted, Error, GrantTarget, Home, MergeReview, RamDisk, RamMedia, Resolutions, Run,
-    MAIN,
+    Ability, Acted, Error, GrantTarget, Home, MergeReview, RamDisk, RamMedia, Run, MAIN,
 };
 
 #[derive(WorthProducer)]
@@ -22,7 +21,7 @@ worth_program! {
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
-fn preview(can_read_owner: bool, tie: bool) -> MergeReview {
+fn preview(can_read_owner: bool, tie: bool) -> MergeReview<ByAmount> {
     let home = Home::<ByAmount>::builder(RamMedia::new(&RamDisk::new()), config())
         .produce::<Priority, Entry>(|r, _| Ok(r.earlier::<Entry>()?.len() as u64))
         .open()
@@ -73,23 +72,22 @@ fn preview(can_read_owner: bool, tie: bool) -> MergeReview {
         &rights,
         GrantTarget::Branch(source),
     );
-    let none = Resolutions::new();
     let review = home
         .session(reader)
         .unwrap()
         .branches()
-        .preview_merge(source, &none)
+        .preview_merge(source, None)
         .unwrap();
     if tie {
         assert!(matches!(
-            branches.preview_merge(source, &none),
+            branches.preview_merge(source, None),
             Err(Error::Invariant {
                 rule: "distinct_subject_ranks",
                 ..
             })
         ));
         assert!(matches!(
-            branches.merge_branch(source, &none, Some(review.digest()), None),
+            branches.merge_branch(source, None, Some(review.digest()), None),
             Err(Error::Invariant {
                 rule: "distinct_subject_ranks",
                 ..

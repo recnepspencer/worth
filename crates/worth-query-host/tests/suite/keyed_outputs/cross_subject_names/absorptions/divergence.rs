@@ -1,7 +1,7 @@
 //! A draft may drop its plan once the merge or split has settled. Its names
 //! still land with the lineage it gave them, or not at all.
 use super::*;
-use worth_query_host::{ChooseField, Side as Keep};
+use worth_query_host::Side as Keep;
 
 const DIVERGENT: &str = "divergent emitted lineage";
 
@@ -95,11 +95,19 @@ fn a_parcel_a_chosen_side_kept_stays_apart_from_its_drafted_keeper() {
         w.s.branches().switch(MAIN).unwrap();
         w.plan(&[(1, "l=l more=x")]).unwrap();
         let held = w.parcel(1, "l");
-        let mut choices = Resolutions::new();
-        choices.choose_field(w.shelves[1], Shelf::PARCELS, Keep::Target);
-        let preview = w.s.branches().preview_merge(draft, &choices).unwrap();
+        let review = w.s.branches().preview_merge(draft, None).unwrap();
+        let mut choices = review.resolutions();
+        let conflict = review
+            .field_conflicts()
+            .iter()
+            .find(|c| c.is(Shelf::PARCELS) == Some(w.shelves[1]))
+            .unwrap();
+        review.choose(&mut choices, conflict, Keep::Target).unwrap();
+        let preview = w.s.branches().preview_merge(draft, Some(&choices)).unwrap();
         assert!(preview.conflicts().is_empty());
-        let merged = w.s.branches().merge_branch(draft, &choices, None, None);
+        let merged =
+            w.s.branches()
+                .merge_branch(draft, Some(&choices), None, None);
         merged.unwrap();
         assert_eq!(w.now(right), [format!("{shelf}/{key}")]);
         assert_eq!((w.now(l), w.parcel(1, "l")), (vec!["1/l".to_owned()], held));
@@ -121,11 +129,19 @@ fn a_parcel_a_chosen_side_kept_stays_when_the_draft_dropped_what_it_became() {
         w.s.branches().switch(MAIN).unwrap();
         w.plan(&[(1, "l=l more=x")]).unwrap();
         let held = w.parcel(1, "l");
-        let mut choices = Resolutions::new();
-        choices.choose_field(w.shelves[1], Shelf::PARCELS, Keep::Target);
-        let preview = w.s.branches().preview_merge(draft, &choices).unwrap();
+        let review = w.s.branches().preview_merge(draft, None).unwrap();
+        let mut choices = review.resolutions();
+        let conflict = review
+            .field_conflicts()
+            .iter()
+            .find(|c| c.is(Shelf::PARCELS) == Some(w.shelves[1]))
+            .unwrap();
+        review.choose(&mut choices, conflict, Keep::Target).unwrap();
+        let preview = w.s.branches().preview_merge(draft, Some(&choices)).unwrap();
         assert!(preview.conflicts().is_empty());
-        let merged = w.s.branches().merge_branch(draft, &choices, None, None);
+        let merged =
+            w.s.branches()
+                .merge_branch(draft, Some(&choices), None, None);
         merged.unwrap();
         assert!(w.now(right).is_empty());
         assert_eq!((w.now(l), w.parcel(1, "l")), (vec!["1/l".to_owned()], held));

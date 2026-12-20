@@ -1,7 +1,7 @@
 //! A merged invoice can require rows that neither head holds.
 
 use super::*;
-use worth_query_host::{Ability, BranchId, ConflictKind, Resolutions};
+use worth_query_host::{Ability, BranchId, ConflictKind};
 
 fn divergent() -> (Session<Billing>, EntityRef<Invoice>, BranchId) {
     let (home, _, invoice) = start(&RamDisk::new());
@@ -29,8 +29,7 @@ fn a_new_line_colliding_with_a_target_claim_blocks_preview_and_merge() {
     .and_then(Acted::executed)
     .unwrap();
     let before = lines(&s);
-    let choices = Resolutions::new();
-    let review = s.branches().preview_merge(fork, &choices).unwrap();
+    let review = s.branches().preview_merge(fork, None).unwrap();
     assert_eq!(
         review
             .conflicts()
@@ -40,7 +39,7 @@ fn a_new_line_colliding_with_a_target_claim_blocks_preview_and_merge() {
         [ConflictKind::Law]
     );
     assert!(review.landed().is_none());
-    let actual = s.branches().merge_branch(fork, &choices, None, None);
+    let actual = s.branches().merge_branch(fork, None, None, None);
     assert!(matches!(actual, Err(Error::Relational(inner))
         if matches!(*inner, worth_relational::Error::Law { law: worth_value::GraphBreach::Uniqueness, .. })));
     assert_eq!(lines(&s), before);
@@ -50,12 +49,8 @@ fn a_new_line_colliding_with_a_target_claim_blocks_preview_and_merge() {
 fn a_new_charge_refused_by_its_reader_blocks_preview_and_merge() {
     let (s, invoice, fork) = divergent();
     change(&s, invoice, Invoice::PRICE, 0).unwrap();
-    let choices = Resolutions::new();
-    let preview = s.branches().preview_merge(fork, &choices).map(drop);
-    let actual = s
-        .branches()
-        .merge_branch(fork, &choices, None, None)
-        .map(drop);
+    let preview = s.branches().preview_merge(fork, None).map(drop);
+    let actual = s.branches().merge_branch(fork, None, None, None).map(drop);
     for outcome in [preview, actual] {
         assert!(
             matches!(&outcome, Err(Error::ProducerRefused { reason }) if reason.contains("zero charge")),

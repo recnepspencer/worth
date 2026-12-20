@@ -3,7 +3,7 @@
 //! reverts. A fast-forward, undo and redo move only onto commits already
 //! decided, exactly as they do for declared rules.
 
-use worth_query_host::{Home, RamDisk, Resolutions, Session, MAIN};
+use worth_query_host::{Home, RamDisk, Session, MAIN};
 
 use super::{
     foreign, heavy, item, lot, open, put, reopen, stock, Item, Lots, KIND_A, KIND_B, LENIENT,
@@ -67,7 +67,7 @@ fn a_fast_forward_lands_decided_commits_and_the_reopened_closures_decide_the_nex
         (lot, feature, landed)
     });
     (strict.branches())
-        .merge_branch(feature, &Resolutions::new(), None, None)
+        .merge_branch(feature, None, None, None)
         .unwrap();
     assert_eq!(head(&strict), landed, "the target fast-forwarded");
     foreign(put(&strict, lot, item(2, KIND_B, 1)));
@@ -86,12 +86,12 @@ fn a_three_way_merge_is_decided_by_the_reopened_closures() {
         feature
     });
     let before = head(&strict);
-    heavy((strict.branches()).merge_branch(feature, &Resolutions::new(), None, None));
+    heavy((strict.branches()).merge_branch(feature, None, None, None));
     assert_eq!(head(&strict), before, "nothing landed");
     shut(home, strict);
     let (_home, lenient) = reopen(&disk, LENIENT);
     (lenient.branches())
-        .merge_branch(feature, &Resolutions::new(), None, None)
+        .merge_branch(feature, None, None, None)
         .unwrap();
 }
 

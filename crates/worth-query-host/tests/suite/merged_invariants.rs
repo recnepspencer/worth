@@ -4,9 +4,7 @@
 //! the refusal lands nothing on the target.
 
 use worth_query_decl::EntityRef;
-use worth_query_host::{
-    Ability, Acted, BranchId, CommitId, Error, Resolutions, Run, Session, MAIN,
-};
+use worth_query_host::{Ability, Acted, BranchId, CommitId, Error, Run, Session, MAIN};
 
 use super::fixture::{editor_home, part, principal, Cad, Edit, Hole, Part, EDITOR};
 
@@ -62,9 +60,7 @@ fn a_merge_of_two_branches_each_within_budget_refuses_past_it() {
     merger.branches().switch(MAIN).unwrap();
     drill(&merger, plate, 2, 60);
     let head = merger.pin().unwrap().commit();
-    let merged = merger
-        .branches()
-        .merge_branch(feature, &Resolutions::new(), None, None);
+    let merged = merger.branches().merge_branch(feature, None, None, None);
     over_budget(merged, 120);
     assert_eq!(merger.pin().unwrap().commit(), head, "nothing landed");
 }
@@ -78,7 +74,7 @@ fn a_merge_within_budget_still_lands() {
     drill(&merger, plate, 2, 60);
     merger
         .branches()
-        .merge_branch(feature, &Resolutions::new(), None, None)
+        .merge_branch(feature, None, None, None)
         .unwrap();
 }
 

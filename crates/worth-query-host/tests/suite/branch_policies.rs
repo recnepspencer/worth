@@ -19,7 +19,7 @@ use worth_query_decl::{
 use worth_query_host::{
     Acted, ApprovalProgress, BranchId, CursorKey, DisclosedField, EntityId, Error, GateReadiness,
     GrantTarget, Home, HomeConfig, LandingOutcome, LandingRequest, RamDisk, RamMedia, RefusalKind,
-    Resolutions, Run, ScopeKey, Session, Side, Value, MAIN,
+    Run, ScopeKey, Session, Side, Value, MAIN,
 };
 
 use super::fixture::{clock, grant, seeded, text, HOME};
@@ -170,7 +170,10 @@ fn feature(session: &Session<Shop>, write: impl FnOnce(&Session<Shop>)) -> Branc
     feature
 }
 
-fn landing(source: BranchId, resolutions: Resolutions) -> LandingRequest {
+fn landing(
+    source: BranchId,
+    resolutions: Option<worth_query_host::MergeResolutions<Shop>>,
+) -> LandingRequest<Shop> {
     LandingRequest {
         source,
         resolutions,
@@ -199,7 +202,7 @@ fn a_merge_lands_once_its_approval_rule_and_gate_are_satisfied() {
     let bolt = seeded(&home, || stock(&alice, "bolt", 5)).unwrap();
     // A raise is no cut: the manual price merges itself.
     let source = feature(&alice, |alice| reprice(alice, bolt, 7));
-    let request = landing(source, Resolutions::new());
+    let request = landing(source, None);
     let LandingOutcome::NotReady(review) = alice.branches().try_land(&request).unwrap() else {
         panic!("no approval was recorded yet");
     };
@@ -263,21 +266,23 @@ fn a_price_cut_waits_for_a_resolution_by_a_holder_of_the_pricing_ability() {
     let carol = member(&home, "carol", &pricing, STOCKER);
     let bolt = seeded(&home, || stock(&alice, "bolt", 5)).unwrap();
     let source = feature(&alice, |alice| reprice(alice, bolt, 3));
-    let review = alice
-        .branches()
-        .preview_merge(source, &Resolutions::new())
-        .unwrap();
+    let review = alice.branches().preview_merge(source, None).unwrap();
     assert_eq!(review.conflicts().len(), 1, "the cut escalates");
-    let mut resolutions = Resolutions::new();
+    let mut resolutions = review.resolutions();
     assert!(matches!(
         review.choose(&mut resolutions, &review.field_conflicts()[0], Side::Source),
         Err(Error::Authz(_))
     ));
-    assert_eq!(resolutions, Resolutions::new());
-    let authorized = carol
-        .branches()
-        .preview_merge(source, &resolutions)
-        .unwrap();
+    assert_eq!(
+        alice
+            .branches()
+            .preview_merge(source, Some(&resolutions))
+            .unwrap()
+            .digest(),
+        review.digest()
+    );
+    let authorized = carol.branches().preview_merge(source, None).unwrap();
+    let mut resolutions = authorized.resolutions();
     assert!(authorized
         .choose(&mut resolutions, &review.field_conflicts()[0], Side::Source)
         .is_err());
@@ -288,14 +293,17 @@ fn a_price_cut_waits_for_a_resolution_by_a_holder_of_the_pricing_ability() {
             Side::Source,
         )
         .unwrap();
-    let resolved = alice
+    let resolved = carol
         .branches()
-        .preview_merge(source, &resolutions)
+        .preview_merge(source, Some(&resolutions))
         .unwrap();
     bob.branches().approve(resolved.proposal()).unwrap();
-    let request = landing(source, resolutions);
+    let request = landing(source, Some(resolutions));
     let refused = alice.branches().try_land(&request);
-    assert!(matches!(refused, Err(Error::Authz(_))), "{refused:?}");
+    assert_eq!(
+        refused.unwrap_err().kind(),
+        worth_query_host::RefusalKind::Stale
+    );
     let outcome = carol.branches().try_land(&request).unwrap();
     assert!(
         matches!(outcome, LandingOutcome::Landed { .. }),
@@ -318,7 +326,7 @@ fn a_label_added_beside_the_first_triggers_the_label_rule() {
             .and_then(Acted::executed)
             .unwrap();
     });
-    let request = landing(source, Resolutions::new());
+    let request = landing(source, None);
     let LandingOutcome::NotReady(review) = alice.branches().try_land(&request).unwrap() else {
         panic!("no approval was recorded yet");
     };

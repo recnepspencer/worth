@@ -12,7 +12,7 @@ use worth_query_decl::{
 };
 use worth_query_host::{
     ApprovalDiscard, CursorKey, Grant, GrantTarget, Home, HomeConfig, HomeId, PrincipalStatus,
-    RamDisk, RamMedia, Resolutions, Rights, Run, ScopeKey, Session, MAIN,
+    RamDisk, RamMedia, Rights, Run, ScopeKey, Session, MAIN,
 };
 use worth_sso::{FederatedSubject, RelyingParty};
 
@@ -133,12 +133,11 @@ fn scim_rejudges_a_pending_team_vote_and_never_lifts_a_local_suspension() -> Tes
             })?
             .executed()?;
     }
-    let none = Resolutions::new();
-    let plan = lander.branches().preview_merge(source, &none)?;
+    let plan = lander.branches().preview_merge(source, None)?;
     let progress = || -> Test<_> {
         Ok(lander
             .branches()
-            .preview_merge(source, &none)?
+            .preview_merge(source, None)?
             .readiness()
             .approvals
             .first()
@@ -170,7 +169,7 @@ fn scim_rejudges_a_pending_team_vote_and_never_lifts_a_local_suspension() -> Tes
     assert_eq!(discard()?, ApprovalDiscard::Inactive);
     assert!(lander
         .branches()
-        .merge_branch(source, &none, None, None)
+        .merge_branch(source, None, None, None)
         .is_err());
     active(true)?;
     assert!(progress()?.met());
@@ -187,6 +186,6 @@ fn scim_rejudges_a_pending_team_vote_and_never_lifts_a_local_suspension() -> Tes
     assert_eq!(w.scim("DELETE", &path, &token, "")?.status, 204);
     assert_eq!(g.principal_status(who)?, PrincipalStatus::Suspended);
     assert_eq!(discard()?, ApprovalDiscard::Inactive);
-    lander.branches().merge_branch(source, &none, None, None)?;
+    lander.branches().merge_branch(source, None, None, None)?;
     Ok(())
 }

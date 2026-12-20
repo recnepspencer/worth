@@ -1,6 +1,5 @@
 //! A source can introduce a new holder or converge on an existing slot.
 use super::*;
-use worth_query_host::Resolutions;
 
 #[test]
 fn a_branch_link_follows_the_emitted_identity_when_merged() {
@@ -40,13 +39,10 @@ fn branch_link(concurrent: bool) {
     } else {
         id
     };
-    let choices = Resolutions::new();
-    let preview = s.branches().preview_merge(branch, &choices).unwrap();
+    let preview = s.branches().preview_merge(branch, None).unwrap();
     assert!(!preview.fast_forward());
     assert!(preview.conflicts().is_empty());
-    s.branches()
-        .merge_branch(branch, &choices, None, None)
-        .unwrap();
+    s.branches().merge_branch(branch, None, None, None).unwrap();
     let pin = s.pin().unwrap();
     let landed = packages(s)[0];
     assert_eq!(landed, target);
@@ -91,9 +87,7 @@ fn merge_after_retraction(strong: bool) {
     s.branches().switch(MAIN).unwrap();
     w.mode(0).unwrap();
     let before = s.pin().unwrap();
-    let result = s
-        .branches()
-        .merge_branch(branch, &Resolutions::new(), None, None);
+    let result = s.branches().merge_branch(branch, None, None, None);
     let now = s.pin().unwrap();
     if strong {
         assert!(result.is_err());

@@ -11,7 +11,7 @@ use worth_query_decl::{
     WorthSchema,
 };
 use worth_query_host::{
-    Acted, Error, Home, MediaCounterSnapshot, RamDisk, RamMedia, Resolutions, Run, Session, MAIN,
+    Acted, Error, Home, MediaCounterSnapshot, RamDisk, RamMedia, Run, Session, MAIN,
 };
 
 use super::fixture::{config, principal, OWNER};
@@ -107,10 +107,8 @@ fn putting_back_a_merged_set_of_long_members_after_reopen_is_no_change() {
     session.branches().switch(MAIN).unwrap();
     edit(&session, |d| d.set(row, Drawing::NOTES, ours.clone())).unwrap();
     let branches = session.branches();
-    let digest = (branches.preview_merge(fork, &Resolutions::new()))
-        .unwrap()
-        .digest();
-    (branches.merge_branch(fork, &Resolutions::new(), Some(digest), None)).unwrap();
+    let digest = (branches.preview_merge(fork, None)).unwrap().digest();
+    (branches.merge_branch(fork, None, Some(digest), None)).unwrap();
     let merged: BTreeSet<_> = ours.union(&theirs).cloned().collect();
     assert_eq!(merged.len(), 10);
     drop(session);

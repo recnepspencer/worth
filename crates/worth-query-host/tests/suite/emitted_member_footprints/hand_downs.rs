@@ -3,7 +3,7 @@
 //! or after the reader's own rank, the reader itself included, cannot have
 //! published the stud by the time the reader runs.
 use super::*;
-use worth_query_host::{Resolutions, MAIN};
+use worth_query_host::MAIN;
 
 /// Stud `a` leaves member `from`, member 0 publishes it again and member 1
 /// hosts on it, landed by adopting a gesture or merging a branch. The
@@ -39,7 +39,7 @@ fn hand_down(from: usize, gesture: bool) -> Result<u64, Error> {
         }
         assert_eq!(w.output(1), 7);
         branches.switch(MAIN).unwrap();
-        branches.merge_branch(source, &Resolutions::new(), None, None)?;
+        branches.merge_branch(source, None, None, None)?;
     }
     // The stud keeps its id from the first publisher to the last.
     assert_eq!(w.stud("a"), a);

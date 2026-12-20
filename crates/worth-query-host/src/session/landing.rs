@@ -5,9 +5,11 @@
 //! merge not ready yet comes back with its review, for the caller to try
 //! again when something changed.
 
+use super::MergeResolutions;
 use worth_home::Receipt;
 use worth_id::BranchId;
-use worth_relational::{GateReadiness as Gate, Resolutions};
+use worth_query_decl::WorthProgram;
+use worth_relational::GateReadiness as Gate;
 
 use super::branches::SessionBranches;
 use super::review::MergeReview;
@@ -16,29 +18,29 @@ use crate::Error;
 /// A merge to land into the session's branch.
 // v2-guard: plain-data
 #[derive(Clone, Debug)]
-pub struct LandingRequest {
+pub struct LandingRequest<P: WorthProgram> {
     pub source: BranchId,
-    pub resolutions: Resolutions,
+    pub resolutions: Option<MergeResolutions<P>>,
 }
 
 /// What trying to land a merge did.
-#[derive(Clone, Debug)]
-pub enum LandingOutcome {
+#[derive(Clone)]
+pub enum LandingOutcome<P: WorthProgram> {
     /// The merge landed exactly the plan `review` shows: its commit (or
     /// the head a fast-forward moved to) is `receipt`'s, and `review`
     /// says whether it fast-forwarded and names every row, field value
     /// and edge it landed, as the requester may observe them.
     Landed {
         receipt: Receipt,
-        review: MergeReview,
+        review: MergeReview<P>,
     },
     /// The merge is not ready: a conflict the requester sees is
     /// unresolved, a gate the requester can judge fails, or an approval
     /// rule's quorum is unmet. Nothing landed.
-    NotReady(MergeReview),
+    NotReady(MergeReview<P>),
 }
 
-impl<P> SessionBranches<'_, P> {
+impl<P: WorthProgram> SessionBranches<'_, P> {
     /// Lands `request` into the session's branch when its review shows it
     /// ready, bound to the reviewed plan, as the session's principal; a
     /// conflict or a moved plan the merge meets answers `NotReady` with a
@@ -46,13 +48,13 @@ impl<P> SessionBranches<'_, P> {
     /// rights the merge needs, a lapsed elevation and every gate and quorum
     /// are decided again by the merge itself — a gate readiness could not
     /// judge for the requester too. A refusal may name the gate and a public rule.
-    pub fn try_land(&self, request: &LandingRequest) -> Result<LandingOutcome, Error> {
-        let review = self.preview_merge(request.source, &request.resolutions)?;
+    pub fn try_land(&self, request: &LandingRequest<P>) -> Result<LandingOutcome<P>, Error> {
+        let review = self.preview_merge(request.source, request.resolutions.as_ref())?;
         if !ready(&review) {
             return Ok(LandingOutcome::NotReady(review));
         }
         let expected = Some(review.digest());
-        match self.merge_branch(request.source, &request.resolutions, expected, None) {
+        match self.merge_branch(request.source, request.resolutions.as_ref(), expected, None) {
             Ok(receipt) => Ok(LandingOutcome::Landed { receipt, review }),
             Err(Error::Authz(refused))
                 if matches!(*refused, worth_authz::Error::QuorumUnmet { .. }) =>
@@ -60,7 +62,7 @@ impl<P> SessionBranches<'_, P> {
                 Ok(LandingOutcome::NotReady(review))
             }
             Err(Error::Relational(refused)) if changed(&refused) => {
-                let review = self.preview_merge(request.source, &request.resolutions)?;
+                let review = self.preview_merge(request.source, request.resolutions.as_ref())?;
                 Ok(LandingOutcome::NotReady(review))
             }
             Err(refused) => Err(refused),
@@ -76,7 +78,7 @@ fn changed(error: &worth_relational::Error) -> bool {
 }
 
 /// Whether `review` shows a merge the requester may land now.
-fn ready(review: &MergeReview) -> bool {
+fn ready<P: WorthProgram>(review: &MergeReview<P>) -> bool {
     let readiness = review.readiness();
     review.conflicts().is_empty()
         && (review.landed().is_some() || review.up_to_date())
@@ -85,4 +87,17 @@ fn ready(review: &MergeReview) -> bool {
             .approvals
             .iter()
             .all(|(_, progress)| progress.verdict != Gate::Fail)
+}
+
+impl<P: WorthProgram> std::fmt::Debug for LandingOutcome<P> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Landed { receipt, review } => f
+                .debug_struct("Landed")
+                .field("receipt", receipt)
+                .field("review", review)
+                .finish(),
+            Self::NotReady(review) => f.debug_tuple("NotReady").field(review).finish(),
+        }
+    }
 }

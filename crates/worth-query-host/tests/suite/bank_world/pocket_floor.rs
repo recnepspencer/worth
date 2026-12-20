@@ -6,8 +6,8 @@ use super::pocket_totals::allocation;
 use super::program::*;
 use worth_query_decl::{worth_program, BranchAuthorization, EntityRef, RebacPolicy};
 use worth_query_host::{
-    Ability, Acted, CursorKey, Error, GrantTarget, Home, HomeConfig, RamDisk, RamMedia,
-    Resolutions, Run, Session, MAIN,
+    Ability, Acted, CursorKey, Error, GrantTarget, Home, HomeConfig, RamDisk, RamMedia, Run,
+    Session, MAIN,
 };
 
 worth_program! {
@@ -167,16 +167,15 @@ fn merged_invariants_decide_the_resolved_holds_once() {
         branches.switch(MAIN).unwrap();
         replace_hold(&teller, p.left, -60).unwrap();
         let before = teller.pin().unwrap().commit();
-        let choices = Resolutions::new();
-        let review = branches.preview_merge(fork, &choices);
+        let review = branches.preview_merge(fork, None);
         if right == -60 {
             floor(review);
-            floor(branches.merge_branch(fork, &choices, None, None));
+            floor(branches.merge_branch(fork, None, None, None));
             assert_eq!(before, teller.pin().unwrap().commit());
             assert_eq!(total(&teller, &p), 40);
         } else {
             branches
-                .merge_branch(fork, &choices, Some(review.unwrap().digest()), None)
+                .merge_branch(fork, None, Some(review.unwrap().digest()), None)
                 .unwrap();
             assert_eq!(total(&teller, &p), 0);
         }
@@ -211,7 +210,7 @@ fn blind_rivals_retry_against_the_published_pocket() {
 
 #[test]
 fn resolved_credit_is_checked_before_preview_or_landing() {
-    use worth_query_host::{ChooseField, Side};
+    use worth_query_host::Side;
     let (_home, teller) = bank();
     let p = pocket(&teller, NORTH, 100);
     let branches = teller.branches();
@@ -221,17 +220,21 @@ fn resolved_credit_is_checked_before_preview_or_landing() {
     branches.switch(MAIN).unwrap();
     replace_hold(&teller, p.credit, 90).unwrap();
     replace_hold(&teller, p.left, -60).unwrap();
-    let mut choices = Resolutions::new();
-    let review = branches.preview_merge(fork, &choices).unwrap();
+    let review = branches.preview_merge(fork, None).unwrap();
+    let mut choices = review.resolutions();
     assert_eq!(review.field_conflicts().len(), 1);
-    choices.choose_field(p.credit, Allocation::USD_CENTS, Side::Source);
-    floor(branches.preview_merge(fork, &choices));
-    floor(branches.merge_branch(fork, &choices, None, None));
-    choices.choose_field(p.credit, Allocation::USD_CENTS, Side::Target);
-    let reviewed = branches.preview_merge(fork, &choices).unwrap();
+    review
+        .choose(&mut choices, &review.field_conflicts()[0], Side::Source)
+        .unwrap();
+    floor(branches.preview_merge(fork, Some(&choices)));
+    floor(branches.merge_branch(fork, Some(&choices), None, None));
+    review
+        .choose(&mut choices, &review.field_conflicts()[0], Side::Target)
+        .unwrap();
+    let reviewed = branches.preview_merge(fork, Some(&choices)).unwrap();
     assert!(reviewed.field_conflicts().is_empty());
     branches
-        .merge_branch(fork, &choices, Some(reviewed.digest()), None)
+        .merge_branch(fork, Some(&choices), Some(reviewed.digest()), None)
         .unwrap();
     assert_eq!(total(&teller, &p), 30);
 }
@@ -318,17 +321,25 @@ fn a_resurrected_hold_must_fit_the_target_balance() {
             w.set(p.left, Allocation::USD_CENTS, -60)
         })
         .unwrap();
-    let mut restore = Resolutions::new();
-    let mut keep = Resolutions::new();
-    let review = branches.preview_merge(fork, &restore).unwrap();
+    let review = branches.preview_merge(fork, None).unwrap();
+    let mut restore = review.resolutions();
+    let mut keep = review.resolutions();
     assert!(!review.conflicts().is_empty());
     for conflict in review.conflicts() {
         assert_eq!(conflict.kind(), ConflictKind::ModifyDelete);
-        restore.choose(conflict, Side::Source);
-        keep.choose(conflict, Side::Target);
     }
-    floor(branches.preview_merge(fork, &restore));
-    floor(branches.merge_branch(fork, &restore, None, None));
-    branches.merge_branch(fork, &keep, None, None).unwrap();
+    for conflict in review.lifecycle_conflicts() {
+        review
+            .choose_lifecycle(&mut restore, conflict, Side::Source)
+            .unwrap();
+        review
+            .choose_lifecycle(&mut keep, conflict, Side::Target)
+            .unwrap();
+    }
+    floor(branches.preview_merge(fork, Some(&restore)));
+    floor(branches.merge_branch(fork, Some(&restore), None, None));
+    branches
+        .merge_branch(fork, Some(&keep), None, None)
+        .unwrap();
     assert_eq!(total(&teller, &p), 40);
 }

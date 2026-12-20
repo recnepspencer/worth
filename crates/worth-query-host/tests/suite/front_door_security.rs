@@ -11,7 +11,7 @@ use worth_query_decl::EntityRef;
 use worth_query_host::{
     reveal_intent, Ability, Acted, BranchId, CommitId, Disclosure, EffectPosture, Error, Fence,
     Frame, FrontDoorOp, Grant, GrantTarget, Home, KmsScope, LocalKmsProvider, Pace,
-    PrincipalPolicy, Resolutions, Rights, Run, RunKey, Session, MAIN,
+    PrincipalPolicy, Rights, Run, RunKey, Session, MAIN,
 };
 
 use super::fixture::{
@@ -216,9 +216,7 @@ fn drive(op: FrontDoorOp, world: &World, session: &Session<Cad>) -> Outcome {
             }
         }
         FrontDoorOp::PreviewMerge => {
-            let review = session
-                .branches()
-                .preview_merge(*feature, &Resolutions::default());
+            let review = session.branches().preview_merge(*feature, None);
             match review {
                 Ok(review) => {
                     Outcome::Rows(review.landed().map_or(u64::MAX, |rows| rows.len() as u64))

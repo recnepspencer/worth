@@ -7,7 +7,7 @@
 
 use std::sync::Arc;
 
-use worth_query_host::{Ability, Acted, GrantTarget, RamDisk, Resolutions, Run, MAIN};
+use worth_query_host::{Ability, Acted, GrantTarget, RamDisk, Run, MAIN};
 
 use super::super::governed_home::{
     self, administer, administrator, allow, Edit, Item, SetClock, LIFECYCLE, OPEN, SEALED, START,
@@ -83,7 +83,7 @@ fn preview(hiding: bool) -> (usize, String) {
     assert!(reader.pin().expect("pins").exists(public).expect("reads"));
     let review = reader
         .branches()
-        .preview_merge(review, &Resolutions::new())
+        .preview_merge(review, None)
         .expect("previews");
     let landed = (
         review.landed(),

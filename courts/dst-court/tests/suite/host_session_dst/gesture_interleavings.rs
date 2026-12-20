@@ -12,8 +12,8 @@ use worth_query_decl::{
 };
 use worth_query_host::{
     Acted, BranchId, CursorKey, DriverOutcome, Error, Grant, GrantTarget, Home, HomeConfig,
-    ManualClock, RamDisk, RamMedia, ReconcileOutcome, Resolutions, Rights, Run, Session, Side,
-    Temporal, Tick, Timestamp, Value, WorthEffect, MAIN,
+    ManualClock, RamDisk, RamMedia, ReconcileOutcome, Rights, Run, Session, Side, Temporal, Tick,
+    Timestamp, Value, WorthEffect, MAIN,
 };
 
 #[derive(WorthSchema)]
@@ -105,7 +105,7 @@ pub(super) fn amount(s: &Session<Office>, row: EntityRef<Ledger>) -> i64 {
 
 pub(super) fn merge(s: &Session<Office>, branch: BranchId) {
     s.branches()
-        .merge_branch(branch, &Resolutions::new(), None, None)
+        .merge_branch(branch, None, None, None)
         .expect("merge");
 }
 
@@ -113,16 +113,16 @@ pub(super) fn merge(s: &Session<Office>, branch: BranchId) {
 /// may not see the private rows on its target. Then `side` settles it.
 fn settle(s: &Session<Office>, branch: BranchId, side: Side) {
     let branches = s.branches();
-    let disputed = branches.merge_branch(branch, &Resolutions::new(), None, None);
+    let disputed = branches.merge_branch(branch, None, None, None);
     refused_once(disputed);
-    let review = branches
-        .preview_merge(branch, &Resolutions::new())
-        .expect("preview");
-    let mut choice = Resolutions::new();
+    let review = branches.preview_merge(branch, None).expect("preview");
+    let mut choice = review.resolutions();
     assert_eq!(review.conflicts().len(), 1);
-    choice.choose(&review.conflicts()[0], side);
+    review
+        .choose(&mut choice, &review.field_conflicts()[0], side)
+        .expect("choose the disputed field");
     branches
-        .merge_branch(branch, &choice, None, None)
+        .merge_branch(branch, Some(&choice), None, None)
         .expect("settled merge");
 }
 

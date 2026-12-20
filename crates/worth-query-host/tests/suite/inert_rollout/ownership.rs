@@ -150,7 +150,7 @@ fn land(change: Change, diverge: bool, production: bool) {
         resolutions: Default::default(),
     };
     let review = branches
-        .preview_merge(source, &request.resolutions)
+        .preview_merge(source, request.resolutions.as_ref())
         .unwrap();
     assert_eq!(review.fast_forward(), !diverge);
     let pin = review
@@ -163,7 +163,7 @@ fn land(change: Change, diverge: bool, production: bool) {
     assert_eq!(pin.after.is_some(), gain);
     assert_eq!(
         branches
-            .readiness_for(source, &request.resolutions, who)
+            .readiness_for(source, request.resolutions.as_ref(), who)
             .unwrap(),
         *review.readiness()
     );
@@ -223,14 +223,14 @@ fn visible_pin_insertion_replacement_and_clear_still_require_a_production_source
             .unwrap();
         let source = branches.create(name).unwrap();
         branches.switch(target).unwrap();
-        let plan = Default::default();
-        let preview = branches.preview_merge(source, &plan);
+        let plan = None;
+        let preview = branches.preview_merge(source, plan);
         assert!(
             matches!(preview, Err(worth_query_host::Error::Relational(ref error))
             if matches!(**error, worth_relational::Error::EffectPosture { .. })),
             "the inert source must refuse {name}"
         );
-        branches.preview_merge(MAIN, &plan).unwrap();
+        branches.preview_merge(MAIN, plan).unwrap();
         branches.switch(MAIN).unwrap();
     }
 }

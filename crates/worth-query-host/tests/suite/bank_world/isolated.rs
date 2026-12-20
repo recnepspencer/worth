@@ -21,8 +21,8 @@ use std::{
 use worth_query_decl::EntityRef;
 use worth_query_host::{
     BackupArchive, CursorKey, DirectoryMode, Disclosed, Error, Frame, Home, HomeConfig, HomeId,
-    KmsScope, LocalKmsProvider, MissedTicks, RamDisk, RamMedia, Resolutions, Session, TagChange,
-    Temporal, TickSpan, MAIN,
+    KmsScope, LocalKmsProvider, MissedTicks, RamDisk, RamMedia, Session, TagChange, Temporal,
+    TickSpan, MAIN,
 };
 use worth_store::{FaultEffect, FaultPlan, MediaOp};
 
@@ -68,7 +68,7 @@ fn checkpoint_drill_restores_governed_history_and_stays_inert_after_cold_open() 
         );
         let fork_head = teller.pin_branch(fork).unwrap().commit();
         let our_head = teller.pin().unwrap().commit();
-        merge(&teller, fork, &Resolutions::new());
+        merge(&teller, fork, None);
         let merged = teller.pin().unwrap().commit();
         let regulator =
             act::<Teller, _>(&teller, |w| w.insert_home(Regulator { code: 67 })).unwrap();

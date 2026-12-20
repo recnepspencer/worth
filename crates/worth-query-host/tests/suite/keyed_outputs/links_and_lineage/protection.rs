@@ -5,7 +5,6 @@ use worth_query_decl::{
     Ability, ApprovalRule, ApprovalTrigger, BranchPolicyDecl, QuorumExpr, WorthBranch,
     WorthBranchPolicy,
 };
-use worth_query_host::Resolutions;
 
 pub struct Review;
 impl WorthBranchPolicy for Review {
@@ -50,8 +49,7 @@ fn an_approved_merge_carries_a_birth_followed_by_a_split() {
     w.mode(2).unwrap();
     let split = packages(&w.s);
     w.s.branches().switch(release).unwrap();
-    let choices = Resolutions::new();
-    let review = w.s.branches().preview_merge(MAIN, &choices).unwrap();
+    let review = w.s.branches().preview_merge(MAIN, None).unwrap();
     assert!(!review.fast_forward());
     assert!(review.landed().is_some());
     w.home
@@ -61,7 +59,7 @@ fn an_approved_merge_carries_a_birth_followed_by_a_split() {
         .approve(review.proposal())
         .unwrap();
     w.s.branches()
-        .merge_branch(MAIN, &choices, Some(review.digest()), None)
+        .merge_branch(MAIN, None, Some(review.digest()), None)
         .unwrap();
     assert_eq!(packages(&w.s), split);
     let now = w.s.pin().unwrap();

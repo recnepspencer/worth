@@ -2,7 +2,7 @@
 //! case that a draft dropped and restored lands with all of them.
 use super::handoffs::PinsParcel;
 use super::*;
-use worth_query_host::{ConflictKind, PinnedSnapshot, Resolutions};
+use worth_query_host::{ConflictKind, PinnedSnapshot};
 
 #[derive(WorthSchema)]
 #[worth(entity = "storage.case")]
@@ -190,11 +190,10 @@ fn a_preview_shows_the_pin_that_keeps_a_parcel_inside_its_case() {
         })
         .and_then(Acted::executed)
         .unwrap();
-        let choices = Resolutions::new();
-        let preview = s.branches().preview_merge(draft, &choices).unwrap();
+        let preview = s.branches().preview_merge(draft, None).unwrap();
         let kinds: Vec<_> = preview.conflicts().iter().map(|c| c.kind()).collect();
         assert_eq!(kinds, [ConflictKind::Law]);
-        let merged = s.branches().merge_branch(draft, &choices, None, None);
+        let merged = s.branches().merge_branch(draft, None, None, None);
         let refused = format!("{:?}", merged.map(drop).unwrap_err());
         assert!(refused.contains("BlockedDelete"), "{refused}");
         assert_eq!(held(&s.pin().unwrap(), warehouse), before);

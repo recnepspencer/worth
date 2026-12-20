@@ -6,7 +6,7 @@
 use std::sync::Arc;
 
 use worth_query_decl::EntityRef;
-use worth_query_host::{Ability, Acted, GrantTarget, Home, Pace, Resolutions, Run, Session, MAIN};
+use worth_query_host::{Ability, Acted, GrantTarget, Home, Pace, Run, Session, MAIN};
 
 use super::super::bookmark_races::{race_clock, RaceClock};
 use super::super::fixture::{config_at, grant, Doc, Docs, Drive, DriveEdit, Folder, Held};
@@ -63,9 +63,7 @@ fn a_merge_review_unfiled_at_release_is_withheld() {
         (drawn, feature)
     };
     let review = |((_, _, reader, (_, _, doc)), feature): &(Drawn, _)| {
-        let review = reader
-            .branches()
-            .preview_merge(*feature, &Resolutions::new())?;
+        let review = reader.branches().preview_merge(*feature, None)?;
         let landed = review.landed_values().unwrap_or_default();
         Ok(landed.iter().any(|row| row.entity == doc.id()))
     };

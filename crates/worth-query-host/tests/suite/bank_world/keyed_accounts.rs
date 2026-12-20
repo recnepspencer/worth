@@ -6,7 +6,7 @@
 use std::cell::RefCell;
 
 use worth_query_decl::{Counter, EntityRef};
-use worth_query_host::{ChooseField, ConflictKind, Draft, Error, Resolutions, Side};
+use worth_query_host::{ConflictKind, Draft, Error, Side};
 
 use super::super::fixture::text;
 use super::program::{
@@ -59,7 +59,7 @@ fn an_account_opened_alike_on_two_branches_lands_once_with_both_sub_accounts() {
     };
     let (fork, review) = diverge(&teller, opened("1000"), opened("2000"));
     assert!(review.conflicts().is_empty(), "{:?}", review.conflicts());
-    merge(&teller, fork, &Resolutions::new());
+    merge(&teller, fork, None);
     let pin = teller.pin().unwrap();
     let merged = pin.view(ada()).unwrap();
     // Two equal openings are one opening: the balance is not summed.
@@ -87,9 +87,12 @@ fn an_account_opened_unalike_on_two_branches_asks_only_about_its_disagreement() 
     assert_eq!(fields, [(ada().id(), "region")], "{conflicts:?}");
     let kinds: Vec<_> = review.conflicts().iter().map(|c| c.kind()).collect();
     assert_eq!(kinds, [ConflictKind::BothModified]);
-    let mut resolutions = Resolutions::new();
-    resolutions.choose_field(ada(), Account::REGION, Side::Source);
-    merge(&teller, fork, &resolutions);
+    let mut resolutions = review.resolutions();
+    assert_eq!(conflicts[0].is(Account::REGION), Some(ada()));
+    review
+        .choose(&mut resolutions, &conflicts[0], Side::Source)
+        .unwrap();
+    merge(&teller, fork, Some(&resolutions));
     let merged = teller.pin().unwrap().view(ada()).unwrap();
     assert_eq!(
         (merged.region, merged.balance),
@@ -125,9 +128,12 @@ fn an_account_opened_on_two_branches_with_unequal_balances_asks_which_balance_st
     assert_eq!(fields, [(ada().id(), "balance")], "{conflicts:?}");
     let kinds: Vec<_> = review.conflicts().iter().map(|c| c.kind()).collect();
     assert_eq!(kinds, [ConflictKind::BothModified]);
-    let mut resolutions = Resolutions::new();
-    resolutions.choose_field(ada(), Account::BALANCE, Side::Source);
-    merge(&teller, fork, &resolutions);
+    let mut resolutions = review.resolutions();
+    assert_eq!(conflicts[0].is(Account::BALANCE), Some(ada()));
+    review
+        .choose(&mut resolutions, &conflicts[0], Side::Source)
+        .unwrap();
+    merge(&teller, fork, Some(&resolutions));
     let merged = teller.pin().unwrap().view(ada()).unwrap();
     assert_eq!(
         (merged.balance, merged.available_credit),

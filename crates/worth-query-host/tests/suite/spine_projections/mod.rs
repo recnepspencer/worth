@@ -17,7 +17,7 @@ use worth_query_decl::{
 };
 use worth_query_host::{
     Ability, Acted, BranchId, CommitId, ConflictKind, EntityId, Error, Home, HomeConfig,
-    IndexProbe, RamDisk, RamMedia, Resolutions, Run, Session, Value, MAIN,
+    IndexProbe, RamDisk, RamMedia, Run, Session, Value, MAIN,
 };
 use worth_value::GraphBreach;
 
@@ -137,14 +137,11 @@ pub fn on<R>(session: &Session<Slate>, branch: BranchId, then: impl FnOnce() -> 
 /// Previews merging `source` into the session's branch, then merges it
 /// as previewed: the preview's conflicts and the merge's outcome.
 pub fn merge(session: &Session<Slate>, source: BranchId) -> (Vec<ConflictKind>, Result<(), Error>) {
-    let review = session
-        .branches()
-        .preview_merge(source, &Resolutions::new())
-        .unwrap();
+    let review = session.branches().preview_merge(source, None).unwrap();
     let conflicts = review.conflicts().iter().map(|c| c.kind()).collect();
     let merged = session
         .branches()
-        .merge_branch(source, &Resolutions::new(), Some(review.digest()), None)
+        .merge_branch(source, None, Some(review.digest()), None)
         .map(drop);
     (conflicts, merged)
 }

@@ -1,7 +1,7 @@
 //! A reader awakened by names can still consume a departing row or
 //! relinquish a borrowed slot, even when the graph had gone quiet.
 use super::*;
-use worth_query_host::{Resolutions, MAIN};
+use worth_query_host::MAIN;
 
 #[test]
 fn a_drafted_stud_split_wakes_the_raise_that_splits_a_departing_peg() {
@@ -18,9 +18,7 @@ fn a_drafted_stud_split_wakes_the_raise_that_splits_a_departing_peg() {
     // Main never saw the original stud. Only the arrival of its lineage
     // can wake the reader registered here.
     watch_split(&rig, stud);
-    branches
-        .merge_branch(draft, &Resolutions::new(), None, None)
-        .unwrap();
+    branches.merge_branch(draft, None, None, None).unwrap();
     check_splits(&rig, stud, peg);
 }
 
@@ -76,9 +74,7 @@ fn a_birth_in_a_drafted_pool_waits_for_the_departing_studs_name() {
     .unwrap();
     branches.switch(MAIN).unwrap();
     rig.edit(&[(1, Edit::Bias(1))]).unwrap();
-    branches
-        .merge_branch(draft, &Resolutions::new(), None, None)
-        .unwrap();
+    branches.merge_branch(draft, None, None, None).unwrap();
     assert_ne!(rig.stud("new"), old);
     assert_eq!(rig.name_of(rig.stud("new")), name);
     assert_eq!(rig.descendants(stud).len(), 2);

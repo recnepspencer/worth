@@ -6,7 +6,7 @@ use std::{
     path::Path,
     process::{ChildStderr, ChildStdin, Command, Stdio},
 };
-use worth_query_host::{Ability, DirectoryMode, GrantTarget, Resolutions, Run, MAIN};
+use worth_query_host::{Ability, DirectoryMode, GrantTarget, Run, MAIN};
 use worth_query_host::{Error, KeyProvider, LocalKmsProvider, ManualClock};
 
 pub(super) fn changes(w: &World) -> Test {
@@ -26,9 +26,7 @@ pub(super) fn changes(w: &World) -> Test {
         })?
         .executed()?;
     session.branches().switch(MAIN)?;
-    session
-        .branches()
-        .merge_branch(feature, &Resolutions::new(), None, None)?;
+    session.branches().merge_branch(feature, None, None, None)?;
     let mut upload = session.blobs().writer()?;
     upload.push(&[42; 65536])?;
     let ticket = upload.commit()?;

@@ -9,8 +9,7 @@ use std::sync::Arc;
 
 use worth_id::EntityId;
 use worth_query_host::{
-    Ability, Acted, Error, GrantTarget, Home, RamDisk, RamMedia, Reading, Resolutions, Run,
-    Session, Value, MAIN,
+    Ability, Acted, Error, GrantTarget, Home, RamDisk, RamMedia, Reading, Run, Session, Value, MAIN,
 };
 
 use super::bookmark_races::{race_clock, RaceClock};
@@ -255,7 +254,7 @@ fn a_field_merge_revoked_at_release_is_decided_again_under_the_new_authority() {
         set(0, 6);
         merger
             .branches()
-            .merge_branch(feature, &Resolutions::new(), None, None)
+            .merge_branch(feature, None, None, None)
             .unwrap();
         let pin = merger.pin().unwrap();
         (home, pin, bolt)

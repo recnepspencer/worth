@@ -9,8 +9,7 @@
 
 use worth_query_decl::{worth_program, BranchAuthorization, RebacPolicy, WorthRelation};
 use worth_query_host::{
-    Ability, Acted, CursorKey, Error, GrantTarget, Home, HomeConfig, RamDisk, RamMedia,
-    Resolutions, Run, MAIN,
+    Ability, Acted, CursorKey, Error, GrantTarget, Home, HomeConfig, RamDisk, RamMedia, Run, MAIN,
 };
 
 use super::fixture::shop::{
@@ -219,14 +218,12 @@ fn target_ability_applies_to_fast_forward_and_three_way_merge() {
                 .unwrap();
         }
         let head = planner.pin().unwrap().commit();
-        let refused = writer
-            .branches()
-            .merge_branch(source, &Resolutions::new(), None, None);
+        let refused = writer.branches().merge_branch(source, None, None, None);
         assert!(matches!(refused, Err(Error::Authz(_))), "{refused:?}");
         assert_eq!(planner.pin().unwrap().commit(), head);
         planner
             .branches()
-            .merge_branch(source, &Resolutions::new(), None, None)
+            .merge_branch(source, None, None, None)
             .unwrap();
         assert!(planner.pin().unwrap().edge::<Uses>(order, part).unwrap());
     }
@@ -281,9 +278,7 @@ fn target_ability_does_not_cover_a_field_merged_with_the_link() {
         .unwrap();
     planner.branches().switch(MAIN).unwrap();
     let head = planner.pin().unwrap().commit();
-    let refused = planner
-        .branches()
-        .merge_branch(branch, &Resolutions::new(), None, None);
+    let refused = planner.branches().merge_branch(branch, None, None, None);
     assert!(matches!(refused, Err(Error::Authz(_))), "{refused:?}");
     assert_eq!(planner.pin().unwrap().commit(), head);
 }

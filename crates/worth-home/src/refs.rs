@@ -33,6 +33,40 @@ impl Home {
 }
 
 impl RefTransaction<'_> {
+    /// Re-seal the issuing proposal with this builder's terms and edits.
+    /// Its original choices precede any new answers from this review.
+    pub fn check_review(
+        &self,
+        proposal: &crate::ApprovalProposal,
+        intent: &crate::BranchIntent,
+        heads: (CommitId, CommitId),
+    ) -> Result<(), Error> {
+        let (target, source, _) = proposal.merge_source()?;
+        let super::proposal::Operation::Branch(_, issued) = &proposal.operation else {
+            return Err(Error::MergePlanChanged);
+        };
+        let current = super::proposal::Publication::new(intent, &self.edits, false);
+        let pair = (target, source);
+        let digest = if intent.source_pinned {
+            // The disclosed contribution and common frontier also enter the seal.
+            let (landing, _) = self.home.review_merge(
+                pair,
+                issued,
+                (self.reader, self.reader.principal()),
+                &current,
+            )?;
+            landing.preview.proposal.digest()
+        } else {
+            current
+                .proposal(self.home.home_id(), pair, heads, issued, None)?
+                .digest()
+        };
+        if digest != proposal.digest() {
+            return Err(Error::MergePlanChanged);
+        }
+        Ok(())
+    }
+
     pub fn review_merge(
         &self,
         source: BranchId,

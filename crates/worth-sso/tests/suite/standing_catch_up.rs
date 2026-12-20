@@ -11,7 +11,7 @@ use super::{
 use std::num::NonZeroU8;
 use worth_query_host::{
     ApprovalDiscard, CursorKey, Home, HomeConfig, HomeId, ManualClock, PrincipalId,
-    PrincipalStatus, RamDisk, RamMedia, Resolutions, Run, MAIN,
+    PrincipalStatus, RamDisk, RamMedia, Run, MAIN,
 };
 use worth_sso::{
     FederatedSubject, IdentityHome, RelyingParty, ScimUserWrite, SsoStepUpAuthenticator,
@@ -73,8 +73,7 @@ pub(super) fn proposal_approved_by(app: &Home<App>, reviewer: &[u8]) -> Test {
     let principal = author.principal();
     (author.act::<Edit, _>(Run::Fresh, principal, None, |d| d.insert(Part { size: 5 })))?
         .executed()?;
-    let none = Resolutions::new();
-    let plan = lander.branches().preview_merge(source, &none)?;
+    let plan = lander.branches().preview_merge(source, None)?;
     reviewer.branches().approve(plan.proposal())?;
     assert_eq!(review(app)?, (true, vec![]), "the reviewer's vote lands it");
     Ok(())
@@ -90,9 +89,7 @@ pub(super) fn review(app: &Home<App>) -> Test<(bool, Vec<ApprovalDiscard>)> {
     let lander = app.governance().find_principal(b"lander")?.0;
     let lander = app.session(lander)?;
     let source = lander.branches().lookup("proposal")?;
-    let preview = lander
-        .branches()
-        .preview_merge(source, &Resolutions::new())?;
+    let preview = lander.branches().preview_merge(source, None)?;
     let rule = preview
         .readiness()
         .approvals
@@ -130,10 +127,9 @@ fn binding_after_a_deactivation_missed_while_closed_suspends_and_discards() -> T
     assert_review(&app, INACTIVE)?;
     let source = app.session(app.governance().find_principal(b"lander")?.0)?;
     let proposal = source.branches().lookup("proposal")?;
-    let none = Resolutions::new();
     assert!(source
         .branches()
-        .merge_branch(proposal, &none, None, None)
+        .merge_branch(proposal, None, None, None)
         .is_err());
 
     // Bound again, on the same open home: nothing moves.

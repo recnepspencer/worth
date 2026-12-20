@@ -15,8 +15,8 @@ use worth_query_decl::{
     WorthManagedIndex, WorthMultikeyIndex, WorthProjection, WorthQuery, WorthSchema,
 };
 use worth_query_host::{
-    Acted, Draft, Error, GrantTarget, Home, Pace, QueryPlan, RamDisk, RamMedia, Resolutions, Run,
-    ScopeKey, Session, Side, MAIN,
+    Acted, Draft, Error, GrantTarget, Home, Pace, QueryPlan, RamDisk, RamMedia, Run, ScopeKey,
+    Session, Side, MAIN,
 };
 
 use self::reads::{rows, told};
@@ -283,21 +283,19 @@ fn a_merge_of_rows_both_sides_moved_holds_each_row_once_in_its_place() {
                 .try_for_each(|&row| w.move_scope(row, SEEN[1]))
         })
         .unwrap();
-        let mut resolutions = Resolutions::new();
-        let review = moved
-            .editor
-            .branches()
-            .preview_merge(fork, &resolutions)
-            .unwrap();
+        let review = moved.editor.branches().preview_merge(fork, None).unwrap();
+        let mut resolutions = review.resolutions();
         assert_eq!(review.conflicts().len(), 9, "one placement each");
         for conflict in review.conflicts() {
-            resolutions.choose(conflict, side);
+            review
+                .choose_edge(&mut resolutions, conflict, side)
+                .unwrap();
         }
         (moved.editor.branches())
-            .merge_branch(fork, &resolutions, None, None)
+            .merge_branch(fork, Some(&resolutions), None, None)
             .unwrap();
         (still.editor.branches())
-            .merge_branch(twin, &Resolutions::new(), None, None)
+            .merge_branch(twin, None, None, None)
             .unwrap();
         assert_eq!(moved.told(), still.told(), "{side:?}");
     }

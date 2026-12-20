@@ -7,9 +7,7 @@
 //! branch as the old owner edge removed and the new one added.
 
 use worth_query_decl::EntityRef;
-use worth_query_host::{
-    Ability, Acted, Error, Grant, GrantTarget, Resolutions, Rights, Run, ScopeKey, Session,
-};
+use worth_query_host::{Ability, Acted, Error, Grant, GrantTarget, Rights, Run, ScopeKey, Session};
 use worth_value::GraphBreach;
 
 use super::fixture::SCOPE;
@@ -176,9 +174,7 @@ fn a_merge_preview_lands_a_reparent_as_the_old_owner_edge_removed_and_the_new_on
     let on_feature = home.session(owner).unwrap();
     on_feature.branches().switch(feature).unwrap();
     reparent(&on_feature, moved, right).unwrap();
-    let review = (main.branches())
-        .preview_merge(feature, &Resolutions::default())
-        .unwrap();
+    let review = (main.branches()).preview_merge(feature, None).unwrap();
     let edges = review.landed_edges().unwrap();
     let mut ends: Vec<_> = (edges.iter())
         .map(|edge| (edge.added, edge.from, edge.to))

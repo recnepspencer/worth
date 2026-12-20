@@ -14,8 +14,8 @@ use worth_query_decl::{
 };
 use worth_query_host::{
     Acted, BranchId, BreakGlassReason, BreakGlassRequest, CursorKey, Error, GrantTarget, Home,
-    HomeConfig, LandingOutcome, LandingRequest, ManualClock, Pace, RamDisk, RamMedia, Resolutions,
-    Rights, Run, ScopeKey, Session, MAIN,
+    HomeConfig, LandingOutcome, LandingRequest, ManualClock, Pace, RamDisk, RamMedia, Rights, Run,
+    ScopeKey, Session, MAIN,
 };
 
 use super::fixture::{clock, grant, seeded, text, Held, Seen, HOME};
@@ -125,10 +125,10 @@ fn feature(session: &Session<Depot>, name: &str, write: impl FnOnce(&Session<Dep
     feature
 }
 
-fn landing(source: BranchId) -> LandingRequest {
+fn landing(source: BranchId) -> LandingRequest<Depot> {
     LandingRequest {
         source,
-        resolutions: Resolutions::new(),
+        resolutions: None,
     }
 }
 
@@ -149,7 +149,7 @@ fn rename(session: &Session<Depot>, bin: EntityRef<Bin>, name: &str) {
     restock(session, |w| w.set(bin, Bin::NAME, text(name)));
 }
 
-fn refused(outcome: Result<LandingOutcome, Error>) {
+fn refused(outcome: Result<LandingOutcome<Depot>, Error>) {
     assert!(matches!(outcome, Err(Error::Authz(_))), "{outcome:?}");
 }
 
@@ -190,10 +190,7 @@ fn a_merge_right_lapsed_since_the_review_lands_nothing() {
     let alice = member(&home, "alice", KEEPER, KEEPER);
     let bolts = bin(&home, &alice, "bolts");
     let source = feature(&alice, "rename", |alice| rename(alice, bolts, "nuts"));
-    let review = alice
-        .branches()
-        .preview_merge(source, &Resolutions::new())
-        .unwrap();
+    let review = alice.branches().preview_merge(source, None).unwrap();
     assert!(review.landed().is_some(), "the review shows it landing");
     let who = alice.principal();
     grant(

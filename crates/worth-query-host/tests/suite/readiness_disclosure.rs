@@ -4,9 +4,7 @@
 //! requester observes the readiness it would had nobody approved. An
 //! auditor who may see approvers is told each discard.
 
-use worth_query_host::{
-    ApprovalProposal, ApprovalReadiness, BranchId, GrantTarget, Resolutions, MAIN,
-};
+use worth_query_host::{ApprovalProposal, ApprovalReadiness, BranchId, GrantTarget, MAIN};
 
 use super::merge_review_rights::{desks, feature, file, Desks};
 
@@ -19,11 +17,10 @@ type Hidden = fn(&Desks, BranchId, ApprovalProposal);
 fn readiness_after(hidden: Hidden) -> (ApprovalReadiness, ApprovalReadiness) {
     let desks = desks();
     let source = feature(&desks.alice, "feature", &["printer jam"]);
-    let none = Resolutions::new();
-    let preview = desks.alice.branches().preview_merge(source, &none);
+    let preview = desks.alice.branches().preview_merge(source, None);
     hidden(&desks, source, preview.unwrap().proposal().clone());
     let of = |session: &worth_query_host::Session<_>| {
-        let review = session.branches().preview_merge(source, &none);
+        let review = session.branches().preview_merge(source, None);
         review.unwrap().readiness().clone()
     };
     (of(&desks.alice), of(&desks.auditor))

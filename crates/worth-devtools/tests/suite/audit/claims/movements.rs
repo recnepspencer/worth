@@ -170,13 +170,12 @@ fn land(actor: &Session<Builds>, path: LandingPath) -> (CommitId, CommitId) {
     if path == LandingPath::UndoMerge {
         insert("diverge");
     }
-    let resolutions = Resolutions::new();
     let digest = branches
-        .preview_merge(source, &resolutions)
+        .preview_merge(source, None)
         .expect("preview")
         .digest();
     branches
-        .merge_branch(source, &resolutions, Some(digest), None)
+        .merge_branch(source, None, Some(digest), None)
         .expect("land");
     let landed = actor.pin().expect("landed");
     assert_eq!(landed.commit() == head, path != LandingPath::UndoMerge);

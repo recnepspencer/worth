@@ -1,8 +1,8 @@
 //! History moves and naming attempts through sessions with different rights.
 
 use worth_query_host::{
-    Ability, Error, Grant, GrantTarget, Home, NameSelection, RamDisk, Resolutions, ResolvedName,
-    Rights, ScopeKey, Session, MAIN,
+    Ability, Error, Grant, GrantTarget, Home, NameSelection, RamDisk, ResolvedName, Rights,
+    ScopeKey, Session, MAIN,
 };
 
 use super::{
@@ -128,7 +128,7 @@ fn split_only_merge_and_replay_need_the_hidden_holders() {
     let branches = peer.branches();
     let base = peer.pin().unwrap().commit();
     refused(branches.cherry_pick(change));
-    refused(branches.merge_branch(fork, &Resolutions::new(), None, None));
+    refused(branches.merge_branch(fork, None, None, None));
     assert_eq!(peer.pin().unwrap().commit(), base);
     grant(
         &home,
@@ -138,7 +138,7 @@ fn split_only_merge_and_replay_need_the_hidden_holders() {
     );
     assert!(peer.pin().unwrap().exists(hidden).unwrap());
     refused(branches.cherry_pick(change));
-    refused(branches.merge_branch(fork, &Resolutions::new(), None, None));
+    refused(branches.merge_branch(fork, None, None, None));
     assert_eq!(peer.pin().unwrap().commit(), base);
     branches.switch(fork).unwrap();
     refused(branches.revert_commit(change));
@@ -146,14 +146,12 @@ fn split_only_merge_and_replay_need_the_hidden_holders() {
     branches.switch(MAIN).unwrap();
     s.branches().switch(MAIN).unwrap();
     edit(&s, |w| w.set(root, Parcel::AREA, 21)).unwrap();
-    refused(branches.merge_branch(fork, &Resolutions::new(), None, None));
+    refused(branches.merge_branch(fork, None, None, None));
     assert_eq!(
         peer.pin().unwrap().name_of(root.id()).unwrap(),
         Some(parent)
     );
-    s.branches()
-        .merge_branch(fork, &Resolutions::new(), None, None)
-        .unwrap();
+    s.branches().merge_branch(fork, None, None, None).unwrap();
     assert_eq!(
         s.pin().unwrap().name_of(hidden.id()).unwrap(),
         Some(children[1])
@@ -179,10 +177,7 @@ fn removing_the_parents_index_also_requires_its_scope() {
     );
     s.branches().switch(fork).unwrap();
     split(&s, parent, a, b, false);
-    refused(
-        peer.branches()
-            .merge_branch(fork, &Resolutions::new(), None, None),
-    );
+    refused(peer.branches().merge_branch(fork, None, None, None));
     assert_eq!(peer.pin().unwrap().name_of(a.id()).unwrap(), None);
 }
 
@@ -265,16 +260,15 @@ fn a_split_conflict_is_disclosed_only_with_its_holders_on_both_sides() {
     .unwrap();
     s.branches().switch(MAIN).unwrap();
     split(&s, parent, a, b, false);
-    let none = Resolutions::new();
-    let plan = s.branches().preview_merge(fork, &none).unwrap();
+    let plan = s.branches().preview_merge(fork, None).unwrap();
     assert_eq!(plan.conflicts().len(), 1);
     for (target, source) in [(MAIN, fork), (fork, MAIN)] {
         peer.branches().switch(target).unwrap();
-        let preview = peer.branches().preview_merge(source, &none).unwrap();
+        let preview = peer.branches().preview_merge(source, None).unwrap();
         assert!(preview.conflicts().is_empty());
         assert!(preview.landed().is_some());
         let head = peer.pin().unwrap().commit();
-        refused(peer.branches().merge_branch(source, &none, None, None));
+        refused(peer.branches().merge_branch(source, None, None, None));
         assert_eq!(peer.pin().unwrap().commit(), head);
     }
 }

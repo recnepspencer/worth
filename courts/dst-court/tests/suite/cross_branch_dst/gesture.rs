@@ -15,7 +15,7 @@
 //! keeps its head and every fact.
 
 use dst_court::Trace;
-use worth_query_host::{BranchId, CommitId, Error, Receipt, Resolutions, Session};
+use worth_query_host::{BranchId, CommitId, Error, Receipt, Session};
 
 use super::super::governed_home::Gov;
 use super::facts::Facts;
@@ -142,7 +142,7 @@ fn confine(
 fn run(merger: &Session<Gov>, run: &Run) -> Result<Receipt, Error> {
     let branches = merger.branches();
     match *run {
-        Run::Merge(source) => branches.merge_branch(source, &Resolutions::new(), None, None),
+        Run::Merge(source) => branches.merge_branch(source, None, None, None),
         Run::Pick(commit) => branches.cherry_pick(commit),
         Run::Revert(commit) => branches.revert_commit(commit),
     }
@@ -175,8 +175,7 @@ fn resolve(world: &World, gesture: Gesture) -> Result<Option<Resolved>, Error> {
             if target == source {
                 return Ok(None);
             }
-            let preview = (world.on(world.admin, target).branches())
-                .preview_merge(source, &Resolutions::new());
+            let preview = (world.on(world.admin, target).branches()).preview_merge(source, None);
             let kind = usize::from(preview.is_ok_and(|review| review.fast_forward()));
             let facts = merger_facts(source, None);
             let sources = vec![source];

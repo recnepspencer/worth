@@ -1,8 +1,8 @@
 //! One publication on the branch captured when the builder opens.
 use super::{Approval, SessionBranches};
 use crate::{
-    Ability, ApprovalDigest, BranchId, BranchProtection, CommitId, Error, Receipt, RefOrigin,
-    Resolutions, Sharing,
+    Ability, ApprovalDigest, BranchId, BranchProtection, CommitId, Error, MergeResolutions,
+    Receipt, RefOrigin, Sharing,
 };
 
 /// A session-bound ref publication. Edits are inert until merge or publish.
@@ -82,45 +82,58 @@ impl<P> RefTransaction<'_, P> {
             .refs
             .publish(&self.door.intent, expected, self.door.proof)?)
     }
+}
+
+impl<P: worth_query_decl::WorthProgram> RefTransaction<'_, P> {
+    fn validate(
+        &self,
+        source: BranchId,
+        choices: &MergeResolutions<P>,
+    ) -> Result<(CommitId, CommitId), Error> {
+        let heads = choices.check(
+            self.door.core().rel.home_id(),
+            self.door.session.reader(),
+            (self.target, source),
+        )?;
+        self.refs
+            .check_review(&choices.binding.proposal, &self.door.intent, heads)?;
+        Ok(heads)
+    }
 
     /// Review the exact edits this builder will submit, on one disclosed root.
     pub fn preview_merge(
         &self,
         source: BranchId,
-        choices: &Resolutions,
-    ) -> Result<crate::MergeReview, Error> {
+        choices: Option<&MergeResolutions<P>>,
+    ) -> Result<crate::MergeReview<P>, Error> {
         self.review_for(source, choices, self.door.session.principal())
     }
 
     pub(super) fn review_for(
         &self,
         source: BranchId,
-        choices: &Resolutions,
+        choices: Option<&MergeResolutions<P>>,
         lander: crate::EntityId,
-    ) -> Result<crate::MergeReview, Error> {
+    ) -> Result<crate::MergeReview<P>, Error> {
         self.door.require_review(self.target, source)?;
         self.enter()?;
-        // Source-pinned votes may survive target movement. A conflict
-        // handle still belongs to the exact pair reviewed.
-        let pinned_target = self
-            .door
-            .intent
-            .source_pinned
-            .then(|| {
-                self.door
-                    .core()
-                    .open_view(self.target, self.door.session.reader(), None)
-                    .map(|opened| opened.view.commit())
-            })
-            .transpose()?;
+        let heads = choices.map(|c| self.validate(source, c)).transpose()?;
+        let empty = Default::default();
+        let choices = choices.map_or(&empty, |c| &c.choices);
         let reviewed = self
             .refs
             .review_merge(source, choices, lander, &self.door.intent)?;
+        if let Some((into, from)) = heads
+            && (reviewed.0.target_head != into
+                || !matches!(reviewed.0.preview.proposal.subject(),
+                crate::ApprovalSubject::BranchSource {source_head, ..} if source_head == from))
+        {
+            return Err(worth_relational::Error::MergePlanChanged.into());
+        }
         super::review::review(
             &self.door.session.core,
             self.door.session.reader(),
             choices,
-            pinned_target,
             reviewed,
         )
     }
@@ -129,20 +142,22 @@ impl<P> RefTransaction<'_, P> {
     pub fn merge(
         self,
         source: BranchId,
-        resolutions: &Resolutions,
+        resolutions: Option<&MergeResolutions<P>>,
         expected: Option<ApprovalDigest>,
         approval: Option<&Approval>,
     ) -> Result<Receipt, Error> {
         self.door.require(self.target, Ability::Merge)?;
         self.door.require(source, Ability::Enter)?;
         self.enter()?;
+        let heads = resolutions.map(|c| self.validate(source, c)).transpose()?;
+        let choices = resolutions.map(|r| r.choices.clone()).unwrap_or_default();
         super::merges::land(
             self.refs,
             self.door.core(),
             self.door.session.reader(),
             (self.target, source),
             (self.door.intent.clone(), self.door.proof),
-            (resolutions, expected, approval),
+            (choices, heads, expected, approval),
         )
     }
 }

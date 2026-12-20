@@ -1,0 +1,21 @@
+error[E0308]: mismatched types
+ --> tests/suite/ui/merge_program.rs:5:30
+  |
+4 | fn cross<A: WorthProgram, B: WorthProgram>(a: &MergeResolutions<A>, b: &MergeReview<B>) {
+  |          -                - expected type parameter
+  |          |
+  |          found type parameter
+5 |     let _ = b.with_candidate(a, |_| Ok(()));
+  |               -------------- ^ expected `&MergeResolutions<B>`, found `&MergeResolutions<A>`
+  |               |
+  |               arguments to this method are incorrect
+  |
+  = note: expected reference `&MergeResolutions<B>`
+             found reference `&MergeResolutions<A>`
+  = note: a type parameter was expected, but a different one was found; you might be missing a type parameter or trait bound
+  = note: for more information, visit https://doc.rust-lang.org/book/ch10-02-traits.html#traits-as-parameters
+note: method defined here
+ --> src/session/review.rs
+  |
+  |     pub fn with_candidate<R>(
+  |            ^^^^^^^^^^^^^^

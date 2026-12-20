@@ -235,7 +235,7 @@ fn undoing_a_merge_after_a_private_booking_returns_to_main_before_both_inserts()
 
 #[test]
 fn merging_a_reverted_edge_adopts_its_epoch_only_on_fast_forward() {
-    use worth_query_host::{Resolutions, MAIN};
+    use worth_query_host::MAIN;
 
     // Deliberately keep different ancestry here. A fast-forward adopts
     // the feature's last relation edit. A three-way merge lands no edges.
@@ -253,7 +253,7 @@ fn merging_a_reverted_edge_adopts_its_epoch_only_on_fast_forward() {
         let review = world
             .editor
             .branches()
-            .preview_merge(plan.feature(twin).expect("forked"), &Resolutions::new())
+            .preview_merge(plan.feature(twin).expect("forked"), None)
             .expect("preview");
         let fast_forward = twin == 0;
         assert_eq!(review.fast_forward(), fast_forward);

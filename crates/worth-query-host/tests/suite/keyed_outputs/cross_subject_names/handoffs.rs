@@ -3,7 +3,7 @@
 //! and with every authored link the draft or main gave it.
 use super::*;
 use worth_query_decl::{Action, Declares, Entity, Query, Relation};
-use worth_query_host::{Draft, PinnedSnapshot, Resolutions};
+use worth_query_host::{Draft, PinnedSnapshot};
 
 mod every_case;
 
@@ -91,7 +91,8 @@ worth_program! {
 }
 
 trait Depot:
-    Sized
+    worth_query_decl::WorthProgram
+    + Sized
     + Declares<Entity, Warehouse>
     + Declares<Entity, Bay>
     + Declares<Entity, Parcel>
@@ -270,10 +271,9 @@ impl<P: Depot> Site<P> {
         steps.iter().for_each(|&step| self.take(step));
         self.s.branches().switch(MAIN).unwrap();
         main.iter().for_each(|&step| self.take(step));
-        let choices = Resolutions::new();
-        let preview = self.s.branches().preview_merge(draft, &choices)?;
+        let preview = self.s.branches().preview_merge(draft, None)?;
         let landed = self.s.branches();
-        let landed = landed.merge_branch(draft, &choices, None, None).map(drop);
+        let landed = landed.merge_branch(draft, None, None, None).map(drop);
         assert_eq!(preview.conflicts().is_empty(), landed.is_ok(), "{landed:?}");
         landed
     }

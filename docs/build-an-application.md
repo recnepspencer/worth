@@ -864,7 +864,7 @@ a key taken out of the writer's sight refuses with `Error::NotFound` for
 that id. Two writers racing for a key land one row. Two branches that
 insert a key alike merge into one row carrying both branches' children
 and relations. Plain fields they set unalike, and counters they open at
-unequal counts, conflict as `BothModified` (`choose_field` resolves
+unequal counts, conflict as `BothModified` (`MergeReview::choose` resolves
 them); other fields merge by their declared law. Owned rows, principals,
 rows disclosed with an owner, and home rows take no key. The key names
 the row, not one lifetime: after a delete it inserts again under the same
@@ -2431,17 +2431,15 @@ match live.poll()? {
 ## 8. Branch, explore, merge
 
 ```rust
-use worth_query_host::Resolutions;
-
 let main = session.branch()?;
 let explore = session.branches().create("explore/agent-1")?;   // O(1), inherits grants
 session.branches().switch(explore)?;
 session.act::<Plan, _>(Run::Fresh, ada, None, |d| d.set(task, Task::COST, 400))?.executed()?;
 
 session.branches().switch(main)?;
-let review = session.branches().preview_merge(explore, &Resolutions::default())?;
+let review = session.branches().preview_merge(explore, None)?;
 assert!(review.conflicts().is_empty());
-session.branches().merge_branch(explore, &Resolutions::default(), Some(review.digest()), None)?;
+session.branches().merge_branch(explore, None, Some(review.digest()), None)?;
 ```
 
 For an atomic cutover, use the following in place of the final merge above.
@@ -2455,8 +2453,8 @@ let cutover = session.branches().ref_transaction()?
     .pin("release/v1", RefOrigin::LandedCommit)
     .tag(7, None, RefOrigin::LandedCommit)
     .protect(explore, BranchProtection::open().forbid_direct_writes());
-let review = cutover.preview_merge(explore, &Resolutions::default())?;
-let receipt = cutover.merge(explore, &Resolutions::default(), Some(review.digest()), None)?;
+let review = cutover.preview_merge(explore, None)?;
+let receipt = cutover.merge(explore, None, Some(review.digest()), None)?;
 ```
 
 The pin is immutable and takes the program's rules for its name. The tag
@@ -2488,16 +2486,15 @@ fn release<P>(branches: worth_query_host::SessionBranches<'_, P>)
         .tag(8, None, RefOrigin::LandedCommit)
         .protect(explore, BranchProtection::open().forbid_delete()))
 }
-let choices = Resolutions::new();
 let review = release(session.branches().governed(intent.clone(), None))?
-    .preview_merge(explore, &choices)?;
+    .preview_merge(explore, None)?;
 let proposal = review.proposal();
 reviewer.branches().approve(proposal)?;
 team_member.branches().approve(proposal)?;
 let proof = issuer.issue(&evidence, session.principal(), proposal.intent(),
                          [GrantTarget::Branch(main)])?;
 let receipt = release(session.branches().governed(intent, Some(&proof)))?
-    .merge(explore, &choices, Some(proposal.digest()), None)?;
+    .merge(explore, None, Some(proposal.digest()), None)?;
 ```
 
 Each extra clause joins the installed policy. A changed source, new conflict,
@@ -2551,14 +2548,19 @@ vote returns `Recorded` and each rule assesses it at the current fence.
   retained in the current branch's history or at its redo tip.
 - **Review.** `preview_merge` works out the whole three-way merge in memory.
   It returns conflicts, landed rows and edges, and an `ApprovalDigest`.
-  Settle conflicts with `Resolutions`, then land with `merge_branch`, which
-  compares and swaps on the digest. `field_conflicts()` names each
-  conflict's entity and field, and `choose_field(id, Account::CREDIT_LIMIT, side)`
-  (`ChooseField`) resolves one field without touching its siblings.
-  `landed_values()` names each landed field. An edit against a delete
-  resolves toward either side: the edit keeps the row.
+  Call `let mut choices = review.resolutions();` and match the disclosed
+  `field_conflicts()` with `conflict.is(Account::CREDIT_LIMIT)`. A match
+  gives the typed account reference. Resolve that field with
+  `review.choose(&mut choices, conflict, Side::Source)?`. Use
+  `choose_lifecycle` for an edit against deletion and `choose_edge` for
+  an identified edge. Each takes a conflict from the same review.
+  `review.with_candidate(&choices, |p| p.view(account))?` reads the settled
+  candidate without publication. Return owned data for the next UI frame.
+  Hidden disputes keep the target during inspection and may prevent landing.
+  Preview the complete choices again, then pass `Some(&choices)` and
+  `Some(review.digest())` from that final preview to `merge_branch`.
 - **Save partial choices.** Preview the choices you have so far with
-  `let review = branches.preview_merge(source, &choices)?;` and call
+  `let review = branches.preview_merge(source, Some(&choices))?;` and call
   `branches.save_merge_review_choices(source, &choices, review.digest())?`.
   Supply the complete nonempty set of choices for actual conflicts each
   time. A choice can reveal a further conflict, such as two names claiming
@@ -2570,8 +2572,8 @@ vote returns `Recorded` and each rule assesses it at the current fence.
   conflicts. After editing them, preview again to get the new digest.
   Pass the matching digest to `merge_branch`.
   Both branches require `Enter` and `Read`, and the target also requires
-  `Merge` or `Approve`. A branch refusal, a changed head or a hidden
-  conflict returns no choices. Treat `None` as a fresh review. Use
+  `Merge` or `Approve`. Changed heads return `MergePlanChanged`. Missing
+  and withheld drafts both return `None`. Start a new review in either case. Use
   `branches.discard_merge_review(source)?` to delete your own draft.
   Landing clears all reviewers' drafts for that branch pair atomically.
 - **Protected targets.** On a target with `require_distinct_approver`, the
@@ -2652,9 +2654,9 @@ let admitted = jobs.complete_job::<ExtractQuote>(token, &output, attach)?;
 let intake = admitted.intake.expect("a staged result names its intake");
 
 // Review and land: another principal approves, the lead merges.
-let review = rev.branches().preview_merge(intake, &Resolutions::new())?;
+let review = rev.branches().preview_merge(intake, None)?;
 let approval = rev.branches().approve(review.proposal())?;
-jobs.intakes().land(AI_QUOTES, &lead, (intake, &Resolutions::new()), Some(&approval))?;
+jobs.intakes().land(AI_QUOTES, &lead, (intake, None), Some(&approval))?;
 // Or throw it away: nothing of it reaches MAIN.
 jobs.intakes().reject(AI_QUOTES, &lead, other_intake)?;
 ```
@@ -2714,7 +2716,7 @@ jobs.intakes().reject(AI_QUOTES, &lead, other_intake)?;
   `require_distinct_approver()` or `governed_by(policy)` instead.
 - **Conflicts and undo.** An intake is a fork of `MAIN`. `preview_merge`
   shows field conflicts with edits made on `MAIN` since the fork, and
-  `land` takes the same `Resolutions`. An undo on `MAIN` rewinds its ref,
+  `land` takes the lead’s own `MergeResolutions` via `Some(&choices)`. An undo on `MAIN` rewinds its ref,
   so an intake forked before the undo carries the undone rows back as its
   own. Its review shows them, so read the review before approving.
 - **Replies.** A quarantined webhook reply still confirms the outbound

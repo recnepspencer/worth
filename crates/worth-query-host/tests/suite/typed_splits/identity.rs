@@ -2,7 +2,7 @@
 
 use worth_id::{Derivation, Domain};
 use worth_query_host::{
-    ConflictKind, EntityId, Error, NameSelection, RamDisk, Resolutions, ResolvedName, Side, MAIN,
+    ConflictKind, EntityId, Error, NameSelection, RamDisk, ResolvedName, Side, MAIN,
 };
 
 use super::{edit, open, ordinal, setup, split, Names, Parcel, Role, Row, HIGH};
@@ -107,9 +107,7 @@ fn resolve_divergence(side: Side) -> (Vec<u8>, Vec<u8>) {
     let accepted = split(&s, parent, a, b, false);
     assert_ne!(accepted[0], other[0]);
     let head = s.pin().unwrap().commit();
-    let refused = s
-        .branches()
-        .merge_branch(fork, &Resolutions::new(), None, None);
+    let refused = s.branches().merge_branch(fork, None, None, None);
     assert!(
         matches!(refused, Err(Error::Relational(inner)) if matches!(*inner,
         worth_relational::Error::MergeConflicts { conflicts: 1 }))
@@ -120,16 +118,16 @@ fn resolve_divergence(side: Side) -> (Vec<u8>, Vec<u8>) {
     assert!(pin.verify_name(other[0].id().to_bytes()).is_err());
 
     let branches = s.branches();
-    let preview = branches.preview_merge(fork, &Resolutions::new()).unwrap();
+    let preview = branches.preview_merge(fork, None).unwrap();
     assert_eq!(preview.conflicts().len(), 1);
     let conflict = &preview.conflicts()[0];
     assert_eq!(conflict.kind(), ConflictKind::Naming);
-    let mut plan = Resolutions::new();
-    plan.choose(conflict, side);
-    let resolved = branches.preview_merge(fork, &plan).unwrap();
+    let mut plan = preview.resolutions();
+    preview.choose_edge(&mut plan, conflict, side).unwrap();
+    let resolved = branches.preview_merge(fork, Some(&plan)).unwrap();
     assert!(resolved.conflicts().is_empty());
     branches
-        .merge_branch(fork, &plan, Some(resolved.digest()), None)
+        .merge_branch(fork, Some(&plan), Some(resolved.digest()), None)
         .unwrap();
     let pin = s.pin().unwrap();
     let symbols = [
@@ -179,9 +177,7 @@ fn one_sided_split_arrives_on_a_diverged_target() {
     let children = split(&s, parent, a, b, false);
     s.branches().switch(MAIN).unwrap();
     edit(&s, |w| w.set(root, Parcel::AREA, 21)).unwrap();
-    s.branches()
-        .merge_branch(fork, &Resolutions::new(), None, None)
-        .unwrap();
+    s.branches().merge_branch(fork, None, None, None).unwrap();
     let pin = s.pin().unwrap();
     assert_eq!(pin.row(root).unwrap().area, 21);
     assert_eq!(pin.name_of(b.id()).unwrap(), Some(children[1]));
@@ -260,12 +256,16 @@ fn choosing_a_split_preserves_shared_children_and_removes_the_losing_subtree() {
     .unwrap();
     let nested = split(&s, local[1], d, e, true);
     let branches = s.branches();
-    let preview = branches.preview_merge(fork, &Resolutions::new()).unwrap();
-    let mut plan = Resolutions::new();
+    let preview = branches.preview_merge(fork, None).unwrap();
+    let mut plan = preview.resolutions();
     for conflict in preview.conflicts() {
-        plan.choose(conflict, Side::Source);
+        preview
+            .choose_edge(&mut plan, conflict, Side::Source)
+            .unwrap();
     }
-    branches.merge_branch(fork, &plan, None, None).unwrap();
+    branches
+        .merge_branch(fork, Some(&plan), None, None)
+        .unwrap();
     let pin = s.pin().unwrap();
     assert_eq!(pin.name_of(a.id()).unwrap(), Some(other[0]));
     assert_eq!(pin.name_of(c.id()).unwrap(), Some(other[1]));
@@ -297,16 +297,16 @@ fn overlapping_splits_are_one_choice_on_the_parent_holder() {
         .unwrap();
         branches.switch(MAIN).unwrap();
         let local = split(&s, parent, a, b, false);
-        let preview = branches.preview_merge(fork, &Resolutions::new()).unwrap();
+        let preview = branches.preview_merge(fork, None).unwrap();
         assert_eq!(preview.conflicts().len(), 1);
         let conflict = &preview.conflicts()[0];
         assert_eq!(conflict.entity(), root.id());
-        let mut plan = Resolutions::new();
-        plan.choose(conflict, side);
-        let preview = branches.preview_merge(fork, &plan).unwrap();
+        let mut plan = preview.resolutions();
+        preview.choose_edge(&mut plan, conflict, side).unwrap();
+        let preview = branches.preview_merge(fork, Some(&plan)).unwrap();
         assert!(preview.landed().is_some());
         branches
-            .merge_branch(fork, &plan, Some(preview.digest()), None)
+            .merge_branch(fork, Some(&plan), Some(preview.digest()), None)
             .unwrap();
         let pin = s.pin().unwrap();
         let (names, first, unclaimed) = match side {
@@ -353,18 +353,23 @@ fn a_review_can_save_the_holder_collision_exposed_by_choosing_a_split() {
     split(&s, parent, a, b, false);
     edit(&s, |draft| draft.name_entity(w, "lot.names", b"local")).unwrap();
 
-    let mut choices = Resolutions::new();
-    let first = branches.preview_merge(source, &choices).unwrap();
+    let first = branches.preview_merge(source, None).unwrap();
+    let mut choices = first.resolutions();
     assert_eq!(first.conflicts().len(), 1);
     assert_eq!(first.conflicts()[0].entity(), root.id());
-    choices.choose(&first.conflicts()[0], Side::Source);
-    let second = branches.preview_merge(source, &choices).unwrap();
+    first
+        .choose_edge(&mut choices, &first.conflicts()[0], Side::Source)
+        .unwrap();
+    let second = branches.preview_merge(source, Some(&choices)).unwrap();
     assert_eq!(second.conflicts().len(), 1);
     let collision = &second.conflicts()[0];
     assert_eq!(collision.kind(), ConflictKind::HolderCollision);
     assert_eq!(collision.entity(), w.id());
-    choices.choose(collision, Side::Source);
-    let complete = branches.preview_merge(source, &choices).unwrap();
+    let mut choices = second.resolutions();
+    second
+        .choose_edge(&mut choices, collision, Side::Source)
+        .unwrap();
+    let complete = branches.preview_merge(source, Some(&choices)).unwrap();
     assert!(complete.conflicts().is_empty());
     let digest = complete.digest();
     branches
@@ -376,9 +381,16 @@ fn a_review_can_save_the_holder_collision_exposed_by_choosing_a_split() {
     let s = home.session(who).unwrap();
     let branches = s.branches();
     let (saved, expected) = branches.resume_merge_review(source).unwrap().unwrap();
-    assert_eq!((&saved, expected), (&choices, digest));
+    assert_eq!(expected, digest);
+    assert_eq!(
+        branches
+            .preview_merge(source, Some(&saved))
+            .unwrap()
+            .digest(),
+        digest
+    );
     branches
-        .merge_branch(source, &saved, Some(expected), None)
+        .merge_branch(source, Some(&saved), Some(expected), None)
         .unwrap();
     assert_eq!(s.pin().unwrap().name_of(w.id()).unwrap(), Some(incoming[0]));
 }

@@ -14,7 +14,7 @@ use worth_query_decl::{
 use worth_query_decl::{Action, Declares};
 use worth_query_host::{
     Ability, Acted, BranchId, Draft, EntityId, Error, GrantTarget, Home, HomeConfig, MergeReview,
-    RamDisk, RamMedia, Resolutions, Run, ScopeKey, Session, MAIN,
+    RamDisk, RamMedia, Run, ScopeKey, Session, MAIN,
 };
 
 use super::super::fixture::{clock, grant, text, HOME};
@@ -372,19 +372,23 @@ pub fn diverge(
     teller: &Session<Bank>,
     theirs: impl FnMut(&mut Draft<'_, Bank, Teller>) -> Result<(), Error>,
     ours: impl FnMut(&mut Draft<'_, Bank, Teller>) -> Result<(), Error>,
-) -> (BranchId, MergeReview) {
+) -> (BranchId, MergeReview<Bank>) {
     let fork = teller.branches().create("fork").unwrap();
     teller.branches().switch(fork).unwrap();
     act::<Teller, _>(teller, theirs).unwrap();
     teller.branches().switch(MAIN).unwrap();
     act::<Teller, _>(teller, ours).unwrap();
-    let review = teller.branches().preview_merge(fork, &Resolutions::new());
+    let review = teller.branches().preview_merge(fork, None);
     (fork, review.unwrap())
 }
 
 /// Merges `fork` into the session's branch under `resolutions`, sealed by
 /// the plan it previews now.
-pub fn merge(teller: &Session<Bank>, fork: BranchId, resolutions: &Resolutions) {
+pub fn merge(
+    teller: &Session<Bank>,
+    fork: BranchId,
+    resolutions: Option<&worth_query_host::MergeResolutions<Bank>>,
+) {
     let branches = teller.branches();
     let digest = branches.preview_merge(fork, resolutions).unwrap().digest();
     (branches.merge_branch(fork, resolutions, Some(digest), None)).unwrap();

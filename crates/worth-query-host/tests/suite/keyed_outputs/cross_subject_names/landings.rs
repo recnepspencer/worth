@@ -2,7 +2,6 @@
 //! the lineage the draft gave it, whatever else leaves under the same key.
 use super::*;
 use std::collections::BTreeMap;
-use worth_query_host::Resolutions;
 
 mod returning;
 
@@ -83,14 +82,13 @@ pub(super) fn beside(
         w.plan(plans).unwrap();
     }
     let before = w.s.pin().unwrap().commit();
-    let choices = Resolutions::new();
-    let landed = match w.s.branches().preview_merge(draft, &choices) {
+    let landed = match w.s.branches().preview_merge(draft, None) {
         Ok(_) => {
             w.land(draft);
             Ok(())
         }
         previewed => {
-            let merged = w.s.branches().merge_branch(draft, &choices, None, None);
+            let merged = w.s.branches().merge_branch(draft, None, None, None);
             let previewed = refusal(previewed.map(drop));
             assert_eq!(previewed, refusal(merged));
             assert_eq!(w.s.pin().unwrap().commit(), before);

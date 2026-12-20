@@ -2,7 +2,7 @@
 use super::*;
 use crate::suite::fixture::{grant, OWNER};
 use std::sync::atomic::AtomicBool;
-use worth_query_host::{Ability, GrantTarget, Resolutions};
+use worth_query_host::{Ability, GrantTarget};
 
 #[derive(Clone, Copy, PartialEq)]
 enum Case {
@@ -97,15 +97,14 @@ fn disclosed(case: Case) -> String {
     // Inject a broken projection only after the source has been sealed.
     invalid.store(case == Case::Inverted, SeqCst);
     projections.store(0, SeqCst);
-    let choices = Resolutions::new();
     let hidden = home
         .session(reviewer)
         .unwrap()
         .branches()
-        .preview_merge(source, &choices)
+        .preview_merge(source, None)
         .unwrap();
     assert_eq!(projections.load(SeqCst), 0);
-    let shown = branches.preview_merge(source, &choices);
+    let shown = branches.preview_merge(source, None);
     assert!(projections.load(SeqCst) > 0);
     match case {
         Case::Ordinary => assert!(shown.unwrap().conflicts().is_empty()),

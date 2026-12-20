@@ -1,0 +1,19 @@
+{
+  "imports": [
+    "MergeCandidate"
+  ],
+  "theorems": [
+    {
+      "name": "MergeCandidate.conditionalEquivalence",
+      "type": "∀ (p : MergeCandidate.Path) (fs : List MergeCandidate.Field) (out : List Nat), MergeCandidate.readRows (MergeCandidate.landing p) fs = some out → MergeCandidate.readRows (MergeCandidate.preview p) fs = some out"
+    },
+    {
+      "name": "MergeCandidate.disclosedNoninterference",
+      "type": "∀ (p : MergeCandidate.Path) (a b : List MergeCandidate.Field), a.filter MergeCandidate.Field.visible = b.filter MergeCandidate.Field.visible → MergeCandidate.readRows (MergeCandidate.preview p) a = MergeCandidate.readRows (MergeCandidate.preview p) b"
+    },
+    {
+      "name": "MergeCandidate.hiddenKeepsTarget",
+      "type": "∀ (x y : Nat), MergeCandidate.preview MergeCandidate.Path.divergent (MergeCandidate.Field.mk x y none false) = some x"
+    }
+  ]
+}

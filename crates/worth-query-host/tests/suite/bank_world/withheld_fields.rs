@@ -11,8 +11,7 @@ use std::sync::Arc;
 
 use worth_query_decl::EntityRef;
 use worth_query_host::{
-    Ability, ChangeKind, Changes, Draft, Error, Frame, KmsScope, LocalKmsProvider, Resolutions,
-    Stamp, MAIN,
+    Ability, ChangeKind, Changes, Draft, Error, Frame, KmsScope, LocalKmsProvider, Stamp, MAIN,
 };
 
 use super::super::fixture::text;
@@ -91,15 +90,12 @@ fn observed(hidden: Hidden) -> Observed {
     })
     .unwrap();
     teller.branches().switch(MAIN).unwrap();
-    let review = clerk.branches().preview_merge(fork, &Resolutions::new());
+    let review = clerk.branches().preview_merge(fork, None);
     let landed = format!("{:?}", review.unwrap().landed_values());
     let branches = teller.branches();
-    let digest = branches
-        .preview_merge(fork, &Resolutions::new())
-        .unwrap()
-        .digest();
+    let digest = branches.preview_merge(fork, None).unwrap().digest();
     branches
-        .merge_branch(fork, &Resolutions::new(), Some(digest), None)
+        .merge_branch(fork, None, Some(digest), None)
         .unwrap();
     let rows = |changes: &[worth_query_host::RowChange]| {
         (changes.iter())

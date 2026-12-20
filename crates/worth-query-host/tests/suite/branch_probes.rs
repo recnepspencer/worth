@@ -8,7 +8,7 @@
 
 use worth_query_host::{
     Ability, Acted, BranchId, BranchProtection, DurabilityPolicy, ForkGrantCeiling, Grant,
-    GrantTarget, Home, PurposeId, Resolutions, Rights, Run, Session, MAIN,
+    GrantTarget, Home, PurposeId, Rights, Run, Session, MAIN,
 };
 
 use super::fixture::{entrant, part, principal, ram_home, Cad, Edit, OWNER};
@@ -51,9 +51,8 @@ fn feature(session: &Session<Cad>, name: &str) -> BranchId {
 
 /// Whether `session` merges `source` into its branch, by trying.
 fn merges(session: &Session<Cad>, source: BranchId) -> bool {
-    let resolutions = Resolutions::default();
     (session.branches())
-        .merge_branch(source, &resolutions, None, None)
+        .merge_branch(source, None, None, None)
         .is_ok()
 }
 

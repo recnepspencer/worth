@@ -3,7 +3,7 @@
 //! is settled with every other key the merge moves, so a key another row
 //! gives up in the same merge never collides with it.
 
-use worth_query_host::{ConflictKind, Resolutions, Side};
+use worth_query_host::{ConflictKind, Side};
 
 use super::{edit, fork, insert, is_unique_refusal, keyed, on, slate, Slot};
 
@@ -26,19 +26,24 @@ fn a_restored_row_reclaims_a_key_another_row_gives_up_in_the_same_merge() {
         w.set(second, Slot::B, Some(1))
     })
     .unwrap();
-    let review = (session.branches())
-        .preview_merge(feature, &Resolutions::new())
-        .unwrap();
-    let mut keep = Resolutions::new();
+    let review = (session.branches()).preview_merge(feature, None).unwrap();
+    let mut keep = review.resolutions();
     for conflict in review.conflicts() {
         assert_eq!(conflict.kind(), ConflictKind::ModifyDelete);
-        keep.choose(conflict, Side::Source);
+    }
+    for conflict in review.lifecycle_conflicts() {
+        review
+            .choose_lifecycle(&mut keep, conflict, Side::Source)
+            .unwrap();
     }
     assert!(!review.conflicts().is_empty());
-    let review = session.branches().preview_merge(feature, &keep).unwrap();
+    let review = session
+        .branches()
+        .preview_merge(feature, Some(&keep))
+        .unwrap();
     assert_eq!(review.conflicts(), []);
     (session.branches())
-        .merge_branch(feature, &keep, Some(review.digest()), None)
+        .merge_branch(feature, Some(&keep), Some(review.digest()), None)
         .unwrap();
     let pinned = session.pin().unwrap();
     let key = |row: worth_query_decl::EntityRef<Slot>| {
@@ -57,7 +62,7 @@ fn a_restored_row_reclaims_a_key_another_row_gives_up_in_the_same_merge() {
 
 #[test]
 fn restored_claims_survive_review_reopen_and_refuse_a_reused_key() {
-    use worth_query_host::{LifecycleChoice, RamDisk};
+    use worth_query_host::RamDisk;
     for reuse in [false, true] {
         let disk = RamDisk::new();
         let (home, session) = super::slate_on(&disk, "merger");
@@ -70,26 +75,29 @@ fn restored_claims_survive_review_reopen_and_refuse_a_reused_key() {
         if reuse {
             insert(&session, keyed(1, 2, "replacement"));
         }
-        let mut choices = Resolutions::new();
-        let review = session.branches().preview_merge(feature, &choices).unwrap();
+        let review = session.branches().preview_merge(feature, None).unwrap();
+        let mut choices = review.resolutions();
         review
             .choose_lifecycle(
                 &mut choices,
                 &review.lifecycle_conflicts()[0],
-                LifecycleChoice::RestoreEdited,
+                worth_query_host::Side::Source,
             )
             .unwrap();
         let branches = session.branches();
         if reuse {
             let before = session.pin().unwrap().commit();
             let err = branches
-                .merge_branch(feature, &choices, None, None)
+                .merge_branch(feature, Some(&choices), None, None)
                 .unwrap_err();
             assert!(is_unique_refusal(&err), "{err:?}");
             assert_eq!(session.pin().unwrap().commit(), before);
             continue;
         }
-        let digest = branches.preview_merge(feature, &choices).unwrap().digest();
+        let digest = branches
+            .preview_merge(feature, Some(&choices))
+            .unwrap()
+            .digest();
         branches
             .save_merge_review_choices(feature, &choices, digest)
             .unwrap();
@@ -109,9 +117,16 @@ fn restored_claims_survive_review_reopen_and_refuse_a_reused_key() {
         let session = home.session(who).unwrap();
         let branches = session.branches();
         let (saved, seal) = branches.resume_merge_review(feature).unwrap().unwrap();
-        assert_eq!((&saved, seal), (&choices, digest));
+        assert_eq!(seal, digest);
+        assert_eq!(
+            branches
+                .preview_merge(feature, Some(&saved))
+                .unwrap()
+                .digest(),
+            digest
+        );
         branches
-            .merge_branch(feature, &saved, Some(seal), None)
+            .merge_branch(feature, Some(&saved), Some(seal), None)
             .unwrap();
         let restored = session.pin().unwrap().view(row).unwrap();
         assert_eq!(

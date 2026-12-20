@@ -6,7 +6,7 @@ use worth_query_decl::{
 };
 use worth_query_host::{
     Acted, Draft, EntityName, Error, GrantTarget, Home, NameInput, NameSelection, NamingBatch,
-    RamDisk, RamMedia, Resolutions, ResolvedName, Run, ScopeKey, Session, SplitPosture, MAIN,
+    RamDisk, RamMedia, ResolvedName, Run, ScopeKey, Session, SplitPosture, MAIN,
 };
 
 mod identity;
@@ -124,11 +124,9 @@ fn canonical_sides_survive_a_divergent_merge_checkpoint_and_reopen() {
         assert_eq!(children, [reversed[1], reversed[0]]);
         assert_ne!(children[0], children[1]);
         let branches = s.branches();
-        let review = branches.preview_merge(fork, &Resolutions::new()).unwrap();
+        let review = branches.preview_merge(fork, None).unwrap();
         assert!(!review.fast_forward());
-        branches
-            .merge_branch(fork, &Resolutions::new(), None, None)
-            .unwrap();
+        branches.merge_branch(fork, None, None, None).unwrap();
         assert_eq!(s.pin().unwrap().name_of(root.id()).unwrap(), None);
         home.checkpoint().unwrap();
         (s.principal(), parent, a, b, children)

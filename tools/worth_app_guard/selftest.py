@@ -34,7 +34,7 @@ def run_case(rule: str, module, case: Case) -> str | None:
         root = pathlib.Path(tmp)
         write(root, case.tree())
         app = scan.load_app(root, policy.parse(case.manifest, {rule}, root))
-        found = list(module.check(app))
+        found = list(module(app))
     errors = [f for f in found if f.severity == "error"]
     advisories = [f for f in found if f.severity == "advisory"]
     if (len(errors), len(advisories)) == (case.errors, case.advisories):
@@ -104,7 +104,12 @@ def check_cli(tmp: pathlib.Path) -> list[str]:
            UNCLASSED, manifest=ratchet(1, "unclassed-ref", "src/lib.rs"))
     expect("unknown ratchet rule refuses", 2, "unknown rule", SCOPED, manifest=ratchet(2, "raw-scopes"))
     expect("unknown manifest key refuses", 2, "unknown manifest keys", SCOPED, manifest={"scope_module": "x"})
-    malformed = [("null ratchets", {"ratchets": None}, "`ratchets` must be a list"),
+    malformed = [("doors object", {"landing_doors": {}}, "must be a list of Rust files"),
+                 ("non path", {"landing_doors": [42]}, "must name Rust files"),
+                 ("missing door", {"landing_doors": ["src/gone.rs"]}, "invalid landing door"),
+                 ("parent", {"landing_doors": ["src/../src/lib.rs"]}, "invalid landing door"),
+                 ("door directory", {"landing_doors": ["src"]}, "invalid landing door"),
+                 ("null ratchets", {"ratchets": None}, "`ratchets` must be a list"),
                  ("object ratchets", {"ratchets": {}}, "`ratchets` must be a list"),
                  ("string count", ratchet("2"), "positive integer count"),
                  ("list rule", ratchet(2, ["raw-scope"]), "unknown rule"),
