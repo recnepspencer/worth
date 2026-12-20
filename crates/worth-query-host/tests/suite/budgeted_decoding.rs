@@ -25,7 +25,7 @@ use super::fixture::{config, grant, EDITOR, SCOPE};
 pub struct Outline(u32);
 
 impl WorthBinaryValue for Outline {
-    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("sketch.outline", 1);
+    const FINGERPRINT: TypeFingerprint = TypeFingerprint::__derived_new("sketch.outline", 1);
     const MIN_WIRE_BYTES: usize = 1;
 
     fn encode(&self, out: &mut ColumnWriter) -> Result<(), ValueError> {
@@ -52,7 +52,7 @@ impl WorthBinaryValue for Outline {
 pub struct Scrawl(u32);
 
 impl WorthBinaryValue for Scrawl {
-    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("sketch.scrawl", 1);
+    const FINGERPRINT: TypeFingerprint = TypeFingerprint::__derived_new("sketch.scrawl", 1);
     const MIN_WIRE_BYTES: usize = 1;
 
     fn encode(&self, out: &mut ColumnWriter) -> Result<(), ValueError> {
@@ -75,7 +75,7 @@ impl WorthBinaryValue for Scrawl {
 pub struct Digests(Vec<[u8; 32]>);
 
 impl WorthBinaryValue for Digests {
-    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("sketch.digests", 1);
+    const FINGERPRINT: TypeFingerprint = TypeFingerprint::__derived_new("sketch.digests", 1);
     const MIN_WIRE_BYTES: usize = 4;
 
     fn encode(&self, out: &mut ColumnWriter) -> Result<(), ValueError> {
@@ -90,6 +90,7 @@ impl WorthBinaryValue for Digests {
 /// Stores each atomic payload as its column bytes.
 macro_rules! atomic_field {
     ($($payload:ty),*) => {$(
+        impl worth_query_decl::__DerivedFieldMarker for $payload {}
         impl FieldType for $payload {
             const SHAPE: FieldShape = FieldShape::atomic();
             const IDENTITY: TypeFingerprint = <Self as WorthBinaryValue>::FINGERPRINT;

@@ -13,7 +13,7 @@ use crate::{
 macro_rules! fixed_int {
     ($($ty:ty => $name:literal),* $(,)?) => {$(
         impl WorthBinaryValue for $ty {
-            const FINGERPRINT: TypeFingerprint = TypeFingerprint::new($name, 1);
+            const FINGERPRINT: TypeFingerprint = TypeFingerprint::__derived_new($name, 1);
             const MIN_WIRE_BYTES: usize = size_of::<$ty>();
 
             fn encode(&self, out: &mut ColumnWriter) -> Result<(), Error> {
@@ -34,7 +34,7 @@ fixed_int!(
 );
 
 impl WorthBinaryValue for u32 {
-    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.u32", 1);
+    const FINGERPRINT: TypeFingerprint = TypeFingerprint::__derived_new("worth.u32", 1);
     const MIN_WIRE_BYTES: usize = 4;
 
     fn encode(&self, out: &mut ColumnWriter) -> Result<(), Error> {
@@ -48,7 +48,7 @@ impl WorthBinaryValue for u32 {
 }
 
 impl WorthBinaryValue for bool {
-    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.bool", 1);
+    const FINGERPRINT: TypeFingerprint = TypeFingerprint::__derived_new("worth.bool", 1);
     const MIN_WIRE_BYTES: usize = 1;
 
     fn encode(&self, out: &mut ColumnWriter) -> Result<(), Error> {
@@ -62,7 +62,7 @@ impl WorthBinaryValue for bool {
 }
 
 impl WorthBinaryValue for CanonicalF32 {
-    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.f32", 1);
+    const FINGERPRINT: TypeFingerprint = TypeFingerprint::__derived_new("worth.f32", 1);
     const MIN_WIRE_BYTES: usize = 4;
 
     fn encode(&self, out: &mut ColumnWriter) -> Result<(), Error> {
@@ -82,7 +82,7 @@ impl WorthBinaryValue for CanonicalF32 {
 }
 
 impl WorthBinaryValue for CanonicalF64 {
-    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.f64", 1);
+    const FINGERPRINT: TypeFingerprint = TypeFingerprint::__derived_new("worth.f64", 1);
     const MIN_WIRE_BYTES: usize = 8;
 
     fn encode(&self, out: &mut ColumnWriter) -> Result<(), Error> {
@@ -102,7 +102,7 @@ impl WorthBinaryValue for CanonicalF64 {
 }
 
 impl WorthBinaryValue for Decimal {
-    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.decimal", 1);
+    const FINGERPRINT: TypeFingerprint = TypeFingerprint::__derived_new("worth.decimal", 1);
     const MIN_WIRE_BYTES: usize = 17;
 
     fn encode(&self, out: &mut ColumnWriter) -> Result<(), Error> {
@@ -119,7 +119,7 @@ impl WorthBinaryValue for Decimal {
 }
 
 impl WorthBinaryValue for BigInt {
-    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.bigint", 1);
+    const FINGERPRINT: TypeFingerprint = TypeFingerprint::__derived_new("worth.bigint", 1);
     const MIN_WIRE_BYTES: usize = 5;
 
     fn encode(&self, out: &mut ColumnWriter) -> Result<(), Error> {
@@ -141,7 +141,7 @@ impl WorthBinaryValue for BigInt {
 }
 
 impl WorthBinaryValue for CivilDate {
-    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.date", 1);
+    const FINGERPRINT: TypeFingerprint = TypeFingerprint::__derived_new("worth.date", 1);
     const MIN_WIRE_BYTES: usize = 4;
 
     fn encode(&self, out: &mut ColumnWriter) -> Result<(), Error> {
@@ -157,7 +157,7 @@ impl WorthBinaryValue for CivilDate {
 }
 
 impl WorthBinaryValue for Timestamp {
-    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.timestamp", 1);
+    const FINGERPRINT: TypeFingerprint = TypeFingerprint::__derived_new("worth.timestamp", 1);
     const MIN_WIRE_BYTES: usize = 8;
 
     fn encode(&self, out: &mut ColumnWriter) -> Result<(), Error> {
@@ -173,7 +173,7 @@ impl WorthBinaryValue for Timestamp {
 }
 
 impl WorthBinaryValue for EntityId {
-    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.entity", 1);
+    const FINGERPRINT: TypeFingerprint = TypeFingerprint::__derived_new("worth.entity", 1);
     const MIN_WIRE_BYTES: usize = EntityId::WIRE_BYTES;
 
     fn encode(&self, out: &mut ColumnWriter) -> Result<(), Error> {
@@ -187,7 +187,7 @@ impl WorthBinaryValue for EntityId {
 }
 
 impl WorthBinaryValue for Stamp {
-    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.stamp", 1);
+    const FINGERPRINT: TypeFingerprint = TypeFingerprint::__derived_new("worth.stamp", 1);
     const MIN_WIRE_BYTES: usize = 12;
 
     fn encode(&self, out: &mut ColumnWriter) -> Result<(), Error> {
@@ -204,7 +204,7 @@ impl WorthBinaryValue for Stamp {
 }
 
 impl WorthBinaryValue for PersistentNameId {
-    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.persistent_name", 1);
+    const FINGERPRINT: TypeFingerprint = TypeFingerprint::__derived_new("worth.persistent_name", 1);
     const MIN_WIRE_BYTES: usize = PersistentNameId::WIRE_BYTES;
 
     fn encode(&self, out: &mut ColumnWriter) -> Result<(), Error> {
@@ -218,7 +218,7 @@ impl WorthBinaryValue for PersistentNameId {
 }
 
 impl WorthBinaryValue for BlobRef {
-    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.blob_ref", 1);
+    const FINGERPRINT: TypeFingerprint = TypeFingerprint::__derived_new("worth.blob_ref", 1);
     const MIN_WIRE_BYTES: usize = BlobRef::WIRE_BYTES;
 
     fn encode(&self, out: &mut ColumnWriter) -> Result<(), Error> {
@@ -232,7 +232,7 @@ impl WorthBinaryValue for BlobRef {
 }
 
 impl WorthBinaryValue for String {
-    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.text", 1);
+    const FINGERPRINT: TypeFingerprint = TypeFingerprint::__derived_new("worth.text", 1);
     const MIN_WIRE_BYTES: usize = 4;
 
     fn encode(&self, out: &mut ColumnWriter) -> Result<(), Error> {
@@ -270,7 +270,7 @@ fn take_text<'a>(input: &mut ColumnReader<'a>) -> Result<&'a str, Error> {
 }
 
 impl WorthBinaryValue for InlineBytes {
-    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.bytes", 1);
+    const FINGERPRINT: TypeFingerprint = TypeFingerprint::__derived_new("worth.bytes", 1);
     const MIN_WIRE_BYTES: usize = 4;
 
     fn encode(&self, out: &mut ColumnWriter) -> Result<(), Error> {

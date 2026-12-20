@@ -150,10 +150,10 @@ impl ColdParts {
 
 impl WorthBinaryValue for Settled {
     const FINGERPRINT: TypeFingerprint =
-        TypeFingerprint::new("worth.relational.derived_settled", 3)
-            .field("changed", Stamp::FINGERPRINT)
-            .field("key", RowKey::FINGERPRINT)
-            .field("value", StoredCell::FINGERPRINT);
+        TypeFingerprint::__derived_new("worth.relational.derived_settled", 3)
+            .__derived_field("changed", Stamp::FINGERPRINT)
+            .__derived_field("key", RowKey::FINGERPRINT)
+            .__derived_field("value", StoredCell::FINGERPRINT);
     const MIN_WIRE_BYTES: usize = 4;
 
     fn encode(&self, out: &mut ColumnWriter) -> Result<(), ValueError> {

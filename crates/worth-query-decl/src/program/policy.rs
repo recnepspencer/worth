@@ -195,6 +195,9 @@ fn check_manual(field: &FieldDecl, declared: Rights) -> Result<(), Error> {
         ));
     }
     if let Some(condition) = shape.manual_condition() {
+        if field.identity().evolves() {
+            return Err(Error::invalid(field.name(), "a manual condition reads stored bytes, which a field holding an evolving type does not keep in one layout"));
+        }
         ManualCondition::admit(field.name(), shape.kind(), condition)?;
     }
     let resolver = shape.resolution_ability().map(Ability::Custom);

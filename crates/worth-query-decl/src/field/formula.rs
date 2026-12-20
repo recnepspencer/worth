@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 use worth_value::{TypeFingerprint, Value, ValueKind};
 
-use super::{kind_mismatch, FieldShape, FieldType};
+use super::{__DerivedFieldMarker, kind_mismatch, FieldShape, FieldType};
 use crate::Error;
 
 /// A formula evaluating to a `T`: its source text, which may start with
@@ -56,10 +56,11 @@ impl<T> fmt::Debug for FormulaField<T> {
     }
 }
 
+impl<T> __DerivedFieldMarker for FormulaField<T> {}
 impl<T: FieldType> FieldType for FormulaField<T> {
     const SHAPE: FieldShape = FieldShape::stored(ValueKind::Text);
-    const IDENTITY: TypeFingerprint =
-        TypeFingerprint::new("worth.formula", 1).field("evaluates", T::IDENTITY);
+    const IDENTITY: TypeFingerprint = TypeFingerprint::__derived_new("worth.formula", 1)
+        .__derived_field("evaluates", T::IDENTITY);
     const FORMULA: Option<ValueKind> = Some(T::SHAPE.kind());
 
     fn to_value(self) -> Result<Value, Error> {

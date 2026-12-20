@@ -1,0 +1,23 @@
+error: `opaque` declares a newtype over raw bytes: write `pub struct Payload(pub Vec<u8>);`
+ --> tests/suite/ui/opaque_on_a_non_byte_newtype.rs:3:12
+  |
+3 | pub struct Words(pub Vec<u16>);
+  |            ^^^^^
+
+error: `opaque` declares a newtype over raw bytes: write `pub struct Payload(pub Vec<u8>);`
+ --> tests/suite/ui/opaque_on_a_non_byte_newtype.rs:7:12
+  |
+7 | pub struct Named {
+  |            ^^^^^
+
+error: `opaque` declares a newtype over raw bytes: write `pub struct Payload(pub Vec<u8>);`
+  --> tests/suite/ui/opaque_on_a_non_byte_newtype.rs:13:12
+   |
+13 | pub struct Tagged(pub Vec<u8>, pub u8);
+   |            ^^^^^^
+
+error: write `opaque(namespace = "acme.payload", layout = <version>, max_bytes = <bytes>)`
+  --> tests/suite/ui/opaque_on_a_non_byte_newtype.rs:17:12
+   |
+17 | pub struct Unbounded(pub Vec<u8>);
+   |            ^^^^^^^^^

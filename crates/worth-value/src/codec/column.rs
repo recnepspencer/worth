@@ -1,10 +1,14 @@
 //! Little-endian column encoding: the canonical bytes of stored values.
 
-use std::marker::PhantomData;
-
 use super::kernel;
 use super::{DecodeBudget, TypeFingerprint};
-use crate::{Error, InlineBytes};
+use crate::Error;
+
+mod admission;
+mod frame;
+mod opaque;
+
+pub use admission::{decode_admitted, decode_evolved, encode_column, ColumnBytes};
 
 /// A value with exactly one canonical little-endian column encoding.
 ///
@@ -15,6 +19,11 @@ use crate::{Error, InlineBytes};
 /// [`ColumnWriter::write_tag_u16`], and refuse anything else on decode;
 /// they read nested values through [`ColumnReader::read`], which spends the
 /// budget's depth.
+///
+/// An evolving type (one whose [`TypeFingerprint`] is framed) also names
+/// its earlier layouts in [`Self::ADMITTED_HISTORICAL`] and decodes each in
+/// [`Self::decode_layout`]. Only [`decode_evolved`] admits them; the
+/// canonical [`decode_admitted`] accepts the current layout alone.
 // v2-guard: law-trait
 pub trait WorthBinaryValue: Sized {
     /// Identity of the type's byte layout; see [`TypeFingerprint`].
@@ -22,10 +31,21 @@ pub trait WorthBinaryValue: Sized {
     /// The fewest bytes any value encodes to. Must be at least 1: a
     /// zero-width element would let a length prefix claim unbounded work.
     const MIN_WIRE_BYTES: usize;
+    /// Each earlier layout `(version, fingerprint)` an evolved decode
+    /// admits; empty for a type that never evolved.
+    const ADMITTED_HISTORICAL: &'static [(u16, TypeFingerprint)] = &[];
 
     fn encode(&self, out: &mut ColumnWriter) -> Result<(), Error>;
 
     fn decode(input: &mut ColumnReader<'_>) -> Result<Self, Error>;
+
+    /// Decodes the fields of the earlier layout `version`, one that
+    /// [`Self::ADMITTED_HISTORICAL`] names, filling every later field
+    /// with its declared default.
+    fn decode_layout(input: &mut ColumnReader<'_>, version: u16) -> Result<Self, Error> {
+        let _ = input;
+        Err(Error::UnsupportedVersion { version })
+    }
 }
 
 /// Accumulates one value's column bytes, within the depth and collection
@@ -40,7 +60,7 @@ pub trait WorthBinaryValue: Sized {
 /// use worth_value::{ColumnReader, ColumnWriter, Error, TypeFingerprint, WorthBinaryValue};
 /// struct Nothing;
 /// impl WorthBinaryValue for Nothing {
-///     const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("acme.nothing", 1);
+///     const FINGERPRINT: TypeFingerprint = TypeFingerprint::__derived_new("acme.nothing", 1);
 ///     const MIN_WIRE_BYTES: usize = 0;
 ///     fn encode(&self, _: &mut ColumnWriter) -> Result<(), Error> { Ok(()) }
 ///     fn decode(_: &mut ColumnReader<'_>) -> Result<Self, Error> { Ok(Nothing) }
@@ -55,7 +75,17 @@ pub struct ColumnWriter {
 }
 
 impl ColumnWriter {
+    /// The bytes a framed value's frame adds: a `u32` length and the
+    /// layout's `u64` wire tag.
+    pub const FRAME_BYTES: usize = 12;
+
     pub fn write<T: WorthBinaryValue>(&mut self, value: &T) -> Result<(), Error> {
+        self.nested(value, T::FINGERPRINT.is_framed())
+    }
+
+    /// Writes `value` one nesting level deeper, within the stored depth,
+    /// in a frame when `framed`.
+    fn nested<T: WorthBinaryValue>(&mut self, value: &T, framed: bool) -> Result<(), Error> {
         const {
             assert!(
                 T::MIN_WIRE_BYTES >= 1,
@@ -71,7 +101,11 @@ impl ColumnWriter {
             });
         }
         self.depth += 1;
-        let written = value.encode(self);
+        let written = if framed {
+            self.frame(value)
+        } else {
+            value.encode(self)
+        };
         self.depth -= 1;
         written
     }
@@ -128,6 +162,11 @@ impl ColumnWriter {
 /// later read answers it again, so a decoder that recovers from a refusal
 /// cannot read on, and the decode reports the first refusal whatever the
 /// decoder returned.
+///
+/// A framed value is read inside its frame: reads past the frame's end are
+/// refused as truncated, and the frame's layout must consume it exactly.
+/// The frame's wire tag selects the layout: the current one, or under
+/// [`decode_evolved`] one its type admits as historical.
 #[derive(Debug)]
 pub struct ColumnReader<'a> {
     bytes: &'a [u8],
@@ -136,6 +175,7 @@ pub struct ColumnReader<'a> {
     items: u64,
     budget: DecodeBudget,
     failure: Option<Error>,
+    evolved: bool,
 }
 
 impl<'a> ColumnReader<'a> {
@@ -146,7 +186,11 @@ impl<'a> ColumnReader<'a> {
                 "WorthBinaryValue types must encode to at least one byte"
             )
         };
-        self.nested(T::decode)
+        if T::FINGERPRINT.is_framed() {
+            self.nested(Self::frame::<T>)
+        } else {
+            self.nested(T::decode)
+        }
     }
 
     /// Runs `decode` one nesting level deeper, within the depth budget,
@@ -306,74 +350,5 @@ impl<'a> ColumnReader<'a> {
             .try_reserve_exact(kernel::prealloc_capacity(count))
             .map_err(|_| Error::AllocationFailed)?;
         Ok(items)
-    }
-}
-
-/// Column bytes known to hold a `T`. There is no conversion to or from
-/// [`super::KeyBytes`]: column and ordered-key encodings never mix.
-#[derive(Clone, Debug, Eq, Hash, PartialEq)]
-pub struct ColumnBytes<T> {
-    bytes: Vec<u8>,
-    ty: PhantomData<fn() -> T>,
-}
-
-impl<T: WorthBinaryValue> ColumnBytes<T> {
-    pub fn as_bytes(&self) -> &[u8] {
-        &self.bytes
-    }
-
-    pub fn into_vec(self) -> Vec<u8> {
-        self.bytes
-    }
-
-    /// The value, decoded within [`DecodeBudget::STORED`].
-    pub fn decode(&self) -> Result<T, Error> {
-        decode_admitted(&self.bytes, DecodeBudget::STORED)
-    }
-}
-
-/// The canonical column bytes of `value`: its type's wire tag, then its fields.
-pub fn encode_column<T: WorthBinaryValue>(value: &T) -> Result<ColumnBytes<T>, Error> {
-    let mut out = ColumnWriter::default();
-    out.put(&T::FINGERPRINT.wire_tag().to_le_bytes());
-    out.write(value)?;
-    InlineBytes::admit_length(out.bytes.len())?;
-    Ok(ColumnBytes {
-        bytes: out.bytes,
-        ty: PhantomData,
-    })
-}
-
-/// Decodes exactly one `T` within `budget`, refusing input longer than the
-/// budget's bytes unread, a foreign fingerprint, trailing bytes, and the
-/// first refusal any read latched, whatever `T`'s decoder made of it.
-pub fn decode_admitted<T: WorthBinaryValue>(
-    bytes: &[u8],
-    budget: DecodeBudget,
-) -> Result<T, Error> {
-    if bytes.len() > budget.bytes() {
-        let maximum = worth_id::usize_to_u64(budget.bytes());
-        return Err(Error::OverBudget {
-            what: "bytes",
-            maximum,
-        });
-    }
-    let mut input = ColumnReader {
-        bytes,
-        at: 0,
-        depth: 0,
-        items: 0,
-        budget,
-        failure: None,
-    };
-    let found = u64::from_le_bytes(input.take_array()?);
-    let expected = T::FINGERPRINT.wire_tag();
-    if found != expected {
-        return Err(Error::FingerprintMismatch { expected, found });
-    }
-    let value = input.read::<T>()?;
-    match input.remaining() {
-        0 => Ok(value),
-        extra => Err(Error::TrailingBytes { extra }),
     }
 }

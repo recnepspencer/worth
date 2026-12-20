@@ -1,0 +1,5 @@
+error: a field without `since` follows an evolved field: evolution appends fields, so every version-1 field comes first
+ --> tests/suite/ui/evolved_field_before_version_one_field.rs:6:5
+  |
+6 |     pub celsius: i32,
+  |     ^^^

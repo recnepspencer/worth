@@ -7,7 +7,7 @@ use worth_value::{
     BlobRef, ColumnReader, ColumnWriter, TypeFingerprint, Value, ValueKind, WorthBinaryValue,
 };
 
-use super::{kind_mismatch, FieldShape, FieldType};
+use super::{__DerivedFieldMarker, kind_mismatch, FieldShape, FieldType};
 use crate::Error;
 
 /// A blob-backed field whose content decodes as `T`: large or derived
@@ -54,9 +54,9 @@ impl<T> fmt::Debug for BlobField<T> {
 }
 
 impl<T: WorthBinaryValue> WorthBinaryValue for BlobField<T> {
-    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.blob_field", 1)
-        .field("blob", BlobRef::FINGERPRINT)
-        .field("content", T::FINGERPRINT);
+    const FINGERPRINT: TypeFingerprint = TypeFingerprint::__derived_new("worth.blob_field", 1)
+        .__derived_field("blob", BlobRef::FINGERPRINT)
+        .__derived_field("content", T::FINGERPRINT);
     const MIN_WIRE_BYTES: usize = BlobRef::MIN_WIRE_BYTES;
 
     fn encode(&self, out: &mut ColumnWriter) -> Result<(), worth_value::Error> {
@@ -68,6 +68,7 @@ impl<T: WorthBinaryValue> WorthBinaryValue for BlobField<T> {
     }
 }
 
+impl<T> __DerivedFieldMarker for BlobField<T> {}
 impl<T: FieldType + WorthBinaryValue> FieldType for BlobField<T> {
     const SHAPE: FieldShape = FieldShape::stored(ValueKind::Blob);
     const IDENTITY: TypeFingerprint = Self::FINGERPRINT;

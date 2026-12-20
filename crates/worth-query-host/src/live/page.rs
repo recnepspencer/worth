@@ -99,6 +99,9 @@ impl<P, Q: WorthQuery> Live<P, Q> {
         query: Q,
         pace: Pace,
     ) -> Result<Self, Error> {
+        // Field references of `Q::From` (a grouped key, a fold) reach the
+        // registered query's entity's stored bytes.
+        query::registered::<Q>(cursor.core())?;
         let reader = cursor.reader();
         let params = query.into_params()?;
         let footprint = query::footprint(cursor.core(), &Q::QUERY, &params, Serves::Page(&[]))?;

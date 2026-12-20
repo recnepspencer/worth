@@ -74,7 +74,7 @@ impl crate::ElementKeys {
     pub fn binding(self) -> [u8; 32] {
         let hash = Derivation::new(Domain::Declarations)
             .framed(b"each")
-            .u64(self.identity().wire_tag());
+            .u64(self.identity().identity_tag());
         key_binding(hash, self.shape())
     }
 }

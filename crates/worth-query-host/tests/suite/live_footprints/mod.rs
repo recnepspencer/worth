@@ -36,10 +36,11 @@ use super::fixture::{clock, principal, text, Held, EDITOR, HOME, VIEWER};
 #[derive(Debug)]
 pub struct Amount(pub i64, pub *const worth_query_host::Value);
 
+impl worth_query_decl::__DerivedFieldMarker for Amount {}
 impl worth_query_decl::FieldType for Amount {
     const SHAPE: worth_query_decl::FieldShape = i64::SHAPE;
     const IDENTITY: worth_query_decl::TypeFingerprint =
-        worth_query_decl::TypeFingerprint::new("ledger.amount", 1);
+        worth_query_decl::TypeFingerprint::__derived_new("ledger.amount", 1);
 
     fn to_value(self) -> Result<worth_query_host::Value, worth_query_decl::Error> {
         self.0.to_value()

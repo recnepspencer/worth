@@ -31,6 +31,7 @@ mod suite {
     mod bookmark_authority;
     mod bookmark_pins;
     mod bookmark_races;
+    mod borrowed_query_names;
     mod bound_rules;
     mod bounded_jobs;
     mod branch_and_data_rights;
@@ -68,6 +69,7 @@ mod suite {
     mod emergency_elevation;
     mod emitted_member_footprints;
     mod error_and_firewall;
+    mod evolving_byte_uses;
     mod field_history;
     mod field_merge;
     mod followed_path_invariants;
@@ -147,6 +149,7 @@ mod suite {
     mod sealed_release_branches;
     mod secret_reveal;
     mod settlement_indexes;
+    mod shadow_row_types;
     mod spatial_and_each_indexes;
     mod speculative_branches_at_close;
     mod spilled_effect_payloads;

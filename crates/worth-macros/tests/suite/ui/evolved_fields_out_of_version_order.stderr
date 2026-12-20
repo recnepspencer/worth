@@ -1,0 +1,5 @@
+error: `since = 2` follows a field added in version 3: append evolved fields in version order
+ --> tests/suite/ui/evolved_fields_out_of_version_order.rs:7:13
+  |
+7 |     #[worth(since = 2)]
+  |             ^^^^^

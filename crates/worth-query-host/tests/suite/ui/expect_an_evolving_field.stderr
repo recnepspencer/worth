@@ -1,0 +1,29 @@
+error[E0080]: evaluation panicked: expect_field compares stored bytes, and a field holding an evolving type keeps earlier layouts as written; expect the row's stamp instead
+ --> $RUST/core/src/panic.rs
+  |
+  = note: evaluation of `worth_query_host::write::preconditions::<impl worth_query_host::Draft<'_, Records, Change>>::expect_field::<Row, std::option::Option<Reading>, 1>::{constant#0}` failed here
+  |
+ ::: src/write/preconditions.rs
+  |
+  | / ...   assert!(
+  | | ...       !T::IDENTITY.evolves(),
+  | | ...       "expect_field compares stored bytes, and a field holding an evolving type keeps earlier layouts as written; expect the r...
+  | | ...   )
+  | |_______- in this macro invocation
+
+note: erroneous constant encountered
+ --> src/write/preconditions.rs
+  |
+  | / ...   const {
+  | | ...       assert!(
+  | | ...           !T::IDENTITY.evolves(),
+  | | ...           "expect_field compares stored bytes, and a field holding an evolving type keeps earlier layouts as written; expect t...
+  | | ...       )
+  | | ...   };
+  | |_______^
+
+note: the above error was encountered while instantiating `fn worth_query_host::write::preconditions::<impl Draft<'_, Records, Change>>::expect_field::<Row, Option<Reading>, 1>`
+  --> tests/suite/ui/expect_an_evolving_field.rs:36:5
+   |
+36 |     draft.expect_field(row, Row::READING, None)?;
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

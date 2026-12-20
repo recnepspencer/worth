@@ -77,13 +77,14 @@ impl ManualCondition {
     }
 }
 
-/// Admits `source` as a boolean over `fields`, each operand one field the
-/// expression language can read; refused with the reason.
+/// Admits `source` as a boolean over `fields`, each operand a field the
+/// language reads that holds no evolving type; refused with the reason.
 pub(crate) fn admit_over(fields: &[FieldDecl], source: &str) -> Result<ExpressionFilter, String> {
     let mut schema = ExpressionSchema::builder();
     let mut bindings = Vec::new();
     for (index, field) in fields.iter().enumerate() {
-        if let Some(ty) = operand_type(field.shape().kind()) {
+        if let Some(ty) = operand_type(field.shape().kind()).filter(|_| !field.identity().evolves())
+        {
             schema = schema
                 .operand(field.name(), ty)
                 .map_err(|e| e.to_string())?;

@@ -103,6 +103,9 @@ impl<P, A> Draft<'_, P, A> {
     where
         P: Declares<Query, Q>,
     {
+        // Admitted first: a query refused here records no read, so an
+        // action that catches the refusal fences nothing it did not read.
+        let call = QueryCall::of(self.core, query, None)?;
         let audience = self.view.audience();
         // Reading the branch's grants for this fences them all, the
         // query's own branch right among them.
@@ -121,11 +124,6 @@ impl<P, A> Draft<'_, P, A> {
             view: self.view.revision(self.view.commit())?,
         };
         let pinned = Pinned::in_attempt(self.core.clone(), fenced, reader);
-        let call = QueryCall {
-            decl: &Q::QUERY,
-            params: query.into_params()?,
-            after: None,
-        };
         query::run(&pinned, call)
     }
 }

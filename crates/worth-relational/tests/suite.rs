@@ -15,6 +15,7 @@ mod suite {
     mod lease_counters;
     mod page_cache;
     mod refusal_specs;
+    mod storage_fingerprints;
     mod stored_cell_depth;
     mod stored_value_conformance;
 

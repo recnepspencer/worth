@@ -265,7 +265,7 @@ impl Value {
 }
 
 impl WorthBinaryValue for ValueKind {
-    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.value_kind", 1);
+    const FINGERPRINT: TypeFingerprint = TypeFingerprint::__derived_new("worth.value_kind", 1);
     const MIN_WIRE_BYTES: usize = 1;
 
     fn encode(&self, out: &mut ColumnWriter) -> Result<(), Error> {
@@ -279,7 +279,7 @@ impl WorthBinaryValue for ValueKind {
 }
 
 impl WorthBinaryValue for Value {
-    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.value", 1);
+    const FINGERPRINT: TypeFingerprint = TypeFingerprint::__derived_new("worth.value", 1);
     const MIN_WIRE_BYTES: usize = 2;
 
     fn encode(&self, out: &mut ColumnWriter) -> Result<(), Error> {

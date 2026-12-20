@@ -1,0 +1,29 @@
+error[E0080]: evaluation panicked: group_by buckets rows by their key's stored bytes, and a key holding an evolving type keeps earlier layouts as written; group by a field that does not evolve
+ --> $RUST/core/src/panic.rs
+  |
+  = note: evaluation of `worth_query_host::live::grouped::<impl worth_query_host::Live<(), Rows>>::group_by::<std::option::Option<Reading>, 1>::{constant#0}` failed here
+  |
+ ::: src/live/grouped.rs
+  |
+  | / ...   assert!(
+  | | ...       !K::IDENTITY.evolves(),
+  | | ...       "group_by buckets rows by their key's stored bytes, and a key holding an evolving type keeps earlier layouts as written;...
+  | | ...   )
+  | |_______- in this macro invocation
+
+note: erroneous constant encountered
+ --> src/live/grouped.rs
+  |
+  | / ...   const {
+  | | ...       assert!(
+  | | ...           !K::IDENTITY.evolves(),
+  | | ...           "group_by buckets rows by their key's stored bytes, and a key holding an evolving type keeps earlier layouts as writ...
+  | | ...       )
+  | | ...   };
+  | |_______^
+
+note: the above error was encountered while instantiating `fn worth_query_host::live::grouped::<impl worth_query_host::Live<(), Rows>>::group_by::<Option<Reading>, 1>`
+  --> tests/suite/ui/group_by_an_evolving_key.rs:25:5
+   |
+25 |     live.group_by(Row::READING)
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^

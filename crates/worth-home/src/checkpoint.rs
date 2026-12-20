@@ -54,17 +54,18 @@ fn corrupt(what: &'static str) -> ValueError {
 
 impl WorthBinaryValue for Manifest {
     // Bind the cold commit tree's index format at the admission boundary.
-    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.relational.manifest", 14)
-        .field("commit_node", CommitGraph::PAGE_FORMAT)
-        .field("grants", Vec::<GrantWire>::FINGERPRINT)
-        .field("declarations", DeclarationBinding::FINGERPRINT)
-        .field("incarnation", u64::FINGERPRINT)
-        .field("authority_clock", i64::FINGERPRINT)
-        .field("next_branch", u64::FINGERPRINT)
-        .field("home_rows", TreeWire::<(u64, Option<Stamp>)>::FINGERPRINT)
-        .field("commit_ids", TreeWire::<u64>::FINGERPRINT)
-        .field("commits", TreeWire::<u64>::FINGERPRINT)
-        .field("derived", Vec::<HeadWire>::FINGERPRINT);
+    const FINGERPRINT: TypeFingerprint =
+        TypeFingerprint::__derived_new("worth.relational.manifest", 14)
+            .__derived_field("commit_node", CommitGraph::PAGE_FORMAT)
+            .__derived_field("grants", Vec::<GrantWire>::FINGERPRINT)
+            .__derived_field("declarations", DeclarationBinding::FINGERPRINT)
+            .__derived_field("incarnation", u64::FINGERPRINT)
+            .__derived_field("authority_clock", i64::FINGERPRINT)
+            .__derived_field("next_branch", u64::FINGERPRINT)
+            .__derived_field("home_rows", TreeWire::<(u64, Option<Stamp>)>::FINGERPRINT)
+            .__derived_field("commit_ids", TreeWire::<u64>::FINGERPRINT)
+            .__derived_field("commits", TreeWire::<u64>::FINGERPRINT)
+            .__derived_field("derived", Vec::<HeadWire>::FINGERPRINT);
     const MIN_WIRE_BYTES: usize = DeclarationBinding::MIN_WIRE_BYTES + 8 + 8 + 8 + 8 + 3 + 4;
 
     fn encode(&self, out: &mut ColumnWriter) -> Result<(), ValueError> {

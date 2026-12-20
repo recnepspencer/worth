@@ -349,7 +349,10 @@ fn entity_schemes_admit_typed_splits_only_with_default_postures() {
         .entities(&[Label::ENTITY])
         .naming(naming);
     ProgramDecl::assemble("store.program", 1, &parts).expect("a plain entity scheme lowers");
-    const SPLIT: &[SplitRule] = &[SplitRule::new(1, TypeFingerprint::new("store.ordinal", 1))];
+    const SPLIT: &[SplitRule] = &[SplitRule::new(
+        1,
+        TypeFingerprint::__derived_new("store.ordinal", 1),
+    )];
     let naming = Box::leak(Box::new([plain.splits(SPLIT)]));
     ProgramDecl::assemble("store.program", 1, &parts.naming(naming))
         .expect("one declared role admits multiple values");

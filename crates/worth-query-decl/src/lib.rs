@@ -61,9 +61,9 @@ pub use decl::{
 };
 pub use error::Error;
 pub use field::{
-    decode_atomic, encode_atomic, BlobField, BlobSlot, BoundedString, Counter, DeltaSum,
-    ElementKeys, FieldShape, FieldType, FormulaField, InlineBytes, MultikeyField, SetField,
-    SetMembers, SpatialBox, Summand,
+    __DerivedFieldMarker, decode_atomic, encode_atomic, BlobField, BlobSlot, BoundedString,
+    Counter, DeltaSum, ElementKeys, FieldShape, FieldType, FormulaField, InlineBytes,
+    MultikeyField, SetField, SetMembers, SpatialBox, Summand,
 };
 pub use filter::ExpressionFilter;
 pub use handles::{EntityRef, IndexRef, Principal, RelationId, RelationRef};
@@ -102,11 +102,11 @@ pub use worth_macros::{
 /// The refusal of a column or key codec, as [`WorthBinaryValue`] impls name it.
 pub use worth_value::Error as ValueError;
 pub use worth_value::{
-    decode_admitted, decode_key, encode_column, encode_key, BigInt, BlobRef, CanonicalF32,
-    CanonicalF64, CivilDate, ColumnReader, ColumnWriter, ContinuityRule, Decimal, DecodeBudget,
-    DeleteRule, Footprint, GraphLaw, KeyReader, KeyWriter, MergeLaw, OrderedKey, PersistentNameId,
-    RankedFootprint, SchemaDescriptor, SecretEnvelope, SecretField, Timestamp, TypeFingerprint,
-    Value, ValueKind, WorthBinaryValue,
+    decode_admitted, decode_evolved, decode_key, encode_column, encode_key, BigInt, BlobRef,
+    CanonicalF32, CanonicalF64, CivilDate, ColumnReader, ColumnWriter, ContinuityRule, Decimal,
+    DecodeBudget, DeleteRule, Footprint, GraphLaw, KeyReader, KeyWriter, MergeLaw, OpaqueLayout,
+    OrderedKey, PersistentNameId, RankedFootprint, SchemaDescriptor, SecretEnvelope, SecretField,
+    Timestamp, TypeFingerprint, Value, ValueKind, WorthBinaryValue,
 };
 
 /// The largest column value: a [`WorthBinaryValue`] whose minimum encoding

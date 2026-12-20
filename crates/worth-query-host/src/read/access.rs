@@ -139,11 +139,7 @@ impl<P> PinnedSnapshot<P> {
     where
         P: Declares<Query, Q>,
     {
-        let call = QueryCall {
-            decl: &Q::QUERY,
-            params: query.into_params()?,
-            after: None,
-        };
+        let call = QueryCall::of(&self.pinned().core, query, None)?;
         query::run(self.pinned(), call)
     }
 
@@ -157,11 +153,7 @@ impl<P> PinnedSnapshot<P> {
     where
         P: Declares<Query, Q>,
     {
-        let call = QueryCall {
-            decl: &Q::QUERY,
-            params: query.into_params()?,
-            after: Some(cursor),
-        };
+        let call = QueryCall::of(&self.pinned().core, query, Some(cursor))?;
         query::run(self.pinned(), call)
     }
 

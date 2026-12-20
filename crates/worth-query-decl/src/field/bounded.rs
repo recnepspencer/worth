@@ -11,7 +11,7 @@ use worth_value::{
     ValueKind, WorthBinaryValue,
 };
 
-use super::{bounded, kind_mismatch, FieldShape, FieldType};
+use super::{__DerivedFieldMarker, kind_mismatch, FieldShape, FieldType};
 use crate::Error;
 
 fn admit(length: usize, maximum: usize) -> Result<(), worth_value::Error> {
@@ -60,7 +60,7 @@ impl<const N: usize> WorthBinaryValue for BoundedString<N> {
     /// The bound is part of the layout's identity, so a value nesting
     /// `BoundedString<16>` never decodes as one nesting `BoundedString<64>`.
     const FINGERPRINT: TypeFingerprint =
-        bounded(TypeFingerprint::new("worth.bounded_string", 1), N);
+        bounded(TypeFingerprint::__derived_new("worth.bounded_string", 1), N);
     const MIN_WIRE_BYTES: usize = String::MIN_WIRE_BYTES;
 
     fn encode(&self, out: &mut ColumnWriter) -> Result<(), worth_value::Error> {
@@ -86,6 +86,7 @@ impl<const N: usize> OrderedKey for BoundedString<N> {
     }
 }
 
+impl<const N: usize> __DerivedFieldMarker for BoundedString<N> {}
 impl<const N: usize> FieldType for BoundedString<N> {
     const SHAPE: FieldShape = FieldShape::stored(ValueKind::Text).keyed().text();
     const IDENTITY: TypeFingerprint = Self::FINGERPRINT;
@@ -131,7 +132,8 @@ impl<const N: usize> InlineBytes<N> {
 }
 
 impl<const N: usize> WorthBinaryValue for InlineBytes<N> {
-    const FINGERPRINT: TypeFingerprint = bounded(TypeFingerprint::new("worth.inline_bytes", 1), N);
+    const FINGERPRINT: TypeFingerprint =
+        bounded(TypeFingerprint::__derived_new("worth.inline_bytes", 1), N);
     const MIN_WIRE_BYTES: usize = worth_value::InlineBytes::MIN_WIRE_BYTES;
 
     fn encode(&self, out: &mut ColumnWriter) -> Result<(), worth_value::Error> {
@@ -153,6 +155,7 @@ impl<const N: usize> OrderedKey for InlineBytes<N> {
     }
 }
 
+impl<const N: usize> __DerivedFieldMarker for InlineBytes<N> {}
 impl<const N: usize> FieldType for InlineBytes<N> {
     const SHAPE: FieldShape = FieldShape::stored(ValueKind::Bytes).keyed();
     const IDENTITY: TypeFingerprint = Self::FINGERPRINT;
@@ -166,5 +169,32 @@ impl<const N: usize> FieldType for InlineBytes<N> {
             return Err(kind_mismatch(ValueKind::Bytes, value));
         };
         Ok(Self::bounded(bytes.clone())?)
+    }
+}
+
+/// `identity` refined by a size bound, so `BoundedString<16>` and
+/// `BoundedString<64>` are different field types.
+///
+/// The bound folds in as the four 16-bit quarters of its 64-bit value, low
+/// quarter first.
+const fn bounded(identity: TypeFingerprint, bound: usize) -> TypeFingerprint {
+    let bytes = bound.to_le_bytes();
+    identity
+        .__derived_variant(quarter(&bytes, 0), "bound")
+        .__derived_variant(quarter(&bytes, 2), "bound")
+        .__derived_variant(quarter(&bytes, 4), "bound")
+        .__derived_variant(quarter(&bytes, 6), "bound")
+}
+
+/// The little-endian `u16` at byte `at` of a `usize`'s bytes. Bytes past a
+/// 32-bit `usize` read as zero, the zero-extension to 64 bits.
+const fn quarter(bytes: &[u8], at: usize) -> u16 {
+    u16::from_le_bytes([byte_or_zero(bytes, at), byte_or_zero(bytes, at + 1)])
+}
+
+const fn byte_or_zero(bytes: &[u8], at: usize) -> u8 {
+    match bytes.split_at_checked(at) {
+        Some((_, [byte, ..])) => *byte,
+        Some((_, [])) | None => 0,
     }
 }

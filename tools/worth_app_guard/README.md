@@ -54,13 +54,14 @@ positive and two negative cases per rule.
 | `unbounded-compute` | error | `ExecutionBudget::new(None, ..)`, `::UNLIMITED`, `::default()`, `CancellationToken::never()` / `::default()`, a `compute_job` run never calling `.work()`, `.check_stop` or `.charge`, directly or through a function in the same file |
 | `shadow-authority` | error | outside `composition_root`, a struct keeping `Arc`/`Weak` of a `Home` beside a `PinnedSnapshot` or `Session`, or an `impl Deref` targeting one |
 | `unclassed-ref` | advisory | a `#[derive(WorthSchema)]` struct with an `EntityRef<..>` field and no `disclosed_with` |
-| `macro-private` | error | `__private` / `__derived` anywhere in app source, `#[cfg(test)]` items included |
+| `manual-codec` | error | a hand-written `impl` of `WorthBinaryValue` or `FieldType`, renamed or qualified (its `FINGERPRINT` could delegate another type's); bounds by either trait and reading a derived fingerprint stay free |
+| `macro-private` | error | any identifier beginning `__private`, `__derived` or `__Derived` (`TypeFingerprint::__derived_new`, `__DerivedFieldMarker`) anywhere in app source, `#[cfg(test)]` items included |
 | `clippy-policy` | error | with `clippy_toml` declared: a declared file Clippy never discovers (it must be `clippy.toml` or `.clippy.toml` beside the root's workspace `Cargo.toml`), a package that discovers no config under the root, a config under the root that lacks a policy path, or a workspace or package that does not deny `clippy::disallowed_methods` |
 
 The names `Reading`, `ScopeKey`, `ExecutionBudget`, `CancellationToken`,
-`Arc`, `Weak`, `Home`, `PinnedSnapshot`, `Session`, `EntityRef` and
-`WorthSchema` are followed through `use .. as` renames and `type` aliases
-(`names.py`). A binding applies only where it is in scope: inside the block
+`Arc`, `Weak`, `Home`, `PinnedSnapshot`, `Session`, `EntityRef`,
+`WorthSchema`, `WorthBinaryValue` and `FieldType` are followed through
+`use .. as` renames and `type` aliases (`names.py`). A binding applies only where it is in scope: inside the block
 that writes it or, when written at a file's top level, in that file and
 wherever another file imports it.
 

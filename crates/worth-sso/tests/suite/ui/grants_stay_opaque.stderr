@@ -37,7 +37,7 @@ error[E0277]: the trait bound `RefreshTokenSecret: WorthBinaryValue` is not sati
             CivilDate
           and $N others
 note: required by a bound in `encode_column`
- --> $WORKSPACE/crates/worth-value/src/codec/column.rs
+ --> $WORKSPACE/crates/worth-value/src/codec/column/admission.rs
   |
   | pub fn encode_column<T: WorthBinaryValue>(value: &T) -> Result<ColumnBytes<T>, Error> {
   |                         ^^^^^^^^^^^^^^^^ required by this bound in `encode_column`

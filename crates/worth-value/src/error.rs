@@ -24,6 +24,8 @@ pub enum Error {
     OverBudget { what: &'static str, maximum: u64 },
     /// The bytes were written for a different type.
     FingerprintMismatch { expected: u64, found: u64 },
+    /// A type names an earlier layout `version` it has no decoder for.
+    UnsupportedVersion { version: u16 },
     /// Text bytes are not UTF-8.
     InvalidUtf8,
     /// The allocator refused a bounded reservation.
@@ -85,6 +87,10 @@ impl fmt::Display for Error {
             Self::FingerprintMismatch { expected, found } => write!(
                 f,
                 "bytes carry type fingerprint {found:#018x} but {expected:#018x} was requested; decode with the type that wrote them"
+            ),
+            Self::UnsupportedVersion { version } => write!(
+                f,
+                "layout version {version} is admitted but has no decoder; implement decode_layout for it"
             ),
             Self::InvalidUtf8 => f.write_str("text is not valid UTF-8; use InlineBytes for arbitrary bytes"),
             Self::AllocationFailed => f.write_str("the allocator refused a bounded reservation; free memory and retry"),

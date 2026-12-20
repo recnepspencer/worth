@@ -1,0 +1,19 @@
+error[E0080]: evaluation panicked: an opaque payload's max_bytes leaves no room in a column for its wire tag and length; store large payloads in a BlobField
+ --> tests/suite/ui/opaque_payload_past_the_column_bound.rs:4:10
+  |
+4 | #[derive(WorthBinaryValue)]
+  |          ^^^^^^^^^^^^^^^^ evaluation of `<Archive as worth_query_decl::WorthBinaryValue>::FINGERPRINT` failed here
+
+note: erroneous constant encountered
+ --> tests/suite/ui/opaque_payload_past_the_column_bound.rs:8:34
+  |
+8 | const ARCHIVE: TypeFingerprint = <Archive as WorthBinaryValue>::FINGERPRINT;
+  |                                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+note: erroneous constant encountered
+ --> tests/suite/ui/opaque_payload_past_the_column_bound.rs:4:10
+  |
+4 | #[derive(WorthBinaryValue)]
+  |          ^^^^^^^^^^^^^^^^
+  |
+  = note: this note originates in the derive macro `WorthBinaryValue` (in Nightly builds, run with -Z macro-backtrace for more info)

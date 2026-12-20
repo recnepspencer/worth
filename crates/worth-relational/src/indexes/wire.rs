@@ -45,18 +45,19 @@ pub(crate) enum SlotWire {
 }
 
 impl WorthBinaryValue for SlotWire {
-    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.relational.index_slot", 3)
-        .field("group_binding", <[u8; 32]>::FINGERPRINT)
-        .field("group_root", TreeWire::<(u64, i128)>::FINGERPRINT)
-        .field("ordered", TreeWire::<u64>::FINGERPRINT)
-        .field("spatial", TreeWire::<BoxWire>::FINGERPRINT)
-        .field("text_field", u64::FINGERPRINT)
-        .field("text_sensitive", bool::FINGERPRINT)
-        .field("text_roots", u8::FINGERPRINT)
-        .field("interval", TreeWire::<IntervalWire>::FINGERPRINT)
-        .field("multikey_postings", TreeWire::<u64>::FINGERPRINT)
-        .field("multikey_numbers", TreeWire::<u64>::FINGERPRINT)
-        .field("multikey_entities", TreeWire::<u64>::FINGERPRINT);
+    const FINGERPRINT: TypeFingerprint =
+        TypeFingerprint::__derived_new("worth.relational.index_slot", 3)
+            .__derived_field("group_binding", <[u8; 32]>::FINGERPRINT)
+            .__derived_field("group_root", TreeWire::<(u64, i128)>::FINGERPRINT)
+            .__derived_field("ordered", TreeWire::<u64>::FINGERPRINT)
+            .__derived_field("spatial", TreeWire::<BoxWire>::FINGERPRINT)
+            .__derived_field("text_field", u64::FINGERPRINT)
+            .__derived_field("text_sensitive", bool::FINGERPRINT)
+            .__derived_field("text_roots", u8::FINGERPRINT)
+            .__derived_field("interval", TreeWire::<IntervalWire>::FINGERPRINT)
+            .__derived_field("multikey_postings", TreeWire::<u64>::FINGERPRINT)
+            .__derived_field("multikey_numbers", TreeWire::<u64>::FINGERPRINT)
+            .__derived_field("multikey_entities", TreeWire::<u64>::FINGERPRINT);
     const MIN_WIRE_BYTES: usize = 2;
 
     fn encode(&self, out: &mut ColumnWriter) -> Result<(), ValueError> {

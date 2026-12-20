@@ -33,7 +33,7 @@ const fn array_length_tag(len: usize) -> u16 {
 
 impl<T: WorthBinaryValue> WorthBinaryValue for Option<T> {
     const FINGERPRINT: TypeFingerprint =
-        TypeFingerprint::new("worth.option", 1).field("some", T::FINGERPRINT);
+        TypeFingerprint::__derived_new("worth.option", 1).__derived_field("some", T::FINGERPRINT);
     const MIN_WIRE_BYTES: usize = 1;
 
     fn encode(&self, out: &mut ColumnWriter) -> Result<(), Error> {
@@ -55,7 +55,7 @@ impl<T: WorthBinaryValue> WorthBinaryValue for Option<T> {
 
 impl<T: WorthBinaryValue> WorthBinaryValue for Vec<T> {
     const FINGERPRINT: TypeFingerprint =
-        TypeFingerprint::new("worth.vec", 1).field("item", T::FINGERPRINT);
+        TypeFingerprint::__derived_new("worth.vec", 1).__derived_field("item", T::FINGERPRINT);
     const MIN_WIRE_BYTES: usize = 4;
 
     fn encode(&self, out: &mut ColumnWriter) -> Result<(), Error> {
@@ -69,9 +69,9 @@ impl<T: WorthBinaryValue> WorthBinaryValue for Vec<T> {
 }
 
 impl<T: WorthBinaryValue, const N: usize> WorthBinaryValue for [T; N] {
-    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.array", 1)
-        .variant(array_length_tag(N), "len")
-        .field("item", T::FINGERPRINT);
+    const FINGERPRINT: TypeFingerprint = TypeFingerprint::__derived_new("worth.array", 1)
+        .__derived_variant(array_length_tag(N), "len")
+        .__derived_field("item", T::FINGERPRINT);
     const MIN_WIRE_BYTES: usize = {
         let Some(width) = T::MIN_WIRE_BYTES.checked_mul(N) else {
             panic!("WorthBinaryValue array width overflows usize");
@@ -111,7 +111,7 @@ impl<T: WorthBinaryValue, const N: usize> WorthBinaryValue for [T; N] {
 
 impl<T: WorthBinaryValue + Ord> WorthBinaryValue for BTreeSet<T> {
     const FINGERPRINT: TypeFingerprint =
-        TypeFingerprint::new("worth.set", 1).field("item", T::FINGERPRINT);
+        TypeFingerprint::__derived_new("worth.set", 1).__derived_field("item", T::FINGERPRINT);
     const MIN_WIRE_BYTES: usize = 4;
 
     fn encode(&self, out: &mut ColumnWriter) -> Result<(), Error> {
@@ -136,9 +136,9 @@ impl<T: WorthBinaryValue + Ord> WorthBinaryValue for BTreeSet<T> {
 }
 
 impl<K: WorthBinaryValue + Ord, V: WorthBinaryValue> WorthBinaryValue for BTreeMap<K, V> {
-    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.map", 1)
-        .field("key", K::FINGERPRINT)
-        .field("value", V::FINGERPRINT);
+    const FINGERPRINT: TypeFingerprint = TypeFingerprint::__derived_new("worth.map", 1)
+        .__derived_field("key", K::FINGERPRINT)
+        .__derived_field("value", V::FINGERPRINT);
     const MIN_WIRE_BYTES: usize = {
         // The entry width is checked when the impl is used, not only the parts.
         let _ = PairWireWidth::<K, V>::BYTES;
@@ -174,9 +174,9 @@ impl<K: WorthBinaryValue + Ord, V: WorthBinaryValue> WorthBinaryValue for BTreeM
 }
 
 impl<A: WorthBinaryValue, B: WorthBinaryValue> WorthBinaryValue for (A, B) {
-    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.pair", 1)
-        .field("0", A::FINGERPRINT)
-        .field("1", B::FINGERPRINT);
+    const FINGERPRINT: TypeFingerprint = TypeFingerprint::__derived_new("worth.pair", 1)
+        .__derived_field("0", A::FINGERPRINT)
+        .__derived_field("1", B::FINGERPRINT);
     const MIN_WIRE_BYTES: usize = PairWireWidth::<A, B>::BYTES;
 
     fn encode(&self, out: &mut ColumnWriter) -> Result<(), Error> {

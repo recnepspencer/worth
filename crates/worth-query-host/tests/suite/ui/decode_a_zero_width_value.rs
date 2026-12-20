@@ -1,0 +1,8 @@
+use worth_query_decl::{decode_admitted, decode_evolved, DecodeBudget};
+
+// A value that could decode from no bytes would let a length prefix claim
+// unbounded work.
+fn main() {
+    let _ = decode_admitted::<[u8; 0]>(&[], DecodeBudget::STORED);
+    let _ = decode_evolved::<[u8; 0]>(&[], DecodeBudget::STORED);
+}

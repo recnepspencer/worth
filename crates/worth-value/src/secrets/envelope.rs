@@ -146,14 +146,14 @@ impl fmt::Debug for SecretEnvelope {
 }
 
 impl WorthBinaryValue for SecretEnvelope {
-    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.secret_envelope", 2)
-        .field("digest", <[u8; 32]>::FINGERPRINT)
-        .field("version", u32::FINGERPRINT)
-        .field("scope", String::FINGERPRINT)
-        .field("suite", u8::FINGERPRINT)
-        .field("wrapped_key", InlineBytes::FINGERPRINT)
-        .field("nonce", InlineBytes::FINGERPRINT)
-        .field("ciphertext", InlineBytes::FINGERPRINT);
+    const FINGERPRINT: TypeFingerprint = TypeFingerprint::__derived_new("worth.secret_envelope", 2)
+        .__derived_field("digest", <[u8; 32]>::FINGERPRINT)
+        .__derived_field("version", u32::FINGERPRINT)
+        .__derived_field("scope", String::FINGERPRINT)
+        .__derived_field("suite", u8::FINGERPRINT)
+        .__derived_field("wrapped_key", InlineBytes::FINGERPRINT)
+        .__derived_field("nonce", InlineBytes::FINGERPRINT)
+        .__derived_field("ciphertext", InlineBytes::FINGERPRINT);
     const MIN_WIRE_BYTES: usize = 32 + 4 + 4 + 1 + 4 + 4 + 4;
 
     fn encode(&self, out: &mut ColumnWriter) -> Result<(), Error> {

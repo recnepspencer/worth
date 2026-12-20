@@ -28,9 +28,9 @@ impl<J: WorthJob> JobDispatch<J> {
 }
 
 impl<J: WorthJob> WorthBinaryValue for JobDispatch<J> {
-    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.jobs.dispatch", 1)
-        .field("job", <[u8; 32]>::FINGERPRINT)
-        .field("input", <J::Input>::FINGERPRINT);
+    const FINGERPRINT: TypeFingerprint = TypeFingerprint::__derived_new("worth.jobs.dispatch", 1)
+        .__derived_field("job", <[u8; 32]>::FINGERPRINT)
+        .__derived_field("input", <J::Input>::FINGERPRINT);
     const MIN_WIRE_BYTES: usize =
         <[u8; 32]>::MIN_WIRE_BYTES.saturating_add(<J::Input>::MIN_WIRE_BYTES);
 

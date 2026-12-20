@@ -4,7 +4,7 @@ use worth_value::{ColumnReader, ColumnWriter, Decimal, TypeFingerprint, Value, W
 
 use worth_value::MergeLaw;
 
-use super::{FieldShape, FieldType};
+use super::{__DerivedFieldMarker, FieldShape, FieldType};
 use crate::Error;
 
 /// An exact number whose deltas commute: two branches that each add to the
@@ -34,8 +34,8 @@ impl<T: Summand> DeltaSum<T> {
 }
 
 impl<T: Summand> WorthBinaryValue for DeltaSum<T> {
-    const FINGERPRINT: TypeFingerprint =
-        TypeFingerprint::new("worth.delta_sum", 1).field("total", T::FINGERPRINT);
+    const FINGERPRINT: TypeFingerprint = TypeFingerprint::__derived_new("worth.delta_sum", 1)
+        .__derived_field("total", T::FINGERPRINT);
     const MIN_WIRE_BYTES: usize = T::MIN_WIRE_BYTES;
 
     fn encode(&self, out: &mut ColumnWriter) -> Result<(), worth_value::Error> {
@@ -47,6 +47,7 @@ impl<T: Summand> WorthBinaryValue for DeltaSum<T> {
     }
 }
 
+impl<T> __DerivedFieldMarker for DeltaSum<T> {}
 /// Stored as the summand's own kind; it is never a key, since a total that
 /// merges by addition cannot promise uniqueness or a stable position.
 impl<T: Summand> FieldType for DeltaSum<T> {

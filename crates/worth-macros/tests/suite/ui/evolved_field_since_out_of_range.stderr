@@ -1,0 +1,17 @@
+error: `since` is a version from 2 to the struct's version 2; raise `version` when appending a field
+ --> tests/suite/ui/evolved_field_since_out_of_range.rs:5:13
+  |
+5 |     #[worth(since = 1)]
+  |             ^^^^^
+
+error: `since` is a version from 2 to the struct's version 2; raise `version` when appending a field
+  --> tests/suite/ui/evolved_field_since_out_of_range.rs:13:13
+   |
+13 |     #[worth(since = 3)]
+   |             ^^^^^
+
+error: `default` fills a field added in a later version; add `since = <version>` beside it
+  --> tests/suite/ui/evolved_field_since_out_of_range.rs:20:13
+   |
+20 |     #[worth(default = "zero")]
+   |             ^^^^^^^

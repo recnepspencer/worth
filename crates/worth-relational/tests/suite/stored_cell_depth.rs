@@ -14,7 +14,7 @@ use worth_value::{
 struct Nested(u32);
 
 impl WorthBinaryValue for Nested {
-    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("test.nested_cell", 1);
+    const FINGERPRINT: TypeFingerprint = TypeFingerprint::__derived_new("test.nested_cell", 1);
     const MIN_WIRE_BYTES: usize = 1;
 
     fn encode(&self, out: &mut ColumnWriter) -> Result<(), Error> {

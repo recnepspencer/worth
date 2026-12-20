@@ -41,15 +41,16 @@ pub struct CommitWire {
 }
 
 impl WorthBinaryValue for CommitWire {
-    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.relational.commit_page", 7)
-        .field("id", <[u8; 32]>::FINGERPRINT)
-        .field("parents", Vec::<[u8; 32]>::FINGERPRINT)
-        .field("reconciled", <[u8; 32]>::FINGERPRINT)
-        .field("relation_epoch", <[u8; 32]>::FINGERPRINT)
-        .field("effects", Vec::<u64>::FINGERPRINT)
-        .field("meta", Attribution::FINGERPRINT)
-        .field("rows", RowsWire::FINGERPRINT)
-        .field("indexes", <(Vec<SlotWire>, TreeWire<u64>)>::FINGERPRINT);
+    const FINGERPRINT: TypeFingerprint =
+        TypeFingerprint::__derived_new("worth.relational.commit_page", 7)
+            .__derived_field("id", <[u8; 32]>::FINGERPRINT)
+            .__derived_field("parents", Vec::<[u8; 32]>::FINGERPRINT)
+            .__derived_field("reconciled", <[u8; 32]>::FINGERPRINT)
+            .__derived_field("relation_epoch", <[u8; 32]>::FINGERPRINT)
+            .__derived_field("effects", Vec::<u64>::FINGERPRINT)
+            .__derived_field("meta", Attribution::FINGERPRINT)
+            .__derived_field("rows", RowsWire::FINGERPRINT)
+            .__derived_field("indexes", <(Vec<SlotWire>, TreeWire<u64>)>::FINGERPRINT);
     const MIN_WIRE_BYTES: usize = 32 + 40 + 4 + 1 + 32 + 32 + 4 + 1 + 1 + 1 + 4;
 
     fn encode(&self, out: &mut ColumnWriter) -> Result<(), ValueError> {

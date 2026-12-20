@@ -72,7 +72,8 @@ pub struct Tagged {
 
 #[test]
 fn binary_value_raw_identifiers_persist_without_their_prefix() {
-    let expected = TypeFingerprint::new("acme.tagged", 1).field("type", u32::FINGERPRINT);
+    let expected =
+        TypeFingerprint::__derived_new("acme.tagged", 1).__derived_field("type", u32::FINGERPRINT);
     assert_eq!(Tagged::FINGERPRINT, expected);
 }
 

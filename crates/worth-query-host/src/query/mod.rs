@@ -9,7 +9,7 @@ mod search;
 
 use worth_authz::{DisclosedField, PageCursor, RowOrder, SortDirection, SortKey};
 use worth_id::EntityId;
-use worth_query_decl::{QueryDecl, QueryParam};
+use worth_query_decl::{QueryDecl, QueryParam, WorthQuery};
 use worth_value::encode_column;
 
 pub use cursor::Cursor;
@@ -19,6 +19,7 @@ pub use search::Ranked;
 
 use self::cursor::Binding;
 use crate::disclose::{again, disclose_rows, DisclosedEntity, Pinned, Slots};
+use crate::home::Core;
 use crate::schema::EntityLayout;
 use crate::Error;
 
@@ -71,11 +72,42 @@ impl<E> QueryPage<E> {
     }
 }
 
-/// One call of a declared query.
+/// The layout of the entity the query registered under `Q`'s name reads,
+/// with `Q::From` admitted as that entity. Every typed door evaluates the
+/// registered query, by name, and types its rows, field references and
+/// footprints as `Q::From`, so each asks this before it evaluates, reads
+/// or records anything: a query borrowing a registered name reads a
+/// registered entity's rows only as that entity.
+pub(crate) fn registered<Q: WorthQuery>(core: &Core) -> Result<&EntityLayout, Error> {
+    let (_, layout) = core
+        .lowered
+        .registered_query(&core.program, Q::QUERY.name())?;
+    layout.admit_row_type::<Q::From>()?;
+    Ok(layout)
+}
+
+/// One call of a declared query, made only by [`QueryCall::of`].
 pub(crate) struct QueryCall<'q> {
-    pub(crate) decl: &'q QueryDecl,
-    pub(crate) params: Vec<QueryParam>,
-    pub(crate) after: Option<&'q Cursor>,
+    decl: &'q QueryDecl,
+    params: Vec<QueryParam>,
+    after: Option<&'q Cursor>,
+}
+
+impl<'q> QueryCall<'q> {
+    /// The call `query` makes, after [`registered`] admits `Q`.
+    pub(crate) fn of<Q: WorthQuery>(
+        core: &Core,
+        query: Q,
+        after: Option<&'q Cursor>,
+    ) -> Result<Self, Error> {
+        registered::<Q>(core)?;
+        let params = query.into_params()?;
+        Ok(QueryCall {
+            decl: &Q::QUERY,
+            params,
+            after,
+        })
+    }
 }
 
 pub(crate) fn run<E>(pinned: &Pinned, call: QueryCall<'_>) -> Result<QueryPage<E>, Error> {

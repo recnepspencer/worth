@@ -20,10 +20,14 @@ fn a_foreign_fingerprint_is_refused() {
         matches!(refused, Err(Error::FingerprintMismatch { .. })),
         "{refused:?}"
     );
-    let renamed = TypeFingerprint::new("acme.point", 1).field("x", i64::FINGERPRINT);
-    let retyped = TypeFingerprint::new("acme.point", 1).field("x", u64::FINGERPRINT);
-    let bumped = TypeFingerprint::new("acme.point", 2).field("x", i64::FINGERPRINT);
-    let other = TypeFingerprint::new("acme.point", 1).field("y", i64::FINGERPRINT);
+    let renamed =
+        TypeFingerprint::__derived_new("acme.point", 1).__derived_field("x", i64::FINGERPRINT);
+    let retyped =
+        TypeFingerprint::__derived_new("acme.point", 1).__derived_field("x", u64::FINGERPRINT);
+    let bumped =
+        TypeFingerprint::__derived_new("acme.point", 2).__derived_field("x", i64::FINGERPRINT);
+    let other =
+        TypeFingerprint::__derived_new("acme.point", 1).__derived_field("y", i64::FINGERPRINT);
     let tags = [renamed, retyped, bumped, other].map(TypeFingerprint::wire_tag);
     let distinct: BTreeSet<u64> = tags.into_iter().collect();
     assert_eq!(

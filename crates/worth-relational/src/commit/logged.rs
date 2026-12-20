@@ -38,9 +38,10 @@ impl PreparedLog {
 }
 
 impl WorthBinaryValue for LoggedDelta {
-    const FINGERPRINT: TypeFingerprint = TypeFingerprint::new("worth.relational.logged_delta", 1)
-        .field("clock", i64::FINGERPRINT)
-        .field("delta", RootDelta::FINGERPRINT);
+    const FINGERPRINT: TypeFingerprint =
+        TypeFingerprint::__derived_new("worth.relational.logged_delta", 1)
+            .__derived_field("clock", i64::FINGERPRINT)
+            .__derived_field("delta", RootDelta::FINGERPRINT);
     const MIN_WIRE_BYTES: usize = 8 + RootDelta::MIN_WIRE_BYTES;
 
     fn encode(&self, out: &mut ColumnWriter) -> Result<(), Error> {
