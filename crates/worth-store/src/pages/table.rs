@@ -180,11 +180,7 @@ impl PageTable {
             generation: page.generation(),
         };
         let disk = self.disk.as_mut().ok_or_else(missing)?;
-        if let Some(children) = disk.root_children(page.slot()) {
-            return Ok(children.to_vec());
-        }
-        let entry = disk.slot(media, page.slot())?.ok_or_else(missing)?;
-        buf.decode(disk, media, page.slot(), entry)
+        disk.children_for(media, buf, page)
     }
 
     pub(super) fn overlay_live_mut(&mut self, slot: u64) -> Option<&mut LivePage> {

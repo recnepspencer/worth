@@ -2,6 +2,7 @@
 
 mod collection;
 mod disk_index;
+mod index_cache;
 mod index_encode;
 mod index_wire;
 mod node_store;

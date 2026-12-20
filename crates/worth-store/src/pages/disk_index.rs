@@ -5,6 +5,7 @@ use std::collections::BTreeSet;
 
 use worth_id::usize_to_u64;
 
+use crate::pages::index_cache::{BlockCache, ChildrenCache};
 use crate::pages::index_wire::{
     block_wire_bytes, children_wire_bytes, decode_block, decode_children, decode_header,
     decode_roots, DiskSlot, IndexContext, InlineRoots, ENTRIES_PER_BLOCK, FULL_BLOCK_BYTES,
@@ -13,55 +14,9 @@ use crate::pages::index_wire::{
 };
 use crate::{Error, Media, PageRef};
 
-const BLOCK_CACHE_LIMIT: usize = 64;
 const READ_WINDOW_BLOCKS: u64 = 16;
 const SCAN_BATCH_BLOCKS: u64 = 256;
 const CHILDREN_BUF_LIMIT: u64 = 8 * 1024 * 1024;
-
-#[derive(Default)]
-struct BlockCache {
-    entries: Vec<(u64, [DiskSlot; ENTRIES_PER_BLOCK])>,
-    next: usize,
-}
-
-impl BlockCache {
-    fn preallocated() -> Self {
-        Self {
-            entries: Vec::with_capacity(BLOCK_CACHE_LIMIT),
-            next: 0,
-        }
-    }
-
-    fn get(&self, block: u64) -> Option<&[DiskSlot; ENTRIES_PER_BLOCK]> {
-        self.entries
-            .iter()
-            .find(|(b, _)| *b == block)
-            .map(|(_, slots)| slots)
-    }
-
-    fn slot(&self, slot: u64) -> Option<DiskSlot> {
-        let per_block = usize_to_u64(ENTRIES_PER_BLOCK);
-        let block = slot / per_block;
-        let index = usize::try_from(slot % per_block).unwrap_or(0);
-        self.get(block)
-            .and_then(|entries| entries.get(index).copied())
-    }
-
-    fn insert(&mut self, block: u64, entries: [DiskSlot; ENTRIES_PER_BLOCK]) {
-        if let Some((_, existing)) = self.entries.iter_mut().find(|(b, _)| *b == block) {
-            *existing = entries;
-            return;
-        }
-        if self.entries.len() < BLOCK_CACHE_LIMIT {
-            self.entries.push((block, entries));
-        } else {
-            if let Some(slot) = self.entries.get_mut(self.next) {
-                *slot = (block, entries);
-            }
-            self.next = (self.next + 1) % BLOCK_CACHE_LIMIT;
-        }
-    }
-}
 
 /// Transient checkpoint buffer for batched children reads; dropped on return.
 pub(super) struct ChildrenBuf(Option<Vec<u8>>);
@@ -125,6 +80,7 @@ pub(super) struct DiskIndex {
     pub(super) children_bytes: u64,
     pub(super) roots: InlineRoots,
     cache: BlockCache,
+    children_cache: ChildrenCache,
 }
 
 impl DiskIndex {
@@ -218,6 +174,7 @@ impl DiskIndex {
                 children_bytes: hdr.children_bytes,
                 roots,
                 cache,
+                children_cache: ChildrenCache::default(),
             },
             free_hints,
         ))
@@ -229,9 +186,11 @@ impl DiskIndex {
         counts: (u64, u64, u64),
         layout: (u64, u64, u64),
         roots: InlineRoots,
+        caches: (BlockCache, ChildrenCache),
     ) -> Self {
         let (slot_count, min_new_generation, free_count) = counts;
         let (entries_offset, children_offset, children_bytes) = layout;
+        let (cache, children_cache) = caches;
         Self {
             name,
             ctx,
@@ -242,7 +201,8 @@ impl DiskIndex {
             children_offset,
             children_bytes,
             roots,
-            cache: BlockCache::default(),
+            cache,
+            children_cache,
         }
     }
 
@@ -255,10 +215,32 @@ impl DiskIndex {
         Ok(ChildrenBuf(Some(bytes)))
     }
 
-    pub(super) fn root_children(&self, slot: u64) -> Option<&[PageRef]> {
-        self.roots
-            .get(&slot)
+    pub(super) fn children_for(
+        &mut self,
+        media: &dyn Media,
+        buf: &ChildrenBuf,
+        page: PageRef,
+    ) -> Result<Vec<PageRef>, Error> {
+        if let Some(children) = self
+            .roots
+            .get(&page.slot())
             .and_then(|(_, children)| children.as_deref())
+        {
+            return Ok(children.to_vec());
+        }
+        if let Some(children) = self.children_cache.get(page.slot(), page.generation()) {
+            return Ok(children.to_vec());
+        }
+        let entry = self
+            .slot(media, page.slot())?
+            .ok_or_else(|| Error::PageMissing {
+                slot: page.slot(),
+                generation: page.generation(),
+            })?;
+        let decoded = buf.decode(self, media, page.slot(), entry)?;
+        self.children_cache
+            .insert(page.slot(), page.generation(), decoded.clone());
+        Ok(decoded)
     }
 
     pub(super) fn slot(&mut self, media: &dyn Media, slot: u64) -> Result<Option<DiskSlot>, Error> {

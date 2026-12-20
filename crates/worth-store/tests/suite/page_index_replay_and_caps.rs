@@ -303,3 +303,31 @@ fn page_write_refuses_children_above_cap_and_checkpoints_exact_cap_cleanly() {
     assert_eq!(kids.len(), MAX_PAGE_CHILDREN);
     assert!(kids.iter().all(|&p| p == leaf));
 }
+
+#[test]
+fn post_checkpoint_warm_reads_do_not_issue_redundant_index_io() {
+    let disk = RamDisk::new();
+    let media = RamMedia::new(&disk);
+    let observer = media.observer();
+    let (store, _) = Store::open(media, config(58)).unwrap();
+    let leaf = store.pages().write(b"leaf-warm", &[]).unwrap();
+    let mid = store.pages().write(b"mid-warm", &[leaf]).unwrap();
+    let root = store.pages().write(b"root-warm", &[mid]).unwrap();
+    drop(store.commit(b"c1", Durability::StrictFullSync, ()).unwrap());
+    store.checkpoint(&[root], store.last_lsn()).unwrap();
+
+    // Immediately after checkpoint, reading warm resident frames and their
+    // children must hit the seeded O(1) index caches with zero media reads.
+    let before = observer.snapshot();
+    assert_eq!(&*store.pages().read(root).unwrap(), b"root-warm");
+    assert_eq!(&*store.pages().read(mid).unwrap(), b"mid-warm");
+    assert_eq!(&*store.pages().read(leaf).unwrap(), b"leaf-warm");
+    assert_eq!(store.pages().children(root).unwrap(), vec![mid]);
+    assert_eq!(store.pages().children(mid).unwrap(), vec![leaf]);
+    assert_eq!(store.pages().children(leaf).unwrap(), Vec::new());
+    let after = observer.snapshot();
+    assert_eq!(
+        after.reads, before.reads,
+        "post-checkpoint warm reads issued redundant index I/O"
+    );
+}

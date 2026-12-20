@@ -88,25 +88,36 @@ impl Model {
         let roots = sorted(recovery.roots());
         let matches =
             |published: &Published| published.lsn == cut && sorted(&published.roots) == roots;
-        let published = std::mem::take(&mut self.published);
-        let chosen = match self.candidate.take() {
+        let pick_candidate = match &self.candidate {
             // Both checkpoints name this cut and these roots: they differ
             // only in which pinned pages they kept, which the table shows.
             // One that kept fewer published only if a page the other kept
             // is gone.
-            Some(candidate) if matches(&candidate) && matches(&published) => {
-                let in_table = |p: &Published| {
-                    p.table
-                        .keys()
-                        .all(|page| store.pages().children(*page).is_ok())
+            Some(candidate) if matches(candidate) && matches(&self.published) => {
+                let in_table = |p: &Published| -> Result<bool, Error> {
+                    for page in p.table.keys() {
+                        match store.pages().children(*page) {
+                            Ok(_) => {}
+                            Err(Error::PageMissing { .. } | Error::StaleGeneration { .. }) => {
+                                return Ok(false);
+                            }
+                            Err(error) => return Err(error),
+                        }
+                    }
+                    Ok(true)
                 };
-                match (in_table(&candidate), in_table(&published)) {
-                    (true, false) => candidate,
-                    (true, true) if candidate.table.len() >= published.table.len() => candidate,
-                    _ => published,
+                match (in_table(candidate)?, in_table(&self.published)?) {
+                    (true, false) => true,
+                    (true, true) if candidate.table.len() >= self.published.table.len() => true,
+                    _ => false,
                 }
             }
-            Some(candidate) if matches(&candidate) => candidate,
+            Some(candidate) if matches(candidate) => true,
+            _ => false,
+        };
+        let published = std::mem::take(&mut self.published);
+        let chosen = match self.candidate.take() {
+            Some(candidate) if pick_candidate => candidate,
             _ => published,
         };
         assert_eq!(
@@ -184,10 +195,11 @@ impl Model {
     /// A live page reads back exactly; a damaged one fails closed.
     pub fn check_page(&self, store: &Store, page: PageRef, what: &str) -> Result<(), Error> {
         let expected = &self.live[&page];
-        let children = store
-            .pages()
-            .children(page)
-            .unwrap_or_else(|e| panic!("{what}: children of {page:?}: {e}"));
+        let children = match store.pages().children(page) {
+            Ok(children) => children,
+            Err(Error::Crashed) => return Err(Error::Crashed),
+            Err(e) => panic!("{what}: children of {page:?}: {e}"),
+        };
         assert_eq!(children, expected.children, "{what}: links of {page:?}");
         match store.pages().read(page) {
             Ok(bytes) if !self.damaged.contains(&page) => {

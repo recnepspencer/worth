@@ -9,6 +9,7 @@ use worth_id::{u32_to_usize, usize_to_u64};
 use crate::crc32c::checksum;
 use crate::little_endian::LeWriter;
 use crate::pages::disk_index::{ChildrenBuf, DiskIndex};
+use crate::pages::index_cache::{BlockCache, ChildrenCache};
 use crate::pages::index_wire::{
     children_wire_bytes, decode_children, directory_bytes, verify_children_raw, write_slot_entry,
     DiskSlot, IndexContext, InlineRoots, ENTRIES_PER_BLOCK, HEADER_BYTES, INDEX_MAGIC,
@@ -205,7 +206,17 @@ impl IndexBuilder {
             children_offset,
             usize_to_u64(self.children.len()),
         );
-        let disk = DiskIndex::from_published(name, self.ctx, counts, layout, root_entries);
+        let caches = (
+            BlockCache::from_slots(&self.slots),
+            ChildrenCache::from_published(
+                &name,
+                self.ctx,
+                &self.slots,
+                &self.children,
+                &root_entries,
+            )?,
+        );
+        let disk = DiskIndex::from_published(name, self.ctx, counts, layout, root_entries, caches);
         Ok((
             bytes,
             PublishedIndex {
