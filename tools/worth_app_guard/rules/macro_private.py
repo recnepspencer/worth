@@ -6,8 +6,8 @@ folds (`TypeFingerprint::__derived_new`, `__derived_field`, ..) and the
 anywhere in its source (`#[cfg(test)]` items included), depends on
 internals that change without notice and can forge what the derive would
 have checked. Any identifier beginning `__private`, `__derived` or
-`__Derived` is refused, raw (`r#__derived_new`) or not; a rename must name
-the original in its `use`, so it is refused there.
+`__Derived` is refused; a rename must name the original in its `use`, so
+it is refused there.
 """
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ import re
 from worth_app_guard.app import App
 from worth_app_guard.source import Finding
 
-INTERNAL = re.compile(r"(?<![\w#])(?:r#)?(__(?:private|derived|Derived)\w*)")
+INTERNAL = re.compile(r"\b(__(?:private|derived|Derived)\w*)")
 
 
 def check(app: App):

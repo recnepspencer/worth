@@ -147,8 +147,8 @@ emits. Application code should derive both. These hidden items are not a
 compile-time seal: code that names them compiles. The app guard refuses
 them in an app: `macro-private` refuses the hidden names, and
 `manual-codec` refuses hand-written `WorthBinaryValue` and `FieldType`
-impls, fingerprints defined or delegated by hand, and serde byte formats
-beside column bytes (`tools/worth_app_guard/README.md`).
+impls, which is where a fingerprint could be delegated by hand
+(`tools/worth_app_guard/README.md`).
 
 The fingerprints of WORTH's own storage records do not change with these
 rules. Known-answer tests pin `RootDelta`'s wire tag and the checkpoint
