@@ -111,7 +111,12 @@ struct Line {
 /// only when they share an epoch; versions never advance across epochs.
 /// The final component isolates an owner-scoped relation. Its clock
 /// advances only on those readings, including across intervening row reads.
-pub(crate) type Audience = ([u8; 32], BranchId, CommitId, Option<&'static str>);
+pub(crate) type Audience = (
+    [u8; 32],
+    BranchId,
+    CommitId,
+    Option<(&'static str, Option<&'static [worth_query_decl::FieldId]>)>,
+);
 
 /// The versions of every audience the home's memo followed recently.
 #[derive(Default)]

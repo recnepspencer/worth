@@ -1,4 +1,5 @@
-use super::{footprint, recipe, MemoDisclosure, Pinned, PinnedSnapshot, Reading, Versions};
+use super::keys::{footprint, recipe};
+use super::{MemoDisclosure, Pinned, PinnedSnapshot, Reading, Versions};
 use crate::memo::{ProducerStats, Selection};
 use crate::{Error, Home};
 use std::sync::Arc;

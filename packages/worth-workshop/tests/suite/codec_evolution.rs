@@ -140,7 +140,7 @@ fn foreman<P>(home: &Home<P>) -> Test<Session<P>> {
         (
             "rows",
             Rights::of(&rows),
-            GrantTarget::Scope(ScopeKey::new(0)),
+            GrantTarget::Scope(ScopeKey::DEFAULT),
         ),
         ("main", Rights::of(&branch), GrantTarget::Branch(MAIN)),
     ] {

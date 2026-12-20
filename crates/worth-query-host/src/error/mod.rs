@@ -13,18 +13,7 @@ use worth_id::{BranchId, CommitId, EntityId, HomeId};
 pub(crate) use unknown::Unknown;
 pub use worth_id::RefusalKind;
 
-/// Why a cursor handed back to the home was refused.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum CursorRefusal {
-    /// The bytes are not a cursor this home's encoding produces.
-    Malformed,
-    /// The authentication tag does not match: the cursor was forged or
-    /// altered after it was issued.
-    Forged,
-    /// The cursor was issued for another home, branch, query, parameters,
-    /// filter or order.
-    Foreign,
-}
+pub use kind::CursorRefusal;
 
 /// Why a front-door operation refused.
 #[derive(Clone, Debug)]
@@ -143,6 +132,8 @@ pub enum Error {
     FootprintViolation,
     /// The declared inputs of ranked producers contain a cycle.
     ProducerStageCycle,
+    /// A memoized producer demanded an ancestor of its own computation.
+    CyclicProducerDependency,
     /// A required producer refused the inputs a commit gave it, so the
     /// whole commit, with every output coupled to it, was refused.
     ProducerRefused {
@@ -240,6 +231,7 @@ impl fmt::Display for Error {
             Self::ProducerUnregistered { producer } => write!(f, "required producer `{producer}` has no implementation; register it with HomeBuilder::produce"),
             Self::IdempotencyUnknown { reason } => write!(f, "the keyed run's outcome is unknown ({reason:?}): its key predates the retention watermark and no receipt answers it; reconcile out of band, never retry blindly"),
             Self::FootprintViolation => f.write_str("ranked reads exceed the declared footprint"),
+            Self::CyclicProducerDependency => f.write_str("cyclic memoized producer dependency"),
             Self::ProducerStageCycle => f.write_str("cyclic ranked producer stages"),
             Self::ProducerRefused { reason } => write!(f, "a required producer refused the commit: {reason}"),
             Self::Formula { entity, field, span: Some((start, end)), reason } => write!(f, "the formula written to `{entity}.{field}` does not admit at bytes {start}..{end}: {reason}"),
@@ -309,6 +301,7 @@ impl Error {
             | Self::ProducerUnregistered { .. }
             | Self::FootprintViolation
             | Self::ProducerStageCycle
+            | Self::CyclicProducerDependency
             | Self::ProducerRefused { .. }
             | Self::IdempotencyUnknown { .. }
             | Self::Formula { .. }
@@ -381,6 +374,7 @@ impl Error {
             | Self::ProducerUnregistered { .. }
             | Self::FootprintViolation
             | Self::ProducerStageCycle
+            | Self::CyclicProducerDependency
             | Self::ProducerRefused { .. }
             | Self::IdempotencyUnknown { .. }
             | Self::Formula { .. }

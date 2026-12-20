@@ -87,14 +87,14 @@ impl CommitPreview {
         let Evidence::Action(prepared, fresh) = &self.evidence else {
             // A disclosed merge may have assumed target for invisible disputes.
             // Never replay those assumptions on a different publication.
-            return self.home.release_on(views, until, false, |root| {
+            return self.home.release_on(views, &[], until, false, |root| {
                 Ok(Arc::ptr_eq(root, &self.base).then(|| root.clone()))
             });
         };
-        if self.home.release(views, until, false)? {
+        if self.home.release(views, &[], until, false)? {
             return Ok(true);
         }
-        self.home.release_on(views, until, false, |published| {
+        self.home.release_on(views, &[], until, false, |published| {
             if Arc::ptr_eq(published, &self.base) {
                 return Ok(Some(self.root.clone()));
             }

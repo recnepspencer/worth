@@ -107,7 +107,7 @@ pub(crate) fn changes_between(
 ) -> Result<Option<Vec<RowChange>>, Error> {
     let limit = bytes / size_of::<FieldId>();
     let mut rows = RowChanges::default();
-    let within = view.diff_from_within(from, limit, &mut |diff| {
+    let within = view.diff_from_within(from, None, limit, &mut |diff| {
         rows.note(core, &diff);
         Ok(())
     })?;

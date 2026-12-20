@@ -11,6 +11,7 @@ mod suite {
     mod manifests;
     mod memo_writer_and_class_owners;
     mod merge_candidates;
+    mod nested_confined_produce;
     mod passkey_device;
     mod price_review;
     mod purchase_flow;

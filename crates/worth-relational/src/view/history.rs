@@ -146,7 +146,7 @@ impl ReadView {
     /// and purpose.
     pub fn diff_from(&self, from: &ReadView) -> Result<Vec<RowDiff>, Error> {
         let mut diffs = Vec::new();
-        self.diff_from_within(from, usize::MAX, &mut |diff| {
+        self.diff_from_within(from, None, usize::MAX, &mut |diff| {
             diffs.push(diff);
             Ok(())
         })?;
@@ -159,13 +159,16 @@ impl ReadView {
     /// so how much was written to rows the audience may not see never
     /// decides whether it is crossed (S8): two worlds differing only in
     /// hidden writes answer alike. At most `limit` diffs are buffered.
+    /// A supplied footprint restricts both disclosure and the limit to
+    /// the watched aspects and their rows' presence changes.
     pub fn diff_from_within(
         &self,
         from: &ReadView,
+        footprint: Option<&WatchFootprint>,
         limit: usize,
         visit: &mut dyn FnMut(RowDiff) -> Result<(), Error>,
     ) -> Result<bool, Error> {
-        let keys = self.differing(from, |_| true)?;
+        let keys = self.differing(from, |key| footprint.is_none_or(|watch| watch.covers(key)))?;
         let (old, new) = (from.rows(), self.rows());
         let mut disclosed = Vec::new();
         let flow = from.disclose(|before| {
