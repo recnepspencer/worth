@@ -1,6 +1,8 @@
 //! The settled head of an action or merge, readable only while its
 //! `inspect` runs: [`PreviewSnapshot`].
 
+mod batch;
+
 use worth_id::{EntityId, Stamp};
 use worth_query_decl::{
     AllOpen, BlobSlot, Declares, Entity, EntityRef, FieldRef, Index, Naming, Producer, Query,
@@ -124,7 +126,7 @@ use crate::Error;
 /// }
 /// ```
 pub struct PreviewSnapshot<'a, P> {
-    settled: &'a PinnedSnapshot<P>,
+    pub(crate) settled: &'a PinnedSnapshot<P>,
 }
 
 impl<'a, P> PreviewSnapshot<'a, P> {

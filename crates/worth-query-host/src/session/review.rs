@@ -77,8 +77,7 @@ impl<P: WorthProgram> MergeReview<P> {
                 let snapshot =
                     PinnedSnapshot::previewed((&core, preview.blobs().clone()), settled, reader);
                 let answer = f(&PreviewSnapshot::lend(&snapshot));
-                let seen = snapshot.pinned().view()?;
-                core.release_after(ReleaseFence::Settled(preview, &[&seen]), None, || answer)
+                snapshot.release_preview(preview, None, answer)
             },
         )
     }

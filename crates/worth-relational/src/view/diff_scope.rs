@@ -125,8 +125,8 @@ pub(super) fn affected_entities(
 /// observationally identical to full-scan disclosure on both answers and
 /// refusals (S8).
 pub(super) fn incremental_eligible(view: &ReadView, from: &ReadView) -> Result<bool, Error> {
-    let compatible_heads = view.head.id == from.head.id
-        || (view.selected.id == view.head.id && from.selected.id == from.head.id);
+    let compatible_heads = (view.at_head() && from.at_head())
+        || (view.is_head(&from.head) && from.is_head(&view.head));
     if !compatible_heads {
         return Ok(false);
     }
@@ -170,10 +170,9 @@ fn traversal_cannot_exceed_budget(view: &ReadView, from: &ReadView) -> Result<bo
     let range = RowKey::cluster_range(Scope::Branch, SystemCluster::RelationOut.id());
     let mut edges = from.rows().range_stamp(&range)?.count;
     edges = edges.max(view.rows().range_stamp(&range)?.count);
-    if from.selected.id != from.head.id {
+    if !from.at_head() {
         edges = edges.max(from.head.snapshot.rows.range_stamp(&range)?.count);
-    }
-    if view.selected.id != view.head.id && view.head.id != from.head.id {
+    } else if !view.at_head() {
         edges = edges.max(view.head.snapshot.rows.range_stamp(&range)?.count);
     }
     let Ok(max_edges) = usize::try_from(edges) else {

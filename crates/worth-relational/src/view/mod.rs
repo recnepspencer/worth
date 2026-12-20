@@ -72,6 +72,8 @@ pub struct ReadView {
     pub(crate) branch: BranchId,
     pub(crate) selected: Arc<CommitNode>,
     pub(crate) head: Arc<CommitNode>,
+    // A merge substitutes candidate rows without publishing a new relation epoch.
+    merged: bool,
     pub(crate) audience: Audience,
     /// Rows this view and its clones have projected through disclosure.
     projected: Arc<AtomicU64>,
@@ -98,6 +100,7 @@ impl ReadView {
             branch: self.branch,
             selected: self.selected.clone(),
             head: self.head.clone(),
+            merged: self.merged,
             audience: self.audience,
             projected: self.projected.clone(),
             access: self.access.clone(),
@@ -113,7 +116,15 @@ impl ReadView {
         &self.schema
     }
     pub fn at_head(&self) -> bool {
-        self.selected.id == self.head.id
+        self.is_head(&self.selected)
+    }
+    // A merge candidate and its published target share a commit ID.
+    fn is_head(&self, commit: &CommitNode) -> bool {
+        if self.merged {
+            std::ptr::eq(commit, self.head.as_ref())
+        } else {
+            commit.id == self.head.id
+        }
     }
     pub fn observes_root(&self, root: &Arc<DbRoot>) -> bool {
         Arc::ptr_eq(&self.root, root)
@@ -151,6 +162,7 @@ impl ReadView {
             branch,
             selected,
             head,
+            merged: false,
             audience,
             projected: Arc::default(),
             access: None,
@@ -258,7 +270,7 @@ impl ReadView {
         let selected_rows;
         let head_rows = RowCursor::new(&self.head.snapshot.rows);
         let head = self.head_facts(&home, &head_rows)?;
-        let read = if commit.id == self.head.id {
+        let read = if self.is_head(commit) {
             self.disclosed_by(&head, None, read)
         } else {
             selected_rows = RowCursor::new(&commit.snapshot.rows);

@@ -36,11 +36,17 @@ fn observed_change(before: Option<&DisclosedRow>, after: Option<&DisclosedRow>) 
 
 impl ReadView {
     /// Select this commit or an ancestor, sharing the answer's head fence
-    /// and disclosure evidence. The snapshot pin retains blobs only along
+    /// and disclosure evidence. On a merge candidate the target commit
+    /// selects its published rows, still fenced by the candidate.
+    /// The snapshot pin retains blobs only along
     /// this history, even if the branch later disappears.
     pub fn revision(&self, commit: CommitId) -> Result<Self, Error> {
         if commit == self.commit() {
-            return Ok(self.share());
+            let mut revision = self.share();
+            if self.merged {
+                revision.selected = self.root.commit(commit)?;
+            }
+            return Ok(revision);
         }
         if self.root.graph.advance(self.commit(), commit)?.0 != MergeAdvance::UpToDate {
             return Err(Error::UnknownCommit(commit));
@@ -271,6 +277,8 @@ impl ReadView {
             return Err(Error::ForeignView);
         }
         if self.branch == from.branch
+            && !self.merged
+            && !from.merged
             && self.relation_epoch() == from.relation_epoch()
             && self.posture()? == from.posture()?
         {
