@@ -45,6 +45,12 @@ pub(crate) fn impls(mut input: DeriveInput, codec: Codec) -> TokenStream {
     }
     let (impl_generics, ty_generics, where_clause) = input.generics.split_for_impl();
     let (field_impl_generics, _, field_where_clause) = field_generics.split_for_impl();
+    let fields: Vec<_> = match &input.data {
+        syn::Data::Struct(s) => s.fields.iter().collect(),
+        syn::Data::Enum(e) => e.variants.iter().flat_map(|v| &v.fields).collect(),
+        syn::Data::Union(_) => Vec::new(),
+    };
+    let types = fields.iter().map(|f| &f.ty);
     let Codec {
         fingerprint,
         min_wire_bytes,
@@ -56,6 +62,12 @@ pub(crate) fn impls(mut input: DeriveInput, codec: Codec) -> TokenStream {
         #bounded
         impl #impl_generics ::worth_query_decl::WorthBinaryValue for #ident #ty_generics #where_clause {
             const FINGERPRINT: ::worth_query_decl::TypeFingerprint = #fingerprint;
+            const REFERENCES: ::worth_query_decl::References =
+                if Self::FINGERPRINT.opaque_max_bytes().is_some() {
+                    ::worth_query_decl::References::Unknown
+                } else {
+                    ::worth_query_decl::References::None #(.combine(<#types as ::worth_query_decl::WorthBinaryValue>::REFERENCES))*
+                };
             const MIN_WIRE_BYTES: usize = {
                 let width: usize = #min_wire_bytes;
                 ::core::assert!(width >= 1, "a WorthBinaryValue must encode to at least one byte");
@@ -76,6 +88,7 @@ pub(crate) fn impls(mut input: DeriveInput, codec: Codec) -> TokenStream {
         }
         #marker
         impl #field_impl_generics ::worth_query_decl::FieldType for #ident #ty_generics #field_where_clause {
+            const REFERENCE_CONTENT: ::worth_query_decl::References = <Self as ::worth_query_decl::WorthBinaryValue>::REFERENCES;
             const SHAPE: ::worth_query_decl::FieldShape = ::worth_query_decl::FieldShape::atomic()
                 .holding(<Self as ::worth_query_decl::WorthBinaryValue>::FINGERPRINT);
             const IDENTITY: ::worth_query_decl::TypeFingerprint = <Self as ::worth_query_decl::WorthBinaryValue>::FINGERPRINT;

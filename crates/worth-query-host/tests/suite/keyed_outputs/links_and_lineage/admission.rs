@@ -6,6 +6,7 @@ use worth_query_decl::{ProgramDecl, WorthEntity, WorthProgram};
 #[derive(WorthSchema)]
 #[worth(entity = "shipping.invoice")]
 pub struct InvoiceCopy {
+    #[worth(weak_ref = "invoice supplier at issue")]
     pub supplier: EntityRef<Supplier>,
 }
 

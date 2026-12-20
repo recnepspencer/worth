@@ -45,6 +45,7 @@ mod earlier {
     pub struct Bay {
         pub label: BoundedString<16>,
         pub inspection: Inspection,
+        #[worth(no_refs)]
         pub invite: super::RawIcsPayload,
     }
 
@@ -82,6 +83,7 @@ mod current {
     pub struct Bay {
         pub label: BoundedString<16>,
         pub inspection: Inspection,
+        #[worth(no_refs)]
         pub invite: super::RawIcsPayload,
     }
 

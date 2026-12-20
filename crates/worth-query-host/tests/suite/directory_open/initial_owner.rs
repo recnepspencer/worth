@@ -256,6 +256,7 @@ struct Cabinet {
 #[derive(WorthSchema)]
 #[worth(entity = "rollout.note")]
 struct NoteBeforeClass {
+    #[worth(weak_ref = "cabinet of origin before class adoption")]
     pub cabinet: EntityRef<Cabinet>,
 }
 

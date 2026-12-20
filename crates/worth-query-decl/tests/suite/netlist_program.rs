@@ -66,6 +66,7 @@ pub struct Samples {
 #[derive(WorthSchema)]
 #[worth(entity = "netlist.waveform")]
 pub struct Waveform {
+    #[worth(weak_ref = "sampled cell at recording time")]
     pub cell: EntityRef<Cell>,
     pub samples: BlobField<Samples>,
     pub tags: BTreeSet<BoundedString<16>>,

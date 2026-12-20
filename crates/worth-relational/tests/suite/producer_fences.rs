@@ -1,4 +1,5 @@
 //! Recheck producer reads when a sealed edit lands on a different head.
+mod linked_replay;
 mod ranked_probes;
 mod ranked_waves;
 mod settled_names;

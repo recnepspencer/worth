@@ -9,11 +9,15 @@ CASES = [
         "#[derive(Debug, worth_query_decl::WorthSchema)]\n"
         "pub struct Note {\n    #[worth(sensitive)]\n    pub about: Ref<Order>,\n"
         "    pub by: Option<EntityRef<User>>,\n}\n")}, advisories=2),
-    Case("disclosed_with before or after the derive classes every reference", {"src/lib.rs": (
+    Case("only the via field is backed by the class", {"src/lib.rs": (
         "#[worth(disclosed_with = PurchaseOrder, via = po)]\n#[derive(WorthSchema)]\n"
         "pub struct PoLine { pub po: EntityRef<PurchaseOrder> }\n"
         "#[derive(WorthSchema)]\n#[worth(entity = \"shop.audit\", disclosed_with = User, via = subject)]\n"
-        "pub struct Audit {\n    pub subject: EntityRef<User>,\n    pub order: EntityRef<Order>,\n}\n")}),
+        "pub struct Audit {\n    pub subject: EntityRef<User>,\n    pub order: EntityRef<Order>,\n}\n")}, advisories=1),
+    Case("inferred owner, explicit link and historical pointer", {"src/lib.rs": (
+        '#[derive(WorthSchema)] #[worth(disclosed_with = Desk)] struct Ticket {'
+        'desk: EntityRef<Desk>, #[worth(link = FiledBy)] by: EntityRef<User>,'
+        '#[worth(weak_ref = "former clerk")] prior: Option<EntityRef<User>> }')}),
     Case("references outside a schema, in comments, and on enums", {"src/lib.rs": (
         "#[derive(Debug)]\npub struct View { pub po: EntityRef<PurchaseOrder> }\n"
         "#[derive(WorthSchema)]\npub struct Plain {\n    // pub po: EntityRef<PurchaseOrder>,\n    pub n: u64,\n}\n"

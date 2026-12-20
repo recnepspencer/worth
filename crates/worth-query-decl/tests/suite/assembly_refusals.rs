@@ -18,6 +18,7 @@ pub struct Site {
 #[derive(WorthSchema)]
 #[worth(entity = "refuse.task")]
 pub struct Task {
+    #[worth(weak_ref = "site of origin")]
     pub site: EntityRef<Site>,
     pub score: CanonicalF64,
     pub rank: u32,
@@ -26,6 +27,7 @@ pub struct Task {
 #[derive(WorthSchema)]
 #[worth(entity = "refuse.pin", scope = home)]
 pub struct Pin {
+    #[worth(weak_ref = "pinned task history")]
     pub task: EntityRef<Task>,
 }
 

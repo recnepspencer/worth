@@ -9,6 +9,9 @@ In the 20-package core, `worth-schema` owns declarations and their laws
 (5,000 production lines maximum). `worth-relational` binds them to tracked
 reads, extractors and commit checks (56,000 lines maximum). The two
 application facades remain `worth-query-decl` and `worth-query-host`.
+The reference metadata, coverage and linked-input declarations bring
+`worth-query-decl` to 10,869 production lines. Its guard ceiling rises
+from 10,500 to that measured count.
 
 ## 1. Graph traversals and edge scans
 
@@ -24,6 +27,53 @@ application facades remain `worth-query-decl` and `worth-query-host`.
 | Typed graph reads | `worth-query-host/src/read/graph.rs::Walk` | The consumer's `walk`, `neighbors`, `edge`, `reaches` and `component` over typed `WalkRelation` values. |
 | Connected components | `worth-relational/src/view/walks.rs::ReadView::component_fields` | Check both endpoint tables against the root, then traverse and project under one disclosure. A visible symmetric link between distinct rows costs four adjacency visits across its two endpoints. |
 | Table-scoped scans | `worth-relational/src/rows/key.rs::RowKey::tables_range` | The key range of one table, so a scan never reads another's rows. |
+
+### Stored references and linked inputs
+
+`worth-query-decl/src/program/references.rs` checks every stored field at
+assembly. A co-disclosed child's inferred or explicit `via` field already
+has a backing edge. Classify every other pointer, including references
+inside options, collections, structs and enum variants.
+
+- Put `#[worth(link = LineOf)]` on `po: EntityRef<PurchaseOrder>` or its
+  optional form. Register the exact directed relation from this row to
+  that target with `max_out = 1` and block or cascade deletion. Each link
+  binds one field, even when two relations share both endpoints. Declare
+  both writes on the action and set the field and edge in one draft.
+  Clear an optional field and remove its edge together.
+  `worth-relational/src/constraints/links.rs` checks the final pair on
+  writes, candidate settlement, merge, revert and replay.
+- Use `#[worth(weak_ref = "original author of the imported revision")]`
+  for historical pointers whose targets may disappear. Give a nonblank
+  reason. Opaque and manual codecs with unknown contents also need a
+  decision. Use `#[worth(no_refs)]` only when the representation contains
+  no references. Assembly refuses this assertion on known references.
+
+Call `program.require_relation_coverage::<PurchaseOrder>(Direction::Incoming,
+[Watch::links::<LineOf>()])?` after assembly. The list must cover the exact
+registered declarations once each. Check `Direction::Outgoing` separately.
+A self-relation participates in both lists.
+
+Use `draft.insert_class_child_keyed(owner, b"param/w", row)?` for a named
+occurrence. `worth-relational/src/commit/tx_class.rs` derives its ID from
+the child table, full owner ID and framed key. The row must name that owner
+and inherits its scope and cluster. Equal first births converge. Divergent
+values on one field use ordinary field conflicts. Deleting and recreating
+a slug with a different owner ID starts a separate set of children.
+
+A required producer may declare `reads(Definition), linked(DefinitionPlugin,
+PluginBundleRow::MANIFEST)` and call
+`reads.linked_field::<DefinitionPlugin, _, _>(definition, PluginBundleRow::MANIFEST)?`.
+Only mark an open, authored target field `#[worth(public_projection)]` if
+every observer of the result may learn the association's presence and the
+projected value, independently of the target's grants. This confers no
+general read of the target. `worth-relational/src/schema/producer_reads/linked.rs`
+checks the release before probing the link. Missing proof refuses settlement
+with `ReleaseUnavailable`, even if the installer can read the target or the
+callback catches the error. A permitted read tracks the outgoing range
+(including absence), placement and field. An absent edge or absent optional
+value yields `None`. Recovery binds the projection and relation declarations
+to retained outputs.
 
 ## 2. Authz, disclosure and capability probes
 

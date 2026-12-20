@@ -54,6 +54,7 @@ impl<T> fmt::Debug for BlobField<T> {
 }
 
 impl<T: WorthBinaryValue> WorthBinaryValue for BlobField<T> {
+    const REFERENCES: crate::References = T::REFERENCES;
     const FINGERPRINT: TypeFingerprint = TypeFingerprint::__derived_new("worth.blob_field", 1)
         .__derived_field("blob", BlobRef::FINGERPRINT)
         .__derived_field("content", T::FINGERPRINT);
@@ -70,6 +71,7 @@ impl<T: WorthBinaryValue> WorthBinaryValue for BlobField<T> {
 
 impl<T> __DerivedFieldMarker for BlobField<T> {}
 impl<T: FieldType + WorthBinaryValue> FieldType for BlobField<T> {
+    const REFERENCE_CONTENT: crate::References = Self::REFERENCES;
     const SHAPE: FieldShape = FieldShape::stored(ValueKind::Blob);
     const IDENTITY: TypeFingerprint = Self::FINGERPRINT;
 

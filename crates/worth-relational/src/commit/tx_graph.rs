@@ -249,6 +249,14 @@ impl super::FieldWrites<'_> {
     ) -> Result<EntityId, Error> {
         self.tx.create_child(table, owner)
     }
+    pub fn insert_class_child_keyed(
+        &mut self,
+        table: worth_id::TableId,
+        owner: EntityId,
+        key: &[u8],
+    ) -> Result<EntityId, Error> {
+        self.tx.insert_class_child_keyed(table, owner, key)
+    }
     pub fn insert_keyed(
         &mut self,
         table: worth_id::TableId,

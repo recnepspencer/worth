@@ -164,6 +164,11 @@ the source as written, as does one reading a formula field withheld from
 its writer, whatever that field holds. A formula's value is absent until
 its commit settles it, and settles absent when it fails to evaluate
 (dividing by zero, say), so the commit lands whatever the values it read.
+For a cross-class producer input, declare the exact `linked(Relation, Target::FIELD)`
+and use `reads.linked_field` on the subject. Review the release before exposing a
+`public_projection`. The [reference rules](primitives.md#stored-references-and-linked-inputs)
+also describe `link`, `weak_ref` and exhaustive relation coverage.
+
 A required producer (`ProducerReads::field`) may also read fields of rows
 disclosed with its subject's owner, when its `reads(..)` names them.
 Use `reads.neighbors::<Link>(id)?` or `reads.neighbors_in::<Link>(id)?`
@@ -835,7 +840,7 @@ of a quorum action goes through `act_approved`.
 
 **`Draft` methods.**
 
-- rows: `insert`, `insert_keyed`, `insert_owned`, `reparent`, `move_scope`, `put`, `set`, `clear`, `add`
+- rows: `insert`, `insert_keyed`, `insert_class_child_keyed`, `insert_owned`, `reparent`, `move_scope`, `put`, `set`, `clear`, `add`
   (for `Counter`), `delete`;
 - `draft.row(id)?` requires the full row and `draft.get(id)?` returns an
   optional full row. Both see the attempt's own writes. A withheld field
@@ -866,7 +871,7 @@ insert a key alike merge into one row carrying both branches' children
 and relations. Plain fields they set unalike, and counters they open at
 unequal counts, conflict as `BothModified` (`MergeReview::choose` resolves
 them); other fields merge by their declared law. Owned rows, principals,
-rows disclosed with an owner, and home rows take no key. The key names
+co-disclosed children and home rows take no scope key. The key names
 the row, not one lifetime: after a delete it inserts again under the same
 id, and a row moved with `move_scope` keeps the id of its first scope, so
 the key there stays taken.
@@ -878,6 +883,12 @@ Use the same constructor when granting access and when calling
 `draft.in_scope(scope)`. Names and namespaces must be nonempty. The
 three families are disjoint. Within a family, distinct inputs can collide
 in the 62-bit hash. Account for that risk when designing access boundaries.
+
+**Keyed children.** For a row disclosed with an owner, use
+`draft.insert_class_child_keyed(owner, b"param/w", row)?`. Its reference
+field must point to that owner. The owner ID takes the place of a scope in
+the key, so a scope move preserves the handle and a replacement owner gets
+distinct children.
 
 **Moving a row.** Declare `#[worth(writes(Task))]` on the action and call
 `draft.move_scope(task, destination)?` with an `EntityRef<Task>` and a

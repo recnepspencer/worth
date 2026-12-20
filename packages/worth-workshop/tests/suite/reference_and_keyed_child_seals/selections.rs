@@ -1,0 +1,84 @@
+//! Two optional relations with the same endpoints cannot stand in for one another.
+use super::*;
+
+#[derive(WorthSchema)]
+#[worth(entity = "parts.selection")]
+pub struct Selection {
+    #[worth(link = Selected)]
+    pub selected: Option<EntityRef<Bundle>>,
+    #[worth(link = Fallback)]
+    pub fallback: Option<EntityRef<Bundle>>,
+}
+
+#[derive(WorthSchema)]
+#[worth(relation = "parts.selected", from = Selection, to = Bundle, max_out = 1)]
+pub struct Selected;
+
+#[derive(WorthSchema)]
+#[worth(relation = "parts.fallback", from = Selection, to = Bundle, max_out = 1)]
+pub struct Fallback;
+
+#[test]
+fn a_resolved_clear_cannot_publish_the_other_branches_replacement_edge() -> Test {
+    let home = open(&RamDisk::new())?;
+    let s = member(&home, true)?;
+    let bundle = |manifest| Bundle {
+        manifest,
+        internal: 0,
+        revision: 1,
+    };
+    let (id, a, b) = edit(&s, |d| {
+        Ok((
+            d.insert(Selection {
+                selected: None,
+                fallback: None,
+            })?,
+            d.insert(bundle(1))?,
+            d.insert(bundle(2))?,
+        ))
+    })?;
+    assert!(edit(&s, |d| {
+        d.set(id, Selection::SELECTED, Some(a))?;
+        d.relate::<Fallback>(id, a)
+    })
+    .is_err());
+    edit(&s, |d| {
+        d.set(id, Selection::SELECTED, Some(a))?;
+        d.relate::<Selected>(id, a)
+    })?;
+    let birth = s.pin()?.commit();
+    let branches = s.branches();
+    let fork = branches.create("cleared")?;
+    branches.switch(fork)?;
+    edit(&s, |d| {
+        d.set(id, Selection::SELECTED, None)?;
+        d.unrelate::<Selected>(id, a)
+    })?;
+    branches.switch(MAIN)?;
+    edit(&s, |d| {
+        d.set(id, Selection::SELECTED, Some(b))?;
+        d.unrelate::<Selected>(id, a)?;
+        d.relate::<Selected>(id, b)
+    })?;
+    let replacement = s.pin()?.commit();
+    let review = branches.preview_merge(fork, None)?;
+    let [conflict] = review.field_conflicts() else {
+        return Err("expected one pointer conflict".into());
+    };
+    assert_eq!(conflict.is(Selection::SELECTED), Some(id));
+    let mut choices = review.resolutions();
+    review.choose(&mut choices, conflict, Side::Source)?;
+    assert!(review.with_candidate(&choices, |p| p.row(id)).is_err());
+    assert!(branches
+        .merge_branch(fork, Some(&choices), None, None)
+        .is_err());
+    assert!(branches.revert_commit(birth).is_err());
+    assert_eq!(s.pin()?.commit(), replacement);
+    assert_eq!(s.pin()?.row(id)?.selected, Some(b));
+    assert!(s.pin()?.edge::<Selected>(id, b)?);
+    branches.revert_commit(replacement)?;
+    assert_eq!(s.pin()?.row(id)?.selected, Some(a));
+    assert!(s.pin()?.edge::<Selected>(id, a)?);
+    assert!(!s.pin()?.edge::<Selected>(id, b)?);
+    Ok(())
+}

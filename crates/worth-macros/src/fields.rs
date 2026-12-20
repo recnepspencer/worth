@@ -244,6 +244,20 @@ pub(crate) fn emit_row(
         if field.attrs.flag("cross_partition")? {
             merging.extend(quote!(.cross_partition()));
         }
+        if let Some(entry) = field.attrs.take("link")? {
+            let relation = entry.path()?;
+            merging.extend(quote!(.link::<#relation>()));
+        }
+        if let Some(entry) = field.attrs.take("weak_ref")? {
+            let reason = entry.str()?;
+            merging.extend(quote!(.weak_ref(#reason)));
+        }
+        if field.attrs.flag("no_refs")? {
+            merging.extend(quote!(.no_refs()));
+        }
+        if field.attrs.flag("public_projection")? {
+            merging.extend(quote!(.public_projection()));
+        }
         let derived = match field.attrs.take("derived")? {
             Some(entry) => Some(entry.str()?),
             None => None,
@@ -253,7 +267,7 @@ pub(crate) fn emit_row(
         }
         let attrs = std::mem::replace(&mut field.attrs, Attrs::empty(field.ident.span()));
         attrs.finish(
-            "sensitive, capability = Abilities::Variant, merge = \"lww\" | \"additive_set\" | \"prefer_richer\", manual, manual_when = \"expression\", resolved_by = Abilities::Variant, cross_partition, derived = \"expression\"",
+            "sensitive, capability = Abilities::Variant, merge = \"lww\" | \"additive_set\" | \"prefer_richer\", manual, manual_when = \"expression\", resolved_by = Abilities::Variant, cross_partition, link, weak_ref, no_refs, public_projection, derived = \"expression\"",
         )?;
         let (field_ty, field_name) = (&field.ty, persisted(&field.ident));
         let disclosure = match (sensitive, capability) {

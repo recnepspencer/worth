@@ -60,7 +60,24 @@ pub fn validate_shapes(
             ));
         }
     }
+    let mut linked = BTreeSet::new();
     for relation in relations.values() {
+        if let Some((field, _)) = relation.linked_field() {
+            let decl = aspects.get(&field).ok_or(Error::UnknownAspect(field))?;
+            if decl.table() != relation.from()
+                || decl.width() != 1
+                || !linked.insert(field)
+                || relation.max_out() != Some(1)
+                || relation.symmetric()
+                || relation.owned()
+                || relation.identified().is_some()
+                || relation.on_delete() == worth_value::DeleteRule::Detach
+            {
+                return Err(Error::Schema(
+                    "a linked field names one directed block or cascade relation",
+                ));
+            }
+        }
         for table in [relation.from(), relation.to()] {
             if !tables.contains(&table) {
                 return Err(Error::UnknownTable(table));

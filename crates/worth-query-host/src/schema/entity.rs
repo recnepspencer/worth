@@ -81,7 +81,7 @@ fn field_aspect(
 ) -> Result<AspectDecl, Error> {
     let shape = field.shape();
     let decl = AspectDecl::field(aspect, table, shape.policy());
-    Ok(match shape.merge() {
+    let decl = match shape.merge() {
         MergeLaw::ThreeWay => decl,
         // Assembly admits only an open Int counter.
         MergeLaw::DeltaSum => AspectDecl::counter(aspect, table, i64::MIN, i64::MAX),
@@ -101,6 +101,11 @@ fn field_aspect(
             }
             decl.manual(manual)
         }
+    };
+    Ok(if field.is_public_projection() {
+        decl.public_projection(field.identity().identity_tag())
+    } else {
+        decl
     })
 }
 

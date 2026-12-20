@@ -66,6 +66,7 @@ pub struct PurchaseOrder {
 #[derive(WorthSchema)]
 #[worth(entity = "workshop.po_line")]
 pub struct PoLine {
+    #[worth(link = LineOf)]
     pub po: EntityRef<PurchaseOrder>,
     pub number: u64,
     pub line: u64,
@@ -76,6 +77,10 @@ pub struct PoLine {
     #[worth(derived = "quantity * unit_price_cents")]
     pub line_total_cents: i64,
 }
+
+#[derive(WorthSchema)]
+#[worth(relation = "workshop.line_of", from = PoLine, to = PurchaseOrder, max_out = 1, cross_context)]
+pub struct LineOf;
 
 #[derive(WorthQuery)]
 #[worth(query = "workshop.purchase_orders", from = PurchaseOrder, ability = Read, order_by(number))]
@@ -88,7 +93,7 @@ pub struct PoLines;
 /// The buyer drafts an order with its lines, each approved at the price
 /// it is drafted at. Only a writer of [`line_scope`] inserts a line.
 #[derive(WorthAction)]
-#[worth(action = "workshop.draft_order", writes(PurchaseOrder, PoLine))]
+#[worth(action = "workshop.draft_order", writes(PurchaseOrder, PoLine, LineOf))]
 pub struct DraftOrder {}
 
 /// The buyer submits an order: its status and its ERP sync, one commit.
@@ -150,6 +155,7 @@ worth_program! {
     name: "workshop",
     version: 1,
     entities: [PurchaseOrder, PoLine],
+    relations: [LineOf],
     records: [JobRun, PluginRecord, WebhookInbox, ExternalCursor, WebhookReply],
     queries: [PurchaseOrders, PoLines],
     actions: [

@@ -21,6 +21,7 @@ pub struct Customer {
 #[derive(WorthSchema)]
 #[worth(entity = "ledger.account", unique(customer, code), unique_global(iban), one_of(state = [Open, Frozen]))]
 pub struct Account {
+    #[worth(weak_ref = "original account holder")]
     pub customer: EntityRef<Customer>,
     pub code: BoundedString<16>,
     pub iban: BoundedString<34>,
@@ -60,6 +61,7 @@ pub struct Transfer {
 #[worth(entity = "ledger.posting", owned_by = Transfer, key = line)]
 pub struct Posting {
     pub line: u16,
+    #[worth(weak_ref = "posting retains the booked account")]
     pub account: EntityRef<Account>,
     pub amount: Decimal,
 }

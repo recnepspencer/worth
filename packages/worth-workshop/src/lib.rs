@@ -48,7 +48,7 @@ pub use integration::{PriceMount, ShipmentMount};
 pub use manifest::{erp_pricing_manifest, erp_sync_manifest};
 pub use program::{
     line_key, line_ref, line_scope, order_key, order_ref, order_scope, AcceptPrice, DraftOrder,
-    ErpSynced, PoLine, PoLines, PurchaseOrder, PurchaseOrders, RevisePrice, ShipmentUpdate,
+    ErpSynced, LineOf, PoLine, PoLines, PurchaseOrder, PurchaseOrders, RevisePrice, ShipmentUpdate,
     SubmitOrder, SupplierPrice, Workshop, ERP_DRAFT, ERP_PRICING, ERP_SUBMITTED, ERP_SYNC,
     ERP_SYNCED, SHIPMENT_CONFIRMED, SHIPMENT_DELIVERED, SHIPMENT_NONE, SHIPMENT_SHIPPED,
 };

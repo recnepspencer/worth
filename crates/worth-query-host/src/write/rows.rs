@@ -37,6 +37,35 @@ impl<P, A> Draft<'_, P, A> {
         self.field_stage().insert_keyed(key, row)
     }
 
+    /// Inserts a child under a semantic key local to this owner occurrence.
+    pub fn insert_class_child_keyed<E: worth_query_decl::ClassChild>(
+        &mut self,
+        owner: EntityRef<E::Owner>,
+        key: &[u8],
+        row: E,
+    ) -> Result<EntityRef<E>, Error>
+    where
+        P: Declares<Entity, E>,
+        A: Writes<E>,
+    {
+        let layout = self.core.lowered.layout(E::ENTITY.table())?;
+        let slots = row.into_slots()?;
+        let id = owner.id();
+        if !matches!(layout.class, Some(crate::schema::ClassSide::Child { via, owner })
+            if owner == id.table() && slots.get(via) == Some(&Some(Value::Entity(id))))
+        {
+            return Err(Error::unsupported(
+                E::ROW_NAME,
+                "the child must name its declared owner",
+            ));
+        }
+        self.visible(id)?;
+        let entity =
+            self.field_stage()
+                .born(layout, slots, None, Placement::KeyedChild(id, key))?;
+        Ok(EntityRef::new(entity)?)
+    }
+
     /// Places registered principal `principal` on the branch as `row` of
     /// the program's principal entity, under the very id the home
     /// registered it as, so relations and path rules reach the principal

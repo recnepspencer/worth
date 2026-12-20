@@ -22,7 +22,9 @@ mod genesis;
 mod grant_rows;
 mod integrity;
 mod laws;
+mod links;
 mod membership;
+pub(crate) use links::check_replayed_links;
 mod references;
 mod rules;
 mod scoped;
@@ -77,6 +79,7 @@ pub(crate) fn check_stage(
     (floors, access, work): (FloorCheck<'_>, RuleAccess<'_>, &worth_exec::Work),
     previewer: Option<&Observes>,
 ) -> Result<(), Error> {
+    links::check_links(schema, draft, changes)?;
     let (invariants, isolation) = (
         spine.invariants.enforced(),
         spine.partition_isolation.enforced(),
@@ -219,6 +222,9 @@ fn check_all(
         crate::rows::SystemCluster::Directory.id(),
     );
     draft.scan(&directory, |key, _| entities.push(key.entity()))?;
+    for &entity in &entities {
+        links::check_source(schema, draft, entity)?;
+    }
     let mut edges = Vec::new();
     let out = crate::rows::RowKey::cluster_range(
         Scope::Branch,

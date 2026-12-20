@@ -14,6 +14,7 @@ pub struct Customer {
 #[derive(WorthSchema)]
 #[worth(entity = "bank.account")]
 pub struct Account {
+    #[worth(weak_ref = "customer of record when the account was opened")]
     pub owner: EntityRef<Customer>,
     pub region: i64,
     pub balance: i64,

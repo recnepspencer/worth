@@ -20,6 +20,7 @@ mod suite {
     mod governed;
     mod group_publication;
     mod inert_rollout;
+    mod linked_projection;
 
     mod access_reuse;
     mod actuator_recovery;

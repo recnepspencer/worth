@@ -53,7 +53,7 @@ pub use clock::{Clock, ManualClock, MonotonicInstant, SystemClock};
 pub use codec::{
     decode_admitted, decode_evolved, decode_key, encode_column, encode_key, ColumnBytes,
     ColumnReader, ColumnWriter, DecodeBudget, KeyBytes, KeyReader, KeyWriter, OrderedKey,
-    TypeFingerprint, WorthBinaryValue,
+    References, TypeFingerprint, WorthBinaryValue,
 };
 pub use error::Error;
 pub use key_range::KeyRange;

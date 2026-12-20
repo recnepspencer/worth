@@ -23,6 +23,11 @@ use crate::schema::EntityLayout;
 pub(super) struct Inputs {
     /// The exact declaration of the producer's subject entity.
     pub(super) subject: EntityDecl,
+    pub(super) linked: Vec<(
+        RelationDecl,
+        worth_query_decl::FieldId,
+        worth_id::SchemaAspectId,
+    )>,
     /// The program's own declaration of every entity the producer reads
     /// or emits: a row type is admitted only if it is exactly this one,
     /// never a same-named twin sharing its table.
@@ -196,6 +201,36 @@ impl<'p, 'r, 'g> ProducerReads<'p, 'r, 'g> {
             .into_iter()
             .map(|id| EntityRef::new(id).map_err(refusal))
             .collect()
+    }
+
+    /// An explicitly declared projection of the subject's sole outgoing
+    /// target. An absent edge or cleared optional field returns `None`.
+    pub fn linked_field<R: WorthRelation, T: FieldType, const I: u16>(
+        &mut self,
+        from: EntityRef<R::From>,
+        field: FieldRef<R::To, T, I>,
+    ) -> Result<Option<T>, Unproduced> {
+        let relation = R::RELATION;
+        if from.id() != self.subject
+            || R::From::ENTITY != self.inputs.subject
+            || !relation.matches_endpoints::<R>()
+        {
+            return Err(self.reads.undisclosed_link());
+        }
+        let Some((_, _, aspect)) = self
+            .inputs
+            .linked
+            .iter()
+            .find(|(r, f, _)| *r == relation && *f == field.id())
+        else {
+            return Err(self.reads.undisclosed_link());
+        };
+        let value = self.reads.linked_field(relation.kind().get(), *aspect)?;
+        value
+            .as_ref()
+            .map(T::from_value)
+            .transpose()
+            .map_err(refusal)
     }
 
     /// Direct targets in entity order. Both endpoint types must be in

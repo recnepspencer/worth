@@ -5,6 +5,7 @@ mod disclosure;
 mod emission;
 pub use emission::EmittedEndpoint;
 pub(crate) use emission::{Emissions, Local, PlannedName};
+mod linked;
 mod logical;
 mod rank;
 mod stored;
@@ -34,6 +35,7 @@ pub(crate) type Produced = Result<(StoredDerivedOutput, Emissions), ProducerFail
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) enum ProducerFailure {
+    Undisclosed,
     Refused(String),
     Store(Arc<worth_store::Error>),
 }
@@ -107,14 +109,8 @@ fn part_stamp(row: &RowVersion, key: &RowKey) -> Option<Stamp> {
 
 /// The tracked reads of one producer evaluation for its subject entity.
 ///
-/// Its output is disclosed with the subject row, so it reads the subject
-/// and, across entities, only the rows of the subject's co-disclosure
-/// class with the same owner entity (see
-/// [`SchemaBuilder::disclosed_with`](crate::SchemaBuilder::disclosed_with)):
-/// any other entity reads exactly as one that does not exist, and a
-/// cluster scan reads only the subject's own cluster. It reads an aspect
-/// only when the output's field policies disclose no more than that
-/// aspect's fields would: a read of any other aspect refuses the commit.
+/// Ordinary reads stay in the subject's disclosure class. Linked reads
+/// require a declared public projection before probing the adjacency.
 pub struct DerivedReads<'r, 'g> {
     reads: &'r mut GraphReads<'g>,
     /// Where a spilled field the producer reads is loaded from.
@@ -134,6 +130,7 @@ pub struct DerivedReads<'r, 'g> {
     emitted: Emissions,
     emission_failed: bool,
     /// A refusal the callback cannot catch: the output refuses with it.
+    undisclosed: bool,
     standing: Option<&'static str>,
     pending: Option<Pending>,
     deferred: &'r dyn Fn(RowKey) -> Option<worth_store::Error>,
@@ -161,6 +158,7 @@ impl<'r, 'g> DerivedReads<'r, 'g> {
             probe: None,
             emitted: Emissions::default(),
             emission_failed: false,
+            undisclosed: false,
             standing: None,
             pending: None,
             deferred,
@@ -177,6 +175,9 @@ impl<'r, 'g> DerivedReads<'r, 'g> {
     /// catches the error. Return the wait to the graph before accepting it.
     pub(crate) fn evaluate(mut self, decl: &DerivedDecl) -> Result<Produced, Pending> {
         let result = self.run(decl);
+        if self.undisclosed {
+            return Ok(Err(ProducerFailure::Undisclosed));
+        }
         if let Some(wait) = self.pending {
             return Err(wait);
         }
@@ -267,6 +268,7 @@ impl<'r, 'g> DerivedReads<'r, 'g> {
         match self.record(read)? {
             Some(Ok((StoredDerivedOutput::Absent, _))) => Ok(None),
             Some(Ok((StoredDerivedOutput::Inline(fields), _))) => self.values(fields).map(Some),
+            Some(Err(ProducerFailure::Undisclosed)) => Err(self.undisclosed_link()),
             Some(Err(ProducerFailure::Refused(reason))) => Err(Unproduced::refused(reason)),
             Some(Err(ProducerFailure::Store(fault))) => Err(self.unavailable(Arc::clone(fault))),
             // A live producer always takes precedence over the reopen

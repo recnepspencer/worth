@@ -22,6 +22,7 @@ pub struct Note {
     pub label: i64,
     #[worth(index(unique_global))]
     pub code: i64,
+    #[worth(weak_ref = "quoted note may have been removed")]
     pub points_to: Option<EntityRef<Note>>,
     #[worth(sensitive)]
     pub salary: i64,

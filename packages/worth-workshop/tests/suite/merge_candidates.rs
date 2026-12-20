@@ -10,7 +10,7 @@ use worth_query_host::{
 };
 use worth_workshop::{
     line_key, line_ref, line_scope, order_key, order_ref, order_scope, AcceptPrice, DraftOrder,
-    PoLine, PoLines, PurchaseOrder, Workshop,
+    LineOf, PoLine, PoLines, PurchaseOrder, Workshop,
 };
 
 type Test<T = ()> = Result<T, Box<dyn std::error::Error>>;
@@ -23,14 +23,14 @@ impl FreshAuthenticator for NoStepUp {
     }
 }
 
-fn open(disk: &RamDisk) -> Test<(Home<Workshop>, OpenReport)> {
+pub(super) fn open(disk: &RamDisk) -> Test<(Home<Workshop>, OpenReport)> {
     let clock = Arc::new(ManualClock::new(Timestamp::from_unix_micros(1)));
     let config = HomeConfig::new(HomeId::from_bytes([3; 16]), clock, CursorKey::new([7; 32]))
         .action_issuer::<AcceptPrice, _>(&FreshAuthIssuer::new(NoStepUp));
     Ok(Home::open(RamMedia::new(disk), config)?)
 }
 
-fn buyer(home: &Home<Workshop>, name: &str) -> Test<Session<Workshop>> {
+pub(super) fn buyer(home: &Home<Workshop>, name: &str) -> Test<Session<Workshop>> {
     let g = home.governance();
     let who = g.register_principal(name.as_bytes())?;
     for (i, target) in [
@@ -60,7 +60,7 @@ fn buyer(home: &Home<Workshop>, name: &str) -> Test<Session<Workshop>> {
     Ok(home.session(who)?)
 }
 
-fn draft(actor: &Session<Workshop>) -> Test {
+pub(super) fn draft(actor: &Session<Workshop>) -> Test {
     let who = actor.principal();
     actor
         .act::<DraftOrder, _>(Run::Fresh, who, None, |d| {
@@ -81,7 +81,7 @@ fn draft(actor: &Session<Workshop>) -> Test {
             )?;
             d.in_scope(line_scope());
             for line in [1, 2] {
-                d.insert_keyed(
+                let id = d.insert_keyed(
                     &line_key(1, line),
                     PoLine {
                         po,
@@ -94,6 +94,7 @@ fn draft(actor: &Session<Workshop>) -> Test {
                         line_total_cents: 0,
                     },
                 )?;
+                d.relate::<LineOf>(id, po)?;
             }
             Ok(())
         })

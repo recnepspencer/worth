@@ -261,6 +261,8 @@ pub trait __DerivedFieldMarker {}
 )]
 // v2-guard: law-trait
 pub trait FieldType: Sized + __DerivedFieldMarker {
+    const REFERENCE_TARGET: Option<std::any::TypeId> = None;
+    const REFERENCE_CONTENT: crate::References = crate::References::Unknown;
     const SHAPE: FieldShape;
     /// The Rust type's identity: distinct for every field type, including
     /// each bound `N`, entity target and payload type, so a [`FieldRef`]
@@ -321,6 +323,12 @@ pub trait FieldType: Sized + __DerivedFieldMarker {
 
 impl<T> __DerivedFieldMarker for Option<T> {}
 impl<T: FieldType> FieldType for Option<T> {
+    const REFERENCE_TARGET: Option<std::any::TypeId> = if T::SHAPE.is_optional() {
+        None
+    } else {
+        T::REFERENCE_TARGET
+    };
+    const REFERENCE_CONTENT: crate::References = T::REFERENCE_CONTENT;
     const SHAPE: FieldShape = T::SHAPE.optional();
     const IDENTITY: TypeFingerprint =
         TypeFingerprint::__derived_new("worth.option", 1).__derived_field("some", T::IDENTITY);

@@ -13,6 +13,7 @@ use crate::{
 macro_rules! fixed_int {
     ($($ty:ty => $name:literal),* $(,)?) => {$(
         impl WorthBinaryValue for $ty {
+    const REFERENCES: crate::References = crate::References::None;
             const FINGERPRINT: TypeFingerprint = TypeFingerprint::__derived_new($name, 1);
             const MIN_WIRE_BYTES: usize = size_of::<$ty>();
 
@@ -34,6 +35,7 @@ fixed_int!(
 );
 
 impl WorthBinaryValue for u32 {
+    const REFERENCES: crate::References = crate::References::None;
     const FINGERPRINT: TypeFingerprint = TypeFingerprint::__derived_new("worth.u32", 1);
     const MIN_WIRE_BYTES: usize = 4;
 
@@ -48,6 +50,7 @@ impl WorthBinaryValue for u32 {
 }
 
 impl WorthBinaryValue for bool {
+    const REFERENCES: crate::References = crate::References::None;
     const FINGERPRINT: TypeFingerprint = TypeFingerprint::__derived_new("worth.bool", 1);
     const MIN_WIRE_BYTES: usize = 1;
 
@@ -62,6 +65,7 @@ impl WorthBinaryValue for bool {
 }
 
 impl WorthBinaryValue for CanonicalF32 {
+    const REFERENCES: crate::References = crate::References::None;
     const FINGERPRINT: TypeFingerprint = TypeFingerprint::__derived_new("worth.f32", 1);
     const MIN_WIRE_BYTES: usize = 4;
 
@@ -82,6 +86,7 @@ impl WorthBinaryValue for CanonicalF32 {
 }
 
 impl WorthBinaryValue for CanonicalF64 {
+    const REFERENCES: crate::References = crate::References::None;
     const FINGERPRINT: TypeFingerprint = TypeFingerprint::__derived_new("worth.f64", 1);
     const MIN_WIRE_BYTES: usize = 8;
 
@@ -102,6 +107,7 @@ impl WorthBinaryValue for CanonicalF64 {
 }
 
 impl WorthBinaryValue for Decimal {
+    const REFERENCES: crate::References = crate::References::None;
     const FINGERPRINT: TypeFingerprint = TypeFingerprint::__derived_new("worth.decimal", 1);
     const MIN_WIRE_BYTES: usize = 17;
 
@@ -119,6 +125,7 @@ impl WorthBinaryValue for Decimal {
 }
 
 impl WorthBinaryValue for BigInt {
+    const REFERENCES: crate::References = crate::References::None;
     const FINGERPRINT: TypeFingerprint = TypeFingerprint::__derived_new("worth.bigint", 1);
     const MIN_WIRE_BYTES: usize = 5;
 
@@ -141,6 +148,7 @@ impl WorthBinaryValue for BigInt {
 }
 
 impl WorthBinaryValue for CivilDate {
+    const REFERENCES: crate::References = crate::References::None;
     const FINGERPRINT: TypeFingerprint = TypeFingerprint::__derived_new("worth.date", 1);
     const MIN_WIRE_BYTES: usize = 4;
 
@@ -157,6 +165,7 @@ impl WorthBinaryValue for CivilDate {
 }
 
 impl WorthBinaryValue for Timestamp {
+    const REFERENCES: crate::References = crate::References::None;
     const FINGERPRINT: TypeFingerprint = TypeFingerprint::__derived_new("worth.timestamp", 1);
     const MIN_WIRE_BYTES: usize = 8;
 
@@ -173,6 +182,7 @@ impl WorthBinaryValue for Timestamp {
 }
 
 impl WorthBinaryValue for EntityId {
+    const REFERENCES: crate::References = crate::References::None;
     const FINGERPRINT: TypeFingerprint = TypeFingerprint::__derived_new("worth.entity", 1);
     const MIN_WIRE_BYTES: usize = EntityId::WIRE_BYTES;
 
@@ -187,6 +197,7 @@ impl WorthBinaryValue for EntityId {
 }
 
 impl WorthBinaryValue for Stamp {
+    const REFERENCES: crate::References = crate::References::None;
     const FINGERPRINT: TypeFingerprint = TypeFingerprint::__derived_new("worth.stamp", 1);
     const MIN_WIRE_BYTES: usize = 12;
 
@@ -204,6 +215,7 @@ impl WorthBinaryValue for Stamp {
 }
 
 impl WorthBinaryValue for PersistentNameId {
+    const REFERENCES: crate::References = crate::References::None;
     const FINGERPRINT: TypeFingerprint = TypeFingerprint::__derived_new("worth.persistent_name", 1);
     const MIN_WIRE_BYTES: usize = PersistentNameId::WIRE_BYTES;
 
@@ -218,6 +230,7 @@ impl WorthBinaryValue for PersistentNameId {
 }
 
 impl WorthBinaryValue for BlobRef {
+    const REFERENCES: crate::References = crate::References::None;
     const FINGERPRINT: TypeFingerprint = TypeFingerprint::__derived_new("worth.blob_ref", 1);
     const MIN_WIRE_BYTES: usize = BlobRef::WIRE_BYTES;
 
@@ -232,6 +245,7 @@ impl WorthBinaryValue for BlobRef {
 }
 
 impl WorthBinaryValue for String {
+    const REFERENCES: crate::References = crate::References::None;
     const FINGERPRINT: TypeFingerprint = TypeFingerprint::__derived_new("worth.text", 1);
     const MIN_WIRE_BYTES: usize = 4;
 
@@ -246,6 +260,7 @@ impl WorthBinaryValue for String {
 
 /// Shared text has the same wire form and fingerprint as owned text.
 impl WorthBinaryValue for Arc<str> {
+    const REFERENCES: crate::References = crate::References::None;
     const FINGERPRINT: TypeFingerprint = String::FINGERPRINT;
     const MIN_WIRE_BYTES: usize = String::MIN_WIRE_BYTES;
 
@@ -270,6 +285,7 @@ fn take_text<'a>(input: &mut ColumnReader<'a>) -> Result<&'a str, Error> {
 }
 
 impl WorthBinaryValue for InlineBytes {
+    const REFERENCES: crate::References = crate::References::None;
     const FINGERPRINT: TypeFingerprint = TypeFingerprint::__derived_new("worth.bytes", 1);
     const MIN_WIRE_BYTES: usize = 4;
 

@@ -188,9 +188,11 @@ fn put_produced(out: &mut ColumnWriter, produced: &Produced) -> Result<(), Value
             }
             out.write(fields)
         }
-        Err(ProducerFailure::Store(_)) => Err(ValueError::NonCanonical {
-            reason: "a failed store read is never a settled output",
-        }),
+        Err(ProducerFailure::Store(_) | ProducerFailure::Undisclosed) => {
+            Err(ValueError::NonCanonical {
+                reason: "a failed store read or denied release is never a settled output",
+            })
+        }
         Err(ProducerFailure::Refused(reason)) => {
             out.write_tag_u8(2);
             out.write(reason)

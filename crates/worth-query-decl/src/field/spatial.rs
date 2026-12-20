@@ -64,6 +64,7 @@ impl<const D: usize> SpatialBox<D> {
 }
 
 impl<const D: usize> WorthBinaryValue for SpatialBox<D> {
+    const REFERENCES: crate::References = crate::References::None;
     const FINGERPRINT: TypeFingerprint = TypeFingerprint::__derived_new("worth.spatial_box", 1)
         .__derived_variant(u16::from_le_bytes([Self::AXES, 0]), "axes")
         .__derived_field("min", <[CanonicalF64; D]>::FINGERPRINT)
@@ -93,6 +94,7 @@ impl<const D: usize> WorthBinaryValue for SpatialBox<D> {
 
 impl<const D: usize> __DerivedFieldMarker for SpatialBox<D> {}
 impl<const D: usize> FieldType for SpatialBox<D> {
+    const REFERENCE_CONTENT: crate::References = crate::References::None;
     const SHAPE: FieldShape = FieldShape::atomic().spatial(Self::AXES);
     const IDENTITY: TypeFingerprint = Self::FINGERPRINT;
 

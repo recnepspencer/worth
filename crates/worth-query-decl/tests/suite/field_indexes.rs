@@ -351,7 +351,9 @@ pub struct Last {
 #[worth(entity = "bounds.span")]
 pub struct Span {
     #[worth(index(interval = end))]
+    #[worth(weak_ref = "recorded start of the interval")]
     pub start: worth_query_decl::EntityRef<First>,
+    #[worth(weak_ref = "recorded end of the interval")]
     pub end: worth_query_decl::EntityRef<Last>,
 }
 

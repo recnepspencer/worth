@@ -48,6 +48,7 @@ pub(super) fn materialize(
                 continue;
             }
             let (output, emitted) = produced.as_ref().map_err(|error| match error {
+                ProducerFailure::Undisclosed => Error::ReleaseUnavailable,
                 ProducerFailure::Store(fault) => Error::Store((**fault).clone()),
                 ProducerFailure::Refused(reason) => Error::Producer(reason.clone()),
             })?;

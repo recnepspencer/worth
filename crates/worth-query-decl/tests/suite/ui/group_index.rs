@@ -16,7 +16,7 @@ pub struct Other {
 #[worth(entity = "bank.allocation", disclosed_with = Account)]
 pub struct Allocation {
     pub account: EntityRef<Account>,
-    pub other: EntityRef<Other>,
+    #[worth(weak_ref = "original allocation provenance")] pub other: EntityRef<Other>,
     pub pocket: Option<i64>,
     pub amount: u64,
 }

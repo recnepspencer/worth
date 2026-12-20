@@ -20,6 +20,7 @@ pub struct Depot {
 #[derive(Debug, WorthSchema)]
 #[worth(entity = "acme.crate")]
 pub struct Crate {
+    #[worth(weak_ref = "depot of origin")]
     pub depot: EntityRef<Depot>,
     pub weight: u16,
     pub note: Option<BoundedString<16>>,

@@ -342,6 +342,7 @@ fn relation(ident: &Ident, attrs: &mut Attrs, fields: &[Field]) -> Result<TokenS
                 <#from as ::worth_query_decl::WorthRow>::ROW_NAME,
                 <#to as ::worth_query_decl::WorthRow>::ROW_NAME,
             )
+            .typed::<Self>()
             .laws(&[#(#laws),*])
             .fields(<Self as ::worth_query_decl::WorthRow>::FIELDS)
             #governance;

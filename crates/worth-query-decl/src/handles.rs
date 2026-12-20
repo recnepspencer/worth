@@ -161,6 +161,7 @@ fn admit_decoded<E: WorthEntity>(id: EntityId) -> Result<EntityRef<E>, worth_val
 }
 
 impl<E: WorthEntity> WorthBinaryValue for EntityRef<E> {
+    const REFERENCES: crate::References = crate::References::Present;
     const FINGERPRINT: TypeFingerprint = crate::field::reference_identity(E::ROW_NAME);
     const MIN_WIRE_BYTES: usize = EntityId::MIN_WIRE_BYTES;
 
@@ -185,6 +186,8 @@ impl<E: WorthEntity> OrderedKey for EntityRef<E> {
 
 impl<E> __DerivedFieldMarker for EntityRef<E> {}
 impl<E: WorthEntity> FieldType for EntityRef<E> {
+    const REFERENCE_TARGET: Option<std::any::TypeId> = Some(std::any::TypeId::of::<E>());
+    const REFERENCE_CONTENT: crate::References = Self::REFERENCES;
     const SHAPE: FieldShape = FieldShape::stored(ValueKind::Entity)
         .keyed()
         .referencing(E::ROW_NAME);
@@ -222,6 +225,7 @@ impl Principal {
 }
 
 impl WorthBinaryValue for Principal {
+    const REFERENCES: crate::References = crate::References::None;
     const FINGERPRINT: TypeFingerprint = TypeFingerprint::__derived_new("worth.principal", 1)
         .__derived_field("id", EntityId::FINGERPRINT);
     const MIN_WIRE_BYTES: usize = EntityId::MIN_WIRE_BYTES;
@@ -247,6 +251,7 @@ impl OrderedKey for Principal {
 
 impl __DerivedFieldMarker for Principal {}
 impl FieldType for Principal {
+    const REFERENCE_CONTENT: crate::References = crate::References::None;
     const SHAPE: FieldShape = FieldShape::stored(ValueKind::Entity).keyed();
     const IDENTITY: TypeFingerprint = Self::FINGERPRINT;
 

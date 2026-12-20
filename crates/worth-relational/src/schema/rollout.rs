@@ -19,6 +19,13 @@ pub(super) fn digest(
     let catalog = &schema.0;
     let (unique, one_of, classes) = (&catalog.unique, &catalog.one_of, &catalog.classes);
     let mut rules = BTreeSet::new();
+    if !catalog.links.is_empty() {
+        rules.insert(
+            schema
+                .bind_links(Derivation::new(Domain::InvariantSet))
+                .finish(),
+        );
+    }
     for invariant in &catalog.invariants {
         let InvariantInput::Nonnegative(aspect) = invariant.input else {
             rules.insert(invariant.dependencies().digest(invariant.name));

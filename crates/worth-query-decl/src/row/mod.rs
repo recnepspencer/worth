@@ -13,11 +13,23 @@ mod view;
 pub use field_ref::{FieldId, FieldRef, RowField};
 pub use view::{disclosed_slot, Disclosed, Seal, Sealed, Shown, ViewSlots};
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum Posture {
+    Inferred,
+    Weak(&'static str),
+    NoRefs,
+    Link(&'static str, std::any::TypeId, std::any::TypeId),
+}
+
 /// One declared field: its name and its type's shape.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct FieldDecl {
     name: &'static str,
     shape: FieldShape,
+    references: crate::References,
+    pub(crate) target_type: Option<std::any::TypeId>,
+    pub(crate) posture: Posture,
+    public_projection: bool,
     identity: TypeFingerprint,
     members: Option<SetMembers>,
     cross_partition: bool,
@@ -31,12 +43,56 @@ impl FieldDecl {
         Self {
             name,
             shape: T::SHAPE,
+            references: T::REFERENCE_CONTENT,
+            target_type: T::REFERENCE_TARGET,
+            posture: Posture::Inferred,
+            public_projection: false,
             identity: T::IDENTITY,
             members: None,
             cross_partition: false,
             derived: None,
             formula: T::FORMULA,
         }
+    }
+
+    pub const fn references(&self) -> crate::References {
+        self.references
+    }
+
+    pub(crate) const fn classified(self, posture: Posture) -> Self {
+        assert!(
+            matches!(self.posture, Posture::Inferred),
+            "a reference has one posture"
+        );
+        Self { posture, ..self }
+    }
+
+    pub const fn weak_ref(self, reason: &'static str) -> Self {
+        self.classified(Posture::Weak(reason))
+    }
+
+    pub const fn no_refs(self) -> Self {
+        self.classified(Posture::NoRefs)
+    }
+
+    pub const fn linked_relation(&self) -> Option<&'static str> {
+        if let Posture::Link(name, ..) = self.posture {
+            Some(name)
+        } else {
+            None
+        }
+    }
+
+    /// Publish this field and its presence as a linked producer input.
+    pub const fn public_projection(self) -> Self {
+        Self {
+            public_projection: true,
+            ..self
+        }
+    }
+
+    pub const fn is_public_projection(&self) -> bool {
+        self.public_projection
     }
 
     /// A field the commit computes from `expression` over the row's other

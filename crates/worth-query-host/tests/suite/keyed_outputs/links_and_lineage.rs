@@ -34,6 +34,7 @@ pub struct Package {
 #[worth(entity = "shipping.manifest")]
 pub struct Manifest {
     pub revision: u64,
+    #[worth(weak_ref = "manifest remembers a retired package")]
     pub item: Option<EntityRef<Package>>,
 }
 

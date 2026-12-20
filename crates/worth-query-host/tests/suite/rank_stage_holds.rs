@@ -50,8 +50,10 @@ pub struct Member {
     pub position: u64,
     pub plan: BoundedString<64>,
     pub pegs: BoundedString<64>,
+    #[worth(weak_ref = "host may disappear during regeneration")]
     pub host: Option<EntityRef<Peg>>,
     /// The member whose raise output this member's layout reads.
+    #[worth(weak_ref = "prior member may be removed")]
     pub after: Option<EntityRef<Member>>,
     pub bias: u64,
 }
