@@ -86,36 +86,44 @@ impl Home {
         action: Option<(&Submission, Details)>,
     ) -> CommitOutcome {
         let (action, details) = action.unzip();
-        let (base, version, mut basis) = match self.enter_writer(pass) {
-            Ok(writer) => (
-                writer.root.clone(),
-                writer.home_version,
-                Basis::writer(&writer),
-            ),
-            Err(error) => return CommitOutcome::ProvenNoEffect(error),
-        };
-        let mut decided = self.prepare(basis.root(&base), lanes, &mut decide);
-        let writer = match self.enter_writer(pass) {
+        let mut writer = match self.enter_writer(pass) {
             Ok(writer) => writer,
-            Err(Error::Poisoned) if matches!(basis, Basis::Writer { .. }) => {
-                return CommitOutcome::ProvenNoEffect(Error::DecisionUnavailable);
-            }
             Err(error) => return CommitOutcome::ProvenNoEffect(error),
         };
-        let moved = writer.home_version != version;
+        // A deferred incarnation always moves home rows inside the cut.
+        // Decide a submission there once, just as for a strict group.
+        let mut optimistic = None;
+        if writer.opening.is_none() || action.is_none() {
+            let base = writer.root.clone();
+            let version = writer.home_version;
+            let basis = Basis::writer(&writer);
+            drop(writer);
+            let decided = self.prepare(basis.root(&base), lanes, &mut decide);
+            writer = match self.enter_writer(pass) {
+                Ok(writer) => writer,
+                Err(Error::Poisoned) if matches!(basis, Basis::Writer { .. }) => {
+                    return CommitOutcome::ProvenNoEffect(Error::DecisionUnavailable);
+                }
+                Err(error) => return CommitOutcome::ProvenNoEffect(error),
+            };
+            let moved = writer.home_version != version || writer.opening.is_some();
+            let retry = matches!(decided, Decided::Ready(_))
+                || matches!(decided, Decided::Nothing(_)) && action.is_some();
+            if !moved || !retry {
+                optimistic = Some((basis, decided));
+            }
+            // Otherwise release the obsolete trees and log before rebuilding.
+        }
         let mut cut = match Cut::new(self, writer, wakes, false) {
             Ok(cut) => cut,
             Err(error) => return CommitOutcome::ProvenNoEffect(error),
         };
-        // A deferred incarnation moves home rows inside this very cut.
-        if (moved || cut.batch.opening())
-            && (matches!(decided, Decided::Ready(_))
-                || matches!(decided, Decided::Nothing(_)) && action.is_some())
-        {
-            basis = cut.basis();
-            let root = cut.batch.root.clone();
-            decided = self.prepare(&root, lanes, &mut decide);
-        }
+        let (basis, decided) = optimistic.unwrap_or_else(|| {
+            (
+                cut.basis(),
+                self.prepare(&cut.batch.root, lanes, &mut decide),
+            )
+        });
         cut.accept(basis, decided, (), details.unwrap_or_default(), action);
         cut.one()
             .map(CommitOutcome::from)

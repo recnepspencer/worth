@@ -68,6 +68,7 @@ impl DbRoot {
                 rows: RowSpace::new(pages),
                 indexes: IndexSet::new(schema, pages)?,
                 derived: None,
+                cold: None,
             },
             reconciled: InvariantSetDigest::VACUOUS,
             relation_epoch: root,

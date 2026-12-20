@@ -146,6 +146,7 @@ pub(crate) fn seal(
     let authorized = authorize(&mut tx, &unchanged)?;
     stages.push(CommitStage::SettleRemainingRequiredOutputs);
     let (settled, checked) = authorized.settle_remaining((&edited, &restamped), settled, &work)?;
+    drop(edited);
     let merge_from = if let Some(MergeSeal::Branch {
         source, readmit, ..
     }) = merge
@@ -207,18 +208,26 @@ pub(crate) fn seal(
         None
     };
     let delta = if let Some(candidate) = &mut snapshot {
+        let previous = tx
+            .base
+            .derived
+            .entry(tx.branch)
+            .filter(|entry| entry.head() == tx.reference.head);
+        let derived = crate::derived::DerivedDelta::capture(
+            candidate.derived.as_mut(),
+            previous,
+            &tx.schema,
+            (tx.rows.base(), &candidate.rows),
+            &writes,
+            tx.commit_clock()?,
+        )?;
+        // Cold staging applies the replacements, never installs the scratch
+        // graph. Release it before the writer fence and reverse-index build.
+        if matches!(previous, Some(crate::derived::BranchDerived::Cold { .. })) {
+            candidate.keep_cold();
+        }
         let commit = CommitRecord {
-            derived: crate::derived::DerivedDelta::capture(
-                candidate.derived.as_mut(),
-                tx.base
-                    .derived
-                    .entry(tx.branch)
-                    .filter(|entry| entry.head() == tx.reference.head),
-                &tx.schema,
-                (tx.rows.base(), &candidate.rows),
-                &writes,
-                tx.commit_clock()?,
-            )?,
+            derived,
             branch: tx.branch,
             kind: tx.kind,
             advance: tx.advancing.advance,
@@ -267,8 +276,8 @@ pub(crate) fn seal(
         seen: tx.reference,
         delta,
         snapshot,
-        reads: tx.rows.reads().clone(),
-        home_reads: tx.home.reads().clone(),
+        reads: tx.rows.into_reads(),
+        home_reads: tx.home.into_reads(),
         catalog: tx.catalog,
         grant_reads: tx.grant_reads,
         adopts: tx.advancing.adopts,

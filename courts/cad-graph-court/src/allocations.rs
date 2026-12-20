@@ -6,6 +6,7 @@ use std::cell::Cell;
 
 thread_local! {
     static ALLOCATIONS: Cell<(u64, u64)> = const { Cell::new((0, 0)) };
+    static PEAK: Cell<Option<i128>> = const { Cell::new(None) };
     static RELEASED: Cell<u64> = const { Cell::new(0) };
 }
 
@@ -19,7 +20,16 @@ fn count(bytes: usize) {
     // `try_with`: an allocation during thread teardown is simply not counted.
     let _ = ALLOCATIONS.try_with(|count| {
         let (allocations, total) = count.get();
-        count.set((allocations + 1, total + bytes as u64));
+        let allocated = total + bytes as u64;
+        count.set((allocations + 1, allocated));
+        let _ = PEAK.try_with(|peak| {
+            if let Some(high) = peak.get() {
+                let _ = RELEASED.try_with(|freed| {
+                    let live = i128::from(allocated) - i128::from(freed.get());
+                    peak.set(Some(high.max(live)));
+                });
+            }
+        });
     });
 }
 
@@ -87,4 +97,12 @@ pub fn allocations_during<T>(work: impl FnOnce() -> T) -> (T, Allocated) {
             bytes: after.1 - before.1,
         },
     )
+}
+
+/// Largest increase in live bytes on this thread during synchronous work.
+pub fn peak_bytes_during<T>(work: impl FnOnce() -> T) -> (T, i128) {
+    let base = byte_balance();
+    PEAK.with(|peak| assert!(peak.replace(Some(base)).is_none()));
+    let result = work();
+    (result, PEAK.with(Cell::take).unwrap() - base)
 }

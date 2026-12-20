@@ -13,6 +13,10 @@ pub struct KeyRange {
 }
 
 impl KeyRange {
+    /// An ordered key is a byte run. Preserve the previous maximum size
+    /// of any single endpoint independently of other keys in the column.
+    pub const MAX_KEY_BYTES: usize = 1 << 20;
+
     /// `range` in key form; `None` when an end has no ordered key or the
     /// two ends are of different kinds, so the range holds no value.
     pub fn of(range: &impl RangeBounds<Value>) -> Option<Self> {
@@ -119,21 +123,27 @@ impl WorthBinaryValue for KeyRange {
     const MIN_WIRE_BYTES: usize = 2;
 
     fn encode(&self, out: &mut ColumnWriter) -> Result<(), Error> {
-        let endpoint = |bound: &Bound<Vec<u8>>| match bound {
-            Bound::Unbounded => None,
-            Bound::Included(key) => Some((true, key.clone())),
-            Bound::Excluded(key) => Some((false, key.clone())),
-        };
-        out.write(&endpoint(&self.low))?;
-        out.write(&endpoint(&self.high))
+        for bound in [&self.low, &self.high] {
+            out.write(&!matches!(bound, Bound::Unbounded))?;
+            if let Bound::Included(key) | Bound::Excluded(key) = bound {
+                out.write(&matches!(bound, Bound::Included(_)))?;
+                out.write_opaque(key, Self::MAX_KEY_BYTES)?;
+            }
+        }
+        Ok(())
     }
 
     fn decode(input: &mut ColumnReader<'_>) -> Result<Self, Error> {
         let mut bound = || {
-            Ok::<_, Error>(match input.read::<Option<(bool, Vec<u8>)>>()? {
-                None => Bound::Unbounded,
-                Some((true, key)) => Bound::Included(key),
-                Some((false, key)) => Bound::Excluded(key),
+            if !input.read::<bool>()? {
+                return Ok::<_, Error>(Bound::Unbounded);
+            }
+            let included = input.read::<bool>()?;
+            let key = input.read_opaque(Self::MAX_KEY_BYTES)?;
+            Ok(if included {
+                Bound::Included(key)
+            } else {
+                Bound::Excluded(key)
             })
         };
         Ok(Self {

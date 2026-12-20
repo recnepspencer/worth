@@ -340,6 +340,7 @@ impl Tx {
             rows,
             indexes,
             derived: None,
+            cold: None,
         })
     }
 

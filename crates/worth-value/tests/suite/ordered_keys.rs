@@ -84,3 +84,40 @@ fn directional_bounds_keep_all_ties_at_included_endpoints_after_encoding() {
         }
     }
 }
+
+#[test]
+fn range_endpoints_are_bounded_byte_runs_in_the_existing_wire_layout() {
+    use worth_value::{decode_admitted, encode_column, DecodeBudget, KeyRange, WorthBinaryValue};
+    let key = vec![7; 89];
+    let range = KeyRange::gap(key.clone(), Some(key.clone()), false, false);
+    let mut wire = KeyRange::FINGERPRINT.wire_tag().to_le_bytes().to_vec();
+    for included in [0, 1] {
+        wire.extend([1, included]);
+        wire.extend(89_u32.to_le_bytes());
+        wire.extend(&key);
+    }
+    assert_eq!(encode_column(&range).unwrap().as_bytes(), wire);
+    assert_eq!(
+        decode_admitted(&wire, DecodeBudget::new(wire.len(), 64, 0)),
+        Ok(range)
+    );
+    assert!(matches!(
+        decode_admitted::<KeyRange>(&wire[..wire.len() - 1], DecodeBudget::STORED),
+        Err(Error::CountExceedsInput { .. })
+    ));
+    let length = KeyRange::MAX_KEY_BYTES + 1;
+    let too_long = KeyRange::gap(vec![0; length], None, false, true);
+    let refused = Error::TooLarge {
+        length,
+        maximum: KeyRange::MAX_KEY_BYTES,
+    };
+    assert_eq!(encode_column(&too_long).unwrap_err(), refused);
+    let mut forged = KeyRange::FINGERPRINT.wire_tag().to_le_bytes().to_vec();
+    forged.extend([1, 1]);
+    forged.extend(u32::try_from(length).unwrap().to_le_bytes());
+    forged.resize(forged.len() + length + 1, 0);
+    assert_eq!(
+        decode_admitted::<KeyRange>(&forged, DecodeBudget::STORED),
+        Err(refused)
+    );
+}

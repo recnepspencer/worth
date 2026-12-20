@@ -3,7 +3,7 @@
 //! so replay and a rebased writer retain the same undo evidence.
 use super::heads::BranchDerived;
 use super::parts::ColdParts;
-use super::persist::{Read, Settled};
+use super::persist::{Read, Settled, Settlement};
 use super::state::{DerivedState, Target};
 use super::subset::output;
 use crate::pages::{Incoming, Outgoing, PageCodec, Pages};
@@ -20,7 +20,6 @@ use worth_value::{ColumnReader, ColumnWriter, Error as ValueError};
 
 pub(super) type Entry = (RowKey, Settled);
 pub(super) type Replacement = (Target, (Option<Entry>, Option<Entry>));
-type Updates = Vec<(Target, Option<Entry>)>;
 
 #[derive(Clone, Default, Debug, Eq, PartialEq)]
 pub struct DerivedDelta {
@@ -70,26 +69,19 @@ impl DerivedDelta {
         Ok(false)
     }
     pub(crate) fn write(&self, out: &mut ColumnWriter) -> Result<(), ValueError> {
-        let updates: Updates = self
-            .changes
-            .iter()
-            .map(|(t, (_, new))| (*t, new.clone()))
-            .collect();
-        out.write(&updates)
+        out.write_list(&self.changes, |(t, (_, after))| (*t, after.clone()))
     }
     pub(crate) fn read(input: &mut ColumnReader<'_>) -> Result<Self, ValueError> {
-        let entries: Updates = input.read()?;
-        if !ordered(&entries) {
+        let changes = input.read_list(
+            |items: Vec<Replacement>| items,
+            |items, (t, after)| items.push((t, (None, after))),
+        )?;
+        if !ordered(&changes) {
             return Err(ValueError::OutOfRange {
                 what: "derived replacements",
             });
         }
-        Ok(Self::new(
-            entries
-                .into_iter()
-                .map(|(t, after)| (t, (None, after)))
-                .collect(),
-        ))
+        Ok(Self::new(changes))
     }
 
     pub(crate) fn capture(
@@ -187,6 +179,7 @@ impl DerivedDelta {
         };
         for (_, (_, new)) in Arc::make_mut(&mut self.changes) {
             if let Some((_, s)) = new {
+                let s = Arc::make_mut(&mut s.0);
                 shift(&mut s.changed);
                 shift(&mut s.tolerant);
                 for read in &mut s.reads {
@@ -323,14 +316,14 @@ fn implicit(
         let value =
             (w.after.clone()).map_or(StoredDerivedOutput::Absent, StoredDerivedOutput::Inline);
         let changed = phase_stamp(clock, AUTHORED);
-        let settled = Settled {
+        let settled = Settled(Arc::new(Settlement {
             value: Ok((value, Default::default())),
             changed,
             tolerant: changed,
             anchor: None,
             reads,
             watches: Vec::new(),
-        };
+        }));
         changes.push((t, (old, Some((w.key, settled)))));
     }
     Ok(changes)

@@ -147,6 +147,7 @@ impl PageCodec for Arc<CommitNode> {
                 rows,
                 indexes,
                 derived: None,
+                cold: None,
             },
             reconciled: InvariantSetDigest::from_bytes(wire.reconciled),
             relation_epoch: CommitId::from_bytes(wire.relation_epoch),
