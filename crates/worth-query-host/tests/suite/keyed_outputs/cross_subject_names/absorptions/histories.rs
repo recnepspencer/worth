@@ -106,9 +106,8 @@ fn a_draft_never_absorbs_over_what_main_made_of_either_parcel() {
         let held = w.names();
         let ends = |w: &World| before.values().map(|&n| w.now(n)).collect::<Vec<_>>();
         let lineage = ends(&w);
-        let choices = Resolutions::new();
-        let preview = w.s.branches().preview_merge(draft, &choices).map(drop);
-        let merged = w.s.branches().merge_branch(draft, &choices, None, None);
+        let preview = w.s.branches().preview_merge(draft, None).map(drop);
+        let merged = w.s.branches().merge_branch(draft, None, None, None);
         for refused in [preview, merged.map(drop)] {
             assert_eq!(refusal(refused), "divergent emitted lineage");
         }

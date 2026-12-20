@@ -6,7 +6,7 @@
 //! refuses wherever the merged rows break a key or a producer.
 
 use worth_query_decl::EntityRef;
-use worth_query_host::{Ability, BranchId, Home, Resolutions, Session};
+use worth_query_host::{Ability, BranchId, Home, Session};
 
 use super::{edit, fork, is_unique_refusal, merge, on, principal, slate, text, Badge, Slate};
 
@@ -54,9 +54,7 @@ fn world<B>(
 /// Everything `session` is told of previewing the feature branch's merge:
 /// a refusal, or the conflicts and the rows it would land.
 fn previewed(world: &World, session: &Session<Slate>) -> String {
-    let review = session
-        .branches()
-        .preview_merge(world.feature, &Resolutions::new());
+    let review = session.branches().preview_merge(world.feature, None);
     format!(
         "{:?}",
         review.map(|review| (
@@ -82,7 +80,7 @@ fn a_merge_preview_lists_the_landed_fields_and_no_derived_output() {
         },
     );
     let review = (world.merger.branches())
-        .preview_merge(world.feature, &Resolutions::new())
+        .preview_merge(world.feature, None)
         .unwrap();
     let fields: Vec<_> = review
         .landed_values()
@@ -167,8 +165,7 @@ fn a_producer_refusal_on_a_hidden_input_never_reaches_a_viewer_preview() {
         );
         let seen = previewed(&world, &world.viewer);
         let told = previewed(&world, &world.merger);
-        let merged =
-            (world.merger.branches()).merge_branch(world.feature, &Resolutions::new(), None, None);
+        let merged = (world.merger.branches()).merge_branch(world.feature, None, None, None);
         (seen, told, merged.map(drop))
     };
     let ((refusing, told, refused), (producing, _, landed)) = (twin(1), twin(3));

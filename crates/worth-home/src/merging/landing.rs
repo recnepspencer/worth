@@ -48,6 +48,12 @@ impl Home {
             false,
         );
         let (into, from, (advance, bases)) = self.plan(&root, target, source)?;
+        if options
+            .reviewed_heads
+            .is_some_and(|heads| heads != (into, from))
+        {
+            return Err(Error::MergePlanChanged);
+        }
         let (inputs, cached) =
             self.landing_inputs(&root, (target, source), (into, from), &bases, options)?;
         let (keys, source_rows) = (&inputs.source_keys, &inputs.source);

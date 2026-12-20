@@ -37,16 +37,19 @@ same offsets.
 
 ## Rules
 
-Each rule is `rules/<name>.py` (rule `name` with `_` as `-`), exporting
-`check(app)`. Its fixtures are `cases/<name>.py` with at least two positive
-and two negative cases, which `--selftest` enforces. A new rule is a new
-pair of files. No registry needs editing.
+A rule module exports `check(app)` under its filename with underscores
+converted to hyphens. Modules such as `rules/merge_doors.py` can instead
+export a `RULES` mapping of names to checks. Each rule has its own
+`cases/<name>.py` fixture file. The self-test requires at least two
+positive and two negative cases per rule.
 
 | Rule | Severity | Refuses |
 |---|---|---|
 | `facade-only` | error | Cargo dependencies (`[workspace.dependencies]`, `package =` aliases and `target.'..'` tables resolved) on a `worth-*` package other than a userland facade (`v2_guard_rules.USERLAND_FACADE`) or the app's own code, which is a `path` dependency inside the root. A git, registry or outside path dependency is never exempt, even if a local crate has the same name. Rust paths are checked against the dependencies of the file's own package. |
 | `whole-table-reading` | error | `.rows(..)` anywhere in the builder chain of `Reading::of` / `Reading::whole_tables` (`Reading::of(..).seed(..).rows(..)`) |
 | | advisory | a whole-table `Reading` without `// worth-whole-table: <reason>` on its line or the line above |
+| `conflict-ladder` | error | Comparing a field conflict's `.row` or `.field` to a string or `ROW_NAME`, or calling `choose_field`. Use `conflict.is(Task::DUE_DATE)` for typed dispatch. |
+| `landing-door` | error | Calls to `ref_transaction`, `merge_branch`, `try_land`, `.merge(...)` or `RefTransaction::merge` outside the exact Rust files listed in the manifest's `landing_doors` array. The default is empty. |
 | `raw-scope` | error | `ScopeKey::new` outside the manifest's `scopes_module` |
 | `unbounded-compute` | error | `ExecutionBudget::new(None, ..)`, `::UNLIMITED`, `::default()`, `CancellationToken::never()` / `::default()`, a `compute_job` run never calling `.work()`, `.check_stop` or `.charge`, directly or through a function in the same file |
 | `shadow-authority` | error | outside `composition_root`, a struct keeping `Arc`/`Weak` of a `Home` beside a `PinnedSnapshot` or `Session`, or an `impl Deref` targeting one |

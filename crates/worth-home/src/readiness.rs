@@ -265,3 +265,67 @@ fn landed(draft: &Draft) -> Result<RowSpace, Error> {
     merged.apply_phased(&draft.changes()?, 0)?;
     Ok(merged)
 }
+
+impl Home {
+    /// Hold both input views and the output's in-memory spills until inspection returns.
+    pub fn with_merge_candidate<R, E: From<Error>>(
+        &self,
+        proposal: &crate::ApprovalProposal,
+        target_head: worth_id::CommitId,
+        reader: Reader,
+        choices: &worth_relational::Resolutions,
+        inspect: impl FnOnce(&crate::CommitPreview) -> Result<R, E>,
+    ) -> Result<R, E> {
+        let (target, source, source_head) = proposal.merge_source()?;
+        let pair = (target, source);
+        let pass = admit::<worth_relational::PreviewMergeOp>(&self.shared.admission)?;
+        let root = self.root()?;
+        let views = self.views_of(&root, pair, reader)?;
+        if (views.0.commit(), views.1.commit()) != (target_head, source_head) {
+            return Err(Error::MergePlanChanged.into());
+        }
+        self.release_after(
+            crate::ReleaseFence::Views(&[&views.0, &views.1]),
+            None,
+            || {
+                let reviewed = self.reviewed(
+                    &pass,
+                    &root,
+                    pair,
+                    (choices, proposal.publication()?),
+                    Some((reader, &views)),
+                )?;
+                let (snapshot, blobs, _pins) = self.candidate_rows(reviewed)?;
+                inspect(&crate::CommitPreview::merge(
+                    self, &root, target, reader, snapshot, blobs,
+                ))
+            },
+        )
+    }
+
+    fn candidate_rows(
+        &self,
+        reviewed: Reviewed<'_>,
+    ) -> Result<
+        (
+            worth_relational::Snapshot,
+            worth_store::BlobStore,
+            Vec<worth_store::BlobPin>,
+        ),
+        Error,
+    > {
+        let blocked = || Error::MergeConflicts {
+            conflicts: reviewed.landing.preview.conflicts.len(),
+        };
+        let snapshot = reviewed.snapshot.ok_or_else(blocked)?;
+        let (_, draft) = reviewed.draft.ok_or_else(blocked)?;
+        let blobs = self.blobs().overlay();
+        let cells = draft
+            .changes()?
+            .into_iter()
+            .filter_map(|row| row.after)
+            .collect::<Vec<_>>();
+        let pins = worth_relational::keep_spills(&blobs, &cells)?;
+        Ok((snapshot, blobs, pins))
+    }
+}

@@ -7,7 +7,7 @@
 //! layout had not changed.
 use super::super::fixture::VIEWER;
 use super::*;
-use worth_query_host::{Grant, GrantTarget, Resolutions, Rights, MAIN};
+use worth_query_host::{Grant, GrantTarget, Rights, MAIN};
 
 /// What the owner, denied the hidden frame, sees of a merge that edits the
 /// visible frame's publisher and reader. The hidden frame's stud stands only
@@ -52,7 +52,7 @@ fn review(standing: bool) -> String {
         GrantTarget::Entity(hidden.id()),
     );
     gov.grant(&deny).unwrap();
-    let shown = branches.preview_merge(source, &Resolutions::new());
+    let shown = branches.preview_merge(source, None);
     let shown = shown.unwrap();
     format!("{:?} {:?}", shown.conflicts(), shown.landed_values())
 }
@@ -231,7 +231,7 @@ fn previewed(hidden_edit: bool) -> String {
         GrantTarget::Entity(hidden.id()),
     );
     gov.grant(&deny).unwrap();
-    let shown = branches.preview_merge(source, &Resolutions::new());
+    let shown = branches.preview_merge(source, None);
     let shown = shown.unwrap();
     format!("{:?} {:?}", shown.conflicts(), shown.landed_values())
 }

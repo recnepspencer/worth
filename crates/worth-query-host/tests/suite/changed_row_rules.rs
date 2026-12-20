@@ -8,9 +8,7 @@ use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, LinkChange, RebacPolicy, RuleChanges, RuleDecl,
     ScopeKey, Violation, Watch, WorthAction, WorthEntity, WorthProgram, WorthRule, WorthSchema,
 };
-use worth_query_host::{
-    Acted, Error, GrantTarget, Home, RamDisk, RamMedia, Resolutions, Run, Session, MAIN,
-};
+use worth_query_host::{Acted, Error, GrantTarget, Home, RamDisk, RamMedia, Run, Session, MAIN};
 
 use super::fixture::{config, grant, principal, refused_by, Doc, FiledIn, Folder, OWNER, SCOPE};
 
@@ -293,7 +291,7 @@ fn a_merge_checks_the_result_against_the_target_board() {
     refused_by(
         writer
             .branches()
-            .merge_branch(branch, &Resolutions::new(), None, None)
+            .merge_branch(branch, None, None, None)
             .map(drop),
         RULE,
         LARGE,

@@ -5,7 +5,7 @@
 //! branch.
 
 use worth_query_host::{
-    Acted, CommitId, DisclosedField, Resolutions, Run, Session, TransactionKind, Value, MAIN,
+    Acted, CommitId, DisclosedField, Run, Session, TransactionKind, Value, MAIN,
 };
 
 use super::fixture::{editor_home, part, principal, Cad, Edit, Part, EDITOR, VIEWER};
@@ -43,7 +43,7 @@ fn merges_cherry_picks_reverts_and_adopted_gestures_carry_their_account() {
         .and_then(Acted::executed)
         .unwrap();
     let merged = (merger.branches())
-        .merge_branch(feature, &Resolutions::new(), None, None)
+        .merge_branch(feature, None, None, None)
         .unwrap();
     let merge = merged.commit().unwrap();
     assert_eq!(kind_of(&editor, merge), TransactionKind::Merge);

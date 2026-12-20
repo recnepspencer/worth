@@ -2,7 +2,7 @@
 //! `MAIN` holds none of it until a governed merge lands it, and the intake
 //! is gone once it lands or is rejected.
 use worth_jobs::{Error, JobStatus};
-use worth_query_host::{Resolutions, Run, Side, MAIN};
+use worth_query_host::{Run, Side, MAIN};
 
 use super::staging_world::{Extract, Import, Staging, BULK, QUORATE};
 use super::world::{Attach, Rendering, Test};
@@ -45,18 +45,18 @@ fn landing_needs_another_principals_approval_then_deletes_the_intake() -> Test {
     s.require_approval()?;
     let lease = s.imported::<Extract>(&[1])?.remove(0);
     let intake = s.complete::<Extract>(&lease, 4)?.intake.ok_or("staged")?;
-    let (lead, none) = (s.session(s.lead)?, Resolutions::new());
+    let (lead, none) = (s.session(s.lead)?, None);
     let intakes = s.w.jobs.intakes();
-    let unapproved = intakes.land(QUORATE, &lead, (intake, &none), None);
+    let unapproved = intakes.land(QUORATE, &lead, (intake, none), None);
     assert!(matches!(unapproved, Err(Error::QuorumRequired)));
     // Around the helper, `MAIN`'s protection refuses it at the fence.
     assert!(lead
         .branches()
-        .merge_branch(intake, &none, None, None)
+        .merge_branch(intake, none, None, None)
         .is_err());
     assert_eq!(s.pages_on(MAIN)?, Vec::<u32>::new());
-    let approval = s.approve(intake, &none)?;
-    intakes.land(QUORATE, &lead, (intake, &none), Some(&approval))?;
+    let approval = s.approve(intake, none)?;
+    intakes.land(QUORATE, &lead, (intake, none), Some(&approval))?;
     assert_eq!(s.pages_on(MAIN)?, [4]);
     assert_eq!(s.open(QUORATE)?, []);
     assert_eq!(s.grants_on(s.importer, intake)?, 0);
@@ -88,7 +88,7 @@ fn a_rejected_intake_is_deleted_and_main_never_sees_it() -> Test {
     assert_eq!(s.pages_on(MAIN)?, Vec::<u32>::new());
     assert_eq!(s.grants_on(s.importer, intake)?, 0);
     let lead = s.session(s.lead)?;
-    let gone = intakes.land(BULK, &lead, (intake, &Resolutions::new()), None);
+    let gone = intakes.land(BULK, &lead, (intake, None), None);
     assert!(matches!(gone, Err(Error::UnknownIntake)));
     assert!(matches!(s.status(job)?, JobStatus::Quarantined { .. }));
     Ok(())
@@ -113,26 +113,27 @@ fn an_edit_racing_on_main_surfaces_as_a_field_conflict_and_lands_only_resolved()
         })?
         .executed()?;
     let rev = s.session(s.rev)?;
-    let review = rev.branches().preview_merge(intake, &Resolutions::new())?;
+    let review = rev.branches().preview_merge(intake, None)?;
     let [field] = review.field_conflicts() else {
         return Err("one field conflict".into());
     };
     assert_eq!((field.entity, field.field), (row.id(), "pages"));
     let lead = s.session(s.lead)?;
     let intakes = s.w.jobs.intakes();
-    let unresolved = s.approve(intake, &Resolutions::new())?;
-    let none = Resolutions::new();
+    let unresolved = s.approve(intake, None)?;
     assert!(intakes
-        .land(BULK, &lead, (intake, &none), Some(&unresolved))
+        .land(BULK, &lead, (intake, None), Some(&unresolved))
         .is_err());
     assert_eq!((s.pages_on(MAIN)?, s.pages_on(intake)?), (vec![3], vec![7]));
-    let mut theirs = Resolutions::new();
-    theirs.choose(
-        review.conflicts().first().ok_or("a conflict")?,
-        Side::Source,
-    );
-    let approval = s.approve(intake, &theirs)?;
-    intakes.land(BULK, &lead, (intake, &theirs), Some(&approval))?;
+    let plan = lead.branches().preview_merge(intake, None)?;
+    let mut theirs = plan.resolutions();
+    let [pages] = plan.field_conflicts() else {
+        return Err("one field conflict".into());
+    };
+    plan.choose(&mut theirs, pages, Side::Source)?;
+    let resolved = lead.branches().preview_merge(intake, Some(&theirs))?;
+    let approval = rev.branches().approve(resolved.proposal())?;
+    intakes.land(BULK, &lead, (intake, Some(&theirs)), Some(&approval))?;
     assert_eq!(s.pages_on(MAIN)?, [7]);
     assert_eq!(s.open(BULK)?, []);
     Ok(())
@@ -173,7 +174,7 @@ fn a_flood_of_intakes_backpressures_at_the_cap_and_each_landing_frees_a_slot() -
         s.complete::<Import>(waiting.first().ok_or("waiting")?, 1),
         Err(Error::StagingFull)
     ));
-    intakes.land(BULK, &lead, (second, &Resolutions::new()), None)?;
+    intakes.land(BULK, &lead, (second, None), None)?;
     let next = waiting.remove(0);
     assert!(s.complete::<Import>(&next, 1)?.intake.is_some());
     assert_eq!(s.open(BULK)?.len(), 8);

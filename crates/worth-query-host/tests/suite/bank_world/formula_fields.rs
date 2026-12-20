@@ -5,7 +5,7 @@
 //! branch as it was.
 
 use worth_query_decl::{Disclosed, EntityRef};
-use worth_query_host::{Error, Home, Resolutions, Session, MAIN};
+use worth_query_host::{Error, Home, Session, MAIN};
 
 use super::program::{
     act, decimal, home, member, merge, open_account, open_hub, Account, Bank, Teller, NORTH, TELLER,
@@ -121,6 +121,6 @@ fn a_formula_edit_and_an_operand_edit_merge_and_settle() {
     teller.branches().switch(MAIN).unwrap();
     act::<Teller, _>(&teller, |w| w.set(account, Account::RATE, decimal("0.10"))).unwrap();
     assert_eq!(fee(&teller, account), Disclosed::Present(decimal("0")));
-    merge(&teller, fork, &Resolutions::new());
+    merge(&teller, fork, None);
     assert_eq!(fee(&teller, account), Disclosed::Present(decimal("20.00")));
 }

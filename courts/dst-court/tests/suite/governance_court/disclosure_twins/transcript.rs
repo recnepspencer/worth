@@ -14,7 +14,7 @@ use std::sync::Arc;
 use worth_query_decl::EntityRef;
 use worth_query_host::{
     Aggregate, BranchId, Changes, CommitId, DisclosedEntity, EntityId, Error, Folded, Frame, Home,
-    Live, Pace, Reading, Resolutions, Session,
+    Live, Pace, Reading, Session,
 };
 
 use super::super::super::governed_home::{Gov, Item, Items, Seen};
@@ -83,11 +83,9 @@ impl Reader {
             .pin_at(head)?
             .diff_from(&session.pin_at(self.seen)?)?;
         self.seen = head;
-        let review = session
-            .branches()
-            .preview_merge(feature, &Resolutions::new())?;
+        let review = session.branches().preview_merge(feature, None)?;
         let conflicts: Vec<String> = (review.conflicts().iter())
-            .map(|conflict| format!("{:?} {:?}", conflict.entity(), conflict.aspect()))
+            .map(|conflict| format!("{:?} {:?}", conflict.entity(), conflict.kind()))
             .collect();
         let watched = match self.watch.poll()? {
             Frame::Reset(page) => {
@@ -120,7 +118,10 @@ impl Reader {
             ),
             format!("live fold work {}", self.total.stats().fold_work),
             format!("diff {diff:?}"),
-            format!("preview conflicts {conflicts:?}"),
+            format!(
+                "preview conflicts {conflicts:?} {:?}",
+                review.field_conflicts()
+            ),
             format!(
                 "preview ff {} up to date {}",
                 review.fast_forward(),

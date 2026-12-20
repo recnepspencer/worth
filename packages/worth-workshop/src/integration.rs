@@ -7,9 +7,7 @@ use worth_jobs::{
     HybridWebhookVerifier, InstalledPlugin, JobCompletions, LeasedJob, PluginHost,
     WebhookAdmission, WebhookConfig, WebhookMount,
 };
-use worth_query_host::{
-    Approval, BranchId, HomeWorkerBuilder, MergeReview, Receipt, Resolutions, Session,
-};
+use worth_query_host::{Approval, BranchId, HomeWorkerBuilder, MergeReview, Receipt, Session};
 use worth_sso::HybridVerifyingKey;
 
 use crate::desk::PurchaseDesk;
@@ -103,17 +101,15 @@ impl PurchaseDesk {
         &self,
         reviewer: &Session<Workshop>,
         intake: BranchId,
-    ) -> Result<MergeReview, Error> {
-        Ok(reviewer
-            .branches()
-            .preview_merge(intake, &Resolutions::new())?)
+    ) -> Result<MergeReview<Workshop>, Error> {
+        Ok(reviewer.branches().preview_merge(intake, None)?)
     }
 
     /// `approver`'s approval of landing `intake` exactly as `review` showed.
     pub fn approve(
         &self,
         approver: &Session<Workshop>,
-        review: &MergeReview,
+        review: &MergeReview<Workshop>,
     ) -> Result<Approval, Error> {
         Ok(approver.branches().approve(review.proposal())?)
     }
@@ -126,7 +122,7 @@ impl PurchaseDesk {
         intake: BranchId,
         approval: Option<&Approval>,
     ) -> Result<Receipt, Error> {
-        let plan = (intake, &Resolutions::new());
+        let plan = (intake, None);
         Ok(self
             .ingress()
             .intakes()

@@ -39,6 +39,7 @@ class Policy:
     scopes_module: str | None = None
     composition_root: str | None = None
     clippy_toml: str | None = None
+    landing_doors: set[str] = field(default_factory=set)
     ratchets: dict[tuple[str, str], Ratchet] = field(default_factory=dict)
 
     def in_composition_root(self, path: str) -> bool:
@@ -64,7 +65,7 @@ def parse_ratchet(entry: object, rules: set[str]) -> Ratchet:
 def parse(data: object, rules: set[str], root: pathlib.Path) -> Policy:
     if not isinstance(data, dict):
         raise PolicyError("the manifest is not a JSON object")
-    unknown = set(data) - {*PATH_KEYS, "ratchets"}
+    unknown = set(data) - {*PATH_KEYS, "ratchets", "landing_doors"}
     if unknown:
         raise PolicyError(f"unknown manifest keys {sorted(unknown)}")
     policy = Policy()
@@ -75,6 +76,17 @@ def parse(data: object, rules: set[str], root: pathlib.Path) -> Policy:
         if not isinstance(value, str) or not value or not (root / value).exists():
             raise PolicyError(f"`{key}` must name an existing path under the root, got {value!r}")
         setattr(policy, key, pathlib.PurePosixPath(value).as_posix())
+    doors = data.get("landing_doors", [])
+    if not isinstance(doors, list):
+        raise PolicyError("landing_doors must be a list of Rust files")
+    for door in doors:
+        if not isinstance(door, str):
+            raise PolicyError("landing_doors must name Rust files")
+        path = pathlib.PurePosixPath(door)
+        if (path.is_absolute() or ".." in path.parts or path.suffix != ".rs"
+                or not (root / path).is_file() or not (root / path).resolve().is_relative_to(root.resolve())):
+            raise PolicyError(f"invalid landing door {door!r}")
+        policy.landing_doors.add(path.as_posix())
     ratchets = data.get("ratchets", [])
     if not isinstance(ratchets, list):
         raise PolicyError(f"`ratchets` must be a list, got {ratchets!r}")

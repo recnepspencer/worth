@@ -113,7 +113,7 @@ fn an_incomplete_merge_is_refused_after_the_last_writer_runs() {
 
 #[test]
 fn a_drafted_split_lands_after_both_siblings_exist_even_if_their_plans_are_silent() {
-    use worth_query_host::{Resolutions, MAIN};
+    use worth_query_host::MAIN;
 
     let rig = Rig::new(&["s:3=s0", ""], &["", ""], &[]);
     let parent = rig.name_of(rig.stud("s"));
@@ -133,9 +133,7 @@ fn a_drafted_split_lands_after_both_siblings_exist_even_if_their_plans_are_silen
     let names = ["x", "y"].map(|key| rig.name_of(rig.stud(key)));
     branches.switch(MAIN).unwrap();
     rig.edit(&[(1, Edit::Bias(1))]).unwrap();
-    branches
-        .merge_branch(draft, &Resolutions::new(), None, None)
-        .unwrap();
+    branches.merge_branch(draft, None, None, None).unwrap();
     assert_eq!(["x", "y"].map(|key| rig.name_of(rig.stud(key))), names);
     let mut both = vec![rig.stud("x").id(), rig.stud("y").id()];
     both.sort();

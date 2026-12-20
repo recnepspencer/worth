@@ -6,8 +6,8 @@
 
 use worth_query_decl::EntityRef;
 use worth_query_host::{
-    Ability, BranchId, ChangeKind, ClassOwner, EntityId, Frame, GrantTarget, Home, LifecycleChoice,
-    Resolutions, RowChange, Session, Side, MAIN,
+    Ability, BranchId, ChangeKind, ClassOwner, EntityId, Frame, GrantTarget, Home,
+    MergeResolutions, RowChange, Session, Side, MAIN,
 };
 
 use super::super::fixture::{grant, text};
@@ -55,16 +55,13 @@ struct Rows {
 
 /// The choices landing what `fork` did: `credit_limit` merges manually,
 /// so each account born or closed there awaits a lifecycle choice.
-fn source_wins(teller: &Session<Bank>, fork: BranchId) -> Resolutions {
-    let mut choices = Resolutions::new();
-    let review = teller.branches().preview_merge(fork, &choices).unwrap();
+fn source_wins(teller: &Session<Bank>, fork: BranchId) -> MergeResolutions<Bank> {
+    let review = teller.branches().preview_merge(fork, None).unwrap();
+    let mut choices = review.resolutions();
     for conflict in review.lifecycle_conflicts() {
-        let raw = (review.conflicts().iter()).find(|raw| raw.entity() == conflict.entity());
-        let choice = match raw.and_then(|raw| raw.edited_side()) {
-            Some(Side::Source) => LifecycleChoice::RestoreEdited,
-            _ => LifecycleChoice::KeepDeleted,
-        };
-        (review.choose_lifecycle(&mut choices, conflict, choice)).unwrap();
+        review
+            .choose_lifecycle(&mut choices, conflict, Side::Source)
+            .unwrap();
     }
     choices
 }
@@ -80,11 +77,14 @@ struct Shown {
 
 fn shown(teller: &Session<Bank>, reader: &Session<Bank>, fork: BranchId) -> Shown {
     let choices = source_wins(teller, fork);
-    let preview = reader.branches().preview_merge(fork, &choices).unwrap();
+    let preview = reader
+        .branches()
+        .preview_merge(fork, Some(&source_wins(reader, fork)))
+        .unwrap();
     let landed = preview.landed().unwrap().to_vec();
     let before = reader.pin().unwrap();
     let mut stream = reader.changes().unwrap();
-    super::program::merge(teller, fork, &choices);
+    super::program::merge(teller, fork, Some(&choices));
     let committed = reader.pin().unwrap().diff_from(&before).unwrap();
     let live = stream.poll().unwrap();
     assert_eq!(owners(&landed), owners(&committed));

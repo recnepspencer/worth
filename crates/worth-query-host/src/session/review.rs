@@ -2,12 +2,14 @@
 //! how ready it is, worked out in memory on one root as one principal may
 //! observe it, for a lander the principal names.
 
+use super::resolutions::{Binding, LifecycleConflict, MergeConflict, MergeResolutions};
+use crate::read::{PinnedSnapshot, PreviewSnapshot};
 use std::sync::{Arc, Weak};
-use worth_authz::{Ability, ApprovalFreshness, ApprovalSubject, GrantTarget};
+use worth_authz::{Ability, GrantTarget};
 use worth_home::{ApprovalReadiness, ReleaseFence};
 use worth_merge::ApprovalDigest;
-use worth_query_decl::WorthEntity;
-use worth_relational::{ConflictKind, MergeConflict, Reader, Resolutions, Side};
+use worth_query_decl::{WorthEntity, WorthProgram};
+use worth_relational::{ConflictKind, MergeConflict as RawConflict, Reader, Resolutions, Side};
 
 use super::attributed::{self, FieldConflict, LandedEdge, LandedRow};
 use super::changes::{RowChange, RowChanges};
@@ -16,15 +18,12 @@ use crate::Error;
 
 /// What merging a source into the session's branch would do now, as the
 /// principal may observe it.
-#[derive(Clone, Debug)]
-pub struct MergeReview {
+#[derive(Clone)]
+pub struct MergeReview<P: WorthProgram> {
     core: Weak<Core>,
-    reader: Reader,
-    base: Resolutions,
-    pinned_target: Option<crate::CommitId>,
+    base: MergeResolutions<P>,
     token: Arc<()>,
     lifecycle: Vec<LifecycleConflict>,
-    proposal: crate::ApprovalProposal,
     conflicts: Vec<MergeConflict>,
     fields: Vec<FieldConflict>,
     fast_forward: bool,
@@ -41,31 +40,62 @@ struct Landed {
     edges: Vec<LandedEdge>,
 }
 
-/// A disclosed edit against deletion of the whole entity.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct LifecycleConflict {
-    entity: crate::EntityId,
-    review: Arc<()>,
-}
-
-impl LifecycleConflict {
-    pub fn entity(&self) -> crate::EntityId {
-        self.entity
+impl<P: WorthProgram> std::fmt::Debug for MergeReview<P> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("MergeReview")
+            .field("digest", &self.digest())
+            .field("conflicts", &self.conflicts)
+            .field("readiness", &self.readiness)
+            .finish_non_exhaustive()
     }
 }
 
-/// The two coherent outcomes for an edit against a deletion.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum LifecycleChoice {
-    KeepDeleted,
-    RestoreEdited,
-}
+impl<P: WorthProgram> MergeReview<P> {
+    /// Begin with the choices already made on this proposal.
+    pub fn resolutions(&self) -> MergeResolutions<P> {
+        self.base.clone()
+    }
 
-impl MergeReview {
+    /// Inspect an unpublished, settled candidate and return an owned answer.
+    pub fn with_candidate<R>(
+        &self,
+        resolutions: &MergeResolutions<P>,
+        f: impl FnOnce(&PreviewSnapshot<'_, P>) -> Result<R, Error>,
+    ) -> Result<R, Error> {
+        let core = self.bound(resolutions)?;
+        let binding = &self.base.binding;
+        let (target, source, _) = binding.branches()?;
+        let reader = binding.reader;
+        super::merges::require_review(&core, reader, target, source)?;
+        core.rel.with_merge_candidate(
+            self.proposal(),
+            binding.target_head,
+            reader,
+            &resolutions.choices,
+            |preview| {
+                let settled = core.preview_view(preview, reader)?;
+                let snapshot =
+                    PinnedSnapshot::previewed((&core, preview.blobs().clone()), settled, reader);
+                let answer = f(&PreviewSnapshot::lend(&snapshot));
+                let seen = snapshot.pinned().view()?;
+                core.release_after(ReleaseFence::Settled(preview, &[&seen]), None, || answer)
+            },
+        )
+    }
+
+    fn bound(&self, resolutions: &MergeResolutions<P>) -> Result<Arc<Core>, Error> {
+        if !Arc::ptr_eq(&self.base.binding, &resolutions.binding) {
+            return Err(worth_relational::Error::MergePlanChanged.into());
+        }
+        self.core
+            .upgrade()
+            .ok_or_else(|| worth_relational::Error::MergePlanChanged.into())
+    }
+
     /// Resolve one disclosed field on this review's heads as its reader.
     pub fn choose(
         &self,
-        resolutions: &mut Resolutions,
+        resolutions: &mut MergeResolutions<P>,
         conflict: &FieldConflict,
         side: Side,
     ) -> Result<(), Error> {
@@ -76,8 +106,38 @@ impl MergeReview {
             .conflicts
             .get(conflict.index)
             .ok_or(worth_relational::Error::MergePlanChanged)?;
-        self.admit(resolutions, &[raw])?;
-        resolutions.choose_aspect(raw.entity(), raw.aspect(), side);
+        self.admit(resolutions, &[&raw.raw])?;
+        resolutions.choices.choose(&raw.raw, side);
+        Ok(())
+    }
+
+    /// Structural conflicts, including identified edges, placements and names.
+    pub fn edge_conflicts(&self) -> impl Iterator<Item = &MergeConflict> {
+        self.conflicts.iter().filter(|c| self.is_edge(c))
+    }
+
+    fn is_edge(&self, conflict: &MergeConflict) -> bool {
+        conflict.kind() != ConflictKind::Law
+            && conflict.edited_side().is_none()
+            && !self
+                .fields
+                .iter()
+                .any(|field| field.index == conflict.index)
+    }
+
+    /// Resolve a structural edge (including a placement or naming edge).
+    /// Field, lifecycle and law conflicts cannot use this door.
+    pub fn choose_edge(
+        &self,
+        resolutions: &mut MergeResolutions<P>,
+        conflict: &MergeConflict,
+        side: Side,
+    ) -> Result<(), Error> {
+        if !Arc::ptr_eq(&self.token, &conflict.review) || !self.is_edge(conflict) {
+            return Err(worth_relational::Error::MergePlanChanged.into());
+        }
+        self.admit(resolutions, &[&conflict.raw])?;
+        resolutions.choices.choose(&conflict.raw, side);
         Ok(())
     }
 
@@ -89,9 +149,9 @@ impl MergeReview {
     /// settlement restores the keeper's bundle, links and names before seal.
     pub fn choose_lifecycle(
         &self,
-        resolutions: &mut Resolutions,
+        resolutions: &mut MergeResolutions<P>,
         conflict: &LifecycleConflict,
-        choice: LifecycleChoice,
+        side: Side,
     ) -> Result<(), Error> {
         if !Arc::ptr_eq(&self.token, &conflict.review) || !self.lifecycle.contains(conflict) {
             return Err(worth_relational::Error::MergePlanChanged.into());
@@ -100,54 +160,25 @@ impl MergeReview {
             .conflicts
             .iter()
             .filter(|c| c.entity() == conflict.entity && c.edited_side().is_some())
+            .map(|c| &c.raw)
             .collect();
-        let edited = rows
-            .first()
-            .and_then(|c| c.edited_side())
-            .ok_or(worth_relational::Error::MergePlanChanged)?;
-        let side = match (choice, edited) {
-            (LifecycleChoice::RestoreEdited, side) => side,
-            (LifecycleChoice::KeepDeleted, Side::Target) => Side::Source,
-            (LifecycleChoice::KeepDeleted, Side::Source) => Side::Target,
-        };
         self.admit(resolutions, &rows)?;
         for row in rows {
-            resolutions.choose(row, side);
+            resolutions.choices.choose(row, side);
         }
         Ok(())
     }
 
-    fn admit(&self, resolutions: &Resolutions, rows: &[&MergeConflict]) -> Result<(), Error> {
-        let stale = || worth_relational::Error::MergePlanChanged;
-        let mut expected = self.base.clone();
-        for conflict in &self.conflicts {
-            if let Some(side) = resolutions.choice(&conflict.row_key()) {
-                expected.choose(conflict, side);
-            }
-        }
-        if expected != *resolutions {
-            return Err(stale().into());
-        }
-        let core = self.core.upgrade().ok_or_else(stale)?;
-        let ApprovalSubject::BranchSource {
-            target,
-            source,
-            source_head,
-            freshness,
-        } = self.proposal.subject()
-        else {
-            return Err(stale().into());
-        };
-        let actor = crate::write::writer(self.reader);
+    fn admit(&self, resolutions: &MergeResolutions<P>, rows: &[&RawConflict]) -> Result<(), Error> {
+        let core = self.bound(resolutions)?;
+        let binding = &self.base.binding;
+        let (target, source, source_head) = binding.branches()?;
+        let actor = crate::write::writer(binding.reader);
         core.require(target, actor, Ability::Merge)?;
-        let into = core.open_view(target, self.reader, None)?.view;
-        let from = core.open_view(source, self.reader, None)?.view;
-        let target_head = match freshness {
-            ApprovalFreshness::ExactHeads { target_head } => target_head,
-            ApprovalFreshness::SourcePinned => self.pinned_target.ok_or_else(stale)?,
-        };
-        if from.commit() != source_head || into.commit() != target_head {
-            return Err(stale().into());
+        let into = core.open_view(target, binding.reader, None)?.view;
+        let from = core.open_view(source, binding.reader, None)?.view;
+        if from.commit() != source_head || into.commit() != binding.target_head {
+            return Err(worth_relational::Error::MergePlanChanged.into());
         }
         core.release_after(ReleaseFence::Views(&[&into, &from]), None, || {
             for row in rows {
@@ -155,7 +186,7 @@ impl MergeReview {
                     [&into, &from],
                     &row.row_key(),
                 )? {
-                    return Err(stale().into());
+                    return Err(worth_relational::Error::MergePlanChanged.into());
                 }
                 if row.kind() == ConflictKind::Manual {
                     self.require_resolver(&core, target, row)?;
@@ -169,7 +200,7 @@ impl MergeReview {
         &self,
         core: &Core,
         target: crate::BranchId,
-        row: &MergeConflict,
+        row: &RawConflict,
     ) -> Result<(), Error> {
         let entity = row.entity();
         let layout = core.lowered.layout(entity.table())?;
@@ -181,7 +212,7 @@ impl MergeReview {
             return Ok(());
         };
         let ability = Ability::Custom(id);
-        let actor = crate::write::writer(self.reader);
+        let actor = crate::write::writer(self.base.binding.reader);
         if !core.may(
             (target, actor),
             (ability, GrantTarget::Entity(entity)),
@@ -200,11 +231,11 @@ impl MergeReview {
     /// The digest sealing the plan: the heads, the bases and every
     /// resolution.
     pub fn digest(&self) -> ApprovalDigest {
-        self.proposal.digest()
+        self.proposal().digest()
     }
 
     pub fn proposal(&self) -> &crate::ApprovalProposal {
-        &self.proposal
+        &self.base.binding.proposal
     }
 
     /// The conflicts on rows the principal may see on either side.
@@ -273,13 +304,12 @@ impl MergeReview {
 /// memory on one root, landing nothing and forking nothing. The conflicts
 /// it names are those on entities the principal may read on either side;
 /// every other one is taken as kept on the target for its landing only.
-pub(super) fn review(
+pub(super) fn review<P: WorthProgram>(
     core: &Arc<Core>,
     reader: Reader,
     choices: &Resolutions,
-    pinned_target: Option<crate::CommitId>,
     (landing, readiness): (worth_home::MergeLanding, ApprovalReadiness),
-) -> Result<MergeReview, Error> {
+) -> Result<MergeReview<P>, Error> {
     let preview = landing.preview;
     let landed = match landing.landed {
         None => None,
@@ -311,14 +341,28 @@ pub(super) fn review(
         .collect();
     Ok(MergeReview {
         core: Arc::downgrade(core),
-        reader,
-        base: choices.clone(),
-        pinned_target,
+        base: MergeResolutions::issued(
+            Arc::new(Binding {
+                proposal: preview.proposal,
+                reader,
+                target_head: landing.target_head,
+                home: core.rel.home_id(),
+            }),
+            choices.clone(),
+        ),
         lifecycle,
         fields: attributed::field_conflicts(core, &preview.conflicts, &token),
+        conflicts: preview
+            .conflicts
+            .into_iter()
+            .enumerate()
+            .map(|(index, raw)| MergeConflict {
+                index,
+                raw,
+                review: token.clone(),
+            })
+            .collect(),
         token,
-        proposal: preview.proposal,
-        conflicts: preview.conflicts,
         fast_forward: preview.fast_forward,
         up_to_date: preview.up_to_date,
         landed,

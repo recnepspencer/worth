@@ -9,7 +9,7 @@ use worth_query_host::{
     Ability, Acted, ApprovalDigest, ApprovalDiscard, ApprovalProposal, AuthChallengePolicy,
     BranchId, BranchIntent, BranchProtection, CursorKey, EntityId, Error, ExtraClauses,
     FreshAuthProof, GrantTarget, Home, HomeConfig, IntentDigest, ManualClock, RamDisk, RamMedia,
-    Receipt, RefOrigin::LandedCommit, RefTransaction, Resolutions, RuleId, Run, Session, MAIN,
+    Receipt, RefOrigin::LandedCommit, RefTransaction, RuleId, Run, Session, MAIN,
 };
 
 #[derive(WorthSchema)]
@@ -165,7 +165,7 @@ impl Release {
     }
     fn plan(&self) -> ApprovalProposal {
         self.refs(None)
-            .preview_merge(self.source, &Resolutions::new())
+            .preview_merge(self.source, None)
             .unwrap()
             .proposal()
             .clone()
@@ -188,7 +188,7 @@ impl Release {
         proof: Option<&FreshAuthProof>,
     ) -> Result<Receipt, Error> {
         self.refs(proof)
-            .merge(self.source, &Resolutions::new(), Some(digest), None)
+            .merge(self.source, None, Some(digest), None)
     }
     fn advance(&self, row: usize) -> u64 {
         let b = self.actor.branches();
@@ -196,10 +196,9 @@ impl Release {
         b.switch(other).unwrap();
         change(&self.actor, self.rows[row], 7);
         b.switch(MAIN).unwrap();
-        let choices = Resolutions::new();
-        let review = b.preview_merge(other, &choices).unwrap();
+        let review = b.preview_merge(other, None).unwrap();
         self.reviewer.branches().approve(review.proposal()).unwrap();
-        b.merge_branch(other, &choices, Some(review.digest()), None)
+        b.merge_branch(other, None, Some(review.digest()), None)
             .unwrap()
             .lsn()
     }
@@ -225,10 +224,7 @@ fn every_source_writer_and_linked_principal_is_excluded() {
     r.second.branches().approve(&plan).unwrap();
     let proof = r.proof(r.actor.principal(), plan.intent());
     let check = |n| {
-        let review = r
-            .refs(None)
-            .preview_merge(r.source, &Resolutions::new())
-            .unwrap();
+        let review = r.refs(None).preview_merge(r.source, None).unwrap();
         let progress = &review.readiness().approvals[0].1;
         assert!(!progress.met());
         assert_eq!(
@@ -275,7 +271,7 @@ fn pinned_cutover_survives_an_unrelated_landing_in_one_frame() {
     let exact = || {
         r.actor
             .branches()
-            .preview_merge(r.source, &Resolutions::new())
+            .preview_merge(r.source, None)
             .unwrap()
             .digest()
     };
@@ -345,7 +341,7 @@ fn proof_binds_actor_edit_list_intent_and_deadline() {
     let different = r
         .refs(None)
         .tag(8, None, LandedCommit)
-        .preview_merge(r.source, &Resolutions::new())
+        .preview_merge(r.source, None)
         .unwrap();
     let changed = r.proof(who, different.proposal().intent());
     let expired = r.proof(who, plan.intent());

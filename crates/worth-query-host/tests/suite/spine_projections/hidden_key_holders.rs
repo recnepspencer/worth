@@ -2,7 +2,7 @@
 //! a collision between rows it sees (S8): every holder of a claimed key
 //! counts, wherever the hidden one falls among them.
 
-use worth_query_host::{Ability, ConflictKind, GrantTarget, Resolutions};
+use worth_query_host::{Ability, ConflictKind, GrantTarget};
 
 use super::super::fixture::grant;
 use super::{edit, fork, insert, is_unique_refusal, keyed, merge, on, slate, Slot};
@@ -56,7 +56,7 @@ fn a_hidden_key_holder_never_hides_a_collision_between_seen_rows() {
             );
         }
         let review = (home.session(viewer).unwrap().branches())
-            .preview_merge(feature, &Resolutions::new())
+            .preview_merge(feature, None)
             .unwrap();
         let kinds: Vec<_> = review.conflicts().iter().map(|c| c.kind()).collect();
         assert_eq!(kinds, [ConflictKind::Law]);

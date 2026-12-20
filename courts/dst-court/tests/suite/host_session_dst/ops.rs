@@ -330,11 +330,10 @@ pub fn apply(world: &mut World, (plan, twin): (&Plan, usize), op: &Op) -> Answer
             None => Answer::Note("no feature".into()),
             Some(feature) => {
                 let branches = editor.branches();
-                let resolutions = worth_query_host::Resolutions::new();
-                let merged = (branches.preview_merge(feature, &resolutions)).and_then(|review| {
+                let merged = (branches.preview_merge(feature, None)).and_then(|review| {
                     let idle = review.up_to_date();
                     let digest = Some(review.digest());
-                    (branches.merge_branch(feature, &resolutions, digest, None)).map(|_| idle)
+                    (branches.merge_branch(feature, None, digest, None)).map(|_| idle)
                 });
                 // A merge with nothing to merge lands no change.
                 answer(merged, |idle| match idle {

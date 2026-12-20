@@ -133,7 +133,9 @@ fn reviewed(home: &Home) -> (String, Option<String>, ApprovalReadiness) {
         .ref_transaction(MAIN, principal(ALICE).into())
         .review_merge(FEATURE, &resolutions, principal(ALICE), &Default::default())
         .unwrap();
-    let MergeLanding { preview, landed } = landing;
+    let MergeLanding {
+        preview, landed, ..
+    } = landing;
     let shown = format!(
         "conflicts {:?} fast-forward {} up-to-date {}",
         preview.conflicts, preview.fast_forward, preview.up_to_date

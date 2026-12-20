@@ -7,9 +7,7 @@
 //! the branch; compute checkpoints belong to one principal's view; and a
 //! home that began closing admits no further mutation.
 
-use worth_query_host::{
-    Ability, Acted, BranchProtection, Error, GrantTarget, Resolutions, Run, Session, MAIN,
-};
+use worth_query_host::{Ability, Acted, BranchProtection, Error, GrantTarget, Run, Session, MAIN};
 
 use super::fixture::{
     editor_home, entrant, grant, part, principal, Cad, Costly, Edit, Part, PartsAtX, EDITOR, SCOPE,
@@ -96,37 +94,23 @@ fn merging_needs_merge_on_the_target_and_an_approval_the_approver_mints() {
         .unwrap();
     // A fork carries the branch grants of its source as they stand.
     let feature = feature(&editor);
-    refused(
-        viewer
-            .branches()
-            .preview_merge(feature, &Resolutions::new()),
-    );
-    let review = merger
-        .branches()
-        .preview_merge(feature, &Resolutions::new())
-        .unwrap();
+    refused(viewer.branches().preview_merge(feature, None));
+    let review = merger.branches().preview_merge(feature, None).unwrap();
     refused(merger.branches().approve(review.proposal()));
     let approval = approver.branches().approve(review.proposal()).unwrap();
     assert_eq!(approval.approver(), approver.principal());
     let other = merger.branches().create("other").unwrap();
-    let misapplied = merger.branches().merge_branch(
-        other,
-        &Resolutions::new(),
-        Some(review.digest()),
-        Some(&approval),
-    );
+    let misapplied =
+        merger
+            .branches()
+            .merge_branch(other, None, Some(review.digest()), Some(&approval));
     assert!(
         misapplied.is_err(),
         "an approval counts for its own plan only"
     );
     merger
         .branches()
-        .merge_branch(
-            feature,
-            &Resolutions::new(),
-            Some(review.digest()),
-            Some(&approval),
-        )
+        .merge_branch(feature, None, Some(review.digest()), Some(&approval))
         .unwrap();
 }
 

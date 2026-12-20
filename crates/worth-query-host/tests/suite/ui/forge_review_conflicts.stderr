@@ -4,7 +4,7 @@ error: cannot construct `FieldConflict` with struct literal syntax due to privat
 4 |     let _ = FieldConflict {
   |             ^^^^^^^^^^^^^
   |
-  = note: ...and other private fields `review` and `index` that were not provided
+  = note: ...and other private fields `review`, `index` and `id` that were not provided
 
 error: cannot construct `LifecycleConflict` with struct literal syntax due to private fields
   --> tests/suite/ui/forge_review_conflicts.rs:10:13

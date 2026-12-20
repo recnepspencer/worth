@@ -12,8 +12,7 @@ use std::sync::Arc;
 
 use worth_query_decl::{EntityRef, InlineBytes};
 use worth_query_host::{
-    BranchId, EntityId, Frame, Home, LiveStats, Pace, PageFrame, RamDisk, RamMedia, Resolutions,
-    MAIN,
+    BranchId, EntityId, Frame, Home, LiveStats, Pace, PageFrame, RamDisk, RamMedia, MAIN,
 };
 
 use super::program::{
@@ -107,10 +106,7 @@ fn refused(
                 .collect::<Vec<_>>()
         })
     ));
-    let review = session
-        .branches()
-        .preview_merge(fork, &Resolutions::new())
-        .unwrap();
+    let review = session.branches().preview_merge(fork, None).unwrap();
     answers.push(format!(
         "{:?} {:?} {} {} {:?} {:?} {:?}",
         review.conflicts(),

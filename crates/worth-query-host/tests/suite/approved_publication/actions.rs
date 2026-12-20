@@ -79,8 +79,7 @@ fn installed_step_up_applies_to_fast_forward_and_stationary_publication() {
     let b = r.actor.branches();
     let target = b.create("secure").unwrap();
     b.switch(target).unwrap();
-    let choices = Resolutions::new();
-    let review = b.preview_merge(r.source, &choices).unwrap();
+    let review = b.preview_merge(r.source, None).unwrap();
     assert!(review.fast_forward());
     assert!(review.readiness().require_fresh_auth);
     let proof = |nonce, plan: &ApprovalProposal| {
@@ -97,7 +96,7 @@ fn installed_step_up_applies_to_fast_forward_and_stationary_publication() {
         r.actor
             .branches()
             .governed(Default::default(), auth)
-            .merge_branch(r.source, &choices, Some(review.digest()), None)
+            .merge_branch(r.source, None, Some(review.digest()), None)
     };
     assert!(merge(None).is_err());
     let valid = proof(51, review.proposal());
@@ -163,10 +162,7 @@ fn exhausted_source_history_never_admits_a_partial_author_set() {
         change(&r.writers[0], r.rows[0], i);
     }
     let plan = r.approved();
-    let preview = r
-        .refs(None)
-        .preview_merge(r.source, &Resolutions::new())
-        .unwrap();
+    let preview = r.refs(None).preview_merge(r.source, None).unwrap();
     for (_, progress) in &preview.readiness().approvals {
         assert_eq!(
             progress.reason,

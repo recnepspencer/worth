@@ -9,7 +9,7 @@
 
 use worth_query_decl::EntityRef;
 use worth_query_host::{
-    BranchId, Cursor, EntityId, Grant, GrantTarget, Resolutions, Rights, ScopeKey, Session, MAIN,
+    BranchId, Cursor, EntityId, Grant, GrantTarget, Rights, ScopeKey, Session, MAIN,
 };
 
 use super::super::fixture::VIEWER;
@@ -246,12 +246,7 @@ fn history(seed: u64, reached: &mut Reached) {
                 if let Some(side) = side {
                     let here = world.editor.branch().unwrap();
                     world.editor.branches().switch(MAIN).unwrap();
-                    let merged = (world.editor.branches()).merge_branch(
-                        side,
-                        &Resolutions::new(),
-                        None,
-                        None,
-                    );
+                    let merged = (world.editor.branches()).merge_branch(side, None, None, None);
                     reached.merges += u64::from(merged.is_ok());
                     world.editor.branches().switch(here).unwrap();
                 }

@@ -2,7 +2,7 @@
 
 use worth_query_host::{
     Ability, Acted, ApprovalDiscard, BranchId, CommitId, GateReadiness, GrantTarget, RamDisk,
-    RefusalKind, Resolutions, Run, Value, MAIN,
+    RefusalKind, Run, Value, MAIN,
 };
 
 use super::super::fixture::{grant, SCOPE};
@@ -69,7 +69,7 @@ fn merged_revisions(unrelated_edits: i64) -> (Review, CommitId, BranchId) {
         .unwrap();
     r.author
         .branches()
-        .merge_branch(source, &Resolutions::new(), None, None)
+        .merge_branch(source, None, None, None)
         .unwrap();
     let merged = r.author.pin().unwrap().commit();
     (r, merged, replay)

@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use cad_graph_court::allocations_during;
 use worth_query_decl::{EntityRef, InlineBytes};
-use worth_query_host::{Clock, DirectoryMode, FsMedia, HomeId, Resolutions, SystemClock, MAIN};
+use worth_query_host::{Clock, DirectoryMode, FsMedia, HomeId, SystemClock, MAIN};
 
 use super::program::{
     config_of, directory, edit, principal, scratch, shell, sweep, sweep_solid, text, wrap_cut,
@@ -133,9 +133,7 @@ fn a_large_cad_home_records_its_reopen_fork_and_commit_ceiling() {
     .unwrap();
     branches.switch(MAIN).unwrap();
     edit(&session, |d| d.set(quotes[0], Quote::NAME, text("moved"))).unwrap();
-    branches
-        .merge_branch(line, &Resolutions::new(), None, None)
-        .unwrap();
+    branches.merge_branch(line, None, None, None).unwrap();
     for (at, quote) in quotes.iter().enumerate().take(CHECKPOINTS) {
         let name = text(&format!("renamed_{at}"));
         edit(&session, |d| d.set(*quote, Quote::NAME, name.clone())).unwrap();

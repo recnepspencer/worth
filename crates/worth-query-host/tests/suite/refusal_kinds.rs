@@ -6,8 +6,8 @@
 //! front-door `Result` through `?` with their owners' rows.
 
 use worth_query_host::{
-    Acted, ApprovalDigest, BranchProtection, Error, FsMedia, RefusalKind, Resolutions, Run,
-    ScopeKey, Session, MAIN,
+    Acted, ApprovalDigest, BranchProtection, Error, FsMedia, RefusalKind, Run, ScopeKey, Session,
+    MAIN,
 };
 
 use super::fixture::{
@@ -92,7 +92,7 @@ fn a_stale_merge_plan_and_a_taken_name_are_stale_and_conflict() {
     editor.branches().switch(MAIN).unwrap();
     let planned = editor
         .branches()
-        .preview_merge(feature, &Resolutions::new())
+        .preview_merge(feature, None)
         .unwrap()
         .digest();
     editor.branches().switch(feature).unwrap();
@@ -100,7 +100,7 @@ fn a_stale_merge_plan_and_a_taken_name_are_stale_and_conflict() {
     editor.branches().switch(MAIN).unwrap();
     let merged = editor
         .branches()
-        .merge_branch(feature, &Resolutions::new(), Some(planned), None);
+        .merge_branch(feature, None, Some(planned), None);
     assert_eq!(kind(merged), RefusalKind::Stale);
     assert_eq!(
         kind(editor.branches().create("feature")),

@@ -11,7 +11,7 @@ use worth_query_decl::{
 };
 use worth_query_host::{
     Ability, Acted, AuditInterval, BackupArchive, CommitId, Grant, GrantTarget, Home, RamDisk,
-    RamMedia, RecordedAccount, RecoveryLimits, Resolutions, Rights, Run, SignedAnchor, Value, MAIN,
+    RamMedia, RecordedAccount, RecoveryLimits, Rights, Run, SignedAnchor, Value, MAIN,
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthAbilities)]
@@ -86,13 +86,12 @@ fn audit_preserves_real_gate_bypass_and_scoped_ci_write() {
         hex(ancestor)
     );
     write(&note, 1);
-    let resolutions = Resolutions::new();
     let digest = branches
-        .preview_merge(source, &resolutions)
+        .preview_merge(source, None)
         .expect("preview")
         .digest();
     branches
-        .merge_branch(source, &resolutions, Some(digest), None)
+        .merge_branch(source, None, Some(digest), None)
         .expect("land");
     write("waived", -1);
     let tip = storage

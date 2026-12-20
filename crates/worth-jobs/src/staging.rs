@@ -14,7 +14,7 @@
 use worth_query_decl::WorthProgram;
 use worth_query_host::{
     Ability, Approval, BranchId, EntityId, Error as HomeError, ExpectedHeadToken, GovernanceTx,
-    Grant, GrantTarget, Home, PrincipalId, Receipt, Resolutions, Rights, Session, MAIN,
+    Grant, GrantTarget, Home, MergeResolutions, PrincipalId, Receipt, Rights, Session, MAIN,
 };
 
 use crate::{Error, StagingPolicy};
@@ -355,7 +355,7 @@ impl<P: WorthProgram> Intakes<P> {
         &self,
         policy: StagingPolicy,
         lander: &Session<P>,
-        (branch, resolutions): (BranchId, &Resolutions),
+        (branch, resolutions): (BranchId, Option<&MergeResolutions<P>>),
         approval: Option<&Approval>,
     ) -> Result<Receipt, Error> {
         if lander.branch()? != MAIN {

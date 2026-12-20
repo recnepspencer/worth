@@ -29,9 +29,7 @@ mod world;
 
 use dst_court::{Matrix, Rng, Trace};
 use worth_jobs::{Error, JobStatus, SignedJobLease};
-use worth_query_host::{
-    BranchId, EffectPosture, GrantTarget, RamDisk, RamMedia, Resolutions, MAIN,
-};
+use worth_query_host::{BranchId, EffectPosture, GrantTarget, RamDisk, RamMedia, MAIN};
 
 use super::matrix_run::run_matrix;
 use world::{
@@ -209,13 +207,13 @@ fn apply(w: &mut World, op: Op) {
 /// `MAIN`, and without one it is refused before anything moves.
 fn land(w: &mut World, i: usize, approved: bool) {
     let intake = w.intakes()[i];
-    let (rev, lead, none) = (w.people.rev, w.people.lead, Resolutions::new());
+    let (rev, lead, none) = (w.people.rev, w.people.lead, None);
     let live = w.live();
     let approval = approved.then(|| {
         let rev = live.home.session(rev).expect("a session");
         let review = rev
             .branches()
-            .preview_merge(intake, &none)
+            .preview_merge(intake, none)
             .expect("a review");
         rev.branches()
             .approve(review.proposal())
@@ -225,7 +223,7 @@ fn land(w: &mut World, i: usize, approved: bool) {
     let landed = live
         .jobs
         .intakes()
-        .land(INTAKE, &session, (intake, &none), approval.as_ref());
+        .land(INTAKE, &session, (intake, none), approval.as_ref());
     if !approved {
         assert!(
             matches!(landed, Err(Error::QuorumRequired)),

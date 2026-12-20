@@ -5,7 +5,7 @@
 //! blocker's, or the edge between them. Nothing lands on a refusal.
 
 use worth_query_decl::EntityRef;
-use worth_query_host::{BranchId, Error, Resolutions, Session, MAIN};
+use worth_query_host::{BranchId, Error, Session, MAIN};
 
 use super::fixture::{edit, plan_home, planner, refused_by, task, BlockedBy, Plan, Task, OWNER};
 
@@ -44,7 +44,7 @@ fn merge_after(
     let head = owner.pin().unwrap().commit();
     let merged = owner
         .branches()
-        .merge_branch(feature, &Resolutions::new(), None, None)
+        .merge_branch(feature, None, None, None)
         .map(|_| ());
     (merged, owner.pin().unwrap().commit() == head)
 }

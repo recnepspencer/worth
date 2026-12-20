@@ -1,7 +1,7 @@
 //! A losing split can change again after its first merge became a base.
 
 use worth_query_host::{
-    ConflictKind, NameSelection, PinnedSnapshot, RamDisk, Resolutions, ResolvedName, Side, MAIN,
+    ConflictKind, NameSelection, PinnedSnapshot, RamDisk, ResolvedName, Side, MAIN,
 };
 
 use super::super::{edit, open, ordinal, setup, split, Lots, Names, Parcel, Role};
@@ -31,11 +31,14 @@ fn repeat(side: Side) -> Vec<u8> {
     })
     .unwrap();
     branches.switch(MAIN).unwrap();
-    let none = Resolutions::new();
-    let initial = branches.preview_merge(fork, &none).unwrap();
-    let mut plan = Resolutions::new();
-    plan.choose(&initial.conflicts()[0], Side::Target);
-    branches.merge_branch(fork, &plan, None, None).unwrap();
+    let initial = branches.preview_merge(fork, None).unwrap();
+    let mut plan = initial.resolutions();
+    initial
+        .choose_edge(&mut plan, &initial.conflicts()[0], Side::Target)
+        .unwrap();
+    branches
+        .merge_branch(fork, Some(&plan), None, None)
+        .unwrap();
     assert_eq!(s.pin().unwrap().name_of(c.id()).unwrap(), None);
     branches.switch(fork).unwrap();
     let (e, f) = edit(&s, |w| {
@@ -44,12 +47,12 @@ fn repeat(side: Side) -> Vec<u8> {
     .unwrap();
     let nested = split(&s, incoming[0], e, f, false);
     branches.switch(MAIN).unwrap();
-    let preview = branches.preview_merge(fork, &none).unwrap();
+    let preview = branches.preview_merge(fork, None).unwrap();
     assert_eq!(preview.conflicts().len(), 1);
     let conflict = &preview.conflicts()[0];
-    let mut choice = Resolutions::new();
-    choice.choose(conflict, side);
-    let resolved = branches.preview_merge(fork, &choice).unwrap();
+    let mut choice = preview.resolutions();
+    preview.choose_edge(&mut choice, conflict, side).unwrap();
+    let resolved = branches.preview_merge(fork, Some(&choice)).unwrap();
     assert!(
         resolved.conflicts().is_empty(),
         "{conflict:?} led to {:?}",
@@ -63,9 +66,9 @@ fn repeat(side: Side) -> Vec<u8> {
         .position(|row| row.id() == conflict.entity())
         .unwrap();
     let mut observed = vec![u8::try_from(displayed).unwrap()];
-    assert_eq!(conflict.subject(), initial.conflicts()[0].subject());
+    assert_eq!(conflict, &initial.conflicts()[0]);
     branches
-        .merge_branch(fork, &choice, Some(resolved.digest()), None)
+        .merge_branch(fork, Some(&choice), Some(resolved.digest()), None)
         .unwrap();
     let inspect = |pin: &PinnedSnapshot<Lots>| {
         let rows = [a, b, c, d, e, f];
@@ -99,8 +102,8 @@ fn repeat(side: Side) -> Vec<u8> {
     };
     let descendants = inspect(&s.pin().unwrap());
     let landed = s.pin().unwrap().commit();
-    assert!(branches.preview_merge(fork, &none).unwrap().up_to_date());
-    branches.merge_branch(fork, &none, None, None).unwrap();
+    assert!(branches.preview_merge(fork, None).unwrap().up_to_date());
+    branches.merge_branch(fork, None, None, None).unwrap();
     assert_eq!(s.pin().unwrap().commit(), landed);
     let editor = s.principal();
     home.checkpoint().unwrap();
@@ -150,13 +153,17 @@ fn reverting_a_nested_split_disputes_the_nearest_shared_parent() {
     branches.switch(fork).unwrap();
     let leaves = split(&s, grandchild, e, f, false);
     branches.switch(MAIN).unwrap();
-    let preview = branches.preview_merge(fork, &Resolutions::new()).unwrap();
+    let preview = branches.preview_merge(fork, None).unwrap();
     assert_eq!(preview.conflicts().len(), 1);
     let conflict = &preview.conflicts()[0];
     assert_eq!(conflict.entity(), p.id());
-    let mut choice = Resolutions::new();
-    choice.choose(conflict, Side::Source);
-    branches.merge_branch(fork, &choice, None, None).unwrap();
+    let mut choice = preview.resolutions();
+    preview
+        .choose_edge(&mut choice, conflict, Side::Source)
+        .unwrap();
+    branches
+        .merge_branch(fork, Some(&choice), None, None)
+        .unwrap();
     let pin = s.pin().unwrap();
     for (holder, name) in [
         (x, unrelated[0]),

@@ -1,7 +1,7 @@
 //! A disclosed three-way preview must judge the same visible retirements as landing.
 use super::super::super::super::fixture::{OWNER, SCOPE};
 use super::*;
-use worth_query_host::{BranchId, MergeReview, Resolutions, ScopeKey, Session, MAIN};
+use worth_query_host::{BranchId, MergeReview, ScopeKey, Session, MAIN};
 
 /// The fork removes a linked leaf while its backup covers the old region.
 /// Main moves the backup away while the leaf still stands. Both branches
@@ -72,10 +72,9 @@ fn check_retirement(retire_root: bool) {
     let editor = home.session(principal(&home, "writer", OWNER)).unwrap();
     let fork = diverge(&editor, Some(SCOPE), retire_root);
     let branches = editor.branches();
-    let choices = Resolutions::new();
     let before = editor.pin().unwrap().commit();
-    let preview = branches.preview_merge(fork, &choices);
-    missing_replacement(branches.merge_branch(fork, &choices, None, None));
+    let preview = branches.preview_merge(fork, None);
+    missing_replacement(branches.merge_branch(fork, None, None, None));
     assert_eq!(before, editor.pin().unwrap().commit());
     missing_replacement(preview);
 }
@@ -90,7 +89,7 @@ fn a_deleted_source_still_counts_as_a_prior_endpoint_in_review() {
     check_retirement(true);
 }
 
-fn limited_review(scope: Option<ScopeKey>) -> MergeReview {
+fn limited_review(scope: Option<ScopeKey>) -> MergeReview<Checked> {
     let subjects = Arc::new(Mutex::new(Vec::new()));
     let seen = Arc::clone(&subjects);
     let home = checked(&RamDisk::new(), move |rows| {
@@ -109,20 +108,19 @@ fn limited_review(scope: Option<ScopeKey>) -> MergeReview {
     );
     let editor = home.session(writer).unwrap();
     let fork = diverge(&editor, scope, true);
-    let choices = Resolutions::new();
     subjects.lock().unwrap().clear();
     let review = home
         .session(reviewer)
         .unwrap()
         .branches()
-        .preview_merge(fork, &choices)
+        .preview_merge(fork, None)
         .unwrap();
     assert_eq!(
         *subjects.lock().unwrap(),
         [review.landed().unwrap()[0].entity]
     );
     if scope.is_some() {
-        missing_replacement(editor.branches().preview_merge(fork, &choices));
+        missing_replacement(editor.branches().preview_merge(fork, None));
     }
     review
 }

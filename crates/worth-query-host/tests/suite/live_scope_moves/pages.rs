@@ -128,7 +128,7 @@ fn moves_carried_by_history_and_branches_keep_every_view_fresh() {
     editor.branches().switch(MAIN).unwrap();
     editor
         .branches()
-        .merge_branch(side, &worth_query_host::Resolutions::new(), None, None)
+        .merge_branch(side, None, None, None)
         .unwrap();
     check("merged", false);
     world.edit(|w| w.set(rows[1], Item::RANK, 4)).unwrap();

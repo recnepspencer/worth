@@ -1,0 +1,41 @@
+error[E0599]: no associated function or constant named `default` found for struct `MergeResolutions<P>` in the current scope
+ --> tests/suite/ui/merge_choosers.rs:5:36
+  |
+5 |     let _ = MergeResolutions::<P>::default();
+  |                                    ^^^^^^^ associated function or constant not found in `MergeResolutions<P>`
+
+error[E0599]: no method named `choose` found for mutable reference `&mut MergeResolutions<P>` in the current scope
+ --> tests/suite/ui/merge_choosers.rs:6:7
+  |
+6 |     r.choose(c, Side::Source);
+  |       ^^^^^^ method not found in `&mut MergeResolutions<P>`
+
+error[E0599]: no method named `choose_aspect` found for mutable reference `&mut MergeResolutions<P>` in the current scope
+ --> tests/suite/ui/merge_choosers.rs:7:7
+  |
+7 |     r.choose_aspect();
+  |       ^^^^^^^^^^^^^ method not found in `&mut MergeResolutions<P>`
+
+error[E0599]: no method named `choose_key` found for mutable reference `&mut MergeResolutions<P>` in the current scope
+ --> tests/suite/ui/merge_choosers.rs:8:7
+  |
+8 |     r.choose_key();
+  |       ^^^^^^^^^^ method not found in `&mut MergeResolutions<P>`
+
+error[E0599]: no method named `merged_with` found for mutable reference `&mut MergeResolutions<P>` in the current scope
+ --> tests/suite/ui/merge_choosers.rs:9:7
+  |
+9 |     r.merged_with();
+  |       ^^^^^^^^^^^ method not found in `&mut MergeResolutions<P>`
+
+error[E0599]: no method named `choose_field` found for mutable reference `&mut MergeResolutions<P>` in the current scope
+  --> tests/suite/ui/merge_choosers.rs:10:7
+   |
+10 |     r.choose_field();
+   |       ^^^^^^^^^^^^ method not found in `&mut MergeResolutions<P>`
+
+error[E0599]: no method named `row_key` found for reference `&MergeConflict` in the current scope
+  --> tests/suite/ui/merge_choosers.rs:11:7
+   |
+11 |     c.row_key();
+   |       ^^^^^^^ method not found in `&MergeConflict`

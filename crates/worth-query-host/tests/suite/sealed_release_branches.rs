@@ -4,8 +4,7 @@
 //! the rights it kept still work there.
 
 use worth_query_host::{
-    Ability, BranchProtection, Error, GrantTarget, Home, RefusalKind, Resolutions, Rights, Session,
-    MAIN,
+    Ability, BranchProtection, Error, GrantTarget, Home, RefusalKind, Rights, Session, MAIN,
 };
 
 use super::branch_lifecycle_rights::insert;
@@ -56,10 +55,9 @@ fn withholding_protect_and_fork_seals_a_release_its_creator_cannot_reopen() {
     branches.switch(fix).unwrap();
     insert(&steward, "patched").unwrap();
     branches.switch(release).unwrap();
-    let none = Resolutions::new();
-    let digest = branches.preview_merge(fix, &none).unwrap().digest();
+    let digest = branches.preview_merge(fix, None).unwrap().digest();
     branches
-        .merge_branch(fix, &none, Some(digest), None)
+        .merge_branch(fix, None, Some(digest), None)
         .unwrap();
 }
 

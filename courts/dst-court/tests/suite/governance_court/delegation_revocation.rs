@@ -14,7 +14,7 @@ use std::time::Duration;
 use dst_court::{Matrix, Rng, Trace};
 use worth_query_host::{
     Ability, Acted, Approval, BranchProtection, EntityId, Error, Grant, GrantTarget, Home, RamDisk,
-    Resolutions, Rights, Run, Session, Timestamp, MAIN,
+    Rights, Run, Session, Timestamp, MAIN,
 };
 
 use super::super::governed_home::{
@@ -73,7 +73,7 @@ fn propose(seed: u64, trace: &mut Trace) {
     trace.op(0, format!("a chain {depth} deep, {lapse:?}"));
     let mut proposal = Proposal::create(depth);
     let plan = (proposal.on(proposal.merger).branches())
-        .preview_merge(proposal.feature, &Resolutions::new())
+        .preview_merge(proposal.feature, None)
         .expect("previews");
     let digest = plan.digest();
     let approver = proposal.chain.last().expect("a chain").0;
@@ -83,18 +83,16 @@ fn propose(seed: u64, trace: &mut Trace) {
     proposal.lapse(lapse);
     let merger = proposal.on(proposal.merger);
     let head = merger.pin().expect("pins").commit();
-    let merged = merger.branches().merge_branch(
-        proposal.feature,
-        &Resolutions::new(),
-        Some(digest),
-        Some(&approval),
-    );
+    let merged =
+        merger
+            .branches()
+            .merge_branch(proposal.feature, None, Some(digest), Some(&approval));
     trace.note(format!(
         "{:?}",
         merged.as_ref().map(drop).map_err(|error| error.spec().code)
     ));
     let replanned = (merger.branches())
-        .preview_merge(proposal.feature, &Resolutions::new())
+        .preview_merge(proposal.feature, None)
         .expect("previews")
         .digest();
     match lapse {
@@ -130,7 +128,7 @@ fn propose(seed: u64, trace: &mut Trace) {
 fn standing_approval_lands(
     proposal: &Proposal,
     merger: &Session<Gov>,
-    plan: &worth_query_host::MergeReview,
+    plan: &worth_query_host::MergeReview<Gov>,
 ) {
     let digest = plan.digest();
     let backup = governed_home::register(proposal.home(), "backup");
@@ -148,12 +146,7 @@ fn standing_approval_lands(
         .approve(plan.proposal())
         .expect("a standing approver approves");
     (merger.branches())
-        .merge_branch(
-            proposal.feature,
-            &Resolutions::new(),
-            Some(digest),
-            Some(&approval),
-        )
+        .merge_branch(proposal.feature, None, Some(digest), Some(&approval))
         .expect("the same plan lands under a standing approval");
 }
 

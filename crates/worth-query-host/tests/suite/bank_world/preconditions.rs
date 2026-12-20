@@ -11,7 +11,6 @@ use super::super::fixture::text;
 use super::program::{
     act, diverge, home, member, merge, open_account, open_hub, Account, Teller, NORTH, TELLER,
 };
-use worth_query_host::Resolutions;
 
 type Tags = BTreeSet<BoundedString<16>>;
 
@@ -63,7 +62,7 @@ fn a_merged_set_matches_the_same_set_expected_or_written_again() {
         },
     );
     assert!(review.conflicts().is_empty(), "{:?}", review.conflicts());
-    merge(&teller, fork, &Resolutions::new());
+    merge(&teller, fork, None);
     let pin = teller.pin().unwrap();
     let read = pin.view(account).unwrap().tags;
     assert_eq!(

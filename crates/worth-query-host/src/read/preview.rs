@@ -1,4 +1,4 @@
-//! The settled head of a previewed action, readable only while its
+//! The settled head of an action or merge, readable only while its
 //! `inspect` runs: [`PreviewSnapshot`].
 
 use worth_id::Stamp;
@@ -15,9 +15,8 @@ use crate::disclose::{DisclosedEntity, IndexProbe};
 use crate::query::{Cursor, QueryPage, Ranked};
 use crate::Error;
 
-/// The head a previewed action would settle, as its actor would observe
-/// it once committed, lent to
-/// [`Session::preview_act`](crate::Session::preview_act)'s `inspect` for
+/// The settled head lent by [`Session::preview_act`](crate::Session::preview_act)
+/// or [`MergeReview::with_candidate`](crate::MergeReview::with_candidate) for
 /// the call alone. That head was never published: it reads as a
 /// [`PinnedSnapshot`] does, yet it is no snapshot of the home. It cannot be
 /// cloned, kept or returned, has no lease, memo or computed read, and

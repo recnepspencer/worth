@@ -5,7 +5,7 @@
 //! frames they see as if that frame had not changed.
 use super::*;
 use crate::suite::fixture::VIEWER;
-use worth_query_host::{Acted, Grant, GrantTarget, Resolutions, Rights, Run, MAIN};
+use worth_query_host::{Acted, Grant, GrantTarget, Rights, Run, MAIN};
 
 /// Frame 0 holds members 0 and 1, frame 1 members 2 to 4. Member 0 raises
 /// peg `p`, whose name member 1's layout resolves.
@@ -79,7 +79,7 @@ fn previewed(hidden_edit: bool) -> String {
     );
     gov.grant(&deny).unwrap();
     rig.shared.seen.lock().unwrap().clear();
-    let shown = branches.preview_merge(source, &Resolutions::new());
+    let shown = branches.preview_merge(source, None);
     let shown = shown.unwrap();
     let seen = seen_by_layout(&rig);
     format!(

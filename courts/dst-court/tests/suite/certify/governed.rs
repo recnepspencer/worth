@@ -20,7 +20,7 @@ use std::time::Duration;
 
 use dst_court::{Matrix, Rng};
 use worth_query_decl::EntityRef;
-use worth_query_host::{Disclosed, Home, Reading, Resolutions, Session};
+use worth_query_host::{Disclosed, Home, Reading, Session};
 
 use super::super::governed_home::{
     Chain, Chains, Debit, Gov, Item, ItemPages, Items, Seen, CEILING, OPEN, SEALED,
@@ -78,10 +78,9 @@ impl Governed {
     fn merge(&mut self) -> String {
         let feature = self.world.ids.feature;
         let branches = self.world.admin().branches();
-        let none = Resolutions::new();
-        let merged = (branches.preview_merge(feature, &none)).and_then(|review| {
+        let merged = (branches.preview_merge(feature, None)).and_then(|review| {
             let idle = review.up_to_date();
-            (branches.merge_branch(feature, &none, Some(review.digest()), None)).map(|_| idle)
+            (branches.merge_branch(feature, None, Some(review.digest()), None)).map(|_| idle)
         });
         match merged {
             // Nothing to merge: a merge that lands no change.
@@ -253,7 +252,7 @@ impl Certifiable for Governed {
             3 => {
                 let feature = self.world.ids.feature;
                 let merged = (reader.branches())
-                    .merge_branch(feature, &Resolutions::new(), None, None)
+                    .merge_branch(feature, None, None, None)
                     .map_err(|refused| refused.spec().code);
                 code("reader merge", merged)
             }

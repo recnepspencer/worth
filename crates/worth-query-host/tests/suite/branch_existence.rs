@@ -5,7 +5,7 @@
 
 use worth_query_host::{
     Ability, Acted, BranchId, DurabilityPolicy, Error, ForkGrantCeiling, GrantTarget, RamDisk,
-    RamMedia, Resolutions, Run, Session, MAIN,
+    RamMedia, Run, Session, MAIN,
 };
 
 use super::fixture::{
@@ -48,7 +48,7 @@ fn probes(stranger: &Session<Cad>, branch: BranchId) -> Vec<Ability> {
                 .pin("release", worth_query_host::RefOrigin::LandedCommit)
                 .tag(0, None, worth_query_host::RefOrigin::LandedCommit)
                 .protect(branch, worth_query_host::BranchProtection::open())
-                .merge(branch, &Resolutions::new(), None, None)
+                .merge(branch, None, None, None)
                 .map(drop),
             who,
             branch,
@@ -71,11 +71,7 @@ fn probes(stranger: &Session<Cad>, branch: BranchId) -> Vec<Ability> {
         missing(branches.switch(branch), who, branch),
         missing(branches.is_speculative(branch), who, branch),
         missing(branches.protection(branch), who, branch),
-        missing(
-            branches.preview_merge(branch, &Resolutions::new()),
-            who,
-            branch,
-        ),
+        missing(branches.preview_merge(branch, None), who, branch),
         missing(
             branches
                 .governed(
@@ -87,7 +83,7 @@ fn probes(stranger: &Session<Cad>, branch: BranchId) -> Vec<Ability> {
                 )
                 .ref_transaction()
                 .unwrap()
-                .preview_merge(branch, &Resolutions::new()),
+                .preview_merge(branch, None),
             who,
             branch,
         ),

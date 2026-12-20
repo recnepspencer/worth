@@ -9,6 +9,7 @@ mod suite {
     mod forks;
     mod manifests;
     mod memo_writer_and_class_owners;
+    mod merge_candidates;
     mod passkey_device;
     mod price_review;
     mod purchase_flow;

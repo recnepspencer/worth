@@ -1,0 +1,33 @@
+error[E0599]: no method named `write` found for reference `&PreviewSnapshot<'_, P>` in the current scope
+  --> tests/suite/ui/merge_writes.rs:10:17
+   |
+10 |         preview.write();
+   |                 ^^^^^ method not found in `&PreviewSnapshot<'_, P>`
+
+error[E0599]: no method named `commit` found for reference `&PreviewSnapshot<'_, P>` in the current scope
+  --> tests/suite/ui/merge_writes.rs:11:17
+   |
+11 |         preview.commit();
+   |                 ^^^^^^ method not found in `&PreviewSnapshot<'_, P>`
+
+error[E0599]: no method named `lease` found for reference `&PreviewSnapshot<'_, P>` in the current scope
+  --> tests/suite/ui/merge_writes.rs:12:17
+   |
+12 |         preview.lease();
+   |                 ^^^^^ method not found in `&PreviewSnapshot<'_, P>`
+
+error[E0308]: mismatched types
+  --> tests/suite/ui/merge_writes.rs:13:37
+   |
+13 |         home.produce_persisted::<W>(preview, Reading::whole_tables(b""), |_| Ok(0))
+   |              ---------------------- ^^^^^^^ expected `&PinnedSnapshot<P>`, found `&PreviewSnapshot<'_, P>`
+   |              |
+   |              arguments to this method are incorrect
+   |
+   = note: expected reference `&PinnedSnapshot<P>`
+              found reference `&PreviewSnapshot<'_, P>`
+note: method defined here
+  --> src/read/memo/persisted.rs
+   |
+   |     pub fn produce_persisted<W: WorthProducer>(
+   |            ^^^^^^^^^^^^^^^^^

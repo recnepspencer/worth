@@ -1,4 +1,4 @@
-use worth_query_host::{Acted, Error, ObservedValue, ReportStatus, Resolutions, Run, MAIN};
+use worth_query_host::{Acted, Error, ObservedValue, ReportStatus, Run, MAIN};
 
 use super::{health, Assign, Label, Worker, World};
 use crate::suite::fixture::{entrant, text};
@@ -105,7 +105,7 @@ fn fast_forward_keeps_live_reports_and_stale_floors_until_undo_or_redo() {
     assert!(matches!(stale, ObservedValue::Stale { .. }));
     w.planner
         .branches()
-        .merge_branch(source, &Resolutions::new(), None, None)
+        .merge_branch(source, None, None, None)
         .unwrap();
     assert_eq!(w.planner.pin().unwrap().commit(), target);
     assert_eq!(label(), live);

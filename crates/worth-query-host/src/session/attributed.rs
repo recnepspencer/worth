@@ -7,13 +7,11 @@
 use std::sync::Arc;
 use worth_authz::{DisclosedField, DisclosedRow};
 use worth_id::EntityId;
-use worth_query_decl::{EntityRef, FieldRef, FieldType, WorthEntity};
-use worth_relational::{
-    ConflictKind, LandedEdge as Edge, LandedRow as Row, MergeConflict, Resolutions, Side,
-};
+use worth_query_decl::{EntityRef, FieldId, FieldRef, FieldType, WorthEntity};
+use worth_relational::{ConflictKind, LandedEdge as Edge, LandedRow as Row, MergeConflict};
 
 use crate::home::Core;
-use crate::schema::{field_aspect_id, EntityLayout};
+use crate::schema::EntityLayout;
 use crate::Error;
 
 /// One field a merge would change on its target, with its disclosed value
@@ -50,38 +48,24 @@ pub struct LandedEdge {
 pub struct FieldConflict {
     pub(super) review: Arc<()>,
     pub(super) index: usize,
+    id: FieldId,
     pub entity: EntityId,
     pub row: &'static str,
     pub field: &'static str,
     pub kind: ConflictKind,
 }
 
-/// Choosing a merge conflict's side by the typed field it is on: the law
-/// that a field handle resolves exactly the aspect its declaration derives.
-// v2-guard: law-trait
-pub trait ChooseField {
-    /// Resolves the conflict on `field` of row `id` by `side`, wherever the
-    /// row is placed; a sibling field's merge is untouched.
-    fn choose_field<E: WorthEntity, T: FieldType, const I: u16>(
-        &mut self,
-        id: EntityRef<E>,
-        field: FieldRef<E, T, I>,
-        side: Side,
-    ) -> &mut Self;
-}
+impl FieldConflict {
+    pub fn field_id(&self) -> FieldId {
+        self.id
+    }
 
-impl ChooseField for Resolutions {
-    fn choose_field<E: WorthEntity, T: FieldType, const I: u16>(
-        &mut self,
-        id: EntityRef<E>,
+    /// Match both the declared coordinate and the entity's table.
+    pub fn is<E: WorthEntity, T: FieldType, const I: u16>(
+        &self,
         field: FieldRef<E, T, I>,
-        side: Side,
-    ) -> &mut Self {
-        match E::FIELDS.get(field.index()) {
-            Some(decl) => self.choose_aspect(id.id(), field_aspect_id(E::ROW_NAME, decl), side),
-            // A handle names a declared field of `E`, so it is always found.
-            None => self,
-        }
+    ) -> Option<EntityRef<E>> {
+        (self.id == field.id()).then(|| EntityRef::new(self.entity).ok())?
     }
 }
 
@@ -146,10 +130,14 @@ pub(super) fn field_conflicts(
     (conflicts.iter())
         .enumerate()
         .filter_map(|(index, conflict)| {
+            if conflict.edited_side().is_some() || conflict.kind() == ConflictKind::Law {
+                return None;
+            }
             let (layout, field) = field_named(core, conflict.entity(), conflict.aspect())?;
             Some(FieldConflict {
                 review: review.clone(),
                 index,
+                id: FieldId::new(layout.name, u16::try_from(field).ok()?),
                 entity: conflict.entity(),
                 row: layout.name,
                 field: layout.fields.get(field)?.name(),

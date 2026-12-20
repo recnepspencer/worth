@@ -21,8 +21,8 @@ use std::{
 use worth_query_host::{
     Ability, Acted, ArchiveEnd, ArchivePlan, ArchiveState, BackupArchive, BackupRequest, Clock,
     CommitId, CursorKey, DirectoryMode, Dispatch, DriverOutcome, EffectDriver, EffectIntent, Error,
-    GrantTarget, Home, HomeConfig, Probe, RangeReceipt, ReconcileOutcome, RecoveryLimits,
-    Resolutions, Run, RunKey, Timestamp, MAIN,
+    GrantTarget, Home, HomeConfig, Probe, RangeReceipt, ReconcileOutcome, RecoveryLimits, Run,
+    RunKey, Timestamp, MAIN,
 };
 use worth_value::MonotonicInstant;
 
@@ -238,7 +238,7 @@ fn before_wrong_batch_archive_selects_exact_authority_history_and_effect_boundar
             |w| w.add(owner, Account::BALANCE, 10),
             |w| w.add(owner, Account::BALANCE, 20),
         );
-        merge(&teller, fork, &Resolutions::new());
+        merge(&teller, fork, None);
         let merged = teller.pin().unwrap().commit();
         assert_eq!(
             teller.commit_info(merged).unwrap().unwrap().parents().len(),

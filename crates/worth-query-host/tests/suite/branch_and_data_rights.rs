@@ -10,8 +10,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
 use worth_query_host::{
-    Ability, Acted, EntityId, Error, Frame, Grant, GrantTarget, Home, Pace, PurposeId, Resolutions,
-    Rights, Run, ScopeKey, MAIN,
+    Ability, Acted, EntityId, Error, Frame, Grant, GrantTarget, Home, Pace, PurposeId, Rights, Run,
+    ScopeKey, MAIN,
 };
 
 use super::fixture::{editor_home, entrant, grant, part, principal, Cad, Edit, Held, Part};
@@ -128,14 +128,14 @@ fn a_merge_lands_only_rows_its_actor_may_write_on_the_target() {
     };
     let touches_secret = edit_on_fork("secret edit", secret, 7);
     let head = editor.pin().unwrap().commit();
-    let refused = (merger.branches()).merge_branch(touches_secret, &Resolutions::new(), None, None);
+    let refused = (merger.branches()).merge_branch(touches_secret, None, None, None);
     assert!(matches!(refused, Err(Error::Authz(_))), "{refused:?}");
     assert_eq!(editor.pin().unwrap().commit(), head, "nothing landed");
     assert_eq!(editor.pin().unwrap().view(secret).unwrap().x, 1);
 
     let touches_public = edit_on_fork("public edit", public, 8);
     (merger.branches())
-        .merge_branch(touches_public, &Resolutions::new(), None, None)
+        .merge_branch(touches_public, None, None, None)
         .unwrap();
     assert_eq!(editor.pin().unwrap().view(public).unwrap().x, 8);
 }
@@ -337,7 +337,7 @@ fn a_merge_preview_shows_what_the_sessions_purpose_discloses() {
     let plain = home.session(auditor).unwrap();
     let auditing = home.session(auditor).unwrap().with_purpose(Some(audit));
     let landed = |session: &worth_query_host::Session<Cad>| {
-        let review = (session.branches().preview_merge(lands, &Resolutions::new())).unwrap();
+        let review = (session.branches().preview_merge(lands, None)).unwrap();
         review.landed().map_or(0, <[_]>::len)
     };
     assert_eq!(landed(&plain), 0);
@@ -346,17 +346,11 @@ fn a_merge_preview_shows_what_the_sessions_purpose_discloses() {
         1,
         "the auditor sees the row it would land"
     );
-    let plain = (plain
-        .branches()
-        .preview_merge(conflicts, &Resolutions::new()))
-    .unwrap();
+    let plain = (plain.branches().preview_merge(conflicts, None)).unwrap();
     assert!(
         plain.conflicts().is_empty(),
         "a conflict it may not see is not even counted"
     );
-    let auditing = (auditing
-        .branches()
-        .preview_merge(conflicts, &Resolutions::new()))
-    .unwrap();
+    let auditing = (auditing.branches().preview_merge(conflicts, None)).unwrap();
     assert_eq!(auditing.conflicts().len(), 1);
 }

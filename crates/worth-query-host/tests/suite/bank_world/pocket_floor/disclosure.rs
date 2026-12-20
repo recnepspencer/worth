@@ -1,6 +1,6 @@
 use super::{
-    bank, floor, pocket, replace_hold, session, total, Ability, Error, Resolutions, HUB, MAIN,
-    NORTH, SOUTH, TELLER,
+    bank, floor, pocket, replace_hold, session, total, Ability, Error, HUB, MAIN, NORTH, SOUTH,
+    TELLER,
 };
 use worth_query_host::MergeReview;
 
@@ -33,7 +33,7 @@ fn write_only_twins_never_get_a_balance_oracle_even_on_an_equal_write() {
     }
 }
 
-fn limited_review(hidden: i64, visible: i64) -> Result<MergeReview, Error> {
+fn limited_review(hidden: i64, visible: i64) -> Result<MergeReview<super::Bank>, Error> {
     let (home, teller) = bank();
     let reviewer = session(&home, "limited", &[NORTH, HUB], TELLER);
     let north = pocket(&teller, NORTH, 100);
@@ -48,14 +48,15 @@ fn limited_review(hidden: i64, visible: i64) -> Result<MergeReview, Error> {
     for p in [&north, &south] {
         replace_hold(&teller, p.left, -60).unwrap();
     }
-    let choices = Resolutions::new();
-    let review = reviewer.branches().preview_merge(fork, &choices);
+    let review = reviewer.branches().preview_merge(fork, None);
     if let Ok(review) = &review {
         // Independently seal the two public branch identities, heads,
         // home and empty terms. No hidden value enters the transcript.
         use worth_id::{Derivation, Domain};
         let target = teller.pin().unwrap().commit();
-        let plan = choices.plan(super::HOME, target, source, &[]).unwrap();
+        let plan = worth_relational::Resolutions::new()
+            .plan(super::HOME, target, source, &[])
+            .unwrap();
         let edits = Derivation::new(Domain::MergePlan)
             .framed(b"edits")
             .u64(0)
@@ -74,7 +75,7 @@ fn limited_review(hidden: i64, visible: i64) -> Result<MergeReview, Error> {
             .finish();
         assert_eq!(review.digest().to_bytes(), expected);
     }
-    let landed = reviewer.branches().merge_branch(fork, &choices, None, None);
+    let landed = reviewer.branches().merge_branch(fork, None, None, None);
     assert!(
         matches!(landed, Err(Error::Authz(ref error)) if **error == denied(fork)),
         "{landed:?}"

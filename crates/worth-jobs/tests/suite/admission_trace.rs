@@ -15,7 +15,7 @@ use std::time::Duration;
 use worth_jobs::{
     Error, HmacVerifier, InboxKey, InboxStatus, JobId, JobStatus, LeasedJob, WebhookMount,
 };
-use worth_query_host::{Approval, BranchId, HomeWorker, Resolutions, MAIN};
+use worth_query_host::{Approval, BranchId, HomeWorker, MAIN};
 
 use super::staging_world::{Extract, Staging, QUORATE};
 use super::webhook_world::{self, paid, signed, Billing, Shop, SECRET};
@@ -193,7 +193,6 @@ impl Quarantine {
         let d = &self.desk;
         let intakes = d.w.jobs.intakes();
         let lead = d.session(d.lead)?;
-        let none = Resolutions::new();
         Ok(match call {
             Staged::Complete(r) => {
                 let lease = d.imported::<Extract>(&[r.div_ceil(2)])?.remove(0);
@@ -204,13 +203,12 @@ impl Quarantine {
                 )
             }
             Staged::Approve(b) => {
-                self.approvals
-                    .push((b, d.approve(BranchId::new(b), &none)?));
+                self.approvals.push((b, d.approve(BranchId::new(b), None)?));
                 ("approve", usize::try_from(b)?, "ok")
             }
             Staged::Land(b) => {
                 let approval = self.approvals.iter().find(|(a, _)| *a == b).map(|(_, a)| a);
-                let landed = intakes.land(QUORATE, &lead, (BranchId::new(b), &none), approval);
+                let landed = intakes.land(QUORATE, &lead, (BranchId::new(b), None), approval);
                 let done = match landed {
                     Ok(_) => "ok",
                     Err(Error::QuorumRequired) => "quorum",

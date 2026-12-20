@@ -23,11 +23,15 @@ use crate::Error;
 /// published. Holding it holds the transaction's session and snapshot.
 pub struct CommitPreview {
     home: Home,
-    prepared: Prepared,
-    fresh: Freshness,
+    evidence: Evidence,
     base: Arc<DbRoot>,
     root: Arc<DbRoot>,
     blobs: BlobStore,
+}
+
+enum Evidence {
+    Action(Box<Prepared>, Freshness),
+    Merge(worth_id::BranchId, Reader, Box<worth_relational::Snapshot>),
 }
 
 /// What the commit's freshness is judged by when it publishes nothing:
@@ -42,10 +46,23 @@ impl CommitPreview {
     /// `reader`'s view of the settled head the commit would publish,
     /// disclosed exactly as a view of a published head would be.
     pub fn view(&self, reader: impl Into<Reader>) -> Result<ReadView, Error> {
-        let audience = reader.into().on(self.prepared.branch(), self.home.now()?);
+        let reader = reader.into();
         let schema = self.home.shared.schema.clone();
-        self.prepared
-            .settled_view(schema, self.root.clone(), audience)
+        let now = self.home.now()?;
+        match &self.evidence {
+            Evidence::Action(prepared, _) => {
+                prepared.settled_view(schema, self.root.clone(), reader.on(prepared.branch(), now))
+            }
+            Evidence::Merge(branch, actor, snapshot) => {
+                if reader != *actor {
+                    return Err(Error::MergePlanChanged);
+                }
+                Ok(
+                    ReadView::at(schema, self.root.clone(), reader.on(*branch, now), None)?
+                        .merged_view((**snapshot).clone()),
+                )
+            }
+        }
     }
 
     /// The blobs the settled head refers to: those the commit's derived
@@ -67,6 +84,13 @@ impl CommitPreview {
         views: &[&ReadView],
         until: Option<Timestamp>,
     ) -> Result<bool, Error> {
+        let Evidence::Action(prepared, fresh) = &self.evidence else {
+            // A disclosed merge may have assumed target for invisible disputes.
+            // Never replay those assumptions on a different publication.
+            return self.home.release_on(views, until, false, |root| {
+                Ok(Arc::ptr_eq(root, &self.base).then(|| root.clone()))
+            });
+        };
         if self.home.release(views, until, false)? {
             return Ok(true);
         }
@@ -75,7 +99,7 @@ impl CommitPreview {
                 return Ok(Some(self.root.clone()));
             }
             // A commit refused on the moved root leaves no root to judge on.
-            Ok(self.home.settle(&self.prepared, published, self.fresh).ok())
+            Ok(self.home.settle(prepared, published, *fresh).ok())
         })
     }
 }
@@ -120,8 +144,7 @@ impl Home {
         let root = self.settle(&prepared, &base, fresh)?;
         Ok(CommitPreview {
             home: self.clone(),
-            prepared,
-            fresh,
+            evidence: Evidence::Action(Box::new(prepared), fresh),
             base,
             root,
             blobs,
@@ -163,5 +186,24 @@ impl Home {
         let lsn = (self.last_lsn().get().checked_add(1)).ok_or(worth_store::Error::Exhausted)?;
         let stamp = Stamp::new(self.store().epoch(), CommitSeq::new(lsn));
         Ok(LogPosition { lsn, stamp })
+    }
+}
+
+impl CommitPreview {
+    pub(super) fn merge(
+        home: &Home,
+        root: &Arc<DbRoot>,
+        target: worth_id::BranchId,
+        reader: Reader,
+        snapshot: worth_relational::Snapshot,
+        blobs: BlobStore,
+    ) -> Self {
+        Self {
+            home: home.clone(),
+            base: root.clone(),
+            root: root.clone(),
+            evidence: Evidence::Merge(target, reader, Box::new(snapshot)),
+            blobs,
+        }
     }
 }

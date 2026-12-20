@@ -116,7 +116,7 @@ impl Home {
         })
     }
 
-    /// No draft, different heads and newly withheld choices answer alike.
+    /// No draft and newly withheld choices answer alike.
     /// The returned digest seals exactly these choices on this root; what
     /// the draft discloses, a refusal included, is released only through
     /// both views.
@@ -135,9 +135,10 @@ impl Home {
         let views = self.views_of(&root, pair, reader)?;
         let fence = ReleaseFence::Views(&[&views.0, &views.1]);
         self.release_after(fence, None, || {
-            if heads(&root, pair)? != draft.heads
-                || !self.can_review(&root, &views, &draft.choices)?
-            {
+            if heads(&root, pair)? != draft.heads {
+                return Err(Error::MergePlanChanged);
+            }
+            if !self.can_review(&root, &views, &draft.choices)? {
                 return Ok(None);
             }
             let choices = resolutions(&draft.choices);

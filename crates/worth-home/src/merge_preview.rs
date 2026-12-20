@@ -44,6 +44,8 @@ pub struct MergeLanding {
     /// conflicts are only those on entities the principal may read on the
     /// target or the source.
     pub preview: MergePreview,
+    /// Exact even for a source-pinned approval.
+    pub target_head: CommitId,
     /// Every aspect row and relation edge the merge would change on the
     /// target, disclosed at each respective placement, with every
     /// conflict the principal may not see kept on the target;
@@ -126,8 +128,10 @@ impl Home {
             .map(|views| observing(views, (head, source_rows)))
             .transpose()?;
         let mut captured = None;
+        let mut snapshot = None;
         let (mut conflicts, landed, draft) = match (up_to_date, fast_forward) {
             (true, _) => {
+                snapshot = Some(root.head(target)?.snapshot.clone());
                 let shown = views.as_ref().map(|_| Landing::default());
                 (
                     Vec::new(),
@@ -156,6 +160,7 @@ impl Home {
                     }
                     None => None,
                 };
+                snapshot = Some(root.commit(from)?.snapshot.clone());
                 let moved = Draft::new(source_rows.clone());
                 (Vec::new(), shown, Some((RefMove::FastForward, moved)))
             }
@@ -180,15 +185,19 @@ impl Home {
                         self.unseen_kept(&merge, resolutions, conflicts, views)?
                     }
                 };
-                if let (Some(tx), Some(observes)) = (&merged, merge.observes.as_ref())
-                    && schema.has_floors()
-                    && tx.transition().laws().reconcile.required(covered)
-                {
-                    let snapshot = tx.candidate(None)?;
-                    FloorCheck::review(schema, &snapshot.indexes, &snapshot.rows, observes)?;
-                }
                 let shown = match (&merged, &views) {
-                    (Some(tx), Some((view, source))) => Some(landing(view, tx, source)?),
+                    (Some(tx), Some((view, source))) => {
+                        let settled = tx.candidate(None)?;
+                        if let Some(observes) = merge.observes.as_ref()
+                            && schema.has_floors()
+                            && tx.transition().laws().reconcile.required(covered)
+                        {
+                            FloorCheck::review(schema, &settled.indexes, &settled.rows, observes)?;
+                        }
+                        let shown = landing(view, tx, &settled.rows, source)?;
+                        snapshot = Some(settled);
+                        Some(shown)
+                    }
                     _ => None,
                 };
                 (
@@ -235,7 +244,9 @@ impl Home {
             );
         }
         Ok(Reviewed {
+            snapshot,
             landing: MergeLanding {
+                target_head: into,
                 preview: MergePreview {
                     proposal,
                     conflicts,
@@ -337,6 +348,7 @@ pub(super) type Planned = (CommitId, CommitId, (MergeAdvance, Vec<CommitId>));
 
 /// A preview worked out on one root, with what readiness reads of it.
 pub(super) struct Reviewed<'v> {
+    pub(super) snapshot: Option<worth_relational::Snapshot>,
     pub(super) landing: MergeLanding,
     /// The source head, the merge bases and the plan's digest.
     pub(super) plan: (CommitId, Vec<CommitId>),
@@ -354,12 +366,16 @@ pub(super) struct Reviewed<'v> {
 
 /// What the merge `tx` holds would land on `view`'s head, as its audience
 /// would see it there.
-fn landing(view: &ReadView, tx: &Tx, source: &ReadView) -> Result<Landing, Error> {
-    let rows = tx.candidate(None)?.rows;
+fn landing(
+    view: &ReadView,
+    tx: &Tx,
+    rows: &worth_relational::RowSpace,
+    source: &ReadView,
+) -> Result<Landing, Error> {
     let changes = tx.branch_draft().changes()?;
     let authored = changes.iter().filter(|change| change.phase == AUTHORED);
     let keys = authored.map(|change| change.key).collect();
-    view.landing_onto(&rows, source, keys)
+    view.landing_onto(rows, source, keys)
 }
 
 /// A law or row-rule refusal of the merged rows as the one conflict it
