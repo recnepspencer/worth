@@ -26,6 +26,26 @@ With `memo(Occurrence::WEIGHT)`, the projection may include only weight.
 An empty incident range counts. Adding, removing or moving its first or last
 edge changes the reading. Editing a neighbor's transform leaves it reusable.
 
+For data-dependent traversal, start with
+`Reading::for_rows(inputs, &[]).with_dynamic_reads()`. Declare the allowed
+entities and relations in the producer's `reads(..)`, including both
+endpoint types. Field-only memos cannot read full rows. Bind starting IDs,
+keys, traversal limits and decoder options supplied by callers in `inputs`.
+
+- `row_dynamic(id)?` returns an optional disclosed view. A missing or hidden
+  row contributes the same dependency as a present row at that address.
+- `neighbors_dynamic::<Link>(from, limit)?` and
+  `neighbors_in_dynamic::<Link>(to, limit)?` track ordered ID prefixes.
+  The host compares the same disclosed ranges at both commits, including
+  empty ranges. Read a neighbor's fields separately to depend on them.
+- `class_child_keyed::<Child>(owner, key)?` tracks the child address even
+  when the occurrence is absent.
+- `open_blob(id, Doc::BODY, max_bytes, decode)?` accepts named or dynamic
+  whole rows. The decoder borrows a reader only after admission, disclosure
+  and the length check. An empty field returns `None`. A revoked observation
+  fails release with `ReleaseUnavailable`. Warm and persisted hits skip
+  the decoder and attachment open entirely.
+
 For spatial probes and paged queries, declare the source entities in
 `reads(..)`. Use `Reading::for_rows(inputs, &[]).with_queries()` when the
 producer needs no direct rows. The same opt-in works alongside named rows

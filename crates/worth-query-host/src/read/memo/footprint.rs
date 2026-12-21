@@ -24,6 +24,7 @@ pub struct Reading<'a> {
     pub(super) inputs: &'a [u8],
     pub(super) seed: u64,
     pub(super) queries: bool,
+    pub(super) dynamic: bool,
     pub(super) relation: Option<&'static str>,
     pub(super) rows: Option<&'a [EntityId]>,
 }
@@ -38,6 +39,7 @@ impl<'a> Reading<'a> {
             inputs,
             seed: 0,
             queries: false,
+            dynamic: false,
             relation: None,
             rows: Some(rows),
         }
@@ -66,6 +68,14 @@ impl<'a> Reading<'a> {
         self
     }
 
+    /// Permit discovered rows and incident ranges only on the producer's
+    /// declared read set. Field-only declarations cannot opt into full rows.
+    #[must_use]
+    pub fn with_dynamic_reads(mut self) -> Self {
+        self.dynamic = self.rows.is_some();
+        self
+    }
+
     /// Bind the caller's inputs to this reading's recipe.
     #[must_use]
     pub fn inputs(mut self, inputs: &'a [u8]) -> Self {
@@ -88,6 +98,7 @@ impl<'a> Reading<'a> {
             inputs,
             seed: 0,
             queries: false,
+            dynamic: false,
             relation: None,
             rows: None,
         }
@@ -108,6 +119,7 @@ pub struct Confined<'s, P> {
     pub(super) call: &'s super::Call,
     pub(super) snapshot: &'s PinnedSnapshot<P>,
     pub(super) queries: bool,
+    pub(super) dynamic: bool,
     pub(super) reading: &'static str,
     pub(super) reads: &'static [&'static str],
     pub(super) relation: Option<&'static str>,
@@ -120,7 +132,7 @@ impl<P> Confined<'_, P> {
     /// Refuses a read of `row` outside the footprint: an entity the
     /// producer does not declare, a row the reading did not name, or a
     /// read of more than one field under a declared field footprint.
-    fn admit(&self, row: &'static str, entity: Option<EntityId>) -> Result<(), Error> {
+    pub(super) fn admit(&self, row: &'static str, entity: Option<EntityId>) -> Result<(), Error> {
         if self.fields.is_some() {
             return Err(Error::OutsideFootprint {
                 reading: self.reading,
@@ -150,7 +162,7 @@ impl<P> Confined<'_, P> {
         )
     }
 
-    fn admit_source(&self, row: &'static str, allowed: bool) -> Result<(), Error> {
+    pub(super) fn admit_source(&self, row: &'static str, allowed: bool) -> Result<(), Error> {
         match allowed && self.reads.contains(&row) && !self.call.suspended.get() {
             true => Ok(()),
             false => Err(Error::OutsideFootprint {
@@ -290,15 +302,24 @@ impl<P> Confined<'_, P> {
     ) -> Result<Vec<EntityRef<E>>, Error> {
         self.call.read(|| {
             self.admit_relation::<R>(std::iter::once(owner), None)?;
-            let pinned = self.snapshot.pinned();
-            let kind = pinned.core.lowered.relation(R::RELATION.name())?;
-            pinned.read(|view| {
-                view.adjacent((kind, direction), owner, rows)?
-                    .into_steps()
-                    .into_iter()
-                    .map(|(_, id)| Ok(EntityRef::new(id)?))
-                    .collect()
-            })
+            self.adjacent_ids::<R, E>(owner, direction, rows)
+        })
+    }
+
+    pub(super) fn adjacent_ids<R: WorthRelation, E: WorthEntity>(
+        &self,
+        owner: EntityId,
+        direction: WalkDirection,
+        rows: usize,
+    ) -> Result<Vec<EntityRef<E>>, Error> {
+        let pinned = self.snapshot.pinned();
+        let kind = pinned.core.lowered.relation(R::RELATION.name())?;
+        pinned.read(|view| {
+            view.adjacent((kind, direction), owner, rows)?
+                .into_steps()
+                .into_iter()
+                .map(|(_, id)| Ok(EntityRef::new(id)?))
+                .collect()
         })
     }
 

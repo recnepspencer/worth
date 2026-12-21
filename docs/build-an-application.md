@@ -407,7 +407,11 @@ rule declares, not the closure or function that decides it.
 
 **Actions.**
 
-- `writes(..)` is the action's whole write-set. The derive implements
+- `writes_from(Edit, Connect)` composes the declared targets at compile time.
+  Inside a batch, use `draft.subaction::<Edit>()` for Edit's typed writes.
+  The batch owns admission, approvals and effects. No sub-action runs
+  separately. The program checks the combined targets, including fields.
+- `writes(..)` declares the action's direct targets. The derive implements
   `Writes<E>` for exactly those tables, so a draft cannot write anything
   else. `writes(Account::LABEL, Account::NOTE)` declares single fields
   instead: the action may `set`, `clear` or `add` exactly those
@@ -1966,6 +1970,13 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   returns a memoized producer output, confined to the producer's declared
   read set and the rows the reading names. `Reading::whole_tables` reads
   every row of those tables, and any change to one moves it.
+  For discovered IDs add `.with_dynamic_reads()` and use
+  `confined.row_dynamic(id)?` or `confined.neighbors_dynamic::<Link>(id, 100)?`.
+  Declare the relation and both endpoints in `reads(..)`. Resolve an
+  owner-relative key with `class_child_keyed::<Child>(owner, key)?` on
+  `SnapshotRead` or a dynamic confined reader. Both return an optional
+  typed reference. Use `confined.open_blob(id, Doc::BODY, max_bytes, decode)?`
+  to lend a disclosed attachment to a bounded decoder on a cache miss.
   Add `.with_queries()` to a row or relation-owner reading for
   `confined.probe::<Areas>(&IndexProbe::overlapping(bounds)?)` and
   `confined.query_after(query, cursor)` after `confined.query(query)`.
@@ -2639,6 +2650,10 @@ vote returns `Recorded` and each rule assesses it at the current fence.
   target sees only its own discarded approval, never another's.
   `branches().readiness_for(source, resolutions, lander)` asks the same for
   another lander. It needs `ReadSensitive` to see that lander.
+  `review.readiness().independent_publisher` certifies separation from
+  every source author, including linked accounts. Hidden contributor
+  identities, unknown authors, replays and multi-parent contributions
+  prevent certification. This verdict alone grants no permission to land.
 - **Landing.** `branches().try_land(&request)` merges when the plan is ready.
   It returns `LandingOutcome::Landed { receipt, review }`, where `review` is
   the plan it landed, or `NotReady(review)` with a fresh review.

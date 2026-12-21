@@ -43,6 +43,8 @@ impl<P: WorthProgram> SessionBranches<'_, P> {
     /// `lander`'s rights, and is refused unless the principal's accounts
     /// on the branch disclose who approves, so asking it of one lander or
     /// another tells nothing an account withholds.
+    /// The `independent_publisher` verdict compares this lander with
+    /// the disclosed source authors, including linked identities.
     pub fn readiness_for(
         &self,
         source: BranchId,

@@ -42,6 +42,7 @@ pub(super) fn valid(
         };
         Ok(Some(advanced.clone()))
     };
+    let mut previous = None;
     let mut readings = Vec::new();
     if let Some((decl, reading)) = direct {
         readings.push((decl, *reading));
@@ -49,6 +50,32 @@ pub(super) fn valid(
     let mut predicates = BTreeMap::<Selector, Vec<&[u8]>>::new();
     for dep in &cached.dependencies {
         match dep {
+            Dependency::Incident {
+                relation,
+                owner,
+                incoming,
+                limit,
+            } => {
+                // Compare the two disclosed, ordered prefixes. This includes
+                // deletions and endpoint visibility, without projecting fields.
+                if previous.is_none() {
+                    previous = keys::previous(pinned, disclosure, cached.from)?;
+                }
+                let Some(old) = &previous else {
+                    return Ok(false);
+                };
+                let direction = if *incoming {
+                    worth_relational::WalkDirection::In
+                } else {
+                    worth_relational::WalkDirection::Out
+                };
+                let route = (pinned.core.lowered.relation(relation)?, direction);
+                if old.view.adjacent(route, *owner, *limit)?.steps()
+                    != disclosure.view.adjacent(route, *owner, *limit)?.steps()
+                {
+                    return Ok(false);
+                }
+            }
             Dependency::Predicate(selector, bytes) => {
                 predicates.entry(*selector).or_default().push(bytes);
             }
@@ -66,6 +93,7 @@ pub(super) fn valid(
                         inputs: &[],
                         seed: 0,
                         queries: false,
+                        dynamic: false,
                         relation: *relation,
                         rows: rows.as_deref(),
                     },
@@ -125,6 +153,19 @@ pub(super) fn encode(
             Ok(())
         };
         match dep {
+            Dependency::Incident {
+                relation,
+                owner,
+                incoming,
+                limit,
+            } => {
+                row.extend([
+                    Value::UInt(worth_id::usize_to_u64(*limit)),
+                    Value::Text((*relation).into()),
+                    Value::Entity(*owner),
+                    Value::Bool(*incoming),
+                ]);
+            }
             Dependency::Output(name, id) => {
                 bind(name)?;
                 row.push(Value::Entity(*id));
@@ -156,6 +197,26 @@ pub(super) fn encode(
 pub(super) fn decode(pinned: &Pinned, mut tail: &[Value]) -> Option<BTreeSet<Dependency>> {
     let mut deps = BTreeSet::new();
     while !tail.is_empty() {
+        if let [Value::UInt(limit), Value::Text(name), Value::Entity(owner), Value::Bool(incoming), rest @ ..] =
+            tail
+        {
+            let relation = pinned
+                .core
+                .program
+                .parts()
+                .relations
+                .iter()
+                .find(|r| r.name() == name.as_ref())?
+                .name();
+            deps.insert(Dependency::Incident {
+                relation,
+                owner: *owner,
+                incoming: *incoming,
+                limit: usize::try_from(*limit).ok()?,
+            });
+            tail = rest;
+            continue;
+        }
         if let [Value::Bool(spatial), Value::Text(name), Value::Bytes(bytes), rest @ ..] = tail {
             let program = &pinned.core.program;
             let selector = if *spatial {

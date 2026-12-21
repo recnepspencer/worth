@@ -141,12 +141,17 @@ impl Tx {
         owner: EntityId,
         key: &[u8],
     ) -> Result<EntityId, Error> {
+        self.place_child(Self::class_child_id(table, owner, key), owner)
+    }
+
+    /// The shared address for insertion and disclosed lookup.
+    pub fn class_child_id(table: TableId, owner: EntityId, key: &[u8]) -> EntityId {
         let slot = Derivation::new(Domain::KeyedClassChild)
             .fixed(&table.get().to_le_bytes())
             .fixed(&owner.to_le_bytes())
             .framed(key)
             .slot();
-        self.place_child(EntityId::new(table, slot, 0), owner)
+        EntityId::new(table, slot, 0)
     }
 
     fn place_child(&mut self, entity: EntityId, owner: EntityId) -> Result<EntityId, Error> {

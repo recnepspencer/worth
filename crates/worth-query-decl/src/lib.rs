@@ -49,7 +49,7 @@ mod row;
 
 pub use decl::{
     admit_written, reads_itself, AbilitySetDecl, ActionDecl, ActionWrite, AllOpen, ApprovalRule,
-    ApprovalTrigger, BranchPattern, BranchRuleDecl, ClassChild, CompareOp, DisclosedWith,
+    ApprovalTrigger, BranchPattern, BranchRuleDecl, ClassChild, CompareOp, Composes, DisclosedWith,
     EffectPosture, Emits, EntityDecl, Evaluation, ExtractFn, ExtractorDecl, Formula, FormulaRead,
     FormulaRefusal, GroupIndex, IdentifiableRelation, IndexDecl, IndexKind, LineagePosture,
     ManualCondition, MemoFootprint, NamedKind, NamingSchemeDecl, OneOfDecl, Openness, OrderDecl,

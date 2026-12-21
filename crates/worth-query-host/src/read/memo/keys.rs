@@ -86,6 +86,7 @@ pub(super) fn footprint(
     versions: &Versions,
     key: Derivation,
 ) -> Result<Derivation, Error> {
+    let key = if reading.dynamic { key.u64(6) } else { key };
     let key = if reading.queries { key.u64(5) } else { key };
     // Owner identity matters even when no declared field belongs to
     // the owner table, and even when its incident range is empty.

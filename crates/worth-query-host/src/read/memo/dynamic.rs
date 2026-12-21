@@ -1,0 +1,139 @@
+//! Discovered reads use the same evidence union and release fence as nested calls.
+use super::{Confined, Dependency, Error};
+use worth_id::EntityId;
+use worth_query_decl::{
+    BlobSlot, ClassChild, Declares, Entity, EntityRef, FieldRef, Relation, WorthEntity,
+    WorthRelation, WorthRow,
+};
+use worth_relational::WalkDirection;
+
+impl<P> Confined<'_, P> {
+    fn track_row<E: WorthEntity>(&self, id: EntityRef<E>) -> Result<(), Error> {
+        self.admit_source(E::ROW_NAME, self.dynamic && self.fields.is_none())?;
+        self.call
+            .evidence
+            .borrow_mut()
+            .dependencies
+            .insert(Dependency::Reading {
+                producer: self.reading,
+                relation: None,
+                rows: Some(vec![id.id()]),
+            });
+        Ok(())
+    }
+
+    /// Disclosed row at a discovered identity, absent also when invisible.
+    pub fn row_dynamic<E: WorthEntity>(&self, id: EntityRef<E>) -> Result<Option<E::View>, Error>
+    where
+        P: Declares<Entity, E>,
+    {
+        self.call.read(|| {
+            self.track_row(id)?;
+            self.snapshot
+                .with_row(id, |row| row.map(|r| r.view()).transpose())
+        })
+    }
+
+    /// Track even an absent occurrence under this owner and semantic key.
+    pub fn class_child_keyed<E: ClassChild>(
+        &self,
+        owner: EntityRef<E::Owner>,
+        key: &[u8],
+    ) -> Result<Option<EntityRef<E>>, Error>
+    where
+        P: Declares<Entity, E>,
+    {
+        self.call.read(|| {
+            let id = EntityRef::new(worth_relational::Tx::class_child_id(
+                E::ENTITY.table(),
+                owner.id(),
+                key,
+            ))?;
+            self.track_row(id)?;
+            Ok(self.snapshot.exists(id)?.then_some(id))
+        })
+    }
+
+    /// Disclosed outgoing identities, including an empty prefix.
+    pub fn neighbors_dynamic<R: WorthRelation>(
+        &self,
+        from: EntityRef<R::From>,
+        rows: usize,
+    ) -> Result<Vec<EntityRef<R::To>>, Error>
+    where
+        P: Declares<Relation, R>,
+    {
+        self.dynamic_ids::<R, _>(from.id(), false, rows)
+    }
+
+    /// Disclosed incoming identities at a discovered endpoint.
+    pub fn neighbors_in_dynamic<R: WorthRelation>(
+        &self,
+        to: EntityRef<R::To>,
+        rows: usize,
+    ) -> Result<Vec<EntityRef<R::From>>, Error>
+    where
+        P: Declares<Relation, R>,
+    {
+        self.dynamic_ids::<R, _>(to.id(), true, rows)
+    }
+
+    fn dynamic_ids<R: WorthRelation, E: WorthEntity>(
+        &self,
+        owner: EntityId,
+        incoming: bool,
+        limit: usize,
+    ) -> Result<Vec<EntityRef<E>>, Error> {
+        self.call.read(|| {
+            for row in [R::ROW_NAME, R::From::ROW_NAME, R::To::ROW_NAME] {
+                self.admit_source(row, self.dynamic && self.fields.is_none())?;
+            }
+            self.call
+                .evidence
+                .borrow_mut()
+                .dependencies
+                .insert(Dependency::Incident {
+                    relation: R::ROW_NAME,
+                    owner,
+                    incoming,
+                    limit,
+                });
+            let direction = if incoming {
+                WalkDirection::In
+            } else {
+                WalkDirection::Out
+            };
+            self.adjacent_ids::<R, E>(owner, direction, limit)
+        })
+    }
+
+    /// Decode only within this production. No owned reader escapes, and
+    /// the decoder never receives an attachment larger than max_bytes.
+    pub fn open_blob<E: WorthEntity, F: BlobSlot, const I: u16, T>(
+        &self,
+        id: EntityRef<E>,
+        field: FieldRef<E, F, I>,
+        max_bytes: u64,
+        decode: impl FnOnce(&mut dyn std::io::Read) -> Result<T, Error>,
+    ) -> Result<Option<T>, Error>
+    where
+        P: Declares<Entity, E>,
+    {
+        self.call.read(|| {
+            if self.dynamic {
+                self.track_row(id)?;
+            } else {
+                self.admit(E::ROW_NAME, Some(id.id()))?;
+            }
+            let Some(mut reader) = self.snapshot.open_blob(id, field)? else {
+                return Ok(None);
+            };
+            if reader.len() > max_bytes {
+                return Err(Error::Exec(worth_exec::Error::WorkCeilingReached {
+                    ceiling: max_bytes,
+                }));
+            }
+            decode(&mut reader).map(Some)
+        })
+    }
+}

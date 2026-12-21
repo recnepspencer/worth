@@ -85,31 +85,25 @@ impl ActionDecl {
 
     /// The action sends an external effect, so it is refused on
     /// speculative refs.
-    pub const fn external_effect(self) -> Self {
-        Self {
-            effect: EffectPosture::ExternalEffect,
-            ..self
-        }
+    pub const fn external_effect(mut self) -> Self {
+        self.effect = EffectPosture::ExternalEffect;
+        self
     }
 
     /// Every run needs a fresh-authentication proof satisfying `policy`,
     /// bound to the actor, the action's intent and its subject.
-    pub const fn fresh_auth(self, policy: AuthChallengePolicy) -> Self {
-        Self {
-            fresh_auth: Some(policy),
-            ..self
-        }
+    pub const fn fresh_auth(mut self, policy: AuthChallengePolicy) -> Self {
+        self.fresh_auth = Some(policy);
+        self
     }
 
     /// Every run needs `ability` on its subject row, which the actor must
     /// see: decided when the action is admitted, before a keyed run replays
     /// its receipt, and again inside the run's commit, so a revocation
     /// landing meanwhile refuses it.
-    pub const fn requires(self, ability: Ability) -> Self {
-        Self {
-            required_ability: Some(ability),
-            ..self
-        }
+    pub const fn requires(mut self, ability: Ability) -> Self {
+        self.required_ability = Some(ability);
+        self
     }
 
     /// Require approvals for this action's exact input and subject state.
@@ -125,12 +119,11 @@ impl ActionDecl {
     }
 
     /// Allow an audited bypass of the declared quorum.
-    pub const fn bypassable_by(self, ability: AbilityId) -> Self {
-        let approval = match self.approval {
-            Some(rule) => Some(rule.bypassable_by(ability)),
-            None => None,
-        };
-        Self { approval, ..self }
+    pub const fn bypassable_by(mut self, ability: AbilityId) -> Self {
+        if let Some(rule) = self.approval {
+            self.approval = Some(rule.bypassable_by(ability));
+        }
+        self
     }
 
     pub const fn approval_rule(&self) -> Option<ApprovalRule> {
@@ -179,6 +172,10 @@ impl ActionDecl {
 pub trait WorthAction: 'static {
     const ACTION: ActionDecl;
 }
+
+/// This action includes the entire declared write set of A.
+// v2-guard: law-trait
+pub trait Composes<A: WorthAction>: WorthAction {}
 
 /// The action may write rows of `T` (an entity, an aspect or keyed record,
 /// or a relation): `#[derive(WorthAction)]` implements it for every type
