@@ -40,6 +40,11 @@ impl Home {
         &self,
         pass: &GatePass<Op>,
     ) -> Result<WriterGuard<'_>, Error> {
+        if self.store().is_snapshot() {
+            return Err(Error::Store(worth_store::Error::InvalidConfig {
+                reason: "read-only snapshot",
+            }));
+        }
         let writer = self.writer()?;
         pass.recheck(&self.shared.admission)?;
         if !writer.root.reference(worth_relational::MAIN)?.is_live() {
@@ -116,6 +121,10 @@ impl Home {
     pub fn close(&self) -> Result<(), Error> {
         let pass = admit::<CloseOp>(&self.shared.admission)?;
         self.shared.admission.advance(HomeLifecycle::Closing);
+        if self.store().is_snapshot() {
+            self.shared.admission.advance(HomeLifecycle::Closed);
+            return Ok(());
+        }
         if self.drained(false)? {
             return Ok(());
         }

@@ -43,6 +43,15 @@ impl<P: WorthProgram> Home<P> {
         Self::builder(media, config).open()
     }
 
+    /// Inspect the durable snapshot of an existing directory. Programs
+    /// with required producers use [`HomeBuilder::open_read_only`].
+    pub fn open_read_only(
+        path: impl Into<PathBuf>,
+        config: HomeConfig,
+    ) -> Result<crate::IsolatedHome<P>, Error> {
+        Self::directory(path, DirectoryMode::ExistingOnly, config).open_read_only()
+    }
+
     /// A home on `media`, opened once it is given the implementations its
     /// program declares.
     pub fn builder(media: impl Media + 'static, config: HomeConfig) -> HomeBuilder<P> {

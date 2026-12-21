@@ -8,7 +8,7 @@ use crate::crc32c::checksum;
 use crate::little_endian::LeReader;
 use crate::pages::node_store::{slot_offset, PagesInner, PagesState};
 use crate::pages::{MAX_PAGE_BYTES, PAGE_HEADER_BYTES, PAGE_SLOT_BYTES, SLOTS_NAME};
-use crate::{Error, PageRef};
+use crate::{Error, Media, PageRef};
 
 /// The most bytes one write of adjacent slots carries.
 const RUN_BYTES: usize = 1 << 20;

@@ -18,7 +18,7 @@ use crate::blob::lease::{lease_name, parse_lease, replay};
 use crate::blob::segment::SEGMENTS_DIR;
 use crate::blob::store::{BlobSettings, BlobsState, LeaseLog, OpenLease};
 use crate::blob::{BlobStore, LEASES_DIR};
-use crate::media::{sync_full, Health};
+use crate::media::{sync_full, FusedMedia};
 use crate::{Error, Media};
 
 /// Effects of the read-only scan, in durability order. No cleanup or
@@ -59,8 +59,7 @@ impl BlobRepair {
 impl BlobStore {
     /// Read the index and leases as they will stand after repair.
     pub(crate) fn scan(
-        media: Arc<dyn Media>,
-        health: Health,
+        media: Arc<FusedMedia>,
         epoch: u32,
         lease_ttl_epochs: u32,
         settings: BlobSettings,
@@ -68,7 +67,14 @@ impl BlobStore {
         let mut repairs = Vec::new();
         let (index, committed) = load(media.as_ref(), settings.segment_bytes, &mut repairs)?;
         let mut leases = BTreeMap::new();
-        for file in media.list(LEASES_DIR)? {
+        // Inspection has no lease recovery work and cannot race an
+        // in-flight upload being completed or aborted by the writer.
+        let logs = if media.is_snapshot() {
+            Vec::new()
+        } else {
+            media.list(LEASES_DIR)?
+        };
+        for file in logs {
             let Some(lease) = parse_lease(&file) else {
                 continue;
             };
@@ -103,7 +109,10 @@ impl BlobStore {
             .unwrap_or_default();
         let mut state = BlobsState::new(leases, index);
         state.next_lease = floor;
-        let blobs = Self::assemble(media, health, epoch, settings, state);
+        let blobs = Self::assemble(media.clone(), media.health(), epoch, settings, state);
+        if media.is_snapshot() {
+            blobs.gate(Some(Arc::new(move |_| media.require_writer())));
+        }
         Ok((blobs, repairs))
     }
 }

@@ -90,7 +90,9 @@ pub use media::{
 };
 pub use pages::{PageRef, PagedNodeStore, PinnedFrame, RootPin, MAX_PAGE_BYTES, MAX_PAGE_CHILDREN};
 pub use recovery::{RecoveredRecord, Recovery, RecoveryReader, RecoveryReport};
-pub use store::{ArchiveControl, CoveredRange, DurableRange, Store, StoreSource};
+pub use store::{
+    ArchiveControl, CoveredRange, DurableRange, SnapshotDirectory, Store, StoreSource,
+};
 pub use wal::WalGroupCommitPolicy;
 pub type BlobCharges = std::collections::BTreeMap<BlobId, u64>;
 pub(crate) type PinnedBlobs = std::collections::BTreeMap<BlobId, (u64, BlobPin)>;

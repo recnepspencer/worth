@@ -7,6 +7,7 @@ use worth_store::{
 
 use crate::{config, scratch_dir};
 
+mod snapshots;
 #[cfg(windows)]
 mod windows_namespace;
 

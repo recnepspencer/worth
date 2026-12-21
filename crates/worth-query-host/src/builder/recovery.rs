@@ -19,6 +19,43 @@ struct RecoveryProgram {
 }
 
 impl<P: WorthProgram> HomeBuilder<P> {
+    /// Open the published standalone snapshot alongside its writer.
+    /// The reader owns no writer lease and cannot publish or run handlers.
+    pub fn open_read_only(self) -> Result<IsolatedHome<P>, Error> {
+        let path = self.snapshot_path()?;
+        self.schedules.admit()?;
+        let program = P::declaration()?;
+        let lowered = backup::lower(&program, &P::authorization(), &self.config, self.bound())?;
+        let config = self
+            .config
+            .relational()
+            .archive_program(program.name(), program.version());
+        let rel = worth_home::Home::open_read_only(path, lowered.schema.clone(), config)?;
+        Ok(IsolatedHome::new(Core::attach(
+            rel,
+            program,
+            Arc::new(lowered),
+            self.config,
+        )?))
+    }
+
+    fn snapshot_path(&self) -> Result<&std::path::Path, Error> {
+        if !matches!(self.owner, Ok(None)) || self.recovery.is_some() {
+            return Err(Error::unsupported(
+                "open_read_only",
+                "requires an existing standalone home",
+            ));
+        }
+        let StoreSource::Directory(path, worth_store::DirectoryMode::ExistingOnly) = &self.source
+        else {
+            return Err(Error::unsupported(
+                "open_read_only",
+                "requires an existing directory",
+            ));
+        };
+        Ok(path)
+    }
+
     /// Bind the expected parent and deployment independently of the archive.
     /// The builder's HomeConfig identifies a distinct child.
     #[must_use]

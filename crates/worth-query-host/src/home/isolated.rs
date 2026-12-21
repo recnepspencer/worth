@@ -19,7 +19,19 @@ impl RestoreReport {
     }
 }
 
-/// An immutable child. No session, handler registry, secret or driver capability.
+/// A read-only snapshot of a directory or a restored child. No session,
+/// handler registry, secret, storage maintenance or driver capability.
+///
+/// ```compile_fail,E0599
+/// fn mutate<P>(snapshot: worth_query_host::IsolatedHome<P>) {
+///     snapshot.checkpoint();
+/// }
+/// ```
+/// ```compile_fail,E0599
+/// fn write<P>(snapshot: worth_query_host::IsolatedHome<P>, actor: worth_query_host::PrincipalId) {
+///     snapshot.session(actor);
+/// }
+/// ```
 pub struct IsolatedHome<P> {
     pub(crate) home: Home<P>,
 }

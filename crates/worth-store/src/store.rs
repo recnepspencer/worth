@@ -3,7 +3,9 @@
 mod admission;
 mod cursor;
 mod epoch;
+mod snapshot;
 pub use cursor::{CoveredRange, DurableRange};
+pub use snapshot::SnapshotDirectory;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
@@ -30,9 +32,11 @@ pub struct ArchiveControl<'a> {
     pub(crate) store: &'a Store,
 }
 
-/// One home's physical storage, recovered under an exclusive writer lock.
+/// One home's physical storage. Writers hold an exclusive lease.
+/// Snapshot inspection refuses mutation at admission and at the media.
 /// [`Store::checkpoint`] persists pages and releases the preceding WAL.
 pub struct Store {
+    snapshot: Option<SnapshotDirectory>,
     pub(crate) media: Arc<dyn Media>,
     pub(crate) home: HomeId,
     pub(crate) epoch: RecoveryEpoch,
@@ -140,6 +144,18 @@ impl Store {
             });
         }
         let fused = FusedMedia::new(media)?;
+        Self::assemble(fused, config, mode, scan)
+    }
+
+    fn assemble<T>(
+        fused: FusedMedia,
+        config: &StoreConfig,
+        mode: Option<DirectoryMode>,
+        scan: impl FnOnce(
+            &FusedMedia,
+            Option<DirectoryMode>,
+        ) -> Result<(T, crate::pages::PageTable, OpenEpoch), Error>,
+    ) -> Result<Opening<T>, Error> {
         let health = fused.health();
         let (pending, table, epochs) = scan(&fused, mode)?;
         let (epoch, lease, clustered) = match epochs {
@@ -148,13 +164,8 @@ impl Store {
         };
         let media = Arc::new(fused);
         let pages = PagedNodeStore::open(media.clone(), config.home, config.cache_pool(), table);
-        let (blobs, repairs) = BlobStore::scan(
-            media.clone(),
-            health.clone(),
-            lease,
-            config.lease_ttl_epochs,
-            config.blob,
-        )?;
+        let (blobs, repairs) =
+            BlobStore::scan(media.clone(), lease, config.lease_ttl_epochs, config.blob)?;
         let settings = WalSettings {
             home: config.home,
             epoch,
@@ -208,6 +219,7 @@ impl Store {
         blobs.gate(manifest.gate());
         let wal = open_wal(tip);
         let store = Self {
+            snapshot: None,
             media,
             home: config.home,
             epoch: recovery.report.epoch,

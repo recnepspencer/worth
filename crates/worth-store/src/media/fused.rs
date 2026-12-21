@@ -77,7 +77,7 @@ pub(crate) struct FusedMedia {
     inner: Arc<dyn Media>,
     // Every writable page and blob handle shares this open, even if it
     // outlives Store. Bare media Arcs and counter observers do not.
-    _writer: crate::WriterLease,
+    writer: Option<crate::WriterLease>,
     health: Health,
     syncs: [Mutex<()>; STRIPES],
 }
@@ -85,12 +85,33 @@ pub(crate) struct FusedMedia {
 impl FusedMedia {
     pub(crate) fn new(inner: Arc<dyn Media>) -> Result<Self, Error> {
         let writer = inner.lock()?;
-        Ok(Self {
+        Ok(Self::assemble(inner, Some(writer)))
+    }
+
+    pub(crate) fn snapshot(inner: Arc<crate::FsMedia>) -> Self {
+        Self::assemble(inner, None)
+    }
+
+    fn assemble(inner: Arc<dyn Media>, writer: Option<crate::WriterLease>) -> Self {
+        Self {
             inner,
-            _writer: writer,
+            writer,
             health: Health::default(),
             syncs: std::array::from_fn(|_| Mutex::new(())),
-        })
+        }
+    }
+
+    pub(crate) fn is_snapshot(&self) -> bool {
+        self.writer.is_none()
+    }
+
+    pub(crate) fn require_writer(&self) -> Result<(), Error> {
+        self.writer
+            .as_ref()
+            .map(|_| ())
+            .ok_or(Error::InvalidConfig {
+                reason: "read-only snapshot",
+            })
     }
 
     pub(crate) fn health(&self) -> Health {
@@ -100,6 +121,7 @@ impl FusedMedia {
     /// Runs a mutating operation unless fused, fusing on its failure.
     fn mutate<T>(&self, op: impl FnOnce() -> Result<T, Error>) -> Result<T, Error> {
         self.health.check()?;
+        self.require_writer()?;
         let done = op();
         if let Err(error) = &done
             && fuses(error)

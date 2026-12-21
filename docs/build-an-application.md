@@ -616,6 +616,16 @@ Home or incompatible image refused during admission keeps its epoch and
 all its artifacts. A successful reopen runs normal recovery and advances
 the epoch.
 
+For inspection alongside a writer, use
+`Home::<Drive>::open_read_only(&path, config)?.inspect(owner)?`. With registered
+producers or rules, call `open_read_only()` on the `ExistingOnly` builder.
+The returned `IsolatedHome` exposes governed snapshots without sessions,
+actions, checkpointing or a memo writer. It never creates or locks a file.
+It selects the last published durable prefix, excluding pending writes and
+incomplete journal tails. Reopen to select a newer commit. A later durable
+revocation can still withhold a read. A checkpoint or collection that
+retires cold data can require reopening the snapshot.
+
 `initial_owner` is optional. It registers an active principal and exactly the
 requested grants in the first durable journal record. It adds no administrative
 rights. Use it once with `CreateOnly`, a nonempty key and at least one distinct

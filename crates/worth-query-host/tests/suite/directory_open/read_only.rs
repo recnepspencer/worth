@@ -1,0 +1,190 @@
+//! Directory snapshots coexist with a live writer, without recovery writes.
+use super::super::fixture::{entrant, SeenSize};
+use super::{
+    config, image, in_directory, initial_owner, open, CreateOnly, Doc, Docs, Drive, DriveEdit,
+    ExistingOnly, Home, Path, Run, HOME,
+};
+use std::fs;
+use std::sync::Barrier;
+use worth_query_host::{Acted, IsolatedHome, PrincipalId, Reading};
+
+fn create(path: &Path) -> (Home<Drive>, PrincipalId) {
+    let (home, _) = Home::<Drive>::directory(path, CreateOnly, config(HOME))
+        .initial_owner(b"owner", initial_owner::grants())
+        .open()
+        .unwrap();
+    let owner = home.governance().find_principal(b"owner").unwrap().0;
+    (home, owner)
+}
+
+fn reader(path: &Path) -> IsolatedHome<Drive> {
+    Home::open_read_only(path, config(HOME)).unwrap()
+}
+
+fn unchanged(path: &Path, inspect: impl FnOnce()) {
+    let before = image(path);
+    let metadata = || {
+        before
+            .keys()
+            .map(|p| {
+                let m = fs::metadata(p).unwrap();
+                (m.len(), m.modified().unwrap())
+            })
+            .collect::<Vec<_>>()
+    };
+    let times = metadata();
+    inspect();
+    assert_eq!(times, metadata());
+    assert_eq!(before, image(path));
+}
+
+#[test]
+fn readers_share_a_live_directory_without_writes_or_extra_authority() {
+    in_directory("readers", |path| {
+        assert!(Home::<Drive>::open_read_only(path, config(HOME)).is_err());
+        assert!(!path.exists());
+        let (home, owner) = create(path);
+        let guest = entrant(&home, "guest");
+        let stranger = home.governance().register_principal(b"stranger").unwrap();
+        let (doc, _) = home
+            .session(owner)
+            .unwrap()
+            .act::<DriveEdit, _>(Run::Fresh, owner, None, |draft| {
+                draft.insert(Doc { size: 41 })
+            })
+            .and_then(Acted::executed)
+            .unwrap();
+        home.checkpoint().unwrap();
+        unchanged(path, || {
+            let first = reader(path);
+            let second = reader(path);
+            assert_eq!(
+                open(path, ExistingOnly, HOME).err().unwrap().spec().code,
+                "STORE_WRITER_LOCKED"
+            );
+            assert!(home.session(stranger).unwrap().pin().is_err());
+            assert!(second.inspect(stranger).is_err());
+            assert!(second
+                .inspect(guest)
+                .unwrap()
+                .query(Docs)
+                .unwrap()
+                .rows()
+                .is_empty());
+            let pin = first.inspect(owner).unwrap();
+            assert!(home
+                .memo_writer()
+                .produce_persisted::<SeenSize>(&pin, Reading::whole_tables(b"size"), |_| Ok(0))
+                .is_err());
+            for _ in 0..2 {
+                assert_eq!(
+                    pin.produce::<SeenSize>(Reading::whole_tables(b"size"), |reads| Ok(reads
+                        .row(doc)?
+                        .size))
+                        .unwrap(),
+                    41
+                );
+            }
+            drop(pin);
+            first.close().unwrap();
+            second.close().unwrap();
+        });
+        let held = reader(path).inspect(owner).unwrap();
+        assert_eq!(held.row(doc).unwrap().size, 41);
+        home.governance().deactivate_principal(owner).unwrap();
+        assert!(held.row(doc).is_err());
+    });
+}
+
+#[test]
+fn a_concurrent_open_observes_both_edits_of_each_commit_together() {
+    in_directory("atomic-readers", |path| {
+        let (home, owner) = create(path);
+        let session = home.session(owner).unwrap();
+        let ([left, right], _) = session
+            .act::<DriveEdit, _>(Run::Fresh, owner, None, |d| {
+                Ok([d.insert(Doc { size: 0 })?, d.insert(Doc { size: 0 })?])
+            })
+            .and_then(Acted::executed)
+            .unwrap();
+        home.checkpoint().unwrap();
+        let start = Barrier::new(3);
+        let observe = || {
+            let pin = reader(path).inspect(owner).unwrap();
+            let n = pin.row(left).unwrap().size;
+            assert_eq!(pin.row(right).unwrap().size, -n);
+            n
+        };
+        for n in 1..=12 {
+            std::thread::scope(|scope| {
+                let read = || {
+                    start.wait();
+                    let seen = observe();
+                    assert!(seen == n - 1 || seen == n);
+                };
+                scope.spawn(read);
+                scope.spawn(read);
+                start.wait();
+                session
+                    .act::<DriveEdit, _>(Run::Fresh, owner, None, |d| {
+                        d.set(left, Doc::SIZE, n)?;
+                        d.set(right, Doc::SIZE, -n)
+                    })
+                    .and_then(Acted::executed)
+                    .unwrap();
+            });
+        }
+        assert_eq!(observe(), 12);
+    });
+}
+
+#[test]
+fn cold_inspection_ignores_unpublished_and_torn_frames_without_repair() {
+    in_directory("torn-reader", |path| {
+        let (home, owner) = create(path);
+        let manifest = fs::read(path.join("manifest")).unwrap();
+        home.session(owner)
+            .unwrap()
+            .act::<DriveEdit, _>(Run::Fresh, owner, None, |d| d.insert(Doc { size: 99 }))
+            .and_then(Acted::executed)
+            .unwrap();
+        drop(home);
+        assert_eq!(
+            reader(path)
+                .inspect(owner)
+                .unwrap()
+                .query(Docs)
+                .unwrap()
+                .rows()
+                .len(),
+            1
+        );
+        // Crash after appending but before publishing coverage. Test both
+        // a valid unacknowledged frame and a partial final frame.
+        fs::write(path.join("manifest"), manifest).unwrap();
+        let wal = fs::read_dir(path.join("wal"))
+            .unwrap()
+            .next()
+            .unwrap()
+            .unwrap()
+            .path();
+        let inspect = || {
+            assert!(reader(path)
+                .inspect(owner)
+                .unwrap()
+                .query(Docs)
+                .unwrap()
+                .rows()
+                .is_empty());
+        };
+        unchanged(path, inspect);
+        let len = fs::metadata(&wal).unwrap().len();
+        fs::OpenOptions::new()
+            .write(true)
+            .open(&wal)
+            .unwrap()
+            .set_len(len - 1)
+            .unwrap();
+        unchanged(path, inspect);
+    });
+}
