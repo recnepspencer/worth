@@ -14,7 +14,7 @@ mod users;
 
 use super::reply::{auth_refused, respond, Reply};
 use crate::{
-    identity::{unhex, IdentityHome},
+    identity::{unhex, IdentityHome, Login},
     policy::TokenPolicy,
     wire::{
         form::Form,
@@ -27,7 +27,7 @@ use http::{request::Parts, Method, Response, StatusCode};
 use std::sync::Arc;
 use worth_http::{matches_media_type, WorthHttpRouter};
 use worth_query_decl::WorthProgram;
-use worth_query_host::{PrincipalStatus, PurposeId};
+use worth_query_host::PurposeId;
 
 /// The audience of the tokens a SCIM client presents.
 pub const SCIM_AUDIENCE: &str = "worth.sso.scim";
@@ -119,10 +119,9 @@ impl Scim {
         let verifier = self.idp.verifier(TokenPolicy::HybridPqOnly, SCIM_AUDIENCE);
         let claims = verifier.verify(token, now)?;
         let workload = claims.workload.as_ref().ok_or(Error::ClaimsRefused)?;
-        let admitted = self.idp.revocations().admits(claims.session_id, now)?
+        let admitted = self.idp.revocations().admits(Login::Bearer(&claims), now)?
             && claims.purpose == Some(self.purpose)
-            && workload.on_behalf_of.is_none()
-            && self.idp.standing_of(&claims.principal_key)? == PrincipalStatus::Active;
+            && workload.on_behalf_of.is_none();
         if !admitted {
             return Err(Error::ClaimsRefused);
         }

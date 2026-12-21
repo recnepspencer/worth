@@ -524,8 +524,7 @@
         {"file": "crates/worth-sso/src/identity/revocation.rs", "fn": "RevocationView::admits"},
         {"file": "crates/worth-sso/src/identity/stepup.rs", "fn": "IdentityHome::step_up"},
         {"file": "crates/worth-sso/src/identity/browser.rs", "fn": "IdentityHome::cookie_admits"},
-        {"file": "crates/worth-sso/src/identity/workloads.rs", "fn": "IdentityHome::workload_for_certificate"},
-        {"file": "crates/worth-sso/src/http/scim/mod.rs", "fn": "Scim::caller"}
+        {"file": "crates/worth-sso/src/identity/workloads.rs", "fn": "IdentityHome::workload_for_certificate"}
       ],
       "why": "reads principal or grant standing outside the tracked doors: a decision reads it through `require_active` (`Draft::require_principal_key_active`) inside `act`, or through `GovernanceTx` inside `govern`, so a racing change reruns it; an untracked `governance()` read serves only read-only doors"
     }

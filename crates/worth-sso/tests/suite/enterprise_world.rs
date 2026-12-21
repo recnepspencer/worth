@@ -121,9 +121,17 @@ pub fn client(
 impl Enterprise {
     pub fn open() -> Test<Self> {
         let clock = Arc::new(ManualClock::new(NOW));
-        let custody = Arc::new(Custody::new()?);
         let config = HomeConfig::new(HOME, clock.clone(), CursorKey::new([3; 32]));
         let (identity, _) = Home::<Identity>::open(RamMedia::new(&RamDisk::new()), config)?;
+        Self::with_identity(identity, clock, SsoConfig::new(ORIGIN)?)
+    }
+
+    pub fn with_identity(
+        identity: Home<Identity>,
+        clock: Arc<ManualClock>,
+        config: SsoConfig,
+    ) -> Test<Self> {
+        let custody = Arc::new(Custody::new()?);
         let okta = Provider::new(
             "okta.example.com",
             "bank-okta",
@@ -135,12 +143,11 @@ impl Enterprise {
             SigningKey::eddsa("entra-1")?,
         );
         let net = Arc::new(Net(vec![okta.clone(), entra.clone()]));
-        let config = SsoConfig::new(ORIGIN)?
+        let config = config
             .login_ui("/login")
             .audience(AUDIENCE)
             .federation_transport(net.transport());
         let sso = WorthSso::open(&identity, &custody.key_custody(), config)?;
-        let identity = identity.clone();
         let idp = sso.identity();
         for (provider, id, algs, groups) in [
             (&okta, OKTA, &[InteropAlg::Es256][..], Some("groups")),

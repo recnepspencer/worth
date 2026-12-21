@@ -1,9 +1,10 @@
 //! Session families: one per sign-in, rotating through refresh tokens of
-//! which only the newest may rotate it. Presenting any older one ends the
-//! family, since only a copy of a used token can be presented again.
+//! which only the newest may rotate it. Attempting rotation with any older
+//! one ends the family. Read-only authentication refuses it without a write.
 use super::{
     ledger::{end, ended, logouts, sign_out, Ledger, EPOCH},
     records::{bytes, key, Family, Identity, Record, RefreshGrant, AUDIENCE, USED_REFRESH},
+    revocation::Login,
     subjects::require_active,
     IdentityHome, SubjectId,
 };
@@ -174,24 +175,20 @@ impl IdentityHome {
         let next = RefreshTokenSecret::draw()?;
         let (rotation, now) = self.act(|w| {
             let now = self.now()?;
-            let grant = w.read::<RefreshGrant>(&key(&digest)?)?;
-            let grant = grant.ok_or(Error::UnknownGrant)?;
-            let family = w.read::<Family>(&key(grant.family.as_bytes())?)?;
-            let mut family = family.ok_or(Error::UnknownGrant)?;
-            if family.audience.as_str() != audience {
-                return Err(Error::AudienceRefused);
-            }
-            if ended(w, &family)? {
-                return Err(Error::FamilyRevoked);
-            }
-            if grant.generation != family.generation || !w.spend_nonce(USED_REFRESH, &digest)? {
-                end(w, &family, now)?;
-                return Ok((Rotation::Reused, now));
-            }
-            require_active(w, family.subject.as_bytes())?;
-            if now >= family.refresh_expires_at {
-                return Err(Error::Expired);
-            }
+            let mut family = match check_refresh(
+                w,
+                &digest,
+                audience,
+                now,
+                Draft::spend_nonce,
+                require_active,
+            )? {
+                Refresh::Current(family) => family,
+                Refresh::Reused(family) => {
+                    end(w, &family, now)?;
+                    return Ok((Rotation::Reused, now));
+                }
+            };
             family.generation += 1;
             family.refresh = bytes(&next.digest().to_bytes())?;
             w.put_record(grant_of(&family)?)?;
@@ -238,7 +235,9 @@ impl IdentityHome {
     /// Whether family `family_id` can still rotate and its tokens still
     /// admit: not ended, its subject active, its refresh lifetime not over.
     pub fn is_family_active(&self, family_id: [u8; 16]) -> Result<bool, Error> {
-        self.0.revocations.admits(family_id, self.now()?)
+        self.0
+            .revocations
+            .admits(Login::Family(family_id), self.now()?)
     }
 
     /// The tokens of `family` after its latest rotation.
@@ -266,15 +265,7 @@ impl IdentityHome {
         now: Timestamp,
     ) -> Result<(String, Timestamp), Error> {
         let expires_at = after(now, family.ttl)?.min(family.refresh_expires_at);
-        let claims = TokenClaims {
-            principal_key: family.subject.as_bytes().into(),
-            purpose: family.purpose.map(PurposeId::new),
-            audience: family.audience.as_str().into(),
-            session_id: family_id(family),
-            sign_outs: family.logout,
-            expires_at,
-            workload: None,
-        };
+        let claims = family_claims(family, expires_at);
         Ok((encode(&self.0.ring, &claims)?, expires_at))
     }
 }
@@ -282,4 +273,55 @@ impl IdentityHome {
 pub(crate) fn family_id(family: &Family) -> [u8; 16] {
     // Only this crate writes a family, always with a 16-byte id.
     family.family.as_bytes().try_into().unwrap_or_default()
+}
+
+pub(super) fn family_claims(family: &Family, expires_at: Timestamp) -> TokenClaims {
+    TokenClaims {
+        principal_key: family.subject.as_bytes().into(),
+        purpose: family.purpose.map(PurposeId::new),
+        audience: family.audience.as_str().into(),
+        session_id: family_id(family),
+        sign_outs: family.logout,
+        expires_at,
+        workload: None,
+    }
+}
+
+/// Only rotation acts on reuse. Inspection must never end a family.
+pub(super) enum Refresh {
+    Current(Family),
+    Reused(Family),
+}
+
+pub(super) fn check_refresh<L: Ledger>(
+    ledger: &mut L,
+    digest: &[u8],
+    audience: &str,
+    now: Timestamp,
+    unused: impl FnOnce(&mut L, &str, &[u8]) -> Result<bool, worth_query_host::Error>,
+    active: impl FnOnce(&mut L, &[u8]) -> Result<(), Error>,
+) -> Result<Refresh, Error> {
+    let grant = ledger
+        .read::<RefreshGrant>(&key(digest)?)?
+        .ok_or(Error::UnknownGrant)?;
+    let family = ledger
+        .read::<Family>(&key(grant.family.as_bytes())?)?
+        .ok_or(Error::UnknownGrant)?;
+    if family.audience.as_str() != audience {
+        return Err(Error::AudienceRefused);
+    }
+    if ended(ledger, &family)? {
+        return Err(Error::FamilyRevoked);
+    }
+    if grant.generation != family.generation
+        || family.refresh.as_bytes() != digest
+        || !unused(ledger, USED_REFRESH, digest)?
+    {
+        return Ok(Refresh::Reused(family));
+    }
+    active(ledger, family.subject.as_bytes())?;
+    if now >= family.refresh_expires_at {
+        return Err(Error::Expired);
+    }
+    Ok(Refresh::Current(family))
 }

@@ -36,7 +36,8 @@ pub(super) fn in_directory(name: &str, test: impl FnOnce(&Path) -> Test) -> Test
     let parent =
         Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("sso-{name}-{}", std::process::id()));
     fs::create_dir_all(&parent)?;
-    let outcome = test(&parent.join("home"));
+    // Archive custody rejects symlink ancestors, including macOS /tmp.
+    let outcome = test(&parent.canonicalize()?.join("home"));
     fs::remove_dir_all(parent)?;
     outcome
 }
