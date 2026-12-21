@@ -81,7 +81,7 @@ impl Home {
         })
     }
 
-    fn readiness_of(
+    pub(super) fn readiness_of(
         &self,
         root: &DbRoot,
         (target, source): (BranchId, BranchId),

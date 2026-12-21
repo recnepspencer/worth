@@ -1,7 +1,7 @@
 //! The read-only front door for immutable checkpoints.
 use crate::{
-    BranchId, CommitId, CommitLogPage, CommitRecord, Divergence, Error, IsolatedHome, MergeReview,
-    PinnedSnapshot, PrincipalId, Unknown, MAIN,
+    BranchId, BranchIntent, CommitId, CommitLogPage, CommitRecord, Divergence, Error, IsolatedHome,
+    MergeReview, PinnedSnapshot, PrincipalId, Unknown, MAIN,
 };
 use worth_query_decl::{Declares, Entity, EntityRef, Record, WorthEntity, WorthRecord};
 use worth_relational::Reader;
@@ -90,12 +90,14 @@ impl<P> IsolatedHome<P> {
     }
 
     /// Inspect this caller's saved choices under current disclosure. A
-    /// changed head invalidates the draft just as it does on resume.
+    /// changed head or different branch intent invalidates the draft
+    /// just as it does on resume.
     pub fn inspect_saved_review(
         &self,
         principal: PrincipalId,
         target: BranchId,
         source: BranchId,
+        intent: &BranchIntent,
     ) -> Result<Option<MergeReview<P>>, Error>
     where
         P: worth_query_decl::WorthProgram,
@@ -105,7 +107,7 @@ impl<P> IsolatedHome<P> {
             Reader::new(principal),
             target,
             source,
-            &Default::default(),
+            intent,
         )
         .map_err(concealed)
     }

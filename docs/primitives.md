@@ -226,7 +226,7 @@ to retained outputs.
 | Effect custody | `worth-merge/src/algebra/custody_gate.rs::check_effect_rewind` | Refuses rewinding a commit that sent an external effect. |
 | Approval quorums | `worth-authz/src/governance/quorum.rs::quorum_progress` | One tally for `MergeRequest` and `ActionApprovalRequest` via `QuorumRequest`. Both `quorum_progress` and `require_quorum` use it. |
 | Branch protection | `worth-authz/src/governance/protection.rs::BranchProtection` | Every protection flag and governing policy; `require` is the one refusal for a forbidden operation. |
-| Durable review drafts | `worth-home/src/merge_review.rs::Home::save_merge_review_choices` | Rechecks both heads, branch rights and conflict disclosure. `resume_merge_review` returns only the current reader's choices and digest. |
+| Durable review drafts | `worth-home/src/merge_review.rs::Home::save_merge_review_choices` | Rechecks both heads, branch rights and conflict disclosure. `resume_merge_review` reconstructs the caller's review and readiness on one root under the supplied `BranchIntent` and checks the saved proposal digest. |
 | Approvals close direct writes | `worth-schema/src/policy.rs::BranchPolicyDecl::enforced` | A policy with approval rules adds direct-write protection to whatever a branch recorded. Commit, replay, rewind and tag admission all read protection through it, and `Home::protection` answers it to every host door and inspection. |
 | Branch approval groups | `worth-relational/src/commit/tx_governance.rs::Tx::set_approval_group` | Adds, rethresholds or drops one group of a branch's `BranchGroups` thresholds through a tracked read of its row, so concurrent edits of different groups both land. `Governance::{add_approval_group, remove_approval_group}` and `GovernanceTx`'s are its only callers. |
 | Protected-branch summary | `worth-relational/src/commit/tx_governance.rs::Tx::protected_branches` | Every branch whose enforced protection is not open, with its approval groups, through tracked reads, whatever any principal may enter. `GovernanceTx::protected_branches` adds each name (`HomeRecords::name_in`) and refuses a steward without `Protect` on `MAIN` in the same attempt. `SessionBranches::list` filters by entry and is no governance summary. |
@@ -246,15 +246,16 @@ Home `Records` cluster in the checkpoint and replay its Home writes and
 deletions through the restore position. The physical key is
 `(Home, Records, EntityId::from_le_bytes(target_u64_le || source_u64_le), aspect 2, reviewer_id)`.
 The ordered pair occupies all 16 entity bytes. Aspects 0 and 1 remain
-ordinary records and reference markers. The three inline byte columns
-are the target and source commit ids (32 bytes each) followed by the
-canonical encoded list of `(RowKey, take_source: bool)` choices.
+ordinary records and reference markers. The four inline byte columns
+are the target and source commit ids and proposal digest (32 bytes each),
+followed by the canonical encoded list of `(RowKey, take_source: bool)`
+choices.
 The commit ids are equality checks only. There are no blob references,
 copied field values, history pins or additional reachability roots.
 
 One record per reviewer and ordered branch pair survives close and undo.
 A new save replaces it. A stale or inaccessible record stays dormant
-unless both saved heads and disclosure match again. Explicit discard
+unless both saved heads, intent and disclosure match again. Explicit discard
 deletes the caller's record. A merge commit or fast-forward deletes the
 whole pair range in its own transaction. At publication the writer reads
 that range and logs each deletion alongside the ref edits. A racing save

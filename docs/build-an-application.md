@@ -648,14 +648,16 @@ None of these calls requires MAIN access when reading named branches.
 
 - `snapshot.history(principal, branch, None, 50)?` returns the newest
   first-parent log page. Pass `page.next()` as the third argument while
-  it is `Some`.
+  it is `Some`. A cursor outside the branch history ends the log.
 - `snapshot.branch_divergence(principal, branch, other)?` returns merge
   bases and ahead/behind counts. The caller must be able to enter both.
-- `snapshot.inspect_saved_review(principal, target, source)?` returns the
+- `snapshot.inspect_saved_review(principal, target, source, &intent)?` returns the
   caller's disclosed merge review, including its digest and remaining
   conflicts. It requires entry on both branches and merge or approval
   authority on the target. Missing or withheld choices give `None`.
-  Changed heads invalidate a saved plan as they do on session resume.
+  Pass the same `BranchIntent` used to preview and save the choices, or
+  `&BranchIntent::default()` for an ordinary review. A different intent or
+  a changed head returns `MergePlanChanged`, even for a source-pinned review.
 
 These reads and `inspect_branch` return `Error::ReleaseUnavailable` for
 inaccessible and nonexistent branches alike, including a hidden branch
@@ -2669,7 +2671,9 @@ vote returns `Recorded` and each rule assesses it at the current fence.
   time. A choice can reveal a further conflict, such as two names claiming
   one holder after a split. Preview again and include both choices when
   saving. Saving replaces your draft without moving a head or changing
-  the digest or eventual merge commit id. After reopening on the same target, call
+  the digest or eventual merge commit id. After reopening on the same target,
+  apply the original intent with `session.branches().governed(intent, None)`
+  if the review used one. On that branch handle call
   `branches.resume_merge_review(source)?`. A matching draft gives
   `Some((choices, digest))`. Preview those choices for the remaining
   conflicts. After editing them, preview again to get the new digest.

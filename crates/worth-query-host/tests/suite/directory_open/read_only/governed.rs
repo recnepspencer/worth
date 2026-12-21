@@ -6,7 +6,7 @@ use super::{
 use crate::suite::fixture::{OWNER, SCOPE};
 use worth_query_decl::{worth_program, BranchAuthorization, RebacPolicy, WorthRecord};
 use worth_query_host::{
-    BranchId, KeyProvider, LocalKmsProvider, PrincipalStatus, Side, Value, MAIN,
+    BranchId, BranchIntent, KeyProvider, LocalKmsProvider, PrincipalStatus, Side, Value, MAIN,
 };
 
 #[derive(WorthRecord)]
@@ -123,7 +123,11 @@ fn history_and_saved_choices_follow_the_selected_branch_without_main_access() {
         assert!(home.session(guest).unwrap().pin().is_err());
         for (who, target, source) in [(owner, MAIN, work), (guest, work, peer)] {
             let session = home.session(who).unwrap();
-            let branches = session.branches();
+            let intent = BranchIntent {
+                source_pinned: who == guest,
+                ..Default::default()
+            };
+            let branches = session.branches().governed(intent.clone(), None);
             branches.switch(target).unwrap();
             let review = branches.preview_merge(source, None).unwrap();
             let mut choices = review.resolutions();
@@ -150,16 +154,36 @@ fn history_and_saved_choices_follow_the_selected_branch_without_main_access() {
                         .commit(),
                     page.records()[0].parents()[0]
                 );
+                let outside = snapshot.inspect_branch(who, source).unwrap().commit();
+                let end = snapshot.history(who, target, Some(outside), 1).unwrap();
+                assert!(end.records().is_empty());
+                assert_eq!(end.next(), None);
                 let distance = snapshot.branch_divergence(who, target, source).unwrap();
                 assert_eq!((distance.ahead, distance.behind), (1, 1));
                 let saved = snapshot
-                    .inspect_saved_review(who, target, source)
+                    .inspect_saved_review(who, target, source, &intent)
                     .unwrap()
                     .unwrap();
                 assert_eq!(saved.digest(), digest);
+                assert_eq!(
+                    branches.resume_merge_review(source).unwrap().unwrap().1,
+                    digest
+                );
+                let mut fresh = intent.clone();
+                fresh.extra.require_fresh_auth = true;
+                let changed = BranchIntent {
+                    source_pinned: !intent.source_pinned,
+                    ..intent.clone()
+                };
+                for wrong in [changed, fresh] {
+                    assert!(matches!(
+                        snapshot.inspect_saved_review(who, target, source, &wrong),
+                        Err(Error::Relational(e)) if matches!(*e, worth_relational::Error::MergePlanChanged)
+                    ));
+                }
                 assert!(saved.conflicts().is_empty());
                 assert!(snapshot
-                    .inspect_saved_review(who, source, target)
+                    .inspect_saved_review(who, source, target, &intent)
                     .unwrap()
                     .is_none());
                 snapshot.close().unwrap();
@@ -167,7 +191,7 @@ fn history_and_saved_choices_follow_the_selected_branch_without_main_access() {
         }
         let held = reader(path);
         assert!(held
-            .inspect_saved_review(owner, work, peer)
+            .inspect_saved_review(owner, work, peer, &BranchIntent::default())
             .unwrap()
             .is_none());
         home.governance().deactivate_principal(guest).unwrap();
@@ -189,6 +213,10 @@ pub(super) fn concealed(
     denied(snapshot.history(who, branch, None, 1).unwrap_err());
     for (left, right) in [(branch, other), (other, branch)] {
         denied(snapshot.branch_divergence(who, left, right).unwrap_err());
-        denied(snapshot.inspect_saved_review(who, left, right).unwrap_err());
+        denied(
+            snapshot
+                .inspect_saved_review(who, left, right, &BranchIntent::default())
+                .unwrap_err(),
+        );
     }
 }

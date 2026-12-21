@@ -103,7 +103,8 @@ impl<P: WorthProgram> SessionBranches<'_, P> {
             (target, source),
             self.session.reader(),
             &choices.choices,
-            expected,
+            &self.intent,
+            (choices.binding.target_head, expected),
         )?;
         Ok(())
     }
@@ -357,18 +358,11 @@ pub(super) fn saved_review<P: WorthProgram>(
     intent: &crate::BranchIntent,
 ) -> Result<Option<MergeReview<P>>, Error> {
     require_review(core, reader, target, source)?;
-    let Some((choices, digest)) = core.rel.resume_merge_review((target, source), reader)? else {
+    let Some((choices, landing, readiness)) =
+        core.rel
+            .resume_merge_review((target, source), reader, intent)?
+    else {
         return Ok(None);
     };
-    let reviewed = core.rel.ref_transaction(target, reader).review_merge(
-        source,
-        &choices,
-        reader.principal(),
-        intent,
-    )?;
-    if reviewed.0.preview.proposal.digest() != digest {
-        return Err(worth_relational::Error::MergePlanChanged.into());
-    }
-    let review = super::review::review(core, reader, &choices, reviewed)?;
-    Ok(Some(review))
+    super::review::review(core, reader, &choices, (landing, readiness)).map(Some)
 }
