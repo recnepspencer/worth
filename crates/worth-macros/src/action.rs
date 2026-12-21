@@ -9,7 +9,7 @@ use crate::attr::{Attrs, Value};
 use crate::fields::{emit_row, named_fields};
 
 const KEYS: &str =
-    "action, version, writes(..), effect, fresh_auth(..), requires, quorum, bypassable_by";
+    "action, version, writes(..), writes_from(..), effect, fresh_auth(..), requires, quorum, bypassable_by";
 
 pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     let mut attrs = Attrs::parse(&input.attrs, input.ident.span())?;
@@ -17,8 +17,14 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     attrs.expand_named("action")?;
     let name = attrs.name("action", "acme.open_account")?;
     let version = attrs.version()?;
+    let sources = attrs
+        .take("writes_from")?
+        .map(|entry| entry.names())
+        .transpose()?
+        .unwrap_or_default();
     let writes = match attrs.take("writes")? {
         Some(entry) => entry.names()?,
+        None if !sources.is_empty() => Vec::new(),
         None => {
             return Err(Error::new(
                 attrs.span(),
@@ -58,7 +64,9 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     let ident = &input.ident;
     let row = emit_row(ident, &name, version, &mut fields)?;
     let (targets, write_impls) = written(ident, &writes)?;
+    let writes = composed_writes(&targets, &sources);
     Ok(quote! {
+        #(impl ::worth_query_decl::Composes<#sources> for #ident {})*
         #row
         impl ::worth_query_decl::WorthAction for #ident {
             const ACTION: ::worth_query_decl::ActionDecl = ::worth_query_decl::ActionDecl::new(
@@ -66,11 +74,40 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
                 <Self as ::worth_query_decl::WorthRow>::VERSION,
             )
             .fields(<Self as ::worth_query_decl::WorthRow>::FIELDS)
-            .writes(&[#(#targets),*])
+            .writes(#writes)
             #posture;
         }
         #write_impls
     })
+}
+
+fn composed_writes(targets: &[TokenStream], sources: &[syn::Path]) -> TokenStream {
+    if sources.is_empty() {
+        quote!(&[#(#targets),*])
+    } else {
+        // Flatten at const evaluation. The program validator and runtime
+        // backstop see exactly the same targets as an explicit declaration.
+        quote!({
+            const DIRECT: &[::worth_query_decl::ActionWrite] = &[#(#targets),*];
+            const SETS: &[&[::worth_query_decl::ActionWrite]] = &[
+                DIRECT, #(<#sources as ::worth_query_decl::WorthAction>::ACTION.written()),*
+            ];
+            const COUNT: usize = DIRECT.len() #(+ <#sources as ::worth_query_decl::WorthAction>::ACTION.written().len())*;
+            const ALL: [::worth_query_decl::ActionWrite; COUNT] = {
+                let mut out = [::worth_query_decl::ActionWrite::Row(""); COUNT];
+                let mut rest: &mut [_] = &mut out;
+                let mut sets = SETS;
+                while let [source, tail @ ..] = sets {
+                    let (slots, tail_slots) = rest.split_at_mut(source.len());
+                    slots.copy_from_slice(source);
+                    rest = tail_slots;
+                    sets = tail;
+                }
+                out
+            };
+            &ALL
+        })
+    }
 }
 
 /// The targets `writes(..)` names, and the write impls: `Writes<Row>` and every

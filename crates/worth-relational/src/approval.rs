@@ -175,7 +175,7 @@ impl ActionPlan {
         if !self.rule.quorum().separates_authors() {
             return Ok((AuthorSet::known([]), None));
         }
-        authors_of(root, self.subject(branch), &[])
+        authors_of(root, self.subject(branch), &[]).map(|(authors, reason, _)| (authors, reason))
     }
 }
 

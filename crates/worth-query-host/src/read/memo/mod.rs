@@ -2,6 +2,7 @@
 //! footprints select candidates. Discovered dependencies travel with the
 //! output through every cache tier, including coalesced computations.
 mod dependencies;
+mod dynamic;
 mod failure;
 mod footprint;
 mod keys;
@@ -330,6 +331,7 @@ impl<P> PinnedSnapshot<P> {
             snapshot: &snapshot,
             reading: decl.name(),
             queries: reading.queries,
+            dynamic: reading.dynamic,
             reads: decl.read_set(),
             rows: reading.rows,
             relation: reading.relation,

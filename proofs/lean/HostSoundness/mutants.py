@@ -33,7 +33,12 @@ V = "Governance.lean"
 A = "AuditProjection.lean"
 Y = "ReplayAuthority.lean"
 O = "ClassOwnerProjection.lean"
+D = "DynamicReads.lean"
 MUTANTS: list[tuple[str, str, str, str]] = [
+    ("dynamic: absent rows omitted", D, "| .row _ => true", "| .row i => (_s.row i).isSome"),
+    ("dynamic: empty ranges omitted", D, "| .incident _ _ _ => true", "| .incident k i _ => !(_s.edges k i).isEmpty"),
+    ("dynamic: ignore relation deletions", D, "old != next", "old.length < next.length"),
+    ("dynamic: posture not bound", D, "p == q &&", "true &&"),
     ("posture: the reach walks memberships from group to member", P,
      "  | group {m g : Nat} : Reach A P m → A.groups m g = true → Reach A P g",
      "  | group {m g : Nat} : Reach A P m → A.groups g m = true → Reach A P g"),

@@ -77,6 +77,12 @@ pub(crate) enum Dependency {
         relation: Option<&'static str>,
         rows: Option<Vec<worth_id::EntityId>>,
     },
+    Incident {
+        relation: &'static str,
+        owner: worth_id::EntityId,
+        incoming: bool,
+        limit: usize,
+    },
     Output(&'static str, worth_id::EntityId),
     Predicate(Selector, Vec<u8>),
 }

@@ -41,6 +41,9 @@ use worth_relational::{ReadView, Reader};
 // v2-guard: plain-data
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct ApprovalReadiness {
+    /// The proposed lander is distinct from every disclosed contributor
+    /// on a fully known, linear, unreplayed source history.
+    pub independent_publisher: bool,
     pub require_fresh_auth: bool,
     pub gates: Vec<(GateId, GateReadiness)>,
     pub approvals: Vec<(RuleId, ApprovalProgress)>,
@@ -98,12 +101,6 @@ impl Home {
             || publication.action.is_some_and(|a| a.requires_fresh_auth())
             || policy.is_some_and(|p| p.requires_fresh_auth());
         let additional = publication.additional();
-        if policy.is_none() && additional.is_empty() {
-            return Ok(ApprovalReadiness {
-                require_fresh_auth,
-                ..Default::default()
-            });
-        }
         let Some((view, from_view)) = reviewed.views else {
             return Ok(ApprovalReadiness::default());
         };
@@ -156,10 +153,31 @@ impl Home {
             sides,
         )?;
         let subject = proposal.subject();
-        let (authors, history) = authors_of(root, subject, &bases)?;
+        let (authors, history, linear) = authors_of(root, subject, &bases)?;
         let audience = Audience::new(lander, target, self.now()?);
         let authorization = BranchAuthorization::all_from(schema.policy().clone());
         let facts = Facts::new(&root.home_rows, head);
+        let independent_publisher = if let worth_authz::AuthorSet::Known(ids) = &authors
+            && linear
+        {
+            // Account disclosure covers the entire commit. A hidden row
+            // edited by a disclosed actor must never change this verdict.
+            let ids: Vec<_> = ids.iter().copied().collect();
+            let disclosed = |v: &ReadView| -> Result<bool, Error> {
+                let shown = v.disclosed_principals(&ids)?;
+                Ok(shown.len() == ids.len()
+                    && shown.iter().all(|f| matches!(f, DisclosedField::Value(_))))
+            };
+            disclosed(view)?
+                && disclosed(from_view)?
+                && authors.excludes(
+                    lander,
+                    &worth_authz::Authorizer::new(&facts, schema.policy()),
+                )? == Some(true)
+        } else {
+            false
+        };
+        facts.settle()?;
         let at_source = facts.with_branch(&reviewed.inputs.source);
         let mut approvals = Vec::with_capacity(rules.len());
         for rule in rules {
@@ -184,6 +202,7 @@ impl Home {
             approvals.push((rule.id(), progress?));
         }
         Ok(ApprovalReadiness {
+            independent_publisher,
             gates,
             approvals,
             require_fresh_auth,

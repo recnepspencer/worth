@@ -63,6 +63,7 @@ fn hidden_signers_cannot_change_readiness_or_explain_a_missing_proof() {
     let observe = || {
         let plan = r.plan();
         let ready = r.actor.approval_readiness(&plan).unwrap();
+        assert!(!ready.independent_publisher);
         assert!(ready
             .approvals
             .iter()
@@ -97,4 +98,30 @@ fn a_source_outside_the_principals_grants_matches_an_absent_branch() {
         (review.kind(), refusal.kind())
     };
     assert_eq!(observe(r.source), observe(BranchId::new(9999)));
+}
+
+#[test]
+fn hidden_contributor_accounts_refuse_but_private_row_edits_do_not_change_identity() {
+    let d = desks();
+    let source = feature(&d.alice, "proposal", &["shared"]);
+    let independent = || {
+        d.auditor
+            .branches()
+            .preview_merge(source, None)
+            .unwrap()
+            .readiness()
+            .independent_publisher
+    };
+    assert!(independent());
+    assert!(
+        !d.bob
+            .branches()
+            .preview_merge(source, None)
+            .unwrap()
+            .readiness()
+            .independent_publisher
+    );
+    d.alice.branches().switch(source).unwrap();
+    file(&d.alice, ScopeKey::__from_raw_storage(1), "private");
+    assert!(independent());
 }

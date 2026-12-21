@@ -43,6 +43,23 @@ mod sealed {
 /// A preview cannot be cloned, persisted or used to read live lease state.
 // v2-guard: law-trait
 pub trait SnapshotRead<P>: sealed::Source<P> {
+    /// Look up an owner-relative occurrence. Invisible and absent children coincide.
+    fn class_child_keyed<E: worth_query_decl::ClassChild>(
+        &self,
+        owner: EntityRef<E::Owner>,
+        key: &[u8],
+    ) -> Result<Option<EntityRef<E>>, Error>
+    where
+        P: Declares<Entity, E>,
+    {
+        let id = EntityRef::new(worth_relational::Tx::class_child_id(
+            E::ENTITY.table(),
+            owner.id(),
+            key,
+        ))?;
+        Ok(self.source(sealed::ACCESS).exists(id)?.then_some(id))
+    }
+
     /// As [`PinnedSnapshot::name_of`].
     fn name_of(&self, entity: EntityId) -> Result<Option<EntityName>, Error> {
         self.source(sealed::ACCESS).name_of(entity)

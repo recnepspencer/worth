@@ -17,16 +17,19 @@ pub enum ReadinessReason {
 use crate::rows::{phase_stamp, presence_key, AUTHORED};
 use worth_authz::ApprovalSubject;
 
-const MAX_AUTHOR_WALK_COMMITS: usize = 1024;
+const MAX_ENTITY_WALK_COMMITS: usize = 1024;
 
-/// Charge ancestry, both parents and replay origins to one shared budget.
+/// The final flag certifies an ordinary linear branch contribution.
+/// Quorums still count all authors behind replay and merge commits.
 pub fn authors_of(
     root: &DbRoot,
     subject: ApprovalSubject,
     bases: &[CommitId],
-) -> Result<(AuthorSet, Option<ReadinessReason>), Error> {
+) -> Result<(AuthorSet, Option<ReadinessReason>, bool), Error> {
     let result = match subject {
-        ApprovalSubject::Entity { branch, entity } => entity_authors(root, branch, entity),
+        ApprovalSubject::Entity { branch, entity } => {
+            entity_authors(root, branch, entity).map(|a| (a, false))
+        }
         ApprovalSubject::BranchSource { source_head, .. } => {
             branch_authors(root, source_head, bases)
         }
@@ -35,19 +38,34 @@ pub fn authors_of(
         Err(Error::Merge(worth_merge::Error::WalkBudgetExhausted)) => Ok((
             AuthorSet::Unknown,
             Some(ReadinessReason::HistoryBoundExceeded),
+            false,
         )),
-        Ok(AuthorSet::Unknown) => Ok((AuthorSet::Unknown, Some(ReadinessReason::AuthorsUnknown))),
-        result => Ok((result?, None)),
+        Ok((AuthorSet::Unknown, _)) => Ok((
+            AuthorSet::Unknown,
+            Some(ReadinessReason::AuthorsUnknown),
+            false,
+        )),
+        result => {
+            let (authors, linear) = result?;
+            Ok((authors, None, linear))
+        }
     }
 }
 
-fn branch_authors(root: &DbRoot, from: CommitId, bases: &[CommitId]) -> Result<AuthorSet, Error> {
+fn branch_authors(
+    root: &DbRoot,
+    from: CommitId,
+    bases: &[CommitId],
+) -> Result<(AuthorSet, bool), Error> {
     let mut authors = CommitAuthors::default();
-    let mut remaining = MAX_AUTHOR_WALK_COMMITS;
+    // The retained graph bounds the contribution, independent of the
+    // separate per-entity action history budget.
+    let mut remaining = usize::MAX;
     if bases.is_empty() || !authors.record_range(root, from, bases, &mut remaining)? {
-        return Ok(AuthorSet::Unknown);
+        return Ok((AuthorSet::Unknown, false));
     }
-    authors.finish(root, None, remaining)
+    let linear = !authors.merged && authors.replays.is_empty() && !authors.actors.is_empty();
+    Ok((authors.finish(root, None, remaining)?, linear))
 }
 
 fn entity_authors(
@@ -64,7 +82,7 @@ fn entity_authors(
         if !seen.insert(id) {
             continue;
         }
-        if seen.len() > MAX_AUTHOR_WALK_COMMITS {
+        if seen.len() > MAX_ENTITY_WALK_COMMITS {
             return Err(worth_merge::Error::WalkBudgetExhausted.into());
         }
         let node = root.commit(id)?;
@@ -82,7 +100,7 @@ fn entity_authors(
         }
         pending.extend(&node.parents);
     }
-    authors.finish(root, Some(entity), MAX_AUTHOR_WALK_COMMITS - seen.len())
+    authors.finish(root, Some(entity), MAX_ENTITY_WALK_COMMITS - seen.len())
 }
 
 /// Record the actor and follow each replay origin once. Merge reviews
@@ -91,6 +109,7 @@ fn entity_authors(
 struct CommitAuthors {
     actors: BTreeSet<EntityId>,
     replays: Vec<CommitId>,
+    merged: bool,
 }
 
 impl CommitAuthors {
@@ -98,6 +117,7 @@ impl CommitAuthors {
         let Some(meta) = node.meta.account() else {
             return false;
         };
+        self.merged |= node.parents.len() != 1;
         self.actors.insert(meta.actor);
         self.replays.extend(meta.replayed_from);
         true

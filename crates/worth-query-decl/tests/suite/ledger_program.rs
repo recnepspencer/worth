@@ -242,3 +242,36 @@ fn ledger_uses_name_their_inputs_evaluation_and_keys() {
             .map(worth_query_decl::ActionWrite::Row)
     );
 }
+
+#[derive(WorthAction)]
+#[worth(action = "ledger.correct", writes(Account::BALANCE))]
+pub struct Correct {}
+
+#[derive(WorthAction)]
+#[worth(action = "ledger.reconcile", writes(Transfer), writes_from(Correct))]
+pub struct Reconcile {}
+
+worth_program! {
+    pub struct IncompleteLedger;
+    name: "ledger.incomplete",
+    entities: [Transfer],
+    actions: [Reconcile],
+    authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+}
+
+#[test]
+fn composition_preserves_field_scope_and_validates_inherited_rows() {
+    use worth_query_decl::ActionWrite;
+    assert_eq!(
+        Reconcile::ACTION.written(),
+        [
+            ActionWrite::Row("ledger.transfer"),
+            ActionWrite::Field(Account::BALANCE.id())
+        ]
+    );
+    assert!(matches!(
+        IncompleteLedger::declaration(),
+        Err(worth_query_decl::Error::Undeclared { by, missing, .. })
+            if by == "ledger.reconcile" && missing == "ledger.account"
+    ));
+}

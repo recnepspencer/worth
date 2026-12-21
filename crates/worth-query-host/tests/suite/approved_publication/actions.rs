@@ -156,24 +156,64 @@ fn installed_rules_and_direct_write_protection_also_hold_without_a_merge() {
 }
 
 #[test]
-fn exhausted_source_history_never_admits_a_partial_author_set() {
+fn a_long_linear_contribution_certifies_the_publisher_and_can_land() {
     let r = Release::new();
     for i in 2..1030 {
         change(&r.writers[0], r.rows[0], i);
     }
     let plan = r.approved();
     let preview = r.refs(None).preview_merge(r.source, None).unwrap();
-    for (_, progress) in &preview.readiness().approvals {
-        assert_eq!(
-            progress.reason,
-            Some(worth_query_host::ReadinessReason::HistoryBoundExceeded)
-        );
-        assert!(!progress.met());
-    }
+    assert!(preview.readiness().independent_publisher);
+    assert!(preview.readiness().approvals.iter().all(|(_, p)| p.met()));
     let proof = r.proof(r.actor.principal(), plan.intent());
-    assert!(
-        matches!(r.refused(&plan,Some(&proof)),Error::Authz(e) if matches!(*e,worth_authz::Error::AuthorsUnknown{..}))
-    );
+    r.land(plan.digest(), Some(&proof)).unwrap();
+}
+
+#[test]
+fn linked_publisher_is_a_contributor_even_through_another_account() {
+    let r = Release::new();
+    let independent = || {
+        r.actor
+            .branches()
+            .preview_merge(r.source, None)
+            .unwrap()
+            .readiness()
+            .independent_publisher
+    };
+    assert!(independent());
+    r.home
+        .governance()
+        .link_principals(r.actor.principal(), r.writers[1].principal())
+        .unwrap();
+    assert!(!independent());
+}
+
+#[test]
+fn replay_and_multiple_parents_cannot_certify_a_linear_contribution() {
+    for replay in [false, true] {
+        let r = Release::new();
+        let writer = &r.writers[0];
+        let b = writer.branches();
+        let side = b.create("side").unwrap();
+        b.switch(side).unwrap();
+        change(writer, r.rows[2], 5);
+        let tip = writer.pin().unwrap().commit();
+        b.switch(r.source).unwrap();
+        change(writer, r.rows[0], 6);
+        if replay {
+            b.cherry_pick(tip).unwrap();
+        } else {
+            b.merge_branch(side, None, None, None).unwrap();
+        }
+        assert!(
+            !r.actor
+                .branches()
+                .preview_merge(r.source, None)
+                .unwrap()
+                .readiness()
+                .independent_publisher
+        );
+    }
 }
 
 #[test]

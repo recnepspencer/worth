@@ -46,6 +46,22 @@ impl<'a, P, A> Draft<'a, P, A> {
         }
     }
 
+    /// Borrow this transaction through a composed write declaration.
+    /// Only the outer action runs and owns admission and effects.
+    pub fn subaction<B: worth_query_decl::WorthAction>(&mut self) -> Draft<'_, P, B>
+    where
+        A: worth_query_decl::Composes<B>,
+    {
+        Draft {
+            tx: self.tx,
+            core: self.core,
+            view: self.view,
+            scope: self.scope,
+            log: self.log,
+            program: PhantomData,
+        }
+    }
+
     /// The disclosure scope rows inserted from now on belong to.
     pub fn in_scope(&mut self, scope: ScopeKey) -> &mut Self {
         self.scope = scope;

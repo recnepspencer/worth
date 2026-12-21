@@ -62,7 +62,11 @@ impl AuthorSet {
     }
 
     /// Whether `principal` is known not to be an author.
-    fn excludes(&self, principal: EntityId, auth: &Authorizer<'_>) -> Result<Option<bool>, Error> {
+    pub fn excludes(
+        &self,
+        principal: EntityId,
+        auth: &Authorizer<'_>,
+    ) -> Result<Option<bool>, Error> {
         match self {
             Self::Known(authors) => Ok(Some(
                 !authors.contains(&principal)

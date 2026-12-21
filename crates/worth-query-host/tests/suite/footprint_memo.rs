@@ -303,6 +303,7 @@ fn a_reopened_footprint_under_revoked_rights_cannot_hide_a_deletion() {
     assert_eq!(result, 0);
 }
 
+mod dynamic;
 mod memo_writer;
 mod nested;
 #[cfg(debug_assertions)]
