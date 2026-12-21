@@ -1,21 +1,28 @@
 //! The read-only front door for immutable checkpoints.
 use crate::{
-    BranchId, CommitId, CommitRecord, Error, IsolatedHome, PinnedSnapshot, PrincipalId, MAIN,
+    BranchId, CommitId, CommitLogPage, CommitRecord, Divergence, Error, IsolatedHome, MergeReview,
+    PinnedSnapshot, PrincipalId, Unknown, MAIN,
 };
 use worth_query_decl::{Declares, Entity, EntityRef, Record, WorthEntity, WorthRecord};
 use worth_relational::Reader;
 use worth_value::Value;
+
+// A durable revocation or deletion can refuse the snapshot before the
+// ordinary branch check runs. Neither refusal may identify a hidden ID.
+fn concealed(error: Error) -> Error {
+    if matches!(error, Error::Authz(_)) || Unknown::Commit.says(&error) {
+        Error::ReleaseUnavailable
+    } else {
+        error
+    }
+}
 
 impl<P> IsolatedHome<P> {
     /// Inspect MAIN as the caller identified by a trusted key, such as the
     /// key supplied to initial_owner. The application authenticates the caller.
     /// Only a successful pin exposes its principal, never directory standing.
     pub fn inspect_named(&self, key: &[u8]) -> Result<PinnedSnapshot<P>, Error> {
-        match self.inspect(self.home.core.lowered.schema.principal_named(key)) {
-            // MissingRight would include the principal the caller is looking up.
-            Err(Error::Authz(_)) => Err(Error::ReleaseUnavailable),
-            result => result,
-        }
+        self.inspect(self.home.core.lowered.schema.principal_named(key))
     }
 
     /// Named branches this principal may enter, in name order.
@@ -41,7 +48,7 @@ impl<P> IsolatedHome<P> {
         principal: PrincipalId,
         branch: BranchId,
     ) -> Result<PinnedSnapshot<P>, Error> {
-        PinnedSnapshot::head(&self.home.core, branch, Reader::new(principal))
+        PinnedSnapshot::head(&self.home.core, branch, Reader::new(principal)).map_err(concealed)
     }
 
     pub fn inspect_at(
@@ -51,6 +58,56 @@ impl<P> IsolatedHome<P> {
         commit: CommitId,
     ) -> Result<PinnedSnapshot<P>, Error> {
         PinnedSnapshot::at(&self.home.core, branch, Reader::new(principal), commit)
+            .map_err(concealed)
+    }
+
+    /// A page of first-parent commits, newest first. Pass the previous
+    /// page's next cursor as `after`. No access to MAIN is needed.
+    pub fn history(
+        &self,
+        principal: PrincipalId,
+        branch: BranchId,
+        after: Option<CommitId>,
+        limit: usize,
+    ) -> Result<CommitLogPage, Error> {
+        let core = &self.home.core;
+        core.admit(crate::lifecycle::FrontDoorOp::CommitLog)?;
+        let fenced = core
+            .open_view(branch, Reader::new(principal), None)
+            .map_err(concealed)?;
+        super::log::page(core, fenced, after, limit).map_err(concealed)
+    }
+
+    /// Merge bases and ahead/behind counts, requiring entry on both branches.
+    pub fn branch_divergence(
+        &self,
+        principal: PrincipalId,
+        branch: BranchId,
+        other: BranchId,
+    ) -> Result<Divergence, Error> {
+        super::merges::divergence(&self.home.core, Reader::new(principal), branch, other)
+            .map_err(concealed)
+    }
+
+    /// Inspect this caller's saved choices under current disclosure. A
+    /// changed head invalidates the draft just as it does on resume.
+    pub fn inspect_saved_review(
+        &self,
+        principal: PrincipalId,
+        target: BranchId,
+        source: BranchId,
+    ) -> Result<Option<MergeReview<P>>, Error>
+    where
+        P: worth_query_decl::WorthProgram,
+    {
+        super::merges::saved_review(
+            &self.home.core,
+            Reader::new(principal),
+            target,
+            source,
+            &Default::default(),
+        )
+        .map_err(concealed)
     }
 
     /// Shared Home rows use the same branch disclosure as a MAIN session.

@@ -636,6 +636,31 @@ caller, use the authenticated principal for every operation.
 in name order. `snapshot.lookup_branch(principal, name)?` treats a hidden
 name as absent. Use the ID with `inspect_branch`.
 
+If the creation key was discarded, trusted host code can read an application
+record with `snapshot.govern_read(|g| g.record::<WorkspaceCreator>(&key))?`.
+Here `key` contains the record's key fields. This is owner access to the
+selected governance snapshot. Keep it private to the host. A stored
+principal ID does not authenticate a caller. The reader cannot register
+principals, grant rights or publish changes.
+
+Use the authenticated principal and explicit branch IDs for inspection.
+None of these calls requires MAIN access when reading named branches.
+
+- `snapshot.history(principal, branch, None, 50)?` returns the newest
+  first-parent log page. Pass `page.next()` as the third argument while
+  it is `Some`.
+- `snapshot.branch_divergence(principal, branch, other)?` returns merge
+  bases and ahead/behind counts. The caller must be able to enter both.
+- `snapshot.inspect_saved_review(principal, target, source)?` returns the
+  caller's disclosed merge review, including its digest and remaining
+  conflicts. It requires entry on both branches and merge or approval
+  authority on the target. Missing or withheld choices give `None`.
+  Changed heads invalidate a saved plan as they do on session resume.
+
+These reads and `inspect_branch` return `Error::ReleaseUnavailable` for
+inaccessible and nonexistent branches alike, including a hidden branch
+deleted after the snapshot opened.
+
 `initial_owner` is optional. It registers an active principal and exactly the
 requested grants in the first durable journal record. It adds no administrative
 rights. Use it once with `CreateOnly`, a nonempty key and at least one distinct

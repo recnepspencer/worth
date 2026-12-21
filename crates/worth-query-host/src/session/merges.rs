@@ -59,13 +59,12 @@ impl<P: WorthProgram> SessionBranches<'_, P> {
     /// on both; a branch the principal may not enter refuses as an absent
     /// one does.
     pub fn divergence(&self, other: BranchId) -> Result<Divergence, Error> {
-        let branch = self.session.branch()?;
-        let core = self.core();
-        let reader = self.session.reader();
-        let left = core.open_view(branch, reader, None)?;
-        let right = core.open_view(other, reader, None)?;
-        let fence = worth_home::ReleaseFence::Views(&[&left.view, &right.view]);
-        core.release_after(fence, None, || Ok(core.rel.divergence((branch, other))?))
+        divergence(
+            self.core(),
+            self.session.reader(),
+            self.session.branch()?,
+            other,
+        )
     }
 
     /// The disclosed review of merging `source` into the session's branch,
@@ -114,25 +113,14 @@ impl<P: WorthProgram> SessionBranches<'_, P> {
         &self,
         source: BranchId,
     ) -> Result<Option<(MergeResolutions<P>, ApprovalDigest)>, Error> {
-        let target = self.review_target(source)?;
-        let reader = self.session.reader();
-        let Some((choices, digest)) = self
-            .core()
-            .rel
-            .resume_merge_review((target, source), reader)?
-        else {
-            return Ok(None);
-        };
-        let reviewed = self
-            .core()
-            .rel
-            .ref_transaction(target, reader)
-            .review_merge(source, &choices, reader.principal(), &self.intent)?;
-        if reviewed.0.preview.proposal.digest() != digest {
-            return Err(worth_relational::Error::MergePlanChanged.into());
-        }
-        let review = super::review::review(&self.session.core, reader, &choices, reviewed)?;
-        Ok(Some((review.resolutions(), digest)))
+        Ok(saved_review::<P>(
+            &self.session.core,
+            self.session.reader(),
+            self.session.branch()?,
+            source,
+            &self.intent,
+        )?
+        .map(|review| (review.resolutions(), review.digest())))
     }
 
     /// Forget your own choices even after access to the source has lapsed.
@@ -347,4 +335,40 @@ pub(super) fn require_review(
             .map_err(|_| refused)?;
     }
     core.require(source, reader, Ability::Enter)
+}
+
+pub(super) fn divergence(
+    core: &Core,
+    reader: Reader,
+    branch: BranchId,
+    other: BranchId,
+) -> Result<Divergence, Error> {
+    let left = core.open_view(branch, reader, None)?;
+    let right = core.open_view(other, reader, None)?;
+    let fence = worth_home::ReleaseFence::Views(&[&left.view, &right.view]);
+    core.release_after(fence, None, || Ok(core.rel.divergence((branch, other))?))
+}
+
+pub(super) fn saved_review<P: WorthProgram>(
+    core: &std::sync::Arc<Core>,
+    reader: Reader,
+    target: BranchId,
+    source: BranchId,
+    intent: &crate::BranchIntent,
+) -> Result<Option<MergeReview<P>>, Error> {
+    require_review(core, reader, target, source)?;
+    let Some((choices, digest)) = core.rel.resume_merge_review((target, source), reader)? else {
+        return Ok(None);
+    };
+    let reviewed = core.rel.ref_transaction(target, reader).review_merge(
+        source,
+        &choices,
+        reader.principal(),
+        intent,
+    )?;
+    if reviewed.0.preview.proposal.digest() != digest {
+        return Err(worth_relational::Error::MergePlanChanged.into());
+    }
+    let review = super::review::review(core, reader, &choices, reviewed)?;
+    Ok(Some(review))
 }

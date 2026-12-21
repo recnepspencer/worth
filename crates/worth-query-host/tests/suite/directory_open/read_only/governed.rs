@@ -1,0 +1,194 @@
+use super::{
+    config, create, grant, in_directory, initial_owner, open, reader, unchanged, Acted, CreateOnly,
+    Doc, Drive, DriveEdit, Error, ExistingOnly, GrantTarget, Home, IsolatedHome, PrincipalId, Run,
+    HOME,
+};
+use crate::suite::fixture::{OWNER, SCOPE};
+use worth_query_decl::{worth_program, BranchAuthorization, RebacPolicy, WorthRecord};
+use worth_query_host::{
+    BranchId, KeyProvider, LocalKmsProvider, PrincipalStatus, Side, Value, MAIN,
+};
+
+#[derive(WorthRecord)]
+#[worth(record = "workspace.creator", key(slot))]
+pub struct Creator {
+    pub slot: i64,
+    pub principal: worth_query_decl::InlineBytes<16>,
+}
+
+worth_program! {
+    pub struct Workspace;
+    name: "workspace.core",
+    version: 1,
+    entities: [Doc],
+    records: [Creator],
+    authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+}
+
+#[test]
+fn trusted_reader_discovers_the_creator_without_the_creation_key() {
+    in_directory("creator", |path| {
+        let (home, owner) = {
+            let mut key = [0; 32];
+            LocalKmsProvider::from_master_key([9; 32])
+                .fill_random(&mut key)
+                .unwrap();
+            let (home, _) = Home::<Workspace>::directory(path, CreateOnly, config(HOME))
+                .initial_owner(&key, initial_owner::grants())
+                .open()
+                .unwrap();
+            let owner = home.governance().find_principal(&key).unwrap().0;
+            (home, owner)
+        };
+        home.govern(|g| {
+            g.put_record(Creator {
+                slot: 1,
+                principal: worth_query_decl::InlineBytes::new(owner.to_le_bytes()).unwrap(),
+            })
+        })
+        .unwrap();
+        let discover = |snapshot: &IsolatedHome<Workspace>| {
+            let row = snapshot
+                .govern_read(|g| g.record::<Creator>(&[Value::Int(1)]))
+                .unwrap()
+                .unwrap();
+            let found = PrincipalId::from_le_bytes(row.principal.as_bytes().try_into().unwrap());
+            assert_eq!(found, owner);
+            assert_eq!(snapshot.inspect(found).unwrap().principal(), owner);
+        };
+        let snapshot = Home::<Workspace>::open_read_only(path, config(HOME)).unwrap();
+        unchanged(path, || {
+            assert_eq!(
+                open(path, ExistingOnly, HOME).err().unwrap().spec().code,
+                "STORE_WRITER_LOCKED"
+            );
+            discover(&snapshot);
+        });
+        // Complete a writer commit and checkpoint inside the read attempt.
+        // The selected root must remain fixed even as the directory advances.
+        snapshot
+            .govern_read(|g| {
+                let later = g.principal_id(b"later");
+                assert_eq!(g.principal_status(later)?, PrincipalStatus::Unknown);
+                std::thread::scope(|scope| {
+                    scope.spawn(|| {
+                        home.governance().register_principal(b"later").unwrap();
+                        home.checkpoint().unwrap();
+                    });
+                });
+                assert_eq!(g.principal_status(later)?, PrincipalStatus::Unknown);
+                let creator = g.record::<Creator>(&[Value::Int(1)])?.unwrap();
+                assert_eq!(creator.principal.as_bytes(), owner.to_le_bytes());
+                Ok::<_, Error>(())
+            })
+            .unwrap();
+        unchanged(path, || {
+            discover(&snapshot);
+            let fresh = Home::<Workspace>::open_read_only(path, config(HOME)).unwrap();
+            discover(&fresh);
+            assert_eq!(
+                fresh
+                    .govern_read(|g| g.principal_status(g.principal_id(b"later")))
+                    .unwrap(),
+                PrincipalStatus::Active
+            );
+            snapshot.close().unwrap();
+        });
+    });
+}
+
+#[test]
+fn history_and_saved_choices_follow_the_selected_branch_without_main_access() {
+    in_directory("saved-choices", |path| {
+        let (home, owner) = create(path);
+        grant(&home, ("reviewer", owner), OWNER, GrantTarget::Branch(MAIN));
+        let writer = home.session(owner).unwrap();
+        let (doc, _) = writer
+            .act::<DriveEdit, _>(Run::Fresh, owner, None, |d| d.insert(Doc { size: 1 }))
+            .and_then(Acted::executed)
+            .unwrap();
+        let work = writer.branches().create("work").unwrap();
+        let peer = writer.branches().create("peer").unwrap();
+        for (branch, size) in [(MAIN, 2), (work, 3), (peer, 4)] {
+            writer.branches().switch(branch).unwrap();
+            writer
+                .act::<DriveEdit, _>(Run::Fresh, doc.id(), None, |d| d.set(doc, Doc::SIZE, size))
+                .and_then(Acted::executed)
+                .unwrap();
+        }
+        let guest = home.governance().register_principal(b"guest").unwrap();
+        grant(&home, ("scope", guest), OWNER, GrantTarget::Scope(SCOPE));
+        grant(&home, ("work", guest), OWNER, GrantTarget::Branch(work));
+        grant(&home, ("peer", guest), OWNER, GrantTarget::Branch(peer));
+        assert!(home.session(guest).unwrap().pin().is_err());
+        for (who, target, source) in [(owner, MAIN, work), (guest, work, peer)] {
+            let session = home.session(who).unwrap();
+            let branches = session.branches();
+            branches.switch(target).unwrap();
+            let review = branches.preview_merge(source, None).unwrap();
+            let mut choices = review.resolutions();
+            review
+                .choose(&mut choices, &review.field_conflicts()[0], Side::Source)
+                .unwrap();
+            let digest = branches
+                .preview_merge(source, Some(&choices))
+                .unwrap()
+                .digest();
+            branches
+                .save_merge_review_choices(source, &choices, digest)
+                .unwrap();
+            home.checkpoint().unwrap();
+            unchanged(path, || {
+                let snapshot = reader(path);
+                let page = snapshot.history(who, target, None, 1).unwrap();
+                assert_eq!(page.records()[0].commit(), session.pin().unwrap().commit());
+                assert_eq!(
+                    snapshot
+                        .history(who, target, Some(page.next().unwrap()), 1)
+                        .unwrap()
+                        .records()[0]
+                        .commit(),
+                    page.records()[0].parents()[0]
+                );
+                let distance = snapshot.branch_divergence(who, target, source).unwrap();
+                assert_eq!((distance.ahead, distance.behind), (1, 1));
+                let saved = snapshot
+                    .inspect_saved_review(who, target, source)
+                    .unwrap()
+                    .unwrap();
+                assert_eq!(saved.digest(), digest);
+                assert!(saved.conflicts().is_empty());
+                assert!(snapshot
+                    .inspect_saved_review(who, source, target)
+                    .unwrap()
+                    .is_none());
+                snapshot.close().unwrap();
+            });
+        }
+        let held = reader(path);
+        assert!(held
+            .inspect_saved_review(owner, work, peer)
+            .unwrap()
+            .is_none());
+        home.governance().deactivate_principal(guest).unwrap();
+        unchanged(path, || {
+            concealed(&held, guest, work, peer);
+            concealed(&reader(path), guest, work, peer);
+        });
+    });
+}
+
+pub(super) fn concealed(
+    snapshot: &IsolatedHome<Drive>,
+    who: PrincipalId,
+    branch: BranchId,
+    other: BranchId,
+) {
+    let denied = |error: Error| assert!(matches!(error, Error::ReleaseUnavailable), "{error:?}");
+    denied(snapshot.inspect_branch(who, branch).err().unwrap());
+    denied(snapshot.history(who, branch, None, 1).unwrap_err());
+    for (left, right) in [(branch, other), (other, branch)] {
+        denied(snapshot.branch_divergence(who, left, right).unwrap_err());
+        denied(snapshot.inspect_saved_review(who, left, right).unwrap_err());
+    }
+}
