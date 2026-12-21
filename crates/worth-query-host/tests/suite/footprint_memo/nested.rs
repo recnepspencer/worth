@@ -8,8 +8,8 @@ use std::thread;
 use std::time::Duration;
 use worth_query_decl::EntityRef;
 use worth_query_host::{
-    Ability, Acted, Confined, Error, ExecutionStop, Grant, GrantTarget, MemoBudget, RamDisk,
-    RamMedia, Reading, Rights, Run, Session,
+    Ability, Acted, Confined, Error, ExecutionStop, Grant, GrantTarget, MemoBudget, ProduceError,
+    RamDisk, RamMedia, Reading, Rights, Run, Session,
 };
 
 fn change(editor: &Session<Cad>, part: EntityRef<Part>, x: i64) {
@@ -260,6 +260,12 @@ fn indirect_cycles_and_changing_keys_stop_before_stack_exhaustion() {
         .produce::<PartCount>(parent(), |p| next(p, 0))
         .unwrap_err();
     assert_eq!(stop.stop(), Some(ExecutionStop::BudgetExceeded));
+    let translated =
+        pin.try_produce::<PartCount, _>(parent(), |p| next(p, 0).map_err(|_| "invalid structure"));
+    assert!(matches!(
+        translated,
+        Err(ProduceError::Host(error)) if error.stop() == Some(ExecutionStop::BudgetExceeded)
+    ));
     assert_eq!(home.memo_stats().unwrap().resident, 0);
 }
 

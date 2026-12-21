@@ -203,7 +203,7 @@ impl<P> SessionBranches<'_, P> {
         let mut refusal = None;
         let mut note = |tx: &mut worth_relational::Tx| {
             tx.set_gate_purpose(self.session.purpose());
-            crate::write::settle_movement(core, tx, principal, &mut refusal)
+            crate::write::settle_movement(core, tx, principal, None, &mut refusal)
         };
         let replayed = if kind == TransactionKind::Revert {
             core.rel.revert_commit(target, commit, by, Some(&mut note))
@@ -313,7 +313,7 @@ pub(super) fn land(
             source,
             &options,
             Some(&mut |tx| {
-                crate::write::settle_movement(core, tx, actor.principal(), &mut refusal)
+                crate::write::settle_movement(core, tx, actor.principal(), None, &mut refusal)
             }),
         )
         .map_err(|refused| refusal.take().unwrap_or(refused.into()))?;

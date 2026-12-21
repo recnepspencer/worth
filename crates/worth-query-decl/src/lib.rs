@@ -93,7 +93,7 @@ pub use worth_authz::{
     HopPredicate, PathEffect, PathRule, PurposeId, QuorumExpr, RebacPolicy, RelationKind, Rights,
     RowFilter, RowOrder, RuleId, SortDirection,
 };
-pub use worth_id::{EntityId, ScopeKey, TableId};
+pub use worth_id::{Derivation, EntityId, ScopeKey, TableId};
 pub use worth_macros::{
     worth_program, WorthAbilities, WorthAction, WorthBinaryValue, WorthBranch, WorthManagedIndex,
     WorthMultikeyIndex, WorthNameDiscriminator, WorthNameRole, WorthNamingScheme,

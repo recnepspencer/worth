@@ -86,11 +86,18 @@ pub(crate) fn registered<Q: WorthQuery>(core: &Core) -> Result<&EntityLayout, Er
     Ok(layout)
 }
 
+/// The portion of the disclosed order requested by the caller.
+pub(crate) enum Window<'q> {
+    First,
+    After(&'q Cursor),
+    All,
+}
+
 /// One call of a declared query, made only by [`QueryCall::of`].
 pub(crate) struct QueryCall<'q> {
     decl: &'q QueryDecl,
     params: Vec<QueryParam>,
-    after: Option<&'q Cursor>,
+    window: Window<'q>,
 }
 
 impl<'q> QueryCall<'q> {
@@ -102,14 +109,14 @@ impl<'q> QueryCall<'q> {
     pub(crate) fn of<Q: WorthQuery>(
         core: &Core,
         query: Q,
-        after: Option<&'q Cursor>,
+        window: Window<'q>,
     ) -> Result<Self, Error> {
         registered::<Q>(core)?;
         let params = query.into_params()?;
         Ok(QueryCall {
             decl: &Q::QUERY,
             params,
-            after,
+            window,
         })
     }
 }
@@ -126,11 +133,22 @@ fn page<E>(
     call: &QueryCall<'_>,
     matcher: &Matcher<'_>,
 ) -> Result<QueryPage<E>, Error> {
-    let paging = Paging::new(pinned, matcher.decl, &call.params)?;
-    let secret = pinned.core.config.cursor_secret();
-    let after = (call.after)
-        .map(|presented| cursor::verify(secret, &paging.binding, &paging.order, presented))
-        .transpose()?;
+    let mut paging = Paging::new(pinned, matcher.decl, &call.params)?;
+    let after = match call.window {
+        Window::First => None,
+        Window::After(cursor) => Some(cursor::verify(
+            pinned.core.config.cursor_secret(),
+            &paging.binding,
+            &paging.order,
+            cursor,
+        )?),
+        Window::All => {
+            // RowOrder sorts before truncating. Keep that same total order
+            // and disclose the candidates only once, without a continuation.
+            paging.limit = usize::MAX;
+            None
+        }
+    };
     let (rows, plan) = matcher.candidates(None)?;
     let mut found = Vec::with_capacity(rows.len().min(paging.limit));
     for (row, slots) in rows {

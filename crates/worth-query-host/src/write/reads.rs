@@ -19,7 +19,7 @@ use worth_value::Value;
 use super::Draft;
 use crate::disclose::Pinned;
 use crate::home::{Core, Fenced};
-use crate::query::{self, QueryCall, QueryPage};
+use crate::query::{self, QueryCall, QueryPage, Window};
 use crate::schema::{evaluate, ClassSide, EntityLayout};
 use crate::{Error, GroupTotal};
 
@@ -105,7 +105,7 @@ impl<P, A> Draft<'_, P, A> {
     {
         // Admitted first: a query refused here records no read, so an
         // action that catches the refusal fences nothing it did not read.
-        let call = QueryCall::of(self.core, query, None)?;
+        let call = QueryCall::of(self.core, query, Window::First)?;
         let audience = self.view.audience();
         // Reading the branch's grants for this fences them all, the
         // query's own branch right among them.

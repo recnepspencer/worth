@@ -3,7 +3,7 @@ use super::super::{edit, item, open, Assembly, Edit, Mass, Member, Occurrence, T
 use super::{reviewer, withdraw, Part};
 use worth_query_host::{
     Ability, ChangeKind, EdgeChangeKind, Error, Grant, GrantTarget, Home, NeighborBatch, RamDisk,
-    Reading, Rights, Run, ScopeKey, Session, MAIN,
+    Reading, Rights, Run, ScopeKey, Session, SnapshotRead, MAIN,
 };
 
 fn inspector(home: &Home<Assembly>, reads: GrantTarget) -> Test<Session<Assembly>> {

@@ -5,7 +5,7 @@
 use std::path::Path;
 
 use worth_query_host::DirectoryMode::CreateOnly;
-use worth_query_host::{Draft, Error, Home, Session};
+use worth_query_host::{Draft, Error, Home, Session, SnapshotRead};
 
 use super::super::directory_open::in_directory;
 use super::super::fixture::{principal, refused_by, EDITOR};

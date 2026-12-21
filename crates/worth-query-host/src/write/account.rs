@@ -31,9 +31,10 @@ pub(crate) fn settle_movement(
     core: &Core,
     tx: &mut worth_relational::Tx,
     actor: EntityId,
+    summary: Option<String>,
     refusal: &mut Option<Error>,
 ) -> Result<(), worth_relational::Error> {
-    note(core, tx, actor, None).map_err(|refused| {
+    note(core, tx, actor, summary).map_err(|refused| {
         if let Error::Relational(spine) = refused {
             return *spine;
         }

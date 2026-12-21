@@ -10,7 +10,7 @@ use worth_value::{decode_admitted, encode_column, DecodeBudget, Value};
 use super::{keys, Confined, Dependency, Error, MemoDisclosure, Pinned, DIFF_LIMIT};
 use crate::disclose::{disclose_fields, DisclosedEntity};
 use crate::memo::Selector;
-use crate::query::{self, Cursor, Matcher, QueryCall, QueryPage};
+use crate::query::{self, Cursor, Matcher, QueryCall, QueryPage, Window};
 use crate::schema::{EntityLayout, IndexPlan, Predicate};
 
 impl<P> Confined<'_, P> {
@@ -20,7 +20,7 @@ impl<P> Confined<'_, P> {
     where
         P: Declares<Query, Q>,
     {
-        self.page(query, None)
+        self.run_query(query, Window::First)
     }
 
     /// Continue the same disclosed query after its authenticated cursor.
@@ -33,33 +33,43 @@ impl<P> Confined<'_, P> {
     where
         P: Declares<Query, Q>,
     {
-        self.page(query, Some(cursor))
+        self.run_query(query, Window::After(cursor))
     }
 
-    fn page<Q: WorthQuery>(
+    /// Return all disclosed matches in query order under one release fence.
+    pub fn query_all<Q: WorthQuery>(&self, query: Q) -> Result<Vec<DisclosedEntity<Q::From>>, Error>
+    where
+        P: Declares<Query, Q>,
+    {
+        self.run_query(query, Window::All).map(QueryPage::into_rows)
+    }
+
+    fn run_query<Q: WorthQuery>(
         &self,
         query: Q,
-        cursor: Option<&Cursor>,
+        window: Window<'_>,
     ) -> Result<QueryPage<Q::From>, Error> {
-        let pinned = self.snapshot.pinned();
-        self.admit_query(query::registered::<Q>(&pinned.core)?.name)?;
-        let call = QueryCall::of(&pinned.core, query, cursor)?;
-        if !self.queries {
-            return query::run(pinned, call);
-        }
-        let params: Vec<_> = call
-            .params()
-            .iter()
-            .map(|param| match param {
-                QueryParam::Scalar(value) => (false, value.iter().cloned().collect()),
-                QueryParam::In(values) => (true, values.clone()),
-            })
-            .collect();
-        self.track(
-            Selector::Query(Q::QUERY.name()),
-            encode_column(&params)?.into_vec(),
-            query::run(pinned, call),
-        )
+        self.call.read(|| {
+            let pinned = self.snapshot.pinned();
+            self.admit_query(query::registered::<Q>(&pinned.core)?.name)?;
+            let call = QueryCall::of(&pinned.core, query, window)?;
+            if !self.queries {
+                return query::run(pinned, call);
+            }
+            let params: Vec<_> = call
+                .params()
+                .iter()
+                .map(|param| match param {
+                    QueryParam::Scalar(value) => (false, value.iter().cloned().collect()),
+                    QueryParam::In(values) => (true, values.clone()),
+                })
+                .collect();
+            self.track(
+                Selector::Query(Q::QUERY.name()),
+                encode_column(&params)?.into_vec(),
+                query::run(pinned, call),
+            )
+        })
     }
 
     /// Probe a spatial index with [`IndexProbe::overlapping`]. Returns the
@@ -72,26 +82,28 @@ impl<P> Confined<'_, P> {
         P: Declares<Index, I>,
         I::On: WorthEntity,
     {
-        let name = I::INDEX.name();
-        let lowered = &self.snapshot.pinned().core.lowered;
-        let index = lowered.index(name)?;
-        let layout = lowered.layout(index.table)?;
-        layout.admit_row_type::<I::On>()?;
-        self.admit_query(layout.name)?;
-        let IndexProbe::Overlaps(area) = probe else {
-            return Err(Error::unsupported(
-                name,
-                "a confined probe requires a spatial overlap",
-            ));
-        };
-        if !self.queries {
-            return self.snapshot.probe::<I>(probe);
-        }
-        self.track(
-            Selector::Spatial(name),
-            encode_column(area)?.into_vec(),
-            self.snapshot.probe::<I>(probe),
-        )
+        self.call.read(|| {
+            let name = I::INDEX.name();
+            let lowered = &self.snapshot.pinned().core.lowered;
+            let index = lowered.index(name)?;
+            let layout = lowered.layout(index.table)?;
+            layout.admit_row_type::<I::On>()?;
+            self.admit_query(layout.name)?;
+            let IndexProbe::Overlaps(area) = probe else {
+                return Err(Error::unsupported(
+                    name,
+                    "a confined probe requires a spatial overlap",
+                ));
+            };
+            if !self.queries {
+                return self.snapshot.probe::<I>(probe);
+            }
+            self.track(
+                Selector::Spatial(name),
+                encode_column(area)?.into_vec(),
+                self.snapshot.probe::<I>(probe),
+            )
+        })
     }
 
     fn track<T>(

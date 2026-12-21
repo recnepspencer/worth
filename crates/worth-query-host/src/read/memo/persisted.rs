@@ -15,7 +15,7 @@ use worth_value::{InlineBytes, Value};
 use super::{
     dependencies,
     keys::{footprint, recipe},
-    Call, Confined, MemoDisclosure, PinnedSnapshot, Reading, Versions,
+    Call, Confined, MemoDisclosure, PinnedSnapshot, ProduceError, Reading, Versions,
 };
 use crate::disclose::Pinned;
 use crate::home::{Core, Home};
@@ -67,6 +67,20 @@ impl<P> Home<P> {
         self.memo_writer()
             .produce_persisted::<W>(snapshot, reading, produce)
     }
+
+    /// [`MemoWriter::try_produce_persisted`] through this home's own writer.
+    pub fn try_produce_persisted<W: WorthProducer, E>(
+        &self,
+        snapshot: &PinnedSnapshot<P>,
+        reading: Reading<'_>,
+        produce: impl FnOnce(&Confined<'_, P>) -> Result<W::Output, E>,
+    ) -> Result<W::Output, ProduceError<E>>
+    where
+        P: Declares<Producer, W>,
+    {
+        self.memo_writer()
+            .try_produce_persisted::<W, E>(snapshot, reading, produce)
+    }
 }
 
 impl<P> MemoWriter<P> {
@@ -83,16 +97,8 @@ impl<P> MemoWriter<P> {
     where
         P: Declares<Producer, W>,
     {
-        let core = (self.core.upgrade()).ok_or(worth_relational::Error::HomeClosed)?;
-        core.admit(FrontDoorOp::Compute)?;
-        let pinned = snapshot.pinned();
-        if !Arc::ptr_eq(&core, &pinned.core) {
-            return Err(Error::unsupported(
-                W::PRODUCER.name(),
-                "a memo belongs to the snapshot's home",
-            ));
-        }
-        snapshot.produce_memo::<W>(
+        self.admit(snapshot, W::PRODUCER)?;
+        snapshot.produce_memo::<W, _>(
             reading,
             produce,
             &mut Call {
@@ -100,6 +106,42 @@ impl<P> MemoWriter<P> {
                 ..Call::default()
             },
         )
+    }
+
+    /// Persist only successful outputs. Host refusals take precedence
+    /// over domain errors, as in [`PinnedSnapshot::try_produce`].
+    pub fn try_produce_persisted<W: WorthProducer, E>(
+        &self,
+        snapshot: &PinnedSnapshot<P>,
+        reading: Reading<'_>,
+        produce: impl FnOnce(&Confined<'_, P>) -> Result<W::Output, E>,
+    ) -> Result<W::Output, ProduceError<E>>
+    where
+        P: Declares<Producer, W>,
+    {
+        self.admit(snapshot, W::PRODUCER)?;
+        snapshot.produce_memo::<W, _>(
+            reading,
+            |r| produce(r).map_err(ProduceError::Callback),
+            &mut Call {
+                persist: true,
+                typed: true,
+                ..Call::default()
+            },
+        )
+    }
+
+    fn admit(&self, snapshot: &PinnedSnapshot<P>, decl: ProducerDecl) -> Result<(), Error> {
+        let core = (self.core.upgrade()).ok_or(worth_relational::Error::HomeClosed)?;
+        core.admit(FrontDoorOp::Compute)?;
+        let pinned = snapshot.pinned();
+        if !Arc::ptr_eq(&core, &pinned.core) {
+            return Err(Error::unsupported(
+                decl.name(),
+                "a memo belongs to the snapshot's home",
+            ));
+        }
+        Ok(())
     }
 }
 

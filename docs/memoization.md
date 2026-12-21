@@ -34,14 +34,12 @@ and retain their broader dependencies. A field-only memo refuses both.
 
 ```rust
 let hits = confined.probe::<Areas>(&IndexProbe::overlapping(bounds)?)?;
-let mut page = confined.query(Parts { batch })?;
-let mut count = page.rows().len();
-while let Some(cursor) = page.next() {
-    page = confined.query_after(Parts { batch }, cursor)?;
-    count += page.rows().len();
-}
+let count = confined.query_all(Parts { batch })?.len();
 ```
 
+`query_all` discloses and sorts the matches once on one pin, in the same
+order as concatenating all pages. It releases the collected rows together.
+For a bounded list use `query` and `query_after`.
 Bind any caller-supplied bounds, parameters and starting cursor in `inputs`.
 All pages of the same query share one dependency, including matches beyond
 the last page read. The host checks disclosed changes against each predicate
@@ -62,7 +60,17 @@ child eviction. If a bounded diff cannot establish reuse, the host recomputes.
 The Home release fence covers the full answer. Only answers disclosed through
 one stable posture can be cached. A hit requires that exact posture again.
 
-`MemoWriter::produce_persisted` propagates persistence to nested demands.
+For a callback returning `Result<W::Output, E>`, use `try_produce::<W, E>`
+on a pin, preview or confined reader, or `try_produce_persisted::<W, E>`
+on a home or memo writer. A failed release or a read failure observed by
+the typed callback returns `ProduceError::Host`, even if translated or caught.
+An ordinary child can handle its own read errors. Only failures escaping
+that child reach the typed parent.
+A domain refusal returns `ProduceError::Callback(E)` and leaves no resident
+or persisted entry. Nested work inside a typed callback contributes to
+the parent evidence without publishing independently.
+
+Ordinary `MemoWriter::produce_persisted` propagates persistence to nested demands.
 A plain pin never writes durable entries. Change the producer version when
 its computation changes and the program version when disclosure rules change.
 Demanding an ancestor or closing a wait cycle returns
