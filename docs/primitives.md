@@ -319,6 +319,7 @@ Undo cannot restore the deleted records.
 | Shared media ownership | `worth-store/src/media/seam.rs::WriterLease` | `Media::lock` grants one writer per locked device handle. Wrappers forward its lease to `FusedMedia`. Directory snapshots take no lease and their fused media refuses every mutation. |
 | Directory snapshot | `worth-store/src/store/snapshot.rs::Store::open_snapshot` | Reads one published manifest and replays only its durable WAL prefix. A checkpoint generation or epoch change restarts capture. Eight interrupted attempts return retryable `BudgetExceeded` for `SnapshotAttempts`. |
 | Read-only Home | `worth-query-host/src/builder.rs::Home::open_read_only` | Returns an `IsolatedHome` with governed pins and in-memory producer reads. Later durable authority fences disclosure. If a checkpoint retires cold pages, reopen to read the new snapshot. |
+| Isolated inspection | `worth-query-host/src/session/isolated.rs::IsolatedHome` | `inspect_named` derives the authenticated key's ID with `Schema::principal_named` and uses the ordinary MAIN pin without disclosing standing. `list_branches` and `lookup_branch` use `SessionBranches::{list, lookup}` and its Enter check. No session escapes. |
 | Open store | `worth-store/src/store.rs::Store` | One home's WAL, pages and blobs on one media. Both commit and promotion pass through `Store::receipt`. Only `manifest.rs::OpenManifest::cover` witnesses coverage of a synced cohort under the manifest lock shared with `Store::publish_checkpoint`. |
 
 ## 10. Lower-layer → host wiring map

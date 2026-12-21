@@ -7,6 +7,31 @@ use worth_relational::Reader;
 use worth_value::Value;
 
 impl<P> IsolatedHome<P> {
+    /// Inspect MAIN as the caller identified by a trusted key, such as the
+    /// key supplied to initial_owner. The application authenticates the caller.
+    /// Only a successful pin exposes its principal, never directory standing.
+    pub fn inspect_named(&self, key: &[u8]) -> Result<PinnedSnapshot<P>, Error> {
+        match self.inspect(self.home.core.lowered.schema.principal_named(key)) {
+            // MissingRight would include the principal the caller is looking up.
+            Err(Error::Authz(_)) => Err(Error::ReleaseUnavailable),
+            result => result,
+        }
+    }
+
+    /// Named branches this principal may enter, in name order.
+    pub fn list_branches(
+        &self,
+        principal: PrincipalId,
+        prefix: &str,
+    ) -> Result<Vec<(String, BranchId)>, Error> {
+        self.home.session(principal)?.branches().list(prefix)
+    }
+
+    /// A hidden name answers exactly like a missing name.
+    pub fn lookup_branch(&self, principal: PrincipalId, name: &str) -> Result<BranchId, Error> {
+        self.home.session(principal)?.branches().lookup(name)
+    }
+
     pub fn inspect(&self, principal: PrincipalId) -> Result<PinnedSnapshot<P>, Error> {
         self.inspect_branch(principal, MAIN)
     }
