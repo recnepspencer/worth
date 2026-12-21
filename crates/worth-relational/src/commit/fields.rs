@@ -181,7 +181,7 @@ struct Rollback<'a> {
     unfollowed: bool,
     pending: usize,
     postures: usize,
-    created: u64,
+    created: BTreeMap<(worth_id::TableId, worth_id::ScopeKey), u64>,
     edges: BTreeMap<RowKey, super::tx_graph::EdgeOrigin>,
 }
 
@@ -194,7 +194,7 @@ impl Drop for Rollback<'_> {
             self.tx.unfollowed = self.unfollowed;
             self.tx.blobs.pending.truncate(self.pending);
             self.tx.postures.truncate(self.postures);
-            self.tx.created = self.created;
+            self.tx.created = std::mem::take(&mut self.created);
             self.tx.edges = std::mem::take(&mut self.edges);
         }
     }
@@ -221,7 +221,7 @@ impl Tx {
             unfollowed: self.unfollowed,
             pending: self.blobs.pending.len(),
             postures: self.postures.len(),
-            created: self.created,
+            created: self.created.clone(),
             edges: self.edges.clone(),
             tx: self,
         };

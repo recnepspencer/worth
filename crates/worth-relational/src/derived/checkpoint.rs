@@ -28,7 +28,8 @@ impl WorthBinaryValue for HeadWire {
     // Bit 2 adds a nonempty watch tree after the two B3 posting trees.
     // Without watches the next bytes still describe the target tree.
     const FINGERPRINT: TypeFingerprint =
-        <(u64, ([u8; 32], ((Stamp, bool), TargetWire)))>::FINGERPRINT;
+        <(u64, ([u8; 32], ((Stamp, bool), TargetWire)))>::FINGERPRINT
+            .__derived_field("reverse", Postings::REVERSE_FORMAT);
     const MIN_WIRE_BYTES: usize = 8 + 32 + Stamp::MIN_WIRE_BYTES + 2;
     fn encode(&self, out: &mut ColumnWriter) -> Result<(), ValueError> {
         out.write(&self.0)?;

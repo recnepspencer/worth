@@ -25,6 +25,10 @@ use crate::Error;
 pub trait PageCodec: Sized {
     type Wire: WorthBinaryValue;
 
+    /// Summaries of trees with repetitive, wide records opt into bounded
+    /// single-slot compression when the raw node would overflow.
+    const PACK_OVERFLOW: bool = false;
+
     /// Cross-check redundant metadata before constructing a cold link.
     fn validate_length(&self, _len: usize) -> Result<(), Error> {
         Ok(())

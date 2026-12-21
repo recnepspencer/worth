@@ -116,6 +116,7 @@ impl Footprint {
 }
 
 impl PageCodec for Footprint {
+    const PACK_OVERFLOW: bool = true;
     type Wire = ((u128, u128), (u64, bool));
 
     fn wire(&self, _: &mut Outgoing<'_>) -> Result<Self::Wire, Error> {

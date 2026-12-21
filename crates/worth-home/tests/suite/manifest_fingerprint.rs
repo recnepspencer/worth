@@ -7,8 +7,8 @@ use worth_store::{RamDisk, RamMedia, Store, StoreConfig};
 
 use super::fixture::{clock, config};
 
-/// The manifest's wire tag as checkpoints persist it (with `CommitWire` v8).
-const MANIFEST_WIRE_TAG: u64 = 0x000a_7285_a3bd_96b1;
+/// The manifest's wire tag as checkpoints persist it (with grouped reverse postings).
+const MANIFEST_WIRE_TAG: u64 = 0x433b_e589_af7e_045d;
 
 #[test]
 fn checkpoint_manifests_keep_their_known_answer_wire_tag() {
@@ -22,5 +22,6 @@ fn checkpoint_manifests_keep_their_known_answer_wire_tag() {
     let (store, recovery) = Store::open(RamMedia::new(&disk), StoreConfig::new(id)).unwrap();
     let page = store.pages().read(recovery.roots()[0]).unwrap();
     let tag = MANIFEST_WIRE_TAG.to_le_bytes();
+    assert_eq!(&page[8..16], tag);
     assert_eq!(page.windows(8).filter(|word| *word == tag).count(), 1);
 }

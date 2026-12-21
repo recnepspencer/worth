@@ -93,7 +93,7 @@ pub struct Tx {
     pub(super) blobs: super::blobs::Attachments,
     /// Distinguishes transactions prepared on the same head.
     nonce: u64,
-    pub(super) created: u64,
+    pub(super) created: std::collections::BTreeMap<(TableId, ScopeKey), u64>,
     /// Per-writer ordinals survive a second settlement while sealing.
     ranked_births: std::collections::BTreeMap<(EntityId, SchemaAspectId), u64>,
 }
@@ -154,10 +154,6 @@ impl Tx {
         self.undo_group = group;
     }
 
-    /// Creates an entity of `table` in `cluster`, disclosed under `scope`.
-    /// Its slot derives from the branch, its clock, the home's count of
-    /// transactions begun and this action's creation count, so the same
-    /// sequence of actions mints the same ids.
     /// What distinguishes this transaction from others prepared on the
     /// same head: its branch's head and clock, and its nonce.
     pub fn distinction(&self) -> Vec<u8> {
@@ -173,26 +169,39 @@ impl Tx {
         cluster: u64,
         scope: ScopeKey,
     ) -> Result<EntityId, Error> {
-        let entity = self.mint(table);
+        let entity = self.mint(table, scope);
         self.insert(entity, cluster, scope)?;
         Ok(entity)
     }
 
-    /// The identity of the next entity of `table` this action creates.
-    pub(super) fn mint(&mut self, table: TableId) -> EntityId {
-        let slot = Derivation::new(Domain::Slot)
-            .fixed(&self.branch.get().to_le_bytes())
-            .fixed(&self.reference.clock.to_le_bytes())
-            .fixed(&self.nonce.to_le_bytes())
-            .fixed(&self.created.to_le_bytes())
-            .slot();
-        self.created += 1;
+    /// Give each table and disclosure scope its own randomly located run.
+    /// Interleaved births elsewhere cannot move this counter. Shuffle the
+    /// offsets so handles expose neither a sequence number nor short gaps.
+    pub(super) fn mint(&mut self, table: TableId, scope: ScopeKey) -> EntityId {
+        let next = self.created.entry((table, scope)).or_default();
+        let ordinal = *next;
+        *next += 1;
+        let seed = Derivation::new(Domain::Slot)
+            .fixed(b"scoped-birth")
+            .u64(self.branch.get())
+            .u64(self.reference.clock)
+            .u64(self.nonce)
+            .u64(scope.get())
+            .fixed(&table.get().to_le_bytes())
+            .u64(ordinal >> 48);
+        // Two invertible updates permute 48 bits without birthday
+        // collisions within a run. Translation modulo 2^63 keeps keyed
+        // handles disjoint and gives every run a full-width random start.
+        const MASK: u64 = (1 << 24) - 1;
+        let low = ordinal & MASK;
+        let high = ((ordinal >> 24) ^ seed.clone().u64(0).u64(low).word()) & MASK;
+        let low = low ^ (seed.clone().u64(1).u64(high).word() & MASK);
+        let slot = (seed.slot() + (high << 24 | low)) & (u64::MAX >> 1);
         EntityId::new(table, slot, 0)
     }
 
     /// A ranked child may itself be a callback subject. Its identity has
     /// to be known before other ranks reveal how many rows they emit.
-    /// Keep the usual creation count for subsequent ordinary births.
     pub(super) fn mint_ranked(
         &mut self,
         table: TableId,
@@ -210,7 +219,6 @@ impl Tx {
             .u64(ordinal)
             .slot();
         self.ranked_births.insert(writer, ordinal + 1);
-        self.created += 1;
         EntityId::new(table, slot, 0)
     }
 

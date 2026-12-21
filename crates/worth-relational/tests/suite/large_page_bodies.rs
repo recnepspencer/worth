@@ -140,3 +140,40 @@ fn write_body_refuses_combined_refs_above_link_tree_cap_before_writing_any_page(
     drop(store.commit(b"c1", Durability::StrictFullSync, ()).unwrap());
     store.checkpoint(&[leaf, next], store.last_lsn()).unwrap();
 }
+
+#[test]
+fn malformed_packed_frames_cannot_expand_past_the_page_budget() {
+    let store = open_store(&RamDisk::new(), 0x51);
+    let pages = Pages::inspection(store.pages().clone(), u64::MAX, None);
+    for length in [0u32, 4096, u32::MAX] {
+        let mut bytes = vec![5, 0, 0, 0, 0, 0, 0, 0];
+        bytes.extend(length.to_le_bytes());
+        bytes.push(0);
+        let page = store.pages().write(&bytes, &[]).unwrap();
+        assert!(matches!(
+            read_body(&pages, page),
+            Err(worth_relational::Error::Corrupt("invalid packed page"))
+        ));
+    }
+}
+
+#[test]
+fn the_first_overflow_byte_uses_only_one_more_slot_and_preserves_child_links() {
+    let disk = RamDisk::new();
+    let store = open_store(&disk, 0x52);
+    let pages = store.pages();
+    let reader = Pages::inspection(pages.clone(), 1, None);
+    let child = pages.write(b"child", &[]).unwrap();
+    let capacity = worth_store::MAX_PAGE_BYTES - 8;
+    for (len, chunks) in [
+        (capacity, 0),
+        (capacity + 1, 1),
+        (2 * capacity - 4, 1),
+        (2 * capacity - 3, 2),
+    ] {
+        let body: Vec<_> = (0..len).map(|i| (i % 251) as u8).collect();
+        let page = write_body(pages, &body, &[child]).unwrap();
+        assert_eq!(pages.children(page).unwrap().len(), chunks + 1);
+        assert_eq!(read_body(&reader, page).unwrap(), (body, vec![child]));
+    }
+}
