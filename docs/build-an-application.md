@@ -626,6 +626,16 @@ incomplete journal tails. Reopen to select a newer commit. A later durable
 revocation can still withhold a read. A checkpoint or collection that
 retires cold data can require reopening the snapshot.
 
+A trusted local tool that knows the key used at creation can call
+`let pin = snapshot.inspect_named(owner_key)?;` and get the principal with
+`pin.principal()`. Supply only a key authenticated by the application.
+A key alone proves no identity. This checks ordinary MAIN access and
+does not enumerate principals or report their standing. For an external
+caller, use the authenticated principal for every operation.
+`snapshot.list_branches(principal, prefix)?` returns readable names and IDs
+in name order. `snapshot.lookup_branch(principal, name)?` treats a hidden
+name as absent. Use the ID with `inspect_branch`.
+
 `initial_owner` is optional. It registers an active principal and exactly the
 requested grants in the first durable journal record. It adds no administrative
 rights. Use it once with `CreateOnly`, a nonempty key and at least one distinct

@@ -32,6 +32,12 @@ impl RestoreReport {
 ///     snapshot.session(actor);
 /// }
 /// ```
+/// Branch mutations require the session branch handle.
+/// ```compile_fail,E0599
+/// fn branches<P>(snapshot: &worth_query_host::IsolatedHome<P>) {
+///     snapshot.branches();
+/// }
+/// ```
 pub struct IsolatedHome<P> {
     pub(crate) home: Home<P>,
 }

@@ -1,12 +1,13 @@
 //! Directory snapshots coexist with a live writer, without recovery writes.
-use super::super::fixture::{entrant, SeenSize};
+use super::super::fixture::{entrant, grant, SeenSize};
 use super::{
     config, image, in_directory, initial_owner, open, CreateOnly, Doc, Docs, Drive, DriveEdit,
     ExistingOnly, Home, Path, Run, HOME,
 };
+use sha2::{Digest, Sha256};
 use std::fs;
 use std::sync::Barrier;
-use worth_query_host::{Acted, IsolatedHome, PrincipalId, Reading};
+use worth_query_host::{Ability, Acted, Error, GrantTarget, IsolatedHome, PrincipalId, Reading};
 
 fn create(path: &Path) -> (Home<Drive>, PrincipalId) {
     let (home, _) = Home::<Drive>::directory(path, CreateOnly, config(HOME))
@@ -35,7 +36,15 @@ fn unchanged(path: &Path, inspect: impl FnOnce()) {
     let times = metadata();
     inspect();
     assert_eq!(times, metadata());
-    assert_eq!(before, image(path));
+    let after = image(path);
+    for (name, bytes) in &before {
+        assert_eq!(
+            bytes.as_ref().map(Sha256::digest),
+            after.get(name).unwrap().as_ref().map(Sha256::digest),
+            "{name:?}"
+        );
+    }
+    assert_eq!(before, after);
 }
 
 #[test]
@@ -71,7 +80,14 @@ fn readers_share_a_live_directory_without_writes_or_extra_authority() {
                 .unwrap()
                 .rows()
                 .is_empty());
-            let pin = first.inspect(owner).unwrap();
+            let pin = first.inspect_named(b"owner").unwrap();
+            assert_eq!(pin.principal(), owner);
+            for key in [b"stranger".as_slice(), b"unknown"] {
+                assert!(matches!(
+                    first.inspect_named(key),
+                    Err(Error::ReleaseUnavailable)
+                ));
+            }
             assert!(home
                 .memo_writer()
                 .produce_persisted::<SeenSize>(&pin, Reading::whole_tables(b"size"), |_| Ok(0))
@@ -89,10 +105,70 @@ fn readers_share_a_live_directory_without_writes_or_extra_authority() {
             first.close().unwrap();
             second.close().unwrap();
         });
-        let held = reader(path).inspect(owner).unwrap();
+        let snapshot = reader(path);
+        let held = snapshot.inspect_named(b"owner").unwrap();
         assert_eq!(held.row(doc).unwrap().size, 41);
         home.governance().deactivate_principal(owner).unwrap();
         assert!(held.row(doc).is_err());
+        assert!(snapshot.inspect_named(b"owner").is_err());
+        assert!(matches!(
+            reader(path).inspect_named(b"owner"),
+            Err(Error::ReleaseUnavailable)
+        ));
+    });
+}
+
+#[test]
+fn hidden_branch_names_and_their_deletion_are_indistinguishable_from_absence() {
+    in_directory("branch-disclosure", |path| {
+        let (home, owner) = create(path);
+        let writer = home.session(owner).unwrap();
+        let visible = writer.branches().create("work/public").unwrap();
+        let governance = home.governance();
+        let guest = governance.register_principal(b"guest").unwrap();
+        grant(&home, ("public", guest), &[], GrantTarget::Branch(visible));
+        let session = home.session(guest).unwrap();
+        let expected = session.branches().list("").unwrap();
+        assert_eq!(expected, [("work/public".to_owned(), visible)]);
+        let check = |snapshot: &IsolatedHome<Drive>| {
+            let listed = snapshot.list_branches(guest, "").unwrap();
+            assert_eq!(listed, expected);
+            assert_eq!(listed, session.branches().list("").unwrap());
+            assert_eq!(
+                snapshot.lookup_branch(guest, "work/public").unwrap(),
+                visible
+            );
+            assert!(snapshot
+                .list_branches(guest, "work/private")
+                .unwrap()
+                .is_empty());
+            let absent = session.branches().lookup("missing").unwrap_err();
+            let hidden = snapshot.lookup_branch(guest, "work/private").unwrap_err();
+            assert_eq!(format!("{hidden:?}"), format!("{absent:?}"));
+        };
+        unchanged(path, || check(&reader(path)));
+        let hidden = writer.branches().create("work/private").unwrap();
+        grant(
+            &home,
+            ("delete", owner),
+            &[Ability::Delete],
+            GrantTarget::Branch(hidden),
+        );
+        home.checkpoint().unwrap();
+        let held = reader(path);
+        unchanged(path, || {
+            assert_eq!(held.lookup_branch(owner, "work/private").unwrap(), hidden);
+            check(&held);
+        });
+        writer.branches().delete("work/private").unwrap();
+        unchanged(path, || {
+            check(&held);
+            check(&reader(path));
+        });
+        governance.deactivate_principal(guest).unwrap();
+        unchanged(path, || {
+            assert!(held.list_branches(guest, "").unwrap().is_empty())
+        });
     });
 }
 

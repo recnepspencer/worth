@@ -202,7 +202,12 @@ impl<'s, P> SessionBranches<'s, P> {
 
     /// Whether the principal may enter `branch`.
     fn readable(&self, branch: BranchId) -> Result<bool, Error> {
-        self.session.readable(branch)
+        // The directory snapshot can still name a branch the live writer
+        // deleted or revoked. A withheld view must not reveal that name.
+        match self.session.readable(branch) {
+            Err(Error::ReleaseUnavailable) => Ok(false),
+            result => result,
+        }
     }
 
     /// Moves the session to `branch`; the next read and batch use it.
