@@ -233,8 +233,21 @@ pub(super) fn materialize(
     let source = EmissionSource { subject, rank }.cell();
     let held = previous(tx, writer)?;
     let mut claimed = BTreeSet::new();
-    for (local, fields) in rows.rows.iter().filter(|(k, _)| !held.contains_key(k)) {
-        let imported = tx.imported.slots.get(&(writer, local.clone())).copied();
+    for (local, fields) in &rows.rows {
+        let imported = tx
+            .imported
+            .slots
+            .get(&writer)
+            .and_then(|set| set.get(local))
+            .copied();
+        if let Some(&child) = held.get(local) {
+            if imported.is_none_or(|next| next == child) {
+                continue;
+            }
+            // Release a superseded base occurrence through the ordinary
+            // handoff so its links and lineage settle with every departure.
+            names.depart(tx, writer, local.clone(), child)?;
+        }
         let plan = rows.names.get(local);
         let child = match names::restored(tx, plan)?.or(imported) {
             None => names.left(tx, (writer, owner), local, plan)?,

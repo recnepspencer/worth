@@ -18,6 +18,7 @@ mod lineage;
 mod nested;
 mod placements;
 mod ranked;
+mod rebirth;
 mod refusals;
 mod undeclared;
 mod waves;

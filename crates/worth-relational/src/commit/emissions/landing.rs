@@ -27,7 +27,7 @@ fn record(source: &RowSpace, name: PersistentNameId) -> Result<Record, Error> {
 #[derive(Clone, Default)]
 struct Consumed {
     absorbed: Absorbed,
-    /// Names that split, or that merged into a name of their own.
+    /// Names that split, merged into a new name, or were born and retired.
     ended: Vec<PersistentNameId>,
 }
 
@@ -42,7 +42,7 @@ pub(super) struct Drafted {
 impl Drafted {
     pub(super) fn read(
         keys: &BTreeSet<RowKey>,
-        source: &RowSpace,
+        (target, source): (&RowSpace, &RowSpace),
         schema: &Schema,
     ) -> Result<Self, Error> {
         let mut drafted = Self::default();
@@ -62,7 +62,10 @@ impl Drafted {
                 continue;
             };
             let into = match (gone.op, &*gone.successors) {
-                (_, []) => continue,
+                // A birth may come and go between two uses of one key.
+                // No live successor reaches it. Carry only new roots here,
+                // never retire a name the target already knows.
+                (_, []) if !gone.parents.is_empty() || target.get(key)?.is_some() => continue,
                 (LineageOp::Merge, &[into]) => Some(into),
                 _ => None,
             };
