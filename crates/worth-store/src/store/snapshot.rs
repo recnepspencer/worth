@@ -56,7 +56,8 @@ impl Store {
         // Pool keys contain the HomeId, not the open. Never evict the
         // concurrent writer's dirty frames or admit them into this view.
         config.pool = None;
-        loop {
+        const MAX_ATTEMPTS: u64 = 8;
+        for _ in 0..MAX_ATTEMPTS {
             let manifest = validate_manifest(dir.manifest()?, config.home)?;
             let result = Self::capture(&dir, &config, &manifest, &rebuild);
             let after = dir.manifest()?;
@@ -66,6 +67,12 @@ impl Store {
                 return result;
             }
         }
+        Err(Error::BudgetExceeded {
+            resource: crate::BudgetResource::SnapshotAttempts,
+            requested: MAX_ATTEMPTS + 1,
+            limit: MAX_ATTEMPTS,
+        }
+        .into())
     }
 
     fn capture<T, E: From<Error>>(

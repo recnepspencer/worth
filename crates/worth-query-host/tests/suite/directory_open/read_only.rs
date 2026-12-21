@@ -132,9 +132,56 @@ fn a_concurrent_open_observes_both_edits_of_each_commit_together() {
                     })
                     .and_then(Acted::executed)
                     .unwrap();
+                home.checkpoint().unwrap();
             });
         }
         assert_eq!(observe(), 12);
+    });
+}
+
+#[test]
+fn a_held_pin_never_reads_replacement_bytes_after_checkpoint_retirement() {
+    in_directory("retired-pages", |path| {
+        let (home, owner) = create(path);
+        let session = home.session(owner).unwrap();
+        let (doc, _) = session
+            .act::<DriveEdit, _>(Run::Fresh, owner, None, |d| d.insert(Doc { size: 41 }))
+            .and_then(Acted::executed)
+            .unwrap();
+        home.checkpoint().unwrap();
+        let slots = path.join("pages/slots.dat");
+        let before = fs::read(&slots).unwrap();
+        let index = fs::read_dir(path.join("pages"))
+            .unwrap()
+            .map(Result::unwrap)
+            .find(|entry| entry.file_name().to_string_lossy().starts_with("index-"))
+            .unwrap()
+            .path();
+        // Leave the row cold until the original page index has been retired.
+        let held = reader(path).inspect(owner).unwrap();
+        for size in [52, 63] {
+            session
+                .act::<DriveEdit, _>(Run::Fresh, owner, None, |d| d.set(doc, Doc::SIZE, size))
+                .and_then(Acted::executed)
+                .unwrap();
+            home.checkpoint().unwrap();
+        }
+        // The writer pins the previous root through publication. The second
+        // checkpoint retires its slots, and the next flush can reuse them.
+        home.checkpoint().unwrap();
+        assert!(!index.try_exists().unwrap());
+        // Appending new slots alone cannot change an immutable old page.
+        let after = fs::read(slots).unwrap();
+        assert!(before.iter().zip(&after).any(|(old, new)| old != new));
+        unchanged(path, || {
+            if let Ok(original) = held.row(doc) {
+                assert_eq!(original.size, 41);
+            }
+            assert_eq!(
+                reader(path).inspect(owner).unwrap().row(doc).unwrap().size,
+                63
+            );
+        });
     });
 }
 

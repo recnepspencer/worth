@@ -21,13 +21,15 @@ pub enum MediaOp {
     Stat,
 }
 
-/// Which budget of a [`crate::StorageBudgetEnvelope`] a request would overrun.
+/// Which storage budget a request would overrun.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub enum BudgetResource {
     Resident,
     Pinned,
     Dirty,
     WalTail,
+    /// Rebuild attempts across changing checkpoint generations or epochs.
+    SnapshotAttempts,
 }
 
 /// Why a storage operation refused.
@@ -84,7 +86,7 @@ pub enum Error {
     InvalidConfig {
         reason: &'static str,
     },
-    /// A request would overrun one budget of the storage envelope.
+    /// A request would overrun a storage budget.
     BudgetExceeded {
         resource: BudgetResource,
         requested: u64,
@@ -218,6 +220,9 @@ impl fmt::Display for Error {
                 "the media already holds a store; seed a store only onto empty media"
             ),
             Self::InvalidConfig { reason } => write!(f, "invalid store configuration: {reason}"),
+            Self::BudgetExceeded { resource: BudgetResource::SnapshotAttempts, limit, .. } => write!(
+                f, "snapshot publication changed during all {limit} capture attempts"
+            ),
             Self::BudgetExceeded { resource, requested, limit } => write!(
                 f,
                 "{requested} bytes would overrun the {resource:?} budget of {limit} bytes; release pins, checkpoint, or raise the StorageBudgetEnvelope"
@@ -305,6 +310,7 @@ impl Error {
             Self::BackupIndeterminate { .. } => ErrorSpec::new("STORE_BACKUP_INDETERMINATE", Conflict, FINAL, true, 409, "Confirm completion with the original backup ID."),
             Self::SeedOverHistory => ErrorSpec::new("STORE_SEED_OVER_HISTORY", Validation, FINAL, true, 409, "Seed a store only onto empty media."),
             Self::InvalidConfig { .. } => ErrorSpec::new("STORE_INVALID_CONFIG", Validation, FINAL, true, 422, "Correct the configuration value the message names."),
+            Self::BudgetExceeded { resource: BudgetResource::SnapshotAttempts, .. } => ErrorSpec::new("STORE_BUDGET_EXCEEDED", Unavailable, RETRY, true, 503, "Retry the snapshot after checkpoint publication settles."),
             Self::BudgetExceeded { .. } => ErrorSpec::new("STORE_BUDGET_EXCEEDED", Unavailable, RETRY, true, 503, "Retry after pins are released or a checkpoint runs, or raise the budget."),
             Self::CacheSaturated { .. } => ErrorSpec::new("STORE_CACHE_SATURATED", Unavailable, RETRY, true, 503, "Retry after pinned pages are released or dirty ones are checkpointed."),
             Self::StaleGeneration { .. } => ErrorSpec::new("STORE_STALE_GENERATION", Internal, FINAL, true, 409, "Re-read the current root; the page was reclaimed."),
