@@ -1,4 +1,5 @@
 //! Directory snapshots coexist with a live writer, without recovery writes.
+mod governed;
 use super::super::fixture::{entrant, grant, SeenSize};
 use super::{
     config, image, in_directory, initial_owner, open, CreateOnly, Doc, Docs, Drive, DriveEdit,
@@ -126,7 +127,12 @@ fn hidden_branch_names_and_their_deletion_are_indistinguishable_from_absence() {
         let visible = writer.branches().create("work/public").unwrap();
         let governance = home.governance();
         let guest = governance.register_principal(b"guest").unwrap();
-        grant(&home, ("public", guest), &[], GrantTarget::Branch(visible));
+        grant(
+            &home,
+            ("public", guest),
+            &[Ability::Merge],
+            GrantTarget::Branch(visible),
+        );
         let session = home.session(guest).unwrap();
         let expected = session.branches().list("").unwrap();
         assert_eq!(expected, [("work/public".to_owned(), visible)]);
@@ -160,13 +166,33 @@ fn hidden_branch_names_and_their_deletion_are_indistinguishable_from_absence() {
             assert_eq!(held.lookup_branch(owner, "work/private").unwrap(), hidden);
             check(&held);
         });
+        let missing = worth_query_host::BranchId::new(u64::MAX);
+        let unknown = governance.find_principal(b"unknown").unwrap().0;
+        let compare = || {
+            let head = held.inspect_branch(guest, visible).unwrap().commit();
+            assert!(held.inspect_at(guest, visible, head).is_ok());
+            for branch in [hidden, missing] {
+                governed::concealed(&held, guest, branch, visible);
+                governed::concealed(&held, unknown, branch, visible);
+                assert!(matches!(
+                    held.inspect_at(guest, branch, head),
+                    Err(Error::ReleaseUnavailable)
+                ));
+            }
+        };
+        unchanged(path, compare);
         writer.branches().delete("work/private").unwrap();
+        unchanged(path, compare);
         unchanged(path, || {
             check(&held);
             check(&reader(path));
         });
         governance.deactivate_principal(guest).unwrap();
         unchanged(path, || {
+            for branch in [visible, hidden, missing] {
+                governed::concealed(&held, guest, branch, visible);
+                governed::concealed(&held, unknown, branch, visible);
+            }
             assert!(held.list_branches(guest, "").unwrap().is_empty())
         });
     });

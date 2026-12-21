@@ -6,7 +6,7 @@
 use std::sync::atomic::Ordering;
 
 use worth_authz::GrantTarget;
-use worth_home::{ForkNote, Home, MergeOptions};
+use worth_home::{BranchIntent, ForkNote, Home, MergeOptions};
 use worth_id::{EntityId, ScopeKey};
 use worth_relational::{ConflictReason, DurabilityPolicy, Error, MAIN};
 use worth_value::GraphBreach;
@@ -146,19 +146,29 @@ fn a_saved_review_is_stale_when_either_head_moves() {
     for advance_source in [false, true] {
         let (home, source, reader, choices) = disputed_rank();
         let pair = (MAIN, source);
+        let intent = BranchIntent::default();
         let digest = home
             .preview_merge(MAIN, source, &choices)
             .unwrap()
             .proposal
             .digest();
-        home.save_merge_review_choices(pair, reader, &choices, digest)
-            .unwrap();
-        assert!(home.resume_merge_review(pair, reader).unwrap().is_some());
+        home.save_merge_review_choices(
+            pair,
+            reader,
+            &choices,
+            &intent,
+            (home.branch(MAIN).unwrap().head(), digest),
+        )
+        .unwrap();
+        assert!(home
+            .resume_merge_review(pair, reader, &intent)
+            .unwrap()
+            .is_some());
         on(&home, if advance_source { source } else { MAIN }, "new");
-        assert_eq!(
-            home.resume_merge_review(pair, reader),
+        assert!(matches!(
+            home.resume_merge_review(pair, reader, &intent),
             Err(Error::MergePlanChanged)
-        );
+        ));
     }
 }
 
@@ -167,6 +177,7 @@ fn a_review_saved_during_a_merge_is_retired_without_refusing_the_merge() {
     let (home, source, reader, choices) = disputed_rank();
     let pair = (MAIN, source);
     let before = home.branch(MAIN).unwrap().head();
+    let intent = BranchIntent::default();
     let digest = home
         .preview_merge(MAIN, source, &choices)
         .unwrap()
@@ -184,8 +195,8 @@ fn a_review_saved_during_a_merge_is_retired_without_refusing_the_merge() {
         source,
         &options,
         Some(&mut |_| {
-            home.save_merge_review_choices(pair, reader, &choices, digest)?;
-            saved = home.resume_merge_review(pair, reader)?.is_some();
+            home.save_merge_review_choices(pair, reader, &choices, &intent, (before, digest))?;
+            saved = home.resume_merge_review(pair, reader, &intent)?.is_some();
             Ok(())
         }),
     )
@@ -193,5 +204,8 @@ fn a_review_saved_during_a_merge_is_retired_without_refusing_the_merge() {
     assert!(saved);
     home.undo(MAIN, None).unwrap();
     assert_eq!(home.branch(MAIN).unwrap().head(), before);
-    assert_eq!(home.resume_merge_review(pair, reader).unwrap(), None);
+    assert!(home
+        .resume_merge_review(pair, reader, &intent)
+        .unwrap()
+        .is_none());
 }

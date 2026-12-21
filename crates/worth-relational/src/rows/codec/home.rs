@@ -2,6 +2,7 @@
 //! commit and a branch's count of references to a global record.
 
 use worth_id::{BranchId, CommitId, EntityId, SchemaAspectId};
+use worth_merge::ApprovalDigest;
 use worth_value::{decode_admitted, encode_column, BlobRef, DecodeBudget, InlineBytes, Value};
 
 use super::super::cell::{cell, StoredCell};
@@ -100,6 +101,7 @@ impl CustodyRow {
 // v2-guard: plain-data
 pub struct MergeReviewRow {
     pub heads: [CommitId; 2],
+    pub digest: ApprovalDigest,
     pub choices: Vec<(RowKey, bool)>,
 }
 
@@ -136,13 +138,16 @@ impl MergeReviewRow {
         Ok(cell(vec![
             target,
             source,
+            Value::Bytes(InlineBytes::from_array(self.digest.as_bytes())),
             Value::Bytes(InlineBytes::try_new(bytes.into_vec())?),
         ]))
     }
 
     pub fn decode(cell: &StoredCell) -> Result<Self, Error> {
         let fields = cell.fields()?;
-        let [Value::Bytes(target), Value::Bytes(source), Value::Bytes(bytes)] = fields else {
+        let [Value::Bytes(target), Value::Bytes(source), Value::Bytes(digest), Value::Bytes(bytes)] =
+            fields
+        else {
             return Err(Error::Corrupt("merge review record"));
         };
         let head = |id: &InlineBytes| {
@@ -153,6 +158,12 @@ impl MergeReviewRow {
         };
         Ok(Self {
             heads: [head(target)?, head(source)?],
+            digest: ApprovalDigest::from_bytes(
+                digest
+                    .as_bytes()
+                    .try_into()
+                    .map_err(|_| Error::Corrupt("merge review digest"))?,
+            ),
             choices: decode_admitted(bytes.as_bytes(), DecodeBudget::STORED)?,
         })
     }

@@ -1,5 +1,5 @@
 //! Only the governed read side of a restored Home is reachable.
-use super::{Core, Home};
+use super::{Core, GovernanceTx, Home};
 use crate::{Error, HomeId, PrefixReport, RecoveryPoint};
 use std::{marker::PhantomData, sync::Arc};
 
@@ -51,6 +51,29 @@ impl<P> IsolatedHome<P> {
                 program: PhantomData,
             },
         }
+    }
+
+    /// Trusted host access to the selected governance root, including
+    /// keyed records. Only read methods exist on this attempt. As with
+    /// [`Home::govern_read`], keep it out of principal-facing handlers.
+    ///
+    /// ```compile_fail,E0599
+    /// use worth_query_host::{Error, IsolatedHome, PrincipalId};
+    /// fn register<P>(home: &IsolatedHome<P>) -> Result<PrincipalId, Error> {
+    ///     home.govern_read(|g| g.set_principal(b"new", true))
+    /// }
+    /// ```
+    /// ```compile_fail,E0599
+    /// use worth_query_host::{Error, Grant, IsolatedHome};
+    /// fn grant<P>(home: &IsolatedHome<P>, grant: &Grant) -> Result<(), Error> {
+    ///     home.govern_read(|g| g.grant(grant))
+    /// }
+    /// ```
+    pub fn govern_read<R, E: From<Error>>(
+        &self,
+        read: impl FnOnce(&mut GovernanceTx<'_, P, false>) -> Result<R, E>,
+    ) -> Result<R, E> {
+        self.home.govern_read(read)
     }
 
     pub fn close(self) -> Result<(), Error> {

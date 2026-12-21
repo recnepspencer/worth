@@ -1,5 +1,5 @@
 //! One Home record per ordered branch pair and reviewer. The two heads
-//! bind the choices, never pin history. Only keys and sides are persisted.
+//! bind the choices, never pin history. The saved proposal digest binds the intent and choices.
 
 use std::sync::Arc;
 
@@ -7,7 +7,8 @@ use worth_authz::Ability;
 use worth_id::{BranchId, CommitId, EntityId};
 use worth_merge::ApprovalDigest;
 
-use super::{Home, Receipt};
+use super::proposal::Publication;
+use super::{ApprovalReadiness, BranchIntent, Home, MergeLanding, Receipt};
 use crate::{Error, ReleaseFence};
 use worth_relational::{admit, GatePass, PreviewMergeOp, WriteRecordsOp};
 use worth_relational::{ConflictKind, Resolutions, Side};
@@ -34,15 +35,17 @@ impl Home {
     /// Bind only actual conflict choices from the submitted preview. Do
     /// the three-way review off the writer lane, then recheck both heads
     /// and disclosure on the root that will receive the Home write.
+    /// `expected` pairs the exact target head with the preview digest.
     pub fn save_merge_review_choices(
         &self,
         pair: Pair,
         reader: Reader,
         choices: &Resolutions,
-        expected: ApprovalDigest,
+        intent: &BranchIntent,
+        expected: (CommitId, ApprovalDigest),
     ) -> Result<Receipt, Error> {
         let preview = admit::<PreviewMergeOp>(&self.shared.admission)?;
-        let draft = self.review_draft(&preview, pair, reader, choices, expected)?;
+        let draft = self.review_draft(&preview, pair, reader, choices, intent, expected)?;
         let key = MergeReviewRow::base(pair).with_item(reader.principal());
         let row = draft.cell()?;
         let pass = admit::<WriteRecordsOp>(&self.shared.admission)?;
@@ -69,7 +72,8 @@ impl Home {
         pair: Pair,
         reader: Reader,
         choices: &Resolutions,
-        expected: ApprovalDigest,
+        intent: &BranchIntent,
+        (target_head, expected): (CommitId, ApprovalDigest),
     ) -> Result<MergeReviewRow, Error> {
         let root = self.root()?;
         let bound = heads(&root, pair)?;
@@ -77,13 +81,18 @@ impl Home {
         let mut selected = Vec::new();
         let views = self.views_of(&root, pair, reader)?;
         let seen = Some((reader, &views));
-        let publication = super::proposal::Publication::default();
+        let publication = Publication::new(intent, &[], false);
         let mut review = self.reviewed(preview, &root, pair, (&accepted, &publication), seen)?;
         let [into, from] = bound;
-        if publication
-            .proposal(root.home, pair, (into, from), choices, None)?
-            .digest()
-            != expected
+        // A source-pinned proposal can survive an unrelated target advance.
+        // Saved choices still require the exact two heads the caller saw.
+        let head = &root.head(pair.0)?.snapshot.rows;
+        let contribution = (review.plan.1.as_slice(), head, &review.visible);
+        if target_head != into
+            || publication
+                .proposal(root.home, pair, (into, from), choices, Some(contribution))?
+                .digest()
+                != expected
         {
             return Err(Error::MergePlanChanged);
         }
@@ -112,20 +121,21 @@ impl Home {
         }
         Ok(MergeReviewRow {
             heads: bound,
+            digest: expected,
             choices: selected,
         })
     }
 
     /// No draft and newly withheld choices answer alike.
-    /// The returned digest seals exactly these choices on this root; what
-    /// the draft discloses, a refusal included, is released only through
-    /// both views.
+    /// Rebuild the proposal and readiness on the same root as the draft.
+    /// Only release an answer, including refusals, through both views.
     pub fn resume_merge_review(
         &self,
         pair: Pair,
         reader: Reader,
-    ) -> Result<Option<(Resolutions, ApprovalDigest)>, Error> {
-        let _pass = admit::<PreviewMergeOp>(&self.shared.admission)?;
+        intent: &BranchIntent,
+    ) -> Result<Option<(Resolutions, MergeLanding, ApprovalReadiness)>, Error> {
+        let pass = admit::<PreviewMergeOp>(&self.shared.admission)?;
         let root = self.root()?;
         let key = MergeReviewRow::base(pair).with_item(reader.principal());
         let Some(row) = root.home_rows.get(&key)? else {
@@ -142,11 +152,20 @@ impl Home {
                 return Ok(None);
             }
             let choices = resolutions(&draft.choices);
-            let [into, from] = draft.heads;
-            let digest = super::proposal::Publication::default()
-                .proposal(root.home, pair, (into, from), &choices, None)?
-                .digest();
-            Ok(Some((choices, digest)))
+            let publication = Publication::new(intent, &[], false);
+            let mut review = self.reviewed(
+                &pass,
+                &root,
+                pair,
+                (&choices, &publication),
+                Some((reader, &views)),
+            )?;
+            if review.landing.preview.proposal.digest() != draft.digest {
+                return Err(Error::MergePlanChanged);
+            }
+            let readiness =
+                self.readiness_of(&root, pair, &mut review, (reader, reader.principal()))?;
+            Ok(Some((choices, review.landing, readiness)))
         })
     }
 

@@ -14,7 +14,7 @@ use worth_value::Timestamp;
 
 use super::Session;
 use crate::diagnostics::TransactionKind;
-use crate::home::Fenced;
+use crate::home::{Core, Fenced};
 use crate::lifecycle::FrontDoorOp;
 use crate::Error;
 
@@ -125,21 +125,13 @@ impl<P> Session<P> {
         limit: usize,
     ) -> Result<CommitLogPage, Error> {
         self.core.admit(FrontDoorOp::CommitLog)?;
-        let Some(Fenced { view, .. }) =
-            (self.core).try_open_view(self.branch()?, self.reader(), None)?
-        else {
+        let Some(fenced) = (self.core).try_open_view(self.branch()?, self.reader(), None)? else {
             return Ok(CommitLogPage {
                 records: Vec::new(),
                 next: None,
             });
         };
-        self.core.release_through(&view, || {
-            let log = view.commit_log(after, limit, UNACCOUNTED_PER_PAGE)?;
-            Ok(CommitLogPage {
-                records: log.commits.into_iter().map(CommitRecord::of).collect(),
-                next: log.next,
-            })
-        })
+        page(&self.core, fenced, after, limit)
     }
 
     /// The account of `commit` on the session's branch as the principal
@@ -156,4 +148,19 @@ impl<P> Session<P> {
         self.core
             .release_through(&view, || Ok(view.commit_meta()?.map(CommitRecord::of)))
     }
+}
+
+pub(super) fn page(
+    core: &Core,
+    Fenced { view, .. }: Fenced,
+    after: Option<CommitId>,
+    limit: usize,
+) -> Result<CommitLogPage, Error> {
+    core.release_through(&view, || {
+        let log = view.commit_log(after, limit, UNACCOUNTED_PER_PAGE)?;
+        Ok(CommitLogPage {
+            records: log.commits.into_iter().map(CommitRecord::of).collect(),
+            next: log.next,
+        })
+    })
 }
