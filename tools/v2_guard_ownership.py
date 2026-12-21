@@ -93,6 +93,9 @@ def each_entry(u):
     # HomeWork binds one operation per graph start for both local and
     # network drivers. Only this owner gets one call of each kind.
     operations = {"drive_effects", "tick_schedules"}
+    # Coverage::publications is the public facade for the private verified
+    # chain. Allow one delegation here; all other audit callers stay frozen.
+    coverage_audit = u.rel == "crates/worth-query-host/src/home/backup.rs"
     watched = FROZEN | LOCAL.get(u.rel.removeprefix("crates/"), set())
     if u.crate in {"worth-query-host", "worth-net"}:
         watched |= {"take_request"}
@@ -115,6 +118,10 @@ def each_entry(u):
         if (u.rel == "crates/worth-query-host/src/home/work.rs"
                 and qual == "home::work::HomeWork::advance" and name in operations):
             operations.remove(name)
+            continue
+        if (coverage_audit and qual == "home::backup::Coverage::publications"
+                and name == "audit_publications"):
+            coverage_audit = False
             continue
         prev = tokens[i - 1][1] if i else None
         owner = tokens[i - 2][1] if i >= 2 and prev == "::" else None

@@ -3169,6 +3169,12 @@ let exact = coverage.at_lsn(operator_confirmed_lsn)?;
 let report = coverage.select(exact)?.inspect(&release, limits)?;
 ```
 
+With whole-archive custody, use `coverage.publications()?` to read every
+publication after the base through the verified tip in WAL order, including
+edits to branches deleted before the tip. Each record carries its stamp,
+ref edits and any merge source head. This structural audit does not replay
+the installed program or verify external endorsements.
+
 Check the candidate's whole tie span and next strictly higher recorded
 authority time before confirming the exact LSN. A backwards clock extends
 a tie. Times beyond the last observation and before the base are refused.

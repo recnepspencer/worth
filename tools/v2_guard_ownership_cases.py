@@ -22,6 +22,12 @@ OWNERSHIP_CASES = [
     ("application report", None, {"packages/bank-program/src/ownership_probe.rs":
      "fn submit(session: &Session<P>) { session.report(1, sample)?; }"}, None, ISSUE),
     plant("schedule wake", "fn alarm(home: &Home) { home.next_wake(branch)?; }"),
+    ("duplicate coverage audit", SRC + "home/backup.rs",
+     "audit_publications(&self.chain)",
+     "audit_publications(&self.chain)?; audit_publications(&self.chain)", ISSUE),
+    ("sibling coverage audit", SRC + "home/backup.rs",
+     "Ok(self.chain.point(inclusive)?)",
+     "audit_publications(&self.chain)?; Ok(self.chain.point(inclusive)?)", ISSUE),
     plant("new caller", "fn extend(h: &Home) { h.drive_effects(); }"),
     plant("memo flight caller", "fn join(store: &MemoStore, k: Key) { MemoStore::acquire(store, k); }"),
     plant("new daemon caller", "fn service(d: &mut Daemon) { d.pump(); }"),

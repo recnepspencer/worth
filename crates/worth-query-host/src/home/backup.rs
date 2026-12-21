@@ -166,6 +166,12 @@ impl BackupArchive {
 }
 
 impl Coverage<'_> {
+    /// Return every publication after the base through the verified tip in WAL order,
+    /// including edits to branches that have since been deleted.
+    pub fn publications(&self) -> Result<Vec<crate::AuditPublication>, Error> {
+        audit_publications(&self.chain)
+    }
+
     /// Produce a detached signing request at an immutable range boundary.
     pub fn anchor_request(
         &self,
