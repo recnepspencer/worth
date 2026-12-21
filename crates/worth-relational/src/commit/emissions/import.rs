@@ -2,12 +2,14 @@
 //! A pick may carry just a reference. Follow its reverse ownership point
 //! and resolve ancestor slots first, scanning each target writer once.
 use super::landing::Drafted;
-use super::{previous, Error, Owned, Tx};
+use super::{previous, Error, Local, Owned, Tx};
 use crate::constraints::preview_sees;
-use crate::naming::{held_by, holder_key, is_lineage_row, NameHolder};
+use crate::naming::{
+    held_by, holder_key, is_lineage_row, lineage_key, lineage_record, NameHolder, NameState,
+};
 use crate::rows::{
-    ownership, source_record, Edge, EmissionSource, NameHolderRow, OwnershipRow, RowKey, RowRead,
-    RowSpace, StoredCell, SystemCluster, PRESENCE,
+    directory_key, ownership, presence_key, source_record, Edge, EmissionSource, NameHolderRow,
+    OwnershipRow, RowKey, RowRead, RowSpace, StoredCell, SystemCluster, PRESENCE,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use worth_id::{EntityId, SchemaAspectId};
@@ -16,7 +18,7 @@ use worth_id::{EntityId, SchemaAspectId};
 pub struct Remap {
     pub(in crate::commit) source: Option<RowSpace>,
     pub(super) drafted: Drafted,
-    pub(super) slots: BTreeMap<(RowKey, crate::schema::Local), EntityId>,
+    pub(super) slots: BTreeMap<RowKey, Owned>,
     /// What the source forked from.
     pub(super) bases: Vec<RowSpace>,
     ids: BTreeMap<EntityId, EntityId>,
@@ -71,7 +73,7 @@ impl Tx {
         }
         self.imported.source = Some(source.clone());
         self.imported.bases = bases.to_vec();
-        self.imported.drafted = Drafted::read(keys, source, &self.schema)?;
+        self.imported.drafted = Drafted::read(keys, (self.rows.base(), source), &self.schema)?;
         let mut writers = BTreeMap::<RowKey, Owned>::new();
         for mut id in references(keys, source)? {
             let mut chain = Vec::new();
@@ -102,30 +104,11 @@ impl Tx {
                     e.insert(previous(self, writer)?);
                 }
                 let local = (child.table().get(), slot);
-                let held = writers.get(&writer).and_then(|set| set.get(&local));
-                let named = self.schema.disclosed_output(child.table());
-                let name = source_name(source, child)?;
-                let mapped = match (held, name) {
-                    (Some(&id), _) => id,
-                    (_, Some(name)) if named => self.retired_entity(name)?.unwrap_or(child),
-                    _ => child,
-                };
-                if held.is_some()
-                    && mapped != child
-                    && !preview_sees(self.previewer.as_ref(), mapped)?
-                {
-                    self.imported.hidden.extend([child, mapped]);
-                    continue;
-                }
-                if held.is_none() && mapped.table() == child.table() {
-                    self.imported.slots.insert((writer, local), mapped);
-                } else if named
-                    && mapped != child
-                    && name != held_by(&mut self.rows, NameHolder::Entity(mapped))?
-                {
-                    return Err(Error::Naming("divergent emitted names"));
-                }
-                self.imported.ids.insert(child, mapped);
+                let held = writers
+                    .get(&writer)
+                    .and_then(|set| set.get(&local))
+                    .copied();
+                self.import_slot((bases, source), writer, local, child, held)?;
             }
         }
         self.imported.ids.retain(|id, target| id != target);
@@ -133,6 +116,85 @@ impl Tx {
         self.imported.origins = ids.map(|(&id, &target)| (target, id)).collect();
         Ok(())
     }
+
+    fn import_slot(
+        &mut self,
+        (bases, source): (&[RowSpace], &RowSpace),
+        writer: RowKey,
+        local: Local,
+        child: EntityId,
+        held: Option<EntityId>,
+    ) -> Result<(), Error> {
+        let named = self.schema.disclosed_output(child.table());
+        let name = source_name(source, child)?;
+        if let Some(id) = held {
+            if id != child && !preview_sees(self.previewer.as_ref(), id)? {
+                self.imported.hidden.extend([child, id]);
+                return Ok(());
+            }
+            if id == child || !named || held_by(&mut self.rows, NameHolder::Entity(id))? == name {
+                self.imported.ids.insert(child, id);
+                return Ok(());
+            }
+            if name.is_none() || !superseded(self.rows.base(), bases, source, writer, id)? {
+                return Err(Error::Naming("divergent emitted names"));
+            }
+        }
+        let mapped = match name {
+            Some(name) if named => self.retired_entity(name)?.unwrap_or(child),
+            _ => child,
+        };
+        if mapped.table() != child.table() {
+            return Err(Error::Naming("divergent emitted names"));
+        }
+        self.imported
+            .slots
+            .entry(writer)
+            .or_default()
+            .insert(local, mapped);
+        self.imported.ids.insert(child, mapped);
+        Ok(())
+    }
+}
+
+/// A reused key is a new occurrence only if the source retired the old
+/// holder and the target still has that exact occurrence at every base.
+fn superseded(
+    target: &RowSpace,
+    bases: &[RowSpace],
+    mut source: &RowSpace,
+    writer: RowKey,
+    id: EntityId,
+) -> Result<bool, Error> {
+    let Some(name) = source_name(target, id)? else {
+        return Ok(false);
+    };
+    let retired = NameState::Retired {
+        last_holder: NameHolder::Entity(id),
+    };
+    if bases.is_empty() || lineage_record(&mut source, name)?.is_none_or(|r| r.state != retired) {
+        return Ok(false);
+    }
+    let Some(place) = target.placement(id)? else {
+        return Ok(false);
+    };
+    let presence = presence_key(place, id);
+    for base in bases {
+        for key in [
+            writer.with_item(id),
+            source_record(id),
+            directory_key(id),
+            lineage_key(name),
+        ] {
+            if base.get(&key)? != target.get(&key)? {
+                return Ok(false);
+            }
+        }
+        if base.bundle(&presence)? != target.bundle(&presence)? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }
 
 fn references(keys: &BTreeSet<RowKey>, source: &RowSpace) -> Result<BTreeSet<EntityId>, Error> {
