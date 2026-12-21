@@ -140,6 +140,10 @@ fn admitted_manifest(
         (false, None) => Manifest::fresh(home),
         (false, Some(floor)) => Manifest::above(home, floor),
     };
+    validate_manifest(previous, home)
+}
+
+pub(crate) fn validate_manifest(previous: Manifest, home: HomeId) -> Result<Manifest, Error> {
     if previous.role() != crate::StoreRole::Standalone {
         return Err(Error::InvalidConfig {
             reason: "a cluster voter requires a voter open",

@@ -179,6 +179,7 @@ pub(crate) struct Shared {
     pub(crate) schema: Schema,
     declarations: declarations::Declarations,
     pub(crate) store: Store,
+    snapshot_authority: Option<Box<Mutex<Option<Home>>>>,
     /// The incarnation this process runs as, logged or deferred: claims of
     /// every earlier one are abandoned.
     incarnation: u64,
@@ -354,8 +355,11 @@ impl Home {
         // Register the snapshot before a ref move can retire its root.
         let root = self.shared.published.read().map_err(|_| Error::Poisoned)?;
         self.check_health()?;
-        ReadView::at(self.shared.schema.clone(), root.clone(), audience, at)
-            .and_then(|view| view.held(held, &self.shared.pins, self.shared.access.clone()))
+        let view = ReadView::at(self.shared.schema.clone(), root.clone(), audience, at)
+            .and_then(|view| view.held(held, &self.shared.pins, self.shared.access.clone()))?;
+        drop(root);
+        self.admit_snapshot_view(&view)?;
+        Ok(view)
     }
 
     /// Registers what schedule action `id` does when it fires.

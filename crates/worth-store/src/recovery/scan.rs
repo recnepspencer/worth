@@ -50,9 +50,19 @@ pub(crate) struct WalScan {
 
 /// Scans every segment the manifest still needs.
 pub(crate) fn scan(media: &dyn Media, manifest: &Manifest) -> Result<WalScan, Error> {
+    scan_to(media, manifest, None)
+}
+
+/// A live observer stops at the published durable prefix. Even a complete,
+/// checksum-valid frame beyond it can belong to a still pending batch.
+pub(crate) fn scan_to(
+    media: &dyn Media,
+    manifest: &Manifest,
+    through: Option<u64>,
+) -> Result<WalScan, Error> {
     // A seeded store must have room for its first WAL position. Reject
     // exhaustion before the epoch reservation or segment creation.
-    if manifest.checkpoint_lsn == u64::MAX {
+    if manifest.checkpoint_lsn == u64::MAX || through == Some(u64::MAX) {
         return Err(Error::Exhausted);
     }
     let mut indexes: Vec<u64> = media
@@ -78,11 +88,13 @@ pub(crate) fn scan(media: &dyn Media, manifest: &Manifest) -> Result<WalScan, Er
         scan_steps: 0,
     };
     let mut epoch_floor = 0;
-    let trim = manifest
-        .voter
-        .as_ref()
-        .filter(|v| v.trimming)
-        .map(|v| v.last.lsn);
+    let trim = through.or_else(|| {
+        manifest
+            .voter
+            .as_ref()
+            .filter(|v| v.trimming)
+            .map(|v| v.last.lsn)
+    });
     for (position, &index) in kept.iter().enumerate() {
         if trim.is_some_and(|lsn| scan.last_lsn >= lsn) {
             scan.stale.push(index);
@@ -142,7 +154,7 @@ pub(crate) fn scan(media: &dyn Media, manifest: &Manifest) -> Result<WalScan, Er
                     .map_or(SEGMENT_HEADER_BYTES, |f| f.wire_end);
             }
         }
-        if frame_epoch_beyond(&bytes, decoded.valid_end, manifest.epoch) {
+        if through.is_none() && frame_epoch_beyond(&bytes, decoded.valid_end, manifest.epoch) {
             return Err(Error::corrupt(
                 &name,
                 usize_to_u64(decoded.valid_end),

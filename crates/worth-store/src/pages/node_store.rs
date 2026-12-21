@@ -7,7 +7,7 @@ use worth_id::{u32_to_usize, usize_to_u64, HomeId};
 
 use crate::cache::FrameKey;
 use crate::kernel::{PinTableKernel, ReuseBarrier};
-use crate::media::sync_full;
+use crate::media::{sync_full, FusedMedia};
 use crate::pages::collection::{reachable, retirement_plan};
 use crate::pages::disk_index::ChildrenBuf;
 use crate::pages::table::{PageTable, PublishedIndex};
@@ -24,7 +24,7 @@ pub struct PagedNodeStore {
 }
 
 pub(crate) struct PagesInner {
-    pub(super) media: Arc<dyn Media>,
+    pub(super) media: Arc<FusedMedia>,
     pub(super) home: HomeId,
     pub(super) pool: SharedCachePool,
     state: Mutex<PagesState>,
@@ -59,7 +59,7 @@ pub(super) fn slot_offset(slot: u64) -> u64 {
 
 impl PagedNodeStore {
     pub(crate) fn open(
-        media: Arc<dyn Media>,
+        media: Arc<FusedMedia>,
         home: HomeId,
         pool: SharedCachePool,
         table: PageTable,
@@ -88,6 +88,7 @@ impl PagedNodeStore {
     /// Writes an immutable page that links to `children`, each of which
     /// must be live.
     pub fn write(&self, bytes: &[u8], children: &[PageRef]) -> Result<PageRef, Error> {
+        self.inner.media.require_writer()?;
         self.inner.write(bytes, children)
     }
 

@@ -124,16 +124,25 @@ impl Home {
             return Ok(false);
         }
         let now = self.shared.clock.sample()?.timestamp();
-        let latest = self.root()?;
+        // The directory writer publishes independently of this process.
+        // Judge the same views on its latest durable root, including any
+        // revocations or later clock latch, without moving the pinned data.
+        let refresh = self.snapshot_authority()?;
+        let authority = refresh.as_ref().unwrap_or(self);
+        let latest = authority.root()?;
         self.check_health()?;
         if !Arc::ptr_eq(&root, &latest) {
             let Some(again) = basis(&latest)? else {
                 return Ok(false);
             };
-            if !self.matches(&again, views, cached, &mut until, same_head)? {
+            if !authority.matches(&again, views, cached, &mut until, same_head)? {
                 return Ok(false);
             }
         }
+        let now = match refresh {
+            Some(latest) => now.max(Timestamp::from_unix_micros(latest.shared.clock.latest())),
+            None => now,
+        };
         Ok(until.is_none_or(|end| now < end))
     }
 

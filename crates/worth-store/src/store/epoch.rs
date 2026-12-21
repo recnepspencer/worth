@@ -23,6 +23,11 @@ impl Store {
     /// publish the epoch and recovery cut in the manifest. Every write path
     /// of the store calls it first; afterwards it returns immediately.
     pub fn reserve_epoch(&self) -> Result<(), Error> {
+        if self.is_snapshot() {
+            return Err(Error::InvalidConfig {
+                reason: "read-only snapshot",
+            });
+        }
         self.manifest.reserve(self.media.as_ref())
     }
 }

@@ -90,6 +90,20 @@ impl FsMedia {
         })
     }
 
+    /// Read through one descriptor across atomic replacement.
+    pub(crate) fn published(&self, name: &str) -> Result<Vec<u8>, Error> {
+        self.check(name)?;
+        use std::io::Read;
+        let fail = |e| Error::io(MediaOp::Read, name, &e);
+        let mut file = self
+            .open_file(name, cap_std::fs::OpenOptions::new().read(true))
+            .map_err(fail)?;
+        let mut bytes = Vec::new();
+        file.read_to_end(&mut bytes).map_err(fail)?;
+        self.counters.read(bytes.len());
+        Ok(bytes)
+    }
+
     // Inspect raw names, including entries outside the storage alphabet.
     fn require_vacant(&self, locked: bool) -> Result<(), Error> {
         let fail = |e| Error::io(MediaOp::List, "", &e);

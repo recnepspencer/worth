@@ -15,6 +15,8 @@ use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, AtomicU64};
 use std::sync::{Arc, Condvar, Mutex, RwLock};
 
+mod snapshot;
+
 use super::blob_gc::Reachability;
 use worth_store::{
     DirectoryMode, Media, PageRef, RecoveredRecord, RecoveryReader, Store, StoreSource,
@@ -77,6 +79,13 @@ struct Rebuilt {
     incarnation: u64,
     charges: Vec<(u64, worth_store::BlobCharges)>,
     checkpoint_before_open: bool,
+}
+
+fn check_release(reader: &RecoveryReader, config: &HomeConfig) -> Result<(), Error> {
+    if let Some((deployment, expected)) = reader.archive_release() {
+        config.check_release(deployment, expected)?;
+    }
+    Ok(())
 }
 
 /// One checkpoint load and one pass over the scanned suffix. All format
@@ -252,9 +261,7 @@ impl Home {
             .transpose()?;
         let (store, recovered) =
             Store::open_admitted(source, config.store(), |reader, roots, records| {
-                if let Some((deployment, expected)) = reader.archive_release() {
-                    config.check_release(deployment, expected)?;
-                }
+                check_release(&reader, &config)?;
                 rebuild(reader, roots, records, &schema, declarations, config.home)
             })?;
         let Rebuilt {
@@ -368,6 +375,7 @@ impl Home {
             admission: Default::default(),
             pins: Default::default(),
             access: Default::default(),
+            snapshot_authority: store.is_snapshot().then(Box::default),
             store,
         };
         Ok(Self {

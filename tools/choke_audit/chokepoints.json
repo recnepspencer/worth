@@ -215,12 +215,19 @@
       "why": "wraps media in a `FusedMedia` outside `Store::recovered`; the store fuses its media exactly once, where it opens"
     },
     {
+      "id": "store-snapshot-at-birth",
+      "crates": ["worth-store"],
+      "match": {"kind": "path", "call": true, "paths": [["FusedMedia", "snapshot"]]},
+      "allow": [{"file": "crates/worth-store/src/store/snapshot.rs", "fn": "Store::capture"}],
+      "why": "only standalone snapshot capture may construct a read-only fused handle without a writer lease"
+    },
+    {
       "id": "store-subsystem-media-handles",
       "crates": ["worth-store"],
       "match": {"kind": "path", "call": true,
                 "paths": [["WalLog", "open"], ["PagedNodeStore", "open"], ["BlobStore", "scan"]]},
-      "allow": [{"file": "crates/worth-store/src/store.rs", "fn": "Store::recovered"}],
-      "why": "opens a media-holding subsystem outside `Store::recovered`; the WAL, page store and blob store receive only the fused handle `Store::recovered` creates"
+      "allow": [{"file": "crates/worth-store/src/store.rs", "fn": "Store::assemble"}],
+      "why": "opens a media-holding subsystem outside `Store::assemble`; the WAL, page store and blob store receive only the fused handle supplied at open"
     },
     {
       "id": "store-os-files",

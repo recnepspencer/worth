@@ -6,6 +6,7 @@ mod enrollment_wire;
 mod foreign_home;
 mod initial_owner;
 mod owner_recovery;
+mod read_only;
 mod trace;
 mod wide_history;
 

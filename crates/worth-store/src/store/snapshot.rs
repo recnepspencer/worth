@@ -1,0 +1,132 @@
+//! Standalone inspection of a published directory. Capture the manifest
+//! through one descriptor. Appends cannot change its covered WAL prefix.
+//! A checkpoint can retire that prefix or reuse slots only after publishing
+//! a new generation, so repeat a racing rebuild against that publication.
+use super::{OpenEpoch, Opening, Store};
+use crate::manifest::{Manifest, OpenManifest, MANIFEST_NAME};
+use crate::media::FusedMedia;
+use crate::recovery::{load_pages, scan::scan_to, validate_manifest};
+use crate::wal::{Segment, WalTip};
+use crate::{DirectoryMode, Error, FsMedia, PageRef, RecoveredRecord, RecoveryReader, StoreConfig};
+use std::path::Path;
+use std::sync::{Arc, Mutex};
+use worth_id::RecoveryEpoch;
+
+/// A pinned existing directory with no raw media or writer access.
+#[derive(Clone)]
+pub struct SnapshotDirectory(Arc<FsMedia>);
+
+impl SnapshotDirectory {
+    /// Inspect an existing directory without creating a directory or lock.
+    pub fn open(path: &Path) -> Result<Self, Error> {
+        Ok(Self(Arc::new(FsMedia::open_path(
+            path,
+            Some(DirectoryMode::ExistingOnly),
+        )?)))
+    }
+
+    fn manifest(&self) -> Result<Manifest, Error> {
+        Manifest::decode(&self.0.published(MANIFEST_NAME)?)
+    }
+}
+
+impl Store {
+    pub fn is_snapshot(&self) -> bool {
+        self.snapshot.is_some()
+    }
+
+    /// A later publication may change the authority fencing a held view.
+    /// Keep the original directory capability even across a path rename.
+    pub fn newer_snapshot(&self) -> Result<Option<SnapshotDirectory>, Error> {
+        let Some(dir) = &self.snapshot else {
+            return Ok(None);
+        };
+        let latest = dir.manifest()?;
+        Ok((latest != *self.manifest.lock()?).then(|| dir.clone()))
+    }
+
+    /// Rebuild only from roots and records covered by the published manifest.
+    /// No reservation, tail repair, upload recovery or scratch sweep.
+    pub fn open_snapshot<T, E: From<Error>>(
+        dir: SnapshotDirectory,
+        mut config: StoreConfig,
+        rebuild: impl Fn(RecoveryReader, &[PageRef], &[RecoveredRecord]) -> Result<T, E>,
+    ) -> Result<(Self, T), E> {
+        config.validate()?;
+        // Pool keys contain the HomeId, not the open. Never evict the
+        // concurrent writer's dirty frames or admit them into this view.
+        config.pool = None;
+        const MAX_ATTEMPTS: u64 = 8;
+        for _ in 0..MAX_ATTEMPTS {
+            let manifest = validate_manifest(dir.manifest()?, config.home)?;
+            let result = Self::capture(&dir, &config, &manifest, &rebuild);
+            let after = dir.manifest()?;
+            if after.checkpoint_generation == manifest.checkpoint_generation
+                && after.epoch == manifest.epoch
+            {
+                return result;
+            }
+        }
+        Err(Error::BudgetExceeded {
+            resource: crate::BudgetResource::SnapshotAttempts,
+            requested: MAX_ATTEMPTS + 1,
+            limit: MAX_ATTEMPTS,
+        }
+        .into())
+    }
+
+    fn capture<T, E: From<Error>>(
+        dir: &SnapshotDirectory,
+        config: &StoreConfig,
+        manifest: &Manifest,
+        rebuild: &impl Fn(RecoveryReader, &[PageRef], &[RecoveredRecord]) -> Result<T, E>,
+    ) -> Result<(Self, T), E> {
+        let fused = FusedMedia::snapshot(dir.0.clone());
+        let Opening {
+            media,
+            pending: mut scan,
+            pages,
+            blobs,
+            open_wal,
+            ..
+        } = Self::assemble(fused, config, None, |media, _| {
+            let scan = scan_to(media, manifest, Some(manifest.durable_through))?;
+            if manifest.roots.is_empty() && scan.records.is_empty() {
+                return Err(Error::NotFound {
+                    name: "committed home".into(),
+                });
+            }
+            Ok((
+                scan,
+                load_pages(media, manifest)?,
+                OpenEpoch::Standalone(manifest.epoch),
+            ))
+        })?;
+        let reader = RecoveryReader::new(manifest, &pages, &blobs);
+        let value = rebuild(reader, &manifest.roots, &scan.records)?;
+        let active = scan.chain.pop().unwrap_or(Segment {
+            index: manifest.wal_first_segment,
+            first_lsn: scan.last_lsn + 1,
+        });
+        let wal = open_wal(WalTip {
+            ends: scan.ends,
+            sealed: scan.chain,
+            active,
+            active_len: scan.active_len,
+            last_lsn: scan.last_lsn,
+        });
+        let store = Self {
+            snapshot: Some(dir.clone()),
+            home: config.home,
+            epoch: RecoveryEpoch::new(manifest.epoch),
+            manifest: Arc::new(OpenManifest::new(manifest.clone(), media.health(), None)),
+            media,
+            wal,
+            pages,
+            blobs,
+            checkpoints: Mutex::new(()),
+            max_commit_bytes: config.max_commit_bytes,
+        };
+        Ok((store, value))
+    }
+}
