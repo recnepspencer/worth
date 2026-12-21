@@ -11,7 +11,6 @@ crates/worth-home/src/archive.rs archive::Home::archive_step ArchiveStatus archi
 crates/worth-home/src/archive.rs archive::Home::end_archive ArchiveStatus end_archive end_archive
 crates/worth-home/src/archive.rs archive::home_facts EffectState EffectState EffectState EffectState EffectState EffectState EffectState InFlight KeyedRuns KeyedRuns
 crates/worth-home/src/archive.rs reference ArchiveStatus EffectState
-crates/worth-home/src/audit.rs audit::audit_publications audit_publications
 crates/worth-home/src/backup.rs backup::Home::start_archive start_archive
 crates/worth-home/src/backup/rows.rs backup::rows::system_cell EffectDead EffectDead EffectDue EffectFlight EffectPosture EffectRetry EffectRetry EffectWait KeyedRuns LeaseExpiries LeaseState
 crates/worth-home/src/checkpoint.rs checkpoint::Home::checkpoint_locked EffectPosture
@@ -65,7 +64,7 @@ crates/worth-home/src/ledger.rs ledger::rewrite EffectRecord
 crates/worth-home/src/ledger.rs ledger::rewrite_with EffectRecord
 crates/worth-home/src/lib.rs Home::expected_head expected_head
 crates/worth-home/src/lib.rs Shared InFlight
-crates/worth-home/src/lib.rs reference EntryWatch KeyedOutcome KeyedRun ReconciliationStatus ReplicaGrant Subscription audit_publications
+crates/worth-home/src/lib.rs reference EntryWatch KeyedOutcome KeyedRun ReconciliationStatus ReplicaGrant Subscription
 crates/worth-home/src/live.rs live::Home::notify_live Listener Listener Listener
 crates/worth-home/src/live.rs live::Home::observe_watch observe_watch
 crates/worth-home/src/live.rs live::Home::subscribe Listener Subscription
@@ -216,7 +215,7 @@ crates/worth-query-host/src/home/backup.rs home::backup::BackupArchive::coverage
 crates/worth-query-host/src/home/backup.rs home::backup::BackupArchive::discover discover discover
 crates/worth-query-host/src/home/backup.rs home::backup::Coverage::anchor_request anchor_request anchor_request
 crates/worth-query-host/src/home/backup.rs home::backup::Coverage::export_audit export_audit export_audit
-crates/worth-query-host/src/home/backup.rs home::backup::audit_publications audit_publications audit_publications
+crates/worth-query-host/src/home/backup.rs home::backup::audit_publications audit_publications
 crates/worth-query-host/src/home/backup.rs home::backup::inspect_audit inspect_audit
 crates/worth-query-host/src/home/backup.rs reference RangeReceipt
 crates/worth-query-host/src/home/governance.rs home::governance::Governance::watch_postures watch_posture watch_postures

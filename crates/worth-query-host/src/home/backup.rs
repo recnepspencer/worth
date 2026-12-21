@@ -169,7 +169,7 @@ impl Coverage<'_> {
     /// Return every publication after the base through the verified tip in WAL order,
     /// including edits to branches that have since been deleted.
     pub fn publications(&self) -> Result<Vec<crate::AuditPublication>, Error> {
-        audit_publications(&self.chain)
+        Ok(worth_home::publication_records(&self.chain).collect::<Result<_, _>>()?)
     }
 
     /// Produce a detached signing request at an immutable range boundary.
@@ -254,7 +254,7 @@ impl VerifiedPrefix<'_> {
 }
 
 pub fn audit_publications(chain: &VerifiedChain) -> Result<Vec<crate::AuditPublication>, Error> {
-    Ok(worth_home::audit_publications(chain)?)
+    Ok(worth_home::publication_records(chain).collect::<Result<_, _>>()?)
 }
 
 /// Optional semantic pass requires a locally installed program.

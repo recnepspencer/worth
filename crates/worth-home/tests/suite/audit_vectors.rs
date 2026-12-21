@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use worth_authz::{Ability, BranchProtection, GrantTarget};
 use worth_home::{
-    audit_publications, AuditEffect, AuditEvent, AuditPublication, BreakGlassReason,
+    publication_records, AuditEffect, AuditEvent, AuditPublication, BreakGlassReason,
     BreakGlassRequest, DeleteNote, Home, RecordedAccount, ReplayActor,
 };
 use worth_id::{BranchId, EntityId};
@@ -316,7 +316,9 @@ fn an_archive_exports_every_publication_as_the_lean_model_says() {
     }
     let chain = archive.verify_chain(tip.unwrap(), limits).unwrap();
 
-    let history = audit_publications(&chain).unwrap();
+    let history = publication_records(&chain)
+        .collect::<Result<Vec<_>, _>>()
+        .unwrap();
     let codes: Vec<_> = history.iter().map(code).collect();
     let vector = lean_vector(LEAN, "auditVector");
     assert_eq!(codes, vector.chunks(5).collect::<Vec<_>>());

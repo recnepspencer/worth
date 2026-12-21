@@ -36,7 +36,7 @@ mod audit;
 mod branch_action;
 mod proposal;
 pub use audit::{
-    audit_publications, AuditEffect, AuditEvent, AuditPublication, AuditWrite, RecordedAccount,
+    publication_records, AuditEffect, AuditEvent, AuditPublication, AuditWrite, RecordedAccount,
 };
 mod authority_rows;
 pub use archive::{authority_marks, inspect_prefix, PrefixReport, RetainedEffects};
