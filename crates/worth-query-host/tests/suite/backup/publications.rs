@@ -1,7 +1,7 @@
 use crate::suite::fixture::{config, open_on, part, principal, Edit, OWNER};
 use std::fs;
 use worth_query_host::{
-    Acted, ArchivePlan, AuditEvent, BackupArchive, BackupRequest, RamDisk, RamMedia,
+    Acted, ArchivePlan, AuditEvent, BackupArchive, BackupRequest, Error, RamDisk, RamMedia,
     RecoveryLimits, Run, MAIN,
 };
 
@@ -124,7 +124,10 @@ fn coverage_preserves_divergent_and_deleted_branch_publications() {
     bytes[0] ^= 1;
     fs::write(frames, bytes).unwrap();
     let tampered = BackupArchive::open(&dir).unwrap();
-    assert!(tampered.coverage(tip, limits).is_err());
+    assert!(matches!(
+        tampered.coverage(tip, limits),
+        Err(Error::ArchiveDiverged)
+    ));
     drop(tampered);
     fs::remove_dir_all(dir).unwrap();
 }

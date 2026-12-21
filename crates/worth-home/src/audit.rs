@@ -4,7 +4,7 @@ use crate::{BreakGlassAudit, ProbeResumption};
 use worth_id::{BranchId, CommitId, EntityId, Stamp};
 use worth_relational::{Advance, Move, RefOp, RootDelta};
 use worth_relational::{CommitMeta, EffectIntent, EffectPayload, Error, AUDIT_DESTINATION};
-use worth_store::{BlobCharges, RecoveredRecord, VerifiedChain};
+use worth_store::VerifiedChain;
 use worth_value::{InlineBytes, Value};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -130,94 +130,90 @@ pub struct AuditPublication {
     pub effects: Vec<AuditEffect>,
 }
 
-/// Project records in archive order, checking each against its own range inventory.
-/// Collect into a Result before releasing any part of the history.
-pub fn publication_records(
-    chain: &VerifiedChain,
-) -> impl Iterator<Item = Result<AuditPublication, Error>> + '_ {
-    chain.ranges().flat_map(|(records, inventory)| {
-        records.iter().map(move |record| project(record, inventory))
-    })
-}
-
-fn project(record: &RecoveredRecord, inventory: &BlobCharges) -> Result<AuditPublication, Error> {
-    let logged = Reachability::logged(record.payload())?;
-    let refs = Reachability::direct(&logged.delta)?
-        .retained
-        .unwrap_or_default();
-    if refs.iter().any(|(id, n)| inventory.get(id) != Some(n)) {
-        return Err(Error::Corrupt("missing audit blob"));
-    }
-    let mut publication = AuditPublication {
-        stamp: record.stamp(),
-        clock: logged.clock,
-        event: AuditEvent::Home,
-        refs: Vec::new(),
-        target: None,
-        source_head: None,
-        account: RecordedAccount::Unattributed,
-        writes: Vec::new(),
-        effects: Vec::new(),
-    };
-    if let RootDelta::Incarnation { number, .. } = &logged.delta {
-        publication.event = AuditEvent::Incarnation(*number);
-    }
-    for op in logged.delta.ops() {
-        let edit = match op {
-            RefOp::PublishCommit(commit) => {
-                publication.source_head = commit.merge_source();
-                if let Some(meta) = commit.meta.account() {
-                    publication.account = RecordedAccount::Recorded(meta.clone());
-                }
-                (
-                    commit.branch,
-                    match commit.advance {
-                        Advance::UserCommit => AuditEvent::Commit,
-                        Advance::Merge => AuditEvent::Merge,
-                        Advance::GestureAdopt => AuditEvent::Adopt,
-                    },
-                )
+pub fn audit_publications(chain: &VerifiedChain) -> Result<Vec<AuditPublication>, Error> {
+    let mut result = Vec::new();
+    for (records, inventory) in chain.ranges() {
+        for record in records {
+            let logged = Reachability::logged(record.payload())?;
+            let refs = Reachability::direct(&logged.delta)?
+                .retained
+                .unwrap_or_default();
+            if refs.iter().any(|(id, n)| inventory.get(id) != Some(n)) {
+                return Err(Error::Corrupt("missing audit blob"));
             }
-            RefOp::MoveRef { branch, movement } => (
-                *branch,
-                match movement {
-                    Move::FastForward { to, .. } => {
-                        publication.source_head = Some(*to);
-                        AuditEvent::FastForward
+            let mut publication = AuditPublication {
+                stamp: record.stamp(),
+                clock: logged.clock,
+                event: AuditEvent::Home,
+                refs: Vec::new(),
+                target: None,
+                source_head: None,
+                account: RecordedAccount::Unattributed,
+                writes: Vec::new(),
+                effects: Vec::new(),
+            };
+            if let RootDelta::Incarnation { number, .. } = &logged.delta {
+                publication.event = AuditEvent::Incarnation(*number);
+            }
+            for op in logged.delta.ops() {
+                let edit = match op {
+                    RefOp::PublishCommit(commit) => {
+                        publication.source_head = commit.merge_source();
+                        if let Some(meta) = commit.meta.account() {
+                            publication.account = RecordedAccount::Recorded(meta.clone());
+                        }
+                        (
+                            commit.branch,
+                            match commit.advance {
+                                Advance::UserCommit => AuditEvent::Commit,
+                                Advance::Merge => AuditEvent::Merge,
+                                Advance::GestureAdopt => AuditEvent::Adopt,
+                            },
+                        )
                     }
-                    Move::Undo { .. } => AuditEvent::Undo,
-                    Move::Redo { .. } => AuditEvent::Redo,
-                },
-            ),
-            RefOp::OpenRef { branch, .. } => (*branch, AuditEvent::Fork),
-            RefOp::CloseRef { branch } => (*branch, AuditEvent::Delete),
-            RefOp::UpdateGestureLink { branch, gesture } => {
-                (*branch, AuditEvent::GestureLink(*gesture))
+                    RefOp::MoveRef { branch, movement } => (
+                        *branch,
+                        match movement {
+                            Move::FastForward { to, .. } => {
+                                publication.source_head = Some(*to);
+                                AuditEvent::FastForward
+                            }
+                            Move::Undo { .. } => AuditEvent::Undo,
+                            Move::Redo { .. } => AuditEvent::Redo,
+                        },
+                    ),
+                    RefOp::OpenRef { branch, .. } => (*branch, AuditEvent::Fork),
+                    RefOp::CloseRef { branch } => (*branch, AuditEvent::Delete),
+                    RefOp::UpdateGestureLink { branch, gesture } => {
+                        (*branch, AuditEvent::GestureLink(*gesture))
+                    }
+                    RefOp::SetSharing { branch, .. } => (*branch, AuditEvent::Share),
+                };
+                publication.refs.push(edit);
             }
-            RefOp::SetSharing { branch, .. } => (*branch, AuditEvent::Share),
-        };
-        publication.refs.push(edit);
-    }
-    if let Some((branch, event)) = publication.refs.first() {
-        publication.target = Some(*branch);
-        publication.event = *event;
-    }
-    for row in logged.delta.writes() {
-        publication.writes.push(AuditWrite {
-            key: worth_value::encode_column(&row.key)?.into_vec(),
-            home: row.key.scope() == worth_relational::Scope::Home,
-            phase: row.phase,
-            after: row.after.as_ref().map(audited),
-        });
-    }
-    for intent in logged.delta.effects() {
-        let effect = AuditEffect::of(intent)?;
-        if let (RecordedAccount::Unattributed, AuditEffect::Elevated(audit)) =
-            (&publication.account, &effect)
-        {
-            publication.account = RecordedAccount::Elevated(audit.principal);
+            if let Some((branch, event)) = publication.refs.first() {
+                publication.target = Some(*branch);
+                publication.event = *event;
+            }
+            for row in logged.delta.writes() {
+                publication.writes.push(AuditWrite {
+                    key: worth_value::encode_column(&row.key)?.into_vec(),
+                    home: row.key.scope() == worth_relational::Scope::Home,
+                    phase: row.phase,
+                    after: row.after.as_ref().map(audited),
+                });
+            }
+            for intent in logged.delta.effects() {
+                let effect = AuditEffect::of(intent)?;
+                if let (RecordedAccount::Unattributed, AuditEffect::Elevated(audit)) =
+                    (&publication.account, &effect)
+                {
+                    publication.account = RecordedAccount::Elevated(audit.principal);
+                }
+                publication.effects.push(effect);
+            }
+            result.push(publication);
         }
-        publication.effects.push(effect);
     }
-    Ok(publication)
+    Ok(result)
 }

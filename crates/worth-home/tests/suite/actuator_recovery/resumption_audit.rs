@@ -1,7 +1,7 @@
 //! What an auditor reads of a probe an operator resumed.
 use super::*;
 use worth_home::{
-    inspect_prefix, publication_records, AuditEffect, AuditEvent, ProbeResumption, RecordedAccount,
+    audit_publications, inspect_prefix, AuditEffect, AuditEvent, ProbeResumption, RecordedAccount,
 };
 use worth_store::{ArchivePlan, BackupArchive, BackupRequest, DirectoryMode, RecoveryLimits};
 
@@ -56,9 +56,7 @@ fn an_archive_exports_a_resumed_probe_beside_the_effects_it_sends() {
         .unwrap();
     let chain = archive.verify_chain(tip, limits).unwrap();
 
-    let publications = publication_records(&chain)
-        .collect::<Result<Vec<_>, _>>()
-        .unwrap();
+    let publications = audit_publications(&chain).unwrap();
     let [resumption, send] = publications.as_slice() else {
         panic!("{} publications", publications.len());
     };

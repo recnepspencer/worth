@@ -39,7 +39,7 @@ Assumptions:
      believed`.
 
 Modeled Rust paths:
-  - crates/worth-home/src/audit.rs (`publication_records`, `project`, `AuditEffect::of`,
+  - crates/worth-home/src/audit.rs (`audit_publications`, `AuditEffect::of`,
     `AuditEffect::intent`)
   - crates/worth-home/src/probe_resumption.rs (`ProbeResumption::decode`)
   - crates/worth-home/src/break_glass.rs (`BreakGlassAudit::decode`)
@@ -225,7 +225,7 @@ def recordedBy : Option Nat → Account
   | some who => .recorded who
   | none => .unattributed
 
-/-- One record of `publication_records`. -/
+/-- One record of `audit_publications`. -/
 def project (r : Record) : Except Fault Publication := do
   let said := interpret r.delta
   let effects ← said.intents.mapM read

@@ -523,6 +523,10 @@ When the base predates the Home split, each moved occurrence is compared
 at its new file and item. The mapping assigns each old occurrence once.
 Later changes compare directly against the split inventory.
 
+`Coverage::publications` may call `audit_publications` once so archive
+custodians can read the history without access to the private chain.
+The guard counts any additional reference, including in other coverage methods.
+
 The counts do not freeze function bodies or identify new schedulers.
 [Review](../REVIEW.md#necessity-and-scope) covers changed decisions, aliases,
 macros and indirect calls. Compiler privacy and the choke audit protect
