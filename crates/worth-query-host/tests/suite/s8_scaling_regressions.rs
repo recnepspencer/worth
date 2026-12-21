@@ -201,9 +201,10 @@ fn mixed_scope_batch_creations_keep_uncorrelated_ids_with_cleared_top_bit() {
     let without_hidden = run_world(false);
     let with_hidden = run_world(true);
     assert_eq!(without_hidden.len(), 16);
-    let labels_without: Vec<_> = without_hidden.iter().map(|(l, _)| l).collect();
-    let labels_with: Vec<_> = with_hidden.iter().map(|(l, _)| l).collect();
-    assert_eq!(labels_without, labels_with);
+    assert_eq!(
+        without_hidden, with_hidden,
+        "hidden births moved public IDs"
+    );
     for world in [&without_hidden, &with_hidden] {
         for (_, id) in world {
             assert_eq!(id.slot() >> 63, 0, "public entity slot bit 63 must be 0");

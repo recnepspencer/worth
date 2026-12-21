@@ -13,13 +13,51 @@ use crate::pages::{
 use crate::rows::{RowKey, RowSpace};
 use crate::schema::Schema;
 use crate::Error;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
+use worth_id::EntityId;
 use worth_ptree::{Count, Edit, Interval, IntervalEdit, IntervalIndex, IntervalSummary, PTree};
+
+/// Declarations on the same entity often observe the same placement
+/// and inputs. Share an interval only for *identical* endpoints. A block
+/// has at most 64 distinct highs even if every declaration diverges.
+#[derive(Clone, Copy, Eq, Ord, PartialEq, PartialOrd)]
+struct Readers {
+    entity: EntityId,
+    base: u32,
+    bits: u64,
+}
+
+impl Readers {
+    fn append(self, into: &mut Vec<Target>) {
+        let mut bits = self.bits;
+        while bits != 0 {
+            into.push((self.base | bits.trailing_zeros(), self.entity));
+            bits &= bits - 1;
+        }
+    }
+}
+
+impl PageCodec for Readers {
+    type Wire = (EntityId, (u32, u64));
+
+    fn wire(&self, _: &mut Outgoing<'_>) -> Result<Self::Wire, Error> {
+        Ok((self.entity, (self.base, self.bits)))
+    }
+
+    fn unwire((entity, (base, bits)): Self::Wire, _: &mut Incoming<'_>) -> Result<Self, Error> {
+        if !base.is_multiple_of(64) || bits == 0 {
+            return Err(Error::Corrupt("invalid derived reader block"));
+        }
+        Ok(Self { entity, base, bits })
+    }
+}
+
+type Change<'a> = (&'a RowKey, EntityId, u32, u64, Option<&'a RowKey>);
 
 type Reverse = IntervalIndex<
     RowKey,
-    Target,
-    PagedTreeStore<(RowKey, Target), RowKey, IntervalSummary<RowKey>>,
+    Readers,
+    PagedTreeStore<(RowKey, Readers), RowKey, IntervalSummary<RowKey>>,
 >;
 type ProbePostings = PTree<Key, Watch, Cover, PagedTreeStore<Key, Watch, Cover>>;
 type Owners = PTree<RowKey, Target, Count, PagedTreeStore<RowKey, Target, Count>>;
@@ -30,6 +68,7 @@ pub(super) type PostingWire = (
 );
 
 impl PageCodec for IntervalSummary<RowKey> {
+    const PACK_OVERFLOW: bool = true;
     type Wire = (u64, (Option<RowKey>, Option<RowKey>));
     fn wire(&self, _: &mut Outgoing<'_>) -> Result<Self::Wire, Error> {
         Ok((
@@ -59,6 +98,8 @@ pub(super) struct Postings {
 }
 
 impl Postings {
+    pub(super) const REVERSE_FORMAT: worth_value::TypeFingerprint =
+        PagedTreeStore::<(RowKey, Readers), RowKey, IntervalSummary<RowKey>>::NODE_FORMAT;
     pub(super) fn new(pages: &Pages) -> Self {
         Self {
             reverse: IntervalIndex::new(PagedTreeStore::over(pages)),
@@ -85,7 +126,7 @@ impl Postings {
     }
     pub(super) fn readers(&self, key: RowKey, pending: &mut Vec<Target>) -> Result<(), Error> {
         self.reverse
-            .stab(&key, |target, _, _| pending.push(*target))?;
+            .stab(&key, |readers, _, _| readers.append(pending))?;
         Ok(())
     }
 
@@ -134,16 +175,19 @@ impl Postings {
             } else {
                 (after, before)
             };
+            let (decl, entity) = *target;
+            let base = decl & !63;
+            let bit = 1u64 << (decl % 64);
             let prior = intervals(old)?;
             let next = intervals(new)?;
             for &(low, _) in &prior {
                 if next.binary_search_by_key(&low, |pair| pair.0).is_err() {
-                    reads.push((low, *target, None));
+                    reads.push((low, entity, base, bit, None));
                 }
             }
             for (low, high) in next {
                 if prior.binary_search(&(low, high)).is_err() {
-                    reads.push((low, *target, Some(high)));
+                    reads.push((low, entity, base, bit, Some(high)));
                 }
             }
         }
@@ -151,15 +195,50 @@ impl Postings {
         // edits. This keeps the tree's merge scratch bounded even when a
         // single target records millions of reads.
         reads.sort_unstable();
-        for batch in reads.chunks(16 * 1024) {
-            let mut edits = Vec::with_capacity(batch.len());
-            for &(low, id, high) in batch {
-                edits.push(match high {
-                    Some(high) => IntervalEdit::Put(id, Interval::new(*low, *high)?),
-                    None => IntervalEdit::Remove(id, *low),
-                });
+        let mut edits = Vec::new();
+        for block in reads.chunk_by(|a, b| (a.0, a.1, a.2) == (b.0, b.1, b.2)) {
+            self.replace_block(block, &mut edits)?;
+            if edits.len() >= 16 * 1024 {
+                self.reverse = self.reverse.edit_batch(edits.drain(..))?;
             }
+        }
+        if !edits.is_empty() {
             self.reverse = self.reverse.edit_batch(edits)?;
+        }
+        Ok(())
+    }
+
+    /// Retain every sibling outside this edit, including when a single
+    /// reader changes the high bound or leaves the interval altogether.
+    fn replace_block(
+        &self,
+        block: &[Change<'_>],
+        edits: &mut Vec<IntervalEdit<RowKey, Readers>>,
+    ) -> Result<(), Error> {
+        let Some(&(low, entity, base, _, _)) = block.first() else {
+            return Ok(());
+        };
+        let key = |bits| Readers { entity, base, bits };
+        let mut next = BTreeMap::new();
+        let mut changed = 0;
+        for &(_, _, _, bit, high) in block {
+            changed |= bit;
+            if let Some(high) = high {
+                *next.entry(*high).or_default() |= bit;
+            }
+        }
+        self.reverse.tree().visit(
+            (*low, key(0))..=(*low, key(u64::MAX)),
+            |_| true,
+            |(_, readers), high| {
+                edits.push(IntervalEdit::Remove(*readers, *low));
+                *next.entry(*high).or_default() |= readers.bits & !changed;
+            },
+        )?;
+        for (high, bits) in next {
+            if bits != 0 {
+                edits.push(IntervalEdit::Put(key(bits), Interval::new(*low, high)?));
+            }
         }
         Ok(())
     }

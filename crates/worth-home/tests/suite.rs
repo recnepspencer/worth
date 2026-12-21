@@ -25,6 +25,7 @@ mod suite {
 
     mod access_reuse;
     mod actuator_recovery;
+    mod append_storage;
     mod approval_bypass;
     mod approval_evidence;
     mod audit_vectors;

@@ -110,7 +110,11 @@ where
     if let Some(page) = pages.remembered(key) {
         return Ok(page);
     }
-    let page = write_body(pages.writer()?, &body, &links)?;
+    let page = if S::PACK_OVERFLOW {
+        super::body::write_packed(pages.writer()?, &body, &links)?
+    } else {
+        write_body(pages.writer()?, &body, &links)?
+    };
     pages.persisted();
     pages.remember(key, page);
     Ok(page)

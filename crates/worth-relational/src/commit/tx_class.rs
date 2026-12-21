@@ -70,7 +70,7 @@ impl Tx {
                 "a row created as an owner is of a table some class is disclosed with",
             ));
         }
-        let entity = self.mint(table);
+        let entity = self.mint(table, scope);
         self.insert(entity, owner_cluster(entity), scope)?;
         Ok(entity)
     }
@@ -130,8 +130,7 @@ impl Tx {
     /// Creates a row of child table `table` disclosed with `owner`: in its
     /// owner's cluster and scope, pointing at it through the class's `via`.
     pub fn create_child(&mut self, table: TableId, owner: EntityId) -> Result<EntityId, Error> {
-        let entity = self.mint(table);
-        self.place_child(entity, owner)
+        self.place_child(table, owner, None)
     }
 
     /// Names an occurrence by the complete owner handle, independent of scope moves.
@@ -141,7 +140,7 @@ impl Tx {
         owner: EntityId,
         key: &[u8],
     ) -> Result<EntityId, Error> {
-        self.place_child(Self::class_child_id(table, owner, key), owner)
+        self.place_child(table, owner, Some(key))
     }
 
     /// The shared address for insertion and disclosed lookup.
@@ -154,8 +153,12 @@ impl Tx {
         EntityId::new(table, slot, 0)
     }
 
-    fn place_child(&mut self, entity: EntityId, owner: EntityId) -> Result<EntityId, Error> {
-        let table = entity.table();
+    fn place_child(
+        &mut self,
+        table: TableId,
+        owner: EntityId,
+        key: Option<&[u8]>,
+    ) -> Result<EntityId, Error> {
         let class =
             (self.schema.classes().child(table)).filter(|class| class.owner == owner.table());
         let Some(class) = class else {
@@ -164,6 +167,10 @@ impl Tx {
             ));
         };
         let placement = require(&mut self.rows, owner)?;
+        let entity = match key {
+            Some(key) => Self::class_child_id(table, owner, key),
+            None => self.mint(table, placement.scope),
+        };
         self.insert(entity, placement.cluster, placement.scope)?;
         self.relate(class.via, entity, owner)?;
         Ok(entity)

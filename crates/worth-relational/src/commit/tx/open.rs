@@ -74,7 +74,7 @@ impl Tx {
             previewer: None,
             blobs: Default::default(),
             nonce,
-            created: 0,
+            created: Default::default(),
             ranked_births: Default::default(),
             base,
         })
@@ -95,7 +95,7 @@ impl Tx {
         tx.rows = self.rows.over_prefix(prefix);
         tx.home = self.home.fork();
         tx.indexes = self.indexes.clone();
-        tx.created = self.created;
+        tx.created = self.created.clone();
         tx.ranked_births = self.ranked_births.clone();
         tx.advancing = self.advancing;
         tx.previewer = self.previewer.clone();

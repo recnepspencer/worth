@@ -19,9 +19,15 @@ const CHUNKED: u8 = 1;
 const CHUNK: u8 = 2;
 const CHUNKED_TREE: u8 = 3;
 const LINK_GROUP: u8 = 4;
+const PACKED: u8 = 5;
+/// Bound both compression scratch space and expansion of an untrusted frame.
+const MAX_PACKED_BODY: usize = 16 * CHUNK_BYTES;
 
 /// The body bytes one framed overflow chunk holds.
 const CHUNK_BYTES: usize = MAX_PAGE_BYTES - 1 - PageSecurity::WIRE_BYTES;
+/// Flat overflow heads carry the chunk count and a full prefix. Keep
+/// link-tree heads separate: their bodies can be empty even with many links.
+const PREFIX_BYTES: usize = CHUNK_BYTES - 4;
 /// Bounded child fan-out for intermediate `LINK_GROUP` pages (`<= MAX_PAGE_CHILDREN`).
 const GROUP_FANOUT: usize = 4096;
 /// Maximum intermediate group levels (`4096^4` leaf links).
@@ -52,6 +58,38 @@ fn unframed(bytes: &[u8]) -> Result<(u8, &[u8]), Error> {
     };
     let (_, rest) = PageSecurity::take(framed)?;
     Ok((tag, rest))
+}
+
+/// A repeated posting key or settlement observation often pushes a node
+/// just over one slot. Keep links separate so collection and transplant
+/// follow exactly the same graph. Only accept a block if it fits inline.
+pub(super) fn write_packed(
+    store: &PagedNodeStore,
+    body: &[u8],
+    links: &[PageRef],
+) -> Result<PageRef, Error> {
+    if body.len() > CHUNK_BYTES && body.len() <= MAX_PACKED_BODY && links.len() <= MAX_PAGE_CHILDREN
+    {
+        let packed = lz4_flex::block::compress_prepend_size(body);
+        if packed.len() <= CHUNK_BYTES {
+            return Ok(store.write(&framed(PACKED, &packed), links)?);
+        }
+    }
+    write_body(store, body, links)
+}
+
+fn unpack(block: &[u8]) -> Result<Vec<u8>, Error> {
+    let corrupt = || Error::Corrupt("invalid packed page");
+    let (size, data) = block.split_first_chunk::<4>().ok_or_else(corrupt)?;
+    let len = u32_to_usize(u32::from_le_bytes(*size));
+    if len <= CHUNK_BYTES || len > MAX_PACKED_BODY {
+        return Err(corrupt());
+    }
+    let mut bytes = vec![0; len];
+    if lz4_flex::block::decompress_into(data, &mut bytes).map_err(|_| corrupt())? != len {
+        return Err(corrupt());
+    }
+    Ok(bytes)
 }
 
 /// Writes `body` with `links` and answers the page that holds it.
@@ -85,18 +123,19 @@ pub fn write_body(
     if body.len() < MAX_PAGE_BYTES - PageSecurity::WIRE_BYTES && links.len() <= MAX_PAGE_CHILDREN {
         return Ok(store.write(&framed(INLINE, body), links)?);
     }
-    let chunks = if body.is_empty() {
-        Vec::new()
-    } else {
-        body.chunks(CHUNK_BYTES)
-            .map(|chunk| store.write(&framed(CHUNK, chunk), &[]))
-            .collect::<Result<Vec<_>, _>>()?
-    };
-    let count = u32::try_from(chunks.len()).map_err(|_| Error::Corrupt("page chunk count"))?;
-    let mut all = chunks;
+    let flat = body.len() > CHUNK_BYTES
+        && (body.len() - PREFIX_BYTES).div_ceil(CHUNK_BYTES) + links.len() <= MAX_PAGE_CHILDREN;
+    let (prefix, rest) = body.split_at(if flat { PREFIX_BYTES } else { 0 });
+    let mut all = rest
+        .chunks(CHUNK_BYTES)
+        .map(|chunk| store.write(&framed(CHUNK, chunk), &[]))
+        .collect::<Result<Vec<_>, _>>()?;
+    let count = u32::try_from(all.len()).map_err(|_| Error::Corrupt("page chunk count"))?;
     all.extend_from_slice(links);
-    if all.len() <= MAX_PAGE_CHILDREN {
-        return Ok(store.write(&framed(CHUNKED, &count.to_le_bytes()), &all)?);
+    if flat {
+        let mut head = framed(CHUNKED, &count.to_le_bytes());
+        head.extend_from_slice(prefix);
+        return Ok(store.write(&head, &all)?);
     }
     let mut level = all;
     let mut depth: u8 = 0;
@@ -121,17 +160,25 @@ pub fn read_body(store: &super::Pages, page: PageRef) -> Result<(Vec<u8>, Vec<Pa
     let bytes = store.read(page)?;
     let mut links = store.children(page)?;
     match unframed(&bytes)? {
+        (PACKED, block) => Ok((unpack(block)?, links)),
         (INLINE, body) => Ok((body.to_vec(), links)),
-        (CHUNKED, count) => {
-            let count: [u8; 4] = count
-                .try_into()
-                .map_err(|_| Error::Corrupt("page chunk header"))?;
-            let count = u32_to_usize(u32::from_le_bytes(count));
+        (CHUNKED, header) => {
+            let (count, prefix) = header
+                .split_first_chunk::<4>()
+                .ok_or(Error::Corrupt("page chunk header"))?;
+            let count = u32_to_usize(u32::from_le_bytes(*count));
             let limit = worth_value::DecodeBudget::STORED.bytes();
-            if count < 2 || count > links.len() || count > limit.div_ceil(CHUNK_BYTES) {
+            if prefix.len() != PREFIX_BYTES
+                || count == 0
+                || count > links.len()
+                || count > limit.div_ceil(CHUNK_BYTES)
+            {
                 return Err(Error::Corrupt("page chunk count"));
             }
-            let body = read_chunks(store, &mut links, count, limit)?;
+            let body = read_chunks(store, &mut links, count, limit, prefix)?;
+            if body.len() <= CHUNK_BYTES {
+                return Err(Error::Corrupt("short overflow body"));
+            }
             Ok((body, links))
         }
         (CHUNKED_TREE, header) => {
@@ -151,7 +198,7 @@ pub fn read_body(store: &super::Pages, page: PageRef) -> Result<(Vec<u8>, Vec<Pa
             let body = if count == 0 {
                 Vec::new()
             } else {
-                read_chunks(store, &mut links, count, limit)?
+                read_chunks(store, &mut links, count, limit, &[])?
             };
             Ok((body, links))
         }
@@ -194,8 +241,9 @@ fn read_chunks(
     links: &mut Vec<PageRef>,
     count: usize,
     limit: usize,
+    prefix: &[u8],
 ) -> Result<Vec<u8>, Error> {
-    let mut body = Vec::new();
+    let mut body = prefix.to_vec();
     for (position, chunk) in links.drain(..count).enumerate() {
         match unframed(&store.read(chunk)?)? {
             (CHUNK, part)

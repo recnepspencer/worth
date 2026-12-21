@@ -283,7 +283,7 @@ pub(super) fn materialize(
                 let child = if rank.is_some() && tx.schema.rank_field(table).is_some() {
                     tx.mint_ranked(table, subject, decl.output())
                 } else {
-                    tx.mint(table)
+                    tx.mint(table, place.scope)
                 };
                 tx.rows.place(child, None, place)?;
                 names.hold(tx, writer, local, child)?;
