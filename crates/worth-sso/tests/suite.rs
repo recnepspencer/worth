@@ -33,6 +33,7 @@ mod suite {
     mod front_door;
     mod group_sync;
     mod inbound_oidc;
+    mod isolated_identity;
     mod mock_idp;
     mod oidc_client;
     mod oidc_flow;

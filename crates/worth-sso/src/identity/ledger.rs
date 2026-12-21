@@ -36,7 +36,7 @@ impl Ledger for Draft<'_, Identity, Record> {
 }
 
 /// Reads inside a governance attempt, tracked as an action's are.
-impl Ledger for GovernanceTx<'_, Identity> {
+impl<const WRITE: bool> Ledger for GovernanceTx<'_, Identity, WRITE> {
     fn read<R: WorthRecord>(&mut self, key: &[Value]) -> Result<Option<R>, Error>
     where
         Identity: Declares<Kept, R>,

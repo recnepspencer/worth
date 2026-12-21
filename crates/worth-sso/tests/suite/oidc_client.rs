@@ -83,7 +83,7 @@ pub fn tx_of(reply: &Reply) -> Test<String> {
 
 /// The login page finishing transaction `tx` for the signed-in browser:
 /// where it sends the browser next.
-pub fn complete(w: &World, cookie: &str, tx: &str) -> Test<Reply> {
+pub fn complete(w: &impl Front, cookie: &str, tx: &str) -> Test<Reply> {
     let body = binary(&AuthTxComplete {
         tx: BoundedString::new(tx)?,
     })?;
@@ -97,7 +97,7 @@ pub fn code_of(location: &str) -> Test<String> {
     Ok(code.ok_or("code")?.to_owned())
 }
 
-pub fn redeem(w: &World, code: &str, redirect: &str, verifier: &str) -> Test<Reply> {
+pub fn redeem(w: &impl Front, code: &str, redirect: &str, verifier: &str) -> Test<Reply> {
     let body = format!(
         "grant_type=authorization_code&code={}&redirect_uri={}&client_id={CLIENT}&code_verifier={}",
         encode(code),

@@ -104,7 +104,7 @@ pub(super) struct Unsealed {
 }
 
 impl Unsealed {
-    fn new(custody: KeyCustody) -> Self {
+    pub(super) fn new(custody: KeyCustody) -> Self {
         Self {
             custody,
             opened: RwLock::default(),
@@ -117,7 +117,8 @@ impl Unsealed {
         let ring = ring.ok_or(Error::UnknownKey(KeyId::new([0; 32])))?;
         let (mut active, mut verifying, mut retired) = (None, BTreeMap::new(), BTreeSet::new());
         for id in &ring.keys {
-            if *id != ring.active && ledger.spent(RETIRED_KEY, id.as_bytes())? {
+            // A restore can rewind the active slot past a later retirement.
+            if ledger.spent(RETIRED_KEY, id.as_bytes())? {
                 retired.insert(id_of(id));
                 continue;
             }

@@ -98,8 +98,8 @@ pub(super) fn require_active(
 
 /// The standing of the principal `principal_key` names, as committed when
 /// this governance attempt began, and the principal it is.
-pub(super) fn standing(
-    g: &mut GovernanceTx<'_, Identity>,
+pub(super) fn standing<const WRITE: bool>(
+    g: &mut GovernanceTx<'_, Identity, WRITE>,
     principal_key: &[u8],
 ) -> Result<(PrincipalId, PrincipalStatus), Error> {
     let principal = g.principal_id(principal_key);

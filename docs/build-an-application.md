@@ -1822,6 +1822,30 @@ sso.mount(&mut router)?;
 let admits = sso.authenticator(); // the HttpAuthenticator for application routes
 ```
 
+For a trusted CLI running alongside the identity writer, open a fresh
+snapshot for each command. Pass the stored refresh secret and the expected
+audience from application configuration.
+
+```rust
+let snapshot = Home::<Identity>::open_read_only(identity_path, config)?;
+let reader = IsolatedIdentityHome::new(snapshot);
+let secret = RefreshTokenSecret::from_wire(&stored_refresh)?;
+let claims = reader.authenticate_refresh(&secret, audience)?;
+let principal = &claims.principal_key;
+```
+
+The principal key identifies a local or federated account. The refresh
+claims expire at the family deadline. Inspection leaves the credential
+usable and issues no tokens. For a raw hybrid access token, use
+`reader.verify_bearer(token, audience, &custody)?`. The identity home's
+key custody opens the sealed keys for verification. Both methods use the
+home clock and return `Error::CredentialRefused` on authentication failure.
+
+A snapshot retains the authority selected at open. Reopen to observe a
+writer's later rotations, sign-outs, deactivations or key retirements.
+Keep this reader in trusted host code and use the live authenticator for
+ongoing HTTP requests and streams.
+
 `SsoConfig::client` registers an OpenID Connect client
 (`OidcClient::new(id, redirect_uri)`, public and using PKCE). Its `scope`
 can name the purpose that the access token acts for; naming a scope again,

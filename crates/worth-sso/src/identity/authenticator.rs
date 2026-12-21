@@ -1,4 +1,4 @@
-use super::revocation::RevocationView;
+use super::revocation::{Login, RevocationView};
 use crate::{codec::TokenVerifier, policy::TokenPolicy, Error, FederatedRevocationCache, KeyId};
 use http::{header::AUTHORIZATION, HeaderMap};
 use worth_http::{AuthenticatedCaller, CredentialStanding, HttpAuthenticator};
@@ -64,7 +64,7 @@ impl SsoAuthenticator {
                 revocations,
             } => {
                 let claims = tokens.verify(token, now)?;
-                if !revocations.admits(claims.session_id, now)? {
+                if !revocations.admits(Login::Bearer(&claims), now)? {
                     return Err(Error::FamilyRevoked);
                 }
                 (claims, None)

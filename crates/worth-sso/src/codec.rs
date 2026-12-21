@@ -30,9 +30,21 @@ pub struct TokenVerifier {
 impl TokenVerifier {
     /// Checks `token` at `now` against the ring key its header names.
     pub fn verify(&self, token: &str, now: Timestamp) -> Result<TokenClaims, Error> {
-        let token = UnverifiedToken::parse(token)?;
-        (self.ring.verifying(token.key_id())?).verify(&token, self.policy, &self.audience, now)
+        verify_with(token, self.policy, &self.audience, now, |id| {
+            self.ring.verifying(id)
+        })
     }
+}
+
+pub(crate) fn verify_with(
+    token: &str,
+    policy: TokenPolicy,
+    audience: &str,
+    now: Timestamp,
+    resolve: impl FnOnce(crate::KeyId) -> Result<std::sync::Arc<crate::HybridVerifyingKey>, Error>,
+) -> Result<TokenClaims, Error> {
+    let token = UnverifiedToken::parse(token)?;
+    resolve(token.key_id())?.verify(&token, policy, audience, now)
 }
 
 impl HybridKeyRing {
