@@ -31,7 +31,6 @@ mod suite {
     mod bookmark_authority;
     mod bookmark_pins;
     mod bookmark_races;
-    mod borrowed_query_names;
     mod bound_rules;
     mod bounded_jobs;
     mod branch_and_data_rights;
@@ -111,6 +110,7 @@ mod suite {
     mod live_scope_moves;
     mod live_switch_disclosure;
     mod lowering_refusals;
+    mod memo_retirement;
     mod merge_preview_and_log;
     mod merge_review_drafts;
     mod merge_review_rights;
@@ -129,6 +129,7 @@ mod suite {
     mod principal_grants;
     mod producer_dependencies;
     mod provider_standing_list;
+    mod public_faces;
     mod publication_gates;
     mod publication_preconditions;
     mod query_pages;
@@ -150,6 +151,7 @@ mod suite {
     mod s8_entity_identity_and_history;
     mod s8_scaling_regressions;
     mod same_branch_rebase;
+    mod same_named_row_types;
     mod schedule_definers;
     mod schedule_reads;
     mod scope_twins;

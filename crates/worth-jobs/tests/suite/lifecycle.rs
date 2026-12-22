@@ -9,7 +9,7 @@ use worth_jobs::{
 };
 use worth_query_host::{EffectState, PurposeId, Run};
 
-use super::world::{attach, Attach, Desk, Render, RenderInput, RenderOutput, Request, Test, World};
+use super::world::{attach, Attach, Render, RenderInput, RenderOutput, Request, Test, World};
 
 #[test]
 fn a_leased_attempt_lands_its_result_once_and_settles_the_effect() -> Test {
@@ -133,7 +133,7 @@ fn options_out_of_range_enqueue_nothing() -> Test {
 
 /// A kind sharing `Render`'s destination and operation, acting for
 /// another purpose.
-struct Proof;
+pub struct Proof;
 
 impl WorthJob for Proof {
     const DESTINATION: u64 = Render::DESTINATION;
@@ -144,8 +144,6 @@ impl WorthJob for Proof {
     type Output = RenderOutput;
     type Admit = Attach;
 }
-
-impl worth_query_decl::Declares<worth_query_decl::Effect, worth_jobs::JobDispatch<Proof>> for Desk {}
 
 #[test]
 fn a_lease_signed_for_one_purpose_never_admits_another_kinds_result() -> Test {

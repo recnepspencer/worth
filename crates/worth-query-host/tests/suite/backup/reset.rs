@@ -1,17 +1,9 @@
 //! Reset an authenticated route while it is reading an original WAL frame.
-use crate::suite::fixture::{clock, entrant, grant, HOME};
-use std::sync::{
-    mpsc::{sync_channel, Receiver, SyncSender},
-    Mutex,
-};
-use std::time::Duration;
+use crate::suite::fixture::{clock, entrant, grant, ParkedReads, HOME};
 use worth_query_decl::{
     worth_program, BranchAuthorization, RebacPolicy, WorthAbilities, WorthSchema,
 };
 use worth_query_host::{CursorKey, Home, HomeConfig, RamDisk, RamMedia, ReplicaSite};
-use worth_store::{
-    AchievedDurability, Error, Media, MediaCounterObserver, SyncStrength, WriterLease,
-};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthAbilities)]
 #[worth(abilities = "reset.operations")]
@@ -33,69 +25,12 @@ worth_program! {
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
-struct ParkRead {
-    disk: RamMedia,
-    parked: SyncSender<()>,
-    resume: Mutex<Receiver<()>>,
-}
-
-impl Media for ParkRead {
-    fn read_range(&self, name: &str, offset: u64, len: usize) -> Result<Vec<u8>, Error> {
-        if name.starts_with("wal/") && offset == 0 {
-            self.parked.send(()).unwrap();
-            self.resume
-                .lock()
-                .unwrap()
-                .recv_timeout(Duration::from_secs(30))
-                .unwrap();
-        }
-        self.disk.read_range(name, offset, len)
-    }
-    fn append(&self, name: &str, bytes: &[u8]) -> Result<u64, Error> {
-        self.disk.append(name, bytes)
-    }
-    fn sync(&self, name: &str, strength: SyncStrength) -> Result<AchievedDurability, Error> {
-        self.disk.sync(name, strength)
-    }
-    fn lock(&self) -> Result<WriterLease, Error> {
-        self.disk.lock()
-    }
-    fn write_at(&self, name: &str, offset: u64, bytes: &[u8]) -> Result<(), Error> {
-        self.disk.write_at(name, offset, bytes)
-    }
-    fn sync_namespace(&self, dir: &str) -> Result<(), Error> {
-        self.disk.sync_namespace(dir)
-    }
-    fn atomic_replace(&self, name: &str, bytes: &[u8]) -> Result<(), Error> {
-        self.disk.atomic_replace(name, bytes)
-    }
-    fn truncate(&self, name: &str, len: u64) -> Result<(), Error> {
-        self.disk.truncate(name, len)
-    }
-    fn remove(&self, name: &str) -> Result<(), Error> {
-        self.disk.remove(name)
-    }
-    fn list(&self, dir: &str) -> Result<Vec<String>, Error> {
-        self.disk.list(dir)
-    }
-    fn stat(&self, name: &str) -> Result<Option<u64>, Error> {
-        self.disk.stat(name)
-    }
-    fn observer(&self) -> MediaCounterObserver {
-        self.disk.observer()
-    }
-}
-
 #[test]
 fn empty_resume_supersedes_an_offer_during_wal_io() {
     use worth_query_host::Error as HostError;
-    let (parked, ready) = sync_channel(1);
-    let (release, resume) = sync_channel(1);
-    let media = ParkRead {
-        disk: RamMedia::new(&RamDisk::new()),
-        parked,
-        resume: Mutex::new(resume),
-    };
+    let (media, parked) = ParkedReads::of(&RamDisk::new(), |name, offset| {
+        name.starts_with("wal/") && offset == 0
+    });
     let config = || HomeConfig::new(HOME, clock(), CursorKey::new([2; 32]));
     let (home, _) = Home::<Catalog>::open(media, config()).unwrap();
     let principal = entrant(&home, "peer");
@@ -131,9 +66,9 @@ fn empty_resume_supersedes_an_offer_during_wal_io() {
     home.governance().register_principal(b"new").unwrap();
     let fresh = std::thread::scope(|scope| {
         let sending = scope.spawn(|| route.next(&source, &prior));
-        ready.recv_timeout(Duration::from_secs(30)).unwrap();
+        parked.arrived();
         let reset = source.next(principal, &[]);
-        release.send(()).unwrap();
+        parked.resume();
         assert!(matches!(
             sending.join().unwrap(),
             Err(HostError::ReplicaRole)

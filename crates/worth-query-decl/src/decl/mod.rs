@@ -4,6 +4,7 @@ mod ability;
 mod action;
 mod approval;
 mod branch;
+mod effect;
 mod entity;
 mod expression;
 mod extract;
@@ -26,6 +27,7 @@ pub use action::{
 pub use approval::{ApprovalRule, ApprovalTrigger};
 pub(crate) use branch::{check_branch_rules, protection_for};
 pub use branch::{BranchPattern, BranchRuleDecl, WorthBranch};
+pub use effect::EffectDecl;
 pub use entity::{
     AllOpen, DisclosedWith, EntityDecl, OneOfDecl, Openness, OwnerDecl, RowScope, UniqueDecl,
     WorthEntity, WorthOwned, WorthPrincipal,

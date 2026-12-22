@@ -6,10 +6,9 @@
 use std::sync::{Arc, Mutex};
 
 use worth_jobs::{
-    AdmissionMode, ExternalVersion, InboxDelivery, InboxKey, InboxStatus, OutOfOrderPolicy,
-    RejectReason, WebhookAdmission, WebhookConfig, WebhookMount, WorthWebhook,
+    AdmissionMode, ExternalVersion, InboxKey, InboxStatus, OutOfOrderPolicy, RejectReason,
+    WebhookAdmission, WebhookConfig, WebhookMount, WorthWebhook,
 };
-use worth_query_decl::{Declares, Effect};
 use worth_query_host::{EffectState, GrantTarget, PurposeId};
 
 use super::webhook_world::{
@@ -156,8 +155,6 @@ impl WorthWebhook for Mirror {
         Billing::version(event)
     }
 }
-
-impl Declares<Effect, InboxDelivery<Mirror>> for Shop {}
 
 #[test]
 fn a_stale_delivery_under_reconcile_is_superseded_then_handed_to_the_hook() -> Test {

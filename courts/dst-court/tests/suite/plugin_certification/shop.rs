@@ -9,8 +9,8 @@ use worth_jobs::{
     WebhookReply, WebhookRouteSpec, WorthJob, WorthWebhook,
 };
 use worth_query_decl::{
-    worth_program, BranchAuthorization, Declares, Effect, RebacPolicy, WorthAction,
-    WorthBinaryValue, WorthQuery, WorthSchema,
+    worth_program, BranchAuthorization, RebacPolicy, WorthAction, WorthBinaryValue, WorthQuery,
+    WorthSchema,
 };
 use worth_query_host::{
     Ability, CursorKey, EntityId, GrantTarget, HomeConfig, HomeId, KmsScope, LocalKmsProvider,
@@ -80,6 +80,7 @@ worth_program! {
     records: [JobRun, PluginRecord, WebhookInbox, ExternalCursor, WebhookReply],
     queries: [Mirrors, Ledgers],
     actions: [Request, Synced, Status, Book, SettleJob, AppendWebhook],
+    effects: [JobDispatch<Sync>, worth_jobs::InboxDelivery<Events>],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -103,8 +104,6 @@ impl WorthJob for Sync {
     type Admit = Synced;
 }
 
-impl Declares<Effect, JobDispatch<Sync>> for Shop {}
-
 /// The upstream's status events, which the plugin relays signed.
 pub struct Events;
 
@@ -125,8 +124,6 @@ impl WorthWebhook for Events {
         }
     }
 }
-
-impl Declares<Effect, worth_jobs::InboxDelivery<Events>> for Shop {}
 
 pub fn config(id: HomeId, clock: &Arc<ManualClock>) -> HomeConfig {
     HomeConfig::new(id, clock.clone(), CursorKey::new([3; 32]))

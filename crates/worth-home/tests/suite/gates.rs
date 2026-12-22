@@ -79,6 +79,7 @@ pub(crate) enum Gated {
     /// A sync of the write-ahead log.
     WalSync,
     WalRead,
+    BlobRead,
     Manifest,
     PublishedManifest,
     /// A spill of the in-memory WAL tail.
@@ -172,6 +173,9 @@ impl Media for GatedMedia {
 
     fn read_range(&self, name: &str, offset: u64, len: usize) -> Result<Vec<u8>, Error> {
         if matches!(self.gated, Gated::WalRead) && name.starts_with("wal/") {
+            self.gate.pass();
+        }
+        if matches!(self.gated, Gated::BlobRead) && name.starts_with("blobs/") {
             self.gate.pass();
         }
         let bytes = self.inner.read_range(name, offset, len)?;

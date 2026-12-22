@@ -46,7 +46,7 @@ impl<P: WorthProgram> InstalledRelease<P> {
         bound: (&ProducerRegistry, &RuleRegistry),
         deployment: [u8; 32],
     ) -> Result<Self, Error> {
-        let program = P::declaration()?;
+        let program = ProgramDecl::of::<P>()?;
         let lowered = lower(&program, &P::authorization(), config, bound)?;
         Ok(Self {
             home: config.home,

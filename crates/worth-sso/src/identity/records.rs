@@ -1,11 +1,10 @@
-//! The identity home's program: keyed home records, which never fork or
-//! rewind, and one action that writes them. Spend-once facts (a used
-//! grant, an ended family, a retired key, a counter step) are program
-//! nonces, which a restore re-applies even when it rewinds the records.
+//! The identity home's keyed home records, which never fork or rewind.
+//! Spend-once facts (a used grant, an ended family, a retired key, a
+//! counter step) are program nonces, which a restore re-applies even when
+//! it rewinds the records.
 use std::collections::BTreeSet;
 use worth_query_decl::{
-    worth_program, BoundedString, BranchAuthorization, InlineBytes, RebacPolicy, SecretEnvelope,
-    WorthAction, WorthQuery, WorthRecord, WorthSchema,
+    BoundedString, InlineBytes, SecretEnvelope, WorthQuery, WorthRecord, WorthSchema,
 };
 use worth_query_host::{Error, Timestamp, Value};
 
@@ -322,54 +321,6 @@ pub struct Watermark {
 #[derive(WorthQuery)]
 #[worth(query = "worth.sso.revocation_watermark", from = Watermark, public, order_by(epoch = desc), select(epoch, delta), limit = 1)]
 pub struct RevocationWatermark;
-
-/// Writes the identity home's records. Only this crate runs it.
-#[derive(WorthAction)]
-#[worth(
-    action = "worth.sso.record",
-    writes(
-        Family,
-        RefreshGrant,
-        CodeGrant,
-        SigningKey,
-        KeyRing,
-        Counter,
-        Passkey,
-        Ceremony,
-        RecoveryGrant,
-        TotpSeed,
-        AuthTx,
-        OidcCode,
-        CookieGrant,
-        Workload,
-        WorkloadCert,
-        RevocationWindow,
-        Federation,
-        FederatedTx,
-        FederatedUser,
-        FederatedName,
-        FederatedGroup,
-        StandingEntry,
-        StandingRoster,
-        Watermark
-    )
-)]
-pub(crate) struct Record {}
-
-// The identity home's program. Open a `Home<Identity>` and hand it to
-// `IdentityHome::open`.
-worth_program! {
-    pub struct Identity;
-    name: "worth.sso.identity",
-    entities: [Watermark],
-    records: [Family, RefreshGrant, CodeGrant, SigningKey, KeyRing, Counter, Passkey, Ceremony,
-        RecoveryGrant, TotpSeed, AuthTx, OidcCode, CookieGrant, Workload, WorkloadCert,
-        RevocationWindow, Federation, FederatedTx, FederatedUser, FederatedName, FederatedGroup,
-        StandingEntry, StandingRoster],
-    actions: [Record],
-    queries: [RevocationWatermark],
-    authorization: BranchAuthorization::all_from(RebacPolicy::new())
-}
 
 /// The key of a record keyed by one byte string.
 pub(crate) fn key(bytes: &[u8]) -> Result<[Value; 1], Error> {

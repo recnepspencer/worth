@@ -10,8 +10,8 @@ use std::time::Duration;
 use worth_query_decl::EntityRef;
 use worth_query_host::{
     reveal_intent, Ability, Acted, BranchId, CommitId, Disclosure, EffectPosture, Error, Fence,
-    Frame, FrontDoorOp, Grant, GrantTarget, Home, KmsScope, LocalKmsProvider, Pace,
-    PrincipalPolicy, Rights, Run, RunKey, Session, MAIN,
+    Frame, FrontDoorOp, Grant, GrantTarget, Home, KmsScope, LocalKmsProvider, MemoSweepLimits,
+    Pace, PrincipalPolicy, Rights, Run, RunKey, Session, MAIN,
 };
 
 use super::fixture::{
@@ -228,6 +228,9 @@ fn drive(op: FrontDoorOp, world: &World, session: &Session<Cad>) -> Outcome {
         FrontDoorOp::Schedules => outcome(home.tick_schedules(MAIN)),
         FrontDoorOp::RetireKeyedRuns => {
             outcome(home.storage().retire_keyed_runs(Duration::from_secs(60)))
+        }
+        FrontDoorOp::RetireMemos => {
+            outcome((home.storage()).retire_memos_within_budget(MemoSweepLimits::new(8, 8)))
         }
         FrontDoorOp::Reconcile => outcome(home.reconcile_branch(MAIN)),
     }

@@ -237,6 +237,9 @@ LIVE_PLANTS = {
     "duration-micros-owner": ("crates/worth-sso/src/assertion.rs",
                               "fn bypass(d: Duration) -> u128 { d.as_micros() }"),
     "grant-parent-walk": ("crates/worth-home/src/later_revocations.rs", "fn bypass(g: &G) { g.parent_grant(); }"),
+    "decl-declares-decision": ("crates/worth-query-decl/src/program/mod.rs", "pub use listed::sealed::Holds;"),
+    "decl-program-assembly": ("crates/worth-query-host/src/builder.rs",
+                              "fn bypass() { let _ = ProgramDecl::assemble(name, 1, &parts); }"),
     "signal-graph-owner": ("crates/worth-http/src/pending.rs",
                            "fn bypass() { let _ = worth_signal::Graph::<u64, u64>::new(); }"),
     **selftest_cases.STANDING_PLANTS, **selftest_cases.EXEC_PLANTS}

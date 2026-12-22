@@ -1,7 +1,7 @@
 error[E0308]: mismatched types
-  --> tests/suite/ui/unverified_lease.rs:50:33
+  --> tests/suite/ui/unverified_lease.rs:49:33
    |
-50 |     jobs.complete_job::<Render>(lease, &Pages { pages: 1 }, attach)?;
+49 |     jobs.complete_job::<Render>(lease, &Pages { pages: 1 }, attach)?;
    |          ---------------------- ^^^^^ expected `JobLeaseToken`, found `SignedJobLease`
    |          |
    |          arguments to this method are incorrect

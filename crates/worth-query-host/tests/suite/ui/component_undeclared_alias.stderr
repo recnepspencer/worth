@@ -5,14 +5,16 @@ error[E0277]: `Store` does not declare `Alias` as `worth_query_decl::Entity`
    |                             ^^^^^ not declared as `worth_query_decl::Entity` by this program
    |
    = note: add `Alias` to the worth_program! list of kind `worth_query_decl::Entity`; a listing in another list declares another kind
-help: the trait `Declares<Entity, Alias>` is not implemented for `Store`
-      but trait `Declares<Entity, Part>` is implemented for it
+help: the trait `Listed<Entity, Alias>` is not implemented for `Store`
+      but trait `Listed<Entity, Part>` is implemented for it
   --> tests/suite/ui/component_undeclared_alias.rs:16:1
    |
 16 | / worth_program! {
 17 | |     pub struct Store;
    | |____________________^
    = help: for that trait implementation, expected `Part`, found `Alias`
+   = note: required for `Store` to implement `worth_query_decl::program::listed::sealed::Holds<worth_query_decl::Entity, Alias>`
+   = note: required for `Store` to implement `Declares<worth_query_decl::Entity, Alias>`
 note: required by a bound in `worth_query_host::read::graph::<impl PinnedSnapshot<P>>::component`
   --> src/read/graph.rs
    |

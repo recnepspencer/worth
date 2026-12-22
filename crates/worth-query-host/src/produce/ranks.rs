@@ -132,7 +132,7 @@ impl ProducerRegistry {
                 }),
             )
         });
-        self.footprints.insert(E::ENTITY.table(), (E::ENTITY, bind));
+        self.footprints.insert(E::ENTITY.table(), bind);
     }
     pub(super) fn orders(
         &self,
@@ -197,13 +197,7 @@ impl ProducerRegistry {
                 ));
             }
         }
-        for (table, (entity, bind)) in &self.footprints {
-            if program.entity(entity.name()) != Some(entity) {
-                return Err(Error::unsupported(
-                    entity.name(),
-                    "a footprint's entity is declared otherwise than the program declares it",
-                ));
-            }
+        for (table, bind) in &self.footprints {
             let order = orders
                 .get_mut(table)
                 .ok_or(Error::unsupported("footprint", "missing rank declaration"))?;

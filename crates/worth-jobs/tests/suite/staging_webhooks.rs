@@ -9,11 +9,9 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use worth_jobs::{
-    AdmissionMode, Error, ExternalVersion, HmacVerifier, InboxDelivery, InboxKey, InboxStatus,
-    OutOfOrderPolicy, RejectReason, StagingPolicy, WebhookAdmission, WebhookConfig, WebhookMount,
-    WorthWebhook,
+    AdmissionMode, Error, ExternalVersion, HmacVerifier, InboxKey, InboxStatus, OutOfOrderPolicy,
+    RejectReason, StagingPolicy, WebhookAdmission, WebhookConfig, WebhookMount, WorthWebhook,
 };
-use worth_query_decl::{Declares, Effect};
 use worth_query_host::{
     Ability, BranchId, Draft, EntityId, Grant, GrantTarget, HomeWorker, Rights, MAIN,
 };
@@ -51,8 +49,6 @@ impl WorthWebhook for Staged {
         }
     }
 }
-
-impl Declares<Effect, InboxDelivery<Staged>> for Shop {}
 
 type Hook = Arc<Mutex<Option<Box<dyn FnOnce() + Send>>>>;
 

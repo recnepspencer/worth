@@ -1,0 +1,12 @@
+error[E0117]: only traits defined in the current crate can be implemented for types defined outside of the crate
+  --> tests/suite/ui/identity_fronting_another_program.rs:14:1
+   |
+14 | impl FaceOf<Behind<Mine>> for Identity {}
+   | ^^^^^--------------------^^^^^--------
+   |      |                        |
+   |      |                        `Identity` is not defined in the current crate
+   |      `Behind` is not defined in the current crate
+   |
+   = note: impl doesn't have any local type before any uncovered type parameters
+   = note: for more information see https://doc.rust-lang.org/reference/items/implementations.html#orphan-rules
+   = note: define and implement a trait or new type instead

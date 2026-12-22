@@ -1,0 +1,5 @@
+error: a `face_of` program only lists types the program behind it declares; that program states everything else
+ --> tests/suite/ui/public_face_restating_the_program.rs:3:14
+  |
+3 |     face_of: Whole,
+  |              ^^^^^

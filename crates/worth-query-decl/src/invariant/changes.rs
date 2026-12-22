@@ -13,7 +13,7 @@ use crate::{
 /// `RULE` to [`RuleDecl::changes`] with the watched rows and relations,
 /// the permitted keyed reads and a function taking [`RuleChanges`].
 // v2-guard: law-trait
-pub trait WorthRule {
+pub trait WorthRule: 'static {
     const RULE: RuleDecl;
 }
 

@@ -1,0 +1,60 @@
+error[E0277]: the trait bound `Cells: worth_query_decl::program::listed::sealed::Holds<Rule, Claimed>` is not satisfied
+  --> tests/suite/ui/declaration_claimed_by_hand.rs:40:34
+   |
+40 | impl Declares<Rule, Claimed> for Cells {}
+   |                                  ^^^^^ unsatisfied trait bound
+   |
+help: the trait `worth_query_decl::Listed<Rule, Claimed>` is not implemented for `Cells`
+  --> tests/suite/ui/declaration_claimed_by_hand.rs:32:1
+   |
+32 | / worth_program! {
+33 | |     pub struct Cells;
+   | |____________________^
+   = help: `Cells` implements trait `worth_query_decl::Listed<K, D>`:
+             worth_query_decl::Listed<Rule, Concealed>
+             worth_query_decl::Listed<Rule, Installed>
+             worth_query_decl::Listed<Rule, Misplaced>
+             worth_query_decl::Listed<Rule, Unchecked>
+             worth_query_decl::Listed<worth_query_decl::Entity, Body>
+   = note: required for `Cells` to implement `worth_query_decl::program::listed::sealed::Holds<Rule, Claimed>`
+note: required by a bound in `Declares`
+  --> src/program/listed.rs
+   |
+   | pub trait Declares<K, D>: sealed::Holds<K, D> {}
+   |                           ^^^^^^^^^^^^^^^^^^^ required by this bound in `Declares`
+   = note: `Declares` is a "sealed trait", because to implement it you also need to implement `worth_query_decl::program::listed::sealed::Holds`, which is not accessible; this is usually done to force you to use one of the provided types that already implement it
+   = help: the following type implements the trait:
+             P
+   = note: this error originates in the macro `worth_program` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0271]: type mismatch resolving `<(((Listing<Entity, Body>, Listing<Rule, Installed>, Listing<Rule, Concealed>, (), (), (), (), (), (), (), (), (), (), (), (), ()), (), (), (), (), (), (), (), (), (), (), (), (), (), (), ()), (), (), (), (), (), (), (), (), (), (), (), (), (), (), ()) as Lookup<Place<0, 0, 1>>>::Entry == Listing<Rule, Misplaced>`
+  --> tests/suite/ui/declaration_claimed_by_hand.rs:57:14
+   |
+57 |     proven::<Cells, Misplaced>();
+   |              ^^^^^ expected `Listing<Rule, Misplaced>`, found `Listing<Rule, Installed>`
+   |
+   = note: expected struct `Listing<Rule, Misplaced>`
+              found struct `Listing<Rule, Installed>`
+   = note: required for `Cells` to implement `worth_query_decl::program::listed::sealed::Holds<Rule, Misplaced>`
+   = note: required for `Cells` to implement `Declares<Rule, Misplaced>`
+note: required by a bound in `proven`
+  --> tests/suite/ui/declaration_claimed_by_hand.rs:52:39
+   |
+52 | fn proven<P: Declares<Entity, Body> + Declares<Rule, R>, R>() {}
+   |                                       ^^^^^^^^^^^^^^^^^ required by this bound in `proven`
+
+error[E0271]: type mismatch resolving `<(((Listing<Entity, Body>, Listing<Rule, Installed>, Listing<Rule, Concealed>, (), (), (), (), (), (), (), (), (), (), (), (), ()), (), (), (), (), (), (), (), (), (), (), (), (), (), (), ()), (), (), (), (), (), (), (), (), (), (), (), (), (), (), ()) as Lookup<Place<0, 0, 2>>>::Entry == Listing<Rule, Unchecked>`
+  --> tests/suite/ui/declaration_claimed_by_hand.rs:58:14
+   |
+58 |     proven::<Cells, Unchecked>();
+   |              ^^^^^ expected `Listing<Rule, Unchecked>`, found `Listing<Rule, Concealed>`
+   |
+   = note: expected struct `Listing<Rule, Unchecked>`
+              found struct `Listing<Rule, Concealed>`
+   = note: required for `Cells` to implement `worth_query_decl::program::listed::sealed::Holds<Rule, Unchecked>`
+   = note: required for `Cells` to implement `Declares<Rule, Unchecked>`
+note: required by a bound in `proven`
+  --> tests/suite/ui/declaration_claimed_by_hand.rs:52:39
+   |
+52 | fn proven<P: Declares<Entity, Body> + Declares<Rule, R>, R>() {}
+   |                                       ^^^^^^^^^^^^^^^^^ required by this bound in `proven`

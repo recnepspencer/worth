@@ -454,9 +454,35 @@ preserve the target branch's reports and sequence floors.
 makes grants flow along a relation. For example, a grant on a folder covers
 the documents filed in it.
 
-**Assembly.** `Planner::declaration()?` (the `WorthProgram` trait) assembles
-and validates the program. A home will not open on a program that does not
-assemble.
+**Assembly.** `ProgramDecl::of::<Planner>()?` assembles and validates the
+program. A home will not open on a program that does not assemble.
+
+Listing a type is the only way to declare it. A bound such as
+`P: Declares<Rule, CreditLimit>` therefore proves that `P` installs that rule,
+and implementing `Declares` by hand does not compile. The list names each type
+and is as public as the program, so every listed type is too. Making a type `pub`
+in a private module does not hide it: another crate can take the type out of
+the list. To keep a type to your crate, declare the program privately and
+publish a face of it that lists what others may use:
+
+```rust
+worth_program! {
+    pub(crate) struct Whole;
+    name: "acme.store",
+    entities: [Notice], records: [Secret], actions: [Record],
+    authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+}
+worth_program! {
+    pub struct Store;
+    face_of: Whole,
+    entities: [Notice],
+}
+```
+
+`Store` is the same program, with the same name, version, authorization and
+stored rows. Applications open and hold `Home<Store>`. Your crate calls
+`home.behind::<Whole>()?` for the same open home with the private types. No
+other crate can name `Whole` or say that `Store` fronts another program.
 
 ## 4. Open a home and grant rights
 
@@ -1494,7 +1520,9 @@ another edit. For the current head, use `session.blobs().open(vault, Vault::DRAW
 Both check disclosure at open time. An empty slot returns `None`. A reader
 keeps its bytes available after the pin drops, so drop it when done.
 For maintenance, pass only the deletion limits to
-`home.storage().reclaim_within_budget(limits)?`.
+`home.storage().reclaim_within_budget(limits)?`. Durable memo entries have
+[their own retirement](memoization.md#retiring-durable-entries), which
+releases the blobs of their outputs. A running worker does both.
 
 ### Keep HTTP clients in sync with the mounted router
 
@@ -2891,13 +2919,14 @@ jobs.intakes().reject(AI_QUOTES, &lead, other_intake)?;
 
 ## 9. Effects and schedules
 
-For a local process, declare a typed message and send it from an
-`effect = external` action with `draft.send(&DispatchPo { order: 42 })?`.
+For a local process, declare a typed message, list it in the program's
+`effects`, and send it from an `effect = external` action with
+`draft.send(&DispatchPo { order: 42 })?`.
 Include a business identifier in the payload. Identical payloads at the
 same destination and operation share a provider key within a Home.
 
 ```rust
-use worth_query_decl::{Declares, Effect, WorthBinaryValue};
+use worth_query_decl::WorthBinaryValue;
 use worth_query_host::WorthEffect;
 
 #[derive(WorthBinaryValue)]
@@ -2907,7 +2936,7 @@ impl WorthEffect for DispatchPo {
     const DESTINATION: u64 = 7;
     const OPERATION: u64 = 1;
 }
-impl Declares<Effect, DispatchPo> for Orders {}
+// worth_program! { pub struct Orders; … effects: [DispatchPo], … }
 
 let worker = home.worker()
     .on_effect::<DispatchPo>(|send, po| provider_send(send, po))

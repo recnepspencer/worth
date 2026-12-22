@@ -55,8 +55,6 @@ macro_rules! staged_kind {
             type Output = RenderOutput;
             type Admit = Attach;
         }
-
-        impl Declares<Effect, JobDispatch<$kind>> for Desk {}
     };
 }
 

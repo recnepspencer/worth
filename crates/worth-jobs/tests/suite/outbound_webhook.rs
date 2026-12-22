@@ -6,10 +6,9 @@ use std::sync::mpsc::{self, Receiver};
 use std::time::Duration;
 
 use worth_jobs::{
-    AdmissionMode, Error, ExternalVersion, HmacVerifier, HybridWebhookVerifier, InboxDelivery,
-    InboxStatus, OutOfOrderPolicy, OutboundSigner, OutboundWebhooks, RejectReason, SealedSecret,
-    SignedWebhook, StagingPolicy, WebhookAdmission, WebhookConfig, WorthWebhook,
-    WorthWebhookIngress,
+    AdmissionMode, Error, ExternalVersion, HmacVerifier, HybridWebhookVerifier, InboxStatus,
+    OutOfOrderPolicy, OutboundSigner, OutboundWebhooks, RejectReason, SealedSecret, SignedWebhook,
+    StagingPolicy, WebhookAdmission, WebhookConfig, WorthWebhook, WorthWebhookIngress,
 };
 use worth_query_decl::{Declares, Effect};
 use worth_query_host::{
@@ -27,8 +26,6 @@ impl WorthEffect for PartnerAck {
     const DESTINATION: u64 = 0x5041_0001;
     const OPERATION: u64 = 1;
 }
-
-impl Declares<Effect, PartnerAck> for Shop {}
 
 /// Shipment notices, as the partner's home receives them.
 pub struct Notices;
@@ -50,8 +47,6 @@ impl WorthWebhook for Notices {
         }
     }
 }
-
-impl Declares<Effect, InboxDelivery<Notices>> for Shop {}
 
 fn key(w: &World, label: &'static str) -> Test<HybridSigningKey> {
     Ok(HybridSigningKey::create(&w.kms, binding(&w.scope, label))?.0)
@@ -343,8 +338,6 @@ impl WorthWebhook for StagedReplies {
         Partner::correlation(event)
     }
 }
-
-impl Declares<Effect, InboxDelivery<StagedReplies>> for Shop {}
 
 #[test]
 fn a_quarantined_reply_still_confirms_the_notice_it_answers() -> Test {

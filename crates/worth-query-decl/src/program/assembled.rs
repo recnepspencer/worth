@@ -19,7 +19,7 @@ use super::uses::check_uses;
 use crate::decl::protection_for;
 use crate::names::check_name;
 use crate::row::row_shape;
-use crate::{EntityDecl, Error, IndexDecl, RecordDecl, RelationDecl};
+use crate::{EffectDecl, EntityDecl, Error, IndexDecl, RecordDecl, RelationDecl};
 
 /// Which end of a relation the covered entity occupies.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -42,10 +42,21 @@ pub struct ProgramDecl {
     produced: BTreeMap<&'static str, FieldPolicy>,
 }
 
+/// Refuses an effect installed twice: it is its type, so a second one is
+/// the same message again.
+fn check_effects(effects: &[EffectDecl]) -> Result<(), Error> {
+    let mut installed = effects.iter().enumerate();
+    match installed.any(|(at, effect)| effects.iter().take(at).any(|one| one == effect)) {
+        true => Err(Error::invalid("effects", "one effect is installed twice")),
+        false => Ok(()),
+    }
+}
+
 impl ProgramDecl {
     /// Checks and lowers `parts` as the program `name` at `version`.
     pub fn assemble(name: &'static str, version: u16, parts: &ProgramParts) -> Result<Self, Error> {
         check_name(name)?;
+        check_effects(parts.effects)?;
         let catalog = Catalog::new(parts)?;
         check_rows(&catalog)?;
         check_classes(&catalog)?;
@@ -80,6 +91,7 @@ impl ProgramDecl {
             policies: _,
             naming: _,
             observed: _,
+            effects: _,
         } = *parts;
         let mut schemas = BTreeMap::new();
         for entity in entities {

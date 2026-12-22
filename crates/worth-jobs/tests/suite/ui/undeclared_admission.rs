@@ -1,7 +1,7 @@
 //! A job admits only through an action its program declares.
 use worth_jobs::{AdmissionMode, Error, JobDispatch, JobHost, JobRun, SettleJob, SignedJobLease, WorthJob};
 use worth_query_decl::{
-    worth_program, BranchAuthorization, Declares, Effect, RebacPolicy, WorthAction, WorthBinaryValue,
+    worth_program, BranchAuthorization, RebacPolicy, WorthAction, WorthBinaryValue,
 };
 use worth_query_host::PurposeId;
 
@@ -19,6 +19,7 @@ worth_program! {
     version: 1,
     records: [JobRun],
     actions: [Attach, SettleJob],
+    effects: [JobDispatch<Render>],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -39,8 +40,6 @@ impl WorthJob for Render {
     type Output = Pages;
     type Admit = Stray;
 }
-
-impl Declares<Effect, JobDispatch<Render>> for Desk {}
 
 fn admit(jobs: &JobHost<Desk>, lease: SignedJobLease) -> Result<(), Error> {
     let token = jobs.verify(&lease)?;

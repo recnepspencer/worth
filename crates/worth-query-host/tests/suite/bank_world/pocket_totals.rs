@@ -6,7 +6,7 @@ use super::program::{
     Teller, NORTH, TELLER,
 };
 use super::sub_accounts::reader_of;
-use worth_query_decl::{Declares, EntityRef, GroupIndex, Index, IndexDecl, IndexKind, WorthIndex};
+use worth_query_decl::EntityRef;
 use worth_query_host::{Error, GrantTarget, Home, PinnedSnapshot, Session};
 
 pub(super) fn opened() -> (Home<Bank>, Session<Bank>, EntityRef<Account>) {
@@ -271,34 +271,6 @@ fn release_discards_a_computed_total_on_rewind_or_revocation() {
         matches!(pin.group_total::<ByPocket>(owner,7),Err(Error::NotFound(id)) if id==owner.id())
     );
     assert!(clock.ran());
-}
-
-struct Forged;
-impl WorthIndex for Forged {
-    type On = Allocation;
-    const INDEX: IndexDecl = IndexDecl::new(
-        "bank.by_pocket",
-        "bank.allocation",
-        IndexKind::GroupSum {
-            owner: 0,
-            bucket: 1,
-            amount: 2,
-            unit: "bank.euro_cent",
-        },
-    );
-}
-impl GroupIndex for Forged {
-    type Owner = Account;
-}
-impl Declares<Index, Forged> for Bank {}
-
-#[test]
-fn matching_name_cannot_reinterpret_an_installed_unit() {
-    let (_home, teller, owner) = opened();
-    assert!(matches!(
-        teller.pin().unwrap().group_total::<Forged>(owner, 7),
-        Err(Error::Unsupported { .. })
-    ));
 }
 
 #[test]

@@ -5,7 +5,8 @@
 //! sync plugin writes orders and only reads lines, the pricing plugin
 //! writes lines and only reads orders.
 use worth_jobs::{
-    AppendWebhook, ExternalCursor, JobRun, PluginRecord, SettleJob, WebhookInbox, WebhookReply,
+    AppendWebhook, ExternalCursor, InboxDelivery, JobDispatch, JobRun, PluginRecord, SettleJob,
+    WebhookInbox, WebhookReply,
 };
 use worth_query_decl::{
     worth_program, BoundedString, BranchAuthorization, EntityRef, Principal, RebacPolicy,
@@ -13,6 +14,7 @@ use worth_query_decl::{
 };
 use worth_query_host::{PurposeId, ScopeKey};
 
+use crate::erp::{ErpPrices, ErpShipments, SyncPurchaseOrderToErp};
 use crate::gate::{Main, PriceReview};
 
 /// The scope every order is keyed in.
@@ -164,6 +166,10 @@ worth_program! {
     ],
     branches: [Main],
     policies: [PriceReview],
+    effects: [
+        JobDispatch<SyncPurchaseOrderToErp>,
+        InboxDelivery<ErpShipments>, InboxDelivery<ErpPrices>,
+    ],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

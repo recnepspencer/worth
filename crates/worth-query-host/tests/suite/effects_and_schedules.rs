@@ -66,6 +66,7 @@ worth_program! {
     entities: [Ticket],
     queries: [AllTickets],
     actions: [Edit, Notify, File],
+    effects: [worker::Notice],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

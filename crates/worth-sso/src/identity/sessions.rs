@@ -3,7 +3,8 @@
 //! one ends the family. Read-only authentication refuses it without a write.
 use super::{
     ledger::{end, ended, logouts, sign_out, Ledger, EPOCH},
-    records::{bytes, key, Family, Identity, Record, RefreshGrant, AUDIENCE, USED_REFRESH},
+    program::{IdentityStore, Record},
+    records::{bytes, key, Family, RefreshGrant, AUDIENCE, USED_REFRESH},
     revocation::Login,
     subjects::require_active,
     IdentityHome, SubjectId,
@@ -110,7 +111,7 @@ pub(super) fn draw_family_id() -> Result<[u8; 16], Error> {
 /// Begins family `id` of `terms` in this attempt, rotated next by
 /// `refresh`.
 pub(super) fn begin(
-    w: &mut Draft<'_, Identity, Record>,
+    w: &mut Draft<'_, IdentityStore, Record>,
     terms: &Terms,
     id: [u8; 16],
     refresh: RefreshTokenDigest,

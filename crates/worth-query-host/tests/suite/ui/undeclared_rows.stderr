@@ -6,19 +6,21 @@ error[E0277]: `Shop` does not declare `Unlisted` as `worth_query_decl::Entity`
    |                   |
    |                   required by a bound introduced by this call
    |
-help: the trait `Declares<worth_query_decl::Entity, Unlisted>` is not implemented for `Shop`
+help: the trait `worth_query_decl::Listed<worth_query_decl::Entity, Unlisted>` is not implemented for `Shop`
   --> tests/suite/ui/undeclared_rows.rs:39:1
    |
 39 | / worth_program! {
 40 | |     pub struct Shop;
    | |___________________^
    = note: add `Unlisted` to the worth_program! list of kind `worth_query_decl::Entity`; a listing in another list declares another kind
-   = help: `Shop` implements trait `Declares<K, D>`:
-             Declares<worth_query_decl::Action, List>
-             Declares<worth_query_decl::Action, Stock>
-             Declares<worth_query_decl::Entity, Bin>
-             Declares<worth_query_decl::Entity, Listed>
-             Declares<worth_query_decl::Entity, Shelf>
+   = help: `Shop` implements trait `worth_query_decl::Listed<K, D>`:
+             worth_query_decl::Listed<worth_query_decl::Action, List>
+             worth_query_decl::Listed<worth_query_decl::Action, Stock>
+             worth_query_decl::Listed<worth_query_decl::Entity, Bin>
+             worth_query_decl::Listed<worth_query_decl::Entity, Listed>
+             worth_query_decl::Listed<worth_query_decl::Entity, Shelf>
+   = note: required for `Shop` to implement `worth_query_decl::program::listed::sealed::Holds<worth_query_decl::Entity, Unlisted>`
+   = note: required for `Shop` to implement `Declares<worth_query_decl::Entity, Unlisted>`
 note: required by a bound in `worth_query_host::write::rows::<impl Draft<'_, P, A>>::insert`
   --> src/write/rows.rs
    |
@@ -69,19 +71,21 @@ error[E0277]: `Shop` does not declare `Unlisted` as `worth_query_decl::Entity`
    |                      |
    |                      required by a bound introduced by this call
    |
-help: the trait `Declares<worth_query_decl::Entity, Unlisted>` is not implemented for `Shop`
+help: the trait `worth_query_decl::Listed<worth_query_decl::Entity, Unlisted>` is not implemented for `Shop`
   --> tests/suite/ui/undeclared_rows.rs:39:1
    |
 39 | / worth_program! {
 40 | |     pub struct Shop;
    | |___________________^
    = note: add `Unlisted` to the worth_program! list of kind `worth_query_decl::Entity`; a listing in another list declares another kind
-   = help: `Shop` implements trait `Declares<K, D>`:
-             Declares<worth_query_decl::Action, List>
-             Declares<worth_query_decl::Action, Stock>
-             Declares<worth_query_decl::Entity, Bin>
-             Declares<worth_query_decl::Entity, Listed>
-             Declares<worth_query_decl::Entity, Shelf>
+   = help: `Shop` implements trait `worth_query_decl::Listed<K, D>`:
+             worth_query_decl::Listed<worth_query_decl::Action, List>
+             worth_query_decl::Listed<worth_query_decl::Action, Stock>
+             worth_query_decl::Listed<worth_query_decl::Entity, Bin>
+             worth_query_decl::Listed<worth_query_decl::Entity, Listed>
+             worth_query_decl::Listed<worth_query_decl::Entity, Shelf>
+   = note: required for `Shop` to implement `worth_query_decl::program::listed::sealed::Holds<worth_query_decl::Entity, Unlisted>`
+   = note: required for `Shop` to implement `Declares<worth_query_decl::Entity, Unlisted>`
 note: required by a bound in `worth_query_host::read::access::<impl PinnedSnapshot<P>>::row`
   --> src/read/access.rs
    |

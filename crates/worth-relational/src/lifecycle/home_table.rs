@@ -47,6 +47,8 @@ pub enum HomeOperation {
     DriveEffects,
     /// `Home::retire_keyed_runs`.
     RetireKeyedRuns,
+    /// `Home::retire_memos`.
+    RetireMemos,
     /// `Home::set_effect_posture`.
     SetEffectPosture,
     /// `Home::environment_fork`.
@@ -79,6 +81,7 @@ impl HomeOperation {
         Self::ReportEffect,
         Self::DriveEffects,
         Self::RetireKeyedRuns,
+        Self::RetireMemos,
         Self::SetEffectPosture,
         Self::EnvironmentFork,
         Self::Checkpoint,
@@ -139,6 +142,7 @@ impl HomeOperation {
             | Self::WriteRecords
             | Self::ResumeProbe
             | Self::RetireKeyedRuns
+            | Self::RetireMemos
             | Self::SetEffectPosture => HomeStageSpec {
                 fence: F::Publication,
                 principal: P::Trusted,

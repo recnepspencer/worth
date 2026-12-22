@@ -6,22 +6,24 @@ error[E0277]: `Cell` does not declare `Health` as `worth_query_decl::Observed`
    |                     |
    |                     required by a bound introduced by this call
    |
-help: the trait `Declares<worth_query_decl::Observed, Health>` is not implemented for `Cell`
+help: the trait `worth_query_decl::Listed<worth_query_decl::Observed, Health>` is not implemented for `Cell`
   --> tests/suite/ui/undeclared_channel.rs:18:1
    |
 18 | / worth_program! {
 19 | |     struct Cell;
    | |_______________^
    = note: add `Health` to the worth_program! list of kind `worth_query_decl::Observed`; a listing in another list declares another kind
-help: `Cell` implements trait `Declares<K, D>`
+help: `Cell` implements trait `worth_query_decl::Listed<K, D>`
   --> tests/suite/ui/undeclared_channel.rs:18:1
    |
 18 | / worth_program! {
 19 | |     struct Cell;
    | |               ^
    | |               |
-   | |_______________`Declares<worth_query_decl::Action, Schedule>`
-   |                 `Declares<worth_query_decl::Entity, Job>`
+   | |_______________`worth_query_decl::Listed<worth_query_decl::Action, Schedule>`
+   |                 `worth_query_decl::Listed<worth_query_decl::Entity, Job>`
+   = note: required for `Cell` to implement `worth_query_decl::program::listed::sealed::Holds<worth_query_decl::Observed, Health>`
+   = note: required for `Cell` to implement `Declares<worth_query_decl::Observed, Health>`
 note: required by a bound in `worth_query_host::session::observed::<impl Session<P>>::report`
   --> src/session/observed.rs
    |
@@ -38,22 +40,24 @@ error[E0277]: `Cell` does not declare `Health` as `worth_query_decl::Observed`
 26 |     let _ = session.observed::<Health>(session.principal());
    |                     ^^^^^^^^ not declared as `worth_query_decl::Observed` by this program
    |
-help: the trait `Declares<worth_query_decl::Observed, Health>` is not implemented for `Cell`
+help: the trait `worth_query_decl::Listed<worth_query_decl::Observed, Health>` is not implemented for `Cell`
   --> tests/suite/ui/undeclared_channel.rs:18:1
    |
 18 | / worth_program! {
 19 | |     struct Cell;
    | |_______________^
    = note: add `Health` to the worth_program! list of kind `worth_query_decl::Observed`; a listing in another list declares another kind
-help: `Cell` implements trait `Declares<K, D>`
+help: `Cell` implements trait `worth_query_decl::Listed<K, D>`
   --> tests/suite/ui/undeclared_channel.rs:18:1
    |
 18 | / worth_program! {
 19 | |     struct Cell;
    | |               ^
    | |               |
-   | |_______________`Declares<worth_query_decl::Action, Schedule>`
-   |                 `Declares<worth_query_decl::Entity, Job>`
+   | |_______________`worth_query_decl::Listed<worth_query_decl::Action, Schedule>`
+   |                 `worth_query_decl::Listed<worth_query_decl::Entity, Job>`
+   = note: required for `Cell` to implement `worth_query_decl::program::listed::sealed::Holds<worth_query_decl::Observed, Health>`
+   = note: required for `Cell` to implement `Declares<worth_query_decl::Observed, Health>`
 note: required by a bound in `worth_query_host::session::observed::<impl Session<P>>::observed`
   --> src/session/observed.rs
    |
@@ -70,22 +74,24 @@ error[E0277]: `Cell` does not declare `Health` as `worth_query_decl::Observed`
 27 |     let _ = draft.require_fresh::<Health>(session.principal());
    |                   ^^^^^^^^^^^^^ not declared as `worth_query_decl::Observed` by this program
    |
-help: the trait `Declares<worth_query_decl::Observed, Health>` is not implemented for `Cell`
+help: the trait `worth_query_decl::Listed<worth_query_decl::Observed, Health>` is not implemented for `Cell`
   --> tests/suite/ui/undeclared_channel.rs:18:1
    |
 18 | / worth_program! {
 19 | |     struct Cell;
    | |_______________^
    = note: add `Health` to the worth_program! list of kind `worth_query_decl::Observed`; a listing in another list declares another kind
-help: `Cell` implements trait `Declares<K, D>`
+help: `Cell` implements trait `worth_query_decl::Listed<K, D>`
   --> tests/suite/ui/undeclared_channel.rs:18:1
    |
 18 | / worth_program! {
 19 | |     struct Cell;
    | |               ^
    | |               |
-   | |_______________`Declares<worth_query_decl::Action, Schedule>`
-   |                 `Declares<worth_query_decl::Entity, Job>`
+   | |_______________`worth_query_decl::Listed<worth_query_decl::Action, Schedule>`
+   |                 `worth_query_decl::Listed<worth_query_decl::Entity, Job>`
+   = note: required for `Cell` to implement `worth_query_decl::program::listed::sealed::Holds<worth_query_decl::Observed, Health>`
+   = note: required for `Cell` to implement `Declares<worth_query_decl::Observed, Health>`
 note: required by a bound in `worth_query_host::write::observed::<impl Draft<'_, P, A>>::require_fresh`
   --> src/write/observed.rs
    |

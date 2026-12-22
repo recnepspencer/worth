@@ -138,6 +138,8 @@ pub struct RuleDecl {
     /// The host-bound rule type, so only a binding made for that very
     /// type decides it; `None` for a rule deciding by its declared check.
     bound_type: Option<fn() -> TypeId>,
+    /// The type [`RuleDecl::of`] took the rule from.
+    listed_as: Option<fn() -> TypeId>,
 }
 
 /// A row callback never receives a measured value. A host-bound rule
@@ -179,12 +181,20 @@ impl<I: WorthInvariant> WorthRule for I {
             check: |scope, rows, reads| decide(I::NAME, I::FOLLOWS, (scope, rows, reads), I::check),
         },
         bound_type: None,
+        listed_as: None,
     };
 }
 
 impl RuleDecl {
     pub const fn of<I: WorthRule>() -> Self {
-        I::RULE
+        Self {
+            listed_as: Some(TypeId::of::<I>),
+            ..I::RULE
+        }
+    }
+
+    pub(crate) fn listed_as(&self) -> Option<TypeId> {
+        self.listed_as.map(|rule| rule())
     }
 
     /// Check net edits to one or more row types or relations. The first
@@ -207,6 +217,7 @@ impl RuleDecl {
                 check,
             },
             bound_type: None,
+            listed_as: None,
         }
     }
 
@@ -231,6 +242,7 @@ impl RuleDecl {
                 reads: R::READS,
             },
             bound_type: Some(bound_type),
+            listed_as: None,
         }
     }
 
@@ -246,6 +258,7 @@ impl RuleDecl {
                 prepare: |change| prepare(change, I::prepare_scope),
             },
             bound_type: Some(bound_type),
+            listed_as: None,
         }
     }
 
@@ -262,6 +275,7 @@ impl RuleDecl {
                 owner: I::Owner::ENTITY,
             },
             bound_type: None,
+            listed_as: None,
         }
     }
 

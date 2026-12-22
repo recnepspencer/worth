@@ -13,7 +13,8 @@ use worth_home::{
 use worth_id::{BranchId, EntityId, HomeId, TableId};
 use worth_relational::{
     CommitLifecycle, DriverOutcome, DurabilityPolicy, EffectIntent, EffectPosture, Error,
-    ForkGrantCeiling, HomeOperation, ReconcileOutcome, Resolutions, Sharing, Tx, MAIN,
+    ForkGrantCeiling, HomeOperation, MemoStanding, MemoSweepLimits, ReconcileOutcome, Resolutions,
+    Sharing, Tx, MAIN,
 };
 use worth_store::{RamDisk, RamMedia};
 use worth_value::{Timestamp, Value};
@@ -248,6 +249,11 @@ pub(super) fn home_op(world: &mut World, op: HomeOperation) -> Reached {
         HomeOperation::DriveEffects => done(home.drive_effects(&Completing, 4)),
         HomeOperation::RetireKeyedRuns => {
             done(home.retire_keyed_runs(Timestamp::from_unix_micros(1)))
+        }
+        HomeOperation::RetireMemos => {
+            done(home.retire_memos(None, MemoSweepLimits::new(8, 8), 0, |_| {
+                MemoStanding::Superseded
+            }))
         }
         HomeOperation::SetEffectPosture => done(home.set_effect_posture(EffectPosture::Live)),
         HomeOperation::EnvironmentFork => done(environment(world)),

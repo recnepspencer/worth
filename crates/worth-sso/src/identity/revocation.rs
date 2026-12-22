@@ -1,6 +1,7 @@
 use super::{
     ledger::{ended, Ledger},
-    records::{key, Family, Identity},
+    program::IdentityStore,
+    records::{key, Family},
 };
 use crate::{Error, TokenClaims};
 use std::fmt;
@@ -13,12 +14,12 @@ use worth_query_host::{Home, PrincipalId, PrincipalStatus, Timestamp};
 /// the same home is seen by the next ask.
 #[derive(Clone)]
 pub struct RevocationView {
-    home: Home<Identity>,
+    home: Home<IdentityStore>,
     service: PrincipalId,
 }
 
 impl RevocationView {
-    pub(crate) fn new(home: Home<Identity>, service: PrincipalId) -> Self {
+    pub(crate) fn new(home: Home<IdentityStore>, service: PrincipalId) -> Self {
         Self { home, service }
     }
 

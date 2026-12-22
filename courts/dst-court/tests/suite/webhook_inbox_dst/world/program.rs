@@ -47,6 +47,7 @@ worth_program! {
     records: [WebhookInbox, ExternalCursor, WebhookReply],
     queries: [Payments],
     actions: [RecordPayment, Notify, AppendWebhook],
+    effects: [InboxDelivery<Billing>, InboxDelivery<Ledger>, Notice],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -77,8 +78,6 @@ impl WorthWebhook for Billing {
     }
 }
 
-impl Declares<Effect, InboxDelivery<Billing>> for Till {}
-
 /// A ledger whose payments are quarantined, signed under its own secret.
 pub struct Ledger;
 
@@ -97,8 +96,6 @@ impl WorthWebhook for Ledger {
     }
 }
 
-impl Declares<Effect, InboxDelivery<Ledger>> for Till {}
-
 /// The ledger's signing secret; it never rotates.
 pub const LEDGER_SECRET: &[u8] = b"whsec-ledger-0123456789abcdef";
 
@@ -113,8 +110,6 @@ impl WorthEffect for Notice {
     const DESTINATION: u64 = 0x5449_4c02;
     const OPERATION: u64 = 1;
 }
-
-impl Declares<Effect, Notice> for Till {}
 
 pub fn record(d: &mut Draft<'_, Till, RecordPayment>, event: &InvoicePaid) -> Result<(), Error> {
     d.in_scope(SCOPE).insert(Payment {

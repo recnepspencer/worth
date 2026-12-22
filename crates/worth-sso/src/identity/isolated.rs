@@ -1,13 +1,13 @@
 use super::{
     keys::Unsealed,
-    records::Identity,
+    program::{Identity, IdentityStore},
     revocation::Login,
     sessions::{check_refresh, family_claims, Refresh},
     subjects::standing,
     KeyCustody,
 };
 use crate::{codec::verify_with, Error, RefreshTokenSecret, TokenClaims, TokenPolicy};
-use worth_query_host::IsolatedHome;
+use worth_query_host::{GovernanceTx, IsolatedHome};
 
 /// Trusted authentication against the selected identity snapshot. Open a
 /// fresh directory snapshot for each command to see later revocations.
@@ -44,6 +44,13 @@ impl IsolatedIdentityHome {
         Self(snapshot)
     }
 
+    fn govern_read<R>(
+        &self,
+        read: impl FnOnce(&mut GovernanceTx<'_, IdentityStore, false>) -> Result<R, Error>,
+    ) -> Result<R, Error> {
+        self.0.behind()?.govern_read(read)
+    }
+
     /// Authenticate the current local or federated refresh grant without
     /// spending it. The claims expire at the family's refresh deadline.
     pub fn authenticate_refresh(
@@ -52,24 +59,21 @@ impl IsolatedIdentityHome {
         audience: &str,
     ) -> Result<TokenClaims, Error> {
         let digest = presented.digest().to_bytes();
-        self.0
-            .govern_read(|g| {
-                let now = g.now()?;
-                match check_refresh(
-                    g,
-                    &digest,
-                    audience,
-                    now,
-                    |g, space, grant| Ok(!g.nonce_spent(space, grant)?),
-                    |g, key| Ok(g.require_principal_active(g.principal_id(key))?),
-                )? {
-                    Refresh::Current(family) => {
-                        Ok(family_claims(&family, family.refresh_expires_at))
-                    }
-                    Refresh::Reused(_) => Err(Error::CredentialRefused),
-                }
-            })
-            .map_err(|_| Error::CredentialRefused)
+        self.govern_read(|g| {
+            let now = g.now()?;
+            match check_refresh(
+                g,
+                &digest,
+                audience,
+                now,
+                |g, space, grant| Ok(!g.nonce_spent(space, grant)?),
+                |g, key| Ok(g.require_principal_active(g.principal_id(key))?),
+            )? {
+                Refresh::Current(family) => Ok(family_claims(&family, family.refresh_expires_at)),
+                Refresh::Reused(_) => Err(Error::CredentialRefused),
+            }
+        })
+        .map_err(|_| Error::CredentialRefused)
     }
 
     /// Verify a raw hybrid access token against the stored ring and family.
@@ -80,17 +84,16 @@ impl IsolatedIdentityHome {
         audience: &str,
         custody: &KeyCustody,
     ) -> Result<TokenClaims, Error> {
-        self.0
-            .govern_read(|g| {
-                let now = g.now()?;
-                let claims = verify_with(token, TokenPolicy::HybridPqOnly, audience, now, |id| {
-                    Unsealed::new(custody.clone()).keys(g)?.verifying(id)
-                })?;
-                if !Login::Bearer(&claims).stands(g, now, |g, key| Ok(standing(g, key)?.1))? {
-                    return Err(Error::FamilyRevoked);
-                }
-                Ok(claims)
-            })
-            .map_err(|_| Error::CredentialRefused)
+        self.govern_read(|g| {
+            let now = g.now()?;
+            let claims = verify_with(token, TokenPolicy::HybridPqOnly, audience, now, |id| {
+                Unsealed::new(custody.clone()).keys(g)?.verifying(id)
+            })?;
+            if !Login::Bearer(&claims).stands(g, now, |g, key| Ok(standing(g, key)?.1))? {
+                return Err(Error::FamilyRevoked);
+            }
+            Ok(claims)
+        })
+        .map_err(|_| Error::CredentialRefused)
     }
 }

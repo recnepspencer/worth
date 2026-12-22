@@ -137,18 +137,18 @@ worth_program! {
 
 #[test]
 fn private_inputs_cannot_determine_row_existence() {
-    let error = Gated::declaration().err().unwrap();
+    let error = ProgramDecl::of::<Gated>().err().unwrap();
     assert!(error.to_string().contains("open inputs"), "{error}");
 }
 
 #[test]
 fn an_emitted_row_cannot_own_a_disclosure_class() {
-    let error = Shared::declaration().err().unwrap();
+    let error = ProgramDecl::of::<Shared>().err().unwrap();
     assert!(error.to_string().contains("disclosure"), "{error}");
 }
 
 #[test]
 fn an_action_cannot_write_an_aspect_record_of_an_emitted_row() {
-    let error = Annotated::declaration().err().unwrap();
+    let error = ProgramDecl::of::<Annotated>().err().unwrap();
     assert!(error.to_string().contains("cannot write"), "{error}");
 }

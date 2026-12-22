@@ -1,0 +1,15 @@
+error[E0446]: private type `Body` in public interface
+  --> tests/suite/ui/public_program_of_a_crate_private_type.rs:10:1
+   |
+ 8 |   pub(crate) struct Body { pub(crate) volume: i64 }
+   |   ---------------------- `Body` declared as private
+ 9 |
+10 | / worth_program! {
+11 | |     pub struct Cells;
+12 | |     name: "cells",
+13 | |     entities: [Body],
+14 | |     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+15 | | }
+   | |_^ can't leak private type
+   |
+   = note: this error originates in the macro `worth_program` (in Nightly builds, run with -Z macro-backtrace for more info)

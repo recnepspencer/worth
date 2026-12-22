@@ -1,16 +1,16 @@
 //! Explicit write-through for the home operator, through its narrow
 //! [`MemoWriter`]. One spine memo row per
-//! recipe, audience and footprint stores the full binding, the commit it
-//! was computed at and the typed output. The resident clock is disposable:
-//! after a restart, advance from that saved commit by the same disclosed
-//! diff as a resident reading. If it cannot be checked, recompute.
+//! recipe, audience and footprint stores the full binding, the branch and
+//! commit it was computed at, the declaration that wrote it and the typed
+//! output. The resident clock is disposable: after a restart, advance from
+//! that saved commit by the same disclosed diff as a resident reading. If
+//! it cannot be checked, recompute.
 
 use std::marker::PhantomData;
 use std::sync::{Arc, Weak};
 
 use worth_id::{CommitId, EntityId, SchemaAspectId, SystemTable};
 use worth_query_decl::{Declares, Evaluation, Producer, ProducerDecl, WorthProducer};
-use worth_value::{InlineBytes, Value};
 
 use super::{
     dependencies,
@@ -20,7 +20,7 @@ use super::{
 use crate::disclose::Pinned;
 use crate::home::{Core, Home, IsolatedHome};
 use crate::lifecycle::FrontDoorOp;
-use crate::memo::{Cached, FlightKey, Lookup, MemoStore};
+use crate::memo::{stored, Cached, FlightKey, Lookup, MemoStore};
 use crate::schema::{digest_u32_after_u64, digest_u64};
 use crate::Error;
 
@@ -246,23 +246,8 @@ impl Slot {
         let Some(row) = pinned.core.rel.memo(self.id, OUTPUT)? else {
             return Ok(None);
         };
-        let [Value::Bytes(binding), Value::Bytes(at), output, tail @ ..] = row.as_slice() else {
+        let Some(cached) = stored::decode(&pinned.core.program, &self.binding, &row) else {
             return Ok(None);
-        };
-        if binding.as_bytes() != self.binding {
-            return Ok(None);
-        }
-        let Ok(bytes) = at.as_bytes().try_into() else {
-            return Ok(None);
-        };
-        let Some(dependencies) = dependencies::decode(pinned, tail) else {
-            return Ok(None);
-        };
-        let cached = Cached {
-            publication: None,
-            from: CommitId::from_bytes(bytes),
-            value: output.clone(),
-            dependencies,
         };
         // Reopening a footprint can cross a revocation. Validate before
         // decoding and again at handoff, as for a resident candidate.
@@ -292,14 +277,8 @@ impl Slot {
             let Lookup::Lead(_writer) = claim else {
                 continue;
             };
-            let binding = InlineBytes::try_new(self.binding.to_vec())?;
-            let at = InlineBytes::try_new(pinned.commit().to_bytes().to_vec())?;
-            let mut row = vec![
-                Value::Bytes(binding),
-                Value::Bytes(at),
-                cached.value.clone(),
-            ];
-            dependencies::encode(pinned, &cached.dependencies, &mut row)?;
+            let slot = (&self.binding, pinned.branch());
+            let row = stored::encode(&pinned.core.program, decl, slot, (pinned.commit(), cached))?;
             pinned.core.rel.memo_put(self.id, OUTPUT, Some(row))?;
             return Ok(());
         }

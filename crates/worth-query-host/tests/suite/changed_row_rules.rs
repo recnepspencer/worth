@@ -5,8 +5,9 @@ use std::cell::Cell;
 use std::collections::BTreeSet;
 
 use worth_query_decl::{
-    worth_program, BranchAuthorization, EntityRef, LinkChange, RebacPolicy, RuleChanges, RuleDecl,
-    ScopeKey, Violation, Watch, WorthAction, WorthEntity, WorthProgram, WorthRule, WorthSchema,
+    worth_program, BranchAuthorization, EntityRef, LinkChange, ProgramDecl, RebacPolicy,
+    RuleChanges, RuleDecl, ScopeKey, Violation, Watch, WorthAction, WorthEntity, WorthRule,
+    WorthSchema,
 };
 use worth_query_host::{Acted, Error, GrantTarget, Home, RamDisk, RamMedia, Run, Session, MAIN};
 
@@ -346,13 +347,13 @@ fn opening_refuses_an_unregistered_watch_or_candidate_table() {
     }
     for (declaration, opened, missing, list) in [
         (
-            MissingLink::declaration(),
+            ProgramDecl::of::<MissingLink>(),
             Home::<MissingLink>::open(RamMedia::new(&RamDisk::new()), config()).map(drop),
             "board.posted",
             "relations",
         ),
         (
-            MissingRow::declaration(),
+            ProgramDecl::of::<MissingRow>(),
             Home::<MissingRow>::open(RamMedia::new(&RamDisk::new()), config()).map(drop),
             "board.pin",
             "entities",

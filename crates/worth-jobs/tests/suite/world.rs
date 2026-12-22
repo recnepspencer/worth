@@ -11,8 +11,8 @@ use worth_jobs::{
     LeasedJob, SettleJob, WorthJob,
 };
 use worth_query_decl::{
-    worth_program, BranchAuthorization, Declares, Effect, RebacPolicy, WorthAction,
-    WorthBinaryValue, WorthQuery, WorthSchema,
+    worth_program, BranchAuthorization, RebacPolicy, WorthAction, WorthBinaryValue, WorthQuery,
+    WorthSchema,
 };
 use worth_query_host::{
     Ability, CursorKey, Draft, EntityId, Grant, GrantTarget, Home, HomeConfig, HomeId, HomeWorker,
@@ -21,6 +21,9 @@ use worth_query_host::{
 };
 use worth_sso::HybridSigningKey;
 use worth_value::{MasterKey, SecretBinding, SecretEnvelope};
+
+use super::lifecycle::Proof;
+use super::staging_world::{Extract, Import, Single};
 
 pub type Test<T = ()> = Result<T, Box<dyn StdError>>;
 
@@ -60,10 +63,12 @@ worth_program! {
     records: [JobRun],
     queries: [Renderings],
     actions: [Request, Attach, SettleJob],
+    effects: [
+        JobDispatch<Render>, JobDispatch<Proof>,
+        JobDispatch<Extract>, JobDispatch<Import>, JobDispatch<Single>,
+    ],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
-
-impl Declares<Effect, JobDispatch<Render>> for Desk {}
 
 #[derive(Clone, Debug, WorthBinaryValue)]
 #[worth(namespace = "desk.render_input")]

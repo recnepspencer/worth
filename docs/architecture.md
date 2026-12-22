@@ -793,7 +793,7 @@ Inspection never publishes a revision or wakes subscribers.
 
 ### Static validation: `ProgramDecl::assemble`
 
-`P::declaration()` assembles the program and is the one place each lowering
+`ProgramDecl::of::<P>()` assembles the program and is the one place each lowering
 law is checked. `assemble` refuses the following before a home can open:
 
 - undeclared or duplicate names;

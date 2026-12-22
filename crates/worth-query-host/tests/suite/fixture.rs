@@ -22,6 +22,7 @@ mod grants;
 mod live;
 mod memo;
 pub(crate) mod org;
+mod parked_reads;
 mod plan;
 pub(crate) mod shop;
 
@@ -31,6 +32,7 @@ pub use grants::{
 };
 pub use live::{Held, Seen};
 pub use memo::{observed, Memo};
+pub use parked_reads::ParkedReads;
 pub use plan::{
     edit, plan_home, planner, refused_by, task, Affects, BlockedBy, ChangeOrder, Mentions, Note,
     Part as PlanPart, Plan, PlanEdit, Task, GATED,

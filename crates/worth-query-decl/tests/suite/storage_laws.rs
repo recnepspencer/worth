@@ -1,6 +1,6 @@
 //! The storage laws the host lowers a program under are facts of the
 //! declaration alone, so assembly refuses a program the host could not
-//! open: `P::declaration()` is the one place a lowering law is checked.
+//! open: `ProgramDecl::of::<P>()` is the one place a lowering law is checked.
 
 use worth_query_decl::{
     BoundedString, ChangedKey, Counter, Error, Evaluation, FieldPolicy, IndexDecl, IndexKind,

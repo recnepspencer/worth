@@ -9,7 +9,6 @@ use worth_signal::{
     AsyncPolicy, Backoff, Batch, Command, Completion, CompletionToken, DeliveryCursor, EdgeGraph,
     NodeId, RetryLimit, RetryPolicy, Signal, Tick, TickSpan,
 };
-use worth_store::ReclaimLimits;
 use worth_value::Timestamp;
 
 /// How long maintenance waits after it last ran.
@@ -226,10 +225,7 @@ impl<P: 'static> HomeWork<P> {
                     .effects()
                     .drive_effects(driver.as_deref().ok_or(Error::LiveClosed)?, 1)
                     .map(drop),
-                HomeTask::Maintenance => home
-                    .storage()
-                    .reclaim_within_budget(ReclaimLimits::new(64, 4 * 1024 * 1024))
-                    .map(drop),
+                HomeTask::Maintenance => home.storage().maintain(),
             };
             turns.push((job, Box::new(run)));
         }

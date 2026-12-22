@@ -7,8 +7,8 @@ use dst_court::{Matrix, Rng};
 use std::sync::{mpsc, Arc};
 use std::time::Duration;
 use worth_query_decl::{
-    worth_program, BranchAuthorization, Declares, Effect, EntityRef, RebacPolicy, WorthAction,
-    WorthBinaryValue, WorthRecord, WorthSchema,
+    worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthBinaryValue,
+    WorthRecord, WorthSchema,
 };
 use worth_query_host::{
     Acted, BranchId, CursorKey, DriverOutcome, Error, Grant, GrantTarget, Home, HomeConfig,
@@ -44,12 +44,13 @@ worth_program! {
     entities: [Ledger, Agent],
     records: [Progress],
     actions: [Change, Publish],
+    effects: [Message],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
 #[derive(WorthBinaryValue)]
 #[worth(namespace = "dst.message")]
-struct Message {
+pub struct Message {
     id: u64,
 }
 
@@ -57,8 +58,6 @@ impl WorthEffect for Message {
     const DESTINATION: u64 = 44;
     const OPERATION: u64 = 2;
 }
-impl Declares<Effect, Message> for Office {}
-
 pub(super) fn team(home: &Home<Office>, label: &str, private: bool) -> Session<Office> {
     let gov = home.governance();
     let id = gov.register_principal(label.as_bytes()).expect("register");

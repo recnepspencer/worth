@@ -11,6 +11,7 @@ mod keys;
 mod ledger;
 mod oidc;
 mod passkeys;
+mod program;
 mod provisioning;
 mod records;
 mod recovery;
@@ -34,9 +35,10 @@ pub use keys::KeyCustody;
 pub(crate) use oidc::AuthRequest;
 pub use passkeys::PasskeyAssertion;
 pub(crate) use passkeys::{random, REGISTER, SIGN_IN, STEP_UP};
+pub use program::Identity;
 pub use provisioning::ScimUserWrite;
 pub(crate) use provisioning::{MembersEdit, ScimUser};
-pub use records::{Identity, RevocationWatermark, Watermark};
+pub use records::{RevocationWatermark, Watermark};
 pub use restored::RestoredIdentity;
 pub(crate) use revocation::Login;
 pub use revocation::RevocationView;
@@ -50,7 +52,7 @@ pub use workloads::WorkloadToken;
 
 use crate::{codec::TokenVerifier, policy::TokenPolicy, ring::HybridKeyRing, Error};
 use keys::{open_ring, Unsealed};
-use records::Record;
+use program::{IdentityStore, Record};
 use std::sync::Arc;
 use worth_query_host::{
     Ability, Draft, Grant, GrantTarget, Home, PrincipalId, Rights, Run, Session, StandingBindings,
@@ -67,7 +69,9 @@ const SERVICE: &[u8] = b"worth.sso.service";
 pub struct IdentityHome(Arc<Inner>);
 
 struct Inner {
-    home: Home<Identity>,
+    home: Home<IdentityStore>,
+    /// The same open home as applications name it, for its network service.
+    face: Home<Identity>,
     service: PrincipalId,
     custody: KeyCustody,
     ring: HybridKeyRing,
@@ -76,9 +80,10 @@ struct Inner {
 }
 
 impl IdentityHome {
-    /// Opens the identity kept in `home`, creating its first signing key
+    /// Opens the identity kept in `face`, creating its first signing key
     /// under `custody` when it has none.
-    pub fn open(home: Home<Identity>, custody: KeyCustody) -> Result<Self, Error> {
+    pub fn open(face: Home<Identity>, custody: KeyCustody) -> Result<Self, Error> {
+        let home = face.behind::<IdentityStore>()?;
         let g = home.governance();
         let service = g.register_principal(SERVICE)?;
         let rights = [
@@ -105,6 +110,7 @@ impl IdentityHome {
         let revocations = RevocationView::new(home.clone(), service);
         Ok(Self(Arc::new(Inner {
             home,
+            face,
             service,
             custody,
             ring,
@@ -155,13 +161,13 @@ impl IdentityHome {
         Ok(self.0.home.lock_standing_bindings()?)
     }
 
-    fn session(&self) -> Result<Session<Identity>, Error> {
+    fn session(&self) -> Result<Session<IdentityStore>, Error> {
         Ok(self.0.home.session(self.0.service)?)
     }
 
     fn act<R>(
         &self,
-        write: impl FnMut(&mut Draft<'_, Identity, Record>) -> Result<R, Error>,
+        write: impl FnMut(&mut Draft<'_, IdentityStore, Record>) -> Result<R, Error>,
     ) -> Result<R, Error> {
         act(&self.session()?, write)
     }
@@ -170,8 +176,8 @@ impl IdentityHome {
 /// Runs `write` as the identity home's action, rerun when a commit changes
 /// what an attempt read. A refusal `write` returns lands nothing.
 fn act<R>(
-    session: &Session<Identity>,
-    write: impl FnMut(&mut Draft<'_, Identity, Record>) -> Result<R, Error>,
+    session: &Session<IdentityStore>,
+    write: impl FnMut(&mut Draft<'_, IdentityStore, Record>) -> Result<R, Error>,
 ) -> Result<R, Error> {
     let acted =
         session.try_act::<Record, _, Error>(Run::Fresh, session.principal(), None, write)?;

@@ -17,8 +17,8 @@ use worth_jobs::{
     WebhookInbox, WebhookMount, WebhookReply, WebhookVerifier, WorthWebhook, WorthWebhookIngress,
 };
 use worth_query_decl::{
-    worth_program, BranchAuthorization, Declares, Effect, RebacPolicy, WorthAction,
-    WorthBinaryValue, WorthQuery, WorthSchema,
+    worth_program, BranchAuthorization, RebacPolicy, WorthAction, WorthBinaryValue, WorthQuery,
+    WorthSchema,
 };
 use worth_query_host::{
     Ability, CursorKey, Draft, EntityId, Grant, GrantTarget, Home, HomeConfig, HomeId, HomeWorker,
@@ -26,6 +26,10 @@ use worth_query_host::{
     Timestamp, WorthEffect, MAIN,
 };
 use worth_value::{MasterKey, SecretBinding, SecretEnvelope};
+
+use super::outbound_webhook::{Notices, StagedReplies};
+use super::staging_webhooks::Staged;
+use super::webhook_admission::Mirror;
 
 pub type Test<T = ()> = Result<T, Box<dyn StdError>>;
 
@@ -78,6 +82,11 @@ worth_program! {
     records: [WebhookInbox, ExternalCursor, WebhookReply],
     queries: [Payments],
     actions: [RecordPayment, Notify, Acknowledge, AppendWebhook],
+    effects: [
+        ShipmentNotice, PartnerAck,
+        InboxDelivery<Billing>, InboxDelivery<Partner>, InboxDelivery<Mirror>,
+        InboxDelivery<Notices>, InboxDelivery<Staged>, InboxDelivery<StagedReplies>,
+    ],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -110,8 +119,6 @@ impl WorthWebhook for Billing {
     }
 }
 
-impl Declares<Effect, InboxDelivery<Billing>> for Shop {}
-
 #[derive(Clone, Debug, WorthBinaryValue)]
 #[worth(namespace = "shop.shipment_notice")]
 pub struct ShipmentNotice {
@@ -122,8 +129,6 @@ impl WorthEffect for ShipmentNotice {
     const DESTINATION: u64 = 0x5348_0001;
     const OPERATION: u64 = 1;
 }
-
-impl Declares<Effect, ShipmentNotice> for Shop {}
 
 #[derive(Clone, Debug, WorthBinaryValue)]
 #[worth(namespace = "shop.partner_ack")]
@@ -159,8 +164,6 @@ impl WorthWebhook for Partner {
         })
     }
 }
-
-impl Declares<Effect, InboxDelivery<Partner>> for Shop {}
 
 /// The billing admission: one payment row in the shop's scope.
 pub fn record(d: &mut Draft<'_, Shop, RecordPayment>, event: &InvoicePaid) -> Result<(), Error> {

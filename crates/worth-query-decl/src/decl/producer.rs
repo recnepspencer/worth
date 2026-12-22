@@ -1,5 +1,7 @@
 //! Producers: derived nodes whose outputs the platform settles.
 
+use std::any::TypeId;
+
 use worth_value::{TypeFingerprint, WorthBinaryValue};
 
 use crate::{FieldDecl, FieldId, FieldRef, FieldType, WorthEntity, WorthRow};
@@ -69,6 +71,9 @@ pub struct ProducerDecl {
     version: u16,
     evaluation: Evaluation,
     output: TypeFingerprint,
+    /// Tells apart types that encode alike. It holds for this process and
+    /// is never stored.
+    output_type: TypeId,
     reads: &'static [&'static str],
     linked: &'static [(crate::RelationDecl, FieldId)],
     // Const builders share their previous declaration, allowing any number
@@ -86,7 +91,7 @@ pub struct ProducerDecl {
 }
 
 impl ProducerDecl {
-    pub const fn new<T: WorthBinaryValue>(
+    pub const fn new<T: WorthBinaryValue + 'static>(
         name: &'static str,
         version: u16,
         evaluation: Evaluation,
@@ -96,6 +101,7 @@ impl ProducerDecl {
             version,
             evaluation,
             output: T::FINGERPRINT,
+            output_type: TypeId::of::<T>(),
             reads: &[],
             linked: &[],
             emission: None,
@@ -312,6 +318,12 @@ impl ProducerDecl {
         self.output
     }
 
+    /// Whether the output declared is `T` itself, not a type of its
+    /// encoding.
+    pub(crate) fn hands_over<T: 'static>(&self) -> bool {
+        self.output_type == TypeId::of::<T>()
+    }
+
     pub const fn read_set(&self) -> &'static [&'static str] {
         self.reads
     }
@@ -344,7 +356,7 @@ impl ProducerDecl {
 pub trait WorthProducer: 'static {
     /// The persisted name, which [`ProducerDecl::name`] repeats.
     const NAME: &'static str;
-    type Output: WorthBinaryValue;
+    type Output: WorthBinaryValue + 'static;
     const PRODUCER: ProducerDecl;
 }
 

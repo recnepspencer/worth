@@ -7,7 +7,7 @@ use syn::parse::{Parse, ParseStream};
 use syn::punctuated::Punctuated;
 use syn::{bracketed, Error, Ident, LitInt, LitStr, Result, Token, Type, Visibility};
 
-const LISTS: [&str; 13] = [
+const LISTS: [&str; 14] = [
     "entities",
     "records",
     "relations",
@@ -21,7 +21,15 @@ const LISTS: [&str; 13] = [
     "policies",
     "naming",
     "observed",
+    "effects",
 ];
+
+/// Lists that belong to the whole program: a public face shows none.
+const UNLISTED: [&str; 3] = ["abilities", "branches", "policies"];
+
+/// How many entries each level of the type-level list holds, as
+/// `worth_query_decl::Place` counts them.
+const WIDTH: usize = 16;
 
 enum Rule {
     Rows(Type),
@@ -58,6 +66,8 @@ pub(crate) struct Program {
     version: Option<LitInt>,
     lists: Vec<(Ident, Vec<Type>)>,
     authorization: Option<TokenStream>,
+    /// The program this one is the public face of.
+    face_of: Option<Type>,
     span: Span,
 }
 
@@ -76,6 +86,7 @@ impl Parse for Program {
             version: None,
             lists: Vec::new(),
             authorization: None,
+            face_of: None,
             span,
         };
         while !input.is_empty() {
@@ -88,7 +99,8 @@ impl Parse for Program {
                 "authorization" if program.authorization.is_none() => {
                     program.authorization = Some(expression(input)?)
                 }
-                "name" | "version" | "authorization" => return Err(repeated()),
+                "face_of" if program.face_of.is_none() => program.face_of = Some(input.parse()?),
+                "name" | "version" | "authorization" | "face_of" => return Err(repeated()),
                 list if LISTS.contains(&list) => {
                     if program.lists.iter().any(|(seen, _)| *seen == key) {
                         return Err(repeated());
@@ -117,7 +129,7 @@ impl Parse for Program {
                 _ => {
                     return Err(Error::new(
                         key.span(),
-                        format!("unknown key `{key}`; worth_program! accepts name, version, {}, authorization", LISTS.join(", ")),
+                        format!("unknown key `{key}`; worth_program! accepts name, version, face_of, {}, authorization", LISTS.join(", ")),
                     ));
                 }
             }
@@ -125,7 +137,27 @@ impl Parse for Program {
                 input.parse::<Token![,]>()?;
             }
         }
+        program.check_face()?;
         Ok(program)
+    }
+}
+
+impl Program {
+    /// A face repeats nothing the program behind it states for both.
+    fn check_face(&self) -> Result<()> {
+        let floor = |rule: &Rule| matches!(rule, Rule::Floor(..));
+        let states_more = self.name.is_some()
+            || self.version.is_some()
+            || self.authorization.is_some()
+            || self.rules.iter().any(floor)
+            || (self.lists.iter()).any(|(key, _)| UNLISTED.iter().any(|list| key == list));
+        match &self.face_of {
+            Some(whole) if states_more => Err(Error::new_spanned(
+                whole,
+                "a `face_of` program only lists types the program behind it declares; that program states everything else",
+            )),
+            _ => Ok(()),
+        }
     }
 }
 
@@ -141,6 +173,43 @@ fn expression(input: ParseStream<'_>) -> Result<TokenStream> {
     Ok(tokens)
 }
 
+/// `types` in tuples of [`WIDTH`], at least one, the last filled with `()`.
+fn sixteens(mut types: Vec<TokenStream>) -> Vec<TokenStream> {
+    types.resize(types.len().max(1).next_multiple_of(WIDTH), quote!(()));
+    types.chunks(WIDTH).map(|row| quote!((#(#row),*))).collect()
+}
+
+/// The place of every declaration of `program`, and the list they are
+/// places in.
+fn place(
+    program: &Ident,
+    declared: &[(Ident, &Type)],
+    span: Span,
+) -> Result<(TokenStream, TokenStream)> {
+    if declared.len() > WIDTH * WIDTH * WIDTH {
+        return Err(Error::new(
+            span,
+            "a program lists at most 4096 declarations",
+        ));
+    }
+    let places = declared.iter().enumerate().map(|(at, (kind, ty))| {
+        let (block, row, entry) = (at / WIDTH / WIDTH, at / WIDTH % WIDTH, at % WIDTH);
+        quote! {
+            impl ::worth_query_decl::Listed<::worth_query_decl::#kind, #ty> for #program {
+                type At = ::worth_query_decl::Place<#block, #row, #entry>;
+            }
+        }
+    });
+    let mut listed = declared
+        .iter()
+        .map(|(kind, ty)| quote!(::worth_query_decl::Listing<::worth_query_decl::#kind, #ty>))
+        .collect();
+    for _level in 0..3 {
+        listed = sixteens(listed);
+    }
+    Ok((quote!(#(#places)*), quote!(#(#listed)*)))
+}
+
 pub(crate) fn expand(program: Program) -> Result<TokenStream> {
     let Program {
         vis,
@@ -150,18 +219,9 @@ pub(crate) fn expand(program: Program) -> Result<TokenStream> {
         lists,
         rules: declarations,
         authorization,
+        face_of,
         span,
     } = program;
-    let name = name.ok_or_else(|| {
-        Error::new(span, "worth_program! needs `name: \"acme.ledger\"`: the program name is persisted, so it is explicit")
-    })?;
-    let authorization = authorization.ok_or_else(|| {
-        Error::new(
-            span,
-            "worth_program! needs `authorization: <BranchAuthorization>`, e.g. `authorization: BranchAuthorization::all_from(RebacPolicy::new())`: every program states how reads, writes and merges of its branches are authorized",
-        )
-    })?;
-    let version = version.map_or(quote!(1u16), |version| quote!(#version));
     let list = |key: &str| {
         lists
             .iter()
@@ -181,10 +241,11 @@ pub(crate) fn expand(program: Program) -> Result<TokenStream> {
     let policies = list("policies");
     let naming = list("naming");
     let observed = list("observed");
+    let effects = list("effects");
     // Each list declares its own kind: a type listed in one list never
     // stands in for another kind it also implements.
     let program = &ident;
-    let declared = [
+    let declared: Vec<(Ident, &Type)> = [
         ("Entity", entities),
         ("Record", records),
         ("Relation", relations),
@@ -195,14 +256,42 @@ pub(crate) fn expand(program: Program) -> Result<TokenStream> {
         ("Rule", rules),
         ("Naming", naming),
         ("Observed", observed),
+        ("Effect", effects),
     ]
     .into_iter()
     .flat_map(|(kind, types)| {
         let kind = Ident::new(kind, Span::call_site());
-        types.iter().map(move |ty| {
-            quote!(impl ::worth_query_decl::Declares<::worth_query_decl::#kind, #ty> for #program {})
-        })
-    });
+        types.iter().map(move |ty| (kind.clone(), ty))
+    })
+    .collect();
+    let (places, listed) = place(program, &declared, span)?;
+    if let Some(behind) = face_of {
+        let whole = quote!(<#behind as ::worth_query_decl::WorthProgram>);
+        return Ok(quote! {
+            #places
+            #vis struct #ident;
+            impl ::worth_query_decl::FaceOf<::worth_query_decl::Behind<#behind>> for #ident {}
+            impl ::worth_query_decl::WorthProgram for #ident {
+                const NAME: &'static str = #whole::NAME;
+                const VERSION: u16 = #whole::VERSION;
+                const PARTS: ::worth_query_decl::ProgramParts = #whole::PARTS;
+                type Declared = #listed;
+                fn authorization() -> ::worth_query_decl::BranchAuthorization {
+                    #whole::authorization()
+                }
+            }
+        });
+    }
+    let name = name.ok_or_else(|| {
+        Error::new(span, "worth_program! needs `name: \"acme.ledger\"`: the program name is persisted, so it is explicit")
+    })?;
+    let authorization = authorization.ok_or_else(|| {
+        Error::new(
+            span,
+            "worth_program! needs `authorization: <BranchAuthorization>`, e.g. `authorization: BranchAuthorization::all_from(RebacPolicy::new())`: every program states how reads, writes and merges of its branches are authorized",
+        )
+    })?;
+    let version = version.map_or(quote!(1u16), |version| quote!(#version));
     let entries = declarations.iter().map(|rule| match rule {
         Rule::Rows(ty) => quote!(::worth_query_decl::RuleDecl::of::<#ty>()),
         Rule::Floor(index, name) => quote!({
@@ -212,7 +301,7 @@ pub(crate) fn expand(program: Program) -> Result<TokenStream> {
         }),
     });
     Ok(quote! {
-        #(#declared)*
+        #places
         const _: () = ::worth_query_decl::AbilitySetDecl::check_program(
             &[#(<#abilities as ::worth_query_decl::WorthAbilities>::ABILITIES),*],
         );
@@ -233,7 +322,9 @@ pub(crate) fn expand(program: Program) -> Result<TokenStream> {
                 .branches(&[#(<#branches as ::worth_query_decl::WorthBranch>::RULE),*])
                 .policies(&[#(<#policies as ::worth_query_decl::WorthBranchPolicy>::POLICY),*])
                 .observed(&[#(::worth_query_decl::ObservedChannelDecl::of::<#observed>()),*])
-                .naming(&[#(<#naming as ::worth_query_decl::WorthNamingScheme>::SCHEME),*]);
+                .naming(&[#(<#naming as ::worth_query_decl::WorthNamingScheme>::SCHEME),*])
+                .effects(&[#(::worth_query_decl::EffectDecl::of::<#effects>()),*]);
+            type Declared = #listed;
             fn authorization() -> ::worth_query_decl::BranchAuthorization {
                 #authorization
             }

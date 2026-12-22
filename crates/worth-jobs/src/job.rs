@@ -17,7 +17,7 @@ pub const MAX_JOB_TIMEOUT: Duration = Duration::from_secs(15 * 60);
 /// One kind of work done outside the home and admitted back into it.
 ///
 /// Its dispatch is an ordinary effect sent to `(DESTINATION, OPERATION)`,
-/// so the program declares `Declares<Effect, JobDispatch<Self>>`. Its
+/// so the program lists `JobDispatch<Self>` in its `effects`. Its
 /// result lands only through `Admit`, run as the job's agent for
 /// `PURPOSE`. `Admit` declares `writes(worth_jobs::JobRun)`: the same commit
 /// marks the job completed.

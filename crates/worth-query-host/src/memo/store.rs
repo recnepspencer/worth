@@ -7,25 +7,46 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::num::NonZeroUsize;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
+use worth_relational::MemoCursor;
 use worth_value::Value;
 
 use super::waits::Waits;
 use crate::Error;
 
-/// How many memoized outputs one home keeps resident. A recording past
-/// the budget evicts the entry used least recently first, so the memo
-/// never holds more than `max_entries` outputs.
+/// How many memoized outputs one home keeps, resident and durable. A
+/// recording past the resident budget evicts the entry used least recently
+/// first, so memory never holds more than `max_entries` outputs. Durable
+/// rows past theirs are retired by storage maintenance, the oldest saved
+/// first
+/// ([`retire_memos_within_budget`](crate::HomeStorage::retire_memos_within_budget)).
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct MemoBudget {
     max_entries: NonZeroUsize,
+    max_durable_rows: u64,
 }
 
 const DEFAULT_ENTRIES: NonZeroUsize = NonZeroUsize::MIN.saturating_add(4095);
+const DEFAULT_DURABLE_ROWS: u64 = 1 << 16;
 
 impl MemoBudget {
-    /// At most `max_entries` resident outputs.
+    /// At most `max_entries` resident outputs, and 65,536 durable rows.
     pub const fn entries(max_entries: NonZeroUsize) -> Self {
-        Self { max_entries }
+        Self {
+            max_entries,
+            max_durable_rows: DEFAULT_DURABLE_ROWS,
+        }
+    }
+
+    /// This budget, retaining at most `max_durable_rows` durable rows.
+    pub const fn durable_rows(self, max_durable_rows: u64) -> Self {
+        Self {
+            max_durable_rows,
+            ..self
+        }
+    }
+
+    pub const fn max_durable_rows(self) -> u64 {
+        self.max_durable_rows
     }
 
     pub const fn max_entries(self) -> NonZeroUsize {
@@ -34,7 +55,7 @@ impl MemoBudget {
 }
 
 impl Default for MemoBudget {
-    /// 4096 resident outputs.
+    /// 4096 resident outputs and 65,536 durable rows.
     fn default() -> Self {
         Self::entries(DEFAULT_ENTRIES)
     }
@@ -107,6 +128,15 @@ pub(crate) struct MemoStore {
     tick: u64,
     stats: MemoStats,
     pub(crate) samples: super::stats::Samples,
+    swept: Swept,
+}
+
+/// How far the sweep of the durable rows has come. A step holds no lock, so
+/// of those begun at one place only the first to finish moves it.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct Swept {
+    steps: u64,
+    pub(crate) last: Option<MemoCursor>,
 }
 
 impl MemoStore {
@@ -120,7 +150,22 @@ impl MemoStore {
             tick: 0,
             stats: MemoStats::default(),
             samples: BTreeMap::new(),
+            swept: Swept::default(),
         }
+    }
+
+    pub(crate) fn swept(&self) -> Swept {
+        self.swept
+    }
+
+    /// Ends the step begun at `from`, which stopped at `last`; answers where
+    /// the sweep stands.
+    pub(crate) fn sweep_stopped(&mut self, from: Swept, last: Option<MemoCursor>) -> Swept {
+        if self.swept.steps == from.steps {
+            let steps = from.steps + 1;
+            self.swept = Swept { steps, last };
+        }
+        self.swept
     }
 
     /// The next number on the store's clock, given to no one else.
@@ -168,6 +213,10 @@ impl MemoStore {
             self.entries.remove(&oldest);
             self.stats.evictions += 1;
         }
+    }
+
+    pub(crate) fn budget(&self) -> MemoBudget {
+        self.budget
     }
 
     /// The counts, with `restarts` from the footprint clock.

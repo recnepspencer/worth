@@ -216,6 +216,7 @@ impl WorthProgram for Foreign {
     const NAME: &'static str = "slate.other";
     const VERSION: u16 = Slate::VERSION;
     const PARTS: ProgramParts = Slate::PARTS;
+    type Declared = <Slate as WorthProgram>::Declared;
 
     fn authorization() -> BranchAuthorization {
         Slate::authorization()
@@ -226,6 +227,7 @@ impl WorthProgram for Upgrade {
     const NAME: &'static str = Slate::NAME;
     const VERSION: u16 = Slate::VERSION + 1;
     const PARTS: ProgramParts = Slate::PARTS;
+    type Declared = <Slate as WorthProgram>::Declared;
 
     fn authorization() -> BranchAuthorization {
         Slate::authorization()

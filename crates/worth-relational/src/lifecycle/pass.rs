@@ -109,6 +109,7 @@ gated_ops! {
         ReportEffectOp => ReportEffect;
         DriveEffectsOp => DriveEffects;
         RetireKeyedRunsOp => RetireKeyedRuns;
+        RetireMemosOp => RetireMemos;
         SetEffectPostureOp => SetEffectPosture;
         EnvironmentForkOp => EnvironmentFork;
         CheckpointOp => Checkpoint;

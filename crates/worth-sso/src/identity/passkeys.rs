@@ -3,7 +3,8 @@
 //! after five minutes. Each assertion advances the passkey's counter in
 //! the commit that accepts it, so a clone's replayed counter is refused.
 use super::{
-    records::{bytes, key, Ceremony, Identity, Passkey, Record, PRINCIPAL_KEY, USED_CEREMONY},
+    program::{IdentityStore, Record},
+    records::{bytes, key, Ceremony, Passkey, PRINCIPAL_KEY, USED_CEREMONY},
     sessions::after,
     subjects::require_active,
     IdentityHome,
@@ -56,7 +57,7 @@ fn credential_key(id: &[u8]) -> Result<[worth_query_host::Value; 1], worth_query
 /// unanswered; a refusal lands nothing, so only an accepted answer spends
 /// it.
 pub(super) fn answer(
-    w: &mut Draft<'_, Identity, Record>,
+    w: &mut Draft<'_, IdentityStore, Record>,
     kind: u8,
     challenge: &[u8],
     now: Timestamp,
@@ -76,7 +77,7 @@ pub(super) fn answer(
 /// Verifies `assertion` of `challenge` by the passkey it names and
 /// advances that passkey's counter in this attempt; returns its subject.
 pub(super) fn assert_passkey(
-    w: &mut Draft<'_, Identity, Record>,
+    w: &mut Draft<'_, IdentityStore, Record>,
     rp: &RelyingParty,
     demands: Demands,
     challenge: &[u8; 32],

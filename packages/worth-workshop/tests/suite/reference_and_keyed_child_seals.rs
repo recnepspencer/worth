@@ -4,8 +4,8 @@ mod selections;
 use selections::{Fallback, Selected, Selection};
 use std::sync::Arc;
 use worth_query_decl::{
-    worth_program, BranchAuthorization, Direction, EntityRef, RebacPolicy, Watch, WorthAction,
-    WorthProducer, WorthProgram, WorthSchema,
+    worth_program, BranchAuthorization, Direction, EntityRef, ProgramDecl, RebacPolicy, Watch,
+    WorthAction, WorthProducer, WorthSchema,
 };
 use worth_query_host::{
     Ability, Acted, CursorKey, Draft, Error, Grant, GrantTarget, Home, HomeConfig, HomeId,
@@ -18,7 +18,7 @@ type Test = Result<(), Box<dyn std::error::Error>>;
 
 #[test]
 fn purchase_lines_cannot_move_one_side_of_the_link() -> Test {
-    let program = Workshop::declaration()?;
+    let program = ProgramDecl::of::<Workshop>()?;
     program.require_relation_coverage::<PurchaseOrder>(
         Direction::Incoming,
         [Watch::links::<LineOf>()],

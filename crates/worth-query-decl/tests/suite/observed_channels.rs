@@ -1,7 +1,7 @@
 //! The channel identity binds its shape, name and capacity to one program.
 use worth_query_decl::{
-    worth_program, BoundedString, BranchAuthorization, Error, ObservedChannelDecl, RebacPolicy,
-    WorthBinaryValue, WorthObservedChannel, WorthProgram,
+    worth_program, BoundedString, BranchAuthorization, Error, ObservedChannelDecl, ProgramDecl,
+    RebacPolicy, WorthBinaryValue, WorthObservedChannel,
 };
 
 #[derive(Debug, PartialEq, WorthObservedChannel)]
@@ -54,7 +54,7 @@ fn reports_are_canonical_bounded_columns_and_names_are_unique() {
         ObservedChannelDecl::of::<Label>()
     );
     assert!(
-        matches!(Duplicate::declaration(), Err(Error::DuplicateName { name }) if name == Health::NAME)
+        matches!(ProgramDecl::of::<Duplicate>(), Err(Error::DuplicateName { name }) if name == Health::NAME)
     );
 }
 

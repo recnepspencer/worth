@@ -9,7 +9,7 @@ use worth_query_decl::{
     worth_program, BlobField, BoundedString, BranchAuthorization, ElementKeys, EntityDecl, Error,
     ExtractorDecl, IndexDecl, IndexKind, InlineBytes, ProgramDecl, ProgramParts, RankOrder,
     RebacPolicy, RowScope, SpatialBox, UniqueDecl, Value, WorthBinaryValue, WorthEntity,
-    WorthExtractor, WorthProgram, WorthRecord, WorthRow, WorthSchema,
+    WorthExtractor, WorthRecord, WorthRow, WorthSchema,
 };
 
 /// Every distinct three-byte window, for `grep`.
@@ -85,7 +85,7 @@ worth_program! {
 
 #[test]
 fn field_indexes_lower_to_named_index_declarations_of_their_row() {
-    let program = Grep::declaration().expect("the program assembles");
+    let program = ProgramDecl::of::<Grep>().expect("the program assembles");
     let kinds: Vec<_> = program
         .indexes()
         .iter()
@@ -380,6 +380,6 @@ fn interval_endpoints_can_have_different_disclosure_policies() {
 
 #[test]
 fn interval_endpoints_must_reference_the_same_table() {
-    let error = Bounds::declaration().expect_err("different target tables");
+    let error = ProgramDecl::of::<Bounds>().expect_err("different target tables");
     assert!(error.to_string().contains("same type"), "{error}");
 }

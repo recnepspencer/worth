@@ -154,3 +154,35 @@ its computation changes and the program version when disclosure rules change.
 Demanding an ancestor or closing a wait cycle returns
 `Error::CyclicProducerDependency`. A seventeenth active demand stops with
 `ExecutionStop::BudgetExceeded`, even when every key differs.
+
+## Retiring durable entries
+
+A durable entry is derived state, so a home may forget any of them. The
+worker's maintenance turn retires a bounded number:
+
+- entries another version of the program or of a producer wrote, including
+  those that depend on one;
+- entries of a deleted branch, or computed at a commit their branch no longer
+  holds because its work was undone and replaced;
+- the entries saved longest ago, while the home holds more than
+  `MemoBudget::durable_rows` (65,536 by default).
+
+The blob of a retired output is reclaimed by the same turn once nothing else
+holds it. To retire entries yourself, call
+
+```rust
+let step = home.storage()
+    .retire_memos_within_budget(MemoSweepLimits::new(1024, 4096))?;
+```
+
+until `step.more_remaining` is false: the home is then within its budget. The
+limits are the entries examined and the commits of history read in one step,
+the commit each entry names included, so allow more commits than entries. An
+entry whose commit the second limit leaves undecided is kept until its age
+retires it. Unusable entries go before old ones, and old before newer, among
+the entries of one step, so a small step can retire an entry a little newer
+than one it has not reached. The worker's steps and yours may overlap.
+
+Retirement changes no authored row, commit or branch. A reading whose entry
+is gone runs again, on a pin or isolated home opened before the retirement
+too, and `produce_persisted` saves it again.

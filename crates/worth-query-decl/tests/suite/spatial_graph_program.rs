@@ -4,9 +4,9 @@
 
 use worth_query_decl::{
     worth_program, BranchAuthorization, CanonicalF64, ChangedKey, Counter, DeleteRule, GraphLaw,
-    IndexKind, MergeLaw, PersistentNameId, RebacPolicy, RowOrder, Scope, ScopeRows, SortDirection,
-    SpatialBox, Violation, WorthEntity, WorthIndex, WorthInvariant, WorthManagedIndex,
-    WorthMultikeyIndex, WorthProgram, WorthQuery, WorthRelation, WorthRow, WorthSchema,
+    IndexKind, MergeLaw, PersistentNameId, ProgramDecl, RebacPolicy, RowOrder, Scope, ScopeRows,
+    SortDirection, SpatialBox, Violation, WorthEntity, WorthIndex, WorthInvariant,
+    WorthManagedIndex, WorthMultikeyIndex, WorthQuery, WorthRelation, WorthRow, WorthSchema,
 };
 
 #[derive(WorthSchema)]
@@ -93,7 +93,7 @@ worth_program! {
 
 #[test]
 fn spatial_graph_program_assembles_with_orbit_and_symmetric_laws() {
-    let program = SpatialGraph::declaration().expect("the graph assembles");
+    let program = ProgramDecl::of::<SpatialGraph>().expect("the graph assembles");
     assert_eq!(
         program
             .parts()

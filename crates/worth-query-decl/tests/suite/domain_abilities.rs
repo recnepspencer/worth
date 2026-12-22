@@ -146,7 +146,7 @@ fn reordering_and_adding_variants_keeps_every_identity() {
 
 #[test]
 fn domain_abilities_and_query_authority_assemble_into_the_program() {
-    let program = Sace::declaration().expect("the program assembles");
+    let program = ProgramDecl::of::<Sace>().expect("the program assembles");
     let declared = program.domain_rights();
     for ability in SaceAbility::ALL.iter().map(|a| a.ability()) {
         assert!(declared.contains(ability));
@@ -168,7 +168,7 @@ fn domain_abilities_and_query_authority_assemble_into_the_program() {
 
 #[test]
 fn the_governed_policy_declares_every_domain_ability_of_the_program() {
-    let program = Sace::declaration().expect("the program assembles");
+    let program = ProgramDecl::of::<Sace>().expect("the program assembles");
     let governed = program.governed(&Sace::authorization());
     assert_eq!(governed.policy().abilities(), program.domain_rights());
 }

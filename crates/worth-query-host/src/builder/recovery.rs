@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use worth_home::{LaterAuthority, Restored};
-use worth_query_decl::WorthProgram;
+use worth_query_decl::{ProgramDecl, WorthProgram};
 use worth_store::StoreSource;
 
 use super::HomeBuilder;
@@ -12,7 +12,7 @@ use crate::home::{backup, Core};
 use crate::{Error, HomeId, IsolatedHome, RestoreReport, VerifiedBase, VerifiedPrefix};
 
 struct RecoveryProgram {
-    program: worth_query_decl::ProgramDecl,
+    program: ProgramDecl,
     lowered: crate::schema::Lowered,
     config: worth_home::HomeConfig,
     identity: (HomeId, [u8; 32], [u8; 32]),
@@ -24,7 +24,7 @@ impl<P: WorthProgram> HomeBuilder<P> {
     pub fn open_read_only(self) -> Result<IsolatedHome<P>, Error> {
         let path = self.snapshot_path()?;
         self.schedules.admit()?;
-        let program = P::declaration()?;
+        let program = ProgramDecl::of::<P>()?;
         let lowered = backup::lower(&program, &P::authorization(), &self.config, self.bound())?;
         let config = self
             .config
@@ -121,7 +121,7 @@ impl<P: WorthProgram> HomeBuilder<P> {
             "recovery_source",
             "supply the parent Home and deployment",
         ))?;
-        let program = P::declaration()?;
+        let program = ProgramDecl::of::<P>()?;
         let lowered = backup::lower(&program, &P::authorization(), &self.config, self.bound())?;
         let config = self
             .config

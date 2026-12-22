@@ -5,7 +5,7 @@ use std::sync::{
     mpsc, Arc,
 };
 use std::time::Duration;
-use worth_query_decl::{Declares, Effect, WorthBinaryValue};
+use worth_query_decl::WorthBinaryValue;
 use worth_query_host::{
     Acted, Committed, CursorKey, Dispatch, Draft, DriverOutcome, EffectDriver, EffectIntent,
     EffectState, Error, Home, HomeConfig, ManualClock, Probe, RamDisk, RamMedia, ReconcileOutcome,
@@ -14,7 +14,7 @@ use worth_query_host::{
 
 #[derive(WorthBinaryValue)]
 #[worth(namespace = "ops.notice")]
-struct Notice {
+pub struct Notice {
     ticket: u64,
 }
 
@@ -22,8 +22,6 @@ impl WorthEffect for Notice {
     const DESTINATION: u64 = 7;
     const OPERATION: u64 = 11;
 }
-impl Declares<Effect, Notice> for Ops {}
-
 mod clock_bounds;
 mod isolation;
 

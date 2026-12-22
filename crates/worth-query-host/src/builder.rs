@@ -14,8 +14,8 @@ use worth_authz::{GrantTarget, Rights};
 use worth_home::Occurrence;
 use worth_home::{LaterAuthority, OpenReport};
 use worth_query_decl::{
-    Action, Declares, Entity, EntityRef, Producer, WorthAction, WorthEntity, WorthProducer,
-    WorthProgram,
+    Action, Declares, Entity, EntityRef, Producer, ProgramDecl, WorthAction, WorthEntity,
+    WorthProducer, WorthProgram,
 };
 use worth_relational::{InitialOwner, Unproduced};
 use worth_store::{DirectoryMode, Media, StoreSource};
@@ -265,7 +265,7 @@ impl<P: WorthProgram> HomeBuilder<P> {
         if self.owner?.is_some() || self.recovery.is_some() || !self.schedules.handlers.is_empty() {
             return Err(Error::ReplicaRole);
         }
-        let program = P::declaration()?;
+        let program = ProgramDecl::of::<P>()?;
         let lowered = backup::lower(
             &program,
             &P::authorization(),

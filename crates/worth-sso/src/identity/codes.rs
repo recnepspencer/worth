@@ -2,7 +2,8 @@
 //! for its session. A code presented again ends the session it began.
 use super::{
     ledger::{end, ended, Ledger},
-    records::{bytes, key, CodeGrant, Family, Identity, Record, USED_CODE},
+    program::{IdentityStore, Record},
+    records::{bytes, key, CodeGrant, Family, USED_CODE},
     sessions::{after, begin, draw_family_id, Terms},
     subjects::require_active,
     IdentityHome, IssuedSession, SubjectAuth,
@@ -16,7 +17,7 @@ const AUTH_CODE_TTL: u64 = 60_000_000;
 
 /// Issues the code digested as `digest` for `terms` in this attempt.
 pub(super) fn put_code(
-    w: &mut Draft<'_, Identity, Record>,
+    w: &mut Draft<'_, IdentityStore, Record>,
     terms: &Terms,
     digest: &InlineBytes<48>,
     now: Timestamp,

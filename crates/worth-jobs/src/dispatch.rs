@@ -9,8 +9,8 @@ use worth_value::{ColumnReader, ColumnWriter, TypeFingerprint, WorthBinaryValue}
 
 use crate::{Error, JobId, JobOptions, JobRun, WorthJob};
 
-/// The dispatch of one job of kind `J`. The program declares
-/// `Declares<Effect, JobDispatch<J>>` for each kind it enqueues.
+/// The dispatch of one job of kind `J`. The program lists
+/// `JobDispatch<J>` in its `effects` for each kind it enqueues.
 pub struct JobDispatch<J: WorthJob> {
     job: [u8; 32],
     input: J::Input,
@@ -57,7 +57,7 @@ impl<J: WorthJob> WorthEffect for JobDispatch<J> {
 /// and declares their dispatch, and its action writes them.
 #[diagnostic::on_unimplemented(
     message = "this draft cannot enqueue `{J}`",
-    note = "list `worth_jobs::JobRun` among the program's records, implement `Declares<Effect, JobDispatch<{J}>>` for it, and declare `writes(worth_jobs::JobRun)` and `effect = external` on the action"
+    note = "list `worth_jobs::JobRun` among the program's records, `JobDispatch<{J}>` among its effects, and declare `writes(worth_jobs::JobRun)` and `effect = external` on the action"
 )]
 // v2-guard: law-trait
 pub trait EnqueuesJob<J: WorthJob> {

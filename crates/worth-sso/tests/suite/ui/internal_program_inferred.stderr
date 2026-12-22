@@ -1,0 +1,5 @@
+error: type `worth_sso::identity::program::IdentityStore` is private
+  --> tests/suite/ui/internal_program_inferred.rs:22:5
+   |
+22 |     home.reach()
+   |     ^^^^^^^^^^^^ private type

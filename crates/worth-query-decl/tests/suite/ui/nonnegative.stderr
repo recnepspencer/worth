@@ -27,23 +27,25 @@ error[E0277]: `Bank` does not declare `ByPocket` as `worth_query_decl::Index`
 24 |     pub struct Bank;
    |                ^^^^ not declared as `worth_query_decl::Index` by this program
    |
-help: the trait `Declares<worth_query_decl::Index, ByPocket>` is not implemented for `Bank`
+help: the trait `worth_query_decl::Listed<worth_query_decl::Index, ByPocket>` is not implemented for `Bank`
   --> tests/suite/ui/nonnegative.rs:23:1
    |
 23 | / worth_program! {
 24 | |     pub struct Bank;
    | |___________________^
    = note: add `ByPocket` to the worth_program! list of kind `worth_query_decl::Index`; a listing in another list declares another kind
-help: `Bank` implements trait `Declares<K, D>`
+help: `Bank` implements trait `worth_query_decl::Listed<K, D>`
   --> tests/suite/ui/nonnegative.rs:23:1
    |
 23 | / worth_program! {
 24 | |     pub struct Bank;
    | |                   ^
    | |                   |
-   | |                   `Declares<worth_query_decl::Entity, Account>`
-   | |___________________`Declares<worth_query_decl::Entity, Allocation>`
-   |                     `Declares<worth_query_decl::Index, Ordered>`
+   | |                   `worth_query_decl::Listed<worth_query_decl::Entity, Account>`
+   | |___________________`worth_query_decl::Listed<worth_query_decl::Entity, Allocation>`
+   |                     `worth_query_decl::Listed<worth_query_decl::Index, Ordered>`
+   = note: required for `Bank` to implement `worth_query_decl::program::listed::sealed::Holds<worth_query_decl::Index, ByPocket>`
+   = note: required for `Bank` to implement `Declares<worth_query_decl::Index, ByPocket>`
 note: required by a bound in `<Bank as WorthProgram>::PARTS::declared`
   --> tests/suite/ui/nonnegative.rs:23:1
    |

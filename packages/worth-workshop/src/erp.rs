@@ -6,10 +6,9 @@
 use std::time::Duration;
 
 use worth_jobs::{
-    AdmissionMode, Error, ExternalVersion, InboxDelivery, JobDispatch, OutOfOrderPolicy,
-    StagingPolicy, WorthJob, WorthWebhook,
+    AdmissionMode, Error, ExternalVersion, OutOfOrderPolicy, StagingPolicy, WorthJob, WorthWebhook,
 };
-use worth_query_decl::{Declares, Effect, WorthBinaryValue};
+use worth_query_decl::WorthBinaryValue;
 use worth_query_host::{Draft, PurposeId};
 
 use crate::program::{
@@ -78,8 +77,6 @@ impl WorthJob for SyncPurchaseOrderToErp {
     type Admit = ErpSynced;
 }
 
-impl Declares<Effect, JobDispatch<SyncPurchaseOrderToErp>> for Workshop {}
-
 /// The ERP's shipment events, relayed signed by its sync plugin.
 pub struct ErpShipments;
 
@@ -100,8 +97,6 @@ impl WorthWebhook for ErpShipments {
         }
     }
 }
-
-impl Declares<Effect, InboxDelivery<ErpShipments>> for Workshop {}
 
 /// Price changes beyond tolerance, relayed signed by the pricing plugin.
 pub struct ErpPrices;
@@ -124,8 +119,6 @@ impl WorthWebhook for ErpPrices {
         }
     }
 }
-
-impl Declares<Effect, InboxDelivery<ErpPrices>> for Workshop {}
 
 /// Lands a sync's acknowledgement on the order it names.
 pub fn land_sync(d: &mut Draft<'_, Workshop, ErpSynced>, ack: &ErpAck) -> Result<(), Error> {

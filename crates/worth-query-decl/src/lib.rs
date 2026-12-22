@@ -11,8 +11,8 @@
 //! different tables or types never mix.
 //!
 //! ```
-//! use worth_query_decl::{worth_program, BoundedString, BranchAuthorization, Counter, EntityRef};
-//! use worth_query_decl::{RebacPolicy, WorthAction, WorthProgram, WorthSchema};
+//! use worth_query_decl::{BoundedString, BranchAuthorization, Counter, EntityRef, worth_program};
+//! use worth_query_decl::{ProgramDecl, RebacPolicy, WorthAction, WorthSchema};
 //! #[derive(WorthSchema)]
 //! #[worth(entity = "acme.owner")]
 //! pub struct Owner { pub name: BoundedString<64> }
@@ -27,7 +27,7 @@
 //!     name: "acme.ledger", entities: [Owner, Account], actions: [Open],
 //!     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 //! }
-//! let program = Acme::declaration()?;
+//! let program = ProgramDecl::of::<Acme>()?;
 //! assert_eq!(program.schema("acme.account").map(|s| s.fields().len()), Some(3));
 //! assert_eq!(Account::BALANCE.name(), "balance");
 //! # Ok::<(), worth_query_decl::Error>(())
@@ -50,14 +50,15 @@ mod row;
 pub use decl::{
     admit_written, reads_itself, AbilitySetDecl, ActionDecl, ActionWrite, AllOpen, ApprovalRule,
     ApprovalTrigger, BranchPattern, BranchRuleDecl, ClassChild, CompareOp, Composes, DisclosedWith,
-    EffectPosture, Emits, EntityDecl, Evaluation, ExtractFn, ExtractorDecl, Formula, FormulaRead,
-    FormulaRefusal, GroupIndex, IdentifiableRelation, IndexDecl, IndexKind, LineagePosture,
-    ManualCondition, MemoFootprint, NamedKind, NamingSchemeDecl, OneOfDecl, Openness, OrderDecl,
-    OwnerDecl, ParamDecl, ProducerDecl, QueryAuthority, QueryDecl, QueryParam, RankOrder,
-    RecordDecl, RecordPlacement, RelationDecl, Reproducibility, RowScope, SplitRule, SplitsWith,
-    StageFootprint, UniqueDecl, WorthAbilities, WorthAction, WorthAspect, WorthBranch, WorthEntity,
-    WorthExtractor, WorthIndex, WorthNamingScheme, WorthOwned, WorthPrincipal, WorthProducer,
-    WorthProjection, WorthQuery, WorthRecord, WorthRelation, WritableField, Writes, WritesField,
+    EffectDecl, EffectPosture, Emits, EntityDecl, Evaluation, ExtractFn, ExtractorDecl, Formula,
+    FormulaRead, FormulaRefusal, GroupIndex, IdentifiableRelation, IndexDecl, IndexKind,
+    LineagePosture, ManualCondition, MemoFootprint, NamedKind, NamingSchemeDecl, OneOfDecl,
+    Openness, OrderDecl, OwnerDecl, ParamDecl, ProducerDecl, QueryAuthority, QueryDecl, QueryParam,
+    RankOrder, RecordDecl, RecordPlacement, RelationDecl, Reproducibility, RowScope, SplitRule,
+    SplitsWith, StageFootprint, UniqueDecl, WorthAbilities, WorthAction, WorthAspect, WorthBranch,
+    WorthEntity, WorthExtractor, WorthIndex, WorthNamingScheme, WorthOwned, WorthPrincipal,
+    WorthProducer, WorthProjection, WorthQuery, WorthRecord, WorthRelation, WritableField, Writes,
+    WritesField,
 };
 pub use error::Error;
 pub use field::{
@@ -79,8 +80,9 @@ pub use names::name_digest;
 pub use naming::{WorthNameDiscriminator, WorthNameRole};
 pub use observed::{ObservedChannelDecl, WorthObservedChannel};
 pub use program::{
-    Action, Declares, Direction, Effect, Entity, Index, Naming, Observed, Producer, ProgramDecl,
-    ProgramParts, Query, Record, Relation, Rule, WorthProgram,
+    Action, Behind, Declares, Direction, Effect, Entity, FaceOf, Index, Listed, Listing, Naming,
+    Observed, Place, Producer, ProgramDecl, ProgramParts, Query, Record, Relation, Rule,
+    WorthProgram,
 };
 pub use row::{
     disclosed_slot, Disclosed, FieldDecl, FieldId, FieldRef, RowField, RowSlots, Seal, Sealed,

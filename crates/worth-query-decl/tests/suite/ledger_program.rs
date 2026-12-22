@@ -4,9 +4,9 @@
 
 use worth_query_decl::{
     worth_program, BoundedString, BranchAuthorization, CivilDate, Decimal, EntityRef, Evaluation,
-    FieldPolicy, IndexKind, RebacPolicy, RecordPlacement, RowScope, Scope, ScopeRows, Timestamp,
-    ValueKind, Violation, WorthAction, WorthBinaryValue, WorthEntity, WorthIndex, WorthInvariant,
-    WorthManagedIndex, WorthMultikeyIndex, WorthProducer, WorthProgram, WorthQuery, WorthRecord,
+    FieldPolicy, IndexKind, ProgramDecl, RebacPolicy, RecordPlacement, RowScope, Scope, ScopeRows,
+    Timestamp, ValueKind, Violation, WorthAction, WorthBinaryValue, WorthEntity, WorthIndex,
+    WorthInvariant, WorthManagedIndex, WorthMultikeyIndex, WorthProducer, WorthQuery, WorthRecord,
     WorthSchema,
 };
 
@@ -152,7 +152,7 @@ worth_program! {
 
 #[test]
 fn ledger_program_assembles_and_lowers_every_row_shape() {
-    let program = Ledger::declaration().expect("the ledger assembles");
+    let program = ProgramDecl::of::<Ledger>().expect("the ledger assembles");
     assert_eq!((program.name(), program.version()), ("ledger.core", 3));
     let account = program.schema("ledger.account").expect("account schema");
     let kinds: Vec<_> = account
@@ -201,7 +201,7 @@ fn ledger_declarations_carry_scope_uniqueness_ownership_and_disclosure() {
     );
     let owner = Posting::ENTITY.owner().expect("postings are owned");
     assert_eq!((owner.parent(), owner.key()), ("ledger.transfer", Some(0)));
-    let program = Ledger::declaration().expect("the ledger assembles");
+    let program = ProgramDecl::of::<Ledger>().expect("the ledger assembles");
     let customer = program
         .row_shape("ledger.customer")
         .expect("customer shape");
@@ -270,7 +270,7 @@ fn composition_preserves_field_scope_and_validates_inherited_rows() {
         ]
     );
     assert!(matches!(
-        IncompleteLedger::declaration(),
+        ProgramDecl::of::<IncompleteLedger>(),
         Err(worth_query_decl::Error::Undeclared { by, missing, .. })
             if by == "ledger.reconcile" && missing == "ledger.account"
     ));
