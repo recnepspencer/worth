@@ -6,7 +6,8 @@
 use super::{
     act,
     ledger::Ledger,
-    records::{bytes, key, Identity, KeyRing, Record, SigningKey, RETIRED_KEY},
+    program::{Identity, Record},
+    records::{bytes, key, KeyRing, SigningKey, RETIRED_KEY},
     IdentityHome,
 };
 use crate::{

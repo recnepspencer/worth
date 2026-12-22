@@ -459,10 +459,9 @@ program. A home will not open on a program that does not assemble.
 
 Listing a type is the only way to declare it. A bound such as
 `P: Declares<Rule, CreditLimit>` therefore proves that `P` installs that rule,
-and implementing `Declares` by hand does not compile. The list is public with
-the program, so a type less visible than the program is listed as `priv`:
-`entities: [Account, priv AuditMark]`. Only the crate that owns a type can
-list it so, and only once: a type several programs list is `pub`.
+and implementing `Declares` by hand does not compile. The list names each type
+and is as public as the program, so every listed type is too. Declare one no
+other crate should name `pub` in a private module.
 
 ## 4. Open a home and grant rights
 

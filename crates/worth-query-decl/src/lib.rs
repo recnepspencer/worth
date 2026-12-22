@@ -50,14 +50,15 @@ mod row;
 pub use decl::{
     admit_written, reads_itself, AbilitySetDecl, ActionDecl, ActionWrite, AllOpen, ApprovalRule,
     ApprovalTrigger, BranchPattern, BranchRuleDecl, ClassChild, CompareOp, Composes, DisclosedWith,
-    EffectPosture, Emits, EntityDecl, Evaluation, ExtractFn, ExtractorDecl, Formula, FormulaRead,
-    FormulaRefusal, GroupIndex, IdentifiableRelation, IndexDecl, IndexKind, LineagePosture,
-    ManualCondition, MemoFootprint, NamedKind, NamingSchemeDecl, OneOfDecl, Openness, OrderDecl,
-    OwnerDecl, ParamDecl, ProducerDecl, QueryAuthority, QueryDecl, QueryParam, RankOrder,
-    RecordDecl, RecordPlacement, RelationDecl, Reproducibility, RowScope, SplitRule, SplitsWith,
-    StageFootprint, UniqueDecl, WorthAbilities, WorthAction, WorthAspect, WorthBranch, WorthEntity,
-    WorthExtractor, WorthIndex, WorthNamingScheme, WorthOwned, WorthPrincipal, WorthProducer,
-    WorthProjection, WorthQuery, WorthRecord, WorthRelation, WritableField, Writes, WritesField,
+    EffectDecl, EffectPosture, Emits, EntityDecl, Evaluation, ExtractFn, ExtractorDecl, Formula,
+    FormulaRead, FormulaRefusal, GroupIndex, IdentifiableRelation, IndexDecl, IndexKind,
+    LineagePosture, ManualCondition, MemoFootprint, NamedKind, NamingSchemeDecl, OneOfDecl,
+    Openness, OrderDecl, OwnerDecl, ParamDecl, ProducerDecl, QueryAuthority, QueryDecl, QueryParam,
+    RankOrder, RecordDecl, RecordPlacement, RelationDecl, Reproducibility, RowScope, SplitRule,
+    SplitsWith, StageFootprint, UniqueDecl, WorthAbilities, WorthAction, WorthAspect, WorthBranch,
+    WorthEntity, WorthExtractor, WorthIndex, WorthNamingScheme, WorthOwned, WorthPrincipal,
+    WorthProducer, WorthProjection, WorthQuery, WorthRecord, WorthRelation, WritableField, Writes,
+    WritesField,
 };
 pub use error::Error;
 pub use field::{
@@ -79,9 +80,8 @@ pub use names::name_digest;
 pub use naming::{WorthNameDiscriminator, WorthNameRole};
 pub use observed::{ObservedChannelDecl, WorthObservedChannel};
 pub use program::{
-    Action, CratePrivate, Declares, Direction, Effect, Entity, Index, Listed, Listing, Naming,
-    Observed, Place, Producer, ProgramDecl, ProgramParts, Query, Record, Relation, Rule, Unnamed,
-    WorthProgram,
+    Action, Declares, Direction, Effect, Entity, Index, Listed, Listing, Naming, Observed, Place,
+    Producer, ProgramDecl, ProgramParts, Query, Record, Relation, Rule, WorthProgram,
 };
 pub use row::{
     disclosed_slot, Disclosed, FieldDecl, FieldId, FieldRef, RowField, RowSlots, Seal, Sealed,

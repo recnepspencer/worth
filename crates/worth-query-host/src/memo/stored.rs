@@ -45,11 +45,12 @@ pub(crate) fn decode(program: &ProgramDecl, binding: &[u8; 32], row: &[Value]) -
     if bound.as_bytes() != binding {
         return None;
     }
+    let tail: Vec<_> = tail.iter().map(Some).collect();
     Some(Cached {
         publication: None,
         from: CommitId::from_bytes(at.as_bytes().try_into().ok()?),
         value: output.clone(),
-        dependencies: decode_dependencies(program, tail)?,
+        dependencies: decode_dependencies(program, &tail)?,
     })
 }
 
@@ -86,10 +87,8 @@ pub(crate) fn standing_under(program: &ProgramDecl) -> impl Fn(&StoredCell) -> M
         else {
             return MemoStanding::Superseded;
         };
-        // A dependency too long to keep in the row is not read back, so its
-        // row counts as usable until its commit or its age retires it.
-        let tail: Option<Vec<_>> = (5..row.len()).map(|at| row.field(at).cloned()).collect();
-        let answers = tail.is_none_or(|tail| decode_dependencies(program, &tail).is_some());
+        let tail: Vec<_> = (5..row.len()).map(|at| row.field(at)).collect();
+        let answers = decode_dependencies(program, &tail).is_some();
         match generations.contains(&written_by) && answers {
             true => MemoStanding::Computed {
                 branch: BranchId::new(*branch),
@@ -164,12 +163,17 @@ fn encode_dependencies(
     Ok(())
 }
 
-/// The dependencies `encode_dependencies` wrote, unless `program` declares one of them
-/// otherwise or no longer.
-fn decode_dependencies(program: &ProgramDecl, mut tail: &[Value]) -> Option<BTreeSet<Dependency>> {
+/// The dependencies `encode_dependencies` wrote, unless `program` declares
+/// one of them otherwise or no longer. A field is `None` while its bytes are
+/// spilled. Only a predicate's operands grow that long, and what declares
+/// the predicate is beside them; its dependency then has no operands.
+fn decode_dependencies(
+    program: &ProgramDecl,
+    mut tail: &[Option<&Value>],
+) -> Option<BTreeSet<Dependency>> {
     let mut deps = BTreeSet::new();
     while !tail.is_empty() {
-        if let [Value::UInt(limit), Value::Text(name), Value::Entity(owner), Value::Bool(incoming), rest @ ..] =
+        if let [Some(Value::UInt(limit)), Some(Value::Text(name)), Some(Value::Entity(owner)), Some(Value::Bool(incoming)), rest @ ..] =
             tail
         {
             let relation = program
@@ -187,7 +191,13 @@ fn decode_dependencies(program: &ProgramDecl, mut tail: &[Value]) -> Option<BTre
             tail = rest;
             continue;
         }
-        if let [Value::Bool(spatial), Value::Text(name), Value::Bytes(bytes), rest @ ..] = tail {
+        if let [Some(Value::Bool(spatial)), Some(Value::Text(name)), operands @ (None | Some(Value::Bytes(_))), rest @ ..] =
+            tail
+        {
+            let operands = match operands {
+                Some(Value::Bytes(bytes)) => bytes.as_bytes().to_vec(),
+                _ => Vec::new(),
+            };
             let selector = if *spatial {
                 Selector::Spatial(
                     program
@@ -206,11 +216,13 @@ fn decode_dependencies(program: &ProgramDecl, mut tail: &[Value]) -> Option<BTre
                         .name(),
                 )
             };
-            deps.insert(Dependency::Predicate(selector, bytes.as_bytes().to_vec()));
+            deps.insert(Dependency::Predicate(selector, operands));
             tail = rest;
             continue;
         }
-        let [Value::Text(name), Value::UInt(version), Value::UInt(schema), rest @ ..] = tail else {
+        let [Some(Value::Text(name)), Some(Value::UInt(version)), Some(Value::UInt(schema)), rest @ ..] =
+            tail
+        else {
             return None;
         };
         let decl = producer(program, name)?;
@@ -218,11 +230,11 @@ fn decode_dependencies(program: &ProgramDecl, mut tail: &[Value]) -> Option<BTre
             return None;
         }
         let dep = match rest {
-            [Value::Entity(id), remaining @ ..] if decl.is_required() => {
+            [Some(Value::Entity(id)), remaining @ ..] if decl.is_required() => {
                 tail = remaining;
                 Dependency::Output(decl.name(), *id)
             }
-            [Value::Text(relation), Value::Bool(named), remaining @ ..] => {
+            [Some(Value::Text(relation)), Some(Value::Bool(named)), remaining @ ..] => {
                 let relation = if relation.is_empty() {
                     None
                 } else {
@@ -237,7 +249,7 @@ fn decode_dependencies(program: &ProgramDecl, mut tail: &[Value]) -> Option<BTre
                 };
                 tail = remaining;
                 let mut rows = named.then(Vec::new);
-                while let [Value::Entity(id), remaining @ ..] = tail {
+                while let [Some(Value::Entity(id)), remaining @ ..] = tail {
                     rows.as_mut()?.push(*id);
                     tail = remaining;
                 }

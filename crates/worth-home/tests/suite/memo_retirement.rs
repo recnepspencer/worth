@@ -1,12 +1,14 @@
 //! A memo row retires only as it was judged: whatever saves it again in the
-//! meantime keeps it. A reader still holding the row finds a miss.
+//! meantime keeps it, and an excess another step retired is retired once. A
+//! reader still holding the row finds a miss.
 
+use std::cell::Cell;
 use std::sync::Arc;
 use std::thread::spawn;
 
 use worth_home::Home;
-use worth_id::{EntityId, SchemaAspectId};
-use worth_relational::{MemoStanding, MemoSweepLimits};
+use worth_id::{CommitId, EntityId, SchemaAspectId};
+use worth_relational::{MemoStanding, MemoSweepLimits, StoredCell, MAIN};
 use worth_store::{RamDisk, ReclaimLimits};
 use worth_value::{InlineBytes, Value};
 
@@ -27,7 +29,7 @@ fn a_row_saved_again_after_it_was_judged_outlives_the_retirement() {
     let (kept, retired) = (principal(1), principal(2));
     save(&home, kept, 1);
     save(&home, retired, 2);
-    let (rows, step) = home
+    let (outcome, step) = home
         .retire_memos(None, LIMITS, u64::MAX, |row| {
             if row.field(0) == Some(&Value::Int(1)) {
                 save(&home, kept, 10);
@@ -35,10 +37,40 @@ fn a_row_saved_again_after_it_was_judged_outlives_the_retirement() {
             MemoStanding::Superseded
         })
         .unwrap();
-    assert_eq!((rows, step.examined()), (1, 2));
+    assert_eq!((outcome.rows, step.examined()), (1, 2));
     let held = |slot| home.memo(slot, OUTPUT).unwrap();
     assert_eq!(held(kept), Some(vec![Value::Int(10)]));
     assert_eq!(held(retired), None);
+}
+
+#[test]
+fn steps_judging_the_same_rows_at_once_retire_an_excess_once() {
+    let home = home();
+    let rows = [principal(1), principal(2), principal(3)];
+    // The second row is the oldest; a home of two has one to retire.
+    for slot in [rows[1], rows[0], rows[2]] {
+        save(&home, slot, 0);
+    }
+    // No commit is read, so none of the rows is known to be stale.
+    let usable = MemoStanding::Computed {
+        branch: MAIN,
+        at: CommitId::from_bytes([0; 32]),
+    };
+    let sweep = |rows, judging: &dyn Fn()| {
+        let limits = MemoSweepLimits::new(rows, 0);
+        let judged = |_: &StoredCell| {
+            judging();
+            usable
+        };
+        home.retire_memos(None, limits, 2, judged).unwrap().0
+    };
+    let within = Cell::new(None);
+    let short = sweep(1, &|| within.set(Some(sweep(2, &|| ()))));
+    let long = within.take().unwrap();
+    assert_eq!((long.rows, long.excess), (1, 0));
+    assert_eq!((short.rows, short.excess), (0, 0));
+    let held = rows.map(|slot| home.memo(slot, OUTPUT).unwrap().is_some());
+    assert_eq!(held, [true, false, true]);
 }
 
 #[test]
@@ -61,12 +93,12 @@ fn a_reader_that_loses_its_output_to_reclamation_midway_finds_a_miss() {
     let other = home.clone();
     let reader = spawn(move || other.memo(slot, OUTPUT));
     gate.await_parked();
-    let (rows, _) = home
+    let (retired, _) = home
         .retire_memos(None, LIMITS, 0, |_| MemoStanding::Superseded)
         .unwrap();
     let reclaimed = home.reclaim_blobs(ReclaimLimits::UNBOUNDED).unwrap();
     gate.release();
     // The field being read is pinned; the one after it is not.
-    assert_eq!((rows, reclaimed.objects_removed), (1, 1));
+    assert_eq!((retired.rows, reclaimed.objects_removed), (1, 1));
     assert_eq!(reader.join().unwrap().unwrap(), None);
 }

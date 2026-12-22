@@ -8,9 +8,10 @@
 use super::{
     ledger::{Ledger, Writer},
     passkeys::random,
+    program::Identity,
     records::{
-        bytes, key, FederatedGroup, FederatedTx, FederatedUser, Federation, Identity, GROUP,
-        MEMBERS, USED_FEDERATION,
+        bytes, key, FederatedGroup, FederatedTx, FederatedUser, Federation, GROUP, MEMBERS,
+        USED_FEDERATION,
     },
     sessions::after,
     subjects::standing,

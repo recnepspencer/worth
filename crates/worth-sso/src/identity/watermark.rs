@@ -3,7 +3,8 @@
 //! follow over `worth-net`.
 use super::{
     ledger::{Chain, EPOCH},
-    records::{Identity, RevocationWatermark, Watermark, SIGNED_DELTA_BYTES},
+    program::Identity,
+    records::{RevocationWatermark, Watermark, SIGNED_DELTA_BYTES},
     window::Window,
     IdentityHome,
 };

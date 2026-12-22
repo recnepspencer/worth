@@ -1,7 +1,7 @@
 use super::{
     ledger::sign_out,
+    program::{Identity, Record},
     provisioning::propagate,
-    records::{Identity, Record},
     roster::enlist,
     IdentityHome,
 };

@@ -175,10 +175,13 @@ let step = home.storage()
     .retire_memos_within_budget(MemoSweepLimits::new(1024, 4096))?;
 ```
 
-until `step.more_remaining` is false. The limits are the entries examined and
-the commits of history read in one step. An entry whose commit the second
-limit leaves undecided is kept. Age is judged among the entries of one step,
-so a small step can retire an entry a little newer than one it has not reached.
+until `step.more_remaining` is false: the home is then within its budget. The
+limits are the entries examined and the commits of history read in one step,
+the commit each entry names included, so allow more commits than entries. An
+entry whose commit the second limit leaves undecided is kept until its age
+retires it. Unusable entries go before old ones, and old before newer, among
+the entries of one step, so a small step can retire an entry a little newer
+than one it has not reached. The worker's steps and yours may overlap.
 
 Retirement changes no authored row, commit or branch. A reading whose entry
 is gone runs again, on a pin or isolated home opened before the retirement

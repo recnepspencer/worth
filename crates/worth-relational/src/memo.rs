@@ -1,8 +1,9 @@
 //! Durable memo rows are derived state, so a home may forget any of them:
 //! the reading recomputes. A sweep picks the rows no reading can use again
 //! and, past the retained count, the ones saved longest ago. It reads rows
-//! as stored, never the blobs their outputs spilled to, and picks each row
-//! at its stamp, so a row saved again meanwhile survives.
+//! as stored, never the blobs their outputs spilled to. What it picked is
+//! decided again on the root the deletions publish onto: a row saved again
+//! meanwhile survives, and so do aged ones no longer in excess.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Bound;
@@ -31,8 +32,8 @@ pub struct MemoSweepLimits {
 
 impl MemoSweepLimits {
     /// At most `max_rows` memo rows, and at least one, and `max_commits`
-    /// commits of history to tell whether their branches still hold the
-    /// commits they name. A commit left undecided keeps its rows.
+    /// commits, those the rows name included, to tell whether their branches
+    /// still hold them. A commit left undecided keeps its rows.
     pub const fn new(max_rows: usize, max_commits: usize) -> Self {
         Self {
             max_rows: if max_rows == 0 { 1 } else { max_rows },
@@ -47,7 +48,10 @@ pub struct MemoCursor(RowKey);
 
 /// The rows one sweep step picked, each at the stamp it was judged at.
 pub struct MemoSweep {
-    picked: Vec<(RowKey, Stamp)>,
+    stale: Vec<(RowKey, Stamp)>,
+    /// Usable rows past the retained count, the oldest saved first.
+    aged: Vec<(RowKey, Stamp)>,
+    retained: u64,
     examined: usize,
     next: Option<MemoCursor>,
 }
@@ -63,8 +67,17 @@ impl MemoSweep {
     }
 
     pub fn is_empty(&self) -> bool {
-        self.picked.is_empty()
+        self.stale.is_empty() && self.aged.is_empty()
     }
+}
+
+/// What retiring a step's rows comes to.
+// v2-guard: plain-data
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct MemoRetired {
+    pub rows: usize,
+    /// Rows the home still holds over its retained count.
+    pub excess: u64,
 }
 
 /// How many of `kept` examined rows to retire when `held` rows are `over`
@@ -126,20 +139,23 @@ impl DbRoot {
                     MemoStanding::Computed { branch, at } => gone.contains(&(*branch, *at)),
                 });
 
-        let range = RowKey::cluster_range(Scope::Home, SystemCluster::Memo.id());
-        let held = self.home_rows.range_stamp(&range)?.count;
-        let held = held.saturating_sub(usize_to_u64(stale.len()));
+        let held = (self.memo_rows()?).saturating_sub(usize_to_u64(stale.len()));
         let aged = share(kept.len(), held.saturating_sub(retained), held);
         kept.sort_unstable_by_key(|(stamp, key, _)| (*stamp, *key));
-        let picked = (stale.into_iter())
-            .chain(kept.into_iter().take(aged))
-            .map(|(stamp, key, _)| (key, stamp))
-            .collect();
+        kept.truncate(aged);
+        let picked = |rows: Vec<_>| rows.into_iter().map(|(stamp, key, _)| (key, stamp));
         Ok(MemoSweep {
-            picked,
+            stale: picked(stale).collect(),
+            aged: picked(kept).collect(),
+            retained,
             examined,
             next,
         })
+    }
+
+    fn memo_rows(&self) -> Result<u64, Error> {
+        let range = RowKey::cluster_range(Scope::Home, SystemCluster::Memo.id());
+        Ok(self.home_rows.range_stamp(&range)?.count)
     }
 
     /// The commits memos were computed at that are not, as a reader would
@@ -171,11 +187,25 @@ impl DbRoot {
         Ok(lost)
     }
 
-    /// Deletes what `sweep` picked and this root still holds as judged, and
-    /// how many rows that is; `None` when none is left.
-    pub fn retire_memos(&self, sweep: &MemoSweep) -> Result<Option<(RootDelta, usize)>, Error> {
+    /// Deletes what `sweep` picked and this root still holds as judged, of
+    /// the aged rows only as many as it still holds in excess: another step
+    /// may have retired it meanwhile. `None` when nothing is left to delete.
+    pub fn retire_memos(
+        &self,
+        sweep: &MemoSweep,
+    ) -> Result<(Option<RootDelta>, MemoRetired), Error> {
+        let held = self.memo_rows()?;
+        let excess = |retired: usize| {
+            let left = held.saturating_sub(usize_to_u64(retired));
+            left.saturating_sub(sweep.retained)
+        };
         let mut writes = Vec::new();
-        for (key, judged) in &sweep.picked {
+        let picked = (sweep.stale.iter().map(|row| (row, false)))
+            .chain(sweep.aged.iter().map(|row| (row, true)));
+        for ((key, judged), aged) in picked {
+            if aged && excess(writes.len()) == 0 {
+                break;
+            }
             let row = self.home_rows.tree().get(key)?;
             if let Some(RowVersion::Cell { stamp, .. }) = row.as_deref()
                 && stamp == judged
@@ -183,7 +213,11 @@ impl DbRoot {
                 writes.push(LoggedWrite::authored(*key, None));
             }
         }
-        let retired = writes.len();
-        Ok((retired > 0).then(|| (RootDelta::transaction(Vec::new(), writes), retired)))
+        let retired = MemoRetired {
+            rows: writes.len(),
+            excess: excess(writes.len()),
+        };
+        let delta = (retired.rows > 0).then(|| RootDelta::transaction(Vec::new(), writes));
+        Ok((delta, retired))
     }
 }

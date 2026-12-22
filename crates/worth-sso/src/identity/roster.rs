@@ -4,7 +4,8 @@
 //! home, and a binding made after a change still sees it.
 use super::{
     ledger::{Ledger, Writer},
-    records::{bytes, key, Identity, StandingEntry, StandingRoster},
+    program::Identity,
+    records::{bytes, key, StandingEntry, StandingRoster},
     subjects::standing,
     IdentityHome,
 };

@@ -7,7 +7,7 @@ use std::cell::RefCell;
 
 use worth_query_decl::{
     worth_program, BranchAuthorization, Declares, Entity, EntityRef, Producer, RebacPolicy,
-    WorthAction, WorthProducer, WorthProgram, WorthSchema,
+    WorthAction, WorthProducer, WorthProgram, WorthQuery, WorthSchema,
 };
 use worth_query_host::{
     Acted, BranchId, Confined, Error, Home, HomeConfig, InlineBytes, MemoBudget, MemoRetirement,
@@ -21,6 +21,8 @@ mod budget;
 mod histories;
 mod maintenance;
 mod open_readers;
+mod overlapping_steps;
+mod revisions;
 
 #[derive(Clone, Debug, PartialEq, WorthSchema)]
 #[worth(entity = "press.plate")]
@@ -31,6 +33,13 @@ pub struct Plate {
 #[derive(WorthAction)]
 #[worth(action = "press.cut", writes(Plate))]
 pub struct Cut {}
+
+#[derive(WorthQuery)]
+#[worth(query = "press.sized", from = Plate, public, select(size))]
+pub struct Sized {
+    #[worth(on = size, cmp = "in")]
+    pub sizes: Vec<i64>,
+}
 
 /// Long enough that every output spills to a blob.
 type Sheet = InlineBytes;
@@ -57,7 +66,8 @@ macro_rules! press {
         worth_program! {
             pub struct $program;
             name: "press.floor", version: $version,
-            entities: [Plate], actions: [Cut], producers: [$render, Weigh, Quote],
+            entities: [Plate], actions: [Cut], queries: [Sized],
+            producers: [$render, Weigh, Quote],
             authorization: BranchAuthorization::all_from(RebacPolicy::new()),
         }
     };
@@ -208,50 +218,4 @@ fn memos_of_a_superseded_program_version_retire_and_the_installed_versions_stay_
     assert_eq!(ran.take(), [2, 3]);
     assert_eq!(pin.commit(), head);
     assert_eq!(sizes(&presser, &ids), [0, 1, 2, 3]);
-}
-
-#[test]
-fn a_revised_producer_retires_its_memos_and_those_that_read_through_it() {
-    fn quote<P, R>(home: &Home<P>, pin: &PinnedSnapshot<P>, plate: Id) -> i64
-    where
-        P: Declares<Entity, Plate> + Declares<Producer, Quote> + Declares<Producer, R>,
-        R: WorthProducer<Output = Sheet>,
-    {
-        let rows = [plate.id()];
-        let reading = Reading::for_rows(b"quote", &rows);
-        home.produce_persisted::<Quote>(pin, reading, |reads| {
-            let sheet = reads.produce::<R, _, _>(Reading::for_rows(b"sheet", &rows), |reads| {
-                blobs::sheet(reads.row(plate)?.size)
-            })?;
-            Ok(sheet.as_bytes().len() as i64)
-        })
-        .unwrap()
-    }
-    let disk = RamDisk::new();
-    let ran = Ran::default();
-    let home: Home<Press> = open(&disk, config());
-    let presser = session(&home);
-    let ids = plates(&presser, 1);
-    let pin = presser.pin().unwrap();
-    ran.persist(&home, &pin, &ids);
-    let quoted = quote::<Press, Render>(&home, &pin, ids[0]);
-    assert_eq!(
-        retire(&home, WHOLE),
-        step(3, 0),
-        "weight, render and quote are current"
-    );
-    drop((pin, presser));
-
-    let home: Home<RevisedPress> = cold(&disk, home);
-    let presser = session(&home);
-    assert_eq!(retire(&home, WHOLE), step(3, 2));
-    ran.take();
-    let pin = presser.pin().unwrap();
-    assert_eq!(ran.weights(&pin, &ids), [0]);
-    assert_eq!(ran.take(), NONE, "the producer left alone keeps its memo");
-    assert_eq!(
-        quote::<RevisedPress, RevisedRender>(&home, &pin, ids[0]),
-        quoted
-    );
-    assert_eq!(retire(&home, WHOLE), step(3, 0));
 }

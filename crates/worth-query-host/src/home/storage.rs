@@ -18,7 +18,8 @@ use crate::Error;
 pub struct MemoRetirement {
     pub rows_examined: usize,
     pub rows_retired: usize,
-    /// Rows the pass has yet to examine; the next step takes them up.
+    /// The pass has rows yet to examine, or ended with the home still over
+    /// its budget: another step resumes it or starts the next.
     pub more_remaining: bool,
 }
 
@@ -100,7 +101,9 @@ impl<'h> HomeStorage<'h> {
     /// once `limits` suffice to prove it. While the home holds more rows than
     /// [`MemoBudget::max_durable_rows`](crate::MemoBudget::max_durable_rows)
     /// it also retires the excess, the oldest saved first among the rows of
-    /// a step. Each step resumes where the last one stopped.
+    /// a step. Each step resumes where the last one stopped; calling until
+    /// [`more_remaining`](MemoRetirement::more_remaining) is false reaches the
+    /// budget. Steps may run at once.
     ///
     /// Only memo rows go, and a retired reading recomputes when it is next
     /// asked for. Blobs only their outputs held are
@@ -112,16 +115,16 @@ impl<'h> HomeStorage<'h> {
         self.core.admit(FrontDoorOp::RetireMemos)?;
         let (from, retained) = {
             let memo = self.core.memo.lock()?;
-            (memo.swept, memo.budget().max_durable_rows())
+            (memo.swept(), memo.budget().max_durable_rows())
         };
         let standing = crate::memo::stored::standing_under(&self.core.program);
-        let (rows_retired, sweep) =
-            (self.core.rel).retire_memos(from, limits, retained, standing)?;
-        self.core.memo.lock()?.swept = sweep.next();
+        let (retired, sweep) =
+            (self.core.rel).retire_memos(from.last, limits, retained, standing)?;
+        let swept = (self.core.memo.lock()?).sweep_stopped(from, sweep.next());
         Ok(MemoRetirement {
             rows_examined: sweep.examined(),
-            rows_retired,
-            more_remaining: sweep.next().is_some(),
+            rows_retired: retired.rows,
+            more_remaining: swept.last.is_some() || retired.excess > 0,
         })
     }
 

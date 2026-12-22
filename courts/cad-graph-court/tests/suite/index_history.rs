@@ -103,7 +103,6 @@ where
     Probe: Listed<K, D>,
 {
     type At = <Probe as Listed<K, D>>::At;
-    type Named = <Probe as Listed<K, D>>::Named;
 }
 
 impl<const N: usize> WorthProgram for Files<N> {

@@ -1,6 +1,7 @@
 use super::{
     ledger::{ended, Ledger},
-    records::{key, Family, Identity},
+    program::Identity,
+    records::{key, Family},
 };
 use crate::{Error, TokenClaims};
 use std::fmt;

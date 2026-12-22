@@ -12,8 +12,8 @@ use super::record_edit::Records;
 use super::Home;
 use crate::Error;
 use worth_relational::{
-    admit, DeleteBranchOp, MemoCursor, MemoStanding, MemoSweep, MemoSweepLimits, RefOp,
-    RetireMemosOp, RootDelta, StoredCell,
+    admit, DeleteBranchOp, MemoCursor, MemoRetired, MemoStanding, MemoSweep, MemoSweepLimits,
+    RefOp, RetireMemosOp, RootDelta, StoredCell,
 };
 
 /// What became of a line retention asked to retire.
@@ -29,9 +29,9 @@ pub enum LineRetirement {
 
 impl Home {
     /// Runs one sweep step over the memo rows ([`DbRoot::sweep_memos`]) and
-    /// retires what it picked: how many rows, and the step. The step reads
-    /// the shown root and holds no lane; the publication retires only rows
-    /// still as judged, and a step that picks none writes nothing.
+    /// retires what it picked. The step reads the shown root and holds no
+    /// lane; the publication retires only rows still as judged and still in
+    /// excess, and a step that picks none writes nothing.
     ///
     /// [`DbRoot::sweep_memos`]: worth_relational::DbRoot::sweep_memos
     pub fn retire_memos(
@@ -40,16 +40,19 @@ impl Home {
         limits: MemoSweepLimits,
         retained: u64,
         standing: impl Fn(&StoredCell) -> MemoStanding,
-    ) -> Result<(usize, MemoSweep), Error> {
+    ) -> Result<(MemoRetired, MemoSweep), Error> {
         let pass = admit::<RetireMemosOp>(&self.shared.admission)?;
-        let sweep = self.root()?.sweep_memos(from, limits, retained, standing)?;
-        let mut retired = 0;
-        if !sweep.is_empty() {
+        let root = self.root()?;
+        let sweep = root.sweep_memos(from, limits, retained, standing)?;
+        let mut retired = MemoRetired::default();
+        if sweep.is_empty() {
+            retired = root.retire_memos(&sweep)?.1;
+        } else {
             let lanes = self.lanes(&[])?;
             self.publish_home(&pass, lanes, |root, _| {
-                let decided = root.retire_memos(&sweep)?;
-                retired = decided.as_ref().map_or(0, |(_, rows)| *rows);
-                Ok::<_, Error>(decided.map(|(delta, _)| (delta, None)))
+                let (delta, decided) = root.retire_memos(&sweep)?;
+                retired = decided;
+                Ok::<_, Error>(delta.map(|delta| (delta, None)))
             })?
             .into_result()?;
         }

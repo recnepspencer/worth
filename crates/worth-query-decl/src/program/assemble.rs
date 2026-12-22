@@ -24,9 +24,8 @@ impl<'a> Catalog<'a> {
         let mut claim = |name: &'static str| {
             check_name(name)?;
             if !names.insert(name) {
-                return Err(Error::DuplicateName {
-                    name: name.to_owned(),
-                });
+                let name = name.to_owned();
+                return Err(Error::DuplicateName { name });
             }
             Ok(())
         };
@@ -45,6 +44,7 @@ impl<'a> Catalog<'a> {
             abilities: _,
             branches: _,
             policies: _,
+            effects: _, // Named by their types.
         } = *parts;
         let declarations = entities
             .iter()

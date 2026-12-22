@@ -172,9 +172,8 @@ pub fn worth_naming_scheme(input: TokenStream) -> TokenStream {
 }
 
 /// Declares a program: `pub struct P;` then `name:`, optional `version:`,
-/// the declaration lists and the required `authorization:`. A listed type
-/// less visible than the program is written `priv Type`, in one list of one
-/// program.
+/// the declaration lists and the required `authorization:`. A listed type is
+/// at least as visible as the program.
 #[proc_macro]
 pub fn worth_program(input: TokenStream) -> TokenStream {
     emit(program::expand(parse_macro_input!(

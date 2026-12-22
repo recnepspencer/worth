@@ -1,9 +1,9 @@
 //! The static declarations a program lists.
 
 use crate::{
-    AbilitySetDecl, ActionDecl, BranchPolicyDecl, BranchRuleDecl, EntityDecl, IndexDecl,
-    NamingSchemeDecl, ObservedChannelDecl, ProducerDecl, QueryDecl, RecordDecl, RelationDecl,
-    RuleDecl,
+    AbilitySetDecl, ActionDecl, BranchPolicyDecl, BranchRuleDecl, EffectDecl, EntityDecl,
+    IndexDecl, NamingSchemeDecl, ObservedChannelDecl, ProducerDecl, QueryDecl, RecordDecl,
+    RelationDecl, RuleDecl,
 };
 
 /// Everything a program declares, as `worth_program!` lists it. A consumer
@@ -25,6 +25,7 @@ pub struct ProgramParts {
     pub policies: &'static [BranchPolicyDecl],
     pub observed: &'static [ObservedChannelDecl],
     pub naming: &'static [NamingSchemeDecl],
+    pub effects: &'static [EffectDecl],
 }
 
 // Each declaration list starts empty and has one const builder that
@@ -68,6 +69,8 @@ impl ProgramParts {
         policies: BranchPolicyDecl,
         observed: ObservedChannelDecl,
         naming: NamingSchemeDecl,
+        /// The messages the program's actions send.
+        effects: EffectDecl,
     }
 }
 

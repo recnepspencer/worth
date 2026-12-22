@@ -20,7 +20,7 @@ pub use assembled::{Direction, ProgramDecl};
 pub use kind::{
     Action, Effect, Entity, Index, Naming, Observed, Producer, Query, Record, Relation, Rule,
 };
-pub use listed::{CratePrivate, Declares, Listed, Listing, Place, Unnamed};
+pub use listed::{Declares, Listed, Listing, Place};
 pub use parts::ProgramParts;
 
 use worth_authz::BranchAuthorization;

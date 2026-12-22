@@ -1,6 +1,7 @@
 use super::{
     ledger::{ended, Ledger, Restored, EPOCH},
-    records::{key, Family, Identity, RETIRED_KEY},
+    program::Identity,
+    records::{key, Family, RETIRED_KEY},
 };
 use crate::{Error, KeyId};
 use worth_query_host::{IsolatedHome, PrincipalId};

@@ -5,7 +5,7 @@
 //! [`ProgramDecl::of`] refuses a list naming what the program's parts do
 //! not install.
 
-use std::any::TypeId;
+use std::any::{type_name, TypeId};
 use std::collections::BTreeSet;
 use std::marker::PhantomData;
 
@@ -14,8 +14,9 @@ use super::kind::{
 };
 use super::{ProgramDecl, ProgramParts, WorthProgram};
 use crate::{
-    Error, ObservedChannelDecl, WorthAction, WorthEntity, WorthIndex, WorthNamingScheme,
-    WorthObservedChannel, WorthProducer, WorthQuery, WorthRecord, WorthRelation, WorthRule,
+    EffectDecl, Error, ObservedChannelDecl, WorthAction, WorthBinaryValue, WorthEntity, WorthIndex,
+    WorthNamingScheme, WorthObservedChannel, WorthProducer, WorthQuery, WorthRecord, WorthRelation,
+    WorthRule,
 };
 
 /// The program `Self` declares `D` as a `K`: [`Entity`], [`Record`],
@@ -96,26 +97,10 @@ pub struct Place<const BLOCK: usize, const ROW: usize, const ENTRY: usize>;
 // v2-guard: law-trait
 pub trait Listed<K, D> {
     type At;
-    /// `D`, or [`Unnamed`] for a `priv` entry.
-    type Named;
 }
 
-/// What a list calls a type less visible than its program, which a public
-/// associated type must not name.
-#[doc(hidden)]
-pub enum Unnamed {}
-
-/// `worth_program!` implements it for each `priv` entry. Only the crate
-/// that owns a type can, so only it can declare the type unnamed, and a
-/// rule another crate asks a program to install is always named.
-#[doc(hidden)]
-// v2-guard: law-trait
-pub trait CratePrivate {}
-
 pub(super) mod sealed {
-    use super::{
-        CratePrivate, Error, Listed, Listing, Place, ProgramParts, Seen, Unnamed, WorthProgram,
-    };
+    use super::{Error, Listed, Listing, Place, ProgramParts, Seen, WorthProgram};
 
     /// The program's list holds `D` as a `K` at the place claimed for it.
     // v2-guard: law-trait
@@ -123,17 +108,10 @@ pub(super) mod sealed {
 
     impl<P, K, D> Holds<K, D> for P
     where
-        P: WorthProgram + Listed<K, D, Named: Names<D>>,
-        P::Declared: Lookup<P::At, Entry = Listing<K, P::Named>>,
+        P: WorthProgram + Listed<K, D>,
+        P::Declared: Lookup<P::At, Entry = Listing<K, D>>,
     {
     }
-
-    /// What a list may call `D`.
-    // v2-guard: law-trait
-    pub trait Names<D> {}
-
-    impl<D> Names<D> for D {}
-    impl<D: CratePrivate> Names<D> for Unnamed {}
 
     // v2-guard: law-trait
     pub trait Lookup<At> {
@@ -225,7 +203,6 @@ listed_kinds! {
     Relation: WorthRelation, relations, RELATION;
     Action: WorthAction, actions, ACTION;
     Query: WorthQuery, queries, QUERY;
-    Producer: WorthProducer, producers, PRODUCER;
     Index: WorthIndex, indexes, INDEX;
     Naming: WorthNamingScheme, naming, SCHEME;
 }
@@ -246,23 +223,26 @@ impl<D: WorthRule> Entries for Listing<Rule, D> {
     }
 }
 
-macro_rules! unnamed {
-    ($($kind:ident)*) => {$(
-        /// What the parts hold for it, only the program's own crate can say.
-        impl Entries for Listing<$kind, Unnamed> {
-            fn installed(_: &ProgramParts, _: &mut Seen) -> Result<(), Error> {
-                Ok(())
-            }
+/// Typed reads resolve a producer's own name and decode its own output, so
+/// both are those of the declaration installed for it.
+impl<D: WorthProducer> Entries for Listing<Producer, D> {
+    fn installed(parts: &ProgramParts, seen: &mut Seen) -> Result<(), Error> {
+        let decl = D::PRODUCER;
+        if D::NAME != decl.name() || D::Output::FINGERPRINT != decl.output() {
+            return Err(Error::invalid(
+                D::NAME,
+                "the producer's name or output is not its declaration's",
+            ));
         }
-    )*};
+        require::<Producer>(parts.producers.contains(&decl), D::NAME, seen)
+    }
 }
 
-unnamed!(Entity Record Relation Action Query Producer Index Rule Naming Observed);
-
-/// An effect is only sent, so a home installs nothing for it.
-impl<D> Entries for Listing<Effect, D> {
-    fn installed(_: &ProgramParts, _: &mut Seen) -> Result<(), Error> {
-        Ok(())
+/// An effect is its type and has no name to share.
+impl<D: 'static> Entries for Listing<Effect, D> {
+    fn installed(parts: &ProgramParts, seen: &mut Seen) -> Result<(), Error> {
+        let installed = parts.effects.contains(&EffectDecl::of::<D>());
+        require::<D>(installed, type_name::<D>(), seen)
     }
 }
 

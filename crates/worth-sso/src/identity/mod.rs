@@ -11,6 +11,7 @@ mod keys;
 mod ledger;
 mod oidc;
 mod passkeys;
+mod program;
 mod provisioning;
 mod records;
 mod recovery;
@@ -34,9 +35,10 @@ pub use keys::KeyCustody;
 pub(crate) use oidc::AuthRequest;
 pub use passkeys::PasskeyAssertion;
 pub(crate) use passkeys::{random, REGISTER, SIGN_IN, STEP_UP};
+pub use program::Identity;
 pub use provisioning::ScimUserWrite;
 pub(crate) use provisioning::{MembersEdit, ScimUser};
-pub use records::{Identity, RevocationWatermark, Watermark};
+pub use records::{RevocationWatermark, Watermark};
 pub use restored::RestoredIdentity;
 pub(crate) use revocation::Login;
 pub use revocation::RevocationView;
@@ -50,7 +52,7 @@ pub use workloads::WorkloadToken;
 
 use crate::{codec::TokenVerifier, policy::TokenPolicy, ring::HybridKeyRing, Error};
 use keys::{open_ring, Unsealed};
-use records::Record;
+use program::Record;
 use std::sync::Arc;
 use worth_query_host::{
     Ability, Draft, Grant, GrantTarget, Home, PrincipalId, Rights, Run, Session, StandingBindings,

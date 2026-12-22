@@ -2,7 +2,8 @@
 //! for its session. A code presented again ends the session it began.
 use super::{
     ledger::{end, ended, Ledger},
-    records::{bytes, key, CodeGrant, Family, Identity, Record, USED_CODE},
+    program::{Identity, Record},
+    records::{bytes, key, CodeGrant, Family, USED_CODE},
     sessions::{after, begin, draw_family_id, Terms},
     subjects::require_active,
     IdentityHome, IssuedSession, SubjectAuth,

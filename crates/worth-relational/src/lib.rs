@@ -132,7 +132,7 @@ pub use lifecycle::{
     SetEffectPostureOp, SetSharingOp, StageBlobOp, SubscribeOp, TagFrontierOp, Transition, UndoOp,
     WriteRecordsOp,
 };
-pub use memo::{MemoCursor, MemoStanding, MemoSweep, MemoSweepLimits};
+pub use memo::{MemoCursor, MemoRetired, MemoStanding, MemoSweep, MemoSweepLimits};
 pub use naming::{held_by, is_lineage_row, lineage_key, validate_name_scope, NameState, Record};
 pub use pages::{put_tree, read_body, take_tree, transplant, write_body, Pages, TreeWire};
 pub use rows::{

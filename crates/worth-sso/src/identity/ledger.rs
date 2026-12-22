@@ -3,7 +3,8 @@
 //! a counter's steps are program nonces, so they survive what rewinds the
 //! records: the records say only what the nonces have not overtaken.
 use super::{
-    records::{bytes, key, Counter, Family, Identity, Record, ENDED_FAMILY},
+    program::{Identity, Record},
+    records::{bytes, key, Counter, Family, ENDED_FAMILY},
     window::Window,
 };
 use worth_query_decl::{Declares, Record as Kept, WorthRecord, Writes};

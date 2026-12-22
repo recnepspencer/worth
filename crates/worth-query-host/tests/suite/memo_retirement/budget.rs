@@ -1,4 +1,5 @@
-//! Durable rows past the budget age out, a bounded step at a time.
+//! Durable rows past the budget age out, a bounded step at a time, until
+//! the home is within it.
 
 use super::*;
 
@@ -56,29 +57,27 @@ fn a_superseded_row_retires_before_any_usable_one_ages() {
 }
 
 #[test]
-fn each_step_examines_its_limit_and_the_next_resumes_until_the_budget_holds() {
+fn bounded_steps_alone_bring_the_home_to_its_budget_and_no_further() {
     let disk = RamDisk::new();
     let ran = Ran::default();
     let home = budgeted(&disk, 10);
     persisted(&home, &ran, 60);
     let limits = MemoSweepLimits::new(7, 64);
-    let (mut examined, mut retired) = (0, 0);
-    loop {
-        let step = retire(&home, limits);
-        assert!(step.rows_examined <= 7, "{step:?}");
-        examined += step.rows_examined;
-        retired += step.rows_retired;
-        if !step.more_remaining {
-            break;
-        }
-        assert_eq!(step.rows_examined, 7);
-        assert!(examined < 60, "a step started over");
+    let mut steps = Vec::new();
+    while steps
+        .last()
+        .is_none_or(|step: &MemoRetirement| step.more_remaining)
+    {
+        steps.push(retire(&home, limits));
+        assert!(steps.len() <= 20, "the sweep does not settle: {steps:?}");
     }
-    assert_eq!(examined, 60, "one pass examines each row once");
-    assert!(retired >= 40, "each step retires its share: {retired}");
-    let left = 60 - retired;
-    assert!(left >= 10, "never past the budget: {left}");
-    assert_eq!(retire(&home, WHOLE), step(left, left - 10));
+    assert!(steps.iter().all(|step| step.rows_examined <= 7));
+    // The first pass resumes step by step and examines each row once.
+    let first: Vec<_> = steps[..9].iter().map(|step| step.rows_examined).collect();
+    assert_eq!(first, [7, 7, 7, 7, 7, 7, 7, 7, 4]);
+    let retired: usize = steps.iter().map(|step| step.rows_retired).sum();
+    assert_eq!(retired, 50, "{steps:?}");
+    assert_eq!(retire(&home, WHOLE), step(10, 0));
 }
 
 #[test]

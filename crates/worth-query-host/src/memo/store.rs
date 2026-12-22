@@ -128,8 +128,15 @@ pub(crate) struct MemoStore {
     tick: u64,
     stats: MemoStats,
     pub(crate) samples: super::stats::Samples,
-    /// Where the last sweep of the durable rows stopped.
-    pub(crate) swept: Option<MemoCursor>,
+    swept: Swept,
+}
+
+/// How far the sweep of the durable rows has come. A step holds no lock, so
+/// of those begun at one place only the first to finish moves it.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct Swept {
+    steps: u64,
+    pub(crate) last: Option<MemoCursor>,
 }
 
 impl MemoStore {
@@ -143,8 +150,22 @@ impl MemoStore {
             tick: 0,
             stats: MemoStats::default(),
             samples: BTreeMap::new(),
-            swept: None,
+            swept: Swept::default(),
         }
+    }
+
+    pub(crate) fn swept(&self) -> Swept {
+        self.swept
+    }
+
+    /// Ends the step begun at `from`, which stopped at `last`; answers where
+    /// the sweep stands.
+    pub(crate) fn sweep_stopped(&mut self, from: Swept, last: Option<MemoCursor>) -> Swept {
+        if self.swept.steps == from.steps {
+            let steps = from.steps + 1;
+            self.swept = Swept { steps, last };
+        }
+        self.swept
     }
 
     /// The next number on the store's clock, given to no one else.

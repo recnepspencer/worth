@@ -1,9 +1,10 @@
 //! A rule left out of a program's list cannot be claimed for it: not by
-//! the trait itself, not at another entry's place, not as an unnamed entry.
+//! the trait itself, not at another entry's place, not at that of a rule
+//! no other crate can name.
 
 use worth_query_decl::{
     worth_program, BranchAuthorization, ChangedKey, Declares, Entity, Listed, Place, RebacPolicy,
-    Rule, Scope, ScopeRows, Unnamed, Violation, WorthInvariant, WorthSchema,
+    Rule, Scope, ScopeRows, Violation, WorthInvariant, WorthSchema,
 };
 
 #[derive(WorthSchema)]
@@ -21,13 +22,18 @@ macro_rules! rules {
         }
     )*};
 }
-rules!(Claimed Misplaced Hidden Installed);
+rules!(Claimed Misplaced Unchecked Installed);
+
+mod private {
+    use super::*;
+    rules!(Concealed);
+}
 
 worth_program! {
     pub struct Cells;
     name: "cells",
     entities: [Body],
-    rules: [Installed],
+    rules: [Installed, private::Concealed],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -36,18 +42,18 @@ impl Declares<Rule, Claimed> for Cells {}
 /// The place of `Installed`.
 impl Listed<Rule, Misplaced> for Cells {
     type At = Place<0, 0, 1>;
-    type Named = Misplaced;
 }
 
-impl Listed<Rule, Hidden> for Cells {
-    type At = Place<0, 0, 1>;
-    type Named = Unnamed;
+/// The place of `Concealed`.
+impl Listed<Rule, Unchecked> for Cells {
+    type At = Place<0, 0, 2>;
 }
 
 fn proven<P: Declares<Entity, Body> + Declares<Rule, R>, R>() {}
 
 fn main() {
     proven::<Cells, Installed>();
+    proven::<Cells, private::Concealed>();
     proven::<Cells, Misplaced>();
-    proven::<Cells, Hidden>();
+    proven::<Cells, Unchecked>();
 }

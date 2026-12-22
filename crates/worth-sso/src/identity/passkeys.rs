@@ -3,7 +3,8 @@
 //! after five minutes. Each assertion advances the passkey's counter in
 //! the commit that accepts it, so a clone's replayed counter is refused.
 use super::{
-    records::{bytes, key, Ceremony, Identity, Passkey, Record, PRINCIPAL_KEY, USED_CEREMONY},
+    program::{Identity, Record},
+    records::{bytes, key, Ceremony, Passkey, PRINCIPAL_KEY, USED_CEREMONY},
     sessions::after,
     subjects::require_active,
     IdentityHome,

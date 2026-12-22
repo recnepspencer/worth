@@ -2,7 +2,7 @@
 //! how its branches are authorized.
 
 use proc_macro2::{Span, TokenStream, TokenTree};
-use quote::{quote, ToTokens};
+use quote::quote;
 use syn::parse::{Parse, ParseStream};
 use syn::punctuated::Punctuated;
 use syn::{bracketed, Error, Ident, LitInt, LitStr, Result, Token, Type, Visibility};
@@ -28,31 +28,8 @@ const LISTS: [&str; 14] = [
 /// `worth_query_decl::Place` counts them.
 const WIDTH: usize = 16;
 
-/// One listed type. A `priv` one is less visible than the program, so the
-/// program's public list of types leaves its name out.
-#[derive(Clone)]
-struct Listed {
-    unnamed: bool,
-    ty: Type,
-}
-
-impl Parse for Listed {
-    fn parse(input: ParseStream<'_>) -> Result<Self> {
-        Ok(Self {
-            unnamed: input.parse::<Option<Token![priv]>>()?.is_some(),
-            ty: input.parse()?,
-        })
-    }
-}
-
-impl ToTokens for Listed {
-    fn to_tokens(&self, tokens: &mut TokenStream) {
-        self.ty.to_tokens(tokens);
-    }
-}
-
 enum Rule {
-    Rows(Listed),
+    Rows(Type),
     Floor(Type, LitStr),
 }
 
@@ -84,7 +61,7 @@ pub(crate) struct Program {
     ident: Ident,
     name: Option<LitStr>,
     version: Option<LitInt>,
-    lists: Vec<(Ident, Vec<Listed>)>,
+    lists: Vec<(Ident, Vec<Type>)>,
     authorization: Option<TokenStream>,
     span: Span,
 }
@@ -136,7 +113,7 @@ impl Parse for Program {
                             })
                             .collect()
                     } else {
-                        Punctuated::<Listed, Token![,]>::parse_terminated(&content)?
+                        Punctuated::<Type, Token![,]>::parse_terminated(&content)?
                             .into_iter()
                             .collect()
                     };
@@ -169,14 +146,6 @@ fn expression(input: ParseStream<'_>) -> Result<TokenStream> {
     Ok(tokens)
 }
 
-/// What the program's list calls `listed`.
-fn named(listed: &Listed) -> TokenStream {
-    match listed.unnamed {
-        true => quote!(::worth_query_decl::Unnamed),
-        false => listed.to_token_stream(),
-    }
-}
-
 /// `types` in tuples of [`WIDTH`], at least one, the last filled with `()`.
 fn sixteens(mut types: Vec<TokenStream>) -> Vec<TokenStream> {
     types.resize(types.len().max(1).next_multiple_of(WIDTH), quote!(()));
@@ -187,7 +156,7 @@ fn sixteens(mut types: Vec<TokenStream>) -> Vec<TokenStream> {
 /// places in.
 fn place(
     program: &Ident,
-    declared: &[(Ident, &Listed)],
+    declared: &[(Ident, &Type)],
     span: Span,
 ) -> Result<(TokenStream, TokenStream)> {
     if declared.len() > WIDTH * WIDTH * WIDTH {
@@ -198,24 +167,15 @@ fn place(
     }
     let places = declared.iter().enumerate().map(|(at, (kind, ty))| {
         let (block, row, entry) = (at / WIDTH / WIDTH, at / WIDTH % WIDTH, at % WIDTH);
-        let named = named(ty);
-        let unnamed = ty
-            .unnamed
-            .then(|| quote!(impl ::worth_query_decl::CratePrivate for #ty {}));
         quote! {
-            #unnamed
             impl ::worth_query_decl::Listed<::worth_query_decl::#kind, #ty> for #program {
                 type At = ::worth_query_decl::Place<#block, #row, #entry>;
-                type Named = #named;
             }
         }
     });
     let mut listed = declared
         .iter()
-        .map(|(kind, ty)| {
-            let named = named(ty);
-            quote!(::worth_query_decl::Listing<::worth_query_decl::#kind, #named>)
-        })
+        .map(|(kind, ty)| quote!(::worth_query_decl::Listing<::worth_query_decl::#kind, #ty>))
         .collect();
     for _level in 0..3 {
         listed = sixteens(listed);
@@ -267,7 +227,7 @@ pub(crate) fn expand(program: Program) -> Result<TokenStream> {
     // Each list declares its own kind: a type listed in one list never
     // stands in for another kind it also implements.
     let program = &ident;
-    let declared: Vec<(Ident, &Listed)> = [
+    let declared: Vec<(Ident, &Type)> = [
         ("Entity", entities),
         ("Record", records),
         ("Relation", relations),
@@ -317,7 +277,8 @@ pub(crate) fn expand(program: Program) -> Result<TokenStream> {
                 .branches(&[#(<#branches as ::worth_query_decl::WorthBranch>::RULE),*])
                 .policies(&[#(<#policies as ::worth_query_decl::WorthBranchPolicy>::POLICY),*])
                 .observed(&[#(::worth_query_decl::ObservedChannelDecl::of::<#observed>()),*])
-                .naming(&[#(<#naming as ::worth_query_decl::WorthNamingScheme>::SCHEME),*]);
+                .naming(&[#(<#naming as ::worth_query_decl::WorthNamingScheme>::SCHEME),*])
+                .effects(&[#(::worth_query_decl::EffectDecl::of::<#effects>()),*]);
             type Declared = #listed;
             fn authorization() -> ::worth_query_decl::BranchAuthorization {
                 #authorization

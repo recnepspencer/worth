@@ -120,3 +120,41 @@ fn a_commit_the_budget_cannot_decide_keeps_its_memo() {
     }
     assert_eq!(retire(&home, MemoSweepLimits::new(1024, 64)), step(1, 1));
 }
+
+#[test]
+fn a_step_reads_no_commit_its_limit_does_not_allow() {
+    let disk = RamDisk::new();
+    let ran = Ran::default();
+    let home: Home<Press> = open(&disk, config());
+    let presser = session(&home);
+    // Every memo names a commit of its own, none of them a branch's head.
+    for name in ["left", "right"] {
+        let branch = presser.branches().create(name).unwrap();
+        for size in 0..200 {
+            let id = cut(&presser, branch, |d| d.insert(Plate { size }));
+            ran.persist(&home, &presser.pin_branch(branch).unwrap(), &[id]);
+        }
+        cut(&presser, branch, |d| d.insert(Plate { size: 999 }));
+    }
+    drop(presser);
+    home.checkpoint().unwrap();
+    home.close().unwrap();
+    drop(home);
+    let reads = |commits| {
+        let home: Home<Press> = open(&disk, config());
+        let before = home.media_counters();
+        let limits = MemoSweepLimits::new(1024, commits);
+        assert_eq!(retire(&home, limits), step(400, 0));
+        home.media_counters().since(&before).reads
+    };
+    let (rows, history) = (reads(0), reads(4096));
+    assert!(
+        rows * 3 < history,
+        "{rows} of {history} reads for no commit"
+    );
+    let commit = reads(1) - rows;
+    for commits in [2, 5, 10] {
+        let spent = reads(commits) - rows;
+        assert!(spent <= commits as u64 * commit, "{spent} for {commits}");
+    }
+}

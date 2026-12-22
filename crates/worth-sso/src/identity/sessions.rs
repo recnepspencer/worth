@@ -3,7 +3,8 @@
 //! one ends the family. Read-only authentication refuses it without a write.
 use super::{
     ledger::{end, ended, logouts, sign_out, Ledger, EPOCH},
-    records::{bytes, key, Family, Identity, Record, RefreshGrant, AUDIENCE, USED_REFRESH},
+    program::{Identity, Record},
+    records::{bytes, key, Family, RefreshGrant, AUDIENCE, USED_REFRESH},
     revocation::Login,
     subjects::require_active,
     IdentityHome, SubjectId,
