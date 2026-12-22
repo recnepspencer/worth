@@ -1,22 +1,10 @@
 //! Validate the union at the caller's commit, independently of which
 //! children remain resident. Diff once per distinct projection scope.
 use super::{keys, Cached, Dependency, Error, MemoDisclosure, Pinned, Reading, Versions};
-use crate::memo::{Cell, Selector};
-use std::collections::{BTreeMap, BTreeSet};
+use crate::memo::{stored::producer, Cell, Selector};
+use std::collections::BTreeMap;
 use std::sync::Arc;
 use worth_query_decl::ProducerDecl;
-use worth_value::{InlineBytes, Value};
-
-fn producer(pinned: &Pinned, name: &str) -> Option<ProducerDecl> {
-    pinned
-        .core
-        .program
-        .parts()
-        .producers
-        .iter()
-        .find(|p| p.name() == name)
-        .copied()
-}
 
 /// The versions at the caller's commit of what an answer computed at
 /// `from` read. An unpublished head shares its comparison with nobody.
@@ -100,7 +88,7 @@ pub(super) fn valid(
                 relation,
                 rows,
             } => {
-                let Some(decl) = producer(pinned, name) else {
+                let Some(decl) = producer(&pinned.core.program, name) else {
                     return Ok(false);
                 };
                 readings.push((
@@ -151,154 +139,4 @@ pub(super) fn valid(
         }
     }
     super::predicates::valid(pinned, disclosure, cached.from, predicates)
-}
-
-// Store ordinary typed Home fields. The enclosing slot binds program,
-// audience and epoch. Each child binds its own recipe version and schema.
-pub(super) fn encode(
-    pinned: &Pinned,
-    deps: &BTreeSet<Dependency>,
-    row: &mut Vec<Value>,
-) -> Result<(), Error> {
-    for dep in deps {
-        let mut bind = |name: &'static str| -> Result<(), Error> {
-            let decl = producer(pinned, name).ok_or(Error::Undeclared { name })?;
-            row.push(Value::Text(name.into()));
-            row.push(Value::UInt(decl.version().into()));
-            row.push(Value::UInt(decl.output().schema_digest()));
-            Ok(())
-        };
-        match dep {
-            Dependency::Incident {
-                relation,
-                owner,
-                incoming,
-                limit,
-            } => {
-                row.extend([
-                    Value::UInt(worth_id::usize_to_u64(*limit)),
-                    Value::Text((*relation).into()),
-                    Value::Entity(*owner),
-                    Value::Bool(*incoming),
-                ]);
-            }
-            Dependency::Output(name, id) => {
-                bind(name)?;
-                row.push(Value::Entity(*id));
-            }
-            Dependency::Reading {
-                producer,
-                relation,
-                rows,
-            } => {
-                bind(producer)?;
-                row.push(Value::Text(relation.unwrap_or_default().into()));
-                row.push(Value::Bool(rows.is_some()));
-                row.extend(rows.iter().flatten().copied().map(Value::Entity));
-            }
-            Dependency::Predicate(selector, bytes) => {
-                let (spatial, name) = match selector {
-                    Selector::Spatial(name) => (true, *name),
-                    Selector::Query(name) => (false, *name),
-                };
-                row.push(Value::Bool(spatial));
-                row.push(Value::Text(name.into()));
-                row.push(Value::Bytes(InlineBytes::try_new(bytes.clone())?));
-            }
-        }
-    }
-    Ok(())
-}
-
-pub(super) fn decode(pinned: &Pinned, mut tail: &[Value]) -> Option<BTreeSet<Dependency>> {
-    let mut deps = BTreeSet::new();
-    while !tail.is_empty() {
-        if let [Value::UInt(limit), Value::Text(name), Value::Entity(owner), Value::Bool(incoming), rest @ ..] =
-            tail
-        {
-            let relation = pinned
-                .core
-                .program
-                .parts()
-                .relations
-                .iter()
-                .find(|r| r.name() == name.as_ref())?
-                .name();
-            deps.insert(Dependency::Incident {
-                relation,
-                owner: *owner,
-                incoming: *incoming,
-                limit: usize::try_from(*limit).ok()?,
-            });
-            tail = rest;
-            continue;
-        }
-        if let [Value::Bool(spatial), Value::Text(name), Value::Bytes(bytes), rest @ ..] = tail {
-            let program = &pinned.core.program;
-            let selector = if *spatial {
-                Selector::Spatial(
-                    program
-                        .indexes()
-                        .iter()
-                        .find(|i| i.name() == name.as_ref())?
-                        .name(),
-                )
-            } else {
-                Selector::Query(
-                    program
-                        .parts()
-                        .queries
-                        .iter()
-                        .find(|q| q.name() == name.as_ref())?
-                        .name(),
-                )
-            };
-            deps.insert(Dependency::Predicate(selector, bytes.as_bytes().to_vec()));
-            tail = rest;
-            continue;
-        }
-        let [Value::Text(name), Value::UInt(version), Value::UInt(schema), rest @ ..] = tail else {
-            return None;
-        };
-        let decl = producer(pinned, name)?;
-        if *version != u64::from(decl.version()) || *schema != decl.output().schema_digest() {
-            return None;
-        }
-        let dep = match rest {
-            [Value::Entity(id), remaining @ ..] if decl.is_required() => {
-                tail = remaining;
-                Dependency::Output(decl.name(), *id)
-            }
-            [Value::Text(relation), Value::Bool(named), remaining @ ..] => {
-                let relation = if relation.is_empty() {
-                    None
-                } else {
-                    Some(
-                        pinned
-                            .core
-                            .program
-                            .parts()
-                            .relations
-                            .iter()
-                            .find(|r| r.name() == relation.as_ref())?
-                            .name(),
-                    )
-                };
-                tail = remaining;
-                let mut rows = named.then(Vec::new);
-                while let [Value::Entity(id), remaining @ ..] = tail {
-                    rows.as_mut()?.push(*id);
-                    tail = remaining;
-                }
-                Dependency::Reading {
-                    producer: decl.name(),
-                    relation,
-                    rows,
-                }
-            }
-            _ => return None,
-        };
-        deps.insert(dep);
-    }
-    Some(deps)
 }

@@ -1,0 +1,255 @@
+//! The layout of a durable memo row: the slot's full binding, the branch
+//! and commit it was computed at, the declaration that wrote it, the typed
+//! output and what the output depends on. A row says of itself whether the
+//! installed program can still answer from it, so storage maintenance asks
+//! without a reading, a principal or the blob its output spilled to.
+
+use std::collections::BTreeSet;
+
+use worth_id::{BranchId, CommitId, Derivation, Domain};
+use worth_query_decl::{ProducerDecl, ProgramDecl};
+use worth_relational::{MemoStanding, StoredCell};
+use worth_value::{InlineBytes, Value};
+
+use super::{Cached, Dependency, Selector};
+use crate::Error;
+
+/// The row of `cached`, an answer of `decl` checked at commit `at` of
+/// `branch`.
+pub(crate) fn encode(
+    program: &ProgramDecl,
+    decl: ProducerDecl,
+    (binding, branch): (&[u8; 32], BranchId),
+    (at, cached): (CommitId, &Cached),
+) -> Result<Vec<Value>, Error> {
+    let digest = |bytes: [u8; 32]| InlineBytes::from_array(&bytes);
+    let mut row = vec![
+        Value::Bytes(digest(*binding)),
+        Value::UInt(branch.get()),
+        Value::Bytes(digest(at.to_bytes())),
+        Value::Bytes(digest(generation(program, decl))),
+        cached.value.clone(),
+    ];
+    encode_dependencies(program, &cached.dependencies, &mut row)?;
+    Ok(row)
+}
+
+/// The answer in `row` if it is the slot's own and `program` still declares
+/// what it depends on. Its validity is the caller's to check.
+pub(crate) fn decode(program: &ProgramDecl, binding: &[u8; 32], row: &[Value]) -> Option<Cached> {
+    let [Value::Bytes(bound), Value::UInt(_), Value::Bytes(at), Value::Bytes(_), output, tail @ ..] =
+        row
+    else {
+        return None;
+    };
+    if bound.as_bytes() != binding {
+        return None;
+    }
+    Some(Cached {
+        publication: None,
+        from: CommitId::from_bytes(at.as_bytes().try_into().ok()?),
+        value: output.clone(),
+        dependencies: decode_dependencies(program, tail)?,
+    })
+}
+
+/// The identity every durable row of `decl` under `program` carries. It
+/// covers what a slot binds of the two, so rows of any other generation
+/// are in slots no reading opens again. A digest: it names neither.
+fn generation(program: &ProgramDecl, decl: ProducerDecl) -> [u8; 32] {
+    let output = decl.output();
+    Derivation::new(Domain::Memo)
+        .framed(program.name().as_bytes())
+        .u64(u64::from(program.version()))
+        .framed(decl.name().as_bytes())
+        .u64(u64::from(decl.version()))
+        .framed(output.namespace().as_bytes())
+        .u64(u64::from(output.version()))
+        .u64(output.schema_digest())
+        .finish()
+}
+
+/// How durable rows stand under `program`.
+pub(crate) fn standing_under(program: &ProgramDecl) -> impl Fn(&StoredCell) -> MemoStanding + '_ {
+    let generations: BTreeSet<_> = (program.parts().producers.iter())
+        .map(|decl| generation(program, *decl))
+        .collect();
+    move |row| {
+        let digest = |at| -> Option<[u8; 32]> {
+            let Some(Value::Bytes(bytes)) = row.field(at) else {
+                return None;
+            };
+            bytes.as_bytes().try_into().ok()
+        };
+        let (Some(Value::UInt(branch)), Some(at), Some(written_by)) =
+            (row.field(1), digest(2), digest(3))
+        else {
+            return MemoStanding::Superseded;
+        };
+        // A dependency too long to keep in the row is not read back, so its
+        // row counts as usable until its commit or its age retires it.
+        let tail: Option<Vec<_>> = (5..row.len()).map(|at| row.field(at).cloned()).collect();
+        let answers = tail.is_none_or(|tail| decode_dependencies(program, &tail).is_some());
+        match generations.contains(&written_by) && answers {
+            true => MemoStanding::Computed {
+                branch: BranchId::new(*branch),
+                at: CommitId::from_bytes(at),
+            },
+            false => MemoStanding::Superseded,
+        }
+    }
+}
+
+/// The producer `program` declares as `name`.
+pub(crate) fn producer(program: &ProgramDecl, name: &str) -> Option<ProducerDecl> {
+    let mut producers = program.parts().producers.iter();
+    producers.find(|p| p.name() == name).copied()
+}
+
+/// Appends `deps` as ordinary typed fields. The enclosing slot binds
+/// program, audience and epoch. Each child binds its own recipe version
+/// and schema.
+fn encode_dependencies(
+    program: &ProgramDecl,
+    deps: &BTreeSet<Dependency>,
+    row: &mut Vec<Value>,
+) -> Result<(), Error> {
+    for dep in deps {
+        let mut bind = |name: &'static str| -> Result<(), Error> {
+            let decl = producer(program, name).ok_or(Error::Undeclared { name })?;
+            row.push(Value::Text(name.into()));
+            row.push(Value::UInt(decl.version().into()));
+            row.push(Value::UInt(decl.output().schema_digest()));
+            Ok(())
+        };
+        match dep {
+            Dependency::Incident {
+                relation,
+                owner,
+                incoming,
+                limit,
+            } => {
+                row.extend([
+                    Value::UInt(worth_id::usize_to_u64(*limit)),
+                    Value::Text((*relation).into()),
+                    Value::Entity(*owner),
+                    Value::Bool(*incoming),
+                ]);
+            }
+            Dependency::Output(name, id) => {
+                bind(name)?;
+                row.push(Value::Entity(*id));
+            }
+            Dependency::Reading {
+                producer,
+                relation,
+                rows,
+            } => {
+                bind(producer)?;
+                row.push(Value::Text(relation.unwrap_or_default().into()));
+                row.push(Value::Bool(rows.is_some()));
+                row.extend(rows.iter().flatten().copied().map(Value::Entity));
+            }
+            Dependency::Predicate(selector, bytes) => {
+                let (spatial, name) = match selector {
+                    Selector::Spatial(name) => (true, *name),
+                    Selector::Query(name) => (false, *name),
+                };
+                row.push(Value::Bool(spatial));
+                row.push(Value::Text(name.into()));
+                row.push(Value::Bytes(InlineBytes::try_new(bytes.clone())?));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The dependencies `encode_dependencies` wrote, unless `program` declares one of them
+/// otherwise or no longer.
+fn decode_dependencies(program: &ProgramDecl, mut tail: &[Value]) -> Option<BTreeSet<Dependency>> {
+    let mut deps = BTreeSet::new();
+    while !tail.is_empty() {
+        if let [Value::UInt(limit), Value::Text(name), Value::Entity(owner), Value::Bool(incoming), rest @ ..] =
+            tail
+        {
+            let relation = program
+                .parts()
+                .relations
+                .iter()
+                .find(|r| r.name() == name.as_ref())?
+                .name();
+            deps.insert(Dependency::Incident {
+                relation,
+                owner: *owner,
+                incoming: *incoming,
+                limit: usize::try_from(*limit).ok()?,
+            });
+            tail = rest;
+            continue;
+        }
+        if let [Value::Bool(spatial), Value::Text(name), Value::Bytes(bytes), rest @ ..] = tail {
+            let selector = if *spatial {
+                Selector::Spatial(
+                    program
+                        .indexes()
+                        .iter()
+                        .find(|i| i.name() == name.as_ref())?
+                        .name(),
+                )
+            } else {
+                Selector::Query(
+                    program
+                        .parts()
+                        .queries
+                        .iter()
+                        .find(|q| q.name() == name.as_ref())?
+                        .name(),
+                )
+            };
+            deps.insert(Dependency::Predicate(selector, bytes.as_bytes().to_vec()));
+            tail = rest;
+            continue;
+        }
+        let [Value::Text(name), Value::UInt(version), Value::UInt(schema), rest @ ..] = tail else {
+            return None;
+        };
+        let decl = producer(program, name)?;
+        if *version != u64::from(decl.version()) || *schema != decl.output().schema_digest() {
+            return None;
+        }
+        let dep = match rest {
+            [Value::Entity(id), remaining @ ..] if decl.is_required() => {
+                tail = remaining;
+                Dependency::Output(decl.name(), *id)
+            }
+            [Value::Text(relation), Value::Bool(named), remaining @ ..] => {
+                let relation = if relation.is_empty() {
+                    None
+                } else {
+                    Some(
+                        program
+                            .parts()
+                            .relations
+                            .iter()
+                            .find(|r| r.name() == relation.as_ref())?
+                            .name(),
+                    )
+                };
+                tail = remaining;
+                let mut rows = named.then(Vec::new);
+                while let [Value::Entity(id), remaining @ ..] = tail {
+                    rows.as_mut()?.push(*id);
+                    tail = remaining;
+                }
+                Dependency::Reading {
+                    producer: decl.name(),
+                    relation,
+                    rows,
+                }
+            }
+            _ => return None,
+        };
+        deps.insert(dep);
+    }
+    Some(deps)
+}

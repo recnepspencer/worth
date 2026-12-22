@@ -70,7 +70,7 @@ pub(crate) struct ProducerRegistry {
     #[cfg(debug_assertions)]
     pub(crate) settlement: Arc<crate::schema::Settlement>,
     stages: BTreeMap<&'static str, ranks::Projection>,
-    footprints: BTreeMap<TableId, (EntityDecl, ranks::Binding)>,
+    footprints: BTreeMap<TableId, ranks::Binding>,
     registered: BTreeMap<&'static str, Registration>,
     /// The first producer, stage or footprint registered twice.
     twice: Option<&'static str>,

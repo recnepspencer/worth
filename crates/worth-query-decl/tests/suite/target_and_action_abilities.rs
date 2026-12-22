@@ -7,8 +7,7 @@
 use worth_query_decl::{
     worth_program, Ability, ActionDecl, ActionWrite, BoundedString, BranchAuthorization,
     DeleteRule, EntityDecl, EntityRef, Error, GraphLaw, ProgramDecl, ProgramParts, RebacPolicy,
-    RelationDecl, WorthAbilities, WorthAction, WorthEntity, WorthProgram, WorthRelation,
-    WorthSchema,
+    RelationDecl, WorthAbilities, WorthAction, WorthEntity, WorthRelation, WorthSchema,
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthAbilities)]
@@ -65,7 +64,7 @@ worth_program! {
 
 #[test]
 fn target_ability_and_requires_lower_any_built_in_or_declared_ability() {
-    assert!(Shop::declaration().is_ok());
+    assert!(ProgramDecl::of::<Shop>().is_ok());
     assert_eq!(
         Uses::RELATION.target_ability(),
         Some(ShopAbility::Link.ability())

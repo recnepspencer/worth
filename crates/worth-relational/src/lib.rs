@@ -32,6 +32,7 @@ mod indexes;
 mod kernel;
 mod leases;
 mod lifecycle;
+mod memo;
 mod naming;
 mod pages;
 mod rows;
@@ -127,9 +128,11 @@ pub use lifecycle::{
     EnvironmentForkOp, FireScheduleOp, ForkHistoryLineOp, ForkOp, GatePass, GatedOp, HoldSessionOp,
     Holder, KeyedRunOp, MemoPutOp, MergeBranchOp, OpenOp, PinSnapshotOp, PreviewMergeOp,
     ProgramTransitionOp, ReapplyMergeOp, ReconcileBranchOp, RecordApprovalOp, RedoOp,
-    ReportEffectOp, ResumeProbeOp, RetireKeyedRunsOp, RevertCommitOp, Role, SetEffectPostureOp,
-    SetSharingOp, StageBlobOp, SubscribeOp, TagFrontierOp, Transition, UndoOp, WriteRecordsOp,
+    ReportEffectOp, ResumeProbeOp, RetireKeyedRunsOp, RetireMemosOp, RevertCommitOp, Role,
+    SetEffectPostureOp, SetSharingOp, StageBlobOp, SubscribeOp, TagFrontierOp, Transition, UndoOp,
+    WriteRecordsOp,
 };
+pub use memo::{MemoCursor, MemoStanding, MemoSweep, MemoSweepLimits};
 pub use naming::{held_by, is_lineage_row, lineage_key, validate_name_scope, NameState, Record};
 pub use pages::{put_tree, read_body, take_tree, transplant, write_body, Pages, TreeWire};
 pub use rows::{

@@ -10,8 +10,7 @@ use worth_query_decl::{
     worth_program, Ability, ApprovalRule, ApprovalTrigger, BoundedString, BranchAuthorization,
     BranchGateDecl, BranchPattern, BranchPolicyDecl, BranchProtection, BranchRuleDecl, FieldDecl,
     Landing, MergeLaw, ProgramDecl, ProgramParts, QuorumExpr, RebacPolicy, ScopeSelect,
-    WorthAbilities, WorthBranch, WorthBranchPolicy, WorthEntity, WorthProgram, WorthRow,
-    WorthSchema,
+    WorthAbilities, WorthBranch, WorthBranchPolicy, WorthEntity, WorthRow, WorthSchema,
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthAbilities)]
@@ -69,7 +68,7 @@ worth_program! {
 
 #[test]
 fn a_branch_rule_naming_a_policy_governs_its_branches_by_it() {
-    let program = Shop::declaration().expect("the program assembles");
+    let program = ProgramDecl::of::<Shop>().expect("the program assembles");
     let main = program.protection_for("main");
     assert_eq!(main.policy(), Some(Release::POLICY.id()));
     assert_eq!(program.protection_for("feature"), BranchProtection::open());

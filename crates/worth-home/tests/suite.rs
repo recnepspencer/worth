@@ -112,6 +112,7 @@ mod suite {
     mod manifest_fingerprint;
     mod manual_fields;
     mod manual_resolution;
+    mod memo_retirement;
     mod merge_admission;
     mod merge_approvals;
     mod merge_authority;

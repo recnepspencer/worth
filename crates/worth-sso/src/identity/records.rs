@@ -362,11 +362,14 @@ worth_program! {
     pub struct Identity;
     name: "worth.sso.identity",
     entities: [Watermark],
-    records: [Family, RefreshGrant, CodeGrant, SigningKey, KeyRing, Counter, Passkey, Ceremony,
-        RecoveryGrant, TotpSeed, AuthTx, OidcCode, CookieGrant, Workload, WorkloadCert,
-        RevocationWindow, Federation, FederatedTx, FederatedUser, FederatedName, FederatedGroup,
-        StandingEntry, StandingRoster],
-    actions: [Record],
+    records: [
+        priv Family, priv RefreshGrant, priv CodeGrant, priv SigningKey, priv KeyRing,
+        priv Counter, priv Passkey, priv Ceremony, priv RecoveryGrant, priv TotpSeed,
+        priv AuthTx, priv OidcCode, priv CookieGrant, priv Workload, priv WorkloadCert,
+        priv RevocationWindow, priv Federation, priv FederatedTx, priv FederatedUser,
+        priv FederatedName, priv FederatedGroup, priv StandingEntry, priv StandingRoster,
+    ],
+    actions: [priv Record],
     queries: [RevocationWatermark],
     authorization: BranchAuthorization::all_from(RebacPolicy::new())
 }

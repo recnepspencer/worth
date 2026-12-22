@@ -527,6 +527,19 @@
         {"file": "crates/worth-sso/src/identity/workloads.rs", "fn": "IdentityHome::workload_for_certificate"}
       ],
       "why": "reads principal or grant standing outside the tracked doors: a decision reads it through `require_active` (`Draft::require_principal_key_active`) inside `act`, or through `GovernanceTx` inside `govern`, so a racing change reruns it; an untracked `governance()` read serves only read-only doors"
+    },
+    {
+      "id": "decl-declares-decision",
+      "crates": ["worth-query-decl"],
+      "match": {"kind": "ident", "names": ["Holds"]},
+      "allow": [{"file": "crates/worth-query-decl/src/program/listed.rs"}],
+      "why": "names the sealed trait behind `Declares`; exported, it would let any crate claim a declaration for its own program"
+    },
+    {
+      "id": "decl-program-assembly",
+      "match": {"kind": "path", "paths": [["ProgramDecl", "assemble"]]},
+      "allow": [{"file": "crates/worth-query-decl/src/program/listed.rs", "fn": "ProgramDecl::of"}],
+      "why": "assembles a program without checking that it installs what it lists; every door lowers a program with `ProgramDecl::of`"
     }
   ],
   "seals": [

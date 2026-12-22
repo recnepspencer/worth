@@ -5,8 +5,8 @@
 //! produced output is disclosed like the fields it reads.
 
 use worth_query_decl::{
-    worth_program, BoundedString, BranchAuthorization, EntityRef, Error as DeclError, RebacPolicy,
-    SecretField, WorthAction, WorthProducer, WorthProgram, WorthSchema,
+    worth_program, BoundedString, BranchAuthorization, EntityRef, Error as DeclError, ProgramDecl,
+    RebacPolicy, SecretField, WorthAction, WorthProducer, WorthSchema,
 };
 use worth_query_host::{
     Ability, Acted, Disclosed, EntityId, Error, Grant, GrantTarget, Home, HomeBuilder,
@@ -376,7 +376,7 @@ fn a_producer_reading_a_secret_field_never_registers() {
     // Its output would be disclosed as merely sensitive, unsealing what
     // the secret field keeps sealed: the declaration itself refuses, so no
     // home opens it.
-    let refused = Lockers::declaration().map(|_| ()).unwrap_err();
+    let refused = ProgramDecl::of::<Lockers>().map(|_| ()).unwrap_err();
     assert!(
         matches!(&refused, DeclError::InvalidDeclaration { item, .. } if item == "sheet.locked"),
         "{refused}"

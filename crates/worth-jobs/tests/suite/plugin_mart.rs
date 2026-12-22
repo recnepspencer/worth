@@ -8,8 +8,8 @@ use worth_jobs::{
     WorthJob, WorthWebhook,
 };
 use worth_query_decl::{
-    worth_program, BranchAuthorization, Declares, Effect, RebacPolicy, WorthAction,
-    WorthBinaryValue, WorthQuery, WorthSchema,
+    worth_program, BranchAuthorization, RebacPolicy, WorthAction, WorthBinaryValue, WorthQuery,
+    WorthSchema,
 };
 use worth_query_host::{Draft, HomeId, PurposeId, ScopeKey};
 
@@ -69,6 +69,7 @@ worth_program! {
     records: [JobRun, PluginRecord, WebhookInbox, ExternalCursor, WebhookReply],
     queries: [Orders],
     actions: [Request, Synced, Status, SettleJob, AppendWebhook],
+    effects: [JobDispatch<SyncOrder>, JobDispatch<ShipOrder>, InboxDelivery<ErpEvents>],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -97,7 +98,6 @@ macro_rules! kind {
             type Output = OrderSeq;
             type Admit = Synced;
         }
-        impl Declares<Effect, JobDispatch<$name>> for Mart {}
     };
 }
 
@@ -124,8 +124,6 @@ impl WorthWebhook for ErpEvents {
         }
     }
 }
-
-impl Declares<Effect, InboxDelivery<ErpEvents>> for Mart {}
 
 pub fn land(d: &mut Draft<'_, Mart, Synced>, out: &OrderSeq) -> Result<(), Error> {
     d.in_scope(SCOPE).insert(Order {

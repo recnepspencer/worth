@@ -5,13 +5,15 @@ error[E0277]: `program::Foreign` does not declare `program::Stock` as `Query`
   |            ^^^^^ not declared as `Query` by this program
   |
   = note: add `program::Stock` to the worth_program! list of kind `Query`; a listing in another list declares another kind
-help: the trait `Declares<Query, program::Stock>` is not implemented for `program::Foreign`
-      but trait `Declares<worth_query_decl::Entity, Item>` is implemented for it
+help: the trait `Listed<Query, program::Stock>` is not implemented for `program::Foreign`
+      but trait `Listed<worth_query_decl::Entity, Item>` is implemented for it
  --> tests/suite/ui/program.rs
   |
   | / worth_program! {
   | |     pub struct Foreign;
   | |______________________^
+  = note: required for `program::Foreign` to implement `worth_query_decl::program::listed::sealed::Holds<Query, program::Stock>`
+  = note: required for `program::Foreign` to implement `Declares<Query, program::Stock>`
 note: required by a bound in `WorthHttpRouter::<P>::query`
  --> src/router.rs
   |
@@ -29,13 +31,15 @@ error[E0277]: `program::Foreign` does not declare `program::Order` as `worth_que
   |            ^^^^^^ not declared as `worth_query_decl::Action` by this program
   |
   = note: add `program::Order` to the worth_program! list of kind `worth_query_decl::Action`; a listing in another list declares another kind
-help: the trait `Declares<worth_query_decl::Action, program::Order>` is not implemented for `program::Foreign`
-      but trait `Declares<worth_query_decl::Entity, Item>` is implemented for it
+help: the trait `Listed<worth_query_decl::Action, program::Order>` is not implemented for `program::Foreign`
+      but trait `Listed<worth_query_decl::Entity, Item>` is implemented for it
  --> tests/suite/ui/program.rs
   |
   | / worth_program! {
   | |     pub struct Foreign;
   | |______________________^
+  = note: required for `program::Foreign` to implement `worth_query_decl::program::listed::sealed::Holds<worth_query_decl::Action, program::Order>`
+  = note: required for `program::Foreign` to implement `Declares<worth_query_decl::Action, program::Order>`
 note: required by a bound in `WorthHttpRouter::<P>::action`
  --> src/router.rs
   |

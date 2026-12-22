@@ -22,24 +22,26 @@ error[E0277]: `Other` does not declare `draft_group_read::ByPocket` as `worth_qu
 22 |     let _ = foreign.group_total::<ByPocket>(account, 7);
    |                     ^^^^^^^^^^^ not declared as `worth_query_decl::Index` by this program
    |
-help: the trait `Declares<worth_query_decl::Index, draft_group_read::ByPocket>` is not implemented for `Other`
+help: the trait `worth_query_decl::Listed<worth_query_decl::Index, draft_group_read::ByPocket>` is not implemented for `Other`
   --> tests/suite/ui/draft_group_denied.rs:6:1
    |
  6 | / worth_program! {
  7 | |     pub struct Other;
    | |____________________^
    = note: add `draft_group_read::ByPocket` to the worth_program! list of kind `worth_query_decl::Index`; a listing in another list declares another kind
-help: `Other` implements trait `Declares<K, D>`
+help: `Other` implements trait `worth_query_decl::Listed<K, D>`
   --> tests/suite/ui/draft_group_denied.rs:6:1
    |
  6 | / worth_program! {
  7 | |     pub struct Other;
    | |                    ^
    | |                    |
-   | |                    `Declares<worth_query_decl::Action, draft_group_read::Inspect>`
-   | |                    `Declares<worth_query_decl::Entity, draft_group_read::Account>`
-   | |____________________`Declares<worth_query_decl::Entity, draft_group_read::Allocation>`
-   |                      `Declares<worth_query_decl::Entity, draft_group_read::Customer>`
+   | |                    `worth_query_decl::Listed<worth_query_decl::Action, draft_group_read::Inspect>`
+   | |                    `worth_query_decl::Listed<worth_query_decl::Entity, draft_group_read::Account>`
+   | |____________________`worth_query_decl::Listed<worth_query_decl::Entity, draft_group_read::Allocation>`
+   |                      `worth_query_decl::Listed<worth_query_decl::Entity, draft_group_read::Customer>`
+   = note: required for `Other` to implement `worth_query_decl::program::listed::sealed::Holds<worth_query_decl::Index, draft_group_read::ByPocket>`
+   = note: required for `Other` to implement `Declares<worth_query_decl::Index, draft_group_read::ByPocket>`
 note: required by a bound in `worth_query_host::write::reads::<impl Draft<'_, P, A>>::group_total`
   --> src/write/reads.rs
    |

@@ -255,7 +255,7 @@ impl HomeConfig {
         self
     }
 
-    /// How many memoized outputs the home keeps resident.
+    /// How many memoized outputs the home keeps, resident and durable.
     #[must_use]
     pub fn memo_budget(mut self, budget: MemoBudget) -> Self {
         self.memo_budget = budget;

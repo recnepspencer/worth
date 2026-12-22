@@ -9,9 +9,9 @@ In the 20-package core, `worth-schema` owns declarations and their laws
 (5,000 production lines maximum). `worth-relational` binds them to tracked
 reads, extractors and commit checks (56,000 lines maximum). The two
 application facades remain `worth-query-decl` and `worth-query-host`.
-The reference metadata, coverage and linked-input declarations bring
-`worth-query-decl` to 10,832 production lines. Its guard ceiling rises
-from 10,500 to that measured count.
+The reference metadata, coverage and linked-input declarations and the
+sealed list behind `Declares` bring `worth-query-decl` to 11,107 production
+lines, its guard ceiling.
 
 ## 1. Graph traversals and edge scans
 
@@ -217,6 +217,7 @@ to retained outputs.
 | Merge bases | `worth-merge/src/history/lca_walker.rs::maximal_common_ancestors` | The exact maximal common ancestors of two commits. |
 | Fast-forward rule | `worth-merge/src/history/advance.rs::merge_advance` | Up to date, fast-forward (ancestry through either parent) or diverged. |
 | Commit ancestry | `worth-relational/src/git/history.rs::CommitGraph::advance` | Runs the walk and the rule over the retained graph. |
+| Commits out of reach | `worth-relational/src/git/reach.rs::CommitGraph::unreached` | Which of many commits a set of tips does not hold, in one walk by falling generation under a shared read budget. A commit the budget leaves undecided is not reported. |
 | Generations | `worth-merge/src/history/merge_parents.rs::successor_generation` | A commit's generation: one past its newest parent. |
 | Conflict kinds | `worth-relational/src/git/conflict.rs::ConflictKind` | Every reason a key does not merge. |
 | Plan digests | `worth-merge/src/plan.rs::MergePlan` | Names a merge's decisions, independent of build order. |
@@ -336,6 +337,7 @@ Undo cannot restore the deleted records.
 | Uploads and reads | `worth-query-host/src/session/blobs.rs` | `SessionBlobs` stages relational `BlobUpload`s and opens the current head through `PinnedSnapshot::open_blob`, which selects the disclosed field and acquires the store reader. |
 | Attachments | `worth-query-host/src/write/rows.rs::Draft::attach_blob` | `Tx::bind_blob`, normal typed writes, then the commit seal and fence. |
 | Blob GC | `worth-query-host/src/home/storage.rs::HomeStorage::reclaim_within_budget` | Relational `Home::reclaim_blobs` supplies the roots to the store. |
+| Memo retirement | `worth-query-host/src/home/storage.rs::HomeStorage::retire_memos_within_budget` | One resumable step of at most `MemoSweepLimits` rows and history commits. `read/memo/standing.rs::standing_under` tells from a stored row whether the installed program and producers wrote it and which branch and commit it answers. `worth-relational/src/memo.rs::DbRoot::sweep_memos` picks the superseded rows, those of a deleted branch or of a commit their branch no longer holds, and the oldest-saved share of what exceeds `MemoBudget::durable_rows`. It opens no blob. `worth-home/src/retention.rs::Home::retire_memos` publishes the deletions through the home lane and skips any row saved again since it was judged. The worker's `HomeTask::Maintenance` turn runs one step before Blob GC, which then collects the outputs nothing else holds. |
 | Reads | `worth-query-host/src/session/mod.rs::Session::pin` | `ReadView` through `Core::open_view`. |
 | Typed causal inspection | `worth-query-host/src/read/causal.rs::PinnedSnapshot` | `why_derived`, `impact` and `lineage_of` use the pin's fenced view and the program's field coordinates. |
 | Session watches | `worth-query-host/src/session/watches.rs::Session::live_impact` | Matches only the session's own open handles against their current `WatchFootprint`. |
@@ -406,6 +408,7 @@ Undo cannot restore the deleted records.
 | Produced row names | `NamePlan`, `RowSet::name` | `PlannedName` records a birth, split, merge, kept merge or retirement by key. `Pending::settle` resolves the keys to departing rows. |
 | Graph reads | `worth-query-host/src/read/graph.rs::Walk` | `walks::breadth_first` through `ReadView`. |
 | Declarations | `worth-query-decl/src/program/assembled.rs::ProgramDecl` | `SchemaBuilder`, `claim_tables`, `AspectMerge`. |
+| Proof of a declaration | `worth-query-decl/src/program/listed.rs::Declares` | Sealed. `P: Declares<K, D>` holds exactly when `D` is a `K` in `P::Declared`, the type-level list `worth_program!` writes beside `P::PARTS`. The one implementation looks the entry up at compile time, so no crate can claim a declaration for a program that does not list it. `ProgramDecl::of` refuses a hand-written list that names what the parts do not install (a rule by its type, not its name) or one declaration for two types. A `priv` entry keeps a crate-private type's name out of the public list, and only the type's own crate can write one. |
 
 **Head tokens and S8.** `Session::expected_head` and
 `durable_expected_head` answer the branch head token (home, branch, head

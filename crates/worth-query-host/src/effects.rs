@@ -21,7 +21,7 @@ use crate::lifecycle::FrontDoorOp;
 use crate::{Draft, Error};
 
 /// An inline provider message. Declare the payload with `WorthBinaryValue`
-/// and implement `Declares<Effect, Message>` for the program that sends it.
+/// and list it in the `effects` of the program that sends it.
 /// Include an operation-specific identifier in the payload when identical
 /// messages must have distinct idempotency keys.
 // v2-guard: law-trait

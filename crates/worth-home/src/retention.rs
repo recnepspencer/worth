@@ -1,7 +1,9 @@
-//! Retiring history lines. Retention lists the lines before it deletes
-//! any, so two passes can each spare the line the other deletes. The
-//! deletion therefore counts the lines again under the writer lock it
-//! publishes under, and whichever pass comes second finds nothing to do.
+//! Retiring what a home need not keep: history lines and memo rows.
+//!
+//! Both decide on a root they read without a lock, so both decide again on
+//! the root they publish onto. Two passes over the lines can each spare the
+//! line the other deletes: the deletion counts the lines again, and
+//! whichever pass comes second finds nothing to do.
 
 use worth_id::BranchId;
 
@@ -9,8 +11,10 @@ use super::noted::deletable;
 use super::record_edit::Records;
 use super::Home;
 use crate::Error;
-use worth_relational::RefOp;
-use worth_relational::{admit, DeleteBranchOp, RootDelta};
+use worth_relational::{
+    admit, DeleteBranchOp, MemoCursor, MemoStanding, MemoSweep, MemoSweepLimits, RefOp,
+    RetireMemosOp, RootDelta, StoredCell,
+};
 
 /// What became of a line retention asked to retire.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -24,6 +28,34 @@ pub enum LineRetirement {
 }
 
 impl Home {
+    /// Runs one sweep step over the memo rows ([`DbRoot::sweep_memos`]) and
+    /// retires what it picked: how many rows, and the step. The step reads
+    /// the shown root and holds no lane; the publication retires only rows
+    /// still as judged, and a step that picks none writes nothing.
+    ///
+    /// [`DbRoot::sweep_memos`]: worth_relational::DbRoot::sweep_memos
+    pub fn retire_memos(
+        &self,
+        from: Option<MemoCursor>,
+        limits: MemoSweepLimits,
+        retained: u64,
+        standing: impl Fn(&StoredCell) -> MemoStanding,
+    ) -> Result<(usize, MemoSweep), Error> {
+        let pass = admit::<RetireMemosOp>(&self.shared.admission)?;
+        let sweep = self.root()?.sweep_memos(from, limits, retained, standing)?;
+        let mut retired = 0;
+        if !sweep.is_empty() {
+            let lanes = self.lanes(&[])?;
+            self.publish_home(&pass, lanes, |root, _| {
+                let decided = root.retire_memos(&sweep)?;
+                retired = decided.as_ref().map_or(0, |(_, rows)| *rows);
+                Ok::<_, Error>(decided.map(|(delta, _)| (delta, None)))
+            })?
+            .into_result()?;
+        }
+        Ok((retired, sweep))
+    }
+
     /// Deletes history line `line` with its record and raises the
     /// truncation boundary to it, only while the home holds more than
     /// `retain` recorded lines as of the root the deletion publishes onto.

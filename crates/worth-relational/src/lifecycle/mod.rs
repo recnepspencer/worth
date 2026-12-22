@@ -30,8 +30,8 @@ pub use pass::{
     FireScheduleOp, ForkHistoryLineOp, ForkOp, GatePass, GatedOp, HoldSessionOp, KeyedRunOp,
     MemoPutOp, MergeBranchOp, OpenOp, PinSnapshotOp, PreviewMergeOp, ProgramTransitionOp,
     ReapplyMergeOp, ReconcileBranchOp, RecordApprovalOp, RedoOp, ReportEffectOp, ResumeProbeOp,
-    RetireKeyedRunsOp, RevertCommitOp, SetEffectPostureOp, SetSharingOp, StageBlobOp, SubscribeOp,
-    TagFrontierOp, UndoOp, WriteRecordsOp,
+    RetireKeyedRunsOp, RetireMemosOp, RevertCommitOp, SetEffectPostureOp, SetSharingOp,
+    StageBlobOp, SubscribeOp, TagFrontierOp, UndoOp, WriteRecordsOp,
 };
 pub use state::{Admission, Holder, Role};
 pub use transition::Transition;

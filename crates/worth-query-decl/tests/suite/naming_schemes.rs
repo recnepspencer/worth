@@ -6,8 +6,7 @@ use worth_query_decl::{
     worth_program, BoundedString, BranchAuthorization, ContinuityRule, EntityDecl, Error,
     LineagePosture, NamedKind, NamingSchemeDecl, ProgramDecl, ProgramParts, RebacPolicy,
     RelationDecl, SplitRule, TypeFingerprint, WorthBinaryValue, WorthEntity,
-    WorthNameDiscriminator, WorthNameRole, WorthNamingScheme, WorthProgram, WorthRelation,
-    WorthSchema,
+    WorthNameDiscriminator, WorthNameRole, WorthNamingScheme, WorthRelation, WorthSchema,
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthNameRole)]
@@ -99,7 +98,7 @@ fn naming_schemes_declare_kind_roles_splits_and_postures() {
         [ContinuityRule::Anchor, ContinuityRule::ProducerRole]
     );
     assert_eq!(shells.merge_posture(), LineagePosture::KeepParent);
-    let refused = Solid::declaration().expect_err("keep_parent is not lowered");
+    let refused = ProgramDecl::of::<Solid>().expect_err("keep_parent is not lowered");
     assert_eq!(
         refused.to_string(),
         "`solid.faces`: lineage postures other than mint_new are not lowered yet"

@@ -73,10 +73,10 @@ pub use history::{Bookmark, HistoryLine, HistoryStep};
 pub use home::{
     audit_publications, inspect_audit, BackupArchive, Coverage, DisclosureFingerprint, Governance,
     GovernanceTx, Home, HomeStorage, HomeTask, HomeTurn, HomeWork, HomeWorker, InspectionRevision,
-    InstalledRelease, IsolatedHome, IssuedWork, ObservedValue, PrincipalId, ProtectedBranch,
-    ReadReplica, ReplicaConnection, ReplicaSite, ReplicaSource, ReportConnection, ReportStatus,
-    RestoreReport, RunningHomeWorker, StandingBinding, StandingBindings, TimeSelection,
-    VerifiedBase, VerifiedPrefix,
+    InstalledRelease, IsolatedHome, IssuedWork, MemoRetirement, ObservedValue, PrincipalId,
+    ProtectedBranch, ReadReplica, ReplicaConnection, ReplicaSite, ReplicaSource, ReportConnection,
+    ReportStatus, RestoreReport, RunningHomeWorker, StandingBinding, StandingBindings,
+    TimeSelection, VerifiedBase, VerifiedPrefix,
 };
 pub use lifecycle::{Disclosure, FrontDoorOp, FrontDoorStageSpec};
 pub use live::{
@@ -154,7 +154,7 @@ pub use worth_relational::{
     DriverOutcome, EffectDisposition, EffectIntent, EffectPayload, EffectPosture, EffectRecord,
     EffectRetry, EffectState, IdempotencyKey, Inbound, ReconcileOutcome, SchedulePosture,
 };
-pub use worth_relational::{InvariantSetDigest, RolloutPosture};
+pub use worth_relational::{InvariantSetDigest, MemoSweepLimits, RolloutPosture};
 pub use worth_signal::{
     AsyncPolicy, Backoff, Batch, Command, Completion, CompletionToken, DeliveryCursor, EdgeGraph,
     Error as SignalError, FlightLook, FlightPolicy, FlightTable, FlightTicket, MissedTicks, NodeId,

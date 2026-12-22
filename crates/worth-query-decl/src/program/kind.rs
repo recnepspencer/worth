@@ -23,6 +23,5 @@ pub enum Rule {}
 pub enum Naming {}
 /// Listed in `observed`.
 pub enum Observed {}
-/// An effect message the program sends, which no list names: the program
-/// implements `Declares<Effect, Message>` itself.
+/// Listed in `effects`: a message the program sends.
 pub enum Effect {}

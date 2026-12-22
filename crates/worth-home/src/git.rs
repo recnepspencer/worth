@@ -359,12 +359,20 @@ impl Home {
         })
     }
 
+    /// The tier-two memo row at `key`. One retired since this root was
+    /// shown may have lost its spilled output, and the writer of a
+    /// snapshot's directory may move or unlink any: that is a miss.
     pub fn memo(&self, key: EntityId, aspect: SchemaAspectId) -> Result<Option<Vec<Value>>, Error> {
-        self.root()?
-            .home_rows
-            .get(&memo_key(key, aspect))?
-            .map(|row| row.cell().fields().map(<[Value]>::to_vec))
-            .transpose()
+        let root = self.root()?;
+        let Some(row) = root.home_rows.get(&memo_key(key, aspect))? else {
+            return Ok(None);
+        };
+        match row.cell().materialize(root.home_rows.pages()) {
+            Ok(fields) => Ok(Some(fields.to_vec())),
+            Err(Error::Store(worth_store::Error::BlobMissing { .. })) => Ok(None),
+            Err(Error::Store(_)) if self.store().is_snapshot() => Ok(None),
+            Err(error) => Err(error),
+        }
     }
 }
 

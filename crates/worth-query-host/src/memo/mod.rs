@@ -8,6 +8,7 @@ mod stats;
 pub use stats::ProducerStats;
 pub(crate) use stats::Selection;
 mod store;
+pub(crate) mod stored;
 mod versions;
 mod waits;
 

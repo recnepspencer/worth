@@ -5,9 +5,9 @@ use std::path::Path;
 
 use cad_graph_court::{allocations_during, byte_balance, clock};
 use worth_query_decl::{
-    Action, BlobField, BranchAuthorization, Declares, Entity, EntityRef, Index, IndexDecl,
-    IndexKind, ProgramParts, RebacPolicy, Value, WorthAction, WorthBinaryValue, WorthEntity,
-    WorthIndex, WorthManagedIndex, WorthProgram, WorthSchema,
+    worth_program, BlobField, BranchAuthorization, EntityRef, IndexDecl, IndexKind, Listed,
+    ProgramParts, RebacPolicy, Value, WorthAction, WorthBinaryValue, WorthEntity, WorthIndex,
+    WorthManagedIndex, WorthProgram, WorthSchema,
 };
 use worth_query_host::{
     Ability, Acted, CommitId, CursorKey, DirectoryMode, Grant, GrantTarget, Home, HomeConfig,
@@ -89,11 +89,22 @@ static INDEXES: [IndexDecl; 347] = {
     indexes
 };
 
+worth_program! {
+    struct Probe;
+    name: "probe.core", entities: [File, Unused], actions: [Edit], indexes: [ByIndex],
+    authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+}
+
+/// [`Probe`] with `N` more indexes, on its empty table.
 struct Files<const N: usize>;
-impl<const N: usize> Declares<Entity, File> for Files<N> {}
-impl<const N: usize> Declares<Entity, Unused> for Files<N> {}
-impl<const N: usize> Declares<Action, Edit> for Files<N> {}
-impl<const N: usize> Declares<Index, ByIndex> for Files<N> {}
+
+impl<const N: usize, K, D> Listed<K, D> for Files<N>
+where
+    Probe: Listed<K, D>,
+{
+    type At = <Probe as Listed<K, D>>::At;
+    type Named = <Probe as Listed<K, D>>::Named;
+}
 
 impl<const N: usize> WorthProgram for Files<N> {
     const NAME: &'static str = "probe.core";
@@ -102,6 +113,7 @@ impl<const N: usize> WorthProgram for Files<N> {
         .entities(&[File::ENTITY, Unused::ENTITY])
         .actions(&[Edit::ACTION])
         .indexes(INDEXES.split_at(N + 1).0);
+    type Declared = <Probe as WorthProgram>::Declared;
 
     fn authorization() -> BranchAuthorization {
         BranchAuthorization::all_from(RebacPolicy::new())

@@ -7,7 +7,7 @@ use worth_ptree::Stamped;
 use worth_value::{BlobRef, Value};
 
 use super::bundle::EntityBundle;
-use super::key::{RowKey, RESERVED_CLUSTERS};
+use super::key::{RowKey, SystemCluster, RESERVED_CLUSTERS};
 use super::spill::{disposition, too_large, SpillRef, StoredValue};
 use crate::kernel::SpillDisposition;
 use crate::pages::Pages;
@@ -289,14 +289,17 @@ impl Atom {
 
     /// The row at `key` as its typed reader takes it. A row of relational's
     /// own clusters has every spilled field in memory, because its decoder
-    /// reads the fields in place; an application row stays as stored.
+    /// reads the fields in place; an application row stays as stored, and
+    /// so does a memo row: only its reading needs the output, and comparing
+    /// or retiring the row must not depend on a blob it may have lost.
     pub(super) fn read(
         key: &RowKey,
         version: (Stamp, &StoredCell),
         pages: &Pages,
     ) -> Result<Self, Error> {
         let (stamp, cell) = version;
-        let cell = match key.cluster() < RESERVED_CLUSTERS {
+        let stored = key.cluster() < RESERVED_CLUSTERS || key.cluster() == SystemCluster::Memo.id();
+        let cell = match stored {
             true => cell.clone(),
             false => cell.warm(pages)?,
         };

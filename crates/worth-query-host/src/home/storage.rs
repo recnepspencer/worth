@@ -1,14 +1,31 @@
 //! The home's storage handle: what the page cache holds, the budget it
-//! fills lazily up to, blob reclamation within limits, and incremental
-//! blob scrubbing, and the bounded retirement of keyed-run receipts.
+//! fills lazily up to, blob reclamation within limits, incremental blob
+//! scrubbing, and the bounded retirement of keyed-run receipts and durable
+//! memo rows.
 
 use std::time::Duration;
 
+use worth_relational::MemoSweepLimits;
 use worth_store::{CacheStats, ReclaimLimits, ReclaimReport, ScrubReport, StorageBudgetEnvelope};
 
 use super::Core;
 use crate::lifecycle::FrontDoorOp;
 use crate::Error;
+
+/// What one step of [`HomeStorage::retire_memos_within_budget`] did.
+// v2-guard: plain-data
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct MemoRetirement {
+    pub rows_examined: usize,
+    pub rows_retired: usize,
+    /// Rows the pass has yet to examine; the next step takes them up.
+    pub more_remaining: bool,
+}
+
+/// What one maintenance turn does: a step of the memo rows, then blobs,
+/// those of the retired rows among them.
+const MEMO_STEP: MemoSweepLimits = MemoSweepLimits::new(1024, 4096);
+const BLOB_STEP: ReclaimLimits = ReclaimLimits::new(64, 4 * 1024 * 1024);
 
 /// Storage maintenance of one home.
 pub struct HomeStorage<'h> {
@@ -75,6 +92,45 @@ impl<'h> HomeStorage<'h> {
         // a little longer, never retired early.
         let cutoff = self.core.now()?.saturating_sub_duration(older_than);
         Ok(self.core.rel.retire_keyed_runs(cutoff)?)
+    }
+
+    /// Retires durable memo rows no reading can use again: those another
+    /// version of the program or of a producer wrote, and those computed on
+    /// a branch since deleted or at a commit its history no longer holds,
+    /// once `limits` suffice to prove it. While the home holds more rows than
+    /// [`MemoBudget::max_durable_rows`](crate::MemoBudget::max_durable_rows)
+    /// it also retires the excess, the oldest saved first among the rows of
+    /// a step. Each step resumes where the last one stopped.
+    ///
+    /// Only memo rows go, and a retired reading recomputes when it is next
+    /// asked for. Blobs only their outputs held are
+    /// [reclaimed](Self::reclaim_within_budget) like any other.
+    pub fn retire_memos_within_budget(
+        &self,
+        limits: MemoSweepLimits,
+    ) -> Result<MemoRetirement, Error> {
+        self.core.admit(FrontDoorOp::RetireMemos)?;
+        let (from, retained) = {
+            let memo = self.core.memo.lock()?;
+            (memo.swept, memo.budget().max_durable_rows())
+        };
+        let standing = crate::memo::stored::standing_under(&self.core.program);
+        let (rows_retired, sweep) =
+            (self.core.rel).retire_memos(from, limits, retained, standing)?;
+        self.core.memo.lock()?.swept = sweep.next();
+        Ok(MemoRetirement {
+            rows_examined: sweep.examined(),
+            rows_retired,
+            more_remaining: sweep.next().is_some(),
+        })
+    }
+
+    /// One turn of the home's own storage maintenance. A memo row that
+    /// cannot be read does not hold up the blobs.
+    pub(super) fn maintain(&self) -> Result<(), Error> {
+        let memos = self.retire_memos_within_budget(MEMO_STEP);
+        self.reclaim_within_budget(BLOB_STEP)?;
+        memos.map(drop)
     }
 
     /// Frames, bytes, hits, misses and evictions of the page cache.

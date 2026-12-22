@@ -11,8 +11,8 @@
 //! different tables or types never mix.
 //!
 //! ```
-//! use worth_query_decl::{worth_program, BoundedString, BranchAuthorization, Counter, EntityRef};
-//! use worth_query_decl::{RebacPolicy, WorthAction, WorthProgram, WorthSchema};
+//! use worth_query_decl::{BoundedString, BranchAuthorization, Counter, EntityRef, worth_program};
+//! use worth_query_decl::{ProgramDecl, RebacPolicy, WorthAction, WorthSchema};
 //! #[derive(WorthSchema)]
 //! #[worth(entity = "acme.owner")]
 //! pub struct Owner { pub name: BoundedString<64> }
@@ -27,7 +27,7 @@
 //!     name: "acme.ledger", entities: [Owner, Account], actions: [Open],
 //!     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 //! }
-//! let program = Acme::declaration()?;
+//! let program = ProgramDecl::of::<Acme>()?;
 //! assert_eq!(program.schema("acme.account").map(|s| s.fields().len()), Some(3));
 //! assert_eq!(Account::BALANCE.name(), "balance");
 //! # Ok::<(), worth_query_decl::Error>(())
@@ -79,8 +79,9 @@ pub use names::name_digest;
 pub use naming::{WorthNameDiscriminator, WorthNameRole};
 pub use observed::{ObservedChannelDecl, WorthObservedChannel};
 pub use program::{
-    Action, Declares, Direction, Effect, Entity, Index, Naming, Observed, Producer, ProgramDecl,
-    ProgramParts, Query, Record, Relation, Rule, WorthProgram,
+    Action, CratePrivate, Declares, Direction, Effect, Entity, Index, Listed, Listing, Naming,
+    Observed, Place, Producer, ProgramDecl, ProgramParts, Query, Record, Relation, Rule, Unnamed,
+    WorthProgram,
 };
 pub use row::{
     disclosed_slot, Disclosed, FieldDecl, FieldId, FieldRef, RowField, RowSlots, Seal, Sealed,

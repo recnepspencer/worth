@@ -106,7 +106,7 @@ fn open<P: WorthProgram>() -> Result<(), Error> {
     Home::<P>::open(RamMedia::new(&RamDisk::new()), config()).map(|_| ())
 }
 
-/// The scheme assembly refuses, and why: `P::declaration()` refuses a
+/// The scheme assembly refuses, and why: `ProgramDecl::of::<P>()` refuses a
 /// program the host could not open, so it never reaches lowering.
 fn refused<P: WorthProgram>() -> (String, String) {
     let refusal = open::<P>().expect_err("a scheme the host does not enforce refuses to open");

@@ -53,19 +53,21 @@ error[E0277]: `Lots` does not declare `Unlisted` as `worth_query_decl::Naming`
 56 |     let _ = w.split_entity::<Unlisted, Side>(name, Role::Part, &[]);
    |               ^^^^^^^^^^^^ not declared as `worth_query_decl::Naming` by this program
    |
-help: the trait `Declares<worth_query_decl::Naming, Unlisted>` is not implemented for `Lots`
+help: the trait `worth_query_decl::Listed<worth_query_decl::Naming, Unlisted>` is not implemented for `Lots`
   --> tests/suite/ui/typed_split.rs:44:1
    |
 44 | / worth_program! {
 45 | |     pub struct Lots;
    | |___________________^
    = note: add `Unlisted` to the worth_program! list of kind `worth_query_decl::Naming`; a listing in another list declares another kind
-   = help: `Lots` implements trait `Declares<K, D>`:
-             Declares<worth_query_decl::Action, Edit>
-             Declares<worth_query_decl::Action, Move>
-             Declares<worth_query_decl::Entity, Owner>
-             Declares<worth_query_decl::Entity, Parcel>
-             Declares<worth_query_decl::Naming, Names>
+   = help: `Lots` implements trait `worth_query_decl::Listed<K, D>`:
+             worth_query_decl::Listed<worth_query_decl::Action, Edit>
+             worth_query_decl::Listed<worth_query_decl::Action, Move>
+             worth_query_decl::Listed<worth_query_decl::Entity, Owner>
+             worth_query_decl::Listed<worth_query_decl::Entity, Parcel>
+             worth_query_decl::Listed<worth_query_decl::Naming, Names>
+   = note: required for `Lots` to implement `worth_query_decl::program::listed::sealed::Holds<worth_query_decl::Naming, Unlisted>`
+   = note: required for `Lots` to implement `Declares<worth_query_decl::Naming, Unlisted>`
 note: required by a bound in `worth_query_host::write::naming::<impl Draft<'_, P, A>>::split_entity`
   --> src/write/naming.rs
    |

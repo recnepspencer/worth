@@ -6,22 +6,24 @@ error[E0277]: `Board` does not declare `Note` as `worth_query_decl::Entity`
    |                      |
    |                      required by a bound introduced by this call
    |
-help: the trait `Declares<worth_query_decl::Entity, Note>` is not implemented for `Board`
+help: the trait `worth_query_decl::Listed<worth_query_decl::Entity, Note>` is not implemented for `Board`
   --> tests/suite/ui/cross_listed_kind.rs:31:1
    |
 31 | / worth_program! {
 32 | |     pub struct Board;
    | |____________________^
    = note: add `Note` to the worth_program! list of kind `worth_query_decl::Entity`; a listing in another list declares another kind
-help: `Board` implements trait `Declares<K, D>`
+help: `Board` implements trait `worth_query_decl::Listed<K, D>`
   --> tests/suite/ui/cross_listed_kind.rs:31:1
    |
 31 | / worth_program! {
 32 | |     pub struct Board;
    | |                    ^
    | |                    |
-   | |____________________`Declares<worth_query_decl::Action, Note>`
-   |                      `Declares<worth_query_decl::Entity, Posted>`
+   | |____________________`worth_query_decl::Listed<worth_query_decl::Action, Note>`
+   |                      `worth_query_decl::Listed<worth_query_decl::Entity, Posted>`
+   = note: required for `Board` to implement `worth_query_decl::program::listed::sealed::Holds<worth_query_decl::Entity, Note>`
+   = note: required for `Board` to implement `Declares<worth_query_decl::Entity, Note>`
 note: required by a bound in `worth_query_host::read::access::<impl PinnedSnapshot<P>>::view`
   --> src/read/access.rs
    |

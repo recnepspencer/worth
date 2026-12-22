@@ -6,9 +6,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use worth_query_decl::{
     worth_program, BlobField, BoundedString, BranchAuthorization, EntityRef, Evaluation, GraphLaw,
-    IndexKind, PersistentNameId, RebacPolicy, SpatialBox, WorthAction, WorthBinaryValue,
-    WorthIndex, WorthManagedIndex, WorthMultikeyIndex, WorthNameDiscriminator, WorthNameRole,
-    WorthProducer, WorthProgram, WorthRecord, WorthRelation, WorthSchema,
+    IndexKind, PersistentNameId, ProgramDecl, RebacPolicy, SpatialBox, WorthAction,
+    WorthBinaryValue, WorthIndex, WorthManagedIndex, WorthMultikeyIndex, WorthNameDiscriminator,
+    WorthNameRole, WorthProducer, WorthRecord, WorthRelation, WorthSchema,
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthNameRole)]
@@ -129,7 +129,7 @@ worth_program! {
 
 #[test]
 fn netlist_program_assembles_with_relations_and_aspects() {
-    let program = Netlist::declaration().expect("the netlist assembles");
+    let program = ProgramDecl::of::<Netlist>().expect("the netlist assembles");
     assert!(program.schema("netlist.drives").is_some());
     assert!(program.schema("netlist.cell.placement").is_some());
     let drives = Drives::RELATION;

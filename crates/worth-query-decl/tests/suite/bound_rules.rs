@@ -3,9 +3,9 @@
 //! made for. Its refusals read exactly as a declared rule's do.
 
 use worth_query_decl::{
-    worth_program, BranchAuthorization, ChangedKey, EntityId, Error, KeyChange, RebacPolicy,
-    RuleBinding, RuleDecl, Scope, ScopeKey, ScopeRows, ScopeSelect, StoredRow, Value, Violation,
-    Watch, WorthBoundChangeRule, WorthBoundInvariant, WorthEntity, WorthInvariant, WorthProgram,
+    worth_program, BranchAuthorization, ChangedKey, EntityId, Error, KeyChange, ProgramDecl,
+    RebacPolicy, RuleBinding, RuleDecl, Scope, ScopeKey, ScopeRows, ScopeSelect, StoredRow, Value,
+    Violation, Watch, WorthBoundChangeRule, WorthBoundInvariant, WorthEntity, WorthInvariant,
     WorthRule, WorthSchema,
 };
 
@@ -340,12 +340,12 @@ fn a_bound_changed_row_rule_decides_net_edits_through_declared_reads_only() {
 
 #[test]
 fn a_program_admits_bound_rules_only_over_its_declared_rows() {
-    let program = Docks::declaration().unwrap();
+    let program = ProgramDecl::of::<Docks>().unwrap();
     let names: Vec<_> = program.parts().rules.iter().map(RuleDecl::name).collect();
     assert_eq!(names, ["dock.load", "dock.slots"]);
     assert_eq!(program.parts().rules[0].follows(), Vec::new());
     assert!(matches!(
-        Strays::declaration(),
+        ProgramDecl::of::<Strays>(),
         Err(Error::Undeclared { by, missing, .. }) if by == "dock.loose_rows" && missing == "dock.loose"
     ));
 }
@@ -355,8 +355,8 @@ fn a_program_refuses_rules_over_its_entity_laid_out_otherwise() {
     assert_eq!(SwappedSlot::ENTITY.table(), Slot::ENTITY.table());
     assert_ne!(SwappedSlot::ENTITY, Slot::ENTITY);
     for (outcome, rule) in [
-        (SwappedBound::declaration(), "dock.swapped_load"),
-        (SwappedDeclared::declaration(), "dock.swapped_floor"),
+        (ProgramDecl::of::<SwappedBound>(), "dock.swapped_load"),
+        (ProgramDecl::of::<SwappedDeclared>(), "dock.swapped_floor"),
     ] {
         assert!(matches!(
             outcome,

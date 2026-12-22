@@ -38,11 +38,9 @@ worth_program! {
     records: [JobRun],
     queries: [Renderings],
     actions: [Request, Attach, SettleJob],
+    effects: [JobDispatch<Render>, JobDispatch<Staged>],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
-
-impl Declares<Effect, JobDispatch<Render>> for Desk {}
-impl Declares<Effect, JobDispatch<Staged>> for Desk {}
 
 /// Two intakes open at most; each lands only under another principal's
 /// approval.

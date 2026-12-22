@@ -16,8 +16,8 @@
 //! suite proves byte-identical to it; doctest collection skips this crate.
 //!
 //! ```
-//! use worth_query_decl::{worth_program, BoundedString, BranchAuthorization, Counter, EntityRef};
-//! use worth_query_decl::{RebacPolicy, WorthAction, WorthProgram, WorthSchema};
+//! use worth_query_decl::{BoundedString, BranchAuthorization, Counter, EntityRef, worth_program};
+//! use worth_query_decl::{ProgramDecl, RebacPolicy, WorthAction, WorthSchema};
 //! #[derive(WorthSchema)]
 //! #[worth(entity = "acme.owner")]
 //! pub struct Owner { pub name: BoundedString<64> }
@@ -32,7 +32,7 @@
 //!     name: "acme.ledger", entities: [Owner, Account], actions: [Open],
 //!     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 //! }
-//! let program = Acme::declaration()?;
+//! let program = ProgramDecl::of::<Acme>()?;
 //! assert_eq!(program.schema("acme.account").map(|s| s.fields().len()), Some(3));
 //! assert_eq!(Account::BALANCE.name(), "balance");
 //! # Ok::<(), worth_query_decl::Error>(())
@@ -172,7 +172,9 @@ pub fn worth_naming_scheme(input: TokenStream) -> TokenStream {
 }
 
 /// Declares a program: `pub struct P;` then `name:`, optional `version:`,
-/// the declaration lists and the required `authorization:`.
+/// the declaration lists and the required `authorization:`. A listed type
+/// less visible than the program is written `priv Type`, in one list of one
+/// program.
 #[proc_macro]
 pub fn worth_program(input: TokenStream) -> TokenStream {
     emit(program::expand(parse_macro_input!(

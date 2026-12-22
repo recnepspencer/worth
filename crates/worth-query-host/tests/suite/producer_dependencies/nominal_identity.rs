@@ -1,15 +1,16 @@
-//! A producer settles, reads, probes and emits only the exact entity
+//! A producer reads, probes and emits only the exact entity
 //! declarations its program lists. A same-named twin shares the table and
 //! the fields but declares the entity otherwise, so it never stands in for
 //! the declared type, and a same-named index declared otherwise never
 //! stands in for the program's. Registering a producer twice refuses the
-//! open.
+//! open. (Settling over a twin does not compile: the program declares one
+//! type.)
 
 use super::super::fixture::{config, principal, EDITOR};
 use worth_query_decl::{
-    worth_program, BranchAuthorization, Declares, Emits, Entity, EntityRef, GroupIndex, Index,
-    IndexDecl, IndexKind, RebacPolicy, WorthAction, WorthEntity, WorthIndex, WorthManagedIndex,
-    WorthProducer, WorthRow, WorthSchema,
+    worth_program, BranchAuthorization, Emits, EntityRef, GroupIndex, IndexDecl, IndexKind,
+    RebacPolicy, WorthAction, WorthEntity, WorthIndex, WorthManagedIndex, WorthProducer, WorthRow,
+    WorthSchema,
 };
 use worth_query_host::{
     Acted, Emit, Error, Home, IndexProbe, ProducerReads, RamDisk, RamMedia, Run, Unproduced, Value,
@@ -124,10 +125,6 @@ worth_program! {
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
-// A hand-written impl is the only way a twin passes the builder's bounds.
-impl Declares<Entity, TwinDrawer> for Desk {}
-impl Declares<Index, ProxyByWeight> for Desk {}
-
 worth_program! {
     pub struct Floors;
     name: "desk.floors",
@@ -141,12 +138,10 @@ worth_program! {
     pub struct TwinFloors;
     name: "desk.floors",
     entities: [Drawer, Card],
-    indexes: [WeightSum],
+    indexes: [TwinWeightSum],
     rules: [nonnegative(TwinWeightSum, "desk.floor")],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
-
-impl Declares<Index, TwinWeightSum> for TwinFloors {}
 
 /// Which twin a producer uses in place of a declared type.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -264,19 +259,6 @@ fn a_twin_read_probe_or_emission_refuses_the_commit() {
             [Twin::Read, Twin::Probe, Twin::Proxy, Twin::Emit].map(Ok::<_, ()>)
         )
     );
-}
-
-#[test]
-fn a_producer_over_a_same_named_twin_refuses_the_open() {
-    let opened = Home::<Desk>::builder(RamMedia::new(&RamDisk::new()), config())
-        .produce::<Heaviest, TwinDrawer>(|_, _| Ok(0))
-        .produce_rows::<Tags, Drawer>(|_, _, _| Ok(0))
-        .open();
-    assert!(matches!(
-        opened,
-        Err(Error::Unsupported { item: "desk.heaviest", why })
-            if why.contains("declared otherwise")
-    ));
 }
 
 #[test]

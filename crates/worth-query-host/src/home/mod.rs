@@ -44,7 +44,7 @@ pub use observed::{ObservedValue, ReportConnection, ReportStatus};
 pub use provider_standing::{StandingBinding, StandingBindings};
 pub(crate) use records::{corrupt, program_space, read_keyed, write_keyed};
 pub(crate) use standing::{Occupancy, Standing};
-pub use storage::HomeStorage;
+pub use storage::{HomeStorage, MemoRetirement};
 pub use work::{HomeTask, HomeTurn, HomeWork, IssuedWork};
 pub use worker::{HomeWorker, RunningHomeWorker};
 
@@ -240,7 +240,7 @@ impl<P: WorthProgram> Home<P> {
         schedules: ScheduleRegistry,
         owner: Option<InitialOwner>,
     ) -> Result<(Self, OpenReport), Error> {
-        let program = P::declaration()?;
+        let program = ProgramDecl::of::<P>()?;
         let (core, report) = Core::open(source, program, P::authorization(), config, bound, owner)?;
         Ok((Self::from_core(core, Arc::new(schedules)), report))
     }

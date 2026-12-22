@@ -3,9 +3,8 @@ use super::{EntityDecl, Error, ProducerDecl, ProducerRegistry, ProgramDecl};
 
 impl ProducerRegistry {
     /// Refuses a registration the commit cannot settle: a producer that is
-    /// not required, settles over an entity declared otherwise than the
-    /// program declares it, reads an entity outside its subject's
-    /// co-disclosure class, or is coupled to one over other rows.
+    /// not required, reads an entity outside its subject's co-disclosure
+    /// class, or is coupled to one over other rows.
     pub(super) fn admit(
         &self,
         program: &ProgramDecl,
@@ -13,12 +12,6 @@ impl ProducerRegistry {
         subject: &EntityDecl,
     ) -> Result<(), Error> {
         let name = decl.name();
-        if program.entity(subject.name()) != Some(subject) {
-            return Err(Error::unsupported(
-                name,
-                "a producer's subject is declared otherwise than the program declares it",
-            ));
-        }
         if !decl.is_required() {
             return Err(Error::unsupported(name, "only a required producer settles in the commit; memoize a fresh one with PinnedSnapshot::produce"));
         }

@@ -133,7 +133,7 @@ fn governance_producers_declare_reproducibility_and_fresh_occurrence() {
 
 #[test]
 fn governance_relation_conflicts_join_the_program_policy() {
-    let program = Review::declaration().expect("the program assembles");
+    let program = ProgramDecl::of::<Review>().expect("the program assembles");
     let authored = Authored::RELATION;
     let withheld = authored.denied_rights();
     assert!(
@@ -151,7 +151,7 @@ fn governance_relation_conflicts_join_the_program_policy() {
 
 #[test]
 fn governance_branch_rules_pick_the_most_specific_protection() {
-    let program = Review::declaration().expect("the program assembles");
+    let program = ProgramDecl::of::<Review>().expect("the program assembles");
     let main = program.protection_for("main");
     assert!(
         main.forbids_direct_writes() && main.forbids_delete() && main.requires_distinct_approver()

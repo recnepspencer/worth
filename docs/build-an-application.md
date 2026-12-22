@@ -454,9 +454,15 @@ preserve the target branch's reports and sequence floors.
 makes grants flow along a relation. For example, a grant on a folder covers
 the documents filed in it.
 
-**Assembly.** `Planner::declaration()?` (the `WorthProgram` trait) assembles
-and validates the program. A home will not open on a program that does not
-assemble.
+**Assembly.** `ProgramDecl::of::<Planner>()?` assembles and validates the
+program. A home will not open on a program that does not assemble.
+
+Listing a type is the only way to declare it. A bound such as
+`P: Declares<Rule, CreditLimit>` therefore proves that `P` installs that rule,
+and implementing `Declares` by hand does not compile. The list is public with
+the program, so a type less visible than the program is listed as `priv`:
+`entities: [Account, priv AuditMark]`. Only the crate that owns a type can
+list it so, and only once: a type several programs list is `pub`.
 
 ## 4. Open a home and grant rights
 
@@ -1494,7 +1500,9 @@ another edit. For the current head, use `session.blobs().open(vault, Vault::DRAW
 Both check disclosure at open time. An empty slot returns `None`. A reader
 keeps its bytes available after the pin drops, so drop it when done.
 For maintenance, pass only the deletion limits to
-`home.storage().reclaim_within_budget(limits)?`.
+`home.storage().reclaim_within_budget(limits)?`. Durable memo entries have
+[their own retirement](memoization.md#retiring-durable-entries), which
+releases the blobs of their outputs. A running worker does both.
 
 ### Keep HTTP clients in sync with the mounted router
 
@@ -2891,13 +2899,14 @@ jobs.intakes().reject(AI_QUOTES, &lead, other_intake)?;
 
 ## 9. Effects and schedules
 
-For a local process, declare a typed message and send it from an
-`effect = external` action with `draft.send(&DispatchPo { order: 42 })?`.
+For a local process, declare a typed message, list it in the program's
+`effects`, and send it from an `effect = external` action with
+`draft.send(&DispatchPo { order: 42 })?`.
 Include a business identifier in the payload. Identical payloads at the
 same destination and operation share a provider key within a Home.
 
 ```rust
-use worth_query_decl::{Declares, Effect, WorthBinaryValue};
+use worth_query_decl::WorthBinaryValue;
 use worth_query_host::WorthEffect;
 
 #[derive(WorthBinaryValue)]
@@ -2907,7 +2916,7 @@ impl WorthEffect for DispatchPo {
     const DESTINATION: u64 = 7;
     const OPERATION: u64 = 1;
 }
-impl Declares<Effect, DispatchPo> for Orders {}
+// worth_program! { pub struct Orders; … effects: [DispatchPo], … }
 
 let worker = home.worker()
     .on_effect::<DispatchPo>(|send, po| provider_send(send, po))

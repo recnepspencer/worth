@@ -8,7 +8,7 @@ use worth_query_decl::{
     worth_program, BranchAuthorization, ChangedKey, DisclosedField, EntityDecl, Error, FieldDecl,
     Follow, GraphLaw, Openness, ProgramDecl, ProgramParts, RebacPolicy, RelationDecl, RowScope,
     RuleDecl, Scope, ScopeRows, TableId, Value, Violation, Watch, WorthEntity, WorthInvariant,
-    WorthProgram, WorthRelation, WorthRow, WorthRule, WorthSchema,
+    WorthRelation, WorthRow, WorthRule, WorthSchema,
 };
 
 use super::relation_rules::{BlockedBy, Milestone, PartOf, Task, TaskIntegrity};
@@ -255,7 +255,7 @@ macro_rules! declaration {
             rules: [Changes],
             authorization: BranchAuthorization::all_from(RebacPolicy::new()),
         }
-        Plan::declaration()
+        ProgramDecl::of::<Plan>()
     }};
 }
 

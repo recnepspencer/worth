@@ -57,6 +57,8 @@ pub enum FrontDoorOp {
     Schedules,
     /// `HomeStorage::retire_keyed_runs`.
     RetireKeyedRuns,
+    /// `HomeStorage::retire_memos_within_budget`.
+    RetireMemos,
     /// `Home::reconciliation_status`, `Home::watch_reconciliation` and
     /// `Home::reconcile_branch`: the fleet against the program's row rules.
     Reconcile,
@@ -123,6 +125,7 @@ impl FrontDoorOp {
         Self::Effects,
         Self::Schedules,
         Self::RetireKeyedRuns,
+        Self::RetireMemos,
         Self::Reconcile,
     ];
 
@@ -136,7 +139,7 @@ impl FrontDoorOp {
             Self::Read | Self::Subscribe | Self::CommitInfo | Self::Compute | Self::Blobs
             | Self::CommitLog | Self::Live => spec(Fence::HolderEntry, Actor, Filtered),
             Self::PreviewMerge => spec(Fence::Publication, Capability, Filtered),
-            Self::Effects | Self::Schedules | Self::RetireKeyedRuns | Self::Reconcile => spec(Fence::Publication, PrincipalPolicy::Trusted, Trusted),
+            Self::Effects | Self::Schedules | Self::RetireKeyedRuns | Self::RetireMemos | Self::Reconcile => spec(Fence::Publication, PrincipalPolicy::Trusted, Trusted),
             Self::Act | Self::KeyedRun | Self::HomeRows | Self::History | Self::DelegatedGovernance => spec(Fence::Publication, Actor, Filtered),
             Self::Transition | Self::Branches | Self::Gesture => spec(Fence::Publication, Capability, Filtered),
             Self::Governance => spec(Fence::Publication, PrincipalPolicy::Trusted, Trusted),

@@ -13,8 +13,8 @@ use crate::AdmissionMode;
 /// One provider's webhooks, admitted through the durable inbox.
 ///
 /// Each delivery's admission is an ordinary effect on lane
-/// `(DESTINATION, OPERATION)`, so the program declares
-/// `Declares<Effect, InboxDelivery<Self>>`. `Admit` declares
+/// `(DESTINATION, OPERATION)`, so the program lists
+/// `InboxDelivery<Self>` in its `effects`. `Admit` declares
 /// `writes(worth_jobs::WebhookInbox, worth_jobs::ExternalCursor,
 /// worth_jobs::WebhookReply)`: the same commit settles the delivery,
 /// advances its subject's cursor and, for a reply, records what it
