@@ -8,6 +8,7 @@ mod suite {
     mod heartbeat;
     mod keys;
     mod memory;
+    mod page_order;
     mod records;
     mod replica;
     mod transport;

@@ -80,7 +80,9 @@ fn is_corrupt(error: &Error) -> bool {
 }
 
 /// Filler entities after each reader: more tree entries than a leaf
-/// holds, so each reader's rows sit on a page of their own.
+/// holds, so no leaf spans two readers. The fixture names every entity,
+/// since a minted id could fall anywhere in its cluster and leave two
+/// readers a few rows apart.
 const FILLERS: u64 = 40;
 
 /// A checkpointed home whose readers, one per cluster, hold `VALUE` 1;
@@ -93,11 +95,14 @@ fn readers_home(directory: &Path, keys: &[u64]) -> Vec<(EntityId, u64)> {
             .act(MAIN, |tx| {
                 let mut readers = Vec::new();
                 for cluster in 1..=keys.len() as u64 {
-                    let reader = tx.create(TABLE, cluster, SCOPE)?;
+                    let first = cluster * (FILLERS + 1);
+                    let reader = EntityId::new(TABLE, first, 0);
+                    tx.insert(reader, cluster, SCOPE)?;
                     tx.put(reader, VALUE, int(1))?;
                     readers.push(reader);
-                    for _ in 0..FILLERS {
-                        let filler = tx.create(TABLE, cluster, SCOPE)?;
+                    for after in 1..=FILLERS {
+                        let filler = EntityId::new(TABLE, first + after, 0);
+                        tx.insert(filler, cluster, SCOPE)?;
                         tx.put(filler, VALUE, int(0))?;
                     }
                 }

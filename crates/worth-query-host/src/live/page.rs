@@ -204,6 +204,7 @@ impl<P, Q: WorthQuery, F> Live<P, Q, F> {
                 held: &mut self.held,
                 admitted: &mut self.admitted,
                 seen: &mut self.changes.seen,
+                ties: Ties::Handle,
             };
             let result = evaluate(&audience, &mut state);
             if !matches!(result, Ok(Some(_))) {
@@ -282,12 +283,23 @@ impl<P, Q: WorthQuery, F> Live<P, Q, F> {
     }
 }
 
+/// How a page orders rows alike under the query's declared keys.
+#[derive(Clone, Copy)]
+pub(super) enum Ties {
+    /// By row handle, as [`crate::PinnedSnapshot::query`] pages them, for
+    /// a consumer that is given the handles.
+    Handle,
+    /// By what the consumer was already shown, for one that is not.
+    Arrival,
+}
+
 /// A single refresh borrows the consumer's last disclosure and cursor.
 pub(super) struct State<'l> {
     pub(super) params: &'l [QueryParam],
     pub(super) held: &'l mut Option<Held>,
     pub(super) admitted: &'l mut Admitted,
     pub(super) seen: &'l mut Option<Mark>,
+    pub(super) ties: Ties,
 }
 
 /// Brings `Q`'s admitted rows to the branch's head as the reader observes

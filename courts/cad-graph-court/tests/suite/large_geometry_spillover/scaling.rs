@@ -195,6 +195,16 @@ const PAGE: Cost = Cost {
     read_bytes: 4 << 10,
 };
 
+/// What the first commit after a reopen may cost past another home's: its
+/// new id is looked up in one leaf of the commit graph, and a home that
+/// has not yet located a page there also reads that window of the page
+/// table. Both follow the id alone, and a mesh chunk is eight times this.
+const PLACED: Cost = Cost {
+    ops: 2,
+    read_bytes: 8 << 10,
+    ..PAGE
+};
+
 /// `wide` within 1.1 times `narrow`, and `slack` more, on every axis.
 fn alike(seen: &str, narrow: &Cost, wide: &Cost, slack: &Cost) {
     let (allocated, slacked) = (&wide.allocated, &slack.allocated);
@@ -225,7 +235,8 @@ const STEPS: [&str; 4] = [
 /// The 10x home `wide` against `fixed`, as many rows with a tenth of the
 /// spilled meshes, and against `narrow`, a tenth of the rows, every one
 /// spilled. Beside as many rows, ten times the meshes cost within 1.1x on
-/// every axis, and one page more at most by placement. Beside a tenth of
+/// every axis, and one page more at most by placement, which the cold
+/// commit also has to locate ([`PLACED`]). Beside a tenth of
 /// the rows, warm commits still cost within 1.1x and a page; a cold
 /// read's path down the rows' P-trees grows with their number (Spec 526's
 /// 1.1x holds with the rows fixed), so `wide` is checked to cost what
@@ -236,11 +247,12 @@ pub(super) fn assert_scaling(narrow: &[[Cost; 4]], fixed: &[[Cost; 4]], wide: &[
         for (step, name) in STEPS.iter().enumerate() {
             let (narrow, fixed, wide) = (&narrow[at][step], &fixed[at][step], &wide[at][step]);
             let seen = format!("{name} behind {behind}: {narrow:?} / {fixed:?} / {wide:?}");
-            alike(&seen, fixed, wide, &PAGE);
+            let slack = if step == 1 { &PLACED } else { &PAGE };
+            alike(&seen, fixed, wide, slack);
             if step == 2 {
                 alike(&seen, narrow, wide, &PAGE);
             } else {
-                assert!(wide.ops + PAGE.ops >= narrow.ops, "{seen}");
+                assert!(wide.ops + slack.ops >= narrow.ops, "{seen}");
                 let ratio = |wide: u64, narrow: u64| wide * 100 / narrow.max(1);
                 println!(
                     "{name} behind {behind}: 10x rows cost {}% of the allocations, {}% of the media operations",

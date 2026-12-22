@@ -3,6 +3,7 @@
 //! The matcher checks all conditions after disclosure and the page
 //! reports the access path that supplied its candidates.
 
+mod arrival;
 mod cursor;
 mod matcher;
 mod search;

@@ -205,6 +205,7 @@ to retained outputs.
 | Changed rows | `worth-relational/src/view/diff.rs::ReadView::{diff_pages, changed_row_pages}` | The rows a reader sees change between two views, in key order and one bounded page at a time. No disclosure is held while a page is visited, and withheld changes neither fill nor split one. `diff_from_within` and `changed_rows_within` are the same walk refused past a limit. |
 | Rebuild budget | `worth-exec/src/reduction/density.rs::DensityAdaptive` | When an incremental update gives way to a rebuild. |
 | Live pages | `worth-query-host/src/live/page.rs::Live` | Frames, paces, folds and groups of one live query. |
+| Pages shown without handles | `worth-query-host/src/query/arrival.rs::Paging::arrived` | Order and cut rows tied under the declared keys by the page last held, then by selected values. `ImmediatePages`, which `worth-net` relays, uses it. Every other page breaks ties by handle. |
 
 ## 7. Merge laws, fast-forward, conflicts and approval quorums
 
