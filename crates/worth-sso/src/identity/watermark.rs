@@ -110,7 +110,7 @@ impl IdentityHome {
         let home = self.clone();
         let refused = |_| Error::InvalidConfig;
         let map = move |der: &[u8]| home.workload_for_certificate(der);
-        let mut server = WorthNetServer::new(self.0.home.clone(), identity, map, seed, capacity)
+        let mut server = WorthNetServer::new(self.0.face.clone(), identity, map, seed, capacity)
             .map_err(refused)?;
         (server.register(|params| params.is_empty().then_some(RevocationWatermark)))
             .map_err(refused)?;

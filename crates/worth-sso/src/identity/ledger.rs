@@ -3,7 +3,7 @@
 //! a counter's steps are program nonces, so they survive what rewinds the
 //! records: the records say only what the nonces have not overtaken.
 use super::{
-    program::{Identity, Record},
+    program::{Identity, IdentityStore, Record},
     records::{bytes, key, Counter, Family, ENDED_FAMILY},
     window::Window,
 };
@@ -16,17 +16,17 @@ use worth_query_host::{
 pub(crate) trait Ledger {
     fn read<R: WorthRecord>(&mut self, key: &[Value]) -> Result<Option<R>, Error>
     where
-        Identity: Declares<Kept, R>;
+        IdentityStore: Declares<Kept, R>;
 
     fn spent(&mut self, space: &str, digest: &[u8]) -> Result<bool, Error>;
 }
 
 /// Reads inside an attempt, tracked so a commit that changes what was
 /// read reruns it.
-impl Ledger for Draft<'_, Identity, Record> {
+impl Ledger for Draft<'_, IdentityStore, Record> {
     fn read<R: WorthRecord>(&mut self, key: &[Value]) -> Result<Option<R>, Error>
     where
-        Identity: Declares<Kept, R>,
+        IdentityStore: Declares<Kept, R>,
     {
         self.record(key)
     }
@@ -37,10 +37,10 @@ impl Ledger for Draft<'_, Identity, Record> {
 }
 
 /// Reads inside a governance attempt, tracked as an action's are.
-impl<const WRITE: bool> Ledger for GovernanceTx<'_, Identity, WRITE> {
+impl<const WRITE: bool> Ledger for GovernanceTx<'_, IdentityStore, WRITE> {
     fn read<R: WorthRecord>(&mut self, key: &[Value]) -> Result<Option<R>, Error>
     where
-        Identity: Declares<Kept, R>,
+        IdentityStore: Declares<Kept, R>,
     {
         self.record(key)
     }
@@ -55,22 +55,22 @@ impl<const WRITE: bool> Ledger for GovernanceTx<'_, Identity, WRITE> {
 pub(crate) trait Writer: Ledger {
     fn put<R: WorthRecord>(&mut self, record: R) -> Result<(), Error>
     where
-        Identity: Declares<Kept, R>,
+        IdentityStore: Declares<Kept, R>,
         Record: Writes<R>;
 
     fn delete<R: WorthRecord>(&mut self, key: &[Value]) -> Result<(), Error>
     where
-        Identity: Declares<Kept, R>,
+        IdentityStore: Declares<Kept, R>,
         Record: Writes<R>;
 
     /// Spends `digest` in `space`; `false` when it was spent already.
     fn spend(&mut self, space: &str, digest: &[u8]) -> Result<bool, Error>;
 }
 
-impl Writer for Draft<'_, Identity, Record> {
+impl Writer for Draft<'_, IdentityStore, Record> {
     fn put<R: WorthRecord>(&mut self, record: R) -> Result<(), Error>
     where
-        Identity: Declares<Kept, R>,
+        IdentityStore: Declares<Kept, R>,
         Record: Writes<R>,
     {
         self.put_record(record)
@@ -78,7 +78,7 @@ impl Writer for Draft<'_, Identity, Record> {
 
     fn delete<R: WorthRecord>(&mut self, key: &[Value]) -> Result<(), Error>
     where
-        Identity: Declares<Kept, R>,
+        IdentityStore: Declares<Kept, R>,
         Record: Writes<R>,
     {
         self.delete_record::<R>(key)
@@ -89,10 +89,10 @@ impl Writer for Draft<'_, Identity, Record> {
     }
 }
 
-impl Writer for GovernanceTx<'_, Identity> {
+impl Writer for GovernanceTx<'_, IdentityStore> {
     fn put<R: WorthRecord>(&mut self, record: R) -> Result<(), Error>
     where
-        Identity: Declares<Kept, R>,
+        IdentityStore: Declares<Kept, R>,
         Record: Writes<R>,
     {
         self.put_record(record)
@@ -100,7 +100,7 @@ impl Writer for GovernanceTx<'_, Identity> {
 
     fn delete<R: WorthRecord>(&mut self, key: &[Value]) -> Result<(), Error>
     where
-        Identity: Declares<Kept, R>,
+        IdentityStore: Declares<Kept, R>,
         Record: Writes<R>,
     {
         self.delete_record::<R>(key)
@@ -111,10 +111,10 @@ impl Writer for GovernanceTx<'_, Identity> {
     }
 }
 
-impl Ledger for Session<Identity> {
+impl Ledger for Session<IdentityStore> {
     fn read<R: WorthRecord>(&mut self, key: &[Value]) -> Result<Option<R>, Error>
     where
-        Identity: Declares<Kept, R>,
+        IdentityStore: Declares<Kept, R>,
     {
         self.record::<R>(key)?.map(|row| row.decode()).transpose()
     }
@@ -130,9 +130,9 @@ pub(crate) struct Restored<'a>(pub &'a IsolatedHome<Identity>, pub PrincipalId);
 impl Ledger for Restored<'_> {
     fn read<R: WorthRecord>(&mut self, key: &[Value]) -> Result<Option<R>, Error>
     where
-        Identity: Declares<Kept, R>,
+        IdentityStore: Declares<Kept, R>,
     {
-        let row = self.0.inspect_record::<R>(self.1, key)?;
+        let row = (self.0.behind::<IdentityStore>()?).inspect_record::<R>(self.1, key)?;
         row.map(|row| row.decode()).transpose()
     }
 

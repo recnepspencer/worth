@@ -2,11 +2,12 @@
 //! listed declaration, and a list naming anything else is refused before a
 //! home opens on it.
 
+use std::sync::Arc;
 use worth_query_decl::{
-    worth_program, BranchAuthorization, ChangedKey, Declares, Effect, EffectDecl, Entity, Error,
-    Evaluation, Listing, Producer, ProducerDecl, ProgramDecl, ProgramParts, RebacPolicy, Rule,
-    Scope, ScopeRows, Violation, WorthEntity, WorthInvariant, WorthProducer, WorthProgram,
-    WorthSchema,
+    worth_program, Behind, BranchAuthorization, ChangedKey, Declares, Effect, EffectDecl, Entity,
+    EntityRef, Error, Evaluation, FaceOf, Listing, Producer, ProducerDecl, ProgramDecl,
+    ProgramParts, RebacPolicy, Rule, Scope, ScopeRows, Violation, WorthBinaryValue, WorthEntity,
+    WorthInvariant, WorthProducer, WorthProgram, WorthRecord, WorthSchema,
 };
 
 #[derive(WorthSchema)]
@@ -35,7 +36,7 @@ rules! {
     pub Unchecked on Body as "cell.closed";
 }
 
-/// Listed like any other, though no other crate can name them.
+/// Listed like any other: a private module hides no type from the list.
 mod private {
     use super::*;
 
@@ -52,23 +53,33 @@ use private::{Draft, Drafted};
 
 pub struct Exported;
 
-/// Producers handing over one declaration under names and outputs of their
-/// own.
+/// The same persisted row as [`Body`], under another type.
+#[derive(WorthSchema)]
+#[worth(entity = "cell.body")]
+pub struct Shadow {
+    pub volume: i64,
+}
+
+/// Producers handing over the declaration of `cell.area` under names and
+/// outputs of their own.
 macro_rules! producers {
-    ($($producer:ident named $name:literal of $output:ty;)*) => {$(
+    ($($producer:ident named $name:literal of $output:ty, declared of $declared:ty;)*) => {$(
         pub struct $producer;
         impl WorthProducer for $producer {
             const NAME: &'static str = $name;
             type Output = $output;
             const PRODUCER: ProducerDecl =
-                ProducerDecl::new::<i64>("cell.area", 1, Evaluation::Fresh).reads(&["cell.body"]);
+                ProducerDecl::new::<$declared>("cell.area", 1, Evaluation::Fresh)
+                    .reads(&["cell.body"]);
         }
     )*};
 }
 producers! {
-    Area named "cell.area" of i64;
-    Renamed named "cell.mass" of i64;
-    Retyped named "cell.area" of bool;
+    Area named "cell.area" of i64, declared of i64;
+    Renamed named "cell.mass" of i64, declared of i64;
+    Retyped named "cell.area" of bool, declared of i64;
+    SharedText named "cell.area" of Arc<str>, declared of String;
+    ShadowRow named "cell.area" of EntityRef<Shadow>, declared of EntityRef<Body>;
 }
 
 worth_program! {
@@ -79,6 +90,38 @@ worth_program! {
     rules: [Closed, Drafted],
     effects: [Exported],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+}
+
+/// The whole of a program only this crate can name, and what it publishes.
+mod kept {
+    use super::*;
+
+    #[derive(WorthRecord)]
+    #[worth(record = "cell.tally", key(slot))]
+    pub(crate) struct Tally {
+        pub(crate) slot: u64,
+    }
+
+    worth_program! {
+        pub(crate) struct Whole;
+        name: "cells",
+        version: 3,
+        entities: [Body],
+        records: [Tally],
+        authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+    }
+}
+
+worth_program! {
+    pub struct Face;
+    face_of: kept::Whole,
+    entities: [Body],
+}
+
+worth_program! {
+    pub struct Overstated;
+    face_of: kept::Whole,
+    entities: [Body, Draft],
 }
 
 macro_rules! hand_written {
@@ -110,6 +153,8 @@ macro_rules! producing {
 producing! {
     ListsRenamed: Renamed;
     ListsRetyped: Retyped;
+    ListsSharedText: SharedText;
+    ListsShadowRow: ShadowRow;
 }
 
 type Blank = Row<(), ()>;
@@ -127,6 +172,9 @@ hand_written! {
     EffectReplaced: BODY.effects(&[EffectDecl::of::<Closed>()]),
         Listings<Listing<Entity, Body>, Listing<Effect, Exported>>;
     EffectInstalled: BODY.effects(&[EffectDecl::of::<Exported>()]),
+        Listings<Listing<Entity, Body>, Listing<Effect, Exported>>;
+    EffectInstalledTwice:
+        BODY.effects(&[EffectDecl::of::<Exported>(), EffectDecl::of::<Exported>()]),
         Listings<Listing<Entity, Body>, Listing<Effect, Exported>>;
     ListedTwice: BODY, Listings<Listing<Entity, Body>, Listing<Entity, Body>>;
     EffectListedTwice: BODY.effects(&[EffectDecl::of::<Exported>()]),
@@ -152,6 +200,27 @@ fn a_listed_declaration_is_proven_and_installed_wherever_its_type_is_visible() {
         [EffectDecl::of::<Exported>()].as_slice()
     );
     assert!(ProgramDecl::of::<EffectInstalled>().is_ok());
+}
+
+#[test]
+fn a_public_face_is_the_program_behind_it_and_lists_only_what_that_installs() {
+    fn fronts<P: FaceOf<Behind<Q>> + Declares<Entity, Body>, Q>() {}
+    fronts::<Face, kept::Whole>();
+    let (face, whole) = (
+        ProgramDecl::of::<Face>().unwrap(),
+        ProgramDecl::of::<kept::Whole>().unwrap(),
+    );
+    let identity = |program: &ProgramDecl| (program.name(), program.version());
+    assert_eq!(identity(&face), ("cells", 3));
+    assert_eq!(identity(&whole), identity(&face));
+    assert_eq!(face.parts().records, whole.parts().records);
+    assert!(face.schema("cell.tally").is_some());
+    assert!(face.installs::<kept::Whole>().is_ok());
+    refused_for(
+        ProgramDecl::of::<Overstated>(),
+        "cell.draft",
+        "does not install",
+    );
 }
 
 fn refused_for(program: Result<ProgramDecl, Error>, name: &str, why: &str) {
@@ -189,8 +258,29 @@ fn a_program_listing_one_declaration_for_two_types_is_refused() {
 }
 
 #[test]
+fn a_program_installing_one_effect_twice_is_refused() {
+    refused_for(
+        ProgramDecl::of::<EffectInstalledTwice>(),
+        "effects",
+        "installed twice",
+    );
+}
+
+#[test]
 fn a_producer_whose_name_or_output_is_not_its_declarations_is_refused() {
     let why = "not its declaration's";
     refused_for(ProgramDecl::of::<ListsRenamed>(), "cell.mass", why);
     refused_for(ProgramDecl::of::<ListsRetyped>(), "cell.area", why);
+}
+
+#[test]
+fn a_producer_whose_output_only_encodes_like_its_declarations_is_refused() {
+    assert_eq!(<Arc<str>>::FINGERPRINT, String::FINGERPRINT);
+    assert_eq!(
+        EntityRef::<Shadow>::FINGERPRINT,
+        EntityRef::<Body>::FINGERPRINT
+    );
+    let why = "not its declaration's";
+    refused_for(ProgramDecl::of::<ListsSharedText>(), "cell.area", why);
+    refused_for(ProgramDecl::of::<ListsShadowRow>(), "cell.area", why);
 }

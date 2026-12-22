@@ -4,6 +4,7 @@
 mod assemble;
 mod assembled;
 mod classes;
+mod face;
 mod formulas;
 mod governance;
 mod kind;
@@ -17,6 +18,7 @@ mod uses;
 mod whole_rows;
 
 pub use assembled::{Direction, ProgramDecl};
+pub use face::{Behind, FaceOf};
 pub use kind::{
     Action, Effect, Entity, Index, Naming, Observed, Producer, Query, Record, Relation, Rule,
 };

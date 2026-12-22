@@ -6,7 +6,7 @@
 use super::{
     act,
     ledger::Ledger,
-    program::{Identity, Record},
+    program::{IdentityStore, Record},
     records::{bytes, key, KeyRing, SigningKey, RETIRED_KEY},
     IdentityHome,
 };
@@ -187,7 +187,7 @@ impl Unsealed {
 }
 
 /// Stores the first key and the ring of it, unless a ring exists.
-fn create(w: &mut Draft<'_, Identity, Record>, row: &SigningKey) -> Result<(), Error> {
+fn create(w: &mut Draft<'_, IdentityStore, Record>, row: &SigningKey) -> Result<(), Error> {
     if w.record::<KeyRing>(&RING)?.is_none() {
         w.put_record(row.clone())?;
         w.put_record(KeyRing {
@@ -203,7 +203,7 @@ fn create(w: &mut Draft<'_, Identity, Record>, row: &SigningKey) -> Result<(), E
 /// and the keys it unsealed. Every key it trusts is unsealed here, so a
 /// custody that cannot open one refuses the open.
 pub(super) fn open_ring(
-    home: &Home<Identity>,
+    home: &Home<IdentityStore>,
     service: PrincipalId,
     custody: &KeyCustody,
 ) -> Result<(HybridKeyRing, Arc<Unsealed>), Error> {

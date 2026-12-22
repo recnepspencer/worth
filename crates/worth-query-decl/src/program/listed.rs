@@ -14,7 +14,7 @@ use super::kind::{
 };
 use super::{ProgramDecl, ProgramParts, WorthProgram};
 use crate::{
-    EffectDecl, Error, ObservedChannelDecl, WorthAction, WorthBinaryValue, WorthEntity, WorthIndex,
+    EffectDecl, Error, ObservedChannelDecl, WorthAction, WorthEntity, WorthIndex,
     WorthNamingScheme, WorthObservedChannel, WorthProducer, WorthQuery, WorthRecord, WorthRelation,
     WorthRule,
 };
@@ -228,7 +228,7 @@ impl<D: WorthRule> Entries for Listing<Rule, D> {
 impl<D: WorthProducer> Entries for Listing<Producer, D> {
     fn installed(parts: &ProgramParts, seen: &mut Seen) -> Result<(), Error> {
         let decl = D::PRODUCER;
-        if D::NAME != decl.name() || D::Output::FINGERPRINT != decl.output() {
+        if D::NAME != decl.name() || !decl.hands_over::<D::Output>() {
             return Err(Error::invalid(
                 D::NAME,
                 "the producer's name or output is not its declaration's",
@@ -252,7 +252,13 @@ impl ProgramDecl {
     /// everything `P` [declares](Declares) is installed.
     pub fn of<P: WorthProgram>() -> Result<Self, Error> {
         let program = ProgramDecl::assemble(P::NAME, P::VERSION, &P::PARTS)?;
-        P::Declared::installed(&P::PARTS, &mut Seen::new())?;
+        program.installs::<P>()?;
         Ok(program)
+    }
+
+    /// Refuses `Q` unless everything it [declares](Declares) is installed
+    /// here, so a home of this program can be used as one of `Q`.
+    pub fn installs<Q: WorthProgram>(&self) -> Result<(), Error> {
+        Q::Declared::installed(self.parts(), &mut Seen::new())
     }
 }

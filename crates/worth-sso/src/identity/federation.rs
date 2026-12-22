@@ -8,7 +8,7 @@
 use super::{
     ledger::{Ledger, Writer},
     passkeys::random,
-    program::Identity,
+    program::IdentityStore,
     records::{
         bytes, key, FederatedGroup, FederatedTx, FederatedUser, Federation, GROUP, MEMBERS,
         USED_FEDERATION,
@@ -266,7 +266,7 @@ impl IdentityHome {
 /// unless SCIM made it a member: a membership stands while either source
 /// gives it.
 pub(super) fn leave_unless_provisioned(
-    g: &mut GovernanceTx<'_, Identity>,
+    g: &mut GovernanceTx<'_, IdentityStore>,
     provider: &str,
     name: &str,
     member: &[u8],

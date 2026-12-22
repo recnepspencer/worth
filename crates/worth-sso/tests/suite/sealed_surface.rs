@@ -12,3 +12,12 @@ fn keys_seeds_grants_step_ups_workloads_and_the_hybrid_policy_offer_no_way_aroun
     cases.compile_fail("tests/suite/ui/step_up_spent_once.rs");
     cases.compile_fail("tests/suite/ui/workload_secret_credential.rs");
 }
+
+#[test]
+fn the_identity_program_shows_applications_its_watermark_and_no_internal_declaration() {
+    let cases = trybuild::TestCases::new();
+    cases.pass("tests/suite/ui/public_identity_interface.rs");
+    cases.compile_fail("tests/suite/ui/internal_action_projected.rs");
+    cases.compile_fail("tests/suite/ui/internal_program_inferred.rs");
+    cases.compile_fail("tests/suite/ui/identity_fronting_another_program.rs");
+}

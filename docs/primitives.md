@@ -10,7 +10,7 @@ In the 20-package core, `worth-schema` owns declarations and their laws
 reads, extractors and commit checks (56,000 lines maximum). The two
 application facades remain `worth-query-decl` and `worth-query-host`.
 The reference metadata, coverage and linked-input declarations and the
-sealed list behind `Declares` bring `worth-query-decl` to 11,107 production
+sealed list behind `Declares` bring `worth-query-decl` to 11,156 production
 lines, its guard ceiling.
 
 ## 1. Graph traversals and edge scans
@@ -408,7 +408,8 @@ Undo cannot restore the deleted records.
 | Produced row names | `NamePlan`, `RowSet::name` | `PlannedName` records a birth, split, merge, kept merge or retirement by key. `Pending::settle` resolves the keys to departing rows. |
 | Graph reads | `worth-query-host/src/read/graph.rs::Walk` | `walks::breadth_first` through `ReadView`. |
 | Declarations | `worth-query-decl/src/program/assembled.rs::ProgramDecl` | `SchemaBuilder`, `claim_tables`, `AspectMerge`. |
-| Proof of a declaration | `worth-query-decl/src/program/listed.rs::Declares` | Sealed. `P: Declares<K, D>` holds exactly when `D` is a `K` in `P::Declared`, the type-level list `worth_program!` writes beside `P::PARTS`. The one implementation looks the entry up at compile time, so no crate can claim a declaration for a program that does not list it. `ProgramDecl::of` refuses a hand-written list that names what the parts do not install (a rule or an effect by its type), a producer whose `NAME` or `Output` is not its declaration's, or one declaration for two types. The list names every type, so a program lists none less visible than itself. |
+| Proof of a declaration | `worth-query-decl/src/program/listed.rs::Declares` | Sealed. `P: Declares<K, D>` holds exactly when `D` is a `K` in `P::Declared`, the type-level list `worth_program!` writes beside `P::PARTS`. The one implementation looks the entry up at compile time, so no crate can claim a declaration for a program that does not list it. `ProgramDecl::of` refuses a hand-written list that names what the parts do not install (a rule or an effect by its type), a producer whose `NAME` or `Output` type is not its declaration's (types that encode alike differ), one declaration for two types, or an effect installed twice. The list names every type, so a program lists none less visible than itself. |
+| Public face of a program | `worth-query-decl/src/program/face.rs::FaceOf`, `worth-query-host/src/home/face.rs::Home::behind` | `face_of: Whole` in `worth_program!` publishes a crate-private program as another type with the same name, version, parts and authorization, listing only the types others may use. Only the face's own crate can say what it fronts. `behind` hands that crate the same open home, or isolated snapshot, as the private program once `ProgramDecl::installs` finds everything it declares there. `worth_sso::Identity` is such a face, so no other crate can name the identity home's records or the action writing them. |
 
 **Head tokens and S8.** `Session::expected_head` and
 `durable_expected_head` answer the branch head token (home, branch, head

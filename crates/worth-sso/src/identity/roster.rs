@@ -4,7 +4,7 @@
 //! home, and a binding made after a change still sees it.
 use super::{
     ledger::{Ledger, Writer},
-    program::Identity,
+    program::IdentityStore,
     records::{bytes, key, StandingEntry, StandingRoster},
     subjects::standing,
     IdentityHome,
@@ -22,7 +22,7 @@ const BATCH: usize = 256;
 /// entry and the head it links to, so two attempts enlisting at once
 /// conflict and the second runs again on the list the first left.
 pub(super) fn enlist(
-    g: &mut GovernanceTx<'_, Identity>,
+    g: &mut GovernanceTx<'_, IdentityStore>,
     principal_key: &[u8],
 ) -> Result<(), Error> {
     if g.read::<StandingEntry>(&key(principal_key)?)?.is_some() {

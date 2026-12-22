@@ -460,8 +460,29 @@ program. A home will not open on a program that does not assemble.
 Listing a type is the only way to declare it. A bound such as
 `P: Declares<Rule, CreditLimit>` therefore proves that `P` installs that rule,
 and implementing `Declares` by hand does not compile. The list names each type
-and is as public as the program, so every listed type is too. Declare one no
-other crate should name `pub` in a private module.
+and is as public as the program, so every listed type is too. Making a type `pub`
+in a private module does not hide it: another crate can take the type out of
+the list. To keep a type to your crate, declare the program privately and
+publish a face of it that lists what others may use:
+
+```rust
+worth_program! {
+    pub(crate) struct Whole;
+    name: "acme.store",
+    entities: [Notice], records: [Secret], actions: [Record],
+    authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+}
+worth_program! {
+    pub struct Store;
+    face_of: Whole,
+    entities: [Notice],
+}
+```
+
+`Store` is the same program, with the same name, version, authorization and
+stored rows. Applications open and hold `Home<Store>`. Your crate calls
+`home.behind::<Whole>()?` for the same open home with the private types. No
+other crate can name `Whole` or say that `Store` fronts another program.
 
 ## 4. Open a home and grant rights
 

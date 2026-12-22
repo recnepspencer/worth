@@ -80,8 +80,9 @@ pub use names::name_digest;
 pub use naming::{WorthNameDiscriminator, WorthNameRole};
 pub use observed::{ObservedChannelDecl, WorthObservedChannel};
 pub use program::{
-    Action, Declares, Direction, Effect, Entity, Index, Listed, Listing, Naming, Observed, Place,
-    Producer, ProgramDecl, ProgramParts, Query, Record, Relation, Rule, WorthProgram,
+    Action, Behind, Declares, Direction, Effect, Entity, FaceOf, Index, Listed, Listing, Naming,
+    Observed, Place, Producer, ProgramDecl, ProgramParts, Query, Record, Relation, Rule,
+    WorthProgram,
 };
 pub use row::{
     disclosed_slot, Disclosed, FieldDecl, FieldId, FieldRef, RowField, RowSlots, Seal, Sealed,

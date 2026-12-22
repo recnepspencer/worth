@@ -129,6 +129,7 @@ mod suite {
     mod principal_grants;
     mod producer_dependencies;
     mod provider_standing_list;
+    mod public_faces;
     mod publication_gates;
     mod publication_preconditions;
     mod query_pages;

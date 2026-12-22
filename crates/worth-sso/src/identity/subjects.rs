@@ -1,6 +1,6 @@
 use super::{
     ledger::sign_out,
-    program::{Identity, Record},
+    program::{IdentityStore, Record},
     provisioning::propagate,
     roster::enlist,
     IdentityHome,
@@ -86,7 +86,7 @@ impl IdentityHome {
 /// Its standing joins the attempt's read set, so a deactivation landing
 /// before the commit runs the attempt again, which refuses it.
 pub(super) fn require_active(
-    w: &mut Draft<'_, Identity, Record>,
+    w: &mut Draft<'_, IdentityStore, Record>,
     subject: &[u8],
 ) -> Result<(), Error> {
     match w.require_principal_key_active(subject) {
@@ -99,7 +99,7 @@ pub(super) fn require_active(
 /// The standing of the principal `principal_key` names, as committed when
 /// this governance attempt began, and the principal it is.
 pub(super) fn standing<const WRITE: bool>(
-    g: &mut GovernanceTx<'_, Identity, WRITE>,
+    g: &mut GovernanceTx<'_, IdentityStore, WRITE>,
     principal_key: &[u8],
 ) -> Result<(PrincipalId, PrincipalStatus), Error> {
     let principal = g.principal_id(principal_key);
@@ -111,7 +111,7 @@ pub(super) fn standing<const WRITE: bool>(
 /// of its sessions stands again, even if it is reactivated. A sign-in that
 /// read it active conflicts with this commit and runs again, refused.
 pub(super) fn set_standing(
-    g: &mut GovernanceTx<'_, Identity>,
+    g: &mut GovernanceTx<'_, IdentityStore>,
     principal_key: &[u8],
     active: bool,
 ) -> Result<(), Error> {

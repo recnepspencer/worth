@@ -3,6 +3,7 @@
 //! subsystem reaches the spine through.
 
 pub(crate) mod backup;
+mod face;
 mod fenced;
 mod govern;
 mod governance;

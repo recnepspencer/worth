@@ -1,5 +1,6 @@
 //! The identity home's program: its [`records`](super::records) and the one
-//! action that writes them. No other crate can name that action.
+//! action that writes them, which only this crate can name, and the public
+//! face applications open the home by.
 
 use worth_query_decl::{worth_program, BranchAuthorization, RebacPolicy, WorthAction};
 
@@ -41,12 +42,11 @@ use super::records::{
         Watermark
     )
 )]
-pub struct Record {}
+pub(crate) struct Record {}
 
-// Open a `Home<Identity>` and hand it to
-// `IdentityHome::open`.
+// Everything the identity home keeps.
 worth_program! {
-    pub struct Identity;
+    pub(crate) struct IdentityStore;
     name: "worth.sso.identity",
     entities: [Watermark],
     records: [
@@ -59,4 +59,12 @@ worth_program! {
     actions: [Record],
     queries: [RevocationWatermark],
     authorization: BranchAuthorization::all_from(RebacPolicy::new())
+}
+
+// Open a `Home<Identity>` and hand it to `IdentityHome::open`.
+worth_program! {
+    pub struct Identity;
+    face_of: IdentityStore,
+    entities: [Watermark],
+    queries: [RevocationWatermark],
 }
