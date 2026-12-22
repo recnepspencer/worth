@@ -72,6 +72,7 @@ fn each_step_examines_its_limit_and_the_next_resumes_until_the_budget_holds() {
             break;
         }
         assert_eq!(step.rows_examined, 7);
+        assert!(examined < 60, "a step started over");
     }
     assert_eq!(examined, 60, "one pass examines each row once");
     assert!(retired >= 40, "each step retires its share: {retired}");
