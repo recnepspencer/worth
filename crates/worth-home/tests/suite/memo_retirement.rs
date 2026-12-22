@@ -18,6 +18,12 @@ use super::gates::{Gate, Gated, GatedMedia};
 const OUTPUT: SchemaAspectId = SchemaAspectId::new(1);
 const LIMITS: MemoSweepLimits = MemoSweepLimits::new(8, 0);
 
+/// While no commit is read, a row naming one is not known to be stale.
+const USABLE: MemoStanding = MemoStanding::Computed {
+    branch: MAIN,
+    at: CommitId::from_bytes([0; 32]),
+};
+
 fn save(home: &Home, slot: EntityId, output: i64) {
     home.memo_put(slot, OUTPUT, Some(vec![Value::Int(output)]))
         .unwrap();
@@ -51,16 +57,11 @@ fn steps_judging_the_same_rows_at_once_retire_an_excess_once() {
     for slot in [rows[1], rows[0], rows[2]] {
         save(&home, slot, 0);
     }
-    // No commit is read, so none of the rows is known to be stale.
-    let usable = MemoStanding::Computed {
-        branch: MAIN,
-        at: CommitId::from_bytes([0; 32]),
-    };
     let sweep = |rows, judging: &dyn Fn()| {
         let limits = MemoSweepLimits::new(rows, 0);
         let judged = |_: &StoredCell| {
             judging();
-            usable
+            USABLE
         };
         home.retire_memos(None, limits, 2, judged).unwrap().0
     };
@@ -71,6 +72,22 @@ fn steps_judging_the_same_rows_at_once_retire_an_excess_once() {
     assert_eq!((short.rows, short.excess), (0, 0));
     let held = rows.map(|slot| home.memo(slot, OUTPUT).unwrap().is_some());
     assert_eq!(held, [true, false, true]);
+}
+
+#[test]
+fn a_step_ages_its_share_of_what_the_stale_rows_leave_in_excess() {
+    let home = home();
+    for slot in 1..=16 {
+        save(&home, principal(slot), i64::from(slot <= 4));
+    }
+    let (retired, _) = home
+        .retire_memos(None, LIMITS, 10, |row| match row.field(0) {
+            Some(Value::Int(1)) => MemoStanding::Superseded,
+            _ => USABLE,
+        })
+        .unwrap();
+    // Four stale rows leave twelve, two over: a third of them age one.
+    assert_eq!((retired.rows, retired.excess), (5, 1));
 }
 
 #[test]
