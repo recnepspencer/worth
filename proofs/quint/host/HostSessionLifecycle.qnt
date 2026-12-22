@@ -171,8 +171,8 @@
 //   groups, delegation chains and branch-scoped lanes (proved in
 //   proofs/lean/HostSoundness/PostureSoundness.lean); memo budget eviction
 //   (`MemoStore::record` in crates/worth-query-host/src/memo/store.rs, which
-//   only drops entries past the budget); footprint diffing past `DIFF_LIMIT`
-//   (crates/worth-query-host/src/read/memo/mod.rs); window delivery (separate
+//   only drops entries past the budget); paged footprint diffs
+//   (crates/worth-query-host/src/read/memo/keys.rs); window delivery (separate
 //   WatchDelivery projection below); field-level withholding and secrets; tier-one
 //   producers (proved in Tier1Exposure.lean); merges beyond a preview of Alice's
 //   own draft; effect leases, retries and the driver's own crash

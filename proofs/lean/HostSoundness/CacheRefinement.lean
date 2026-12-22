@@ -32,9 +32,10 @@ Assumptions:
      epoch) and the rows' values: `PostureSoundness.posture_completeness`.
   A2 Footprint soundness: two equal row versions name equal disclosed
      content. A version is the commit of the last change the audience was
-     disclosed (`Versions::row`, `FootprintClock::at`,
-     crates/worth-query-host/src/memo/versions.rs), so a change of a row it may
-     not see moves none. Hypothesis `FootprintSound` for the rows it sees;
+     disclosed, or a later one where many changes are kept as one
+     (`Versions::cell`, crates/worth-query-host/src/memo/versions.rs, advanced
+     by `FootprintClock::at`, crates/worth-query-host/src/memo/clock.rs), so a
+     change of a row it may not see moves none. Hypothesis `FootprintSound` for the rows it sees;
      mutants: the memo key drops the versions, or versions a hidden row.
   A3 The memo key binds the recipe, the principal's live posture on the
      branch, which names the head's relation epoch (`MemoDisclosure::capture`
@@ -49,7 +50,7 @@ Assumptions:
      returns and before `produce_memo` publishes a result); the model's lookup
      is that atomic step. The interleaving is HostSessionLifecycle.qnt's.
   A5 `ReadView::changed_rows_within`
-     (crates/worth-relational/src/view/history.rs) reports every row whose value
+     (crates/worth-relational/src/view/diff.rs) reports every row whose value
      differs between two commits of the branch, or none when too many changed or
      the earlier commit left the branch (`changed`,
      crates/worth-query-host/src/live/admitted.rs). Hypothesis `ChangesSound`.
@@ -86,7 +87,11 @@ Unmodeled Rust paths: LRU eviction (`MemoStore::record` past the budget;
   version's dependence on the order an audience first reads commits in (a read
   of an older commit may move versions on: it only reruns a producer),
   observational and `require_fresh_occurrence` producers (never reused),
-  concurrent lookups sharing one production (`MemoStore::acquire`), memo
+  concurrent lookups sharing one production (`MemoStore::acquire`), nested
+  demands on other workers (`Confined::produce_ordered`,
+  crates/worth-query-host/src/read/memo/ordered.rs, whose merged evidence
+  crates/worth-query-host/tests/suite/ordered_demands/footprints.rs compares
+  with a serial loop's), memo
   entries persisted across a reopen
   (crates/worth-query-host/src/read/memo/persisted.rs), a historical commit's
   own relation edges (its epoch partitions `FootprintClock`, so versions never

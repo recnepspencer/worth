@@ -45,7 +45,7 @@ pub struct Bridge {
 pub struct EditGraph {}
 
 #[derive(worth_query_decl::WorthProducer)]
-#[worth(producer = "graph.degree", evaluation = fresh, output = u64, reads(Node, Link))]
+#[worth(producer = "graph.degree", evaluation = fresh, output = u64, reads(Node, Link, Tag))]
 pub struct Degree;
 
 worth_program! {

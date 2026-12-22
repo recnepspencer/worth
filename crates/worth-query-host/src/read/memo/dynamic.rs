@@ -108,7 +108,8 @@ impl<P> Confined<'_, P> {
     }
 
     /// Decode only within this production. No owned reader escapes, and
-    /// the decoder never receives an attachment larger than max_bytes.
+    /// the decoder never receives an attachment larger than max_bytes. A
+    /// storage failure while it reads refuses the call, whatever it returns.
     pub fn open_blob<E: WorthEntity, F: BlobSlot, const I: u16, T>(
         &self,
         id: EntityRef<E>,
@@ -125,7 +126,7 @@ impl<P> Confined<'_, P> {
             } else {
                 self.admit(E::ROW_NAME, Some(id.id()))?;
             }
-            let Some(mut reader) = self.snapshot.open_blob(id, field)? else {
+            let Some(reader) = self.snapshot.open_blob(id, field)? else {
                 return Ok(None);
             };
             if reader.len() > max_bytes {
@@ -133,7 +134,29 @@ impl<P> Confined<'_, P> {
                     ceiling: max_bytes,
                 }));
             }
-            decode(&mut reader).map(Some)
+            let mut reader = Attachment {
+                reader,
+                failed: None,
+            };
+            let decoded = decode(&mut reader);
+            // A failed read outranks whatever the decoder made of it.
+            match reader.failed {
+                Some(error) => Err(error.into()),
+                None => decoded.map(Some),
+            }
         })
+    }
+}
+
+/// An admitted attachment that remembers how its storage failed.
+struct Attachment {
+    reader: worth_store::BlobReader,
+    failed: Option<worth_store::Error>,
+}
+
+impl std::io::Read for Attachment {
+    fn read(&mut self, out: &mut [u8]) -> std::io::Result<usize> {
+        let read = self.reader.read_some(out);
+        Ok(read.inspect_err(|error| self.failed = Some(error.clone()))?)
     }
 }

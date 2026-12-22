@@ -270,11 +270,11 @@ fn persisted_owner_adjacency_observes_only_incident_disclosed_changes() {
 }
 
 #[test]
-fn a_high_degree_projection_restarts_only_the_owner_clock() {
+fn a_high_degree_projection_moves_its_owners_and_restarts_no_clock() {
     let (home, editor, reader) = graph_home();
     let hub = edit(&editor, |w| Ok(nodes(w, SHARED, 1)?[0]));
-    // 4,100 directed edges, but only 2,050 distinct neighbors. A cap
-    // checked after deduplication would miss the excess traversal.
+    let loner = edit(&editor, |w| Ok(nodes(w, SHARED, 1)?[0]));
+    // One changed neighbor moves 2,050 owners over 4,100 directed edges.
     let mut leaves = Vec::new();
     for _ in 0..10 {
         leaves.extend(edit(&editor, |w| {
@@ -297,6 +297,19 @@ fn a_high_degree_projection_restarts_only_the_owner_clock() {
             })
             .unwrap()
     };
+    let alone = || {
+        let (runs, ids) = (std::cell::Cell::new(0), [loner.id()]);
+        reader
+            .pin()
+            .unwrap()
+            .produce::<Degree>(Reading::for_relation_owners(Link::RELATION, &ids), |c| {
+                runs.set(1);
+                Ok(c.neighbors::<Link>(loner, 1)?.len() as u64)
+            })
+            .unwrap();
+        runs.get()
+    };
+    assert_eq!(alone(), 1);
     let projected = || {
         home.produce_persisted::<Degree>(
             &reader.pin().unwrap(),
@@ -320,7 +333,6 @@ fn a_high_degree_projection_restarts_only_the_owner_clock() {
     assert_eq!(direct(), 1);
     assert_eq!(home.memo_stats().unwrap().restarts, before.restarts);
     assert_eq!(projected(), 1);
-    assert_eq!(home.memo_stats().unwrap().restarts, before.restarts + 1);
-    assert_eq!(projected(), 1);
-    assert_eq!(home.memo_stats().unwrap().restarts, before.restarts + 1);
+    assert_eq!(alone(), 0, "an owner without the neighbor stays warm");
+    assert_eq!(home.memo_stats().unwrap().restarts, before.restarts);
 }

@@ -15,7 +15,7 @@ use worth_value::{InlineBytes, Value};
 use super::{
     dependencies,
     keys::{footprint, recipe},
-    Call, Confined, MemoDisclosure, PinnedSnapshot, ProduceError, Reading, Versions,
+    Call, Confined, Inherited, MemoDisclosure, PinnedSnapshot, ProduceError, Reading, Versions,
 };
 use crate::disclose::Pinned;
 use crate::home::{Core, Home, IsolatedHome};
@@ -103,7 +103,7 @@ impl<P> MemoWriter<P> {
             reading,
             produce,
             &mut Call {
-                persist: true,
+                inherited: persisting(),
                 ..Call::default()
             },
         )
@@ -125,7 +125,7 @@ impl<P> MemoWriter<P> {
             reading,
             |r| produce(r).map_err(ProduceError::Callback),
             &mut Call {
-                persist: true,
+                inherited: persisting(),
                 typed: true,
                 ..Call::default()
             },
@@ -135,6 +135,13 @@ impl<P> MemoWriter<P> {
     fn admit(&self, snapshot: &PinnedSnapshot<P>, decl: ProducerDecl) -> Result<(), Error> {
         let core = (self.core.upgrade()).ok_or(worth_relational::Error::HomeClosed)?;
         admit(&core, snapshot.pinned(), decl)
+    }
+}
+
+fn persisting() -> Inherited {
+    Inherited {
+        persist: true,
+        ..Inherited::default()
     }
 }
 

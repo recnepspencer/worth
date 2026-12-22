@@ -11,7 +11,7 @@ use worth_authz::{Ability, DisclosedField, DisclosedRow, Disclosure, RowRef};
 use worth_id::{EntityId, SchemaAspectId};
 
 use super::class_owner::{disclosed_owner, ClassOwner};
-use super::history::changed_aspects;
+use super::diff::changed_aspects;
 use super::ReadView;
 use crate::rows::{named, RowKey, RowSpace, SystemCluster};
 use crate::Error;
@@ -118,11 +118,12 @@ impl ReadView {
             !self.schema.produces(key.aspect())
         })?;
         let mut landing = Landing::default();
+        let mut aspects = aspects.into_iter();
         self.disclose(|before| {
             self.disclose_over(merged, |after| {
                 landing.edges = landed_edges(sides, (before, after), &keys)?;
                 source.disclose(|from| {
-                    self.visit_diffs((before, after), sides, aspects, &mut |diff| {
+                    self.visit_diffs((before, after), sides, &mut aspects, &mut |diff| {
                         let (entity, aspect) = (diff.entity, diff.aspect);
                         let row = LandedRow {
                             entity,

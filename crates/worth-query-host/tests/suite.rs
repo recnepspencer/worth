@@ -96,6 +96,7 @@ mod suite {
     mod keyed_outputs;
     mod keyed_rows;
     mod lapsing_reads;
+    mod large_imports;
     mod lean_vectors;
     mod lifecycle;
     mod live_changes;
@@ -119,6 +120,7 @@ mod suite {
     mod named_abilities;
     mod naming_feedback;
     mod observed_channels;
+    mod ordered_demands;
     mod pinned_revocation;
     mod placed_principals;
     mod posture_isolation;

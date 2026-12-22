@@ -2,13 +2,14 @@
 //! history or live subscriptions: twin homes that differ only in such a
 //! change answer `diff_from`, `why_changed` and a range subscription alike.
 
+use std::ops::ControlFlow;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
 use worth_authz::Ability;
 use worth_home::Home;
 use worth_id::{CommitId, EntityId};
-use worth_relational::{RowDiff, MAIN};
+use worth_relational::{RowDiff, WatchFootprint, MAIN};
 use worth_value::Value;
 
 use super::fixture::{admit, home, label, principal, told, GUARDED, NODE, SCOPE};
@@ -187,4 +188,67 @@ fn hidden_write_volume_never_crosses_a_diff_bound() {
         (false, Vec::new()),
         "a disclosed diff past the bound refuses before visiting"
     );
+}
+
+/// The pages of `READER`'s diff after five visible nodes and `hidden` ones
+/// it may not see, the entities they name, and the whole diff.
+type Pages = (Vec<Vec<RowDiff>>, Vec<Vec<EntityId>>, Vec<RowDiff>);
+
+fn paged(hidden: usize, page: usize, stop_after: usize) -> Pages {
+    let (home, _, from) = twin();
+    home.act(MAIN, |tx| {
+        for at in 0..5 {
+            let node = tx.create(NODE, 0, SCOPE)?;
+            tx.put(node, GUARDED, guarded(50, at))?;
+        }
+        for _ in 0..hidden {
+            let elsewhere = worth_id::ScopeKey::__from_raw_storage(SCOPE.get() + 1);
+            let unseen = tx.create(NODE, 0, elsewhere)?;
+            tx.put(unseen, GUARDED, guarded(1, 1))?;
+        }
+        Ok(())
+    })
+    .unwrap();
+    let from = home.view(MAIN, principal(READER), Some(from)).unwrap();
+    let to = home.view(MAIN, principal(READER), None).unwrap();
+    let turn = |seen: usize| match seen < stop_after {
+        true => ControlFlow::Continue(()),
+        false => ControlFlow::Break(()),
+    };
+    let (mut rows, mut entities) = (Vec::new(), Vec::new());
+    to.diff_pages(&from, None, page, |diffs| {
+        rows.push(diffs);
+        Ok::<_, worth_relational::Error>(turn(rows.len()))
+    })
+    .unwrap();
+    let watched = WatchFootprint::new().with(NODE, GUARDED);
+    to.changed_row_pages(&from, &watched, page, |ids| {
+        entities.push(ids);
+        Ok::<_, worth_relational::Error>(turn(entities.len()))
+    })
+    .unwrap();
+    (rows, entities, to.diff_from(&from).unwrap())
+}
+
+#[test]
+fn pages_of_any_size_concatenate_to_the_whole_diff_and_never_show_hidden_writes() {
+    for page in 1..=16 {
+        let (rows, entities, whole) = paged(0, page, usize::MAX);
+        assert_eq!(whole.len(), 15, "three aspect rows per node");
+        assert_eq!(rows.concat(), whole, "pages of {page}");
+        let full = |sizes: &[usize]| sizes.iter().rev().skip(1).all(|size| *size == page);
+        assert!(full(&rows.iter().map(Vec::len).collect::<Vec<_>>()));
+        let mut named: Vec<_> = whole.iter().map(|row| row.entity).collect();
+        named.dedup();
+        assert_eq!(entities.concat(), named, "each entity once");
+        assert!(full(&entities.iter().map(Vec::len).collect::<Vec<_>>()));
+        assert_eq!(
+            paged(40, page, usize::MAX),
+            (rows, entities, whole),
+            "hidden rows neither fill nor split a page of {page}"
+        );
+    }
+    let (rows, entities, whole) = paged(0, 2, 2);
+    assert_eq!(rows.concat(), whole[..4], "a visitor may stop early");
+    assert_eq!(entities.len(), 2);
 }

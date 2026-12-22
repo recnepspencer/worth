@@ -2063,6 +2063,9 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   Use `confined.produce::<Child, _, _>(reading, callback)` for nested readings
   and `confined.produced::<Required, _>(id)?` for a settled output on an
   admitted subject. Both add dependencies to the parent [memo](memoization.md).
+  In a compute job, `confined.produce_ordered::<Child, _>(ctx.work(), &items,
+  reading, callback)` runs independent nested readings on the job's workers
+  and answers in item order.
   Concurrent equivalent readings share one successful computation unless
   the producer requires a fresh occurrence. If the producer fails, panics
   or reads through a changed disclosure, waiting callers retry with their
@@ -2704,9 +2707,9 @@ vote returns `Recorded` and each rule assesses it at the current fence.
   `Confined` callback you use with `MemoWriter::produce_persisted` to
   `p.produce::<W>(reading, inspect)`. Nested producers see the same settled
   rows, edges and required outputs. A reading answers from the reader's
-  committed memo, resident or durable, while the candidate leaves everything
-  that memo rests on alone. Otherwise it runs on the candidate. A preview
-  never writes a memo.
+  committed durable memo while the candidate leaves everything that memo
+  rests on alone. Entries that are only resident are bypassed. Otherwise it
+  runs on the candidate. A preview never writes a memo.
   Hidden disputes keep the target during inspection and may prevent landing.
   Preview the complete choices again, then pass `Some(&choices)` and
   `Some(review.digest())` from that final preview to `merge_branch`.

@@ -1,13 +1,14 @@
 //! A predicate depends on its disclosed matches even when it found none.
 //! Recheck changed projections on both sides, never replay the index or page.
 use std::collections::BTreeMap;
+use std::ops::ControlFlow;
 use worth_query_decl::{
     Declares, Index, IndexProbe, Query, QueryParam, WorthEntity, WorthIndex, WorthQuery,
 };
 use worth_relational::{ReadView, WatchFootprint};
 use worth_value::{decode_admitted, encode_column, DecodeBudget, Value};
 
-use super::{keys, Confined, Dependency, Error, MemoDisclosure, Pinned, DIFF_LIMIT};
+use super::{keys, Confined, Dependency, Error, MemoDisclosure, Pinned, DIFF_PAGE};
 use crate::disclose::{disclose_fields, DisclosedEntity};
 use crate::memo::Selector;
 use crate::query::{self, Cursor, Matcher, QueryCall, QueryPage, Window};
@@ -217,17 +218,17 @@ fn unaffected(
     selection: (&EntityLayout, &[usize]),
     matches: impl Fn(&DisclosedEntity<()>) -> bool,
 ) -> Result<bool, Error> {
-    let Some(ids) = new.changed_rows_within(old, watch, DIFF_LIMIT)? else {
-        return Ok(false);
-    };
-    if !ids.is_empty() {
+    let mut unaffected = true;
+    new.changed_row_pages(old, watch, DIFF_PAGE, |ids| {
         for view in [old, new] {
             for (row, slots) in disclose_fields(view, selection, &ids)? {
                 if matches(&DisclosedEntity::new(row.entity(), slots)) {
-                    return Ok(false);
+                    unaffected = false;
+                    return Ok(ControlFlow::Break(()));
                 }
             }
         }
-    }
-    Ok(true)
+        Ok::<_, Error>(ControlFlow::Continue(()))
+    })?;
+    Ok(unaffected)
 }
