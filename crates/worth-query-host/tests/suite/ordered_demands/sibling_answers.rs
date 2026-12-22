@@ -2,13 +2,17 @@
 //! serial loop runs first is the one that pays for it.
 use std::num::NonZeroUsize;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::Arc;
 use std::time::Duration;
 
 use worth_query_host::{
-    ChargedBytes, Error, ExecutionStop, Home, MemoBudget, RamDisk, RamMedia, Reading, Work,
+    ChargedBytes, Confined, Error, ExecutionStop, Home, MemoBudget, RamDisk, RamMedia, Reading,
+    Work,
 };
 
-use super::program::{assembly, report, workers, Assembly, Measure, Report};
+use super::program::{
+    assembly, await_raised, report, workers, Assembly, Gate, Handed, Handoff, Measure, Report, GATE,
+};
 use crate::suite::fixture::{budget, config, principal, EDITOR};
 
 const SHARED_COST: u64 = 3;
@@ -50,7 +54,14 @@ fn await_sibling(ready: impl Fn() -> bool) {
 /// Runs `children` in `units`. On several workers all of them start, and the
 /// one at `first` is through with the shared answer before the others ask.
 fn outcome(children: &[Child], units: u64, count: usize, first: usize) -> Outcome {
-    let (_home, s) = assembly(workers(count));
+    let [resident, durable] = [false, true].map(|kept| ran(children, units, count, first, kept));
+    assert_eq!(durable, resident, "{children:?} in {units}, {first} first");
+    resident
+}
+
+/// The [`outcome`], with every answer `kept` durably or in memory only.
+fn ran(children: &[Child], units: u64, count: usize, first: usize, kept: bool) -> Outcome {
+    let (home, s) = assembly(workers(count));
     let (started, asked) = (AtomicUsize::new(0), AtomicBool::new(false));
     let demands: Vec<_> = (children.iter().enumerate())
         .map(|(at, child)| (at, [u8::try_from(at).unwrap()], *child))
@@ -58,7 +69,7 @@ fn outcome(children: &[Child], units: u64, count: usize, first: usize) -> Outcom
     let mut spent = 0;
     let job = s.compute_job("shared", budget(units, 1 << 20)).unwrap();
     let ran = job.run(|ctx| {
-        let answer = ctx.snapshot().produce::<Report>(report(), |c| {
+        let parent = |c: &Confined<'_, Assembly>| {
             let answers = c.produce_ordered::<Measure, _>(
                 ctx.work(),
                 &demands,
@@ -93,7 +104,12 @@ fn outcome(children: &[Child], units: u64, count: usize, first: usize) -> Outcom
                 Err(Error::UnknownBookmark) => Ok(0),
                 answers => Ok(answers?.iter().sum()),
             }
-        });
+        };
+        let answer = if kept {
+            home.produce_persisted::<Report>(ctx.snapshot(), report(), parent)
+        } else {
+            ctx.snapshot().produce::<Report>(report(), parent)
+        };
         spent = ctx.work().ledger().work_units();
         answer
     });
@@ -192,14 +208,22 @@ fn a_fallback_over_a_scopes_refusal_does_not_pay_for_the_answer_it_stands_in_for
     assert_eq!(run(2, 4), run(0, 4));
 }
 
+/// A home whose memo holds `entries`.
+fn small_home(count: usize, entries: usize) -> Home<Assembly> {
+    let entries = NonZeroUsize::new(entries).unwrap();
+    let config = config()
+        .workers(workers(count))
+        .memo_budget(MemoBudget::entries(entries));
+    Home::open(RamMedia::new(&RamDisk::new()), config)
+        .unwrap()
+        .0
+}
+
 /// Two children demand the same answer, for one unit. The memo holds one
 /// entry, so the first child's own answer evicts it before the second asks.
 /// The second then refuses, and the parent handles that and charges `last`.
 fn evicted_outcome(count: usize, units: u64, last: u64) -> Outcome {
-    let config = config()
-        .workers(workers(count))
-        .memo_budget(MemoBudget::entries(NonZeroUsize::MIN));
-    let (home, _) = Home::<Assembly>::open(RamMedia::new(&RamDisk::new()), config).unwrap();
+    let home = small_home(count, 1);
     let s = home.session(principal(&home, "editor", EDITOR)).unwrap();
     let evicted = || home.memo_stats().unwrap().evictions > 0;
     let mut spent = 0;
@@ -250,4 +274,78 @@ fn an_answer_computed_again_after_its_eviction_is_paid_for_again() {
             .map(|(units, last)| (units, last, evicted_outcome(count, units, last)))
     };
     assert_eq!(outcomes(2), outcomes(0));
+}
+
+/// Three children demand the same answer, for one unit. The memo holds two
+/// entries. On two workers it gives the second child the first one's answer.
+/// Before that child goes on, the third evicts the answer and computes it
+/// again. The second then refuses, and the parent handles that and may
+/// demand the answer once more.
+fn replaced_outcome(count: usize, units: u64, once_more: bool) -> Outcome {
+    let home = small_home(count, 2);
+    let s = home.session(principal(&home, "editor", EDITOR)).unwrap();
+    let ahead = count > 0;
+    let (asked, gate) = (AtomicBool::new(false), Arc::new(Gate::default()));
+    let computed = AtomicUsize::new(0);
+    let shared = |c: &Confined<'_, Assembly>, work: &Work| {
+        c.produce::<Handoff, _, _>(Reading::for_rows(b"shared", &[]), |_| {
+            asked.store(true, Ordering::SeqCst);
+            computed.fetch_add(1, Ordering::SeqCst);
+            charge(work, 1)?;
+            Ok(Handed(7))
+        })
+    };
+    let mut spent = 0;
+    let job = s.compute_job("replaced", budget(units, 1 << 20)).unwrap();
+    let ran = job.run(|ctx| {
+        let answer = ctx.snapshot().produce::<Report>(report(), |c| {
+            let answers = c.produce_ordered::<Measure, _>(
+                ctx.work(),
+                &[[1], [2], [3]],
+                |key| Reading::for_rows(key, &[]),
+                |c, work, key| {
+                    if key[0] == 2 {
+                        if ahead && !gate.open.load(Ordering::SeqCst) {
+                            await_raised(&asked);
+                            GATE.set(Some(gate.clone()));
+                        }
+                        shared(c, work)?;
+                        return Err(Error::UnknownBookmark);
+                    }
+                    if key[0] == 3 {
+                        await_raised(&gate.answered);
+                        for other in [b"x", b"y"] {
+                            c.produce::<Measure, _, _>(Reading::for_rows(other, &[]), |_| Ok(0))?;
+                        }
+                    }
+                    let answer = shared(c, work)?.0;
+                    if key[0] == 3 {
+                        gate.open.store(true, Ordering::SeqCst);
+                    }
+                    Ok(answer)
+                },
+            );
+            match answers {
+                Err(Error::UnknownBookmark) => {}
+                answers => drop(answers?),
+            }
+            assert_eq!(computed.load(Ordering::SeqCst), 1 + usize::from(ahead));
+            if once_more {
+                shared(c, ctx.work())?;
+            }
+            Ok(1)
+        });
+        spent = ctx.work().ledger().work_units();
+        answer
+    });
+    let ended = ran.map(|(answer, _)| answer).map_err(|e| e.stop());
+    (ended, spent)
+}
+
+#[test]
+fn a_reader_is_charged_for_the_answer_it_was_given_and_not_for_its_replacement() {
+    assert_eq!(replaced_outcome(0, 1, false), (Ok(1), 1));
+    assert_eq!(replaced_outcome(2, 1, false), (Ok(1), 1));
+    // The third child's run never counted, so its answer is still owed.
+    assert_eq!(replaced_outcome(2, 2, true), (Ok(1), 2));
 }

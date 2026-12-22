@@ -1,9 +1,13 @@
 //! An assembly of solids whose report demands one child per kind of
 //! dependency a confined read can leave, each on rows no other child reads.
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::cell::RefCell;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::Arc;
+use std::time::Duration;
 
 use worth_query_decl::{
-    worth_program, BlobField, BranchAuthorization, EntityRef, RebacPolicy, SpatialBox, WorthAction,
+    worth_program, BlobField, BranchAuthorization, ColumnReader, ColumnWriter, EntityRef,
+    RebacPolicy, SpatialBox, TypeFingerprint, ValueError, WorthAction, WorthBinaryValue,
     WorthManagedIndex, WorthMultikeyIndex, WorthProducer, WorthQuery, WorthRelation, WorthSchema,
 };
 use worth_query_host::{
@@ -46,6 +50,54 @@ pub struct Low {
 #[worth(producer = "assembly.measure", evaluation = fresh, output = u64, reads(Solid, Contact))]
 pub struct Measure;
 
+/// Holds up a reader between the memo's answer and its use of it.
+#[derive(Default)]
+pub struct Gate {
+    pub answered: AtomicBool,
+    pub open: AtomicBool,
+}
+
+thread_local! {
+    /// The gate the next [`Handed`] this thread decodes waits at.
+    pub static GATE: RefCell<Option<Arc<Gate>>> = const { RefCell::new(None) };
+}
+
+/// Waits for a flag another worker is certain to raise.
+pub fn await_raised(flag: &AtomicBool) {
+    for _ in 0..6000 {
+        if flag.load(Ordering::SeqCst) {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    panic!("no worker raised the flag");
+}
+
+/// An answer a reader decodes at its [`GATE`]. Only a memo's answer is
+/// decoded, never the one its own callback gave.
+pub struct Handed(pub u64);
+
+impl WorthBinaryValue for Handed {
+    const FINGERPRINT: TypeFingerprint = TypeFingerprint::__derived_new("assembly.handed", 1);
+    const MIN_WIRE_BYTES: usize = 8;
+
+    fn encode(&self, out: &mut ColumnWriter) -> Result<(), ValueError> {
+        out.write(&self.0)
+    }
+
+    fn decode(input: &mut ColumnReader<'_>) -> Result<Self, ValueError> {
+        if let Some(gate) = GATE.take() {
+            gate.answered.store(true, Ordering::SeqCst);
+            await_raised(&gate.open);
+        }
+        input.read().map(Handed)
+    }
+}
+
+#[derive(WorthProducer)]
+#[worth(producer = "assembly.handoff", evaluation = fresh, output = Handed, reads(Solid, Contact))]
+pub struct Handoff;
+
 /// The parent over every child.
 #[derive(WorthProducer)]
 #[worth(producer = "assembly.report", evaluation = fresh, output = u64, reads(Solid, Contact))]
@@ -62,7 +114,7 @@ worth_program! {
     relations: [Contact],
     indexes: [Areas, Heights],
     queries: [Low],
-    producers: [Measure, Report],
+    producers: [Measure, Handoff, Report],
     actions: [Edit],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }

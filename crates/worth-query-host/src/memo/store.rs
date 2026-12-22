@@ -59,6 +59,9 @@ pub struct MemoStats {
 
 /// The producing commit distinguishes reuse after a footprint advance.
 pub(crate) struct Cached {
+    /// Its number on the store's clock when it was computed here. An answer
+    /// read back from a durable memo has none.
+    pub(crate) publication: Option<u64>,
     pub(crate) from: worth_id::CommitId,
     pub(crate) value: Value,
     pub(crate) dependencies: BTreeSet<Dependency>,
@@ -120,7 +123,8 @@ impl MemoStore {
         }
     }
 
-    fn touch(&mut self) -> u64 {
+    /// The next number on the store's clock, given to no one else.
+    pub(crate) fn touch(&mut self) -> u64 {
         self.tick = self.tick.saturating_add(1);
         self.tick
     }

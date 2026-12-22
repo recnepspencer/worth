@@ -259,6 +259,7 @@ impl Slot {
             return Ok(None);
         };
         let cached = Cached {
+            publication: None,
             from: CommitId::from_bytes(bytes),
             value: output.clone(),
             dependencies,

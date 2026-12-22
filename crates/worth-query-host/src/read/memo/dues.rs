@@ -19,8 +19,8 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use worth_exec::{ChargedBytes, WorkLedger};
 
-/// A reading's identity, as `Call::enter` names it, and which of its
-/// publications in this request this is, from 1.
+/// A reading's identity, as `Call::enter` names it, and the number of one
+/// answer published for it, `Cached::publication`. Later ones are greater.
 type Publication = ([u8; 32], u64);
 type Publications = BTreeSet<Publication>;
 
@@ -38,9 +38,10 @@ pub(super) struct Dues {
 
 #[derive(Default)]
 struct Books {
-    /// The number of each reading's latest publication, the one a demand
-    /// finds.
-    latest: BTreeMap<[u8; 32], u64>,
+    /// Each reading's first publication by a run of this request. It stands
+    /// for the durable answer, which carries no number: a durable memo is
+    /// not evicted, so whichever run pays first, later ones find it.
+    first: BTreeMap<[u8; 32], u64>,
     owed: Publications,
 }
 
@@ -137,30 +138,29 @@ impl Dues {
         })
     }
 
-    /// `reading` was computed for later demands to find, which pays any debt
-    /// it carried.
-    pub(super) fn published(&self, reading: [u8; 32], due: Option<Due>) {
+    /// An answer was computed for later demands to find, which pays any debt
+    /// its reading carried.
+    pub(super) fn published(&self, publication: Publication, due: Option<Due>) {
         let mut paid = due.map_or_else(Publications::new, |mut due| std::mem::take(&mut due.debts));
         if self.runs.is_empty() {
             return;
         }
-        let mut books = lock(&self.books);
-        let latest = books.latest.entry(reading).or_default();
-        *latest = latest.saturating_add(1);
-        paid.insert((reading, *latest));
-        drop(books);
+        let (reading, number) = publication;
+        lock(&self.books).first.entry(reading).or_insert(number);
+        paid.insert(publication);
         for run in &self.runs {
             lock(&run.0).published.extend(&paid);
         }
     }
 
-    /// The memo answered `reading`.
-    pub(super) fn found(&self, reading: [u8; 32]) {
-        let latest = lock(&self.books).latest.get(&reading).copied();
-        // Without one, the answer is from before this request's batches.
-        if let Some(latest) = latest {
+    /// The memo answered `reading` with this very `publication`, whatever
+    /// has replaced it since, or with a durable answer.
+    pub(super) fn found(&self, reading: [u8; 32], publication: Option<u64>) {
+        let number = publication.or_else(|| lock(&self.books).first.get(&reading).copied());
+        // Without one, no run of this request computed it.
+        if let Some(number) = number {
             for run in &self.runs {
-                lock(&run.0).found.insert((reading, latest));
+                lock(&run.0).found.insert((reading, number));
             }
         }
     }
