@@ -127,7 +127,7 @@ impl Home {
         let rules = triggered(
             policy,
             &extra,
-            publication.composed,
+            publication.composed(),
             keys,
             &touched,
             [rows.0, rows.1],

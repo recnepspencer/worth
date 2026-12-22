@@ -4,7 +4,8 @@
 //! one scope from the movement alone. A disclosed refusal names the gate
 //! and optionally a public tag and subject. The gate may judge the
 //! movement itself: who makes it ([`Landing::actor`]), how
-//! ([`Landing::movement`]), and how each row stood before it
+//! ([`Landing::movement`]), which refs it publishes beside the head
+//! ([`Landing::edits`]), and how each row stood before it
 //! ([`Row::before`](crate::Row::before)), over only the rows it changed
 //! ([`Scope::changed`]).
 //!
@@ -49,6 +50,8 @@ pub struct Landing {
     pub source_head: Option<CommitId>,
     /// For a merge or fast-forward: every merge base.
     pub bases: Vec<CommitId>,
+    /// Every pin, tag and freeze the mover lands in the same frame.
+    pub edits: worth_authz::PublicationEdits,
 }
 
 impl Violation {
@@ -265,8 +268,7 @@ impl LoweredGate {
 }
 
 fn prepare<G: WorthGate>(landing: &Landing) -> Result<ScopeSelect, Error> {
-    let select = G::prepare_scope(landing).select();
-    Scope::<G::Entity>::admit(select).map(|scope| scope.select())
+    admit_scope::<G::Entity>(G::prepare_scope(landing).select())
 }
 
 fn admit_scope<E: WorthEntity>(select: ScopeSelect) -> Result<ScopeSelect, Error> {

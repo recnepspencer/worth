@@ -392,6 +392,8 @@ invariant, a gate judges the movement itself: `Landing::movement` tells a
 commit, merge, fast-forward, revert and undo or redo apart, and
 `Landing::actor` names the principal moving the ref, to compare with a
 `Principal` field the rows disclose rather than with a commit log.
+`Landing::edits` lists the pins, tags and freezes published in the same
+frame, so a release gate can refuse a merge that lands without them.
 `Scope::changed()` reads only the rows the movement changes, deletions
 included, each with how it stood before (`Row::before`; a deleted row has
 no value after, and `Row::exists` is false). Which rows those are is the

@@ -9,6 +9,7 @@ mod lifecycle;
 mod merge;
 mod policy;
 mod protection;
+mod publication;
 mod quorum;
 mod subject;
 
@@ -19,5 +20,6 @@ pub use lifecycle::BranchAdmission;
 pub use merge::{MergeAdmission, MergeRequest, RebacMergeGate};
 pub use policy::{BranchPolicyId, Bypass, GateId, RuleId};
 pub use protection::{BranchOperation, BranchProtection, ProtectionRule};
+pub use publication::{PublicationEdit, PublicationEdits, RefOrigin};
 pub use quorum::{ApprovalDiscard, AuthorSet, QuorumProgress};
 pub use subject::{ActionApprovalRequest, ApprovalFreshness, ApprovalSubject, QuorumRequest};

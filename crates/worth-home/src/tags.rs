@@ -53,7 +53,7 @@ impl Home {
                     root,
                     branch,
                     reader,
-                    worth_relational::RefOrigin::BranchHead,
+                    worth_authz::RefOrigin::BranchHead,
                     limits,
                 )?;
                 if let Some(id) = target {
@@ -76,7 +76,7 @@ impl Home {
         root: &DbRoot,
         branch: BranchId,
         reader: Reader,
-        origin: worth_relational::RefOrigin,
+        origin: worth_authz::RefOrigin,
         limits: &mut worth_relational::Validity,
     ) -> Result<(), Error> {
         let head = root.head(branch)?;
@@ -89,8 +89,8 @@ impl Home {
         // passed merge protection and quorum. Still demand the tag writer's
         // Commit grant. Every other tag is a direct write.
         let protection = match origin {
-            worth_relational::RefOrigin::LandedCommit => worth_authz::BranchProtection::open(),
-            worth_relational::RefOrigin::BranchHead => {
+            worth_authz::RefOrigin::LandedCommit => worth_authz::BranchProtection::open(),
+            worth_authz::RefOrigin::BranchHead => {
                 self.shared.schema.enforced(root.protection(branch)?)
             }
         };

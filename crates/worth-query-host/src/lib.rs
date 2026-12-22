@@ -108,8 +108,8 @@ pub use worth_authz::{
     Ability, ApprovalDiscard, ApprovalFreshness, ApprovalSubject, AuthChallengePolicy,
     AuthenticatedEvent, BranchOperation, BranchProtection, DisclosedField, DisclosedRow,
     FieldAccess, FreshAuthIssuer, FreshAuthProof, FreshAuthRequest, FreshAuthenticator, Grant,
-    GrantTarget, IntentDigest, PrincipalStatus, ProtectionRule, PurposeId, Rights, RuleId,
-    MAX_DELEGATION_DEPTH,
+    GrantTarget, IntentDigest, PrincipalStatus, ProtectionRule, PurposeId, RefOrigin, Rights,
+    RuleId, MAX_DELEGATION_DEPTH,
 };
 pub use worth_exec::{
     CancellationSource, CancellationToken, ChargedBytes, ExecutionBudget, ExecutionRequestPolicy,
@@ -147,7 +147,7 @@ pub use worth_relational::{
 pub use worth_relational::{
     AspectMerge, Birth, ConflictKind, DurabilityPolicy, EntityName, ExpectedHeadToken, Fence,
     FieldMerge, ForkGrantCeiling, HolderCensus, MergeDecision, MergePosture, NameInput,
-    NameSelection, NamingBatch, OfEntity, PrincipalPolicy, RefOrigin, ResolvedName, Sharing, Side,
+    NameSelection, NamingBatch, OfEntity, PrincipalPolicy, ResolvedName, Sharing, Side,
     SplitPosture, Unproduced, WalkDirection, WalkLimit, AUDIT_DESTINATION, MAIN,
 };
 pub use worth_relational::{

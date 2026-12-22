@@ -1,13 +1,13 @@
 //! Composed publications. All permissions, tag comparisons, names and
 //! allocations are decided together on the root receiving the WAL frame.
-use super::proposal::Edit;
-use super::publish::group::Edits;
+use super::proposal::{Edits, Publication};
 use crate::{CommitNote, Error, ForkNote, Home, MergeOptions, Receipt};
-use worth_authz::{Ability, BranchProtection};
-use worth_id::{BranchId, CommitId};
+use std::sync::Arc;
+use worth_authz::{Ability, BranchProtection, PublicationEdit, RefOrigin};
+use worth_id::{BranchId, CommitId, EntityId, Stamp};
 use worth_relational::{
     admit, branch_slot, require_branch_right, visible_tag, DbRoot, DurabilityPolicy,
-    ForkGrantCeiling, ForkOp, Reader, RefOp, RefOrigin, RootDelta, SetSharingOp, Sharing,
+    ForkGrantCeiling, ForkOp, ReadView, Reader, RefOp, RootDelta, SetSharingOp, Sharing,
     TagFrontierOp, Validity, WriteRecordsOp,
 };
 
@@ -16,8 +16,7 @@ use worth_relational::{
 pub struct RefTransaction<'a> {
     home: &'a Home,
     branch: BranchId,
-    reader: Reader,
-    edits: Vec<Edit>,
+    asked: Edits,
 }
 
 impl Home {
@@ -26,8 +25,11 @@ impl Home {
         RefTransaction {
             home: self,
             branch,
-            reader,
-            edits: Vec::new(),
+            asked: Edits {
+                reader,
+                edits: Vec::new(),
+                expected: Vec::new(),
+            },
         }
     }
 }
@@ -45,14 +47,14 @@ impl RefTransaction<'_> {
         let super::proposal::Operation::Branch(_, issued) = &proposal.operation else {
             return Err(Error::MergePlanChanged);
         };
-        let current = super::proposal::Publication::new(intent, &self.edits, false);
+        let current = Publication::new(intent, Some(&self.asked), false);
         let pair = (target, source);
         let digest = if intent.source_pinned {
             // The disclosed contribution and common frontier also enter the seal.
             let (landing, _) = self.home.review_merge(
                 pair,
                 issued,
-                (self.reader, self.reader.principal()),
+                (self.asked.reader, self.asked.reader.principal()),
                 &current,
             )?;
             landing.preview.proposal.digest()
@@ -74,31 +76,55 @@ impl RefTransaction<'_> {
         lander: worth_id::EntityId,
         intent: &crate::BranchIntent,
     ) -> Result<(crate::MergeLanding, crate::ApprovalReadiness), Error> {
-        let publication = super::proposal::Publication::new(intent, &self.edits, false);
+        let publication = Publication::new(intent, Some(&self.asked), false);
         self.home.review_merge(
             (self.branch, source),
             choices,
-            (self.reader, lander),
+            (self.asked.reader, lander),
             &publication,
         )
     }
 
     /// Open a durable immutable named ref under its declared policy.
     pub fn pin(mut self, name: &str, origin: RefOrigin, protection: BranchProtection) -> Self {
-        self.edits
-            .push(Edit::Pin(name.to_owned(), origin, protection));
+        self.asked.edits.push(PublicationEdit::Pin {
+            name: name.to_owned(),
+            origin,
+            protection,
+        });
         self
     }
 
     /// Compare a branch-local slot with its visible value, then point it
     /// at the opening or landed head. None expects an empty slot.
     pub fn tag(mut self, slot: u32, expected: Option<CommitId>, origin: RefOrigin) -> Self {
-        self.edits.push(Edit::Tag(slot, expected, origin));
+        self.asked.edits.push(PublicationEdit::Tag {
+            slot,
+            expected,
+            origin,
+        });
         self
     }
 
     pub fn set_sharing(mut self, branch: BranchId, sharing: Sharing) -> Self {
-        self.edits.push(Edit::Share(branch, sharing));
+        let protection = match sharing {
+            Sharing::Private => None,
+            Sharing::Shared(protection) => Some(protection),
+        };
+        self.asked
+            .edits
+            .push(PublicationEdit::Share { branch, protection });
+        self
+    }
+
+    /// Publish only if `entity`'s newest row on the target, as this
+    /// transaction's reader observes it, is still stamped `stamp` (`None`:
+    /// absent or hidden), as [`ReadView::stamp`] answers it. Judged on the
+    /// root receiving the frame, before the landing itself: a mismatch
+    /// refuses the landing and every edit with
+    /// [`Error::ExpectationFailed`]. A preview only seals it in its digest.
+    pub fn expect_stamp(mut self, entity: EntityId, stamp: Option<Stamp>) -> Self {
+        self.asked.expected.push((entity, stamp));
         self
     }
 
@@ -110,15 +136,11 @@ impl RefTransaction<'_> {
         options: &MergeOptions,
         note: Option<CommitNote<'_>>,
     ) -> Result<Receipt, Error> {
-        if options.actor != Some(self.reader.principal()) {
+        if options.actor != Some(self.asked.reader.principal()) {
             return Err(Error::Schema("ref transaction actor"));
         }
-        let edits = Edits {
-            reader: self.reader,
-            edits: self.edits,
-        };
         self.home
-            .merge_with(self.branch, source, options, note, Some(edits))
+            .merge_with(self.branch, source, options, note, Some(self.asked))
     }
 
     /// Publish without moving the head. Use BranchHead for pins and tags.
@@ -126,11 +148,11 @@ impl RefTransaction<'_> {
         &self,
         intent: &crate::BranchIntent,
     ) -> Result<(crate::ApprovalProposal, crate::ApprovalReadiness), Error> {
-        let publication = super::proposal::Publication::new(intent, &self.edits, true);
+        let publication = Publication::new(intent, Some(&self.asked), true);
         let (landing, readiness) = self.home.review_merge(
             (self.branch, self.branch),
             &Default::default(),
-            (self.reader, self.reader.principal()),
+            (self.asked.reader, self.asked.reader.principal()),
             &publication,
         )?;
         Ok((landing.preview.proposal, readiness))
@@ -142,22 +164,25 @@ impl RefTransaction<'_> {
         expected: Option<worth_merge::ApprovalDigest>,
         proof: Option<&worth_authz::FreshAuthProof>,
     ) -> Result<Receipt, Error> {
-        if self.edits.is_empty() {
+        let edits = self.asked;
+        if edits.edits.is_empty() {
             return Err(Error::Schema("empty ref transaction"));
         }
-        if self.edits.iter().any(|edit| {
+        if edits.edits.iter().any(|edit| {
             matches!(
                 edit,
-                Edit::Tag(_, _, RefOrigin::LandedCommit) | Edit::Pin(_, RefOrigin::LandedCommit, _)
+                PublicationEdit::Tag {
+                    origin: RefOrigin::LandedCommit,
+                    ..
+                } | PublicationEdit::Pin {
+                    origin: RefOrigin::LandedCommit,
+                    ..
+                }
             )
         }) {
             return Err(Error::Schema("no landed commit"));
         }
-        let edits = Edits {
-            reader: self.reader,
-            edits: self.edits,
-        };
-        let publication = super::proposal::Publication::new(intent, &edits.edits, true);
+        let publication = Publication::new(intent, Some(&edits), true);
         let pass = admit::<WriteRecordsOp>(&self.home.shared.admission)?;
         let lanes = edits.lanes(vec![self.branch]);
         self.home.moved(&pass, &lanes, |root, limits| {
@@ -171,7 +196,7 @@ impl RefTransaction<'_> {
                 None,
             )?;
             let options = MergeOptions {
-                actor: Some(self.reader.principal()),
+                actor: Some(edits.reader.principal()),
                 intent: intent.clone(),
                 proof,
                 expected,
@@ -202,7 +227,8 @@ impl Edits {
     /// An up-to-date merge lands on the existing target, without a move.
     pub(crate) fn at_current_head(&mut self) {
         for edit in &mut self.edits {
-            if let Edit::Pin(_, origin, _) | Edit::Tag(_, _, origin) = edit {
+            if let PublicationEdit::Pin { origin, .. } | PublicationEdit::Tag { origin, .. } = edit
+            {
                 *origin = RefOrigin::BranchHead;
             }
         }
@@ -210,7 +236,7 @@ impl Edits {
 
     pub(crate) fn lanes(&self, mut branches: Vec<BranchId>) -> Vec<BranchId> {
         for edit in &self.edits {
-            if let Edit::Share(branch, _) = edit {
+            if let PublicationEdit::Share { branch, .. } = edit {
                 branches.push(*branch);
             }
         }
@@ -231,6 +257,30 @@ impl Edits {
         limits.grant(root, actor)
     }
 
+    /// Judge every stated stamp on `root`, which the caller publishes onto
+    /// or answers from, so no write lands between the two.
+    pub(crate) fn expected_stand(
+        &self,
+        home: &Home,
+        root: &DbRoot,
+        target: BranchId,
+        limits: &mut Validity,
+    ) -> Result<(), Error> {
+        if self.expected.is_empty() {
+            return Ok(());
+        }
+        let actor = self.reader.on(target, home.now()?);
+        limits.grant(root, actor)?;
+        let root = Arc::new(root.clone());
+        let view = ReadView::at(home.shared.schema.clone(), root, actor, None)?;
+        for &(entity, stamp) in &self.expected {
+            if view.stamp(entity)? != stamp {
+                return Err(Error::ExpectationFailed { entity });
+            }
+        }
+        Ok(())
+    }
+
     pub(crate) fn compose(
         &self,
         home: &Home,
@@ -243,6 +293,7 @@ impl Edits {
             return Err(Error::Corrupt("incarnation in ref transaction"));
         };
         self.enter(home, root, target, limits)?;
+        self.expected_stand(home, root, target, limits)?;
         let principal = self.reader.principal();
         let mut next = root.next_branch;
         let mut names = std::collections::BTreeSet::new();
@@ -251,7 +302,11 @@ impl Edits {
         let mut landed = None;
         for edit in &self.edits {
             match *edit {
-                Edit::Pin(ref name, origin, protection) => {
+                PublicationEdit::Pin {
+                    ref name,
+                    origin,
+                    protection,
+                } => {
                     let pass = admit::<ForkOp>(&home.shared.admission)?;
                     pass.clear(target, root.protection(target)?)?;
                     home.require_right(root, (target, Some(principal)), Ability::Fork, limits)?;
@@ -284,7 +339,11 @@ impl Edits {
                         ceiling: ForkGrantCeiling::inherit_all(),
                     });
                 }
-                Edit::Tag(slot, expected, origin) => {
+                PublicationEdit::Tag {
+                    slot,
+                    expected,
+                    origin,
+                } => {
                     admit::<TagFrontierOp>(&home.shared.admission)?;
                     home.admit_tag(root, target, self.reader, origin, limits)?;
                     let tag = branch_slot(target, slot);
@@ -306,7 +365,8 @@ impl Edits {
                         Some(commit),
                     )?);
                 }
-                Edit::Share(branch, sharing) => {
+                PublicationEdit::Share { branch, protection } => {
+                    let sharing = protection.map_or(Sharing::Private, Sharing::Shared);
                     admit::<SetSharingOp>(&home.shared.admission)?;
                     if !policies.insert(branch) {
                         return Err(Error::Schema("duplicate sharing update"));

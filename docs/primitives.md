@@ -133,6 +133,8 @@ to retained outputs.
 | Commit seal | `worth-relational/src/commit/seal.rs::seal` | Turns a transaction into one prepared, sealed commit. |
 | Ref publication | `worth-home/src/publish.rs::Home::publish` | Decides a delta under its lanes and moves heads behind the admitted operation's fence. |
 | Ref moves | `worth-schema/src/policy.rs::RefMove` | How a head moves: commit, merge, fast-forward or rewind. |
+| Publication edits | `worth-authz/src/governance/publication.rs::PublicationEdits` | The pins, tags and sharing changes of one publication. `RefTransaction` collects each `PublicationEdit`, `Edits::compose` applies it, `Publication::new` seals it in the approval digest, and `GateLanding::edits` and `Landing::edits` show the same values to every gate. A movement without a ref transaction has none. |
+| Publication preconditions | `worth-home/src/refs.rs::Edits::expected_stand` | Judges each `RefTransaction::expect_stamp` with `ReadView::stamp` as the publisher, on the root receiving the frame. A mismatch is `Error::ExpectationFailed` and publishes nothing. The approval digest binds every stated stamp. |
 | Transitions | `worth-relational/src/lifecycle/transition.rs::Transition` | Every way a branch changes, and the one table of laws each obeys. |
 | Invariant dependencies | `worth-schema/src/invariant.rs::InvariantReads::validate` | Check tables, fields, owner edges and bounded follows before installing a rule. |
 | Rule identity | `worth-schema/src/rollout.rs::InvariantSetDigest::of` | Combine rule digests, unique fields, exclusive groups, isolated aspects and co-disclosure classes in canonical order. |

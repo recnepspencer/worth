@@ -11,7 +11,8 @@ use std::collections::BTreeSet;
 
 use worth_authz::{
     Ability, AbilityId, ActionApprovalRequest, Audience, AuthorSet, Authorizer,
-    BranchAuthorization, Bypass, FactReader, GateId, QuorumExpr, RebacPolicy, RowRef, RuleId,
+    BranchAuthorization, Bypass, FactReader, GateId, PublicationEdits, QuorumExpr, RebacPolicy,
+    RowRef, RuleId,
 };
 use worth_id::{CommitId, EntityId};
 
@@ -36,8 +37,9 @@ pub(crate) struct ActionQuorum {
 /// The governance a commit carries beyond its rows.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Governed {
-    /// For a merge: the source head and every base it lands from.
-    pub(crate) landing: Option<(CommitId, Vec<CommitId>)>,
+    /// For a merge: the source head, every base it lands from and the
+    /// refs published in its frame.
+    pub(crate) landing: Option<(CommitId, Vec<CommitId>, PublicationEdits)>,
     /// The commit a pick or revert replays.
     pub(crate) replayed_from: Option<CommitId>,
     /// Purpose scopes the refusal only. It never authorizes a write.
@@ -77,10 +79,15 @@ impl Tx {
     /// The movement the target's gates decide, made by the commit's
     /// principal.
     fn landing(&self) -> GateLanding {
-        let (movement, source_head, bases) = match &self.governed.landing {
-            Some((head, bases)) => (RefMove::Merge, Some(*head), bases.clone()),
-            None if self.transition == Transition::Revert => (RefMove::Revert, None, Vec::new()),
-            None => (RefMove::Commit, None, Vec::new()),
+        let (movement, source_head, bases, edits) = match self.governed.landing.clone() {
+            Some((head, bases, edits)) => (RefMove::Merge, Some(head), bases, edits),
+            None => {
+                let movement = match self.transition == Transition::Revert {
+                    true => RefMove::Revert,
+                    false => RefMove::Commit,
+                };
+                (movement, None, Vec::new(), PublicationEdits::default())
+            }
         };
         GateLanding {
             target: self.branch,
@@ -88,6 +95,7 @@ impl Tx {
             actor: self.principal().map(|audience| audience.principal()),
             source_head,
             bases,
+            edits,
         }
     }
 

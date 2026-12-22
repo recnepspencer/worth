@@ -45,6 +45,8 @@ pub struct GateLanding {
     pub actor: Option<EntityId>,
     pub source_head: Option<CommitId>,
     pub bases: Vec<CommitId>,
+    /// The refs the same frame edits beside the target's head.
+    pub edits: worth_authz::PublicationEdits,
 }
 
 /// Chooses the one scope a gate reads for a movement.

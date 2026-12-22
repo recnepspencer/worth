@@ -1,22 +1,26 @@
 //! Immutable approval inputs. The fence rebuilds the digest from the actual
 //! edits, including tag comparisons and every protection bit.
-use worth_authz::BranchProtection;
-pub(crate) enum Edit {
-    Pin(String, RefOrigin, BranchProtection),
-    Tag(u32, Option<CommitId>, RefOrigin),
-    Share(BranchId, Sharing),
-}
-
 use crate::Error;
 use std::collections::BTreeSet;
 use std::num::NonZeroU8;
-use worth_authz::{ApprovalFreshness, ApprovalSubject, IntentDigest, QuorumExpr, RuleId};
-use worth_id::{BranchId, CommitId, Derivation, Domain, EntityId, HomeId};
+use worth_authz::{
+    ApprovalFreshness, ApprovalSubject, BranchProtection, IntentDigest, PublicationEdit,
+    PublicationEdits, QuorumExpr, RefOrigin, RuleId,
+};
+use worth_id::{BranchId, CommitId, Derivation, Domain, EntityId, HomeId, Stamp};
 use worth_merge::ApprovalDigest;
 use worth_relational::{
-    ActionPlan, ApprovalDecl, ApprovalTouch, BranchSharingRow, RefOrigin, Resolutions, Sharing,
+    ActionPlan, ApprovalDecl, ApprovalTouch, BranchSharingRow, Reader, Resolutions,
 };
 use worth_relational::{RowKey, RowSpace};
+
+/// What one publication applies beside its landing, and the row stamps on
+/// the target it rests on.
+pub(crate) struct Edits {
+    pub(crate) reader: Reader,
+    pub(crate) edits: Vec<PublicationEdit>,
+    pub(crate) expected: Vec<(EntityId, Option<Stamp>)>,
+}
 
 /// Additional mandatory clauses. There is no bypass or replacement mode.
 #[derive(Clone, Debug, Default)]
@@ -70,8 +74,9 @@ pub struct BranchIntent {
 #[derive(Clone, Debug)]
 pub(crate) struct Publication {
     pub terms: BranchIntent,
-    edits: [u8; 32],
-    pub composed: bool,
+    /// What the target's gates read of this publication.
+    pub edits: PublicationEdits,
+    sealed: [u8; 32],
     pub refs_only: bool,
     pub action: Option<ActionPlan>,
 }
@@ -84,38 +89,64 @@ fn origin(value: RefOrigin) -> u64 {
 }
 
 impl Publication {
-    pub fn new(terms: &BranchIntent, edits: &[Edit], refs_only: bool) -> Self {
+    pub fn new(terms: &BranchIntent, asked: Option<&Edits>, refs_only: bool) -> Self {
+        let (edits, expected) = asked.map_or((&[][..], &[][..]), |e| (&e.edits, &e.expected));
         let mut hash = Derivation::new(Domain::MergePlan)
             .framed(b"edits")
             .u64(u64::from(refs_only));
         for edit in edits {
             hash = match edit {
-                Edit::Pin(name, at, protection) => hash
+                PublicationEdit::Pin {
+                    name,
+                    origin: at,
+                    protection,
+                } => hash
                     .framed(b"pin")
                     .framed(name.as_bytes())
                     .u64(origin(*at))
                     .u64(BranchSharingRow::of(*protection).bits()),
-                Edit::Tag(slot, expected, at) => {
+                PublicationEdit::Tag {
+                    slot,
+                    expected,
+                    origin: at,
+                } => {
                     let hash = hash.framed(b"tag").u64(u64::from(*slot)).u64(origin(*at));
                     match expected {
                         None => hash.u64(0),
                         Some(id) => hash.u64(1).fixed(&id.to_bytes()),
                     }
                 }
-                Edit::Share(branch, sharing) => hash
+                PublicationEdit::Share { branch, protection } => hash
                     .framed(b"share")
                     .u64(branch.get())
-                    .u64(u64::from(matches!(sharing, Sharing::Shared(_))))
-                    .u64(BranchSharingRow::of(sharing.protection()).bits()),
+                    .u64(u64::from(protection.is_some()))
+                    .u64(
+                        BranchSharingRow::of(protection.unwrap_or(BranchProtection::open())).bits(),
+                    ),
+            };
+        }
+        for (entity, stamp) in expected {
+            hash = hash.framed(b"expect").fixed(&entity.to_le_bytes());
+            hash = match stamp {
+                None => hash.u64(0),
+                Some(at) => hash
+                    .u64(1)
+                    .u64(u64::from(at.epoch().get()))
+                    .u64(at.seq().get()),
             };
         }
         Self {
             terms: terms.clone(),
-            edits: hash.finish(),
-            composed: !edits.is_empty(),
+            edits: edits.into(),
+            sealed: hash.finish(),
             refs_only,
             action: None,
         }
+    }
+
+    /// Whether the landing also edits other refs.
+    pub fn composed(&self) -> bool {
+        !self.edits.is_empty()
     }
 
     pub fn additional(&self) -> Vec<ApprovalDecl> {
@@ -141,7 +172,7 @@ impl Publication {
             .u64(source.get())
             .fixed(&source_head.to_bytes())
             .fixed(choices.as_bytes())
-            .fixed(&self.edits);
+            .fixed(&self.sealed);
         let freshness = if self.terms.source_pinned {
             hash = hash.framed(b"source");
             // Rewinding the target can introduce authors without moving the
@@ -203,7 +234,7 @@ impl Publication {
 
 impl Default for Publication {
     fn default() -> Self {
-        Self::new(&BranchIntent::default(), &[], false)
+        Self::new(&BranchIntent::default(), None, false)
     }
 }
 

@@ -1,7 +1,7 @@
 //! Engine state used to stage a Home operation and publish its submission.
 use std::collections::BTreeSet;
 use std::sync::Arc;
-use worth_authz::{AbilityId, Audience, GateId};
+use worth_authz::{AbilityId, Audience, GateId, PublicationEdits};
 use worth_id::{BranchId, CommitId, EntityId};
 use worth_value::Timestamp;
 
@@ -128,8 +128,13 @@ impl Tx {
     pub fn record_replay(&mut self, origin: CommitId) {
         self.governed.replayed_from = Some(origin);
     }
-    pub fn record_landing(&mut self, from: CommitId, bases: Vec<CommitId>) {
-        self.governed.landing = Some((from, bases));
+    pub fn record_landing(
+        &mut self,
+        from: CommitId,
+        bases: Vec<CommitId>,
+        edits: PublicationEdits,
+    ) {
+        self.governed.landing = Some((from, bases, edits));
         self.kind = CommitKind::Merge;
     }
     pub fn record_admission(

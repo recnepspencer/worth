@@ -1,4 +1,5 @@
 //! Root changes. Recovery metadata follows the hashed commit envelope.
+use worth_authz::RefOrigin;
 use worth_id::{u32_to_usize, BranchId, CommitId};
 use worth_value::{ColumnReader, ColumnWriter, Error, TypeFingerprint, Value, WorthBinaryValue};
 
@@ -67,14 +68,6 @@ pub enum RefOp {
         branch: BranchId,
         sharing: crate::git::Sharing,
     },
-}
-
-/// A branch head is read at transaction entry, even after an undo.
-/// A landed commit is the result of this frame's preceding advance.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum RefOrigin {
-    BranchHead,
-    LandedCommit,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]

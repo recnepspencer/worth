@@ -124,6 +124,7 @@ impl Home {
             actor: Some(lander),
             source_head: Some(from),
             bases: bases.clone(),
+            edits: publication.edits.clone(),
         };
         let moved = match &reviewed.draft {
             Some((_, draft)) => Some(Moved::between(head, &landed(draft)?)?),
@@ -147,7 +148,7 @@ impl Home {
         let rules = triggered(
             policy,
             &additional,
-            publication.composed,
+            publication.composed(),
             visible,
             &touched,
             sides,

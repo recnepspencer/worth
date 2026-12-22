@@ -171,7 +171,7 @@ impl Home {
                 Vec::new(),
             )?;
             let opened = RefOp::OpenRef {
-                origin: worth_relational::RefOrigin::BranchHead,
+                origin: worth_authz::RefOrigin::BranchHead,
                 branch,
                 from,
                 durability: plan.durability,

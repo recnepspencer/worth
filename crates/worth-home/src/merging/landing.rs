@@ -29,10 +29,10 @@ impl Home {
         source: BranchId,
         options: &MergeOptions,
         note: Option<crate::CommitNote<'_>>,
-        edits: Option<crate::publish::group::Edits>,
+        edits: Option<crate::proposal::Edits>,
     ) -> Result<Receipt, Error> {
         let purpose = edits.as_ref().and_then(|e| e.reader.purpose());
-        let mut edits = edits.filter(|e| !e.edits.is_empty());
+        let mut edits = edits.filter(|e| !e.edits.is_empty() || !e.expected.is_empty());
         let pass = admit::<MergeBranchOp>(&self.shared.admission)?;
         let root = self.root()?;
         let rules = self.shared.schema.invariant_digest();
@@ -44,11 +44,7 @@ impl Home {
             || options.expected.is_some()
             || edits.is_some()
             || self.shared.schema.has_floors();
-        let publication = crate::proposal::Publication::new(
-            &options.intent,
-            edits.as_ref().map_or(&[], |e| &e.edits),
-            false,
-        );
+        let publication = crate::proposal::Publication::new(&options.intent, edits.as_ref(), false);
         let (into, from, (advance, bases)) = self.plan(&root, target, source)?;
         if options
             .reviewed_heads
@@ -72,7 +68,7 @@ impl Home {
         {
             return Err(Error::MergePlanChanged);
         }
-        if advance == MergeAdvance::UpToDate && edits.is_none() {
+        if advance == MergeAdvance::UpToDate && !publication.composed() {
             let mut limits = Default::default();
             self.admit_on_head(
                 &root,
@@ -81,6 +77,9 @@ impl Home {
                 (options, None, &proposal),
                 &mut limits,
             )?;
+            if let Some(edits) = &edits {
+                edits.expected_stand(self, &root, target, &mut limits)?;
+            }
             return self.up_to_date(&pass, root, target, limits);
         }
         if advance == MergeAdvance::UpToDate
@@ -94,6 +93,7 @@ impl Home {
             actor: options.actor,
             source_head: Some(from),
             bases: bases.clone(),
+            edits: publication.edits.clone(),
         };
         if advance == MergeAdvance::UpToDate
             || advance == MergeAdvance::FastForward
@@ -223,7 +223,7 @@ impl Home {
             let actor = options.actor.ok_or(Error::Schema("missing merge actor"))?;
             tx.spend_fresh_auth(actor, evidence.proposal.intent(), admission)?;
         }
-        tx.record_landing(from, bases);
+        tx.record_landing(from, bases, publication.edits.clone());
         crate::merge_touches::note_landing(&mut tx, note, &mut restamped)?;
         tx.reconcile(carried)?;
         use crate::publish::group::FenceCheck;

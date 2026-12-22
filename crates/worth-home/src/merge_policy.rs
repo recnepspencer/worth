@@ -149,7 +149,7 @@ impl Home {
         Ok(!triggered(
             policy,
             &publication.terms.extra.rules(),
-            publication.composed,
+            publication.composed(),
             keys,
             &touched,
             sides,
