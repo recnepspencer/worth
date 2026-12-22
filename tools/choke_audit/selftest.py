@@ -186,6 +186,8 @@ LIVE_PLANTS = {
     "http-no-registration": ("crates/worth-http/src/server.rs", "fn bypass(g: G) { g.register_principal(key); }"),
     "store-raw-media-mutation": ("crates/worth-store/src/store.rs", 'fn bypass(s: &S) { let _ = s.inner.remove("x"); }'),
     "store-fuse-at-birth": ("crates/worth-store/src/store.rs", "fn bypass(m: M) { let _ = FusedMedia::new(m); }"),
+    "store-snapshot-at-birth": ("crates/worth-store/src/store/snapshot.rs",
+                                "fn bypass(d: &SnapshotDirectory) { let _ = FusedMedia::snapshot(d.0.clone()); }"),
     "store-subsystem-media-handles": ("crates/worth-store/src/blob/writer.rs",
                                       "fn bypass() { let _ = BlobStore::scan(a, b, c, d, e); }"),
     "store-os-files": ("crates/worth-store/src/wal/segments.rs", 'fn bypass() { let _ = std::fs::remove_file("x"); }'),
