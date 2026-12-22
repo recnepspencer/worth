@@ -277,8 +277,8 @@ impl ReadView {
             return Err(Error::ForeignView);
         }
         if self.branch == from.branch
-            && !self.merged
-            && !from.merged
+            && self.certified
+            && from.certified
             && self.relation_epoch() == from.relation_epoch()
             && self.posture()? == from.posture()?
         {

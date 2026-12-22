@@ -263,6 +263,19 @@ impl RowSpace {
         Ok((basis.source, basis.fork))
     }
 
+    /// Whether `branch` holds the same grants in both spaces: one capture
+    /// of one source, and no local edit since.
+    pub(crate) fn same_grants(&self, later: &Self, branch: BranchId) -> bool {
+        match (self.2.get(&branch), later.2.get(&branch)) {
+            (Some(ours), Some(theirs)) => {
+                ours.source == theirs.source
+                    && ours.fork == theirs.fork
+                    && ours.version() == theirs.version()
+            }
+            (None, _) | (_, None) => false,
+        }
+    }
+
     pub fn grant_branches(&self) -> impl Iterator<Item = BranchId> + '_ {
         self.2.keys().copied()
     }

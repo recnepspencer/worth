@@ -115,9 +115,13 @@ impl<P> PinnedSnapshot<P> {
     ) -> Result<T, Error> {
         let views = self.pinned.answer_views()?;
         let seen: Vec<_> = views.iter().map(Arc::as_ref).collect();
-        self.pinned
-            .core
-            .release_after(ReleaseFence::Settled(preview, &seen), deadline, || answer)
+        // A recalled memo carries no evidence of the rows behind it.
+        let recalled = match self.pinned.has_recalled() {
+            true => seen.as_slice(),
+            false => &[],
+        };
+        let fence = ReleaseFence::Settled(preview, &seen, recalled);
+        self.pinned.core.release_after(fence, deadline, || answer)
     }
 
     pub fn branch(&self) -> BranchId {

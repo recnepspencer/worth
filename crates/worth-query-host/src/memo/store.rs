@@ -47,7 +47,8 @@ impl Default for MemoBudget {
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct MemoStats {
     pub resident: usize,
-    /// Reusable readings served by a resident entry or a concurrent producer.
+    /// Reusable readings served by a resident entry, a concurrent producer
+    /// or, on a snapshot read, a durable memo.
     pub hits: u64,
     /// Reusable producers elected to run, including unsuccessful attempts.
     pub misses: u64,
@@ -270,6 +271,16 @@ pub(crate) struct Leader<'a> {
 impl Leader<'_> {
     pub(crate) fn publish(mut self, output: Arc<Cached>) {
         self.output = Some(output);
+    }
+
+    /// Answers this flight from its durable memo: no producer runs, so the
+    /// election is no miss. Kept resident only when `keep`.
+    pub(crate) fn recalled(mut self, output: Arc<Cached>, keep: bool) -> Arc<Cached> {
+        let mut memo = self.store.lock().unwrap_or_else(PoisonError::into_inner);
+        memo.stats.misses = memo.stats.misses.saturating_sub(1);
+        drop(memo);
+        self.output = keep.then(|| output.clone());
+        output
     }
 }
 

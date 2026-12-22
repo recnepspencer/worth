@@ -1,0 +1,103 @@
+//! What an answer was computed or validated from: the disclosure it was
+//! read under, the dependencies it carries and the views that release it.
+
+use std::collections::BTreeSet;
+use std::sync::Arc;
+
+use worth_home::ReleaseFence;
+use worth_id::CommitId;
+use worth_query_decl::ProducerDecl;
+use worth_relational::ReadView;
+
+use super::Reading;
+use crate::disclose::Pinned;
+use crate::home::DisclosureFingerprint;
+use crate::memo::{Cached, Dependency};
+use crate::Error;
+
+#[derive(Default)]
+pub(super) struct Evidence {
+    pub(super) dependencies: BTreeSet<Dependency>,
+    pub(super) views: Vec<Arc<ReadView>>,
+    pub(super) cached: Vec<Arc<ReadView>>,
+    pub(super) incomplete: bool,
+}
+
+impl Evidence {
+    pub(super) fn merge(&mut self, decl: ProducerDecl, reading: Reading<'_>, evidence: Self) {
+        self.incomplete |= decl.requires_fresh_occurrence()
+            || evidence.incomplete
+            || (evidence.views.is_empty() && evidence.cached.is_empty());
+        self.cached.extend(evidence.cached);
+        self.views.extend(evidence.views);
+        self.dependencies.insert(Dependency::Reading {
+            producer: decl.name(),
+            relation: reading.relation,
+            rows: reading.rows.map(<[_]>::to_vec),
+        });
+        self.dependencies.extend(evidence.dependencies);
+    }
+
+    pub(super) fn hit(&mut self, cached: &Cached, disclosure: &MemoDisclosure) {
+        self.dependencies.clone_from(&cached.dependencies);
+        // Only single-posture answers can be published. All their views
+        // reduce to one exact fence at this pin, including after reopen.
+        self.cached.push(disclosure.view.clone());
+    }
+
+    pub(super) fn release(&self, pinned: &Pinned) -> Result<(), Error> {
+        let observed: Vec<_> = self.views.iter().map(Arc::as_ref).collect();
+        let cached: Vec<_> = self.cached.iter().map(Arc::as_ref).collect();
+        let fence = ReleaseFence::Memo {
+            observed: &observed,
+            cached: &cached,
+        };
+        pinned.core.release_after(fence, None, || Ok(()))
+    }
+}
+
+/// The posture and view one reading is answered under.
+#[derive(Clone)]
+pub(super) struct MemoDisclosure {
+    pub(super) posture: DisclosureFingerprint,
+    pub(super) view: Arc<ReadView>,
+}
+
+impl MemoDisclosure {
+    pub(super) fn capture(pinned: &Pinned) -> Result<Self, Error> {
+        let (posture, view) = pinned.disclosed()?;
+        Ok(Self { posture, view })
+    }
+
+    pub(super) fn same_view(&self, other: &Self) -> bool {
+        self.posture == other.posture && Arc::ptr_eq(&self.view, &other.view)
+    }
+
+    /// The commit whose rows these are. A merge candidate carries the id of
+    /// the target head it replaces, so here it is named apart: nothing
+    /// published at that head was computed on these rows.
+    pub(super) fn commit(&self) -> CommitId {
+        if self.view.is_candidate() {
+            CommitId::from_bytes([u8::MAX; 32])
+        } else {
+            self.view.commit()
+        }
+    }
+
+    /// Whether an answer under this disclosure may be handed over now. The
+    /// preview releases an attempt's answers itself, once, at its end.
+    pub(super) fn current(&self, pinned: &Pinned) -> Result<bool, Error> {
+        if pinned.is_attempt() {
+            return Ok(self.same_view(&Self::capture(pinned)?));
+        }
+        let fence = ReleaseFence::Memo {
+            observed: &[],
+            cached: &[&self.view],
+        };
+        match pinned.core.release_after(fence, None, || Ok(())) {
+            Ok(()) => Ok(self.same_view(&Self::capture(pinned)?)),
+            Err(Error::ReleaseUnavailable) => Ok(false),
+            Err(failed) => Err(failed),
+        }
+    }
+}

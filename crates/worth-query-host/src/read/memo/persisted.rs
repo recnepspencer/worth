@@ -18,7 +18,7 @@ use super::{
     Call, Confined, MemoDisclosure, PinnedSnapshot, ProduceError, Reading, Versions,
 };
 use crate::disclose::Pinned;
-use crate::home::{Core, Home};
+use crate::home::{Core, Home, IsolatedHome};
 use crate::lifecycle::FrontDoorOp;
 use crate::memo::{Cached, FlightKey, Lookup, MemoStore};
 use crate::schema::{digest_u32_after_u64, digest_u64};
@@ -85,7 +85,8 @@ impl<P> Home<P> {
 
 impl<P> MemoWriter<P> {
     /// Produces a reusable reading on this home's snapshot, persisting
-    /// misses across reopen. Ordinary snapshot reads remain read-only.
+    /// misses across reopen. Ordinary snapshot reads answer from the same
+    /// memos and write none.
     /// Refused as closed once the home is dropped or closing, and refused
     /// for a snapshot of another home.
     pub fn produce_persisted<W: WorthProducer>(
@@ -133,16 +134,65 @@ impl<P> MemoWriter<P> {
 
     fn admit(&self, snapshot: &PinnedSnapshot<P>, decl: ProducerDecl) -> Result<(), Error> {
         let core = (self.core.upgrade()).ok_or(worth_relational::Error::HomeClosed)?;
-        core.admit(FrontDoorOp::Compute)?;
-        let pinned = snapshot.pinned();
-        if !Arc::ptr_eq(&core, &pinned.core) {
-            return Err(Error::unsupported(
-                decl.name(),
-                "a memo belongs to the snapshot's home",
-            ));
-        }
-        Ok(())
+        admit(&core, snapshot.pinned(), decl)
     }
+}
+
+fn admit(core: &Arc<Core>, pinned: &Pinned, decl: ProducerDecl) -> Result<(), Error> {
+    core.admit(FrontDoorOp::Compute)?;
+    if !Arc::ptr_eq(core, &pinned.core) {
+        return Err(Error::unsupported(
+            decl.name(),
+            "a memo belongs to the snapshot's home",
+        ));
+    }
+    reusable(decl)
+}
+
+impl<P> IsolatedHome<P> {
+    /// Answers a reusable reading from the memo [`Home::produce_persisted`]
+    /// committed for it, under the same disclosure, program and dependency
+    /// checks. A miss runs `produce` and keeps its output in memory only:
+    /// an isolated home never writes. Refused for a snapshot of another
+    /// home.
+    pub fn produce_persisted<W: WorthProducer>(
+        &self,
+        snapshot: &PinnedSnapshot<P>,
+        reading: Reading<'_>,
+        produce: impl FnOnce(&Confined<'_, P>) -> Result<W::Output, Error>,
+    ) -> Result<W::Output, Error>
+    where
+        P: Declares<Producer, W>,
+    {
+        admit(&self.home.core, snapshot.pinned(), W::PRODUCER)?;
+        snapshot.produce::<W>(reading, produce)
+    }
+}
+
+fn reusable(decl: ProducerDecl) -> Result<(), Error> {
+    if decl.evaluation() != Evaluation::Fresh || decl.requires_fresh_occurrence() {
+        return Err(Error::unsupported(
+            decl.name(),
+            "only reusable fresh readings can be persisted",
+        ));
+    }
+    Ok(())
+}
+
+/// `reading`'s committed memo, if it is still valid on the rows of
+/// `disclosure`. Reads the slot and writes nothing, so it needs no leave to
+/// persist. A candidate that moves its relation epoch has no memo: landing
+/// it would start an epoch nothing was computed at.
+pub(super) fn recall(
+    pinned: &Pinned,
+    decl: ProducerDecl,
+    reading: &Reading<'_>,
+    disclosure: &MemoDisclosure,
+) -> Result<Option<Cached>, Error> {
+    if !disclosure.view.epoch_certified() {
+        return Ok(None);
+    }
+    Slot::open(pinned, decl, reading, disclosure.clone())?.lookup(pinned, decl, reading)
 }
 
 pub(super) struct Slot {
@@ -156,14 +206,9 @@ impl Slot {
         pinned: &Pinned,
         decl: ProducerDecl,
         reading: &Reading<'_>,
+        disclosure: MemoDisclosure,
     ) -> Result<Self, Error> {
-        if decl.evaluation() != Evaluation::Fresh || decl.requires_fresh_occurrence() {
-            return Err(Error::unsupported(
-                decl.name(),
-                "only reusable fresh readings can be persisted",
-            ));
-        }
-        let disclosure = MemoDisclosure::capture(pinned)?;
+        reusable(decl)?;
         let program = &pinned.core.program;
         let recipe = recipe(decl, reading, disclosure.posture)
             .framed(program.name().as_bytes())

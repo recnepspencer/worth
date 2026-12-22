@@ -45,6 +45,7 @@ mod suite {
     mod branch_tags;
     mod budgeted_decoding;
     mod cache_refinement_vectors;
+    mod candidate_memos;
     mod capability_probes;
     mod causal_inspection;
     mod changed_row_rules;

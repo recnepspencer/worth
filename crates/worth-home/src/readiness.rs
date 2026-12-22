@@ -317,7 +317,7 @@ impl Home {
                 )?;
                 let (snapshot, blobs, _pins) = self.candidate_rows(reviewed)?;
                 inspect(&crate::CommitPreview::merge(
-                    self, &root, target, reader, snapshot, blobs,
+                    self, &root, pair, reader, snapshot, blobs,
                 ))
             },
         )

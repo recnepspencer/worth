@@ -242,6 +242,45 @@ fn nested_candidate_reads_match_landing_and_leave_no_writes_even_at_crash() -> T
 }
 
 #[test]
+fn a_candidate_reuses_a_nested_assembly_until_the_merge_reaches_a_member() -> Test {
+    let home = open(&RamDisk::new())?;
+    let s = reviewer(&home)?;
+    let (owner, part, apart) = edit(&s, |w| {
+        let owner = w.insert(item(0))?;
+        let part = w.insert(item(4))?;
+        let apart = w.insert(item(9))?;
+        w.relate::<Member>(part, owner)?;
+        Ok((owner, part, apart))
+    })?;
+    let b = s.branches();
+    let source = b.create("assembly")?;
+    let rows = [owner.id()];
+    let reading = Reading::for_rows(b"assembly", &rows);
+    let runs = std::cell::Cell::new(0);
+    let evaluate = |c: &Confined<'_, Assembly>| {
+        runs.set(runs.get() + 1);
+        inspect(c, owner)
+    };
+    let saved = home.produce_persisted::<Weight>(&s.pin()?, reading, evaluate)?;
+    assert_eq!(runs.take(), 1);
+    let preview = |change: (Part, u64)| -> Test<(u64, u32)> {
+        b.switch(source)?;
+        edit(&s, |w| w.set(change.0, Occurrence::WEIGHT, change.1))?;
+        b.switch(MAIN)?;
+        let review = b.preview_merge(source, None)?;
+        let seen = review.with_candidate(&review.resolutions(), |p| {
+            p.produce::<Weight>(reading, evaluate)
+        })?;
+        Ok((seen, runs.take()))
+    };
+    assert_eq!(preview((apart, 90))?, (saved, 0));
+    let (seen, ran) = preview((part, 5))?;
+    assert!(seen > saved);
+    assert_eq!(ran, 1);
+    Ok(())
+}
+
+#[test]
 fn withdrawal_before_release_withholds_candidate_name_and_nested_output() -> Test {
     let home = open(&RamDisk::new())?;
     let s = reviewer(&home)?;

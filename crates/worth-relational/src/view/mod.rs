@@ -74,6 +74,9 @@ pub struct ReadView {
     pub(crate) head: Arc<CommitNode>,
     // A merge substitutes candidate rows without publishing a new relation epoch.
     merged: bool,
+    /// Whether [`Self::relation_epoch`] names what decides these rows. A
+    /// merge candidate borrows its target's, and may have moved past it.
+    certified: bool,
     pub(crate) audience: Audience,
     /// Rows this view and its clones have projected through disclosure.
     projected: Arc<AtomicU64>,
@@ -101,6 +104,7 @@ impl ReadView {
             selected: self.selected.clone(),
             head: self.head.clone(),
             merged: self.merged,
+            certified: self.certified,
             audience: self.audience,
             projected: self.projected.clone(),
             access: self.access.clone(),
@@ -163,6 +167,7 @@ impl ReadView {
             selected,
             head,
             merged: false,
+            certified: true,
             audience,
             projected: Arc::default(),
             access: None,
