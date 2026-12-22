@@ -3,6 +3,7 @@
 //! output through every cache tier, including coalesced computations.
 mod dependencies;
 mod dynamic;
+mod evidence;
 mod failure;
 mod footprint;
 mod keys;
@@ -11,24 +12,21 @@ mod predicates;
 mod stats;
 
 use std::cell::RefCell;
-use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use worth_home::ReleaseFence;
 use worth_id::CommitId;
 use worth_query_decl::{
     decode_atomic, encode_atomic, Declares, Entity, EntityRef, Evaluation, Producer, ProducerDecl,
     WorthEntity, WorthProducer,
 };
-use worth_relational::ReadView;
 
+use evidence::{Evidence, MemoDisclosure};
 pub use failure::Failure as ProduceError;
 pub use footprint::{Confined, Reading};
 pub use persisted::MemoWriter;
 
 use super::PinnedSnapshot;
 use crate::disclose::Pinned;
-use crate::home::DisclosureFingerprint;
 use crate::memo::{Cached, Dependency, FlightKey, Lookup, MemoStore, Versions};
 use crate::Error;
 
@@ -60,14 +58,6 @@ struct Call {
     suspended: std::cell::Cell<bool>,
 }
 
-#[derive(Default)]
-struct Evidence {
-    dependencies: BTreeSet<Dependency>,
-    views: Vec<Arc<ReadView>>,
-    cached: Vec<Arc<ReadView>>,
-    incomplete: bool,
-}
-
 impl Call {
     fn enter(
         &mut self,
@@ -88,39 +78,6 @@ impl Call {
         }
         self.stack.push(identity);
         Ok(())
-    }
-}
-
-impl Evidence {
-    fn merge(&mut self, decl: ProducerDecl, reading: Reading<'_>, evidence: Self) {
-        self.incomplete |= decl.requires_fresh_occurrence()
-            || evidence.incomplete
-            || (evidence.views.is_empty() && evidence.cached.is_empty());
-        self.cached.extend(evidence.cached);
-        self.views.extend(evidence.views);
-        self.dependencies.insert(Dependency::Reading {
-            producer: decl.name(),
-            relation: reading.relation,
-            rows: reading.rows.map(<[_]>::to_vec),
-        });
-        self.dependencies.extend(evidence.dependencies);
-    }
-
-    fn hit(&mut self, cached: &Cached, disclosure: &MemoDisclosure) {
-        self.dependencies.clone_from(&cached.dependencies);
-        // Only single-posture answers can be published. All their views
-        // reduce to one exact fence at this pin, including after reopen.
-        self.cached.push(disclosure.view.clone());
-    }
-
-    fn release(&self, pinned: &Pinned) -> Result<(), Error> {
-        let observed: Vec<_> = self.views.iter().map(Arc::as_ref).collect();
-        let cached: Vec<_> = self.cached.iter().map(Arc::as_ref).collect();
-        let fence = ReleaseFence::Memo {
-            observed: &observed,
-            cached: &cached,
-        };
-        pinned.core.release_after(fence, None, || Ok(()))
     }
 }
 
@@ -220,16 +177,26 @@ impl<P> PinnedSnapshot<P> {
         let pinned = &self.pinned;
         call.enter(pinned, decl, &reading)?;
         // Nested demands come back through this same root. An unpublished
-        // view must never consult a slot, advance versions or join a flight.
+        // view may answer from a committed memo that its changes leave
+        // valid. It never writes one, advances versions or joins a flight.
         if pinned.is_attempt() {
             let disclosure = MemoDisclosure::capture(pinned)?;
+            if !decl.requires_fresh_occurrence()
+                && let Some(cached) = persisted::recall(pinned, decl, &reading, &disclosure)?
+            {
+                pinned.note_recall();
+                return Ok(decode_atomic(&cached.value).map_err(Error::from)?);
+            }
             return self
                 .compute::<W, _>(&disclosure, reading, produce, call)
                 .map(|(_, output)| output);
         }
         let slot = call
             .persist
-            .then(|| persisted::Slot::open(pinned, decl, &reading))
+            .then(|| {
+                let disclosure = MemoDisclosure::capture(pinned)?;
+                persisted::Slot::open(pinned, decl, &reading, disclosure)
+            })
             .transpose()?;
         if let Some(slot) = &slot
             && let Some(cached) = slot.lookup(pinned, decl, &reading)?
@@ -252,7 +219,17 @@ impl<P> PinnedSnapshot<P> {
                 let cached = match lookup {
                     Some(Lookup::Resident(value) | Lookup::Shared(value)) => value,
                     Some(Lookup::Retry) => continue,
-                    Some(Lookup::Lead(leader)) => break (disclosure, Some((key, Some(leader)))),
+                    Some(Lookup::Lead(leader)) => {
+                        // A persisting call already missed its slot above.
+                        let durable = match &slot {
+                            Some(_) => None,
+                            None => persisted::recall(pinned, decl, &reading, &disclosure)?,
+                        };
+                        match durable {
+                            Some(cached) => leader.recalled(Arc::new(cached), !call.read_only),
+                            None => break (disclosure, Some((key, Some(leader)))),
+                        }
+                    }
                     None => break (disclosure, Some((key, None))),
                 };
                 if !dependencies::valid(pinned, &disclosure, &cached, None)? {
@@ -358,33 +335,5 @@ impl<P> PinnedSnapshot<P> {
         // but must never be collapsed into a single cached authority.
         evidence.incomplete |= !disclosure.current(pinned)?;
         produced
-    }
-}
-
-struct MemoDisclosure {
-    posture: DisclosureFingerprint,
-    view: Arc<ReadView>,
-}
-
-impl MemoDisclosure {
-    fn capture(pinned: &Pinned) -> Result<Self, Error> {
-        let (posture, view) = pinned.disclosed()?;
-        Ok(Self { posture, view })
-    }
-
-    fn same_view(&self, other: &Self) -> bool {
-        self.posture == other.posture && Arc::ptr_eq(&self.view, &other.view)
-    }
-
-    fn current(&self, pinned: &Pinned) -> Result<bool, Error> {
-        let fence = ReleaseFence::Memo {
-            observed: &[],
-            cached: &[&self.view],
-        };
-        match pinned.core.release_after(fence, None, || Ok(())) {
-            Ok(()) => Ok(self.same_view(&Self::capture(pinned)?)),
-            Err(Error::ReleaseUnavailable) => Ok(false),
-            Err(failed) => Err(failed),
-        }
     }
 }

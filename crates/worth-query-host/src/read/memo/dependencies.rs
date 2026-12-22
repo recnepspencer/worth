@@ -23,7 +23,7 @@ pub(super) fn valid(
     cached: &Cached,
     direct: Option<(ProducerDecl, &Reading<'_>)>,
 ) -> Result<bool, Error> {
-    let commit = pinned.commit();
+    let commit = disclosure.commit();
     if cached.from == commit || (direct.is_none() && cached.dependencies.is_empty()) {
         return Ok(true);
     }

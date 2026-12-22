@@ -5,8 +5,10 @@ use std::sync::Arc;
 
 use worth_authz::Audience;
 
+use worth_id::CommitId;
+
 use super::ReadView;
-use crate::commit::{DbRoot, Prepared};
+use crate::commit::{diff_rows, moves_relation, DbRoot, Prepared};
 use crate::schema::Schema;
 use crate::Error;
 
@@ -32,11 +34,38 @@ impl ReadView {
     /// Read a settled merge as the target head. Both relation-based disclosure
     /// and ordinary reads must use the same candidate. Never seed AccessCache
     /// with facts about an unpublished head.
-    pub fn merged_view(mut self, snapshot: crate::Snapshot) -> Self {
+    pub fn merged_view(mut self, snapshot: crate::Snapshot) -> Result<Self, Error> {
+        let changes = diff_rows(&self.head.snapshot.rows, &snapshot.rows)?;
+        self.certified = !changes.iter().any(moves_relation(&self.schema));
         self.access = None;
         self.merged = true;
         Arc::make_mut(&mut self.head).snapshot = snapshot;
         self.selected = self.head.clone();
-        self
+        Ok(self)
+    }
+
+    /// Whether this view shows a merge candidate, which carries the commit
+    /// id of the target it would land on without being that commit.
+    pub fn is_candidate(&self) -> bool {
+        self.merged
+    }
+
+    /// Whether the relation epoch decides these rows. False only on a merge
+    /// candidate that moves a row authorization reads: landing it would
+    /// start an epoch nothing was computed at.
+    pub fn epoch_certified(&self) -> bool {
+        self.certified
+    }
+
+    /// `commit` of the published history this unpublished head settles
+    /// over, on the root it was settled on. The candidate never fences it:
+    /// what the candidate would hide was disclosed before it.
+    pub fn settled_over(&self, commit: CommitId) -> Result<Self, Error> {
+        Self::at(
+            self.schema.clone(),
+            self.root.clone(),
+            self.audience,
+            Some(commit),
+        )
     }
 }

@@ -7,7 +7,7 @@
 //! branch, or its branch deleted) refuses every read rather than answering
 //! under authority that no longer stands.
 
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use worth_home::ReleaseFence;
@@ -18,6 +18,8 @@ use worth_store::BlobStore;
 
 use crate::home::{Core, DisclosureFingerprint, Fenced};
 use crate::{Error, Unknown};
+
+mod group;
 
 /// A pinned snapshot's state: the home, the reader, the commit it
 /// shows and the view current for the posture it was disclosed under.
@@ -33,6 +35,9 @@ pub(crate) struct Pinned {
     current: Mutex<Disclosed>,
     /// Rows disclosed by views this snapshot let go of.
     disclosed_before: AtomicU64,
+    /// Whether an attempt's reading was answered by a durable memo, which
+    /// carries no evidence of the rows behind it.
+    recalled: AtomicBool,
 }
 
 enum Fence {
@@ -104,6 +109,7 @@ impl Pinned {
                 earlier: Vec::new(),
             }),
             disclosed_before: AtomicU64::new(0),
+            recalled: AtomicBool::new(false),
         }
     }
 
@@ -122,7 +128,7 @@ impl Pinned {
             Fence::Confined(self.clone()),
             posture,
             // The entire preview is one answer. Keep even handled child
-            // refusals in the view checked by ReleaseFence::Settled.
+            // refusals in the view checked by `ReleaseFence::Settled`.
             if self.is_attempt() {
                 view.clone()
             } else {
@@ -138,45 +144,21 @@ impl Pinned {
         }
     }
 
+    /// Notes a reading answered by a durable memo: from here on, only this
+    /// snapshot's exact posture may release what it read.
+    pub(crate) fn note_recall(&self) {
+        self.recalled.store(true, Ordering::Release);
+    }
+
+    pub(crate) fn has_recalled(&self) -> bool {
+        self.recalled.load(Ordering::Acquire)
+    }
+
     pub(crate) fn answer_views(&self) -> Result<Vec<Arc<ReadView>>, Error> {
         let current = self.current.lock()?;
         let mut views = current.earlier.clone();
         views.push(current.view.clone());
         Ok(views)
-    }
-
-    /// Fence the entire observation, including errors, against a fresh head.
-    /// The selected root is retained directly, without a history walk.
-    pub(crate) fn group_total(
-        &self,
-        slot: usize,
-        owner: EntityId,
-        bucket: i64,
-        index: &'static str,
-    ) -> Result<(u64, i128), Error> {
-        let stale = || Error::SnapshotStale {
-            commit: self.origin.commit(),
-        };
-        if matches!(self.fence, Fence::Attempt) {
-            return Err(stale());
-        }
-        let open = || {
-            self.core
-                .try_open_view(self.origin.branch(), self.reader, None)?
-                .ok_or_else(stale)
-        };
-        again(|| {
-            let head = open()?;
-            let fence = ReleaseFence::Head(&head.view);
-            self.core.release_after(fence, None, || {
-                match head.view.group_total(&self.origin, slot, owner, bucket) {
-                    Err(worth_relational::Error::AggregateOverflow) => {
-                        Err(Error::AggregateOverflow { index })
-                    }
-                    total => Ok(total?),
-                }
-            })
-        })
     }
 
     /// The held view, read even through a poisoned lock: every critical

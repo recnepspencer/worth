@@ -1,9 +1,9 @@
 //! Direct footprint keys and disclosed changes for resident and durable reuse.
 use super::{MemoDisclosure, Reading, DIFF_LIMIT};
 use crate::disclose::Pinned;
-use crate::home::DisclosureFingerprint;
+use crate::home::{DisclosureFingerprint, Fenced};
 use crate::memo::{Cell, Versions};
-use crate::Error;
+use crate::{Error, Unknown};
 use std::collections::BTreeSet;
 use worth_id::{Derivation, Domain, EntityId, SchemaAspectId, TableId};
 use worth_query_decl::{FieldId, ProducerDecl, Reproducibility};
@@ -173,15 +173,29 @@ fn field_aspect(
     Ok((layout.table, layout.aspect_of(index)?))
 }
 
-/// A revocation at reopen could hide a previously visible deletion.
+/// `from` as this disclosure's reader saw it, or `None` once another
+/// posture would disclose it: a revocation at reopen could hide a
+/// previously visible deletion. An unpublished head is compared with the
+/// history it settles over, not with what the home published since.
 pub(super) fn previous(
     pinned: &Pinned,
     disclosure: &MemoDisclosure,
     from: worth_id::CommitId,
-) -> Result<Option<crate::home::Fenced>, Error> {
-    let opened = pinned
-        .core
-        .try_open_view(pinned.branch(), pinned.reader, Some(from))?;
+) -> Result<Option<Fenced>, Error> {
+    let opened = if pinned.is_attempt() {
+        let settled = disclosure.view.settled_over(from).map_err(Error::from);
+        Unknown::Commit
+            .absent(settled)?
+            .map(|view| {
+                let posture = view.posture()?.into();
+                Ok::<_, Error>(Fenced { posture, view })
+            })
+            .transpose()?
+    } else {
+        pinned
+            .core
+            .try_open_view(pinned.branch(), pinned.reader, Some(from))?
+    };
     Ok(opened.filter(|old| old.posture == disclosure.posture))
 }
 

@@ -1,5 +1,6 @@
 //! Directory snapshots coexist with a live writer, without recovery writes.
 mod governed;
+mod warm_memos;
 use super::super::fixture::{entrant, grant, SeenSize};
 use super::{
     config, image, in_directory, initial_owner, open, CreateOnly, Doc, Docs, Drive, DriveEdit,

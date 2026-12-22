@@ -17,7 +17,7 @@ use crate::git::{
 };
 use crate::indexes::IndexSet;
 use crate::pages::{Pages, Spilled};
-use crate::rows::{BranchCatalog, RowSpace};
+use crate::rows::{BranchCatalog, ClusterSpec, RowSpace, StorageTier};
 use crate::schema::{InvariantSetDigest, Schema};
 use crate::Error;
 
@@ -117,6 +117,37 @@ impl DbRoot {
         self.branches
             .get(&branch)
             .ok_or(Error::UnknownBranch(branch))
+    }
+
+    /// Whether what was decided here from the heads of `branches` stands on
+    /// `later`: each of those branches keeps its whole reference (head,
+    /// movements, sharing and rules) and its grants, and the home keeps
+    /// every authoritative row, so every principal, membership, grant,
+    /// protection, approval and record. Only rows of the evictable tier
+    /// may differ, which decide nothing: a memo written or dropped.
+    pub fn stands_on(
+        &self,
+        later: &Self,
+        branches: impl IntoIterator<Item = BranchId>,
+    ) -> Result<bool, Error> {
+        if self.home != later.home {
+            return Ok(false);
+        }
+        for branch in branches {
+            let reference = self.reference(branch)?;
+            if later.branches.get(&branch) != Some(reference)
+                || !self.home_rows.same_grants(&later.home_rows, branch)
+            {
+                return Ok(false);
+            }
+        }
+        let (changed, _) = self.home_rows.diff(&later.home_rows)?;
+        for row in changed {
+            if ClusterSpec::of(&row.key)?.tier != StorageTier::EvictableMemo {
+                return Ok(false);
+            }
+        }
+        Ok(true)
     }
 
     pub fn head(&self, branch: BranchId) -> Result<Arc<CommitNode>, Error> {

@@ -108,7 +108,8 @@ pub trait SnapshotRead<P>: sealed::Source<P> {
     }
 
     /// Run the same [`Confined`] callback as [`PinnedSnapshot::produce`].
-    /// On previews this reading and nested demands bypass the home's memo stores.
+    /// A preview answers this reading and nested demands from a committed
+    /// memo its changes leave valid, and records nothing in the home.
     fn produce<W: WorthProducer>(
         &self,
         reading: Reading<'_>,

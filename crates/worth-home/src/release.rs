@@ -35,11 +35,14 @@ pub enum ReleaseFence<'a> {
     /// A history or home-row answer that also depends on `branch` in the
     /// very same snapshot: both audiences compared at a single handoff.
     Across(&'a ReadView, BranchId),
-    /// Views of the head `preview` would settle, never published: judged
-    /// on the published root while the reader's authority there still
-    /// covers them, and otherwise on what the commit would settle on that
-    /// root now.
-    Settled(&'a CommitPreview, &'a [&'a ReadView]),
+    /// Views of the head `preview` would settle, never published. A
+    /// commit's are judged on the published root while the reader's
+    /// authority there still covers them, and otherwise on what the commit
+    /// would settle on that root now. A merge candidate's are released
+    /// while the heads, authority and policy that decided it stand, which
+    /// writing a memo never moves. The last views also answered from memos,
+    /// so they require exact posture as [`Self::Memo`]'s cached do.
+    Settled(&'a CommitPreview, &'a [&'a ReadView], &'a [&'a ReadView]),
 }
 
 impl Home {
@@ -79,7 +82,7 @@ impl Home {
             ReleaseFence::Across(view, branch) => view
                 .answer_on(branch)
                 .and_then(|other| self.release(&[view, &other], &[], deadline, false)),
-            ReleaseFence::Settled(preview, views) => preview.releases(views, deadline),
+            ReleaseFence::Settled(preview, seen, memo) => preview.releases(seen, memo, deadline),
         };
         match released {
             Ok(true) => answer,

@@ -91,7 +91,10 @@ or persisted entry. Nested work inside a typed callback contributes to
 the parent evidence without publishing independently.
 
 Ordinary `MemoWriter::produce_persisted` propagates persistence to nested demands.
-A plain pin never writes durable entries. Change the producer version when
+A plain pin, an isolated home and a preview never write durable entries, but
+answer from one that is still valid for their reader. An isolated home's
+`produce_persisted` keeps a miss in memory. A preview keeps nothing: it runs
+only the producers its changes reach. Change the producer version when
 its computation changes and the program version when disclosure rules change.
 Demanding an ancestor or closing a wait cycle returns
 `Error::CyclicProducerDependency`. A seventeenth active demand stops with

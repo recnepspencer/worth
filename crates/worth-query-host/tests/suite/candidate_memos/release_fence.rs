@@ -1,0 +1,249 @@
+//! What a merge candidate disclosed is handed over while the heads and the
+//! authority that decided it stand. Writing a memo, or committing to a
+//! branch the merge never read, moves neither. Everything else refuses,
+//! and the refusal leaves the home as the concurrent change left it.
+
+use worth_query_host::{
+    Ability, BranchId, BranchProtection, CommitId, Error, GrantTarget, Home, PinnedSnapshot,
+    Reading, RefOrigin, ScopeKey, Session, SnapshotRead, MAIN,
+};
+
+use super::super::fixture::{grant, text, Cad, Part, PartCount, Unit, OWNER, VIEWER};
+use super::{edit, workspace, Id};
+
+struct World {
+    home: Home<Cad>,
+    merger: Session<Cad>,
+    source: BranchId,
+    /// A branch the merge never reads.
+    other: BranchId,
+    parts: Vec<Id>,
+}
+
+/// Every fact a partial publication could have moved.
+type Facts = (
+    [CommitId; 3],
+    Vec<(String, BranchId)>,
+    BranchProtection,
+    u64,
+);
+
+type Meanwhile = fn(&World);
+
+impl World {
+    fn new() -> Self {
+        let (home, merger, source, parts) = workspace();
+        edit(&merger, source, |w| w.set(parts[0], Part::X, 90));
+        let other = merger.branches().create("other").unwrap();
+        for (label, target) in [("publish", MAIN), ("freeze", source)] {
+            let target = GrantTarget::Branch(target);
+            let who = merger.principal();
+            grant(&home, (label, who), &[Ability::Protect], target);
+        }
+        let world = Self {
+            home,
+            merger,
+            source,
+            other,
+            parts,
+        };
+        world.persist(&world.merger.pin().unwrap(), 1);
+        world
+    }
+
+    fn persist(&self, pin: &PinnedSnapshot<Cad>, i: usize) -> u64 {
+        let rows = [self.parts[i].id()];
+        let reading = Reading::for_rows(b"position", &rows);
+        self.home
+            .produce_persisted::<PartCount>(pin, reading, |reads| {
+                Ok(reads.view(self.parts[i])?.x as u64)
+            })
+            .unwrap()
+    }
+
+    fn facts(&self) -> Facts {
+        let session = self.home.session(self.merger.principal()).unwrap();
+        let branches = session.branches();
+        let heads = [MAIN, self.source, self.other].map(|branch| {
+            branches.switch(branch).unwrap();
+            session.pin().unwrap().commit()
+        });
+        (
+            heads,
+            branches.list("").unwrap(),
+            self.home.governance().protection(self.source).unwrap(),
+            self.home.media_counters().writes,
+        )
+    }
+
+    /// Inspects the candidate while `meanwhile` changes the home, and
+    /// answers with the facts as `meanwhile` left them. Reads part 1
+    /// through its memo when `recalls`, else the row the merge changes.
+    fn inspect(&self, recalls: bool, meanwhile: Meanwhile) -> (Result<u64, Error>, Facts) {
+        let branches = self.merger.branches();
+        let review = branches.preview_merge(self.source, None).unwrap();
+        let mut left = None;
+        let answer = review.with_candidate(&review.resolutions(), |candidate| {
+            let read = if recalls {
+                let rows = [self.parts[1].id()];
+                let reading = Reading::for_rows(b"position", &rows);
+                candidate.produce::<PartCount>(reading, |_| panic!("its memo stands"))?
+            } else {
+                candidate.view(self.parts[0])?.x as u64
+            };
+            meanwhile(self);
+            left = Some(self.facts());
+            Ok(read)
+        });
+        (answer, left.unwrap())
+    }
+}
+
+#[test]
+fn a_memo_or_an_unrelated_branch_written_during_a_preview_voids_nothing() {
+    let quiet: [(&str, Meanwhile); 2] = [
+        ("memo", |w| {
+            let writes = w.home.media_counters().writes;
+            assert_eq!(w.persist(&w.merger.pin().unwrap(), 4), 4);
+            assert!(w.home.media_counters().writes > writes);
+        }),
+        ("unrelated branch", |w| {
+            edit(&w.merger, w.other, |d| d.set(w.parts[0], Part::Y, 3));
+        }),
+    ];
+    for (name, meanwhile) in quiet {
+        for (recalls, value) in [(false, 90), (true, 1)] {
+            let world = World::new();
+            let (answer, left) = world.inspect(recalls, meanwhile);
+            assert_eq!(answer.unwrap(), value, "{name}");
+            assert_eq!(world.facts(), left, "{name}");
+            let branches = world.merger.branches();
+            branches
+                .merge_branch(world.source, None, None, None)
+                .unwrap();
+            let landed = world.merger.pin().unwrap();
+            assert_eq!(landed.view(world.parts[0]).unwrap().x, 90, "{name}");
+        }
+    }
+}
+
+fn refuses(moves: &[(&str, Meanwhile)]) {
+    for &(name, meanwhile) in moves {
+        for recalls in [false, true] {
+            let world = World::new();
+            let (answer, left) = world.inspect(recalls, meanwhile);
+            assert!(
+                matches!(answer, Err(Error::ReleaseUnavailable)),
+                "{name}: {answer:?}"
+            );
+            assert_eq!(world.facts(), left, "{name}: the refusal wrote nothing");
+        }
+    }
+}
+
+#[test]
+fn a_moved_target_or_source_head_refuses_the_candidate() {
+    refuses(&[
+        ("target", |w| {
+            edit(&w.merger, MAIN, |d| d.set(w.parts[5], Part::Y, 1));
+        }),
+        ("source", |w| {
+            edit(&w.merger, w.source, |d| d.set(w.parts[5], Part::Y, 1));
+        }),
+        ("target, there and back", |w| {
+            edit(&w.merger, MAIN, |d| d.set(w.parts[5], Part::Y, 1));
+            w.merger.history().undo().unwrap();
+        }),
+    ]);
+}
+
+#[test]
+fn moved_authority_membership_or_protection_refuses_the_candidate() {
+    refuses(&[
+        ("registration", |w| {
+            w.home.governance().register_principal(b"auditor").unwrap();
+        }),
+        ("scope grant", |w| {
+            let who = w.merger.principal();
+            let scope = GrantTarget::Scope(ScopeKey::__from_raw_storage(9));
+            grant(&w.home, ("elsewhere", who), VIEWER, scope);
+        }),
+        // To another principal: the merger's own posture never moves.
+        ("target branch grant", |w| {
+            let editor = w.home.governance().find_principal(b"editor").unwrap().0;
+            grant(&w.home, ("more", editor), OWNER, GrantTarget::Branch(MAIN));
+        }),
+        ("source branch grant", |w| {
+            let editor = w.home.governance().find_principal(b"editor").unwrap().0;
+            let source = GrantTarget::Branch(w.source);
+            grant(&w.home, ("more", editor), OWNER, source);
+        }),
+        ("target branch revocation", |w| {
+            let governance = w.home.governance();
+            let id = governance.grant_id(b"publish");
+            governance.revoke(GrantTarget::Branch(MAIN), id).unwrap();
+        }),
+        ("membership", |w| {
+            let governance = w.home.governance();
+            let editor = governance.find_principal(b"editor").unwrap().0;
+            governance.add_member(editor, w.merger.principal()).unwrap();
+        }),
+        ("protection", |w| {
+            let frozen = BranchProtection::open().forbid_direct_writes();
+            w.home.governance().protect(w.source, frozen).unwrap();
+        }),
+    ]);
+}
+
+#[test]
+fn a_moved_record_a_publication_may_rest_on_refuses_the_candidate() {
+    refuses(&[
+        ("record of the target", |w| {
+            edit(&w.merger, MAIN, |d| d.set(w.parts[2], Part::COST, 1));
+        }),
+        ("record every branch shares", |w| {
+            let head = w.merger.pin().unwrap().commit();
+            let unit = |per_metre| Unit {
+                code: text("mm"),
+                per_metre,
+                supplier: None,
+            };
+            w.home.govern(|g| g.put_record(unit(1000))).unwrap();
+            assert_eq!(w.merger.pin().unwrap().commit(), head);
+        }),
+    ]);
+}
+
+#[test]
+fn a_landing_resting_on_a_record_moved_since_its_preview_publishes_nothing() {
+    let world = World::new();
+    let waiver = world.parts[2];
+    let stamp = || world.merger.pin().unwrap().stamp(waiver).unwrap();
+    let land = |stamp| {
+        let refs = world.merger.branches().ref_transaction()?;
+        refs.pin("snapshot/reviewed", RefOrigin::LandedCommit)
+            .protect(
+                world.source,
+                BranchProtection::open().forbid_direct_writes(),
+            )
+            .expect_stamp(waiver, stamp)
+            .merge(world.source, None, None, None)
+    };
+    let checked = stamp();
+    let (answer, _) = world.inspect(true, |w| {
+        w.persist(&w.merger.pin().unwrap(), 4);
+    });
+    assert_eq!(answer.unwrap(), 1);
+    edit(&world.merger, MAIN, |w| w.set(waiver, Part::X, 7));
+    let before = world.facts();
+    let refused = land(checked).unwrap_err();
+    assert!(
+        matches!(&refused, Error::Relational(e)
+            if **e == worth_relational::Error::ExpectationFailed { entity: waiver.id() }),
+        "{refused:?}"
+    );
+    assert_eq!(world.facts(), before);
+    land(stamp()).unwrap();
+    let landed = world.merger.pin().unwrap();
+    assert_eq!(landed.view(world.parts[0]).unwrap().x, 90);
+}
