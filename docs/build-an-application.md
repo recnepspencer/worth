@@ -621,6 +621,8 @@ For inspection alongside a writer, use
 producers or rules, call `open_read_only()` on the `ExistingOnly` builder.
 The returned `IsolatedHome` exposes governed snapshots without sessions,
 actions, checkpointing or a memo writer. It never creates or locks a file.
+Its `produce_persisted` answers from a durable [memo](memoization.md) still
+valid for the reader and keeps a miss in memory.
 It selects the last published durable prefix, excluding pending writes and
 incomplete journal tails. Reopen to select a newer commit. A later durable
 revocation can still withhold a read. A checkpoint or collection that
@@ -2701,7 +2703,10 @@ vote returns `Recorded` and each rule assesses it at the current fence.
   and `resolve_side` as on a published pin. Pass the same `Reading` and
   `Confined` callback you use with `MemoWriter::produce_persisted` to
   `p.produce::<W>(reading, inspect)`. Nested producers see the same settled
-  rows, edges and required outputs. No reading uses the home's memo caches.
+  rows, edges and required outputs. A reading answers from the reader's
+  committed memo, resident or durable, while the candidate leaves everything
+  that memo rests on alone. Otherwise it runs on the candidate. A preview
+  never writes a memo.
   Hidden disputes keep the target during inspection and may prevent landing.
   Preview the complete choices again, then pass `Some(&choices)` and
   `Some(review.digest())` from that final preview to `merge_branch`.

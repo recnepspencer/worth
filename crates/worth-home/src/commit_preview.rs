@@ -11,7 +11,7 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use worth_id::{BranchId, CommitSeq, Stamp};
+use worth_id::{BranchId, CommitSeq, RefusalKind, Stamp};
 use worth_relational::{admit, apply, ActAsPrincipalOp, ActOp, GatePass, GatedOp};
 use worth_relational::{DbRoot, LogPosition, Prepared, ReadView, Reader, Tx};
 use worth_store::BlobStore;
@@ -83,7 +83,8 @@ impl CommitPreview {
     /// root now, so rows and edges only the commit makes judge as the
     /// commit would leave them. A commit that would no longer settle there
     /// (a commit on that root loses the race, as its retry would) releases
-    /// nothing. `cached` views also answered from durable memos.
+    /// nothing; damaged storage met there is returned as that error.
+    /// `cached` views also answered from durable memos.
     pub(super) fn releases(
         &self,
         views: &[&ReadView],
@@ -116,12 +117,23 @@ impl CommitPreview {
                     return Ok(Some(self.root.clone()));
                 }
                 match self.home.settle(prepared, published, *fresh) {
-                    Err(failed) if failed.is_fatal() => Err(failed),
+                    Err(failed) if is_fault(&failed) => Err(failed),
                     // Refused on the moved root: no root to judge on.
                     settled => Ok(settled.ok()),
                 }
             })
     }
+}
+
+/// Whether settling broke down rather than refused the commit: the home
+/// failed, or a page or blob it had to read is damaged. That decides
+/// nothing about the reader, so it is told as the commit would tell it.
+/// Damage to one artifact stops no other Home work, so it is wider than
+/// [`Error::is_fatal`]. A failure whose shape may disclose a row stays
+/// withheld.
+fn is_fault(failed: &Error) -> bool {
+    let spec = failed.spec();
+    failed.is_fatal() || (spec.kind == RefusalKind::Internal && spec.s8_oracle_safe)
 }
 
 impl Home {
