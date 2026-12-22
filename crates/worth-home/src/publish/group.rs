@@ -11,13 +11,8 @@ use worth_value::Timestamp;
 
 use crate::posture::notify_all;
 
-use crate::proposal::Edit;
+use crate::proposal::Edits;
 use worth_id::CommitId;
-use worth_relational::Reader;
-pub(crate) struct Edits {
-    pub(crate) reader: Reader,
-    pub(crate) edits: Vec<Edit>,
-}
 
 pub(crate) enum FenceCheck {
     Ordinary,

@@ -1,7 +1,8 @@
 //! Declared branch policies lowered onto the spine: each gate becomes a
 //! relational gate reading its entity's field aspects, its scope and check
 //! translated exactly as an invariant's are, each row with how it stood
-//! before the movement and the movement with the principal making it; each approval rule becomes
+//! before the movement and the movement with the principal making it
+//! and the refs it publishes; each approval rule becomes
 //! the spine's approval rule, a field trigger naming the field's aspect. The spine decides gates on every
 //! ref movement and quorums on every merge; the host only translates.
 
@@ -104,6 +105,7 @@ fn landing(landing: &GateLanding) -> Landing {
         actor: landing.actor.map(Principal::new),
         source_head: landing.source_head,
         bases: landing.bases.clone(),
+        edits: landing.edits.clone(),
     }
 }
 

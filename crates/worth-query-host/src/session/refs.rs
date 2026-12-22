@@ -2,8 +2,9 @@
 use super::{Approval, SessionBranches};
 use crate::{
     Ability, ApprovalDigest, BranchId, BranchProtection, CommitId, Error, MergeResolutions,
-    Receipt, RefOrigin, Sharing,
+    Receipt, RefOrigin, Sharing, Stamp,
 };
+use worth_query_decl::{Declares, Entity, EntityRef, WorthEntity};
 
 /// A session-bound ref publication. Edits are inert until merge or publish.
 #[must_use]
@@ -53,6 +54,20 @@ impl<P> RefTransaction<'_, P> {
     pub fn set_sharing(mut self, branch: BranchId, sharing: Sharing) -> Self {
         self.sharing.push(branch);
         self.refs = self.refs.set_sharing(branch, sharing);
+        self
+    }
+
+    /// Publish only if the newest stamp of `row` on the target is still
+    /// `stamp`, as [`PinnedSnapshot::stamp`](crate::PinnedSnapshot::stamp)
+    /// answered it to this principal; `None` expects a row absent or
+    /// hidden. The fence judges it on the root it publishes onto, before
+    /// the landing: a mismatch refuses the landing and every edit with
+    /// `ExpectationFailed`. A preview seals it in the digest unjudged.
+    pub fn expect_stamp<E: WorthEntity>(mut self, row: EntityRef<E>, stamp: Option<Stamp>) -> Self
+    where
+        P: Declares<Entity, E>,
+    {
+        self.refs = self.refs.expect_stamp(row.id(), stamp);
         self
     }
 

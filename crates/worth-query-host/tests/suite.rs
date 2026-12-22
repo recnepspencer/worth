@@ -126,6 +126,8 @@ mod suite {
     mod principal_grants;
     mod producer_dependencies;
     mod provider_standing_list;
+    mod publication_gates;
+    mod publication_preconditions;
     mod query_pages;
     mod rank_stage_holds;
     mod ranked_ties;

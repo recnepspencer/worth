@@ -5,10 +5,10 @@ use worth_id::BranchId;
 
 use super::root::DbRoot;
 use super::splice::{Staged, Step};
-use super::RefOrigin;
 use crate::constraints::ForkGrantCeiling;
 use crate::git::{BranchRef, DurabilityPolicy, Execution, Sharing};
 use crate::Error;
+use worth_authz::RefOrigin;
 
 // v2-guard: plain-data
 pub(super) struct Opened {

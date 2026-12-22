@@ -90,8 +90,8 @@ pub use row::{
 pub use worth_authz::{
     Ability, AbilityId, ApprovalClause, AuthChallengePolicy, AuthorSet, BranchAuthorization,
     BranchPolicyId, BranchProtection, Bypass, Comparison, DisclosedField, FieldPolicy, GateId, Hop,
-    HopPredicate, PathEffect, PathRule, PurposeId, QuorumExpr, RebacPolicy, RelationKind, Rights,
-    RowFilter, RowOrder, RuleId, SortDirection,
+    HopPredicate, PathEffect, PathRule, PublicationEdit, PublicationEdits, PurposeId, QuorumExpr,
+    RebacPolicy, RefOrigin, RelationKind, Rights, RowFilter, RowOrder, RuleId, SortDirection,
 };
 pub use worth_id::{Derivation, EntityId, ScopeKey, TableId};
 pub use worth_macros::{

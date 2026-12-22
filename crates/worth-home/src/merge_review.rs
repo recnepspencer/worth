@@ -81,7 +81,7 @@ impl Home {
         let mut selected = Vec::new();
         let views = self.views_of(&root, pair, reader)?;
         let seen = Some((reader, &views));
-        let publication = Publication::new(intent, &[], false);
+        let publication = Publication::new(intent, None, false);
         let mut review = self.reviewed(preview, &root, pair, (&accepted, &publication), seen)?;
         let [into, from] = bound;
         // A source-pinned proposal can survive an unrelated target advance.
@@ -152,7 +152,7 @@ impl Home {
                 return Ok(None);
             }
             let choices = resolutions(&draft.choices);
-            let publication = Publication::new(intent, &[], false);
+            let publication = Publication::new(intent, None, false);
             let mut review = self.reviewed(
                 &pass,
                 &root,

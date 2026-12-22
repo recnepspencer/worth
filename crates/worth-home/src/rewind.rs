@@ -130,6 +130,7 @@ impl Home {
             actor: by.map(Reader::principal),
             source_head: None,
             bases: Vec::new(),
+            edits: Default::default(),
         };
         self.ref_gates(
             root,

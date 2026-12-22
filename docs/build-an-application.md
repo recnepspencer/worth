@@ -2585,6 +2585,23 @@ For a publication without a merge use `BranchHead` and finish with
 `.publish(None)?`. All edits use the authority in force before the publication.
 A tag on the opening head also needs direct-write permission.
 
+When the decision to publish rests on a record, such as a policy or a
+waiver, state the stamp you checked:
+
+```rust
+let checked = session.pin()?.stamp(waiver)?;
+// ... verify the waiver ...
+let refs = session.branches().ref_transaction()?
+    .pin("release/v1", RefOrigin::LandedCommit)
+    .expect_stamp(waiver, checked);
+```
+
+The fence compares it with the target's record as you observe it, before the
+landing. A record written, deleted or created since refuses the merge and
+every edit with `REL_EXPECTATION_FAILED`. `None` expects an absent record; one
+hidden from you answers the same. The approval digest binds each stamp, so a
+reviewer and the lander must state the same ones. A preview does not judge them.
+
 To keep votes across unrelated target commits, bind the release terms before
 previewing. Here `team` is the additional group principal and `issuer` is the
 issuer trusted by `HomeConfig::fresh_auth`. The application supplies verified
@@ -2746,6 +2763,9 @@ vote returns `Recorded` and each rule assesses it at the current fence.
   ref; compare it with a `Principal` field of the row (`submitted_by:
   Principal`, set from `Principal::new(session.principal())`) to say "the
   submitter does not approve". An invariant's rows have no prior state.
+  `landing.edits.iter()` gives each `PublicationEdit` a ref transaction
+  publishes in the same frame, so a release gate can refuse a merge without
+  its pin, tag or freeze. Other movements publish none.
 - **Public gate reasons.** In a `WorthGate` implementation declare
   `const REASONS: &'static [&'static str] = &["reopen", "delete"];`.
   A check can return

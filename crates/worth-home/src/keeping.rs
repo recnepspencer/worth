@@ -66,7 +66,7 @@ impl Home {
                     ops.push(RefOp::OpenRef {
                         branch: id,
                         from: branch,
-                        origin: worth_relational::RefOrigin::BranchHead,
+                        origin: worth_authz::RefOrigin::BranchHead,
                         durability: root.reference(branch)?.durability,
                         pinned: false,
                         gesture_of: None,

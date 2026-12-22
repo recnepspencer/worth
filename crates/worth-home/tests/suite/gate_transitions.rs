@@ -157,6 +157,7 @@ fn a_gate_learns_who_moves_the_ref_and_tells_a_revert_from_a_commit_and_an_undo(
         .unwrap();
     home.undo(MAIN, Some(principal(ALICE))).unwrap();
     let moves: Vec<_> = (seen.lock().unwrap().iter())
+        .inspect(|(landing, _)| assert!(landing.edits.is_empty(), "{landing:?}"))
         .map(|(landing, _)| (landing.movement, landing.actor))
         .collect();
     let alice = Some(principal(ALICE));

@@ -17,7 +17,7 @@ impl Home {
         action: ActionPlan,
         terms: &BranchIntent,
     ) -> Result<(ApprovalProposal, ApprovalReadiness), Error> {
-        let mut publication = Publication::new(terms, &[], true);
+        let mut publication = Publication::new(terms, None, true);
         publication.action = Some(action);
         let (landing, readiness) = self.review_merge(
             pair,
