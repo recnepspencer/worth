@@ -3,6 +3,7 @@
 use super::{keys, Cached, Dependency, Error, MemoDisclosure, Pinned, Reading, Versions};
 use crate::memo::{Cell, Selector};
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 use worth_query_decl::ProducerDecl;
 use worth_value::{InlineBytes, Value};
 
@@ -17,6 +18,24 @@ fn producer(pinned: &Pinned, name: &str) -> Option<ProducerDecl> {
         .copied()
 }
 
+/// The versions at the caller's commit of what an answer computed at
+/// `from` read. An unpublished head shares its comparison with nobody.
+fn versions_since(
+    pinned: &Pinned,
+    disclosure: &MemoDisclosure,
+    from: worth_id::CommitId,
+    scope: keys::Projection,
+) -> Result<Option<Arc<Versions>>, Error> {
+    let to = disclosure.commit();
+    let mut changed_since = |from| keys::changed_since(pinned, disclosure, from, scope);
+    if pinned.is_attempt() {
+        let changed = changed_since(from)?;
+        return Ok(changed.map(|c| Arc::new(Versions::fresh(from).advanced(to, &c))));
+    }
+    let audience = keys::audience(pinned, disclosure, scope);
+    (pinned.core.footprints.lock()?).between(audience, (from, to), &mut changed_since)
+}
+
 pub(super) fn valid(
     pinned: &Pinned,
     disclosure: &MemoDisclosure,
@@ -28,19 +47,16 @@ pub(super) fn valid(
         return Ok(true);
     }
     let base = Versions::fresh(cached.from);
-    let mut changes = BTreeMap::new();
-    let mut versions = |scope| -> Result<Option<std::sync::Arc<Versions>>, Error> {
-        let advanced = match changes.entry(scope) {
-            std::collections::btree_map::Entry::Occupied(entry) => entry.into_mut(),
-            std::collections::btree_map::Entry::Vacant(entry) => {
-                let Some(changed) = keys::changed_since(pinned, disclosure, cached.from, scope)?
-                else {
-                    return Ok(None);
-                };
-                entry.insert(std::sync::Arc::new(base.advanced(commit, &changed)))
-            }
+    let mut compared = BTreeMap::new();
+    let mut versions = |scope| -> Result<Option<Arc<Versions>>, Error> {
+        if let Some(versions) = compared.get(&scope) {
+            return Ok(Some(Arc::clone(versions)));
+        }
+        let Some(versions) = versions_since(pinned, disclosure, cached.from, scope)? else {
+            return Ok(None);
         };
-        Ok(Some(advanced.clone()))
+        compared.insert(scope, Arc::clone(&versions));
+        Ok(Some(versions))
     };
     let mut previous = None;
     let mut readings = Vec::new();

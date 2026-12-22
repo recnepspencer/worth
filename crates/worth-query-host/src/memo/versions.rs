@@ -1,196 +1,266 @@
-//! Footprint versions: for one audience (a posture on a branch, over the
-//! commits of one relation epoch), the identity of what each table, row,
-//! field and declared adjacency discloses at a commit. A version is the
-//! commit at which content was last seen to change, so equal versions name equal
-//! disclosed content. Versions advance from the audience's previous commit
-//! by the disclosed rows that differ since it, so a commit costs what it
-//! changed, and an edit of one row leaves every other row's version where
-//! it was. When the previous commit cannot
-//! be diffed against (it left the branch, or too much changed), every
-//! version restarts at the new commit: a counted, correct fallback.
+//! Footprint versions: for one audience, the identity of what each table,
+//! row, field and declared adjacency discloses at a commit. A version is a
+//! commit whose content the cell still discloses, so equal versions name
+//! equal disclosed content.
+//!
+//! Each table and relation has its own history, shared by every later
+//! commit's versions until a commit changes it. The cells a commit changed
+//! there form one sorted run. Runs merge once a newer one reaches half the
+//! size of its elder, so a lookup is a binary search in each of at most
+//! logarithmically many runs, and an advance costs what it changed, not
+//! what changed before it.
+//!
+//! No change is too large to follow. Past [`CELLS_KEPT`] cells, a table or
+//! relation is told as one: all its cells move to the commit. Only a
+//! commit that changed it can do that. What others change never moves it.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use worth_id::{BranchId, CommitId, EntityId, SchemaAspectId, TableId};
+use worth_id::{CommitId, EntityId, SchemaAspectId, TableId};
 
-use crate::Error;
+/// How many cells one comparison names one by one. Histories may hold twice
+/// as many, counting a cell once in each run that names it, and one grant
+/// for each table and relation they follow.
+pub(super) const CELLS_KEPT: usize = 1 << 18;
 
-/// How many changed row fields one audience tracks before it restarts.
-const ROW_CAP: usize = 4096;
-/// How many commits' versions one audience keeps.
-const COMMITS_KEPT: usize = 64;
-/// How many audiences the clock follows.
-const AUDIENCES_KEPT: usize = 256;
+/// How many cells of one table or relation are named however many the others
+/// hold, so one that filled the histories cannot take the rest cold with
+/// every commit. A table's columns count toward it like its rows.
+const CELLS_GRANTED: usize = 1 << 13;
 
-/// A row field or a relation's disclosed adjacency. Relation kinds and
-/// field aspects may have the same numeric id.
-#[derive(Clone, Copy, Eq, Ord, PartialEq, PartialOrd)]
+/// One thing a footprint names. Relation kinds and field aspects may have
+/// the same numeric id.
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub(crate) enum Cell {
-    Field(EntityId, SchemaAspectId),
+    Table(TableId),
+    /// One field aspect across every row of its table.
+    Column(TableId, SchemaAspectId),
     Adjacency(u32),
+    Row(EntityId),
+    Field(EntityId, SchemaAspectId),
     Incident(u32, EntityId),
 }
 
-/// The disclosed content identity of every table, row and field at one
-/// commit.
+/// One table or relation, whose cells are told as one when there are too
+/// many to name.
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub(crate) enum Group {
+    Rows(TableId),
+    Owners(u32),
+}
+
+impl Cell {
+    fn group(self) -> Group {
+        match self {
+            Self::Table(table) | Self::Column(table, _) => Group::Rows(table),
+            Self::Row(row) | Self::Field(row, _) => Group::Rows(row.table()),
+            Self::Adjacency(kind) | Self::Incident(kind, _) => Group::Owners(kind),
+        }
+    }
+}
+
+/// The groups of `cells` to tell as one, largest first, until at most half
+/// of `kept` cells are named, so the next collapse is as far away.
+fn oversized(cells: impl Iterator<Item = Cell>, kept: usize) -> BTreeSet<Group> {
+    let (mut named, mut sizes) = (0_usize, BTreeMap::<Group, usize>::new());
+    for cell in cells {
+        named += 1;
+        *sizes.entry(cell.group()).or_default() += 1;
+    }
+    let mut collapsed = BTreeSet::new();
+    while named > kept / 2 {
+        let Some((group, size)) = sizes
+            .iter()
+            .map(|(group, size)| (*group, *size))
+            .max_by_key(|(group, size)| (*size, std::cmp::Reverse(*group)))
+        else {
+            break;
+        };
+        sizes.remove(&group);
+        named -= size;
+        collapsed.insert(group);
+    }
+    collapsed
+}
+
+/// The disclosed cells that differ between two commits, gathered as a paged
+/// diff hands them over and never more than [`CELLS_KEPT`] of them at once.
+#[derive(Default)]
+pub(crate) struct Changes {
+    cells: BTreeSet<Cell>,
+    collapsed: BTreeSet<Group>,
+}
+
+impl Changes {
+    /// A field change also moves its row, its table and its column.
+    pub(crate) fn field(&mut self, entity: EntityId, aspect: SchemaAspectId) {
+        self.note(Cell::Table(entity.table()));
+        self.note(Cell::Column(entity.table(), aspect));
+        self.note(Cell::Row(entity));
+        self.note(Cell::Field(entity, aspect));
+    }
+
+    pub(crate) fn note(&mut self, cell: Cell) {
+        if self.collapsed.contains(&cell.group()) {
+            return;
+        }
+        self.cells.insert(cell);
+        if self.cells.len() > CELLS_KEPT {
+            self.collapsed
+                .extend(oversized(self.cells.iter().copied(), CELLS_KEPT));
+            self.cells
+                .retain(|cell| !self.collapsed.contains(&cell.group()));
+        }
+    }
+
+    /// Every owner of `kind` moved, or too many to name.
+    pub(crate) fn all_owners(&mut self, kind: u32) {
+        let group = Group::Owners(kind);
+        self.collapsed.insert(group);
+        self.cells.retain(|cell| cell.group() != group);
+    }
+}
+
+/// Cells ascending, each with its version.
+type Run = Arc<[(Cell, CommitId)]>;
+
+/// What changed in one table or relation.
+#[derive(Default)]
+struct History {
+    /// Oldest first, each at least twice as long as the next.
+    runs: Vec<Run>,
+    /// The version of the cells no run names, once the group was collapsed.
+    floor: Option<CommitId>,
+}
+
+impl History {
+    fn cell(&self, cell: Cell) -> Option<CommitId> {
+        self.runs
+            .iter()
+            .rev()
+            .find_map(|run| {
+                let at = run.binary_search_by_key(&cell, |(cell, _)| *cell).ok()?;
+                run.get(at).map(|(_, version)| *version)
+            })
+            .or(self.floor)
+    }
+
+    fn held(&self) -> usize {
+        self.runs.iter().map(|run| run.len()).sum()
+    }
+
+    fn collapsed(commit: CommitId) -> Self {
+        Self {
+            runs: Vec::new(),
+            floor: Some(commit),
+        }
+    }
+
+    /// This history followed by the cells of `run`.
+    fn followed(&self, mut run: Run) -> Self {
+        let mut runs = self.runs.clone();
+        while let Some(older) = runs.pop_if(|older| older.len() < 2 * run.len()) {
+            run = merged(&older, &run);
+        }
+        runs.push(run);
+        Self {
+            runs,
+            floor: self.floor,
+        }
+    }
+}
+
+/// The disclosed content identity of every cell at one commit.
 pub(crate) struct Versions {
     base: CommitId,
-    tables: BTreeMap<TableId, CommitId>,
-    rows: BTreeMap<EntityId, CommitId>,
-    fields: BTreeMap<(TableId, SchemaAspectId), CommitId>,
-    cells: BTreeMap<Cell, CommitId>,
+    histories: BTreeMap<Group, Arc<History>>,
 }
 
 impl Versions {
     pub(crate) fn fresh(base: CommitId) -> Self {
         Self {
             base,
-            tables: BTreeMap::new(),
-            rows: BTreeMap::new(),
-            fields: BTreeMap::new(),
-            cells: BTreeMap::new(),
+            histories: BTreeMap::new(),
         }
-    }
-
-    pub(crate) fn table(&self, table: TableId) -> CommitId {
-        self.tables.get(&table).copied().unwrap_or(self.base)
-    }
-
-    pub(crate) fn row(&self, entity: EntityId) -> CommitId {
-        self.rows.get(&entity).copied().unwrap_or(self.base)
-    }
-
-    /// The version of field aspect `aspect` across every row of `table`.
-    pub(crate) fn field(&self, table: TableId, aspect: SchemaAspectId) -> CommitId {
-        self.fields
-            .get(&(table, aspect))
-            .copied()
-            .unwrap_or(self.base)
     }
 
     pub(crate) fn cell(&self, cell: Cell) -> CommitId {
-        self.cells.get(&cell).copied().unwrap_or(self.base)
+        self.histories
+            .get(&cell.group())
+            .and_then(|history| history.cell(cell))
+            .unwrap_or(self.base)
     }
 
-    /// Advance changed fields and adjacency to `commit`. Only a field
-    /// change also moves the versions of its containing row and table.
-    pub(crate) fn advanced(&self, commit: CommitId, changed: &BTreeSet<Cell>) -> Self {
+    /// How many cells the runs hold, a cell in two runs counted twice.
+    pub(super) fn held(&self) -> usize {
+        self.histories.values().map(|history| history.held()).sum()
+    }
+
+    /// These versions with every cell of `changed` moved to `commit`. A
+    /// table or relation it does not name keeps its history as it is.
+    pub(crate) fn advanced(&self, commit: CommitId, changed: &Changes) -> Self {
+        let mut histories = self.histories.clone();
+        let mut runs = BTreeMap::<_, Vec<_>>::new();
+        for cell in &changed.cells {
+            let run = runs.entry(cell.group()).or_default();
+            run.push((*cell, commit));
+        }
+        for (group, run) in &runs {
+            let history = histories.entry(*group).or_default();
+            *history = Arc::new(history.followed(run.as_slice().into()));
+        }
+        for group in &changed.collapsed {
+            histories.insert(*group, Arc::new(History::collapsed(commit)));
+        }
         let mut next = Self {
             base: self.base,
-            tables: self.tables.clone(),
-            rows: self.rows.clone(),
-            fields: self.fields.clone(),
-            cells: self.cells.clone(),
+            histories,
         };
-        for &cell in changed {
-            if let Cell::Field(entity, aspect) = cell {
-                next.rows.insert(entity, commit);
-                next.tables.insert(entity.table(), commit);
-                next.fields.insert((entity.table(), aspect), commit);
-            }
-            next.cells.insert(cell, commit);
-        }
+        next.make_room(commit, runs.into_keys());
         next
     }
-}
 
-/// One audience's versions: the latest commit it advanced to, and the
-/// versions of the commits it saw most recently.
-#[derive(Default)]
-struct Line {
-    latest: Option<CommitId>,
-    seen: BTreeMap<CommitId, (u64, Arc<Versions>)>,
-    used: u64,
-}
-
-/// One audience: a disclosure posture's bytes, the branch it reads, and
-/// the relation epoch of the commit read. The posture names the head's
-/// edges, but a historical commit is disclosed through its own edges too,
-/// so two commits under one posture differ by their rows' changes alone
-/// only when they share an epoch; versions never advance across epochs.
-/// The final component isolates an owner-scoped relation. Its clock
-/// advances only on those readings, including across intervening row reads.
-pub(crate) type Audience = (
-    [u8; 32],
-    BranchId,
-    CommitId,
-    Option<(&'static str, Option<&'static [worth_query_decl::FieldId]>)>,
-);
-
-/// The versions of every audience the home's memo followed recently.
-#[derive(Default)]
-pub(crate) struct FootprintClock {
-    lines: BTreeMap<Audience, Line>,
-    tick: u64,
-    restarts: u64,
-}
-
-/// The disclosed row fields that differ between a previous commit and the
-/// one asked about; `None` when the two cannot be diffed within the bound.
-pub(crate) type ChangedSince<'d> =
-    &'d mut dyn FnMut(CommitId) -> Result<Option<BTreeSet<Cell>>, Error>;
-
-impl FootprintClock {
-    /// The versions `audience` sees at `commit`, advanced from the latest
-    /// commit it saw by what `changed_since` reports.
-    pub(crate) fn at(
-        &mut self,
-        audience: Audience,
-        commit: CommitId,
-        changed_since: ChangedSince<'_>,
-    ) -> Result<Arc<Versions>, Error> {
-        self.tick = self.tick.saturating_add(1);
-        let tick = self.tick;
-        let line = self.lines.entry(audience).or_default();
-        line.used = tick;
-        if let Some((used, versions)) = line.seen.get_mut(&commit) {
-            *used = tick;
-            return Ok(versions.clone());
+    /// Collapses the largest of the groups `commit` changed until the
+    /// histories fit or none of them holds more than its grant. So the
+    /// histories never hold more than twice [`CELLS_KEPT`] and one grant for
+    /// each table and relation: whatever changed since they last fitted is
+    /// within its grant, and the rest fitted then.
+    fn make_room(&mut self, commit: CommitId, changed: impl Iterator<Item = Group>) {
+        let mut held = self.held();
+        if held <= 2 * CELLS_KEPT {
+            return;
         }
-        let previous = (line.latest)
-            .and_then(|latest| line.seen.get(&latest).map(|(_, v)| (latest, v.clone())));
-        let followed = previous.is_some();
-        let advanced = match previous {
-            Some((latest, versions)) => match changed_since(latest)? {
-                Some(changed) if versions.cells.len() + changed.len() <= ROW_CAP => {
-                    Some(versions.advanced(commit, &changed))
-                }
-                Some(_) | None => None,
-            },
-            None => None,
-        };
-        let versions = Arc::new(advanced.unwrap_or_else(|| {
-            self.restarts += u64::from(followed);
-            Versions::fresh(commit)
-        }));
-        let line = self.lines.entry(audience).or_default();
-        line.latest = Some(commit);
-        line.seen.insert(commit, (tick, versions.clone()));
-        if line.seen.len() > COMMITS_KEPT {
-            let oldest = line.seen.iter().min_by_key(|(_, (used, _))| *used);
-            if let Some(oldest) = oldest.map(|(commit, _)| *commit) {
-                line.seen.remove(&oldest);
-            }
-        }
-        self.retire_audiences();
-        Ok(versions)
-    }
-
-    /// How many times an audience's versions restarted because its
-    /// previous commit could not be diffed against.
-    pub(crate) fn restarts(&self) -> u64 {
-        self.restarts
-    }
-
-    /// Lets go of the audiences used least recently past the bound.
-    fn retire_audiences(&mut self) {
-        while self.lines.len() > AUDIENCES_KEPT {
-            let oldest = self.lines.iter().min_by_key(|(_, line)| line.used);
-            match oldest.map(|(audience, _)| *audience) {
-                Some(audience) => drop(self.lines.remove(&audience)),
-                None => break,
-            }
+        let mut changed: Vec<_> = changed
+            .filter_map(|group| Some((self.histories.get(&group)?.held(), group)))
+            .filter(|(size, _)| *size > CELLS_GRANTED)
+            .collect();
+        changed.sort_unstable();
+        while held > 2 * CELLS_KEPT
+            && let Some((size, group)) = changed.pop()
+        {
+            self.histories
+                .insert(group, Arc::new(History::collapsed(commit)));
+            held -= size;
         }
     }
+}
+
+// Neither may be copied whole: later versions share runs. A `Clone` impl
+// makes the type match both impls below, and its line ambiguous.
+const _: fn() = || {
+    trait NeverClone<Marker> {
+        fn sealed() {}
+    }
+    impl<T> NeverClone<()> for T {}
+    impl<T: Clone> NeverClone<u8> for T {}
+    let _ = <Versions as NeverClone<_>>::sealed;
+    let _ = <Changes as NeverClone<_>>::sealed;
+};
+
+/// Both runs as one, `newer` deciding a cell they share.
+fn merged(older: &Run, newer: &Run) -> Run {
+    let mut cells: BTreeMap<_, _> = older.iter().copied().collect();
+    cells.extend(newer.iter().copied());
+    cells.into_iter().collect()
 }

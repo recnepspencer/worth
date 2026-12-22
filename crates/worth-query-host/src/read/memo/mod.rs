@@ -2,11 +2,13 @@
 //! footprints select candidates. Discovered dependencies travel with the
 //! output through every cache tier, including coalesced computations.
 mod dependencies;
+mod dues;
 mod dynamic;
 mod evidence;
 mod failure;
 mod footprint;
 mod keys;
+mod ordered;
 mod persisted;
 mod predicates;
 mod stats;
@@ -20,6 +22,7 @@ use worth_query_decl::{
     WorthEntity, WorthProducer,
 };
 
+use dues::Dues;
 use evidence::{Evidence, MemoDisclosure};
 pub use failure::Failure as ProduceError;
 pub use footprint::{Confined, Reading};
@@ -30,7 +33,9 @@ use crate::disclose::Pinned;
 use crate::memo::{Cached, Dependency, FlightKey, Lookup, MemoStore, Versions};
 use crate::Error;
 
-const DIFF_LIMIT: usize = 4096;
+/// How many disclosed diffs one page of a comparison buffers. It bounds
+/// memory, never how much may have changed.
+const DIFF_PAGE: usize = 4096;
 const MAX_DEPTH: usize = 16;
 
 fn fresh_producer<W: WorthProducer>() -> Result<ProducerDecl, Error> {
@@ -44,16 +49,24 @@ fn fresh_producer<W: WorthProducer>() -> Result<ProducerDecl, Error> {
     Ok(decl)
 }
 
-#[derive(Default)]
-struct Call {
+/// What a demand inherits from the calls above it. `Sync`, unlike the call
+/// itself, so demands on other workers can descend from one parent.
+#[derive(Clone, Default)]
+struct Inherited {
     persist: bool,
-    // Only this callback decides how its own read errors are handled.
-    typed: bool,
     // A typed ancestor can still refuse. Reuse validated children, but
     // leave no independent entries behind, including resident promotions.
     read_only: bool,
-    refusal: RefCell<Option<Error>>,
     stack: Vec<[u8; 32]>,
+    dues: Dues,
+}
+
+#[derive(Default)]
+struct Call {
+    inherited: Inherited,
+    // Only this callback decides how its own read errors are handled.
+    typed: bool,
+    refusal: RefCell<Option<Error>>,
     evidence: RefCell<Evidence>,
     suspended: std::cell::Cell<bool>,
 }
@@ -64,20 +77,29 @@ impl Call {
         pinned: &Pinned,
         decl: ProducerDecl,
         reading: &Reading<'_>,
-    ) -> Result<(), Error> {
+    ) -> Result<[u8; 32], Error> {
         let base = Versions::fresh(CommitId::from_bytes([0; 32]));
         let identity =
             keys::footprint(pinned, decl, reading, &base, keys::inputs(decl, reading))?.finish();
-        if self.stack.contains(&identity) {
+        let stack = &mut self.inherited.stack;
+        if stack.contains(&identity) {
             return Err(Error::CyclicProducerDependency);
         }
-        if self.stack.len() >= MAX_DEPTH {
+        if stack.len() >= MAX_DEPTH {
             return Err(Error::Exec(worth_exec::Error::WorkCeilingReached {
                 ceiling: MAX_DEPTH.try_into().unwrap_or(u64::MAX),
             }));
         }
-        self.stack.push(identity);
-        Ok(())
+        stack.push(identity);
+        Ok(identity)
+    }
+
+    /// What this call's own demands inherit.
+    fn descend(&self) -> Inherited {
+        Inherited {
+            read_only: self.inherited.read_only || self.typed,
+            ..self.inherited.clone()
+        }
     }
 }
 
@@ -107,21 +129,12 @@ impl<P> Confined<'_, P> {
         if self.call.suspended.replace(true) {
             return Err(Error::CyclicProducerDependency.into());
         }
-        let mut child = Call {
-            typed,
-            read_only: self.call.read_only || self.call.typed,
-            persist: self.call.persist,
-            stack: self.call.stack.clone(),
-            ..Call::default()
-        };
         // An outer Confined cannot supply untracked inputs to its child.
         // Merge even a refused demand before the parent handles it.
-        let answer = self.root.produce_memo::<W, _>(reading, produce, &mut child);
+        let (answer, evidence) =
+            (self.root).demand::<W, _>(self.call.descend(), typed, reading, produce);
         self.call.suspended.set(false);
-        self.call
-            .evidence
-            .borrow_mut()
-            .merge(W::PRODUCER, reading, child.evidence.into_inner());
+        self.call.evidence.borrow_mut().merge(evidence);
         answer
     }
 
@@ -164,6 +177,28 @@ impl<P> PinnedSnapshot<P> {
         self.produce_memo::<W, _>(reading, produce, &mut Call::default())
     }
 
+    /// Runs one nested demand, with the evidence it leaves its parent even
+    /// when it refused.
+    fn demand<W: WorthProducer, F: From<Error>>(
+        &self,
+        inherited: Inherited,
+        typed: bool,
+        reading: Reading<'_>,
+        produce: impl FnOnce(&Confined<'_, P>) -> Result<W::Output, F>,
+    ) -> (Result<W::Output, F>, Evidence)
+    where
+        P: Declares<Producer, W>,
+    {
+        let mut call = Call {
+            inherited,
+            typed,
+            ..Call::default()
+        };
+        let answer = self.produce_memo::<W, _>(reading, produce, &mut call);
+        let evidence = call.evidence.into_inner();
+        (answer, evidence.demanded(W::PRODUCER, &reading))
+    }
+
     fn produce_memo<W: WorthProducer, F: From<Error>>(
         &self,
         reading: Reading<'_>,
@@ -175,7 +210,7 @@ impl<P> PinnedSnapshot<P> {
     {
         let decl = fresh_producer::<W>()?;
         let pinned = &self.pinned;
-        call.enter(pinned, decl, &reading)?;
+        let identity = call.enter(pinned, decl, &reading)?;
         // Nested demands come back through this same root. An unpublished
         // view may answer from a committed memo that its changes leave
         // valid. It never writes one, advances versions or joins a flight.
@@ -191,19 +226,21 @@ impl<P> PinnedSnapshot<P> {
                 .compute::<W, _>(&disclosure, reading, produce, call)
                 .map(|(_, output)| output);
         }
-        let slot = call
-            .persist
+        let due = call.inherited.dues.collect(identity);
+        let slot = (call.inherited.persist)
             .then(|| {
                 let disclosure = MemoDisclosure::capture(pinned)?;
                 persisted::Slot::open(pinned, decl, &reading, disclosure)
             })
             .transpose()?;
-        if let Some(slot) = &slot
+        if due.is_none()
+            && let Some(slot) = &slot
             && let Some(cached) = slot.lookup(pinned, decl, &reading)?
         {
             let answer = decode_atomic(&cached.value);
             if slot.disclosure.current(pinned)? {
                 call.evidence.get_mut().hit(&cached, &slot.disclosure);
+                call.inherited.dues.found(identity, cached.publication);
                 stats::record(pinned, decl, &slot.disclosure, &reading, Some(cached.from))?;
                 return answer.map_err(Error::from).map_err(F::from);
             }
@@ -212,7 +249,7 @@ impl<P> PinnedSnapshot<P> {
         let mut refreshed = false;
         let (disclosure, publication) = loop {
             let (key, disclosure) = keys::memo_key(pinned, decl, &reading)?;
-            let lookup = (!decl.requires_fresh_occurrence())
+            let lookup = (due.is_none() && !decl.requires_fresh_occurrence())
                 .then(|| MemoStore::acquire(memo, FlightKey::Produce(key)))
                 .transpose()?;
             if disclosure.current(pinned)? {
@@ -226,7 +263,9 @@ impl<P> PinnedSnapshot<P> {
                             None => persisted::recall(pinned, decl, &reading, &disclosure)?,
                         };
                         match durable {
-                            Some(cached) => leader.recalled(Arc::new(cached), !call.read_only),
+                            Some(cached) => {
+                                leader.recalled(Arc::new(cached), !call.inherited.read_only)
+                            }
                             None => break (disclosure, Some((key, Some(leader)))),
                         }
                     }
@@ -238,7 +277,7 @@ impl<P> PinnedSnapshot<P> {
                 }
                 let answer = decode_atomic(&cached.value);
                 if disclosure.current(pinned)? {
-                    if !call.read_only
+                    if !call.inherited.read_only
                         && let (Some(slot), Ok(_)) = (&slot, &answer)
                     {
                         slot.save(pinned, decl, &reading, &disclosure, &cached)?;
@@ -247,6 +286,7 @@ impl<P> PinnedSnapshot<P> {
                         }
                     }
                     call.evidence.get_mut().hit(&cached, &disclosure);
+                    call.inherited.dues.found(identity, cached.publication);
                     memo.lock().map_err(Error::from)?.validated_hit();
                     stats::record(pinned, decl, &disclosure, &reading, Some(cached.from))?;
                     return answer.map_err(Error::from).map_err(F::from);
@@ -261,10 +301,14 @@ impl<P> PinnedSnapshot<P> {
         let (value, output) = self.compute::<W, _>(&disclosure, reading, produce, call)?;
         let evidence = call.evidence.get_mut();
         if let Some((key, leader)) = publication
-            && !call.read_only
+            && !call.inherited.read_only
             && !evidence.incomplete
         {
+            // Only what is published can be found again without paying.
+            let publication = memo.lock().map_err(Error::from)?.touch();
+            (call.inherited.dues).published((identity, publication), due);
             let cached = Arc::new(Cached {
+                publication: Some(publication),
                 from: pinned.commit(),
                 value,
                 dependencies: evidence.dependencies.clone(),
@@ -302,6 +346,7 @@ impl<P> PinnedSnapshot<P> {
         };
         #[cfg(debug_assertions)]
         let scope = pinned.core.lowered.settlement.enter();
+        let rows = reading.named_rows();
         let produced = produce(&Confined {
             root: self,
             call,
@@ -310,7 +355,7 @@ impl<P> PinnedSnapshot<P> {
             queries: reading.queries,
             dynamic: reading.dynamic,
             reads: decl.read_set(),
-            rows: reading.rows,
+            rows: rows.as_deref(),
             relation: reading.relation,
             fields: decl.memo_footprint().map(|f| f.fields()),
         })

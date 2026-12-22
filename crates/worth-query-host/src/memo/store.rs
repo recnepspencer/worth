@@ -9,6 +9,7 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use worth_value::Value;
 
+use super::waits::Waits;
 use crate::Error;
 
 /// How many memoized outputs one home keeps resident. A recording past
@@ -58,6 +59,9 @@ pub struct MemoStats {
 
 /// The producing commit distinguishes reuse after a footprint advance.
 pub(crate) struct Cached {
+    /// Its number on the store's clock when it was computed here. An answer
+    /// read back from a durable memo has none.
+    pub(crate) publication: Option<u64>,
     pub(crate) from: worth_id::CommitId,
     pub(crate) value: Value,
     pub(crate) dependencies: BTreeSet<Dependency>,
@@ -98,8 +102,7 @@ pub(crate) struct MemoStore {
     budget: MemoBudget,
     entries: BTreeMap<[u8; 32], Entry>,
     flights: BTreeMap<FlightKey, Box<Flight>>,
-    /// Only nested calls can create a cycle between producers.
-    dependencies: Vec<(std::thread::ThreadId, FlightKey)>,
+    waits: Waits<FlightKey>,
     by_use: BTreeMap<u64, [u8; 32]>,
     tick: u64,
     stats: MemoStats,
@@ -112,7 +115,7 @@ impl MemoStore {
             budget,
             entries: BTreeMap::new(),
             flights: BTreeMap::new(),
-            dependencies: Vec::new(),
+            waits: Waits::new(),
             by_use: BTreeMap::new(),
             tick: 0,
             stats: MemoStats::default(),
@@ -120,7 +123,8 @@ impl MemoStore {
         }
     }
 
-    fn touch(&mut self) -> u64 {
+    /// The next number on the store's clock, given to no one else.
+    pub(crate) fn touch(&mut self) -> u64 {
         self.tick = self.tick.saturating_add(1);
         self.tick
     }
@@ -184,18 +188,21 @@ pub(crate) enum FlightKey {
     Save([u8; 32]),
 }
 
+/// One elected producer's run.
+struct Flight {
+    owner: std::thread::ThreadId,
+    /// When the owner was elected, on the store's clock.
+    since: u64,
+    // Parks synchronous callers until the leader settles: the published
+    // output, or `None` when it aborted or published nothing.
+    settled: Arc<OnceLock<Option<Arc<Cached>>>>,
+}
+
 pub(crate) enum Lookup<'a> {
     Resident(Arc<Cached>),
     Shared(Arc<Cached>),
     Retry,
     Lead(Leader<'a>),
-}
-
-struct Flight {
-    owner: std::thread::ThreadId,
-    // Parks synchronous callers until the leader settles: the published
-    // output, or `None` when it aborted or published nothing.
-    settled: Arc<OnceLock<Option<Arc<Cached>>>>,
 }
 
 impl MemoStore {
@@ -209,17 +216,21 @@ impl MemoStore {
         // Identify the calling thread for cycle detection. All execution
         // stays on the caller, including retries after an aborted flight.
         let owner = std::thread::current().id();
-        if let Some(producer) = memo.flights.get(&key).map(|f| f.owner) {
-            memo.before_wait(owner, key, producer)?;
-            let settled = memo.flights.get(&key).map(|f| f.settled.clone());
+        let state = &mut *memo;
+        if let Some(flight) = state.flights.get(&key) {
+            let settled = flight.settled.clone();
+            let leader = |key: &_| state.flights.get(key).map(|f| (f.owner, f.since));
+            state.waits.park(owner, key, leader)?;
             drop(memo);
-            let output = settled.and_then(|settled| settled.wait().clone());
+            let output = settled.wait().clone();
             return Ok(output.map_or(Lookup::Retry, Lookup::Shared));
         }
+        let since = memo.touch();
         memo.flights.insert(
             key,
             Box::new(Flight {
                 owner,
+                since,
                 settled: Arc::default(),
             }),
         );
@@ -233,30 +244,49 @@ impl MemoStore {
         }))
     }
 
-    // Refuse only the call that would close a cycle, including self-waits.
-    fn before_wait(
-        &mut self,
-        caller: std::thread::ThreadId,
-        key: FlightKey,
-        mut owner: std::thread::ThreadId,
-    ) -> Result<(), Error> {
-        if !self.flights.values().any(|f| f.owner == caller) {
-            return Ok(());
-        }
-        loop {
-            if owner == caller {
-                return Err(Error::CyclicProducerDependency);
+    /// Notes that the calling thread is about to wait for demands it hands
+    /// to other workers, and only for those entered through the answer.
+    pub(crate) fn fork(store: &Mutex<Self>) -> Result<Forked<'_>, Error> {
+        Ok(Forked {
+            store,
+            parent: std::thread::current().id(),
+            since: store.lock()?.touch(),
+        })
+    }
+}
+
+/// A thread's wait for the demands it handed to other workers.
+pub(crate) struct Forked<'a> {
+    store: &'a Mutex<MemoStore>,
+    parent: std::thread::ThreadId,
+    since: u64,
+}
+
+impl Forked<'_> {
+    /// Joins the calling worker to the parent until the answer drops. The
+    /// parent's own thread is already the one that waits.
+    pub(crate) fn enter(&self) -> Option<Joined<'_>> {
+        let worker = std::thread::current().id();
+        (worker != self.parent).then(|| {
+            let mut memo = self.store.lock().unwrap_or_else(PoisonError::into_inner);
+            memo.waits.join(worker, (self.parent, self.since));
+            Joined {
+                store: self.store,
+                worker,
             }
-            let Some((_, next)) = self.dependencies.iter().find(|(id, _)| *id == owner) else {
-                break;
-            };
-            let Some(target) = self.flights.get(next) else {
-                break;
-            };
-            owner = target.owner;
-        }
-        self.dependencies.push((caller, key));
-        Ok(())
+        })
+    }
+}
+
+pub(crate) struct Joined<'a> {
+    store: &'a Mutex<MemoStore>,
+    worker: std::thread::ThreadId,
+}
+
+impl Drop for Joined<'_> {
+    fn drop(&mut self) {
+        let mut memo = self.store.lock().unwrap_or_else(PoisonError::into_inner);
+        memo.waits.leave(self.worker);
     }
 }
 
@@ -290,7 +320,7 @@ impl Drop for Leader<'_> {
         let Some(flight) = memo.flights.remove(&self.key) else {
             return;
         };
-        memo.dependencies.retain(|(_, key)| *key != self.key);
+        memo.waits.settled(self.key);
         let output = self.output.take();
         if let (FlightKey::Produce(key), Some(value)) = (self.key, &output) {
             memo.record(key, value.clone());

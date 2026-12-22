@@ -76,9 +76,64 @@ outside the footprint or a projection containing an undeclared field returns
 Every nested call runs on the same pin. The parent retains child footprints
 through all levels, including a child's reads before a handled error.
 Resident, shared and durable hits validate those dependencies even after
-child eviction. If a bounded diff cannot establish reuse, the host recomputes.
+child eviction. The host compares commits in pages of 4,096 disclosed changes,
+so an import of any number of pages moves only the readings that depend on
+something it changed. Past 262,144 changed rows, fields and edges in one
+comparison, or twice that over all commits, the host stops telling apart those
+of the largest table or relation the commit changed, and every reading of it
+reruns. Readings of tables the commit did not change stay warm.
 The Home release fence covers the full answer. Only answers disclosed through
 one stable posture can be cached. A hit requires that exact posture again.
+
+## Independent demands on many workers
+
+A parent whose children do not depend on each other can demand them as one
+batch. Inside a compute job, pass the job's `Work`:
+
+```rust
+let job = session.compute_job("clash", budget)?;
+let (clashes, _) = job.run(|ctx| {
+    ctx.snapshot().produce::<Report>(Reading::for_rows(b"report", &[]), |parent| {
+        let hits = parent.produce_ordered::<Clash, _>(
+            ctx.work(),
+            &pairs,
+            |pair| Reading::for_rows(&pair.key, &pair.rows),
+            |child, _work, pair| clash(child, pair),
+        )?;
+        Ok(hits.into_iter().sum())
+    })
+})?;
+```
+
+The answers come back in the order of `pairs`. `HomeConfig::workers` decides
+how many threads the job may use. With `ExecutionRequestPolicy::Serial` the
+children run one after another on the caller's thread. Every other result is
+the same either way: the first refusal in item order wins, and the parent
+records the same dependencies, byte for byte, as a loop over
+`Confined::produce`. Children after that refusal add nothing to it.
+
+A child reads through its own `Confined`. It may run in any order and more
+than once, so it must depend on nothing but its reading and its item. Equal
+demands share one computation. A child can pass the `Work` it receives to a
+batch of its own, which runs on the same worker. The depth limit counts both
+levels.
+
+Cancelling the job or passing its budget refuses the batch. A panicking child
+stops it with `ExecutionStop::WorkerPanicked`. The budget admits the same batch
+on any number of workers, and charges the same. When children share an answer
+that costs something, the first of them in item order pays for it. If a later
+one had computed it by then, both run again in their turn.
+
+A budget, a storage failure, a missing attachment or a wait cycle can refuse
+one request and not the next at the same commit. An answer
+given over one is returned, if the callback handles it, but is never kept.
+That covers `Work::nested`: a child whose `Work` was refused a charge is not
+kept, whatever it made of it, nor is a parent that handles the refusal.
+`open_blob` refuses with the storage failure even if the decoder hides it.
+Its own `max_bytes` refuses alike every time, so an answer the same callback
+gives over that is kept.
+
+## Domain refusals and persistence
 
 For a callback returning `Result<W::Output, E>`, use `try_produce::<W, E>`
 on a pin, preview or confined reader, or `try_produce_persisted::<W, E>`

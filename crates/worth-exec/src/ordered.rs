@@ -30,7 +30,39 @@ impl Work {
             items,
             &mut (),
             |work, (), item| map(work, item),
-            |_, _| false,
+            |_, _, _, _| false,
+            |(), value| Ok(value),
+        )
+    }
+
+    /// [`map_ordered`](Self::map_ordered) for items whose runs can see what
+    /// the others left, for instance in a cache they share. An item that ran
+    /// ahead may then have read, or left undone, what a serial run would not.
+    ///
+    /// Once every run ahead has ended, and the items before it have settled,
+    /// `stands` answers whether an item's run may count. It is asked in item
+    /// order, only about runs the budget admits, and always about the first
+    /// item when any ran ahead. `true` settles the run. After `false` the
+    /// item runs again, alone, and its earlier charges are dropped. `stands`
+    /// cannot capture the parent work: `Work` is not `Sync`.
+    pub fn map_ordered_checked<T, R, E, F>(
+        &self,
+        items: &[T],
+        map: F,
+        mut stands: impl FnMut(&T) -> bool + Send,
+    ) -> Result<Vec<R>, E>
+    where
+        T: Sync,
+        R: Send,
+        E: From<Error> + Send,
+        F: Fn(&Work, &T) -> Result<R, E> + Sync,
+    {
+        self.ordered_batch(
+            0,
+            items,
+            &mut (),
+            |work, (), item| map(work, item),
+            |_, item, _, _| !stands(item),
             |(), value| Ok(value),
         )
     }
@@ -107,9 +139,10 @@ impl Work {
                 wave,
                 &mut state,
                 &evaluate,
-                |settled, result| match result {
-                    Ok((_, reads)) => conflicts(settled, reads),
-                    Err(_) => true,
+                // The first item ran on this exact base.
+                |index, _, settled, result| {
+                    index != 0
+                        && !matches!(result, Some(Ok((_, reads))) if !conflicts(settled, reads))
                 },
                 |state, (proposal, reads)| apply(state, proposal, reads),
             )?;
@@ -128,7 +161,7 @@ impl Work {
         items: &[T],
         state: &mut S,
         evaluate: impl Fn(&Work, &S, &T) -> Result<R, E> + Sync,
-        conflicts: impl Fn(&[A], &Result<R, E>) -> bool,
+        mut conflicts: impl FnMut(usize, &T, &[A], Option<&Result<R, E>>) -> bool,
         mut apply: impl FnMut(&mut S, R) -> Result<A, E>,
     ) -> Result<Vec<A>, E>
     where
@@ -145,8 +178,8 @@ impl Work {
         let mut settled = Vec::with_capacity(items.len());
         let mut longest = 0;
         for (index, item) in items.iter().enumerate() {
-            // Entry admitted item zero on this exact base and allowance.
-            // Even its refusal is final. Sample cancellation only at the
+            // Entry admitted item zero on this exact allowance, so its charges
+            // and even its refusal hold. Sample cancellation only at the
             // next serial boundary, never between evaluation and adoption.
             if index != 0 {
                 self.checkpoint()?;
@@ -155,9 +188,8 @@ impl Work {
                 .get_mut(index)
                 .and_then(Option::take)
                 .filter(|a| {
-                    index == 0
-                        || (a.result.as_ref().is_ok_and(|r| !conflicts(&settled, r))
-                            && a.holds_under(self.remaining()))
+                    (index == 0 || a.holds_under(self.remaining()))
+                        && !conflicts(index, item, &settled, a.result.as_ref().ok())
                 })
                 .unwrap_or_else(|| {
                     spawner.attempt(self.policy(), self.remaining(), |work| {

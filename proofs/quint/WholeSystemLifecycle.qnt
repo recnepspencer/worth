@@ -252,7 +252,7 @@
 //   the rest of the tier-two memo: shared flights
 //     (crates/worth-query-host/src/memo/store.rs), outputs persisted across a
 //     reopen (crates/worth-query-host/src/read/memo/persisted.rs), and footprint
-//     versions and their restarts (crates/worth-query-host/src/memo/versions.rs);
+//     versions and their restarts (crates/worth-query-host/src/memo/clock.rs);
 //   worth-signal obligations and debounce (AsyncAndTemporalLifecycle.qnt);
 //   step-up freshness windows, intent binding and proof principal checks
 //     (`AuthChallengePolicy::decide` in worth-authz): every proof here is

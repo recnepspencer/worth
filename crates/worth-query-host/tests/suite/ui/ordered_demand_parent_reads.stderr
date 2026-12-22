@@ -1,0 +1,119 @@
+error[E0277]: `RefCell<Option<worth_query_host::Error>>` cannot be shared between threads safely
+  --> tests/suite/ui/ordered_demand_parent_reads.rs:54:9
+   |
+50 |     parent.produce_ordered::<Count, _>(
+   |            --------------- required by a bound introduced by this call
+...
+54 |         |_, _, (part, _)| Ok(u64::from(parent.row_dynamic(*part)?.is_some())),
+   |         -----------------^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |         |
+   |         `RefCell<Option<worth_query_host::Error>>` cannot be shared between threads safely
+   |         within this `{closure@$DIR/tests/suite/ui/ordered_demand_parent_reads.rs:54:9: 54:26}`
+   |
+   = help: within `{closure@$DIR/tests/suite/ui/ordered_demand_parent_reads.rs:54:9: 54:26}`, the trait `Sync` is not implemented for `RefCell<Option<worth_query_host::Error>>`
+   = note: if you want to do aliasing and mutation between multiple threads, use `std::sync::RwLock` instead
+note: required because it appears within the type `worth_query_host::read::memo::Call`
+  --> src/read/memo/mod.rs
+   |
+   | struct Call {
+   |        ^^^^
+   = note: required because it appears within the type `&worth_query_host::read::memo::Call`
+note: required because it appears within the type `Confined<'_, Store>`
+  --> src/read/memo/footprint.rs
+   |
+   | pub struct Confined<'s, P> {
+   |            ^^^^^^^^
+   = note: required because it appears within the type `&Confined<'_, Store>`
+note: required because it's used within this closure
+  --> tests/suite/ui/ordered_demand_parent_reads.rs:54:9
+   |
+54 |         |_, _, (part, _)| Ok(u64::from(parent.row_dynamic(*part)?.is_some())),
+   |         ^^^^^^^^^^^^^^^^^
+note: required by a bound in `worth_query_host::read::memo::ordered::<impl Confined<'_, P>>::produce_ordered`
+  --> src/read/memo/ordered.rs
+   |
+   |     pub fn produce_ordered<'d, W, T>(
+   |            --------------- required by a bound in this associated function
+...
+   |         produce: impl Fn(&Confined<'_, P>, &Work, &T) -> Result<W::Output, Error> + Sync,
+   |                                                                                     ^^^^ required by this bound in `worth_query_host::read::memo::ordered::<impl Confined<'_, P>>::produce_ordered`
+
+error[E0277]: `RefCell<worth_query_host::read::memo::evidence::Evidence>` cannot be shared between threads safely
+  --> tests/suite/ui/ordered_demand_parent_reads.rs:54:9
+   |
+50 |     parent.produce_ordered::<Count, _>(
+   |            --------------- required by a bound introduced by this call
+...
+54 |         |_, _, (part, _)| Ok(u64::from(parent.row_dynamic(*part)?.is_some())),
+   |         -----------------^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |         |
+   |         `RefCell<worth_query_host::read::memo::evidence::Evidence>` cannot be shared between threads safely
+   |         within this `{closure@$DIR/tests/suite/ui/ordered_demand_parent_reads.rs:54:9: 54:26}`
+   |
+   = help: within `{closure@$DIR/tests/suite/ui/ordered_demand_parent_reads.rs:54:9: 54:26}`, the trait `Sync` is not implemented for `RefCell<worth_query_host::read::memo::evidence::Evidence>`
+   = note: if you want to do aliasing and mutation between multiple threads, use `std::sync::RwLock` instead
+note: required because it appears within the type `worth_query_host::read::memo::Call`
+  --> src/read/memo/mod.rs
+   |
+   | struct Call {
+   |        ^^^^
+   = note: required because it appears within the type `&worth_query_host::read::memo::Call`
+note: required because it appears within the type `Confined<'_, Store>`
+  --> src/read/memo/footprint.rs
+   |
+   | pub struct Confined<'s, P> {
+   |            ^^^^^^^^
+   = note: required because it appears within the type `&Confined<'_, Store>`
+note: required because it's used within this closure
+  --> tests/suite/ui/ordered_demand_parent_reads.rs:54:9
+   |
+54 |         |_, _, (part, _)| Ok(u64::from(parent.row_dynamic(*part)?.is_some())),
+   |         ^^^^^^^^^^^^^^^^^
+note: required by a bound in `worth_query_host::read::memo::ordered::<impl Confined<'_, P>>::produce_ordered`
+  --> src/read/memo/ordered.rs
+   |
+   |     pub fn produce_ordered<'d, W, T>(
+   |            --------------- required by a bound in this associated function
+...
+   |         produce: impl Fn(&Confined<'_, P>, &Work, &T) -> Result<W::Output, Error> + Sync,
+   |                                                                                     ^^^^ required by this bound in `worth_query_host::read::memo::ordered::<impl Confined<'_, P>>::produce_ordered`
+
+error[E0277]: `Cell<bool>` cannot be shared between threads safely
+  --> tests/suite/ui/ordered_demand_parent_reads.rs:54:9
+   |
+50 |     parent.produce_ordered::<Count, _>(
+   |            --------------- required by a bound introduced by this call
+...
+54 |         |_, _, (part, _)| Ok(u64::from(parent.row_dynamic(*part)?.is_some())),
+   |         -----------------^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |         |
+   |         `Cell<bool>` cannot be shared between threads safely
+   |         within this `{closure@$DIR/tests/suite/ui/ordered_demand_parent_reads.rs:54:9: 54:26}`
+   |
+   = help: within `{closure@$DIR/tests/suite/ui/ordered_demand_parent_reads.rs:54:9: 54:26}`, the trait `Sync` is not implemented for `Cell<bool>`
+   = note: if you want to do aliasing and mutation between multiple threads, use `std::sync::RwLock` or `std::sync::atomic::AtomicBool` instead
+note: required because it appears within the type `worth_query_host::read::memo::Call`
+  --> src/read/memo/mod.rs
+   |
+   | struct Call {
+   |        ^^^^
+   = note: required because it appears within the type `&worth_query_host::read::memo::Call`
+note: required because it appears within the type `Confined<'_, Store>`
+  --> src/read/memo/footprint.rs
+   |
+   | pub struct Confined<'s, P> {
+   |            ^^^^^^^^
+   = note: required because it appears within the type `&Confined<'_, Store>`
+note: required because it's used within this closure
+  --> tests/suite/ui/ordered_demand_parent_reads.rs:54:9
+   |
+54 |         |_, _, (part, _)| Ok(u64::from(parent.row_dynamic(*part)?.is_some())),
+   |         ^^^^^^^^^^^^^^^^^
+note: required by a bound in `worth_query_host::read::memo::ordered::<impl Confined<'_, P>>::produce_ordered`
+  --> src/read/memo/ordered.rs
+   |
+   |     pub fn produce_ordered<'d, W, T>(
+   |            --------------- required by a bound in this associated function
+...
+   |         produce: impl Fn(&Confined<'_, P>, &Work, &T) -> Result<W::Output, Error> + Sync,
+   |                                                                                     ^^^^ required by this bound in `worth_query_host::read::memo::ordered::<impl Confined<'_, P>>::produce_ordered`

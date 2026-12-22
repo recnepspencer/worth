@@ -2,7 +2,7 @@
 //! and one edge, each typed by the relation's endpoints, bounded, and
 //! disclosed exactly as the reader may observe the rows and edges.
 
-mod program;
+pub(super) mod program;
 
 mod batch;
 mod disclosure;

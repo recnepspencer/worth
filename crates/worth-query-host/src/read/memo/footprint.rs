@@ -104,6 +104,17 @@ impl<'a> Reading<'a> {
         }
     }
 
+    /// The rows this reading names, ascending and once each: the canonical
+    /// form its admission searches and its dependents record.
+    pub(super) fn named_rows(&self) -> Option<Vec<EntityId>> {
+        self.rows.map(|rows| {
+            let mut rows = rows.to_vec();
+            rows.sort_unstable();
+            rows.dedup();
+            rows
+        })
+    }
+
     /// The seed a seeded producer runs with; part of the key.
     #[must_use]
     pub fn seed(mut self, seed: u64) -> Self {
@@ -123,6 +134,7 @@ pub struct Confined<'s, P> {
     pub(super) reading: &'static str,
     pub(super) reads: &'static [&'static str],
     pub(super) relation: Option<&'static str>,
+    /// The named rows as [`Reading::named_rows`] orders them.
     pub(super) rows: Option<&'s [EntityId]>,
     /// The fields of a declared field footprint, the only ones it reads.
     pub(super) fields: Option<&'static [FieldId]>,
@@ -149,7 +161,7 @@ impl<P> Confined<'_, P> {
     ) -> Result<(), Error> {
         let named = match (self.rows, entity) {
             (None, _) => true,
-            (Some(rows), Some(entity)) => rows.contains(&entity),
+            (Some(rows), Some(entity)) => rows.binary_search(&entity).is_ok(),
             (Some(_), None) => false,
         };
         self.admit_source(row, named)
@@ -256,7 +268,7 @@ impl<P> Confined<'_, P> {
                 && declared.iter().all(|row| self.reads.contains(row))
                 && self
                     .rows
-                    .is_some_and(|owners| sources.all(|id| owners.contains(&id)))
+                    .is_some_and(|owners| sources.all(|id| owners.binary_search(&id).is_ok()))
             {
                 return Ok(());
             }

@@ -166,8 +166,10 @@ impl BlobReader {
     }
 }
 
-impl Read for BlobReader {
-    fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
+impl BlobReader {
+    /// Reads the next bytes like [`Read::read`], refusing with the store's
+    /// own error instead of its `io::Error` form.
+    pub fn read_some(&mut self, out: &mut [u8]) -> Result<usize, Error> {
         if self.position >= self.len || out.is_empty() {
             return Ok(0);
         }
@@ -180,8 +182,7 @@ impl Read for BlobReader {
                 "blob object",
                 self.position,
                 "the object's length runs past its chunk list",
-            )
-            .into());
+            ));
         };
         let chunk: &[u8] = match &mut self.loaded {
             Some((loaded, bytes)) if *loaded == index => bytes,
@@ -201,8 +202,7 @@ impl Read for BlobReader {
                 "blob object",
                 self.position,
                 "a chunk ends before the object's length",
-            )
-            .into());
+            ));
         };
         let count = source.len().min(out.len());
         // `count` is at most either length, so both ranges exist.
@@ -211,6 +211,12 @@ impl Read for BlobReader {
         }
         self.position += usize_to_u64(count);
         Ok(count)
+    }
+}
+
+impl Read for BlobReader {
+    fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
+        Ok(self.read_some(out)?)
     }
 }
 

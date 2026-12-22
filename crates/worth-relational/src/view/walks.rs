@@ -194,14 +194,13 @@ impl ReadView {
     /// the same authority at both commits. The memo also tracks both
     /// endpoint tables and partitions by epoch for changes of visibility.
     /// Visit one changed pair per kind or every pair for owner tracking.
-    /// A false return discards a partial diff at the caller's budget.
     pub fn changed_adjacency_from(
         &self,
         from: &Self,
         mut kinds: BTreeSet<u32>,
         per_owner: bool,
-        visit: &mut dyn FnMut(u32, EntityId, EntityId) -> bool,
-    ) -> Result<bool, Error> {
+        visit: &mut dyn FnMut(u32, EntityId, EntityId),
+    ) -> Result<(), Error> {
         if self.root.home != from.root.home
             || self.posture()? != from.posture()?
             || self.relation_epoch() != from.relation_epoch()
@@ -216,9 +215,7 @@ impl ReadView {
                 && from.related(edge.kind, edge.from, edge.to)?
                     != self.related(edge.kind, edge.from, edge.to)?
             {
-                if !visit(edge.kind, edge.from, edge.to) {
-                    return Ok(false);
-                }
+                visit(edge.kind, edge.from, edge.to);
                 if !per_owner {
                     kinds.remove(&edge.kind);
                     if kinds.is_empty() {
@@ -227,7 +224,7 @@ impl ReadView {
                 }
             }
         }
-        Ok(true)
+        Ok(())
     }
 
     fn over_relation<R>(

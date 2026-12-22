@@ -24,18 +24,26 @@ pub(super) struct Evidence {
 }
 
 impl Evidence {
-    pub(super) fn merge(&mut self, decl: ProducerDecl, reading: Reading<'_>, evidence: Self) {
-        self.incomplete |= decl.requires_fresh_occurrence()
-            || evidence.incomplete
-            || (evidence.views.is_empty() && evidence.cached.is_empty());
-        self.cached.extend(evidence.cached);
-        self.views.extend(evidence.views);
+    /// What a demand of `reading` leaves its parent: the child's evidence
+    /// and the child's own reading.
+    pub(super) fn demanded(mut self, decl: ProducerDecl, reading: &Reading<'_>) -> Self {
+        self.incomplete |=
+            decl.requires_fresh_occurrence() || (self.views.is_empty() && self.cached.is_empty());
         self.dependencies.insert(Dependency::Reading {
             producer: decl.name(),
             relation: reading.relation,
-            rows: reading.rows.map(<[_]>::to_vec),
+            rows: reading.named_rows(),
         });
-        self.dependencies.extend(evidence.dependencies);
+        self
+    }
+
+    /// Dependencies are a sorted set, so their union never depends on the
+    /// order demands are merged in.
+    pub(super) fn merge(&mut self, demand: Self) {
+        self.incomplete |= demand.incomplete;
+        self.cached.extend(demand.cached);
+        self.views.extend(demand.views);
+        self.dependencies.extend(demand.dependencies);
     }
 
     pub(super) fn hit(&mut self, cached: &Cached, disclosure: &MemoDisclosure) {
