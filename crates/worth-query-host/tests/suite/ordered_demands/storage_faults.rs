@@ -6,7 +6,9 @@ use super::program::{
 };
 use crate::suite::fixture::{principal, EDITOR};
 use worth_query_decl::EntityRef;
-use worth_query_host::{EntityId, Error, Home, RamDisk, Reading, RefusalKind};
+use worth_query_host::{
+    EntityId, Error, Home, Media, ProduceError, RamDisk, RamMedia, Reading, RefusalKind,
+};
 
 /// Which layer answers 0 over the failure.
 #[derive(Clone, Copy, Debug)]
@@ -18,9 +20,11 @@ enum Handler {
     Decoder,
 }
 
-/// A stored home whose one attachment has rotted, its editor and the row the
-/// attachment is on.
-fn rotten() -> (RamDisk, EntityId, EntityRef<Solid>) {
+const SEGMENT: &str = "blobs/segments/0000000000000001.seg";
+
+/// A stored home with one attachment, its editor and the row the attachment
+/// is on.
+fn stored() -> (RamDisk, EntityId, EntityRef<Solid>) {
     let disk = RamDisk::new();
     let home = open(&disk, workers(0));
     let editor = principal(&home, "editor", EDITOR);
@@ -36,9 +40,6 @@ fn rotten() -> (RamDisk, EntityId, EntityRef<Solid>) {
     drop(s);
     home.checkpoint().unwrap();
     home.close().unwrap();
-    let segment = "blobs/segments/0000000000000001.seg";
-    let middle = disk.contents(segment).unwrap().len() / 2;
-    assert!(disk.corrupt(segment, middle, &[0xFF; 64]));
     (disk, editor, id)
 }
 
@@ -92,7 +93,9 @@ fn a_storage_failure_reaches_the_parent_and_no_answer_over_it_is_kept() {
             Handler::Child,
             Handler::Decoder,
         ] {
-            let (disk, editor, id) = rotten();
+            let (disk, editor, id) = stored();
+            let middle = disk.contents(SEGMENT).unwrap().len() / 2;
+            assert!(disk.corrupt(SEGMENT, middle, &[0xFF; 64]));
             // The second and third homes would find a durable answer, and
             // the second request of each a resident one.
             for _ in 0..3 {
@@ -114,4 +117,58 @@ fn a_storage_failure_reaches_the_parent_and_no_answer_over_it_is_kept() {
             }
         }
     }
+}
+
+#[test]
+fn an_answer_over_a_missing_attachment_does_not_outlive_its_absence() {
+    for by in [Handler::Nobody, Handler::Parent, Handler::Child] {
+        let (disk, editor, id) = stored();
+        let bytes = disk.contents(SEGMENT).unwrap();
+        RamMedia::new(&disk).remove(SEGMENT).unwrap();
+        let home = open(&disk, workers(4));
+        for _ in 0..2 {
+            let (ran, answer) = length(&home, editor, id, by);
+            assert!(ran, "{by:?}: an answer was kept");
+            match by {
+                Handler::Nobody | Handler::Decoder => {
+                    let kind = answer.as_ref().map_err(Error::kind);
+                    assert_eq!(kind, Err(RefusalKind::NotFound), "{answer:?}");
+                }
+                Handler::Parent | Handler::Child => assert_eq!(answer.unwrap(), 0),
+            }
+        }
+        home.close().unwrap();
+        drop(home);
+        // The same commit, with its attachment back.
+        RamMedia::new(&disk).append(SEGMENT, &bytes).unwrap();
+        let home = open(&disk, workers(4));
+        let (ran, answer) = length(&home, editor, id, by);
+        assert!(ran, "{by:?}: an answer outlived the reopen");
+        assert_eq!(answer.unwrap(), 200_000);
+    }
+}
+
+#[test]
+fn an_attachment_past_the_callers_own_bound_refuses_alike_and_may_be_answered_over() {
+    let (disk, editor, id) = stored();
+    let home = open(&disk, workers(0));
+    let pin = home.session(editor).unwrap().pin().unwrap();
+    let reading = Reading::for_rows(b"bounded", &[]).with_dynamic_reads();
+    let mut runs = 0;
+    for _ in 0..2 {
+        let answer = pin.produce::<Measure>(reading, |c| {
+            runs += 1;
+            let small = c.open_blob(id, Solid::DRAWING, 8, |_| Ok(1));
+            assert!(matches!(small, Err(Error::Exec(_))), "{small:?}");
+            Ok(7)
+        });
+        assert_eq!(answer.unwrap(), 7);
+    }
+    assert_eq!(runs, 1, "the fallback is kept");
+    // A typed callback still cannot hide it.
+    let typed = pin.try_produce::<Report, ()>(reading, |c| {
+        drop(c.open_blob(id, Solid::DRAWING, 8, |_| Ok(1)));
+        Ok(7)
+    });
+    assert!(matches!(typed, Err(ProduceError::Host(Error::Exec(_)))));
 }

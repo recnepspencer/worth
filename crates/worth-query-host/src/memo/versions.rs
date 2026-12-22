@@ -3,22 +3,30 @@
 //! commit whose content the cell still discloses, so equal versions name
 //! equal disclosed content.
 //!
-//! The cells a commit changed form one sorted run, shared by every later
-//! commit's versions. Runs merge once a newer one reaches half the size of
-//! its elder, so a lookup is a binary search over logarithmically many runs
-//! and an advance costs what it changed, not what changed before it.
+//! Each table and relation has its own history, shared by every later
+//! commit's versions until a commit changes it. The cells a commit changed
+//! there form one sorted run. Runs merge once a newer one reaches half the
+//! size of its elder, so a lookup is a binary search in each of at most
+//! logarithmically many runs, and an advance costs what it changed, not
+//! what changed before it.
 //!
-//! No change is too large to follow. Past [`CELLS_KEPT`] cells, the table or
-//! relation naming the most is told as one: its own cells all move to the
-//! commit, and every other table and relation keeps its versions.
+//! No change is too large to follow. Past [`CELLS_KEPT`] cells, a table or
+//! relation is told as one: its own cells all move to the commit. Only a
+//! commit that changed it can do that. What others change never moves it.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use worth_id::{CommitId, EntityId, SchemaAspectId, TableId};
 
-/// How many cells one audience's versions name one by one.
+/// How many cells one comparison names one by one. Histories may hold twice
+/// as many, counting a cell once in each run that names it.
 pub(super) const CELLS_KEPT: usize = 1 << 18;
+
+/// How many cells of one table or relation are named however many the others
+/// hold, so one that filled the histories cannot take the rest cold with
+/// every commit.
+const CELLS_GRANTED: usize = 1 << 13;
 
 /// One thing a footprint names. Relation kinds and field aspects may have
 /// the same numeric id.
@@ -119,25 +127,18 @@ impl Changes {
 /// Cells ascending, each with its version.
 type Run = Arc<[(Cell, CommitId)]>;
 
-/// The disclosed content identity of every cell at one commit.
-pub(crate) struct Versions {
-    base: CommitId,
+/// What changed in one table or relation. The cells the schema bounds have
+/// one between them, which is never collapsed.
+#[derive(Default)]
+struct History {
     /// Oldest first, each at least twice as long as the next.
     runs: Vec<Run>,
-    /// The version of each collapsed group's cells that no run names.
-    floors: BTreeMap<Group, CommitId>,
+    /// The version of the cells no run names, once the group was collapsed.
+    floor: Option<CommitId>,
 }
 
-impl Versions {
-    pub(crate) fn fresh(base: CommitId) -> Self {
-        Self {
-            base,
-            runs: Vec::new(),
-            floors: BTreeMap::new(),
-        }
-    }
-
-    pub(crate) fn cell(&self, cell: Cell) -> CommitId {
+impl History {
+    fn cell(&self, cell: Cell) -> Option<CommitId> {
         self.runs
             .iter()
             .rev()
@@ -145,66 +146,105 @@ impl Versions {
                 let at = run.binary_search_by_key(&cell, |(cell, _)| *cell).ok()?;
                 run.get(at).map(|(_, version)| *version)
             })
-            .or_else(|| self.floors.get(&cell.group()?).copied())
+            .or(self.floor)
+    }
+
+    fn held(&self) -> usize {
+        self.runs.iter().map(|run| run.len()).sum()
+    }
+
+    fn collapsed(commit: CommitId) -> Self {
+        Self {
+            runs: Vec::new(),
+            floor: Some(commit),
+        }
+    }
+
+    /// This history followed by the cells of `run`.
+    fn followed(&self, mut run: Run) -> Self {
+        let mut runs = self.runs.clone();
+        while let Some(older) = runs.pop_if(|older| older.len() < 2 * run.len()) {
+            run = merged(&older, &run);
+        }
+        runs.push(run);
+        Self {
+            runs,
+            floor: self.floor,
+        }
+    }
+}
+
+/// The disclosed content identity of every cell at one commit.
+pub(crate) struct Versions {
+    base: CommitId,
+    histories: BTreeMap<Option<Group>, Arc<History>>,
+}
+
+impl Versions {
+    pub(crate) fn fresh(base: CommitId) -> Self {
+        Self {
+            base,
+            histories: BTreeMap::new(),
+        }
+    }
+
+    pub(crate) fn cell(&self, cell: Cell) -> CommitId {
+        self.histories
+            .get(&cell.group())
+            .and_then(|history| history.cell(cell))
             .unwrap_or(self.base)
     }
 
     /// How many cells the runs hold, a cell in two runs counted twice.
     pub(super) fn held(&self) -> usize {
-        self.runs.iter().map(|run| run.len()).sum()
+        self.histories.values().map(|history| history.held()).sum()
     }
 
-    /// These versions with every cell of `changed` moved to `commit`.
+    /// These versions with every cell of `changed` moved to `commit`. A
+    /// table or relation it does not name keeps its history as it is.
     pub(crate) fn advanced(&self, commit: CommitId, changed: &Changes) -> Self {
+        let mut histories = self.histories.clone();
+        let mut runs = BTreeMap::<_, Vec<_>>::new();
+        for cell in &changed.cells {
+            let run = runs.entry(cell.group()).or_default();
+            run.push((*cell, commit));
+        }
+        for (group, run) in &runs {
+            let history = histories.entry(*group).or_default();
+            *history = Arc::new(history.followed(run.as_slice().into()));
+        }
+        for group in &changed.collapsed {
+            histories.insert(Some(*group), Arc::new(History::collapsed(commit)));
+        }
         let mut next = Self {
             base: self.base,
-            runs: self.runs.clone(),
-            floors: self.floors.clone(),
+            histories,
         };
-        next.push(changed.cells.iter().map(|cell| (*cell, commit)).collect());
-        next.collapse(commit, &changed.collapsed);
-        if next.held() > 2 * CELLS_KEPT {
-            next.merge_all();
-            if next.held() > CELLS_KEPT {
-                let cells = next.runs.iter().flat_map(|run| run.iter());
-                let groups = oversized(cells.map(|(cell, _)| *cell), CELLS_KEPT);
-                next.collapse(commit, &groups);
-            }
-        }
+        next.make_room(commit, runs.into_keys().flatten());
         next
     }
 
-    fn push(&mut self, mut run: Run) {
-        if run.is_empty() {
+    /// Collapses the largest of the groups `commit` changed until the
+    /// histories fit or only granted ones are left. What this leaves alone
+    /// fitted when last changed, so the histories never hold more than the
+    /// bound and one grant for each declared table and relation.
+    fn make_room(&mut self, commit: CommitId, changed: impl Iterator<Item = Group>) {
+        let mut held = self.held();
+        if held <= 2 * CELLS_KEPT {
             return;
         }
-        while let Some(older) = self.runs.pop_if(|older| older.len() < 2 * run.len()) {
-            run = merged(&older, &run);
+        let mut changed: Vec<_> = changed
+            .filter_map(|group| Some((self.histories.get(&Some(group))?.held(), group)))
+            .filter(|(size, _)| *size > CELLS_GRANTED)
+            .collect();
+        changed.sort_unstable();
+        while held > 2 * CELLS_KEPT
+            && let Some((size, group)) = changed.pop()
+        {
+            self.histories
+                .insert(Some(group), Arc::new(History::collapsed(commit)));
+            held -= size;
         }
-        self.runs.push(run);
-    }
-
-    fn merge_all(&mut self) {
-        let runs = std::mem::take(&mut self.runs);
-        self.runs.extend(
-            runs.into_iter()
-                .reduce(|older, newer| merged(&older, &newer)),
-        );
-    }
-
-    /// Tells every cell of `groups` as changed at `commit`.
-    fn collapse(&mut self, commit: CommitId, groups: &BTreeSet<Group>) {
-        if groups.is_empty() {
-            return;
-        }
-        self.merge_all();
-        for run in &mut self.runs {
-            *run = (run.iter().copied())
-                .filter(|(cell, _)| cell.group().is_none_or(|group| !groups.contains(&group)))
-                .collect();
-        }
-        self.floors
-            .extend(groups.iter().map(|group| (*group, commit)));
     }
 }
 

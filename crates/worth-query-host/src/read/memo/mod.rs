@@ -2,6 +2,7 @@
 //! footprints select candidates. Discovered dependencies travel with the
 //! output through every cache tier, including coalesced computations.
 mod dependencies;
+mod dues;
 mod dynamic;
 mod evidence;
 mod failure;
@@ -21,6 +22,7 @@ use worth_query_decl::{
     WorthEntity, WorthProducer,
 };
 
+use dues::Dues;
 use evidence::{Evidence, MemoDisclosure};
 pub use failure::Failure as ProduceError;
 pub use footprint::{Confined, Reading};
@@ -56,6 +58,7 @@ struct Inherited {
     // leave no independent entries behind, including resident promotions.
     read_only: bool,
     stack: Vec<[u8; 32]>,
+    dues: Dues,
 }
 
 #[derive(Default)]
@@ -74,7 +77,7 @@ impl Call {
         pinned: &Pinned,
         decl: ProducerDecl,
         reading: &Reading<'_>,
-    ) -> Result<(), Error> {
+    ) -> Result<[u8; 32], Error> {
         let base = Versions::fresh(CommitId::from_bytes([0; 32]));
         let identity =
             keys::footprint(pinned, decl, reading, &base, keys::inputs(decl, reading))?.finish();
@@ -88,7 +91,7 @@ impl Call {
             }));
         }
         stack.push(identity);
-        Ok(())
+        Ok(identity)
     }
 
     /// What this call's own demands inherit.
@@ -207,7 +210,7 @@ impl<P> PinnedSnapshot<P> {
     {
         let decl = fresh_producer::<W>()?;
         let pinned = &self.pinned;
-        call.enter(pinned, decl, &reading)?;
+        let identity = call.enter(pinned, decl, &reading)?;
         // Nested demands come back through this same root. An unpublished
         // view may answer from a committed memo that its changes leave
         // valid. It never writes one, advances versions or joins a flight.
@@ -223,13 +226,15 @@ impl<P> PinnedSnapshot<P> {
                 .compute::<W, _>(&disclosure, reading, produce, call)
                 .map(|(_, output)| output);
         }
+        let due = call.inherited.dues.collect(identity);
         let slot = (call.inherited.persist)
             .then(|| {
                 let disclosure = MemoDisclosure::capture(pinned)?;
                 persisted::Slot::open(pinned, decl, &reading, disclosure)
             })
             .transpose()?;
-        if let Some(slot) = &slot
+        if due.is_none()
+            && let Some(slot) = &slot
             && let Some(cached) = slot.lookup(pinned, decl, &reading)?
         {
             let answer = decode_atomic(&cached.value);
@@ -243,7 +248,7 @@ impl<P> PinnedSnapshot<P> {
         let mut refreshed = false;
         let (disclosure, publication) = loop {
             let (key, disclosure) = keys::memo_key(pinned, decl, &reading)?;
-            let lookup = (!decl.requires_fresh_occurrence())
+            let lookup = (due.is_none() && !decl.requires_fresh_occurrence())
                 .then(|| MemoStore::acquire(memo, FlightKey::Produce(key)))
                 .transpose()?;
             if disclosure.current(pinned)? {
@@ -292,6 +297,7 @@ impl<P> PinnedSnapshot<P> {
         };
         stats::record(pinned, decl, &disclosure, &reading, None)?;
         let (value, output) = self.compute::<W, _>(&disclosure, reading, produce, call)?;
+        call.inherited.dues.computed(identity, due);
         let evidence = call.evidence.get_mut();
         if let Some((key, leader)) = publication
             && !call.inherited.read_only

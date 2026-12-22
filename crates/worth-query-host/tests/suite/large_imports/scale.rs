@@ -7,6 +7,8 @@ use crate::suite::graph_walks::program::{
 };
 use worth_query_host::ScopeKey;
 
+mod accumulation;
+
 /// Bytes allocated by checking 63 warm readings after an import of `count`
 /// rows, once a first reading has made the comparison they share.
 fn checked_after(count: usize) -> u64 {

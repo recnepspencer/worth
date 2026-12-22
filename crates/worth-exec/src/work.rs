@@ -140,6 +140,13 @@ impl Work {
         self.exceeded.get()
     }
 
+    /// Whether this work, a piece it settled or a scope nested in it refused
+    /// a charge, handled or not. What such a piece answers may differ under
+    /// another budget, so an owner must not keep it for other requests.
+    pub fn refused(&self) -> bool {
+        self.refused.get()
+    }
+
     /// Accounts `units` of work and `bytes` of held memory, or refuses without
     /// accounting anything when either would pass a ceiling: the nested
     /// scope's first, then the request's. A ceiling is passed exactly when

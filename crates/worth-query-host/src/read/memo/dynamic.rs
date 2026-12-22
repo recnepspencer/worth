@@ -120,31 +120,28 @@ impl<P> Confined<'_, P> {
     where
         P: Declares<Entity, E>,
     {
-        self.call.read(|| {
+        let opened = self.call.read(|| {
             if self.dynamic {
                 self.track_row(id)?;
             } else {
                 self.admit(E::ROW_NAME, Some(id.id()))?;
             }
             let Some(reader) = self.snapshot.open_blob(id, field)? else {
-                return Ok(None);
+                return Ok(Ok(None));
             };
-            if reader.len() > max_bytes {
-                return Err(Error::Exec(worth_exec::Error::WorkCeilingReached {
-                    ceiling: max_bytes,
-                }));
-            }
-            let mut reader = Attachment {
-                reader,
-                failed: None,
+            // The caller's own bound, which the same bytes always pass.
+            let mut reader = match Attachment::within(reader, max_bytes) {
+                Ok(reader) => reader,
+                Err(over) => return Ok(Err(over)),
             };
             let decoded = decode(&mut reader);
             // A failed read outranks whatever the decoder made of it.
             match reader.failed {
                 Some(error) => Err(error.into()),
-                None => decoded.map(Some),
+                None => decoded.map(Some).map(Ok),
             }
-        })
+        })?;
+        opened.inspect_err(|error| self.call.settled(error))
     }
 }
 
@@ -152,6 +149,20 @@ impl<P> Confined<'_, P> {
 struct Attachment {
     reader: worth_store::BlobReader,
     failed: Option<worth_store::Error>,
+}
+
+impl Attachment {
+    fn within(reader: worth_store::BlobReader, max_bytes: u64) -> Result<Self, Error> {
+        if reader.len() > max_bytes {
+            return Err(Error::Exec(worth_exec::Error::WorkCeilingReached {
+                ceiling: max_bytes,
+            }));
+        }
+        Ok(Self {
+            reader,
+            failed: None,
+        })
+    }
 }
 
 impl std::io::Read for Attachment {

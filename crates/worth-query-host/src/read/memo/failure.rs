@@ -18,16 +18,20 @@ impl<E> From<Error> for Failure<E> {
     }
 }
 
-/// Whether this same snapshot can answer later: storage recovers and a wait
-/// cycle opens. Nothing resting on such a refusal is kept, handled or not.
+/// Whether this same snapshot can answer later: storage recovers, a wait
+/// cycle opens and another request has another budget, all of which are
+/// `Unavailable`, and faults are mended. Nothing resting on such a refusal
+/// is kept, handled or not. The store's refusals are told by their origin,
+/// since an attachment gone missing is `NotFound` like a row this commit
+/// never had.
 fn passing(error: &Error) -> bool {
-    // An execution stop here is a size bound or the call depth, the same on
-    // every run. A stopped batch marks what it interrupted itself.
+    let stored = matches!(error, Error::Store(_))
+        || matches!(error, Error::Relational(e) if matches!(**e, worth_relational::Error::Store(_)));
     let environmental = matches!(
         error.kind(),
         RefusalKind::Internal | RefusalKind::Unavailable
-    ) && !matches!(error, Error::Exec(_));
-    environmental || matches!(error, Error::CyclicProducerDependency)
+    );
+    stored || environmental || matches!(error, Error::CyclicProducerDependency)
 }
 
 impl Call {
@@ -39,6 +43,11 @@ impl Call {
         if passing(error) {
             self.evidence.borrow_mut().incomplete = true;
         }
+        self.settled(error);
+    }
+
+    /// Records a refusal every run on this snapshot repeats.
+    pub(super) fn settled(&self, error: &Error) {
         if self.typed {
             self.refusal
                 .borrow_mut()

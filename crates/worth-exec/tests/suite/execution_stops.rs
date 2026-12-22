@@ -169,5 +169,6 @@ fn exceeded_ignores_a_nested_scope_refusal_the_request_survives() {
         );
         work.charge(10, ChargedBytes::ZERO).unwrap();
         assert_eq!(work.exceeded(), None, "{policy:?}");
+        assert!(work.refused(), "{policy:?}: the scope's refusal is told");
     }
 }

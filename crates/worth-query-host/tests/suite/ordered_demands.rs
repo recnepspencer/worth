@@ -2,6 +2,7 @@
 //! answers, records, refuses and is invalidated exactly as if it had
 //! demanded them one after another.
 
+mod budgets;
 mod contention;
 mod footprints;
 mod principals;
