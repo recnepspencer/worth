@@ -71,7 +71,7 @@ fn a_run_ahead_that_does_not_stand_runs_again_and_counts_once() {
             },
             |&item| {
                 asked.push(item);
-                item % 3 != 0
+                !item.is_multiple_of(3)
             },
         );
         assert_eq!(work.ledger().work_units(), 8, "{policy:?}");
@@ -79,7 +79,7 @@ fn a_run_ahead_that_does_not_stand_runs_again_and_counts_once() {
         if !asked.is_empty() {
             assert_eq!(asked, items, "{policy:?}: every item, in order");
         }
-        let again = |item: &usize| usize::from(!asked.is_empty() && item % 3 == 0);
+        let again = |item: &usize| usize::from(!asked.is_empty() && item.is_multiple_of(3));
         assert_eq!(answer, Ok(items.iter().map(again).collect()), "{policy:?}");
     }
 }
