@@ -57,6 +57,7 @@ fn settle(tx: &mut Tx, work: &Work, canonical: bool) -> Result<Option<Settlement
             || cold.stays_cold(&schema, tx.branch, tx.reference.head, &changes)?)
     {
         tx.detach_unplaced()?;
+        tx.require_handovers()?;
         return Ok(None);
     }
     let changes = tx.verify_gates(changes)?;
@@ -193,6 +194,7 @@ fn settle(tx: &mut Tx, work: &Work, canonical: bool) -> Result<Option<Settlement
         }
     }
     stages.state.release_hold();
+    tx.require_handovers()?;
     stages.materialized.0 = tx.rows.changes()?;
     if levels != 0 && !schema.unique().is_empty() {
         stages.advance(tx, |tx, s| claims(tx, &s.materialized.0))?;

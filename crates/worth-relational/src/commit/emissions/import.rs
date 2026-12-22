@@ -4,6 +4,7 @@
 use super::landing::Drafted;
 use super::{previous, Error, Local, Owned, Tx};
 use crate::constraints::preview_sees;
+use crate::lifecycle::Transition;
 use crate::naming::{
     held_by, holder_key, is_lineage_row, lineage_key, lineage_record, NameHolder, NameState,
 };
@@ -19,6 +20,8 @@ pub struct Remap {
     pub(in crate::commit) source: Option<RowSpace>,
     pub(super) drafted: Drafted,
     pub(super) slots: BTreeMap<RowKey, Owned>,
+    /// The slot of each row that has to make way for one in `slots`.
+    superseded: Vec<RowKey>,
     /// What the source forked from.
     pub(super) bases: Vec<RowSpace>,
     ids: BTreeMap<EntityId, EntityId>,
@@ -136,9 +139,14 @@ impl Tx {
                 self.imported.ids.insert(child, id);
                 return Ok(());
             }
-            if name.is_none() || !superseded(self.rows.base(), bases, source, writer, id)? {
+            let reverting = self.transition() == Transition::Revert;
+            let slot = writer.with_item(id);
+            if name.is_none()
+                || !superseded(self.rows.base(), (bases, source), (slot, id), reverting)?
+            {
                 return Err(Error::Naming("divergent emitted names"));
             }
+            self.imported.superseded.push(slot);
         }
         let mapped = match name {
             Some(name) if named => self.retired_entity(name)?.unwrap_or(child),
@@ -155,16 +163,28 @@ impl Tx {
         self.imported.ids.insert(child, mapped);
         Ok(())
     }
+
+    /// Refuses a commit that leaves a superseded row in its slot. Only a
+    /// writer that runs hands a slot over, and unchanged inputs wake none.
+    pub(in crate::commit) fn require_handovers(&mut self) -> Result<(), Error> {
+        for slot in &self.imported.superseded {
+            if self.rows.contains(slot)? {
+                return Err(Error::Naming("divergent emitted names"));
+            }
+        }
+        Ok(())
+    }
 }
 
-/// A reused key is a new occurrence only if the source retired the old
-/// holder and the target still has that exact occurrence at every base.
+/// A reused key is another occurrence only if the source retired the old
+/// holder and the target still has that exact occurrence at every base. The
+/// source of a revert may predate the holder instead, and the holder may
+/// have been edited or restored since if it still stands in its slot.
 fn superseded(
-    target: &RowSpace,
-    bases: &[RowSpace],
-    mut source: &RowSpace,
-    writer: RowKey,
-    id: EntityId,
+    mut target: &RowSpace,
+    (bases, mut source): (&[RowSpace], &RowSpace),
+    (slot, id): (RowKey, EntityId),
+    reverting: bool,
 ) -> Result<bool, Error> {
     let Some(name) = source_name(target, id)? else {
         return Ok(false);
@@ -172,8 +192,22 @@ fn superseded(
     let retired = NameState::Retired {
         last_holder: NameHolder::Entity(id),
     };
-    if bases.is_empty() || lineage_record(&mut source, name)?.is_none_or(|r| r.state != retired) {
+    let left = match lineage_record(&mut source, name)? {
+        Some(record) => record.state == retired,
+        None => reverting,
+    };
+    if bases.is_empty() || !left {
         return Ok(false);
+    }
+    if reverting {
+        let held = lineage_record(&mut target, name)?.map(|record| record.state);
+        for mut base in bases {
+            let stood = lineage_record(&mut base, name)?.map(|record| record.state);
+            if stood != held || base.row(&slot)? != target.row(&slot)? {
+                return Ok(false);
+            }
+        }
+        return Ok(true);
     }
     let Some(place) = target.placement(id)? else {
         return Ok(false);
@@ -181,7 +215,7 @@ fn superseded(
     let presence = presence_key(place, id);
     for base in bases {
         for key in [
-            writer.with_item(id),
+            slot,
             source_record(id),
             directory_key(id),
             lineage_key(name),

@@ -1,5 +1,7 @@
 use super::landings::{beside, landings};
 use super::*;
+use std::collections::BTreeMap;
+use worth_query_host::CommitId;
 
 #[test]
 fn adopting_a_reborn_slot_keeps_its_new_name() {
@@ -118,4 +120,95 @@ fn restoring_the_base_name_on_target_is_still_an_independent_change() {
     assert_eq!(refusal(gesture.adopt()), "divergent emitted names");
     assert_eq!(w.s.pin().unwrap().commit(), before);
     assert_eq!(w.name(0, "p"), first);
+}
+
+/// Adopts one gesture that makes each of `plans` the shelf's plan in turn.
+fn adopted(w: &World, plans: &[&str]) -> CommitId {
+    let gesture = w.s.begin_gesture().unwrap();
+    for plan in plans {
+        w.redraft(&gesture, &[], &[(0, plan)]).unwrap();
+    }
+    gesture.adopt().unwrap().commit().unwrap()
+}
+
+/// Reverting the adoption hands the slot back to the occurrence it replaced,
+/// and reverting that hands it over again.
+#[test]
+fn reverting_an_adopted_rebirth_returns_the_slot_to_its_first_name() {
+    let disk = RamDisk::new();
+    let w = setup(&disk, &["p=first"]);
+    let (first, holder) = (w.name(0, "p"), w.parcel(0, "p"));
+    let adoption = adopted(&w, &["", "p=second"]);
+    let (second, replacement) = (w.name(0, "p"), w.parcel(0, "p"));
+    assert_ne!(first, second);
+    assert_ne!(holder, replacement);
+
+    let owns = |s: &Session<Storage>, (name, id): (EntityName, EntityRef<Parcel>), gone| {
+        assert_eq!(parcels(s), BTreeMap::from([(id.id(), "0/p".into())]));
+        assert_eq!(s.pin().unwrap().name_of(id.id()).unwrap(), Some(name));
+        assert_eq!(resolved(s, name).unwrap(), ["0/p"]);
+        assert!(resolved(s, gone).unwrap().is_empty());
+    };
+    let inverse = w.s.branches().revert_commit(adoption).unwrap();
+    owns(&w.s, (first, holder), second);
+
+    let who = w.s.principal();
+    drop(w);
+    disk.crash();
+    let (home, _) = open_storage(&disk);
+    let s = home.session(who).unwrap();
+    owns(&s, (first, holder), second);
+    s.branches()
+        .revert_commit(inverse.commit().unwrap())
+        .unwrap();
+    owns(&s, (second, replacement), first);
+}
+
+/// The row a revert restores is written again, but it is the same occurrence
+/// to the revert of an older commit. So is one whose fields changed since.
+#[test]
+fn stacked_rebirths_revert_newest_first() {
+    let w = setup(&RamDisk::new(), &["p=first"]);
+    let first = w.name(0, "p");
+    let older = adopted(&w, &["", "p=second"]);
+    let second = w.name(0, "p");
+    let newer = adopted(&w, &["", "p=third"]);
+    let third = w.name(0, "p");
+
+    let revert = |commit| w.s.branches().revert_commit(commit);
+    assert_eq!(refusal(revert(older)), "divergent emitted names");
+    assert_eq!(w.name(0, "p"), third);
+    revert(newer).unwrap();
+    assert_eq!(w.name(0, "p"), second);
+    w.s.act::<Arrange, _>(Run::Fresh, w.s.principal(), None, |d| {
+        d.set(w.shelves[0], Shelf::NUMBER, 7)
+    })
+    .and_then(Acted::executed)
+    .unwrap();
+    revert(older).unwrap();
+    assert_eq!(w.names(), BTreeMap::from([("7/p".into(), first)]));
+    assert!(w.now(second).is_empty());
+    assert!(w.now(third).is_empty());
+}
+
+/// Where the last plan is the one the gesture began with, nothing the
+/// producer reads changes back. The revert must not report a handover.
+#[test]
+fn a_revert_that_leaves_the_replacement_in_its_slot_is_refused() {
+    let split = "p<w#1 q<w#2";
+    for (start, plans) in [
+        (["w=root", split], ["w<p+q", split].as_slice()),
+        (["p=first", "p"], &["", "p=second", "p"]),
+    ] {
+        let w = setup(&RamDisk::new(), &start[..1]);
+        w.plan(&[(0, start[1])]).unwrap();
+        let old = w.names();
+        let adoption = adopted(&w, plans);
+        let new = w.names();
+        assert_ne!(old["0/p"], new["0/p"]);
+        let reverted = w.s.branches().revert_commit(adoption);
+        assert_eq!(refusal(reverted), "divergent emitted names");
+        assert_eq!(w.s.pin().unwrap().commit(), adoption);
+        assert_eq!(w.names(), new);
+    }
 }
