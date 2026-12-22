@@ -80,8 +80,8 @@ child eviction. The host compares commits in pages of 4,096 disclosed changes,
 so an import of any number of pages moves only the readings that depend on
 something it changed. Past 262,144 changed rows, fields and edges in one
 comparison, or twice that over all commits, the host stops telling apart those
-of the largest table or relation the commit changed, and a reading of any row
-there reruns. Readings of tables the commit did not change stay warm.
+of the largest table or relation the commit changed, and every reading of it
+reruns. Readings of tables the commit did not change stay warm.
 The Home release fence covers the full answer. Only answers disclosed through
 one stable posture can be cached. A hit requires that exact posture again.
 
@@ -120,9 +120,9 @@ levels.
 
 Cancelling the job or passing its budget refuses the batch. A panicking child
 stops it with `ExecutionStop::WorkerPanicked`. The budget admits the same batch
-on any number of workers. A child that ran too early runs again in its turn
-and pays again for the children it demanded, even if they are in the memo by
-then.
+on any number of workers, and charges the same. When children share an answer
+that costs something, the first of them in item order pays for it. If a later
+one had computed it by then, both run again in their turn.
 
 A budget, a storage failure, a missing attachment or a wait cycle can refuse
 one request and not the next at the same commit. An answer

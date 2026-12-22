@@ -240,6 +240,7 @@ impl<P> PinnedSnapshot<P> {
             let answer = decode_atomic(&cached.value);
             if slot.disclosure.current(pinned)? {
                 call.evidence.get_mut().hit(&cached, &slot.disclosure);
+                call.inherited.dues.found(identity);
                 stats::record(pinned, decl, &slot.disclosure, &reading, Some(cached.from))?;
                 return answer.map_err(Error::from).map_err(F::from);
             }
@@ -285,6 +286,7 @@ impl<P> PinnedSnapshot<P> {
                         }
                     }
                     call.evidence.get_mut().hit(&cached, &disclosure);
+                    call.inherited.dues.found(identity);
                     memo.lock().map_err(Error::from)?.validated_hit();
                     stats::record(pinned, decl, &disclosure, &reading, Some(cached.from))?;
                     return answer.map_err(Error::from).map_err(F::from);
@@ -297,12 +299,13 @@ impl<P> PinnedSnapshot<P> {
         };
         stats::record(pinned, decl, &disclosure, &reading, None)?;
         let (value, output) = self.compute::<W, _>(&disclosure, reading, produce, call)?;
-        call.inherited.dues.computed(identity, due);
         let evidence = call.evidence.get_mut();
         if let Some((key, leader)) = publication
             && !call.inherited.read_only
             && !evidence.incomplete
         {
+            // Only what is published can be found again without paying.
+            call.inherited.dues.published(identity, due);
             let cached = Arc::new(Cached {
                 from: pinned.commit(),
                 value,

@@ -5,7 +5,7 @@ use std::sync::{Mutex, PoisonError};
 use worth_exec::Work;
 use worth_query_decl::{Declares, Producer, WorthProducer};
 
-use super::dues::{Dues, Run};
+use super::dues::Run;
 use super::{Confined, Error, Evidence, Inherited, PinnedSnapshot, Reading};
 use crate::memo::MemoStore;
 
@@ -54,15 +54,12 @@ struct Slot {
 
 impl Evidence {
     /// Merges what the demands left, in demand order. A serial loop never
-    /// reaches the ones after its refusal: they leave nothing, and what they
-    /// computed did not count.
-    fn gather(&mut self, slots: Vec<Slot>, refused: Option<&Refused>, dues: &Dues) {
-        let refused = refused.and_then(|refused| refused.at);
-        for (at, slot) in slots.into_iter().enumerate() {
-            if refused.is_some_and(|refused| at > refused) {
-                dues.discard(&slot.run);
-                continue;
-            }
+    /// reaches the ones after its refusal, and they leave nothing.
+    fn gather(&mut self, slots: impl Iterator<Item = Slot>, refused: Option<&Refused>) {
+        let reached = refused
+            .and_then(|refused| refused.at)
+            .map_or(usize::MAX, |at| at.saturating_add(1));
+        for slot in slots.take(reached) {
             let left = slot.left.into_inner();
             if let Some(left) = left.unwrap_or_else(PoisonError::into_inner) {
                 self.merge(left);
@@ -85,7 +82,7 @@ impl<P> PinnedSnapshot<P> {
         P: Declares<Producer, W>,
     {
         let inherited = Inherited {
-            dues: inherited.dues.restart(&slot.run),
+            dues: inherited.dues.start(&slot.run),
             ..inherited
         };
         let (answer, mut left) = self.demand::<W, Error>(inherited, false, reading, |confined| {
@@ -98,6 +95,7 @@ impl<P> PinnedSnapshot<P> {
         });
         // What the request stopped, no snapshot can answer again.
         left.incomplete |= unstopped(work).is_err();
+        slot.run.spent(work.ledger());
         *slot.left.lock().unwrap_or_else(PoisonError::into_inner) = Some(left);
         answer
     }
@@ -152,17 +150,19 @@ impl<P> Confined<'_, P> {
             if self.call.suspended.replace(true) {
                 return Err(Error::CyclicProducerDependency);
             }
-            let answers = work.map_ordered(&demands, |work, (at, reading, item, slot)| {
+            let run = |work: &Work, (at, reading, item, slot): &(usize, Reading<'_>, &T, Slot)| {
                 let _joined = forked.enter();
                 root.settled::<W>(work, inherited.clone(), *reading, slot, |confined| {
                     produce(confined, work, item)
                 })
                 .map_err(|error| Refused::at(*at, error))
-            });
+            };
+            let runs = demands.iter().map(|(.., slot)| slot.run.clone()).collect();
+            let mut settle = inherited.dues.settling(runs);
+            let answers = work.map_ordered_checked(&demands, run, |(.., slot)| settle(&slot.run));
             self.call.suspended.set(false);
-            let slots = demands.into_iter().map(|(.., slot)| slot).collect();
-            let mut evidence = self.call.evidence.borrow_mut();
-            evidence.gather(slots, answers.as_ref().err(), &inherited.dues);
+            let slots = demands.into_iter().map(|(.., slot)| slot);
+            (self.call.evidence.borrow_mut()).gather(slots, answers.as_ref().err());
             answers.map_err(|refused| refused.error)
         })
     }

@@ -11,7 +11,7 @@
 //! what changed before it.
 //!
 //! No change is too large to follow. Past [`CELLS_KEPT`] cells, a table or
-//! relation is told as one: its own cells all move to the commit. Only a
+//! relation is told as one: all its cells move to the commit. Only a
 //! commit that changed it can do that. What others change never moves it.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -20,12 +20,13 @@ use std::sync::Arc;
 use worth_id::{CommitId, EntityId, SchemaAspectId, TableId};
 
 /// How many cells one comparison names one by one. Histories may hold twice
-/// as many, counting a cell once in each run that names it.
+/// as many, counting a cell once in each run that names it, and one grant
+/// for each table and relation they follow.
 pub(super) const CELLS_KEPT: usize = 1 << 18;
 
 /// How many cells of one table or relation are named however many the others
 /// hold, so one that filled the histories cannot take the rest cold with
-/// every commit.
+/// every commit. A table's columns count toward it like its rows.
 const CELLS_GRANTED: usize = 1 << 13;
 
 /// One thing a footprint names. Relation kinds and field aspects may have
@@ -41,7 +42,8 @@ pub(crate) enum Cell {
     Incident(u32, EntityId),
 }
 
-/// The cells told as one when there are too many to name.
+/// One table or relation, whose cells are told as one when there are too
+/// many to name.
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub(crate) enum Group {
     Rows(TableId),
@@ -49,12 +51,11 @@ pub(crate) enum Group {
 }
 
 impl Cell {
-    /// `None` for a cell the schema bounds, which is always named.
-    fn group(self) -> Option<Group> {
+    fn group(self) -> Group {
         match self {
-            Self::Table(_) | Self::Column(_, _) | Self::Adjacency(_) => None,
-            Self::Row(row) | Self::Field(row, _) => Some(Group::Rows(row.table())),
-            Self::Incident(kind, _) => Some(Group::Owners(kind)),
+            Self::Table(table) | Self::Column(table, _) => Group::Rows(table),
+            Self::Row(row) | Self::Field(row, _) => Group::Rows(row.table()),
+            Self::Adjacency(kind) | Self::Incident(kind, _) => Group::Owners(kind),
         }
     }
 }
@@ -65,9 +66,7 @@ fn oversized(cells: impl Iterator<Item = Cell>, kept: usize) -> BTreeSet<Group> 
     let (mut named, mut sizes) = (0_usize, BTreeMap::<Group, usize>::new());
     for cell in cells {
         named += 1;
-        if let Some(group) = cell.group() {
-            *sizes.entry(group).or_default() += 1;
-        }
+        *sizes.entry(cell.group()).or_default() += 1;
     }
     let mut collapsed = BTreeSet::new();
     while named > kept / 2 {
@@ -96,23 +95,22 @@ pub(crate) struct Changes {
 impl Changes {
     /// A field change also moves its row, its table and its column.
     pub(crate) fn field(&mut self, entity: EntityId, aspect: SchemaAspectId) {
-        self.cells.insert(Cell::Table(entity.table()));
-        self.cells.insert(Cell::Column(entity.table(), aspect));
+        self.note(Cell::Table(entity.table()));
+        self.note(Cell::Column(entity.table(), aspect));
         self.note(Cell::Row(entity));
         self.note(Cell::Field(entity, aspect));
     }
 
     pub(crate) fn note(&mut self, cell: Cell) {
-        if (cell.group()).is_some_and(|group| self.collapsed.contains(&group)) {
+        if self.collapsed.contains(&cell.group()) {
             return;
         }
         self.cells.insert(cell);
         if self.cells.len() > CELLS_KEPT {
             self.collapsed
                 .extend(oversized(self.cells.iter().copied(), CELLS_KEPT));
-            let collapsed = &self.collapsed;
             self.cells
-                .retain(|cell| (cell.group()).is_none_or(|group| !collapsed.contains(&group)));
+                .retain(|cell| !self.collapsed.contains(&cell.group()));
         }
     }
 
@@ -120,15 +118,14 @@ impl Changes {
     pub(crate) fn all_owners(&mut self, kind: u32) {
         let group = Group::Owners(kind);
         self.collapsed.insert(group);
-        self.cells.retain(|cell| cell.group() != Some(group));
+        self.cells.retain(|cell| cell.group() != group);
     }
 }
 
 /// Cells ascending, each with its version.
 type Run = Arc<[(Cell, CommitId)]>;
 
-/// What changed in one table or relation. The cells the schema bounds have
-/// one between them, which is never collapsed.
+/// What changed in one table or relation.
 #[derive(Default)]
 struct History {
     /// Oldest first, each at least twice as long as the next.
@@ -177,7 +174,7 @@ impl History {
 /// The disclosed content identity of every cell at one commit.
 pub(crate) struct Versions {
     base: CommitId,
-    histories: BTreeMap<Option<Group>, Arc<History>>,
+    histories: BTreeMap<Group, Arc<History>>,
 }
 
 impl Versions {
@@ -214,27 +211,28 @@ impl Versions {
             *history = Arc::new(history.followed(run.as_slice().into()));
         }
         for group in &changed.collapsed {
-            histories.insert(Some(*group), Arc::new(History::collapsed(commit)));
+            histories.insert(*group, Arc::new(History::collapsed(commit)));
         }
         let mut next = Self {
             base: self.base,
             histories,
         };
-        next.make_room(commit, runs.into_keys().flatten());
+        next.make_room(commit, runs.into_keys());
         next
     }
 
     /// Collapses the largest of the groups `commit` changed until the
-    /// histories fit or only granted ones are left. What this leaves alone
-    /// fitted when last changed, so the histories never hold more than the
-    /// bound and one grant for each declared table and relation.
+    /// histories fit or none of them holds more than its grant. So the
+    /// histories never hold more than twice [`CELLS_KEPT`] and one grant for
+    /// each table and relation: whatever changed since they last fitted is
+    /// within its grant, and the rest fitted then.
     fn make_room(&mut self, commit: CommitId, changed: impl Iterator<Item = Group>) {
         let mut held = self.held();
         if held <= 2 * CELLS_KEPT {
             return;
         }
         let mut changed: Vec<_> = changed
-            .filter_map(|group| Some((self.histories.get(&Some(group))?.held(), group)))
+            .filter_map(|group| Some((self.histories.get(&group)?.held(), group)))
             .filter(|(size, _)| *size > CELLS_GRANTED)
             .collect();
         changed.sort_unstable();
@@ -242,7 +240,7 @@ impl Versions {
             && let Some((size, group)) = changed.pop()
         {
             self.histories
-                .insert(Some(group), Arc::new(History::collapsed(commit)));
+                .insert(group, Arc::new(History::collapsed(commit)));
             held -= size;
         }
     }

@@ -1,4 +1,6 @@
 //! `map_ordered` answers what a serial run answers, under every policy.
+use std::sync::atomic::{AtomicUsize, Ordering};
+
 use proptest::prelude::*;
 use worth_exec::{issue_root_work, unbounded_budget, uncancellable_token};
 use worth_exec::{ChargedBytes, Error};
@@ -51,6 +53,34 @@ fn the_first_failing_item_in_order_decides_the_error() {
             18,
             "only items up to the failure count"
         );
+    }
+}
+
+#[test]
+fn a_run_ahead_that_does_not_stand_runs_again_and_counts_once() {
+    let items: Vec<usize> = (0..8).collect();
+    for policy in policies() {
+        let work = issue_root_work(policy, unbounded_budget(), uncancellable_token());
+        let runs: Vec<_> = items.iter().map(|_| AtomicUsize::new(0)).collect();
+        let mut asked = Vec::new();
+        let answer = work.map_ordered_checked(
+            &items,
+            |work, &item| {
+                work.charge(1, ChargedBytes::ZERO)?;
+                Ok::<_, Error>(runs[item].fetch_add(1, Ordering::SeqCst))
+            },
+            |&item| {
+                asked.push(item);
+                item % 3 != 0
+            },
+        );
+        assert_eq!(work.ledger().work_units(), 8, "{policy:?}");
+        // Nothing runs ahead of a serial map, or of one without a helper.
+        if !asked.is_empty() {
+            assert_eq!(asked, items, "{policy:?}: every item, in order");
+        }
+        let again = |item: &usize| usize::from(!asked.is_empty() && item % 3 == 0);
+        assert_eq!(answer, Ok(items.iter().map(again).collect()), "{policy:?}");
     }
 }
 

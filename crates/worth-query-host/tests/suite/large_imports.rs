@@ -12,6 +12,7 @@ use super::ordered_demands::program::{
     Edit, Kind, Measure, Report, Solid,
 };
 
+mod history_bounds;
 mod scale;
 
 /// Past the 4,096 disclosed changes one page of a comparison holds.
