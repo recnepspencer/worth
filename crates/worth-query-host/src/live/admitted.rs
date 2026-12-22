@@ -17,13 +17,13 @@ use std::sync::Arc;
 use worth_authz::RowOrder;
 use worth_exec::{issue_root_work, CancellationSource, ChargedBytes, DensityAdaptive, Work};
 use worth_id::{usize_to_u64, EntityId};
-use worth_query_decl::QueryParam;
+use worth_query_decl::{QueryDecl, QueryParam};
 
 use super::cursor::Moved;
 use super::fold::FoldTree;
 use super::ranked::Rows;
 use super::reduce::Aggregate;
-use crate::disclose::Pinned;
+use crate::disclose::{Pinned, Slots};
 use crate::home::{discloses_alike, DisclosureFingerprint, Mark};
 use crate::query::{self, Matcher, Paging, QueryPage, QueryPlan, Serves};
 use crate::session::{Point, SharedPage, Transition};
@@ -213,6 +213,16 @@ impl Admitted {
             None => self.rows.prefix(paging.limit().saturating_add(1)),
         };
         paging.page(pinned, (found, None), self.plan)
+    }
+
+    /// The first page for a consumer holding `held` that sees no handles.
+    pub(super) fn arrived<E>(
+        &self,
+        decl: &QueryDecl,
+        paging: &Paging,
+        held: &[(EntityId, Slots)],
+    ) -> QueryPage<E> {
+        paging.arrived(decl, held, |rows| self.rows.prefix(rows), self.plan)
     }
 
     fn apply(&mut self, reading: &Reading<'_>, changed: &[EntityId]) -> Result<(), Error> {

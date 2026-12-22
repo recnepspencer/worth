@@ -1,7 +1,7 @@
 //! Every kind of live view a consumer holds. A view is polled only once
 //! woken, and what its frames built must then be what a fresh read shows.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
@@ -234,8 +234,22 @@ pub fn immediate(streams: &LiveStreamController<Moves>) -> Result<View, Error> {
             }
         }
         let held: Vec<_> = (rows.iter().flatten()).map(|row| (**row).clone()).collect();
-        let fresh = Kind::Lowest.expected(session);
-        (format!("{:?}", shown(&held)), format!("{fresh:?}"))
+        let held = shown(&held);
+        // Its consumer sees no handles, so rows of one rank may stand in
+        // any order and any of them may fill the page: the fresh page is
+        // the lowest ranks, over the rows it holds as they read now.
+        let now = visible(session);
+        let fresh: Vec<_> = (Kind::Lowest.expected(session).iter().enumerate())
+            .map(|(at, lowest)| {
+                let row = held.get(at).map_or(lowest.entity, |row| row.entity);
+                let row = now.iter().find(|shown| shown.entity == row).cloned();
+                (lowest.rank, row)
+            })
+            .collect();
+        let distinct: BTreeSet<_> = held.iter().map(|row| row.entity).collect();
+        assert_eq!(distinct.len(), held.len(), "a page repeats a row");
+        let held: Vec<_> = held.into_iter().map(|row| (row.rank, Some(row))).collect();
+        (format!("{held:?}"), format!("{fresh:?}"))
     };
     Ok(View::new("immediate lowest", dirty, Box::new(turn)))
 }

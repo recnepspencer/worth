@@ -1584,8 +1584,11 @@ Slot 15 imports the slab reactor, typed live source and WorthBin codec from
 slot 14 with the HTTP feature disabled. Both edges use the same host
 `LiveStreamController` and continuous disclosure fence. A binary subscription
 uses the query name and parameter bytes. Its visible row handles and delivery
-counter carry no database position. Each length-prefixed frame fits a 16 KiB
-TLS plaintext record. The queue holds one coalescing live frame, an ack and
+counter carry no database position. Nor does the order of its rows: a minted
+handle follows the branch clock and transaction count, which hidden commits
+move, so rows alike under the query's declared keys keep the order the peer
+received them in, and newcomers follow by their selected values. Each
+length-prefixed frame fits a 16 KiB TLS plaintext record. The queue holds one coalescing live frame, an ack and
 up to six blob chunks. Control replaces the queue on withdrawal or revocation.
 A partially encrypted or written data record forces an immediate disconnect
 on revocation, because the TLS record sequence cannot skip it.

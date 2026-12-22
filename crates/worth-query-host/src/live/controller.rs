@@ -68,7 +68,7 @@ use super::{
     admitted::Admitted,
     delta::evaluate_page,
     demand::Demand,
-    page::{Held, State},
+    page::{Held, State, Ties},
     Frame, LiveDelivery, PageFrame,
 };
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -129,6 +129,11 @@ impl<P: 'static> ImmediatePages<P> {
     /// the same evaluation. Quiet and Pending leave it untouched. Prior rows
     /// are only compared, never used to admit or populate a result.
     /// Use the returned delivery fence for authority and graph deadlines.
+    /// Rows alike under the query's declared order keep the places `prior`
+    /// gives them and newcomers follow by their selected values, never by
+    /// row handle, so a consumer that relays the page without handles
+    /// tells nothing of commits the reader cannot see. The page of a Reset
+    /// has no cursor, since cursors resume in handle order.
     pub fn page<Q: WorthQuery>(
         self: &Arc<Self>,
         query: Q,
@@ -183,6 +188,7 @@ impl<P: 'static> ImmediatePages<P> {
                     held: &mut held,
                     admitted: &mut Admitted::new(true, None),
                     seen: &mut None,
+                    ties: Ties::Arrival,
                 };
                 evaluate_page::<P, Q>(&(self.core.clone(), branch, reader), &mut state)
             },

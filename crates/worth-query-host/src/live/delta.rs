@@ -14,7 +14,7 @@ use worth_id::{BranchId, EntityId};
 use worth_query_decl::{Disclosed, FieldRef, FieldType, WorthQuery, WorthRow};
 use worth_relational::Reader;
 
-use super::page::{advance, Held, State};
+use super::page::{advance, Held, State, Ties};
 use super::{Frame, PageFrame};
 use crate::disclose::{observed, DisclosedEntity, Slots};
 use crate::home::Core;
@@ -218,11 +218,17 @@ pub(super) fn evaluate_page<P, Q: WorthQuery>(
         })?;
     let pinned = snapshot.pinned();
     let point = state.admitted.point();
-    let page = || state.admitted.page::<Q::From>(pinned, &paging);
     let folded = state.admitted.folded();
     let last = match &*state.held {
         Some(Held::Page { rows, folded }) => Some((rows, *folded)),
         Some(Held::Groups(_)) | None => None,
+    };
+    let page = || match state.ties {
+        Ties::Handle => state.admitted.page::<Q::From>(pinned, &paging),
+        Ties::Arrival => {
+            let held = last.map_or(&[][..], |(rows, _)| rows);
+            Ok(state.admitted.arrived(&Q::QUERY, &paging, held))
+        }
     };
     let (rows, built) = match point {
         Some(point) => (point.rows.clone(), None),
