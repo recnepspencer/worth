@@ -1,12 +1,15 @@
 //! Equal demands of a batch share one computation, and the demand that a
 //! serial loop runs first is the one that pays for it.
+use std::num::NonZeroUsize;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
 
-use worth_query_host::{ChargedBytes, Error, ExecutionStop, Reading, Work};
+use worth_query_host::{
+    ChargedBytes, Error, ExecutionStop, Home, MemoBudget, RamDisk, RamMedia, Reading, Work,
+};
 
-use super::program::{assembly, report, workers, Measure, Report};
-use crate::suite::fixture::budget;
+use super::program::{assembly, report, workers, Assembly, Measure, Report};
+use crate::suite::fixture::{budget, config, principal, EDITOR};
 
 const SHARED_COST: u64 = 3;
 
@@ -187,4 +190,64 @@ fn a_fallback_over_a_scopes_refusal_does_not_pay_for_the_answer_it_stands_in_for
     assert_eq!(run(2, 3), run(0, 3));
     assert_eq!(run(0, 4), (Ok(7), 4));
     assert_eq!(run(2, 4), run(0, 4));
+}
+
+/// Two children demand the same answer, for one unit. The memo holds one
+/// entry, so the first child's own answer evicts it before the second asks.
+/// The second then refuses, and the parent handles that and charges `last`.
+fn evicted_outcome(count: usize, units: u64, last: u64) -> Outcome {
+    let config = config()
+        .workers(workers(count))
+        .memo_budget(MemoBudget::entries(NonZeroUsize::MIN));
+    let (home, _) = Home::<Assembly>::open(RamMedia::new(&RamDisk::new()), config).unwrap();
+    let s = home.session(principal(&home, "editor", EDITOR)).unwrap();
+    let evicted = || home.memo_stats().unwrap().evictions > 0;
+    let mut spent = 0;
+    let job = s.compute_job("evicted", budget(units, 1 << 20)).unwrap();
+    let ran = job.run(|ctx| {
+        let answer = ctx.snapshot().produce::<Report>(report(), |c| {
+            let answers = c.produce_ordered::<Measure, _>(
+                ctx.work(),
+                &[[1], [2]],
+                |key| Reading::for_rows(key, &[]),
+                |c, work, key| {
+                    let second = key[0] == 2;
+                    if count > 0 && second {
+                        await_sibling(evicted);
+                    }
+                    let shared = Reading::for_rows(b"shared", &[]);
+                    let answer = c.produce::<Measure, _, _>(shared, |_| {
+                        charge(work, 1)?;
+                        Ok(7)
+                    })?;
+                    if second {
+                        return Err(Error::UnknownBookmark);
+                    }
+                    Ok(answer)
+                },
+            );
+            match answers {
+                Err(Error::UnknownBookmark) => charge(ctx.work(), last)?,
+                answers => drop(answers?),
+            }
+            Ok(1)
+        });
+        spent = ctx.work().ledger().work_units();
+        answer
+    });
+    let ended = ran.map(|(answer, _)| answer).map_err(|e| e.stop());
+    (ended, spent)
+}
+
+#[test]
+fn an_answer_computed_again_after_its_eviction_is_paid_for_again() {
+    let refused = Err(Some(ExecutionStop::BudgetExceeded));
+    assert_eq!(evicted_outcome(0, 2, 1), (refused, 2));
+    assert_eq!(evicted_outcome(0, 3, 1), (Ok(1), 3));
+    // In one unit, the second child's run ahead does not fit and runs again.
+    let outcomes = |count| {
+        [(1, 0), (2, 0), (2, 1), (3, 1)]
+            .map(|(units, last)| (units, last, evicted_outcome(count, units, last)))
+    };
+    assert_eq!(outcomes(2), outcomes(0));
 }

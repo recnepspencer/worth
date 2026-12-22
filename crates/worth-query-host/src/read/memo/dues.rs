@@ -9,14 +9,20 @@
 //! and published nothing an earlier one has paid for since. Any other runs
 //! again, in its turn, and computes what it finds owed. What a refusal keeps
 //! from its turn stays owed for the rest of the request.
+//!
+//! The memo may evict an answer and a later run compute it again. Each time
+//! is a publication of its own, with its own debt: paying for one pays for
+//! those it replaced, never for the one that replaced it.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use worth_exec::{ChargedBytes, WorkLedger};
 
-/// The identities of readings, as `Call::enter` names them.
-type Readings = BTreeSet<[u8; 32]>;
+/// A reading's identity, as `Call::enter` names it, and which of its
+/// publications in this request this is, from 1.
+type Publication = ([u8; 32], u64);
+type Publications = BTreeSet<Publication>;
 
 fn lock<T>(shared: &Mutex<T>) -> MutexGuard<'_, T> {
     shared.lock().unwrap_or_else(PoisonError::into_inner)
@@ -25,9 +31,17 @@ fn lock<T>(shared: &Mutex<T>) -> MutexGuard<'_, T> {
 /// The dues one top-level reading and everything below it share.
 #[derive(Clone, Default)]
 pub(super) struct Dues {
-    owed: Arc<Mutex<Readings>>,
+    books: Arc<Mutex<Books>>,
     /// The runs this call is part of, outermost first.
     runs: Vec<Run>,
+}
+
+#[derive(Default)]
+struct Books {
+    /// The number of each reading's latest publication, the one a demand
+    /// finds.
+    latest: BTreeMap<[u8; 32], u64>,
+    owed: Publications,
 }
 
 /// What the latest run of one demand did with the memo, itself and below.
@@ -36,8 +50,9 @@ pub(super) struct Run(Arc<Mutex<Record>>);
 
 #[derive(Default)]
 struct Record {
-    published: Readings,
-    found: Readings,
+    /// With the debts it took over by computing what was owed.
+    published: Publications,
+    found: Publications,
     /// It charged nothing and found nothing owed, so neither does anyone owe
     /// for what it published.
     free: bool,
@@ -70,13 +85,13 @@ impl Dues {
     /// Owes for what `runs` published. An answer that rests on one still
     /// owed is owed too, though the run that gave it charged nothing.
     fn owe(&self, runs: &[Run]) {
-        let mut owed = lock(&self.owed);
+        let owed = &mut lock(&self.books).owed;
         let mut grew = true;
         while grew {
             grew = false;
             for run in runs {
                 let mut record = lock(&run.0);
-                record.free &= record.found.is_disjoint(&owed);
+                record.free &= record.found.is_disjoint(owed);
                 if !record.free {
                     let before = owed.len();
                     owed.extend(&record.published);
@@ -88,61 +103,81 @@ impl Dues {
 
     /// Whether `run` did what it does in its turn. If so, it has paid.
     fn counts(&self, run: &Run) -> bool {
-        let (mut owed, record) = (lock(&self.owed), lock(&run.0));
-        let unpaid = |reading| owed.contains(reading) && !record.published.contains(reading);
+        let (mut books, record) = (lock(&self.books), lock(&run.0));
+        let owed = &mut books.owed;
+        let unpaid = |found| owed.contains(found) && !record.published.contains(found);
         if record.found.iter().any(unpaid) {
             return false;
         }
         if record.free {
             return true;
         }
-        if !record.published.is_subset(&owed) {
+        if !record.published.is_subset(owed) {
             return false;
         }
-        owed.retain(|reading| !record.published.contains(reading));
+        owed.retain(|&(reading, number)| {
+            let since = (reading, number)..=(reading, u64::MAX);
+            record.published.range(since).next().is_none()
+        });
         true
     }
 
     /// The debt `reading` carries, if it must be computed although the memo
     /// may answer it.
     pub(super) fn collect(&self, reading: [u8; 32]) -> Option<Due> {
-        let owed = lock(&self.owed).remove(&reading);
-        owed.then(|| Due {
-            reading: Some(reading),
-            owed: self.owed.clone(),
+        let owed = &mut lock(&self.books).owed;
+        let every = (reading, 0)..=(reading, u64::MAX);
+        let debts: Publications = owed.range(every).copied().collect();
+        for debt in &debts {
+            owed.remove(debt);
+        }
+        (!debts.is_empty()).then(|| Due {
+            debts,
+            books: self.books.clone(),
         })
     }
 
     /// `reading` was computed for later demands to find, which pays any debt
     /// it carried.
     pub(super) fn published(&self, reading: [u8; 32], due: Option<Due>) {
-        if let Some(mut due) = due {
-            due.reading = None;
+        let mut paid = due.map_or_else(Publications::new, |mut due| std::mem::take(&mut due.debts));
+        if self.runs.is_empty() {
+            return;
         }
+        let mut books = lock(&self.books);
+        let latest = books.latest.entry(reading).or_default();
+        *latest = latest.saturating_add(1);
+        paid.insert((reading, *latest));
+        drop(books);
         for run in &self.runs {
-            lock(&run.0).published.insert(reading);
+            lock(&run.0).published.extend(&paid);
         }
     }
 
     /// The memo answered `reading`.
     pub(super) fn found(&self, reading: [u8; 32]) {
-        for run in &self.runs {
-            lock(&run.0).found.insert(reading);
+        let latest = lock(&self.books).latest.get(&reading).copied();
+        // Without one, the answer is from before this request's batches.
+        if let Some(latest) = latest {
+            for run in &self.runs {
+                lock(&run.0).found.insert((reading, latest));
+            }
         }
     }
 }
 
-/// A debt being paid. Dropped before the reading was published, because its
-/// budget refused or its callback answered over a refusal, it is owed again.
+/// Debts being paid. Dropped before the reading was published, because its
+/// budget refused or its callback answered over a refusal, they are owed
+/// again.
 pub(super) struct Due {
-    reading: Option<[u8; 32]>,
-    owed: Arc<Mutex<Readings>>,
+    debts: Publications,
+    books: Arc<Mutex<Books>>,
 }
 
 impl Drop for Due {
     fn drop(&mut self) {
-        if let Some(reading) = self.reading {
-            lock(&self.owed).insert(reading);
+        if !self.debts.is_empty() {
+            lock(&self.books).owed.append(&mut self.debts);
         }
     }
 }
