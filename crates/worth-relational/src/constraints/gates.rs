@@ -97,7 +97,9 @@ fn disclosed_hit(
 }
 
 /// Enforcement sees all rows. Only an independent decision on disclosed
-/// rows can explain the refusal. A hidden refusal still blocks publication.
+/// rows can explain the refusal. A hidden refusal still blocks publication,
+/// and so does a hidden row whose walk passes the follow budget: the budget
+/// is an error only when a disclosed row passes it.
 fn gate_holds(
     gate: &GateDecl,
     landing: &GateLanding,
@@ -105,12 +107,19 @@ fn gate_holds(
     indexes: &mut super::RuleIndexes<'_>,
     (disclose, candidate): (Option<&GateDisclosure<'_>>, &RowSpace),
 ) -> Result<Decision, Error> {
-    let Some((scope, rows)) = gate_scope(gate, landing, (draft, moved))? else {
+    let Ok(scope) = gate.prepare(landing) else {
         return Ok(Decision::Refused(Some(GateRefusal::default())));
     };
-    let mut check = |rows: &[ScopedRow],
-                     indexes: &mut super::RuleIndexes<'_>,
-                     access: &mut super::RuleAccess<'_>| {
+    let mut rows = gate_scope(gate, scope, (draft, moved))?;
+    let walked = followed::neighbors(paths(gate), draft, &mut rows, None);
+    let over_budget = disclose.is_some() && matches!(walked, Err(Error::FollowBudget { .. }));
+    if !over_budget {
+        walked?;
+    }
+    let check = |draft: &mut Draft,
+                 rows: &[ScopedRow],
+                 indexes: &mut super::RuleIndexes<'_>,
+                 access: &mut super::RuleAccess<'_>| {
         if scope == InvariantScope::Changed {
             indexes.decide(
                 (gate.table(), gate.reads()),
@@ -123,15 +132,16 @@ fn gate_holds(
             Ok(gate.check(landing, scope, rows, None))
         }
     };
-    let Err(private) = check(
-        &rows,
-        indexes,
-        &mut super::RuleAccess {
+    let decided = if over_budget {
+        Err(GateRefusal::default())
+    } else {
+        let access = &mut super::RuleAccess {
             audience: None,
             disclose: &mut |_, _, _| Ok(true),
-        },
-    )?
-    else {
+        };
+        check(draft, &rows, indexes, access)?
+    };
+    let Err(private) = decided else {
         return Ok(Decision::Pass);
     };
     let Some(disclose) = disclose else {
@@ -139,7 +149,10 @@ fn gate_holds(
             private.subject.is_none().then_some(private),
         ));
     };
-    let visible = projected_rows(rows, gate.reads(), disclose, candidate)?;
+    let mut visible = projected_rows(rows, gate.reads(), disclose, candidate)?;
+    if over_budget {
+        followed::neighbors(paths(gate), draft, &mut visible, None)?;
+    }
     // The rejected candidate cannot publish. Diagnostic reads need no
     // additional OCC predicates and must filter even nearest-key probes.
     let mut projected = super::RuleIndexes {
@@ -147,6 +160,7 @@ fn gate_holds(
         ..*indexes
     };
     let shown = check(
+        draft,
         &visible,
         &mut projected,
         &mut super::RuleAccess {
@@ -162,27 +176,27 @@ fn gate_holds(
     })))
 }
 
-/// The scope `gate` reads for `landing` and its rows standing after the
-/// movement in id order, each with how it stood before, every read of the
-/// draft tracked; `None` when the gate refused to choose one. The
-/// changed-rows scope also holds each row the movement deleted, as it
-/// stood: a transition gate judges a deletion like any other change. It
-/// holds, unchanged, each row reaching one the movement changed.
-pub fn gate_scope(
-    gate: &GateDecl,
-    landing: &GateLanding,
-    (draft, moved): (&mut Draft, &Moved),
-) -> Result<Option<(InvariantScope, Vec<ScopedRow>)>, Error> {
-    let Ok(scope) = gate.prepare(landing) else {
-        return Ok(None);
-    };
-    let paths = Paths {
+fn paths(gate: &GateDecl) -> Paths<'_> {
+    Paths {
         table: gate.table(),
         follows: gate.followed(),
         name: "branch gate",
-    };
+    }
+}
+
+/// The rows of the `scope` `gate` chose, standing after the movement in id
+/// order, each with how it stood before but not the rows it follows to,
+/// every read of the draft tracked. The changed-rows scope also holds each
+/// row the movement deleted, as it stood: a transition gate judges a
+/// deletion like any other change. It holds, unchanged, each row reaching
+/// one the movement changed.
+pub fn gate_scope(
+    gate: &GateDecl,
+    scope: InvariantScope,
+    (draft, moved): (&mut Draft, &Moved),
+) -> Result<Vec<ScopedRow>, Error> {
     let changed = if scope == InvariantScope::Changed {
-        moved.reaching(paths, draft)?
+        moved.reaching(paths(gate), draft)?
     } else {
         BTreeSet::new()
     };
@@ -201,8 +215,7 @@ pub fn gate_scope(
         rows.extend(deleted);
         rows.sort_by_key(|row| row.entity);
     }
-    followed::neighbors(paths, draft, &mut rows, None)?;
-    Ok(Some((scope, rows)))
+    Ok(rows)
 }
 
 /// How a row stood as `scope` reads it. A partition scope reads only its

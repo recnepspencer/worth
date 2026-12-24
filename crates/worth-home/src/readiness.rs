@@ -221,12 +221,15 @@ impl Home {
     ) -> Result<GateReadiness, Error> {
         // A gate refusing to choose a scope decides on the movement alone,
         // which the requester knows.
-        let Some((scope, rows)) = gate_scope(gate, landing, (draft, moved))? else {
+        let Ok(scope) = gate.prepare(landing) else {
             return Ok(GateReadiness::Fail);
         };
+        // Decided before any row is read, so no failure to read one the
+        // requester may not see is told in place of the verdict.
         if !self.reads_whole(gate, scope, sides, draft)? {
             return Ok(GateReadiness::Unknown);
         }
+        let rows = gate_scope(gate, scope, (draft, moved))?;
         Ok(match gate.check(landing, scope, &rows, None) {
             Ok(()) => GateReadiness::Pass,
             Err(_) => GateReadiness::Fail,

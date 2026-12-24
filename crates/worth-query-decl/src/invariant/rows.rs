@@ -150,8 +150,8 @@ impl<'a, E: WorthEntity> Row<'a, E> {
         }
     }
 
-    /// The prior image for gates and changed-row invariants. A new row
-    /// has no prior image. A deletion retains its former values here.
+    /// How the row stood, deleted since or not; none for a new row. The
+    /// rows it follows are read only as they stand after the movement.
     pub fn before(&self) -> Result<Option<Row<'a, E>>, Error> {
         match &self.row.prior {
             Prior::Unread => Err(Error::invalid(
@@ -160,7 +160,7 @@ impl<'a, E: WorthEntity> Row<'a, E> {
             )),
             Prior::Unchanged => Ok(Some(Row {
                 row: self.row,
-                follows: self.follows,
+                follows: &[],
                 projecting: self.projecting,
             })),
             Prior::Absent => Ok(None),

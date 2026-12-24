@@ -2813,7 +2813,11 @@ vote returns `Recorded` and each rule assesses it at the current fence.
   reached row or a link to it hands the gate each gated row behind it, so
   the library's edit is refused as the design's would be. A summary a
   required producer emits is settled before the gate reads it. A merge
-  preview reports such a gate `Unknown`.
+  preview reports such a gate `Unknown`. `row.before()?` holds the gated
+  row's own former values and refuses `projected`. A gated row whose path
+  enters more than `MAX_FOLLOW_NODES` rows refuses the movement: with
+  `FollowBudget` when the mover may read that row, and otherwise with the
+  denial any hidden row gives.
 
   ```rust
   const STATE: FollowPath<Occurrence, SolidState> =

@@ -416,7 +416,9 @@ run the check again over rows disclosed on the input heads and candidate
 for the mover's actor and purpose. The first disclosed refusal in policy
 order can name a declared public tag and a subject in those rows. Home
 fences the answer against that root before release. A hidden-only failure
-blocks publication with the ordinary read denial. Messages stay private.
+blocks publication with the ordinary read denial, and so does a hidden
+row whose followed path passes its budget: `FollowBudget` is told only of a
+disclosed one. Messages stay private.
 
 The host owns only the typed projection of the program, approved application
 metadata, and caches that can be dropped (memos and live controllers).

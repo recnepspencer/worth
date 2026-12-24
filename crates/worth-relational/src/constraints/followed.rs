@@ -217,7 +217,7 @@ pub(super) fn neighbors(
     // candidate, through the same per-level deduplication and row limit.
     let mut memo = (subjects.len() > 1).then(PathMemo::default);
     for subject in subjects {
-        subject.neighbors.reserve(paths.len());
+        subject.neighbors = Vec::with_capacity(paths.len());
         for (follow, route, last) in &mut paths {
             if subject.deleted {
                 subject.neighbors.push(Vec::new());

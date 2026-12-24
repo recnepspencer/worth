@@ -5,9 +5,9 @@
 
 use worth_id::BranchId;
 use worth_query_decl::{
-    BranchGateDecl, BranchPolicyDecl, EntityId, Follow, FollowPath, Landing, LandingMove,
-    ProducerDecl, ProgramDecl, ProgramParts, Row, Scope, ScopeKey, ScopeRows, StoredRow, Value,
-    Violation, WorthEntity, WorthGate, WorthProducer, WorthRelation, WorthSchema,
+    BranchGateDecl, BranchPolicyDecl, EntityId, Follow, FollowPath, Landing, LandingMove, Prior,
+    ProducerDecl, ProgramDecl, ProgramParts, Row, Scope, ScopeKey, ScopeRows, StoredRow, TableId,
+    Value, Violation, WorthEntity, WorthGate, WorthProducer, WorthRelation, WorthSchema,
 };
 
 #[derive(WorthSchema)]
@@ -163,6 +163,17 @@ fn whole(line: Row<'_, Line>) -> Result<(), Violation> {
     line.reached(PRICE).map(drop).map_err(Violation::from)
 }
 
+/// Holds only while a line's prior image, which shows its own values,
+/// refuses the quotes the line reaches now.
+fn prior_unpriced(line: Row<'_, Line>) -> Result<(), Violation> {
+    let before = line.before()?.ok_or_else(|| Violation::new("it stood"))?;
+    before.get(Line::COUNT)?;
+    match before.projected(PRICE) {
+        Err(_) => priced(line),
+        Ok(_) => Err(Violation::new("a prior image shows a current quote")),
+    }
+}
+
 along!(1, "stock.priced", PRICE.follow(), priced);
 along!(2, "stock.whole", PRICE.follow(), whole);
 along!(
@@ -181,6 +192,7 @@ along!(
         .follow(),
     |_| Ok(())
 );
+along!(5, "stock.prior_unpriced", PRICE.follow(), prior_unpriced);
 
 fn gated(gate: BranchGateDecl) -> Result<ProgramDecl, String> {
     let gates: &'static [BranchGateDecl] = Box::leak(Box::new([gate]));
@@ -207,14 +219,23 @@ fn a_gate_follows_only_into_projections_along_links_an_end_holds() {
     );
 }
 
-#[test]
-fn a_gate_never_reads_a_followed_row_whole() {
+fn stored(table: TableId, values: Vec<Option<Value>>) -> StoredRow {
     let scope = ScopeKey::__from_raw_storage(1);
-    let stored = |table, values| StoredRow::new(EntityId::new(table, 1, 0), scope, values);
+    StoredRow::new(EntityId::new(table, 1, 0), scope, values)
+}
+
+fn counting(count: u64) -> StoredRow {
+    stored(Line::ENTITY.table(), vec![Some(Value::UInt(count))])
+}
+
+/// What `gate` decides over one line reaching a quote priced 4 now, which
+/// stood as `prior` before the movement; a refusal says whether a read failed.
+fn decide(gate: BranchGateDecl, prior: Prior) -> Result<(), bool> {
     // The platform hands a gate no value its owner kept.
     let quote = stored(Quote::ENTITY.table(), vec![Some(Value::UInt(4)), None]);
-    let line =
-        stored(Line::ENTITY.table(), vec![Some(Value::UInt(1))]).with_neighbors(vec![vec![quote]]);
+    let line = counting(1)
+        .with_neighbors(vec![vec![quote]])
+        .with_prior(prior);
     let landing = Landing {
         target: BranchId::new(0),
         movement: LandingMove::Commit,
@@ -223,12 +244,25 @@ fn a_gate_never_reads_a_followed_row_whole() {
         bases: Vec::new(),
         edits: Default::default(),
     };
-    let decide = |gate: BranchGateDecl| {
-        let gate = gate.lower(&Line::ENTITY).unwrap();
-        let select = gate.prepare(&landing).unwrap();
-        gate.check(&landing, select, std::slice::from_ref(&line), None)
-            .map_err(|violation| violation.read_failed())
-    };
-    assert_eq!(decide(BranchGateDecl::of::<Along<1>>()), Ok(()));
-    assert_eq!(decide(BranchGateDecl::of::<Along<2>>()), Err(true));
+    let gate = gate.lower(&Line::ENTITY).unwrap();
+    let select = gate.prepare(&landing).unwrap();
+    gate.check(&landing, select, std::slice::from_ref(&line), None)
+        .map_err(|violation| violation.read_failed())
+}
+
+#[test]
+fn a_gate_never_reads_a_followed_row_whole() {
+    let whole = BranchGateDecl::of::<Along<2>>();
+    let priced = BranchGateDecl::of::<Along<1>>();
+    assert_eq!(decide(priced, Prior::Unread), Ok(()));
+    assert_eq!(decide(whole, Prior::Unread), Err(true));
+}
+
+#[test]
+fn a_prior_image_refuses_followed_rows_whether_or_not_its_own_row_changed() {
+    let gate = || BranchGateDecl::of::<Along<5>>();
+    // Only the quote moved: the line stands as it did, its quote does not.
+    assert_eq!(decide(gate(), Prior::Unchanged), Ok(()));
+    let stood = Prior::Stood(Box::new(counting(2)));
+    assert_eq!(decide(gate(), stood), Ok(()));
 }
