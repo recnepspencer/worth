@@ -248,6 +248,9 @@ impl Home {
         let (before, after) = (&*step.before, &*step.after);
         let mut lagged = Vec::new();
         let at = self.now();
+        if step.change.is_none() && !self.shared.schema.policy().inheriting().is_empty() {
+            self.class_placements(live, step, at.as_ref().ok().copied(), wakes);
+        }
         let roots = (before, after);
         let matched = live.matched(self, branch, roots, changes, at.as_ref().ok().copied());
         let mut selected = Vec::new();

@@ -1,9 +1,10 @@
 //! Relation epochs track changes that can affect branch authorization.
 
+use std::collections::BTreeSet;
 use worth_authz::RelationKind;
 use worth_id::CommitId;
 
-use crate::rows::{ClusterSpec, DisclosureInput, ReferentialRule, RowChange};
+use crate::rows::{directory_key, ClusterSpec, DisclosureInput, Edge, ReferentialRule, RowChange};
 use crate::schema::Schema;
 
 /// The relation epoch of commit `id`, whose rows differ from its mainline
@@ -18,7 +19,45 @@ pub(super) fn relation_epoch(
     changes: &[RowChange],
     (id, epoch): (CommitId, CommitId),
 ) -> CommitId {
-    match changes.iter().any(moves_relation(schema)) {
+    // Integrity requires placed endpoints. No old edge reaches a new
+    // child. A new deciding edge reaching it moves the epoch independently
+    // because a class child cannot itself be a class owner.
+    let placed = std::cell::OnceCell::new();
+    let decides = moves_relation(schema);
+    let moves = changes.iter().filter(|c| decides(c)).any(|change| {
+        let Some(edge) = Edge::from_row(&change.key) else {
+            return true;
+        };
+        let kind = RelationKind::new(edge.kind);
+        let policy = schema.policy();
+        if change.before.is_some()
+            || change.after.is_none()
+            || !schema.is_class_edge(edge)
+            || policy
+                .conflict_rules()
+                .iter()
+                .any(|(rule, _)| *rule == kind)
+            || policy
+                .path_rules()
+                .iter()
+                .any(|rule| rule.hops().iter().any(|hop| hop.relation() == kind))
+        {
+            return true;
+        }
+        let inserted = placed.get_or_init(|| {
+            changes
+                .iter()
+                .filter(|c| {
+                    c.before.is_none()
+                        && c.after.is_some()
+                        && c.key == directory_key(c.key.entity())
+                })
+                .map(|c| c.key.entity())
+                .collect::<BTreeSet<_>>()
+        });
+        !inserted.contains(&edge.from)
+    });
+    match moves {
         true => id,
         false => epoch,
     }
@@ -51,5 +90,14 @@ pub fn moves_relation(schema: &Schema) -> impl Fn(&RowChange) -> bool {
             || relations
                 .binary_search(&RelationKind::new(key.aspect().get()))
                 .is_ok()
+    }
+}
+
+impl Schema {
+    /// Whether this edge supplies the owner of a co-disclosed child.
+    pub fn is_class_edge(&self, edge: Edge) -> bool {
+        self.classes()
+            .child(edge.from.table())
+            .is_some_and(|class| class.via == edge.kind)
     }
 }

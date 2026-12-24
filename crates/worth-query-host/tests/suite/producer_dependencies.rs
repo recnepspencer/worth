@@ -50,7 +50,7 @@ worth_program! {
     entities: [Mailbox, Message],
     relations: [Link],
     actions: [Edit],
-    producers: [Body, Total, References],
+    producers: [Body, Total, References, Probe],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -178,3 +178,49 @@ fn a_full_collection_in_a_blob_survives_checkpoint_and_reopen() {
     let pin = home.session(who).unwrap().pin().unwrap();
     assert_eq!(pin.produced::<Body, _>(id).unwrap().unwrap().len(), 1 << 20);
 }
+
+#[test]
+fn a_new_row_disclosed_with_its_scope_leaves_other_readings_cached() {
+    use worth_query_host::Reading;
+    for scoped in [false, true] {
+        let home = open(&RamDisk::new());
+        let who = principal(&home, "writer", EDITOR);
+        let session = home.session(who).unwrap();
+        let ((message, mailbox), _) = session
+            .act::<Edit, _>(Run::Fresh, who, None, |d| {
+                let mailbox = d.insert(Mailbox { label: 1 })?;
+                Ok((d.insert(Message { mailbox, size: 1 })?, mailbox))
+            })
+            .and_then(Acted::executed)
+            .unwrap();
+        let runs = std::cell::Cell::new(0);
+        let read = || {
+            let rows = [message.id()];
+            let pin = session.pin().unwrap();
+            pin.produce::<Probe>(Reading::for_rows(b"size", &rows), |r| {
+                runs.set(runs.get() + 1);
+                r.view(message).map(|_| 1)
+            })
+            .unwrap()
+        };
+        read();
+        read();
+        assert_eq!(runs.get(), 1);
+        session
+            .act::<Edit, _>(Run::Fresh, who, None, |d| {
+                if scoped {
+                    d.insert(Message { mailbox, size: 9 }).map(|_| ())
+                } else {
+                    d.insert(Mailbox { label: 2 }).map(|_| ())
+                }
+            })
+            .and_then(Acted::executed)
+            .unwrap();
+        read();
+        assert_eq!(runs.get(), 1, "scoped {scoped}");
+    }
+}
+
+#[derive(WorthProducer)]
+#[worth(producer = "mail.probe", evaluation = fresh, output = u64, reads(Message))]
+pub struct Probe;
