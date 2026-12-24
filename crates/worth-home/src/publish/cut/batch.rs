@@ -219,6 +219,10 @@ impl Batch {
         !self.pending_overlays.is_empty() || !self.pending_spills.is_empty()
     }
 
+    pub(super) fn charges_active(&self) -> bool {
+        self.charges.is_some()
+    }
+
     pub(super) fn take_pending_blobs(
         &mut self,
     ) -> (

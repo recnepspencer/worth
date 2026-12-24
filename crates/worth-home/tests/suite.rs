@@ -32,6 +32,7 @@ mod suite {
     mod authority_clock;
     mod authority_instants;
     mod authority_posture;
+    mod blob_flush_concurrency;
     mod blob_live_set;
     mod blob_reachability;
     mod blob_retention;

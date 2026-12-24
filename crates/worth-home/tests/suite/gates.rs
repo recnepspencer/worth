@@ -80,6 +80,7 @@ pub(crate) enum Gated {
     WalSync,
     WalRead,
     BlobRead,
+    BlobSync,
     Manifest,
     PublishedManifest,
     /// A spill of the in-memory WAL tail.
@@ -229,6 +230,9 @@ impl Media for GatedMedia {
             self.gate.pass();
         }
         if matches!(self.gated, Gated::WalSync) && name.starts_with("wal") {
+            self.gate.pass();
+        }
+        if matches!(self.gated, Gated::BlobSync) && name.starts_with("blobs/segments/") {
             self.gate.pass();
         }
         self.alive()?;

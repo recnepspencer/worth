@@ -13,7 +13,9 @@ use sha2::{Digest, Sha256};
 use worth_id::usize_to_u64;
 
 use crate::blob::copy::held_matches;
+use crate::blob::index::BlobIndex;
 use crate::blob::object::ObjectRecord;
+use crate::blob::segment::Location;
 use crate::blob::store::BlobsState;
 use crate::blob::writer::append_frames;
 use crate::blob::{sha256, BlobId, BlobPin, BlobStore, ChunkId, LeaseId, CHUNK_BYTES};
@@ -171,6 +173,7 @@ impl BlobStore {
             }
         }
         let mut existing_pins = Vec::new();
+        let mut existing_meta: Vec<(BlobId, Vec<ChunkId>)> = Vec::new();
         for &(expected, bytes) in extra {
             if objects.contains_key(&expected) {
                 continue;
@@ -178,16 +181,29 @@ impl BlobStore {
             if let Ok(reader) = self.reader(expected)
                 && reader.len() == usize_to_u64(bytes.len())
             {
-                existing_pins.push(reader.into_pin());
+                let (pin, chunks) = reader.into_pin_and_chunks();
+                existing_pins.push(pin);
+                existing_meta.push((expected, chunks));
                 continue;
             }
             let obj = hash_once(expected, bytes)?;
             objects.insert(expected, obj);
         }
         if objects.is_empty() {
+            if !existing_meta.is_empty() {
+                let plan = {
+                    let state = self.inner.state()?;
+                    state
+                        .index
+                        .unsynced(existing_locations(&state.index, &existing_meta))
+                };
+                if !plan.is_empty() {
+                    self.sync_segments(&plan)?;
+                }
+            }
             return Ok(existing_pins);
         }
-        let mut pins = self.append_and_sync_objects(objects)?;
+        let mut pins = self.append_and_sync_objects(objects, &existing_meta)?;
         pins.extend(existing_pins);
         Ok(pins)
     }
@@ -195,6 +211,7 @@ impl BlobStore {
     fn append_and_sync_objects(
         &self,
         objects: BTreeMap<BlobId, OverlayObject>,
+        existing_meta: &[(BlobId, Vec<ChunkId>)],
     ) -> Result<Vec<BlobPin>, Error> {
         let staging = self.stage()?;
         let (placed, plan, pins) = {
@@ -248,6 +265,7 @@ impl BlobStore {
                 .map(|(id, data)| (*id, data.as_ref()))
                 .collect();
             let mut plan = append_frames(index, self.inner.media.as_ref(), &chunks, &fresh)?;
+            stored.extend(existing_locations(index, existing_meta));
             plan.extend(index.unsynced(stored));
             open.pending.extend(chunks.iter().map(|(id, _)| *id));
             let placed: Vec<(BlobId, LeaseId)> = fresh.iter().map(|(b, l, _)| (*b, *l)).collect();
@@ -275,6 +293,21 @@ impl BlobStore {
         drop(state);
         synced.map(|()| pins)
     }
+}
+
+fn existing_locations(index: &BlobIndex, existing: &[(BlobId, Vec<ChunkId>)]) -> Vec<Location> {
+    let mut deps = Vec::new();
+    for (blob, chunks) in existing {
+        if let Some(entry) = index.object(blob) {
+            deps.push(entry.at);
+        }
+        for chunk in chunks {
+            if let Some(at) = index.chunk(chunk) {
+                deps.push(at);
+            }
+        }
+    }
+    deps
 }
 
 fn hash_once(expected: BlobId, bytes: &[u8]) -> Result<OverlayObject, Error> {

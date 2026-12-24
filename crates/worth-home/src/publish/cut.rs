@@ -7,20 +7,20 @@ pub(crate) use provider::ProviderCall;
 pub use provider::{Dispatch, Probe, ProviderAttempt};
 
 use super::{Decided, Prepared};
-use crate::{close::WriterGuard, shown::Need, CommitOutcome, Home};
 use crate::{
+    close::WriterGuard,
     lanes::LaneSet,
     publish::group::{Submission, Waiting},
+    shown::Need,
+    CommitOutcome, Error, Home,
 };
+use batch::{Batch, Failure};
 use std::sync::Arc;
 use worth_id::{BranchId, CommitId, Stamp};
-use worth_relational::DerivedReport;
-use worth_relational::{CommitStage, DbRoot, LogPosition, PendingSpends, Staged};
-use worth_relational::{GatePass, GatedOp};
-
-use crate::Error;
-use batch::{Batch, Failure};
-use worth_relational::{SystemCluster, PRESENCE};
+use worth_relational::{
+    CommitStage, DbRoot, DerivedReport, GatePass, GatedOp, LogPosition, PendingSpends, Staged,
+    SystemCluster, PRESENCE,
+};
 
 /// What a committed delta did.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -327,16 +327,17 @@ impl Home {
         let mut waiting = group.into_iter();
         let mut held_pins = Vec::new();
         let mut retry_details: Vec<Details> = Vec::new();
+        let mut flushed_off_writer = false;
+        let fail_all = |waiting: std::vec::IntoIter<Waiting>, error: Error| {
+            for caller in waiting {
+                caller.finish(CommitOutcome::ProvenNoEffect(error.clone()));
+            }
+        };
         while !waiting.as_slice().is_empty() {
             let entered = self.enter_writer(pass);
             let mut cut = match entered.and_then(|writer| Cut::new(self, writer, false)) {
                 Ok(cut) => cut,
-                Err(error) => {
-                    for caller in waiting {
-                        caller.finish(CommitOutcome::ProvenNoEffect(error.clone()));
-                    }
-                    return;
-                }
+                Err(error) => return fail_all(waiting, error),
             };
             let mut saved = retry_details.drain(..);
             let mut used = 0;
@@ -371,17 +372,19 @@ impl Home {
                 }
             }
             drop(saved);
-            let cut = match cut.flush_blobs_off_writer(pass, &mut held_pins) {
-                Ok(Ok(cut)) => cut,
-                Ok(Err(details)) => {
-                    retry_details = details;
-                    continue;
-                }
-                Err(error) => {
-                    for caller in waiting {
-                        caller.finish(CommitOutcome::ProvenNoEffect(error.clone()));
+            let cut = if flushed_off_writer {
+                flushed_off_writer = false;
+                cut.batch.attach_pins(std::mem::take(&mut held_pins));
+                cut
+            } else {
+                match cut.flush_blobs_off_writer(pass, &mut held_pins) {
+                    Ok(Ok(cut)) => cut,
+                    Ok(Err(details)) => {
+                        flushed_off_writer = true;
+                        retry_details = details;
+                        continue;
                     }
-                    return;
+                    Err(error) => return fail_all(waiting, error),
                 }
             };
             for (result, caller) in cut.resolve(wakes).into_iter().zip(waiting.by_ref()) {
