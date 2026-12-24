@@ -110,6 +110,24 @@ fn rlib_candidates(deps_dir: &Path, crate_name: &str) -> TestResult<Vec<PathBuf>
     Ok(found.into_iter().map(|(_, path)| path).collect())
 }
 
+fn build_candidate(
+    rustc: &OsString,
+    deps_dir: &Path,
+    jobs: &Path,
+    decl: &Path,
+    host: &Path,
+) -> CompilerEnv {
+    let mut externs = BTreeMap::new();
+    externs.insert("worth_jobs", jobs.to_path_buf());
+    externs.insert("worth_query_decl", decl.to_path_buf());
+    externs.insert("worth_query_host", host.to_path_buf());
+    CompilerEnv {
+        rustc: rustc.clone(),
+        deps_dir: deps_dir.to_path_buf(),
+        externs,
+    }
+}
+
 fn resolve_compiler_env(out_dir: &Path) -> TestResult<CompilerEnv> {
     let exe = env::current_exe()?;
     let deps_dir = exe
@@ -124,17 +142,11 @@ fn resolve_compiler_env(out_dir: &Path) -> TestResult<CompilerEnv> {
 
     let mut last_err = String::new();
     for jobs in &jobs_rlibs {
+        let mut all_svh_mismatch = true;
+        let mut pair_failures = Vec::new();
         for host in &host_rlibs {
             for decl in &decl_rlibs {
-                let mut externs = BTreeMap::new();
-                externs.insert("worth_jobs", jobs.clone());
-                externs.insert("worth_query_decl", decl.clone());
-                externs.insert("worth_query_host", host.clone());
-                let candidate = CompilerEnv {
-                    rustc: rustc.clone(),
-                    deps_dir: deps_dir.clone(),
-                    externs,
-                };
+                let candidate = build_candidate(&rustc, &deps_dir, jobs, decl, host);
                 let output = check_ui_file(
                     &candidate,
                     out_dir,
@@ -145,16 +157,26 @@ fn resolve_compiler_env(out_dir: &Path) -> TestResult<CompilerEnv> {
                     return Ok(candidate);
                 }
                 let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
-                let is_svh_mismatch = stderr.contains("error[E0460]")
-                    || stderr.contains("error[E0465]")
-                    || stderr.contains("error[E0514]");
-                assert!(
-                    is_svh_mismatch,
-                    "positive control `{POSITIVE_CONTROL}` failed to check:\n{stderr}"
-                );
-                last_err = stderr;
+                let is_svh_mismatch =
+                    stderr.contains("error[E0460]") || stderr.contains("error[E0514]");
+                if !is_svh_mismatch {
+                    all_svh_mismatch = false;
+                }
+                pair_failures.push(format!(
+                    "--- jobs={}, host={}, decl={} ---\n{stderr}",
+                    jobs.display(),
+                    host.display(),
+                    decl.display()
+                ));
             }
         }
+        let joined = pair_failures.join("\n");
+        assert!(
+            all_svh_mismatch,
+            "positive control `{POSITIVE_CONTROL}` failed across all `(worth_query_host, worth_query_decl)` pairs for `{}`:\n{joined}",
+            jobs.display()
+        );
+        last_err = joined;
     }
 
     Err(format!(
@@ -229,7 +251,12 @@ fn assert_compile_fail(case: &CompileFailCase, output: &Output) {
         "`{}` unexpectedly compiled without error",
         case.path
     );
-    for forbidden in ["error[E0460]", "error[E0463]", "error[E0465]"] {
+    for forbidden in [
+        "error[E0460]",
+        "error[E0463]",
+        "error[E0464]",
+        "error[E0514]",
+    ] {
         assert!(
             !stderr.contains(forbidden),
             "`{}` failed with crate-wiring error `{forbidden}`:\n{stderr}",
