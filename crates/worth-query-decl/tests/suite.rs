@@ -38,6 +38,7 @@ mod suite {
     mod opaque_payloads;
     mod persistent_names;
     mod principal_entities;
+    mod projected_reads;
     mod query_plan;
     mod reference_posture;
     mod relation_rule_assembly;

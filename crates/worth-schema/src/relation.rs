@@ -2,9 +2,13 @@
 //! named in the one shared vocabulary ([`GraphLaw`]) a declaration lowers
 //! into unchanged.
 
-use worth_authz::Ability;
+use std::collections::BTreeMap;
+
+use worth_authz::{Ability, FieldPolicy};
 use worth_id::{SchemaAspectId, TableId};
 use worth_value::{DeleteRule, GraphLaw};
+
+use super::AspectDecl;
 
 /// One directed relation from entities of `from` to entities of `to`.
 #[derive(Clone, Debug)]
@@ -193,6 +197,17 @@ impl RelationDecl {
 
     pub fn identified(&self) -> Option<SchemaAspectId> {
         self.identified
+    }
+
+    /// Whether each edge is a directed fact of its source row, seen by
+    /// whoever sees that row: it has no row of its own, and any field of
+    /// the source that stores its target is open.
+    pub fn disclosed_with_source(&self, aspects: &BTreeMap<SchemaAspectId, AspectDecl>) -> bool {
+        self.identified.is_none()
+            && !self.symmetric
+            && self.linked.is_none_or(|(field, _)| {
+                (aspects.get(&field)).is_some_and(|a| a.policies() == [FieldPolicy::Open])
+            })
     }
 
     pub fn kind(&self) -> u32 {

@@ -7,7 +7,7 @@ use crate::indexes::{IndexSet, Watch};
 use crate::rows::RowSpace;
 use crate::schema::{DerivedDecl, Order, Produced, ProducerFailure, Schema};
 use crate::Error;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use worth_exec::Work;
 use worth_id::SchemaAspectId;
 use worth_signal::NodeId;
@@ -89,8 +89,13 @@ impl DerivedState {
         sees: Option<&Visible<'_>>,
     ) -> Result<Buckets<'a>, Error> {
         let mut buckets = BTreeMap::<_, Vec<_>>::new();
-        for entry in self.settling(schema, rows, sees) {
-            let (node, id, decl) = entry?;
+        let settling: Vec<_> = (self.settling(schema, rows, sees)).collect::<Result<_, _>>()?;
+        let unsettled: BTreeSet<_> = settling.iter().map(|(_, _, d)| d.output()).collect();
+        for (node, id, decl) in settling {
+            // Its inputs' writers are among these, so something else runs.
+            if !decl.awaits().is_disjoint(&unsettled) {
+                continue;
+            }
             let order = hold::order_in(schema, rows, decl, id)?;
             if !self.holds_blocked(order) {
                 buckets.entry(order).or_default().push((node, id, decl));
@@ -266,7 +271,8 @@ impl DerivedState {
         let mut ordered = false;
         for (key @ (tier, _, _), bucket) in buckets {
             // Never pass an unsettled rank or stage to run a later writer.
-            if ordered && tier <= 3 {
+            let scalar = hold::is_scalar(tier);
+            if ordered && !scalar {
                 continue;
             }
             ordered |= matches!(tier, 1 | 2);
@@ -274,7 +280,7 @@ impl DerivedState {
             let blocked = cycle.is_some();
             let mut nodes = Vec::new();
             for (node, entity, decl) in bucket {
-                if tier == 4 && (decl.indexed > 1 && blocked || !blocked && self.holds(key)) {
+                if scalar && (decl.indexed > 1 && blocked || !blocked && self.holds(key)) {
                     continue;
                 }
                 nodes.push(node);

@@ -5,7 +5,8 @@
 //! in the same commit, over the same rows, or not at all. The program
 //! declares them; the home is given their implementations, and refuses to
 //! open while one the program requires has none. Cross-class inputs
-//! require an explicit linked public projection.
+//! require an explicit linked public projection, of an authored row or of
+//! one another producer emits: that writer then settles first.
 
 mod admission;
 mod names;
@@ -22,7 +23,7 @@ use worth_id::{EntityId, SchemaAspectId, TableId};
 use worth_query_decl::{
     EntityDecl, EntityRef, ProducerDecl, ProgramDecl, WorthEntity, WorthProducer,
 };
-use worth_relational::{AspectDecl, DerivedDecl, DerivedOutput, Unproduced};
+use worth_relational::{AspectDecl, DerivedDecl, DerivedOutput, LinkedInput, Unproduced};
 use worth_value::{encode_column, InlineBytes, Value};
 
 pub use reads::ProducerReads;
@@ -242,14 +243,17 @@ impl ProducerRegistry {
             .map(|entity| (entity.table(), *entity))
             .collect();
         let mut linked = Vec::new();
-        for &(relation, field) in decl.linked_inputs() {
-            let target = program
-                .entity(relation.to())
-                .and_then(|e| layouts.get(&e.table()));
-            let layout = target
-                .filter(|_| relation.from() == subject.name())
+        for input in decl.linked_inputs() {
+            let layout = (program.entity(input.end()))
+                .and_then(|e| layouts.get(&e.table()))
+                .filter(|_| input.relation().from() == subject.name())
                 .ok_or(Error::ReleaseUnavailable)?;
-            linked.push((relation, field, layout.aspect_of(field.index())?));
+            let lowered = LinkedInput {
+                relation: input.relation().kind().get(),
+                back: input.back().map(|back| back.kind().get()),
+                field: layout.aspect_of(input.field().index())?,
+            };
+            linked.push((*input, lowered));
         }
         let read = reads::Inputs {
             subject: *subject,
@@ -307,8 +311,8 @@ impl ProducerRegistry {
             let _scope = settlement.enter();
             run(&mut reads, entity)
         });
-        for (relation, _, aspect) in linked {
-            derived = derived.linked_input(relation.kind().get(), aspect);
+        for (_, input) in linked {
+            derived = derived.linked_input(input);
         }
         if let Production::TerminalRows(stage) = *production {
             derived = derived.terminal_rows(stage);

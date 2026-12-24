@@ -369,7 +369,7 @@ impl RuleDecl {
     }
 }
 
-fn follows<E: WorthEntity>(follows: &'static [Follow<E>]) -> Vec<FollowDecl> {
+pub(super) fn follows<E: WorthEntity>(follows: &'static [Follow<E>]) -> Vec<FollowDecl> {
     follows.iter().map(Follow::decl).collect()
 }
 

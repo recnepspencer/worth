@@ -166,7 +166,10 @@ its writer, whatever that field holds. A formula's value is absent until
 its commit settles it, and settles absent when it fails to evaluate
 (dividing by zero, say), so the commit lands whatever the values it read.
 For a cross-class producer input, declare the exact `linked(Relation, Target::FIELD)`
-and use `reads.linked_field` on the subject. Review the release before exposing a
+and use `reads.linked_field` on the subject. To read a row pointing back at
+that target, such as a summary emitted for it, declare
+`linked(Relation, Back, Source::FIELD)` and use `reads.linked_through`.
+Review the release before exposing a
 `public_projection`. The [reference rules](primitives.md#stored-references-and-linked-inputs)
 also describe `link`, `weak_ref` and exhaustive relation coverage.
 
@@ -2802,6 +2805,50 @@ vote returns `Recorded` and each rule assesses it at the current fence.
   `landing.edits.iter()` gives each `PublicationEdit` a ref transaction
   publishes in the same frame, so a release gate can refuse a merge without
   its pin, tag or freeze. Other movements publish none.
+- **Gates across owners.** To judge a row by rows other owners hold, list
+  paths in the gate's `FOLLOWS`, as a rule does, and read
+  `row.projected(PATH)?`. Each reached row shows its id and its
+  `#[worth(public_projection)]` fields; reading any other does not compile.
+  The gated row or the reached row holds every link of the path. With `Scope::changed()` a movement that changes a
+  reached row or a link to it hands the gate each gated row behind it, so
+  the library's edit is refused as the design's would be. A summary a
+  required producer emits is settled before the gate reads it. A merge
+  preview reports such a gate `Unknown`. `row.before()?` holds the gated
+  row's own former values and refuses `projected`. A gated row whose path
+  enters more than `MAX_FOLLOW_NODES` rows refuses the movement: with
+  `FollowBudget` when the mover may read that row, and otherwise with the
+  denial any hidden row gives.
+
+  ```rust
+  const STATE: FollowPath<Occurrence, SolidState> =
+      FollowPath::targets::<Instantiates>().then_sources::<StateOf>();
+
+  impl WorthGate for ReleasedAreReady {
+      const NAME: &'static str = "fleet.released_are_ready";
+      const REASONS: &'static [&'static str] = &["unready"];
+      type Entity = Occurrence;
+      const FOLLOWS: &'static [Follow<Occurrence>] = &[STATE.follow()];
+
+      fn prepare_scope(_: &Landing) -> Scope<Occurrence> { Scope::changed() }
+
+      fn check(
+          _: &Landing,
+          _: &Scope<Occurrence>,
+          rows: ScopeRows<'_, Occurrence>,
+      ) -> Result<(), Violation> {
+          for row in rows.iter().filter(|row| row.exists()) {
+              let mut ready = !row.get(Occurrence::RELEASED)?;
+              for state in row.projected(STATE)?.iter() {
+                  ready |= state.get(SolidState::READY)?;
+              }
+              if !ready {
+                  return Err(Violation::with_subject("unready", row.id()));
+              }
+          }
+          Ok(())
+      }
+  }
+  ```
 - **Public gate reasons.** In a `WorthGate` implementation declare
   `const REASONS: &'static [&'static str] = &["reopen", "delete"];`.
   A check can return

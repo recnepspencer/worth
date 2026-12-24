@@ -221,12 +221,15 @@ impl Home {
     ) -> Result<GateReadiness, Error> {
         // A gate refusing to choose a scope decides on the movement alone,
         // which the requester knows.
-        let Some((scope, rows)) = gate_scope(gate, landing, (draft, moved))? else {
+        let Ok(scope) = gate.prepare(landing) else {
             return Ok(GateReadiness::Fail);
         };
+        // Decided before any row is read, so no failure to read one the
+        // requester may not see is told in place of the verdict.
         if !self.reads_whole(gate, scope, sides, draft)? {
             return Ok(GateReadiness::Unknown);
         }
+        let rows = gate_scope(gate, scope, (draft, moved))?;
         Ok(match gate.check(landing, scope, &rows, None) {
             Ok(()) => GateReadiness::Pass,
             Err(_) => GateReadiness::Fail,
@@ -234,7 +237,9 @@ impl Home {
     }
 
     /// Whether `view`'s audience reads every value `gate` decides over
-    /// `scope`: only fields disclosed whenever their rows are, of one row
+    /// `scope`: only its own table's (a preview settles just the outputs
+    /// its reader observes, so the rows a gate follows may stand otherwise
+    /// once landed), only fields disclosed whenever their rows are, of one row
     /// it sees both on the head and where the merge would leave it, or of
     /// a partition it reads whole. A row is seen only where the target
     /// head, the source and the merged rows each let the audience see it,
@@ -248,6 +253,9 @@ impl Home {
         draft: &Draft,
     ) -> Result<bool, Error> {
         let schema = &self.shared.schema;
+        if !gate.followed().is_empty() {
+            return Ok(false);
+        }
         let mut open = BTreeSet::new();
         for aspect in gate.reads() {
             let decl = schema.aspect(*aspect)?;

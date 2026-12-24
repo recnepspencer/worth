@@ -1,0 +1,144 @@
+//! Cross-class producer inputs, admitted once as the schema is built. A
+//! path leaves the subject by its sole target and may turn back along one
+//! relation to that target's sole source. The projected row owns the field
+//! and, on a path that turns back, the second edge, so its projection
+//! releases all the producer learns: that the row is there and one value.
+//!
+//! A projected row may itself be emitted. Its reader then settles after
+//! every producer that can still write the row, so it never decides over a
+//! set about to be replaced; a chain of such readers must end.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use worth_id::{SchemaAspectId, TableId};
+
+use super::{Catalog, DerivedDecl, Order, Schema};
+use crate::Error;
+
+/// One declared cross-class input: out of the subject along `relation`,
+/// back along `back` when given, to the public `field` of the row there.
+// v2-guard: plain-data
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub struct LinkedInput {
+    pub relation: u32,
+    pub back: Option<u32>,
+    pub field: SchemaAspectId,
+}
+
+impl DerivedDecl {
+    #[must_use]
+    pub fn linked_input(mut self, input: LinkedInput) -> Self {
+        self.linked_inputs.push(input);
+        self
+    }
+
+    pub fn linked_inputs(&self) -> &[LinkedInput] {
+        &self.linked_inputs
+    }
+
+    /// Whether an input of this producer is a row another one emits.
+    pub(crate) fn follows_emissions(&self) -> bool {
+        !self.awaits.is_empty()
+    }
+
+    /// The keyed outputs that settle before this producer may run.
+    pub(crate) fn awaits(&self) -> &BTreeSet<SchemaAspectId> {
+        &self.awaits
+    }
+}
+
+impl Schema {
+    pub(crate) fn declares_input(&self, output: SchemaAspectId, input: LinkedInput) -> bool {
+        self.producer(output)
+            .is_some_and(|(_, decl)| decl.linked_inputs.contains(&input))
+    }
+}
+
+/// Refuses every input that is no public projection of a sole row, and
+/// binds each reader of emitted rows to the producers it settles after.
+pub(super) fn bind(catalog: &mut Catalog) -> Result<(), Error> {
+    let mut feeds = BTreeMap::new();
+    let mut readers = Vec::new();
+    for (at, decl) in catalog.derived.iter().enumerate() {
+        let table = aspect_table(catalog, decl.output)?;
+        let mut direct: BTreeSet<_> = (catalog.emitted.get(&table).into_iter().copied()).collect();
+        let mut emitted = BTreeSet::new();
+        for input in &decl.linked_inputs {
+            emitted.extend(admit(catalog, table, input)?);
+        }
+        if !emitted.is_empty() {
+            if decl.terminal.is_some() || !matches!(decl.order, Order::Unranked) {
+                return Err(Error::Schema(
+                    "a linked reader of emitted rows is neither ranked nor terminal",
+                ));
+            }
+            direct.append(&mut emitted);
+            readers.push((at, decl.output));
+        }
+        feeds.insert(decl.output, direct);
+    }
+    for (at, output) in readers {
+        let mut awaits = BTreeSet::new();
+        let mut pending = vec![output];
+        while let Some(next) = pending.pop() {
+            for &writer in feeds.get(&next).into_iter().flatten() {
+                if awaits.insert(writer) {
+                    pending.push(writer);
+                }
+            }
+        }
+        if awaits.contains(&output) {
+            return Err(Error::ProducerStageCycle);
+        }
+        let decl = (catalog.derived.get_mut(at)).ok_or(Error::Schema("missing producer"))?;
+        decl.awaits = awaits;
+    }
+    Ok(())
+}
+
+/// The writers of the rows and edges `input` reads, once every edge of it
+/// is sole and its field is an authored or emitted public projection.
+fn admit(
+    catalog: &Catalog,
+    subject: TableId,
+    input: &LinkedInput,
+) -> Result<BTreeSet<SchemaAspectId>, Error> {
+    let relation = |kind| (catalog.relations.get(&kind)).ok_or(Error::UnknownRelation(kind));
+    let field = (catalog.aspects.get(&input.field)).ok_or(Error::UnknownAspect(input.field))?;
+    let out = relation(input.relation)?;
+    let mut sole = out.from() == subject
+        && out.max_out() == Some(1)
+        && out.disclosed_with_source(&catalog.aspects);
+    let mut end = out.to();
+    if let Some(kind) = input.back {
+        let back = relation(kind)?;
+        sole &= back.to() == end
+            && back.max_in() == Some(1)
+            && back.disclosed_with_source(&catalog.aspects);
+        end = back.from();
+    }
+    if !sole || end != field.table() {
+        return Err(Error::Schema(
+            "a linked input follows single, directed links from its subject to the field's row",
+        ));
+    }
+    if field.projection_identity().is_none()
+        || catalog.derived.iter().any(|d| d.output == input.field)
+    {
+        return Err(Error::Schema(
+            "a linked input must be a public projection of a stored field",
+        ));
+    }
+    let links = std::iter::once(input.relation).chain(input.back);
+    Ok((catalog.emitted.get(&end).copied().into_iter())
+        .chain(links.filter_map(|kind| catalog.emitted_links.get(&kind).copied()))
+        .collect())
+}
+
+fn aspect_table(catalog: &Catalog, id: SchemaAspectId) -> Result<TableId, Error> {
+    Ok(catalog
+        .aspects
+        .get(&id)
+        .ok_or(Error::UnknownAspect(id))?
+        .table())
+}
