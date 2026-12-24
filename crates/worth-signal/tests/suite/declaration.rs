@@ -6,8 +6,30 @@ use worth_signal::{AsyncPolicy, Batch, Completion, Graph, Signal};
 #[test]
 fn only_owned_requests_and_issued_completions_cross_the_driver_boundary() {
     let cases = trybuild::TestCases::new();
-    cases.pass("tests/suite/ui/owned.rs");
     cases.compile_fail("tests/suite/ui/rejected/*.rs");
+}
+
+#[test]
+fn owned_requests_and_issued_completions_mount_cleanly() -> Result<(), worth_signal::Error> {
+    fn driver(command: worth_signal::Command<u64>) {
+        if let worth_signal::Command::Start {
+            node,
+            token,
+            request,
+            ..
+        } = command
+        {
+            Batch::<u64, u64>::new().complete(node, token, Completion::Succeeded(request));
+        }
+    }
+
+    let mut graph = Graph::<u64, u64>::new();
+    let price = graph.add_input(1)?;
+    graph.add(Signal::request(AsyncPolicy::once(), move |r| {
+        Ok(*r.get(price)?)
+    }))?;
+    let _ = driver;
+    Ok(())
 }
 
 #[test]

@@ -130,11 +130,6 @@ impl World {
 }
 
 #[test]
-fn undeclared_channels_are_refused_on_every_door() {
-    trybuild::TestCases::new().compile_fail("tests/suite/ui/undeclared_channel.rs");
-}
-
-#[test]
 fn only_higher_sequences_replace_bytes_and_restart_the_deadline() {
     let w = World::new();
     let report = |seq, n| w.worker.report(seq, health(n));

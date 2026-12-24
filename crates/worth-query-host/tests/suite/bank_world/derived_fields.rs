@@ -130,11 +130,6 @@ fn interest_reads_the_accounts_rate_and_stops_at_the_cent() {
     assert_eq!(report.evaluated, 0, "{report:?}");
 }
 
-#[test]
-fn writing_a_derived_field_does_not_compile() {
-    trybuild::TestCases::new().compile_fail("tests/suite/ui/derived_field_directly_written.rs");
-}
-
 /// What a reader granted only `ada`'s account observes, in a world where
 /// another bank's hidden account accrues at `hidden_rate`.
 fn observed_by_ada(hidden_rate: &str) -> Vec<String> {

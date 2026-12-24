@@ -392,8 +392,3 @@ fn a_producer_reading_a_secret_field_never_registers() {
         "{opened}"
     );
 }
-
-#[test]
-fn reading_a_field_of_another_entity_than_the_row_does_not_compile() {
-    trybuild::TestCases::new().compile_fail("tests/suite/ui/producer_field_wrong_entity.rs");
-}

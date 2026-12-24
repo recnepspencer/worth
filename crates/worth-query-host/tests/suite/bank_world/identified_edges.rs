@@ -164,11 +164,6 @@ fn unrelating_an_identified_edge_removes_its_edge_and_its_row() {
 }
 
 #[test]
-fn rewiring_a_relation_without_edge_ids_does_not_compile() {
-    trybuild::TestCases::new().compile_fail("tests/suite/ui/rewire_non_identifiable_relation.rs");
-}
-
-#[test]
 fn concurrent_rewires_of_one_edge_conflict_and_the_graph_follows_the_side_kept() {
     for side in [Side::Target, Side::Source] {
         let world = world();

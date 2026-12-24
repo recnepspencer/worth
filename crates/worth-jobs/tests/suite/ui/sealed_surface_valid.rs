@@ -1,0 +1,61 @@
+//! Positive control for the sealed-surface compile-fail suite: valid
+//! verification, declared admission, and public plugin-session use check
+//! cleanly through the same compiler invocation.
+use worth_jobs::{
+    AdmissionMode, Error, JobDispatch, JobHost, JobRun, PluginSession, SettleJob, SignedJobLease,
+    WorthJob,
+};
+use worth_query_decl::{
+    worth_program, BranchAuthorization, RebacPolicy, WorthAction, WorthBinaryValue,
+};
+use worth_query_host::{Draft, PurposeId};
+
+#[derive(WorthAction)]
+#[worth(action = "ui.attach", writes(JobRun))]
+pub struct Attach {}
+
+worth_program! {
+    pub struct Desk;
+    name: "ui.desk",
+    version: 1,
+    records: [JobRun],
+    actions: [Attach, SettleJob],
+    effects: [JobDispatch<Render>],
+    authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+}
+
+#[derive(Clone, WorthBinaryValue)]
+#[worth(namespace = "ui.pages")]
+pub struct Pages {
+    pub pages: u32,
+}
+
+pub struct Render;
+
+impl WorthJob for Render {
+    const DESTINATION: u64 = 1;
+    const OPERATION: u64 = 1;
+    const PURPOSE: PurposeId = PurposeId::new(1);
+    const ADMISSION: AdmissionMode = AdmissionMode::Direct;
+    type Input = Pages;
+    type Output = Pages;
+    type Admit = Attach;
+}
+
+fn attach(_: &mut Draft<'_, Desk, Attach>, _: &Pages) -> Result<(), Error> {
+    Ok(())
+}
+
+fn admit(jobs: &JobHost<Desk>, lease: SignedJobLease) -> Result<(), Error> {
+    let token = jobs.verify(&lease)?;
+    jobs.complete_job::<Render>(token, &Pages { pages: 1 }, attach)?;
+    Ok(())
+}
+
+fn use_plugin(session: &PluginSession<Desk>) {
+    let _ = session.pin();
+}
+
+fn main() {
+    let _ = (admit, use_plugin);
+}

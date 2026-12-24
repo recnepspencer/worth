@@ -95,11 +95,6 @@ fn snapshot_diff_requires_one_home_principal_and_purpose() {
     }
 }
 
-#[test]
-fn field_history_requires_a_handle_of_the_same_entity() {
-    trybuild::TestCases::new().compile_fail("tests/suite/ui/field_history_wrong_entity.rs");
-}
-
 fn resize(
     editor: &worth_query_host::Session<super::fixture::Drive>,
     doc: worth_query_decl::EntityRef<super::fixture::Doc>,

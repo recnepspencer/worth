@@ -1,6 +1,8 @@
 nextest-version = "0.9.140"
 
-[test-groups.host-compile-fences]
+# All trybuild suites share `<target>/tests/trybuild/.cargo-lock`, so running
+# them one at a time avoids cross-crate file-lock stalls while test timers tick.
+[test-groups.compile-fences]
 max-threads = 1
 
 [profile.default]
@@ -9,13 +11,17 @@ retries = 0
 slow-timeout = { period = "10s", terminate-after = 6, grace-period = "0s" }
 
 [[profile.default.overrides]]
-filter = '(package(worth-query-host) & test(/(compile_fences|group_access_requires_a_declared_measured_index|only_declared_fields_can_be_staged|effect_permissions_cannot_escape|field_history_requires_a_handle|a_graph_read_typed_with_the_wrong_endpoint|undeclared_channels_are_refused|reading_a_field_of_another_entity|split_writes_and_discriminators|typed_operations_on_undeclared_rows|moving_a_row_requires_an_entity_write|whole_reads_of_rows_with_gated|rewiring_a_relation_without_edge_ids_does_not_compile|grouping_by_another_entitys_field_does_not_compile|writing_a_derived_field_does_not_compile|clearing_a_required_field_does_not_compile|callers_can_consume_but_cannot_issue_publication_or_dispatch_evidence|publication_evidence_is_consumable_but_cannot_be_issued_by_callers|reading_a_patch_through_another_entitys_field_does_not_compile|userland_cannot_reach_unbounded_budgets_root_work_or_worker_pools|a_whole_table_reading_cannot_be_renamed_back_or_narrowed_to_rows)/)) | (package(worth-macros) & test(grammar_diagnostics))'
-test-group = 'host-compile-fences'
+filter = '(package(worth-query-host) & test(/^(suite::compile_fences::compile_fences_enforce_facade_and_declaration_seals|suite::evolving_byte_uses::byte_uses_of_evolving_fields_and_zero_width_decodes_do_not_build)$/)) | (package(worth-macros) & test(grammar_diagnostics)) | (package(worth-query-decl) & test(compile_fences_refuse_unfaithful_declarations_with_actionable_diagnostics)) | (package(worth-signal) & test(only_owned_requests_and_issued_completions_cross_the_driver_boundary)) | (package(worth-http) & test(only_declared_operations_mount_and_protocol_handlers_get_no_session)) | (package(worth-sso) & test(keys_seeds_grants_step_ups_workloads_and_the_identity_program_offer_no_way_around_their_seals))'
+test-group = 'compile-fences'
+
+[[profile.default.overrides]]
+# Post-monomorphization const-assert fences must run `cargo build` (not `check`).
+filter = 'package(worth-query-host) & test(byte_uses_of_evolving_fields_and_zero_width_decodes_do_not_build)'
 slow-timeout = { period = "30s", terminate-after = 6, grace-period = "0s" }
 
 [[profile.default.overrides]]
 # Whole-world simulators that take most of a minute alone in a debug build.
-filter = 'test(/(only_declared_operations_mount_and_protocol_handlers_get_no_session|::scale::|::heartbeat::memory::|::derived_completeness_dst::derived_completeness_dst$|::restore_access_dst::no_restored_child_opens_access_withdrawn_unacknowledged$|::pinned_pages_dst::pinned_pages_dst$|::chunked_crash_matrix::chunked_home_dst$|::disclosure_twins::hidden_(writes|relation_moves)_never_move_the_public_transcript$|::paged_checkpoints::a_cold_reopen_reads_the_same_whatever_the_data_or_checkpoint_history$)/)'
+filter = 'test(/(::scale::|::heartbeat::memory::|::derived_completeness_dst::derived_completeness_dst$|::restore_access_dst::no_restored_child_opens_access_withdrawn_unacknowledged$|::pinned_pages_dst::pinned_pages_dst$|::chunked_crash_matrix::chunked_home_dst$|::disclosure_twins::hidden_(writes|relation_moves)_never_move_the_public_transcript$|::paged_checkpoints::a_cold_reopen_reads_the_same_whatever_the_data_or_checkpoint_history$)/)'
 slow-timeout = { period = "30s", terminate-after = 6, grace-period = "0s" }
 
 # Opt-in chunked DST cost sweeps: a soak widens them to 64 or 256 seeds.
