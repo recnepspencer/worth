@@ -52,13 +52,13 @@ pub use decl::{
     ApprovalTrigger, BranchPattern, BranchRuleDecl, ClassChild, CompareOp, Composes, DisclosedWith,
     EffectDecl, EffectPosture, Emits, EntityDecl, Evaluation, ExtractFn, ExtractorDecl, Formula,
     FormulaRead, FormulaRefusal, GroupIndex, IdentifiableRelation, IndexDecl, IndexKind,
-    LineagePosture, ManualCondition, MemoFootprint, NamedKind, NamingSchemeDecl, OneOfDecl,
-    Openness, OrderDecl, OwnerDecl, ParamDecl, ProducerDecl, QueryAuthority, QueryDecl, QueryParam,
-    RankOrder, RecordDecl, RecordPlacement, RelationDecl, Reproducibility, RowScope, SplitRule,
-    SplitsWith, StageFootprint, UniqueDecl, WorthAbilities, WorthAction, WorthAspect, WorthBranch,
-    WorthEntity, WorthExtractor, WorthIndex, WorthNamingScheme, WorthOwned, WorthPrincipal,
-    WorthProducer, WorthProjection, WorthQuery, WorthRecord, WorthRelation, WritableField, Writes,
-    WritesField,
+    LineagePosture, LinkedInput, ManualCondition, MemoFootprint, NamedKind, NamingSchemeDecl,
+    OneOfDecl, Openness, OrderDecl, OwnerDecl, ParamDecl, ProducerDecl, QueryAuthority, QueryDecl,
+    QueryParam, RankOrder, RecordDecl, RecordPlacement, RelationDecl, Reproducibility, RowScope,
+    SplitRule, SplitsWith, StageFootprint, UniqueDecl, WorthAbilities, WorthAction, WorthAspect,
+    WorthBranch, WorthEntity, WorthExtractor, WorthIndex, WorthNamingScheme, WorthOwned,
+    WorthPrincipal, WorthProducer, WorthProjection, WorthQuery, WorthRecord, WorthRelation,
+    WritableField, Writes, WritesField,
 };
 pub use error::Error;
 pub use field::{
@@ -71,10 +71,10 @@ pub use handles::{EntityRef, IndexRef, Principal, RelationId, RelationRef};
 pub use invariant::{
     BranchGateDecl, BranchPolicyDecl, ChangedKey, Delta, Follow, FollowDecl, FollowDirection,
     FollowHop, FollowPath, GateReads, IndexProbe, KeyChange, Landing, LandingMove, LinkChange,
-    LinkDelta, LoweredGate, Prior, Row, RowsAreReadInCheck, RuleBinding, RuleChanges, RuleCheck,
-    RuleDecl, RuleInput, Scope, ScopeRows, ScopeSelect, StoredRow, Violation, Watch,
-    WorthBoundChangeRule, WorthBoundInvariant, WorthBranchPolicy, WorthGate, WorthInvariant,
-    WorthRule, MAX_FOLLOW_HOPS,
+    LinkDelta, LoweredGate, Prior, Projected, ProjectedRow, Row, RowsAreReadInCheck, RuleBinding,
+    RuleChanges, RuleCheck, RuleDecl, RuleInput, Scope, ScopeRows, ScopeSelect, StoredRow,
+    Violation, Watch, WorthBoundChangeRule, WorthBoundInvariant, WorthBranchPolicy, WorthGate,
+    WorthInvariant, WorthRule, MAX_FOLLOW_HOPS,
 };
 pub use names::name_digest;
 pub use naming::{WorthNameDiscriminator, WorthNameRole};

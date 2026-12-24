@@ -16,13 +16,11 @@ use worth_query_decl::{
     StoredRow, Watch,
 };
 use worth_relational::{
-    ChangeInputs, ChangedRow, FollowHop, InvariantChanges, InvariantDecl, InvariantFollow,
-    InvariantRefusal, InvariantScope, OwnerEdge, ScopedRow, WalkDirection,
+    ChangeInputs, ChangedRow, InvariantChanges, InvariantDecl, InvariantRefusal, InvariantScope,
+    OwnerEdge, ScopedRow, WalkDirection,
 };
 
-// A path the declaration admits is one the spine decides.
-const _: () = assert!(worth_query_decl::MAX_FOLLOW_HOPS == worth_relational::MAX_FOLLOW_HOPS);
-
+use super::follows::Reading;
 use super::EntityLayout;
 use crate::Error;
 
@@ -77,43 +75,17 @@ pub(super) fn lower_rule(
             return Ok(InvariantDecl::nonnegative(decl.name(), *table, *aspect));
         }
     }
-    let mut follows = Vec::new();
-    let mut followed = Vec::new();
-    for follow in decl.follows() {
-        let mut hops = Vec::with_capacity(follow.depth());
-        for hop in follow.hops() {
-            let relation = (kinds.get(hop.relation())).ok_or(Error::Undeclared {
-                name: hop.relation(),
-            })?;
-            let reached = (layouts.get(&hop.neighbor_table())).ok_or(Error::unsupported(
-                decl.name(),
-                "an invariant follows relations into branch rows only",
-            ))?;
-            hops.push(FollowHop {
-                relation: *relation,
-                direction: match hop.direction() {
-                    FollowDirection::Targets => WalkDirection::Out,
-                    FollowDirection::Sources => WalkDirection::In,
-                },
-                table: reached.table,
-            });
-        }
-        let neighbor = (layouts.get(&follow.neighbor_table())).ok_or(Error::unsupported(
-            decl.name(),
-            "an invariant follows relations into branch rows only",
-        ))?;
-        follows.push(InvariantFollow {
-            hops,
-            reads: neighbor.field_aspects(),
-        });
-        followed.push(neighbor.clone());
-    }
-    let readings = (layout.clone(), followed);
+    let (reading, follows) = Reading::lower(
+        (decl.name(), layout),
+        &decl.follows(),
+        (kinds, layouts),
+        false,
+    )?;
     let lowered = InvariantDecl::new(
         (decl.name(), layout.table),
         &layout.field_aspects(),
         move |changed| prepare(decl, changed),
-        move |scope, scoped, reads| check(&rule, &readings, scope, scoped, &lookups, reads),
+        move |scope, scoped, reads| check(&rule, &reading, scope, scoped, &lookups, reads),
     );
     let lowered = follows.into_iter().fold(lowered, InvariantDecl::follows);
     Ok(match layout.owner {
@@ -156,39 +128,25 @@ pub(super) fn declared_scope(scope: InvariantScope) -> ScopeSelect {
     }
 }
 
-/// Decides one scope: `readings` holds the subject's reading, then one per
-/// followed relation, in the order each row carries its neighbours.
+/// Decides one scope.
 fn check(
     rule: &RuleCheck,
-    readings: &(EntityLayout, Vec<EntityLayout>),
+    reading: &Reading,
     scope: InvariantScope,
     scoped: &[ScopedRow],
     lookups: &Lookups,
     reads: Option<worth_relational::GateReads<'_>>,
 ) -> Result<(), InvariantRefusal> {
     let rows = (scoped.iter())
-        .map(|row| subject(readings, row))
+        .map(|row| reading.subject(row))
         .collect::<Result<Vec<_>, Error>>()
         .map_err(|error| InvariantRefusal(error.to_string()))?;
     lookups
-        .decide(&readings.0, reads, |readers| {
+        .decide(&reading.layout, reads, |readers| {
             rule.check(declared_scope(scope), &rows, readers)
         })
         .ok_or_else(|| InvariantRefusal("unsupported rule lookup".into()))?
         .map_err(refusal)
-}
-
-/// One scoped row with its neighbours, each read through its own layout.
-fn subject(
-    (layout, followed): &(EntityLayout, Vec<EntityLayout>),
-    row: &ScopedRow,
-) -> Result<StoredRow, Error> {
-    let mut neighbors = Vec::with_capacity(row.neighbors.len());
-    for (layout, reached) in followed.iter().zip(&row.neighbors) {
-        let reached = (reached.iter()).map(|neighbor| stored(layout, neighbor));
-        neighbors.push(reached.collect::<Result<Vec<_>, Error>>()?);
-    }
-    Ok(super::lookups::subject(layout, row)?.with_neighbors(neighbors))
 }
 
 /// One scoped row as a rule check reads it: one slot per declared field.

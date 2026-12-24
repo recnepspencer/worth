@@ -10,212 +10,11 @@
 //! the quorum it then demands.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::Arc;
 
-use worth_authz::{BranchPolicyId, BranchProtection, Bypass, GateId, QuorumExpr, RuleId};
-use worth_id::{BranchId, CommitId, EntityId, SchemaAspectId, ScopeKey, TableId};
+use worth_authz::{BranchPolicyId, BranchProtection, Bypass, QuorumExpr, RuleId};
+use worth_id::{SchemaAspectId, ScopeKey, TableId};
 
-use super::invariant::{InvariantRefusal, InvariantScope, OwnerEdge, ScopedRow};
-
-/// How a branch's ref moves.
-#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
-pub enum RefMove {
-    /// A commit sealed on the branch: an action, a pick, a reapplied
-    /// merge, an adoption, a firing, a reconcile or a program transition.
-    Commit,
-    /// A merge commit.
-    Merge,
-    /// The ref moves forward to the source head; no commit is made.
-    FastForward,
-    /// An undo or a redo: the ref moves to a commit it already has.
-    Rewind,
-    /// A commit sealed on the branch that reverts an earlier one.
-    Revert,
-}
-
-/// The movement a gate decides: the branch whose ref moves, how it moves,
-/// the principal moving it (none for a movement bound to no principal)
-/// and, for a merge, the source head and the bases it lands from — the
-/// immutable facts an external attestation is keyed to.
-// v2-guard: plain-data
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct GateLanding {
-    pub target: BranchId,
-    pub movement: RefMove,
-    pub actor: Option<EntityId>,
-    pub source_head: Option<CommitId>,
-    pub bases: Vec<CommitId>,
-    /// The refs the same frame edits beside the target's head.
-    pub edits: worth_authz::PublicationEdits,
-}
-
-/// Chooses the one scope a gate reads for a movement.
-type GatePrepare =
-    Arc<dyn Fn(&GateLanding) -> Result<InvariantScope, InvariantRefusal> + Send + Sync>;
-
-/// A private gate decision. The spine selects the public witness under disclosure.
-// v2-guard: plain-data
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub struct GateRefusal {
-    /// The rule could not evaluate a required field.
-    pub read_failed: bool,
-    pub reason: Option<&'static str>,
-    pub subject: Option<EntityId>,
-}
-
-/// A physical predicate over one installed index aspect.
-#[derive(Clone, Debug, PartialEq)]
-pub enum IndexQuery {
-    Exact(worth_value::Value),
-    All(Vec<worth_value::Value>),
-    Any(Vec<worth_value::Value>),
-    Range(worth_value::Value, worth_value::Value),
-    /// The endpoint is inclusive. A successful seek contracts it to the first visible key.
-    Neighbor {
-        key: Vec<u8>,
-        end: Option<Vec<u8>>,
-        predecessor: bool,
-        inclusive: bool,
-    },
-    Stab(worth_value::Value),
-    Spatial(worth_ptree::Aabb),
-    Overlap(worth_ptree::Aabb, ([f64; 3], [f64; 3])),
-}
-
-/// Reads beyond the changed rows. Other scopes cannot leave their boundary.
-// v2-guard: plain-data
-pub struct GateReads<'a> {
-    pub work: &'a dyn Fn() -> u64,
-    pub probe: &'a dyn Fn(SchemaAspectId, Option<EntityId>, IndexQuery) -> Option<Vec<ScopedRow>>,
-    pub before: &'a dyn Fn(u32, EntityId, super::WalkDirection) -> Option<Vec<EntityId>>,
-}
-
-/// Decides a gate over the rows of its scope, in id order.
-type GateCheck = Arc<
-    dyn Fn(
-            &GateLanding,
-            InvariantScope,
-            &[ScopedRow],
-            Option<GateReads<'_>>,
-        ) -> Result<(), GateRefusal>
-        + Send
-        + Sync,
->;
-
-/// One quality gate: a predicate over one scope of one table's rows.
-#[derive(Clone)]
-pub struct GateDecl {
-    id: GateId,
-    table: TableId,
-    reads: Vec<SchemaAspectId>,
-    owner: Option<OwnerEdge>,
-    bypass: Bypass,
-    prepare: GatePrepare,
-    check: GateCheck,
-    reasons: &'static [&'static str],
-}
-
-impl GateDecl {
-    pub fn table(&self) -> TableId {
-        self.table
-    }
-
-    pub fn owner(&self) -> Option<OwnerEdge> {
-        self.owner
-    }
-
-    pub fn prepare(&self, landing: &GateLanding) -> Result<InvariantScope, InvariantRefusal> {
-        (self.prepare)(landing)
-    }
-
-    pub fn reads(&self) -> &[SchemaAspectId] {
-        &self.reads
-    }
-
-    /// Gate `id` over rows of `table`, reading `reads` of each row of the
-    /// one scope `prepare` chooses for a movement, decided by `check`.
-    /// It is unbypassable until [`bypassable_by`](Self::bypassable_by).
-    pub fn new(
-        (id, table): (GateId, TableId),
-        reads: &[SchemaAspectId],
-        prepare: impl Fn(&GateLanding) -> Result<InvariantScope, InvariantRefusal>
-            + Send
-            + Sync
-            + 'static,
-        check: impl Fn(
-                &GateLanding,
-                InvariantScope,
-                &[ScopedRow],
-                Option<GateReads<'_>>,
-            ) -> Result<(), GateRefusal>
-            + Send
-            + Sync
-            + 'static,
-    ) -> Self {
-        Self {
-            id,
-            table,
-            reads: reads.to_vec(),
-            owner: None,
-            bypass: Bypass::Never,
-            prepare: Arc::new(prepare),
-            check: Arc::new(check),
-            reasons: &[],
-        }
-    }
-
-    /// The public schema tags this gate may disclose to every caller.
-    #[must_use]
-    pub fn reasons(mut self, reasons: &'static [&'static str]) -> Self {
-        self.reasons = reasons;
-        self
-    }
-
-    /// Only the declared spelling crosses the policy boundary, even
-    /// for a callback supplied directly to the relational API.
-    pub fn check(
-        &self,
-        landing: &GateLanding,
-        scope: InvariantScope,
-        rows: &[ScopedRow],
-        reads: Option<GateReads<'_>>,
-    ) -> Result<(), GateRefusal> {
-        (self.check)(landing, scope, rows, reads).map_err(|refusal| {
-            let tag = self
-                .reasons
-                .iter()
-                .copied()
-                .find(|tag| !tag.is_empty() && Some(*tag) == refusal.reason);
-            GateRefusal {
-                reason: tag,
-                ..refusal
-            }
-        })
-    }
-
-    /// The table's rows are owned over `owner`, so a children scope reads
-    /// a parent's owned rows.
-    #[must_use]
-    pub fn owned(mut self, owner: OwnerEdge) -> Self {
-        self.owner = Some(owner);
-        self
-    }
-
-    /// Who may land a movement this gate refuses.
-    #[must_use]
-    pub fn bypassable_by(mut self, bypass: Bypass) -> Self {
-        self.bypass = bypass;
-        self
-    }
-
-    pub fn id(&self) -> GateId {
-        self.id
-    }
-
-    pub fn bypass(&self) -> Bypass {
-        self.bypass
-    }
-}
+use super::{GateDecl, RelationDecl};
 
 /// What part of a merge's diff triggers an approval rule.
 ///
@@ -346,36 +145,23 @@ impl BranchPolicyDecl {
     }
 }
 
-/// Every gate reads aspects of its own table, an owned gate names an edge
-/// into it, and no policy declares one gate or approval rule twice.
+/// Every gate reads only what it may ([`GateDecl::validate`]), and no
+/// policy declares one gate or approval rule twice.
 pub fn validate_policies(
     policies: &BTreeMap<BranchPolicyId, BranchPolicyDecl>,
     aspects: &BTreeMap<SchemaAspectId, super::AspectDecl>,
     tables: &BTreeSet<TableId>,
+    relations: &BTreeMap<u32, RelationDecl>,
 ) -> Result<(), crate::Error> {
     use crate::Error;
     let aspect = |id: &SchemaAspectId| aspects.get(id).ok_or(Error::UnknownAspect(*id));
     for policy in policies.values() {
         let mut gates = BTreeSet::new();
         for gate in &policy.gates {
-            if !gates.insert(gate.id) {
+            if !gates.insert(gate.id()) {
                 return Err(Error::Schema("a branch policy declares one gate twice"));
             }
-            if !tables.contains(&gate.table) {
-                return Err(Error::UnknownTable(gate.table));
-            }
-            for read in &gate.reads {
-                if aspect(read)?.table() != gate.table {
-                    return Err(Error::Schema("a gate reads an aspect of another table"));
-                }
-            }
-            if let Some(owner) = gate.owner
-                && aspect(&owner.parent)?.table() != gate.table
-            {
-                return Err(Error::Schema(
-                    "an owned gate names a parent aspect of its own table",
-                ));
-            }
+            gate.validate(tables, aspects, relations)?;
         }
         let mut rules = BTreeSet::new();
         for approval in &policy.approvals {

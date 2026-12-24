@@ -7,12 +7,12 @@ use worth_value::{MergeLaw, ValueKind};
 
 use super::{
     assemble::Catalog,
+    follows::{check_follows, RESHAPED},
     whole_rows::{check_home_entity, check_record_fields},
 };
 use crate::{
-    EntityDecl, Error, Evaluation, FieldDecl, FollowDirection, FollowHop, IndexDecl, IndexKind,
-    LineagePosture, NamedKind, NamingSchemeDecl, ProducerDecl, QueryDecl, RecordPlacement,
-    RowScope, RuleDecl, RuleInput, MAX_FOLLOW_HOPS,
+    EntityDecl, Error, Evaluation, FieldDecl, IndexDecl, IndexKind, LineagePosture, NamedKind,
+    NamingSchemeDecl, ProducerDecl, QueryDecl, RecordPlacement, RowScope, RuleDecl, RuleInput,
 };
 
 /// Checks the storage laws and returns the disclosure policy of each
@@ -66,7 +66,7 @@ pub(super) fn check_storage(
             return Err(Error::invalid(rule.name(), RESHAPED));
         }
         check_changes(catalog, rule)?;
-        check_follows(catalog, rule)?;
+        check_follows(catalog, (rule.name(), rule.entity()), &rule.follows())?;
     }
     for index in parts.indexes.iter().chain(parts.declared_indexes()) {
         check_index(catalog, index)?;
@@ -122,89 +122,6 @@ fn check_changes(catalog: &Catalog<'_>, rule: &RuleDecl) -> Result<(), Error> {
     }
     reads.iter().try_for_each(check)
 }
-
-/// Each path a rule follows takes 1 to [`MAX_FOLLOW_HOPS`] hops, each
-/// along a relation the program declares that joins the entity the path
-/// stands on to the next the way it is followed, into branch rows of the
-/// table the program declares; and no path is followed twice. A rule never
-/// reads along an edge the spine does not store, nor into home
-/// rows.
-fn check_follows(catalog: &Catalog<'_>, rule: &RuleDecl) -> Result<(), Error> {
-    let mut followed = Vec::new();
-    for follow in rule.follows() {
-        if !(1..=MAX_FOLLOW_HOPS).contains(&follow.depth()) {
-            return Err(Error::invalid(
-                rule.name(),
-                format!("a followed path takes 1 to {MAX_FOLLOW_HOPS} hops; this one takes more"),
-            ));
-        }
-        let mut from = rule.entity();
-        for hop in follow.hops() {
-            check_hop(catalog, rule, (from, hop))?;
-            from = hop.neighbor();
-        }
-        let key: Vec<_> = (follow.hops())
-            .map(|hop| (hop.relation(), hop.direction()))
-            .collect();
-        if followed.contains(&key) {
-            return Err(Error::invalid(
-                rule.name(),
-                format!(
-                    "the path along `{}` is followed the same way twice",
-                    follow
-                        .hops()
-                        .map(|hop| hop.relation())
-                        .collect::<Vec<_>>()
-                        .join(" -> ")
-                ),
-            ));
-        }
-        followed.push(key);
-    }
-    Ok(())
-}
-
-/// One hop of a followed path, from rows of `from`.
-fn check_hop(
-    catalog: &Catalog<'_>,
-    rule: &RuleDecl,
-    (from, hop): (&'static str, FollowHop),
-) -> Result<(), Error> {
-    let relation = (catalog.parts.relations.iter())
-        .find(|relation| relation.name() == hop.relation())
-        .ok_or_else(|| Error::Undeclared {
-            by: rule.name().to_owned(),
-            missing: hop.relation().to_owned(),
-            list: "relations",
-        })?;
-    let joins = match hop.direction() {
-        FollowDirection::Targets => (relation.from(), relation.to()),
-        FollowDirection::Sources => (relation.to(), relation.from()),
-    };
-    if joins != (from, hop.neighbor()) {
-        return Err(Error::invalid(
-            rule.name(),
-            format!(
-                "relation `{}` does not join `{from}` to `{}` the way the rule follows it",
-                relation.name(),
-                hop.neighbor()
-            ),
-        ));
-    }
-    let neighbor = catalog.entity(rule.name(), hop.neighbor())?;
-    if neighbor != hop.reaches() {
-        return Err(Error::invalid(rule.name(), RESHAPED));
-    }
-    if neighbor.scope() != RowScope::Branch {
-        return Err(Error::invalid(
-            rule.name(),
-            "an invariant follows relations into branch rows only; home rows never rewind with the branch it decides",
-        ));
-    }
-    Ok(())
-}
-
-const RESHAPED: &str = "the rule reads an entity declared otherwise than the program declares it";
 
 /// Whether `field` is kept in its own aspect rather than its row: a
 /// counter or a secret.

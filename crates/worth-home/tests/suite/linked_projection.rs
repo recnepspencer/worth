@@ -1,12 +1,21 @@
-//! Reopening cannot reuse an output under a different projection contract.
+//! Reopening cannot reuse an output under a different projection contract,
+//! and no contract at all is refused as the schema is built.
 use super::fixture::{clock, config, LABEL, LENGTH, NODE};
 use worth_authz::FieldPolicy;
 use worth_home::Home;
-use worth_relational::{AspectDecl, DerivedDecl, DerivedOutput, Error, RelationDecl, Schema};
+use worth_relational::{
+    AspectDecl, DerivedDecl, DerivedOutput, Error, LinkedInput, RelationDecl, Schema,
+};
 use worth_store::{RamDisk, RamMedia};
 use worth_value::GraphLaw;
 
-fn schema(identity: Option<u64>) -> Schema {
+const INPUT: LinkedInput = LinkedInput {
+    relation: 20,
+    back: None,
+    field: LABEL,
+};
+
+fn schema(identity: Option<u64>) -> Result<Schema, Error> {
     let field = AspectDecl::field(LABEL, NODE, FieldPolicy::Open);
     let field = match identity {
         Some(tag) => field.public_projection(tag),
@@ -17,10 +26,10 @@ fn schema(identity: Option<u64>) -> Schema {
         max_in: None,
     });
     let producer = DerivedDecl::tracked(LENGTH, |reads, _| {
-        let value = reads.linked_field(20, LABEL)?;
+        let value = reads.linked_field(INPUT)?;
         Ok(value.map_or(DerivedOutput::Absent, |v| DerivedOutput::Inline(vec![v])))
     })
-    .linked_input(20, LABEL);
+    .linked_input(INPUT);
     Schema::builder()
         .table(NODE)
         .aspect(field)
@@ -28,24 +37,33 @@ fn schema(identity: Option<u64>) -> Schema {
         .relation(link)
         .derived(producer)
         .build()
-        .unwrap()
 }
 
 #[test]
-fn wal_and_checkpoint_refuse_a_removed_or_retyped_projection() {
+fn a_schema_refuses_a_linked_input_its_owner_never_released() {
+    assert!(matches!(schema(None), Err(Error::Schema(_))));
+    schema(Some(1)).unwrap();
+}
+
+#[test]
+fn wal_and_checkpoint_refuse_a_retyped_projection() {
     for checkpoint in [false, true] {
         let disk = RamDisk::new();
         let clock = clock();
-        let open = |id| Home::open(RamMedia::new(&disk), schema(id), config(&clock));
-        let (home, _) = open(Some(1)).unwrap();
+        let open = |id| {
+            Home::open(
+                RamMedia::new(&disk),
+                schema(Some(id)).unwrap(),
+                config(&clock),
+            )
+        };
+        let (home, _) = open(1).unwrap();
         if checkpoint {
             home.checkpoint().unwrap();
         }
         drop(home);
         disk.crash();
-        for missing in [None, Some(2)] {
-            assert!(matches!(open(missing), Err(Error::Schema(_))));
-        }
-        open(Some(1)).unwrap();
+        assert!(matches!(open(2), Err(Error::Schema(_))));
+        open(1).unwrap();
     }
 }

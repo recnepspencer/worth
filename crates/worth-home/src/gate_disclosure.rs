@@ -82,7 +82,9 @@ impl Home {
         let answer = decide(Some(&visible));
         if matches!(
             answer,
-            Err(Error::GateRefused { .. } | Error::Authz(worth_authz::Error::RowsOutOfReach { .. }))
+            Err(Error::GateRefused { .. }
+                | Error::FollowBudget { .. }
+                | Error::Authz(worth_authz::Error::RowsOutOfReach { .. }))
         ) {
             let views: Vec<_> = std::iter::once(&target).chain(&from).collect();
             return self.release_after(ReleaseFence::Views(&views), None, || answer);

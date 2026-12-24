@@ -2,7 +2,8 @@
 //! relational gate reading its entity's field aspects, its scope and check
 //! translated exactly as an invariant's are, each row with how it stood
 //! before the movement and the movement with the principal making it
-//! and the refs it publishes; each approval rule becomes
+//! and the refs it publishes, and with the public projections of the rows
+//! it follows; each approval rule becomes
 //! the spine's approval rule, a field trigger naming the field's aspect. The spine decides gates on every
 //! ref movement and quorums on every merge; the host only translates.
 
@@ -20,7 +21,8 @@ use worth_relational::{
     InvariantRefusal, InvariantScope, OwnerEdge, RefMove, ScopedRow,
 };
 
-use super::lookups::{subject, Lookups};
+use super::follows::Reading;
+use super::lookups::Lookups;
 use super::rule::{declared_scope, refusal, spine_scope};
 use super::EntityLayout;
 use crate::Error;
@@ -49,9 +51,9 @@ pub(super) fn lower_policy(
         lowered = lowered.gate(lower_gate(
             gate,
             gate.lower(entity)?,
-            layout,
+            (layout, layouts),
             Arc::clone(lookups),
-        ));
+        )?);
     }
     for rule in policy.approvals() {
         lowered = lowered.approval(lower_approval(rule, entities, layouts)?);
@@ -62,11 +64,16 @@ pub(super) fn lower_policy(
 fn lower_gate(
     decl: &BranchGateDecl,
     gate: LoweredGate,
-    layout: &EntityLayout,
+    (layout, layouts): (&EntityLayout, &BTreeMap<TableId, EntityLayout>),
     lookups: Arc<Lookups>,
-) -> GateDecl {
+) -> Result<GateDecl, Error> {
     let reads = layout.field_aspects();
-    let rows = Arc::new(layout.clone());
+    let (reading, follows) = Reading::lower(
+        (decl.name(), layout),
+        &decl.follows(),
+        (&lookups.kinds, layouts),
+        true,
+    )?;
     let gate = Arc::new(gate);
     let checked = Arc::clone(&gate);
     let lowered = GateDecl::new(
@@ -74,21 +81,29 @@ fn lower_gate(
         &reads,
         move |landing| prepare(&gate, landing),
         move |landing, scope, scoped, reads| {
-            check(&checked, &rows, (landing, scope), scoped, &lookups, reads)
+            check(
+                &checked,
+                &reading,
+                (landing, scope),
+                scoped,
+                &lookups,
+                reads,
+            )
         },
     )
     .reasons(decl.reasons());
+    let lowered = follows.into_iter().fold(lowered, GateDecl::follows);
     let lowered = match decl.bypass() {
         Some(ability) => lowered.bypassable_by(Bypass::By(ability)),
         None => lowered,
     };
-    match layout.owner {
+    Ok(match layout.owner {
         Some(owner) => lowered.owned(OwnerEdge {
             relation: owner.relation,
             parent: owner.aspect,
         }),
         None => lowered,
-    }
+    })
 }
 
 /// The movement as a declared gate reads it.
@@ -115,19 +130,19 @@ fn prepare(gate: &LoweredGate, at: &GateLanding) -> Result<InvariantScope, Invar
 
 fn check(
     gate: &LoweredGate,
-    layout: &EntityLayout,
+    reading: &Reading,
     (at, scope): (&GateLanding, InvariantScope),
     scoped: &[ScopedRow],
     lookups: &Lookups,
     reads: Option<worth_relational::GateReads<'_>>,
 ) -> Result<(), GateRefusal> {
     let rows = (scoped.iter())
-        .map(|row| subject(layout, row))
+        .map(|row| reading.subject(row))
         .collect::<Result<Vec<_>, Error>>()
         .map_err(|_| GateRefusal::default())?;
     let select = declared_scope(scope);
     lookups
-        .decide(layout, reads, |readers| {
+        .decide(&reading.layout, reads, |readers| {
             gate.check(&landing(at), select, &rows, readers)
         })
         .ok_or(GateRefusal::default())?

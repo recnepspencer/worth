@@ -12,10 +12,12 @@
 
 use std::collections::BTreeSet;
 
-use worth_id::{EntityId, SchemaAspectId};
+use worth_id::{EntityId, SchemaAspectId, TableId};
 
 use crate::rows::{aspect_key, directory_key, locate, DirectoryRow, Draft, Edge};
-use crate::schema::{InvariantDecl, RowBefore, ScopedRow, WalkDirection, MAX_FOLLOW_NODES};
+use crate::schema::{
+    InvariantDecl, InvariantFollow, RowBefore, ScopedRow, WalkDirection, MAX_FOLLOW_NODES,
+};
 use crate::walks::{draft_path, PathMemo};
 use crate::Error;
 
@@ -27,18 +29,37 @@ pub(super) struct Touched<'a> {
     pub(super) removed: &'a [Edge],
 }
 
-/// Adds to `subjects` every row of `invariant`'s table whose followed
+/// A table's rows and the paths a check of them reads along.
+#[derive(Clone, Copy)]
+pub(super) struct Paths<'a> {
+    pub(super) table: TableId,
+    pub(super) follows: &'a [InvariantFollow],
+    /// How a walk past its budget names the check.
+    pub(super) name: &'static str,
+}
+
+impl InvariantDecl {
+    pub(super) fn paths(&self) -> Paths<'_> {
+        Paths {
+            table: self.table,
+            follows: &self.follows,
+            name: self.name,
+        }
+    }
+}
+
+/// Adds to `subjects` every row of `paths`' table whose followed
 /// neighbourhood `touched` moved: each row reaching, along the path's
 /// first hops, the row an added or removed edge of a later hop hangs
 /// from, and each row reaching a changed row at the path's end. Rows and
 /// edges of tables and relations no path takes cost one comparison each.
 pub(super) fn reach(
-    invariant: &InvariantDecl,
+    paths: Paths<'_>,
     draft: &mut Draft,
     touched: &Touched<'_>,
     subjects: &mut BTreeSet<EntityId>,
 ) -> Result<(), Error> {
-    for follow in &invariant.follows {
+    for follow in paths.follows {
         let route = follow.route();
         for (at, hop) in follow.hops.iter().enumerate() {
             for edge in touched
@@ -52,18 +73,18 @@ pub(super) fn reach(
                     WalkDirection::Out | WalkDirection::Both => edge.from,
                 };
                 let before = route.get(..at).unwrap_or_default();
-                back(invariant, draft, (before, near), subjects)?;
+                back(paths.table, draft, (before, near), subjects)?;
             }
         }
         let end = follow.table();
         for row in touched.rows.iter().filter(|e| Some(e.table()) == end) {
-            back(invariant, draft, (&route, *row), subjects)?;
+            back(paths.table, draft, (&route, *row), subjects)?;
         }
     }
     Ok(())
 }
 
-/// Adds to `subjects` every row of `invariant`'s table that reaches
+/// Adds to `subjects` every row of `table` that reaches
 /// `from` along `hops` over the graph the stage leaves, tracked: an edge a
 /// concurrent commit adds anywhere along the way refuses this one to run
 /// again. The graph the stage began on needs no walk: a row that reached
@@ -74,7 +95,7 @@ pub(super) fn reach(
 /// refuse an edit to a widely reached row rather than bound a check,
 /// which the walk forward does.
 fn back(
-    invariant: &InvariantDecl,
+    table: TableId,
     draft: &mut Draft,
     (hops, from): (&[(u32, WalkDirection)], EntityId),
     subjects: &mut BTreeSet<EntityId>,
@@ -84,7 +105,7 @@ fn back(
         .collect();
     let walked = draft_path(draft, &reversed, from, usize::MAX, None, None)?;
     let reached = (walked.steps().iter())
-        .filter(|(distance, e)| *distance == hops.len() && e.table() == invariant.table)
+        .filter(|(distance, e)| *distance == hops.len() && e.table() == table)
         .map(|(_, e)| *e);
     subjects.extend(reached);
     Ok(())
@@ -183,21 +204,20 @@ pub(super) fn transition(
 /// does not change during this check, so consecutive paths to the same
 /// endpoint can share its tracked read. Keep one row per declaration.
 pub(super) fn neighbors(
-    invariant: &InvariantDecl,
+    paths: Paths<'_>,
     draft: &mut Draft,
     subjects: &mut [ScopedRow],
     mut access: Option<&mut super::RuleAccess<'_>>,
 ) -> Result<(), Error> {
-    let mut paths: Vec<_> = invariant
-        .follows
-        .iter()
+    let name = paths.name;
+    let mut paths: Vec<_> = (paths.follows.iter())
         .map(|follow| (follow, follow.route(), None::<ScopedRow>))
         .collect();
     // Every miss scans the tracked draft. Replay only within this fixed
     // candidate, through the same per-level deduplication and row limit.
     let mut memo = (subjects.len() > 1).then(PathMemo::default);
     for subject in subjects {
-        subject.neighbors.reserve(paths.len());
+        subject.neighbors = Vec::with_capacity(paths.len());
         for (follow, route, last) in &mut paths {
             if subject.deleted {
                 subject.neighbors.push(Vec::new());
@@ -218,7 +238,7 @@ pub(super) fn neighbors(
             )?;
             if walked.truncated() {
                 return Err(Error::FollowBudget {
-                    rule: invariant.name,
+                    rule: name,
                     limit: MAX_FOLLOW_NODES,
                 });
             }

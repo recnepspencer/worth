@@ -146,8 +146,10 @@ impl FollowDecl {
 /// per declared relation. Each hop joins the entity the path stands on to
 /// the next, so a hop from the wrong entity does not compile; assembly
 /// refuses a path past [`MAX_FOLLOW_HOPS`] hops. List it in
-/// [`WorthInvariant::FOLLOWS`](crate::WorthInvariant::FOLLOWS) as
-/// [`FollowPath::follow`] and read it with [`Row::reached`].
+/// [`WorthInvariant::FOLLOWS`](crate::WorthInvariant::FOLLOWS) or
+/// [`WorthGate::FOLLOWS`](crate::WorthGate::FOLLOWS) as
+/// [`FollowPath::follow`]; an invariant reads it with [`Row::reached`], a
+/// gate with [`Row::projected`].
 pub struct FollowPath<E, N> {
     decl: FollowDecl,
     ends: PhantomData<fn() -> (E, N)>,
@@ -189,6 +191,12 @@ impl<E: WorthEntity, N: WorthEntity> FollowPath<E, N> {
             decl,
             ends: PhantomData,
         }
+    }
+}
+
+impl<E, N> FollowPath<E, N> {
+    pub(super) const fn decl(&self) -> FollowDecl {
+        self.decl
     }
 }
 
@@ -271,6 +279,6 @@ impl<'a, E: WorthEntity> Row<'a, E> {
         &self,
         path: FollowPath<E, N>,
     ) -> Result<ScopeRows<'a, N>, Error> {
-        self.followed(path.decl)
+        self.followed(path.decl, false)
     }
 }

@@ -76,7 +76,7 @@ pub(super) fn check_scoped(
             .filter(|e| e.table() == invariant.table)
             .copied()
             .collect();
-        followed::reach(invariant, draft, touched, &mut subjects)?;
+        followed::reach(invariant.paths(), draft, touched, &mut subjects)?;
         rules.decide(invariant, (select, check), draft, subjects)?;
     }
     Ok(())
@@ -184,7 +184,7 @@ impl Rules<'_, '_, '_> {
                     changed: None,
                 };
                 let mut rows = load_scope(&reading, draft, scope)?;
-                followed::neighbors(invariant, draft, &mut rows, None)?;
+                followed::neighbors(invariant.paths(), draft, &mut rows, None)?;
                 check(scope, &rows, None)
             };
             decision.map_err(|refusal| Error::RuleViolated {
@@ -219,7 +219,7 @@ impl Rules<'_, '_, '_> {
         if rows.is_empty() {
             return Ok(Ok(()));
         }
-        followed::neighbors(invariant, draft, &mut rows, Some(&mut self.access))?;
+        followed::neighbors(invariant.paths(), draft, &mut rows, Some(&mut self.access))?;
         let (candidate, fence) = match &mut self.floors {
             FloorCheck::Draft { base, probes, .. } => {
                 if self.current.is_none() {

@@ -10,6 +10,7 @@ mod expression;
 mod extract;
 mod formula;
 mod index;
+mod linked;
 mod producer;
 mod projection;
 mod query;
@@ -36,6 +37,7 @@ pub use expression::ManualCondition;
 pub use extract::{ExtractFn, ExtractorDecl, RankOrder, WorthExtractor};
 pub use formula::{Formula, FormulaRead, FormulaRefusal};
 pub use index::{ClassChild, GroupIndex, IndexDecl, IndexKind, WorthIndex};
+pub use linked::LinkedInput;
 pub use producer::{
     Emits, Evaluation, MemoFootprint, ProducerDecl, Reproducibility, StageFootprint, WorthProducer,
 };

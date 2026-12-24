@@ -13,6 +13,7 @@
 
 use worth_id::{BranchId, CommitId};
 
+use super::follow::{Follow, FollowDecl};
 use super::rows::{ScopeRows, StoredRow};
 use super::rule::Violation;
 use super::scope::{Scope, ScopeSelect};
@@ -89,6 +90,14 @@ pub trait WorthGate: 'static {
     const REASONS: &'static [&'static str] = &[];
     type Entity: WorthEntity;
 
+    /// The paths [`check`](WorthGate::check) reads into other rows, owned
+    /// by anyone: from each row it decides, the `public_projection` fields
+    /// of the rows a path reaches ([`Row::projected`](crate::Row::projected)).
+    /// Each link of a path belongs to the row the gate decides or to the
+    /// one it projects. A movement that changes a projected row, or a link
+    /// to it, puts the rows that reach it in [`Scope::changed`].
+    const FOLLOWS: &'static [Follow<Self::Entity>] = &[];
+
     fn prepare_scope(landing: &Landing) -> Scope<Self::Entity>;
 
     fn check(
@@ -133,6 +142,7 @@ pub struct BranchGateDecl {
     subject: EntityDecl,
     prepare: Prepare,
     decide: Decide,
+    follows: fn() -> Vec<FollowDecl>,
     reasons: &'static [&'static str],
     bypass: Option<AbilityId>,
 }
@@ -144,6 +154,7 @@ impl BranchGateDecl {
             subject: <G::Entity as WorthEntity>::ENTITY,
             prepare: Prepare::Typed(prepare::<G>),
             decide: Decide::Typed(check::<G>),
+            follows: || super::rule::follows(G::FOLLOWS),
             reasons: G::REASONS,
             bypass: None,
         }
@@ -165,6 +176,7 @@ impl BranchGateDecl {
                 admit: admit_scope::<E>,
             },
             decide: Decide::Expression(expression),
+            follows: Vec::new,
             reasons: &[],
             bypass: None,
         }
@@ -187,6 +199,12 @@ impl BranchGateDecl {
     /// Public tags the relational gate may disclose on refusal.
     pub const fn reasons(&self) -> &'static [&'static str] {
         self.reasons
+    }
+
+    /// The paths the gate reads along, in the order its rows carry what
+    /// they reach.
+    pub fn follows(&self) -> Vec<FollowDecl> {
+        (self.follows)()
     }
 
     pub const fn entity(&self) -> &'static str {
@@ -282,7 +300,7 @@ fn check<G: WorthGate>(
     reads: Option<super::GateReads<'_>>,
 ) -> Result<(), Violation> {
     let scope = Scope::admit(select)?;
-    let mut rows = ScopeRows::admit(rows, &[])?;
+    let mut rows = ScopeRows::admit(rows, G::FOLLOWS)?.projecting();
     if select == ScopeSelect::Changed {
         rows.reads = reads;
     }
