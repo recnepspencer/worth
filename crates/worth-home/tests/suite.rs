@@ -85,6 +85,7 @@ mod suite {
     mod field_decisions;
     mod field_merge_vectors;
     mod field_merges;
+    mod followed_gate_twins;
     mod followed_invariants;
     mod followed_paths;
     mod fork_grants;

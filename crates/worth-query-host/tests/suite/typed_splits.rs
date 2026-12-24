@@ -391,8 +391,3 @@ fn hidden_and_missing_parents_and_holders_refuse_alike() {
     }
     assert_eq!(pin.name_of(row.id()).unwrap(), None);
 }
-
-#[test]
-fn split_writes_and_discriminators_are_checked_at_compile_time() {
-    trybuild::TestCases::new().compile_fail("tests/suite/ui/typed_split.rs");
-}

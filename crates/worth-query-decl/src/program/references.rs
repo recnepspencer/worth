@@ -80,20 +80,36 @@ fn admits_link(field: &crate::FieldDecl, relation: &crate::RelationDecl) -> bool
 fn check_inputs(catalog: &Catalog<'_>) -> Result<(), Error> {
     let parts = catalog.parts;
     for producer in parts.producers {
-        for (r, field) in producer.linked_inputs() {
-            let from = catalog.entity(producer.name(), r.from())?;
-            let to = catalog.entity(producer.name(), r.to())?;
-            if !producer.is_required()
-                || !producer.read_set().contains(&r.from())
-                || !parts.relations.contains(r)
-                || !r.binding().is_some_and(|(_, a, b)| a == from && b == to)
-                || field.row() != to.name()
-                || to.field_decls().get(field.index()).is_none()
-                || !r.single_target()
-            {
+        for input in producer.linked_inputs() {
+            let (out, field) = (input.relation(), input.field());
+            let mut single = out.single_target() && producer.read_set().contains(&out.from());
+            for link in std::iter::once(out).chain(input.back()) {
+                let from = catalog.entity(producer.name(), link.from())?;
+                let to = catalog.entity(producer.name(), link.to())?;
+                single &= parts.relations.contains(link)
+                    && (link.binding()).is_some_and(|(_, a, b)| a == from && b == to);
+            }
+            if let Some(back) = input.back() {
+                single &= back.single_source() && back.to() == out.to();
+            }
+            let end = catalog.entity(producer.name(), input.end())?;
+            let read = (field.row() == end.name())
+                .then(|| end.field_decls().get(field.index()))
+                .flatten();
+            let Some(read) = read.filter(|_| producer.is_required() && single) else {
                 return Err(Error::invalid(
                     producer.name(),
-                    "linked input needs a registered single-target relation and target field",
+                    "linked input needs registered single links and a field of the row they reach",
+                ));
+            };
+            if !read.is_public_projection() {
+                return Err(Error::invalid(
+                    producer.name(),
+                    format!(
+                        "linked input `{}.{}` is not declared `public_projection`; its owner alone decides what other audiences learn",
+                        end.name(),
+                        read.name()
+                    ),
                 ));
             }
         }

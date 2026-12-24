@@ -274,11 +274,6 @@ fn release_discards_a_computed_total_on_rewind_or_revocation() {
 }
 
 #[test]
-fn group_access_requires_a_declared_measured_index() {
-    trybuild::TestCases::new().compile_fail("tests/suite/ui/group_access.rs");
-}
-
-#[test]
 fn checkpoint_and_uncheckpointed_tail_reopen_in_fresh_processes() {
     use super::super::directory_open::in_directory;
     use super::super::fixture::{clock, HOME};

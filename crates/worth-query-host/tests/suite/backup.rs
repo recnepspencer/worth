@@ -96,14 +96,6 @@ fn offline_inspection_binds_release_and_reports_the_durable_cut() {
 }
 
 #[test]
-fn compile_fences_keep_storage_and_verification_operator_only() {
-    let cases = trybuild::TestCases::new();
-    cases.compile_fail("tests/suite/ui/backup_*.rs");
-    cases.pass("tests/suite/ui/audit_owner.rs");
-    cases.pass("tests/suite/ui/isolated_reads.rs");
-}
-
-#[test]
 fn offline_inspection_follows_frozen_grants_and_held_preview_effects() {
     use super::effects_and_schedules::{builder, enroll, intent, ticket, Notify};
     let clock = super::fixture::clock();
@@ -209,11 +201,4 @@ fn offline_inspection_follows_frozen_grants_and_held_preview_effects() {
     let held = home.effects().effect(id).unwrap();
     assert_eq!(held.origin(), branch);
     assert!(!held.is_dispatchable());
-}
-
-#[test]
-fn compile_fences_replica_has_no_writer_or_principal_door() {
-    let cases = trybuild::TestCases::new();
-    cases.compile_fail("tests/suite/ui/replica_writer.rs");
-    cases.compile_fail("tests/suite/ui/export_evidence.rs");
 }

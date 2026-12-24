@@ -4,13 +4,14 @@
 //! table has one output per declaration, kept current by the branch's
 //! long-lived dependency graph.
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use worth_id::{EntityId, SchemaAspectId, TableId};
 use worth_value::Value;
 
 use super::ranks::Phase;
-use super::{DerivedOutput, DerivedReads, Order, RelationDecl, Schema, Unproduced};
+use super::{DerivedOutput, DerivedReads, LinkedInput, Order, RelationDecl, Schema, Unproduced};
 use crate::Error;
 
 /// A pure producer: what it reads through [`DerivedReads`] is exactly what
@@ -32,7 +33,9 @@ pub struct DerivedDecl {
     pub(crate) terminal: Option<u16>,
     pub(crate) emits: Vec<TableId>,
     pub(crate) links: Vec<u32>,
-    linked_inputs: Vec<(u32, SchemaAspectId)>,
+    pub(super) linked_inputs: Vec<LinkedInput>,
+    /// Bound as the schema is built.
+    pub(super) awaits: BTreeSet<SchemaAspectId>,
     pub(crate) disclose: bool,
     pub(super) partitions: Vec<(TableId, SchemaAspectId)>,
     pub(crate) indexed: u8,
@@ -43,16 +46,6 @@ pub struct DerivedDecl {
 }
 
 impl DerivedDecl {
-    #[must_use]
-    pub fn linked_input(mut self, kind: u32, field: SchemaAspectId) -> Self {
-        self.linked_inputs.push((kind, field));
-        self
-    }
-
-    pub fn linked_inputs(&self) -> &[(u32, SchemaAspectId)] {
-        &self.linked_inputs
-    }
-
     pub fn emission_tables(&self) -> &[TableId] {
         &self.emits
     }
@@ -115,6 +108,7 @@ impl DerivedDecl {
             emits: Vec::new(),
             links: Vec::new(),
             linked_inputs: Vec::new(),
+            awaits: BTreeSet::new(),
             disclose: false,
             partitions: Vec::new(),
             indexed: 0,
@@ -232,6 +226,7 @@ impl Schema {
                 || d.automatic
                 || d.terminal.is_some()
                 || d.indexed > 0
+                || d.follows_emissions()
                 || (d.keyed() && matches!(d.order, Order::Ranked { .. }))
         })
     }

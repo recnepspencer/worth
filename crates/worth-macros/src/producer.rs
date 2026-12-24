@@ -8,7 +8,7 @@ use syn::{DeriveInput, Error, Result};
 use crate::attr::Attrs;
 use crate::fields::named_fields;
 
-const KEYS: &str = "producer, version, evaluation, output, reads(..), linked(Relation, Target::FIELD), emits(..), memo(..), required, rank, owner, stage, footprint, after(..), coupled(..), reproducibility, require_fresh_occurrence";
+const KEYS: &str = "producer, version, evaluation, output, reads(..), linked(Relation, Target::FIELD), linked(Relation, Back, Source::FIELD), emits(..), memo(..), required, rank, owner, stage, footprint, after(..), coupled(..), reproducibility, require_fresh_occurrence";
 
 pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     let mut attrs = Attrs::parse(&input.attrs, input.ident.span())?;
@@ -84,15 +84,20 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     let mut linked = Vec::new();
     for entry in attrs.take_all("linked") {
         let args = entry.names()?;
-        let [relation, field] = args.as_slice() else {
-            return Err(Error::new(
-                entry.span(),
-                "write linked(Relation, Target::FIELD)",
-            ));
-        };
-        linked.push(
-            quote!(::worth_query_decl::ProducerDecl::linked_field::<#relation, _, _>(#field)),
-        );
+        linked.push(match args.as_slice() {
+            [relation, field] => {
+                quote!(::worth_query_decl::ProducerDecl::linked_field::<#relation, _, _>(#field))
+            }
+            [out, back, field] => {
+                quote!(::worth_query_decl::ProducerDecl::linked_through::<#out, #back, _, _>(#field))
+            }
+            _ => {
+                return Err(Error::new(
+                    entry.span(),
+                    "write linked(Relation, Target::FIELD) or linked(Relation, Back, Source::FIELD)",
+                ))
+            }
+        });
     }
     decl.extend(quote!(.linked(&[#(#linked),*])));
     if let Some(entry) = attrs.take("memo")? {

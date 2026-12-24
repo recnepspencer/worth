@@ -72,15 +72,24 @@ impl Declarations {
             hash = hash
                 .fixed(&ordinal.to_le_bytes())
                 .fixed(&decl.output().get().to_le_bytes());
-            for &(kind, field) in decl.linked_inputs() {
-                let relation = schema.relation(kind)?;
+            for input in decl.linked_inputs() {
+                let field = input.field;
+                let relation = schema.relation(input.relation)?;
                 hash = hash
                     .fixed(b"linked-input")
                     .fixed(&ordinal.to_le_bytes())
-                    .fixed(&kind.to_le_bytes())
+                    .fixed(&input.relation.to_le_bytes())
                     .fixed(&field.get().to_le_bytes())
                     .fixed(&relation.from().get().to_le_bytes())
                     .fixed(&relation.to().get().to_le_bytes());
+                if let Some(back) = input.back {
+                    let relation = schema.relation(back)?;
+                    hash = hash
+                        .fixed(b"linked-back")
+                        .fixed(&back.to_le_bytes())
+                        .fixed(&relation.from().get().to_le_bytes())
+                        .fixed(&relation.to().get().to_le_bytes());
+                }
                 hash = match schema.aspect(field)?.projection_identity() {
                     Some(identity) => hash.fixed(&[1]).u64(identity),
                     None => hash.fixed(&[0]),

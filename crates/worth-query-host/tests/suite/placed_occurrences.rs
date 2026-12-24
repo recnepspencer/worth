@@ -1,0 +1,346 @@
+//! A library owns definitions and settles a solid state for each; designs
+//! place occurrences of them. An occurrence's placed volume, and whether
+//! main may hold it released, both follow the solid state's public
+//! projections across the owners, and nothing else of it.
+
+mod cross_owner_gates;
+mod fan_out;
+mod projected_twins;
+mod settled_summaries;
+
+use worth_query_decl::{
+    worth_program, BranchAuthorization, BranchGateDecl, BranchPolicyDecl, EntityRef, Follow,
+    FollowPath, Landing, LandingMove, RebacPolicy, Scope, ScopeRows, SpatialBox, Violation,
+    WorthAction, WorthBranch, WorthBranchPolicy, WorthGate, WorthManagedIndex, WorthMultikeyIndex,
+    WorthProducer, WorthSchema,
+};
+use worth_query_host::{
+    Acted, Emit, Error, GrantTarget, Home, IndexProbe, RamDisk, RamMedia, Run, ScopeKey, Session,
+    Unproduced, Value, MAIN,
+};
+
+use super::fixture::{config, grant, EDITED_ELSEWHERE, OWNER, SCOPE};
+
+/// Where the library keeps its definitions; designs live in [`SCOPE`].
+const LIBRARY: ScopeKey = EDITED_ELSEWHERE[0];
+
+#[derive(WorthSchema)]
+#[worth(entity = "fleet.definition")]
+pub struct Definition {
+    /// None is unsolved; 1 is solved but not yet ready; 0 cannot be.
+    pub size: Option<u64>,
+    pub recipe: u64,
+}
+
+#[derive(WorthSchema)]
+#[worth(entity = "fleet.solid_state")]
+pub struct SolidState {
+    #[worth(public_projection)]
+    pub bounds: SpatialBox<3>,
+    #[worth(public_projection)]
+    pub ready: bool,
+    pub derivation: u64,
+}
+
+#[derive(WorthSchema)]
+#[worth(relation = "fleet.state_of", from = SolidState, to = Definition, max_out = 1, max_in = 1)]
+pub struct StateOf;
+
+#[derive(WorthSchema)]
+#[worth(entity = "fleet.assembly")]
+pub struct Assembly {
+    pub number: u64,
+}
+
+#[derive(WorthSchema)]
+#[worth(entity = "fleet.occurrence", disclosed_with = Assembly)]
+pub struct Occurrence {
+    pub assembly: EntityRef<Assembly>,
+    pub number: u64,
+    pub x: i64,
+    pub released: bool,
+}
+
+#[derive(WorthSchema)]
+#[worth(relation = "fleet.instantiates", from = Occurrence, to = Definition, max_out = 1, cross_context)]
+pub struct Instantiates;
+
+#[derive(WorthSchema)]
+#[worth(entity = "fleet.placed", disclosed_with = Assembly)]
+pub struct Placed {
+    pub assembly: EntityRef<Assembly>,
+    pub number: u64,
+    #[worth(public_projection)]
+    pub ready: u64,
+    pub bounds: SpatialBox<3>,
+}
+
+#[derive(WorthSchema)]
+#[worth(relation = "fleet.placement_of", from = Placed, to = Occurrence, max_out = 1, max_in = 1)]
+pub struct PlacementOf;
+
+/// A drawing of one occurrence, in any design, stating its readiness.
+#[derive(WorthSchema)]
+#[worth(entity = "fleet.sheet")]
+pub struct Sheet {
+    pub ready: u64,
+}
+
+#[derive(WorthSchema)]
+#[worth(entity = "fleet.stamp")]
+pub struct Stamp {
+    pub ready: u64,
+}
+
+#[derive(WorthSchema)]
+#[worth(relation = "fleet.shows", from = Sheet, to = Occurrence, max_out = 1, cross_context)]
+pub struct Shows;
+
+#[derive(WorthMultikeyIndex)]
+#[worth(index = "fleet.volumes", on = Placed, spatial(bounds))]
+pub struct Volumes;
+
+#[derive(WorthManagedIndex)]
+#[worth(index = "fleet.readiness", on = Placed, ordered(ready))]
+pub struct Readiness;
+
+#[derive(WorthProducer)]
+#[worth(producer = "fleet.solve", evaluation = fresh, output = bool, reads(Definition), required,
+    emits(SolidState, StateOf))]
+pub struct Solve;
+
+#[derive(WorthProducer)]
+#[worth(producer = "fleet.place", evaluation = fresh, output = bool, reads(Occurrence), required,
+    linked(Instantiates, StateOf, SolidState::BOUNDS),
+    linked(Instantiates, StateOf, SolidState::READY),
+    emits(Placed, PlacementOf))]
+pub struct Place;
+
+/// Stamps a sheet stating what the placement it shows holds, which itself
+/// follows a solid state.
+#[derive(WorthProducer)]
+#[worth(producer = "fleet.draw", evaluation = fresh, output = bool, reads(Sheet), required,
+    linked(Shows, PlacementOf, Placed::READY),
+    emits(Stamp))]
+pub struct Draw;
+
+#[derive(WorthAction)]
+#[worth(
+    action = "fleet.edit",
+    writes(Definition, Assembly, Occurrence, Instantiates, Sheet, Shows)
+)]
+pub struct Edit {}
+
+const STATE: FollowPath<Occurrence, SolidState> =
+    FollowPath::targets::<Instantiates>().then_sources::<StateOf>();
+
+/// Main holds no released occurrence of a definition that is not ready, and
+/// an undo returns it to no unready one, released or not.
+pub struct ReleasedAreReady;
+
+impl WorthGate for ReleasedAreReady {
+    const NAME: &'static str = "fleet.released_are_ready";
+    const REASONS: &'static [&'static str] = &["unready"];
+    type Entity = Occurrence;
+    const FOLLOWS: &'static [Follow<Occurrence>] = &[STATE.follow()];
+
+    fn prepare_scope(_: &Landing) -> Scope<Occurrence> {
+        Scope::changed()
+    }
+
+    fn check(
+        landing: &Landing,
+        _: &Scope<Occurrence>,
+        rows: ScopeRows<'_, Occurrence>,
+    ) -> Result<(), Violation> {
+        for row in rows.iter().filter(|row| row.exists()) {
+            if landing.movement != LandingMove::Rewind && !row.get(Occurrence::RELEASED)? {
+                continue;
+            }
+            let mut ready = false;
+            for state in row.projected(STATE)?.iter() {
+                ready |= state.get(SolidState::READY)?;
+            }
+            if !ready {
+                return Err(Violation::with_subject("unready", row.id()));
+            }
+        }
+        Ok(())
+    }
+}
+
+const READY: BranchGateDecl = BranchGateDecl::of::<ReleasedAreReady>();
+
+pub struct Governed;
+
+impl WorthBranchPolicy for Governed {
+    const POLICY: BranchPolicyDecl = BranchPolicyDecl::new("fleet.governed", &[READY], &[]);
+}
+
+#[derive(WorthBranch)]
+#[worth(branch = "main", policy = Governed)]
+pub struct Main;
+
+worth_program! {
+    pub struct Fleet;
+    name: "fleet",
+    entities: [Definition, SolidState, Assembly, Occurrence, Placed, Sheet, Stamp],
+    relations: [StateOf, Instantiates, PlacementOf, Shows],
+    indexes: [Volumes, Readiness],
+    producers: [Solve, Place, Draw],
+    actions: [Edit],
+    branches: [Main], policies: [Governed],
+    authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+}
+
+type Writer<'a> = worth_query_host::Draft<'a, Fleet, Edit>;
+
+fn cube(x: f64, size: f64) -> SpatialBox<3> {
+    SpatialBox::new([x, 0.0, 0.0], [x + size, size, size]).unwrap()
+}
+
+fn open(disk: &RamDisk) -> Home<Fleet> {
+    Home::<Fleet>::builder(RamMedia::new(disk), config())
+        .produce_rows::<Solve, Definition>(|reads, id, rows| {
+            let recipe = reads.field(id, Definition::RECIPE)?;
+            let Some(size) = reads.field(id, Definition::SIZE)? else {
+                return Ok(false);
+            };
+            if size == 0 {
+                return Err(Unproduced::refused("no solid of size 0"));
+            }
+            let state = rows.put(
+                b"state",
+                SolidState {
+                    bounds: cube(0.0, size as f64),
+                    ready: size > 1,
+                    derivation: recipe,
+                },
+            )?;
+            rows.link::<StateOf>(state.into(), id.into())?;
+            Ok(true)
+        })
+        .produce_rows::<Place, Occurrence>(|reads, id, rows| {
+            let bounds =
+                reads.linked_through::<Instantiates, StateOf, _, _>(id, SolidState::BOUNDS)?;
+            let ready =
+                reads.linked_through::<Instantiates, StateOf, _, _>(id, SolidState::READY)?;
+            let Some((bounds, ready)) = bounds.zip(ready) else {
+                return Ok(false);
+            };
+            let x = reads.field(id, Occurrence::X)? as f64;
+            let placed = rows.put(
+                b"placed",
+                Placed {
+                    assembly: reads.field(id, Occurrence::ASSEMBLY)?,
+                    number: reads.field(id, Occurrence::NUMBER)?,
+                    ready: u64::from(ready),
+                    bounds: cube(x, bounds.max()[0]),
+                },
+            )?;
+            rows.link::<PlacementOf>(placed.into(), id.into())?;
+            Ok(true)
+        })
+        .produce_rows::<Draw, Sheet>(|reads, id, rows| {
+            let ready = reads.linked_through::<Shows, PlacementOf, _, _>(id, Placed::READY)?;
+            let stated = reads.field(id, Sheet::READY)?;
+            if ready != Some(stated) {
+                return Err(Unproduced::refused("the sheet is out of date"));
+            }
+            rows.put(b"stamp", Stamp { ready: stated })?;
+            Ok(stated == 1)
+        })
+        .open()
+        .unwrap()
+        .0
+}
+
+/// A session holding `abilities` on main and on each of `scopes`.
+fn member(home: &Home<Fleet>, name: &str, scopes: &[ScopeKey]) -> Session<Fleet> {
+    let who = home
+        .governance()
+        .register_principal(name.as_bytes())
+        .unwrap();
+    grant(home, (name, who), OWNER, GrantTarget::Branch(MAIN));
+    for (at, scope) in scopes.iter().enumerate() {
+        let label = format!("{name}/{at}");
+        grant(home, (&label, who), OWNER, GrantTarget::Scope(*scope));
+    }
+    home.session(who).unwrap()
+}
+
+/// Edits both owners' rows.
+fn engineer(home: &Home<Fleet>) -> Session<Fleet> {
+    member(home, "engineer", &[SCOPE, LIBRARY])
+}
+
+fn edit<R>(
+    session: &Session<Fleet>,
+    write: impl FnMut(&mut Writer<'_>) -> Result<R, Error>,
+) -> Result<R, Error> {
+    session
+        .act::<Edit, _>(Run::Fresh, session.principal(), None, write)
+        .and_then(Acted::executed)
+        .map(|(answer, _)| answer)
+}
+
+fn define(w: &mut Writer<'_>, size: Option<u64>) -> Result<EntityRef<Definition>, Error> {
+    w.in_scope(LIBRARY).insert(Definition { size, recipe: 7 })
+}
+
+fn assembly(session: &Session<Fleet>) -> EntityRef<Assembly> {
+    edit(session, |w| {
+        w.in_scope(SCOPE).insert(Assembly { number: 1 })
+    })
+    .unwrap()
+}
+
+/// Occurrence `number` of `definition`, at `x = 100 * number`.
+fn instantiate(
+    w: &mut Writer<'_>,
+    assembly: EntityRef<Assembly>,
+    number: u64,
+    definition: EntityRef<Definition>,
+) -> Result<EntityRef<Occurrence>, Error> {
+    let id = w.in_scope(SCOPE).insert(Occurrence {
+        assembly,
+        number,
+        x: 100 * i64::try_from(number).unwrap(),
+        released: false,
+    })?;
+    w.relate::<Instantiates>(id, definition)?;
+    Ok(id)
+}
+
+fn resize(
+    session: &Session<Fleet>,
+    definition: EntityRef<Definition>,
+    size: Option<u64>,
+) -> Result<(), Error> {
+    edit(session, |w| w.set(definition, Definition::SIZE, size))
+}
+
+fn numbers(rows: Vec<worth_query_host::DisclosedEntity<Placed>>) -> Vec<u64> {
+    let number =
+        |row: &worth_query_host::DisclosedEntity<Placed>| row.value(Placed::NUMBER).unwrap();
+    let mut numbers: Vec<_> = rows.iter().map(|r| number(r).present().unwrap()).collect();
+    numbers.sort_unstable();
+    numbers
+}
+
+/// The occurrences whose placed volume meets the cube at `x` of `size`.
+fn meeting(session: &Session<Fleet>, x: f64, size: f64) -> Vec<u64> {
+    let probe = IndexProbe::overlapping(cube(x, size)).unwrap();
+    numbers(session.pin().unwrap().probe::<Volumes>(&probe).unwrap())
+}
+
+/// The occurrences placed as ready, or as not yet ready.
+fn placed(session: &Session<Fleet>, ready: bool) -> Vec<u64> {
+    let ready = vec![Value::UInt(u64::from(ready))];
+    let probe = IndexProbe::Predecessor {
+        key: ready.clone(),
+        inclusive: true,
+        lower: Some(ready),
+    };
+    numbers(session.pin().unwrap().probe::<Readiness>(&probe).unwrap())
+}

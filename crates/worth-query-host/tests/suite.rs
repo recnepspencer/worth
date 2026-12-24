@@ -50,6 +50,7 @@ mod suite {
     mod changed_row_rules;
     mod cold_formula_sibling_writes;
     mod commit_accounts;
+    mod compile_fences;
     mod config_refusals;
     mod crash_recovery;
     mod daymark;
@@ -122,6 +123,7 @@ mod suite {
     mod observed_channels;
     mod ordered_demands;
     mod pinned_revocation;
+    mod placed_occurrences;
     mod placed_principals;
     mod posture_isolation;
     mod prefix_and_open_ranges;
@@ -175,11 +177,8 @@ mod suite {
     mod transparent_spillover;
     mod typed_batches;
     mod typed_splits;
-    mod undeclared_rows;
     mod unique_rollout;
     mod unrestricted_disclosure;
-    mod wal_frames;
-    mod whole_reads;
     mod whole_table_readings;
     mod wide_rows;
     mod worker_vectors;

@@ -174,8 +174,3 @@ fn leaving_the_filter_and_a_delete_and_insert_in_one_commit_move_their_buckets()
     assert_eq!(board.groups, regions(&viewer));
     assert_eq!(board.groups[&key("us")], fold(&[1]));
 }
-
-#[test]
-fn grouping_by_another_entitys_field_does_not_compile() {
-    trybuild::TestCases::new().compile_fail("tests/suite/ui/group_by_wrong_entity_field.rs");
-}

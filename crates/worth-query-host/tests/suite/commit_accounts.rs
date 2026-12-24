@@ -135,15 +135,6 @@ fn a_failing_due_listener_cannot_mask_a_landed_action() {
 }
 
 #[test]
-fn publication_evidence_is_consumable_but_cannot_be_issued_by_callers() {
-    let cases = trybuild::TestCases::new();
-    cases.pass("tests/suite/ui/consume_publication.rs");
-    cases.compile_fail("tests/suite/ui/forge_publication.rs");
-    cases.compile_fail("tests/suite/ui/forge_time.rs");
-    cases.compile_fail("tests/suite/ui/bypass_home_writer.rs");
-}
-
-#[test]
 fn concurrent_revocation_after_install_withholds_the_reply_without_reexecution() {
     use std::sync::{
         atomic::{AtomicBool, Ordering},

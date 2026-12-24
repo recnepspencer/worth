@@ -13,13 +13,6 @@ use worth_query_host::{
 };
 
 #[test]
-fn compile_fences_keep_schedule_posture_operator_only() {
-    let cases = trybuild::TestCases::new();
-    cases.compile_fail("tests/suite/ui/session_schedule_posture.rs");
-    cases.pass("tests/suite/ui/home_schedule_posture.rs");
-}
-
-#[test]
 fn paused_forks_preserve_the_parent_frontier_without_reading_cold_definitions() {
     let clock = clock();
     let calls = Arc::new(AtomicUsize::new(0));

@@ -130,8 +130,3 @@ fn applied_frames_rebuild_the_page_a_fresh_query_reads() {
         assert_eq!(step(&mut page, reader, || ()), Seen::Rows(0));
     }
 }
-
-#[test]
-fn reading_a_patch_through_another_entitys_field_does_not_compile() {
-    trybuild::TestCases::new().compile_fail("tests/suite/ui/field_patch_wrong_entity.rs");
-}
