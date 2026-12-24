@@ -362,3 +362,29 @@ fn the_posture_watch_is_told_of_a_revocation_and_an_edge_move_but_not_of_data() 
         .collect();
     assert_eq!((moved, missed), (vec![(false, 1), (true, 0)], 0));
 }
+
+#[test]
+fn membership_revalidates_a_cached_document_after_it_moves_folders() {
+    let (home, editor, reader, (first, second, doc)) = drive();
+    let gov = home.governance();
+    let team = gov.register_principal(b"team").unwrap();
+    gov.grant(&Grant::allow(
+        gov.grant_id(b"team second"),
+        team,
+        Rights::of(&[Ability::Read]),
+        GrantTarget::Entity(second.id()),
+    ))
+    .unwrap();
+    let before = fingerprint(&reader);
+    assert_eq!(seen(&home, &reader, doc), (7, Memo::Produced));
+    refile(&editor, doc, (first, second));
+    let moved = fingerprint(&reader);
+    assert_ne!(before, moved);
+    assert_eq!(seen(&home, &reader, doc), (-1, Memo::Produced));
+    assert_eq!(seen(&home, &reader, doc), (-1, Memo::Reused));
+    gov.add_member(reader.principal(), team).unwrap();
+    assert_ne!(fingerprint(&reader), moved);
+    assert_eq!(seen(&home, &reader, doc), (7, Memo::Produced));
+    gov.remove_member(reader.principal(), team).unwrap();
+    assert_eq!(seen(&home, &reader, doc).0, -1);
+}

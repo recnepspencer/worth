@@ -196,6 +196,7 @@ fn a_preview_drains_the_settled_rows_without_publishing_its_reading() {
     let home = open(&RamDisk::new());
     let s = home.session(principal(&home, "editor", EDITOR)).unwrap();
     let reading = Reading::for_rows(b"preview", &[]).with_queries();
+    let parent = Reading::for_rows(b"preview-parent", &[]);
     s.preview_act::<Edit, _, _>(
         s.principal(),
         None,
@@ -208,13 +209,17 @@ fn a_preview_drains_the_settled_rows_without_publishing_its_reading() {
         |(), preview| {
             assert_eq!(preview.query_all(Low { ceiling: 9 })?.len(), 5);
             assert_eq!(
-                preview.try_produce::<Measure, _>(reading, digits).unwrap(),
+                preview
+                    .try_produce::<Measure, _>(parent, |p| p
+                        .produce::<Measure, _, _>(reading, digits))
+                    .unwrap(),
                 12345
             );
             Ok(())
         },
     )
     .unwrap();
+    assert_eq!(home.memo_stats().unwrap().resident, 0);
     assert_eq!(
         s.pin()
             .unwrap()

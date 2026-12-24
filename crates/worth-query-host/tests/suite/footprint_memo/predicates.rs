@@ -374,3 +374,4 @@ fn predicate_permission_is_separate_from_direct_rows_and_field_only_memos() {
 }
 
 mod exhaustive;
+mod typed;

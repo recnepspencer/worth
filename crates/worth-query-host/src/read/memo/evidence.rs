@@ -21,6 +21,7 @@ pub(super) struct Evidence {
     pub(super) views: Vec<Arc<ReadView>>,
     pub(super) cached: Vec<Arc<ReadView>>,
     pub(super) incomplete: bool,
+    pub(super) pending: super::publication::Pending,
 }
 
 impl Evidence {
@@ -41,6 +42,7 @@ impl Evidence {
     /// order demands are merged in.
     pub(super) fn merge(&mut self, demand: Self) {
         self.incomplete |= demand.incomplete;
+        self.pending.merge(demand.pending);
         self.cached.extend(demand.cached);
         self.views.extend(demand.views);
         self.dependencies.extend(demand.dependencies);

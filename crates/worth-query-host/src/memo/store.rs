@@ -290,6 +290,7 @@ impl MemoStore {
             store,
             key,
             output: None,
+            children: BTreeMap::new(),
         }))
     }
 
@@ -345,10 +346,16 @@ pub(crate) struct Leader<'a> {
     store: &'a Mutex<MemoStore>,
     key: FlightKey,
     output: Option<Arc<Cached>>,
+    children: BTreeMap<[u8; 32], Arc<Cached>>,
 }
 
 impl Leader<'_> {
-    pub(crate) fn publish(mut self, output: Arc<Cached>) {
+    pub(crate) fn publish(
+        mut self,
+        output: Arc<Cached>,
+        children: BTreeMap<[u8; 32], Arc<Cached>>,
+    ) {
+        self.children = children;
         self.output = Some(output);
     }
 
@@ -372,6 +379,9 @@ impl Drop for Leader<'_> {
         memo.waits.settled(self.key);
         let output = self.output.take();
         if let (FlightKey::Produce(key), Some(value)) = (self.key, &output) {
+            for (child, cached) in std::mem::take(&mut self.children) {
+                memo.record(child, cached);
+            }
             memo.record(key, value.clone());
         }
         drop(memo);

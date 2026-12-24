@@ -10,14 +10,13 @@ use worth_value::Value;
 use super::publish::{CommitOutcome, Receipt};
 use super::Home;
 use crate::Error;
-use worth_relational::decode_effect;
-use worth_relational::RefOp;
 use worth_relational::{
     admit, BeginGestureOp, CancelGestureOp, GatePass, GatedOp, MemoPutOp, RedoOp, SetSharingOp,
     UndoOp,
 };
 use worth_relational::{cancel, effect_key, reinstate, EffectState};
 use worth_relational::{cell, BranchSharingRow, LoggedWrite, RowKey, SystemCluster};
+use worth_relational::{decode_effect, RefOp};
 use worth_relational::{fork_plane, protection_key, ForkGrantCeiling};
 use worth_relational::{CommitKind, CommitNode, DurabilityPolicy, ExpectedHeadToken, Sharing};
 use worth_relational::{DbRoot, Move, RootDelta, Tx, Validity};
@@ -347,15 +346,24 @@ impl Home {
         aspect: SchemaAspectId,
         fields: Option<Vec<Value>>,
     ) -> Result<Receipt, Error> {
+        self.memo_put_batch(aspect, &[(key, fields)])
+    }
+
+    /// One root delta for a released reading and its demanded readings.
+    pub fn memo_put_batch(
+        &self,
+        aspect: SchemaAspectId,
+        rows: &[(EntityId, Option<Vec<Value>>)],
+    ) -> Result<Receipt, Error> {
         let pass = admit::<MemoPutOp>(&self.shared.admission)?;
         self.moved(&pass, &[], |_, _| {
-            Ok(RootDelta::transaction(
-                Vec::new(),
-                vec![LoggedWrite::authored(
-                    memo_key(key, aspect),
-                    fields.clone().map(cell),
-                )],
-            ))
+            let writes = rows
+                .iter()
+                .map(|(key, fields)| {
+                    LoggedWrite::authored(memo_key(*key, aspect), fields.clone().map(cell))
+                })
+                .collect();
+            Ok(RootDelta::transaction(Vec::new(), writes))
         })
     }
 

@@ -314,3 +314,26 @@ fn projected_changes(
     }
     Ok(())
 }
+
+impl super::Call {
+    pub(super) fn enter(
+        &mut self,
+        pinned: &Pinned,
+        decl: ProducerDecl,
+        reading: &Reading<'_>,
+    ) -> Result<[u8; 32], Error> {
+        let base = Versions::fresh(worth_id::CommitId::from_bytes([0; 32]));
+        let identity = footprint(pinned, decl, reading, &base, inputs(decl, reading))?.finish();
+        let stack = &mut self.inherited.stack;
+        if stack.contains(&identity) {
+            return Err(Error::CyclicProducerDependency);
+        }
+        if stack.len() >= super::MAX_DEPTH {
+            return Err(Error::Exec(worth_exec::Error::WorkCeilingReached {
+                ceiling: super::MAX_DEPTH.try_into().unwrap_or(u64::MAX),
+            }));
+        }
+        stack.push(identity);
+        Ok(identity)
+    }
+}

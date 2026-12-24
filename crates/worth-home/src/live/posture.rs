@@ -85,12 +85,16 @@ impl Watch {
             self.posture = posture;
         }
         if moved {
-            for (_, listener) in self.interests_mut() {
-                listener.interrupted = true;
-                listener.lagged += 1;
-            }
+            self.interrupt();
         }
         moved
+    }
+
+    fn interrupt(&mut self) {
+        for (_, listener) in self.interests_mut() {
+            listener.interrupted = true;
+            listener.lagged += 1;
+        }
     }
 
     /// Takes `posture` as the audience's now without counting a lag: it
@@ -123,6 +127,7 @@ impl Home {
         live: &mut Live,
         transition: &Transition,
         touched: &Touched<'_>,
+        interrupted: &mut BTreeSet<u64>,
         woken: &mut Vec<worth_signal::Wakes>,
     ) {
         if live.watches.is_empty() {
@@ -163,6 +168,7 @@ impl Home {
                 (true, Some(now)) => watch.adopt(id, routes, now),
                 (true, None) | (false, _) => {
                     if watch.repost(id, routes, now) {
+                        interrupted.insert(id);
                         if change.authority
                             && lost_assignment(watch, before, after).unwrap_or(false)
                         {
@@ -190,6 +196,38 @@ impl Home {
         }
     }
 
+    /// Visible births reset streams just like hidden edges moving into sight.
+    pub(super) fn class_placements(
+        &self,
+        live: &mut Live,
+        transition: &Transition,
+        interrupted: &BTreeSet<u64>,
+        audience_at: Option<worth_value::Timestamp>,
+        wakes: &mut Vec<worth_signal::Wakes>,
+    ) {
+        let touched = Touched::of(&self.shared.schema, &transition.staged);
+        if touched.edges.is_empty() {
+            return;
+        }
+        let roots = (&*transition.before, &*transition.after);
+        for (id, watch) in &mut live.watches {
+            if interrupted.contains(id)
+                || Some(watch.branch) != touched.branch
+                || watch.entry_only()
+            {
+                continue;
+            }
+            let hidden = audience_at.is_some_and(|at| {
+                let audience = watch.reader.on(watch.branch, at);
+                matches!(self.sees_any(audience, roots, &touched), Ok(false))
+            });
+            if !hidden {
+                watch.interrupt();
+                wakes.extend(watch.interests().filter_map(|(_, i)| i.wake()));
+            }
+        }
+    }
+
     /// Whether any readable row gained or lost rights, including field
     /// capabilities. Visible placements and deciding edge writes also
     /// require resync, even when rights stay the same.
@@ -205,12 +243,6 @@ impl Home {
         let policy = self.shared.schema.policy();
         let changed =
             self.with_live_disclosures(audience, roots, |(old, new), (before, after)| {
-                let facts = Facts::new(&roots.0.home_rows, &old.snapshot.rows);
-                let entities = affected(&facts, policy, &touched.entities);
-                facts.settle()?;
-                let Some(entities) = entities else {
-                    return Ok(None);
-                };
                 let visible = |rows, disclosure: &Disclosure<'_>, entity| -> Result<_, Error> {
                     let Some(scope) = scope_of(rows, entity)? else {
                         return Ok(None);
@@ -242,6 +274,17 @@ impl Home {
                         }
                     }
                 }
+                // At a stable epoch only new children can have deciding
+                // edges. Those were checked above, so skip their siblings.
+                if old.relation_epoch == new.relation_epoch {
+                    return Ok(Some(false));
+                }
+                let facts = Facts::new(&roots.0.home_rows, &old.snapshot.rows);
+                let entities = affected(&facts, policy, &touched.entities);
+                facts.settle()?;
+                let Some(entities) = entities else {
+                    return Ok(None);
+                };
                 for entity in entities {
                     if visible(&old.snapshot.rows, before, entity)?
                         != visible(&new.snapshot.rows, after, entity)?

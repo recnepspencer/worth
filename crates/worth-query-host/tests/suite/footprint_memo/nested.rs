@@ -319,3 +319,31 @@ fn a_child_cannot_read_from_a_captured_parent() {
     );
     assert!(matches!(result, Err(Error::OutsideFootprint { .. })));
 }
+
+#[test]
+fn a_released_typed_parent_shares_the_children_it_demanded() {
+    for typed in [false, true] {
+        let (home, editor) = editor_home();
+        let part = parts(&editor, 1)[0];
+        let pin = editor.pin().unwrap();
+        let child = |c: &Confined<'_, Cad>, runs: &std::cell::Cell<u32>| {
+            c.produce::<PartCount, _, _>(Reading::for_rows(b"leaf", &[part.id()]), |r| {
+                runs.set(runs.get() + 1);
+                Ok(r.view(part)?.x as u64)
+            })
+        };
+        let runs = std::cell::Cell::new(0);
+        for name in [b"first".as_slice(), b"second"] {
+            let reading = Reading::for_rows(name, &[]);
+            if typed {
+                pin.try_produce::<PartCount, Error>(reading, |c| child(c, &runs))
+                    .unwrap();
+            } else {
+                pin.produce::<PartCount>(reading, |c| child(c, &runs))
+                    .unwrap();
+            }
+        }
+        assert_eq!(home.memo_stats().unwrap().resident, 3);
+        assert_eq!(runs.get(), 1, "typed {typed}");
+    }
+}

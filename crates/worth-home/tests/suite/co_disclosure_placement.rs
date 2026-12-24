@@ -10,6 +10,55 @@ use super::co_disclosure_world::{World, CELL, LOOSE, SHEET, VALUE};
 use super::fixture::SCOPE;
 
 #[test]
+fn mixed_authority_writes_reset_live_readers_once_for_both_new_and_newly_visible_children() {
+    use super::co_disclosure_world::{int, HIDDEN};
+    use super::fixture::{admit, principal};
+    use worth_authz::{Ability, Grant, GrantTarget, Rights};
+
+    let observe = |hidden_before: bool| {
+        let world = World::new();
+        let home = &world.home;
+        let readers = [principal(1), principal(2)];
+        for reader in readers {
+            admit(home, reader, SCOPE, &[Ability::Read]);
+        }
+        let place = |tx: &mut worth_relational::Tx, scope| {
+            let owner = tx.create_owner(SHEET, scope)?;
+            let child = tx.create_child(CELL, owner)?;
+            tx.put(child, VALUE, int(7))?;
+            Ok::<_, Error>(owner)
+        };
+        let existing = hidden_before.then(|| world.act(|tx| place(tx, HIDDEN)));
+        let streams = readers.map(|reader| home.subscribe(MAIN, reader).unwrap());
+        let mut tx = home.begin(MAIN, None).unwrap();
+        if let Some(owner) = existing {
+            tx.move_scope(owner, SCOPE).unwrap();
+        } else {
+            place(&mut tx, SCOPE).unwrap();
+        }
+        // The first reader is outside the authority write's lanes. The
+        // second already needs an interrupt for the grant itself.
+        tx.set_principal(principal(3), true).unwrap();
+        tx.grant(&Grant::allow(
+            EntityId::new(worth_id::TableId::new(91), 900, 0),
+            readers[1],
+            Rights::of(&[Ability::ReadSensitive]),
+            GrantTarget::Scope(SCOPE),
+        ))
+        .unwrap();
+        home.commit(tx).into_result().unwrap();
+        streams.map(|stream| {
+            let continuous = stream.continuous_posture().unwrap().is_some();
+            let frame = stream.poll().unwrap();
+            (frame.lagged, frame.changes.len(), continuous)
+        })
+    };
+    let moved = observe(true);
+    assert_eq!(moved, [(1, 0, false); 2]);
+    assert_eq!(observe(false), moved);
+}
+
+#[test]
 fn owners_get_clusters_of_their_own_and_children_join_them() {
     let world = World::new();
     // Many sheets at once: were two to share a cluster, the class laws
