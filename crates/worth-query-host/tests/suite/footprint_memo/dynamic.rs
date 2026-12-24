@@ -194,9 +194,9 @@ fn keyed_children_follow_the_owner_across_preview_and_commit() {
         d.subaction::<Edit>()
             .insert_class_child_keyed(parent, b"x", Child { parent, value: 3 })
     };
-    // Adding the class edge advances the disclosure epoch for every reader.
+    // A new child under another owner leaves this absence valid.
     let other = edit(&s, |d| insert(d, b));
-    assert_eq!(observe(), (1, 0));
+    assert_eq!(observe(), (0, 0));
     edit(&s, |d| d.subaction::<Edit>().set(other, Child::VALUE, 9));
     assert_eq!(observe(), (0, 0));
     s.preview_act::<Batch, _, _>(
@@ -330,4 +330,69 @@ fn incoming_discovery_follows_only_the_returned_rows_in_a_composed_batch() {
     assert_eq!(observe(), (1, 12));
     edit(&s, |d| d.subaction::<Connect>().unrelate::<Link>(from, to));
     assert_eq!(observe(), (1, 0));
+}
+
+#[test]
+fn a_hidden_child_and_an_absent_child_leave_the_same_public_reading() {
+    let world = |hidden_child: bool| {
+        let home = open(&RamDisk::new());
+        let writer = principal(&home, "writer", EDITOR);
+        let reader = home.session(principal(&home, "reader", VIEWER)).unwrap();
+        let private = ScopeKey::named("private");
+        grant(
+            &home,
+            ("private", writer),
+            EDITOR,
+            GrantTarget::Scope(private),
+        );
+        let editor = home.session(writer).unwrap();
+        let (visible, hidden) = edit(&editor, |d| {
+            let mut d = d.subaction::<Edit>();
+            Ok((
+                d.insert(Node { value: 7 })?,
+                d.in_scope(private).insert(Node { value: 8 })?,
+            ))
+        });
+        let observe = || {
+            let pin = reader.pin().unwrap();
+            let mut runs = 0;
+            let value = pin
+                .produce::<Single>(Reading::for_rows(b"visible", &[visible.id()]), |r| {
+                    runs += 1;
+                    Ok(r.view(visible)?.value)
+                })
+                .unwrap();
+            (runs, value, pin.disclosure_fingerprint().unwrap())
+        };
+        let (runs, value, posture) = observe();
+        assert_eq!((runs, value), (1, 7));
+        let child = hidden_child.then(|| {
+            edit(&editor, |d| {
+                let row = Child {
+                    parent: hidden,
+                    value: 1,
+                };
+                d.subaction::<Edit>()
+                    .in_scope(private)
+                    .insert_class_child_keyed(hidden, b"one", row)
+            })
+        });
+        let after = observe();
+        assert_eq!(after, (0, 7, posture));
+        let pin = reader.pin().unwrap();
+        assert_eq!(
+            pin.class_child_keyed::<Child>(hidden, b"one").unwrap(),
+            None
+        );
+        if let Some(child) = child {
+            edit(&editor, |d| {
+                d.subaction::<Edit>().in_scope(private).delete(child)
+            });
+            let (runs, _, next) = observe();
+            assert_eq!(runs, 1);
+            assert_ne!(posture, next);
+        }
+        after
+    };
+    assert_eq!(world(false), world(true));
 }

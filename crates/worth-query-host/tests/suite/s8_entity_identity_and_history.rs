@@ -364,3 +364,5 @@ fn hidden_chain_present_vs_absent_matches_full_scan_and_public_diff_twins() {
     assert_eq!(run_public_edit(false), run_public_edit(true));
     assert!(run_public_edit(true) > 0);
 }
+
+mod deciding_edges;

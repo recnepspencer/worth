@@ -202,6 +202,7 @@ pub(super) fn recall(
     Slot::open(pinned, decl, reading, disclosure.clone())?.lookup(pinned, decl, reading)
 }
 
+#[derive(Clone)]
 pub(super) struct Slot {
     id: EntityId,
     binding: [u8; 32],
@@ -255,32 +256,90 @@ impl Slot {
             && self.disclosure.current(pinned)?;
         Ok(valid.then_some(cached))
     }
+}
 
-    pub(super) fn save(
-        &self,
-        pinned: &Pinned,
+/// Save claims are acquired in binding order, never while a producer
+/// callback is running. A concurrent writer may have filled any slot.
+#[derive(Default)]
+pub(super) struct Saves(std::collections::BTreeMap<[u8; 32], Save>);
+
+struct Save {
+    slot: Slot,
+    decl: ProducerDecl,
+    rows: Option<Vec<EntityId>>,
+    relation: Option<&'static str>,
+    cached: Arc<Cached>,
+}
+
+impl Saves {
+    pub(super) fn merge(&mut self, other: Self) {
+        self.0.extend(other.0);
+    }
+
+    pub(super) fn stage(
+        &mut self,
+        slot: Slot,
         decl: ProducerDecl,
         reading: &Reading<'_>,
         disclosure: &MemoDisclosure,
-        cached: &Cached,
-    ) -> Result<(), Error> {
-        if !self.disclosure.same_view(disclosure) {
-            return Ok(());
+        cached: Arc<Cached>,
+    ) {
+        if slot.disclosure.same_view(disclosure) {
+            self.0.insert(
+                slot.binding,
+                Save {
+                    slot,
+                    decl,
+                    rows: reading.named_rows(),
+                    relation: reading.relation,
+                    cached,
+                },
+            );
         }
-        // A plain snapshot may have led the computation. Elect the writer
-        // separately, then validate any intervening save at our own commit.
-        loop {
-            let claim = MemoStore::acquire(&pinned.core.memo, FlightKey::Save(self.binding))?;
-            if self.lookup(pinned, decl, reading)?.is_some() || !self.disclosure.current(pinned)? {
-                return Ok(());
-            }
-            let Lookup::Lead(_writer) = claim else {
-                continue;
+    }
+}
+
+impl Slot {
+    pub(super) fn save(pinned: &Pinned, saves: Saves) -> Result<(), Error> {
+        let mut claims = Vec::new();
+        let mut writes = Vec::new();
+        for (binding, save) in saves.0 {
+            let Save {
+                slot,
+                decl,
+                rows,
+                relation,
+                cached,
+            } = save;
+            // Only rows and projection affect the direct dependency check.
+            let reading = Reading {
+                rows: rows.as_deref(),
+                relation,
+                ..Reading::for_rows(&[], &[])
             };
-            let slot = (&self.binding, pinned.branch());
-            let row = stored::encode(&pinned.core.program, decl, slot, (pinned.commit(), cached))?;
-            pinned.core.rel.memo_put(self.id, OUTPUT, Some(row))?;
-            return Ok(());
+            loop {
+                let claim = MemoStore::acquire(&pinned.core.memo, FlightKey::Save(binding))?;
+                if slot.lookup(pinned, decl, &reading)?.is_some()
+                    || !slot.disclosure.current(pinned)?
+                {
+                    break;
+                }
+                if let Lookup::Lead(writer) = claim {
+                    claims.push(writer);
+                    let row = stored::encode(
+                        &pinned.core.program,
+                        decl,
+                        (&binding, pinned.branch()),
+                        (pinned.commit(), &cached),
+                    )?;
+                    writes.push((slot.id, Some(row)));
+                    break;
+                }
+            }
         }
+        if !writes.is_empty() {
+            pinned.core.rel.memo_put_batch(OUTPUT, &writes)?;
+        }
+        Ok(())
     }
 }

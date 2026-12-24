@@ -108,7 +108,20 @@ impl CommitPreview {
                     });
             }
         };
-        if self.home.release(views, cached, until, false)? {
+        // A new class child inherits through an edge absent from the
+        // published head, even though it leaves existing rows' epoch alone.
+        // Judge such an answer on the settlement that supplies that edge.
+        let places_child = prepared
+            .delta()
+            .and_then(|d| d.commit())
+            .is_some_and(|commit| {
+                commit.writes.iter().any(|write| {
+                    write.after.is_some()
+                        && worth_relational::Edge::from_row(&write.key)
+                            .is_some_and(|edge| self.home.shared.schema.is_class_edge(edge))
+                })
+            });
+        if !places_child && self.home.release(views, cached, until, false)? {
             return Ok(true);
         }
         self.home

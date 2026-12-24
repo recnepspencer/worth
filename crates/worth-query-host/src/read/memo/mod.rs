@@ -11,12 +11,12 @@ mod keys;
 mod ordered;
 mod persisted;
 mod predicates;
+mod publication;
 mod stats;
 
 use std::cell::RefCell;
 use std::sync::Arc;
 
-use worth_id::CommitId;
 use worth_query_decl::{
     decode_atomic, encode_atomic, Declares, Entity, EntityRef, Evaluation, Producer, ProducerDecl,
     WorthEntity, WorthProducer,
@@ -54,9 +54,8 @@ fn fresh_producer<W: WorthProducer>() -> Result<ProducerDecl, Error> {
 #[derive(Clone, Default)]
 struct Inherited {
     persist: bool,
-    // A typed ancestor can still refuse. Reuse validated children, but
-    // leave no independent entries behind, including resident promotions.
-    read_only: bool,
+    // A typed ancestor owns publication until its release.
+    deferred: bool,
     stack: Vec<[u8; 32]>,
     dues: Dues,
 }
@@ -72,32 +71,10 @@ struct Call {
 }
 
 impl Call {
-    fn enter(
-        &mut self,
-        pinned: &Pinned,
-        decl: ProducerDecl,
-        reading: &Reading<'_>,
-    ) -> Result<[u8; 32], Error> {
-        let base = Versions::fresh(CommitId::from_bytes([0; 32]));
-        let identity =
-            keys::footprint(pinned, decl, reading, &base, keys::inputs(decl, reading))?.finish();
-        let stack = &mut self.inherited.stack;
-        if stack.contains(&identity) {
-            return Err(Error::CyclicProducerDependency);
-        }
-        if stack.len() >= MAX_DEPTH {
-            return Err(Error::Exec(worth_exec::Error::WorkCeilingReached {
-                ceiling: MAX_DEPTH.try_into().unwrap_or(u64::MAX),
-            }));
-        }
-        stack.push(identity);
-        Ok(identity)
-    }
-
     /// What this call's own demands inherit.
     fn descend(&self) -> Inherited {
         Inherited {
-            read_only: self.inherited.read_only || self.typed,
+            deferred: self.inherited.deferred || self.typed,
             ..self.inherited.clone()
         }
     }
@@ -195,7 +172,10 @@ impl<P> PinnedSnapshot<P> {
             ..Call::default()
         };
         let answer = self.produce_memo::<W, _>(reading, produce, &mut call);
-        let evidence = call.evidence.into_inner();
+        let mut evidence = call.evidence.into_inner();
+        if answer.is_err() || evidence.incomplete {
+            evidence.pending = publication::Pending::default();
+        }
         (answer, evidence.demanded(W::PRODUCER, &reading))
     }
 
@@ -253,6 +233,7 @@ impl<P> PinnedSnapshot<P> {
                 .then(|| MemoStore::acquire(memo, FlightKey::Produce(key)))
                 .transpose()?;
             if disclosure.current(pinned)? {
+                let mut promote = false;
                 let cached = match lookup {
                     Some(Lookup::Resident(value) | Lookup::Shared(value)) => value,
                     Some(Lookup::Retry) => continue,
@@ -264,7 +245,8 @@ impl<P> PinnedSnapshot<P> {
                         };
                         match durable {
                             Some(cached) => {
-                                leader.recalled(Arc::new(cached), !call.inherited.read_only)
+                                promote = call.inherited.deferred;
+                                leader.recalled(Arc::new(cached), !call.inherited.deferred)
                             }
                             None => break (disclosure, Some((key, Some(leader)))),
                         }
@@ -277,12 +259,23 @@ impl<P> PinnedSnapshot<P> {
                 }
                 let answer = decode_atomic(&cached.value);
                 if disclosure.current(pinned)? {
-                    if !call.inherited.read_only
-                        && let (Some(slot), Ok(_)) = (&slot, &answer)
-                    {
-                        slot.save(pinned, decl, &reading, &disclosure, &cached)?;
-                        if !disclosure.current(pinned)? {
-                            continue;
+                    let pending = &mut call.evidence.get_mut().pending;
+                    if promote && answer.is_ok() {
+                        pending.resident.insert(key, cached.clone());
+                    }
+                    if let (Some(slot), Ok(_)) = (slot.as_ref(), &answer) {
+                        pending.saves.stage(
+                            slot.clone(),
+                            decl,
+                            &reading,
+                            &disclosure,
+                            cached.clone(),
+                        );
+                        if !call.inherited.deferred {
+                            persisted::Slot::save(pinned, std::mem::take(&mut pending.saves))?;
+                            if !disclosure.current(pinned)? {
+                                continue;
+                            }
                         }
                     }
                     call.evidence.get_mut().hit(&cached, &disclosure);
@@ -301,31 +294,50 @@ impl<P> PinnedSnapshot<P> {
         let (value, output) = self.compute::<W, _>(&disclosure, reading, produce, call)?;
         let evidence = call.evidence.get_mut();
         if let Some((key, leader)) = publication
-            && !call.inherited.read_only
             && !evidence.incomplete
         {
             // Only what is published can be found again without paying.
             let publication = memo.lock().map_err(Error::from)?.touch();
-            (call.inherited.dues).published((identity, publication), due);
+            evidence
+                .pending
+                .charges
+                .push(((identity, publication), due));
             let cached = Arc::new(Cached {
                 publication: Some(publication),
                 from: pinned.commit(),
                 value,
                 dependencies: evidence.dependencies.clone(),
             });
-            match leader {
-                Some(leader) => leader.publish(cached.clone()),
-                None => memo
-                    .lock()
-                    .map_err(Error::from)?
-                    .record(key, cached.clone()),
-            }
             if let Some(slot) = slot {
-                if let Err(error) = slot.save(pinned, decl, &reading, &disclosure, &cached) {
+                evidence
+                    .pending
+                    .saves
+                    .stage(slot, decl, &reading, &disclosure, cached.clone());
+            }
+            if call.inherited.deferred {
+                evidence.pending.resident.insert(key, cached);
+                return Ok(output);
+            }
+            let mut pending = std::mem::take(&mut evidence.pending);
+            if call.inherited.persist {
+                if let Err(error) =
+                    persisted::Slot::save(pinned, std::mem::take(&mut pending.saves))
+                {
                     evidence.incomplete = true;
                     return Err(error.into());
                 }
                 evidence.release(pinned)?;
+            }
+            let children = pending.released(&call.inherited.dues);
+            match leader {
+                Some(leader) => leader.publish(cached, children),
+                None => {
+                    let mut store = memo.lock().map_err(Error::from)?;
+                    for (child, value) in children {
+                        store.record(child, value);
+                    }
+                    store.record(key, cached);
+                }
             }
         }
         Ok(output)
