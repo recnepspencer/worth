@@ -1,0 +1,234 @@
+//! What a gate or a required producer reads of a row another owner holds is
+//! what that owner declared `public_projection`. Assembly refuses a program
+//! naming any other field, one written or one emitted alike, and a path
+//! through a link neither end released.
+
+use worth_id::BranchId;
+use worth_query_decl::{
+    BranchGateDecl, BranchPolicyDecl, EntityId, Follow, FollowPath, Landing, LandingMove,
+    ProducerDecl, ProgramDecl, ProgramParts, Row, Scope, ScopeKey, ScopeRows, StoredRow, Value,
+    Violation, WorthEntity, WorthGate, WorthProducer, WorthRelation, WorthSchema,
+};
+
+#[derive(WorthSchema)]
+#[worth(entity = "stock.part")]
+pub struct Part {
+    #[worth(public_projection)]
+    pub weight: u64,
+    pub margin: u64,
+}
+
+#[derive(WorthSchema)]
+#[worth(entity = "stock.quote")]
+pub struct Quote {
+    #[worth(public_projection)]
+    pub price: u64,
+    pub cost: u64,
+}
+
+/// Releases nothing.
+#[derive(WorthSchema)]
+#[worth(entity = "stock.ledger")]
+pub struct Ledger {
+    pub total: u64,
+}
+
+#[derive(WorthSchema)]
+#[worth(entity = "stock.line")]
+pub struct Line {
+    pub count: u64,
+}
+
+#[derive(WorthSchema)]
+#[worth(relation = "stock.uses", from = Line, to = Part, max_out = 1, cross_context)]
+pub struct Uses;
+
+#[derive(WorthSchema)]
+#[worth(relation = "stock.quote_of", from = Quote, to = Part, max_out = 1, max_in = 1)]
+pub struct QuoteOf;
+
+/// A part may have many: no one of them is its quote.
+#[derive(WorthSchema)]
+#[worth(relation = "stock.bid_for", from = Quote, to = Part, max_out = 1)]
+pub struct BidFor;
+
+#[derive(WorthSchema)]
+#[worth(relation = "stock.booked_in", from = Part, to = Ledger, max_out = 1)]
+pub struct BookedIn;
+
+#[derive(WorthSchema)]
+#[worth(relation = "stock.priced_by", from = Part, to = Quote, max_out = 1)]
+pub struct PricedBy;
+
+#[derive(WorthProducer)]
+#[worth(producer = "stock.price", evaluation = fresh, output = u64, reads(Part), required,
+    emits(Quote, QuoteOf))]
+pub struct Price;
+
+macro_rules! reader {
+    ($name:ident, $($linked:tt)*) => {
+        #[derive(WorthProducer)]
+        #[worth(producer = "stock.total", evaluation = fresh, output = u64, reads(Line), required,
+            linked($($linked)*))]
+        pub struct $name;
+    };
+}
+reader!(ByWeight, Uses, Part::WEIGHT);
+reader!(ByMargin, Uses, Part::MARGIN);
+reader!(ByPrice, Uses, QuoteOf, Quote::PRICE);
+reader!(ByCost, Uses, QuoteOf, Quote::COST);
+reader!(ByBid, Uses, BidFor, Quote::PRICE);
+
+const PARTS: ProgramParts = ProgramParts::new()
+    .entities(&[Part::ENTITY, Quote::ENTITY, Ledger::ENTITY, Line::ENTITY])
+    .relations(&[
+        Uses::RELATION,
+        QuoteOf::RELATION,
+        BidFor::RELATION,
+        BookedIn::RELATION,
+        PricedBy::RELATION,
+    ]);
+
+fn assembled(parts: &ProgramParts) -> Result<ProgramDecl, String> {
+    ProgramDecl::assemble("stock.program", 1, parts).map_err(|error| error.to_string())
+}
+
+fn reading(total: ProducerDecl) -> Result<ProgramDecl, String> {
+    let producers: &'static [ProducerDecl] = Box::leak(Box::new([Price::PRODUCER, total]));
+    assembled(&PARTS.producers(producers))
+}
+
+#[test]
+fn a_producer_reads_no_linked_field_its_owner_kept_whether_stored_or_emitted() {
+    reading(ByWeight::PRODUCER).unwrap();
+    reading(ByPrice::PRODUCER).unwrap();
+    for (total, field) in [
+        (ByMargin::PRODUCER, "`stock.part.margin`"),
+        (ByCost::PRODUCER, "`stock.quote.cost`"),
+    ] {
+        let refused = reading(total).unwrap_err();
+        assert!(refused.contains("stock.total"), "{refused}");
+        assert!(refused.contains(field), "{refused}");
+        assert!(
+            refused.contains("not declared `public_projection`"),
+            "{refused}"
+        );
+    }
+}
+
+#[test]
+fn a_producer_turns_back_only_to_the_sole_row_naming_its_target() {
+    let refused = reading(ByBid::PRODUCER).unwrap_err();
+    assert!(refused.contains("registered single links"), "{refused}");
+}
+
+/// A gate over lines following `FOLLOWS`.
+struct Along<const N: usize>;
+
+macro_rules! along {
+    ($n:literal, $name:literal, $follow:expr, $check:expr) => {
+        impl WorthGate for Along<$n> {
+            const NAME: &'static str = $name;
+            type Entity = Line;
+            const FOLLOWS: &'static [Follow<Line>] = &[$follow];
+
+            fn prepare_scope(_: &Landing) -> Scope<Line> {
+                Scope::changed()
+            }
+
+            fn check(
+                _: &Landing,
+                _: &Scope<Line>,
+                lines: ScopeRows<'_, Line>,
+            ) -> Result<(), Violation> {
+                let check: fn(Row<'_, Line>) -> Result<(), Violation> = $check;
+                lines.iter().try_for_each(check)
+            }
+        }
+    };
+}
+
+const PRICE: FollowPath<Line, Quote> = FollowPath::targets::<Uses>().then_sources::<QuoteOf>();
+
+fn priced(line: Row<'_, Line>) -> Result<(), Violation> {
+    for quote in line.projected(PRICE)?.iter() {
+        if quote.get(Quote::PRICE)? > 0 {
+            return Ok(());
+        }
+    }
+    Err(Violation::new("a line's part has a price"))
+}
+
+fn whole(line: Row<'_, Line>) -> Result<(), Violation> {
+    line.reached(PRICE).map(drop).map_err(Violation::from)
+}
+
+along!(1, "stock.priced", PRICE.follow(), priced);
+along!(2, "stock.whole", PRICE.follow(), whole);
+along!(
+    3,
+    "stock.booked",
+    FollowPath::targets::<Uses>()
+        .then_targets::<BookedIn>()
+        .follow(),
+    |_| Ok(())
+);
+along!(
+    4,
+    "stock.priced_between",
+    FollowPath::targets::<Uses>()
+        .then_targets::<PricedBy>()
+        .follow(),
+    |_| Ok(())
+);
+
+fn gated(gate: BranchGateDecl) -> Result<ProgramDecl, String> {
+    let gates: &'static [BranchGateDecl] = Box::leak(Box::new([gate]));
+    let policies: &'static [BranchPolicyDecl] = Box::leak(Box::new([BranchPolicyDecl::new(
+        "stock.release",
+        gates,
+        &[],
+    )]));
+    assembled(&PARTS.policies(policies))
+}
+
+#[test]
+fn a_gate_follows_only_into_projections_along_links_an_end_holds() {
+    gated(BranchGateDecl::of::<Along<1>>()).unwrap();
+    let refused = gated(BranchGateDecl::of::<Along<3>>()).unwrap_err();
+    assert!(
+        refused.contains("`stock.ledger` declares none"),
+        "{refused}"
+    );
+    let refused = gated(BranchGateDecl::of::<Along<4>>()).unwrap_err();
+    assert!(
+        refused.contains("`stock.priced_by` belongs to a row between them"),
+        "{refused}"
+    );
+}
+
+#[test]
+fn a_gate_never_reads_a_followed_row_whole() {
+    let scope = ScopeKey::__from_raw_storage(1);
+    let stored = |table, values| StoredRow::new(EntityId::new(table, 1, 0), scope, values);
+    // The platform hands a gate no value its owner kept.
+    let quote = stored(Quote::ENTITY.table(), vec![Some(Value::UInt(4)), None]);
+    let line =
+        stored(Line::ENTITY.table(), vec![Some(Value::UInt(1))]).with_neighbors(vec![vec![quote]]);
+    let landing = Landing {
+        target: BranchId::new(0),
+        movement: LandingMove::Commit,
+        actor: None,
+        source_head: None,
+        bases: Vec::new(),
+        edits: Default::default(),
+    };
+    let decide = |gate: BranchGateDecl| {
+        let gate = gate.lower(&Line::ENTITY).unwrap();
+        let select = gate.prepare(&landing).unwrap();
+        gate.check(&landing, select, std::slice::from_ref(&line), None)
+            .map_err(|violation| violation.read_failed())
+    };
+    assert_eq!(decide(BranchGateDecl::of::<Along<1>>()), Ok(()));
+    assert_eq!(decide(BranchGateDecl::of::<Along<2>>()), Err(true));
+}

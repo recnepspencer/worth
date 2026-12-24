@@ -16,6 +16,7 @@ use worth_authz::{Ability, Bypass, FieldPolicy, Rights};
 use worth_value::MergeLaw;
 
 use super::assemble::Catalog;
+use super::follows::check_gate;
 use super::governance::require_declared;
 use crate::names::check_name;
 use crate::{
@@ -115,6 +116,7 @@ fn check_policy(
         claim(gate.name(), gate.id().get())?;
         let entity = catalog.entity(gate.name(), gate.entity())?;
         gate.lower(entity)?;
+        check_gate(catalog, gate)?;
         let bypass = gate.bypass().map(Ability::Custom);
         require_declared(gate.name(), declared, rights(bypass))?;
     }

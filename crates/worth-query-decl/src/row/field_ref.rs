@@ -127,7 +127,7 @@ impl FieldId {
 }
 
 /// Field `index` of row type `R`, when `R` declares that many fields.
-const fn declared_field<R: WorthRow>(index: u16) -> Option<&'static FieldDecl> {
+pub(crate) const fn declared_field<R: WorthRow>(index: u16) -> Option<&'static FieldDecl> {
     match R::FIELDS.split_at_checked(widen_index(index)) {
         Some((_, [field, ..])) => Some(field),
         Some((_, [])) | None => None,

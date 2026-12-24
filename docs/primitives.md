@@ -10,7 +10,7 @@ In the 20-package core, `worth-schema` owns declarations and their laws
 reads, extractors and commit checks (56,000 lines maximum). The two
 application facades remain `worth-query-decl` and `worth-query-host`.
 The reference metadata, coverage and linked-input declarations and the
-sealed list behind `Declares` bring `worth-query-decl` to 11,156 production
+sealed list behind `Declares` bring `worth-query-decl` to 11,453 production
 lines, its guard ceiling.
 
 ## 1. Graph traversals and edge scans
@@ -65,13 +65,22 @@ a slug with a different owner ID starts a separate set of children.
 A required producer may declare `reads(Definition), linked(DefinitionPlugin,
 PluginBundleRow::MANIFEST)` and call
 `reads.linked_field::<DefinitionPlugin, _, _>(definition, PluginBundleRow::MANIFEST)?`.
-Only mark an open, authored target field `#[worth(public_projection)]` if
+To read a row that points at that target, such as a summary another
+required producer emits for it, turn back along a second relation: declare
+`linked(Instantiates, StateOf, SolidState::BOUNDS)` and call
+`reads.linked_through::<Instantiates, StateOf, _, _>(occurrence, SolidState::BOUNDS)?`.
+The first relation declares `max_out = 1` and the second `max_in = 1`, so
+each path reaches one row. Assembly refuses an input whose field is not
+`public_projection`. A reader of emitted rows settles after every producer
+that can still write them (`worth-relational/src/schema/linked.rs`), so it is
+neither ranked nor terminal, and a cycle of such readers is refused.
+Only mark an open, authored or emitted field `#[worth(public_projection)]` if
 every observer of the result may learn the association's presence and the
 projected value, independently of the target's grants. This confers no
 general read of the target. `worth-relational/src/schema/producer_reads/linked.rs`
-checks the release before probing the link. Missing proof refuses settlement
+checks the release before probing a link. Missing proof refuses settlement
 with `ReleaseUnavailable`, even if the installer can read the target or the
-callback catches the error. A permitted read tracks the outgoing range
+callback catches the error. A permitted read tracks each link's range
 (including absence), placement and field. An absent edge or absent optional
 value yields `None`. Recovery binds the projection and relation declarations
 to retained outputs.
@@ -113,6 +122,7 @@ to retained outputs.
 | Declared table ids | `worth-id/src/entity.rs::TableId::derive` | A declared table's id, folded out of the reserved band. |
 | Entity handle codec | `worth-id/src/entity.rs::EntityId::from_le_bytes` | The one decoder of a stored entity handle. |
 | Refusal specs | `worth-id/src/error_spec.rs::ErrorSpec::new` | Code, kind, retry, S8 safety, HTTP status and hint of each refusal. |
+| Gate reads across owners | `worth-query-decl/src/invariant/projected.rs::Row::projected` | A `WorthGate` lists paths in `FOLLOWS`, as an invariant does, and reads only `public_projection` fields of the rows they reach. `constraints/followed.rs::reach` adds to `Scope::changed()` each gated row whose path or reached row the movement changed; `constraints/gates.rs::gate_scope` loads both for every movement of the ref. |
 | Public gate reasons and subjects | `worth-query-decl/src/invariant/gate.rs::WorthGate::REASONS` | `Violation::with_subject("incomplete", part_ref)` names a row with a declared, nonempty tag. The full candidate decides enforcement. The mover's fenced view selects the first disclosed refusal in policy order, with rows in entity id order. Only that tag and disclosed subject reach `ErrorSpec.gate_reason`, `ErrorSpec.gate_subject` and HTTP. If only hidden rows fail, both surfaces give the ordinary read denial. |
 | Table collisions | `worth-query-decl/src/program/tables.rs::claim_tables` | Refuses two tables, or a table and a system table, on one id. |
 | Grant ids | `worth-relational/src/constraints/grant_rows.rs::grant_named` | The same governance label names the same grant at creation and during ordinary governance. |

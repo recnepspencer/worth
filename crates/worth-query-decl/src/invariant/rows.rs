@@ -104,6 +104,8 @@ impl StoredRow {
 pub struct Row<'a, E> {
     row: &'a StoredRow,
     follows: &'a [Follow<E>],
+    /// The rows it reaches are public projections, not whole rows.
+    projecting: bool,
 }
 
 impl<'a, E: WorthEntity> Row<'a, E> {
@@ -159,20 +161,33 @@ impl<'a, E: WorthEntity> Row<'a, E> {
             Prior::Unchanged => Ok(Some(Row {
                 row: self.row,
                 follows: self.follows,
+                projecting: self.projecting,
             })),
             Prior::Absent => Ok(None),
-            Prior::Stood(row) => Ok(Some(Row { row, follows: &[] })),
+            Prior::Stood(row) => Ok(Some(Row {
+                row,
+                follows: &[],
+                projecting: self.projecting,
+            })),
         }
     }
 
     /// The rows the rule reaches at the end of `path`, as rows of `N`;
     /// refused, closed, unless the rule follows exactly that path into `N`
     /// itself: a path of the same relations reaching another entity never
-    /// reads the rows the rule's follow admitted.
+    /// reads the rows the rule's follow admitted. What a gate reaches is
+    /// read only as `projected`.
     pub(super) fn followed<N: WorthEntity>(
         &self,
         path: FollowDecl,
+        projected: bool,
     ) -> Result<ScopeRows<'a, N>, Error> {
+        if self.projecting != projected {
+            return Err(Error::invalid(
+                E::ROW_NAME,
+                "a gate reads the public projections of the rows it follows, with `Row::projected`; an invariant reads them whole, with `Row::reached`",
+            ));
+        }
         let into_n = path
             .hops()
             .last()
@@ -184,12 +199,13 @@ impl<'a, E: WorthEntity> Row<'a, E> {
                 .collect();
             Error::invalid(
                 E::ROW_NAME,
-                format!("a rule reads relation {} without following it; list the path in `WorthInvariant::FOLLOWS`", hops.join(", then ")),
+                format!("a rule reads relation {} without following it; list the path in its `FOLLOWS`", hops.join(", then ")),
             )
         })?;
         Ok(ScopeRows {
             rows,
             follows: &[],
+            projecting: false,
             reads: None,
         })
     }
@@ -201,6 +217,7 @@ pub struct ScopeRows<'a, E> {
     pub(super) reads: Option<super::GateReads<'a>>,
     rows: &'a [StoredRow],
     follows: &'a [Follow<E>],
+    projecting: bool,
 }
 
 impl<'a, E: WorthEntity> ScopeRows<'a, E> {
@@ -260,8 +277,18 @@ impl<'a, E: WorthEntity> ScopeRows<'a, E> {
         Ok(Self {
             rows,
             follows,
+            projecting: false,
             reads: None,
         })
+    }
+
+    /// The same rows as a gate reads them: every row they reach shows its
+    /// public projections alone.
+    pub(super) fn projecting(self) -> Self {
+        Self {
+            projecting: true,
+            ..self
+        }
     }
 
     pub fn len(&self) -> usize {
@@ -287,7 +314,11 @@ impl<'a, E: WorthEntity> ScopeRows<'a, E> {
     }
 
     pub fn iter(&self) -> impl ExactSizeIterator<Item = Row<'a, E>> + 'a {
-        let follows = self.follows;
-        self.rows.iter().map(move |row| Row { row, follows })
+        let (follows, projecting) = (self.follows, self.projecting);
+        self.rows.iter().map(move |row| Row {
+            row,
+            follows,
+            projecting,
+        })
     }
 }

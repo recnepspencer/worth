@@ -8,6 +8,7 @@ mod emissions;
 mod group;
 mod index;
 mod invariant;
+mod linked;
 mod naming;
 mod producer_reads;
 mod ranks;
@@ -28,6 +29,7 @@ pub use derived::{decl_numbers, DerivedDecl};
 pub use index::{ExtractInput, Extractor};
 pub(crate) use invariant::{ChangeCheck, InvariantInput, ScopeCheck, ScopePrepare};
 pub use invariant::{InvariantChanges, InvariantDecl};
+pub use linked::LinkedInput;
 pub(crate) use producer_reads::{
     row_layout, Emissions, Local, PlannedName, ProbeRows, Produced, ProducerFailure, RowStore,
     StoredDerivedOutput,
@@ -312,6 +314,7 @@ impl SchemaBuilder {
         emissions::bind_emissions(&mut catalog)?;
         ranks::bind(&mut catalog)?;
         stages::bind(&mut catalog)?;
+        linked::bind(&mut catalog)?;
         validate(&catalog)?;
         for relation in catalog.relations.values() {
             if let Some((field, optional)) = relation.linked_field() {
@@ -355,7 +358,12 @@ fn validate(catalog: &Catalog) -> Result<(), Error> {
             .dependencies()
             .validate(&catalog.tables, &catalog.aspects, &catalog.relations)?;
     }
-    worth_schema::validate_policies(&catalog.policies, &catalog.aspects, &catalog.tables)?;
+    worth_schema::validate_policies(
+        &catalog.policies,
+        &catalog.aspects,
+        &catalog.tables,
+        &catalog.relations,
+    )?;
     worth_schema::validate_keys(&catalog.aspects, &catalog.unique, &catalog.one_of)?;
     let mut outputs = BTreeSet::new();
     for derived in &catalog.derived {

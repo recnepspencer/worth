@@ -20,6 +20,7 @@ mod authority;
 mod derived;
 mod disclosure;
 mod error;
+mod gate;
 mod group;
 mod index;
 mod invariant;
@@ -35,6 +36,7 @@ pub use authority::validate_authority;
 pub use derived::{DerivedOutput, Order};
 pub use disclosure::{ActionSubject, CoDisclosed, CoDisclosure};
 pub use error::Error;
+pub use gate::{GateDecl, GateLanding, GateReads, GateRefusal, IndexQuery, RefMove};
 pub use group::{contribution, install_group, GroupProjection};
 pub use index::{validate_indexes, IndexDecl};
 pub use invariant::{
@@ -43,10 +45,7 @@ pub use invariant::{
 };
 pub use manual::{ManualField, ManualSides};
 pub use naming::{validate_schemes, NamingScheme, SplitKey, SplitLabel};
-pub use policy::{
-    validate_policies, ApprovalDecl, ApprovalTouch, BranchPolicyDecl, GateDecl, GateLanding,
-    GateReads, GateRefusal, IndexQuery, RefMove,
-};
+pub use policy::{validate_policies, ApprovalDecl, ApprovalTouch, BranchPolicyDecl};
 pub use relation::{RelationDecl, WalkDirection};
 pub use rollout::{InvariantSetDigest, RolloutPosture};
 pub use rules::{validate_keys, validate_shapes, UniqueDecl};

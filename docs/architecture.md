@@ -402,8 +402,15 @@ readiness reports such a gate `Unknown` until the merge itself decides it.
 A partition scope reads only its partition, before as after: a row
 brought in from another partition stood nowhere in it (`Absent`), as a
 created row did not, so a reader of the partition is told the same
-readiness whatever the other partition held. A program transition moves
-the ref as the principal it was authorized for, judged, like an actor, at
+readiness whatever the other partition held. A gate may follow paths as an invariant does
+(`WorthGate::FOLLOWS`) into rows other owners hold, but its verdict reaches
+whoever moves the ref, so it reads only what their entities declare
+`public_projection` (`Row::projected`), along links the gated row or the
+reached row holds. The spine loads no other cell of a reached row. A changed
+link or reached row brings the gated rows behind it into `Scope::changed()`,
+whichever owner's edit moved it and after required producers settle. A
+readiness decides no such gate: it is `Unknown` until the movement. A
+program transition moves the ref as the principal it was authorized for, judged, like an actor, at
 the instant it commits. A gate judges the full candidate. A refusal may
 run the check again over rows disclosed on the input heads and candidate
 for the mover's actor and purpose. The first disclosed refusal in policy

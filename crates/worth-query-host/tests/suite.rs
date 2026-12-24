@@ -122,6 +122,7 @@ mod suite {
     mod observed_channels;
     mod ordered_demands;
     mod pinned_revocation;
+    mod placed_occurrences;
     mod placed_principals;
     mod posture_isolation;
     mod prefix_and_open_ranges;

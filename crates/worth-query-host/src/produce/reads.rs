@@ -13,8 +13,8 @@ use std::collections::BTreeMap;
 
 use worth_id::{EntityId, TableId};
 use worth_query_decl::{
-    decode_atomic, EntityDecl, EntityRef, FieldRef, FieldType, IndexDecl, RelationDecl,
-    WorthEntity, WorthProducer, WorthRelation,
+    decode_atomic, EntityDecl, EntityRef, FieldRef, FieldType, IndexDecl, LinkedInput,
+    ProducerDecl, RelationDecl, WorthEntity, WorthProducer, WorthRelation,
 };
 use worth_relational::{DerivedReads, Unproduced, WalkDirection};
 
@@ -23,11 +23,8 @@ use crate::schema::EntityLayout;
 pub(super) struct Inputs {
     /// The exact declaration of the producer's subject entity.
     pub(super) subject: EntityDecl,
-    pub(super) linked: Vec<(
-        RelationDecl,
-        worth_query_decl::FieldId,
-        worth_id::SchemaAspectId,
-    )>,
+    /// Each declared cross-class input as the spine admits it.
+    pub(super) linked: Vec<(LinkedInput, worth_relational::LinkedInput)>,
     /// The program's own declaration of every entity the producer reads
     /// or emits: a row type is admitted only if it is exactly this one,
     /// never a same-named twin sharing its table.
@@ -210,22 +207,46 @@ impl<'p, 'r, 'g> ProducerReads<'p, 'r, 'g> {
         from: EntityRef<R::From>,
         field: FieldRef<R::To, T, I>,
     ) -> Result<Option<T>, Unproduced> {
-        let relation = R::RELATION;
-        if from.id() != self.subject
-            || R::From::ENTITY != self.inputs.subject
-            || !relation.matches_endpoints::<R>()
-        {
-            return Err(self.reads.undisclosed_link());
-        }
-        let Some((_, _, aspect)) = self
-            .inputs
-            .linked
-            .iter()
-            .find(|(r, f, _)| *r == relation && *f == field.id())
-        else {
+        self.linked::<R, T>(from, ProducerDecl::linked_field::<R, T, I>(field), true)
+    }
+
+    /// An explicitly declared projection of the sole row whose `S` edge
+    /// names the subject's sole `R` target. `None` when either edge, the
+    /// row or its optional field is absent.
+    ///
+    /// The row may be one another required producer emits. This producer
+    /// then runs only after that one settles, in the same commit, and runs
+    /// again only when the edges, the row or this one field change.
+    pub fn linked_through<R, S, T, const I: u16>(
+        &mut self,
+        from: EntityRef<R::From>,
+        field: FieldRef<S::From, T, I>,
+    ) -> Result<Option<T>, Unproduced>
+    where
+        R: WorthRelation,
+        S: WorthRelation<To = R::To>,
+        T: FieldType,
+    {
+        let input = ProducerDecl::linked_through::<R, S, T, I>(field);
+        self.linked::<R, T>(from, input, S::RELATION.matches_endpoints::<S>())
+    }
+
+    fn linked<R: WorthRelation, T: FieldType>(
+        &mut self,
+        from: EntityRef<R::From>,
+        input: LinkedInput,
+        exact: bool,
+    ) -> Result<Option<T>, Unproduced> {
+        let declared = (self.inputs.linked.iter()).find(|(declared, _)| *declared == input);
+        let Some((_, lowered)) = declared.filter(|_| {
+            exact
+                && from.id() == self.subject
+                && R::From::ENTITY == self.inputs.subject
+                && R::RELATION.matches_endpoints::<R>()
+        }) else {
             return Err(self.reads.undisclosed_link());
         };
-        let value = self.reads.linked_field(relation.kind().get(), *aspect)?;
+        let value = self.reads.linked_field(*lowered)?;
         value
             .as_ref()
             .map(T::from_value)

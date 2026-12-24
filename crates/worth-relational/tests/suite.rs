@@ -26,4 +26,5 @@ mod suite {
     mod lapsing_disclosure;
     mod multikey_numbers;
     mod producer_fences;
+    mod released_reads;
 }

@@ -246,18 +246,24 @@ impl RelationDecl {
             .then_some((ty.id, from, to))
     }
 
+    /// Whether each source row has at most one plain edge out.
     pub(crate) fn single_target(&self) -> bool {
+        self.plain(|max_out, _| max_out == Some(1))
+    }
+
+    /// Whether each target row has at most one plain edge in.
+    pub(crate) fn single_source(&self) -> bool {
+        self.plain(|_, max_in| max_in == Some(1))
+    }
+
+    /// Directed edges with no payload or id of their own, whose limits
+    /// satisfy `limits`.
+    fn plain(&self, limits: impl Fn(Option<u64>, Option<u64>) -> bool) -> bool {
         !self.identified
             && !self.has(GraphLaw::Symmetric)
             && self.fields.is_empty()
             && self.laws.iter().any(|law| {
-                matches!(
-                    law,
-                    GraphLaw::Cardinality {
-                        max_out: Some(1),
-                        ..
-                    }
-                )
+                matches!(law, GraphLaw::Cardinality { max_out, max_in } if limits(*max_out, *max_in))
             })
     }
 

@@ -4,106 +4,25 @@
 //! re-proves every row it relied on, or a draft over the head a ref move
 //! lands on, read under the writer lock — and how each row it reads
 //! stood on the head before the movement ([`Moved`]), so a gate may judge
-//! a transition, or read only the rows the movement changed. A refused
-//! gate may identify a witness only after deciding again under disclosure.
+//! a transition, or read only the rows the movement changed. Along each
+//! path it follows a gate also reads public projections of other owners'
+//! rows, and a movement that changes one of those, or an edge to it,
+//! changes the rows that reach it too. A refused gate may identify a
+//! witness only after deciding again under disclosure.
 
 use std::collections::BTreeSet;
 
 use worth_authz::{Bypass, GateId};
 use worth_id::{EntityId, SchemaAspectId};
 
+use super::followed::{self, Paths};
+use super::moved::Moved;
 use super::scoped::{load_scope, ScopeReading};
-use crate::rows::{
-    aspect_key, directory_key, DirectoryRow, Draft, RowKey, RowRead, RowSpace, Scope,
-    SystemCluster, RESERVED_CLUSTERS,
-};
+use crate::rows::{Draft, RowSpace};
 use crate::schema::{
     BranchPolicyDecl, GateDecl, GateLanding, GateRefusal, InvariantScope, RowBefore, ScopedRow,
 };
 use crate::Error;
-
-/// What a gated movement changed: the rows its target held before it, and
-/// every entity whose own rows it created, edited, moved or deleted.
-pub struct Moved {
-    pub(super) before: RowSpace,
-    pub(super) changed: BTreeSet<EntityId>,
-}
-
-impl Moved {
-    /// A sealing draft's movement, from the rows it began on.
-    pub(crate) fn of_draft(draft: &Draft) -> Result<Self, Error> {
-        let changes = draft.changes()?;
-        Ok(Self {
-            before: draft.base().clone(),
-            changed: changed_entities(changes.iter().map(|change| &change.key)),
-        })
-    }
-
-    /// A ref move from `before` to `after`, from their structural diff.
-    pub fn between(before: &RowSpace, after: &RowSpace) -> Result<Self, Error> {
-        let (diffed, _) = before.diff(after)?;
-        Ok(Self {
-            before: before.clone(),
-            changed: changed_entities(diffed.iter().map(|row| &row.key)),
-        })
-    }
-
-    /// How `entity` stood before the movement, read untracked from the
-    /// rows it began on: the fence re-proves the same aspects read after.
-    fn before(&self, entity: EntityId, reads: &[SchemaAspectId]) -> Result<RowBefore, Error> {
-        if !self.changed.contains(&entity) {
-            return Ok(RowBefore::Unchanged);
-        }
-        let Some(placed) = self.before.row(&directory_key(entity))? else {
-            return Ok(RowBefore::Absent);
-        };
-        let placement = DirectoryRow::decode(&placed)?;
-        let mut aspects = Vec::with_capacity(reads.len());
-        for aspect in reads {
-            let cell = self.before.row(&aspect_key(placement, entity, *aspect))?;
-            let cell = cell.map(|cell| cell.materialize(self.before.pages()));
-            aspects.push(cell.transpose()?.map(|cell| cell.to_vec()));
-        }
-        Ok(RowBefore::Stood {
-            scope: placement.scope,
-            aspects,
-        })
-    }
-
-    /// The rows of `table` the movement deleted, each as it stood, every
-    /// one of `standing` (the changed rows standing after) left out.
-    fn deleted(
-        &self,
-        (table, reads): (worth_id::TableId, &[SchemaAspectId]),
-        standing: &[ScopedRow],
-    ) -> Result<Vec<ScopedRow>, Error> {
-        let stands: BTreeSet<_> = standing.iter().map(|r| r.entity).collect();
-        let mut deleted = Vec::new();
-        for entity in (self.changed.iter()).filter(|e| e.table() == table && !stands.contains(e)) {
-            let before = self.before(*entity, reads)?;
-            if let RowBefore::Stood { scope, .. } = &before {
-                deleted.push(ScopedRow {
-                    entity: *entity,
-                    scope: *scope,
-                    aspects: Vec::new(),
-                    neighbors: Vec::new(),
-                    before: Some(before.clone()),
-                    deleted: true,
-                });
-            }
-        }
-        Ok(deleted)
-    }
-}
-
-/// The entities whose application or directory rows `keys` name.
-fn changed_entities<'k>(keys: impl Iterator<Item = &'k RowKey>) -> BTreeSet<EntityId> {
-    let directory = SystemCluster::Directory.id();
-    (keys.filter(|key| key.scope() == Scope::Branch))
-        .filter(|key| key.cluster() < RESERVED_CLUSTERS || key.cluster() == directory)
-        .map(RowKey::entity)
-        .collect()
-}
 
 /// Home supplies the mover's fenced view of the inputs and candidate.
 pub type GateDisclosure<'a> =
@@ -247,7 +166,8 @@ fn gate_holds(
 /// movement in id order, each with how it stood before, every read of the
 /// draft tracked; `None` when the gate refused to choose one. The
 /// changed-rows scope also holds each row the movement deleted, as it
-/// stood: a transition gate judges a deletion like any other change.
+/// stood: a transition gate judges a deletion like any other change. It
+/// holds, unchanged, each row reaching one the movement changed.
 pub fn gate_scope(
     gate: &GateDecl,
     landing: &GateLanding,
@@ -256,11 +176,21 @@ pub fn gate_scope(
     let Ok(scope) = gate.prepare(landing) else {
         return Ok(None);
     };
+    let paths = Paths {
+        table: gate.table(),
+        follows: gate.followed(),
+        name: "branch gate",
+    };
+    let changed = if scope == InvariantScope::Changed {
+        moved.reaching(paths, draft)?
+    } else {
+        BTreeSet::new()
+    };
     let reading = ScopeReading {
         table: gate.table(),
         reads: gate.reads(),
         owner: gate.owner(),
-        changed: Some(&moved.changed),
+        changed: Some(&changed),
     };
     let mut rows = load_scope(&reading, draft, scope)?;
     for row in &mut rows {
@@ -271,6 +201,7 @@ pub fn gate_scope(
         rows.extend(deleted);
         rows.sort_by_key(|row| row.entity);
     }
+    followed::neighbors(paths, draft, &mut rows, None)?;
     Ok(Some((scope, rows)))
 }
 

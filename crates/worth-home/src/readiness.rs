@@ -234,7 +234,9 @@ impl Home {
     }
 
     /// Whether `view`'s audience reads every value `gate` decides over
-    /// `scope`: only fields disclosed whenever their rows are, of one row
+    /// `scope`: only its own table's (a preview settles just the outputs
+    /// its reader observes, so the rows a gate follows may stand otherwise
+    /// once landed), only fields disclosed whenever their rows are, of one row
     /// it sees both on the head and where the merge would leave it, or of
     /// a partition it reads whole. A row is seen only where the target
     /// head, the source and the merged rows each let the audience see it,
@@ -248,6 +250,9 @@ impl Home {
         draft: &Draft,
     ) -> Result<bool, Error> {
         let schema = &self.shared.schema;
+        if !gate.followed().is_empty() {
+            return Ok(false);
+        }
         let mut open = BTreeSet::new();
         for aspect in gate.reads() {
             let decl = schema.aspect(*aspect)?;

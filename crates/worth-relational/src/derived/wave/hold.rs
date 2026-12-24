@@ -7,6 +7,8 @@
 //! A held producer, even a scalar, may supply a later one, so the first
 //! hold closes the remaining rank-ordered suffix. An unranked scalar can
 //! still supply a blocked writer once every earlier producer is blocked.
+//! A linked reader of emitted rows follows every ordinary producer, writers
+//! first, and waits for each writer that can still reach what it reads.
 //! A merge preview counts only the producers it shows.
 use super::{DerivedState, OrderKey, Visible};
 use crate::indexes::rank_of;
@@ -26,10 +28,20 @@ pub(crate) fn order_of(decl: &DerivedDecl, rank: u64) -> OrderKey {
         Order::Unranked if decl.fixed.is_some() => (0, 0, 0),
         Order::Unranked => match decl.terminal {
             Some(stage) => (2, 0, stage),
-            None if !decl.emits.is_empty() => (3, 0, 0),
-            None => (4, 0, 0),
+            None => match (decl.follows_emissions(), decl.emits.is_empty()) {
+                (false, false) => (3, 0, 0),
+                (false, true) => (4, 0, 0),
+                (true, false) => (5, 0, 0),
+                (true, true) => (6, 0, 0),
+            },
         },
     }
+}
+
+/// Whether `tier` holds unranked scalars, which no order puts before the
+/// writers that may read them.
+pub(super) fn is_scalar(tier: u8) -> bool {
+    matches!(tier, 4 | 6)
 }
 
 /// Where the producer of `subject` dispatches as `rows` stand.
@@ -172,7 +184,7 @@ impl DerivedState {
     /// it is blocked: any but an unranked scalar, which may be what they
     /// wait for.
     pub(crate) fn holds_blocked(&self, key: OrderKey) -> bool {
-        self.holds(key) && key.0 != 4
+        self.holds(key) && !is_scalar(key.0)
     }
 
     pub(crate) fn release_hold(&mut self) {
