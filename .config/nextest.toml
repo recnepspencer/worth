@@ -15,8 +15,10 @@ filter = '(package(worth-query-host) & test(/^(suite::compile_fences::compile_fe
 test-group = 'compile-fences'
 
 [[profile.default.overrides]]
-# Post-monomorphization const-assert fences must run `cargo build` (not `check`).
-filter = 'package(worth-query-host) & test(byte_uses_of_evolving_fields_and_zero_width_decodes_do_not_build)'
+# Cold-cache safety margin for worth-query-host (52-case batch + build-mode
+# post-monomorphization const-assert fences) and worth-http until Linux CI
+# confirms cold timings stay comfortably under 60s. worth-jobs stays on 60s.
+filter = '(package(worth-query-host) & test(/^(suite::compile_fences::compile_fences_enforce_facade_and_declaration_seals|suite::evolving_byte_uses::byte_uses_of_evolving_fields_and_zero_width_decodes_do_not_build)$/)) | (package(worth-http) & test(only_declared_operations_mount_and_protocol_handlers_get_no_session))'
 slow-timeout = { period = "30s", terminate-after = 6, grace-period = "0s" }
 
 [[profile.default.overrides]]
