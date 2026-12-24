@@ -7,13 +7,6 @@
 mod posture;
 mod worker;
 
-#[test]
-fn callers_can_consume_but_cannot_issue_publication_or_dispatch_evidence() {
-    let cases = trybuild::TestCases::new();
-    cases.compile_fail("tests/suite/ui/forge_evidence.rs");
-    cases.pass("tests/suite/ui/consume_evidence.rs");
-}
-
 use std::sync::Arc;
 use std::time::Duration;
 

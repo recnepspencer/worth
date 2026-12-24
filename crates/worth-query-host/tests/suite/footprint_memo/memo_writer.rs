@@ -18,11 +18,6 @@ fn memo_writers_share_across_threads_for_any_program_type() {
 }
 
 #[test]
-fn a_memo_writer_has_no_session_ref_branch_or_governance_door() {
-    trybuild::TestCases::new().compile_fail("tests/suite/ui/memo_writer_doors.rs");
-}
-
-#[test]
 fn a_memo_writer_and_its_home_share_one_persisted_reading() {
     let (home, editor) = editor_home();
     let writer = home.memo_writer();

@@ -330,11 +330,6 @@ fn a_caught_stage_panic_discards_the_prefix_and_its_write_log() {
     assert_eq!(editor.pin().unwrap().commit(), before);
 }
 
-#[test]
-fn only_declared_fields_can_be_staged_and_evaluation_is_read_only() {
-    trybuild::TestCases::new().compile_fail("tests/suite/ui/edit_ordered.rs");
-}
-
 mod conformance;
 mod linked;
 

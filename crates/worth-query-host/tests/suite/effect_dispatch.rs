@@ -367,13 +367,6 @@ fn every_provider_question_obeys_the_latest_destination_scope() {
 }
 
 #[test]
-fn effect_permissions_cannot_escape_the_provider_call() {
-    let cases = trybuild::TestCases::new();
-    cases.compile_fail("tests/suite/ui/effect_*.rs");
-    cases.pass("tests/suite/ui/image_puller.rs");
-}
-
-#[test]
 fn configuration_rejects_a_horizon_beyond_the_authority_clock_range() {
     let tick = Duration::from_micros(1);
     let horizon = Duration::from_micros(u64::try_from(i64::MAX).unwrap());

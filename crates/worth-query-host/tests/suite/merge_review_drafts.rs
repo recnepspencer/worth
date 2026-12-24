@@ -387,10 +387,3 @@ fn private_reviewers_never_change_the_merge_id_and_landing_clears_both_drafts() 
     };
     assert_eq!(land(false), land(true));
 }
-
-#[test]
-fn callers_cannot_issue_review_conflicts() {
-    let court = trybuild::TestCases::new();
-    court.compile_fail("tests/suite/ui/forge_review_conflicts.rs");
-    court.compile_fail("tests/suite/ui/merge_*.rs");
-}

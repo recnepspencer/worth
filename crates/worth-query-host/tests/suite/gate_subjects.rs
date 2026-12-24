@@ -10,13 +10,6 @@ use worth_query_host::{
     Session, MAIN,
 };
 
-#[test]
-fn application_scope_and_gate_doors_are_typed() {
-    let cases = trybuild::TestCases::new();
-    cases.compile_fail("tests/suite/ui/raw_scope_key.rs");
-    cases.pass("tests/suite/ui/named_scope_and_subject.rs");
-}
-
 #[derive(WorthSchema)]
 #[worth(entity = "parts.part")]
 pub struct Part {

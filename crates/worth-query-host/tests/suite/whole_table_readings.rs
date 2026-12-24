@@ -52,8 +52,3 @@ fn an_edit_outside_the_named_rows_moves_only_the_whole_table_reading() {
         ((5, Memo::Produced), (5, Memo::Produced))
     );
 }
-
-#[test]
-fn a_whole_table_reading_cannot_be_renamed_back_or_narrowed_to_rows() {
-    trybuild::TestCases::new().compile_fail("tests/suite/ui/whole_table_rows.rs");
-}

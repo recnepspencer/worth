@@ -222,11 +222,6 @@ fn transaction_feed_reports_batches_and_undo() {
 }
 
 #[test]
-fn checkpoint_requires_the_work_borrow_to_end() {
-    trybuild::TestCases::new().compile_fail("tests/suite/ui/job_checkpoint.rs");
-}
-
-#[test]
 fn cancelling_an_ordered_child_preserves_the_last_settled_checkpoint() {
     use worth_query_host::{CancelHandle, ChargedBytes, ExecutionStop};
 

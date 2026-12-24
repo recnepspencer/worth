@@ -119,15 +119,6 @@ fn since(home: &Home<Solids>, before: &MediaCounterSnapshot) -> MediaCounterSnap
 }
 
 #[test]
-fn compile_fences_a_spilled_field_is_minted_only_by_its_row() {
-    let cases = trybuild::TestCases::new();
-    cases.compile_fail("tests/suite/ui/forged_spill_ref.rs");
-    cases.compile_fail("tests/suite/ui/forged_stored_value.rs");
-    cases.compile_fail("tests/suite/ui/no_direct_spill_access.rs");
-    cases.pass("tests/suite/ui/spilled_field.rs");
-}
-
-#[test]
 fn a_field_reads_back_whole_on_each_side_of_the_threshold_and_across_a_chunk() {
     let disk = RamDisk::new();
     let (home, session) = open(&disk);

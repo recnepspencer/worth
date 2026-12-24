@@ -138,12 +138,3 @@ fn a_checkpoint_past_the_byte_ceiling_is_refused_before_the_run_starts() {
     let over = fits.run(|ctx| ctx.charge(0, 37));
     assert_eq!(stop(over), Some(ExecutionStop::BudgetExceeded));
 }
-
-#[test]
-fn userland_cannot_reach_unbounded_budgets_root_work_or_worker_pools() {
-    let cases = trybuild::TestCases::new();
-    cases.compile_fail("tests/suite/ui/unbounded_budget.rs");
-    cases.compile_fail("tests/suite/ui/root_work_doors.rs");
-    cases.compile_fail("tests/suite/ui/escaped_budget.rs");
-    cases.pass("tests/suite/ui/bounded_job.rs");
-}

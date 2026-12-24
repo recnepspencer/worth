@@ -1,0 +1,105 @@
+//! Batched compile-fence checks for `worth-query-host`.
+//!
+//! Every check-only `compile_fail` UI fixture lives in one `trybuild::TestCases`
+//! without `.pass()` entries, so `trybuild` runs a single parallel
+//! `cargo check --bins --keep-going` pass instead of dozens of serialized
+//! manifests and full `cargo build` passes. The three post-monomorphization
+//! `const assert!` fixtures stay in `evolving_byte_uses`, where a building
+//! control forces `cargo build`.
+
+mod positive_controls;
+
+use std::collections::BTreeSet;
+use std::fs;
+use std::path::Path;
+
+const SHARED_HELPER_UI_FILES: [&str; 1] = ["draft_group_read.rs"];
+
+const EVOLVING_BYTE_UI_FILES: [&str; 4] = [
+    "byte_uses_of_a_canonical_field.rs",
+    "decode_a_zero_width_value.rs",
+    "expect_an_evolving_field.rs",
+    "group_by_an_evolving_key.rs",
+];
+
+const CHECK_ONLY_UI_FILES: [&str; 52] = [
+    "backup_archive.rs",
+    "backup_audit.rs",
+    "backup_restore.rs",
+    "backup_session.rs",
+    "backup_verified.rs",
+    "bypass_home_writer.rs",
+    "clear_required_field.rs",
+    "component_undeclared_alias.rs",
+    "cross_listed_kind.rs",
+    "derived_field_directly_written.rs",
+    "draft_group_denied.rs",
+    "edit_ordered.rs",
+    "effect_clone.rs",
+    "effect_construct.rs",
+    "effect_ledger_fields.rs",
+    "effect_spawn.rs",
+    "escaped_budget.rs",
+    "export_evidence.rs",
+    "field_history_wrong_entity.rs",
+    "field_patch_wrong_entity.rs",
+    "forge_evidence.rs",
+    "forge_publication.rs",
+    "forge_review_conflicts.rs",
+    "forge_time.rs",
+    "forged_chunk_frame.rs",
+    "forged_spill_ref.rs",
+    "forged_stored_value.rs",
+    "graph_read_wrong_endpoint.rs",
+    "group_access.rs",
+    "group_by_wrong_entity_field.rs",
+    "job_checkpoint.rs",
+    "memo_writer_doors.rs",
+    "merge_choosers.rs",
+    "merge_escape.rs",
+    "merge_program.rs",
+    "merge_raw.rs",
+    "merge_writes.rs",
+    "move_scope_undeclared_write_entity.rs",
+    "no_direct_spill_access.rs",
+    "ordered_demand_parent_reads.rs",
+    "producer_field_wrong_entity.rs",
+    "raw_scope_key.rs",
+    "replica_writer.rs",
+    "rewire_non_identifiable_relation.rs",
+    "root_work_doors.rs",
+    "session_schedule_posture.rs",
+    "typed_split.rs",
+    "unbounded_budget.rs",
+    "undeclared_channel.rs",
+    "undeclared_rows.rs",
+    "whole_read_of_a_gated_row.rs",
+    "whole_table_rows.rs",
+];
+
+#[test]
+fn compile_fences_enforce_facade_and_declaration_seals() {
+    let ui_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/suite/ui");
+    let discovered: BTreeSet<String> = fs::read_dir(&ui_dir)
+        .unwrap()
+        .filter_map(|entry| {
+            let name = entry.unwrap().file_name().into_string().ok()?;
+            name.ends_with(".rs").then_some(name)
+        })
+        .collect();
+    let expected: BTreeSet<String> = CHECK_ONLY_UI_FILES
+        .into_iter()
+        .chain(EVOLVING_BYTE_UI_FILES)
+        .chain(SHARED_HELPER_UI_FILES)
+        .map(str::to_owned)
+        .collect();
+    assert_eq!(
+        discovered, expected,
+        "every tests/suite/ui/*.rs file must be registered in compile_fences or evolving_byte_uses"
+    );
+
+    let cases = trybuild::TestCases::new();
+    for file in CHECK_ONLY_UI_FILES {
+        cases.compile_fail(format!("tests/suite/ui/{file}"));
+    }
+}

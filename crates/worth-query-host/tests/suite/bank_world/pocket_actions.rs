@@ -11,13 +11,6 @@ use super::sub_accounts::reader_of;
 use worth_query_decl::EntityRef;
 use worth_query_host::{Acted, Draft, Error, GrantTarget, Run};
 
-#[test]
-fn compile_fences_allow_only_declared_reads_without_write_authority() {
-    let cases = trybuild::TestCases::new();
-    cases.pass("tests/suite/ui/draft_group_read.rs");
-    cases.compile_fail("tests/suite/ui/draft_group_denied.rs");
-}
-
 fn current(
     w: &mut Draft<'_, Bank, Teller>,
     owner: EntityRef<Account>,
