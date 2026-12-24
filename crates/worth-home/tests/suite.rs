@@ -128,6 +128,7 @@ mod suite {
     mod partition_isolation;
     mod partition_moves;
     mod pending_source_previews;
+    mod preview_publish;
     mod preview_release_faults;
     mod producer_fences;
     mod quint_traces;

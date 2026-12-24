@@ -184,6 +184,17 @@ impl StoredCell {
         self.spilled().iter().filter_map(StoredValue::unflushed)
     }
 
+    /// Each spilled field's `(BlobId, bytes)` that has not yet been flushed to
+    /// the blob store.
+    pub fn unflushed_blobs(&self) -> impl Iterator<Item = (worth_store::BlobId, &[u8])> + '_ {
+        self.unflushed().map(|(spill, bytes)| {
+            (
+                worth_store::BlobId::from_bytes(spill.blob().chunk_root()),
+                bytes,
+            )
+        })
+    }
+
     /// The fields' values, reading each cold field from the blob store. A
     /// cell whose fields are all in memory is shared, not copied.
     pub fn materialize(&self, pages: &Pages) -> Result<Arc<[Value]>, Error> {

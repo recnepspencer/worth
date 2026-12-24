@@ -12,7 +12,7 @@ use worth_ptree::Aabb;
 use worth_value::Value;
 
 use super::expect::{Expectation, HeadFence};
-use super::feed::feed_indexes;
+use super::feed::finish_candidate_indexes;
 use super::governed::Governed;
 use super::probes::{IndexProbe, IndexQuery};
 use super::root::DbRoot;
@@ -327,28 +327,39 @@ impl Tx {
             .answer(&self.schema, &query, aspect, None)
     }
 
-    /// Share the graph's final row tree only for this transaction's
-    /// identical phased changes. Later writes require a fresh application.
+    /// Share the graph's final row tree and probeable indexes when this
+    /// transaction's phased changes match; feed only post-settlement diffs.
     pub fn candidate(
         &self,
-        materialized: Option<(Vec<RowChange>, RowSpace)>,
+        materialized: Option<(Vec<RowChange>, RowSpace, Option<IndexSet>)>,
     ) -> Result<Snapshot, Error> {
         let changes = self.rows.changes()?;
-        let rows = match materialized {
-            Some((applied, rows)) if applied == changes => rows,
-            _ => self.candidate_rows(&changes)?,
+        let (rows, settled_indexes) = match materialized {
+            Some((applied, rows, indexes)) if applied == changes => {
+                let settled = indexes.map(|idx| (applied, rows.clone(), idx));
+                (rows, settled)
+            }
+            Some((applied, applied_rows, indexes)) => {
+                let rows = self.candidate_rows(&changes)?;
+                let settled = indexes.map(|idx| (applied, applied_rows, idx));
+                (rows, settled)
+            }
+            None => (self.candidate_rows(&changes)?, None),
         };
-        let indexes = feed_indexes(
+        let indexes = finish_candidate_indexes(
             &self.schema,
-            self.indexes.clone(),
-            (self.rows.base(), &rows),
+            &self.indexes,
+            self.rows.base(),
+            &rows,
             &changes,
+            settled_indexes,
         )?;
         Ok(Snapshot {
             rows,
             indexes,
             derived: None,
             cold: None,
+            sealed_changes: Some(changes),
         })
     }
 

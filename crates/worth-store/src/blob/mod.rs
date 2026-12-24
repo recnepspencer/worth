@@ -24,6 +24,7 @@ mod index_file;
 mod inventory;
 mod lease;
 mod object;
+mod overlay;
 mod read;
 mod reader;
 pub(crate) mod recover;

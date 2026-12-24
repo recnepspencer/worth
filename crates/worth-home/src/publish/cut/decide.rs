@@ -24,7 +24,7 @@ impl Home {
             ..Details::default()
         };
         let mut wakes = Vec::new();
-        let mut cut = Cut::new(self, self.enter_writer(pass)?, &mut wakes, false)?;
+        let mut cut = Cut::new(self, self.enter_writer(pass)?, false)?;
         cut.accept(
             Basis::Published(root),
             Decided::<Error>::Nothing(validity),
@@ -32,7 +32,7 @@ impl Home {
             details,
             None,
         );
-        CommitOutcome::from(cut.one()?).into_result()
+        CommitOutcome::from(cut.one(&mut wakes)?).into_result()
     }
 
     pub(crate) fn publish<Op: GatedOp>(
@@ -114,10 +114,11 @@ impl Home {
             }
             // Otherwise release the obsolete trees and log before rebuilding.
         }
-        let mut cut = match Cut::new(self, writer, wakes, false) {
+        let mut cut = match Cut::new(self, writer, false) {
             Ok(cut) => cut,
             Err(error) => return CommitOutcome::ProvenNoEffect(error),
         };
+        let mut held_pins = Vec::new();
         let (basis, decided) = optimistic.unwrap_or_else(|| {
             (
                 cut.basis(),
@@ -125,7 +126,30 @@ impl Home {
             )
         });
         cut.accept(basis, decided, (), details.unwrap_or_default(), action);
-        cut.one()
+        let cut = loop {
+            let flushed = match cut.flush_blobs_off_writer(pass, &mut held_pins) {
+                Ok(flushed) => flushed,
+                Err(error) => return CommitOutcome::ProvenNoEffect(error),
+            };
+            match flushed {
+                Ok(ready) => break ready,
+                Err(mut saved) => {
+                    let writer = match self.enter_writer(pass) {
+                        Ok(writer) => writer,
+                        Err(error) => return CommitOutcome::ProvenNoEffect(error),
+                    };
+                    cut = match Cut::new(self, writer, false) {
+                        Ok(cut) => cut,
+                        Err(error) => return CommitOutcome::ProvenNoEffect(error),
+                    };
+                    let basis = cut.basis();
+                    let decided = self.prepare(&cut.batch.root, lanes, &mut decide);
+                    let details = saved.pop().unwrap_or_default();
+                    cut.accept(basis, decided, (), details, action);
+                }
+            }
+        };
+        cut.one(wakes)
             .map(CommitOutcome::from)
             .unwrap_or_else(CommitOutcome::ProvenNoEffect)
     }
@@ -176,7 +200,7 @@ impl Home {
         };
         let mut wakes = Vec::new();
         let maintenance = matches!(Op::LIFECYCLE, OpenOp::LIFECYCLE | CloseOp::LIFECYCLE);
-        let mut cut = match Cut::new(self, writer, &mut wakes, maintenance) {
+        let mut cut = match Cut::new(self, writer, maintenance) {
             Ok(cut) => cut,
             Err(error) => return Ok(Released::ProvenNoEffect(error)),
         };
@@ -196,7 +220,11 @@ impl Home {
                 details: Details::default(),
             }),
         }
-        let result = cut.one();
+        let result = match cut.flush_blobs_off_writer(pass, &mut Vec::new()) {
+            Ok(Ok(ready)) => ready.one(&mut wakes),
+            Ok(Err(_)) => Ok(Released::ProvenNoEffect(Error::DecisionUnavailable)),
+            Err(error) => Ok(Released::ProvenNoEffect(error)),
+        };
         self.release_lanes(lanes, wakes);
         result
     }
@@ -219,5 +247,52 @@ impl Home {
         });
         self.release_lanes(LaneSet::none(), wakes);
         result
+    }
+}
+
+impl<'a, E, T> Cut<'a, E, T> {
+    /// Flushes any pending overlays/spills in ONE coalesced pass completely
+    /// OFF `WriterGuard`, then re-acquires `WriterGuard`. Returns `Ok(Some(self))`
+    /// when the writer root did not move while syncing blobs, or `Ok(None)`
+    /// (keeping `held_pins` alive) when the caller must re-decide on the new root.
+    pub(super) fn flush_blobs_off_writer<Op: GatedOp>(
+        mut self,
+        pass: &GatePass<Op>,
+        held_pins: &mut Vec<worth_store::BlobPin>,
+    ) -> Result<Result<Self, Vec<Details>>, Error> {
+        if !self.batch.has_pending_blobs() {
+            if !held_pins.is_empty() {
+                self.batch.attach_pins(std::mem::take(held_pins));
+            }
+            return Ok(Ok(self));
+        }
+        let (overlays, spills) = self.batch.take_pending_blobs();
+        let saved_lsn = self.batch.start;
+        let saved_version = self.writer.home_version;
+        let saved_opening = self.writer.opening.is_some();
+        let Self {
+            home,
+            writer,
+            mut batch,
+            candidates,
+        } = self;
+        drop(writer);
+        let pins = super::batch::flush_blobs_for_cut(home, &overlays, &spills)?;
+        held_pins.extend(pins);
+        let writer = home.enter_writer(pass)?;
+        if home.last_lsn().get() == saved_lsn
+            && writer.home_version == saved_version
+            && writer.opening.is_some() == saved_opening
+        {
+            batch.attach_pins(std::mem::take(held_pins));
+            Ok(Ok(Self {
+                home,
+                writer,
+                batch,
+                candidates,
+            }))
+        } else {
+            Ok(Err(candidates.into_iter().map(|c| c.details).collect()))
+        }
     }
 }

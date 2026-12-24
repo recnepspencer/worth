@@ -42,7 +42,11 @@ fn second_frame_torn(disk: RamDisk) -> usize {
     let before = tip().len();
     let (home, _) = reopen(&disk);
     first_write(&home).unwrap();
-    assert_eq!(home.media_counters().writes, 1, "one append holds both");
+    assert_eq!(
+        home.media_counters().writes,
+        2,
+        "one WAL append holds both records plus one durable_tail write"
+    );
     let appended = tip().split_off(before);
     let frame = |at: usize| {
         let length = <[u8; 4]>::try_from(&appended[at..at + 4]).unwrap();
@@ -72,8 +76,8 @@ fn an_interrupted_first_write_never_reuses_a_reserved_epoch_or_loses_a_synced_re
             (Sync, 1, CrashBefore, true, false, 0),
             // The receipt is lost after the sync: the record survives.
             (Sync, 1, CrashAfter, true, true, 2),
-            (AtomicReplace, 2, CrashBefore, true, true, 2),
-            (AtomicReplace, 2, CrashAfter, true, false, 2),
+            (Write, 1, CrashBefore, true, true, 2),
+            (Sync, 2, CrashAfter, true, false, 2),
         ];
         for (op, nth, edge, reserved, repaired, frames) in table {
             let disk = build();
@@ -110,7 +114,7 @@ fn an_interrupted_activation_never_issues_a_lease() {
         (AtomicReplace, 1, CrashAfter),
         (Append, 1, CrashBefore),
         (Sync, 1, CrashBefore),
-        (AtomicReplace, 2, CrashBefore),
+        (Write, 1, CrashBefore),
     ] {
         let disk = clean();
         let plan = FaultPlan::crash_at(op, nth, edge);

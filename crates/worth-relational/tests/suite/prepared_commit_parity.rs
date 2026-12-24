@@ -1,0 +1,232 @@
+//! Single-pass `CommitRecord` encoding (`stage_prepared` + `LoggedDelta::prepare_with_commit`)
+//! produces bit-identical WAL bytes and `CommitId` digests as standard staging, and preserving
+//! `stages.indexes` across settlement matches full replay across both probeable and non-probeable
+//! indexes.
+
+use std::sync::Arc;
+use worth_authz::{Audience, FieldPolicy, RebacPolicy, RelationKind};
+use worth_exec::ExecutionRequestPolicy;
+use worth_id::{
+    CommitSeq, EntityId, HomeId, RecoveryEpoch, SchemaAspectId, ScopeKey, Stamp, TableId,
+};
+use worth_relational::{
+    admit, apply, stage, stage_prepared, ActOp, Admission, AspectDecl, DbRoot, DerivedDecl,
+    DerivedOutput, Fence, Holder, IndexDecl, IndexQuery, LogPosition, LoggedDelta, Pages, Prepared,
+    ReadView, RelationDecl, Role, Schema, SnapshotPins, Tx, MAIN,
+};
+use worth_store::{RamDisk, RamMedia, Store, StoreConfig};
+use worth_value::{decode_admitted, DecodeBudget, GraphLaw, Timestamp, Value};
+
+const TEAM: TableId = TableId::new(40);
+const MEMBER: TableId = TableId::new(41);
+const OWNER: SchemaAspectId = SchemaAspectId::new(41);
+const SCORE: SchemaAspectId = SchemaAspectId::new(42);
+const LABEL: SchemaAspectId = SchemaAspectId::new(43);
+const WINNER: SchemaAspectId = SchemaAspectId::new(44);
+const VIA: u32 = 40;
+
+fn schema() -> Schema {
+    let elect = DerivedDecl::tracked(WINNER, |reads, team| {
+        let hit = reads.probe_owned_first(
+            team,
+            SCORE,
+            IndexQuery::Neighbor {
+                key: Value::Int(0).ordered_key().unwrap(),
+                end: None,
+                inclusive: true,
+                predecessor: false,
+            },
+        )?;
+        Ok(DerivedOutput::Inline(vec![Value::UInt(
+            hit.map_or(0, EntityId::slot),
+        )]))
+    });
+    Schema::builder()
+        .table(TEAM)
+        .table(MEMBER)
+        .aspect(AspectDecl::field(OWNER, MEMBER, FieldPolicy::Open))
+        .aspect(AspectDecl::field(SCORE, MEMBER, FieldPolicy::Open))
+        .aspect(AspectDecl::field(LABEL, MEMBER, FieldPolicy::Open))
+        .aspect(AspectDecl::field(WINNER, TEAM, FieldPolicy::Open))
+        .relation(RelationDecl::new(VIA, MEMBER, TEAM).laws(&[
+            GraphLaw::Cardinality {
+                max_out: Some(1),
+                max_in: None,
+            },
+            GraphLaw::SamePartition,
+        ]))
+        .policy(RebacPolicy::new().inherit_through(RelationKind::new(VIA)))
+        .disclosed_with(MEMBER, TEAM, VIA)
+        .index(IndexDecl::Ordered {
+            aspect: SCORE,
+            field: 0,
+        })
+        .partition_index(SCORE, OWNER)
+        .index(IndexDecl::Text {
+            aspect: LABEL,
+            field: 0,
+        })
+        .index(IndexDecl::Arena { aspect: SCORE })
+        .derived(elect.reads_authored_indexes())
+        .build()
+        .unwrap()
+}
+
+struct World {
+    schema: Schema,
+    store: Store,
+    admission: Arc<Admission>,
+    pins: Arc<SnapshotPins>,
+    genesis: Arc<DbRoot>,
+}
+
+impl World {
+    fn new() -> Self {
+        let schema = schema();
+        let home = HomeId::from_bytes([19; 16]);
+        let (store, _) =
+            Store::open(RamMedia::new(&RamDisk::new()), StoreConfig::new(home)).unwrap();
+        let pages = Pages::recovering(store.checkpoint_reader().unwrap());
+        let genesis = Arc::new(DbRoot::genesis(&schema, home, &pages).unwrap());
+        Self {
+            schema,
+            store,
+            admission: Arc::default(),
+            pins: Arc::default(),
+            genesis,
+        }
+    }
+
+    fn begin(&self, root: &Arc<DbRoot>, nonce: u64) -> Tx {
+        let pass = admit::<ActOp>(&self.admission).unwrap();
+        let holder = Holder::admit(
+            &self.admission,
+            Role::Session,
+            Fence::SessionThenPublication,
+        )
+        .unwrap();
+        Tx::new(
+            self.schema.clone(),
+            root.clone(),
+            MAIN,
+            None,
+            (&pass, nonce),
+            (holder, &self.pins),
+        )
+        .unwrap()
+    }
+
+    fn seal_members(&self, root: &Arc<DbRoot>, nonce: u64, scores: &[(i64, &str)]) -> Prepared {
+        use worth_authz::{Ability, Grant, GrantTarget, Rights};
+        let mut tx = self.begin(root, nonce);
+        let reader = EntityId::new(TableId::new(1), 1, 0);
+        let scope = ScopeKey::__from_raw_storage(1);
+        tx.set_principal(reader, true).unwrap();
+        tx.grant(&Grant::allow(
+            EntityId::new(TableId::new(91), 1, 0),
+            reader,
+            Rights::of(&[Ability::Read]),
+            GrantTarget::Scope(scope),
+        ))
+        .unwrap();
+        tx.grant(&Grant::allow(
+            EntityId::new(TableId::new(91), 2, 0),
+            reader,
+            Rights::of(&[Ability::Read]),
+            GrantTarget::Branch(MAIN),
+        ))
+        .unwrap();
+        let team = tx.create_owner(TEAM, scope).unwrap();
+        for &(score, label) in scores {
+            let member = tx.create_child(MEMBER, team).unwrap();
+            tx.put(member, OWNER, vec![Value::Entity(team)]).unwrap();
+            tx.put(member, SCORE, vec![Value::Int(score)]).unwrap();
+            tx.put(member, LABEL, vec![Value::text(label)]).unwrap();
+        }
+        Prepared::seal_tx(
+            tx,
+            None,
+            None,
+            ExecutionRequestPolicy::Serial,
+            self.store.blobs(),
+        )
+        .unwrap()
+    }
+}
+
+#[test]
+fn prepared_commit_bytes_match_standard_logged_delta_and_digest() {
+    let world = World::new();
+    let samples = &[(15, "alpha"), (5, "beta"), (42, "gamma")];
+    let p_a = world.seal_members(&world.genesis, 1, samples);
+    let p_b = world.seal_members(&world.genesis, 1, samples);
+
+    let (delta_a, snap_a) = p_a.admit_on_root(&world.genesis, None).unwrap().unwrap();
+    let (delta_b, snap_b) = p_b.admit_on_root(&world.genesis, None).unwrap().unwrap();
+
+    let staged_a = stage(&world.genesis, &world.schema, &delta_a, snap_a).unwrap();
+    let (staged_b, prepared_commit) =
+        stage_prepared(&world.genesis, &world.schema, &delta_b, snap_b).unwrap();
+    assert!(prepared_commit.is_some());
+    assert_eq!(staged_a.commit, staged_b.commit);
+
+    let log_a = LoggedDelta::prepare(delta_a.clone()).unwrap();
+    let log_b = LoggedDelta::prepare_with_commit(delta_b, prepared_commit.as_ref()).unwrap();
+    let bytes_a = log_a.finish(12345).unwrap();
+    let bytes_b = log_b.finish(12345).unwrap();
+    assert_eq!(
+        bytes_a, bytes_b,
+        "spliced CommitRecord must be bit-identical"
+    );
+
+    let decoded: LoggedDelta = decode_admitted(&bytes_b, DecodeBudget::STORED).unwrap();
+    assert_eq!(decoded.clock, 12345);
+    assert_eq!(decoded.delta, delta_a);
+}
+
+#[test]
+fn preserved_settlement_indexes_match_replayed_indexes_across_all_index_kinds() {
+    let world = World::new();
+    let prepared = world.seal_members(
+        &world.genesis,
+        1,
+        &[(20, "needle"), (7, "other"), (35, "needle")],
+    );
+    let (delta, sealed_snap) = prepared
+        .admit_on_root(&world.genesis, None)
+        .unwrap()
+        .unwrap();
+    assert!(sealed_snap.is_some());
+
+    let pos = LogPosition {
+        lsn: 1,
+        stamp: Stamp::new(RecoveryEpoch::new(1), CommitSeq::new(1)),
+    };
+    let live_root =
+        Arc::new(apply(&world.genesis, &world.schema, &delta, pos, sealed_snap).unwrap());
+    let replayed_root = Arc::new(apply(&world.genesis, &world.schema, &delta, pos, None).unwrap());
+
+    let audience = Audience::new(
+        EntityId::new(TableId::new(1), 1, 0),
+        MAIN,
+        Timestamp::from_unix_micros(0),
+    );
+    let live_view = ReadView::at(world.schema.clone(), live_root.clone(), audience, None).unwrap();
+    let replay_view =
+        ReadView::at(world.schema.clone(), replayed_root.clone(), audience, None).unwrap();
+
+    let live_ordered = live_view
+        .ordered(SCORE, 0, Value::Int(0)..=Value::Int(100))
+        .unwrap();
+    let replay_ordered = replay_view
+        .ordered(SCORE, 0, Value::Int(0)..=Value::Int(100))
+        .unwrap();
+    assert_eq!(live_ordered, replay_ordered);
+    assert_eq!(live_ordered.len(), 3);
+
+    // Non-probeable Text index must also match full replay verbatim.
+    let live_text = live_view.rank(LABEL, &["needle"], 10).unwrap();
+    let replay_text = replay_view.rank(LABEL, &["needle"], 10).unwrap();
+    assert_eq!(live_text, replay_text);
+    assert_eq!(live_text.len(), 2);
+}

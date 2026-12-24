@@ -163,6 +163,10 @@ impl<'a> ActionRun<'a> {
         &self.decl
     }
 
+    pub(super) fn into_view(self) -> Option<ReadView> {
+        self.view
+    }
+
     /// Seal approvals against the committed subject before any caller writes.
     pub(super) fn seal(&self, core: &Core, tx: &mut Tx) -> Result<(), Error> {
         if let Some(proposal) = self.approved {

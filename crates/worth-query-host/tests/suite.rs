@@ -125,6 +125,7 @@ mod suite {
     mod placed_principals;
     mod posture_isolation;
     mod prefix_and_open_ranges;
+    mod preview_publish;
     mod principal_bound_replays;
     mod principal_grants;
     mod producer_dependencies;

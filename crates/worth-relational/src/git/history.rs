@@ -32,6 +32,7 @@ pub struct Snapshot {
     pub indexes: IndexSet,
     pub derived: Option<DerivedState>,
     pub(crate) cold: Option<Box<(bool, crate::derived::wave::FootprintIndex)>>,
+    pub(crate) sealed_changes: Option<Vec<crate::rows::RowChange>>,
 }
 
 impl Snapshot {

@@ -131,10 +131,11 @@ fn one_flush_preserves_ordered_live_changes_historical_heads_and_replayed_renewa
             history.push((id, receipt.commit().unwrap()));
         }
         let spent = home.media_counters().since(&before);
-        // The parked leader still owes its replacement, but has already synced.
+        // One WAL append+sync for the group, plus two durable_tail writes+syncs
+        // (parked leader + grouped batch), and zero manifest atomic replaces.
         assert_eq!(
             (spent.writes, spent.full_syncs, spent.atomic_replaces),
-            (1, 1, 2)
+            (3, 3, 0)
         );
         let (changes, missed) = told(&watch);
         assert_eq!(missed, 0);
@@ -213,9 +214,10 @@ fn byte_limit_keeps_actions_intact_and_hidden_siblings_out_of_live_delivery() {
         commits.push(receipt.commit());
     }
     let spent = home.media_counters().since(&before);
+    // Two WAL appends+syncs plus three durable_tail writes+syncs, zero replaces.
     assert_eq!(
         (spent.writes, spent.full_syncs, spent.atomic_replaces),
-        (2, 2, 3)
+        (5, 5, 0)
     );
     let (changes, missed) = told(&watch);
     assert_eq!(missed, 0);

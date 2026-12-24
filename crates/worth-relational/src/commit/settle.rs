@@ -32,7 +32,7 @@ pub(super) struct Settlement {
     pub(super) state: DerivedState,
     pub(super) report: DerivedReport,
     pub(super) targets: BTreeSet<Target>,
-    pub(super) materialized: (Vec<RowChange>, RowSpace),
+    pub(super) materialized: (Vec<RowChange>, RowSpace, Option<crate::indexes::IndexSet>),
 }
 
 /// The settlement of a transaction's derived outputs; `None` when the
@@ -207,7 +207,7 @@ fn settle(tx: &mut Tx, work: &Work, canonical: bool) -> Result<Option<Settlement
         state: stages.state,
         report,
         targets,
-        materialized: stages.materialized,
+        materialized: (stages.materialized.0, stages.materialized.1, stages.indexes),
     }))
 }
 

@@ -3,7 +3,7 @@
 use worth_id::HomeId;
 
 use crate::blob::BlobSettings;
-use crate::{Error, SharedCachePool, StorageBudgetEnvelope, WalGroupCommitPolicy};
+use crate::{Error, SharedCachePool, StorageBudgetEnvelope, TailFence, WalGroupCommitPolicy};
 
 /// The default admission ceiling of one logical commit: 256 MiB.
 pub const DEFAULT_MAX_COMMIT_BYTES: u64 = 256 << 20;
@@ -37,6 +37,7 @@ pub struct StoreConfig {
     pub(crate) lease_ttl_epochs: u32,
     pub(crate) blob: BlobSettings,
     pub(crate) max_commit_bytes: u64,
+    pub(crate) tail_fence: TailFence,
 }
 
 impl StoreConfig {
@@ -59,6 +60,7 @@ impl StoreConfig {
                 compact_dead_percent: DEFAULT_BLOB_COMPACT_DEAD_PERCENT,
             },
             max_commit_bytes: DEFAULT_MAX_COMMIT_BYTES,
+            tail_fence: TailFence::ManifestPinned,
         }
     }
 
@@ -128,6 +130,16 @@ impl StoreConfig {
 
     pub fn max_commit_bytes(&self) -> u64 {
         self.max_commit_bytes
+    }
+
+    /// How strict receipts fence the WAL tail (default [`TailFence::ManifestPinned`]).
+    pub fn with_tail_fence(mut self, fence: TailFence) -> Self {
+        self.tail_fence = fence;
+        self
+    }
+
+    pub fn tail_fence(&self) -> TailFence {
+        self.tail_fence
     }
 
     pub fn home(&self) -> HomeId {

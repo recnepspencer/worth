@@ -105,7 +105,7 @@ fn a_failed_invariant_leaves_the_first_publication_for_a_later_valid_action() {
     labelled(&home, "good", 1);
     assert_eq!(home.last_lsn().get(), base + 2);
     let io = home.media_counters();
-    assert_eq!((io.writes, io.full_syncs, io.atomic_replaces), (1, 1, 2));
+    assert_eq!((io.writes, io.full_syncs, io.atomic_replaces), (2, 2, 1));
 }
 
 #[test]

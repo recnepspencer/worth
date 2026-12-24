@@ -62,8 +62,13 @@ fn a_crash_while_creating_a_named_branch_never_leaves_it_unnamed_or_unprotected(
         session.branches().delete("probe").unwrap();
         let probe = BranchId::new(probe.get() + 1);
         assert_eq!(session.branches().create("probe").unwrap(), probe);
-        let syncs = home.media_counters().since(&before).syncs();
-        assert_eq!(syncs, 3, "a create, a delete and a create sync once each");
+        let spent = home.media_counters().since(&before);
+        assert_eq!(spent.atomic_replaces, 0);
+        assert_eq!(
+            spent.syncs(),
+            6,
+            "a create, a delete and a create each do one WAL sync + one durable_tail sync"
+        );
         drop((session, home));
         (disk, editor, probe)
     };
@@ -148,7 +153,7 @@ fn a_crash_during_an_undo_never_parts_it_from_the_line_that_protects_the_future(
     for (op, effect, landed) in [
         (MediaOp::Sync, FaultEffect::CrashBefore, false),
         (MediaOp::Sync, FaultEffect::CrashAfter, true),
-        (MediaOp::AtomicReplace, FaultEffect::CrashBefore, true),
+        (MediaOp::Write, FaultEffect::CrashBefore, true),
     ] {
         let world = || {
             let disk = RamDisk::new();
@@ -167,12 +172,12 @@ fn a_crash_during_an_undo_never_parts_it_from_the_line_that_protects_the_future(
             if op == MediaOp::Sync {
                 m.file_syncs()
             } else {
-                m.atomic_replaces
+                m.writes
             }
         };
-        // One record moves the head and keeps the future. It is the undo's
-        // last sync and last replace: a clean reopen defers its epoch, which
-        // the undo reserves first, so count the undo on an identical twin.
+        // One record moves the head and keeps the future. With ping-pong
+        // durable_tail, undo does 1 WAL sync followed by 1 durable_tail write+sync;
+        // fault the WAL sync (opening + undo - 1) and the durable_tail write (opening + undo).
         let (twin, editor, _) = world();
         let undo = {
             let home = open_on(RamMedia::new(&twin), config());
@@ -182,7 +187,14 @@ fn a_crash_during_an_undo_never_parts_it_from_the_line_that_protects_the_future(
         };
         let (disk, editor, head) = world();
         let opening = count(open_on(RamMedia::new(&disk), config()).media_counters());
-        let plan = FaultPlan::crash_at(op, opening + undo, effect);
+        let nth = if op == MediaOp::Sync {
+            opening + undo - 1
+        } else {
+            // `opening` defers its incarnation (0 Write ops); `undo` issues one
+            // `MediaOp::Write` for `durable_tail` (WAL uses `MediaOp::Append`).
+            1
+        };
+        let plan = FaultPlan::crash_at(op, nth, effect);
         {
             let home = open_on(RamMedia::with_faults(&disk, plan), config());
             let error = home.session(editor).unwrap().history().undo().unwrap_err();

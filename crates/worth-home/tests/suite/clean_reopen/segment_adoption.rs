@@ -43,7 +43,7 @@ fn a_fully_indexed_attachment_needs_no_directory_sync_on_first_update() {
     insert_blob(&home, 7, id);
     let io = home.media_counters();
     let syncs = (io.full_syncs, io.namespace_syncs, io.atomic_replaces);
-    assert_eq!(syncs, (1, 0, 2));
+    assert_eq!(syncs, (2, 0, 1));
     drop(home);
     disk.crash();
     let home = open(&disk, schema(), &clock());

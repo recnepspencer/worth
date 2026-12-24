@@ -24,10 +24,25 @@ fn scope_of(rows: (&RowSpace, &RowSpace), change: &RowChange) -> Result<ScopeKey
 /// `indexes` with `changes` (from `rows.0` to `rows.1`) applied.
 pub(crate) fn feed_indexes(
     schema: &Schema,
-    mut indexes: IndexSet,
+    indexes: IndexSet,
     rows: (&RowSpace, &RowSpace),
     changes: &[RowChange],
 ) -> Result<IndexSet, Error> {
+    feed_indexes_matching(schema, indexes, rows, changes, |_| true)
+}
+
+/// Applies only indexes satisfying `include`, letting settlement-preserved
+/// probeable indexes skip redundant re-indexing.
+pub(crate) fn feed_indexes_matching(
+    schema: &Schema,
+    mut indexes: IndexSet,
+    rows: (&RowSpace, &RowSpace),
+    changes: &[RowChange],
+    include: impl Fn(&IndexDecl) -> bool,
+) -> Result<IndexSet, Error> {
+    if changes.is_empty() || !schema.indexes().iter().any(&include) {
+        return Ok(indexes);
+    }
     let mut images = Vec::new();
     let text = |key: &crate::rows::RowKey| {
         schema
@@ -115,6 +130,48 @@ pub(crate) fn feed_indexes(
     // value. Retire old keys before installing any destination keys,
     // even when the destination cluster sorts first.
     watched.sort_by_key(|change| change.after.is_some());
-    indexes.apply(schema, &watched, |_| true)?;
+    indexes.apply(schema, &watched, include)?;
     Ok(indexes)
+}
+
+/// Merges settlement-preserved probeable indexes with any post-settlement
+/// edits and any non-probeable indexes.
+pub(crate) fn finish_candidate_indexes(
+    schema: &Schema,
+    base_indexes: &IndexSet,
+    base_rows: &RowSpace,
+    rows: &RowSpace,
+    changes: &[RowChange],
+    settled: Option<(Vec<RowChange>, RowSpace, IndexSet)>,
+) -> Result<IndexSet, Error> {
+    let Some((applied, applied_rows, mut indexes)) = settled else {
+        return feed_indexes(schema, base_indexes.clone(), (base_rows, rows), changes);
+    };
+    if applied != changes {
+        let mut prior = std::collections::BTreeMap::new();
+        for change in &applied {
+            prior.insert(change.key, change.after.as_ref());
+        }
+        let mut post = Vec::new();
+        for change in changes {
+            if prior.get(&change.key).copied().flatten() != change.after.as_ref() {
+                post.push(RowChange {
+                    key: change.key,
+                    before: applied_rows.get(&change.key)?,
+                    after: change.after.clone(),
+                    phase: change.phase,
+                });
+            }
+        }
+        indexes = feed_indexes_matching(
+            schema,
+            indexes,
+            (&applied_rows, rows),
+            &post,
+            IndexDecl::probeable,
+        )?;
+    }
+    feed_indexes_matching(schema, indexes, (base_rows, rows), changes, |decl| {
+        !decl.probeable()
+    })
 }

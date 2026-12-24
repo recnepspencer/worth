@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use worth_exec::ExecutionRequestPolicy;
 use worth_id::HomeId;
-use worth_store::{SharedCachePool, StoreConfig};
+use worth_store::{SharedCachePool, StoreConfig, TailFence};
 use worth_value::Clock;
 
 use worth_relational::RolloutPosture;
@@ -23,6 +23,7 @@ pub struct HomeConfig {
     pub(crate) effect_retry: Option<worth_relational::EffectRetry>,
     pub(crate) rollout: RolloutPosture,
     max_commit_bytes: u64,
+    tail_fence: TailFence,
 }
 
 /// The default bound of each live subscription's queue: 64 entries.
@@ -48,6 +49,7 @@ impl HomeConfig {
             effect_retry: None,
             rollout: RolloutPosture::Ratchet,
             max_commit_bytes: worth_store::DEFAULT_MAX_COMMIT_BYTES,
+            tail_fence: TailFence::ManifestPinned,
         }
     }
 
@@ -117,8 +119,17 @@ impl HomeConfig {
         Ok(())
     }
 
+    /// How strict receipts fence the WAL tail (default [`TailFence::ManifestPinned`]).
+    #[must_use]
+    pub fn tail_fence(mut self, fence: TailFence) -> Self {
+        self.tail_fence = fence;
+        self
+    }
+
     pub(crate) fn store(&self) -> StoreConfig {
-        let config = StoreConfig::new(self.home).with_max_commit_bytes(self.max_commit_bytes);
+        let config = StoreConfig::new(self.home)
+            .with_max_commit_bytes(self.max_commit_bytes)
+            .with_tail_fence(self.tail_fence);
         match &self.cache {
             Some(pool) => config.with_cache_pool(pool.clone()),
             None => config,

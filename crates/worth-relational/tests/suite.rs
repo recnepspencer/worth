@@ -25,5 +25,6 @@ mod suite {
     mod hop_predicate_policies;
     mod lapsing_disclosure;
     mod multikey_numbers;
+    mod prepared_commit_parity;
     mod producer_fences;
 }

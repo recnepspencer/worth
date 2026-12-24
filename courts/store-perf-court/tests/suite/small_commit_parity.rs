@@ -14,8 +14,8 @@ use crate::config;
 const SIZES: [usize; 2] = [1 << 10, 10 << 10];
 const WARM: usize = 8;
 const ROUNDS: usize = 32;
-/// One rootless manifest per publication, as `steady_commits` measures it.
-const MANIFEST_BYTES: u64 = 85;
+/// One 64-byte ping-pong durable_tail slot per publication.
+const TAIL_SLOT_BYTES: u64 = 64;
 
 fn open() -> Store {
     Store::open(RamMedia::new(&RamDisk::new()), config())
@@ -76,16 +76,24 @@ fn owned_small_commits_allocate_and_write_exactly_as_borrowed_single_frame_commi
             "{len} B: {owned:?}"
         );
         let rounds = ROUNDS as u64;
-        assert_eq!(owned_media.writes, rounds, "{len} B: one append per commit");
         assert_eq!(
-            owned_media.full_syncs, rounds,
-            "{len} B: one sync per commit"
+            owned_media.writes,
+            2 * rounds,
+            "{len} B: one WAL append + one durable_tail slot write per commit"
         );
-        assert_eq!(owned_media.atomic_replaces, rounds, "{len} B");
+        assert_eq!(
+            owned_media.full_syncs,
+            2 * rounds,
+            "{len} B: one WAL sync + one durable_tail sync per commit"
+        );
+        assert_eq!(
+            owned_media.atomic_replaces, 0,
+            "{len} B: zero manifest replaces"
+        );
         assert_eq!(
             owned_media.write_bytes,
-            rounds * (24 + len as u64 + MANIFEST_BYTES),
-            "{len} B: one 24-byte frame header per record"
+            rounds * (24 + len as u64 + TAIL_SLOT_BYTES),
+            "{len} B: one 24-byte frame header + 64-byte tail slot per record"
         );
         per_size.push(owned);
     }

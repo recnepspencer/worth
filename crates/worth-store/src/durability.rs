@@ -25,6 +25,21 @@ pub enum Durability {
     MemoryOnly,
 }
 
+/// How strict receipts fence the durable WAL tail against the manifest.
+#[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
+pub enum TailFence {
+    /// Advance the 2-slot ping-pong `durable_tail` watermark on every durable
+    /// receipt so recovery refuses silent WAL truncation and read-only
+    /// snapshots observe every receipt immediately.
+    #[default]
+    ManifestPinned,
+    /// Rely on the WAL's power-loss full sync (`StrictFullSync`, satisfying
+    /// `SealedWalReceipt` A1-A3) for per-commit receipts (1 WAL fsync total),
+    /// advancing the durable watermark on `checkpoint`, `close`,
+    /// `cover_archive_tail`, and on-demand [`crate::Store::fence_tail`].
+    WalDurable,
+}
+
 /// A log sequence number: the position of a record in the WAL.
 #[derive(Clone, Copy, Debug, Default, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub struct Lsn(u64);

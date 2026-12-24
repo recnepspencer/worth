@@ -17,7 +17,7 @@ use crate::recovery::{inspect, Recovered, RecoveredRecord, RecoveryReader};
 use crate::wal::{Need, WalLog, WalSettings};
 use crate::{
     BlobStore, Commit, DirectoryMode, Durability, DurablyCommitted, Error, FsMedia, Lsn, Media,
-    MediaCounterSnapshot, PageRef, PagedNodeStore, PendingCommit, Recovery, StoreConfig,
+    MediaCounterSnapshot, PageRef, PagedNodeStore, PendingCommit, Recovery, StoreConfig, TailFence,
 };
 
 /// The target of one open. Keep the path unopened until the caller's
@@ -47,6 +47,7 @@ pub struct Store {
     pub(crate) checkpoints: Mutex<()>,
     /// The admission ceiling of one logical commit.
     pub(crate) max_commit_bytes: u64,
+    pub(crate) tail_fence: TailFence,
 }
 
 pub(crate) enum OpenEpoch {
@@ -214,8 +215,9 @@ impl Store {
             tip,
             recovery,
             deferred,
+            tail,
         } = recovered;
-        let manifest = Arc::new(OpenManifest::new(manifest, health, deferred));
+        let manifest = Arc::new(OpenManifest::new(manifest, health, deferred, tail));
         blobs.gate(manifest.gate());
         let wal = open_wal(tip);
         let store = Self {
@@ -229,6 +231,7 @@ impl Store {
             manifest,
             checkpoints: Mutex::new(()),
             max_commit_bytes: config.max_commit_bytes,
+            tail_fence: config.tail_fence,
         };
         // Replica export scratch never outlives the open that wrote it.
         crate::media::sweep(store.media.as_ref(), crate::media::EXPORT_DIR)?;
@@ -257,14 +260,29 @@ impl Store {
     }
 
     fn receipt<T>(&self, pending: PendingCommit<T>) -> Result<DurablyCommitted<T>, Error> {
-        let coverage = self.sync_through(pending.lsn().get())?;
+        let pin_tail = self.tail_fence == TailFence::ManifestPinned;
+        let coverage = self.sync_through(pending.lsn().get(), pin_tail)?;
         pending.settle(coverage)
     }
 
     // Enter publication without WAL leadership or the WAL state lock.
-    fn sync_through(&self, lsn: u64) -> Result<crate::manifest::Coverage, Error> {
+    fn sync_through(&self, lsn: u64, pin_tail: bool) -> Result<crate::manifest::Coverage, Error> {
         self.wal.drive(lsn, Need::Durable)?;
-        self.manifest.cover(self.media.as_ref(), &self.wal, lsn)
+        self.manifest
+            .cover(self.media.as_ref(), &self.wal, lsn, pin_tail)
+    }
+
+    /// Durably advances the on-disk `durable_tail` floor to the current synced
+    /// WAL tip, even when opened with [`TailFence::WalDurable`]. Call before
+    /// handing a directory to an external read-only snapshot reader if no
+    /// checkpoint or close has fenced the tail yet.
+    pub fn fence_tail(&self) -> Result<Lsn, Error> {
+        let last = self.wal.last_lsn();
+        if last == 0 {
+            return Ok(Lsn::ZERO);
+        }
+        self.sync_through(last, true)?;
+        Ok(Lsn::new(last))
     }
 
     /// Waits for a full sync covering `pending` and returns the proof.
@@ -277,6 +295,16 @@ impl Store {
         self.receipt(pending)
     }
 
+    /// Writes `pending` to the WAL without fsyncing (`Need::Written`).
+    /// Used for evictable, recomputable tier-2 memo saves so they avoid
+    /// fsyncs and piggyback durability on the next commit, checkpoint, or close.
+    pub fn write_through<T>(&self, pending: PendingCommit<T>) -> Result<(), Error> {
+        if !pending.issued_by(self.manifest.issuer()) {
+            return Err(Error::ForeignCommit);
+        }
+        self.complete(pending, Durability::CheckpointSync).map(drop)
+    }
+
     /// Explicit maintenance promotes a shown memory tail without advancing custody.
     pub fn cover_archive_tail(&self, shown: u64) -> Result<(), Error> {
         {
@@ -285,7 +313,7 @@ impl Store {
                 return Ok(());
             }
         }
-        self.sync_through(shown).map(drop)
+        self.sync_through(shown, true).map(drop)
     }
 
     /// The LSN of the last record committed.

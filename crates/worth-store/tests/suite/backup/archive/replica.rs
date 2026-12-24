@@ -212,10 +212,15 @@ fn damaged_uncovered_tail_reuses_position_but_never_the_export_cursor() {
     old.resume(point).unwrap();
 
     let disk = RamDisk::new();
-    // The base export publishes its scratch descriptor on the source's own
-    // media: the fourth publication is the commit's.
-    let plan = FaultPlan::crash_at(MediaOp::AtomicReplace, 4, FaultEffect::CrashBefore);
-    let (source, _) = Store::open(RamMedia::with_faults(&disk, plan), config(1)).unwrap();
+    // Crash before the second commit publishes its durable_tail floor, leaving
+    // WAL frame 2 written and synced on disk but uncovered.
+    let media = crate::ScriptedMedia::new(RamMedia::new(&disk)).stopping_at_named(
+        MediaOp::Write,
+        |name| name == "durable_tail",
+        2,
+        None,
+    );
+    let (source, _) = Store::open(media, config(1)).unwrap();
     append(&source, 1);
     let (mut cursor, seed) = export(&source);
     cursor.resume(seed.point()).unwrap();

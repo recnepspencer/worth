@@ -107,10 +107,12 @@ fn burst(ops: usize) -> Burst {
 fn burst_publications_follow_strict_receipts_and_reclaim_stays_within_budget() {
     let small = burst(500);
     let large = burst(5_000);
-    // One publication per ten operations plus open, checkpoint and reopen.
-    // No extras from buffered writes, segment rolls or reclaim.
-    assert_eq!(small.whole.count("replace", "manifest"), 50 + 3);
-    assert_eq!(large.whole.count("replace", "manifest"), 500 + 3);
+    // Only open, checkpoint and reopen replace the manifest; strict receipts
+    // advance durable_tail in place without manifest atomic_replace churn.
+    assert_eq!(small.whole.count("replace", "manifest"), 3);
+    assert_eq!(large.whole.count("replace", "manifest"), 3);
+    assert_eq!(small.whole.count("write", "durable_tail"), 50);
+    assert_eq!(large.whole.count("write", "durable_tail"), 500);
     // Half of 500 blobs is garbage: 250 objects and their 250 chunks.
     assert_eq!(large.deleted, 500);
     assert_eq!(large.passes, 500usize.div_ceil(PASS_ARTIFACTS as usize));

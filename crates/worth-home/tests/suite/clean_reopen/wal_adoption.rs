@@ -16,7 +16,7 @@ fn a_checkpointed_wal_needs_only_the_batch_sync_on_activation() {
     home.act(MAIN, |tx| tx.put_record(principal(7), vec![Value::UInt(9)]))
         .unwrap();
     let io = home.media_counters();
-    // One append and its sync; the reservation, then the coverage.
+    // One WAL append+sync, one durable_tail write+sync; one manifest reservation, zero namespace syncs.
     assert_eq!(
         (
             io.writes,
@@ -24,7 +24,7 @@ fn a_checkpointed_wal_needs_only_the_batch_sync_on_activation() {
             io.namespace_syncs,
             io.atomic_replaces
         ),
-        (1, 1, 0, 2)
+        (2, 2, 0, 1)
     );
     assert_eq!(home.last_lsn().get(), base + 2);
     drop(home);
@@ -61,8 +61,8 @@ fn an_interrupted_tip_recreation_must_sync_before_the_next_reservation() {
     home.act(MAIN, |tx| tx.put_record(principal(7), vec![Value::UInt(3)]))
         .unwrap();
     let io = home.media_counters();
-    // The tip and its name, then the batch.
-    assert_eq!((io.full_syncs, io.namespace_syncs), (2, 1));
+    // The tip and its name, then the batch and durable_tail sync.
+    assert_eq!((io.full_syncs, io.namespace_syncs), (3, 1));
     drop(home);
     disk.crash();
     let (home, reopened) = reopen(&disk);

@@ -293,6 +293,7 @@ fn cold_inspection_ignores_unpublished_and_torn_frames_without_repair() {
     in_directory("torn-reader", |path| {
         let (home, owner) = create(path);
         let manifest = fs::read(path.join("manifest")).unwrap();
+        let tail = fs::read(path.join("durable_tail")).ok();
         home.session(owner)
             .unwrap()
             .act::<DriveEdit, _>(Run::Fresh, owner, None, |d| d.insert(Doc { size: 99 }))
@@ -312,6 +313,10 @@ fn cold_inspection_ignores_unpublished_and_torn_frames_without_repair() {
         // Crash after appending but before publishing coverage. Test both
         // a valid unacknowledged frame and a partial final frame.
         fs::write(path.join("manifest"), manifest).unwrap();
+        match tail {
+            Some(bytes) => fs::write(path.join("durable_tail"), bytes).unwrap(),
+            None => drop(fs::remove_file(path.join("durable_tail"))),
+        }
         let wal = fs::read_dir(path.join("wal"))
             .unwrap()
             .next()

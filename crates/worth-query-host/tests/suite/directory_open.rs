@@ -349,6 +349,7 @@ fn incompatible_wal_payload_precedes_wal_blob_and_lease_repair() {
         fs::write(&wal, valid).unwrap();
         refused(path, ExistingOnly, HOME, "STORE_CORRUPT");
         fs::write(path.join("manifest"), manifest).unwrap();
+        let _ = fs::remove_file(path.join("durable_tail"));
         let (_home, report) = open(path, ExistingOnly, HOME).unwrap();
         assert_eq!(report.epoch, 3);
         assert_eq!(report.replayed, 1);

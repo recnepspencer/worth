@@ -12,7 +12,7 @@ use worth_exec::{unbounded_budget, ExecutionBudget, ExecutionRequestPolicy};
 use worth_id::HomeId;
 use worth_query_decl::WorthAction;
 use worth_relational::RolloutPosture;
-use worth_store::{SharedCachePool, StorageBudgetEnvelope};
+use worth_store::{SharedCachePool, StorageBudgetEnvelope, TailFence};
 use worth_value::{Clock, KeyProvider, SystemClock};
 
 use crate::memo::MemoBudget;
@@ -64,6 +64,7 @@ pub struct HomeConfig {
     effect_retry: Option<crate::EffectRetry>,
     pub(crate) rollout: RolloutPosture,
     max_commit_bytes: u64,
+    tail_fence: TailFence,
 }
 
 const MIB: u64 = 1 << 20;
@@ -102,6 +103,7 @@ impl HomeConfig {
             rollout: RolloutPosture::default(),
             effect_retry: None,
             max_commit_bytes: worth_store::DEFAULT_MAX_COMMIT_BYTES,
+            tail_fence: TailFence::ManifestPinned,
         }
     }
 
@@ -290,6 +292,13 @@ impl HomeConfig {
         Ok(self)
     }
 
+    /// How strict receipts fence the WAL tail (default [`TailFence::ManifestPinned`]).
+    #[must_use]
+    pub fn tail_fence(mut self, fence: TailFence) -> Self {
+        self.tail_fence = fence;
+        self
+    }
+
     /// The home's clock.
     pub fn clock(&self) -> &Arc<dyn Clock> {
         &self.clock
@@ -306,6 +315,7 @@ impl HomeConfig {
             )
             .live_capacity(self.live_capacity)
             .with_max_commit_bytes(self.max_commit_bytes)
+            .tail_fence(self.tail_fence)
             .rollout(self.rollout);
         match self.effect_retry {
             Some(policy) => config.effect_retry(policy),

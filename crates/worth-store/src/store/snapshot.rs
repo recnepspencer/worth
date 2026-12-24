@@ -3,7 +3,7 @@
 //! A checkpoint can retire that prefix or reuse slots only after publishing
 //! a new generation, so repeat a racing rebuild against that publication.
 use super::{OpenEpoch, Opening, Store};
-use crate::manifest::{Manifest, OpenManifest, MANIFEST_NAME};
+use crate::manifest::{decode_tail, Manifest, OpenManifest, TailWriter, MANIFEST_NAME, TAIL_NAME};
 use crate::media::FusedMedia;
 use crate::recovery::{load_pages, scan::scan_to, validate_manifest};
 use crate::wal::{Segment, WalTip};
@@ -26,7 +26,21 @@ impl SnapshotDirectory {
     }
 
     fn manifest(&self) -> Result<Manifest, Error> {
-        Manifest::decode(&self.0.published(MANIFEST_NAME)?)
+        let mut manifest = Manifest::decode(&self.0.published(MANIFEST_NAME)?)?;
+        match self.0.published(TAIL_NAME) {
+            Ok(bytes) => {
+                if let Some(tail) = decode_tail(&bytes, manifest.home, manifest.epoch) {
+                    manifest.durable_through = manifest.durable_through.max(tail.durable_through);
+                }
+            }
+            Err(Error::NotFound { .. })
+            | Err(Error::Media {
+                kind: std::io::ErrorKind::NotFound,
+                ..
+            }) => {}
+            Err(error) => return Err(error),
+        }
+        Ok(manifest)
     }
 }
 
@@ -119,13 +133,19 @@ impl Store {
             snapshot: Some(dir.clone()),
             home: config.home,
             epoch: RecoveryEpoch::new(manifest.epoch),
-            manifest: Arc::new(OpenManifest::new(manifest.clone(), media.health(), None)),
+            manifest: Arc::new(OpenManifest::new(
+                manifest.clone(),
+                media.health(),
+                None,
+                TailWriter::default(),
+            )),
             media,
             wal,
             pages,
             blobs,
             checkpoints: Mutex::new(()),
             max_commit_bytes: config.max_commit_bytes,
+            tail_fence: config.tail_fence,
         };
         Ok((store, value))
     }

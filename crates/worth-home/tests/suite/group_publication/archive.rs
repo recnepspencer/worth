@@ -102,7 +102,8 @@ fn archive_drain_cannot_split_a_group_or_release_its_charges() {
         outcomes.map(|o| o.into_result().unwrap().lsn()),
         [start + 1, start + 2]
     );
-    assert_eq!(home.media_counters().since(&before).full_syncs, 1);
+    // One WAL full sync for the group plus two durable_tail syncs (leader + group).
+    assert_eq!(home.media_counters().since(&before).full_syncs, 3);
     let status = home.archive_step(&mut archive, 16).unwrap();
     assert_eq!(status.acknowledged.unwrap().through(), start + 2);
     home.end_archive([4; 32], ArchiveEnd::Drain).unwrap();

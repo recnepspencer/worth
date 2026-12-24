@@ -96,7 +96,8 @@ fn sixty_drag_commits_sync_nothing_and_adoption_syncs_once() {
     );
     let before = home.media_counters();
     gesture.adopt().unwrap();
-    assert_eq!(home.media_counters().since(&before).syncs(), 1);
+    let adopted = home.media_counters().since(&before);
+    assert_eq!((adopted.syncs(), adopted.atomic_replaces), (2, 0));
     assert_eq!(session.pin().unwrap().view(bolt).unwrap().x, 60);
 }
 

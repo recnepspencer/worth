@@ -26,6 +26,12 @@ pub(crate) enum FenceCheck {
         node: Arc<worth_relational::CommitNode>,
         reverting: bool,
     },
+    Preview {
+        base: Arc<worth_relational::DbRoot>,
+        invariant_digest: worth_relational::InvariantSetDigest,
+        actor: Option<EntityId>,
+        preview_at: Timestamp,
+    },
 }
 
 use crate::Error;

@@ -24,16 +24,14 @@ pub struct CommitRecord {
     pub branch: BranchId,
     pub(crate) kind: CommitKind,
     pub advance: Advance,
-    /// The immutable input to a merge or pick. Only a merge extends
-    /// the graph and Lamport clock with this second parent.
+    /// Immutable input to a merge or pick (only merges extend graph/clock).
     pub(crate) source: Option<CommitId>,
     pub(crate) undo_group: u64,
     pub(crate) derived: crate::derived::DerivedDelta,
     pub writes: Vec<LoggedWrite>,
     pub home: Vec<LoggedWrite>,
     pub effects: Vec<EffectIntent>,
-    /// The rule set the commit's rows are known to keep, decided when it
-    /// was sealed, so replay under a newer program stamps what was checked.
+    /// Rule set checked at seal time for replay under newer programs.
     pub(crate) reconciled: InvariantSetDigest,
     pub meta: Attribution,
 }
@@ -213,17 +211,11 @@ impl RootDelta {
             _ => None,
         }
     }
-}
-
-impl WorthBinaryValue for RootDelta {
-    const FINGERPRINT: TypeFingerprint =
-        TypeFingerprint::__derived_new("worth.relational.root_delta", 16)
-            .__derived_field("bootstrap", Option::<Genesis>::FINGERPRINT)
-            .__derived_field("declarations", DeclarationBinding::FINGERPRINT)
-            .__derived_field("commit", CommitRecord::FINGERPRINT);
-    const MIN_WIRE_BYTES: usize = 1;
-
-    fn encode(&self, out: &mut ColumnWriter) -> Result<(), Error> {
+    pub(super) fn encode_with_commit(
+        &self,
+        out: &mut ColumnWriter,
+        encoded_commit: Option<&worth_value::ColumnBytes<CommitRecord>>,
+    ) -> Result<(), Error> {
         match self {
             Self::Transaction {
                 ops,
@@ -232,8 +224,8 @@ impl WorthBinaryValue for RootDelta {
             } => {
                 out.write_tag_u8(0);
                 out.write(&u32::try_from(ops.len()).map_err(|_| bad("ref count"))?)?;
-                for op in ops {
-                    op.write(out)?;
+                for (index, op) in ops.iter().enumerate() {
+                    op.write_with(out, (index == 0).then_some(encoded_commit).flatten())?;
                 }
                 out.write(writes)?;
                 put_effects(out, effects)
@@ -249,6 +241,19 @@ impl WorthBinaryValue for RootDelta {
                 out.write(bootstrap)
             }
         }
+    }
+}
+
+impl WorthBinaryValue for RootDelta {
+    const FINGERPRINT: TypeFingerprint =
+        TypeFingerprint::__derived_new("worth.relational.root_delta", 16)
+            .__derived_field("bootstrap", Option::<Genesis>::FINGERPRINT)
+            .__derived_field("declarations", DeclarationBinding::FINGERPRINT)
+            .__derived_field("commit", CommitRecord::FINGERPRINT);
+    const MIN_WIRE_BYTES: usize = 1;
+
+    fn encode(&self, out: &mut ColumnWriter) -> Result<(), Error> {
+        self.encode_with_commit(out, None)
     }
 
     fn decode(input: &mut ColumnReader<'_>) -> Result<Self, Error> {
@@ -276,11 +281,18 @@ impl WorthBinaryValue for RootDelta {
 }
 
 impl RefOp {
-    fn write(&self, out: &mut ColumnWriter) -> Result<(), Error> {
+    fn write_with(
+        &self,
+        out: &mut ColumnWriter,
+        encoded_commit: Option<&worth_value::ColumnBytes<CommitRecord>>,
+    ) -> Result<(), Error> {
         match self {
             Self::PublishCommit(commit) => {
                 out.write_tag_u8(0);
-                out.write(commit.as_ref())?;
+                match encoded_commit {
+                    Some(pre) => out.write_column_bytes(pre)?,
+                    None => out.write(commit.as_ref())?,
+                }
                 out.write(&commit.derived.explicit())?;
                 if commit.derived.explicit() {
                     commit.derived.write(out)?;
@@ -349,15 +361,13 @@ impl RefOp {
             2 => Self::OpenRef {
                 branch: get_branch(input)?,
                 from: get_branch(input)?,
-                origin: if input.read()? {
-                    RefOrigin::LandedCommit
-                } else {
-                    RefOrigin::BranchHead
+                origin: match input.read()? {
+                    true => RefOrigin::LandedCommit,
+                    false => RefOrigin::BranchHead,
                 },
-                durability: if input.read()? {
-                    DurabilityPolicy::PowerLossDurable
-                } else {
-                    DurabilityPolicy::MemoryOnly
+                durability: match input.read()? {
+                    true => DurabilityPolicy::PowerLossDurable,
+                    false => DurabilityPolicy::MemoryOnly,
                 },
                 pinned: input.read()?,
                 ceiling: get_ceiling(input)?,
@@ -379,8 +389,6 @@ impl RefOp {
     }
 }
 
-/// A fork's grant ceiling: its head, then as many domain digests as the
-/// head counts.
 fn get_ceiling(input: &mut ColumnReader<'_>) -> Result<ForkGrantCeiling, Error> {
     let head = input.read()?;
     let count = ForkGrantCeiling::stored_count(head).ok_or_else(|| bad("fork grant ceiling"))?;
