@@ -127,6 +127,7 @@ impl Home {
         live: &mut Live,
         transition: &Transition,
         touched: &Touched<'_>,
+        interrupted: &mut BTreeSet<u64>,
         woken: &mut Vec<worth_signal::Wakes>,
     ) {
         if live.watches.is_empty() {
@@ -167,6 +168,7 @@ impl Home {
                 (true, Some(now)) => watch.adopt(id, routes, now),
                 (true, None) | (false, _) => {
                     if watch.repost(id, routes, now) {
+                        interrupted.insert(id);
                         if change.authority
                             && lost_assignment(watch, before, after).unwrap_or(false)
                         {
@@ -194,13 +196,12 @@ impl Home {
         }
     }
 
-    /// A newly visible class edge must give the same stream reset as a
-    /// formerly hidden edge moving into sight. No old reading changed, so
-    /// the posture itself stays put. Hidden placements wake nobody.
+    /// Visible births reset streams just like hidden edges moving into sight.
     pub(super) fn class_placements(
         &self,
         live: &mut Live,
         transition: &Transition,
+        interrupted: &BTreeSet<u64>,
         audience_at: Option<worth_value::Timestamp>,
         wakes: &mut Vec<worth_signal::Wakes>,
     ) {
@@ -209,8 +210,11 @@ impl Home {
             return;
         }
         let roots = (&*transition.before, &*transition.after);
-        for watch in live.watches.values_mut() {
-            if Some(watch.branch) != touched.branch || watch.entry_only() {
+        for (id, watch) in &mut live.watches {
+            if interrupted.contains(id)
+                || Some(watch.branch) != touched.branch
+                || watch.entry_only()
+            {
                 continue;
             }
             let hidden = audience_at.is_some_and(|at| {
@@ -270,9 +274,8 @@ impl Home {
                         }
                     }
                 }
-                // With a stable epoch only new class children can have
-                // deciding edges here. Their edges were checked above.
-                // Never walk all existing siblings to judge a hidden birth.
+                // At a stable epoch only new children can have deciding
+                // edges. Those were checked above, so skip their siblings.
                 if old.relation_epoch == new.relation_epoch {
                     return Ok(Some(false));
                 }

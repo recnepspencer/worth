@@ -9,7 +9,7 @@
 //! A subscription narrowed to a [`worth_relational::WatchFootprint`] is told nothing of a
 //! commit that changes none of what it reads.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use worth_authz::{Audience, Authorizer, Disclosure, RowRef};
 use worth_id::{BranchId, CommitId, EntityId, SchemaAspectId};
@@ -236,6 +236,7 @@ impl Home {
         &self,
         live: &mut Live,
         step: &super::shown::Transition,
+        interrupted: &BTreeSet<u64>,
         wakes: &mut Vec<Wakes>,
     ) {
         let Some(branch) = step.staged.branch else {
@@ -248,8 +249,14 @@ impl Home {
         let (before, after) = (&*step.before, &*step.after);
         let mut lagged = Vec::new();
         let at = self.now();
-        if step.change.is_none() && !self.shared.schema.policy().inheriting().is_empty() {
-            self.class_placements(live, step, at.as_ref().ok().copied(), wakes);
+        // A home authority write can recheck only a subset of readers.
+        // Only a branch move already covers every watch on this branch.
+        let moved = step
+            .change
+            .as_ref()
+            .is_some_and(|change| change.branches.binary_search(&branch).is_ok());
+        if !moved && !self.shared.schema.policy().inheriting().is_empty() {
+            self.class_placements(live, step, interrupted, at.as_ref().ok().copied(), wakes);
         }
         let roots = (before, after);
         let matched = live.matched(self, branch, roots, changes, at.as_ref().ok().copied());
