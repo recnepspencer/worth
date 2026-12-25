@@ -8,7 +8,9 @@ use worth_id::{u32_to_usize, usize_to_u64};
 
 use crate::crc32c::checksum;
 use crate::little_endian::LeWriter;
-use crate::pages::disk_index::{ChildrenBuf, DiskIndex};
+use crate::pages::checkpoint_view::CheckpointSnapshot;
+use crate::pages::collection::SlotBits;
+use crate::pages::disk_index::DiskIndex;
 use crate::pages::index_cache::{BlockCache, ChildrenCache};
 use crate::pages::index_wire::{
     children_wire_bytes, decode_children, directory_bytes, verify_children_raw, write_slot_entry,
@@ -19,7 +21,7 @@ use crate::pages::index_wire::{
 };
 use crate::pages::table::{PublishedIndex, Slot};
 use crate::pages::MAX_PAGE_CHILDREN;
-use crate::{Error, Media, PageRef};
+use crate::{Error, PageRef};
 
 pub(super) struct IndexBuilder {
     ctx: IndexContext,
@@ -29,27 +31,24 @@ pub(super) struct IndexBuilder {
 }
 
 pub(super) fn encode_table(
-    disk: Option<&DiskIndex>,
+    snap: &CheckpointSnapshot,
     overlay: &BTreeMap<u64, (u64, Slot)>,
     meta: (u64, u64, u64),
-    io: (&dyn Media, &ChildrenBuf),
+    reach: &SlotBits,
     target: (String, IndexContext, &[PageRef], &BTreeSet<u64>),
 ) -> Result<(Vec<u8>, PublishedIndex), Error> {
     let (slot_count, min_new_generation, seq) = meta;
-    let (media, buf) = io;
     let (name, ctx, roots, retiring) = target;
     let total = usize::try_from(slot_count).map_err(|_| Error::Exhausted)?;
     let mut build = IndexBuilder::with_capacity(ctx, total, retiring.len());
-    let disk_slots = disk.map_or(0, |d| d.slot_count);
-    if let Some(disk) = disk {
-        disk.for_each_slot(media, |slot, entry| {
-            if let Some((_, state)) = overlay.get(&slot) {
-                build.push_overlay(slot, state, retiring)?;
-            } else {
-                build.push_disk(slot, entry, retiring, disk, media, buf)?;
-            }
-            Ok(())
-        })?;
+    let disk_slots = snap.disk_slot_count();
+    for (idx, &entry) in snap.disk_slots().iter().enumerate() {
+        let slot = usize_to_u64(idx);
+        if let Some((_, state)) = overlay.get(&slot) {
+            build.push_overlay(slot, state, retiring)?;
+        } else {
+            build.push_disk(slot, entry, retiring, snap, reach)?;
+        }
     }
     let fallback_gen = min_new_generation.saturating_sub(1);
     for slot in disk_slots..slot_count {
@@ -125,24 +124,22 @@ impl IndexBuilder {
         slot: u64,
         entry: DiskSlot,
         retiring: &BTreeSet<u64>,
-        disk: &DiskIndex,
-        media: &dyn Media,
-        buf: &ChildrenBuf,
+        snap: &CheckpointSnapshot,
+        reach: &SlotBits,
     ) -> Result<(), Error> {
         if entry.live && retiring.contains(&slot) {
             self.retiring_gens.push((slot, entry.generation));
             self.slots.push(DiskSlot::free(entry.generation));
         } else if entry.live {
             let off = if entry.child_count > 0 {
-                let raw = buf.read_raw(disk, media, entry)?;
-                let id = (slot, entry.generation);
-                verify_children_raw(&disk.name, id, &raw, entry.child_count, disk.ctx)?;
-                let body = raw
-                    .get(..raw.len().saturating_sub(4))
-                    .ok_or_else(|| Error::corrupt(&disk.name, 0, "short children record"))?;
+                let body = if reach.contains(slot) {
+                    snap.children_body_verified(entry)?
+                } else {
+                    snap.children_body_checked(slot, entry)?
+                };
                 let start = self.children.len();
                 self.children.extend_from_slice(body);
-                self.append_children_crc(id, start)
+                self.append_children_crc((slot, entry.generation), start)
             } else {
                 0
             };

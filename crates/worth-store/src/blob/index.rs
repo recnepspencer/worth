@@ -36,6 +36,10 @@ pub(crate) struct SegmentState {
     pub(crate) live: u64,
     /// Its entries changed since its index file was written.
     pub(crate) dirty: bool,
+    /// An entry left this segment (superseded, removed, or compacted):
+    /// rewriting its index file would drop that entry, so only full
+    /// `persist` (after syncing every newer segment) may rewrite it.
+    pub(crate) lost_entries: bool,
 }
 
 impl SegmentState {
@@ -106,6 +110,7 @@ impl BlobIndex {
     pub(super) fn persisted(&mut self, segment: u64) {
         if let Some(state) = self.segments.get_mut(&segment) {
             state.dirty = false;
+            state.lost_entries = false;
         }
     }
 
@@ -123,6 +128,7 @@ impl BlobIndex {
             && let Some(segment) = self.segments.get_mut(&old.at.segment)
         {
             segment.dirty = true;
+            segment.lost_entries = true;
         }
     }
 
@@ -132,6 +138,7 @@ impl BlobIndex {
             segment.live = if gained {
                 segment.live + at.len
             } else {
+                segment.lost_entries = true;
                 segment.live.saturating_sub(at.len)
             };
             segment.dirty = true;
@@ -259,6 +266,7 @@ impl BlobIndex {
                 durable: HEADER_BYTES,
                 live: 0,
                 dirty: false,
+                lost_entries: false,
             },
         );
         self.active = Some(segment);
@@ -332,6 +340,10 @@ impl BlobIndex {
             .map(|(id, state)| (*id, *state))
     }
 
+    pub(crate) fn is_active(&self, segment: u64) -> bool {
+        self.active == Some(segment)
+    }
+
     /// Adopts a recovered segment (`active` for the newest).
     pub(super) fn adopt(&mut self, segment: u64, len: u64, dirty: bool, active: bool) {
         self.segments.insert(
@@ -341,6 +353,7 @@ impl BlobIndex {
                 durable: len,
                 live: 0,
                 dirty,
+                lost_entries: false,
             },
         );
         if active {

@@ -17,11 +17,13 @@ mod suite {
     mod blob_lease_log_bounds;
     mod blob_overlays;
     mod blob_recovery_index;
+    mod blob_sealed_index_recovery;
     mod blob_segment_compaction;
     mod blob_staging;
     mod blob_store;
     mod blob_upload_crashes;
     mod blob_upload_scaling;
+    mod checkpoint_bulk_collection;
     mod checkpoint_publication;
     mod checksums;
     mod chunked_wal;
