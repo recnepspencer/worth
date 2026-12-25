@@ -19,11 +19,12 @@ mod seam;
 
 pub use counters::{MediaCounterObserver, MediaCounterSnapshot};
 pub use faults::{FaultEffect, FaultPlan};
-pub use fs_media::FsMedia;
+pub use fs_media::{FsMedia, ReaderExclusion};
 pub use ram_disk::RamDisk;
 pub use ram_media::RamMedia;
 pub use seam::{AchievedDurability, Media, SyncStrength, WriterLease};
 
+pub(crate) use fs_media::ReaderShare;
 pub(crate) use fused::{FusedMedia, Health};
 pub(crate) use scratch::{sweep, ScratchMedia, EXPORT_DIR};
 pub(crate) use seam::{read_all, sync_full};

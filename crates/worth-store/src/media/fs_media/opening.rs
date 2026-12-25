@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 use cap_std::fs::Dir;
 
 #[cfg(windows)]
-use super::{namespace_error, windows_namespace};
+use super::windows_namespace;
 use super::{ArtifactAppendHandleCache, FsMedia, LOCK_NAME};
 use crate::{DirectoryMode, Error, MediaOp};
 
@@ -154,4 +154,21 @@ impl FsMedia {
             Err(std::fs::TryLockError::Error(e)) => Err(Error::io(MediaOp::Lock, LOCK_NAME, &e)),
         }
     }
+}
+
+/// Whether an entry is the media's own, not an artifact.
+pub(super) fn private(name: &str) -> bool {
+    #[cfg(windows)]
+    if windows_namespace::is_tombstone(name) {
+        return true;
+    }
+    name == LOCK_NAME
+}
+
+/// A path failure after opening the directory cannot establish absence.
+pub(super) fn namespace_error(error: std::io::Error) -> std::io::Error {
+    if error.kind() == std::io::ErrorKind::NotFound {
+        return std::io::Error::other(error);
+    }
+    error
 }

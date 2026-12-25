@@ -88,7 +88,8 @@ pub use error::{BudgetResource, Error, MediaOp};
 pub use manifest::{ClusterConfig, ClusterGenesis, ClusterId, LogCoord, MemberKey, StoreRole};
 pub use media::{
     AchievedDurability, DirectoryMode, FaultEffect, FaultPlan, FsMedia, Media,
-    MediaCounterObserver, MediaCounterSnapshot, RamDisk, RamMedia, SyncStrength, WriterLease,
+    MediaCounterObserver, MediaCounterSnapshot, RamDisk, RamMedia, ReaderExclusion, SyncStrength,
+    WriterLease,
 };
 pub use pages::{PageRef, PagedNodeStore, PinnedFrame, RootPin, MAX_PAGE_BYTES, MAX_PAGE_CHILDREN};
 pub use recovery::{RecoveredRecord, Recovery, RecoveryReader, RecoveryReport};

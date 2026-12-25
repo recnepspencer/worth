@@ -7,6 +7,7 @@ use worth_store::{
 
 use crate::{config, scratch_dir};
 
+mod removal;
 mod snapshots;
 #[cfg(windows)]
 mod windows_namespace;
@@ -144,32 +145,6 @@ fn windows_sync_requires_write_access_and_counts_only_successful_flushes() {
     media.sync_namespace("data").unwrap();
     assert_eq!(media.observer().snapshot().since(&before).syncs(), 2);
     assert_eq!(media.read_range("data/file", 0, 5).unwrap(), b"\0\0\0\0x");
-}
-
-#[cfg(windows)]
-#[test]
-fn removing_an_open_artifact_cannot_report_success_while_the_name_is_pending_delete() {
-    let dir = scratch_dir("open-artifact");
-    let media = FsMedia::open(&dir).unwrap();
-    media.atomic_replace("old", b"old").unwrap();
-    let _reader = std::fs::File::open(dir.join("old")).unwrap();
-    let result = media.remove("old");
-    match result {
-        Ok(()) => {
-            assert_eq!(media.stat("old").unwrap(), None);
-            media.write_at("old", 0, b"new").unwrap();
-        }
-        Err(error) => {
-            assert!(matches!(
-                error,
-                Error::Media {
-                    op: worth_store::MediaOp::Remove,
-                    ..
-                }
-            ));
-            assert_eq!(media.observer().snapshot().removals, 0);
-        }
-    }
 }
 
 #[test]

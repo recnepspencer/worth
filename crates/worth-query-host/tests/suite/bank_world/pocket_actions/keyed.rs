@@ -145,6 +145,10 @@ impl Media for LoseReply {
     fn lock(&self) -> Result<WriterLease, Error> {
         self.disk.lock()
     }
+    fn exclude_readers(&self, name: &str) -> Result<Option<worth_store::ReaderExclusion>, Error> {
+        self.disk.exclude_readers(name)
+    }
+
     fn read_range(&self, name: &str, offset: u64, len: usize) -> Result<Vec<u8>, Error> {
         self.disk.read_range(name, offset, len)
     }

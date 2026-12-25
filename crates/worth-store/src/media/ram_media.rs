@@ -150,6 +150,10 @@ impl Media for RamMedia {
         Ok(lease)
     }
 
+    fn exclude_readers(&self, _: &str) -> Result<Option<crate::ReaderExclusion>, Error> {
+        Ok(Some(crate::ReaderExclusion::unshared()))
+    }
+
     fn read_range(&self, name: &str, offset: u64, len: usize) -> Result<Vec<u8>, Error> {
         let bytes = self.run(MediaOp::Read, name, |state, _| {
             state.read_range(name, offset, len)

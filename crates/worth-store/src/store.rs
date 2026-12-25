@@ -216,7 +216,9 @@ impl Store {
             recovery,
             deferred,
             tail,
+            shared_indexes,
         } = recovered;
+        pages.retain(shared_indexes)?;
         let manifest = Arc::new(OpenManifest::new(manifest, health, deferred, tail));
         blobs.gate(manifest.gate());
         let wal = open_wal(tip);

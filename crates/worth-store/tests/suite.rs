@@ -43,6 +43,8 @@ mod suite {
     mod recovery_oracle;
     mod recursive_recovery;
     mod refusal_specs;
+    pub mod seed;
+    mod snapshot_readers;
     mod tail_truncation_recovery;
     mod voter_recovery;
     mod writer_ownership;
@@ -59,6 +61,8 @@ use worth_store::{
     Store, StoreConfig, SyncStrength,
 };
 
+pub use suite::seed::Seed;
+
 pub fn home(tag: u8) -> HomeId {
     HomeId::from_bytes([tag; 16])
 }
@@ -69,25 +73,6 @@ pub fn config(tag: u8) -> StoreConfig {
 
 pub fn open_ram(disk: &RamDisk, config: StoreConfig) -> (Store, Recovery) {
     Store::open(RamMedia::new(disk), config).expect("a RamDisk store opens")
-}
-
-pub struct Seed(pub u64);
-
-impl Seed {
-    pub fn new(seed: u64) -> Self {
-        Self(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1)
-    }
-
-    pub fn below(&mut self, limit: u64) -> u64 {
-        self.0 ^= self.0 << 13;
-        self.0 ^= self.0 >> 7;
-        self.0 ^= self.0 << 17;
-        self.0 % limit
-    }
-
-    pub fn bytes(&mut self, len: usize) -> Vec<u8> {
-        (0..len).map(|_| self.below(256) as u8).collect()
-    }
 }
 
 /// A fresh directory under the target's scratch space.
@@ -318,6 +303,10 @@ impl<M: Media> Media for ScriptedMedia<M> {
     fn lock(&self) -> Result<worth_store::WriterLease, Error> {
         self.plain(MediaOp::Lock, "")?;
         self.inner.lock()
+    }
+
+    fn exclude_readers(&self, name: &str) -> Result<Option<worth_store::ReaderExclusion>, Error> {
+        self.inner.exclude_readers(name)
     }
 
     fn read_range(&self, name: &str, offset: u64, len: usize) -> Result<Vec<u8>, Error> {

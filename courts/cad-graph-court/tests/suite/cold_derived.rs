@@ -69,6 +69,13 @@ impl Media for CountParts {
     fn lock(&self) -> Result<worth_store::WriterLease, StoreError> {
         self.inner.lock()
     }
+    fn exclude_readers(
+        &self,
+        name: &str,
+    ) -> Result<Option<worth_store::ReaderExclusion>, StoreError> {
+        self.inner.exclude_readers(name)
+    }
+
     fn read_range(&self, name: &str, offset: u64, len: usize) -> Result<Vec<u8>, StoreError> {
         if name == SLOTS && self.parts.slots.contains(&(offset / SLOT_BYTES)) {
             self.loads.fetch_add(1, Ordering::SeqCst);

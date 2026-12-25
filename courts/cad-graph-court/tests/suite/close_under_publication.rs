@@ -67,6 +67,13 @@ impl Media for Stalling {
     fn lock(&self) -> Result<worth_store::WriterLease, StoreError> {
         self.inner.lock()
     }
+    fn exclude_readers(
+        &self,
+        name: &str,
+    ) -> Result<Option<worth_store::ReaderExclusion>, StoreError> {
+        self.inner.exclude_readers(name)
+    }
+
     fn read_range(&self, name: &str, offset: u64, len: usize) -> Result<Vec<u8>, StoreError> {
         self.inner.read_range(name, offset, len)
     }

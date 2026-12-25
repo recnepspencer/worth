@@ -34,6 +34,7 @@ mod store;
 mod writer;
 
 pub use gc::{ReclaimLimits, ReclaimReport};
+pub(crate) use index_file::segment_ids;
 pub use inventory::BlobInventory;
 pub use reader::{BlobPin, BlobReader};
 pub use scrub::ScrubReport;

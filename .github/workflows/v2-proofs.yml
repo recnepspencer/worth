@@ -501,10 +501,13 @@ jobs:
           check proofs/quint/PinnedPageReuse.qnt AfterReclaim Safe --samples 20000 --steps 24 --verify 2
           check proofs/quint/PinnedPageReuse.qnt AfterRace Safe --samples 20000 --steps 24 --verify 2
           check proofs/quint/PinnedPageReuse.qnt AfterTruncation Safe --samples 20000 --steps 24 --verify 2
+          check proofs/quint/PinnedPageReuse.qnt AfterOutliving Safe --samples 20000 --steps 24 --verify 2
+          check proofs/quint/PinnedPageReuse.qnt AfterReopening Safe --samples 20000 --steps 24 --verify 2
           witness proofs/quint/PinnedPageReuse.qnt AfterReclaim witnessOutlived --samples 0 --verify 2
           witness proofs/quint/PinnedPageReuse.qnt AfterReclaim witnessStale --samples 0 --verify 2
           witness proofs/quint/PinnedPageReuse.qnt AfterReclaim witnessRecovered --samples 0 --verify 3
           witness proofs/quint/PinnedPageReuse.qnt AfterTruncation witnessTruncated --samples 0 --verify 2
+          witness proofs/quint/PinnedPageReuse.qnt AfterReopening witnessWithheld --samples 0 --verify 2
           witness proofs/quint/PinnedPageReuse.qnt PinnedPages witnessRetiring --samples 0 --verify 3
           witness proofs/quint/PinnedPageReuse.qnt AfterRace witnessRaced --samples 0 --verify 1
           refute proofs/quint/PinnedPageReuse.qnt IgnoresPins Safe --verify 2
@@ -516,6 +519,8 @@ jobs:
           refute proofs/quint/PinnedPageReuse.qnt ReusesGeneration Safe --verify 2
           refute proofs/quint/PinnedPageReuse.qnt DropsGenFloor Safe --verify 2
           refute proofs/quint/PinnedPageReuse.qnt InstallsRetired Safe --verify 2
+          refute proofs/quint/PinnedPageReuse.qnt IgnoresSnapshots Safe --verify 2
+          refute proofs/quint/PinnedPageReuse.qnt ForgetsSnapshots Safe --verify 2
           trace proofs/quint/PinnedPageReuse.qnt proofs/quint/conformance/pinned_page_reuse.itf.json --module PinnedPageReuseTrace
           EOF
       - name: Rights expiring before they are published, and fixed bookmarks, with the home ITF trace replay

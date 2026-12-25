@@ -13,8 +13,10 @@ use std::cmp::Reverse;
 use std::collections::BTreeSet;
 
 use crate::blob::index::{BlobIndex, ObjectEntry};
+use crate::blob::index_file::bound_readers;
 use crate::blob::segment::{index_name, segment_name, verified_chunk, verified_object};
 use crate::blob::{BlobId, BlobStore, ChunkId, LeaseId};
+use crate::pages::SnapshotReaders;
 use crate::Error;
 
 /// A compaction victim's live frames, chunks first, then objects.
@@ -92,8 +94,38 @@ impl BlobStore {
         Ok(())
     }
 
+    /// Unlinks every sealed segment nothing live remains in, answering how
+    /// many. Their index files already name nothing. A snapshot looks frames
+    /// up in the index it loaded, so a reader of the newest revision
+    /// published before that, or of an earlier one, keeps the segment. New
+    /// snapshots wait until the unlinks are done.
+    pub(super) fn unlink_empty(&self, index: &mut BlobIndex) -> Result<u64, Error> {
+        let empty: Vec<(u64, u64)> = index
+            .sealed()
+            .filter(|(_, segment)| segment.live == 0)
+            .map(|(id, segment)| (id, segment.read_through))
+            .collect();
+        if empty.is_empty() {
+            return Ok(0);
+        }
+        let media = self.inner.media.as_ref();
+        let readers = SnapshotReaders::exclude(media)?;
+        let mut removed = 0;
+        for (segment, recorded) in empty {
+            // Never raised once recorded: a later reader found nothing here.
+            let read_through = recorded.min(readers.newest_index());
+            if !readers.hold_through(read_through) {
+                self.unlink_segment(index, segment)?;
+                removed += 1;
+            } else if read_through != recorded {
+                bound_readers(index, media, segment, read_through)?;
+            }
+        }
+        Ok(removed)
+    }
+
     /// Unlinks a sealed segment nothing live remains in, then its index.
-    pub(super) fn unlink_segment(&self, index: &mut BlobIndex, segment: u64) -> Result<(), Error> {
+    fn unlink_segment(&self, index: &mut BlobIndex, segment: u64) -> Result<(), Error> {
         let media = self.inner.media.as_ref();
         media.remove(&segment_name(segment))?;
         index.unlink(segment);

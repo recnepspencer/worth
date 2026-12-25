@@ -43,6 +43,7 @@ pub struct ReclaimReport {
     /// Admitted garbage left for a later pass because the limits were reached.
     pub more_remaining: bool,
     /// Sealed segments unlinked because nothing in them was live any more.
+    /// One a snapshot reader may still read waits for a later pass.
     pub segments_removed: u64,
     /// Mostly dead sealed segments whose live frames were copied forward.
     pub segments_compacted: u64,
@@ -176,7 +177,7 @@ impl BlobStore {
     }
 
     /// Compacts at most one segment, persists the index, then unlinks
-    /// every sealed segment nothing live remains in.
+    /// every sealed segment nothing live remains in and no snapshot reads.
     fn reclaim_segments(
         &self,
         state: &mut BlobsState,
@@ -187,16 +188,7 @@ impl BlobStore {
             report.segments_compacted += 1;
         }
         persist(&mut state.index, media)?;
-        let empty: Vec<u64> = state
-            .index
-            .sealed()
-            .filter(|(_, segment)| segment.live == 0)
-            .map(|(id, _)| id)
-            .collect();
-        for segment in empty {
-            self.unlink_segment(&mut state.index, segment)?;
-            report.segments_removed += 1;
-        }
+        report.segments_removed += self.unlink_empty(&mut state.index)?;
         Ok(())
     }
 }

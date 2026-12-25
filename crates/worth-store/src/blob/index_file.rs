@@ -1,9 +1,10 @@
-//! Persisting the index: one `WRSTSIX1` file per segment, and recovery
+//! Persisting the index: one `WRSTSIX2` file per segment, and recovery
 //! from those files and the segments' tails.
 //!
 //! A segment's index file (`<id>.idx`, one `atomic_replace`) names every
-//! chunk and object frame of the segment the index still holds, and the
-//! segment length it covers. It is written only for segments whose entries
+//! chunk and object frame of the segment the index still holds, the
+//! segment length it covers and the newest revision whose snapshots may read
+//! the segment. It is written only for segments whose entries
 //! changed — during a checkpoint or collection pass (after syncing every
 //! unsynced segment), or after `sync_segments` for sealed segments whose
 //! prefix is completely durable and that have not lost entries — so an index
@@ -28,7 +29,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::blob::frame::{FrameScanner, Scanned};
-use crate::blob::index::{BlobIndex, ObjectEntry};
+use crate::blob::index::{BlobIndex, ObjectEntry, SegmentState, ANY_REVISION};
 use crate::blob::recover::BlobRepair;
 use crate::blob::segment::{index_name, parse_file, segment_name, Frame, Location, SEGMENTS_DIR};
 use crate::blob::{BlobId, ChunkId, LeaseId};
@@ -36,19 +37,22 @@ use crate::little_endian::{LeReader, LeWriter};
 use crate::media::read_all;
 use crate::{Error, Media};
 
-const MAGIC: &[u8; 8] = b"WRSTSIX1";
+const MAGIC: &[u8; 8] = b"WRSTSIX2";
 
 /// The entries one index file records.
 #[derive(Default)]
 struct SegmentEntries {
+    covered: u64,
+    read_through: u64,
     chunks: Vec<(ChunkId, Location)>,
     objects: Vec<(BlobId, ObjectEntry)>,
 }
 
-fn encode(segment: u64, covered: u64, entries: &SegmentEntries) -> Result<Vec<u8>, Error> {
+fn encode(segment: u64, entries: &SegmentEntries) -> Result<Vec<u8>, Error> {
     let mut writer =
-        LeWriter::with_capacity(32 + 48 * entries.chunks.len() + 56 * entries.objects.len());
-    writer.bytes(MAGIC).u64(segment).u64(covered);
+        LeWriter::with_capacity(40 + 48 * entries.chunks.len() + 56 * entries.objects.len());
+    writer.bytes(MAGIC).u64(segment);
+    writer.u64(entries.covered).u64(entries.read_through);
     writer.count(entries.chunks.len())?;
     for (id, at) in &entries.chunks {
         writer.bytes(id).u64(at.offset).u64(at.len);
@@ -64,14 +68,18 @@ fn encode(segment: u64, covered: u64, entries: &SegmentEntries) -> Result<Vec<u8
     Ok(writer.finish_with_crc())
 }
 
-fn decode(segment: u64, bytes: &[u8]) -> Result<(u64, SegmentEntries), Error> {
+fn decode(segment: u64, bytes: &[u8]) -> Result<SegmentEntries, Error> {
     let name = index_name(segment);
     let mut reader = LeReader::checked(&name, bytes)?;
-    reader.expect(MAGIC, "not a WRSTSIX1 segment index")?;
+    reader.expect(MAGIC, "not a WRSTSIX2 segment index")?;
     if reader.u64()? != segment {
         return Err(Error::corrupt(&name, 8, "indexes another segment"));
     }
-    let covered = reader.u64()?;
+    let mut entries = SegmentEntries {
+        covered: reader.u64()?,
+        read_through: reader.u64()?,
+        ..SegmentEntries::default()
+    };
     let at = |reader: &mut LeReader<'_>| -> Result<Location, Error> {
         Ok(Location {
             segment,
@@ -79,7 +87,6 @@ fn decode(segment: u64, bytes: &[u8]) -> Result<(u64, SegmentEntries), Error> {
             len: reader.u64()?,
         })
     };
-    let mut entries = SegmentEntries::default();
     for _ in 0..reader.count(48)? {
         entries.chunks.push((reader.array()?, at(&mut reader)?));
     }
@@ -90,7 +97,7 @@ fn decode(segment: u64, bytes: &[u8]) -> Result<(u64, SegmentEntries), Error> {
         entries.objects.push((blob, ObjectEntry { at, lease }));
     }
     reader.end()?;
-    Ok((covered, entries))
+    Ok(entries)
 }
 
 /// Syncs every unsynced segment and then writes the index file of every
@@ -162,13 +169,35 @@ fn persist_selected(
         }
     }
     for (segment, entries) in buckets {
-        let Some(state) = index.segment(segment) else {
-            continue;
-        };
-        media.atomic_replace(&index_name(segment), &encode(segment, state.len, &entries)?)?;
+        write(index, media, segment, entries)?;
+    }
+    Ok(())
+}
+
+fn write(
+    index: &mut BlobIndex,
+    media: &dyn Media,
+    segment: u64,
+    mut entries: SegmentEntries,
+) -> Result<(), Error> {
+    if let Some(state) = index.segment(segment) {
+        (entries.covered, entries.read_through) = (state.len, state.read_through);
+        media.atomic_replace(&index_name(segment), &encode(segment, &entries)?)?;
         index.persisted(segment);
     }
     Ok(())
+}
+
+/// Makes durable that no snapshot of a revision after `read_through` can
+/// read a segment whose index file already names nothing.
+pub(crate) fn bound_readers(
+    index: &mut BlobIndex,
+    media: &dyn Media,
+    segment: u64,
+    read_through: u64,
+) -> Result<(), Error> {
+    index.bound(segment, read_through);
+    write(index, media, segment, SegmentEntries::default())
 }
 
 /// An object entry recovery found, resolved once every segment is read.
@@ -182,9 +211,7 @@ struct FoundObject {
 
 /// What recovering one segment found.
 struct Recovered {
-    len: u64,
-    /// Frames past what its index file covered were found.
-    tail: bool,
+    state: SegmentState,
     /// Its header or index file was whole: appends may continue in it.
     valid: bool,
 }
@@ -215,13 +242,14 @@ pub(crate) fn load(
     for &segment in &segments {
         let is_newest = Some(segment) == newest;
         let found = recover(media, &mut index, &mut objects, segment, is_newest, repairs)?;
-        index.adopt(segment, found.len, found.tail, is_newest && found.valid);
+        let tail = found.state.dirty;
+        index.adopt(segment, found.state, is_newest && found.valid);
         // A process can exit inside roll after the rename: the adopted tip
         // may serve new appends without another directory flush, even when
         // recovery found just its header. Its index is written only after
         // roll's durable replace returned, so a tip its index covers
         // witnesses that flush and needs none.
-        if is_newest && !(found.valid && !found.tail) {
+        if is_newest && !(found.valid && !tail) {
             repairs.push(BlobRepair::SyncNamespace(SEGMENTS_DIR));
         }
     }
@@ -237,6 +265,15 @@ pub(crate) fn load(
     Ok((index, committed))
 }
 
+/// The segments on the media.
+pub(crate) fn segment_ids(media: &dyn Media) -> Result<BTreeSet<u64>, Error> {
+    let files = media.list(SEGMENTS_DIR)?;
+    let parsed = files.iter().filter_map(|file| parse_file(file));
+    Ok(parsed
+        .filter_map(|(id, whole)| whole.then_some(id))
+        .collect())
+}
+
 fn recover(
     media: &dyn Media,
     index: &mut BlobIndex,
@@ -250,12 +287,13 @@ fn recover(
     let stored = match read_all(media, &index_name(segment)) {
         Ok(bytes) => decode(segment, &bytes)
             .ok()
-            .filter(|(covered, _)| *covered <= len),
-        Err(Error::NotFound { .. }) => None,
+            .filter(|entries| entries.covered <= len),
+        // A writer may replace the file under a snapshot's two reads of it.
+        Err(Error::NotFound { .. } | Error::Corrupt { .. }) => None,
         Err(error) => return Err(error),
     };
-    let mut at = 0;
-    if let Some((covered, entries)) = stored {
+    let (mut at, mut read_through) = (0, ANY_REVISION);
+    if let Some(entries) = stored {
         // Inserting marks a superseded earlier segment for rewriting.
         for (id, location) in entries.chunks {
             index.insert_chunk(id, location);
@@ -270,7 +308,7 @@ fn recover(
                     scanned: None,
                 }),
         );
-        at = covered;
+        (at, read_through) = (entries.covered, entries.read_through);
     }
     let scanned_from = at;
     let mut scanner = FrameScanner::new(media, &name, len);
@@ -317,9 +355,15 @@ fn recover(
     if len > scanned_from {
         repairs.push(BlobRepair::SyncSegment(name));
     }
-    Ok(Recovered {
+    // Frames past what its index file covered were found.
+    let tail = at > scanned_from;
+    let state = SegmentState {
         len,
-        tail: at > scanned_from,
-        valid,
-    })
+        durable: len,
+        live: 0,
+        dirty: tail,
+        lost_entries: false,
+        read_through: if tail { ANY_REVISION } else { read_through },
+    };
+    Ok(Recovered { state, valid })
 }

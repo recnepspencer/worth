@@ -17,13 +17,16 @@ pub(super) fn publish(
     previous: Manifest,
     scan: &WalScan,
     epoch: RecoveryEpoch,
-    (unpublished, repairs): (Vec<String>, Vec<BlobRepair>),
+    (indexes, repairs): (&FoundIndexes, Vec<BlobRepair>),
 ) -> Result<(Manifest, (WalTip, u64)), Error> {
     if let Some(segment) = scan.chain.last() {
         sync_full(media, &segment.name())?;
         // A process may have exited after syncing the header but before
         // persisting its name. Even an empty retained tip will serve appends.
         media.sync_namespace(WAL_DIR)?;
+    }
+    if previous.page_index == 0 && !indexes.published {
+        media.atomic_replace(&index_name(0), &[])?;
     }
     let manifest = Manifest {
         epoch: epoch.get(),
@@ -42,8 +45,8 @@ pub(super) fn publish(
             .name(),
         )?;
     }
-    for name in unpublished {
-        media.remove(&name)?;
+    for name in &indexes.unpublished {
+        media.remove(name)?;
     }
     for repair in repairs {
         repair.apply(media)?;
@@ -105,18 +108,32 @@ pub(crate) fn repair_tail(
     ))
 }
 
-pub(super) fn unpublished_indexes(
-    media: &dyn Media,
-    manifest: &Manifest,
-) -> Result<Vec<String>, Error> {
+/// The page index files an open finds.
+#[derive(Default)]
+pub(super) struct FoundIndexes {
+    /// Whether the index the manifest names exists.
+    pub(super) published: bool,
+    /// Other indexes, which no snapshot reader shares: deleted.
+    pub(super) unpublished: Vec<String>,
+    /// Replaced indexes a snapshot reader still shares: kept.
+    pub(super) shared: Vec<String>,
+}
+
+pub(super) fn find_indexes(media: &dyn Media, manifest: &Manifest) -> Result<FoundIndexes, Error> {
     let current = index_name(manifest.page_index);
-    Ok(media
-        .list("pages")?
-        .into_iter()
-        .filter(|file| file.starts_with("index-"))
-        .map(|file| format!("pages/{file}"))
-        .filter(|name| *name != current)
-        .collect())
+    let mut found = FoundIndexes::default();
+    for file in media.list("pages")? {
+        let name = format!("pages/{file}");
+        if name == current {
+            found.published = true;
+        } else if file.starts_with("index-") {
+            match media.exclude_readers(&name)? {
+                Some(_) => found.unpublished.push(name),
+                None => found.shared.push(name),
+            }
+        }
+    }
+    Ok(found)
 }
 
 /// The empty tip a deferred reservation must still sync, header and name.

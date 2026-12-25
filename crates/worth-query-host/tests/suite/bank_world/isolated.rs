@@ -247,11 +247,11 @@ fn isolated_seed_refuses_wrong_inputs_and_interrupted_checkpoints() {
             }
             assert!(disk.contents("manifest").is_none());
         }
-        // Epoch reservation, then page index, then manifest publication.
+        // Empty index, epoch reservation, page index, manifest publication.
         for (nth, effect) in [
-            (2, FaultEffect::CrashAfter),
-            (3, FaultEffect::CrashBefore),
             (3, FaultEffect::CrashAfter),
+            (4, FaultEffect::CrashBefore),
+            (4, FaultEffect::CrashAfter),
         ] {
             let disk = RamDisk::new();
             let media = RamMedia::with_faults(
@@ -268,7 +268,7 @@ fn isolated_seed_refuses_wrong_inputs_and_interrupted_checkpoints() {
             let reopened = open()
                 .recovery_source(HOME, request.deployment)
                 .open_isolated();
-            if nth == 3 && effect == FaultEffect::CrashAfter {
+            if nth == 4 && effect == FaultEffect::CrashAfter {
                 let child = reopened.unwrap();
                 assert_eq!(child.inspect(who).unwrap().commit(), receipt.cut.main);
                 child.close().unwrap();

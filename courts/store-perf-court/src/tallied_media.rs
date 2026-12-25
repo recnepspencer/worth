@@ -96,6 +96,10 @@ impl<M: Media> Media for TalliedMedia<M> {
         self.inner.lock()
     }
 
+    fn exclude_readers(&self, name: &str) -> Result<Option<worth_store::ReaderExclusion>, Error> {
+        self.inner.exclude_readers(name)
+    }
+
     fn read_range(&self, name: &str, offset: u64, len: usize) -> Result<Vec<u8>, Error> {
         self.note("read", name);
         self.inner.read_range(name, offset, len)

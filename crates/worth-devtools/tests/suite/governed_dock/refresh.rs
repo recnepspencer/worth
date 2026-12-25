@@ -85,6 +85,10 @@ impl Media for DuringRefresh {
     fn lock(&self) -> Result<WriterLease, Error> {
         self.0.lock()
     }
+    fn exclude_readers(&self, name: &str) -> Result<Option<worth_store::ReaderExclusion>, Error> {
+        self.0.exclude_readers(name)
+    }
+
     fn read_range(&self, name: &str, at: u64, len: usize) -> Result<Vec<u8>, Error> {
         self.0.read_range(name, at, len)
     }

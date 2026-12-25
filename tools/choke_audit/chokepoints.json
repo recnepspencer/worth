@@ -236,6 +236,7 @@
       "allow": [
         {"file": "crates/worth-store/src/media/fs_media.rs"},
         {"file": "crates/worth-store/src/media/fs_media/opening.rs"},
+        {"file": "crates/worth-store/src/media/fs_media/readers.rs"},
         {"file": "crates/worth-store/src/media/fs_media/windows_namespace.rs"},
         {"file": "crates/worth-store/src/media/fs_media/windows_namespace/dos_path.rs"},
         {"file": "crates/worth-store/src/media/append_handles.rs"},

@@ -1,6 +1,9 @@
 //! The page table: lazy `WRSTPIX2` on-disk index plus an in-memory mutation
 //! overlay, with Verus-guarded slot reuse and safe tail trimming.
 
+mod allocation;
+mod retained;
+
 use std::collections::{BTreeMap, BTreeSet};
 
 use worth_id::HomeId;
@@ -13,6 +16,7 @@ use crate::pages::disk_index::DiskIndex;
 use crate::pages::index_encode::encode_table;
 use crate::pages::index_wire::IndexContext;
 use crate::{Error, Media, PageRef};
+use retained::RetainedIndexes;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) struct LiveMeta {
@@ -53,6 +57,7 @@ pub(crate) struct PageTable {
     free: BTreeMap<u64, (u64, bool)>,
     has_unscanned_disk_free: bool,
     retired: Vec<u64>,
+    retained: RetainedIndexes,
 }
 
 impl Default for PageTable {
@@ -66,6 +71,7 @@ impl Default for PageTable {
             free: BTreeMap::new(),
             has_unscanned_disk_free: false,
             retired: Vec::new(),
+            retained: RetainedIndexes::default(),
         }
     }
 }
@@ -187,50 +193,6 @@ impl PageTable {
         }
     }
 
-    /// Allocates the lowest admitted free slot (or extends `slot_count`) at a
-    /// generation strictly above any previously used generation for that slot.
-    pub(super) fn allocate(
-        &mut self,
-        media: &dyn Media,
-        len: u32,
-        children: Vec<PageRef>,
-    ) -> Result<PageRef, Error> {
-        if self.free.is_empty() && self.has_unscanned_disk_free {
-            self.refill_free_from_disk(media)?;
-        }
-        let (slot, generation) = match self.free.pop_first() {
-            Some((slot, (prev, verified))) => {
-                let next = prev.checked_add(1).ok_or(Error::Exhausted)?;
-                if !verified {
-                    self.verify_free_candidate(media, slot, prev)?;
-                }
-                (slot, next)
-            }
-            None => {
-                let slot = self.slot_count;
-                self.slot_count = self.slot_count.checked_add(1).ok_or(Error::Exhausted)?;
-                (slot, self.min_new_generation)
-            }
-        };
-        let live = LivePage {
-            generation,
-            len,
-            children,
-            on_media: false,
-        };
-        self.record_overlay(slot, Slot::Live(live));
-        Ok(PageRef::new(slot, generation))
-    }
-
-    /// Undoes an allocation whose frame never entered the cache.
-    pub(super) fn release_unwritten(&mut self, page: PageRef) {
-        let generation = page.generation();
-        self.record_overlay(page.slot(), Slot::Free { generation });
-        if generation < u64::MAX {
-            self.free.insert(page.slot(), (generation, true));
-        }
-    }
-
     /// Encodes a new `WRSTPIX2` index, trimming trailing free/retiring slots
     /// and advancing `min_new_generation` above every trimmed generation.
     pub(super) fn encode_index(
@@ -298,12 +260,14 @@ impl PageTable {
                     }
                 }
             }
-            self.free
-                .retain(|&slot, _| slot < new_slots || self.overlay.contains_key(&slot));
+            let kept = |slot: u64| slot < new_slots || self.overlay.contains_key(&slot);
+            self.free.retain(|&slot, _| kept(slot));
+            self.retained.cut(kept);
             return None;
         }
         self.slot_count = new_slots;
         self.free.retain(|&slot, _| slot < new_slots);
+        self.retained.cut(|slot| slot < new_slots);
         Some(new_slots)
     }
 
@@ -315,47 +279,6 @@ impl PageTable {
     fn record_retired(&mut self, slot: u64, generation: u64) {
         self.record_overlay(slot, Slot::Retired { generation });
         self.retired.push(slot);
-    }
-
-    fn verify_free_candidate(
-        &mut self,
-        media: &dyn Media,
-        slot: u64,
-        expected_gen: u64,
-    ) -> Result<(), Error> {
-        if let Some((_, state)) = self.overlay.get(&slot) {
-            return match state {
-                Slot::Free { generation } if *generation == expected_gen => Ok(()),
-                Slot::Free { .. } | Slot::Live(_) | Slot::Retired { .. } => {
-                    Err(Error::corrupt("pages/index", slot, "free slot conflict"))
-                }
-            };
-        }
-        let disk = self
-            .disk
-            .as_mut()
-            .ok_or_else(|| Error::corrupt("pages/index", slot, "free slot without index"))?;
-        match disk.slot(media, slot)? {
-            Some(e) if !e.live && e.generation == expected_gen => Ok(()),
-            Some(_) | None => Err(Error::corrupt(&disk.name, slot, "free hint mismatch")),
-        }
-    }
-
-    fn refill_free_from_disk(&mut self, media: &dyn Media) -> Result<(), Error> {
-        if let Some(disk) = &self.disk {
-            let b = ReuseBarrier::CompletedRetirement;
-            disk.for_each_slot(media, |slot, entry| {
-                if !entry.live
-                    && !self.overlay.contains_key(&slot)
-                    && admit_free(slot, entry.generation, &[], b)
-                {
-                    self.free.insert(slot, (entry.generation, true));
-                }
-                Ok(())
-            })?;
-        }
-        self.has_unscanned_disk_free = false;
-        Ok(())
     }
 }
 
