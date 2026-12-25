@@ -10,14 +10,13 @@ use std::marker::PhantomData;
 use std::sync::Arc;
 
 use worth_authz::FreshAuthProof;
-use worth_home::{CommitPreview, KeyedPreview};
+use worth_home::CommitPreview;
 use worth_id::{BranchId, EntityId};
 use worth_query_decl::WorthAction;
-use worth_relational::{ReadView, Reader, Tx};
+use worth_relational::{ReadView, Reader};
 use worth_value::Timestamp;
 
 use super::action::{action_intent, ActionRun};
-use super::keyed::{self, Refused, RunKey};
 use super::{Acted, Draft, Run};
 use crate::home::Core;
 use crate::lifecycle::FrontDoorOp;
@@ -26,8 +25,8 @@ use crate::Error;
 
 /// A settled, inspected preview ready to be published directly via
 /// [`crate::Session::publish_preview`] without re-running settlement.
-/// Dropping it writes nothing. A keyed run's keeps its key claimed until it
-/// is published or dropped; only publishing it uses the key.
+/// Dropping it writes nothing. A keyed run's holds its key until it is
+/// published or dropped; only publishing it uses the key.
 pub struct StagedPreview<P, W> {
     pub(super) core: Arc<Core>,
     pub(super) branch: BranchId,
@@ -73,32 +72,48 @@ impl<P, W, R> PreparedPreview<P, W, R> {
     }
 }
 
-/// How a preparation's one attempt opens: on its own transaction, or on
-/// the one the keyed run opens once its key is decided.
-enum Opened {
-    Fresh(Box<Tx>, ReadView),
-    Keyed(RunKey, [u8; 32]),
+impl<P, W, R> From<Acted<W>> for PreparedPreview<P, W, R> {
+    fn from(acted: Acted<W>) -> Self {
+        Self::Answered(acted)
+    }
 }
 
-/// Drafts admitted `action` in `tx` as a commit would, its writes judged
-/// through `view`, the transaction's own.
-fn draft<P, A: WorthAction, W>(
+/// Where a staged run hands what it settled, instead of publishing it.
+pub(crate) struct Staging<'a, W, T, E> {
+    /// Answers the one settled attempt, given what its draft answered and
+    /// the view its writes were judged through, before either is released.
+    pub(super) settle: &'a mut Settle<'a, W, T, E>,
+    /// Receives every view the answer rests on.
+    pub(super) views: &'a mut Vec<ReadView>,
+}
+
+type Settle<'a, W, T, E> =
+    dyn FnMut(&ActionRun<'_>, W, CommitPreview, &ReadView) -> Result<T, E> + 'a;
+
+/// Drafts and settles admitted `action` once, under no key.
+pub(super) fn fresh<P, A, W, T, E: From<Error>>(
     core: &Arc<Core>,
-    (action, actor): (&ActionRun, Reader),
-    (tx, view): (&mut Tx, &ReadView),
-    write: impl FnOnce(&mut Draft<'_, P, A>) -> Result<W, Error>,
-) -> Result<W, Error> {
-    let (written, log) = super::write_in(core, (&mut *tx, view), Some(action.decl()), write)?;
-    action.fence(tx, actor.principal())?;
-    super::note(core, tx, actor.principal(), log.summary)?;
-    Ok(written)
+    (branch, actor): (BranchId, Reader),
+    action: &ActionRun<'_>,
+    write: impl FnOnce(&mut Draft<'_, P, A>) -> Result<W, E>,
+    staging: &mut Staging<'_, W, T, E>,
+) -> Result<T, E> {
+    let mut tx = core.open_tx(branch, actor, FrontDoorOp::Act)?;
+    let view = tx.view().map_err(Error::from)?;
+    let answer = action.release_after(core, Some(&view), || {
+        let written = action.draft(core, (&mut tx, &view), write)?;
+        let preview = core.rel.preview_commit(tx).map_err(Error::from)?;
+        (staging.settle)(action, written, preview, &view)
+    })?;
+    staging.views.push(view);
+    Ok(answer)
 }
 
 /// What `inspect` reads of `preview`'s settled head, handed over only while
 /// it may be released.
 fn inspected<P, R>(
     core: &Arc<Core>,
-    (action, actor): (&ActionRun, Reader),
+    (action, actor): (&ActionRun<'_>, Reader),
     (preview, view): (&CommitPreview, &ReadView),
     inspect: impl FnOnce(&PreviewSnapshot<'_, P>) -> Result<R, Error>,
 ) -> Result<R, Error> {
@@ -124,21 +139,24 @@ pub(crate) fn preview<P, A: WorthAction, W, R>(
 ) -> Result<R, Error> {
     let declared = (A::ACTION, subject, action_intent::<A>(subject));
     let action = ActionRun::admit(core, (branch, actor), declared, proof, None, Run::Fresh)?;
-    let mut tx = core.open_tx(branch, actor, FrontDoorOp::Act)?;
-    let view = tx.view()?;
-    action.release_after(core, Some(&view), || {
-        let written = draft(core, (&action, actor), (&mut tx, &view), write)?;
-        let preview = core.rel.preview_commit(tx)?;
-        inspected(core, (&action, actor), (&preview, &view), |head| {
+    let mut inspect = once(inspect);
+    let mut settle = |action: &ActionRun<'_>, written, preview: CommitPreview, view: &ReadView| {
+        let inspect = inspect()?;
+        inspected(core, (action, actor), (&preview, view), |head| {
             inspect(written, head)
         })
-    })
+    };
+    let staging = &mut Staging {
+        settle: &mut settle,
+        views: &mut Vec::new(),
+    };
+    fresh(core, (branch, actor), &action, write, staging)
 }
 
-/// Decides `run`'s key, then drafts, settles once, and inspects action `A`
-/// as [`preview`] does, keeping the settlement for [`super::publish_preview`]
-/// to land. A key already committed answers here, before anything is
-/// drafted, so a retry never depends on its draft still being admitted.
+/// Drafts, settles once, and inspects action `A` as [`preview`] does, under
+/// `run`, keeping the settlement for [`super::publish_preview`] to land. It
+/// passes the one write door, so a key already committed answers before
+/// anything is drafted.
 pub(crate) fn prepare_preview<P, A: WorthAction, W, R>(
     core: &Arc<Core>,
     (branch, actor): (BranchId, Reader),
@@ -146,76 +164,49 @@ pub(crate) fn prepare_preview<P, A: WorthAction, W, R>(
     write: impl FnOnce(&mut Draft<'_, P, A>) -> Result<W, Error>,
     inspect: impl FnOnce(&W, &PreviewSnapshot<'_, P>) -> Result<R, Error>,
 ) -> Result<PreparedPreview<P, W, R>, Error> {
-    let intent = action_intent::<A>(subject);
-    let declared = (A::ACTION, subject, intent);
-    let action = ActionRun::admit(core, (branch, actor), declared, proof, None, run)?;
-    let opened = match run {
-        Run::Fresh => {
-            let tx = core.open_tx(branch, actor, FrontDoorOp::Act)?;
-            let view = tx.view()?;
-            Opened::Fresh(Box::new(tx), view)
-        }
-        Run::Keyed { key, request } => Opened::Keyed(key, keyed::bound(intent, request)),
-    };
-    // The view the draft was judged through, once one ran.
-    let mut basis = None;
-    let prepare = || -> Result<_, Refused<Error>> {
-        let (written, preview) = match opened {
-            Opened::Fresh(mut tx, view) => {
-                let view = basis.insert(view);
-                let written = draft(core, (&action, actor), (&mut tx, view), write)
-                    .map_err(Refused::Caller)?;
-                (written, core.rel.preview_commit(*tx)?)
-            }
-            Opened::Keyed(key, request) => {
-                let run = keyed::keyed_run(core, (branch, actor), (key, request), &action)?;
-                let prepared = core.rel.preview_with_key(run, |tx| {
-                    tx.set_gate_purpose(actor.purpose());
-                    let view = basis.insert(tx.view()?);
-                    draft(core, (&action, actor), (tx, view), write).map_err(Refused::Caller)
-                })?;
-                match prepared {
-                    KeyedPreview::Settled(written, preview) => (written, *preview),
-                    KeyedPreview::Answered(outcome) => {
-                        // The key answered, so no commit of this call is told.
-                        let acted = keyed::answered(core, (branch, actor), outcome, 0)?;
-                        return Ok(Err(acted));
-                    }
-                }
-            }
+    let (mut write, mut inspect) = (once(write), once(inspect));
+    let mut settle = |action: &ActionRun<'_>, written, preview: CommitPreview, view: &ReadView| {
+        let inspect = inspect()?;
+        let answer = inspected(core, (action, actor), (&preview, view), |head| {
+            inspect(&written, head)
+        })?;
+        let staged = StagedPreview {
+            core: core.clone(),
+            branch,
+            actor,
+            preview,
+            written,
+            views: Vec::new(),
+            deadline: action.deadline(&[view])?,
+            _program: PhantomData,
         };
-        let view = basis.as_ref().ok_or(Error::ReleaseUnavailable)?;
-        let seen = (&preview, view);
-        let answer = inspected(core, (&action, actor), seen, |head| inspect(&written, head))
-            .map_err(Refused::Caller)?;
-        Ok(Ok((answer, written, preview)))
+        Ok(PreparedPreview::Settled(answer, staged))
     };
-    let prepared = match prepare() {
-        // A failed home refuses every caller alike: told without a release.
-        Err(Refused::Home(error)) if error.is_fatal() => return Err(error.into()),
-        prepared => prepared.map_err(Refused::raised),
+    let mut views = Vec::with_capacity(2);
+    let staging = Staging {
+        settle: &mut settle,
+        views: &mut views,
     };
-    let released = action.release_after(core, basis.as_ref(), || Ok(prepared));
-    let prepared = match (released, run) {
-        (Ok(prepared), _) => prepared?,
-        // Whether the key was ever used is never told.
-        (Err(_), Run::Keyed { .. }) => Err(Acted::Withheld),
-        (Err(withheld), Run::Fresh) => return Err(withheld),
-    };
-    Ok(match prepared {
-        Ok((answer, written, preview)) => {
-            let staged = StagedPreview {
-                core: core.clone(),
-                branch,
-                actor,
-                deadline: action.deadline(basis.as_ref().as_slice())?,
-                preview,
-                written,
-                views: action.into_view().into_iter().chain(basis).collect(),
-                _program: PhantomData,
-            };
-            PreparedPreview::Settled(answer, staged)
-        }
-        Err(acted) => PreparedPreview::Answered(acted),
-    })
+    let subject = (subject, proof);
+    let write = |draft: &mut Draft<'_, P, A>| write()?(draft);
+    let mut prepared: PreparedPreview<P, W, R> = super::act::act(
+        core,
+        (branch, actor),
+        subject,
+        None,
+        run,
+        write,
+        Some(staging),
+    )?;
+    // Released through these; publishing releases through them again.
+    if let PreparedPreview::Settled(_, staged) = &mut prepared {
+        staged.views = views;
+    }
+    Ok(prepared)
+}
+
+/// `run` for the single call a staged attempt makes of it.
+fn once<F>(run: F) -> impl FnMut() -> Result<F, Error> {
+    let mut run = Some(run);
+    move || run.take().ok_or(Error::ReleaseUnavailable)
 }

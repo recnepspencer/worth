@@ -4,6 +4,8 @@
 //! demands is admitted before it runs and spent in its own commit, and the
 //! action writes only the rows and fields it declares.
 
+use std::sync::Arc;
+
 use worth_authz::{
     Ability, FreshAuthAdmission, FreshAuthDecision, FreshAuthProof, GrantTarget, IntentDigest,
     Rights,
@@ -12,7 +14,7 @@ use worth_id::{derive, BranchId, Domain, EntityId};
 use worth_query_decl::{ActionDecl, ActionWrite, EffectPosture, WorthAction};
 use worth_relational::{ReadView, Reader, StepUp, Tx};
 
-use super::{Run, WriteLog};
+use super::{Draft, Run, WriteLog};
 use crate::home::Core;
 use crate::lifecycle::FrontDoorOp;
 use crate::Error;
@@ -159,12 +161,25 @@ impl<'a> ActionRun<'a> {
         }
     }
 
-    pub(crate) fn decl(&self) -> &ActionDecl {
-        &self.decl
-    }
-
     pub(super) fn into_view(self) -> Option<ReadView> {
         self.view
+    }
+
+    /// Drafts the admitted action in `tx`, one attempt: `write` runs judged
+    /// through `view`, the transaction's own, and the commit it drafts is
+    /// fenced and noted.
+    pub(super) fn draft<P, A, R, E: From<Error>>(
+        &self,
+        core: &Arc<Core>,
+        (tx, view): (&mut Tx, &ReadView),
+        write: impl FnOnce(&mut Draft<'_, P, A>) -> Result<R, E>,
+    ) -> Result<R, E> {
+        let principal = view.audience().principal();
+        self.seal(core, tx)?;
+        let (answer, log) = super::write_in(core, (&mut *tx, view), Some(&self.decl), write)?;
+        self.fence(tx, principal)?;
+        super::note(core, tx, principal, log.summary)?;
+        Ok(answer)
     }
 
     /// Seal approvals against the committed subject before any caller writes.

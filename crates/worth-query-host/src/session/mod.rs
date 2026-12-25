@@ -233,7 +233,7 @@ impl<P> Session<P> {
         P: Declares<Action, A>,
     {
         let target = (self.branch()?, self.actor);
-        crate::write::act(&self.core, target, (subject, proof), None, run, write)
+        crate::write::act(&self.core, target, (subject, proof), None, run, write, None)
     }
 
     /// The current head and movement generation for a conditional action.

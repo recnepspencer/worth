@@ -129,7 +129,7 @@ pub use divergence::Divergence;
 pub use due::WorkDue;
 pub use home_records::HomeRecords;
 pub use inventory::{recovery_lineage, recovery_release};
-pub use keyed::{KeyedOutcome, KeyedPreview, KeyedRun};
+pub use keyed::{KeyedOutcome, KeyedRun, Landed};
 pub use later_revocations::LaterRevocations;
 pub use live::{EntryWatch, LiveChange, Polled, Subscription};
 pub use merge_inputs::MergeOptions;
@@ -205,8 +205,8 @@ pub(crate) struct Shared {
     pub(crate) live: Mutex<live::Live>,
     clock: clock::AuthorityClock,
     poisoned: AtomicBool,
-    /// Keyed runs executing now, or settled in a preview not yet published.
-    pub(crate) keyed: Arc<keyed::InFlight>,
+    /// Keyed runs executing now, or staged and not yet published.
+    pub(crate) keyed: keyed::InFlight,
     /// The close fence and the counts of sessions and snapshots.
     pub(crate) admission: Arc<Admission>,
     pins: Arc<worth_relational::SnapshotPins>,

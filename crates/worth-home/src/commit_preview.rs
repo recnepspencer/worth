@@ -19,7 +19,6 @@ use worth_relational::{DbRoot, LogPosition, Prepared, ReadView, Reader, Tx};
 use worth_store::BlobStore;
 use worth_value::Timestamp;
 
-use super::keyed::Claim;
 use super::publish::group::{FenceCheck, Submission};
 use super::{CommitOutcome, Home};
 use crate::Error;
@@ -35,10 +34,20 @@ pub struct CommitPreview {
     blobs: BlobStore,
 }
 
+impl std::fmt::Debug for CommitPreview {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CommitPreview").finish_non_exhaustive()
+    }
+}
+
+/// One key in use: it stays so while its run, or the preview its run
+/// staged, keeps this.
+pub(super) struct KeyHold;
+
 enum Evidence {
-    /// A keyed run's claim lives with the commit that writes its receipt,
+    /// A keyed run's key is held with the commit that writes its receipt,
     /// so no other run of the key can land while this one still may.
-    Action(Box<Prepared>, Freshness, Option<Claim>),
+    Action(Box<Prepared>, Freshness, Option<Arc<KeyHold>>),
     /// The target and source whose heads decided the merge.
     Merge(
         (BranchId, BranchId),
@@ -91,14 +100,14 @@ impl CommitPreview {
     /// previewing. Returns a typed refusal (`HeadMoved` or `Conflict`) if
     /// anything moved, leaving the home untouched.
     pub fn publish(self) -> CommitOutcome {
-        // The claim is held until the outcome is known, as a run's is.
-        let (prepared, fresh, claim) = match self.evidence {
-            Evidence::Action(prepared, fresh, claim) => (prepared, fresh, claim),
+        // The key is held until the outcome is known, as a run's is.
+        let (prepared, fresh, hold) = match self.evidence {
+            Evidence::Action(prepared, fresh, hold) => (prepared, fresh, hold),
             Evidence::Merge(..) => return CommitOutcome::ProvenNoEffect(Error::MergePlanChanged),
         };
         let (home, settled) = (&self.home, (prepared, self.base, self.blobs));
         let admission = &home.shared.admission;
-        let admitted = match (&claim, fresh.actor) {
+        let admitted = match (&hold, fresh.actor) {
             (Some(_), _) => admit::<KeyedRunOp>(admission)
                 .map(|pass| home.publish_preview_admitted(&pass, settled, fresh)),
             (None, Some(_)) => admit::<ActAsPrincipalOp>(admission)
@@ -198,12 +207,12 @@ impl Home {
     }
 
     /// [`Home::preview_commit`] for the operation `pass` admitted, holding
-    /// the claim of the keyed run `tx` drafts, when it drafts one.
+    /// the key of the keyed run `tx` drafts, when it drafts one.
     pub(super) fn preview_admitted<Op: GatedOp>(
         &self,
         pass: &GatePass<Op>,
         mut tx: Tx,
-        claim: Option<Claim>,
+        hold: Option<Arc<KeyHold>>,
     ) -> Result<CommitPreview, Error> {
         pass.recheck(&self.shared.admission)?;
         self.check_health()?;
@@ -233,7 +242,7 @@ impl Home {
         let root = self.settle(&prepared, &base, fresh)?;
         Ok(CommitPreview {
             home: self.clone(),
-            evidence: Evidence::Action(Box::new(prepared), fresh, claim),
+            evidence: Evidence::Action(Box::new(prepared), fresh, hold),
             base,
             root,
             blobs,

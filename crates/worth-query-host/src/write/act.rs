@@ -13,11 +13,12 @@ use std::sync::Arc;
 
 use worth_authz::FreshAuthProof;
 use worth_home::{CommitOutcome, Receipt};
-use worth_id::{BranchId, EntityId};
+use worth_id::{derive, BranchId, Domain, EntityId};
 use worth_query_decl::WorthAction;
 use worth_relational::{ActionPlan, Reader};
 
 use super::action::{action_intent, ActionRun};
+use super::preview::{self, Staging};
 use super::{keyed, Acted, Draft, Run};
 use crate::diagnostics::TransactionKind;
 use crate::home::{lost_race, Core, ATTEMPTS};
@@ -27,15 +28,18 @@ use worth_id::{CommitId, Stamp};
 use worth_relational::DerivedReport;
 
 /// Runs action `A` on `subject` on `branch` for `actor`, as `run` says;
-/// a refusal `write` raises lands nothing and is answered as raised.
-pub(crate) fn act<P, A: WorthAction, R, E: From<Error>>(
+/// a refusal `write` raises lands nothing and is answered as raised. With
+/// `staging` the run settles once and is handed there instead of published;
+/// `T` is what that answers, and a key's own answer passes through it.
+pub(crate) fn act<P, A: WorthAction, R, T: From<Acted<R>>, E: From<Error>>(
     core: &Arc<Core>,
     (branch, actor): (BranchId, Reader),
     (subject, proof): (EntityId, Option<&FreshAuthProof>),
     approved: Option<(&worth_home::ApprovalProposal, ActionPlan)>,
     run: Run,
     write: impl FnMut(&mut Draft<'_, P, A>) -> Result<R, E>,
-) -> Result<Acted<R>, E> {
+    mut staging: Option<Staging<'_, R, T, E>>,
+) -> Result<T, E> {
     let intent = approved.map_or_else(|| action_intent::<A>(subject), |(plan, _)| plan.intent());
     let declared = (A::ACTION, subject, intent);
     let action = ActionRun::admit(
@@ -46,18 +50,26 @@ pub(crate) fn act<P, A: WorthAction, R, E: From<Error>>(
         approved.map(|(plan, _)| plan),
         run,
     )?;
-    match run {
-        Run::Fresh => fresh(core, (branch, actor), FreshRun::Attempt(&action, write)),
+    let answer = match run {
+        Run::Fresh => match staging.as_mut() {
+            Some(staging) => preview::fresh(core, (branch, actor), &action, write, staging),
+            None => fresh(core, (branch, actor), FreshRun::Attempt(&action, write)).map(T::from),
+        },
         Run::Keyed { key, request } => {
             // A caller cannot substitute a less privileged action or subject
             // to replay a receipt. Approved plans already bind both.
             let request = match approved {
                 Some((proposal, plan)) => plan.keyed_request(request, proposal.digest().to_bytes()),
-                None => keyed::bound(intent, request),
+                None => derive(Domain::KeyedReceipt, &[intent.as_bytes(), &request]),
             };
-            keyed::run(core, (branch, actor), (key, request), &action, write)
+            let run = (key, request);
+            keyed::run(core, (branch, actor), run, &action, write, staging.as_mut())
         }
+    }?;
+    if let Some(staging) = staging {
+        staging.views.extend(action.into_view());
     }
+    Ok(answer)
 }
 
 enum FreshRun<'a, P, W, F> {
@@ -102,11 +114,7 @@ fn fresh<P, A, R, E: From<Error>, F: FnMut(&mut Draft<'_, P, A>) -> Result<R, E>
                 let mut tx = core.open_tx(branch, actor, FrontDoorOp::Act)?;
                 let view = tx.view().map_err(Error::from)?;
                 let result = (|| -> Result<(R, bool, CommitOutcome), E> {
-                    action.seal(core, &mut tx)?;
-                    let decl = Some(action.decl());
-                    let (answer, log) = super::write_in(core, (&mut tx, &view), decl, &mut *write)?;
-                    action.fence(&mut tx, actor.principal())?;
-                    super::note(core, &mut tx, actor.principal(), log.summary)?;
+                    let answer = action.draft(core, (&mut tx, &view), &mut *write)?;
                     let fenced = tx.head_fenced();
                     Ok((answer, fenced, core.rel.commit(tx)))
                 })();
@@ -171,8 +179,10 @@ enum Ended<R> {
 /// What an action's run answered once released, or [`Acted::Withheld`]
 /// when no part of it could be, a refusal alike, so whether the run landed
 /// is never told. A release that cannot be judged releases nothing.
-pub(super) fn withheld<R, E>(released: Result<Result<Acted<R>, E>, Error>) -> Result<Acted<R>, E> {
-    released.unwrap_or(Ok(Acted::Withheld))
+pub(super) fn withheld<R, T: From<Acted<R>>, E>(
+    released: Result<Result<T, E>, Error>,
+) -> Result<T, E> {
+    released.unwrap_or_else(|_| Ok(Acted::Withheld.into()))
 }
 
 /// Announces a landed write and answers what it made.

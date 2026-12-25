@@ -53,8 +53,8 @@ Assumptions:
      (clamped to `MAXT`), an indeterminate commit either landed or not, as
      recovery decides (`lands`). A run is one step because the claim set
      `InFlight` serializes runs of one key. A run settled as a preview
-     (`Home::preview_with_key`) takes its step when `CommitPreview::publish`
-     lands: the preview holds the claim until then, and publication refuses
+     (`KeyedRun::staged`) takes its step when `CommitPreview::publish`
+     lands: the preview holds the key until then, and publication refuses
      if the receipt or watermark row its key was decided on moved.
   Reachability: `keyed_vector` replays the scripts of
   crates/worth-query-host/tests/suite/keyed_idempotency.rs in the model.
@@ -69,7 +69,7 @@ Modeled Rust paths:
     HomeEffectLedger::report
   crates/worth-home/src/publish/driving.rs: reserve, Home::finish_send,
     Home::finish_probe
-  crates/worth-home/src/keyed.rs: Home::run_keyed, Home::preview_with_key,
+  crates/worth-home/src/keyed.rs: KeyedRun::staged, Home::run_keyed,
     Home::retire_keyed_runs
   crates/worth-relational/src/keyed.rs: Tx::decide_key, issued_before,
     watermark_of
