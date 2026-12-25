@@ -8,8 +8,9 @@
 
 use std::sync::Arc;
 
+use worth_authz::IntentDigest;
 use worth_home::{KeyedOutcome, KeyedRun};
-use worth_id::BranchId;
+use worth_id::{derive, BranchId, Domain};
 use worth_relational::{Reader, Tx};
 use worth_value::Timestamp;
 
@@ -74,7 +75,7 @@ impl RunKey {
 
 /// A keyed run's refusal inside the spine's run: the front door's own,
 /// the home's, or the one the caller's writes raised, kept as raised.
-enum Refused<E> {
+pub(super) enum Refused<E> {
     Host(Error),
     Home(worth_relational::Error),
     Caller(E),
@@ -93,13 +94,63 @@ impl<E> From<worth_relational::Error> for Refused<E> {
 }
 
 impl<E: From<Error>> Refused<E> {
-    fn raised(self) -> E {
+    pub(super) fn raised(self) -> E {
         match self {
             Self::Host(error) => error.into(),
             Self::Home(error) => Error::from(error).into(),
             Self::Caller(error) => error,
         }
     }
+}
+
+/// The request a key is bound to: the caller's digest of its inputs under
+/// the action and subject it runs. Every door binds a key through here, so
+/// a key one door committed answers a retry at another.
+pub(super) fn bound(intent: IntentDigest, request: [u8; 32]) -> [u8; 32] {
+    derive(Domain::KeyedReceipt, &[intent.as_bytes(), &request])
+}
+
+/// The spine's run of admitted `action` under `key` for bound `request`.
+pub(super) fn keyed_run(
+    core: &Core,
+    (branch, actor): (BranchId, Reader),
+    (key, request): (RunKey, [u8; 32]),
+    action: &ActionRun,
+) -> Result<KeyedRun, Error> {
+    core.admit(FrontDoorOp::KeyedRun)?;
+    let run = KeyedRun::new(branch, actor.principal(), key.raw, request, key.issued());
+    Ok(run.requiring(action.required()))
+}
+
+/// What `outcome` tells the caller, a landed commit after `attempts` tries
+/// announced.
+pub(super) fn answered<R>(
+    core: &Core,
+    target: (BranchId, Reader),
+    outcome: KeyedOutcome<R>,
+    attempts: u8,
+) -> Result<Acted<R>, Error> {
+    Ok(match outcome {
+        KeyedOutcome::Executed(answer, receipt) => {
+            Acted::Executed(answer, super::act::landed(core, target, receipt, attempts))
+        }
+        KeyedOutcome::Replayed {
+            stamp,
+            issued,
+            effects,
+        } => Acted::Replayed {
+            stamp,
+            issued,
+            effects: worth_relational::EffectRecord::replayed(effects)?,
+        },
+        KeyedOutcome::InFlight => Acted::InFlight,
+        KeyedOutcome::Conflict => Acted::Conflict,
+        KeyedOutcome::Indeterminate(error) => Acted::indeterminate(error),
+        KeyedOutcome::IdempotencyUnknown => {
+            let reason = IdempotencyUnknownReason::RetentionExpired;
+            return Err(Error::IdempotencyUnknown { reason });
+        }
+    })
 }
 
 /// Runs `write` as admitted `action` under idempotency `key` for
@@ -112,10 +163,8 @@ pub(super) fn run<P, A, R, E: From<Error>>(
     action: &ActionRun,
     mut write: impl FnMut(&mut Draft<'_, P, A>) -> Result<R, E>,
 ) -> Result<Acted<R>, E> {
-    core.admit(FrontDoorOp::KeyedRun)?;
     let principal = actor.principal();
-    let run = KeyedRun::new(branch, principal, key.raw, request, key.issued())
-        .requiring(action.required());
+    let run = keyed_run(core, (branch, actor), (key, request), action)?;
     let mut basis = None;
     let mut attempts = 0_u8;
     // The final attempt's view, when one ran, is what its answer rests on.
@@ -131,24 +180,7 @@ pub(super) fn run<P, A, R, E: From<Error>>(
             super::note(core, tx, principal, log.summary)?;
             Ok::<_, Refused<E>>(answer)
         });
-        Ok(match outcome? {
-            KeyedOutcome::Executed(answer, receipt) => {
-                let committed = super::act::landed(core, (branch, actor), receipt, attempts);
-                Acted::Executed(answer, committed)
-            }
-            KeyedOutcome::Replayed {
-                stamp,
-                issued,
-                effects,
-            } => replayed_effects(stamp, issued, effects)?,
-            KeyedOutcome::InFlight => Acted::InFlight,
-            KeyedOutcome::Conflict => Acted::Conflict,
-            KeyedOutcome::Indeterminate(error) => Acted::indeterminate(error),
-            KeyedOutcome::IdempotencyUnknown => {
-                let reason = IdempotencyUnknownReason::RetentionExpired;
-                return Err(Error::IdempotencyUnknown { reason }.into());
-            }
-        })
+        Ok(answered(core, (branch, actor), outcome?, attempts)?)
     };
     // A failed home refuses every caller alike, whatever any of them may
     // see: told without a release, as an unkeyed run's is.
@@ -158,16 +190,4 @@ pub(super) fn run<P, A, R, E: From<Error>>(
     };
     let released = action.release_after(core, basis.as_ref(), || Ok(answer));
     withheld(released)
-}
-
-fn replayed_effects<R>(
-    stamp: worth_id::Stamp,
-    issued: Timestamp,
-    effects: worth_relational::ReplayEffects,
-) -> Result<Acted<R>, Error> {
-    Ok(Acted::Replayed {
-        stamp,
-        issued,
-        effects: worth_relational::EffectRecord::replayed(effects)?,
-    })
 }

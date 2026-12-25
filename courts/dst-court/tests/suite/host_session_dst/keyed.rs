@@ -6,8 +6,8 @@
 
 use dst_court::Rng;
 use worth_query_host::{
-    Acted, Clock, Dispatch, DriverOutcome, EffectDriver, EffectIntent, EffectState, Error, Inbound,
-    Probe, ReconcileOutcome, Run, RunKey, Timestamp,
+    Acted, Clock, Dispatch, Draft, DriverOutcome, EffectDriver, EffectIntent, EffectState, Error,
+    Inbound, PreparedPreview, Probe, ReconcileOutcome, Run, RunKey, Timestamp,
 };
 
 use super::ops::Answer;
@@ -70,19 +70,28 @@ pub fn run(world: &World, plan: &Plan, run: &KeyRun) -> Answer {
         None => RunKey::unbounded(key.raw),
     };
     let folder = world.ids.folders[0];
-    let outcome = world.editor.act::<Edit, _>(
-        Run::Keyed {
-            key: run_key,
-            request: key.raw,
-        },
-        world.editor.principal(),
-        None,
-        |w| {
-            let doc = w.insert(Doc { size: 1, cost: 0 })?;
-            w.relate::<FiledIn>(doc, folder)?;
-            Ok(doc)
-        },
-    );
+    let mode = Run::Keyed {
+        key: run_key,
+        request: key.raw,
+    };
+    let editor = world.editor.principal();
+    let write = |w: &mut Draft<'_, _, Edit>| {
+        let doc = w.insert(Doc { size: 1, cost: 0 })?;
+        w.relate::<FiledIn>(doc, folder)?;
+        Ok(doc)
+    };
+    // Every other operation settles the run as a preview, then publishes it.
+    // A retry so meets keys committed at its own door and at the other.
+    let outcome = if plan.ops.is_multiple_of(2) {
+        world.editor.act::<Edit, _>(mode, editor, None, write)
+    } else {
+        let prepared =
+            (world.editor).prepare_preview::<Edit, _, _>(mode, editor, None, write, |_, _| Ok(()));
+        prepared.and_then(|prepared| match prepared {
+            PreparedPreview::Settled((), staged) => world.editor.publish_preview(staged),
+            PreparedPreview::Answered(acted) => Ok(acted),
+        })
+    };
     let retired = key
         .issued
         .is_some_and(|issued| plan.watermark.is_some_and(|mark| issued < mark));

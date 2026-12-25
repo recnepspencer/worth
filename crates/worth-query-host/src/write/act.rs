@@ -13,7 +13,7 @@ use std::sync::Arc;
 
 use worth_authz::FreshAuthProof;
 use worth_home::{CommitOutcome, Receipt};
-use worth_id::{derive, BranchId, Domain, EntityId};
+use worth_id::{BranchId, EntityId};
 use worth_query_decl::WorthAction;
 use worth_relational::{ActionPlan, Reader};
 
@@ -53,7 +53,7 @@ pub(crate) fn act<P, A: WorthAction, R, E: From<Error>>(
             // to replay a receipt. Approved plans already bind both.
             let request = match approved {
                 Some((proposal, plan)) => plan.keyed_request(request, proposal.digest().to_bytes()),
-                None => derive(Domain::KeyedReceipt, &[intent.as_bytes(), &request]),
+                None => keyed::bound(intent, request),
             };
             keyed::run(core, (branch, actor), (key, request), &action, write)
         }

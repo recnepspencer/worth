@@ -5,16 +5,19 @@
 //! which also records the ledger ids of the effects the run's commit sent.
 //! Receipts issued before the durable retention watermark may have been
 //! retired, so a key that old with no receipt is answered as unknown.
+//! A run may also be settled as a preview and published later: its receipt
+//! is sealed into the previewed commit, and its key stays claimed until the
+//! preview is published or dropped.
 
 use std::collections::BTreeSet;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use worth_id::{BranchId, Derivation, Domain, EntityId, SchemaAspectId, Stamp};
 use worth_value::{Timestamp, Value};
 
-use super::{CommitOutcome, Home, Receipt};
+use super::{CommitOutcome, CommitPreview, Home, Receipt};
 use worth_relational::KeyDecision;
-use worth_relational::{admit, KeyedRunOp, RetireKeyedRunsOp};
+use worth_relational::{admit, GatePass, KeyedRunOp, RetireKeyedRunsOp};
 use worth_relational::{expectation_digest, Expectation, Tx};
 use worth_relational::{key_entities, RowKey, SystemCluster, PRESENCE};
 use worth_relational::{ConflictReason, Error, ReplayEffects};
@@ -141,16 +144,30 @@ impl KeyedOutcome<()> {
     }
 }
 
-/// Keys of the runs executing now.
+/// What [`Home::preview_with_key`] came to: a refusal is its `Err` instead,
+/// and leaves the key unused.
+pub enum KeyedPreview<R> {
+    /// The key is unused: the action ran and settled in memory, its receipt
+    /// sealed with it. The key stays claimed until the preview is published
+    /// or dropped, and is used only if it publishes.
+    Settled(R, Box<CommitPreview>),
+    /// The key alone answered, without running the action.
+    Answered(KeyedOutcome<R>),
+}
+
+/// Keys of the runs executing now, and of settled previews not yet
+/// published.
 #[derive(Default)]
 pub(crate) struct InFlight(Mutex<BTreeSet<(BranchId, [u8; 32])>>);
 
-struct Claim<'a> {
-    set: &'a InFlight,
+/// Holds one key: every other run of it answers [`KeyedOutcome::InFlight`]
+/// until this is dropped.
+pub(crate) struct Claim {
+    set: Arc<InFlight>,
     key: (BranchId, [u8; 32]),
 }
 
-impl Drop for Claim<'_> {
+impl Drop for Claim {
     fn drop(&mut self) {
         if let Ok(mut set) = self.set.0.lock() {
             set.remove(&self.key);
@@ -159,11 +176,21 @@ impl Drop for Claim<'_> {
 }
 
 impl InFlight {
-    fn claim(&self, key: (BranchId, [u8; 32])) -> Result<Option<Claim<'_>>, Error> {
+    fn claim(self: &Arc<Self>, key: (BranchId, [u8; 32])) -> Result<Option<Claim>, Error> {
         let fresh = self.0.lock().map_err(|_| Error::Poisoned)?.insert(key);
         // Only the inserter may construct a guard: dropping it removes the key.
-        Ok(fresh.then(|| Claim { set: self, key }))
+        Ok(fresh.then(|| Claim {
+            set: self.clone(),
+            key,
+        }))
     }
+}
+
+/// One attempt of a keyed run, not yet committed.
+enum Attempt {
+    /// The key was unused: the action's writes and the receipt.
+    Drafted(Tx),
+    Answered(KeyedOutcome<()>),
 }
 
 fn run_key(branch: BranchId, key: [u8; 32]) -> RowKey {
@@ -219,30 +246,11 @@ impl Home {
         let Some(_claim) = self.shared.keyed.claim((run.branch, run.key))? else {
             return Ok(KeyedOutcome::InFlight);
         };
-        let key = run_key(run.branch, run.key);
         for _ in 0..ATTEMPTS {
-            let mut tx = self.begin_tx(&pass, run.branch, Some(run.principal))?;
-            let digest = bound(&run)?;
-            match tx.decide_key(key, run.principal, run.issued, digest, run.required)? {
-                KeyDecision::Run => {}
-                KeyDecision::Conflict => return Ok(KeyedOutcome::Conflict),
-                KeyDecision::IdempotencyUnknown => return Ok(KeyedOutcome::IdempotencyUnknown),
-                KeyDecision::Replayed {
-                    stamp,
-                    issued,
-                    effects,
-                } => {
-                    return Ok(KeyedOutcome::Replayed {
-                        stamp,
-                        issued,
-                        effects,
-                    })
-                }
-            }
-            tx.add_expectations(&run.expectations);
-            action(&mut tx)?;
-            // The commit's application records the effects it sends.
-            tx.record_keyed_receipt(key, run.principal, run.issued, digest)?;
+            let tx = match self.attempt_keyed(&pass, &run, action)? {
+                Attempt::Drafted(tx) => tx,
+                Attempt::Answered(outcome) => return Ok(outcome),
+            };
             let fenced = tx.head_fenced();
             match self.commit_checked(&pass, tx, super::publish::group::FenceCheck::Ordinary) {
                 CommitOutcome::Committed(receipt) => {
@@ -258,6 +266,70 @@ impl Home {
             }
         }
         Err(Error::Conflict(ConflictReason::ReadSetChanged).into())
+    }
+
+    /// Decides `run`'s key on the branch head and, when nothing answers it,
+    /// drafts `action` and the receipt in one transaction. The caller holds
+    /// the key's claim.
+    fn attempt_keyed<E: From<Error>>(
+        &self,
+        pass: &GatePass<KeyedRunOp>,
+        run: &KeyedRun,
+        action: &mut dyn FnMut(&mut Tx) -> Result<(), E>,
+    ) -> Result<Attempt, E> {
+        let key = run_key(run.branch, run.key);
+        let mut tx = self.begin_tx(pass, run.branch, Some(run.principal))?;
+        let digest = bound(run)?;
+        let answered = match tx.decide_key(key, run.principal, run.issued, digest, run.required)? {
+            KeyDecision::Run => None,
+            KeyDecision::Conflict => Some(KeyedOutcome::Conflict),
+            KeyDecision::IdempotencyUnknown => Some(KeyedOutcome::IdempotencyUnknown),
+            KeyDecision::Replayed {
+                stamp,
+                issued,
+                effects,
+            } => Some(KeyedOutcome::Replayed {
+                stamp,
+                issued,
+                effects,
+            }),
+        };
+        if let Some(outcome) = answered {
+            return Ok(Attempt::Answered(outcome));
+        }
+        tx.add_expectations(&run.expectations);
+        action(&mut tx)?;
+        // The commit's application records the effects it sends.
+        tx.record_keyed_receipt(key, run.principal, run.issued, digest)?;
+        Ok(Attempt::Drafted(tx))
+    }
+
+    /// Decides `run` as [`Home::run_with_key`] does, but settles its commit
+    /// in memory instead of publishing it: [`CommitPreview::publish`] lands
+    /// that settlement, receipt included, while the head it began on stands.
+    /// `action` runs at most once, never again on a moved head.
+    pub fn preview_with_key<R, E: From<Error>>(
+        &self,
+        run: KeyedRun,
+        action: impl FnOnce(&mut Tx) -> Result<R, E>,
+    ) -> Result<KeyedPreview<R>, E> {
+        let pass = admit::<KeyedRunOp>(&self.shared.admission)?;
+        let Some(claim) = self.shared.keyed.claim((run.branch, run.key))? else {
+            return Ok(KeyedPreview::Answered(KeyedOutcome::InFlight));
+        };
+        let (mut action, mut answer) = (Some(action), None);
+        let attempt = self.attempt_keyed::<E>(&pass, &run, &mut |tx| {
+            let action = action.take().ok_or(Error::Poisoned)?;
+            answer = Some(action(tx)?);
+            Ok(())
+        })?;
+        Ok(match attempt {
+            Attempt::Drafted(tx) => {
+                let preview = self.preview_admitted(&pass, tx, Some(claim))?;
+                KeyedPreview::Settled(answer.ok_or(Error::Poisoned)?, Box::new(preview))
+            }
+            Attempt::Answered(outcome) => KeyedPreview::Answered(outcome.answered(answer)?),
+        })
     }
 
     /// The durable watermark below which keyed receipts may be retired.

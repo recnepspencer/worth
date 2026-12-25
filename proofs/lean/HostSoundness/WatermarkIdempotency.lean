@@ -49,22 +49,28 @@ Assumptions:
      `ProvenNotExecuted` returns to pending, `StillUncertain` keeps or makes it
      uncertain, a settled state answers or conflicts and is never rewritten.
      Mutant: `StillUncertain` returns it to pending.
-  A5 Environment: one branch, sequential calls (the in-flight claim set
-     `InFlight` serializes runs of one key), timestamps within `i64`
+  A5 Environment: one branch, sequential calls, timestamps within `i64`
      (clamped to `MAXT`), an indeterminate commit either landed or not, as
-     recovery decides (`lands`).
+     recovery decides (`lands`). A run is one step because the claim set
+     `InFlight` serializes runs of one key. A run settled as a preview
+     (`Home::preview_with_key`) takes its step when `CommitPreview::publish`
+     lands: the preview holds the claim until then, and publication refuses
+     if the receipt or watermark row its key was decided on moved.
   Reachability: `keyed_vector` replays the scripts of
   crates/worth-query-host/tests/suite/keyed_idempotency.rs in the model.
 
 Modeled Rust paths:
   crates/worth-query-host/src/write/keyed.rs: RunKey, run (a keyed
     `Session::act`, `Run::Keyed`)
+  crates/worth-query-host/src/write/preview.rs: prepare_preview (a keyed
+    `Session::prepare_preview`)
   crates/worth-query-host/src/home/storage.rs: HomeStorage::retire_keyed_runs
   crates/worth-query-host/src/effects.rs: HomeEffectLedger::drive_effects,
     HomeEffectLedger::report
   crates/worth-home/src/publish/driving.rs: reserve, Home::finish_send,
     Home::finish_probe
-  crates/worth-home/src/keyed.rs: Home::run_keyed, Home::retire_keyed_runs
+  crates/worth-home/src/keyed.rs: Home::run_keyed, Home::preview_with_key,
+    Home::retire_keyed_runs
   crates/worth-relational/src/keyed.rs: Tx::decide_key, issued_before,
     watermark_of
   crates/worth-relational/src/effects/inbound.rs: report
@@ -75,10 +81,11 @@ Unmodeled Rust paths: read-set conflicts re-running an action
   state, and crash recovery of in-flight claims (reconciled by key in
   `Home::drive_effects`).
 
-Conformance: `crates/worth-query-host/tests/suite/lean_vectors.rs` reads
-`keyedScript`, `reuseScript`, `keyed_vector` and `reuse_vector` from this
-file and replays the scripts through a keyed `Session::act` and
-`retire_keyed_runs` on a real home;
+Conformance: `crates/worth-query-host/tests/suite/lean_vectors/keyed.rs`
+reads `keyedScript`, `reuseScript`, `keyed_vector` and `reuse_vector` from
+this file and replays the scripts through a keyed `Session::act`, a keyed
+`Session::prepare_preview` with `publish_preview`, and `retire_keyed_runs`
+on a real home;
 `crates/worth-query-host/tests/suite/keyed_idempotency.rs` drives the same
 behaviours by hand, and HostSessionLifecycle.qnt's trace replays them too.
 -/

@@ -1359,6 +1359,34 @@ An error discards the candidate. If you need the reads behind a caught
 refusal, carry that outcome in the proposal and retain the validated reads
 before returning the error from `apply`. Keep publication in the action.
 
+**Inspect, then publish.** `act` commits what it settles unseen. To check an
+edit's derived outputs first without settling them twice, prepare it and
+publish that same settlement:
+
+```rust
+let prepared = session.prepare_preview::<EditPart, _, _>(
+    run, part.id(), None,
+    |draft| { draft.expect_head(&reviewed)?; draft.set(part, Part::DEPTH, depth) },
+    |_, head| head.produced::<Mesh, _>(part),
+)?;
+let acted = match prepared {
+    PreparedPreview::Settled(mesh, staged) => {
+        check(mesh)?;                       // refusing here writes nothing
+        session.publish_preview(staged)?
+    }
+    PreparedPreview::Answered(acted) => acted, // the key had its answer
+};
+```
+
+`run` is the `Run` you would pass to `act`, and a key committed through
+either answers a retry at both. The key is decided before the draft runs, so
+a retry replays its receipt even when the head has moved or the draft would
+now be refused. `publish_preview` never rebases: if the head, authority or
+policy moved it refuses, usually with `Error::HeadMoved`, and the key stays
+unused, so prepare again under the same key. While a keyed preview is staged,
+other runs of its key in the home answer `InFlight`. Dropping it frees the
+key. With `Run::Fresh`, `prepared.settled()?` gives the pair directly.
+
 **Outcomes.** Besides `Executed` and `Replayed`, `Acted` reports keyed-run
 `InFlight` and `Conflict`. It reports `Indeterminate` when a commit reached
 the WAL but its outcome is left to recovery.

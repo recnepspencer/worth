@@ -11,8 +11,8 @@ use worth_query_decl::{
     worth_program, BranchAuthorization, RebacPolicy, WorthAction, WorthProducer, WorthSchema,
 };
 use worth_query_host::{
-    Acted, CursorKey, DirectoryMode, Home, HomeConfig, RamDisk, RamMedia, Run, SnapshotRead,
-    TailFence,
+    Acted, CursorKey, DirectoryMode, Error, Home, HomeConfig, ManualClock, PreparedPreview,
+    RamDisk, RamMedia, Run, SnapshotRead, TailFence,
 };
 
 use super::fixture::{clock, principal, EDITOR, HOME};
@@ -45,17 +45,40 @@ fn host_config() -> HomeConfig {
     HomeConfig::new(HOME, clock(), CursorKey::new([7; 32]))
 }
 
-fn open_ram(disk: &RamDisk, calls: Arc<AtomicUsize>) -> Home<PreviewCad> {
-    Home::builder(RamMedia::new(disk), host_config())
+pub(super) fn open_ram(disk: &RamDisk, calls: Arc<AtomicUsize>) -> Home<PreviewCad> {
+    open_media(RamMedia::new(disk), calls).unwrap()
+}
+
+pub(super) fn open_clocked(
+    disk: &RamDisk,
+    clock: &Arc<ManualClock>,
+    calls: Arc<AtomicUsize>,
+) -> Home<PreviewCad> {
+    let config = HomeConfig::new(HOME, clock.clone(), CursorKey::new([7; 32]));
+    open_with(RamMedia::new(disk), config, calls).unwrap()
+}
+
+pub(super) fn open_media(
+    media: RamMedia,
+    calls: Arc<AtomicUsize>,
+) -> Result<Home<PreviewCad>, Error> {
+    open_with(media, host_config(), calls)
+}
+
+fn open_with(
+    media: RamMedia,
+    config: HomeConfig,
+    calls: Arc<AtomicUsize>,
+) -> Result<Home<PreviewCad>, Error> {
+    let (home, _) = Home::builder(media, config)
         .produce::<PreviewMesh, _>(move |reads, part| {
             calls.fetch_add(1, Ordering::SeqCst);
             let tag = reads.field(part, PreviewPart::TAG)?;
             let byte = u8::try_from(tag.rem_euclid(251)).unwrap();
             Ok(vec![byte; 20 << 10])
         })
-        .open()
-        .unwrap()
-        .0
+        .open()?;
+    Ok(home)
 }
 
 fn scratch_dir(name: &str) -> PathBuf {
@@ -76,6 +99,7 @@ fn session_prepare_and_publish_preview_settles_once_and_persists() {
 
     let ((part, preview_mesh), staged) = session
         .prepare_preview::<PreviewEdit, _, _>(
+            Run::Fresh,
             session.principal(),
             None,
             |draft| draft.insert(PreviewPart { tag: 17 }),
@@ -84,6 +108,7 @@ fn session_prepare_and_publish_preview_settles_once_and_persists() {
                 Ok((*part, mesh))
             },
         )
+        .and_then(PreparedPreview::settled)
         .unwrap();
 
     assert_eq!(preview_mesh, vec![17; 20 << 10]);
@@ -142,11 +167,13 @@ fn session_publish_preview_refuses_stale_head_and_revoked_authority() {
     // Case 1: concurrent head move refuses without re-settling.
     let (_, staged_head) = admin_sess
         .prepare_preview::<PreviewEdit, _, _>(
+            Run::Fresh,
             admin,
             None,
             |draft| draft.set(seed, PreviewPart::TAG, 2),
             |_, _| Ok(()),
         )
+        .and_then(PreparedPreview::settled)
         .unwrap();
     assert_eq!(calls.load(Ordering::SeqCst), 2);
     admin_sess
@@ -167,11 +194,13 @@ fn session_publish_preview_refuses_stale_head_and_revoked_authority() {
     let user = home.session(actor).unwrap();
     let (_, staged_auth) = user
         .prepare_preview::<PreviewEdit, _, _>(
+            Run::Fresh,
             actor,
             None,
             |draft| draft.set(seed, PreviewPart::TAG, 4),
             |_, _| Ok(()),
         )
+        .and_then(PreparedPreview::settled)
         .unwrap();
     assert_eq!(calls.load(Ordering::SeqCst), 4);
     home.governance().deactivate_principal(actor).unwrap();
