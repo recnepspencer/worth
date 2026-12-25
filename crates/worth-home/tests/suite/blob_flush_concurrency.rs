@@ -1,7 +1,7 @@
 //! Concurrent writers and archive enrollment during blob flushes never cause
-//! spurious `DecisionUnavailable` refusals on `release_home`, never loop
-//! unboundedly on `publish_decided`, and always charge blobs under an archive
-//! hold enrolled during an off-writer flush.
+//! spurious `DecisionUnavailable` refusals on `release_home`, land spilling
+//! commits cleanly after a concurrent LSN advance, and always charge blobs
+//! under an archive hold enrolled during an off-writer flush.
 
 use std::sync::mpsc::sync_channel;
 use std::sync::Arc;
@@ -14,7 +14,7 @@ use worth_id::{SchemaAspectId, TableId};
 use worth_relational::{AspectDecl, Schema, MAIN};
 use worth_store::{
     ArchivePlan, BackupArchive, BackupRequest, DirectoryMode, RamDisk, RamMedia, RecoveryLimits,
-    Store,
+    SharedCachePool, StorageBudgetEnvelope, Store,
 };
 use worth_value::{InlineBytes, Value};
 
@@ -91,7 +91,7 @@ fn memo_put_with_spilled_payload_succeeds_during_concurrent_commit() {
 }
 
 #[test]
-fn spilling_commit_survives_concurrent_writer_in_one_off_writer_flush() {
+fn spilling_commit_lands_after_concurrent_writer_moves_lsn() {
     let disk = RamDisk::new();
     let gate = Arc::new(Gate::default());
     let media = GatedMedia::new(&disk, Gated::BlobSync, &gate);
@@ -136,30 +136,29 @@ fn archive_enrollment_during_off_writer_blob_flush_charges_committed_blobs() {
     let disk = RamDisk::new();
     let gate = Arc::new(Gate::default());
     let media = GatedMedia::new(&disk, Gated::BlobSync, &gate);
-    let home = Home::open_shared(media, spill_schema(), config(&clock()))
+    // One-page dirty budget (4 KiB) forces `write_back` onto `pages/slots.dat`
+    // during `cold_root`'s page flush (after `begin_hold` and before `persist_index`),
+    // so `media.pages` pauses `start_archive` deterministically inside the race window.
+    let envelope = StorageBudgetEnvelope::new(64 << 20, 16 << 20, 4 << 10, 4 << 20).unwrap();
+    let cfg = config(&clock()).cache_pool(SharedCachePool::new(envelope));
+    let home = Home::open_shared(media.clone(), spill_schema(), cfg)
         .unwrap()
         .0;
-    home.act(MAIN, |tx| tx.create(ITEM, 0, SCOPE)).unwrap();
-
-    let mut dst = BackupArchive::on_media(
-        Arc::new(RamMedia::new(&RamDisk::new())),
-        DirectoryMode::CreateOnly,
-    )
+    let small = Value::Bytes(InlineBytes::try_new(vec![1; 256]).unwrap());
+    home.act(MAIN, |tx| {
+        for _ in 0..40 {
+            let id = tx.create(ITEM, 0, SCOPE)?;
+            tx.put(id, PAYLOAD, vec![small.clone()])?;
+        }
+        Ok(())
+    })
     .unwrap();
-    let plan = ArchivePlan {
-        archive_id: [17; 32],
-        request: BackupRequest {
-            attempt: [18; 32],
-            deployment: [2; 32],
-            limits: RecoveryLimits::default(),
-        },
-        hold_bytes_cap: 1 << 20,
-        max_frames_per_range: 16,
-    };
-    // Prepare the base backup before activating the archive hold.
-    let base = home.start_archive(&mut dst, plan, [3; 32]).unwrap();
+    assert!(Store::archive_status(home.archive_control())
+        .unwrap()
+        .is_none());
 
-    // Start a spilling commit on MAIN and park it in off-writer BlobSync.
+    // Start a spilling commit BEFORE any archive hold exists (`saved_holding == false`)
+    // and park it in off-writer `BlobSync`.
     gate.arm();
     let h1 = home.clone();
     let spilling = spawn(move || {
@@ -170,13 +169,36 @@ fn archive_enrollment_during_off_writer_blob_flush_charges_committed_blobs() {
     });
     gate.await_parked();
 
-    // Activate archive enrollment while the spilling commit is off WriterGuard!
-    // Neither LSN nor home_version moves here, only `archive_holding()`.
-    let initial = Store::activate_archive(home.archive_control(), &base).unwrap();
-    assert!(Store::archive_status(home.archive_control())
-        .unwrap()
-        .is_some());
+    // Enroll the archive INSIDE the off-writer blob-flush window. `begin_hold`
+    // runs under `WriterGuard` and flips `archive_holding()` from `false` to
+    // `true` before the base checkpoint drops `WriterGuard` to flush pages;
+    // pausing at `media.pages` holds the checkpoint open while the commit lands.
+    media.pages.arm();
+    let h_arch = home.clone();
+    let enroll = spawn(move || {
+        let mut dst = BackupArchive::on_media(
+            Arc::new(RamMedia::new(&RamDisk::new())),
+            DirectoryMode::CreateOnly,
+        )
+        .unwrap();
+        let plan = ArchivePlan {
+            archive_id: [17; 32],
+            request: BackupRequest {
+                attempt: [18; 32],
+                deployment: [2; 32],
+                limits: RecoveryLimits::default(),
+            },
+            hold_bytes_cap: 1 << 20,
+            max_frames_per_range: 16,
+        };
+        h_arch.start_archive(&mut dst, plan, [3; 32]).unwrap()
+    });
+    media.pages.await_parked();
 
+    // Release the spilling commit while the archive hold is active and the
+    // base checkpoint is mid-page-flush. `flush_blobs_off_writer` must detect
+    // `archive_holding() != saved_holding` and re-decide so the 24 KiB blob is
+    // charged to the archive hold.
     gate.release();
     let outcome = spilling.join().unwrap();
     assert!(
@@ -184,13 +206,12 @@ fn archive_enrollment_during_off_writer_blob_flush_charges_committed_blobs() {
         "expected Committed, got {outcome:?}"
     );
 
-    let after = Store::archive_status(home.archive_control())
-        .unwrap()
-        .unwrap();
+    media.pages.release();
+    let base = enroll.join().unwrap();
+    let active = Store::activate_archive(home.archive_control(), &base).unwrap();
     assert!(
-        after.held_bytes >= initial.held_bytes + (24 << 10),
-        "archive hold must charge the 24 KiB spilled blob (before={}, after={})",
-        initial.held_bytes,
-        after.held_bytes
+        active.held_bytes >= 24 << 10,
+        "archive hold must charge the 24 KiB spilled blob enrolled mid-flush (held_bytes={})",
+        active.held_bytes
     );
 }
