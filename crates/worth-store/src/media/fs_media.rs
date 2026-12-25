@@ -19,7 +19,7 @@ use crate::media::counters::MediaCounters;
 use crate::media::os_synchronization::{flush_directory, flush_file, read_exact_at, write_all_at};
 use crate::media::seam::parent_of;
 use crate::{AchievedDurability, Error, Media, MediaCounterObserver, MediaOp, SyncStrength};
-use opening::namespace_error;
+use opening::{namespace_error, private};
 pub use readers::ReaderExclusion;
 pub(crate) use readers::ReaderShare;
 
@@ -55,8 +55,8 @@ pub struct FsMedia {
     known_dirs: Mutex<BTreeSet<String>>,
     appends: ArtifactAppendHandleCache,
     counters: Arc<MediaCounters>,
-    /// Numbers `atomic_replace` staging files, so concurrent replaces (of
-    /// one name or many) never share one.
+    /// Numbers `atomic_replace` staging files and Windows tombstones, so
+    /// concurrent operations (on one name or many) never share one.
     staging: AtomicU64,
 }
 
@@ -337,9 +337,7 @@ impl Media for FsMedia {
             Err(error) => return Err(fail(error)),
         };
         #[cfg(windows)]
-        if !windows_namespace::remove(&dir, leaf, self.staging.fetch_add(1, Ordering::Relaxed))
-            .map_err(fail)?
-        {
+        if !windows_namespace::remove(&dir, leaf, &self.staging).map_err(fail)? {
             return Ok(());
         }
         #[cfg(unix)]
@@ -367,7 +365,7 @@ impl Media for FsMedia {
         for entry in directory.entries().map_err(fail)? {
             let entry = entry.map_err(fail)?;
             if let Some(name) = entry.file_name().to_str()
-                && name != LOCK_NAME
+                && !private(name)
             {
                 names.push(name.to_owned());
             }

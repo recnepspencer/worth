@@ -8,6 +8,7 @@ mod dos_path;
 use std::fs::File;
 use std::io;
 use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use cap_std::fs::{Dir, Metadata, MetadataExt, OpenOptions, OpenOptionsExt};
 use windows_namespace_request_sys::{FinalPathFlags, QueryFinalPath, QueryVolumeInformation};
@@ -146,17 +147,17 @@ impl FsMedia {
 
 /// Only a native no-follow lookup of one component can establish absence.
 /// A NotFound from a subsequent path operation is a namespace failure.
-fn present(dir: &Dir, leaf: &str) -> io::Result<bool> {
+fn lookup(dir: &Dir, leaf: &str) -> io::Result<Option<Metadata>> {
     match dir.symlink_metadata(leaf) {
-        Ok(meta) => ordinary(meta).map(|_| true),
-        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(false),
+        Ok(meta) => ordinary(meta).map(Some),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
         Err(e) => Err(e),
     }
 }
 
 pub(super) fn check_publication(dir: &Dir, leaf: &str, staged: &str) -> io::Result<()> {
-    present(dir, leaf)?;
-    present(dir, staged)?;
+    lookup(dir, leaf)?;
+    lookup(dir, staged)?;
     Ok(())
 }
 
@@ -168,30 +169,68 @@ pub(super) fn require_directory(dir: &Dir, leaf: &str) -> io::Result<()> {
     }
 }
 
-/// What a removed artifact is called until its last open handle closes.
-const REMOVED: &str = "removed-";
+/// What a removed file is called until its last open handle closes. No
+/// artifact name may contain the mark. The length is fixed, so the longest
+/// artifact name can be removed too.
+const MARK: char = '#';
+const TOMBSTONE: &str = "#removed-";
+const TOKEN_DIGITS: usize = 16;
 
+pub(super) fn is_tombstone(name: &str) -> bool {
+    name.strip_prefix(TOMBSTONE).is_some_and(|token| {
+        token.len() == TOKEN_DIGITS
+            && token
+                .bytes()
+                .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+    })
+}
+
+/// Removes the file `leaf`, answering whether it was there. Refuses
+/// anything else in place. The caller is the directory's one writer.
+///
 /// Windows can keep a deleted name in its directory until the last reader
 /// of the file closes it, refusing every lookup of it meanwhile. So move the
-/// file off `leaf` first, which open readers allow, and delete it under a
-/// name nothing looks up. A crash between the two leaves that name to the
-/// next removal in the directory.
-pub(super) fn remove(dir: &Dir, leaf: &str, nonce: u64) -> io::Result<bool> {
-    if !present(dir, leaf)? {
-        return Ok(false);
+/// file to a tombstone first, which open readers allow, and delete that. One
+/// a crash or an open reader leaves goes with a later removal here.
+pub(super) fn remove(dir: &Dir, leaf: &str, tokens: &AtomicU64) -> io::Result<bool> {
+    match lookup(dir, leaf)? {
+        None => return Ok(false),
+        Some(found) if !found.is_file() => return Err(io::ErrorKind::IsADirectory.into()),
+        Some(_) => {}
     }
-    let removed = format!("{REMOVED}{leaf}.{nonce}.tmp");
-    dir.rename(leaf, dir, &removed).map_err(namespace_error)?;
-    dir.remove_file(&removed).map_err(namespace_error)?;
-    if present(dir, leaf)? {
+    let marked = marked(dir)?;
+    let tombstone = loop {
+        let token = tokens.fetch_add(1, Ordering::Relaxed);
+        let name = format!("{TOMBSTONE}{token:0TOKEN_DIGITS$x}");
+        // NTFS ignores case, and a rename would replace what it finds.
+        if !marked.iter().any(|taken| taken.eq_ignore_ascii_case(&name)) {
+            break name;
+        }
+    };
+    dir.rename(leaf, dir, &tombstone).map_err(namespace_error)?;
+    dir.remove_file(&tombstone).map_err(namespace_error)?;
+    if lookup(dir, leaf)?.is_some() {
         return Err(io::Error::other("the name outlived its removal"));
     }
-    for entry in dir.entries().map_err(namespace_error)?.flatten() {
-        let name = entry.file_name();
-        if name.to_string_lossy().starts_with(REMOVED) {
-            // One a reader still holds goes when that reader closes it.
-            drop(dir.remove_file(name));
+    for left in marked.iter().filter(|name| is_tombstone(name)) {
+        // One a reader still holds refuses, and goes when that reader does.
+        if matches!(lookup(dir, left), Ok(Some(found)) if found.is_file()) {
+            drop(dir.remove_file(left));
         }
     }
     Ok(true)
+}
+
+/// The names in `dir` no artifact can have because they start with the
+/// mark, those only waiting for a reader to close them included.
+fn marked(dir: &Dir) -> io::Result<Vec<String>> {
+    let mut names = Vec::new();
+    for entry in dir.entries().map_err(namespace_error)? {
+        let name = entry.map_err(namespace_error)?.file_name();
+        let name = name.to_string_lossy();
+        if name.starts_with(MARK) {
+            names.push(name.into_owned());
+        }
+    }
+    Ok(names)
 }

@@ -156,6 +156,15 @@ impl FsMedia {
     }
 }
 
+/// Whether an entry is the media's own, not an artifact.
+pub(super) fn private(name: &str) -> bool {
+    #[cfg(windows)]
+    if windows_namespace::is_tombstone(name) {
+        return true;
+    }
+    name == LOCK_NAME
+}
+
 /// A path failure after opening the directory cannot establish absence.
 pub(super) fn namespace_error(error: std::io::Error) -> std::io::Error {
     if error.kind() == std::io::ErrorKind::NotFound {

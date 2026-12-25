@@ -7,6 +7,7 @@ use worth_store::{
 
 use crate::{config, scratch_dir};
 
+mod removal;
 mod snapshots;
 #[cfg(windows)]
 mod windows_namespace;
@@ -144,28 +145,6 @@ fn windows_sync_requires_write_access_and_counts_only_successful_flushes() {
     media.sync_namespace("data").unwrap();
     assert_eq!(media.observer().snapshot().since(&before).syncs(), 2);
     assert_eq!(media.read_range("data/file", 0, 5).unwrap(), b"\0\0\0\0x");
-}
-
-#[test]
-fn removing_an_artifact_a_reader_has_open_frees_its_name_at_once() {
-    let dir = scratch_dir("open-artifact");
-    let media = FsMedia::open(&dir).unwrap();
-    let mut readers = Vec::new();
-    for round in 0..3 {
-        media.atomic_replace("old", &[round]).unwrap();
-        readers.push(std::fs::File::open(dir.join("old")).unwrap());
-        media.remove("old").unwrap();
-        assert_eq!(media.stat("old").unwrap(), None);
-    }
-    assert_eq!(media.observer().snapshot().removals, 3);
-    for (round, mut reader) in (0..).zip(readers) {
-        let mut kept = Vec::new();
-        std::io::Read::read_to_end(&mut reader, &mut kept).unwrap();
-        assert_eq!(kept, [round]);
-    }
-    media.write_at("old", 0, b"new").unwrap();
-    media.remove("old").unwrap();
-    assert!(media.list("").unwrap().is_empty());
 }
 
 #[test]

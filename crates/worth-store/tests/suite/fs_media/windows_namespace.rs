@@ -172,3 +172,27 @@ fn cached_appends_keep_their_name_until_the_handle_closes() {
     assert_eq!(reopened.read_range("log", 0, 9).unwrap(), b"firstnext");
     fs::rename(log, moved).unwrap();
 }
+
+#[test]
+fn a_tombstone_a_crash_left_is_no_artifact_and_goes_with_the_next_removal() {
+    let dir = scratch_dir("tombstones");
+    let left = "#removed-0000000000000000";
+    // Entries that only resemble a tombstone stay, and are listed.
+    let others = ["#REMOVED-0000000000000001", "#removed-2", "removed-3"];
+    for name in others {
+        fs::write(dir.join(name), name).unwrap();
+    }
+    let folder = dir.join("#removed-0000000000000004");
+    fs::create_dir(&folder).unwrap();
+    fs::write(dir.join(left), b"left by a crash").unwrap();
+    fs::write(dir.join("old"), b"old").unwrap();
+    let media = FsMedia::open(&dir).unwrap();
+    assert!(matches!(media.stat(left), Err(Error::InvalidName { .. })));
+    media.remove("old").unwrap();
+    assert!(!dir.join(left).exists());
+    assert_eq!(media.list("").unwrap(), others);
+    for name in others {
+        assert_eq!(fs::read(dir.join(name)).unwrap(), name.as_bytes());
+    }
+    assert!(folder.is_dir());
+}
