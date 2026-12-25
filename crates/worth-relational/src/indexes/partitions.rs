@@ -1,4 +1,4 @@
-//! A sparse directory of the existing index roots keyed by owner.
+//! A sparse directory of the existing index roots keyed by owner and spatial equality key.
 //! A move retires the old owner's keys even when the indexed value is unchanged.
 use std::collections::BTreeMap;
 use worth_id::{EntityId, SchemaAspectId};
@@ -9,8 +9,30 @@ use crate::pages::PagedTreeStore;
 use crate::schema::{IndexDecl, Schema};
 use crate::Error;
 
-type Key = (u32, EntityId);
+type Key = (u32, Option<EntityId>, Vec<u8>);
 pub(super) type Partitions = PTree<Key, IndexSlot, Count, PagedTreeStore<Key, IndexSlot, Count>>;
+
+// A pin crosses disclosure owners, never equality keys. The second root
+// restricts the same predicate to one owner for settlement and ordered edits.
+fn roots(
+    aspect: SchemaAspectId,
+    keyed: bool,
+    owner: Option<EntityId>,
+    fields: Option<&[worth_value::Value]>,
+) -> Result<[Option<Key>; 2], Error> {
+    let Some(fields) = fields else {
+        return Ok([None, None]);
+    };
+    let key = if keyed {
+        super::spatial::partition(fields)?
+    } else {
+        Vec::new()
+    };
+    Ok([
+        keyed.then(|| (aspect.get(), None, key.clone())),
+        owner.map(|owner| (aspect.get(), Some(owner), key)),
+    ])
+}
 
 impl IndexSet {
     pub(super) fn apply_partitions(
@@ -20,22 +42,28 @@ impl IndexSet {
     ) -> Result<(), Error> {
         let mut groups: BTreeMap<Key, Vec<IndexedChange<'_>>> = BTreeMap::new();
         for change in changes {
-            let [before, after] = change.owners;
-            let id = change.key.aspect().get();
-            if let Some(owner) = before
-                && Some(owner) != after
-            {
-                groups.entry((id, owner)).or_default().push(IndexedChange {
-                    after: None,
-                    ..*change
-                });
-            }
-            if let Some(owner) = after {
-                let prior = if before == after { change.before } else { None };
-                groups.entry((id, owner)).or_default().push(IndexedChange {
-                    before: prior,
-                    ..*change
-                });
+            let aspect = change.key.aspect();
+            let keyed = schema.aspect(aspect)?.spatial_partition().is_some();
+            let [old, new] = change.owners;
+            let before = roots(aspect, keyed, old, change.before)?;
+            let after = roots(aspect, keyed, new, change.after)?;
+            for (old, new) in before.into_iter().zip(after) {
+                let same = old == new;
+                if let Some(key) = old
+                    && !same
+                {
+                    groups.entry(key).or_default().push(IndexedChange {
+                        after: None,
+                        ..*change
+                    });
+                }
+                if let Some(key) = new {
+                    let prior = if same { change.before } else { None };
+                    groups.entry(key).or_default().push(IndexedChange {
+                        before: prior,
+                        ..*change
+                    });
+                }
             }
         }
         if groups.is_empty() {
@@ -77,30 +105,39 @@ impl IndexSet {
         Ok(())
     }
 
-    pub(super) fn owned(
+    pub(crate) fn answer(
         &self,
         schema: &Schema,
+        query: &IndexQuery,
         aspect: SchemaAspectId,
-        owner: EntityId,
-        probe: &IndexQuery,
+        owner: Option<EntityId>,
     ) -> Result<Vec<EntityId>, Error> {
-        if schema.index_owner(aspect).is_none() {
-            return Err(Error::Schema("index has no owner"));
-        }
-        let Some(slot) = self.partitions.get(&(aspect.get(), owner))? else {
-            return Ok(Vec::new());
+        let key = query.spatial_key();
+        let partition;
+        let slot = if owner.is_none() && key.is_empty() {
+            self.slot(schema, |d| d.aspect() == aspect && query.uses(d))?
+                .ok_or(Error::Schema("probe requires its installed index"))?
+        } else {
+            if owner.is_some() && schema.index_owner(aspect).is_none() {
+                return Err(Error::Schema("index has no owner"));
+            }
+            partition = self.partitions.get(&(aspect.get(), owner, key.to_vec()))?;
+            let Some(slot) = partition.as_deref() else {
+                return Ok(Vec::new());
+            };
+            slot
         };
-        match (&*slot, probe) {
+        match (slot, query) {
             (
                 IndexSlot::Spatial(index),
-                IndexQuery::Spatial(query) | IndexQuery::Overlap(query, _),
+                IndexQuery::Spatial(query) | IndexQuery::Overlap(query, ..),
             ) => index.query(query),
             (IndexSlot::Interval(index), IndexQuery::Stab(point)) => index.stab(point),
             (IndexSlot::Multikey(index), IndexQuery::All(keys)) => index.all(keys),
             (IndexSlot::Multikey(index), IndexQuery::Any(keys)) => index.any(keys),
             (IndexSlot::Multikey(index), IndexQuery::Exact(key)) => index.exact(key),
             (IndexSlot::Multikey(index), IndexQuery::Range(lo, hi)) => index.range(lo, hi),
-            _ => Err(Error::Corrupt("owner partition does not match its index")),
+            _ => Err(Error::Corrupt("probe does not match its index")),
         }
     }
 }

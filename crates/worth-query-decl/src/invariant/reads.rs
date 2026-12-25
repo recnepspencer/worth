@@ -36,6 +36,8 @@ pub enum IndexProbe {
     /// Rows of a spatial index whose box shares a point with this encoded
     /// `SpatialBox` ([`IndexProbe::overlapping`]).
     Overlaps(Value),
+    /// Equality key and encoded box for a partitioned spatial index.
+    OverlapsIn(Value, Value),
 }
 
 impl IndexProbe {
@@ -55,6 +57,17 @@ impl IndexProbe {
             inclusive: false,
             upper: None,
         }
+    }
+
+    /// Rows in one equality partition whose box meets `area`.
+    pub fn overlapping_in<const D: usize>(
+        partition: impl crate::FieldType + Eq,
+        area: crate::SpatialBox<D>,
+    ) -> Result<Self, Error> {
+        Ok(Self::OverlapsIn(
+            partition.to_value()?,
+            crate::FieldType::to_value(area)?,
+        ))
     }
 
     /// Rows of a spatial index whose box meets `area`.

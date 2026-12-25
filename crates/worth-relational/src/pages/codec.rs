@@ -123,6 +123,7 @@ plain!(
     u64,
     i64,
     EntityId,
+    Option<EntityId>,
     Vec<u8>,
     String,
     [u64; 3]

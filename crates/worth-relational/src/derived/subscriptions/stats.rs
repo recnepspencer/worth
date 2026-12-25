@@ -66,8 +66,9 @@ fn visit<N: NodeStore<Key, Watch, Cover>>(
         |cover| {
             cover.0.as_ref().is_some_and(|c| {
                 c.area.is_some()
-                    && spatial()
-                        .any(|p| (c.first..=c.last).contains(&p.partition) && p.rank <= c.limit)
+                    && spatial().any(|p| {
+                        c.first <= p.partition && p.partition <= c.last && p.rank <= c.limit
+                    })
             })
         },
         |key, w| {

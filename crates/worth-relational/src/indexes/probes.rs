@@ -5,22 +5,12 @@
 use std::sync::Arc;
 
 use worth_id::{EntityId, SchemaAspectId};
-use worth_ptree::Aabb;
 use worth_value::Value;
 
 use super::text::Corpus;
-use super::{Arena, IndexSet, IndexSlot, KeyRange};
+use super::{Arena, IndexSet, IndexSlot, KeyProbe, KeyRange};
 use crate::schema::{IndexDecl, Schema};
 use crate::Error;
-
-/// One multikey probe.
-#[derive(Clone, Copy, Debug)]
-pub enum KeyProbe<'a> {
-    Exact(&'a Value),
-    All(&'a [Value]),
-    Any(&'a [Value]),
-    Range(&'a Value, &'a Value),
-}
 
 impl IndexSet {
     pub(super) fn slot(
@@ -47,20 +37,6 @@ impl IndexSet {
     ) -> Result<Option<Vec<EntityId>>, Error> {
         match self.slot(schema, |decl| *decl == IndexDecl::Ordered { aspect, field })? {
             Some(IndexSlot::Ordered(index)) => index.range(range).map(Some),
-            _ => Ok(None),
-        }
-    }
-
-    /// Entities whose `aspect` box meets `query`; `None` when no spatial
-    /// index covers the aspect.
-    pub(crate) fn spatial(
-        &self,
-        schema: &Schema,
-        aspect: worth_id::SchemaAspectId,
-        query: &Aabb,
-    ) -> Result<Option<Vec<EntityId>>, Error> {
-        match self.slot(schema, |decl| *decl == IndexDecl::Spatial { aspect })? {
-            Some(IndexSlot::Spatial(index)) => index.query(query).map(Some),
             _ => Ok(None),
         }
     }

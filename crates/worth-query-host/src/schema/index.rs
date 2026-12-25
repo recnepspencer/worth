@@ -55,6 +55,7 @@ pub(crate) enum IndexPlan {
     Spatial {
         aspect: SchemaAspectId,
         field: usize,
+        partition: Option<(usize, FieldShape)>,
         axes: u8,
     },
 }
@@ -253,7 +254,7 @@ pub(super) fn lower_indexes(
                     key: extractor.key(),
                 }
             }
-            IndexKind::Spatial { field } => {
+            IndexKind::Spatial { field, partition } => {
                 let field = usize::from(field);
                 let axes = (layout.fields.get(field))
                     .and_then(|decl| decl.shape().spatial_dimensions())
@@ -262,18 +263,24 @@ pub(super) fn lower_indexes(
                         "a spatial index keys a SpatialBox",
                     ))?;
                 let aspect = aspect_id(layout.name, "spatial", position);
-                let policy = derived_policy(index, layout, &[field])?;
-                let corners = Projection::Corners {
-                    field: layout.slot(field)?,
-                    axes,
-                };
-                builder = corners
-                    .install_index(builder, AspectDecl::fields(aspect, table, &[policy; 6]))
+                let partition = partition.map(usize::from);
+                let sources: Vec<_> = std::iter::once(field).chain(partition).collect();
+                let policy = derived_policy(index, layout, &sources)?;
+                let fields = layout.slots_of(&sources)?;
+                let width = 6 + usize::from(partition.is_some());
+                builder = Projection::Corners { fields, axes }
+                    .install_index(
+                        builder,
+                        AspectDecl::fields(aspect, table, &vec![policy; width]),
+                    )
                     .index(IndexDecl::Spatial { aspect });
+                let partition =
+                    partition.and_then(|at| layout.fields.get(at).map(|f| (at, f.shape())));
                 IndexPlan::Spatial {
                     aspect,
                     field,
                     axes,
+                    partition,
                 }
             }
             IndexKind::Each { field, keys } => {
@@ -306,23 +313,18 @@ pub(super) fn lower_indexes(
         {
             builder = builder.partition_index(aspect, owner);
         }
-        let derived_input = match index.kind() {
-            IndexKind::Ordered { fields } => fields.iter().any(|&f| {
-                layout
-                    .fields
-                    .get(usize::from(f))
-                    .is_some_and(|d| d.derivation().is_some() || d.formula().is_some())
-            }),
-            IndexKind::Interval { start, end } => [start, end].into_iter().any(|f| {
-                layout
-                    .fields
-                    .get(usize::from(f))
-                    .is_some_and(|d| d.derivation().is_some() || d.formula().is_some())
-            }),
-            IndexKind::Spatial { field } => layout
+        let derived = |f: u16| {
+            layout
                 .fields
-                .get(usize::from(field))
-                .is_some_and(|d| d.derivation().is_some() || d.formula().is_some()),
+                .get(usize::from(f))
+                .is_some_and(|d| d.derivation().is_some() || d.formula().is_some())
+        };
+        let derived_input = match index.kind() {
+            IndexKind::Ordered { fields } => fields.iter().copied().any(derived),
+            IndexKind::Interval { start, end } => derived(start) || derived(end),
+            IndexKind::Spatial { field, partition } => {
+                derived(field) || partition.is_some_and(derived)
+            }
             IndexKind::GroupSum { .. }
             | IndexKind::Bm25 { .. }
             | IndexKind::Each { .. }

@@ -203,9 +203,10 @@ fn check_index(catalog: &Catalog<'_>, index: &IndexDecl) -> Result<(), Error> {
         // own policy.
         IndexKind::Ordered { .. } | IndexKind::Interval { .. } => return Ok(()),
         IndexKind::Bm25 { fields: keys, .. } => keys.to_vec(),
-        IndexKind::Postings { field, .. }
-        | IndexKind::Spatial { field }
-        | IndexKind::Each { field, .. } => vec![field],
+        IndexKind::Spatial { field, partition } => {
+            std::iter::once(field).chain(partition).collect()
+        }
+        IndexKind::Postings { field, .. } | IndexKind::Each { field, .. } => vec![field],
     };
     let policies = (sources.iter())
         .filter_map(|field| fields.get(usize::from(*field)))

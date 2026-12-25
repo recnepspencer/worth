@@ -13,7 +13,6 @@ mod neighbor;
 mod ordered;
 mod partitions;
 mod probe;
-pub(crate) use probe::meets;
 mod probes;
 mod settlement;
 mod slots;
@@ -36,10 +35,10 @@ pub use arena::Arena;
 pub(crate) use corpus::corpus_error;
 pub(crate) use group::{Contribution, GroupEdit};
 pub use inverse::InversePredicates;
-pub(crate) use probe::{IndexImpact, IndexProbe, Wanted};
-pub use probes::KeyProbe;
+pub(crate) use probe::{IndexImpact, IndexProbe};
 pub(crate) use spatial::aabb_of;
 pub(crate) use wire::SlotWire;
+pub use worth_schema::KeyProbe;
 pub(crate) use worth_value::KeyRange;
 
 use crate::pages::Pages;
@@ -205,7 +204,10 @@ impl IndexSet {
         for (position, decl) in schema.indexes().iter().enumerate() {
             // A text index may share an ordered field. Its disclosure
             // scopes are fed only from complete committed row images.
-            if include(decl) && changes.iter().any(|change| change.feeds(decl)) {
+            if include(decl)
+                && changes.iter().any(|change| change.feeds(decl))
+                && schema.aspect(decl.aspect())?.spatial_partition().is_none()
+            {
                 let slot = self
                     .slots
                     .get_mut(position)

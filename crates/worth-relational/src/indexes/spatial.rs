@@ -11,24 +11,25 @@ use crate::Error;
 
 pub(super) type GridStore = PagedTreeStore<GridKey<EntityId>, Aabb, BoxSummary>;
 
+/// Never hash a key or fold it into a coordinate. The directory compares
+/// the same complete, tagged bytes used by ordered indexes.
+pub(super) fn partition(fields: &[Value]) -> Result<Vec<u8>, Error> {
+    let key = fields.get(6).ok_or(Error::Schema("missing spatial key"))?;
+    if !crate::rows::stays_inline(key) {
+        return Err(super::key_over_budget());
+    }
+    key.ordered_key()
+        .ok_or(Error::Schema("invalid spatial key"))
+}
+
 /// The box an aspect's first six `Int` fields describe.
 pub(crate) fn aabb_of(fields: &[Value]) -> Result<Aabb, Error> {
-    let Some(fields) = fields.first_chunk::<6>() else {
-        return Err(Error::Schema("a spatial aspect needs six box corners"));
+    let [Value::Int(x), Value::Int(y), Value::Int(z), Value::Int(u), Value::Int(v), Value::Int(w), ..] =
+        fields
+    else {
+        return Err(Error::Schema("a spatial aspect needs six integer corners"));
     };
-    let mut corners = [0i64; 6];
-    for (corner, field) in corners.iter_mut().zip(fields) {
-        let Value::Int(v) = field else {
-            return Err(Error::Schema(
-                "a spatial aspect's first six fields are Int box corners",
-            ));
-        };
-        *corner = *v;
-    }
-    Ok(Aabb::new(
-        [corners[0], corners[1], corners[2]],
-        [corners[3], corners[4], corners[5]],
-    )?)
+    Ok(Aabb::new([*x, *y, *z], [*u, *v, *w])?)
 }
 
 #[derive(Clone)]

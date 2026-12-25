@@ -128,7 +128,7 @@ pub fn worth_managed_index(input: TokenStream) -> TokenStream {
     emit(index::managed(parse_macro_input!(input as DeriveInput)))
 }
 
-/// Many keys per row: `spatial(field)`, `bm25(..)`, `each(field)` or
+/// Many keys per row: `spatial(field)`, `spatial(partition; field)`, `bm25(..)`, `each(field)` or
 /// `postings(field)` with `extract = Extractor`.
 #[proc_macro_derive(WorthMultikeyIndex, attributes(worth))]
 pub fn worth_multikey_index(input: TokenStream) -> TokenStream {

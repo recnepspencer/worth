@@ -7,7 +7,7 @@ use worth_value::{ColumnReader, ColumnWriter, Error, TypeFingerprint, WorthBinar
 
 impl WorthBinaryValue for Watch {
     const FINGERPRINT: TypeFingerprint =
-        TypeFingerprint::__derived_new("worth.relational.index_read", 2)
+        TypeFingerprint::__derived_new("worth.relational.index_read", 3)
             .__derived_field("range", KeyRange::FINGERPRINT);
     const MIN_WIRE_BYTES: usize = 1;
     fn encode(&self, out: &mut ColumnWriter) -> Result<(), Error> {
@@ -21,10 +21,14 @@ impl WorthBinaryValue for Watch {
                 out.write_tag_u8(1);
                 out.write(range)
             }
-            Extent::Box(grid, bits) => {
-                out.write_tag_u8(2);
+            Extent::Box(grid, bits, key) => {
+                out.write_tag_u8(if key.is_empty() { 2 } else { 4 });
                 out.write(&(grid.min(), grid.max()))?;
-                out.write(bits)
+                out.write(bits)?;
+                if !key.is_empty() {
+                    out.write_opaque(key, KeyRange::MAX_KEY_BYTES)?;
+                }
+                Ok(())
             }
             Extent::First(range, predecessor, hit) => {
                 out.write_tag_u8(3);
@@ -47,9 +51,21 @@ impl WorthBinaryValue for Watch {
         let extent = match input.read_tag_u8()? {
             0 => Extent::Point(input.read()?),
             1 => Extent::Gap(input.read()?),
-            2 => {
+            tag @ (2 | 4) => {
                 let (lo, hi) = input.read()?;
-                Extent::Box(Aabb::new(lo, hi).map_err(|_| invalid())?, input.read()?)
+                Extent::Box(
+                    Aabb::new(lo, hi).map_err(|_| invalid())?,
+                    input.read()?,
+                    if tag == 2 {
+                        Vec::new()
+                    } else {
+                        let key = input.read_opaque(KeyRange::MAX_KEY_BYTES)?;
+                        if key.is_empty() {
+                            return Err(invalid());
+                        }
+                        key
+                    },
+                )
             }
             3 => {
                 let range: KeyRange = input.read()?;

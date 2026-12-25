@@ -36,7 +36,9 @@ impl IndexSet {
             if schema.index_owner(aspect).is_none() {
                 return Err(Error::Schema("index has no owner"));
             }
-            partition = self.partitions.get(&(aspect.get(), owner))?;
+            partition = self
+                .partitions
+                .get(&(aspect.get(), Some(owner), Vec::new()))?;
             let Some(slot) = partition.as_deref() else {
                 return Ok(());
             };

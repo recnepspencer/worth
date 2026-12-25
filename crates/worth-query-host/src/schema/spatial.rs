@@ -32,14 +32,6 @@ pub(crate) fn bounds(value: &Value, axes: u8) -> Option<([f64; 3], [f64; 3])> {
     }
 }
 
-/// Whether two closed boxes share a point.
-pub(crate) fn overlaps(a: &([f64; 3], [f64; 3]), b: &([f64; 3], [f64; 3])) -> bool {
-    let axes = |corners: &([f64; 3], [f64; 3])| corners.0.into_iter().zip(corners.1);
-    axes(a)
-        .zip(axes(b))
-        .all(|((a_min, a_max), (b_min, b_max))| a_min <= b_max && b_min <= a_max)
-}
-
 /// The grid box covering `bounds`.
 pub(crate) fn grid((min, max): ([f64; 3], [f64; 3])) -> Option<Aabb> {
     let clamp = |value: f64| whole(value.clamp(-LIMIT, LIMIT));
@@ -70,14 +62,17 @@ fn whole(value: f64) -> i64 {
     }
 }
 
-/// The six `Int` corners the derived spatial aspect stores.
-pub(super) fn corners(value: &Value, axes: u8) -> Option<Vec<Value>> {
-    let grid = grid(bounds(value, axes)?)?;
+/// Six grid coordinates followed by the optional equality key.
+/// An absent source contributes no posting.
+pub(super) fn corners(parts: Vec<Option<Value>>, axes: u8) -> Option<Vec<Value>> {
+    let mut parts = parts.into_iter();
+    let grid = grid(bounds(&parts.next()??, axes)?)?;
     Some(
         grid.min()
             .into_iter()
             .chain(grid.max())
             .map(Value::Int)
+            .chain(parts.collect::<Option<Vec<_>>>()?)
             .collect(),
     )
 }
