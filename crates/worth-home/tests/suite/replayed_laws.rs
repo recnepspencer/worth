@@ -117,3 +117,148 @@ fn cherry_picking_a_last_writer_wins_removal_removes_the_row_still_held() {
         .unwrap();
     assert!(!holds_latest(&home, node));
 }
+
+#[test]
+fn directed_history_requires_membership_and_a_first_parent() {
+    use super::fixture::{clock, open, LABEL, NOTE};
+    use super::reviewed_revert::{self as reviewed, WHO};
+    use worth_value::Value;
+    let home = open(&worth_store::RamDisk::new(), reviewed::schema(), &clock());
+    let root = home.branch(MAIN).unwrap().head();
+    let row = reviewed::seed(&home);
+    let review = |id| home.review_revert(MAIN, id, WHO.into());
+    assert!(matches!(review(root), Err(Error::Schema(_))));
+    let branch = fork(&home);
+    let foreign = home
+        .act(branch, |tx| tx.put(row, LABEL, vec![Value::Int(3)]))
+        .unwrap()
+        .1
+        .commit()
+        .unwrap();
+    assert!(matches!(review(foreign), Err(Error::UnknownCommit(_))));
+    let picked = home
+        .cherry_pick(MAIN, foreign, ReplayActor::System, None)
+        .unwrap()
+        .commit()
+        .unwrap();
+    home.act(MAIN, |tx| tx.put(row, NOTE, vec![Value::Int(9)]))
+        .unwrap();
+    home.land_revert(
+        MAIN,
+        WHO.into(),
+        review(picked).unwrap().inspect(&home, None).unwrap(),
+    )
+    .unwrap();
+    let mut tx = home.begin(MAIN, None).unwrap();
+    assert_eq!(tx.get(row, LABEL).unwrap(), Some(vec![Value::Int(2)]));
+    assert_eq!(tx.get(row, NOTE).unwrap(), Some(vec![Value::Int(9)]));
+}
+
+#[test]
+fn directed_history_restores_deleted_bundle_as_a_unit() {
+    use super::fixture::{clock, open, LABEL, NOTE};
+    use super::reviewed_revert::{self as reviewed, WHO};
+    use worth_value::Value;
+    let home = open(&worth_store::RamDisk::new(), reviewed::schema(), &clock());
+    let row = reviewed::seed(&home);
+    let selected = home
+        .act(MAIN, |tx| {
+            tx.put(row, LABEL, vec![Value::Int(3)])?;
+            tx.put(row, NOTE, vec![Value::Int(8)])
+        })
+        .unwrap()
+        .1
+        .commit()
+        .unwrap();
+    home.act(MAIN, |tx| tx.delete(row)).unwrap();
+    let r = home.review_revert(MAIN, selected, WHO.into()).unwrap();
+    assert!(r.conflicts().len() >= 2);
+    let restore = r
+        .choose(&home, &r.conflicts()[0], worth_relational::Side::Source)
+        .unwrap();
+    assert!(restore.conflicts().is_empty());
+    home.land_revert(MAIN, WHO.into(), restore.inspect(&home, None).unwrap())
+        .unwrap();
+    let mut tx = home.begin(MAIN, None).unwrap();
+    assert_eq!(tx.get(row, LABEL).unwrap(), Some(vec![Value::Int(2)]));
+    assert_eq!(tx.get(row, NOTE).unwrap(), Some(vec![Value::Int(0)]));
+}
+
+#[test]
+fn directed_history_restores_retired_name_without_allocating_a_new_holder() {
+    use super::fixture::{clock, open, NAMES};
+    use super::reviewed_revert::{self as reviewed, WHO};
+    use worth_relational::{NameInput, NameSelection, NameSpec, NamingBatch, ResolvedName};
+    let home = open(&worth_store::RamDisk::new(), reviewed::schema(), &clock());
+    reviewed::seed(&home);
+    let ((entity, name, _), _) = home
+        .act(MAIN, |tx| {
+            tx.create_named(
+                NODE,
+                0,
+                worth_id::ScopeKey::DEFAULT,
+                &NameSpec::new(NAMES, b"named"),
+            )
+        })
+        .unwrap();
+    let mut batch = NamingBatch::new();
+    batch.retire(NameInput::Existing(name));
+    let retired = home
+        .act(MAIN, |tx| tx.name(&batch))
+        .unwrap()
+        .1
+        .commit()
+        .unwrap();
+    let r = home.review_revert(MAIN, retired, WHO.into()).unwrap();
+    let shown = r.inspect(&home, None).unwrap();
+    assert_eq!(
+        shown.view(WHO).unwrap().name_of(entity).unwrap(),
+        Some(name)
+    );
+    home.land_revert(MAIN, WHO.into(), shown).unwrap();
+    assert_eq!(
+        home.view(MAIN, WHO, None)
+            .unwrap()
+            .resolve(name, NameSelection::Exact)
+            .unwrap(),
+        ResolvedName::Exact(entity)
+    );
+}
+
+#[test]
+fn directed_history_reverses_only_merge_contribution_then_reapplies() {
+    use super::fixture::{clock, open, LABEL, NOTE};
+    use super::reviewed_revert::{self as reviewed, WHO};
+    use worth_value::Value;
+    let home = open(&worth_store::RamDisk::new(), reviewed::schema(), &clock());
+    let row = reviewed::seed(&home);
+    let source = fork(&home);
+    home.act(source, |tx| tx.put(row, LABEL, vec![Value::Int(3)]))
+        .unwrap();
+    let first = home
+        .act(MAIN, |tx| tx.put(row, NOTE, vec![Value::Int(8)]))
+        .unwrap()
+        .1
+        .commit()
+        .unwrap();
+    let selected = home
+        .merge_branch(MAIN, source, &worth_home::MergeOptions::default(), None)
+        .unwrap()
+        .commit()
+        .unwrap();
+    home.act(MAIN, |tx| tx.put(row, NOTE, vec![Value::Int(9)]))
+        .unwrap();
+    let r = home.review_revert(MAIN, selected, WHO.into()).unwrap();
+    assert_eq!(r.before(), first);
+    home.land_revert(MAIN, WHO.into(), r.inspect(&home, None).unwrap())
+        .unwrap();
+    let check = |x| {
+        let mut tx = home.begin(MAIN, None).unwrap();
+        assert_eq!(tx.get(row, LABEL).unwrap(), Some(vec![Value::Int(x)]));
+        assert_eq!(tx.get(row, NOTE).unwrap(), Some(vec![Value::Int(9)]));
+    };
+    check(2);
+    home.reapply_undone_merge(MAIN, selected, ReplayActor::System, None)
+        .unwrap();
+    check(3);
+}

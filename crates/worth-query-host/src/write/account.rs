@@ -1,46 +1,20 @@
-//! The account a front-door commit carries: the principal it was made for,
-//! the home's clock and the summary its writes gave it, written into the
-//! commit itself through [`Tx::note`], so it lands, syncs and rewinds with
-//! the commit and two commits racing for one head never contend over it.
-//! A commit the spine builds (a merge, pick, revert or adoption) has its
-//! account noted here before it publishes; the spine decides its
-//! invariants as it seals.
-
+//! Commit accounts use the same trusted Home clock for actions and movements.
 use worth_id::{BranchId, EntityId};
 use worth_relational::{CommitMeta, Tx};
 
 use crate::home::Core;
-use crate::Error;
-
 /// Notes the account of the commit `tx` makes for `actor`.
 pub(crate) fn note(
     core: &Core,
     tx: &mut Tx,
     actor: EntityId,
     summary: Option<String>,
-) -> Result<(), Error> {
-    let meta = CommitMeta::new(actor, core.now()?, summary.unwrap_or_default());
-    Ok(tx.note(meta)?)
-}
-
-/// Notes the account of the commit a spine operation makes, inside it and
-/// before it publishes. A front-door refusal is kept in `refusal` for the
-/// caller to answer as it is, and the spine is told only that the
-/// operation was refused.
-pub(crate) fn settle_movement(
-    core: &Core,
-    tx: &mut worth_relational::Tx,
-    actor: EntityId,
-    summary: Option<String>,
-    refusal: &mut Option<Error>,
 ) -> Result<(), worth_relational::Error> {
-    note(core, tx, actor, summary).map_err(|refused| {
-        if let Error::Relational(spine) = refused {
-            return *spine;
-        }
-        *refusal = Some(refused);
-        worth_relational::Error::Schema("the movement's account could not be noted")
-    })
+    tx.note(CommitMeta::new(
+        actor,
+        core.rel.clock()?,
+        summary.unwrap_or_default(),
+    ))
 }
 
 impl Core {

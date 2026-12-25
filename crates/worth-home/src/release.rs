@@ -1,8 +1,4 @@
-//! The one release door. An answer, and an error whose shape depends on
-//! the reader's authority, stay private until [`Home::release_after`]
-//! judges every view behind them. Synchronous handoff needs only the
-//! published snapshot. No interest is registered, and user code never runs
-//! under the publication lock.
+//! Compute outside the publication lock, then fence every answer or error.
 use super::{CommitPreview, Home, ReadView};
 use crate::Error;
 use std::sync::atomic::Ordering;
@@ -29,19 +25,16 @@ pub enum ReleaseFence<'a> {
     /// A whole-program read also depends on scopes declared by grants
     /// to subjects outside the reader's own authority lanes.
     DisclosureScopes(&'a ReadView),
+    /// Whole-branch decisions require the exact posture, scope inventory and generation.
+    Review(&'a ReadView),
     /// A head-dependent aggregate: additionally the exact movement
     /// generation checked during computation, even across an ABA rewind.
     Head(&'a ReadView),
     /// A history or home-row answer that also depends on `branch` in the
     /// very same snapshot: both audiences compared at a single handoff.
     Across(&'a ReadView, BranchId),
-    /// Views of the head `preview` would settle, never published. A
-    /// commit's are judged on the published root while the reader's
-    /// authority there still covers them, and otherwise on what the commit
-    /// would settle on that root now. A merge candidate's are released
-    /// while the heads, authority and policy that decided it stand, which
-    /// writing a memo never moves. The last views also answered from memos,
-    /// so they require exact posture as [`Self::Memo`]'s cached do.
+    /// Settled drafts supply their own disclosure root. Cached answers
+    /// also require exact posture. Movement previews fence their inputs.
     Settled(&'a CommitPreview, &'a [&'a ReadView], &'a [&'a ReadView]),
 }
 
@@ -53,11 +46,7 @@ impl Home {
         Ok(())
     }
 
-    /// Runs `compute`, then judges `fence` to `deadline` whatever it
-    /// answered, a refusal included, and hands the answer over only when
-    /// every view behind it may still be released; otherwise
-    /// [`Error::ReleaseUnavailable`], however `compute` ended. Nothing
-    /// `compute` answers escapes before the fence is judged.
+    /// Release success and refusal only after checking every view and deadline.
     pub fn release_after<T, E: From<Error>>(
         &self,
         fence: ReleaseFence<'_>,
@@ -65,7 +54,7 @@ impl Home {
         compute: impl FnOnce() -> Result<T, E>,
     ) -> Result<T, E> {
         let answer = compute();
-        let released = match fence {
+        let ok = match fence {
             ReleaseFence::Memo { observed, cached } => {
                 self.release(observed, cached, deadline, false)
             }
@@ -75,6 +64,9 @@ impl Home {
                     Ok(view.same_disclosure_scopes(root)?.then(|| root.clone()))
                 })
             }
+            ReleaseFence::Review(view) => self.release_on(&[], &[view], deadline, true, |root| {
+                Ok(view.same_disclosure_scopes(root)?.then(|| root.clone()))
+            }),
             ReleaseFence::Head(view) => self.release(&[view], &[], deadline, true),
             ReleaseFence::Across(view, branch) if branch == view.branch() => {
                 self.release(&[view], &[], deadline, false)
@@ -83,12 +75,8 @@ impl Home {
                 .answer_on(branch)
                 .and_then(|other| self.release(&[view, &other], &[], deadline, false)),
             ReleaseFence::Settled(preview, seen, memo) => preview.releases(seen, memo, deadline),
-        };
-        match released {
-            Ok(true) => answer,
-            Ok(false) => Err(Error::ReleaseUnavailable.into()),
-            Err(unavailable) => Err(unavailable.into()),
-        }
+        }?;
+        ok.then_some(answer).ok_or(Error::ReleaseUnavailable)?
     }
 
     pub(super) fn release(

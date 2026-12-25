@@ -22,7 +22,7 @@ const EVOLVING_BYTE_UI_FILES: [&str; 4] = [
     "group_by_an_evolving_key.rs",
 ];
 
-const CHECK_ONLY_UI_FILES: [&str; 52] = [
+const CHECK_ONLY_UI_FILES: [&str; 53] = [
     "backup_archive.rs",
     "backup_audit.rs",
     "backup_restore.rs",
@@ -66,6 +66,7 @@ const CHECK_ONLY_UI_FILES: [&str; 52] = [
     "producer_field_wrong_entity.rs",
     "raw_scope_key.rs",
     "replica_writer.rs",
+    "revert_handles.rs",
     "rewire_non_identifiable_relation.rs",
     "root_work_doors.rs",
     "session_schedule_posture.rs",

@@ -93,10 +93,10 @@ pub use read::{
 };
 pub use session::{
     reveal_intent, ActionPlan, Approval, ChangeKind, CommitLogPage, CommitRecord,
-    DelegatedGovernance, EdgeChange, FieldConflict, LandedEdge, LandedRow, LandingOutcome,
-    LandingRequest, LifecycleConflict, LiveId, MergeConflict, MergeResolutions, MergeReview,
-    RefTransaction, RowChange, Session, SessionBlobs, SessionBranches, SessionSecrets, SessionUndo,
-    TagChange,
+    DelegatedGovernance, EdgeChange, FieldConflict, InspectedRevert, LandedEdge, LandedRow,
+    LandingOutcome, LandingRequest, LifecycleConflict, LiveId, MergeConflict, MergeResolutions,
+    MergeReview, RefTransaction, RevertReview, RevertSide, RowChange, Session, SessionBlobs,
+    SessionBranches, SessionSecrets, SessionUndo, TagChange,
 };
 pub use worth_query_decl::{BlobSlot, Disclosed, FieldType, Seal, Sealed, WorthObservedChannel};
 pub use write::{

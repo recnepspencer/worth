@@ -1,13 +1,5 @@
-//! Merging into the session's branch: a disclosed preview, an approval
-//! minted only by the approving principal's own session, and the merge
-//! itself; plus cherry-pick and revert. Landing a merge needs `Merge` on
-//! the target branch itself and `Read` on the source; approving needs
-//! `Approve` on the target. Previewing needs either, so an approver sees
-//! the plan it approves. A preview is a function of
-//! what the principal may see alone (S8): it names only the conflicts on
-//! rows it may see on either side, and says nothing of the others, not
-//! even how many there are. A merge meeting one of those refuses when it
-//! is attempted, failing closed.
+//! Principal-bound merges and direct replays. A disclosed merge projection
+//! may omit disputes. Actual publication always checks the full decision.
 
 use worth_authz::{Ability, BranchOperation, GrantTarget};
 use worth_home::{ApprovalReadiness, Divergence, MergeOptions, Receipt, ReplayActor, ReplayAs};
@@ -32,32 +24,24 @@ impl<P: WorthProgram> SessionBranches<'_, P> {
         source: BranchId,
         resolutions: Option<&MergeResolutions<P>>,
     ) -> Result<MergeReview<P>, Error> {
-        let reader = self.session.reader();
-        self.review_for(source, resolutions, reader.principal())
+        self.ref_transaction()?.preview_merge(source, resolutions)
     }
 
-    /// How ready merging `source` into the session's branch under
-    /// `resolutions` is for `lander` to land, as the session's principal
-    /// may know it: [`MergeReview::readiness`] with `lander` as the merging
-    /// actor, whose own approval never counts. It tells nothing of
-    /// `lander`'s rights, and is refused unless the principal's accounts
-    /// on the branch disclose who approves, so asking it of one lander or
-    /// another tells nothing an account withholds.
-    /// The `independent_publisher` verdict compares this lander with
-    /// the disclosed source authors, including linked identities.
+    /// Judge `lander` against the disclosed authors and approvals, including
+    /// linked identities. Requires access to approver identities.
     pub fn readiness_for(
         &self,
         source: BranchId,
         resolutions: Option<&MergeResolutions<P>>,
         lander: EntityId,
     ) -> Result<ApprovalReadiness, Error> {
-        Ok(self.review_for(source, resolutions, lander)?.readiness)
+        Ok(self
+            .ref_transaction()?
+            .review_for(source, resolutions, lander)?
+            .readiness)
     }
 
-    /// How the session's branch and `other` diverged: their merge bases
-    /// and the commits each holds that the other does not. Needs `Enter`
-    /// on both; a branch the principal may not enter refuses as an absent
-    /// one does.
+    /// Merge bases and exclusive commits. Both branches require Enter.
     pub fn divergence(&self, other: BranchId) -> Result<Divergence, Error> {
         divergence(
             self.core(),
@@ -65,19 +49,6 @@ impl<P: WorthProgram> SessionBranches<'_, P> {
             self.session.branch()?,
             other,
         )
-    }
-
-    /// The disclosed review of merging `source` into the session's branch,
-    /// ready for `lander`: refused unless the principal may enter both and
-    /// land or approve on the target.
-    fn review_for(
-        &self,
-        source: BranchId,
-        resolutions: Option<&MergeResolutions<P>>,
-        lander: EntityId,
-    ) -> Result<MergeReview<P>, Error> {
-        self.ref_transaction()?
-            .review_for(source, resolutions, lander)
     }
 
     fn review_target(&self, source: BranchId) -> Result<BranchId, Error> {
@@ -134,10 +105,8 @@ impl<P: WorthProgram> SessionBranches<'_, P> {
         Ok(())
     }
 
-    /// Merges `source` into the session's branch three-way, every conflict
-    /// settled by `resolutions`, refused unless the plan still has digest
-    /// `expected` when one is given. The session principal is the actor;
-    /// an approval counts only for exactly this target, source and plan.
+    /// Merge as the session principal, checking any expected digest and
+    /// approval against exactly this target, source and resolved plan.
     pub fn merge_branch(
         &self,
         source: BranchId,
@@ -160,7 +129,7 @@ impl<P> SessionBranches<'_, P> {
         self.replay(TransactionKind::CherryPick, commit)
     }
 
-    /// Commits the inverse of `commit` on the session's branch.
+    #[doc = include_str!("revert_commit.md")]
     pub fn revert_commit(&self, commit: CommitId) -> Result<Receipt, Error> {
         self.replay(TransactionKind::Revert, commit)
     }
@@ -170,12 +139,7 @@ impl<P> SessionBranches<'_, P> {
         self.replay(TransactionKind::Merge, commit)
     }
 
-    /// Replays `commit` onto the session's branch bound to the principal,
-    /// from the session's branch itself for a revert and from the branch
-    /// [`Self::source_of`] finds for a pick. The replay's own transaction
-    /// decides read on that source, the commit's place in its history, the
-    /// branch's direct-write protection and the write of every row it
-    /// lands, all at the commit fence.
+    /// The transaction checks source membership, row access and direct protection.
     fn replay(&self, kind: TransactionKind, commit: CommitId) -> Result<Receipt, Error> {
         let target = self.session.branch()?;
         self.require(target, Ability::Commit)?;
@@ -191,10 +155,10 @@ impl<P> SessionBranches<'_, P> {
             source,
         });
         let actor = (kind, principal);
-        let mut refusal = None;
+
         let mut note = |tx: &mut worth_relational::Tx| {
             tx.set_gate_purpose(self.session.purpose());
-            crate::write::settle_movement(core, tx, principal, None, &mut refusal)
+            crate::write::note(core, tx, principal, None)
         };
         let replayed = if kind == TransactionKind::Revert {
             core.rel.revert_commit(target, commit, by, Some(&mut note))
@@ -204,17 +168,13 @@ impl<P> SessionBranches<'_, P> {
         } else {
             core.rel.cherry_pick(target, commit, by, Some(&mut note))
         };
-        let receipt = replayed.map_err(|refused| match refusal.take() {
-            Some(refusal) => refusal,
-            None => unknown_or(refused, commit, (principal, source)),
-        })?;
-        core.announce(actor, target, &receipt);
+        let receipt = replayed.map_err(|e| unknown_or(e, commit, (principal, source)))?;
+        if receipt.changed() {
+            core.announce(actor, target, &receipt);
+        }
         Ok(receipt)
     }
 
-    /// `branch`, when its history holds `commit` and the principal may
-    /// read it; otherwise `UnknownCommit`, whether the commit is
-    /// absent, elsewhere or unreadable.
     fn holder(&self, branch: BranchId, commit: CommitId) -> Result<BranchId, Error> {
         let opened = (self.core()).try_open_view(branch, self.session.reader(), Some(commit))?;
         match opened {
@@ -223,11 +183,7 @@ impl<P> SessionBranches<'_, P> {
         }
     }
 
-    /// The branch a cherry-pick of `commit` onto `target` takes it from:
-    /// `target` itself when its history holds it, else a branch the
-    /// principal may read that holds it and may be merged from. Read here
-    /// only chooses the branch to name; the pick's own transaction decides
-    /// it again.
+    /// Select a readable source. Replay checks it again inside the transaction.
     fn source_of(&self, target: BranchId, commit: CommitId) -> Result<BranchId, Error> {
         if let Ok(own) = self.holder(target, commit) {
             return Ok(own);
@@ -246,27 +202,20 @@ impl<P> SessionBranches<'_, P> {
     }
 }
 
-/// A replay's refusal as the caller learns it: a commit outside the
-/// source's history and a source the principal may not read are both
-/// `UnknownCommit`, so an unreadable commit and an absent one
-/// refuse alike.
+/// An inaccessible history and an absent selection refuse alike.
 fn unknown_or(
     refused: worth_relational::Error,
     commit: CommitId,
     (principal, source): (EntityId, BranchId),
 ) -> Error {
     use worth_relational::Error as Rel;
-    let unreadable = |refused: &Rel| {
-        matches!(refused, Rel::Authz(worth_authz::Error::MissingRight {
-            principal: who,
-            ability: Ability::Enter,
-            target: GrantTarget::Branch(branch),
-        }) if *who == principal && *branch == source)
-    };
-    match matches!(refused, Rel::UnknownCommit(_)) || unreadable(&refused) {
-        true => Rel::UnknownCommit(commit).into(),
-        false => refused.into(),
+    if matches!(&refused, Rel::Authz(worth_authz::Error::MissingRight {
+        principal: who, ability: Ability::Enter, target: GrantTarget::Branch(branch),
+    }) if *who == principal && *branch == source)
+    {
+        return Rel::UnknownCommit(commit).into();
     }
+    refused.into()
 }
 
 /// Lands `source` on `target` as `actor`; an approval counts only for
@@ -298,16 +247,12 @@ pub(super) fn land(
         actor: Some(actor.principal()),
         approver,
     };
-    let mut refusal = None;
-    let receipt = refs
-        .merge(
-            source,
-            &options,
-            Some(&mut |tx| {
-                crate::write::settle_movement(core, tx, actor.principal(), None, &mut refusal)
-            }),
-        )
-        .map_err(|refused| refusal.take().unwrap_or(refused.into()))?;
+
+    let receipt = refs.merge(
+        source,
+        &options,
+        Some(&mut |tx| crate::write::note(core, tx, actor.principal(), None)),
+    )?;
     let actor = (TransactionKind::Merge, actor.principal());
     core.announce(actor, target, &receipt);
     Ok(receipt)

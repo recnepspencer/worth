@@ -38,14 +38,28 @@ impl BranchAuthorization {
         let actor = self.active_access(facts, request.actor)?;
         let branch = request.actor.branch();
         (request.protection).require(BranchOperation::DirectWrite, branch)?;
-        require_on_branch(&actor, Ability::Commit, branch)?;
-        require_on_rows(&actor, Ability::Write, request.rows)?;
-        require_writes(&actor, request.linked.iter().copied())?;
+        Self::proposal_rights(&actor, request)?;
         Ok(WriteAdmission {
             actor: request.actor.principal(),
             branch,
             rows: request.rows.len().saturating_add(request.linked.len()),
         })
+    }
+
+    /// Check the rights to propose these edits, even on a protected branch.
+    /// This does not issue a write admission.
+    pub fn check_proposal(
+        &self,
+        facts: &dyn FactReader,
+        request: &WriteRequest<'_>,
+    ) -> Result<(), Error> {
+        Self::proposal_rights(&self.active_access(facts, request.actor)?, request)
+    }
+
+    fn proposal_rights(actor: &Access<'_>, request: &WriteRequest<'_>) -> Result<(), Error> {
+        require_on_branch(actor, Ability::Commit, request.actor.branch())?;
+        require_on_rows(actor, Ability::Write, request.rows)?;
+        require_writes(actor, request.linked.iter().copied())
     }
 
     /// Admits `probe`'s actor writing a row it has yet to name into the

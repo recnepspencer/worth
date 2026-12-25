@@ -363,3 +363,4 @@ fn rows_moved_among_hidden_scopes_wake_and_change_nothing() {
         "visible edits did wake it"
     );
 }
+mod revert;
