@@ -4,7 +4,8 @@
 
 use std::process::{Child, Command, Stdio};
 
-use worth_query_host::{PinnedSnapshot, QueryPage};
+use worth_query_decl::EntityRef;
+use worth_query_host::PinnedSnapshot;
 
 use super::{
     create, fs, in_directory, open, reader, Acted, Doc, Docs, Drive, DriveEdit, ExistingOnly, Home,
@@ -15,38 +16,39 @@ const ROLE: &str = "WORTH_SHARED_DRIVE_ROLE";
 const DIR: &str = "WORTH_SHARED_DRIVE_DIR";
 /// Enough rows that a cold read of them goes back to the page index.
 const DOCS: i64 = 300;
-const COMMITS: i64 = 20;
+const COMMITS: i64 = 40;
 
 fn owner(home: &Home<Drive>) -> PrincipalId {
     home.governance().find_principal(b"owner").unwrap().0
 }
 
-/// Every page of the rows, each read as the walk reaches it.
-fn pages(pin: &PinnedSnapshot<Drive>) -> Vec<QueryPage<Doc>> {
-    let mut pages = vec![pin.query(Docs).unwrap()];
-    while let Some(cursor) = pages.last().unwrap().next().cloned() {
-        // The other processes publish between these cold reads.
-        std::thread::yield_now();
-        pages.push(pin.query_after(Docs, &cursor).unwrap());
+/// The rows, which no command adds to or removes.
+fn docs(pin: &PinnedSnapshot<Drive>) -> Vec<EntityRef<Doc>> {
+    let mut page = pin.query(Docs).unwrap();
+    let mut docs = Vec::new();
+    loop {
+        docs.extend(page.rows().iter().map(|row| row.id().unwrap()));
+        let Some(cursor) = page.next().cloned() else {
+            assert_eq!(docs.len() as i64, DOCS);
+            return docs;
+        };
+        page = pin.query_after(Docs, &cursor).unwrap();
     }
-    pages
 }
 
 /// Opens, works until another process has published, and only then reads,
-/// as a command that computes before its first query does. Every row carries
+/// as a command that computes before its first read does. Every row carries
 /// the revision that wrote it, and all agree.
-fn revision(path: &Path, done: &Path) -> i64 {
+fn revision(path: &Path, docs: &[EntityRef<Doc>], done: &Path) -> i64 {
     let published = || fs::read(path.join("manifest")).ok();
-    let before = published();
     let pin = reader(path).inspect_named(b"owner").unwrap();
+    let before = published();
     while published() == before && !done.exists() {
         std::thread::yield_now();
     }
-    let sizes: Vec<_> = (pages(&pin).iter())
-        .flat_map(QueryPage::rows)
-        .map(|row| row.decode().unwrap().size)
+    let sizes: Vec<_> = (docs.iter())
+        .map(|doc| pin.row(*doc).unwrap().size)
         .collect();
-    assert_eq!(sizes.len() as i64, DOCS);
     assert!(sizes.iter().all(|size| *size == sizes[0]));
     sizes[0]
 }
@@ -64,12 +66,12 @@ fn as_writer(path: &Path, commit: bool) -> bool {
     if commit {
         let owner = owner(&home);
         let session = home.session(owner).unwrap();
-        let rows = pages(&session.pin().unwrap());
+        let pin = session.pin().unwrap();
         session
             .act::<DriveEdit, _>(Run::Fresh, owner, None, |draft| {
-                for row in rows.iter().flat_map(QueryPage::rows) {
-                    let size = row.decode().unwrap().size;
-                    draft.set(row.id().unwrap(), Doc::SIZE, size + 1)?;
+                for doc in docs(&pin) {
+                    let size = pin.row(doc).unwrap().size;
+                    draft.set(doc, Doc::SIZE, size + 1)?;
                 }
                 Ok(())
             })
@@ -90,13 +92,14 @@ fn command(role: &str, path: &Path) {
         }
         return fs::write(done, []).unwrap();
     }
+    let docs = docs(&reader(path).inspect_named(b"owner").unwrap());
     let mut seen = 0;
     loop {
         let last = done.exists();
         if role == "check" {
             as_writer(path, false);
         }
-        let now = revision(path, &done);
+        let now = revision(path, &docs, &done);
         assert!(now >= seen, "a later open answered an older revision");
         seen = now;
         if last {
