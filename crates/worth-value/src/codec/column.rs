@@ -319,6 +319,10 @@ impl<'a> ColumnReader<'a> {
     /// admitted only if all of them fit in what remains.
     pub(super) fn take_count(&mut self, min_wire_bytes: usize) -> Result<usize, Error> {
         let count = self.take_u32()?;
+        self.admit_count(count, min_wire_bytes)
+    }
+
+    fn admit_count(&mut self, count: u32, min_wire_bytes: usize) -> Result<usize, Error> {
         let remaining = self.remaining();
         match kernel::admit_count(count, remaining, min_wire_bytes.max(1)) {
             Some(count) => Ok(count),
