@@ -34,6 +34,24 @@ impl ColumnWriter {
 }
 
 impl ColumnReader<'_> {
+    /// Apply a domain limit before reserving or decoding any list items.
+    pub(crate) fn read_bounded_list<T: WorthBinaryValue, U>(
+        &mut self,
+        maximum: usize,
+        what: &'static str,
+        project: impl Fn(T) -> U,
+    ) -> Result<Vec<U>, Error> {
+        self.nested(|input| {
+            let count = input.take_u32()?;
+            if worth_id::u32_to_usize(count) > maximum {
+                return Err(Error::OutOfRange { what });
+            }
+            let count = input.admit_count(count, T::MIN_WIRE_BYTES)?;
+            input.spend_items(count)?;
+            input.elements(count, |v| v, |v, item| v.push(project(item)))
+        })
+    }
+
     /// Read the arity union written by [`ColumnWriter::write_scalar_or_list`].
     /// A scalar has fixed work like `[T; 1]`. Check the whole sequence
     /// against the input and budget before reserving, as for `read_list`.

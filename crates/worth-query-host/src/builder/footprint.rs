@@ -77,6 +77,8 @@ impl<P: WorthProgram> HomeBuilder<P> {
     /// one open authored field. With stage projections, the authored
     /// edges order complete prerequisite chains across ranks. Other
     /// stages and emitted children inherit this extent by default.
+    /// Use [`worth_query_decl::Footprint::SpatialBoxes3D`] for disjoint
+    /// zones. Each box participates independently in overlap checks.
     #[must_use]
     pub fn footprint<
         E: WorthEntity,
