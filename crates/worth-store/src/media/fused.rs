@@ -92,8 +92,8 @@ impl FusedMedia {
         Ok(Self::assemble(inner, Some(writer), None))
     }
 
-    pub(crate) fn snapshot(inner: Arc<crate::FsMedia>, shared: Option<ReaderShare>) -> Self {
-        Self::assemble(inner, None, shared)
+    pub(crate) fn snapshot(inner: Arc<crate::FsMedia>, shared: ReaderShare) -> Self {
+        Self::assemble(inner, None, Some(shared))
     }
 
     fn assemble(

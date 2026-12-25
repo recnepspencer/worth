@@ -77,6 +77,49 @@ fn a_collected_or_compacted_segment_stays_until_its_last_snapshot_leaves() {
 }
 
 #[test]
+fn a_reopened_writer_collects_a_segment_only_newer_snapshots_outlive() {
+    let dir = scratch_dir("snapshot-newer-reader");
+    let open = || Store::open(FsMedia::open(&dir).unwrap(), small_blobs()).unwrap();
+    let (writer, _) = open();
+    let pair = upload_pair(&writer, false);
+    committed(&writer);
+    let held = snapshot(&dir);
+    assert_eq!(collect(&writer, &[pair.live.0]), 0);
+    let before = segments(&dir);
+    drop((writer, held));
+    let (writer, _) = open();
+    writer.checkpoint(&[], writer.last_lsn()).unwrap();
+    committed(&writer);
+    let newer = snapshot(&dir);
+    assert!(collect(&writer, &[pair.live.0]) > 0);
+    assert!(segments(&dir) < before);
+    assert_eq!(newer.blobs().read_all(pair.live.0).unwrap(), pair.live.1);
+}
+
+/// Without the file every snapshot shares, no writer could see this one.
+#[test]
+fn a_directory_with_no_index_to_share_opens_no_snapshot_until_a_writer_adds_it() {
+    let dir = scratch_dir("snapshot-without-an-index");
+    let open = || Store::open(FsMedia::open(&dir).unwrap(), small_blobs()).unwrap();
+    let (writer, _) = open();
+    let dropped = Seed::new(33).bytes(6 * CHUNK);
+    let id = writer.blobs().put(&dropped).unwrap();
+    writer.blobs().put(&Seed::new(34).bytes(6 * CHUNK)).unwrap();
+    committed(&writer);
+    drop(writer);
+    std::fs::remove_file(dir.join("pages/empty-index")).unwrap();
+    let directory = SnapshotDirectory::open(&dir).unwrap();
+    let refused = Store::open_snapshot(directory, small_blobs(), |_, _, _| -> Result<(), Error> {
+        panic!("nothing would keep what this rebuild reads")
+    });
+    assert!(matches!(refused.err(), Some(Error::NotFound { .. })));
+    let (writer, _) = open();
+    let held = snapshot(&dir);
+    assert_eq!(collect(&writer, &[]), 0);
+    assert_eq!(held.blobs().read_all(id).unwrap(), dropped);
+}
+
+#[test]
 fn a_snapshot_taken_before_the_first_checkpoint_keeps_its_blobs() {
     let dir = scratch_dir("snapshot-first-checkpoint");
     let (writer, _) = Store::open(FsMedia::open(&dir).unwrap(), small_blobs()).unwrap();

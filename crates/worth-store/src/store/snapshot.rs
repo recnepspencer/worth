@@ -115,8 +115,7 @@ impl Store {
         config: &StoreConfig,
         manifest: &Manifest,
     ) -> Result<(Self, Vec<RecoveredRecord>), Error> {
-        // An image an earlier release left without a checkpoint may lack its
-        // empty index until a writer opens it; it then has no page to keep.
+        // No share, no snapshot: nothing would keep what it reads.
         let shared = dir.0.share(&index_name(manifest.page_index))?;
         let fused = FusedMedia::snapshot(dir.0.clone(), shared);
         let Opening {

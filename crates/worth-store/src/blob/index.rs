@@ -36,7 +36,15 @@ pub(crate) struct SegmentState {
     pub(crate) live: u64,
     /// Its entries changed since its index file was written.
     pub(crate) dirty: bool,
+    /// The newest revision whose snapshots may read a frame here, or
+    /// [`ANY_REVISION`]. Its index file keeps it, so a reopened writer
+    /// never mistakes a newer reader for one of these.
+    pub(crate) read_through: u64,
 }
+
+/// The bound of a segment that holds live frames, or whose emptiness was
+/// not durable when a revision was last published.
+pub(crate) const ANY_REVISION: u64 = u64::MAX;
 
 impl SegmentState {
     pub(crate) fn dead(&self) -> u64 {
@@ -109,6 +117,13 @@ impl BlobIndex {
         }
     }
 
+    /// Records the newest revision whose snapshots may read `segment`.
+    pub(super) fn bound(&mut self, segment: u64, read_through: u64) {
+        if let Some(state) = self.segments.get_mut(&segment) {
+            state.read_through = read_through;
+        }
+    }
+
     /// Forgets an unlinked segment.
     pub(super) fn unlink(&mut self, segment: u64) {
         self.segments.remove(&segment);
@@ -130,6 +145,7 @@ impl BlobIndex {
     fn credit(&mut self, at: Location, gained: bool) {
         if let Some(segment) = self.segments.get_mut(&at.segment) {
             segment.live = if gained {
+                segment.read_through = ANY_REVISION;
                 segment.live + at.len
             } else {
                 segment.live.saturating_sub(at.len)
@@ -259,6 +275,7 @@ impl BlobIndex {
                 durable: HEADER_BYTES,
                 live: 0,
                 dirty: false,
+                read_through: ANY_REVISION,
             },
         );
         self.active = Some(segment);
@@ -333,16 +350,8 @@ impl BlobIndex {
     }
 
     /// Adopts a recovered segment (`active` for the newest).
-    pub(super) fn adopt(&mut self, segment: u64, len: u64, dirty: bool, active: bool) {
-        self.segments.insert(
-            segment,
-            SegmentState {
-                len,
-                durable: len,
-                live: 0,
-                dirty,
-            },
-        );
+    pub(super) fn adopt(&mut self, segment: u64, state: SegmentState, active: bool) {
+        self.segments.insert(segment, state);
         if active {
             self.active = Some(segment);
         }

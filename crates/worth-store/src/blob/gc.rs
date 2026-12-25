@@ -188,7 +188,7 @@ impl BlobStore {
             report.segments_compacted += 1;
         }
         persist(&mut state.index, media)?;
-        report.segments_removed += self.unlink_empty(state)?;
+        report.segments_removed += self.unlink_empty(&mut state.index)?;
         Ok(())
     }
 }

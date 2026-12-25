@@ -337,7 +337,9 @@ impl Media for FsMedia {
             Err(error) => return Err(fail(error)),
         };
         #[cfg(windows)]
-        if !windows_namespace::remove(&dir, leaf).map_err(fail)? {
+        if !windows_namespace::remove(&dir, leaf, self.staging.fetch_add(1, Ordering::Relaxed))
+            .map_err(fail)?
+        {
             return Ok(());
         }
         #[cfg(unix)]

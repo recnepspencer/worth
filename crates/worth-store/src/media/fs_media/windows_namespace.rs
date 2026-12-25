@@ -168,14 +168,30 @@ pub(super) fn require_directory(dir: &Dir, leaf: &str) -> io::Result<()> {
     }
 }
 
-pub(super) fn remove(dir: &Dir, leaf: &str) -> io::Result<bool> {
+/// What a removed artifact is called until its last open handle closes.
+const REMOVED: &str = "removed-";
+
+/// Windows can keep a deleted name in its directory until the last reader
+/// of the file closes it, refusing every lookup of it meanwhile. So move the
+/// file off `leaf` first, which open readers allow, and delete it under a
+/// name nothing looks up. A crash between the two leaves that name to the
+/// next removal in the directory.
+pub(super) fn remove(dir: &Dir, leaf: &str, nonce: u64) -> io::Result<bool> {
     if !present(dir, leaf)? {
         return Ok(false);
     }
-    dir.remove_file(leaf).map_err(namespace_error)?;
-    // Windows can defer deletion until the last reader closes.
+    let removed = format!("{REMOVED}{leaf}.{nonce}.tmp");
+    dir.rename(leaf, dir, &removed).map_err(namespace_error)?;
+    dir.remove_file(&removed).map_err(namespace_error)?;
     if present(dir, leaf)? {
-        return Err(io::Error::other("deletion still pending"));
+        return Err(io::Error::other("the name outlived its removal"));
+    }
+    for entry in dir.entries().map_err(namespace_error)?.flatten() {
+        let name = entry.file_name();
+        if name.to_string_lossy().starts_with(REMOVED) {
+            // One a reader still holds goes when that reader closes it.
+            drop(dir.remove_file(name));
+        }
     }
     Ok(true)
 }

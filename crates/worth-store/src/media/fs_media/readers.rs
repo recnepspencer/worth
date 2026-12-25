@@ -31,15 +31,18 @@ pub(crate) struct ReaderShare {
 }
 
 impl FsMedia {
-    /// Shares `name` until the answer drops, or answers `None` when it is
-    /// absent. Waits out a writer's exclusion, held only across deletions.
-    pub(crate) fn share(&self, name: &str) -> Result<Option<ReaderShare>, Error> {
-        let Some(file) = self.lockable(name, OpenOptions::new().read(true))? else {
-            return Ok(None);
+    /// Shares `name` until the answer drops; refuses an absent one. Waits
+    /// out a writer's exclusion, held only across deletions.
+    pub(crate) fn share(&self, name: &str) -> Result<ReaderShare, Error> {
+        let absent = || Error::NotFound {
+            name: name.to_owned(),
         };
+        let file = self
+            .lockable(name, OpenOptions::new().read(true))?
+            .ok_or_else(absent)?;
         loop {
             match file.lock_shared() {
-                Ok(()) => return Ok(Some(ReaderShare { _lock: file })),
+                Ok(()) => return Ok(ReaderShare { _lock: file }),
                 Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
                 Err(error) => return Err(Error::io(MediaOp::Lock, name, &error)),
             }

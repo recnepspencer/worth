@@ -155,6 +155,28 @@ fn a_reopened_writer_keeps_the_pages_older_snapshots_hold() {
     assert_eq!(indexes(&dir), 1, "an open removes what no reader holds");
 }
 
+/// A reader can be stopped between opening its index and sharing it, so the
+/// writer finds the index free and deletes it with the reader's handle open.
+#[test]
+fn a_writer_keeps_committing_past_readers_that_opened_an_index_and_never_shared_it() {
+    let dir = scratch_dir("snapshot-unshared-index");
+    let writer = open(&dir);
+    publish(&writer, 1, 2);
+    let mut stalled = Vec::new();
+    for version in 2..6 {
+        let index = dir.join(format!("pages/index-{:016x}", version - 1));
+        stalled.push(fs::File::open(&index).unwrap());
+        publish(&writer, version, 2);
+        assert!(!index.try_exists().unwrap());
+        assert_eq!(indexes(&dir), 1);
+    }
+    drop(writer);
+    let writer = open(&dir);
+    publish(&writer, 6, 2);
+    assert_eq!(Reader::open(&dir).unwrap().version(), Ok(6));
+    drop(stalled);
+}
+
 #[test]
 fn slots_cut_from_the_tail_are_neither_truncated_nor_rewritten_under_a_snapshot() {
     let dir = scratch_dir("snapshot-tail");

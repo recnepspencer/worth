@@ -13,8 +13,8 @@ use std::cmp::Reverse;
 use std::collections::BTreeSet;
 
 use crate::blob::index::{BlobIndex, ObjectEntry};
+use crate::blob::index_file::bound_readers;
 use crate::blob::segment::{index_name, segment_name, verified_chunk, verified_object};
-use crate::blob::store::BlobsState;
 use crate::blob::{BlobId, BlobStore, ChunkId, LeaseId};
 use crate::pages::SnapshotReaders;
 use crate::Error;
@@ -95,30 +95,30 @@ impl BlobStore {
     }
 
     /// Unlinks every sealed segment nothing live remains in, answering how
-    /// many. A snapshot looks frames up in the index it loaded, so a reader
-    /// of the revision a segment emptied under, or of an earlier one, keeps
-    /// it. New snapshots wait until the unlinks are done.
-    pub(super) fn unlink_empty(&self, state: &mut BlobsState) -> Result<u64, Error> {
-        let empty: Vec<u64> = state
-            .index
+    /// many. Their index files already name nothing. A snapshot looks frames
+    /// up in the index it loaded, so a reader of the newest revision
+    /// published before that, or of an earlier one, keeps the segment. New
+    /// snapshots wait until the unlinks are done.
+    pub(super) fn unlink_empty(&self, index: &mut BlobIndex) -> Result<u64, Error> {
+        let empty: Vec<(u64, u64)> = index
             .sealed()
             .filter(|(_, segment)| segment.live == 0)
-            .map(|(id, _)| id)
+            .map(|(id, segment)| (id, segment.read_through))
             .collect();
         if empty.is_empty() {
             return Ok(0);
         }
-        let readers = SnapshotReaders::exclude(self.inner.media.as_ref())?;
+        let media = self.inner.media.as_ref();
+        let readers = SnapshotReaders::exclude(media)?;
         let mut removed = 0;
-        for segment in empty {
-            let since = *state
-                .emptied
-                .entry(segment)
-                .or_insert(readers.newest_index());
-            if !readers.hold_through(since) {
-                self.unlink_segment(&mut state.index, segment)?;
-                state.emptied.remove(&segment);
+        for (segment, recorded) in empty {
+            // Never raised once recorded: a later reader found nothing here.
+            let read_through = recorded.min(readers.newest_index());
+            if !readers.hold_through(read_through) {
+                self.unlink_segment(index, segment)?;
                 removed += 1;
+            } else if read_through != recorded {
+                bound_readers(index, media, segment, read_through)?;
             }
         }
         Ok(removed)
