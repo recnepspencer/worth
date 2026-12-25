@@ -188,3 +188,44 @@ fn a_picked_merge_carries_its_first_parent_delta() {
 }
 
 mod contributions;
+
+#[test]
+fn reviewed_zero_total_releases_origins_after_restart() {
+    use super::fixture::LABEL;
+    use super::reviewed_revert::{self as reviewed, WHO};
+    let disk = RamDisk::new();
+    let reopen = || open(&disk, reviewed::schema(), &clock());
+    let home = reopen();
+    let row = reviewed::seed(&home);
+    set(&home, MAIN, row, 0);
+    let source = fork(&home, MAIN);
+    home.act(MAIN, |tx| tx.put(row, LABEL, vec![Value::Int(7)]))
+        .unwrap();
+    let plus = set(&home, source, row, 5);
+    set(&home, source, row, 0);
+    merge(&home, MAIN, source, row, 0);
+    let selected = home.branch(MAIN).unwrap().head();
+    let r = home.review_revert(MAIN, selected, WHO.into()).unwrap();
+    let shown = r.inspect(&home, None).unwrap();
+    let landed = home.land_revert(MAIN, WHO.into(), shown).unwrap();
+    assert!(landed.changed());
+    drop(home);
+    let home = reopen();
+    assert_eq!(home.branch(MAIN).unwrap().head(), landed.commit().unwrap());
+    let score = || {
+        let fields = home
+            .begin(MAIN, None)
+            .unwrap()
+            .get(row, SCORE)
+            .unwrap()
+            .unwrap();
+        let [Value::Int(n)] = fields.as_slice() else {
+            panic!("one counter")
+        };
+        *n
+    };
+    let before = score();
+    home.cherry_pick(MAIN, plus, ReplayActor::System, None)
+        .unwrap();
+    assert_eq!([before, score()], reviewed::vectors()[6..8]);
+}

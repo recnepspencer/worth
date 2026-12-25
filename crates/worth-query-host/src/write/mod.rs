@@ -36,7 +36,7 @@ use worth_id::EntityId;
 use worth_query_decl::ActionDecl;
 use worth_relational::{Reader, Tx};
 
-pub(crate) use account::{note, settle_movement};
+pub(crate) use account::note;
 pub(crate) use act::{act, publish_preview};
 pub use action::action_intent;
 pub use draft::Draft;

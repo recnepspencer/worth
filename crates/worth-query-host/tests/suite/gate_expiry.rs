@@ -305,3 +305,29 @@ fn cold_replay_keeps_the_accepted_receipt_and_the_durable_expiry_floor() {
     assert_eq!(session.expected_head().unwrap().head(), head);
     assert_eq!(session.pin().unwrap().view(waiver).unwrap().revision, 1);
 }
+
+#[test]
+fn inspected_revert_observes_trusted_time_again_at_submission() {
+    let time = clock();
+    let home = Home::<Releases>::open(RamMedia::new(&RamDisk::new()), config_at(time.clone()))
+        .unwrap()
+        .0;
+    let session = home.session(principal(&home, "editor", OWNER)).unwrap();
+    let waiver = insert(&session, END);
+    revise(&session, waiver, Run::Fresh)
+        .unwrap()
+        .executed()
+        .unwrap();
+    let before = session.expected_head().unwrap();
+    let b = session.branches();
+    let (shown, x) = b
+        .review_revert(session.pin().unwrap().commit())
+        .unwrap()
+        .inspect(|v| Ok(v.view(waiver)?.revision))
+        .unwrap();
+    assert_eq!(x, 0);
+    time.advance(Duration::from_micros(1)).unwrap();
+    assert_eq!(home.clock().unwrap(), END);
+    expired(b.land_revert(shown).unwrap_err(), "revert", waiver);
+    assert_eq!(session.expected_head().unwrap(), before);
+}

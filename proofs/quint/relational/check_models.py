@@ -58,6 +58,9 @@ RUNS: list[tuple[pathlib.Path, str, bool]] = [
     (BINDING, "IgnoreCount", False),
     (BINDING, "IgnoreOrder", False),
     (BINDING, "AllowUnbound", False),
+    (GIT, "ReviewedRevert", True),
+    (GIT, "IgnoresReviewGeneration", False),
+    (GIT, "SkipsDeliveryCheck", False),
     (GIT, "SemanticGit", True),
     (GIT, "ScopeMove", True),
     (GIT, "LeavesOldRows", False),
@@ -90,6 +93,9 @@ WITNESSES: list[tuple[pathlib.Path, str, str]] = [
     (GIT, "ScopeMove", "witnessClusterRekey"),
     (GIT, "ScopeMove", "witnessLocalMerge"),
     (GIT, "ScopeMove", "witnessPlacementConflict"),
+    (GIT, "ReviewedRevert", "witnessResolvedAppend"),
+    (GIT, "ReviewedRevert", "witnessCustodyRefusal"),
+    (GIT, "ReviewedRevert", "witnessReturnedHeadRefusal"),
     (GIT, "SemanticGit", "witnessThreeWayMerge"),
     (GIT, "SemanticGit", "witnessMergeConflict"),
     (GIT, "SemanticGit", "witnessStaleCommitFenced"),
@@ -106,6 +112,7 @@ TRACES: list[tuple[pathlib.Path, str, pathlib.Path]] = [
     (OWNER, "OwnerTrace", HERE / "initial_owner.itf.json"),
     (BINDING, "DeclarationTrace", HERE / "declaration_binding.itf.json"),
     (GIT, "ScopeMoveTrace", HERE / "scope_move.itf.json"),
+    (GIT, "ReviewedRevertTrace", HERE / "reviewed_revert.itf.json"),
     (GIT, "SemanticGitTrace", CONFORMANCE / "semantic_git.itf.json"),
     (EFFECTS, "EffectsTrace", HERE / "effects.itf.json"),
     (UNDO, "WorkspaceUndoTrace", CONFORMANCE / "workspace_undo.itf.json"),
@@ -190,14 +197,19 @@ def report(row: Row, outcome: run_batch.Outcome) -> bool:
 
 
 def rows(groups_only: bool = False) -> list[Row]:
-    both = f"quint run {SAMPLES} samples x {STEPS} steps"
+    def limits(spec, module):
+        if module in {"ReviewedRevert", "IgnoresReviewGeneration", "SkipsDeliveryCheck"}:
+            return "10000", "24", "12"
+        return SAMPLES, STEPS, BOUNDS.get(spec, BOUND)
+
     table: list[Row] = []
     for spec, module, holds in RUNS:
         if groups_only and spec not in GROUP_MODELS:
             continue
-        bound = BOUNDS.get(spec, BOUND)
+        samples, steps, bound = limits(spec, module)
+        both = f"quint run {samples} samples x {steps} steps"
         if holds:
-            args = ["check", str(spec), module, "Safe", "--samples", SAMPLES, "--steps", STEPS, "--verify", bound]
+            args = ["check", str(spec), module, "Safe", "--samples", samples, "--steps", steps, "--verify", bound]
             table.append(("check", module, "Safe", args, "holds", f"{both}; Apalache {bound} steps"))
         else:
             args = ["refute", str(spec), module, "Safe", "--verify", bound]
@@ -212,11 +224,12 @@ def rows(groups_only: bool = False) -> list[Row]:
     for spec, module, scenario in WITNESSES:
         if groups_only and spec not in GROUP_MODELS:
             continue
-        bound = BOUNDS.get(spec, BOUND)
+        samples, steps, bound = limits(spec, module)
+        both = f"quint run {samples} samples x {steps} steps"
         # Rare ordered histories need deterministic reachability, independent of seed.
         simulate = spec not in GROUP_MODELS or scenario in COMMON_GROUP_WITNESSES
-        args = ["witness", str(spec), module, scenario, "--samples", SAMPLES if simulate else "0",
-                "--steps", STEPS, "--verify", bound]
+        args = ["witness", str(spec), module, scenario, "--samples", samples if simulate else "0",
+                "--steps", steps, "--verify", bound]
         checker = f"Apalache {bound} steps"
         table.append(("witness", module, scenario, args, "reached", f"{both}; {checker}" if simulate else checker))
     for spec, module, trace in TRACES:
@@ -274,6 +287,7 @@ def main(argv: list[str]) -> int:
     # Remove the retraction wave in the separating edit, then independently
     # substitute the stale writer's contribution in the vacated-box probe.
     mutations = {
+        "ReviewedRevertTrace": [(2, "sibling", "8"), (10, "head", "3")],
         "FootprintTrace": [(1, "last", "7")],
         "RefinedTrace": [(2, "waves", "2"), (10, "result", "3"), (11, "waves", "2"), (12, "result", "3"), (13, "waves", "4"), (14, "result", "2")],
     }

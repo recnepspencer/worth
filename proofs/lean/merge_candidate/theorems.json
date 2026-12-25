@@ -14,6 +14,26 @@
     {
       "name": "MergeCandidate.hiddenKeepsTarget",
       "type": "∀ (x y : Nat), MergeCandidate.preview MergeCandidate.Path.divergent (MergeCandidate.Field.mk x y none false) = some x"
+    },
+    {
+      "name": "MergeCandidate.revert_applies_only_selected_change",
+      "type": "∀ (r : MergeCandidate.Selection) (ds : MergeCandidate.Choices) (keys : List Nat) (k : Nat) (v : MergeCandidate.Cell), (k, some v) ∈ MergeCandidate.projection r ds keys → (k ∈ r.touched → some v = (MergeCandidate.reconcile (r.selected k) (r.current k) (r.before k) (ds.lookup k)).map (r.settle k)) ∧ (k ∉ r.touched → v = r.current k)"
+    },
+    {
+      "name": "MergeCandidate.reviewed_revert_preserves_later_work",
+      "type": "∀ (r : MergeCandidate.Basis) (s : MergeCandidate.State), MergeCandidate.Reachable r s → MergeCandidate.Preserved r s"
+    },
+    {
+      "name": "MergeCandidate.revert_disclosed_noninterference",
+      "type": "∀ (a b : MergeCandidate.Selection) (ks : List Nat) (read : Bool), (read = true → ∀ k ∈ ks, a.current k = b.current k ∧ a.selected k = b.selected k ∧ a.before k = b.before k) → MergeCandidate.disclosed read a ks = MergeCandidate.disclosed read b ks"
+    },
+    {
+      "name": "MergeCandidate.unchangedPrefix",
+      "type": "∀ (r : MergeCandidate.Basis) (s : MergeCandidate.State), (MergeCandidate.recover {s with frame := MergeCandidate.stage r (MergeCandidate.opening r)}).live = s.live"
+    },
+    {
+      "name": "MergeCandidate.reachableAppend",
+      "type": "MergeCandidate.Reachable MergeCandidate.exampleBasis ⟨[(0,true)], some MergeCandidate.restored, 2, false, false, none, [⟨3,2,MergeCandidate.restored,true⟩]⟩"
     }
   ]
 }

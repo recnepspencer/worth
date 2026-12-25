@@ -45,9 +45,9 @@ impl ReadView {
     }
     /// Every endpoint where it stands, including both ends of an edge. A
     /// delete has no row on one side. Whole-row choices need the whole shape.
-    pub fn merge_choice_visible(views: [&ReadView; 2], key: &RowKey) -> Result<bool, Error> {
+    pub fn merge_choice_visible(views: &[&ReadView], key: &RowKey) -> Result<bool, Error> {
         if is_lineage_row(key) {
-            return Self::lineage_visible(key, &views, true);
+            return Self::lineage_visible(key, views, true);
         }
         let endpoints = ClusterSpec::of(key)?.endpoints.of(key);
         if endpoints == [None, None] {

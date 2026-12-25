@@ -335,3 +335,43 @@ fn a_label_added_beside_the_first_triggers_the_label_rule() {
         .collect();
     assert_eq!(rules, vec![REVIEWED.id(), LABELLED.id()]);
 }
+
+#[test]
+fn revert_resolution_rechecks_pricing_at_choice_and_seal() {
+    use worth_query_host::{BranchProtection, RevertSide};
+    let home = home();
+    let rights = [STOCKER, &[Ability::ReadSensitive]].concat();
+    let s = member(&home, "author", &rights, &rights);
+    home.governance()
+        .protect(MAIN, BranchProtection::open())
+        .unwrap();
+    let row = stock(&s, "bolt", 2).unwrap();
+    reprice(&s, row, 3);
+    let id = s.pin().unwrap().commit();
+    reprice(&s, row, 4);
+    let b = s.branches();
+    let resolve = || {
+        let r = b.review_revert(id)?;
+        r.choose(&r.field_conflicts()[0], RevertSide::RestoreBefore)
+    };
+    assert!(matches!(resolve(), Err(Error::Authz(_))));
+    let g = home.governance();
+    let give = || {
+        grant(
+            &home,
+            ("price", s.principal()),
+            &[ShopAbility::Pricing.ability()],
+            ROWS,
+        )
+    };
+    give();
+    let chosen = resolve().unwrap();
+    g.revoke(ROWS, g.grant_id(b"price")).unwrap();
+    assert!(chosen.inspect(|_| Ok(())).is_err());
+    give();
+    let shown = resolve().unwrap().inspect(|_| Ok(())).unwrap().0;
+    g.revoke(ROWS, g.grant_id(b"price")).unwrap();
+    let before = s.expected_head().unwrap();
+    assert!(b.land_revert(shown).is_err());
+    assert_eq!(s.expected_head().unwrap(), before);
+}

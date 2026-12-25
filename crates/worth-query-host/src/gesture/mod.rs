@@ -116,18 +116,14 @@ impl<P> WorkspaceGesture<P> {
         may_land(&self.core, self.parent, self.actor)?;
         let actor = (TransactionKind::GestureAdopt, self.actor.principal());
         let core = &self.core;
-        let mut refusal = None;
-        let receipt = core
-            .rel
-            .adopt_gesture(
-                self.gesture,
-                ReplayActor::Principal(actor.1),
-                Some(&mut |tx| {
-                    tx.set_gate_purpose(self.actor.purpose());
-                    crate::write::settle_movement(core, tx, actor.1, summary.take(), &mut refusal)
-                }),
-            )
-            .map_err(|refused| refusal.take().unwrap_or(refused.into()))?;
+        let receipt = core.rel.adopt_gesture(
+            self.gesture,
+            ReplayActor::Principal(actor.1),
+            Some(&mut |tx| {
+                tx.set_gate_purpose(self.actor.purpose());
+                crate::write::note(core, tx, actor.1, summary.take())
+            }),
+        )?;
         self.open = false;
         core.announce(actor, self.parent, &receipt);
         Ok(receipt)

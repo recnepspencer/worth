@@ -2,7 +2,7 @@
 //! how ready it is, worked out in memory on one root as one principal may
 //! observe it, for a lander the principal names.
 
-use super::resolutions::{Binding, LifecycleConflict, MergeConflict, MergeResolutions};
+use super::resolutions::{Binding, Disputes, LifecycleConflict, MergeConflict, MergeResolutions};
 use crate::read::{PinnedSnapshot, PreviewSnapshot};
 use std::sync::{Arc, Weak};
 use worth_authz::{Ability, GrantTarget};
@@ -22,10 +22,7 @@ use crate::Error;
 pub struct MergeReview<P: WorthProgram> {
     core: Weak<Core>,
     base: MergeResolutions<P>,
-    token: Arc<()>,
-    lifecycle: Vec<LifecycleConflict>,
-    conflicts: Vec<MergeConflict>,
-    fields: Vec<FieldConflict>,
+    disputes: Disputes,
     fast_forward: bool,
     up_to_date: bool,
     landed: Option<Landed>,
@@ -44,7 +41,7 @@ impl<P: WorthProgram> std::fmt::Debug for MergeReview<P> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("MergeReview")
             .field("digest", &self.digest())
-            .field("conflicts", &self.conflicts)
+            .field("conflicts", &self.disputes.conflicts)
             .field("readiness", &self.readiness)
             .finish_non_exhaustive()
     }
@@ -98,13 +95,7 @@ impl<P: WorthProgram> MergeReview<P> {
         conflict: &FieldConflict,
         side: Side,
     ) -> Result<(), Error> {
-        if !Arc::ptr_eq(&self.token, &conflict.review) || !self.fields.contains(conflict) {
-            return Err(worth_relational::Error::MergePlanChanged.into());
-        }
-        let raw = self
-            .conflicts
-            .get(conflict.index)
-            .ok_or(worth_relational::Error::MergePlanChanged)?;
+        let raw = self.disputes.field(conflict)?;
         self.admit(resolutions, &[&raw.raw])?;
         resolutions.choices.choose(&raw.raw, side);
         Ok(())
@@ -112,16 +103,7 @@ impl<P: WorthProgram> MergeReview<P> {
 
     /// Structural conflicts, including identified edges, placements and names.
     pub fn edge_conflicts(&self) -> impl Iterator<Item = &MergeConflict> {
-        self.conflicts.iter().filter(|c| self.is_edge(c))
-    }
-
-    fn is_edge(&self, conflict: &MergeConflict) -> bool {
-        conflict.kind() != ConflictKind::Law
-            && conflict.edited_side().is_none()
-            && !self
-                .fields
-                .iter()
-                .any(|field| field.index == conflict.index)
+        self.conflicts().iter().filter(|c| self.disputes.is_edge(c))
     }
 
     /// Resolve a structural edge (including a placement or naming edge).
@@ -132,16 +114,14 @@ impl<P: WorthProgram> MergeReview<P> {
         conflict: &MergeConflict,
         side: Side,
     ) -> Result<(), Error> {
-        if !Arc::ptr_eq(&self.token, &conflict.review) || !self.is_edge(conflict) {
-            return Err(worth_relational::Error::MergePlanChanged.into());
-        }
+        self.disputes.edge(conflict)?;
         self.admit(resolutions, &[&conflict.raw])?;
         resolutions.choices.choose(&conflict.raw, side);
         Ok(())
     }
 
     pub fn lifecycle_conflicts(&self) -> &[LifecycleConflict] {
-        &self.lifecycle
+        &self.disputes.lifecycle
     }
 
     /// Resolve every disputed authored aspect together. Home's deletion
@@ -152,15 +132,7 @@ impl<P: WorthProgram> MergeReview<P> {
         conflict: &LifecycleConflict,
         side: Side,
     ) -> Result<(), Error> {
-        if !Arc::ptr_eq(&self.token, &conflict.review) || !self.lifecycle.contains(conflict) {
-            return Err(worth_relational::Error::MergePlanChanged.into());
-        }
-        let rows: Vec<_> = self
-            .conflicts
-            .iter()
-            .filter(|c| c.entity() == conflict.entity && c.edited_side().is_some())
-            .map(|c| &c.raw)
-            .collect();
+        let rows = self.disputes.bundle(conflict)?;
         self.admit(resolutions, &rows)?;
         for row in rows {
             resolutions.choices.choose(row, side);
@@ -182,7 +154,7 @@ impl<P: WorthProgram> MergeReview<P> {
         core.release_after(ReleaseFence::Views(&[&into, &from]), None, || {
             for row in rows {
                 if !worth_relational::ReadView::merge_choice_visible(
-                    [&into, &from],
+                    &[&into, &from],
                     &row.row_key(),
                 )? {
                     return Err(worth_relational::Error::MergePlanChanged.into());
@@ -227,8 +199,7 @@ impl<P: WorthProgram> MergeReview<P> {
         Ok(())
     }
 
-    /// The digest sealing the plan: the heads, the bases and every
-    /// resolution.
+    /// Binds the heads, bases and every resolution.
     pub fn digest(&self) -> ApprovalDigest {
         self.proposal().digest()
     }
@@ -239,13 +210,13 @@ impl<P: WorthProgram> MergeReview<P> {
 
     /// The conflicts on rows the principal may see on either side.
     pub fn conflicts(&self) -> &[MergeConflict] {
-        &self.conflicts
+        &self.disputes.conflicts
     }
 
     /// The conflicts on declared fields, each named by its entity and field;
     /// resolve one with [`Self::choose`].
     pub fn field_conflicts(&self) -> &[FieldConflict] {
-        &self.fields
+        &self.disputes.fields
     }
 
     pub fn fast_forward(&self) -> bool {
@@ -256,19 +227,14 @@ impl<P: WorthProgram> MergeReview<P> {
         self.up_to_date
     }
 
-    /// How ready the merge is under the target's policy for the principal
-    /// to land, as it may know it: a gate passes or fails only when it
-    /// reads all the gate decides, and is unknown otherwise; each rule
-    /// lists the approvals it counts and why it discards every other one.
+    /// Disclosed approval counts, discards and gates. A gate is unknown
+    /// unless the principal reads everything it decides.
     pub fn readiness(&self) -> &ApprovalReadiness {
         &self.readiness
     }
 
-    /// Every row the merge would insert, update or remove on the target,
-    /// as the principal may observe it, in entity order; `None` while a
-    /// conflict it may see is unresolved. A conflict on rows it may not
-    /// see is taken as kept on the target for this answer only, so the
-    /// answer never tells whether there is one.
+    /// Visible edits in entity order, or `None` for an unresolved visible
+    /// dispute. Hidden conflicts keep target for this projection only.
     pub fn landed(&self) -> Option<&[RowChange]> {
         self.landed.as_ref().map(|landed| &landed.changes[..])
     }
@@ -284,25 +250,18 @@ impl<P: WorthProgram> MergeReview<P> {
         )
     }
 
-    /// Each declared field the merge would change, named, with its disclosed
-    /// value on the target before, at the source head and merged, in entity
-    /// order; `None` exactly when [`Self::landed`] is.
+    /// Changed fields in entity order with target, source and merged values.
     pub fn landed_values(&self) -> Option<&[LandedRow]> {
         self.landed.as_ref().map(|landed| &landed.rows[..])
     }
 
-    /// Each relation edge (an owner's included) the merge would add or
-    /// remove, listed only when the principal may read both of its ends;
-    /// `None` exactly when [`Self::landed`] is.
+    /// Changed relations whose endpoints the principal can both read.
     pub fn landed_edges(&self) -> Option<&[LandedEdge]> {
         self.landed.as_ref().map(|landed| &landed.edges[..])
     }
 }
 
-/// The disclosed review of merging `source` into `target`: worked out in
-/// memory on one root, landing nothing and forking nothing. The conflicts
-/// it names are those on entities the principal may read on either side;
-/// every other one is taken as kept on the target for its landing only.
+/// Attribute disclosed conflicts and edits without forking.
 pub(super) fn review<P: WorthProgram>(
     core: &Arc<Core>,
     reader: Reader,
@@ -325,19 +284,6 @@ pub(super) fn review<P: WorthProgram>(
             })
         }
     };
-    let token = Arc::new(());
-    let mut entities = std::collections::BTreeSet::new();
-    let lifecycle = preview
-        .conflicts
-        .iter()
-        .filter_map(|c| {
-            c.edited_side()?;
-            entities.insert(c.entity()).then(|| LifecycleConflict {
-                entity: c.entity(),
-                review: token.clone(),
-            })
-        })
-        .collect();
     Ok(MergeReview {
         core: Arc::downgrade(core),
         base: MergeResolutions::issued(
@@ -349,19 +295,7 @@ pub(super) fn review<P: WorthProgram>(
             }),
             choices.clone(),
         ),
-        lifecycle,
-        fields: attributed::field_conflicts(core, &preview.conflicts, &token),
-        conflicts: preview
-            .conflicts
-            .into_iter()
-            .enumerate()
-            .map(|(index, raw)| MergeConflict {
-                index,
-                raw,
-                review: token.clone(),
-            })
-            .collect(),
-        token,
+        disputes: Disputes::issue(core, &preview.conflicts),
         fast_forward: preview.fast_forward,
         up_to_date: preview.up_to_date,
         landed,

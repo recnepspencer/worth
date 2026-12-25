@@ -13,6 +13,15 @@ MUTANTS = [
 ]
 
 
+DIRECTED = [
+    ("swap selected and parent", "reconcile (r.selected k) (r.current k) (r.before k)",
+     "reconcile (r.before k) (r.current k) (r.selected k)"),
+    ("copy parent bundle", "else some (r.current k)", "else some (r.before k)"),
+    ("merge instead of revert", "r.selected, image, true", "r.selected, image, false"),
+    ("ignore delivery", "&& !s.sent &&", "&&"),
+]
+
+
 def main():
     base = (ROOT / "MergeCandidate.lean").read_text(encoding="utf8")
     head, body = base.split("def preview", 1)
@@ -21,18 +30,26 @@ def main():
     proofs = proofs.split("-- Workshop quantity", 1)[0] + "end MergeCandidate\n"
     with tempfile.TemporaryDirectory(dir=ROOT / ".lake") as scratch:
         test = Path(scratch) / "Mutant.lean"
-        for name, before, after in MUTANTS:
-            if preview.count(before) != 1:
+        for name, before, after in MUTANTS + DIRECTED:
+            if (name, before, after) in DIRECTED:
+                # Mutate only the implementation, leaving the law intact.
+                section = base.split("theorem revert_applies_only_selected_change", 1)[0]
+                guards = base.split("def mayLand", 1)[1].split("def Preserved", 1)[0]
+                section += guards
+                changed = base.replace(before, after, 1)
+            else:
+                section = preview
+                changed = head + "def preview" + preview.replace(before, after) + "def readRows" + proofs
+            if section.count(before) != 1:
                 raise RuntimeError(f"{name} no longer has a unique anchor")
-            test.write_text(head + "def preview" + preview.replace(before, after)
-                            + "def readRows" + proofs, encoding="utf8")
+            test.write_text(changed, encoding="utf8")
             run = subprocess.run(["lake", "env", "lean", str(test)], cwd=ROOT,
                                  stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                  encoding="utf8", check=False)
             print(name, run.stdout, flush=True)
             if run.returncode == 0 or not any(
                 failure in run.stdout for failure in
-                ("made no progress", "unsolved goals", "Type mismatch", "Tactic `rfl` failed", "failed to close the goal")
+                ("made no progress", "is false", "unsolved goals", "Type mismatch", "Tactic `rfl` failed", "failed to close the goal")
             ):
                 raise RuntimeError(f"{name} did not break the expected proof")
 

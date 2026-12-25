@@ -9,7 +9,22 @@ Assumptions:
   values. Equal visible inputs require disclosure and derivation to respect
   that boundary. A missing three-way answer is a disputed field.
 
+Directed replay: Home::review_revert checks disclosure before plan_replay
+  and three_way_on. Choices.lookup abstracts canonical unique resolutions.
+  Submission::decide checks movement, protection and custody. A competing
+  writer invalidates the original generation. History projects this request's
+  contribution, ignoring unrelated records. Installed and recovered prefixes
+  assume intact storage. CommitRecord::replayed_from and reopened projections
+  are exercised by reviewed_revert and counter_replays. Protected publication
+  and delivered effects are negative witnesses. Mutants swap base and parent,
+  copy an unrelated field, change the transition or drop custody.
 Modeled Rust paths:
+  - crates/worth-home/src/replay/plan.rs (Home::plan_replay)
+  - crates/worth-home/src/merging.rs (Home::three_way_on)
+  - crates/worth-home/src/session.rs (Submission::decide)
+  - crates/worth-query-host/src/session/log.rs (CommitRecord::replayed_from)
+  - crates/worth-query-host/tests/suite/reviewed_revert.rs
+  - crates/worth-home/tests/suite/counter_replays.rs
   - crates/worth-home/src/merge_preview.rs (Home::reviewed)
   - crates/worth-home/src/blind.rs (Home::unseen_kept)
   - crates/worth-home/src/merging/landing.rs
@@ -98,4 +113,205 @@ theorem workshop :
       let disputed ← readRows (preview .divergent) (order ++ [⟨20, 30, none, false⟩])
       pure (fast ++ current ++ merged ++ clear ++ disputed)) = some vectors := by decide
 
+-- Home::plan_replay passes the selected image as base to three_way_on.
+-- A subject is an authored field or an individual counter contribution.
+-- Its value includes event identities even when totals cancel. The finite
+-- touched list includes the dependency closure. Settlement is deterministic.
+abbrev Cell := Nat × List Nat
+abbrev Choices := List (Nat × Bool)
+structure Selection where
+  current : Nat → Cell
+  selected : Nat → Cell
+  before : Nat → Cell
+  touched : List Nat
+  settle : Nat → Cell → Cell
+
+def reconcile (base target source : Cell) (choice : Option Bool) : Option Cell :=
+  if target == base then some source
+  else if source == base || target == source then some target
+  else choice.map fun restore => if restore then source else target
+
+def directed (r : Selection) (ds : Choices) (k : Nat) : Option Cell :=
+  if k ∈ r.touched then
+    (reconcile (r.selected k) (r.current k) (r.before k) (ds.lookup k)).map (r.settle k)
+  else some (r.current k)
+
+def projection (r : Selection) (ds : Choices) (keys : List Nat) :=
+  keys.map fun k => (k, directed r ds k)
+
+theorem revert_applies_only_selected_change (r : Selection) (ds : Choices)
+    (keys : List Nat) (k : Nat) (v : Cell)
+    (ok : (k, some v) ∈ projection r ds keys) :
+    (k ∈ r.touched → some v =
+      (reconcile (r.selected k) (r.current k) (r.before k) (ds.lookup k)).map (r.settle k)) ∧
+    (k ∉ r.touched → v = r.current k) := by
+  obtain ⟨j, _, eq⟩ := List.mem_map.mp ok
+  simp only [Prod.mk.injEq] at eq
+  obtain ⟨rfl, h⟩ := eq
+  constructor
+  · intro t
+    simpa [directed, t] using h.symm
+  · intro t
+    simpa [directed, t] using h.symm
+
+-- Submission::decide checks the live generation, protection and custody.
+-- Frame is the durable prefix after append and before installation. Recovery
+-- reads that prefix. No-effect replies retain the preceding history.
+abbrev Image := List (Nat × Option Cell)
+structure Record where
+  parent : Nat
+  origin : Nat
+  image : Image
+  revert : Bool
+  deriving DecidableEq
+structure Basis where
+  input : Selection
+  keys : List Nat
+  target : Nat
+  selected : Nat
+  generation : Nat
+  history : List Record
+
+structure State where
+  choices : Choices
+  shown : Option Image
+  gen : Nat
+  sent : Bool
+  locked : Bool
+  frame : Option Record
+  live : List Record
+  deriving DecidableEq
+
+def mayLand (r : Basis) (s : State) :=
+  s.gen == r.generation && !s.sent && !s.locked
+
+def frameFor (r : Basis) (image : Image) : Record :=
+  ⟨r.target, r.selected, image, true⟩
+
+def opening (r : Basis) : Image :=
+  r.keys.map fun k => (k, some (r.input.current k))
+
+def stage (r : Basis) (image : Image) :=
+  if image = opening r then none else some (frameFor r image)
+
+def recover (s : State) : State :=
+  { s with live := s.frame.toList ++ s.live, frame := none }
+
+inductive Reachable (r : Basis) : State → Prop
+  | review : Reachable r ⟨[], none, r.generation, false, false, none, r.history⟩
+  | choose {s} (h : Reachable r s) (openReview : s.shown = none) (k : Nat) (side : Bool)
+      (fresh : s.choices.lookup k = none) (offered : directed r.input s.choices k = none) :
+      Reachable r {s with choices := (k,side) :: s.choices}
+  | settle {s} (h : Reachable r s) (openReview : s.shown = none)
+      (complete : ∀ k ∈ r.keys, (directed r.input s.choices k).isSome) :
+      Reachable r {s with shown := some (projection r.input s.choices r.keys)}
+  | compete {s} (h : Reachable r s) (empty : s.frame = none) (prior : s.live = r.history)
+      (steps : Nat) (sent locked : Bool) :
+      Reachable r {s with gen := s.gen + steps, sent := s.sent || sent, locked := locked}
+  | fence {s image} (h : Reachable r s) (seen : s.shown = some image)
+      (empty : s.frame = none) (prior : s.live = r.history)
+      (ok : mayLand r s = true) :
+      Reachable r {s with frame := stage r image}
+  | install {s} (h : Reachable r s) : Reachable r (recover s)
+  | restart {s} (h : Reachable r s) : Reachable r (recover s)
+
+def Preserved (r : Basis) (s : State) : Prop :=
+  let image := projection r.input s.choices r.keys
+  let record : Record := ⟨r.target, r.selected, image, true⟩
+  (s.shown = none ∨ s.shown = some image) ∧
+    ((s.live = r.history ∧ s.frame = none) ∨
+     (s.gen = r.generation ∧ s.sent = false ∧ s.locked = false ∧ s.shown = some image ∧
+       ((s.frame = some record ∧ s.live = r.history) ∨
+        (s.frame = none ∧ s.live = record :: r.history))))
+
+private theorem installed (r : Basis) (s : State) (h : Preserved r s) :
+    Preserved r (recover s) := by
+  simp only [Preserved, recover] at *
+  rcases h with ⟨seen, ⟨prior, empty⟩ | ⟨gen, custody, policy, shown, pending | landed⟩⟩
+  · simp [empty, prior, seen]
+  · simp [pending.1, pending.2, gen, custody, policy, shown]
+  · simp [landed.1, landed.2, gen, custody, policy, shown]
+
+theorem reviewed_revert_preserves_later_work (r : Basis) (s : State)
+    (path : Reachable r s) : Preserved r s := by
+  induction path with
+  | review => simp [Preserved]
+  | choose h openReview k side fresh offered ih =>
+    simp [Preserved, openReview] at ih ⊢
+    exact ih
+  | settle h openReview complete ih =>
+    simp [Preserved, openReview] at ih ⊢
+    exact Or.inl ih
+  | compete h empty prior steps sent locked ih =>
+    exact ⟨ih.1, Or.inl ⟨prior, empty⟩⟩
+  | @fence s image h seen empty prior ok ih =>
+    have eq := ih.1
+    simp [seen] at eq
+    simp [mayLand] at ok
+    by_cases unchanged : image = opening r
+    · rw [show stage r image = none by simp [stage, unchanged]]
+      exact ⟨ih.1, Or.inl ⟨prior, rfl⟩⟩
+    · rw [show stage r image = some (frameFor r image) by simp [stage, unchanged]]
+      simp [Preserved, frameFor, prior, seen, eq, ok]
+  | install h ih | restart h ih => exact installed _ _ ih
+
+theorem unchangedPrefix (r : Basis) (s : State) :
+    (recover {s with frame := stage r (opening r)}).live = s.live := by
+  simp [stage, recover]
+
+-- A failed coverage or release check withholds all three views together,
+-- before computing any conflict or decision status.
+def disclosed (coverage : Bool) (r : Selection) (ks : List Nat) :=
+  if coverage then some (ks.map fun k => (r.current k, r.selected k, r.before k)) else none
+
+theorem revert_disclosed_noninterference (a b : Selection) (ks : List Nat) (read : Bool)
+    (twins : read = true → ∀ k ∈ ks,
+      a.current k = b.current k ∧ a.selected k = b.selected k ∧ a.before k = b.before k) :
+    disclosed read a ks = disclosed read b ks := by
+  cases read with
+  | false => rfl
+  | true =>
+    simp only [disclosed, ↓reduceIte, Option.some.injEq]
+    apply List.map_congr_left
+    intro k hk
+    obtain ⟨x,y,z⟩ := twins rfl k hk
+    simp [x,y,z]
+
+def exampleInput : Selection :=
+  ⟨fun k => (if k == 0 then 4 else 9, []), fun _ => (3, []), fun _ => (2, []),
+   [0], fun _ x => x⟩
+
+-- A concrete reachable append uses the same coordinates as the Rust and ITF
+-- witnesses. The head retains the sibling and recovers one Revert record.
+def exampleBasis : Basis := ⟨exampleInput, [0,1], 3, 2, 2, []⟩
+def restored : Image := [(0,some (2,[])), (1,some (9,[]))]
+
+theorem reachableAppend : Reachable exampleBasis
+    ⟨[(0,true)], some restored, 2, false, false, none, [⟨3,2,restored,true⟩]⟩ := by
+  have first : Reachable exampleBasis _ := Reachable.review
+  have choice := Reachable.choose first rfl 0 true (by decide) (by decide)
+  have seen := Reachable.settle choice rfl (by
+    intro k hk
+    simp [exampleBasis] at hk
+    rcases hk with rfl | rfl <;> decide)
+  exact Reachable.restart (Reachable.fence (image := restored) seen rfl rfl rfl (by decide))
+
+def revertVectors : List Nat := [4, 3, 2, 9, 2, 4, 0, 5, 0]
+theorem directedVectors :
+    let r := exampleInput
+    let locked : State := ⟨[], none, 1, false, true, none, []⟩
+    let counter := reconcile (0,[5,6]) (0,[5,6]) (0,[]) none
+    [ (r.current 0).1, (r.selected 0).1, (r.before 0).1,
+      ((directed r [] 1).getD (0,[])).1,
+      ((directed r [(0,true)] 0).getD (0,[])).1,
+      ((directed r [(0,false)] 0).getD (0,[])).1,
+      (counter.getD (1,[])).1, if (counter.getD (0,[5])).2.contains 5 then 0 else 5,
+      if mayLand ⟨r,[0,1],3,2,1,[]⟩ locked then 1 else 0 ] = revertVectors := by decide
+
+#print axioms revert_applies_only_selected_change
+#print axioms reviewed_revert_preserves_later_work
+#print axioms revert_disclosed_noninterference
+#print axioms directedVectors
+#print axioms unchangedPrefix
+#print axioms reachableAppend
 end MergeCandidate

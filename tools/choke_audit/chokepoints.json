@@ -411,8 +411,7 @@
       "crates": ["worth-relational", "worth-home", "worth-query-host", "worth-http", "worth-net", "worth-devtools"],
       "match": {"kind": "reference", "names": ["seal_tx"]},
       "allow": [
-        {"file": "crates/worth-home/src/session.rs", "fn": "Home::commit_with"},
-        {"file": "crates/worth-home/src/commit_preview.rs", "fn": "Home::preview_admitted"}
+        {"file": "crates/worth-home/src/session.rs", "fn": "Home::seal_draft"}
       ],
       "why": "submits a transaction outside the Home session fence, or the preview fence that runs it unpublished"
     },

@@ -1,8 +1,4 @@
-//! Sessions and their commits: a transaction counts as a session of the
-//! home from the moment the lifecycle admits it until its commit is
-//! decided, and the commit publishes through the fence of the operation
-//! that admitted it.
-
+//! Each transaction publishes through its admitting operation's fence.
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
@@ -65,6 +61,7 @@ impl Submission {
                 super::replay::custody_admits(root, node, *reverting)?;
             }
             FenceCheck::Preview {
+                revert,
                 base,
                 invariant_digest,
                 actor,
@@ -77,10 +74,15 @@ impl Submission {
                 }
                 let before = base.reference(self.branch)?;
                 let current = root.reference(self.branch)?;
-                if current.token(root.home) != before.token(base.home) {
-                    return Err(Error::HeadMoved {
-                        branch: self.branch,
-                    });
+                if let Some(node) = revert {
+                    let protection = self.home.schema().enforced(root.protection(self.branch)?);
+                    protection.require(worth_authz::BranchOperation::DirectWrite, self.branch)?;
+                    if current != before
+                        || root.protection(self.branch)? != base.protection(self.branch)?
+                    {
+                        return Err(Error::MergePlanChanged);
+                    }
+                    super::replay::custody_admits(root, node, true)?;
                 }
                 if current.sharing != before.sharing || !root.authority_unchanged(base)? {
                     return Err(Error::Conflict(
@@ -132,11 +134,7 @@ impl Submission {
 }
 
 impl Home {
-    /// What `prepared` would publish on `root`, decided alike for a commit
-    /// and for its in-memory preview, whether it writes or not: refused
-    /// unless every home and branch row it read, every observation it
-    /// relied on and every probe it made (judged at the clock now) still
-    /// holds on `root`.
+    /// Validate reads and probes at the live clock even for unchanged drafts.
     pub(super) fn validate_prepared(
         &self,
         prepared: &Prepared,
@@ -148,9 +146,7 @@ impl Home {
 }
 
 impl Home {
-    /// Opens a transaction on `branch`'s current head for the operation
-    /// `pass` admitted, counted as a session (by `principal`, when one is
-    /// bound, whose writes the branch's ReBAC policy admits at commit).
+    /// Open a counted session at the current branch head.
     pub(crate) fn begin_tx<Op: CommitOp>(
         &self,
         pass: &GatePass<Op>,
@@ -186,9 +182,7 @@ impl Home {
         )
     }
 
-    /// Starts an action on `branch`'s current head: by `principal`, whose
-    /// writes the branch's ReBAC policy admits at commit, or
-    /// unauthenticated without one.
+    /// Begin a principal-bound or system action on the current head.
     pub fn begin(&self, branch: BranchId, principal: Option<EntityId>) -> Result<Tx, Error> {
         match principal {
             None => admit::<ActOp>(&self.shared.admission)
@@ -238,26 +232,7 @@ impl Home {
         if let Err(closed) = pass.recheck(&self.shared.admission) {
             return CommitOutcome::ProvenNoEffect(closed);
         }
-        // Two open instances can share a logical id but have independent
-        // clocks and publication fences. Only the originating one may seal.
-        if tx.opening_root().home != self.store().home()
-            || !tx.snapshot_pin().belongs_to(&self.shared.pins)
-        {
-            return CommitOutcome::ProvenNoEffect(Error::ForeignView);
-        }
-        if let Err(refused) = self.rollout_admits(&mut tx) {
-            return CommitOutcome::ProvenNoEffect(refused);
-        }
-        // The actor, and the principal a program transition was authorized
-        // for, are judged at the instant the commit seals, not when it
-        // began: a grant or elevation that lapsed meanwhile admits nothing,
-        // a gate bypass included.
-        if tx.requires_clock()
-            && let Err(error) = self.now().and_then(|now| tx.refresh_authority(now))
-        {
-            return CommitOutcome::ProvenNoEffect(error);
-        }
-        if let Err(error) = tx.check_lease_standing() {
+        if let Err(error) = self.check_seal(&mut tx, None) {
             return CommitOutcome::ProvenNoEffect(error);
         }
         let expected = tx
@@ -270,11 +245,44 @@ impl Home {
             Some(MergeSeal::Branch { source, .. }) => Some(*source),
             Some(MergeSeal::Direct { .. }) | None => None,
         };
-        // Sealing writes nothing: long fields wait in memory until the
-        // cut admits the commit (see `Batch::add`).
+        match self.seal_draft(tx, merge) {
+            Ok((prepared, blobs)) => {
+                let mut branches = vec![prepared.branch()];
+                branches.extend(prepared.adopted());
+                branches.extend(merge_from);
+                if let FenceCheck::Merge {
+                    edits: Some(edits), ..
+                } = &check
+                {
+                    branches = edits.lanes(branches);
+                }
+                let action = Submission {
+                    home: self.clone(),
+                    branch: prepared.branch(),
+                    lease: super::leases::single_subject(prepared.delta()),
+                    requires_time,
+                    lease_deadline,
+                    fence: pass.fence(),
+                    expected,
+                    check,
+                    prepared: Box::new(prepared),
+                    blobs,
+                };
+                self.submit_lanes(pass, action, branches)
+            }
+            Err(refused) => CommitOutcome::ProvenNoEffect(refused),
+        }
+    }
+
+    /// Stage long fields privately until the writer admits the frame.
+    pub(super) fn seal_draft(
+        &self,
+        tx: Tx,
+        merge: Option<MergeSeal<'_>>,
+    ) -> Result<(Prepared, worth_store::BlobStore), Error> {
         let blobs = self.shared.store.blobs().overlay();
         let source = merge.as_ref().and_then(MergeSeal::gate_source);
-        match self.gate_answer(
+        let prepared = self.gate_answer(
             tx.opening_root().clone(),
             tx.gate_audience(),
             source,
@@ -288,44 +296,45 @@ impl Home {
                     &|| self.now(),
                 )
             },
-        ) {
-            Ok(prepared) => {
-                let mut branches = vec![prepared.branch()];
-                branches.extend(prepared.adopted());
-                branches.extend(merge_from);
-                if let FenceCheck::Merge {
-                    edits: Some(edits), ..
-                } = &check
-                {
-                    branches = edits.lanes(branches);
-                }
-                let strict = prepared.durable();
-                let action = Submission {
-                    home: self.clone(),
-                    branch: prepared.branch(),
-                    lease: super::leases::single_subject(prepared.delta()),
-                    requires_time,
-                    lease_deadline,
-                    fence: pass.fence(),
-                    expected,
-                    check,
-                    prepared: Box::new(prepared),
-                    blobs,
-                };
-                if strict && branches.len() == 1 {
-                    return self.submit(pass, action);
-                }
-                let lanes = match self.lanes(&branches) {
-                    Ok(lanes) => lanes,
-                    Err(refused) => return CommitOutcome::ProvenNoEffect(refused),
-                };
-                let mut wakes = Vec::new();
-                let outcome = self.publish_submission(pass, &lanes, action, &mut wakes);
-                self.release_lanes(lanes, wakes);
-                outcome
-            }
-            Err(refused) => CommitOutcome::ProvenNoEffect(refused),
+        )?;
+        Ok((prepared, blobs))
+    }
+
+    pub(super) fn check_seal(
+        &self,
+        tx: &mut Tx,
+        at: Option<worth_value::Timestamp>,
+    ) -> Result<(), Error> {
+        // A logical Home id alone cannot identify the issuing clock and writer.
+        if tx.opening_root().home != self.store().home()
+            || !tx.snapshot_pin().belongs_to(&self.shared.pins)
+        {
+            return Err(Error::ForeignView);
         }
+        self.rollout_admits(tx)?;
+        if tx.requires_clock() {
+            tx.refresh_authority(at.map_or_else(|| self.now(), Ok)?)?;
+        }
+        tx.check_lease_standing()
+    }
+
+    pub(super) fn submit_lanes<Op: GatedOp>(
+        &self,
+        pass: &GatePass<Op>,
+        action: Submission,
+        branches: Vec<BranchId>,
+    ) -> CommitOutcome {
+        if action.prepared.durable() && branches.len() == 1 {
+            return self.submit(pass, action);
+        }
+        let lanes = match self.lanes(&branches) {
+            Ok(lanes) => lanes,
+            Err(refused) => return CommitOutcome::ProvenNoEffect(refused),
+        };
+        let mut wakes = Vec::new();
+        let outcome = self.publish_submission(pass, &lanes, action, &mut wakes);
+        self.release_lanes(lanes, wakes);
+        outcome
     }
 
     /// Refuses a write to a branch not reconciled to the program's rule
