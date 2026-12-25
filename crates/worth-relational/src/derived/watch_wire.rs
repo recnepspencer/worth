@@ -12,7 +12,17 @@ impl WorthBinaryValue for Watch {
     const MIN_WIRE_BYTES: usize = 1;
     fn encode(&self, out: &mut ColumnWriter) -> Result<(), Error> {
         out.write(&(self.owner, (self.aspect.get(), self.limit)))?;
+        // Prefix only scoped watches. Existing tags retain their complete v14 payload.
+        if let Some(root) = self.predecessor {
+            out.write_tag_u8(5);
+            out.write(&root)?;
+        }
         match &self.extent {
+            Extent::Keys(lo, hi) => {
+                out.write_tag_u8(4);
+                out.write(lo)?;
+                out.write(hi)
+            }
             Extent::Point(p) => {
                 out.write_tag_u8(0);
                 out.write(p)
@@ -44,14 +54,22 @@ impl WorthBinaryValue for Watch {
         let invalid = || Error::NonCanonical {
             reason: "invalid producer probe",
         };
-        let extent = match input.read_tag_u8()? {
+        let (tag, predecessor) = match input.read_tag_u8()? {
+            5 => {
+                let id = input.read()?;
+                (input.read_tag_u8()?, Some(id))
+            }
+            tag => (tag, None),
+        };
+        let extent = match tag {
+            4 => Extent::Keys(input.read()?, input.read()?),
             0 => Extent::Point(input.read()?),
             1 => Extent::Gap(input.read()?),
             2 => {
                 let (lo, hi) = input.read()?;
                 Extent::Box(Aabb::new(lo, hi).map_err(|_| invalid())?, input.read()?)
             }
-            3 => {
+            3 if predecessor.is_none() => {
                 let range: KeyRange = input.read()?;
                 let predecessor = input.read()?;
                 let hit = if input.read::<bool>()? {
@@ -71,6 +89,7 @@ impl WorthBinaryValue for Watch {
         };
         Ok(Self {
             owner,
+            predecessor,
             aspect: SchemaAspectId::new(aspect),
             limit,
             extent,

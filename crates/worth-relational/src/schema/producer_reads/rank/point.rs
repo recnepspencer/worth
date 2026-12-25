@@ -8,9 +8,7 @@ use crate::rows::{aspect_key, DirectoryRow};
 use crate::schema::{ranks::Phase, WalkDirection};
 
 impl DerivedReads<'_, '_> {
-    /// A later stage can still precede a point read at a higher rank.
-    /// No rank precedes a terminal row, and no writer without a phase is
-    /// ever a predecessor.
+    /// An earlier rank can supply even a later stage.
     pub(super) fn point_phase(&mut self, writer: SchemaAspectId) -> Result<Phase, Unproduced> {
         let end = match self.position {
             Some(Position::Terminal(stage)) => Phase::Terminal(stage),
@@ -24,15 +22,12 @@ impl DerivedReads<'_, '_> {
             .ok_or_else(|| self.out_of_order())
     }
 
-    /// Refuses whatever a read of a row of `table` would refuse by order
-    /// alone, reading no row: what a producer learning of a holder it
-    /// never reads must still respect.
+    /// Schema admission for a retired holder without a live position.
     pub(crate) fn admit_table_order(&mut self, table: TableId) -> Result<(), Unproduced> {
         self.admit_order(table).map(|_| ())
     }
 
-    /// What ordering a read of `table` needs from the schema: its writer's
-    /// phase, and for a ranked reader the field its rows are ranked by.
+    /// Validate the writer or authored rank field before disclosure.
     fn admit_order(&mut self, table: TableId) -> Result<Option<Phase>, Unproduced> {
         match (self.position, self.schema.emitter(table)) {
             (Some(_), Some(writer)) => return self.point_phase(writer).map(Some),
@@ -67,57 +62,44 @@ impl DerivedReads<'_, '_> {
         Ok(Some(place))
     }
 
-    fn check_rank(
+    pub(super) fn check_rank(
         &mut self,
         id: EntityId,
         place: DirectoryRow,
         phase: Option<Phase>,
     ) -> Result<(), Unproduced> {
-        let (current, at) = match self.position {
-            Some(Position::Ranked { rank, stage }) => (rank, stage),
-            None | Some(Position::Terminal(_)) => return Ok(()),
+        let Some(Position::Ranked { rank, stage }) = self.position else {
+            return Ok(());
         };
-        let (rank, root) = if self.schema.emitted(id.table()) {
-            let inherited = self
+        let current = rank;
+        let (rank, root) = if id == self.subject {
+            (current, id)
+        } else if self.schema.emitted(id.table()) {
+            let r = self
                 .inherited_rank(id)?
                 .ok_or_else(|| self.out_of_order())?;
-            (inherited.rank, inherited.root)
+            (r.rank, r.root)
         } else if let Some(field) = self.schema.rank_field(id.table()) {
-            let rank = if id == self.subject {
-                current
-            } else {
-                let cell = self.tracked(&aspect_key(place, id, field))?;
-                authored_rank(cell.as_ref().and_then(crate::rows::StoredCell::inline))?
-            };
-            (rank, id)
+            let cell = self.tracked(&aspect_key(place, id, field))?;
+            let values = cell.as_ref().and_then(crate::rows::StoredCell::inline);
+            (authored_rank(values)?, id)
         } else if phase.is_none() {
             return Ok(());
         } else {
             return Err(self.out_of_order());
         };
-        if rank < current {
-            return Ok(());
-        }
-        // A stage edge orders the root's own emissions. An equal-rank
-        // peer in a different chain is not a strict prerequisite.
-        if rank == current
-            && phase < Some(Phase::Ranked(at))
-            && (!self.schema.refined()
-                || id == self.subject
-                || root == self.subject
-                || self.schema.emitted(self.subject.table())
-                    && self
-                        .inherited_rank(self.subject)?
-                        .is_some_and(|r| r.root == root))
+        // Equal rank is safe only along an earlier stage of this chain.
+        if rank < current
+            || rank == current
+                && phase < Some(Phase::Ranked(stage))
+                && (!self.schema.refined() || id == self.subject || root == self.reader_root()?)
         {
             return Ok(());
         }
         Err(self.out_of_order())
     }
 
-    /// Before entering a walk, check its endpoint tables and link writer
-    /// even for empty or withheld roots. Only a disclosed anchor supplies
-    /// a specific rank when the walk actually expands it.
+    /// Check the writer even for an empty or withheld adjacency.
     pub(crate) fn check_link_order(
         &mut self,
         kind: u32,
@@ -147,19 +129,11 @@ impl DerivedReads<'_, '_> {
                 return self.check_link_order(kind, WalkDirection::In, anchor);
             }
         };
-        // A subject-to-local link is stored under the emitted endpoint.
-        // In a refined pipeline we can also validate the subject's rank
-        // and authored edge on its side, even for an empty adjacency.
-        // Each returned local endpoint is checked independently by exists.
+        // A refined stage also orders the subject side of an emitted edge.
         let subject_side = self.schema.refined()
             && self.schema.emitter(local) == Some(writer)
             && self.schema.aspect(writer).is_ok_and(|a| a.table() == table);
-        if subject_side
-            || matches!(
-                (direction, out),
-                (WalkDirection::Out, true) | (WalkDirection::In, false)
-            )
-        {
+        if subject_side || (direction == WalkDirection::Out) == out {
             let phase = self.point_phase(writer)?;
             // The schema gives no such link to an endpoint of another table.
             let Some(id) = anchor.filter(|id| id.table() == table) else {

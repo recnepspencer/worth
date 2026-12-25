@@ -1,0 +1,23 @@
+{
+  "imports": [
+    "Predecessor"
+  ],
+  "theorems": [
+    {
+      "name": "Predecessor.scoped_hit",
+      "type": "∀ (e : Bool) (o p n x : Nat) (r : Predecessor.Row), Predecessor.hit e o p n x r = true ↔ e = true ∧ r.owner = o ∧ r.root = p ∧ r.rank < n ∧ r.start ≤ x ∧ x ≤ r.start + 2"
+    },
+    {
+      "name": "Predecessor.no_cycle",
+      "type": "∀ (a b : Nat), Relation.TransGen (fun x y => Predecessor.earlier x y = true) a b → Predecessor.earlier b a = false"
+    },
+    {
+      "name": "Predecessor.settle_fresh",
+      "type": "∀ (before after : Bool), Predecessor.settle before after = after"
+    },
+    {
+      "name": "Predecessor.examples",
+      "type": "Predecessor.vectors.all (fun (a,b,n) => Predecessor.answer a b == n) = true"
+    }
+  ]
+}

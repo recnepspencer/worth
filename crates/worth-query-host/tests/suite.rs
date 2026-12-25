@@ -42,6 +42,7 @@ mod suite {
     mod branch_policies;
     mod branch_probes;
     mod branch_tags;
+    mod branching_document;
     mod budgeted_decoding;
     mod cache_refinement_vectors;
     mod candidate_memos;

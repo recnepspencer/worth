@@ -1,20 +1,12 @@
-//! What a tier-one producer reads through: fields, edges and outputs, each read
-//! tracked by the spine as the exact `(row, field aspect)` dependency it
-//! creates, so a commit re-evaluates only the outputs whose reads it
-//! touched. The output is an aspect of the subject row and is disclosed
-//! with it, so it may derive only from what every viewer of the subject
-//! sees: the subject's own fields and those of rows disclosed with the
-//! same owner (`#[worth(disclosed_with = ...)]`), of entities its
-//! `reads(...)` declares. A read of another row of an entity in no
-//! co-disclosure class refuses the commit; the spine reads a class row of
-//! another owner as absent, which a required field refuses.
+//! Tracked, declared producer inputs. Cross-row reads stay in the subject's
+//! disclosure class except for explicitly released linked projections.
 
 use std::collections::BTreeMap;
 
 use worth_id::{EntityId, TableId};
 use worth_query_decl::{
-    decode_atomic, EntityDecl, EntityRef, FieldRef, FieldType, IndexDecl, LinkedInput,
-    ProducerDecl, RelationDecl, WorthEntity, WorthProducer, WorthRelation,
+    decode_atomic, EntityDecl, EntityRef, FieldRef, FieldType, IndexDecl, IndexProbe, LinkedInput,
+    ProducerDecl, RelationDecl, WorthEntity, WorthIndex, WorthProducer, WorthRelation,
 };
 use worth_relational::{DerivedReads, Unproduced, WalkDirection};
 
@@ -105,73 +97,94 @@ impl<'p, 'r, 'g> ProducerReads<'p, 'r, 'g> {
         self.reads.rank()
     }
 
-    /// Probe a declared child index within this subject's disclosure owner.
-    /// A ranked reader sees earlier stages through its own rank, and its own
-    /// stage only for strictly lower ranks. Interval and spatial hits sort by
-    /// rank then id. Ties at the nearest key sort by id.
-    /// Even an empty answer tracks its extent or nearest-neighbor gap.
-    pub fn probe_owned<I: worth_query_decl::WorthIndex>(
+    /// Probe the disclosure owner through this stage's settled rank prefix.
+    /// Empty extents and nearest-key gaps remain tracked.
+    pub fn probe_owned<I: WorthIndex<On: WorthEntity>>(
         &mut self,
         owner: EntityRef<impl WorthEntity>,
-        probe: &worth_query_decl::IndexProbe,
-    ) -> Result<Vec<EntityRef<I::On>>, Unproduced>
-    where
-        I::On: WorthEntity,
-    {
-        let predicate = self.predicate::<I>(probe)?;
+        probe: &IndexProbe,
+    ) -> Result<Vec<EntityRef<I::On>>, Unproduced> {
+        let p = self.predicate::<I>(probe)?;
         self.reads
-            .probe_owned(owner.id(), predicate.aspect, predicate.query)?
+            .probe_owned(owner.id(), p.aspect, p.query)?
             .into_iter()
             .map(|id| EntityRef::new(id).map_err(refusal))
             .collect()
     }
 
-    /// Probe the same disclosure partition strictly below this rank.
-    /// All ranked stages of earlier subjects are visible, even stages
-    /// that would run later on the current subject. With stage footprints,
-    /// cover such dependencies in the authored root footprint.
-    pub fn probe_earlier<I: worth_query_decl::WorthIndex>(
+    /// Probe every stage of strictly earlier ranks within the owner.
+    pub fn probe_earlier<I: WorthIndex<On: WorthEntity>>(
         &mut self,
         owner: EntityRef<impl WorthEntity>,
-        probe: &worth_query_decl::IndexProbe,
-    ) -> Result<Vec<EntityRef<I::On>>, Unproduced>
-    where
-        I::On: WorthEntity,
-    {
-        let predicate = self.predicate::<I>(probe)?;
+        probe: &IndexProbe,
+    ) -> Result<Vec<EntityRef<I::On>>, Unproduced> {
+        let p = self.predicate::<I>(probe)?;
         self.reads
-            .probe_earlier(owner.id(), predicate.aspect, predicate.query)?
+            .probe_earlier(owner.id(), p.aspect, p.query)?
             .into_iter()
             .map(|id| EntityRef::new(id).map_err(refusal))
             .collect()
     }
 
-    /// The first visible row of an ordered predecessor or successor probe.
-    /// Returns the lowest entity ID at the nearest visible key in either
-    /// direction, without collecting the other ties. An empty gap is tracked
-    /// too. Other probe kinds are refused.
-    pub fn probe_owned_first<I: worth_query_decl::WorthIndex>(
+    /// Read the settled emissions of a direct, strictly earlier input.
+    /// The authored acyclic relation points from dependent to predecessor.
+    pub fn probe_predecessor<R: WorthRelation, I: WorthIndex<On: WorthEntity>>(
+        &mut self,
+        predecessor: EntityRef<R::To>,
+        probe: &IndexProbe,
+    ) -> Result<Vec<EntityRef<I::On>>, Unproduced> {
+        let kind = self.dependency::<R>()?;
+        let p = self.predicate::<I>(probe)?;
+        self.reads
+            .probe_predecessor(kind, predecessor.id(), p.aspect, p.query)?
+            .into_iter()
+            .map(|id| EntityRef::new(id).map_err(refusal))
+            .collect()
+    }
+
+    /// The current holder of an exact name among that predecessor's emissions.
+    pub fn predecessor_named<R: WorthRelation, E: WorthEntity>(
+        &mut self,
+        predecessor: EntityRef<R::To>,
+        name: worth_relational::EntityName,
+    ) -> Result<Option<EntityRef<E>>, Unproduced> {
+        let kind = self.dependency::<R>()?;
+        if !self.declares::<E>() || !self.inputs.layouts.contains_key(&E::ENTITY.table()) {
+            return Err(Unproduced::refused("undeclared name input"));
+        }
+        self.reads
+            .predecessor_named(kind, predecessor.id(), E::ENTITY.table(), name)?
+            .map(|id| EntityRef::new(id).map_err(refusal))
+            .transpose()
+    }
+    fn dependency<R: WorthRelation>(&self) -> Result<u32, Unproduced> {
+        if !self.inputs.relations.contains(&R::RELATION)
+            || !R::RELATION.matches_endpoints::<R>()
+            || !self.declares::<R::To>()
+            || !self.inputs.layouts.contains_key(&R::To::ENTITY.table())
+        {
+            return Err(Unproduced::refused("undeclared dependency"));
+        }
+        Ok(R::RELATION.kind().get())
+    }
+
+    /// Lowest id at the nearest visible ordered key. Tracks empty gaps.
+    pub fn probe_owned_first<I: WorthIndex<On: WorthEntity>>(
         &mut self,
         owner: EntityRef<impl WorthEntity>,
-        probe: &worth_query_decl::IndexProbe,
-    ) -> Result<Option<EntityRef<I::On>>, Unproduced>
-    where
-        I::On: WorthEntity,
-    {
-        let predicate = self.predicate::<I>(probe)?;
+        probe: &IndexProbe,
+    ) -> Result<Option<EntityRef<I::On>>, Unproduced> {
+        let p = self.predicate::<I>(probe)?;
         self.reads
-            .probe_owned_first(owner.id(), predicate.aspect, predicate.query)?
+            .probe_owned_first(owner.id(), p.aspect, p.query)?
             .map(|id| EntityRef::new(id).map_err(refusal))
             .transpose()
     }
 
-    fn predicate<I: worth_query_decl::WorthIndex>(
+    fn predicate<I: WorthIndex<On: WorthEntity>>(
         &self,
-        probe: &worth_query_decl::IndexProbe,
-    ) -> Result<crate::schema::Predicate, Unproduced>
-    where
-        I::On: WorthEntity,
-    {
+        probe: &IndexProbe,
+    ) -> Result<crate::schema::Predicate, Unproduced> {
         let name = I::INDEX.name();
         let (_, index) = (self.inputs.indexes.get(name))
             .filter(|(decl, index)| {

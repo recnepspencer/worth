@@ -12,6 +12,7 @@ use worth_value::Value;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) enum Extent {
+    Keys(Value, Value),
     Point(Value),
     Gap(KeyRange),
     First(KeyRange, bool, Option<(Vec<u8>, EntityId)>),
@@ -21,6 +22,7 @@ pub(crate) enum Extent {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Watch {
     pub(crate) owner: EntityId,
+    pub(crate) predecessor: Option<EntityId>,
     pub(crate) aspect: SchemaAspectId,
     pub(crate) limit: u64,
     pub(crate) extent: Extent,
@@ -62,20 +64,39 @@ pub(crate) fn field(
 }
 
 pub(crate) fn rank_of(schema: &Schema, rows: &RowSpace, id: EntityId) -> Result<u64, Error> {
+    Ok(position(schema, rows, id)?.0)
+}
+
+pub(crate) fn position(
+    schema: &Schema,
+    rows: &RowSpace,
+    id: EntityId,
+) -> Result<(u64, Option<EntityId>), Error> {
     if schema.emitted(id.table()) {
         return rows
             .get(&source_record(id))?
             .map(|a| EmissionSource::decode(a.cell()))
             .transpose()
-            .map(|s| s.and_then(|s| s.rank).map_or(0, |r| r.rank));
+            .map(|s| {
+                s.and_then(|s| s.rank)
+                    .map_or((0, None), |r| (r.rank, Some(r.root)))
+            });
     }
     if let Some(key) = schema.rank_field(id.table()) {
         return match field(rows, id, key)?.as_ref().and_then(StoredCell::inline) {
-            Some([Value::UInt(rank)]) => Ok(*rank),
+            Some([Value::UInt(rank)]) => Ok((*rank, None)),
             _ => Err(Error::Schema("missing indexed rank")),
         };
     }
-    Ok(0)
+    Ok((0, None))
+}
+
+pub(crate) fn in_scope(
+    (rank, root): (u64, Option<EntityId>),
+    limit: u64,
+    predecessor: Option<EntityId>,
+) -> Option<u64> {
+    (rank <= limit && predecessor.is_none_or(|p| Some(p) == root)).then_some(rank)
 }
 
 impl Watch {
@@ -88,7 +109,13 @@ impl Watch {
         limit: u64,
         output: ProbeRows<'_>,
     ) -> Result<Self, Error> {
+        let predecessor = match &output {
+            ProbeRows::All(_, root) => *root,
+            ProbeRows::First(_) => None,
+        };
+        let visible = |id| Ok(in_scope(position(schema, rows, id)?, limit, predecessor).is_some());
         let watch = |extent| Self {
+            predecessor,
             owner,
             aspect,
             limit,
@@ -107,7 +134,7 @@ impl Watch {
                 }
                 return Ok(watch(Extent::First(range, predecessor, hit)));
             }
-            ProbeRows::All(ids) => ids,
+            ProbeRows::All(ids, _) => ids,
         };
         let selected = match query {
             IndexQuery::Stab(p) => watch(Extent::Point(p)),
@@ -117,20 +144,14 @@ impl Watch {
             )),
             IndexQuery::Neighbor { .. } => {
                 let (found, range) =
-                    indexes.nearest(schema, aspect, Some(owner), &query, |id| {
-                        Ok(rank_of(schema, rows, id)? <= limit)
-                    })?;
+                    indexes.nearest(schema, aspect, Some(owner), &query, visible)?;
                 *ids = found;
                 return Ok(watch(Extent::Gap(range)));
             }
-            IndexQuery::Exact(_)
-            | IndexQuery::All(_)
-            | IndexQuery::Any(_)
-            | IndexQuery::Range(..)
-            | IndexQuery::Spatial(_) => {
-                return Err(Error::Schema(
-                    "expected a spatial, interval or neighbor probe",
-                ))
+            IndexQuery::Exact(k) => watch(Extent::Keys(k.clone(), k)),
+            IndexQuery::Range(lo, hi) => watch(Extent::Keys(lo, hi)),
+            IndexQuery::All(_) | IndexQuery::Any(_) | IndexQuery::Spatial(_) => {
+                return Err(Error::Schema("unsupported producer probe"))
             }
         };
         let seen = selected.observe(schema, indexes, rows)?;
@@ -148,7 +169,15 @@ impl Watch {
     ) -> Result<Observation, Error> {
         let owner = Some(self.owner);
         let mut found = Vec::new();
+        let visible = |id| -> Result<_, Error> {
+            Ok(in_scope(
+                position(schema, rows, id)?,
+                self.limit,
+                self.predecessor,
+            ))
+        };
         let query = match &self.extent {
+            Extent::Keys(lo, hi) => IndexQuery::Range(lo.clone(), hi.clone()),
             Extent::Point(p) => IndexQuery::Stab(p.clone()),
             Extent::Box(grid, bits) => IndexQuery::Overlap(*grid, corners(*bits)),
             Extent::First(range, predecessor, _) => {
@@ -161,8 +190,7 @@ impl Watch {
             Extent::Gap(range) => {
                 let aspect = self.aspect;
                 indexes.ordered_entries(schema, aspect, owner, range, false, |(key, id)| {
-                    let rank = rank_of(schema, rows, *id)?;
-                    if rank <= self.limit {
+                    if let Some(rank) = visible(*id)? {
                         found.push((rank, *id, key.clone()));
                     }
                     Ok(true)
@@ -171,8 +199,7 @@ impl Watch {
             }
         };
         for id in indexes.answer(schema, &query, self.aspect, owner)? {
-            let rank = rank_of(schema, rows, id)?;
-            if rank <= self.limit {
+            if let Some(rank) = visible(id)? {
                 if let Extent::Box(_, area) = &self.extent
                     && !super::meets(&corners(*area), &bounds(schema, rows, id, self.aspect)?)
                 {

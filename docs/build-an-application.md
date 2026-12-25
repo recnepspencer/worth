@@ -1116,6 +1116,30 @@ producer needs the completed outputs of earlier ranks, including their
 later stages. This excludes the current rank at every stage and tracks
 empty answers in the same disclosure partition as `probe_owned`.
 
+**Reading one input.** Suppose two earlier edits both emit spans covering
+position 5 in a document. Declare an acyclic relation `DependsOn` from edit
+to edit, a ranked producer with `reads(Edit, Span)`, and the interval
+index `Windows` on its emitted spans. Select an input edit and pass it
+directly to the producer read.
+
+```rust
+let at = IndexProbe::Stab(Value::Int(5));
+let spans = reads.probe_predecessor::<DependsOn, Windows>(input, &at)?;
+let holder = reads.predecessor_named::<DependsOn, Span>(input, name)?;
+```
+
+The disclosure owner remains the document. Only emissions rooted at
+`input` qualify, including its later stages. A missing direct edge or a
+withheld input yields an empty answer. A visible dependency must lead
+strictly down in rank. For a producer on an emitted row the edge starts at
+its authored root. Keep these dependencies in the root footprint when
+declaring stage footprints.
+
+Use `Exact` or closed `Range` on a multikey index, `Stab` on intervals,
+`overlapping` on spatial boxes, or a predecessor or successor seek on
+ordered keys. Empty answers track the same predicate. The name lookup
+tracks the exact live holder. Use `resolve_name` for lineage traversal.
+
 **Deriving stages.** Omit the stage when declaring a ranked producer to let
 schema assembly choose its earliest layer. For example, suppose a
 producer called `Cells` emits `Span`. The following reader can probe the
