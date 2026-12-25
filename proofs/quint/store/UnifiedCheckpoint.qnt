@@ -59,7 +59,8 @@
 //   crates/worth-store/src/wal/segments.rs: create_segment, retirable
 //   crates/worth-store/src/recovery/mod.rs: reserve
 //   crates/worth-store/src/recovery/repair.rs: find_indexes (stale segments
-//     and unpublished page indexes no snapshot reader shares go; `UnifiedCheckpointTrace` only)
+//     and unpublished page indexes no snapshot reader shares go;
+//     `UnifiedCheckpointTrace` only)
 //
 // Unmodeled Rust paths (outside this model's boundary):
 //   the page table itself (roots, pins, page write-back, slot retirement and

@@ -59,8 +59,9 @@
 // another process keeps its replaced index, and the slots it names, by a
 // shared file lock (`supersede` in
 // crates/worth-store/src/pages/table/retained.rs), which
-// crates/worth-store/tests/suite/snapshot_readers.rs exercises. A slot is retired, admitted and tail-truncated in one step
-// here, as `published` does under one lock. Write-back may put any one page
+// crates/worth-store/tests/suite/snapshot_readers.rs exercises. A slot is
+// retired, admitted and tail-truncated in one step here, as `published`
+// does under one lock. Write-back may put any one page
 // in its slot at any step, which covers every partial one. The home's
 // decoded nodes and views are exercised by
 // courts/dst-court/tests/suite/pinned_pages_dst.rs.
