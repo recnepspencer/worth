@@ -3,8 +3,18 @@ System guarantee. disjoint_commute proves independence of two footprint
 updates. kahn_serial proves full state equality for arbitrary finite dirty
 lists in precedence order. same_wave_refused covers any earlier write
 present in a reader's actual dependency set, including an empty posting.
+multi_box_cover_sound equates pairwise coverage with a common point of
+two unions of closed boxes, including empty unions.
 
 Modeled Rust paths and assumptions.
+* crates/worth-value/src/footprint/extent.rs RankedFootprint::covers,
+  lanes and Bounds::meets on the spatial lane. Int models ordered coordinate
+  keys. RankedFootprint::validate in crates/worth-value/src/footprint.rs
+  enforces well-formed boxes.
+  The first-box, paired-position and open-endpoint mutants break coverage.
+  crates/worth-value/tests/suite/footprint.rs runs boxVectors through
+  covers and footprint_edges. Float conversion, wire admission and the
+  batch partition algorithm are outside the common-point proof.
 * crates/worth-value/src/footprint/overlap.rs footprint_edges and
   intersections, crates/worth-relational/src/derived/wave/dag.rs Dag::edge and
   Dag::release. A closed interval represents one varying box axis. The
@@ -34,6 +44,48 @@ Unmodeled Rust paths. Index encoding, storage hydration, stage
 internals, recovery, policy, naming conflicts and execution budgets.
 -/
 namespace FootprintDag
+
+structure Region where
+  low : Fin 3 → Int
+  high : Fin 3 → Int
+
+def valid (xs : List Region) := ∀ b ∈ xs, ∀ i, b.low i ≤ b.high i
+def inside (p : Fin 3 → Int) (xs : List Region) :=
+  ∃ b ∈ xs, ∀ i, b.low i ≤ p i ∧ p i ≤ b.high i
+
+def meets (a b : Region) : Bool :=
+  decide (∀ i, a.low i ≤ b.high i ∧ b.low i ≤ a.high i)
+
+def covers (xs ys : List Region) : Bool :=
+  xs.any fun a => ys.any fun b => meets a b
+
+theorem multi_box_cover_sound (xs ys : List Region) (hx : valid xs) (hy : valid ys) :
+    covers xs ys = true ↔ ∃ p, inside p xs ∧ inside p ys := by
+  simp only [covers, List.any_eq_true, meets, decide_eq_true_eq]
+  constructor
+  · rintro ⟨a, ha, b, hb, h⟩
+    refine ⟨fun i => max (a.low i) (b.low i), ⟨a, ha, ?_⟩, ⟨b, hb, ?_⟩⟩
+    · exact fun i => ⟨Int.le_max_left .., Int.max_le.mpr ⟨hx a ha i, (h i).2⟩⟩
+    · exact fun i => ⟨Int.le_max_right .., Int.max_le.mpr ⟨(h i).1, hy b hb i⟩⟩
+  · rintro ⟨p, ⟨a, ha, pa⟩, ⟨b, hb, pb⟩⟩
+    exact ⟨a, ha, b, hb, fun i =>
+      ⟨Int.le_trans (pa i).1 (pb i).2, Int.le_trans (pb i).1 (pa i).2⟩⟩
+
+-- Each row gives two cubes per side and the expected edge bit.
+abbrev BoxCase := Int × Int × Int × Int × Int × Int × Int × Int × Nat
+def boxVectors : List BoxCase := [
+  (-10,-9,9,10,0,1,2,3,0),
+  (-10,-9,9,10,10,11,20,21,1),
+  (-9,-8,9,10,-20,-19,-10,-9,1),
+  (-20,-19,9,12,-10,-9,10,11,1),
+  (-10,-9,9,10,-10,-9,9,10,1)]
+
+def cube (l h : Int) : Region := ⟨fun _ => l, fun _ => h⟩
+def checkBoxes (row : BoxCase) : Bool :=
+  let (a,b,c,d,e,f,g,h,expected) := row
+  (covers [cube a b, cube c d] [cube e f, cube g h]).toNat == expected
+
+theorem box_conformance : boxVectors.all checkBoxes = true := by decide
 
 abbrev State := Nat → Nat
 structure Job where
