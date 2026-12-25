@@ -124,8 +124,7 @@ plain!(
     i64,
     EntityId,
     Vec<u8>,
-    String,
-    [u64; 3]
+    String
 );
 
 impl<K, V, S> PagedTreeStore<K, V, S> {

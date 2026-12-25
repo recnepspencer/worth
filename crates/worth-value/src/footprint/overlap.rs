@@ -5,10 +5,7 @@
 //! the reverse product is impossible. At fixed coordinate width and six
 //! dimensions the partition work is bounded per posting independently of
 //! clean population. Only actual hits reach the Cartesian product.
-use super::{
-    extent::{ordered, signed},
-    EntityId, Footprint, RankedFootprint,
-};
+use super::{extent::signed, EntityId, Footprint, RankedFootprint};
 use std::{
     collections::{BTreeMap, BTreeSet},
     sync::Arc,
@@ -87,10 +84,12 @@ fn key_edges<E>(
                             [signed(*high), !signed(*low)],
                         ));
                     }
-                    Footprint::SpatialBox3D { min, max } => {
-                        let [a, b, c] = min.map(ordered);
-                        let [x, y, z] = max.map(ordered);
-                        boxes.push((item, [a, !x, b, !y, c, !z], [x, !a, y, !b, z, !c]));
+                    Footprint::SpatialBox3D { .. } | Footprint::SpatialBoxes3D(_) => {
+                        for (_, bounds) in posting.lanes() {
+                            let [a, b, c] = bounds.low;
+                            let [x, y, z] = bounds.high;
+                            boxes.push((item, [a, !x, b, !y, c, !z], [x, !a, y, !b, z, !c]));
+                        }
                     }
                 }
             }

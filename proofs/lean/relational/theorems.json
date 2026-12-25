@@ -4,6 +4,8 @@
     {"name": "SpatialPartition.exact_change", "type": "open SpatialPartition in ∀ (q : Row) (old new : Option Row), wake q old new = (old.any (hit q) != new.any (hit q))"},
     {"name": "SpatialPartition.isolated", "type": "open SpatialPartition in ∀ (q : Row) (old new : Option Row), (∀ r ∈ old, r.1 ≠ q.1) → (∀ r ∈ new, r.1 ≠ q.1) → old.any (hit q) = false ∧ new.any (hit q) = false ∧ wake q old new = false"},
     {"name": "SpatialPartition.conforms", "type": "SpatialPartition.observed = SpatialPartition.answers"},
+    {"name": "FootprintDag.multi_box_cover_sound", "type": "∀ (xs ys : List FootprintDag.Region), FootprintDag.valid xs → FootprintDag.valid ys → (FootprintDag.covers xs ys = true ↔ ∃ p, FootprintDag.inside p xs ∧ FootprintDag.inside p ys)"},
+    {"name": "FootprintDag.box_conformance", "type": "FootprintDag.boxVectors.all FootprintDag.checkBoxes = true"},
     {"name": "Refined.strict", "type": "∀ (a b : Nat), Refined.admits a b = true ↔ a < b"},
     {"name": "Refined.no_cycle", "type": "∀ (a b : Nat), Relation.TransGen (fun x y => Refined.admits x y = true) a b → a < b"},
     {"name": "Refined.refreshed", "type": "∀ (f : Nat → Nat) (old next : Refined.Rows) (changed : Nat → Bool), (∀ i, changed i = false → next i = old i) → Refined.refresh f (Refined.project f old) next changed = Refined.project f next"},
