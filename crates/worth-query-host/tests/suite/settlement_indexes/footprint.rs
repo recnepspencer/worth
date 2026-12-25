@@ -4,6 +4,7 @@ mod branching;
 mod discovery;
 mod edits;
 mod ownership;
+mod perimeter;
 pub(crate) mod persistence;
 mod preview;
 mod projections;

@@ -1148,9 +1148,14 @@ let builder = builder.footprint(Feature::BOUNDS, |bounds| {
 });
 ```
 
-The projection must cover the reads and writes of the entire item,
+For efficient scheduling, project the item's expected reads and writes,
 including emitted children. Boxes and `Footprint::Interval { low, high }`
-include their endpoints. `Footprint::Keys(vec![key])` groups operations
+include their endpoints. For a sensor covering separate zones, return
+`Footprint::SpatialBoxes3D(vec![([-10.; 3], [-9.; 3]), ([9.; 3], [10.; 3])])`.
+An earlier reading in either zone overlaps. A reading in the gap does not.
+Supply at most `Footprint::MAX_SPATIAL_BOXES` (64) finite, ordered boxes
+before deduplication. An empty list covers no spatial readings.
+`Footprint::Keys(vec![key])` groups operations
 using a shared discrete key. These are separate coordinate spaces.
 Use `Footprint::All` when an operation can touch any earlier item.
 For a nonlocal dependency, return

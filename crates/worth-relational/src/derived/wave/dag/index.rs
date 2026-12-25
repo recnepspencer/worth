@@ -10,11 +10,11 @@ pub(crate) use wire::FootprintWire;
 type Tree<K, V, S> = PTree<K, V, S, PagedTreeStore<K, V, S>>;
 
 use worth_value::{FootprintBounds as Bounds, FootprintLane as Lane};
-type Axis = [u64; 3];
 type Partition = (u64, Lane);
 // Member lanes sit above every application cluster a placement uses.
 const MEMBERS: u64 = u64::MAX;
-type Key = (Partition, Axis, Item);
+// Two boxes of one item can share a lower corner without either containing the other.
+type Key = (Partition, Bounds, Item);
 
 #[derive(Clone, PartialEq)]
 struct Envelope {
@@ -26,11 +26,11 @@ struct Envelope {
 }
 #[derive(Clone, PartialEq)]
 struct Cover(Option<Envelope>);
-impl Summary<Key, Bounds> for Cover {
+impl Summary<Key, ()> for Cover {
     fn empty() -> Self {
         Self(None)
     }
-    fn entry(&(p, _, (r, _)): &Key, &area: &Bounds) -> Self {
+    fn entry(&(p, area, (r, _)): &Key, (): &()) -> Self {
         Self(Some(Envelope {
             first: p,
             last: p,
@@ -135,7 +135,7 @@ impl FootprintIndex {
 #[derive(Clone)]
 pub(crate) struct Layer {
     by_id: Tree<EntityId, Posting, Count>,
-    reverse: Tree<Key, Bounds, Cover>,
+    reverse: Tree<Key, (), Cover>,
 }
 
 impl Layer {
@@ -155,9 +155,9 @@ impl Layer {
         add: bool,
     ) -> Result<(), Error> {
         let mut visit = |partition, b: Bounds| {
-            let key = (partition, b.low, (*rank, id));
+            let key = (partition, b, (*rank, id));
             self.reverse = if add {
-                self.reverse.insert(key, b)?
+                self.reverse.insert(key, ())?
             } else {
                 self.reverse.remove(&key)?
             };
@@ -259,7 +259,7 @@ impl Layer {
                             && area.meets(e.area)
                     })
                 },
-                |&(part, _, item), &b| {
+                |&(part, b, item), ()| {
                     if part == p && rank < item.0 && item.0 < limit && area.meets(b) {
                         hits.insert(item);
                     }
