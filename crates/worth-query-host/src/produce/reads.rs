@@ -109,7 +109,8 @@ impl<'p, 'r, 'g> ProducerReads<'p, 'r, 'g> {
     /// A ranked reader sees earlier stages through its own rank, and its own
     /// stage only for strictly lower ranks. Interval and spatial hits sort by
     /// rank then id. Ties at the nearest key sort by id.
-    /// Even an empty answer tracks its extent or nearest-neighbor gap.
+    /// For `spatial(partition; area)`, use `IndexProbe::overlapping_in` to
+    /// select a key within this owner. Even misses track that key and extent.
     pub fn probe_owned<I: worth_query_decl::WorthIndex>(
         &mut self,
         owner: EntityRef<impl WorthEntity>,

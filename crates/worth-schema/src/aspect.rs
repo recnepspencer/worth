@@ -93,6 +93,13 @@ impl AspectDecl {
         &self.index_sources
     }
 
+    /// Projected grid fields are the six corners, then the optional key.
+    /// Their sources are the exact box followed by that key.
+    pub fn spatial_partition(&self) -> Option<SchemaAspectId> {
+        self.spatial_axes
+            .and_then(|_| self.index_sources.get(1).copied())
+    }
+
     pub fn spatial_bounds(&self) -> Option<BoxDecoder> {
         self.spatial_bounds
     }

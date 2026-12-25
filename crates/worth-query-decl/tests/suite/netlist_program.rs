@@ -168,7 +168,10 @@ fn netlist_producers_declare_evaluation_memo_and_coupled_required_outputs() {
 fn netlist_indexes_cover_spatial_set_and_ordered_keys() {
     assert!(matches!(
         PlacementGrid::INDEX.kind(),
-        IndexKind::Spatial { field: 0 }
+        IndexKind::Spatial {
+            field: 0,
+            partition: None
+        }
     ));
     assert_eq!(PlacementGrid::INDEX.on(), "netlist.cell.placement");
     assert!(matches!(

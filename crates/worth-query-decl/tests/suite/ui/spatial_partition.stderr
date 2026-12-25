@@ -1,0 +1,39 @@
+error[E0080]: evaluation panicked: a spatial partition requires an equality key
+  --> tests/suite/ui/spatial_partition.rs:10:10
+   |
+10 | #[derive(WorthMultikeyIndex)]
+   |          ^^^^^^^^^^^^^^^^^^ evaluation of `<BadPartition as worth_query_decl::WorthIndex>::INDEX` failed inside this call
+   |
+note: inside `<BadPartition as WorthIndex>::INDEX::partition::<SpatialBox<3>, 0>`
+  --> tests/suite/ui/spatial_partition.rs:10:10
+   |
+10 | #[derive(WorthMultikeyIndex)]
+   |          ^^^^^^^^^^^^^^^^^^ the failure occurred here
+
+note: erroneous constant encountered
+  --> tests/suite/ui/spatial_partition.rs:10:10
+   |
+10 | #[derive(WorthMultikeyIndex)]
+   |          ^^^^^^^^^^^^^^^^^^
+   |
+   = note: this note originates in the derive macro `WorthMultikeyIndex` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0080]: evaluation panicked: a spatial index keys a SpatialBox<D> field
+  --> tests/suite/ui/spatial_partition.rs:14:10
+   |
+14 | #[derive(WorthMultikeyIndex)]
+   |          ^^^^^^^^^^^^^^^^^^ evaluation of `<BadArea as worth_query_decl::WorthIndex>::INDEX` failed inside this call
+   |
+note: inside `<BadArea as WorthIndex>::INDEX::area::<u64, 1>`
+  --> tests/suite/ui/spatial_partition.rs:14:10
+   |
+14 | #[derive(WorthMultikeyIndex)]
+   |          ^^^^^^^^^^^^^^^^^^ the failure occurred here
+
+note: erroneous constant encountered
+  --> tests/suite/ui/spatial_partition.rs:14:10
+   |
+14 | #[derive(WorthMultikeyIndex)]
+   |          ^^^^^^^^^^^^^^^^^^
+   |
+   = note: this note originates in the derive macro `WorthMultikeyIndex` (in Nightly builds, run with -Z macro-backtrace for more info)

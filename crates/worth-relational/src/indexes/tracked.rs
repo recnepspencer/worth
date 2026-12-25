@@ -54,11 +54,11 @@ impl IndexSet {
         query: &IndexQuery,
         found: Vec<EntityId>,
     ) -> Result<Vec<EntityId>, Error> {
-        let IndexQuery::Overlap(_, area) = query else {
+        let IndexQuery::Overlap(_, area, _) = query else {
             return Ok(found);
         };
         let decl = schema.aspect(aspect)?;
-        let [source] = decl.index_sources() else {
+        let [source, ..] = decl.index_sources() else {
             return Err(Error::Schema("overlap requires a box source"));
         };
         // A grid false positive is not a row read by the evaluator. Fence
@@ -69,7 +69,7 @@ impl IndexSet {
             let cell = rows.aspect_cell(id, *source)?;
             let bounds = box_of(decl, cell.as_deref())?
                 .ok_or(Error::Corrupt("spatial index row lacks a box"))?;
-            if super::meets(area, &bounds) {
+            if IndexQuery::overlaps(area, &bounds) {
                 hits.push(id);
             }
         }

@@ -9,57 +9,33 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use worth_authz::FieldPolicy;
 
-#[derive(Default)]
-pub(super) struct EmptySlots {
-    ordered: Option<Arc<OrderedIndex>>,
-    spatial: Option<Arc<GridIndex>>,
-    arena: Option<Arc<DenseArena>>,
-    interval: Option<Arc<IntervalSlot>>,
-    multikey: Option<Arc<MultikeySlot>>,
-    text: BTreeMap<(usize, bool), Arc<TextIndex>>,
+// The cache and constructors share the same list of slot types.
+macro_rules! shared_roots {
+    ($($name:ident: $variant:ident($ty:ty)),+) => {
+        #[derive(Default)]
+        pub(super) struct EmptySlots {
+            $($name: Option<Arc<$ty>>,)+
+            text: BTreeMap<(usize, bool), Arc<TextIndex>>,
+        }
+
+        impl EmptySlots {
+            $(pub(super) fn $name(&mut self, pages: &Pages) -> IndexSlot {
+                let root = self.$name.get_or_insert_with(|| Arc::new(<$ty>::new(pages)));
+                IndexSlot::$variant(root.clone())
+            })+
+        }
+    };
 }
 
+shared_roots!(
+    ordered: Ordered(OrderedIndex),
+    spatial: Spatial(GridIndex),
+    arena: Arena(DenseArena),
+    interval: Interval(IntervalSlot),
+    multikey: Multikey(MultikeySlot)
+);
+
 impl EmptySlots {
-    pub(super) fn ordered(&mut self, pages: &Pages) -> IndexSlot {
-        IndexSlot::Ordered(
-            self.ordered
-                .get_or_insert_with(|| Arc::new(OrderedIndex::new(pages)))
-                .clone(),
-        )
-    }
-
-    pub(super) fn spatial(&mut self, pages: &Pages) -> IndexSlot {
-        IndexSlot::Spatial(
-            self.spatial
-                .get_or_insert_with(|| Arc::new(GridIndex::new(pages)))
-                .clone(),
-        )
-    }
-
-    pub(super) fn arena(&mut self, pages: &Pages) -> IndexSlot {
-        IndexSlot::Arena(
-            self.arena
-                .get_or_insert_with(|| Arc::new(DenseArena::new(pages)))
-                .clone(),
-        )
-    }
-
-    pub(super) fn interval(&mut self, pages: &Pages) -> IndexSlot {
-        IndexSlot::Interval(
-            self.interval
-                .get_or_insert_with(|| Arc::new(IntervalSlot::new(pages)))
-                .clone(),
-        )
-    }
-
-    pub(super) fn multikey(&mut self, pages: &Pages) -> IndexSlot {
-        IndexSlot::Multikey(
-            self.multikey
-                .get_or_insert_with(|| Arc::new(MultikeySlot::new(pages)))
-                .clone(),
-        )
-    }
-
     pub(super) fn text(
         &mut self,
         pages: &Pages,

@@ -32,8 +32,8 @@ pub(crate) fn probe<E>(
                 view.neighbor_fields(aspect, &predicate.query, &fields)?
             }
             IndexQuery::Stab(p) => view.stab_fields(aspect, p, &fields)?,
-            IndexQuery::Spatial(area) | IndexQuery::Overlap(area, _) => {
-                view.spatial_fields(aspect, area, &fields)?
+            IndexQuery::Spatial(_) | IndexQuery::Overlap(..) => {
+                view.spatial_fields(aspect, &predicate.query, &fields)?
             }
         };
         Ok(entities(layout, rows)?

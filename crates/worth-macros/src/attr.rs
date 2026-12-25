@@ -15,6 +15,7 @@ pub(crate) enum Value {
     Int(LitInt),
     Path(Path),
     Paths(Vec<Path>),
+    Partitioned(Path, Path),
     List(Vec<Entry>),
 }
 
@@ -268,12 +269,26 @@ fn entry(meta: &ParseNestedMeta<'_>) -> Result<Entry> {
             Value::Path(input.parse()?)
         }
     } else if meta.input.peek(syn::token::Paren) {
-        let mut entries = Vec::new();
-        // An empty `key()` parses as an empty list, so the derive that reads
-        // the key refuses it with its own fix instead of a parser error.
         let probe = meta.input.fork();
         let content;
         parenthesized!(content in probe);
+        if path.is_ident("spatial") && content.peek2(Token![;]) {
+            let content;
+            parenthesized!(content in meta.input);
+            let key = content.parse()?;
+            content.parse::<Token![;]>()?;
+            let area = content.parse()?;
+            if !content.is_empty() {
+                return Err(content.error("expected spatial(partition; area)"));
+            }
+            return Ok(Entry {
+                path,
+                value: Value::Partitioned(key, area),
+            });
+        }
+        let mut entries = Vec::new();
+        // An empty `key()` parses as an empty list, so the derive that reads
+        // the key refuses it with its own fix instead of a parser error.
         if content.is_empty() {
             let _empty;
             parenthesized!(_empty in meta.input);
