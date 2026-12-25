@@ -364,3 +364,33 @@ fn choice_scope_drops_prior_placement_tokens() {
     assert!(branches.land_revert(shown).unwrap().changed());
     assert_eq!(s.pin().unwrap().view(row).unwrap().x, x);
 }
+
+#[test]
+fn reverting_creation_keeps_or_removes_the_later_aspect_with_its_row() {
+    use super::fixture::{text, Drafted};
+    let (_home, s, row) = start(&RamDisk::new());
+    let birth = s.pin().unwrap().commit();
+    s.act::<Edit, _>(Run::Fresh, row.id(), None, |d| {
+        d.attach(row, Drafted { by: text("ada") })
+    })
+    .and_then(Acted::executed)
+    .unwrap();
+    let b = s.branches();
+    let review = b.review_revert(birth).unwrap();
+    let [conflict] = review.lifecycle_conflicts() else {
+        panic!("one lifecycle dispute")
+    };
+    let land = |side| {
+        let resolved = review.choose_lifecycle(conflict, side).unwrap();
+        let (shown, exists) = resolved.inspect(|v| v.exists(row)).unwrap();
+        assert_eq!(exists, side == KeepCurrent);
+        b.land_revert(shown).unwrap()
+    };
+    assert!(!land(KeepCurrent).changed());
+    let pin = s.pin().unwrap();
+    assert_eq!(pin.view(row).unwrap().name, text::<64>("plate"));
+    let drafted = pin.aspect::<Drafted>(row).unwrap().unwrap();
+    assert_eq!(drafted.decode().unwrap().by, text::<16>("ada"));
+    assert!(land(RestoreBefore).changed());
+    assert!(!s.pin().unwrap().exists(row).unwrap());
+}

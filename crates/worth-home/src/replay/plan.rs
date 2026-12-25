@@ -82,20 +82,23 @@ impl Home {
             tx.schema(),
             &mut keys,
         )?;
-        // A placement dispute chooses a whole bundle. Neither historical
-        // image necessarily contains the current physical keys.
+        // Placement chooses a whole bundle. A lifecycle choice can name
+        // an aspect added after the selected commit created the entity.
         let mut extra = BTreeSet::new();
-        let mut moved = BTreeSet::new();
         for key in &keys {
             let entity = key.entity();
-            if choices.choice(&directory_key(entity)).is_some() && moved.insert(entity) {
-                for side in [tx.branch_draft().base(), before] {
-                    if let Some(at) = side.placement(entity)? {
-                        let range = RowKey::entity_range(Scope::Branch, at.cluster, entity);
-                        side.scan(&range, |key, _| {
+            if *key != directory_key(entity) || choices == &Resolutions::new() {
+                continue;
+            }
+            let whole = choices.choice(key).is_some();
+            for side in [tx.branch_draft().base(), before] {
+                if let Some(at) = side.placement(entity)? {
+                    let range = RowKey::entity_range(Scope::Branch, at.cluster, entity);
+                    side.scan(&range, |key, _| {
+                        if whole || choices.choice(key).is_some() {
                             extra.insert(*key);
-                        })?;
-                    }
+                        }
+                    })?;
                 }
             }
         }
