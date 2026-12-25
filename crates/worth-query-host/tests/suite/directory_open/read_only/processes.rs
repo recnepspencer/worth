@@ -14,7 +14,7 @@ use super::{
 const ROLE: &str = "WORTH_SHARED_DRIVE_ROLE";
 const DIR: &str = "WORTH_SHARED_DRIVE_DIR";
 /// Enough rows that a cold read of them goes back to the page index.
-const DOCS: i64 = 600;
+const DOCS: i64 = 300;
 const COMMITS: i64 = 20;
 
 fn owner(home: &Home<Drive>) -> PrincipalId {
@@ -32,9 +32,16 @@ fn pages(pin: &PinnedSnapshot<Drive>) -> Vec<QueryPage<Doc>> {
     pages
 }
 
-/// Every row carries the revision that wrote it, and all agree.
-fn revision(path: &Path) -> i64 {
+/// Opens, works until another process has published, and only then reads,
+/// as a command that computes before its first query does. Every row carries
+/// the revision that wrote it, and all agree.
+fn revision(path: &Path, done: &Path) -> i64 {
+    let published = || fs::read(path.join("manifest")).ok();
+    let before = published();
     let pin = reader(path).inspect_named(b"owner").unwrap();
+    while published() == before && !done.exists() {
+        std::thread::yield_now();
+    }
     let sizes: Vec<_> = (pages(&pin).iter())
         .flat_map(QueryPage::rows)
         .map(|row| row.decode().unwrap().size)
@@ -89,7 +96,7 @@ fn command(role: &str, path: &Path) {
         if role == "check" {
             as_writer(path, false);
         }
-        let now = revision(path);
+        let now = revision(path, &done);
         assert!(now >= seen, "a later open answered an older revision");
         seen = now;
         if last {

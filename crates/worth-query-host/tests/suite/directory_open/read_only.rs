@@ -271,12 +271,12 @@ fn a_held_pin_reads_its_cold_rows_after_checkpoints_replace_them() {
                 .unwrap();
             home.checkpoint().unwrap();
         }
-        assert_eq!(indexes(), 2);
         unchanged(path, || {
             assert_eq!(held.row(doc).unwrap().size, 41);
             let latest = reader(path).inspect(owner).unwrap();
             assert_eq!(latest.row(doc).unwrap().size, 51);
         });
+        assert_eq!(indexes(), 2);
         drop(held);
         home.checkpoint().unwrap();
         assert_eq!(indexes(), 1);
