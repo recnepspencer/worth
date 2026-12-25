@@ -8,13 +8,14 @@
 
 use std::sync::Arc;
 
-use worth_home::{KeyedOutcome, KeyedRun};
+use worth_home::{KeyedOutcome, KeyedRun, Landed};
 use worth_id::BranchId;
 use worth_relational::{Reader, Tx};
 use worth_value::Timestamp;
 
 use super::act::withheld;
 use super::action::ActionRun;
+use super::preview::Staging;
 use super::{Acted, Draft};
 use crate::error::IdempotencyUnknownReason;
 use crate::home::Core;
@@ -104,38 +105,48 @@ impl<E: From<Error>> Refused<E> {
 
 /// Runs `write` as admitted `action` under idempotency `key` for
 /// `request`: the spine runs it again on a moved head itself, counting
-/// here how many times it ran.
-pub(super) fn run<P, A, R, E: From<Error>>(
+/// here how many times it ran. With `staging` it runs once, and what it
+/// settled is handed there instead of published.
+pub(super) fn run<P, A, R, T: From<Acted<R>>, E: From<Error>>(
     core: &Arc<Core>,
     (branch, actor): (BranchId, Reader),
     (key, request): (RunKey, [u8; 32]),
     action: &ActionRun,
     mut write: impl FnMut(&mut Draft<'_, P, A>) -> Result<R, E>,
-) -> Result<Acted<R>, E> {
+    mut staging: Option<&mut Staging<'_, R, T, E>>,
+) -> Result<T, E> {
     core.admit(FrontDoorOp::KeyedRun)?;
     let principal = actor.principal();
-    let run = KeyedRun::new(branch, principal, key.raw, request, key.issued())
+    let mut run = KeyedRun::new(branch, principal, key.raw, request, key.issued())
         .requiring(action.required());
+    if staging.is_some() {
+        run = run.staged();
+    }
     let mut basis = None;
     let mut attempts = 0_u8;
     // The final attempt's view, when one ran, is what its answer rests on.
-    let attempt = || -> Result<Acted<R>, Refused<E>> {
+    let attempt = || -> Result<T, Refused<E>> {
         let outcome = core.rel.run_with_key(run, |tx: &mut Tx| {
             attempts = attempts.saturating_add(1);
             tx.set_gate_purpose(actor.purpose());
             let view = basis.insert(tx.view()?);
-            action.seal(core, tx)?;
-            let written = super::write_in(core, (tx, &*view), Some(action.decl()), &mut write);
-            let (answer, log) = written.map_err(Refused::Caller)?;
-            action.fence(tx, principal)?;
-            super::note(core, tx, principal, log.summary)?;
-            Ok::<_, Refused<E>>(answer)
+            let drafted = action.draft(core, (tx, &*view), &mut write);
+            drafted.map_err(Refused::Caller)
         });
-        Ok(match outcome? {
-            KeyedOutcome::Executed(answer, receipt) => {
-                let committed = super::act::landed(core, (branch, actor), receipt, attempts);
-                Acted::Executed(answer, committed)
-            }
+        let acted = match outcome? {
+            KeyedOutcome::Executed(answer, landed) => match landed {
+                Landed::Published(receipt) => {
+                    let committed = super::act::landed(core, (branch, actor), receipt, attempts);
+                    Acted::Executed(answer, committed)
+                }
+                Landed::Staged(preview) => {
+                    let (Some(staging), Some(view)) = (staging.as_mut(), basis.as_ref()) else {
+                        return Err(Error::ReleaseUnavailable.into());
+                    };
+                    let settled = (staging.settle)(action, answer, *preview, view);
+                    return settled.map_err(Refused::Caller);
+                }
+            },
             KeyedOutcome::Replayed {
                 stamp,
                 issued,
@@ -148,7 +159,8 @@ pub(super) fn run<P, A, R, E: From<Error>>(
                 let reason = IdempotencyUnknownReason::RetentionExpired;
                 return Err(Error::IdempotencyUnknown { reason }.into());
             }
-        })
+        };
+        Ok(acted.into())
     };
     // A failed home refuses every caller alike, whatever any of them may
     // see: told without a release, as an unkeyed run's is.
@@ -157,6 +169,9 @@ pub(super) fn run<P, A, R, E: From<Error>>(
         answer => answer.map_err(Refused::raised),
     };
     let released = action.release_after(core, basis.as_ref(), || Ok(answer));
+    if let Some(staging) = staging {
+        staging.views.extend(basis);
+    }
     withheld(released)
 }
 

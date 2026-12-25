@@ -41,19 +41,16 @@ crates/worth-home/src/effects.rs reference EffectPosture EffectRecord EffectRetr
 crates/worth-home/src/git.rs git::Home::commit_at expect_head
 crates/worth-home/src/git.rs git::Home::redo EffectState
 crates/worth-home/src/git.rs reference EffectState
-crates/worth-home/src/keyed.rs keyed::Claim Claim InFlight
 crates/worth-home/src/keyed.rs keyed::Home::idempotency_retention_watermark idempotency_retention_watermark
 crates/worth-home/src/keyed.rs keyed::Home::retire_keyed_runs retire_keyed_runs
-crates/worth-home/src/keyed.rs keyed::Home::run_keyed CommitOutcome::Committed InFlight KeyedOutcome KeyedOutcome KeyedOutcome KeyedOutcome KeyedOutcome KeyedOutcome KeyedOutcome KeyedRun
+crates/worth-home/src/keyed.rs keyed::Home::run_keyed CommitOutcome::Committed InFlight KeyedOutcome KeyedOutcome KeyedOutcome KeyedOutcome KeyedOutcome KeyedOutcome KeyedRun
 crates/worth-home/src/keyed.rs keyed::Home::run_with_key KeyedOutcome KeyedRun run_with_key
 crates/worth-home/src/keyed.rs keyed::InFlight InFlight
-crates/worth-home/src/keyed.rs keyed::InFlight::claim Claim Claim
 crates/worth-home/src/keyed.rs keyed::KeyedOutcome InFlight KeyedOutcome
-crates/worth-home/src/keyed.rs keyed::KeyedOutcome::answered InFlight InFlight KeyedOutcome KeyedOutcome KeyedOutcome KeyedOutcome KeyedOutcome KeyedOutcome KeyedOutcome
 crates/worth-home/src/keyed.rs keyed::KeyedRun KeyedRun
 crates/worth-home/src/keyed.rs keyed::bound KeyedRun
 crates/worth-home/src/keyed.rs keyed::run_key KeyedRun KeyedRuns
-crates/worth-home/src/keyed.rs reference Claim InFlight KeyedOutcome KeyedRun
+crates/worth-home/src/keyed.rs reference InFlight KeyedOutcome KeyedRun
 crates/worth-home/src/leases.rs leases::Home::acquire_lease acquire_lease
 crates/worth-home/src/leases.rs leases::Home::next_lease_expiry next_lease_expiry
 crates/worth-home/src/leases.rs leases::Home::renew_lease renew_lease

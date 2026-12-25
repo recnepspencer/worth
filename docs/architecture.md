@@ -482,6 +482,9 @@ session.act::<A, _>(run, subject, proof, |draft| { ... })? // -> Acted<R>
   retry replays it (`Acted::Replayed`). Reusing the key with any of those
   changed is a conflict. Every keyed attempt requires both `Enter` and
   `Commit` on the branch before the host checks the key.
+  `Session::prepare_preview` takes the same `Run`. It decides the key before
+  drafting, seals the receipt into the previewed commit and holds the key
+  until `publish_preview` lands that one settlement or the preview is dropped.
 - **Effects on speculative branches.** An action declared with
   `effect = external` is refused on a speculative branch (a memory-only fork
   or an unadopted gesture). Every non-genesis branch is permanently inert.

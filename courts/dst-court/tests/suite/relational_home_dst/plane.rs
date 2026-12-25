@@ -5,7 +5,7 @@
 
 use dst_court::Trace;
 use worth_authz::{Ability, Grant, GrantTarget, Rights};
-use worth_home::{KeyedOutcome, KeyedRun, Receipt};
+use worth_home::{KeyedOutcome, KeyedRun, Landed, Receipt};
 use worth_id::{BranchId, EntityId};
 use worth_relational::{Error, ReadView, MAIN};
 use worth_value::{Clock, Value};
@@ -254,7 +254,7 @@ pub(super) fn keyed(sim: &mut Sim, step: usize, trace: &mut Trace) -> Result<Bra
         outcome.unwrap_or_else(|error| panic!("run_with_key refused: {error:?}")),
         known,
     ) {
-        (KeyedOutcome::Executed((), receipt), None) => {
+        (KeyedOutcome::Executed((), Landed::Published(receipt)), None) => {
             sim.model.receipts.insert((branch, key), (request, issued));
             sim.model
                 .land(branch, commit_of(&receipt), rows, Vec::new(), None);

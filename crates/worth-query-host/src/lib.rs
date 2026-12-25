@@ -100,8 +100,8 @@ pub use session::{
 };
 pub use worth_query_decl::{BlobSlot, Disclosed, FieldType, Seal, Sealed, WorthObservedChannel};
 pub use write::{
-    action_intent, Acted, Committed, Draft, EditStage, EditView, Run, RunKey, SecretSlot,
-    StagedPreview, Transition,
+    action_intent, Acted, Committed, Draft, EditStage, EditView, PreparedPreview, Run, RunKey,
+    SecretSlot, StagedPreview, Transition,
 };
 
 pub use worth_authz::{

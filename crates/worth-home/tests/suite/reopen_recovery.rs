@@ -193,7 +193,7 @@ fn losing_the_open_reply_repeatedly_preserves_history_authority_and_effects() {
     use super::effect_ledger::intent;
     use super::fixture::{admit, config, principal};
     use worth_authz::{Ability, GrantTarget};
-    use worth_home::{KeyedOutcome, KeyedRun, ReplayActor};
+    use worth_home::{KeyedOutcome, KeyedRun, Landed, ReplayActor};
     use worth_relational::EffectState;
 
     let (disk, clock) = (RamDisk::new(), clock());
@@ -202,7 +202,7 @@ fn losing_the_open_reply_repeatedly_preserves_history_authority_and_effects() {
     admit(&home, who, SCOPE, &[Ability::Read, Ability::Write]);
     let grants = listed(&home, GrantTarget::Scope(SCOPE));
     let run = KeyedRun::new(MAIN, who, [7; 32], [8; 32], KeyedRun::NEVER_RETIRED);
-    let KeyedOutcome::Executed(_, receipt) = home
+    let KeyedOutcome::Executed(_, Landed::Published(receipt)) = home
         .run_with_key::<_, Error>(run.clone(), |tx| {
             tx.enqueue_effect(intent(99));
             Ok(label(tx, "parent", 1))

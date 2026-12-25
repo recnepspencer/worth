@@ -1,4 +1,5 @@
-//! The zero-write preview door: [`Session::preview_act`].
+//! The zero-write preview door, [`Session::preview_act`], and the staged
+//! one whose settlement is published as inspected.
 
 use worth_authz::FreshAuthProof;
 use worth_id::EntityId;
@@ -6,7 +7,7 @@ use worth_query_decl::{Action, Declares, WorthAction};
 
 use super::Session;
 use crate::read::PreviewSnapshot;
-use crate::write::{Acted, Draft, StagedPreview};
+use crate::write::{Acted, Draft, PreparedPreview, Run, StagedPreview};
 use crate::Error;
 
 impl<P> Session<P> {
@@ -39,26 +40,37 @@ impl<P> Session<P> {
     }
 
     /// Drafts, settles once, and inspects action `A` as [`Self::preview_act`]
-    /// does, returning both `inspect`'s answer and a [`StagedPreview`] that
-    /// [`Self::publish_preview`] can commit directly without re-running
-    /// settlement while `(head, authority, policy)` stands unchanged.
+    /// does, keeping the settlement as a [`StagedPreview`] that
+    /// [`Self::publish_preview`] commits without re-running it. `run` says
+    /// whether that commits anew ([`Run::Fresh`]) or at most once per
+    /// idempotency key ([`Run::Keyed`]), the key bound as [`Session::act`]
+    /// binds it: a retry at either door answers a commit made at the other.
+    ///
+    /// A key is decided before anything is drafted. One already committed is
+    /// [`PreparedPreview::Answered`] with its original receipt wherever the
+    /// head stands now, and `write` never runs. An unused one stays claimed
+    /// while the staged preview lives, so any other run of it in this home
+    /// meets [`Acted::InFlight`]; a refusal, or dropping the preview, frees
+    /// it unused.
     pub fn prepare_preview<A: WorthAction, W, R>(
         &self,
+        run: Run,
         subject: EntityId,
         proof: Option<&FreshAuthProof>,
         write: impl FnOnce(&mut Draft<'_, P, A>) -> Result<W, Error>,
         inspect: impl FnOnce(&W, &PreviewSnapshot<'_, P>) -> Result<R, Error>,
-    ) -> Result<(R, StagedPreview<P, W>), Error>
+    ) -> Result<PreparedPreview<P, W, R>, Error>
     where
         P: Declares<Action, A>,
     {
         let target = (self.branch()?, self.actor);
-        crate::write::prepare_preview(&self.core, target, (subject, proof), write, inspect)
+        crate::write::prepare_preview(&self.core, target, (run, subject, proof), write, inspect)
     }
 
     /// Publishes an already-settled [`StagedPreview`] directly without
-    /// re-running settlement if `(head, authority, policy)` has not moved.
-    /// Returns a typed refusal if anything moved, leaving the home untouched.
+    /// re-running settlement if `(head, authority, policy)` has not moved,
+    /// a keyed run's receipt in the same commit. Returns a typed refusal if
+    /// anything moved, leaving the home untouched and the key unused.
     pub fn publish_preview<W>(&self, staged: StagedPreview<P, W>) -> Result<Acted<W>, Error> {
         crate::write::publish_preview(&self.core, self.actor, staged)
     }

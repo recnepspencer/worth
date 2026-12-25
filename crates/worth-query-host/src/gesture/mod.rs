@@ -100,7 +100,7 @@ impl<P> WorkspaceGesture<P> {
         P: Declares<Action, A>,
     {
         let target = (self.gesture, self.actor);
-        crate::write::act(&self.core, target, (subject, proof), None, run, write)
+        crate::write::act(&self.core, target, (subject, proof), None, run, write, None)
     }
 
     /// Lands every gesture change on the parent as one durable commit,

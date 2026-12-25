@@ -13,7 +13,7 @@ use std::sync::Arc;
 
 use worth_id::{BranchId, CommitSeq, EntityId, RefusalKind, Stamp};
 use worth_relational::{
-    admit, apply, ActAsPrincipalOp, ActOp, GatePass, GatedOp, InvariantSetDigest,
+    admit, apply, ActAsPrincipalOp, ActOp, GatePass, GatedOp, InvariantSetDigest, KeyedRunOp,
 };
 use worth_relational::{DbRoot, LogPosition, Prepared, ReadView, Reader, Tx};
 use worth_store::BlobStore;
@@ -24,7 +24,8 @@ use super::{CommitOutcome, Home};
 use crate::Error;
 
 /// A sealed commit settled in memory over the root it began on, never
-/// published. Holding it holds the transaction's session and snapshot.
+/// published. Holding it holds the transaction's session and snapshot, and
+/// a keyed run's key.
 pub struct CommitPreview {
     home: Home,
     evidence: Evidence,
@@ -33,8 +34,20 @@ pub struct CommitPreview {
     blobs: BlobStore,
 }
 
+impl std::fmt::Debug for CommitPreview {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CommitPreview").finish_non_exhaustive()
+    }
+}
+
+/// One key in use: it stays so while its run, or the preview its run
+/// staged, keeps this.
+pub(super) struct KeyHold;
+
 enum Evidence {
-    Action(Box<Prepared>, Freshness),
+    /// A keyed run's key is held with the commit that writes its receipt,
+    /// so no other run of the key can land while this one still may.
+    Action(Box<Prepared>, Freshness, Option<Arc<KeyHold>>),
     /// The target and source whose heads decided the merge.
     Merge(
         (BranchId, BranchId),
@@ -62,7 +75,7 @@ impl CommitPreview {
         let schema = self.home.shared.schema.clone();
         let now = self.home.now()?;
         match &self.evidence {
-            Evidence::Action(prepared, _) => {
+            Evidence::Action(prepared, ..) => {
                 prepared.settled_view(schema, self.root.clone(), reader.on(prepared.branch(), now))
             }
             Evidence::Merge((target, _), actor, snapshot) => {
@@ -87,19 +100,20 @@ impl CommitPreview {
     /// previewing. Returns a typed refusal (`HeadMoved` or `Conflict`) if
     /// anything moved, leaving the home untouched.
     pub fn publish(self) -> CommitOutcome {
-        let (prepared, fresh) = match self.evidence {
-            Evidence::Action(prepared, fresh) => (prepared, fresh),
+        // The key is held until the outcome is known, as a run's is.
+        let (prepared, fresh, hold) = match self.evidence {
+            Evidence::Action(prepared, fresh, hold) => (prepared, fresh, hold),
             Evidence::Merge(..) => return CommitOutcome::ProvenNoEffect(Error::MergePlanChanged),
         };
-        let admitted = match fresh.actor {
-            None => admit::<ActOp>(&self.home.shared.admission).map(|pass| {
-                self.home
-                    .publish_preview_admitted(&pass, prepared, self.base, self.blobs, fresh)
-            }),
-            Some(_) => admit::<ActAsPrincipalOp>(&self.home.shared.admission).map(|pass| {
-                self.home
-                    .publish_preview_admitted(&pass, prepared, self.base, self.blobs, fresh)
-            }),
+        let (home, settled) = (&self.home, (prepared, self.base, self.blobs));
+        let admission = &home.shared.admission;
+        let admitted = match (&hold, fresh.actor) {
+            (Some(_), _) => admit::<KeyedRunOp>(admission)
+                .map(|pass| home.publish_preview_admitted(&pass, settled, fresh)),
+            (None, Some(_)) => admit::<ActAsPrincipalOp>(admission)
+                .map(|pass| home.publish_preview_admitted(&pass, settled, fresh)),
+            (None, None) => admit::<ActOp>(admission)
+                .map(|pass| home.publish_preview_admitted(&pass, settled, fresh)),
         };
         admitted.unwrap_or_else(CommitOutcome::ProvenNoEffect)
     }
@@ -120,7 +134,7 @@ impl CommitPreview {
         until: Option<Timestamp>,
     ) -> Result<bool, Error> {
         let (prepared, fresh) = match &self.evidence {
-            Evidence::Action(prepared, fresh) => (prepared, fresh),
+            Evidence::Action(prepared, fresh, _) => (prepared, fresh),
             // A disclosed merge may have assumed target for invisible
             // disputes. Never replay those assumptions on a publication
             // that decides differently: judge them where they were made,
@@ -183,17 +197,22 @@ impl Home {
     /// be, and otherwise writing nothing.
     pub fn preview_commit(&self, tx: Tx) -> Result<CommitPreview, Error> {
         match tx.actor() {
-            None => self.preview_admitted(&admit::<ActOp>(&self.shared.admission)?, tx),
-            Some(_) => {
-                self.preview_admitted(&admit::<ActAsPrincipalOp>(&self.shared.admission)?, tx)
-            }
+            None => self.preview_admitted(&admit::<ActOp>(&self.shared.admission)?, tx, None),
+            Some(_) => self.preview_admitted(
+                &admit::<ActAsPrincipalOp>(&self.shared.admission)?,
+                tx,
+                None,
+            ),
         }
     }
 
-    fn preview_admitted<Op: GatedOp>(
+    /// [`Home::preview_commit`] for the operation `pass` admitted, holding
+    /// the key of the keyed run `tx` drafts, when it drafts one.
+    pub(super) fn preview_admitted<Op: GatedOp>(
         &self,
         pass: &GatePass<Op>,
         mut tx: Tx,
+        hold: Option<Arc<KeyHold>>,
     ) -> Result<CommitPreview, Error> {
         pass.recheck(&self.shared.admission)?;
         self.check_health()?;
@@ -223,7 +242,7 @@ impl Home {
         let root = self.settle(&prepared, &base, fresh)?;
         Ok(CommitPreview {
             home: self.clone(),
-            evidence: Evidence::Action(Box::new(prepared), fresh),
+            evidence: Evidence::Action(Box::new(prepared), fresh, hold),
             base,
             root,
             blobs,
@@ -270,9 +289,7 @@ impl Home {
     fn publish_preview_admitted<Op: GatedOp>(
         &self,
         pass: &GatePass<Op>,
-        prepared: Box<Prepared>,
-        base: Arc<DbRoot>,
-        blobs: BlobStore,
+        (prepared, base, blobs): (Box<Prepared>, Arc<DbRoot>, BlobStore),
         fresh: Freshness,
     ) -> CommitOutcome {
         if let Err(closed) = pass.recheck(&self.shared.admission) {

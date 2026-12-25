@@ -5,13 +5,17 @@
 //! which also records the ledger ids of the effects the run's commit sent.
 //! Receipts issued before the durable retention watermark may have been
 //! retired, so a key that old with no receipt is answered as unknown.
+//! A run may be staged instead of published ([`KeyedRun::staged`]): its
+//! receipt is sealed into the settled preview, and its key stays in use
+//! until that preview is published or dropped.
 
-use std::collections::BTreeSet;
-use std::sync::Mutex;
+use std::collections::btree_map::{BTreeMap, Entry};
+use std::sync::{Arc, Mutex, Weak};
 
 use worth_id::{BranchId, Derivation, Domain, EntityId, SchemaAspectId, Stamp};
 use worth_value::{Timestamp, Value};
 
+use super::commit_preview::{CommitPreview, KeyHold};
 use super::{CommitOutcome, Home, Receipt};
 use worth_relational::KeyDecision;
 use worth_relational::{admit, KeyedRunOp, RetireKeyedRunsOp};
@@ -36,6 +40,7 @@ pub struct KeyedRun {
     issued: Timestamp,
     expectations: Vec<Expectation>,
     required: Option<(worth_authz::Ability, EntityId)>,
+    staged: bool,
 }
 
 impl KeyedRun {
@@ -58,12 +63,21 @@ impl KeyedRun {
             issued,
             expectations: Vec::new(),
             required: None,
+            staged: false,
         }
     }
 
     /// A typed action checks its declared right on the receipt snapshot too.
     pub fn requiring(mut self, right: Option<(worth_authz::Ability, EntityId)>) -> Self {
         self.required = right;
+        self
+    }
+
+    /// Settles the run's commit in memory instead of publishing it, once, on
+    /// the head it begins on. No part of what the key is bound to: a retry
+    /// replays however either run lands.
+    pub fn staged(mut self) -> Self {
+        self.staged = true;
         self
     }
 
@@ -96,8 +110,8 @@ impl KeyedRun {
 /// the `Err` of [`Home::run_with_key`] instead, and leaves the key unused.
 #[derive(Debug)]
 pub enum KeyedOutcome<R> {
-    /// This call ran the action and committed it with the receipt.
-    Executed(R, Receipt),
+    /// This call ran the action and settled the receipt with it.
+    Executed(R, Landed),
     /// An earlier run of the same principal and request committed; its
     /// receipt row carries `stamp` and the ledger ids of the effects that
     /// run's commit sent.
@@ -117,52 +131,52 @@ pub enum KeyedOutcome<R> {
     IdempotencyUnknown,
 }
 
-impl KeyedOutcome<()> {
-    /// This outcome carrying `answer`, the executed action's result.
-    fn answered<R>(self, answer: Option<R>) -> Result<KeyedOutcome<R>, Error> {
-        Ok(match self {
-            Self::Executed((), receipt) => {
-                KeyedOutcome::Executed(answer.ok_or(Error::Poisoned)?, receipt)
-            }
-            Self::Replayed {
+/// Where an executed run's commit and receipt stand.
+#[derive(Debug)]
+pub enum Landed {
+    Published(Receipt),
+    /// Settled, for a [`KeyedRun::staged`] run: [`CommitPreview::publish`]
+    /// lands both, and only then is the key used.
+    Staged(Box<CommitPreview>),
+}
+
+impl<R> KeyedOutcome<R> {
+    /// What the key alone answers; `None` when the action must run.
+    fn decided(decision: KeyDecision) -> Option<Self> {
+        match decision {
+            KeyDecision::Run => None,
+            KeyDecision::Conflict => Some(Self::Conflict),
+            KeyDecision::IdempotencyUnknown => Some(Self::IdempotencyUnknown),
+            KeyDecision::Replayed {
                 stamp,
                 issued,
                 effects,
-            } => KeyedOutcome::Replayed {
+            } => Some(Self::Replayed {
                 stamp,
                 issued,
                 effects,
-            },
-            Self::InFlight => KeyedOutcome::InFlight,
-            Self::Conflict => KeyedOutcome::Conflict,
-            Self::Indeterminate(error) => KeyedOutcome::Indeterminate(error),
-            Self::IdempotencyUnknown => KeyedOutcome::IdempotencyUnknown,
-        })
-    }
-}
-
-/// Keys of the runs executing now.
-#[derive(Default)]
-pub(crate) struct InFlight(Mutex<BTreeSet<(BranchId, [u8; 32])>>);
-
-struct Claim<'a> {
-    set: &'a InFlight,
-    key: (BranchId, [u8; 32]),
-}
-
-impl Drop for Claim<'_> {
-    fn drop(&mut self) {
-        if let Ok(mut set) = self.set.0.lock() {
-            set.remove(&self.key);
+            }),
         }
     }
 }
 
+/// Keys in use now, each until its hold is dropped.
+#[derive(Default)]
+pub(crate) struct InFlight(Mutex<BTreeMap<(BranchId, [u8; 32]), Weak<KeyHold>>>);
+
 impl InFlight {
-    fn claim(&self, key: (BranchId, [u8; 32])) -> Result<Option<Claim<'_>>, Error> {
-        let fresh = self.0.lock().map_err(|_| Error::Poisoned)?.insert(key);
-        // Only the inserter may construct a guard: dropping it removes the key.
-        Ok(fresh.then(|| Claim { set: self, key }))
+    /// `None` while another run holds `key`.
+    fn claim(&self, key: (BranchId, [u8; 32])) -> Result<Option<Arc<KeyHold>>, Error> {
+        let mut held = self.0.lock().map_err(|_| Error::Poisoned)?;
+        held.retain(|_, hold| hold.strong_count() > 0);
+        Ok(match held.entry(key) {
+            Entry::Occupied(_) => None,
+            Entry::Vacant(free) => {
+                let hold = Arc::new(KeyHold);
+                free.insert(Arc::downgrade(&hold));
+                Some(hold)
+            }
+        })
     }
 }
 
@@ -200,53 +214,41 @@ impl Home {
         run: KeyedRun,
         mut action: impl FnMut(&mut Tx) -> Result<R, E>,
     ) -> Result<KeyedOutcome<R>, E> {
-        let mut answer = None;
-        let outcome = self.run_keyed::<E>(run, &mut |tx| {
-            answer = Some(action(tx)?);
-            Ok(())
-        })?;
-        Ok(outcome.answered(answer)?)
+        self.run_keyed(run, &mut action)
     }
 
-    fn run_keyed<E: From<Error>>(
+    fn run_keyed<R, E: From<Error>>(
         &self,
         run: KeyedRun,
-        action: &mut dyn FnMut(&mut Tx) -> Result<(), E>,
-    ) -> Result<KeyedOutcome<()>, E> {
+        action: &mut dyn FnMut(&mut Tx) -> Result<R, E>,
+    ) -> Result<KeyedOutcome<R>, E> {
         // Admitted before the key is claimed: a closing home answers
         // `HomeClosed`, never `InFlight`, and claims nothing.
         let pass = admit::<KeyedRunOp>(&self.shared.admission)?;
-        let Some(_claim) = self.shared.keyed.claim((run.branch, run.key))? else {
+        let Some(hold) = self.shared.keyed.claim((run.branch, run.key))? else {
             return Ok(KeyedOutcome::InFlight);
         };
         let key = run_key(run.branch, run.key);
         for _ in 0..ATTEMPTS {
             let mut tx = self.begin_tx(&pass, run.branch, Some(run.principal))?;
             let digest = bound(&run)?;
-            match tx.decide_key(key, run.principal, run.issued, digest, run.required)? {
-                KeyDecision::Run => {}
-                KeyDecision::Conflict => return Ok(KeyedOutcome::Conflict),
-                KeyDecision::IdempotencyUnknown => return Ok(KeyedOutcome::IdempotencyUnknown),
-                KeyDecision::Replayed {
-                    stamp,
-                    issued,
-                    effects,
-                } => {
-                    return Ok(KeyedOutcome::Replayed {
-                        stamp,
-                        issued,
-                        effects,
-                    })
-                }
+            let decision = tx.decide_key(key, run.principal, run.issued, digest, run.required)?;
+            if let Some(answered) = KeyedOutcome::decided(decision) {
+                return Ok(answered);
             }
             tx.add_expectations(&run.expectations);
-            action(&mut tx)?;
+            let answer = action(&mut tx)?;
             // The commit's application records the effects it sends.
             tx.record_keyed_receipt(key, run.principal, run.issued, digest)?;
+            if run.staged {
+                let preview = self.preview_admitted(&pass, tx, Some(hold))?;
+                let staged = Landed::Staged(Box::new(preview));
+                return Ok(KeyedOutcome::Executed(answer, staged));
+            }
             let fenced = tx.head_fenced();
             match self.commit_checked(&pass, tx, super::publish::group::FenceCheck::Ordinary) {
                 CommitOutcome::Committed(receipt) => {
-                    return Ok(KeyedOutcome::Executed((), receipt))
+                    return Ok(KeyedOutcome::Executed(answer, Landed::Published(receipt)))
                 }
                 CommitOutcome::ProvenNoEffect(Error::Conflict(
                     ConflictReason::ReadSetChanged | ConflictReason::WriteWrite,

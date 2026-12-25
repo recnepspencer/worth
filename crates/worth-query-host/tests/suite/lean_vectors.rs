@@ -3,33 +3,22 @@
 //! production, and compared with the vector Lean proves (by `decide`, or by
 //! the statement of a theorem about the fixture).
 
-use std::collections::BTreeMap;
-use std::time::Duration;
-
 use worth_query_decl::EntityRef;
 use worth_query_host::{
-    Acted, EntityId, Error, Grant, GrantTarget, Home, RamDisk, RamMedia, Rights, Run, RunKey,
-    Session, Timestamp, Unproduced,
+    Acted, EntityId, Error, Grant, GrantTarget, Home, RamDisk, RamMedia, Rights, Run, Session,
+    Timestamp, Unproduced,
 };
 
-use super::effects_and_schedules::{enroll, intent, ops, ticket, Notify, Ops};
-use super::fixture::{
-    clock, config, entrant, open_on, part, Cad, Edit, Part, EDITOR, SCOPE, VIEWER,
-};
+use super::fixture::{config, entrant, open_on, part, Cad, Edit, Part, EDITOR, SCOPE, VIEWER};
 use super::tier_one_producers::{
     builder, complete, principal, Edit as SheetEdit, Locked, Locker, Lockers, Panel, UnitPrice,
 };
 
-const KEYED: &str = include_str!("../../../../proofs/lean/HostSoundness/WatermarkIdempotency.lean");
 const EXPOSURE: &str = include_str!("../../../../proofs/lean/HostSoundness/Tier1Exposure.lean");
 const POSTURE: &str = include_str!("../../../../proofs/lean/HostSoundness/PostureSoundness.lean");
 
-/// The retention `keyedScript`'s retirements are run with: `.retire b`
-/// retires every windowed key issued before `b`, which production does at
-/// `b + RETENTION` with this retention.
-const RETENTION: Duration = Duration::from_secs(30);
-
 mod delegation;
+mod keyed;
 
 /// The body of the Lean definition `name`: the rest of its line and the
 /// indented lines continuing it.
@@ -90,114 +79,6 @@ pub(super) fn items(text: &str) -> Vec<&str> {
     let last = inner[from..].trim();
     out.extend((!last.is_empty()).then_some(last));
     out
-}
-
-/// A keyed-run outcome, with effect ids numbered in sending order as the
-/// model numbers them.
-#[derive(Debug, PartialEq)]
-enum Seen {
-    Executed(Vec<usize>),
-    Replayed(Vec<usize>),
-    Unknown,
-    Conflict,
-    Recorded,
-}
-
-impl Seen {
-    /// The Lean model's `tag`.
-    fn tag(&self) -> u64 {
-        match self {
-            Self::Executed(_) => 1,
-            Self::Replayed(_) => 2,
-            Self::Unknown => 3,
-            Self::Recorded => 4,
-            Self::Conflict => 0,
-        }
-    }
-
-    fn parse(literal: &str) -> Self {
-        let ids = || numbers(literal).into_iter().map(|id| id as usize).collect();
-        match literal.split_whitespace().next() {
-            Some(".executed") => Self::Executed(ids()),
-            Some(".replayed") => Self::Replayed(ids()),
-            Some(".unknown") => Self::Unknown,
-            Some(".conflict") => Self::Conflict,
-            Some(".recorded") => Self::Recorded,
-            other => panic!("unmodelled outcome {other:?}"),
-        }
-    }
-}
-
-/// Runs the Lean `Op` script `name` through a real ops home: `.run p k req
-/// n true` is a keyed `Notify` run sending `n` effects as principal `p`,
-/// `.retire b` retires the keys issued before `b`.
-fn replay_keyed(name: &str) -> Vec<Seen> {
-    let clock = clock();
-    let (home, oncall, _) = ops(&clock);
-    let subject = ticket(&oncall).id();
-    let (mut sessions, mut sent) = (BTreeMap::<u64, Session<Ops>>::new(), Vec::<u64>::new());
-    let mut seen = Vec::new();
-    for op in items(definition(KEYED, name)) {
-        let n = numbers(op);
-        if op.starts_with(".retire") {
-            let now = n[0] as i64 + RETENTION.as_micros() as i64;
-            let ahead = now - home.clock().unwrap().unix_micros();
-            clock.advance(Duration::from_micros(ahead as u64)).unwrap();
-            home.storage().retire_keyed_runs(RETENTION).unwrap();
-            seen.push(Seen::Recorded);
-            continue;
-        }
-        assert!(
-            op.starts_with(".run") && op.ends_with("true"),
-            "unmodelled {op}"
-        );
-        let (p, key, rest) = if op.contains(".windowed") {
-            let issued = Timestamp::from_unix_micros(n[1] as i64);
-            (n[0], RunKey::windowed(issued, [n[2] as u8; 32]), &n[3..])
-        } else {
-            (n[0], RunKey::unbounded([n[1] as u8; 32]), &n[2..])
-        };
-        let session = sessions.entry(p).or_insert_with(|| {
-            home.session(enroll(&home, &format!("principal {p}")))
-                .unwrap()
-        });
-        let effects = rest[1];
-        let request = [rest[0] as u8; 32];
-        let outcome = session.act::<Notify, _>(Run::Keyed { key, request }, subject, None, |w| {
-            (0..effects).try_for_each(|operation| w.send_effect(intent(operation)))
-        });
-        if let Ok(Acted::Executed((), receipt)) = &outcome {
-            sent.extend(receipt.effects());
-        }
-        let index = |id: u64| sent.iter().position(|&x| x == id).expect("a sent effect");
-        seen.push(match outcome {
-            Ok(Acted::Executed((), receipt)) => {
-                Seen::Executed(receipt.effects().iter().map(|&id| index(id)).collect())
-            }
-            Ok(Acted::Replayed { effects, .. }) => {
-                Seen::Replayed(effects.iter().map(|effect| index(effect.id())).collect())
-            }
-            Ok(Acted::Conflict) => Seen::Conflict,
-            Err(Error::IdempotencyUnknown { .. }) => Seen::Unknown,
-            other => panic!("an outcome the model has no name for: {other:?}"),
-        });
-    }
-    seen
-}
-
-#[test]
-fn the_keyed_script_matches_keyed_vector() {
-    let tags: Vec<u64> = replay_keyed("keyedScript").iter().map(Seen::tag).collect();
-    assert_eq!(tags, numbers(vector(KEYED, "keyed_vector")));
-}
-
-#[test]
-fn the_reuse_script_matches_reuse_vector() {
-    let expected: Vec<Seen> = items(vector(KEYED, "reuse_vector"))
-        .into_iter()
-        .map(Seen::parse)
-        .collect();
-    assert_eq!(replay_keyed("reuseScript"), expected);
 }
 
 /// The policy rank of a Lean `Read`'s field, as `Tier1Exposure.rank`.

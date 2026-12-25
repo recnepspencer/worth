@@ -94,6 +94,7 @@ mod suite {
     mod keyed_expected_head;
     mod keyed_idempotency;
     mod keyed_outputs;
+    mod keyed_previews;
     mod keyed_rows;
     mod lapsing_reads;
     mod large_imports;
