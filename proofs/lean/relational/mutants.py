@@ -21,6 +21,12 @@ LAKE = pathlib.Path.home() / ".elan" / "bin" / "lake"
 
 # (label, file, production text (exactly once), mutant text)
 MUTANTS: list[tuple[str, str, str, str]] = [
+    ("boxes: check only box 0", "FootprintDag.lean",
+     "xs.any fun a => ys.any fun b => meets a b", "(xs.take 1).any fun a => ys.any fun b => meets a b"),
+    ("boxes: compare paired positions only", "FootprintDag.lean",
+     "xs.any fun a => ys.any fun b => meets a b", "(xs.zip ys).any fun (a, b) => meets a b"),
+    ("boxes: exclude boundary contact", "FootprintDag.lean",
+     "a.low i ≤ b.high i", "a.low i < b.high i"),
     ("prefix: ignore a clean predecessor", "Refined.lean", "inPrefix [stockRoot, middle, successor]", "inPrefix [stockRoot, successor]"),
     ("prefix: skip blocked rank", "Refined.lean", "v.rank < w.rank", "v.rank ≤ w.rank"),
     ("prefix: derive before stock settles", "Refined.lean", "let jobs := derive settled", "let jobs := derive s"),

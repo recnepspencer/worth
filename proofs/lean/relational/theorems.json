@@ -1,6 +1,8 @@
 {
   "imports": ["CommitExactness", "PersistentNaming", "TreeDiff", "EntityBundle", "FieldMerge", "FieldMergeClock", "RestampNonInterference", "TypedSplit", "GroupTree", "GroupSum", "GroupPin", "GroupVectors", "GroupFloor", "Environment", "CrissCross", "IndexFeed", "TextCorpus", "TextRanking", "IndexVectors", "SpeculativeWaves", "FootprintDag", "Refined"],
   "theorems": [
+    {"name": "FootprintDag.multi_box_cover_sound", "type": "∀ (xs ys : List FootprintDag.Region), FootprintDag.valid xs → FootprintDag.valid ys → (FootprintDag.covers xs ys = true ↔ ∃ p, FootprintDag.inside p xs ∧ FootprintDag.inside p ys)"},
+    {"name": "FootprintDag.box_conformance", "type": "FootprintDag.boxVectors.all FootprintDag.checkBoxes = true"},
     {"name": "Refined.strict", "type": "∀ (a b : Nat), Refined.admits a b = true ↔ a < b"},
     {"name": "Refined.no_cycle", "type": "∀ (a b : Nat), Relation.TransGen (fun x y => Refined.admits x y = true) a b → a < b"},
     {"name": "Refined.refreshed", "type": "∀ (f : Nat → Nat) (old next : Refined.Rows) (changed : Nat → Bool), (∀ i, changed i = false → next i = old i) → Refined.refresh f (Refined.project f old) next changed = Refined.project f next"},

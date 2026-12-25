@@ -153,9 +153,9 @@ impl Declarations {
         let binding = (identity.finish(), schema.bind_links(hash).finish());
         // Scheduling metadata may change without invalidating durable
         // outputs or WAL records. Bind the cache separately to both.
-        // Version 2 images resolve emitted members to their publishers.
+        // Version 3 images support box unions and key reverse postings by both corners.
         let mut digest = Derivation::new(Domain::Declarations)
-            .fixed(b"footprints-v2")
+            .fixed(b"footprints-v3")
             .fixed(&binding.0)
             .fixed(&binding.1);
         let mut present = false;

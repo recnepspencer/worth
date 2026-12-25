@@ -16,20 +16,27 @@ pub enum Lane {
 
 type Axis = [u64; 3];
 
-#[derive(Clone, Copy, Default, PartialEq)]
+#[derive(Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
 // v2-guard: plain-data
 pub struct Bounds {
     pub low: Axis,
     pub high: Axis,
 }
 impl Bounds {
+    pub(super) fn spatial(min: [f64; 3], max: [f64; 3]) -> Self {
+        Self {
+            low: min.map(ordered),
+            high: max.map(ordered),
+        }
+    }
+
     pub fn meets(self, other: Self) -> bool {
         self.low.iter().zip(other.high).all(|(&a, b)| a <= b)
             && other.low.iter().zip(self.high).all(|(&a, b)| a <= b)
     }
 }
 
-pub(super) fn ordered(x: f64) -> u64 {
+fn ordered(x: f64) -> u64 {
     let bits = (x + 0.0).to_bits();
     if bits >> 63 == 0 {
         bits ^ (1 << 63)
@@ -45,6 +52,7 @@ impl RankedFootprint {
     /// Normalized closed extents shared by point checks and the reverse index.
     pub fn lanes(&self) -> impl Iterator<Item = (Lane, Bounds)> + '_ {
         let mut keys: &[u64] = &[];
+        let mut boxes = [].as_slice();
         let extent = match self.extent() {
             Footprint::All => Some((Lane::Barrier, Bounds::default())),
             Footprint::Keys(values) => {
@@ -58,17 +66,22 @@ impl RankedFootprint {
                     high: [signed(*high), 0, 0],
                 },
             )),
-            Footprint::SpatialBox3D { min, max } => Some((
-                Lane::Spatial,
-                Bounds {
-                    low: min.map(ordered),
-                    high: max.map(ordered),
-                },
-            )),
+            Footprint::SpatialBox3D { min, max } => {
+                Some((Lane::Spatial, Bounds::spatial(*min, *max)))
+            }
+            Footprint::SpatialBoxes3D(regions) => {
+                boxes = regions;
+                None
+            }
         };
         extent
             .into_iter()
             .chain(keys.iter().map(|&k| (Lane::Key(k), Bounds::default())))
+            .chain(
+                boxes
+                    .iter()
+                    .map(|&(min, max)| (Lane::Spatial, Bounds::spatial(min, max))),
+            )
     }
 
     /// Does this declaration justify a read from an earlier root?
@@ -80,12 +93,16 @@ impl RankedFootprint {
         {
             return true;
         }
-        if let (Footprint::Keys(a), Footprint::Keys(b)) = (self.extent(), prior.extent()) {
+        if let Footprint::Keys(a) = self.extent() {
+            let Footprint::Keys(b) = prior.extent() else {
+                return false;
+            };
             let keys = a.iter().collect::<BTreeSet<_>>();
             return b.iter().any(|k| keys.contains(k));
         }
-        self.lanes()
-            .zip(prior.lanes())
-            .any(|((a, x), (b, y))| a == b && x.meets(y))
+        !matches!(prior.extent(), Footprint::Keys(_))
+            && self
+                .lanes()
+                .any(|(a, x)| prior.lanes().any(|(b, y)| a == b && x.meets(y)))
     }
 }

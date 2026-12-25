@@ -1,0 +1,183 @@
+//! Each booking samples earlier readings in one or more sensor zones.
+use super::*;
+
+#[derive(WorthSchema)]
+#[worth(entity="monitor.reading", disclosed_with=Track)]
+pub struct Reading {
+    pub track: EntityRef<Track>,
+    pub area: SpatialBox<3>,
+    pub level: i64,
+}
+
+#[derive(WorthMultikeyIndex)]
+#[worth(index="monitor.areas",on=Reading,spatial(area))]
+pub struct Zones;
+
+#[derive(WorthProducer)]
+#[worth(producer="monitor.sample",evaluation=fresh,output=i64,reads(Booking,Reading),required,
+ emits(Reading),rank=Booking::POSITION,owner=Booking::TRACK)]
+pub struct Sample;
+
+worth_program! {
+    pub struct Monitor;
+    name:"monitor",
+    entities:[Track,Booking,Reading],
+    indexes:[Zones],
+    actions:[Edit],
+    producers:[Sample],
+    authorization:BranchAuthorization::all_from(RebacPolicy::new()),
+}
+
+fn zones(code: i64) -> Vec<([f64; 3], [f64; 3])> {
+    match code {
+        1 => vec![([0.; 3], [1.; 3])],
+        2 => vec![([9.5; 3], [9.8; 3])],
+        3 => vec![([9.; 3], [10.; 3]), ([-10.; 3], [-9.; 3])],
+        4 => vec![([0., 8., 0.], [1., 9., 1.])],
+        5 => vec![([0.; 3], [1., 9., 1.]), ([0.; 3], [9., 1., 1.])],
+        6 => vec![([8., 0., 0.], [9., 1., 1.])],
+        _ => panic!("unknown sensor zone"),
+    }
+}
+
+fn monitor(disk: &RamDisk, calls: Calls) -> Home<Monitor> {
+    Home::<Monitor>::builder(RamMedia::new(disk), config())
+        .footprint(Booking::START, |code| match zones(code).as_slice() {
+            &[(min, max)] => Footprint::SpatialBox3D { min, max },
+            boxes => Footprint::SpatialBoxes3D(boxes.to_vec()),
+        })
+        .produce_rows::<Sample, Booking>(move |r, id, rows| {
+            calls.lock().unwrap().push(r.rank()?.unwrap());
+            let track = r.field(id, Booking::TRACK)?;
+            let mut level = r.field(id, Booking::END)?;
+            let areas: Vec<_> = zones(r.field(id, Booking::START)?)
+                .into_iter()
+                .map(|(lo, hi)| SpatialBox::new(lo, hi).unwrap())
+                .collect();
+            for &area in &areas {
+                let probe = IndexProbe::overlapping(area).unwrap();
+                for hit in r.probe_earlier::<Zones>(track, &probe)? {
+                    level += r.field(hit, Reading::LEVEL)?;
+                }
+            }
+            for (i, area) in areas.into_iter().enumerate() {
+                rows.put(&[i as u8], Reading { track, area, level })?;
+            }
+            Ok(level)
+        })
+        .open()
+        .unwrap()
+        .0
+}
+
+#[test]
+fn perimeter_skips_the_gap_and_wakes_once_inside_the_second_zone() -> Result<(), Error> {
+    let disk = RamDisk::new();
+    let calls = Calls::default();
+    let home = monitor(&disk, calls.clone());
+    let who = principal(&home, "editor", EDITOR);
+    let s = home.session(who)?;
+    let ((source, subscriber), receipt) = s
+        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+            let track = d.insert(Track {
+                calendar: 1,
+                support: 1,
+            })?;
+            Ok((
+                d.insert(booking(track, 1, 1, 5, 0.))?,
+                d.insert(booking(track, 2, 3, 10, 0.))?,
+            ))
+        })?
+        .executed()?;
+    // Both dirty roots share one frontier, so there is no precedence edge.
+    assert_eq!(
+        (
+            receipt.derived().dag_waves,
+            receipt.derived().dag_nodes_executed
+        ),
+        (1, 2)
+    );
+    home.checkpoint()?;
+    drop(s);
+    drop(home);
+    calls.lock().unwrap().clear();
+    let home = monitor(&disk, calls.clone());
+    let s = home.session(who)?;
+    let level = || s.pin()?.produced::<Sample, _>(subscriber);
+    assert_eq!(level()?, Some(10));
+    assert!(calls.lock().unwrap().is_empty());
+    let diagnostics = home.diagnostics();
+    let stats = || diagnostics.settlement_stats::<Sample>(Some(subscriber.id()));
+    let before = stats()?;
+    let (_, edit) = s
+        .act::<Edit, _>(Run::Fresh, who, None, |d| d.set(source, Booking::END, 6))?
+        .executed()?;
+    assert_eq!(edit.derived().dag_nodes_executed, 1);
+    assert_eq!(stats()?.since(before).executions, 0);
+    assert_eq!(*calls.lock().unwrap(), [1]);
+    assert_eq!(level()?, Some(10));
+    calls.lock().unwrap().clear();
+    s.act::<Edit, _>(Run::Fresh, who, None, |d| d.set(source, Booking::START, 2))?
+        .executed()?;
+    assert_eq!(*calls.lock().unwrap(), [1, 2]);
+    assert_eq!(stats()?.since(before).executions, 1);
+    assert_eq!(level()?, Some(16));
+    calls.lock().unwrap().clear();
+    s.act::<Edit, _>(Run::Fresh, who, None, |d| d.set(source, Booking::END, 7))?
+        .executed()?;
+    assert_eq!(*calls.lock().unwrap(), [1, 2]);
+    assert_eq!(stats()?.since(before).executions, 2);
+    assert_eq!(level()?, Some(17));
+    home.checkpoint()?;
+    drop(s);
+    drop(home);
+    calls.lock().unwrap().clear();
+    let home = monitor(&disk, calls.clone());
+    let s = home.session(who)?;
+    assert_eq!(s.pin()?.produced::<Sample, _>(subscriber)?, Some(17));
+    assert!(calls.lock().unwrap().is_empty());
+    // An isolated reader edit checks its persisted, clean predecessor.
+    s.act::<Edit, _>(Run::Fresh, who, None, |d| {
+        d.set(subscriber, Booking::END, 20)
+    })?
+    .executed()?;
+    assert_eq!(*calls.lock().unwrap(), [2]);
+    assert_eq!(s.pin()?.produced::<Sample, _>(subscriber)?, Some(27));
+    Ok(())
+}
+
+#[test]
+fn shared_lower_corners_keep_both_arms_of_a_clean_bridge_after_reopen() -> Result<(), Error> {
+    let disk = RamDisk::new();
+    let calls = Calls::default();
+    let home = monitor(&disk, calls.clone());
+    let who = principal(&home, "editor", EDITOR);
+    let s = home.session(who)?;
+    let ((a, c), _) = s
+        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+            let track = d.insert(Track {
+                calendar: 1,
+                support: 1,
+            })?;
+            let a = d.insert(booking(track, 1, 4, 1, 0.))?;
+            d.insert(booking(track, 2, 5, 2, 0.))?;
+            Ok((a, d.insert(booking(track, 3, 6, 3, 0.))?))
+        })?
+        .executed()?;
+    home.checkpoint()?;
+    drop(s);
+    drop(home);
+    calls.lock().unwrap().clear();
+    let home = monitor(&disk, calls.clone());
+    let s = home.session(who)?;
+    let (_, receipt) = s
+        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+            d.set(a, Booking::END, 4)?;
+            d.set(c, Booking::END, 5)
+        })?
+        .executed()?;
+    assert_eq!(receipt.derived().dag_waves, 3);
+    assert_eq!(*calls.lock().unwrap(), [1, 2, 3]);
+    assert_eq!(s.pin()?.produced::<Sample, _>(c)?, Some(11));
+    Ok(())
+}
