@@ -19,6 +19,38 @@ pub(in super::super) struct Prefix {
 }
 
 impl Publication<'_> {
+    pub(super) fn wait_for_prefix(
+        &self,
+        stages: &Stages<'_>,
+        node: NodeId,
+        discovered: &mut super::Discoveries,
+        work: &Work,
+    ) -> Result<bool, Error> {
+        // A miss has no posting to identify a future writer.
+        // Order this refusal behind the whole outstanding prefix,
+        // including ranks woken by discovery in this wave.
+        let state = &stages.state;
+        let schema = &self.tx.schema;
+        let rows = &stages.materialized.1;
+        let sees = |id| preview_sees(self.tx.previewer.as_ref(), id);
+        let reader = state.item(schema, rows, node)?;
+        let cluster = state.partition(node)?;
+        let mut pending = false;
+        for entry in state.settling(schema, rows, Some(&sees)) {
+            let (other, _, decl) = entry?;
+            if !matches!(decl.order, Order::Ranked { .. }) || state.partition(other)? != cluster {
+                continue;
+            }
+            let writer = state.item(schema, rows, other)?;
+            if writer.0 < reader.0 {
+                // Retry the refused node once, even for an existing edge.
+                discovered.record(writer, reader, None, work)?;
+                pending = true;
+            }
+        }
+        Ok(pending)
+    }
+
     pub(super) fn select_prefix(
         &mut self,
         stages: &mut Stages<'_>,
@@ -41,11 +73,7 @@ impl Publication<'_> {
                 continue;
             };
             let item = stages.state.item(schema, &stages.materialized.1, node)?;
-            let cluster = stages
-                .state
-                .output_of(node)
-                .ok_or(Error::Corrupt("missing rank partition"))?
-                .cluster();
+            let cluster = stages.state.partition(node)?;
             let first = pending.entry(item).or_insert((cluster, stage));
             first.1 = first.1.min(stage);
             // Authored-only schemas bypass this pass in Publication::dag.

@@ -120,38 +120,30 @@ impl Publication<'_> {
         }
         let before = cache.before(stages);
         let roots = (&stages.materialized.1, staged(&stages.indexes)?);
-        let (nodes, reused) =
-            if let Some(attempt) = cache.take(bucket, self, &stages.materialized.0) {
-                let (nodes, reused) = stages.state.accept(
-                    bucket,
-                    roots,
-                    attempt.proposal,
-                    work,
-                    self.report,
-                    stages.canonical,
-                )?;
-                if reused {
-                    self.report.speculated_accepted += 1;
-                    self.report.retained_across_rescan += usize::from(attempt.retained);
-                } else {
-                    self.report.settlement_waves += 1;
-                }
-                (nodes, reused)
+        let (nodes, reused) = if let Some(attempt) =
+            cache.take(bucket, self, &stages.materialized.0)
+        {
+            let (nodes, reused) = stages.state.accept(
+                bucket,
+                roots,
+                attempt.proposal,
+                work,
+                self.report,
+                stages.canonical,
+            )?;
+            if reused {
+                self.report.speculated_accepted += 1;
+                self.report.retained_across_rescan += usize::from(attempt.retained);
             } else {
-                (
-                    stages
-                        .state
-                        .settle_bucket(
-                            bucket.nodes.clone(),
-                            roots,
-                            work,
-                            self.report,
-                            stages.canonical,
-                        )?
-                        .0,
-                    false,
-                )
-            };
+                self.report.settlement_waves += 1;
+            }
+            (nodes, reused)
+        } else {
+            let state = &mut stages.state;
+            let (nodes, _) =
+                state.settle_bucket(&bucket.nodes, roots, work, self.report, stages.canonical)?;
+            (nodes, false)
+        };
         if !reused {
             cache.pending.retain(|key, _| key.1 != bucket.order.1);
         }
@@ -319,16 +311,11 @@ impl Chain {
             piece.checkpoint()?;
             let roots = (&stages.materialized.1, staged(&stages.indexes)?);
             let nodes = if bucket.order.0 == 0 {
-                stages
-                    .state
-                    .settle_bucket(
-                        bucket.nodes.clone(),
-                        roots,
-                        &local,
-                        publication.report,
-                        stages.canonical,
-                    )?
-                    .0
+                let state = &mut stages.state;
+                let report = &mut *publication.report;
+                let (nodes, _) =
+                    state.settle_bucket(&bucket.nodes, roots, &local, report, stages.canonical)?;
+                nodes
             } else {
                 if self
                     .pending

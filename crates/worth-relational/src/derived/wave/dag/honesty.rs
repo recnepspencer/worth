@@ -80,7 +80,7 @@ impl Discoveries {
         &mut self,
         writer: Item,
         reader: Item,
-        target: Target,
+        retry: Option<Target>,
         work: &Work,
     ) -> Result<(), Error> {
         if writer.0 >= reader.0 {
@@ -91,7 +91,7 @@ impl Discoveries {
                 1,
                 ChargedBytes::new(worth_id::usize_to_u64(std::mem::size_of::<(Item, Item)>())),
             )?;
-            self.retry.push(target);
+            self.retry.extend(retry);
         }
         Ok(())
     }
@@ -183,7 +183,7 @@ impl DerivedState {
                 if r >= rank
                     || (at >= stage && !self.footprints.covers(schema, layers, id, root)?)
                 {
-                    discovered.record((r, id), reader, target, work)?;
+                    discovered.record((r, id), reader, Some(target), work)?;
                 }
                 Ok(())
             };
@@ -259,7 +259,7 @@ impl DerivedState {
             }
             for (r, id, c) in conflicts {
                 if id != root && c == home {
-                    discovered.record((r, id), reader, target, work)?;
+                    discovered.record((r, id), reader, Some(target), work)?;
                 }
             }
         }

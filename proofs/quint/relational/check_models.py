@@ -131,6 +131,7 @@ BOUNDS = {DISCOVERY: "4", REFINED: "4", DAG: "3", TIME: "4", BINDING: "10", GROU
 TRACES.extend([
     (REFINED, "RefinedTrace", HERE / "refined.itf.json"),
     (DISCOVERY, "DiscoveryTrace", HERE / "discovery.itf.json"),
+    (DISCOVERY, "RefusalTrace", HERE / "refusal.itf.json"),
     (DAG, "FootprintTrace", HERE / "footprint_dag.itf.json"),
     (WAVES, "WavesTrace", HERE / "speculative_waves.itf.json"),
     (TIME, "PublicationTrace", HERE / "publication_time.itf.json"),
@@ -145,6 +146,7 @@ for model, clean, defects, scenarios in (
      ("SkipCleanRank", "SkipStock", "LostStockRetraction", "SkipBarrier", "LooseStage", "Premature", "MissedEdge", "DropRetired", "Swallow", "UndoOld", "SkipLog", "StaleOpen"),
      ("Bridge", "Stock", "Shift", "Mixed", "Resize", "Rotate", "Parallel", "Retraction", "Vacated", "Discovery", "Invalid", "Undo", "Wal", "Open")),
     (DISCOVERY, "Discover", ("NoGuard", "LostEmpty", "StalePreview"), ("Reopen", "BackEdge")),
+    (DISCOVERY, "DeferredRefusal", ("EarlyRefusal",), ("Hint", "Wait", "Miss")),
     (DAG, "GrowingFrontier", ("LostBridge",), ("Growth", "Settled")),
     (DAG, "DirtyWaves", ("MissingOverlap", "UncheckedReader"), ("Concurrent", "Discovery")),
     (WAVES, "RankedWaves",
@@ -278,6 +280,7 @@ def main(argv: list[str]) -> int:
     # substitute the stale writer's contribution in the vacated-box probe.
     mutations = {
         "DiscoveryTrace": [(3, "answer", "4"), (4, "runs", "1")],
+        "RefusalTrace": [(1, "answer", "0"), (2, "writerRuns", "1"), (3, "readerRuns", "1")],
         "FootprintTrace": [(1, "last", "7"), (1, "attempts", "7")],
         "RefinedTrace": [(2, "waves", "2"), (10, "result", "3"), (11, "waves", "2"), (12, "result", "3"), (13, "waves", "4"), (14, "result", "2")],
     }

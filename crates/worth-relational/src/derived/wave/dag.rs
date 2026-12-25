@@ -76,6 +76,12 @@ impl<T: PartialEq> PostingDelta<T> {
 }
 
 impl DerivedState {
+    pub(crate) fn partition(&self, node: NodeId) -> Result<u64, Error> {
+        self.output_of(node)
+            .map(|key| key.cluster())
+            .ok_or(Error::Corrupt("missing rank partition"))
+    }
+
     pub(crate) fn preview_root(
         &self,
         schema: &Schema,

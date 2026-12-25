@@ -1,6 +1,8 @@
 //! A document's third edit joins two intervals. One is still empty on
 //! the retry and acquires its first span in a competing transaction.
+mod refusal;
 use super::*;
+use std::sync::OnceLock;
 use worth_query_host::{PreparedPreview, SnapshotRead};
 
 #[derive(WorthProducer)]
@@ -18,18 +20,40 @@ worth_program! {
     authorization:BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
-fn open_document(disk: &RamDisk, calls: Calls, hints: bool) -> Home<Document> {
+#[derive(Clone, Copy, Debug)]
+enum Plan {
+    Serial,
+    Independent,
+    FirstPair,
+}
+
+fn open_document(
+    disk: &RamDisk,
+    calls: Calls,
+    plan: Plan,
+    first: Option<Arc<OnceLock<EntityRef<Booking>>>>,
+) -> Home<Document> {
     let builder = Home::<Document>::builder(RamMedia::new(disk), config());
-    let builder = if hints {
-        builder.footprint(Booking::POSITION, |rank| Footprint::Keys(vec![rank]))
-    } else {
-        builder
+    let builder = match plan {
+        Plan::Serial => builder,
+        Plan::Independent => {
+            builder.footprint(Booking::POSITION, |rank| Footprint::Keys(vec![rank]))
+        }
+        Plan::FirstPair => builder.footprint(Booking::POSITION, |rank| {
+            Footprint::Keys(vec![if rank == 2 { 1 } else { rank }])
+        }),
     };
     builder
         .produce_rows::<Summarize, Booking>(move |r, id, rows| {
             let rank = r.rank()?.unwrap();
             let track = r.field(id, Booking::TRACK)?;
             calls.lock().unwrap().push(rank);
+            if rank == 2
+                && let Some(source) = &first
+            {
+                let upstream = r.produced::<Summarize, _>(*source.get().unwrap())?.unwrap();
+                assert_eq!(upstream, 1);
+            }
             let mut value = rank;
             if rank == 3 {
                 value += u64::from(r.field(id, Booking::MARKER)?);
@@ -89,7 +113,7 @@ fn value(s: &Session<Document>, reader: EntityRef<Booking>) -> u64 {
 }
 
 fn fresh(start: i64) -> u64 {
-    let home = open_document(&RamDisk::new(), Calls::default(), false);
+    let home = open_document(&RamDisk::new(), Calls::default(), Plan::Serial, None);
     let s = home.session(principal(&home, "writer", EDITOR)).unwrap();
     value(&s, seed(&s, start)[1])
 }
@@ -98,7 +122,7 @@ fn fresh(start: i64) -> u64 {
 fn discovered_footprint_settlement_equals_fresh() -> Result<(), Error> {
     let disk = RamDisk::new();
     let calls = Calls::default();
-    let home = open_document(&disk, calls.clone(), true);
+    let home = open_document(&disk, calls.clone(), Plan::Independent, None);
     let who = principal(&home, "writer", EDITOR);
     let s = home.session(who)?;
     let [moving, reader] = seed(&s, 30);
@@ -115,7 +139,7 @@ fn discovered_footprint_settlement_equals_fresh() -> Result<(), Error> {
     drop(s);
     drop(home);
     calls.lock().unwrap().clear();
-    let home = open_document(&disk, calls.clone(), true);
+    let home = open_document(&disk, calls.clone(), Plan::Independent, None);
     let s = home.session(who)?;
     assert_eq!(value(&s, reader), initial);
     assert!(calls.lock().unwrap().is_empty());
@@ -149,7 +173,7 @@ fn discovered_footprint_settlement_equals_fresh() -> Result<(), Error> {
     drop(s);
     drop(home);
     calls.lock().unwrap().clear();
-    let home = open_document(&disk, calls.clone(), true);
+    let home = open_document(&disk, calls.clone(), Plan::Independent, None);
     let reopened = value(&home.session(who)?, reader);
     let cold = calls.lock().unwrap().len() as u64;
     assert_eq!((reopened, cold), (moved, 0));
@@ -175,12 +199,19 @@ fn check_conformance(trace: [(u64, u64, u64); 4]) {
         .map(|n| n.trim().parse::<u64>().unwrap())
         .collect::<Vec<_>>();
     assert_eq!(vector, [trace[0].0, trace[2].0, trace[3].0, trace[3].1]);
+    check_trace("discovery", ["answer", "runs", "stale"], trace);
+}
+
+fn check_trace(name: &str, labels: [&str; 3], trace: [(u64, u64, u64); 4]) {
     let states = trace
         .into_iter()
         .enumerate()
-        .map(|(i, (answer, runs, stale))| {
-            let fields = [("answer", answer), ("runs", runs), ("stale", stale)]
+        .map(|(i, (a, b, c))| {
+            let fields = labels
+                .into_iter()
+                .zip([a, b, c])
                 .map(|(name, n)| format!(r##""{name}": {{ "#bigint": "{n}" }}"##))
+                .collect::<Vec<_>>()
                 .join(", ");
             format!(r##"    {{ "#meta": {{ "index": {} }}, {fields} }}"##, i + 1)
         })
@@ -197,19 +228,17 @@ fn check_conformance(trace: [(u64, u64, u64); 4]) {
 }}
 "##
     );
-    let path = concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../proofs/quint/relational/discovery.itf.json"
-    );
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join(format!("../../proofs/quint/relational/{name}.itf.json"));
     if std::env::var_os("WORTH_BLESS_TRACES").is_some() {
-        std::fs::write(path, &produced).unwrap();
+        std::fs::write(&path, &produced).unwrap();
     }
     assert_eq!(produced, std::fs::read_to_string(path).unwrap());
 }
 
 #[test]
 fn concurrent_move_and_reader_edit_preserve_both_effects() -> Result<(), Error> {
-    let home = open_document(&RamDisk::new(), Calls::default(), true);
+    let home = open_document(&RamDisk::new(), Calls::default(), Plan::Independent, None);
     let who = principal(&home, "writer", EDITOR);
     let s = home.session(who)?;
     let [moving, reader] = seed(&s, 30);

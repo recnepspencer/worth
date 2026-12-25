@@ -288,7 +288,7 @@ impl DerivedState {
                 cycle.get_or_insert(Error::DerivedCycle { entity, output });
             }
             if !nodes.is_empty() && !(first_blocked && tier == 1) {
-                let (accepted, _) = self.settle_bucket(nodes, roots, work, report, canonical)?;
+                let (accepted, _) = self.settle_bucket(&nodes, roots, work, report, canonical)?;
                 if !accepted.is_empty() {
                     return Ok(accepted);
                 }
@@ -299,7 +299,7 @@ impl DerivedState {
 
     pub(crate) fn settle_bucket(
         &mut self,
-        nodes: Vec<NodeId>,
+        nodes: &[NodeId],
         roots: (&RowSpace, &IndexSet),
         work: &Work,
         report: &mut DerivedReport,
@@ -307,14 +307,14 @@ impl DerivedState {
     ) -> Result<(Vec<NodeId>, Vec<(NodeId, NodeId)>), Error> {
         report.settlement_waves += 1;
         report.max_in_flight = report.max_in_flight.max(1);
-        let compute = self.computations(&nodes, roots)?;
+        let compute = self.computations(nodes, roots)?;
         let (settled, records) = self
             .graph
-            .settle_wave(&nodes, work, compute)
+            .settle_wave(nodes, work, compute)
             .map_err(signal)?;
         self.record_settlement(&settled, canonical);
         let waits = settled.waits().to_vec();
-        Ok((self.finish_bucket(&nodes, settled, records, report)?, waits))
+        Ok((self.finish_bucket(nodes, settled, records, report)?, waits))
     }
 
     fn computations<'a>(

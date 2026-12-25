@@ -3,7 +3,7 @@
 //! their root before it releases dependents. Only newly marked targets
 //! enter the queue after publication, including index projections.
 mod prefix;
-use super::{Error, NodeId, Publication, Schema, Stages, Target, Work};
+use super::{ranked::staged, Error, NodeId, Publication, Schema, Stages, Target, Work};
 use crate::constraints::{preview_sees, Observes};
 use crate::derived::{
     signal,
@@ -120,10 +120,7 @@ impl Frontier {
                     self.rescan = true;
                     continue;
                 }
-                let key = state
-                    .output_of(node)
-                    .ok_or(Error::Corrupt("missing output key"))?;
-                added |= self.roots.insert(item, key.cluster()).is_none();
+                added |= self.roots.insert(item, state.partition(node)?).is_none();
                 self.pending
                     .entry(item)
                     .or_default()
@@ -244,7 +241,7 @@ impl Publication<'_> {
             let mut executed = BTreeSet::new();
             let mut refusals = Vec::new();
             let before = stages.materialized.1.clone();
-            let old = super::ranked::staged(&stages.indexes)?.clone();
+            let old = staged(&stages.indexes)?.clone();
             let start = stages.materialized.0.len();
 
             let mut replan = false;
@@ -259,30 +256,24 @@ impl Publication<'_> {
                 if nodes.is_empty() {
                     continue;
                 }
-                let indexes = super::ranked::staged(&stages.indexes)?;
+                let indexes = staged(&stages.indexes)?;
                 let width = nodes.len().min(work.policy().max_workers().get());
                 if ranked {
                     self.report.max_in_flight = self.report.max_in_flight.max(width);
                 }
                 let state = &mut stages.state;
                 let rows = &stages.materialized.1;
-                let (accepted, waits) = state.settle_bucket(
-                    nodes,
-                    (rows, indexes),
-                    work,
-                    self.report,
-                    stages.canonical,
-                )?;
+                let roots = (rows, indexes);
+                let (accepted, waits) =
+                    state.settle_bucket(&nodes, roots, work, self.report, stages.canonical)?;
                 for (node, upstream) in waits {
                     if let Some(target) = state.target_of(node) {
                         if let Some(reader) = members.remove(&target) {
                             let writer = state.item(&self.tx.schema, rows, upstream)?;
-                            if state.output_of(node).map(|k| k.cluster())
-                                != state.output_of(upstream).map(|k| k.cluster())
-                            {
+                            if state.partition(node)? != state.partition(upstream)? {
                                 return Err(Error::ReleaseUnavailable);
                             }
-                            discovered.record(writer, reader, target, work)?;
+                            discovered.record(writer, reader, Some(target), work)?;
                             queue.rescan = true;
                         } else {
                             queue.blocked.insert(target);
@@ -322,10 +313,7 @@ impl Publication<'_> {
                 stages.state.discover_footprints(
                     &self.tx.schema,
                     (&before, &old),
-                    (
-                        &stages.materialized.1,
-                        super::ranked::staged(&stages.indexes)?,
-                    ),
+                    (&stages.materialized.1, staged(&stages.indexes)?),
                     writes,
                     &queue.completed,
                     &|id| preview_sees(queue.preview.as_ref(), id),
@@ -341,7 +329,12 @@ impl Publication<'_> {
                 if let Some(node) = stages.state.node_of(target)
                     && stages.state.graph.is_current(node).map_err(signal)?
                 {
-                    queue.rescan |= !self.publish(stages, vec![node], Vec::new(), None)?;
+                    if self.wait_for_prefix(stages, node, discovered, work)? {
+                        stages.state.graph.invalidate(&[node]).map_err(signal)?;
+                        queue.rescan = true;
+                    } else {
+                        queue.rescan |= !self.publish(stages, vec![node], Vec::new(), None)?;
+                    }
                 }
             }
             if queue.rescan {
