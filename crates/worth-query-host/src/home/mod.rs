@@ -376,6 +376,13 @@ impl<P> Home<P> {
         Ok(self.core.rel.checkpoint()?)
     }
 
+    /// Durably advances the on-disk `durable_tail` floor to the synced WAL tip.
+    /// Call before opening an external read-only snapshot when configured with
+    /// [`crate::TailFence::WalDurable`].
+    pub fn fence_tail(&self) -> Result<u64, Error> {
+        Ok(self.core.rel.fence_tail()?)
+    }
+
     /// The media's operation counters since the home opened: syncs,
     /// writes and reads.
     pub fn media_counters(&self) -> MediaCounterSnapshot {

@@ -9,7 +9,8 @@ use worth_id::usize_to_u64;
 use crate::blob::index::{BlobIndex, ObjectEntry};
 use crate::blob::lease::{lease_name, refs_frame};
 use crate::blob::object::ObjectRecord;
-use crate::blob::segment::{chunk_frame, object_frame, segment_name};
+use crate::blob::overlay::{overlay_flush, overlay_seal};
+use crate::blob::segment::{chunk_frame, object_frame};
 use crate::blob::store::{Attachment, BlobsState, LeaseLog};
 use crate::blob::{sha256, BlobId, BlobStore, ChunkId, LeaseId, CHUNK_BYTES};
 use crate::media::sync_full;
@@ -76,23 +77,6 @@ pub(super) fn append_frames(
         deps.push(at);
     }
     Ok(index.unsynced(deps))
-}
-
-impl BlobStore {
-    /// Runs the syncs `append_frames` planned, the state lock released
-    /// while each sync runs (see `BlobIndex::to_sync` and
-    /// `BlobIndex::settle`).
-    pub(super) fn sync_segments(&self, plan: &[(u64, u64)]) -> Result<(), Error> {
-        for &(segment, needed) in plan {
-            let Some(len) = self.inner.state()?.index.to_sync(segment, needed) else {
-                continue;
-            };
-            let synced = sync_full(self.inner.media.as_ref(), &segment_name(segment));
-            let mut state = self.inner.state_unchecked();
-            state.index.settle(segment, len, synced)?;
-        }
-        Ok(())
-    }
 }
 
 impl BlobWriter {
@@ -192,6 +176,9 @@ impl BlobWriter {
             // A client acknowledging offset zero must also be able to
             // resume after a restart. Persist just the lease header.
             let mut state = inner.state()?;
+            if state.overlay.is_some() {
+                return Ok(());
+            }
             let open = state
                 .leases
                 .get_mut(&self.lease())
@@ -201,6 +188,12 @@ impl BlobWriter {
                 open.log = LeaseLog::Current;
             }
             return Ok(());
+        }
+        {
+            let mut state = inner.state()?;
+            if overlay_flush(&mut state, self.lease(), &mut self.batch, &mut self.durable)? {
+                return Ok(());
+            }
         }
         let ids: Vec<ChunkId> = self.batch.iter().map(|(id, _)| *id).collect();
         let plan = {
@@ -298,10 +291,22 @@ impl BlobWriter {
 
     fn seal_object(&mut self, frame: LeaseId) -> Result<super::BlobPin, Error> {
         while !self.prepare_commit()? {}
-        let tail = std::mem::take(&mut self.buffer);
+        let mut tail = std::mem::take(&mut self.buffer);
         self.hasher.update(&tail);
         let blob = BlobId::from_bytes(self.hasher.clone().finalize().into());
+        let total_len = self.len() + usize_to_u64(tail.len());
         let inner = self.store.inner.clone();
+        if let Some(pin) = overlay_seal(
+            &self.store,
+            &mut *inner.state()?,
+            (self.lease(), frame),
+            (blob, total_len),
+            &mut self.batch,
+            &mut tail,
+        )? {
+            self.closed = true;
+            return Ok(pin);
+        }
         let (plan, open, previous, pin) = {
             let mut state = inner.state()?;
             let BlobsState {

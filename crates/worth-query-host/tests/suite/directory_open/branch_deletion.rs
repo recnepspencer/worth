@@ -50,6 +50,7 @@ fn refuse_missing_main(path: &Path, checkpoint: bool) {
     let wal = only_file(path, "wal", "");
     let valid = fs::read(&wal).unwrap();
     let manifest = fs::read(path.join("manifest")).unwrap();
+    let tail = fs::read(path.join("durable_tail")).ok();
     // Fingerprint and clock, then a transaction containing one CloseRef.
     assert_eq!(deletion[16..22], [0, 1, 0, 0, 0, 3]);
     assert_eq!(deletion[22..30], feature.get().to_le_bytes());
@@ -63,6 +64,10 @@ fn refuse_missing_main(path: &Path, checkpoint: bool) {
     fs::write(wal, valid).unwrap();
     refused(path, ExistingOnly, HOME, "STORE_CORRUPT");
     fs::write(path.join("manifest"), manifest).unwrap();
+    match tail {
+        Some(bytes) => fs::write(path.join("durable_tail"), bytes).unwrap(),
+        None => drop(fs::remove_file(path.join("durable_tail"))),
+    }
     let (_home, report) = open(path, ExistingOnly, HOME).unwrap();
     assert_eq!(report.from_checkpoint, checkpoint);
     assert_eq!(report.epoch, 3);

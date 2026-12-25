@@ -35,6 +35,7 @@ mod suite {
     mod media_failure_fusing;
     mod page_index_integrity;
     mod page_index_replay_and_caps;
+    mod ping_pong_tail;
     mod quint_traces;
     mod ram_media;
     mod recovery_oracle;
@@ -117,13 +118,7 @@ enum Stop {
     Named(MediaOp, fn(&str) -> bool, u64),
 }
 
-/// Wraps a media and scripts how it misbehaves: it stops at one operation
-/// as a crash would (nothing after it happens, earlier writes stay wherever
-/// the media put them), optionally landing only a prefix of that
-/// operation's bytes, or fails just that operation with an I/O error; it
-/// slows syncs down; it reports syncs as only ordered while a flag is set;
-/// and it runs a hook around every read and mutation (write, append, atomic
-/// replace, remove).
+/// Wraps a media and scripts faults, delays, weak syncs, and hooks around reads/mutations.
 pub struct ScriptedMedia<M> {
     inner: M,
     stop: Option<Stop>,
@@ -352,12 +347,15 @@ impl<M: Media> Media for ScriptedMedia<M> {
 
     fn sync(&self, name: &str, strength: SyncStrength) -> Result<AchievedDurability, Error> {
         self.plain(MediaOp::Sync, name)?;
-        std::thread::sleep(self.sync_delay);
-        let achieved = self.inner.sync(name, strength)?;
-        Ok(if self.weak_syncs.load(Ordering::SeqCst) {
-            AchievedDurability::Ordered
-        } else {
-            achieved
+        self.hooked(MediaOp::Sync, name, &[], || {
+            std::thread::sleep(self.sync_delay);
+            let achieved = self.inner.sync(name, strength)?;
+            let weak = self.weak_syncs.load(Ordering::SeqCst);
+            Ok(if weak {
+                AchievedDurability::Ordered
+            } else {
+                achieved
+            })
         })
     }
 

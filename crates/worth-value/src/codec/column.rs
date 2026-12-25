@@ -92,6 +92,7 @@ pub trait WorthBinaryValue: Sized {
 pub struct ColumnWriter {
     bytes: Vec<u8>,
     depth: u16,
+    max_depth: u16,
     items: u64,
 }
 
@@ -132,6 +133,7 @@ impl ColumnWriter {
             });
         }
         self.depth += 1;
+        self.max_depth = self.max_depth.max(self.depth);
         let written = write(self);
         self.depth -= 1;
         written

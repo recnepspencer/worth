@@ -88,6 +88,10 @@ impl OpenManifest {
             return Err(error);
         }
         *current = next;
+        self.tail
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .reset_for_epoch();
         self.reserved.store(true, Ordering::Release);
         drop(unwinding);
         Ok(())

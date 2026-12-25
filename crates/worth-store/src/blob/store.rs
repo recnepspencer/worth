@@ -6,9 +6,10 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use crate::blob::index::BlobIndex;
 use crate::blob::index_file::persist;
 use crate::blob::lease::{lease_name, LeaseRecord};
+use crate::blob::overlay::OverlayMem;
 use crate::blob::{BlobId, BlobPin, BlobWriter, ChunkId, LeaseId};
 use crate::media::Health;
-use crate::{Error, Media, RamDisk, RamMedia};
+use crate::{Error, Media};
 
 /// Content-addressed blob storage sharing the store's media.
 #[derive(Clone)]
@@ -124,6 +125,8 @@ pub(crate) struct BlobsState {
     pub(crate) young: BTreeSet<BlobId>,
     pub(crate) scrub_cursor: Option<ChunkId>,
     pub(crate) index: BlobIndex,
+    /// Present only on an in-memory overlay store; avoids `RamMedia` framing.
+    pub(crate) overlay: Option<OverlayMem>,
 }
 
 impl BlobsState {
@@ -159,6 +162,7 @@ impl BlobsState {
             young: BTreeSet::new(),
             scrub_cursor: None,
             index,
+            overlay: None,
         }
     }
 }
@@ -188,16 +192,17 @@ impl BlobStore {
     /// through to this one for the blobs it lacks. Nothing written to it
     /// reaches this store or its media; dropping it drops what it holds.
     pub fn overlay(&self) -> Self {
-        let media: Arc<dyn Media> = Arc::new(RamMedia::new(&RamDisk::new()));
         let settings = self.inner.settings;
         let index = BlobIndex::new(settings.segment_bytes, 1);
+        let mut state = BlobsState::new(BTreeMap::new(), index);
+        state.overlay = Some(OverlayMem::default());
         Self {
             inner: Arc::new(BlobsInner {
-                media,
+                media: self.inner.media.clone(),
                 epoch: self.inner.epoch,
                 settings,
                 health: Health::default(),
-                state: Mutex::new(BlobsState::new(BTreeMap::new(), index)),
+                state: Mutex::new(state),
                 under: Some(self.clone()),
                 gate: OnceLock::new(),
             }),
@@ -214,14 +219,7 @@ impl BlobStore {
                 reason: "only an overlay flushes into the store beneath it",
             });
         };
-        let held: Vec<BlobId> = self
-            .inner
-            .state()?
-            .index
-            .objects()
-            .map(|(id, _)| id)
-            .collect();
-        self.copy_verified(under, held, false)
+        under.flush_spills(&[self], &[])
     }
 
     /// Starts a resumable upload under a fresh staging lease. Nothing
@@ -285,13 +283,14 @@ impl BlobStore {
     /// Drops a staging lease and nothing else: its chunks may belong to
     /// another writer's blob, so only collection decides their fate.
     pub fn abort_staged(&self, lease: LeaseId) -> Result<(), Error> {
-        let open = self
-            .inner
-            .state()?
+        let mut state = self.inner.state()?;
+        let is_overlay = state.overlay.is_some();
+        let open = state
             .leases
             .remove(&lease)
             .ok_or(Error::LeaseMissing { lease: lease.get() })?;
-        if open.log == LeaseLog::NeedsRewrite {
+        drop(state);
+        if is_overlay || open.log == LeaseLog::NeedsRewrite {
             return Ok(());
         }
         self.inner.media.remove(&lease_name(lease))
@@ -333,6 +332,21 @@ impl BlobStore {
     pub(crate) fn persist_index(&self) -> Result<(), Error> {
         let mut state = self.inner.state()?;
         persist(&mut state.index, self.inner.media.as_ref())
+    }
+
+    /// Runs the syncs `append_frames` planned, the state lock released
+    /// while each sync runs (see `BlobIndex::to_sync` and `BlobIndex::settle`).
+    pub(super) fn sync_segments(&self, plan: &[(u64, u64)]) -> Result<(), Error> {
+        for &(segment, needed) in plan {
+            let Some(len) = self.inner.state()?.index.to_sync(segment, needed) else {
+                continue;
+            };
+            let name = crate::blob::segment::segment_name(segment);
+            let synced = crate::media::sync_full(self.inner.media.as_ref(), &name);
+            let mut state = self.inner.state_unchecked();
+            state.index.settle(segment, len, synced)?;
+        }
+        Ok(())
     }
 }
 

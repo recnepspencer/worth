@@ -7,20 +7,20 @@ pub(crate) use provider::ProviderCall;
 pub use provider::{Dispatch, Probe, ProviderAttempt};
 
 use super::{Decided, Prepared};
-use crate::{close::WriterGuard, shown::Need, CommitOutcome, Home};
 use crate::{
+    close::WriterGuard,
     lanes::LaneSet,
     publish::group::{Submission, Waiting},
+    shown::Need,
+    CommitOutcome, Error, Home,
 };
+use batch::{Batch, Failure};
 use std::sync::Arc;
 use worth_id::{BranchId, CommitId, Stamp};
-use worth_relational::DerivedReport;
-use worth_relational::{CommitStage, DbRoot, LogPosition, PendingSpends, Staged};
-use worth_relational::{GatePass, GatedOp};
-
-use crate::Error;
-use batch::{Batch, Failure};
-use worth_relational::{SystemCluster, PRESENCE};
+use worth_relational::{
+    CommitStage, DbRoot, DerivedReport, GatePass, GatedOp, LogPosition, PendingSpends, Staged,
+    SystemCluster, PRESENCE,
+};
 
 /// What a committed delta did.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -40,41 +40,33 @@ impl Receipt {
     pub fn commit(&self) -> Option<CommitId> {
         self.commit
     }
-
     pub fn branch(&self) -> Option<BranchId> {
         self.branch
     }
-
     /// The WAL position of the record; `0` when nothing was written.
     pub fn lsn(&self) -> u64 {
         self.stamp.seq().get()
     }
-
     /// The confirmed record position, or zero for an unchanged action.
     pub fn stamp(&self) -> Stamp {
         self.stamp
     }
-
     /// The ids of the effects the delta enqueued.
     pub fn effects(&self) -> &[u64] {
         &self.effects
     }
-
     /// Whether anything was published.
     pub fn changed(&self) -> bool {
         self.stamp != Stamp::ZERO
     }
-
     /// What settling the commit's derived outputs did.
     pub fn derived(&self) -> DerivedReport {
         self.derived
     }
-
     /// The commit pipeline's stages this commit ran, in order.
     pub fn stages(&self) -> &[CommitStage] {
         &self.stages
     }
-
     /// How many partitions the commit's writes reach through relations
     /// without the action having opened them.
     pub fn affected_scopes(&self) -> usize {
@@ -156,23 +148,16 @@ impl From<Released<()>> for CommitOutcome {
 struct Cut<'a, E, T> {
     home: &'a Home,
     writer: WriterGuard<'a>,
-    wakes: &'a mut Vec<worth_signal::Wakes>,
     batch: Batch,
     candidates: Vec<Candidate<E, T>>,
 }
 
 impl<'a, E, T> Cut<'a, E, T> {
-    fn new(
-        home: &'a Home,
-        writer: WriterGuard<'a>,
-        wakes: &'a mut Vec<worth_signal::Wakes>,
-        maintenance: bool,
-    ) -> Result<Self, Error> {
+    fn new(home: &'a Home, writer: WriterGuard<'a>, maintenance: bool) -> Result<Self, Error> {
         let batch = Batch::new(home, &writer, maintenance)?;
         Ok(Self {
             home,
             writer,
-            wakes,
             batch,
             candidates: Vec::new(),
         })
@@ -228,9 +213,9 @@ impl<'a, E, T> Cut<'a, E, T> {
         changed
     }
 
-    fn resolve(self) -> Vec<Result<Released<T>, E>> {
+    fn resolve(self, wakes: &mut Vec<worth_signal::Wakes>) -> Vec<Result<Released<T>, E>> {
         let start = self.batch.start;
-        let result = self.batch.flush(self.home, self.writer, self.wakes);
+        let result = self.batch.flush(self.home, self.writer, wakes);
         self.candidates
             .into_iter()
             .map(|candidate| {
@@ -291,8 +276,8 @@ impl<'a, E, T> Cut<'a, E, T> {
             .collect()
     }
 
-    fn one(self) -> Result<Released<T>, E> {
-        self.resolve()
+    fn one(self, wakes: &mut Vec<worth_signal::Wakes>) -> Result<Released<T>, E> {
+        self.resolve(wakes)
             .pop()
             .unwrap_or(Ok(Released::Indeterminate(Error::Poisoned)))
     }
@@ -340,17 +325,21 @@ impl Home {
         wakes: &mut Vec<worth_signal::Wakes>,
     ) {
         let mut waiting = group.into_iter();
+        let mut held_pins = Vec::new();
+        let mut retry_details: Vec<Details> = Vec::new();
+        let mut flushed_off_writer = false;
+        let fail_all = |waiting: std::vec::IntoIter<Waiting>, error: Error| {
+            for caller in waiting {
+                caller.finish(CommitOutcome::ProvenNoEffect(error.clone()));
+            }
+        };
         while !waiting.as_slice().is_empty() {
             let entered = self.enter_writer(pass);
-            let mut cut = match entered.and_then(|writer| Cut::new(self, writer, wakes, false)) {
+            let mut cut = match entered.and_then(|writer| Cut::new(self, writer, false)) {
                 Ok(cut) => cut,
-                Err(error) => {
-                    for caller in waiting {
-                        caller.finish(CommitOutcome::ProvenNoEffect(error.clone()));
-                    }
-                    return;
-                }
+                Err(error) => return fail_all(waiting, error),
             };
+            let mut saved = retry_details.drain(..);
             let mut used = 0;
             for caller in waiting.as_mut_slice() {
                 let action = &mut caller.action;
@@ -377,11 +366,28 @@ impl Home {
                 } else {
                     0
                 };
-                if cut.accept(basis, decided, (), action.details(), Some(action)) {
+                let details = saved.next().unwrap_or_else(|| action.details());
+                if cut.accept(basis, decided, (), details, Some(action)) {
                     used += cost;
                 }
             }
-            for (result, caller) in cut.resolve().into_iter().zip(waiting.by_ref()) {
+            drop(saved);
+            let cut = if flushed_off_writer {
+                flushed_off_writer = false;
+                cut.batch.attach_pins(std::mem::take(&mut held_pins));
+                cut
+            } else {
+                match cut.flush_blobs_off_writer(pass, &mut held_pins) {
+                    Ok(Ok(cut)) => cut,
+                    Ok(Err(details)) => {
+                        flushed_off_writer = true;
+                        retry_details = details;
+                        continue;
+                    }
+                    Err(error) => return fail_all(waiting, error),
+                }
+            };
+            for (result, caller) in cut.resolve(wakes).into_iter().zip(waiting.by_ref()) {
                 caller.finish(
                     result
                         .map(CommitOutcome::from)

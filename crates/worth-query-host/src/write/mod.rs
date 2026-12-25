@@ -37,14 +37,15 @@ use worth_query_decl::ActionDecl;
 use worth_relational::{Reader, Tx};
 
 pub(crate) use account::{note, settle_movement};
-pub(crate) use act::act;
+pub(crate) use act::{act, publish_preview};
 pub use action::action_intent;
 pub use draft::Draft;
 pub(crate) use effect::{action_id, schedulable};
 pub use keyed::RunKey;
 pub use ordered::{EditStage, EditView};
 pub use outcome::{Acted, Committed, Run};
-pub(crate) use preview::preview;
+pub use preview::StagedPreview;
+pub(crate) use preview::{prepare_preview, preview};
 pub(crate) use secret::secret_binding;
 pub use secret::SecretSlot;
 pub use transition::Transition;

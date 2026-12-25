@@ -80,6 +80,7 @@ pub(crate) enum Gated {
     WalSync,
     WalRead,
     BlobRead,
+    BlobSync,
     Manifest,
     PublishedManifest,
     /// A spill of the in-memory WAL tail.
@@ -192,6 +193,17 @@ impl Media for GatedMedia {
 
     fn write_at(&self, name: &str, offset: u64, bytes: &[u8]) -> Result<(), Error> {
         self.page_write(name)?;
+        if name == "durable_tail" {
+            self.check_fault(MediaOp::AtomicReplace)?;
+            if self.lose_manifest_reply.swap(false, Ordering::SeqCst) {
+                self.inner.write_at(name, offset, bytes)?;
+                self.inner.sync(name, SyncStrength::Full)?;
+                return Err(Error::Crashed);
+            }
+            if matches!(self.gated, Gated::Manifest) {
+                self.gate.pass();
+            }
+        }
         self.inner.write_at(name, offset, bytes)
     }
 
@@ -220,9 +232,18 @@ impl Media for GatedMedia {
         if matches!(self.gated, Gated::WalSync) && name.starts_with("wal") {
             self.gate.pass();
         }
+        if matches!(self.gated, Gated::BlobSync) && name.starts_with("blobs/segments/") {
+            self.gate.pass();
+        }
         self.alive()?;
-        self.check_fault(MediaOp::Sync)?;
-        self.inner.sync(name, strength)
+        if name != "durable_tail" {
+            self.check_fault(MediaOp::Sync)?;
+        }
+        let achieved = self.inner.sync(name, strength)?;
+        if name == "durable_tail" && matches!(self.gated, Gated::PublishedManifest) {
+            self.gate.pass();
+        }
+        Ok(achieved)
     }
 
     fn sync_namespace(&self, dir: &str) -> Result<(), Error> {

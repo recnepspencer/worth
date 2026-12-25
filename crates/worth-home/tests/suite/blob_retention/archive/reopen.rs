@@ -201,7 +201,8 @@ fn speculative_pressure_covers_the_last_accepted_record() {
         }
     }
     assert_eq!(home.last_lsn(), last);
-    assert_eq!(home.media_counters().since(&before).full_syncs, 1);
+    // One WAL full sync plus one durable_tail sync on archive-tail coverage.
+    assert_eq!(home.media_counters().since(&before).full_syncs, 2);
     let waiting = worth_store::Store::archive_status(home.archive_control())
         .unwrap()
         .unwrap();

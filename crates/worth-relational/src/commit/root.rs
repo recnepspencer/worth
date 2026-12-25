@@ -69,6 +69,7 @@ impl DbRoot {
                 indexes: IndexSet::new(schema, pages)?,
                 derived: None,
                 cold: None,
+                sealed_changes: None,
             },
             reconciled: InvariantSetDigest::VACUOUS,
             relation_epoch: root,
@@ -344,5 +345,20 @@ impl DbRoot {
             crate::rows::phase_stamp(to_clock, crate::rows::REPOINTED)
         };
         Ok(Some(BranchDerived::Cold { head: to, parts }))
+    }
+
+    /// Whether every authority cluster (`DisclosureInput::Decides`) in
+    /// `home_rows` has the exact same range stamp as in `other`.
+    pub fn authority_unchanged(&self, other: &Self) -> Result<bool, Error> {
+        for cluster in crate::rows::SystemCluster::ALL {
+            if cluster.spec().disclosure == crate::rows::DisclosureInput::Decides {
+                let range =
+                    crate::rows::RowKey::cluster_range(crate::rows::Scope::Home, cluster.id());
+                if self.home_rows.range_stamp(&range)? != other.home_rows.range_stamp(&range)? {
+                    return Ok(false);
+                }
+            }
+        }
+        Ok(true)
     }
 }

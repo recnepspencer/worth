@@ -47,6 +47,9 @@ pub(super) struct Batch {
     /// The spilled fields of the cut's records, stored ahead of them and
     /// held until the cut is published.
     pins: Vec<worth_store::BlobPin>,
+    pending_overlays: Vec<worth_store::BlobStore>,
+    pending_spills: Vec<worth_relational::StoredCell>,
+    write_through: bool,
     pub(super) maintenance: bool,
     pub(super) reply: super::provider::ReplyExpiry,
     /// Whether `steps` begins with the open's deferred incarnation.
@@ -66,6 +69,9 @@ impl Batch {
             // disappear, but a cut must charge every record or none.
             charges: home.store().archive_holding().then(Vec::new),
             pins: Vec::new(),
+            pending_overlays: Vec::new(),
+            pending_spills: Vec::new(),
+            write_through: false,
             maintenance,
             reply: Default::default(),
             opening: false,
@@ -155,16 +161,17 @@ impl Batch {
             )?;
             next = (*self.root).clone();
             effects = splice(&mut next, &mut prepared.staged, at)?;
-        } else if let Some(action) = action {
-            // Decided, and its record fits a frame: only now do the
-            // action's spilled fields reach the store, ahead of the record
-            // naming them. A refused action leaves the store untouched.
-            self.pins.extend(action.blobs.flush_overlay()?);
+        } else if let Some(action) = action
+            && action.blobs.has_overlay_blobs()
+        {
+            // Decided, and its record fits a frame: collect the overlay to
+            // flush in one coalesced pass off WriterGuard ahead of WAL assign.
+            self.pending_overlays.push(action.blobs.clone());
         }
-        // Every record passes here, a home-only one built outside a seal
-        // included: what the action's overlay did not just store is stored.
-        let blobs = home.store().blobs();
-        (self.pins).extend(worth_relational::keep_spills(blobs, &prepared.spills)?);
+        if !prepared.spills.is_empty() {
+            self.pending_spills.extend(prepared.spills);
+        }
+        self.write_through |= prepared.write_through;
         let bytes = prepared.log.finish(clock)?;
         let (staged, need) = self.push(home, prepared.staged, prepared.sync, (next, at), bytes)?;
         Ok(Some(Change {
@@ -206,6 +213,30 @@ impl Batch {
             showing,
         });
         Ok((staged, need))
+    }
+
+    pub(super) fn has_pending_blobs(&self) -> bool {
+        !self.pending_overlays.is_empty() || !self.pending_spills.is_empty()
+    }
+
+    pub(super) fn charges_active(&self) -> bool {
+        self.charges.is_some()
+    }
+
+    pub(super) fn take_pending_blobs(
+        &mut self,
+    ) -> (
+        Vec<worth_store::BlobStore>,
+        Vec<worth_relational::StoredCell>,
+    ) {
+        (
+            std::mem::take(&mut self.pending_overlays),
+            std::mem::take(&mut self.pending_spills),
+        )
+    }
+
+    pub(super) fn attach_pins(&mut self, pins: Vec<worth_store::BlobPin>) {
+        self.pins.extend(pins);
     }
 
     pub(super) fn flush(
@@ -256,6 +287,11 @@ impl Batch {
         wakes: &mut Vec<worth_signal::Wakes>,
     ) -> Result<(), Failure> {
         let store = home.store();
+        if self.has_pending_blobs() {
+            let (overlays, spills) = self.take_pending_blobs();
+            let pins = flush_blobs_for_cut(home, &overlays, &spills).map_err(Failure::Rejected)?;
+            self.pins.extend(pins);
+        }
         // The encoded records move into the log: a chunked one is never copied.
         let records = self
             .steps
@@ -328,9 +364,28 @@ impl Batch {
                 .map_err(|e| Failure::Uncertain(home.poisoned_by(e.into())))?;
             home.synced_through(&proof, wakes)
                 .map_err(Failure::Uncertain)?;
+        } else if self.write_through {
+            store
+                .write_through(appended)
+                .map_err(|e| Failure::Uncertain(home.poisoned_by(e.into())))?;
         }
         home.await_shown(|shown| shown.shows(self.last))
             .map_err(Failure::Uncertain)?;
         Ok(())
     }
+}
+
+/// Flushes all staged overlays (zero re-hashing) and any direct unflushed
+/// spills for a `Cut` in ONE coalesced `append_frames` + `sync_segments` call.
+pub(super) fn flush_blobs_for_cut(
+    home: &Home,
+    overlays: &[worth_store::BlobStore],
+    spills: &[worth_relational::StoredCell],
+) -> Result<Vec<worth_store::BlobPin>, Error> {
+    let overlay_refs: Vec<&worth_store::BlobStore> = overlays.iter().collect();
+    let extra: Vec<(worth_store::BlobId, &[u8])> = spills
+        .iter()
+        .flat_map(worth_relational::StoredCell::unflushed_blobs)
+        .collect();
+    Ok(home.store().blobs().flush_spills(&overlay_refs, &extra)?)
 }

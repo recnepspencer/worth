@@ -25,7 +25,7 @@ pub use reader::RecoveryReader;
 use worth_id::{HomeId, RecoveryEpoch, Stamp};
 
 use crate::blob::recover::BlobRepair;
-use crate::manifest::{Deferred, Manifest, MANIFEST_NAME};
+use crate::manifest::{read_tail, Deferred, Manifest, TailWriter, MANIFEST_NAME};
 use crate::media::{read_all, FusedMedia};
 use crate::pages::{index_name, PageTable};
 use crate::recovery::scan::{TailRepair, WalScan};
@@ -122,6 +122,7 @@ pub(crate) struct Recovered {
     pub(crate) recovery: Recovery,
     /// The reservation a clean image still owes, when deferred.
     pub(crate) deferred: Option<Deferred>,
+    pub(crate) tail: TailWriter,
 }
 
 fn admitted_manifest(
@@ -129,18 +130,30 @@ fn admitted_manifest(
     home: HomeId,
     floor: Option<Stamp>,
     mode: Option<DirectoryMode>,
-) -> Result<Manifest, Error> {
+) -> Result<(Manifest, TailWriter), Error> {
     let existing = mode == Some(DirectoryMode::ExistingOnly);
-    let previous = match (existing || media.stat(MANIFEST_NAME)?.is_some(), floor) {
+    let (mut previous, existed) = match (existing || media.stat(MANIFEST_NAME)?.is_some(), floor) {
         (true, None) if mode == Some(DirectoryMode::CreateOnly) => {
             return Err(Error::DirectoryOccupied)
         }
-        (true, None) => Manifest::decode(&read_all(media, MANIFEST_NAME)?)?,
+        (true, None) => (Manifest::decode(&read_all(media, MANIFEST_NAME)?)?, true),
         (true, Some(_)) => return Err(Error::SeedOverHistory),
-        (false, None) => Manifest::fresh(home),
-        (false, Some(floor)) => Manifest::above(home, floor),
+        (false, None) => (Manifest::fresh(home), false),
+        (false, Some(floor)) => (Manifest::above(home, floor), false),
     };
-    validate_manifest(previous, home)
+    previous = validate_manifest(previous, home)?;
+    let tail = if existed {
+        let (watermark, preallocated) = read_tail(media, previous.home, previous.epoch)?;
+        if let Some(wm) = watermark {
+            previous.durable_through = previous.durable_through.max(wm.durable_through);
+            TailWriter::new(wm.seq, preallocated)
+        } else {
+            TailWriter::new(0, preallocated)
+        }
+    } else {
+        TailWriter::default()
+    };
+    Ok((previous, tail))
 }
 
 pub(crate) fn validate_manifest(previous: Manifest, home: HomeId) -> Result<Manifest, Error> {
@@ -164,6 +177,7 @@ pub(crate) fn validate_manifest(previous: Manifest, home: HomeId) -> Result<Mani
 /// The valid prefix and proposed epoch, private until admission succeeds.
 pub(crate) struct PendingRecovery {
     previous: Manifest,
+    tail: TailWriter,
     scan: WalScan,
     pub(crate) epoch: RecoveryEpoch,
 }
@@ -211,7 +225,7 @@ pub(crate) fn inspect(
     floor: Option<Stamp>,
     mode: Option<DirectoryMode>,
 ) -> Result<(PendingRecovery, PageTable), Error> {
-    let previous = admitted_manifest(media, home, floor, mode)?;
+    let (previous, tail) = admitted_manifest(media, home, floor, mode)?;
     let scan = scan::scan(media, &previous)?;
     // An interrupted initialization may have reserved an epoch and
     // written a segment header without ever committing a home.
@@ -228,6 +242,7 @@ pub(crate) fn inspect(
     Ok((
         PendingRecovery {
             previous,
+            tail,
             scan,
             epoch,
         },
@@ -245,6 +260,7 @@ fn reserve(media: &dyn Media, admitted: AdmittedRepair) -> Result<Recovered, Err
     } = admitted;
     let PendingRecovery {
         previous,
+        mut tail,
         scan,
         epoch,
     } = pending;
@@ -277,6 +293,7 @@ fn reserve(media: &dyn Media, admitted: AdmittedRepair) -> Result<Recovered, Err
         }
         None => {
             let (manifest, tip) = publish(media, previous, &scan, epoch, (unpublished, repairs))?;
+            tail.reset_for_epoch();
             (manifest, tip, None)
         }
     };
@@ -300,6 +317,7 @@ fn reserve(media: &dyn Media, admitted: AdmittedRepair) -> Result<Recovered, Err
         tip,
         recovery,
         deferred,
+        tail,
     })
 }
 

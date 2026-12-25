@@ -42,7 +42,7 @@ fn finish_flushes(
     assert!(spent.write_bytes < Store::MAX_BATCH_BYTES as u64);
     assert_eq!(
         (spent.writes, spent.full_syncs, spent.atomic_replaces),
-        (expected, expected, expected + 1)
+        (expected * 2 + 1, expected * 2 + 1, 0)
     );
 }
 
@@ -129,7 +129,8 @@ fn checkpoint_install_retains_the_whole_group_published_during_page_flush() {
         );
     }
     assert!(!checkpoint.finished());
-    assert_eq!(home.media_counters().since(&before).full_syncs, 1);
+    // One WAL full sync for the group plus two durable_tail syncs (leader + group).
+    assert_eq!(home.media_counters().since(&before).full_syncs, 3);
     media.pages.release();
     checkpoint.finish("checkpoint").unwrap();
     let verify = |home: &Home| {

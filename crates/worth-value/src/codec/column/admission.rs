@@ -11,6 +11,8 @@ use crate::{Error, InlineBytes};
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub struct ColumnBytes<T> {
     bytes: Vec<u8>,
+    items: u64,
+    max_depth: u16,
     ty: PhantomData<fn() -> T>,
 }
 
@@ -23,9 +25,71 @@ impl<T: WorthBinaryValue> ColumnBytes<T> {
         self.bytes
     }
 
+    pub(super) fn items(&self) -> u64 {
+        self.items
+    }
+
+    pub(super) fn max_depth(&self) -> u16 {
+        self.max_depth
+    }
+
     /// The value, decoded within [`DecodeBudget::STORED`].
     pub fn decode(&self) -> Result<T, Error> {
         decode_admitted(&self.bytes, DecodeBudget::STORED)
+    }
+}
+
+impl ColumnWriter {
+    /// Writes pre-encoded [`ColumnBytes<T>`] without re-serializing `T`,
+    /// enforcing the exact same depth and item budgets as [`Self::write`].
+    pub fn write_column_bytes<T: WorthBinaryValue>(
+        &mut self,
+        encoded: &ColumnBytes<T>,
+    ) -> Result<(), Error> {
+        self.write_raw_column_bytes(
+            encoded.as_bytes(),
+            encoded.items(),
+            encoded.max_depth(),
+            T::FINGERPRINT.is_framed(),
+        )
+    }
+
+    fn write_raw_column_bytes(
+        &mut self,
+        raw: &[u8],
+        items: u64,
+        max_depth: u16,
+        framed: bool,
+    ) -> Result<(), Error> {
+        let maximum_depth = DecodeBudget::STORED.depth();
+        let peak = self.depth.saturating_add(max_depth);
+        if peak > maximum_depth {
+            return Err(Error::OverBudget {
+                what: "depth",
+                maximum: u64::from(maximum_depth),
+            });
+        }
+        let spent = self.items.saturating_add(items);
+        let maximum_items = DecodeBudget::STORED.items();
+        if spent > maximum_items {
+            return Err(Error::OverBudget {
+                what: "items",
+                maximum: maximum_items,
+            });
+        }
+        self.items = spent;
+        self.max_depth = self.max_depth.max(peak);
+        if framed {
+            self.put_count(raw.len())?;
+            self.put(raw);
+        } else {
+            let body = raw.get(8..).ok_or(Error::Truncated {
+                needed: 8,
+                available: raw.len(),
+            })?;
+            self.put(body);
+        }
+        Ok(())
     }
 }
 
@@ -38,6 +102,8 @@ pub fn encode_column<T: WorthBinaryValue>(value: &T) -> Result<ColumnBytes<T>, E
     InlineBytes::admit_length(out.bytes.len())?;
     Ok(ColumnBytes {
         bytes: out.bytes,
+        items: out.items,
+        max_depth: out.max_depth,
         ty: PhantomData,
     })
 }

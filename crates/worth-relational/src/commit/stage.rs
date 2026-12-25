@@ -4,12 +4,11 @@
 //! read, so a delta staged on one root splices onto any later root that
 //! still holds that state (see [`super::splice`]).
 
-use std::collections::BTreeSet;
-
 use worth_id::{BranchId, HomeIncarnation};
 
 use super::apply::changes_of;
 use super::feed::feed_indexes;
+use super::logged::PreparedCommitBytes;
 use super::movement::Move;
 use super::opened::Opened;
 use super::record::{Advance, CommitRecord, RootDelta};
@@ -17,11 +16,10 @@ use super::relation::relation_epoch;
 use super::root::{DbRoot, MAIN};
 use super::splice::{Node, Staged, StagedNode, Step};
 use super::RefOp;
-use crate::git::{commit_id, transition, Movement, Snapshot};
+use crate::git::{transition, Movement, Snapshot};
 use crate::pages::Spilled;
 use crate::schema::Schema;
 use crate::Error;
-use worth_value::encode_column;
 
 /// Stages `delta` against `base`, with `sealed` as the commit's head when
 /// sealing already built it.
@@ -31,6 +29,17 @@ pub fn stage(
     delta: &RootDelta,
     sealed: Option<Snapshot>,
 ) -> Result<Staged, Error> {
+    stage_prepared(base, schema, delta, sealed).map(|(staged, _)| staged)
+}
+
+/// Stages `delta` against `base` and returns the canonical encoded bytes of
+/// any leading `CommitRecord` so publication can splice them without a second encode.
+pub fn stage_prepared(
+    base: &DbRoot,
+    schema: &Schema,
+    delta: &RootDelta,
+    sealed: Option<Snapshot>,
+) -> Result<(Staged, Option<PreparedCommitBytes>), Error> {
     let mut staged = Staged {
         steps: Vec::new(),
         commit: None,
@@ -39,6 +48,7 @@ pub fn stage(
         changes: Vec::new(),
         footprint: Vec::new(),
     };
+    let mut encoded_commit = None;
     let delta = delta.warmed(base.home_rows.pages())?;
     match &*delta {
         RootDelta::Transaction {
@@ -49,14 +59,18 @@ pub fn stage(
             let mut next = base.next_branch;
             let mut sealed = sealed;
             for (index, op) in ops.iter().enumerate() {
-                // One row history supplies the snapshot, effects and receipt.
-                // Following ref edits observe earlier edits to the same ref.
                 if index != 0 && matches!(op, RefOp::PublishCommit(_) | RefOp::MoveRef { .. }) {
                     return Err(Error::Corrupt("landing must lead ref transaction"));
                 }
                 match op {
                     RefOp::PublishCommit(commit) => {
-                        stage_commit(base, schema, commit, sealed.take(), &mut staged)?
+                        encoded_commit = Some(stage_commit(
+                            base,
+                            schema,
+                            commit,
+                            sealed.take(),
+                            &mut staged,
+                        )?);
                     }
                     RefOp::MoveRef { branch, movement } => {
                         stage_move(base, schema, branch, movement, &mut staged)?
@@ -149,7 +163,7 @@ pub fn stage(
                 .push(Step::Incarnation(HomeIncarnation::new(*number)));
         }
     }
-    Ok(staged)
+    Ok((staged, encoded_commit))
 }
 
 fn retire_branch(staged: &mut Staged, branch: BranchId) {
@@ -244,9 +258,9 @@ fn stage_commit(
     base: &DbRoot,
     schema: &Schema,
     commit: &CommitRecord,
-    sealed: Option<Snapshot>,
+    mut sealed: Option<Snapshot>,
     staged: &mut Staged,
-) -> Result<(), Error> {
+) -> Result<PreparedCommitBytes, Error> {
     let reference = *base.reference(commit.branch)?;
     if !reference.is_live()
         && commit
@@ -258,13 +272,16 @@ fn stage_commit(
             branch: commit.branch,
         });
     }
-    let (id, parents, clock) = commit.identity(base)?;
+    let (id, parents, clock, encoded) = commit.identity(base)?;
     let head = base.graph.get(reference.head)?;
-    let changes = changes_of(&head.snapshot.rows, &commit.writes)?;
+    let on_original_head = sealed.is_some();
+    let changes = match sealed.as_mut().and_then(|s| s.sealed_changes.take()) {
+        Some(changes) if changes.len() == commit.writes.len() => changes,
+        _ => changes_of(&head.snapshot.rows, &commit.writes)?,
+    };
     if !reference.is_live() {
         super::stages::check_sealed_transfer(base, commit, &changes)?;
     }
-    let on_original_head = sealed.is_some();
     let mut snapshot = match sealed {
         Some(snapshot) => snapshot,
         None => {
@@ -282,6 +299,7 @@ fn stage_commit(
                 indexes,
                 derived: None,
                 cold: None,
+                sealed_changes: None,
             }
         }
     };
@@ -370,29 +388,5 @@ fn stage_commit(
     staged.changes = changes;
     staged.commit = Some(id);
     staged.branch = Some(commit.branch);
-    Ok(())
-}
-
-/// The branches `footprint` names, ascending and once each.
-pub fn lanes_of(footprint: &[BranchId]) -> Vec<BranchId> {
-    let lanes: BTreeSet<BranchId> = footprint.iter().copied().collect();
-    lanes.into_iter().collect()
-}
-
-type CommitIdentity = (worth_id::CommitId, Vec<worth_id::CommitId>, u64);
-
-impl CommitRecord {
-    fn identity(&self, base: &DbRoot) -> Result<CommitIdentity, Error> {
-        let reference = base.reference(self.branch)?;
-        let clock = base.next_clock(reference, self.merge_source())?;
-        let mut parents = vec![reference.head];
-        parents.extend(self.merge_source());
-        let id = commit_id(&parents, clock, encode_column(self)?.as_bytes());
-        Ok((id, parents, clock))
-    }
-
-    /// The id a publication row may reference without entering the hash.
-    pub fn landed_id(&self, base: &DbRoot) -> Result<worth_id::CommitId, Error> {
-        Ok(self.identity(base)?.0)
-    }
+    Ok(encoded)
 }

@@ -106,6 +106,11 @@ impl BlobReader {
         self.pin
     }
 
+    /// Retain the object pin along with its decoded chunk list for durability checks.
+    pub(super) fn into_pin_and_chunks(self) -> (BlobPin, Vec<ChunkId>) {
+        (self.pin, self.chunks)
+    }
+
     /// SHA-256 of the complete representation held by this reader's pin.
     pub fn content_digest(&self) -> [u8; 32] {
         self.pin.id().to_bytes()

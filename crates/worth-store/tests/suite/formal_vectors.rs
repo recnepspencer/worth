@@ -87,6 +87,31 @@ struct Observed {
 const WAL: &str = "wal/0000000000000001.wal";
 const AFTER_CHECKPOINT: &str = "wal/0000000000000002.wal";
 
+pub(crate) fn published_covered(disk: &RamDisk, manifest: &[u8]) -> u64 {
+    let mut covered = u64::from_le_bytes(manifest[36..44].try_into().unwrap());
+    let home = &manifest[8..24];
+    let epoch = u32::from_le_bytes(manifest[24..28].try_into().unwrap());
+    if let Some(tail) = disk.contents("durable_tail") {
+        let mut best_seq = 0_u64;
+        for slot in tail.as_chunks::<64>().0.iter().take(2) {
+            if &slot[0..8] != b"WRSTAIL1" || &slot[8..24] != home {
+                continue;
+            }
+            let slot_epoch = u32::from_le_bytes(slot[24..28].try_into().unwrap());
+            let crc = u32::from_le_bytes(slot[60..64].try_into().unwrap());
+            if slot_epoch == epoch && crc == crc32c(&slot[0..60]) {
+                let seq = u64::from_le_bytes(slot[32..40].try_into().unwrap());
+                let floor = u64::from_le_bytes(slot[40..48].try_into().unwrap());
+                if seq >= best_seq {
+                    best_seq = seq;
+                    covered = covered.max(floor);
+                }
+            }
+        }
+    }
+    covered
+}
+
 // This trace writes only strict or memory records of six bytes. Until
 // injected damage, every frame on media was fully synced. Measure the
 // valid prefix independently from the fixed layout and frame CRCs.
@@ -113,7 +138,7 @@ fn observed(disk: &RamDisk, op: &'static str, lsn: u64, receipts: u64, refused: 
         readable,
         epoch: u64::from(u32::from_le_bytes(manifest[24..28].try_into().unwrap())),
         cut: u64::from_le_bytes(manifest[28..36].try_into().unwrap()),
-        covered: u64::from_le_bytes(manifest[36..44].try_into().unwrap()),
+        covered: published_covered(disk, &manifest),
     }
 }
 

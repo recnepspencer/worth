@@ -11,13 +11,16 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use worth_id::{BranchId, CommitSeq, RefusalKind, Stamp};
-use worth_relational::{admit, apply, ActAsPrincipalOp, ActOp, GatePass, GatedOp};
+use worth_id::{BranchId, CommitSeq, EntityId, RefusalKind, Stamp};
+use worth_relational::{
+    admit, apply, ActAsPrincipalOp, ActOp, GatePass, GatedOp, InvariantSetDigest,
+};
 use worth_relational::{DbRoot, LogPosition, Prepared, ReadView, Reader, Tx};
 use worth_store::BlobStore;
 use worth_value::Timestamp;
 
-use super::Home;
+use super::publish::group::{FenceCheck, Submission};
+use super::{CommitOutcome, Home};
 use crate::Error;
 
 /// A sealed commit settled in memory over the root it began on, never
@@ -46,6 +49,9 @@ enum Evidence {
 struct Freshness {
     requires_time: bool,
     lease_deadline: Option<Timestamp>,
+    actor: Option<EntityId>,
+    preview_at: Timestamp,
+    invariant_digest: InvariantSetDigest,
 }
 
 impl CommitPreview {
@@ -74,6 +80,28 @@ impl CommitPreview {
     /// outputs stored, held in memory, over the home's committed blobs.
     pub fn blobs(&self) -> &BlobStore {
         &self.blobs
+    }
+
+    /// Publishes this already-settled preview directly without re-running
+    /// settlement, provided `(head, authority, policy)` has not moved since
+    /// previewing. Returns a typed refusal (`HeadMoved` or `Conflict`) if
+    /// anything moved, leaving the home untouched.
+    pub fn publish(self) -> CommitOutcome {
+        let (prepared, fresh) = match self.evidence {
+            Evidence::Action(prepared, fresh) => (prepared, fresh),
+            Evidence::Merge(..) => return CommitOutcome::ProvenNoEffect(Error::MergePlanChanged),
+        };
+        let admitted = match fresh.actor {
+            None => admit::<ActOp>(&self.home.shared.admission).map(|pass| {
+                self.home
+                    .publish_preview_admitted(&pass, prepared, self.base, self.blobs, fresh)
+            }),
+            Some(_) => admit::<ActAsPrincipalOp>(&self.home.shared.admission).map(|pass| {
+                self.home
+                    .publish_preview_admitted(&pass, prepared, self.base, self.blobs, fresh)
+            }),
+        };
+        admitted.unwrap_or_else(CommitOutcome::ProvenNoEffect)
     }
 
     /// Whether what `views` of the settled head disclosed may still be
@@ -175,13 +203,17 @@ impl Home {
             return Err(Error::ForeignView);
         }
         self.rollout_admits(&mut tx)?;
+        let preview_at = self.now()?;
         if tx.requires_clock() {
-            tx.refresh_authority(self.now()?)?;
+            tx.refresh_authority(preview_at)?;
         }
         tx.check_lease_standing()?;
         let fresh = Freshness {
             requires_time: tx.requires_clock(),
             lease_deadline: tx.lease_deadline(),
+            actor: tx.actor(),
+            preview_at,
+            invariant_digest: self.shared.schema.invariant_digest(),
         };
         let base = tx.opening_root().clone();
         let blobs = self.shared.store.blobs().overlay();
@@ -233,6 +265,55 @@ impl Home {
         let lsn = (self.last_lsn().get().checked_add(1)).ok_or(worth_store::Error::Exhausted)?;
         let stamp = Stamp::new(self.store().epoch(), CommitSeq::new(lsn));
         Ok(LogPosition { lsn, stamp })
+    }
+
+    fn publish_preview_admitted<Op: GatedOp>(
+        &self,
+        pass: &GatePass<Op>,
+        prepared: Box<Prepared>,
+        base: Arc<DbRoot>,
+        blobs: BlobStore,
+        fresh: Freshness,
+    ) -> CommitOutcome {
+        if let Err(closed) = pass.recheck(&self.shared.admission) {
+            return CommitOutcome::ProvenNoEffect(closed);
+        }
+        let branch = prepared.branch();
+        let expected = match base.reference(branch) {
+            Ok(reference) => reference.token(base.home),
+            Err(error) => return CommitOutcome::ProvenNoEffect(error),
+        };
+        let mut branches = vec![branch];
+        branches.extend(prepared.adopted());
+        let strict = prepared.durable();
+        let action = Submission {
+            home: self.clone(),
+            branch,
+            lease: super::leases::single_subject(prepared.delta()),
+            requires_time: fresh.requires_time,
+            lease_deadline: fresh.lease_deadline,
+            fence: pass.fence(),
+            expected: Some(expected),
+            check: FenceCheck::Preview {
+                base,
+                invariant_digest: fresh.invariant_digest,
+                actor: fresh.actor,
+                preview_at: fresh.preview_at,
+            },
+            prepared,
+            blobs,
+        };
+        if strict && branches.len() == 1 {
+            return self.submit(pass, action);
+        }
+        let lanes = match self.lanes(&branches) {
+            Ok(lanes) => lanes,
+            Err(refused) => return CommitOutcome::ProvenNoEffect(refused),
+        };
+        let mut wakes = Vec::new();
+        let outcome = self.publish_submission(pass, &lanes, action, &mut wakes);
+        self.release_lanes(lanes, wakes);
+        outcome
     }
 }
 

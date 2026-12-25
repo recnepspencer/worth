@@ -38,7 +38,7 @@ fn a_full_batch_assigns_one_contiguous_durable_prefix_or_refuses_before_append()
     let spent = store.media_counters().since(&before);
     assert_eq!(
         (spent.writes, spent.full_syncs, spent.atomic_replaces),
-        (1, 1, 1)
+        (2, 2, 0)
     );
     disk.crash();
     drop(store);
@@ -64,7 +64,10 @@ fn a_record_larger_than_a_group_stays_intact_behind_a_small_predecessor() {
         .unwrap();
     assert_eq!(last.lsn().get(), 2);
     let spent = store.media_counters().since(&before);
-    assert_eq!((spent.writes, spent.full_syncs), (1, 1));
+    assert_eq!(
+        (spent.writes, spent.full_syncs, spent.atomic_replaces),
+        (2, 2, 0)
+    );
     assert!(matches!(
         store.commit_batch(&[b"x", &large, b"y"], strict),
         Err(Error::TooLarge { .. })
@@ -79,17 +82,44 @@ fn a_record_larger_than_a_group_stays_intact_behind_a_small_predecessor() {
 const THREADS: usize = 16;
 const PER_THREAD: usize = 8;
 
-fn slow_store(policy: WalGroupCommitPolicy) -> Store {
+fn slow_store(
+    policy: WalGroupCommitPolicy,
+) -> (
+    Store,
+    Arc<std::sync::atomic::AtomicU64>,
+    Arc<std::sync::atomic::AtomicU64>,
+) {
     let disk = RamDisk::new();
-    let media = ScriptedMedia::new(RamMedia::new(&disk)).with_sync_delay(Duration::from_millis(3));
-    Store::open(media, config(1).with_group_commit(policy))
+    let wal_syncs = Arc::new(std::sync::atomic::AtomicU64::new(0));
+    let tail_syncs = Arc::new(std::sync::atomic::AtomicU64::new(0));
+    let (w, t) = (wal_syncs.clone(), tail_syncs.clone());
+    let media = ScriptedMedia::new(RamMedia::new(&disk))
+        .with_sync_delay(Duration::from_millis(3))
+        .with_hook(move |op, name, at| {
+            if op == MediaOp::Sync && at == Landing::After {
+                if name.starts_with("wal/") {
+                    w.fetch_add(1, Ordering::Relaxed);
+                } else if name == "durable_tail" {
+                    t.fetch_add(1, Ordering::Relaxed);
+                }
+            }
+            Ok(())
+        });
+    let store = Store::open(media, config(1).with_group_commit(policy))
         .unwrap()
-        .0
+        .0;
+    (store, wal_syncs, tail_syncs)
 }
 
-/// Commits from every thread at once; returns the full syncs they cost.
-fn concurrent_strict_commits(store: &Arc<Store>) -> u64 {
+/// Commits from every thread at once; returns the WAL full syncs they cost.
+fn concurrent_strict_commits(
+    store: &Arc<Store>,
+    wal_syncs: &std::sync::atomic::AtomicU64,
+    tail_syncs: &std::sync::atomic::AtomicU64,
+) -> u64 {
     let before = store.media_counters();
+    let w0 = wal_syncs.load(Ordering::Relaxed);
+    let t0 = tail_syncs.load(Ordering::Relaxed);
     let threads: Vec<_> = (0..THREADS)
         .map(|thread| {
             let store = store.clone();
@@ -120,14 +150,18 @@ fn concurrent_strict_commits(store: &Arc<Store>) -> u64 {
         "every LSN issued exactly once"
     );
     let spent = store.media_counters().since(&before);
-    assert!(spent.atomic_replaces > 0 && spent.atomic_replaces <= spent.full_syncs);
-    spent.full_syncs
+    let w = wal_syncs.load(Ordering::Relaxed) - w0;
+    let t = tail_syncs.load(Ordering::Relaxed) - t0;
+    assert_eq!(spent.atomic_replaces, 0);
+    assert!(t > 0 && t <= w);
+    w
 }
 
 #[test]
 fn concurrent_strict_commits_share_syncs_in_cohorts() {
-    let store = Arc::new(slow_store(WalGroupCommitPolicy::default()));
-    let syncs = concurrent_strict_commits(&store);
+    let (store, wal_syncs, tail_syncs) = slow_store(WalGroupCommitPolicy::default());
+    let store = Arc::new(store);
+    let syncs = concurrent_strict_commits(&store, &wal_syncs, &tail_syncs);
     assert!(
         syncs < (THREADS * PER_THREAD) as u64 / 2,
         "{syncs} syncs for {} commits",
@@ -146,7 +180,11 @@ fn a_waiting_receipt_covers_the_prefix_synced_during_publication() {
     let waiter = appended.clone();
     let media = ScriptedMedia::new(RamMedia::new(&disk)).with_payload_hook(Box::new(
         move |op, name, at, bytes| {
-            if name == "manifest" && at == Landing::Before && pause.swap(false, Ordering::SeqCst) {
+            if op == MediaOp::Write
+                && name == "durable_tail"
+                && at == Landing::Before
+                && pause.swap(false, Ordering::SeqCst)
+            {
                 gate.wait();
                 gate.wait();
             } else if op == MediaOp::Append && at == Landing::After && bytes.ends_with(b"waiter") {
@@ -177,17 +215,19 @@ fn a_waiting_receipt_covers_the_prefix_synced_during_publication() {
         assert!(matches!(third, Ok(Commit::Pending(_))));
         assert!(matches!(fourth, Ok(Commit::Pending(_))));
     });
+    let manifest = disk.contents("manifest").unwrap();
     assert_eq!(
-        disk.contents("manifest").unwrap()[36..44],
-        3_u64.to_le_bytes()
+        super::formal_vectors::published_covered(&disk, &manifest),
+        3
     );
 }
 
 #[test]
 fn a_one_record_cohort_policy_syncs_every_commit_alone() {
-    let store = Arc::new(slow_store(WalGroupCommitPolicy::new(1, 1 << 20).unwrap()));
+    let (store, wal_syncs, tail_syncs) = slow_store(WalGroupCommitPolicy::new(1, 1 << 20).unwrap());
+    let store = Arc::new(store);
     assert_eq!(
-        concurrent_strict_commits(&store),
+        concurrent_strict_commits(&store, &wal_syncs, &tail_syncs),
         (THREADS * PER_THREAD) as u64
     );
 }

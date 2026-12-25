@@ -144,9 +144,18 @@ impl Home {
                 self.cover_held_tail()?;
             }
             self.checkpoint_unlocked()?;
+        } else if opened {
+            self.store().fence_tail()?;
         }
         self.shared.admission.advance(HomeLifecycle::Closed);
         Ok(())
+    }
+
+    /// Durably advances the on-disk `durable_tail` floor to the synced WAL tip.
+    /// Useful under [`worth_store::TailFence::WalDurable`] before handing a
+    /// directory to an external read-only snapshot reader.
+    pub fn fence_tail(&self) -> Result<u64, Error> {
+        Ok(self.store().fence_tail()?.get())
     }
 
     /// Refuses with the census while any holder is live, then seals the

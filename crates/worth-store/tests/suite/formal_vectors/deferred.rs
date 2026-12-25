@@ -24,7 +24,7 @@ fn observation(disk: &RamDisk, store: &Store, op: &'static str, at: [u64; 2]) ->
         lsn: store.last_lsn().get(),
         receipts,
         cut: u64::from_le_bytes(manifest[28..36].try_into().unwrap()),
-        covered: u64::from_le_bytes(manifest[36..44].try_into().unwrap()),
+        covered: published_covered(disk, &manifest),
         synced,
         readable: synced,
         refused: false,

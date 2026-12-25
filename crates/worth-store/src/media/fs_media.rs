@@ -213,14 +213,20 @@ impl Media for FsMedia {
         self.check(name)?;
         let fail = |e: io::Error| Error::io(MediaOp::Write, name, &e);
         self.ensure_parent(name).map_err(fail)?;
-        if let Some(handle) = self.appends.get(name) {
+        if name == "durable_tail" {
+            let handle = self
+                .appends
+                .get_or_open(name, || {
+                    let file = self.open_file(name, &Self::retained_file())?;
+                    let len = file.metadata()?.len();
+                    Ok(AppendHandle { file, len })
+                })
+                .map_err(fail)?;
             let mut handle = Self::guard(&handle);
             write_all_at(&handle.file, bytes, offset).map_err(fail)?;
             handle.len = handle.len.max(offset + usize_to_u64(bytes.len()));
         } else {
-            let file = self
-                .open_file(name, &Self::read_write(true))
-                .map_err(fail)?;
+            let file = self.open_file(name, &Self::retained_file()).map_err(fail)?;
             write_all_at(&file, bytes, offset).map_err(fail)?;
         }
         self.counters.write(bytes.len());

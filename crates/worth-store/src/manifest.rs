@@ -7,10 +7,12 @@
 //! checkpoint still needs.
 
 mod reserve;
+mod tail;
 mod voter;
 pub(crate) use reserve::Deferred;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard};
+pub(crate) use tail::{decode_tail, read_tail, TailWriter, TAIL_NAME};
 pub(crate) use voter::VoterState;
 pub use voter::{ClusterConfig, ClusterGenesis, ClusterId, LogCoord, MemberKey, StoreRole};
 
@@ -211,6 +213,8 @@ static NEXT_OPEN: AtomicU64 = AtomicU64::new(1);
 pub(crate) struct OpenManifest {
     open: u64,
     current: Mutex<Manifest>,
+    /// Alternating ping-pong durable watermark, always locked inside `current`.
+    pub(super) tail: Mutex<TailWriter>,
     health: Health,
     /// The clean recovery whose epoch is not yet published, if any.
     deferred: Mutex<Option<Deferred>>,
@@ -232,10 +236,16 @@ impl Coverage {
 impl OpenManifest {
     /// `current` is published; with `deferred`, its epoch is not yet the
     /// one this open issues (see [`OpenManifest::reserve`]).
-    pub(crate) fn new(current: Manifest, health: Health, deferred: Option<Deferred>) -> Self {
+    pub(crate) fn new(
+        current: Manifest,
+        health: Health,
+        deferred: Option<Deferred>,
+        tail: TailWriter,
+    ) -> Self {
         Self {
             open: NEXT_OPEN.fetch_add(1, Ordering::Relaxed),
             current: Mutex::new(current),
+            tail: Mutex::new(tail),
             health,
             reserved: AtomicBool::new(deferred.is_none()),
             deferred: Mutex::new(deferred),
@@ -270,12 +280,27 @@ impl OpenManifest {
     /// Enter without WAL leadership or its lock. Sample under the manifest
     /// guard so one publication covers cohorts synced while we waited.
     /// The WAL guard is released by synced_through before any media I/O.
+    /// When `pin_tail` is false (`TailFence::WalDurable`), the WAL full sync
+    /// suffices without advancing `durable_tail`.
     pub(crate) fn cover(
         &self,
         media: &dyn Media,
         wal: &WalLog,
         requested: u64,
+        pin_tail: bool,
     ) -> Result<Coverage, Error> {
+        if !pin_tail {
+            self.health.check()?;
+            let synced = wal.synced_through();
+            if synced < requested {
+                return Err(Error::ForeignCommit);
+            }
+            self.health.check()?;
+            return Ok(Coverage {
+                open: self.open,
+                through: synced,
+            });
+        }
         let mut current = self.lock()?;
         let synced = wal.synced_through();
         if synced < requested {
@@ -283,9 +308,11 @@ impl OpenManifest {
         }
         self.health.check()?;
         if current.durable_through < requested {
-            let result = current
-                .encode_through(synced)
-                .and_then(|bytes| media.atomic_replace(MANIFEST_NAME, &bytes));
+            let mut tail = self
+                .tail
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let result = tail.write_next(media, current.home, current.epoch, synced);
             if let Err(error) = result {
                 self.health.fuse(&error);
                 return Err(error);

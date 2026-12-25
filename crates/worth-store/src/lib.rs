@@ -80,7 +80,9 @@ pub use cluster::{
 };
 pub use config::{StoreConfig, DEFAULT_MAX_COMMIT_BYTES, MAX_PROTOCOL_COMMIT_BYTES};
 pub use crc32c::crc32c;
-pub use durability::{AppendFailure, Commit, Durability, DurablyCommitted, Lsn, PendingCommit};
+pub use durability::{
+    AppendFailure, Commit, Durability, DurablyCommitted, Lsn, PendingCommit, TailFence,
+};
 pub use enrollment::{ArchiveEnd, ArchiveId, ArchiveState, ArchiveStatus, RangeReceipt};
 pub use error::{BudgetResource, Error, MediaOp};
 pub use manifest::{ClusterConfig, ClusterGenesis, ClusterId, LogCoord, MemberKey, StoreRole};

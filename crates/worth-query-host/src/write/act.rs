@@ -47,7 +47,7 @@ pub(crate) fn act<P, A: WorthAction, R, E: From<Error>>(
         run,
     )?;
     match run {
-        Run::Fresh => fresh(core, (branch, actor), &action, write),
+        Run::Fresh => fresh(core, (branch, actor), FreshRun::Attempt(&action, write)),
         Run::Keyed { key, request } => {
             // A caller cannot substitute a less privileged action or subject
             // to replay a receipt. Approved plans already bind both.
@@ -60,44 +60,98 @@ pub(crate) fn act<P, A: WorthAction, R, E: From<Error>>(
     }
 }
 
-fn fresh<P, A, R, E: From<Error>>(
+enum FreshRun<'a, P, W, F> {
+    Attempt(&'a ActionRun<'a>, F),
+    Preview(Option<super::StagedPreview<P, W>>),
+}
+
+fn fresh<P, A, R, E: From<Error>, F: FnMut(&mut Draft<'_, P, A>) -> Result<R, E>>(
     core: &Arc<Core>,
     (branch, actor): (BranchId, Reader),
-    action: &ActionRun,
-    mut write: impl FnMut(&mut Draft<'_, P, A>) -> Result<R, E>,
+    mut run: FreshRun<'_, P, R, F>,
 ) -> Result<Acted<R>, E> {
-    for attempts in 1..=ATTEMPTS {
-        let mut tx = core.open_tx(branch, actor, FrontDoorOp::Act)?;
-        let view = tx.view().map_err(Error::from)?;
-        // Everything the attempt answers, a refusal included, rests on
-        // what its writes disclosed through `view`.
-        let attempt = || -> Result<Ended<R>, E> {
-            action.seal(core, &mut tx)?;
-            let decl = Some(action.decl());
-            let (answer, log) = super::write_in(core, (&mut tx, &view), decl, &mut write)?;
-            action.fence(&mut tx, actor.principal())?;
-            super::note(core, &mut tx, actor.principal(), log.summary)?;
-            let fenced = tx.head_fenced();
-            Ok(match core.rel.commit(tx) {
+    let limit = match &run {
+        FreshRun::Attempt(..) => ATTEMPTS,
+        FreshRun::Preview(_) => 1,
+    };
+    for attempts in 1..=limit {
+        let (views, deadline, attempt_result): (
+            Vec<worth_relational::ReadView>,
+            Option<worth_value::Timestamp>,
+            Result<(R, bool, CommitOutcome), E>,
+        ) = match &mut run {
+            FreshRun::Preview(staged) => {
+                let Some(super::StagedPreview {
+                    core: origin,
+                    actor: owner,
+                    preview,
+                    written,
+                    views,
+                    deadline,
+                    ..
+                }) = staged.take()
+                else {
+                    return Err(Error::ReleaseUnavailable.into());
+                };
+                if !Arc::ptr_eq(&origin, core) || owner != actor {
+                    return Err(Error::from(worth_relational::Error::ForeignView).into());
+                }
+                (views, deadline, Ok((written, true, preview.publish())))
+            }
+            FreshRun::Attempt(action, write) => {
+                let mut tx = core.open_tx(branch, actor, FrontDoorOp::Act)?;
+                let view = tx.view().map_err(Error::from)?;
+                let result = (|| -> Result<(R, bool, CommitOutcome), E> {
+                    action.seal(core, &mut tx)?;
+                    let decl = Some(action.decl());
+                    let (answer, log) = super::write_in(core, (&mut tx, &view), decl, &mut *write)?;
+                    action.fence(&mut tx, actor.principal())?;
+                    super::note(core, &mut tx, actor.principal(), log.summary)?;
+                    let fenced = tx.head_fenced();
+                    Ok((answer, fenced, core.rel.commit(tx)))
+                })();
+                let deadline = action.deadline(&[&view])?;
+                (vec![view], deadline, result)
+            }
+        };
+        let ended = match attempt_result {
+            Ok((answer, fenced, outcome)) => match outcome {
                 CommitOutcome::Committed(receipt) => {
                     let committed = landed(core, (branch, actor), receipt, attempts);
-                    Ended::Answered(Acted::Executed(answer, committed))
+                    Ok(Ended::Answered(Acted::Executed(answer, committed)))
                 }
-                CommitOutcome::ProvenNoEffect(error) if !fenced && lost_race(&error) => Ended::Lost,
+                CommitOutcome::ProvenNoEffect(error) if !fenced && lost_race(&error) => {
+                    Ok(Ended::Lost)
+                }
                 CommitOutcome::ProvenNoEffect(error) if error.is_fatal() => {
-                    Ended::HomeFailed(error)
+                    Ok(Ended::HomeFailed(error))
                 }
-                CommitOutcome::ProvenNoEffect(error) => return Err(Error::from(error).into()),
-                CommitOutcome::Indeterminate(error) => Ended::Answered(Acted::indeterminate(error)),
-            })
+                CommitOutcome::ProvenNoEffect(error) => Err(Error::from(error).into()),
+                CommitOutcome::Indeterminate(error) => {
+                    Ok(Ended::Answered(Acted::indeterminate(error)))
+                }
+            },
+            Err(refused) => Err(refused),
         };
-        let answer = match attempt() {
+        let answer = match ended {
             Ok(Ended::Lost) => continue,
             Ok(Ended::HomeFailed(error)) => return Err(Error::from(error).into()),
             Ok(Ended::Answered(reply)) => Ok(reply),
             Err(refused) => Err(refused),
         };
-        return withheld(action.release_after(core, Some(&view), || Ok(answer)));
+        return match &run {
+            FreshRun::Attempt(action, _) => {
+                withheld(action.release_after(core, views.first(), || Ok(answer)))
+            }
+            FreshRun::Preview(_) => {
+                let refs: Vec<&worth_relational::ReadView> = views.iter().collect();
+                withheld(core.release_after(
+                    worth_home::ReleaseFence::Views(&refs),
+                    deadline,
+                    || Ok(answer),
+                ))
+            }
+        };
     }
     Err(Error::Contended { attempts: ATTEMPTS }.into())
 }
@@ -187,4 +241,16 @@ impl Committed {
     pub fn effects(&self) -> &[u64] {
         self.receipt.effects()
     }
+}
+
+/// Publishes `staged` directly without re-running settlement if
+/// `(head, authority, policy)` has not moved since previewing.
+pub(crate) fn publish_preview<P, W>(
+    core: &Arc<Core>,
+    actor: Reader,
+    staged: super::StagedPreview<P, W>,
+) -> Result<Acted<W>, Error> {
+    type Unused<P, W> = fn(&mut Draft<'_, P, ()>) -> Result<W, Error>;
+    let branch = staged.branch;
+    fresh::<P, (), W, Error, Unused<P, W>>(core, (branch, actor), FreshRun::Preview(Some(staged)))
 }

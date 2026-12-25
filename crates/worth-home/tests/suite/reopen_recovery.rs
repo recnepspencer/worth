@@ -282,13 +282,12 @@ fn interrupt_incarnations(
     let baseline = wal();
     let mut frame = 0;
     for cycle in 1..=CYCLES {
-        // Before and after manifest coverage of the fully synced record.
-        let edge = if cycle % 2 == 0 {
-            FaultEffect::CrashAfter
+        // Before and after durable_tail coverage of the fully synced record.
+        let plan = if cycle % 2 == 0 {
+            FaultPlan::crash_at(MediaOp::Sync, 3, FaultEffect::CrashAfter)
         } else {
-            FaultEffect::CrashBefore
+            FaultPlan::crash_at(MediaOp::Write, 1, FaultEffect::CrashBefore)
         };
-        let plan = FaultPlan::crash_at(MediaOp::AtomicReplace, 2, edge);
         let opened = Home::open(RamMedia::with_faults(disk, plan), schema(), config.clone());
         // Only a reply lost after its coverage leaves a clean image.
         if cycle % 2 == 1 && cycle > 1 {
@@ -312,7 +311,7 @@ fn interrupt_incarnations(
     // Fail publication of the checkpoint that bounds a run of lost
     // replies. A failed checkpoint must not add another incarnation.
     for _ in 0..2 {
-        let plan = FaultPlan::crash_at(MediaOp::AtomicReplace, 3, FaultEffect::CrashBefore);
+        let plan = FaultPlan::crash_at(MediaOp::AtomicReplace, 2, FaultEffect::CrashBefore);
         let opened = Home::open(RamMedia::with_faults(disk, plan), schema(), config.clone());
         assert!(opened.is_err());
         assert_eq!(wal(), baseline + frame * CYCLES);

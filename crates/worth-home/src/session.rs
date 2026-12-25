@@ -64,6 +64,47 @@ impl Submission {
                 }
                 super::replay::custody_admits(root, node, *reverting)?;
             }
+            FenceCheck::Preview {
+                base,
+                invariant_digest,
+                actor,
+                preview_at,
+            } => {
+                if self.home.shared.schema.invariant_digest() != *invariant_digest {
+                    return Err(Error::Conflict(
+                        worth_relational::ConflictReason::ReadSetChanged,
+                    ));
+                }
+                let before = base.reference(self.branch)?;
+                let current = root.reference(self.branch)?;
+                if current.token(root.home) != before.token(base.home) {
+                    return Err(Error::HeadMoved {
+                        branch: self.branch,
+                    });
+                }
+                if current.sharing != before.sharing || !root.authority_unchanged(base)? {
+                    return Err(Error::Conflict(
+                        worth_relational::ConflictReason::ReadSetChanged,
+                    ));
+                }
+                if let Some(principal) = *actor {
+                    let now = self.home.now()?;
+                    let prior =
+                        self.home
+                            .posture_on_root(base, self.branch, principal, *preview_at)?;
+                    // `root` has identical branch head, sharing, and authority
+                    // clusters as `base`, so only clock-dependent grant windows
+                    // can change posture between `preview_at` and `now`.
+                    let live = self
+                        .home
+                        .posture_on_root(base, self.branch, principal, now)?;
+                    if live != prior {
+                        return Err(Error::Conflict(
+                            worth_relational::ConflictReason::ReadSetChanged,
+                        ));
+                    }
+                }
+            }
         }
         let mut decision = self.home.validate_prepared(&self.prepared, root)?;
         if let Some((delta, _)) = &mut decision

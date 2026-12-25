@@ -189,7 +189,8 @@ fn a_panicking_window_cannot_strand_a_later_commits_subscriber() {
     assert!(lead.finish("leader").is_committed());
     assert!(next.finish("panicking callback"));
     let receipt = follower.finish("follower").into_result().unwrap();
-    assert_eq!(home.media_counters().since(&before).full_syncs, 1);
+    // One WAL full sync for the group plus two durable_tail syncs (leader + group).
+    assert_eq!(home.media_counters().since(&before).full_syncs, 3);
     assert_eq!(calls.load(Ordering::SeqCst), 1);
     let (changes, missed) = told(&b);
     assert_eq!(

@@ -37,12 +37,10 @@ fn memory_only_commits_touch_no_media_until_a_stronger_commit() {
     assert!(matches!(strict, Commit::Durable(_)));
     let flushed = spent(&store, &before);
     assert_eq!(
-        (flushed.writes, flushed.full_syncs),
-        (1, 1),
-        "one cohort, one write, one full sync"
+        (flushed.writes, flushed.full_syncs, flushed.atomic_replaces),
+        (2, 2, 0),
+        "one WAL cohort write+sync and one ping-pong durable_tail write+sync, zero atomic replaces"
     );
-
-    assert_eq!(flushed.atomic_replaces, 1);
     let settled = store.media_counters();
     for (n, open) in pending.into_iter().enumerate() {
         assert_eq!(*store.make_durable(open).unwrap().value(), n as u8);
@@ -78,10 +76,10 @@ fn strict_receipt_costs_one_wal_sync_and_one_manifest_publication() {
         .durable()
         .expect("durable");
     let cost = spent(&store, &before);
-    assert_eq!(cost.atomic_replaces, 1);
+    assert_eq!(cost.atomic_replaces, 0);
     assert_eq!(
         (cost.writes, cost.full_syncs, cost.barrier_syncs),
-        (1, 1, 0)
+        (2, 2, 0)
     );
     assert_eq!(
         (
@@ -106,7 +104,10 @@ fn barrier_sync_is_durable_where_the_media_barrier_survives_power_loss() {
         "RamMedia barriers are power-loss durable"
     );
     let cost = spent(&store, &before);
-    assert_eq!((cost.barrier_syncs, cost.full_syncs), (1, 0));
+    assert_eq!(
+        (cost.barrier_syncs, cost.full_syncs, cost.atomic_replaces),
+        (1, 1, 0)
+    );
 }
 
 #[test]

@@ -141,7 +141,7 @@ fn no_space_then_read_failure_preserve_the_cut_and_allow_a_fresh_open() {
 fn observed(disk: &RamDisk, op: &str, namespaces: u64) -> Vec<(&'static str, String)> {
     let manifest = disk.contents("manifest").unwrap();
     let epoch = u32::from_le_bytes(manifest[24..28].try_into().unwrap());
-    let end = u64::from_le_bytes(manifest[36..44].try_into().unwrap());
+    let end = super::formal_vectors::published_covered(disk, &manifest);
     vec![
         ("op", format!("{op:?}")),
         ("epoch", int(epoch.into())),

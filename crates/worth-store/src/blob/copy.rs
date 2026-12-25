@@ -203,7 +203,7 @@ impl<'a> BulkCopy<'a> {
 /// longer decodes or holds another record than the verified `record`, so a
 /// copy never acknowledges a blob the destination cannot read. Read under
 /// the blob state lock, as a collection reads it: the media takes no lock.
-fn held_matches(
+pub(super) fn held_matches(
     to: &BlobStore,
     blob: BlobId,
     at: Location,

@@ -159,7 +159,8 @@ fn first_action() -> (u64, usize) {
     let before = tip().len();
     let (home, _) = on(RamMedia::new(&disk));
     resize(&home, base, 200).unwrap();
-    let receipt = home.media_counters().file_syncs();
+    // The final sync is durable_tail; the WAL sync just before receipt publication is file_syncs - 1.
+    let receipt = home.media_counters().file_syncs() - 1;
     let appended = tip().split_off(before);
     let frame = |at: usize| {
         let length = <[u8; 4]>::try_from(&appended[at..at + 4]).unwrap();

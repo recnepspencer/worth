@@ -6,7 +6,7 @@ use worth_query_decl::{Action, Declares, WorthAction};
 
 use super::Session;
 use crate::read::PreviewSnapshot;
-use crate::write::Draft;
+use crate::write::{Acted, Draft, StagedPreview};
 use crate::Error;
 
 impl<P> Session<P> {
@@ -36,5 +36,30 @@ impl<P> Session<P> {
     {
         let target = (self.branch()?, self.actor);
         crate::write::preview(&self.core, target, (subject, proof), write, inspect)
+    }
+
+    /// Drafts, settles once, and inspects action `A` as [`Self::preview_act`]
+    /// does, returning both `inspect`'s answer and a [`StagedPreview`] that
+    /// [`Self::publish_preview`] can commit directly without re-running
+    /// settlement while `(head, authority, policy)` stands unchanged.
+    pub fn prepare_preview<A: WorthAction, W, R>(
+        &self,
+        subject: EntityId,
+        proof: Option<&FreshAuthProof>,
+        write: impl FnOnce(&mut Draft<'_, P, A>) -> Result<W, Error>,
+        inspect: impl FnOnce(&W, &PreviewSnapshot<'_, P>) -> Result<R, Error>,
+    ) -> Result<(R, StagedPreview<P, W>), Error>
+    where
+        P: Declares<Action, A>,
+    {
+        let target = (self.branch()?, self.actor);
+        crate::write::prepare_preview(&self.core, target, (subject, proof), write, inspect)
+    }
+
+    /// Publishes an already-settled [`StagedPreview`] directly without
+    /// re-running settlement if `(head, authority, policy)` has not moved.
+    /// Returns a typed refusal if anything moved, leaving the home untouched.
+    pub fn publish_preview<W>(&self, staged: StagedPreview<P, W>) -> Result<Acted<W>, Error> {
+        crate::write::publish_preview(&self.core, self.actor, staged)
     }
 }

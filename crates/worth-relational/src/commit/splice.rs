@@ -313,3 +313,13 @@ fn apply_home(
     root.authority = root.authority.advanced(&changes, at.stamp)?;
     Ok(ids)
 }
+
+/// The branches `footprint` names, ascending and once each.
+pub fn lanes_of(footprint: &[BranchId]) -> Vec<BranchId> {
+    footprint
+        .iter()
+        .copied()
+        .collect::<std::collections::BTreeSet<_>>()
+        .into_iter()
+        .collect()
+}

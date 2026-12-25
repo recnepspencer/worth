@@ -369,7 +369,7 @@ fn cancelled_gesture_can_drain_after_close_seals_the_home() {
         drop(teller);
         assert_eq!(source.media_counters().since(&before).full_syncs, 0);
         assert!(matches!(source.close(), Err(Error::ArchiveBehind)));
-        assert_eq!(source.media_counters().since(&before).full_syncs, 1);
+        assert_eq!(source.media_counters().since(&before).full_syncs, 2);
         assert_eq!(
             storage.archive_status().unwrap().unwrap().acknowledged,
             initial.acknowledged
@@ -380,7 +380,7 @@ fn cancelled_gesture_can_drain_after_close_seals_the_home() {
             .acknowledged
             .unwrap();
         assert_eq!(ack.through(), base.cut.through + 2);
-        assert_eq!(source.media_counters().since(&before).full_syncs, 1);
+        assert_eq!(source.media_counters().since(&before).full_syncs, 2);
         source.close().unwrap();
     });
 }

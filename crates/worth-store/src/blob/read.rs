@@ -36,7 +36,13 @@ impl BlobStore {
     pub fn contains(&self, blob: BlobId) -> Result<bool, Error> {
         match self.beneath(blob)? {
             Some(under) => under.contains(blob),
-            None => Ok(self.inner.state()?.index.object(&blob).is_some()),
+            None => {
+                let state = self.inner.state()?;
+                Ok(state.overlay.as_ref().map_or_else(
+                    || state.index.object(&blob).is_some(),
+                    |m| m.contains(&blob),
+                ))
+            }
         }
     }
 
@@ -70,7 +76,11 @@ impl BlobStore {
         let Some(under) = &self.inner.under else {
             return Ok(None);
         };
-        let held = self.inner.state()?.index.object(&blob).is_some();
+        let state = self.inner.state()?;
+        let held = state.overlay.as_ref().map_or_else(
+            || state.index.object(&blob).is_some(),
+            |m| m.contains(&blob),
+        );
         Ok((!held).then_some(under))
     }
 
@@ -79,6 +89,15 @@ impl BlobStore {
     pub(crate) fn read_bytes(&self, blob: BlobId, quarantine: bool) -> Result<Vec<u8>, Error> {
         if let Some(under) = self.beneath(blob)? {
             return under.read_bytes(blob, false);
+        }
+        if let Some(bytes) = self
+            .inner
+            .state()?
+            .overlay
+            .as_ref()
+            .and_then(|m| m.read_all(&blob))
+        {
+            return Ok(bytes);
         }
         let _pin = self.pin(&mut *self.inner.state()?, blob);
         let record = self.object(blob)?;
@@ -129,6 +148,15 @@ impl BlobStore {
     }
 
     pub(crate) fn object(&self, blob: BlobId) -> Result<ObjectRecord, Error> {
+        if let Some(record) = self
+            .inner
+            .state()?
+            .overlay
+            .as_ref()
+            .and_then(|m| m.object(&blob))
+        {
+            return Ok(record);
+        }
         let locate = |index: &BlobIndex| index.object(&blob).map(|entry| entry.at);
         match self.read_verified(locate, |frame| verified_object(frame, blob))? {
             Checked::Sound(record) => Ok(record),
@@ -155,6 +183,15 @@ impl BlobStore {
         chunk: &ChunkId,
         quarantine: bool,
     ) -> Result<Vec<u8>, Error> {
+        if let Some(bytes) = self
+            .inner
+            .state()?
+            .overlay
+            .as_ref()
+            .and_then(|m| m.chunk(chunk))
+        {
+            return Ok(bytes.to_vec());
+        }
         let locate = |index: &BlobIndex| index.chunk(chunk);
         match self.read_verified(locate, |frame| verified_chunk(frame, chunk))? {
             Checked::Sound(bytes) => Ok(bytes),

@@ -101,7 +101,7 @@ pub use session::{
 pub use worth_query_decl::{BlobSlot, Disclosed, FieldType, Seal, Sealed, WorthObservedChannel};
 pub use write::{
     action_intent, Acted, Committed, Draft, EditStage, EditView, Run, RunKey, SecretSlot,
-    Transition,
+    StagedPreview, Transition,
 };
 
 pub use worth_authz::{
@@ -166,7 +166,7 @@ pub use worth_store::{
     AuditSigner, BackupCut, BackupId, BackupReceipt, BackupRequest, BlobReader, CacheStats,
     DirectoryMode, FsMedia, Media, MediaCounterSnapshot, RamDisk, RamMedia, RangeReceipt,
     ReclaimLimits, ReclaimReport, RecoveryLimits, RecoveryPoint, ReplicaPoint, ReseedReason,
-    ScrubReport, SharedCachePool, SignedAnchor, StorageBudgetEnvelope,
+    ScrubReport, SharedCachePool, SignedAnchor, StorageBudgetEnvelope, TailFence,
 };
 pub use worth_value::{
     BlobRef, Clock, InlineBytes, KeyProvider, KeyVersion, KmsScope, LocalKmsProvider, ManualClock,

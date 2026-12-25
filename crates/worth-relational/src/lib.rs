@@ -101,10 +101,11 @@ pub use worth_value::RankedFootprint;
 pub use commit::{
     apply, check_preview_changes, diff_rows, expectation_digest, follow_identified_edges,
     keep_spills, keyed_fields, keyed_row, lanes_of, moves_relation, record_id, record_key,
-    resplice, settle_unsealed, sharing_fields, sharing_of, splice, stage, unavailable, with_bypass,
-    Advance, Advancing, DbRoot, DeclarationBinding, Destination, Expectation, LogPosition,
-    LoggedDelta, MergeSeal, Move, PendingSpends, Prepared, PreparedLog, RefOp, Remap, RootDelta,
-    SnapshotPin, SnapshotPins, Staged, Step, Validity,
+    resplice, settle_unsealed, sharing_fields, sharing_of, splice, stage, stage_prepared,
+    unavailable, with_bypass, Advance, Advancing, DbRoot, DeclarationBinding, Destination,
+    Expectation, LogPosition, LoggedDelta, MergeSeal, Move, PendingSpends, Prepared,
+    PreparedCommitBytes, PreparedLog, RefOp, Remap, RootDelta, SnapshotPin, SnapshotPins, Staged,
+    Step, Validity,
 };
 pub use constraints::{
     approval_key, check_shape, class_grant, decode_approval_groups, each_grant, fork_plane,

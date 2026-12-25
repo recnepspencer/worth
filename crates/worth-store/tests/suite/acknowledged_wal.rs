@@ -41,6 +41,14 @@ pub(super) fn refuses_unchanged(disk: &RamDisk) {
     }
 }
 
+fn strict(store: &Store, bytes: &[u8]) -> worth_store::DurablyCommitted<()> {
+    store
+        .commit(bytes, Durability::StrictFullSync, ())
+        .unwrap()
+        .durable()
+        .unwrap()
+}
+
 fn damage(disk: &RamDisk, name: &str, byte: u8) {
     let bytes = disk.contents(name).unwrap();
     let at = bytes.windows(64).position(|w| w == [byte; 64]).unwrap() + 17;
@@ -166,7 +174,11 @@ fn losing_the_publication_reply_never_mints_a_proof_or_reopens_the_fuse() {
             let stop = armed.clone();
             let media =
                 ScriptedMedia::new(RamMedia::new(&disk)).with_hook(move |op, name, landing| {
-                    if name == "manifest" && landing == at && stop.swap(false, Ordering::SeqCst) {
+                    if name == "durable_tail"
+                        && op == MediaOp::Write
+                        && landing == at
+                        && stop.swap(false, Ordering::SeqCst)
+                    {
                         return Err(Error::Media {
                             op,
                             name: name.into(),
@@ -177,12 +189,8 @@ fn losing_the_publication_reply_never_mints_a_proof_or_reopens_the_fuse() {
                     Ok(())
                 });
             let (store, _) = Store::open(media, config(1)).unwrap();
-            let first = store
-                .commit(b"first", Durability::StrictFullSync, ())
-                .unwrap()
-                .durable()
-                .unwrap();
-            let previous = disk.contents("manifest").unwrap();
+            let first = strict(&store, b"first");
+            let previous = disk.contents("durable_tail").unwrap();
             armed.store(true, Ordering::SeqCst);
             let result = if upgrade {
                 let Commit::Pending(pending) =
@@ -199,12 +207,12 @@ fn losing_the_publication_reply_never_mints_a_proof_or_reopens_the_fuse() {
             assert!(matches!(
                 result,
                 Err(Error::Media {
-                    op: MediaOp::AtomicReplace,
+                    op: MediaOp::Write,
                     ..
                 })
             ));
             assert_eq!(
-                disk.contents("manifest").unwrap() == previous,
+                disk.contents("durable_tail").unwrap() == previous,
                 at == Landing::Before
             );
             assert!(matches!(
@@ -291,39 +299,40 @@ fn exiting_inside_receipt_publication_keeps_the_prior_proof() {
         let stop = armed.clone();
         let media = ScriptedMedia::new(FsMedia::open(&dir).unwrap()).with_payload_hook(Box::new(
             move |op, name, at, bytes| {
-                if op == MediaOp::AtomicReplace
-                    && name == "manifest"
-                    && at == Landing::Before
+                if (op, name, at) == (MediaOp::Write, "durable_tail", Landing::Before)
                     && stop.load(Ordering::Acquire)
                 {
-                    super::crash_recovery::exit_after_rename(std::path::Path::new(&dir), bytes);
+                    use std::io::{Seek, SeekFrom, Write};
+                    let path = std::path::Path::new(&dir).join("durable_tail");
+                    let mut file = std::fs::OpenOptions::new().write(true).open(path).unwrap();
+                    file.seek(SeekFrom::Start(64)).unwrap();
+                    // Write only a torn prefix of slot 1 and exit before sync.
+                    file.write_all(&bytes[..24]).unwrap();
+                    std::process::exit(43);
                 }
                 Ok(())
             },
         ));
         let (store, _) = Store::open(media, config(1)).unwrap();
-        let proof = store
-            .commit(b"proved", Durability::StrictFullSync, ())
-            .unwrap()
-            .durable()
-            .unwrap();
+        let proof = strict(&store, b"proved");
         assert_eq!(proof.lsn().get(), 1);
         armed.store(true, Ordering::Release);
         let _ = store.commit(b"unknown", Durability::StrictFullSync, ());
-        panic!("publication did not reach rename");
+        panic!("publication did not reach durable_tail write");
     }
     let dir = crate::scratch_dir("receipt-rename");
+    let test_name =
+        "suite::acknowledged_wal::exiting_inside_receipt_publication_keeps_the_prior_proof";
     let status = std::process::Command::new(std::env::current_exe().unwrap())
-        .args([
-            "--exact",
-            "suite::acknowledged_wal::exiting_inside_receipt_publication_keeps_the_prior_proof",
-        ])
+        .args(["--exact", test_name])
         .env(CHILD, &dir)
         .status()
         .unwrap();
     assert_eq!(status.code(), Some(43));
-    let manifest = std::fs::read(dir.join("manifest")).unwrap();
-    assert_eq!(manifest[36..44], 2_u64.to_le_bytes());
+    let tail = std::fs::read(dir.join("durable_tail")).unwrap();
+    // Slot 0 remains intact with durable_through == 1 despite torn slot 1.
+    assert_eq!(&tail[0..8], b"WRSTAIL1");
+    assert_eq!(tail[40..48], 1_u64.to_le_bytes());
     let (_, recovery) = Store::open(FsMedia::open(&dir).unwrap(), config(1)).unwrap();
     assert_eq!(recovery.records().len(), 2);
     assert_eq!(recovery.records()[0].payload(), b"proved");
@@ -352,15 +361,10 @@ fn interrupted_header_recreation_keeps_the_checkpoint_and_next_stamp() {
     use worth_store::{FaultEffect, FaultPlan};
     let disk = RamDisk::new();
     let (store, _) = open_ram(&disk, config(1));
-    let first = store
-        .commit(b"saved", Durability::StrictFullSync, ())
-        .unwrap()
-        .durable()
-        .unwrap();
+    let first = strict(&store, b"saved");
     let root = store.pages().write(b"saved", &[]).unwrap();
     store.checkpoint(&[root], first.lsn()).unwrap();
     drop(store);
-    // Only the empty next header is torn. The checkpoint covers all records.
     RamMedia::new(&disk)
         .truncate("wal/0000000000000002.wal", 10)
         .unwrap();
@@ -381,11 +385,7 @@ fn interrupted_header_recreation_keeps_the_checkpoint_and_next_stamp() {
     assert_eq!(store.epoch().get(), 2 + cuts);
     assert_eq!(recovery.report().checkpoint_lsn, first.lsn());
     assert_eq!(&*store.pages().read(recovery.roots()[0]).unwrap(), b"saved");
-    let next = store
-        .commit(b"next", Durability::StrictFullSync, ())
-        .unwrap()
-        .durable()
-        .unwrap();
+    let next = strict(&store, b"next");
     assert_eq!(next.lsn().get(), 2);
     drop(store);
     disk.crash();

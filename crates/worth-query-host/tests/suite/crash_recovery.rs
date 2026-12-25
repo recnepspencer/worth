@@ -233,7 +233,8 @@ fn a_failed_checkpoint_write_rejects_one_unassigned_commit_then_stops_the_driver
         let home = open_on(RamMedia::new(&disk), config());
         principal(&home, "editor", EDITOR)
     };
-    let plan = FaultPlan::crash_at(MediaOp::Write, 1, FaultEffect::CrashBefore);
+    // Write #1 is the deferred incarnation's durable_tail; #2 is checkpoint's page write.
+    let plan = FaultPlan::crash_at(MediaOp::Write, 2, FaultEffect::CrashBefore);
     let home = open_on(RamMedia::with_faults(&disk, plan), config());
     let session = home.session(editor).unwrap();
     let commit = || {
@@ -264,7 +265,8 @@ fn a_failed_keyed_commit_is_told_as_the_home_failure_it_is() {
         let home = open_on(RamMedia::new(&disk), config());
         principal(&home, "editor", EDITOR)
     };
-    let plan = FaultPlan::crash_at(MediaOp::Write, 1, FaultEffect::CrashBefore);
+    // Write #1 is the deferred incarnation's durable_tail; #2 is checkpoint's page write.
+    let plan = FaultPlan::crash_at(MediaOp::Write, 2, FaultEffect::CrashBefore);
     let home = open_on(RamMedia::with_faults(&disk, plan), config());
     let session = home.session(editor).unwrap();
     let commit = |raw| {

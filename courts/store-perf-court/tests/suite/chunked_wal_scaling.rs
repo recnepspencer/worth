@@ -152,29 +152,24 @@ fn a_small_commit_after_chunked_commits_costs_what_it_costs_where_nothing_chunke
     assert_eq!(format!("{plain_ops:?}"), SINGLE_FRAME_OPS);
 }
 
-/// Heap allocations of one 1 KiB commit before chunking existed.
-// Windows FsMedia also allocates for UTF-16 paths and file operations.
-#[cfg(windows)]
-const SINGLE_FRAME_ALLOCATIONS: u64 = 72;
-#[cfg(not(windows))]
-const SINGLE_FRAME_ALLOCATIONS: u64 = 7;
-/// The media of 32 such commits: one 1133 B WAL append, one sync and one
-/// manifest replace each.
+/// Heap allocations of one 1 KiB steady strict commit with ping-pong tail (down from 74).
+const SINGLE_FRAME_ALLOCATIONS: u64 = 6;
+/// The media of 32 such commits: one 1048 B WAL append + one 64 B durable_tail
+/// slot write and sync each (zero manifest replaces or directory syncs).
 const SINGLE_FRAME_MEDIA: MediaCounterSnapshot = MediaCounterSnapshot {
     reads: 0,
     read_bytes: 0,
-    writes: 32,
-    write_bytes: 32 * 1133,
-    full_syncs: 32,
+    writes: 64,
+    write_bytes: 32 * (24 + 1024 + 64),
+    full_syncs: 64,
     barrier_syncs: 0,
-    namespace_syncs: 32,
-    atomic_replaces: 32,
+    namespace_syncs: 0,
+    atomic_replaces: 0,
     truncations: 0,
     removals: 0,
 };
 /// The same 32 commits, op by op and artifact class by class.
-const SINGLE_FRAME_OPS: &str =
-    r#"MediaTally({("replace", "manifest"): 32, ("sync", "wal"): 32, ("write", "wal"): 32})"#;
+const SINGLE_FRAME_OPS: &str = r#"MediaTally({("sync", "durable_tail"): 32, ("sync", "wal"): 32, ("write", "durable_tail"): 32, ("write", "wal"): 32})"#;
 
 #[test]
 fn streaming_an_owned_chunked_commit_peaks_within_three_tenths_of_its_payload() {

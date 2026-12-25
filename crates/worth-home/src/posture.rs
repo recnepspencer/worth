@@ -5,6 +5,8 @@
 
 use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
 
+use std::sync::Arc;
+
 use worth_id::BranchId;
 use worth_signal::{DeliveryCursor, Wakes};
 
@@ -35,6 +37,22 @@ impl Home {
             .shared
             .access
             .posture_window(&root, self.shared.schema.policy(), audience, &head)?
+            .0)
+    }
+
+    pub(crate) fn posture_on_root(
+        &self,
+        root: &Arc<DbRoot>,
+        branch: BranchId,
+        principal: worth_id::EntityId,
+        at: Timestamp,
+    ) -> Result<AuthorityPosture, Error> {
+        let audience = Reader::new(principal).on(branch, at);
+        let head = root.head(branch)?;
+        Ok(self
+            .shared
+            .access
+            .posture_window(root, self.shared.schema.policy(), audience, &head)?
             .0)
     }
 

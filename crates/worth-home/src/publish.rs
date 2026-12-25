@@ -30,12 +30,37 @@ pub(super) use cut::Details;
 pub(crate) use cut::ProviderCall;
 pub use cut::{Dispatch, Probe, ProviderAttempt, Receipt};
 use worth_relational::RefOp;
-use worth_relational::{stage, DbRoot, LoggedDelta, RootDelta, Staged, Validity};
+use worth_relational::{
+    stage_prepared, DbRoot, LoggedDelta, PreparedCommitBytes, RootDelta, Staged, SystemCluster,
+    Validity,
+};
 use worth_relational::{DurabilityPolicy, PreparedLog, Snapshot};
 use worth_store::Store;
 
+/// Whether `delta` writes only evictable, recomputable tier-2 memo rows
+/// (`MemoPutOp` saves). Missing memos after a crash simply miss and recompute;
+/// memo deletions (`retire_memos`) stay synchronous so reclamation stays fenced.
+fn is_memo_save_only(delta: &RootDelta) -> bool {
+    matches!(
+        delta,
+        RootDelta::Transaction {
+            ops,
+            writes,
+            effects,
+        } if ops.is_empty()
+            && effects.is_empty()
+            && !writes.is_empty()
+            && writes
+                .iter()
+                .all(|w| w.key.cluster() == SystemCluster::Memo.id() && w.after.is_some())
+    )
+}
+
 /// Whether `delta` must survive a power loss before it is shown.
 fn needs_sync(root: &DbRoot, delta: &RootDelta, staged: &Staged) -> bool {
+    if is_memo_save_only(delta) {
+        return false;
+    }
     let durable = |branch: &BranchId| {
         root.branches
             .get(branch)
@@ -58,7 +83,15 @@ fn needs_sync(root: &DbRoot, delta: &RootDelta, staged: &Staged) -> bool {
 /// commit and its preview both pass here. It is the last size refusal with
 /// proof of no effect: the same error from media during append is ambiguous.
 pub(crate) fn record(delta: RootDelta, max_commit_bytes: u64) -> Result<PreparedLog, Error> {
-    let log = LoggedDelta::prepare(delta)?;
+    record_with_commit(delta, None, max_commit_bytes)
+}
+
+pub(crate) fn record_with_commit(
+    delta: RootDelta,
+    encoded_commit: Option<&PreparedCommitBytes>,
+    max_commit_bytes: u64,
+) -> Result<PreparedLog, Error> {
+    let log = LoggedDelta::prepare_with_commit(delta, encoded_commit)?;
     Store::validate_record_within(log.bytes(), max_commit_bytes)?;
     Ok(log)
 }
@@ -69,6 +102,7 @@ struct Prepared {
     log: worth_relational::PreparedLog,
     staged: Staged,
     sync: bool,
+    write_through: bool,
     /// The delta's cells whose spilled bytes are still in memory, stored
     /// by the cut that admits the delta (see `Batch::add`).
     spills: Vec<worth_relational::StoredCell>,
@@ -113,16 +147,22 @@ impl Home {
         validity: Validity,
     ) -> Result<Prepared, Error> {
         self.bind_effect_policy(base, &mut delta)?;
-        let staged = stage(base, &self.shared.schema, &delta, sealed)?;
+        let (staged, encoded_commit) = stage_prepared(base, &self.shared.schema, &delta, sealed)?;
         if !lanes.covers(&staged.footprint) {
             return Err(Error::Corrupt(
                 "a delta moves a branch whose lane its operation does not hold",
             ));
         }
+        let write_through = is_memo_save_only(&delta);
         Ok(Prepared {
             sync: needs_sync(base, &delta, &staged),
+            write_through,
             spills: delta.unflushed(),
-            log: record(delta, self.store().max_commit_bytes())?,
+            log: record_with_commit(
+                delta,
+                encoded_commit.as_ref(),
+                self.store().max_commit_bytes(),
+            )?,
             staged,
             validity,
         })
