@@ -335,3 +335,5 @@ fn a_system_commit_waiting_after_seal_must_pass_its_gate_at_the_writers_instant(
     assert_eq!(home.branch(MAIN).unwrap().head(), before);
     assert_eq!(home.last_lsn().get(), committed.lsn());
 }
+
+mod revert;

@@ -1,14 +1,16 @@
 //! Cherry-pick, revert, merge replay and gesture adoption land through
 //! a three-way merge, with source read and target write admission.
 use std::collections::BTreeSet;
-use std::sync::Arc;
+mod plan;
+mod review;
+pub use review::RevertPlan;
 
 use worth_authz::Audience;
 use worth_id::{BranchId, CommitId, EntityId};
 use worth_merge::{check_effect_rewind, CustodyVerdict};
 
 use super::merge_inputs::merge_inputs;
-use super::merge_touches::{restamp_again, touched_rows, Changes};
+use super::merge_touches::Changes;
 use super::publish::Receipt;
 use super::source_read::{read_protected, read_source};
 use super::Home;
@@ -16,22 +18,16 @@ use crate::Error;
 use worth_relational::{
     admit, AdoptGestureOp, CherryPickOp, CommitOp, GatePass, ReapplyMergeOp, RevertCommitOp,
 };
-use worth_relational::{decode_effect, effect_key};
-use worth_relational::{Advance, Advancing, DbRoot, MergeSeal, Tx};
-use worth_relational::{CommitKind, CommitNode, Resolutions, SharedCounters};
+use worth_relational::{
+    decode_effect, effect_key, Advance, Advancing, CommitKind, CommitNode, DbRoot, MergeSeal,
+    Resolutions, Tx,
+};
 
-/// Writes an operation adds to the commit it makes, in the same delta: run
-/// on the commit's transaction just before it lands, never when the
-/// operation makes no commit. Home records written here land, and sync,
-/// with the commit.
+/// Additional writes in the same commit, only when the operation appends.
 pub type CommitNote<'a> = &'a mut dyn FnMut(&mut Tx) -> Result<(), Error>;
 
-/// Who replays a change, and the branch it is read from. The actor must be
-/// an active principal holding read on `source`, whose history (from its
-/// head or its redo tip) must hold the replayed commit; the commit the
-/// replay lands is admitted on the target exactly as one of the actor's
-/// own transactions would be, so a replay never writes a row the actor
-/// could not write directly.
+/// A principal must read the source history (including its redo tip)
+/// and independently be authorized to write each target row.
 // v2-guard: plain-data
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ReplayAs {
@@ -39,9 +35,7 @@ pub struct ReplayAs {
     pub source: BranchId,
 }
 
-/// On whose authority a change is replayed. Always named: a caller that
-/// lost track of its principal cannot replay as the system by leaving it
-/// out.
+/// Require an explicit choice of authority.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ReplayActor<P = ReplayAs> {
     /// Admitted as this principal's own reads and writes.
@@ -59,9 +53,7 @@ impl<P> ReplayActor<P> {
     }
 }
 
-/// Refuses replaying `node` when the custody gate refuses one of its
-/// effects: a revert never takes back an effect that may have been sent;
-/// replaying a commit forward is always admitted.
+/// Reverting cannot recall an effect that may have been sent.
 pub(super) fn custody_admits(
     root: &DbRoot,
     node: &CommitNode,
@@ -125,12 +117,7 @@ impl Replayed {
 }
 
 impl Home {
-    /// Applies what `commit` changed relative to its first parent onto
-    /// `branch`'s head (a revert undoes it instead). Bound to `by`, the
-    /// source read is cleared from facts read through the replay's own
-    /// transaction — before the commit is even looked up, so an actor who
-    /// may not read the source learns nothing of its history — and the
-    /// commit is then taken from `by.source`'s history only.
+    /// Clear the source read before looking up the selected commit.
     fn replay<Op: CommitOp>(
         &self,
         pass: &GatePass<Op>,
@@ -140,115 +127,26 @@ impl Home {
         note: Option<CommitNote<'_>>,
     ) -> Result<Receipt, Error> {
         let by = by.principal();
-        let mut tx = self.begin_tx(pass, branch, by.map(|by| by.actor))?;
-        let root = Arc::clone(tx.opening_root());
-        let node = match by {
-            None => root.commit(commit)?,
-            Some(by) => {
-                let policy = tx.schema().policy().clone();
-                let reader = Audience::new(by.actor, by.source, self.now()?);
-                tx.with_facts(|facts| pass.clear_source_read(facts, &policy, reader))??;
-                root.branch_commit(by.source, commit)?
-            }
-        };
-        let reverting = replayed == Replayed::Revert;
-        let (advancing, kind) = replayed.advancing(&node)?;
-        let parent = *node
-            .parents
-            .first()
-            .ok_or(Error::Schema("the root commit changes nothing"))?;
-        let parent = root.commit(parent)?;
-        let (before, after) = (&parent.snapshot.rows, &node.snapshot.rows);
-        let writes = node.writes.load()?;
-        let mut keys = (writes.iter().filter(|write| !write.restamped))
-            .map(|write| write.key)
-            .collect();
-        let shared = SharedCounters::replay(
-            &root.graph,
-            tx.opening_ref().head,
-            &node,
-            kind,
-            tx.schema(),
-            &mut keys,
-        )?;
-        let mut told = BTreeSet::new();
-        if let Some(by) = by {
-            // The replay carries the commit's rows out of the source: the
-            // actor must read every one of them there, as a merge would.
-            let sides = if reverting {
-                [after, before]
-            } else {
-                [before, after]
-            };
-            // Keep the complete delta for reconciliation. A detached
-            // edge or retired name needs admission even in an output phase.
-            let mut judged = Changes::between(sides).authority_keys(tx.schema(), &keys)?;
-            for write in writes.iter() {
-                if judged.contains(&write.key)
-                    && !tx
-                        .schema()
-                        .needs_admission(&write.key, write.phase == worth_relational::AUTHORED)?
-                {
-                    judged.to_mut().remove(&write.key);
-                }
-            }
-            let rows = touched_rows(&judged, sides)?;
-            let reader = Audience::new(by.actor, by.source, self.now()?);
-            read_source(&mut tx, reader, &root.head(by.source)?.snapshot.rows, &rows)?;
-            if tx.schema().has_floors() {
-                for side in [before, after] {
-                    read_protected(&mut tx, reader, side, &judged)?;
-                }
-            }
-            told = judged.into_owned();
-        }
-        // Only past the source read: that the commit sent an effect is a
-        // fact about its rows, told to no actor who may not read them.
-        custody_admits(&root, &node, reverting)?;
-        let rows = match replayed {
-            Replayed::Revert => (std::slice::from_ref(after), before),
-            Replayed::Pick | Replayed::Reapply => (std::slice::from_ref(before), after),
-        };
-        // The replay's own clock (a re-applied merge's Lamport clock
-        // included) stamps every row it writes, the merged ones too.
-        tx.record_movement(kind);
-        tx.set_advance(advancing);
-        let merged = self.three_way_on(
-            &mut tx,
-            rows,
-            &keys,
-            (&Resolutions::new(), &BTreeSet::new()),
-            shared,
-            super::merge_inputs::Planning::Compute,
-        );
-        if !matches!(&merged, Ok(conflicts) if conflicts.is_empty()) {
-            if let Some(by) = by {
-                // S8: that the target changed a row since, how many, or a
-                // law the replay breaks there is told only to an actor
-                // reading there each row it writes and each conflicting one.
-                told.extend(merged.iter().flatten().map(|c| c.row_key()));
-                let target = tx.branch_draft().base().clone();
-                let rows = touched_rows(&told, [&target, before, after])?;
-                let reader = Audience::new(by.actor, branch, self.now()?);
-                read_source(&mut tx, reader, &target, &rows)?;
-            }
+        let tx = self.begin_tx(pass, branch, by.map(|by| by.actor))?;
+        let plan::Plan {
+            mut tx,
+            node,
+            conflicts,
+            mut restamped,
+            ..
+        } = self.plan_replay(pass, tx, (commit, replayed), by, &Resolutions::new(), None)?;
+        if !conflicts.is_empty() {
             return Err(Error::MergeConflicts {
-                conflicts: merged?.len(),
+                conflicts: conflicts.len(),
             });
         }
-        // Whoever authored the replayed commit stands behind this one too.
-        tx.record_replay(node.id);
-        // Only a join orders histories, so only it stamps the rows it keeps.
-        let mut restamped = match replayed {
-            Replayed::Reapply => restamp_again(&mut tx, &writes, &keys)?,
-            Replayed::Pick | Replayed::Revert => Vec::new(),
-        };
+        let reverting = replayed == Replayed::Revert;
         super::merge_touches::note_landing(&mut tx, note, &mut restamped)?;
         // Custody again on the root the commit lands on: an effect claimed
         // since the replay began is sent, and its commit no longer rewinds.
         let source = match by {
             Some(by) if tx.schema().has_floors() => {
-                Some((by.source, root.reference(by.source)?.head))
+                Some((by.source, tx.opening_root().reference(by.source)?.head))
             }
             _ => None,
         };
@@ -256,6 +154,7 @@ impl Home {
             pass,
             tx,
             Some(MergeSeal::Direct {
+                review: None,
                 restamped,
                 from: by.map(|by| by.source),
             }),
@@ -268,11 +167,7 @@ impl Home {
         .into_result()
     }
 
-    /// Applies what `commit` changed relative to its first parent onto
-    /// `branch`'s head, with `note`, when given, written into the picking
-    /// commit. Bound to a principal by `by`, it is refused unless the actor
-    /// may read `by.source`, whose history holds `commit`, and write every
-    /// row the pick writes on `branch` (see [`ReplayAs`]).
+    /// Apply the first-parent delta with an optional note under [`ReplayAs`].
     pub fn cherry_pick(
         &self,
         branch: BranchId,
@@ -284,12 +179,8 @@ impl Home {
         self.replay(&pass, (branch, commit), Replayed::Pick, by, note)
     }
 
-    /// Undoes what `commit` changed relative to its first parent, as a new
-    /// commit on `branch`'s head, with `note`, when given, written into the
-    /// reverting commit; bound to a principal by `by` exactly as
-    /// [`Home::cherry_pick`] is. Refused with
-    /// [`Error::ExternalEffectCannotRewind`] when `commit` emitted an effect
-    /// that may have been sent: what was sent is answered forward.
+    /// Reverse the first-parent delta under [`ReplayAs`]. An effect that
+    /// may have been sent returns [`Error::ExternalEffectCannotRewind`].
     pub fn revert_commit(
         &self,
         branch: BranchId,
@@ -301,11 +192,7 @@ impl Home {
         self.replay(&pass, (branch, commit), Replayed::Revert, by, note)
     }
 
-    /// Re-applies a merge that was undone or reverted, as a merge of the
-    /// same source again, with `note`, when given, written into its commit;
-    /// bound to a principal by `by` exactly as [`Home::cherry_pick`] is. An
-    /// undone merge stays on its branch's redo tip, so `by.source`'s
-    /// history holds it there.
+    /// Merge the original source again after undo or revert under [`ReplayAs`].
     pub fn reapply_undone_merge(
         &self,
         branch: BranchId,
@@ -317,13 +204,8 @@ impl Home {
         self.replay(&pass, (branch, merge), Replayed::Reapply, by, note)
     }
 
-    /// Adopts a gesture: its net change becomes one commit on the branch it
-    /// was opened over, and the gesture branch closes in the same delta.
-    /// Refused with `HeadMoved` on the gesture when it moved, closed or was
-    /// replaced after its head was read, so no gesture commit is lost and
-    /// no other gesture closes. `note`, when given, is written into the
-    /// adopting commit. Bound to a principal by `by`, the adopting commit
-    /// is admitted as that principal's own direct write on the parent.
+    /// Commit the net change directly on the parent and close the gesture
+    /// atomically. A moved, closed or replaced gesture returns `HeadMoved`.
     pub fn adopt_gesture(
         &self,
         gesture: BranchId,
@@ -389,6 +271,7 @@ impl Home {
             &pass,
             tx,
             Some(MergeSeal::Direct {
+                review: None,
                 restamped,
                 from: Some(gesture),
             }),

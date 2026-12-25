@@ -1,0 +1,63 @@
+error[E0308]: mismatched types
+ --> tests/suite/ui/revert_handles.rs:5:38
+  |
+5 |     let _ = s.branches().land_revert(r);
+  |                          ----------- ^ expected `InspectedRevert<P>`, found `RevertReview<P>`
+  |                          |
+  |                          arguments to this method are incorrect
+  |
+  = note: expected struct `InspectedRevert<P>`
+             found struct `RevertReview<P>`
+note: method defined here
+ --> src/session/revert.rs
+  |
+  |     pub fn land_revert(&self, shown: InspectedRevert<P>) -> Result<Receipt, Error> {
+  |            ^^^^^^^^^^^
+
+error[E0308]: mismatched types
+ --> tests/suite/ui/revert_handles.rs:8:50
+  |
+8 |     let _ = s.branches().merge_branch(MAIN, Some(&r), None, None);
+  |                                             ---- ^^ expected `&MergeResolutions<P>`, found `&RevertReview<P>`
+  |                                             |
+  |                                             arguments to this enum variant are incorrect
+  |
+  = note: expected reference `&MergeResolutions<P>`
+             found reference `&RevertReview<P>`
+help: the type constructed contains `&RevertReview<P>` due to the type of the argument passed
+ --> tests/suite/ui/revert_handles.rs:8:45
+  |
+8 |     let _ = s.branches().merge_branch(MAIN, Some(&r), None, None);
+  |                                             ^^^^^--^
+  |                                                  |
+  |                                                  this argument influences the type of `Some`
+note: tuple variant defined here
+ --> $RUST/core/src/option.rs
+
+error: lifetime may not live long enough
+  --> tests/suite/ui/revert_handles.rs:11:46
+   |
+11 |     let _ = r.inspect_sides(|_, selected, _| Ok(selected));
+   |                                 --------   - ^^^^^^^^^^^^ returning this value requires that `'1` must outlive `'2`
+   |                                 |          |
+   |                                 |          return type of closure is Result<&'2 PreviewSnapshot<'_, P>, worth_query_host::Error>
+   |                                 has type `&'1 PreviewSnapshot<'_, P>`
+
+error: lifetime may not live long enough
+  --> tests/suite/ui/revert_handles.rs:11:46
+   |
+11 |     let _ = r.inspect_sides(|_, selected, _| Ok(selected));
+   |                                 --------   - ^^^^^^^^^^^^ returning this value requires that `'3` must outlive `'4`
+   |                                 |          |
+   |                                 |          return type of closure is Result<&PreviewSnapshot<'4, P>, worth_query_host::Error>
+   |                                 has type `&PreviewSnapshot<'3, P>`
+
+error[E0382]: use of moved value: `shown`
+  --> tests/suite/ui/revert_handles.rs:15:38
+   |
+13 | fn twice<P: WorthProgram>(s: &Session<P>, shown: InspectedRevert<P>) {
+   |                                           ----- move occurs because `shown` has type `InspectedRevert<P>`, which does not implement the `Copy` trait
+14 |     let _ = s.branches().land_revert(shown);
+   |                                      ----- value moved here
+15 |     let _ = s.branches().land_revert(shown);
+   |                                      ^^^^^ value used here after move

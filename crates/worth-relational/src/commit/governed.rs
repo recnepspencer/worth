@@ -32,6 +32,7 @@ pub(crate) struct ActionQuorum {
 /// The governance a commit carries beyond its rows.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Governed {
+    pub(super) reviewing: bool,
     /// For a merge: the source head, every base it lands from and the
     /// refs published in its frame.
     pub(crate) landing: Option<(CommitId, Vec<CommitId>, PublicationEdits)>,

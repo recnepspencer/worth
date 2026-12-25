@@ -178,7 +178,7 @@ impl<'a> ActionRun<'a> {
         self.seal(core, tx)?;
         let (answer, log) = super::write_in(core, (&mut *tx, view), Some(&self.decl), write)?;
         self.fence(tx, principal)?;
-        super::note(core, tx, principal, log.summary)?;
+        super::note(core, tx, principal, log.summary).map_err(Error::from)?;
         Ok(answer)
     }
 

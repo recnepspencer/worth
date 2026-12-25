@@ -2817,6 +2817,22 @@ vote returns `Recorded` and each rule assesses it at the current fence.
 - **Landing.** `branches().try_land(&request)` merges when the plan is ready.
   It returns `LandingOutcome::Landed { receipt, review }`, where `review` is
   the plan it landed, or `NotReady(review)` with a fresh review.
+- **Reviewed revert.** Use `session.branches().review_revert(selected)?` for
+  an entry in this branch's history. The review requires full disclosure.
+  `inspect_sides` lends **current**, **selected** and **before** (first parent)
+  in that order. Choose `KeepCurrent` or `RestoreBefore` on a freshly offered
+  field, edge or whole lifecycle dispute. Each choice returns another review.
+  Once resolved, `inspect` returns your owned answer and an inspected handle.
+  Drop it to cancel, or pass it once to `land_revert`. Inspection never
+  creates a branch or publishes a change.
+  Shared writable and delete-protected branches allow direct revert subject
+  to grants and gates. A direct-write ban or approval requirement permits
+  inspection but blocks landing with `DirectWriteForbidden`. Review again
+  on an authorized work branch and merge through normal approvals.
+  On stale input, start a new review. An unchanged receipt has zero LSN.
+  After an unknown outcome, reopen history and compare the parent, origin,
+  actor and actual result before deciding what happened. The origin alone
+  cannot identify the request. Never retry an uncertain submission automatically.
 - **Other moves.** `cherry_pick(commit)` and `revert_commit(commit)` run
   through the same fence and the same invariants.
 - **Gates.** A policy's `WorthGate`s decide movements of the branch's

@@ -319,3 +319,27 @@ mod image_puller_door {
         Ok(())
     }
 }
+
+#[test]
+fn inspected_revert_and_merge_keep_distinct_doors() {
+    fn lawful<P: WorthProgram>(
+        s: &Session<P>,
+        id: worth_query_host::CommitId,
+        source: worth_query_host::BranchId,
+    ) -> Result<(), Error> {
+        let b = s.branches();
+        let r = b.review_revert(id)?;
+        r.inspect_sides(|_, _, _| Ok(()))?;
+        let (shown, ()) = r.inspect(|_| Ok(()))?;
+        b.land_revert(shown)?;
+        let merge = b.preview_merge(source, None)?;
+        b.merge_branch(
+            source,
+            Some(&merge.resolutions()),
+            Some(merge.digest()),
+            None,
+        )?;
+        Ok(())
+    }
+    let _ = lawful::<move_scope_door::Records>;
+}

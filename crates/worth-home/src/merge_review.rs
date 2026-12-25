@@ -206,7 +206,7 @@ impl Home {
             return Ok(false);
         }
         for (key, _) in choices {
-            if !ReadView::merge_choice_visible([target, source], key)? {
+            if !ReadView::merge_choice_visible(&[target, source], key)? {
                 return Ok(false);
             }
         }

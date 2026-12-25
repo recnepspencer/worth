@@ -1,31 +1,23 @@
-//! Previewing a commit entirely in memory: the transaction is admitted,
-//! sealed and decided exactly as [`Home::commit`] would, every derived
-//! output settled, every law, constraint and bound rule judged and the
-//! record it would log measured against the store's frame limit, but
-//! its delta is applied to the root it began on in memory and never
-//! published. A preview writes nothing: no WAL record, no LSN, no branch,
-//! no checkpoint. Derived blobs land in an overlay of the home's blob
-//! store that keeps them in memory and reads through to the committed
-//! blobs; it drops with the preview.
+//! Preview a fully settled delta against its opening root. Only publication
+//! installs the overlay's blobs, advances the WAL and notifies readers.
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use worth_id::{BranchId, CommitSeq, EntityId, RefusalKind, Stamp};
 use worth_relational::{
-    admit, apply, ActAsPrincipalOp, ActOp, GatePass, GatedOp, InvariantSetDigest, KeyedRunOp,
+    admit, apply, ActAsPrincipalOp, ActOp, CommitNode, GatePass, GatedOp, InvariantSetDigest,
+    MergeSeal, RevertCommitOp,
 };
 use worth_relational::{DbRoot, LogPosition, Prepared, ReadView, Reader, Tx};
 use worth_store::BlobStore;
 use worth_value::Timestamp;
 
-use super::publish::group::{FenceCheck, Submission};
-use super::{CommitOutcome, Home};
+mod publication;
+use super::Home;
 use crate::Error;
 
-/// A sealed commit settled in memory over the root it began on, never
-/// published. Holding it holds the transaction's session and snapshot, and
-/// a keyed run's key.
+/// A private settlement holding its session, snapshot and any run key.
 pub struct CommitPreview {
     home: Home,
     evidence: Evidence,
@@ -48,6 +40,7 @@ enum Evidence {
     /// A keyed run's key is held with the commit that writes its receipt,
     /// so no other run of the key can land while this one still may.
     Action(Box<Prepared>, Freshness, Option<Arc<KeyHold>>),
+    Revert(Box<Prepared>, Freshness, Reader, Arc<CommitNode>),
     /// The target and source whose heads decided the merge.
     Merge(
         (BranchId, BranchId),
@@ -75,7 +68,8 @@ impl CommitPreview {
         let schema = self.home.shared.schema.clone();
         let now = self.home.now()?;
         match &self.evidence {
-            Evidence::Action(prepared, ..) => {
+            Evidence::Revert(_, _, actor, _) if *actor != reader => Err(Error::MergePlanChanged),
+            Evidence::Action(prepared, ..) | Evidence::Revert(prepared, ..) => {
                 prepared.settled_view(schema, self.root.clone(), reader.on(prepared.branch(), now))
             }
             Evidence::Merge((target, _), actor, snapshot) => {
@@ -95,38 +89,8 @@ impl CommitPreview {
         &self.blobs
     }
 
-    /// Publishes this already-settled preview directly without re-running
-    /// settlement, provided `(head, authority, policy)` has not moved since
-    /// previewing. Returns a typed refusal (`HeadMoved` or `Conflict`) if
-    /// anything moved, leaving the home untouched.
-    pub fn publish(self) -> CommitOutcome {
-        // The key is held until the outcome is known, as a run's is.
-        let (prepared, fresh, hold) = match self.evidence {
-            Evidence::Action(prepared, fresh, hold) => (prepared, fresh, hold),
-            Evidence::Merge(..) => return CommitOutcome::ProvenNoEffect(Error::MergePlanChanged),
-        };
-        let (home, settled) = (&self.home, (prepared, self.base, self.blobs));
-        let admission = &home.shared.admission;
-        let admitted = match (&hold, fresh.actor) {
-            (Some(_), _) => admit::<KeyedRunOp>(admission)
-                .map(|pass| home.publish_preview_admitted(&pass, settled, fresh)),
-            (None, Some(_)) => admit::<ActAsPrincipalOp>(admission)
-                .map(|pass| home.publish_preview_admitted(&pass, settled, fresh)),
-            (None, None) => admit::<ActOp>(admission)
-                .map(|pass| home.publish_preview_admitted(&pass, settled, fresh)),
-        };
-        admitted.unwrap_or_else(CommitOutcome::ProvenNoEffect)
-    }
-
-    /// Whether what `views` of the settled head disclosed may still be
-    /// released, as [`Home::release_after`] judges a published head's views:
-    /// on the published root when the reader's authority there still
-    /// covers them, and otherwise on what the commit would settle on that
-    /// root now, so rows and edges only the commit makes judge as the
-    /// commit would leave them. A commit that would no longer settle there
-    /// (a commit on that root loses the race, as its retry would) releases
-    /// nothing; damaged storage met there is returned as that error.
-    /// `cached` views also answered from durable memos.
+    /// Recheck all observations including memo hits. A staged row may need
+    /// the settled root to supply its authority. Storage faults propagate.
     pub(super) fn releases(
         &self,
         views: &[&ReadView],
@@ -135,10 +99,15 @@ impl CommitPreview {
     ) -> Result<bool, Error> {
         let (prepared, fresh) = match &self.evidence {
             Evidence::Action(prepared, fresh, _) => (prepared, fresh),
-            // A disclosed merge may have assumed target for invisible
-            // disputes. Never replay those assumptions on a publication
-            // that decides differently: judge them where they were made,
-            // while everything that decided them stands.
+            Evidence::Revert(prepared, ..) => {
+                return self
+                    .home
+                    .release_on(views, cached, until, false, |published| {
+                        let stands = self.base.stands_on(published, [prepared.branch()])?;
+                        Ok(stands.then(|| self.root.clone()))
+                    });
+            }
+            // Never reuse assumptions about hidden disputes after a move.
             Evidence::Merge((target, source), ..) => {
                 let read = views.iter().chain(cached).map(|view| view.branch());
                 let decided = BTreeSet::from_iter([*target, *source].into_iter().chain(read));
@@ -150,9 +119,7 @@ impl CommitPreview {
                     });
             }
         };
-        // A new class child inherits through an edge absent from the
-        // published head, even though it leaves existing rows' epoch alone.
-        // Judge such an answer on the settlement that supplies that edge.
+        // Only the settled root has the new child's inherited authority.
         let places_child = prepared
             .delta()
             .and_then(|d| d.commit())
@@ -180,25 +147,18 @@ impl CommitPreview {
     }
 }
 
-/// Whether settling broke down rather than refused the commit: the home
-/// failed, or a page or blob it had to read is damaged. That decides
-/// nothing about the reader, so it is told as the commit would tell it.
-/// Damage to one artifact stops no other Home work, so it is wider than
-/// [`Error::is_fatal`]. A failure whose shape may disclose a row stays
-/// withheld.
+/// Storage damage can be reported even when a refusal must be withheld.
 fn is_fault(failed: &Error) -> bool {
     let spec = failed.spec();
     failed.is_fatal() || (spec.kind == RefusalKind::Internal && spec.s8_oracle_safe)
 }
 
 impl Home {
-    /// What committing `tx` would publish, settled in memory and admitted
-    /// as [`Home::commit`] admits it: refused exactly as that commit would
-    /// be, and otherwise writing nothing.
+    /// Settle under commit admission without publishing.
     pub fn preview_commit(&self, tx: Tx) -> Result<CommitPreview, Error> {
         match tx.actor() {
-            None => self.preview_admitted(&admit::<ActOp>(&self.shared.admission)?, tx, None),
-            Some(_) => self.preview_admitted(
+            None => self.preview_action(&admit::<ActOp>(&self.shared.admission)?, tx, None),
+            Some(_) => self.preview_action(
                 &admit::<ActAsPrincipalOp>(&self.shared.admission)?,
                 tx,
                 None,
@@ -208,25 +168,45 @@ impl Home {
 
     /// [`Home::preview_commit`] for the operation `pass` admitted, holding
     /// the key of the keyed run `tx` drafts, when it drafts one.
-    pub(super) fn preview_admitted<Op: GatedOp>(
+    pub(super) fn preview_action<Op: GatedOp>(
+        &self,
+        pass: &GatePass<Op>,
+        tx: Tx,
+        hold: Option<Arc<KeyHold>>,
+    ) -> Result<CommitPreview, Error> {
+        self.preview_admitted(pass, tx, None, |prepared, fresh| {
+            Evidence::Action(prepared, fresh, hold)
+        })
+    }
+
+    pub(super) fn preview_revert(
+        &self,
+        pass: &GatePass<RevertCommitOp>,
+        tx: Tx,
+        reader: Reader,
+        node: Arc<CommitNode>,
+    ) -> Result<CommitPreview, Error> {
+        let merge = MergeSeal::Direct {
+            restamped: Vec::new(),
+            from: Some(tx.branch()),
+            review: Some(pass),
+        };
+        self.preview_admitted(pass, tx, Some(merge), |prepared, fresh| {
+            Evidence::Revert(prepared, fresh, reader, node)
+        })
+    }
+
+    fn preview_admitted<Op: GatedOp>(
         &self,
         pass: &GatePass<Op>,
         mut tx: Tx,
-        hold: Option<Arc<KeyHold>>,
+        merge: Option<MergeSeal<'_>>,
+        evidence: impl FnOnce(Box<Prepared>, Freshness) -> Evidence,
     ) -> Result<CommitPreview, Error> {
         pass.recheck(&self.shared.admission)?;
         self.check_health()?;
-        if tx.opening_root().home != self.store().home()
-            || !tx.snapshot_pin().belongs_to(&self.shared.pins)
-        {
-            return Err(Error::ForeignView);
-        }
-        self.rollout_admits(&mut tx)?;
         let preview_at = self.now()?;
-        if tx.requires_clock() {
-            tx.refresh_authority(preview_at)?;
-        }
-        tx.check_lease_standing()?;
+        self.check_seal(&mut tx, Some(preview_at))?;
         let fresh = Freshness {
             requires_time: tx.requires_clock(),
             lease_deadline: tx.lease_deadline(),
@@ -235,31 +215,18 @@ impl Home {
             invariant_digest: self.shared.schema.invariant_digest(),
         };
         let base = tx.opening_root().clone();
-        let blobs = self.shared.store.blobs().overlay();
-        let prepared = self.gate_answer(base.clone(), tx.gate_audience(), None, |disclose| {
-            Prepared::seal_tx(
-                tx,
-                None,
-                disclose,
-                self.shared.config.workers,
-                &blobs,
-                &|| self.now(),
-            )
-        })?;
+        let (prepared, blobs) = self.seal_draft(tx, merge)?;
         let root = self.settle(&prepared, &base, fresh)?;
         Ok(CommitPreview {
             home: self.clone(),
-            evidence: Evidence::Action(Box::new(prepared), fresh, hold),
+            evidence: evidence(Box::new(prepared), fresh),
             base,
             root,
             blobs,
         })
     }
 
-    /// `prepared` decided on `base` as a commit publishing there would be
-    /// ([`Home::validate_prepared`]) and its delta applied in memory:
-    /// refused as that commit would be, its observations judged fresh as
-    /// they would be even when it changes nothing.
+    /// Validate and apply in memory, including unchanged decisions.
     fn settle(
         &self,
         prepared: &Prepared,
@@ -291,53 +258,6 @@ impl Home {
         let lsn = (self.last_lsn().get().checked_add(1)).ok_or(worth_store::Error::Exhausted)?;
         let stamp = Stamp::new(self.store().epoch(), CommitSeq::new(lsn));
         Ok(LogPosition { lsn, stamp })
-    }
-
-    fn publish_preview_admitted<Op: GatedOp>(
-        &self,
-        pass: &GatePass<Op>,
-        (prepared, base, blobs): (Box<Prepared>, Arc<DbRoot>, BlobStore),
-        fresh: Freshness,
-    ) -> CommitOutcome {
-        if let Err(closed) = pass.recheck(&self.shared.admission) {
-            return CommitOutcome::ProvenNoEffect(closed);
-        }
-        let branch = prepared.branch();
-        let expected = match base.reference(branch) {
-            Ok(reference) => reference.token(base.home),
-            Err(error) => return CommitOutcome::ProvenNoEffect(error),
-        };
-        let mut branches = vec![branch];
-        branches.extend(prepared.adopted());
-        let strict = prepared.durable();
-        let action = Submission {
-            home: self.clone(),
-            branch,
-            lease: super::leases::single_subject(prepared.delta()),
-            requires_time: fresh.requires_time,
-            lease_deadline: fresh.lease_deadline,
-            fence: pass.fence(),
-            expected: Some(expected),
-            check: FenceCheck::Preview {
-                base,
-                invariant_digest: fresh.invariant_digest,
-                actor: fresh.actor,
-                preview_at: fresh.preview_at,
-            },
-            prepared,
-            blobs,
-        };
-        if strict && branches.len() == 1 {
-            return self.submit(pass, action);
-        }
-        let lanes = match self.lanes(&branches) {
-            Ok(lanes) => lanes,
-            Err(refused) => return CommitOutcome::ProvenNoEffect(refused),
-        };
-        let mut wakes = Vec::new();
-        let outcome = self.publish_submission(pass, &lanes, action, &mut wakes);
-        self.release_lanes(lanes, wakes);
-        outcome
     }
 }
 
