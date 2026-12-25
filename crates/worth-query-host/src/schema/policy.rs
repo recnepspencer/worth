@@ -110,6 +110,7 @@ fn lower_gate(
 fn landing(landing: &GateLanding) -> Landing {
     Landing {
         target: landing.target,
+        now: landing.now,
         movement: match landing.movement {
             RefMove::Commit => LandingMove::Commit,
             RefMove::Merge => LandingMove::Merge,

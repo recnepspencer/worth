@@ -177,7 +177,10 @@ fn finish_cut(policy: ExecutionRequestPolicy, schedule: Schedule, same_plank: bo
         .unwrap()
     };
     let publish = |root: &DbRoot, tx, lsn| {
-        let mut prepared = Prepared::seal_tx(tx, None, None, policy, store.blobs()).unwrap();
+        let mut prepared = Prepared::seal_tx(tx, None, None, policy, store.blobs(), &|| {
+            Ok(worth_value::Timestamp::UNIX_EPOCH)
+        })
+        .unwrap();
         let (delta, snapshot) = prepared.admit_on_root(root, None).unwrap().unwrap();
         let stamp = Stamp::new(RecoveryEpoch::new(1), CommitSeq::new(lsn));
         let next = apply(root, &schema, &delta, LogPosition { lsn, stamp }, snapshot).unwrap();

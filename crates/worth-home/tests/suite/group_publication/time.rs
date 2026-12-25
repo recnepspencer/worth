@@ -295,3 +295,43 @@ fn staging_after_close_reports_the_fence_and_releases_the_writer() {
     assert_eq!(home.blobs().open_leases(), 0);
     assert_eq!(home.blobs().active_holders(), 0);
 }
+
+#[test]
+fn a_system_commit_waiting_after_seal_must_pass_its_gate_at_the_writers_instant() {
+    use crate::suite::fixture::NODE;
+    use crate::suite::governed::{govern, item, schema, NAME, NO_BAD, POLICY};
+    use worth_relational::{BranchPolicyDecl, GateDecl, GateRefusal, InvariantScope};
+
+    let check = GateDecl::new(
+        (NO_BAD, NODE),
+        &[NAME],
+        |_| Ok(InvariantScope::Changed),
+        |landing, _, _, _| {
+            if landing.now >= END {
+                return Err(GateRefusal::default());
+            }
+            Ok(())
+        },
+    );
+    let schema = schema(BranchPolicyDecl::new(POLICY).gate(check), None);
+    let gate = Arc::new(Gate::default());
+    let media = GatedMedia::new(&RamDisk::new(), Gated::Manifest, &gate);
+    let time = clock();
+    let home = Home::open_shared(media, schema, config(&time)).unwrap().0;
+    govern(&home, MAIN);
+    let before = home.branch(MAIN).unwrap().head();
+    let mut tx = home.begin(MAIN, None).unwrap();
+    item(&mut tx, "waiver", 1).unwrap();
+
+    let leader = pause(&home, &gate);
+    let follower = enqueue(&home, tx);
+    time.advance(Duration::from_secs(5)).unwrap();
+    gate.release();
+    let committed = leader.finish("leader").into_result().unwrap();
+    assert!(matches!(
+        follower.finish("expired waiver"),
+        CommitOutcome::ProvenNoEffect(Error::GateRefused { gate: NO_BAD, .. })
+    ));
+    assert_eq!(home.branch(MAIN).unwrap().head(), before);
+    assert_eq!(home.last_lsn().get(), committed.lsn());
+}

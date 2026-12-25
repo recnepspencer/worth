@@ -9,7 +9,7 @@ use std::collections::BTreeSet;
 use worth_authz::{
     Audience, BranchAuthorization, BranchOperation, BranchProtection, MergeRequest, Rights,
 };
-use worth_id::BranchId;
+use worth_id::{BranchId, CommitId};
 
 use super::merge_policy::{triggered, MergeAdmitted, MergeEvidence};
 use super::Home;
@@ -304,7 +304,7 @@ impl Home {
         (source_rows, keys): (&RowSpace, &BTreeSet<RowKey>),
         judged: (
             &MergeOptions,
-            Option<(&GateLanding, Option<worth_authz::PurposeId>)>,
+            Option<(&[CommitId], Option<worth_authz::PurposeId>)>,
             &crate::ApprovalProposal,
         ),
         limits: &mut worth_relational::Validity,
@@ -320,8 +320,8 @@ impl Home {
             proposal: judged.2.clone(),
             // Never manufacture an empty author set for an advancing head.
             authors: match judged.1 {
-                Some((landing, _)) => {
-                    worth_relational::authors_of(root, judged.2.subject(), &landing.bases)?.0
+                Some((bases, _)) => {
+                    worth_relational::authors_of(root, judged.2.subject(), bases)?.0
                 }
                 None if keys.is_empty() => worth_authz::AuthorSet::known([]),
                 None => worth_authz::AuthorSet::Unknown,
@@ -345,17 +345,30 @@ impl Home {
                 }
             }
         }
-        if let (Some((landing, purpose)), Some(policy)) = (
+        if let (Some((bases, purpose)), Some(policy)) = (
             judged.1,
             self.shared.schema.branch_policy(protection.policy())?,
-        ) {
+        ) && !policy.gates().is_empty()
+        {
+            let actor = admission
+                .mover
+                .ok_or(Error::Schema("missing merge actor"))?;
+            let landing = GateLanding {
+                target,
+                now: actor.at(),
+                movement: worth_relational::RefMove::FastForward,
+                actor: Some(actor.principal()),
+                source_head: Some(judged.2.merge_source()?.2),
+                bases: bases.to_vec(),
+                edits: judged.2.publication()?.edits.clone(),
+            };
             self.ref_gates(
                 root,
                 policy,
                 landing,
                 &root.head(source)?.snapshot,
-                admission.mover.map(|a| a.with_purpose(purpose)),
-                Some(source),
+                (Some(source), purpose),
+                limits,
             )?;
         }
         if let Some(step) = admission.step {

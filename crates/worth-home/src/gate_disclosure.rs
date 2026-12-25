@@ -7,28 +7,72 @@ use worth_authz::Audience;
 use worth_authz::{Disclosure, RowRef};
 use worth_id::{BranchId, EntityId, SchemaAspectId};
 use worth_relational::{
-    require_gates, BranchPolicyDecl, DbRoot, GateDisclosure, GateLanding, Observation, ReadView,
+    require_gates, BranchPolicyDecl, DbRoot, GateDisclosure, GateFence, Observation, ReadView,
     RowSpace, Snapshot,
 };
 
 impl Home {
+    /// At the writer's publication instant even a settled preview can
+    /// expire. Re-evaluate against the private splice, including any rebase,
+    /// before admitting the record. Reuse the seal when time stood still.
+    pub(super) fn check_gate_time(
+        &self,
+        root: &DbRoot,
+        next: &DbRoot,
+        gates: Option<&GateFence>,
+        clock: i64,
+    ) -> Result<(), Error> {
+        let now = worth_value::Timestamp::from_unix_micros(clock);
+        let Some(gates) = gates.filter(|g| g.landing.now != now) else {
+            return Ok(());
+        };
+        let branch = gates.landing.target;
+        let policy = self
+            .schema()
+            .branch_policy(root.protection(branch)?.policy())?
+            .ok_or(Error::HeadMoved { branch })?;
+        self.check_gates(root, policy, gates, &next.head(branch)?.snapshot, now)
+    }
+
+    /// Fast-forwards and rewinds have no commit to record a bypass.
     pub(super) fn ref_gates(
         &self,
         root: &DbRoot,
         policy: &BranchPolicyDecl,
-        landing: &GateLanding,
+        landing: worth_relational::GateLanding,
         destination: &Snapshot,
-        audience: Option<Audience>,
-        source: Option<BranchId>,
+        (source, purpose): (Option<BranchId>, Option<worth_authz::PurposeId>),
+        limits: &mut worth_relational::Validity,
     ) -> Result<(), Error> {
-        if policy.gates().is_empty() {
-            return Ok(());
-        }
+        let gates = GateFence {
+            landing,
+            source,
+            purpose,
+            bypassed: Vec::new(),
+        };
+        self.check_gates(root, policy, &gates, destination, gates.landing.now)?;
+        limits.gates = Some(Box::new(gates));
+        Ok(())
+    }
+
+    fn check_gates(
+        &self,
+        root: &DbRoot,
+        policy: &BranchPolicyDecl,
+        gates: &GateFence,
+        destination: &Snapshot,
+        now: worth_value::Timestamp,
+    ) -> Result<(), Error> {
+        let mut landing = gates.landing.clone();
+        landing.now = now;
         let head = &root.head(landing.target)?.snapshot.rows;
-        self.gate_answer(Arc::new(root.clone()), audience, source, |disclose| {
+        let audience = landing
+            .actor
+            .map(|id| Audience::new(id, landing.target, now).with_purpose(gates.purpose));
+        self.gate_answer(Arc::new(root.clone()), audience, gates.source, |disclose| {
             require_gates(
                 policy,
-                landing,
+                (&landing, &gates.bypassed),
                 (head, &destination.rows),
                 &self.shared.schema,
                 &destination.indexes,

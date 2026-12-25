@@ -37,6 +37,8 @@ pub enum RefMove {
 pub struct GateLanding {
     pub target: BranchId,
     pub movement: RefMove,
+    /// The home clock sampled for this decision, shared by scope and witnesses.
+    pub now: worth_value::Timestamp,
     pub actor: Option<EntityId>,
     pub source_head: Option<CommitId>,
     pub bases: Vec<CommitId>,

@@ -237,7 +237,14 @@ impl Home {
         let base = tx.opening_root().clone();
         let blobs = self.shared.store.blobs().overlay();
         let prepared = self.gate_answer(base.clone(), tx.gate_audience(), None, |disclose| {
-            Prepared::seal_tx(tx, None, disclose, self.shared.config.workers, &blobs)
+            Prepared::seal_tx(
+                tx,
+                None,
+                disclose,
+                self.shared.config.workers,
+                &blobs,
+                &|| self.now(),
+            )
         })?;
         let root = self.settle(&prepared, &base, fresh)?;
         Ok(CommitPreview {

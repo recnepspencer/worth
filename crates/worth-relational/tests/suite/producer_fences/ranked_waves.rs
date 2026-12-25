@@ -79,7 +79,10 @@ impl Twins {
             let mut tx = self.db.begin(&self.roots[at], self.step);
             let answer = edit(&mut tx);
             let mut prepared =
-                Prepared::seal_tx(tx, None, None, policy, self.db.store.blobs()).unwrap();
+                Prepared::seal_tx(tx, None, None, policy, self.db.store.blobs(), &|| {
+                    Ok(worth_value::Timestamp::UNIX_EPOCH)
+                })
+                .unwrap();
             let wire = prepared
                 .delta()
                 .cloned()
@@ -124,9 +127,11 @@ impl Twins {
         let run = |root, policy| {
             let mut tx = self.db.begin(root, self.step + 1);
             edit(&mut tx);
-            Prepared::seal_tx(tx, None, None, policy, self.db.store.blobs())
-                .err()
-                .expect("commit succeeded")
+            Prepared::seal_tx(tx, None, None, policy, self.db.store.blobs(), &|| {
+                Ok(worth_value::Timestamp::UNIX_EPOCH)
+            })
+            .err()
+            .expect("commit succeeded")
         };
         let failure = run(&self.roots[0], ExecutionRequestPolicy::Serial);
         assert_eq!(failure, run(&self.roots[1], parallel()));

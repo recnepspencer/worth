@@ -2819,8 +2819,11 @@ vote returns `Recorded` and each rule assesses it at the current fence.
   the plan it landed, or `NotReady(review)` with a fresh review.
 - **Other moves.** `cherry_pick(commit)` and `revert_commit(commit)` run
   through the same fence and the same invariants.
-- **Gates.** A policy's `WorthGate`s decide every movement of the branch's
-  ref, undo and redo included. `prepare_scope(&landing)` may return
+- **Gates.** A policy's `WorthGate`s decide movements of the branch's
+  ref, undo and redo included. The audit-only commit for break-glass
+  elevation is exempt. A responder can still obtain a temporary bypass
+  when a gate refuses. The repair itself runs the gates and records any
+  bypass it uses. `prepare_scope(&landing)` may return
   `Scope::changed()`: only the rows the movement changes, each readable as
   it stood before with `row.before()?` (`None` for a row it creates).
   A row the movement deletes is there too: `row.exists()` is `false`, and
@@ -2836,6 +2839,14 @@ vote returns `Recorded` and each rule assesses it at the current fence.
   `landing.edits.iter()` gives each `PublicationEdit` a ref transaction
   publishes in the same frame, so a release gate can refuse a merge without
   its pin, tag or freeze. Other movements publish none.
+- **Expiring records.** `landing.now` is a `Timestamp` from the same trusted
+  clock as `Home::clock()`. For an exclusive deadline, refuse when
+  `landing.now >= row.get(Waiver::EXPIRES)?`. Choose a scope that includes
+  the waiver even when the movement edits only another row. A preview can
+  pass and later expire. Publication checks again if time advanced, with
+  the same timestamp for scope, enforcement and any disclosed explanation.
+  With an OS clock, expect this second check on most publications. A
+  table-scoped gate scans the table again while the writer holds the lock.
 - **Gates across owners.** To judge a row by rows other owners hold, list
   paths in the gate's `FOLLOWS`, as a rule does, and read
   `row.projected(PATH)?`. Each reached row shows its id and its
