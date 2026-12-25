@@ -55,6 +55,10 @@ impl Media for Recorder {
         self.log.push(MediaOp::Lock, "", 0);
         self.inner.lock()
     }
+    fn exclude_readers(&self, name: &str) -> Result<Option<worth_store::ReaderExclusion>, Error> {
+        self.inner.exclude_readers(name)
+    }
+
     fn read_range(&self, name: &str, offset: u64, len: usize) -> Result<Vec<u8>, Error> {
         self.log.push(MediaOp::Read, name, len);
         self.inner.read_range(name, offset, len)

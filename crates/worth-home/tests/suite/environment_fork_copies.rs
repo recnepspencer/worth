@@ -212,6 +212,13 @@ impl Media for PowerCut {
         self.inner.lock()
     }
 
+    fn exclude_readers(
+        &self,
+        name: &str,
+    ) -> Result<Option<worth_store::ReaderExclusion>, worth_store::Error> {
+        self.inner.exclude_readers(name)
+    }
+
     fn read_range(
         &self,
         name: &str,

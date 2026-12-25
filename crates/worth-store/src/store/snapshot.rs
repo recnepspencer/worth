@@ -1,10 +1,17 @@
 //! Standalone inspection of a published directory. Capture the manifest
-//! through one descriptor. Appends cannot change its covered WAL prefix.
-//! A checkpoint can retire that prefix or reuse slots only after publishing
-//! a new generation, so repeat a racing rebuild against that publication.
+//! through one descriptor, then share the page index it names for as long as
+//! the snapshot's handles live. The writer deletes an index, reuses its
+//! slots or unlinks its blob segments only once it finds nobody sharing it,
+//! and looks only after publishing a newer generation (for blobs, while it
+//! keeps new readers out). So if the manifest still names this generation
+//! after the capture, the writer sees the share and all it names stays. The
+//! WAL prefix and the blob index are read during the capture, so one starts
+//! again if a publication overtook it or blob frames moved between segments.
 use super::{OpenEpoch, Opening, Store};
+use crate::blob::segment_ids;
 use crate::manifest::{decode_tail, Manifest, OpenManifest, TailWriter, MANIFEST_NAME, TAIL_NAME};
 use crate::media::FusedMedia;
+use crate::pages::index_name;
 use crate::recovery::{load_pages, scan::scan_to, validate_manifest};
 use crate::wal::{Segment, WalTip};
 use crate::{DirectoryMode, Error, FsMedia, PageRef, RecoveredRecord, RecoveryReader, StoreConfig};
@@ -60,12 +67,24 @@ impl Store {
     }
 
     /// Rebuild only from roots and records covered by the published manifest.
-    /// No reservation, tail repair, upload recovery or scratch sweep.
+    /// No reservation, tail repair, upload recovery or scratch sweep. The
+    /// rebuild runs once, on a revision no later publication can take away.
     pub fn open_snapshot<T, E: From<Error>>(
         dir: SnapshotDirectory,
-        mut config: StoreConfig,
-        rebuild: impl Fn(RecoveryReader, &[PageRef], &[RecoveredRecord]) -> Result<T, E>,
+        config: StoreConfig,
+        rebuild: impl FnOnce(RecoveryReader, &[PageRef], &[RecoveredRecord]) -> Result<T, E>,
     ) -> Result<(Self, T), E> {
+        let (store, manifest, records) = Self::snapshot(&dir, config)?;
+        let reader = RecoveryReader::new(&manifest, &store.pages, &store.blobs);
+        let value = rebuild(reader, &manifest.roots, &records)?;
+        Ok((store, value))
+    }
+
+    /// The first capture nothing overtook.
+    fn snapshot(
+        dir: &SnapshotDirectory,
+        mut config: StoreConfig,
+    ) -> Result<(Self, Manifest, Vec<RecoveredRecord>), Error> {
         config.validate()?;
         // Pool keys contain the HomeId, not the open. Never evict the
         // concurrent writer's dirty frames or admit them into this view.
@@ -73,29 +92,33 @@ impl Store {
         const MAX_ATTEMPTS: u64 = 8;
         for _ in 0..MAX_ATTEMPTS {
             let manifest = validate_manifest(dir.manifest()?, config.home)?;
-            let result = Self::capture(&dir, &config, &manifest, &rebuild);
+            let segments = segment_ids(dir.0.as_ref())?;
+            let captured = Self::capture(dir, &config, &manifest);
             let after = dir.manifest()?;
-            if after.checkpoint_generation == manifest.checkpoint_generation
+            if segment_ids(dir.0.as_ref())? == segments
+                && after.checkpoint_generation == manifest.checkpoint_generation
                 && after.epoch == manifest.epoch
             {
-                return result;
+                let (store, records) = captured?;
+                return Ok((store, manifest, records));
             }
         }
         Err(Error::BudgetExceeded {
             resource: crate::BudgetResource::SnapshotAttempts,
             requested: MAX_ATTEMPTS + 1,
             limit: MAX_ATTEMPTS,
-        }
-        .into())
+        })
     }
 
-    fn capture<T, E: From<Error>>(
+    fn capture(
         dir: &SnapshotDirectory,
         config: &StoreConfig,
         manifest: &Manifest,
-        rebuild: &impl Fn(RecoveryReader, &[PageRef], &[RecoveredRecord]) -> Result<T, E>,
-    ) -> Result<(Self, T), E> {
-        let fused = FusedMedia::snapshot(dir.0.clone());
+    ) -> Result<(Self, Vec<RecoveredRecord>), Error> {
+        // An image an earlier release left without a checkpoint may lack its
+        // empty index until a writer opens it; it then has no page to keep.
+        let shared = dir.0.share(&index_name(manifest.page_index))?;
+        let fused = FusedMedia::snapshot(dir.0.clone(), shared);
         let Opening {
             media,
             pending: mut scan,
@@ -116,8 +139,6 @@ impl Store {
                 OpenEpoch::Standalone(manifest.epoch),
             ))
         })?;
-        let reader = RecoveryReader::new(manifest, &pages, &blobs);
-        let value = rebuild(reader, &manifest.roots, &scan.records)?;
         let active = scan.chain.pop().unwrap_or(Segment {
             index: manifest.wal_first_segment,
             first_lsn: scan.last_lsn + 1,
@@ -147,6 +168,6 @@ impl Store {
             max_commit_bytes: config.max_commit_bytes,
             tail_fence: config.tail_fence,
         };
-        Ok((store, value))
+        Ok((store, scan.records))
     }
 }

@@ -17,7 +17,7 @@ mod reader;
 mod repair;
 pub(crate) mod scan;
 pub(crate) use repair::repair_tail;
-use repair::{publish, unpublished_indexes, unsealed};
+use repair::{find_indexes, publish, unsealed};
 pub(crate) use scan::scan as scan_log;
 
 pub use reader::RecoveryReader;
@@ -123,6 +123,8 @@ pub(crate) struct Recovered {
     /// The reservation a clean image still owes, when deferred.
     pub(crate) deferred: Option<Deferred>,
     pub(crate) tail: TailWriter,
+    /// Replaced page indexes snapshot readers still share.
+    pub(crate) shared_indexes: Vec<String>,
 }
 
 fn admitted_manifest(
@@ -264,7 +266,7 @@ fn reserve(media: &dyn Media, admitted: AdmittedRepair) -> Result<Recovered, Err
         scan,
         epoch,
     } = pending;
-    let unpublished = unpublished_indexes(media, &previous)?;
+    let indexes = find_indexes(media, &previous)?;
     let clean = match scan.repair {
         TailRepair::Clean { segment } => Some(segment),
         TailRepair::Truncate { .. } | TailRepair::Recreate { .. } | TailRepair::Create { .. } => {
@@ -276,7 +278,8 @@ fn reserve(media: &dyn Media, admitted: AdmittedRepair) -> Result<Recovered, Err
             && !(previous.roots.is_empty() && scan.records.is_empty())
             && scan.last_lsn == previous.durable_through
             && scan.stale.is_empty()
-            && unpublished.is_empty()
+            && indexes.published
+            && indexes.unpublished.is_empty()
             && repairs.iter().all(BlobRepair::deferrable)
     });
     let (manifest, (mut tip, truncated_bytes), deferred) = match clean {
@@ -292,7 +295,7 @@ fn reserve(media: &dyn Media, admitted: AdmittedRepair) -> Result<Recovered, Err
             (previous, tip, Some(deferred))
         }
         None => {
-            let (manifest, tip) = publish(media, previous, &scan, epoch, (unpublished, repairs))?;
+            let (manifest, tip) = publish(media, previous, &scan, epoch, (&indexes, repairs))?;
             tail.reset_for_epoch();
             (manifest, tip, None)
         }
@@ -318,6 +321,7 @@ fn reserve(media: &dyn Media, admitted: AdmittedRepair) -> Result<Recovered, Err
         recovery,
         deferred,
         tail,
+        shared_indexes: indexes.shared,
     })
 }
 

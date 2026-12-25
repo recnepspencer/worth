@@ -153,9 +153,11 @@ impl PagedNodeStore {
 
     /// The checkpoint's manifest is published: retire the planned slots, let
     /// the verified guard admit them for reuse, truncate any trimmed tail of
-    /// `pages/slots.dat`, and delete the old index.
+    /// `pages/slots.dat`, and delete the old index. Whatever a snapshot
+    /// reader still shares stays (see `table::retained`).
     pub(crate) fn published(&self, previous_index: u64) -> Result<(), Error> {
-        let mut truncate_err = Ok(());
+        let media = self.inner.media.as_ref();
+        let (released, mut cleaned);
         {
             let mut state = self.inner.state();
             for slot in std::mem::take(&mut state.retiring) {
@@ -166,31 +168,42 @@ impl PagedNodeStore {
                 }
                 self.inner.pool.remove(self.inner.key(slot));
             }
+            (released, cleaned) = state.table.supersede(media, previous_index);
             if let Some(published) = state.pending_publish.take()
                 && let Some(new_slots) =
                     state
                         .table
                         .commit_published(published, ReuseBarrier::CompletedRetirement, &[])
             {
-                let target_len = slot_offset(new_slots);
-                match self.inner.media.stat(SLOTS_NAME) {
+                let target_len = slot_offset(state.table.readable_end(new_slots));
+                let truncated = match media.stat(SLOTS_NAME) {
                     Ok(Some(len)) if len > target_len => {
-                        truncate_err = self.inner.media.truncate(SLOTS_NAME, target_len);
-                        if truncate_err.is_ok() {
+                        let truncated = media.truncate(SLOTS_NAME, target_len);
+                        if truncated.is_ok() {
                             state.unsynced = true;
                         }
+                        truncated
                     }
-                    Ok(_) => {}
-                    Err(error) => truncate_err = Err(error),
-                }
+                    Ok(_) => Ok(()),
+                    Err(error) => Err(error),
+                };
+                cleaned = cleaned.and(truncated);
             }
         }
-        let remove_res = if previous_index != 0 {
-            self.inner.media.remove(&index_name(previous_index))
-        } else {
-            Ok(())
-        };
-        truncate_err.and(remove_res)
+        for index in released {
+            cleaned = cleaned.and(media.remove(&index));
+        }
+        cleaned
+    }
+
+    /// Keeps the replaced indexes an open found snapshot readers sharing,
+    /// and every slot they read.
+    pub(crate) fn retain(&self, shared: Vec<String>) -> Result<(), Error> {
+        let media = self.inner.media.as_ref();
+        self.inner
+            .state()
+            .table
+            .retain(media, self.inner.home, shared)
     }
 
     /// The checkpoint's manifest was not published: every planned slot stays live.

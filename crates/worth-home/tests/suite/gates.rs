@@ -172,6 +172,10 @@ impl Media for GatedMedia {
         self.inner.lock()
     }
 
+    fn exclude_readers(&self, name: &str) -> Result<Option<worth_store::ReaderExclusion>, Error> {
+        self.inner.exclude_readers(name)
+    }
+
     fn read_range(&self, name: &str, offset: u64, len: usize) -> Result<Vec<u8>, Error> {
         if matches!(self.gated, Gated::WalRead) && name.starts_with("wal/") {
             self.gate.pass();

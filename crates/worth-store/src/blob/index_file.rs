@@ -192,6 +192,15 @@ pub(crate) fn load(
     Ok((index, committed))
 }
 
+/// The segments on the media.
+pub(crate) fn segment_ids(media: &dyn Media) -> Result<BTreeSet<u64>, Error> {
+    let files = media.list(SEGMENTS_DIR)?;
+    let parsed = files.iter().filter_map(|file| parse_file(file));
+    Ok(parsed
+        .filter_map(|(id, whole)| whole.then_some(id))
+        .collect())
+}
+
 fn recover(
     media: &dyn Media,
     index: &mut BlobIndex,
@@ -206,7 +215,8 @@ fn recover(
         Ok(bytes) => decode(segment, &bytes)
             .ok()
             .filter(|(covered, _)| *covered <= len),
-        Err(Error::NotFound { .. }) => None,
+        // A writer may replace the file under a snapshot's two reads of it.
+        Err(Error::NotFound { .. } | Error::Corrupt { .. }) => None,
         Err(error) => return Err(error),
     };
     let mut at = 0;

@@ -21,7 +21,7 @@
 //   the plan retires.
 //   `linkable` in crates/worth-store/src/pages/node_store.rs
 // - ReusesGeneration: every allocation of a slot takes a newer generation.
-//   `allocate` in crates/worth-store/src/pages/table.rs
+//   `allocate` in crates/worth-store/src/pages/table/allocation.rs
 // - DropsGenFloor: truncating trailing free slots advances persisted
 //   `min_new_generation` strictly above every trimmed generation so
 //   post-crash extension never re-mints a retired `(slot, gen)`.
@@ -39,8 +39,9 @@
 // - crates/worth-store/src/pages/node_store.rs: write, read, pin_root,
 //   checkpoint, write_index, published, abandoned, linkable;
 // - crates/worth-store/src/pages/write_back.rs: write_back;
-// - crates/worth-store/src/pages/table.rs: live, allocate, commit_published,
+// - crates/worth-store/src/pages/table.rs: live, commit_published,
 //   encode_index, open_index;
+// - crates/worth-store/src/pages/table/allocation.rs: allocate;
 // - crates/worth-store/src/pages/index_encode.rs: finish;
 // - crates/worth-store/src/pages/collection.rs: reachable, retirement_plan;
 // - crates/worth-store/src/pages/pins.rs: RootPin;
@@ -54,7 +55,11 @@
 // validator (Verus, crates/worth-store/src/kernel/generation_guard.rs and
 // crates/worth-store/src/kernel/reclamation.rs), budgets, shards and frame
 // pins, which bound residency and never a page's life, links deeper than
-// one, and blobs. A slot is retired, admitted and tail-truncated in one step
+// one, and blobs. Readers here live in the writer's process. A snapshot in
+// another process keeps its replaced index, and the slots it names, by a
+// shared file lock (`supersede` in
+// crates/worth-store/src/pages/table/retained.rs), which
+// crates/worth-store/tests/suite/snapshot_readers.rs exercises. A slot is retired, admitted and tail-truncated in one step
 // here, as `published` does under one lock. Write-back may put any one page
 // in its slot at any step, which covers every partial one. The home's
 // decoded nodes and views are exercised by

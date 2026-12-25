@@ -108,6 +108,10 @@ impl Media for ScratchMedia {
         WriterLease::acquire(&self.writer)
     }
 
+    fn exclude_readers(&self, name: &str) -> Result<Option<crate::ReaderExclusion>, Error> {
+        self.inner.exclude_readers(&self.path(name))
+    }
+
     fn read_range(&self, name: &str, offset: u64, len: usize) -> Result<Vec<u8>, Error> {
         self.inner.read_range(&self.path(name), offset, len)
     }

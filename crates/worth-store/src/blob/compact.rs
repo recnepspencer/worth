@@ -14,7 +14,9 @@ use std::collections::BTreeSet;
 
 use crate::blob::index::{BlobIndex, ObjectEntry};
 use crate::blob::segment::{index_name, segment_name, verified_chunk, verified_object};
+use crate::blob::store::BlobsState;
 use crate::blob::{BlobId, BlobStore, ChunkId, LeaseId};
+use crate::pages::SnapshotReaders;
 use crate::Error;
 
 /// A compaction victim's live frames, chunks first, then objects.
@@ -92,8 +94,38 @@ impl BlobStore {
         Ok(())
     }
 
+    /// Unlinks every sealed segment nothing live remains in, answering how
+    /// many. A snapshot looks frames up in the index it loaded, so a reader
+    /// of the revision a segment emptied under, or of an earlier one, keeps
+    /// it. New snapshots wait until the unlinks are done.
+    pub(super) fn unlink_empty(&self, state: &mut BlobsState) -> Result<u64, Error> {
+        let empty: Vec<u64> = state
+            .index
+            .sealed()
+            .filter(|(_, segment)| segment.live == 0)
+            .map(|(id, _)| id)
+            .collect();
+        if empty.is_empty() {
+            return Ok(0);
+        }
+        let readers = SnapshotReaders::exclude(self.inner.media.as_ref())?;
+        let mut removed = 0;
+        for segment in empty {
+            let since = *state
+                .emptied
+                .entry(segment)
+                .or_insert(readers.newest_index());
+            if !readers.hold_through(since) {
+                self.unlink_segment(&mut state.index, segment)?;
+                state.emptied.remove(&segment);
+                removed += 1;
+            }
+        }
+        Ok(removed)
+    }
+
     /// Unlinks a sealed segment nothing live remains in, then its index.
-    pub(super) fn unlink_segment(&self, index: &mut BlobIndex, segment: u64) -> Result<(), Error> {
+    fn unlink_segment(&self, index: &mut BlobIndex, segment: u64) -> Result<(), Error> {
         let media = self.inner.media.as_ref();
         media.remove(&segment_name(segment))?;
         index.unlink(segment);

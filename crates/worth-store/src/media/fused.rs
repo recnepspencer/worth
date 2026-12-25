@@ -31,6 +31,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use worth_id::usize_to_u64;
 
 use crate::media::seam::parent_of;
+use crate::media::ReaderShare;
 use crate::{AchievedDurability, Error, Media, MediaCounterObserver, SyncStrength};
 
 const HEALTHY: u8 = 0;
@@ -78,6 +79,9 @@ pub(crate) struct FusedMedia {
     // Every writable page and blob handle shares this open, even if it
     // outlives Store. Bare media Arcs and counter observers do not.
     writer: Option<crate::WriterLease>,
+    /// The page index a snapshot shares with the directory's writer, for as
+    /// long as a page or blob handle of this open can still read.
+    _shared: Option<ReaderShare>,
     health: Health,
     syncs: [Mutex<()>; STRIPES],
 }
@@ -85,17 +89,22 @@ pub(crate) struct FusedMedia {
 impl FusedMedia {
     pub(crate) fn new(inner: Arc<dyn Media>) -> Result<Self, Error> {
         let writer = inner.lock()?;
-        Ok(Self::assemble(inner, Some(writer)))
+        Ok(Self::assemble(inner, Some(writer), None))
     }
 
-    pub(crate) fn snapshot(inner: Arc<crate::FsMedia>) -> Self {
-        Self::assemble(inner, None)
+    pub(crate) fn snapshot(inner: Arc<crate::FsMedia>, shared: Option<ReaderShare>) -> Self {
+        Self::assemble(inner, None, shared)
     }
 
-    fn assemble(inner: Arc<dyn Media>, writer: Option<crate::WriterLease>) -> Self {
+    fn assemble(
+        inner: Arc<dyn Media>,
+        writer: Option<crate::WriterLease>,
+        shared: Option<ReaderShare>,
+    ) -> Self {
         Self {
             inner,
             writer,
+            _shared: shared,
             health: Health::default(),
             syncs: std::array::from_fn(|_| Mutex::new(())),
         }
@@ -158,6 +167,10 @@ impl FusedMedia {
 impl Media for FusedMedia {
     fn lock(&self) -> Result<crate::WriterLease, Error> {
         Err(Error::WriterLocked)
+    }
+
+    fn exclude_readers(&self, name: &str) -> Result<Option<crate::ReaderExclusion>, Error> {
+        self.observe(|| self.inner.exclude_readers(name))
     }
 
     fn read_range(&self, name: &str, offset: u64, len: usize) -> Result<Vec<u8>, Error> {

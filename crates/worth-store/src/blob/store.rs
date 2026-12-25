@@ -125,6 +125,9 @@ pub(crate) struct BlobsState {
     pub(crate) young: BTreeSet<BlobId>,
     pub(crate) scrub_cursor: Option<ChunkId>,
     pub(crate) index: BlobIndex,
+    /// Sealed segments with nothing live that a snapshot reader may still
+    /// read, by the newest revision that could name them.
+    pub(super) emptied: BTreeMap<u64, u64>,
     /// Present only on an in-memory overlay store; avoids `RamMedia` framing.
     pub(crate) overlay: Option<OverlayMem>,
 }
@@ -162,6 +165,7 @@ impl BlobsState {
             young: BTreeSet::new(),
             scrub_cursor: None,
             index,
+            emptied: BTreeMap::new(),
             overlay: None,
         }
     }

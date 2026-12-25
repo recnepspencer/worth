@@ -1,0 +1,139 @@
+//! Commands in separate processes on one drive, as a shared workspace sees
+//! them: some commit, some open as the writer when it is free and only warm
+//! or read, and the rest only read. Each reads one whole revision.
+
+use std::process::{Child, Command, Stdio};
+
+use worth_query_host::{PinnedSnapshot, QueryPage};
+
+use super::{
+    create, fs, in_directory, open, reader, Acted, Doc, Docs, Drive, DriveEdit, ExistingOnly, Home,
+    Path, PrincipalId, Run, HOME,
+};
+
+const ROLE: &str = "WORTH_SHARED_DRIVE_ROLE";
+const DIR: &str = "WORTH_SHARED_DRIVE_DIR";
+/// Enough rows that a cold read of them goes back to the page index.
+const DOCS: i64 = 600;
+const COMMITS: i64 = 20;
+
+fn owner(home: &Home<Drive>) -> PrincipalId {
+    home.governance().find_principal(b"owner").unwrap().0
+}
+
+/// Every page of the rows, each read as the walk reaches it.
+fn pages(pin: &PinnedSnapshot<Drive>) -> Vec<QueryPage<Doc>> {
+    let mut pages = vec![pin.query(Docs).unwrap()];
+    while let Some(cursor) = pages.last().unwrap().next().cloned() {
+        // The other processes publish between these cold reads.
+        std::thread::yield_now();
+        pages.push(pin.query_after(Docs, &cursor).unwrap());
+    }
+    pages
+}
+
+/// Every row carries the revision that wrote it, and all agree.
+fn revision(path: &Path) -> i64 {
+    let pin = reader(path).inspect_named(b"owner").unwrap();
+    let sizes: Vec<_> = (pages(&pin).iter())
+        .flat_map(QueryPage::rows)
+        .map(|row| row.decode().unwrap().size)
+        .collect();
+    assert_eq!(sizes.len() as i64, DOCS);
+    assert!(sizes.iter().all(|size| *size == sizes[0]));
+    sizes[0]
+}
+
+/// One writer turn if the lease is free: a commit, or only a checkpoint of
+/// what is already there.
+fn as_writer(path: &Path, commit: bool) -> bool {
+    let home = match open(path, ExistingOnly, HOME) {
+        Ok((home, _)) => home,
+        Err(error) => {
+            assert_eq!(error.spec().code, "STORE_WRITER_LOCKED");
+            return false;
+        }
+    };
+    if commit {
+        let owner = owner(&home);
+        let session = home.session(owner).unwrap();
+        let rows = pages(&session.pin().unwrap());
+        session
+            .act::<DriveEdit, _>(Run::Fresh, owner, None, |draft| {
+                for row in rows.iter().flat_map(QueryPage::rows) {
+                    let size = row.decode().unwrap().size;
+                    draft.set(row.id().unwrap(), Doc::SIZE, size + 1)?;
+                }
+                Ok(())
+            })
+            .and_then(Acted::executed)
+            .unwrap();
+    }
+    home.checkpoint().unwrap();
+    home.close().unwrap();
+    true
+}
+
+fn command(role: &str, path: &Path) {
+    let done = path.with_extension("done");
+    if role == "commit" {
+        let mut commits = 0;
+        while commits < COMMITS {
+            commits += i64::from(as_writer(path, true));
+        }
+        return fs::write(done, []).unwrap();
+    }
+    let mut seen = 0;
+    loop {
+        let last = done.exists();
+        if role == "check" {
+            as_writer(path, false);
+        }
+        let now = revision(path);
+        assert!(now >= seen, "a later open answered an older revision");
+        seen = now;
+        if last {
+            return assert_eq!(seen, COMMITS);
+        }
+    }
+}
+
+#[test]
+fn commands_sharing_a_drive_each_read_one_whole_revision() {
+    if let Some(path) = std::env::var_os(DIR) {
+        return command(&std::env::var(ROLE).unwrap(), Path::new(&path));
+    }
+    in_directory("shared", |path| {
+        let (home, owner) = create(path);
+        home.session(owner)
+            .unwrap()
+            .act::<DriveEdit, _>(Run::Fresh, owner, None, |draft| {
+                for _ in 0..DOCS {
+                    draft.insert(Doc { size: 0 })?;
+                }
+                Ok(())
+            })
+            .and_then(Acted::executed)
+            .unwrap();
+        home.close().unwrap();
+        // The writer lease lives as long as the home, not until its close.
+        drop(home);
+        let children: Vec<Child> = ["commit", "check", "check", "read", "read", "read", "read"]
+            .into_iter()
+            .map(|role| {
+                Command::new(std::env::current_exe().unwrap())
+                    .args(["--exact", "suite::directory_open::read_only::processes::commands_sharing_a_drive_each_read_one_whole_revision"])
+                    .env(ROLE, role)
+                    .env(DIR, path)
+                    .stdout(Stdio::null())
+                    .spawn()
+                    .unwrap()
+            })
+            .collect();
+        let ended: Vec<_> = children
+            .into_iter()
+            .map(|mut child| child.wait().unwrap().success())
+            .collect();
+        assert!(ended.iter().all(|success| *success), "{ended:?}");
+    });
+}

@@ -126,6 +126,14 @@ impl Media for OverlayMedia {
         self.ram.lock()
     }
 
+    /// The directory is never written, so its snapshot readers keep it whole.
+    fn exclude_readers(
+        &self,
+        name: &str,
+    ) -> Result<Option<worth_store::ReaderExclusion>, StoreError> {
+        self.ram.exclude_readers(name)
+    }
+
     fn read_range(&self, name: &str, offset: u64, len: usize) -> Result<Vec<u8>, StoreError> {
         if self.is_owned(name) {
             return self.ram.read_range(name, offset, len);

@@ -649,13 +649,16 @@ For inspection alongside a writer, use
 `Home::<Drive>::open_read_only(&path, config)?.inspect(owner)?`. With registered
 producers or rules, call `open_read_only()` on the `ExistingOnly` builder.
 The returned `IsolatedHome` exposes governed snapshots without sessions,
-actions, checkpointing or a memo writer. It never creates or locks a file.
+actions, checkpointing or a memo writer. It creates and writes no file.
 Its `produce_persisted` answers from a durable [memo](memoization.md) still
 valid for the reader and keeps a miss in memory.
 It selects the last published durable prefix, excluding pending writes and
 incomplete journal tails. Reopen to select a newer commit. A later durable
-revocation can still withhold a read. A checkpoint or collection that
-retires cold data can require reopening the snapshot.
+revocation can still withhold a read. Checkpoints and collections by a
+writer in any process keep everything an open snapshot can read. The
+space returns at a later checkpoint or collection, once the snapshot is
+dropped or its process ends, so do not hold one longer than needed. The
+file system must support shared file locks.
 
 A trusted local tool that knows the key used at creation can call
 `let pin = snapshot.inspect_named(owner_key)?;` and get the principal with

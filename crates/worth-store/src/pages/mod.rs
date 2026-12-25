@@ -7,12 +7,14 @@ mod index_encode;
 mod index_wire;
 mod node_store;
 mod pins;
+mod readers;
 mod table;
 mod write_back;
 
 pub use node_store::PagedNodeStore;
 pub use pins::{PinnedFrame, RootPin};
 
+pub(crate) use readers::SnapshotReaders;
 pub(crate) use table::PageTable;
 
 pub(crate) use crate::cache::PAGE_SLOT_BYTES;
@@ -68,4 +70,11 @@ impl PageRef {
 
 pub(crate) fn index_name(generation: u64) -> String {
     format!("pages/index-{generation:016x}")
+}
+
+/// The generation [`index_name`] names; `None` for any other artifact.
+pub(crate) fn index_generation(name: &str) -> Option<u64> {
+    let digits = name.strip_prefix("pages/index-")?;
+    let generation = u64::from_str_radix(digits, 16).ok()?;
+    (index_name(generation) == name).then_some(generation)
 }

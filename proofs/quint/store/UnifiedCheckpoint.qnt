@@ -57,9 +57,9 @@
 //     seal
 //   crates/worth-store/src/wal/group_commit/cursor.rs: retirement, forget
 //   crates/worth-store/src/wal/segments.rs: create_segment, retirable
-//   crates/worth-store/src/recovery/mod.rs: reserve,
-//     remove_unpublished_indexes (stale segments and unpublished page indexes
-//     go; `UnifiedCheckpointTrace` only)
+//   crates/worth-store/src/recovery/mod.rs: reserve
+//   crates/worth-store/src/recovery/repair.rs: find_indexes (stale segments
+//     and unpublished page indexes no snapshot reader shares go; `UnifiedCheckpointTrace` only)
 //
 // Unmodeled Rust paths (outside this model's boundary):
 //   the page table itself (roots, pins, page write-back, slot retirement and

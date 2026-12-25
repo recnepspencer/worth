@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 use cap_std::fs::Dir;
 
 #[cfg(windows)]
-use super::{namespace_error, windows_namespace};
+use super::windows_namespace;
 use super::{ArtifactAppendHandleCache, FsMedia, LOCK_NAME};
 use crate::{DirectoryMode, Error, MediaOp};
 
@@ -154,4 +154,12 @@ impl FsMedia {
             Err(std::fs::TryLockError::Error(e)) => Err(Error::io(MediaOp::Lock, LOCK_NAME, &e)),
         }
     }
+}
+
+/// A path failure after opening the directory cannot establish absence.
+pub(super) fn namespace_error(error: std::io::Error) -> std::io::Error {
+    if error.kind() == std::io::ErrorKind::NotFound {
+        return std::io::Error::other(error);
+    }
+    error
 }

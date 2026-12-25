@@ -3,7 +3,7 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
-use crate::{Error, MediaCounterObserver};
+use crate::{Error, MediaCounterObserver, ReaderExclusion};
 
 /// Exclusive use of an already locked device handle by one open. Wrappers
 /// forward the inner lease so sharing the same handle cannot bypass it.
@@ -58,6 +58,12 @@ pub trait Media: Send + Sync {
     /// to one writer. A competing handle or lease returns [`Error::WriterLocked`].
     /// Wrappers must return the underlying device's lease.
     fn lock(&self) -> Result<WriterLease, Error>;
+
+    /// Keeps snapshot readers off `name` until the exclusion drops, or
+    /// answers `None` while a reader in any process shares it. Never waits.
+    /// Wrappers must return the underlying device's answer; a device
+    /// `SnapshotDirectory` cannot open answers [`ReaderExclusion::unshared`].
+    fn exclude_readers(&self, name: &str) -> Result<Option<ReaderExclusion>, Error>;
 
     /// `len` bytes at `offset`; refuses a range past the end.
     fn read_range(&self, name: &str, offset: u64, len: usize) -> Result<Vec<u8>, Error>;

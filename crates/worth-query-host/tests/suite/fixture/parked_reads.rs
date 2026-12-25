@@ -51,6 +51,10 @@ impl<F: Fn(&str, u64) -> bool + Send + Sync> ParkedReads<F> {
 }
 
 impl<F: Fn(&str, u64) -> bool + Send + Sync> Media for ParkedReads<F> {
+    fn exclude_readers(&self, name: &str) -> Result<Option<worth_store::ReaderExclusion>, Error> {
+        self.disk.exclude_readers(name)
+    }
+
     fn read_range(&self, name: &str, offset: u64, len: usize) -> Result<Vec<u8>, Error> {
         if (self.parks)(name, offset) {
             self.parked.send(()).unwrap();

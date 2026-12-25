@@ -1,5 +1,6 @@
 //! Directory snapshots coexist with a live writer, without recovery writes.
 mod governed;
+mod processes;
 mod warm_memos;
 use super::super::fixture::{entrant, grant, SeenSize};
 use super::{
@@ -243,7 +244,7 @@ fn a_concurrent_open_observes_both_edits_of_each_commit_together() {
 }
 
 #[test]
-fn a_held_pin_never_reads_replacement_bytes_after_checkpoint_retirement() {
+fn a_held_pin_reads_its_cold_rows_after_checkpoints_replace_them() {
     in_directory("retired-pages", |path| {
         let (home, owner) = create(path);
         let session = home.session(owner).unwrap();
@@ -252,39 +253,33 @@ fn a_held_pin_never_reads_replacement_bytes_after_checkpoint_retirement() {
             .and_then(Acted::executed)
             .unwrap();
         home.checkpoint().unwrap();
-        let slots = path.join("pages/slots.dat");
-        let before = fs::read(&slots).unwrap();
-        let index = fs::read_dir(path.join("pages"))
-            .unwrap()
-            .map(Result::unwrap)
-            .find(|entry| entry.file_name().to_string_lossy().starts_with("index-"))
-            .unwrap()
-            .path();
-        // Leave the row cold until the original page index has been retired.
+        let indexes = || {
+            let files = fs::read_dir(path.join("pages")).unwrap();
+            files
+                .filter(|file| {
+                    let name = file.as_ref().unwrap().file_name();
+                    name.to_string_lossy().starts_with("index-")
+                })
+                .count()
+        };
+        // Leave the row cold until its page index has been replaced.
         let held = reader(path).inspect(owner).unwrap();
-        for size in [52, 63] {
+        for size in 42..52 {
             session
                 .act::<DriveEdit, _>(Run::Fresh, owner, None, |d| d.set(doc, Doc::SIZE, size))
                 .and_then(Acted::executed)
                 .unwrap();
             home.checkpoint().unwrap();
         }
-        // The writer pins the previous root through publication. The second
-        // checkpoint retires its slots, and the next flush can reuse them.
-        home.checkpoint().unwrap();
-        assert!(!index.try_exists().unwrap());
-        // Appending new slots alone cannot change an immutable old page.
-        let after = fs::read(slots).unwrap();
-        assert!(before.iter().zip(&after).any(|(old, new)| old != new));
+        assert_eq!(indexes(), 2);
         unchanged(path, || {
-            if let Ok(original) = held.row(doc) {
-                assert_eq!(original.size, 41);
-            }
-            assert_eq!(
-                reader(path).inspect(owner).unwrap().row(doc).unwrap().size,
-                63
-            );
+            assert_eq!(held.row(doc).unwrap().size, 41);
+            let latest = reader(path).inspect(owner).unwrap();
+            assert_eq!(latest.row(doc).unwrap().size, 51);
         });
+        drop(held);
+        home.checkpoint().unwrap();
+        assert_eq!(indexes(), 1);
     });
 }
 
