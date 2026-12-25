@@ -129,7 +129,7 @@ fn commands_sharing_a_drive_each_read_one_whole_revision() {
             .into_iter()
             .map(|role| {
                 Command::new(std::env::current_exe().unwrap())
-                    .args(["--exact", "suite::directory_open::read_only::processes::commands_sharing_a_drive_each_read_one_whole_revision"])
+                    .args(["--nocapture", "--exact", "suite::directory_open::read_only::processes::commands_sharing_a_drive_each_read_one_whole_revision"])
                     .env(ROLE, role)
                     .env(DIR, path)
                     .stdout(Stdio::null())

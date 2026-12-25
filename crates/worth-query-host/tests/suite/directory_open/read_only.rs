@@ -8,9 +8,12 @@ use super::{
     ExistingOnly, Home, Path, Run, HOME,
 };
 use sha2::{Digest, Sha256};
+use std::collections::BTreeSet;
 use std::fs;
 use std::sync::Barrier;
-use worth_query_host::{Ability, Acted, Error, GrantTarget, IsolatedHome, PrincipalId, Reading};
+use worth_query_host::{
+    Ability, Acted, Error, GrantTarget, IsolatedHome, PinnedSnapshot, PrincipalId, Reading,
+};
 
 fn create(path: &Path) -> (Home<Drive>, PrincipalId) {
     let (home, _) = Home::<Drive>::directory(path, CreateOnly, config(HOME))
@@ -248,10 +251,17 @@ fn a_held_pin_reads_its_cold_rows_after_checkpoints_replace_them() {
     in_directory("retired-pages", |path| {
         let (home, owner) = create(path);
         let session = home.session(owner).unwrap();
-        let (doc, _) = session
-            .act::<DriveEdit, _>(Run::Fresh, owner, None, |d| d.insert(Doc { size: 41 }))
+        let (docs, _) = session
+            .act::<DriveEdit, _>(Run::Fresh, owner, None, |d| {
+                let docs = (0..300).map(|_| d.insert(Doc { size: 41 }));
+                docs.collect::<Result<Vec<_>, _>>()
+            })
             .and_then(Acted::executed)
             .unwrap();
+        let sizes = |pin: &PinnedSnapshot<Drive>| {
+            let sizes = docs.iter().map(|doc| pin.row(*doc).unwrap().size);
+            sizes.collect::<BTreeSet<_>>()
+        };
         home.checkpoint().unwrap();
         let indexes = || {
             let files = fs::read_dir(path.join("pages")).unwrap();
@@ -262,19 +272,21 @@ fn a_held_pin_reads_its_cold_rows_after_checkpoints_replace_them() {
                 })
                 .count()
         };
-        // Leave the row cold until its page index has been replaced.
+        // Leave the rows cold until their page index has been replaced.
         let held = reader(path).inspect(owner).unwrap();
         for size in 42..52 {
             session
-                .act::<DriveEdit, _>(Run::Fresh, owner, None, |d| d.set(doc, Doc::SIZE, size))
+                .act::<DriveEdit, _>(Run::Fresh, owner, None, |d| {
+                    docs.iter().try_for_each(|doc| d.set(*doc, Doc::SIZE, size))
+                })
                 .and_then(Acted::executed)
                 .unwrap();
             home.checkpoint().unwrap();
         }
         unchanged(path, || {
-            assert_eq!(held.row(doc).unwrap().size, 41);
+            assert_eq!(sizes(&held), BTreeSet::from([41]));
             let latest = reader(path).inspect(owner).unwrap();
-            assert_eq!(latest.row(doc).unwrap().size, 51);
+            assert_eq!(sizes(&latest), BTreeSet::from([51]));
         });
         assert_eq!(indexes(), 2);
         drop(held);
