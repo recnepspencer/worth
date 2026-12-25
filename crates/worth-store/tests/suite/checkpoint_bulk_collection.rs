@@ -125,8 +125,11 @@ fn checkpoint_rejects_stale_generation_on_duplicate_edge_to_visited_slot() {
         b[8..16].copy_from_slice(&bad_gen.to_le_bytes());
         b
     });
+    // Pass `[stale_leaf, root]` so the LIFO DFS pops `root` first, visits and
+    // marks `leaf.slot()` in `SlotBits`, and only then pops `stale_leaf` to
+    // prove `(live, generation)` is still validated on already-visited slots.
     let err = store
-        .checkpoint(&[root, stale_leaf], store.last_lsn())
+        .checkpoint(&[stale_leaf, root], store.last_lsn())
         .unwrap_err();
     assert!(
         matches!(err, Error::StaleGeneration { slot, .. } if slot == leaf.slot()),

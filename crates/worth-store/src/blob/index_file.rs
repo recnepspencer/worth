@@ -4,8 +4,11 @@
 //! A segment's index file (`<id>.idx`, one `atomic_replace`) names every
 //! chunk and object frame of the segment the index still holds, and the
 //! segment length it covers. It is written only for segments whose entries
-//! changed (a checkpoint, a collection pass), after a full sync of the
-//! segment, so it never names a frame a power loss could drop. On open each
+//! changed — during a checkpoint or collection pass (after syncing every
+//! unsynced segment), or after `sync_segments` for sealed segments whose
+//! prefix is completely durable and that have not lost entries — so an index
+//! file never names a frame a power loss could drop and never drops an entry
+//! whose replacement is not yet durable. On open each
 //! segment loads its index file, then scans the frames past the covered
 //! length: they were appended since, and are indexed in order, a later
 //! frame of a chunk or blob replacing an earlier one. A torn tail of the
@@ -90,21 +93,36 @@ fn decode(segment: u64, bytes: &[u8]) -> Result<(u64, SegmentEntries), Error> {
     Ok((covered, entries))
 }
 
-/// Syncs and writes the index file of every segment whose entries
-/// changed. Called under the blob state lock.
+/// Syncs every unsynced segment and then writes the index file of every
+/// segment whose entries changed. Syncing all segments first ensures an
+/// older segment's rewritten index never drops an entry whose replacement
+/// in a newer segment is not yet power-loss durable. Called under the
+/// blob state lock.
 pub(crate) fn persist(index: &mut BlobIndex, media: &dyn Media) -> Result<(), Error> {
     let dirty: BTreeSet<u64> = index
         .segments()
         .filter(|(_, state)| state.dirty)
         .map(|(id, _)| id)
         .collect();
-    persist_selected(index, media, dirty, true)
+    if dirty.is_empty() {
+        return Ok(());
+    }
+    let unsynced: Vec<u64> = index
+        .segments()
+        .filter(|(_, state)| state.durable < state.len)
+        .map(|(id, _)| id)
+        .collect();
+    for segment in unsynced {
+        index.sync(media, segment)?;
+    }
+    persist_selected(index, media, dirty)
 }
 
-/// Persists `.idx` for every dirty sealed segment `s` such that every segment
-/// `<= s` is already power-loss durable (`durable >= len`). Called under the
-/// blob state lock after `sync_segments` so no `.idx` ever names an unindexed
-/// frame or vouches for an unsynced earlier segment's chunks.
+/// Persists `.idx` for every dirty sealed segment `s` that has not lost any
+/// entries and for which every segment `<= s` is already power-loss durable
+/// (`durable >= len`). Called under the blob state lock after `sync_segments`
+/// so no `.idx` ever names an unindexed frame, vouches for an unsynced
+/// earlier segment's chunks, or drops an entry superseded in an unsynced tail.
 pub(crate) fn persist_durable_sealed(
     index: &mut BlobIndex,
     media: &dyn Media,
@@ -114,18 +132,17 @@ pub(crate) fn persist_durable_sealed(
         if state.durable < state.len {
             break;
         }
-        if state.dirty && !index.is_active(id) {
+        if state.dirty && !index.is_active(id) && !state.lost_entries {
             eligible.insert(id);
         }
     }
-    persist_selected(index, media, eligible, false)
+    persist_selected(index, media, eligible)
 }
 
 fn persist_selected(
     index: &mut BlobIndex,
     media: &dyn Media,
     dirty: BTreeSet<u64>,
-    sync_first: bool,
 ) -> Result<(), Error> {
     if dirty.is_empty() {
         return Ok(());
@@ -145,9 +162,6 @@ fn persist_selected(
         }
     }
     for (segment, entries) in buckets {
-        if sync_first {
-            index.sync(media, segment)?;
-        }
         let Some(state) = index.segment(segment) else {
             continue;
         };

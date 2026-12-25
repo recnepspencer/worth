@@ -17,6 +17,7 @@ mod suite {
     mod blob_lease_log_bounds;
     mod blob_overlays;
     mod blob_recovery_index;
+    mod blob_sealed_index_recovery;
     mod blob_segment_compaction;
     mod blob_staging;
     mod blob_store;
