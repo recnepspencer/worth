@@ -91,6 +91,7 @@ mod suite {
     mod followed_paths;
     mod fork_grants;
     mod formal_vectors;
+    mod gate_publication_time;
     mod gate_readiness_twins;
     mod gate_transitions;
     mod gesture_adoption;

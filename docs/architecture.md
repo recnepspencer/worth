@@ -386,8 +386,11 @@ roots, predicate tracking and exact spatial refinement. A disclosed attempt
 filters hits and prior endpoints under its opening authority. The writer
 fence repeats even empty predicates on the landing head.
 
-A branch policy's gates (`WorthGate`) decide every movement of a governed
-branch's ref, undo and redo included, in the same fence. Unlike an
+A branch policy's gates (`WorthGate`) decide movements of a governed
+branch's ref, undo and redo included, in the same fence. The audit-only
+commit for emergency elevation is exempt so a responder can obtain a
+temporary bypass while a gate refuses. Any domain write still runs the
+gates, even if the same commit carries an audit. Unlike an
 invariant, a gate judges the movement itself: `Landing::movement` tells a
 commit, merge, fast-forward, revert and undo or redo apart, and
 `Landing::actor` names the principal moving the ref, to compare with a

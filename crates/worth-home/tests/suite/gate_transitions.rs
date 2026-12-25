@@ -123,28 +123,65 @@ fn a_whole_table_gate_reads_every_row_each_as_it_stood() {
 }
 
 #[test]
-fn an_audit_only_commit_checks_the_clock_even_with_no_changed_domain_rows() {
+fn an_expired_gate_allows_break_glass_to_obtain_its_bounded_bypass() {
     use super::emergency_elevation::{request, RESPONDER, TTL};
+    use super::governed::act_as;
 
-    let (home, seen, _) = world(InvariantScope::Changed);
+    let time = clock();
+    let gate = GateDecl::new(
+        (NO_BAD, NODE),
+        &[NAME],
+        |_| Ok(InvariantScope::Table),
+        |landing, _, _, _| {
+            if landing.now >= Timestamp::from_unix_micros(2_000_000) {
+                return Err(worth_relational::GateRefusal::default());
+            }
+            Ok(())
+        },
+    )
+    .bypassable_by(Bypass::By(OVERRIDE));
+    let schema = schema(BranchPolicyDecl::new(POLICY).gate(gate), None);
+    let home = open(&RamDisk::new(), schema, &time);
+    let target = GrantTarget::Branch(MAIN);
+    let rights = [Ability::Enter, Ability::Commit, Ability::BreakGlass];
+    grant(&home, RESPONDER, &rights, target);
     grant(
         &home,
         RESPONDER,
-        &[Ability::Enter, Ability::BreakGlass],
-        GrantTarget::Branch(MAIN),
+        &[Ability::Read, Ability::Write],
+        GrantTarget::Scope(SCOPE),
     );
-    assert!(seen.lock().unwrap().is_empty(), "a home grant moves no ref");
-    let before = home.branch(MAIN).unwrap().head();
-    let at = home.clock().unwrap();
-    home.activate_break_glass(&request(TTL)).unwrap();
-    assert_ne!(home.branch(MAIN).unwrap().head(), before);
-    let decisions = seen.lock().unwrap();
-    let [(landing, rows)] = decisions.as_slice() else {
-        panic!("expected one audit decision, got {decisions:?}");
+    govern(&home, MAIN);
+    let write = || {
+        act_as(&home, (MAIN, RESPONDER), |tx| {
+            item(tx, "repair", 1).map(drop)
+        })
     };
-    assert_eq!(landing.movement, RefMove::Commit);
-    assert_eq!(landing.now, at);
-    assert!(rows.is_empty());
+    write().unwrap();
+    time.advance(Duration::from_secs(1)).unwrap();
+    let before = home.branch(MAIN).unwrap().head();
+    assert!(matches!(
+        write(),
+        Err(Error::GateRefused { gate: NO_BAD, .. })
+    ));
+    assert_eq!(home.branch(MAIN).unwrap().head(), before);
+
+    let mut elevation = request(TTL);
+    elevation.target = target;
+    elevation.rights = Rights::of(&[Ability::Custom(OVERRIDE)]);
+    let audit = home.activate_break_glass(&elevation).unwrap();
+    assert_eq!(
+        audit.receipt.commit(),
+        Some(home.branch(MAIN).unwrap().head())
+    );
+    assert_ne!(home.branch(MAIN).unwrap().head(), before);
+    write().unwrap();
+    assert_eq!(newest(&home, MAIN).bypassed, vec![NO_BAD]);
+    time.advance(TTL).unwrap();
+    assert!(matches!(
+        write(),
+        Err(Error::GateRefused { gate: NO_BAD, .. })
+    ));
 }
 
 /// Alice renames one item while another commit renames another; whether

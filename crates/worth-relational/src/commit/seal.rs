@@ -178,12 +178,10 @@ pub(crate) fn seal(
         None => (None, DerivedReport::default(), BTreeSet::new(), None),
     };
     let effects = std::mem::take(&mut tx.effects);
-    // A preview intent must keep its branch even when there are no
-    // domain writes. A Home-only delta has no branch provenance.
-    let commits = (!tx.reference.is_live() && !effects.is_empty())
+    // A preview intent keeps its branch even without domain writes.
+    let governed = (!tx.reference.is_live() && !effects.is_empty())
         || !writes.is_empty()
         || tx.reconciles
-        || tx.audits
         || !tx.governed.approvers.is_empty()
         || !tx.governed.bypassed.is_empty()
         || tx.advancing.merge_source.is_some()
@@ -195,10 +193,13 @@ pub(crate) fn seal(
         true => target,
         false => tx.reference.reconciled,
     };
-    let mut snapshot = if commits {
+    // Break glass must be able to record its audit while a gate refuses.
+    let mut snapshot = if governed || tx.audits {
         let mut snapshot = tx.candidate(materialized)?;
         snapshot.derived = state;
-        tx.check_policy(&snapshot, &work, disclose, gate_source, now)?;
+        if governed {
+            tx.check_policy(&snapshot, &work, disclose, gate_source, now)?;
+        }
         Some(snapshot)
     } else {
         None

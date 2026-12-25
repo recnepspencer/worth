@@ -1,4 +1,4 @@
-//! A [`WorthGate`] decides every movement of a governed branch's ref.
+//! A [`WorthGate`] checks branch movements except audit-only emergency elevation.
 //! Its [`Landing`] supplies the mover, the movement, trusted time and
 //! accompanying ref edits. [`Scope::changed`] selects affected rows,
 //! including deletions, with their [prior values](crate::Row::before).
