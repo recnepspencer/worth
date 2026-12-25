@@ -2,6 +2,7 @@
 mod suite {
     mod bounded_resume;
     mod burst_reclaim;
+    mod checkpoint_scaling;
     mod chunked_wal_scaling;
     mod cold_reopen;
     mod lazy_index_and_truncation;

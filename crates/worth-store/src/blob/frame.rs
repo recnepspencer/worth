@@ -54,6 +54,9 @@ pub(crate) enum Scanned {
     Short,
 }
 
+/// Maximum bytes read in one sequential window during segment tail scanning.
+const SCAN_WINDOW_BYTES: usize = 1 << 20;
+
 /// Reads the frame at `at` of `name`, whose length is `len`.
 pub(crate) fn scan_at(media: &dyn Media, name: &str, at: u64, len: u64) -> Result<Scanned, Error> {
     if at + 4 > len {
@@ -80,4 +83,78 @@ pub(crate) fn scan_at(media: &dyn Media, name: &str, at: u64, len: u64) -> Resul
         },
         None => Scanned::Damaged { end },
     })
+}
+
+/// Buffered sequential frame scanner over `0..len` of one artifact.
+/// Never reads past `len` and produces bit-exact `Scanned` results as `scan_at`.
+pub(crate) struct FrameScanner<'a> {
+    media: &'a dyn Media,
+    name: &'a str,
+    len: u64,
+    buf_start: u64,
+    buf: Vec<u8>,
+}
+
+impl<'a> FrameScanner<'a> {
+    pub(crate) fn new(media: &'a dyn Media, name: &'a str, len: u64) -> Self {
+        Self {
+            media,
+            name,
+            len,
+            buf_start: 0,
+            buf: Vec::new(),
+        }
+    }
+
+    fn ensure(&mut self, at: u64, need: usize) -> Result<bool, Error> {
+        let end = at.saturating_add(usize_to_u64(need));
+        if end > self.len {
+            return Ok(false);
+        }
+        let buf_end = self.buf_start.saturating_add(usize_to_u64(self.buf.len()));
+        if at >= self.buf_start && end <= buf_end {
+            return Ok(true);
+        }
+        let avail = self.len.saturating_sub(at);
+        let want = usize_to_u64(need.max(SCAN_WINDOW_BYTES)).min(avail);
+        let read_len = usize::try_from(want).map_err(|_| Error::Exhausted)?;
+        self.buf = self.media.read_range(self.name, at, read_len)?;
+        self.buf_start = at;
+        Ok(self.buf.len() >= need)
+    }
+
+    pub(crate) fn next_at(&mut self, at: u64) -> Result<Scanned, Error> {
+        if at + 4 > self.len || !self.ensure(at, 4)? {
+            return Ok(Scanned::Short);
+        }
+        let rel = usize::try_from(at - self.buf_start).map_err(|_| Error::Exhausted)?;
+        let Some(declared) = self
+            .buf
+            .get(rel..rel + 4)
+            .and_then(|s| s.first_chunk::<4>())
+            .map(|bytes| u32::from_le_bytes(*bytes))
+        else {
+            return Ok(Scanned::Short);
+        };
+        let end = at + FRAME_OVERHEAD + u64::from(declared);
+        if declared == 0 || end > self.len {
+            return Ok(Scanned::Short);
+        }
+        let total = usize::try_from(end - at).map_err(|_| Error::Exhausted)?;
+        if !self.ensure(at, total)? {
+            return Ok(Scanned::Short);
+        }
+        let rel = usize::try_from(at - self.buf_start).map_err(|_| Error::Exhausted)?;
+        let Some(whole) = self.buf.get(rel..rel + total) else {
+            return Ok(Scanned::Short);
+        };
+        Ok(match decode(whole) {
+            Some((kind, body)) => Scanned::Whole {
+                kind,
+                body: body.to_vec(),
+                end,
+            },
+            None => Scanned::Damaged { end },
+        })
+    }
 }

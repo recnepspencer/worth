@@ -8,8 +8,8 @@ use worth_id::{u32_to_usize, usize_to_u64, HomeId};
 use crate::cache::FrameKey;
 use crate::kernel::{PinTableKernel, ReuseBarrier};
 use crate::media::{sync_full, FusedMedia};
-use crate::pages::collection::{reachable, retirement_plan};
-use crate::pages::disk_index::ChildrenBuf;
+use crate::pages::checkpoint_view::CheckpointSnapshot;
+use crate::pages::collection::{reachable, retirement_plan, SlotBits};
 use crate::pages::table::{PageTable, PublishedIndex};
 use crate::pages::write_back::{decode_slot, page_len};
 use crate::pages::{index_name, MAX_PAGE_CHILDREN, PAGE_HEADER_BYTES, PAGE_SLOT_BYTES, SLOTS_NAME};
@@ -341,17 +341,17 @@ impl PagesInner {
                 protected.push(*root);
             }
         }
-        let children_buf = state.table.open_children_buf(self.media.as_ref())?;
+        let snap = state.table.open_checkpoint_snapshot(self.media.as_ref())?;
         let reach = reachable(
-            &mut state.table,
-            self.media.as_ref(),
-            &children_buf,
+            &snap,
+            state.table.overlay(),
+            state.table.slot_count(),
             &protected,
         )?;
-        state.retiring = retirement_plan(&state.table, self.media.as_ref(), &reach)?
+        state.retiring = retirement_plan(&snap, state.table.overlay(), &reach)
             .into_iter()
             .collect();
-        let written = self.write_index(&mut state, &children_buf, roots, index_generation);
+        let written = self.write_index(&mut state, &snap, &reach, roots, index_generation);
         if written.is_err() {
             state.retiring.clear();
             state.pending_publish = None;
@@ -364,7 +364,8 @@ impl PagesInner {
     fn write_index(
         &self,
         state: &mut PagesState,
-        children_buf: &ChildrenBuf,
+        snap: &CheckpointSnapshot,
+        reach: &SlotBits,
         roots: &[PageRef],
         index_generation: u64,
     ) -> Result<(), Error> {
@@ -375,14 +376,10 @@ impl PagesInner {
         }
         let name = index_name(index_generation);
         let ctx = crate::pages::index_wire::IndexContext::new(self.home, index_generation);
-        let (index, published) = state.table.encode_index(
-            self.media.as_ref(),
-            children_buf,
-            name.clone(),
-            ctx,
-            roots,
-            &state.retiring,
-        )?;
+        let (index, published) =
+            state
+                .table
+                .encode_index(snap, reach, name.clone(), ctx, roots, &state.retiring)?;
         self.media.atomic_replace(&name, &index)?;
         state.pending_publish = Some(published);
         Ok(())

@@ -40,6 +40,10 @@ pub(crate) struct SegmentState {
     /// [`ANY_REVISION`]. Its index file keeps it, so a reopened writer
     /// never mistakes a newer reader for one of these.
     pub(crate) read_through: u64,
+    /// An entry left this segment (superseded, removed, or compacted):
+    /// rewriting its index file would drop that entry, so only full
+    /// `persist` (after syncing every newer segment) may rewrite it.
+    pub(crate) lost_entries: bool,
 }
 
 /// The bound of a segment that holds live frames, or whose emptiness was
@@ -114,6 +118,7 @@ impl BlobIndex {
     pub(super) fn persisted(&mut self, segment: u64) {
         if let Some(state) = self.segments.get_mut(&segment) {
             state.dirty = false;
+            state.lost_entries = false;
         }
     }
 
@@ -138,6 +143,7 @@ impl BlobIndex {
             && let Some(segment) = self.segments.get_mut(&old.at.segment)
         {
             segment.dirty = true;
+            segment.lost_entries = true;
         }
     }
 
@@ -148,6 +154,7 @@ impl BlobIndex {
                 segment.read_through = ANY_REVISION;
                 segment.live + at.len
             } else {
+                segment.lost_entries = true;
                 segment.live.saturating_sub(at.len)
             };
             segment.dirty = true;
@@ -276,6 +283,7 @@ impl BlobIndex {
                 live: 0,
                 dirty: false,
                 read_through: ANY_REVISION,
+                lost_entries: false,
             },
         );
         self.active = Some(segment);
@@ -347,6 +355,10 @@ impl BlobIndex {
             .iter()
             .filter(|(id, _)| Some(**id) != self.active)
             .map(|(id, state)| (*id, *state))
+    }
+
+    pub(crate) fn is_active(&self, segment: u64) -> bool {
+        self.active == Some(segment)
     }
 
     /// Adopts a recovered segment (`active` for the newest).

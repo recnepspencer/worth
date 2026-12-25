@@ -1,5 +1,6 @@
 //! Fixed-size page slots behind the frame cache.
 
+mod checkpoint_view;
 mod collection;
 mod disk_index;
 mod index_cache;

@@ -1,12 +1,14 @@
 //! Reachability collection of pages at a checkpoint using a compact 1-bit-per-slot
 //! bitset and streaming live-slot retirement through the verified validator.
 
+use std::collections::BTreeMap;
+
 use worth_id::usize_to_u64;
 
 use crate::kernel::{plan_reclaim_intent, ReachSpan, ReclaimCoverage, ReclaimVerdict};
-use crate::pages::disk_index::ChildrenBuf;
-use crate::pages::table::PageTable;
-use crate::{Error, Media, PageRef};
+use crate::pages::checkpoint_view::{CheckpointSnapshot, LiveLookup};
+use crate::pages::table::Slot;
+use crate::{Error, PageRef};
 
 /// The reach space page slots are projected into.
 const PAGE_SPACE: u64 = 1;
@@ -22,6 +24,16 @@ impl SlotBits {
         Ok(Self {
             words: vec![0; word_count],
         })
+    }
+
+    pub(super) fn contains(&self, slot: u64) -> bool {
+        let Ok(word_idx) = usize::try_from(slot / 64) else {
+            return false;
+        };
+        let bit = 1u64 << (slot % 64);
+        self.words
+            .get(word_idx)
+            .is_some_and(|word| (*word & bit) != 0)
     }
 
     fn insert(&mut self, slot: u64) -> bool {
@@ -64,20 +76,29 @@ impl SlotBits {
     }
 }
 
-/// Every slot reachable from `roots` through child links.
+/// Every slot reachable from `roots` through child links, resolved purely in
+/// memory against the single-pass `CheckpointSnapshot` and overlay.
 pub(super) fn reachable(
-    table: &mut PageTable,
-    media: &dyn Media,
-    children_buf: &ChildrenBuf,
+    snap: &CheckpointSnapshot,
+    overlay: &BTreeMap<u64, (u64, Slot)>,
+    slot_count: u64,
     roots: &[PageRef],
 ) -> Result<SlotBits, Error> {
-    let mut reach = SlotBits::new(table.slot_count())?;
+    let mut reach = SlotBits::new(slot_count)?;
     let mut stack: Vec<PageRef> = roots.to_vec();
     while let Some(page) = stack.pop() {
-        table.live(media, page)?;
+        let live = snap.verify_live(overlay, page)?;
         if reach.insert(page.slot()) {
-            let children = table.children_with_buf(media, children_buf, page)?;
-            stack.extend(children);
+            match live {
+                LiveLookup::Overlay(children) => stack.extend(children.iter().copied()),
+                LiveLookup::Disk(entry) if entry.child_count > 0 => {
+                    let body = snap.children_body_checked(page.slot(), entry)?;
+                    for &raw in body.as_chunks::<16>().0 {
+                        stack.push(PageRef::from_bytes(raw));
+                    }
+                }
+                LiveLookup::Disk(_) => {}
+            }
         }
     }
     Ok(reach)
@@ -91,13 +112,13 @@ fn neighbourhood(spans: &[ReachSpan], slot: u64) -> &[ReachSpan] {
 
 /// The live slots outside `reach` the validator admits for retirement.
 pub(super) fn retirement_plan(
-    table: &PageTable,
-    media: &dyn Media,
+    snap: &CheckpointSnapshot,
+    overlay: &BTreeMap<u64, (u64, Slot)>,
     reach: &SlotBits,
-) -> Result<Vec<u64>, Error> {
+) -> Vec<u64> {
     let spans = reach.coalesce();
     let mut retire = Vec::new();
-    table.for_each_live_slot(media, |slot, _| {
+    let mut visit = |slot: u64| {
         let candidate = [ReachSpan {
             space: PAGE_SPACE,
             key: 0,
@@ -113,7 +134,22 @@ pub(super) fn retirement_plan(
         if verdict == ReclaimVerdict::Admit {
             retire.push(slot);
         }
-        Ok(())
-    })?;
-    Ok(retire)
+    };
+    for (idx, &entry) in snap.disk_slots().iter().enumerate() {
+        let slot = usize_to_u64(idx);
+        let is_live = match overlay.get(&slot) {
+            Some((_, Slot::Live(_))) => true,
+            Some((_, Slot::Free { .. } | Slot::Retired { .. })) => false,
+            None => entry.live,
+        };
+        if is_live {
+            visit(slot);
+        }
+    }
+    for (&slot, (_, state)) in overlay.range(snap.disk_slot_count()..) {
+        if matches!(state, Slot::Live(_)) {
+            visit(slot);
+        }
+    }
+    retire
 }
