@@ -153,6 +153,90 @@ fn interval_projection_waits_for_its_ranked_endpoint() {
 }
 
 #[test]
+fn an_older_footprint_layout_rebuilds_clean_postings_on_first_edit() {
+    use super::co_disclosure_world::NAMED;
+    use super::fixture::checkpoint::corrupt_record;
+    use std::sync::{
+        atomic::{AtomicBool, Ordering::SeqCst},
+        Arc,
+    };
+    use worth_authz::FieldPolicy;
+    use worth_id::{Derivation, Domain};
+    use worth_store::{RamMedia, Store, StoreConfig};
+    use worth_value::Footprint;
+
+    let clean = Arc::new(AtomicBool::new(false));
+    let seen = clean.clone();
+    let (rank, order) = DerivedDecl::rank_index(CELL, NAMED, FieldPolicy::Open);
+    let schema = CELLS
+        .declare(tables())
+        .policy(CELLS.inherited(RebacPolicy::new()))
+        .aspect(rank)
+        .derived(order.footprint(NAMED, move |fields| {
+            let [Value::UInt(n)] = fields else { panic!() };
+            if *n == 2 {
+                seen.store(true, SeqCst);
+            }
+            Ok(Footprint::Keys(vec![*n]).into())
+        }))
+        .derived(
+            DerivedDecl::tracked(WALKED, |reads, id| {
+                Ok(DerivedOutput::Inline(
+                    reads.get(id, VALUE)?.unwrap().to_vec(),
+                ))
+            })
+            .ranked(NAMED, POINTS, 0),
+        )
+        .build()
+        .unwrap();
+    let (disk, clock) = (RamDisk::new(), clock());
+    let home = open(&disk, schema.clone(), &clock);
+    let (first, _) = home
+        .act(MAIN, |tx| {
+            let sheet = tx.create_owner(SHEET, SCOPE)?;
+            let first = insert(tx, sheet, 1)?;
+            let second = insert(tx, sheet, 2)?;
+            tx.put(first, NAMED, vec![Value::UInt(1)])?;
+            tx.put(second, NAMED, vec![Value::UInt(2)])?;
+            Ok(first)
+        })
+        .unwrap();
+    home.checkpoint().unwrap();
+    let config = StoreConfig::new(home.home_id());
+    drop(home);
+
+    // Keep the program, layout and projection version identical. Replace only
+    // the single-stage cache binding, leaving the store checksums valid.
+    let (store, recovery) = Store::open(RamMedia::new(&disk), config).unwrap();
+    let manifest = store.pages().read(recovery.roots()[0]).unwrap();
+    let digest = |label: &[u8]| {
+        Derivation::new(Domain::Declarations)
+            .fixed(label)
+            .fixed(&manifest[16..80]) // program and layout after the frame and wire tag
+            .fixed(&0u32.to_le_bytes())
+            .fixed(&CELL.get().to_le_bytes())
+            .fixed(&NAMED.get().to_le_bytes())
+            .u64(1)
+            .finish()
+    };
+    drop(store);
+    corrupt_record(&disk, &digest(b"footprints-v3"), &digest(b"footprints-v2"));
+
+    clean.store(false, SeqCst);
+    let home = open(&disk, schema, &clock);
+    assert!(!clean.load(SeqCst));
+    for n in [3, 4] {
+        home.act(MAIN, |tx| tx.put(first, VALUE, vec![Value::Int(n)]))
+            .unwrap();
+        assert_eq!(clean.swap(false, SeqCst), n == 3);
+        assert_eq!(
+            home.begin(MAIN, None).unwrap().get(first, WALKED).unwrap(),
+            Some(vec![Value::Int(n)])
+        );
+    }
+}
+
+#[test]
 fn equal_output_switches_the_cold_probe_across_crash_and_history() {
     let reader = DerivedDecl::tracked(PEEK, |reads, cell| {
         let sheet = reads.follow(cell, POINTS, 0)?.unwrap();
