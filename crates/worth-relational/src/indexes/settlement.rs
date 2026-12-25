@@ -174,13 +174,12 @@ impl Watch {
         for id in indexes.answer(schema, &query, self.aspect, owner)? {
             let rank = rank_of(schema, rows, id)?;
             if rank <= self.limit {
-                if let Extent::Box(_, area, _) = &self.extent
-                    && !IndexQuery::overlaps(
-                        &corners(*area),
-                        &bounds(schema, rows, id, self.aspect)?,
-                    )
-                {
-                    continue;
+                if let Extent::Box(_, area, _) = &self.extent {
+                    let found = bounds(schema.aspect(self.aspect)?, rows, id)?
+                        .ok_or(Error::Corrupt("missing spatial source"))?;
+                    if !IndexQuery::overlaps(&corners(*area), &found) {
+                        continue;
+                    }
                 }
                 found.push((rank, id, Vec::new()));
             }
@@ -203,18 +202,16 @@ impl Watch {
 }
 
 pub(crate) fn bounds(
-    schema: &Schema,
+    decl: &crate::schema::AspectDecl,
     rows: &RowSpace,
     id: EntityId,
-    aspect: SchemaAspectId,
-) -> Result<([f64; 3], [f64; 3]), Error> {
-    let decl = schema.aspect(aspect)?;
+) -> Result<Option<([f64; 3], [f64; 3])>, Error> {
     let [source, ..] = decl.index_sources() else {
-        return Err(Error::Schema("expected box source"));
+        return Ok(None);
     };
     let source = field(rows, id, *source)?;
     let source = source.map(|c| c.materialize(rows.pages())).transpose()?;
-    box_of(decl, source.as_deref())?.ok_or(Error::Corrupt("missing spatial source"))
+    box_of(decl, source.as_deref())
 }
 
 pub(crate) fn box_of(

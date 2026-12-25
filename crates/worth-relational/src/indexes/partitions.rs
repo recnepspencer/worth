@@ -1,4 +1,4 @@
-//! A sparse directory of the existing index roots keyed by owner and spatial equality key.
+//! A sparse directory of the existing index roots keyed by owner.
 //! A move retires the old owner's keys even when the indexed value is unchanged.
 use std::collections::BTreeMap;
 use worth_id::{EntityId, SchemaAspectId};
@@ -9,29 +9,32 @@ use crate::pages::PagedTreeStore;
 use crate::schema::{IndexDecl, Schema};
 use crate::Error;
 
-type Key = (u32, Option<EntityId>, Vec<u8>);
+type Key = (u32, EntityId);
 pub(super) type Partitions = PTree<Key, IndexSlot, Count, PagedTreeStore<Key, IndexSlot, Count>>;
 
-// A pin crosses disclosure owners, never equality keys. The second root
-// restricts the same predicate to one owner for settlement and ordered edits.
-fn roots(
-    aspect: SchemaAspectId,
-    keyed: bool,
-    owner: Option<EntityId>,
-    fields: Option<&[worth_value::Value]>,
-) -> Result<[Option<Key>; 2], Error> {
-    let Some(fields) = fields else {
-        return Ok([None, None]);
-    };
-    let key = if keyed {
-        super::spatial::partition(fields)?
-    } else {
-        Vec::new()
-    };
-    Ok([
-        keyed.then(|| (aspect.get(), None, key.clone())),
-        owner.map(|owner| (aspect.get(), Some(owner), key)),
-    ])
+impl IndexedChange<'_> {
+    /// Split a move once at each directory boundary. Within a root keep the
+    /// before and after together so an unchanged posting stays untouched.
+    pub(super) fn group<K: Ord>(
+        mut self,
+        groups: &mut BTreeMap<K, Vec<Self>>,
+        before: Option<K>,
+        after: Option<K>,
+    ) {
+        if before != after {
+            if let Some(key) = before {
+                let retired = Self {
+                    after: None,
+                    ..self
+                };
+                groups.entry(key).or_default().push(retired);
+            }
+            self.before = None;
+        }
+        if let Some(key) = after {
+            groups.entry(key).or_default().push(self);
+        }
+    }
 }
 
 impl IndexSet {
@@ -40,31 +43,12 @@ impl IndexSet {
         schema: &Schema,
         changes: &[IndexedChange<'_>],
     ) -> Result<(), Error> {
-        let mut groups: BTreeMap<Key, Vec<IndexedChange<'_>>> = BTreeMap::new();
+        let mut groups = BTreeMap::new();
         for change in changes {
-            let aspect = change.key.aspect();
-            let keyed = schema.aspect(aspect)?.spatial_partition().is_some();
-            let [old, new] = change.owners;
-            let before = roots(aspect, keyed, old, change.before)?;
-            let after = roots(aspect, keyed, new, change.after)?;
-            for (old, new) in before.into_iter().zip(after) {
-                let same = old == new;
-                if let Some(key) = old
-                    && !same
-                {
-                    groups.entry(key).or_default().push(IndexedChange {
-                        after: None,
-                        ..*change
-                    });
-                }
-                if let Some(key) = new {
-                    let prior = if same { change.before } else { None };
-                    groups.entry(key).or_default().push(IndexedChange {
-                        before: prior,
-                        ..*change
-                    });
-                }
-            }
+            let [old, new] = change
+                .owners
+                .map(|owner| owner.map(|id| (change.key.aspect().get(), id)));
+            change.group(&mut groups, old, new);
         }
         if groups.is_empty() {
             return Ok(());
@@ -88,6 +72,7 @@ impl IndexSet {
             Self::feed_slot(&self.pages, schema, &group, decl, &mut slot)?;
             let empty = match &slot {
                 IndexSlot::Spatial(idx) => idx.0.is_empty(),
+                IndexSlot::Grids(grids) => grids.is_empty(),
                 IndexSlot::Interval(idx) => idx.0.tree().is_empty(),
                 IndexSlot::Multikey(idx) => idx.entities.is_empty(),
                 IndexSlot::Ordered(index) => index.0.is_empty(),
@@ -105,6 +90,25 @@ impl IndexSet {
         Ok(())
     }
 
+    pub(super) fn scoped_slot(
+        &self,
+        schema: &Schema,
+        aspect: SchemaAspectId,
+        owner: Option<EntityId>,
+        accepts: impl Fn(&IndexDecl) -> bool,
+    ) -> Result<Option<IndexSlot>, Error> {
+        if let Some(owner) = owner {
+            if schema.index_owner(aspect).is_none() {
+                return Err(Error::Schema("index has no owner"));
+            }
+            let slot = self.partitions.get(&(aspect.get(), owner))?;
+            return Ok(slot.map(|s| s.clone()));
+        }
+        let slot = self.slot(schema, |d| d.aspect() == aspect && accepts(d))?;
+        let slot = slot.ok_or(Error::Schema("probe requires its installed index"))?;
+        Ok(Some(slot.clone()))
+    }
+
     pub(crate) fn answer(
         &self,
         schema: &Schema,
@@ -113,25 +117,20 @@ impl IndexSet {
         owner: Option<EntityId>,
     ) -> Result<Vec<EntityId>, Error> {
         let key = query.spatial_key();
-        let partition;
-        let slot = if owner.is_none() && key.is_empty() {
-            self.slot(schema, |d| d.aspect() == aspect && query.uses(d))?
-                .ok_or(Error::Schema("probe requires its installed index"))?
-        } else {
-            if owner.is_some() && schema.index_owner(aspect).is_none() {
-                return Err(Error::Schema("index has no owner"));
-            }
-            partition = self.partitions.get(&(aspect.get(), owner, key.to_vec()))?;
-            let Some(slot) = partition.as_deref() else {
-                return Ok(Vec::new());
-            };
-            slot
+        if schema.aspect(aspect)?.spatial_partition().is_some() == key.is_empty() {
+            return Err(Error::Schema("wrong spatial partition"));
+        }
+        let Some(slot) = self.scoped_slot(schema, aspect, owner, |d| query.uses(d))? else {
+            return Ok(Vec::new());
         };
         match (slot, query) {
             (
                 IndexSlot::Spatial(index),
                 IndexQuery::Spatial(query) | IndexQuery::Overlap(query, ..),
             ) => index.query(query),
+            (IndexSlot::Grids(grids), IndexQuery::Overlap(area, _, key)) => grids
+                .get(key)?
+                .map_or_else(|| Ok(Vec::new()), |grid| grid.query(area)),
             (IndexSlot::Interval(index), IndexQuery::Stab(point)) => index.stab(point),
             (IndexSlot::Multikey(index), IndexQuery::All(keys)) => index.all(keys),
             (IndexSlot::Multikey(index), IndexQuery::Any(keys)) => index.any(keys),

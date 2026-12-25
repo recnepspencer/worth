@@ -87,10 +87,10 @@ pub(super) fn lower_indexes(
         })
         .collect();
     for (position, index) in declared.iter().enumerate() {
+        let unsupported = |reason| Error::unsupported(index.name(), reason);
         let layout = layouts
             .get(&TableId::derive(index.on()))
-            .ok_or(Error::unsupported(
-                index.name(),
+            .ok_or(unsupported(
                 "indexes over records are not lowered yet; index an entity",
             ))?;
         let table = layout.table;
@@ -99,10 +99,7 @@ pub(super) fn lower_indexes(
                 .insert(aspect)
             {
                 true => Ok(builder.extract(aspect, extractor)),
-                false => Err(Error::unsupported(
-                    index.name(),
-                    "a field feeds one extracting index",
-                )),
+                false => Err(unsupported("a field feeds one extracting index")),
             };
         let plan = match index.kind() {
             IndexKind::GroupSum {
@@ -112,10 +109,7 @@ pub(super) fn lower_indexes(
                 unit,
             } => {
                 let Some(super::ClassSide::Child { via, owner: class }) = layout.class else {
-                    return Err(Error::unsupported(
-                        index.name(),
-                        "a group requires a co-disclosed child",
-                    ));
+                    return Err(unsupported("a group requires a co-disclosed child"));
                 };
                 let mut sources = [SchemaAspectId::new(0); 3];
                 for (target, field) in sources.iter_mut().zip([owner, bucket, amount]) {
@@ -134,7 +128,7 @@ pub(super) fn lower_indexes(
                             }
                     });
                     if slot.members.is_some() || !valid {
-                        return Err(Error::unsupported(index.name(), "invalid group source"));
+                        return Err(unsupported("invalid group source"));
                     }
                     *target = slot.aspect;
                 }
@@ -153,10 +147,7 @@ pub(super) fn lower_indexes(
             }
             IndexKind::Ordered { fields } => {
                 let Some(&first) = fields.first() else {
-                    return Err(Error::unsupported(
-                        index.name(),
-                        "an ordered index orders by at least one field",
-                    ));
+                    return Err(unsupported("an ordered index orders by at least one field"));
                 };
                 // Named plans can share the same physical leading-key tree.
                 let aspect = layout.aspect_of(usize::from(first))?;
@@ -207,8 +198,7 @@ pub(super) fn lower_indexes(
                     .get(end)
                     .is_some_and(|field| field.shape().same_key_type(key))
                 {
-                    return Err(Error::unsupported(
-                        index.name(),
+                    return Err(unsupported(
                         "interval start and end fields must have the same type",
                     ));
                 }
@@ -231,10 +221,7 @@ pub(super) fn lower_indexes(
                         aspect
                     }
                     (Some(_), _) => {
-                        return Err(Error::unsupported(
-                            index.name(),
-                            "an extractor reads exactly one field",
-                        ))
+                        return Err(unsupported("an extractor reads exactly one field"))
                     }
                 };
                 builder = builder.index(IndexDecl::Text { aspect, field: 0 });
@@ -258,10 +245,7 @@ pub(super) fn lower_indexes(
                 let field = usize::from(field);
                 let axes = (layout.fields.get(field))
                     .and_then(|decl| decl.shape().spatial_dimensions())
-                    .ok_or(Error::unsupported(
-                        index.name(),
-                        "a spatial index keys a SpatialBox",
-                    ))?;
+                    .ok_or(unsupported("a spatial index keys a SpatialBox"))?;
                 let aspect = aspect_id(layout.name, "spatial", position);
                 let partition = partition.map(usize::from);
                 let sources: Vec<_> = std::iter::once(field).chain(partition).collect();

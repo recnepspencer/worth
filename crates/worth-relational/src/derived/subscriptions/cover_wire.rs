@@ -8,7 +8,7 @@ impl crate::pages::PageCodec for Cover {
     fn wire(&self, _: &mut crate::pages::Outgoing<'_>) -> Result<Self::Wire, Error> {
         let c = self.0.as_ref().ok_or(Error::Corrupt("empty watch cover"))?;
         Ok((
-            ((c.first.clone(), c.last.clone()), c.limit),
+            ((c.first, c.last), c.limit),
             (
                 (c.low.clone(), c.high.clone()),
                 c.area

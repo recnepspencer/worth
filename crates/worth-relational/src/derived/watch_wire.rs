@@ -6,8 +6,9 @@ use worth_ptree::Aabb;
 use worth_value::{ColumnReader, ColumnWriter, Error, TypeFingerprint, WorthBinaryValue};
 
 impl WorthBinaryValue for Watch {
+    // Tag 4 extends the v14 union. Existing tags keep their node identity.
     const FINGERPRINT: TypeFingerprint =
-        TypeFingerprint::__derived_new("worth.relational.index_read", 3)
+        TypeFingerprint::__derived_new("worth.relational.index_read", 2)
             .__derived_field("range", KeyRange::FINGERPRINT);
     const MIN_WIRE_BYTES: usize = 1;
     fn encode(&self, out: &mut ColumnWriter) -> Result<(), Error> {
@@ -53,19 +54,17 @@ impl WorthBinaryValue for Watch {
             1 => Extent::Gap(input.read()?),
             tag @ (2 | 4) => {
                 let (lo, hi) = input.read()?;
-                Extent::Box(
-                    Aabb::new(lo, hi).map_err(|_| invalid())?,
-                    input.read()?,
-                    if tag == 2 {
-                        Vec::new()
-                    } else {
-                        let key = input.read_opaque(KeyRange::MAX_KEY_BYTES)?;
-                        if key.is_empty() {
-                            return Err(invalid());
-                        }
-                        key
-                    },
-                )
+                let grid = Aabb::new(lo, hi).map_err(|_| invalid())?;
+                let bits = input.read()?;
+                let key = if tag == 2 {
+                    Vec::new()
+                } else {
+                    input.read_opaque(KeyRange::MAX_KEY_BYTES)?
+                };
+                if tag == 4 && key.is_empty() {
+                    return Err(invalid());
+                }
+                Extent::Box(grid, bits, key)
             }
             3 => {
                 let range: KeyRange = input.read()?;

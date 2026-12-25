@@ -73,7 +73,7 @@ fn visit<N: NodeStore<Key, Watch, Cover>>(
         },
         |key, w| {
             if eligible(&key.2 .1)
-                && spatial().any(|p| p.partition == key.0 && p.rank <= w.limit)
+                && spatial().any(|p| p.same_partition(w))
                 && !spatial().any(|p| p.matches(w, id))
             {
                 schema.record_skip(key.2 .1);

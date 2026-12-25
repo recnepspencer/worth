@@ -15,14 +15,9 @@ const LIMIT: f64 = 1_073_741_823.0;
 pub(crate) fn bounds(value: &Value, axes: u8) -> Option<([f64; 3], [f64; 3])> {
     fn padded<const D: usize>(value: &Value) -> Option<([f64; 3], [f64; 3])> {
         let area: SpatialBox<D> = decode_atomic(value).ok()?;
-        let (mut min, mut max) = ([0.0; 3], [0.0; 3]);
-        min.iter_mut()
-            .zip(area.min())
-            .for_each(|(slot, at)| *slot = at);
-        max.iter_mut()
-            .zip(area.max())
-            .for_each(|(slot, at)| *slot = at);
-        Some((min, max))
+        let pad =
+            |point: [f64; D]| std::array::from_fn(|i| point.get(i).copied().unwrap_or_default());
+        Some((pad(area.min()), pad(area.max())))
     }
     match axes {
         1 => padded::<1>(value),

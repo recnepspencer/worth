@@ -3,7 +3,7 @@
 mod cover_wire;
 mod stats;
 use super::{DerivedState, Target};
-use crate::indexes::{box_of, corners, field, interval, rank_of, Extent, IndexQuery, Watch};
+use crate::indexes::{bounds, corners, field, interval, rank_of, Extent, IndexQuery, Watch};
 use crate::rows::{source_record, RowChange, RowSpace, StoredCell};
 use crate::schema::{IndexDecl, Schema};
 use crate::Error;
@@ -12,7 +12,7 @@ use worth_id::{EntityId, SchemaAspectId};
 use worth_ptree::{Count, HeapNodeStore, PTree, Summary};
 use worth_value::Value;
 
-type Partition = ((u32, EntityId), Vec<u8>);
+type Partition = (u32, EntityId);
 type Bounds = ([f64; 3], [f64; 3]);
 pub(super) type Key = (Partition, Vec<u8>, (u64, Target, u64));
 
@@ -43,13 +43,6 @@ struct Envelope {
 }
 
 impl Watch {
-    fn spatial_key(&self) -> &[u8] {
-        if let Extent::Box(_, _, key) = &self.extent {
-            key
-        } else {
-            &[]
-        }
-    }
     fn span(&self) -> (Vec<u8>, Option<Vec<u8>>, Option<Bounds>) {
         match &self.extent {
             Extent::Gap(range) | Extent::First(range, ..) => {
@@ -59,6 +52,11 @@ impl Watch {
             Extent::Point(p) => {
                 let key = p.ordered_key().unwrap_or_default();
                 (key.clone(), Some(key), None)
+            }
+            // Use the existing span bytes for equality. Old unkeyed watches
+            // still sort by their first coordinate and keep an open high end.
+            Extent::Box(_, area, key) if !key.is_empty() => {
+                (key.clone(), Some(key.clone()), Some(corners(*area)))
             }
             Extent::Box(_, area, _) => {
                 let bits = area.0.first().copied().unwrap_or_default();
@@ -73,7 +71,7 @@ impl Watch {
     }
     pub(super) fn key(&self, target: Target, i: usize) -> Key {
         (
-            ((self.aspect.get(), self.owner), self.spatial_key().to_vec()),
+            (self.aspect.get(), self.owner),
             self.span().0,
             (self.limit, target, worth_id::usize_to_u64(i)),
         )
@@ -87,8 +85,8 @@ impl Summary<Key, Watch> for Cover {
     fn entry(key: &Key, watch: &Watch) -> Self {
         let (low, high, area) = watch.span();
         Self(Some(Envelope {
-            first: key.0.clone(),
-            last: key.0.clone(),
+            first: key.0,
+            last: key.0,
             limit: key.2 .0,
             low,
             high,
@@ -115,8 +113,8 @@ impl Summary<Key, Watch> for Cover {
             (a, b) => a.or(b),
         };
         Self(Some(Envelope {
-            first: a.first.clone(),
-            last: b.last.clone(),
+            first: a.first,
+            last: b.last,
             limit: a.limit.max(b.limit),
             low: std::cmp::min(&a.low, &b.low).clone(),
             high: a
@@ -139,6 +137,7 @@ enum Image {
 #[derive(PartialEq)]
 struct Posting {
     partition: Partition,
+    spatial_key: Vec<u8>,
     rank: u64,
     image: Image,
 }
@@ -171,12 +170,7 @@ impl Posting {
                     };
                     key = k;
                 }
-                let [source, ..] = index.index_sources() else {
-                    return Ok(None);
-                };
-                let source = field(rows, id, *source)?;
-                let source = source.map(|c| c.materialize(rows.pages())).transpose()?;
-                box_of(index, source.as_deref())?.map(Image::Box)
+                bounds(index, rows, id)?.map(Image::Box)
             }
             IndexDecl::Interval { low, high, .. } => match field(rows, id, aspect)? {
                 Some(cell) => match (slot(&cell, low)?, slot(&cell, high)?) {
@@ -198,7 +192,8 @@ impl Posting {
         };
         let Some(image) = image else { return Ok(None) };
         Ok(Some(Self {
-            partition: ((aspect.get(), owner), key),
+            partition: (aspect.get(), owner),
+            spatial_key: key,
             rank: rank_of(schema, rows, id)?,
             image,
         }))
@@ -213,17 +208,24 @@ impl Posting {
                 &c.low <= hi && c.high.as_ref().is_none_or(|high| high >= lo)
             };
             match &self.image {
-                Image::Box(area) => c.area.is_some_and(|q| IndexQuery::overlaps(&q, area)),
+                Image::Box(area) => {
+                    (self.spatial_key.is_empty() || overlaps(&self.spatial_key, &self.spatial_key))
+                        && c.area.is_some_and(|q| IndexQuery::overlaps(&q, area))
+                }
                 Image::Interval(lo, hi) => overlaps(lo, hi),
                 Image::Key(k) => overlaps(k, k),
             }
         })
     }
 
-    fn matches(&self, watch: &Watch, id: EntityId) -> bool {
-        self.partition.0 == (watch.aspect.get(), watch.owner)
-            && self.partition.1 == watch.spatial_key()
+    fn same_partition(&self, watch: &Watch) -> bool {
+        self.partition == (watch.aspect.get(), watch.owner)
+            && !matches!(&watch.extent, Extent::Box(_, _, key) if key != &self.spatial_key)
             && self.rank <= watch.limit
+    }
+
+    fn matches(&self, watch: &Watch, id: EntityId) -> bool {
+        self.same_partition(watch)
             && match (&self.image, &watch.extent) {
                 (Image::Box(area), Extent::Box(_, q, _)) => {
                     IndexQuery::overlaps(area, &corners(*q))

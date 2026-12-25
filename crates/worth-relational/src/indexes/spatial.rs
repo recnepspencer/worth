@@ -2,8 +2,11 @@
 //! coarsest grid level that fits it, so a giant box never widens the bounds
 //! of the small boxes beside it.
 
+use super::IndexedChange;
+use std::collections::BTreeMap;
 use worth_id::EntityId;
 use worth_ptree::{Aabb, BoxSummary, GridKey, SpatialEdit, SpatialIndex};
+use worth_ptree::{Count, Edit, PTree};
 use worth_value::Value;
 
 use crate::pages::{PagedTreeStore, Pages};
@@ -13,7 +16,7 @@ pub(super) type GridStore = PagedTreeStore<GridKey<EntityId>, Aabb, BoxSummary>;
 
 /// Never hash a key or fold it into a coordinate. The directory compares
 /// the same complete, tagged bytes used by ordered indexes.
-pub(super) fn partition(fields: &[Value]) -> Result<Vec<u8>, Error> {
+fn partition(fields: &[Value]) -> Result<Vec<u8>, Error> {
     let key = fields.get(6).ok_or(Error::Schema("missing spatial key"))?;
     if !crate::rows::stays_inline(key) {
         return Err(super::key_over_budget());
@@ -42,12 +45,13 @@ impl GridIndex {
 
     pub(super) fn update<'a>(
         &mut self,
-        changes: impl IntoIterator<Item = (EntityId, Option<&'a [Value]>, Option<&'a [Value]>)>,
+        changes: impl Iterator<Item = &'a IndexedChange<'a>>,
     ) -> Result<(), Error> {
         let mut edits = Vec::new();
-        for (entity, before, after) in changes {
-            let before = before.map(aabb_of).transpose()?;
-            let after = after.map(aabb_of).transpose()?;
+        for change in changes {
+            let entity = change.key.entity();
+            let before = change.before.map(aabb_of).transpose()?;
+            let after = change.after.map(aabb_of).transpose()?;
             if before == after {
                 continue;
             }
@@ -68,4 +72,36 @@ impl GridIndex {
         found.sort_unstable();
         Ok(found)
     }
+}
+
+type Store = PagedTreeStore<Vec<u8>, GridIndex, Count>;
+pub(super) type Grids = PTree<Vec<u8>, GridIndex, Count, Store>;
+
+/// Within one scope, retire and install each image under its own key.
+/// Even a move with unchanged corners must reach both grids.
+pub(super) fn update_grids<'a>(
+    grids: &mut Grids,
+    pages: &Pages,
+    changes: impl Iterator<Item = &'a IndexedChange<'a>>,
+) -> Result<(), Error> {
+    let mut groups = BTreeMap::new();
+    for change in changes {
+        let old = change.before.map(partition).transpose()?;
+        let new = change.after.map(partition).transpose()?;
+        change.group(&mut groups, old, new);
+    }
+    let mut edits = Vec::with_capacity(groups.len());
+    for (key, group) in groups {
+        let mut grid = grids
+            .get(&key)?
+            .map_or_else(|| GridIndex::new(pages), |grid| grid.clone());
+        grid.update(group.iter())?;
+        edits.push(if grid.0.is_empty() {
+            Edit::Remove(key)
+        } else {
+            Edit::Put(key, grid)
+        });
+    }
+    *grids = grids.edit_batch(edits)?;
+    Ok(())
 }
