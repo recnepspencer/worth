@@ -1,15 +1,7 @@
-//! `WorthGate`: a branch quality gate, decided by the spine on every
-//! movement of a governed branch's ref — a commit, a merge, a revert, a
-//! fast-forward, an undo or a redo. Like a [`WorthInvariant`], it chooses
-//! one scope from the movement alone. A disclosed refusal names the gate
-//! and optionally a public tag and subject. The gate may judge the
-//! movement itself: who makes it ([`Landing::actor`]), how
-//! ([`Landing::movement`]), which refs it publishes beside the head
-//! ([`Landing::edits`]), and how each row stood before it
-//! ([`Row::before`](crate::Row::before)), over only the rows it changed
-//! ([`Scope::changed`]).
-//!
-//! [`WorthInvariant`]: crate::WorthInvariant
+//! A [`WorthGate`] decides every movement of a governed branch's ref.
+//! Its [`Landing`] supplies the mover, the movement, trusted time and
+//! accompanying ref edits. [`Scope::changed`] selects affected rows,
+//! including deletions, with their [prior values](crate::Row::before).
 
 use worth_id::{BranchId, CommitId};
 
@@ -43,6 +35,10 @@ pub enum LandingMove {
 pub struct Landing {
     pub target: BranchId,
     pub movement: LandingMove,
+    /// The home's trusted clock for this decision. Publication checks again
+    /// at its own instant if time advanced after a preview or seal. The
+    /// full and disclosed checks of one decision see the same timestamp.
+    pub now: crate::Timestamp,
     /// The principal moving the ref; `None` for a movement bound to none.
     /// Compare it with a [`Principal`] field the rows disclose, never
     /// with what a commit log records, and never name it in a refusal.

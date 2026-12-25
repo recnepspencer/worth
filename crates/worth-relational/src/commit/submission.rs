@@ -25,6 +25,9 @@ impl Prepared {
     pub fn delta(&self) -> Option<&RootDelta> {
         self.delta.as_ref()
     }
+    pub fn gate_fence(&self) -> Option<&super::GateFence> {
+        self.observations.validity.gates.as_deref()
+    }
     pub fn unobserved(&self) -> bool {
         self.observations.is_empty()
     }

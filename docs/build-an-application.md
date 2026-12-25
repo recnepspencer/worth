@@ -2836,6 +2836,12 @@ vote returns `Recorded` and each rule assesses it at the current fence.
   `landing.edits.iter()` gives each `PublicationEdit` a ref transaction
   publishes in the same frame, so a release gate can refuse a merge without
   its pin, tag or freeze. Other movements publish none.
+- **Expiring records.** `landing.now` is a `Timestamp` from the same trusted
+  clock as `Home::clock()`. For an exclusive deadline, refuse when
+  `landing.now >= row.get(Waiver::EXPIRES)?`. Choose a scope that includes
+  the waiver even when the movement edits only another row. A preview can
+  pass and later expire. Publication checks again if time advanced, with
+  the same timestamp for scope, enforcement and any disclosed explanation.
 - **Gates across owners.** To judge a row by rows other owners hold, list
   paths in the gate's `FOLLOWS`, as a rule does, and read
   `row.projected(PATH)?`. Each reached row shows its id and its

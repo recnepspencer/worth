@@ -81,6 +81,7 @@ impl World {
             None,
             ExecutionRequestPolicy::Serial,
             self.store.blobs(),
+            &|| Ok(worth_value::Timestamp::UNIX_EPOCH),
         )
         .unwrap();
         let (delta, snapshot) = prepared.admit_on_root(&genesis, None).unwrap().unwrap();

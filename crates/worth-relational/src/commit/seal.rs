@@ -89,10 +89,10 @@ pub enum MergeSeal<'a> {
 }
 
 impl MergeSeal<'_> {
-    pub fn source(&self) -> Option<BranchId> {
+    pub fn gate_source(&self) -> Option<BranchId> {
         match self {
             Self::Branch { source, .. } => Some(*source),
-            Self::Direct { .. } => None,
+            Self::Direct { from, .. } => *from,
         }
     }
 }
@@ -115,6 +115,7 @@ pub(crate) fn seal(
     disclose: Option<&crate::constraints::GateDisclosure<'_>>,
     policy: ExecutionRequestPolicy,
     blobs: &BlobStore,
+    now: &dyn Fn() -> Result<worth_value::Timestamp, Error>,
 ) -> Result<Prepared, Error> {
     let work = issue_root_work(policy, tx.budget, uncancellable_token());
     let mut stages = vec![CommitStage::ApplyEdits];
@@ -122,6 +123,7 @@ pub(crate) fn seal(
     check_effect_posture(&tx)?;
     follow_identified_edges(&mut tx)?;
     let track = tx.authority.write_actor().is_some() || merge.is_some();
+    let gate_source = merge.as_ref().and_then(MergeSeal::gate_source);
     let restamped = match &mut merge {
         Some(MergeSeal::Branch { restamped, .. } | MergeSeal::Direct { restamped, .. }) => {
             std::mem::take(restamped)
@@ -186,10 +188,6 @@ pub(crate) fn seal(
         || !tx.governed.bypassed.is_empty()
         || tx.advancing.merge_source.is_some()
         || tx.advancing.advance == Advance::GestureAdopt;
-    let governs = !writes.is_empty()
-        || tx.reconciles
-        || tx.advancing.merge_source.is_some()
-        || tx.advancing.advance == Advance::GestureAdopt;
     // Sealing checked every edited row against the program's rules; a
     // branch whose other rows were known to keep them still does.
     let target = tx.schema.invariant_digest();
@@ -200,9 +198,7 @@ pub(crate) fn seal(
     let mut snapshot = if commits {
         let mut snapshot = tx.candidate(materialized)?;
         snapshot.derived = state;
-        if governs {
-            tx.check_policy(&snapshot, &work, disclose)?;
-        }
+        tx.check_policy(&snapshot, &work, disclose, gate_source, now)?;
         Some(snapshot)
     } else {
         None

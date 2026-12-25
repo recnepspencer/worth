@@ -392,6 +392,10 @@ invariant, a gate judges the movement itself: `Landing::movement` tells a
 commit, merge, fast-forward, revert and undo or redo apart, and
 `Landing::actor` names the principal moving the ref, to compare with a
 `Principal` field the rows disclose rather than with a commit log.
+`Landing::now` gives every gate the home clock for that decision. If the
+clock advances after sealing or previewing, the writer checks the gates
+over the actual candidate at the instant used for the WAL record, before
+publication. A late refusal cannot add a bypass to a sealed commit.
 `Landing::edits` lists the pins, tags and freezes published in the same
 frame, so a release gate can refuse a merge that lands without them.
 `Scope::changed()` reads only the rows the movement changes, deletions

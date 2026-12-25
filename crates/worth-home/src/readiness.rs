@@ -118,7 +118,9 @@ impl Home {
             .draft
             .as_ref()
             .map_or(RefMove::Merge, |(movement, _)| *movement);
+        let audience = Audience::new(lander, target, self.now()?);
         let landing = GateLanding {
+            now: audience.at(),
             target,
             movement,
             actor: Some(lander),
@@ -155,7 +157,6 @@ impl Home {
         )?;
         let subject = proposal.subject();
         let (authors, history, linear) = authors_of(root, subject, &bases)?;
-        let audience = Audience::new(lander, target, self.now()?);
         let authorization = BranchAuthorization::all_from(schema.policy().clone());
         let facts = Facts::new(&root.home_rows, head);
         let independent_publisher = if let worth_authz::AuthorSet::Known(ids) = &authors

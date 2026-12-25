@@ -79,7 +79,14 @@ Unmodeled Rust paths:
     crates/worth-authz/src/governance/quorum.rs); these facts link none.
   - The merging principal's own rights on both branches and every row, and the
     protection's named distinct approver: crates/worth-authz/src/governance/merge.rs.
-  - What a gate computes over its rows, and which rows a change touches.
+  - How a gate computes its verdict, including the rows a change touches
+    and the home clock. The model takes the verdict as input. In Rust,
+    `check_gate_time` (crates/worth-home/src/gate_disclosure.rs) checks
+    again when the publication sample differs from the one at seal or
+    preview. Only bypasses already recorded at seal can stand. See
+    crates/worth-home/tests/suite/group_publication/time.rs and
+    crates/worth-query-host/tests/suite/gate_expiry.rs for clock advances
+    between decisions, including a queued write and a staged preview.
   - A tag or a bookmark moves no branch head; the rights it takes are
     crates/worth-home/src/tags.rs's.
 

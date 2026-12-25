@@ -1,14 +1,7 @@
-//! Branch quality gates, decided by the spine on every movement of a
-//! governed branch's ref. A gate reads its one scope through the draft it
-//! is given — a sealing commit's tracked draft, so the writer fence
-//! re-proves every row it relied on, or a draft over the head a ref move
-//! lands on, read under the writer lock — and how each row it reads
-//! stood on the head before the movement ([`Moved`]), so a gate may judge
-//! a transition, or read only the rows the movement changed. Along each
-//! path it follows a gate also reads public projections of other owners'
-//! rows, and a movement that changes one of those, or an edge to it,
-//! changes the rows that reach it too. A refused gate may identify a
-//! witness only after deciding again under disclosure.
+//! Gate enforcement on a sealing draft or a movement's actual destination.
+//! Sealing tracks reads for OCC. Publication checks again if time changed.
+//! Both checks see prior images and followed public projections. Only a
+//! refusal reproduced under disclosure can name a witness.
 
 use std::collections::BTreeSet;
 
@@ -235,25 +228,18 @@ fn within(scope: InvariantScope, before: RowBefore) -> RowBefore {
     }
 }
 
-/// Every gate of `policy` that refuses `landing` over `draft`, in
-/// declaration order, with how each may be bypassed. What the movement
-/// changed is worked out by `moved`, only when the policy has a gate.
+/// Decide the whole policy in declaration order before selecting a witness.
 pub(crate) fn refused_gates(
     policy: &BranchPolicyDecl,
     landing: &GateLanding,
-    draft: &mut Draft,
-    moved: impl FnOnce(&Draft) -> Result<Moved, Error>,
+    (draft, moved): (&mut Draft, &Moved),
     mut indexes: super::RuleIndexes<'_>,
     disclosure: (Option<&GateDisclosure<'_>>, &RowSpace),
 ) -> Result<Vec<(GateId, Bypass, Option<GateRefusal>)>, Error> {
-    if policy.gates().is_empty() {
-        return Ok(Vec::new());
-    }
-    let moved = moved(draft)?;
     let mut refused = Vec::new();
     for gate in policy.gates() {
         if let Decision::Refused(refusal) =
-            gate_holds(gate, landing, (draft, &moved), &mut indexes, disclosure)?
+            gate_holds(gate, landing, (draft, moved), &mut indexes, disclosure)?
         {
             refused.push((gate.id(), gate.bypass(), refusal));
         }
@@ -261,19 +247,47 @@ pub(crate) fn refused_gates(
     Ok(refused)
 }
 
-/// Names the first disclosed refusal, or returns the uniform denial: for a ref move that makes no commit,
-/// which has nowhere to record a bypass, so none is admitted. The move
-/// lands `after` over `before`.
+/// Only the first disclosed, unwaived refusal can identify a gate.
+pub(crate) fn enforce_gates(
+    branch: worth_id::BranchId,
+    refused: Vec<(GateId, Bypass, Option<GateRefusal>)>,
+    mut waive: impl FnMut(GateId, Bypass) -> Result<bool, Error>,
+) -> Result<Vec<GateId>, Error> {
+    let mut bypassed = Vec::new();
+    let mut hidden = false;
+    for (gate, bypass, refusal) in refused {
+        if waive(gate, bypass)? {
+            bypassed.push(gate);
+        } else if let Some(shown) = refusal {
+            return Err(Error::GateRefused {
+                gate,
+                reason: shown.reason,
+                subject: shown.subject,
+            });
+        } else {
+            hidden = true;
+        }
+    }
+    if hidden {
+        Err(unreadable(branch))
+    } else {
+        Ok(bypassed)
+    }
+}
+
+/// Re-evaluate a movement on its actual before and after heads. A ref
+/// move without a commit has no recorded bypass. A sealed commit cannot
+/// acquire a new bypass while waiting to publish.
 pub fn require_gates(
     policy: &BranchPolicyDecl,
-    landing: &GateLanding,
+    (landing, bypassed): (&GateLanding, &[GateId]),
     (before, after): (&RowSpace, &RowSpace),
     schema: &crate::schema::Schema,
     candidate: &crate::indexes::IndexSet,
     disclose: Option<&GateDisclosure<'_>>,
 ) -> Result<(), Error> {
     let draft = &mut Draft::new(after.clone());
-    let moved = |_: &Draft| Moved::between(before, after);
+    let moved = Moved::between(before, after)?;
     let work = worth_exec::issue_root_work(
         worth_exec::ExecutionRequestPolicy::Serial,
         worth_exec::unbounded_budget(),
@@ -285,19 +299,6 @@ pub fn require_gates(
         work: &work,
         fence: None,
     };
-    let refused = refused_gates(policy, landing, draft, moved, indexes, (disclose, after))?;
-    for (gate, _, refusal) in &refused {
-        if let Some(shown) = refusal {
-            return Err(Error::GateRefused {
-                gate: *gate,
-                reason: shown.reason,
-                subject: shown.subject,
-            });
-        }
-    }
-    if refused.is_empty() {
-        Ok(())
-    } else {
-        Err(unreadable(landing.target))
-    }
+    let refused = refused_gates(policy, landing, (draft, &moved), indexes, (disclose, after))?;
+    enforce_gates(landing.target, refused, |id, _| Ok(bypassed.contains(&id))).map(drop)
 }

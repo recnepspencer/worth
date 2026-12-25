@@ -239,6 +239,7 @@ fn decide(gate: BranchGateDecl, prior: Prior) -> Result<(), bool> {
     let landing = Landing {
         target: BranchId::new(0),
         movement: LandingMove::Commit,
+        now: worth_query_decl::Timestamp::UNIX_EPOCH,
         actor: None,
         source_head: None,
         bases: Vec::new(),

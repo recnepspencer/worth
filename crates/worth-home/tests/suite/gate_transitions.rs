@@ -122,6 +122,31 @@ fn a_whole_table_gate_reads_every_row_each_as_it_stood() {
     );
 }
 
+#[test]
+fn an_audit_only_commit_checks_the_clock_even_with_no_changed_domain_rows() {
+    use super::emergency_elevation::{request, RESPONDER, TTL};
+
+    let (home, seen, _) = world(InvariantScope::Changed);
+    grant(
+        &home,
+        RESPONDER,
+        &[Ability::Enter, Ability::BreakGlass],
+        GrantTarget::Branch(MAIN),
+    );
+    assert!(seen.lock().unwrap().is_empty(), "a home grant moves no ref");
+    let before = home.branch(MAIN).unwrap().head();
+    let at = home.clock().unwrap();
+    home.activate_break_glass(&request(TTL)).unwrap();
+    assert_ne!(home.branch(MAIN).unwrap().head(), before);
+    let decisions = seen.lock().unwrap();
+    let [(landing, rows)] = decisions.as_slice() else {
+        panic!("expected one audit decision, got {decisions:?}");
+    };
+    assert_eq!(landing.movement, RefMove::Commit);
+    assert_eq!(landing.now, at);
+    assert!(rows.is_empty());
+}
+
 /// Alice renames one item while another commit renames another; whether
 /// her commit still lands.
 fn concurrent_rename_lands(scope: InvariantScope) -> Result<(), ConflictReason> {

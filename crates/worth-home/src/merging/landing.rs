@@ -19,7 +19,6 @@ use worth_relational::authors_of;
 use worth_relational::Reader;
 use worth_relational::RefOp;
 use worth_relational::{admit, MergeBranchOp};
-use worth_relational::{GateLanding, RefMove};
 use worth_relational::{MergeSeal, Move, RootDelta};
 
 impl Home {
@@ -87,14 +86,6 @@ impl Home {
         {
             edits.at_current_head();
         }
-        let landing = GateLanding {
-            target,
-            movement: RefMove::FastForward,
-            actor: options.actor,
-            source_head: Some(from),
-            bases: bases.clone(),
-            edits: publication.edits.clone(),
-        };
         if advance == MergeAdvance::UpToDate
             || advance == MergeAdvance::FastForward
                 && !self.lands_by_commit(&root, (target, source), &inputs, keys, &publication)?
@@ -136,7 +127,11 @@ impl Home {
                         return Err(Error::MergePlanChanged);
                     }
                     let forward = advance == MergeAdvance::FastForward;
-                    let judged = (options, forward.then_some((&landing, purpose)), &proposal);
+                    let judged = (
+                        options,
+                        forward.then_some((bases.as_slice(), purpose)),
+                        &proposal,
+                    );
                     let spend = self.admit_on_head(
                         now,
                         (target, source),

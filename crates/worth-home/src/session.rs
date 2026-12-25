@@ -266,19 +266,28 @@ impl Home {
         let requires_time =
             tx.requires_clock() || Op::LIFECYCLE == worth_relational::FireScheduleOp::LIFECYCLE;
         let lease_deadline = tx.lease_deadline();
-        let merge_from = merge.as_ref().and_then(MergeSeal::source);
+        let merge_from = match &merge {
+            Some(MergeSeal::Branch { source, .. }) => Some(*source),
+            Some(MergeSeal::Direct { .. }) | None => None,
+        };
         // Sealing writes nothing: long fields wait in memory until the
         // cut admits the commit (see `Batch::add`).
         let blobs = self.shared.store.blobs().overlay();
-        let source = match &merge {
-            Some(MergeSeal::Direct { from, .. }) => *from,
-            Some(MergeSeal::Branch { .. }) | None => merge_from,
-        };
+        let source = merge.as_ref().and_then(MergeSeal::gate_source);
         match self.gate_answer(
             tx.opening_root().clone(),
             tx.gate_audience(),
             source,
-            |disclose| Prepared::seal_tx(tx, merge, disclose, self.shared.config.workers, &blobs),
+            |disclose| {
+                Prepared::seal_tx(
+                    tx,
+                    merge,
+                    disclose,
+                    self.shared.config.workers,
+                    &blobs,
+                    &|| self.now(),
+                )
+            },
         ) {
             Ok(prepared) => {
                 let mut branches = vec![prepared.branch()];

@@ -1,11 +1,6 @@
-//! What the target branch's policy decides as a commit seals, and the
-//! account the commit records of it. Every gate of the policy the branch's
-//! protection names is decided over the sealed rows through the tracked
-//! draft, against the rows the commit began on; a refused gate passes only for a principal holding its bypass
-//! ability on the branch then, and every gate so bypassed is recorded on
-//! the commit, as are the approvers a merge counted and the commit a
-//! replay replays. A commit bound to a principal always records an
-//! account: the caller's, else one the spine writes.
+//! A commit checks its target's gates on the tracked draft. Only the
+//! mover's authority can waive a refusal. The commit records every waiver,
+//! the approvers a merge counted and the origin of a replay.
 
 use std::collections::BTreeSet;
 
@@ -17,7 +12,7 @@ use worth_authz::{
 use worth_id::{CommitId, EntityId};
 
 use super::tx::Tx;
-use crate::constraints::{refused_gates, Moved};
+use crate::constraints::{enforce_gates, refused_gates, Moved};
 use crate::git::{Attribution, CommitMeta, Transfer};
 use crate::lifecycle::Transition;
 use crate::rows::{LoggedWrite, RowKey, RowSpace};
@@ -78,7 +73,7 @@ impl Tx {
 
     /// The movement the target's gates decide, made by the commit's
     /// principal.
-    fn landing(&self) -> GateLanding {
+    fn landing(&self, now: worth_value::Timestamp) -> GateLanding {
         let (movement, source_head, bases, edits) = match self.governed.landing.clone() {
             Some((head, bases, edits)) => (RefMove::Merge, Some(head), bases, edits),
             None => {
@@ -91,6 +86,7 @@ impl Tx {
         };
         GateLanding {
             target: self.branch,
+            now,
             movement,
             actor: self.principal().map(|audience| audience.principal()),
             source_head,
@@ -99,16 +95,14 @@ impl Tx {
         }
     }
 
-    /// Decides every gate of the policy the branch's protection names over
-    /// the sealed rows, reading that protection and every bypass right
-    /// through the tracked drafts. Names only the first disclosed gate the
-    /// mover cannot bypass. A protection naming a
-    /// policy the program does not declare refuses outright.
+    /// Read protection and bypass rights through the tracked drafts.
     pub(super) fn check_policy(
         &mut self,
         snapshot: &crate::git::Snapshot,
         work: &worth_exec::Work,
         disclose: Option<&crate::constraints::GateDisclosure<'_>>,
+        source: Option<worth_id::BranchId>,
+        now: &dyn Fn() -> Result<worth_value::Timestamp, Error>,
     ) -> Result<(), Error> {
         let (branch, sharing) = (self.branch, self.reference.sharing);
         let protection = self.with_facts(|facts| facts.protection(branch, sharing.protection()))?;
@@ -116,44 +110,35 @@ impl Tx {
         let Some(policy) = schema.branch_policy(protection.policy())? else {
             return Ok(());
         };
-        let landing = self.landing();
+        if policy.gates().is_empty() {
+            return Ok(());
+        }
+        let landing = self.landing(now()?);
         let indexes = crate::constraints::RuleIndexes {
             schema: &schema,
             candidate: &snapshot.indexes,
             work,
             fence: Some((&self.indexes, self.probes.get_mut())),
         };
+        let moved = Moved::of_draft(&self.rows)?;
         let refused = refused_gates(
             policy,
             &landing,
-            &mut self.rows,
-            Moved::of_draft,
+            (&mut self.rows, &moved),
             indexes,
             (disclose, &snapshot.rows),
         )?;
-        let mut bypassed = Vec::with_capacity(refused.len());
-        let mut hidden = false;
-        for (gate, bypass, refusal) in refused {
-            match bypass {
-                Bypass::By(ability) if self.may_bypass(Ability::Custom(ability))? => {
-                    bypassed.push(gate);
-                }
-                Bypass::By(_) | Bypass::Never => {
-                    if let Some(shown) = refusal {
-                        return Err(Error::GateRefused {
-                            gate,
-                            reason: shown.reason,
-                            subject: shown.subject,
-                        });
-                    }
-                    hidden = true;
-                }
-            }
-        }
-        if hidden {
-            return Err(crate::constraints::unreadable(branch));
-        }
-        self.governed.bypassed.extend(bypassed);
+        let bypassed = enforce_gates(branch, refused, |_, bypass| match bypass {
+            Bypass::By(ability) => self.may_bypass(Ability::Custom(ability)),
+            Bypass::Never => Ok(false),
+        })?;
+        self.governed.bypassed.extend_from_slice(&bypassed);
+        self.observations.validity.gates = Some(Box::new(super::GateFence {
+            landing,
+            purpose: self.gate_audience().and_then(|a| a.purpose()),
+            source,
+            bypassed,
+        }));
         Ok(())
     }
 

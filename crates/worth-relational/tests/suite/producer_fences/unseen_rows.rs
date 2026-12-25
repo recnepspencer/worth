@@ -78,6 +78,7 @@ fn sealed(
         None,
         ExecutionRequestPolicy::Serial,
         db.store.blobs(),
+        &|| Ok(worth_value::Timestamp::UNIX_EPOCH),
     ) {
         Ok(_) => Ok(()),
         Err(Error::Producer(reason)) => Err(reason),

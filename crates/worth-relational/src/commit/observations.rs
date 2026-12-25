@@ -93,12 +93,24 @@ impl Tx {
     }
 }
 
+/// A gate decision remains valid only for the clock sample it saw.
+/// Keep the movement and its disclosure inputs until the writer decides.
+/// Only bypasses already authorized and recorded at seal can count.
+// v2-guard: plain-data
+pub struct GateFence {
+    pub landing: crate::schema::GateLanding,
+    pub purpose: Option<worth_authz::PurposeId>,
+    pub source: Option<worth_id::BranchId>,
+    pub bypassed: Vec<worth_authz::GateId>,
+}
+
 /// The earliest exclusive boundary of a prepared decision. A branch
 /// vote is indexed by time, so retain its exact question instead of
 /// walking unrelated grant history to discover a scalar deadline.
-#[derive(Clone, Copy, Default)]
+#[derive(Default)]
 // v2-guard: plain-data
 pub struct Validity {
+    pub gates: Option<Box<GateFence>>,
     until: Option<Timestamp>,
     pub branch: Option<(worth_authz::Audience, worth_authz::Ability)>,
 }
@@ -108,7 +120,7 @@ impl Validity {
         self.until = self.until.into_iter().chain(until).min();
     }
 
-    pub fn check(self, at: Timestamp) -> Result<Timestamp, Error> {
+    pub fn check(&self, at: Timestamp) -> Result<Timestamp, Error> {
         if self.until.is_some_and(|end| at >= end) {
             return Err(Error::Conflict(ConflictReason::ReadSetChanged));
         }
@@ -119,6 +131,7 @@ impl Validity {
 impl Observations {
     pub(crate) fn is_empty(&self) -> bool {
         self.slots.is_empty()
+            && self.validity.gates.is_none()
             && self.validity.until.is_none()
             && self.validity.branch.is_none()
             && self.fresh_until.is_none()
@@ -133,7 +146,8 @@ impl Observations {
         lease: Option<Timestamp>,
     ) -> Result<Timestamp, Error> {
         let mut held = Vec::with_capacity(self.slots.len());
-        let mut earliest = self.validity;
+        let mut earliest = Validity::default();
+        earliest.retain(self.validity.until);
         earliest.retain(self.probe_boundary.get());
         for required in self.slots.values() {
             let revision = required.slot.sequence.lock().map_err(|_| Error::Poisoned)?;

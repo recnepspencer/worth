@@ -146,6 +146,10 @@ impl Batch {
             self.maintenance,
             prepared.staged.touches_home(),
         )?;
+        let gates = action
+            .and_then(|a| a.prepared.gate_fence())
+            .or(prepared.validity.gates.as_deref());
+        home.check_gate_time(&self.root, &next, gates, clock)?;
         // Neither the private splice nor the provider outcome has escaped.
         // Select the expiry disposition under the same writer and finish
         // only that record with the exact sample that decided the lease.

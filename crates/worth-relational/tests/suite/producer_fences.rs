@@ -122,6 +122,7 @@ impl Race {
             None,
             ExecutionRequestPolicy::Serial,
             self.store.blobs(),
+            &|| Ok(worth_value::Timestamp::UNIX_EPOCH),
         )
         .unwrap()
     }

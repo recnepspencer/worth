@@ -91,7 +91,7 @@ impl Home {
         let facts = Facts::new(&root.home_rows, head);
         let schema = &self.shared.schema;
         let protection = schema.enforced(facts.protection(branch, reference.sharing.protection()));
-        let mut viewer = None;
+        let mut admitted_at = None;
         let admitted = match by {
             None => Ok(()),
             Some(actor) => {
@@ -109,7 +109,7 @@ impl Home {
                 }
                 let linked = Vec::from_iter(linked);
                 let audience = Audience::new(actor.principal(), branch, self.now()?);
-                viewer = Some(audience.with_purpose(actor.purpose()));
+                admitted_at = Some(audience.at());
                 limits.grant(root, audience)?;
                 BranchAuthorization::all_from(self.shared.schema.policy().clone())
                     .authorize_write(
@@ -124,7 +124,14 @@ impl Home {
         let Some(policy) = self.shared.schema.branch_policy(protection.policy())? else {
             return Ok(());
         };
+        if policy.gates().is_empty() {
+            return Ok(());
+        }
         let landing = GateLanding {
+            now: match admitted_at {
+                Some(at) => at,
+                None => self.now()?,
+            },
             target: branch,
             movement: RefMove::Rewind,
             actor: by.map(Reader::principal),
@@ -135,10 +142,10 @@ impl Home {
         self.ref_gates(
             root,
             policy,
-            &landing,
+            landing,
             &root.commit(to)?.snapshot,
-            viewer,
-            None,
+            (None, by.and_then(Reader::purpose)),
+            limits,
         )
     }
 }

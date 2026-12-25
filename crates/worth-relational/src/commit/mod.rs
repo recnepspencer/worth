@@ -63,9 +63,8 @@ pub(crate) use governed::ActionQuorum;
 pub use identified::follow_identified_edges;
 pub use logged::{LoggedDelta, PreparedCommitBytes, PreparedLog};
 pub use movement::{sharing_fields, sharing_of, Move};
-pub use observations::ObservationRevision;
 pub(crate) use observations::Observations;
-pub use observations::Validity;
+pub use observations::{GateFence, ObservationRevision, Validity};
 pub use pins::{SnapshotPin, SnapshotPins};
 pub use record::{Advance, DeclarationBinding, RefOp, RootDelta};
 pub use relation::moves_relation;
@@ -91,7 +90,8 @@ impl Prepared {
         disclose: Option<&crate::constraints::GateDisclosure<'_>>,
         policy: worth_exec::ExecutionRequestPolicy,
         blobs: &worth_store::BlobStore,
+        now: &dyn Fn() -> Result<worth_value::Timestamp, crate::Error>,
     ) -> Result<Self, crate::Error> {
-        seal(tx, merge, disclose, policy, blobs)
+        seal(tx, merge, disclose, policy, blobs, now)
     }
 }
