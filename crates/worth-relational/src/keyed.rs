@@ -1,11 +1,13 @@
 //! Tracked lookup and retirement of durable keyed receipts.
-use crate::commit::{DbRoot, RootDelta, Tx};
-use crate::kernel::{admit_key, raised, retires, KeyAdmission, UNBOUNDED};
-use crate::rows::{
-    Atom, KeyedReceiptRow, LoggedWrite, RetentionRow, RowKey, Scope, StoredCell, SystemCluster,
-    PRESENCE,
+use crate::{
+    commit::{DbRoot, RootDelta, Tx},
+    kernel::{admit_key, raised, retires, KeyAdmission, UNBOUNDED},
+    rows::{
+        Atom, KeyedReceiptRow, LoggedWrite, RetentionRow, RowKey, Scope, StoredCell, SystemCluster,
+        PRESENCE,
+    },
+    Error, ReplayEffects,
 };
-use crate::{Error, ReplayEffects};
 use worth_id::{EntityId, SchemaAspectId, Stamp, TableId};
 use worth_value::Timestamp;
 
@@ -15,6 +17,8 @@ const WATERMARK: SchemaAspectId = SchemaAspectId::new(1);
 pub enum KeyDecision {
     Run,
     Conflict,
+    Foreign,
+    Signed(worth_authz::SignedAction, worth_id::CommitId, Stamp),
     IdempotencyUnknown,
     Replayed {
         stamp: Stamp,
@@ -43,8 +47,7 @@ fn watermark_key() -> RowKey {
     )
 }
 
-/// The retention watermark a watermark row holds; an unreadable one is
-/// no watermark.
+/// The retention watermark a watermark row holds; an unreadable one is no watermark.
 fn watermark_of(fields: Option<&StoredCell>) -> Option<Timestamp> {
     retention_watermark(fields?).ok()
 }
@@ -86,34 +89,35 @@ impl Tx {
                 }
             }
             let stamp = self.home.base().get(&key)?.map(|row| row.stamp());
-            return Ok(match (KeyedReceiptRow::decode(&fields), stamp) {
-                (
-                    Ok(KeyedReceiptRow {
-                        principal: recorded,
-                        bound,
-                        issued,
-                        effects,
-                    }),
-                    Some(stamp),
-                ) if recorded == principal && bound == digest => KeyDecision::Replayed {
-                    stamp,
-                    issued,
-                    effects: ReplayEffects {
-                        branch: self.branch,
-                        rows: effects
-                            .into_iter()
-                            .map(|id| {
-                                let row = self
-                                    .base
-                                    .home_rows
-                                    .get(&crate::effects::effect_key(id))?
-                                    .ok_or(Error::UnknownEffect(id))?;
-                                Ok::<_, Error>((id, row.cell().clone()))
-                            })
-                            .collect::<Result<_, _>>()?,
-                    },
+            let row = KeyedReceiptRow::decode(&fields)?;
+            let stamp = stamp.ok_or(Error::Corrupt("key without stamp"))?;
+            if row.principal != principal {
+                return Ok(KeyDecision::Foreign);
+            }
+            if row.bound != digest {
+                return Ok(KeyDecision::Conflict);
+            }
+            if let Some((action, Some(id))) = row.signed {
+                return Ok(KeyDecision::Signed(action, id, stamp));
+            }
+            return Ok(KeyDecision::Replayed {
+                stamp,
+                issued: row.issued,
+                effects: ReplayEffects {
+                    branch: self.branch,
+                    rows: row
+                        .effects
+                        .into_iter()
+                        .map(|id| {
+                            let row = self
+                                .base
+                                .home_rows
+                                .get(&crate::effects::effect_key(id))?
+                                .ok_or(Error::UnknownEffect(id))?;
+                            Ok::<_, Error>((id, row.cell().clone()))
+                        })
+                        .collect::<Result<_, _>>()?,
                 },
-                _ => KeyDecision::Conflict,
             });
         }
         if admission == KeyAdmission::Unknown {
@@ -133,6 +137,7 @@ impl Tx {
             principal,
             bound: digest,
             issued,
+            signed: self.governed.signed.clone().map(|a| (a, None)),
             effects: Vec::new(),
         };
         self.home.put(key, receipt.cell())

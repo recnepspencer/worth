@@ -13,7 +13,6 @@ impl PreparedCommitBytes {
     pub(crate) fn encode(commit: &CommitRecord) -> Result<Self, Error> {
         encode_column(commit).map(Self)
     }
-
     pub fn as_bytes(&self) -> &[u8] {
         self.0.as_bytes()
     }
@@ -41,7 +40,6 @@ impl WorthBinaryValue for EncodedRootDelta<'_> {
     fn encode(&self, out: &mut ColumnWriter) -> Result<(), Error> {
         self.delta.encode_with_commit(out, self.commit)
     }
-
     fn decode(_: &mut ColumnReader<'_>) -> Result<Self, Error> {
         Err(Error::UnsupportedVersion { version: 0 })
     }
@@ -60,7 +58,6 @@ impl WorthBinaryValue for EncodedLoggedDelta<'_> {
         out.write(&self.clock)?;
         out.write(&self.delta)
     }
-
     fn decode(_: &mut ColumnReader<'_>) -> Result<Self, Error> {
         Err(Error::UnsupportedVersion { version: 0 })
     }
@@ -70,7 +67,6 @@ impl LoggedDelta {
     pub fn prepare(delta: RootDelta) -> Result<PreparedLog, Error> {
         Self::prepare_with_commit(delta, None)
     }
-
     /// Encodes `delta` into a WAL record, splicing `commit` directly into its
     /// leading `PublishCommit` op when already encoded during staging.
     pub fn prepare_with_commit(
@@ -92,7 +88,6 @@ impl PreparedLog {
     pub fn bytes(&self) -> &[u8] {
         &self.0
     }
-
     pub fn finish(mut self, clock: i64) -> Result<Vec<u8>, Error> {
         let tag = LoggedDelta::FINGERPRINT.wire_tag().to_le_bytes();
         let field = self
@@ -117,7 +112,6 @@ impl WorthBinaryValue for LoggedDelta {
         out.write(&self.clock)?;
         out.write(&self.delta)
     }
-
     fn decode(input: &mut ColumnReader<'_>) -> Result<Self, Error> {
         Ok(Self {
             clock: input.read()?,
@@ -146,7 +140,6 @@ impl CommitRecord {
         let id = crate::git::commit_id(&parents, clock, encoded.as_bytes());
         Ok((id, parents, clock, encoded))
     }
-
     /// The id a publication row may reference without entering the hash.
     pub fn landed_id(
         &self,

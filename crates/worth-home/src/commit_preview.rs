@@ -1,15 +1,12 @@
 //! Preview a fully settled delta against its opening root. Only publication
 //! installs the overlay's blobs, advances the WAL and notifies readers.
 
-use std::collections::BTreeSet;
-use std::sync::Arc;
-
+use std::{collections::BTreeSet, sync::Arc};
 use worth_id::{BranchId, CommitSeq, EntityId, RefusalKind, Stamp};
 use worth_relational::{
-    admit, apply, ActAsPrincipalOp, ActOp, CommitNode, GatePass, GatedOp, InvariantSetDigest,
-    MergeSeal, RevertCommitOp,
+    admit, apply, ActAsPrincipalOp, ActOp, CommitNode, DbRoot, GatePass, GatedOp,
+    InvariantSetDigest, LogPosition, MergeSeal, Prepared, ReadView, Reader, RevertCommitOp, Tx,
 };
-use worth_relational::{DbRoot, LogPosition, Prepared, ReadView, Reader, Tx};
 use worth_store::BlobStore;
 use worth_value::Timestamp;
 
@@ -25,22 +22,18 @@ pub struct CommitPreview {
     root: Arc<DbRoot>,
     blobs: BlobStore,
 }
-
 impl std::fmt::Debug for CommitPreview {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("CommitPreview").finish_non_exhaustive()
     }
 }
 
-/// One key in use: it stays so while its run, or the preview its run
-/// staged, keeps this.
-pub(super) struct KeyHold;
-
+use crate::publish::group::{KeyHold, PreparedMove};
 enum Evidence {
     /// A keyed run's key is held with the commit that writes its receipt,
     /// so no other run of the key can land while this one still may.
     Action(Box<Prepared>, Freshness, Option<Arc<KeyHold>>),
-    Revert(Box<Prepared>, Freshness, Reader, Arc<CommitNode>),
+    PreparedMove(Box<Prepared>, Freshness, Reader, Box<PreparedMove>),
     /// The target and source whose heads decided the merge.
     Merge(
         (BranchId, BranchId),
@@ -59,7 +52,6 @@ struct Freshness {
     preview_at: Timestamp,
     invariant_digest: InvariantSetDigest,
 }
-
 impl CommitPreview {
     /// `reader`'s view of the settled head the commit would publish,
     /// disclosed exactly as a view of a published head would be.
@@ -68,8 +60,10 @@ impl CommitPreview {
         let schema = self.home.shared.schema.clone();
         let now = self.home.now()?;
         match &self.evidence {
-            Evidence::Revert(_, _, actor, _) if *actor != reader => Err(Error::MergePlanChanged),
-            Evidence::Action(prepared, ..) | Evidence::Revert(prepared, ..) => {
+            Evidence::PreparedMove(_, _, actor, _) if *actor != reader => {
+                Err(Error::MergePlanChanged)
+            }
+            Evidence::Action(prepared, ..) | Evidence::PreparedMove(prepared, ..) => {
                 prepared.settled_view(schema, self.root.clone(), reader.on(prepared.branch(), now))
             }
             Evidence::Merge((target, _), actor, snapshot) => {
@@ -82,13 +76,11 @@ impl CommitPreview {
             }
         }
     }
-
     /// The blobs the settled head refers to: those the commit's derived
     /// outputs stored, held in memory, over the home's committed blobs.
     pub fn blobs(&self) -> &BlobStore {
         &self.blobs
     }
-
     /// Recheck all observations including memo hits. A staged row may need
     /// the settled root to supply its authority. Storage faults propagate.
     pub(super) fn releases(
@@ -99,11 +91,18 @@ impl CommitPreview {
     ) -> Result<bool, Error> {
         let (prepared, fresh) = match &self.evidence {
             Evidence::Action(prepared, fresh, _) => (prepared, fresh),
-            Evidence::Revert(prepared, ..) => {
+            Evidence::PreparedMove(prepared, fresh, _, movement) => {
+                prepared.check_fresh(|| self.home.now(), fresh.lease_deadline)?;
+                let source = match movement.as_ref() {
+                    PreparedMove::Signed(s, ..) => Some(*s),
+                    PreparedMove::Revert(_) => None,
+                };
                 return self
                     .home
                     .release_on(views, cached, until, false, |published| {
-                        let stands = self.base.stands_on(published, [prepared.branch()])?;
+                        let stands = self
+                            .base
+                            .stands_on(published, [prepared.branch()].into_iter().chain(source))?;
                         Ok(stands.then(|| self.root.clone()))
                     });
             }
@@ -152,7 +151,6 @@ fn is_fault(failed: &Error) -> bool {
     let spec = failed.spec();
     failed.is_fatal() || (spec.kind == RefusalKind::Internal && spec.s8_oracle_safe)
 }
-
 impl Home {
     /// Settle under commit admission without publishing.
     pub fn preview_commit(&self, tx: Tx) -> Result<CommitPreview, Error> {
@@ -165,7 +163,6 @@ impl Home {
             ),
         }
     }
-
     /// [`Home::preview_commit`] for the operation `pass` admitted, holding
     /// the key of the keyed run `tx` drafts, when it drafts one.
     pub(super) fn preview_action<Op: GatedOp>(
@@ -178,7 +175,6 @@ impl Home {
             Evidence::Action(prepared, fresh, hold)
         })
     }
-
     pub(super) fn preview_revert(
         &self,
         pass: &GatePass<RevertCommitOp>,
@@ -192,10 +188,30 @@ impl Home {
             review: Some(pass),
         };
         self.preview_admitted(pass, tx, Some(merge), |prepared, fresh| {
-            Evidence::Revert(prepared, fresh, reader, node)
+            Evidence::PreparedMove(
+                prepared,
+                fresh,
+                reader,
+                Box::new(PreparedMove::Revert(node)),
+            )
         })
     }
-
+    pub(crate) fn preview_signed(
+        &self,
+        pass: &GatePass<worth_relational::MergeBranchOp>,
+        tx: Tx,
+        merge: MergeSeal<'_>,
+        (source, edits, hold): (BranchId, crate::proposal::Edits, Arc<KeyHold>),
+    ) -> Result<CommitPreview, Error> {
+        self.preview_admitted(pass, tx, Some(merge), |p, f| {
+            Evidence::PreparedMove(
+                p,
+                f,
+                edits.reader,
+                Box::new(PreparedMove::Signed(source, edits, hold)),
+            )
+        })
+    }
     fn preview_admitted<Op: GatedOp>(
         &self,
         pass: &GatePass<Op>,
@@ -225,7 +241,6 @@ impl Home {
             blobs,
         })
     }
-
     /// Validate and apply in memory, including unchanged decisions.
     fn settle(
         &self,
@@ -252,7 +267,6 @@ impl Home {
             }
         }
     }
-
     /// The position the next published delta would take.
     fn next_position(&self) -> Result<LogPosition, Error> {
         let lsn = (self.last_lsn().get().checked_add(1)).ok_or(worth_store::Error::Exhausted)?;
@@ -260,7 +274,6 @@ impl Home {
         Ok(LogPosition { lsn, stamp })
     }
 }
-
 impl CommitPreview {
     pub(super) fn merge(
         home: &Home,

@@ -56,6 +56,7 @@ impl Error {
             Self::Withheld { .. } => ErrorSpec::new("HOST_WITHHELD", Authz, FINAL, SAFE, 403, "Read the row through its view with PinnedSnapshot::view."),
             Self::GestureOpen(_) => ErrorSpec::new("HOST_GESTURE_OPEN", Conflict, FINAL, SAFE, 409, "Adopt or cancel the open gesture first."),
             Self::SpeculativeBranch { .. } => ErrorSpec::new("HOST_SPECULATIVE_BRANCH", Validation, FINAL, SAFE, 409, "Select a durable branch before acquiring its head."),
+            Self::NoMergeContribution=> ErrorSpec::new("HOST_NO_MERGE_CONTRIBUTION", Validation, FINAL, false, 409, "Select a source with new work."),
             Self::SpeculativeEffect { .. } => ErrorSpec::new("HOST_SPECULATIVE_EFFECT", Validation, FINAL, SAFE, 409, "Run the effectful action on a durable branch."),
             Self::UndeclaredWrite { .. } => ErrorSpec::new("HOST_UNDECLARED_WRITE", Validation, FINAL, SAFE, 422, "Declare the written field or row in the action's `writes`."),
             Self::AggregateOverflow {..} => ErrorSpec::new("HOST_AGGREGATE_OVERFLOW", Internal, FINAL, ORACLE, 500, "The group exceeded its exact range."),

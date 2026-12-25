@@ -1,19 +1,18 @@
-//! A staging ticket is a lookup key, never authority. The home row holds
-//! the principal and, once finished, the only reference an upload may
-//! introduce. The attaching commit spends the ticket and leaves an
-//! owner-only receipt under the original expiry key.
+//! A staging ticket is a lookup key, never authority. The home row holds the principal and, once
+//! finished, the only reference an upload may introduce. The attaching commit spends the ticket
+//! and leaves an owner-only receipt under the original expiry key.
 
+use super::{spills::keep, Tx};
+use crate::{
+    effects::EffectPayload,
+    rows::{CustodyRow, LoggedWrite, RowKey, StoredCell, SystemCluster, PRESENCE},
+    Error,
+};
 use worth_id::{EntityId, HomeId, SchemaAspectId, TableId};
 use worth_store::{BlobId, BlobPin, BlobStore, LeaseId};
 use worth_value::{
     BlobRef, ColumnReader, ColumnWriter, Timestamp, TypeFingerprint, Value, WorthBinaryValue,
 };
-
-use super::spills::keep;
-use super::Tx;
-use crate::effects::EffectPayload;
-use crate::rows::{CustodyRow, LoggedWrite, RowKey, StoredCell, SystemCluster, PRESENCE};
-use crate::Error;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct StagedBlobId {
@@ -38,11 +37,9 @@ impl StagedBlobId {
     pub fn lease(self) -> LeaseId {
         self.lease
     }
-
     pub fn expires_at(self) -> Timestamp {
         self.expires
     }
-
     /// Expiry order lets maintenance bound the number of rows it visits.
     pub fn key(self) -> RowKey {
         let ordered = self.expires.unix_micros().cast_unsigned() ^ (1 << 63);
@@ -53,7 +50,6 @@ impl StagedBlobId {
             0,
         ))
     }
-
     pub fn held(
         self,
         home: HomeId,
@@ -86,7 +82,6 @@ impl WorthBinaryValue for StagedBlobId {
         out.write(&self.lease.get())?;
         out.write(&self.expires)
     }
-
     fn decode(input: &mut ColumnReader<'_>) -> Result<Self, worth_value::Error> {
         Ok(Self {
             home: HomeId::from_bytes(input.read()?),
@@ -124,7 +119,6 @@ impl Tx {
         }
         self.put_cell(entity, aspect, fields)
     }
-
     fn staged(&mut self, id: StagedBlobId) -> Result<(EntityId, BlobRef), Error> {
         let actor = (self.authority.disclosure_audience()).ok_or_else(unavailable)?;
         let fields = self.home.get(&id.key())?;
@@ -138,7 +132,6 @@ impl Tx {
             CustodyRow::Uploading(_) | CustodyRow::Attached(_) => Err(unavailable()),
         }
     }
-
     /// Resolve the field value for typed validation and dependent indexes.
     /// No attachment is pending while the caller can still refuse the row.
     pub fn resolve_blob(
@@ -158,7 +151,6 @@ impl Tx {
         }
         self.staged(id).map(|(_, blob)| blob)
     }
-
     /// Register the attachment only after the target write succeeds.
     /// Even equal content enters the attempted writes for authorization.
     pub fn bind_blob(
@@ -172,7 +164,6 @@ impl Tx {
         self.blobs.pending.push(((entity, aspect), id, blob));
         Ok(())
     }
-
     /// Also called before typed no-op suppression, so a guessed digest
     /// cannot be tested for equality against a withheld field.
     pub fn check_blob_field(
@@ -191,7 +182,6 @@ impl Tx {
         }
         Err(unavailable())
     }
-
     /// No further branch writes are possible. Check the settled target and
     /// spend its ticket in the same tracked delta as the row.
     pub(super) fn consume_blobs(&mut self) -> Result<(), Error> {
@@ -207,7 +197,6 @@ impl Tx {
         }
         Ok(())
     }
-
     /// Internal merges, producers and system actions may also introduce
     /// references. Verify their storage and bridge the gap to publication.
     pub(super) fn retain_references(
@@ -243,7 +232,6 @@ impl Attachments {
         }
         Ok(())
     }
-
     /// Stores each spilled field of `cell` whose bytes are still in
     /// memory, once per commit, and holds it until publication.
     fn flush(&mut self, store: &BlobStore, cell: &StoredCell) -> Result<(), Error> {
@@ -254,7 +242,6 @@ impl Attachments {
         }
         Ok(())
     }
-
     fn retain(&mut self, store: &BlobStore, blob: BlobRef) -> Result<(), Error> {
         if blob.content_digest() != blob.chunk_root() {
             return Err(unavailable());

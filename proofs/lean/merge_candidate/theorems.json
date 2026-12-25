@@ -3,6 +3,8 @@
     "MergeCandidate"
   ],
   "theorems": [
+    {"name": "MergeCandidate.signed_candidate_matches_installed_rows", "type": "∀ (p : MergeCandidate.Path) (fs : List MergeCandidate.Field) (action : List Nat → List Nat) (out : List Nat), MergeCandidate.signedInstall p fs action = some out → MergeCandidate.signedPreview p fs action = some out"},
+    {"name": "MergeCandidate.signedExample", "type": "let rows := [MergeCandidate.Field.mk 0 1 (some 1) true, MergeCandidate.Field.mk 1 1 (some 1) true]; let sign := fun xs : List Nat => xs ++ [3]; MergeCandidate.signedInstall .fastForward rows sign = some MergeCandidate.signedRows ∧ MergeCandidate.signedPreview .divergent rows sign = some MergeCandidate.signedRows"},
     {
       "name": "MergeCandidate.conditionalEquivalence",
       "type": "∀ (p : MergeCandidate.Path) (fs : List MergeCandidate.Field) (out : List Nat), MergeCandidate.readRows (MergeCandidate.landing p) fs = some out → MergeCandidate.readRows (MergeCandidate.preview p) fs = some out"

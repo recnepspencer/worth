@@ -4,8 +4,9 @@ use super::HomeRecords;
 use crate::Error;
 use std::collections::BTreeMap;
 use worth_id::{BranchId, CommitId, EntityId};
-use worth_relational::{cell, LoggedWrite, RowSpace, Tx};
-use worth_relational::{keyed_fields, keyed_row, record_key, DbRoot};
+use worth_relational::{
+    cell, keyed_fields, keyed_row, record_key, DbRoot, LoggedWrite, RowSpace, Tx,
+};
 use worth_value::{BlobRef, InlineBytes, Value};
 
 /// One history line.
@@ -15,18 +16,15 @@ pub struct HistoryLine {
     parent: BranchId,
     forked_at: CommitId,
 }
-
 impl HistoryLine {
     /// The branch the line's commits are on.
     pub fn line(&self) -> BranchId {
         self.line
     }
-
     /// The line it forked from.
     pub fn parent(&self) -> BranchId {
         self.parent
     }
-
     /// The commit both lines share last.
     pub fn forked_at(&self) -> CommitId {
         self.forked_at
@@ -42,20 +40,16 @@ pub struct Bookmark {
     origin: BranchId,
     pin: BranchId,
 }
-
 impl Bookmark {
     pub fn pin(&self) -> BranchId {
         self.pin
     }
-
     pub fn name(&self) -> &str {
         &self.name
     }
-
     pub fn commit(&self) -> CommitId {
         self.commit
     }
-
     /// The line the bookmark was taken on.
     pub fn origin(&self) -> BranchId {
         self.origin
@@ -74,7 +68,6 @@ const BOUNDARY: &str = "worth.host.history-boundary";
 pub(super) const BOOKMARK: &str = "worth.host.bookmark";
 const CHECKPOINT: &str = "worth.host.compute-checkpoint";
 pub(super) const INDEX: &[u8] = b"\0index";
-
 impl HomeRecords {
     /// `branch`'s name as `tx` leaves it, the read joining its read set.
     pub fn name_in(tx: &mut Tx, branch: BranchId) -> Result<Option<String>, Error> {
@@ -82,22 +75,18 @@ impl HomeRecords {
         let row = keyed_fields(tx.record(Self::record_id(LABEL, &key))?, &key)?;
         Ok(row.as_deref().map(label).transpose()?.map(str::to_owned))
     }
-
     /// Canonical address of a keyed host record.
     pub fn record_id(space: &str, key: &[u8]) -> EntityId {
         worth_relational::record_id(space, key)
     }
-
     fn fields(&self, space: &str, key: &[u8]) -> Result<Option<Vec<Value>>, Error> {
         keyed_fields(self.get(Self::record_id(space, key))?, key)
     }
-
     pub fn named_branch(&self, name: &str) -> Result<Option<BranchId>, Error> {
         self.fields(NAME, name.as_bytes())?
             .map(|v| branch(&v))
             .transpose()
     }
-
     /// The named branches `viewer` may enter and the earliest instant its
     /// own or their access can change, all read from the viewer's root. A
     /// concurrent publication can neither tear nor refuse the answer.
@@ -116,26 +105,21 @@ impl HomeRecords {
         catalog.sort();
         Ok((catalog, until))
     }
-
     pub fn branch_names(&self) -> Result<Vec<(String, BranchId)>, Error> {
         branch_names(self.branches(), |id| self.get(id))
     }
-
     pub fn history_lines(&self) -> Result<Vec<HistoryLine>, Error> {
         lines(|key| self.fields(LINE, key))
     }
-
     pub fn truncated(&self, id: BranchId) -> Result<bool, Error> {
         Ok(id.get() <= boundary(self.fields(BOUNDARY, &[])?)?
             && self.fields(LINE, &id.get().to_le_bytes())?.is_none())
     }
-
     pub fn bookmark(&self, name: &str) -> Result<Option<Bookmark>, Error> {
         self.fields(BOOKMARK, name.as_bytes())?
             .map(|row| bookmark(name, &row))
             .transpose()
     }
-
     pub fn bookmarks(&self) -> Result<Vec<Bookmark>, Error> {
         keys(self.fields(BOOKMARK, INDEX)?)?
             .into_iter()
@@ -146,13 +130,11 @@ impl HomeRecords {
             })
             .collect()
     }
-
     /// The branch whose rights cover `mark`: the line it was taken on, or
     /// its pin once that line is gone.
     pub fn governs(&self, mark: &Bookmark) -> BranchId {
         governing(&self.root, mark.pin, Some(mark.origin))
     }
-
     pub fn compute_checkpoint(&self, job: &[u8; 32]) -> Result<Option<BlobRef>, Error> {
         match self.fields(CHECKPOINT, job)?.as_deref() {
             Some([Value::Blob(blob)]) => Ok(Some(**blob)),
@@ -162,9 +144,8 @@ impl HomeRecords {
     }
 }
 
-/// The branch whose rights cover `branch`, part of the history of the line
-/// it `continues`: that line, or `branch` once the line is gone, since it
-/// keeps the grants it inherited from it.
+/// The branch whose rights cover `branch`, part of the history of the line it `continues`: that
+/// line, or `branch` once the line is gone, since it keeps the grants it inherited from it.
 pub(super) fn governing(root: &DbRoot, branch: BranchId, continues: Option<BranchId>) -> BranchId {
     continues
         .filter(|line| root.branches.contains_key(line))
@@ -275,7 +256,6 @@ pub(super) struct Records<'a> {
     rows: &'a RowSpace,
     writes: Vec<LoggedWrite>,
 }
-
 impl<'a> Records<'a> {
     pub(super) fn new(root: &'a DbRoot) -> Self {
         Self {
@@ -283,7 +263,6 @@ impl<'a> Records<'a> {
             writes: Vec::new(),
         }
     }
-
     pub(super) fn get(&self, space: &str, key: &[u8]) -> Result<Option<Vec<Value>>, Error> {
         let address = record_key(HomeRecords::record_id(space, key));
         let row = match self.writes.iter().rev().find(|write| write.key == address) {
@@ -296,11 +275,9 @@ impl<'a> Records<'a> {
             key,
         )
     }
-
     pub(super) fn lines(&self) -> Result<Vec<HistoryLine>, Error> {
         lines(|key| self.get(LINE, key))
     }
-
     pub(super) fn write(
         &mut self,
         space: &str,
@@ -312,7 +289,6 @@ impl<'a> Records<'a> {
         self.writes.push(LoggedWrite::authored(address, after));
         Ok(())
     }
-
     pub(super) fn indexed(
         &mut self,
         space: &str,
@@ -338,7 +314,6 @@ impl<'a> Records<'a> {
             Some(index.into_iter().map(Value::Bytes).collect()),
         )
     }
-
     pub(super) fn settled(self, beside: Vec<LoggedWrite>) -> Result<Vec<LoggedWrite>, Error> {
         let mut last = BTreeMap::new();
         for write in beside.into_iter().chain(self.writes) {
@@ -354,7 +329,6 @@ impl<'a> Records<'a> {
         }
         Ok(kept)
     }
-
     pub(super) fn forget_line(&mut self, id: BranchId, truncating: bool) -> Result<(), Error> {
         let key = id.get().to_le_bytes();
         if self.get(LINE, &key)?.is_some() {
@@ -366,13 +340,11 @@ impl<'a> Records<'a> {
         }
         Ok(())
     }
-
     pub(super) fn bookmark(&self, name: &str) -> Result<Option<Bookmark>, Error> {
         self.get(BOOKMARK, name.as_bytes())?
             .map(|row| bookmark(name, &row))
             .transpose()
     }
-
     pub(super) fn unpin(&mut self, name: &str, pin: BranchId) -> Result<bool, Error> {
         if self.bookmark(name)?.is_some_and(|held| held.pin == pin) {
             self.indexed(BOOKMARK, name.as_bytes(), None)?;
@@ -380,7 +352,6 @@ impl<'a> Records<'a> {
         }
         Ok(false)
     }
-
     pub(super) fn change(&mut self, change: RecordChange) -> Result<(), Error> {
         match change {
             RecordChange::PutCheckpoint { job, state } => {

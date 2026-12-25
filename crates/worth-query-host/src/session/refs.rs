@@ -6,12 +6,14 @@ use crate::{
 };
 use worth_query_decl::{Declares, Entity, EntityRef, WorthEntity};
 
-/// A session-bound ref publication. Edits are inert until merge or publish.
+/// A session-bound ref publication. Preview the exact edits before
+/// [`Self::plan_signed_merge`]. Only publication can move the target,
+/// install the tag and pin, or change the source's protection.
 #[must_use]
 pub struct RefTransaction<'s, P> {
-    door: SessionBranches<'s, P>,
-    target: BranchId,
-    refs: worth_home::RefTransaction<'s>,
+    pub(super) door: SessionBranches<'s, P>,
+    pub(super) target: BranchId,
+    pub(super) refs: worth_home::RefTransaction<'s>,
     sharing: Vec<BranchId>,
 }
 
@@ -40,28 +42,23 @@ impl<P> RefTransaction<'_, P> {
         self.refs = self.refs.pin(name, origin, policy);
         self
     }
-
     /// Set a slot on the target. None expects an empty visible slot.
     pub fn tag(mut self, slot: u32, expected: Option<CommitId>, origin: RefOrigin) -> Self {
         self.refs = self.refs.tag(slot, expected, origin);
         self
     }
-
     pub fn protect(self, branch: BranchId, protection: BranchProtection) -> Self {
         self.set_sharing(branch, Sharing::Shared(protection))
     }
-
     pub fn set_sharing(mut self, branch: BranchId, sharing: Sharing) -> Self {
         self.sharing.push(branch);
         self.refs = self.refs.set_sharing(branch, sharing);
         self
     }
-
-    /// Publish only if the newest stamp of `row` on the target is still
-    /// `stamp`, as [`PinnedSnapshot::stamp`](crate::PinnedSnapshot::stamp)
-    /// answered it to this principal; `None` expects a row absent or
-    /// hidden. The fence judges it on the root it publishes onto, before
-    /// the landing: a mismatch refuses the landing and every edit with
+    /// Publish only if the newest stamp of `row` on the target is still `stamp`, as
+    /// [`PinnedSnapshot::stamp`](crate::PinnedSnapshot::stamp) answered it to this principal;
+    /// `None` expects a row absent or hidden. The fence judges it on the root it publishes onto,
+    /// before the landing: a mismatch refuses the landing and every edit with
     /// `ExpectationFailed`. A preview seals it in the digest unjudged.
     pub fn expect_stamp<E: WorthEntity>(mut self, row: EntityRef<E>, stamp: Option<Stamp>) -> Self
     where
@@ -70,8 +67,7 @@ impl<P> RefTransaction<'_, P> {
         self.refs = self.refs.expect_stamp(row.id(), stamp);
         self
     }
-
-    fn enter(&self) -> Result<(), Error> {
+    pub(super) fn enter(&self) -> Result<(), Error> {
         for branch in &self.sharing {
             if *branch != self.target {
                 self.door.core().require_live(self.target)?;
@@ -80,7 +76,6 @@ impl<P> RefTransaction<'_, P> {
         }
         Ok(())
     }
-
     /// Publish against the captured head's branch without merging.
     pub fn preview_publication(
         &self,
@@ -89,7 +84,6 @@ impl<P> RefTransaction<'_, P> {
         self.enter()?;
         Ok(self.refs.preview_publication(&self.door.intent)?)
     }
-
     pub fn publish(self, expected: Option<ApprovalDigest>) -> Result<Receipt, Error> {
         self.door.require(self.target, Ability::Enter)?;
         self.enter()?;
@@ -100,7 +94,7 @@ impl<P> RefTransaction<'_, P> {
 }
 
 impl<P: worth_query_decl::WorthProgram> RefTransaction<'_, P> {
-    fn validate(
+    pub(super) fn validate(
         &self,
         source: BranchId,
         choices: &MergeResolutions<P>,
@@ -114,7 +108,6 @@ impl<P: worth_query_decl::WorthProgram> RefTransaction<'_, P> {
             .check_review(&choices.binding.proposal, &self.door.intent, heads)?;
         Ok(heads)
     }
-
     /// Review the exact edits this builder will submit, on one disclosed root.
     pub fn preview_merge(
         &self,
@@ -123,7 +116,6 @@ impl<P: worth_query_decl::WorthProgram> RefTransaction<'_, P> {
     ) -> Result<crate::MergeReview<P>, Error> {
         self.review_for(source, choices, self.door.session.principal())
     }
-
     pub(super) fn review_for(
         &self,
         source: BranchId,
@@ -152,7 +144,6 @@ impl<P: worth_query_decl::WorthProgram> RefTransaction<'_, P> {
             reviewed,
         )
     }
-
     /// Land the merge and all requested edits in the same WAL frame.
     pub fn merge(
         self,

@@ -1,24 +1,23 @@
-//! A transaction's home-row and system-row operations: principals,
-//! memberships and grants; global records and the references branches hold
-//! to them; and schedule definitions.
+//! A transaction's home-row and system-row operations: principals, memberships and grants;
+//! global records and the references branches hold to them; and schedule definitions.
 
+use super::tx::Tx;
+use crate::{
+    constraints::{
+        check_grant_target, check_unreferenced, grant_cell, grant_key, membership_key,
+        principal_cell, principal_key, program_nonce_key,
+    },
+    rows::{
+        cell, CustodyRow, Edge, InertWrite, LoggedWrite, ReferenceMarkerRow, RowKey, StoredCell,
+        SystemCluster, NO_ITEM, PRESENCE, RECORD_REFERENCE,
+    },
+    schedule::{schedule_key, Definition, ScheduleSpec},
+    Error,
+};
 use std::collections::BTreeSet;
-
 use worth_authz::{Grant, GrantTarget};
 use worth_id::{BranchId, EntityId, SchemaAspectId, TableId};
 use worth_value::{InlineBytes, Value};
-
-use super::tx::Tx;
-use crate::constraints::{
-    check_grant_target, check_unreferenced, grant_cell, grant_key, membership_key, principal_cell,
-    principal_key, program_nonce_key,
-};
-use crate::rows::{
-    cell, CustodyRow, Edge, InertWrite, LoggedWrite, ReferenceMarkerRow, RowKey, StoredCell,
-    SystemCluster, NO_ITEM, PRESENCE, RECORD_REFERENCE,
-};
-use crate::schedule::{schedule_key, Definition, ScheduleSpec};
-use crate::Error;
 
 pub fn record_id(space: &str, key: &[u8]) -> EntityId {
     use worth_id::{derive, Domain, SystemTable};
@@ -115,13 +114,11 @@ impl Tx {
         standing.local = active;
         self.home.put(key, standing.cell())
     }
-
     /// Whether `principal` is registered, active or suspended, as this
     /// transaction sees it; the read joins its read set.
     pub fn principal_registered(&mut self, principal: EntityId) -> Result<bool, Error> {
         Ok(self.home.get(&principal_key(principal))?.is_some())
     }
-
     /// The owner's permanent attestation that two registered principals
     /// share authorship. Both directions commit together.
     pub fn link_principals(&mut self, a: EntityId, b: EntityId) -> Result<(), Error> {
@@ -136,16 +133,13 @@ impl Tx {
         }
         Ok(())
     }
-
     pub fn add_member(&mut self, member: EntityId, group: EntityId) -> Result<(), Error> {
         self.home
             .put(membership_key(member, group), cell(Vec::new()))
     }
-
     pub fn remove_member(&mut self, member: EntityId, group: EntityId) -> Result<(), Error> {
         self.home.delete(membership_key(member, group))
     }
-
     /// Writes `grant` with its validity window, parent grant and
     /// delegability. An entity disclosed with its owner holds no grant or
     /// deny of its own: it has exactly its owner's rights.
@@ -157,7 +151,6 @@ impl Tx {
         self.home
             .put(grant_key(grant.target(), grant.id()), grant_cell(grant))
     }
-
     /// Revokes grant `grant` on `target`; every grant delegated from it
     /// grants nothing from then on.
     pub fn revoke(&mut self, target: GrantTarget, grant: EntityId) -> Result<(), Error> {
@@ -166,13 +159,11 @@ impl Tx {
         }
         self.home.delete(grant_key(target, grant))
     }
-
     /// Writes a home-global record every branch may reference.
     pub fn put_record(&mut self, record: EntityId, fields: Vec<Value>) -> Result<(), Error> {
         require_application_record(record)?;
         self.put_record_fields(record, fields)
     }
-
     /// Write or remove a program's keyed record. Derive the address here
     /// so a caller cannot substitute a registry ID for a program key.
     pub fn write_program_record(
@@ -191,7 +182,6 @@ impl Tx {
             None => Ok(()),
         }
     }
-
     /// Spends `digest` of program `space`: false, spending nothing, when
     /// spent already. Tracked, so racing spends conflict at the fence.
     pub fn spend_program_nonce(&mut self, space: &str, digest: &[u8]) -> Result<bool, Error> {
@@ -202,12 +192,10 @@ impl Tx {
         }
         Ok(fresh)
     }
-
     /// Whether `digest` of program `space` is spent; tracked.
     pub fn program_nonce_spent(&mut self, space: &str, digest: &[u8]) -> Result<bool, Error> {
         Ok(self.home.get(&program_nonce_key(space, digest))?.is_some())
     }
-
     fn put_record_fields(&mut self, record: EntityId, fields: Vec<Value>) -> Result<(), Error> {
         if self.authority.disclosure_audience().is_some()
             && fields.iter().any(|v| v.held_blob().is_some())
@@ -217,18 +205,15 @@ impl Tx {
         self.home
             .put(record_key(record), StoredCell::from_values(fields)?)
     }
-
     pub fn record(&mut self, record: EntityId) -> Result<Option<Vec<Value>>, Error> {
         let fields = self.home.values(&record_key(record))?;
         Ok(fields.map(|fields| fields.to_vec()))
     }
-
     /// Deletes a global record; refused while any branch head references it.
     pub fn delete_record(&mut self, record: EntityId) -> Result<(), Error> {
         require_application_record(record)?;
         self.remove_record(record)
     }
-
     fn remove_record(&mut self, record: EntityId) -> Result<(), Error> {
         let markers = reference_marker(record, BranchId::new(0)).with_item(NO_ITEM)
             ..=reference_marker(record, BranchId::new(u64::MAX));
@@ -249,19 +234,16 @@ impl Tx {
         }
         self.home.delete(record_key(record))
     }
-
     fn targets_record(&mut self, record: EntityId) -> Result<bool, Error> {
         let range = crate::rows::in_range(record, RECORD_REFERENCE);
         Ok(self.rows.count(&range)? > 0)
     }
-
     pub(super) fn require_record(&mut self, record: EntityId) -> Result<(), Error> {
         if !self.home.contains(&record_key(record))? {
             return Err(Error::UnknownEntity(record));
         }
         Ok(())
     }
-
     /// Makes branch entity `from` reference global record `record`.
     pub fn reference_record(&mut self, from: EntityId, record: EntityId) -> Result<(), Error> {
         self.hold_record(record)?;
@@ -272,11 +254,9 @@ impl Tx {
         }
         .put(&mut self.rows)
     }
-
-    /// Holds the record of every reference among `writes`, which a merge or
-    /// a replay wrote, that its branch had not taken: the reference refuses
-    /// a deleted record, and conflicts with a deletion racing it, as
-    /// [`Tx::reference_record`] does.
+    /// Holds the record of every reference among `writes`, which a merge or a replay wrote, that
+    /// its branch had not taken: the reference refuses a deleted record, and conflicts with a
+    /// deletion racing it, as [`Tx::reference_record`] does.
     pub fn hold_landed_records(
         &mut self,
         writes: &[(RowKey, Option<StoredCell>)],
@@ -295,9 +275,7 @@ impl Tx {
         }
         Ok(())
     }
-
-    /// Counts one more reference of this branch to `record`, which must
-    /// stand.
+    /// Counts one more reference of this branch to `record`, which must stand.
     fn hold_record(&mut self, record: EntityId) -> Result<(), Error> {
         self.require_record(record)?;
         // The marker counts references, so a reference taken again after
@@ -310,7 +288,6 @@ impl Tx {
         let taken = taken + 1;
         self.home.put(marker, ReferenceMarkerRow { taken }.cell())
     }
-
     pub fn unreference_record(&mut self, from: EntityId, record: EntityId) -> Result<(), Error> {
         Edge {
             kind: RECORD_REFERENCE,
@@ -319,11 +296,9 @@ impl Tx {
         }
         .delete(&mut self.rows)
     }
-
-    /// Defines or redefines a schedule on this branch. Redefinition moves
-    /// its generation, so its frontier restarts from the next activation.
-    /// The defining principal is stored with it, and every firing runs
-    /// under that principal's rights as they stand when it fires.
+    /// Defines or redefines a schedule on this branch. Redefinition moves its generation, so its
+    /// frontier restarts from the next activation. The defining principal is stored with it, and
+    /// every firing runs under that principal's rights as they stand when it fires.
     pub fn define_schedule(&mut self, spec: ScheduleSpec) -> Result<(), Error> {
         let key = schedule_key(spec.id());
         let generation = match self.rows.get(&key)? {
@@ -341,7 +316,6 @@ impl Tx {
             .cell(),
         )
     }
-
     pub fn remove_schedule(&mut self, schedule: EntityId) -> Result<(), Error> {
         self.rows.delete(schedule_key(schedule))
     }

@@ -1,25 +1,24 @@
-//! The one immutable root of a home: home rows, every branch reference and
-//! the retained commit graph. Readers clone an `Arc` of it; the writer
-//! fence replaces it whole.
+//! The one immutable root of a home: home rows, every branch reference and the retained commit
+//! graph. Readers clone an `Arc` of it; the writer fence replaces it whole.
 
+use crate::{
+    constraints::{stored_protection, AuthorityLanes, MembershipClosure},
+    derived::{BranchDerived, DerivedHeads, DerivedState},
+    git::{
+        commit_id, BranchRef, CommitGraph, CommitKind, CommitNode, DurabilityPolicy, Sharing,
+        Snapshot,
+    },
+    indexes::IndexSet,
+    pages::{Pages, Spilled},
+    rows::{BranchCatalog, ClusterSpec, RowSpace, StorageTier},
+    schema::{InvariantSetDigest, Schema},
+    Error,
+};
 use std::sync::Arc;
-
+use worth_authz::BranchProtection;
 use worth_id::{BranchId, CommitId, HomeId, HomeIncarnation};
 use worth_merge::MergeAdvance;
 use worth_store::RootPin;
-
-use worth_authz::BranchProtection;
-
-use crate::constraints::{stored_protection, AuthorityLanes, MembershipClosure};
-use crate::derived::{BranchDerived, DerivedHeads, DerivedState};
-use crate::git::{
-    commit_id, BranchRef, CommitGraph, CommitKind, CommitNode, DurabilityPolicy, Sharing, Snapshot,
-};
-use crate::indexes::IndexSet;
-use crate::pages::{Pages, Spilled};
-use crate::rows::{BranchCatalog, ClusterSpec, RowSpace, StorageTier};
-use crate::schema::{InvariantSetDigest, Schema};
-use crate::Error;
 
 /// `main`: the branch every home starts with.
 pub const MAIN: BranchId = BranchId::new(0);
@@ -41,9 +40,8 @@ pub struct DbRoot {
     pub derived: BranchCatalog<DerivedHeads>,
     /// Where every tree of this root keeps its nodes.
     pub pages: Pages,
-    /// Keeps the checkpoint this root's cold pages came from alive while
-    /// any root derived from it is held, so a later checkpoint never
-    /// reclaims a page a reader can still reach.
+    /// Keeps the checkpoint this root's cold pages came from alive while any root derived from
+    /// it is held, so a later checkpoint never reclaims a page a reader can still reach.
     pub _pin: Option<Arc<RootPin>>,
 }
 
@@ -107,25 +105,21 @@ impl DbRoot {
             _pin: None,
         })
     }
-
     /// `branch`'s protection: its home row, else what its sharing says.
     pub fn protection(&self, branch: BranchId) -> Result<BranchProtection, Error> {
         let fallback = self.reference(branch)?.sharing.protection();
         stored_protection(&self.home_rows, branch, fallback)
     }
-
     pub fn reference(&self, branch: BranchId) -> Result<&BranchRef, Error> {
         self.branches
             .get(&branch)
             .ok_or(Error::UnknownBranch(branch))
     }
-
-    /// Whether what was decided here from the heads of `branches` stands on
-    /// `later`: each of those branches keeps its whole reference (head,
-    /// movements, sharing and rules) and its grants, and the home keeps
-    /// every authoritative row, so every principal, membership, grant,
-    /// protection, approval and record. Only rows of the evictable tier
-    /// may differ, which decide nothing: a memo written or dropped.
+    /// Whether what was decided here from the heads of `branches` stands on `later`: each of
+    /// those branches keeps its whole reference (head, movements, sharing and rules) and its
+    /// grants, and the home keeps every authoritative row, so every principal, membership,
+    /// grant, protection, approval and record. Only rows of the evictable tier may differ, which
+    /// decide nothing: a memo written or dropped.
     pub fn stands_on(
         &self,
         later: &Self,
@@ -150,21 +144,17 @@ impl DbRoot {
         }
         Ok(true)
     }
-
     pub fn head(&self, branch: BranchId) -> Result<Arc<CommitNode>, Error> {
         self.graph.get(self.reference(branch)?.head)
     }
-
     pub fn commit(&self, id: CommitId) -> Result<Arc<CommitNode>, Error> {
         self.graph.get(id)
     }
-
-    /// The clock a commit on `reference`'s branch takes: one past the
-    /// branch clock, and for a merge one past its source's clock too (the
-    /// Lamport merge clock). Every commit's clock then exceeds every
-    /// ancestor's (the merge bases are ancestors of both parents), so along
-    /// one history an aspect's stamp changes on every rewrite, and an
-    /// unchanged stamp is an unchanged row.
+    /// The clock a commit on `reference`'s branch takes: one past the branch clock, and for a
+    /// merge one past its source's clock too (the Lamport merge clock). Every commit's clock
+    /// then exceeds every ancestor's (the merge bases are ancestors of both parents), so along
+    /// one history an aspect's stamp changes on every rewrite, and an unchanged stamp is an
+    /// unchanged row.
     pub(crate) fn next_clock(
         &self,
         reference: &BranchRef,
@@ -176,11 +166,9 @@ impl DbRoot {
         };
         Ok(reference.clock.max(source) + 1)
     }
-
-    /// Commit `id` as part of `branch`'s history: reachable from its head,
-    /// or from its redo tip. Any other commit, even one another branch
-    /// holds, is refused exactly as an unknown one, so a reader of one
-    /// branch learns nothing of another's.
+    /// Commit `id` as part of `branch`'s history: reachable from its head, or from its redo tip.
+    /// Any other commit, even one another branch holds, is refused exactly as an unknown one, so
+    /// a reader of one branch learns nothing of another's.
     pub fn branch_commit(&self, branch: BranchId, id: CommitId) -> Result<Arc<CommitNode>, Error> {
         let reference = self.reference(branch)?;
         let node = self.commit(id)?;
@@ -203,11 +191,9 @@ impl BranchCatalog<DerivedHeads> {
     pub(super) fn scratch(&self, branch: BranchId) -> DerivedHeads {
         self.get(&branch).cloned().unwrap_or_default()
     }
-
     pub(super) fn entry(&self, branch: BranchId) -> Option<&BranchDerived> {
         self.get(&branch)?.entry(branch)
     }
-
     pub(super) fn stays_cold(
         &self,
         schema: &Schema,
@@ -219,7 +205,6 @@ impl BranchCatalog<DerivedHeads> {
             slot.stays_cold(schema, branch, head, changes)
         })
     }
-
     pub(crate) fn state_at(
         &self,
         schema: &Schema,
@@ -232,7 +217,6 @@ impl BranchCatalog<DerivedHeads> {
             None => DerivedHeads::default().state_at(schema, branch, head, rows),
         }
     }
-
     pub fn checkpoint_heads(&self) -> DerivedHeads {
         let mut heads = DerivedHeads::default();
         for (&branch, slot) in self.iter() {
@@ -346,7 +330,6 @@ impl DbRoot {
         };
         Ok(Some(BranchDerived::Cold { head: to, parts }))
     }
-
     /// Whether every authority cluster (`DisclosureInput::Decides`) in
     /// `home_rows` has the exact same range stamp as in `other`.
     pub fn authority_unchanged(&self, other: &Self) -> Result<bool, Error> {

@@ -2,22 +2,22 @@
 //! mover's authority can waive a refusal. The commit records every waiver,
 //! the approvers a merge counted and the origin of a replay.
 
+use super::tx::Tx;
+use crate::{
+    constraints::{enforce_gates, refused_gates, Moved},
+    git::{Attribution, CommitMeta, Transfer},
+    lifecycle::Transition,
+    rows::{LoggedWrite, RowKey, RowSpace},
+    schema::{ApprovalDecl, GateLanding, RefMove},
+    Error,
+};
 use std::collections::BTreeSet;
-
 use worth_authz::{
     Ability, AbilityId, ActionApprovalRequest, Audience, AuthorSet, Authorizer,
     BranchAuthorization, Bypass, FactReader, GateId, PublicationEdits, QuorumExpr, RebacPolicy,
     RowRef, RuleId,
 };
 use worth_id::{CommitId, EntityId};
-
-use super::tx::Tx;
-use crate::constraints::{enforce_gates, refused_gates, Moved};
-use crate::git::{Attribution, CommitMeta, Transfer};
-use crate::lifecycle::Transition;
-use crate::rows::{LoggedWrite, RowKey, RowSpace};
-use crate::schema::{ApprovalDecl, GateLanding, RefMove};
-use crate::Error;
 
 /// The immutable evidence from the action's tracked snapshot. The
 /// principal grants that count are decided again at the seal instant.
@@ -33,6 +33,7 @@ pub(crate) struct ActionQuorum {
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Governed {
     pub(super) reviewing: bool,
+    pub(crate) signed: Option<worth_authz::SignedAction>,
     /// For a merge: the source head, every base it lands from and the
     /// refs published in its frame.
     pub(crate) landing: Option<(CommitId, Vec<CommitId>, PublicationEdits)>,
@@ -54,26 +55,21 @@ pub(crate) struct Governed {
 }
 
 impl Tx {
-    /// The principal this commit is made for: its bound actor, else the
-    /// mover a merge names, else the principal a program transition was
-    /// authorized for.
+    /// The principal this commit is made for: its bound actor, else the mover a merge names,
+    /// else the principal a program transition was authorized for.
     fn principal(&self) -> Option<Audience> {
         self.authority.account_principal()
     }
-
     pub fn set_gate_purpose(&mut self, purpose: Option<worth_authz::PurposeId>) {
         self.governed.gate_purpose = purpose;
     }
-
     /// Home fences a refusal against the same root and principal used at seal.
     pub fn gate_audience(&self) -> Option<Audience> {
         self.principal()
             .filter(|_| self.schema.has_gates())
             .map(|actor| actor.with_purpose(self.governed.gate_purpose.or(actor.purpose())))
     }
-
-    /// The movement the target's gates decide, made by the commit's
-    /// principal.
+    /// The movement the target's gates decide, made by the commit's principal.
     fn landing(&self, now: worth_value::Timestamp) -> GateLanding {
         let (movement, source_head, bases, edits) = match self.governed.landing.clone() {
             Some((head, bases, edits)) => (RefMove::Merge, Some(head), bases, edits),
@@ -92,10 +88,9 @@ impl Tx {
             actor: self.principal().map(|audience| audience.principal()),
             source_head,
             bases,
-            edits,
+            edits: edits.admitted(self.governed.signed.clone()),
         }
     }
-
     /// Read protection and bypass rights through the tracked drafts.
     pub(super) fn check_policy(
         &mut self,
@@ -142,11 +137,9 @@ impl Tx {
         }));
         Ok(())
     }
-
-    /// Whether the commit's principal holds `ability` on its branch now,
-    /// from facts read through the tracked drafts: a grant or a break-glass
-    /// elevation revoked or lapsed meanwhile refuses the bypass at the
-    /// fence.
+    /// Whether the commit's principal holds `ability` on its branch now, from facts read through
+    /// the tracked drafts: a grant or a break-glass elevation revoked or lapsed meanwhile
+    /// refuses the bypass at the fence.
     fn may_bypass(&mut self, ability: Ability) -> Result<bool, Error> {
         let Some(principal) = self.principal() else {
             return Ok(false);
@@ -157,7 +150,6 @@ impl Tx {
             Ok::<_, Error>(access.check_branch(ability, branch).is_allowed())
         })?
     }
-
     /// The account the commit records: the caller's, else, for a commit
     /// bound to a principal, one the spine writes; with the governance the
     /// spine decided written over whatever the caller put there.
@@ -173,6 +165,7 @@ impl Tx {
         let governed = std::mem::take(&mut self.governed);
         if let Some(meta) = &mut account {
             meta.replayed_from = governed.replayed_from;
+            meta.signed = governed.signed;
             meta.approvers = governed.approvers;
             meta.bypassed = governed.bypassed;
         }

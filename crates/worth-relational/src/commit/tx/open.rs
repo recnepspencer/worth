@@ -24,7 +24,6 @@ impl Tx {
             (session, pin),
         )
     }
-
     fn start(
         schema: Schema,
         base: Arc<DbRoot>,
@@ -79,7 +78,6 @@ impl Tx {
             base,
         })
     }
-
     /// Only materialization runs here. Share the pin and immutable roots,
     /// never the parent's evidence, effects, blob pins or publication rights.
     pub(in crate::commit) fn settlement_overlay(&self, prefix: &RowSpace) -> Result<Self, Error> {
@@ -101,5 +99,58 @@ impl Tx {
         tx.previewer = self.previewer.clone();
         tx.imported = self.imported.clone();
         Ok(tx)
+    }
+}
+
+impl Tx {
+    /// Carry an unspent action into a fresh merge attempt. Only home facts
+    /// can have changed (typically votes). Revalidate every captured read
+    /// before adopting it. Neither a staged spend nor a home edit transfers.
+    pub fn resume_merge(&mut self, old: &Self) -> Result<(), Error> {
+        if self.transition != Transition::ThreeWayMerge
+            || !old.is_merging()
+            || self.reference != old.reference
+            || self.actor() != old.actor()
+            || !old.effects.is_empty()
+            || !old.delegated.is_empty()
+            || old.undo_group != old.reference.undo_group
+            || !old.home.changes()?.is_empty()
+            || !old.base.authority_unchanged(&self.base)?
+        {
+            return Err(Error::MergePlanChanged);
+        }
+        super::super::fence::validate(old.home.reads(), &self.base.home_rows, false)?;
+        old.catalog.hold(&self.base.branches)?;
+        old.grant_reads.hold(&self.base)?;
+        old.observations.check_fresh(
+            || Ok(self.authority.write_actor().ok_or(Error::StalePlan)?.at()),
+            old.lease_deadline,
+        )?;
+        self.home.adopt(old.home.reads().clone());
+        self.inherit_observations(old);
+        self.rows = old.rows.clone();
+        self.nonce = old.nonce;
+        self.imported = old.imported.clone();
+        self.catalog = old.catalog.clone();
+        self.grant_reads = old.grant_reads.clone();
+        self.indexes = old.indexes.clone();
+        self.lease_deadline = old.lease_deadline;
+        self.kind = old.kind;
+        self.advancing = old.advancing;
+        self.expectations = old.expectations.clone();
+        self.head_fence = old.head_fence;
+        self.probes = old.probes.clone();
+        self.budget = old.budget;
+        self.postures = old.postures.clone();
+        self.reconciles = old.reconciles;
+        self.unfollowed = old.unfollowed;
+        self.edges = old.edges.clone();
+        self.meta = old.meta.clone();
+        self.governed = old.governed.clone();
+        self.required = old.required.clone();
+        self.blobs.pending = old.blobs.pending.clone();
+        self.created = old.created.clone();
+        self.ranked_births = old.ranked_births.clone();
+        Ok(())
     }
 }

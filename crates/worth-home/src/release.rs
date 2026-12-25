@@ -1,20 +1,17 @@
 //! Compute outside the publication lock, then fence every answer or error.
 use super::{CommitPreview, Home, ReadView};
 use crate::Error;
-use std::sync::atomic::Ordering;
-use std::sync::Arc;
+use std::{sync::atomic::Ordering, sync::Arc};
 use worth_id::BranchId;
 use worth_relational::DbRoot;
 use worth_value::Timestamp;
 
-/// What an answer's release is judged by: the views it was disclosed
-/// through.
+/// What an answer's release is judged by: the views it was disclosed through.
 #[derive(Clone, Copy)]
 pub enum ReleaseFence<'a> {
-    /// Released while each view's audience may still be told what it was
-    /// disclosed: the reached lanes compared at each original instant, then
-    /// the clock sampled once after the last lookup. A window crossing
-    /// invalidates even unchanged rows.
+    /// Released while each view's audience may still be told what it was disclosed: the reached
+    /// lanes compared at each original instant, then the clock sampled once after the last
+    /// lookup. A window crossing invalidates even unchanged rows.
     Views(&'a [&'a ReadView]),
     /// Observed reads together with cached answers, which require
     /// exact posture because their per-row evidence is not persisted.
@@ -37,7 +34,6 @@ pub enum ReleaseFence<'a> {
     /// also require exact posture. Movement previews fence their inputs.
     Settled(&'a CommitPreview, &'a [&'a ReadView], &'a [&'a ReadView]),
 }
-
 impl Home {
     pub(super) fn check_health(&self) -> Result<(), Error> {
         if self.shared.poisoned.load(Ordering::Acquire) || self.shared.writer.is_poisoned() {
@@ -45,7 +41,6 @@ impl Home {
         }
         Ok(())
     }
-
     /// Release success and refusal only after checking every view and deadline.
     pub fn release_after<T, E: From<Error>>(
         &self,
@@ -78,7 +73,6 @@ impl Home {
         }?;
         ok.then_some(answer).ok_or(Error::ReleaseUnavailable)?
     }
-
     pub(super) fn release(
         &self,
         views: &[&ReadView],
@@ -90,11 +84,9 @@ impl Home {
             Ok(Some(root.clone()))
         })
     }
-
-    /// Releases `views` as judged on the root `basis` derives from each
-    /// published root it is handed: the published root itself, or what an
-    /// unpublished commit would make of it (`None`: nothing to judge on,
-    /// so nothing is released).
+    /// Releases `views` as judged on the root `basis` derives from each published root it is
+    /// handed: the published root itself, or what an unpublished commit would make of it
+    /// (`None`: nothing to judge on, so nothing is released).
     pub(super) fn release_on(
         &self,
         views: &[&ReadView],
@@ -136,7 +128,6 @@ impl Home {
         };
         Ok(until.is_none_or(|end| now < end))
     }
-
     fn matches(
         &self,
         root: &Arc<DbRoot>,

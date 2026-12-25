@@ -404,7 +404,7 @@ crates/worth-relational/src/error/spec.rs error::spec::Error::spec EffectPosture
 crates/worth-relational/src/git/counter/events.rs git::counter::events::History::collect discover discover
 crates/worth-relational/src/git/counter/events.rs git::counter::events::History::record discover discover discover
 crates/worth-relational/src/keyed.rs keyed::DbRoot::retire_receipts KeyedRuns RetentionRow
-crates/worth-relational/src/keyed.rs keyed::Tx::decide_key KeyedReceiptRow KeyedReceiptRow
+crates/worth-relational/src/keyed.rs keyed::Tx::decide_key KeyedReceiptRow
 crates/worth-relational/src/keyed.rs keyed::Tx::record_keyed_receipt KeyedReceiptRow
 crates/worth-relational/src/keyed.rs keyed::issued_before KeyedReceiptRow KeyedReceiptRow
 crates/worth-relational/src/keyed.rs keyed::retention_watermark RetentionRow

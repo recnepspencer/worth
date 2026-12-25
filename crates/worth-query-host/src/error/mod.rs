@@ -110,6 +110,7 @@ pub enum Error {
         branch: BranchId,
     },
     /// External effects require a durable branch.
+    NoMergeContribution,
     SpeculativeEffect {
         action: &'static str,
     },
@@ -224,6 +225,7 @@ impl fmt::Display for Error {
             Self::Withheld { field } => write!(f, "field `{field}` is not disclosed to this reader; read the row through its view with PinnedSnapshot::view"),
             Self::GestureOpen(branch) => write!(f, "branch {} is an open gesture; adopt or cancel it first", branch.get()),
             Self::SpeculativeBranch { branch } => write!(f, "branch {} is speculative; select a durable branch", branch.get()),
+            Self::NoMergeContribution=>f.write_str("the target already contains this contribution"),
             Self::SpeculativeEffect { action } => write!(f, "action `{action}` sends an external effect; run it on a durable branch, not a memory-only branch or an unadopted gesture"),
             Self::UndeclaredWrite { action, wrote } => write!(f, "action `{action}` exceeded its declared writes on `{wrote}`"),
             Self::AggregateOverflow{index}=>write!(f,"group total overflow for {index}"),
@@ -294,6 +296,7 @@ impl Error {
             | Self::Withheld { .. }
             | Self::GestureOpen(_)
             | Self::SpeculativeBranch { .. }
+            | Self::NoMergeContribution
             | Self::SpeculativeEffect { .. }
             | Self::UndeclaredWrite { .. }
             | Self::AggregateOverflow { .. }
@@ -368,6 +371,7 @@ impl Error {
             | Self::Withheld { .. }
             | Self::GestureOpen(_)
             | Self::SpeculativeBranch { .. }
+            | Self::NoMergeContribution
             | Self::SpeculativeEffect { .. }
             | Self::UndeclaredWrite { .. }
             | Self::SnapshotStale { .. }

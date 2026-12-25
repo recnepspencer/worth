@@ -1,14 +1,15 @@
 //! First-parent history. Each page uses one view and one release fence.
+use super::Session;
+use crate::{
+    diagnostics::TransactionKind,
+    home::{Core, Fenced},
+    lifecycle::FrontDoorOp,
+    Error,
+};
 use worth_authz::{DisclosedField, GateId};
 use worth_id::CommitId;
 use worth_relational::DisclosedCommit;
 use worth_value::Timestamp;
-
-use super::Session;
-use crate::diagnostics::TransactionKind;
-use crate::home::{Core, Fenced};
-use crate::lifecycle::FrontDoorOp;
-use crate::Error;
 
 /// Bounds the commits one page walks past without an account.
 const UNACCOUNTED_PER_PAGE: usize = 256;
@@ -21,46 +22,38 @@ impl CommitRecord {
     pub(crate) fn of(account: DisclosedCommit) -> Self {
         Self(account)
     }
+    pub fn signed_merge_digest(&self) -> Option<crate::ApprovalDigest> {
+        self.0.signed.map(crate::ApprovalDigest::from_bytes)
+    }
     pub fn commit(&self) -> CommitId {
         self.0.commit
     }
-
     pub fn kind(&self) -> TransactionKind {
         self.0.kind.into()
     }
-
-    /// The commit's parents: the branch head it was made on first, a
-    /// merged source second.
+    /// The commit's parents: the branch head it was made on first, a merged source second.
     pub fn parents(&self) -> &[CommitId] {
         &self.0.parents
     }
-
     pub fn timestamp(&self) -> Timestamp {
         self.0.at
     }
-
-    /// The committing principal, withheld from a reader without
-    /// `ReadSensitive` on the branch.
+    /// The committing principal, withheld from a reader without `ReadSensitive` on the branch.
     pub fn actor(&self) -> &DisclosedField {
         &self.0.actor
     }
-
     /// The commit picked, reverted or reapplied.
     pub fn replayed_from(&self) -> Option<CommitId> {
         self.0.replayed_from
     }
-
     /// Branch readers see this text regardless of access to individual rows.
     pub fn summary(&self) -> &str {
         &self.0.summary
     }
-
-    /// The approvers whose recorded approvals a merge counted, each
-    /// withheld as the actor is.
+    /// The approvers whose recorded approvals a merge counted, each withheld as the actor is.
     pub fn approvers(&self) -> &[DisclosedField] {
         &self.0.approvers
     }
-
     /// The gates and approval rules the committing principal bypassed.
     pub fn bypassed(&self) -> &[GateId] {
         &self.0.bypassed
@@ -79,7 +72,6 @@ impl CommitLogPage {
     pub fn records(&self) -> &[CommitRecord] {
         &self.records
     }
-
     /// The cursor of the next page; `None` once the log is exhausted.
     pub fn next(&self) -> Option<CommitId> {
         self.next
@@ -102,7 +94,6 @@ impl<P> Session<P> {
         };
         page(&self.core, fenced, after, limit)
     }
-
     /// Only a readable front-door commit in this branch's history has an account.
     pub fn commit_info(&self, commit: CommitId) -> Result<Option<CommitRecord>, Error> {
         self.core.admit(FrontDoorOp::CommitInfo)?;

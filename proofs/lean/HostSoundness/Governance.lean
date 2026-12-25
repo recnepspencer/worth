@@ -16,6 +16,15 @@ missing: `a_transition_never_names_a_rule`.
 -/
 
 /- Assumptions & Code-Path Map
+SignedPlan::prepare and ActionRun::admit demand the action even on a
+branch bypass. The exact challenge and edits identify the signed proposal.
+Tx::spend_fresh_auth and Submission::decide fence the earlier deadline.
+The store supplies intact WAL prefixes. Effects project one ticket's
+installation, excluding later unrelated moves. Signed.examples exercises
+joint, action-only, bypass, stale and stationary cases. Mutants remove
+the action, extend the deadline, split the frame or release hidden history.
+Session::signed_merge_status observes only the eligible receipt projection.
+Storage hardware, identity issuance and the gate bodies are outside this model.
 System guarantee: `a_triggered_rule_is_met_or_waived_on_a_commit`,
 `a_refused_gate_is_waived_on_a_commit`, `a_policy_with_rules_closes_direct_routes`,
 `satisfied_iff_met`, `an_action_is_met_or_waived`, `a_recorded_approver_counted`,
@@ -1184,4 +1193,157 @@ theorem broken_glass_waives_on_the_record :
         some (.ok ⟨true, true, [], [11, 1]⟩) ∧
       (elevate w.facts 1 [approve] 60).isNone = true := by decide
 
+
+namespace Signed
+
+structure Request where
+  w : World
+  rule : Rule
+  route : Route
+  digest : Nat
+  challenged : Nat
+  edits : List Nat
+  shown : List Nat
+  actionEnd : Nat
+  branchEnd : Nat
+  used : Bool
+
+def spend (now a b : Nat) (used : Bool) : Option Nat :=
+  if !used && now < min a b then some (min a b) else none
+
+theorem shared_nonce_spent_once (now a b d : Nat) (used : Bool)
+    (ok : spend now a b used = some d) :
+    used = false ∧ now < a ∧ now < b ∧ d = min a b ∧ spend now a b true = none := by
+  simp [spend] at *
+  exact ⟨ok.1.1, by omega, by omega, ok.2.symm⟩
+
+abbrev joint (r : Request) :=
+  let w := r.w
+  let s := judgedAs .merge w
+  r.route = .merge ∧ r.digest = r.challenged ∧ r.edits = r.shown ∧ s.approvers.Nodup ∧
+  spend w.facts.now r.actionEnd r.branchEnd r.used ≠ none ∧
+  judge w.facts s [r.rule] = .ok () ∧
+  (demanded w |>.map Rule.id).Nodup ∧
+  (settle w.facts s ((demanded w).length + 1) (demanded w) []).toOption.isSome = true ∧
+  (passGates w true w.policy.gates).toOption.isSome = true
+
+def authorized (r : Request) : Bool := decide (joint r)
+
+def Required (r : Request) : Prop :=
+  let w := r.w
+  let s := judgedAs .merge w
+  joint r ∧ Met w.facts s r.rule.quorum ∧
+    ∃ waived, ∀ rule ∈ demanded w, Met w.facts s rule.quorum ∨
+      Waived w.facts s rule.bypass rule.id waived
+
+theorem signed_merge_requires_joint_admission (r : Request) (ok : authorized r = true) :
+    Required r := by
+  have h := of_decide_eq_true ok
+  refine ⟨h, ?_, ?_⟩
+  have once := h.2.2.2.1
+  · exact (satisfied_iff_met once _).mp (judge_ok h.2.2.2.2.2.1 r.rule (by simp))
+  · obtain ⟨_, _, _, once, _, _, ids, rules, _⟩ := h
+    generalize eq : settle _ _ _ _ _ = result at rules
+    cases result with
+    | error => contradiction
+    | ok pair =>
+      obtain ⟨stood, waived⟩ := pair
+      refine ⟨waived, ?_⟩
+      intro rule mem
+      exact ((settle_sound _ _ _ ids eq).2.1 rule mem).imp_left ((satisfied_iff_met once _).mp)
+
+structure Candidate where
+  request : Request
+  commit : Nat
+  records : List Nat
+  custody : List Nat
+  source : Nat
+
+structure Effects where
+  actor : Nat
+  records : List Nat
+  custody : List Nat
+  spends : Nat
+  receipt : Nat × Nat
+  target : Nat
+  pin : Nat
+  tag : Nat
+  frozen : Nat
+  deriving DecidableEq
+
+def expected (c : Candidate) : Effects :=
+  ⟨c.request.w.subject.lander, c.records, c.custody, 1, (c.request.digest,c.commit),
+   c.commit, c.commit, c.commit, c.source⟩
+
+def accepts (c : Candidate) (e : Effects) : Bool :=
+  authorized c.request && decide (e = expected c)
+
+structure State where
+  wal : List Effects
+  installed : List Effects
+  votes : List Nat
+  currentTag : Nat
+  currentHead : Nat
+
+def install (s : State) : State :=
+  match s.wal with
+  | [] => {s with installed := []}
+  | e :: _ => {s with installed := s.wal, currentTag := e.tag, currentHead := e.target}
+
+inductive Reachable : State → Prop
+  | empty : Reachable ⟨[], [], [], 0, 0⟩
+  | vote {s} (h : Reachable s) (p : Nat) : Reachable {s with votes := p :: s.votes}
+  | append {s} (h : Reachable s) (c : Candidate) (e : Effects)
+      (voted : c.request.w.subject.approvers = s.votes)
+      (ok : accepts c e = true) (unused : s.wal = []) : Reachable {s with wal := e :: s.wal}
+  | reject {s} (h : Reachable s) (c : Candidate) (e : Effects)
+      (no : accepts c e = false) : Reachable s
+  | recover {s} (h : Reachable s) : Reachable (install s)
+  | edit {s} (h : Reachable s) (head tag : Nat) :
+      Reachable {s with currentTag := tag, currentHead := head}
+  | withhold {s} (h : Reachable s) : Reachable s
+
+def Atomic (s : State) : Prop :=
+  (s.installed = [] ∨ s.installed = s.wal) ∧
+    (s.wal = [] ∨ ∃ c, Required c.request ∧ s.wal = [expected c])
+
+theorem approved_merge_atomic_recovery (s : State) (path : Reachable s) : Atomic s := by
+  induction path with
+  | empty => simp [Atomic]
+  | vote _ _ ih | edit _ _ _ ih | withhold _ ih | reject _ _ _ _ ih => exact ih
+  | append h c e voted ok unused ih =>
+    simp only [accepts, Bool.and_eq_true, decide_eq_true_eq] at ok
+    exact ⟨Or.inl (ih.1.elim id (·.trans unused)),
+      Or.inr ⟨c, signed_merge_requires_joint_admission _ ok.1, by simp [unused, ok.2]⟩⟩
+  | @recover s h ih =>
+    unfold install
+    split
+    · exact ⟨Or.inl rfl, ih.2⟩
+    · exact ⟨Or.inr rfl, ih.2⟩
+
+def reply (eligible : Bool) (s : State) :=
+  if eligible then s.installed.map Effects.receipt else []
+
+theorem signed_release_noninterference (a b : State) (eligible : Bool)
+    (visible : eligible = true → a.installed.map Effects.receipt = b.installed.map Effects.receipt) :
+    reply eligible a = reply eligible b := by cases eligible <;> simp [reply, visible]
+
+def sample (votes : List Nat) (trigger bypass : Bool) : Request :=
+  let held := if bypass then (1, override) :: reviewers else reviewers
+  let w := world ⟨[], [twoReviewers]⟩ true trigger false ⟨votes, held, some [1,4]⟩
+  ⟨w, ⟨12, .atLeast 1 approve true, none⟩, .merge, 9, 9, [1], [1], 12, 15, false⟩
+
+def signedVectors : List Nat := [0, 1, 1, 0, 0, 1, 0]
+theorem examples :
+    let good := sample [2,3] true false
+    [sample [2] true false, good, sample [2] true true, sample [] true true,
+      {good with used := true}, sample [2] false false, {good with route := .bookmark}].map
+        (fun r => (authorized r).toNat) = signedVectors := by decide
+
+#print axioms signed_merge_requires_joint_admission
+#print axioms shared_nonce_spent_once
+#print axioms approved_merge_atomic_recovery
+#print axioms signed_release_noninterference
+#print axioms examples
+end Signed
 end Governance

@@ -14,11 +14,10 @@ use worth_relational::{
 /// Edits to publish with a merge or on the current branch head.
 #[must_use]
 pub struct RefTransaction<'a> {
-    home: &'a Home,
-    branch: BranchId,
-    asked: Edits,
+    pub(crate) home: &'a Home,
+    pub(crate) branch: BranchId,
+    pub(crate) asked: Edits,
 }
-
 impl Home {
     /// Bind every edit, including any merge, to the same principal.
     pub fn ref_transaction(&self, branch: BranchId, reader: Reader) -> RefTransaction<'_> {
@@ -33,7 +32,6 @@ impl Home {
         }
     }
 }
-
 impl RefTransaction<'_> {
     /// Re-seal the issuing proposal with this builder's terms and edits.
     /// Its original choices precede any new answers from this review.
@@ -68,7 +66,6 @@ impl RefTransaction<'_> {
         }
         Ok(())
     }
-
     pub fn review_merge(
         &self,
         source: BranchId,
@@ -84,7 +81,6 @@ impl RefTransaction<'_> {
             &publication,
         )
     }
-
     /// Open a durable immutable named ref under its declared policy.
     pub fn pin(mut self, name: &str, origin: RefOrigin, protection: BranchProtection) -> Self {
         self.asked.edits.push(PublicationEdit::Pin {
@@ -94,7 +90,6 @@ impl RefTransaction<'_> {
         });
         self
     }
-
     /// Compare a branch-local slot with its visible value, then point it
     /// at the opening or landed head. None expects an empty slot.
     pub fn tag(mut self, slot: u32, expected: Option<CommitId>, origin: RefOrigin) -> Self {
@@ -105,7 +100,6 @@ impl RefTransaction<'_> {
         });
         self
     }
-
     pub fn set_sharing(mut self, branch: BranchId, sharing: Sharing) -> Self {
         let protection = match sharing {
             Sharing::Private => None,
@@ -116,18 +110,12 @@ impl RefTransaction<'_> {
             .push(PublicationEdit::Share { branch, protection });
         self
     }
-
-    /// Publish only if `entity`'s newest row on the target, as this
-    /// transaction's reader observes it, is still stamped `stamp` (`None`:
-    /// absent or hidden), as [`ReadView::stamp`] answers it. Judged on the
-    /// root receiving the frame, before the landing itself: a mismatch
-    /// refuses the landing and every edit with
-    /// [`Error::ExpectationFailed`]. A preview only seals it in its digest.
+    /// Fence the target’s newest disclosed stamp at publication. None expects
+    /// absence. Preview binds the expectation without deciding it.
     pub fn expect_stamp(mut self, entity: EntityId, stamp: Option<Stamp>) -> Self {
         self.asked.expected.push((entity, stamp));
         self
     }
-
     /// Publish with a governed merge. Even without an expected digest a
     /// composed merge fences the source it may simultaneously freeze.
     pub fn merge(
@@ -142,7 +130,6 @@ impl RefTransaction<'_> {
         self.home
             .merge_with(self.branch, source, options, note, Some(self.asked))
     }
-
     /// Publish without moving the head. Use BranchHead for pins and tags.
     pub fn preview_publication(
         &self,
@@ -157,7 +144,6 @@ impl RefTransaction<'_> {
         )?;
         Ok((landing.preview.proposal, readiness))
     }
-
     pub fn publish(
         self,
         intent: &crate::BranchIntent,
@@ -222,7 +208,6 @@ impl RefTransaction<'_> {
         })
     }
 }
-
 impl Edits {
     /// An up-to-date merge lands on the existing target, without a move.
     pub(crate) fn at_current_head(&mut self) {
@@ -233,7 +218,6 @@ impl Edits {
             }
         }
     }
-
     pub(crate) fn lanes(&self, mut branches: Vec<BranchId>) -> Vec<BranchId> {
         for edit in &self.edits {
             if let PublicationEdit::Share { branch, .. } = edit {
@@ -256,7 +240,6 @@ impl Edits {
         require_branch_right(root, &home.shared.schema, Some(actor), Ability::Enter)?;
         limits.grant(root, actor)
     }
-
     /// Judge every stated stamp on `root`, which the caller publishes onto
     /// or answers from, so no write lands between the two.
     pub(crate) fn expected_stand(
@@ -280,7 +263,6 @@ impl Edits {
         }
         Ok(())
     }
-
     pub(crate) fn compose(
         &self,
         home: &Home,

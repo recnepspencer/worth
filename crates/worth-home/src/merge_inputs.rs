@@ -1,16 +1,14 @@
 //! The frozen branch heads, bases and row differences used by merge planning.
 
-use std::collections::BTreeSet;
-use std::sync::{Arc, Mutex, Weak};
-
-use worth_id::{BranchId, CommitId};
+use crate::{Error, Home};
+use std::{
+    collections::BTreeSet,
+    sync::{Arc, Mutex, Weak},
+};
+use worth_id::{BranchId, CommitId, EntityId};
 use worth_merge::ApprovalDigest;
-
-use super::Home;
-use worth_id::EntityId;
-/// How to merge: conflict choices, the plan the caller previewed, who
-/// merges — judged by the merge gate whenever named, and required on a
-/// shared or protected target — and who approves.
+/// How to merge: conflict choices, the plan the caller previewed, who merges — judged by the
+/// merge gate whenever named, and required on a shared or protected target — and who approves.
 // v2-guard: plain-data
 #[derive(Clone, Debug, Default)]
 pub struct MergeOptions<'a> {
@@ -24,15 +22,12 @@ pub struct MergeOptions<'a> {
     pub approver: Option<EntityId>,
 }
 
-use crate::Error;
-use worth_relational::DbRoot;
-use worth_relational::Reader;
-use worth_relational::{MergeOutcome, Resolutions, SharedCounters};
-use worth_relational::{RowKey, RowSpace};
+use worth_relational::{
+    DbRoot, MergeOutcome, Reader, Resolutions, RowKey, RowSpace, SharedCounters,
+};
 
-/// What a merge of `from` into `into` reads: the rows of every base, the
-/// source's rows, the keys the source wrote since any base, and the keys
-/// either side wrote.
+/// What a merge of `from` into `into` reads: the rows of every base, the source's rows, the keys
+/// the source wrote since any base, and the keys either side wrote.
 pub(super) struct MergeInputs {
     pub(super) heads: (CommitId, CommitId),
     pub(super) base_ids: Vec<CommitId>,
@@ -96,7 +91,6 @@ pub(super) enum Planning<'a> {
     Capture(&'a mut Option<Decisions>),
     Reuse(Box<Decisions>),
 }
-
 #[derive(Default)]
 pub(super) struct PreviewSlot(Mutex<Option<Preview>>);
 
@@ -111,7 +105,6 @@ struct Preview {
     keys: BTreeSet<RowKey>,
     decisions: Box<Decisions>,
 }
-
 impl PreviewSlot {
     pub(super) fn remember(
         &self,
@@ -139,12 +132,10 @@ impl PreviewSlot {
         }
     }
 }
-
 impl Home {
-    /// The digest was just recomputed from this home's heads, bases and
-    /// resolutions. Require the identical published root as well: even a
-    /// Home-only policy, grant or review save invalidates the handoff.
-    /// Never hold a publication lock while computing the merge.
+    /// The digest was just recomputed from this home's heads, bases and resolutions. Require the
+    /// identical published root as well: even a Home-only policy, grant or review save
+    /// invalidates the handoff. Never hold a publication lock while computing the merge.
     pub(super) fn landing_inputs(
         &self,
         root: &Arc<DbRoot>,

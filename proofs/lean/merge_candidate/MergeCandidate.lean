@@ -1,4 +1,8 @@
 /- Assumptions & Code-Path Map
+SignedPlan::prepare compares the complete settlement to the reviewed
+  candidate after admission. Forced and divergent paths apply the same
+  deterministic action to the semantic rows. Dropping the action breaks
+  signed_candidate_matches_installed_rows. Up-to-date has no signed landing.
 System guarantee: conditionalEquivalence and disclosedNoninterference.
 
 Assumptions:
@@ -314,4 +318,30 @@ theorem directedVectors :
 #print axioms directedVectors
 #print axioms unchangedPrefix
 #print axioms reachableAppend
+def signedPreview (p : Path) (fs : List Field) (action : List Nat → List Nat) :=
+  match p with
+  | .upToDate => none
+  | _ => (readRows (preview p) fs).map action
+
+def signedInstall (p : Path) (fs : List Field) (action : List Nat → List Nat) :=
+  match p with
+  | .upToDate => none
+  | _ => (readRows (landing p) fs).map action
+
+theorem signed_candidate_matches_installed_rows (p : Path) (fs : List Field)
+    (action : List Nat → List Nat) (out : List Nat)
+    (h : signedInstall p fs action = some out) : signedPreview p fs action = some out := by
+  cases p <;> simp only [signedInstall, signedPreview, Option.map_eq_some_iff] at h ⊢
+  all_goals first | contradiction | obtain ⟨vs, landed, eq⟩ := h
+  all_goals exact ⟨vs, conditionalEquivalence _ _ _ landed, eq⟩
+
+def signedRows : List Nat := [1, 1, 3]
+theorem signedExample :
+    let rows := [Field.mk 0 1 (some 1) true, Field.mk 1 1 (some 1) true]
+    let sign := fun xs : List Nat => xs ++ [3]
+    signedInstall .fastForward rows sign = some signedRows ∧
+    signedPreview .divergent rows sign = some signedRows := by decide
+
+#print axioms signed_candidate_matches_installed_rows
+#print axioms signedExample
 end MergeCandidate

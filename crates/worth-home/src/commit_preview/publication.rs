@@ -1,22 +1,23 @@
 //! A settled movement retains its own admission, never an action's.
-use super::{CommitPreview, Evidence, Freshness};
-use crate::publish::group::{FenceCheck, Submission};
-use crate::{CommitOutcome, Error, Home, Receipt};
+use super::{CommitPreview, Evidence, Freshness, PreparedMove};
+use crate::{
+    publish::group::{FenceCheck, Submission},
+    CommitOutcome, Error, Home, Receipt,
+};
 use std::sync::Arc;
 use worth_id::BranchId;
 use worth_relational::{
-    admit, ActAsPrincipalOp, ActOp, CommitNode, DbRoot, GatePass, GatedOp, KeyedRunOp, Prepared,
-    Reader, RevertCommitOp,
+    admit, ActAsPrincipalOp, ActOp, DbRoot, GatePass, GatedOp, KeyedRunOp, Prepared, Reader,
+    RevertCommitOp,
 };
 use worth_store::BlobStore;
-
 impl CommitPreview {
     /// Publish a still-current action without repeating settlement.
     pub fn publish(self) -> CommitOutcome {
         // The key is held until the outcome is known, as a run's is.
         let (prepared, fresh, hold) = match self.evidence {
             Evidence::Action(prepared, fresh, hold) => (prepared, fresh, hold),
-            Evidence::Merge(..) | Evidence::Revert(..) => {
+            Evidence::Merge(..) | Evidence::PreparedMove(..) => {
                 return CommitOutcome::ProvenNoEffect(Error::MergePlanChanged)
             }
         };
@@ -33,7 +34,6 @@ impl CommitPreview {
         admitted.unwrap_or_else(CommitOutcome::ProvenNoEffect)
     }
 }
-
 impl Home {
     /// Consume a reviewed movement through its original instance and audience.
     pub fn land_revert(
@@ -42,10 +42,11 @@ impl Home {
         reader: Reader,
         shown: CommitPreview,
     ) -> Result<Receipt, Error> {
-        let Evidence::Revert(prepared, fresh, actor, node) = shown.evidence else {
+        let Evidence::PreparedMove(prepared, fresh, actor, node) = shown.evidence else {
             return Err(Error::MergePlanChanged);
         };
         if !Arc::ptr_eq(&self.shared, &shown.home.shared)
+            || !matches!(*node, PreparedMove::Revert(_))
             || actor != reader
             || prepared.branch() != branch
         {
@@ -60,13 +61,32 @@ impl Home {
         )
         .into_result()
     }
-
+    pub fn publish_signed(
+        &self,
+        branch: BranchId,
+        reader: Reader,
+        shown: CommitPreview,
+    ) -> Result<CommitOutcome, Error> {
+        let Evidence::PreparedMove(p, f, actor, m) = shown.evidence else {
+            return Err(Error::MergePlanChanged);
+        };
+        if !Arc::ptr_eq(&self.shared, &shown.home.shared)
+            || !matches!(*m, PreparedMove::Signed(..))
+            || actor != reader
+            || p.branch() != branch
+            || !p.durable()
+        {
+            return Err(Error::MergePlanChanged);
+        }
+        let pass = admit::<worth_relational::MergeBranchOp>(&self.shared.admission)?;
+        Ok(self.publish_preview_admitted(&pass, (p, shown.base, shown.blobs), f, Some(m)))
+    }
     fn publish_preview_admitted<Op: GatedOp>(
         &self,
         pass: &GatePass<Op>,
         (prepared, base, blobs): (Box<Prepared>, Arc<DbRoot>, BlobStore),
         fresh: Freshness,
-        revert: Option<Arc<CommitNode>>,
+        movement: Option<Box<PreparedMove>>,
     ) -> CommitOutcome {
         if let Err(closed) = pass.recheck(&self.shared.admission) {
             return CommitOutcome::ProvenNoEffect(closed);
@@ -78,6 +98,10 @@ impl Home {
         };
         let mut branches = vec![branch];
         branches.extend(prepared.adopted());
+        if let Some(PreparedMove::Signed(source, edits, _)) = movement.as_deref() {
+            branches.push(*source);
+            branches = edits.lanes(branches);
+        }
         let action = Submission {
             home: self.clone(),
             branch,
@@ -88,7 +112,7 @@ impl Home {
             expected: Some(expected),
             check: FenceCheck::Preview {
                 base,
-                revert,
+                movement,
                 invariant_digest: fresh.invariant_digest,
                 actor: fresh.actor,
                 preview_at: fresh.preview_at,
