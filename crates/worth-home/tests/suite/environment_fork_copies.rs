@@ -322,9 +322,10 @@ fn a_fork_the_power_cuts_at_any_step_reopens_as_no_copy_or_is_refused() {
             Ok((home, _)) => assert_eq!(copy_of(&home, &parent), Holds::Nothing, "step {cut}"),
         }
     }
-    // Only a cut before the fork writes anything leaves a fresh home; the
-    // manifest that publishes the copy is the fork's last mutation.
-    assert_eq!(refused, steps - 1);
+    // Only a cut at the empty first index or the first manifest leaves a
+    // fresh home; the manifest that publishes the copy is the fork's last
+    // mutation.
+    assert_eq!(refused, steps - 2);
     assert!(tears > 0, "no cut tore a write");
 }
 

@@ -13,19 +13,13 @@ use worth_id::HomeId;
 
 use super::PageTable;
 use crate::pages::disk_index::DiskIndex;
+use crate::pages::index_generation;
 use crate::pages::index_wire::IndexContext;
-use crate::pages::{index_generation, index_name};
 use crate::{Error, Media};
-
-/// A replaced index; the empty generation zero names no slot.
-struct RetainedIndex {
-    name: String,
-    disk: Option<DiskIndex>,
-}
 
 #[derive(Default)]
 pub(super) struct RetainedIndexes {
-    indexes: Vec<RetainedIndex>,
+    indexes: Vec<DiskIndex>,
     /// Free slots one of `indexes` reads, as the free list held them.
     withheld: BTreeMap<u64, (u64, bool)>,
 }
@@ -33,7 +27,7 @@ pub(super) struct RetainedIndexes {
 impl RetainedIndexes {
     /// Whether a retained index names `slot` as live.
     pub(super) fn reads(&mut self, media: &dyn Media, slot: u64) -> Result<bool, Error> {
-        for disk in self.indexes.iter_mut().filter_map(|r| r.disk.as_mut()) {
+        for disk in &mut self.indexes {
             if disk.slot(media, slot)?.is_some_and(|entry| entry.live) {
                 return Ok(true);
             }
@@ -51,24 +45,24 @@ impl RetainedIndexes {
     }
 
     fn slot_count(&self) -> u64 {
-        let ends = self.indexes.iter().filter_map(|r| r.disk.as_ref());
-        ends.map(|disk| disk.slot_count).max().unwrap_or(0)
+        let ends = self.indexes.iter().map(|disk| disk.slot_count);
+        ends.max().unwrap_or(0)
     }
 }
 
 impl PageTable {
     /// The manifest names another index than `replaced`, this table's. Keeps
     /// it if a reader shares it, and answers the names of the indexes no
-    /// reader shares any more. A failed check keeps its index.
+    /// reader shares any more. A failed check keeps its index. The empty
+    /// index names no page, so nothing has to outlive it.
     pub(in crate::pages) fn supersede(
         &mut self,
         media: &dyn Media,
         replaced: u64,
     ) -> (Vec<String>, Result<(), Error>) {
-        self.retained.indexes.push(RetainedIndex {
-            name: index_name(replaced),
-            disk: self.disk.take(),
-        });
+        if replaced != 0 {
+            self.retained.indexes.extend(self.disk.take());
+        }
         let (mut released, mut checked) = (Vec::new(), Ok(()));
         self.retained.indexes.retain(|index| {
             let shared = match media.exclude_readers(&index.name) {
@@ -100,14 +94,9 @@ impl PageTable {
         for name in shared {
             let id = index_generation(&name)
                 .ok_or_else(|| Error::corrupt(&name, 0, "a page index without a generation"))?;
-            let disk = match id {
-                0 => None,
-                id => {
-                    let ctx = IndexContext::new(home, id);
-                    Some(DiskIndex::open(media, name.clone(), ctx, &[])?.0)
-                }
-            };
-            self.retained.indexes.push(RetainedIndex { name, disk });
+            let ctx = IndexContext::new(home, id);
+            let (disk, _) = DiskIndex::open(media, name, ctx, &[])?;
+            self.retained.indexes.push(disk);
         }
         Ok(())
     }

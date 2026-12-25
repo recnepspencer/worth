@@ -111,8 +111,7 @@ pub(crate) fn repair_tail(
 /// The page index files an open finds.
 #[derive(Default)]
 pub(super) struct FoundIndexes {
-    /// Whether the index the manifest names exists. Generation zero names no
-    /// page, so its file is empty: it is there for snapshots to share.
+    /// Whether the index the manifest names exists.
     pub(super) published: bool,
     /// Other indexes, which no snapshot reader shares: deleted.
     pub(super) unpublished: Vec<String>,
