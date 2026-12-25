@@ -3,9 +3,11 @@
 // while later versions are written, checkpointed, retired, tail-truncated
 // and put in reused or re-extended slots. A reference nothing pins reads its
 // own bytes or is refused, never another page's. The newest version and the
-// one the manifest names always read whole (Safe). Five slots, versions of a
-// root over one leaf that a later version may share, two readers and one
-// checkpoint at a time.
+// one the manifest names always read whole (Safe). A snapshot open in
+// another process reads the published version it opened, from the media,
+// across later checkpoints and reopens of the writer. Five slots, versions
+// of a root over one leaf that a later version may share, two readers, one
+// snapshot and one checkpoint at a time.
 //
 // Assumptions, each after the mutants that drop it:
 // - IgnoresPins: a checkpoint protects every pinned root.
@@ -31,9 +33,21 @@
 // - InstallsRetired: a read from the media enters the cache only if its page
 //   is still live.
 //   `read` in crates/worth-store/src/pages/node_store.rs
+// - IgnoresSnapshots: a checkpoint keeps the index a snapshot shares, and
+//   until a later one finds it released neither allocates a slot it names
+//   live nor cuts the slots file below its end.
+//   `supersede`, `reads` and `readable_end` in
+//   crates/worth-store/src/pages/table/retained.rs, `allocate` in
+//   crates/worth-store/src/pages/table/allocation.rs
+// - ForgetsSnapshots: an open keeps the replaced index a snapshot shares.
+//   `retain` in crates/worth-store/src/pages/table/retained.rs
 // Environment: `atomic_replace` publishes the manifest or leaves the old
 // one, a page whose checksum holds has the bytes written, and a crash loses
-// every reader, frame and unpublished plan.
+// every reader, frame and unpublished plan. A snapshot is another process's:
+// it outlives the writer's crash, and a machine crash is that crash after
+// the snapshot left. The operating system answers whether an index is
+// shared. A snapshot opens in one step, since `open_snapshot` starts again
+// when a publication overtook its capture.
 //
 // Modeled Rust paths:
 // - crates/worth-store/src/pages/node_store.rs: write, read, pin_root,
@@ -41,7 +55,10 @@
 // - crates/worth-store/src/pages/write_back.rs: write_back;
 // - crates/worth-store/src/pages/table.rs: live, commit_published,
 //   encode_index, open_index;
-// - crates/worth-store/src/pages/table/allocation.rs: allocate;
+// - crates/worth-store/src/pages/table/allocation.rs: allocate, readmit;
+// - crates/worth-store/src/pages/table/retained.rs: supersede, retain,
+//   readable_end;
+// - crates/worth-store/src/store/snapshot.rs: open_snapshot;
 // - crates/worth-store/src/pages/index_encode.rs: finish;
 // - crates/worth-store/src/pages/collection.rs: reachable, retirement_plan;
 // - crates/worth-store/src/pages/pins.rs: RootPin;
@@ -55,15 +72,13 @@
 // validator (Verus, crates/worth-store/src/kernel/generation_guard.rs and
 // crates/worth-store/src/kernel/reclamation.rs), budgets, shards and frame
 // pins, which bound residency and never a page's life, links deeper than
-// one, and blobs. Readers here live in the writer's process. A snapshot in
-// another process keeps its replaced index, and the slots it names, by a
-// shared file lock (`supersede` in
-// crates/worth-store/src/pages/table/retained.rs), which
-// crates/worth-store/tests/suite/snapshot_readers.rs exercises. A slot is
-// retired, admitted and tail-truncated in one step here, as `published`
-// does under one lock. Write-back may put any one page
-// in its slot at any step, which covers every partial one. The home's
-// decoded nodes and views are exercised by
+// one, and blobs. The attempts of a capture, several snapshots at once and
+// the segments one keeps are exercised by
+// crates/worth-store/tests/suite/snapshot_readers.rs. A slot is retired,
+// admitted and tail-truncated in one step here, as `published` does under
+// one lock. Write-back may put any one page in its slot at any step, which
+// covers every partial one. The home's decoded nodes and views are
+// exercised by
 // courts/dst-court/tests/suite/pinned_pages_dst.rs.
 // Ghosts: saw, sawLeaf, crashes.
 module PageEvents {
@@ -87,6 +102,11 @@ module PageEvents {
   // Root 1 was being read cold when a checkpoint retired it.
   pure val raced = [on("write", -1)].concat(checkpoint)
     .concat([on("evict", 1), on("load", 1), on("write", 0)]).concat(checkpoint)
+  // A snapshot of the first version, which a published one replaced.
+  pure val outlived = [on("write", -1)].concat(checkpoint)
+    .concat([on("snapshot", 0), on("write", -1)]).concat(checkpoint)
+  // The same, after the writer died and opened again.
+  pure val reopened = outlived.append(on("crash", 0))
   // Reader 1 holds a stale reference to tail root 2 after slot 2 is retired
   // and truncated when root 1 is replaced in slot 1 (over shared leaf 0).
   pure val truncated = [on("write", -1)].concat(checkpoint)
@@ -117,6 +137,8 @@ module PinnedPageReuse {
   // `open` is the reader's own view of its pin and `held` the pin table's.
   // Its references stay with it after the pin ends.
   type Reader = { open: bool, held: bool, root: Ref, leaf: Ref, saw: int, sawLeaf: int }
+  // Another process's view of the index it opened.
+  type Snapshot = { open: bool, index: Index, saw: int, sawLeaf: int }
   type St = {
     pages: int -> Page,
     slotCount: int,
@@ -134,6 +156,9 @@ module PinnedPageReuse {
     // A read that left the lock with these bytes of `loading`.
     loading: Ref,
     loaded: Bytes,
+    snapshot: Snapshot,
+    // The replaced index the writer last found a snapshot sharing.
+    retained: Index,
     written: int,
     crashes: int,
   }
@@ -149,19 +174,25 @@ module PinnedPageReuse {
   }
   pure val nobody: Reader = { open: false, held: false, root: noRef, leaf: noRef, saw: 0, sawLeaf: 0 }
 
+  pure val noSnapshot: Snapshot = { open: false, index: noIndex, saw: 0, sawLeaf: 0 }
+
+  // The bytes a file cut to `slots`, or to the end of `retained`, keeps.
+  pure def cut(bytes: int -> Bytes, slots: int, retained: Index): int -> Bytes =
+    SLOTS.mapBy(k => if (k < slots or k < retained.slotCount) bytes.get(k) else noBytes)
   // A store opened on the manifest `index` names; tail bytes past `slotCount`
   // are physically truncated from `slots.dat`.
-  pure def opened(index: Index, slots: int -> Bytes): St = {
+  pure def opened(index: Index, slots: int -> Bytes, retained: Index): St = {
     pages: index.pages,
     slotCount: index.slotCount,
     minNewGen: index.minNewGen,
     frames: SLOTS.mapBy(_ => noBytes),
-    slots: SLOTS.mapBy(k => if (k < index.slotCount) slots.get(k) else noBytes),
+    slots: cut(slots, index.slotCount, retained),
     index: index,
     planned: false, plan: noIndex, retiring: Set(), head: index.root,
-    readers: READERS.mapBy(_ => nobody), loading: noRef, loaded: noBytes, written: 0, crashes: 0,
+    readers: READERS.mapBy(_ => nobody), loading: noRef, loaded: noBytes,
+    snapshot: noSnapshot, retained: retained, written: 0, crashes: 0,
   }
-  pure val empty = opened(noIndex, SLOTS.mapBy(_ => noBytes))
+  pure val empty = opened(noIndex, SLOTS.mapBy(_ => noBytes), noIndex)
 
   pure def refOf(w: St, slot: int): Ref = { slot: slot, gen: w.pages.get(slot).gen }
   // `PageTable::live`.
@@ -178,25 +209,25 @@ module PinnedPageReuse {
       w.slots.get(page.slot).value
     else 0
 
-  // The lowest free slot within `0 ..< slotCount`, or -1 when all are live.
-  pure def interiorFree(w: St): int =
-    SLOTS.filter(k => k < w.slotCount and not(w.pages.get(k).live))
-      .fold(-1, (n, k) => if (n < 0 or k < n) k else n)
-  pure def freeCapacity(w: St): int =
-    SLOTS.filter(k => k < w.slotCount and not(w.pages.get(k).live)).size()
-      + (MAX_SLOTS - w.slotCount)
-  // `PageTable::allocate`: reuse lowest interior free slot at `prev + 1`,
-  // or extend `slotCount` at `minNewGen`.
+  // The slots a page may be written to: none a retained index reads.
+  pure def allocatable(w: St): Set[int] = SLOTS.filter(k =>
+    not(w.pages.get(k).live) and not(w.retained.pages.get(k).live))
+  // `PageTable::allocate`: reuse the lowest interior free slot at `prev + 1`,
+  // or extend `slotCount` at `minNewGen`. A tail slot a retained index reads
+  // is passed over, and listed free one generation below the floor.
   pure def allocated(w: St, child: Ref): St = {
-    val interior = interiorFree(w)
-    val k = if (interior >= 0) interior else w.slotCount
-    val nextCount = if (interior >= 0) w.slotCount else w.slotCount + 1
+    val k = allocatable(w).fold(MAX_SLOTS, (n, i) => if (i < n) i else n)
+    val interior = k < w.slotCount
+    val nextCount = if (interior) w.slotCount else k + 1
     val before = w.pages.get(k).gen
-    val gen = if (interior >= 0)
+    val gen = if (interior)
         (if (defect == "same-generation" and before > 0) before else before + 1)
       else w.minNewGen
     { ...w, slotCount: nextCount, written: w.written + 1, head: { slot: k, gen: gen },
-      pages: w.pages.set(k, { live: true, gen: gen, crc: w.written + 1, child: child, media: false }),
+      pages: SLOTS.mapBy(i =>
+        if (i == k) { live: true, gen: gen, crc: w.written + 1, child: child, media: false }
+        else if (i >= w.slotCount and i < k) { ...noPage, gen: w.minNewGen - 1 }
+        else w.pages.get(i)),
       frames: w.frames.set(k, { gen: gen, value: w.written + 1 }) }
   }
   // A version: a root over a new leaf, or over the live one in `leaf`.
@@ -204,7 +235,7 @@ module PinnedPageReuse {
     val shares = SLOTS.contains(leaf) and linkable(w, refOf(w, leaf))
       and w.pages.get(leaf).child == noRef
     val needs = if (leaf < 0) 2 else 1
-    if (freeCapacity(w) < needs) w
+    if (allocatable(w).size() < needs) w
     else if (shares) allocated(w, refOf(w, leaf))
     else if (leaf < 0) { val below = allocated(w, noRef) allocated(below, below.head) }
     else w
@@ -272,14 +303,17 @@ module PinnedPageReuse {
     val ready = { ...flushed, planned: true, plan: index, retiring: retiring }
     if (defect == "retire-early") retired(ready, retiring) else ready
   }
-  // `PageTable::commit_published` + `media.truncate`: retain any concurrent
+  // The index a writer that looks now finds shared.
+  pure def shared(w: St): Index = if (w.snapshot.open) w.snapshot.index else noIndex
+  // `PageTable::supersede`, `PageTable::commit_published` + `media.truncate`: retain any concurrent
   // write past `plan.slotCount`; otherwise physically truncate `slots.dat`.
   pure def publish(w: St): St = if (not(w.planned)) w else {
     val newSlots = w.plan.slotCount
     val concurrentTail = SLOTS.exists(k =>
       k >= newSlots and k < w.slotCount and w.pages.get(k).live and not(w.retiring.contains(k)))
     val nextFloor = if (w.plan.minNewGen > w.minNewGen) w.plan.minNewGen else w.minNewGen
-    val after = retired(w, w.retiring)
+    val after = { ...retired(w, w.retiring),
+      retained: if (defect == "ignore-snapshots") noIndex else shared(w) }
     if (concurrentTail)
       { ...after, minNewGen: nextFloor, planned: false, plan: noIndex, index: w.plan }
     else
@@ -287,7 +321,7 @@ module PinnedPageReuse {
         slotCount: newSlots,
         minNewGen: nextFloor,
         pages: SLOTS.mapBy(k => if (k < newSlots) after.pages.get(k) else noPage),
-        slots: SLOTS.mapBy(k => if (k < newSlots) after.slots.get(k) else noBytes),
+        slots: cut(after.slots, newSlots, after.retained),
         planned: false, plan: noIndex, index: w.plan }
   }
   pure def abandon(w: St): St = { ...w, planned: false, plan: noIndex, retiring: Set() }
@@ -310,8 +344,26 @@ module PinnedPageReuse {
     else done
   }
   // The process dies, or the machine does, and the store opens again.
-  pure def crash(w: St): St =
-    { ...opened(w.index, w.slots), written: w.written, crashes: w.crashes + 1 }
+  pure def crash(w: St): St = {
+    val retained = if (defect == "forget-snapshots") noIndex else shared(w)
+    { ...opened(w.index, w.slots, retained),
+      snapshot: w.snapshot, written: w.written, crashes: w.crashes + 1 }
+  }
+  // `Store::open_snapshot` in another process, on the published index.
+  pure def openSnapshot(w: St): St =
+    if (w.snapshot.open or w.index.root == noRef) w
+    else {
+      val root = w.index.pages.get(w.index.root.slot)
+      { ...w, snapshot: { open: true, index: w.index, saw: root.crc,
+        sawLeaf: w.index.pages.get(root.child.slot).crc } }
+    }
+  // What a cold read through the snapshot's own index returns.
+  pure def snapshotRead(w: St, page: Ref): int =
+    if (page != noRef and w.slots.get(page.slot).gen == page.gen) w.slots.get(page.slot).value
+    else 0
+  pure def snapshotLeaf(w: St): Ref =
+    if (w.snapshot.index.root == noRef) noRef
+    else w.snapshot.index.pages.get(w.snapshot.index.root.slot).child
 
   pure def advance(w: St, e: Event): St =
     if (e.op == "write") write(w, e.slot)
@@ -325,6 +377,8 @@ module PinnedPageReuse {
     else if (e.op == "load") load(w, e.slot)
     else if (e.op == "land") land(w)
     else if (e.op == "crash") crash(w)
+    else if (e.op == "snapshot") openSnapshot(w)
+    else if (e.op == "leave") { ...w, snapshot: noSnapshot }
     else w
 
   // Both pages of the version under `root` read the bytes written.
@@ -341,15 +395,19 @@ module PinnedPageReuse {
     Set(r.saw, 0).contains(read(w, r.root)) and Set(r.sawLeaf, 0).contains(read(w, r.leaf))
   })
   pure def recoverable(w: St): bool = whole(crash(w), w.index.root)
+  pure def snapshotReadsOwn(w: St): bool = w.snapshot.open implies and {
+    snapshotRead(w, w.snapshot.index.root) == w.snapshot.saw,
+    snapshotRead(w, snapshotLeaf(w)) == w.snapshot.sawLeaf,
+  }
   pure def safe(w: St): bool = and {
-    pinnedReadsOwn(w), neverAnothers(w), whole(w, w.head), recoverable(w),
+    pinnedReadsOwn(w), neverAnothers(w), whole(w, w.head), recoverable(w), snapshotReadsOwn(w),
   }
 
   var s: St
   action init = s' = LEAD.foldl(empty, (w, e) => advance(w, e))
   action step = {
     nondet op = Set("write", "pin", "drop", "writeBack", "plan", "publish", "abandon", "evict",
-      "load", "land", "crash").oneOf()
+      "load", "land", "crash", "snapshot", "leave").oneOf()
     nondet slot = (-1).to(4).oneOf()
     nondet reader = READERS.oneOf()
     s' = advance(s, { op: op, slot: slot, reader: reader })
@@ -377,6 +435,12 @@ module PinnedPageReuse {
     and s.head != noRef and s.head.gen >= s.index.minNewGen
   // A page waits for its checkpoint to publish, and is refused to a writer.
   val witnessRetiring = s.planned and s.retiring.exists(k => not(linkable(s, refOf(s, k))))
+  // After the writer reopened, a new page went past the free slots that a
+  // snapshot still reads, and is on the media.
+  val witnessWithheld = s.crashes == 1 and s.snapshot.open and s.head != noRef
+    and s.pages.get(s.head.slot).media
+    and s.retained.pages.keys().exists(k => k < s.head.slot
+      and s.retained.pages.get(k).live and not(s.pages.get(k).live))
   // A read comes back after its slot was given to another page.
   val witnessRaced = s.loading != noRef and s.loading.slot < s.slotCount
     and s.pages.get(s.loading.slot).live and s.pages.get(s.loading.slot).gen > s.loading.gen
@@ -390,6 +454,9 @@ module AfterReclaim { import PageEvents.* import PinnedPageReuse(defect="none", 
 module AfterRace { import PageEvents.* import PinnedPageReuse(defect="none", LEAD=raced).* }
 module AfterTruncation { import PageEvents.* import PinnedPageReuse(defect="none", LEAD=truncated).* }
 
+module AfterOutliving { import PageEvents.* import PinnedPageReuse(defect="none", LEAD=outlived).* }
+module AfterReopening { import PageEvents.* import PinnedPageReuse(defect="none", LEAD=reopened).* }
+
 module IgnoresPins { import PageEvents.* import PinnedPageReuse(defect="ignore-pins", LEAD=replaced).* }
 module PinsRootOnly { import PageEvents.* import PinnedPageReuse(defect="pin-root-only", LEAD=replaced).* }
 module IndexesUnwritten { import PinnedPageReuse(defect="index-unwritten", LEAD=[]).* }
@@ -400,17 +467,22 @@ module ReusesGeneration { import PageEvents.* import PinnedPageReuse(defect="sam
 module DropsGenFloor { import PageEvents.* import PinnedPageReuse(defect="drop-gen-floor", LEAD=truncated).* }
 module InstallsRetired { import PageEvents.* import PinnedPageReuse(defect="install-retired", LEAD=raced).* }
 
+module IgnoresSnapshots { import PageEvents.* import PinnedPageReuse(defect="ignore-snapshots", LEAD=outlived).* }
+module ForgetsSnapshots { import PageEvents.* import PinnedPageReuse(defect="forget-snapshots", LEAD=reopened).* }
+
 module PinnedPageReuseTrace {
   import PageEvents.*
   import PinnedPageReuse(defect="none", LEAD=[]) as Model
 
   // What each page read returned: its value, or 0 when it was refused, plus
-  // the durable index's logical length and persisted generation floor.
+  // the durable index's logical length and persisted generation floor. A
+  // snapshot reads its pages only as it leaves, so it reads them cold.
   type State = {
     op: str, slot: int, reader: int, headSlot: int, headGen: int,
     indexSlots: int, minNewGen: int,
     root: int, leaf: int,
     root1: int, leaf1: int, root2: int, leaf2: int, arrived: int,
+    snapshotRoot: int, snapshotLeaf: int,
   }
   var model: Model::St
   var trace: State
@@ -426,6 +498,8 @@ module PinnedPageReuseTrace {
     root1: Model::read(w, w.readers.get(1).root), leaf1: Model::read(w, w.readers.get(1).leaf),
     root2: Model::read(w, w.readers.get(2).root), leaf2: Model::read(w, w.readers.get(2).leaf),
     arrived: if (o.op == "land" and Model::isLive(before, before.loading)) before.loaded.value else 0,
+    snapshotRoot: if (o.op == "leave") Model::snapshotRead(before, before.snapshot.index.root) else 0,
+    snapshotLeaf: if (o.op == "leave") Model::snapshotRead(before, Model::snapshotLeaf(before)) else 0,
   }
   // The recorded store empties its cache before the read it holds back, and
   // a refused write or pin must change nothing.
@@ -446,6 +520,7 @@ module PinnedPageReuseTrace {
     all {
       (o.op == "refuse write" or o.op == "refuse pin") implies after == model,
       (o.op == "load") implies after.loading != Model::noRef,
+      (o.op == "snapshot") implies after != model,
       model' = after,
       trace' = observe(model, after, event),
     }
