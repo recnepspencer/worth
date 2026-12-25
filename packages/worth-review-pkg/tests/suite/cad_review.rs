@@ -124,10 +124,11 @@ fn reviewed_gesture_lands_after_three_resolved_conflicts_and_one_approval() {
     );
     let before = home.media_counters();
     gesture.adopt().unwrap();
+    let spent = home.media_counters().since(&before);
     assert_eq!(
-        home.media_counters().since(&before).syncs(),
-        1,
-        "adopting the gesture syncs once"
+        (spent.syncs(), spent.atomic_replaces),
+        (2, 0),
+        "adopting the gesture settles in one commit (WAL + ping-pong durable_tail sync, zero atomic replaces)"
     );
     drag.act::<Edit, _>(Run::Fresh, drag.principal(), None, |w| {
         w.set(b, Part::Y, 2)?;
