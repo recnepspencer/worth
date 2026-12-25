@@ -202,3 +202,36 @@ fn torn_frame_and_lost_reply_recover_only_matching_prefixes() {
         }
     }
 }
+
+#[test]
+fn reverting_a_field_edit_after_a_move_restores_the_whole_part_to_its_original_scope() {
+    use super::super::fixture::{text, EDITED_ELSEWHERE};
+    let (home, s, row) = start(&RamDisk::new());
+    let [other, _] = EDITED_ELSEWHERE;
+    grant(
+        &home,
+        ("other", s.principal()),
+        OWNER,
+        GrantTarget::Scope(other),
+    );
+    let selected = write(&s, row, Some(3), None);
+    s.act::<Edit, _>(Run::Fresh, row.id(), None, |d| d.move_scope(row, other))
+        .and_then(Acted::executed)
+        .unwrap();
+    let moved = s.pin().unwrap();
+    assert!(moved.partition::<Part>(SCOPE).unwrap().is_empty());
+    assert_eq!(moved.partition::<Part>(other).unwrap().len(), 1);
+    let branches = s.branches();
+    let review = branches.review_revert(selected).unwrap();
+    let placement = review.edge_conflicts().next().unwrap();
+    let resolved = review.choose_edge(placement, RestoreBefore).unwrap();
+    assert!(resolved.conflicts().is_empty());
+    let (shown, part) = resolved.inspect(|v| v.view(row)).unwrap();
+    assert_eq!((part.x, part.name), (2, text::<64>("plate")));
+    assert!(branches.land_revert(shown).unwrap().changed());
+    let restored = s.pin().unwrap();
+    assert_eq!(restored.partition::<Part>(SCOPE).unwrap().len(), 1);
+    assert!(restored.partition::<Part>(other).unwrap().is_empty());
+    let part = restored.view(row).unwrap();
+    assert_eq!((part.x, part.y, part.name), (2, 0, text::<64>("plate")));
+}

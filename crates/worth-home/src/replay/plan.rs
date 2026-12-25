@@ -85,12 +85,12 @@ impl Home {
         // Placement chooses a whole bundle. A lifecycle choice can name
         // an aspect added after the selected commit created the entity.
         let mut extra = BTreeSet::new();
-        for key in &keys {
-            let entity = key.entity();
-            if *key != directory_key(entity) || choices == &Resolutions::new() {
+        let mut visited = BTreeSet::new();
+        for entity in keys.iter().map(RowKey::entity) {
+            if choices == &Resolutions::new() || !visited.insert(entity) {
                 continue;
             }
-            let whole = choices.choice(key).is_some();
+            let whole = choices.choice(&directory_key(entity)).is_some();
             for side in [tx.branch_draft().base(), before] {
                 if let Some(at) = side.placement(entity)? {
                     let range = RowKey::entity_range(Scope::Branch, at.cluster, entity);
