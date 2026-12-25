@@ -80,44 +80,27 @@ impl FootprintIndex {
         }
     }
 
-    // A clean predecessor is not in the dispatched wave. Its persisted
-    // image must still justify a read, even when only the reader ran. A
-    // named member is resolved to the root that publishes it, so that
-    // root is among the reader's own and covers the read.
-    pub(super) fn require_edge(
+    // A cross-stage read can already be ordered by the authored prefix.
+    pub(super) fn covers(
         &self,
         schema: &super::Schema,
         (stage, writer_stage): (u16, u16),
         writer: EntityId,
         reader: EntityId,
-    ) -> Result<(), Error> {
-        // A later-stage read is justified by the very authored edge that
-        // drained the lower rank. Its local layer number may differ.
+    ) -> Result<bool, Error> {
         let posting = |id: EntityId| {
             let at = if writer_stage > stage {
-                schema.prerequisite_stage(id.table()).ok_or_else(|| {
-                    Error::Producer("missing authored prerequisite footprint".into())
-                })?
+                schema.prerequisite_stage(id.table())
             } else {
-                stage
+                Some(stage)
             };
-            self.layers
-                .get(&at)
-                .ok_or(Error::FootprintViolation)?
-                .get(id)?
-                .ok_or(Error::FootprintViolation)
-        };
-        let (_, _, a) = posting(writer)?;
-        let (_, _, b) = posting(reader)?;
-        if !b.covers(writer, &a) {
-            if writer_stage > stage {
-                return Err(Error::Producer(
-                    "read outside the ranked prerequisite footprint".into(),
-                ));
+            match at.and_then(|at| self.layers.get(&at)) {
+                Some(layer) => layer.get(id),
+                None => Ok(None),
             }
-            return Err(Error::FootprintViolation);
-        }
-        Ok(())
+        };
+        Ok(matches!((posting(writer)?, posting(reader)?),
+            (Some((_, _, a)), Some((_, _, b))) if b.covers(writer, &a)))
     }
 
     pub(crate) fn layer(&mut self, stage: u16) -> &mut Layer {

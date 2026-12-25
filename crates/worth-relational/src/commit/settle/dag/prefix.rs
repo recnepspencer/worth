@@ -13,6 +13,7 @@ use super::{
 // the partition's search bound. Rebuild reachability in that case.
 #[derive(Default)]
 pub(in super::super) struct Prefix {
+    pub(super) discovered: super::Discoveries,
     roots: BTreeMap<Item, u64>,
     dag: Dag,
 }
@@ -64,7 +65,7 @@ impl Publication<'_> {
             .any(|(item, owner)| prefix.roots.get(item) != Some(owner))
         {
             let (dag, count) = stages.state.footprints.plan(
-                (schema, None),
+                (schema, None, &prefix.discovered),
                 (self.tx.rows.base(), &stages.materialized.1),
                 &inputs,
                 &mut stages.projected,
@@ -86,6 +87,16 @@ impl Publication<'_> {
         prefix.dag.take_wave()?;
         for (cluster, item) in prefix.dag.blocked() {
             blocked.entry(cluster).or_insert(item.0);
+        }
+        // A newly discovered dependency may cross a stage boundary
+        // even when neither table declares a prerequisite projection.
+        for (writer, reader) in &prefix.discovered.edges {
+            if let Some(&(cluster, _)) = pending.get(writer)
+                && pending.contains_key(reader)
+            {
+                let limit = blocked.entry(cluster).or_insert(reader.0);
+                *limit = (*limit).min(reader.0);
+            }
         }
         for (item, (cluster, stage)) in pending {
             if blocked.get(&cluster).is_none_or(|&limit| item.0 < limit) {

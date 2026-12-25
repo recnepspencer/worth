@@ -124,11 +124,13 @@ GROUP_FLOOR = HERE / "GroupFloor.qnt"
 GROUP_MODELS = (GROUP_FLOOR, GROUP_SUM, GROUP_PIN, GROUP_DRAFT)
 REFINED = HERE / "Refined.qnt"
 DAG = HERE / "FootprintDag.qnt"
+DISCOVERY = HERE / "Discovery.qnt"
 WAVES = HERE / "SpeculativeWaves.qnt"
 TIME = HERE / "PublicationTime.qnt"
-BOUNDS = {REFINED: "4", DAG: "3", TIME: "4", BINDING: "10", GROUP_SUM: "10", GROUP_DRAFT: "7", GROUP_FLOOR: "10"}
+BOUNDS = {DISCOVERY: "4", REFINED: "4", DAG: "3", TIME: "4", BINDING: "10", GROUP_SUM: "10", GROUP_DRAFT: "7", GROUP_FLOOR: "10"}
 TRACES.extend([
     (REFINED, "RefinedTrace", HERE / "refined.itf.json"),
+    (DISCOVERY, "DiscoveryTrace", HERE / "discovery.itf.json"),
     (DAG, "FootprintTrace", HERE / "footprint_dag.itf.json"),
     (WAVES, "WavesTrace", HERE / "speculative_waves.itf.json"),
     (TIME, "PublicationTrace", HERE / "publication_time.itf.json"),
@@ -141,9 +143,10 @@ COMMON_GROUP_WITNESSES = {"witnessField", "witnessEdge", "witnessWal", "witnessW
 for model, clean, defects, scenarios in (
     (REFINED, "Refines",
      ("SkipCleanRank", "SkipStock", "LostStockRetraction", "SkipBarrier", "LooseStage", "Premature", "MissedEdge", "DropRetired", "Swallow", "UndoOld", "SkipLog", "StaleOpen"),
-     ("Bridge", "Stock", "Shift", "Mixed", "Resize", "Rotate", "Parallel", "Retraction", "Vacated", "Refusal", "Invalid", "Undo", "Wal", "Open")),
+     ("Bridge", "Stock", "Shift", "Mixed", "Resize", "Rotate", "Parallel", "Retraction", "Vacated", "Discovery", "Invalid", "Undo", "Wal", "Open")),
+    (DISCOVERY, "Discover", ("NoGuard", "LostEmpty", "StalePreview"), ("Reopen", "BackEdge")),
     (DAG, "GrowingFrontier", ("LostBridge",), ("Growth", "Settled")),
-    (DAG, "DirtyWaves", ("MissingOverlap", "UncheckedReader"), ("Concurrent", "Refusal")),
+    (DAG, "DirtyWaves", ("MissingOverlap", "UncheckedReader"), ("Concurrent", "Discovery")),
     (WAVES, "RankedWaves",
      ("TrustPlan", "LeakedOverlay", "DiscardOnRescan", "RunsDeferred", "EarlyBoundary"),
      ("Overlap", "Conflict", "Deferred")),
@@ -177,7 +180,7 @@ PART_MODELS = {
     "git-undo": (GIT, UNDO),
     "group-publication": (GROUP_SUM, GROUP_DRAFT, GROUP_FLOOR),
     "group-reads": (GROUP_PIN,),
-    "publication-time": (TIME, WAVES, DAG, REFINED),
+    "publication-time": (TIME, WAVES, DAG, REFINED, DISCOVERY),
 }
 
 
@@ -274,7 +277,8 @@ def main(argv: list[str]) -> int:
     # Remove the retraction wave in the separating edit, then independently
     # substitute the stale writer's contribution in the vacated-box probe.
     mutations = {
-        "FootprintTrace": [(1, "last", "7")],
+        "DiscoveryTrace": [(3, "answer", "4"), (4, "runs", "1")],
+        "FootprintTrace": [(1, "last", "7"), (1, "attempts", "7")],
         "RefinedTrace": [(2, "waves", "2"), (10, "result", "3"), (11, "waves", "2"), (12, "result", "3"), (13, "waves", "4"), (14, "result", "2")],
     }
     for row in table:

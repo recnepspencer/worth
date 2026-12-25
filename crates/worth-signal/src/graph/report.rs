@@ -77,6 +77,7 @@ impl Invalidation {
 /// What bringing nodes up to date did, and what it owes the host.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct SettleReport<V> {
+    pub(crate) waits: Vec<(NodeId, NodeId)>,
     pub(crate) verified: u64,
     pub(crate) swept: u64,
     pub(crate) evaluated: u64,
@@ -90,6 +91,7 @@ pub struct SettleReport<V> {
 impl<V> Default for SettleReport<V> {
     fn default() -> Self {
         Self {
+            waits: Vec::new(),
             verified: 0,
             swept: 0,
             evaluated: 0,
@@ -103,6 +105,12 @@ impl<V> Default for SettleReport<V> {
 }
 
 impl<V> SettleReport<V> {
+    /// (Reader, upstream) pairs left pending by a partial host wave.
+    /// Includes waits encountered while verifying retained dependencies.
+    pub fn waits(&self) -> &[(NodeId, NodeId)] {
+        &self.waits
+    }
+
     /// Nodes a change reached that were found clean without evaluating:
     /// every dependency held.
     pub fn verified(&self) -> u64 {

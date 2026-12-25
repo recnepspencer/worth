@@ -107,8 +107,7 @@ fn disclosed(case: Case) -> String {
     let shown = branches.preview_merge(source, None);
     assert!(projections.load(SeqCst) > 0);
     match case {
-        Case::Ordinary => assert!(shown.unwrap().conflicts().is_empty()),
-        Case::Overlap => assert!(matches!(shown, Err(Error::FootprintViolation))),
+        Case::Ordinary | Case::Overlap => assert!(shown.unwrap().conflicts().is_empty()),
         Case::Inverted => assert!(
             matches!(shown,Err(Error::Relational(e)) if matches!(*e,worth_relational::Error::Schema("inverted footprint interval")))
         ),

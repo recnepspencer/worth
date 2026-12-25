@@ -128,8 +128,6 @@ pub enum Error {
     ProducerUnregistered {
         producer: &'static str,
     },
-    /// An earlier sibling supplied an undeclared input to a ranked wave.
-    FootprintViolation,
     /// The declared inputs of ranked producers contain a cycle.
     ProducerStageCycle,
     /// A memoized producer demanded an ancestor of its own computation.
@@ -230,7 +228,6 @@ impl fmt::Display for Error {
             Self::SnapshotStale { commit } => write!(f, "commit {commit} can no longer be disclosed on this basis; pin the branch again"),
             Self::ProducerUnregistered { producer } => write!(f, "required producer `{producer}` has no implementation; register it with HomeBuilder::produce"),
             Self::IdempotencyUnknown { reason } => write!(f, "the keyed run's outcome is unknown ({reason:?}): its key predates the retention watermark and no receipt answers it; reconcile out of band, never retry blindly"),
-            Self::FootprintViolation => f.write_str("ranked reads exceed the declared footprint"),
             Self::CyclicProducerDependency => f.write_str("cyclic memoized producer dependency"),
             Self::ProducerStageCycle => f.write_str("cyclic ranked producer stages"),
             Self::ProducerRefused { reason } => write!(f, "a required producer refused the commit: {reason}"),
@@ -299,7 +296,6 @@ impl Error {
             | Self::AggregateOverflow { .. }
             | Self::SnapshotStale { .. }
             | Self::ProducerUnregistered { .. }
-            | Self::FootprintViolation
             | Self::ProducerStageCycle
             | Self::CyclicProducerDependency
             | Self::ProducerRefused { .. }
@@ -372,7 +368,6 @@ impl Error {
             | Self::UndeclaredWrite { .. }
             | Self::SnapshotStale { .. }
             | Self::ProducerUnregistered { .. }
-            | Self::FootprintViolation
             | Self::ProducerStageCycle
             | Self::CyclicProducerDependency
             | Self::ProducerRefused { .. }

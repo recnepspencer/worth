@@ -38,13 +38,14 @@ fn carry(named: bool) -> Result<(usize, u64), Error> {
 }
 
 #[test]
-fn named_reference_orders_disjoint_roots_and_swallowed_wait_still_refuses() {
+fn a_swallowed_wait_discovers_the_same_balance_as_a_named_reference() {
     assert_eq!(carry(true).unwrap(), (2, 50));
-    assert!(matches!(carry(false), Err(Error::FootprintViolation)));
+    // The first layer blocks and the writer finishes its second layer before the retry.
+    assert_eq!(carry(false).unwrap(), (3, 50));
 }
 
 #[test]
-fn later_layer_cannot_consume_an_already_materialized_sibling_output() {
+fn later_layer_retries_a_read_of_an_already_materialized_sibling_output() {
     let policy = ExecutionRequestPolicy::Automatic(8.try_into().unwrap());
     let home = Home::<Ledger>::builder(RamMedia::new(&RamDisk::new()), config().workers(policy))
         .footprint(Entry::POSITION, |r| Footprint::Keys(vec![r]))
@@ -62,9 +63,15 @@ fn later_layer_cannot_consume_an_already_materialized_sibling_output() {
         let account = d.insert(Account { number: 1 })?;
         let first = d.insert(entry(account, 1, 20))?;
         let last = d.insert(entry(account, 2, 30))?;
-        d.set(last, Entry::CARRY, Some(first))
+        d.set(last, Entry::CARRY, Some(first))?;
+        Ok(last)
     });
-    assert!(matches!(result, Err(Error::FootprintViolation)));
+    let (id, receipt) = result.unwrap().executed().unwrap();
+    assert_eq!(receipt.derived().dag_waves, 2);
+    assert_eq!(
+        s.pin().unwrap().produced::<Statement, _>(id).unwrap(),
+        Some(vec![20])
+    );
 }
 
 #[test]
@@ -200,4 +207,80 @@ fn enabling_footprints_restores_the_clean_carry_between_edited_endpoints() {
 #[test]
 fn changing_the_projection_version_replaces_stale_clean_postings() {
     assert_eq!(upgraded_chain(Some(1), Some(2)), [10, 12, 42]);
+}
+
+/// Follow the actual next-hop links, including a skipped rank. No route
+/// declares the path and no producer enumerates a partition.
+fn route(hinted: bool) -> Vec<u8> {
+    use std::sync::{Arc, Mutex};
+    let calls = Arc::<Mutex<Vec<u64>>>::default();
+    let log = calls.clone();
+    let builder = Home::<Ledger>::builder(RamMedia::new(&RamDisk::new()), config());
+    let builder = if hinted {
+        builder.footprint(Entry::POSITION, |pos| Footprint::Keys(vec![pos]))
+    } else {
+        builder
+    };
+    let home = builder
+        .produce::<Posted, Entry>(|r, id| r.field(id, Entry::AMOUNT))
+        .produce::<Statement, Entry>(move |r, id| {
+            log.lock().unwrap().push(r.rank()?.unwrap());
+            let mut path = vec![r.produced::<Posted, _>(id)?.unwrap()];
+            let mut next = r.field(id, Entry::CARRY)?;
+            while let Some(hop) = next {
+                let previous = r.produced::<Statement, _>(hop)?.unwrap();
+                path.push(previous[0]);
+                next = r.field(hop, Entry::CARRY)?;
+            }
+            Ok(path)
+        })
+        .open()
+        .unwrap()
+        .0;
+    let who = principal(&home, "writer", EDITOR);
+    let s = home.session(who).unwrap();
+    let ((first, last), _) = s
+        .act::<Write, _>(Run::Fresh, who, None, |d| {
+            let account = d.insert(Account { number: 1 })?;
+            let first = d.insert(entry(account, 1, 1))?;
+            let mut last = first;
+            for rank in [2, 4, 5, 6] {
+                let mut row = entry(account, rank, rank);
+                row.carry = Some(last);
+                last = d.insert(row)?;
+            }
+            d.insert(entry(account, 3, 99))?;
+            Ok((first, last))
+        })
+        .and_then(Acted::executed)
+        .unwrap();
+    let read = || {
+        s.pin()
+            .unwrap()
+            .produced::<Statement, _>(last)
+            .unwrap()
+            .unwrap()
+    };
+    let mut path = read();
+    assert_eq!(path, [6, 5, 4, 2, 1]);
+    let attempts = std::mem::take(&mut *calls.lock().unwrap());
+    if hinted {
+        for hop in [2, 4, 5, 6] {
+            assert!(attempts.iter().filter(|&&rank| rank == hop).count() > 1);
+        }
+    }
+    s.act::<Write, _>(Run::Fresh, who, None, |d| d.set(first, Entry::AMOUNT, 17))
+        .and_then(Acted::executed)
+        .unwrap();
+    let mut visited = calls.lock().unwrap().clone();
+    visited.sort_unstable();
+    visited.dedup();
+    assert_eq!(visited, [1, 2, 4, 5, 6]);
+    path.extend(read());
+    path.into_iter().flat_map(u64::to_le_bytes).collect()
+}
+
+#[test]
+fn four_discovered_hops_match_serial_and_skip_an_unrelated_route() {
+    assert_eq!(route(true), route(false));
 }

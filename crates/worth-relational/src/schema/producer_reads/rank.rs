@@ -139,11 +139,7 @@ impl DerivedReads<'_, '_> {
             self.placement(self.subject)?;
             self.rank()?;
         }
-        let result = (decl.producer)(self, self.subject);
-        if let Some(reason) = self.standing {
-            return Err(Unproduced::refused(reason));
-        }
-        result
+        (decl.producer)(self, self.subject)
     }
 
     /// The writer's authored position, inherited through emitted subjects.
@@ -249,8 +245,8 @@ impl DerivedReads<'_, '_> {
         Ok(ids)
     }
 
-    /// Read only strictly earlier ranks. Their entire stage chains have
-    /// settled, including writers later than this stage within each rank.
+    /// Read only strictly earlier ranks, including later stages on them.
+    /// A new earlier posting can invalidate a speculative empty answer.
     pub fn probe_earlier(
         &mut self,
         owner: EntityId,

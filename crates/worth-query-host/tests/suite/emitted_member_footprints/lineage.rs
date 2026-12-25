@@ -235,7 +235,7 @@ fn a_name_held_in_another_frame_reads_like_one_never_born() {
 /// tracer that read them runs again, ending on the settled names, never on
 /// the ones its own wave saw. A resolution reads each live holder as a row
 /// in rank order: a tracer running in the same wave as the holder's
-/// publisher must declare it, as any sibling read must.
+/// publisher discovers it if the declaration omitted it.
 #[test]
 fn a_tracer_in_the_publishing_stage_ends_on_the_settled_names() {
     for declared in [false, true] {
@@ -248,18 +248,10 @@ fn a_tracer_in_the_publishing_stage_ends_on_the_settled_names() {
         tracer.follow(&w, 1, &["a"], Selection::All);
         let before = tracer.pinned(&w);
         let both = [(0, Edit::Plan("l:1<a#1 r:1<a#2")), (1, Edit::Bias(2))];
-        if !declared {
-            let raced = w.edit(&both);
-            assert!(matches!(raced, Err(Error::FootprintViolation)), "{raced:?}");
-            w.edit(&both[1..]).unwrap();
-        }
         let runs = tracer.runs();
-        let split = w.edit(if declared { &both } else { &both[..1] }).unwrap();
-        // Declared, the tracer waits a wave for its publisher; undeclared, it
-        // first runs on the retired holder the split wrote. Either way it
-        // runs once more, on the settled names.
+        let split = w.edit(&both).unwrap();
         assert_eq!(split.derived().dag_waves, 3);
-        assert_eq!(tracer.runs() - runs, 2);
+        assert_eq!(tracer.runs() - runs, if declared { 2 } else { 3 });
         let pin = w.s.pin().unwrap();
         let output = pin.produced::<Layout, _>(w.members[1]).unwrap().unwrap();
         assert_ne!(tracer.pinned(&w), before);

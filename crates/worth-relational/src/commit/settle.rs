@@ -35,10 +35,9 @@ pub(super) struct Settlement {
     pub(super) materialized: (Vec<RowChange>, RowSpace, Option<crate::indexes::IndexSet>),
 }
 
-/// The settlement of a transaction's derived outputs; `None` when the
-/// schema declares no output, or no landed lineage is left to settle and
-/// the action wrote nothing or the cold head proves its outputs still hold.
-/// Nothing is stored: a long output field is its reference until sealing.
+/// Settle derived outputs privately. Return `None` for an empty schema
+/// or when neither landed lineage nor changed inputs need settlement.
+/// Long outputs remain references until sealing.
 pub(super) fn settle_derived(tx: &mut Tx, work: &Work) -> Result<Option<Settlement>, Error> {
     settle(tx, work, true)
 }
@@ -150,7 +149,7 @@ fn settle(tx: &mut Tx, work: &Work, canonical: bool) -> Result<Option<Settlement
                 }
                 Stage::Withheld => {}
                 Stage::Settled(nodes) => {
-                    let advanced = publication.publish(&mut stages, nodes, Vec::new())?;
+                    let advanced = publication.publish(&mut stages, nodes, Vec::new(), None)?;
                     cache.record(before, &stages);
                     if !advanced {
                         cache = ranked::Cache::default();
@@ -177,7 +176,8 @@ fn settle(tx: &mut Tx, work: &Work, canonical: bool) -> Result<Option<Settlement
                 &observes,
                 (publication.report, canonical),
             )?;
-            if !publication.publish(&mut stages, nodes, changed)? && stages.state.has_unsettled() {
+            let advanced = publication.publish(&mut stages, nodes, changed, None)?;
+            if !advanced && stages.state.has_unsettled() {
                 continue;
             }
         }

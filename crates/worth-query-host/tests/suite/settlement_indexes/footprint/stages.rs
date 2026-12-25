@@ -146,24 +146,60 @@ worth_program! {
     authorization:BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
-#[test]
-fn equal_positions_on_different_tables_wait_for_the_upstream_stage() {
+#[derive(WorthProducer)]
+#[worth(producer="layers.span",evaluation=fresh,output=u64,reads(Booking),required,emits(Span),
+ rank=Booking::POSITION,owner=Booking::TRACK)]
+pub struct ProjectSpan;
+#[derive(WorthProducer)]
+#[worth(producer="layers.peer",evaluation=fresh,output=u64,reads(Reader,Booking,Span),required,
+ rank=Reader::POSITION,owner=Reader::TRACK,after(ProjectSpan))]
+pub struct ReadPeer;
+worth_program! {
+    pub struct PeerIndex;
+    name:"layers.index",
+    entities:[Track,Booking,Reader,Span],
+    indexes:[Windows],
+    actions:[Add],
+    producers:[ReadPeer,ProjectSpan],
+    authorization:BranchAuthorization::all_from(RebacPolicy::new()),
+}
+
+fn read_peer(indexed: bool, position: u64) -> Result<u64, Error> {
     let policy = ExecutionRequestPolicy::Automatic(8.try_into().unwrap());
-    let home =
-        Home::<SharedRank>::builder(RamMedia::new(&RamDisk::new()), config().workers(policy))
-            .footprint(Booking::POSITION, |_| Footprint::All)
-            .footprint(Reader::POSITION, |_| Footprint::All)
-            .produce::<Amount, Booking>(|r, id| Ok(r.field(id, Booking::END)? as u64))
-            .produce::<CopyAmount, Reader>(|r, id| {
-                let source = r.field(id, Reader::SOURCE)?;
-                Ok(r.produced::<Amount, _>(source)?.unwrap())
-            })
-            .open()
-            .unwrap()
-            .0;
+    let home = Home::<PeerIndex>::builder(RamMedia::new(&RamDisk::new()), config().workers(policy))
+        .footprint(Booking::POSITION, |_| Footprint::All)
+        .footprint(Reader::POSITION, |_| Footprint::All)
+        .produce_rows::<ProjectSpan, Booking>(|r, id, rows| {
+            let end = r.field(id, Booking::END)?;
+            rows.put(
+                b"span",
+                Span {
+                    track: r.field(id, Booking::TRACK)?,
+                    start: 0,
+                    end,
+                    label: 1,
+                    area: area(1.),
+                },
+            )?;
+            Ok(end as u64)
+        })
+        .produce::<ReadPeer, Reader>(move |r, id| {
+            if indexed {
+                let track = r.field(id, Reader::TRACK)?;
+                // Consume the count alone, without any point read that
+                // could independently refuse an unordered hit.
+                let probe = IndexProbe::Stab(Value::Int(10));
+                return Ok(r.probe_owned::<Windows>(track, &probe)?.len() as u64);
+            }
+            let source = r.field(id, Reader::SOURCE)?;
+            Ok(r.produced::<ProjectSpan, _>(source)?.unwrap())
+        })
+        .open()
+        .unwrap()
+        .0;
     let who = principal(&home, "writer", EDITOR);
     let s = home.session(who).unwrap();
-    let (id, receipt) = s
+    let (id, _) = s
         .act::<Add, _>(Run::Fresh, who, None, |d| {
             let track = d.insert(Track {
                 calendar: 1,
@@ -173,14 +209,23 @@ fn equal_positions_on_different_tables_wait_for_the_upstream_stage() {
             d.insert(Reader {
                 track,
                 source,
-                position: 1,
+                position,
             })
         })
-        .and_then(Acted::executed)
-        .unwrap();
-    assert_eq!(receipt.derived().dag_waves, 1);
-    assert_eq!(
-        s.pin().unwrap().produced::<CopyAmount, _>(id).unwrap(),
-        Some(42)
-    );
+        .and_then(Acted::executed)?;
+    Ok(s.pin()?.produced::<ReadPeer, _>(id)?.unwrap())
+}
+
+#[test]
+fn a_stage_does_not_admit_an_equal_rank_on_another_root() {
+    assert_eq!(read_peer(false, 2).unwrap(), 42);
+    assert_eq!(read_peer(true, 2).unwrap(), 1);
+    for indexed in [true, false] {
+        let result = read_peer(indexed, 1);
+        assert!(
+            matches!(&result, Err(Error::ProducerRefused { reason })
+            if reason.as_ref() == "read outside the strict rank prefix"),
+            "{result:?}"
+        );
+    }
 }

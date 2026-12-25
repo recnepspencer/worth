@@ -1,7 +1,7 @@
 /- Assumptions & Code-Path Map
 System guarantee. strict and no_cycle enforce stage order. refreshed
 and restored preserve the selected rows' projection before planning.
-stage_serial transfers this to Kahn execution, and dishonest refuses a
+stage_serial transfers this to Kahn execution, and dishonest discards a
 reader when the projected graph omits its actual same-wave predecessor.
 
 Modeled Rust paths under crates/worth-relational/src
@@ -31,7 +31,7 @@ Modeled Rust paths under crates/worth-relational/src
   publication. guarded models the four old/new comparisons as an extra
   precedence reference (retirement mutant). retraction_path covers an
   initially clean bridge, and retraction_read excludes a stale observation. Frontier::enqueue and Publication::drain
-  enforce pending-read refusal (swallowed-wait mutant). As in
+  discard the pending attempt before retry (swallowed-wait mutant). As in
   FootprintDag.kahn_serial, honest callbacks cover all actual conflicts.
 * crates/worth-relational/src/derived/wave/dag/history.rs FootprintIndex::sync_keys selects the
   authoritative after-image on WAL and history moves, through
@@ -237,12 +237,12 @@ def bridgeEdit : List Nat :=
   let moved : Rows := fun i => if i == 0 && early then 8 else 2
   measure (fun i => if i == 0 then 8 else 16) moved 3
 
-def vector : List Nat := [4,5,3,3,0,3,3,2,0,3,1,2,8,9,3,3,10,0,3,2,0,4,4,2,10,0,5,2,0,4,6,2,2,2,5,3]
+def vector : List Nat := [4,5,3,3,0,3,3,2,0,3,1,2,8,9,3,3,4,5,3,3,10,0,3,2,0,4,4,2,10,0,5,2,0,4,6,2,2,2,5,3]
 def observed :=
   let base := offsets 3 false
   let close := offsets 1 false
   measure base close ++ measure close base ++ measure base base 0 ++
-    measure base (offsets 3 true) ++ measure (fun i => 4 * i) (fun i => 10 - 10 * i) ++
+    measure base (offsets 3 true) ++ measure base close ++ measure (fun i => 4 * i) (fun i => 10 - 10 * i) ++
     stock 4 false ++ stock 10 false ++ stock 4 true ++ bridgeEdit
 set_option maxRecDepth 4096 in
 theorem conforms : observed = vector ∧ admits 1 1 = false ∧

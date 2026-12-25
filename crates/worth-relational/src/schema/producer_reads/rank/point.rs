@@ -102,7 +102,7 @@ impl DerivedReads<'_, '_> {
         // peer in a different chain is not a strict prerequisite.
         if rank == current
             && phase < Some(Phase::Ranked(at))
-            && (!self.schema.refined()
+            && (!self.schema.has_footprints()
                 || id == self.subject
                 || root == self.subject
                 || self.schema.emitted(self.subject.table())
@@ -111,6 +111,9 @@ impl DerivedReads<'_, '_> {
                         .is_some_and(|r| r.root == root))
         {
             return Ok(());
+        }
+        if self.schema.has_footprints() && root != self.subject {
+            return Err(self.refuse_standing("read outside the strict rank prefix"));
         }
         Err(self.out_of_order())
     }

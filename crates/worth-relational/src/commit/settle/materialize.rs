@@ -59,6 +59,7 @@ pub(super) fn materialize(
             let produced =
                 produced.ok_or_else(|| Error::Producer("a settled output is missing".into()))?;
             let (output, emitted) = produced.as_ref().map_err(|error| match error {
+                ProducerFailure::Order(reason) => Error::Producer((*reason).into()),
                 ProducerFailure::Undisclosed => Error::ReleaseUnavailable,
                 ProducerFailure::Store(fault) => Error::Store((**fault).clone()),
                 ProducerFailure::Refused(reason) => Error::Producer(reason.clone()),

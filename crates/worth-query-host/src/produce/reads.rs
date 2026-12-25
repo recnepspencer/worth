@@ -128,8 +128,9 @@ impl<'p, 'r, 'g> ProducerReads<'p, 'r, 'g> {
 
     /// Probe the same disclosure partition strictly below this rank.
     /// All ranked stages of earlier subjects are visible, even stages
-    /// that would run later on the current subject. With stage footprints,
-    /// cover such dependencies in the authored root footprint.
+    /// that would run later on the current subject. An authored footprint
+    /// can predict a dependency to avoid a retry. It never restricts this
+    /// probe to the rows emitted by a particular earlier subject.
     pub fn probe_earlier<I: worth_query_decl::WorthIndex>(
         &mut self,
         owner: EntityRef<impl WorthEntity>,

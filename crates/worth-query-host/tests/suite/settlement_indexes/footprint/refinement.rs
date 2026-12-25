@@ -195,15 +195,12 @@ fn independent_consumers_overlap_after_resolution_and_checkpoint_identically() {
 }
 
 #[test]
-fn underreported_intersection_refuses_without_publishing_the_upstream_edit() {
+fn underreported_intersection_waits_for_the_upstream_edit() {
     for workers in [1, 8] {
         let home = layout(&RamDisk::new(), workers, 2, Arc::default(), 2);
         let (s, ids, _) = seed(&home, 2);
-        assert!(matches!(
-            change(&s, ids[0], true, true),
-            Err(Error::FootprintViolation)
-        ));
-        assert_eq!(observe(&s, &ids), [0, 3, 2]);
+        change(&s, ids[0], true, true).unwrap();
+        assert_eq!(observe(&s, &ids), [8, 9, 3]);
     }
 }
 

@@ -25,12 +25,17 @@ pub struct Count;
 #[worth(producer="links.prefix",evaluation=fresh,output=u64,reads(Span),required,emits(Marker))]
 pub struct Prefix;
 
+#[derive(WorthQuery)]
+#[worth(query="links.spans",from=Span,public,order_by(label))]
+pub struct Spans;
+
 worth_program! {
     pub struct Links;
     name:"links.program",
     entities:[Track,Booking,Span,Marker],
     relations:[Located,Targets,Predecessor],
     actions:[Edit],
+    queries:[Spans],
     producers:[Build,Count,Prefix],
     authorization:BranchAuthorization::all_from(RebacPolicy::new()),
 }
@@ -38,6 +43,7 @@ worth_program! {
 #[derive(Clone, Copy)]
 enum Read {
     Owner,
+    Later,
     Target,
     Own,
     Prefix,
@@ -70,6 +76,9 @@ fn open_links(disk: &RamDisk, read: Read, destination: Destination) -> Home<Link
                     Read::Owner | Read::Cold if position == 1 => {
                         rows.link::<Located>(span.into(), track.into())?
                     }
+                    Read::Later if position == 2 => {
+                        rows.link::<Located>(span.into(), track.into())?
+                    }
                     Read::Target if position == 1 => {
                         rows.link::<Predecessor>(id.into(), (*target.get().unwrap()).into())?
                     }
@@ -77,6 +86,7 @@ fn open_links(disk: &RamDisk, read: Read, destination: Destination) -> Home<Link
                         rows.link::<Targets>(span.into(), (*target.get().unwrap()).into())?
                     }
                     Read::Owner
+                    | Read::Later
                     | Read::Cold
                     | Read::Own
                     | Read::Target
@@ -87,12 +97,13 @@ fn open_links(disk: &RamDisk, read: Read, destination: Destination) -> Home<Link
             Ok(position)
         })
         .produce::<Count, Booking>(move |r, id| {
-            if r.rank()? != Some(2) || r.field(id, Booking::START)? == 0 {
+            let reader = if matches!(read, Read::Later) { 1 } else { 2 };
+            if r.rank()? != Some(reader) || r.field(id, Booking::START)? == 0 {
                 return Ok(0);
             }
             let track = r.field(id, Booking::TRACK)?;
             let count = match read {
-                Read::Cold | Read::Owner => {
+                Read::Cold | Read::Later | Read::Owner => {
                     if matches!(read, Read::Cold) {
                         // New read of a cold, unchanged node after the first
                         // layer has already published the reverse edge.
@@ -143,7 +154,7 @@ fn exercise(read: Read, retract: bool, cold: bool) -> Result<u64, Error> {
             let b = d.insert(booking(track, 2, 0, 2, 0.1))?;
             dest.set(match read {
                 Read::Cold | Read::Target | Read::Independent => clean,
-                Read::Owner | Read::Own | Read::Prefix => a,
+                Read::Owner | Read::Later | Read::Own | Read::Prefix => a,
             })
             .unwrap();
             Ok((a, b))
@@ -158,29 +169,37 @@ fn exercise(read: Read, retract: bool, cold: bool) -> Result<u64, Error> {
         home
     };
     let s = home.session(who)?;
-    let (_, receipt) = s
-        .act::<Edit, _>(Run::Fresh, who, None, |d| {
-            d.set(a, Booking::START, if retract { 0 } else { 2 })?;
-            d.set(b, Booking::START, 2)
-        })?
-        .executed()?;
+    let change = s.act::<Edit, _>(Run::Fresh, who, None, |d| {
+        d.set(a, Booking::START, if retract { 0 } else { 2 })?;
+        d.set(b, Booking::START, 2)
+    });
+    let (_, receipt) = change?.executed()?;
     assert_eq!(receipt.derived().footprint_updates, 2);
-    Ok(s.pin()?.produced::<Count, _>(b)?.unwrap())
+    let pin = s.pin()?;
+    if matches!(read, Read::Prefix) {
+        let last = pin.query(Spans)?.rows().last().unwrap().id()?;
+        return Ok(pin.produced::<Prefix, _>(last)?.unwrap());
+    }
+    Ok(pin.produced::<Count, _>(b)?.unwrap())
 }
 
 #[test]
 fn reverse_edge_on_an_unranked_owner_exposes_the_sibling_write() {
-    assert!(matches!(
-        exercise(Read::Owner, false, false),
-        Err(Error::FootprintViolation)
-    ));
+    assert_eq!(exercise(Read::Owner, false, false).unwrap(), 1);
 }
 #[test]
+fn a_reverse_range_cannot_admit_a_later_writer() {
+    let result = exercise(Read::Later, false, false);
+    assert!(
+        matches!(&result, Err(Error::ProducerRefused { reason })
+        if reason.as_ref() == "read outside the strict rank prefix"),
+        "{result:?}"
+    );
+}
+
+#[test]
 fn reverse_edge_on_a_ranked_target_belongs_to_the_publishing_booking() {
-    assert!(matches!(
-        exercise(Read::Target, false, false),
-        Err(Error::FootprintViolation)
-    ));
+    assert_eq!(exercise(Read::Target, false, false).unwrap(), 1);
 }
 #[test]
 fn linking_a_child_to_an_earlier_booking_can_read_back_its_own_edge() {
@@ -189,19 +208,16 @@ fn linking_a_child_to_an_earlier_booking_can_read_back_its_own_edge() {
 #[test]
 fn scanning_an_emitted_prefix_detects_inserted_and_retracted_rank_postings() {
     for retract in [false, true] {
-        assert!(matches!(
-            exercise(Read::Prefix, retract, false),
-            Err(Error::FootprintViolation)
-        ));
+        assert_eq!(
+            exercise(Read::Prefix, retract, false).unwrap(),
+            u64::from(!retract)
+        );
     }
 }
 #[test]
 fn expanding_a_cold_read_preserves_the_first_layers_reverse_edge() {
     for cold in [false, true] {
-        assert!(matches!(
-            exercise(Read::Cold, false, cold),
-            Err(Error::FootprintViolation)
-        ));
+        assert_eq!(exercise(Read::Cold, false, cold).unwrap(), 1);
     }
 }
 

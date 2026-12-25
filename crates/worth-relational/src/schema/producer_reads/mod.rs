@@ -36,6 +36,7 @@ pub(crate) type Produced = Result<(StoredDerivedOutput, Emissions), ProducerFail
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) enum ProducerFailure {
     Undisclosed,
+    Order(&'static str),
     Refused(String),
     Store(Arc<worth_store::Error>),
 }
@@ -55,12 +56,9 @@ type Probe<'a> = dyn FnMut(
     + 'a;
 type GraphReads<'g> = Reads<'g, RowKey, Produced, RowVersion, RowStore>;
 
-/// Why a producer did not return an output.
-///
-/// A read that has to wait, or that hit a page the store could not load,
-/// is returned with `?` and the graph settles or refuses for it; a
-/// producer refuses its own inputs with [`Unproduced::refused`], which
-/// refuses the commit with [`Error::Producer`](crate::Error::Producer).
+/// Propagate a pending or failed read with `?`. A producer can decline
+/// its own inputs with [`Unproduced::refused`], which refuses the commit
+/// with [`Error::Producer`](crate::Error::Producer).
 #[derive(Debug)]
 pub struct Unproduced(Fault);
 
@@ -76,8 +74,7 @@ impl Unproduced {
         Self(Fault::Refused(reason.into()))
     }
 
-    /// The output this stands for: a refusal is an output the commit
-    /// refuses; a pending read is the graph's to resolve.
+    /// The graph resolves pending reads and records refusals as outputs.
     pub(crate) fn into_output(self) -> Result<Produced, Pending> {
         match self.0 {
             Fault::Pending(pending) => Err(pending),
@@ -107,9 +104,7 @@ fn part_stamp(row: &RowVersion, key: &RowKey) -> Option<Stamp> {
     }
 }
 
-/// The tracked reads of one producer evaluation for its subject entity.
-///
-/// Ordinary reads stay in the subject's disclosure class. Linked reads
+/// Tracked reads stay in the subject's disclosure class. Linked reads
 /// require a declared public projection before probing the adjacency.
 pub struct DerivedReads<'r, 'g> {
     reads: &'r mut GraphReads<'g>,
@@ -183,6 +178,9 @@ impl<'r, 'g> DerivedReads<'r, 'g> {
         }
         if let Some(fault) = self.fault {
             return Ok(Err(ProducerFailure::Store(fault)));
+        }
+        if let Some(reason) = self.standing {
+            return Ok(Err(ProducerFailure::Order(reason)));
         }
         if self.emission_failed && result.is_ok() {
             return Ok(Err(ProducerFailure::Refused(
@@ -268,6 +266,7 @@ impl<'r, 'g> DerivedReads<'r, 'g> {
         match self.record(read)? {
             Some(Ok((StoredDerivedOutput::Absent, _))) => Ok(None),
             Some(Ok((StoredDerivedOutput::Inline(fields), _))) => self.values(fields).map(Some),
+            Some(Err(ProducerFailure::Order(reason))) => Err(self.refuse_standing(reason)),
             Some(Err(ProducerFailure::Undisclosed)) => Err(self.undisclosed_link()),
             Some(Err(ProducerFailure::Refused(reason))) => Err(Unproduced::refused(reason)),
             Some(Err(ProducerFailure::Store(fault))) => Err(self.unavailable(Arc::clone(fault))),

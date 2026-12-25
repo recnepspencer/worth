@@ -116,7 +116,9 @@ fn blocked_siblings_only_make_partial_progress_on_the_original_snapshot() {
         })
         .unwrap();
     assert!(!graph.wave_holds(&wave));
-    assert_eq!(graph.accept_wave(wave).unwrap().1, [(ready, ready)]);
+    let (report, accepted) = graph.accept_wave(wave).unwrap();
+    assert_eq!(report.waits(), &[(waiting, input)]);
+    assert_eq!(accepted, [(ready, ready)]);
     assert_eq!(graph.marked(), [input, waiting]);
     let blocked = graph
         .evaluate_wave(&[waiting], &serial(), |_, r| Ok((*r.get(input)?, ())))

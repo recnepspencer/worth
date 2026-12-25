@@ -13,7 +13,7 @@ use worth_id::SchemaAspectId;
 use worth_signal::NodeId;
 
 mod dag;
-pub(crate) use dag::{Dag, FootprintIndex, FootprintWire, Item, Projections};
+pub(crate) use dag::{Dag, Discoveries, FootprintIndex, FootprintWire, Item, Projections};
 mod hold;
 pub(crate) use hold::{order_of, Hold};
 mod proposal;
@@ -288,7 +288,7 @@ impl DerivedState {
                 cycle.get_or_insert(Error::DerivedCycle { entity, output });
             }
             if !nodes.is_empty() && !(first_blocked && tier == 1) {
-                let accepted = self.settle_bucket(nodes, roots, work, report, canonical)?;
+                let (accepted, _) = self.settle_bucket(nodes, roots, work, report, canonical)?;
                 if !accepted.is_empty() {
                     return Ok(accepted);
                 }
@@ -304,7 +304,7 @@ impl DerivedState {
         work: &Work,
         report: &mut DerivedReport,
         canonical: bool,
-    ) -> Result<Vec<NodeId>, Error> {
+    ) -> Result<(Vec<NodeId>, Vec<(NodeId, NodeId)>), Error> {
         report.settlement_waves += 1;
         report.max_in_flight = report.max_in_flight.max(1);
         let compute = self.computations(&nodes, roots)?;
@@ -313,7 +313,8 @@ impl DerivedState {
             .settle_wave(&nodes, work, compute)
             .map_err(signal)?;
         self.record_settlement(&settled, canonical);
-        self.finish_bucket(&nodes, settled, records, report)
+        let waits = settled.waits().to_vec();
+        Ok((self.finish_bucket(&nodes, settled, records, report)?, waits))
     }
 
     fn computations<'a>(

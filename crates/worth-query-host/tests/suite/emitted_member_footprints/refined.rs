@@ -1,6 +1,6 @@
 //! The same frames in a program that a stage footprint elsewhere opts into
 //! refined ordering. There a reader run without the clean member that
-//! publishes a stud must justify reading it by the footprint naming it.
+//! publishes a stud can discover it through the tracked read.
 use super::*;
 use std::sync::{Arc, Mutex};
 use worth_query_host::MAIN;
@@ -65,7 +65,7 @@ fn refined(peek: &Peek) -> Home<RefinedFraming> {
 }
 
 #[test]
-fn a_reader_justifies_a_clean_publishers_stud_only_by_naming_it() {
+fn a_reader_discovers_a_clean_publishers_unnamed_stud() {
     let peek = Peek::default();
     let w = setup_in(refined(&peek), &["a:5=s", "b:3=t", ""]);
     let (a, b) = (w.stud("a"), w.stud("b"));
@@ -75,15 +75,9 @@ fn a_reader_justifies_a_clean_publishers_stud_only_by_naming_it() {
     let receipt = w.edit(&[(2, Edit::Bias(1))]).unwrap();
     assert_eq!(receipt.derived().dag_nodes_executed, 1);
     assert_eq!(w.output(2), 11);
-    // A clean publisher's stud it does not name is no read it may make.
     *peek.lock().unwrap() = Some((w.members[2], b));
-    let before = w.s.pin().unwrap().commit();
-    let refused = w.edit(&[(2, Edit::Bias(2))]);
-    assert!(
-        matches!(refused, Err(Error::FootprintViolation)),
-        "{refused:?}"
-    );
-    assert_eq!(w.s.pin().unwrap().commit(), before);
+    w.edit(&[(2, Edit::Bias(2))]).unwrap();
+    assert_eq!(w.output(2), 10);
     w.edit(&[(2, Edit::Host(Some(b))), (2, Edit::Bias(2))])
         .unwrap();
     assert_eq!(w.output(2), 8);

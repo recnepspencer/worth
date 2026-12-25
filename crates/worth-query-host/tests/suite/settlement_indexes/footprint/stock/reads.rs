@@ -83,35 +83,22 @@ fn read_clean(mode: Read, covered: bool) -> Result<(), Error> {
     let result = s.act::<Edit, _>(Run::Fresh, who, None, |d| {
         d.insert(booking(track, 1, 0, 1, 0.))
     });
-    if !covered {
-        assert_eq!(s.pin()?.commit(), pin.commit(), "{mode:?}");
-    }
     result?.executed()?;
+    assert_ne!(s.pin()?.commit(), pin.commit(), "{mode:?}");
     Ok(())
 }
 
 #[test]
-fn emitted_existence_requires_a_covered_lower_rank() {
-    read_clean(Read::Exists, true).unwrap();
-    assert!(matches!(
-        read_clean(Read::Exists, false),
-        Err(Error::ProducerRefused { .. })
-    ));
-}
-
-#[test]
-fn both_adjacency_directions_and_empty_ranges_require_covered_lower_ranks() {
-    for mode in [Read::Out, Read::In, Read::Empty] {
-        read_clean(mode, true).unwrap();
-        assert!(
-            matches!(read_clean(mode, false), Err(Error::ProducerRefused { .. })),
-            "{mode:?}"
-        );
+fn clean_emissions_and_empty_adjacencies_are_discovered_in_both_directions() {
+    for mode in [Read::Exists, Read::Out, Read::In, Read::Empty] {
+        for covered in [false, true] {
+            read_clean(mode, covered).unwrap();
+        }
     }
 }
 
 #[test]
-fn a_new_uncovered_hit_cannot_be_accepted_as_a_placement_restart() {
+fn a_new_uncovered_hit_restarts_placement() {
     let home = Home::<Shop>::builder(RamMedia::new(&RamDisk::new()), config())
         .footprint(Booking::POSITION, |rank| Footprint::Keys(vec![rank]))
         .stage_footprint::<Machine>(1, |_| Footprint::All.into())
@@ -150,11 +137,10 @@ fn a_new_uncovered_hit_cannot_be_accepted_as_a_placement_restart() {
         d.insert(booking(track, 0, 0, 1, 0.))?;
         d.insert(booking(track, 1, 0, 1, 0.))
     });
-    assert!(
-        matches!(result, Err(Error::FootprintViolation)),
-        "{result:?}"
-    );
-    assert_eq!(s.pin().unwrap().commit(), before);
+    let (reader, _) = result.unwrap().executed().unwrap();
+    let pin = s.pin().unwrap();
+    assert_ne!(pin.commit(), before);
+    assert_eq!(pin.produced::<Place, _>(reader).unwrap(), Some(area(1.)));
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]

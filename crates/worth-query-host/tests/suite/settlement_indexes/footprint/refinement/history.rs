@@ -66,7 +66,7 @@ fn a_new_projection_version_rebuilds_clean_postings_before_planning() {
 }
 
 #[test]
-fn a_disjoint_declaration_cannot_read_a_clean_same_stage_predecessor() {
+fn a_disjoint_declaration_discovers_a_clean_same_stage_predecessor() {
     for workers in [1, 8] {
         let disk = RamDisk::new();
         let home = layout(&disk, workers, 2, Arc::default(), 1);
@@ -81,8 +81,8 @@ fn a_disjoint_declaration_cannot_read_a_clean_same_stage_predecessor() {
         let result = s.act::<Edit, _>(Run::Fresh, who, None, |d| {
             d.set(ids[2], Booking::AREA, area(14.))
         });
-        assert!(matches!(result, Err(Error::FootprintViolation)));
-        assert_eq!(observe(&s, &ids), [8, 9, 3]);
+        result.unwrap().executed().unwrap();
+        assert_eq!(observe(&s, &ids), [8, 9, 4]);
     }
 }
 
