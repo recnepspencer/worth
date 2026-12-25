@@ -241,7 +241,7 @@ impl Home {
             // The commit's application records the effects it sends.
             tx.record_keyed_receipt(key, run.principal, run.issued, digest)?;
             if run.staged {
-                let preview = self.preview_admitted(&pass, tx, Some(hold))?;
+                let preview = self.preview_action(&pass, tx, Some(hold))?;
                 let staged = Landed::Staged(Box::new(preview));
                 return Ok(KeyedOutcome::Executed(answer, staged));
             }

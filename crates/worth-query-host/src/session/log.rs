@@ -1,13 +1,5 @@
-//! The commit log: the session branch's first-parent history, newest
-//! first, as the principal may observe it, one bounded page at a time,
-//! each page walked inside one view of one root. Each commit's account
-//! (actor, time and summary) is the commit's own, recorded in it by the
-//! front door. A principal who may not read the branch sees an empty log,
-//! and a cursor outside the branch's history ends the log, so neither
-//! tells an unreadable history from an absent one.
-
-use worth_authz::DisclosedField;
-use worth_authz::GateId;
+//! First-parent history. Each page uses one view and one release fence.
+use worth_authz::{DisclosedField, GateId};
 use worth_id::CommitId;
 use worth_relational::DisclosedCommit;
 use worth_value::Timestamp;
@@ -23,76 +15,55 @@ const UNACCOUNTED_PER_PAGE: usize = 256;
 
 /// One commit the front door landed, as its reader may observe it.
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub struct CommitRecord {
-    commit: CommitId,
-    kind: TransactionKind,
-    parents: Vec<CommitId>,
-    at: Timestamp,
-    actor: DisclosedField,
-    summary: String,
-    replayed_from: Option<CommitId>,
-    approvers: Vec<DisclosedField>,
-    bypassed: Vec<GateId>,
-}
+pub struct CommitRecord(DisclosedCommit);
 
 impl CommitRecord {
     pub(crate) fn of(account: DisclosedCommit) -> Self {
-        Self {
-            commit: account.commit,
-            kind: account.kind.into(),
-            parents: account.parents,
-            at: account.at,
-            actor: account.actor,
-            summary: account.summary,
-            replayed_from: account.replayed_from,
-            approvers: account.approvers,
-            bypassed: account.bypassed,
-        }
+        Self(account)
     }
-
     pub fn commit(&self) -> CommitId {
-        self.commit
+        self.0.commit
     }
 
     pub fn kind(&self) -> TransactionKind {
-        self.kind
+        self.0.kind.into()
     }
 
     /// The commit's parents: the branch head it was made on first, a
     /// merged source second.
     pub fn parents(&self) -> &[CommitId] {
-        &self.parents
+        &self.0.parents
     }
 
     pub fn timestamp(&self) -> Timestamp {
-        self.at
+        self.0.at
     }
 
     /// The committing principal, withheld from a reader without
     /// `ReadSensitive` on the branch.
     pub fn actor(&self) -> &DisclosedField {
-        &self.actor
+        &self.0.actor
     }
 
     /// The commit picked, reverted or reapplied.
     pub fn replayed_from(&self) -> Option<CommitId> {
-        self.replayed_from
+        self.0.replayed_from
     }
 
     /// Branch readers see this text regardless of access to individual rows.
     pub fn summary(&self) -> &str {
-        &self.summary
+        &self.0.summary
     }
 
     /// The approvers whose recorded approvals a merge counted, each
     /// withheld as the actor is.
     pub fn approvers(&self) -> &[DisclosedField] {
-        &self.approvers
+        &self.0.approvers
     }
 
     /// The gates and approval rules the committing principal bypassed.
     pub fn bypassed(&self) -> &[GateId] {
-        &self.bypassed
+        &self.0.bypassed
     }
 }
 
@@ -116,9 +87,7 @@ impl CommitLogPage {
 }
 
 impl<P> Session<P> {
-    /// Up to `limit` landed commits of the session branch's first-parent
-    /// history, newest first, older than `after` when it is given (the
-    /// cursor a previous page returned).
+    /// First-parent history newest first, starting just after the previous cursor.
     pub fn commit_log(
         &self,
         after: Option<CommitId>,
@@ -134,10 +103,7 @@ impl<P> Session<P> {
         page(&self.core, fenced, after, limit)
     }
 
-    /// The account of `commit` on the session's branch as the principal
-    /// may observe it: `None` when the commit is not in the branch's
-    /// history, the principal may not read the branch, or the front door
-    /// did not land it.
+    /// Only a readable front-door commit in this branch's history has an account.
     pub fn commit_info(&self, commit: CommitId) -> Result<Option<CommitRecord>, Error> {
         self.core.admit(FrontDoorOp::CommitInfo)?;
         let Some(Fenced { view, .. }) =

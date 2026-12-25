@@ -1,10 +1,5 @@
-//! Sealing a transaction off the writer lock: required derived outputs are
-//! settled on the branch head's long-lived signal graph (in parallel, in a
-//! deterministic order), the laws are checked once more, the final writes
-//! pass the referential-integrity gate, and the delta,
-//! its candidate head (with the settled graph) and its read sets are
-//! frozen into a [`Prepared`] commit the fence admits without re-running
-//! the action.
+//! Freeze the checked delta, settled outputs and dependencies off the writer
+//! lock. Publication validates the evidence without rerunning the action.
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -83,6 +78,8 @@ pub enum MergeSeal<'a> {
     },
     /// An adoption or a replay remains a direct write, with no merge gate.
     Direct {
+        /// Inspection only. Home must obtain fresh direct admission at publication.
+        review: Option<&'a crate::lifecycle::GatePass<crate::lifecycle::RevertCommitOp>>,
         restamped: Vec<Restamp>,
         from: Option<BranchId>,
     },
@@ -117,6 +114,10 @@ pub(crate) fn seal(
     blobs: &BlobStore,
     now: &dyn Fn() -> Result<worth_value::Timestamp, Error>,
 ) -> Result<Prepared, Error> {
+    if let Some(MergeSeal::Direct { review, .. }) = &merge {
+        tx.governed.reviewing =
+            review.is_some() && tx.transition == crate::lifecycle::Transition::Revert;
+    }
     let work = issue_root_work(policy, tx.budget, uncancellable_token());
     let mut stages = vec![CommitStage::ApplyEdits];
     tx.check_expectations()?;

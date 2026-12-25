@@ -27,6 +27,7 @@ pub(crate) enum FenceCheck {
         reverting: bool,
     },
     Preview {
+        revert: Option<Arc<worth_relational::CommitNode>>,
         base: Arc<worth_relational::DbRoot>,
         invariant_digest: worth_relational::InvariantSetDigest,
         actor: Option<EntityId>,

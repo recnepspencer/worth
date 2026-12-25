@@ -1,3 +1,4 @@
+// Assumptions & Code-Path Map
 // Semantic git of `worth_relational`: concurrent commits under the writer
 // fence, undo and redo, forks and structural merges, as `Home::commit`,
 // `Home::undo`/`redo`, `Home::fork` and `Home::merge_branch` implement them.
@@ -360,4 +361,106 @@ module ScopeMoveTrace {
     all { model' = after, trace' = observe(after, o.op, o.dest) }
   }
   def matches(o: State): bool = trace == o and Model::safe(model)
+}
+
+// Assumptions & Code-Path Map
+// Safe: a published reversal preserves the competing writer's sibling,
+// inspected choice, first parent and origin. Home::review_revert and
+// RevertPlan::choose/inspect (crates/worth-home/src/replay/review.rs) issue the
+// target generation and the private answer. Submission::decide (crates/worth-home/src/session.rs)
+// rechecks generation (IgnoresReviewGeneration, witnessReturnedHeadRefusal)
+// and custody_admits (crates/worth-home/src/replay.rs, SkipsDeliveryCheck, witnessCustodyRefusal).
+// witnessResolvedAppend exercises CommitPreview publication and recovery.
+// Two writers, one selected edit with a pending effect, one later edit,
+// authorized principal, fixed schema. Frame is the durable, still private
+// splice. Public land observes cut and installation in one synchronous call.
+// Restart takes an intact durable prefix. No hardware, grants, codec, or
+// producer model here. Real RAM/Directory observations in worth-home
+// crates/worth-home/tests/suite/reviewed_revert/trace.rs normalize generation to the first row.
+module RevertProtocol {
+  const GENERATION: bool
+  const CUSTODY: bool
+  type St = { phase:int, head:int, gen:int, seen:int, x:int, sibling:int,
+    shown:int, sent:bool, frame:bool, origin:int, parent:int, reply:str }
+  pure val initial: St = { phase:0, head:1, gen:0, seen:0, x:2, sibling:0,
+    shown:0, sent:false, frame:false, origin:0, parent:0, reply:"" }
+  pure def legalOp(s:St, op:str):bool =
+    if (op == "select") s.phase == 0
+    else if (op == "later") s.phase == 1
+    else if (op == "review") s.phase == 2 and s.head == 3 and not(s.sent)
+    else if (op == "restore") s.phase == 3
+    else if (op == "keep") s.phase == 3
+    else if (op == "inspect") s.phase == 4
+    else if (op == "discard") s.phase == 5 and s.head == 3 and not(s.sent)
+    else if (op == "away") s.phase == 5 and s.head == 3
+    else if (op == "back") s.phase == 5 and s.head == 2
+    else if (op == "deliver") s.phase == 5 and not(s.sent)
+    else if (op == "publish") s.phase == 5
+    else if (op == "install") s.frame
+    else if (op == "restart") s.phase >= 5
+    else false
+  pure def install(s:St):St = { ...s, phase:7, head:4, gen:s.gen+1, frame:false,
+    x:s.shown, parent:s.head, origin:2, reply:"append" }
+  pure def advance(s:St, op:str):St =
+    if (op == "select") { ...s, phase:1, head:2, gen:1, x:3 }
+    else if (op == "later") { ...s, phase:2, head:3, gen:2, x:4, sibling:9 }
+    else if (op == "review") { ...s, phase:3, seen:s.gen, shown:0, reply:"" }
+    else if (op == "restore") { ...s, phase:4, shown:2 }
+    else if (op == "keep") { ...s, phase:4, shown:4 }
+    else if (op == "inspect") { ...s, phase:5 }
+    else if (op == "discard") { ...s, phase:2, shown:0 }
+    else if (op == "away") { ...s, gen:s.gen+1, head:2, x:3, sibling:0 }
+    else if (op == "back") { ...s, gen:s.gen+1, head:3, x:4, sibling:9 }
+    else if (op == "deliver") { ...s, sent:true }
+    else if (op == "publish")
+          if (s.head != 3 or (GENERATION and s.gen != s.seen)) { ...s, phase:7, reply:"stale" }
+          else if (CUSTODY and s.sent) { ...s, phase:7, reply:"sent" }
+          else if (s.shown == s.x) { ...s, phase:7, reply:"unchanged" }
+          else { ...s, phase:6, frame:true }
+    else if (op == "install") install(s)
+    else if (op == "restart") if (s.frame) { ...install(s), reply:"reopen" } else { ...s, phase:7, reply:"reopen" }
+    else s
+  pure def safe(s:St):bool = and {
+    s.frame implies (s.gen == s.seen and not(s.sent) and s.head == 3),
+    (s.head == 4) implies (s.parent == 3 and s.origin == 2 and s.x == s.shown and
+      s.sibling == 9 and s.gen == s.seen + 1 and not(s.sent)),
+    (s.reply == "unchanged") implies (s.gen == s.seen and not(s.sent)),
+  }
+  var s:St
+  action init = s' = initial
+  action step = {
+    nondet op = Set("select","later","review","restore","keep","inspect","discard",
+      "away","back","deliver","publish","install","restart").oneOf()
+    all { legalOp(s,op), s' = advance(s,op) }
+  }
+  val Safe = safe(s)
+  val witnessResolvedAppend = s.reply == "append"
+  val witnessCustodyRefusal = s.reply == "sent"
+  val witnessReturnedHeadRefusal = s.reply == "stale" and s.head == 3
+}
+module ReviewedRevert { import RevertProtocol(GENERATION=true,CUSTODY=true).* }
+module IgnoresReviewGeneration { import RevertProtocol(GENERATION=false,CUSTODY=true).* }
+module SkipsDeliveryCheck { import RevertProtocol(GENERATION=true,CUSTODY=false).* }
+module ReviewedRevertTrace {
+  import RevertProtocol(GENERATION=true,CUSTODY=true) as R
+  type State = { op:str, head:int, gen:int, x:int, sibling:int, shown:int,
+    sent:bool, origin:int, parent:int, reply:str }
+  var model:R::St
+  var last:str
+  action start = all { model' = R::initial, last' = "open" }
+  action init = start
+  action step = all { model' = model, last' = last }
+  action replay(o:State): bool = {
+    val a = R::advance(model,o.op)
+    all {
+      (o.op == "open" and model.reply == "reopen") or R::legalOp(model,o.op),
+      R::safe(a),
+      model' = if (o.op == "open") R::initial else if (a.frame) R::install(a) else a,
+      last' = o.op,
+    }
+  }
+  def matches(o:State):bool = R::safe(model) and o == {
+    op:last, head:model.head, gen:model.gen, x:model.x, sibling:model.sibling,
+    shown:if (model.phase < 5) 0 else model.shown, sent:model.sent,
+    origin:model.origin, parent:model.parent, reply:model.reply }
 }

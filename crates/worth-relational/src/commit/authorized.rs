@@ -1,11 +1,5 @@
-//! The last stages of sealing, as a typestate: only [`authorize`] mints an
-//! [`AuthorizedDraft`], only an authorized draft settles into a
-//! [`CheckedDraft`] once its last write passed the referential-integrity
-//! gate, and only a checked draft answers the effective changes a commit
-//! records — an action's, a merge's and a replay's alike. No-op
-//! suppression — dropping a write of a row's own value — happens after
-//! every attempted write was judged, so it can never hide a refused write
-//! as a silent success that would confirm a guessed value.
+//! Authorization precedes no-op suppression. Even a write of a guessed
+//! value must be admitted. Only the checked draft can supply logged writes.
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
@@ -41,13 +35,9 @@ pub(crate) fn committed_facts<R>(
     loaded.map(|()| decided)
 }
 
-/// A row a write decision may judge by its identity: an entity placed on
-/// the head the transaction began on, its placement read through the
-/// tracked draft, or a row the sealing commit itself writes. A write
-/// before seal to a row with no committed identity — the action's own
-/// birth, or an id its writer chose — is judged by its scope alone
-/// ([`admit_scope_write`]), so no decision reads facts of an identity the
-/// writer guessed.
+/// A committed placement or a row created by the sealing draft. Probes
+/// before birth must use scope authority alone.
+
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub(super) struct CommittedRowRef(RowRef);
 
@@ -201,15 +191,19 @@ pub(super) fn admit_writes(
     rows: &[CommittedRowRef],
     linked: &[(CommittedRowRef, Ability)],
 ) -> Result<(), Error> {
+    let reviewing = tx.governed.reviewing;
     let (schema, branch, sharing) = (tx.schema.clone(), tx.branch, tx.reference.sharing);
     let rows: Vec<RowRef> = rows.iter().map(|row| row.0).collect();
     let linked: Vec<(RowRef, Ability)> = linked.iter().map(|&(row, need)| (row.0, need)).collect();
     Ok(tx.with_facts(|facts| {
         let protection = schema.enforced(facts.protection(branch, sharing.protection()));
         let request = WriteRequest::new(actor, protection, &rows).linking(&linked);
-        BranchAuthorization::all_from(schema.policy().clone())
-            .authorize_write(facts, &request)
-            .map(|_| ())
+        let policy = BranchAuthorization::all_from(schema.policy().clone());
+        if reviewing {
+            policy.check_proposal(facts, &request)
+        } else {
+            policy.authorize_write(facts, &request).map(drop)
+        }
     })??)
 }
 

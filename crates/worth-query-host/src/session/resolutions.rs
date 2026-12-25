@@ -105,3 +105,84 @@ impl MergeConflict {
         self.raw.edited_side()
     }
 }
+
+use super::attributed::{self, FieldConflict};
+use crate::home::Core;
+
+/// One opaque generation, shared by all three conflict families.
+#[derive(Clone)]
+pub(super) struct Disputes {
+    token: Arc<()>,
+    pub lifecycle: Vec<LifecycleConflict>,
+    pub conflicts: Vec<MergeConflict>,
+    pub fields: Vec<FieldConflict>,
+}
+
+impl Disputes {
+    pub fn issue(core: &Core, raw: &[RawConflict]) -> Self {
+        let token = Arc::new(());
+        let mut entities = std::collections::BTreeSet::new();
+        let lifecycle = raw
+            .iter()
+            .filter_map(|c| {
+                c.edited_side()?;
+                entities.insert(c.entity()).then(|| LifecycleConflict {
+                    entity: c.entity(),
+                    review: token.clone(),
+                })
+            })
+            .collect();
+        Self {
+            lifecycle,
+            fields: attributed::field_conflicts(core, raw, &token),
+            conflicts: raw
+                .iter()
+                .copied()
+                .enumerate()
+                .map(|(index, raw)| MergeConflict {
+                    index,
+                    raw,
+                    review: token.clone(),
+                })
+                .collect(),
+            token,
+        }
+    }
+    pub fn field(&self, conflict: &FieldConflict) -> Result<&MergeConflict, Error> {
+        if !Arc::ptr_eq(&self.token, &conflict.review) || !self.fields.contains(conflict) {
+            return Err(worth_relational::Error::MergePlanChanged.into());
+        }
+        let raw = self
+            .conflicts
+            .get(conflict.index)
+            .ok_or(worth_relational::Error::MergePlanChanged)?;
+        Ok(raw)
+    }
+    pub fn is_edge(&self, conflict: &MergeConflict) -> bool {
+        conflict.kind() != ConflictKind::Law
+            && conflict.edited_side().is_none()
+            && !self
+                .fields
+                .iter()
+                .any(|field| field.index == conflict.index)
+    }
+
+    pub fn edge(&self, conflict: &MergeConflict) -> Result<(), Error> {
+        if !Arc::ptr_eq(&self.token, &conflict.review) || !self.is_edge(conflict) {
+            return Err(worth_relational::Error::MergePlanChanged.into());
+        }
+        Ok(())
+    }
+    pub fn bundle(&self, conflict: &LifecycleConflict) -> Result<Vec<&RawConflict>, Error> {
+        if !Arc::ptr_eq(&self.token, &conflict.review) || !self.lifecycle.contains(conflict) {
+            return Err(worth_relational::Error::MergePlanChanged.into());
+        }
+        let rows: Vec<_> = self
+            .conflicts
+            .iter()
+            .filter(|c| c.entity() == conflict.entity && c.edited_side().is_some())
+            .map(|c| &c.raw)
+            .collect();
+        Ok(rows)
+    }
+}
