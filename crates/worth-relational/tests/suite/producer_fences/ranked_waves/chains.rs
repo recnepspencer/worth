@@ -97,7 +97,7 @@ fn pipeline(counts: Arc<Kernels>, needs_base_plan: bool) -> Schema {
             let hits = reads.probe_earlier(
                 owner,
                 GRID,
-                IndexQuery::Overlap(area, ([low; 3], [low + 1.0; 3])),
+                IndexQuery::Overlap(area, ([low; 3], [low + 1.0; 3]), Vec::new()),
             )?;
             if hits.is_empty() {
                 return Err(Unproduced::refused("missing stock"));

@@ -21,6 +21,10 @@ LAKE = pathlib.Path.home() / ".elan" / "bin" / "lake"
 
 # (label, file, production text (exactly once), mutant text)
 MUTANTS: list[tuple[str, str, str, str]] = [
+    ("spatial: query all keys", "SpatialPartition.lean", "decide (q.1 = r.1) &&", "true &&"),
+    ("spatial: invalidate across keys", "SpatialPartition.lean", "decide (r.1 = q.1) &&", "true &&"),
+    ("spatial: omit old partition", "SpatialPartition.lean", "old.any (matchesWatch q)", "false"),
+    ("spatial: exclude touching boxes", "SpatialPartition.lean", "b.lo ≤ a.hi", "b.lo < a.hi"),
     ("boxes: check only box 0", "FootprintDag.lean",
      "xs.any fun a => ys.any fun b => meets a b", "(xs.take 1).any fun a => ys.any fun b => meets a b"),
     ("boxes: compare paired positions only", "FootprintDag.lean",

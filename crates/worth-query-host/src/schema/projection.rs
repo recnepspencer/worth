@@ -34,8 +34,8 @@ pub(crate) enum Projection {
     Ordered(Vec<FieldSlot>),
     /// An interval index's two bound fields, side by side.
     Interval([FieldSlot; 2]),
-    /// A `SpatialBox` field of `axes` axes as six integer grid corners.
-    Corners { field: FieldSlot, axes: u8 },
+    /// A box as six integer grid corners, followed by the optional equality key.
+    Corners { fields: Vec<FieldSlot>, axes: u8 },
 }
 
 impl Projection {
@@ -44,7 +44,7 @@ impl Projection {
         match self {
             Self::Key { fields, .. } | Self::Joined(fields) | Self::Ordered(fields) => fields,
             Self::Interval(bounds) => bounds,
-            Self::Corners { field, .. } => std::slice::from_ref(field),
+            Self::Corners { fields, .. } => fields,
         }
     }
 
@@ -116,7 +116,7 @@ impl Projection {
 
     fn project_values(
         &self,
-        mut parts: Vec<Option<Value>>,
+        parts: Vec<Option<Value>>,
         parent: Option<Option<&[Value]>>,
     ) -> Result<Option<Vec<Value>>, Unproduced> {
         Ok(match self {
@@ -142,10 +142,7 @@ impl Projection {
                 [Some(start), Some(end)] => Some(vec![start.clone(), end.clone()]),
                 _ => None,
             },
-            Self::Corners { axes, .. } => parts
-                .pop()
-                .flatten()
-                .and_then(|value| corners(&value, *axes)),
+            Self::Corners { axes, .. } => corners(parts, *axes),
         })
     }
 }
