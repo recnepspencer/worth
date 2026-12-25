@@ -24,7 +24,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::blob::frame::{scan_at, Scanned};
+use crate::blob::frame::{FrameScanner, Scanned};
 use crate::blob::index::{BlobIndex, ObjectEntry};
 use crate::blob::recover::BlobRepair;
 use crate::blob::segment::{index_name, parse_file, segment_name, Frame, Location, SEGMENTS_DIR};
@@ -98,6 +98,35 @@ pub(crate) fn persist(index: &mut BlobIndex, media: &dyn Media) -> Result<(), Er
         .filter(|(_, state)| state.dirty)
         .map(|(id, _)| id)
         .collect();
+    persist_selected(index, media, dirty, true)
+}
+
+/// Persists `.idx` for every dirty sealed segment `s` such that every segment
+/// `<= s` is already power-loss durable (`durable >= len`). Called under the
+/// blob state lock after `sync_segments` so no `.idx` ever names an unindexed
+/// frame or vouches for an unsynced earlier segment's chunks.
+pub(crate) fn persist_durable_sealed(
+    index: &mut BlobIndex,
+    media: &dyn Media,
+) -> Result<(), Error> {
+    let mut eligible = BTreeSet::new();
+    for (id, state) in index.segments() {
+        if state.durable < state.len {
+            break;
+        }
+        if state.dirty && !index.is_active(id) {
+            eligible.insert(id);
+        }
+    }
+    persist_selected(index, media, eligible, false)
+}
+
+fn persist_selected(
+    index: &mut BlobIndex,
+    media: &dyn Media,
+    dirty: BTreeSet<u64>,
+    sync_first: bool,
+) -> Result<(), Error> {
     if dirty.is_empty() {
         return Ok(());
     }
@@ -116,7 +145,9 @@ pub(crate) fn persist(index: &mut BlobIndex, media: &dyn Media) -> Result<(), Er
         }
     }
     for (segment, entries) in buckets {
-        index.sync(media, segment)?;
+        if sync_first {
+            index.sync(media, segment)?;
+        }
         let Some(state) = index.segment(segment) else {
             continue;
         };
@@ -228,8 +259,9 @@ fn recover(
         at = covered;
     }
     let scanned_from = at;
+    let mut scanner = FrameScanner::new(media, &name, len);
     loop {
-        match scan_at(media, &name, at, len)? {
+        match scanner.next_at(at)? {
             Scanned::Whole { kind, body, end } => {
                 let location = Location {
                     segment,

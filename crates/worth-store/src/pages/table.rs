@@ -7,7 +7,9 @@ use worth_id::HomeId;
 
 use crate::cache::identity;
 use crate::kernel::{can_admit_for_reuse, GuardRange, ReuseBarrier};
-use crate::pages::disk_index::{ChildrenBuf, DiskIndex};
+use crate::pages::checkpoint_view::CheckpointSnapshot;
+use crate::pages::collection::SlotBits;
+use crate::pages::disk_index::DiskIndex;
 use crate::pages::index_encode::encode_table;
 use crate::pages::index_wire::IndexContext;
 use crate::{Error, Media, PageRef};
@@ -101,11 +103,15 @@ impl PageTable {
         self.slot_count
     }
 
-    pub(super) fn open_children_buf(&self, media: &dyn Media) -> Result<ChildrenBuf, Error> {
-        match &self.disk {
-            Some(disk) => disk.open_children_buf(media),
-            None => Ok(ChildrenBuf::empty()),
-        }
+    pub(super) fn overlay(&self) -> &BTreeMap<u64, (u64, Slot)> {
+        &self.overlay
+    }
+
+    pub(super) fn open_checkpoint_snapshot(
+        &self,
+        media: &dyn Media,
+    ) -> Result<CheckpointSnapshot, Error> {
+        CheckpointSnapshot::load(self.disk.as_ref(), media)
     }
 
     /// Checks that `page` is live at its generation without reading children.
@@ -162,15 +168,6 @@ impl PageTable {
         media: &dyn Media,
         page: PageRef,
     ) -> Result<Vec<PageRef>, Error> {
-        self.children_with_buf(media, &ChildrenBuf::empty(), page)
-    }
-
-    pub(super) fn children_with_buf(
-        &mut self,
-        media: &dyn Media,
-        buf: &ChildrenBuf,
-        page: PageRef,
-    ) -> Result<Vec<PageRef>, Error> {
         self.live(media, page)?;
         if let Some((_, Slot::Live(live))) = self.overlay.get(&page.slot()) {
             return Ok(live.children.clone());
@@ -180,7 +177,7 @@ impl PageTable {
             generation: page.generation(),
         };
         let disk = self.disk.as_mut().ok_or_else(missing)?;
-        disk.children_for(media, buf, page)
+        disk.children_for(media, page)
     }
 
     pub(super) fn overlay_live_mut(&mut self, slot: u64) -> Option<&mut LivePage> {
@@ -234,35 +231,12 @@ impl PageTable {
         }
     }
 
-    /// Streams every live slot `(slot, generation)` in ascending order.
-    pub(super) fn for_each_live_slot(
-        &self,
-        media: &dyn Media,
-        mut visit: impl FnMut(u64, u64) -> Result<(), Error>,
-    ) -> Result<(), Error> {
-        let disk_slots = self.disk.as_ref().map_or(0, |d| d.slot_count);
-        if let Some(disk) = &self.disk {
-            disk.for_each_slot(media, |slot, entry| match self.overlay.get(&slot) {
-                Some((_, Slot::Live(live))) => visit(slot, live.generation),
-                Some((_, Slot::Free { .. } | Slot::Retired { .. })) => Ok(()),
-                None if entry.live => visit(slot, entry.generation),
-                None => Ok(()),
-            })?;
-        }
-        for (&slot, (_, state)) in self.overlay.range(disk_slots..) {
-            if let Slot::Live(live) = state {
-                visit(slot, live.generation)?;
-            }
-        }
-        Ok(())
-    }
-
     /// Encodes a new `WRSTPIX2` index, trimming trailing free/retiring slots
     /// and advancing `min_new_generation` above every trimmed generation.
     pub(super) fn encode_index(
         &self,
-        media: &dyn Media,
-        buf: &ChildrenBuf,
+        snap: &CheckpointSnapshot,
+        reach: &SlotBits,
         name: String,
         ctx: IndexContext,
         roots: &[PageRef],
@@ -270,10 +244,10 @@ impl PageTable {
     ) -> Result<(Vec<u8>, PublishedIndex), Error> {
         let meta = (self.slot_count, self.min_new_generation, self.seq);
         encode_table(
-            self.disk.as_ref(),
+            snap,
             &self.overlay,
             meta,
-            (media, buf),
+            reach,
             (name, ctx, roots, retiring),
         )
     }

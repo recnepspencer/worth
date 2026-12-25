@@ -332,6 +332,10 @@ impl BlobIndex {
             .map(|(id, state)| (*id, *state))
     }
 
+    pub(crate) fn is_active(&self, segment: u64) -> bool {
+        self.active == Some(segment)
+    }
+
     /// Adopts a recovered segment (`active` for the newest).
     pub(super) fn adopt(&mut self, segment: u64, len: u64, dirty: bool, active: bool) {
         self.segments.insert(

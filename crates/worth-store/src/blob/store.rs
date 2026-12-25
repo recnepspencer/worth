@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
 use crate::blob::index::BlobIndex;
-use crate::blob::index_file::persist;
+use crate::blob::index_file::{persist, persist_durable_sealed};
 use crate::blob::lease::{lease_name, LeaseRecord};
 use crate::blob::overlay::OverlayMem;
 use crate::blob::{BlobId, BlobPin, BlobWriter, ChunkId, LeaseId};
@@ -336,6 +336,8 @@ impl BlobStore {
 
     /// Runs the syncs `append_frames` planned, the state lock released
     /// while each sync runs (see `BlobIndex::to_sync` and `BlobIndex::settle`).
+    /// Once synced, persists `.idx` for any sealed segment whose prefix is
+    /// completely durable so long uncheckpointed runs stay fast to reopen.
     pub(super) fn sync_segments(&self, plan: &[(u64, u64)]) -> Result<(), Error> {
         for &(segment, needed) in plan {
             let Some(len) = self.inner.state()?.index.to_sync(segment, needed) else {
@@ -345,6 +347,10 @@ impl BlobStore {
             let synced = crate::media::sync_full(self.inner.media.as_ref(), &name);
             let mut state = self.inner.state_unchecked();
             state.index.settle(segment, len, synced)?;
+        }
+        if !plan.is_empty() {
+            let mut state = self.inner.state()?;
+            persist_durable_sealed(&mut state.index, self.inner.media.as_ref())?;
         }
         Ok(())
     }

@@ -16,59 +16,8 @@ use crate::{Error, Media, PageRef};
 
 const READ_WINDOW_BLOCKS: u64 = 16;
 const SCAN_BATCH_BLOCKS: u64 = 256;
-const CHILDREN_BUF_LIMIT: u64 = 8 * 1024 * 1024;
 
-/// Transient checkpoint buffer for batched children reads; dropped on return.
-pub(super) struct ChildrenBuf(Option<Vec<u8>>);
-
-impl ChildrenBuf {
-    pub(super) fn empty() -> Self {
-        Self(None)
-    }
-
-    pub(super) fn read_raw(
-        &self,
-        disk: &DiskIndex,
-        media: &dyn Media,
-        entry: DiskSlot,
-    ) -> Result<Vec<u8>, Error> {
-        let len = children_wire_bytes(&disk.name, entry.child_count)?;
-        if let Some(buf) = &self.0 {
-            let start = usize::try_from(entry.child_offset)
-                .map_err(|_| Error::corrupt(&disk.name, disk.children_offset, "child offset"))?;
-            let end = start
-                .checked_add(len)
-                .ok_or_else(|| Error::corrupt(&disk.name, disk.children_offset, "child end"))?;
-            let slice = buf
-                .get(start..end)
-                .ok_or_else(|| Error::corrupt(&disk.name, disk.children_offset, "short child"))?;
-            return Ok(slice.to_vec());
-        }
-        disk.read_children_raw(media, entry)
-    }
-
-    pub(super) fn decode(
-        &self,
-        disk: &DiskIndex,
-        media: &dyn Media,
-        slot: u64,
-        entry: DiskSlot,
-    ) -> Result<Vec<PageRef>, Error> {
-        if !entry.live || entry.child_count == 0 {
-            return Ok(Vec::new());
-        }
-        let raw = self.read_raw(disk, media, entry)?;
-        decode_children(
-            &disk.name,
-            (slot, entry.generation),
-            &raw,
-            entry.child_count,
-            disk.ctx,
-        )
-    }
-}
-
-/// Lazy handle onto a durable `pages/index-<id>` file.
+/// Lazy handle onto a durable `WRSTPIX2` page index.
 pub(super) struct DiskIndex {
     pub(super) name: String,
     pub(super) ctx: IndexContext,
@@ -206,19 +155,9 @@ impl DiskIndex {
         }
     }
 
-    pub(super) fn open_children_buf(&self, media: &dyn Media) -> Result<ChildrenBuf, Error> {
-        if self.children_bytes == 0 || self.children_bytes > CHILDREN_BUF_LIMIT {
-            return Ok(ChildrenBuf::empty());
-        }
-        let len = usize::try_from(self.children_bytes).map_err(|_| Error::Exhausted)?;
-        let bytes = media.read_range(&self.name, self.children_offset, len)?;
-        Ok(ChildrenBuf(Some(bytes)))
-    }
-
     pub(super) fn children_for(
         &mut self,
         media: &dyn Media,
-        buf: &ChildrenBuf,
         page: PageRef,
     ) -> Result<Vec<PageRef>, Error> {
         if let Some(children) = self
@@ -237,7 +176,18 @@ impl DiskIndex {
                 slot: page.slot(),
                 generation: page.generation(),
             })?;
-        let decoded = buf.decode(self, media, page.slot(), entry)?;
+        let decoded = if !entry.live || entry.child_count == 0 {
+            Vec::new()
+        } else {
+            let raw = self.read_children_raw(media, entry)?;
+            decode_children(
+                &self.name,
+                (page.slot(), entry.generation),
+                &raw,
+                entry.child_count,
+                self.ctx,
+            )?
+        };
         self.children_cache
             .insert(page.slot(), page.generation(), decoded.clone());
         Ok(decoded)
@@ -323,7 +273,7 @@ impl DiskIndex {
         Ok(())
     }
 
-    fn block_entries(&self, block: u64) -> usize {
+    pub(super) fn block_entries(&self, block: u64) -> usize {
         let per_block = usize_to_u64(ENTRIES_PER_BLOCK);
         let rem = self
             .slot_count

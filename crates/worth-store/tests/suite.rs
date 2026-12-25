@@ -22,6 +22,7 @@ mod suite {
     mod blob_store;
     mod blob_upload_crashes;
     mod blob_upload_scaling;
+    mod checkpoint_bulk_collection;
     mod checkpoint_publication;
     mod checksums;
     mod chunked_wal;
