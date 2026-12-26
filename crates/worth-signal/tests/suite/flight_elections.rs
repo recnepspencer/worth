@@ -143,3 +143,34 @@ fn a_worker_may_wait_for_what_its_parent_began_after_handing_out_the_work() {
     table.land(sibling, Some(5));
     assert_eq!(landing.wait(), Some(5));
 }
+
+#[test]
+fn the_host_reading_trace_replays_on_the_election_table() {
+    let mut table = Table::once();
+    let trace = include_str!("../../../../proofs/quint/host/readings.itf.json");
+    let mut steps = trace.lines().filter_map(|line| {
+        let (_, tail) = line.split_once("\"op\": \"")?;
+        let (op, tail) = tail.split_once("\", \"value\": ")?;
+        Some((op, tail.split_once(',')?.0.parse::<usize>().unwrap()))
+    });
+    let first = lead(&mut table, "produce", 1);
+    let other = lead(&mut table, "other", 2);
+    let waiting = wait(&mut table, "produce", 2);
+    assert_eq!(steps.next(), Some(("wait", 2)));
+    assert_eq!(
+        steps.next(),
+        Some(("refuse", usize::from(refused(&mut table, "other", 1))))
+    );
+    table.land(first, None);
+    assert_eq!(
+        steps.next(),
+        Some(("unwind", usize::from(waiting.wait().is_some())))
+    );
+    table.land(other, None);
+    let slots = ["save-a", "save-b"].map(|key| lead(&mut table, key, 1));
+    assert_eq!(steps.next(), Some(("batch", slots.len())));
+    for slot in slots {
+        table.land(slot, Some(1));
+    }
+    assert_eq!(steps.collect::<Vec<_>>(), [("drop", 0), ("full", 2)]);
+}

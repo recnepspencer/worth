@@ -9,7 +9,6 @@ use worth_relational::MemoSweepLimits;
 use worth_store::{CacheStats, ReclaimLimits, ReclaimReport, ScrubReport, StorageBudgetEnvelope};
 
 use super::Core;
-use crate::lifecycle::FrontDoorOp;
 use crate::Error;
 
 /// What one step of [`HomeStorage::retire_memos_within_budget`] did.
@@ -88,7 +87,7 @@ impl<'h> HomeStorage<'h> {
     /// home's clock, so a replay of one of those keys runs afresh; answers
     /// how many were retired. The retention watermark never falls.
     pub fn retire_keyed_runs(&self, older_than: Duration) -> Result<usize, Error> {
-        self.core.admit(FrontDoorOp::RetireKeyedRuns)?;
+        self.core.require_open()?;
         // A fraction of a microsecond widens the age: a receipt is kept
         // a little longer, never retired early.
         let cutoff = self.core.now()?.saturating_sub_duration(older_than);
@@ -112,7 +111,7 @@ impl<'h> HomeStorage<'h> {
         &self,
         limits: MemoSweepLimits,
     ) -> Result<MemoRetirement, Error> {
-        self.core.admit(FrontDoorOp::RetireMemos)?;
+        self.core.require_open()?;
         let (from, retained) = {
             let memo = self.core.memo.lock()?;
             (memo.swept(), memo.budget().max_durable_rows())

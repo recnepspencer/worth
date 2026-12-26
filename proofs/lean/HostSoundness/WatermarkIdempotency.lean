@@ -76,7 +76,7 @@ Modeled Rust paths:
   crates/worth-relational/src/effects/inbound.rs: report
 
 Unmodeled Rust paths: read-set conflicts re-running an action
-  (`ATTEMPTS`), preconditions bound into the receipt (`expectation_digest`),
+  (`DEFAULT_RACE_RETRY_LIMIT`), preconditions bound into the receipt (`expectation_digest`),
   effect posture and destinations, cancellation by undo, the `Accepted`
   state, and crash recovery of in-flight claims (reconciled by key in
   `Home::drive_effects`).

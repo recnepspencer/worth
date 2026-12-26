@@ -9,7 +9,7 @@ use std::collections::BTreeSet;
 use worth_authz::{
     Audience, BranchAuthorization, BranchOperation, BranchProtection, MergeRequest, Rights,
 };
-use worth_id::{BranchId, CommitId};
+use worth_id::{BranchId, CommitId, EntityId};
 use worth_relational::{
     with_bypass, BranchRef, DbRoot, Facts, GateLanding, RowKey, RowRead, RowSpace, Schema, Sharing,
     Tx,
@@ -281,7 +281,7 @@ impl Home {
         &self,
         root: &DbRoot,
         (target, source): (BranchId, BranchId),
-        (source_rows, keys): (&RowSpace, &BTreeSet<RowKey>),
+        (source_rows, keys, authored): (&RowSpace, &BTreeSet<RowKey>, &BTreeSet<EntityId>),
         judged: (
             &MergeOptions,
             Option<(&[CommitId], Option<worth_authz::PurposeId>)>,
@@ -293,8 +293,9 @@ impl Home {
         let facts = Facts::new(&root.home_rows, head);
         let reference = root.reference(target)?;
         let sides = [head, source_rows];
-        let authority =
-            super::merge_touches::Changes::between(sides).authority_keys(self.schema(), keys)?;
+        let authority = super::merge_touches::Changes::between(sides)
+            .with_authored(authored)
+            .authority_keys(self.schema(), keys)?;
         let evidence = MergeEvidence {
             writes: Writes::merging(self.schema(), &authority, sides)?,
             proposal: judged.2.clone(),

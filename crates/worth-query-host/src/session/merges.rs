@@ -2,7 +2,7 @@
 //! may omit disputes. Actual publication always checks the full decision.
 
 use super::{approval::Approval, branches::SessionBranches, MergeResolutions, MergeReview};
-use crate::{diagnostics::TransactionKind, home::Core, lifecycle::FrontDoorOp, Error};
+use crate::{diagnostics::TransactionKind, home::Core, Error};
 use worth_authz::{Ability, BranchOperation, GrantTarget};
 use worth_home::{ApprovalReadiness, Divergence, MergeOptions, Receipt, ReplayActor, ReplayAs};
 use worth_id::{BranchId, CommitId, EntityId};
@@ -85,7 +85,7 @@ impl<P: WorthProgram> SessionBranches<'_, P> {
     }
     /// Forget your own choices even after access to the source has lapsed.
     pub fn discard_merge_review(&self, source: BranchId) -> Result<(), Error> {
-        self.core().admit(FrontDoorOp::Branches)?;
+        self.core().require_open()?;
         let target = self.session.branch()?;
         self.core()
             .rel
@@ -134,7 +134,6 @@ impl<P> SessionBranches<'_, P> {
         let (core, actor) = (self.core(), self.session.reader());
         let principal = actor.principal();
         let by = ReplayActor::Principal(ReplayAs { actor, source });
-        let actor = (kind, principal);
 
         let mut note =
             |tx: &mut worth_relational::Tx| crate::write::note(core, tx, principal, None);
@@ -147,32 +146,34 @@ impl<P> SessionBranches<'_, P> {
             core.rel.cherry_pick(target, commit, by, Some(&mut note))
         };
         let receipt = replayed.map_err(|e| unknown_or(e, commit, (principal, source)))?;
-        if receipt.changed() {
-            core.announce(actor, target, &receipt);
-        }
+
         Ok(receipt)
     }
-    fn holder(&self, branch: BranchId, commit: CommitId) -> Result<BranchId, Error> {
-        let opened = (self.core()).try_open_view(branch, self.session.reader(), Some(commit))?;
-        match opened {
-            Some(_) => Ok(branch),
-            None => Err(worth_relational::Error::UnknownCommit(commit).into()),
-        }
-    }
-    /// Select a readable source. Replay checks it again inside the transaction.
+    /// Choose a readable source on one root. Replay authorizes it again.
     fn source_of(&self, target: BranchId, commit: CommitId) -> Result<BranchId, Error> {
-        if let Ok(own) = self.holder(target, commit) {
-            return Ok(own);
-        }
+        let viewer = self.core().open_view(target, self.session.reader(), None)?;
         let mut forbidden = None;
-        for branch in self.core().rel.branches()? {
-            let Ok(source) = self.holder(branch.id(), commit) else {
+        for source in
+            std::iter::once(target).chain(viewer.view.branches().filter(|id| *id != target))
+        {
+            let view = viewer.view.answer_on(source)?;
+            if !view.allows_on_branch(Ability::Enter)? {
                 continue;
-            };
-            match self.core().permits(source, BranchOperation::MergeAsSource) {
-                Ok(()) => return Ok(source),
-                Err(refused) => forbidden = Some(refused),
             }
+            match view.revision(commit) {
+                Err(worth_relational::Error::UnknownCommit(_)) => continue,
+                Err(error) => return Err(error.into()),
+                Ok(_) => {}
+            }
+            if source != target
+                && let Err(error) = view
+                    .branch_protection()?
+                    .require(BranchOperation::MergeAsSource, source)
+            {
+                forbidden = Some(Error::from(error));
+                continue;
+            }
+            return Ok(source);
         }
         Err(forbidden.unwrap_or(worth_relational::Error::UnknownCommit(commit).into()))
     }
@@ -229,8 +230,7 @@ pub(super) fn land(
         &options,
         Some(&mut |tx| crate::write::note(core, tx, actor.principal(), None)),
     )?;
-    let actor = (TransactionKind::Merge, actor.principal());
-    core.announce(actor, target, &receipt);
+
     Ok(receipt)
 }
 
@@ -248,7 +248,7 @@ pub(super) fn require_review(
     target: BranchId,
     source: BranchId,
 ) -> Result<(), Error> {
-    core.admit(FrontDoorOp::PreviewMerge)?;
+    core.require_open()?;
     core.require(target, reader, Ability::Enter)?;
     if let Err(refused) = core.require(target, reader, Ability::Merge) {
         core.require(target, reader, Ability::Approve)

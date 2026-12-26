@@ -37,7 +37,6 @@ use worth_store::BlobStore;
 
 use crate::disclose::Pinned;
 use crate::home::{Core, DisclosureFingerprint, Fenced};
-use crate::lifecycle::FrontDoorOp;
 use crate::{Error, Timestamp};
 
 /// One branch commit as one principal observes it. It never moves: commits
@@ -66,7 +65,7 @@ impl<P> PinnedSnapshot<P> {
         branch: BranchId,
         reader: impl Into<Reader>,
     ) -> Result<Self, Error> {
-        core.admit(FrontDoorOp::Read)?;
+        core.require_open()?;
         let reader = reader.into();
         let fenced = core.open_view(branch, reader, None)?;
         Ok(Self::from_view(core, fenced, reader))
@@ -79,7 +78,7 @@ impl<P> PinnedSnapshot<P> {
         reader: impl Into<Reader>,
         commit: CommitId,
     ) -> Result<Self, Error> {
-        core.admit(FrontDoorOp::Read)?;
+        core.require_open()?;
         let reader = reader.into();
         let fenced = core.open_view(branch, reader, Some(commit))?;
         Ok(Self::from_view(core, fenced, reader))

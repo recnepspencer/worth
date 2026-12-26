@@ -28,7 +28,7 @@ impl Home {
         let published = self.root()?;
         let Writer { shown, root, .. } = writer;
         if let Some(next) = step(shown, (&published, root))? {
-            self.install(next, wakes)?;
+            self.install(next, shown.installed_events(), wakes)?;
             self.shared.shown.notify_all();
         }
         Ok(())

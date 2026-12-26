@@ -70,14 +70,14 @@ fn field_type_narrow_numbers_refuse_values_they_cannot_hold_exactly() {
         Err(Error::Value(ValueError::OutOfRange { .. }))
     ));
     assert_eq!(i8::from_value(&Value::Int(-128)).expect("fits"), -128);
-    let half = Value::Float(CanonicalF64::from_f64(0.5));
+    let half = Value::Float(CanonicalF64::from_f64(0.5).expect("finite fixture"));
     assert_eq!(
         CanonicalF32::from_value(&half)
             .expect("exact in binary32")
             .to_f32(),
         0.5
     );
-    let tenth = Value::Float(CanonicalF64::from_f64(0.1));
+    let tenth = Value::Float(CanonicalF64::from_f64(0.1).expect("finite fixture"));
     assert!(matches!(
         CanonicalF32::from_value(&tenth),
         Err(Error::Value(ValueError::OutOfRange {

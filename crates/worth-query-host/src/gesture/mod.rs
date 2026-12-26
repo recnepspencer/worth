@@ -14,9 +14,7 @@ use worth_id::{BranchId, EntityId};
 use worth_query_decl::{Action, Declares, WorthAction};
 use worth_relational::Reader;
 
-use crate::diagnostics::TransactionKind;
 use crate::home::Core;
-use crate::lifecycle::FrontDoorOp;
 use crate::read::PinnedSnapshot;
 use crate::session::Session;
 use crate::write::{Acted, Draft, Run};
@@ -114,15 +112,15 @@ impl<P> WorkspaceGesture<P> {
     pub fn adopt_with_summary(mut self, summary: impl Into<String>) -> Result<Receipt, Error> {
         let mut summary = Some(summary.into());
         may_land(&self.core, self.parent, self.actor)?;
-        let actor = (TransactionKind::GestureAdopt, self.actor.principal());
+        let actor = self.actor.principal();
         let core = &self.core;
         let receipt = core.rel.adopt_gesture(
             self.gesture,
             ReplayActor::Principal(self.actor),
-            Some(&mut |tx| crate::write::note(core, tx, actor.1, summary.take())),
+            Some(&mut |tx| crate::write::note(core, tx, actor, summary.take())),
         )?;
         self.open = false;
-        core.announce(actor, self.parent, &receipt);
+
         Ok(receipt)
     }
 
@@ -136,7 +134,7 @@ impl<P> WorkspaceGesture<P> {
 
 /// Refuses unless `actor` may land a gesture's changes on `parent`.
 fn may_land(core: &Core, parent: BranchId, actor: Reader) -> Result<(), Error> {
-    core.admit(FrontDoorOp::Gesture)?;
+    core.require_open()?;
     core.require(parent, actor, Ability::Commit)?;
     core.permits(parent, BranchOperation::DirectWrite)
 }

@@ -9,14 +9,12 @@ use worth_query_decl::{
 use worth_relational::{ReadView, WatchFootprint};
 use worth_value::{decode_admitted, encode_column, DecodeBudget, Value};
 
-use super::{keys, Confined, Dependency, Error, MemoDisclosure, Pinned, DIFF_PAGE};
+use super::{Confined, Error, MemoDisclosure, MemoField, Pinned, DIFF_PAGE};
 use crate::disclose::{disclose_fields, DisclosedEntity};
-use crate::memo::Selector;
+use crate::memo::Probe;
 use crate::query::{self, Cursor, Matcher, QueryCall, QueryPage, Window};
 use crate::read::{
-    coverage::coverage,
     pairs::{PairsOf, Side},
-    settled::partitioned,
     SettledPage,
 };
 use crate::schema::{EntityLayout, IndexPlan, Predicate};
@@ -33,11 +31,7 @@ impl<P> Confined<'_, P> {
             self.admit_query(I::INDEX.on())?;
             let name = I::INDEX.name();
             let answer = self.snapshot.settled::<I>(probe);
-            self.track_settled(
-                Selector::Spatial(name),
-                spatial_operands(name, probe)?,
-                answer,
-            )
+            self.track_settled(Probe::Spatial(name), spatial_operands(name, probe)?, answer)
         })
     }
 
@@ -81,7 +75,7 @@ impl<P> Confined<'_, P> {
             self.admit_query(W::Row::ROW_NAME)?;
             let asked = asked?;
             self.track_settled(
-                Selector::Pairs(W::NAME),
+                Probe::Pairs(W::NAME),
                 encode_column(&asked)?.into_vec(),
                 self.snapshot.paired::<W>(&asked),
             )
@@ -90,7 +84,7 @@ impl<P> Confined<'_, P> {
 
     fn track_settled<R: worth_query_decl::WorthSettledRow>(
         &self,
-        selector: Selector,
+        selector: Probe,
         operands: Vec<u8>,
         answer: Result<SettledPage<R>, Error>,
     ) -> Result<SettledPage<R>, Error> {
@@ -162,7 +156,7 @@ impl<P> Confined<'_, P> {
                 return answer;
             }
             self.track(
-                Selector::Query(Q::QUERY.name()),
+                Probe::Query(Q::QUERY.name()),
                 encode_column(&params)?.into_vec(),
                 answer,
             )
@@ -194,21 +188,22 @@ impl<P> Confined<'_, P> {
             if !self.queries {
                 return answer;
             }
-            self.track(Selector::Spatial(name), operands, answer)
+            self.track(Probe::Spatial(name), operands, answer)
         })
     }
 
     fn track<T>(
         &self,
-        selector: Selector,
+        selector: Probe,
         operands: Vec<u8>,
         answer: Result<T, Error>,
     ) -> Result<T, Error> {
         let mut evidence = self.call.evidence.borrow_mut();
         if answer.is_ok() {
-            evidence
-                .dependencies
-                .insert(Dependency::Predicate(selector, operands));
+            evidence.observe(
+                &self.snapshot.pinned,
+                MemoField::Predicate(selector, operands),
+            );
         } else {
             // A handled refusal need not have a valid predicate to replay.
             evidence.incomplete = true;
@@ -256,20 +251,17 @@ fn parameters(bytes: &[u8]) -> Result<Vec<QueryParam>, Error> {
 pub(super) fn valid(
     pinned: &Pinned,
     disclosure: &MemoDisclosure,
-    from: worth_id::CommitId,
-    predicates: BTreeMap<Selector, Vec<&[u8]>>,
+    old: &ReadView,
+    predicates: BTreeMap<Probe, Vec<&[u8]>>,
 ) -> Result<bool, Error> {
     if predicates.is_empty() {
         return Ok(true);
     }
-    let Some(old) = keys::previous(pinned, disclosure, from)? else {
-        return Ok(false);
-    };
     let core = &pinned.core;
-    let views = [&old.view, disclosure.view.as_ref()];
+    let views = [old, disclosure.view.as_ref()];
     for (selector, operands) in predicates {
         let unchanged = match selector {
-            Selector::Spatial(name) => {
+            Probe::Spatial(name) => {
                 let index = core.lowered.index(name)?;
                 let IndexPlan::Spatial {
                     field, partition, ..
@@ -285,39 +277,24 @@ pub(super) fn valid(
                 let watch = layout.slots.iter().fold(WatchFootprint::new(), |w, slot| {
                     w.with(layout.table, slot.aspect)
                 });
-                let probes = operands.into_iter().map(|bytes| {
-                    Ok::<_, Error>(if partition.is_some() {
-                        let (key, area) = decode_admitted(bytes, DecodeBudget::STORED)?;
-                        IndexProbe::OverlapsIn(key, area)
-                    } else {
-                        IndexProbe::Overlaps(decode_admitted(bytes, DecodeBudget::STORED)?)
+                let regions = operands
+                    .into_iter()
+                    .map(|bytes| {
+                        let probe = if partition.is_some() {
+                            let (key, area) = decode_admitted(bytes, DecodeBudget::STORED)?;
+                            IndexProbe::OverlapsIn(key, area)
+                        } else {
+                            IndexProbe::Overlaps(decode_admitted(bytes, DecodeBudget::STORED)?)
+                        };
+                        Predicate::new(name, index.plan, &probe)
                     })
-                });
-                let probes = probes.collect::<Result<Vec<_>, _>>()?;
-                for probe in &probes {
-                    if let Some((by, side, key)) = partitioned(&core.lowered, name, probe)? {
-                        let [old, new] = views
-                            .map(|view| coverage(view, &core.lowered, (by.table, &[side], key)));
-                        if old? != new? {
-                            return Ok(false);
-                        }
-                    }
-                }
-                let regions = probes
-                    .iter()
-                    .map(|probe| Predicate::new(name, index.plan, probe))
                     .collect::<Result<Vec<_>, Error>>()?;
                 unaffected(views, &watch, (layout, &fields), |row| {
                     regions.iter().any(|region| row.matches(region))
                 })?
             }
-            Selector::Pairs(name) => {
-                let mut pairs = core.program.parts().pair_producers.iter();
-                let row = pairs.find(|pair| pair.name() == name).map(|pair| pair.row);
-                let by = row.and_then(|row| core.lowered.settling(row.layout().table()));
-                let Some(by) = by else {
-                    return Ok(false);
-                };
+            Probe::Pairs(name) => {
+                let by = core.lowered.settled_by(name)?;
                 let mut same = true;
                 for bytes in operands {
                     let asked: PairsOf = decode_admitted(bytes, DecodeBudget::STORED)?;
@@ -326,7 +303,7 @@ pub(super) fn valid(
                 }
                 same
             }
-            Selector::Query(name) => {
+            Probe::Query(name) => {
                 let (decl, _) = core.lowered.registered_query(&core.program, name)?;
                 let matchers = operands
                     .into_iter()

@@ -9,13 +9,11 @@ use std::{
 };
 use worth_id::{BranchId, Derivation, Domain, EntityId, SchemaAspectId, Stamp};
 use worth_relational::{
-    admit, expectation_digest, key_entities, ConflictReason, Error, Expectation, KeyDecision,
-    KeyedRunOp, Reader, ReplayEffects, RetireKeyedRunsOp, RowKey, SystemCluster, Tx, PRESENCE,
+    admit, expectation_digest, key_entities, Error, Expectation, KeyDecision, KeyedRunOp, Reader,
+    ReplayEffects, RetireKeyedRunsOp, RowKey, SystemCluster, Tx, DEFAULT_RACE_RETRY_LIMIT,
+    PRESENCE,
 };
 use worth_value::{Timestamp, Value};
-
-/// How many times a run whose read set moved is re-run before the fence conflict is answered.
-const ATTEMPTS: usize = 8;
 
 /// One keyed request: who runs it, under which key, the caller's digest of its payload, when the
 /// caller first issued it, and the preconditions it states. Everything a retry is compared on is
@@ -209,7 +207,7 @@ impl Home {
             return Ok(KeyedOutcome::InFlight);
         };
         let key = run_key(run.branch, run.key);
-        for _ in 0..ATTEMPTS {
+        for _ in 0..DEFAULT_RACE_RETRY_LIMIT {
             let mut tx = self.begin_tx(&pass, run.branch, Some(run.reader))?;
             let digest = bound(&run)?;
             let decision = tx.decide_key(
@@ -236,16 +234,14 @@ impl Home {
                 CommitOutcome::Committed(receipt) => {
                     return Ok(KeyedOutcome::Executed(answer, Landed::Published(receipt)))
                 }
-                CommitOutcome::ProvenNoEffect(Error::Conflict(
-                    ConflictReason::ReadSetChanged | ConflictReason::WriteWrite,
-                )) if !fenced => {}
+                CommitOutcome::ProvenNoEffect(error) if !fenced && error.is_lost_race() => {}
                 CommitOutcome::ProvenNoEffect(refused) => return Err(refused.into()),
                 CommitOutcome::Indeterminate(error) => {
                     return Ok(KeyedOutcome::Indeterminate(error))
                 }
             }
         }
-        Err(Error::Conflict(ConflictReason::ReadSetChanged).into())
+        Err(Error::Contended.into())
     }
     /// The durable watermark below which keyed receipts may be retired.
     pub fn idempotency_retention_watermark(&self) -> Result<Option<Timestamp>, Error> {

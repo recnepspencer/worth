@@ -13,7 +13,6 @@ use super::Session;
 use crate::{
     error::Unknown,
     home::{Core, Standing},
-    lifecycle::FrontDoorOp,
     EffectPosture, Error, Home,
 };
 use worth_authz::{Ability, BranchProtection, Rights};
@@ -83,7 +82,7 @@ impl<P: worth_query_decl::WorthProgram> Home<P> {
         if !std::sync::Arc::ptr_eq(&self.core, &source.core) {
             return Err(Error::BranchName { exists: false });
         }
-        self.core.admit(FrontDoorOp::Branches)?;
+        self.core.require_open()?;
         let from = source.branch()?;
         let reader = source.reader();
         let protection =
@@ -135,7 +134,7 @@ impl<'s, P> SessionBranches<'s, P> {
     /// and ignores them for changing branch rights (`Fork`, `Merge`, `Protect`, `Delete`). A
     /// branch that does not exist refuses alike.
     pub(super) fn require(&self, branch: BranchId, ability: Ability) -> Result<(), Error> {
-        self.core().admit(FrontDoorOp::Branches)?;
+        self.core().require_open()?;
         self.core().require(branch, self.session.reader(), ability)
     }
     /// Forks the session's branch as `name`, durable, inheriting every branch grant.
@@ -183,7 +182,7 @@ impl<'s, P> SessionBranches<'s, P> {
     /// The branch named `name`; a branch the principal may not read is
     /// not found, exactly like one that does not exist.
     pub fn lookup(&self, name: &str) -> Result<BranchId, Error> {
-        self.core().admit(FrontDoorOp::Branches)?;
+        self.core().require_open()?;
         match lookup(self.core(), name)? {
             Some(branch) if self.readable(branch)? => Ok(branch),
             _ => Err(Error::BranchName { exists: false }),
@@ -192,15 +191,8 @@ impl<'s, P> SessionBranches<'s, P> {
     /// Every named branch the principal may read whose name starts with `prefix`, in name order.
     pub fn list(&self, prefix: &str) -> Result<Vec<(String, BranchId)>, Error> {
         let core = self.core();
-        core.admit(FrontDoorOp::Branches)?;
-        let mut named = Vec::new();
-        for (name, branch) in core.rel.home_records()?.branch_names()? {
-            if name.starts_with(prefix) && self.readable(branch)? {
-                named.push((name, branch));
-            }
-        }
-        named.sort();
-        Ok(named)
+        core.require_open()?;
+        Ok(core.rel.visible_branches(self.session.reader(), prefix)?)
     }
     /// Whether the principal may enter `branch`.
     fn readable(&self, branch: BranchId) -> Result<bool, Error> {

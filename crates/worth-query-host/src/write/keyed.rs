@@ -19,7 +19,6 @@ use super::preview::Staging;
 use super::{Acted, Draft};
 use crate::error::IdempotencyUnknownReason;
 use crate::home::Core;
-use crate::lifecycle::FrontDoorOp;
 use crate::Error;
 
 /// An idempotency key: windowed by the instant its caller first issued
@@ -115,7 +114,7 @@ pub(super) fn run<P, A, R, T: From<Acted<R>>, E: From<Error>>(
     mut write: impl FnMut(&mut Draft<'_, P, A>) -> Result<R, E>,
     mut staging: Option<&mut Staging<'_, R, T, E>>,
 ) -> Result<T, E> {
-    core.admit(FrontDoorOp::KeyedRun)?;
+    core.require_open()?;
     let mut run =
         KeyedRun::new(branch, actor, key.raw, request, key.issued()).requiring(action.required());
     if staging.is_some() {
@@ -134,7 +133,7 @@ pub(super) fn run<P, A, R, T: From<Acted<R>>, E: From<Error>>(
         let acted = match outcome? {
             KeyedOutcome::Executed(answer, landed) => match landed {
                 Landed::Published(receipt) => {
-                    let committed = super::act::landed(core, (branch, actor), receipt, attempts);
+                    let committed = super::act::landed(branch, receipt, attempts);
                     Acted::Executed(answer, committed)
                 }
                 Landed::Staged(preview) => {

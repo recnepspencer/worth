@@ -17,7 +17,6 @@ use worth_store::BlobId;
 use worth_value::BlobRef;
 
 use crate::home::Core;
-use crate::lifecycle::FrontDoorOp;
 use crate::read::PinnedSnapshot;
 use crate::session::Session;
 use crate::Error;
@@ -72,7 +71,7 @@ impl<P> Session<P> {
         name: &str,
         budget: ExecutionBudget,
     ) -> Result<ManagedComputeJob<P>, Error> {
-        self.core.admit(FrontDoorOp::Compute)?;
+        self.core.require_open()?;
         let snapshot = self.pin()?;
         let key = job_key(&snapshot, name)?;
         Ok(ManagedComputeJob {
@@ -99,7 +98,7 @@ impl<P> ManagedComputeJob<P> {
         &self,
         job: impl FnOnce(&mut JobContext<'_, P>) -> Result<R, Error>,
     ) -> Result<(R, WorkLedger), Error> {
-        self.core.admit(FrontDoorOp::Compute)?;
+        self.core.require_open()?;
         let checkpoint = self.checkpointed()?;
         let work = issue_root_work(self.core.config.workers, self.budget, self.cancel.token())
             .reporting(&self.core.lowered.settlement.helpers);
@@ -125,7 +124,7 @@ impl<P> ManagedComputeJob<P> {
 
     /// The job's last checkpoint, if it made one.
     pub fn checkpointed(&self) -> Result<Option<BlobRef>, Error> {
-        self.core.admit(FrontDoorOp::Compute)?;
+        self.core.require_open()?;
         Ok(self
             .core
             .rel
@@ -135,7 +134,7 @@ impl<P> ManagedComputeJob<P> {
 
     /// Forgets the job's checkpoint once its result is kept.
     pub fn finish(&self) -> Result<(), Error> {
-        self.core.admit(FrontDoorOp::Compute)?;
+        self.core.require_open()?;
         self.core
             .rel
             .change_records(RecordChange::RemoveCheckpoint { job: self.key })?;
@@ -176,7 +175,7 @@ impl<P> JobContext<'_, P> {
     pub fn checkpoint(&mut self, state: &[u8]) -> Result<BlobRef, Error> {
         self.check_stop()?;
         let core = &self.job.core;
-        core.admit(FrontDoorOp::Compute)?;
+        core.require_open()?;
         let mut writer = core.rel.stage_blob()?;
         writer.push(state)?;
         let pin = writer.commit_pinned()?;
