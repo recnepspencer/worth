@@ -51,7 +51,9 @@ impl Publication {
         }
     }
     fn advance(&mut self, waiting: Waiting, newest: Option<&Arc<DbRoot>>) -> Result<(), Error> {
-        let before = (waiting.showing.reconcile
+        let before = (waiting.staged.branch.is_some()
+            || waiting.staged.moves_branch_set()
+            || waiting.showing.reconcile
             || waiting.showing.posture.is_some()
             || !waiting.staged.changes.is_empty())
         .then(|| self.root.clone());
@@ -76,12 +78,16 @@ impl Publication {
 /// Appended deltas readers cannot see yet, by LSN.
 #[derive(Default)]
 pub(crate) struct Shown {
+    // A memory-only delta may become visible before an earlier sync.
+    // Release diagnostics only through the first gap in the log.
+    events: std::collections::VecDeque<crate::TransactionEvent>,
     waiting: BTreeMap<u64, Waiting>,
     covered: u64,
 }
 
 /// How one appended delta may be shown.
 pub(super) struct Showing {
+    pub(super) event: Option<crate::TransactionEvent>,
     pub(super) reconcile: bool,
     pub(super) posture: Option<PostureChange>,
     /// Only a confirmed Store floor can satisfy a strict delta.
@@ -95,6 +101,13 @@ pub(super) enum Need {
     Covered,
 }
 impl Shown {
+    pub(super) fn installed_events(
+        &mut self,
+    ) -> impl Iterator<Item = crate::TransactionEvent> + '_ {
+        let end = self.contiguous_end(u64::MAX);
+        std::iter::from_fn(move || self.events.pop_front_if(|event| event.lsn <= end))
+    }
+
     /// Highest unresolved position in the writer snapshot. A visible
     /// sparse append cannot stand in for a missing predecessor.
     pub(super) fn pending_through(&self) -> Option<u64> {
@@ -135,8 +148,9 @@ impl Shown {
         (published, newest): (&Arc<DbRoot>, &Arc<DbRoot>),
         staged: Arc<Staged>,
         at: LogPosition,
-        showing: Showing,
+        mut showing: Showing,
     ) -> Result<Option<Publication>, Error> {
+        self.events.extend(showing.event.take());
         let waiting = Waiting {
             staged,
             at,

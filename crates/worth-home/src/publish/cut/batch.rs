@@ -104,7 +104,7 @@ impl Batch {
         self.push(
             home,
             prepared.staged,
-            prepared.sync,
+            (prepared.sync, prepared.event),
             (next, at),
             (bytes, prepared.named),
         )?;
@@ -178,7 +178,7 @@ impl Batch {
         let (staged, need) = self.push(
             home,
             prepared.staged,
-            prepared.sync,
+            (prepared.sync, prepared.event),
             (next, at),
             (bytes, prepared.named),
         )?;
@@ -194,7 +194,7 @@ impl Batch {
         &mut self,
         home: &Home,
         staged: Staged,
-        sync: bool,
+        (sync, event): (bool, Option<crate::TransactionEvent>),
         (next, at): (DbRoot, LogPosition),
         (bytes, named): (Vec<u8>, Option<Reachability>),
     ) -> Result<(Arc<Staged>, Need), Error> {
@@ -207,6 +207,11 @@ impl Batch {
         }
         let staged = Arc::new(staged);
         let showing = Showing {
+            event: event.map(|mut event| {
+                event.lsn = at.lsn;
+                event.commit = staged.commit;
+                event
+            }),
             reconcile: staged.moves_reconciliation(&self.root),
             posture: home.posture_change(at.lsn, &staged, (&self.root, &next)),
             need: if sync { Need::Covered } else { Need::Assigned },

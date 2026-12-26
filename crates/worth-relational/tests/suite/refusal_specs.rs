@@ -74,6 +74,7 @@ every_variant! {
     Error::Conflict(ConflictReason::Rewound) => Error::Conflict(ConflictReason::Rewound),
     Error::Conflict(ConflictReason::ObservationUnavailable) => Error::Conflict(ConflictReason::ObservationUnavailable),
     Error::Conflict(ConflictReason::BranchGone) => Error::Conflict(ConflictReason::BranchGone),
+    Error::Contended => Error::Contended,
     Error::HeadMoved { .. } => Error::HeadMoved { branch: BranchId::new(1) },
     Error::LeaseChanged => Error::LeaseChanged,
     Error::SharingMoved { .. } => Error::SharingMoved { branch: BranchId::new(1) },

@@ -210,9 +210,9 @@
 //   crates/worth-relational/src/view/fresh_auth.rs: ReadView::step_up
 //   crates/worth-relational/src/commit/fresh_auth.rs: Tx::spend_fresh_auth
 //   crates/worth-query-host/src/read/memo/mod.rs: PinnedSnapshot::produce,
-//     memo_key, recipe
-//   crates/worth-query-host/src/memo/store.rs: MemoStore::acquire,
-//     MemoStore::record
+//     recipe
+//   crates/worth-query-host/src/memo/store.rs: MemoStore::acquire
+//   crates/worth-query-host/src/memo/resident.rs: MemoStore::record
 //   crates/worth-home/src/publish/driving.rs: reserve, Home::finish_send
 //   crates/worth-home/src/effects.rs: Home::report
 //   crates/worth-home/src/open.rs: Home::open_shared
@@ -252,7 +252,7 @@
 //   the rest of the tier-two memo: shared flights
 //     (crates/worth-query-host/src/memo/store.rs), outputs persisted across a
 //     reopen (crates/worth-query-host/src/read/memo/persisted.rs), and footprint
-//     versions and their restarts (crates/worth-query-host/src/memo/clock.rs);
+//     frontiers (crates/worth-relational/src/readings/branch.rs);
 //   worth-signal obligations and debounce (AsyncAndTemporalLifecycle.qnt);
 //   step-up freshness windows, intent binding and proof principal checks
 //     (`AuthChallengePolicy::decide` in worth-authz): every proof here is

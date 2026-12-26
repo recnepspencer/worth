@@ -18,13 +18,11 @@ mod canonical_bytes;
 mod custody_gate;
 mod naming;
 mod reconciler;
-mod signed_delta;
 
 pub use custody_gate::{check_effect_rewind, CustodyVerdict};
 pub use naming::{decide_naming, NamingVerdict};
 pub use reconciler::{
-    check_all_bases_agree, reconcile_additive_set, reconcile_counter, reconcile_field,
-    reconcile_lww, reconcile_prefer_richer, CounterEvent, FieldOutcome, FieldPresence, FieldSides,
-    LwwWrite, MergePolicy, RicherOutcome, SetEntry, Versions, Winner,
+    check_all_bases_agree, reconcile_additive_set, reconcile_field, reconcile_lww,
+    reconcile_prefer_richer, shared_weight, FieldOutcome, FieldPresence, FieldSides, LwwWrite,
+    MergePolicy, RicherOutcome, SetEntry, Versions, Winner,
 };
-pub use signed_delta::{Sign, SignedDelta};

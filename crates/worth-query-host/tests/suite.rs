@@ -11,6 +11,7 @@
 )]
 
 mod suite {
+    mod finite_floats;
     mod fixture;
     mod inert_rollout;
 

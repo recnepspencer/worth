@@ -211,6 +211,11 @@ impl Tx {
     /// Inserts an entity with a caller-chosen identity.
     pub fn insert(&mut self, entity: EntityId, cluster: u64, scope: ScopeKey) -> Result<(), Error> {
         self.schema.require_authored(entity.table())?;
+        if self.schema.authored_witnesses(entity.table()) || scope == ScopeKey::WITNESSED {
+            return Err(Error::Schema(
+                "witnessed rows require an action and witnesses",
+            ));
+        }
         if cluster >= RESERVED_CLUSTERS {
             return Err(Error::ReservedCluster(cluster));
         }

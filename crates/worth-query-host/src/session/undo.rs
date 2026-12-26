@@ -1,5 +1,5 @@
 //! The session's view of the history tree: undo, redo with choices, line
-//! checkout and bookmarks — each O(1), none discarding a future. Moving a
+//! checkout and bookmarks — without discarding a future. Moving a
 //! head needs `Write` on the line itself and a branch that admits direct
 //! writes; switching to a line needs `Read` on it. Lines, bookmarks and
 //! redo choices list only branches the principal may read, and whether a
@@ -7,14 +7,13 @@
 //! it stands on.
 
 use worth_authz::{Ability, BranchOperation};
-use worth_home::Receipt;
+
 use worth_id::BranchId;
 
 use super::Session;
-use crate::diagnostics::TransactionKind;
+
 use crate::history::{self, Bookmark, HistoryLine, HistoryStep};
 use crate::home::Standing;
-use crate::lifecycle::FrontDoorOp;
 use crate::{Error, Unknown};
 use worth_home::ForkNote;
 
@@ -39,7 +38,7 @@ impl<'s, P> SessionUndo<'s, P> {
     /// Refuses unless the session may move `line`'s head.
     fn may_move(&self, line: BranchId) -> Result<(), Error> {
         let core = &self.session.core;
-        core.admit(FrontDoorOp::History)?;
+        core.require_open()?;
         core.require(
             line,
             crate::write::writer(self.session.reader()),
@@ -51,24 +50,19 @@ impl<'s, P> SessionUndo<'s, P> {
     /// Refuses unless the session may stand on `line`.
     fn may_read(&self, line: BranchId) -> Result<(), Error> {
         let core = &self.session.core;
-        core.admit(FrontDoorOp::History)?;
+        core.require_open()?;
         core.require(line, self.session.reader(), Ability::Enter)
     }
 
     /// Bookmark `name` if the principal may read its pin; a bookmark
     /// `bookmarks` hides answers as unknown, so its name cannot be probed.
     fn visible_bookmark(&self, name: &str) -> Result<Bookmark, Error> {
-        self.session.core.admit(FrontDoorOp::History)?;
+        self.session.core.require_open()?;
         let mark = history::bookmark(&self.session.core, name)?;
         match self.session.readable(mark.pin())? {
             true => Ok(mark),
             false => Err(Error::UnknownBookmark),
         }
-    }
-
-    fn moved(&self, kind: TransactionKind, line: BranchId, receipt: &Receipt) {
-        let actor = (kind, self.session.principal());
-        self.session.core.announce(actor, line, receipt)
     }
 
     /// Refuses unless the session may switch to `line`. A line that is
@@ -79,7 +73,7 @@ impl<'s, P> SessionUndo<'s, P> {
     /// one the session may not enter refuse alike, naming `line`.
     fn reachable(&self, line: BranchId) -> Result<Option<HistoryStep>, Error> {
         let core = &self.session.core;
-        core.admit(FrontDoorOp::History)?;
+        core.require_open()?;
         let held = Unknown::Branch.absent(core.rel.branch(line).map_err(Error::from))?;
         let shut_out = !self.session.readable(self.session.branch()?)?;
         if held.is_some() || shut_out || !history::truncated(core, line)? {
@@ -94,7 +88,7 @@ impl<'s, P> SessionUndo<'s, P> {
         let line = self.session.branch()?;
         self.may_move(line)?;
         let receipt = history::undo(&self.session.core, line, self.session.reader())?;
-        self.moved(TransactionKind::Undo, line, &receipt);
+
         let head = receipt
             .commit()
             .ok_or(worth_relational::Error::Corrupt("undo without head"))?;
@@ -103,7 +97,7 @@ impl<'s, P> SessionUndo<'s, P> {
 
     /// Every line whose next step continues from the session's head.
     pub fn redo_choices(&self) -> Result<Vec<BranchId>, Error> {
-        self.session.core.admit(FrontDoorOp::History)?;
+        self.session.core.require_open()?;
         let visible = |branch| self.session.readable(branch);
         history::redo_choices(&self.session.core, self.session.branch()?, &visible)
     }
@@ -119,7 +113,7 @@ impl<'s, P> SessionUndo<'s, P> {
 
     /// Continues along `line`: redoes one group in place when it is the
     /// session's line; otherwise switches to it, and redoes its next group
-    /// when it waits at the same head. O(1) either way.
+    /// when it waits at the same head.
     pub fn redo_to(&self, line: BranchId) -> Result<HistoryStep, Error> {
         if let Some(boundary) = self.reachable(line)? {
             return Ok(boundary);
@@ -133,9 +127,8 @@ impl<'s, P> SessionUndo<'s, P> {
         let reference = core.rel.branch(line)?;
         if reference.head() == head && reference.redo_tip().is_some() {
             self.may_move(line)?;
-            let receipt = core.rel.redo(line, Some(self.session.reader()))?;
+            core.rel.redo(line, Some(self.session.reader()))?;
             self.session.settle(target)?;
-            self.moved(TransactionKind::Redo, line, &receipt);
         } else {
             self.may_read(line)?;
             self.session.settle(target)?;
@@ -159,7 +152,7 @@ impl<'s, P> SessionUndo<'s, P> {
 
     /// Every live line of the tree the principal may read, oldest first.
     pub fn lines(&self) -> Result<Vec<HistoryLine>, Error> {
-        self.session.core.admit(FrontDoorOp::History)?;
+        self.session.core.require_open()?;
         let mut visible = Vec::new();
         for line in history::lines(&self.session.core)? {
             if self.session.readable(line.line())? {
@@ -171,7 +164,7 @@ impl<'s, P> SessionUndo<'s, P> {
 
     /// Every bookmark whose pin the principal may read, oldest first.
     pub fn bookmarks(&self) -> Result<Vec<Bookmark>, Error> {
-        self.session.core.admit(FrontDoorOp::History)?;
+        self.session.core.require_open()?;
         let mut visible = Vec::new();
         for mark in history::bookmarks(&self.session.core)? {
             if self.session.readable(mark.pin())? {

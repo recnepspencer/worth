@@ -61,6 +61,16 @@ jobs:
         env:
           OWNERSHIP_BASE: ${{ steps.selftest.outputs.base }}
         run: python3 -B tools/v2_guard.py --blast-radius --table --ownership-base "$OWNERSHIP_BASE"
+      - name: Check each application against the public WORTH rules
+        run: |
+          for app in packages/*/; do
+            echo "Checking $app"
+            args=(--root "$app")
+            if [[ -f "${app}worth_app_guard.json" ]]; then
+              args+=(--manifest "${app}worth_app_guard.json")
+            fi
+            python3 -B tools/worth_app_guard/check.py "${args[@]}"
+          done
       - name: Every self-test case still finds its anchor
         # Under a second: the files and text the self-test plants at, so a
         # change that moves one fails here rather than at the next full run.

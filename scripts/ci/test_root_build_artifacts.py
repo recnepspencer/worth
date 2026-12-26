@@ -40,7 +40,7 @@ class RootBuildArtifactTests(unittest.TestCase):
         self.write("target/lane-evidence/local.log")
         self.write("target-native/debug/local.bin")
         for source in ("src/target/owner.rs", "src/target-admission/owner.rs",
-                       "scripts/test_cost/slots/sample.json"):
+                       "scripts/fixtures/sample.json"):
             self.write(source)
             self.git("add", source)
         result = self.check()

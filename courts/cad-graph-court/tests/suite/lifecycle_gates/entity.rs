@@ -1,16 +1,19 @@
-//! What each stage of `EntityLifecycle::ALL` admits is what an entity in
-//! that stage does: writes, and the conflict a concurrent edit on another
-//! branch meets when the two merge.
-
+//! Only live entities accept writes. Deletion conflicts with an edit on a fork.
 use worth_home::ForkNote;
 use worth_id::EntityId;
 use worth_relational::{
-    ConflictKind, DurabilityPolicy, EditConflict, EntityLifecycle, Error, HomeLifecycle,
-    Resolutions, Tx, Writability, MAIN,
+    ConflictKind, DurabilityPolicy, Error, HomeLifecycle, Resolutions, Tx, MAIN,
 };
 use worth_value::Value;
 
 use super::world::{World, GRANTED, ITEM, VALUE};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum EntityLifecycle {
+    Absent,
+    Live,
+    Deleted,
+}
 
 fn write(tx: &mut Tx, entity: EntityId, value: i64) -> Result<(), Error> {
     tx.put(entity, VALUE, vec![Value::Int(value)])
@@ -31,14 +34,14 @@ fn in_stage(world: &World, stage: EntityLifecycle) -> EntityId {
 
 /// Edits `entity` on a fork, puts it in `stage` on `MAIN` (editing it
 /// there when live), and answers the conflict a merge of the fork meets.
-fn concurrent_edit(stage: EntityLifecycle) -> EditConflict {
+fn concurrent_edit(stage: EntityLifecycle) -> Option<ConflictKind> {
     let world = World::new(HomeLifecycle::Open, GRANTED);
     let fork = world
         .home
         .fork(MAIN, DurabilityPolicy::MemoryOnly, ForkNote::None)
         .unwrap();
     let entity = match stage {
-        EntityLifecycle::Absent => return EditConflict::NothingToEdit,
+        EntityLifecycle::Absent => return None,
         EntityLifecycle::Live | EntityLifecycle::Deleted => world.item,
     };
     world.home.act(fork, |tx| write(tx, entity, 40)).unwrap();
@@ -53,25 +56,27 @@ fn concurrent_edit(stage: EntityLifecycle) -> EditConflict {
         .filter(|conflict| conflict.entity() == entity)
         .map(|conflict| conflict.kind())
         .collect();
-    match kinds.as_slice() {
-        [kind, ..] => EditConflict::Conflicts(*kind),
-        [] => EditConflict::NothingToEdit,
-    }
+    kinds.first().copied()
 }
 
 #[test]
-fn each_entity_stage_admits_the_writes_and_meets_the_conflicts_its_spec_states() {
-    for &stage in EntityLifecycle::ALL {
+fn only_live_entities_accept_writes_and_deletions_conflict_with_edits() {
+    use EntityLifecycle::{Absent, Deleted, Live};
+    for (stage, expected) in [
+        (Absent, None),
+        (Live, Some(ConflictKind::BothModified)),
+        (Deleted, Some(ConflictKind::ModifyDelete)),
+    ] {
         let world = World::new(HomeLifecycle::Open, GRANTED);
         let entity = in_stage(&world, stage);
         let written = world.home.act(MAIN, |tx| write(tx, entity, 7));
         let writability = match written {
-            Ok(_) => Writability::Writable,
-            Err(Error::UnknownEntity(at)) if at == entity => Writability::Refused,
+            Ok(_) => true,
+            Err(Error::UnknownEntity(at)) if at == entity => false,
             Err(other) => panic!("{stage:?} refused a write as {other:?}"),
         };
-        let spec = stage.spec();
-        assert_eq!(writability, spec.writable, "{stage:?}");
-        assert_eq!(concurrent_edit(stage), spec.concurrent_edit, "{stage:?}");
+
+        assert_eq!(writability, stage == Live, "{stage:?}");
+        assert_eq!(concurrent_edit(stage), expected, "{stage:?}");
     }
 }

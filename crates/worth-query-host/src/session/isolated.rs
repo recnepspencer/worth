@@ -71,7 +71,7 @@ impl<P> IsolatedHome<P> {
         limit: usize,
     ) -> Result<CommitLogPage, Error> {
         let core = &self.home.core;
-        core.admit(crate::lifecycle::FrontDoorOp::CommitLog)?;
+        core.require_open()?;
         let fenced = core
             .open_view(branch, Reader::new(principal), None)
             .map_err(concealed)?;

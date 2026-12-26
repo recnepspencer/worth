@@ -82,6 +82,7 @@ pub(crate) fn record_with_commit(
 
 /// A delta decided, staged and encoded, waiting for the home lane.
 struct Prepared {
+    event: Option<crate::TransactionEvent>,
     validity: Validity,
     /// The blobs the delta names, taken from it before it is encoded
     /// while an archive hold is active.
@@ -140,6 +141,7 @@ impl Home {
         }
         let write_through = is_memo_save_only(&delta);
         Ok(Prepared {
+            event: crate::TransactionEvent::staged(&delta, &validity),
             named: self
                 .store()
                 .archive_holding()

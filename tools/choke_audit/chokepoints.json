@@ -400,7 +400,7 @@
       "crates": ["worth-relational", "worth-home", "worth-query-host", "worth-http", "worth-net", "worth-devtools"],
       "match": {"kind": "method", "names": ["take_spends", "land"]},
       "allow": [
-        {"file": "crates/worth-home/src/session.rs", "fn": "Submission::details"},
+        {"file": "crates/worth-home/src/publish/group.rs", "fn": "Submission::details"},
         {"file": "crates/worth-home/src/publish/cut.rs", "fn": "Cut::resolve"}
       ],
       "why": "vouches that a step-up was spent outside the cut that published and flushed the commit spending it"
@@ -630,7 +630,7 @@
      "why": "only the store's WAL owner frames a record; a caller hands the store bytes, never a validated or chunked frame"},
     {"id": "wal-chunk-encoder", "file": "crates/worth-store/src/wal/frame.rs", "item": "ChunkedRecord::encode_chunk", "max": "pub(crate)",
      "why": "chunk frames are encoded only from a record the WAL owner validated, stamped and holds"},
-    {"id": "host-branch-protection", "file": "crates/worth-query-host/src/home/mod.rs", "item": "Core::protect_as", "max": "private",
+    {"id": "host-branch-protection", "file": "crates/worth-query-host/src/home/mod.rs", "item": "Core::initialize_main", "max": "private",
      "why": "a branch takes the protection its program's rules declare only where the front door names it"},
     {"id": "host-home-row-admission", "file": "crates/worth-query-host/src/session/records.rs", "item": "Session::admit_home", "max": "private",
      "why": "a home-row read or write is admitted only by the records module that performs it"},

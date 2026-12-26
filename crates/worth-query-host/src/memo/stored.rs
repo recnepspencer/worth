@@ -1,11 +1,11 @@
-//! The layout of a durable memo row: the slot's full binding, the branch
-//! and commit it was computed at, the declaration that wrote it, the typed
-//! output and what the output depends on. A row says of itself whether the
-//! installed program can still answer from it, so storage maintenance asks
-//! without a reading, a principal or the blob its output spilled to.
+//! Durable memo rows bind a recipe, audience, footprint and producing
+//! commit to a typed output and its observations. Maintenance can check
+//! the declaration without reading a spilled output.
 
 mod inputs;
-pub(crate) use inputs::Input;
+mod names;
+use inputs::Coordinate;
+pub(crate) use inputs::{subject, Input};
 use std::collections::BTreeSet;
 
 use worth_id::{BranchId, CommitId, Derivation, Domain, ScopeKey};
@@ -13,12 +13,11 @@ use worth_query_decl::{ProducerDecl, ProgramDecl};
 use worth_relational::{MemoStanding, StoredCell};
 use worth_value::{InlineBytes, Value};
 
-use super::{Cached, Dependency, Selector};
+use super::{Cached, MemoField, Probe};
 use crate::Error;
 
-/// The full identity of one durable slot: recipe, program, posture, relation
-/// epoch and footprint, whatever commit its row was computed at. Slots are
-/// claimed in this order.
+/// A slot binds recipe, program, posture and footprint. Nonempty direct
+/// footprints also bind the relation epoch. Slots are claimed in this order.
 #[derive(Clone, Copy, Eq, PartialEq, Ord, PartialOrd)]
 pub(crate) struct MemoBinding([u8; 32]);
 
@@ -40,7 +39,7 @@ pub(crate) fn encode(
     (binding, branch): (MemoBinding, BranchId),
     (at, cached): (CommitId, &Cached),
     subject: Option<([u8; 32], Coordinate)>,
-    direct: &Dependency,
+    fields: &BTreeSet<MemoField>,
 ) -> Result<Vec<Value>, Error> {
     let digest = |bytes: [u8; 32]| InlineBytes::from_array(&bytes);
     let mut row = vec![
@@ -48,7 +47,7 @@ pub(crate) fn encode(
         Value::UInt(branch.get()),
         Value::Bytes(digest(at.to_bytes())),
         Value::Bytes(digest(generation(program, decl))),
-        cached.value.clone(),
+        (*cached.value).clone(),
         inputs::pack(&cached.inputs)?,
     ];
     if let Some((audience, (id, index))) = subject {
@@ -58,17 +57,17 @@ pub(crate) fn encode(
             Value::UInt(worth_id::usize_to_u64(index)),
         ]);
     }
-    let mut deps = cached.dependencies.clone();
-    if subject.is_some() {
-        deps.insert(direct.clone());
-    }
-    encode_dependencies(program, &deps, &mut row)?;
+    encode_dependencies(program, decl, fields, &mut row)?;
     Ok(row)
 }
 
 /// The answer in `row` if it is the slot's own and `program` still declares
 /// what it depends on. Its validity is the caller's to check.
-pub(crate) fn decode(program: &ProgramDecl, binding: MemoBinding, row: &[Value]) -> Option<Cached> {
+pub(crate) fn decode(
+    program: &ProgramDecl,
+    binding: MemoBinding,
+    row: &[Value],
+) -> Option<(CommitId, Value, BTreeSet<Input>, BTreeSet<MemoField>)> {
     let [Value::Bytes(bound), Value::UInt(_), Value::Bytes(at), Value::Bytes(_), output, tail @ ..] =
         row
     else {
@@ -77,17 +76,15 @@ pub(crate) fn decode(program: &ProgramDecl, binding: MemoBinding, row: &[Value])
     if bound.as_bytes() != binding.as_bytes() {
         return None;
     }
-    let (inputs, dependencies) = metadata(program, tail)?;
-    Some(Cached {
+    let (inputs, fields) = metadata(program, tail)?;
+    Some((
+        CommitId::from_bytes(at.as_bytes().try_into().ok()?),
+        output.clone(),
         inputs,
-        publication: None,
-        from: CommitId::from_bytes(at.as_bytes().try_into().ok()?),
-        value: output.clone(),
-        dependencies,
-    })
+        fields,
+    ))
 }
 
-type Coordinate = (worth_id::EntityId, usize);
 type Tail<'a, 'v> = &'a [Option<&'v Value>];
 
 fn trace<'a, 'v>(tail: Tail<'a, 'v>) -> Option<(BTreeSet<Input>, Tail<'a, 'v>)> {
@@ -108,29 +105,10 @@ fn trace<'a, 'v>(tail: Tail<'a, 'v>) -> Option<(BTreeSet<Input>, Tail<'a, 'v>)> 
 pub(crate) fn metadata(
     program: &ProgramDecl,
     tail: &[Value],
-) -> Option<(BTreeSet<Input>, BTreeSet<Dependency>)> {
+) -> Option<(BTreeSet<Input>, BTreeSet<MemoField>)> {
     let tail: Vec<_> = tail.iter().map(Some).collect();
     let (inputs, rest) = trace(&tail)?;
     Some((inputs, decode_dependencies(program, rest)?))
-}
-
-/// Reject other audiences before reading any spilled values.
-pub(crate) fn subject(
-    row: &StoredCell,
-    branch: BranchId,
-    audience: &[u8; 32],
-) -> Option<Coordinate> {
-    let (
-        Some(Value::UInt(line)),
-        Some(Value::Bytes(bound)),
-        Some(Value::Entity(id)),
-        Some(Value::UInt(index)),
-    ) = (row.field(1), row.field(6), row.field(7), row.field(8))
-    else {
-        return None;
-    };
-    (*line == branch.get() && bound.as_bytes() == audience)
-        .then_some((*id, usize::try_from(*index).ok()?))
 }
 
 /// The identity every durable row of `decl` under `program` carries. It
@@ -187,11 +165,12 @@ pub(crate) fn producer(program: &ProgramDecl, name: &str) -> Option<ProducerDecl
 }
 
 /// Appends `deps` as ordinary typed fields. The enclosing slot binds
-/// program, audience and epoch. Each child binds its own recipe version
-/// and schema.
+/// program and audience. Each child binds its own recipe version
+/// and output identity. Fieldless types can share a schema digest.
 fn encode_dependencies(
     program: &ProgramDecl,
-    deps: &BTreeSet<Dependency>,
+    decl: ProducerDecl,
+    deps: &BTreeSet<MemoField>,
     row: &mut Vec<Value>,
 ) -> Result<(), Error> {
     for dep in deps {
@@ -199,11 +178,11 @@ fn encode_dependencies(
             let decl = producer(program, name).ok_or(Error::Undeclared { name })?;
             row.push(Value::Text(name.into()));
             row.push(Value::UInt(decl.version().into()));
-            row.push(Value::UInt(decl.output().schema_digest()));
+            row.push(Value::UInt(decl.output().identity_tag()));
             Ok(())
         };
         match dep {
-            Dependency::Witness {
+            MemoField::Witness {
                 entity,
                 scope,
                 needed: (builtin, domain),
@@ -216,7 +195,31 @@ fn encode_dependencies(
                 ]);
                 row.extend(domain.iter().copied().map(Value::UInt));
             }
-            Dependency::Incident {
+            MemoField::Batch {
+                relation,
+                sources,
+                incoming,
+                targets,
+                ..
+            } => {
+                // The durable tail carries owner prefixes and projected targets.
+                for owner in sources {
+                    row.extend([
+                        Value::UInt(u64::MAX),
+                        Value::Text((*relation).into()),
+                        Value::Entity(*owner),
+                        Value::Bool(*incoming),
+                    ]);
+                }
+                row.extend([
+                    Value::Text(decl.name().into()),
+                    Value::UInt(decl.version().into()),
+                    Value::UInt(decl.output().identity_tag()),
+                ]);
+                row.extend([Value::Text("".into()), Value::Bool(true)]);
+                row.extend(targets.iter().copied().map(Value::Entity));
+            }
+            MemoField::Incident {
                 relation,
                 owner,
                 incoming,
@@ -229,11 +232,16 @@ fn encode_dependencies(
                     Value::Bool(*incoming),
                 ]);
             }
-            Dependency::Output(name, id) => {
+            MemoField::Resolution(name, selection) => {
+                row.push(Value::name(*name));
+                names::encode(selection, row)?;
+            }
+            MemoField::HeldName(id) => row.extend([Value::Bool(true), Value::Entity(*id)]),
+            MemoField::Output(name, id) => {
                 bind(name)?;
                 row.push(Value::Entity(*id));
             }
-            Dependency::Reading {
+            MemoField::Reading {
                 producer,
                 relation,
                 rows,
@@ -243,11 +251,11 @@ fn encode_dependencies(
                 row.push(Value::Bool(rows.is_some()));
                 row.extend(rows.iter().flatten().copied().map(Value::Entity));
             }
-            Dependency::Predicate(selector, bytes) => {
+            MemoField::Predicate(selector, bytes) => {
                 let (kind, name) = match selector {
-                    Selector::Spatial(name) => (0, *name),
-                    Selector::Query(name) => (1, *name),
-                    Selector::Pairs(name) => (2, *name),
+                    Probe::Spatial(name) => (0, *name),
+                    Probe::Query(name) => (1, *name),
+                    Probe::Pairs(name) => (2, *name),
                 };
                 row.push(Value::Int(kind));
                 row.push(Value::Text(name.into()));
@@ -260,7 +268,7 @@ fn encode_dependencies(
 
 fn decode_witness<'a, 'v>(
     tail: &'a [Option<&'v Value>],
-) -> Option<(Dependency, &'a [Option<&'v Value>])> {
+) -> Option<(MemoField, &'a [Option<&'v Value>])> {
     let [Some(Value::Entity(entity)), Some(Value::UInt(scope)), Some(Value::UInt(builtin)), Some(Value::UInt(len)), rest @ ..] =
         tail
     else {
@@ -273,7 +281,7 @@ fn decode_witness<'a, 'v>(
             _ => None,
         })
         .collect();
-    let witness = Dependency::Witness {
+    let witness = MemoField::Witness {
         entity: *entity,
         scope: ScopeKey::__from_raw_storage(*scope),
         needed: (*builtin, domain?),
@@ -283,14 +291,24 @@ fn decode_witness<'a, 'v>(
 
 /// The dependencies `encode_dependencies` wrote, unless `program` declares
 /// one of them otherwise or no longer. A field is `None` while its bytes are
-/// spilled. Only a predicate's operands grow that long, and what declares
-/// the predicate is beside them; its dependency then has no operands.
+/// spilled. Standing checks can omit predicate and name operands.
 fn decode_dependencies(
     program: &ProgramDecl,
     mut tail: &[Option<&Value>],
-) -> Option<BTreeSet<Dependency>> {
+) -> Option<BTreeSet<MemoField>> {
     let mut deps = BTreeSet::new();
     while !tail.is_empty() {
+        if let [Some(Value::Name(name)), rest @ ..] = tail {
+            let (selection, rest) = names::decode(rest)?;
+            deps.insert(MemoField::Resolution(**name, selection));
+            tail = rest;
+            continue;
+        }
+        if let [Some(Value::Bool(true)), Some(Value::Entity(id)), rest @ ..] = tail {
+            deps.insert(MemoField::HeldName(*id));
+            tail = rest;
+            continue;
+        }
         if let [Some(Value::Entity(_)), ..] = tail {
             let (witness, rest) = decode_witness(tail)?;
             deps.insert(witness);
@@ -306,7 +324,7 @@ fn decode_dependencies(
                 .iter()
                 .find(|r| r.name() == name.as_ref())?
                 .name();
-            deps.insert(Dependency::Incident {
+            deps.insert(MemoField::Incident {
                 relation,
                 owner: *owner,
                 incoming: *incoming,
@@ -325,12 +343,12 @@ fn decode_dependencies(
             let parts = program.parts();
             let named = |declared: &&'static str| *declared == name.as_ref();
             let selector = match kind {
-                0 => Selector::Spatial(program.indexes().iter().map(|i| i.name()).find(named)?),
-                1 => Selector::Query(parts.queries.iter().map(|q| q.name()).find(named)?),
-                2 => Selector::Pairs(parts.pair_producers.iter().map(|p| p.name()).find(named)?),
+                0 => Probe::Spatial(program.indexes().iter().map(|i| i.name()).find(named)?),
+                1 => Probe::Query(parts.queries.iter().map(|q| q.name()).find(named)?),
+                2 => Probe::Pairs(parts.pair_producers.iter().map(|p| p.name()).find(named)?),
                 _ => return None,
             };
-            deps.insert(Dependency::Predicate(selector, operands));
+            deps.insert(MemoField::Predicate(selector, operands));
             tail = rest;
             continue;
         }
@@ -340,13 +358,13 @@ fn decode_dependencies(
             return None;
         };
         let decl = producer(program, name)?;
-        if *version != u64::from(decl.version()) || *schema != decl.output().schema_digest() {
+        if *version != u64::from(decl.version()) || *schema != decl.output().identity_tag() {
             return None;
         }
         let dep = match rest {
             [Some(Value::Entity(id)), remaining @ ..] if decl.is_required() => {
                 tail = remaining;
-                Dependency::Output(decl.name(), *id)
+                MemoField::Output(decl.name(), *id)
             }
             [Some(Value::Text(relation)), Some(Value::Bool(named)), remaining @ ..] => {
                 let relation = if relation.is_empty() {
@@ -367,7 +385,7 @@ fn decode_dependencies(
                     rows.as_mut()?.push(*id);
                     tail = remaining;
                 }
-                Dependency::Reading {
+                MemoField::Reading {
                     producer: decl.name(),
                     relation,
                     rows,

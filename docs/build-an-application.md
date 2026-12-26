@@ -950,6 +950,26 @@ of a quorum action goes through `act_approved`.
 - effects and time: `send_effect`, `schedule`, `unschedule`;
 - commit metadata: `summary(..)`, `in_scope(..)`.
 
+**Rows shared by several owners.** Declare a branch entity with
+`#[worth(entity = "design.chunk", witnessed)]` and include it in the action's
+`writes`. Run the action on the case row. For a chunk with an optional blob,
+publish the fields and attachment in that action.
+
+```rust
+let id = draft.insert_witnessed(key, chunk, &[supplier.id()])?;
+draft.attach_blob(id, Chunk::DATA, ticket)?;
+```
+
+The case is always included. The key, subject and sorted, distinct witnesses
+identify one row. The actor needs write access to the case and read access to
+every contributor, including the case. Use existing, independently placed
+rows as witnesses. Readers need all those reads for queries and `open_blob`.
+An action on the same case can retire an old chunk with `draft.delete(old)?`
+while publishing its replacement. Removing any witness silently removes the
+chunk too. Witnessed tables admit no class, relation or unique key. A producer
+owns its output tables exclusively. Job admissions use the agent as subject,
+so place the agent's principal row before admitting witnessed output.
+
 **Keyed rows.** `draft.insert_keyed(key, row)?` inserts a branch row under
 the id its table, the draft's scope and `key` derive, the same on every
 branch. Readers and later writers reach it with
@@ -2175,6 +2195,11 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   returns a memoized producer output, confined to the producer's declared
   read set and the rows the reading names. `Reading::whole_tables` reads
   every row of those tables, and any change to one moves it.
+  On a whole-table reading or with `.with_dynamic_reads()`, use
+  `confined.resolve_name(held, NameSelection::Exact)?` or `resolve_side`
+  to follow disclosed successors. Declare the holder entities in `reads(..)`
+  and bind the name and variable selection in the recipe inputs.
+  `confined.name_of(id)?` also accepts a directly declared row.
   For discovered IDs add `.with_dynamic_reads()` and use
   `confined.row_dynamic(id)?` or `confined.neighbors_dynamic::<Link>(id, 100)?`.
   Declare the relation and both endpoints in `reads(..)`. Resolve an

@@ -1,6 +1,7 @@
 //! A producer runs on a private answer view of the caller's pin. Direct
 //! footprints select candidates. Discovered dependencies travel with the
 //! output through every cache tier, including coalesced computations.
+mod compute;
 mod dependencies;
 mod dues;
 mod dynamic;
@@ -9,17 +10,22 @@ mod failure;
 mod fields;
 mod footprint;
 mod keys;
+mod names;
+mod neighbours;
 mod ordered;
 mod persisted;
 mod predicates;
 mod publication;
+mod record;
+mod tail;
+
 mod stats;
 pub(super) mod trace;
 
 use std::cell::RefCell;
 use std::sync::Arc;
 
-use worth_query_decl::{decode_atomic, encode_atomic, Declares, Producer, WorthProducer};
+use worth_query_decl::{decode_atomic, Declares, Producer, WorthProducer};
 
 use dues::Dues;
 use evidence::{Evidence, MemoDisclosure};
@@ -29,7 +35,7 @@ pub use persisted::MemoWriter;
 
 use super::PinnedSnapshot;
 use crate::disclose::Pinned;
-use crate::memo::{Cached, Dependency, FlightKey, Landed, Lookup, MemoStore, Versions};
+use crate::memo::{Cached, FlightKey, Landed, Lookup, MemoField, MemoStore};
 use crate::Error;
 
 /// How many disclosed diffs one page of a comparison buffers. It bounds
@@ -100,7 +106,10 @@ impl<P> Confined<'_, P> {
         let (answer, evidence) =
             (self.root).demand::<W, _>(self.call.descend(), typed, reading, produce);
         self.call.suspended.set(false);
-        self.call.evidence.borrow_mut().merge(evidence);
+        self.call
+            .evidence
+            .borrow_mut()
+            .merge(&self.root.pinned, evidence);
         answer
     }
 }
@@ -139,12 +148,12 @@ impl<P> PinnedSnapshot<P> {
         };
         let answer = self.produce_memo::<W, _>(reading, produce, &mut call);
         let mut evidence = call.evidence.into_inner();
-        let mut reading = reading;
+        let mut output = reading.output;
         if answer.is_err() || evidence.incomplete {
             evidence.pending = publication::Pending::default();
-            reading.output = None;
+            output = None;
         }
-        (answer, evidence.demanded(W::PRODUCER, &reading))
+        (answer, evidence.demanded(W::PRODUCER, output))
     }
 
     fn produce_memo<W: WorthProducer, F: From<Error>>(
@@ -164,11 +173,14 @@ impl<P> PinnedSnapshot<P> {
         let identity = call.enter(pinned, decl, &reading)?;
         // Nested demands come back through this same root. An unpublished
         // view may answer from a committed memo that its changes leave
-        // valid. It never writes one, advances versions or joins a flight.
+        // valid. It never writes one, advances the branch graph or joins a flight.
         if pinned.is_attempt() {
             let disclosure = MemoDisclosure::capture(pinned)?;
             if !decl.requires_fresh_occurrence()
-                && let Some(cached) = persisted::recall(pinned, decl, &reading, &disclosure)?
+                && let Some(cached) = match dependencies::preview(pinned, &disclosure, identity)? {
+                    Some(answer) => Some(answer),
+                    None => persisted::recall(pinned, decl, &reading, &disclosure)?.map(Arc::new),
+                }
                 && disclosure.relying(pinned, &cached)?.is_some()
             {
                 pinned.note_recall();
@@ -185,69 +197,72 @@ impl<P> PinnedSnapshot<P> {
                 persisted::Slot::open(pinned, decl, &reading, disclosure)
             })
             .transpose()?;
-        if due.is_none()
-            && let Some(slot) = &slot
-            && let Some(cached) = slot.lookup(pinned, decl, &reading)?
-        {
-            let answer = decode_atomic(&cached.value);
-            if slot.disclosure.current(pinned)?
-                && let Some(view) = slot.disclosure.relying(pinned, &cached)?
-            {
-                call.evidence.get_mut().hit(&cached, view);
-                call.inherited.dues.found(identity, cached.publication);
-                stats::record(pinned, decl, &slot.disclosure, &reading, Some(cached.from))?;
-                return answer.map_err(Error::from).map_err(F::from);
-            }
-        }
+        pinned
+            .core
+            .rel
+            .track_readings(pinned.branch())
+            .map_err(Error::from)?;
         let memo = &pinned.core.memo;
         let mut refreshed = false;
         let (disclosure, publication) = loop {
-            let (key, disclosure) = keys::memo_key(pinned, decl, &reading)?;
+            let disclosure = MemoDisclosure::capture(pinned)?;
+            let key = worth_relational::ReadingKey::new(
+                identity,
+                disclosure.posture.bytes(),
+                &disclosure.view,
+            );
             let lookup = (due.is_none() && !decl.requires_fresh_occurrence())
                 .then(|| MemoStore::acquire(memo, FlightKey::Produce(key)))
                 .transpose()?;
             if disclosure.current(pinned)? {
                 let mut promote = false;
-                let cached = match lookup {
-                    Some(Lookup::Resident(value) | Lookup::Landed(Landed::Value(value))) => value,
+                let (cached, view) = match lookup {
+                    Some(Lookup::Landed(Landed::Value(value))) => {
+                        if value.from != disclosure.commit() {
+                            continue;
+                        }
+                        let view = disclosure.relying(pinned, &value)?;
+                        (value, view)
+                    }
                     Some(Lookup::Retry | Lookup::Landed(Landed::Saved(_))) => continue,
                     Some(Lookup::Lead(leader)) => {
-                        // A persisting call already missed its slot above.
-                        let durable = match &slot {
-                            Some(_) => None,
-                            None => persisted::recall(pinned, decl, &reading, &disclosure)?,
-                        };
-                        match durable {
-                            Some(cached) => {
-                                promote = call.inherited.deferred;
-                                leader.recalled(Arc::new(cached), !call.inherited.deferred)
+                        if let Some((value, view)) =
+                            dependencies::resident(pinned, &disclosure, key)?
+                        {
+                            (leader.recalled(value, false), view)
+                        } else if let Some(mut cached) =
+                            persisted::recall(pinned, decl, &reading, &disclosure)?
+                                .or_else(|| dependencies::fork(pinned, &disclosure, key))
+                        {
+                            let view = disclosure.relying(pinned, &cached)?;
+                            let stable = view.is_some() && !disclosure.fenced_by_another();
+                            if stable {
+                                cached.from = disclosure.commit();
                             }
-                            None => break (disclosure, Some((key, Some(leader)))),
+                            promote = stable && call.inherited.deferred;
+                            (leader.recalled(Arc::new(cached), stable && !promote), view)
+                        } else {
+                            break (disclosure, Some((key, Some(leader))));
                         }
                     }
                     None => break (disclosure, Some((key, None))),
                 };
-                if !dependencies::valid(
-                    pinned,
-                    &disclosure,
-                    (cached.from, &cached.dependencies),
-                    None,
-                )? {
-                    memo.lock().map_err(Error::from)?.discard(&key, &cached);
-                    continue;
-                }
                 // Computed again for this caller alone: the entry answers
                 // every other pin once the witness can be read again.
-                let Some(view) = disclosure.relying(pinned, &cached)? else {
+                let Some(view) = view else {
                     break (MemoDisclosure::capture(pinned)?, None);
                 };
                 let answer = decode_atomic(&cached.value);
                 if disclosure.current(pinned)? {
                     let pending = &mut call.evidence.get_mut().pending;
-                    if promote && answer.is_ok() {
+                    let stage = !call.inherited.deferred
+                        || (!promote && slot.is_none())
+                        || pending.reserve(pinned, key, &cached, &mut Default::default())?;
+                    if stage && promote && answer.is_ok() {
                         pending.resident.insert(key, cached.clone());
                     }
                     if let (Some(slot), Ok(_)) = (slot.as_ref(), &answer)
+                        && stage
                         && !disclosure.fenced_by_another()
                     {
                         pending.saves.stage(
@@ -264,7 +279,9 @@ impl<P> PinnedSnapshot<P> {
                             }
                         }
                     }
-                    call.evidence.get_mut().hit(&cached, view);
+                    if call.inherited.stack.len() > 1 {
+                        call.evidence.get_mut().hit(&cached, view);
+                    }
                     call.inherited.dues.found(identity, cached.publication);
                     memo.lock().map_err(Error::from)?.validated_hit();
                     stats::record(pinned, decl, &disclosure, &reading, Some(cached.from))?;
@@ -284,17 +301,37 @@ impl<P> PinnedSnapshot<P> {
         {
             // Only what is published can be found again without paying.
             let publication = memo.lock().map_err(Error::from)?.touch();
+            let cached = Arc::new(Cached {
+                outside: Default::default(),
+                publication: Some(publication),
+                from: pinned.commit(),
+                value: Arc::new(value),
+                reads: Arc::new(std::mem::take(&mut evidence.session).finish()),
+                witnesses: evidence.witnesses.clone(),
+                inputs: evidence.inputs.clone(),
+            });
+            evidence.completed = Some(cached.reads.clone());
+            if cached.units() > 65536 {
+                evidence.incomplete = true;
+                pinned
+                    .core
+                    .readings
+                    .lock()
+                    .map_err(Error::from)?
+                    .not_admitted += 1;
+                return Ok(output);
+            }
+            if call.inherited.deferred
+                && !evidence
+                    .pending
+                    .reserve(pinned, key, &cached, &mut evidence.recording)?
+            {
+                return Ok(output);
+            }
             evidence
                 .pending
                 .charges
                 .push(((identity, publication), due));
-            let cached = Arc::new(Cached {
-                publication: Some(publication),
-                from: pinned.commit(),
-                value,
-                dependencies: evidence.dependencies.clone(),
-                inputs: evidence.inputs.clone(),
-            });
             if let Some(slot) = slot {
                 evidence
                     .pending
@@ -317,67 +354,20 @@ impl<P> PinnedSnapshot<P> {
             }
             let children = pending.released(&call.inherited.dues);
             match leader {
-                Some(leader) => leader.publish(cached, children),
+                Some(leader) => {
+                    leader.publish(cached, children, std::mem::take(&mut evidence.recording))
+                }
                 None => {
                     let mut store = memo.lock().map_err(Error::from)?;
-                    for (child, value) in children {
+                    for (child, (value, slot)) in children {
+                        drop(slot);
                         store.record(child, value);
                     }
+                    evidence.recording = Default::default();
                     store.record(key, cached);
                 }
             }
         }
         Ok(output)
-    }
-
-    fn compute<W: WorthProducer, F: From<Error>>(
-        &self,
-        disclosure: &MemoDisclosure,
-        reading: Reading<'_>,
-        produce: impl FnOnce(&Confined<'_, P>) -> Result<W::Output, F>,
-        call: &mut Call,
-    ) -> Result<(worth_value::Value, W::Output), F> {
-        let decl = W::PRODUCER;
-        let pinned = &self.pinned;
-        let snapshot = Self {
-            pinned: Arc::new(pinned.for_producer(disclosure.posture, &disclosure.view)),
-            program: self.program,
-        };
-        #[cfg(debug_assertions)]
-        let scope = pinned.core.lowered.settlement.enter();
-        let rows = reading.named_rows();
-        let produced = produce(&Confined {
-            root: self,
-            call,
-            snapshot: &snapshot,
-            reading: decl.name(),
-            queries: reading.queries,
-            dynamic: reading.dynamic,
-            reads: decl.read_set(),
-            rows: rows.as_deref(),
-            relation: reading.relation,
-            fields: decl.memo_footprint().map(|f| f.fields()),
-        })
-        .and_then(|output| Ok((encode_atomic(&output).map_err(Error::from)?, output)));
-        #[cfg(debug_assertions)]
-        drop(scope);
-        let produced = match call.refusal.take() {
-            Some(error) => Err(error.into()),
-            None => produced,
-        };
-        if pinned.is_attempt() {
-            // The preview releases the shared observation at callback exit.
-            return produced;
-        }
-        let evidence = call.evidence.get_mut();
-        let own = snapshot.pinned().answer_views()?;
-        // A still-suspended call unwound inside a caught child panic.
-        evidence.incomplete |= call.suspended.get() || own.len() != 1;
-        evidence.computed(own);
-        evidence.release(pinned)?;
-        // A transient posture may still release a freshly computed answer
-        // but must never be collapsed into a single cached authority.
-        evidence.incomplete |= !disclosure.current(pinned)?;
-        produced
     }
 }

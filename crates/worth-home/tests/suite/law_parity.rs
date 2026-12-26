@@ -10,8 +10,8 @@ use worth_authz::FieldPolicy;
 use worth_home::{ForkNote, Home, MergeOptions};
 use worth_id::{BranchId, EntityId, SchemaAspectId};
 use worth_merge::{
-    reconcile_field, CounterEvent, FieldOutcome, FieldPresence, FieldSides, LwwWrite, MergePolicy,
-    SetEntry, SignedDelta, Versions,
+    reconcile_field, FieldOutcome, FieldPresence, FieldSides, LwwWrite, MergePolicy, SetEntry,
+    Versions,
 };
 use worth_relational::{
     AspectDecl, AspectMerge, ConflictKind, DurabilityPolicy, Resolutions, Schema, MAIN,
@@ -123,10 +123,6 @@ impl Sides {
             Some([Value::Int(count)]) => *count,
             other => panic!("a counter holds one integer: {other:?}"),
         };
-        let delta = |cell: &Cell, event| CounterEvent {
-            event,
-            weight: SignedDelta::from_i64(count(Some(cell)) - count(self.cells()[0])),
-        };
         let members = self.members();
         let entries = |cell: Option<&Cell>, _| {
             let held = |value: &Value| cell.is_some_and(|cell| cell.contains(value));
@@ -153,11 +149,13 @@ impl Sides {
             COUNT | BALANCE => (
                 MergePolicy::MonotonicCounter,
                 FieldSides {
-                    base_count: SignedDelta::from_i64(count(self.cells()[0])),
-                    target_events: vec![delta(&self.target.0, 1)],
-                    source_events: vec![delta(&self.source.0, 2)],
-                    minimum: SignedDelta::from_i64(range.0),
-                    maximum: SignedDelta::from_i64(range.1),
+                    counts: Versions {
+                        base: count(self.cells()[0]),
+                        target: count(Some(&self.target.0)),
+                        source: count(Some(&self.source.0)),
+                    },
+                    minimum: range.0,
+                    maximum: range.1,
                     ..FieldSides::default()
                 },
             ),
@@ -199,7 +197,7 @@ impl Sides {
         match reconcile_field(policy, &field) {
             FieldOutcome::Target => Ok(self.target.0.clone()),
             FieldOutcome::Source => Ok(self.source.0.clone()),
-            FieldOutcome::Count(count) => Ok(ints(&[count.to_i128().unwrap() as i64])),
+            FieldOutcome::Count(count) => Ok(ints(&[count])),
             FieldOutcome::Entries(entries) => {
                 let members = self.members();
                 Ok(entries

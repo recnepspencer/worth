@@ -59,11 +59,12 @@ SCHEDULES = "ScheduleNonJammingAndDefinerIsolation"
 
 # Apalache step bounds per operation family (the FOCUS of its configs): every
 # run of VERIFY steps on the as-built config, and REFUTE steps for its mutants.
-VERIFY = {"Delivery": "6", "Memo": "5", "Watch": "4", "Aggregate": "4", "Keyed": "5", "Effects": "5", "Schedules": "5"}
-REFUTE = {"Delivery": "4", "Memo": "5", "Watch": "4", "Aggregate": "5", "Keyed": "5", "Effects": "5", "Schedules": "5"}
+VERIFY = {"Readings": "5", "Delivery": "6", "Memo": "5", "Watch": "4", "Aggregate": "4", "Keyed": "5", "Effects": "5", "Schedules": "5"}
+REFUTE = {"Readings": "5", "Delivery": "4", "Memo": "5", "Watch": "4", "Aggregate": "5", "Keyed": "5", "Effects": "5", "Schedules": "5"}
 
 # (as-built config, family), each simulated and then verified against `safety`.
 PRODUCTION: list[tuple[str, str | None]] = [
+    ('ProductionReadings', 'Readings'),
     ("Production", None),
     ("ProductionMemo", "Memo"),
     ("ProductionWatch", "Watch"),
@@ -76,6 +77,12 @@ PRODUCTION: list[tuple[str, str | None]] = [
 
 # (mutant config, invariant it must break, family)
 MUTANTS: list[tuple[str, str, str]] = [
+    ('WaitBeforeChecking', 'NoWaitCycle', 'Readings'),
+    ('KeepDeadLeader', 'NoLostWaiter', 'Readings'),
+    ('CollideWithSave', 'OneLeader', 'Readings'),
+    ('ReverseSaveOrder', 'SavedOnce', 'Readings'),
+    ('KeepEvictedNode', 'ValueHasNode', 'Readings'),
+    ('UnchargedChild', 'EntriesWithinBudget', 'Readings'),
     ("GlobalPostureEpochLeak", TWINS, "Memo"),
     ("WindowExpiryUntracked", NO_STALE, "Memo"),
     ("IndeterminateSkipsPostureAdvance", NO_STALE, "Memo"),
@@ -98,6 +105,12 @@ MUTANTS: list[tuple[str, str, str]] = [
 # (unmutated config, witness scenario): each family's scenarios on the config
 # Apalache verifies, so no verified config holds vacuously.
 WITNESSES: list[tuple[str, str]] = [
+    ('ProductionReadings', 'witnessWait'),
+    ('ProductionReadings', 'witnessUnwind'),
+    ('ProductionReadings', 'witnessRefusal'),
+    ('ProductionReadings', 'witnessBatch'),
+    ('ProductionReadings', 'witnessDrop'),
+    ('ProductionReadings', 'witnessFull'),
     ("Production", "witnessNormalCommit"),
     ("ProductionMemo", "witnessRevocationReDecidesMemo"),
     ("ProductionAggregate", "witnessRefileHidesPinned"),
@@ -118,13 +131,13 @@ WITNESSES: list[tuple[str, str]] = [
     ("Production", "witnessBobDiverges"),
 ]
 
-TRACES = [HERE / "drive_session.itf.json", HERE / "ops_session.itf.json"]
+TRACES = [HERE / "readings.itf.json", HERE / "drive_session.itf.json", HERE / "ops_session.itf.json"]
 
 # (mode, module, property, run_quint.py arguments, verdict when passed, checker)
 Row = tuple[str, str, str, list[str], str, str]
 
 PARTS = ("verify", "schedules", "fork-schedules", "mutants-reads", "mutants-writes")
-READS = {"Delivery", "Memo", "Watch", "Aggregate"}
+READS = {"Readings", "Delivery", "Memo", "Watch", "Aggregate"}
 
 
 def part_of(row: Row) -> str:
@@ -184,6 +197,10 @@ def rows() -> list[Row]:
         args = ["witness", str(CONFIGS / f"{module}.qnt"), module, scenario, "--samples", SAMPLES, "--steps", STEPS]
         table.append(("witness", module, scenario, args, "reached", simulated))
     for trace in TRACES:
+        if trace.name == "readings.itf.json":
+            args = ["trace", str(HERE / "ReadingFlights.qnt"), str(trace), "--module", "ReadingTrace"]
+            table.append(("trace", "ReadingTrace", trace.name, args, "replayed", "quint test"))
+            continue
         args = ["trace", str(TRACE), str(trace)]
         table.append(("trace", "HostSessionTrace", f"matches on {trace.name}", args, "replayed",
                       "quint test (TypeScript), 1 sample"))

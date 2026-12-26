@@ -1,9 +1,8 @@
 //! Every merge policy over seeded fields, with bases that must agree.
 use std::collections::BTreeSet;
-use worth_merge::SignedDelta;
 use worth_merge::{
-    check_all_bases_agree, reconcile_field, CounterEvent, FieldOutcome, FieldPresence, FieldSides,
-    LwwWrite, MergePolicy, SetEntry, Versions,
+    check_all_bases_agree, reconcile_field, FieldOutcome, FieldPresence, FieldSides, LwwWrite,
+    MergePolicy, SetEntry, Versions,
 };
 
 pub struct Seed(pub u64);
@@ -29,34 +28,14 @@ impl Seed {
     }
 
     fn sides(&mut self) -> FieldSides {
-        let (mut target_events, mut source_events) = (Vec::new(), Vec::new());
-        for event in 0..self.below(6) {
-            let weight = SignedDelta::from_i64(self.small());
-            let listed = CounterEvent { event, weight };
-            match self.below(4) {
-                0 => target_events.push(listed),
-                1 => source_events.push(listed),
-                _ => {
-                    target_events.push(listed);
-                    let other = SignedDelta::from_i64(self.small());
-                    let forged = self.below(12) == 0;
-                    let weight = if forged { other } else { weight };
-                    source_events.push(CounterEvent { event, weight });
-                }
-            }
-        }
-        if self.below(16) == 0 {
-            target_events.reverse();
-        }
         FieldSides {
             base: self.image(),
             target: self.image(),
             source: self.image(),
-            base_count: SignedDelta::from_i64(self.small()),
-            target_events,
-            source_events,
-            minimum: SignedDelta::from_i64(-6),
-            maximum: SignedDelta::from_i64(6),
+            counts: self.versions(Self::small),
+            overlap: i128::from(self.small()),
+            minimum: -6,
+            maximum: 6,
             writes: self.versions(Self::write),
             presence: self.versions(Self::presence),
             entries: self.versions(Self::entries),
@@ -156,10 +135,7 @@ fn every_policy_reaches_every_outcome_it_declares() {
     let state = ["target", "source", "both_modified"];
     let expected: Vec<(&str, Vec<&str>)> = vec![
         ("fail_on_conflict", state.to_vec()),
-        (
-            "monotonic_counter",
-            vec!["count", "counter_out_of_range", "history_unavailable"],
-        ),
+        ("monotonic_counter", vec!["count", "counter_out_of_range"]),
         ("last_writer_wins", vec!["target", "source"]),
         ("prefer_richer", state.to_vec()),
         ("additive_set", vec!["entries", "history_unavailable"]),

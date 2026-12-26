@@ -103,6 +103,7 @@ impl Home {
             branches = edits.lanes(branches);
         }
         let action = Submission {
+            actor: fresh.actor,
             home: self.clone(),
             branch,
             lease: crate::leases::single_subject(prepared.delta()),
