@@ -16,11 +16,11 @@ use crate::{
     derived::rebase_holds,
     git::{BranchRef, Snapshot},
     kernel::{admit_commit, disjoint_deltas, Dependency, Verdict},
-    rows::{RangeStamp, ReadCheck, ReadSet, RowKey, RowSpace},
+    rows::{RangeStamp, ReadCheck, ReadSet, RowKey, RowSpace, StoredCell},
     schema::InvariantSetDigest,
     ConflictReason, Error,
 };
-use worth_id::{CommitId, Derivation, Domain, Stamp};
+use worth_id::{BranchId, CommitId, Derivation, Domain, Stamp};
 use worth_value::{encode_column, Timestamp};
 
 fn word(stamp: Option<Stamp>) -> u128 {
@@ -192,7 +192,8 @@ pub(crate) fn admit_prepared(
         Err(refused) => Err(refused),
         Ok(()) => {
             if current.clock != prepared.seen.clock {
-                check_retirement_clock(record, prepared.seen.clock + 1)?;
+                let writes = record.writes.iter().map(|w| (&w.key, w.after.as_ref()));
+                check_retirement_clock(record.branch, writes, prepared.seen.clock + 1)?;
             }
             probes_hold(
                 &prepared.probes.1,
@@ -221,15 +222,17 @@ pub(crate) fn admit_prepared(
 
 /// A retirement embeds the predicted clock in the persisted record. A producer may already have
 /// observed it. Retry the whole transaction when the prediction no longer holds.
-fn check_retirement_clock(record: &CommitRecord, predicted: u64) -> Result<(), Error> {
-    for write in &record.writes {
-        if crate::naming::is_lineage_row(&write.key)
-            && let Some(cell) = &write.after
+pub(super) fn check_retirement_clock<'a>(
+    branch: BranchId,
+    writes: impl IntoIterator<Item = (&'a RowKey, Option<&'a StoredCell>)>,
+    predicted: u64,
+) -> Result<(), Error> {
+    for (key, after) in writes {
+        if crate::naming::is_lineage_row(key)
+            && let Some(cell) = after
             && crate::naming::Record::decode(cell)?.retired == predicted
         {
-            return Err(Error::HeadMoved {
-                branch: record.branch,
-            });
+            return Err(Error::HeadMoved { branch });
         }
     }
     Ok(())

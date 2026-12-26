@@ -58,10 +58,9 @@ pub(crate) struct Settling {
 /// One joined end of a pair.
 pub(crate) struct End {
     pub(crate) table: TableId,
-    /// The first field its entries are matched by, if they are.
-    pub(crate) key: Option<SchemaAspectId>,
-    /// Where that field stands in the key of a settled end.
-    pub(crate) side: Option<usize>,
+    /// Every field its entries are matched by, in the order of the index,
+    /// with where that field stands in the key of a settled end.
+    pub(crate) keys: Vec<(SchemaAspectId, Option<usize>)>,
     pub(crate) index: &'static str,
 }
 
@@ -120,21 +119,23 @@ fn layout_of<'l>(layouts: &'l Layouts, name: &'static str) -> Result<&'l EntityL
 
 fn end(parts: &ProgramParts, layouts: &Layouts, index: &IndexDecl) -> Result<End, Error> {
     let layout = layout_of(layouts, index.on())?;
-    let key = match index.kind() {
-        IndexKind::Ordered { fields } => fields.first().copied(),
-        IndexKind::Spatial { partition, .. } => partition,
+    let keys = match index.kind() {
+        IndexKind::Ordered { fields } => fields.to_vec(),
+        IndexKind::Spatial { partition, .. } => partition.into_iter().collect(),
         IndexKind::GroupSum { .. }
         | IndexKind::Interval { .. }
         | IndexKind::Bm25 { .. }
         | IndexKind::Each { .. }
-        | IndexKind::Postings { .. } => None,
+        | IndexKind::Postings { .. } => Vec::new(),
     };
     let row = parts.settled.iter().find(|row| row.name() == index.on());
-    let side = row.zip(key).and_then(|(row, key)| row.side(key));
+    let keys = keys.into_iter().map(|at| {
+        let side = row.and_then(|row| row.side(at)).map(usize::from);
+        Ok((layout.aspect_of(at.into())?, side))
+    });
     Ok(End {
         table: layout.table,
-        key: key.map(|at| layout.aspect_of(at.into())).transpose()?,
-        side: side.map(usize::from),
+        keys: keys.collect::<Result<_, Error>>()?,
         index: index.name(),
     })
 }

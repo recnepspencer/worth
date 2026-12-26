@@ -260,6 +260,12 @@ impl Schema {
         output.is_some_and(|output| self.producer(output).is_some_and(|(_, d)| d.witnessed))
     }
 
+    /// Whether `decl` settles rows across owners. What that takes tells of
+    /// rows the writer may not see, so no receipt counts it.
+    pub(crate) fn settles_witnessed(&self, decl: u32) -> bool {
+        self.numbered(decl).is_ok_and(|decl| decl.witnessed)
+    }
+
     /// Whether any row can be disclosed by its witnesses.
     pub(crate) fn has_witnessed_rows(&self) -> bool {
         self.derived().iter().any(|decl| decl.witnessed)
@@ -285,7 +291,8 @@ impl Schema {
 
     pub(crate) fn staged_indexes(&self) -> bool {
         self.derived().iter().any(|d| {
-            d.footprint.is_some()
+            d.witnessed
+                || d.footprint.is_some()
                 || d.automatic
                 || d.terminal.is_some()
                 || d.indexed > 0

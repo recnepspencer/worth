@@ -7,6 +7,7 @@ mod branches;
 mod details;
 mod hidden;
 mod inserts;
+mod receipts;
 mod reopened;
 mod work;
 
@@ -34,6 +35,9 @@ pub struct Block {
     /// Below zero no pair of it can be priced.
     #[worth(sensitive)]
     pub cost: i64,
+    /// The block's own output, which no pair reads.
+    #[worth(derived = "load * 10")]
+    pub thrust: i64,
 }
 
 /// A supplier's recipe, of which only the weight is released.
@@ -189,6 +193,7 @@ impl Shop {
                     area,
                     load: 1,
                     cost: 2,
+                    thrust: 0,
                 })
             });
             blocks.collect()

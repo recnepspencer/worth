@@ -2797,7 +2797,8 @@ match page.complete() {
 
 **Coverage.** A page holds its rows and its gaps: every pair of that end this
 reader sees that could not be decided, and every undecided row it was joined
-from. An empty page with a gap does not mean clear. `complete()` gives the
+from, down to the one that refused. With a join on several fields, only rows
+that agree on all of them count. An empty page with a gap does not mean clear. `complete()` gives the
 rows only when there is no gap. `pairs_of_right` starts from the right end of
 a join of two kinds. `pairs_of_within` narrows to a clearance no larger than
 the pad, and refuses a larger one, because pairs further apart were never
@@ -2820,7 +2821,9 @@ and dense overlaps are quadratic, so choose boxes and partitions that keep
 them rare. A lost pair runs no callback. Add these producers when you create a
 home: one that already exists without them refuses to open and is left as it
 was. `Diagnostics::pair_stats::<FindNear>()` counts work over every owner's
-rows and is for the operator only.
+rows and is for the operator only. `Committed::derived()` leaves that work out,
+and a commit that lands near another at the same time settles again without
+running its action again.
 
 ## 8. Branch, explore, merge
 

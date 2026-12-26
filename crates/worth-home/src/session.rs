@@ -5,7 +5,7 @@ use super::{
     publish::{Decision, Details},
     Home,
 };
-use crate::{publish::group::PreparedMove, Error};
+use crate::{lanes::LaneSet, publish::group::PreparedMove, Error};
 use std::{sync::atomic::Ordering, sync::Arc};
 use worth_authz::Audience;
 use worth_id::{BranchId, EntityId};
@@ -244,6 +244,26 @@ impl Home {
         if let Err(error) = self.check_seal(&mut tx, None) {
             return CommitOutcome::ProvenNoEffect(error);
         }
+        let kept = match (&check, &merge) {
+            (FenceCheck::Ordinary, None) => tx.keep_authored(),
+            _ => Ok(None),
+        };
+        match kept {
+            Ok(kept) => {
+                let outcome = self.seal_and_submit(pass, tx, (merge, check), None);
+                self.settle_again(pass, kept, outcome)
+            }
+            Err(error) => CommitOutcome::ProvenNoEffect(error),
+        }
+    }
+    /// Seals `tx` and submits it, under `held` lanes when the caller has them.
+    pub(super) fn seal_and_submit<Op: GatedOp>(
+        &self,
+        pass: &GatePass<Op>,
+        tx: Tx,
+        (merge, check): (Option<MergeSeal<'_>>, FenceCheck),
+        held: Option<LaneSet>,
+    ) -> CommitOutcome {
         let expected = tx
             .head_fenced()
             .then(|| tx.opening_ref().token(tx.opening_root().home));
@@ -277,7 +297,10 @@ impl Home {
                     prepared: Box::new(prepared),
                     blobs,
                 };
-                self.submit_lanes(pass, action, branches)
+                match held {
+                    Some(lanes) => self.publish_under(pass, lanes, action),
+                    None => self.submit_lanes(pass, action, branches),
+                }
             }
             Err(refused) => CommitOutcome::ProvenNoEffect(refused),
         }
@@ -333,14 +356,10 @@ impl Home {
         if action.prepared.durable() && branches.len() == 1 {
             return self.submit(pass, action);
         }
-        let lanes = match self.lanes(&branches) {
-            Ok(lanes) => lanes,
-            Err(refused) => return CommitOutcome::ProvenNoEffect(refused),
-        };
-        let mut wakes = Vec::new();
-        let outcome = self.publish_submission(pass, &lanes, action, &mut wakes);
-        self.release_lanes(lanes, wakes);
-        outcome
+        match self.lanes(&branches) {
+            Ok(lanes) => self.publish_under(pass, lanes, action),
+            Err(refused) => CommitOutcome::ProvenNoEffect(refused),
+        }
     }
     /// Refuses a write to a branch not reconciled to the program's rule set when the home rolls
     /// rules out strictly, or while a grant or deny of the home names a row disclosed with an

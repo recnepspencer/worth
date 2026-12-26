@@ -152,6 +152,11 @@ impl DerivedState {
         found.map(|node| *node)
     }
 
+    /// Whether `target` settles rows disclosed by their witnesses.
+    pub(super) fn witnesses(&self, target: Target) -> bool {
+        self.schema.settles_witnessed(target.0)
+    }
+
     pub(crate) fn target_of(&self, node: NodeId) -> Option<Target> {
         let Ok(found) = self.targets.get(&node);
         found.map(|found| found.0)

@@ -1281,10 +1281,15 @@ the row. A pair of settled rows is witnessed by the witnesses of both.
   region of the right index over every owner. The callback is handed one
   pair. It has no probe, so it cannot report a third row.
 - **Join regions belong to settlement.** A commit that crosses the region of
-  another makes that one run and settle again on the newer head. Its author
-  meets no conflict. Two suppliers placing overlapping parts at once both
-  land, and the pair exists. A prepared preview never rebases, so any commit
-  since refuses its publication, whether or not it came near.
+  another makes that one settle again on the newer head. The action does not
+  run again and `Committed::attempts()` does not move, unless something the
+  action itself read has changed. Two suppliers placing overlapping parts at
+  once both land, and the pair exists. A prepared preview never rebases, so
+  any commit since refuses its publication, whether or not it came near.
+- **A receipt counts the writer's own outputs.** `Committed::derived()` leaves
+  out the work of settling path and pair rows, which would tell of rows the
+  writer may not see. `Diagnostics::path_stats` and `pair_stats` keep the
+  exact counts for the operator.
 - **A refusal is a row.** If a callback refuses, the pair settles undecided
   under its ordinary witnesses and the commit lands. Refusing the commit
   would tell its author that a part they may not see is there.
@@ -1292,8 +1297,9 @@ the row. A pair of settled rows is witnessed by the witnesses of both.
   whether the row exists. `detail` may also read fields under one policy, and
   its answer or its refusal is stored under that policy.
 - **A page tells what it could not decide.** Each settled read returns the
-  undecided rows this reader sees beside its hits, in the pairs and in the
-  rows they were joined from.
+  undecided rows this reader sees beside its hits, in the pairs, in the rows
+  they were joined from and in the rows those were settled from in turn. A
+  join on several fields reports only partners that agree on all of them.
 - **A released projection is not a witness.** A callback may read a public
   projection along a declared link. Its value reaches every reader of the
   row, and nothing else about its owner's row does.

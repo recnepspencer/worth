@@ -20,9 +20,15 @@ Assumptions:
     crates/worth-relational/src/schema/producer_reads/pair.rs.
   - The callbacks are deterministic, and a commit that exhausts its budget
     is refused with nothing else said. The theorem assumes it does not.
-  - A join region is read by settlement and not by a transaction, so
-    `conflict` ignores the regions, and an epoch moves with grants and not
-    with rows. Both have a mutant.
+  - A join region is read by settlement and not by the action. A commit
+    that crossed only regions has the writes settled again on the newer
+    head, and the action runs again only where its own reads moved:
+    crates/worth-relational/src/commit/resettle.rs and
+    crates/worth-home/src/resettle.rs. The other commit crosses once, since
+    settling again holds the branch's lane.
+  - A receipt counts the writer's own outputs and leaves out the rows it
+    settled across owners: crates/worth-relational/src/derived/wave.rs.
+  - An epoch moves with grants and not with rows.
 
 Modeled Rust paths:
   crates/worth-query-host/src/produce/pairs/join.rs: settle, Pair::decide,
@@ -42,6 +48,8 @@ Conformance: `pairVector` is replayed on real homes by
 crates/worth-query-host/tests/suite/witnessed_rows/pairs/details.rs, and
 `flattenedVector` by the witnessed row suites of worth-authz and worth-home,
 and `releasedVector` by crates/worth-relational/tests/suite/joined_reads.rs.
+`receiptVector` is replayed through the write door by
+crates/worth-query-host/tests/suite/witnessed_rows/pairs/receipts.rs.
 -/
 
 namespace Pairs
@@ -160,15 +168,46 @@ structure World where
 /-- Rows come and go without moving anyone's epoch. -/
 def epoch (w : World) (_births : Nat) : List Nat := w.grants
 
-/-- Whether a commit conflicts with one that wrote into a region it joined. -/
-def conflict (_regions : Nat) : Bool := false
+/-- What another commit moved between the head an action ran on and the one
+it lands on: a row the action read, and join regions only settlement read. -/
+structure Crossing where
+  reads : Bool
+  regions : Nat
+
+inductive Fence where
+  | lands | settlesAgain | runsAgain
+  deriving DecidableEq
+
+def fence (c : Crossing) : Fence :=
+  if c.reads then .runsAgain
+  else if c.regions = 0 then .lands
+  else .settlesAgain
+
+/-- How many times the action ran by the time its commit landed. -/
+def attempts (c : Crossing) : Nat :=
+  match fence c with
+  | .runsAgain => 2
+  | .lands | .settlesAgain => 1
+
+inductive Output where
+  | own | witnessed
+  deriving DecidableEq
+
+/-- What settling a commit evaluates: the writer's own outputs, and each pair
+that meets, whoever sees it. -/
+def evaluated (own : Nat) (ps : List Part) : List Output :=
+  List.replicate own .own ++ (joined ps).map fun _ => .witnessed
+
+def receipt (work : List Output) : Nat :=
+  (work.filter fun output => output == .own).length
 
 structure Seen where
   rows : List Row
   gaps : List (Nat × Nat)
   wakes : Bool
   epoch : List Nat
-  conflict : Bool
+  attempts : Nat
+  derived : Nat
   deriving DecidableEq
 
 def gaps (rows : List Row) : List (Nat × Nat) :=
@@ -177,7 +216,7 @@ def gaps (rows : List Row) : List (Nat × Nat) :=
 /-- What the reader is told of the commit from `before` to `after`, if the
 commit lands. -/
 def observe (budget : Nat) (read : Nat → Bool) (priced : Bool)
-    (before after : World) : Option Seen :=
+    (own : Nat) (crossed : Crossing) (before after : World) : Option Seen :=
   let told := disclose read priced
   if (settle after.parts).length ≤ budget then
     some {
@@ -185,20 +224,36 @@ def observe (budget : Nat) (read : Nat → Bool) (priced : Bool)
       gaps := gaps (told after.parts)
       wakes := decide (told before.parts ≠ told after.parts)
       epoch := epoch after (joined after.parts).length
-      conflict := conflict (joined after.parts).length }
+      attempts := attempts crossed
+      derived := receipt (evaluated own after.parts) }
   else none
 
+theorem receipt_counts_own (own : Nat) (ps : List Part) :
+    receipt (evaluated own ps) = own := by
+  simp [receipt, evaluated, List.filter_append, List.filter_map,
+    Function.comp_def]
+
+theorem attempts_follow_reads (c d : Crossing) (reads : c.reads = d.reads) :
+    attempts c = attempts d := by
+  have only (e : Crossing) : attempts e = if e.reads then 2 else 1 := by
+    by_cases moved : e.reads <;> by_cases crossed : e.regions = 0 <;>
+      simp [attempts, fence, moved, crossed]
+  rw [only, only, reads]
+
 /-- Two worlds alike in what a reader may see and in what was released to it
-tell it the same, whatever else they hold, if both commits finish. -/
+tell it the same, whatever else they hold and whichever join regions another
+commit crossed, if both commits finish. -/
 theorem twin_worlds_agree (budget : Nat) (read : Nat → Bool) (priced : Bool)
-    (a b a' b' : World)
+    (own : Nat) (c d : Crossing) (a b a' b' : World)
     (finishes : (settle a'.parts).length ≤ budget)
     (twinFinishes : (settle b'.parts).length ≤ budget)
     (before : inputs read priced a.parts = inputs read priced b.parts)
     (after : inputs read priced a'.parts = inputs read priced b'.parts)
-    (grants : a'.grants = b'.grants) :
-    observe budget read priced a a' = observe budget read priced b b' := by
-  simp only [observe, finishes, twinFinishes, ite_true, epoch, conflict,
+    (grants : a'.grants = b'.grants) (reads : c.reads = d.reads) :
+    observe budget read priced own c a a' =
+      observe budget read priced own d b b' := by
+  simp only [observe, finishes, twinFinishes, ite_true, epoch,
+    receipt_counts_own, attempts_follow_reads c d reads,
     settle_commutes_with_visibility, before, after, grants]
 
 /-! ## Conformance vectors -/
@@ -234,6 +289,30 @@ def told : List Nat → List Nat
   | _ => []
 
 theorem pair_vectors_conform : worldVector.map told = pairVector := by
+  decide
+
+/-- Whether a supplier's hidden part is within reach of the writer's, lands
+while the action runs, and comes with a change to what the action read. -/
+def commitVector : List (List Nat) :=
+  [[1, 0, 0], [0, 0, 0], [1, 1, 0], [0, 1, 0], [1, 1, 1], [0, 1, 1]]
+
+/-- The runs of the action, the outputs its receipt counts of the one it has,
+and the pairs settled. -/
+def receiptVector : List (List Nat) :=
+  [[1, 1, 1], [1, 1, 0], [1, 1, 1], [1, 1, 0], [2, 1, 1], [2, 1, 0]]
+
+def landed : List Nat → List Nat
+  | [overlaps, meanwhile, moved] =>
+    let hidden := { part 1 1 false false with place := 1 - overlaps }
+    let after : World := ⟨[part 0 1 false false, hidden], []⟩
+    let pairs := (joined after.parts).length
+    let crossed : Crossing := ⟨moved == 1, meanwhile * pairs⟩
+    match observe 1 (· == 0) false 1 crossed after after with
+    | some seen => [seen.attempts, seen.derived, pairs]
+    | none => []
+  | _ => []
+
+theorem receipt_vectors_conform : commitVector.map landed = receiptVector := by
   decide
 
 /-- A pair whose left end was itself settled from two parts, by which of the

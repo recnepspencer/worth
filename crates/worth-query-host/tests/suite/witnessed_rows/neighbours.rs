@@ -386,5 +386,5 @@ fn a_review_landing_while_a_member_is_placed_is_paired_with_it() {
     let poses = page.complete().unwrap();
     let poses: BTreeSet<_> = poses.iter().map(|row| row.decode().unwrap().pose).collect();
     assert_eq!(poses, BTreeSet::from([10, 20, 30, 40, 500, 600]));
-    assert_eq!(runs, 2, "the member settles once more on the newer head");
+    assert_eq!(runs, 1, "only settlement ran again on the newer head");
 }

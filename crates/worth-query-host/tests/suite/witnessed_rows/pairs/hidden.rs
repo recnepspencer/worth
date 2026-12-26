@@ -146,6 +146,7 @@ fn a_callback_that_names_a_third_block_refuses_its_commit() {
                 area,
                 load: 1,
                 cost: 1,
+                thrust: 0,
             })
         };
         let acted = session.act::<Edit, _>(Run::Fresh, who, None, write);

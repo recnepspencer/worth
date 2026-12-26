@@ -1,6 +1,6 @@
 //! A join region is read by settlement, never by the transaction that writes
-//! into it. Writers of different owners who meet there settle again on the
-//! newer head: neither is refused or told, and no pair is missed.
+//! into it. When writers of different owners meet there the later one settles
+//! again on the newer head: no write runs twice for it, and no pair is missed.
 use super::*;
 use std::sync::Barrier;
 use std::thread;
@@ -31,6 +31,7 @@ fn inserted_at_once(shop: &Shop, apart: f64) -> (Vec<[EntityRef<Block>; 2]>, u32
                     area: cube(corner, 1.0),
                     load: 1,
                     cost: 1,
+                    thrust: 0,
                 })
             });
             (block, runs)
@@ -56,8 +57,7 @@ fn overlapping_blocks_inserted_at_once_both_land_and_always_pair() {
         .map(|[a, b]| (a.id().min(b.id()), a.id().max(b.id())))
         .collect();
     assert_eq!(all_near(&shop.author, &rounds.concat()), pairs);
-    // One other commit can cross a region once.
-    assert!(most <= 2, "a write ran {most} times");
+    assert_eq!(most, 1);
 }
 
 #[test]
