@@ -145,4 +145,11 @@ fn each_edit_runs_the_callbacks_the_lean_vector_allows_and_replays_no_sibling() 
         observe(&|d, partner| d.set(partner, PartnerPart::UNIT_COST, 9));
     assert_eq!(vec![sibling, capped, changed, detailed], vector());
     assert_eq!([beside_changed, beside_detailed], [sibling; 2]);
+    // Moving a partner within reach joins the anchor again, and still
+    // neither pair's own inputs moved.
+    let moved = observe(&|d, partner| {
+        let bounds = cube(1.0, 1.0, 1.0, 3.0);
+        d.set(partner, PartnerPart::BOUNDS, bounds)
+    });
+    assert_eq!(moved, [sibling; 2]);
 }
