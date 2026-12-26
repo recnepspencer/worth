@@ -19,8 +19,10 @@ Assumptions & Code-Path Map
   compare both images, which regions/images.rs::crossings posts in each lane.
   Mutants drop each key check, a retiring image or the whole index's image.
   crates/worth-query-host/tests/suite/spatial_partition.rs replays the vector
-  against pinned probes, persisted reads and required producer executions,
-  and laneVector against the stages of an ordered edit.
+  against pinned probes, persisted reads and required producer executions.
+  crates/worth-relational/tests/suite/producer_fences/lane_stages.rs replays
+  laneVector against the stages of an ordered edit, which also evaluates a
+  probe again when the box of a room it had found moves.
 * Unmodeled: tree mechanics, floating point rounding, rank changes,
   disclosure and media. These are separate checks in the Rust suites.
 -/

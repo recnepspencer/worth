@@ -3,9 +3,7 @@
 //! whenever the coarse answer or a candidate's own box is no longer the one
 //! it read.
 use super::*;
-use worth_authz::{Ability, Audience, Grant, GrantTarget, Rights};
 use worth_exec::{issue_root_work, unbounded_budget, uncancellable_token};
-use worth_id::EntityId;
 use worth_ptree::Aabb;
 
 const MODEL: &str =
@@ -17,7 +15,6 @@ const ROW_SITE: SchemaAspectId = SchemaAspectId::new(30);
 const STEPS: SchemaAspectId = SchemaAspectId::new(31);
 const CUBE: SchemaAspectId = SchemaAspectId::new(32);
 const ROW_AT: u32 = 30;
-const ACTOR: EntityId = EntityId::new(TableId::new(33), 1, 0);
 
 type Corners = ([f64; 3], [f64; 3]);
 
@@ -128,33 +125,17 @@ fn a_commit_that_moved_a_candidate_is_refused_even_when_its_ids_agree() {
     assert_eq!(moves.len(), 10, "the model's moves were not all parsed");
     let row = EntityId::new(ROW, 1, 0);
     let db = Race::new(schema());
-    let begin = |root: &Arc<DbRoot>| {
-        let pass = admit::<ActOp>(&db.admission).unwrap();
-        let fence = Fence::SessionThenPublication;
-        let holder = Holder::admit(&db.admission, Role::Session, fence).unwrap();
-        let actor = Audience::new(ACTOR, MAIN, worth_value::Timestamp::UNIX_EPOCH);
-        let (schema, holder) = (db.schema.clone(), (holder, &db.pins));
-        Tx::new(schema, root.clone(), MAIN, Some(actor), (&pass, 9), holder).unwrap()
-    };
+    let begin = |root: &Arc<DbRoot>| db.begin_as(actor(), root, 9);
     let scope = ScopeKey::__from_raw_storage(1);
     for ([lane, site, steps, new_site, new_steps], [same, held], [before, after]) in moves {
         let case = format!("lane {lane}: {site}+{steps} to {new_site}+{new_steps}");
-        let mut seed = db.begin(&db.genesis, 1);
-        for site in 1..=2 {
-            seed.insert(EntityId::new(SITE, site, 0), site, scope)
-                .unwrap();
-        }
-        seed.set_principal(ACTOR, true).unwrap();
-        for (slot, target, rights) in [
-            (1, GrantTarget::Scope(scope), Rights::of(&[Ability::Read])),
-            (2, GrantTarget::Branch(MAIN), Rights::BRANCH_LIFECYCLE),
-        ] {
-            let grant = EntityId::new(TableId::new(34), slot, 0);
-            seed.grant(&Grant::allow(grant, ACTOR, rights, target))
-                .unwrap();
-        }
-        place(&mut seed, row, site, steps);
-        let base = db.publish(&db.genesis, &db.seal(seed), 1);
+        let base = db.seeded(scope, |seed| {
+            for site in 1..=2 {
+                seed.insert(EntityId::new(SITE, site, 0), site, scope)
+                    .unwrap();
+            }
+            place(seed, row, site, steps);
+        });
         let mut waiting = begin(&base);
         let hits = probe(&mut waiting, lane);
         let waiting = db.seal(waiting);
