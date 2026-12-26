@@ -149,3 +149,99 @@ fn an_input_set_before_a_late_settlement_is_not_mistaken_for_a_crossing() {
     };
     assert_eq!(graph.why_changed(reader).unwrap(), [changed, set]);
 }
+
+/// A graph whose one reader reads a region and two inputs, and answers the
+/// larger input or, when neither passes it, how often it was crossed.
+struct Largest {
+    graph: plane::SpanGraph,
+    source: SourceId,
+    inputs: [NodeId; 2],
+    reader: NodeId,
+    crossed: Arc<AtomicI64>,
+}
+
+impl Largest {
+    /// Opens answering 2, the first input.
+    fn new() -> Self {
+        let mut graph = plane::SpanGraph::new();
+        let rows = worth_ptree::PTree::new(worth_ptree::HeapNodeStore::new());
+        let source = graph.add_source(rows).unwrap();
+        let inputs = [2, 0].map(|value| graph.add_input(value).unwrap());
+        let crossed = Arc::new(AtomicI64::new(0));
+        let count = crossed.clone();
+        let reader = Signal::derive(move |reads| {
+            reads.region(source, span(1, 0, 10))?;
+            let (a, b): (i64, i64) = (*reads.get(inputs[0])?, *reads.get(inputs[1])?);
+            // No answer passes 4.
+            Ok(a.max(b).max(count.load(Ordering::Relaxed)).min(4))
+        });
+        let reader = graph.add(reader).unwrap();
+        graph.settle_eager(&serial()).unwrap();
+        Self {
+            graph,
+            source,
+            inputs,
+            reader,
+            crossed,
+        }
+    }
+
+    fn set(&mut self, seq: u64, input: usize, value: i64) {
+        let mut batch = Batch::new();
+        batch.set(self.inputs[input], value);
+        self.graph.commit(stamp(seq), batch).unwrap();
+    }
+
+    /// Crosses the region at 1 and answers 4 for the first input, set at 2.
+    fn crossed_then_set() -> Self {
+        let mut largest = Self::new();
+        largest.crossed.store(1, Ordering::Relaxed);
+        enters(&mut largest.graph, largest.source, 1, 5);
+        largest.set(2, 0, 4);
+        largest.graph.settle_eager(&serial()).unwrap();
+        largest
+    }
+
+    fn why(&self) -> Vec<Cause<u64, plane::Spans>> {
+        self.graph.why_changed(self.reader).unwrap()
+    }
+}
+
+fn changed(node: NodeId, seq: u64) -> Cause<u64, plane::Spans> {
+    Cause::Node {
+        node,
+        at: stamp(seq),
+    }
+}
+
+#[test]
+fn a_later_write_that_changes_nothing_leaves_the_standing_explanation() {
+    let mut largest = Largest::crossed_then_set();
+    let node = largest.inputs[0];
+    let set = Cause::Input { node, at: stamp(2) };
+    let standing = [changed(largest.reader, 2), set];
+    assert_eq!(largest.why(), standing);
+    largest.set(3, 1, 1);
+    largest.graph.settle_eager(&serial()).unwrap();
+    assert_eq!(largest.why(), standing);
+}
+
+#[test]
+fn an_earlier_crossing_is_not_blamed_once_the_cause_was_written_again() {
+    let mut largest = Largest::crossed_then_set();
+    largest.set(3, 0, 5);
+    largest.graph.settle_eager(&serial()).unwrap();
+    assert_eq!(largest.why(), [changed(largest.reader, 2)]);
+}
+
+#[test]
+fn without_a_crossing_a_cause_written_again_is_still_named() {
+    let mut largest = Largest::new();
+    largest.set(1, 0, 4);
+    largest.graph.settle_eager(&serial()).unwrap();
+    largest.set(2, 0, 5);
+    largest.graph.settle_eager(&serial()).unwrap();
+    let node = largest.inputs[0];
+    let set = Cause::Input { node, at: stamp(2) };
+    assert_eq!(largest.why(), [changed(largest.reader, 1), set]);
+}

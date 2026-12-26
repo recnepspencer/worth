@@ -184,34 +184,48 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
             return Ok(None);
         }
         chain.push(Cause::Node { node: id, at });
+        // A read stamped after the output did not change it with that write,
+        // but the write hid whatever stamp the read held before.
         let mut newest: Option<(Dep<K, G>, Stamp)> = None;
+        let mut later: Option<(Dep<K, G>, Stamp)> = None;
         for dep in slot.deps.observed() {
             if matches!(&*dep, Dep::Region { .. }) {
                 continue;
             }
             let changed = self.changed_at(&dep)?;
-            if newest.as_ref().is_none_or(|(_, best)| changed >= *best) {
-                newest = Some((dep.into_owned(), changed));
+            let best = if changed > at {
+                &mut later
+            } else {
+                &mut newest
+            };
+            if best.as_ref().is_none_or(|(_, best)| changed >= *best) {
+                *best = Some((dep.into_owned(), changed));
             }
         }
-        // A read that changed after the output did cannot have changed it.
         let evidence = slot.crossings.as_deref();
-        if let Some(crossed) = evidence.and_then(|kept| kept.published.as_ref())
-            && (newest.as_ref()).is_none_or(|(_, seen)| *seen < crossed.at || *seen > at)
-        {
-            chain.push(Cause::Region {
-                source: crossed.source,
-                region: Arc::clone(&crossed.region),
-                at: crossed.at,
-            });
-            return Ok(None);
+        if let Some(crossed) = evidence.and_then(|kept| kept.published.as_ref()) {
+            if (newest.as_ref()).is_none_or(|(_, changed)| *changed < crossed.at) {
+                // A hidden stamp may lie between the crossing and the output.
+                if later.is_none() || crossed.at == at {
+                    chain.push(Cause::Region {
+                        source: crossed.source,
+                        region: Arc::clone(&crossed.region),
+                        at: crossed.at,
+                    });
+                }
+                return Ok(None);
+            }
+        } else if (newest.as_ref()).is_none_or(|(_, changed)| *changed < at) {
+            // Nothing else changed with the output, so a read written again
+            // since is the likelier cause than one that stood before.
+            newest = later.or(newest);
         }
         let Some((newest, changed)) = newest else {
             return Ok(None);
         };
-        // An older read may not be what changed an output whose crossings
-        // this graph never saw.
-        if evidence.is_some_and(|kept| kept.unseen) && changed < at {
+        // Only a read that changed with the output surely explains one whose
+        // crossings this graph never saw.
+        if evidence.is_some_and(|kept| kept.unseen) && changed != at {
             return Ok(None);
         }
         // An async node that changed after everything it read changed by a
