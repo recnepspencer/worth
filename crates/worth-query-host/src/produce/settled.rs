@@ -35,26 +35,27 @@ pub(super) fn output(
     }
 }
 
-pub(super) fn emit_settled<const N: usize>(
+pub(super) fn emit_settled(
     reads: &mut DerivedReads<'_, '_>,
     (name, layout): (&'static str, &EntityLayout),
     key: InlineBytes,
-    ends: [(usize, Value); N],
+    ends: impl IntoIterator<Item = (usize, Value)>,
     answer: Result<Vec<Option<Value>>, UndecidedReason>,
     witnesses: BTreeSet<EntityId>,
 ) -> Result<(), Unproduced> {
     let mut fields = Vec::new();
+    let undecided = answer.is_err();
     let mut slots = answer.unwrap_or_else(|reason| {
-        for (side, (_, end)) in ends.iter().enumerate() {
-            fields.push((aspect_id(name, "gap", side), vec![end.clone()]));
-        }
         fields.push((
             aspect_id(name, "status", 0),
             vec![Value::Bytes(key.clone()), Value::text(reason.stored())],
         ));
         vec![None; layout.slots.len()]
     });
-    for (at, end) in ends {
+    for (side, (at, end)) in ends.into_iter().enumerate() {
+        if undecided {
+            fields.push((aspect_id(name, "gap", side), vec![end.clone()]));
+        }
         if let Some(slot) = slots.get_mut(at) {
             *slot = Some(end);
         }

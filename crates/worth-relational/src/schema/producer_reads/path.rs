@@ -117,6 +117,25 @@ impl DerivedReads<'_, '_> {
         self.sole(&out_range(from, kind))
     }
 
+    /// A substitution can be a weak reference, unlike an inward edge.
+    pub fn path_target_exists(&mut self, target: EntityId) -> Result<bool, Unproduced> {
+        let allowed = self
+            .schema
+            .producer(self.output)
+            .and_then(|(_, decl)| decl.path_inputs())
+            .is_some_and(|path| {
+                path.terminal.is_some()
+                    && self
+                        .schema
+                        .relation(path.inward)
+                        .is_ok_and(|r| r.to() == target.table())
+            });
+        if !allowed {
+            return Err(self.undisclosed_link());
+        }
+        Ok(self.placement(target)?.is_some())
+    }
+
     pub fn path_members(
         &mut self,
         witness: Option<EntityId>,

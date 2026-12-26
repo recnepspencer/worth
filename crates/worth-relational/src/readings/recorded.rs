@@ -104,17 +104,24 @@ impl RecordedReads {
             .collect();
         (self.coarsening() == mask).then_some(self)
     }
-    pub(super) fn names_only(&self) -> bool {
+    // Directory changes cross the name and coverage routes. Pair operands
+    // let the host compare the entire disclosed page, including its gaps.
+    // Coarsened coverage lacks those operands and keeps the epoch fence.
+    pub(super) fn compares_placements(&self) -> bool {
         !self.reads.is_empty()
-            && self
-                .reads
-                .iter()
-                .all(|r| matches!(r, RecordedRead::Resolution(..) | RecordedRead::HeldName(_)))
+            && self.reads.iter().all(|r| {
+                matches!(
+                    r,
+                    RecordedRead::Resolution(..)
+                        | RecordedRead::HeldName(_)
+                        | RecordedRead::Pairs { .. }
+                )
+            })
     }
-    /// A durable name-only answer can be compared directly across placement
+    /// Exact names and pair pages can be compared directly across placement
     /// changes. Other observations retain the graph's epoch fence.
     pub fn can_compare(&self, old: &crate::ReadView, new: &crate::ReadView) -> bool {
-        old.relation_epoch() == new.relation_epoch() || self.names_only()
+        old.relation_epoch() == new.relation_epoch() || self.compares_placements()
     }
     pub fn reads(&self) -> &[RecordedRead] {
         &self.reads

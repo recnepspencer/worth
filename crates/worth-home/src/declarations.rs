@@ -74,13 +74,14 @@ impl Declarations {
                 .fixed(&decl.version().to_le_bytes());
             if let Some(path) = decl.path_inputs() {
                 hash = hash
-                    .fixed(b"path-inputs-v2")
+                    .fixed(b"path-inputs-v3")
                     .fixed(&path.start.get().to_le_bytes())
                     .fixed(&path.members.get().to_le_bytes())
                     .fixed(&path.inward.to_le_bytes())
                     .fixed(&path.row_version.to_le_bytes())
                     .fixed(&path.depth.to_le_bytes())
                     .fixed(&path.partition.to_le_bytes())
+                    .u64(path.terminal.map_or(0, |at| u64::from(at) + 1))
                     .u64(usize_to_u64(path.fields.len()));
                 for field in &path.fields {
                     hash = hash.fixed(&field.get().to_le_bytes());

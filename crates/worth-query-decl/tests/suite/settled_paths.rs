@@ -32,9 +32,10 @@ pub struct Inner {}
 pub struct Members;
 
 #[derive(WorthSettledRow)]
-#[worth(settled = "assembly.placed_path", key(root), witnessed_by(path))]
+#[worth(settled = "assembly.placed_path", key(root, owner), witnessed_by(path))]
 pub struct PlacedPath {
     pub root: EntityRef<Root>,
+    pub owner: EntityRef<Container>,
     pub pose: i64,
     pub area: SpatialBox<3>,
 }
@@ -64,11 +65,14 @@ fn path_rows_join_by_their_disclosed_reference_and_partition_by_root() {
     let program = ProgramDecl::of::<Assembly>().unwrap();
     assert_eq!(
         program.parts().settled[0].key(),
-        SettledKey::Path { root: 0 }
+        SettledKey::Path {
+            root: 0,
+            terminal: Some(1)
+        }
     );
     assert_eq!(
         program.schema(PlacedPath::ROW_NAME).unwrap().fields().len(),
-        3
+        4
     );
 }
 
@@ -83,6 +87,18 @@ fn path_declarations_reject_excess_depth_and_restricted_inputs() {
             Err(Error::InvalidDeclaration { item, .. }) if item == PlacePaths::NAME
         ));
     }
+}
+
+#[test]
+fn the_terminal_must_reference_the_inward_target() {
+    const BAD: PathDecl = {
+        let mut path = PlacePaths::PATHS;
+        path.row = SettledDecl::path(*path.row.layout(), 0, Some(2));
+        path
+    };
+    let parts = Assembly::PARTS.settled(&[BAD.row]).path_producers(&[BAD]);
+    let error = ProgramDecl::assemble(Assembly::NAME, 1, &parts).unwrap_err();
+    assert!(error.to_string().contains("inward container"), "{error}");
 }
 
 #[derive(WorthSchema)]
