@@ -9,6 +9,7 @@ pub(crate) mod persistence;
 mod preview;
 mod projections;
 mod refinement;
+mod scopes;
 mod stages;
 mod stock;
 use super::*;
@@ -79,6 +80,7 @@ fn model(disk: &RamDisk, workers: usize, mode: Mode, counts: Arc<Counts>) -> Hom
                 Mode::Boxes | Mode::Barrier => {
                     let low = if x == 7 { 1.0 } else { x as f64 };
                     Footprint::SpatialBox3D {
+                        scope: None,
                         min: [low, 0., 0.],
                         max: [low + 0.1, 1., 1.],
                     }

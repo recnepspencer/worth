@@ -49,6 +49,7 @@ fn layout(
         }
         let low = if version == 2 { x * 2 } else { x };
         Footprint::SpatialBox3D {
+            scope: None,
             min: [low as f64, 0., 0.],
             max: [(low + 1) as f64, 1., 1.],
         }

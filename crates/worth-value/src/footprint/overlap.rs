@@ -2,10 +2,14 @@
 //! require a.low <= b.high and -a.high <= -b.low. Split the two lists at
 //! their highest differing bit. Only equal halves need another comparison
 //! on this axis. The lower-to-upper cross product advances one dimension,
-//! the reverse product is impossible. At fixed coordinate width and six
-//! dimensions the partition work is bounded per posting independently of
-//! clean population. Only actual hits reach the Cartesian product.
-use super::{extent::signed, EntityId, Footprint, RankedFootprint};
+//! the reverse product is impossible. At fixed coordinate width and eight
+//! dimensions (three box axes and the scope, each bounded on both sides)
+//! the partition work is bounded per posting independently of clean
+//! population. Only actual hits reach the Cartesian product.
+use super::{
+    extent::{signed, Bounds},
+    EntityId, Footprint, RankedFootprint,
+};
 use std::{
     collections::{BTreeMap, BTreeSet},
     sync::Arc,
@@ -25,7 +29,7 @@ pub fn footprint_edges<E>(
     intersections(&intervals, &mut edge)
 }
 
-type Regions = (Vec<Entry<6>>, Vec<Entry<2>>);
+type Regions = (Vec<Entry<8>>, Vec<Entry<2>>);
 
 fn key_edges<E>(
     roots: &[Root],
@@ -84,11 +88,12 @@ fn key_edges<E>(
                             [signed(*high), !signed(*low)],
                         ));
                     }
-                    Footprint::SpatialBox3D { .. } | Footprint::SpatialBoxes3D(_) => {
-                        for (_, bounds) in posting.lanes() {
-                            let [a, b, c] = bounds.low;
-                            let [x, y, z] = bounds.high;
-                            boxes.push((item, [a, !x, b, !y, c, !z], [x, !a, y, !b, z, !c]));
+                    Footprint::SpatialBox3D { .. } | Footprint::SpatialBoxes3D { .. } => {
+                        for (_, Bounds { low, high }) in posting.lanes() {
+                            let [a, b, c, s] = low;
+                            let [x, y, z, t] = high;
+                            let low = [a, !x, b, !y, c, !z, s, !t];
+                            boxes.push((item, low, [x, !a, y, !b, z, !c, t, !s]));
                         }
                     }
                 }

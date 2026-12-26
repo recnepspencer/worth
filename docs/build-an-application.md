@@ -1182,17 +1182,22 @@ binding can be as small as this.
 use worth_query_decl::Footprint;
 
 let builder = builder.footprint(Feature::BOUNDS, |bounds| {
-    Footprint::SpatialBox3D { min: bounds.min(), max: bounds.max() }
+    Footprint::SpatialBox3D { scope: None, min: bounds.min(), max: bounds.max() }
 });
 ```
 
 For efficient scheduling, project the item's expected reads and writes,
 including emitted children. Boxes and `Footprint::Interval { low, high }`
 include their endpoints. For a sensor covering separate zones, return
-`Footprint::SpatialBoxes3D(vec![([-10.; 3], [-9.; 3]), ([9.; 3], [10.; 3])])`.
+`Footprint::SpatialBoxes3D { scope: None, boxes: vec![([-10.; 3], [-9.; 3]), ([9.; 3], [10.; 3])] }`.
 An earlier reading in either zone overlaps. A reading in the gap does not.
-Supply at most `Footprint::MAX_SPATIAL_BOXES` (64) finite, ordered boxes
-before deduplication. An empty list covers no spatial readings.
+Boxes must be finite and ordered. Beyond `Footprint::MAX_SPATIAL_BOXES`
+(64), the nearest boxes merge into hulls until 64 remain, so a wide
+pattern keeps its empty interior. An empty list covers no spatial readings.
+When the item reads a partitioned index such as `spatial(floor; area)`,
+set `scope: Some(floor)` with the floor mapped to a `u64`. Items on
+different floors never order each other, even at the same coordinates.
+`scope: None` overlaps every floor.
 `Footprint::Keys(vec![key])` groups operations
 using a shared discrete key. These are separate coordinate spaces.
 Use `Footprint::All` when an operation can touch any earlier item.

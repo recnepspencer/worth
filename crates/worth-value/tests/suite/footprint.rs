@@ -9,13 +9,21 @@ use worth_value::{
 fn stored_images_round_trip_closed_extents_and_reject_malformed_coordinates() {
     for extent in [
         Footprint::All,
-        Footprint::SpatialBoxes3D(vec![]),
+        Footprint::SpatialBoxes3D {
+            scope: None,
+            boxes: vec![],
+        },
+        Footprint::SpatialBoxes3D {
+            scope: Some(u64::MAX),
+            boxes: vec![([0.; 3], [1.; 3])],
+        },
         Footprint::Keys(vec![0, u64::MAX]),
         Footprint::Interval {
             low: i64::MIN,
             high: i64::MAX,
         },
         Footprint::SpatialBox3D {
+            scope: None,
             min: [-1., 0., 1.],
             max: [1., 0., 3.],
         },
@@ -27,14 +35,15 @@ fn stored_images_round_trip_closed_extents_and_reject_malformed_coordinates() {
             value
         );
     }
-    // The first coordinate follows the fingerprint and extent tag.
+    // The first coordinate follows the fingerprint, extent tag and scope.
     let value = RankedFootprint::from(Footprint::SpatialBox3D {
+        scope: None,
         min: [0.; 3],
         max: [1.; 3],
     });
     let mut bytes = encode_column(&value).unwrap().into_vec();
     for bad in [2., f64::NAN, f64::NEG_INFINITY] {
-        bytes[9..17].copy_from_slice(&bad.to_bits().to_le_bytes());
+        bytes[10..18].copy_from_slice(&bad.to_bits().to_le_bytes());
         assert!(matches!(
             decode_admitted::<RankedFootprint>(&bytes, DecodeBudget::STORED),
             Err(Error::OutOfRange { .. })
@@ -51,8 +60,17 @@ fn persisted_point_checks_agree_with_pairwise_wave_edges() {
         Footprint::Keys(vec![3, 2, 3]).into(),
         Footprint::Keys(vec![2, 9]).into(),
         Footprint::Keys(vec![]).referencing([id(1)]),
-        Footprint::SpatialBoxes3D(vec![]).into(),
-        Footprint::SpatialBoxes3D(vec![([-10.; 3], [-9.; 3]), ([0.; 3], [1.; 3])]).into(),
+        spatial(vec![]),
+        spatial(vec![([-10.; 3], [-9.; 3]), ([0.; 3], [1.; 3])]),
+        scoped(Some(1), vec![([0.; 3], [1.; 3])]),
+        scoped(Some(2), vec![([0.; 3], [1.; 3])]),
+        scoped(Some(2), vec![([5.; 3], [6.; 3])]),
+        Footprint::SpatialBox3D {
+            scope: Some(1),
+            min: [0.5; 3],
+            max: [2.; 3],
+        }
+        .into(),
         Footprint::Interval {
             low: i64::MIN,
             high: 0,
@@ -64,16 +82,19 @@ fn persisted_point_checks_agree_with_pairwise_wave_edges() {
         }
         .into(),
         Footprint::SpatialBox3D {
+            scope: None,
             min: [-1.; 3],
             max: [-0.; 3],
         }
         .into(),
         Footprint::SpatialBox3D {
+            scope: None,
             min: [0.; 3],
             max: [1.; 3],
         }
         .into(),
         Footprint::SpatialBox3D {
+            scope: None,
             min: [0., 0., 2.],
             max: [3.; 3],
         }
@@ -101,8 +122,12 @@ fn persisted_point_checks_agree_with_pairwise_wave_edges() {
     }
 }
 
-fn spatial(boxes: Vec<([f64; 3], [f64; 3])>) -> RankedFootprint {
-    Footprint::SpatialBoxes3D(boxes).into()
+pub(super) fn scoped(scope: Option<u64>, boxes: Vec<([f64; 3], [f64; 3])>) -> RankedFootprint {
+    Footprint::SpatialBoxes3D { scope, boxes }.into()
+}
+
+pub(super) fn spatial(boxes: Vec<([f64; 3], [f64; 3])>) -> RankedFootprint {
+    scoped(None, boxes)
 }
 
 #[test]
@@ -116,18 +141,18 @@ fn box_sets_have_one_wire_order_and_reject_noncanonical_images() {
         bytes,
         encode_column(&spatial(vec![a, b])).unwrap().into_vec()
     );
-    assert_eq!(&bytes[8..13], &[4, 2, 0, 0, 0]);
+    assert_eq!(&bytes[8..14], &[4, 0, 2, 0, 0, 0]);
     let decode = |data: &[u8]| decode_admitted::<RankedFootprint>(data, DecodeBudget::STORED);
     assert_eq!(decode(&bytes).unwrap(), image);
     for bad in [-0., f64::NAN, f64::INFINITY, -3.] {
         let mut data = bytes.clone();
-        data[37..45].copy_from_slice(&bad.to_bits().to_le_bytes());
+        data[38..46].copy_from_slice(&bad.to_bits().to_le_bytes());
         assert!(matches!(decode(&data), Err(Error::OutOfRange { .. })));
     }
     let mut data = bytes.clone();
-    data[13..109].rotate_left(48);
+    data[14..110].rotate_left(48);
     assert!(matches!(decode(&data), Err(Error::OutOfRange { .. })));
-    data.copy_within(13..61, 61);
+    data.copy_within(14..62, 62);
     assert!(matches!(decode(&data), Err(Error::OutOfRange { .. })));
     for bad in [3., f64::NEG_INFINITY, f64::NAN] {
         assert!(matches!(
@@ -138,7 +163,7 @@ fn box_sets_have_one_wire_order_and_reject_noncanonical_images() {
 }
 
 #[test]
-fn box_count_is_bounded_before_deduplication_and_spends_the_decode_budget() {
+fn stored_box_count_is_bounded_and_spends_the_decode_budget() {
     let limit = Footprint::MAX_SPATIAL_BOXES;
     let image = spatial((0..limit).map(|i| ([i as f64; 3], [i as f64; 3])).collect());
     let mut bytes = encode_column(&image).unwrap().into_vec();
@@ -150,19 +175,14 @@ fn box_count_is_bounded_before_deduplication_and_spends_the_decode_budget() {
         decode(&bytes, limit as u64 - 1),
         Err(Error::OverBudget { what: "items", .. })
     ));
-    bytes[9..13].copy_from_slice(&u32::MAX.to_le_bytes());
+    bytes[10..14].copy_from_slice(&u32::MAX.to_le_bytes());
     assert!(matches!(
         decode(&bytes, u64::MAX),
         Err(Error::OutOfRange { .. })
     ));
-    let repeated = spatial(vec![([0.; 3], [0.; 3]); limit + 1]);
-    assert!(matches!(
-        encode_column(&repeated),
-        Err(Error::OutOfRange { .. })
-    ));
 }
 
-fn assert_overlap(reader: RankedFootprint, writer: RankedFootprint, expected: bool) {
+pub(super) fn assert_overlap(reader: RankedFootprint, writer: RankedFootprint, expected: bool) {
     let id = |n| EntityId::new(TableId::new(1), n, 0);
     assert_eq!(reader.covers(id(1), &writer), expected);
     let roots = [
@@ -220,7 +240,12 @@ fn perimeter_has_no_interior_edge_and_includes_the_second_zone() {
     ] {
         assert_overlap(
             perimeter.clone(),
-            Footprint::SpatialBox3D { min, max }.into(),
+            Footprint::SpatialBox3D {
+                scope: None,
+                min,
+                max,
+            }
+            .into(),
             expected,
         );
     }
