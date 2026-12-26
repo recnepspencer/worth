@@ -70,7 +70,7 @@
 // the job's record re-read, so a racing landing of the same result is
 // answered landed and any other refused
 // (crates/worth-jobs/tests/suite/lifecycle.rs), its dispatch unsettled
-// (`Draft::require_effect_live` in
+// (`Draft::require_current_effect` in
 // crates/worth-query-host/src/write/standing.rs;
 // crates/worth-jobs/tests/suite/epochs.rs,
 // a_dispatch_settled_while_its_admission_is_drafted_lands_nothing), and a

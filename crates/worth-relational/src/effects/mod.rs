@@ -47,11 +47,29 @@ pub(crate) fn dispose(
     Ok(())
 }
 
-/// Whether ledger row `fields` was sent from `branch` and is still live:
-/// neither settled nor parked.
-pub(crate) fn is_live(fields: &crate::rows::StoredCell, branch: BranchId) -> Result<bool, Error> {
+/// The standing of an effect on its issuing branch, without its payload.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum EffectStanding {
+    Live,
+    Settled,
+    Parked,
+    Withdrawn,
+}
+
+pub(crate) fn standing(
+    fields: &crate::rows::StoredCell,
+    origin: BranchId,
+) -> Result<EffectStanding, Error> {
     let row = record::decode_effect(fields)?;
-    Ok(row.origin == branch && !row.state.is_terminal() && !row.progress.disposition.parked())
+    Ok(if row.origin != origin || row.state.cancelled() {
+        EffectStanding::Withdrawn
+    } else if row.progress.disposition.parked() {
+        EffectStanding::Parked
+    } else if row.state.is_terminal() {
+        EffectStanding::Settled
+    } else {
+        EffectStanding::Live
+    })
 }
 
 pub fn ledger_range() -> std::ops::RangeInclusive<RowKey> {

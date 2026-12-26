@@ -4,7 +4,7 @@ use crate::{Error, Intakes, JobId, JobLeaseToken, JobRun, JobStatus, SignedJobLe
 use std::sync::Arc;
 use worth_query_decl::{Declares, Record, WorthProgram};
 use worth_query_host::{
-    BranchId, GovernanceTx, Home, PrincipalId, PurposeId, RefusalKind, Timestamp,
+    BranchId, EffectStanding, GovernanceTx, Home, PrincipalId, PurposeId, RefusalKind, Timestamp,
 };
 use worth_sso::HybridSigningKey;
 
@@ -71,21 +71,29 @@ impl<P: JobProgram> JobHost<P> {
         )
     }
 
-    /// Where job `job` stands; a job whose dispatch the effect ledger
-    /// parked is dead-lettered whatever its record last said.
+    /// The job, origin and dispatch in one snapshot. A missing origin or
+    /// cancelled effect refuses open work. A parked dispatch is dead-lettered.
     pub fn status(&self, job: JobId) -> Result<JobStatus, Error> {
-        let run = self.0.run(job)?;
-        let status = run.status();
-        let open = matches!(status, JobStatus::Pending | JobStatus::Running { .. });
-        if open && run.effect() != 0 {
-            let effect = self.0.home.effects().effect(run.effect())?;
-            if effect.disposition().parked() {
-                return Ok(JobStatus::DeadLettered {
-                    effect_id: run.effect(),
-                });
+        self.0.home.govern_read(|g| {
+            let key = job.key()?;
+            let mut run = g.record::<JobRun>(&key)?.ok_or(Error::UnknownJob)?;
+            if run.is_ended() {
+                return Ok(run.status());
             }
-        }
-        Ok(status)
+            let id = if run.effect() == 0 {
+                g.record_effect_id::<JobRun>(&key, run.ordinal())?
+            } else {
+                run.effect()
+            };
+            match g.origin_effect(id, run.origin())? {
+                EffectStanding::Parked => Ok(JobStatus::DeadLettered { effect_id: id }),
+                EffectStanding::Live | EffectStanding::Settled => Ok(run.status()),
+                EffectStanding::Withdrawn => {
+                    run.refuse();
+                    Ok(run.status())
+                }
+            }
+        })
     }
 }
 
@@ -127,7 +135,7 @@ impl<P: JobProgram> Inner<P> {
         let issued = self.settle_in(job, |d, run, now| {
             if !run.is_ended() {
                 let agent = run.authority()?.agent();
-                if run.origin().0 != origin || serves.is_some_and(|served| served != agent) {
+                if run.origin() != origin || serves.is_some_and(|served| served != agent) {
                     run.refuse();
                     return Ok(Issued::Ended);
                 }

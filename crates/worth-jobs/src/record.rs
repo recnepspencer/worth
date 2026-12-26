@@ -24,7 +24,7 @@ const DEAD: u64 = 4;
 pub struct JobRun {
     job: InlineBytes<32>,
     origin: u64,
-    rewinds: u64,
+    ordinal: u64,
     destination: u64,
     operation: u64,
     /// The digest of the encoded input.
@@ -101,7 +101,7 @@ pub enum JobStatus {
     /// Attempt `attempt`'s result landed on intake branch `branch`, where
     /// it waits to be merged into the origin or rejected.
     Quarantined { attempt: u64, branch: BranchId },
-    /// The job's authority no longer stood at admission; nothing landed.
+    /// The origin or dispatch was withdrawn, or authority failed. No result landed.
     RefusedAuthority { attempt: u64 },
     /// Every attempt or question allowed was spent; inspect `effect_id`
     /// in the home's dead letters.
@@ -117,7 +117,7 @@ pub(crate) struct Attempt {
 impl JobRun {
     pub(crate) fn pending<J: WorthJob>(
         job: JobId,
-        (origin, rewinds): (BranchId, u64),
+        (origin, ordinal): (BranchId, u64),
         input: &[u8],
         authority: JobAuthority,
         lease: u64,
@@ -137,7 +137,7 @@ impl JobRun {
         Ok(Self {
             job: InlineBytes::new(job.to_bytes())?,
             origin: origin.get(),
-            rewinds,
+            ordinal,
             destination: J::DESTINATION,
             operation: J::OPERATION,
             input: InlineBytes::new(digest)?,
@@ -156,8 +156,12 @@ impl JobRun {
         })
     }
 
-    pub(crate) fn origin(&self) -> (BranchId, u64) {
-        (BranchId::new(self.origin), self.rewinds)
+    pub(crate) fn origin(&self) -> BranchId {
+        BranchId::new(self.origin)
+    }
+
+    pub(crate) fn ordinal(&self) -> u64 {
+        self.ordinal
     }
 
     pub(crate) fn authority(&self) -> Result<JobAuthority, Error> {

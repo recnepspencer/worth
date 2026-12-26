@@ -37,17 +37,13 @@ impl<P, A> Draft<'_, P, A> {
             .require_grant_stands((target, grant), subject, now, purpose)?)
     }
 
-    /// Branch and durable rewind counter to bind to external work.
+    /// Branch and zero-based position of the next dispatch in this commit.
     pub fn effect_origin(&self) -> (BranchId, u64) {
         self.tx.effect_origin()
     }
 
     /// Refuses a dispatch after its issuing line was rewound or lost.
-    pub fn require_current_effect(
-        &mut self,
-        effect: u64,
-        origin: (BranchId, u64),
-    ) -> Result<(), Error> {
+    pub fn require_current_effect(&mut self, effect: u64, origin: BranchId) -> Result<(), Error> {
         let actor = self.view.audience();
         Ok(self.tx.require_effect_access(
             effect,
@@ -56,21 +52,5 @@ impl<P, A> Draft<'_, P, A> {
             actor.purpose(),
             self.core.now()?,
         )?)
-    }
-
-    /// Refuses unless effect `effect`, sent from this branch, is live:
-    /// neither settled nor parked. A refusal is final, never retried, and
-    /// tells nothing of effects sent elsewhere.
-    pub fn require_effect_live(&mut self, effect: u64) -> Result<(), Error> {
-        Ok(self.tx.require_effect_live(effect)?)
-    }
-
-    /// [`Self::require_effect_live`] for an effect sent from `origin`, such
-    /// as `MAIN` seen from a branch forked off it. The writer must be able
-    /// to enter `origin`, as committed when the attempt began and until the
-    /// commit seals; an origin it may not enter, or that does not exist,
-    /// refuses exactly as a closed effect does.
-    pub fn require_effect_live_from(&mut self, effect: u64, origin: BranchId) -> Result<(), Error> {
-        Ok(self.tx.require_effect_live_from(effect, origin)?)
     }
 }

@@ -221,8 +221,9 @@ Applications continue to use the declaration and host facades.
 `worth-jobs` hosts jobs and webhooks on a Home through those facades
 alone. Job identity includes the issuing branch. Its signed lease binds
 that branch, the effect, generation and recovery epoch. Worker issue and
-completion check the live ledger row, branch access and durable undo/redo
-counter in the committing transaction. Direct admission writes the result
+completion check the live ledger row, branch access and origin
+existence in the committing transaction. Undo cancels only dispatches of
+the withdrawn commits. Direct admission writes the result
 and job record together. A staged job writes its result at its intake's
 fork head, then rechecks those fences and records the intake through
 home governance without advancing the target. Webhooks still use their

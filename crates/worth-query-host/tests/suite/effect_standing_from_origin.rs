@@ -50,7 +50,7 @@ fn decide(
     let (mut race, mut runs) = (Some(race), 0);
     let acted = session.act::<Edit, _>(Run::Fresh, session.principal(), None, |w| {
         runs += 1;
-        w.require_effect_live_from(id, origin)?;
+        w.require_current_effect(id, origin)?;
         if let Some(race) = race.take() {
             race();
         }
@@ -123,4 +123,56 @@ fn revoking_entry_to_the_origin_mid_attempt_reruns_and_refuses() {
     assert_eq!((spine(refused), runs), (closed(id), 2));
     // The fork kept its own copy of the grant: only the origin closed.
     assert_eq!(spine(decide(&session, (id, intake), || {}).0), closed(id));
+}
+
+#[test]
+fn deleting_the_origin_mid_attempt_reruns_and_refuses() {
+    let (home, actor, who) = ops(&clock());
+    let branch = home.fork_feature(&actor, "sending").unwrap();
+    let target = GrantTarget::Branch(branch);
+    let g = home.governance();
+    g.grant(&Grant::allow(
+        g.grant_id(b"delete"),
+        who,
+        worth_query_host::Rights::of(&[worth_query_host::Ability::Delete]),
+        target,
+    ))
+    .unwrap();
+    let sender = home.session(who).unwrap();
+    sender.branches().switch(branch).unwrap();
+    let row = ticket(&sender);
+    let (_, receipt) = sender
+        .act::<Notify, _>(Run::Fresh, row.id(), None, |w| w.send_effect(intent(1)))
+        .and_then(Acted::executed)
+        .unwrap();
+    let id = receipt.effects()[0];
+    let (refused, runs) = decide(&actor, (id, branch), || {
+        home.session(who)
+            .unwrap()
+            .branches()
+            .delete("sending")
+            .unwrap();
+    });
+    assert_eq!((spine(refused), runs), (closed(id), 2));
+}
+
+#[test]
+fn undoing_the_emitting_commit_mid_attempt_reruns_and_refuses() {
+    let (home, sender, who) = ops(&clock());
+    let row = ticket(&sender);
+    let (_, receipt) = sender
+        .act::<Notify, _>(Run::Fresh, row.id(), None, |w| {
+            w.set(row, super::effects_and_schedules::Ticket::SENT, 1)?;
+            w.send_effect(intent(1))
+        })
+        .and_then(Acted::executed)
+        .unwrap();
+    let id = receipt.effects()[0];
+    let intake = sender.branches().create("intake").unwrap();
+    let actor = home.session(who).unwrap();
+    actor.branches().switch(intake).unwrap();
+    let (refused, runs) = decide(&actor, (id, MAIN), || {
+        sender.history().undo().unwrap();
+    });
+    assert_eq!((spine(refused), runs), (closed(id), 2));
 }

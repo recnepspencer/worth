@@ -32,6 +32,10 @@ pub enum EffectState {
 }
 
 impl EffectState {
+    pub(super) fn cancelled(self) -> bool {
+        self == Self::Cancelled
+    }
+
     /// Whether anything may have left the home.
     pub fn was_sent(self) -> bool {
         !matches!(self, Self::Pending | Self::Cancelled)

@@ -99,8 +99,8 @@ pub struct BranchRef {
     pub clock: u64,
     /// How many times the head moved backwards or sideways (undo, redo).
     pub rewinds: u64,
-    /// Durable undo and redo count. Fast-forward preserves ancestry and
-    /// keeps pending effects current even though it invalidates row reads.
+    /// Process-local undo and redo count for volatile observations.
+    /// A fast-forward counts as a rewind but not here.
     pub undo_rewinds: u64,
     /// The gesture branch open on this branch, if any.
     pub gesture: Option<BranchId>,

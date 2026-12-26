@@ -127,27 +127,6 @@ impl ReadView {
 }
 
 impl Tx {
-    /// Whether the transaction's actor may enter `branch`, fenced to the
-    /// next grant boundary that could change it; `false` for a branch that
-    /// does not exist or a transaction with no actor.
-    pub(crate) fn may_enter_branch(&mut self, branch: BranchId) -> Result<bool, Error> {
-        let Some(actor) = self.authority.write_actor() else {
-            return Ok(false);
-        };
-        if self.base.reference(branch).is_err() {
-            return Ok(false);
-        }
-        let audience =
-            Audience::new(actor.principal(), branch, actor.at()).with_purpose(actor.purpose());
-        let policy = self.schema.policy().clone();
-        let allowed = self.with_auth_facts(|facts| {
-            let access = Authorizer::new(facts, &policy).access(audience)?;
-            Ok::<_, worth_authz::Error>(access.check_branch(Ability::Enter, branch).is_allowed())
-        })??;
-        self.retain_boundary(next_boundary(&self.base, audience)?);
-        Ok(allowed)
-    }
-
     /// Refuses unless `principal` holds `ability` on `branch` itself at
     /// `at`, decided on the grants, memberships and standing committed when
     /// this transaction began. Every fact read joins its read set and the

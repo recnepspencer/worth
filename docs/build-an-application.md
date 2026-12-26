@@ -3061,9 +3061,15 @@ kind and input. Use `JobId::of::<J>(branch, &input)?` for lookup.
 The worker's agent needs `Enter` and `Read` on that branch for the job's
 purpose. The signed lease exposes `origin()`. Direct admission writes
 the rows and job record atomically there under the agent's own rights.
-Forward commits and fast-forwards preserve pending work. Undo, redo,
-deletion and lost access fence it. After recovery the worker needs a new
-lease. A replacement branch with the same name has a new identity.
+Forward commits, fast-forwards and undo of unrelated edits preserve work.
+Undo of an unsent dispatch cancels that effect. Redo can reinstate it.
+Home refuses to undo a dispatch that may already have been sent.
+Deletion or lost access fences admission. After recovery the worker needs
+a new lease. A replacement branch with the same name has a new identity.
+
+When `MAIN` already forbids direct writes, fork a feature first. Enqueue
+there, complete into an intake and land it on that feature. Then review
+and merge the feature into `MAIN` under its existing protection.
 
 ### Quarantine AI and bulk intake on staging branches
 

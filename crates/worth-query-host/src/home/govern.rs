@@ -137,7 +137,7 @@ impl<P, const WRITE: bool> GovernanceTx<'_, P, WRITE> {
     pub fn require_current_effect(
         &mut self,
         effect: u64,
-        origin: (BranchId, u64),
+        origin: BranchId,
         agent: PrincipalId,
         purpose: PurposeId,
     ) -> Result<(), Error> {
@@ -298,7 +298,7 @@ impl<P, const WRITE: bool> GovernanceTx<'_, P, WRITE> {
         Ok(self.tx.program_nonce_spent(space, digest)?)
     }
 
-    fn durable(&self, name: &'static str) -> Result<HomeLayout, Error> {
+    pub(super) fn durable(&self, name: &'static str) -> Result<HomeLayout, Error> {
         let home = self.core.lowered.home(name)?;
         if home.scope != RowScope::Home {
             return Err(Error::unsupported(name, "a volatile row is never governed"));

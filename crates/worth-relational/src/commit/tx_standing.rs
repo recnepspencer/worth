@@ -8,7 +8,7 @@ use worth_id::{BranchId, EntityId};
 use worth_value::Timestamp;
 
 use super::tx::Tx;
-use crate::effects::is_live;
+use crate::effects::{standing, EffectStanding};
 use crate::{effect_key, Error};
 
 impl Tx {
@@ -74,17 +74,48 @@ impl Tx {
         Ok(())
     }
 
-    /// The branch and its durable rewind counter at enqueue.
+    /// Origin and zero-based position of the next effect in this commit.
     pub fn effect_origin(&self) -> (BranchId, u64) {
-        (self.branch, self.reference.undo_rewinds)
+        (self.branch, worth_id::usize_to_u64(self.effects.len()))
     }
 
-    /// Fence a provider's authority on the exact line that issued the
-    /// effect. Forward commits are compatible, undo and checkout are not.
+    /// Resolve an effect from the last committed write of a keyed record.
+    /// The record and its effects were stamped at the same log position.
+    pub fn record_effect_id(&self, record: EntityId, ordinal: u16) -> Result<u64, Error> {
+        let row = self
+            .base
+            .home_rows
+            .get(&super::record_key(record))?
+            .ok_or(Error::Corrupt("missing effect record"))?;
+        Ok(super::splice::effect_id(
+            row.stamp().seq().get(),
+            u64::from(ordinal),
+        ))
+    }
+
+    /// The ledger row and its owning branch must both still exist. Undo
+    /// cancels only effects of the commits it actually withdraws.
+    pub fn origin_effect(
+        &mut self,
+        effect: u64,
+        origin: BranchId,
+    ) -> Result<EffectStanding, Error> {
+        if !self.base.branches.contains_key(&origin) {
+            return Ok(EffectStanding::Withdrawn);
+        }
+        self.catalog.rely_on(&self.base.branches, origin)?;
+        let row = self.home.get(&effect_key(effect))?;
+        match row {
+            Some(fields) => standing(&fields, origin),
+            None => Ok(EffectStanding::Withdrawn),
+        }
+    }
+
+    /// Fence a provider's authority and the dispatch in one read set.
     pub fn require_effect_access(
         &mut self,
         effect: u64,
-        (origin, rewinds): (BranchId, u64),
+        origin: BranchId,
         principal: EntityId,
         purpose: Option<PurposeId>,
         at: Timestamp,
@@ -92,52 +123,19 @@ impl Tx {
         self.require_principal_active(principal)?;
         let audience = worth_authz::Audience::new(principal, origin, at).with_purpose(purpose);
         let closed = || Error::EffectClosed { effect };
-        let Some(reference) = self.base.branches.get(&origin) else {
-            return Err(closed());
-        };
-        if reference.undo_rewinds != rewinds {
+        if !self.base.branches.contains_key(&origin) {
             return Err(closed());
         }
-        self.catalog.rewinds.insert(origin, rewinds);
         for ability in [worth_authz::Ability::Enter, worth_authz::Ability::Read] {
             match self.require_branch_access(audience, origin, ability) {
                 Err(Error::Authz(_)) => return Err(closed()),
                 result => result?,
             }
         }
-        self.live_dispatch(effect, origin)
-    }
-
-    /// Refuses with [`Error::EffectClosed`] unless effect `effect`, sent
-    /// from this transaction's branch, is live: neither settled nor parked.
-    /// One refusal covers an effect absent or sent elsewhere, so it tells
-    /// nothing of the ledger beyond the branch. Its ledger row joins the
-    /// read set, so a completion, cancellation or dead letter landing
-    /// before the seal makes the caller run again.
-    pub fn require_effect_live(&mut self, effect: u64) -> Result<(), Error> {
-        self.require_effect_live_from(effect, self.branch)
-    }
-
-    /// [`Self::require_effect_live`] for an effect sent from `origin`, such
-    /// as the branch this one was forked from. Another branch is read only
-    /// for an actor that may enter it, decided on the grants as committed
-    /// when this transaction began, which join its read set, and again if
-    /// that right lapses before the commit seals. An origin that is absent
-    /// or closed to the actor refuses exactly as a closed effect does.
-    pub fn require_effect_live_from(&mut self, effect: u64, origin: BranchId) -> Result<(), Error> {
-        let closed = Error::EffectClosed { effect };
-        if origin != self.branch && !self.may_enter_branch(origin)? {
-            return Err(closed);
-        }
-        self.live_dispatch(effect, origin)
-    }
-
-    fn live_dispatch(&mut self, effect: u64, origin: BranchId) -> Result<(), Error> {
-        let closed = Error::EffectClosed { effect };
-        let row = self.home.get(&effect_key(effect))?;
-        match row.map(|fields| is_live(&fields, origin)).transpose()? {
-            Some(true) => Ok(()),
-            Some(false) | None => Err(closed),
+        if self.origin_effect(effect, origin)? == EffectStanding::Live {
+            Ok(())
+        } else {
+            Err(closed())
         }
     }
 }

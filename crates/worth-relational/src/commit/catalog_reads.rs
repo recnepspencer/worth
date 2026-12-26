@@ -17,7 +17,6 @@ use crate::{ConflictReason, Error};
 pub(crate) struct CatalogReads {
     /// Branches it relied on existing.
     present: BTreeSet<BranchId>,
-    pub(super) rewinds: std::collections::BTreeMap<BranchId, u64>,
     /// Both heads the action judged must still be current at publication.
     pub(super) approved_heads: Option<[(BranchId, worth_id::CommitId); 2]>,
     /// Every branch, with its sharing, as it listed them.
@@ -56,13 +55,6 @@ impl CatalogReads {
             })
         }) {
             return Err(Error::MergePlanChanged);
-        }
-        if self
-            .rewinds
-            .iter()
-            .any(|(id, value)| now.get(id).is_none_or(|r| r.undo_rewinds != *value))
-        {
-            return Err(changed);
         }
         if !self.present.iter().all(|branch| now.contains_key(branch)) {
             return Err(changed);

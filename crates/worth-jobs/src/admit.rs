@@ -216,7 +216,7 @@ impl<P: JobProgram> Inner<P> {
         };
         let run = self.run(token.job())?;
         let authority = run.authority()?;
-        if run.origin().0 != token.origin()
+        if run.origin() != token.origin()
             || run.kind() != kind
             || authority.agent() != token.agent()
         {

@@ -149,7 +149,7 @@ fn lost_access_and_deletion_refuse_identically_even_after_name_reuse() -> Test {
 }
 
 #[test]
-fn undo_fences_a_result_even_if_the_same_head_returns() -> Test {
+fn undo_of_an_unrelated_edit_preserves_the_live_lease() -> Test {
     let s = Staging::new()?;
     let branch = feature(&s)?;
     let signed = lease(&s, branch)?;
@@ -160,11 +160,9 @@ fn undo_fences_a_result_even_if_the_same_head_returns() -> Test {
     })?
     .executed()?;
     ana.history().undo()?;
-    assert!(matches!(
-        s.complete::<Render>(&signed, 6),
-        Err(Error::RefusedAuthority)
-    ));
     assert!(s.pages_on(branch)?.is_empty());
+    s.complete::<Render>(&signed, 6)?;
+    assert_eq!(s.pages_on(branch)?, [6]);
     Ok(())
 }
 
@@ -214,5 +212,101 @@ fn an_intake_can_land_only_on_its_recorded_feature_under_current_protection() ->
         assert!(s.pages_on(MAIN)?.is_empty());
         assert!(s.open(BULK)?.is_empty());
     }
+    Ok(())
+}
+
+fn deleted_job(issued: bool) -> Test {
+    let s = Staging::new()?;
+    let branch = feature(&s)?;
+    let job = request::<Render>(&s, branch, s.w.workload())?;
+    let (mut worker, rx) = s.worker::<Render>()?;
+    let id =
+        s.w.home
+            .effects()
+            .due_effects(1)?
+            .first()
+            .ok_or("missing dispatch")?
+            .id();
+    if issued {
+        worker.drain_due()?;
+        rx.try_recv()?;
+    }
+    s.session(s.w.people.ana)?.branches().delete("feature")?;
+    s.w.pump(&mut worker, LEASE + Duration::from_secs(62))?;
+    assert!(rx.try_recv().is_err());
+    assert_eq!(
+        s.w.home.effects().effect(id)?.state(),
+        worth_query_host::EffectState::Cancelled
+    );
+    let status = s.status(job)?;
+    assert!(
+        matches!(status, JobStatus::RefusedAuthority { .. }),
+        "{status:?}"
+    );
+    Ok(())
+}
+
+#[test]
+fn deletion_before_dispatch_ends_the_pending_job() -> Test {
+    deleted_job(false)
+}
+
+#[test]
+fn deletion_during_a_lease_ends_the_job_without_a_reply() -> Test {
+    deleted_job(true)
+}
+
+#[test]
+fn undo_of_the_emitting_commit_refuses_the_pending_job() -> Test {
+    let s = Staging::new()?;
+    let branch = feature(&s)?;
+    let job = request::<Render>(&s, branch, s.w.workload())?;
+    assert_eq!(s.status(job)?, JobStatus::Pending);
+    s.w.home.checkpoint()?;
+    let s = s.reopen()?;
+    assert_eq!(s.status(job)?, JobStatus::Pending);
+    let ana = s.session(s.w.people.ana)?;
+    ana.branches().switch(branch)?;
+    ana.history().undo()?;
+    assert_eq!(s.status(job)?, JobStatus::RefusedAuthority { attempt: 0 });
+    let (mut worker, rx) = s.worker::<Render>()?;
+    worker.drain_due()?;
+    assert!(rx.try_recv().is_err());
+    Ok(())
+}
+
+#[test]
+fn a_feature_carries_a_staged_result_to_main_protected_since_before_enqueue() -> Test {
+    let s = Staging::new()?;
+    s.grant_main(s.w.people.ana, "protect", &[Ability::Protect])?;
+    let ana = s.session(s.w.people.ana)?;
+    ana.branches().protect(
+        MAIN,
+        BranchProtection::open()
+            .forbid_direct_writes()
+            .require_distinct_approver(),
+    )?;
+    let before = ana.durable_expected_head()?;
+    let branch = feature(&s)?;
+    request::<Import>(&s, branch, JobAuthority::Workload(s.importer))?;
+    let (mut worker, rx) = s.worker::<Import>()?;
+    worker.drain_due()?;
+    let lease = rx.try_recv()?;
+    let intake = s.complete::<Import>(&lease, 12)?.intake.ok_or("intake")?;
+    let lead = s.session(s.lead)?;
+    lead.branches().switch(branch)?;
+    s.w.jobs.intakes().land(BULK, &lead, (intake, None), None)?;
+    assert_eq!(s.pages_on(branch)?, [12]);
+    lead.branches().switch(MAIN)?;
+    assert!(lead
+        .branches()
+        .merge_branch(branch, None, None, None)
+        .is_err());
+    assert_eq!(ana.durable_expected_head()?, before);
+    assert!(s.pages_on(MAIN)?.is_empty());
+    let approval = s.approve(branch, None)?;
+    lead.branches()
+        .merge_branch(branch, None, Some(approval.digest()), Some(&approval))?;
+    assert_eq!(s.pages_on(MAIN)?, [12]);
     Ok(())
 }
