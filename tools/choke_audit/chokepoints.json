@@ -402,7 +402,8 @@
       "match": {"kind": "method", "names": ["take_spends", "land"]},
       "allow": [
         {"file": "crates/worth-home/src/session.rs", "fn": "Submission::details"},
-        {"file": "crates/worth-home/src/publish/cut.rs", "fn": "Cut::resolve"}
+        {"file": "crates/worth-home/src/publish/cut.rs", "fn": "Cut::resolve"},
+        {"file": "crates/worth-query-host/src/memo/store.rs", "fn": "Leader::drop"}
       ],
       "why": "vouches that a step-up was spent outside the cut that published and flushed the commit spending it"
     },

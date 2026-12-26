@@ -151,7 +151,7 @@ impl<P> Confined<'_, P> {
                 return Err(Error::CyclicProducerDependency);
             }
             let run = |work: &Work, (at, reading, item, slot): &(usize, Reading<'_>, &T, Slot)| {
-                let _joined = forked.enter();
+                let _entered = forked.enter();
                 root.settled::<W>(work, inherited.clone(), *reading, slot, |confined| {
                     produce(confined, work, item)
                 })

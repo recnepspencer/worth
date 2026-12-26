@@ -14,17 +14,33 @@ use worth_value::{InlineBytes, Value};
 use super::{Cached, Dependency, Selector};
 use crate::Error;
 
+/// The full identity of one durable slot: recipe, program, posture, relation
+/// epoch and footprint, whatever commit its row was computed at. Slots are
+/// claimed in this order.
+#[derive(Clone, Copy, Eq, PartialEq, Ord, PartialOrd)]
+pub(crate) struct MemoBinding([u8; 32]);
+
+impl MemoBinding {
+    pub(crate) const fn new(digest: [u8; 32]) -> Self {
+        Self(digest)
+    }
+
+    pub(crate) const fn as_bytes(&self) -> &[u8; 32] {
+        &self.0
+    }
+}
+
 /// The row of `cached`, an answer of `decl` checked at commit `at` of
 /// `branch`.
 pub(crate) fn encode(
     program: &ProgramDecl,
     decl: ProducerDecl,
-    (binding, branch): (&[u8; 32], BranchId),
+    (binding, branch): (MemoBinding, BranchId),
     (at, cached): (CommitId, &Cached),
 ) -> Result<Vec<Value>, Error> {
     let digest = |bytes: [u8; 32]| InlineBytes::from_array(&bytes);
     let mut row = vec![
-        Value::Bytes(digest(*binding)),
+        Value::Bytes(digest(binding.0)),
         Value::UInt(branch.get()),
         Value::Bytes(digest(at.to_bytes())),
         Value::Bytes(digest(generation(program, decl))),
@@ -36,13 +52,13 @@ pub(crate) fn encode(
 
 /// The answer in `row` if it is the slot's own and `program` still declares
 /// what it depends on. Its validity is the caller's to check.
-pub(crate) fn decode(program: &ProgramDecl, binding: &[u8; 32], row: &[Value]) -> Option<Cached> {
+pub(crate) fn decode(program: &ProgramDecl, binding: MemoBinding, row: &[Value]) -> Option<Cached> {
     let [Value::Bytes(bound), Value::UInt(_), Value::Bytes(at), Value::Bytes(_), output, tail @ ..] =
         row
     else {
         return None;
     };
-    if bound.as_bytes() != binding {
+    if bound.as_bytes() != binding.as_bytes() {
         return None;
     }
     let tail: Vec<_> = tail.iter().map(Some).collect();

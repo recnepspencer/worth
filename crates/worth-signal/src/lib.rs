@@ -39,8 +39,8 @@ pub use delivery::{
     Delivery, DeliveryCursor, DeliveryWindow, DirtySignal, SharedWindow, SubscriberId, Wakes,
 };
 pub use edge::{
-    EdgeGraph, FlightLook, FlightPolicy, FlightTable, FlightTicket, Obligation, ObligationPool,
-    ObligationTicket,
+    Aged, EdgeGraph, FlightLook, FlightPolicy, FlightTable, FlightTicket, Joined, Landing, Lineage,
+    Obligation, ObligationPool, ObligationTicket, Once,
 };
 pub use error::Error;
 pub use graph::{

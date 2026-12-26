@@ -10,9 +10,8 @@ pub(crate) use stats::Selection;
 mod store;
 pub(crate) mod stored;
 mod versions;
-mod waits;
 
 pub(crate) use clock::{Audience, FootprintClock};
-pub(crate) use store::{Cached, Dependency, FlightKey, Lookup, MemoStore, Selector};
+pub(crate) use store::{Cached, Dependency, FlightKey, Landed, Lookup, MemoStore, Selector};
 pub use store::{MemoBudget, MemoStats};
 pub(crate) use versions::{Cell, Changes, Versions};

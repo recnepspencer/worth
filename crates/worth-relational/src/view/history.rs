@@ -13,6 +13,18 @@ use crate::rows::{aspect_key, directory_key, RowSpace};
 use crate::Error;
 
 impl ReadView {
+    /// Whether this view's commit descends from `later`, itself included,
+    /// and `later` from `earlier`: a reader at `earlier` is then behind it.
+    /// A commit the home does not retain is in no history.
+    pub fn descends_through(&self, later: CommitId, earlier: CommitId) -> Result<bool, Error> {
+        let holds = |head, commit| match self.root.graph.advance(head, commit) {
+            Ok((advance, _)) => Ok(advance == MergeAdvance::UpToDate),
+            Err(Error::UnknownCommit(_)) => Ok(false),
+            Err(error) => Err(error),
+        };
+        Ok(later != earlier && holds(later, earlier)? && holds(self.commit(), later)?)
+    }
+
     /// Select this commit or an ancestor, sharing the answer's head fence
     /// and disclosure evidence. On a merge candidate the target commit
     /// selects its published rows, still fenced by the candidate.

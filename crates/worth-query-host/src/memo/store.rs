@@ -5,12 +5,14 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::num::NonZeroUsize;
-use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 
+use worth_id::CommitId;
 use worth_relational::MemoCursor;
+use worth_signal::{FlightTable, FlightTicket, Joined, Once};
 use worth_value::Value;
 
-use super::waits::Waits;
+use super::stored::MemoBinding;
 use crate::Error;
 
 /// How many memoized outputs one home keeps, resident and durable. A
@@ -83,7 +85,7 @@ pub(crate) struct Cached {
     /// Its number on the store's clock when it was computed here. An answer
     /// read back from a durable memo has none.
     pub(crate) publication: Option<u64>,
-    pub(crate) from: worth_id::CommitId,
+    pub(crate) from: CommitId,
     pub(crate) value: Value,
     pub(crate) dependencies: BTreeSet<Dependency>,
 }
@@ -118,12 +120,12 @@ struct Entry {
     used: u64,
 }
 
-/// The resident entries, by key and by last use.
+/// The resident entries, by key and by last use, and the flights under way.
 pub(crate) struct MemoStore {
     budget: MemoBudget,
     entries: BTreeMap<[u8; 32], Entry>,
-    flights: BTreeMap<FlightKey, Box<Flight>>,
-    waits: Waits<FlightKey>,
+    /// Computing and saving share one table, so one check sees every wait.
+    flights: FlightTable<FlightKey, Landed, Once<Waiter>>,
     by_use: BTreeMap<u64, [u8; 32]>,
     tick: u64,
     stats: MemoStats,
@@ -144,8 +146,7 @@ impl MemoStore {
         Self {
             budget,
             entries: BTreeMap::new(),
-            flights: BTreeMap::new(),
-            waits: Waits::new(),
+            flights: FlightTable::once(),
             by_use: BTreeMap::new(),
             tick: 0,
             stats: MemoStats::default(),
@@ -229,32 +230,38 @@ impl MemoStore {
     }
 }
 
-/// Computation uses the versioned key. Writes to one durable slot must
-/// serialize even when the callers are on different commits.
+/// The thread a wait blocks. All execution stays on the caller, including
+/// retries after a flight that landed nothing.
+type Waiter = std::thread::ThreadId;
+
+/// What a flight does. The two never share a key, so a leader that saves
+/// its own result never waits for itself.
 #[derive(Clone, Copy, Eq, PartialEq, Ord, PartialOrd)]
 pub(crate) enum FlightKey {
+    /// Computing one reading for one posture, at the versions its key names.
     Produce([u8; 32]),
-    Save([u8; 32]),
+    /// Writing one durable slot, whichever commits its writers are on.
+    Save(MemoBinding),
 }
 
-/// One elected producer's run.
-struct Flight {
-    owner: std::thread::ThreadId,
-    /// When the owner was elected, on the store's clock.
-    since: u64,
-    // Parks synchronous callers until the leader settles: the published
-    // output, or `None` when it aborted or published nothing.
-    settled: Arc<OnceLock<Option<Arc<Cached>>>>,
+/// What a flight leaves its waiters.
+#[derive(Clone)]
+pub(crate) enum Landed {
+    Value(Arc<Cached>),
+    /// The slot holds a row computed at this commit.
+    Saved(CommitId),
 }
 
 pub(crate) enum Lookup<'a> {
     Resident(Arc<Cached>),
-    Shared(Arc<Cached>),
+    Landed(Landed),
     Retry,
     Lead(Leader<'a>),
 }
 
 impl MemoStore {
+    /// Serves `key` from the resident entries, leads its flight, or waits,
+    /// with the store unlocked, for the thread that does.
     pub(crate) fn acquire(store: &Mutex<Self>, key: FlightKey) -> Result<Lookup<'_>, Error> {
         let mut memo = store.lock()?;
         if let FlightKey::Produce(digest) = key
@@ -262,101 +269,94 @@ impl MemoStore {
         {
             return Ok(Lookup::Resident(value));
         }
-        // Identify the calling thread for cycle detection. All execution
-        // stays on the caller, including retries after an aborted flight.
-        let owner = std::thread::current().id();
-        let state = &mut *memo;
-        if let Some(flight) = state.flights.get(&key) {
-            let settled = flight.settled.clone();
-            let leader = |key: &_| state.flights.get(key).map(|f| (f.owner, f.since));
-            state.waits.park(owner, key, leader)?;
-            drop(memo);
-            let output = settled.wait().clone();
-            return Ok(output.map_or(Lookup::Retry, Lookup::Shared));
+        let waiter = std::thread::current().id();
+        match memo.flights.join(&key, waiter).map_err(refused)? {
+            Joined::Wait(landing) => {
+                drop(memo);
+                Ok(landing.wait().map_or(Lookup::Retry, Lookup::Landed))
+            }
+            Joined::Lead(ticket) => {
+                if matches!(key, FlightKey::Produce(_)) {
+                    memo.stats.misses += 1;
+                }
+                Ok(Lookup::Lead(Leader {
+                    store,
+                    ticket: Some(ticket),
+                    outcome: None,
+                    children: BTreeMap::new(),
+                }))
+            }
         }
-        let since = memo.touch();
-        memo.flights.insert(
-            key,
-            Box::new(Flight {
-                owner,
-                since,
-                settled: Arc::default(),
-            }),
-        );
-        if matches!(key, FlightKey::Produce(_)) {
-            memo.stats.misses += 1;
-        }
-        Ok(Lookup::Lead(Leader {
-            store,
-            key,
-            output: None,
-            children: BTreeMap::new(),
-        }))
     }
 
     /// Notes that the calling thread is about to wait for demands it hands
     /// to other workers, and only for those entered through the answer.
     pub(crate) fn fork(store: &Mutex<Self>) -> Result<Forked<'_>, Error> {
-        Ok(Forked {
-            store,
-            parent: std::thread::current().id(),
-            since: store.lock()?.touch(),
-        })
+        let parent = std::thread::current().id();
+        let lineage = store.lock()?.flights.fork(parent);
+        Ok(Forked { store, lineage })
     }
+}
+
+fn refused(error: worth_signal::Error) -> Error {
+    if error == worth_signal::Error::WaitCycle {
+        return Error::CyclicProducerDependency;
+    }
+    worth_relational::Error::Signal(error).into()
 }
 
 /// A thread's wait for the demands it handed to other workers.
 pub(crate) struct Forked<'a> {
     store: &'a Mutex<MemoStore>,
-    parent: std::thread::ThreadId,
-    since: u64,
+    lineage: worth_signal::Lineage<Waiter>,
 }
 
 impl Forked<'_> {
-    /// Joins the calling worker to the parent until the answer drops. The
-    /// parent's own thread is already the one that waits.
-    pub(crate) fn enter(&self) -> Option<Joined<'_>> {
+    /// Counts the calling thread's waits as the parent's until the answer
+    /// drops.
+    pub(crate) fn enter(&self) -> Entered<'_> {
         let worker = std::thread::current().id();
-        (worker != self.parent).then(|| {
-            let mut memo = self.store.lock().unwrap_or_else(PoisonError::into_inner);
-            memo.waits.join(worker, (self.parent, self.since));
-            Joined {
-                store: self.store,
-                worker,
-            }
-        })
+        let mut memo = self.store.lock().unwrap_or_else(PoisonError::into_inner);
+        memo.flights.enter(worker, self.lineage);
+        Entered {
+            store: self.store,
+            worker,
+        }
     }
 }
 
-pub(crate) struct Joined<'a> {
+pub(crate) struct Entered<'a> {
     store: &'a Mutex<MemoStore>,
-    worker: std::thread::ThreadId,
+    worker: Waiter,
 }
 
-impl Drop for Joined<'_> {
+impl Drop for Entered<'_> {
     fn drop(&mut self) {
         let mut memo = self.store.lock().unwrap_or_else(PoisonError::into_inner);
-        memo.waits.leave(self.worker);
+        memo.flights.leave(self.worker);
     }
 }
 
-/// Only the elected producer can publish. Dropping without an output
-/// (including on unwind) lets waiters retry with their own closures.
+/// Only the elected leader can land its flight, as it drops. Dropping it
+/// without an outcome (including on unwind) lets waiters retry with their
+/// own closures.
 pub(crate) struct Leader<'a> {
     store: &'a Mutex<MemoStore>,
-    key: FlightKey,
-    output: Option<Arc<Cached>>,
+    ticket: Option<FlightTicket<FlightKey>>,
+    outcome: Option<Landed>,
     children: BTreeMap<[u8; 32], Arc<Cached>>,
 }
 
 impl Leader<'_> {
+    /// Keeps `output` and the `children` it demanded resident, and hands
+    /// `output` to every waiter.
     pub(crate) fn publish(
         mut self,
         output: Arc<Cached>,
         children: BTreeMap<[u8; 32], Arc<Cached>>,
     ) {
         self.children = children;
-        self.output = Some(output);
+        self.outcome = Some(Landed::Value(output));
     }
 
     /// Answers this flight from its durable memo: no producer runs, so the
@@ -365,28 +365,29 @@ impl Leader<'_> {
         let mut memo = self.store.lock().unwrap_or_else(PoisonError::into_inner);
         memo.stats.misses = memo.stats.misses.saturating_sub(1);
         drop(memo);
-        self.output = keep.then(|| output.clone());
+        self.outcome = keep.then(|| Landed::Value(output.clone()));
         output
+    }
+
+    /// The slot holds the row computed at `at`, whoever wrote it.
+    pub(crate) fn saved(mut self, at: CommitId) {
+        self.outcome = Some(Landed::Saved(at));
     }
 }
 
 impl Drop for Leader<'_> {
     fn drop(&mut self) {
-        let mut memo = self.store.lock().unwrap_or_else(PoisonError::into_inner);
-        let Some(flight) = memo.flights.remove(&self.key) else {
+        let Some(ticket) = self.ticket.take() else {
             return;
         };
-        memo.waits.settled(self.key);
-        let output = self.output.take();
-        if let (FlightKey::Produce(key), Some(value)) = (self.key, &output) {
+        let outcome = self.outcome.take();
+        let mut memo = self.store.lock().unwrap_or_else(PoisonError::into_inner);
+        if let (FlightKey::Produce(key), Some(Landed::Value(value))) = (ticket.key(), &outcome) {
             for (child, cached) in std::mem::take(&mut self.children) {
                 memo.record(child, cached);
             }
-            memo.record(key, value.clone());
+            memo.record(*key, value.clone());
         }
-        drop(memo);
-        // Aborted producers and durable-slot owners release every caller
-        // to recheck its own current disclosure and conditional write.
-        drop(flight.settled.set(output));
+        memo.flights.land(ticket, outcome);
     }
 }
