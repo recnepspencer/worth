@@ -6,10 +6,10 @@ use crate::rows::directory_key;
 pub(crate) use index::{FootprintIndex, FootprintWire};
 mod history;
 mod honesty;
+pub(crate) use honesty::Discoveries;
 mod publishers;
 use super::{BTreeMap, DerivedState, Error, NodeId, RowSpace, Schema, Work};
 use crate::indexes::{field, rank_of};
-use crate::rows::{source_record, EmissionSource};
 use std::collections::BTreeSet;
 use std::sync::Arc;
 use worth_id::EntityId;
@@ -76,6 +76,12 @@ impl<T: PartialEq> PostingDelta<T> {
 }
 
 impl DerivedState {
+    pub(crate) fn partition(&self, node: NodeId) -> Result<u64, Error> {
+        self.output_of(node)
+            .map(|key| key.cluster())
+            .ok_or(Error::Corrupt("missing rank partition"))
+    }
+
     pub(crate) fn preview_root(
         &self,
         schema: &Schema,
@@ -100,13 +106,8 @@ impl DerivedState {
             .target_of(node)
             .ok_or(Error::Corrupt("missing ranked subject"))?;
         if schema.emitted(id.table()) {
-            let cell = rows
-                .get(&source_record(id))?
-                .ok_or(Error::Corrupt("missing source"))?;
-            let rank = EmissionSource::decode(cell.cell())?
-                .rank
-                .ok_or(Error::Corrupt("missing root rank"))?;
-            Ok((rank.rank, rank.root))
+            let (rank, root) = crate::indexes::position(schema, rows, id)?;
+            Ok((rank, root.ok_or(Error::Corrupt("missing root rank"))?))
         } else {
             Ok((rank_of(schema, rows, id)?, id))
         }
@@ -179,7 +180,7 @@ impl FootprintIndex {
     // the prerequisite prefix and the subsequent derived frontiers.
     pub(crate) fn plan(
         &mut self,
-        (schema, stage): (&Schema, Option<u16>),
+        (schema, stage, discovered): (&Schema, Option<u16>, &Discoveries),
         rows: (&RowSpace, &RowSpace),
         roots: &BTreeMap<Item, u64>,
         projected: &mut Projections,
@@ -270,6 +271,11 @@ impl FootprintIndex {
                 partition.push((slot, item, values));
             }
             worth_value::footprint_edges(&partition, |a, b| dag.edge(a, b))?;
+        }
+        for (writer, reader) in &discovered.edges {
+            if let (Some(&a), Some(&b)) = (dag.slots.get(writer), dag.slots.get(reader)) {
+                dag.edge(a, b)?;
+            }
         }
         dag.initialize()?;
         Ok((dag, count))

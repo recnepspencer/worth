@@ -10,7 +10,7 @@ use std::sync::Arc;
 use worth_exec::{ChargedBytes, Work};
 use worth_id::Stamp;
 
-type Completed<K, V, T> = (NodeId, Outcome<K, V>, Option<T>);
+type Attempt<K, V, T> = Result<(NodeId, Outcome<K, V>, Option<T>), (NodeId, NodeId)>;
 
 /// Private proposals for one host snapshot. Dropping the wave discards
 /// all observations, including misses on a partially hydrated graph.
@@ -26,7 +26,7 @@ where
     skipped: Vec<NodeId>,
     missing: std::collections::BTreeSet<K>,
     blocked: bool,
-    outcomes: Vec<Option<Completed<K, V, T>>>,
+    outcomes: Vec<Attempt<K, V, T>>,
 }
 
 impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R, N> {
@@ -77,7 +77,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
     ) -> Result<(SettleReport<V>, Vec<(NodeId, T)>), Error<N::Error>> {
         let wave = super::wave::Wave::new();
         let outcomes = self.run_wave(nodes, work, compute, &wave, |_| {})?;
-        self.apply_wave(outcomes.into_iter().flatten())
+        self.apply_wave(outcomes.into_iter())
     }
 
     /// As in [Self::settle_wave], but leave the graph untouched. Only the
@@ -119,7 +119,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
         compute: impl Fn(NodeId, &mut Reads<'_, K, V, R, N>) -> Result<(V, T), Pending> + Sync,
         wave: &'g super::wave::Wave<'g, K, R>,
         mut skip: impl FnMut(NodeId),
-    ) -> Result<Vec<Option<Completed<K, V, T>>>, Error<N::Error>> {
+    ) -> Result<Vec<Attempt<K, V, T>>, Error<N::Error>> {
         let mut ready = self.fresh_nodes(nodes)?;
         ready.retain(|&node| {
             let marked = self.branch.marks[node];
@@ -137,8 +137,8 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
                 Ok(value)
             });
             match result {
-                Ok(outcome) => Ok(Some((self.id(node), outcome, observations))),
-                Err(Interrupt::Blocked(_)) => Ok(None),
+                Ok(outcome) => Ok(Ok((self.id(node), outcome, observations))),
+                Err(Interrupt::Blocked(writer)) => Ok(Err((self.id(node), self.id(writer)))),
                 Err(Interrupt::Failed(e)) => Err(e),
             }
         })
@@ -159,7 +159,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
     /// All members completed or were already clean on this snapshot.
     /// A blocked attempt cannot justify evaluating a later bucket.
     pub fn wave_holds<T>(&self, wave: &EvaluatedWave<K, V, R, N, T>) -> bool {
-        !wave.blocked && wave.outcomes.iter().all(Option::is_some) && self.admissible(wave)
+        !wave.blocked && wave.outcomes.iter().all(Result::is_ok) && self.admissible(wave)
     }
 
     fn admissible<T>(&self, wave: &EvaluatedWave<K, V, R, N, T>) -> bool {
@@ -202,7 +202,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
                 presented: wave.revision,
             });
         }
-        let result = self.apply_wave(wave.outcomes.into_iter().flatten())?;
+        let result = self.apply_wave(wave.outcomes.into_iter())?;
         if let Some(missing) = &mut self.branch.scratch.unbound {
             missing
                 .get_mut()
@@ -214,12 +214,19 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
 
     fn apply_wave<T>(
         &mut self,
-        mut outcomes: impl Iterator<Item = Completed<K, V, T>>,
+        mut outcomes: impl Iterator<Item = Attempt<K, V, T>>,
     ) -> Result<(SettleReport<V>, Vec<(NodeId, T)>), Error<N::Error>> {
         let savepoint = self.savepoint();
         let mut report = SettleReport::default();
         let mut records = Vec::new();
-        let result = outcomes.try_for_each(|(node, outcome, record)| {
+        let result = outcomes.try_for_each(|attempt| {
+            let (node, outcome, record) = match attempt {
+                Ok(completed) => completed,
+                Err(wait) => {
+                    report.waits.push(wait);
+                    return Ok(());
+                }
+            };
             self.apply(node.index(), outcome, &mut report)?;
             if let Some(record) = record {
                 records.push((node, record));

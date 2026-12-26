@@ -13,11 +13,42 @@ use super::{
 // the partition's search bound. Rebuild reachability in that case.
 #[derive(Default)]
 pub(in super::super) struct Prefix {
+    pub(super) discovered: super::Discoveries,
     roots: BTreeMap<Item, u64>,
     dag: Dag,
 }
 
 impl Publication<'_> {
+    pub(super) fn wait_for_prefix(
+        &self,
+        stages: &Stages<'_>,
+        node: NodeId,
+        discovered: &mut super::Discoveries,
+        work: &Work,
+    ) -> Result<bool, Error> {
+        // A miss cannot identify a future writer. Wait for all earlier ranks.
+        let state = &stages.state;
+        let schema = &self.tx.schema;
+        let rows = &stages.materialized.1;
+        let sees = |id| preview_sees(self.tx.previewer.as_ref(), id);
+        let reader = state.item(schema, rows, node)?;
+        let cluster = state.partition(node)?;
+        let mut pending = false;
+        for entry in state.settling(schema, rows, Some(&sees)) {
+            let (other, _, decl) = entry?;
+            if !matches!(decl.order, Order::Ranked { .. }) || state.partition(other)? != cluster {
+                continue;
+            }
+            let writer = state.item(schema, rows, other)?;
+            if writer.0 < reader.0 {
+                // Retry the refused node once, even for an existing edge.
+                discovered.record(writer, reader, None, work)?;
+                pending = true;
+            }
+        }
+        Ok(pending)
+    }
+
     pub(super) fn select_prefix(
         &mut self,
         stages: &mut Stages<'_>,
@@ -40,11 +71,7 @@ impl Publication<'_> {
                 continue;
             };
             let item = stages.state.item(schema, &stages.materialized.1, node)?;
-            let cluster = stages
-                .state
-                .output_of(node)
-                .ok_or(Error::Corrupt("missing rank partition"))?
-                .cluster();
+            let cluster = stages.state.partition(node)?;
             let first = pending.entry(item).or_insert((cluster, stage));
             first.1 = first.1.min(stage);
             // Authored-only schemas bypass this pass in Publication::dag.
@@ -64,7 +91,7 @@ impl Publication<'_> {
             .any(|(item, owner)| prefix.roots.get(item) != Some(owner))
         {
             let (dag, count) = stages.state.footprints.plan(
-                (schema, None),
+                (schema, None, &prefix.discovered),
                 (self.tx.rows.base(), &stages.materialized.1),
                 &inputs,
                 &mut stages.projected,
@@ -86,6 +113,15 @@ impl Publication<'_> {
         prefix.dag.take_wave()?;
         for (cluster, item) in prefix.dag.blocked() {
             blocked.entry(cluster).or_insert(item.0);
+        }
+        // Discovery crosses stages even without declared prerequisites.
+        for (writer, reader) in &prefix.discovered.edges {
+            if let Some(&(cluster, _)) = pending.get(writer)
+                && pending.contains_key(reader)
+            {
+                let limit = blocked.entry(cluster).or_insert(reader.0);
+                *limit = (*limit).min(reader.0);
+            }
         }
         for (item, (cluster, stage)) in pending {
             if blocked.get(&cluster).is_none_or(|&limit| item.0 < limit) {

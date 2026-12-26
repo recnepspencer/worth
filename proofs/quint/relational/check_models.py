@@ -134,11 +134,14 @@ GROUP_MODELS = (GROUP_FLOOR, GROUP_SUM, GROUP_PIN, GROUP_DRAFT)
 REFINED = HERE / "Refined.qnt"
 SCOPED = HERE / "Predecessor.qnt"
 DAG = HERE / "FootprintDag.qnt"
+DISCOVERY = HERE / "Discovery.qnt"
 WAVES = HERE / "SpeculativeWaves.qnt"
 TIME = HERE / "PublicationTime.qnt"
-BOUNDS = {SCOPED: "4", REFINED: "4", DAG: "3", TIME: "4", BINDING: "10", GROUP_SUM: "10", GROUP_DRAFT: "7", GROUP_FLOOR: "10"}
+BOUNDS = {SCOPED: "4", DISCOVERY: "4", REFINED: "4", DAG: "3", TIME: "4", BINDING: "10", GROUP_SUM: "10", GROUP_DRAFT: "7", GROUP_FLOOR: "10"}
 TRACES.extend([
     (REFINED, "RefinedTrace", HERE / "refined.itf.json"),
+    (DISCOVERY, "DiscoveryTrace", HERE / "discovery.itf.json"),
+    (DISCOVERY, "RefusalTrace", HERE / "refusal.itf.json"),
     (SCOPED, "PredecessorTrace", HERE / "predecessor.itf.json"),
     (DAG, "FootprintTrace", HERE / "footprint_dag.itf.json"),
     (WAVES, "WavesTrace", HERE / "speculative_waves.itf.json"),
@@ -157,11 +160,13 @@ for model, clean, defects, scenarios in (
       "RejectedCompetitor", "ReplayAfterTagMove")),
     (REFINED, "Refines",
      ("SkipCleanRank", "SkipStock", "LostStockRetraction", "SkipBarrier", "LooseStage", "Premature", "MissedEdge", "DropRetired", "Swallow", "UndoOld", "SkipLog", "StaleOpen"),
-     ("Bridge", "Stock", "Shift", "Mixed", "Resize", "Rotate", "Parallel", "Retraction", "Vacated", "Refusal", "Invalid", "Undo", "Wal", "Open")),
+     ("Bridge", "Stock", "Shift", "Mixed", "Resize", "Rotate", "Parallel", "Retraction", "Vacated", "Discovery", "Invalid", "Undo", "Wal", "Open")),
+    (DISCOVERY, "Discover", ("NoGuard", "LostEmpty", "StalePreview"), ("Reopen", "BackEdge")),
+    (DISCOVERY, "DeferredRefusal", ("EarlyRefusal",), ("Hint", "Wait", "Miss")),
     (SCOPED, "ScopedReads", ("BothArms", "WakeSibling", "LoseArrival", "LoseDeparture", "PermitBackEdge"),
      ("Overlap", "Retraction", "Return", "Refusal")),
     (DAG, "GrowingFrontier", ("LostBridge",), ("Growth", "Settled")),
-    (DAG, "DirtyWaves", ("MissingOverlap", "UncheckedReader"), ("Concurrent", "Refusal")),
+    (DAG, "DirtyWaves", ("MissingOverlap", "UncheckedReader"), ("Concurrent", "Discovery")),
     (WAVES, "RankedWaves",
      ("TrustPlan", "LeakedOverlay", "DiscardOnRescan", "RunsDeferred", "EarlyBoundary"),
      ("Overlap", "Conflict", "Deferred")),
@@ -195,7 +200,7 @@ PART_MODELS = {
     "git-undo": (GIT, SIGNED, UNDO),
     "group-publication": (GROUP_SUM, GROUP_DRAFT, GROUP_FLOOR),
     "group-reads": (GROUP_PIN,),
-    "publication-time": (TIME, WAVES, DAG, REFINED, SCOPED),
+    "publication-time": (TIME, WAVES, DAG, REFINED, DISCOVERY, SCOPED),
 }
 
 
@@ -301,10 +306,12 @@ def main(argv: list[str]) -> int:
     # Remove the retraction wave in the separating edit, then independently
     # substitute the stale writer's contribution in the vacated-box probe.
     mutations = {
+        "DiscoveryTrace": [(3, "answer", "4"), (4, "runs", "1")],
+        "RefusalTrace": [(1, "answer", "0"), (2, "writerRuns", "1"), (3, "readerRuns", "1")],
+        "FootprintTrace": [(1, "last", "7"), (1, "attempts", "7")],
         "SignedMergeTrace": [(2,"votes","1"), (5,"sibling","4"), (7,"commit","2"), (7,"tag","0")],
         "ReviewedRevertTrace": [(2, "sibling", "8"), (10, "head", "3")],
         "PredecessorTrace": [(1, "result", "9"), (2, "ran", "1"), (3, "result", "6"), (5, "refused", "0")],
-        "FootprintTrace": [(1, "last", "7")],
         "RefinedTrace": [(2, "waves", "2"), (10, "result", "3"), (11, "waves", "2"), (12, "result", "3"), (13, "waves", "4"), (14, "result", "2")],
     }
     for row in table:

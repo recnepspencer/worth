@@ -30,12 +30,12 @@ Modeled Rust paths and assumptions.
   Graph::settle_wave. A key abstracts a row, producer or predicate hit.
   The graph reports blocked reads or marks affected readers. Complete
   read capture and disjoint keyed ownership are refinement obligations.
-  The omitted-check mutant drops that refusal.
+  The omitted-check mutant accepts the stale attempt instead of retrying.
 * crates/worth-relational/src/schema/stages.rs bind rejects leftover
   vertices (cycle mutant). The vector runs through the public host in
   crates/worth-query-host/tests/suite/settlement_indexes/footprint.rs.
 * crates/worth-relational/src/derived/wave/dag/honesty.rs
-  DerivedState::verify_footprints checks writer ownership across stages.
+  DerivedState::discover_footprints checks writer ownership across stages.
   FootprintIndex::plan and Dag::take_wave retain reachable clean vertices.
   A newly woken vertex enters the next dirty frontier before dispatch.
   growth_blocks proves a path still blocks after its first hop wakes.

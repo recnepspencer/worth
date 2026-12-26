@@ -1,15 +1,16 @@
-//! Check complete root waves, including reads by a later layer after a
-//! sibling's output has already become current. A pending producer wait
-//! or an invalidation during the wave is refused earlier by the frontier.
+//! Bind waits and tracked reads to the publishing root in the reader's
+//! partition. Edges live for one settlement. Only the final tracked reads
+//! and predicate subscriptions determine invalidation in later commits.
+use super::publishers::placement as cluster;
 use super::{
-    rank_of, BTreeMap, DerivedState, EntityId, Error, Item, PostingDelta, RowSpace, Schema,
+    rank_of, BTreeMap, BTreeSet, DerivedState, EntityId, Error, Item, PostingDelta, RowSpace,
+    Schema, Work,
 };
-use crate::derived::wave::Visible;
-use crate::rows::{source_record, DirectoryRow, Edge, EmissionSource, RowKey};
-
-use crate::derived::{signal, subscriptions::Subscriptions, Target};
+use crate::derived::{signal, wave::Visible, Target};
 use crate::indexes::IndexSet;
-use crate::rows::{directory_key, RowChange, Scope, SystemCluster};
+use crate::naming::{is_lineage_row, NameHolder, NameState, Record};
+use crate::rows::{directory_key, source_record, Edge, RowChange, RowKey, Scope, SystemCluster};
+use worth_exec::ChargedBytes;
 use worth_signal::SettledRead;
 
 fn anchor(schema: &Schema, key: &RowKey) -> Result<EntityId, Error> {
@@ -21,34 +22,21 @@ fn anchor(schema: &Schema, key: &RowKey) -> Result<EntityId, Error> {
         return Ok(if out { edge.from } else { edge.to });
     }
     // Automatic disclosure links are anchored on the emitted child.
-    Ok(
-        if schema.emitted(edge.to.table()) && !schema.emitted(edge.from.table()) {
-            edge.to
-        } else {
-            edge.from
-        },
-    )
+    let to_child = schema.emitted(edge.to.table()) && !schema.emitted(edge.from.table());
+    Ok(if to_child { edge.to } else { edge.from })
 }
 
 /// A ranked writer: its rank and root, and the root's partition. Ranks
 /// order only one partition, and a reader never sees another's rows.
 type Writer = (u64, EntityId, u64);
-
-fn cluster(rows: &RowSpace, id: EntityId) -> Result<Option<u64>, Error> {
-    rows.get(&directory_key(id))?
-        .map(|place| Ok(DirectoryRow::decode(place.cell())?.cluster))
-        .transpose()
-}
+const STRICT_PREFIX: &str = "read outside the strict rank prefix";
 
 fn publisher(schema: &Schema, rows: &RowSpace, id: EntityId) -> Result<Option<Writer>, Error> {
     let (rank, root) = if schema.emitted(id.table()) {
-        let Some(cell) = rows.get(&source_record(id))? else {
+        let (rank, Some(root)) = crate::indexes::position(schema, rows, id)? else {
             return Ok(None);
         };
-        let Some(r) = EmissionSource::decode(cell.cell())?.rank else {
-            return Ok(None);
-        };
-        (r.rank, r.root)
+        (rank, root)
     } else if schema.rank_field(id.table()).is_some() && rows.get(&directory_key(id))?.is_some() {
         (rank_of(schema, rows, id)?, id)
     } else {
@@ -57,46 +45,60 @@ fn publisher(schema: &Schema, rows: &RowSpace, id: EntityId) -> Result<Option<Wr
     Ok(cluster(rows, root)?.map(|c| (rank, root, c)))
 }
 
-fn inherited(
-    schema: &Schema,
-    rows: &RowSpace,
-    id: EntityId,
-) -> Result<Option<(RowKey, Writer)>, Error> {
-    let Some(field) = schema.rank_field(id.table()) else {
-        return Ok(None);
-    };
-    let Some(place) = rows.get(&directory_key(id))? else {
-        return Ok(None);
-    };
-    let Some(item) = publisher(schema, rows, id)? else {
-        return Ok(None);
-    };
-    let cluster = DirectoryRow::decode(place.cell())?.cluster;
-    Ok(Some((
-        RowKey::rank_key(cluster, id.table(), field, item.0).with_item(id),
-        item,
-    )))
+#[derive(Default)]
+pub(crate) struct Discoveries {
+    pub(crate) edges: BTreeSet<(Item, Item)>,
+    retry: Vec<Target>,
+}
+
+impl Discoveries {
+    pub(crate) fn record(
+        &mut self,
+        writer: Item,
+        reader: Item,
+        retry: Option<Target>,
+        work: &Work,
+    ) -> Result<(), Error> {
+        if writer.0 >= reader.0 {
+            return Err(Error::Producer(STRICT_PREFIX.into()));
+        }
+        if self.edges.insert((writer, reader)) {
+            let bytes = std::mem::size_of::<(Item, Item)>();
+            work.charge(1, ChargedBytes::new(worth_id::usize_to_u64(bytes)))?;
+            self.retry.extend(retry);
+        }
+        Ok(())
+    }
+
+    pub(crate) fn retry(&mut self, state: &mut DerivedState) -> Result<bool, Error> {
+        if self.retry.is_empty() {
+            return Ok(false);
+        }
+        let targets = self.retry.drain(..);
+        let nodes: Vec<_> = targets.filter_map(|t| state.node_of(t)).collect();
+        state.graph.invalidate(&nodes).map_err(signal)?;
+        Ok(true)
+    }
 }
 
 impl DerivedState {
-    pub(crate) fn verify_footprints(
+    pub(crate) fn discover_footprints(
         &self,
         schema: &Schema,
-        (before, after): (&RowSpace, &RowSpace),
-        indexes: &IndexSet,
+        (before, old): (&RowSpace, &IndexSet),
+        (after, indexes): (&RowSpace, &IndexSet),
         writes: &[RowChange],
         members: &BTreeMap<Target, Item>,
         sees: &Visible<'_>,
+        (discovered, work): (&mut Discoveries, &Work),
     ) -> Result<(), Error> {
         let mut points = BTreeMap::new();
         let mut ranges = BTreeMap::<_, Vec<_>>::new();
         let mut add = |key: RowKey, writer: Writer| -> Result<(), Error> {
             if sees(writer.1)? {
                 points.insert(key, writer);
-                ranges
-                    .entry(key.physical())
-                    .or_default()
-                    .push((key.aspect(), writer));
+                let range = ranges.entry(key.physical()).or_default();
+                range.push((key.aspect(), writer));
             }
             Ok(())
         };
@@ -107,136 +109,143 @@ impl DerivedState {
             if let Some(writer) = publisher(schema, image, id)? {
                 add(key, writer)?
             }
-            // Volatile rank keys exist only in the produced-key graph.
-            // Reconstruct both sides, including a deleted predecessor.
+            // Reconstruct volatile rank postings on both sides of a move.
             if schema.emitted(id.table()) && (key == source_record(id) || key == directory_key(id))
             {
-                let old = inherited(schema, before, id)?;
-                let new = inherited(schema, after, id)?;
-                for (posting, writer) in PostingDelta::between(old, new).moved() {
+                let Some(field) = schema.rank_field(id.table()) else {
+                    continue;
+                };
+                let inherited = |rows| -> Result<_, Error> {
+                    let Some(c) = cluster(rows, id)? else {
+                        return Ok(None);
+                    };
+                    Ok(publisher(schema, rows, id)?.map(|writer| {
+                        let key = RowKey::rank_key(c, id.table(), field, writer.0);
+                        (key.with_item(id), writer)
+                    }))
+                };
+                let delta = PostingDelta::between(inherited(before)?, inherited(after)?);
+                for (posting, writer) in delta.moved() {
                     add(posting, writer)?
                 }
             }
         }
-        let mut watches = Subscriptions::default();
+        let refined = schema.refined();
         for (&target, &(rank, root)) in members {
             if !sees(root)? {
                 continue;
             }
             let home = cluster(after, root)?.ok_or(Error::Corrupt("unplaced rank root"))?;
-            // Another partition's writes are invisible here, and its ranks
-            // are incomparable, so neither may refuse nor order this read.
-            let earlier = |&(r, id, c): &Writer| id != root && r < rank && c == home;
             let Some(node) = self.node_of(target) else {
                 continue;
             };
-            let refined = schema
-                .ranked_stage(schema.numbered(target.0)?.output())
-                .filter(|_| schema.refined());
-            let check = |id, writer: Option<u16>| -> Result<(), Error> {
-                if let (Some(stage), Some(at)) = (refined, writer)
-                    && let Some(item) = publisher(schema, after, id)?
-                    && item.1 != root
-                    && item.2 == home
-                    && sees(item.1)?
+            let reader = (rank, root);
+            let stage_of = |n| Ok::<_, Error>(schema.ranked_stage(schema.numbered(n)?.output()));
+            let stage = stage_of(target.0)?.ok_or(Error::Corrupt("missing reader stage"))?;
+            let mut check = |rows: &RowSpace, id, writer: Option<u16>| -> Result<(), Error> {
+                let Some(at) = writer else {
+                    return Ok(());
+                };
+                let Some((r, id, c)) = publisher(schema, rows, id)? else {
+                    return Ok(());
+                };
+                if id == root || c != home || !sees(id)? {
+                    return Ok(());
+                }
+                // Lower stages already ran. Point conflicts still count.
+                let layers = if refined { (stage, at) } else { (0, 0) };
+                if r >= rank
+                    || (at >= stage && !self.footprints.covers(schema, layers, id, root)?)
                 {
-                    if item.0 >= rank {
-                        return Err(Error::Producer(
-                            "read outside the strict rank prefix".into(),
-                        ));
-                    }
-                    if at >= stage {
-                        self.footprints
-                            .require_edge(schema, (stage, at), item.1, root)?;
-                    }
+                    discovered.record((r, id), reader, Some(target), work)?;
                 }
                 Ok(())
             };
+            let mut conflicts = BTreeSet::new();
             let emitter = |table| schema.emitter(table).and_then(|a| schema.ranked_stage(a));
-            let mut probes = self.watches(node);
-            for probe in &mut probes {
-                if refined.is_some() {
-                    let index = schema.aspect(probe.aspect)?;
-                    let writer = index
-                        .index_sources()
-                        .iter()
-                        .chain([&probe.aspect])
-                        .filter_map(|&a| schema.ranked_stage(a))
-                        .max()
-                        .max(emitter(index.table()));
-                    if writer.is_some() {
-                        for (_, id, _) in probe.observe(schema, indexes, after)?.entries() {
-                            check(*id, writer)?;
+            // Probe both images for arrivals and retractions.
+            for probe in self.watches(node) {
+                let index = schema.aspect(probe.aspect)?;
+                let writer = index
+                    .index_sources()
+                    .iter()
+                    .chain([&probe.aspect])
+                    .filter_map(|&a| schema.ranked_stage(a))
+                    .max()
+                    .max(emitter(index.table()));
+                if writer.is_some() {
+                    for (rows, view) in [(before, old), (after, indexes)] {
+                        for (_, id, _) in probe.observe(schema, view, rows)?.entries() {
+                            check(rows, *id, writer)?;
                         }
                     }
                 }
-                probe.limit = probe.limit.min(rank.saturating_sub(1));
             }
-            if rank == 0 {
-                continue;
-            }
-            watches.replace(target, probes);
+            // Tracked::visible reads a live holder's directory then source.
+            // Only peers share the name boundary that wakes this reader.
+            // Across stages the reader must wait before its rows can depart.
+            let mut admitting = None;
             for read in self.graph.recorded_reads(node).map_err(signal)? {
-                let conflict = match read {
+                match read {
                     SettledRead::Node { node: writer, .. } => {
                         let Some(t) = self.target_of(writer) else {
                             continue;
                         };
-                        if refined.is_some() {
-                            check(t.1, schema.ranked_stage(schema.numbered(t.0)?.output()))?;
-                        }
-                        match members.get(&t) {
-                            Some(&(r, id)) => {
-                                cluster(after, id)?.is_some_and(|c| earlier(&(r, id, c)))
-                            }
-                            None => false,
+                        check(after, t.1, stage_of(t.0)?)?;
+                        if let Some(&(r, id)) = members.get(&t)
+                            && let Some(c) = cluster(after, id)?
+                        {
+                            conflicts.insert((r, id, c));
                         }
                     }
                     SettledRead::Row { key, .. } => {
-                        if refined.is_some() {
-                            let id = key.entity();
-                            let owner = emitter(id.table());
-                            if key.bundled() {
-                                check(id, schema.ranked_stage(key.aspect()).max(owner))?;
-                            } else if key == directory_key(id) || key == source_record(id) {
-                                // exists() reads placement and provenance without
-                                // necessarily requesting any field in the bundle.
-                                check(id, owner)?;
+                        let id = key.entity();
+                        let owner = emitter(id.table());
+                        if key.bundled() {
+                            check(after, id, schema.ranked_stage(key.aspect()).max(owner))?;
+                        } else if is_lineage_row(&key) {
+                            admitting = before
+                                .get(&key)?
+                                .map(|row| Record::decode(row.cell()).map(|record| record.state))
+                                .transpose()?;
+                        } else if key == directory_key(id) || key == source_record(id) {
+                            let holder = NameHolder::Entity(id);
+                            if owner != Some(stage) || admitting != Some(NameState::Live { holder })
+                            {
+                                check(after, id, owner)?;
+                            }
+                            if key == source_record(id) {
+                                admitting = None;
                             }
                         }
-                        points.get(&key).is_some_and(earlier)
+                        conflicts.extend(points.get(&key).copied());
                     }
                     SettledRead::Range {
                         low, high, part, ..
                     } => {
-                        // in_range/out_range differ only in their item bounds.
-                        // Even an empty adjacency observes this exact anchor.
-                        if refined.is_some()
-                            && low.scope() == Scope::Branch
+                        // Even an empty adjacency observes its anchor.
+                        if low.scope() == Scope::Branch
                             && (low.cluster() == SystemCluster::RelationOut.id()
                                 || low.cluster() == SystemCluster::RelationIn.id())
                             && let Some(writer) = schema.link_emitter(low.aspect().get())
                         {
-                            check(low.entity(), schema.ranked_stage(writer))?;
+                            check(after, low.entity(), schema.ranked_stage(writer))?;
                         }
-                        ranges.range(low..=high).any(|(_, keys)| {
-                            keys.iter().any(|&(aspect, r)| {
-                                earlier(&r) && part.is_none_or(|p| p.aspect() == aspect)
-                            })
-                        })
+                        for (_, keys) in ranges.range(low..=high) {
+                            for &(aspect, writer) in keys {
+                                if part.is_none_or(|p| p.aspect() == aspect) {
+                                    conflicts.insert(writer);
+                                }
+                            }
+                        }
                     }
-                };
-                if conflict {
-                    return Err(Error::FootprintViolation);
                 }
             }
-        }
-        let edits = writes.iter().collect::<Vec<_>>();
-        if !watches
-            .affected(schema, (before, after), &edits, None)?
-            .is_empty()
-        {
-            return Err(Error::FootprintViolation);
+            for (r, id, c) in conflicts {
+                if id != root && c == home {
+                    discovered.record((r, id), reader, Some(target), work)?;
+                }
+            }
         }
         Ok(())
     }

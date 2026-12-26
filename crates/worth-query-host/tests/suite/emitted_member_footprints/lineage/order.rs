@@ -17,7 +17,7 @@ fn caught_in_layout(tracer: &Arc<Tracer>) -> Home<Framing> {
 
 fn out_of_order<T: std::fmt::Debug>(result: Result<T, Error>) -> bool {
     matches!(&result, Err(Error::ProducerRefused { reason })
-        if reason.contains("strict predecessor order"))
+        if reason.contains("strict predecessor order") || reason.as_ref() == "read outside the strict rank prefix")
 }
 
 /// Member `at` traces stud `a`, which member 1 publishes.

@@ -48,12 +48,9 @@ fn attempt(reader: u64, writer: u64, covered: bool) -> Result<(), Error> {
 }
 
 #[test]
-fn only_a_covered_strict_predecessor_can_supply_a_later_stage_output() {
+fn only_a_strict_predecessor_can_supply_a_later_stage_output() {
     attempt(2, 1, true).unwrap();
-    assert!(matches!(
-        attempt(2, 1, false),
-        Err(Error::ProducerRefused { .. })
-    ));
+    attempt(2, 1, false).unwrap();
     assert!(matches!(
         attempt(2, 2, true),
         Err(Error::Invariant {

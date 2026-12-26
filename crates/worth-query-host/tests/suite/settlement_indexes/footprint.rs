@@ -1,5 +1,7 @@
 //! The last feature probes an earlier feature's emitted spatial posting.
 mod accounting;
+mod branching;
+mod discovery;
 mod edits;
 mod ownership;
 mod perimeter;
@@ -138,12 +140,20 @@ fn features(workers: usize, mode: Mode) -> Result<([usize; 5], Vec<u8>), Error> 
         .executed()?;
     let report = receipt.derived();
     assert_eq!(report.speculated_attempted, 0);
-    assert_eq!(report.dag_nodes_executed, 7);
+    let discovered = matches!(mode, Mode::Omitted);
+    assert_eq!(report.dag_nodes_executed, 7 + usize::from(discovered));
     assert_eq!(counts.layers.load(SeqCst), 7);
     let mut calls = counts.calls.lock().unwrap().clone();
     assert_eq!(calls.last(), Some(&7));
     calls.sort_unstable();
-    assert_eq!(calls, [1, 2, 3, 4, 5, 6, 7]);
+    assert_eq!(
+        calls,
+        if discovered {
+            vec![1, 2, 3, 4, 5, 6, 7, 7]
+        } else {
+            vec![1, 2, 3, 4, 5, 6, 7]
+        }
+    );
     let answer = s.pin()?.produced::<Pocket, _>(fillet)?.unwrap();
     home.checkpoint()?;
     Ok((
@@ -170,10 +180,7 @@ fn six_independent_pockets_run_once_before_the_intersecting_fillet() {
 
 #[test]
 fn empty_spatial_probe_cannot_hide_a_same_wave_posting() {
-    assert!(matches!(
-        features(8, Mode::Omitted),
-        Err(Error::FootprintViolation)
-    ));
+    assert_eq!(features(8, Mode::Omitted).unwrap().0, [2, 7, 8, 0, 8]);
 }
 
 #[test]
@@ -234,18 +241,22 @@ fn one_edit_projects_only_the_dirty_root_in_a_populated_index() {
 #[test]
 fn recorded_frontier_matches_the_verified_serial_result() {
     let (values, _) = features(8, Mode::Boxes).unwrap();
-    let refused = usize::from(matches!(
-        features(8, Mode::Omitted),
-        Err(Error::FootprintViolation)
-    ));
+    let discovered = features(8, Mode::Omitted).unwrap().0;
     let fields = [
-        "waves", "width", "calls", "retries", "last", "refused", "layered",
+        "waves",
+        "width",
+        "calls",
+        "retries",
+        "last",
+        "discovered",
+        "attempts",
+        "layered",
     ]
     .iter()
     .zip(
         values
             .into_iter()
-            .chain([refused, stages::layered() as usize]),
+            .chain([discovered[4], discovered[2], stages::layered() as usize]),
     )
     .map(|(k, v)| format!(r##""{k}": {{ "#bigint": "{v}" }}"##))
     .collect::<Vec<_>>()

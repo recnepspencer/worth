@@ -109,8 +109,9 @@ impl<'p, 'r, 'g> ProducerReads<'p, 'r, 'g> {
         entities(self.reads.probe_owned(owner.id(), p.aspect, p.query)?)
     }
 
-    /// Probe every stage of strictly earlier ranks within the owner.
-    /// With stage footprints, cover these reads in the authored root footprint.
+    /// Probe all stages of strictly earlier ranks in this partition.
+    /// Footprints predict dependencies. Use `probe_predecessor` to
+    /// restrict results to a single directly linked subject.
     pub fn probe_earlier<I: WorthIndex<On: WorthEntity>>(
         &mut self,
         owner: EntityRef<impl WorthEntity>,

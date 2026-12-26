@@ -62,7 +62,7 @@ pub(super) fn order_in(
 /// the first producer they hold.
 #[derive(Clone, Default)]
 pub(crate) struct Hold {
-    refined: bool,
+    refined_stage: Option<u16>,
     earliest: BTreeMap<(u8, u16), u64>,
     first: Option<OrderKey>,
 }
@@ -78,25 +78,22 @@ impl Hold {
     /// after a producer that waits so.
     fn holds(&self, key @ (tier, _, stage): OrderKey) -> bool {
         self.first.is_some_and(|first| first < key)
-            || self.earliest.iter().any(|(&level, &first)| {
-                // A refined stage can publish at a higher rank than its
-                // next reader. Rank order still applies when an authored
-                // prerequisite releases a new prefix at a lower stage.
-                level != (tier, stage)
-                    && ((level.0, first, level.1) < key
-                        || (self.refined && level.0 == 1 && tier == 1 && level.1 < stage))
-            })
+            || (tier == 1 && self.refined_stage.is_some_and(|prior| prior < stage))
+            || self
+                .earliest
+                .iter()
+                .any(|(&level, &first)| level != (tier, stage) && (level.0, first, level.1) < key)
     }
 }
 
 impl DerivedState {
     /// Build the holds needed in addition to the dispatcher's own
     /// ordering. Each entry in `unnamed` identifies a published writer
-    /// by output and subject rank. Return whether any producer waits.
+    /// by output, subject and rank. Return whether any producer waits.
     pub(crate) fn hold_after(
         &mut self,
         schema: &Schema,
-        unnamed: impl IntoIterator<Item = (SchemaAspectId, u64)>,
+        unnamed: impl IntoIterator<Item = (SchemaAspectId, EntityId, u64)>,
         (rows, sees): (&RowSpace, Option<&Visible<'_>>),
     ) -> Result<bool, Error> {
         if !schema.names_emissions() {
@@ -104,10 +101,7 @@ impl DerivedState {
             return Ok(false);
         }
         let mut keys = Vec::new();
-        let mut held = Hold {
-            refined: schema.refined(),
-            ..Hold::default()
-        };
+        let mut held = Hold::default();
         for entry in self.settling(schema, rows, sees) {
             let (_, subject, decl) = entry?;
             let key = order_in(schema, rows, decl, subject)?;
@@ -115,7 +109,7 @@ impl DerivedState {
             // A rank hold here would stall their peers behind a later stage
             // of the first rank. Keep every reader in keys: pending plans
             // still hold it, even as the prefix restarts at a lower stage.
-            let staged = held.refined && matches!(decl.order, Order::Ranked { .. });
+            let staged = schema.refined() && matches!(decl.order, Order::Ranked { .. });
             if !staged && !decl.emits.is_empty() {
                 held.lower(key);
             }
@@ -156,21 +150,33 @@ impl DerivedState {
             .filter_map(move |node| visible(node).transpose())
     }
 
-    /// Lowers the hold to each writer of `unnamed`, whose names have yet to
-    /// settle: its output, and its subject's rank.
+    /// Pending plans keep their rank holds. Only a current plan can
+    /// hold an earlier rank at a later stage: a writer invalidated by
+    /// discovery may itself be waiting for that rank to finish.
     pub(crate) fn hold_unnamed(
         &mut self,
         schema: &Schema,
-        unnamed: impl IntoIterator<Item = (SchemaAspectId, u64)>,
+        unnamed: impl IntoIterator<Item = (SchemaAspectId, EntityId, u64)>,
     ) -> Result<(), Error> {
         if !schema.names_emissions() {
             return Ok(());
         }
-        for (output, rank) in unnamed {
-            let (_, decl) = schema
+        for (output, subject, rank) in unnamed {
+            let (number, decl) = schema
                 .producer(output)
                 .ok_or(Error::Corrupt("names pending for no producer"))?;
             self.held.lower(order_of(decl, rank));
+            if schema.refined()
+                && let Order::Ranked { stage, .. } = decl.order
+                && self.held.refined_stage.is_none_or(|prior| stage < prior)
+            {
+                if let Some(node) = self.node_of((number, subject))
+                    && !self.graph.is_current(node).map_err(super::signal)?
+                {
+                    continue;
+                }
+                self.held.refined_stage = Some(stage);
+            }
         }
         Ok(())
     }

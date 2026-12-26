@@ -37,7 +37,7 @@ pub(super) fn resolve(
     Ok(posting.resolved(publishers))
 }
 
-fn placement(rows: &RowSpace, id: EntityId) -> Result<Option<u64>, Error> {
+pub(super) fn placement(rows: &RowSpace, id: EntityId) -> Result<Option<u64>, Error> {
     rows.get(&directory_key(id))?
         .map(|place| Ok(DirectoryRow::decode(place.cell())?.cluster))
         .transpose()

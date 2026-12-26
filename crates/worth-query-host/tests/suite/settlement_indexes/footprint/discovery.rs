@@ -1,0 +1,319 @@
+//! A document's third edit joins two intervals. One is still empty on
+//! the retry and acquires its first span in a competing transaction.
+mod refusal;
+use super::*;
+use std::sync::OnceLock;
+use worth_query_host::{PreparedPreview, SnapshotRead};
+
+#[derive(WorthProducer)]
+#[worth(producer="document.summarize",evaluation=fresh,output=u64,reads(Booking,Span),required,
+ emits(Span),rank=Booking::POSITION,owner=Booking::TRACK)]
+pub struct Summarize;
+
+worth_program! {
+    pub struct Document;
+    name:"document.intervals",
+    entities:[Track,Booking,Span],
+    indexes:[Windows],
+    actions:[Edit],
+    producers:[Summarize],
+    authorization:BranchAuthorization::all_from(RebacPolicy::new()),
+}
+
+#[derive(Clone, Copy, Debug)]
+enum Plan {
+    Serial,
+    Independent,
+    FirstPair,
+}
+
+fn open_document(
+    disk: &RamDisk,
+    calls: Calls,
+    plan: Plan,
+    first: Option<Arc<OnceLock<EntityRef<Booking>>>>,
+) -> Home<Document> {
+    let builder = Home::<Document>::builder(RamMedia::new(disk), config());
+    let builder = match plan {
+        Plan::Serial => builder,
+        Plan::Independent => {
+            builder.footprint(Booking::POSITION, |rank| Footprint::Keys(vec![rank]))
+        }
+        Plan::FirstPair => builder.footprint(Booking::POSITION, |rank| {
+            Footprint::Keys(vec![if rank == 2 { 1 } else { rank }])
+        }),
+    };
+    builder
+        .produce_rows::<Summarize, Booking>(move |r, id, rows| {
+            let rank = r.rank()?.unwrap();
+            let track = r.field(id, Booking::TRACK)?;
+            calls.lock().unwrap().push(rank);
+            if rank == 2
+                && let Some(source) = &first
+            {
+                let upstream = r.produced::<Summarize, _>(*source.get().unwrap())?.unwrap();
+                assert_eq!(upstream, 1);
+            }
+            let mut value = rank;
+            if rank == 3 {
+                value += u64::from(r.field(id, Booking::MARKER)?);
+                for at in [10, 20] {
+                    for hit in
+                        r.probe_earlier::<Windows>(track, &IndexProbe::Stab(Value::Int(at)))?
+                    {
+                        value += r.field(hit, Span::LABEL)?;
+                    }
+                }
+            }
+            if rank == 3 && value == 3 {
+                return Err(worth_query_host::Unproduced::refused(
+                    "no predecessor spans",
+                ));
+            }
+            let start = r.field(id, Booking::START)?;
+            rows.put(
+                b"line",
+                Span {
+                    track,
+                    start,
+                    end: start + 1,
+                    label: value,
+                    area: area(0.),
+                },
+            )?;
+            Ok(value)
+        })
+        .open()
+        .unwrap()
+        .0
+}
+
+fn seed(s: &Session<Document>, start: i64) -> [EntityRef<Booking>; 2] {
+    s.act::<Edit, _>(Run::Fresh, s.principal(), None, |d| {
+        let doc = d.insert(Track {
+            calendar: 1,
+            support: 1,
+        })?;
+        let reader = d.insert(booking(doc, 3, 40, 41, 0.))?;
+        let other = d.insert(booking(doc, 2, start, 31, 0.))?;
+        d.insert(booking(doc, 1, 10, 11, 0.))?;
+        Ok([other, reader])
+    })
+    .and_then(Acted::executed)
+    .unwrap()
+    .0
+}
+
+fn value(s: &Session<Document>, reader: EntityRef<Booking>) -> u64 {
+    s.pin()
+        .unwrap()
+        .produced::<Summarize, _>(reader)
+        .unwrap()
+        .unwrap()
+}
+
+fn fresh(start: i64) -> u64 {
+    let home = open_document(&RamDisk::new(), Calls::default(), Plan::Serial, None);
+    let s = home.session(principal(&home, "writer", EDITOR)).unwrap();
+    value(&s, seed(&s, start)[1])
+}
+
+#[test]
+fn discovered_footprint_settlement_equals_fresh() -> Result<(), Error> {
+    let disk = RamDisk::new();
+    let calls = Calls::default();
+    let home = open_document(&disk, calls.clone(), Plan::Independent, None);
+    let who = principal(&home, "writer", EDITOR);
+    let s = home.session(who)?;
+    let [moving, reader] = seed(&s, 30);
+    let initial = value(&s, reader);
+    assert_eq!(initial, fresh(30));
+    let attempts = calls
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|&&rank| rank == 3)
+        .count();
+    assert_eq!(attempts, 2);
+    home.checkpoint()?;
+    drop(s);
+    drop(home);
+    calls.lock().unwrap().clear();
+    let home = open_document(&disk, calls.clone(), Plan::Independent, None);
+    let s = home.session(who)?;
+    assert_eq!(value(&s, reader), initial);
+    assert!(calls.lock().unwrap().is_empty());
+    let (preview, pending) = s
+        .prepare_preview::<Edit, _, _>(
+            Run::Fresh,
+            who,
+            None,
+            |d| d.set(reader, Booking::MARKER, true),
+            |_, pin| Ok(pin.produced::<Summarize, _>(reader)?.unwrap()),
+        )
+        .and_then(PreparedPreview::settled)?;
+    assert_eq!(preview, 5);
+    let runs = || {
+        std::mem::take(&mut *calls.lock().unwrap())
+            .into_iter()
+            .filter(|&rank| rank == 3)
+            .count() as u64
+    };
+    let preview_runs = runs();
+    let concurrent = home.session(who)?;
+    concurrent
+        .act::<Edit, _>(Run::Fresh, who, None, |d| d.set(moving, Booking::START, 20))?
+        .executed()?;
+    let fenced = s.publish_preview(pending).unwrap_err();
+    assert!(matches!(fenced, Error::HeadMoved { .. }), "{fenced:?}");
+    let moved_runs = runs();
+    let moved = value(&s, reader);
+    assert_eq!(moved, fresh(20));
+    drop(concurrent);
+    drop(s);
+    drop(home);
+    calls.lock().unwrap().clear();
+    let home = open_document(&disk, calls.clone(), Plan::Independent, None);
+    let reopened = value(&home.session(who)?, reader);
+    let cold = calls.lock().unwrap().len() as u64;
+    assert_eq!((reopened, cold), (moved, 0));
+    check_conformance([
+        (initial, attempts as u64, 0),
+        (preview, preview_runs, 0),
+        (moved, moved_runs, 1),
+        (reopened, cold, 1),
+    ]);
+    Ok(())
+}
+
+fn check_conformance(trace: [(u64, u64, u64); 4]) {
+    let source = include_str!("../../../../../../proofs/lean/relational/Discovery.lean");
+    let vector = source
+        .split_once("def vector : List Nat := [")
+        .unwrap()
+        .1
+        .split_once(']')
+        .unwrap()
+        .0
+        .split(',')
+        .map(|n| n.trim().parse::<u64>().unwrap())
+        .collect::<Vec<_>>();
+    assert_eq!(vector, [trace[0].0, trace[2].0, trace[3].0, trace[3].1]);
+    check_trace("discovery", ["answer", "runs", "stale"], trace);
+}
+
+fn check_trace(name: &str, labels: [&str; 3], trace: [(u64, u64, u64); 4]) {
+    let states = trace
+        .into_iter()
+        .enumerate()
+        .map(|(i, (a, b, c))| {
+            let fields = labels
+                .into_iter()
+                .zip([a, b, c])
+                .map(|(name, n)| format!(r##""{name}": {{ "#bigint": "{n}" }}"##))
+                .collect::<Vec<_>>()
+                .join(", ");
+            format!(r##"    {{ "#meta": {{ "index": {} }}, {fields} }}"##, i + 1)
+        })
+        .collect::<Vec<_>>()
+        .join(",\n");
+    let produced = format!(
+        r##"{{
+  "#meta": {{ "format": "ITF" }},
+  "vars": ["trace"],
+  "states": [
+    {{ "#meta": {{ "index": 0 }} }},
+{states}
+  ]
+}}
+"##
+    );
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join(format!("../../proofs/quint/relational/{name}.itf.json"));
+    if std::env::var_os("WORTH_BLESS_TRACES").is_some() {
+        std::fs::write(&path, &produced).unwrap();
+    }
+    assert_eq!(produced, std::fs::read_to_string(path).unwrap());
+}
+
+#[test]
+fn concurrent_move_and_reader_edit_preserve_both_effects() -> Result<(), Error> {
+    let home = open_document(&RamDisk::new(), Calls::default(), Plan::Independent, None);
+    let who = principal(&home, "writer", EDITOR);
+    let s = home.session(who)?;
+    let [moving, reader] = seed(&s, 30);
+    let mut competitor = Some(home.session(who)?);
+    s.act::<Edit, _>(Run::Fresh, who, None, |d| {
+        d.set(reader, Booking::MARKER, true)?;
+        if let Some(other) = competitor.take() {
+            std::thread::scope(|scope| {
+                scope
+                    .spawn(move || {
+                        other
+                            .act::<Edit, _>(Run::Fresh, who, None, |draft| {
+                                draft.set(moving, Booking::START, 20)
+                            })?
+                            .executed()
+                    })
+                    .join()
+                    .unwrap()
+            })?;
+        }
+        Ok(())
+    })?
+    .executed()?;
+    assert_eq!(value(&s, reader), fresh(20) + 1);
+    Ok(())
+}
+
+#[test]
+fn an_empty_probe_cannot_turn_a_caught_forward_read_into_a_retry() -> Result<(), Error> {
+    let later = Arc::<std::sync::OnceLock<EntityRef<Booking>>>::default();
+    let input = later.clone();
+    let home = Home::<Document>::builder(RamMedia::new(&RamDisk::new()), config())
+        .footprint(Booking::POSITION, |rank| Footprint::Keys(vec![rank]))
+        .produce_rows::<Summarize, Booking>(move |r, id, rows| {
+            let track = r.field(id, Booking::TRACK)?;
+            let rank = r.rank()?.unwrap();
+            if rank == 2 {
+                let probe = IndexProbe::Stab(Value::Int(10));
+                if r.probe_earlier::<Windows>(track, &probe)?.is_empty() {
+                    // Publishing rank one would hide this forbidden read on a retry.
+                    let _ = r.field(*input.get().unwrap(), Booking::START);
+                }
+            } else if rank == 1 {
+                rows.put(
+                    b"first",
+                    Span {
+                        track,
+                        start: 10,
+                        end: 11,
+                        label: 1,
+                        area: area(0.),
+                    },
+                )?;
+            }
+            Ok(rank)
+        })
+        .open()?
+        .0;
+    let who = principal(&home, "writer", EDITOR);
+    let s = home.session(who)?;
+    let before = s.pin()?.commit();
+    let result = s.act::<Edit, _>(Run::Fresh, who, None, |d| {
+        let doc = d.insert(Track {
+            calendar: 1,
+            support: 1,
+        })?;
+        later.set(d.insert(booking(doc, 3, 30, 31, 0.))?).unwrap();
+        d.insert(booking(doc, 2, 20, 21, 0.))?;
+        d.insert(booking(doc, 1, 10, 11, 0.))
+    });
+    assert!(
+        matches!(&result, Err(Error::ProducerRefused {reason})
+        if reason.as_ref() == "read outside the strict rank prefix"),
+        "{result:?}"
+    );
+    assert_eq!(s.pin()?.commit(), before);
+    Ok(())
+}

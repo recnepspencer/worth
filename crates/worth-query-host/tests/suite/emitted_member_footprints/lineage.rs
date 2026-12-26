@@ -235,7 +235,7 @@ fn a_name_held_in_another_frame_reads_like_one_never_born() {
 /// tracer that read them runs again, ending on the settled names, never on
 /// the ones its own wave saw. A resolution reads each live holder as a row
 /// in rank order: a tracer running in the same wave as the holder's
-/// publisher must declare it, as any sibling read must.
+/// publisher discovers it if the declaration omitted it.
 #[test]
 fn a_tracer_in_the_publishing_stage_ends_on_the_settled_names() {
     for declared in [false, true] {
@@ -248,18 +248,10 @@ fn a_tracer_in_the_publishing_stage_ends_on_the_settled_names() {
         tracer.follow(&w, 1, &["a"], Selection::All);
         let before = tracer.pinned(&w);
         let both = [(0, Edit::Plan("l:1<a#1 r:1<a#2")), (1, Edit::Bias(2))];
-        if !declared {
-            let raced = w.edit(&both);
-            assert!(matches!(raced, Err(Error::FootprintViolation)), "{raced:?}");
-            w.edit(&both[1..]).unwrap();
-        }
         let runs = tracer.runs();
-        let split = w.edit(if declared { &both } else { &both[..1] }).unwrap();
-        // Declared, the tracer waits a wave for its publisher; undeclared, it
-        // first runs on the retired holder the split wrote. Either way it
-        // runs once more, on the settled names.
+        let split = w.edit(&both).unwrap();
         assert_eq!(split.derived().dag_waves, 3);
-        assert_eq!(tracer.runs() - runs, 2);
+        assert_eq!(tracer.runs() - runs, if declared { 2 } else { 3 });
         let pin = w.s.pin().unwrap();
         let output = pin.produced::<Layout, _>(w.members[1]).unwrap().unwrap();
         assert_ne!(tracer.pinned(&w), before);
@@ -318,4 +310,36 @@ fn a_later_stage_reads_each_stud_a_moved_name_resolves_to() {
         w.edit(&[(0, Edit::Plan(plan))]).unwrap();
         assert_eq!(traced_output(&w, 2), length, "{plan}");
     }
+}
+
+#[test]
+fn resolving_a_name_does_not_mask_a_separate_existence_read_of_its_holder() {
+    let watched = Arc::<std::sync::OnceLock<(EntityName, EntityRef<Stud>)>>::default();
+    let input = watched.clone();
+    let home = builder(&RamDisk::new()).produce_rows::<Layout, Member>(move |r, id, rows| {
+        let bias = layout(r, id, rows)?;
+        if let Some(&(name, stud)) = input.get() {
+            assert_eq!(
+                r.resolve_name(name, NameSelection::Exact)?,
+                ResolvedName::Exact(stud.id())
+            );
+            if bias == 2 {
+                assert!(r.exists(stud)?);
+            }
+        }
+        Ok(bias)
+    });
+    let home = home
+        .produce::<Trace, Member>(|_, _| Ok(0))
+        .open()
+        .unwrap()
+        .0;
+    let w = setup_in(home, &["a:5=s", ""]);
+    let stud = w.stud("a");
+    let name = w.s.pin().unwrap().name_of(stud.id()).unwrap().unwrap();
+    watched.set((name, stud)).unwrap();
+    let resolve = w.edit(&[(1, Edit::Bias(1))]).unwrap();
+    let exists = w.edit(&[(1, Edit::Bias(2))]).unwrap();
+    assert_eq!(resolve.derived().dag_nodes_executed, 1);
+    assert_eq!(exists.derived().dag_nodes_executed, 2);
 }

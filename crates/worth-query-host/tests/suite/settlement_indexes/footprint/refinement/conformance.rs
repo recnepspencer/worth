@@ -119,9 +119,8 @@ fn rotated_envelopes_and_refusals_follow_the_selected_revision() {
         d.set(ids[0], Booking::MARKER, false)?;
         d.set(ids[0], Booking::START, 1)
     });
-    let refused = matches!(result, Err(Error::FootprintViolation));
-    assert!(refused);
-    trace.record(7, observe(&s, &ids), 0, refused);
+    let (_, receipt) = result.unwrap().executed().unwrap();
+    trace.record(7, observe(&s, &ids), receipt.derived().dag_waves, false);
     let (values, waves) = super::super::edits::vacated();
     trace.record(9, values, waves, false);
     for (i, (values, waves)) in super::super::stock::run(4, false)

@@ -92,9 +92,14 @@ impl DerivedReads<'_, '_> {
         if rank < current
             || rank == current
                 && phase < Some(Phase::Ranked(stage))
-                && (!self.schema.refined() || id == self.subject || root == self.reader_root()?)
+                && (!self.schema.has_footprints()
+                    || id == self.subject
+                    || root == self.reader_root()?)
         {
             return Ok(());
+        }
+        if self.schema.has_footprints() && root != self.subject {
+            return Err(self.refuse_standing("read outside the strict rank prefix"));
         }
         Err(self.out_of_order())
     }

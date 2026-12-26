@@ -1,0 +1,11 @@
+{
+  "#meta": { "format": "ITF" },
+  "vars": ["trace"],
+  "states": [
+    { "#meta": { "index": 0 } },
+    { "#meta": { "index": 1 }, "answer": { "#bigint": "5" }, "writerRuns": { "#bigint": "1" }, "readerRuns": { "#bigint": "2" } },
+    { "#meta": { "index": 2 }, "answer": { "#bigint": "5" }, "writerRuns": { "#bigint": "2" }, "readerRuns": { "#bigint": "2" } },
+    { "#meta": { "index": 3 }, "answer": { "#bigint": "0" }, "writerRuns": { "#bigint": "1" }, "readerRuns": { "#bigint": "2" } },
+    { "#meta": { "index": 4 }, "answer": { "#bigint": "0" }, "writerRuns": { "#bigint": "2" }, "readerRuns": { "#bigint": "2" } }
+  ]
+}

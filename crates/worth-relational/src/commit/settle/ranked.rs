@@ -5,10 +5,18 @@ use super::{
     Work,
 };
 use crate::derived::wave::{Bucket, OrderKey, Proposal};
+use crate::indexes::IndexSet;
 use crate::rows::{RowChange, RowSpace};
+use crate::schema::ProducerFailure;
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 use worth_exec::{budget_of, issue_root_work, uncancellable_token, ExecutionRequestPolicy};
+
+pub(super) fn staged(indexes: &Option<IndexSet>) -> Result<&IndexSet, Error> {
+    indexes
+        .as_ref()
+        .ok_or(Error::Corrupt("missing staged indexes"))
+}
 
 pub(super) struct Publication<'a> {
     pub(super) tx: &'a mut Tx,
@@ -111,49 +119,38 @@ impl Publication<'_> {
             self.speculate(stages, window, work, cache)?;
         }
         let before = cache.before(stages);
-        let roots = (
-            &stages.materialized.1,
-            stages
-                .indexes
-                .as_ref()
-                .ok_or(Error::Corrupt("missing staged indexes"))?,
-        );
-        let (nodes, reused) =
-            if let Some(attempt) = cache.take(bucket, self, &stages.materialized.0) {
-                let (nodes, reused) = stages.state.accept(
-                    bucket,
-                    roots,
-                    attempt.proposal,
-                    work,
-                    self.report,
-                    stages.canonical,
-                )?;
-                if reused {
-                    self.report.speculated_accepted += 1;
-                    self.report.retained_across_rescan += usize::from(attempt.retained);
-                } else {
-                    self.report.settlement_waves += 1;
-                }
-                (nodes, reused)
+        let roots = (&stages.materialized.1, staged(&stages.indexes)?);
+        let (nodes, reused) = if let Some(attempt) =
+            cache.take(bucket, self, &stages.materialized.0)
+        {
+            let (nodes, reused) = stages.state.accept(
+                bucket,
+                roots,
+                attempt.proposal,
+                work,
+                self.report,
+                stages.canonical,
+            )?;
+            if reused {
+                self.report.speculated_accepted += 1;
+                self.report.retained_across_rescan += usize::from(attempt.retained);
             } else {
-                (
-                    stages.state.settle_bucket(
-                        bucket.nodes.clone(),
-                        roots,
-                        work,
-                        self.report,
-                        stages.canonical,
-                    )?,
-                    false,
-                )
-            };
+                self.report.settlement_waves += 1;
+            }
+            (nodes, reused)
+        } else {
+            let state = &mut stages.state;
+            let (nodes, _) =
+                state.settle_bucket(&bucket.nodes, roots, work, self.report, stages.canonical)?;
+            (nodes, false)
+        };
         if !reused {
             cache.pending.retain(|key, _| key.1 != bucket.order.1);
         }
         if nodes.is_empty() {
             return Ok(true);
         }
-        if !self.publish(stages, nodes, Vec::new())? {
+        if !self.publish(stages, nodes, Vec::new(), None)? {
             *cache = Cache::default();
         }
         cache.record(before, stages);
@@ -210,6 +207,7 @@ impl Publication<'_> {
         stages: &mut Stages<'_>,
         mut touched: Vec<NodeId>,
         changed: Vec<NodeId>,
+        refusals: Option<&mut Vec<Target>>,
     ) -> Result<bool, Error> {
         let state = &mut stages.state;
         let schema = &self.tx.schema;
@@ -223,6 +221,19 @@ impl Publication<'_> {
                 stages.observes,
             )? {
                 return Ok(false);
+            }
+            // Hydrate the entire attempt first. A refused read can be
+            // missing a cold binding or a posting from a successful peer.
+            if let Some(deferred) = refusals {
+                touched.retain(|&node| {
+                    if let Ok(Some(Err(ProducerFailure::Refused(_)))) = state.graph.peek(node)
+                        && let Some(target) = state.target_of(node)
+                    {
+                        deferred.push(target);
+                        return false;
+                    }
+                    true
+                });
             }
             for target in state.wake_readers_of(touched.iter().copied()) {
                 if let Some(node) = state.declare_for_phase(
@@ -298,21 +309,13 @@ impl Chain {
         let schema = publication.tx.schema.clone();
         loop {
             piece.checkpoint()?;
-            let roots = (
-                &stages.materialized.1,
-                stages
-                    .indexes
-                    .as_ref()
-                    .ok_or(Error::Corrupt("missing staged indexes"))?,
-            );
+            let roots = (&stages.materialized.1, staged(&stages.indexes)?);
             let nodes = if bucket.order.0 == 0 {
-                stages.state.settle_bucket(
-                    bucket.nodes.clone(),
-                    roots,
-                    &local,
-                    publication.report,
-                    stages.canonical,
-                )?
+                let state = &mut stages.state;
+                let report = &mut *publication.report;
+                let (nodes, _) =
+                    state.settle_bucket(&bucket.nodes, roots, &local, report, stages.canonical)?;
+                nodes
             } else {
                 if self
                     .pending
@@ -340,7 +343,7 @@ impl Chain {
                 }
                 bucket.nodes.clone()
             };
-            if nodes.is_empty() || !publication.publish(&mut stages, nodes, Vec::new())? {
+            if nodes.is_empty() || !publication.publish(&mut stages, nodes, Vec::new(), None)? {
                 break;
             }
             let Some(causes) = &stages.causes else { break };
