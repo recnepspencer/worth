@@ -91,7 +91,7 @@ pub struct RenderOutput {
 pub struct Render;
 
 impl WorthJob for Render {
-    const MAX_BLOB_BYTES: usize = 4 << 20;
+    const MAX_BLOB_CHUNK_BYTES: usize = 4 << 20;
     const DESTINATION: u64 = 0x5044_4601;
     const OPERATION: u64 = 1;
     const PURPOSE: PurposeId = RENDER_PURPOSE;

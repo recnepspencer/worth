@@ -255,3 +255,71 @@ fn renewal_replaces_the_deadline_and_stops_at_the_lean_ceiling() -> Test {
     );
     Ok(())
 }
+
+#[test]
+fn signed_extensions_bind_the_payload_bytes_in_the_lean_vector() -> Test {
+    use worth_jobs::{PluginSection, SectionSchema};
+    let publisher = key("publisher")?;
+    let mut declaration = spec("erp", &key("worker")?, ERP, 0x4552_5001);
+    let marker = 0x7265_7669_6577_002a_u64;
+    declaration.sections = vec![PluginSection::new("review", &marker)?];
+    let signed = PluginManifest::new(declaration)?.sign_pq(&publisher)?;
+    let column = worth_value::encode_column(&marker)?;
+    let bytes = column.as_bytes();
+    let start = signed
+        .windows(bytes.len())
+        .position(|w| w == bytes)
+        .ok_or("extension")?;
+    let verify = |body: &[u8]| {
+        PluginManifest::verify_pq(
+            body,
+            publisher.verifying_key(),
+            &[SectionSchema::of::<u64>("review")],
+        )
+    };
+    let expected = lean_vector(PLUGIN_S8, "extensionVector")?;
+    for offset in 0..bytes.len() {
+        let mut changed = signed.clone();
+        *changed.get_mut(start + offset).ok_or("byte")? ^= 1;
+        assert_eq!(
+            [
+                u8::from(verify(&signed).is_ok()),
+                u8::from(verify(&changed).is_ok())
+            ]
+            .as_slice(),
+            expected
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn live_and_cancelled_results_stay_on_the_signed_branch_as_in_lean() -> Test {
+    use super::staging_world::{feature, request, Staging};
+    let s = Staging::new()?;
+    let branch = feature(&s)?;
+    let (mut worker, rx) = s.worker::<Render>()?;
+    request::<Render>(&s, branch, s.w.workload())?;
+    worker.drain_due()?;
+    let feature_lease = rx.try_recv()?;
+    s.complete::<Render>(&feature_lease, 7)?;
+    let local = s.pages_on(branch)? == [7];
+    let crossed = !s.pages_on(MAIN)?.is_empty();
+    request::<Render>(&s, MAIN, s.w.workload())?;
+    worker.drain_due()?;
+    s.complete::<Render>(&rx.try_recv()?, 9)?;
+    assert_eq!(s.pages_on(MAIN)?, [9]);
+    let reverse = s.pages_on(branch)?.contains(&9);
+    let job = s.w.request(2, s.w.workload())?;
+    worker.drain_due()?;
+    s.w.jobs.cancel(s.w.people.ana, job)?;
+    let cancelled = s.complete::<Render>(&rx.try_recv()?, 11);
+    assert!(matches!(cancelled, Err(Error::JobEnded)));
+    assert_eq!(
+        [local, crossed, reverse, cancelled.is_ok()]
+            .map(u8::from)
+            .as_slice(),
+        lean_vector(FENCED, "isolationVector")?
+    );
+    Ok(())
+}

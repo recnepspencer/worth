@@ -49,7 +49,14 @@ Assumptions:
 Modeled Rust paths: crates/worth-jobs/src/lease.rs,
   crates/worth-jobs/src/admit.rs, crates/worth-jobs/src/record.rs.
 
-Unmodeled Rust paths: branch identity and rewind fencing (crates/worth-jobs/tests/suite/feature_jobs.rs),
+  Inner::gate checks signed origin against the job and Inner::land switches
+  to that origin (crates/worth-jobs/src/admit.rs). target_branch denotes the requested destination,
+  not a second signed field. feature_branch_isolation drops the equality in
+  the branch mutant. JobRun::cancel (crates/worth-jobs/src/record/control.rs) removes running
+  standing immediately (cancelled_job_never_admits, cancellation mutant).
+  isolation_vector exercises both directions and a cancelled live lease.
+
+Unmodeled Rust paths: branch access and rewind fencing (crates/worth-jobs/tests/suite/feature_jobs.rs),
   signature verification (HybridSig in SsoSoundness),
   the agent's standing and delegations (crates/worth-jobs/src/admit.rs,
   checked by the worth-jobs authority suite), staged intakes
@@ -64,6 +71,8 @@ structure Host where
   deriving DecidableEq, Repr
 
 structure Lease where
+  origin : Nat
+  target_branch : Nat
   home : Nat
   epoch : Nat
   generation : Nat
@@ -84,16 +93,16 @@ def verify (host : Host) (lease : Lease) : Bool :=
 /-- `JobRun::require_live`. -/
 def requireLive (run : Run) (lease : Lease) : Bool :=
   run.running && run.attempt == lease.generation && decide (run.fenced < lease.generation) &&
-    run.expiresAt == lease.expiresAt
+    run.expiresAt == lease.expiresAt && lease.origin == lease.target_branch
 
 /-- Whether an admission at `now` of `lease` lands. -/
 def admits (host : Host) (run : Run) (lease : Lease) (now : Nat) : Bool :=
   verify host lease && decide (now < lease.expiresAt) && requireLive run lease
 
 /-- `JobRun::issue`: the next attempt, its lease and the run it leaves. -/
-def issue (host : Host) (run : Run) (now span : Nat) : Lease × Run :=
+def issue (host : Host) (run : Run) (now span : Nat) (branch : Nat := 0) : Lease × Run :=
   let next := run.attempt + 1
-  ({ home := host.home, epoch := host.epoch, generation := next, expiresAt := now + span },
+  ({ origin := branch, target_branch := branch, home := host.home, epoch := host.epoch, generation := next, expiresAt := now + span },
    { run with running := true, attempt := next, expiresAt := now + span })
 
 /-- `JobRun::probe` of generation `g` at `now`: an expired attempt is fenced. -/
@@ -106,7 +115,7 @@ theorem fenced_admission_matches_active_generation (host : Host) (run : Run) (le
       lease.generation = run.attempt ∧ run.fenced < run.attempt ∧ now < run.expiresAt := by
   simp only [admits, verify, requireLive, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq]
     at landed
-  obtain ⟨⟨⟨home, epoch⟩, unexpired⟩, ⟨⟨running, attempt⟩, fence⟩, expires⟩ := landed
+  obtain ⟨⟨⟨home, epoch⟩, unexpired⟩, ⟨⟨⟨running, attempt⟩, fence⟩, expires⟩, _⟩ := landed
   exact ⟨home, epoch, running, attempt.symm, attempt ▸ fence, expires ▸ unexpired⟩
 
 theorem a_superseded_attempt_never_lands (host : Host) (run : Run) (lease : Lease) (now : Nat)
@@ -128,6 +137,16 @@ theorem a_fenced_attempt_never_lands (host : Host) (run : Run) (lease : Lease) (
       omega
     · simp [probe, same] at facts
       omega
+
+theorem feature_branch_isolation (h : Host) (r : Run) (l : Lease) (now : Nat)
+    (different : l.origin ≠ l.target_branch) : admits h r l now = false := by
+  simp [admits, requireLive, different]
+
+def cancel (r : Run) : Run := { r with running := false }
+
+theorem cancelled_job_never_admits (h : Host) (r : Run) (l : Lease) (now : Nat) :
+    admits h (cancel r) l now = false := by
+  simp [admits, requireLive, cancel]
 
 def host : Host := ⟨7, 1⟩
 def reopened : Host := ⟨7, 2⟩
@@ -197,5 +216,15 @@ def observations : List UInt8 :=
      if (renew host {r with running := false} l 80 60 100).isSome then 1 else 0]
 
 theorem renewal_vector : observations = renewalVector.toList := by decide
+
+def isolationVector : Array UInt8 := #[1,0,0,0]
+
+def isolation : List UInt8 :=
+  let (l,r) := issue host ⟨false,0,0,0⟩ 10 60 1
+  [admits host r l 11, admits host r {l with target_branch := 0} 11,
+   admits host first.2 {first.1 with target_branch := 1} 11,
+   admits host (cancel r) l 11].map Bool.toUInt8
+
+theorem isolation_vector : isolation = isolationVector.toList := by decide
 
 end FencedAdmission

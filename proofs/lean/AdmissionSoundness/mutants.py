@@ -29,6 +29,9 @@ M = "MonotonicIngress.lean"
 Q = "StagingQuarantine.lean"
 F = "FencedAdmission.lean"
 MUTANTS: list[tuple[str, str, str, str]] = [
+    ("extensions unsigned", S8, ":= (body, extension)", ":= (body, ([] : List UInt8))"),
+    ("cross-branch admission", F, " && lease.origin == lease.target_branch", ""),
+    ("completion after cancellation", F, "  run.running && run.attempt", "  true && run.attempt"),
     ("(a) the purpose filter is bypassed", S8,
      "  | some purpose => acting == some purpose",
      "  | some _ => true"),

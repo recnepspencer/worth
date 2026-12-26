@@ -15,7 +15,8 @@ mod session;
 
 pub use host::PluginHost;
 pub use manifest::{
-    GrantSpec, PluginAdmission, PluginId, PluginManifest, PluginManifestSpec, WebhookRouteSpec,
+    GrantSpec, PluginAdmission, PluginId, PluginManifest, PluginManifestSpec,
+    VerifiedPluginManifest, WebhookRouteSpec,
 };
 pub use record::{InstalledPlugin, PluginProgram, PluginRecord, PluginState};
 pub use section::{PluginSection, SectionSchema};

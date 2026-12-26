@@ -23,6 +23,12 @@ or written, opens a restricted field to another purpose
 (`a_restricted_field_opens_only_for_its_purpose`).
 
 Assumptions:
+  signed_extension_tamper_rejected assumes the publisher signature binds
+  exactly the canonical body (environment assumption, no cryptographic
+  proof). PluginManifest::sign_pq and verify_pq in crates/worth-jobs/src/plugin/manifest.rs
+  cover the same bytes including framed extensions from crates/worth-jobs/src/plugin/codec.rs.
+  The omission mutant drops the extension from both transcripts. The
+  extension_vector is replayed by the Rust formal_vectors suite.
   A1 A plugin session reads as the plugin's principal for its manifest's
      purpose and nothing else: `PluginHost::open_session`
      (crates/worth-jobs/src/plugin/host.rs) opens it with that purpose, and
@@ -194,5 +200,19 @@ theorem split_vector :
       let (bound, free) := split ⟨0, Rights.ofBits (i + 1), false⟩
       [bound.bits, free.bits]) = splitVector.toList := by
   decide
+
+-- Abstract the two authenticated regions by their exact canonical bytes.
+def transcript (body extension : List UInt8) := (body, extension)
+def verifies (body signed received : List UInt8) : Bool :=
+  decide (transcript body signed = transcript body received)
+
+theorem signed_extension_tamper_rejected (body signed received : List UInt8)
+    (changed : signed ≠ received) : verifies body signed received = false := by
+  simp [verifies, transcript, changed]
+
+def extensionVector : Array UInt8 := #[1,0]
+theorem extension_vector :
+    [verifies [7] [42] [42], verifies [7] [42] [43]].map Bool.toUInt8 =
+      extensionVector.toList := by decide
 
 end PluginS8

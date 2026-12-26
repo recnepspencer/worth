@@ -7,8 +7,8 @@ use worth_sso::{HybridSigningKey, HybridVerifyingKey, IdentityHome};
 use super::provision::{grants_of, names, register, retire, Names};
 use super::record::{key, read};
 use crate::{
-    Error, InstalledPlugin, PluginHost, PluginId, PluginManifest, PluginProgram, PluginRecord,
-    PluginState,
+    Error, InstalledPlugin, PluginHost, PluginId, PluginProgram, PluginRecord, PluginState,
+    VerifiedPluginManifest,
 };
 
 const RECOVER: &[u8] = b"worth.jobs.plugin_recovery.v1\0";
@@ -39,7 +39,7 @@ impl PluginHost {
     pub fn install<P: PluginProgram>(
         home: &Home<P>,
         idp: &IdentityHome,
-        manifest: PluginManifest,
+        manifest: VerifiedPluginManifest,
     ) -> Result<InstalledPlugin, Error> {
         let id = manifest.plugin_id();
         let pending = home.govern(|g| {
@@ -61,7 +61,7 @@ impl PluginHost {
         home: &Home<P>,
         idp: &IdentityHome,
         id: &PluginId,
-        manifest: PluginManifest,
+        manifest: VerifiedPluginManifest,
     ) -> Result<InstalledPlugin, Error> {
         let pending = home.govern(|g| {
             let record = read(g, id)?.ok_or(Error::UnknownPlugin)?;
@@ -159,7 +159,7 @@ fn replace<P: PluginProgram>(
     home: &Home<P>,
     g: &mut GovernanceTx<'_, P>,
     old: &InstalledPlugin,
-    manifest: &PluginManifest,
+    manifest: &VerifiedPluginManifest,
     recovery: &[u8],
 ) -> Result<InstalledPlugin, Error> {
     let generation = old.generation.checked_add(1).ok_or(Error::PluginConflict)?;
@@ -202,8 +202,11 @@ fn replace<P: PluginProgram>(
     Ok(pending)
 }
 
-fn require_publisher(record: &PluginRecord, manifest: &PluginManifest) -> Result<(), Error> {
-    let (publisher, _) = manifest.proof.as_ref().ok_or(Error::ManifestRefused)?;
+fn require_publisher(
+    record: &PluginRecord,
+    manifest: &VerifiedPluginManifest,
+) -> Result<(), Error> {
+    let publisher = &manifest.publisher;
     if record.publisher() != publisher {
         return Err(Error::ManifestRefused);
     }
@@ -213,7 +216,7 @@ fn require_publisher(record: &PluginRecord, manifest: &PluginManifest) -> Result
 fn claim<P: PluginProgram>(
     home: &Home<P>,
     g: &mut GovernanceTx<'_, P>,
-    manifest: &PluginManifest,
+    manifest: &VerifiedPluginManifest,
     generation: u64,
     sequence: u64,
     recovery: &[u8],
@@ -283,7 +286,7 @@ fn finish<P: PluginProgram>(
 /// its grants, and marks it active, in one governance commit.
 fn activate<P: PluginProgram>(
     home: &Home<P>,
-    manifest: &PluginManifest,
+    manifest: &VerifiedPluginManifest,
     names: &Names,
     generation: u64,
 ) -> Result<(), Error> {
