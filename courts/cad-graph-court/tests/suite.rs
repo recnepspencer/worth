@@ -21,6 +21,7 @@ mod suite {
     mod excel_moves;
     mod fork_grants;
     mod grants_and_step_up;
+    mod held_commit_costs;
     mod hundred_thousand_cell_gate;
     mod index_history;
     mod index_probes;

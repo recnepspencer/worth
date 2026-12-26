@@ -63,7 +63,7 @@ import run_batch  # noqa: E402  (the shared Quint scheduler, beside run_quint.py
 MODELS = HERE / "StoreModels.qnt"
 DIRECTORY = "11"  # two five-phase creates separated by a close
 RECOVERY, CHECKPOINT, BLOBS = "13", "10", "6"  # repeated recovery needs 13 steps
-SPILLS = "7"  # a long field written, checkpointed, deleted and swept takes 7 steps
+SPILLS = "8"  # a long field written, checkpointed, deleted and swept takes 8 steps
 SAMPLES, STEPS = "5000", "14"
 
 # (module, invariant, must hold, Apalache step bound)
@@ -111,6 +111,7 @@ RUNS: list[tuple[str, str, bool, str]] = [
     ("DropSpillFromLiveTrace", "RowsResolve", False, SPILLS),
     ("DropDerivedSettledRoot", "SettledResolve", False, SPILLS),
     ("ReleaseSpillPinBeforePublish", "PendingResolve", False, SPILLS),
+    ("ForgetReleasedPins", "RowsResolve", False, SPILLS),
     ("Examines", "WitnessedExtendsExpected", True, "7"),
     ("TrustsPackage", "WitnessedExtendsExpected", False, "2"),
     ("Archives", "Safe", True, "8"),
@@ -143,6 +144,7 @@ WITNESSES: list[tuple[str, str, str]] = [
     ("Collects", "witnessLeaseSurvivesSweep", BLOBS),
     ("SpillsColumns", "witnessReclaimed", SPILLS),
     ("SpillsColumns", "witnessColdSettledKept", SPILLS),
+    ("SpillsColumns", "witnessNamedDuringSweep", SPILLS),
     ("BacksUp", "witnessRetiredMidCopy", CHECKPOINT),
     ("Examines", "witnessRolloverPending", "5"),
     ("Archives", "witnessPartialDoubleCrash", "8"),

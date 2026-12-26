@@ -7,7 +7,7 @@ mod cut;
 mod driving;
 pub(crate) mod group;
 mod receipt;
-use super::{lanes::LaneSet, Home};
+use super::{blob_gc::Reachability, lanes::LaneSet, Home};
 use crate::Error;
 pub(super) use cut::Details;
 pub(crate) use cut::ProviderCall;
@@ -83,6 +83,8 @@ pub(crate) fn record_with_commit(
 /// A delta decided, staged and encoded, waiting for the home lane.
 struct Prepared {
     validity: Validity,
+    /// The blobs the delta names, taken from it before it is encoded.
+    named: Reachability,
     log: worth_relational::PreparedLog,
     staged: Staged,
     sync: bool,
@@ -137,6 +139,7 @@ impl Home {
         }
         let write_through = is_memo_save_only(&delta);
         Ok(Prepared {
+            named: Reachability::direct(&delta)?,
             sync: needs_sync(base, &delta, &staged),
             write_through,
             spills: delta.unflushed(),

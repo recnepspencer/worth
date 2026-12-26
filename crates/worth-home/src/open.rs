@@ -343,6 +343,7 @@ impl Home {
             poisoned: AtomicBool::new(false),
             lanes: Default::default(),
             checkpointing: Mutex::new(()),
+            reclaimed: Mutex::new(None),
             reconciliation: worth_signal::SharedWindow::new(
                 std::num::NonZeroUsize::MIN.saturating_add(15),
             ),

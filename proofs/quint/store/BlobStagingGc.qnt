@@ -21,10 +21,10 @@
 //   A2 Collection keeps every chunk an open or resumable lease names (the
 //      chunks its log records, and those a flush in flight appended but
 //      has not logged yet): the `obligations` of
-//      `BlobStore::reclaim_within_budget` (crates/worth-store/src/blob/gc.rs);
+//      `BlobSweep::reclaim` (crates/worth-store/src/blob/gc.rs);
 //      mutant `IgnoresLeases`.
 //   A3 Collection spares every blob committed since the last checkpoint:
-//      `state.young` checked in `reclaim_within_budget`, filled by
+//      `state.young` checked in `BlobSweep::reclaim`, filled by
 //      `BlobWriter::commit`, cleared by `Store::checkpoint` through
 //      `BlobStore::checkpointed`; mutant `CollectsYoungBlobs`.
 //   A4 A staged chunk survives a crash: a flush syncs the segment its
@@ -37,7 +37,7 @@
 //      batches (`StoreConfig::with_blob_batch_bytes`).
 //   A5 Opening a reader takes a BlobPin before loading the object.
 //      BlobPin::drop releases it (crates/worth-store/src/blob/reader.rs), and
-//      crates/worth-store/src/blob/gc.rs includes pins in live_keys. Mutant
+//      crates/worth-store/src/blob/sweep.rs keeps what is pinned. Mutant
 //      IgnoresReaders, witness witnessReaderAlone. Model first open and last close
 //      per object.
 //   A6 Environment: callers pass as `live` every blob they reference, and
@@ -58,6 +58,15 @@
 //      crates/worth-relational/src/derived/blobs.rs); mutants
 //      `DropSpillFromLiveTrace`, `DropDerivedSettledRoot`. The Lean model
 //      proofs/lean/store/BlobLiveSet.lean proves the trace over every root.
+//   A9 A home's sweep is cut under the writer lock and deletes after that lock
+//      is released, so transactions log and publish in between: `begin_sweep`
+//      in `Home::reclaim_blobs` (crates/worth-home/src/blob_gc/reclaim.rs). No
+//      checkpoint runs in between: the pass holds the checkpoint guard. The
+//      sweep keeps every blob pinned at its cut or since, released or not:
+//      `BlobsState::spare` (crates/worth-store/src/blob/sweep.rs), called
+//      wherever a pin is taken; mutant `ForgetReleasedPins`. A transaction may
+//      name a blob already stored (`name`), which pins it without making it
+//      young.
 //   Reachability: `witnessLeaseSurvivesSweep` (a sweep that deletes chunks
 //   while a lease holds a chunk no object needs) is witnessed by
 //   `run_quint.py witness`. Conformance: `BlobStagingGcTrace` replays
@@ -81,8 +90,9 @@
 //     commit, abort
 //   crates/worth-store/src/blob/recover.rs: BlobStore::scan, and
 //     crates/worth-store/src/blob/index_file.rs: load (index recovery)
-//   crates/worth-store/src/blob/gc.rs: BlobStore::reclaim_within_budget
-//     with `ReclaimLimits::UNBOUNDED`
+//   crates/worth-store/src/blob/sweep.rs: BlobStore::begin_sweep, and
+//     crates/worth-store/src/blob/gc.rs: BlobSweep::reclaim with
+//     `ReclaimLimits::UNBOUNDED`
 //   crates/worth-store/src/checkpoint.rs: Store::checkpoint (young release)
 //
 // Unmodeled Rust paths (outside this model's boundary):
@@ -257,7 +267,8 @@ module BlobStagingGcTrace {
 // the overlay), flushes it (stored, young, pinned), logs its commit and is
 // published. A checkpoint ages every blob and drops published fields from
 // memory. A reader holds a snapshot and reads from it. A delete removes the
-// field from the head, and a sweep deletes what the trace does not name.
+// field from the head. A sweep is cut, then deletes what the trace at its cut
+// does not name, and transactions go on in between.
 module ColumnSpill {
   // Whether a commit is logged only once the blobs it names are stored.
   const FLUSH_BEFORE_LOG: bool
@@ -267,12 +278,16 @@ module ColumnSpill {
   const TRACE_SETTLED: bool
   // Whether a transaction's blobs stay pinned until it is published.
   const HOLD_UNTIL_PUBLISHED: bool
+  // Whether a sweep keeps a blob pinned since its cut once the pin is gone.
+  const SPARE_PINNED_SINCE: bool
 
   import CheckpointSpill.* from "./UnifiedCheckpoint"
 
   // `flushed` is the blobs of transactions flushed and not yet published.
   // `retired`, `swept` and `passed` are ghosts: what a delete took off the
   // head, what the last sweep deleted, and whether the last step was one.
+  // `cut` is whether a sweep is cut and yet to delete, `live` its trace and
+  // `spared` what was young or pinned at its cut or pinned since.
   type State = {
     staged: Set[int],
     stored: Set[int],
@@ -287,11 +302,15 @@ module ColumnSpill {
     retired: Set[int],
     swept: Set[int],
     passed: bool,
+    cut: bool,
+    live: Set[int],
+    spared: Set[int],
   }
 
   pure val initial: State = {
     staged: Set(), stored: Set(), young: Set(), held: Set(), flushed: Set(), logged: Set(), rows: Set(),
     settled: Set(), resident: Set(), reading: Set(), retired: Set(), swept: Set(), passed: false,
+    cut: false, live: Set(), spared: Set(),
   }
 
   pure def one(blob: int): Set[int] = Set(blob)
@@ -302,12 +321,22 @@ module ColumnSpill {
     ...s, staged: s.staged.union(one(blob)), resident: s.resident.union(one(blob)),
   }
 
-  pure def flush(s: State, blob: int): State = {
+  pure def pin(s: State, blob: int): State = {
     ...s,
+    held: s.held.union(one(blob)),
+    spared: if (s.cut and SPARE_PINNED_SINCE) s.spared.union(one(blob)) else s.spared,
+  }
+
+  pure def flush(s: State, blob: int): State = {
+    ...pin(s, blob),
     stored: s.stored.union(one(blob)),
     young: s.young.union(one(blob)),
-    held: s.held.union(one(blob)),
     flushed: s.flushed.union(one(blob)),
+  }
+
+  // A transaction names a blob the store already has.
+  pure def name(s: State, blob: int): State = {
+    ...pin(entered(s, blob), blob), flushed: s.flushed.union(one(blob)),
   }
 
   pure def log(s: State, blob: int): State = {
@@ -338,11 +367,21 @@ module ColumnSpill {
 
   // The trace: the head, what readers hold and what commits not yet
   // published name. The store adds the young and the pinned.
-  pure def sweep(s: State): State = {
-    val live = (if (TRACE_ROWS) s.rows else Set()).union(if (TRACE_SETTLED) s.settled else Set())
-      .union(s.reading).union(s.logged)
-    val kept = s.stored.filter(blob => live.contains(blob) or s.young.contains(blob) or s.held.contains(blob))
-    { ...s, stored: kept, swept: s.stored.exclude(kept), passed: true }
+  pure def begin(s: State): State = {
+    ...s,
+    cut: true,
+    live: (if (TRACE_ROWS) s.rows else Set()).union(if (TRACE_SETTLED) s.settled else Set())
+      .union(s.reading).union(s.logged),
+    spared: s.young.union(s.held),
+  }
+
+  pure def finish(s: State): State = {
+    val spared = s.spared.union(s.held)
+    val kept = s.stored.filter(blob => s.live.contains(blob) or spared.contains(blob) or s.young.contains(blob))
+    {
+      ...s, stored: kept, swept: s.stored.exclude(kept), passed: true,
+      cut: false, live: Set(), spared: Set(),
+    }
   }
 
   // Memory goes. A logged commit is replayed, so it is published; a
@@ -350,6 +389,7 @@ module ColumnSpill {
   pure def crash(s: State): State = {
     ...s,
     staged: Set(), young: Set(), held: Set(), flushed: Set(), logged: Set(), resident: Set(), reading: Set(),
+    cut: false, live: Set(), spared: Set(),
     rows: s.rows.union(s.logged.intersect(one(1))),
     settled: s.settled.union(s.logged.intersect(one(2))),
   }
@@ -359,17 +399,21 @@ module ColumnSpill {
 
   pure def allowed(s: State, op: str, blob: int): bool =
     if (op == "put") fresh(s, blob)
+    else if (op == "name") fresh(s, blob) and s.stored.contains(blob)
     else if (op == "flush") s.staged.contains(blob)
     else if (op == "release") not(HOLD_UNTIL_PUBLISHED) and s.held.contains(blob)
     else if (op == "log") s.staged.contains(blob) and (FLUSH_BEFORE_LOG implies s.flushed.contains(blob))
     else if (op == "publish") s.logged.contains(blob)
     else if (op == "read") s.reading.contains(blob)
     else if (op == "delete") shown(s).contains(blob)
+    else if (op == "finish") s.cut
+    else if (Set("checkpoint", "begin", "sweep").contains(op)) not(s.cut)
     else true
 
   pure def apply(s: State, op: str, blob: int): State =
     val cleared = { ...s, swept: Set(), passed: false }
     if (op == "put") entered(cleared, blob)
+    else if (op == "name") name(cleared, blob)
     else if (op == "flush") flush(cleared, blob)
     else if (op == "release") { ...cleared, held: s.held.exclude(one(blob)) }
     else if (op == "log") log(cleared, blob)
@@ -380,15 +424,17 @@ module ColumnSpill {
     else if (op == "unpin") { ...cleared, reading: Set() }
     else if (op == "delete") delete(cleared, blob)
     else if (op == "crash") crash(cleared)
-    else sweep(cleared)
+    else if (op == "begin") begin(cleared)
+    else if (op == "finish") finish(cleared)
+    else finish(begin(cleared))
 
   var s: State
 
   action init = s' = initial
 
   action step = {
-    nondet op = Set("put", "flush", "release", "log", "publish", "checkpoint", "pin", "read", "unpin", "delete",
-      "crash", "sweep").oneOf()
+    nondet op = Set("put", "name", "flush", "release", "log", "publish", "checkpoint", "pin", "read", "unpin",
+      "delete", "crash", "begin", "finish").oneOf()
     nondet blob = Set(1, 2).oneOf()
     all { allowed(s, op, blob), s' = apply(s, op, blob) }
   }
@@ -413,6 +459,11 @@ module ColumnSpill {
   // Witness: the last sweep deleted a blob a delete took off the head.
   val witnessReclaimed = s.swept.intersect(s.retired).size() > 0
 
+  // Witness: a sweep spared a blob named, and published, only since its cut.
+  val witnessNamedDuringSweep = and {
+    s.cut, s.rows.contains(1), not(s.live.contains(1)), not(s.young.contains(1)), not(s.held.contains(1)),
+  }
+
   // Witness: a sweep left a settled output that is old and out of memory.
   val witnessColdSettledKept = and {
     s.passed, s.settled.contains(2), s.stored.contains(2),
@@ -425,7 +476,7 @@ module ColumnSpill {
 // `commit` is the put, flush, log and publication of one transaction.
 module ColumnSpillTrace {
   import ColumnSpill(FLUSH_BEFORE_LOG = true, TRACE_ROWS = true, TRACE_SETTLED = true,
-    HOLD_UNTIL_PUBLISHED = true).* from "./BlobStagingGc"
+    HOLD_UNTIL_PUBLISHED = true, SPARE_PINNED_SINCE = true).* from "./BlobStagingGc"
 
   type Observation = { op: str, blob: int, stored: Set[int] }
 

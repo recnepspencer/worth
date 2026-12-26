@@ -101,7 +101,13 @@ impl Batch {
         let mut next = (*self.root).clone();
         splice(&mut next, &mut prepared.staged, at)?;
         let bytes = prepared.log.finish(home.shared.clock.maintenance_floor())?;
-        self.push(home, prepared.staged, prepared.sync, (next, at), bytes)?;
+        self.push(
+            home,
+            prepared.staged,
+            prepared.sync,
+            (next, at),
+            (bytes, prepared.named),
+        )?;
         self.opening = true;
         Ok(())
     }
@@ -169,7 +175,13 @@ impl Batch {
         }
         self.write_through |= prepared.write_through;
         let bytes = prepared.log.finish(clock)?;
-        let (staged, need) = self.push(home, prepared.staged, prepared.sync, (next, at), bytes)?;
+        let (staged, need) = self.push(
+            home,
+            prepared.staged,
+            prepared.sync,
+            (next, at),
+            (bytes, prepared.named),
+        )?;
         Ok(Some(Change {
             commit: staged.commit,
             branch: staged.branch,
@@ -184,11 +196,10 @@ impl Batch {
         staged: Staged,
         sync: bool,
         (next, at): (DbRoot, LogPosition),
-        bytes: Vec<u8>,
+        (bytes, named): (Vec<u8>, Reachability),
     ) -> Result<(Arc<Staged>, Need), Error> {
         if let Some(charges) = &mut self.charges {
-            let logged = Reachability::logged(&bytes)?;
-            charges.push(Reachability::suffix(&next, &logged.delta)?);
+            charges.push(named.charges(&next)?);
         }
         let staged = Arc::new(staged);
         let showing = Showing {

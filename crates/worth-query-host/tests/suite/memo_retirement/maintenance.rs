@@ -1,10 +1,13 @@
 //! The home's own worker retires memos and reclaims their blobs in one
-//! maintenance turn, with no operator asking.
+//! maintenance turn, with no operator asking, and does neither while the
+//! home is idle.
 
 use std::time::Duration;
 
 use super::blobs::{reclaim, sized};
 use super::*;
+use worth_query_host::{HomeTask, HomeWork, ManualClock};
+
 use crate::suite::fixture::{clock, config_at};
 
 #[test]
@@ -31,4 +34,51 @@ fn the_worker_retires_stale_memos_and_their_blobs_on_its_maintenance_turn() {
         "the turn retired the rest"
     );
     assert_eq!(reclaim(&home), 0, "and reclaimed what they held");
+}
+
+/// Runs the maintenance turn that falls due once a minute has passed.
+fn next_turn(work: &mut HomeWork<Press>, time: &ManualClock) {
+    let never = |error: &Error| panic!("{error}");
+    time.advance(Duration::from_secs(60)).unwrap();
+    let (job, run) = work.advance(None, &never).unwrap().pop().unwrap();
+    assert_eq!(job.task(), HomeTask::Maintenance);
+    let done = run();
+    work.complete(job, done, &never).unwrap();
+}
+
+#[test]
+fn an_idle_homes_maintenance_turns_touch_no_media_and_walk_no_history() {
+    let ran = Ran::default();
+    let time = clock();
+    let budget = MemoBudget::default().durable_rows(2);
+    let config = config_at(time.clone()).memo_budget(budget);
+    let home: Home<Press> = open(&RamDisk::new(), config);
+    let presser = session(&home);
+    let ids = sized(&plates(&presser, 5));
+    ran.render(&home, &presser.pin().unwrap(), &ids).unwrap();
+    let mut work = home.home_work(|| {}).unwrap();
+    assert!(work.advance(None, &|_| unreachable!()).unwrap().is_empty());
+
+    let read = |home: &Home<Press>| home.storage().cache_stats();
+    let busy = home.media_counters();
+    // The first retires the memos, the second collects what it logged.
+    next_turn(&mut work, &time);
+    next_turn(&mut work, &time);
+    assert!(home.media_counters().since(&busy).writes > 0);
+
+    for turn in 1..=3 {
+        let (media, pages) = (home.media_counters(), read(&home));
+        next_turn(&mut work, &time);
+        let spent = home.media_counters().since(&media);
+        assert_eq!(spent, Default::default(), "idle turn {turn}");
+        assert_eq!(read(&home), pages, "idle turn {turn} read no page");
+    }
+
+    plates(&presser, 1);
+    let woken = home.media_counters();
+    next_turn(&mut work, &time);
+    assert!(
+        home.media_counters().since(&woken).writes > 0,
+        "a write makes the next turn do its work"
+    );
 }

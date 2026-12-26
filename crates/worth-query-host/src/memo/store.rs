@@ -116,6 +116,18 @@ pub(crate) struct MemoStore {
 pub(crate) struct Swept {
     steps: u64,
     pub(crate) last: Option<MemoCursor>,
+    /// The log position readers were shown as the pass under way began.
+    began: u64,
+    /// Where the last pass began, if it ended within the budget: until the
+    /// log moves past it, another pass would retire nothing.
+    settled: Option<u64>,
+}
+
+impl Swept {
+    /// Whether the rows as of log position `end` still owe a sweep.
+    pub(crate) fn owed(self, end: u64) -> bool {
+        self.settled != Some(end)
+    }
 }
 
 impl MemoStore {
@@ -136,12 +148,23 @@ impl MemoStore {
         self.swept
     }
 
-    /// Ends the step begun at `from`, which stopped at `last`; answers where
-    /// the sweep stands.
-    pub(crate) fn sweep_stopped(&mut self, from: Swept, last: Option<MemoCursor>) -> Swept {
+    /// Ends the step begun at `from` with the log shown to `shown`, which
+    /// stopped at `last`, `within` its budget or not; answers where the sweep
+    /// stands.
+    pub(crate) fn sweep_stopped(
+        &mut self,
+        (from, shown): (Swept, u64),
+        last: Option<MemoCursor>,
+        within: bool,
+    ) -> Swept {
         if self.swept.steps == from.steps {
-            let steps = from.steps + 1;
-            self.swept = Swept { steps, last };
+            let began = from.last.map_or(shown, |_| from.began);
+            self.swept = Swept {
+                steps: from.steps + 1,
+                last,
+                began,
+                settled: (last.is_none() && within).then_some(began),
+            };
         }
         self.swept
     }

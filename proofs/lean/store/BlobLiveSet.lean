@@ -37,7 +37,7 @@ Assumptions:
      crates/worth-home/src/blob_gc.rs shares one `seen` set across them.
   A3 The publications not yet in the traced root are the pending ones and the
      suffix the checkpoint respliced: `reclaim_blobs`
-     (crates/worth-home/src/blob_gc.rs) reads the first under the writer lock
+     (crates/worth-home/src/blob_gc/reclaim.rs) reads the first under the writer lock
      and the second as the checkpoint lands. `unfinished` is both. What such
      a publication settled is its commit's `derivedDelta`: `direct` and
      `staged` (crates/worth-home/src/blob_gc.rs) mark it from the delta
@@ -67,7 +67,8 @@ Assumptions:
 
 Modeled Rust paths:
   - crates/worth-home/src/blob_gc.rs (`trace`, `collect`, `home_row`, `staged`,
-    `walk`, `mark`, `direct`, `reclaim_blobs`)
+    `walk`, `mark`, `direct`)
+  - crates/worth-home/src/blob_gc/reclaim.rs (`reclaim_blobs`)
   - crates/worth-value/src/value.rs (`held_blob`)
   - crates/worth-relational/src/rows/spill.rs (`held_blob`)
   - crates/worth-relational/src/rows/cell.rs (`held_blobs`)

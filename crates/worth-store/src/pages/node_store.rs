@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use worth_id::{u32_to_usize, usize_to_u64, HomeId};
 
-use crate::cache::FrameKey;
+use crate::cache::{Evicted, FrameKey, NewFrame};
 use crate::kernel::{PinTableKernel, ReuseBarrier};
 use crate::media::{sync_full, FusedMedia};
 use crate::pages::checkpoint_view::CheckpointSnapshot;
@@ -14,7 +14,8 @@ use crate::pages::table::{PageTable, PublishedIndex};
 use crate::pages::write_back::{decode_slot, page_len};
 use crate::pages::{index_name, MAX_PAGE_CHILDREN, PAGE_HEADER_BYTES, PAGE_SLOT_BYTES, SLOTS_NAME};
 use crate::{
-    Error, Media, PageRef, PinnedFrame, RootPin, SharedCachePool, StorageRequest, StorageUsage,
+    DecodedCache, Error, Media, PageRef, PinnedFrame, RootPin, SharedCachePool, StorageRequest,
+    StorageUsage,
 };
 
 /// Paged storage for persistent tree nodes.
@@ -143,6 +144,11 @@ impl PagedNodeStore {
         &self.inner.pool
     }
 
+    /// A new cache for values decoded from this store's pages.
+    pub fn decoded_cache<T: Send + Sync + 'static>(&self) -> DecodedCache<T> {
+        DecodedCache::new(self.inner.pool.clone(), self.inner.home)
+    }
+
     pub(crate) fn checkpoint(
         &self,
         roots: &[PageRef],
@@ -249,42 +255,42 @@ impl PagesInner {
                 limit: usize_to_u64(MAX_PAGE_CHILDREN).saturating_mul(16),
             });
         }
+        // Declared before the state guard: an evicted node's drop can take it.
+        let mut evicted = Evicted::new();
         let mut state = self.state();
         for child in children {
             state.linkable(self.media.as_ref(), *child)?;
         }
         let envelope = self.pool.envelope();
         let size = u64::from(len);
-        let usage = StorageUsage {
+        let usage = |state: &PagesState| StorageUsage {
             dirty: state.dirty_bytes,
             ..StorageUsage::default()
         };
-        if !envelope.admits(&usage, StorageRequest::Dirty(size)) {
+        if !envelope.admits(&usage(&state), StorageRequest::Dirty(size)) {
             self.write_back(&mut state)?;
-            let usage = StorageUsage {
-                dirty: state.dirty_bytes,
-                ..StorageUsage::default()
-            };
-            envelope.admit(&usage, StorageRequest::Dirty(size))?;
+            envelope.admit(&usage(&state), StorageRequest::Dirty(size))?;
         }
         let page = state
             .table
             .allocate(self.media.as_ref(), len, children.to_vec())?;
         let frame: Arc<[u8]> = Arc::from(bytes);
-        let mut inserted = self.pool.insert(
-            self.key(page.slot()),
-            page.generation(),
-            frame.clone(),
-            true,
-        );
+        let admit = |evicted: &mut Evicted| {
+            let frame = NewFrame {
+                key: self.key(page.slot()),
+                generation: page.generation(),
+                bytes: frame.clone(),
+                dirty: true,
+            };
+            self.pool.insert(frame, evicted)
+        };
+        let mut inserted = admit(&mut evicted);
         if matches!(inserted, Err(Error::CacheSaturated { .. })) && state.dirty_bytes > 0 {
             if let Err(error) = self.write_back(&mut state) {
                 state.table.release_unwritten(page);
                 return Err(error);
             }
-            inserted = self
-                .pool
-                .insert(self.key(page.slot()), page.generation(), frame, true);
+            inserted = admit(&mut evicted);
         }
         if let Err(error) = inserted {
             state.table.release_unwritten(page);
@@ -315,15 +321,19 @@ impl PagesInner {
             .media
             .read_range(SLOTS_NAME, offset, PAGE_HEADER_BYTES + len)?;
         let payload = decode_slot(&raw, page, offset)?;
+        let mut evicted = Evicted::new();
         let mut state = self.state();
         state.table.live(self.media.as_ref(), page)?;
         if let Some(bytes) = self.pool.lookup(key, page.generation()) {
             return Ok(bytes);
         }
-        match self
-            .pool
-            .insert(key, page.generation(), payload.clone(), false)
-        {
+        let frame = NewFrame {
+            key,
+            generation: page.generation(),
+            bytes: payload.clone(),
+            dirty: false,
+        };
+        match self.pool.insert(frame, &mut evicted) {
             Ok(()) | Err(Error::CacheSaturated { .. }) => Ok(payload),
             Err(error) => Err(error),
         }
