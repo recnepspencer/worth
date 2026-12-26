@@ -4,7 +4,7 @@
 
 Escalation is **general, configurable runner behavior**, not a milestone-bespoke
 ladder. Any run can declare, per escalation family, an ordered ladder of typed
-**stage actions** plus an operator-driven custom turn. The M1B "3 review fails
+**stage actions** plus an operator-driven custom turn. The "3 review fails
 -> fresh session -> escalate repair model -> blocker" ladder is one *config* of
 this engine, not a hardcoded path. Future runs may mix approaches freely.
 
@@ -129,8 +129,6 @@ handing back to review. For grok this appends `--check`; for codex it enables th
 experimental `goals` feature (`--enable goals`). It is set two ways:
 
 - **Config default**: any turn's `model_policy` may carry `"goal_mode": true`.
-  M1B deliberately keeps `GOAL_MODE_REPAIR` false, so all of its configured
-  turns run in normal mode.
 - **Operator toggle**: a Telegram reply prefixed with `goal` (e.g.
   `goal finish the repair`, `goal codex land the cutover`) runs that one custom
   turn in goal mode with the named/default model.
