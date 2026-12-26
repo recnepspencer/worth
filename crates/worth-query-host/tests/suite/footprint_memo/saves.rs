@@ -221,7 +221,7 @@ fn a_leader_that_panics_while_saving_frees_the_slot_and_its_waiters() {
     assert_eq!(reopened(&disk, home, &ids), [(cloth(100), false)]);
 }
 
-/// Holds each writer that reads a slot until the other one reads a slot
+/// Holds a writer at every slot it reads until the other one reads a slot
 /// too, or for long enough to show that it cannot.
 #[derive(Default)]
 struct Crossing {
@@ -234,13 +234,15 @@ impl Crossing {
     fn meet(&self) {
         let mut reading = self.reading.lock().unwrap();
         let me = thread::current().id();
-        if !self.armed.load(Ordering::SeqCst) || reading.contains(&me) {
+        if !self.armed.load(Ordering::SeqCst) {
             return;
         }
-        reading.push(me);
+        if !reading.contains(&me) {
+            reading.push(me);
+        }
         self.came.notify_all();
         let alone = |reading: &mut Vec<_>| reading.len() < 2;
-        let patience = Duration::from_millis(500);
+        let patience = Duration::from_millis(200);
         drop(
             self.came
                 .wait_timeout_while(reading, patience, alone)
@@ -250,7 +252,7 @@ impl Crossing {
 }
 
 #[test]
-fn batches_that_name_two_slots_in_opposite_orders_both_finish() {
+fn batches_that_name_two_slots_in_opposite_orders_write_each_once_and_both_finish() {
     let (disk, ids) = outdated(2);
     let crossing = Arc::new(Crossing::default());
     let writers = crossing.clone();
@@ -283,6 +285,8 @@ fn batches_that_name_two_slots_in_opposite_orders_both_finish() {
         assert_eq!(one.join().unwrap().unwrap(), b"one");
         assert_eq!(two.join().unwrap().unwrap(), b"two");
     });
+    // The first keeps every slot it claimed until its batch is written.
+    assert_eq!(crossing.reading.lock().unwrap().len(), 1);
     let written = home.media_counters().since(&before).write_bytes;
     let cloths = 2 * BYTES as u64;
     assert!(
