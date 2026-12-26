@@ -60,6 +60,7 @@ impl ProgramDecl {
         let catalog = Catalog::new(parts)?;
         check_rows(&catalog)?;
         super::paths::check(&catalog)?;
+        super::pairs::check(&catalog)?;
         check_classes(&catalog)?;
         super::references::check(&catalog)?;
         check_formulas(&catalog)?;
@@ -81,6 +82,7 @@ impl ProgramDecl {
             entities,
             settled,
             path_producers: _,
+            pair_producers: _,
             records,
             relations,
             actions,

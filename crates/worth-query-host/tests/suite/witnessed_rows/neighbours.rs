@@ -1,0 +1,390 @@
+//! Placed members of one assembly that stand close settle a row, joined on
+//! rows that are settled themselves. A member with no pose can be in no
+//! pair, so each page tells of it beside its hits.
+use std::collections::BTreeSet;
+use std::sync::{Arc, Mutex};
+
+use worth_query_decl::*;
+use worth_query_host::{
+    Ability, Acted, Below, Draft, EntityId, Error, Gap, GrantTarget, Home, PinnedSnapshot, RamDisk,
+    RamMedia, Reached, Run, ScopeKey, Session, SettledPage, UndecidedReason, Unproduced, MAIN,
+};
+
+use super::paths::{
+    Container, Inner, Members, Override, Overrides, PlacePaths, PlacedAreas, PlacedPath,
+    PlacedPathOpen, Root, Step, Supply,
+};
+use super::{APART, DENIED, OWNERS};
+use crate::suite::fixture::{config, entrant, grant, OWNER};
+
+/// Someone waiting on everything placed under one root.
+#[derive(WorthSchema)]
+#[worth(entity = "assembly.review")]
+pub struct Review {
+    #[worth(weak_ref = "reviewed assembly")]
+    pub root: EntityRef<Root>,
+}
+
+#[derive(WorthManagedIndex)]
+#[worth(index = "assembly.reviews", on = Review, ordered(root))]
+pub struct Reviews;
+
+#[derive(WorthManagedIndex)]
+#[worth(index = "assembly.placed", on = PlacedPath, ordered(root))]
+pub struct Placed;
+
+#[derive(WorthSettledRow)]
+#[worth(
+    settled = "assembly.neighbour",
+    key(left, right),
+    witnessed_by(left, right)
+)]
+pub struct Neighbour {
+    pub left: SettledRef<PlacedPath>,
+    pub right: SettledRef<PlacedPath>,
+    pub apart: i64,
+}
+
+#[derive(WorthPairProducer)]
+#[worth(
+    pairs = "assembly.find_neighbours", left = PlacedAreas, right = PlacedAreas,
+    row = Neighbour, pad = 1.0, reads(PlacedPath::POSE)
+)]
+pub struct FindNeighbours;
+
+#[derive(WorthSettledRow)]
+#[worth(
+    settled = "assembly.reviewed",
+    key(path, review),
+    witnessed_by(path, review)
+)]
+pub struct Reviewed {
+    pub path: SettledRef<PlacedPath>,
+    pub review: EntityRef<Review>,
+    pub pose: i64,
+}
+
+#[derive(WorthPairProducer)]
+#[worth(
+    pairs = "assembly.review_paths", left = Placed, right = Reviews, row = Reviewed,
+    reads(PlacedPath::POSE)
+)]
+pub struct ReviewPaths;
+
+#[derive(WorthAction)]
+#[worth(
+    action = "assembly.assemble",
+    writes(Container, Root, Step, Inner, Review)
+)]
+pub struct Assemble {}
+
+worth_program! {
+    pub struct Assembled;
+    name: "assembly.neighbours", entities: [Container, Root, Step, Override, Review],
+    relations: [Inner, Supply],
+    indexes: [Members, Overrides, PlacedAreas, Placed, Reviews],
+    settled: [PlacedPath, Neighbour, Reviewed], path_producers: [PlacePaths],
+    pair_producers: [FindNeighbours, ReviewPaths], actions: [Assemble],
+    authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+}
+
+type Pair = (EntityId, EntityId);
+
+/// How many paths ran, and which neighbours.
+#[derive(Clone, Default)]
+struct Runs {
+    paths: Arc<Mutex<usize>>,
+    pairs: Arc<Mutex<BTreeSet<Pair>>>,
+}
+
+impl Runs {
+    fn take(&self) -> (usize, BTreeSet<Pair>) {
+        let paths = std::mem::take(&mut *self.paths.lock().unwrap());
+        (paths, std::mem::take(&mut *self.pairs.lock().unwrap()))
+    }
+}
+
+struct World {
+    home: Home<Assembled>,
+    author: Session<Assembled>,
+    runs: Runs,
+}
+
+impl World {
+    fn new() -> Self {
+        let runs = Runs::default();
+        let (paths, pairs) = (runs.paths.clone(), runs.pairs.clone());
+        let home = Home::<Assembled>::builder(RamMedia::new(&RamDisk::new()), config())
+            .produce_paths::<PlacePaths>(move |reads, at| {
+                *paths.lock().unwrap() += 1;
+                let offset = reads.field(at.step, Step::OFFSET)?;
+                if offset < 0 {
+                    return Err(Unproduced::refused("missing pose"));
+                }
+                let pose = at.parent.map_or(0, |above| above.pose) + offset;
+                let area = SpatialBox::new([pose as f64; 3], [pose as f64; 3]);
+                let area = area.map_err(|_| Unproduced::refused("no box"))?;
+                Ok(Some(Reached {
+                    row: PlacedPathOpen { pose, area },
+                    below: Below::Declared,
+                }))
+            })
+            .produce_pairs::<FindNeighbours>(move |reads, left, right| {
+                let ran = pairs.lock().unwrap().insert((left.id(), right.id()));
+                assert!(ran, "a pair ran twice in one commit");
+                let poses = [left, right].map(|end| reads.field(end, PlacedPath::POSE));
+                let [left, right] = poses;
+                let apart = (left? - right?).abs();
+                Ok(Some(NeighbourOpen { apart }))
+            })
+            .produce_pairs::<ReviewPaths>(|reads, path, _| {
+                let pose = reads.field(path, PlacedPath::POSE)?;
+                Ok(Some(ReviewedOpen { pose }))
+            })
+            .open()
+            .unwrap()
+            .0;
+        let author = entrant(&home, "author");
+        grant(&home, ("on main", author), OWNER, GrantTarget::Branch(MAIN));
+        for scope in OWNERS.into_iter().chain([APART, DENIED]) {
+            let label = format!("author in {}", scope.get());
+            grant(&home, (&label, author), OWNER, GrantTarget::Scope(scope));
+        }
+        let author = home.session(author).unwrap();
+        Self { home, author, runs }
+    }
+
+    fn reader(&self, scopes: &[ScopeKey]) -> Session<Assembled> {
+        let who = entrant(&self.home, "reader");
+        for scope in scopes {
+            let label = format!("reader in {}", scope.get());
+            let target = GrantTarget::Scope(*scope);
+            grant(&self.home, (&label, who), &[Ability::Read], target);
+        }
+        self.home.session(who).unwrap()
+    }
+
+    fn edit<T>(
+        &self,
+        write: impl FnMut(&mut Draft<'_, Assembled, Assemble>) -> Result<T, Error>,
+    ) -> T {
+        let who = self.author.principal();
+        let acted = self.author.act::<Assemble, _>(Run::Fresh, who, None, write);
+        acted.and_then(Acted::executed).unwrap().0
+    }
+
+    /// The path row standing at `pose`, by identity.
+    fn at(&self, root: EntityRef<Root>, pose: i64) -> Vec<SettledRef<PlacedPath>> {
+        let point = SpatialBox::new([pose as f64; 3], [pose as f64; 3]).unwrap();
+        let probe = IndexProbe::overlapping_in(root, point).unwrap();
+        let page = self.author.pin().unwrap().settled::<PlacedAreas>(&probe);
+        let (rows, _) = page.unwrap().into_parts();
+        rows.iter().map(|row| row.id()).collect()
+    }
+}
+
+fn step(container: EntityRef<Container>, offset: i64) -> Step {
+    Step {
+        container,
+        offset,
+        cost: 0,
+    }
+}
+
+/// How far each neighbour stands from `end`, and what the page misses.
+fn neighbours(
+    pin: &PinnedSnapshot<Assembled>,
+    end: SettledRef<PlacedPath>,
+) -> (BTreeSet<(Pair, i64)>, Vec<Gap>) {
+    let (rows, gaps) = pin.pairs_of::<FindNeighbours>(end).unwrap().into_parts();
+    let rows = rows.iter().map(|row| {
+        let row = row.decode().unwrap();
+        ((row.left.id(), row.right.id()), row.apart)
+    });
+    (rows.collect(), gaps)
+}
+
+#[test]
+fn moving_one_of_200_members_runs_one_path_and_only_its_pairs() {
+    let world = World::new();
+    let scopes = [OWNERS[0], OWNERS[1], OWNERS[2], APART];
+    // A stride through the poses, so that each has a few close neighbours.
+    let pose = |at: i64| at * 37 % 300;
+    let (root, steps) = world.edit(|d| {
+        let d = d.in_scope(OWNERS[0]);
+        let container = d.insert(Container { size: 1 })?;
+        let root = d.insert(Root { container })?;
+        let steps = (0..200_usize).map(|at| {
+            let member = step(container, pose(i64::try_from(at).unwrap()));
+            d.in_scope(scopes[at % 4]).insert(member)
+        });
+        Ok((root, steps.collect::<Result<Vec<_>, _>>()?))
+    });
+    let mut poses: Vec<_> = (0..200).map(pose).collect();
+    let expected = |poses: &[i64], moved: usize| {
+        let own = world.at(root, poses[moved]);
+        let near = |at: &&i64| (*at - poses[moved]).abs() <= 1;
+        let ends = poses.iter().filter(near).flat_map(|&at| world.at(root, at));
+        let ends: BTreeSet<_> = ends.map(|end| end.id()).collect();
+        let pairs = |own: EntityId| {
+            let others = ends.iter().filter(move |&&end| end != own);
+            others.map(move |&end| (own.min(end), own.max(end)))
+        };
+        own.into_iter()
+            .map(|own| (own, pairs(own.id()).collect::<BTreeSet<_>>()))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(world.runs.take().0, 200);
+    // The next pose has neighbours of its own and is free itself.
+    let free = (1..300)
+        .find(|at| !poses.contains(at) && poses.contains(&(at - 1)) && poses.contains(&(at + 1)));
+    for (moved, to) in [(9, free.unwrap()), (9, 1_000), (60, 1_001)] {
+        let lost = expected(&poses, moved)[0].clone();
+        world.edit(|d| d.set(steps[moved], Step::OFFSET, to));
+        poses[moved] = to;
+        let [(own, pairs)] = &expected(&poses, moved)[..] else {
+            panic!("one member stands at {to}")
+        };
+        assert_eq!(own, &lost.0, "a moved member keeps its row");
+        assert_eq!(world.runs.take(), (1, pairs.clone()), "moved to {to}");
+        let (rows, gaps) = neighbours(&world.author.pin().unwrap(), *own);
+        assert_eq!(gaps, []);
+        assert_eq!(
+            rows.into_iter().map(|row| row.0).collect::<BTreeSet<_>>(),
+            *pairs
+        );
+    }
+}
+
+/// One member that is placed, and a chain of four whose first may refuse.
+struct Chain {
+    root: EntityRef<Root>,
+    review: EntityRef<Review>,
+    first: EntityRef<Step>,
+}
+
+fn chain(world: &World, scope: ScopeKey) -> Chain {
+    world.edit(|d| {
+        let d = d.in_scope(OWNERS[0]);
+        let mut container = d.insert(Container { size: 1 })?;
+        let root = d.insert(Root { container })?;
+        let review = d.insert(Review { root })?;
+        d.insert(step(container, 500))?;
+        let mut steps = Vec::new();
+        for level in 0..4 {
+            let owner = if level == 0 { scope } else { OWNERS[0] };
+            let member = d.in_scope(owner).insert(step(container, 10))?;
+            steps.push(member);
+            container = d.insert(Container { size: 1 })?;
+            d.relate::<Inner>(member, container)?;
+        }
+        Ok(Chain {
+            root,
+            review,
+            first: steps[0],
+        })
+    })
+}
+
+fn reasons(gaps: &[Gap]) -> Vec<(&'static str, &UndecidedReason)> {
+    gaps.iter().map(|gap| (gap.producer, &gap.reason)).collect()
+}
+
+#[test]
+fn a_page_with_no_hits_tells_of_every_member_below_a_refused_one() {
+    let world = World::new();
+    let chain = chain(&world, OWNERS[1]);
+    let reader = world.reader(&OWNERS);
+    let alone = world.at(chain.root, 500)[0];
+    let below = world.at(chain.root, 30)[0];
+    let (rows, gaps) = neighbours(&reader.pin().unwrap(), alone);
+    assert!(rows.is_empty() && gaps.is_empty());
+    world.edit(|d| d.set(chain.first, Step::OFFSET, -1));
+    let pin = reader.pin().unwrap();
+    let refused = UndecidedReason::Refused("missing pose".into());
+    let ancestor = (PlacePaths::NAME, &UndecidedReason::Ancestor);
+    let mut placed = vec![(PlacePaths::NAME, &refused), ancestor, ancestor, ancestor];
+    placed.sort_by_key(|gap| gap.1 != &refused);
+    // A member with a pose of its own, and one that lost it.
+    for end in [alone, below] {
+        let (rows, gaps) = neighbours(&pin, end);
+        assert!(rows.is_empty());
+        let mut told = reasons(&gaps);
+        told.sort_by_key(|gap| gap.1 != &refused);
+        assert_eq!(told, placed);
+    }
+    assert!(pin
+        .pairs_of::<FindNeighbours>(alone)
+        .unwrap()
+        .complete()
+        .is_err());
+}
+
+#[test]
+fn a_key_join_settles_undecided_pairs_of_undecided_members() {
+    let world = World::new();
+    let chain = chain(&world, OWNERS[1]);
+    let reader = world.reader(&OWNERS);
+    let page = |session: &Session<Assembled>| -> SettledPage<Reviewed> {
+        let pin = session.pin().unwrap();
+        pin.pairs_of_right::<ReviewPaths>(chain.review).unwrap()
+    };
+    assert_eq!(page(&reader).complete().unwrap().len(), 5);
+    world.edit(|d| d.set(chain.first, Step::OFFSET, -1));
+    let (rows, gaps) = page(&reader).into_parts();
+    assert_eq!(rows.len(), 1);
+    let of = |producer: &str| {
+        let gaps = gaps.iter().filter(|gap| gap.producer == producer);
+        gaps.map(|gap| gap.reason.clone()).collect::<Vec<_>>()
+    };
+    assert_eq!(of(ReviewPaths::NAME), vec![UndecidedReason::Input; 4]);
+    assert_eq!(of(PlacePaths::NAME).len(), 4);
+    world.edit(|d| d.set(chain.first, Step::OFFSET, 20));
+    let poses = page(&reader).complete().unwrap();
+    let poses: BTreeSet<_> = poses.iter().map(|row| row.decode().unwrap().pose).collect();
+    assert_eq!(poses, BTreeSet::from([20, 30, 40, 50, 500]));
+}
+
+#[test]
+fn a_reader_who_cannot_see_the_refused_member_is_told_of_none_below_it() {
+    let world = World::new();
+    let chain = chain(&world, DENIED);
+    let reader = world.reader(&OWNERS);
+    let alone = world.at(chain.root, 500)[0];
+    let told = |session: &Session<Assembled>| {
+        let pin = session.pin().unwrap();
+        let reviewed = pin.pairs_of_right::<ReviewPaths>(chain.review).unwrap();
+        let (rows, gaps) = reviewed.into_parts();
+        (neighbours(&pin, alone), rows.len(), gaps)
+    };
+    let before = told(&reader);
+    world.edit(|d| d.set(chain.first, Step::OFFSET, -1));
+    assert_eq!(told(&reader), before);
+    assert_eq!(before.1, 1);
+    assert_eq!(told(&world.author).0 .1.len(), 4);
+}
+
+#[test]
+fn a_review_landing_while_a_member_is_placed_is_paired_with_it() {
+    let world = World::new();
+    let Chain { root, .. } = chain(&world, OWNERS[1]);
+    let container = world.edit(|d| Ok(d.row(root)?.container));
+    // The review is not written by whoever places the member, and it is no
+    // left row, so only the member's own join region can tell of it.
+    let mut landed = None;
+    let mut runs = 0;
+    world.edit(|d| {
+        runs += 1;
+        let placed = d.in_scope(OWNERS[0]).insert(step(container, 600))?;
+        landed.get_or_insert_with(|| {
+            world.edit(|other| other.in_scope(OWNERS[2]).insert(Review { root }))
+        });
+        Ok(placed)
+    });
+    let pin = world.author.pin().unwrap();
+    let page = pin.pairs_of_right::<ReviewPaths>(landed.unwrap()).unwrap();
+    let poses = page.complete().unwrap();
+    let poses: BTreeSet<_> = poses.iter().map(|row| row.decode().unwrap().pose).collect();
+    assert_eq!(poses, BTreeSet::from([10, 20, 30, 40, 500, 600]));
+    assert_eq!(runs, 2, "the member settles once more on the newer head");
+}

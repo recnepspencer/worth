@@ -1,4 +1,4 @@
-error: unknown key `tables`; worth_program! accepts name, version, face_of, settled, path_producers, entities, records, relations, actions, queries, producers, indexes, rules, abilities, branches, policies, naming, observed, effects, authorization
+error: unknown key `tables`; worth_program! accepts name, version, face_of, settled, path_producers, pair_producers, entities, records, relations, actions, queries, producers, indexes, rules, abilities, branches, policies, naming, observed, effects, authorization
  --> tests/suite/ui/program_with_unknown_key.rs:4:5
   |
 4 |     tables: [Order],

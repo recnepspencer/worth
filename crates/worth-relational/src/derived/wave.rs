@@ -329,7 +329,7 @@ impl DerivedState {
                 .peek(node)
                 .map_err(signal)?
                 .and_then(|p| p.as_ref().ok())
-                .filter(|(_, rows)| !rows.paths.is_empty())
+                .filter(|(_, rows)| !rows.decisions.is_empty())
                 .map(|(_, rows)| rows.clone());
             ready.insert(node, (self.bound(node)?, prior));
         }

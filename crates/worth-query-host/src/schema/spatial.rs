@@ -26,6 +26,27 @@ pub(crate) fn grid((min, max): ([f64; 3], [f64; 3])) -> Option<Aabb> {
     Aabb::quantize(min, max)
 }
 
+/// `bounds` with every side moved out by `pad`. A sum no float holds is
+/// rounded outward, so a box closer than the pad is never missed; an exact
+/// one is kept, so a box beyond it is never met.
+pub(crate) fn grown((min, max): ([f64; 3], [f64; 3]), pad: f64) -> ([f64; 3], [f64; 3]) {
+    // Adds exactly: the rounded sum and what rounding dropped from it.
+    let add = |a: f64, b: f64| {
+        let sum = a + b;
+        let kept = sum - a;
+        (sum, (a - (sum - kept)) + (b - kept))
+    };
+    let low = min.map(|side| match add(side, -pad) {
+        (sum, dropped) if dropped < 0.0 => sum.next_down().max(f64::MIN),
+        (sum, _) => sum.max(f64::MIN),
+    });
+    let high = max.map(|side| match add(side, pad) {
+        (sum, dropped) if dropped > 0.0 => sum.next_up().min(f64::MAX),
+        (sum, _) => sum.min(f64::MAX),
+    });
+    (low, high)
+}
+
 /// Six grid coordinates followed by the optional equality key.
 /// An absent source contributes no posting.
 pub(super) fn corners(parts: Vec<Option<Value>>, axes: u8) -> Option<Vec<Value>> {

@@ -1,7 +1,7 @@
 //! A change in coverage matters even when the spatial answer stays empty.
 use super::{demand::Demand, Changes, Frame, Pace};
 use crate::{
-    lifecycle::FrontDoorOp, schema::aspect_id, Error, Gap, IndexProbe, PinnedSnapshot, Session,
+    lifecycle::FrontDoorOp, read::watched, Error, Gap, IndexProbe, PinnedSnapshot, Session,
     SettledPage, SettledView,
 };
 use std::collections::BTreeMap;
@@ -37,23 +37,11 @@ impl<P> Session<P> {
     {
         self.core.admit(FrontDoorOp::Live)?;
         let mut changes = self.changes()?;
-        let name = I::INDEX.name();
-        let index = self.core.lowered.index(name)?;
-        let layout = self.core.lowered.layout(index.table)?;
-        let producer = self
-            .core
-            .program
-            .parts()
-            .path_producers
-            .iter()
-            .find(|p| p.row == I::On::SETTLED)
-            .ok_or(Error::Undeclared { name })?;
-        let mut watch =
-            WatchFootprint::new().with(index.table, aspect_id(producer.name(), "status", 0));
-        for slot in &layout.slots {
-            watch = watch.with(index.table, slot.aspect);
-        }
-        changes.cursor.narrow(watch)?;
+        let lowered = &self.core.lowered;
+        let table = lowered.index(I::INDEX.name())?.table;
+        let slots = lowered.layout(table)?.slots.iter();
+        let watch = slots.fold(WatchFootprint::new(), |w, slot| w.with(table, slot.aspect));
+        changes.cursor.narrow(watched(lowered, table, watch))?;
         Ok(LiveSettled {
             changes,
             demand: Demand::new(pace),

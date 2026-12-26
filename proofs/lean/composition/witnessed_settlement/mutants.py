@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Kill the witness release model's mutants.
+"""Kill the mutants of the witness release and settled pair models.
 
 Usage: python3 proofs/lean/composition/witnessed_settlement/mutants.py
 
@@ -10,6 +10,7 @@ conformance vector must notice. The checkout is never edited.
 
 from __future__ import annotations
 
+import concurrent.futures
 import pathlib
 import shutil
 import subprocess
@@ -18,10 +19,8 @@ import tempfile
 
 HERE = pathlib.Path(__file__).resolve().parent
 LAKE = pathlib.Path.home() / ".elan" / "bin" / "lake"
-MODEL = "WitnessRelease.lean"
-
 # (label, production text (exactly once), mutant text)
-MUTANTS: list[tuple[str, str, str]] = [
+RELEASE: list[tuple[str, str, str]] = [
     ("coverage only beside hits", "let _ := hits", "if hits = 0 then [] else"),
     ("drop failed descendants", "some .ancestor => [.ancestor]", "some .ancestor => []"),
     ("publish a wait", ".waiting then none", ".waiting then some .refused"),
@@ -49,20 +48,55 @@ MUTANTS: list[tuple[str, str, str]] = [
      "  (listed pin head r).map fun e", "  ((listed pin head r).take 1).map fun e"),
 ]
 
+PAIRS: list[tuple[str, str, str]] = [
+    ("check only the first witness of a pair",
+     "a.witnesses ++ b.witnesses", "(a.witnesses ++ b.witnesses).take 1"),
+    ("take the union of the ends' readers",
+     "(flattened ends.1 ends.2).all read", "(flattened ends.1 ends.2).any read"),
+    ("pass the partner count to the callback",
+     "some (carries a + carries b)", "some (carries a + carries b + _partners)"),
+    ("let a restricted field decide existence",
+     "if a.refuses || b.refuses then none", "if a.refuses || b.refuses || a.unpriced then none"),
+    ("read an unreleased field through a link", "p.load + p.weight", "p.load + p.recipe"),
+    ("leave the released weight out of the inputs", "recipe := 0, cost", "recipe := 0, weight := 0, cost"),
+    ("disclose a payload to every reader",
+     "if priced then r.detail else .withheld", "r.detail"),
+    ("refuse the commit on a pair refusal",
+     "if (settle after.parts).length ≤ budget then",
+     "if (settle after.parts).length ≤ budget ∧ !(after.parts.any (·.refuses)) then"),
+    ("move the epoch on birth", "(_births : Nat) : List Nat := w.grants",
+     "(births : Nat) : List Nat := births :: w.grants"),
+    ("surface a conflict from a join region",
+     "(_regions : Nat) : Bool := false", "(regions : Nat) : Bool := regions != 0"),
+    ("show a payload failure as row status",
+     "⟨a.id, b.id, status,", "⟨a.id, b.id, if payload a b = .failed then none else status,"),
+    ("wake on a hidden row's unreleased field",
+     "decide (told before.parts ≠ told after.parts)",
+     "decide (before.parts.map (·.recipe) ≠ after.parts.map (·.recipe))"),
+    ("hide the gaps of undecided pairs",
+     "(rows.filter fun r => r.status.isNone).map", "(rows.filter fun _ => false).map"),
+    ("settle a pair from both of its ends",
+     "(a, ·) ++ joined rest", "(a, ·) ++ (rest.filter (meets a)).map (·, a) ++ joined rest"),
+]
+
+MUTANTS = [("WitnessRelease.lean", *mutant) for mutant in RELEASE] + [
+    ("SettledPairs.lean", *mutant) for mutant in PAIRS
+]
+
 
 def build(project: pathlib.Path) -> subprocess.CompletedProcess[str]:
     return subprocess.run([str(LAKE), "build"], cwd=project, capture_output=True, text=True)
 
 
-def kill(label: str, production: str, mutant: str) -> bool:
-    source = (HERE / MODEL).read_text()
+def kill(model: str, label: str, production: str, mutant: str) -> bool:
+    source = (HERE / model).read_text()
     if source.count(production) != 1:
         print(f"| {label} | stale: production text occurs {source.count(production)} times |")
         return False
     with tempfile.TemporaryDirectory() as scratch:
         project = pathlib.Path(scratch) / HERE.name
         shutil.copytree(HERE, project, ignore=shutil.ignore_patterns(".lake", "mutants.py"))
-        (project / MODEL).write_text(source.replace(production, mutant))
+        (project / model).write_text(source.replace(production, mutant))
         result = build(project)
     errors = (result.stdout + result.stderr).count("error:")
     killed = result.returncode != 0 and errors > 0
@@ -75,7 +109,10 @@ def main() -> int:
         print("the unmutated project does not build", file=sys.stderr)
         return 1
     print("| Mutant | Result | Lean errors |\n|---|---|---|")
-    survivors = [m[0] for m in MUTANTS if not kill(*m)]
+    # Each build has its own copy, so they run side by side.
+    with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
+        killed = list(pool.map(lambda mutant: kill(*mutant), MUTANTS))
+    survivors = [mutant[1] for mutant, dead in zip(MUTANTS, killed) if not dead]
     for label in survivors:
         print(f"survived: {label}", file=sys.stderr)
     return 1 if survivors else 0

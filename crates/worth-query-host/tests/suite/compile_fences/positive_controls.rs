@@ -10,15 +10,16 @@ use std::time::Duration;
 
 use worth_id::HomeId;
 use worth_query_decl::{
-    worth_program, BoundedString, BranchAuthorization, EntityRef, InlineBytes, RebacPolicy,
-    Violation, WorthAction, WorthBinaryValue, WorthProgram, WorthSchema,
+    worth_program, BoundedString, BranchAuthorization, Declares, Detailed, EntityRef, FieldRef,
+    InlineBytes, OpenOf, PairProducer, RebacPolicy, Settled, Violation, WorthAction,
+    WorthBinaryValue, WorthPairProducer, WorthProgram, WorthSchema, WorthSettledRow,
 };
 use worth_query_host::{
     Ability, AnchorRequest, AuditInterval, ChargedBytes, Committed, Coverage, CursorKey, Dispatch,
     Draft, DriverOutcome, EffectDriver, EffectIntent, EntityId, Error, ExecutionBudget, Grant,
-    GrantTarget, Home, HomeBuilder, HomeConfig, ManualClock, PrincipalId, Probe, RamDisk, RamMedia,
-    Reading, Receipt, ReconcileOutcome, Rights, Run, SchedulePosture, ScopeKey, Session, Timestamp,
-    VerifiedBase, VerifiedPrefix, MAIN,
+    GrantTarget, Home, HomeBuilder, HomeConfig, ManualClock, PairReads, PrincipalId, Probe,
+    RamDisk, RamMedia, Reading, Receipt, ReconcileOutcome, Rights, Run, SchedulePosture, ScopeKey,
+    Session, Timestamp, Unproduced, VerifiedBase, VerifiedPrefix, MAIN,
 };
 use worth_store::{Durability, Store, StoreConfig};
 
@@ -342,4 +343,54 @@ fn inspected_revert_and_merge_keep_distinct_doors() {
         Ok(())
     }
     let _ = lawful::<move_scope_door::Records>;
+}
+
+#[test]
+fn positive_controls_compile_for_pair_producers() {
+    #[derive(WorthSchema)]
+    #[worth(entity = "fence.part")]
+    pub struct Part {
+        pub size: u64,
+    }
+
+    #[derive(WorthSettledRow)]
+    #[worth(settled = "fence.pair", key(left, right), witnessed_by(left, right))]
+    pub struct Pair {
+        pub left: EntityRef<Part>,
+        pub right: EntityRef<Part>,
+        pub gap: u64,
+        #[worth(sensitive)]
+        pub price: Detailed<i64>,
+    }
+
+    fn reads_each_side<W: WorthPairProducer<Left = Part, Right = Part>>(
+        reads: &mut PairReads<'_, W>,
+        (left, right): (EntityRef<Part>, EntityRef<Part>),
+        size: FieldRef<Part, u64, 0>,
+    ) -> Result<u64, Unproduced> {
+        Ok(reads.field(left, size)? + reads.field(right, size)?)
+    }
+
+    fn installs<P, W>(builder: HomeBuilder<P>) -> HomeBuilder<P>
+    where
+        P: WorthProgram + Declares<PairProducer, W> + Declares<Settled, Pair>,
+        W: WorthPairProducer<Left = Part, Right = Part, Row = Pair>,
+    {
+        builder.produce_pairs_with_detail::<W>(
+            |reads, left, right| {
+                let gap = reads_each_side(reads, (left, right), Part::SIZE)?;
+                Ok::<Option<OpenOf<Pair>>, _>(Some(PairOpen { gap }))
+            },
+            |_, _| Ok(0),
+        )
+    }
+
+    #[allow(dead_code)]
+    fn check<P, W>(builder: HomeBuilder<P>)
+    where
+        P: WorthProgram + Declares<PairProducer, W> + Declares<Settled, Pair>,
+        W: WorthPairProducer<Left = Part, Right = Part, Row = Pair>,
+    {
+        let _ = installs::<P, W>(builder);
+    }
 }
