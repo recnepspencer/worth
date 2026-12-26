@@ -55,6 +55,7 @@ fn open_shop(disk: &RamDisk, workers: usize, mixed: bool, log: Arc<TrackWork>) -
                 return Footprint::All.into();
             }
             Footprint::SpatialBox3D {
+                scope: None,
                 min: [x, y, 0.],
                 max: [b.max()[0], b.max()[1], 1.],
             }

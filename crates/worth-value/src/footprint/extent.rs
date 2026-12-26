@@ -14,8 +14,10 @@ pub enum Lane {
     Member(EntityId),
 }
 
-type Axis = [u64; 3];
+type Axis = [u64; 4];
 
+/// Closed ordered coordinates. A spatial lane's fourth axis is its scope:
+/// one point per scope, or every scope when unscoped.
 #[derive(Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
 // v2-guard: plain-data
 pub struct Bounds {
@@ -23,10 +25,13 @@ pub struct Bounds {
     pub high: Axis,
 }
 impl Bounds {
-    pub(super) fn spatial(min: [f64; 3], max: [f64; 3]) -> Self {
+    pub(super) fn spatial(scope: Option<u64>, min: [f64; 3], max: [f64; 3]) -> Self {
+        let [a, b, c] = min.map(ordered);
+        let [x, y, z] = max.map(ordered);
+        let (s, t) = scope.map_or((0, u64::MAX), |s| (s, s));
         Self {
-            low: min.map(ordered),
-            high: max.map(ordered),
+            low: [a, b, c, s],
+            high: [x, y, z, t],
         }
     }
 
@@ -53,6 +58,7 @@ impl RankedFootprint {
     pub fn lanes(&self) -> impl Iterator<Item = (Lane, Bounds)> + '_ {
         let mut keys: &[u64] = &[];
         let mut boxes = [].as_slice();
+        let mut within = None;
         let extent = match self.extent() {
             Footprint::All => Some((Lane::Barrier, Bounds::default())),
             Footprint::Keys(values) => {
@@ -62,15 +68,19 @@ impl RankedFootprint {
             Footprint::Interval { low, high } => Some((
                 Lane::Interval,
                 Bounds {
-                    low: [signed(*low), 0, 0],
-                    high: [signed(*high), 0, 0],
+                    low: [signed(*low), 0, 0, 0],
+                    high: [signed(*high), 0, 0, 0],
                 },
             )),
-            Footprint::SpatialBox3D { min, max } => {
-                Some((Lane::Spatial, Bounds::spatial(*min, *max)))
+            Footprint::SpatialBox3D { scope, min, max } => {
+                Some((Lane::Spatial, Bounds::spatial(*scope, *min, *max)))
             }
-            Footprint::SpatialBoxes3D(regions) => {
+            Footprint::SpatialBoxes3D {
+                scope,
+                boxes: regions,
+            } => {
                 boxes = regions;
+                within = *scope;
                 None
             }
         };
@@ -80,7 +90,7 @@ impl RankedFootprint {
             .chain(
                 boxes
                     .iter()
-                    .map(|&(min, max)| (Lane::Spatial, Bounds::spatial(min, max))),
+                    .map(move |&(min, max)| (Lane::Spatial, Bounds::spatial(within, min, max))),
             )
     }
 

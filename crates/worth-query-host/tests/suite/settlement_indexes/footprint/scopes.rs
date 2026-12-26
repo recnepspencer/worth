@@ -1,0 +1,225 @@
+//! Producers on separate floors occupy the same coordinates without
+//! ordering each other. A wide perimeter coalesces without its interior.
+use super::*;
+
+#[derive(WorthSchema)]
+#[worth(entity="layout.tile",disclosed_with=Track)]
+pub struct Tile {
+    pub track: EntityRef<Track>,
+    pub floor: u64,
+    pub area: SpatialBox<3>,
+    pub level: i64,
+}
+
+#[derive(WorthMultikeyIndex)]
+#[worth(index="layout.floors",on=Tile,spatial(floor; area))]
+pub struct Floors;
+
+#[derive(WorthProducer)]
+#[worth(producer="layout.place",evaluation=fresh,output=i64,reads(Booking,Tile),required,
+ emits(Tile),rank=Booking::POSITION,owner=Booking::TRACK)]
+pub struct Place;
+
+worth_program! {
+    pub struct Layout;
+    name:"layout",
+    entities:[Track,Booking,Tile],
+    indexes:[Floors],
+    actions:[Edit],
+    producers:[Place],
+    authorization:BranchAuthorization::all_from(RebacPolicy::new()),
+}
+
+type Region = ([f64; 3], [f64; 3]);
+const FLOORS: [u64; 2] = [1, 2];
+
+/// 64 thin slots on each of two rims, at x in [-10, -9] and [9, 10].
+fn rims() -> Vec<Region> {
+    (0..128)
+        .map(|i| {
+            let side = if i % 2 == 0 { -10. } else { 9. };
+            let y = f64::from(i / 2) * 0.5 - 16.;
+            ([side, y, -1.], [side + 1., y + 0.25, 1.])
+        })
+        .collect()
+}
+
+/// The booking's start code selects its floor (none spans both) and boxes.
+fn zone(code: i64) -> (Option<u64>, Vec<Region>) {
+    let room = vec![([0.; 3], [10.; 3])];
+    match code {
+        1 => (Some(1), room),
+        2 => (Some(2), room),
+        3 => (None, room),
+        4 => (Some(1), rims()),
+        5 => (Some(1), vec![([0.; 3], [1.; 3])]),
+        6 => (Some(1), vec![([9.5, 0., 0.], [9.6, 0.1, 0.1])]),
+        _ => panic!("unknown zone"),
+    }
+}
+
+fn layout(disk: &RamDisk, calls: Calls, gate: Option<Arc<Gate>>) -> Home<Layout> {
+    let policy = ExecutionRequestPolicy::Automatic(4.try_into().unwrap());
+    Home::<Layout>::builder(RamMedia::new(disk), config().workers(policy))
+        .footprint(Booking::START, |code| {
+            let (scope, boxes) = zone(code);
+            Footprint::SpatialBoxes3D { scope, boxes }
+        })
+        .produce_rows::<Place, Booking>(move |r, id, rows| {
+            let rank = r.rank()?.unwrap();
+            calls.lock().unwrap().push(rank);
+            let code = r.field(id, Booking::START)?;
+            if let Some(gate) = &gate {
+                // Both floors must be in flight at once.
+                gate.rendezvous(2);
+            }
+            let track = r.field(id, Booking::TRACK)?;
+            let mut level = r.field(id, Booking::END)?;
+            let (scope, regions) = zone(code);
+            let areas: Vec<_> = regions
+                .into_iter()
+                .map(|(lo, hi)| SpatialBox::new(lo, hi).unwrap())
+                .collect();
+            for floor in scope.map_or(FLOORS.to_vec(), |f| vec![f]) {
+                for &area in &areas {
+                    let probe = IndexProbe::overlapping_in(floor, area).unwrap();
+                    for hit in r.probe_earlier::<Floors>(track, &probe)? {
+                        level += r.field(hit, Tile::LEVEL)?;
+                    }
+                }
+            }
+            let tile = Tile {
+                track,
+                floor: scope.unwrap_or(0),
+                area: areas[0],
+                level,
+            };
+            rows.put(b"tile", tile)?;
+            Ok(level)
+        })
+        .open()
+        .unwrap()
+        .0
+}
+
+type Waves = (usize, usize, usize);
+
+/// Inserts one booking per start code at ranks 1, 2, ... and settles.
+fn settle(codes: &[i64], gate: Option<Arc<Gate>>) -> Result<(Waves, Vec<u64>), Error> {
+    let disk = RamDisk::new();
+    let calls = Calls::default();
+    let home = layout(&disk, calls.clone(), gate);
+    let who = principal(&home, "editor", EDITOR);
+    let s = home.session(who)?;
+    let (_, receipt) = s
+        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+            let track = d.insert(Track {
+                calendar: 1,
+                support: 1,
+            })?;
+            for (rank, &code) in (1..).zip(codes) {
+                d.insert(booking(track, rank, code, 1, 0.))?;
+            }
+            Ok(())
+        })?
+        .executed()?;
+    let calls = calls.lock().unwrap().clone();
+    let report = receipt.derived();
+    let waves = (
+        report.dag_waves,
+        report.dag_nodes_executed,
+        report.max_in_flight,
+    );
+    Ok((waves, calls))
+}
+
+#[test]
+fn distinct_floors_at_identical_coordinates_share_one_parallel_wave() -> Result<(), Error> {
+    let (apart, mut calls) = settle(&[1, 2], Some(Arc::default()))?;
+    calls.sort_unstable();
+    assert_eq!(calls, [1, 2]);
+    assert_eq!(apart, (1, 2, 2));
+    // The same floor, or an unscoped neighbour, still orders the pair.
+    for codes in [[1, 1], [3, 2], [2, 3]] {
+        let ((waves, ..), calls) = settle(&codes, None)?;
+        assert_eq!((waves, calls), (2, vec![1, 2]), "{codes:?}");
+    }
+    Ok(())
+}
+
+#[test]
+fn an_edit_on_one_floor_never_reruns_the_other_after_reopen() -> Result<(), Error> {
+    let disk = RamDisk::new();
+    let calls = Calls::default();
+    let home = layout(&disk, calls.clone(), None);
+    let who = principal(&home, "editor", EDITOR);
+    let s = home.session(who)?;
+    let (first, _) = s
+        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+            let track = d.insert(Track {
+                calendar: 1,
+                support: 1,
+            })?;
+            let first = d.insert(booking(track, 1, 1, 1, 0.))?;
+            d.insert(booking(track, 2, 2, 1, 0.))?;
+            d.insert(booking(track, 3, 1, 1, 0.))?;
+            Ok(first)
+        })?
+        .executed()?;
+    home.checkpoint()?;
+    drop(s);
+    drop(home);
+    calls.lock().unwrap().clear();
+    let home = layout(&disk, calls.clone(), None);
+    let s = home.session(who)?;
+    let (_, edit) = s
+        .act::<Edit, _>(Run::Fresh, who, None, |d| d.set(first, Booking::END, 5))?
+        .executed()?;
+    // Rank 3 shares floor 1 and the room; rank 2 on floor 2 stays clean.
+    assert_eq!(*calls.lock().unwrap(), [1, 3]);
+    assert_eq!(edit.derived().dag_waves, 2);
+    Ok(())
+}
+
+#[test]
+fn a_wide_perimeter_coalesces_and_never_wakes_for_its_interior() -> Result<(), Error> {
+    let disk = RamDisk::new();
+    let calls = Calls::default();
+    let home = layout(&disk, calls.clone(), None);
+    let who = principal(&home, "editor", EDITOR);
+    let s = home.session(who)?;
+    let ((centre, rim, perimeter), _) = s
+        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+            let track = d.insert(Track {
+                calendar: 1,
+                support: 1,
+            })?;
+            Ok((
+                d.insert(booking(track, 1, 5, 1, 0.))?,
+                d.insert(booking(track, 2, 6, 1, 0.))?,
+                d.insert(booking(track, 3, 4, 1, 0.))?,
+            ))
+        })?
+        .executed()?;
+    // The perimeter reads the rim slot but not the centre.
+    assert_eq!(s.pin()?.produced::<Place, _>(perimeter)?, Some(2));
+    home.checkpoint()?;
+    drop(s);
+    drop(home);
+    calls.lock().unwrap().clear();
+    let home = layout(&disk, calls.clone(), None);
+    let s = home.session(who)?;
+    let stats = home.diagnostics();
+    let executions = || stats.settlement_stats::<Place>(Some(perimeter.id()));
+    let before = executions()?;
+    s.act::<Edit, _>(Run::Fresh, who, None, |d| d.set(centre, Booking::END, 9))?
+        .executed()?;
+    assert_eq!(*calls.lock().unwrap(), [1]);
+    assert_eq!(executions()?.since(before).executions, 0);
+    s.act::<Edit, _>(Run::Fresh, who, None, |d| d.set(rim, Booking::END, 9))?
+        .executed()?;
+    assert_eq!(*calls.lock().unwrap(), [1, 2, 3]);
+    assert_eq!(executions()?.since(before).executions, 1);
+    assert_eq!(s.pin()?.produced::<Place, _>(perimeter)?, Some(10));
+    Ok(())
+}

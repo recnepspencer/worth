@@ -43,8 +43,15 @@ fn zones(code: i64) -> Vec<([f64; 3], [f64; 3])> {
 fn monitor(disk: &RamDisk, calls: Calls) -> Home<Monitor> {
     Home::<Monitor>::builder(RamMedia::new(disk), config())
         .footprint(Booking::START, |code| match zones(code).as_slice() {
-            &[(min, max)] => Footprint::SpatialBox3D { min, max },
-            boxes => Footprint::SpatialBoxes3D(boxes.to_vec()),
+            &[(min, max)] => Footprint::SpatialBox3D {
+                scope: None,
+                min,
+                max,
+            },
+            boxes => Footprint::SpatialBoxes3D {
+                scope: None,
+                boxes: boxes.to_vec(),
+            },
         })
         .produce_rows::<Sample, Booking>(move |r, id, rows| {
             calls.lock().unwrap().push(r.rank()?.unwrap());

@@ -78,7 +78,8 @@ impl<P: WorthProgram> HomeBuilder<P> {
     /// edges order complete prerequisite chains across ranks. Other
     /// stages and emitted children inherit this extent by default.
     /// Use [`worth_query_decl::Footprint::SpatialBoxes3D`] for disjoint
-    /// zones. Each box participates independently in overlap checks.
+    /// zones. Each box participates independently in overlap checks, and
+    /// a scope keeps separate partitions apart.
     #[must_use]
     pub fn footprint<
         E: WorthEntity,

@@ -5,7 +5,7 @@ use super::{
     EntityId,
 };
 use crate::{ColumnReader, ColumnWriter, Error as ValueError, TypeFingerprint, WorthBinaryValue};
-type Axis = [u64; 3];
+type Axis = [u64; 4];
 type LaneWire = (u8, (u64, Option<EntityId>));
 type Partition = (u64, Lane);
 pub type FootprintCover = ((Partition, Partition), ((u64, u64), Bounds));
