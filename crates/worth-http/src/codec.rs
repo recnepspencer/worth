@@ -64,8 +64,12 @@ pub struct QueryParams(pub(crate) Json);
 
 impl QueryParams {
     pub(crate) fn of(head: &Head) -> Result<Self, Error> {
+        Self::parse(head.query_param("params")?)
+    }
+
+    pub(crate) fn parse(text: Option<String>) -> Result<Self, Error> {
         use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
-        let Some(text) = head.query_param("params")? else {
+        let Some(text) = text else {
             return Ok(Self(Json::Null));
         };
         let bytes = URL_SAFE_NO_PAD.decode(text).map_err(|_| Error::Invalid)?;

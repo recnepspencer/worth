@@ -101,7 +101,7 @@
 //      (crates/worth-query-host/src/live/page.rs) pins one snapshot, takes the
 //      posture from it and hands both to `Admitted::update`
 //      (crates/worth-query-host/src/live/admitted.rs), which keeps, patches or
-//      rebuilds the `FoldTree` (crates/worth-query-host/src/live/fold.rs); an
+//      rebuilds the `Fold` (crates/worth-query-host/src/live/fold.rs); an
 //      evaluation the posture moved under is discarded (`admit_page`,
 //      crates/worth-query-host/src/kernel/pacer_kernel.rs) and its fold rebuilt. The model splits that read into `aggBegin` (the
 //      posture) and `aggEnd` (the view) with any step between them, as the
@@ -152,7 +152,7 @@
 //   crates/worth-query-host/src/read/memo/mod.rs: PinnedSnapshot::produce
 //   crates/worth-query-host/src/memo/store.rs: MemoStore hit and record
 //   crates/worth-query-host/src/live/admitted.rs: Admitted::update
-//   crates/worth-query-host/src/live/fold.rs: FoldTree
+//   crates/worth-query-host/src/live/fold.rs: Fold
 //   crates/worth-query-host/src/live/page.rs: Live::poll
 //   crates/worth-query-host/src/live/demand.rs: Demand::poll
 //   crates/worth-query-host/src/session/mod.rs: Session::act

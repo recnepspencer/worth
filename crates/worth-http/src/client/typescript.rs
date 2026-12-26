@@ -63,8 +63,8 @@ import {{ is_{row}, type {row} }} from '../types/{entity}';
 export type {{ {row} }};
 export const {slug}_path = {path};
 
-export function {slug}(request: RequestAdapter): Promise<ClientResult<{row}[]>> {{
-  return get(request, {slug}_path, is_{row});
+export function {slug}(request: RequestAdapter, cursor?: string, limit?: number): Promise<ClientResult<{row}[]>> {{
+  return get(request, {slug}_path, is_{row}, cursor, limit);
 }}
 "#
     )

@@ -110,7 +110,7 @@ pub(crate) struct Helpers<'l> {
 
 impl Helpers<'_> {
     /// Grow to cover every outstanding permit, including parents waiting
-    /// for nested forks. Never hold the growth lock across a callback.
+    /// for nested work. Never hold the growth lock across a callback.
     pub(crate) fn scope<'a, R>(&self, run: impl FnOnce(&scoped_thread_pool::Scope<'a>) -> R) -> R {
         self.team.workers(self.needed).0.scoped(run)
     }

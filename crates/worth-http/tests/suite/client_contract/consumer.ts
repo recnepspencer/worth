@@ -22,7 +22,7 @@ function writer(identity: string): ActionAdapter {
 async function run() {
   const request = adapter('verified');
   const page = await get_owners(request);
-  if (!page.ok || page.value.length !== 1 || !/^".+"$/.test(page.etag)) throw Error('page');
+  if (!page.ok || page.next_cursor !== null || page.value.length !== 1 || !/^".+"$/.test(page.etag)) throw Error('page');
   const row = page.value[0];
   const owner: string | null = row.fields.owner;
   if (typeof owner !== 'string' || Object.keys(row.fields).join() !== 'owner') throw Error('owner');
@@ -36,7 +36,7 @@ async function run() {
   const denied = await get_owners(adapter('unknown'));
   if (denied.ok || denied.error !== 'problem' || denied.problem.status !== 401 ||
       denied.problem.code !== 'UNAUTHENTICATED' || denied.problem.retryable) throw Error('problem');
-  for (const body of ['{', '[{"id":"id","fields":{"owner":1}}]', '[{"id":"id","fields":{}}]']) {
+  for (const body of ['{', '{"rows":[{"id":"id","fields":{"owner":1}}],"next_cursor":null}', '{"rows":[{"id":"id","fields":{}}],"next_cursor":null}']) {
     const invalid = await get_owners(async () => ({status: 200, body, etag: page.etag}));
     if (invalid.ok || invalid.error !== 'decode') throw Error('decode');
   }

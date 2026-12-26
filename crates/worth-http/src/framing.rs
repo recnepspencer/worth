@@ -1,6 +1,6 @@
 //! Strict HTTP/1.1 message boundaries. A refused head always closes the
 //! connection. Body storage is created only after the caller is admitted.
-mod target;
+pub(crate) mod target;
 
 use crate::{Error, HttpLimits};
 use bytes::Bytes;

@@ -60,9 +60,18 @@ fn ready(look: FlightLook<&'static str, &'static str>) -> &'static str {
 fn one_caller_leads_and_the_rest_wait_for_its_landing() {
     let mut table = table();
     let ticket = lead(look(&mut table, 0, ""));
-    assert!(matches!(look(&mut table, 1, ""), FlightLook::Wait));
-    assert!(matches!(look(&mut table, 2, "a"), FlightLook::Wait));
+    let FlightLook::Wait(waiter) = look(&mut table, 1, "") else {
+        panic!("the first caller is still leading")
+    };
+    assert!(matches!(look(&mut table, 2, "a"), FlightLook::Wait(_)));
     table.complete(ticket, Some("keys:a")).unwrap();
+    assert!(
+        waiter.wait_unless_cancelled(
+            &worth_exec::CancellationSource::new().token(),
+            std::time::Duration::ZERO,
+        ),
+        "a completion before the wait must not be lost"
+    );
     assert_eq!(ready(look(&mut table, 3, "a")), "keys:a");
     assert_eq!(ready(look(&mut table, 4, "")), "keys:a", "no second fetch");
 }
@@ -91,7 +100,7 @@ fn an_unsatisfying_value_refetches_only_after_the_cooldown() {
     assert!(matches!(look(&mut table, 5, "b"), FlightLook::Unsatisfied));
     assert!(matches!(look(&mut table, 19, "b"), FlightLook::Unsatisfied));
     let forced = lead(look(&mut table, 20, "b"));
-    assert!(matches!(look(&mut table, 21, "b"), FlightLook::Wait));
+    assert!(matches!(look(&mut table, 21, "b"), FlightLook::Wait(_)));
     table.complete(forced, Some("keys:a,b")).unwrap();
     assert_eq!(ready(look(&mut table, 22, "b")), "keys:a,b");
     assert!(
@@ -141,7 +150,7 @@ fn keys_fly_independently() {
 fn a_lagging_caller_measures_the_cooldown_on_the_flight_clock() {
     let mut table = table_with(1);
     let first = lead(look(&mut table, 0, ""));
-    assert!(matches!(look(&mut table, 100, ""), FlightLook::Wait));
+    assert!(matches!(look(&mut table, 100, ""), FlightLook::Wait(_)));
     table.complete(first, None).unwrap();
     // Its clock lags the caller at 100, so the refetch it forces is
     // attempted at 100.

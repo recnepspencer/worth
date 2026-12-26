@@ -8,6 +8,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, OnceLock};
 
 use crate::Error;
+use std::time::Duration;
+use worth_exec::{CancellationToken, Notification};
 
 /// The flights in progress and the workers waiting threads handed work to.
 pub struct Election<K, V, W> {
@@ -28,42 +30,55 @@ struct Flight<V, W> {
 
 impl<V, W> Flight<V, W> {
     fn has_ended(&self) -> bool {
-        self.landing.ended.get().is_some()
+        self.landing.ended.notified()
     }
 }
 
 /// The lead of one flight. Dropping it ends the flight.
 pub struct Leading {
-    ended: Arc<OnceLock<()>>,
+    ended: Arc<Notification>,
 }
 
 impl Drop for Leading {
     fn drop(&mut self) {
-        // Only this lead ever sets it.
-        let _first = self.ended.set(());
+        self.ended.notify();
     }
 }
 
 /// Where a flight will land. Holding one keeps nothing from landing.
 #[must_use = "a waiter that does not wait should not have joined"]
 pub struct Landing<V> {
-    ended: Arc<OnceLock<()>>,
+    ended: Arc<Notification>,
     outcome: Arc<OnceLock<V>>,
 }
 
 impl<V> Landing<V> {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         Self {
             ended: Arc::default(),
             outcome: Arc::new(OnceLock::new()),
         }
     }
 
-    fn share(&self) -> Self {
+    pub(super) fn lead(&self) -> Leading {
+        Leading {
+            ended: self.ended.clone(),
+        }
+    }
+
+    pub(super) fn share(&self) -> Self {
         Self {
             ended: self.ended.clone(),
             outcome: self.outcome.clone(),
         }
+    }
+}
+
+impl Landing<()> {
+    /// An aged waiter must look again after its attempt ends. The value
+    /// that serves depends on its own predicate and the current clock.
+    pub fn wait_unless_cancelled(self, cancel: &CancellationToken, timeout: Duration) -> bool {
+        self.ended.wait_unless_cancelled(cancel, timeout)
     }
 }
 
@@ -111,9 +126,7 @@ impl<K: Ord + Clone, V, W: Copy + Eq> Election<K, V, W> {
             }
         }
         let landing = Landing::new();
-        let leading = Leading {
-            ended: landing.ended.clone(),
-        };
+        let leading = landing.lead();
         let flight = Flight {
             leader: caller,
             since: self.tick(),

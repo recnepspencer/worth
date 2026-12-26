@@ -18,7 +18,7 @@ def request(method, path, body=None, headers=None, *, identity="verified"):
 
 page = get_owners(request)
 assert page.etag.startswith('"') and page.etag.endswith('"')
-assert len(page.value) == 1
+assert len(page.value) == 1 and page.next_cursor is None
 owner = page.value[0]
 assert isinstance(owner.id, str) and isinstance(owner.fields.owner, str)
 assert asdict(owner.fields) == {"owner": owner.fields.owner}
@@ -29,7 +29,7 @@ assert get_flags(lambda m, p: request(m, p, identity="staff")).value[0].fields.t
 refusal = get_owners(lambda m, p: request(m, p, identity="unknown"))
 assert refusal.error == "problem" and refusal.problem.status == 401
 assert refusal.problem.code == "UNAUTHENTICATED" and not refusal.problem.retryable
-for body in ("{", '[{"id":"id","fields":{"owner":false}}]', '[{"id":"id","fields":{}}]'):
+for body in ("{", '{"rows":[{"id":"id","fields":{"owner":false}}],"next_cursor":null}', '{"rows":[{"id":"id","fields":{}}],"next_cursor":null}'):
     assert get_owners(lambda m, p: Response(200, body, page.etag)).error == "decode"
 
 flag = post_flags_input(True, 2**32 - 1)

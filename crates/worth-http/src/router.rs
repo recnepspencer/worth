@@ -1,5 +1,6 @@
 pub(crate) mod dev_feed;
 pub(crate) mod media;
+mod pagination;
 pub(crate) mod protocol;
 pub(crate) mod table;
 pub use self::media::BlobTarget;
@@ -13,6 +14,8 @@ use crate::{
     live::{Alarm, Peer, Source, Streams},
     wire, ActionCodec, ClientContractError, Error, GroupCodec, QueryCodec,
 };
+use base64::{engine::general_purpose::URL_SAFE_NO_PAD as BASE, Engine as _};
+use pagination::PageRequest;
 use serde::Deserialize as _;
 use serde_json::{json, Value};
 use std::{
@@ -22,7 +25,7 @@ use std::{
 use worth_query_decl::{Declares, WorthAction, WorthProgram, WorthQuery};
 use worth_query_host::{Acted, Derivation, Domain, Draft, Pace, Run, RunKey, Session};
 
-type Read<P> = dyn Fn(&Session<P>, &Value) -> Result<Value, Error> + Send + Sync;
+type Read<P> = dyn Fn(&Session<P>, PageRequest) -> Result<(Value, String), Error> + Send + Sync;
 type Subscribe<P> = dyn Fn(Arc<worth_query_host::LiveStreamController<P>>, &Value, Arc<Alarm>) -> Result<Source, Error>
     + Send
     + Sync;
@@ -49,9 +52,18 @@ impl<P: WorthProgram> Query<P> {
         P: Declares<worth_query_decl::Query, Q>,
     {
         let projection = codec::projection::<Q, C>();
-        let read = |session: &Session<P>, params: &Value| {
-            let page = session.pin()?.query(codec::decode::<Q, C>(params)?)?;
-            codec::page::<Q, C>(page.rows())
+        let read = |session: &Session<P>, request: PageRequest| {
+            let query = codec::decode::<Q, C>(&request.params.0)?;
+            let pinned = session.pin()?;
+            let page = match (request.cursor.as_ref(), request.limit) {
+                (cursor, Some(limit)) => pinned.query_limited(query, cursor, limit)?,
+                (Some(cursor), None) => pinned.query_after(query, cursor)?,
+                (None, None) => pinned.query(query)?,
+            };
+            let rows = codec::page::<Q, C>(page.rows())?;
+            let next_cursor = page.next().map(|cursor| BASE.encode(cursor.as_bytes()));
+            let validator = wire::cursor(&rows)?;
+            Ok((json!({"rows":rows,"next_cursor":next_cursor}), validator))
         };
         let subscribe = move |controller: Arc<worth_query_host::LiveStreamController<P>>,
                               params: &Value,
@@ -252,11 +264,10 @@ impl<P: WorthProgram> WorthHttpRouter<P> {
     pub(crate) fn read(
         &self,
         session: &Session<P>,
-        path: &str,
-        params: &Value,
-    ) -> Result<Value, Error> {
-        let (_, query) = self.query_at(path)?;
-        query.read.as_ref().ok_or(Error::Missing)?(session, params)
+        head: &crate::framing::Head,
+    ) -> Result<(Value, String), Error> {
+        let (_, query) = self.query_at(head.route())?;
+        query.read.as_ref().ok_or(Error::Missing)?(session, PageRequest::parse(head)?)
     }
 
     pub(crate) fn write(&self, session: &Session<P>, action: Action) -> Result<Value, Error> {

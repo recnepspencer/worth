@@ -141,3 +141,57 @@ fn a_cancelled_caller_is_served_nothing() -> Test {
     assert_eq!(cancelled, Err(Unserved::Unavailable));
     Ok(())
 }
+
+#[test]
+fn cancelled_waiter_wakes_before_the_refresh_finishes() -> Test {
+    use std::time::Duration;
+    let flight = &flight();
+    assert_eq!(
+        flight.get(&"issuer", at(0), |_| true, &never(), || Ok::<_, ()>("old")),
+        Ok("old")
+    );
+    let source = worth_query_host::CancellationSource::new();
+    let token = source.token();
+    let (started, leading) = mpsc::channel();
+    let (release, released) = mpsc::channel();
+    let (checked, waiting) = mpsc::channel();
+    let (done, result) = mpsc::channel();
+    std::thread::scope(|scope| -> Test {
+        let leader = scope.spawn(move || {
+            flight.get(
+                &"issuer",
+                at(1001),
+                |_| true,
+                &never(),
+                || {
+                    started.send(()).map_err(drop)?;
+                    released
+                        .recv_timeout(Duration::from_secs(3))
+                        .map_err(drop)?;
+                    Ok::<_, ()>("new")
+                },
+            )
+        });
+        leading.recv_timeout(Duration::from_secs(2))?;
+        scope.spawn(move || {
+            let answer = flight.get(
+                &"issuer",
+                at(1002),
+                |_| {
+                    let _checked = checked.send(());
+                    false
+                },
+                &token,
+                || Err(()),
+            );
+            let _done = done.send(answer);
+        });
+        waiting.recv_timeout(Duration::from_secs(2))?;
+        source.cancel();
+        let answer = result.recv_timeout(Duration::from_millis(40));
+        release.send(())?;
+        assert_eq!(leader.join().map_err(|_| "leader panicked")?, Ok("new"));
+        assert_eq!(answer?, Err(Unserved::Unavailable));
+        Ok(())
+    })
+}

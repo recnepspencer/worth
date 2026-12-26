@@ -39,18 +39,21 @@ fn every_piece_of_a_map_leads_back_to_the_thread_that_started_it() {
 }
 
 #[test]
-fn a_nested_fork_on_a_helper_leads_back_through_it() {
+fn a_nested_map_on_a_helper_leads_back_through_it() {
     let (threads, here) = (HelperThreads::default(), thread::current().id());
     let (gate, seen) = (Barrier::new(4), Mutex::new(Vec::new()));
-    let leaf = |_: &Work| {
+    let leaf = |_: &Work, _: &()| {
         gate.wait();
         let at = thread::current().id();
         assert_eq!(origin(&threads, at), here);
         seen.lock().unwrap().push(at);
         Ok::<_, Error>(())
     };
-    let side = |work: &Work| work.fork_join(leaf, leaf);
-    reporting(&threads).fork_join(side, side).unwrap();
+    reporting(&threads)
+        .map_ordered(&[(); 2], |_, _| {
+            reporting(&threads).map_ordered(&[(); 2], leaf)
+        })
+        .unwrap();
     let ran = seen.into_inner().unwrap();
     assert_eq!(ran.len(), 4);
     assert!(ran.iter().all(|at| threads.caller_of(*at).is_none()));

@@ -1,6 +1,4 @@
-//! When a batch of edits is applied one by one and when the tree is
-//! rebuilt: `k` edits cost `O(k log N)` applied and `O(N)` rebuilt, so a
-//! batch dense enough to rival the rebuild takes it instead.
+//! How many edits justify an incremental update before rebuilding.
 
 /// The density rule: `k` edits over `N` partitions are applied one by one
 /// when `4k <= N` and `k <= 4096`, and rebuilt in bulk otherwise.

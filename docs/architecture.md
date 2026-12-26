@@ -855,12 +855,15 @@ Inspection never publishes a revision or wakes subscribers.
   `Frame`: `Reset`, `Delta`, `Pending { until }` or `Quiet`.
 - `HomeConfig::execution_budget` bounds one evaluation. The work ledger
   charges each disclosed candidate and its fixed projection slots before
-  projection, then each tree node reduced for ranking and folding. The
+  projection, then each ranked insertion or removal and each changed fold contribution. The
   spine enumerates visible ids before this accounting. A budget refusal
   leaves the last delivered frame intact and the next poll rebuilds.
 - `Pace` is `immediate`, `debounce` or `throttle`, all on the home's clock.
 - `.fold(field)` keeps a `count`/`sum`/`min`/`max` `Aggregate` of an integer
-  or counter field current. Each changed row costs `O(log N)` to re-reduce.
+  or counter field current. An ordered map holds the rows in page order.
+  Each bucket keeps a count, an exact `i128` sum and an ordered multiset of
+  integer values for the extrema. Only the published sum clamps to `i64`.
+  Each changed row costs `O(log N)` to update.
   `.group_by(key).fold(field)` keeps one per disclosed key value instead:
   a changed row touches at most its old and new bucket, and a frame tells
   `GroupDelta::Upsert`/`Remove` for the buckets whose fold changed. It
@@ -1656,7 +1659,8 @@ so an email claim cannot choose it. The callback is an `async_protocol_route`
 that reaches providers through the embedding service's transport. One
 `Signal::request` per issuer fetches discovery and keys for every waiting
 sign-in, deferred `.at` the moment the keys age out, so the cache needs no
-thread and moves only with the home's clock. Admission rechecks the
+thread and moves only with the home's clock. A waiter releases the flight
+table and sleeps until its attempt lands, its token stops or 30 seconds pass. Admission rechecks the
 principal's standing under the lock SCIM deactivation takes, and
 deactivation signs the principal out everywhere, so a sign-in that was
 waiting on the provider while SCIM offboarded its user does not stand.
@@ -1688,8 +1692,13 @@ panics costs its own connection a `500`. Each one counts against
 `max_concurrent_requests` until it returns, so it must check its token
 between blocking calls.
 
-GET reads the disclosed page. The optional `?params=` value is base64url
-JSON without padding. POST uses JSON. A keyed action binds the principal,
+GET returns a JSON object with `rows` and `next_cursor`. The last page
+has a null cursor. Send the signed, unpadded base64url value as `cursor` on
+the same query with the same `params` (unpadded base64url JSON). Each
+page checks disclosure again. A `limit` from 1 through 1000 can narrow
+the declared page size (100 by default). Invalid or foreign cursors and
+invalid limits return HTTP 400. The ETag covers the disclosed rows.
+Live streams use a separate resume cursor. POST uses JSON. A keyed action binds the principal,
 route, action, subject, canonical input and optional precondition. A replay
 acknowledges the earlier commit without inventing its return value.
 `conditional_action` checks the strong ETag in each transaction attempt.

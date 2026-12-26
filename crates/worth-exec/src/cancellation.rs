@@ -2,9 +2,19 @@
 //! observe. The first stop wins and is never replaced.
 
 use std::sync::atomic::{AtomicU8, Ordering};
-use std::sync::Arc;
+use std::sync::{
+    mpsc::{self, SyncSender},
+    Arc, Mutex,
+};
+use std::time::Duration;
 
 use crate::Error;
+
+#[derive(Debug, Default)]
+struct Stop {
+    cause: AtomicU8,
+    wake: Notification,
+}
 
 const RUNNING: u8 = 0;
 const CANCELLED: u8 = 1;
@@ -15,7 +25,7 @@ const TIMED_OUT: u8 = 2;
 /// owner's business; this crate never does.
 #[derive(Clone, Debug, Default)]
 pub struct CancellationSource {
-    state: Arc<AtomicU8>,
+    state: Arc<Stop>,
 }
 
 impl CancellationSource {
@@ -42,16 +52,20 @@ impl CancellationSource {
 
     /// Whether the request was stopped, by either cause.
     pub fn is_cancelled(&self) -> bool {
-        self.state.load(Ordering::Acquire) != RUNNING
+        self.state.cause.load(Ordering::Acquire) != RUNNING
     }
 
     fn stop_with(&self, cause: u8) {
         // Only the first stop is recorded. The exchange fails exactly when
         // another stop already won the race, and that stop stays.
-        if let Err(_earlier_stop) =
-            self.state
-                .compare_exchange(RUNNING, cause, Ordering::AcqRel, Ordering::Acquire)
-        {}
+        if self
+            .state
+            .cause
+            .compare_exchange(RUNNING, cause, Ordering::AcqRel, Ordering::Acquire)
+            .is_ok()
+        {
+            self.state.wake.notify();
+        }
     }
 }
 
@@ -66,7 +80,7 @@ impl CancellationSource {
 /// takes [`uncancellable_token`].
 #[derive(Clone, Debug)]
 pub struct CancellationToken {
-    state: Option<Arc<AtomicU8>>,
+    state: Option<Arc<Stop>>,
 }
 
 /// A token no source can stop, for platform-owned work no requester may
@@ -84,10 +98,86 @@ impl CancellationToken {
 
     /// The stop the request's source chose, if it stopped.
     pub fn stopped(&self) -> Option<Error> {
-        match self.state.as_ref()?.load(Ordering::Acquire) {
+        match self.state.as_ref()?.cause.load(Ordering::Acquire) {
             CANCELLED => Some(Error::Cancelled),
             TIMED_OUT => Some(Error::TimedOut),
             _ => None,
         }
+    }
+}
+
+/// A one-shot notification. Each blocking caller listens for completion
+/// and cancellation through the same private channel.
+#[derive(Debug, Default)]
+pub struct Notification {
+    listeners: Mutex<Listeners>,
+}
+
+#[derive(Debug, Default)]
+struct Listeners {
+    notified: bool,
+    waiting: Vec<Arc<SyncSender<()>>>,
+}
+
+impl Notification {
+    fn lock(&self) -> std::sync::MutexGuard<'_, Listeners> {
+        self.listeners
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    pub fn notified(&self) -> bool {
+        self.lock().notified
+    }
+
+    pub fn notify(&self) {
+        let waiting = {
+            let mut listeners = self.lock();
+            listeners.notified = true;
+            std::mem::take(&mut listeners.waiting)
+        };
+        for sender in waiting {
+            let _already_awake = sender.try_send(());
+        }
+    }
+
+    // Check and register under one lock. A notification racing registration
+    // is either already visible or will find the sender.
+    fn listen(&self, sender: &Arc<SyncSender<()>>) {
+        let mut listeners = self.lock();
+        if listeners.notified {
+            let _already_awake = sender.try_send(());
+        } else {
+            listeners.waiting.push(sender.clone());
+        }
+    }
+
+    fn forget(&self, sender: &Arc<SyncSender<()>>) {
+        self.lock()
+            .waiting
+            .retain(|other| !Arc::ptr_eq(other, sender));
+    }
+
+    /// Wait without a deadline for work that cannot be abandoned.
+    pub fn wait(&self) {
+        let (send, recv) = mpsc::sync_channel(1);
+        self.listen(&Arc::new(send));
+        let _notified = recv.recv();
+    }
+
+    /// True only when completion wins before timeout and cancellation.
+    pub fn wait_unless_cancelled(&self, cancel: &CancellationToken, timeout: Duration) -> bool {
+        let (send, recv) = mpsc::sync_channel(1);
+        let send = Arc::new(send);
+        self.listen(&send);
+        if let Some(stop) = &cancel.state {
+            stop.wake.listen(&send);
+        }
+        let woke = recv.recv_timeout(timeout).is_ok();
+        self.forget(&send);
+        if let Some(stop) = &cancel.state {
+            stop.wake.forget(&send);
+        }
+        woke && !cancel.is_cancelled()
     }
 }

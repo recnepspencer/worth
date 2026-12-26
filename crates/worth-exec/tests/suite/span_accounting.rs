@@ -52,20 +52,3 @@ fn a_reduce_of_1024_items_spans_ten_levels() {
         );
     }
 }
-
-#[test]
-fn a_fork_spans_its_longer_side_after_what_preceded_it() {
-    for policy in policies() {
-        let work = work(policy);
-        work.charge(5, ChargedBytes::ZERO).unwrap();
-        work.fork_join(
-            |work| work.charge(3, ChargedBytes::ZERO),
-            |work| work.charge(7, ChargedBytes::ZERO),
-        )
-        .unwrap();
-        assert_eq!(
-            (work.ledger().work_units(), work.ledger().span_units()),
-            (15, 12)
-        );
-    }
-}
