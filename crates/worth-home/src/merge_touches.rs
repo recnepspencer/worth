@@ -2,6 +2,7 @@
 //! cover all of them. Target writes retain each endpoint's role, even
 //! when the same row is also edited or linked by a different relation.
 
+mod witnessed;
 use super::merge_inputs::MergeInputs;
 use crate::Error;
 use std::{
@@ -10,8 +11,8 @@ use std::{
 };
 use worth_authz::{Ability, Rights, RowRef};
 use worth_relational::{
-    directory_key, is_lineage_row, ClusterSpec, CommitWrite, Destination, Draft, Edge,
-    MergeConflict, NameHolder, Record, RowKey, RowRead, RowSpace, Schema, StoredCell, Tx,
+    is_lineage_row, ClusterSpec, CommitWrite, Destination, Draft, Edge, MergeConflict, NameHolder,
+    Record, RowKey, RowRead, RowSpace, Schema, StoredCell, Tx,
 };
 
 /// Cleanup is established on the source's own change. The target may
@@ -39,46 +40,6 @@ impl<'a> Changes<'a> {
             source: &inputs.source,
             landing,
         }
-    }
-    /// A row disappears with a contributor only if both leave the source
-    /// and the landing. An explicit deletion with intact witnesses is a write.
-    pub(crate) fn retired(&self, schema: &Schema, key: &RowKey) -> Result<bool, Error> {
-        let row = key.entity();
-        if !schema.authored_witnesses(row.table())
-            || !(key.bundled() || *key == directory_key(row))
-            || self.source.placement(row)?.is_some()
-        {
-            return Ok(false);
-        }
-        if let Some(draft) = self.landing
-            && draft.peek(&directory_key(row))?.is_some()
-        {
-            return Ok(false);
-        }
-        let mut removed = false;
-        for base in self.bases {
-            let Some((_, witnesses)) = base.witnessed_action(row)? else {
-                continue;
-            };
-            let mut departed = false;
-            for witness in witnesses {
-                if self.source.placement(witness)?.is_none()
-                    && base.placement(witness)?.is_some()
-                    && match self.landing {
-                        Some(draft) => draft.peek(&directory_key(witness))?.is_none(),
-                        None => true,
-                    }
-                {
-                    departed = true;
-                    break;
-                }
-            }
-            if !departed {
-                return Ok(false);
-            }
-            removed = true;
-        }
-        Ok(removed)
     }
     fn cleanup(&self, schema: &Schema, key: &RowKey) -> Result<bool, Error> {
         if !is_lineage_row(key) && Edge::from_row_or_name(key).is_none() {
@@ -112,7 +73,11 @@ impl<'a> Changes<'a> {
     ) -> Result<Cow<'k, BTreeSet<RowKey>>, Error> {
         let mut judged = Cow::Borrowed(keys);
         for key in keys {
-            if schema.emitted_row(key) || self.retired(schema, key)? || self.cleanup(schema, key)? {
+            if schema.emitted_row(key)
+                || self.retired(schema, key)?
+                || self.restored(schema, key)?
+                || self.cleanup(schema, key)?
+            {
                 judged.to_mut().remove(key);
             }
         }

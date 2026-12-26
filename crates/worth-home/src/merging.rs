@@ -3,6 +3,7 @@
 
 mod authored;
 mod landing;
+mod witnessed;
 use crate::{
     deleted::Deletions,
     merge_inputs::{Decisions, MergeInputs, Planning},
@@ -91,7 +92,7 @@ impl Home {
         let schema = &self.shared.schema;
         let derived: BTreeSet<_> = schema.derived().iter().map(|decl| decl.output()).collect();
         tx.import_slots(keys, rows)?;
-        let keys = authored::select(
+        let mut keys = authored::select(
             schema,
             keys,
             &derived,
@@ -110,19 +111,21 @@ impl Home {
             target_descends,
             single_parent: !tx.is_merging(),
         };
-        let mut replay = None;
-        let mut outcome = match planning {
-            Planning::Replay(cleanup) => {
-                replay = Some(cleanup);
-                merge_rows(schema, &sides, &keys, resolutions, &mut shared)?
-            }
-            Planning::Reuse(plan) => {
+        let (replay, reuse, capture) = match planning {
+            Planning::Replay(cleanup) => (Some(cleanup), None, None),
+            Planning::Reuse(plan) => (None, Some(plan), None),
+            Planning::Capture(slot) => (None, None, Some(slot)),
+            Planning::Compute => (None, None, None),
+        };
+        let retired = witnessed::Retirements::defer(schema, &sides, &mut keys, replay.as_ref())?;
+        let mut outcome = match reuse {
+            Some(plan) => {
                 shared = plan.counters;
                 plan.rows
             }
-            mode @ (Planning::Compute | Planning::Capture(_)) => {
+            None => {
                 let rows = merge_rows(schema, &sides, &keys, resolutions, &mut shared)?;
-                if let Planning::Capture(slot) = mode
+                if let Some(slot) = capture
                     && rows.conflicts.is_empty()
                 {
                     *slot = Some(Decisions {
@@ -146,7 +149,7 @@ impl Home {
         for (key, after) in &mut outcome.writes {
             let cleanup = match &replay {
                 Some(keys) => keys.contains(key) && rows.1.row(key)? == *after,
-                None => after.is_none() && changes.retired(schema, key)?,
+                None => changes.restored(schema, key)? && rows.1.row(key)? == *after,
             };
             if cleanup && !tx.decided(key) {
                 tx.apply_witness_cleanup(*key, after.clone(), restamp)?;
@@ -198,6 +201,7 @@ impl Home {
         let settled = deletions.settle(draft, &keys, &conflicted)?;
         conflicts.extend(settled.conflicts);
         writes.extend(settled.writes);
+        retired.settle(tx, &sides, &mut writes, &mut conflicts)?;
         tx.record_transfer(shared.into_transfer(&settled.restored));
         // Only a conflict-free merge can claim holders and unique values.
         if conflicts.is_empty() {

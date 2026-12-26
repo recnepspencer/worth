@@ -7,6 +7,11 @@ enum Movement {
     Merge,
     Pick,
     Revert,
+    MergeEdited,
+    PickEdited,
+    MergeRestore,
+    ForwardRestore,
+    EditedRestore,
 }
 
 fn supplier_view(hidden: bool, movement: Movement) -> (bool, usize, Vec<RowChange>) {
@@ -14,6 +19,14 @@ fn supplier_view(hidden: bool, movement: Movement) -> (bool, usize, Vec<RowChang
     let supplier = user(&w, "supplier", &[], EDITOR);
     let designer = user(&w, "designer", EDITOR, VIEWER);
     let id = hidden.then(|| publish(&w, &designer, 7).unwrap());
+    let part = w.parts[1];
+    let restore = matches!(
+        movement,
+        Movement::MergeRestore | Movement::ForwardRestore | Movement::EditedRestore
+    );
+    if restore {
+        edit(&supplier, |d| d.delete(part));
+    }
     let source = branch(&w);
     grant(
         &w.home,
@@ -21,13 +34,39 @@ fn supplier_view(hidden: bool, movement: Movement) -> (bool, usize, Vec<RowChang
         OWNER,
         GrantTarget::Branch(source),
     );
-    let part = w.parts[1];
     supplier.branches().switch(source).unwrap();
-    edit(&supplier, |d| d.delete(part));
+    if restore {
+        supplier
+            .branches()
+            .revert_commit(supplier.pin().unwrap().commit())
+            .unwrap();
+    } else {
+        edit(&supplier, |d| d.delete(part));
+    }
+    if matches!(movement, Movement::EditedRestore) {
+        let row = id.unwrap();
+        w.author
+            .act::<Edit, _>(Run::Fresh, w.parts[0].id(), None, |d| {
+                d.set(row, Chunk::GAP, 21)
+            })
+            .unwrap();
+    }
     let deletion = supplier.pin().unwrap().commit();
     w.author.branches().switch(MAIN).unwrap();
-    if matches!(movement, Movement::Merge) {
+    if matches!(
+        movement,
+        Movement::Merge | Movement::MergeEdited | Movement::MergeRestore
+    ) {
         edit(&w.author, |d| d.set(w.parts[2], Part::GAP, 18));
+    }
+    if matches!(movement, Movement::MergeEdited | Movement::PickEdited)
+        && let Some(row) = id
+    {
+        designer
+            .act::<Edit, _>(Run::Fresh, w.parts[0].id(), None, |d| {
+                d.set(row, Chunk::GAP, 12)
+            })
+            .unwrap();
     }
     let reverting = matches!(movement, Movement::Revert);
     if !reverting {
@@ -36,23 +75,36 @@ fn supplier_view(hidden: bool, movement: Movement) -> (bool, usize, Vec<RowChang
     let before = supplier.pin().unwrap();
     let branches = supplier.branches();
     match movement {
-        Movement::FastForward | Movement::Merge => {
+        Movement::FastForward
+        | Movement::Merge
+        | Movement::MergeEdited
+        | Movement::MergeRestore
+        | Movement::ForwardRestore => {
             let shown = branches.preview_merge(source, None).unwrap();
+            assert!(shown.conflicts().is_empty());
             assert_eq!(
                 shown.fast_forward(),
-                matches!(movement, Movement::FastForward)
+                matches!(movement, Movement::FastForward | Movement::ForwardRestore)
             );
             branches.merge_branch(source, None, None, None).unwrap();
         }
-        Movement::Pick => {
+        Movement::EditedRestore => {
+            assert!(matches!(
+                branches.merge_branch(source, None, None, None),
+                Err(Error::Authz(_))
+            ));
+            assert_eq!(supplier.pin().unwrap().commit(), before.commit());
+        }
+        Movement::Pick | Movement::PickEdited => {
             branches.cherry_pick(deletion).unwrap();
         }
         Movement::Revert => {
             branches.revert_commit(deletion).unwrap();
         }
     }
+    let restored = reverting || (restore && !matches!(movement, Movement::EditedRestore));
     let pin = supplier.pin().unwrap();
-    assert_eq!(pin.exists(part).unwrap(), reverting);
+    assert_eq!(pin.exists(part).unwrap(), restored);
     if let Some(id) = id {
         assert!(!pin.exists(id).unwrap());
         assert!(matches!(bytes(&pin, id), Err(Error::NotFound(_))));
@@ -60,8 +112,8 @@ fn supplier_view(hidden: bool, movement: Movement) -> (bool, usize, Vec<RowChang
             w.author.branches().switch(source).unwrap();
         }
         let joint = w.author.pin().unwrap();
-        assert_eq!(joint.exists(id).unwrap(), reverting);
-        if reverting {
+        assert_eq!(joint.exists(id).unwrap(), restored);
+        if restored {
             assert_eq!(bytes(&joint, id).unwrap(), 7u64.to_le_bytes());
         }
     }
@@ -70,6 +122,82 @@ fn supplier_view(hidden: bool, movement: Movement) -> (bool, usize, Vec<RowChang
         pin.query(Chunks).unwrap().rows().len(),
         pin.diff_from(&before).unwrap(),
     )
+}
+
+#[test]
+fn keeping_a_witness_keeps_the_edited_dependent_on_either_side() {
+    use worth_query_host::Side;
+    for keep in [Side::Target, Side::Source] {
+        let w = apart(false, &OWNERS[..2]);
+        let row = publish(&w, &w.author, 7).unwrap();
+        let source = branch(&w);
+        let branches = w.author.branches();
+        let (deleted, edited) = if keep == Side::Target {
+            (source, MAIN)
+        } else {
+            (MAIN, source)
+        };
+        branches.switch(deleted).unwrap();
+        edit(&w.author, |d| d.delete(w.parts[1]));
+        branches.switch(edited).unwrap();
+        edit(&w.author, |d| d.set(w.parts[1], Part::GAP, 17));
+        w.author
+            .act::<Edit, _>(Run::Fresh, w.parts[0].id(), None, |d| {
+                d.set(row, Chunk::GAP, 12)
+            })
+            .unwrap();
+        branches.switch(MAIN).unwrap();
+        let review = branches.preview_merge(source, None).unwrap();
+        assert_eq!(review.lifecycle_conflicts().len(), 1);
+        let mut choices = review.resolutions();
+        review
+            .choose_lifecycle(&mut choices, &review.lifecycle_conflicts()[0], keep)
+            .unwrap();
+        let shown = branches.preview_merge(source, Some(&choices)).unwrap();
+        assert!(shown.conflicts().is_empty());
+        branches
+            .merge_branch(source, Some(&choices), Some(shown.digest()), None)
+            .unwrap();
+        assert_eq!(w.pin().get(row).unwrap().unwrap().gap, 12);
+        assert_eq!(bytes(&w.pin(), row).unwrap(), 7u64.to_le_bytes());
+    }
+}
+
+#[test]
+fn an_authored_edit_after_restoration_still_requires_subject_authority() {
+    supplier_view(true, Movement::EditedRestore);
+}
+
+#[test]
+fn fast_forwarding_a_revert_restores_hidden_dependents() {
+    assert_eq!(
+        supplier_view(false, Movement::ForwardRestore),
+        supplier_view(true, Movement::ForwardRestore)
+    );
+}
+
+#[test]
+fn merging_a_revert_restores_hidden_dependents() {
+    assert_eq!(
+        supplier_view(false, Movement::MergeRestore),
+        supplier_view(true, Movement::MergeRestore)
+    );
+}
+
+#[test]
+fn picking_a_deletion_retires_hidden_target_edits() {
+    assert_eq!(
+        supplier_view(false, Movement::PickEdited),
+        supplier_view(true, Movement::PickEdited)
+    );
+}
+
+#[test]
+fn merging_a_deletion_retires_hidden_target_edits() {
+    assert_eq!(
+        supplier_view(false, Movement::MergeEdited),
+        supplier_view(true, Movement::MergeEdited)
+    );
 }
 
 #[test]
