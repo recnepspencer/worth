@@ -127,7 +127,7 @@ impl Schema {
     pub(crate) fn footprint_relevant(&self, key: &RowKey) -> bool {
         *key == directory_key(key.entity())
             || key.bundled()
-                && self.derived().iter().any(|d| {
+                && self.derived_for_table(key.entity().table()).any(|(_, d)| {
                     d.rank_input() == Some(key.aspect())
                         || d.footprint_binding()
                             .is_some_and(|(field, _)| field == key.aspect())
@@ -147,6 +147,51 @@ impl Schema {
             })
             .map(|(stage, _)| stage)
     }
+
+    /// The producer of `output`, with the number its targets carry.
+    pub(crate) fn producer(&self, output: SchemaAspectId) -> Option<(u32, &super::DerivedDecl)> {
+        let &decl = self.0.derived_by_output.get(&output)?;
+        self.derived()
+            .get(worth_id::u32_to_usize(decl))
+            .map(|d| (decl, d))
+    }
+
+    pub(crate) fn derived_for_table(
+        &self,
+        table: TableId,
+    ) -> impl Iterator<Item = (u32, &super::DerivedDecl)> + '_ {
+        let derived = self.derived();
+        self.0
+            .derived_by_table
+            .get(&table)
+            .into_iter()
+            .flatten()
+            .filter_map(move |&decl| derived.get(worth_id::u32_to_usize(decl)).map(|d| (decl, d)))
+    }
+}
+
+/// Pre-builds output -> declaration and table -> declarations maps once during schema build.
+pub(super) fn bind_lookup(catalog: &mut Catalog) -> Result<(), Error> {
+    for (number, decl) in super::decl_numbers(&catalog.derived) {
+        let table = catalog
+            .aspects
+            .get(&decl.output)
+            .ok_or(Error::UnknownAspect(decl.output))?
+            .table();
+        if catalog
+            .derived_by_output
+            .insert(decl.output, number)
+            .is_some()
+        {
+            return Err(Error::Schema("two derived outputs write one aspect"));
+        }
+        catalog
+            .derived_by_table
+            .entry(table)
+            .or_default()
+            .push(number);
+    }
+    Ok(())
 }
 
 // A stage has one conservative image per authored root, covering every

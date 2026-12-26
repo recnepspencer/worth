@@ -76,7 +76,7 @@ impl Home {
                     let touched = if let Some(s) = publication.signed() {
                         let (old, views) = review.as_ref().ok_or(Error::StalePlan)?;
                         if s.basis != self.review_basis(root, (target, source))?
-                            || !root.authority_unchanged(old)?
+                            || !root.authority_unchanged(old, [target, source])?
                             || self.posture_on_root(old, target, reader, at)?
                                 != views.0.posture()?
                             || self.posture_on_root(old, source, reader, at)?

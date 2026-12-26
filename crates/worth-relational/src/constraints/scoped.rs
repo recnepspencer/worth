@@ -19,8 +19,8 @@ use super::followed::{self, Touched};
 use super::{changes, FloorCheck, RuleAccess, RuleIndexes};
 use crate::indexes::IndexSet;
 use crate::rows::{
-    aspect_key, directory_key, directory_range, locate, targets, DirectoryRow, Draft, Edge,
-    StoredCell,
+    aspect_key, cluster_of, directory_key, directory_range, locate, targets, DirectoryRow, Draft,
+    Edge, RowKey, Scope, StoredCell, PRESENCE,
 };
 use crate::schema::{ChangedRow, InvariantDecl, InvariantScope, OwnerEdge, Schema, ScopedRow};
 use crate::schema::{InvariantInput, ScopeCheck, ScopePrepare};
@@ -182,6 +182,7 @@ impl Rules<'_, '_, '_> {
                     reads: &invariant.reads,
                     owner: invariant.owner,
                     changed: None,
+                    identity_clustered: self.schema.in_disclosure_class(invariant.table),
                 };
                 let mut rows = load_scope(&reading, draft, scope)?;
                 followed::neighbors(invariant.paths(), draft, &mut rows, None)?;
@@ -307,6 +308,7 @@ pub(super) struct ScopeReading<'r> {
     pub(crate) reads: &'r [worth_id::SchemaAspectId],
     pub(crate) owner: Option<OwnerEdge>,
     pub(crate) changed: Option<&'r BTreeSet<EntityId>>,
+    pub(crate) identity_clustered: bool,
 }
 
 /// The rows of `scope` standing on the draft, in id order, each with the
@@ -323,6 +325,9 @@ pub(super) fn load_scope(
                 "a children scope names an invariant over an owned table",
             ))?;
             targets(draft, parent, owner.relation)?
+        }
+        InvariantScope::Partition(partition) if !invariant.identity_clustered => {
+            partition_rows(draft, invariant.table, partition)?
         }
         InvariantScope::Partition(partition) => (table_rows(draft, invariant.table)?.into_iter())
             .filter(|(_, scope)| *scope == partition)
@@ -346,6 +351,28 @@ pub(super) fn load_scope(
         rows.extend(followed::read_row(draft, entity, invariant.reads)?);
     }
     Ok(rows)
+}
+
+/// Every entity of `table` in `partition`'s cluster, in id order.
+fn partition_rows(
+    draft: &mut Draft,
+    table: TableId,
+    partition: ScopeKey,
+) -> Result<Vec<EntityId>, Error> {
+    let range = RowKey::tables_range(Scope::Branch, cluster_of(partition), [table, table]);
+    let mut candidates = Vec::new();
+    draft.scan(&range, |key, _| {
+        if key.aspect() == PRESENCE {
+            candidates.push(key.entity());
+        }
+    })?;
+    let mut found = Vec::with_capacity(candidates.len());
+    for entity in candidates {
+        if locate(draft, entity)?.is_some_and(|at| at.scope == partition) {
+            found.push(entity);
+        }
+    }
+    Ok(found)
 }
 
 /// Every entity of `table` with its scope, in id order. The scan is

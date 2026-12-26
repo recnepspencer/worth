@@ -6,7 +6,7 @@
 //! change visibility only if its entity, or an entity it inherits from or
 //! traverses through a policy path rule, was touched by the structural diff.
 
-use std::collections::{BTreeSet, VecDeque};
+use std::collections::BTreeSet;
 
 use worth_authz::{HopDirection, RebacPolicy, RelationKind};
 use worth_id::{EntityId, SchemaAspectId};
@@ -15,9 +15,10 @@ use worth_value::Value;
 use super::posture::home_authority_digest;
 use super::ReadView;
 use crate::rows::{
-    all_edges, aspect_key, directory_key, in_range, out_range, Edge, RowDiffed, RowKey, RowSpace,
-    Scope, SystemCluster,
+    all_edges, aspect_key, directory_key, Edge, RowDiffed, RowKey, RowSpace, Scope, SystemCluster,
 };
+use crate::schema::WalkDirection;
+use crate::walks::{breadth_first, Adjacency, Route, WalkLimit};
 use crate::Error;
 
 /// Cap incremental reverse propagation so an adversarial fan-in falls back
@@ -204,9 +205,24 @@ fn traversal_cannot_exceed_budget(view: &ReadView, from: &ReadView) -> Result<bo
     Ok(true)
 }
 
-/// Reverse BFS along `policy.inheriting()` edges in both `old` and `new`:
-/// every entity that inherits from a seeded entity via `child --R--> parent`
-/// is added to `affected`.
+struct PairAdjacency<'a>(&'a RowSpace, &'a RowSpace);
+
+impl Adjacency for PairAdjacency<'_> {
+    type Fault = Error;
+    fn scan(
+        &mut self,
+        range: &std::ops::RangeInclusive<RowKey>,
+        each: &mut dyn FnMut(EntityId),
+    ) -> Result<(), Error> {
+        self.0.scan(range, |key, _| each(key.item()))?;
+        self.1.scan(range, |key, _| each(key.item()))
+    }
+    fn admits(&mut self, _: EntityId) -> Result<bool, Error> {
+        Ok(true)
+    }
+}
+
+/// Reverse BFS along `policy.inheriting()` edges in both `old` and `new`.
 fn propagate_inheritance(
     policy: &RebacPolicy,
     (old, new): (&RowSpace, &RowSpace),
@@ -218,74 +234,54 @@ fn propagate_inheritance(
     if seeds.is_empty() || inheriting.is_empty() {
         return Ok(true);
     }
-    let mut visited = BTreeSet::new();
-    let mut queue = VecDeque::new();
-    for seed in seeds {
-        if visited.insert(seed) {
-            queue.push_back(seed);
-            if affected.insert(seed) && affected.len() > cap {
-                return Ok(false);
-            }
-        }
+    let hops: Vec<_> = inheriting
+        .iter()
+        .map(|r| (r.get(), WalkDirection::In))
+        .collect();
+    let walked = breadth_first(
+        &mut PairAdjacency(old, new),
+        Route::Union(&hops),
+        &seeds,
+        (WalkLimit::new(usize::MAX, cap), None),
+    )?;
+    if walked.truncated() {
+        return Ok(false);
     }
-    while let Some(target) = queue.pop_front() {
-        for &relation in inheriting {
-            let range = in_range(target, relation.get());
-            for rows in [old, new] {
-                rows.scan(&range, |key, _| {
-                    let child = key.item();
-                    if visited.insert(child) {
-                        queue.push_back(child);
-                    }
-                })?;
-            }
-        }
-        if visited.len() > cap {
-            return Ok(false);
-        }
-    }
-    affected.extend(visited);
+    affected.extend(walked.steps().iter().map(|&(_, id)| id));
     Ok(affected.len() <= cap)
 }
 
-/// Reverse propagation along each `PathRule` for changed edges and changed
-/// deciding predicate aspects.
+/// Reverse propagation along each `PathRule` for changed edges and aspects.
 fn propagate_paths(
     policy: &RebacPolicy,
-    (old, new): (&RowSpace, &RowSpace),
+    spaces: (&RowSpace, &RowSpace),
     changed_edges: &[(RelationKind, EntityId, EntityId)],
     changed_aspects: &[(EntityId, Option<SchemaAspectId>)],
     affected: &mut BTreeSet<EntityId>,
     cap: usize,
 ) -> Result<bool, Error> {
-    if policy.path_rules().is_empty() {
-        return Ok(true);
-    }
     for rule in policy.path_rules() {
         let hops = rule.hops();
         for (step, hop) in hops.iter().enumerate() {
-            let mut frontier = BTreeSet::new();
-            for &(kind, from, to) in changed_edges {
-                if kind == hop.relation() {
-                    let source = match hop.direction() {
-                        HopDirection::Out => from,
-                        HopDirection::In => to,
-                    };
-                    frontier.insert(source);
-                }
-            }
-            if !walk_back(hops, step, frontier, (old, new), affected, cap)? {
+            let frontier: Vec<_> = changed_edges
+                .iter()
+                .filter(|&&(kind, ..)| kind == hop.relation())
+                .map(|&(_, from, to)| match hop.direction() {
+                    HopDirection::Out => from,
+                    HopDirection::In => to,
+                })
+                .collect();
+            if !walk_back(hops, step, &frontier, spaces, affected, cap)? {
                 return Ok(false);
             }
             if let Some(predicate) = hop.predicate() {
-                let target_aspect = predicate.field().aspect();
-                let mut pred_frontier = BTreeSet::new();
-                for &(entity, aspect) in changed_aspects {
-                    if aspect.is_none_or(|a| a == target_aspect) {
-                        pred_frontier.insert(entity);
-                    }
-                }
-                if !walk_back(hops, step + 1, pred_frontier, (old, new), affected, cap)? {
+                let target = predicate.field().aspect();
+                let pred: Vec<_> = changed_aspects
+                    .iter()
+                    .filter(|&&(_, a)| a.is_none_or(|a| a == target))
+                    .map(|&(entity, _)| entity)
+                    .collect();
+                if !walk_back(hops, step + 1, &pred, spaces, affected, cap)? {
                     return Ok(false);
                 }
             }
@@ -294,41 +290,47 @@ fn propagate_paths(
     Ok(true)
 }
 
-/// Walks `frontier` backwards through `hops[..depth]` in both `old` and `new`
-/// and inserts every entity reached at step 0 into `affected`.
+/// Walks `roots` backwards through `hops[..depth]` via `walks::breadth_first`.
 fn walk_back(
     hops: &[worth_authz::Hop],
     depth: usize,
-    mut frontier: BTreeSet<EntityId>,
+    roots: &[EntityId],
     (old, new): (&RowSpace, &RowSpace),
     affected: &mut BTreeSet<EntityId>,
     cap: usize,
 ) -> Result<bool, Error> {
-    if frontier.is_empty() {
+    if roots.is_empty() {
         return Ok(true);
     }
-    for hop in hops.iter().take(depth).rev() {
-        let mut prev = BTreeSet::new();
-        for &node in &frontier {
-            let range = match hop.direction() {
-                HopDirection::Out => in_range(node, hop.relation().get()),
-                HopDirection::In => out_range(node, hop.relation().get()),
+    let path: Vec<_> = hops
+        .iter()
+        .take(depth)
+        .rev()
+        .map(|hop| {
+            let dir = match hop.direction() {
+                HopDirection::Out => WalkDirection::In,
+                HopDirection::In => WalkDirection::Out,
             };
-            for rows in [old, new] {
-                rows.scan(&range, |key, _| {
-                    prev.insert(key.item());
-                })?;
-            }
-            if prev.len() > cap {
-                return Ok(false);
-            }
-        }
-        frontier = prev;
-        if frontier.is_empty() {
-            return Ok(true);
-        }
+            (hop.relation().get(), dir)
+        })
+        .collect();
+    let limit = WalkLimit::new(depth, cap.saturating_mul(depth.saturating_add(1)));
+    let walked = breadth_first(
+        &mut PairAdjacency(old, new),
+        Route::Path(&path),
+        roots,
+        (limit, None),
+    )?;
+    if walked.truncated() {
+        return Ok(false);
     }
-    affected.extend(frontier);
+    affected.extend(
+        walked
+            .steps()
+            .iter()
+            .filter(|&&(dist, _)| dist == depth)
+            .map(|&(_, id)| id),
+    );
     Ok(affected.len() <= cap)
 }
 
@@ -348,26 +350,25 @@ pub(super) fn incident_edges(
     for &entity in entities {
         for range in all_edges(entity) {
             for rows in [old, new] {
-                rows.scan(&range, |key, _| {
-                    edges.extend(Edge::from_row(key));
-                })?;
+                rows.scan(&range, |key, _| edges.extend(Edge::from_row(key)))?;
             }
         }
-        if !identified.is_empty() {
-            for rows in [old, new] {
-                let Some(at) = rows.placement(entity)? else {
-                    continue;
-                };
-                for &(kind, aspect) in &identified {
-                    if let Some(atom) = rows.get(&aspect_key(at, entity, aspect))?
-                        && let Some([Value::Entity(from), Value::Entity(to)]) = atom.cell().inline()
-                    {
-                        edges.insert(Edge {
-                            kind,
-                            from: *from,
-                            to: *to,
-                        });
-                    }
+        for rows in [old, new] {
+            if identified.is_empty() {
+                break;
+            }
+            let Some(at) = rows.placement(entity)? else {
+                continue;
+            };
+            for &(kind, aspect) in &identified {
+                if let Some(atom) = rows.get(&aspect_key(at, entity, aspect))?
+                    && let Some([Value::Entity(from), Value::Entity(to)]) = atom.cell().inline()
+                {
+                    edges.insert(Edge {
+                        kind,
+                        from: *from,
+                        to: *to,
+                    });
                 }
             }
         }
@@ -386,7 +387,7 @@ pub(super) fn entity_aspects(
     for &entity in entities {
         for rows in [old, new] {
             if let Some(at) = rows.placement(entity)? {
-                let range = RowKey::entity_range(crate::rows::Scope::Branch, at.cluster, entity);
+                let range = RowKey::entity_range(Scope::Branch, at.cluster, entity);
                 rows.scan(&range, |key, _| {
                     if include(key) {
                         aspects.insert((key.entity(), key.aspect()));

@@ -103,7 +103,7 @@ fn gate_holds(
     let Ok(scope) = gate.prepare(landing) else {
         return Ok(Decision::Refused(Some(GateRefusal::default())));
     };
-    let mut rows = gate_scope(gate, scope, (draft, moved))?;
+    let mut rows = gate_scope(indexes.schema, gate, scope, (draft, moved))?;
     let walked = followed::neighbors(paths(gate), draft, &mut rows, None);
     let over_budget = disclose.is_some() && matches!(walked, Err(Error::FollowBudget { .. }));
     if !over_budget {
@@ -184,6 +184,7 @@ fn paths(gate: &GateDecl) -> Paths<'_> {
 /// deletion like any other change. It holds, unchanged, each row reaching
 /// one the movement changed.
 pub fn gate_scope(
+    schema: &crate::schema::Schema,
     gate: &GateDecl,
     scope: InvariantScope,
     (draft, moved): (&mut Draft, &Moved),
@@ -198,6 +199,7 @@ pub fn gate_scope(
         reads: gate.reads(),
         owner: gate.owner(),
         changed: Some(&changed),
+        identity_clustered: schema.in_disclosure_class(gate.table()),
     };
     let mut rows = load_scope(&reading, draft, scope)?;
     for row in &mut rows {

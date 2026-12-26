@@ -40,10 +40,11 @@ pub(super) fn fence_reads(
                     key
                 }
                 SettledRead::Range { low, high, .. } => {
-                    // Rank postings live only in the graph source. Fence the
-                    // owner's authored cluster against concurrent gap inserts.
+                    // Rank postings live only in the graph source. Fence only the
+                    // rank key's own table in the owner's cluster against gap inserts.
                     if low.scope() == Scope::Volatile {
-                        let range = RowKey::cluster_range(Scope::Branch, low.cluster());
+                        let tables = [low.entity().table(), high.entity().table()];
+                        let range = RowKey::tables_range(Scope::Branch, low.cluster(), tables);
                         fence.range(*range.start(), *range.end())?;
                     } else {
                         fence.range(low, high)?;

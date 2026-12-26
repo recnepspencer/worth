@@ -77,6 +77,7 @@ mod suite {
     mod derived_necessity;
     mod derived_recovery;
     mod derived_rollups;
+    mod diff_scope_walk_equivalence;
     mod disclosed_counts;
     mod disclosed_lineage;
     mod disclosed_reads;
@@ -107,6 +108,7 @@ mod suite {
     mod index_batches;
     mod index_vectors;
     mod inherited_rights;
+    mod isolated_delete_locality;
     mod kept_links;
     mod kept_references;
     mod keyed_outputs;
@@ -153,6 +155,7 @@ mod suite {
     mod rule_rollout;
     mod schedule_firing;
     mod scope_move;
+    mod scoped_locality_and_rollback;
     mod speculative_discard_lanes;
     mod spilled_backups;
     mod spilled_disclosure;

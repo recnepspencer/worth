@@ -207,6 +207,10 @@ system_clusters! {
     /// carries authored lists and back references through reconciliation.
     Witnesses = 36 =>
         AuthoritativeBranch, Rebuild, DerivedCleanup, Witness, NoEntity, DecidesOnBranch, Forbidden;
+    /// Reverse index of entity references held in partition-isolated aspects:
+    /// `(target, aspect, source)` -> empty cell.
+    IsolatedRefs = 37 =>
+        AuthoritativeBranch, Rebuild, DerivedCleanup, Unchecked, NoEntity, Inert, Forbidden;
 }
 
 impl SystemCluster {
@@ -247,6 +251,15 @@ pub struct RowKey {
 }
 
 impl RowKey {
+    pub(crate) const MIN: Self = Self::new(Scope::Branch, 0, NO_ITEM, SchemaAspectId::new(0));
+    pub(crate) const MAX: Self = Self::new(
+        Scope::Volatile,
+        u64::MAX,
+        LAST_ENTITY,
+        SchemaAspectId::new(u32::MAX),
+    )
+    .with_item(LAST_ENTITY);
+
     pub const fn new(scope: Scope, cluster: u64, entity: EntityId, aspect: SchemaAspectId) -> Self {
         Self {
             scope,

@@ -80,7 +80,14 @@ impl Submission {
                     }
                     super::replay::custody_admits(root, node, true)?;
                 }
-                if current.sharing != before.sharing || !root.authority_unchanged(base)? {
+                let source = match movement.as_deref() {
+                    Some(PreparedMove::Signed(source, _, _)) => Some(*source),
+                    Some(PreparedMove::Revert(_)) | None => None,
+                };
+                if current.sharing != before.sharing
+                    || !root
+                        .authority_unchanged(base, std::iter::once(self.branch).chain(source))?
+                {
                     return Err(Error::Conflict(
                         worth_relational::ConflictReason::ReadSetChanged,
                     ));

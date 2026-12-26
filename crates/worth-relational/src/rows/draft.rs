@@ -6,7 +6,7 @@ use std::collections::{btree_map::Entry, BTreeMap};
 use std::ops::RangeInclusive;
 use std::sync::Arc;
 
-use super::candidate::RowCandidate;
+use super::candidate::{RowCandidate, SavedWrite};
 use super::cell::{Phase, RowVersion, StoredCell};
 use super::key::RowKey;
 use super::read::RowCursor;
@@ -14,11 +14,19 @@ use super::read_set::ReadSet;
 use super::space::{RowChange, RowSpace};
 use crate::Error;
 
+/// Records each key's first pre-stage state: candidate snapshot for O(touched)
+/// rollback and, when requested by `begin_stage`, its prior cell image.
+#[derive(Clone)]
+pub(super) struct StageLog {
+    cells: bool,
+    pub(super) entries: BTreeMap<RowKey, (Option<Option<StoredCell>>, SavedWrite)>,
+}
+
 #[derive(Clone)]
 pub struct Draft {
     candidate: Arc<RowCandidate>,
     reads: ReadSet,
-    pub(super) originals: Option<BTreeMap<RowKey, Option<StoredCell>>>,
+    pub(super) originals: Option<StageLog>,
 }
 
 impl Draft {
@@ -70,18 +78,48 @@ impl Draft {
         self.candidate = saved.candidate;
     }
 
-    /// Roll back only pending writes on refusal. The caller can act on
-    /// the refusal, so every read that decided it still fences publication.
+    /// Roll back only pending writes on refusal, unwinding touched keys via
+    /// stage records in O(touched log W) instead of cloning the full candidate.
+    /// The caller can act on the refusal, so every read that decided it still
+    /// fences publication.
     pub(crate) fn try_write(
         &mut self,
         write: impl FnOnce(&mut Self) -> Result<(), Error>,
     ) -> Result<(), Error> {
-        let saved = self.fork();
-        if let Err(error) = write(self) {
-            self.restore(saved);
-            return Err(error);
+        let outer = self.originals.take();
+        let phase = self.candidate.phase();
+        self.originals = Some(StageLog {
+            cells: outer.is_some(),
+            entries: BTreeMap::new(),
+        });
+        let result = write(self);
+        let inner = self.originals.take();
+        match result {
+            Ok(()) => {
+                if let Some(mut outer) = outer {
+                    if let Some(inner) = inner {
+                        for (key, record) in inner.entries {
+                            outer.entries.entry(key).or_insert(record);
+                        }
+                    }
+                    self.originals = Some(outer);
+                }
+                Ok(())
+            }
+            Err(error) => {
+                if let Some(inner) = inner
+                    && (!inner.entries.is_empty() || self.candidate.phase() != phase)
+                {
+                    let candidate = Arc::make_mut(&mut self.candidate);
+                    for (key, (_, saved)) in inner.entries {
+                        candidate.restore_key(key, saved);
+                    }
+                    candidate.enter_phase(phase);
+                }
+                self.originals = outer;
+                Err(error)
+            }
         }
-        Ok(())
     }
 
     pub fn get(&mut self, key: &RowKey) -> Result<Option<StoredCell>, Error> {
@@ -163,19 +201,30 @@ impl Draft {
 
     /// Capture each pre-stage cell once, including indirect edge cleanup.
     pub fn begin_stage(&mut self) {
-        self.originals = Some(BTreeMap::new());
+        self.originals = Some(StageLog {
+            cells: true,
+            entries: BTreeMap::new(),
+        });
     }
 
     pub fn end_stage(&mut self) -> BTreeMap<RowKey, Option<StoredCell>> {
-        self.originals.take().unwrap_or_default()
+        let Some(stage) = self.originals.take() else {
+            return BTreeMap::new();
+        };
+        stage
+            .entries
+            .into_iter()
+            .map(|(key, (cell, _))| (key, cell.flatten()))
+            .collect()
     }
 
     fn note_write(&mut self, key: RowKey) -> Result<(), Error> {
         self.note_point(&key)?;
-        if let Some(originals) = &mut self.originals
-            && let Entry::Vacant(at) = originals.entry(key)
+        if let Some(stage) = &mut self.originals
+            && let Entry::Vacant(at) = stage.entries.entry(key)
         {
-            at.insert(self.candidate.get(&key)?);
+            let cell = stage.cells.then(|| self.candidate.get(&key)).transpose()?;
+            at.insert((cell, self.candidate.snapshot_key(&key)));
         }
         Ok(())
     }

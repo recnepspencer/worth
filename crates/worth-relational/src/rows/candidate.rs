@@ -21,6 +21,14 @@ struct Written {
     authored: bool,
 }
 
+/// One key's pre-stage candidate state so a failed `Draft::try_write` can
+/// unwind only its touched keys instead of cloning the full candidate map.
+#[derive(Clone)]
+pub(super) struct SavedWrite {
+    written: Option<Written>,
+    restamped: bool,
+}
+
 #[derive(Clone)]
 pub(super) struct RowCandidate {
     /// Persistent image under these local writes. On a speculative worker
@@ -50,6 +58,33 @@ impl RowCandidate {
     /// Makes every later write take `phase`.
     pub(crate) fn enter_phase(&mut self, phase: Phase) {
         self.phase = phase;
+    }
+
+    pub(super) fn phase(&self) -> Phase {
+        self.phase
+    }
+
+    pub(super) fn snapshot_key(&self, key: &RowKey) -> SavedWrite {
+        SavedWrite {
+            written: self.writes.get(key).cloned(),
+            restamped: self.restamped.contains(key),
+        }
+    }
+
+    pub(super) fn restore_key(&mut self, key: RowKey, saved: SavedWrite) {
+        match saved.written {
+            Some(written) => {
+                self.writes.insert(key, written);
+            }
+            None => {
+                self.writes.remove(&key);
+            }
+        }
+        if saved.restamped {
+            self.restamped.insert(key);
+        } else {
+            self.restamped.remove(&key);
+        }
     }
 
     /// The same writes over `base`.

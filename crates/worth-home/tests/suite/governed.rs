@@ -195,7 +195,7 @@ pub(crate) fn item_in(
     name: &str,
     price: i64,
 ) -> Result<EntityId, Error> {
-    let node = tx.create(NODE, 0, scope)?;
+    let node = tx.create(NODE, worth_relational::cluster_of(scope), scope)?;
     tx.put(node, NAME, vec![Value::text(name)])?;
     tx.put(node, PRICE, vec![Value::Int(price)])?;
     Ok(node)

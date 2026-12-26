@@ -1,16 +1,82 @@
 //! Row rules: declared shapes, exclusive aspect groups and partition
-//! isolation.
+//! isolation (with reverse-reference indexing so entity deletes and scope
+//! moves check only `O(log N + incoming_refs)` instead of scanning the branch).
 
 use std::collections::BTreeSet;
 
 use worth_id::{EntityId, SchemaAspectId, TableId};
 use worth_value::{GraphBreach, Value};
 
+use super::Held;
 use crate::rows::{
-    aspect_key, locate, DirectoryRow, Draft, RowKey, Scope, StoredCell, SystemCluster,
+    aspect_key, cell, locate, DirectoryRow, Draft, RowKey, Scope, StoredCell, SystemCluster,
 };
 use crate::schema::{AspectMerge, PartitionRule, Schema};
 use crate::Error;
+
+/// Reverse-reference key `(target, aspect, source)` in `IsolatedRefs`.
+fn isolated_ref_key(target: EntityId, aspect: SchemaAspectId, source: EntityId) -> RowKey {
+    RowKey::system(SystemCluster::IsolatedRefs, target, aspect).with_item(source)
+}
+
+/// Updates reverse-reference entries for one isolated aspect row change.
+pub(crate) fn sync_isolated_refs(
+    schema: &Schema,
+    draft: &mut Draft,
+    entity: EntityId,
+    aspect: SchemaAspectId,
+    (before, after): (Option<&StoredCell>, Option<&StoredCell>),
+) -> Result<(), Error> {
+    if !schema.is_isolated(aspect) {
+        return Ok(());
+    }
+    let old: BTreeSet<EntityId> = before.into_iter().flat_map(StoredCell::entities).collect();
+    let new: BTreeSet<EntityId> = after.into_iter().flat_map(StoredCell::entities).collect();
+    if old == new {
+        return Ok(());
+    }
+    for &target in old.difference(&new) {
+        draft.delete(isolated_ref_key(target, aspect, entity))?;
+    }
+    for &target in new.difference(&old) {
+        draft.put(isolated_ref_key(target, aspect, entity), cell(Vec::new()))?;
+    }
+    Ok(())
+}
+
+/// Moves reverse-reference entries for a merged or emitted batch of aspects.
+pub(crate) fn move_isolated_refs(
+    schema: &Schema,
+    draft: &mut Draft,
+    (released, taken): (&[Held], &[Held]),
+) -> Result<(), Error> {
+    if !schema.has_isolated() {
+        return Ok(());
+    }
+    let mut old = BTreeSet::new();
+    for (entity, _, aspect, before) in released {
+        if schema.is_isolated(*aspect) {
+            for target in before.iter().flat_map(StoredCell::entities) {
+                old.insert((target, *aspect, *entity));
+            }
+        }
+    }
+    let mut new = BTreeSet::new();
+    for (entity, _, aspect, after) in taken {
+        if schema.is_isolated(*aspect) {
+            for target in after.iter().flat_map(StoredCell::entities) {
+                new.insert((target, *aspect, *entity));
+            }
+        }
+    }
+    for &(target, aspect, entity) in old.difference(&new) {
+        draft.delete(isolated_ref_key(target, aspect, entity))?;
+    }
+    for &(target, aspect, entity) in new.difference(&old) {
+        draft.put(isolated_ref_key(target, aspect, entity), cell(Vec::new()))?;
+    }
+    Ok(())
+}
 
 /// The fields written to `aspect` of `entity` fit its declaration: a
 /// record writes exactly its width, an empty cell is a single field's
@@ -87,17 +153,15 @@ pub(super) fn check_isolated(
     schema: &Schema,
     draft: &mut Draft,
     key: &RowKey,
-    cell: &StoredCell,
+    fields: &StoredCell,
 ) -> Result<(), Error> {
-    let isolated =
-        (schema.aspect(key.aspect())).is_ok_and(|decl| decl.partition() == PartitionRule::Isolated);
-    if !isolated {
+    if !schema.is_isolated(key.aspect()) {
         return Ok(());
     }
     let Some(own) = locate(draft, key.entity())? else {
         return Ok(());
     };
-    for target in cell.entities() {
+    for target in fields.entities() {
         match locate(draft, target)? {
             Some(at) if at.scope == own.scope => {}
             _ => {
@@ -113,34 +177,70 @@ pub(super) fn check_isolated(
 
 /// Re-checks the isolated rows a departure from a scope can leave across
 /// a partition: each entity of `departed` deleted or placed in another
-/// scope than its base placement. A moved entity's own rows must name only
-/// entities of its new scope, and no row may still name a departed entity
-/// from the scope it left (a deleted entity is placed nowhere).
+/// scope than its base placement. Reads only each departed entity's own
+/// isolated aspects and its reverse-reference range (`O(log N + incoming)`).
 pub(super) fn check_departed(
     schema: &Schema,
     draft: &mut Draft,
     departed: &BTreeSet<EntityId>,
 ) -> Result<(), Error> {
-    if departed.is_empty() {
+    if departed.is_empty() || !schema.has_isolated() {
         return Ok(());
+    }
+    let isolated = isolated_aspects(schema);
+    for &entity in departed {
+        if let Some(placement) = locate(draft, entity)? {
+            check_rows_of(schema, draft, (entity, placement), &isolated)?;
+        }
+        let mut incoming = Vec::new();
+        let range = RowKey::entity_range(Scope::Branch, SystemCluster::IsolatedRefs.id(), entity);
+        draft.scan(&range, |key, _| incoming.push((key.item(), key.aspect())))?;
+        for (source, aspect) in incoming {
+            if let Some(placement) = locate(draft, source)? {
+                let key = aspect_key(placement, source, aspect);
+                if let Some(fields) = draft.get(&key)? {
+                    check_isolated(schema, draft, &key, &fields)?;
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Checks every isolated row of the branch and rebuilds all reverse-reference
+/// entries, as a program transition or reconcile must.
+pub(super) fn check_every_isolated(schema: &Schema, draft: &mut Draft) -> Result<(), Error> {
+    let existing = RowKey::cluster_range(Scope::Branch, SystemCluster::IsolatedRefs.id());
+    let mut stale = Vec::new();
+    draft.scan(&existing, |key, _| stale.push(*key))?;
+    for key in stale {
+        draft.delete(key)?;
     }
     let isolated = isolated_aspects(schema);
     if isolated.is_empty() {
         return Ok(());
     }
-    for entity in departed {
-        if let Some(placement) = locate(draft, *entity)? {
-            check_rows_of(schema, draft, (*entity, placement), &isolated, |_| true)?;
+    let mut placed = Vec::new();
+    let directory = RowKey::cluster_range(Scope::Branch, SystemCluster::Directory.id());
+    draft.scan(&directory, |key, fields| {
+        placed.push((key.entity(), fields.clone()))
+    })?;
+    for (entity, directory) in placed {
+        let placement = DirectoryRow::decode(&directory)?;
+        for (aspect, table) in &isolated {
+            if *table != entity.table() {
+                continue;
+            }
+            let key = aspect_key(placement, entity, *aspect);
+            if let Some(fields) = draft.get(&key)? {
+                check_isolated(schema, draft, &key, &fields)?;
+                for target in fields.entities() {
+                    draft.put(isolated_ref_key(target, *aspect, entity), cell(Vec::new()))?;
+                }
+            }
         }
     }
-    let names = |cell: &StoredCell| cell.entities().any(|target| departed.contains(&target));
-    check_isolated_rows(schema, draft, &isolated, names)
-}
-
-/// Checks every isolated row of the branch, as a program transition must.
-pub(super) fn check_every_isolated(schema: &Schema, draft: &mut Draft) -> Result<(), Error> {
-    let isolated = isolated_aspects(schema);
-    check_isolated_rows(schema, draft, &isolated, |_| true)
+    Ok(())
 }
 
 /// The isolated aspects the schema declares, each with its table.
@@ -152,47 +252,20 @@ fn isolated_aspects(schema: &Schema) -> Vec<(SchemaAspectId, TableId)> {
         .collect()
 }
 
-/// Checks each isolated row of every placed entity whose cell `chosen`
-/// picks. A full scan: only a departure from a scope or a program
-/// transition pays it.
-fn check_isolated_rows(
-    schema: &Schema,
-    draft: &mut Draft,
-    isolated: &[(SchemaAspectId, TableId)],
-    chosen: impl Fn(&StoredCell) -> bool,
-) -> Result<(), Error> {
-    if isolated.is_empty() {
-        return Ok(());
-    }
-    let mut placed = Vec::new();
-    let directory = RowKey::cluster_range(Scope::Branch, SystemCluster::Directory.id());
-    draft.scan(&directory, |key, cell| {
-        placed.push((key.entity(), cell.clone()))
-    })?;
-    for (entity, directory) in placed {
-        let placement = DirectoryRow::decode(&directory)?;
-        check_rows_of(schema, draft, (entity, placement), isolated, &chosen)?;
-    }
-    Ok(())
-}
-
-/// Checks each isolated row of one placed entity whose cell `chosen` picks.
+/// Checks each isolated row of one placed entity.
 fn check_rows_of(
     schema: &Schema,
     draft: &mut Draft,
     (entity, placement): (EntityId, DirectoryRow),
     isolated: &[(SchemaAspectId, TableId)],
-    chosen: impl Fn(&StoredCell) -> bool,
 ) -> Result<(), Error> {
     for (aspect, table) in isolated {
         if *table != entity.table() {
             continue;
         }
         let key = aspect_key(placement, entity, *aspect);
-        if let Some(cell) = draft.get(&key)?
-            && chosen(&cell)
-        {
-            check_isolated(schema, draft, &key, &cell)?;
+        if let Some(fields) = draft.get(&key)? {
+            check_isolated(schema, draft, &key, &fields)?;
         }
     }
     Ok(())

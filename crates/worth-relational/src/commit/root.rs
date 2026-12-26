@@ -298,10 +298,7 @@ impl DbRoot {
                     w.key.scope() == crate::rows::Scope::Branch
                         && w.key.cluster() == crate::rows::SystemCluster::Directory.id()
                 }) {
-                    let has_derived = schema
-                        .derived()
-                        .iter()
-                        .any(|d| schema.derived_table(d).ok() == Some(w.key.entity().table()));
+                    let has_derived = schema.has_derived_for_table(w.key.entity().table());
                     if has_derived && (redo || parent_rows.get(&w.key)?.is_some()) {
                         return Ok(None);
                     }
@@ -331,8 +328,18 @@ impl DbRoot {
         Ok(Some(BranchDerived::Cold { head: to, parts }))
     }
     /// Whether every authority cluster (`DisclosureInput::Decides`) in
-    /// `home_rows` has the exact same range stamp as in `other`.
-    pub fn authority_unchanged(&self, other: &Self) -> Result<bool, Error> {
+    /// `home_rows` has the exact same range stamp as in `other`, and each
+    /// affected branch holds the exact same branch grants (`same_grants`).
+    pub fn authority_unchanged(
+        &self,
+        other: &Self,
+        branches: impl IntoIterator<Item = BranchId>,
+    ) -> Result<bool, Error> {
+        for branch in branches {
+            if !self.home_rows.same_grants(&other.home_rows, branch) {
+                return Ok(false);
+            }
+        }
         for cluster in crate::rows::SystemCluster::ALL {
             if cluster.spec().disclosure == crate::rows::DisclosureInput::Decides {
                 let range =

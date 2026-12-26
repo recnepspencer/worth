@@ -19,7 +19,7 @@ use worth_id::{EntityId, SchemaAspectId, TableId};
 use worth_value::Value;
 
 use super::Tx;
-use crate::constraints::{check_shape, preview_sees};
+use crate::constraints::{check_shape, preview_sees, sync_isolated_refs};
 use crate::rows::{
     aspect_key, directory_key, ownership, require, source_record, DirectoryRow, EmissionSource,
     RootRank, RowChange, RowKey, StoredCell, PRESENCE,
@@ -70,8 +70,8 @@ pub(super) fn prepare_children(
             else {
                 continue;
             };
-            for writer in schema.derived().iter().filter(|d| !d.emits.is_empty()) {
-                if schema.derived_table(writer)? == subject.table()
+            for (_, writer) in schema.derived_for_table(subject.table()) {
+                if !writer.emits.is_empty()
                     && matches!(writer.order, Order::Ranked { field, .. } if field == change.key.aspect())
                 {
                     let root = RootRank {
@@ -90,14 +90,12 @@ pub(super) fn prepare_children(
 }
 
 /// The outputs of `subject` that emit rows.
-fn writers(tx: &Tx, subject: EntityId) -> Result<Vec<(EntityId, SchemaAspectId)>, Error> {
-    let mut outputs = Vec::new();
-    for writer in tx.schema.derived().iter().filter(|d| d.keyed()) {
-        if tx.schema.derived_table(writer)? == subject.table() {
-            outputs.push((subject, writer.output()));
-        }
-    }
-    Ok(outputs)
+fn writers(tx: &Tx, subject: EntityId) -> Vec<(EntityId, SchemaAspectId)> {
+    tx.schema
+        .derived_for_table(subject.table())
+        .filter(|(_, d)| d.keyed())
+        .map(|(_, d)| (subject, d.output()))
+        .collect()
 }
 
 /// Move the entire existing subtree before any reader can observe a
@@ -112,7 +110,7 @@ fn move_descendants(
         let image = EmissionSource { subject, rank }.cell();
         for child in previous(tx, ownership(subject, output))?.into_values() {
             tx.rows.put(source_record(child), image.clone())?;
-            pending.extend(writers(tx, child)?);
+            pending.extend(writers(tx, child));
         }
     }
     Ok(())
@@ -124,8 +122,8 @@ fn retract(tx: &mut Tx, mut deleted: Vec<EntityId>, names: &mut Pending) -> Resu
         if !preview_sees(tx.previewer.as_ref(), subject)? {
             continue;
         }
-        for writer in schema.derived().iter().filter(|d| d.keyed()) {
-            if schema.derived_table(writer)? != subject.table() {
+        for (_, writer) in schema.derived_for_table(subject.table()) {
+            if !writer.keyed() {
                 continue;
             }
             let key = ownership(subject, writer.output());
@@ -289,13 +287,15 @@ pub(super) fn materialize(
                 if before.cluster == place.cluster {
                     // The image replaces all writer fields. Outputs of
                     // downstream producers still belong to their nodes.
-                    for (prior, _) in tx.rows.entity_rows(child, place)? {
+                    for (prior, before) in tx.rows.entity_rows(child, place)? {
                         let aspect = prior.aspect();
                         if aspect != PRESENCE
                             && !fields.contains_key(&aspect.get())
                             && !tx.schema.produces(aspect)
                         {
                             tx.note_endpoints(aspect);
+                            let pair = (Some(&before), None);
+                            sync_isolated_refs(&tx.schema, &mut tx.rows, child, aspect, pair)?;
                             tx.rows.delete(prior)?;
                         }
                     }
@@ -321,16 +321,19 @@ pub(super) fn materialize(
         if prior.as_ref() != Some(&source) {
             tx.rows.put(record, source.clone())?;
             if let (Some(root), Some(_)) = (rank, prior) {
-                let outputs = writers(tx, child)?;
+                let outputs = writers(tx, child);
                 move_descendants(tx, outputs, root)?;
             }
         }
         for (&aspect, fields) in fields {
             let aspect = SchemaAspectId::new(aspect);
             let key = aspect_key(place, child, aspect);
-            if tx.rows.get(&key)?.as_ref() != Some(fields) {
+            let before = tx.rows.get(&key)?;
+            if before.as_ref() != Some(fields) {
                 check_shape(&tx.schema, child, aspect, fields)?;
                 tx.note_endpoints(aspect);
+                let pair = (before.as_ref(), Some(fields));
+                sync_isolated_refs(&tx.schema, &mut tx.rows, child, aspect, pair)?;
                 tx.rows.put(key, fields.clone())?;
             }
         }
@@ -355,7 +358,11 @@ fn relocate(
         tx.refresh_holder_scopes(child)?;
     }
     if old.cluster != new.cluster {
-        for (key, _) in tx.rows.entity_rows(child, old)? {
+        for (key, before) in tx.rows.entity_rows(child, old)? {
+            if key.aspect() != PRESENCE {
+                let pair = (Some(&before), None);
+                sync_isolated_refs(&tx.schema, &mut tx.rows, child, key.aspect(), pair)?;
+            }
             tx.rows.delete(key)?;
         }
     }

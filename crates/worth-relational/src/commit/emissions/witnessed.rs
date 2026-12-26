@@ -101,18 +101,23 @@ pub(super) fn materialize(
 
 /// Replaces every field the writer owns by its image.
 fn write(tx: &mut Tx, row: EntityId, fields: &BTreeMap<u32, StoredCell>) -> Result<(), Error> {
-    for (key, _) in tx.rows.entity_rows(row, PLACE)? {
+    for (key, before) in tx.rows.entity_rows(row, PLACE)? {
         let aspect = key.aspect();
         // The image always has the witnesses, under the presence aspect.
         if !fields.contains_key(&aspect.get()) && !tx.schema.produces(aspect) {
+            let pair = (Some(&before), None);
+            crate::constraints::sync_isolated_refs(&tx.schema, &mut tx.rows, row, aspect, pair)?;
             tx.rows.delete(key)?;
         }
     }
     for (&aspect, fields) in fields.iter().filter(|(a, _)| **a != PRESENCE.get()) {
         let aspect = SchemaAspectId::new(aspect);
         let key = aspect_key(PLACE, row, aspect);
-        if tx.rows.get(&key)?.as_ref() != Some(fields) {
+        let before = tx.rows.get(&key)?;
+        if before.as_ref() != Some(fields) {
             check_shape(&tx.schema, row, aspect, fields)?;
+            let pair = (before.as_ref(), Some(fields));
+            crate::constraints::sync_isolated_refs(&tx.schema, &mut tx.rows, row, aspect, pair)?;
             tx.rows.put(key, fields.clone())?;
         }
     }

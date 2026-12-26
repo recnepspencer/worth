@@ -115,7 +115,7 @@ impl Tx {
             || !old.delegated.is_empty()
             || old.undo_group != old.reference.undo_group
             || !old.home.changes()?.is_empty()
-            || !old.base.authority_unchanged(&self.base)?
+            || !old.base.authority_unchanged(&self.base, [self.branch])?
         {
             return Err(Error::MergePlanChanged);
         }

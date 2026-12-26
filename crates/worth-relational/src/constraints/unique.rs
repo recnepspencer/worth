@@ -295,5 +295,6 @@ pub fn reclaim_merged(
             })?;
         }
     }
-    move_claims(schema, draft, (&released, &taken), observes)
+    move_claims(schema, draft, (&released, &taken), observes)?;
+    super::rules::move_isolated_refs(schema, draft, (&released, &taken))
 }

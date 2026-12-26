@@ -80,7 +80,7 @@ fn readiness(shown: &str, brought: Brought) -> (Vec<(GateId, GateReadiness)>, bo
         tx.put(shown, NAME, vec![Value::text("fine")])?;
         if let Some(row) = hidden {
             tx.delete(row)?;
-            tx.insert(row, 0, SCOPE)?;
+            tx.insert(row, worth_relational::cluster_of(SCOPE), SCOPE)?;
             tx.put(row, NAME, vec![Value::text("moved")])?;
             tx.put(row, PRICE, vec![Value::Int(10)])?;
         }

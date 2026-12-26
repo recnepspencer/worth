@@ -223,7 +223,7 @@ impl Home {
         if !self.reads_whole(gate, scope, sides, draft)? {
             return Ok(GateReadiness::Unknown);
         }
-        let rows = gate_scope(gate, scope, (draft, moved))?;
+        let rows = gate_scope(&self.shared.schema, gate, scope, (draft, moved))?;
         Ok(match gate.check(landing, scope, &rows, None) {
             Ok(()) => GateReadiness::Pass,
             Err(_) => GateReadiness::Fail,

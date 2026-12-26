@@ -248,19 +248,18 @@ pub(super) fn replacements<'a>(
     let id = key.entity();
     let authored = key.bundled() && change.phase == AUTHORED;
     let moved = key == source_record(id) && change.before.is_some() && change.after.is_some();
-    let candidates = if authored || moved {
-        schema.derived()
-    } else {
-        &[]
-    };
-    decl_numbers(candidates).filter_map(move |(n, decl)| {
-        let posting = decl
-            .rank_input()
-            .is_some_and(|field| moved || field == key.aspect());
-        let replaced = authored && decl.output == key.aspect();
-        (replaced || posting && schema.derived_table(decl).is_ok_and(|t| t == id.table()))
-            .then_some(((n, id), decl))
-    })
+    let active = authored || moved;
+    active
+        .then(|| schema.derived_for_table(id.table()))
+        .into_iter()
+        .flatten()
+        .filter_map(move |(n, decl)| {
+            let posting = decl
+                .rank_input()
+                .is_some_and(|field| moved || field == key.aspect());
+            let replaced = authored && decl.output == key.aspect();
+            (replaced || posting).then_some(((n, id), decl))
+        })
 }
 
 /// Each rank has one root key. Emitted subjects tie-break by identity.

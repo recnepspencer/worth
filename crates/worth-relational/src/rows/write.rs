@@ -20,7 +20,7 @@ impl super::Draft {
     pub(crate) fn staged(&self) -> Vec<RowKey> {
         self.originals
             .iter()
-            .flat_map(|o| o.keys().copied())
+            .flat_map(|o| o.entries.keys().copied())
             .collect()
     }
 }

@@ -11,7 +11,7 @@ use super::{
     tx_stored::stored_cell,
 };
 use crate::{
-    constraints::{check_shape, reclaim, Facts, Observes},
+    constraints::{check_shape, reclaim, sync_isolated_refs, Facts, Observes},
     effects::EffectIntent,
     git::{BranchRef, CommitKind, CommitMeta, Snapshot, MAX_COMMIT_SUMMARY},
     indexes::IndexSet,
@@ -263,6 +263,13 @@ impl Tx {
             aspect,
             (before.as_ref(), Some(&after)),
         )?;
+        sync_isolated_refs(
+            &self.schema,
+            &mut self.rows,
+            entity,
+            aspect,
+            (before.as_ref(), Some(&after)),
+        )?;
         self.note_endpoints(aspect);
         self.rows.put(key, after)
     }
@@ -288,6 +295,13 @@ impl Tx {
             &mut self.rows,
             entity,
             placement,
+            aspect,
+            (before.as_ref(), None),
+        )?;
+        sync_isolated_refs(
+            &self.schema,
+            &mut self.rows,
+            entity,
             aspect,
             (before.as_ref(), None),
         )?;
