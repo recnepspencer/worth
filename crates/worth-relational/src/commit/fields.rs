@@ -12,7 +12,7 @@ use worth_value::{BlobRef, Value};
 
 use super::{prefix::PrefixReader, StagedBlobId, Tx};
 use crate::indexes::{IndexProbe, IndexSet};
-use crate::regions::RowCrossing;
+use crate::regions::{mixes, RowCrossing};
 use crate::rows::{aspect_key, directory_key, locate, DirectoryRow, Draft, ReadSet, RowKey};
 use crate::schema::Schema;
 use crate::Error;
@@ -66,11 +66,12 @@ impl FieldReads {
                 .iter()
                 .any(|region| region.as_ref().is_none_or(|r| change.touches(r)))
         };
+        let mixed = |change| asked.iter().flatten().any(|region| mixes(change, region));
         self.panicked
             || prior.iter().any(|write| {
                 write.keys.iter().any(|key| self.rows.observes(key))
                     || (write.indexes.iter())
-                        .any(|change| reaches(change) && base.observable(change))
+                        .any(|change| mixed(change) || reaches(change) && base.observable(change))
             })
     }
 }

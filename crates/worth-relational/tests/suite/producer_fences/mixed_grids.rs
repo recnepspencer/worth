@@ -2,6 +2,8 @@
 //! in the other encoding is refused by name, where comparing the raw
 //! integers would answer that nothing is there.
 use super::*;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use worth_exec::{issue_root_work, unbounded_budget, uncancellable_token};
 use worth_id::EntityId;
 use worth_ptree::Aabb;
 
@@ -88,4 +90,91 @@ fn a_probe_in_the_other_encoding_is_refused_and_never_answered_empty() {
     tx.put(other, CELLS, cells.map(Value::Int).collect())
         .unwrap();
     mixed(tx.spatial(CELLS, &integers()));
+}
+
+/// The corners of `area` as a row stores them.
+fn written(area: Aabb) -> Vec<Value> {
+    let corners = area.min().into_iter().chain(area.max());
+    corners.map(Value::Int).collect()
+}
+
+/// What the second of two ordered stages is answered when it probes `CELLS`
+/// for `asked` after the first left `cells` there, and how often it ran. The
+/// draft opens holding `opening`, all in one row lying in `scope`.
+fn second_stage(
+    scope: ScopeKey,
+    opening: Option<Vec<Value>>,
+    cells: Option<Vec<Value>>,
+    asked: Aabb,
+) -> (Result<Vec<EntityId>, Error>, usize) {
+    let db = Race::new(builder().build().unwrap());
+    let row = EntityId::new(ROW, 1, 0);
+    let base = db.seeded(READABLE, |tx| {
+        tx.insert(row, 1, scope).unwrap();
+    });
+    let mut tx = db.begin_as(actor(), &base, 2);
+    if let Some(cells) = opening {
+        tx.put(row, CELLS, cells).unwrap();
+    }
+    let workers = ExecutionRequestPolicy::Automatic(2.try_into().unwrap());
+    let work = issue_root_work(workers, unbounded_budget(), uncancellable_token());
+    let runs = AtomicUsize::new(0);
+    let mut answer = Vec::new();
+    let edited = tx.edit_fields(
+        &work,
+        &[false, true],
+        |_, mut view, &probes| {
+            if !probes {
+                return Ok(None);
+            }
+            runs.fetch_add(1, Ordering::Relaxed);
+            view.probe(CELLS, IndexQuery::Spatial(asked), None)
+                .map(Some)
+        },
+        |mut stage, found| match (found, &cells) {
+            (Some(found), _) => {
+                answer = found;
+                Ok(())
+            }
+            (None, Some(cells)) => stage.put(row, CELLS, cells.clone()),
+            (None, None) => stage.remove(row, CELLS),
+        },
+    );
+    (edited.map(|()| answer), runs.into_inner())
+}
+
+const READABLE: ScopeKey = ScopeKey::__from_raw_storage(1);
+const HIDDEN: ScopeKey = ScopeKey::__from_raw_storage(2);
+
+#[test]
+fn a_box_an_earlier_stage_wrote_in_the_other_encoding_refuses_a_later_probe() {
+    for (first, asked) in [(integers(), quantized()), (quantized(), integers())] {
+        // The index refuses whoever may read the row that set its encoding.
+        for scope in [READABLE, HIDDEN] {
+            let (answer, runs) = second_stage(scope, None, Some(written(first)), asked);
+            mixed(answer);
+            assert_eq!(runs, 2, "answered from the empty index, then again");
+        }
+    }
+}
+
+#[test]
+fn a_probe_refused_for_a_box_an_earlier_stage_removed_is_answered() {
+    for (held, asked) in [(integers(), quantized()), (quantized(), integers())] {
+        let (answer, runs) = second_stage(READABLE, Some(written(held)), None, asked);
+        assert_eq!((answer, runs), (Ok(vec![]), 2));
+    }
+}
+
+#[test]
+fn a_distant_box_in_the_same_encoding_leaves_a_later_probe_standing() {
+    let far = [
+        Aabb::new([100; 3], [103; 3]).unwrap(),
+        Aabb::quantize([100.0; 3], [103.0; 3]).unwrap(),
+    ];
+    for (distant, asked) in far.into_iter().zip([integers(), quantized()]) {
+        let distant = Some(written(distant));
+        let (answer, runs) = second_stage(READABLE, None, distant, asked);
+        assert_eq!((answer, runs), (Ok(vec![]), 1));
+    }
 }

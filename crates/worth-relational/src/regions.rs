@@ -165,6 +165,20 @@ pub(crate) fn holds(image: &RowImage, region: &RowRegion) -> bool {
         }
 }
 
+/// Whether `change` posts or retires a box in the grid encoding `region`'s
+/// raw probe does not use. One grid holds one encoding, so such a box decides
+/// between an answer and a refusal wherever it lies and whoever may read it.
+pub(crate) fn mixes(change: &RowCrossing, region: &RowRegion) -> bool {
+    let Extent::Grid(asked) = &region.extent else {
+        return false;
+    };
+    let other = |image: &RowImage| {
+        image.lane == region.lane
+            && matches!(&image.at, ImageAt::Grid(area) if area.quantized() != asked.quantized())
+    };
+    change.before.iter().chain(&change.after).any(other)
+}
+
 /// A probe records which rows it found, their ranks and, on an ordered
 /// index, their keys. Another change inside the region leaves it equal.
 pub(crate) fn crosses(
