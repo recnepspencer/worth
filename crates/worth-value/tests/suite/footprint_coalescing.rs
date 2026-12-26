@@ -145,3 +145,16 @@ fn an_invalid_box_is_refused_by_name_before_the_box_count() {
         })
     ));
 }
+
+#[test]
+fn a_contained_box_merges_before_separate_small_neighbours() {
+    // Merging the contained box costs no new space; joining two cubes
+    // spans an empty gap even though their hull is smaller.
+    let cube = |x: f64| ([x, 0., 0.], [x + 1., 1., 1.]);
+    let wide = ([200., 0., 0.], [300., 1., 1.]);
+    let mut input: Vec<_> = (0..63).map(|i| cube(f64::from(i) * 3.)).collect();
+    let mut expected = input.clone();
+    expected.push(wide);
+    input.extend([wide, cube(250.)]);
+    assert_eq!(boxes(&spatial(input)), expected.as_slice());
+}
