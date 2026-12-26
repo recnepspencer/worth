@@ -28,7 +28,7 @@ fn footprint_headers_require_both_nonempty_tree_roots() {
     use worth_value::{decode_admitted, encode_column, DecodeBudget, WorthBinaryValue};
 
     let lane = (1_u64, (0_u8, (0_u64, None::<worth_id::EntityId>)));
-    let cover = ((lane, lane), ((1_u64, 1_u64), ([0_u64; 3], [0_u64; 3])));
+    let cover = ((lane, lane), ((1_u64, 1_u64), ([0_u64; 4], [0_u64; 4])));
     let lanes = Some((2_u64, cover));
     let images = Some((1_u64, 1_u64));
     for flags in [8_u8, 10] {
@@ -62,7 +62,7 @@ fn stage_directories_reject_reordered_duplicate_unsealed_or_ambiguous_roots() {
     use worth_value::{decode_admitted, encode_column, DecodeBudget, WorthBinaryValue};
 
     let lane = (1_u64, (0_u8, (0_u64, None::<worth_id::EntityId>)));
-    let cover = ((lane, lane), ((1_u64, 1_u64), ([0_u64; 3], [0_u64; 3])));
+    let cover = ((lane, lane), ((1_u64, 1_u64), ([0_u64; 4], [0_u64; 4])));
     let pair = (Some((1_u64, 1_u64)), Some((2_u64, cover)));
     let binding = [4_u8; 32];
     for (flags, stages, tamper) in [
