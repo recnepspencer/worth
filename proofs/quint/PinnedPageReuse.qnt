@@ -199,7 +199,7 @@ module PinnedPageReuse {
   pure val empty = opened(noIndex, SLOTS.mapBy(_ => noBytes), noIndex)
 
   pure def refOf(w: St, slot: int): Ref = { slot: slot, gen: w.pages.get(slot).gen }
-  // `PageTable::live`.
+  // `PageTable::live_cached`.
   pure def isLive(w: St, page: Ref): bool =
     SLOTS.contains(page.slot) and page.slot < w.slotCount
       and w.pages.get(page.slot).live and w.pages.get(page.slot).gen == page.gen
