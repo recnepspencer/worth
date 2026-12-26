@@ -10,8 +10,8 @@ use std::sync::{Arc, Mutex, RwLock};
 use worth_id::{BranchId, CommitId, HomeId};
 use worth_relational::{DbRoot, Error, Pages, ReadView, Reader, Schema, MAIN};
 use worth_store::{
-    BackupRequest, BlobCharges, ExportCursor, RecoveredRecord, ReplicaBinding, ReplicaPoint,
-    ReplicaResume, ReplicaStore, ReplicaTransfer, ReseedReason, StoreSource,
+    BackupRequest, BlobCharges, ExportCursor, PageRef, RecoveredRecord, ReplicaBinding,
+    ReplicaPoint, ReplicaResume, ReplicaStore, ReplicaTransfer, ReseedReason, StoreSource,
 };
 use worth_value::Timestamp;
 
@@ -97,6 +97,9 @@ struct Applied {
 struct Import {
     store: ReplicaStore,
     pending: Option<Applied>,
+    /// Checkpoint root published durably by `checkpoint_state` whose cold
+    /// `open_manifest` has not yet completed; retained across `apply` retries.
+    reopen_top: Option<PageRef>,
 }
 pub struct Replica {
     stream: Mutex<grant::Stream>,
@@ -145,6 +148,7 @@ impl Replica {
             import: Mutex::new(Import {
                 store,
                 pending: None,
+                reopen_top: None,
             }),
             published: RwLock::default(),
             schema,
@@ -250,7 +254,7 @@ impl Replica {
                     self.deployment,
                     self.binding.release,
                     &self.schema,
-                    (ReplicaTransfer::limits(), Some(chain.blobs().clone())),
+                    (ReplicaTransfer::limits(), Some(chain.blobs())),
                 )
                 .map(drop)
             })?;
@@ -313,8 +317,44 @@ impl Replica {
         if import.store.reseed().is_some() {
             return Err(worth_store::Error::ReplicaRole.into());
         }
-        if let Some(next) = import.pending.take() {
-            *self.published.write().map_err(|_| Error::Poisoned)? = Some(next);
+        if let Some(pending) = import.pending.as_ref() {
+            let mut ready = Applied {
+                point: pending.point,
+                root: Arc::clone(&pending.root),
+                clock: pending.clock,
+            };
+            let declarations = self.declarations;
+            if import.reopen_top.is_none() && import.store.should_checkpoint() {
+                let clock = ready.clock;
+                let before_gen = import.store.checkpoint_generation();
+                let mut flushed_top = None;
+                let ckpt = import.store.checkpoint_state(|writer| {
+                    let top = checkpoint::flush_replica(&ready.root, clock, declarations, writer)?;
+                    flushed_top = Some(top);
+                    Ok::<_, Error>(vec![top])
+                });
+                if import.store.checkpoint_generation() > before_gen {
+                    import.reopen_top =
+                        flushed_top.or_else(|| import.store.checkpoint().1.first().copied());
+                }
+                ckpt?;
+            }
+            if let Some(top) = import.reopen_top {
+                let (reader, _) = import.store.checkpoint();
+                let pages = Pages::recovering(reader);
+                let opened = checkpoint::open_manifest(&pages, top, declarations, None)?;
+                ready.root = Arc::new(DbRoot {
+                    home_rows: opened.home_rows,
+                    graph: opened.graph,
+                    derived: opened.derived.into(),
+                    pages,
+                    _pin: Some(opened.pin),
+                    ..(*ready.root).clone()
+                });
+            }
+            *self.published.write().map_err(|_| Error::Poisoned)? = Some(ready);
+            import.pending = None;
+            import.reopen_top = None;
         }
         Ok(())
     }

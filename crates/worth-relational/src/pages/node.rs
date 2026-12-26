@@ -1,18 +1,19 @@
 //! One tree node as a page: its entries or children in `worth-value`
 //! column bytes, its child handles in the page's links.
 
+use std::marker::PhantomData;
 use std::mem::{size_of, size_of_val};
 use std::sync::{atomic::Ordering, Arc};
 
 use worth_id::{usize_to_u64, Derivation, Domain};
-use worth_ptree::{Child, Link, Node, NodeBody, NodeId, NodeStore, Summary};
-use worth_store::PageRef;
+use worth_ptree::{Child, Eviction, Link, Node, NodeBody, NodeId, NodeStore, Summary};
+use worth_store::{PageRef, PagedNodeStore};
 use worth_value::{
     decode_admitted, encode_column, ColumnReader, ColumnWriter, DecodeBudget, Error as ValueError,
     TypeFingerprint, WorthBinaryValue,
 };
 
-use super::body::{read_body, write_body};
+use super::body::read_body;
 use super::codec::{Incoming, Outgoing, PageCodec};
 use super::security::PageSecurity;
 use super::{PagedTreeStore, Pages, Persisted};
@@ -112,9 +113,9 @@ where
         return Ok(page);
     }
     let page = if S::PACK_OVERFLOW {
-        super::body::write_packed(pages.writer()?, &body, &links)?
+        super::body::write_packed(pages, &body, &links)?
     } else {
-        write_body(pages.writer()?, &body, &links)?
+        pages.write_body(&body, &links)?
     };
     pages.persisted();
     pages.remember(key, page);
@@ -228,5 +229,74 @@ where
 
     fn once(&self, id: NodeId, evict: bool, walk: impl FnOnce() -> Persisted) -> Persisted {
         self.pages.once(id, evict, walk)
+    }
+}
+
+impl<K, V, S> Clone for PagedTreeStore<K, V, S> {
+    fn clone(&self) -> Self {
+        Self {
+            pages: self.pages.clone(),
+            decoded: self.decoded.clone(),
+            pin: self.pin.clone(),
+            types: PhantomData,
+        }
+    }
+}
+
+impl<K, V, S> PagedTreeStore<K, V, S>
+where
+    K: Send + Sync + 'static,
+    V: Send + Sync + 'static,
+    S: Send + Sync + 'static,
+{
+    /// Trees over `store`'s pages.
+    pub fn new(store: PagedNodeStore) -> Self {
+        Self::over(&Pages::new(store))
+    }
+
+    pub(crate) fn over(pages: &Pages) -> Self {
+        Self {
+            pages: pages.clone(),
+            decoded: Arc::new(pages.decoded_cache()),
+            pin: None,
+            types: PhantomData,
+        }
+    }
+}
+
+impl<K, V, S> PagedTreeStore<K, V, S> {
+    /// Queue only weak references: a seed or failed checkpoint may never
+    /// open a manifest. No pending request can keep its home alive.
+    pub(crate) fn when_pinned(&self, eviction: Eviction<K, V, S, Self>)
+    where
+        Self: NodeStore<K, V, S, Handle = PageRef>,
+        K: Send + Sync + 'static,
+        V: Send + Sync + 'static,
+        S: Send + Sync + 'static,
+    {
+        let decoded = Arc::downgrade(&self.decoded);
+        self.pages.readers().push(Box::new(move |pages, pin| {
+            if let Some(decoded) = decoded.upgrade() {
+                eviction.install(
+                    Self {
+                        pages: pages.clone(),
+                        decoded,
+                        pin: Some(pin.clone()),
+                        types: PhantomData,
+                    },
+                    pin,
+                );
+            }
+        }));
+    }
+
+    /// Nodes loaded through this store and every store sharing its pages.
+    pub fn loads(&self) -> u64 {
+        self.pages.loads()
+    }
+
+    /// Nodes written through this store and every store sharing its pages.
+    pub fn persists(&self) -> u64 {
+        self.pages.persists()
     }
 }

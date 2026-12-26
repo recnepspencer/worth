@@ -5,7 +5,7 @@ use worth_id::{usize_to_u64, HomeId, RecoveryEpoch};
 use crate::blob::recover::BlobRepair;
 use crate::manifest::{Manifest, MANIFEST_NAME};
 use crate::media::sync_full;
-use crate::pages::index_name;
+use crate::pages::{index_arena, index_name, parse_arena_file};
 use crate::recovery::scan::{TailRepair, WalScan};
 use crate::wal::{create_segment, Segment, WalTip, SEGMENT_HEADER_BYTES, WAL_DIR};
 use crate::{Error, Media};
@@ -110,18 +110,23 @@ pub(crate) fn repair_tail(
 
 /// The page index files an open finds.
 #[derive(Default)]
-pub(super) struct FoundIndexes {
+pub(crate) struct FoundIndexes {
     /// Whether the index the manifest names exists.
-    pub(super) published: bool,
-    /// Other indexes, which no snapshot reader shares: deleted.
-    pub(super) unpublished: Vec<String>,
+    pub(crate) published: bool,
+    /// Other indexes and unreferenced CoW arena files, which no snapshot reader shares: deleted.
+    pub(crate) unpublished: Vec<String>,
     /// Replaced indexes a snapshot reader still shares: kept.
-    pub(super) shared: Vec<String>,
+    pub(crate) shared: Vec<String>,
 }
 
-pub(super) fn find_indexes(media: &dyn Media, manifest: &Manifest) -> Result<FoundIndexes, Error> {
+pub(crate) fn find_indexes(
+    media: &dyn Media,
+    manifest: &Manifest,
+    current_arena: Option<u64>,
+) -> Result<FoundIndexes, Error> {
     let current = index_name(manifest.page_index);
     let mut found = FoundIndexes::default();
+    let mut arena_files: Vec<(String, u64)> = Vec::new();
     for file in media.list("pages")? {
         let name = format!("pages/{file}");
         if name == current {
@@ -130,6 +135,34 @@ pub(super) fn find_indexes(media: &dyn Media, manifest: &Manifest) -> Result<Fou
             match media.exclude_readers(&name)? {
                 Some(_) => found.unpublished.push(name),
                 None => found.shared.push(name),
+            }
+        } else if let Some(arena) = parse_arena_file(&file) {
+            arena_files.push((name, arena));
+        }
+    }
+    if !arena_files.is_empty() {
+        let mut live_arenas = std::collections::BTreeSet::new();
+        if let Some(arena) = current_arena
+            && arena != 0
+        {
+            live_arenas.insert(arena);
+        } else if manifest.page_index != 0
+            && found.published
+            && let Some(arena) = index_arena(media, &current)?
+            && arena != 0
+        {
+            live_arenas.insert(arena);
+        }
+        for shared in &found.shared {
+            if let Some(arena) = index_arena(media, shared)?
+                && arena != 0
+            {
+                live_arenas.insert(arena);
+            }
+        }
+        for (name, arena) in arena_files {
+            if !live_arenas.contains(&arena) {
+                found.unpublished.push(name);
             }
         }
     }

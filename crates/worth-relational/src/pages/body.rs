@@ -64,7 +64,7 @@ fn unframed(bytes: &[u8]) -> Result<(u8, &[u8]), Error> {
 /// just over one slot. Keep links separate so collection and transplant
 /// follow exactly the same graph. Only accept a block if it fits inline.
 pub(super) fn write_packed(
-    store: &PagedNodeStore,
+    pages: &super::Pages,
     body: &[u8],
     links: &[PageRef],
 ) -> Result<PageRef, Error> {
@@ -72,10 +72,10 @@ pub(super) fn write_packed(
     {
         let packed = lz4_flex::block::compress_prepend_size(body);
         if packed.len() <= CHUNK_BYTES {
-            return Ok(store.write(&framed(PACKED, &packed), links)?);
+            return pages.write_page(&framed(PACKED, &packed), links);
         }
     }
-    write_body(store, body, links)
+    write_body_on(pages, body, links)
 }
 
 fn unpack(block: &[u8]) -> Result<Vec<u8>, Error> {
@@ -95,6 +95,22 @@ fn unpack(block: &[u8]) -> Result<Vec<u8>, Error> {
 /// Writes `body` with `links` and answers the page that holds it.
 pub fn write_body(
     store: &PagedNodeStore,
+    body: &[u8],
+    links: &[PageRef],
+) -> Result<PageRef, Error> {
+    write_body_with(|bytes, refs| Ok(store.write(bytes, refs)?), body, links)
+}
+
+pub(super) fn write_body_on(
+    pages: &super::Pages,
+    body: &[u8],
+    links: &[PageRef],
+) -> Result<PageRef, Error> {
+    write_body_with(|bytes, refs| pages.write_page(bytes, refs), body, links)
+}
+
+fn write_body_with(
+    mut write: impl FnMut(&[u8], &[PageRef]) -> Result<PageRef, Error>,
     body: &[u8],
     links: &[PageRef],
 ) -> Result<PageRef, Error> {
@@ -121,21 +137,21 @@ pub fn write_body(
         }));
     }
     if body.len() < MAX_PAGE_BYTES - PageSecurity::WIRE_BYTES && links.len() <= MAX_PAGE_CHILDREN {
-        return Ok(store.write(&framed(INLINE, body), links)?);
+        return write(&framed(INLINE, body), links);
     }
     let flat = body.len() > CHUNK_BYTES
         && (body.len() - PREFIX_BYTES).div_ceil(CHUNK_BYTES) + links.len() <= MAX_PAGE_CHILDREN;
     let (prefix, rest) = body.split_at(if flat { PREFIX_BYTES } else { 0 });
     let mut all = rest
         .chunks(CHUNK_BYTES)
-        .map(|chunk| store.write(&framed(CHUNK, chunk), &[]))
+        .map(|chunk| write(&framed(CHUNK, chunk), &[]))
         .collect::<Result<Vec<_>, _>>()?;
     let count = u32::try_from(all.len()).map_err(|_| Error::Corrupt("page chunk count"))?;
     all.extend_from_slice(links);
     if flat {
         let mut head = framed(CHUNKED, &count.to_le_bytes());
         head.extend_from_slice(prefix);
-        return Ok(store.write(&head, &all)?);
+        return write(&head, &all);
     }
     let mut level = all;
     let mut depth: u8 = 0;
@@ -146,13 +162,13 @@ pub fn write_body(
             .ok_or(Error::Corrupt("page link tree depth"))?;
         let mut next = Vec::with_capacity(level.len().div_ceil(GROUP_FANOUT));
         for group in level.chunks(GROUP_FANOUT) {
-            next.push(store.write(&framed(LINK_GROUP, &[]), group)?);
+            next.push(write(&framed(LINK_GROUP, &[]), group)?);
         }
         level = next;
     }
     let [c0, c1, c2, c3] = count.to_le_bytes();
     let header = [c0, c1, c2, c3, depth];
-    Ok(store.write(&framed(CHUNKED_TREE, &header), &level)?)
+    write(&framed(CHUNKED_TREE, &header), &level)
 }
 
 /// The body `page` holds and the links written with it.

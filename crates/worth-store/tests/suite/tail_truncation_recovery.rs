@@ -1,5 +1,5 @@
 //! Adversarial crash-recovery, RootPin retention, concurrent write, and
-//! CRC corruption proofs for `WRSTPIX2` lazy indexing and `slots.dat` tail truncation.
+//! CRC corruption proofs for `WRSTPIX3` CoW indexing and `slots.dat` tail truncation.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Barrier};
@@ -15,14 +15,20 @@ fn slots_len(disk: &RamDisk) -> u64 {
         .unwrap_or(0)
 }
 
-fn find_index(disk: &RamDisk) -> String {
+fn find_page_file(disk: &RamDisk, prefix: &str) -> String {
     let base = RamMedia::new(disk)
         .list("pages")
         .unwrap()
         .into_iter()
-        .find(|n| n.starts_with("index-"))
-        .expect("published index");
+        .find(|n| n.starts_with(prefix))
+        .unwrap_or_else(|| panic!("missing pages/{prefix}*"));
     format!("pages/{base}")
+}
+
+fn read_all(disk: &RamDisk, name: &str) -> Vec<u8> {
+    let media = RamMedia::new(disk);
+    let len = media.stat(name).unwrap().unwrap() as usize;
+    media.read_range(name, 0, len).unwrap()
 }
 
 #[test]
@@ -46,10 +52,10 @@ fn crash_around_slots_truncation_recovers_and_preserves_generation_monotonicity(
         store.checkpoint(&[root_a], store.last_lsn()).unwrap();
         let root_b = store.pages().write(b"root-b", &[]).unwrap();
         drop(store.commit(b"c2", Durability::StrictFullSync, ()).unwrap());
-        store.checkpoint(&[root_b], store.last_lsn()).unwrap();
+        store.reclaim_pages(&[root_b], store.last_lsn()).unwrap();
         drop(store);
 
-        // Next checkpoint moves root to slot 0 and attempts to truncate slots 1..=65.
+        // Next reclaim moves root to slot 0 and attempts to truncate slots 1..=65.
         let armed = Arc::new(AtomicBool::new(false));
         let scripted = if stop_op == MediaOp::Truncate {
             ScriptedMedia::new(RamMedia::new(&disk)).stopping_at_named(
@@ -76,7 +82,9 @@ fn crash_around_slots_truncation_recovers_and_preserves_generation_monotonicity(
         assert_eq!(root_c.slot(), 0, "{label}: reused slot 0");
         drop(store.commit(b"c3", Durability::StrictFullSync, ()).unwrap());
         armed.store(true, Ordering::SeqCst);
-        let err = store.checkpoint(&[root_c], store.last_lsn()).unwrap_err();
+        let err = store
+            .reclaim_pages(&[root_c], store.last_lsn())
+            .unwrap_err();
         assert!(matches!(err, Error::Crashed), "{label}: {err:?}");
         drop(store);
 
@@ -89,7 +97,6 @@ fn crash_around_slots_truncation_recovers_and_preserves_generation_monotonicity(
             assert_eq!(&*body, b"root-b", "{label}");
         } else {
             assert_eq!(&*body, b"root-c", "{label}");
-            // Even when crashed before truncate, min_new_generation prevents ABA!
             let fresh = recovered.pages().write(b"after-crash", &[]).unwrap();
             assert_eq!(fresh.slot(), 1, "{label}");
             assert!(
@@ -100,7 +107,6 @@ fn crash_around_slots_truncation_recovers_and_preserves_generation_monotonicity(
                 recovered.pages().read(old[1]),
                 Err(Error::StaleGeneration { .. })
             ));
-            // Following checkpoint completes physical truncation cleanly.
             let final_root = recovered.pages().write(b"final", &[fresh]).unwrap();
             drop(
                 recovered
@@ -108,7 +114,7 @@ fn crash_around_slots_truncation_recovers_and_preserves_generation_monotonicity(
                     .unwrap(),
             );
             recovered
-                .checkpoint(&[final_root], recovered.last_lsn())
+                .reclaim_pages(&[final_root], recovered.last_lsn())
                 .unwrap();
             assert!(
                 slots_len(&disk) <= 3 * 4096,
@@ -120,7 +126,7 @@ fn crash_around_slots_truncation_recovers_and_preserves_generation_monotonicity(
 }
 
 #[test]
-fn pinned_old_root_protects_tail_pages_until_drop_then_next_checkpoint_truncates() {
+fn pinned_old_root_protects_tail_pages_until_drop_then_next_reclaim_truncates() {
     let disk = RamDisk::new();
     let (store, _) = open_ram(&disk, config(12));
     let pages: Vec<PageRef> = (0..128)
@@ -136,7 +142,7 @@ fn pinned_old_root_protects_tail_pages_until_drop_then_next_checkpoint_truncates
     let pin = store.pages().pin_root(old_root).unwrap();
     let new_root = store.pages().write(b"new", &[]).unwrap();
     drop(store.commit(b"c2", Durability::StrictFullSync, ()).unwrap());
-    let receipt = store.checkpoint(&[new_root], store.last_lsn()).unwrap();
+    let receipt = store.reclaim_pages(&[new_root], store.last_lsn()).unwrap();
     assert_eq!(receipt.retired_pages, 0, "pinned tail must not retire");
     assert_eq!(
         &*store.pages().read(pages[127]).unwrap(),
@@ -144,21 +150,21 @@ fn pinned_old_root_protects_tail_pages_until_drop_then_next_checkpoint_truncates
         "pinned page stays readable"
     );
 
-    // Drop the pin -> next checkpoints retire old_root + 128 leaves and truncate tail.
+    // Drop the pin -> reclaim retires old_root + 128 leaves and truncates tail.
     drop(pin);
-    let r2 = store.checkpoint(&[new_root], store.last_lsn()).unwrap();
+    let r2 = store.reclaim_pages(&[new_root], store.last_lsn()).unwrap();
     assert_eq!(r2.retired_pages, 129);
     // Move root into reused slot 0 so slots 1..=129 trim away.
     let compact = store.pages().write(b"compact", &[]).unwrap();
     assert_eq!(compact.slot(), 0);
     drop(store.commit(b"c3", Durability::StrictFullSync, ()).unwrap());
-    store.checkpoint(&[compact], store.last_lsn()).unwrap();
+    store.reclaim_pages(&[compact], store.last_lsn()).unwrap();
     assert_eq!(slots_len(&disk), 4096);
     assert_eq!(&*store.pages().read(compact).unwrap(), b"compact");
 }
 
 #[test]
-fn concurrent_page_write_during_checkpoint_publication_is_not_truncated_or_lost() {
+fn concurrent_page_write_during_reclaim_publication_is_not_truncated_or_lost() {
     let disk = RamDisk::new();
     let (store, _) = open_ram(&disk, config(13));
     let tail: Vec<PageRef> = (0..32)
@@ -198,17 +204,14 @@ fn concurrent_page_write_during_checkpoint_publication_is_not_truncated_or_lost(
     let (store, _) = Store::open(scripted, config(13)).unwrap();
     let store = Arc::new(store);
     let ckpt_store = Arc::clone(&store);
-    let handle = std::thread::spawn(move || ckpt_store.checkpoint(&[], ckpt_store.last_lsn()));
+    let handle = std::thread::spawn(move || ckpt_store.reclaim_pages(&[], ckpt_store.last_lsn()));
 
     entered.wait();
-    // Concurrent writer allocates while checkpoint's index trimmed slots 0..=32.
+    // Concurrent writer allocates while reclaim's index trimmed slots 0..=32.
     let concurrent = store.pages().write(b"concurrent-page", &[]).unwrap();
     release.wait();
     handle.join().unwrap().unwrap();
 
-    // Concurrent page must remain readable AND an immediate allocation right after
-    // concurrent-tail retention (without an intervening checkpoint) must reuse a
-    // trimmed slot at strictly higher generation rather than returning Corrupt.
     assert_eq!(
         &*store.pages().read(concurrent).unwrap(),
         b"concurrent-page"
@@ -245,7 +248,7 @@ fn concurrent_page_write_during_checkpoint_publication_is_not_truncated_or_lost(
 }
 
 #[test]
-fn wrstpix2_crc_rejects_corruption_in_header_roots_directory_and_children() {
+fn wrstpix3_crc_rejects_corruption_in_header_roots_blocks_and_children() {
     let build = || {
         let disk = RamDisk::new();
         let (store, _) = open_ram(&disk, config(14));
@@ -261,14 +264,8 @@ fn wrstpix2_crc_rejects_corruption_in_header_roots_directory_and_children() {
     // 1. Corrupt header byte -> open must reject with Corrupt.
     {
         let (disk, ..) = build();
-        let idx = find_index(&disk);
-        let mut raw = RamMedia::new(&disk)
-            .read_range(
-                &idx,
-                0,
-                RamMedia::new(&disk).stat(&idx).unwrap().unwrap() as usize,
-            )
-            .unwrap();
+        let idx = find_page_file(&disk, "index-");
+        let mut raw = read_all(&disk, &idx);
         raw[10] ^= 0xff;
         RamMedia::new(&disk).atomic_replace(&idx, &raw).unwrap();
         assert!(matches!(
@@ -280,15 +277,9 @@ fn wrstpix2_crc_rejects_corruption_in_header_roots_directory_and_children() {
     // 2. Corrupt inline roots byte -> open must reject with Corrupt.
     {
         let (disk, ..) = build();
-        let idx = find_index(&disk);
-        let mut raw = RamMedia::new(&disk)
-            .read_range(
-                &idx,
-                0,
-                RamMedia::new(&disk).stat(&idx).unwrap().unwrap() as usize,
-            )
-            .unwrap();
-        raw[62] ^= 0xff;
+        let idx = find_page_file(&disk, "index-");
+        let mut raw = read_all(&disk, &idx);
+        raw[98] ^= 0xff;
         RamMedia::new(&disk).atomic_replace(&idx, &raw).unwrap();
         assert!(matches!(
             Store::open(RamMedia::new(&disk), config(14)),
@@ -296,21 +287,7 @@ fn wrstpix2_crc_rejects_corruption_in_header_roots_directory_and_children() {
         ));
     }
 
-    // 3. Corrupt block 0 (inside 4 KiB open prefix) -> open rejects; corrupt block 25
-    //    (past 4 KiB open prefix) -> lazy read rejects with Corrupt.
-    {
-        let (disk, ..) = build();
-        let idx = find_index(&disk);
-        let len = RamMedia::new(&disk).stat(&idx).unwrap().unwrap() as usize;
-        let mut raw = RamMedia::new(&disk).read_range(&idx, 0, len).unwrap();
-        let roots_bytes = u32::from_le_bytes(raw[36..40].try_into().unwrap()) as usize;
-        raw[60 + roots_bytes + 4] ^= 0xff;
-        RamMedia::new(&disk).atomic_replace(&idx, &raw).unwrap();
-        assert!(matches!(
-            Store::open(RamMedia::new(&disk), config(14)),
-            Err(Error::Corrupt { .. })
-        ));
-    }
+    // 3. Corrupt 4 KiB CoW leaf block -> lazy slot read rejects with Corrupt.
     {
         let disk = RamDisk::new();
         let (store, _) = open_ram(&disk, config(15));
@@ -321,12 +298,11 @@ fn wrstpix2_crc_rejects_corruption_in_header_roots_directory_and_children() {
         drop(store.commit(b"c1", Durability::StrictFullSync, ()).unwrap());
         store.checkpoint(&[root], store.last_lsn()).unwrap();
         drop(store);
-        let idx = find_index(&disk);
-        let len = RamMedia::new(&disk).stat(&idx).unwrap().unwrap() as usize;
-        let mut raw = RamMedia::new(&disk).read_range(&idx, 0, len).unwrap();
-        let roots_bytes = u32::from_le_bytes(raw[36..40].try_into().unwrap()) as usize;
-        raw[60 + roots_bytes + 25 * (8 * 24 + 4) + 4] ^= 0xff;
-        RamMedia::new(&disk).atomic_replace(&idx, &raw).unwrap();
+        let blocks = find_page_file(&disk, "blocks-");
+        let mut raw = read_all(&disk, &blocks);
+        // Flip a byte inside leaf block 1 (covering slots 128..255, including leaves[200]).
+        raw[4096 + 40] ^= 0xff;
+        RamMedia::new(&disk).atomic_replace(&blocks, &raw).unwrap();
         let (store, _) = open_ram(&disk, config(15));
         assert!(matches!(
             store.pages().read(leaves[200]),
@@ -334,21 +310,13 @@ fn wrstpix2_crc_rejects_corruption_in_header_roots_directory_and_children() {
         ));
     }
 
-    // 4. Corrupt `mid`'s children section byte -> lazy children read rejects with Corrupt.
+    // 4. Corrupt `mid`'s external children record -> lazy children read rejects with Corrupt.
     {
         let (disk, _root, mid, _leaf) = build();
-        let idx = find_index(&disk);
-        let mut raw = RamMedia::new(&disk)
-            .read_range(
-                &idx,
-                0,
-                RamMedia::new(&disk).stat(&idx).unwrap().unwrap() as usize,
-            )
-            .unwrap();
-        let children_bytes = u64::from_le_bytes(raw[40..48].try_into().unwrap()) as usize;
-        let mid_child_byte = raw.len() - children_bytes;
-        raw[mid_child_byte] ^= 0xff;
-        RamMedia::new(&disk).atomic_replace(&idx, &raw).unwrap();
+        let cname = find_page_file(&disk, "children-");
+        let mut raw = read_all(&disk, &cname);
+        raw[0] ^= 0xff;
+        RamMedia::new(&disk).atomic_replace(&cname, &raw).unwrap();
         let (store, _) = open_ram(&disk, config(14));
         assert!(matches!(
             store.pages().children(mid),

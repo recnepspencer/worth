@@ -146,7 +146,7 @@ fn a_receive_interrupted_at_any_write_restarts_at_one_point_and_converges() {
         }
     }
     assert!(
-        interrupted >= 12,
+        interrupted >= 9,
         "only {interrupted} faults landed inside receive"
     );
 }

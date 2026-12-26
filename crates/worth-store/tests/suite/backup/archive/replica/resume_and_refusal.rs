@@ -83,6 +83,7 @@ fn a_receiver_restart_mid_extension_resumes_from_its_durable_point() {
                 parts: held,
                 base: false,
             }),
+            need: None,
         };
         assert_eq!(replica.staged().unwrap(), Some(staged));
     }
@@ -263,15 +264,16 @@ fn a_refused_or_repeated_part_leaves_the_reported_offer_unchanged() {
             parts: 2,
             base: true,
         }),
+        need: None,
     });
-    assert_eq!(reported(&replica), (held, held));
+    assert_eq!(reported(&replica), (held.clone(), held.clone()));
     assert!(matches!(
         install(&mut replica, &other[2], 3),
         Err(Error::OutsideCoverage)
     ));
-    assert_eq!(reported(&replica), (held, held));
+    assert_eq!(reported(&replica), (held.clone(), held.clone()));
     install(&mut replica, &packets[1], 4).unwrap();
-    assert_eq!(reported(&replica), (held, held));
+    assert_eq!(reported(&replica), (held.clone(), held));
     for packet in &packets[2..] {
         install(&mut replica, packet, 5).unwrap();
     }
@@ -280,6 +282,7 @@ fn a_refused_or_repeated_part_leaves_the_reported_offer_unchanged() {
         point: base,
         token: [5; 32],
         held: None,
+        need: None,
     });
     assert_eq!(reported(&replica), (None, whole));
 }
@@ -298,6 +301,7 @@ fn an_offer_in_parts_is_confirmed_whole_only_after_its_last_part() {
         point: start,
         token: [7; 32],
         held: None,
+        need: None,
     });
     commit_wide(&store, 8);
     let first = send(&store, u64::MAX, &mut cursor).unwrap();
@@ -324,8 +328,9 @@ fn an_offer_in_parts_is_confirmed_whole_only_after_its_last_part() {
             parts: 2,
             base: false,
         }),
+        need: None,
     });
-    assert_eq!(reported(&replica), (held, held));
+    assert_eq!(reported(&replica), (held.clone(), held));
     cursor.resume_part(target, Some(2)).unwrap();
     assert!(matches!(cursor.resume(target), Err(Error::OutsideCoverage)));
     let last = send(&store, u64::MAX, &mut cursor).unwrap();
@@ -338,6 +343,7 @@ fn an_offer_in_parts_is_confirmed_whole_only_after_its_last_part() {
         point: target,
         token: [3; 32],
         held: None,
+        need: None,
     });
     assert_eq!(reported(&replica), (None, whole));
     cursor.resume(target).unwrap();

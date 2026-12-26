@@ -1,25 +1,40 @@
-//! What a receiver resumes from, on the wire: `token || point` for its
-//! durable point, or `token || point || held: u32 || tag (3 base | 4
-//! extension)` for the first `held` parts of the offer for `point`. The
-//! token is the source's own, as its packets carried it, so a source that
-//! checks it never confirms progress it did not offer. A source gives a
-//! packet that completes its offer ([`crate::ReplicaTransfer::completes`])
-//! a token for `point` itself and an earlier part a distinct token for a
-//! held prefix, so a prefix receipt cut down to `token || point` fails.
+//! What a receiver resumes from, on the wire:
+//! - `token || point` for its durable point whole,
+//! - `token || point || held: u32 || tag (3 base | 4 extension)` for the first
+//!   `held` parts of a multipart offer,
+//! - `token || point || offer_digest: [u8; 32] || bits_len: u32 || bits || tag (5)`
+//!   for a `have/need` bitset answering a blob inventory offer.
+//!
+//! Only a packet completing an offer carries the token for `point` itself;
+//! multipart prefixes and `have/need` offers carry a distinct prefix token so
+//! a partial receipt can never pass as a durable confirmation.
+
+use super::extension::EXTENSION_OFFER;
 use super::parts::{BASE_PART, EXTENSION_PART};
 use super::ReplicaStore;
 use crate::{Error, ReplicaPoint};
 
-/// A durable point whole, or a prefix of an offer sent in parts that this
-/// replica holds, which asks the sender to continue from part `held`.
+/// Maximum compact `have/need` bitset size (`32,768` chunks / 8 bits = 4 KiB).
+const MAX_NEED_BITS_BYTES: usize = 4096;
+
+/// A receiver's compact `have/need` bitset answering an offered blob inventory.
 // v2-guard: plain-data
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct BlobNeedResume {
+    pub offer_digest: [u8; 32],
+    pub bits: Vec<u8>,
+}
+
+/// A durable point whole, a held multipart prefix, or a `have/need` response
+/// for the offered successor.
+// v2-guard: plain-data
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ReplicaResume {
     pub point: ReplicaPoint,
-    /// The source's token: for `point` itself without `held`, else for a
-    /// held prefix of its offer.
+    /// The source's token: for `point` itself when whole, else for a prefix.
     pub token: [u8; 32],
     pub held: Option<HeldParts>,
+    pub need: Option<BlobNeedResume>,
 }
 
 /// The parts staged of an offer sent in parts, from its first.
@@ -33,38 +48,73 @@ pub struct HeldParts {
 }
 
 impl ReplicaResume {
+    /// Whether this resume confirms `point` whole (neither multipart prefix nor
+    /// `have/need` inventory response).
+    pub fn is_whole(&self) -> bool {
+        self.held.is_none() && self.need.is_none()
+    }
+
     pub fn to_bytes(&self) -> Vec<u8> {
         let mut out = [self.token.as_slice(), &self.point.to_bytes()].concat();
         if let Some(held) = self.held {
             out.extend_from_slice(&held.parts.to_le_bytes());
             out.push(if held.base { BASE_PART } else { EXTENSION_PART });
+        } else if let Some(need) = &self.need {
+            out.extend_from_slice(&need.offer_digest);
+            let len = u32::try_from(need.bits.len()).unwrap_or(u32::MAX);
+            out.extend_from_slice(&len.to_le_bytes());
+            out.extend_from_slice(&need.bits);
+            out.push(EXTENSION_OFFER);
         }
         out
     }
 
-    /// Parses either form; the caller checks the token.
+    /// Parses any wire form; the caller checks the token against `is_whole()`.
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, Error> {
         let (token, body) = bytes.split_first_chunk::<32>().ok_or(Error::ReplicaRole)?;
-        let (point, held) = match body.split_first_chunk::<44>() {
-            Some((point, [])) => (point, None),
-            Some((point, [a, b, c, d, tag @ (BASE_PART | EXTENSION_PART)])) => {
+        let (point, tail) = body.split_first_chunk::<44>().ok_or(Error::ReplicaRole)?;
+        let (held, need) = match tail {
+            [] => (None, None),
+            [a, b, c, d, tag @ (BASE_PART | EXTENSION_PART)] => {
                 let parts = u32::from_le_bytes([*a, *b, *c, *d]);
                 let base = *tag == BASE_PART;
-                (point, Some(HeldParts { parts, base }))
+                (Some(HeldParts { parts, base }), None)
             }
-            _ => return Err(Error::ReplicaRole),
+            rest => {
+                let Some((&EXTENSION_OFFER, body)) = rest.split_last() else {
+                    return Err(Error::ReplicaRole);
+                };
+                let (digest, len_and_bits) =
+                    body.split_first_chunk::<32>().ok_or(Error::ReplicaRole)?;
+                let (len_bytes, bits) = len_and_bits
+                    .split_first_chunk::<4>()
+                    .ok_or(Error::ReplicaRole)?;
+                let len = usize::try_from(u32::from_le_bytes(*len_bytes))
+                    .map_err(|_| Error::ReplicaRole)?;
+                if len > MAX_NEED_BITS_BYTES || bits.len() != len {
+                    return Err(Error::ReplicaRole);
+                }
+                (
+                    None,
+                    Some(BlobNeedResume {
+                        offer_digest: *digest,
+                        bits: bits.to_vec(),
+                    }),
+                )
+            }
         };
         Ok(Self {
             point: ReplicaPoint::from_bytes(point)?,
             token: *token,
             held,
+            need,
         })
     }
 }
 
 impl ReplicaStore {
-    /// The prefix this replica holds of an offer sent in parts, else its
-    /// durable point whole, else nothing: a base is due.
+    /// The prefix or `have/need` response this replica holds for an offer,
+    /// else its durable point whole, else nothing: a base is due.
     pub fn resume(&self) -> Result<Option<ReplicaResume>, Error> {
         if let Some(staged) = self.staged()? {
             return Ok(Some(staged));
@@ -73,6 +123,7 @@ impl ReplicaStore {
             point,
             token: self.token(),
             held: None,
+            need: None,
         }))
     }
 }

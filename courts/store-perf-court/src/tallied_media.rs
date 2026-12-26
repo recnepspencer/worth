@@ -14,6 +14,12 @@ fn artifact_class(name: &str) -> String {
     if name.starts_with("pages/index") {
         return "pages/index".to_owned();
     }
+    if name.starts_with("pages/blocks-") {
+        return "pages/blocks".to_owned();
+    }
+    if name.starts_with("pages/children-") {
+        return "pages/children".to_owned();
+    }
     if name.starts_with("pages/slots") {
         return "pages/slots".to_owned();
     }

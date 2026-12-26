@@ -51,6 +51,15 @@ fn replica_crashes_around_blob_and_wal_sync_never_lose_an_ack() {
         .act(MAIN, |tx| tx.put_record(principal(4), vec![reference(id)]))
         .unwrap();
     cursor.resume(cut).unwrap();
+    let offer = source.replica_extension(&mut cursor).unwrap().unwrap();
+    assert!(!offer.completes());
+    let probe = follower(&RamDisk::new(), FaultPlan::none());
+    probe.receive(&base, [0; 32]).unwrap();
+    probe.apply().unwrap();
+    probe.receive(&offer.into_bytes(), [0; 32]).unwrap();
+    cursor
+        .resume_with(&probe.resume().unwrap().unwrap())
+        .unwrap();
     let delta = source.replica_extension(&mut cursor).unwrap().unwrap();
     let end = delta.point();
     let bytes = delta.into_bytes();
@@ -281,3 +290,5 @@ fn replica_grant_past_its_expiry_stays_refused_when_the_follower_clock_is_set_ba
     time.shift(-5_000_000);
     assert!(request(3).is_err(), "a clock set back never restores it");
 }
+
+mod reopen_retry;

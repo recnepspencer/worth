@@ -42,7 +42,8 @@ impl RecoveryPoint {
 
 pub struct VerifiedChain {
     base: VerifiedCheckpoint,
-    scratch: Store,
+    blobs: crate::BlobStore,
+    _scratch: Option<Store>,
     records: Vec<RecoveredRecord>,
     points: Vec<RecoveryPoint>,
     ranges: Vec<(std::ops::Range<usize>, BlobCharges)>,
@@ -52,11 +53,14 @@ pub struct VerifiedChain {
 }
 
 impl VerifiedChain {
+    pub(super) fn into_base_parts(self) -> (VerifiedCheckpoint, crate::BlobStore, Option<Store>) {
+        (self.base, self.blobs, self._scratch)
+    }
     pub fn base(&self) -> &VerifiedCheckpoint {
         &self.base
     }
     pub fn blobs(&self) -> &crate::BlobStore {
-        self.scratch.blobs()
+        &self.blobs
     }
     pub fn records(&self) -> &[RecoveredRecord] {
         &self.records
@@ -166,14 +170,16 @@ impl BackupArchive {
         self.start_chain(id, None, limits, Scratch::Ram)
     }
 
-    /// [`Self::verify_base`] with the verified blob store in `scratch`.
-    pub(crate) fn verify_base_in(
+    /// [`Self::verify_base`] streaming verified chunks directly into `target`
+    /// without opening a scratch store.
+    pub(crate) fn verify_base_into(
         &self,
         id: BackupId,
         limits: RecoveryLimits,
+        target: Option<&crate::BlobStore>,
         scratch: Scratch<'_>,
     ) -> Result<VerifiedChain, Error> {
-        self.start_chain(id, None, limits, scratch)
+        self.start_chain_into(id, None, limits, target, scratch)
     }
 
     pub(super) fn start_chain(
@@ -183,10 +189,28 @@ impl BackupArchive {
         limits: RecoveryLimits,
         scratch: Scratch<'_>,
     ) -> Result<VerifiedChain, Error> {
+        self.start_chain_into(id, archive, limits, None, scratch)
+    }
+
+    fn start_chain_into(
+        &self,
+        id: BackupId,
+        archive: Option<ArchiveId>,
+        limits: RecoveryLimits,
+        target: Option<&crate::BlobStore>,
+        scratch: Scratch<'_>,
+    ) -> Result<VerifiedChain, Error> {
         let bytes = self.descriptor(id.attempt)?;
         let home = super::Header::decode(&bytes)?.cut.home;
-        let (scratch, _) = Store::open_shared(scratch.media(), StoreConfig::new(home))?;
-        let base = self.check_base(id, &bytes, limits, Some(scratch.blobs()))?;
+        let (blobs, owned) = match target {
+            Some(target) => (target.clone(), None),
+            None => {
+                let (store, _) = Store::open_shared(scratch.media(), StoreConfig::new(home))?;
+                let blobs = store.blobs().clone();
+                (blobs, Some(store))
+            }
+        };
+        let base = self.check_base(id, &bytes, limits, Some(&blobs))?;
         let receipt = base.receipt();
         let point = RecoveryPoint {
             home,
@@ -205,7 +229,8 @@ impl BackupArchive {
         };
         Ok(VerifiedChain {
             base,
-            scratch,
+            blobs,
+            _scratch: owned,
             records: Vec::new(),
             points: vec![point],
             ranges: Vec::new(),
@@ -256,7 +281,7 @@ impl BackupArchive {
                 None,
                 interval.inventory,
                 limits,
-                Some(chain.blobs()),
+                Some(&chain.blobs),
             )?;
             let next = interval.receipt(prev);
             chain.used.max_logical_bytes += range.logical;

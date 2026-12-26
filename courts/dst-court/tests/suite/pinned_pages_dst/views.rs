@@ -269,8 +269,13 @@ impl Desk {
         let branch = self.branch(rng);
         match rng.weighted(&[34, 18, 16, 10, 8, 5, 4, 4, 4, 4, 2]) {
             1 => {
-                trace.op(step, "checkpoint the home");
-                must(self.home().checkpoint(), None, "a checkpoint").map(drop)
+                if rng.chance(1, 2) {
+                    trace.op(step, "reclaim home pages");
+                    must(self.home().reclaim_pages(), None, "a reclaim").map(drop)
+                } else {
+                    trace.op(step, "checkpoint the home");
+                    must(self.home().checkpoint(), None, "a checkpoint").map(drop)
+                }
             }
             2 if self.views.len() < VIEWS => {
                 trace.op(step, format_args!("hold a view of {branch:?}"));

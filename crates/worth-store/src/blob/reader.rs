@@ -7,6 +7,41 @@ use worth_id::usize_to_u64;
 use crate::blob::{BlobId, BlobStore, ChunkId, CHUNK_BYTES};
 use crate::Error;
 
+/// Read-only view onto a [`BlobStore`]: exposes content reads and outbound
+/// verified copies without any upload, staging, ingestion, or mutation power.
+#[derive(Clone)]
+pub struct BlobReadView {
+    store: BlobStore,
+}
+
+impl BlobReadView {
+    pub(crate) fn new(store: BlobStore) -> Self {
+        Self { store }
+    }
+
+    pub fn read_all(&self, id: BlobId) -> Result<Vec<u8>, Error> {
+        self.store.read_bytes(id, false)
+    }
+
+    pub fn reader(&self, id: BlobId) -> Result<BlobReader, Error> {
+        self.store.reader_quarantining(id, false)
+    }
+
+    pub fn contains(&self, id: BlobId) -> Result<bool, Error> {
+        self.store.contains(id)
+    }
+
+    /// Copies `ids` out of this read-only view into a writable destination store
+    /// without quarantining corrupt source chunks.
+    pub fn copy_blobs(
+        &self,
+        ids: impl IntoIterator<Item = BlobId>,
+        to: &BlobStore,
+    ) -> Result<(), Error> {
+        self.store.copy_verified(to, ids, false).map(drop)
+    }
+}
+
 /// A hold on a stored object and all its chunks. The index and pins
 /// change under one mutex, including when a writer first publishes it.
 pub struct BlobPin {
@@ -22,6 +57,11 @@ impl BlobPin {
 }
 
 impl BlobStore {
+    /// Read-only view onto this blob store (no upload, staging, or ingest power).
+    pub fn read_view(&self) -> BlobReadView {
+        BlobReadView::new(self.clone())
+    }
+
     /// The whole object holds: [`BlobReader::verify_whole`].
     pub(crate) fn verify_object(&self, id: BlobId) -> Result<(), Error> {
         self.reader(id)?.verify_whole()

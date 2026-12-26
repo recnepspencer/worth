@@ -56,7 +56,7 @@ fn a_prefix_receipt_cut_to_its_point_confirms_nothing() {
 
     let _ = draw(&home, editor, 2, &noise(36 * MIB, 2));
     let mut durable = cut;
-    let (end, first) = loop {
+    let (end, _offer) = loop {
         let (point, bytes) = route.next(&source, &r.resume().unwrap()).unwrap().unwrap();
         let now = r.receive(&bytes).unwrap().unwrap();
         if now == durable {
@@ -81,6 +81,17 @@ fn a_prefix_receipt_cut_to_its_point_confirms_nothing() {
         assert!(route.current().unwrap());
         assert!(!delegated());
     };
+    let need_receipt = r.resume().unwrap();
+    assert!(need_receipt.len() > 81);
+    refused(&need_receipt);
+    // Complete the have/need handshake so part 0 of the 3-part stream lands.
+    route
+        .acknowledge(&source, &need_receipt, Some(end))
+        .unwrap();
+    assert!(!delegated());
+    let (point, first) = route.next(&source, &need_receipt).unwrap().unwrap();
+    assert_eq!(point, end);
+    assert_eq!(r.receive(&first).unwrap(), Some(durable));
     let held = r.resume().unwrap();
     assert_eq!(held.len(), 81);
     refused(&held);

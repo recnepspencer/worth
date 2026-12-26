@@ -1,39 +1,49 @@
-//! Lazy handle onto a durable `WRSTPIX2` page index with single `<= 4 KiB`
-//! cold-open prefix read, bounded block cache, and bounded on-demand children reads.
+//! Lazy handle onto a durable `WRSTPIX3` copy-on-write paged index with single
+//! `<= 4 KiB` cold-open root read, bounded 4 KiB CoW block caches, and bounded
+//! on-demand external children reads.
+
+mod meta;
 
 use std::collections::BTreeSet;
 
 use worth_id::usize_to_u64;
 
-use crate::pages::index_cache::{BlockCache, ChildrenCache};
+pub(super) use meta::groups_per_subtree;
+
+use crate::pages::index_cache::{BlockCache, ChildrenCache, InternalCache};
 use crate::pages::index_wire::{
-    block_wire_bytes, children_wire_bytes, decode_block, decode_children, decode_header,
-    decode_roots, DiskSlot, IndexContext, InlineRoots, ENTRIES_PER_BLOCK, FULL_BLOCK_BYTES,
-    HEADER_BYTES, MAX_CHILDREN_RECORD_BYTES, MAX_PREFIX_BYTES, MAX_ROOTS_BYTES,
-    MIN_ROOT_RECORD_BYTES,
+    decode_header, decode_roots, BlockPtr, DiskSlot, IndexContext, InlineRoots, HEADER_BYTES,
+    MAX_PREFIX_BYTES, MAX_ROOTS_BYTES, MIN_ROOT_RECORD_BYTES, SLOTS_PER_LEAF,
 };
 use crate::{Error, Media, PageRef};
 
-const READ_WINDOW_BLOCKS: u64 = 16;
-const SCAN_BATCH_BLOCKS: u64 = 256;
-
-/// Lazy handle onto a durable `WRSTPIX2` page index.
-pub(super) struct DiskIndex {
-    pub(super) name: String,
+/// Immutable metadata snapshot of a published `DiskIndex` for lock-free
+/// off-mutex checkpoint encoding.
+#[derive(Clone)]
+pub(super) struct DiskMeta {
     pub(super) ctx: IndexContext,
     pub(super) slot_count: u64,
     pub(super) min_new_generation: u64,
     pub(super) free_count: u64,
-    pub(super) entries_offset: u64,
-    pub(super) children_offset: u64,
+    pub(super) arena: u64,
+    pub(super) root_ptr: BlockPtr,
+    pub(super) next_block_id: u64,
+    pub(super) tree_height: u32,
     pub(super) children_bytes: u64,
     pub(super) roots: InlineRoots,
+}
+
+/// Lazy handle onto a durable `WRSTPIX3` copy-on-write page index.
+pub(super) struct DiskIndex {
+    pub(super) name: String,
+    pub(super) meta: DiskMeta,
     cache: BlockCache,
+    internal_cache: InternalCache,
     children_cache: ChildrenCache,
 }
 
 impl DiskIndex {
-    /// Opens an existing `WRSTPIX2` file in a single `<= 4 KiB` prefix read.
+    /// Opens an existing `WRSTPIX3` index root in a single `<= 4 KiB` read.
     pub(super) fn open(
         media: &dyn Media,
         name: String,
@@ -44,40 +54,22 @@ impl DiskIndex {
             .stat(&name)?
             .ok_or_else(|| Error::NotFound { name: name.clone() })?;
         if file_len < usize_to_u64(HEADER_BYTES) {
-            return Err(Error::corrupt(&name, 0, "truncated WRSTPIX2 header"));
+            return Err(Error::corrupt(&name, 0, "truncated WRSTPIX3 header"));
         }
         let max_prefix = usize_to_u64(MAX_PREFIX_BYTES);
         let initial_len = usize::try_from(file_len.min(max_prefix)).unwrap_or(MAX_PREFIX_BYTES);
         let prefix = media.read_range(&name, 0, initial_len)?;
         let header_slice = prefix
             .get(..HEADER_BYTES)
-            .ok_or_else(|| Error::corrupt(&name, 0, "short WRSTPIX2 header"))?;
+            .ok_or_else(|| Error::corrupt(&name, 0, "short WRSTPIX3 header"))?;
         let hdr = decode_header(&name, header_slice, file_len, ctx)?;
-        let roots_end = usize::try_from(hdr.entries_offset)
+        let roots_end = usize::try_from(usize_to_u64(HEADER_BYTES) + hdr.roots_bytes)
             .map_err(|_| Error::corrupt(&name, 36, "roots section exceeds prefix"))?;
         let roots_slice = prefix
             .get(HEADER_BYTES..roots_end)
             .ok_or_else(|| Error::corrupt(&name, usize_to_u64(HEADER_BYTES), "short roots"))?;
         let (roots, free_hints) = decode_roots(&name, roots_slice, ctx, &hdr)?;
 
-        let mut cache = BlockCache::preallocated();
-        let per_block = usize_to_u64(ENTRIES_PER_BLOCK);
-        let total_blocks = hdr.slot_count.div_ceil(per_block);
-        let mut cursor = roots_end;
-        for block in 0..total_blocks {
-            let rem = hdr
-                .slot_count
-                .saturating_sub(block * per_block)
-                .min(per_block);
-            let count = usize::try_from(rem).unwrap_or(ENTRIES_PER_BLOCK);
-            let len = block_wire_bytes(count);
-            let Some(raw) = prefix.get(cursor..cursor + len) else {
-                break;
-            };
-            let decoded = decode_block(&name, block, raw, count, ctx, hdr.children_bytes)?;
-            cache.insert(block, decoded);
-            cursor += len;
-        }
         let distinct_expected: BTreeSet<u64> = expected_roots.iter().map(|r| r.slot()).collect();
         let max_inline_slots =
             MAX_ROOTS_BYTES.saturating_sub(8 + free_hints.len() * 16) / MIN_ROOT_RECORD_BYTES;
@@ -92,37 +84,35 @@ impl DiskIndex {
                     return Err(Error::corrupt(
                         &name,
                         usize_to_u64(HEADER_BYTES),
-                        "manifest root mismatched in WRSTPIX2",
+                        "manifest root mismatched in WRSTPIX3",
                     ));
                 }
             } else if !overflow_possible || expected.slot() >= hdr.slot_count {
                 return Err(Error::corrupt(
                     &name,
                     usize_to_u64(HEADER_BYTES),
-                    "manifest root absent or out of bounds in WRSTPIX2",
-                ));
-            } else if let Some(entry) = cache.slot(expected.slot())
-                && (!entry.live || entry.generation != expected.generation())
-            {
-                return Err(Error::corrupt(
-                    &name,
-                    usize_to_u64(HEADER_BYTES),
-                    "manifest overflow root mismatched in WRSTPIX2 directory",
+                    "manifest root absent or out of bounds in WRSTPIX3",
                 ));
             }
         }
+        let meta = DiskMeta {
+            ctx,
+            slot_count: hdr.slot_count,
+            min_new_generation: hdr.min_new_generation,
+            free_count: hdr.free_count,
+            arena: hdr.arena,
+            root_ptr: hdr.root_ptr,
+            next_block_id: hdr.next_block_id,
+            tree_height: hdr.tree_height,
+            children_bytes: hdr.children_bytes,
+            roots,
+        };
         Ok((
             Self {
                 name,
-                ctx,
-                slot_count: hdr.slot_count,
-                min_new_generation: hdr.min_new_generation,
-                free_count: hdr.free_count,
-                entries_offset: hdr.entries_offset,
-                children_offset: hdr.children_offset,
-                children_bytes: hdr.children_bytes,
-                roots,
-                cache,
+                meta,
+                cache: BlockCache::default(),
+                internal_cache: InternalCache::default(),
                 children_cache: ChildrenCache::default(),
             },
             free_hints,
@@ -131,178 +121,103 @@ impl DiskIndex {
 
     pub(super) fn from_published(
         name: String,
-        ctx: IndexContext,
-        counts: (u64, u64, u64),
-        layout: (u64, u64, u64),
-        roots: InlineRoots,
-        caches: (BlockCache, ChildrenCache),
+        meta: DiskMeta,
+        caches: (BlockCache, InternalCache, ChildrenCache),
     ) -> Self {
-        let (slot_count, min_new_generation, free_count) = counts;
-        let (entries_offset, children_offset, children_bytes) = layout;
-        let (cache, children_cache) = caches;
+        let (cache, internal_cache, children_cache) = caches;
         Self {
             name,
-            ctx,
-            slot_count,
-            min_new_generation,
-            free_count,
-            entries_offset,
-            children_offset,
-            children_bytes,
-            roots,
+            meta,
             cache,
+            internal_cache,
             children_cache,
         }
     }
 
-    pub(super) fn children_for(
+    pub(super) fn snapshot_meta(&self) -> DiskMeta {
+        self.meta.clone()
+    }
+
+    pub(super) fn snapshot_caches(&self) -> (BlockCache, InternalCache, ChildrenCache) {
+        (
+            self.cache.clone(),
+            self.internal_cache.clone(),
+            self.children_cache.clone(),
+        )
+    }
+
+    pub(super) fn snapshot_internals(&self) -> InternalCache {
+        self.internal_cache.clone()
+    }
+
+    pub(super) fn slot_count(&self) -> u64 {
+        self.meta.slot_count
+    }
+
+    pub(super) fn min_new_generation(&self) -> u64 {
+        self.meta.min_new_generation
+    }
+
+    pub(super) fn free_count(&self) -> u64 {
+        self.meta.free_count
+    }
+
+    pub(super) fn arena(&self) -> u64 {
+        self.meta.arena
+    }
+
+    pub(super) fn cached_slot(&self, slot: u64) -> Option<Option<DiskSlot>> {
+        if slot >= self.meta.slot_count {
+            return Some(None);
+        }
+        if let Some(&(entry, _)) = self.meta.roots.get(&slot) {
+            return Some(Some(entry));
+        }
+        self.cache.slot(slot).map(Some)
+    }
+
+    pub(super) fn insert_loaded_leaf(
         &mut self,
-        media: &dyn Media,
-        page: PageRef,
-    ) -> Result<Vec<PageRef>, Error> {
+        ctx: IndexContext,
+        group: u64,
+        leaf: [DiskSlot; SLOTS_PER_LEAF],
+        internals: &InternalCache,
+    ) {
+        if self.meta.ctx == ctx {
+            self.cache.insert(group, leaf);
+            self.internal_cache.merge(internals);
+        }
+    }
+
+    pub(super) fn cached_children(&self, page: PageRef) -> Option<Vec<PageRef>> {
         if let Some(children) = self
+            .meta
             .roots
             .get(&page.slot())
             .and_then(|(_, children)| children.as_deref())
         {
-            return Ok(children.to_vec());
+            return Some(children.to_vec());
         }
         if let Some(children) = self.children_cache.get(page.slot(), page.generation()) {
-            return Ok(children.to_vec());
+            return Some(children.to_vec());
         }
-        let entry = self
-            .slot(media, page.slot())?
-            .ok_or_else(|| Error::PageMissing {
-                slot: page.slot(),
-                generation: page.generation(),
-            })?;
-        let decoded = if !entry.live || entry.child_count == 0 {
-            Vec::new()
-        } else {
-            let raw = self.read_children_raw(media, entry)?;
-            decode_children(
-                &self.name,
-                (page.slot(), entry.generation),
-                &raw,
-                entry.child_count,
-                self.ctx,
-            )?
-        };
-        self.children_cache
-            .insert(page.slot(), page.generation(), decoded.clone());
-        Ok(decoded)
-    }
-
-    pub(super) fn slot(&mut self, media: &dyn Media, slot: u64) -> Result<Option<DiskSlot>, Error> {
-        if slot >= self.slot_count {
-            return Ok(None);
-        }
-        if let Some(&(entry, _)) = self.roots.get(&slot) {
-            return Ok(Some(entry));
-        }
-        let per_block = usize_to_u64(ENTRIES_PER_BLOCK);
-        let block = slot / per_block;
-        let index = usize::try_from(slot % per_block).unwrap_or(0);
-        if let Some(entries) = self.cache.get(block) {
-            return Ok(entries.get(index).copied());
-        }
-        self.load_window(media, block)?;
-        Ok(self
-            .cache
-            .get(block)
-            .and_then(|entries| entries.get(index).copied()))
-    }
-
-    pub(super) fn read_children_raw(
-        &self,
-        media: &dyn Media,
-        entry: DiskSlot,
-    ) -> Result<Vec<u8>, Error> {
-        let len = children_wire_bytes(&self.name, entry.child_count)?;
-        if len > MAX_CHILDREN_RECORD_BYTES
-            || entry
-                .child_offset
-                .checked_add(usize_to_u64(len))
-                .is_none_or(|end| end > self.children_bytes)
+        if let Some(Some(entry)) = self.cached_slot(page.slot())
+            && (!entry.live || entry.child_count == 0)
         {
-            return Err(Error::corrupt(
-                &self.name,
-                self.children_offset,
-                "children record out of bounds",
-            ));
+            return Some(Vec::new());
         }
-        let offset = self
-            .children_offset
-            .checked_add(entry.child_offset)
-            .ok_or_else(|| Error::corrupt(&self.name, self.children_offset, "children offset"))?;
-        media.read_range(&self.name, offset, len)
+        None
     }
 
-    pub(super) fn for_each_slot(
-        &self,
-        media: &dyn Media,
-        mut visit: impl FnMut(u64, DiskSlot) -> Result<(), Error>,
-    ) -> Result<(), Error> {
-        let per_block = usize_to_u64(ENTRIES_PER_BLOCK);
-        let total_blocks = self.slot_count.div_ceil(per_block);
-        let mut block = 0u64;
-        while block < total_blocks {
-            let batch_blocks = (total_blocks - block).min(SCAN_BATCH_BLOCKS);
-            let start_offset = self.entries_offset + block * usize_to_u64(FULL_BLOCK_BYTES);
-            let batch_len: usize = (block..block + batch_blocks)
-                .map(|b| block_wire_bytes(self.block_entries(b)))
-                .sum();
-            let raw = media.read_range(&self.name, start_offset, batch_len)?;
-            let mut pos = 0usize;
-            for b in block..block + batch_blocks {
-                let count = self.block_entries(b);
-                let len = block_wire_bytes(count);
-                let slice = raw
-                    .get(pos..pos + len)
-                    .ok_or_else(|| Error::corrupt(&self.name, start_offset, "short block batch"))?;
-                let entries =
-                    decode_block(&self.name, b, slice, count, self.ctx, self.children_bytes)?;
-                let base_slot = b * per_block;
-                for (i, &entry) in entries.iter().take(count).enumerate() {
-                    visit(base_slot + usize_to_u64(i), entry)?;
-                }
-                pos += len;
-            }
-            block += batch_blocks;
+    pub(super) fn insert_loaded_children(
+        &mut self,
+        ctx: IndexContext,
+        page: PageRef,
+        children: Vec<PageRef>,
+    ) {
+        if self.meta.ctx == ctx {
+            self.children_cache
+                .insert(page.slot(), page.generation(), children);
         }
-        Ok(())
-    }
-
-    pub(super) fn block_entries(&self, block: u64) -> usize {
-        let per_block = usize_to_u64(ENTRIES_PER_BLOCK);
-        let rem = self
-            .slot_count
-            .saturating_sub(block * per_block)
-            .min(per_block);
-        usize::try_from(rem).unwrap_or(ENTRIES_PER_BLOCK)
-    }
-
-    fn load_window(&mut self, media: &dyn Media, block: u64) -> Result<(), Error> {
-        let per_block = usize_to_u64(ENTRIES_PER_BLOCK);
-        let total_blocks = self.slot_count.div_ceil(per_block);
-        let start = (block / READ_WINDOW_BLOCKS) * READ_WINDOW_BLOCKS;
-        let end = (start + READ_WINDOW_BLOCKS).min(total_blocks);
-        let start_offset = self.entries_offset + start * usize_to_u64(FULL_BLOCK_BYTES);
-        let total_len: usize = (start..end)
-            .map(|b| block_wire_bytes(self.block_entries(b)))
-            .sum();
-        let raw = media.read_range(&self.name, start_offset, total_len)?;
-        let mut pos = 0usize;
-        for b in start..end {
-            let count = self.block_entries(b);
-            let len = block_wire_bytes(count);
-            let slice = raw
-                .get(pos..pos + len)
-                .ok_or_else(|| Error::corrupt(&self.name, start_offset, "short block window"))?;
-            let decoded = decode_block(&self.name, b, slice, count, self.ctx, self.children_bytes)?;
-            self.cache.insert(b, decoded);
-            pos += len;
-        }
-        Ok(())
     }
 }

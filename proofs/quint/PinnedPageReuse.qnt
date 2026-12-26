@@ -21,23 +21,24 @@
 //   `published` in crates/worth-store/src/pages/node_store.rs
 // - LinksRetiring: between plan and publication nothing new may name a page
 //   the plan retires.
-//   `linkable` in crates/worth-store/src/pages/node_store.rs
+//   `pin_root` in crates/worth-store/src/pages/node_store.rs,
+//   `allocate_validated_off_lock` in crates/worth-store/src/pages/node_store/write.rs
 // - ReusesGeneration: every allocation of a slot takes a newer generation.
-//   `allocate` in crates/worth-store/src/pages/table/allocation.rs
+//   `try_allocate` in crates/worth-store/src/pages/table/allocation.rs
 // - DropsGenFloor: truncating trailing free slots advances persisted
 //   `min_new_generation` strictly above every trimmed generation so
 //   post-crash extension never re-mints a retired `(slot, gen)`.
-//   `finish` in crates/worth-store/src/pages/index_encode.rs
+//   `encode_compacted` in crates/worth-store/src/pages/cow_reclaim.rs
 // - IndexesUnwritten: a page is in its slot before an index names it.
-//   `write_index` in crates/worth-store/src/pages/node_store.rs
+//   `checkpoint` in crates/worth-store/src/pages/node_store.rs
 // - InstallsRetired: a read from the media enters the cache only if its page
 //   is still live.
 //   `read` in crates/worth-store/src/pages/node_store.rs
 // - IgnoresSnapshots: a checkpoint keeps the index a snapshot shares, and
 //   until a later one finds it released neither allocates a slot it names
 //   live nor cuts the slots file below its end.
-//   `supersede`, `reads` and `readable_end` in
-//   crates/worth-store/src/pages/table/retained.rs, `allocate` in
+//   `supersede`, `reads_cached` and `readable_end` in
+//   crates/worth-store/src/pages/table/retained.rs, `try_allocate` in
 //   crates/worth-store/src/pages/table/allocation.rs
 // - ForgetsSnapshots: an open keeps the replaced index a snapshot shares.
 //   `retain` in crates/worth-store/src/pages/table/retained.rs
@@ -51,15 +52,18 @@
 //
 // Modeled Rust paths:
 // - crates/worth-store/src/pages/node_store.rs: write, read, pin_root,
-//   checkpoint, write_index, published, abandoned, linkable;
+//   checkpoint, reclaim, published, abandoned;
+// - crates/worth-store/src/pages/node_store/write.rs:
+//   allocate_validated_off_lock;
 // - crates/worth-store/src/pages/write_back.rs: write_back;
-// - crates/worth-store/src/pages/table.rs: live, commit_published,
-//   encode_index, open_index;
-// - crates/worth-store/src/pages/table/allocation.rs: allocate, readmit;
+// - crates/worth-store/src/pages/table.rs: live_cached, commit_published,
+//   open_index;
+// - crates/worth-store/src/pages/table/allocation.rs: try_allocate, readmit;
 // - crates/worth-store/src/pages/table/retained.rs: supersede, retain,
 //   readable_end;
 // - crates/worth-store/src/store/snapshot.rs: open_snapshot;
-// - crates/worth-store/src/pages/index_encode.rs: finish;
+// - crates/worth-store/src/pages/cow_reclaim.rs: encode_compacted;
+// - crates/worth-store/src/pages/cow_encode.rs: encode_incremental;
 // - crates/worth-store/src/pages/collection.rs: reachable, retirement_plan;
 // - crates/worth-store/src/pages/pins.rs: RootPin;
 // - crates/worth-store/src/checkpoint.rs: checkpoint_inner.
@@ -195,7 +199,7 @@ module PinnedPageReuse {
   pure val empty = opened(noIndex, SLOTS.mapBy(_ => noBytes), noIndex)
 
   pure def refOf(w: St, slot: int): Ref = { slot: slot, gen: w.pages.get(slot).gen }
-  // `PageTable::live`.
+  // `PageTable::live_cached`.
   pure def isLive(w: St, page: Ref): bool =
     SLOTS.contains(page.slot) and page.slot < w.slotCount
       and w.pages.get(page.slot).live and w.pages.get(page.slot).gen == page.gen
@@ -212,7 +216,7 @@ module PinnedPageReuse {
   // The slots a page may be written to: none a retained index reads.
   pure def allocatable(w: St): Set[int] = SLOTS.filter(k =>
     not(w.pages.get(k).live) and not(w.retained.pages.get(k).live))
-  // `PageTable::allocate`: reuse the lowest interior free slot at `prev + 1`,
+  // `PageTable::try_allocate`: reuse the lowest interior free slot at `prev + 1`,
   // or extend `slotCount` at `minNewGen`. A tail slot a retained index reads
   // is passed over, and listed free one generation below the floor.
   pure def allocated(w: St, child: Ref): St = {
@@ -259,7 +263,7 @@ module PinnedPageReuse {
     }) }
   }
 
-  // `write_back` of one page. The slots sync once, in `write_index`,
+  // `write_back` of one page. The slots sync once, in `checkpoint`,
   // before an index names it; a crash keeps a page no durable index names
   // or loses it, and either way no reader can reach it.
   pure def writtenBack(w: St, slot: int): St =
@@ -273,7 +277,7 @@ module PinnedPageReuse {
   pure def retired(w: St, retiring: Set[int]): St = { ...w, retiring: Set(),
     pages: SLOTS.mapBy(k => if (retiring.contains(k)) { ...w.pages.get(k), live: false } else w.pages.get(k)),
     frames: SLOTS.mapBy(k => if (retiring.contains(k)) noBytes else w.frames.get(k)) }
-  // `PagesInner::checkpoint` + `IndexBuilder::finish`: plan, write back,
+  // `PagedNodeStore::reclaim` + `cow_reclaim::encode_compacted`: plan, write back,
   // trim trailing free/retiring slots, advance `minNewGen`, and write index.
   pure def plan(w: St): St = if (w.planned or w.head == noRef) w else {
     val roots = Set(w.head).union(READERS.filter(i => w.readers.get(i).held and defect != "ignore-pins")

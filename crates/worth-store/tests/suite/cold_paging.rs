@@ -92,7 +92,7 @@ fn one_hundred_pinned_undo_roots_page_back_in_cold_under_a_tight_envelope() {
 
     let oldest = pins[0].root();
     drop(pins);
-    let receipt = store.checkpoint(&[latest], store.last_lsn()).unwrap();
+    let receipt = store.reclaim_pages(&[latest], store.last_lsn()).unwrap();
     assert_eq!(
         receipt.retired_pages,
         2 * (VERSIONS - 1),

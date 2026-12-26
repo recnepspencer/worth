@@ -6,7 +6,7 @@ use std::sync::Arc;
 use worth_store::PageRef;
 use worth_value::{decode_admitted, encode_column, DecodeBudget};
 
-use super::body::{read_body, write_body};
+use super::body::read_body;
 use super::codec::{Incoming, Outgoing, PageCodec};
 use super::node::digest;
 use super::Pages;
@@ -67,7 +67,7 @@ impl<T: PageCodec> PageCodec for Spilled<T> {
                 match pages.remembered(key) {
                     Some(page) => page,
                     None => {
-                        let page = write_body(pages.writer()?, &body, &links)?;
+                        let page = pages.write_body(&body, &links)?;
                         pages.persisted();
                         pages.remember(key, page);
                         page

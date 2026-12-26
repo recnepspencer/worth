@@ -8,8 +8,8 @@ use worth_query_decl::{
     WorthAction, WorthSchema,
 };
 use worth_query_host::{
-    Acted, CursorKey, EntityId, Home, HomeConfig, RamDisk, RamMedia, ReadReplica, ReplicaPoint,
-    ReplicaSite, Run,
+    Acted, CursorKey, EntityId, Home, HomeConfig, Media, RamDisk, RamMedia, ReadReplica,
+    ReplicaConfig, ReplicaPoint, ReplicaSite, Run,
 };
 
 pub const MIB: usize = 1 << 20;
@@ -135,10 +135,10 @@ fn a_base_and_an_extension_past_one_packet_reach_a_follower_in_parts() {
     assert!(source.next(peer, &r.resume().unwrap()).unwrap().is_none());
 
     draw(&home, editor, 2, &noise(36 * MIB, 2));
-    // Commits under one packet land whole; the wide one stages its first
-    // part, which moves nothing durable.
+    // Commits under one packet land whole; the wide one negotiates its blob
+    // inventory offer and then stages its first part, moving nothing durable.
     let mut durable = cut;
-    let (end, first) = loop {
+    let (end, _offer) = loop {
         let (point, bytes) = next(&r);
         let now = r.receive(&bytes).unwrap().unwrap();
         if now == durable {
@@ -148,10 +148,14 @@ fn a_base_and_an_extension_past_one_packet_reach_a_follower_in_parts() {
         r.apply().unwrap();
         durable = now;
     };
+    // Complete the have/need handshake so part 0 of the 36 MiB stream is staged
+    // on disk before crashing.
+    let (_, first) = next(&r);
+    assert_eq!(r.receive(&first).unwrap(), Some(durable));
     drop(r);
     disk.crash();
     // The reopened follower swept its staged part and resumes from its
-    // durable point; the source rewinds its outstanding offer to part zero.
+    // durable point; the source rewinds its built stream to part zero.
     let r = follower();
     assert_eq!(r.status().unwrap().applied, Some(durable));
     let mut parts = 0;
@@ -171,4 +175,67 @@ fn a_base_and_an_extension_past_one_packet_reach_a_follower_in_parts() {
     r.apply().unwrap();
     assert_eq!(r.status().unwrap().main_head, Some(head()));
     assert!(source.next(peer, &r.resume().unwrap()).unwrap().is_none());
+}
+
+#[test]
+fn read_replica_automatically_checkpoints_and_retires_wal_on_configured_cadence() {
+    let (home, _) = Home::<Sheets>::open(RamMedia::new(&RamDisk::new()), config()).unwrap();
+    let editor = principal(&home, "editor", EDITOR);
+    let peer = entrant(&home, "peer");
+    let ability = Operations::Replicate.ability();
+    let site = ReplicaSite::new(
+        [7; 32],
+        [8; 32],
+        1,
+        ability,
+        [9; 32],
+        (b"source-auto-ckpt", b"follower-auto-ckpt"),
+    )
+    .unwrap();
+    grant(&home, ("replicate", peer), &[ability], site.target(HOME));
+    draw(&home, editor, 1, b"seed-drawing");
+    let source = home.replica_source(site.clone()).unwrap();
+    let disk = RamDisk::new();
+    let replica_cfg = config().replica(ReplicaConfig::new().checkpoint_every_records(6));
+    let open_follower = || {
+        Home::<Sheets>::builder(RamMedia::new(&disk), replica_cfg.clone())
+            .open_replica(site.clone())
+            .unwrap()
+    };
+    let r = open_follower();
+    let (_, base) = source.next(peer, &r.resume().unwrap()).unwrap().unwrap();
+    r.receive(&base).unwrap();
+    r.apply().unwrap();
+
+    for n in 2..=15u64 {
+        draw(&home, editor, n, format!("sheet-{n}").as_bytes());
+        while let Some((_, pkt)) = source.next(peer, &r.resume().unwrap()).unwrap() {
+            r.receive(&pkt).unwrap();
+            r.apply().unwrap();
+        }
+    }
+    let expected_head = home.session(editor).unwrap().pin().unwrap().commit();
+    assert_eq!(r.status().unwrap().main_head, Some(expected_head));
+    // Periodic automatic checkpoints must have produced a new page index generation (> 1)
+    // and bounded WAL segments.
+    let indexes: Vec<String> = RamMedia::new(&disk)
+        .list("pages")
+        .unwrap()
+        .into_iter()
+        .filter(|n| n.starts_with("index-"))
+        .collect();
+    assert_eq!(indexes.len(), 1);
+    assert_ne!(
+        indexes[0], "index-0000000000000001",
+        "replica should have automatically checkpointed past base index-1"
+    );
+    drop(r);
+    disk.crash();
+
+    let reopened = open_follower();
+    assert_eq!(reopened.status().unwrap().main_head, Some(expected_head));
+    assert!(source
+        .next(peer, &reopened.resume().unwrap())
+        .unwrap()
+        .is_none());
 }
