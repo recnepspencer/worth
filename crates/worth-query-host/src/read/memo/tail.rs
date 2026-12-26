@@ -57,12 +57,24 @@ pub(super) fn fields(
                     table: row.table(),
                     aspects: aspects.clone(),
                 };
-                let name = projections.get(&key).copied().unwrap_or(decl.name());
-                // Batch target rows can have a projection different from the
-                // producer. Only a whole-row dependency may widen it.
-                if !projections.contains_key(&key) && decl.memo_footprint().is_some() {
+                // The durable tail names a recipe. Prefer an exact projection,
+                // then widen only within the same table. Empty means whole row.
+                let Some(name) = projections.get(&key).copied().or_else(|| {
+                    projections.iter().find_map(|(read, &name)| {
+                        let Read::Table {
+                            table,
+                            aspects: held,
+                        } = read
+                        else {
+                            return None;
+                        };
+                        let covers =
+                            held.is_empty() || (!aspects.is_empty() && held.is_superset(aspects));
+                        (*table == row.table() && covers).then_some(name)
+                    })
+                }) else {
                     return Ok(None);
-                }
+                };
                 named.entry(name).or_default().push(*row);
                 continue;
             }

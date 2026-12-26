@@ -246,8 +246,9 @@ impl<P> PinnedSnapshot<P> {
                             persisted::recall(pinned, decl, &reading, &disclosure)?
                                 .or_else(|| dependencies::fork(pinned, &disclosure, key))
                         {
-                            promote = call.inherited.deferred;
-                            leader.recalled(Arc::new(cached), !promote)
+                            let stable = !disclosure.fenced_by_another();
+                            promote = stable && call.inherited.deferred;
+                            leader.recalled(Arc::new(cached), stable && !promote)
                         } else {
                             break (disclosure, Some((key, Some(leader))));
                         }

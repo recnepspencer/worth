@@ -10,7 +10,7 @@ const SHARED: ScopeKey = ScopeKey::DEFAULT;
 #[derive(Debug, Eq, PartialEq, WorthProjection)]
 #[worth(of = Node)]
 pub(super) struct Label {
-    label: BoundedString<16>,
+    pub(super) label: BoundedString<16>,
 }
 
 #[derive(WorthProjection)]

@@ -122,17 +122,29 @@ fn an_expired_position_still_hits_the_exact_basis() {
     let read = || readings(&home, &first, &ids[..1]);
     assert_eq!(read(), [(0, Memo::Produced)]);
     let diag = home.diagnostics();
-    for n in 1..=4096 {
+    let mut second = None;
+    for n in 1..=4097 {
         editor
             .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
                 w.set(ids[1], Part::X, n + 1)
             })
             .and_then(Acted::executed)
             .unwrap();
+        if n == 1 {
+            second = Some(editor.pin().unwrap());
+        }
         if n >= 4095 {
             let before = diag.reading_stats();
             assert_eq!(read(), [(0, Memo::Reused)]);
             assert_eq!(diag.reading_stats().compared - before.compared, 0);
+            assert_eq!(
+                readings(&home, second.as_ref().unwrap(), &ids[..1]),
+                [(0, Memo::Reused)]
+            );
+            assert_eq!(
+                diag.reading_stats().compared - before.compared,
+                u64::from(n == 4097)
+            );
         }
     }
 }
@@ -295,5 +307,67 @@ fn alternating_untracked_pins_hit_both_variants() {
                 )]
             );
         }
+    }
+}
+
+#[test]
+fn fork_vector_compares_each_branches_own_disclosure() {
+    use super::*;
+    use crate::suite::{
+        fixture::grant,
+        lean_vectors::{definition, numbers},
+    };
+    use worth_query_host::{Ability, Grant, GrantTarget, Rights, MAIN};
+    let lean = include_str!("../../../../../proofs/lean/HostSoundness/ReadingDisclosure.lean");
+    let vector = numbers(definition(lean, "forkVector"));
+    assert_eq!(vector.len(), 8);
+    for &[parent, forked] in vector.as_chunks::<2>().0 {
+        let (home, editor) = editor_home();
+        let id = parts(&editor, 1)[0];
+        let reader = principal(&home, "reader", &[Ability::Read]);
+        let fork = editor.branches().create("draft").unwrap();
+        grant(
+            &home,
+            ("reader@draft", reader),
+            &[Ability::Read],
+            GrantTarget::Branch(fork),
+        );
+        for (branch, allowed, name) in [(MAIN, parent, "deny-main"), (fork, forked, "deny-draft")] {
+            if allowed == 0 {
+                let g = home.governance();
+                g.grant(&Grant::deny(
+                    g.grant_id(name.as_bytes()),
+                    reader,
+                    Rights::of(&[Ability::Read]),
+                    GrantTarget::Branch(branch),
+                ))
+                .unwrap();
+            }
+        }
+        let session = home.session(reader).unwrap();
+        let read = |branch| {
+            let pin = session.pin_branch(branch).unwrap();
+            observed(&home, || {
+                pin.produce::<PartCount>(Reading::for_rows(b"visible", &[id.id()]), |r| {
+                    Ok(u64::from(r.exists(id)?))
+                })
+                .unwrap()
+            })
+        };
+        assert_eq!(read(MAIN), (parent, Memo::Produced));
+        let expected = if parent == forked {
+            Memo::Reused
+        } else {
+            Memo::Produced
+        };
+        let diag = home.diagnostics();
+        let before = diag.reading_stats().compared;
+        assert_eq!(
+            read(fork),
+            (forked, expected),
+            "parent {parent}, fork {forked}"
+        );
+        assert_eq!(diag.reading_stats().compared - before, 1);
+        assert_eq!(read(fork), (forked, Memo::Reused));
     }
 }

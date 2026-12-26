@@ -49,7 +49,9 @@ pub(super) fn resident(
                     tried.push(id);
                     continue;
                 }
-                if graph.lock()?.confirm(id, at, token) {
+                // A later head can temporarily hide a witness at this pin.
+                // Equality then releases this answer only, never a new span.
+                if disclosure.fenced_by_another() || graph.lock()?.confirm(id, at, token) {
                     return Ok(Some(cached));
                 }
             }
