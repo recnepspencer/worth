@@ -40,6 +40,14 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
             let (field, ty, visibility) = (&f.ident, &f.ty, &f.vis);
             quote!(#visibility #field: #ty)
         });
+    let values = fields.iter().enumerate().map(|(i, f)| {
+        let field = &f.ident;
+        if i == usize::from(partition) {
+            quote!(None)
+        } else {
+            quote!(::worth_query_decl::FieldType::write_slot(open.#field)?)
+        }
+    });
     let namespace = format!("{name}.open");
     Ok(quote! {
         #row
@@ -53,6 +61,9 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
             type Key = (#root, ::std::vec::Vec<::worth_query_decl::EntityId>);
             type Open = #open;
             type Detail = ::worth_query_decl::NoDetail;
+            fn open_slots(open:Self::Open)->Result<Vec<Option<::worth_query_decl::Value>>,::worth_query_decl::Error>{
+                Ok(vec![#(#values),*])
+            }
         }
     })
 }

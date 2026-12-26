@@ -43,7 +43,10 @@ impl DerivedReads<'_, '_> {
 
     /// The one standing row an adjacency names. An emitted row that has
     /// left keeps its authored edges until its names settle.
-    fn sole(&mut self, range: &RangeInclusive<RowKey>) -> Result<Option<EntityId>, Unproduced> {
+    pub(super) fn sole(
+        &mut self,
+        range: &RangeInclusive<RowKey>,
+    ) -> Result<Option<EntityId>, Unproduced> {
         let mut named = Vec::new();
         self.scan_keys(range, |key, _| named.push(key.item()))?;
         let mut standing = None;

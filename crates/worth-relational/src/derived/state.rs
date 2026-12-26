@@ -37,7 +37,11 @@ type TargetsByNode = PTree<NodeId, (Target, RowKey, Bound), Count, HeapNodeStore
 type Bound = Arc<
     dyn Fn(
             &mut GraphReads<'_>,
-            Option<(&RowSpace, &crate::indexes::IndexSet)>,
+            Option<(
+                &RowSpace,
+                &crate::indexes::IndexSet,
+                Option<&crate::schema::Emissions>,
+            )>,
         ) -> Result<(Produced, Probes), worth_signal::Pending>
         + Send
         + Sync,
@@ -200,13 +204,17 @@ impl DerivedState {
             let reader =
                 DerivedReads::new(reads, source, (entity, producer.output), &schema, &fault);
             let mut probes = Probes::default();
-            let value = if let Some((rows, indexes)) = roots.filter(|_| producer.indexed > 0) {
+            let value = if let Some((rows, indexes, prior)) = roots.filter(|_| producer.indexed > 0)
+            {
                 let mut probe = |owner, aspect, query, limit, output: ProbeRows<'_>| {
                     let view = (&schema, indexes, rows);
-                    let lane = Lane::Owner(aspect, owner);
+                    let lane = Lane::of(aspect, owner);
                     RowRegion::select(view, lane, query, limit, output, &mut probes)
                 };
-                reader.with_probe(&mut probe).evaluate(&producer)?
+                reader
+                    .with_prior(prior)
+                    .with_probe(&mut probe)
+                    .evaluate(&producer)?
             } else {
                 reader.evaluate(&producer)?
             };

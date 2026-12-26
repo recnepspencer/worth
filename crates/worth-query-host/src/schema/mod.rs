@@ -4,11 +4,16 @@
 
 mod cells;
 mod class;
+mod coverage;
 mod entity;
 mod follows;
 mod formula;
 mod ids;
 mod index;
+pub use coverage::UndecidedReason;
+mod path_stats;
+pub(crate) use path_stats::PathMeter;
+pub use path_stats::PathStats;
 mod lookups;
 mod naming;
 pub(crate) use naming::lower_scheme;
@@ -50,6 +55,7 @@ use crate::Error;
 /// One tier-one output: the aspect it settles into on `table`'s rows and
 /// the derived declaration the spine settles it by.
 pub(crate) struct ProducedOutput {
+    pub(crate) meter: Option<std::sync::Arc<PathMeter>>,
     pub(crate) producer: &'static str,
     pub(crate) table: TableId,
     pub(crate) aspect: AspectDecl,
@@ -64,6 +70,7 @@ pub(crate) type Outputs<'o> = &'o dyn Fn(
 
 /// A program lowered onto the relational spine.
 pub(crate) struct Lowered {
+    pub(crate) paths: BTreeMap<&'static str, std::sync::Arc<PathMeter>>,
     #[cfg(debug_assertions)]
     pub(crate) settlement: std::sync::Arc<Settlement>,
     pub(crate) schema: Schema,
@@ -135,6 +142,9 @@ impl Lowered {
             // Assembly gave every declared table its own id.
             layouts.insert(decl.table(), layout);
         }
+        for path in program.parts().path_producers {
+            builder = coverage::install(builder, path);
+        }
         builder = class::lower_classes(entities, &mut layouts, builder);
         builder = formula::lower_formulas(entities, &mut layouts, builder)?;
         for decl in entities.iter().filter(|d| d.scope() == RowScope::Branch) {
@@ -190,7 +200,11 @@ impl Lowered {
             )?);
         }
         let mut produced = BTreeMap::new();
+        let mut paths = BTreeMap::new();
         for output in outputs(&layouts, &indexes)? {
+            if let Some(meter) = output.meter {
+                paths.insert(output.producer, meter);
+            }
             produced.insert(output.producer, (output.table, output.aspect.id()));
             builder = builder.aspect(output.aspect).derived(output.derived);
         }
@@ -233,6 +247,7 @@ impl Lowered {
             indexes,
             schemes,
             produced,
+            paths,
         })
     }
 

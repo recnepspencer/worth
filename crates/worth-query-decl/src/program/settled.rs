@@ -42,6 +42,7 @@ pub trait WorthSettledRow: WorthRow<Kind = Settled> {
     type Key: Clone + Ord + 'static;
     type Open: WorthBinaryValue + Eq + 'static;
     type Detail: DetailPayload;
+    fn open_slots(open: Self::Open) -> Result<Vec<Option<crate::Value>>, crate::Error>;
 }
 
 /// A disclosed settlement identity. A witness change replaces it.

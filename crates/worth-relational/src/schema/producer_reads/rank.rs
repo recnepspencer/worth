@@ -340,7 +340,7 @@ impl DerivedReads<'_, '_> {
         let (true, Some(limit)) = (disclosed, limit) else {
             return Ok(());
         };
-        match probe(owner, aspect, query, limit, rows) {
+        match probe(Some(owner), aspect, query, limit, rows) {
             // Found or empty, the answer rests on the whole region.
             Ok(region) => {
                 let read = self.reads.region(self.source, region);

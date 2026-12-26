@@ -13,7 +13,7 @@ use worth_value::{
 const LIVE: &str = include_str!("../../../../proofs/lean/store/BlobLiveSet.lean");
 const EQUALITY: &str = include_str!("../../../../proofs/lean/store/SpillEqualitySeam.lean");
 
-fn lean_vector(lean: &str, name: &str) -> Vec<u64> {
+pub(super) fn lean_vector(lean: &str, name: &str) -> Vec<u64> {
     let start = lean.find(&format!("def {name} ")).expect("the vector");
     let open = start + lean[start..].find('[').expect("a list") + 1;
     let close = open + lean[open..].find(']').expect("a closed list");

@@ -127,3 +127,106 @@ theorem verdicts_conform :
   decide
 
 end WitnessRelease
+
+/-
+Assumptions & Code-Path Map
+A candidate is one ordered trail produced by crates/worth-query-host/src/produce/paths/walk.rs, including
+its substituted containers. Each visible step can consult its own released
+link. A stand-in retains only the released value. The callback is deterministic.
+The input list has one item per discovered path, before disclosure. Waiting
+blocks publication (crates/worth-relational/src/schema/producer_reads/mod.rs). A refused ancestor is
+propagated to all declared descendants. crates/worth-query-host/src/read/settled.rs selects the partition
+before testing for hits. crates/worth-query-host/src/live/settled.rs compares the disclosed results.
+-/
+namespace Paths
+
+inductive Status where
+  | decided | refused | ancestor | waiting
+  deriving DecidableEq, BEq, Repr
+
+def publish (blocked : Bool) (s : Status) : Option Status :=
+  if s = .waiting then none else if blocked then some .ancestor else some s
+
+def coverage (hits : Nat) (blocked : Bool) (s : Status) : List Status :=
+  let _ := hits
+  match publish blocked s with
+  | some .refused => [.refused]
+  | some .ancestor => [.ancestor]
+  | _ => []
+
+theorem coverage_is_complete (hits : Nat) (blocked : Bool) (s : Status) :
+    coverage hits blocked s =
+      (if s = .waiting then [] else if blocked then [.ancestor]
+       else if s = .decided then [] else [s]) ∧
+    (publish blocked s = none ↔ s = .waiting) := by
+  cases s <;> cases blocked <;> simp [coverage, publish]
+
+structure Path where
+  key : Nat
+  witnesses : List Nat
+  standIn : Option Nat
+  box : Nat
+  recipe : Nat
+  blocked : Bool
+  status : Status
+  deriving DecidableEq
+
+def visible (read : Nat → Bool) (p : Path) : Bool :=
+  p.witnesses.all read && p.standIn.all read
+
+def released (p : Path) : Path := {p with recipe := 0}
+
+def result (p : Path) : Nat × Option Nat × List Status :=
+  let hit := if publish p.blocked p.status = some .decided then some p.box else none
+  (p.key, hit, coverage 0 p.blocked p.status)
+
+def settle (ps : List Path) := ps.map fun p => (p, result p)
+
+def disclose (read : Nat → Bool) (ps : List Path) :=
+  ((settle ps).filter fun row => visible read row.1).map Prod.snd
+
+def inputs (read : Nat → Bool) (ps : List Path) :=
+  (ps.filter fun p => p.witnesses.all read && p.standIn.all read).map released
+
+theorem settle_commutes_with_visibility (read : Nat → Bool) (ps : List Path) :
+    disclose read ps = (inputs read ps).map result := by
+  induction ps with
+  | nil => rfl
+  | cons p ps ih =>
+    unfold disclose settle inputs at *
+    simp only [List.map_cons, List.filter_cons, visible]
+    split <;> simp_all [released, result, visible]
+
+def observe (budget : Nat) (read : Nat → Bool) (before ps : List Path) :=
+  if ps.length ≤ budget then
+    some (disclose read ps, decide (disclose read before ≠ disclose read ps))
+  else none
+
+theorem twin_worlds_agree (budget : Nat) (read : Nat → Bool) (before a b : List Path)
+    (left : a.length ≤ budget) (right : b.length ≤ budget)
+    (same : inputs read a = inputs read b) :
+    observe budget read before a = observe budget read before b := by
+  simp only [observe, left, right, ite_true, settle_commutes_with_visibility, same]
+
+def pathVector : List (List Nat) :=
+  [[0, 0, 1, 1], [0, 1, 0, 1], [1, 1, 0, 1], [0, 0, 0, 0]]
+
+theorem path_vectors_conform :
+    pathVector.all (fun v =>
+      (coverage v[0]! (v[1]! == 1) (if v[2]! == 1 then .refused else .decided)).length == v[3]!) = true := by
+  decide
+
+def visibilityVector : List Nat := [0, 0, 0, 0, 0, 0, 0, 1]
+
+def substituted : Path := ⟨1, [0, 1], some 2, 9, 8, false, .decided⟩
+
+def projectionVector : List Nat := [1, 0]
+
+theorem visible_vectors_conform :
+    ((List.range 8).map fun bits =>
+      (visible (fun scope => bits.testBit scope) substituted).toNat) = visibilityVector ∧
+    [((released substituted).box == substituted.box).toNat,
+     ((released substituted).recipe == substituted.recipe).toNat] = projectionVector := by
+  decide
+
+end Paths

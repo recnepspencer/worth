@@ -25,6 +25,8 @@ mod grouped;
 mod page;
 mod ranked;
 mod reduce;
+mod settled;
+pub use settled::{LiveSettled, SettledDelta};
 
 use worth_query_decl::{Counter, FieldType};
 use worth_signal::{Temporal, Tick, TickSpan};

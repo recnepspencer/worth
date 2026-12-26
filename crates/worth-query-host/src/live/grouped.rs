@@ -93,7 +93,7 @@ impl<P, Q: WorthQuery, K: FieldType + Ord> Live<P, Q, Grouped<K>> {
     /// `Delta` names each bucket whose fold changed, in key order, and
     /// `Quiet` means no bucket's did.
     pub fn poll(&mut self) -> Result<GroupFrame<K>, Error> {
-        Ok(match self.drive(evaluate_groups::<P, Q>)? {
+        Ok(match self.evaluate(evaluate_groups::<P, Q>)? {
             Frame::Reset(groups) => Frame::Reset(
                 (groups.iter())
                     .filter_map(|(bucket, aggregate)| {

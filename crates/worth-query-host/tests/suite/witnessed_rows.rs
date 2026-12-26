@@ -4,6 +4,7 @@
 mod access_table;
 mod live_pages;
 mod memos;
+mod paths;
 mod release_vectors;
 
 use worth_query_decl::{

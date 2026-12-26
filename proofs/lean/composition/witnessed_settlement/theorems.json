@@ -1,8 +1,36 @@
 {
-  "imports": ["WitnessRelease"],
+  "imports": [
+    "WitnessRelease"
+  ],
   "theorems": [
-    {"name": "WitnessRelease.release_rechecks_every_witness", "type": "open WitnessRelease in ∀ (pin head : World) (r : Nat), releases pin head r = true ↔ ∀ e ∈ pin.witnesses r, head.reads ((head.at e).getD ((pin.at e).getD 0)) = true"},
-    {"name": "WitnessRelease.verdicts_conform", "type": "open WitnessRelease in held.shows 9 = true ∧ (headVector.map fun h => [(held.posture == (headOf h).posture).toNat, (releases held (headOf h) 9).toNat]) = verdictVector"}
+    {
+      "name": "WitnessRelease.release_rechecks_every_witness",
+      "type": "open WitnessRelease in ∀ (pin head : World) (r : Nat), releases pin head r = true ↔ ∀ e ∈ pin.witnesses r, head.reads ((head.at e).getD ((pin.at e).getD 0)) = true"
+    },
+    {
+      "name": "WitnessRelease.verdicts_conform",
+      "type": "open WitnessRelease in held.shows 9 = true ∧ (headVector.map fun h => [(held.posture == (headOf h).posture).toNat, (releases held (headOf h) 9).toNat]) = verdictVector"
+    },
+    {
+      "name": "Paths.coverage_is_complete",
+      "type": "open Paths in ∀ (hits : Nat) (blocked : Bool) (s : Status), coverage hits blocked s = (if s = .waiting then [] else if blocked then [.ancestor] else if s = .decided then [] else [s]) ∧ (publish blocked s = none ↔ s = .waiting)"
+    },
+    {
+      "name": "Paths.settle_commutes_with_visibility",
+      "type": "open Paths in ∀ (read : Nat → Bool) (ps : List Path), disclose read ps = (inputs read ps).map result"
+    },
+    {
+      "name": "Paths.twin_worlds_agree",
+      "type": "open Paths in ∀ (budget : Nat) (read : Nat → Bool) (before a b : List Path), a.length ≤ budget → b.length ≤ budget → inputs read a = inputs read b → observe budget read before a = observe budget read before b"
+    },
+    {
+      "name": "Paths.path_vectors_conform",
+      "type": "open Paths in pathVector.all (fun v => (coverage v[0]! (v[1]! == 1) (if v[2]! == 1 then .refused else .decided)).length == v[3]!) = true"
+    },
+    {
+      "name": "Paths.visible_vectors_conform",
+      "type": "open Paths in ((List.range 8).map fun bits => (visible (fun scope => bits.testBit scope) substituted).toNat) = visibilityVector ∧ [((released substituted).box == substituted.box).toNat, ((released substituted).recipe == substituted.recipe).toNat] = projectionVector"
+    }
   ],
   "allowed_axioms": []
 }

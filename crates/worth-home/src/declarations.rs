@@ -73,6 +73,19 @@ impl Declarations {
                 .fixed(&ordinal.to_le_bytes())
                 .fixed(&decl.output().get().to_le_bytes())
                 .fixed(&decl.version().to_le_bytes());
+            if let Some(path) = decl.path_inputs() {
+                hash = hash
+                    .fixed(b"path-inputs")
+                    .fixed(&path.start.get().to_le_bytes())
+                    .fixed(&path.members.get().to_le_bytes())
+                    .fixed(&path.inward.to_le_bytes())
+                    .fixed(&path.depth.to_le_bytes())
+                    .fixed(&path.partition.to_le_bytes())
+                    .u64(usize_to_u64(path.fields.len()));
+                for field in &path.fields {
+                    hash = hash.fixed(&field.get().to_le_bytes());
+                }
+            }
             for input in decl.linked_inputs() {
                 let field = input.field;
                 let relation = schema.relation(input.relation)?;

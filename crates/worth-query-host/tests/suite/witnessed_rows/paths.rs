@@ -1,0 +1,334 @@
+mod changes;
+use worth_query_decl::*;
+
+#[derive(WorthSchema)]
+#[worth(entity = "assembly.container")]
+pub struct Container {
+    pub size: i64,
+}
+
+#[derive(WorthSchema)]
+#[worth(entity = "assembly.root")]
+pub struct Root {
+    #[worth(weak_ref = "expansion root")]
+    pub container: EntityRef<Container>,
+}
+
+#[derive(WorthSchema)]
+#[worth(entity = "assembly.step")]
+pub struct Step {
+    #[worth(weak_ref = "membership")]
+    pub container: EntityRef<Container>,
+    #[worth(public_projection)]
+    pub offset: i64,
+    #[worth(sensitive)]
+    pub cost: i64,
+}
+
+#[derive(WorthSchema)]
+#[worth(relation = "assembly.inner", from = Step, to = Container, max_out = 1, cross_context)]
+pub struct Inner {}
+
+#[derive(WorthSchema)]
+#[worth(relation="assembly.supply",from=Step,to=Step,max_out=1,cross_context)]
+pub struct Supply {}
+
+#[derive(WorthSchema)]
+#[worth(entity="assembly.override", disclosed_with=Root)]
+pub struct Override {
+    pub root: EntityRef<Root>,
+    #[worth(weak_ref = "overridden member")]
+    pub member: EntityRef<Step>,
+    #[worth(weak_ref = "replacement assembly")]
+    pub substitute: Option<EntityRef<Container>>,
+}
+
+#[derive(WorthManagedIndex)]
+#[worth(index="assembly.overrides", on=Override, ordered(member))]
+pub struct Overrides;
+
+#[derive(WorthManagedIndex)]
+#[worth(index = "assembly.members", on = Step, ordered(container))]
+pub struct Members;
+
+#[derive(WorthSettledRow)]
+#[worth(settled = "assembly.placed_path", key(root), witnessed_by(path))]
+pub struct PlacedPath {
+    pub root: EntityRef<Root>,
+    pub pose: i64,
+    pub area: SpatialBox<3>,
+}
+
+#[derive(WorthMultikeyIndex)]
+#[worth(index = "assembly.placed_areas", on = PlacedPath, spatial(root; area))]
+pub struct PlacedAreas;
+
+#[derive(WorthPathProducer)]
+#[worth(
+    paths = "assembly.place", root = Root, start = Root::CONTAINER,
+    inward = Inner, steps = Members, row = PlacedPath, max_depth = 64, reads(Step::OFFSET,Override::SUBSTITUTE),linked(Supply,Step::OFFSET)
+)]
+pub struct PlacePaths;
+
+#[derive(WorthProducer)]
+#[worth(producer="assembly.missing",evaluation=fresh,output=u64,reads(PlacedPath))]
+pub struct Missing;
+use crate::suite::fixture::{config, principal, EDITOR};
+use std::sync::{
+    atomic::{AtomicUsize, Ordering},
+    Arc,
+};
+use worth_query_host::{Below, Home, RamDisk, RamMedia, Reached, Run, UndecidedReason, Unproduced};
+
+#[derive(WorthAction)]
+#[worth(
+    action = "assembly.edit",
+    writes(Container, Root, Step, Inner, Supply, Override)
+)]
+pub struct Edit {}
+
+worth_program! {
+    pub struct Assembly;
+    name: "assembly.program", entities: [Container, Root, Step, Override], relations: [Inner, Supply],
+    indexes: [Members, Overrides,PlacedAreas], settled: [PlacedPath], path_producers: [PlacePaths], producers:[Missing],
+    actions:[Edit],authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+}
+
+fn area(position: i64) -> SpatialBox<3> {
+    SpatialBox::new([position as f64; 3], [position as f64; 3]).unwrap()
+}
+
+fn open(disk: &RamDisk, count: Arc<AtomicUsize>) -> Home<Assembly> {
+    Home::<Assembly>::builder(RamMedia::new(disk), config())
+        .produce_paths::<PlacePaths>(move |reads, at| {
+            count.fetch_add(1, Ordering::Relaxed);
+            let offset = reads.field(at.step, Step::OFFSET)?;
+            if offset < 0 {
+                return Err(Unproduced::refused("missing pose"));
+            }
+            let size = reads
+                .linked_field::<Supply, _, _>(at.step, Step::OFFSET)?
+                .unwrap_or(0);
+            let pose = at.parent.map_or(0, |v| v.pose) + offset.min(100) + size;
+            let below = if offset == 0 {
+                Below::Stop
+            } else if let Some(&change) = reads
+                .class_rows::<Overrides, _>(
+                    at.root,
+                    &IndexProbe::Exact(Value::Entity(at.step.id())),
+                )?
+                .first()
+            {
+                let Some(substitute) = reads.field(change, Override::SUBSTITUTE)? else {
+                    return Ok(None);
+                };
+                Below::Substituted(substitute)
+            } else {
+                Below::Declared
+            };
+            Ok(Some(Reached {
+                row: PlacedPathOpen {
+                    pose,
+                    area: area(pose),
+                },
+                below,
+            }))
+        })
+        .open()
+        .unwrap()
+        .0
+}
+
+#[test]
+fn gaps_survive_an_empty_probe_and_cold_reopen() {
+    let disk = RamDisk::new();
+    let count = Arc::new(AtomicUsize::new(0));
+    let home = open(&disk, count.clone());
+    let who = principal(&home, "builder", EDITOR);
+    let session = home.session(who).unwrap();
+    let (root, _) = session
+        .act::<Edit, _>(Run::Fresh, who, None, |draft| {
+            let mut container = draft.insert(Container { size: 0 })?;
+            let root = draft.insert(Root { container })?;
+            for offset in [2, -1, 3, 4, 5] {
+                let step = draft.insert(Step {
+                    container,
+                    offset,
+                    cost: 0,
+                })?;
+                container = draft.insert(Container { size: 1 })?;
+                draft.relate::<Inner>(step, container)?;
+            }
+            Ok(root)
+        })
+        .unwrap()
+        .executed()
+        .unwrap();
+    assert_eq!(count.load(Ordering::Relaxed), 2);
+    let check = |home: &Home<Assembly>| {
+        let pin = home.session(who).unwrap().pin().unwrap();
+        let page = |at| {
+            pin.settled::<PlacedAreas>(&IndexProbe::overlapping_in(root, area(at)).unwrap())
+                .unwrap()
+        };
+        let (hits, gaps) = page(42).into_parts();
+        assert!(hits.is_empty());
+        assert_eq!(gaps.len(), 4);
+        assert_eq!(
+            gaps[0].reason,
+            UndecidedReason::Refused("missing pose".into())
+        );
+        assert!(gaps[1..]
+            .iter()
+            .all(|g| g.reason == UndecidedReason::Ancestor));
+        let (hits, found) = page(2).into_parts();
+        assert_eq!(gaps, found);
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].decode().unwrap().pose, 2);
+        assert_eq!(
+            hits[0].id().id().table(),
+            PlacedPath::SETTLED.layout().table()
+        );
+        assert!(page(42).complete().is_err());
+    };
+    check(&home);
+    drop(session);
+    home.checkpoint().unwrap();
+    home.close().unwrap();
+    drop(home);
+    count.store(0, Ordering::Relaxed);
+    let home = open(&disk, count.clone());
+    check(&home);
+    assert_eq!(count.load(Ordering::Relaxed), 0);
+}
+
+worth_program! {
+    pub struct Unplaced;
+    name: "assembly.program", entities: [Container, Root, Step, Override], relations: [Inner, Supply],
+    indexes: [Members,Overrides], actions:[Edit],authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+}
+
+#[test]
+fn adding_a_required_path_to_an_existing_home_preserves_every_file() {
+    use crate::suite::directory_open::{image, in_directory};
+    use worth_query_host::{DirectoryMode, Error};
+    in_directory("path-declarations", |path| {
+        let (home, _) = Home::<Unplaced>::directory(path, DirectoryMode::CreateOnly, config())
+            .open()
+            .unwrap();
+        let who = principal(&home, "editor", EDITOR);
+        home.session(who)
+            .unwrap()
+            .act::<Edit, _>(Run::Fresh, who, None, |draft| {
+                let container = draft.insert(Container { size: 2 })?;
+                draft.insert(Root { container })
+            })
+            .unwrap()
+            .executed()
+            .unwrap();
+        home.close().unwrap();
+        drop(home);
+        let before = image(path);
+        let opened = Home::<Assembly>::directory(path, DirectoryMode::ExistingOnly, config())
+            .produce_paths::<PlacePaths>(|_, _| panic!("incompatible declaration executed"))
+            .open();
+        assert!(
+            matches!(opened,Err(Error::Relational(inner)) if matches!(*inner,worth_relational::Error::Schema("incompatible index or derived declarations")))
+        );
+        assert_eq!(before, image(path));
+    });
+}
+
+#[test]
+fn cycle_and_depth_limit_are_local_gaps() {
+    let home = open(&RamDisk::new(), Arc::default());
+    let who = principal(&home, "editor", EDITOR);
+    let session = home.session(who).unwrap();
+    for (length, reason) in [(2, UndecidedReason::Cycle), (65, UndecidedReason::TooDeep)] {
+        let (root, _) = session
+            .act::<Edit, _>(Run::Fresh, who, None, |draft| {
+                let start = draft.insert(Container { size: 1 })?;
+                let root = draft.insert(Root { container: start })?;
+                let mut container = start;
+                for depth in 1..=length {
+                    let step = draft.insert(Step {
+                        container,
+                        offset: 1,
+                        cost: 0,
+                    })?;
+                    container = if depth == length {
+                        start
+                    } else {
+                        draft.insert(Container { size: 1 })?
+                    };
+                    draft.relate::<Inner>(step, container)?;
+                }
+                Ok(root)
+            })
+            .unwrap()
+            .executed()
+            .unwrap();
+        let probe = IndexProbe::overlapping_in(root, area(1)).unwrap();
+        let (hits, gaps) = session
+            .pin()
+            .unwrap()
+            .settled::<PlacedAreas>(&probe)
+            .unwrap()
+            .into_parts();
+        assert_eq!(hits.len(), 1);
+        assert_eq!(gaps.len(), 1);
+        assert_eq!(gaps[0].reason, reason);
+    }
+}
+
+#[test]
+fn live_empty_window_wakes_when_only_coverage_changes() {
+    use worth_query_host::{Frame, Pace};
+    let home = open(&RamDisk::new(), Arc::default());
+    let who = principal(&home, "editor", EDITOR);
+    let session = home.session(who).unwrap();
+    let ((root, step), _) = session
+        .act::<Edit, _>(Run::Fresh, who, None, |draft| {
+            let container = draft.insert(Container { size: 1 })?;
+            Ok((
+                draft.insert(Root { container })?,
+                draft.insert(Step {
+                    container,
+                    offset: 1,
+                    cost: 0,
+                })?,
+            ))
+        })
+        .unwrap()
+        .executed()
+        .unwrap();
+    let probe = IndexProbe::overlapping_in(root, area(42)).unwrap();
+    let mut live = session
+        .live_settled::<PlacedAreas>(probe, Pace::immediate())
+        .unwrap();
+    let Frame::Reset(page) = live.poll().unwrap() else {
+        panic!("missing first page")
+    };
+    assert!(page.complete().unwrap().is_empty());
+    let wakes = Arc::new(AtomicUsize::new(0));
+    let counter = wakes.clone();
+    live.notifications()
+        .on_dirty(move || {
+            counter.fetch_add(1, Ordering::Relaxed);
+        })
+        .unwrap();
+    session
+        .act::<Edit, _>(Run::Fresh, who, None, |draft| {
+            draft.set(step, Step::OFFSET, -1)
+        })
+        .unwrap()
+        .executed()
+        .unwrap();
+    assert!(wakes.load(Ordering::Relaxed) > 0);
+    let Frame::Delta(delta) = live.poll().unwrap() else {
+        panic!("missing coverage change")
+    };
+    assert!(delta.changed.is_empty() && delta.removed.is_empty());
+    assert_eq!(delta.gaps.len(), 1);
+    assert!(matches!(live.poll().unwrap(), Frame::Quiet));
+}

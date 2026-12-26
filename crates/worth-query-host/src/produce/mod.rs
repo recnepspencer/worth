@@ -10,6 +10,8 @@
 
 mod admission;
 mod names;
+mod paths;
+pub use paths::{Below, PathReads, PathStep, Reached};
 mod ranks;
 mod reads;
 mod rows;
@@ -71,6 +73,7 @@ struct Order {
 pub(crate) struct ProducerRegistry {
     #[cfg(debug_assertions)]
     pub(crate) settlement: Arc<crate::schema::Settlement>,
+    paths: BTreeMap<&'static str, paths::Install>,
     stages: BTreeMap<&'static str, ranks::Projection>,
     footprints: BTreeMap<TableId, ranks::Binding>,
     registered: BTreeMap<&'static str, Registration>,
@@ -150,7 +153,7 @@ impl ProducerRegistry {
                     .map(worth_query_decl::PathDecl::name),
             );
         for producer in required {
-            if !self.registered.contains_key(producer) {
+            if !self.registered.contains_key(producer) && !self.paths.contains_key(producer) {
                 return Err(Error::ProducerUnregistered { producer });
             }
         }
@@ -185,6 +188,9 @@ impl ProducerRegistry {
             }
             self.bind_projection(registration, &mut output)?;
             outputs.push(output);
+        }
+        for path in self.paths.values() {
+            outputs.push(path(program, layouts, indexes)?);
         }
         outputs.extend(orders.into_values().map(|order| order.index));
         Ok(outputs)
@@ -361,6 +367,7 @@ impl ProducerRegistry {
             }
         }
         Ok(ProducedOutput {
+            meter: None,
             producer: name,
             table: subject.table(),
             aspect: AspectDecl::fields(aspect, subject.table(), &[policy]),

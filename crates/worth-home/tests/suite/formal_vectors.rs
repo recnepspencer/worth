@@ -324,3 +324,19 @@ fn disclosed_keys_follow_the_same_routing_vector_as_live_pages() {
     observe();
     assert_eq!(actual, live_vector("routingVector"));
 }
+
+#[test]
+fn only_readers_of_the_whole_path_observe_its_birth_and_wake() {
+    let paths = include_str!(
+        "../../../../proofs/lean/composition/witnessed_settlement/WitnessRelease.lean"
+    );
+    for (mask, visible) in lean_vector::<usize>(paths, "visibilityVector")
+        .into_iter()
+        .enumerate()
+    {
+        assert_eq!(
+            super::witnessed_rows::observations(mask),
+            (visible, visible)
+        );
+    }
+}

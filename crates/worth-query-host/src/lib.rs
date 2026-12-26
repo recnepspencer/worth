@@ -83,18 +83,22 @@ pub use home::{
 pub use lifecycle::{Disclosure, FrontDoorOp, FrontDoorStageSpec};
 pub use live::{
     Aggregate, Changes, CommitWatch, FieldPatch, Foldable, Folded, Frame, GroupBy, GroupDelta,
-    GroupFrame, Grouped, ImmediatePages, Live, LiveDelivery, LiveStats, LiveStreamController, Pace,
-    PageFrame, Paged, RowDelta, Unfolded,
+    GroupFrame, Grouped, ImmediatePages, Live, LiveDelivery, LiveSettled, LiveStats,
+    LiveStreamController, Pace, PageFrame, Paged, RowDelta, SettledDelta, Unfolded,
 };
 pub use memo::{MemoBudget, MemoStats, ProducerStats};
 #[doc(hidden)]
 pub use produce::WitnessedRows;
-pub use produce::{Emit, Endpoint, NamePlan, ProducerReads, RowSet, Slot};
+pub use produce::{
+    Below, Emit, Endpoint, NamePlan, PathReads, PathStep, ProducerReads, Reached, RowSet, Slot,
+};
 pub use query::{Cursor, QueryPage, QueryPlan, Ranked};
 pub use read::{
-    Confined, GroupTotal, MemoWriter, NeighborBatch, PinnedSnapshot, PreviewSnapshot, ProduceError,
-    Reading, SnapshotRead, Walk, WalkRelation,
+    Confined, Gap, GroupTotal, Incomplete, MemoWriter, NeighborBatch, PinnedSnapshot,
+    PreviewSnapshot, ProduceError, Reading, SettledPage, SettledView, SnapshotRead, Walk,
+    WalkRelation,
 };
+pub use schema::{PathStats, UndecidedReason};
 pub use session::{
     reveal_intent, ActionPlan, Approval, ChangeKind, CommitLogPage, CommitRecord,
     DelegatedGovernance, EdgeChange, FieldConflict, InspectedRevert, LandedEdge, LandedRow,
