@@ -233,7 +233,7 @@ fn resuming_a_missing_lease_writes_nothing() {
 #[test]
 fn mutating_a_read_only_home_refuses_with_read_only_snapshot() {
     let dir = std::env::temp_dir().join(format!("worth-home-ro-snapshot-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
+    drop(std::fs::remove_dir_all(&dir));
     std::fs::create_dir_all(&dir).unwrap();
     let writer = Home::open(
         worth_store::FsMedia::open(&dir).unwrap(),
@@ -256,5 +256,5 @@ fn mutating_a_read_only_home_refuses_with_read_only_snapshot() {
     );
     reader.close().unwrap();
     writer.close().unwrap();
-    let _ = std::fs::remove_dir_all(&dir);
+    drop(std::fs::remove_dir_all(&dir));
 }
