@@ -16,7 +16,7 @@ mod prefer_richer;
 
 pub use additive_set::{reconcile_additive_set, SetEntry};
 pub use all_bases::check_all_bases_agree;
-pub use counter::reconcile_counter;
+pub use counter::{reconcile_counter, reconcile_counts, shared_weight};
 pub use counter_events::CounterEvent;
 pub use field::{reconcile_field, FieldOutcome, FieldSides, MergePolicy, Versions};
 pub use lww::{reconcile_lww, LwwWrite, Winner};

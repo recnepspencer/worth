@@ -12,7 +12,7 @@ help: the trait `Writes<Row>` is not implemented for `Change`
 14 | pub struct Change {}
    | ^^^^^^^^^^^^^^^^^
    = note: add `Row` to the action's `#[worth(writes(..))]`, or run the write as an action that declares it
-help: the trait `Writes<T>` is implemented for `worth_query_host::Transition`
+help: the trait `Writes<T>` is implemented for `Transition`
   --> src/write/transition.rs
    |
    | impl<T: ?Sized> Writes<T> for Transition {}

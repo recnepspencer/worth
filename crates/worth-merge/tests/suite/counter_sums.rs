@@ -69,3 +69,23 @@ fn an_event_counts_once_and_a_payload_it_never_had_is_foreign() {
         "a ledger lists an event once"
     );
 }
+
+#[test]
+fn overlap_is_signed_per_origin_and_removed_once_before_range_checks() {
+    use worth_merge::{reconcile_counts, shared_weight};
+    for (ours, theirs, common) in [
+        (5, 3, 3),
+        (-5, -3, -3),
+        (3, -3, 0),
+        (i128::MIN, i128::MIN, i128::MIN),
+    ] {
+        assert_eq!(shared_weight(ours, theirs), common);
+        assert_eq!(shared_weight(theirs, ours), common);
+    }
+    assert_eq!(reconcile_counts(10, 15, 13, 3, 0, 15), Some(15));
+    assert_eq!(reconcile_counts(10, 5, 7, -3, 5, 15), Some(5));
+    assert_eq!(
+        reconcile_counts(0, 0, 0, i128::MIN, i64::MIN, i64::MAX),
+        None
+    );
+}

@@ -394,6 +394,25 @@ succeeds.
 
 ## 3. The fail-closed front door
 
+The relational lifecycle decides which operations may enter. Closing stops
+new work while allowing workers to report outcomes during the drain. A
+lost race restarts governance, keyed actions and job staging within the
+same eight-attempt limit. An explicit head precondition stays fixed.
+
+Home installs the published root and releases transaction events in log
+order. A later installation waits for any gap in the feed to close before
+its event becomes visible. This covers scheduled actions, reconciliation,
+reference transactions and governance. On first applying a declared sharing
+default to main, Home records the decision in the same write. An administrator
+can then make main private and the setting survives reopening.
+
+Branch listings and cherry-pick source selection each use one snapshot.
+Redo tests ancestry on that snapshot. A line that has rewound behind the
+current head cannot be a future, even if its original fork point matches.
+Counter merges count overlapping contributions once per origin. Stored
+floating-point values are finite and have a single representation of zero,
+so ordered parameters and expression comparisons agree.
+
 ### Principle #0
 
 > The host keeps no authoritative copy of spine truth and does no

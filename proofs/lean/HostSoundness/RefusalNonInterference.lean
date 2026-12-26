@@ -780,6 +780,7 @@ def adjudicated : List (String × Ruling) := [
   -- A branch the caller entered.
   ("REL_UNKNOWN_BRANCH", .branch), ("REL_UNKNOWN_COMMIT", .branch),
   ("REL_SNAPSHOT_STALE", .branch), ("REL_CONFLICT_REWOUND", .branch),
+  ("REL_CONTENDED", .branch),
   ("REL_CONFLICT_BRANCH_GONE", .branch), ("REL_HEAD_MOVED", .branch), ("REL_TAG_MOVED", .branch),
   ("REL_NOTHING_TO_UNDO", .branch), ("REL_NOTHING_TO_REDO", .branch),
   ("REL_GESTURE_ACTIVE", .branch), ("REL_NOT_A_GESTURE", .branch),

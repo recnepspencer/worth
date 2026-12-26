@@ -1,17 +1,13 @@
-//! The front door's operation table, certified exhaustively: every
-//! operation in `FrontDoorOp::ALL` refuses behind a raised close fence as
-//! its row says, refuses a principal its row's authority does not admit,
-//! and answers a principal who may not see a row exactly as if the row were
-//! absent. The driver matches every operation, so a new one does not
-//! compile until it is driven here.
-
+//! Exercise each public operation against closing, denial and hidden rows.
+mod operations;
+use operations::FrontDoorOp;
 use std::time::Duration;
 
 use worth_query_decl::EntityRef;
 use worth_query_host::{
-    reveal_intent, Ability, Acted, BranchId, CommitId, Disclosure, EffectPosture, Error, Fence,
-    Frame, FrontDoorOp, Grant, GrantTarget, Home, KmsScope, LocalKmsProvider, MemoSweepLimits,
-    Pace, PrincipalPolicy, Rights, Run, RunKey, Session, MAIN,
+    reveal_intent, Ability, Acted, BranchId, CommitId, EffectPosture, Error, Frame, Grant,
+    GrantTarget, Home, KmsScope, LocalKmsProvider, MemoSweepLimits, Pace, Rights, Run, RunKey,
+    Session, MAIN,
 };
 
 use super::fixture::{
@@ -243,10 +239,7 @@ fn every_front_door_operation_refuses_behind_the_raised_close_fence() {
     // fence and reports the holder.
     assert_eq!(outcome(world.home.close()).code(), "REL_HOLDERS_REMAIN");
     for &op in FrontDoorOp::ALL {
-        let expected = match op.admitted_while_closing() {
-            true => "ok",
-            false => "REL_HOME_CLOSED",
-        };
+        let expected = "REL_HOME_CLOSED";
         assert_eq!(drive(op, &world, &world.editor).code(), expected, "{op:?}");
     }
 }
@@ -261,10 +254,19 @@ fn every_publishing_operation_refuses_a_principal_its_authority_does_not_admit()
         .unwrap();
     let stranger = world.home.session(stranger).unwrap();
     for &op in FrontDoorOp::ALL {
-        let spec = op.spec();
-        let publishes = matches!(spec.fence, Fence::Publication | Fence::EntryThenPublication);
-        let decided_for_principal = spec.principal != PrincipalPolicy::Trusted;
-        if publishes && decided_for_principal {
+        if matches!(
+            op,
+            FrontDoorOp::PreviewMerge
+                | FrontDoorOp::Act
+                | FrontDoorOp::KeyedRun
+                | FrontDoorOp::HomeRows
+                | FrontDoorOp::History
+                | FrontDoorOp::DelegatedGovernance
+                | FrontDoorOp::Transition
+                | FrontDoorOp::Branches
+                | FrontDoorOp::Gesture
+                | FrontDoorOp::Secrets
+        ) {
             let answer = drive(op, &world, &stranger);
             assert!(
                 matches!(answer, Outcome::Refused { .. }),
@@ -301,7 +303,15 @@ fn every_view_filtered_operation_answers_a_hidden_row_as_an_absent_one() {
     let (seen_present, seen_absent) = (readers(&present), readers(&absent));
     for (in_present, in_absent) in seen_present.iter().zip(&seen_absent) {
         for &op in FrontDoorOp::ALL {
-            if op.spec().disclosure == Disclosure::ViewFiltered {
+            if !matches!(
+                op,
+                FrontDoorOp::Governance
+                    | FrontDoorOp::Effects
+                    | FrontDoorOp::Schedules
+                    | FrontDoorOp::RetireKeyedRuns
+                    | FrontDoorOp::RetireMemos
+                    | FrontDoorOp::Reconcile
+            ) {
                 assert_eq!(
                     drive(op, &present, in_present),
                     drive(op, &absent, in_absent),

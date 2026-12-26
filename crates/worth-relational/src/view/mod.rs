@@ -54,7 +54,7 @@ pub use branch_condition::{require_branch_unmoved, ExpectedSharingToken};
 pub use branch_rights::require_branch_right;
 pub use causal::{CausalField, DerivedCauseTree, ImpactReport};
 pub use class_owner::ClassOwner;
-pub use commit_meta::{CommitLog, DisclosedCommit};
+pub use commit_meta::DisclosedCommit;
 pub use diff::{AspectChange, RowDiff};
 pub use fields::{disclosable, DisclosedFields};
 pub use footprint::WatchFootprint;

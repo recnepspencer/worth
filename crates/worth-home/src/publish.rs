@@ -82,6 +82,7 @@ pub(crate) fn record_with_commit(
 
 /// A delta decided, staged and encoded, waiting for the home lane.
 struct Prepared {
+    event: Option<crate::TransactionEvent>,
     validity: Validity,
     log: worth_relational::PreparedLog,
     staged: Staged,
@@ -137,6 +138,7 @@ impl Home {
         }
         let write_through = is_memo_save_only(&delta);
         Ok(Prepared {
+            event: crate::TransactionEvent::staged(&delta, &validity),
             sync: needs_sync(base, &delta, &staged),
             write_through,
             spills: delta.unflushed(),

@@ -47,6 +47,12 @@ impl ReadView {
         Ok(self.root.home_rows.get(&key)?.is_some())
     }
 
+    pub fn branch_protection(&self) -> Result<worth_authz::BranchProtection, Error> {
+        Ok(self
+            .schema
+            .enforced(self.root.protection(self.audience.branch())?))
+    }
+
     pub fn answer_on(&self, branch: BranchId) -> Result<Self, Error> {
         let mut other = Self::at(
             self.schema.clone(),

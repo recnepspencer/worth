@@ -173,6 +173,7 @@ impl RefTransaction<'_> {
         let lanes = edits.lanes(vec![self.branch]);
         self.home.moved(&pass, &lanes, |root, limits| {
             let branch = self.branch;
+            limits.publication = Some((branch, Some(edits.reader.principal())));
             let head = root.reference(branch)?.head;
             let proposal = publication.proposal(
                 root.home,

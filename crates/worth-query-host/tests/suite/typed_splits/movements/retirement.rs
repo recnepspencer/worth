@@ -131,3 +131,38 @@ fn picked_revert_matches_the_landed_split_but_not_an_independent_split() {
         assert_eq!(landed.name_of(row.id()).unwrap(), Some(name));
     }
 }
+
+#[test]
+fn a_keyed_split_retries_when_an_unrelated_commit_moves_the_retirement_clock() {
+    let home = open(&RamDisk::new());
+    let (s, parent, [_, a, b]) = setup(&home);
+    let mut attempts = 0;
+    let run = Run::Keyed {
+        key: worth_query_host::RunKey::unbounded([7; 32]),
+        request: [9; 32],
+    };
+    s.act::<Edit, _>(run, s.principal(), None, |w| {
+        attempts += 1;
+        let children =
+            w.split_entity::<Names, _>(parent, Role::Side, &[(ordinal(1), a), (ordinal(2), b)])?;
+        if attempts == 1 {
+            edit(&s, |other| other.insert(Parcel { area: 50 }))?;
+        }
+        Ok(children)
+    })
+    .and_then(Acted::executed)
+    .unwrap();
+    assert_eq!(attempts, 2);
+    edit(&s, |w| {
+        w.delete(a)?;
+        w.delete(b)
+    })
+    .unwrap();
+    assert_eq!(
+        s.pin()
+            .unwrap()
+            .resolve_name(parent, NameSelection::Exact)
+            .unwrap(),
+        ResolvedName::Retired { at_commit: 3 }
+    );
+}

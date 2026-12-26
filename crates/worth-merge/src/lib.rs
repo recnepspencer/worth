@@ -42,9 +42,9 @@ mod plan;
 
 pub use algebra::{
     check_all_bases_agree, check_effect_rewind, decide_naming, reconcile_additive_set,
-    reconcile_counter, reconcile_field, reconcile_lww, reconcile_prefer_richer, CounterEvent,
-    CustodyVerdict, FieldOutcome, FieldPresence, FieldSides, LwwWrite, MergePolicy, NamingVerdict,
-    RicherOutcome, SetEntry, Sign, SignedDelta, Versions, Winner,
+    reconcile_counter, reconcile_counts, reconcile_field, reconcile_lww, reconcile_prefer_richer,
+    shared_weight, CounterEvent, CustodyVerdict, FieldOutcome, FieldPresence, FieldSides, LwwWrite,
+    MergePolicy, NamingVerdict, RicherOutcome, SetEntry, Sign, SignedDelta, Versions, Winner,
 };
 pub use error::Error;
 pub use history::{

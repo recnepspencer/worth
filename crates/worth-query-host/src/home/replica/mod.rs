@@ -149,7 +149,7 @@ impl ReplicaSite {
         )
     }
     fn authorize(&self, core: &Core, principal: PrincipalId) -> Result<(), Error> {
-        core.admit(crate::FrontDoorOp::Read)?;
+        core.require_open()?;
         if core.rel.principal_status(principal)? != crate::PrincipalStatus::Active {
             return Err(Error::ReplicaRole);
         }

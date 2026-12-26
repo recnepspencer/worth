@@ -375,3 +375,5 @@ fn revert_resolution_rechecks_pricing_at_choice_and_seal() {
     assert!(b.land_revert(shown).is_err());
     assert_eq!(s.expected_head().unwrap(), before);
 }
+
+mod initial_sharing;

@@ -15,7 +15,6 @@ use worth_value::Value;
 use super::Session;
 use crate::disclose::{DisclosedEntity, Slots};
 use crate::home::{program_space, Fenced};
-use crate::lifecycle::FrontDoorOp;
 use crate::schema::HomeLayout;
 use crate::Error;
 
@@ -75,7 +74,7 @@ impl<P> Session<P> {
     /// The session's view of its branch, refused unless it may read the
     /// branch's home rows there.
     fn admit_home(&self) -> Result<Fenced, Error> {
-        self.core.admit(FrontDoorOp::HomeRows)?;
+        self.core.require_open()?;
         let opened = self.core.open_view(self.branch()?, self.reader(), None)?;
         opened.require(Ability::Read)?;
         Ok(opened)

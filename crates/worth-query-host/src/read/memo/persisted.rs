@@ -19,7 +19,6 @@ use super::{
 };
 use crate::disclose::Pinned;
 use crate::home::{Core, Home, IsolatedHome};
-use crate::lifecycle::FrontDoorOp;
 use crate::memo::stored::{self, MemoBinding};
 use crate::memo::{Cached, Dependency, FlightKey, Landed, Lookup, MemoStore};
 use crate::schema::{digest_u32_after_u64, digest_u64};
@@ -147,7 +146,7 @@ fn persisting() -> Inherited {
 }
 
 fn admit(core: &Arc<Core>, pinned: &Pinned, decl: ProducerDecl) -> Result<(), Error> {
-    core.admit(FrontDoorOp::Compute)?;
+    core.require_open()?;
     if !Arc::ptr_eq(core, &pinned.core) {
         return Err(Error::unsupported(
             decl.name(),

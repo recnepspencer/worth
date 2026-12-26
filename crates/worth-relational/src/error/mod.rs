@@ -14,6 +14,7 @@ mod convert;
 mod prose;
 mod schema;
 mod spec;
+pub use spec::DEFAULT_RACE_RETRY_LIMIT;
 
 /// Why a commit could not be admitted under the writer fence.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -110,6 +111,7 @@ pub enum Error {
         branches: usize,
     },
     Conflict(ConflictReason),
+    Contended,
     /// The branch head or movement generation is not the one the caller expected.
     HeadMoved {
         branch: BranchId,
@@ -323,6 +325,7 @@ impl fmt::Display for Error {
             Self::FollowBudget { rule, limit } => write!(f, "invariant `{rule}` follows a path entering more than {limit} rows; follow fewer or shorter paths, or keep the graph it walks smaller"),
             Self::StillReferencedByBranches { record, branches } => write!(f, "{record} is still referenced from {branches} branch heads; remove those references first"),
             Self::Conflict(reason) => write!(f, "commit conflict: {}; re-run the action against the current head", conflict_cause(*reason)),
+            Self::Contended => f.write_str("repeated changes prevented the write, retry later"),
             Self::HeadMoved { branch } => write!(f, "branch {} moved since the head token was taken; re-read it", branch.get()),
             Self::SharingMoved { branch } => write!(f, "the grants on branch {} changed since the sharing token was taken; review them and look again", branch.get()),
             Self::LeaseChanged => f.write_str("lease changed or expired"),

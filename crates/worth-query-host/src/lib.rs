@@ -47,7 +47,7 @@ mod gesture;
 mod history;
 mod home;
 mod kernel;
-mod lifecycle;
+
 mod live;
 mod memo;
 mod produce;
@@ -80,7 +80,8 @@ pub use home::{
     ReportStatus, RestoreReport, RunningHomeWorker, StandingBinding, StandingBindings,
     TimeSelection, VerifiedBase, VerifiedPrefix,
 };
-pub use lifecycle::{Disclosure, FrontDoorOp, FrontDoorStageSpec};
+pub use worth_relational::DEFAULT_RACE_RETRY_LIMIT;
+
 pub use live::{
     Aggregate, Changes, CommitWatch, FieldPatch, Foldable, Folded, Frame, GroupBy, GroupDelta,
     GroupFrame, Grouped, ImmediatePages, Live, LiveDelivery, LiveSettled, LiveStats,
@@ -155,8 +156,8 @@ pub use worth_relational::{
 pub use worth_relational::{
     AspectMerge, Birth, ConflictKind, DurabilityPolicy, EntityName, ExpectedHeadToken,
     ExpectedSharingToken, Fence, FieldMerge, ForkGrantCeiling, HolderCensus, MergeDecision,
-    MergePosture, NameInput, NameSelection, NamingBatch, OfEntity, PrincipalPolicy, ResolvedName,
-    Sharing, Side, SplitPosture, Unproduced, WalkDirection, WalkLimit, AUDIT_DESTINATION, MAIN,
+    MergePosture, NameInput, NameSelection, NamingBatch, OfEntity, ResolvedName, Sharing, Side,
+    SplitPosture, Unproduced, WalkDirection, WalkLimit, AUDIT_DESTINATION, MAIN,
 };
 pub use worth_relational::{
     DriverOutcome, EffectDisposition, EffectIntent, EffectPayload, EffectPosture, EffectRecord,
