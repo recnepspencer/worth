@@ -8,6 +8,8 @@ use worth_query_host::{Acted, Frame, Home, Pace, RamDisk, RamMedia, Run, Session
 #[derive(WorthSchema)]
 #[worth(entity = "town.site")]
 pub struct Site {
+    #[worth(merge = "additive_set")]
+    tags: std::collections::BTreeSet<i64>,
     name: BoundedString<32>,
     height: i64,
     area: SpatialBox<3>,
@@ -40,6 +42,11 @@ pub struct Heights {
     #[worth(on = height, cmp = "in")]
     heights: Vec<i64>,
 }
+#[derive(WorthQuery)]
+#[worth(query = "town.tagged", from = Site, public)]
+pub struct Tagged {
+    tags: std::collections::BTreeSet<i64>,
+}
 #[derive(WorthAction)]
 #[worth(action = "town.edit", writes(Site))]
 pub struct Edit {}
@@ -48,7 +55,7 @@ worth_program! {
     name: "town",
     entities: [Site],
     indexes: [Sites],
-    queries: [Named, Between, Inside, Heights],
+    queries: [Named, Between, Inside, Heights, Tagged],
     actions: [Edit],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
@@ -67,6 +74,7 @@ fn insert(editor: &Session<Town>) -> worth_query_decl::EntityRef<Site> {
     editor
         .act::<Edit, _>(Run::Fresh, editor.principal(), None, |d| {
             d.insert(Site {
+                tags: [7, 8].into(),
                 name: text("501"),
                 height: 501,
                 area: area(501),
@@ -169,11 +177,13 @@ fn hidden_world(
     editor
         .act::<Edit, _>(Run::Fresh, editor.principal(), None, |d| {
             d.in_scope(scope).insert(Site {
+                tags: [7, 8].into(),
                 name: text("hidden"),
                 height: 0,
                 area: area(position),
             })?;
             d.insert(Site {
+                tags: [7, 8].into(),
                 name: text("visible"),
                 height: 0,
                 area: area(1),
@@ -247,4 +257,17 @@ fn membership_keeps_sixty_four_disjoint_points_then_uses_one_inclusive_envelope(
             assert_eq!(page.poll(), Seen::Rows(1));
         }
     }
+}
+
+#[test]
+fn set_equality_compares_the_whole_set_even_when_members_are_stored_separately() {
+    use super::super::fixture::{Held, Seen};
+    let (_, editor) = town();
+    let query = Tagged {
+        tags: [7, 8].into(),
+    };
+    let mut page = Held::new(editor.live(query, Pace::immediate()).unwrap());
+    assert_eq!(page.poll(), Seen::Rows(0));
+    insert(&editor);
+    assert_eq!(page.poll(), Seen::Rows(1));
 }

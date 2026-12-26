@@ -67,13 +67,19 @@ pub(super) fn choose(
             }
             ParamOp::Compare(CompareOp::Ne) => continue,
             ParamOp::Compare(op) => {
+                // Additive sets store one cell value per member. No single
+                // member is the encoded set used by query equality.
+                let slot = layout.slot(*at)?;
+                if slot.members.is_some() {
+                    continue;
+                }
                 let Some((priority, ranges)) = keys(*op, param, *at, conditions) else {
                     continue;
                 };
                 (
                     priority,
                     Selector::Keys {
-                        aspect: layout.aspect_of(*at)?,
+                        aspect: slot.aspect,
                         field: 0,
                         ranges,
                     },
