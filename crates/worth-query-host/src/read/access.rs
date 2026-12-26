@@ -20,7 +20,7 @@ impl<P> PinnedSnapshot<P> {
     /// The reader must still be able to enter both the pinned branch
     /// and MAIN. A branch pin never rewinds Home state.
     pub fn lease(&self, subject: PrincipalId) -> Result<Option<LeaseState>, Error> {
-        let pinned = self.pinned();
+        let pinned = self.pinned()?;
         let fenced = pinned
             .core
             .open_view(self.branch(), pinned.reader, Some(self.commit()))?;
@@ -62,7 +62,7 @@ impl<P> PinnedSnapshot<P> {
         id: EntityRef<E>,
         mut read: impl FnMut(Option<DisclosedEntity<E>>) -> Result<T, Error>,
     ) -> Result<T, Error> {
-        let pinned = self.pinned();
+        let pinned = self.pinned()?;
         let layout = pinned.core.lowered.layout(E::ENTITY.table())?;
         pinned.read(|view| {
             read(
@@ -78,7 +78,7 @@ impl<P> PinnedSnapshot<P> {
     where
         P: Declares<Entity, E>,
     {
-        self.pinned().read(|view| Ok(view.exists(id.id())?))
+        self.pinned()?.read(|view| Ok(view.exists(id.id())?))
     }
 
     /// The newest stamp of row `id`, for an action's
@@ -88,7 +88,7 @@ impl<P> PinnedSnapshot<P> {
     where
         P: Declares<Entity, E>,
     {
-        self.pinned().read(|view| Ok(view.stamp(id.id())?))
+        self.pinned()?.read(|view| Ok(view.stamp(id.id())?))
     }
 
     /// Aspect record `R` of row `entity` as the reader observes it; `None`
@@ -101,7 +101,7 @@ impl<P> PinnedSnapshot<P> {
     where
         P: Declares<Record, R>,
     {
-        let pinned = self.pinned();
+        let pinned = self.pinned()?;
         pinned.read(|view| {
             if !view.exists(entity.id())? {
                 return Err(Error::NotFound(entity.id()));
@@ -125,7 +125,7 @@ impl<P> PinnedSnapshot<P> {
     where
         P: Declares<Producer, W> + Declares<Entity, E>,
     {
-        let pinned = self.pinned();
+        let pinned = self.pinned()?;
         pinned.read(
             |view| match read_output(pinned, view, entity.id(), W::NAME)? {
                 Some(value) => Ok(Some(decode_atomic(&value)?)),
@@ -139,8 +139,8 @@ impl<P> PinnedSnapshot<P> {
     where
         P: Declares<Query, Q>,
     {
-        let call = QueryCall::of(&self.pinned().core, query, Window::First)?;
-        query::run(self.pinned(), call)
+        let call = QueryCall::of(&self.pinned()?.core, query, Window::First)?;
+        query::run(self.pinned()?, call)
     }
 
     /// Return all disclosed matches in query order under one release fence.
@@ -148,7 +148,7 @@ impl<P> PinnedSnapshot<P> {
     where
         P: Declares<Query, Q>,
     {
-        let pinned = self.pinned();
+        let pinned = self.pinned()?;
         let call = QueryCall::of(&pinned.core, query, Window::All)?;
         query::run(pinned, call).map(QueryPage::into_rows)
     }
@@ -163,8 +163,8 @@ impl<P> PinnedSnapshot<P> {
     where
         P: Declares<Query, Q>,
     {
-        let call = QueryCall::of(&self.pinned().core, query, Window::After(cursor))?;
-        query::run(self.pinned(), call)
+        let call = QueryCall::of(&self.pinned()?.core, query, Window::After(cursor))?;
+        query::run(self.pinned()?, call)
     }
 
     /// A smaller page in the declared order, capped at the query's page size.
@@ -177,10 +177,11 @@ impl<P> PinnedSnapshot<P> {
     where
         P: Declares<Query, Q>,
     {
+        let pinned = self.pinned()?;
         let window = after.map_or(Window::First, Window::After);
-        let mut call = QueryCall::of(&self.pinned().core, query, window)?;
+        let mut call = QueryCall::of(&pinned.core, query, window)?;
         call.limit = Some(limit);
-        query::run(self.pinned(), call)
+        query::run(pinned, call)
     }
 
     /// The `limit` best rows of BM25 index `I` for `terms`.
@@ -192,7 +193,7 @@ impl<P> PinnedSnapshot<P> {
     where
         P: Declares<Index, I>,
     {
-        query::search(self.pinned(), I::INDEX.name(), terms, limit)
+        query::search(self.pinned()?, I::INDEX.name(), terms, limit)
     }
 
     /// The disclosed rows that index `I` answers for `probe`, in entity order.
@@ -203,12 +204,12 @@ impl<P> PinnedSnapshot<P> {
     where
         P: Declares<Index, I>,
     {
-        disclose::probe(self.pinned(), I::INDEX.name(), probe)
+        disclose::probe(self.pinned()?, I::INDEX.name(), probe)
     }
 
     /// The persistent name `entity` holds, if it is visible and named.
     pub fn name_of(&self, entity: EntityId) -> Result<Option<EntityName>, Error> {
-        self.pinned().read(|view| Ok(view.name_of(entity)?))
+        self.pinned()?.read(|view| Ok(view.name_of(entity)?))
     }
 
     /// What `name` names now, through splits, merges and retirement.
@@ -217,7 +218,7 @@ impl<P> PinnedSnapshot<P> {
         name: EntityName,
         selection: NameSelection<'_>,
     ) -> Result<ResolvedName<EntityId>, Error> {
-        self.pinned()
+        self.pinned()?
             .read(|view| Ok(view.resolve(name, selection)?))
     }
 
@@ -236,7 +237,7 @@ impl<P> PinnedSnapshot<P> {
         D: WorthNameDiscriminator<Role = S::Role>,
         P: Declares<Naming, S> + Declares<Entity, S::Target>,
     {
-        let lowered = &self.pinned().core.lowered;
+        let lowered = &self.pinned()?.core.lowered;
         let scheme = lowered.typed_scheme::<S>()?;
         let label: worth_relational::SplitLabel =
             lowered.schema.split_label(scheme, role.tag(), side)?;
@@ -245,7 +246,7 @@ impl<P> PinnedSnapshot<P> {
 
     /// The entity name `bytes` encode, if the reader may see it.
     pub fn verify_name(&self, bytes: [u8; 32]) -> Result<EntityName, Error> {
-        self.pinned().read(|view| Ok(view.verify_name(bytes)?))
+        self.pinned()?.read(|view| Ok(view.verify_name(bytes)?))
     }
 }
 

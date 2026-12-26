@@ -9,7 +9,6 @@ use worth_relational::MemoSweepLimits;
 use worth_store::{CacheStats, ReclaimLimits, ReclaimReport, ScrubReport, StorageBudgetEnvelope};
 
 use super::Core;
-use crate::lifecycle::FrontDoorOp;
 use crate::Error;
 
 /// What one step of [`HomeStorage::retire_memos_within_budget`] did.
@@ -88,7 +87,7 @@ impl<'h> HomeStorage<'h> {
     /// home's clock, so a replay of one of those keys runs afresh; answers
     /// how many were retired. The retention watermark never falls.
     pub fn retire_keyed_runs(&self, older_than: Duration) -> Result<usize, Error> {
-        self.core.admit(FrontDoorOp::RetireKeyedRuns)?;
+        self.core.require_open()?;
         // A fraction of a microsecond widens the age: a receipt is kept
         // a little longer, never retired early.
         let cutoff = self.core.now()?.saturating_sub_duration(older_than);
@@ -112,7 +111,10 @@ impl<'h> HomeStorage<'h> {
         &self,
         limits: MemoSweepLimits,
     ) -> Result<MemoRetirement, Error> {
-        self.core.admit(FrontDoorOp::RetireMemos)?;
+        self.core.require_open()?;
+        // Read before the step reads its rows, so it never vouches for one
+        // it could not have seen.
+        let shown = self.core.rel.shown_end()?;
         let (from, retained) = {
             let memo = self.core.memo.lock()?;
             (memo.swept(), memo.budget().max_durable_rows())
@@ -120,20 +122,30 @@ impl<'h> HomeStorage<'h> {
         let standing = crate::memo::stored::standing_under(&self.core.program);
         let (retired, sweep) =
             (self.core.rel).retire_memos(from.last, limits, retained, standing)?;
-        let swept = (self.core.memo.lock()?).sweep_stopped(from, sweep.next());
+        let within = retired.excess == 0;
+        let swept = (self.core.memo.lock()?).sweep_stopped((from, shown), sweep.next(), within);
         Ok(MemoRetirement {
             rows_examined: sweep.examined(),
             rows_retired: retired.rows,
-            more_remaining: swept.last.is_some() || retired.excess > 0,
+            more_remaining: swept.last.is_some() || !within,
         })
     }
 
     /// One turn of the home's own storage maintenance. A memo row that
-    /// cannot be read does not hold up the blobs.
+    /// cannot be read does not hold up the blobs. Each half runs only when
+    /// something moved since it last finished, so an idle home's turn
+    /// reads no media and publishes no checkpoint.
     pub(super) fn maintain(&self) -> Result<(), Error> {
-        let memos = self.retire_memos_within_budget(MEMO_STEP);
-        self.reclaim_within_budget(BLOB_STEP)?;
-        memos.map(drop)
+        let end = self.core.rel.last_lsn().get();
+        let memos = if self.core.memo.lock()?.swept().owed(end) {
+            self.retire_memos_within_budget(MEMO_STEP).map(drop)
+        } else {
+            Ok(())
+        };
+        if self.core.rel.blob_reclaim_due()? {
+            self.reclaim_within_budget(BLOB_STEP)?;
+        }
+        memos
     }
 
     /// Frames, bytes, hits, misses and evictions of the page cache.

@@ -46,7 +46,7 @@ fn measure(clients: usize, renew: bool) -> std::io::Result<()> {
                 .collect::<Result<Vec<_>, _>>()
         })
         .unwrap();
-    let mut setup = home.begin(MAIN, Some(actor)).unwrap();
+    let mut setup = home.begin(MAIN, Some(actor.into())).unwrap();
     for &subject in &subjects {
         home.acquire_lease(&mut setup, subject, actor, None, Duration::from_secs(1))
             .unwrap();
@@ -65,7 +65,7 @@ fn measure(clients: usize, renew: bool) -> std::io::Result<()> {
             scope.spawn(move || {
                 start.wait();
                 for n in 0..rounds {
-                    let mut tx = home.begin(MAIN, renew.then_some(actor)).unwrap();
+                    let mut tx = home.begin(MAIN, renew.then_some(actor.into())).unwrap();
                     if renew {
                         home.renew_lease(&mut tx, subject, 1, Duration::from_secs(n as u64 + 2))
                             .unwrap();

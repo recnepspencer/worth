@@ -34,7 +34,7 @@ pub use crate::schema::IndexQuery;
 pub use arena::Arena;
 pub(crate) use corpus::corpus_error;
 pub(crate) use group::{Contribution, GroupEdit};
-pub(crate) use images::{crossings, stage_crossings};
+pub(crate) use images::{crossings, reading_crossings, stage_crossings};
 pub(crate) use probe::IndexProbe;
 pub(crate) use spatial::{aabb_of, check_encoding};
 pub(crate) use wire::SlotWire;

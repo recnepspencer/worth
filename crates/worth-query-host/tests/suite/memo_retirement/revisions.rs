@@ -67,3 +67,62 @@ fn a_predicate_too_long_for_its_row_does_not_hide_a_revised_producer() {
     let sizes: Vec<i64> = (0..1 << 13).collect();
     revised_under_a_quote_of(&sizes);
 }
+
+#[derive(WorthProducer)]
+#[worth(producer = "press.render", evaluation = fresh, output = i64, reads(Plate))]
+pub struct NumericRender;
+
+press!(NumericPress, 1, NumericRender);
+
+#[test]
+fn a_grandchild_with_no_row_reads_still_binds_its_version_and_output_schema() {
+    for change_schema in [false, true] {
+        let disk = RamDisk::new();
+        let home: Home<Press> = open(&disk, config());
+        let who = session(&home).principal();
+        let reading = Reading::for_rows(b"no rows", &[]);
+        let pin = home.session(who).unwrap().pin().unwrap();
+        let first = home.produce_persisted::<Quote>(&pin, reading, |outer| {
+            outer.produce::<Weigh, _, _>(reading, |middle| {
+                middle.produce::<Render, _, _>(reading, |_| blobs::sheet(7))?;
+                Ok(7)
+            })
+        });
+        assert_eq!(first.unwrap(), 7);
+        assert_eq!(
+            pin.produce::<Quote>(reading, |_| panic!("resident quote"))
+                .unwrap(),
+            7
+        );
+        drop(pin);
+        let home: Home<Press> = cold(&disk, home);
+        let pin = home.session(who).unwrap().pin().unwrap();
+        let writes = home.media_counters().writes;
+        assert_eq!(
+            pin.produce::<Quote>(reading, |_| panic!("durable quote"))
+                .unwrap(),
+            7
+        );
+        assert_eq!(home.media_counters().writes, writes);
+        drop(pin);
+        let changed = if change_schema {
+            let home: Home<NumericPress> = cold(&disk, home);
+            let pin = home.session(who).unwrap().pin().unwrap();
+            pin.produce::<Quote>(reading, |outer| {
+                outer.produce::<Weigh, _, _>(reading, |middle| {
+                    middle.produce::<NumericRender, _, _>(reading, |_| Ok(9))
+                })
+            })
+        } else {
+            let home: Home<RevisedPress> = cold(&disk, home);
+            let pin = home.session(who).unwrap().pin().unwrap();
+            pin.produce::<Quote>(reading, |outer| {
+                outer.produce::<Weigh, _, _>(reading, |middle| {
+                    middle.produce::<RevisedRender, _, _>(reading, |_| blobs::sheet(9))?;
+                    Ok(9)
+                })
+            })
+        };
+        assert_eq!(changed.unwrap(), 9);
+    }
+}

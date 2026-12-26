@@ -66,7 +66,6 @@ pub(crate) use watches::Watches;
 
 use crate::{
     home::{Core, Home, InspectionRevision, Standing},
-    lifecycle::FrontDoorOp,
     read::PinnedSnapshot,
     write::{Acted, Draft, Run},
     Error,
@@ -93,10 +92,9 @@ impl<P> Home<P> {
         if !std::sync::Arc::ptr_eq(&self.core, &session.core) {
             return Err(Error::ForeignView);
         }
-        self.core.admit(FrontDoorOp::Read)?;
+        self.core.require_open()?;
         let branch = session.branch()?;
         let view = self.core.open_view(branch, session.reader(), None)?;
-        self.core.admit(FrontDoorOp::Branches)?;
         let (catalog, until) = worth_home::HomeRecords::inspection_catalog(&view.view)?;
         Ok(InspectionRevision {
             catalog,
@@ -109,7 +107,7 @@ impl<P> Home<P> {
     /// A session acting and reading as `principal` on the main branch.
     /// Every read and write it makes is authorized for `principal` alone.
     pub fn session(&self, principal: EntityId) -> Result<Session<P>, Error> {
-        self.core.admit(FrontDoorOp::OpenSession)?;
+        self.core.require_open()?;
         let hold = self.core.rel.hold_session()?;
         Ok(Session {
             watches: Arc::default(),
@@ -128,11 +126,12 @@ impl<P> Session<P> {
     pub fn principal(&self) -> EntityId {
         self.actor.principal()
     }
-    /// The same session acting for `purpose`: allow grants and path rules bound to a purpose
-    /// open their rights only while the session acts for it (a deny binds whatever the purpose),
-    /// for its writes as for its reads, and every snapshot, aggregate, stream and watch it opens
-    /// from now on is disclosed, and fenced, under the posture of that purpose. Handles opened
-    /// before stay bound to the purpose they were disclosed for.
+    /// The same session acting for `purpose`. An allow grant or path rule bound to a purpose
+    /// opens only while the session acts for it, and never a right to change a row, a head or a
+    /// protection: those are judged for no purpose, as is a domain ability an action requires. A deny
+    /// binds whatever the purpose. Every read, gate, aggregate, stream and watch the session
+    /// opens from now on, its writes' own reads among them, is disclosed and fenced for that
+    /// purpose. Handles opened before stay bound to the purpose they were disclosed for.
     #[must_use]
     pub fn with_purpose(mut self, purpose: Option<PurposeId>) -> Self {
         self.actor = self.actor.for_purpose(purpose);
@@ -231,7 +230,7 @@ impl<P> Session<P> {
     /// The current head and movement generation for a conditional action.
     /// Includes previews. Use [`Self::durable_expected_head`] for sign-off.
     pub fn expected_head(&self) -> Result<ExpectedHeadToken, Error> {
-        self.core.admit(FrontDoorOp::Read)?;
+        self.core.require_open()?;
         let head = self.core.open_view(self.branch()?, self.reader(), None)?;
         let (token, _) = self
             .core
@@ -242,7 +241,7 @@ impl<P> Session<P> {
     /// [`SessionBranches::delete_expected`]. The session's own commits leave
     /// it standing; any grant on the branch made or revoked since does not.
     pub fn expected_sharing(&self) -> Result<ExpectedSharingToken, Error> {
-        self.core.admit(FrontDoorOp::Read)?;
+        self.core.require_open()?;
         let head = self.core.open_view(self.branch()?, self.reader(), None)?;
         self.core
             .release_through(&head.view, || head.view.branch_sharing())
@@ -285,7 +284,7 @@ impl<P> Session<P> {
     /// [Unrestricted read disclosure](PinnedSnapshot::has_unrestricted_read_disclosure)
     /// on this session's current branch. A principal unable to enter answers false.
     pub fn has_unrestricted_read_disclosure(&self) -> Result<bool, Error> {
-        self.core.admit(FrontDoorOp::Read)?;
+        self.core.require_open()?;
         PinnedSnapshot::<P>::unrestricted_read(&self.core, self.branch()?, self.reader())
     }
     /// Pins `branch`'s head as the principal observes it, leaving the session where it stands:
@@ -300,12 +299,12 @@ impl<P> Session<P> {
     /// grants and the protection and preconditions its door also checks, a delete also needing
     /// the session to find the branch as it reads; a row or scope target on the session's branch
     /// by the row grants, once the principal may enter the branch to read or commit to it to
-    /// change rows (a write also needing the branch open to direct writes). The read abilities
-    /// (and domain abilities) are decided for the session's purpose, the rest as the session
-    /// writes. A branch or row the principal may not see answers `false` exactly as one that
+    /// change rows (a write also needing the branch open to direct writes). The abilities that only
+    /// disclose (and domain abilities) are decided for the session's purpose, every other one as
+    /// for none. A branch or row the principal may not see answers `false` exactly as one that
     /// does not exist.
     pub fn can(&self, ability: Ability, target: GrantTarget) -> Result<bool, Error> {
-        self.core.admit(FrontDoorOp::Read)?;
+        self.core.require_open()?;
         let reading = matches!(
             ability,
             Ability::Read
@@ -314,10 +313,6 @@ impl<P> Session<P> {
                 | Ability::Enter
                 | Ability::Custom(_)
         );
-        let actor = match reading {
-            true => self.reader(),
-            false => crate::write::writer(self.reader()),
-        };
         let branch = match target {
             GrantTarget::Branch(branch) => branch,
             GrantTarget::Entity(_) | GrantTarget::Scope(_) => self.branch()?,
@@ -326,6 +321,11 @@ impl<P> Session<P> {
             // The delete door finds the branch as the session reads.
             (Ability::Delete, GrantTarget::Branch(_)) => self.readable(branch)?,
             _ => true,
+        };
+        // Only a fork that names its protection is made for a purpose.
+        let actor = match ability == Ability::Fork {
+            true => Reader::new(self.principal()),
+            false => self.reader(),
         };
         Ok(found && self.core.may((branch, actor), (ability, target), reading)?)
     }

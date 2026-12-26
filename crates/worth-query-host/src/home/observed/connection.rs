@@ -7,7 +7,7 @@ use worth_relational::Reader;
 use worth_value::Timestamp;
 
 use super::{Core, ReportStatus};
-use crate::{Error, FrontDoorOp};
+use crate::Error;
 
 /// A single authenticated report stream. The generation is an allocation
 /// identity, never a number supplied by a reporter. Dropping an old
@@ -82,7 +82,7 @@ impl ReportConnection {
     /// Recheck Enter before flushing a queued reply. The branch's disclosure
     /// fingerprint also tracks unrelated hidden edges and cannot identify a stream.
     pub fn is_current(&self) -> Result<bool, Error> {
-        self.core.admit(FrontDoorOp::HomeRows)?;
+        self.core.require_open()?;
         let channel = self.core.observations.channel(self.channel)?;
         let slots = channel.slots.lock()?;
         let actor = self.actor;
@@ -110,7 +110,7 @@ impl ReportConnection {
 
     /// Admit one canonical payload through the same slot as Session::report.
     pub fn report(&self, sequence: u64, bytes: Vec<u8>) -> Result<ReportStatus, Error> {
-        self.core.admit(FrontDoorOp::HomeRows)?;
+        self.core.require_open()?;
         if sequence == 0 || bytes.len() > self.channel.max_bytes() {
             return Err(Error::InvalidReport);
         }

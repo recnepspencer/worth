@@ -7,13 +7,14 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::num::NonZeroUsize;
 use std::sync::{Arc, Mutex, PoisonError};
 
+use super::entry::Entry;
 use worth_id::CommitId;
-use worth_relational::MemoCursor;
+use worth_relational::{MemoCursor, ReadingId, ReadingKey, Readings, RecordedReads};
 use worth_signal::{FlightTable, FlightTicket, Joined, Once};
 use worth_value::Value;
 
-use super::stored::MemoBinding;
-use super::Dependency;
+use super::stored::{Input, MemoBinding};
+
 use crate::Error;
 
 /// How many memoized outputs one home keeps, resident and durable. A
@@ -66,8 +67,7 @@ impl Default for MemoBudget {
 
 /// What the memo holds and has done since the home opened: the resident
 /// count it is bounded by, the hits, misses and evictions that explain its
-/// reuse, and how often footprint versions restarted (every key moving at
-/// once) because a previous commit could not be diffed against.
+/// reuse since opening the home.
 // v2-guard: plain-data
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct MemoStats {
@@ -78,34 +78,50 @@ pub struct MemoStats {
     /// Reusable producers elected to run, including unsuccessful attempts.
     pub misses: u64,
     pub evictions: u64,
-    pub restarts: u64,
 }
 
 /// The producing commit distinguishes reuse after a footprint advance.
 pub(crate) struct Cached {
+    pub(crate) outside: std::sync::OnceLock<super::resident::Outside>,
     /// Its number on the store's clock when it was computed here. An answer
     /// read back from a durable memo has none.
     pub(crate) publication: Option<u64>,
     pub(crate) from: CommitId,
-    pub(crate) value: Value,
-    pub(crate) dependencies: BTreeSet<Dependency>,
-    pub(crate) inputs: BTreeSet<super::stored::Input>,
+    pub(crate) value: Arc<Value>,
+    pub(crate) reads: Arc<RecordedReads>,
+    pub(crate) witnesses: Arc<BTreeSet<Witness>>,
+    pub(crate) inputs: Arc<BTreeSet<Input>>,
 }
-
-struct Entry {
-    output: Arc<Cached>,
-    used: u64,
+#[derive(Clone, Eq, PartialEq, Ord, PartialOrd)]
+pub(crate) struct Witness {
+    pub entity: worth_id::EntityId,
+    pub scope: worth_id::ScopeKey,
+    pub needed: (u64, Vec<u64>),
+}
+impl Witness {
+    pub(crate) fn units(&self) -> usize {
+        (40 + 8 * self.needed.1.len()).div_ceil(64)
+    }
+}
+impl Cached {
+    pub(crate) fn units(&self) -> usize {
+        self.reads.units()
+            + self.witnesses.iter().map(Witness::units).sum::<usize>()
+            + Input::units(self.inputs.len())
+    }
 }
 
 /// The resident entries, by key and by last use, and the flights under way.
 pub(crate) struct MemoStore {
-    budget: MemoBudget,
-    entries: BTreeMap<[u8; 32], Entry>,
+    pub(super) budget: MemoBudget,
+    pub(super) entries: BTreeMap<ReadingId, Entry>,
+    pub(super) graph: Arc<Mutex<Readings>>,
+    pub(super) meter: Arc<Mutex<crate::ReadingStats>>,
     /// Computing and saving share one table, so one check sees every wait.
     flights: FlightTable<FlightKey, Landed, Once<Waiter>>,
-    by_use: BTreeMap<u64, [u8; 32]>,
+    pub(super) by_use: BTreeMap<u64, ReadingId>,
     tick: u64,
-    stats: MemoStats,
+    pub(super) stats: MemoStats,
     pub(crate) samples: super::stats::Samples,
     swept: Swept,
 }
@@ -116,12 +132,30 @@ pub(crate) struct MemoStore {
 pub(crate) struct Swept {
     steps: u64,
     pub(crate) last: Option<MemoCursor>,
+    /// The log position readers were shown as the pass under way began.
+    began: u64,
+    /// Where the last pass began, if it ended within the budget: until the
+    /// log moves past it, another pass would retire nothing.
+    settled: Option<u64>,
+}
+
+impl Swept {
+    /// Whether the rows as of log position `end` still owe a sweep.
+    pub(crate) fn owed(self, end: u64) -> bool {
+        self.settled != Some(end)
+    }
 }
 
 impl MemoStore {
-    pub(crate) fn new(budget: MemoBudget) -> Self {
+    pub(crate) fn new(
+        budget: MemoBudget,
+        graph: Arc<Mutex<Readings>>,
+        meter: Arc<Mutex<crate::ReadingStats>>,
+    ) -> Self {
         Self {
             budget,
+            graph,
+            meter,
             entries: BTreeMap::new(),
             flights: FlightTable::once(),
             by_use: BTreeMap::new(),
@@ -136,12 +170,23 @@ impl MemoStore {
         self.swept
     }
 
-    /// Ends the step begun at `from`, which stopped at `last`; answers where
-    /// the sweep stands.
-    pub(crate) fn sweep_stopped(&mut self, from: Swept, last: Option<MemoCursor>) -> Swept {
+    /// Ends the step begun at `from` with the log shown to `shown`, which
+    /// stopped at `last`, `within` its budget or not; answers where the sweep
+    /// stands.
+    pub(crate) fn sweep_stopped(
+        &mut self,
+        (from, shown): (Swept, u64),
+        last: Option<MemoCursor>,
+        within: bool,
+    ) -> Swept {
         if self.swept.steps == from.steps {
-            let steps = from.steps + 1;
-            self.swept = Swept { steps, last };
+            let began = from.last.map_or(shown, |_| from.began);
+            self.swept = Swept {
+                steps: from.steps + 1,
+                last,
+                began,
+                settled: (last.is_none() && within).then_some(began),
+            };
         }
         self.swept
     }
@@ -152,56 +197,18 @@ impl MemoStore {
         self.tick
     }
 
-    fn hit(&mut self, key: &[u8; 32]) -> Option<Arc<Cached>> {
-        let now = self.touch();
-        let entry = self.entries.get_mut(key)?;
-        self.by_use.remove(&entry.used);
-        entry.used = now;
-        self.by_use.insert(now, *key);
-        Some(entry.output.clone())
-    }
-
-    /// Discard only the candidate we checked outside the lock. A newer
-    /// producer may already have replaced it for another commit.
-    pub(crate) fn discard(&mut self, key: &[u8; 32], stale: &Arc<Cached>) {
-        if let Some(entry) = self.entries.get(key)
-            && Arc::ptr_eq(&entry.output, stale)
-        {
-            self.by_use.remove(&entry.used);
-            self.entries.remove(key);
-        }
-    }
-
     pub(crate) fn validated_hit(&mut self) {
         self.stats.hits += 1;
-    }
-
-    /// Records `output` under `key`, evicting least recently used entries
-    /// until the budget holds.
-    pub(crate) fn record(&mut self, key: [u8; 32], output: Arc<Cached>) {
-        let used = self.touch();
-        if let Some(previous) = self.entries.insert(key, Entry { output, used }) {
-            self.by_use.remove(&previous.used);
-        }
-        self.by_use.insert(used, key);
-        while self.entries.len() > self.budget.max_entries.get() {
-            let Some((_, oldest)) = self.by_use.pop_first() else {
-                break;
-            };
-            self.entries.remove(&oldest);
-            self.stats.evictions += 1;
-        }
     }
 
     pub(crate) fn budget(&self) -> MemoBudget {
         self.budget
     }
 
-    /// The counts, with `restarts` from the footprint clock.
-    pub(crate) fn stats(&self, restarts: u64) -> MemoStats {
+    pub(crate) fn stats(&mut self) -> MemoStats {
+        self.prune();
         MemoStats {
             resident: self.entries.len(),
-            restarts,
             ..self.stats
         }
     }
@@ -215,8 +222,8 @@ type Waiter = std::thread::ThreadId;
 /// its own result never waits for itself.
 #[derive(Clone, Copy, Eq, PartialEq, Ord, PartialOrd)]
 pub(crate) enum FlightKey {
-    /// Computing one reading for one posture, at the versions its key names.
-    Produce([u8; 32]),
+    /// Computing one reading for one posture, at a single disclosure posture.
+    Produce(ReadingKey),
     /// Writing one durable slot, whichever commits its writers are on.
     Save(MemoBinding),
 }
@@ -230,7 +237,6 @@ pub(crate) enum Landed {
 }
 
 pub(crate) enum Lookup<'a> {
-    Resident(Arc<Cached>),
     Landed(Landed),
     Retry,
     Lead(Leader<'a>),
@@ -241,11 +247,6 @@ impl MemoStore {
     /// with the store unlocked, for the thread that does.
     pub(crate) fn acquire(store: &Mutex<Self>, key: FlightKey) -> Result<Lookup<'_>, Error> {
         let mut memo = store.lock()?;
-        if let FlightKey::Produce(digest) = key
-            && let Some(value) = memo.hit(&digest)
-        {
-            return Ok(Lookup::Resident(value));
-        }
         let waiter = std::thread::current().id();
         match memo.flights.join(&key, waiter).map_err(refused)? {
             Joined::Wait(landing) => {
@@ -261,6 +262,7 @@ impl MemoStore {
                     ticket: Some(ticket),
                     outcome: None,
                     children: BTreeMap::new(),
+                    recording: Default::default(),
                 }))
             }
         }
@@ -321,8 +323,11 @@ pub(crate) struct Leader<'a> {
     store: &'a Mutex<MemoStore>,
     ticket: Option<FlightTicket<FlightKey>>,
     outcome: Option<Landed>,
-    children: BTreeMap<[u8; 32], Arc<Cached>>,
+    children: Staged,
+    recording: super::Recording,
 }
+
+pub(crate) type Staged = BTreeMap<ReadingKey, (Arc<Cached>, super::Reservation)>;
 
 impl Leader<'_> {
     /// Keeps `output` and the `children` it demanded resident, and hands
@@ -330,8 +335,10 @@ impl Leader<'_> {
     pub(crate) fn publish(
         mut self,
         output: Arc<Cached>,
-        children: BTreeMap<[u8; 32], Arc<Cached>>,
+        children: Staged,
+        recording: super::Recording,
     ) {
+        self.recording = recording;
         self.children = children;
         self.outcome = Some(Landed::Value(output));
     }
@@ -360,9 +367,11 @@ impl Drop for Leader<'_> {
         let outcome = self.outcome.take();
         let mut memo = self.store.lock().unwrap_or_else(PoisonError::into_inner);
         if let (FlightKey::Produce(key), Some(Landed::Value(value))) = (ticket.key(), &outcome) {
-            for (child, cached) in std::mem::take(&mut self.children) {
+            for (child, (cached, slot)) in std::mem::take(&mut self.children) {
+                drop(slot);
                 memo.record(child, cached);
             }
+            self.recording = Default::default();
             memo.record(*key, value.clone());
         }
         FlightTable::land(&mut memo.flights, ticket, outcome);

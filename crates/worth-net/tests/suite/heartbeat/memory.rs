@@ -46,7 +46,7 @@ fn enrolled_clients(w: &World) -> Test<(Server, Vec<Keys>)> {
             mapping
                 .iter()
                 .find(|(cert, _)| cert.as_ref() == der)
-                .map(|(_, i)| i.to_be_bytes().to_vec())
+                .map(|(_, i)| caller(&i.to_be_bytes()))
         },
         [1; 32],
         usize::from(PEERS),

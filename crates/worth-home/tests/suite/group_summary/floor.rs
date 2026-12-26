@@ -116,7 +116,7 @@ fn floor_authority_covers_equal_edits_deletions_cascade_and_destination() {
         )
     };
     for operation in 0..4 {
-        let mut tx = home.begin(MAIN, Some(actor)).unwrap();
+        let mut tx = home.begin(MAIN, Some(actor.into())).unwrap();
         match operation {
             0 => price(&mut tx, hold, 0).unwrap(),
             1 => price(&mut tx, hold, -101).unwrap(),
@@ -131,7 +131,7 @@ fn floor_authority_covers_equal_edits_deletions_cascade_and_destination() {
         assert!(refused(outcome));
     }
     admit(&home, principal(1), HIDDEN, &[Ability::Write]);
-    let mut tx = home.begin(MAIN, Some(principal(1))).unwrap();
+    let mut tx = home.begin(MAIN, Some(principal(1).into())).unwrap();
     tx.move_scope(owner, HIDDEN).unwrap();
     assert!(refused(home.commit(tx)));
     assert_eq!(total(&home, owner, 7), (3, 100));

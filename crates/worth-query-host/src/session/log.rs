@@ -3,7 +3,6 @@ use super::Session;
 use crate::{
     diagnostics::TransactionKind,
     home::{Core, Fenced},
-    lifecycle::FrontDoorOp,
     Error,
 };
 use worth_authz::{DisclosedField, GateId};
@@ -85,7 +84,7 @@ impl<P> Session<P> {
         after: Option<CommitId>,
         limit: usize,
     ) -> Result<CommitLogPage, Error> {
-        self.core.admit(FrontDoorOp::CommitLog)?;
+        self.core.require_open()?;
         let Some(fenced) = (self.core).try_open_view(self.branch()?, self.reader(), None)? else {
             return Ok(CommitLogPage {
                 records: Vec::new(),
@@ -96,7 +95,7 @@ impl<P> Session<P> {
     }
     /// Only a readable front-door commit in this branch's history has an account.
     pub fn commit_info(&self, commit: CommitId) -> Result<Option<CommitRecord>, Error> {
-        self.core.admit(FrontDoorOp::CommitInfo)?;
+        self.core.require_open()?;
         let Some(Fenced { view, .. }) =
             (self.core).try_open_view(self.branch()?, self.reader(), Some(commit))?
         else {

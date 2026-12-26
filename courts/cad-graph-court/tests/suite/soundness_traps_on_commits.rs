@@ -61,7 +61,7 @@ fn a_memo_written_after_a_revocation_discloses_nothing_and_restores_nothing() {
         .memo_put(face, TAG, Some(vec![Value::Int(2)]))
         .unwrap();
     assert_eq!(
-        court.home.memo(face, TAG).unwrap(),
+        court.home.memo(face, TAG, |_| true).unwrap(),
         Some(vec![Value::Int(2)])
     );
     assert!(court
@@ -79,7 +79,7 @@ fn a_write_admitted_before_a_concurrent_revocation_is_refused() {
     let face = court.face(1);
     let writer = person(1);
     let grant = court.admit(writer, &[Ability::Read, Ability::Write]);
-    let mut tx = court.home.begin(MAIN, Some(writer)).unwrap();
+    let mut tx = court.home.begin(MAIN, Some(writer.into())).unwrap();
     tx.put(face, TAG, vec![Value::Int(5)]).unwrap();
     court.revoke(grant);
     assert_eq!(

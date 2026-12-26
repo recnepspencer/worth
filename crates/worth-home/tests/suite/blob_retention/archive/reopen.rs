@@ -216,3 +216,98 @@ fn speculative_pressure_covers_the_last_accepted_record() {
     home.act(branch, |tx| tx.create(NODE, 0, SCOPE)).unwrap();
     drain(&home, &mut dst);
 }
+
+#[test]
+fn replacing_and_deleting_derived_blob_outputs_under_a_hold_matches_replay_without_false_pressure()
+{
+    use worth_id::SchemaAspectId;
+    use worth_relational::{DerivedDecl, DerivedOutput};
+
+    const EXTRA: SchemaAspectId = SchemaAspectId::new(11);
+    let derived_schema = || {
+        Schema::builder()
+            .table(NODE)
+            .aspect(AspectDecl::fields(
+                LABEL,
+                NODE,
+                &[FieldPolicy::Open, FieldPolicy::Open],
+            ))
+            .aspect(AspectDecl::field(EXTRA, NODE, FieldPolicy::Open))
+            .aspect(AspectDecl::field(LENGTH, NODE, FieldPolicy::Open))
+            .derived(DerivedDecl::tracked(LENGTH, |reads, entity| {
+                let Some(cell) = reads.get(entity, LABEL)? else {
+                    return Ok(DerivedOutput::Absent);
+                };
+                let [Value::Int(tag), Value::Int(size)] = cell.as_ref() else {
+                    return Ok(DerivedOutput::Absent);
+                };
+                if *tag < 0 {
+                    let _ = reads.get(entity, EXTRA)?;
+                }
+                let offset = u8::try_from(tag.unsigned_abs() % 26).unwrap();
+                let ch = char::from(b'a' + offset);
+                let len = usize::try_from(*size).unwrap();
+                let text: String = std::iter::repeat_n(ch, len).collect();
+                Ok(DerivedOutput::Inline(vec![Value::text(text)]))
+            }))
+            .build()
+            .unwrap()
+    };
+
+    let disk = RamDisk::new();
+    let home = open(&disk, derived_schema(), &clock());
+    let mut dst = archive(&RamDisk::new());
+    let (compact_replaced, explicit_deleted, explicit_shrunk) = home
+        .act(MAIN, |tx| {
+            let a = tx.create(NODE, 0, SCOPE)?;
+            tx.put(a, LABEL, vec![Value::Int(1), Value::Int(128 << 10)])?;
+            let b = tx.create(NODE, 0, SCOPE)?;
+            tx.put(b, LABEL, vec![Value::Int(2), Value::Int(128 << 10)])?;
+            let c = tx.create(NODE, 0, SCOPE)?;
+            tx.put(c, LABEL, vec![Value::Int(3), Value::Int(128 << 10)])?;
+            Ok((a, b, c))
+        })
+        .unwrap()
+        .0;
+
+    // 64 KiB cap is strictly below each 128 KiB prior derived blob, so
+    // charging any replaced or deleted `before` blob causes ArchivePressure.
+    let base = home
+        .start_archive(&mut dst, plan(64 << 10), [3; 32])
+        .unwrap();
+    worth_store::Store::activate_archive(home.archive_control(), &base).unwrap();
+    let held = |h: &Home| {
+        worth_store::Store::archive_status(h.archive_control())
+            .unwrap()
+            .unwrap()
+            .held_bytes
+    };
+
+    // 1. Compact replace: shrink a 128 KiB spilled derived output to 8 bytes.
+    home.act(MAIN, |tx| {
+        tx.put(compact_replaced, LABEL, vec![Value::Int(1), Value::Int(8)])
+    })
+    .unwrap();
+    // 2. Explicit delete: delete an entity whose derived output is 128 KiB.
+    home.act(MAIN, |tx| tx.delete(explicit_deleted)).unwrap();
+    // 3. Explicit replace (read-shape change via tag < 0): shrink 128 KiB -> 20 KiB.
+    home.act(MAIN, |tx| {
+        tx.put(
+            explicit_shrunk,
+            LABEL,
+            vec![Value::Int(-4), Value::Int(20 << 10)],
+        )
+    })
+    .unwrap();
+
+    let live_held = held(&home);
+    assert!(
+        (20 << 10..48 << 10).contains(&live_held),
+        "live held_bytes should reflect only the new 20 KiB output and small WAL records, got {live_held}"
+    );
+
+    drop(home);
+    disk.crash();
+    let reopened = open(&disk, derived_schema(), &clock());
+    assert_eq!(held(&reopened), live_held);
+}

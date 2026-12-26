@@ -125,7 +125,7 @@ fn a_batch_charges_the_request_the_same_on_any_number_of_workers() {
 #[test]
 fn a_panicking_child_refuses_the_batch_and_releases_everyone_waiting_on_it() {
     for count in [0, 4] {
-        let (_home, s) = assembly(workers(count));
+        let (home, s) = assembly(workers(count));
         let mut seen = None;
         let handled = request(&s, |ctx| {
             tolerant(ctx, &mut seen, |_, _, key| {
@@ -134,6 +134,8 @@ fn a_panicking_child_refuses_the_batch_and_releases_everyone_waiting_on_it() {
             })
         });
         assert_eq!(handled.unwrap(), 0);
+        let stats = home.diagnostics().reading_stats();
+        assert_eq!((stats.staged, stats.read_units), (0, 0));
         assert!(
             matches!(
                 seen,

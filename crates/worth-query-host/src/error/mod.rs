@@ -8,7 +8,7 @@ mod unknown;
 
 use std::fmt;
 
-use worth_id::{BranchId, CommitId, EntityId, HomeId};
+use worth_id::{BranchId, CommitId, EntityId};
 
 pub(crate) use unknown::Unknown;
 pub use worth_id::RefusalKind;
@@ -74,6 +74,12 @@ pub enum Error {
     HeadMoved {
         branch: BranchId,
     },
+    /// A session asked for a record only the actions declaring it read.
+    AccessDenied {
+        record: &'static str,
+    },
+    /// A producer read a snapshot it was not handed, so nothing tracked it.
+    UnconfinedRead,
     /// The lease generation or expiry no longer admits this operation.
     LeaseChanged,
     /// Snapshots differ in home, principal or purpose.
@@ -211,6 +217,8 @@ impl fmt::Display for Error {
             Self::Cursor(refusal) => write!(f, "pagination cursor refused ({refusal:?}); restart the query from its first page"),
             Self::Invariant { rule, message } => write!(f, "invariant `{rule}` refused the write: {message}"),
             Self::HeadMoved { branch } => worth_relational::Error::HeadMoved { branch: *branch }.fmt(f),
+            Self::AccessDenied { record } => write!(f, "`{record}` is owned by the actions that declare it; read it in one of them"),
+            Self::UnconfinedRead => f.write_str("untracked PinnedSnapshot read in producer: use Confined or ProducerReads"),
             Self::LeaseChanged => worth_relational::Error::LeaseChanged.fmt(f),
             Self::ForeignView => worth_relational::Error::ForeignView.fmt(f),
             Self::Contended { attempts } => write!(f, "the branch head moved under the write {attempts} times; retry later"),
@@ -282,6 +290,8 @@ impl Error {
             | Self::Cursor(_)
             | Self::Invariant { .. }
             | Self::HeadMoved { .. }
+            | Self::AccessDenied { .. }
+            | Self::UnconfinedRead
             | Self::LeaseChanged
             | Self::ForeignView
             | Self::Contended { .. }
@@ -297,79 +307,6 @@ impl Error {
             | Self::SpeculativeEffect { .. }
             | Self::UndeclaredWrite { .. }
             | Self::AggregateOverflow { .. }
-            | Self::SnapshotStale { .. }
-            | Self::ProducerUnregistered { .. }
-            | Self::ProducerStageCycle
-            | Self::CyclicProducerDependency
-            | Self::ProducerRefused { .. }
-            | Self::IdempotencyUnknown { .. }
-            | Self::Formula { .. }
-            | Self::OutsideFootprint { .. }
-            | Self::UndeclaredEffect
-            | Self::ObservationUnavailable
-            | Self::InvalidReport
-            | Self::ObservationCapacity
-            | Self::ScheduleFailures(_)
-            | Self::LiveClosed => None,
-        }
-    }
-
-    /// The [`HomeId`] found in storage on a `STORE_FOREIGN_HOME` refusal.
-    pub fn foreign_home(&self) -> Option<HomeId> {
-        match self {
-            Self::Store(error) => {
-                if let worth_store::Error::ForeignHome { found, .. } = error.as_ref() {
-                    Some(*found)
-                } else {
-                    None
-                }
-            }
-            Self::Relational(error) => {
-                if let worth_relational::Error::Store(worth_store::Error::ForeignHome {
-                    found,
-                    ..
-                }) = error.as_ref()
-                {
-                    Some(*found)
-                } else {
-                    None
-                }
-            }
-            Self::ArchiveBehind
-            | Self::ArchivePressure
-            | Self::ArchiveDiverged
-            | Self::ReplicaRole
-            | Self::ArchiveState
-            | Self::ArchiveLimit { .. }
-            | Self::OutsideCoverage
-            | Self::BackupIndeterminate { .. }
-            | Self::SpeculativeCut { .. }
-            | Self::RevokedLater(_)
-            | Self::SpeculativeBranches
-            | Self::AggregateOverflow { .. }
-            | Self::Declaration(_)
-            | Self::Authz(_)
-            | Self::Exec(_)
-            | Self::Unsupported { .. }
-            | Self::Undeclared { .. }
-            | Self::NotFound(_)
-            | Self::Cursor(_)
-            | Self::Invariant { .. }
-            | Self::HeadMoved { .. }
-            | Self::LeaseChanged
-            | Self::ForeignView
-            | Self::Contended { .. }
-            | Self::ReleaseUnavailable
-            | Self::NotExecuted { .. }
-            | Self::UnknownBookmark
-            | Self::BranchName { .. }
-            | Self::StepUpRequired(_)
-            | Self::Withheld { .. }
-            | Self::GestureOpen(_)
-            | Self::SpeculativeBranch { .. }
-            | Self::NoMergeContribution
-            | Self::SpeculativeEffect { .. }
-            | Self::UndeclaredWrite { .. }
             | Self::SnapshotStale { .. }
             | Self::ProducerUnregistered { .. }
             | Self::ProducerStageCycle

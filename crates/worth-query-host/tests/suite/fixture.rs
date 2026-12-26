@@ -6,9 +6,9 @@ use std::sync::{Arc, OnceLock};
 
 use worth_query_decl::{
     worth_program, BlobField, BoundedString, BranchAuthorization, ChangedKey, Counter, EntityRef,
-    RebacPolicy, Scope, ScopeRows, ScopeSelect, SecretField, SpatialBox, Violation, WorthAction,
-    WorthBinaryValue, WorthBranch, WorthInvariant, WorthManagedIndex, WorthMultikeyIndex,
-    WorthProducer, WorthQuery, WorthRecord, WorthSchema, Writes, WritesField,
+    Reads, RebacPolicy, Scope, ScopeRows, ScopeSelect, SecretField, SpatialBox, Violation,
+    WorthAction, WorthBinaryValue, WorthBranch, WorthInvariant, WorthManagedIndex,
+    WorthMultikeyIndex, WorthProducer, WorthQuery, WorthRecord, WorthSchema, Writes, WritesField,
 };
 use worth_query_host::{
     AuthChallengePolicy, AuthenticatedEvent, FreshAuthIssuer, FreshAuthRequest, FreshAuthenticator,
@@ -272,8 +272,10 @@ pub struct Edit {}
 #[worth(action = "cad.stray", writes(Region))]
 pub struct Stray {}
 
+impl Reads<Part> for Stray {}
 impl Writes<Part> for Stray {}
 impl<const F: u16> WritesField<Part, F> for Stray {}
+impl Reads<Supplier> for Stray {}
 impl Writes<Supplier> for Stray {}
 
 /// How many parts the reader sees.

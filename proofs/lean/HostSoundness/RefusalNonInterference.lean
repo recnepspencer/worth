@@ -755,6 +755,7 @@ def adjudicated : List (String × Ruling) := [
   ("HOST_LIVE_CLOSED", .request), ("HOST_IDEMPOTENCY_UNKNOWN", .shown),
   ("HOST_NOT_EXECUTED", .shown), ("HOST_RELEASE_UNAVAILABLE", .request),
   ("REL_RELEASE_UNAVAILABLE", .request),
+  ("HOST_ACCESS_DENIED", .request), ("HOST_UNCONFINED_READ", .request),
   ("MERGE_DUPLICATE_PLAN_SUBJECT", .request), ("MERGE_MALFORMED_PLAN_DIGEST", .request),
   -- The home as a whole.
   ("REL_IDENTITY", .home), ("REL_TIME_UNAVAILABLE", .home), ("REL_DECISION_UNAVAILABLE", .home),
@@ -780,6 +781,7 @@ def adjudicated : List (String × Ruling) := [
   -- A branch the caller entered.
   ("REL_UNKNOWN_BRANCH", .branch), ("REL_UNKNOWN_COMMIT", .branch),
   ("REL_SNAPSHOT_STALE", .branch), ("REL_CONFLICT_REWOUND", .branch),
+  ("REL_CONTENDED", .branch),
   ("REL_CONFLICT_BRANCH_GONE", .branch), ("REL_HEAD_MOVED", .branch), ("REL_TAG_MOVED", .branch),
   ("REL_NOTHING_TO_UNDO", .branch), ("REL_NOTHING_TO_REDO", .branch),
   ("REL_GESTURE_ACTIVE", .branch), ("REL_NOT_A_GESTURE", .branch),
@@ -794,7 +796,6 @@ def adjudicated : List (String × Ruling) := [
   ("REL_EFFECT_ALREADY_SENT", .shown), ("REL_LEASE_CHANGED", .shown),
   ("REL_OBSERVATION_UNAVAILABLE", .shown), ("HOST_OBSERVATION_UNAVAILABLE", .shown),
   ("HOST_NOT_FOUND", .shown), ("HOST_WITHHELD", .shown),
-  ("MERGE_COUNTER_OUT_OF_RANGE", .shown), ("MERGE_FOREIGN_COUNTER_EVENTS", .shown),
   -- The operating process.
   ("REL_UNKNOWN_EFFECT", .operator), ("REL_STALE_CLAIM", .operator),
   ("REL_EFFECT_STATE", .operator), ("REL_EFFECT_PIN_MISMATCH", .operator),

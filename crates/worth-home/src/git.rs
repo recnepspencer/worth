@@ -170,6 +170,7 @@ impl Home {
     /// `branch`'s protection, every flag of it, as the schema's policies
     /// enforce what its home row holds.
     pub fn protection(&self, branch: BranchId) -> Result<worth_authz::BranchProtection, Error> {
+        admit::<worth_relational::PinSnapshotOp>(&self.shared.admission)?;
         let recorded = self.root()?.protection(branch)?;
         Ok(self.shared.schema.enforced(recorded))
     }
@@ -359,11 +360,20 @@ impl Home {
     /// The tier-two memo row at `key`. One retired since this root was
     /// shown may have lost its spilled output, and the writer of a
     /// snapshot's directory may move or unlink any: that is a miss.
-    pub fn memo(&self, key: EntityId, aspect: SchemaAspectId) -> Result<Option<Vec<Value>>, Error> {
+    /// Check inline metadata on this same root before fetching any spilled field.
+    pub fn memo(
+        &self,
+        key: EntityId,
+        aspect: SchemaAspectId,
+        accepts: impl FnOnce(&worth_relational::StoredCell) -> bool,
+    ) -> Result<Option<Vec<Value>>, Error> {
         let root = self.root()?;
         let Some(row) = root.home_rows.get(&memo_key(key, aspect))? else {
             return Ok(None);
         };
+        if !accepts(row.cell()) {
+            return Ok(None);
+        }
         match row.cell().materialize(root.home_rows.pages()) {
             Ok(fields) => Ok(Some(fields.to_vec())),
             Err(Error::Store(worth_store::Error::BlobMissing { .. })) => Ok(None),

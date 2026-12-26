@@ -60,7 +60,7 @@ fn granted(home: &Home) -> bool {
 #[test]
 fn a_governance_change_alone_needs_no_commit_on_a_protected_branch() {
     let (home, _, delegator) = delegating();
-    let mut tx = home.begin(MAIN, Some(delegator)).unwrap();
+    let mut tx = home.begin(MAIN, Some(delegator.into())).unwrap();
     tx.govern(child(principal(2))).unwrap();
     home.commit(tx).into_result().unwrap();
     assert!(granted(&home));
@@ -69,7 +69,7 @@ fn a_governance_change_alone_needs_no_commit_on_a_protected_branch() {
 #[test]
 fn a_governance_change_beside_a_row_write_still_needs_the_branch() {
     let (home, _, delegator) = delegating();
-    let mut tx = home.begin(MAIN, Some(delegator)).unwrap();
+    let mut tx = home.begin(MAIN, Some(delegator.into())).unwrap();
     tx.govern(child(principal(2))).unwrap();
     label(&mut tx, "smuggled", 1);
     let refused = home.commit(tx).into_result();
@@ -80,7 +80,7 @@ fn a_governance_change_beside_a_row_write_still_needs_the_branch() {
 #[test]
 fn a_parent_lapsing_between_begin_and_seal_refuses_the_delegation() {
     let (home, clock, delegator) = delegating();
-    let mut tx = home.begin(MAIN, Some(delegator)).unwrap();
+    let mut tx = home.begin(MAIN, Some(delegator.into())).unwrap();
     tx.govern(child(principal(2))).unwrap();
     clock.advance(std::time::Duration::from_secs(2)).unwrap();
     let refused = home.commit(tx).into_result();
@@ -115,7 +115,7 @@ fn a_rows_protection_revokes_its_grants_from_main_alone() {
         target,
         grant: CHILD,
     };
-    let mut on_fork = home.begin(fork, Some(protector)).unwrap();
+    let mut on_fork = home.begin(fork, Some(protector.into())).unwrap();
     let refused = on_fork.govern(revoke);
     assert!(
         matches!(
@@ -127,7 +127,7 @@ fn a_rows_protection_revokes_its_grants_from_main_alone() {
         ),
         "{refused:?}"
     );
-    let mut on_main = home.begin(MAIN, Some(protector)).unwrap();
+    let mut on_main = home.begin(MAIN, Some(protector.into())).unwrap();
     on_main.govern(revoke).unwrap();
     home.commit(on_main).into_result().unwrap();
     assert!(listed(&home, target).is_empty());
@@ -140,7 +140,7 @@ fn joins_a_node_row(schema: Schema) -> Result<(), Error> {
     let protector = principal(1);
     admit(&home, protector, SCOPE, &[Ability::Read, Ability::Protect]);
     let (group, _) = home.act(MAIN, |tx| tx.create(NODE, 0, SCOPE)).unwrap();
-    let mut tx = home.begin(MAIN, Some(protector)).unwrap();
+    let mut tx = home.begin(MAIN, Some(protector.into())).unwrap();
     tx.govern(DelegatedChange::AddMember {
         member: protector,
         group,

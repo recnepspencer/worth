@@ -17,6 +17,7 @@ mod suite {
     mod plugin_recovery;
     mod plugin_versions;
     mod plugin_world;
+    mod purposed_agents;
     mod sealed_surface;
     mod staging_jobs;
     mod staging_races;

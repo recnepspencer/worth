@@ -25,6 +25,7 @@ pub enum MediaOp {
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub enum BudgetResource {
     Resident,
+    Decoded,
     Pinned,
     Dirty,
     WalTail,

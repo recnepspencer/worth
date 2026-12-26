@@ -2,9 +2,8 @@
 use super::resolutions::Disputes;
 use super::{FieldConflict, LifecycleConflict, MergeConflict, SessionBranches};
 use crate::home::{Core, Fenced};
-use crate::lifecycle::FrontDoorOp;
 use crate::read::{PinnedSnapshot, PreviewSnapshot};
-use crate::{ApprovalDigest, CommitId, Error, Receipt, TransactionKind};
+use crate::{ApprovalDigest, CommitId, Error, Receipt};
 use std::marker::PhantomData;
 use std::sync::{Arc, Weak};
 use worth_home::{CommitPreview, RevertPlan};
@@ -42,7 +41,7 @@ impl<P: WorthProgram> SessionBranches<'_, P> {
     /// direct-write-closed branch. No writes, forks or votes are made.
     pub fn review_revert(&self, selected: CommitId) -> Result<RevertReview<P>, Error> {
         let core = &self.session.core;
-        core.admit(FrontDoorOp::Branches)?;
+        core.require_open()?;
         let reader = self.session.reader();
         let plan = core
             .rel
@@ -53,17 +52,14 @@ impl<P: WorthProgram> SessionBranches<'_, P> {
     /// Publish exactly the inspected settlement. A stale basis requires a new review.
     pub fn land_revert(&self, shown: InspectedRevert<P>) -> Result<Receipt, Error> {
         let core = &self.session.core;
-        core.admit(FrontDoorOp::Branches)?;
+        core.require_open()?;
         if !shown.core.ptr_eq(&Arc::downgrade(core)) {
             return Err(MergePlanChanged.into());
         }
         let branch = self.session.branch()?;
         let reader = self.session.reader();
         let receipt = core.rel.land_revert(branch, reader, shown.shown)?;
-        if receipt.changed() {
-            let actor = (TransactionKind::Revert, reader.principal());
-            core.announce(actor, branch, &receipt);
-        }
+
         Ok(receipt)
     }
 }
@@ -86,7 +82,7 @@ impl<P: WorthProgram> RevertReview<P> {
     }
     fn core(&self) -> Result<Arc<Core>, Error> {
         let core = self.core.upgrade().ok_or(MergePlanChanged)?;
-        core.admit(FrontDoorOp::Branches)?;
+        core.require_open()?;
         Ok(core)
     }
     pub fn selected(&self) -> CommitId {
@@ -162,7 +158,7 @@ impl<P: WorthProgram> RevertReview<P> {
             let answer = read(&a, &b, &c);
             let mut views = Vec::new();
             for snap in &snapshots {
-                views.extend(snap.pinned().answer_views()?);
+                views.extend(snap.pinned()?.answer_views()?);
             }
             let seen: Vec<_> = views.iter().map(Arc::as_ref).collect();
             let fence = worth_home::ReleaseFence::Memo {

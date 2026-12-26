@@ -35,7 +35,7 @@ fn a_write_cannot_move_an_entity_out_of_a_forbidden_partition() {
         .act(MAIN, |tx| tx.create(NODE, 0, FORBIDDEN))
         .unwrap()
         .0;
-    let mut tx = home.begin(MAIN, Some(writer)).unwrap();
+    let mut tx = home.begin(MAIN, Some(writer.into())).unwrap();
     move_to(&mut tx, node, SCOPE).unwrap();
     let outcome = home.commit(tx);
     assert!(
@@ -43,7 +43,7 @@ fn a_write_cannot_move_an_entity_out_of_a_forbidden_partition() {
         "{outcome:?}"
     );
     assert_eq!(label_on_main(&home, node), None);
-    let mut own = home.begin(MAIN, Some(writer)).unwrap();
+    let mut own = home.begin(MAIN, Some(writer.into())).unwrap();
     let mine = own.create(NODE, 0, SCOPE).unwrap();
     move_to(&mut own, mine, SCOPE).unwrap();
     assert!(

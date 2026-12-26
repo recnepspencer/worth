@@ -35,6 +35,7 @@ mod lifecycle;
 mod memo;
 mod naming;
 mod pages;
+mod readings;
 mod regions;
 mod rows;
 mod schedule;
@@ -56,7 +57,7 @@ pub use effects::{
     DriverOutcome, EffectIntent, EffectPayload, EffectRetry, EffectStanding, EffectState,
     IdempotencyKey, Inbound, ReconcileOutcome, AUDIT_DESTINATION,
 };
-pub use error::{ConflictReason, Error};
+pub use error::{ConflictReason, Error, DEFAULT_RACE_RETRY_LIMIT};
 pub use git::{
     transition, BranchRef, CommitKind, CommitMeta, ConflictKind, DurabilityPolicy,
     ExpectedHeadToken, MergeConflict, MergeDecision, Movement, Resolutions, Sharing, Side,
@@ -64,14 +65,13 @@ pub use git::{
 };
 pub use indexes::{Arena, IndexQuery, KeyProbe};
 pub use lifecycle::{
-    CommitLifecycle, CommitStageSpec, EditConflict, EntityLifecycle, EntityStageSpec, Fence,
-    HolderCensus, HomeLifecycle, HomeOperation, HomeStageSpec, NameStanding, PrincipalPolicy,
-    ProtectionCheck, Restoration, SourceRead, Writability,
+    CommitLifecycle, CommitStageSpec, Fence, HolderCensus, HomeLifecycle, HomeOperation,
+    HomeStageSpec, ProtectionCheck, SourceRead,
 };
 pub use naming::{
     Birth, EntityName, GroupName, GroupPart, Lineage, LineageOp, MergePosture, NameHolder,
     NameInput, NameKind, NameSelection, NameSpec, NamingBatch, OfEntity, OfGroup, OfRelation,
-    PersistentName, RelationEdge, RelationName, ResolvedName, SplitPosture,
+    PersistentName, RelationEdge, RelationName, ResolutionSelection, ResolvedName, SplitPosture,
 };
 pub use pages::{Incoming, Outgoing, PageCodec, PagedTreeStore};
 pub use rows::{cluster_of, LeaseState, LeaseState as LeaseGrant, PRESENCE};
@@ -90,11 +90,10 @@ pub use schema::{
 };
 pub use tags::{branch_slot, tag_key, tagged, visible_tag};
 pub use view::{
-    AspectChange, AuthorityPosture, CausalField, ClassOwner, CommitLog, DerivedCauseTree,
-    DisclosedCommit, DisclosedFields, EdgeChangeKind, EdgeDiff, EntityLineage,
-    ExpectedSharingToken, FieldMerge, ImpactReport, LandedEdge, LandedOwner, LandedRow, ReadView,
-    Reader, RevealAuthorization, RevealRequest, RowDiff, Selector, SelectorSource, StepUp,
-    WatchFootprint,
+    AspectChange, AuthorityPosture, CausalField, ClassOwner, DerivedCauseTree, DisclosedCommit,
+    DisclosedFields, EdgeChangeKind, EdgeDiff, EntityLineage, ExpectedSharingToken, FieldMerge,
+    ImpactReport, LandedEdge, LandedOwner, LandedRow, ReadView, Reader, RevealAuthorization,
+    RevealRequest, RowDiff, Selector, SelectorSource, StepUp, WatchFootprint,
 };
 pub use walks::{WalkLimit, Walked};
 pub use worth_ptree::Aabb;
@@ -122,8 +121,13 @@ pub use effects::{reserve_effect, revise_effect, schedule_effect, EffectRevision
 pub use git::{
     commit_id, merge_rows, only_holder_scopes, reconcile_holders, restore_name, settle_dead_name,
     CommitGraph, CommitNode, Execution, MergeOutcome, MergeSides, SharedCounters, Snapshot,
+    WALK_BUDGET,
 };
 pub use indexes::text_policy;
+pub use readings::{
+    Candidate, ReadSession, ReadingId, ReadingKey, ReadingLease, Readings, ReadsToCompare,
+    RecipeStamp, RecordedRead, RecordedReads, Standing,
+};
 pub use regions::RowRegions;
 mod keyed;
 pub use keyed::{retention_watermark, validate_keyed_row, KeyDecision, NEVER_RETIRED};

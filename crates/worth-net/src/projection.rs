@@ -12,7 +12,7 @@ use std::{
 use worth_http::{Declares, Query, WorthQuery};
 use worth_query_host::{
     DisclosedEntity, DisclosedField, Frame, ImmediatePages, LiveDelivery, PageFrame, PrincipalId,
-    RowDelta, Session, Timestamp, Value,
+    PurposeId, RowDelta, Session, Timestamp, Value,
 };
 
 pub struct ProjectionStream<Q> {
@@ -34,7 +34,9 @@ type Poll =
 type Open<P> = dyn Fn(&[u8], &Arc<ImmediatePages<P>>) -> Result<Poll, Error> + Send + Sync;
 pub(crate) struct Routes<P> {
     open: BTreeMap<&'static str, Box<Open<P>>>,
-    watches: BTreeMap<PrincipalId, Weak<ImmediatePages<P>>>,
+    /// One live watch per audience: one principal acting for two purposes
+    /// may be shown different rows, so it never shares a page across them.
+    watches: BTreeMap<(PrincipalId, Option<PurposeId>), Weak<ImmediatePages<P>>>,
 }
 impl<P: 'static> Routes<P> {
     pub fn new() -> Self {
@@ -70,13 +72,12 @@ impl<P: 'static> Routes<P> {
         session: Session<P>,
         path: &str,
         params: &[u8],
-        audience: [u8; 32],
         waker: &Arc<Waker>,
     ) -> Result<Slot, Error> {
-        let principal = session.principal();
+        let audience = (session.principal(), session.purpose());
         let open = self.open.get(path).ok_or(Error::Invalid)?;
         self.watches.retain(|_, w| w.strong_count() > 0);
-        let watch = match self.watches.get(&principal).and_then(Weak::upgrade) {
+        let watch = match self.watches.get(&audience).and_then(Weak::upgrade) {
             Some(w) if w.delivery()?.posture()?.is_some() => w,
             _ => {
                 let wake = waker.clone();
@@ -85,13 +86,11 @@ impl<P: 'static> Routes<P> {
                         .live_streams()?
                         .immediate_pages(move || drop(wake.wake()))?,
                 );
-                self.watches.insert(principal, Arc::downgrade(&w));
+                self.watches.insert(audience, Arc::downgrade(&w));
                 w
             }
         };
         Ok(Slot {
-            principal,
-            audience,
             fence: watch.delivery()?,
             boundary: watch.next_posture_boundary()?,
             poll: open(params, &watch)?,
@@ -100,8 +99,6 @@ impl<P: 'static> Routes<P> {
     }
 }
 pub(crate) struct Slot {
-    pub principal: PrincipalId,
-    pub audience: [u8; 32],
     fence: LiveDelivery,
     pub boundary: Option<Timestamp>,
     poll: Poll,

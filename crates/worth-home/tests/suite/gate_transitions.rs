@@ -78,7 +78,7 @@ fn world(scope: InvariantScope) -> (Home, Seen, Vec<EntityId>) {
 }
 
 fn rename(home: &Home, item: EntityId, name: &str) -> Result<(), Error> {
-    let mut tx = home.begin(MAIN, Some(principal(ALICE)))?;
+    let mut tx = home.begin(MAIN, Some(principal(ALICE).into()))?;
     tx.put(item, NAME, vec![Value::text(name)])?;
     home.commit(tx).into_result().map(drop)
 }
@@ -99,7 +99,7 @@ fn a_changed_rows_gate_reads_only_what_a_commit_changed_with_how_it_stood() {
     assert_eq!(decided.len(), 1, "{decided:?}");
     assert_eq!(decided[0].1, vec![(items[3], Some(stood), text("renamed"))]);
     seen.lock().unwrap().clear();
-    let mut tx = home.begin(MAIN, Some(principal(ALICE))).unwrap();
+    let mut tx = home.begin(MAIN, Some(principal(ALICE).into())).unwrap();
     let fresh = item(&mut tx, "fresh", 1).unwrap();
     home.commit(tx).into_result().unwrap();
     let decided = seen.lock().unwrap().clone();
@@ -188,7 +188,7 @@ fn an_expired_gate_allows_break_glass_to_obtain_its_bounded_bypass() {
 /// her commit still lands.
 fn concurrent_rename_lands(scope: InvariantScope) -> Result<(), ConflictReason> {
     let (home, _, items) = world(scope);
-    let mut tx = home.begin(MAIN, Some(principal(ALICE))).unwrap();
+    let mut tx = home.begin(MAIN, Some(principal(ALICE).into())).unwrap();
     tx.put(items[0], NAME, vec![Value::text("mine")]).unwrap();
     tx.stage(|_| Ok(())).unwrap();
     rename(&home, items[1], "theirs").unwrap();
@@ -211,7 +211,7 @@ fn a_changed_rows_gate_never_reads_a_row_another_commit_moves_meanwhile() {
 #[test]
 fn a_gate_learns_who_moves_the_ref_and_tells_a_revert_from_a_commit_and_an_undo() {
     let (home, seen, items) = world(InvariantScope::Changed);
-    let mut tx = home.begin(MAIN, Some(principal(ALICE))).unwrap();
+    let mut tx = home.begin(MAIN, Some(principal(ALICE).into())).unwrap();
     tx.put(items[0], NAME, vec![Value::text("renamed")])
         .unwrap();
     let commit = home.commit(tx).into_result().unwrap().commit().unwrap();
@@ -236,7 +236,7 @@ fn a_gate_learns_who_moves_the_ref_and_tells_a_revert_from_a_commit_and_an_undo(
 #[test]
 fn a_changed_rows_gate_reads_a_deleted_row_as_it_stood() {
     let (home, seen, items) = world(InvariantScope::Changed);
-    let mut tx = home.begin(MAIN, Some(principal(ALICE))).unwrap();
+    let mut tx = home.begin(MAIN, Some(principal(ALICE).into())).unwrap();
     tx.delete(items[4]).unwrap();
     home.commit(tx).into_result().unwrap();
     let stood = RowBefore::Stood {

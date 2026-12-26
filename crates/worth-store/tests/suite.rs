@@ -21,6 +21,7 @@ mod suite {
     mod blob_segment_compaction;
     mod blob_staging;
     mod blob_store;
+    mod blob_sweeps;
     mod blob_upload_crashes;
     mod blob_upload_scaling;
     mod checkpoint_bulk_collection;
@@ -29,6 +30,7 @@ mod suite {
     mod chunked_wal;
     mod cold_paging;
     mod crash_recovery;
+    mod decoded_cache;
     mod durability_tiers;
     mod formal_vectors;
     mod frame_cache;

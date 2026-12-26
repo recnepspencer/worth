@@ -158,7 +158,7 @@ impl World {
     /// that ages out at `proof`.
     fn ask_commit(&mut self, kind: &'static str, branch: BranchId, proof: i64) -> Asked {
         let rank = self.rank(branch) + 1;
-        let mut tx = self.home.begin(branch, Some(ACTOR)).unwrap();
+        let mut tx = self.home.begin(branch, Some(ACTOR.into())).unwrap();
         tx.put(self.node, LABEL, vec![text("part"), Value::Int(rank)])
             .unwrap();
         if proof != NEVER {

@@ -77,7 +77,7 @@ fn an_install_splits_each_entry_as_the_lean_model_does() -> Test {
         };
         table.extend([half(Some(ERP)), half(None)]);
     }
-    assert_eq!(held.len(), 21, "one grant per half an entry holds");
+    assert_eq!(held.len(), 22, "one grant per half an entry holds");
     assert_eq!(table, lean_vector(PLUGIN_S8, "splitVector")?);
     Ok(())
 }

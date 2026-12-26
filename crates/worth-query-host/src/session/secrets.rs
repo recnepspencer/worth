@@ -14,7 +14,6 @@ use worth_relational::{FreshAuthSpend, ReadView, RevealAuthorization, RevealRequ
 use worth_value::{KeyProvider, KmsScope, RevealedSecret, Timestamp};
 
 use super::Session;
-use crate::lifecycle::FrontDoorOp;
 
 use crate::write::secret_binding;
 use crate::Error;
@@ -71,14 +70,14 @@ impl<'s, P> SessionSecrets<'s, P> {
             intent: reveal_intent(id, field),
         };
         let core = &self.session.core;
-        core.admit(FrontDoorOp::Secrets)?;
+        core.require_open()?;
         // The step-up is decided, and its proof spent, through the view
         // taken before the spend; the plaintext is released through the
         // one taken after it, to the proof's deadline.
-        let decided = self.session.pin()?.pinned().view()?;
+        let decided = self.session.pin()?.pinned()?.view()?;
         core.release_after(ReleaseFence::Views(&[&*decided]), None, || {
             let (deadline, spend) = self.spend_for(&decided, &cell, proof)?;
-            let view = self.session.pin()?.pinned().view()?;
+            let view = self.session.pin()?.pinned()?.view()?;
             core.release_after(ReleaseFence::Views(&[&*view]), deadline, || {
                 let authorized = self.authorize(&view, (&cell, kms), spend)?;
                 Ok(ReadView::reveal_field(authorized, keys)?)
@@ -144,7 +143,7 @@ impl<'s, P> SessionSecrets<'s, P> {
         let deadline = admission
             .deadline(principal, cell.intent)
             .map_err(worth_authz::Error::from)?;
-        let mut tx = core.open_home_tx(FrontDoorOp::Secrets)?;
+        let mut tx = core.open_home_tx()?;
         let spent = tx
             .spend_fresh_auth(principal, cell.intent, admission)
             .and_then(|spend| core.rel.commit(tx).into_result().map(|_| spend));

@@ -14,6 +14,14 @@ const SAFE: bool = true;
 const ORACLE: bool = false;
 
 impl Error {
+    /// Whether a fresh attempt can resolve this publication race.
+    pub fn is_lost_race(&self) -> bool {
+        if let Self::Relational(error) = self {
+            return error.is_lost_race();
+        }
+        matches!(self, Self::HeadMoved { .. })
+    }
+
     /// The stable facts of this refusal: its code, its kind, whether a
     /// retry can succeed, its S8 posture, its HTTP status and a fix hint.
     #[rustfmt::skip]
@@ -44,6 +52,8 @@ impl Error {
             Self::Cursor(_) => ErrorSpec::new("HOST_CURSOR", Validation, FINAL, SAFE, 400, "Restart the query from its first page."),
             Self::Invariant { .. } => ErrorSpec::new("HOST_INVARIANT", Validation, FINAL, ORACLE, 409, "Change the write so the declared invariant holds."),
             Self::HeadMoved { branch } => worth_relational::Error::HeadMoved { branch: *branch }.spec(),
+            Self::AccessDenied { .. } => ErrorSpec::new("HOST_ACCESS_DENIED", Authz, FINAL, SAFE, 403, "Read the owned record in an action that declares it."),
+            Self::UnconfinedRead => ErrorSpec::new("HOST_UNCONFINED_READ", Validation, FINAL, SAFE, 500, "Read rows through the Confined or ProducerReads the producer is handed."),
             Self::LeaseChanged => worth_relational::Error::LeaseChanged.spec(),
             Self::ForeignView => worth_relational::Error::ForeignView.spec(),
             Self::Contended { .. } => ErrorSpec::new("HOST_CONTENDED", Conflict, RETRY, SAFE, 409, "Retry the write later."),

@@ -29,16 +29,10 @@ const MAX_WEBHOOKS: usize = 16;
 
 /// Rights no plugin holds anywhere: each administers a branch, lands or
 /// approves a merge, or escapes the plugin's own data.
-const ADMIN: [Ability; 6] = [
-    Ability::Merge,
-    Ability::Approve,
-    Ability::Fork,
-    Ability::Protect,
-    Ability::BreakGlass,
-    Ability::Delete,
-];
+const ADMIN: Rights =
+    Rights::BRANCH_LIFECYCLE.without(Rights::NONE.with(Ability::Enter).with(Ability::Commit));
 /// Rights a staged plugin never holds on `MAIN`.
-const WRITES_MAIN: [Ability; 2] = [Ability::Commit, Ability::Write];
+const WRITES_MAIN: Rights = Rights::NONE.with(Ability::Commit).with(Ability::Write);
 
 /// A plugin's id: 1 to 48 bytes of lowercase letters, digits, `.`, `_`
 /// and `-`. Its workload in the identity home is named by a digest of
@@ -60,7 +54,8 @@ impl PluginId {
     }
 }
 
-/// One grant a plugin holds: `rights` on `target`, bound to its purpose.
+/// One grant a plugin holds: `rights` on `target`, those that only disclose
+/// bound to its purpose.
 // v2-guard: plain-data
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct GrantSpec {
@@ -328,10 +323,10 @@ impl PluginManifest {
 
 /// Whether `grant` holds a right no plugin may, or, for a staged one, a
 /// right to commit or write on `MAIN`.
-pub(crate) fn escalates(grant: &GrantSpec, staged: bool) -> bool {
+fn escalates(grant: &GrantSpec, staged: bool) -> bool {
     let on_main = grant.target == GrantTarget::Branch(MAIN);
-    ADMIN.iter().any(|&a| grant.rights.contains(a))
-        || (staged && on_main && WRITES_MAIN.iter().any(|&a| grant.rights.contains(a)))
+    let holds = |rights: Rights| !grant.rights.intersect(rights).is_empty();
+    holds(ADMIN) || (staged && on_main && holds(WRITES_MAIN))
 }
 
 fn provider_valid(provider: &str) -> bool {

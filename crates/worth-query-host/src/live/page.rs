@@ -26,7 +26,6 @@ use super::{Aggregate, Foldable, Frame, LiveCursor, LiveStats, Pace};
 use crate::disclose::Pinned;
 use crate::home::{Core, DisclosureFingerprint, Mark};
 use crate::kernel::plan_poll;
-use crate::lifecycle::FrontDoorOp;
 use crate::query::{self, Matcher, QueryPage, Serves};
 use crate::read::PinnedSnapshot;
 use crate::session::{LiveId, PageRows, Session, Watches};
@@ -81,7 +80,7 @@ impl<P> Session<P> {
     where
         P: Declares<Query, Q>,
     {
-        self.core.admit(FrontDoorOp::Live)?;
+        self.core.require_open()?;
         let audience = (self.branch()?, self.reader());
         Live::open(
             LiveCursor::open(&self.core, audience, self.standing())?,
@@ -309,7 +308,7 @@ pub(super) fn advance<P, Q: WorthQuery, T>(
     then: impl FnOnce(&Pinned, &Matcher<'_>, &[QueryParam]) -> Result<T, Error>,
 ) -> Result<(PinnedSnapshot<P>, DisclosureFingerprint, T), Error> {
     let snapshot = PinnedSnapshot::<P>::head(core, *branch, *reader)?;
-    let pinned = snapshot.pinned();
+    let pinned = snapshot.pinned()?;
     let folding = state.admitted.folding();
     let serves = state.admitted.serves(&folding);
     let matcher = Matcher::reading(pinned, &Q::QUERY, state.params, serves)?;
@@ -329,7 +328,7 @@ impl<P, Q, F> Live<P, Q, F> {
         first: bool,
         awaiting: bool,
     ) -> Result<(super::cursor::Moved, crate::kernel::PollPlan), Error> {
-        changes.cursor.core().admit(FrontDoorOp::Live)?;
+        changes.cursor.core().require_open()?;
         let moved = changes.cursor.poll()?;
         Ok((
             moved,

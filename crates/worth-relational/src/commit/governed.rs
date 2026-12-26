@@ -32,6 +32,7 @@ pub(crate) struct ActionQuorum {
 /// The governance a commit carries beyond its rows.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Governed {
+    pub(super) subject: Option<EntityId>,
     pub(super) reviewing: bool,
     pub(crate) signed: Option<worth_authz::SignedAction>,
     /// For a merge: the source head, every base it lands from and the
@@ -39,8 +40,6 @@ pub(crate) struct Governed {
     pub(crate) landing: Option<(CommitId, Vec<CommitId>, PublicationEdits)>,
     /// The commit a pick or revert replays.
     pub(crate) replayed_from: Option<CommitId>,
-    /// Purpose scopes the refusal only. It never authorizes a write.
-    pub(crate) gate_purpose: Option<worth_authz::PurposeId>,
     pub(crate) counters: Option<Box<Transfer>>,
     pub(crate) action: Option<Box<ActionQuorum>>,
     /// The approvers counted for the action or merge.
@@ -60,14 +59,9 @@ impl Tx {
     fn principal(&self) -> Option<Audience> {
         self.authority.account_principal()
     }
-    pub fn set_gate_purpose(&mut self, purpose: Option<worth_authz::PurposeId>) {
-        self.governed.gate_purpose = purpose;
-    }
     /// Home fences a refusal against the same root and principal used at seal.
     pub fn gate_audience(&self) -> Option<Audience> {
-        self.principal()
-            .filter(|_| self.schema.has_gates())
-            .map(|actor| actor.with_purpose(self.governed.gate_purpose.or(actor.purpose())))
+        self.principal().filter(|_| self.schema.has_gates())
     }
     /// The movement the target's gates decide, made by the commit's principal.
     fn landing(&self, now: worth_value::Timestamp) -> GateLanding {
@@ -146,7 +140,7 @@ impl Tx {
         };
         let (policy, branch) = (self.schema.policy().clone(), self.branch);
         self.with_facts(|facts| {
-            let access = Authorizer::new(facts, &policy).access(principal)?;
+            let access = Authorizer::new(facts, &policy).access(principal)?.acting();
             Ok::<_, Error>(access.check_branch(ability, branch).is_allowed())
         })?
     }
@@ -245,11 +239,9 @@ fn require_bypass(
         }
         .into());
     };
-    let access = Authorizer::new(facts, policy).access(actor)?;
-    if !access
-        .check_branch(Ability::Custom(ability), actor.branch())
-        .is_allowed()
-    {
+    let ability = Ability::Custom(ability);
+    let access = Authorizer::new(facts, policy).access(actor)?.acting();
+    if !access.check_branch(ability, actor.branch()).is_allowed() {
         return Err(worth_authz::Error::QuorumUnmet {
             branch: actor.branch(),
             rule: unmet,

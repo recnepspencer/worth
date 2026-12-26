@@ -56,7 +56,6 @@ pub(crate) struct PageTable {
     seq: u64,
     free: BTreeMap<u64, (u64, bool)>,
     has_unscanned_disk_free: bool,
-    retired: Vec<u64>,
     retained: RetainedIndexes,
 }
 
@@ -70,7 +69,6 @@ impl Default for PageTable {
             seq: 0,
             free: BTreeMap::new(),
             has_unscanned_disk_free: false,
-            retired: Vec::new(),
             retained: RetainedIndexes::default(),
         }
     }
@@ -278,7 +276,6 @@ impl PageTable {
 
     fn record_retired(&mut self, slot: u64, generation: u64) {
         self.record_overlay(slot, Slot::Retired { generation });
-        self.retired.push(slot);
     }
 }
 

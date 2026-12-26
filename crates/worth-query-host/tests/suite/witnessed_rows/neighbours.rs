@@ -11,8 +11,8 @@ use worth_query_host::{
 };
 
 use super::paths::{
-    Container, Inner, Members, Override, Overrides, PlacePaths, PlacedAreas, PlacedPath,
-    PlacedPathOpen, Root, Step, Supply,
+    Container, Inner, Members, Override, Overrides, PlacePaths, PlacedPath, PlacedPathOpen,
+    ProjectedAreas, Root, Step, Supply,
 };
 use super::{APART, DENIED, OWNERS};
 use crate::suite::fixture::{config, entrant, grant, OWNER};
@@ -47,7 +47,7 @@ pub struct Neighbour {
 
 #[derive(WorthPairProducer)]
 #[worth(
-    pairs = "assembly.find_neighbours", left = PlacedAreas, right = PlacedAreas,
+    pairs = "assembly.find_neighbours", left = ProjectedAreas, right = ProjectedAreas,
     row = Neighbour, pad = 1.0, reads(PlacedPath::POSE)
 )]
 pub struct FindNeighbours;
@@ -82,7 +82,7 @@ worth_program! {
     pub struct Assembled;
     name: "assembly.neighbours", entities: [Container, Root, Step, Override, Review],
     relations: [Inner, Supply],
-    indexes: [Members, Overrides, PlacedAreas, Placed, Reviews],
+    indexes: [Members, Overrides, ProjectedAreas, Placed, Reviews],
     settled: [PlacedPath, Neighbour, Reviewed], path_producers: [PlacePaths],
     pair_producers: [FindNeighbours, ReviewPaths], actions: [Assemble],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
@@ -177,7 +177,7 @@ impl World {
     fn at(&self, root: EntityRef<Root>, pose: i64) -> Vec<SettledRef<PlacedPath>> {
         let point = SpatialBox::new([pose as f64; 3], [pose as f64; 3]).unwrap();
         let probe = IndexProbe::overlapping_in(root, point).unwrap();
-        let page = self.author.pin().unwrap().settled::<PlacedAreas>(&probe);
+        let page = self.author.pin().unwrap().settled::<ProjectedAreas>(&probe);
         let (rows, _) = page.unwrap().into_parts();
         rows.iter().map(|row| row.id()).collect()
     }

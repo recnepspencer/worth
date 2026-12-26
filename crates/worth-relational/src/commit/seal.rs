@@ -123,6 +123,7 @@ pub(crate) fn seal(
     tx.check_expectations()?;
     check_effect_posture(&tx)?;
     follow_identified_edges(&mut tx)?;
+    tx.retire_unwitnessed()?;
     let track = tx.authority.write_actor().is_some() || merge.is_some();
     let gate_source = merge.as_ref().and_then(MergeSeal::gate_source);
     let restamped = match &mut merge {

@@ -149,107 +149,15 @@ def git(root, *args):
     return subprocess.check_output(["git", *args], cwd=root)
 
 
-def home_location(path, item, name, occurrence):
-    """Move one pre-split allowance to exactly one owner, never copy it."""
-    engine = "crates/worth-relational/src/"
-    home = "crates/worth-home/src/"
-    # Move ledger codec references from the former method calls to the
-    # engine's free functions. No caller retains a moved occurrence.
-    record = engine + "effects/record.rs"
-    if path == record and item == "effects::record::EffectRecord::decode":
-        return record, "effects::record::decode_effect"
-    if name == "EffectRecord":
-        if (path, item, occurrence) in {
-            (engine + "effects/mod.rs", "effects::dispose", 0),
-            (engine + "home/effects.rs", "home::effects::record", 1),
-        }:
-            return record, "effects::record::decode_effect"
-        if path == engine + "home/git.rs" and item in {"home::git::cancel_effects", "home::git::Home::redo"}:
-            return record, "effects::record::encode_effect"
-    # The former public record methods now take a row in the engine.
-    # Map the impl receiver and the Home-side mutations exactly once.
-    transition = engine + "effects/transition.rs"
-    if path == transition:
-        if item == "effects::transition::EffectRecord::bump":
-            return engine + "effects/record.rs", "effects::record::EffectRecord::bump"
-        if item == "reference" and name == "EffectRecord" and occurrence == 1:
-            return transition, "effects::transition::schedule_effect"
-        return transition, {
-            "effects::transition::EffectRecord::reserve": "effects::transition::reserve_effect",
-            "effects::transition::EffectRecord::schedule": "effects::transition::schedule_effect",
-        }.get(item, item)
-    if path == engine + "home/driving.rs":
-        if (item, name) == ("home::driving::reserve", "EffectRecord"):
-            return transition, "effects::transition::reserve_effect"
-        if item == "home::driving::Dispatch::renew" and name in {"EffectState", "InFlight"}:
-            return transition, "effects::transition::revise_effect"
-        if item == "home::driving::Home::finish_send" and name == "EffectState":
-            if occurrence == 1:
-                return transition, "effects::transition::revise_effect"
-            if occurrence == 2:
-                return transition, "effects::transition::schedule_effect"
-    if (path == engine + "home/operation.rs" and item == "home::operation::quarantine"
-            and name == "EffectRecord" and occurrence == 1):
-        return transition, "effects::transition::revise_effect"
-    if path == engine + "effects/inbound.rs" and item in {
-        "effects::inbound::EffectPin::new", "effects::inbound::check_pin"
-    }:
-        return home + "ledger.rs", item.replace("effects::inbound::", "ledger::")
-    if not path.startswith(engine + "home/"):
-        return path, item
-
-    file = path.removeprefix(engine + "home/")
-    item = item.removeprefix("home::")
-    if file == "mod.rs":
-        return home + "lib.rs", item
-    if file in {"driving.rs", "group.rs", "receipt.rs"}:
-        return home + "publish/" + file, "publish::" + item if item != "reference" else item
-    if file == "leases/transition.rs" or (file == "leases.rs" and (
-            item == "reference" or item.startswith(("leases::Tx::", "leases::ReadView::")))):
-        return engine + file, item
-    if (item, name) == ("leases::Home::renew_lease", "LeaseState"):
-        return engine + file, "leases::Tx::renew_for"
-    if item in {"effects::record", "effects::rewrite", "effects::rewrite_with"}:
-        return home + "ledger.rs", item.replace("effects::", "ledger::")
-    if item == "live::footprint::WatchFootprint::predicate":
-        return home + file, "live::footprint::predicate"
-    if item == "reference" and (file, name) in {
-        ("due.rs", "dead_key"), ("due.rs", "due_key"), ("due.rs", "flight_key"),
-        ("operation.rs", "wait_key"),
-    }:
-        return engine + "lib.rs", item
-    if (item, name) == ("backup::rows::system_cell", "KeyedReceiptRow"):
-        return engine + "keyed.rs", "keyed::validate_keyed_row"
-    if file == "keyed.rs" and item != "keyed::run_key" and name in {
-        "KeyedReceiptRow", "RetentionRow", "KeyedRuns"
-    }:
-        return engine + file, {
-            "keyed::Home::run_keyed": ("keyed::Tx::decide_key" if occurrence < 2
-                                       else "keyed::Tx::record_keyed_receipt"),
-            "keyed::Home::retire_keyed_runs": "keyed::DbRoot::retire_receipts",
-            "keyed::watermark_of": "keyed::retention_watermark",
-        }.get(item, item)
-    return home + file, item
-
-
-def relocate_home(counts):
-    if any(path.startswith("crates/worth-home/src/") for path, _, _ in counts):
-        return counts
-    if not any(path.startswith("crates/worth-relational/src/home/") for path, _, _ in counts):
-        return counts
-    return Counter((*home_location(*key, i), key[2])
-                   for key, count in counts.items() for i in range(count))
-
-
 def previous_counts(root, rev):
     if git(root, "ls-tree", rev, "--", BASE):
-        return relocate_home(inventory(git(root, "show", f"{rev}:{BASE}").decode()))
+        return inventory(git(root, "show", f"{rev}:{BASE}").decode())
     # First landing: count only what was already in the target branch.
     archive = git(root, "archive", rev, "--", "crates/*/src/*.rs", "packages/*/src/*.rs")
     with tarfile.open(fileobj=io.BytesIO(archive)) as tree:
         ws = load(root, {m.name: tree.extractfile(m).read().decode("utf-8")
                          for m in tree if m.isfile()})
-    return relocate_home(Counter(key for key, _ in entries(ws)))
+    return Counter(key for key, _ in entries(ws))
 
 
 def check(guard, root, rev=None):

@@ -36,6 +36,13 @@ O = "ClassOwnerProjection.lean"
 D = "DynamicReads.lean"
 N = "WitnessProjection.lean"
 MUTANTS: list[tuple[str, str, str, str]] = [
+    ('only newest variant', 'ReadingDisclosure.lean', 'variants.any (fun old => old == new)\n', '(variants.take 1).any (fun old => old == new)\n'),
+    ('omit posture', 'ReadingDisclosure.lean', 'posture == now', 'true'),
+    ('run on overflow', 'ReadingDisclosure.lean', 'old == new', 'old == new && crossed <= 64'),
+    ('report comparisons', 'ReadingDisclosure.lean', 'if hit then 0', 'if hit then compared'),
+    ('ignore parent posture', 'ReadingDisclosure.lean', 'required == opened', 'true'),
+    ('use fork disclosure twice', 'ReadingDisclosure.lean', 'parent.disclose parent.raw ==', 'forked.disclose parent.raw =='),
+    ('copy parent evidence', 'ReadingDisclosure.lean', 'then some forked.evidence', 'then some parent.evidence'),
     ("signed action dropped", V, "judge w.facts s [r.rule]", "judge w.facts s []"),
     ("signed deadline extended", V, "now < min a b", "now < max a b"),
     ("signed pending tag lost", V, "wal := e :: s.wal", "wal := {e with tag := 0} :: s.wal"),
@@ -156,6 +163,8 @@ MUTANTS: list[tuple[str, str, str, str]] = [
      "  if L.effects id = some .pending then\n    ({ L with effects := upd L.effects id (some .inflight)",
      "  if L.effects id = some .pending ∨ L.effects id = some .uncertain then\n"
      "    ({ L with effects := upd L.effects id (some .inflight)"),
+    ("history: different heads are always futures", H,
+     "isAnc p head candidate && head != candidate", "head != candidate"),
     ("history: an undo forks no keeper for the head it rewinds", H,
      "  if l.redoTip.isSome || keeps s l to then\n", "  if true then\n"),
     ("history: a keeper records the undone head as its fork point", H,

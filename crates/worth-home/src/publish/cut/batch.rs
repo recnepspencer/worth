@@ -101,7 +101,13 @@ impl Batch {
         let mut next = (*self.root).clone();
         splice(&mut next, &mut prepared.staged, at)?;
         let bytes = prepared.log.finish(home.shared.clock.maintenance_floor())?;
-        self.push(home, prepared.staged, prepared.sync, (next, at), bytes)?;
+        self.push(
+            home,
+            prepared.staged,
+            (prepared.sync, prepared.event),
+            (next, at),
+            (bytes, prepared.named),
+        )?;
         self.opening = true;
         Ok(())
     }
@@ -169,7 +175,13 @@ impl Batch {
         }
         self.write_through |= prepared.write_through;
         let bytes = prepared.log.finish(clock)?;
-        let (staged, need) = self.push(home, prepared.staged, prepared.sync, (next, at), bytes)?;
+        let (staged, need) = self.push(
+            home,
+            prepared.staged,
+            (prepared.sync, prepared.event),
+            (next, at),
+            (bytes, prepared.named),
+        )?;
         Ok(Some(Change {
             commit: staged.commit,
             branch: staged.branch,
@@ -182,16 +194,24 @@ impl Batch {
         &mut self,
         home: &Home,
         staged: Staged,
-        sync: bool,
+        (sync, event): (bool, Option<crate::TransactionEvent>),
         (next, at): (DbRoot, LogPosition),
-        bytes: Vec<u8>,
+        (bytes, named): (Vec<u8>, Option<Reachability>),
     ) -> Result<(Arc<Staged>, Need), Error> {
         if let Some(charges) = &mut self.charges {
-            let logged = Reachability::logged(&bytes)?;
-            charges.push(Reachability::suffix(&next, &logged.delta)?);
+            let named = match named {
+                Some(named) => named,
+                None => Reachability::direct(&Reachability::logged(&bytes)?.delta)?,
+            };
+            charges.push(named.charges(&next)?);
         }
         let staged = Arc::new(staged);
         let showing = Showing {
+            event: event.map(|mut event| {
+                event.lsn = at.lsn;
+                event.commit = staged.commit;
+                event
+            }),
             reconcile: staged.moves_reconciliation(&self.root),
             posture: home.posture_change(at.lsn, &staged, (&self.root, &next)),
             need: if sync { Need::Covered } else { Need::Assigned },

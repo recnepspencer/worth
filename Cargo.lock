@@ -1370,6 +1370,8 @@ dependencies = [
  "worth-exec",
  "worth-id",
  "worth-ptree",
+ "worth-query-decl",
+ "worth-query-host",
  "worth-signal",
  "worth-value",
 ]
@@ -2046,7 +2048,6 @@ name = "worth-relational"
 version = "0.1.0"
 dependencies = [
  "lz4_flex",
- "sha2",
  "worth-authz",
  "worth-exec",
  "worth-id",

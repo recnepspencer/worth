@@ -22,7 +22,6 @@ mod histories;
 mod maintenance;
 mod open_readers;
 mod overlapping_steps;
-mod revisions;
 
 #[derive(Clone, Debug, PartialEq, WorthSchema)]
 #[worth(entity = "press.plate")]
@@ -76,6 +75,7 @@ macro_rules! press {
 press!(Press, 1, Render);
 press!(NextPress, 2, Render);
 press!(RevisedPress, 1, RevisedRender);
+mod revisions;
 
 type Id = EntityRef<Plate>;
 
@@ -220,3 +220,4 @@ fn memos_of_a_superseded_program_version_retire_and_the_installed_versions_stay_
     assert_eq!(sizes(&presser, &ids), [0, 1, 2, 3]);
 }
 mod causes;
+mod layout;

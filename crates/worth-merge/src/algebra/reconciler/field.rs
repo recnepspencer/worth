@@ -3,10 +3,7 @@
 #[cfg(verus_keep_ghost)]
 use super::additive_set::{ascending, is_merge};
 use super::additive_set::{reconcile_additive_set, SetEntry};
-use super::counter::reconcile_counter;
-use super::counter_events::CounterEvent;
-#[cfg(verus_keep_ghost)]
-use super::counter_events::{ledger, payloads_agree, union_total};
+use super::counter::reconcile_counts;
 #[cfg(verus_keep_ghost)]
 use super::lww::{lww, same_write};
 use super::lww::{reconcile_lww, LwwWrite, Winner};
@@ -16,8 +13,6 @@ use super::prefer_richer::{richer, same_answer};
 #[cfg(verus_keep_ghost)]
 use crate::algebra::canonical_bytes::image_eq;
 use crate::algebra::canonical_bytes::same_image;
-use crate::algebra::signed_delta::SignedDelta;
-use crate::Error;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -28,7 +23,7 @@ verus_items! {
     pub enum MergePolicy {
         /// Equal edits agree, a one-sided edit stands, two edits conflict.
         FailOnConflict,
-        /// Both sides' counter events add, within the column's range.
+        /// Count each contribution once within the column's range.
         MonotonicCounter,
         /// The later `(stamp, rank, value)` write stands.
         LastWriterWins,
@@ -54,14 +49,11 @@ verus_items! {
         pub base: Option<Vec<u8>>,
         pub target: Option<Vec<u8>>,
         pub source: Option<Vec<u8>>,
-        /// A counter's value at the base.
-        pub base_count: SignedDelta,
-        /// The events each side added since the base.
-        pub target_events: Vec<CounterEvent>,
-        pub source_events: Vec<CounterEvent>,
-        /// The column's integer range.
-        pub minimum: SignedDelta,
-        pub maximum: SignedDelta,
+        /// Stored counts and the contribution shared across origins.
+        pub counts: Versions<i64>,
+        pub overlap: i128,
+        pub minimum: i64,
+        pub maximum: i64,
         /// Each side's last-writer-wins write.
         pub writes: Versions<LwwWrite>,
         /// Each side's prefer-richer state.
@@ -79,7 +71,7 @@ verus_items! {
         /// The source's value. It differs from the target's, except under
         /// `LastWriterWins`, whose writes differ by stamp as well as bytes.
         Source,
-        Count(SignedDelta),
+        Count(i64),
         /// An additive set's merged entries, ascending.
         Entries(Vec<SetEntry>),
         BothModified,
@@ -104,18 +96,10 @@ verus! {
     }
 
     pub open spec fn counter_agrees(f: FieldSides, outcome: FieldOutcome) -> bool {
-        let exact = f.base_count.value()
-            + union_total(f.target_events@, f.source_events@);
+        let exact = f.counts.target as int + f.counts.source - f.counts.base - f.overlap;
         match outcome {
-            FieldOutcome::Count(count) => count.canonical() && count.value() == exact
-                && ledger(f.target_events@) && ledger(f.source_events@)
-                && payloads_agree(f.target_events@, f.source_events@)
-                && f.minimum.value() <= exact <= f.maximum.value(),
-            FieldOutcome::CounterOutOfRange =>
-                exact < f.minimum.value() || exact > f.maximum.value(),
-            FieldOutcome::HistoryUnavailable => !ledger(f.target_events@)
-                || !ledger(f.source_events@)
-                || !payloads_agree(f.target_events@, f.source_events@),
+            FieldOutcome::Count(count) => count == exact && f.minimum <= exact <= f.maximum,
+            FieldOutcome::CounterOutOfRange => exact < f.minimum || exact > f.maximum,
             _ => false,
         }
     }
@@ -185,16 +169,16 @@ verus_fn! {
     body {
         match policy {
             MergePolicy::FailOnConflict => reconcile_state(sides),
-            MergePolicy::MonotonicCounter => match reconcile_counter(
-                sides.base_count,
-                &sides.target_events,
-                &sides.source_events,
+            MergePolicy::MonotonicCounter => match reconcile_counts(
+                sides.counts.base,
+                sides.counts.target,
+                sides.counts.source,
+                sides.overlap,
                 sides.minimum,
                 sides.maximum,
             ) {
-                Ok(count) => FieldOutcome::Count(count),
-                Err(Error::CounterOutOfRange) => FieldOutcome::CounterOutOfRange,
-                Err(_) => FieldOutcome::HistoryUnavailable,
+                Some(count) => FieldOutcome::Count(count),
+                None => FieldOutcome::CounterOutOfRange,
             },
             MergePolicy::LastWriterWins => {
                 let w = &sides.writes;

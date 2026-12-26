@@ -1,7 +1,9 @@
-//! One spillable byte field, independent of the column item budget.
+//! The causal slots of a durable row: its inputs in one spillable byte
+//! field, independent of the column item budget, and the coordinate it names.
 use crate::Error;
 use std::collections::BTreeSet;
-use worth_id::{EntityId, SchemaAspectId};
+use worth_id::{BranchId, EntityId, SchemaAspectId};
+use worth_relational::StoredCell;
 use worth_value::{InlineBytes, Value};
 
 #[derive(Clone, Copy, Eq, PartialEq, Ord, PartialOrd)]
@@ -9,6 +11,13 @@ pub(crate) enum Input {
     Row(EntityId),
     Aspect(EntityId, SchemaAspectId),
     Child(EntityId, usize),
+}
+
+impl Input {
+    /// What `held` inputs cost a resident answer, in units of 64 bytes.
+    pub(crate) const fn units(held: usize) -> usize {
+        held.div_ceil(2)
+    }
 }
 
 pub(super) fn pack(inputs: &BTreeSet<Input>) -> Result<Value, Error> {
@@ -30,7 +39,11 @@ pub(super) fn pack(inputs: &BTreeSet<Input>) -> Result<Value, Error> {
     Ok(Value::Bytes(InlineBytes::try_new(bytes)?))
 }
 
-pub(super) fn unpack(mut bytes: &[u8]) -> Option<BTreeSet<Input>> {
+pub(super) fn unpack(mut bytes: &[u8]) -> Option<(BTreeSet<Input>, usize)> {
+    let units = Input::units(bytes.len() / 21);
+    if units > 65_536 {
+        return None;
+    }
     let mut inputs = BTreeSet::new();
     while !bytes.is_empty() {
         let (&tag, rest) = bytes.split_first()?;
@@ -46,5 +59,26 @@ pub(super) fn unpack(mut bytes: &[u8]) -> Option<BTreeSet<Input>> {
         });
         bytes = rest;
     }
-    Some(inputs)
+    Some((inputs, units))
+}
+
+pub(super) type Coordinate = (EntityId, usize);
+
+/// Reject other audiences before reading any spilled values.
+pub(crate) fn subject(
+    row: &StoredCell,
+    branch: BranchId,
+    audience: &[u8; 32],
+) -> Option<Coordinate> {
+    let (
+        Some(Value::UInt(line)),
+        Some(Value::Bytes(bound)),
+        Some(Value::Entity(id)),
+        Some(Value::UInt(index)),
+    ) = (row.field(1), row.field(6), row.field(7), row.field(8))
+    else {
+        return None;
+    };
+    (*line == branch.get() && bound.as_bytes() == audience)
+        .then_some((*id, usize::try_from(*index).ok()?))
 }

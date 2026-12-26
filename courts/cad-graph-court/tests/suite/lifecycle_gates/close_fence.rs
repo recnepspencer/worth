@@ -15,7 +15,7 @@ use super::world::{World, GRANTED, VALUE};
 
 #[test]
 fn firing_a_branch_without_schedules_is_refused_once_the_home_began_closing() {
-    for &state in HomeLifecycle::ALL {
+    for &state in super::STATE {
         let world = World::new(state, GRANTED);
         // `spare` was forked before any schedule was defined on `MAIN`.
         let fired = world.home.fire_due(world.spare);
@@ -35,7 +35,7 @@ fn firing_a_branch_without_schedules_is_refused_once_the_home_began_closing() {
 fn a_closing_home_refuses_a_keyed_run_as_closed_rather_than_in_flight() {
     let world = World::new(HomeLifecycle::Open, GRANTED);
     let issued = world.home.clock().expect("reads the clock");
-    let run = move || KeyedRun::new(MAIN, GRANTED, [7; 32], [8; 32], issued);
+    let run = move || KeyedRun::new(MAIN, GRANTED.into(), [7; 32], [8; 32], issued);
     let (started, start) = mpsc::channel();
     let (release, released) = mpsc::channel::<()>();
     let (home, item) = (world.home.clone(), world.item);

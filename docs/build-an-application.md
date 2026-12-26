@@ -128,7 +128,7 @@ The declarations below all come from the crate test suites.
 | Derive / trait | Declares | Example attribute |
 |---|---|---|
 | `WorthSchema` (relation) | a typed edge with graph laws | `#[worth(relation = "x.attached", from = A, to = A, acyclic, no_self_edge)]` |
-| `WorthRecord` | an aspect of an entity, or a keyed global record | `#[worth(record = "x.released", aspect_of = Part)]`, `#[worth(record = "x.unit", key(code))]` |
+| `WorthRecord` | an aspect of an entity, or a keyed global record | `#[worth(record = "x.released", aspect_of = Part)]`, `#[worth(record = "x.unit", key(code))]`; add `access = "owned"` to a keyed record only an action naming it in `reads(..)` or `writes(..)` may read |
 | `WorthSchema` / `WorthRecord` scope | home rows (never rewind) or volatile rows (process lifetime) | `scope = home`, `scope = volatile` |
 | `WorthQuery` | a disclosed, keyset-paged query | `#[worth(query = "x.q", from = E, ability = Read, order_by(f), select(f, g), limit = 50)]`, or `public` |
 | `WorthQuery` parameter | a field compared with a value given at each run | `#[worth(on = f, cmp = "==")]`; also `in` for a collection of values, `!=`, `<`, `<=`, `>`, `>=` and, on text, `starts_with`. An ordered index on `f` serves a bound on either side, a pair of bounds, or a prefix |
@@ -949,6 +949,26 @@ of a quorum action goes through `act_approved`.
 - secrets: `seal`, `rotate`;
 - effects and time: `send_effect`, `schedule`, `unschedule`;
 - commit metadata: `summary(..)`, `in_scope(..)`.
+
+**Rows shared by several owners.** Declare a branch entity with
+`#[worth(entity = "design.chunk", witnessed)]` and include it in the action's
+`writes`. Run the action on the case row. For a chunk with an optional blob,
+publish the fields and attachment in that action.
+
+```rust
+let id = draft.insert_witnessed(key, chunk, &[supplier.id()])?;
+draft.attach_blob(id, Chunk::DATA, ticket)?;
+```
+
+The case is always included. The key, subject and sorted, distinct witnesses
+identify one row. The actor needs write access to the case and read access to
+every contributor, including the case. Use existing, independently placed
+rows as witnesses. Readers need all those reads for queries and `open_blob`.
+An action on the same case can retire an old chunk with `draft.delete(old)?`
+while publishing its replacement. Removing any witness silently removes the
+chunk too. Witnessed tables admit no class, relation or unique key. A producer
+owns its output tables exclusively. Job admissions use the agent as subject,
+so place the agent's principal row before admitting witnessed output.
 
 **Keyed rows.** `draft.insert_keyed(key, row)?` inserts a branch row under
 the id its table, the draft's scope and `key` derive, the same on every
@@ -2175,6 +2195,11 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   returns a memoized producer output, confined to the producer's declared
   read set and the rows the reading names. `Reading::whole_tables` reads
   every row of those tables, and any change to one moves it.
+  On a whole-table reading or with `.with_dynamic_reads()`, use
+  `confined.resolve_name(held, NameSelection::Exact)?` or `resolve_side`
+  to follow disclosed successors. Declare the holder entities in `reads(..)`
+  and bind the name and variable selection in the recipe inputs.
+  `confined.name_of(id)?` also accepts a directly declared row.
   For discovered IDs add `.with_dynamic_reads()` and use
   `confined.row_dynamic(id)?` or `confined.neighbors_dynamic::<Link>(id, 100)?`.
   Declare the relation and both endpoints in `reads(..)`. Resolve an
@@ -3550,7 +3575,10 @@ durable ledger below for provider operations that must survive restart.
 
 The embedding service supplies each endpoint's certificate chain, private
 key and peer roots in `worth_net::Identity`. Give `WorthNetServer::new` a
-verified-leaf-to-directory-key mapper and a persistent service signing seed.
+mapper from a verified leaf to the `AuthenticatedCaller` it names, as
+`HttpAuthenticator` answers for HTTP, and a persistent service signing seed.
+Its `purpose` decides what its stream discloses, and its `expires_at` ends
+the lease. Pass `judge_logins` the check that revokes an ended login.
 Provision its verification key to the client. Register a declared query
 with `register::<Q>` and a decoder for its binary parameters. A client opens
 one `ProjectionStream::<Q>::new(params)` per connection and may pass the

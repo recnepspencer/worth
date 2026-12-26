@@ -7,6 +7,7 @@ mod branches;
 mod details;
 mod hidden;
 mod inserts;
+mod memoized;
 mod receipts;
 mod reopened;
 mod work;
@@ -75,6 +76,11 @@ pub struct Near {
 )]
 pub struct FindNear;
 
+/// What a page of near blocks holds.
+#[derive(WorthProducer)]
+#[worth(producer = "floor.found", evaluation = fresh, output = u64, reads(Near))]
+pub struct Found;
+
 #[derive(WorthAction)]
 #[worth(action = "floor.edit", writes(Block, Recipe, MadeBy))]
 pub struct Edit {}
@@ -82,7 +88,7 @@ pub struct Edit {}
 worth_program! {
     pub struct Floor;
     name: "floor.program", entities: [Block, Recipe], relations: [MadeBy], indexes: [Areas],
-    settled: [Near], pair_producers: [FindNear], actions: [Edit],
+    settled: [Near], pair_producers: [FindNear], producers: [Found], actions: [Edit],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

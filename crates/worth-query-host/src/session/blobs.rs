@@ -7,7 +7,6 @@ use worth_store::{BlobId, BlobReader};
 use worth_value::Value;
 
 use super::Session;
-use crate::lifecycle::FrontDoorOp;
 use crate::{Error, PinnedSnapshot};
 
 /// The session's blob plane.
@@ -24,7 +23,7 @@ impl<'s, P> SessionBlobs<'s, P> {
     // its own attachments without gaining authority to dispatch effects.
     fn admit_staging(&self) -> Result<(), Error> {
         let core = &self.session.core;
-        core.admit(FrontDoorOp::Blobs)?;
+        core.require_open()?;
         core.rel.branch(self.session.branch()?)?;
         Ok(())
     }
@@ -40,7 +39,7 @@ impl<'s, P> SessionBlobs<'s, P> {
     /// before this offset can be used to start another request.
     pub fn upload_offset(&self, id: StagedBlobId) -> Result<u64, Error> {
         let core = &self.session.core;
-        core.admit(FrontDoorOp::Blobs)?;
+        core.require_open()?;
         Ok(core.rel.upload_offset(self.session.principal(), id)?)
     }
 
@@ -85,8 +84,8 @@ impl<P> PinnedSnapshot<P> {
     where
         P: Declares<Entity, E>,
     {
-        let pinned = self.pinned();
-        pinned.core.admit(FrontDoorOp::Blobs)?;
+        let pinned = self.pinned()?;
+        pinned.core.require_open()?;
         self.with_row(id, |row| {
             let row = row.ok_or(Error::NotFound(id.id()))?;
             let Some(value) = row.field(field) else {

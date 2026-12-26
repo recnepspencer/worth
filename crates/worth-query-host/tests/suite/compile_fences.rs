@@ -8,6 +8,7 @@
 //! control forces `cargo build`.
 
 mod positive_controls;
+mod reading_controls;
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -22,7 +23,10 @@ const EVOLVING_BYTE_UI_FILES: [&str; 4] = [
     "group_by_an_evolving_key.rs",
 ];
 
-const CHECK_ONLY_UI_FILES: [&str; 60] = [
+const CHECK_ONLY_UI_FILES: [&str; 64] = [
+    "entry_without_lease.rs",
+    "lease_cloned.rs",
+    "forged_reads.rs",
     "overlap_on_number.rs",
     "backup_archive.rs",
     "backup_audit.rs",
@@ -80,6 +84,7 @@ const CHECK_ONLY_UI_FILES: [&str; 60] = [
     "typed_split.rs",
     "unbounded_budget.rs",
     "undeclared_channel.rs",
+    "undeclared_owned_record.rs",
     "undeclared_rows.rs",
     "whole_read_of_a_gated_row.rs",
     "whole_table_rows.rs",

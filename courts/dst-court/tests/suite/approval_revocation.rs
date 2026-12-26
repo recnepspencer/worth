@@ -286,7 +286,7 @@ fn proposed(home: &Home, diverged: bool) -> BranchId {
         tx.put(item, PRICE, vec![Value::Int(1)]).expect("prices");
         home.commit(tx).into_result().expect("commits");
     };
-    write(source, Some(who(LANDER)));
+    write(source, Some(who(LANDER).into()));
     if diverged {
         write(MAIN, None);
     }

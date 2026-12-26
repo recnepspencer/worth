@@ -27,10 +27,8 @@ mod record;
 mod relation;
 use relation::lower_relation;
 mod rule;
-#[cfg(debug_assertions)]
 mod settlement;
 mod spatial;
-#[cfg(debug_assertions)]
 pub(crate) use settlement::Settlement;
 
 use std::collections::BTreeMap;
@@ -73,7 +71,6 @@ pub(crate) type Outputs<'o> = &'o dyn Fn(
 /// A program lowered onto the relational spine.
 pub(crate) struct Lowered {
     pub(crate) meters: BTreeMap<&'static str, std::sync::Arc<WorkMeter>>,
-    #[cfg(debug_assertions)]
     pub(crate) settlement: std::sync::Arc<Settlement>,
     pub(crate) schema: Schema,
     layouts: BTreeMap<TableId, EntityLayout>,
@@ -94,7 +91,7 @@ impl Lowered {
     pub(crate) fn lower(
         program: &ProgramDecl,
         policy: RebacPolicy,
-        #[cfg(debug_assertions)] settlement: std::sync::Arc<Settlement>,
+        settlement: std::sync::Arc<Settlement>,
         (transitions, outputs, bound): (Option<Ability>, Outputs<'_>, &crate::rules::RuleRegistry),
     ) -> Result<Self, Error> {
         let inherited = policy.inheriting().to_vec();
@@ -139,6 +136,9 @@ impl Lowered {
             if decl.scope() != RowScope::Branch {
                 homes.insert(decl.name(), HomeLayout::entity(decl));
                 continue;
+            }
+            if decl.is_witnessed() {
+                builder = builder.authored_witnesses(decl.table());
             }
             let (layout, aspects) = EntityLayout::lower(decl)?;
             builder = aspects
@@ -244,7 +244,6 @@ impl Lowered {
         }
         Ok(Self {
             schema,
-            #[cfg(debug_assertions)]
             settlement,
             layouts,
             aspects: rows.aspects,

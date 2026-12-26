@@ -121,7 +121,7 @@ impl<P> PinnedSnapshot<P> {
     where
         P: Declares<Index, I>,
     {
-        let pin = self.pinned();
+        let pin = self.pinned()?;
         let name = I::INDEX.name();
         let index = pin.core.lowered.index(name)?;
         let layout = pin.core.lowered.layout(index.table)?;

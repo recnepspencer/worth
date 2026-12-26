@@ -71,7 +71,7 @@ impl<P> IsolatedHome<P> {
         limit: usize,
     ) -> Result<CommitLogPage, Error> {
         let core = &self.home.core;
-        core.admit(crate::lifecycle::FrontDoorOp::CommitLog)?;
+        core.require_open()?;
         let fenced = core
             .open_view(branch, Reader::new(principal), None)
             .map_err(concealed)?;
@@ -152,11 +152,11 @@ impl<P> IsolatedHome<P> {
 impl<P> PinnedSnapshot<P> {
     /// The disclosed account of this commit, if the front door landed it.
     pub fn commit_info(&self) -> Result<Option<CommitRecord>, Error> {
-        self.pinned()
+        self.pinned()?
             .read(|view| Ok(view.commit_meta()?.map(CommitRecord::of)))
     }
 
     pub fn tag(&self, slot: u32) -> Result<Option<CommitId>, Error> {
-        self.pinned().read(|view| Ok(view.branch_tag(slot)?))
+        self.pinned()?.read(|view| Ok(view.branch_tag(slot)?))
     }
 }

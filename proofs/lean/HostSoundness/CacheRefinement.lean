@@ -1,4 +1,5 @@
 import PostureSoundness
+import ReadingFrontier
 
 /-!
 # Memo and live-aggregate refinement
@@ -9,7 +10,7 @@ derived answers by the disclosure posture: the tier-two memo
 (`crates/worth-query-host/src/read/memo/mod.rs`,
 `crates/worth-query-host/src/memo/store.rs`), keyed by the recipe, the posture
 (naming the head's relation epoch under a relation-reading policy), and the
-footprint rows' versions (`crates/worth-query-host/src/memo/versions.rs`); and the
+footprint span identities (`crates/worth-relational/src/readings.rs`); and the
 live fold (`crates/worth-query-host/src/live/fold.rs`), whose rows
 `crates/worth-query-host/src/live/admitted.rs` on each evaluation keeps, re-reads
 where the branch changed them since its last commit, or rebuilds when the posture
@@ -30,18 +31,14 @@ Assumptions:
   A1 A disclosed read depends only on the posture, the relation edges the
      policy reads (bound into the posture through the head's relation
      epoch) and the rows' values: `PostureSoundness.posture_completeness`.
-  A2 Footprint soundness: two equal row versions name equal disclosed
-     content. A version is the commit of the last change the audience was
-     disclosed, or a later one where many changes are kept as one
-     (`Versions::cell`, crates/worth-query-host/src/memo/versions.rs, advanced
-     by `FootprintClock::at`, crates/worth-query-host/src/memo/clock.rs), so a
-     change of a row it may not see moves none. Hypothesis `FootprintSound` for the rows it sees;
-     mutants: the memo key drops the versions, or versions a hidden row.
+  Footprint soundness follows from span_sound. A version in this model
+  names a confirmed equivalence class, with raw crossings handled by
+  Branch::advance and disclosed comparisons by dependencies::compare.
   A3 The memo key binds the recipe, the principal's live posture on the
      branch, which names the head's relation epoch (`MemoDisclosure::capture`
      in crates/worth-query-host/src/read/memo/mod.rs through `Pinned::disclosed`
      in crates/worth-query-host/src/disclose/pinned.rs), and the footprint's
-     versions at the pinned commit (`memo_key`,
+     versions at the pinned commit (`ReadingKey::new`,
      crates/worth-query-host/src/read/memo/mod.rs). Mutants: the key drops the
      posture, or binds the posture without its relation epoch.
   A4 A lookup answers or records an output only while the posture and view it
@@ -74,8 +71,9 @@ Assumptions:
 
 Modeled Rust paths:
   crates/worth-query-host/src/read/memo/mod.rs: PinnedSnapshot::produce,
-    PinnedSnapshot::produce_memo, MemoDisclosure::current, memo_key, footprint
-  crates/worth-query-host/src/memo/store.rs: MemoStore::hit, MemoStore::record
+    PinnedSnapshot::produce_memo, MemoDisclosure::current, footprint
+  crates/worth-relational/src/readings.rs: ReadingKey::new
+  crates/worth-query-host/src/memo/resident.rs: MemoStore::lookup, MemoStore::record
   crates/worth-query-host/src/live/admitted.rs: Admitted::update,
     Admitted::apply, Admitted::rebuild, changed
   crates/worth-query-host/src/live/fold.rs: Fold::set, Fold::rebuild
@@ -94,7 +92,7 @@ Unmodeled Rust paths: LRU eviction (`MemoStore::record` past the budget;
   with a serial loop's), memo
   entries persisted across a reopen
   (crates/worth-query-host/src/read/memo/persisted.rs), a historical commit's
-  own relation edges (its epoch partitions `FootprintClock`, so versions never
+  own relation edges (its epoch partitions `ReadingKey`, so versions never
   carry over between epochs), a posture move the principal cannot observe, which
   keeps the fold (`Admitted::adopt`), output clamping and min/max (the reduction is any function of the
   entries), and the posture/view read order race, which
@@ -129,6 +127,21 @@ structure Env where
 
 def FootprintSound (e : Env) : Prop := ∀ c c' r, e.ver c r = e.ver c' r → e.vals c r = e.vals c' r
 
+/-- A common span names a common basis. Its unmarked rows are preserved
+by publication, and the rows marked on either path compare equal. -/
+theorem span_sound (e : Env) (basis : Nat → Nat → Nat)
+    (crossed : Nat → Nat → List Nat)
+    (unmarked : ∀ c r, r ∉ crossed c r → e.vals c r = e.vals (basis (e.ver c r) r) r)
+    (compared : ∀ c r, r ∈ crossed c r → e.vals c r = e.vals (basis (e.ver c r) r) r) :
+    FootprintSound e := by
+  have valid : ∀ c r, e.vals c r = e.vals (basis (e.ver c r) r) r := by
+    intro c r
+    by_cases h : r ∈ crossed c r
+    · exact compared c r h
+    · exact unmarked c r h
+  intro c d r eq
+  exact (valid c r).trans (by rw [eq]; exact (valid d r).symm)
+
 def ChangesSound (e : Env) : Prop :=
   ∀ a b cs, e.changed a b = some cs → ∀ r, r ∉ cs → e.vals a r = e.vals b r
 
@@ -152,7 +165,7 @@ noncomputable def fresh (e : Env) (s : State) (recipe c : Nat) (rows : List Nat)
 abbrev Key := Nat × Post × List (Nat × Nat)
 
 open Classical in
-/-- The version a principal's clock gives row `r` at commit `c`: that of the
+/-- The version a span assigns row `r` at commit `c`: that of the
 last change it was disclosed, so a row it may not see has only one. -/
 noncomputable def version (e : Env) (s : State) (c r : Nat) : Nat :=
   if decision e.pol s.auth (e.world s.head) e.P e.B ⟨r, e.scope r⟩ s.now = .allowed

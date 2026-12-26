@@ -117,7 +117,7 @@ fn a_transaction_begun_before_its_grant_lapses_commits_nothing_after() {
         )
     })
     .unwrap();
-    let mut tx = home.begin(MAIN, Some(writer)).unwrap();
+    let mut tx = home.begin(MAIN, Some(writer.into())).unwrap();
     tx.put(node, LABEL, vec![text("late"), Value::Int(2)])
         .unwrap();
     clock.shift(20 * SECOND);
