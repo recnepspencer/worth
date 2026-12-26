@@ -83,8 +83,9 @@ pub(crate) fn record_with_commit(
 /// A delta decided, staged and encoded, waiting for the home lane.
 struct Prepared {
     validity: Validity,
-    /// The blobs the delta names, taken from it before it is encoded.
-    named: Reachability,
+    /// The blobs the delta names, taken from it before it is encoded
+    /// while an archive hold is active.
+    named: Option<Reachability>,
     log: worth_relational::PreparedLog,
     staged: Staged,
     sync: bool,
@@ -139,7 +140,11 @@ impl Home {
         }
         let write_through = is_memo_save_only(&delta);
         Ok(Prepared {
-            named: Reachability::direct(&delta)?,
+            named: self
+                .store()
+                .archive_holding()
+                .then(|| Reachability::direct(&delta))
+                .transpose()?,
             sync: needs_sync(base, &delta, &staged),
             write_through,
             spills: delta.unflushed(),

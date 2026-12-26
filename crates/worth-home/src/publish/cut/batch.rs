@@ -196,9 +196,13 @@ impl Batch {
         staged: Staged,
         sync: bool,
         (next, at): (DbRoot, LogPosition),
-        (bytes, named): (Vec<u8>, Reachability),
+        (bytes, named): (Vec<u8>, Option<Reachability>),
     ) -> Result<(Arc<Staged>, Need), Error> {
         if let Some(charges) = &mut self.charges {
+            let named = match named {
+                Some(named) => named,
+                None => Reachability::direct(&Reachability::logged(&bytes)?.delta)?,
+            };
             charges.push(named.charges(&next)?);
         }
         let staged = Arc::new(staged);
