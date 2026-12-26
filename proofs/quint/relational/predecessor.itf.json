@@ -1,0 +1,12 @@
+{
+  "#meta": { "format": "ITF" },
+  "vars": ["trace"],
+  "states": [
+    { "#meta": { "index": 0 } },
+    { "#meta": { "index": 1 }, "op": { "#bigint": "1" }, "result": { "#bigint": "6" }, "last": { "#bigint": "7" }, "ran": { "#bigint": "1" }, "refused": { "#bigint": "0" } },
+    { "#meta": { "index": 2 }, "op": { "#bigint": "2" }, "result": { "#bigint": "6" }, "last": { "#bigint": "7" }, "ran": { "#bigint": "0" }, "refused": { "#bigint": "0" } },
+    { "#meta": { "index": 3 }, "op": { "#bigint": "3" }, "result": { "#bigint": "0" }, "last": { "#bigint": "1" }, "ran": { "#bigint": "1" }, "refused": { "#bigint": "0" } },
+    { "#meta": { "index": 4 }, "op": { "#bigint": "4" }, "result": { "#bigint": "6" }, "last": { "#bigint": "7" }, "ran": { "#bigint": "1" }, "refused": { "#bigint": "0" } },
+    { "#meta": { "index": 5 }, "op": { "#bigint": "5" }, "result": { "#bigint": "6" }, "last": { "#bigint": "7" }, "ran": { "#bigint": "0" }, "refused": { "#bigint": "1" } }
+  ]
+}

@@ -130,12 +130,14 @@ GROUP_DRAFT = HERE / "GroupDraft.qnt"
 GROUP_FLOOR = HERE / "GroupFloor.qnt"
 GROUP_MODELS = (GROUP_FLOOR, GROUP_SUM, GROUP_PIN, GROUP_DRAFT)
 REFINED = HERE / "Refined.qnt"
+SCOPED = HERE / "Predecessor.qnt"
 DAG = HERE / "FootprintDag.qnt"
 WAVES = HERE / "SpeculativeWaves.qnt"
 TIME = HERE / "PublicationTime.qnt"
-BOUNDS = {REFINED: "4", DAG: "3", TIME: "4", BINDING: "10", GROUP_SUM: "10", GROUP_DRAFT: "7", GROUP_FLOOR: "10"}
+BOUNDS = {SCOPED: "4", REFINED: "4", DAG: "3", TIME: "4", BINDING: "10", GROUP_SUM: "10", GROUP_DRAFT: "7", GROUP_FLOOR: "10"}
 TRACES.extend([
     (REFINED, "RefinedTrace", HERE / "refined.itf.json"),
+    (SCOPED, "PredecessorTrace", HERE / "predecessor.itf.json"),
     (DAG, "FootprintTrace", HERE / "footprint_dag.itf.json"),
     (WAVES, "WavesTrace", HERE / "speculative_waves.itf.json"),
     (TIME, "PublicationTrace", HERE / "publication_time.itf.json"),
@@ -149,6 +151,8 @@ for model, clean, defects, scenarios in (
     (REFINED, "Refines",
      ("SkipCleanRank", "SkipStock", "LostStockRetraction", "SkipBarrier", "LooseStage", "Premature", "MissedEdge", "DropRetired", "Swallow", "UndoOld", "SkipLog", "StaleOpen"),
      ("Bridge", "Stock", "Shift", "Mixed", "Resize", "Rotate", "Parallel", "Retraction", "Vacated", "Refusal", "Invalid", "Undo", "Wal", "Open")),
+    (SCOPED, "ScopedReads", ("BothArms", "WakeSibling", "LoseArrival", "LoseDeparture", "PermitBackEdge"),
+     ("Overlap", "Retraction", "Return", "Refusal")),
     (DAG, "GrowingFrontier", ("LostBridge",), ("Growth", "Settled")),
     (DAG, "DirtyWaves", ("MissingOverlap", "UncheckedReader"), ("Concurrent", "Refusal")),
     (WAVES, "RankedWaves",
@@ -184,7 +188,7 @@ PART_MODELS = {
     "git-undo": (GIT, UNDO),
     "group-publication": (GROUP_SUM, GROUP_DRAFT, GROUP_FLOOR),
     "group-reads": (GROUP_PIN,),
-    "publication-time": (TIME, WAVES, DAG, REFINED),
+    "publication-time": (TIME, WAVES, DAG, REFINED, SCOPED),
 }
 
 
@@ -288,6 +292,7 @@ def main(argv: list[str]) -> int:
     # substitute the stale writer's contribution in the vacated-box probe.
     mutations = {
         "ReviewedRevertTrace": [(2, "sibling", "8"), (10, "head", "3")],
+        "PredecessorTrace": [(1, "result", "9"), (2, "ran", "1"), (3, "result", "6"), (5, "refused", "0")],
         "FootprintTrace": [(1, "last", "7")],
         "RefinedTrace": [(2, "waves", "2"), (10, "result", "3"), (11, "waves", "2"), (12, "result", "3"), (13, "waves", "4"), (14, "result", "2")],
     }

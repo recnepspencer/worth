@@ -41,7 +41,7 @@ pub(crate) enum ProducerFailure {
 }
 
 pub(crate) enum ProbeRows<'a> {
-    All(&'a mut Vec<EntityId>),
+    All(&'a mut Vec<EntityId>, Option<EntityId>),
     First(&'a mut Option<EntityId>),
 }
 
@@ -55,12 +55,7 @@ type Probe<'a> = dyn FnMut(
     + 'a;
 type GraphReads<'g> = Reads<'g, RowKey, Produced, RowVersion, RowStore>;
 
-/// Why a producer did not return an output.
-///
-/// A read that has to wait, or that hit a page the store could not load,
-/// is returned with `?` and the graph settles or refuses for it; a
-/// producer refuses its own inputs with [`Unproduced::refused`], which
-/// refuses the commit with [`Error::Producer`](crate::Error::Producer).
+/// Propagate waits with `?`. An explicit refusal rejects the commit.
 #[derive(Debug)]
 pub struct Unproduced(Fault);
 
@@ -113,17 +108,13 @@ fn part_stamp(row: &RowVersion, key: &RowKey) -> Option<Stamp> {
 /// require a declared public projection before probing the adjacency.
 pub struct DerivedReads<'r, 'g> {
     reads: &'r mut GraphReads<'g>,
-    /// Where a spilled field the producer reads is loaded from.
     pages: &'r Pages,
     source: SourceId,
     subject: EntityId,
-    /// The aspect the output is written to.
     output: SchemaAspectId,
     schema: &'r Schema,
-    /// The owner entity the subject is disclosed with, once read.
     discloser_of_subject: Option<Option<EntityId>>,
-    // The first lookup records the directory dependency for this
-    // evaluation. All the subject's other aspects share that placement.
+    // One tracked lookup per subject placement.
     subject_placement: Option<Option<DirectoryRow>>,
     position: Option<rank::Position>,
     probe: Option<&'r mut Probe<'r>>,
@@ -228,10 +219,7 @@ impl<'r, 'g> DerivedReads<'r, 'g> {
         Ok(self.read_placement(entity, None)?.is_some())
     }
 
-    /// The fields of `aspect` of `entity`, or `None` when the entity or
-    /// the aspect is absent. Either way the read is tracked, so the aspect
-    /// appearing, changing or vanishing re-evaluates the producer, and
-    /// nothing else of the entity does.
+    /// One disclosed aspect. Absence is tracked too.
     pub fn get(
         &mut self,
         entity: EntityId,
@@ -246,10 +234,8 @@ impl<'r, 'g> DerivedReads<'r, 'g> {
         cell.map(|cell| self.values(&cell)).transpose()
     }
 
-    /// The settled value behind an output row, including bytes that will
-    /// only reach the blob store when the transaction seals. Missing
-    /// and undisclosed entities both answer absent. A missing producer on
-    /// an existing entity cannot supply an authoritative value.
+    /// Read the producing node, including unsealed spills. A withheld
+    /// row reads as absent, a missing producer on a live row refuses.
     pub fn produced(
         &mut self,
         entity: EntityId,
@@ -301,9 +287,7 @@ impl<'r, 'g> DerivedReads<'r, 'g> {
             }))
     }
 
-    /// A tracked scan of `range` showing `each` every row key: one range
-    /// dependency on its count and newest stamp, recorded even when the
-    /// range is empty, so a row appearing in it re-evaluates the reader.
+    /// Track count and newest stamp across the range, even when empty.
     pub(crate) fn scan_keys(
         &mut self,
         range: &RangeInclusive<RowKey>,
@@ -334,15 +318,8 @@ impl<'r, 'g> DerivedReads<'r, 'g> {
         Ok(row.and_then(|row| row.cell_of(key.aspect()).cloned()))
     }
 
-    /// Calls `each` with every entity of `cluster` holding `aspect`, in
-    /// entity order, and answers how many there were. The scan records one
-    /// dependency on the whole cluster, however many rows it holds: a write
-    /// inside the cluster re-evaluates the producer, a write outside it
-    /// never does, and checking it costs one O(log N) range summary. Of
-    /// the outputs produced in the cluster it reads only those of `aspect`,
-    /// so a producer may sum the cluster its own output sits in. Only the
-    /// subject's own cluster is scanned, and only when the subject belongs
-    /// to a co-disclosure class: every row there is its owner's.
+    /// Visit this class cluster's matching rows in entity order. One range
+    /// summary tracks the cluster and only the requested aspect's outputs.
     pub fn scan_cluster(
         &mut self,
         cluster: u64,

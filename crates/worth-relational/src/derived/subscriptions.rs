@@ -3,14 +3,16 @@
 mod cover_wire;
 mod stats;
 use super::{DerivedState, Target};
-use crate::indexes::{bounds, corners, field, interval, rank_of, Extent, IndexQuery, Watch};
-use crate::rows::{source_record, RowChange, RowSpace, StoredCell};
-use crate::schema::{IndexDecl, Schema};
+use crate::indexes::{
+    bounds, corners, field, interval, keys_of, position, Extent, IndexQuery, IndexSet, KeyProbe,
+    Watch,
+};
+use crate::rows::{source_record, RowChange, RowSpace};
+use crate::schema::{AspectDecl, IndexDecl, Schema};
 use crate::Error;
 use std::collections::BTreeSet;
 use worth_id::{EntityId, SchemaAspectId};
 use worth_ptree::{Count, HeapNodeStore, PTree, Summary};
-use worth_value::Value;
 
 type Partition = (u32, EntityId);
 type Bounds = ([f64; 3], [f64; 3]);
@@ -49,6 +51,7 @@ impl Watch {
                 let (low, high) = range.envelope();
                 (low, high, None)
             }
+            Extent::Keys(lo, hi) => (lo.ordered_key().unwrap_or_default(), hi.ordered_key(), None),
             Extent::Point(p) => {
                 let key = p.ordered_key().unwrap_or_default();
                 (key.clone(), Some(key), None)
@@ -132,6 +135,7 @@ enum Image {
     Box(Bounds),
     Interval(Vec<u8>, Vec<u8>),
     Key(Vec<u8>),
+    Keys(BTreeSet<Vec<u8>>),
 }
 
 #[derive(PartialEq)]
@@ -139,6 +143,7 @@ struct Posting {
     partition: Partition,
     spatial_key: Vec<u8>,
     rank: u64,
+    root: Option<EntityId>,
     image: Image,
 }
 impl Posting {
@@ -155,8 +160,14 @@ impl Posting {
         };
         let index = schema.aspect(aspect)?;
         // Only the indexed fields load: a spilled sibling is never read.
-        let slot = |cell: &StoredCell, at: usize| -> Result<Option<Value>, Error> {
-            cell.slot(at)
+        let cell = if matches!(decl, IndexDecl::Spatial { .. }) {
+            None
+        } else {
+            field(rows, id, aspect)?
+        };
+        let slot = |at| {
+            cell.as_ref()
+                .and_then(|c| c.slot(at))
                 .map(|s| s.materialize(rows.pages()))
                 .transpose()
         };
@@ -172,29 +183,31 @@ impl Posting {
                 }
                 bounds(index, rows, id)?.map(Image::Box)
             }
-            IndexDecl::Interval { low, high, .. } => match field(rows, id, aspect)? {
-                Some(cell) => match (slot(&cell, low)?, slot(&cell, high)?) {
-                    (Some(lo), Some(hi)) => interval(&lo, &hi),
-                    _ => None,
-                },
-                None => None,
+            IndexDecl::Interval { low, high, .. } => slot(low)?
+                .zip(slot(high)?)
+                .and_then(|(a, b)| interval(&a, &b))
+                .map(|(lo, hi)| Image::Interval(lo, hi)),
+            IndexDecl::Ordered { field, .. } => {
+                slot(field)?.and_then(|k| k.ordered_key()).map(Image::Key)
             }
-            .map(|(lo, hi)| Image::Interval(lo, hi)),
-            IndexDecl::Ordered { field: at, .. } => match field(rows, id, aspect)? {
-                Some(cell) => slot(&cell, at)?.as_ref().and_then(Value::ordered_key),
-                None => None,
+            IndexDecl::Multikey { .. } if schema.emitted(id.table()) => {
+                let Some(cell) = cell else { return Ok(None) };
+                let fields = cell.materialize(rows.pages())?;
+                let keys = IndexSet::row_keys(schema, &decl, &fields, rows.pages())?;
+                Some(Image::Keys(keys_of(&keys)))
             }
-            .map(Image::Key),
             IndexDecl::GroupSum { .. }
             | IndexDecl::Text { .. }
             | IndexDecl::Arena { .. }
             | IndexDecl::Multikey { .. } => None,
         };
         let Some(image) = image else { return Ok(None) };
+        let (rank, root) = position(schema, rows, id)?;
         Ok(Some(Self {
             partition: (aspect.get(), owner),
             spatial_key: key,
-            rank: rank_of(schema, rows, id)?,
+            rank,
+            root,
             image,
         }))
     }
@@ -214,6 +227,7 @@ impl Posting {
                 }
                 Image::Interval(lo, hi) => overlaps(lo, hi),
                 Image::Key(k) => overlaps(k, k),
+                Image::Keys(keys) => keys.iter().any(|k| overlaps(k, k)),
             }
         })
     }
@@ -221,7 +235,8 @@ impl Posting {
     fn same_partition(&self, watch: &Watch) -> bool {
         self.partition == (watch.aspect.get(), watch.owner)
             && !matches!(&watch.extent, Extent::Box(_, _, key) if key != &self.spatial_key)
-            && self.rank <= watch.limit
+            && crate::indexes::in_scope((self.rank, self.root), watch.limit, watch.predecessor)
+                .is_some()
     }
 
     fn matches(&self, watch: &Watch, id: EntityId) -> bool {
@@ -232,6 +247,9 @@ impl Posting {
                 }
                 (Image::Interval(lo, hi), Extent::Point(p)) => {
                     p.ordered_key().is_some_and(|key| lo <= &key && &key <= hi)
+                }
+                (Image::Keys(keys), Extent::Keys(lo, hi)) => {
+                    KeyProbe::Range(lo, hi).matcher()(keys)
                 }
                 (Image::Key(k), Extent::Gap(range)) => range.contains(k),
                 (Image::Key(k), Extent::First(range, _, hit)) => {
@@ -279,14 +297,8 @@ impl Subscriptions {
         changes: &[&RowChange],
         causes: Option<&mut super::wave::WakeCauses>,
     ) -> Result<BTreeSet<Target>, Error> {
-        affected(
-            &self.reverse,
-            schema,
-            rows,
-            changes,
-            causes,
-            |never| match never {},
-        )
+        let fault = |never| match never {};
+        affected(&self.reverse, schema, rows, changes, causes, fault)
     }
 }
 
@@ -305,30 +317,25 @@ pub(super) fn affected<N: worth_ptree::NodeStore<Key, Watch, Cover>>(
     changed_postings(schema, rows, changes, |index, id, old, new| {
         for (root, other) in [(&old, &new), (&new, &old)] {
             let Some(post) = root else { continue };
+            let mut record = |key: &Key, w: &Watch| {
+                if !post.matches(w, id)
+                    || other.as_ref().is_some_and(|p| {
+                        p.rank == post.rank
+                            && p.matches(w, id)
+                            && (p.image == post.image || !matches!(post.image, Image::Key(_)))
+                    })
+                {
+                    return;
+                }
+                let target = key.2 .1;
+                wake.insert(target);
+                if let Some(causes) = &mut causes {
+                    let emitter = schema.emitter(index.table());
+                    causes.note(target, w, emitter, index.index_sources());
+                }
+            };
             reverse
-                .visit(
-                    ..,
-                    |c| post.enters(c),
-                    |key, w| {
-                        if post.matches(w, id)
-                            && !other.as_ref().is_some_and(|p| {
-                                p.rank == post.rank
-                                    && p.matches(w, id)
-                                    && !matches!(post.image, Image::Key(_))
-                            })
-                        {
-                            wake.insert(key.2 .1);
-                            if let Some(causes) = &mut causes {
-                                causes.note(
-                                    key.2 .1,
-                                    w,
-                                    schema.emitter(index.table()),
-                                    index.index_sources(),
-                                );
-                            }
-                        }
-                    },
-                )
+                .visit(.., |c| post.enters(c), &mut record)
                 .map_err(&fault)?;
         }
         Ok(())
@@ -340,12 +347,7 @@ fn changed_postings(
     schema: &Schema,
     rows: (&RowSpace, &RowSpace),
     changes: &[&RowChange],
-    mut visit: impl FnMut(
-        &crate::schema::AspectDecl,
-        EntityId,
-        Option<Posting>,
-        Option<Posting>,
-    ) -> Result<(), Error>,
+    mut visit: impl FnMut(&AspectDecl, EntityId, Option<Posting>, Option<Posting>) -> Result<(), Error>,
 ) -> Result<(), Error> {
     for &decl in schema.indexes() {
         let aspect = decl.aspect();
@@ -354,22 +356,22 @@ fn changed_postings(
         };
         let index = schema.aspect(aspect)?;
         let rank = schema.rank_field(index.table());
-        let touched: BTreeSet<_> = changes
-            .iter()
-            .filter_map(|c| {
-                let id = c.key.entity();
-                let a = c.key.aspect();
-                (id.table() == index.table()
-                    && (c.key == source_record(id)
-                        || c.key.bundled()
-                            && (a == via
-                                || Some(a) == rank
-                                || a == aspect
-                                || index.spatial_bounds().is_some()
-                                    && index.index_sources().contains(&a))))
-                .then_some(id)
-            })
-            .collect();
+        let relevant = |a| {
+            a == via
+                || Some(a) == rank
+                || a == aspect
+                || index.spatial_bounds().is_some() && index.index_sources().contains(&a)
+        };
+        let mut touched = BTreeSet::new();
+        for change in changes {
+            let key = change.key;
+            let id = key.entity();
+            if id.table() == index.table()
+                && (key == source_record(id) || key.bundled() && relevant(key.aspect()))
+            {
+                touched.insert(id);
+            }
+        }
         for id in touched {
             let old = Posting::read(schema, rows.0, id, decl, via)?;
             let new = Posting::read(schema, rows.1, id, decl, via)?;
