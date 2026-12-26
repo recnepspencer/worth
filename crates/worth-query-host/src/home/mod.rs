@@ -1,6 +1,5 @@
-//! The home: the program lowered onto one relational home, whose holder
-//! census and close fence are the spine's own, and the handles every other
-//! subsystem reaches the spine through.
+//! One lowered program and relational home. The spine owns holder counts
+//! and the close fence shared by all handles.
 
 pub(crate) mod backup;
 mod face;
@@ -21,8 +20,7 @@ mod worker;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::marker::PhantomData;
-use std::sync::atomic::AtomicU64;
-use std::sync::{Arc, Mutex};
+use std::sync::{atomic::AtomicU64, Arc, Mutex};
 
 use worth_authz::BranchOperation;
 use worth_home::{Occurrence, OpenReport};
