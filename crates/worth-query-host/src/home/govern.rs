@@ -15,31 +15,12 @@ use worth_authz::{Ability, BranchProtection, Grant, GrantTarget, PrincipalStatus
 use worth_home::{CommitOutcome, HomeRecords};
 use worth_id::{BranchId, EntityId};
 use worth_query_decl::{Declares, Record, RowScope, WorthRecord};
-use worth_relational::{ConflictReason, Tx};
+use worth_relational::{Tx, DEFAULT_RACE_RETRY_LIMIT};
 use worth_value::{Timestamp, Value};
 
 use super::{read_keyed, write_keyed, Core, Home, PrincipalId};
-use crate::lifecycle::FrontDoorOp;
 use crate::schema::HomeLayout;
 use crate::Error;
-
-/// How many times an action or a governance change runs before it gives up
-/// on a contended head.
-pub(crate) const ATTEMPTS: u8 = 8;
-
-/// Whether a refused commit lost the branch to another commit, so the
-/// write may run again on the new head.
-pub(crate) fn lost_race(error: &worth_relational::Error) -> bool {
-    matches!(
-        error,
-        worth_relational::Error::HeadMoved { .. }
-            | worth_relational::Error::Conflict(
-                ConflictReason::ReadSetChanged
-                    | ConflictReason::WriteWrite
-                    | ConflictReason::Rewound
-            )
-    )
-}
 
 /// A branch whose protection is not open, as governance answers for it
 /// whoever may enter it: its name, if it has one, its enforced protection
@@ -79,7 +60,7 @@ impl<P> Home<P> {
         &self,
         read: impl FnOnce(&mut GovernanceTx<'_, P, false>) -> Result<R, E>,
     ) -> Result<R, E> {
-        let mut tx = self.core.open_home_tx(FrontDoorOp::Governance)?;
+        let mut tx = self.core.open_home_tx()?;
         read(&mut GovernanceTx {
             tx: &mut tx,
             core: &self.core,
@@ -112,8 +93,8 @@ pub(super) fn transact<P, R, E: From<Error>>(
     core: &Core,
     mut write: impl FnMut(&mut GovernanceTx<'_, P>) -> Result<R, E>,
 ) -> Result<(R, worth_home::Receipt), E> {
-    for _ in 0..ATTEMPTS {
-        let mut tx = core.open_home_tx(FrontDoorOp::Governance)?;
+    for _ in 0..DEFAULT_RACE_RETRY_LIMIT {
+        let mut tx = core.open_home_tx()?;
         let program = PhantomData;
         let answer = write(&mut GovernanceTx {
             tx: &mut tx,
@@ -122,13 +103,16 @@ pub(super) fn transact<P, R, E: From<Error>>(
         })?;
         let outcome = core.rel.commit(tx);
         if let CommitOutcome::ProvenNoEffect(error) = &outcome
-            && lost_race(error)
+            && error.is_lost_race()
         {
             continue;
         }
         return Ok((answer, outcome.into_result().map_err(Error::from)?));
     }
-    Err(Error::Contended { attempts: ATTEMPTS }.into())
+    Err(Error::Contended {
+        attempts: DEFAULT_RACE_RETRY_LIMIT,
+    }
+    .into())
 }
 
 impl<P, const WRITE: bool> GovernanceTx<'_, P, WRITE> {

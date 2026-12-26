@@ -20,6 +20,39 @@ pub struct HomeRecords {
 }
 
 impl HomeRecords {
+    /// Candidate lines and the distinct futures they can represent, current first.
+    /// Fork points describe creation, never the direction of a later move.
+    pub fn redo_futures(
+        &self,
+        current: BranchId,
+    ) -> Result<Vec<(BranchId, worth_id::CommitId)>, Error> {
+        let head = self.root.reference(current)?.head();
+        let candidates: std::collections::BTreeSet<_> = self
+            .history_lines()?
+            .iter()
+            .flat_map(|line| [line.line(), line.parent()])
+            .collect();
+        let mut futures = Vec::new();
+        for branch in
+            std::iter::once(current).chain(candidates.into_iter().filter(|id| *id != current))
+        {
+            let Some(line) = self.root.branches.get(&branch) else {
+                continue;
+            };
+            let future = if line.head() == head {
+                line.redo_tip()
+            } else {
+                Some(line.head())
+            };
+            if let Some(to) = future
+                && self.root.graph.advance(head, to)?.0 == worth_merge::MergeAdvance::FastForward
+            {
+                futures.push((branch, to));
+            }
+        }
+        Ok(futures)
+    }
+
     /// Branches on this same snapshot, for joining host names to live references.
     pub fn branches(&self) -> impl Iterator<Item = BranchId> + '_ {
         self.root.branches.keys().copied()

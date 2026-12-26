@@ -4,7 +4,7 @@
 //! action writes only the rows and fields it declares.
 
 use super::{Draft, Run, WriteLog};
-use crate::{home::Core, lifecycle::FrontDoorOp, Error};
+use crate::{home::Core, Error};
 use std::sync::Arc;
 use worth_authz::{
     Ability, FreshAuthAdmission, FreshAuthDecision, FreshAuthProof, GrantTarget, IntentDigest,
@@ -47,7 +47,7 @@ impl<'a> ActionRun<'a> {
         approved: Option<&'a worth_home::ApprovalProposal>,
         mode: Run,
     ) -> Result<Self, Error> {
-        core.admit(FrontDoorOp::Act)?;
+        core.require_open()?;
         if let Some(rule) = decl.approval_rule()
             && approved.is_none()
         {

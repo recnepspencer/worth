@@ -345,11 +345,16 @@ fn reopen_before_checkpoint_allows_revoking_a_newly_co_disclosed_owner_grant() {
             .govern_read(|tx| tx.list_grants(note_target))
             .unwrap();
         assert_eq!(installed.len(), 1);
+        let feed = reopened.diagnostics().subscribe_transactions().unwrap();
         reopened
             .governance()
             .revoke(note_target, installed[0].id())
             .unwrap();
-        reopened.reconcile_branch(MAIN).unwrap();
+        let receipt = reopened.reconcile_branch(MAIN).unwrap();
+        let events = feed.poll().unwrap().unwrap();
+        assert!(!receipt.changed());
+        assert_eq!(events.len(), 1, "only revocation changed the home");
+        assert!(events[0].commit.is_none() && events[0].lsn > 0);
         assert!(reopened.reconciliation_status().unwrap().pending.is_empty());
     });
 }

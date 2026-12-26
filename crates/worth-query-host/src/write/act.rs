@@ -21,12 +21,12 @@ use worth_relational::{ActionPlan, Reader};
 use super::action::{action_intent, ActionRun};
 use super::preview::{self, Staging};
 use super::{keyed, Acted, Draft, Run};
-use crate::diagnostics::TransactionKind;
-use crate::home::{lost_race, Core, ATTEMPTS};
-use crate::lifecycle::FrontDoorOp;
+
+use crate::home::Core;
 use crate::Error;
 use worth_id::{CommitId, Stamp};
 use worth_relational::DerivedReport;
+use worth_relational::DEFAULT_RACE_RETRY_LIMIT;
 
 /// Runs action `A` on `subject` on `branch` for `actor`, as `run` says;
 /// a refusal `write` raises lands nothing and is answered as raised. With
@@ -84,7 +84,7 @@ fn fresh<P, A, R, E: From<Error>, F: FnMut(&mut Draft<'_, P, A>) -> Result<R, E>
     mut run: FreshRun<'_, P, R, F>,
 ) -> Result<Acted<R>, E> {
     let limit = match &run {
-        FreshRun::Attempt(..) => ATTEMPTS,
+        FreshRun::Attempt(..) => DEFAULT_RACE_RETRY_LIMIT,
         FreshRun::Preview(_) => 1,
     };
     for attempts in 1..=limit {
@@ -112,7 +112,7 @@ fn fresh<P, A, R, E: From<Error>, F: FnMut(&mut Draft<'_, P, A>) -> Result<R, E>
                 (views, deadline, Ok((written, true, preview.publish())))
             }
             FreshRun::Attempt(action, write) => {
-                let mut tx = core.open_tx(branch, actor, FrontDoorOp::Act)?;
+                let mut tx = core.open_tx(branch, actor)?;
                 let view = tx.view().map_err(Error::from)?;
                 let result = (|| -> Result<(R, bool, CommitOutcome), E> {
                     let answer = action.draft(core, (&mut tx, &view), &mut *write)?;
@@ -126,10 +126,10 @@ fn fresh<P, A, R, E: From<Error>, F: FnMut(&mut Draft<'_, P, A>) -> Result<R, E>
         let ended = match attempt_result {
             Ok((answer, fenced, outcome)) => match outcome {
                 CommitOutcome::Committed(receipt) => {
-                    let committed = landed(core, (branch, actor), receipt, attempts);
+                    let committed = landed(branch, receipt, attempts);
                     Ok(Ended::Answered(Acted::Executed(answer, committed)))
                 }
-                CommitOutcome::ProvenNoEffect(error) if !fenced && lost_race(&error) => {
+                CommitOutcome::ProvenNoEffect(error) if !fenced && error.is_lost_race() => {
                     Ok(Ended::Lost)
                 }
                 CommitOutcome::ProvenNoEffect(error) if error.is_fatal() => {
@@ -162,7 +162,10 @@ fn fresh<P, A, R, E: From<Error>, F: FnMut(&mut Draft<'_, P, A>) -> Result<R, E>
             }
         };
     }
-    Err(Error::Contended { attempts: ATTEMPTS }.into())
+    Err(Error::Contended {
+        attempts: DEFAULT_RACE_RETRY_LIMIT,
+    }
+    .into())
 }
 
 /// How one fresh attempt ended, before its release is judged.
@@ -186,18 +189,7 @@ pub(super) fn withheld<R, T: From<Acted<R>>, E>(
     released.unwrap_or_else(|_| Ok(Acted::Withheld.into()))
 }
 
-/// Announces a landed write and answers what it made.
-pub(super) fn landed(
-    core: &Core,
-    (branch, actor): (BranchId, Reader),
-    receipt: Receipt,
-    attempts: u8,
-) -> Committed {
-    core.announce(
-        (TransactionKind::Action, actor.principal()),
-        branch,
-        &receipt,
-    );
+pub(super) fn landed(branch: BranchId, receipt: Receipt, attempts: u8) -> Committed {
     Committed {
         receipt,
         branch,

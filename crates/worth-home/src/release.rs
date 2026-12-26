@@ -100,16 +100,24 @@ impl Home {
         same_head: bool,
         basis: impl Fn(&Arc<DbRoot>) -> Result<Option<Arc<DbRoot>>, Error>,
     ) -> Result<bool, Error> {
+        let now = self.judge_release(|authority, root| {
+            let Some(snapshot) = basis(root)? else {
+                return Ok(false);
+            };
+            authority.matches(&snapshot, views, cached, &mut until, same_head)
+        })?;
+        Ok(now.is_some_and(|now| until.is_none_or(|end| now < end)))
+    }
+    /// Check the pinned root and any replacement against one clock sample.
+    fn judge_release(
+        &self,
+        mut judge: impl FnMut(&Self, &Arc<DbRoot>) -> Result<bool, Error>,
+    ) -> Result<Option<Timestamp>, Error> {
         self.check_health()?;
         let root = self.root()?;
-        // A clock adapter can itself allow publication to progress. Never
-        // hold the published lock across it. If a writer won the race,
-        // compare only the reached lanes again on the replacement root.
-        let Some(first) = basis(&root)? else {
-            return Ok(false);
-        };
-        if !self.matches(&first, views, cached, &mut until, same_head)? {
-            return Ok(false);
+        // The clock can allow publication to progress. Hold no lock across it.
+        if !judge(self, &root)? {
+            return Ok(None);
         }
         let now = self.shared.clock.sample()?.timestamp();
         // The directory writer publishes independently of this process.
@@ -119,19 +127,14 @@ impl Home {
         let authority = refresh.as_ref().unwrap_or(self);
         let latest = authority.root()?;
         self.check_health()?;
-        if !Arc::ptr_eq(&root, &latest) {
-            let Some(again) = basis(&latest)? else {
-                return Ok(false);
-            };
-            if !authority.matches(&again, views, cached, &mut until, same_head)? {
-                return Ok(false);
-            }
+        if !Arc::ptr_eq(&root, &latest) && !judge(authority, &latest)? {
+            return Ok(None);
         }
         let now = match refresh {
             Some(latest) => now.max(Timestamp::from_unix_micros(latest.shared.clock.latest())),
             None => now,
         };
-        Ok(until.is_none_or(|end| now < end))
+        Ok(Some(now))
     }
     fn matches(
         &self,
@@ -170,5 +173,39 @@ impl Home {
             *until = (*until).into_iter().chain(end).min();
         }
         Ok(true)
+    }
+}
+
+impl crate::Home {
+    /// The directory has no entry requirement of its own. Check each
+    /// named branch on the same snapshot. Withhold names individually if
+    /// the directory writer has since withdrawn access.
+    pub fn visible_branches(
+        &self,
+        reader: worth_relational::Reader,
+        prefix: &str,
+    ) -> Result<Vec<(String, BranchId)>, Error> {
+        let viewer = self.pin_view(worth_relational::MAIN, reader, None)?;
+        let (catalog, _) = crate::HomeRecords::inspection_catalog(&viewer)?;
+        let mut names = Vec::new();
+        for (name, branch) in catalog {
+            if name.starts_with(prefix) {
+                let named = viewer.answer_on(branch)?;
+                names.push((name, named, true, None));
+            }
+        }
+        let now = self
+            .judge_release(|authority, root| {
+                for (_, named, visible, until) in &mut names {
+                    *visible = *visible && authority.matches(root, &[named], &[], until, false)?;
+                }
+                Ok(true)
+            })?
+            .ok_or(Error::ReleaseUnavailable)?;
+        Ok(names
+            .into_iter()
+            .filter(|(_, _, visible, until)| *visible && until.is_none_or(|end| now < end))
+            .map(|(name, named, _, _)| (name, named.branch()))
+            .collect())
     }
 }

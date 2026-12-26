@@ -10,8 +10,7 @@ use std::collections::BTreeMap;
 
 use worth_id::{Derivation, Domain};
 use worth_merge::{
-    reconcile_field, CounterEvent, FieldOutcome, FieldPresence, FieldSides, LwwWrite, SetEntry,
-    SignedDelta, Versions,
+    reconcile_field, FieldOutcome, FieldPresence, FieldSides, LwwWrite, SetEntry, Versions,
 };
 use worth_value::{encode_column, Value};
 
@@ -37,19 +36,16 @@ pub(super) type Decision = (Resolution, FieldOutcome);
 /// them still holding it, with the kernel's own outcome.
 pub(super) fn by_law(merge: AspectMerge, sides: Sides<'_>, overlap: i128) -> Decision {
     let mut named = Named::new();
-    let field = match field_sides(merge, sides, &mut named, overlap) {
-        Ok(field) => field,
+    let outcome = match field_outcome(merge, sides, &mut named, overlap) {
+        Ok(outcome) => outcome,
         Err(kind) => return (Err(kind), FieldOutcome::BothModified),
     };
-    let outcome = reconcile_field(merge.policy(), &field);
+
     let resolution = match &outcome {
         FieldOutcome::Target => Ok(None),
         FieldOutcome::Source => Ok(Some(sides.2.as_ref().map(|atom| atom.cell().clone()))),
         FieldOutcome::Count(merged) => {
-            let value = merged.to_i128().and_then(|value| i64::try_from(value).ok());
-            let Some(value) = value else {
-                return (Err(ConflictKind::CounterOutOfRange), outcome);
-            };
+            let value = *merged;
             // When a shared increment leaves one side unchanged, compare
             // the same outcome as a base that kept that side directly.
             if count(sides.1.as_ref().map(Atom::cell)) == Some(value) {
@@ -84,13 +80,13 @@ pub(super) fn by_law(merge: AspectMerge, sides: Sides<'_>, overlap: i128) -> Dec
 }
 
 /// The part of the field `merge` reads, from the three sides.
-fn field_sides(
+fn field_outcome(
     merge: AspectMerge,
     sides: Sides<'_>,
     named: &mut Named,
     overlap: i128,
-) -> Result<FieldSides, ConflictKind> {
-    Ok(match merge {
+) -> Result<FieldOutcome, ConflictKind> {
+    let field = match merge {
         AspectMerge::ThreeWay => {
             let images = versions(sides, |side| side.as_ref().map(image).transpose())?;
             FieldSides {
@@ -113,7 +109,8 @@ fn field_sides(
             entries: versions(sides, |side| members(side, named))?,
             ..FieldSides::default()
         },
-    })
+    };
+    Ok(reconcile_field(merge.policy(), &field))
 }
 
 /// The declared law of a key: an application aspect's; every other row
@@ -202,8 +199,7 @@ pub(super) fn count(cell: Option<&StoredCell>) -> Option<i64> {
     }
 }
 
-/// The shared origins form one event on both sides. Each side's residual
-/// is an independent event, including any edits that offset a pick.
+/// Read the three stored counts for the counter law.
 fn counted(
     sides: Sides<'_>,
     minimum: i64,
@@ -219,26 +215,15 @@ fn counted(
     let Some(base) = read(sides.0) else {
         return Err(ConflictKind::BothModified);
     };
-    let events = |event, side: i64| {
-        let mut events = Vec::with_capacity(1 + usize::from(overlap != 0));
-        if overlap != 0 {
-            events.push(CounterEvent {
-                event: 0,
-                weight: SignedDelta::from_i128(overlap),
-            });
-        }
-        events.push(CounterEvent {
-            event,
-            weight: SignedDelta::from_i128(i128::from(side) - i128::from(base) - overlap),
-        });
-        events
-    };
     Ok(FieldSides {
-        base_count: SignedDelta::from_i64(base),
-        target_events: events(1, target),
-        source_events: events(2, source),
-        minimum: SignedDelta::from_i64(minimum),
-        maximum: SignedDelta::from_i64(maximum),
+        counts: Versions {
+            base,
+            target,
+            source,
+        },
+        overlap,
+        minimum,
+        maximum,
         ..FieldSides::default()
     })
 }

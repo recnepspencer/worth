@@ -219,7 +219,14 @@ fn schedules_fire_on_the_home_clock_one_commit_per_occurrence() {
     let wake = home.next_wake(MAIN).unwrap().unwrap();
     assert_eq!(wake.get(), 2_000_000);
     clock.advance(Duration::from_secs(3)).unwrap();
+    let feed = home.diagnostics().subscribe_transactions().unwrap();
     let fired = home.tick_schedules(MAIN).unwrap();
+    let events = feed.poll().unwrap().unwrap();
+    assert_eq!(events.len(), 3);
+    assert!(events.windows(2).all(|pair| pair[0].lsn < pair[1].lsn));
+    assert!(events
+        .iter()
+        .all(|event| event.actor == Some(session.principal()) && event.commit.is_some()));
     assert_eq!(
         fired.len(),
         3,

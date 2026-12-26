@@ -44,6 +44,7 @@ use crate::{CommitOutcome, Error, Home};
 use worth_relational::{Fence, GatePass, GatedOp, Prepared};
 
 pub(crate) struct Submission {
+    pub actor: Option<EntityId>,
     pub home: Home,
     pub branch: BranchId,
     pub lease: Option<EntityId>,
@@ -224,6 +225,20 @@ impl Home {
         match reply.wait() {
             Answer::Finished(answer) => answer,
             Answer::Lead => CommitOutcome::Indeterminate(Error::Poisoned),
+        }
+    }
+}
+
+impl Submission {
+    pub(crate) fn details(&mut self) -> super::Details {
+        let (derived, mut stages, affected) = self.prepared.take_details();
+        stages.push(worth_relational::CommitStage::CompareAndSwapRoot);
+        super::Details {
+            unchanged_head: None,
+            derived,
+            stages,
+            affected,
+            spends: self.prepared.take_spends(),
         }
     }
 }

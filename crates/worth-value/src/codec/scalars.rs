@@ -97,12 +97,12 @@ impl WorthBinaryValue for CanonicalF64 {
 
     fn decode(input: &mut ColumnReader<'_>) -> Result<Self, Error> {
         let bits = u64::from_le_bytes(input.take_array()?);
-        if !Self::is_canonical_bits(bits) {
-            return Err(Error::NonCanonical {
-                reason: "NaN with a non-canonical payload",
-            });
+        match Self::from_bits(bits) {
+            Ok(value) if value.bits() == bits => Ok(value),
+            _ => Err(Error::NonCanonical {
+                reason: "expected finite binary64 without negative zero",
+            }),
         }
-        Ok(Self::from_bits(bits))
     }
 }
 
