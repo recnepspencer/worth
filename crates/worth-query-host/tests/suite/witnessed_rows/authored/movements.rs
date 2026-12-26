@@ -82,10 +82,9 @@ fn supplier_view(hidden: bool, movement: Movement) -> (bool, usize, Vec<RowChang
         | Movement::ForwardRestore => {
             let shown = branches.preview_merge(source, None).unwrap();
             assert!(shown.conflicts().is_empty());
-            let forward = matches!(movement, Movement::ForwardRestore);
-            assert_eq!(shown.fast_forward(), forward);
+            assert!(!shown.fast_forward());
             branches.merge_branch(source, None, None, None).unwrap();
-            assert_eq!(supplier.pin().unwrap().commit() == deletion, forward);
+            assert_ne!(supplier.pin().unwrap().commit(), deletion);
         }
         Movement::EditedRestore => {
             assert!(matches!(
@@ -168,7 +167,7 @@ fn an_authored_edit_after_restoration_still_requires_subject_authority() {
 }
 
 #[test]
-fn fast_forwarding_a_revert_restores_hidden_dependents() {
+fn merging_a_revert_onto_an_unchanged_target_restores_hidden_dependents() {
     assert_eq!(
         supplier_view(false, Movement::ForwardRestore),
         supplier_view(true, Movement::ForwardRestore)

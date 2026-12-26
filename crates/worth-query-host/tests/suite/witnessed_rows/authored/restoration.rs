@@ -1,6 +1,6 @@
 use super::*;
 
-fn refused(new_part: bool, pick: bool, diverge: bool) {
+fn retired_on_source(new_part: bool) -> (World, Session<Yard>, BranchId, EntityRef<Chunk>) {
     let w = apart(false, &OWNERS[..2]);
     let supplier = user(&w, "supplier", &[], EDITOR);
     let designer = user(&w, "designer", EDITOR, VIEWER);
@@ -54,8 +54,14 @@ fn refused(new_part: bool, pick: bool, diverge: bool) {
             .0;
         (part, row)
     };
+    assert_eq!(w.author.pin().unwrap().get(row).unwrap().unwrap().gap, 21);
     edit(&supplier, |d| d.delete(part));
     assert!(!w.author.pin().unwrap().exists(row).unwrap());
+    (w, supplier, source, row)
+}
+
+fn refused(new_part: bool, pick: bool, diverge: bool) {
+    let (w, supplier, source, row) = retired_on_source(new_part);
     supplier
         .branches()
         .revert_commit(supplier.pin().unwrap().commit())
@@ -243,4 +249,49 @@ fn reverting_the_targets_own_deletion_restores_its_original_row() {
         .unwrap();
     assert_eq!(w.pin().get(row).unwrap().unwrap().gap, 7);
     assert_eq!(bytes(&w.pin(), row).unwrap(), 7u64.to_le_bytes());
+}
+
+fn merge_retired(new_part: bool, undo: bool) {
+    let (w, supplier, source, row) = retired_on_source(new_part);
+    let deletion = supplier.pin().unwrap().commit();
+    let branches = supplier.branches();
+    branches.switch(MAIN).unwrap();
+    w.author.branches().switch(MAIN).unwrap();
+    let before = w.pin();
+    branches.merge_branch(source, None, None, None).unwrap();
+    let landed = w.pin();
+    assert!(landed.diff_from(&before).unwrap().is_empty());
+    assert!(!landed.exists(row).unwrap());
+    let merge = w.author.commit_info(landed.commit()).unwrap().unwrap();
+    if undo {
+        w.author.history().undo().unwrap();
+        assert!(!w.pin().exists(row).unwrap());
+        assert_eq!(w.pin().commit(), before.commit());
+    } else {
+        let result = branches.revert_commit(deletion);
+        assert!(!w.pin().exists(row).unwrap());
+        assert!(matches!(result, Err(Error::Authz(_))), "{result:?}");
+        assert_eq!(w.pin().commit(), landed.commit());
+    }
+    assert_eq!(merge.parents(), &[before.commit(), deletion]);
+}
+
+#[test]
+fn revert_cannot_import_a_dependent_of_a_branch_only_witness() {
+    merge_retired(true, false);
+}
+
+#[test]
+fn undo_cannot_import_a_dependent_of_a_branch_only_witness() {
+    merge_retired(true, true);
+}
+
+#[test]
+fn revert_cannot_import_an_edit_between_two_retirements() {
+    merge_retired(false, false);
+}
+
+#[test]
+fn undo_cannot_import_an_edit_between_two_retirements() {
+    merge_retired(false, true);
 }
