@@ -147,3 +147,104 @@ fn lowered_rank_exposes_a_box_moving_out_of_the_query() {
         5,
     );
 }
+
+#[test]
+fn reparented_spatial_posting_survives_checkpoint_and_move_replay_once() {
+    use worth_relational::{put_heads, put_tree, take_heads, take_tree, Incoming, Outgoing};
+    fn layout(legacy: bool) -> Schema {
+        let grid = AspectDecl::fields(GRID, MEMBER, &[FieldPolicy::Open; 6]).projected_from(
+            Box::new([SCORE]),
+            Some((3, |v, _| {
+                let Value::Int(x) = v else { return None };
+                let x = f64::from(i32::try_from(*x).ok()?);
+                Some(([x; 3], [x + 1.; 3]))
+            })),
+        );
+        let project = DerivedDecl::new(GRID, &[SCORE], move |_, inputs| {
+            let [Some([Value::Int(x)])] = inputs else {
+                return Ok(DerivedOutput::Absent);
+            };
+            let area = if legacy {
+                Aabb::new([*x; 3], [x + 1; 3]).unwrap()
+            } else {
+                let x = f64::from(i32::try_from(*x).unwrap());
+                Aabb::quantize([x; 3], [x + 1.; 3]).unwrap()
+            };
+            Ok(DerivedOutput::Inline(
+                area.min()
+                    .into_iter()
+                    .chain(area.max())
+                    .map(Value::Int)
+                    .collect(),
+            ))
+        });
+        Schema::builder()
+            .table(TEAM)
+            .table(MEMBER)
+            .relation(RelationDecl::new(VIA, TEAM, MEMBER).laws(&[
+                GraphLaw::Owned,
+                GraphLaw::SamePartition,
+                GraphLaw::Cardinality {
+                    max_in: Some(1),
+                    max_out: None,
+                },
+            ]))
+            .aspect(AspectDecl::field(OWNER, MEMBER, FieldPolicy::Open))
+            .aspect(AspectDecl::field(SCORE, MEMBER, FieldPolicy::Open))
+            .aspect(grid)
+            .derived(project.reads_authored_indexes())
+            .index(IndexDecl::Spatial { aspect: GRID })
+            .partition_index(GRID, OWNER)
+            .build()
+            .unwrap()
+    }
+
+    // Round-trip the same commit pages and derived heads the home manifest links.
+    fn cold(root: &DbRoot) -> Arc<DbRoot> {
+        let mut copy = root.clone();
+        root.pages
+            .flushing(|| {
+                let mut out = Outgoing::new(&root.pages);
+                let commits = put_tree(&root.graph.by_ordinal, &mut out)?;
+                let heads = put_heads(&root.derived.checkpoint_heads(), None, &mut out)?;
+                let mut input = Incoming::new(&root.pages, out.into_links());
+                copy.graph.by_ordinal = take_tree(commits, &mut input)?;
+                copy.derived = take_heads(heads, None, &mut input)?.into();
+                input.finish()
+            })
+            .unwrap();
+        Arc::new(copy)
+    }
+
+    let mut db = Race::new(layout(true));
+    db.genesis.pages.activate(&db.store).unwrap();
+    let scope = ScopeKey::named("members");
+    let mut seed = db.begin(&db.genesis, 1);
+    let left = seed.create(TEAM, 0, scope).unwrap();
+    let right = seed.create(TEAM, 0, scope).unwrap();
+    let row = seed.create(MEMBER, 0, scope).unwrap();
+    seed.relate(VIA, left, row).unwrap();
+    seed.put(row, OWNER, vec![Value::Entity(left)]).unwrap();
+    seed.put(row, SCORE, vec![Value::Int(1)]).unwrap();
+    let old = cold(&db.publish(&db.genesis, &db.seal(seed), 1));
+    db.schema = layout(false);
+    let mut reparent = db.begin(&old, 2);
+    reparent.unrelate(VIA, left, row).unwrap();
+    reparent.relate(VIA, right, row).unwrap();
+    reparent
+        .put(row, OWNER, vec![Value::Entity(right)])
+        .unwrap();
+    let base = cold(&db.publish(&old, &db.seal(reparent), 2));
+    let mut edit = db.begin(&base, 3);
+    edit.put(row, SCORE, vec![Value::Int(10)]).unwrap();
+    let (delta, snapshot) = db.seal(edit).admit_on_root(&base, None).unwrap().unwrap();
+    let area = Aabb::quantize([0.; 3], [12.; 3]).unwrap();
+    for image in [snapshot, None] {
+        let at = LogPosition {
+            lsn: 3,
+            stamp: Stamp::new(RecoveryEpoch::new(1), CommitSeq::new(3)),
+        };
+        let head = Arc::new(apply(&base, &db.schema, &delta, at, image).unwrap());
+        assert_eq!(db.begin(&head, 4).spatial(GRID, &area).unwrap(), [row]);
+    }
+}

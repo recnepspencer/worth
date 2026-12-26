@@ -73,8 +73,7 @@ impl IndexSet {
         rows: &crate::rows::RowSpace,
         changes: impl Iterator<Item = &'a crate::rows::RowChange>,
     ) -> Result<(), Error> {
-        let originals = originals(changes);
-        self.advance_prefix(schema, &mut Draft::new(rows.clone()), &originals)
+        self.advance_prefix(schema, &mut Draft::new(rows.clone()), &originals(changes))
             .map(drop)
     }
 
@@ -102,8 +101,7 @@ impl IndexSet {
         // An index reads values, so a spilled field it watches is loaded here.
         let pages = rows.base().pages().clone();
         let values = |c: &Option<StoredCell>| c.as_ref().map(|v| v.materialize(&pages)).transpose();
-        let mut exact = Vec::new();
-        let mut edits = Vec::new();
+        let (mut exact, mut edits) = (Vec::new(), Vec::new());
         for key in affected {
             let (aspect, entity) = (key.aspect(), key.entity());
             let decl = schema.aspect(aspect)?;
@@ -113,7 +111,7 @@ impl IndexSet {
                 let now = rows.get(&k)?;
                 Ok([originals.get(&k).unwrap_or(&now).clone(), now])
             };
-            let [mut before, after] = if inputs.is_empty() {
+            let [mut before, mut after] = if inputs.is_empty() {
                 pair(aspect)?
             } else {
                 let (mut prior, mut next) = (Vec::new(), Vec::new());
@@ -122,10 +120,8 @@ impl IndexSet {
                     prior.push(old);
                     next.push(new);
                 }
-                let project = schema
-                    .producer(aspect)
-                    .and_then(|(_, d)| d.fixed.as_ref())
-                    .ok_or(Error::Schema("missing index projection"))?;
+                let fixed = schema.producer(aspect).and_then(|(_, d)| d.fixed.as_ref());
+                let project = fixed.ok_or(Error::Schema("missing index projection"))?;
                 let image = |cells: Vec<Option<StoredCell>>| {
                     let fields = cells.iter().map(values).collect::<Result<Vec<_>, _>>()?;
                     let fields = fields.iter().map(|c| c.as_deref()).collect::<Vec<_>>();
@@ -151,6 +147,11 @@ impl IndexSet {
                     && let Some(fields) = values(&stored)?
                     && self.posted(schema, key, &fields)?
                 {
+                    // Reparenting alone leaves the persisted projection untouched.
+                    let rewritten = |&id| originals.contains_key(&at(key, id));
+                    if !inputs.iter().any(rewritten) {
+                        after = stored.clone();
+                    }
                     before = stored;
                 }
                 if prior != now || before != after || owners[0] != owners[1] {
@@ -160,10 +161,8 @@ impl IndexSet {
                         if let Some(grid) = grid
                             && let Some(area) = box_of(decl, values(image)?.as_deref())?
                         {
-                            let prefix = grid
-                                .field(6)
-                                .and_then(worth_value::Value::ordered_key)
-                                .unwrap_or_default();
+                            let prefix = grid.field(6).and_then(worth_value::Value::ordered_key);
+                            let prefix = prefix.unwrap_or_default();
                             exact.push((owner, IndexImpact::Bounds(aspect, entity, area, prefix)));
                         }
                     }
