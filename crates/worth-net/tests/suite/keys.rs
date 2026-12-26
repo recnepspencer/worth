@@ -2,6 +2,7 @@ use rustls::{
     pki_types::{CertificateDer, PrivatePkcs8KeyDer},
     RootCertStore,
 };
+use worth_http::AuthenticatedCaller;
 use worth_net::Identity;
 pub type Test<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
@@ -30,5 +31,17 @@ impl Keys {
             PrivatePkcs8KeyDer::from(self.key.clone()).into(),
             roots,
         ))
+    }
+}
+
+/// The caller a certificate maps to when its credential carries nothing
+/// but the directory key.
+pub fn caller(key: &[u8]) -> AuthenticatedCaller {
+    AuthenticatedCaller {
+        principal_key: key.into(),
+        purpose: None,
+        session_id: None,
+        expires_at: None,
+        standing: None,
     }
 }

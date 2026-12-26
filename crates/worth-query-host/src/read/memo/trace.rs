@@ -1,6 +1,6 @@
 //! Direct causal edges travel with the memo. Reuse still checks the full
 //! transitive dependency set, even if a child has since been evicted.
-use super::{dependencies, Confined, Error, MemoDisclosure, MemoField, Pinned, Reading};
+use super::{dependencies, Confined, Error, MemoDisclosure, Pinned, Reading};
 use crate::memo::stored;
 use crate::read::causal::value_aspect;
 use std::collections::{BTreeMap, BTreeSet};
@@ -28,7 +28,7 @@ impl<P> Confined<'_, P> {
     pub(super) fn record(&self, id: EntityId, fields: impl IntoIterator<Item = usize>) {
         if self.call.inherited.trace {
             for i in fields {
-                if let Ok(aspect) = value_aspect(&self.snapshot.pinned().core, id.table(), i) {
+                if let Ok(aspect) = value_aspect(&self.snapshot.pinned.core, id.table(), i) {
                     self.record_aspect(id, aspect);
                 }
             }
@@ -37,15 +37,14 @@ impl<P> Confined<'_, P> {
 
     pub(super) fn record_aspect(&self, id: EntityId, aspect: SchemaAspectId) {
         if self.call.inherited.trace {
-            let pinned = self.snapshot.pinned();
-            (self.call.evidence.borrow_mut()).input(pinned, Input::Aspect(id, aspect));
+            (self.call.evidence.borrow_mut())
+                .input(&self.snapshot.pinned, Input::Aspect(id, aspect));
         }
     }
 
     pub(super) fn record_row(&self, id: EntityId) {
         if self.call.inherited.trace {
-            let pinned = self.snapshot.pinned();
-            (self.call.evidence.borrow_mut()).input(pinned, Input::Row(id));
+            (self.call.evidence.borrow_mut()).input(&self.snapshot.pinned, Input::Row(id));
         }
     }
 }
@@ -65,30 +64,23 @@ pub(in crate::read) fn read(
     let mut edges = BTreeMap::<Cell, BTreeSet<(Cell, bool)>>::new();
     core.rel.visit_memos(
         |row| {
-            let out = stored::subject(row, pinned.branch(), &bound)?;
             let MemoStanding::Computed { at, .. } = standing(row) else {
                 return None;
             };
+            let out = stored::subject(row, pinned.branch(), &bound)?;
             Some((out, at))
         },
         |((id, index), from), tail| -> Result<(), Error> {
-            let Some((inputs, fields)) = stored::metadata(program, tail) else {
+            let Some(metadata) = stored::metadata(program, tail, None)? else {
                 return Ok(());
             };
-            if !dependencies::unmoved(pinned, &disclosure, from, &fields)? {
+            if !dependencies::unmoved(pinned, &disclosure, from, &metadata.reads)? {
                 return Ok(());
             }
-            let read = fields.iter().filter_map(|field| {
-                let MemoField::Witness {
-                    entity,
-                    scope,
-                    needed: (builtin, domain),
-                } = field
-                else {
-                    return None;
-                };
-                Some((*entity, *scope, (*builtin, &domain[..])))
-            });
+            let read = metadata
+                .witnesses
+                .iter()
+                .map(|w| (w.entity, w.scope, (w.needed.0, &w.needed.1[..])));
             let Some(witnesses) = super::evidence::witnesses(read) else {
                 return Ok(());
             };
@@ -97,7 +89,7 @@ pub(in crate::read) fn read(
             }
             let out = (id, value_aspect(core, id.table(), index)?);
             let reads = edges.entry(out).or_default();
-            for input in inputs {
+            for input in metadata.inputs {
                 match input {
                     Input::Aspect(id, a) => {
                         reads.insert(((id, a), false));

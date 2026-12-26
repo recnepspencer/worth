@@ -90,6 +90,20 @@ pub struct RecordedReads {
     units: usize,
 }
 impl RecordedReads {
+    /// Categories already widened, inherited when a parent includes these reads.
+    pub fn coarsening(&self) -> u8 {
+        self.coarse
+            .iter()
+            .fold(0, |mask, category| mask | category.bit())
+    }
+    /// Restore the writer's category choices without widening its exact reads.
+    pub fn with_coarsening(mut self, mask: u8) -> Option<Self> {
+        self.coarse = Category::ALL
+            .into_iter()
+            .filter(|c| mask & c.bit() != 0)
+            .collect();
+        (self.coarsening() == mask).then_some(self)
+    }
     pub(super) fn names_only(&self) -> bool {
         !self.reads.is_empty()
             && self
@@ -128,8 +142,26 @@ enum Category {
     Queries,
     Coverage,
 }
+impl Category {
+    const ALL: [Self; 5] = [
+        Self::Rows,
+        Self::Edges,
+        Self::Areas,
+        Self::Queries,
+        Self::Coverage,
+    ];
+    fn bit(self) -> u8 {
+        match self {
+            Self::Rows => 1,
+            Self::Edges => 2,
+            Self::Areas => 4,
+            Self::Queries => 8,
+            Self::Coverage => 16,
+        }
+    }
+}
 impl RecordedRead {
-    fn units(&self) -> usize {
+    pub fn units(&self) -> usize {
         let bytes = match self {
             Self::HeldName(_) => 16,
             Self::Resolution(_, selection) => {

@@ -158,7 +158,7 @@ impl<P: WorthProgram> RevertReview<P> {
             let answer = read(&a, &b, &c);
             let mut views = Vec::new();
             for snap in &snapshots {
-                views.extend(snap.pinned().answer_views()?);
+                views.extend(snap.pinned()?.answer_views()?);
             }
             let seen: Vec<_> = views.iter().map(Arc::as_ref).collect();
             let fence = worth_home::ReleaseFence::Memo {

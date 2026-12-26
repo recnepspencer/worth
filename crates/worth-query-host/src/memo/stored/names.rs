@@ -1,6 +1,6 @@
 //! Durable operands of a disclosed name resolution. Variable-size operands
 //! use spillable fields so a carrier list cannot exhaust the row's slots.
-use super::Tail;
+use super::reads::Fields;
 use crate::Error;
 use worth_id::EntityId;
 use worth_relational::ResolutionSelection as Selection;
@@ -29,44 +29,30 @@ pub(super) fn encode(selection: &Selection, row: &mut Vec<Value>) -> Result<(), 
     Ok(())
 }
 
-// Standing checks see a missing field for spilled operands. Actual memo
-// decoding always supplies the loaded bytes.
-fn operand(field: Option<&Value>) -> Option<InlineBytes> {
-    match field {
-        Some(Value::Bytes(bytes)) => Some(bytes.clone()),
-        None => Some(InlineBytes::default()),
-        _ => None,
-    }
-}
-
-pub(super) fn decode<'a, 'v>(tail: Tail<'a, 'v>) -> Option<(Selection, Tail<'a, 'v>)> {
-    match tail {
-        [Some(Value::UInt(0)), rest @ ..] => Some((Selection::Exact, rest)),
-        [Some(Value::UInt(1)), rest @ ..] => Some((Selection::AllDescendants, rest)),
-        [Some(Value::UInt(2)), field, rest @ ..] => {
-            let bytes = operand(*field)?;
+pub(super) fn decode(fields: &mut Fields<'_>) -> Option<Selection> {
+    let operand = |fields: &mut Fields<'_>| {
+        let Value::Bytes(bytes) = fields.0.split_off_first()? else {
+            return None;
+        };
+        Some(bytes.clone())
+    };
+    Some(match fields.uint()? {
+        0 => Selection::Exact,
+        1 => Selection::AllDescendants,
+        2 => {
+            let bytes = operand(fields)?;
             let (ids, extra) = bytes.as_bytes().as_chunks::<16>();
             if !extra.is_empty() {
                 return None;
             }
-            Some((
-                Selection::BoundedByCarriers(
-                    ids.iter().copied().map(EntityId::from_le_bytes).collect(),
-                ),
-                rest,
-            ))
+            Selection::BoundedByCarriers(ids.iter().copied().map(EntityId::from_le_bytes).collect())
         }
-        [Some(Value::UInt(3)), Some(Value::UInt(side)), rest @ ..] => {
-            Some((Selection::KeepSide(*side), rest))
-        }
-        [Some(Value::UInt(4)), Some(Value::UInt(scheme)), context, column, rest @ ..] => Some((
-            Selection::TypedSide {
-                scheme: u32::try_from(*scheme).ok()?,
-                context: operand(*context)?,
-                column: operand(*column)?,
-            },
-            rest,
-        )),
-        _ => None,
-    }
+        3 => Selection::KeepSide(fields.uint()?),
+        4 => Selection::TypedSide {
+            scheme: u32::try_from(fields.uint()?).ok()?,
+            context: operand(fields)?,
+            column: operand(fields)?,
+        },
+        _ => return None,
+    })
 }

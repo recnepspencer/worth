@@ -26,8 +26,8 @@ fn two_tellers_prefix_and_publication_match_the_source_fold() {
             })
             .unwrap()
             .0;
-        let mut left = home.begin(MAIN, Some(who)).unwrap();
-        let mut right = home.begin(MAIN, Some(who)).unwrap();
+        let mut left = home.begin(MAIN, Some(who.into())).unwrap();
+        let mut right = home.begin(MAIN, Some(who.into())).unwrap();
         let read = if seed & 1 == 0 { 7 } else { 8 };
         let pocket = if seed & 2 == 0 { 7 } else { 8 };
         let amount = if seed & 4 == 0 { 0 } else { 60 };

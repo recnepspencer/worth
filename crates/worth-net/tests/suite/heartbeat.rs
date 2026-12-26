@@ -3,7 +3,7 @@ mod continuity;
 mod loopback;
 mod malformed;
 mod memory;
-use super::keys::{Keys, Test};
+use super::keys::{caller, Keys, Test};
 use std::{sync::Arc, time::Duration};
 use worth_net::{
     ConnectionId, Error, ReportStatus, WorthFrame, WorthNetClient, WorthNetDaemon, WorthNetServer,
@@ -125,7 +125,7 @@ impl World {
         let mut s = Server::new(
             self.home.clone(),
             self.server.identity(&self.client)?,
-            move |_| Some(key.to_vec()),
+            move |_| Some(caller(key)),
             [1; 32],
             512,
         )?;

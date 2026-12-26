@@ -95,6 +95,7 @@ impl<P: JobProgram> Inner<P> {
     ) -> Result<(), Error>
     where
         P: Declares<Action, J::Admit>,
+        J::Admit: Writes<JobRun>,
     {
         let session = self.home.session(token.agent())?;
         let session = session.with_purpose(Some(J::PURPOSE));

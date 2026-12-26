@@ -138,8 +138,7 @@ impl<P: WorthProgram> MergeReview<P> {
         let core = self.bound(resolutions)?;
         let binding = &self.base.binding;
         let (target, source, source_head) = binding.branches()?;
-        let actor = crate::write::writer(binding.reader);
-        core.require(target, actor, Ability::Merge)?;
+        core.require(target, binding.reader, Ability::Merge)?;
         let into = core.open_view(target, binding.reader, None)?.view;
         let from = core.open_view(source, binding.reader, None)?.view;
         if from.commit() != source_head || into.commit() != binding.target_head {
@@ -154,7 +153,7 @@ impl<P: WorthProgram> MergeReview<P> {
                     return Err(worth_relational::Error::MergePlanChanged.into());
                 }
                 if row.kind() == ConflictKind::Manual {
-                    self.require_resolver(&core, target, row)?;
+                    self.require_resolver(&core, &into, row)?;
                 }
             }
             Ok(())
@@ -163,7 +162,7 @@ impl<P: WorthProgram> MergeReview<P> {
     fn require_resolver(
         &self,
         core: &Core,
-        target: crate::BranchId,
+        into: &worth_relational::ReadView,
         row: &RawConflict,
     ) -> Result<(), Error> {
         let entity = row.entity();
@@ -176,15 +175,10 @@ impl<P: WorthProgram> MergeReview<P> {
             return Ok(());
         };
         let ability = Ability::Custom(id);
-        let actor = crate::write::writer(self.base.binding.reader);
-        if !core.may(
-            (target, actor),
-            (ability, GrantTarget::Entity(entity)),
-            true,
-        )? {
+        if !into.permits_acting(ability, GrantTarget::Entity(entity))? {
             return Err(worth_authz::Error::RowsOutOfReach {
                 ability,
-                branch: target,
+                branch: into.branch(),
                 unreachable: 1,
             }
             .into());

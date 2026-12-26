@@ -88,7 +88,7 @@ fn fork(home: &Home, actor: EntityId) -> BranchId {
 #[test]
 fn subject_grants_admit_an_edit_and_deletion_without_child_grants() {
     let (home, order, actor) = orders();
-    let mut tx = home.begin(MAIN, Some(actor)).unwrap();
+    let mut tx = home.begin(MAIN, Some(actor.into())).unwrap();
     tx.put(order, SECOND, vec![Value::UInt(4)]).unwrap();
     home.commit(tx).into_result().unwrap();
     let reader = principal(2);
@@ -101,7 +101,7 @@ fn subject_grants_admit_an_edit_and_deletion_without_child_grants() {
             .len(),
         1
     );
-    let mut tx = home.begin(MAIN, Some(actor)).unwrap();
+    let mut tx = home.begin(MAIN, Some(actor.into())).unwrap();
     tx.delete(order).unwrap();
     home.commit(tx).into_result().unwrap();
     assert!(home
@@ -202,6 +202,7 @@ fn a_pick_can_recompute_unreadable_children_from_a_readable_parent() {
         .1
         .commit()
         .unwrap();
+    let actor = actor.into();
     let by = ReplayActor::Principal(ReplayAs { actor, source });
     home.cherry_pick(MAIN, edit, by, None).unwrap();
     assert_eq!(
@@ -216,7 +217,7 @@ fn settlement_never_hides_an_unauthorized_attempt_on_an_authored_subject() {
     let other = home.act(MAIN, |tx| tx.create(ORDER, 4, SCOPE)).unwrap().0;
     let head = home.branch(MAIN).unwrap().head();
     for value in [1, 2] {
-        let mut tx = home.begin(MAIN, Some(actor)).unwrap();
+        let mut tx = home.begin(MAIN, Some(actor.into())).unwrap();
         tx.put(other, OUTPUT, vec![Value::UInt(value)]).unwrap();
         assert!(matches!(
             home.commit(tx).into_result(),
@@ -239,7 +240,7 @@ fn an_authored_edge_to_an_emitted_entity_still_needs_both_endpoints() {
         .entities(LINE, None)
         .unwrap()[0];
     let head = home.branch(MAIN).unwrap().head();
-    let mut tx = home.begin(MAIN, Some(actor)).unwrap();
+    let mut tx = home.begin(MAIN, Some(actor.into())).unwrap();
     tx.relate(1, order, line).unwrap();
     assert!(matches!(
         home.commit(tx).into_result(),
@@ -277,7 +278,7 @@ fn linked_order(kind: u32) -> (Home, EntityId, EntityId) {
 fn denied_retraction(kind: u32) {
     let (home, order, actor) = linked_order(kind);
     let head = home.branch(MAIN).unwrap().head();
-    let mut tx = home.begin(MAIN, Some(actor)).unwrap();
+    let mut tx = home.begin(MAIN, Some(actor.into())).unwrap();
     tx.remove(order, SECOND).unwrap();
     assert!(matches!(
         home.commit(tx).into_result(),
@@ -318,6 +319,7 @@ fn replaying_a_retraction_checks_source_access_to_the_detached_edge() {
         .commit()
         .unwrap();
     let head = home.branch(MAIN).unwrap().head();
+    let actor = actor.into();
     let by = ReplayActor::Principal(ReplayAs { actor, source });
     let result = home.cherry_pick(MAIN, edit, by, None);
     assert!(

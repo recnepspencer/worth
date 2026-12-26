@@ -76,10 +76,11 @@ impl<P> Confined<'_, P> {
     ) -> Result<Vec<EntityRef<E>>, Error> {
         self.call.read(|| {
             self.admit_relation::<R>(std::iter::once(owner), None)?;
+            let pinned = self.snapshot.pinned()?;
             self.call.evidence.borrow_mut().observe(
-                self.snapshot.pinned(),
-                super::MemoField::Incident {
-                    relation: R::ROW_NAME,
+                pinned,
+                worth_relational::RecordedRead::Neighbours {
+                    relation: pinned.core.lowered.relation(R::ROW_NAME)?,
                     owner,
                     incoming: direction == WalkDirection::In,
                     limit: rows,
@@ -95,7 +96,7 @@ impl<P> Confined<'_, P> {
         direction: WalkDirection,
         rows: usize,
     ) -> Result<Vec<EntityRef<E>>, Error> {
-        let pinned = self.snapshot.pinned();
+        let pinned = self.snapshot.pinned()?;
         let kind = pinned.core.lowered.relation(R::RELATION.name())?;
         pinned.read(|view| {
             view.adjacent((kind, direction), owner, rows)?

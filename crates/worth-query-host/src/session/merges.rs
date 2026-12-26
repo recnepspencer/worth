@@ -133,15 +133,10 @@ impl<P> SessionBranches<'_, P> {
         };
         let (core, actor) = (self.core(), self.session.reader());
         let principal = actor.principal();
-        let by = ReplayActor::Principal(ReplayAs {
-            actor: principal,
-            source,
-        });
+        let by = ReplayActor::Principal(ReplayAs { actor, source });
 
-        let mut note = |tx: &mut worth_relational::Tx| {
-            tx.set_gate_purpose(self.session.purpose());
-            crate::write::note(core, tx, principal, None)
-        };
+        let mut note =
+            |tx: &mut worth_relational::Tx| crate::write::note(core, tx, principal, None);
         let replayed = if kind == TransactionKind::Revert {
             core.rel.revert_commit(target, commit, by, Some(&mut note))
         } else if kind == TransactionKind::Merge {
@@ -255,9 +250,8 @@ pub(super) fn require_review(
 ) -> Result<(), Error> {
     core.require_open()?;
     core.require(target, reader, Ability::Enter)?;
-    let actor = crate::write::writer(reader);
-    if let Err(refused) = core.require(target, actor, Ability::Merge) {
-        core.require(target, actor, Ability::Approve)
+    if let Err(refused) = core.require(target, reader, Ability::Merge) {
+        core.require(target, reader, Ability::Approve)
             .map_err(|_| refused)?;
     }
     core.require(source, reader, Ability::Enter)

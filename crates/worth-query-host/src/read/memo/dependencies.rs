@@ -1,7 +1,7 @@
 //! Compare only the observations selected by the branch frontier.
 //! No store or graph lock survives into disclosure.
+use super::predicates::Probe;
 use super::{keys, record, Cached, Error, MemoDisclosure, Pinned, DIFF_PAGE};
-use crate::memo::{MemoField, Probe};
 use crate::read::coverage::{corrupt, coverage, watched};
 use crate::schema::{IndexPlan, Lowered, Settling};
 use std::{
@@ -11,8 +11,8 @@ use std::{
 };
 use worth_id::{CommitId, EntityId, SchemaAspectId, TableId};
 use worth_relational::{
-    ReadSession, ReadView, ReadingKey, ReadsToCompare, RecordedRead as Read, RecordedReads,
-    Standing, WalkDirection, WatchFootprint, PRESENCE,
+    ReadView, ReadingKey, ReadsToCompare, RecordedRead as Read, RecordedReads, Standing,
+    WalkDirection, WatchFootprint, PRESENCE,
 };
 use worth_value::{decode_admitted, DecodeBudget};
 
@@ -94,10 +94,7 @@ pub(super) fn fork(
         if old.posture.bytes() != candidate.posture || !record::installed(pinned, &cached.reads) {
             continue;
         }
-        // A settled answer may require witnesses the fork does not have.
-        if !cached.witnesses.is_empty() {
-            continue;
-        }
+        // The caller checks every witness against the fork before admission.
         if compare(
             pinned,
             disclosure,
@@ -147,7 +144,7 @@ pub(super) fn unmoved(
     pinned: &Pinned,
     disclosure: &MemoDisclosure,
     from: CommitId,
-    fields: &BTreeSet<MemoField>,
+    reads: &RecordedReads,
 ) -> Result<bool, Error> {
     if from == disclosure.commit() {
         return Ok(true);
@@ -155,15 +152,10 @@ pub(super) fn unmoved(
     let Some(old) = keys::previous(pinned, disclosure, from)? else {
         return Ok(false);
     };
-    let mut session = ReadSession::default();
-    for field in fields {
-        record::lower(pinned, &mut session, field)?;
-    }
-    let reads = session.finish();
     if !reads.can_compare(&old.view, &disclosure.view) {
         return Ok(false);
     }
-    compare(pinned, disclosure, &reads, &old.view, &ReadsToCompare::All)
+    compare(pinned, disclosure, reads, &old.view, &ReadsToCompare::All)
 }
 
 #[derive(Default)]

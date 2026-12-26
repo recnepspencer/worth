@@ -178,13 +178,13 @@ fn history(by: Option<EntityId>) -> ForkPlan {
 type Operation = fn(&World) -> Result<(), Error>;
 
 fn write(world: &World) -> Result<(), Error> {
-    let mut tx = world.home.begin(MAIN, Some(ACTOR))?;
+    let mut tx = world.home.begin(MAIN, Some(ACTOR.into()))?;
     tx.put(world.node, LABEL, vec![text("part"), Value::Int(9)])?;
     world.home.commit(tx).into_result().map(drop)
 }
 
 fn read_and_write(world: &World) -> Result<(), Error> {
-    let mut tx = world.home.begin(MAIN, Some(ACTOR))?;
+    let mut tx = world.home.begin(MAIN, Some(ACTOR.into()))?;
     raise(&mut tx, world.node)?;
     world.home.commit(tx).into_result().map(drop)
 }
@@ -197,7 +197,7 @@ fn delegate(world: &World) -> Result<(), Error> {
         .delegated_from(grant_id(2))
         .starting_at(Timestamp::from_unix_micros(FROM))
         .expiring_at(until);
-    let mut tx = world.home.begin(MAIN, Some(ACTOR))?;
+    let mut tx = world.home.begin(MAIN, Some(ACTOR.into()))?;
     tx.govern(DelegatedChange::Delegate(child))?;
     world.home.commit(tx).into_result().map(drop)
 }
@@ -230,7 +230,7 @@ fn merge(world: &World) -> Result<(), Error> {
 fn cherry_pick(world: &World) -> Result<(), Error> {
     let commit = world.home.branch(world.ahead)?.head();
     let by = ReplayActor::Principal(ReplayAs {
-        actor: ACTOR,
+        actor: ACTOR.into(),
         source: world.ahead,
     });
     let picked = world.home.cherry_pick(MAIN, commit, by, None);

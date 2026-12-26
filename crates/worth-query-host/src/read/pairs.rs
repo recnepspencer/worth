@@ -184,7 +184,7 @@ impl<P> PinnedSnapshot<P> {
         &self,
         asked: &PairsOf,
     ) -> Result<SettledPage<W::Row>, Error> {
-        let pin = self.pinned();
+        let pin = self.pinned()?;
         let lowered = &pin.core.lowered;
         let by = lowered.settling(W::Row::SETTLED.layout().table());
         let by = by.filter(|by| by.producer == W::NAME);

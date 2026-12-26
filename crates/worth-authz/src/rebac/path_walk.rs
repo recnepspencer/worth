@@ -33,7 +33,8 @@ impl Access<'_> {
                 PathEffect::Allow(rights) => (GrantEffect::Allow, rights),
                 PathEffect::Deny(rights) => (GrantEffect::Deny, rights),
             };
-            tally = tally.with_rights(effect, policy.table().mask(&rights));
+            let held = policy.table().mask(&rights);
+            tally = tally.with_rights(effect, self.opened(effect, rule.purpose(), held));
         }
         Ok(tally)
     }

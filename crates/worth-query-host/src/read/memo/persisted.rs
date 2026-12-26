@@ -18,7 +18,7 @@ use super::{
 use crate::disclose::Pinned;
 use crate::home::{Core, Home, IsolatedHome};
 use crate::memo::stored::{self, MemoBinding};
-use crate::memo::{Cached, FlightKey, Landed, Lookup, MemoField, MemoStore};
+use crate::memo::{Cached, FlightKey, Landed, Lookup, MemoStore};
 use crate::schema::{digest_u32_after_u64, digest_u64};
 use crate::Error;
 
@@ -132,7 +132,7 @@ impl<P> MemoWriter<P> {
 
     fn admit(&self, snapshot: &PinnedSnapshot<P>, decl: ProducerDecl) -> Result<(), Error> {
         let core = (self.core.upgrade()).ok_or(worth_relational::Error::HomeClosed)?;
-        admit(&core, snapshot.pinned(), decl)
+        admit(&core, snapshot.pinned()?, decl)
     }
 }
 
@@ -169,7 +169,7 @@ impl<P> IsolatedHome<P> {
     where
         P: Declares<Producer, W>,
     {
-        admit(&self.home.core, snapshot.pinned(), W::PRODUCER)?;
+        admit(&self.home.core, snapshot.pinned()?, W::PRODUCER)?;
         snapshot.produce::<W>(reading, produce)
     }
 }
@@ -197,11 +197,12 @@ pub(super) fn recall(
     if !disclosure.view.epoch_certified() {
         return Ok(None);
     }
-    Slot::open(pinned, decl, reading, disclosure.clone())?.lookup(pinned, decl, reading)
+    Slot::open(pinned, decl, reading, disclosure.clone())?.lookup(pinned, decl)
 }
 
 #[derive(Clone)]
 pub(super) struct Slot {
+    output: Option<(EntityId, usize)>,
     id: EntityId,
     binding: MemoBinding,
     pub(super) disclosure: MemoDisclosure,
@@ -224,6 +225,7 @@ impl Slot {
         Ok(Self {
             id,
             binding: MemoBinding::new(binding),
+            output: reading.output,
             disclosure,
         })
     }
@@ -232,9 +234,8 @@ impl Slot {
         &self,
         pinned: &Pinned,
         decl: ProducerDecl,
-        reading: &Reading<'_>,
     ) -> Result<Option<Cached>, Error> {
-        let Some(cached) = self.row(pinned, (decl, reading))? else {
+        let Some(cached) = self.row(pinned, decl)? else {
             return Ok(None);
         };
         let valid = self.stands(pinned, &cached)?;
@@ -242,18 +243,15 @@ impl Slot {
     }
 
     /// The row in this slot, at whatever commit it was computed.
-    fn row(
-        &self,
-        pinned: &Pinned,
-        (decl, reading): (ProducerDecl, &Reading<'_>),
-    ) -> Result<Option<Cached>, Error> {
-        let row = pinned.core.rel.memo(self.id, OUTPUT)?;
-        let Some((from, value, inputs, fields)) =
-            row.and_then(|row| stored::decode(&pinned.core.program, self.binding, &row))
-        else {
-            return Ok(None);
-        };
-        super::tail::restore(pinned, (decl, reading), from, (value, inputs), fields)
+    fn row(&self, pinned: &Pinned, decl: ProducerDecl) -> Result<Option<Cached>, Error> {
+        let program = &pinned.core.program;
+        stored::decode(
+            &pinned.core.rel,
+            (self.id, OUTPUT),
+            program,
+            self.binding,
+            (stored::generation(program, decl), stored::stamp(decl)),
+        )
     }
 
     fn stands(&self, pinned: &Pinned, cached: &Cached) -> Result<bool, Error> {
@@ -264,12 +262,8 @@ impl Slot {
     /// The commit of the row that makes a save from `pinned` needless: one
     /// equal to what `pinned` reads, or one in its branch's history that
     /// `pinned` is behind, or was undone from.
-    fn superseding(
-        &self,
-        pinned: &Pinned,
-        direct: (ProducerDecl, &Reading<'_>),
-    ) -> Result<Option<CommitId>, Error> {
-        let Some(cached) = self.row(pinned, direct)? else {
+    fn superseding(&self, pinned: &Pinned, decl: ProducerDecl) -> Result<Option<CommitId>, Error> {
+        let Some(cached) = self.row(pinned, decl)? else {
             return Ok(None);
         };
         let keep = self.stands(pinned, &cached)?
@@ -288,11 +282,8 @@ impl Slot {
 pub(super) struct Saves(std::collections::BTreeMap<MemoBinding, Save>);
 
 struct Save {
-    output: Option<(EntityId, usize)>,
     slot: Slot,
     decl: ProducerDecl,
-    rows: Option<Vec<EntityId>>,
-    relation: Option<&'static str>,
     cached: Arc<Cached>,
 }
 
@@ -305,22 +296,11 @@ impl Saves {
         &mut self,
         slot: Slot,
         decl: ProducerDecl,
-        reading: &Reading<'_>,
         disclosure: &MemoDisclosure,
         cached: Arc<Cached>,
     ) {
         if slot.disclosure.same_view(disclosure) {
-            self.0.insert(
-                slot.binding,
-                Save {
-                    slot,
-                    decl,
-                    output: reading.output,
-                    rows: reading.named_rows(),
-                    relation: reading.relation,
-                    cached,
-                },
-            );
+            self.0.insert(slot.binding, Save { slot, decl, cached });
         }
     }
 }
@@ -333,13 +313,7 @@ impl Slot {
         let mut claims = Vec::new();
         let mut writes = Vec::new();
         for (binding, save) in saves.0 {
-            // Only rows and projection affect the direct dependency check.
-            let reading = Reading {
-                rows: save.rows.as_deref(),
-                relation: save.relation,
-                ..Reading::for_rows(&[], &[])
-            };
-            let (slot, direct) = (&save.slot, (save.decl, &reading));
+            let slot = &save.slot;
             let claim = loop {
                 match MemoStore::acquire(&pinned.core.memo, FlightKey::Save(binding))? {
                     Lookup::Lead(claim) => break Some(claim),
@@ -350,28 +324,16 @@ impl Slot {
             let Some(claim) = claim else {
                 continue;
             };
-            if let Some(at) = slot.superseding(pinned, direct)? {
+            if let Some(at) = slot.superseding(pinned, save.decl)? {
                 claim.saved(at);
             } else if slot.disclosure.current(pinned)? {
-                let Some(mut fields) = super::tail::fields(pinned, direct, &save.cached)? else {
-                    continue;
-                };
-                if save.output.is_some() {
-                    // Inspection opens the row without the reading that wrote it.
-                    fields.insert(MemoField::Reading {
-                        producer: save.decl.name(),
-                        relation: save.relation,
-                        rows: save.rows.clone(),
-                    });
-                }
                 let row = stored::encode(
                     &pinned.core.program,
                     save.decl,
                     (binding, pinned.branch()),
                     (pinned.commit(), &save.cached),
-                    save.output
+                    slot.output
                         .map(|out| (slot.disclosure.posture.bytes(), out)),
-                    &fields,
                 )?;
                 claims.push(claim);
                 writes.push((slot.id, Some(row)));

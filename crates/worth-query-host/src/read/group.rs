@@ -40,7 +40,7 @@ impl<P> PinnedSnapshot<P> {
         I::On: WorthEntity,
         P: Declares<Index, I> + Declares<Entity, I::On> + Declares<Entity, I::Owner>,
     {
-        let pinned = self.pinned();
+        let pinned = self.pinned()?;
         let (slot, _) = pinned.core.group_slot::<I>()?;
         let (count, sum) = pinned.group_total(slot, owner.id(), bucket, I::INDEX.name())?;
         Ok(GroupTotal::new(count, sum))

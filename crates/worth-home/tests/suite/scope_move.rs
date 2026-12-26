@@ -45,11 +45,11 @@ fn adopting_a_move_rechecks_the_original_visibility_and_both_writes() {
         admit(&home, writer, SCOPE, edit);
         admit(&home, writer, dest, edit);
         let gesture = home.begin_gesture(MAIN, None).unwrap();
-        let mut tx = home.begin(gesture, Some(writer)).unwrap();
+        let mut tx = home.begin(gesture, Some(writer.into())).unwrap();
         tx.move_scope(row, dest).unwrap();
         home.commit(tx).into_result().unwrap();
         let head = home.branch(MAIN).unwrap().head();
-        let refused = |needed| match home.adopt_gesture(gesture, Principal(writer), None) {
+        let refused = |needed| match home.adopt_gesture(gesture, Principal(writer.into()), None) {
             Err(Error::Authz(Refused::RowsOutOfReach { ability, .. })) => ability == needed,
             _ => false,
         };
@@ -63,12 +63,12 @@ fn adopting_a_move_rechecks_the_original_visibility_and_both_writes() {
         // direct write, and refuses its adoption as unread there, as a
         // target change to it would (S8).
         admit(&home, writer, SCOPE, &[Ability::Write]);
-        let mut direct = home.begin(MAIN, Some(writer)).unwrap();
+        let mut direct = home.begin(MAIN, Some(writer.into())).unwrap();
         assert_eq!(direct.move_scope(row, dest), Err(Error::UnknownEntity(row)));
         assert!(refused(Ability::Read));
         assert_eq!(home.branch(MAIN).unwrap().head(), head);
         admit(&home, writer, SCOPE, edit);
-        home.adopt_gesture(gesture, ReplayActor::Principal(writer), None)
+        home.adopt_gesture(gesture, ReplayActor::Principal(writer.into()), None)
             .unwrap();
         let mut landed = home.begin(MAIN, None).unwrap();
         assert_eq!(landed.scope_of(row).unwrap(), Some(dest));
@@ -94,11 +94,11 @@ fn adopting_a_move_into_a_write_only_scope_preserves_the_optional_name() {
         let name = before.name_of(row).unwrap();
         assert_eq!(name.is_some(), named);
         let gesture = home.begin_gesture(MAIN, None).unwrap();
-        let mut tx = home.begin(gesture, Some(writer)).unwrap();
+        let mut tx = home.begin(gesture, Some(writer.into())).unwrap();
         tx.move_scope(row, LOWER).unwrap();
         home.commit(tx).into_result().unwrap();
         assert_eq!(home.branch(MAIN).unwrap().head(), before.commit());
-        let adoption = home.adopt_gesture(gesture, ReplayActor::Principal(writer), None);
+        let adoption = home.adopt_gesture(gesture, ReplayActor::Principal(writer.into()), None);
         assert!(adoption.is_ok(), "named={named}: {adoption:?}");
         assert!(!home.view(MAIN, writer, None).unwrap().exists(row).unwrap());
         let moved = home.view(MAIN, reader, None).unwrap();

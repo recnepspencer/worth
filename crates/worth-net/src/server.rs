@@ -3,14 +3,16 @@ use crate::{lease, projection::Routes, ConnectionId, Error, Identity, Progress};
 use aws_lc_rs::signature::{Ed25519KeyPair, KeyPair};
 use peer::Peer;
 use std::{collections::BTreeMap, io::Write, sync::Arc, time::Duration};
-use worth_http::{Declares, Observed, Query, SlabReactor, WorthProgram, WorthQuery};
+use worth_http::{
+    AuthenticatedCaller, Declares, Observed, Query, SlabReactor, WorthProgram, WorthQuery,
+};
 use worth_query_host::{
-    BranchId, Home, PrincipalId, PrincipalStatus, ReportConnection, Session, Timestamp,
-    WorthObservedChannel,
+    BranchId, Home, PrincipalId, ReportConnection, Session, Timestamp, WorthObservedChannel,
 };
 
 type Enroll<P> = fn(&Session<P>, Timestamp) -> Result<ReportConnection, worth_query_host::Error>;
-type Mapper = dyn Fn(&[u8]) -> Option<Vec<u8>> + Send + Sync;
+type Mapper = dyn Fn(&[u8]) -> Option<AuthenticatedCaller> + Send + Sync;
+type Standing = dyn Fn(&AuthenticatedCaller, Timestamp) -> bool + Send + Sync;
 
 pub struct WorthNetServer<P> {
     pub(crate) core: SlabReactor<Peer>,
@@ -20,6 +22,7 @@ struct Service<P> {
     home: Home<P>,
     tls: Arc<rustls::ServerConfig>,
     map: Box<Mapper>,
+    stands: Box<Standing>,
     signer: Ed25519KeyPair,
     routes: Routes<P>,
     channels: BTreeMap<&'static str, (BranchId, Enroll<P>)>,
@@ -29,15 +32,21 @@ struct Service<P> {
 }
 
 impl<P: WorthProgram> Service<P> {
-    fn active(&self, key: &[u8]) -> Result<PrincipalId, Error> {
-        let (id, status) = self.home.governance().find_principal(key)?;
-        if status != PrincipalStatus::Active {
+    /// The caller's principal while its login, its expiry and its
+    /// directory standing all hold, as HTTP judges the same caller.
+    fn active(&self, caller: &AuthenticatedCaller, now: Timestamp) -> Result<PrincipalId, Error> {
+        if !(self.stands)(caller, now) {
             return Err(Error::Unauthorized);
         }
-        Ok(id)
+        Ok(caller.principal_in(&self.home, now)?)
     }
-    fn open_session(&self, key: &[u8]) -> Result<Session<P>, Error> {
-        Ok(self.home.session(self.active(key)?)?)
+    fn open_session(
+        &self,
+        caller: &AuthenticatedCaller,
+        now: Timestamp,
+    ) -> Result<Session<P>, Error> {
+        let session = self.home.session(self.active(caller, now)?)?;
+        Ok(session.with_purpose(caller.purpose))
     }
     fn connect(&self, core: &mut SlabReactor<Peer>, now: Timestamp) -> Result<ConnectionId, Error> {
         if self.draining {
@@ -52,12 +61,14 @@ impl<P: WorthProgram> Service<P> {
 }
 
 impl<P: WorthProgram> WorthNetServer<P> {
-    /// Map verified leaf DER to a directory key. Use a distinct persistent
-    /// Ed25519 seed per service for resume and lease signatures.
+    /// Map verified leaf DER to the caller it authenticates: every stream
+    /// the peer opens acts for that caller's purpose and closes at its
+    /// expiry. Use a distinct persistent Ed25519 seed per service for
+    /// resume and lease signatures.
     pub fn new(
         home: Home<P>,
         identity: Identity,
-        map: impl Fn(&[u8]) -> Option<Vec<u8>> + Send + Sync + 'static,
+        map: impl Fn(&[u8]) -> Option<AuthenticatedCaller> + Send + Sync + 'static,
         signing_seed: [u8; 32],
         capacity: usize,
     ) -> Result<Self, Error> {
@@ -70,6 +81,7 @@ impl<P: WorthProgram> WorthNetServer<P> {
             home,
             tls: identity.server()?,
             map: Box::new(map),
+            stands: Box::new(|_, _| true),
             signer,
             routes: Routes::new(),
             channels: BTreeMap::new(),
@@ -81,6 +93,16 @@ impl<P: WorthProgram> WorthNetServer<P> {
             service,
             core: SlabReactor::new()?,
         })
+    }
+    /// Asks `stands` whether an admitted caller's login still stands, as
+    /// `HttpAuthenticator::is_session_active` does for HTTP: before each
+    /// command and write, so answer from memory. A caller it refuses has
+    /// its connection revoked. Expiry is enforced whatever this returns.
+    pub fn judge_logins(
+        &mut self,
+        stands: impl Fn(&AuthenticatedCaller, Timestamp) -> bool + Send + Sync + 'static,
+    ) {
+        self.service.stands = Box::new(stands);
     }
     /// Bind a dedicated replication purpose to this Home and deployment.
     pub fn serve_replica(&mut self, site: worth_query_host::ReplicaSite) -> Result<(), Error> {

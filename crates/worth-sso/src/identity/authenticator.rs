@@ -1,7 +1,7 @@
 use super::revocation::{Login, RevocationView};
-use crate::{codec::TokenVerifier, policy::TokenPolicy, Error, FederatedRevocationCache, KeyId};
+use crate::{codec::TokenVerifier, policy::TokenPolicy, Error, FederatedRevocationCache};
 use http::{header::AUTHORIZATION, HeaderMap};
-use worth_http::{AuthenticatedCaller, CredentialStanding, HttpAuthenticator};
+use worth_http::{AuthenticatedCaller, HttpAuthenticator};
 use worth_query_host::Timestamp;
 
 /// Admits requests and streams that carry one bearer access token of a
@@ -58,7 +58,7 @@ impl SsoAuthenticator {
         now: Timestamp,
     ) -> Result<AuthenticatedCaller, Error> {
         let token = bearer(headers)?;
-        let (claims, key) = match &self.0 {
+        let (claims, standing) = match &self.0 {
             Admission::Local {
                 tokens,
                 revocations,
@@ -74,15 +74,10 @@ impl SsoAuthenticator {
                 policy,
                 audience,
             } => {
-                let (claims, key) = cache.admit(token, *policy, audience, now)?;
-                (claims, Some(key))
+                let (claims, standing) = cache.admit(token, *policy, audience, now)?;
+                (claims, Some(Box::new(standing)))
             }
         };
-        let standing = key.map(|key: KeyId| CredentialStanding {
-            key_id: key.to_bytes(),
-            signed_out_by: claims.signed_out_by().into(),
-            sign_outs: claims.sign_outs,
-        });
         Ok(AuthenticatedCaller {
             principal_key: claims.principal_key,
             purpose: claims.purpose,
@@ -98,13 +93,13 @@ impl HttpAuthenticator for SsoAuthenticator {
         self.verify(headers, now).ok()
     }
 
-    /// Every caller this type admits has a session and an expiry, so one
-    /// without either is not active. A session ended since admission, or
-    /// a federated cache gone stale, closes the caller's streams.
+    /// Every caller this type admits has a session, so one without is not
+    /// active. A session ended since admission, or a federated cache gone
+    /// stale, closes the caller's streams.
     fn is_session_active(&self, caller: &AuthenticatedCaller, now: Timestamp) -> bool {
         match &self.0 {
             Admission::Local { revocations, .. } => {
-                caller.expires_at.is_some_and(|at| now < at)
+                caller.is_unexpired(now)
                     && caller
                         .session_id
                         .is_some_and(|session| revocations.is_active(&session, now))

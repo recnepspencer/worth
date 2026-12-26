@@ -206,7 +206,7 @@ fn moved(movement: Movement, stage: &Stage) -> Result<Receipt, Error> {
     let actor = principal(ACTOR);
     let (home, commit) = (&stage.home, stage.commit);
     let by = ReplayActor::Principal(ReplayAs {
-        actor,
+        actor: actor.into(),
         source: stage.source,
     });
     match movement {

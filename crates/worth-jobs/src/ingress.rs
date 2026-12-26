@@ -169,10 +169,8 @@ impl<P: WebhookProgram> WorthWebhookIngress<P> {
     /// Whether a reply to the outbound webhook with event id `event` was
     /// recorded.
     pub(crate) fn replied(&self, event: [u8; 32]) -> Result<bool, Error> {
-        let session = self.0.home.session(self.0.principal)?;
-        Ok(session
-            .record::<WebhookReply>(&WebhookReply::key(event)?)?
-            .is_some())
+        let key = WebhookReply::key(event)?;
+        (self.0.home).govern_read(|g| Ok(g.record::<WebhookReply>(&key)?.is_some()))
     }
 
     /// Mounts provider `H`, verified by `config.verifier` and admitted
@@ -238,33 +236,23 @@ impl<P: WebhookProgram> WorthWebhookIngress<P> {
         })
     }
 
-    /// Refuses unless the ingress principal is active and every grant
-    /// reaching it, its own or a group's, read from one root, is its own
-    /// grant on `MAIN` exactly as [`Self::open`] installed it, or a fork's
-    /// inherited copy of that grant on another branch, with no more rights.
-    /// Each is compared whole with the grant it must be, so a grant field
-    /// added later is refused until it is decided here.
+    /// Refuses unless the ingress principal is active and all it may ever
+    /// hold, itself or through a group, read from one root, is the inbox's
+    /// rights on `MAIN` and, on any other branch, one fork's inherited copy
+    /// of them with no more rights.
     fn require_least_privilege(&self, g: &mut GovernanceTx<'_, P, false>) -> Result<(), Error> {
         let principal = self.0.principal;
-        let id = self.0.home.governance().grant_id(INGRESS);
-        let reaching = g.grants_reaching(principal)?;
-        let fits = |grant: &Grant| match grant.target() {
-            GrantTarget::Branch(MAIN) => {
-                *grant == Grant::allow(id, principal, inbox_rights(), GrantTarget::Branch(MAIN))
-            }
-            GrantTarget::Branch(branch) => {
-                let rights = grant.rights();
-                inbox_rights().covers(rights)
-                    && *grant == Grant::allow(id, principal, rights, GrantTarget::Branch(branch))
-            }
+        let held = g.may_ever_hold(principal)?;
+        let main = GrantTarget::Branch(MAIN);
+        let fits = |(target, rights): &(GrantTarget, Rights)| match target {
+            GrantTarget::Branch(MAIN) => *rights == inbox_rights(),
+            GrantTarget::Branch(_) => inbox_rights().covers(*rights),
             GrantTarget::Entity(_) | GrantTarget::Scope(_) => false,
         };
-        let on_main = reaching
-            .iter()
-            .filter(|grant| grant.target() == GrantTarget::Branch(MAIN))
-            .count();
-        let least = on_main == 1
-            && reaching.iter().all(fits)
+        let least = held.iter().any(|(target, _)| *target == main)
+            && held.iter().all(fits)
+            // In target order, so two grants on one branch are neighbours.
+            && held.windows(2).all(|pair| !matches!(pair, [(a, _), (b, _)] if a == b))
             && g.principal_status(principal)? == PrincipalStatus::Active;
         match least {
             true => Ok(()),
@@ -384,10 +372,10 @@ impl<P: WebhookProgram, H: WorthWebhook, V> Mount<P, H, V> {
         Ok(acted.executed()?.0)
     }
 
-    /// The delivery under `key` as the ingress reads it.
+    /// The inbox's entry for the delivery under `key`.
     pub fn entry(&self, key: InboxKey) -> Result<WebhookInbox, Error> {
-        let session = self.home.session(self.ingress)?;
-        let found = session.record::<WebhookInbox>(&key.key()?)?;
-        Ok(found.ok_or(Error::UnknownWebhook)?.decode()?)
+        let at = key.key()?;
+        self.home
+            .govern_read(|g| g.record(&at)?.ok_or(Error::UnknownWebhook))
     }
 }

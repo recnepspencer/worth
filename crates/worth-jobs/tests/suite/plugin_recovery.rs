@@ -98,7 +98,7 @@ fn an_install_cut_off_between_the_homes_activates_once_when_called_again() -> Te
             w.home
                 .govern_read(|tx| tx.grants_held_by(installed.principal()))?
                 .len(),
-            3,
+            5,
             "sync {k}"
         );
         let exp = Timestamp::from_unix_micros(w.home.clock()?.unix_micros() + 60_000_000);

@@ -112,7 +112,13 @@ fn ordinary_and_signed_requests_share_the_claim_and_never_replay_each_other() {
     let p = w.plan(1);
     w.vote(&p);
     let ordinary = |k, issued| {
-        let request = KeyedRun::new(MAIN, WHO, [k; 32], p.proposal().digest().to_bytes(), issued);
+        let request = KeyedRun::new(
+            MAIN,
+            WHO.into(),
+            [k; 32],
+            p.proposal().digest().to_bytes(),
+            issued,
+        );
         w.home
             .run_with_key(request, |_| Ok::<_, Error>(()))
             .unwrap()

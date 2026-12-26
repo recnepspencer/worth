@@ -32,48 +32,63 @@ impl RevocationView {
 
     pub(crate) fn admits(&self, login: Login<'_>, now: Timestamp) -> Result<bool, Error> {
         login.stands(&mut self.home.session(self.service)?, now, |_, key| {
-            Ok(self.home.governance().find_principal(key)?.1)
+            let (_, status) = self.home.governance().find_principal(key)?;
+            Ok(status == PrincipalStatus::Active)
         })
     }
 }
 
-/// A family standing probe, or admission of a verified token of that family.
+/// What asks whether a sign-in stands: a family's id, a family already
+/// read, or a verified token of one.
 pub(crate) enum Login<'a> {
     Family([u8; 16]),
+    Held(&'a Family),
     Bearer(&'a TokenClaims),
 }
 
 impl Login<'_> {
+    /// Whether the sign-in stands at `now`: its family's lifetime not
+    /// over, the family not ended, and its subject `active`. The one place
+    /// that decides it for cookies, workloads, delegations and tokens.
+    /// `active` may refuse with a reason of its own.
     pub(super) fn stands<L: Ledger>(
         self,
         ledger: &mut L,
         now: Timestamp,
-        status: impl Fn(&mut L, &[u8]) -> Result<PrincipalStatus, Error>,
+        active: impl Fn(&mut L, &[u8]) -> Result<bool, Error>,
     ) -> Result<bool, Error> {
-        let id = match self {
-            Self::Family(id) => id,
-            Self::Bearer(claims) => claims.session_id,
+        let (id, claims) = match self {
+            Self::Held(family) => return family_stands(ledger, family, now, active),
+            Self::Family(id) => (id, None),
+            Self::Bearer(claims) => (claims.session_id, Some(claims)),
         };
         let Some(family) = ledger.read::<Family>(&key(&id)?)? else {
             return Ok(false);
         };
-        let subject = family.subject.as_bytes();
-        if now >= family.refresh_expires_at
-            || ended(ledger, &family)?
-            || status(ledger, subject)? != PrincipalStatus::Active
-        {
+        if !family_stands(ledger, &family, now, &active)? {
             return Ok(false);
         }
-        let Self::Bearer(claims) = self else {
+        let Some(claims) = claims else {
             return Ok(true);
         };
+        let subject = family.subject.as_bytes();
         // Delegated tokens have a separate holder. Sign-outs still belong
         // to the family subject, and both principals must remain active.
         Ok(claims.signed_out_by() == subject
             && claims.sign_outs == family.logout
-            && (claims.principal_key.as_ref() == subject
-                || status(ledger, &claims.principal_key)? == PrincipalStatus::Active))
+            && (claims.principal_key.as_ref() == subject || active(ledger, &claims.principal_key)?))
     }
+}
+
+fn family_stands<L: Ledger>(
+    ledger: &mut L,
+    family: &Family,
+    now: Timestamp,
+    active: impl Fn(&mut L, &[u8]) -> Result<bool, Error>,
+) -> Result<bool, Error> {
+    Ok(now < family.refresh_expires_at
+        && !ended(ledger, family)?
+        && active(ledger, family.subject.as_bytes())?)
 }
 
 impl fmt::Debug for RevocationView {
