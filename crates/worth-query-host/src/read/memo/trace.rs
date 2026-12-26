@@ -5,7 +5,7 @@ use crate::memo::stored;
 use crate::read::causal::value_aspect;
 use std::collections::{BTreeMap, BTreeSet};
 use stored::Input;
-use worth_id::{Derivation, Domain, EntityId, SchemaAspectId};
+use worth_id::{EntityId, SchemaAspectId};
 use worth_query_decl::{EntityRef, FieldRef, FieldType, WorthEntity};
 use worth_relational::{MemoStanding, ReadView};
 
@@ -50,13 +50,6 @@ impl<P> Confined<'_, P> {
     }
 }
 
-pub(super) fn audience(disclosure: &MemoDisclosure) -> [u8; 32] {
-    Derivation::new(Domain::Memo)
-        .fixed(&disclosure.posture.bytes())
-        .fixed(&disclosure.view.relation_epoch().to_bytes())
-        .finish()
-}
-
 type Cell = (EntityId, SchemaAspectId);
 pub(in crate::read) fn read(
     pinned: &Pinned,
@@ -65,7 +58,9 @@ pub(in crate::read) fn read(
     let disclosure = MemoDisclosure::capture(pinned)?;
     let core = &pinned.core;
     let program = &core.program;
-    let bound = audience(&disclosure);
+    // Published rows include the direct footprint. Its validation enforces
+    // epoch equality wherever a disclosed diff is needed.
+    let bound = disclosure.posture.bytes();
     let standing = stored::standing_under(program);
     let mut edges = BTreeMap::<Cell, BTreeSet<(Cell, bool)>>::new();
     core.rel.visit_memos(

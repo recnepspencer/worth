@@ -2,7 +2,6 @@
 
 use super::Session;
 use crate::{
-    lifecycle::FrontDoorOp,
     write::{self, Acted, Draft, Run},
     Error,
 };
@@ -50,7 +49,7 @@ impl<P> Session<P> {
     where
         P: Declares<Action, A>,
     {
-        self.core.admit(FrontDoorOp::Read)?;
+        self.core.require_open()?;
         let slots = input.into_slots()?;
         let bound = self.bind_action(A::ACTION, subject, encode_column(&slots)?.as_bytes())?;
         let view = self
@@ -121,7 +120,7 @@ impl<P> Session<P> {
         &self,
         proposal: &ApprovalProposal,
     ) -> Result<crate::ApprovalReadiness, Error> {
-        self.core.admit(FrontDoorOp::Read)?;
+        self.core.require_open()?;
         match proposal.subject() {
             ApprovalSubject::BranchSource { target, source, .. } => {
                 self.branches().require_review(target, source)?;
@@ -187,7 +186,7 @@ impl<P> super::SessionBranches<'_, P> {
         let subject = proposal.subject();
         match subject {
             ApprovalSubject::Entity { branch, .. } => {
-                self.core().admit(FrontDoorOp::Act)?;
+                self.core().require_open()?;
                 self.core().require(
                     branch,
                     write::writer(self.session.reader()),

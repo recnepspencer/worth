@@ -14,7 +14,7 @@ EXPORT_CONSUMERS = {
     "worth-home": ("worth-query-host",),
 }
 _H2B = "H2-B: arenas, pages and inbound live changes are not yet driven by the host"
-_LIFECYCLE = "lifecycle registry: the tables the lifecycle-gates court certifies exhaustively"
+
 _SIGNATURE = "named by a public signature the host calls; the host uses the value without naming the type"
 _STORED_FIELD = "what a public `StoredCell` signature answers with; the host's compile-fail fences name them to prove no embedder constructs one"
 DEAD_EXPORT_ALLOW = {
@@ -27,10 +27,9 @@ DEAD_EXPORT_ALLOW = {
             "Arena", "ExtractInput",
             "PageCodec", "PagedTreeStore"), _H2B),
         **dict.fromkeys((
-            "CommitLifecycle", "CommitStageSpec",
-            "EditConflict", "EntityLifecycle", "EntityStageSpec",
-            "HomeOperation", "HomeStageSpec", "NameStanding", "ProtectionCheck",
-            "Restoration", "SourceRead", "Writability"), _LIFECYCLE),
+            "CommitLifecycle", "HomeOperation", "ProtectionCheck"),
+            "operations exercised directly by the CAD graph court"),
+        **dict.fromkeys(("CommitStageSpec", "HomeStageSpec", "SourceRead"), _SIGNATURE),
         **dict.fromkeys((
             "GroupName",
             "GroupPart", "Lineage", "LineageOp", "Movement",

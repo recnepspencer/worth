@@ -163,6 +163,8 @@ MUTANTS: list[tuple[str, str, str, str]] = [
      "  if L.effects id = some .pending then\n    ({ L with effects := upd L.effects id (some .inflight)",
      "  if L.effects id = some .pending ∨ L.effects id = some .uncertain then\n"
      "    ({ L with effects := upd L.effects id (some .inflight)"),
+    ("history: different heads are always futures", H,
+     "isAnc p head candidate && head != candidate", "head != candidate"),
     ("history: an undo forks no keeper for the head it rewinds", H,
      "  if l.redoTip.isSome || keeps s l to then\n", "  if true then\n"),
     ("history: a keeper records the undone head as its fork point", H,

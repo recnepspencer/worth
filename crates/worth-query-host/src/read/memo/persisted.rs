@@ -13,13 +13,10 @@ use worth_id::{CommitId, EntityId, SchemaAspectId, SystemTable};
 use worth_query_decl::{Declares, Evaluation, Producer, ProducerDecl, WorthProducer};
 
 use super::{
-    dependencies,
-    keys::{footprint, recipe},
-    Call, Confined, Inherited, MemoDisclosure, PinnedSnapshot, ProduceError, Reading,
+    dependencies, Call, Confined, Inherited, MemoDisclosure, PinnedSnapshot, ProduceError, Reading,
 };
 use crate::disclose::Pinned;
 use crate::home::{Core, Home, IsolatedHome};
-use crate::lifecycle::FrontDoorOp;
 use crate::memo::stored::{self, MemoBinding};
 use crate::memo::{Cached, FlightKey, Landed, Lookup, MemoStore};
 use crate::schema::{digest_u32_after_u64, digest_u64};
@@ -147,7 +144,7 @@ fn persisting() -> Inherited {
 }
 
 fn admit(core: &Arc<Core>, pinned: &Pinned, decl: ProducerDecl) -> Result<(), Error> {
-    core.admit(FrontDoorOp::Compute)?;
+    core.require_open()?;
     if !Arc::ptr_eq(core, &pinned.core) {
         return Err(Error::unsupported(
             decl.name(),
@@ -219,12 +216,7 @@ impl Slot {
         disclosure: MemoDisclosure,
     ) -> Result<Self, Error> {
         reusable(decl)?;
-        let program = &pinned.core.program;
-        let recipe = recipe(decl, reading, disclosure.posture)
-            .framed(program.name().as_bytes())
-            .u64(u64::from(program.version()))
-            .fixed(&disclosure.view.relation_epoch().to_bytes());
-        let binding = footprint(pinned, decl, reading, recipe)?.finish();
+        let binding = super::keys::durable(pinned, decl, reading, &disclosure)?;
         let id = EntityId::new(
             SystemTable::HostRecords.table(),
             digest_u64(&binding),
@@ -341,7 +333,7 @@ impl Slot {
                     (binding, pinned.branch()),
                     (pinned.commit(), &save.cached),
                     slot.output
-                        .map(|out| (super::trace::audience(&slot.disclosure), out)),
+                        .map(|out| (slot.disclosure.posture.bytes(), out)),
                 )?;
                 claims.push(claim);
                 writes.push((slot.id, Some(row)));

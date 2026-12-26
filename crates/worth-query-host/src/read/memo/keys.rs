@@ -25,6 +25,26 @@ pub(super) fn recipe(
     inputs(decl, reading).fixed(&posture.bytes())
 }
 
+pub(super) fn durable(
+    pinned: &Pinned,
+    decl: ProducerDecl,
+    reading: &Reading<'_>,
+    disclosure: &MemoDisclosure,
+) -> Result<[u8; 32], Error> {
+    let program = &pinned.core.program;
+    let recipe = recipe(decl, reading, disclosure.posture)
+        .framed(program.name().as_bytes())
+        .u64(u64::from(program.version()));
+    // Empty footprints can consist entirely of disclosed name lookups.
+    // Their restored observations decide whether the epoch matters.
+    let recipe = if reading.rows == Some(&[]) {
+        recipe
+    } else {
+        recipe.fixed(&disclosure.view.relation_epoch().to_bytes())
+    };
+    Ok(footprint(pinned, decl, reading, recipe)?.finish())
+}
+
 pub(super) fn inputs(decl: ProducerDecl, reading: &Reading<'_>) -> Derivation {
     let output = decl.output();
     let seed = match decl.reproducibility_posture() {

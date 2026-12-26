@@ -2195,6 +2195,11 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   returns a memoized producer output, confined to the producer's declared
   read set and the rows the reading names. `Reading::whole_tables` reads
   every row of those tables, and any change to one moves it.
+  On a whole-table reading or with `.with_dynamic_reads()`, use
+  `confined.resolve_name(held, NameSelection::Exact)?` or `resolve_side`
+  to follow disclosed successors. Declare the holder entities in `reads(..)`
+  and bind the name and variable selection in the recipe inputs.
+  `confined.name_of(id)?` also accepts a directly declared row.
   For discovered IDs add `.with_dynamic_reads()` and use
   `confined.row_dynamic(id)?` or `confined.neighbors_dynamic::<Link>(id, 100)?`.
   Declare the relation and both endpoints in `reads(..)`. Resolve an

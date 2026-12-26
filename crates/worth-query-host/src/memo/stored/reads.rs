@@ -20,6 +20,11 @@ fn bytes(value: &[u8]) -> Result<Value, Error> {
 pub(super) fn encode(out: &mut Vec<Value>, read: &Read) -> Result<(), Error> {
     use Value::{Bool, Entity, Text, UInt};
     match read {
+        Read::HeldName(id) => out.extend([Text("held_name".into()), Entity(*id)]),
+        Read::Resolution(name, selection) => {
+            out.push(Value::name(*name));
+            super::names::encode(selection, out)?;
+        }
         Read::Row { row, aspects } => {
             out.push(Entity(*row));
             out.extend(aspects.iter().map(|a| UInt(a.get().into())));
@@ -206,11 +211,19 @@ impl<'a> Fields<'a> {
             }
             return Some(Decoded::Installed(Read::Row { row: *row, aspects }));
         }
+        if let [Value::Name(name), rest @ ..] = self.0 {
+            self.0 = rest;
+            return Some(Decoded::Installed(Read::Resolution(
+                **name,
+                super::names::decode(self)?,
+            )));
+        }
         let tag = self.text()?;
         if let Some(source) = Source::of(tag) {
             return self.named(p, source);
         }
         Some(Decoded::Installed(match tag {
+            "held_name" => Read::HeldName(self.entity()?),
             "table" => Read::Table {
                 table: TableId::new(self.id()?),
                 aspects: self.columns()?,

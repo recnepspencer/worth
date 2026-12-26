@@ -1,4 +1,4 @@
-use crate::{disclose::Slots, Error, FrontDoorOp, Session, Value};
+use crate::{disclose::Slots, Error, Session, Value};
 use worth_authz::DisclosedOptional;
 use worth_home::ReleaseFence;
 use worth_query_decl::{Declares, Entity, EntityRef, WorthEntity};
@@ -43,7 +43,7 @@ impl<P> Session<P> {
     }
     fn remote_slots(&self, id: crate::EntityId) -> Result<Option<Option<Slots>>, Error> {
         let core = &self.core;
-        core.admit(FrontDoorOp::Read)?;
+        core.require_open()?;
         let branch = self.branch()?;
         let actor = self.reader();
         let admitted = core.open_view(branch, actor, None)?;
@@ -64,7 +64,7 @@ impl<P> Session<P> {
         let fence = ReleaseFence::Views(&[&admitted.view]);
         let expiry = Some(Timestamp::from_unix_micros(expiry));
         let stands = || -> Result<bool, Error> {
-            core.admit(FrontDoorOp::Read)?;
+            core.require_open()?;
             let status = core.rel.principal_status(actor.principal())?;
             Ok(self.branch()? == branch
                 && matches!(status, crate::PrincipalStatus::Active)

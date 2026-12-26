@@ -45,7 +45,7 @@ impl<P> LiveStreamController<P> {
     }
 
     fn cursor(&self) -> Result<LiveCursor, Error> {
-        self.core.admit(crate::lifecycle::FrontDoorOp::Live)?;
+        self.core.require_open()?;
         self.core.open_view(self.branch, self.reader, None)?;
         let mut queries = self.queries.lock()?;
         queries.retain(|q| q.strong_count() != 0);
@@ -89,7 +89,7 @@ impl<P> LiveStreamController<P> {
         &self,
         wake: impl Fn() + Send + Sync + 'static,
     ) -> Result<ImmediatePages<P>, Error> {
-        self.core.admit(crate::lifecycle::FrontDoorOp::Live)?;
+        self.core.require_open()?;
         self.core.open_view(self.branch, self.reader, None)?;
         let revision = Arc::new(AtomicU64::new(1));
         let mark = revision.clone();

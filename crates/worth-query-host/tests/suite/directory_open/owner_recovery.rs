@@ -191,3 +191,72 @@ fn interruptions_inside_open_preserve_only_complete_enrollment() {
         });
     }
 }
+
+#[test]
+fn protected_main_opens_read_only_and_survives_isolated_restore_and_reopen() {
+    use worth_query_host::{ArchivePlan, BackupArchive, BackupRequest, HomeId, RecoveryLimits};
+    in_directory("protected-recovery", |path| {
+        let (home, _) = Home::<ProtectedDrive>::directory(path, CreateOnly, config(HOME))
+            .initial_owner(b"owner", grants())
+            .open()
+            .unwrap();
+        let before = image(path);
+        drop(Home::<ProtectedDrive>::open_read_only(path, config(HOME)).unwrap());
+        assert_eq!(before, image(path));
+        let request = BackupRequest {
+            attempt: [2; 32],
+            deployment: [3; 32],
+            limits: RecoveryLimits::default(),
+        };
+        let mut archive = BackupArchive::create(path.with_extension("backup")).unwrap();
+        let storage = home.storage();
+        let plan = ArchivePlan {
+            archive_id: [12; 32],
+            request,
+            hold_bytes_cap: 1 << 24,
+            max_frames_per_range: 4,
+        };
+        let base = storage.start_archive(&mut archive, plan).unwrap();
+        storage.activate_archive(&base).unwrap();
+        home.governance().register_principal(b"later").unwrap();
+        let tip = storage
+            .archive_step(&mut archive, 4)
+            .unwrap()
+            .acknowledged
+            .unwrap();
+        let chain = archive.coverage(tip, request.limits).unwrap();
+        for (suffix, id) in [("base", 72), ("prefix", 73)] {
+            let child = path.with_extension(suffix);
+            let builder = |mode| {
+                Home::<ProtectedDrive>::directory(
+                    &child,
+                    mode,
+                    config(HomeId::from_bytes([id; 16])),
+                )
+            };
+            let restore = builder(CreateOnly).recovery_source(HOME, request.deployment);
+            let (restored, report) = if suffix == "base" {
+                restore
+                    .restore_isolated(archive.verify(base.id, request.limits).unwrap())
+                    .unwrap()
+            } else {
+                let end = chain.at_lsn(tip.through()).unwrap();
+                restore.restore_through(chain.select(end).unwrap()).unwrap()
+            };
+            assert_eq!(
+                report.point().lsn(),
+                if suffix == "base" {
+                    base.cut.through
+                } else {
+                    tip.through()
+                }
+            );
+            restored.close().unwrap();
+            let reopened = builder(ExistingOnly)
+                .recovery_source(HOME, request.deployment)
+                .open_isolated()
+                .unwrap();
+            reopened.close().unwrap();
+        }
+    });
+}

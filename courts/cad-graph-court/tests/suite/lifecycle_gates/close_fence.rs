@@ -15,7 +15,7 @@ use super::world::{World, GRANTED, VALUE};
 
 #[test]
 fn firing_a_branch_without_schedules_is_refused_once_the_home_began_closing() {
-    for &state in HomeLifecycle::ALL {
+    for &state in super::STATE {
         let world = World::new(state, GRANTED);
         // `spare` was forked before any schedule was defined on `MAIN`.
         let fired = world.home.fire_due(world.spare);

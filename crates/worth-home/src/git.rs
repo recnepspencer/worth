@@ -170,6 +170,7 @@ impl Home {
     /// `branch`'s protection, every flag of it, as the schema's policies
     /// enforce what its home row holds.
     pub fn protection(&self, branch: BranchId) -> Result<worth_authz::BranchProtection, Error> {
+        admit::<worth_relational::PinSnapshotOp>(&self.shared.admission)?;
         let recorded = self.root()?.protection(branch)?;
         Ok(self.shared.schema.enforced(recorded))
     }

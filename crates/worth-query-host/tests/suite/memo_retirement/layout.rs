@@ -14,9 +14,9 @@ fn quote(home: &Home<Press>, key: u8, ran: &Ran) {
     assert_eq!(value, 1);
 }
 
-// Closed by the prior writer at 62c2765a9f after inserting one plate and
-// saving quotes 0, 1 and 2. Each query tail starts with a boolean which
-// cannot begin any dependency in the new layout.
+// Closed by the prior writer at 9865c24a41 after inserting one plate and
+// saving quotes 0, 1 and 2. Each old query tag is followed by a
+// declaration name where the new decoder requires an observation tag.
 #[test]
 fn prior_layout_misses_before_the_tail_and_replacements_survive_reopen() {
     let disk = RamDisk::new();

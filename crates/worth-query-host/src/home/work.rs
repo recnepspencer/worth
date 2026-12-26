@@ -1,7 +1,7 @@
 //! The Home is the permanent reader of durable work. Only the transient
 //! execution of one turn is an obligation. A start confers no authority
 //! to send, fire or renew: those checks still run at the durable cut.
-use super::{Error, FrontDoorOp, Home, MAIN};
+use super::{Error, Home, MAIN};
 use std::sync::Arc;
 use std::time::Duration;
 use worth_home::{tick_of, timestamp_of, EffectDriver, WorkDue};
@@ -133,7 +133,7 @@ impl<P> Home<P> {
     /// Subscribe before sampling, including on cold restart. The callback
     /// only interrupts the edge's wait and never runs durable work.
     pub fn home_work(&self, wake: impl Fn() + Send + Sync + 'static) -> Result<HomeWork<P>, Error> {
-        self.core.admit(FrontDoorOp::Schedules)?;
+        self.core.require_open()?;
         let roots = self.core.rel.work_revisions();
         use std::panic::{catch_unwind, AssertUnwindSafe};
         roots
@@ -233,7 +233,7 @@ impl<P: 'static> HomeWork<P> {
     }
 
     fn plan(&mut self, effects: bool, on_error: &dyn Fn(&Error)) -> Result<Vec<IssuedWork>, Error> {
-        self.home.core.admit(FrontDoorOp::Schedules)?;
+        self.home.core.require_open()?;
         let changed = self.roots.changed().map_err(signal)?;
         let mut batch = Batch::new();
         let saved = self.graph.peek(self.retry.input).map_err(signal)?;

@@ -73,6 +73,14 @@ impl Node {
     }
 }
 impl Branch {
+    pub(super) fn candidates(&self, key: &ReadingKey) -> impl Iterator<Item = &NodeId> {
+        let names = key.for_names();
+        let extra = (names != *key).then_some(names);
+        std::iter::once(*key)
+            .chain(extra)
+            .filter_map(|k| self.variants.get(&k))
+            .flat_map(|ids| ids.iter().rev())
+    }
     pub fn new(root: &DbRoot, branch: BranchId) -> Result<Self, Error> {
         let head = root.reference(branch)?.head();
         let mut graph = ReadingGraph::new();
@@ -334,7 +342,7 @@ pub struct Preview {
 impl Readings {
     pub fn preview(&self, key: &ReadingKey, tried: &[ReadingId]) -> Option<Preview> {
         let branch = self.branches.get(&key.branch)?;
-        let node = *branch.variants.get(key)?.iter().rev().find(|&&node| {
+        let node = *branch.candidates(key).find(|&&node| {
             branch.nodes.get(&node).is_some_and(|n| {
                 n.live.load(Ordering::Acquire)
                     && !tried

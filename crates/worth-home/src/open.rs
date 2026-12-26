@@ -349,6 +349,9 @@ impl Home {
             posture: worth_signal::SharedWindow::new(
                 std::num::NonZeroUsize::MIN.saturating_add(63),
             ),
+            transactions: worth_signal::SharedWindow::new(
+                std::num::NonZeroUsize::MIN.saturating_add(1023),
+            ),
             revisions: worth_signal::SharedWindow::new(std::num::NonZeroUsize::MIN),
             begun: AtomicU64::new(0),
             actions: RwLock::new(BTreeMap::new()),
