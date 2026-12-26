@@ -1,9 +1,10 @@
 //! Reverse postings for settled predicates. The same immutable trees fork
 //! with the graph. Only a changed owner, extent and rank can reach a reader.
+mod cover_wire;
 mod stats;
 use super::{DerivedState, Target};
 use crate::indexes::{
-    box_of, corners, field, interval, keys_of, meets, position, Extent, IndexSet, KeyProbe, Wanted,
+    bounds, corners, field, interval, keys_of, position, Extent, IndexQuery, IndexSet, KeyProbe,
     Watch,
 };
 use crate::rows::{source_record, RowChange, RowSpace};
@@ -55,7 +56,12 @@ impl Watch {
                 let key = p.ordered_key().unwrap_or_default();
                 (key.clone(), Some(key), None)
             }
-            Extent::Box(_, area) => {
+            // Use the existing span bytes for equality. Old unkeyed watches
+            // still sort by their first coordinate and keep an open high end.
+            Extent::Box(_, area, key) if !key.is_empty() => {
+                (key.clone(), Some(key.clone()), Some(corners(*area)))
+            }
+            Extent::Box(_, area, _) => {
                 let bits = area.0.first().copied().unwrap_or_default();
                 let ordered = if bits >> 63 == 0 {
                     bits ^ (1 << 63)
@@ -135,6 +141,7 @@ enum Image {
 #[derive(PartialEq)]
 struct Posting {
     partition: Partition,
+    spatial_key: Vec<u8>,
     rank: u64,
     root: Option<EntityId>,
     image: Image,
@@ -164,14 +171,17 @@ impl Posting {
                 .map(|s| s.materialize(rows.pages()))
                 .transpose()
         };
+        let mut key = Vec::new();
         let image = match decl {
             IndexDecl::Spatial { .. } => {
-                let [source] = index.index_sources() else {
-                    return Ok(None);
-                };
-                let source = field(rows, id, *source)?;
-                let source = source.map(|c| c.materialize(rows.pages())).transpose()?;
-                box_of(index, source.as_deref())?.map(Image::Box)
+                if let Some(part) = index.spatial_partition() {
+                    let Some(k) = field(rows, id, part)?.and_then(|c| c.field(0)?.ordered_key())
+                    else {
+                        return Ok(None);
+                    };
+                    key = k;
+                }
+                bounds(index, rows, id)?.map(Image::Box)
             }
             IndexDecl::Interval { low, high, .. } => slot(low)?
                 .zip(slot(high)?)
@@ -195,6 +205,7 @@ impl Posting {
         let (rank, root) = position(schema, rows, id)?;
         Ok(Some(Self {
             partition: (aspect.get(), owner),
+            spatial_key: key,
             rank,
             root,
             image,
@@ -203,14 +214,17 @@ impl Posting {
 
     fn enters(&self, cover: &Cover) -> bool {
         cover.0.as_ref().is_some_and(|c| {
-            if !(c.first..=c.last).contains(&self.partition) || self.rank > c.limit {
+            if self.partition < c.first || self.partition > c.last || self.rank > c.limit {
                 return false;
             }
             let overlaps = |lo: &Vec<u8>, hi: &Vec<u8>| {
                 &c.low <= hi && c.high.as_ref().is_none_or(|high| high >= lo)
             };
             match &self.image {
-                Image::Box(area) => c.area.is_some_and(|q| meets(&q, area)),
+                Image::Box(area) => {
+                    (self.spatial_key.is_empty() || overlaps(&self.spatial_key, &self.spatial_key))
+                        && c.area.is_some_and(|q| IndexQuery::overlaps(&q, area))
+                }
                 Image::Interval(lo, hi) => overlaps(lo, hi),
                 Image::Key(k) => overlaps(k, k),
                 Image::Keys(keys) => keys.iter().any(|k| overlaps(k, k)),
@@ -218,17 +232,24 @@ impl Posting {
         })
     }
 
-    fn matches(&self, watch: &Watch, id: EntityId) -> bool {
+    fn same_partition(&self, watch: &Watch) -> bool {
         self.partition == (watch.aspect.get(), watch.owner)
+            && !matches!(&watch.extent, Extent::Box(_, _, key) if key != &self.spatial_key)
             && crate::indexes::in_scope((self.rank, self.root), watch.limit, watch.predecessor)
                 .is_some()
+    }
+
+    fn matches(&self, watch: &Watch, id: EntityId) -> bool {
+        self.same_partition(watch)
             && match (&self.image, &watch.extent) {
-                (Image::Box(area), Extent::Box(_, q)) => meets(area, &corners(*q)),
+                (Image::Box(area), Extent::Box(_, q, _)) => {
+                    IndexQuery::overlaps(area, &corners(*q))
+                }
                 (Image::Interval(lo, hi), Extent::Point(p)) => {
                     p.ordered_key().is_some_and(|key| lo <= &key && &key <= hi)
                 }
                 (Image::Keys(keys), Extent::Keys(lo, hi)) => {
-                    Wanted::of(KeyProbe::Range(lo, hi)).matches(keys)
+                    KeyProbe::Range(lo, hi).matcher()(keys)
                 }
                 (Image::Key(k), Extent::Gap(range)) => range.contains(k),
                 (Image::Key(k), Extent::First(range, _, hit)) => {
@@ -301,7 +322,7 @@ pub(super) fn affected<N: worth_ptree::NodeStore<Key, Watch, Cover>>(
                     || other.as_ref().is_some_and(|p| {
                         p.rank == post.rank
                             && p.matches(w, id)
-                            && !matches!(post.image, Image::Key(_))
+                            && (p.image == post.image || !matches!(post.image, Image::Key(_)))
                     })
                 {
                     return;
@@ -361,35 +382,4 @@ fn changed_postings(
         }
     }
     Ok(())
-}
-
-impl crate::pages::PageCodec for Cover {
-    type Wire = (
-        ((Partition, Partition), u64),
-        ((Vec<u8>, Option<Vec<u8>>), Option<([u64; 3], [u64; 3])>),
-    );
-    fn wire(&self, _: &mut crate::pages::Outgoing<'_>) -> Result<Self::Wire, Error> {
-        let c = self.0.as_ref().ok_or(Error::Corrupt("empty watch cover"))?;
-        let area = c
-            .area
-            .map(|(lo, hi)| (lo.map(f64::to_bits), hi.map(f64::to_bits)));
-        let keys = (c.low.clone(), c.high.clone());
-        Ok((((c.first, c.last), c.limit), (keys, area)))
-    }
-    fn unwire(
-        (((first, last), limit), ((low, high), area)): Self::Wire,
-        _: &mut crate::pages::Incoming<'_>,
-    ) -> Result<Self, Error> {
-        if first > last {
-            return Err(Error::Corrupt("invalid watch partitions"));
-        }
-        Ok(Self(Some(Envelope {
-            first,
-            last,
-            limit,
-            low,
-            high,
-            area: area.map(corners),
-        })))
-    }
 }

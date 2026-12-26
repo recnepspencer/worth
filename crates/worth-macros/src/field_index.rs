@@ -100,7 +100,13 @@ pub(crate) fn take(row: &str, fields: &mut [Field], uniqueness: bool) -> Result<
                     let end = position(fields, end)?;
                     quote!(Interval { start: #at, end: #end })
                 }
-                ("spatial", Value::Flag) => quote!(Spatial { field: #at }),
+                ("spatial", Value::Flag) => quote!(Spatial {
+                    field: const {
+                        assert!(<#ty as ::worth_query_decl::FieldType>::SHAPE.spatial_dimensions().is_some(),
+                                "a spatial index keys a SpatialBox<D> field");
+                        #at
+                    }, partition: ::core::option::Option::None
+                }),
                 ("multikey", Value::Flag) => {
                     quote!(Each { field: #at, keys: ::worth_query_decl::ElementKeys::of::<#ty>() })
                 }
@@ -116,6 +122,7 @@ pub(crate) fn take(row: &str, fields: &mut [Field], uniqueness: bool) -> Result<
                         | Value::Str(_)
                         | Value::Int(_)
                         | Value::Paths(_)
+                        | Value::Partitioned(..)
                         | Value::List(_) => quote!(::core::option::Option::None),
                     };
                     let rank = match modifier("ties") {

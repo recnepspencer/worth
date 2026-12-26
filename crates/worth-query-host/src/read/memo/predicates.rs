@@ -73,7 +73,7 @@ impl<P> Confined<'_, P> {
         })
     }
 
-    /// Probe a spatial index with [`IndexProbe::overlapping`]. Returns the
+    /// Probe with [`IndexProbe::overlapping`] or [`IndexProbe::overlapping_in`]. Returns the
     /// same disclosed rows in entity order as [`crate::PinnedSnapshot::probe`].
     pub fn probe<I: WorthIndex>(
         &self,
@@ -90,18 +90,13 @@ impl<P> Confined<'_, P> {
             let layout = lowered.layout(index.table)?;
             layout.admit_row_type::<I::On>()?;
             self.admit_query(layout.name)?;
-            let IndexProbe::Overlaps(area) = probe else {
-                return Err(Error::unsupported(
-                    name,
-                    "a confined probe requires a spatial overlap",
-                ));
-            };
+            let operands = spatial_operands(name, probe)?;
             if !self.queries {
                 return self.snapshot.probe::<I>(probe);
             }
             self.track(
                 Selector::Spatial(name),
-                encode_column(area)?.into_vec(),
+                operands,
                 self.snapshot.probe::<I>(probe),
             )
         })
@@ -123,6 +118,26 @@ impl<P> Confined<'_, P> {
             evidence.incomplete = true;
         }
         answer
+    }
+}
+
+// Keep the unpartitioned operand in its original single-value format.
+fn spatial_operands(name: &'static str, probe: &IndexProbe) -> Result<Vec<u8>, Error> {
+    match probe {
+        IndexProbe::Overlaps(area) => Ok(encode_column(area)?.into_vec()),
+        IndexProbe::OverlapsIn(key, area) => {
+            Ok(encode_column(&(key.clone(), area.clone()))?.into_vec())
+        }
+        IndexProbe::Exact(_)
+        | IndexProbe::All(_)
+        | IndexProbe::Any(_)
+        | IndexProbe::Range(..)
+        | IndexProbe::Predecessor { .. }
+        | IndexProbe::Successor { .. }
+        | IndexProbe::Stab(_) => Err(Error::unsupported(
+            name,
+            "a confined probe requires a spatial overlap",
+        )),
     }
 }
 
@@ -160,22 +175,33 @@ pub(super) fn valid(
         let unchanged = match selector {
             Selector::Spatial(name) => {
                 let index = core.lowered.index(name)?;
-                let IndexPlan::Spatial { field, .. } = index.plan else {
+                let IndexPlan::Spatial {
+                    field, partition, ..
+                } = index.plan
+                else {
                     return Ok(false);
                 };
                 let layout = core.lowered.layout(index.table)?;
-                // A probe returns full rows, but only the box decides membership.
+                // Return full rows, but decide membership using both disclosed keys.
+                let fields: Vec<_> = std::iter::once(field)
+                    .chain(partition.map(|p| p.0))
+                    .collect();
                 let watch = layout.slots.iter().fold(WatchFootprint::new(), |w, slot| {
                     w.with(layout.table, slot.aspect)
                 });
                 let regions = operands
                     .into_iter()
                     .map(|bytes| {
-                        let area = decode_admitted(bytes, DecodeBudget::STORED)?;
-                        Predicate::new(name, index.plan, &IndexProbe::Overlaps(area))
+                        let probe = if partition.is_some() {
+                            let (key, area) = decode_admitted(bytes, DecodeBudget::STORED)?;
+                            IndexProbe::OverlapsIn(key, area)
+                        } else {
+                            IndexProbe::Overlaps(decode_admitted(bytes, DecodeBudget::STORED)?)
+                        };
+                        Predicate::new(name, index.plan, &probe)
                     })
                     .collect::<Result<Vec<_>, Error>>()?;
-                unaffected(views, &watch, (layout, &[field]), |row| {
+                unaffected(views, &watch, (layout, &fields), |row| {
                     regions.iter().any(|region| row.matches(region))
                 })?
             }

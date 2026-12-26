@@ -57,6 +57,9 @@ pub struct Starts;
 #[worth(index="document.areas",on=Span,spatial(area))]
 pub struct Areas;
 #[derive(WorthMultikeyIndex)]
+#[worth(index="document.weighted_areas",on=Span,spatial(weight; area))]
+pub struct WeightedAreas;
+#[derive(WorthMultikeyIndex)]
 #[worth(index="document.tags",on=Span,each(tags))]
 pub struct Tags;
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthNameRole)]
@@ -82,7 +85,7 @@ worth_program! {
     entities:[Document,Edit,Span],
     relations:[DependsOn],
     actions:[Change],
-    indexes:[Windows,Starts,Areas,Tags],
+    indexes:[Windows,Starts,Areas,WeightedAreas,Tags],
     naming:[Names],
     producers:[Transform],
     authorization:BranchAuthorization::all_from(RebacPolicy::new()),
@@ -171,6 +174,14 @@ fn open(disk: &RamDisk, calls: Calls) -> Home<Documents> {
                     4 => r.probe_predecessor::<DependsOn, Areas>(
                         parent,
                         &IndexProbe::overlapping(area(5)).unwrap(),
+                    )?,
+                    5 => r.probe_predecessor::<DependsOn, WeightedAreas>(
+                        parent,
+                        &IndexProbe::overlapping_in(1_u64, area(5)).unwrap(),
+                    )?,
+                    6 => r.probe_predecessor::<DependsOn, Starts>(
+                        parent,
+                        &IndexProbe::pred([Value::Int(5)]),
                     )?,
                     _ => r.probe_predecessor::<DependsOn, Windows>(
                         parent,

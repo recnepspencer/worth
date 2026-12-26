@@ -77,7 +77,7 @@ impl FieldSnapshot {
             | IndexImpact::Keys(aspect, id, _)
             | IndexImpact::Interval(aspect, id, ..)
             | IndexImpact::Spatial(aspect, id, _)
-            | IndexImpact::Bounds(aspect, id, _) => (aspect, id),
+            | IndexImpact::Bounds(aspect, id, ..) => (aspect, id),
         };
         // A failed disclosure must not certify speculative reuse.
         let mut visible = super::probes::visibility(

@@ -11,7 +11,7 @@ use worth_value::Value;
 
 use super::query::{disclosed, entity_ids};
 use super::{DisclosedFields, ReadView};
-use crate::indexes::{IndexSet, KeyProbe, Wanted};
+use crate::indexes::{IndexSet, KeyProbe};
 use crate::schema::IndexDecl;
 use crate::Error;
 
@@ -124,7 +124,7 @@ impl ReadView {
             .map(entity_ids)
     }
 
-    fn indexes(&self) -> &IndexSet {
+    pub(super) fn indexes(&self) -> &IndexSet {
         &self.selected.snapshot.indexes
     }
 
@@ -145,7 +145,7 @@ impl ReadView {
         if !self.schema.indexes().contains(&decl) {
             return Ok(Vec::new());
         }
-        let wanted = Wanted::of(probe);
+        let matches = probe.matcher();
         let width = self.schema.aspect(aspect)?.width();
         let candidates = || self.indexes().keys(&self.schema, aspect, probe);
         let pages = self.indexes().pages().clone();
@@ -166,7 +166,7 @@ impl ReadView {
                     .collect(),
             };
             let keys: BTreeSet<Vec<u8>> = keys.iter().filter_map(Value::ordered_key).collect();
-            Ok(wanted.matches(&keys).then_some(()))
+            Ok(matches(&keys).then_some(()))
         })
     }
 }

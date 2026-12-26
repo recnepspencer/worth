@@ -13,12 +13,13 @@ mod neighbor;
 mod ordered;
 mod partitions;
 mod probe;
-pub(crate) use probe::meets;
 mod probes;
 mod settlement;
 mod slots;
 mod spatial;
-pub(crate) use settlement::{box_of, corners, field, in_scope, position, rank_of, Extent, Watch};
+pub(crate) use settlement::{
+    bounds, box_of, corners, field, in_scope, position, rank_of, Extent, Watch,
+};
 mod tracked;
 pub(crate) use tracked::selection;
 mod text;
@@ -36,13 +37,13 @@ pub use arena::Arena;
 pub(crate) use corpus::corpus_error;
 pub(crate) use group::{Contribution, GroupEdit};
 pub use inverse::InversePredicates;
-pub(crate) use probe::{IndexImpact, IndexProbe, Wanted};
-pub use probes::KeyProbe;
+pub(crate) use probe::{IndexImpact, IndexProbe};
 pub(crate) use spatial::aabb_of;
 pub(crate) use wire::SlotWire;
+pub use worth_schema::KeyProbe;
 pub(crate) use worth_value::KeyRange;
 
-use crate::pages::Pages;
+use crate::pages::{PagedTreeStore, Pages};
 use crate::rows::{RowKey, Scope, RESERVED_CLUSTERS};
 use crate::schema::{ExtractInput, IndexDecl, Schema};
 use crate::Error;
@@ -55,7 +56,7 @@ pub(crate) use multikey::keys_of;
 use multikey::MultikeySlot;
 pub(crate) use ordered::key_over_budget;
 use ordered::OrderedIndex;
-use spatial::GridIndex;
+use spatial::{GridIndex, Grids};
 use text::TextIndex;
 
 #[derive(Clone)]
@@ -63,6 +64,7 @@ enum IndexSlot {
     GroupSum(Arc<GroupSlot>),
     Ordered(Arc<OrderedIndex>),
     Spatial(Arc<GridIndex>),
+    Grids(Arc<Grids>),
     Text(Arc<TextIndex>),
     Arena(Arc<DenseArena>),
     Interval(Arc<IntervalSlot>),
@@ -121,7 +123,7 @@ impl IndexSet {
             .collect::<Result<_, Error>>()?;
         Ok(Self {
             slots: slots::Slots::new(slots),
-            partitions: worth_ptree::PTree::new(crate::pages::PagedTreeStore::over(pages)),
+            partitions: partitions::Partitions::new(PagedTreeStore::over(pages)),
             pages: pages.clone(),
         })
     }
@@ -177,8 +179,10 @@ impl IndexSet {
             match (decl, slot) {
                 (IndexDecl::GroupSum { aspect, unit, .. }, IndexSlot::GroupSum(index))
                     if index.binding == GroupSlot::binding(schema, position, *aspect, unit)? => {}
+                (IndexDecl::Spatial { aspect }, IndexSlot::Spatial(_) | IndexSlot::Grids(_))
+                    if schema.aspect(*aspect)?.spatial_partition().is_some()
+                        == matches!(slot, IndexSlot::Grids(_)) => {}
                 (IndexDecl::Ordered { .. }, IndexSlot::Ordered(_))
-                | (IndexDecl::Spatial { .. }, IndexSlot::Spatial(_))
                 | (IndexDecl::Arena { .. }, IndexSlot::Arena(_))
                 | (IndexDecl::Interval { .. }, IndexSlot::Interval(_))
                 | (IndexDecl::Multikey { .. }, IndexSlot::Multikey(_)) => {}
@@ -229,6 +233,11 @@ impl IndexSet {
                 GroupSlot::new(GroupSlot::binding(schema, position, aspect, unit)?, pages),
             )),
             IndexDecl::Ordered { .. } => empty.ordered(pages),
+            IndexDecl::Spatial { aspect }
+                if schema.aspect(aspect)?.spatial_partition().is_some() =>
+            {
+                IndexSlot::Grids(Arc::new(Grids::new(PagedTreeStore::over(pages))))
+            }
             IndexDecl::Spatial { .. } => empty.spatial(pages),
             IndexDecl::Text { aspect, field } => {
                 let policy = text_policy(schema, aspect, field)?;
@@ -270,8 +279,12 @@ impl IndexSet {
                     )
                 }))?
             }
-            (IndexDecl::Spatial { .. }, IndexSlot::Spatial(index)) => Arc::make_mut(index)
-                .update(mine().map(|change| (change.key.entity(), change.before, change.after)))?,
+            (IndexDecl::Spatial { .. }, IndexSlot::Spatial(index)) => {
+                Arc::make_mut(index).update(mine())?
+            }
+            (IndexDecl::Spatial { .. }, IndexSlot::Grids(grids)) => {
+                spatial::update_grids(Arc::make_mut(grids), pages, mine())?
+            }
             (IndexDecl::Text { .. }, IndexSlot::Text(index)) => {
                 Arc::make_mut(index).update(mine(), |fields| keys(fields, decl))?;
             }

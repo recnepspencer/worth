@@ -77,6 +77,9 @@ pub fn validate_indexes(
                 field < decl.width()
             }
             IndexDecl::GroupSum { .. } => decl.width() == 3,
+            IndexDecl::Spatial { .. } if decl.spatial_partition().is_some() => {
+                decl.width() == 7 && decl.index_sources().len() == 2
+            }
             IndexDecl::Spatial { .. } => decl.width() >= 6,
             IndexDecl::Arena { .. } | IndexDecl::Multikey { .. } => decl.width() >= 1,
             IndexDecl::Interval { low, high, .. } => low < decl.width() && high < decl.width(),

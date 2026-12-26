@@ -127,7 +127,10 @@ fn composite(kind: IndexKind, field: usize) -> bool {
             ..
         } => keys(&[owner, bucket, amount]),
         IndexKind::Interval { start, end } => keys(&[start, end]),
-        IndexKind::Spatial { field: key } => keys(&[key]),
+        IndexKind::Spatial {
+            field: key,
+            partition,
+        } => keys(&[key]) || keys(partition.as_slice()),
         IndexKind::Bm25 { fields, .. } | IndexKind::Ordered { fields } => {
             fields.len() > 1 && keys(fields)
         }

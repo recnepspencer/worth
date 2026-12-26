@@ -17,15 +17,12 @@ pub(super) struct Inputs {
     pub(super) subject: EntityDecl,
     /// Each declared cross-class input as the spine admits it.
     pub(super) linked: Vec<(LinkedInput, worth_relational::LinkedInput)>,
-    /// The program's own declaration of every entity the producer reads
-    /// or emits: a row type is admitted only if it is exactly this one,
-    /// never a same-named twin sharing its table.
+    /// Exact read and emission declarations exclude same-named twins.
     pub(super) declared: BTreeMap<TableId, EntityDecl>,
     pub(super) naming: &'static [worth_query_decl::NamingSchemeDecl],
     /// Each declared naming scheme, lowered, by scheme name.
     pub(super) schemes: crate::schema::Schemes,
-    /// Each index on a read entity, with the program's own declaration of
-    /// it: a same-named index declared otherwise never stands in for it.
+    /// Each readable index paired with its declaration.
     pub(super) indexes: BTreeMap<&'static str, (IndexDecl, crate::schema::LoweredIndex)>,
     pub(super) emitted: BTreeMap<TableId, EntityLayout>,
     pub(super) layouts: BTreeMap<TableId, EntityLayout>,
@@ -97,33 +94,30 @@ impl<'p, 'r, 'g> ProducerReads<'p, 'r, 'g> {
         self.reads.rank()
     }
 
-    /// Probe the disclosure owner through this stage's settled rank prefix.
-    /// Empty extents and nearest-key gaps remain tracked.
+    /// Probe a declared child index within this subject's disclosure owner.
+    /// A ranked reader sees earlier stages through its own rank, and its own
+    /// stage only for strictly lower ranks. Interval and spatial hits sort by
+    /// rank then id. Ties at the nearest key sort by id.
+    /// For `spatial(partition; area)`, use `IndexProbe::overlapping_in` to
+    /// select a key within this owner. Even misses track that key and extent.
     pub fn probe_owned<I: WorthIndex<On: WorthEntity>>(
         &mut self,
         owner: EntityRef<impl WorthEntity>,
         probe: &IndexProbe,
     ) -> Result<Vec<EntityRef<I::On>>, Unproduced> {
         let p = self.predicate::<I>(probe)?;
-        self.reads
-            .probe_owned(owner.id(), p.aspect, p.query)?
-            .into_iter()
-            .map(|id| EntityRef::new(id).map_err(refusal))
-            .collect()
+        entities(self.reads.probe_owned(owner.id(), p.aspect, p.query)?)
     }
 
     /// Probe every stage of strictly earlier ranks within the owner.
+    /// With stage footprints, cover these reads in the authored root footprint.
     pub fn probe_earlier<I: WorthIndex<On: WorthEntity>>(
         &mut self,
         owner: EntityRef<impl WorthEntity>,
         probe: &IndexProbe,
     ) -> Result<Vec<EntityRef<I::On>>, Unproduced> {
         let p = self.predicate::<I>(probe)?;
-        self.reads
-            .probe_earlier(owner.id(), p.aspect, p.query)?
-            .into_iter()
-            .map(|id| EntityRef::new(id).map_err(refusal))
-            .collect()
+        entities(self.reads.probe_earlier(owner.id(), p.aspect, p.query)?)
     }
 
     /// Read the settled emissions of a direct, strictly earlier input.
@@ -135,11 +129,10 @@ impl<'p, 'r, 'g> ProducerReads<'p, 'r, 'g> {
     ) -> Result<Vec<EntityRef<I::On>>, Unproduced> {
         let kind = self.dependency::<R>()?;
         let p = self.predicate::<I>(probe)?;
-        self.reads
-            .probe_predecessor(kind, predecessor.id(), p.aspect, p.query)?
-            .into_iter()
-            .map(|id| EntityRef::new(id).map_err(refusal))
-            .collect()
+        entities(
+            self.reads
+                .probe_predecessor(kind, predecessor.id(), p.aspect, p.query)?,
+        )
     }
 
     /// The current holder of an exact name among that predecessor's emissions.
@@ -206,11 +199,7 @@ impl<'p, 'r, 'g> ProducerReads<'p, 'r, 'g> {
                 "earlier requires the producer's subject type",
             ));
         }
-        self.reads
-            .earlier()?
-            .into_iter()
-            .map(|id| EntityRef::new(id).map_err(refusal))
-            .collect()
+        entities(self.reads.earlier()?)
     }
 
     /// An explicitly declared projection of the subject's sole outgoing
@@ -223,13 +212,9 @@ impl<'p, 'r, 'g> ProducerReads<'p, 'r, 'g> {
         self.linked::<R, T>(from, ProducerDecl::linked_field::<R, T, I>(field), true)
     }
 
-    /// An explicitly declared projection of the sole row whose `S` edge
-    /// names the subject's sole `R` target. `None` when either edge, the
-    /// row or its optional field is absent.
-    ///
-    /// The row may be one another required producer emits. This producer
-    /// then runs only after that one settles, in the same commit, and runs
-    /// again only when the edges, the row or this one field change.
+    /// Read the sole S source sharing the subject's sole R target after
+    /// its writer settles. Tracks both edges, the row and the field,
+    /// returning None if any is absent.
     pub fn linked_through<R, S, T, const I: u16>(
         &mut self,
         from: EntityRef<R::From>,
@@ -302,11 +287,7 @@ impl<'p, 'r, 'g> ProducerReads<'p, 'r, 'g> {
                 "producer reads must declare both endpoints",
             ));
         }
-        self.reads
-            .neighbors(relation.kind().get(), direction, id)?
-            .into_iter()
-            .map(|row| EntityRef::new(row).map_err(refusal))
-            .collect()
+        entities(self.reads.neighbors(relation.kind().get(), direction, id)?)
     }
 
     /// Reads another required output from its producing node, even
@@ -344,12 +325,17 @@ impl<'p, 'r, 'g> ProducerReads<'p, 'r, 'g> {
             Unproduced::refused(format!("`{}` has no field {}", E::ROW_NAME, field.name()))
         })?;
         let cell = self.reads.get(id.id(), slot.aspect)?;
-        let value = match cell {
-            Some(cell) => slot.value(&cell).map_err(refusal)?,
-            None => slot.value(&[]).map_err(refusal)?,
-        };
+        let value = slot
+            .value(cell.as_deref().unwrap_or_default())
+            .map_err(refusal)?;
         T::read_slot(value.as_ref(), field.name()).map_err(refusal)
     }
+}
+
+fn entities<E: WorthEntity>(ids: Vec<EntityId>) -> Result<Vec<EntityRef<E>>, Unproduced> {
+    ids.into_iter()
+        .map(|id| EntityRef::new(id).map_err(refusal))
+        .collect()
 }
 
 fn refusal(error: impl std::fmt::Display) -> Unproduced {

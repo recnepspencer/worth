@@ -132,7 +132,7 @@ The declarations below all come from the crate test suites.
 | `WorthSchema` / `WorthRecord` scope | home rows (never rewind) or volatile rows (process lifetime) | `scope = home`, `scope = volatile` |
 | `WorthQuery` | a disclosed, keyset-paged query | `#[worth(query = "x.q", from = E, ability = Read, order_by(f), select(f, g), limit = 50)]`, or `public` |
 | `WorthQuery` parameter | a field compared with a value given at each run | `#[worth(on = f, cmp = "==")]`; also `in` for a collection of values, `!=`, `<`, `<=`, `>`, `>=` and, on text, `starts_with`. An ordered index on `f` serves a bound on either side, a pair of bounds, or a prefix |
-| `WorthManagedIndex` / `WorthMultikeyIndex` | ordered, spatial, per-element and BM25 indexes | `ordered(x)`, `spatial(area)`, `each(tags)`, `bm25(notes)` |
+| `WorthManagedIndex` / `WorthMultikeyIndex` | ordered, spatial, per-element and BM25 indexes | `ordered(x)`, `spatial(area)`, `spatial(floor; area)`, `each(tags)`, `bm25(notes)` |
 | `WorthProducer` | a derived value | `#[worth(producer = "x.count", evaluation = fresh, output = u64, reads(E))]` |
 | `WorthBranch` | protection for branches by prefix | `#[worth(prefix = "release/", forbid_direct_writes, forbid_delete)]` |
 | `WorthInvariant` | a scoped rule the spine enforces | see below |
@@ -1025,6 +1025,20 @@ view under the action's opening authority. Keep both callbacks free of
 external effects. Only the serial stage can write. It supports `set`,
 `insert`, `insert_keyed`, `insert_owned`, `relate`, `unrelate` and `delete` within the
 action's declared writes. Attachments and effects stay outside the batch.
+
+When coordinates repeat across floors, declare
+`#[worth(index = "map.rooms", on = Room, spatial(floor; area))]` on a
+`WorthMultikeyIndex`. For a `u64` floor and a `SpatialBox<3>` region, use
+`pin.probe::<Rooms>(&IndexProbe::overlapping_in(2_u64, region)?)?`.
+The partition field must support equality and WORTH's ordered key encoding.
+The box can have one, two or three axes. Both fields must be present and
+disclosed to match. Boxes touching at the boundary match.
+
+The same probe works with `probe_owned` and `probe_earlier` inside the
+specified owner, and with `Reading::with_queries()` for persisted reads.
+A miss tracks that floor and region. Moving a room between floors updates
+both grids. A change confined to a third floor leaves both subscriptions
+alone. Changes to authorization independently fence memo reuse.
 
 For example, a book owns entries with a spatial index on their areas. A
 reader can discover just the entries affected by moving a record. Supply

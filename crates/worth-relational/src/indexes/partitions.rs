@@ -12,31 +12,43 @@ use crate::Error;
 type Key = (u32, EntityId);
 pub(super) type Partitions = PTree<Key, IndexSlot, Count, PagedTreeStore<Key, IndexSlot, Count>>;
 
+impl IndexedChange<'_> {
+    /// Split a move once at each directory boundary. Within a root keep the
+    /// before and after together so an unchanged posting stays untouched.
+    pub(super) fn group<K: Ord>(
+        mut self,
+        groups: &mut BTreeMap<K, Vec<Self>>,
+        before: Option<K>,
+        after: Option<K>,
+    ) {
+        if before != after {
+            if let Some(key) = before {
+                let retired = Self {
+                    after: None,
+                    ..self
+                };
+                groups.entry(key).or_default().push(retired);
+            }
+            self.before = None;
+        }
+        if let Some(key) = after {
+            groups.entry(key).or_default().push(self);
+        }
+    }
+}
+
 impl IndexSet {
     pub(super) fn apply_partitions(
         &mut self,
         schema: &Schema,
         changes: &[IndexedChange<'_>],
     ) -> Result<(), Error> {
-        let mut groups: BTreeMap<Key, Vec<IndexedChange<'_>>> = BTreeMap::new();
+        let mut groups = BTreeMap::new();
         for change in changes {
-            let [before, after] = change.owners;
-            let id = change.key.aspect().get();
-            if let Some(owner) = before
-                && Some(owner) != after
-            {
-                groups.entry((id, owner)).or_default().push(IndexedChange {
-                    after: None,
-                    ..*change
-                });
-            }
-            if let Some(owner) = after {
-                let prior = if before == after { change.before } else { None };
-                groups.entry((id, owner)).or_default().push(IndexedChange {
-                    before: prior,
-                    ..*change
-                });
-            }
+            let [old, new] = change
+                .owners
+                .map(|owner| owner.map(|id| (change.key.aspect().get(), id)));
+            change.group(&mut groups, old, new);
         }
         if groups.is_empty() {
             return Ok(());
@@ -60,6 +72,7 @@ impl IndexSet {
             Self::feed_slot(&self.pages, schema, &group, decl, &mut slot)?;
             let empty = match &slot {
                 IndexSlot::Spatial(idx) => idx.0.is_empty(),
+                IndexSlot::Grids(grids) => grids.is_empty(),
                 IndexSlot::Interval(idx) => idx.0.tree().is_empty(),
                 IndexSlot::Multikey(idx) => idx.entities.is_empty(),
                 IndexSlot::Ordered(index) => index.0.is_empty(),
@@ -77,30 +90,53 @@ impl IndexSet {
         Ok(())
     }
 
-    pub(super) fn owned(
+    pub(super) fn scoped_slot(
         &self,
         schema: &Schema,
         aspect: SchemaAspectId,
-        owner: EntityId,
-        probe: &IndexQuery,
-    ) -> Result<Vec<EntityId>, Error> {
-        if schema.index_owner(aspect).is_none() {
-            return Err(Error::Schema("index has no owner"));
+        owner: Option<EntityId>,
+        accepts: impl Fn(&IndexDecl) -> bool,
+    ) -> Result<Option<IndexSlot>, Error> {
+        if let Some(owner) = owner {
+            if schema.index_owner(aspect).is_none() {
+                return Err(Error::Schema("index has no owner"));
+            }
+            let slot = self.partitions.get(&(aspect.get(), owner))?;
+            return Ok(slot.map(|s| s.clone()));
         }
-        let Some(slot) = self.partitions.get(&(aspect.get(), owner))? else {
+        let slot = self.slot(schema, |d| d.aspect() == aspect && accepts(d))?;
+        let slot = slot.ok_or(Error::Schema("probe requires its installed index"))?;
+        Ok(Some(slot.clone()))
+    }
+
+    pub(crate) fn answer(
+        &self,
+        schema: &Schema,
+        query: &IndexQuery,
+        aspect: SchemaAspectId,
+        owner: Option<EntityId>,
+    ) -> Result<Vec<EntityId>, Error> {
+        let key = query.spatial_key();
+        if schema.aspect(aspect)?.spatial_partition().is_some() == key.is_empty() {
+            return Err(Error::Schema("wrong spatial partition"));
+        }
+        let Some(slot) = self.scoped_slot(schema, aspect, owner, |d| query.uses(d))? else {
             return Ok(Vec::new());
         };
-        match (&*slot, probe) {
+        match (slot, query) {
             (
                 IndexSlot::Spatial(index),
-                IndexQuery::Spatial(query) | IndexQuery::Overlap(query, _),
+                IndexQuery::Spatial(query) | IndexQuery::Overlap(query, ..),
             ) => index.query(query),
+            (IndexSlot::Grids(grids), IndexQuery::Overlap(area, _, key)) => grids
+                .get(key)?
+                .map_or_else(|| Ok(Vec::new()), |grid| grid.query(area)),
             (IndexSlot::Interval(index), IndexQuery::Stab(point)) => index.stab(point),
             (IndexSlot::Multikey(index), IndexQuery::All(keys)) => index.all(keys),
             (IndexSlot::Multikey(index), IndexQuery::Any(keys)) => index.any(keys),
             (IndexSlot::Multikey(index), IndexQuery::Exact(key)) => index.exact(key),
             (IndexSlot::Multikey(index), IndexQuery::Range(lo, hi)) => index.range(lo, hi),
-            _ => Err(Error::Corrupt("owner partition does not match its index")),
+            _ => Err(Error::Corrupt("probe does not match its index")),
         }
     }
 }

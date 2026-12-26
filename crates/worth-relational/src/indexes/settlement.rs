@@ -16,7 +16,7 @@ pub(crate) enum Extent {
     Point(Value),
     Gap(KeyRange),
     First(KeyRange, bool, Option<(Vec<u8>, EntityId)>),
-    Box(Aabb, ([u64; 3], [u64; 3])),
+    Box(Aabb, ([u64; 3], [u64; 3]), Vec<u8>),
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -138,9 +138,10 @@ impl Watch {
         };
         let selected = match query {
             IndexQuery::Stab(p) => watch(Extent::Point(p)),
-            IndexQuery::Overlap(grid, (lo, hi)) => watch(Extent::Box(
+            IndexQuery::Overlap(grid, (lo, hi), key) => watch(Extent::Box(
                 grid,
                 (lo.map(f64::to_bits), hi.map(f64::to_bits)),
+                key,
             )),
             IndexQuery::Neighbor { .. } => {
                 let (found, range) =
@@ -179,7 +180,7 @@ impl Watch {
         let query = match &self.extent {
             Extent::Keys(lo, hi) => IndexQuery::Range(lo.clone(), hi.clone()),
             Extent::Point(p) => IndexQuery::Stab(p.clone()),
-            Extent::Box(grid, bits) => IndexQuery::Overlap(*grid, corners(*bits)),
+            Extent::Box(grid, bits, key) => IndexQuery::Overlap(*grid, corners(*bits), key.clone()),
             Extent::First(range, predecessor, _) => {
                 let index = (self.owner, self.aspect);
                 let search = (range, *predecessor);
@@ -200,10 +201,12 @@ impl Watch {
         };
         for id in indexes.answer(schema, &query, self.aspect, owner)? {
             if let Some(rank) = visible(id)? {
-                if let Extent::Box(_, area) = &self.extent
-                    && !super::meets(&corners(*area), &bounds(schema, rows, id, self.aspect)?)
-                {
-                    continue;
+                if let Extent::Box(_, area, _) = &self.extent {
+                    let found = bounds(schema.aspect(self.aspect)?, rows, id)?
+                        .ok_or(Error::Corrupt("missing spatial source"))?;
+                    if !IndexQuery::overlaps(&corners(*area), &found) {
+                        continue;
+                    }
                 }
                 found.push((rank, id, Vec::new()));
             }
@@ -226,18 +229,16 @@ impl Watch {
 }
 
 pub(crate) fn bounds(
-    schema: &Schema,
+    decl: &crate::schema::AspectDecl,
     rows: &RowSpace,
     id: EntityId,
-    aspect: SchemaAspectId,
-) -> Result<([f64; 3], [f64; 3]), Error> {
-    let decl = schema.aspect(aspect)?;
-    let [source] = decl.index_sources() else {
-        return Err(Error::Schema("expected box source"));
+) -> Result<Option<([f64; 3], [f64; 3])>, Error> {
+    let [source, ..] = decl.index_sources() else {
+        return Ok(None);
     };
     let source = field(rows, id, *source)?;
     let source = source.map(|c| c.materialize(rows.pages())).transpose()?;
-    box_of(decl, source.as_deref())?.ok_or(Error::Corrupt("missing spatial source"))
+    box_of(decl, source.as_deref())
 }
 
 pub(crate) fn box_of(

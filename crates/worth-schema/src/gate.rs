@@ -10,7 +10,7 @@ use worth_id::{BranchId, CommitId, EntityId, SchemaAspectId, TableId};
 use super::invariant::{
     InvariantFollow, InvariantReads, InvariantRefusal, InvariantScope, OwnerEdge, ScopedRow,
 };
-use super::{AspectDecl, Error, RelationDecl, WalkDirection};
+use super::{AspectDecl, Error, IndexQuery, RelationDecl, WalkDirection};
 
 /// How a branch's ref moves.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
@@ -58,25 +58,6 @@ pub struct GateRefusal {
     pub read_failed: bool,
     pub reason: Option<&'static str>,
     pub subject: Option<EntityId>,
-}
-
-/// A physical predicate over one installed index aspect.
-#[derive(Clone, Debug, PartialEq)]
-pub enum IndexQuery {
-    Exact(worth_value::Value),
-    All(Vec<worth_value::Value>),
-    Any(Vec<worth_value::Value>),
-    Range(worth_value::Value, worth_value::Value),
-    /// The endpoint is inclusive. A successful seek contracts it to the first visible key.
-    Neighbor {
-        key: Vec<u8>,
-        end: Option<Vec<u8>>,
-        predecessor: bool,
-        inclusive: bool,
-    },
-    Stab(worth_value::Value),
-    Spatial(worth_ptree::Aabb),
-    Overlap(worth_ptree::Aabb, ([f64; 3], [f64; 3])),
 }
 
 /// Reads beyond the changed rows. Other scopes cannot leave their boundary.
