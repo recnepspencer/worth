@@ -44,7 +44,7 @@ fn a_row_saved_again_after_it_was_judged_outlives_the_retirement() {
         })
         .unwrap();
     assert_eq!((outcome.rows, step.examined()), (1, 2));
-    let held = |slot| home.memo(slot, OUTPUT).unwrap();
+    let held = |slot| home.memo(slot, OUTPUT, |_| true).unwrap();
     assert_eq!(held(kept), Some(vec![Value::Int(10)]));
     assert_eq!(held(retired), None);
 }
@@ -70,7 +70,7 @@ fn steps_judging_the_same_rows_at_once_retire_an_excess_once() {
     let long = within.take().unwrap();
     assert_eq!((long.rows, long.excess), (1, 0));
     assert_eq!((short.rows, short.excess), (0, 0));
-    let held = rows.map(|slot| home.memo(slot, OUTPUT).unwrap().is_some());
+    let held = rows.map(|slot| home.memo(slot, OUTPUT, |_| true).unwrap().is_some());
     assert_eq!(held, [true, false, true]);
 }
 
@@ -108,7 +108,7 @@ fn a_reader_that_loses_its_output_to_reclamation_midway_finds_a_miss() {
         .0;
     gate.arm();
     let other = home.clone();
-    let reader = spawn(move || other.memo(slot, OUTPUT));
+    let reader = spawn(move || other.memo(slot, OUTPUT, |_| true));
     gate.await_parked();
     let (retired, _) = home
         .retire_memos(None, LIMITS, 0, |_| MemoStanding::Superseded)

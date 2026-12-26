@@ -97,11 +97,13 @@ fn a_grandchild_with_no_row_reads_still_binds_its_version_and_output_schema() {
         drop(pin);
         let home: Home<Press> = cold(&disk, home);
         let pin = home.session(who).unwrap().pin().unwrap();
+        let writes = home.media_counters().writes;
         assert_eq!(
             pin.produce::<Quote>(reading, |_| panic!("durable quote"))
                 .unwrap(),
             7
         );
+        assert_eq!(home.media_counters().writes, writes);
         drop(pin);
         let changed = if change_schema {
             let home: Home<NumericPress> = cold(&disk, home);
