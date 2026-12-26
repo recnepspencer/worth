@@ -12,6 +12,8 @@ use worth_query_host::{
 
 use super::fixture::{config, editor_home, part, principal, Cad, Edit, Part, EDITOR, OWNER};
 
+mod expected_deletion;
+
 fn part_named(name: &str) -> Part {
     part(name, 1, 1)
 }

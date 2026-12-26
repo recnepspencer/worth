@@ -5,6 +5,7 @@
 //! explicitly revealed with the `Reveal` ability.
 
 mod access;
+mod branch_condition;
 mod branch_rights;
 mod causal;
 mod class_owner;
@@ -46,6 +47,7 @@ use crate::schema::Schema;
 use crate::Error;
 
 pub use access::AccessCache;
+pub use branch_condition::{require_branch_unmoved, ExpectedSharingToken};
 pub use branch_rights::require_branch_right;
 pub use causal::{CausalField, DerivedCauseTree, ImpactReport};
 pub use class_owner::ClassOwner;

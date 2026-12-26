@@ -2371,6 +2371,14 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   A different Home or branch, or a head move through publication (even
   away and back), returns `Error::HeadMoved` without retrying, publishing
   or consuming a new key. Review the changed head before resubmitting.
+- **Retiring a draft branch.** Capture `session.branch()?`,
+  `session.expected_sharing()?` and `session.expected_head()?` while standing
+  on it, and refresh the head after your own commits. Switch away and call
+  `branches().delete_expected(branch, &head, &sharing)?`. It deletes only
+  that branch, never another that took its name. It refuses with
+  `Error::HeadMoved` when someone committed, and `REL_SHARING_MOVED` when a
+  grant on the branch was made or revoked. `branches().delete(name)?` deletes
+  whatever holds the name now.
 - **Keyed retries.** WORTH binds the principal, action and subject. Include
   all inputs and the complete reviewed basis in the request digest. Retry
   an uncertain outcome with the identical key and request. After current

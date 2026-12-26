@@ -66,6 +66,7 @@ impl From<worth_relational::Error> for Error {
             | Rel::FollowBudget { .. }
             | Rel::StillReferencedByBranches { .. }
             | Rel::Conflict(_)
+            | Rel::SharingMoved { .. }
             | Rel::TagMoved
             | Rel::NothingToUndo
             | Rel::NothingToRedo

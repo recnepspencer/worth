@@ -13,9 +13,10 @@ use crate::Error;
 use worth_authz::{Ability, Audience, BranchOperation, BranchProtection, ProtectionRule};
 use worth_id::{BranchId, CommitId, EntityId};
 use worth_relational::{
-    admit, fork_plane, protection_key, require_branch_right, BranchSharingRow, DbRoot,
-    DeleteBranchOp, DurabilityPolicy, ForkGrantCeiling, ForkHistoryLineOp, ForkOp, GatePass,
-    GatedOp, LoggedWrite, RefOp, RootDelta, WriteRecordsOp,
+    admit, fork_plane, protection_key, require_branch_right, require_branch_unmoved,
+    BranchSharingRow, DbRoot, DeleteBranchOp, DurabilityPolicy, ExpectedHeadToken,
+    ExpectedSharingToken, ForkGrantCeiling, ForkHistoryLineOp, ForkOp, GatePass, GatedOp,
+    LoggedWrite, RefOp, RootDelta, WriteRecordsOp,
 };
 
 pub enum ForkNote {
@@ -34,6 +35,8 @@ pub enum ForkNote {
 pub enum DeleteNote {
     None,
     Name(String),
+    /// The name the branch holds, whatever it is; refused when it holds none.
+    Held,
     Bookmark(String),
 }
 
@@ -179,6 +182,29 @@ impl Home {
         by: Option<EntityId>,
         note: DeleteNote,
     ) -> Result<Receipt, Error> {
+        self.delete_seen(branch, by, note, None)
+    }
+    /// [`Home::delete_branch`] of a named branch, with its name, only while it is still at `head`
+    /// and carries the grants `sharing` saw. Both are decided on the root the deletion publishes
+    /// onto, so a commit, a protection change or a grant landing first refuses it
+    /// ([`Error::HeadMoved`], [`Error::SharingMoved`]) and one landing after finds no branch. An
+    /// ID is never reused, so a branch that took a deleted one's name is never reached by it.
+    pub fn delete_branch_expected(
+        &self,
+        branch: BranchId,
+        by: Option<EntityId>,
+        head: &ExpectedHeadToken,
+        sharing: &ExpectedSharingToken,
+    ) -> Result<Receipt, Error> {
+        self.delete_seen(branch, by, DeleteNote::Held, Some((head, sharing)))
+    }
+    fn delete_seen(
+        &self,
+        branch: BranchId,
+        by: Option<EntityId>,
+        note: DeleteNote,
+        seen: Option<(&ExpectedHeadToken, &ExpectedSharingToken)>,
+    ) -> Result<Receipt, Error> {
         let pass = admit::<DeleteBranchOp>(&self.shared.admission)?;
         let mut branches = vec![branch];
         branches.extend(self.root()?.reference(branch)?.gesture_of);
@@ -192,12 +218,17 @@ impl Home {
                     let taken_on = held.map(|mark| mark.origin());
                     (governing(root, branch, taken_on), Ability::Commit)
                 }
-                DeleteNote::None | DeleteNote::Name(_) => (branch, Ability::Delete),
+                DeleteNote::None | DeleteNote::Name(_) | DeleteNote::Held => {
+                    (branch, Ability::Delete)
+                }
             };
             self.require_right(root, (governed, by), ability, limits)?;
             // A pin goes only with the bookmark it holds.
             if root.reference(branch)?.pinned && !matches!(note, DeleteNote::Bookmark(_)) {
                 return Err(Error::BranchPinned(branch));
+            }
+            if let Some(seen) = seen {
+                require_branch_unmoved(root, branch, seen)?;
             }
             records.delete(note, branch)?;
             let ops = super::git::closing(root, branch, root.reference(branch)?.gesture_of);

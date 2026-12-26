@@ -42,7 +42,7 @@ use worth_authz::{Ability, FreshAuthProof, GrantTarget, PurposeId};
 use worth_home::SessionHold;
 use worth_id::{BranchId, CommitId, EntityId};
 use worth_query_decl::{Action, Declares, WorthAction};
-use worth_relational::{ExpectedHeadToken, Reader, MAIN};
+use worth_relational::{ExpectedHeadToken, ExpectedSharingToken, Reader, MAIN};
 
 pub use approval::{ActionPlan, Approval};
 pub use attributed::{FieldConflict, LandedEdge, LandedRow};
@@ -237,6 +237,15 @@ impl<P> Session<P> {
             .core
             .release_through(&head.view, || head.view.branch_head())?;
         Ok(token)
+    }
+    /// Who the session's branch is shared with now, for
+    /// [`SessionBranches::delete_expected`]. The session's own commits leave
+    /// it standing; any grant on the branch made or revoked since does not.
+    pub fn expected_sharing(&self) -> Result<ExpectedSharingToken, Error> {
+        self.core.admit(FrontDoorOp::Read)?;
+        let head = self.core.open_view(self.branch()?, self.reader(), None)?;
+        self.core
+            .release_through(&head.view, || head.view.branch_sharing())
     }
     /// Runs one fresh action only at the supplied head. A concurrent move
     /// returns [`Error::HeadMoved`] without rebasing or retrying the draft.
