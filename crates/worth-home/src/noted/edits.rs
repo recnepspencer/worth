@@ -77,6 +77,10 @@ impl Records<'_> {
                 self.write(NAME, name.as_bytes(), None)?;
                 self.write(LABEL, &key, None)
             }
+            DeleteNote::Held => match self.get(LABEL, &key)? {
+                Some(row) => self.delete(DeleteNote::Name(label(&row)?.to_owned()), id),
+                None => Err(Error::Schema("only a named branch is deleted by its ID")),
+            },
             DeleteNote::Bookmark(name) if self.unpin(&name, id)? => Ok(()),
             DeleteNote::Bookmark(_) => Err(refused),
         }

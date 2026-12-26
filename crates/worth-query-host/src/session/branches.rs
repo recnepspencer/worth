@@ -11,6 +11,7 @@
 
 use super::Session;
 use crate::{
+    error::Unknown,
     home::{Core, Standing},
     lifecycle::FrontDoorOp,
     EffectPosture, Error, Home,
@@ -18,7 +19,9 @@ use crate::{
 use worth_authz::{Ability, BranchProtection, Rights};
 use worth_home::{DeleteNote, ForkNote, ForkPlan, ForkProtection};
 use worth_id::BranchId;
-use worth_relational::{DurabilityPolicy, ForkGrantCeiling, Sharing};
+use worth_relational::{
+    DurabilityPolicy, ExpectedHeadToken, ExpectedSharingToken, ForkGrantCeiling, Sharing,
+};
 
 /// The session's branch operations.
 pub struct SessionBranches<'s, P> {
@@ -204,13 +207,55 @@ impl<'s, P> SessionBranches<'s, P> {
     pub fn delete(&self, name: &str) -> Result<(), Error> {
         let branch = self.lookup(name)?;
         self.require(branch, Ability::Delete)?;
-        let core = self.core();
-        core.rel.delete_branch(
-            branch,
-            Some(self.session.principal()),
-            DeleteNote::Name(name.to_owned()),
-        )?;
+        let by = Some(self.session.principal());
+        let note = DeleteNote::Name(name.to_owned());
+        self.core().rel.delete_branch(branch, by, note)?;
         Ok(())
+    }
+    /// Deletes `branch` and its name only if it is still the branch the caller looked at: at
+    /// `head` ([`Session::expected_head`]) and shared as `sharing` saw it
+    /// ([`Session::expected_sharing`]), both decided as the deletion lands. Rights and
+    /// protection are [`Self::delete`]'s. A commit, undo or protection change since refuses with
+    /// [`Error::HeadMoved`]; a grant on the branch made or revoked since refuses as
+    /// `REL_SHARING_MOVED`. A branch deleted since refuses exactly as one the principal may not
+    /// enter, whoever holds its name now. An unnamed branch (a history line, a bookmark's pin, a
+    /// gesture) is retired by its own door and refused here.
+    ///
+    /// ```no_run
+    /// # use worth_query_host::{Error, Session};
+    /// # fn abandon<P>(draft: &Session<P>, elsewhere: &Session<P>) -> Result<(), Error> {
+    /// let (branch, sharing) = (draft.branch()?, draft.expected_sharing()?);
+    /// let head = draft.expected_head()?;
+    /// // The user reviews the draft and abandons it.
+    /// match elsewhere.branches().delete_expected(branch, &head, &sharing) {
+    ///     Err(Error::HeadMoved { .. }) => println!("someone else committed; keep it"),
+    ///     deleted => deleted?,
+    /// }
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn delete_expected(
+        &self,
+        branch: BranchId,
+        head: &ExpectedHeadToken,
+        sharing: &ExpectedSharingToken,
+    ) -> Result<(), Error> {
+        self.require(branch, Ability::Enter)?;
+        self.require(branch, Ability::Delete)?;
+        let by = Some(self.session.principal());
+        let deleted = self
+            .core()
+            .rel
+            .delete_branch_expected(branch, by, head, sharing);
+        let refused = match deleted {
+            Ok(_) => return Ok(()),
+            Err(refused) => Error::from(refused),
+        };
+        if Unknown::Branch.says(&refused) {
+            // Deleted since the checks above: refuse as they now do.
+            self.require(branch, Ability::Enter)?;
+        }
+        Err(refused)
     }
     pub fn protection(&self, branch: BranchId) -> Result<BranchProtection, Error> {
         self.require(branch, Ability::Enter)?;

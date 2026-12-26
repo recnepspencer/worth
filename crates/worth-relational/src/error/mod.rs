@@ -114,6 +114,10 @@ pub enum Error {
     HeadMoved {
         branch: BranchId,
     },
+    /// The branch's own grants are not the ones the caller expected.
+    SharingMoved {
+        branch: BranchId,
+    },
     /// A tag frontier compare-and-set found another commit.
     TagMoved,
     /// The lease no longer satisfies the requested comparison or deadline.
@@ -320,6 +324,7 @@ impl fmt::Display for Error {
             Self::StillReferencedByBranches { record, branches } => write!(f, "{record} is still referenced from {branches} branch heads; remove those references first"),
             Self::Conflict(reason) => write!(f, "commit conflict: {}; re-run the action against the current head", conflict_cause(*reason)),
             Self::HeadMoved { branch } => write!(f, "branch {} moved since the head token was taken; re-read it", branch.get()),
+            Self::SharingMoved { branch } => write!(f, "the grants on branch {} changed since the sharing token was taken; review them and look again", branch.get()),
             Self::LeaseChanged => f.write_str("lease changed or expired"),
             Self::TagMoved => f.write_str("the tag frontier moved; re-read it and retry the compare-and-set"),
             Self::NothingToUndo => f.write_str("the branch is at its root; there is nothing to undo"),

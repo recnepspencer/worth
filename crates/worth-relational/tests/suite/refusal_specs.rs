@@ -76,6 +76,7 @@ every_variant! {
     Error::Conflict(ConflictReason::BranchGone) => Error::Conflict(ConflictReason::BranchGone),
     Error::HeadMoved { .. } => Error::HeadMoved { branch: BranchId::new(1) },
     Error::LeaseChanged => Error::LeaseChanged,
+    Error::SharingMoved { .. } => Error::SharingMoved { branch: BranchId::new(1) },
     Error::TagMoved => Error::TagMoved,
     Error::NothingToUndo => Error::NothingToUndo,
     Error::NothingToRedo => Error::NothingToRedo,
