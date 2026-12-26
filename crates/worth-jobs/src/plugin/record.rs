@@ -1,12 +1,13 @@
-//! An installed plugin as the home keeps it: one keyed home record, which
+//! Slot zero holds current standing. Positive slots are audit events that
 //! no branch undo, checkout or fork rewinds, holding the manifest's
 //! canonical bytes, its digest, the plugin's principal and where it stands.
 //! Only governance commits write it, each with the grants and standing it
 //! records, so no part of a plugin is ever kept anywhere else.
 use worth_query_decl::{Declares, InlineBytes, Record, WorthProgram, WorthRecord};
-use worth_query_host::{Derivation, Domain, GovernanceTx, PrincipalId, Value};
+use worth_query_host::{Derivation, Domain, GovernanceTx, Home, PrincipalId, Timestamp, Value};
 
 use super::manifest::{PluginId, PluginManifest, MAX_MANIFEST};
+use super::provision::names;
 use crate::Error;
 
 const INSTALLING: u64 = 0;
@@ -15,9 +16,16 @@ const SUSPENDED: u64 = 2;
 
 /// One installed plugin. List it among the program's records.
 #[derive(Clone, Debug, Eq, PartialEq, WorthRecord)]
-#[worth(record = "worth.jobs.plugin", key(plugin))]
+#[worth(record = "worth.jobs.plugin", key(plugin, slot))]
 pub struct PluginRecord {
     plugin: InlineBytes<32>,
+    slot: u64,
+    sequence: u64,
+    generation: u64,
+    changed: i64,
+    publisher: InlineBytes<32>,
+    signature: InlineBytes<4096>,
+    recovery: InlineBytes<4096>,
     state: u64,
     digest: InlineBytes<32>,
     principal: InlineBytes<16>,
@@ -49,7 +57,7 @@ pub enum PluginState {
     /// Its principal is active and holds its manifest's grants.
     Active,
     /// Its principal is deactivated, its grants revoked and its workload
-    /// revoked; it is never installed again.
+    /// revoked. Recovery requires a new publisher authorization.
     Suspended,
 }
 
@@ -60,9 +68,27 @@ pub struct InstalledPlugin {
     principal: PrincipalId,
     state: PluginState,
     workload: String,
+    pub(super) generation: u64,
+    sequence: u64,
+    changed: Timestamp,
+    recovery: Vec<u8>,
 }
 
 impl InstalledPlugin {
+    /// One-based transition number, also the key for PluginHost::audit.
+    pub fn sequence(&self) -> u64 {
+        self.sequence
+    }
+
+    pub fn changed_at(&self) -> Timestamp {
+        self.changed
+    }
+
+    /// Publisher authorization retained on a recovered generation.
+    pub fn recovery_signature(&self) -> &[u8] {
+        &self.recovery
+    }
+
     pub fn plugin_id(&self) -> &PluginId {
         self.manifest.plugin_id()
     }
@@ -96,23 +122,56 @@ fn id_digest(id: &PluginId) -> [u8; 32] {
 }
 
 /// The key of plugin `id`'s record.
-pub(crate) fn key(id: &PluginId) -> Result<[Value; 1], Error> {
+pub(crate) fn key(id: &PluginId, slot: u64) -> Result<[Value; 2], Error> {
     let digest = id_digest(id).to_vec();
-    Ok([Value::Bytes(worth_value::InlineBytes::try_new(digest)?)])
+    Ok([
+        Value::Bytes(worth_value::InlineBytes::try_new(digest)?),
+        Value::UInt(slot),
+    ])
 }
 
 impl PluginRecord {
     pub(crate) fn installing(
         manifest: &PluginManifest,
         principal: PrincipalId,
+        generation: u64,
+        sequence: u64,
+        recovery: &[u8],
     ) -> Result<Self, Error> {
+        let (publisher, signature) = manifest.proof.as_ref().ok_or(Error::ManifestRefused)?;
         Ok(Self {
+            generation,
+            sequence,
+            slot: 0,
+            changed: 0,
+            publisher: InlineBytes::new(*publisher)?,
+            signature: InlineBytes::new(signature.clone())?,
+            recovery: InlineBytes::new(recovery.to_vec())?,
             plugin: InlineBytes::new(id_digest(manifest.plugin_id()))?,
             state: INSTALLING,
             digest: InlineBytes::new(manifest.digest())?,
             principal: InlineBytes::new(principal.to_le_bytes())?,
             manifest: InlineBytes::new(manifest.to_bytes().to_vec())?,
         })
+    }
+
+    pub(super) fn save<P: PluginProgram>(
+        mut self,
+        g: &mut GovernanceTx<'_, P>,
+    ) -> Result<(), Error> {
+        self.sequence = self.sequence.checked_add(1).ok_or(Error::PluginConflict)?;
+        self.changed = g.now()?.unix_micros();
+        g.put_record(self.clone())?;
+        self.slot = self.sequence;
+        Ok(g.put_record(self)?)
+    }
+
+    pub(super) fn generation(&self) -> u64 {
+        self.generation
+    }
+
+    pub(super) fn publisher(&self) -> &[u8] {
+        self.publisher.as_bytes()
     }
 
     pub(crate) fn state(&self) -> PluginState {
@@ -136,16 +195,26 @@ impl PluginRecord {
         self.digest.as_bytes() == digest
     }
 
-    /// The plugin it records, its manifest decoded and validated again,
-    /// whose workload is `workload`.
-    pub(crate) fn installed(&self, workload: String) -> Result<InstalledPlugin, Error> {
+    /// Decode a committed manifest and restore its publisher evidence.
+    pub(crate) fn installed<P>(&self, home: &Home<P>) -> Result<InstalledPlugin, Error> {
         let principal: [u8; 16] = self
             .principal
             .as_bytes()
             .try_into()
             .map_err(|_| Error::ManifestRefused)?;
+        let mut manifest = PluginManifest::decode(self.manifest.as_bytes())?;
+        let publisher = self
+            .publisher()
+            .try_into()
+            .map_err(|_| Error::ManifestRefused)?;
+        manifest.proof = Some((publisher, self.signature.as_bytes().to_vec()));
+        let workload = names(home, manifest.plugin_id(), self.generation).workload;
         Ok(InstalledPlugin {
-            manifest: PluginManifest::decode(self.manifest.as_bytes())?,
+            generation: self.generation,
+            sequence: self.sequence,
+            changed: Timestamp::from_unix_micros(self.changed),
+            recovery: self.recovery.as_bytes().to_vec(),
+            manifest,
             principal: PrincipalId::from_le_bytes(principal),
             state: self.state(),
             workload,
@@ -158,5 +227,5 @@ pub(crate) fn read<P: PluginProgram>(
     g: &mut GovernanceTx<'_, P>,
     id: &PluginId,
 ) -> Result<Option<PluginRecord>, Error> {
-    Ok(g.record::<PluginRecord>(&key(id)?)?)
+    Ok(g.record::<PluginRecord>(&key(id, 0)?)?)
 }

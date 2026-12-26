@@ -1,13 +1,11 @@
 //! Where a plugin's standing is provisioned: the names it holds in both
-//! homes, the grants its manifest installs, its workload's registration
-//! and the two governance commits that claim and activate it.
+//! homes, its grants, and its workload's registration and retirement.
 use std::time::Duration;
 
 use worth_query_host::{Ability, Derivation, Domain, EntityId, Grant, GrantTarget, Home, Rights};
 use worth_sso::{IdentityHome, WorkloadKind, WorkloadSpec};
 
 use super::manifest::{GrantSpec, PluginId, PluginManifest};
-use super::record::{read, PluginProgram, PluginRecord, PluginState};
 use crate::intake_records::hex;
 use crate::Error;
 
@@ -27,7 +25,7 @@ const TOKEN_TTL: Duration = Duration::from_secs(300);
 
 /// Where a plugin's identity lives in both homes: its workload's name in
 /// the identity home, `plugin.<digest>`, 224 bits of a domain-separated
-/// digest of the home's whole id and the plugin's, and the directory key
+/// digest of the home id, generation and plugin id, and the directory key
 /// that names its principal in every home, `worth:workload:<workload>`.
 pub(super) struct Names {
     pub workload: String,
@@ -35,11 +33,12 @@ pub(super) struct Names {
     audience: String,
 }
 
-pub(super) fn names<P>(home: &Home<P>, id: &PluginId) -> Names {
+pub(super) fn names<P>(home: &Home<P>, id: &PluginId, generation: u64) -> Names {
     let home_id = home.home_id().to_bytes();
     let digest = Derivation::new(Domain::Effect)
         .fixed(b"worth.jobs.plugin_workload\0")
         .fixed(&home_id)
+        .fixed(&generation.to_le_bytes())
         .fixed(id.as_str().as_bytes())
         .finish();
     let workload = format!("plugin.{}", hex(digest.get(..28).unwrap_or_default()));
@@ -85,7 +84,10 @@ pub(super) fn grants_of<P>(
     let mut grants = Vec::new();
     for (i, spec) in manifest.grants().iter().enumerate() {
         let (bound, free) = split(spec);
-        let label = format!("worth.jobs.plugin\0{id}\0{i}");
+        let label = format!(
+            "worth.jobs.plugin\0{id}\0{}\0{i}",
+            hex(&principal.to_le_bytes())
+        );
         if !free.is_empty() {
             grants.push(Grant::allow(
                 g.grant_id(label.as_bytes()),
@@ -134,48 +136,4 @@ pub(super) fn retire(idp: &IdentityHome, names: &Names) -> Result<(), Error> {
         Ok(()) | Err(worth_sso::Error::ClientRefused) => Ok(()),
         Err(error) => Err(error.into()),
     }
-}
-
-/// Claims `manifest`'s id with an installing record, unless a record of
-/// it stands; answers the state its record is in.
-pub(super) fn claim<P: PluginProgram>(
-    home: &Home<P>,
-    manifest: &PluginManifest,
-    names: &Names,
-) -> Result<PluginState, Error> {
-    home.govern(|g| {
-        let principal = g.principal_id(&names.key);
-        match read(g, manifest.plugin_id())? {
-            None => {
-                g.put_record(PluginRecord::installing(manifest, principal)?)?;
-                Ok(PluginState::Installing)
-            }
-            Some(record) if !record.records(manifest.digest()) => Err(Error::PluginConflict),
-            Some(record) => Ok(record.state()),
-        }
-    })
-}
-
-/// Activates the principal of a plugin still installing `manifest`, with
-/// its grants, and marks it active, in one governance commit.
-pub(super) fn activate<P: PluginProgram>(
-    home: &Home<P>,
-    manifest: &PluginManifest,
-    names: &Names,
-) -> Result<(), Error> {
-    home.govern(|g| {
-        let mut record = read(g, manifest.plugin_id())?.ok_or(Error::UnknownPlugin)?;
-        match record.state() {
-            _ if !record.records(manifest.digest()) => return Err(Error::PluginConflict),
-            PluginState::Suspended => return Err(Error::PluginInactive),
-            PluginState::Active => return Ok(()),
-            PluginState::Installing => {}
-        }
-        let principal = g.set_principal(&names.key, true)?;
-        for grant in grants_of(home, manifest, principal) {
-            g.grant(&grant)?;
-        }
-        record.set(PluginState::Active);
-        Ok(g.put_record(record)?)
-    })
 }

@@ -95,6 +95,8 @@ pub fn spec(id: &str, key: &HybridSigningKey, purpose: PurposeId, lane: u64) -> 
         false => Vec::new(),
     };
     PluginManifestSpec {
+        version: 1,
+        sections: Vec::new(),
         plugin_id: id.into(),
         verifying_key: key.verifying_key().clone(),
         purpose,
@@ -209,7 +211,7 @@ impl World {
     /// Installs the plugin `spec` describes, which `key` signs for.
     pub fn install_spec(&self, key: HybridSigningKey, spec: PluginManifestSpec) -> Test<Plugin> {
         let signed = PluginManifest::new(spec)?.sign_pq(&self.publisher)?;
-        let manifest = PluginManifest::verify_pq(&signed, self.publisher.verifying_key())?;
+        let manifest = PluginManifest::verify_pq(&signed, self.publisher.verifying_key(), &[])?;
         let installed = PluginHost::install(&self.home, &self.idp, manifest)?;
         Ok(Plugin {
             key,

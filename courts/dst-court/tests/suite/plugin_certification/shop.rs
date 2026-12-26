@@ -148,6 +148,8 @@ pub fn key(label: &'static str) -> HybridSigningKey {
 pub fn manifest(key: &HybridSigningKey) -> PluginManifestSpec {
     let rights = |of: &[Ability]| Rights::of(of);
     PluginManifestSpec {
+        version: 1,
+        sections: Vec::new(),
         plugin_id: "mirror".into(),
         verifying_key: key.verifying_key().clone(),
         purpose: SYNC,

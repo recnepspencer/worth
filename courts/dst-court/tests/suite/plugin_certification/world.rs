@@ -23,6 +23,7 @@ use super::shop::{
 };
 
 mod admission;
+mod generations;
 
 const START: i64 = 1_700_000_000_000_000;
 
@@ -58,6 +59,7 @@ pub struct Shopfront {
     hook: Hook,
     lease_key: (LocalKmsProvider, KmsScope, worth_value::SecretEnvelope),
     key: HybridSigningKey,
+    publisher: HybridSigningKey,
     id: PluginId,
     principal: PrincipalId,
     owner: EntityId,
@@ -130,7 +132,7 @@ impl Shopfront {
             .and_then(|m| m.sign_pq(&publisher))
             .expect("signed");
         let verified =
-            PluginManifest::verify_pq(&signed, publisher.verifying_key()).expect("verified");
+            PluginManifest::verify_pq(&signed, publisher.verifying_key(), &[]).expect("verified");
         let installed = PluginHost::install(&home, &idp, verified).expect("installed");
         let (id, principal) = (installed.plugin_id().clone(), installed.principal());
         let g = home.governance();
@@ -202,6 +204,7 @@ impl Shopfront {
             hook,
             lease_key,
             key,
+            publisher,
             id,
             principal,
             owner,

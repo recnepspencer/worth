@@ -86,7 +86,8 @@ pub use lease::{JobLeaseToken, SignedJobLease};
 pub use outbound::{OutboundSigner, OutboundWebhooks, SignedWebhook, EFFECT_HEADER};
 pub use plugin::{
     GrantSpec, InstalledPlugin, PluginAdmission, PluginHost, PluginId, PluginManifest,
-    PluginManifestSpec, PluginProgram, PluginRecord, PluginSession, PluginState, WebhookRouteSpec,
+    PluginManifestSpec, PluginProgram, PluginRecord, PluginSection, PluginSession, PluginState,
+    SectionSchema, WebhookRouteSpec,
 };
 pub use record::uploads::{JobBlob, JobBlobs};
 pub use record::{JobId, JobRun, JobStatus};

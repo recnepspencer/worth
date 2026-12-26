@@ -78,7 +78,7 @@ fn an_install_cut_off_between_the_homes_activates_once_when_called_again() -> Te
         let signed =
             PluginManifest::new(spec("erp", &plugin, ERP, 0x4552_5001))?.sign_pq(&w.publisher)?;
         let root = w.publisher.verifying_key().clone();
-        let manifest = || PluginManifest::verify_pq(&signed, &root);
+        let manifest = || PluginManifest::verify_pq(&signed, &root, &[]);
         if PluginHost::install(&w.home, &w.idp, manifest()?).is_ok() {
             assert!(cut > 0, "some crash fell between the homes");
             return Ok(());

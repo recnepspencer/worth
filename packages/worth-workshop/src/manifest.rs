@@ -41,6 +41,8 @@ pub fn erp_sync_manifest(plugin_id: &str, key: &HybridVerifyingKey) -> PluginMan
         Ability::Write,
     ];
     PluginManifestSpec {
+        version: 1,
+        sections: Vec::new(),
         plugin_id: plugin_id.into(),
         verifying_key: key.clone(),
         purpose: ERP_SYNC,
@@ -66,6 +68,8 @@ pub fn erp_sync_manifest(plugin_id: &str, key: &HybridVerifyingKey) -> PluginMan
 /// reads orders but writes none.
 pub fn erp_pricing_manifest(plugin_id: &str, key: &HybridVerifyingKey) -> PluginManifestSpec {
     PluginManifestSpec {
+        version: 1,
+        sections: Vec::new(),
         plugin_id: plugin_id.into(),
         verifying_key: key.clone(),
         purpose: ERP_PRICING,

@@ -258,7 +258,7 @@ right that administers a branch, nor a branch's right on a scope or
 entity, and a staged one none to commit or write on `MAIN`.
 `PluginHost::install` claims the id with a home record, enrolls the
 plugin's workload in the identity home under a name digesting the home's
-whole id and the plugin's (`enroll_workload` answers the same
+whole id, plugin id and generation (`enroll_workload` answers the same
 registration again and refuses one made otherwise or revoked), then in
 one governance commit activates its principal with its grants. Each entry
 on a data target becomes two grants: the rights that only disclose
@@ -270,7 +270,15 @@ one call: its principal deactivated and its grants revoked in one commit,
 its workload revoked, so its leased results, new jobs and webhooks land
 nothing; the home's effect posture and every other plugin are untouched.
 Both converge when called again after a crash between the homes, and no
-registry lives outside the home. `PluginHost::serve_jobs` leases a lane's
+registry lives outside the home. The manifest's positive version and sorted
+typed sections are signed with its grants. Installation pins a publisher
+distinct from the workload. A higher version signed by that publisher
+can replace an active generation. A suspended generation requires a
+publisher signature over its workload, suspension sequence and manifest
+digest. Either transition provisions a new principal and workload, so
+the job's signed agent continues to fence old attempts after recovery.
+Governance appends the signed declaration and standing to the plugin's
+history whenever it changes the current record. `PluginHost::serve_jobs` leases a lane's
 jobs only to the plugin's own principal: a job of that lane enqueued for
 another agent ends refused. A `PluginSession` reads and acts as the
 plugin for its purpose and hands out no governance, home storage or raw

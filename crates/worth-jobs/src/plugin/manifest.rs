@@ -12,12 +12,13 @@ use worth_sso::{HybridSigningKey, HybridVerifyingKey};
 use worth_value::{decode_admitted, encode_column, InlineBytes};
 
 use super::codec::{budget, spec, wire, Signed, Wire};
+use super::section::{PluginSection, SectionSchema};
 use crate::intake_records::staging_valid;
 use crate::record::encode_target;
 use crate::{AdmissionMode, Error};
 
 /// Separates a manifest's signature from every other use of a key.
-const MANIFEST_DOMAIN: &[u8] = b"worth.jobs.plugin_manifest.v1\0";
+const MANIFEST_DOMAIN: &[u8] = b"worth.jobs.plugin_manifest.v2\0";
 /// The most bytes a manifest's canonical encoding may take.
 pub(crate) const MAX_MANIFEST: usize = 8 * 1024;
 pub(super) const MAX_ID: usize = 48;
@@ -111,6 +112,10 @@ impl PluginAdmission {
 // v2-guard: plain-data
 #[derive(Clone, Debug)]
 pub struct PluginManifestSpec {
+    /// Positive and strictly increasing within a plugin id.
+    pub version: u64,
+    /// Up to 16 distinct keys, sorted before signing.
+    pub sections: Vec<PluginSection>,
     pub plugin_id: String,
     pub verifying_key: HybridVerifyingKey,
     pub purpose: PurposeId,
@@ -127,6 +132,7 @@ pub struct PluginManifest {
     id: PluginId,
     spec: PluginManifestSpec,
     body: Vec<u8>,
+    pub(super) proof: Option<([u8; 32], Vec<u8>)>,
 }
 
 impl PluginManifest {
@@ -136,7 +142,8 @@ impl PluginManifest {
     /// or too many entries, and with
     /// [`Error::PluginOverPrivileged`] for a right that administers a
     /// branch, or a staged plugin's right to commit or write on `MAIN`.
-    pub fn new(spec: PluginManifestSpec) -> Result<Self, Error> {
+    pub fn new(mut spec: PluginManifestSpec) -> Result<Self, Error> {
+        PluginSection::canonicalize(&mut spec.sections)?;
         let id = PluginId::new(&spec.plugin_id)?;
         let distinct = |n: usize, mut keys: Vec<Vec<u8>>| {
             keys.sort();
@@ -153,7 +160,8 @@ impl PluginManifest {
             .webhooks
             .iter()
             .map(|w| w.provider.clone().into_bytes());
-        let valid = spec.grants.len() <= MAX_GRANTS
+        let valid = spec.version > 0
+            && spec.grants.len() <= MAX_GRANTS
             && spec.effects.len() <= MAX_LANES
             && spec.webhooks.len() <= MAX_WEBHOOKS
             && distinct(spec.grants.len(), grants)
@@ -184,13 +192,28 @@ impl PluginManifest {
         if body.len() > MAX_MANIFEST {
             return Err(Error::ManifestRefused);
         }
-        Ok(Self { id, spec, body })
+        Ok(Self {
+            id,
+            spec,
+            body,
+            proof: None,
+        })
     }
 
     /// The manifest's canonical bytes, signed by `publisher` in the
     /// manifest domain: what [`Self::verify_pq`] accepts.
     pub fn sign_pq(&self, publisher: &HybridSigningKey) -> Result<Vec<u8>, Error> {
         let signature = publisher.sign_in_domain(MANIFEST_DOMAIN, &self.body)?;
+        self.envelope(signature)
+    }
+
+    /// Original signed envelope retained for independent audit.
+    pub fn signed_bytes(&self) -> Result<Vec<u8>, Error> {
+        let (_, signature) = self.proof.as_ref().ok_or(Error::ManifestRefused)?;
+        self.envelope(signature.clone())
+    }
+
+    fn envelope(&self, signature: Vec<u8>) -> Result<Vec<u8>, Error> {
         let signed = Signed {
             manifest: InlineBytes::try_new(self.body.clone())?,
             signature: InlineBytes::try_new(signature)?,
@@ -201,15 +224,31 @@ impl PluginManifest {
     /// The manifest `signed` carries, once both halves of `trust_root`'s
     /// signature verify over its exact bytes, they decode within a bounded
     /// budget, and it validates as [`Self::new`] decides. Every refusal of
-    /// the signature or encoding reads alike.
-    pub fn verify_pq(signed: &[u8], trust_root: &HybridVerifyingKey) -> Result<Self, Error> {
+    /// the signature or encoding reads alike. Every section requires exactly
+    /// one matching host schema. The workload cannot be its own publisher.
+    pub fn verify_pq(
+        signed: &[u8],
+        trust_root: &HybridVerifyingKey,
+        schemas: &[SectionSchema<'_>],
+    ) -> Result<Self, Error> {
         let refused = |_| Error::ManifestRefused;
         let signed = decode_admitted::<Signed>(signed, budget()).map_err(refused)?;
         let body = signed.manifest.as_bytes();
         trust_root
             .verify_in_domain(MANIFEST_DOMAIN, body, signed.signature.as_bytes())
             .map_err(|_| Error::ManifestRefused)?;
-        Self::decode(body)
+        let mut manifest = Self::decode(body)?;
+        if trust_root.key_id() == manifest.verifying_key().key_id() {
+            return Err(Error::ManifestRefused);
+        }
+        for section in manifest.sections() {
+            section.admit(schemas)?;
+        }
+        manifest.proof = Some((
+            trust_root.key_id().to_bytes(),
+            signed.signature.as_bytes().to_vec(),
+        ));
+        Ok(manifest)
     }
 
     /// The manifest whose canonical bytes are `body`, validated again.
@@ -221,6 +260,14 @@ impl PluginManifest {
             true => Ok(manifest),
             false => Err(Error::ManifestRefused),
         }
+    }
+
+    pub fn version(&self) -> u64 {
+        self.spec.version
+    }
+
+    pub fn sections(&self) -> &[PluginSection] {
+        &self.spec.sections
     }
 
     pub fn plugin_id(&self) -> &PluginId {

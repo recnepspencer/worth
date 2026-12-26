@@ -14,6 +14,7 @@ mod suite {
     mod plugin_lifecycle;
     mod plugin_mart;
     mod plugin_recovery;
+    mod plugin_versions;
     mod plugin_world;
     mod sealed_surface;
     mod staging_jobs;

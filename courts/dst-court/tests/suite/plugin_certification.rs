@@ -140,3 +140,7 @@ fn each_adversary_fails_the_check_of_the_fence_it_goes_around() {
         assert_eq!(report.passed(), 11, "{plugin:?}");
     }
 }
+
+pub(super) fn replay_plugin_leases(seed: u64) {
+    Shopfront::open(Plugin::Honest, seed).replay_generations(seed);
+}

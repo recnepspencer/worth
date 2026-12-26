@@ -147,7 +147,7 @@ fn a_suspension_between_claim_and_registration_leaves_no_workload_that_mints() -
     let plugin = key("plugin")?;
     let signed =
         PluginManifest::new(spec("erp", &plugin, ERP, 0x4552_5001))?.sign_pq(&w.publisher)?;
-    let manifest = PluginManifest::verify_pq(&signed, w.publisher.verifying_key())?;
+    let manifest = PluginManifest::verify_pq(&signed, w.publisher.verifying_key(), &[])?;
     let id = PluginId::new("erp")?;
     let ((entered_at, entered), (release, released)) = (sync_channel(1), sync_channel(1));
     let installed = thread::scope(|scope| -> Test<Result<(), String>> {
