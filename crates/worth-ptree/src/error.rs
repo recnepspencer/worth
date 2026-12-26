@@ -22,7 +22,7 @@ impl fmt::Display for Error {
         match self {
             Self::CoordinateOutOfRange { coordinate } => write!(
                 formatter,
-                "coordinate {coordinate} lies outside the spatial grid's range of -2^30..2^30; rescale the geometry",
+                "coordinate {coordinate} is outside the box’s grid encoding; use integer coordinates in -2^30..2^30 or quantize finite bounds",
             ),
             Self::InvertedBox => formatter
                 .write_str("a box's minimum corner exceeds its maximum; pass the corners in order"),

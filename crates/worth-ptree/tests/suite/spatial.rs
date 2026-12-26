@@ -1,4 +1,5 @@
 //! The hierarchical grid finds every overlapping box and prunes the rest.
+use std::io::Write;
 use worth_ptree::{Aabb, Error, HeapNodeStore, SpatialIndex};
 
 use crate::Seed;
@@ -72,4 +73,171 @@ fn boxes_outside_the_grid_or_inverted_are_refused() {
         })
     );
     assert_eq!(Aabb::new([5, 0, 0], [4, 0, 0]), Err(Error::InvertedBox));
+}
+
+fn pruning(start: f64, spacing: f64, width: f64) {
+    check_pruning(width, |i| [start + f64::from(i) * spacing; 3]);
+}
+
+fn check_pruning(width: f64, corner: impl Fn(i32) -> [f64; 3]) {
+    let boxes: Vec<_> = (0..500)
+        .map(|i| {
+            // A collapsed Morton key must not get spatial order for free from IDs.
+            let lo = corner(i * 137 % 500);
+            (lo, lo.map(|x| x + width))
+        })
+        .collect();
+    let mut index = SpatialIndex::new(HeapNodeStore::new());
+    for (i, &(lo, hi)) in boxes.iter().enumerate() {
+        index = index.insert(i, Aabb::quantize(lo, hi).unwrap()).unwrap();
+    }
+    let (lo, hi) = boxes[250];
+    let mut hits = Vec::new();
+    let mut raw = 0;
+    let stats = index
+        .query_with_stats(&Aabb::quantize(lo, hi).unwrap(), |&i, _| {
+            raw += 1;
+            let (a, b) = boxes[i];
+            if (0..3).all(|axis| a[axis] <= hi[axis] && lo[axis] <= b[axis]) {
+                hits.push(i);
+            }
+        })
+        .unwrap();
+    writeln!(
+        std::io::stdout().lock(),
+        "500 boxes probe={lo:?} width={width} {stats:?} raw={raw} exact={}",
+        hits.len()
+    )
+    .unwrap();
+    assert_eq!(hits, [250]);
+    assert_eq!(stats.candidates, raw);
+    assert!(raw <= 8);
+    assert!(stats.leaf_entries < 100);
+}
+
+#[test]
+fn normalized_boxes_prune_before_refinement() {
+    pruning(-0.999, 0.004, 0.002);
+}
+
+#[test]
+fn large_boxes_prune_before_refinement() {
+    pruning(0., 20., 10.);
+}
+
+#[test]
+fn micro_and_macro_coordinates_prune_before_refinement() {
+    pruning(-0.05, 0.0002, 0.0001);
+    pruning(0.000001, 0.000000004, 0.000000002);
+    check_pruning(10_000., |i| {
+        let x = -1_000_000. + f64::from(i % 100) * 20_000.;
+        [x, f64::from(i / 100) * 20_000., x]
+    });
+}
+
+#[test]
+fn finite_closed_covers_never_lose_a_scan_hit() {
+    let tiny = f64::from_bits(1);
+    let intervals = [
+        (-f64::MAX, f64::MAX),
+        (-2000., -1000.),
+        (-1., 1.),
+        (-1., -tiny),
+        (-tiny, -0.),
+        (0., 0.),
+        (tiny, tiny),
+        (0., 1.),
+        (1., 1.0001),
+        (1000., 2000.),
+        (2000., 12000.),
+        (1e6, 1e6 + 1e4),
+        (f64::MAX, f64::MAX),
+    ];
+    let boxes: Vec<_> = intervals
+        .iter()
+        .flat_map(|&(x, u)| {
+            intervals
+                .iter()
+                .map(move |&(y, v)| ([x, y, -v], [u, v, -y]))
+        })
+        .collect();
+    let mut index = SpatialIndex::new(HeapNodeStore::new());
+    for (i, &(lo, hi)) in boxes.iter().enumerate() {
+        let area = Aabb::quantize(lo, hi).unwrap();
+        assert_eq!(Aabb::new(area.min(), area.max()), Ok(area));
+        index = index.insert(i, area).unwrap();
+    }
+    for &(lo, hi) in &boxes {
+        let mut candidates = vec![false; boxes.len()];
+        index
+            .query(&Aabb::quantize(lo, hi).unwrap(), |&i, _| {
+                candidates[i] = true
+            })
+            .unwrap();
+        for (i, &(a, b)) in boxes.iter().enumerate() {
+            if (0..3).all(|d| a[d] <= hi[d] && lo[d] <= b[d]) {
+                assert!(candidates[i], "missed {a:?}..{b:?} for {lo:?}..{hi:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn invalid_endpoints_are_refused_before_binning() {
+    for x in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        assert!(Aabb::quantize([x; 3], [1.; 3]).is_none());
+        assert!(Aabb::quantize([0.; 3], [x; 3]).is_none());
+    }
+    assert!(Aabb::quantize([1.0_f64.next_up(); 3], [1.; 3]).is_none());
+    let zero = Aabb::quantize([0.; 3], [0.; 3]).unwrap();
+    assert!(Aabb::new([0; 3], zero.max()).is_err());
+    assert_eq!(Some(zero), Aabb::quantize([-0.; 3], [-0.; 3]));
+}
+
+#[test]
+fn saturated_integer_postings_survive_mixed_summaries_and_remove_by_original_key() {
+    for (limit, far) in [(1_073_741_823, 1e100), (-1_073_741_823, -1e100)] {
+        let old = aabb([limit; 3], [limit; 3]);
+        let query = Aabb::quantize([far; 3], [far; 3]).unwrap();
+        let local = Aabb::quantize([-1.; 3], [1.; 3]).unwrap();
+        let index = SpatialIndex::new(HeapNodeStore::new())
+            .insert(1, old)
+            .unwrap()
+            .insert(2, local)
+            .unwrap();
+        let mut hits = Vec::new();
+        index.query(&query, |&id, _| hits.push(id)).unwrap();
+        assert_eq!(hits, [1]);
+        let moved = index.remove(1, &old).unwrap().insert(1, query).unwrap();
+        assert_eq!(moved.len(), 2);
+        assert_eq!(
+            moved.query_with_stats(&old, |_, _| {}).unwrap().candidates,
+            1
+        );
+    }
+}
+
+#[test]
+fn binary64_bins_match_the_lean_vector() {
+    fn vector(prefix: &str) -> Vec<i64> {
+        include_str!("../../../../proofs/lean/relational/SpatialGrid.lean")
+            .lines()
+            .find_map(|line| line.strip_prefix(prefix))
+            .unwrap()
+            .trim_matches(['[', ']'])
+            .split(", ")
+            .map(|s| s.parse().unwrap())
+            .collect()
+    }
+    let bins: Vec<_> = vector("def ranks : List Int := ")
+        .into_iter()
+        .map(|rank| {
+            let x = f64::from_bits(rank.unsigned_abs());
+            let x = if rank < 0 { -x } else { x };
+            let point = Aabb::quantize([x; 3], [x; 3]).unwrap();
+            assert_eq!(point.min(), point.max());
+            point.min()[0]
+        })
+        .collect();
+    assert_eq!(bins, vector("def bins : List Int := "));
 }

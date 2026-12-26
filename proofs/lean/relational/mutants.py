@@ -21,6 +21,10 @@ LAKE = pathlib.Path.home() / ".elan" / "bin" / "lake"
 
 # (label, file, production text (exactly once), mutant text)
 MUTANTS: list[tuple[str, str, str, str]] = [
+    ("grid: lose negative order", "SpatialGrid.lean", "rank / 2048", "Int.ofNat rank.natAbs / 2048"),
+    ("grid: collapse precision", "SpatialGrid.lean", "rank / 2048", "rank / 4096"),
+    ("grid: shrink high bin", "SpatialGrid.lean", "≤ cell (hi i)", "≤ cell (hi i) - 1"),
+    ("grid: discard contact", "SpatialGrid.lean", "≤ cell (b i)", "< cell (b i)"),
     ("discovery: omit strict rank guard", "Discovery.lean", "decide (e.1 < e.2)", "true"),
     ("discovery: lose empty retry witness", "Discovery.lean",
      "base + (first + second.getD 0), true", "base + (first + second.getD 0), second.isSome"),

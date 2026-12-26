@@ -1,14 +1,8 @@
-//! Spatial boxes as the integer grid a relational spatial index places:
-//! each declared `SpatialBox<D>` widens outward to whole grid units on
-//! every axis (missing axes are `0..=0`), so the grid answers a superset
-//! that the exact box test then narrows.
+//! Pad absent axes with zero and use the same closed cover for postings and probes.
 
 use worth_query_decl::{decode_atomic, SpatialBox};
 use worth_relational::Aabb;
 use worth_value::Value;
-
-/// Grid coordinates stay inside the spatial index's range: `2^30 - 1`.
-const LIMIT: f64 = 1_073_741_823.0;
 
 /// The `[min, max]` corners of an encoded `SpatialBox` of `axes` axes,
 /// padded to three axes.
@@ -29,32 +23,7 @@ pub(crate) fn bounds(value: &Value, axes: u8) -> Option<([f64; 3], [f64; 3])> {
 
 /// The grid box covering `bounds`.
 pub(crate) fn grid((min, max): ([f64; 3], [f64; 3])) -> Option<Aabb> {
-    let clamp = |value: f64| whole(value.clamp(-LIMIT, LIMIT));
-    Aabb::new(min.map(|v| clamp(v.floor())), max.map(|v| clamp(v.ceil()))).ok()
-}
-
-/// `value`, a whole number of grid units within `LIMIT` (or NaN), as the
-/// integer it is: bit for bit what a float-to-integer cast reads, NaN as
-/// zero, and a fraction (never present here) truncated toward zero.
-fn whole(value: f64) -> i64 {
-    const FRACTION_BITS: u64 = 52;
-    const BIAS: u64 = 1023;
-    let bits = value.to_bits();
-    let exponent = (bits >> FRACTION_BITS) & 0x7FF;
-    if value.is_nan() || exponent < BIAS {
-        return 0;
-    }
-    let fraction = (bits & ((1 << FRACTION_BITS) - 1)) | (1 << FRACTION_BITS);
-    // Within `LIMIT` the exponent is under 30, so nothing saturates.
-    let magnitude = FRACTION_BITS
-        .checked_sub(exponent - BIAS)
-        .map_or(i64::MAX, |drop| {
-            i64::try_from(fraction >> drop).unwrap_or(i64::MAX)
-        });
-    match value.is_sign_negative() {
-        true => -magnitude,
-        false => magnitude,
-    }
+    Aabb::quantize(min, max)
 }
 
 /// Six grid coordinates followed by the optional equality key.

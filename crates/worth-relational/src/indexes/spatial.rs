@@ -55,12 +55,8 @@ impl GridIndex {
             if before == after {
                 continue;
             }
-            if let Some(old) = before {
-                edits.push(SpatialEdit::Remove(entity, old));
-            }
-            if let Some(new) = after {
-                edits.push(SpatialEdit::Put(entity, new));
-            }
+            edits.extend(before.map(|old| SpatialEdit::Remove(entity, old)));
+            edits.extend(after.map(|new| SpatialEdit::Put(entity, new)));
         }
         self.0 = self.0.edit_batch(edits)?;
         Ok(())
