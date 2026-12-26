@@ -1,8 +1,6 @@
-//! The rank projection is private to the graph source. Its keys sort by
-//! owner cluster, root table and authored position. The output aspect
-//! never participates in selecting a prefix.
-
+//! Graph-private prefixes sort by owner cluster, root table and position.
 mod point;
+mod predecessor;
 
 use worth_id::{EntityId, SchemaAspectId, TableId};
 use worth_value::Value;
@@ -35,11 +33,9 @@ impl DerivedDecl {
     }
 
     pub(crate) fn inherited_index(table: TableId, field: SchemaAspectId) -> (AspectDecl, Self) {
+        let key = worth_id::name_id("inherited-rank", &table.get().to_string());
         let aspect = AspectDecl::field(
-            SchemaAspectId::new(worth_id::name_id(
-                "inherited-rank",
-                &table.get().to_string(),
-            )),
+            SchemaAspectId::new(key),
             table,
             worth_authz::FieldPolicy::Open,
         );
@@ -125,8 +121,7 @@ impl DerivedReads<'_, '_> {
         if let Order::Ranked { field, stage, .. } = decl.order {
             let rank = self.subject_rank(field)?;
             self.position = Some(Position::Ranked { rank, stage });
-            // A declared prerequisite is a graph dependency even when
-            // the body only uses it indirectly through a probe.
+            // Probes depend on the declared prerequisite too.
             if let Some((source, _)) = decl.footprint_binding() {
                 self.produced(self.subject, source)?;
             }
@@ -134,8 +129,7 @@ impl DerivedReads<'_, '_> {
             self.position = decl.terminal.map(Position::Terminal);
         }
         if decl.keyed() {
-            // Even a constant writer must move its children with its scope
-            // and pass root reorders on to its descendants.
+            // Propagate scope and rank moves even through constant writers.
             self.placement(self.subject)?;
             self.rank()?;
         }
@@ -157,7 +151,7 @@ impl DerivedReads<'_, '_> {
         Ok(self.inherited_rank(self.subject)?.map(|r| r.rank))
     }
 
-    fn inherited_rank(
+    pub(crate) fn inherited_rank(
         &mut self,
         id: EntityId,
     ) -> Result<Option<crate::rows::RootRank>, Unproduced> {
@@ -245,7 +239,7 @@ impl DerivedReads<'_, '_> {
         query: IndexQuery,
     ) -> Result<Vec<EntityId>, Unproduced> {
         let mut ids = Vec::new();
-        self.read_partition(owner, aspect, query, ProbeRows::All(&mut ids), false)?;
+        self.read_partition(owner, aspect, query, ProbeRows::All(&mut ids, None), false)?;
         Ok(ids)
     }
 
@@ -258,7 +252,7 @@ impl DerivedReads<'_, '_> {
         query: IndexQuery,
     ) -> Result<Vec<EntityId>, Unproduced> {
         let mut ids = Vec::new();
-        self.read_partition(owner, aspect, query, ProbeRows::All(&mut ids), true)?;
+        self.read_partition(owner, aspect, query, ProbeRows::All(&mut ids, None), true)?;
         Ok(ids)
     }
 
@@ -293,6 +287,9 @@ impl DerivedReads<'_, '_> {
             .aspect(aspect)
             .map_err(|_| Unproduced::refused("unknown index"))?;
         let table = index.table();
+        if matches!(rows, ProbeRows::All(_, Some(_))) && !self.schema.emitted(table) {
+            return Err(Unproduced::refused("expected an index on emitted rows"));
+        }
         if let Some(rank) = self.schema.rank_field(table) {
             self.admit_fields(rank)?;
         }
@@ -305,6 +302,9 @@ impl DerivedReads<'_, '_> {
         }
         let mut indexes = self.schema.indexes().iter();
         if !indexes.any(|decl| match (decl, &query) {
+            (IndexDecl::Multikey { .. }, IndexQuery::Exact(_) | IndexQuery::Range(..)) => {
+                decl.aspect() == aspect && self.schema.emitted(table)
+            }
             (IndexDecl::Interval { .. }, IndexQuery::Stab(_))
             | (IndexDecl::Spatial { .. }, IndexQuery::Overlap(..))
             | (IndexDecl::Ordered { .. }, IndexQuery::Neighbor { .. }) => decl.aspect() == aspect,
@@ -313,10 +313,9 @@ impl DerivedReads<'_, '_> {
             return Err(Unproduced::refused("probe requires its index"));
         }
         let mut limit = match self.position {
-            Some(Position::Ranked { rank, .. }) if earlier => rank.checked_sub(1),
-            Some(Position::Ranked { rank, .. }) => Some(rank),
-            Some(Position::Terminal(_)) | None if earlier => return Err(self.out_of_order()),
-            Some(Position::Terminal(_)) | None => Some(u64::MAX),
+            Some(Position::Ranked { rank, .. }) => rank.checked_sub(u64::from(earlier)),
+            None | Some(Position::Terminal(_)) if earlier => return Err(self.out_of_order()),
+            None | Some(Position::Terminal(_)) => Some(u64::MAX),
         };
         // A physical key may itself be a settled scalar, or a fixed
         // projection over several such outputs. Each bounds the prefix.
