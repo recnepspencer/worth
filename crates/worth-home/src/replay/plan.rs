@@ -158,13 +158,24 @@ impl Home {
         // included) stamps every row it writes, the merged ones too.
         tx.record_movement(kind);
         tx.set_advance(advancing);
+        // Preserve the recorded phase in either direction. Only the
+        // automatic retirement (or its inverse) may bypass row admission.
+        let cleanup = writes
+            .iter()
+            .filter(|w| {
+                w.phase != worth_relational::AUTHORED
+                    && tx.schema().authored_witnesses(w.key.entity().table())
+                    && (w.key.bundled() || w.key == directory_key(w.key.entity()))
+            })
+            .map(|w| w.key)
+            .collect();
         let merged = self.three_way_on(
             &mut tx,
             rows,
             &keys,
             (choices, &BTreeSet::new()),
             shared,
-            crate::merge_inputs::Planning::Compute,
+            crate::merge_inputs::Planning::Replay(cleanup),
         );
         if !matches!(&merged, Ok(conflicts) if conflicts.is_empty())
             && let Some(by) = by

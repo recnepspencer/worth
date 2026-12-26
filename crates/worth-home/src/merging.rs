@@ -12,7 +12,7 @@ use std::collections::BTreeSet;
 use worth_id::{BranchId, CommitId};
 use worth_relational::{
     merge_rows, reconcile_holders, Advance, Advancing, MergeConflict, MergeSides, Resolutions,
-    RowKey, RowSpace, SharedCounters, Transition, Tx,
+    RowKey, RowRead, RowSpace, SharedCounters, Transition, Tx,
 };
 
 /// What merging would do now.
@@ -110,7 +110,12 @@ impl Home {
             target_descends,
             single_parent: !tx.is_merging(),
         };
+        let mut replay = None;
         let mut outcome = match planning {
+            Planning::Replay(cleanup) => {
+                replay = Some(cleanup);
+                merge_rows(schema, &sides, &keys, resolutions, &mut shared)?
+            }
             Planning::Reuse(plan) => {
                 shared = plan.counters;
                 plan.rows
@@ -137,7 +142,16 @@ impl Home {
         // counter events changes without changing the total.
         let restamp = target_descends || !sides.single_parent;
         let clock = tx.commit_clock()?;
+        let changes = crate::merge_touches::Changes::from_bases(rows.0, rows.1);
         for (key, after) in &mut outcome.writes {
+            let cleanup = match &replay {
+                Some(keys) => keys.contains(key) && rows.1.row(key)? == *after,
+                None => after.is_none() && changes.retired(schema, key)?,
+            };
+            if cleanup && !tx.decided(key) {
+                tx.apply_witness_cleanup(*key, after.clone(), restamp)?;
+                continue;
+            }
             if sides.single_parent
                 && worth_relational::is_lineage_row(key)
                 && let Some(cell) = after

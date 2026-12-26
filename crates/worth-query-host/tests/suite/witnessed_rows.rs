@@ -72,7 +72,7 @@ worth_program! {
     pub struct Yard;
     name: "yard.core",
     entities: [Part, Clash, Chunk],
-    actions: [Edit],
+    actions: [Edit, Sign],
     producers: [Meet, ClashCount, Report],
     queries: [Clashes, Chunks],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
@@ -203,3 +203,13 @@ fn clashes(pin: &PinnedSnapshot<Yard>) -> Vec<(EntityId, u64)> {
     rows.map(|row| (row.id().unwrap().id(), row.decode().unwrap().gap))
         .collect()
 }
+
+const APPROVAL: worth_query_decl::QuorumExpr = worth_query_decl::QuorumExpr::AtLeast {
+    count: std::num::NonZeroU8::MIN,
+    ability: Ability::Approve,
+    distinct_from_authors: true,
+};
+
+#[derive(WorthAction)]
+#[worth(action = "yard.sign", writes(Part, Chunk), quorum=APPROVAL)]
+pub struct Sign {}

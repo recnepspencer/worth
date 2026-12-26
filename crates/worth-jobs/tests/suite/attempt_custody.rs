@@ -127,12 +127,30 @@ fn admission_attaches_the_worker_ticket_under_its_placed_agent_and_input() -> Te
         row = Some(id);
         Ok(())
     })?;
+    let row = row.ok_or("missing output")?;
     let mut data = Vec::new();
     s.session(s.w.people.reader)?
         .pin()?
-        .open_blob(row.ok_or("missing output")?, Published::DATA)?
+        .open_blob(row, Published::DATA)?
         .ok_or("missing attachment")?
         .read_to_end(&mut data)?;
     assert_eq!(data, b"worker output");
+
+    use worth_query_host::{Ability, Grant, GrantTarget, Rights};
+    let reader = s.w.people.reader;
+    let g = s.w.home.governance();
+    g.revoke(GrantTarget::Scope(SCOPE), g.grant_id(b"reader"))?;
+    g.grant(&Grant::allow(
+        g.grant_id(b"input only"),
+        reader,
+        Rights::of(&[Ability::Read]),
+        GrantTarget::Entity(input.id()),
+    ))?;
+    let partial = s.session(reader)?.pin()?;
+    assert!(partial.exists(input)?);
+    assert!(!partial.exists(row)?);
+    assert!(
+        matches!(partial.open_blob(row, Published::DATA), Err(worth_query_host::Error::NotFound(id)) if id == row.id())
+    );
     Ok(())
 }
