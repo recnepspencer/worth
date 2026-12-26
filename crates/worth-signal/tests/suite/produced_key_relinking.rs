@@ -206,7 +206,9 @@ fn hydration_refuses_a_settled_scan_that_does_not_read_a_producer_inside_its_ran
     let (mut cold, ..) = declare();
     assert_eq!(
         cold.hydrate_settled(stale),
-        Err(Error::InvalidSettled { node: scan })
+        Err(worth_signal::StoreFault::Domain(Error::InvalidSettled {
+            node: scan
+        }))
     );
     cold.hydrate_settled(parts).expect("hydrate");
     assert_eq!(cold.peek(scan).expect("peek"), Some(&44));

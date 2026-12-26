@@ -32,6 +32,7 @@ mod delivery;
 mod edge;
 mod error;
 mod graph;
+mod ids;
 mod kernel;
 mod time;
 
@@ -39,17 +40,17 @@ pub use delivery::{
     Delivery, DeliveryCursor, DeliveryWindow, DirtySignal, SharedWindow, SubscriberId, Wakes,
 };
 pub use edge::{
-    Aged, EdgeGraph, FlightLook, FlightPolicy, FlightTable, FlightTicket, Joined, Landing, Lineage,
-    Obligation, ObligationPool, ObligationTicket, Once,
+    EdgeGraph, FlightLook, FlightPolicy, FlightTable, FlightTicket, Joined, Landing, Lineage,
+    Obligation, ObligationPool, ObligationTicket, OnceFlightTable, OnceFlightTicket,
 };
-pub use error::Error;
+pub use error::{Error, StoreFault};
 pub use graph::{
     AsyncPolicy, AttemptId, Backoff, Batch, CausalBudget, Cause, Command, Completion,
     CompletionToken, EvaluatedWave, EvaluationMode, Explanation, External, Graph, GraphKey,
     GraphRow, GraphStore, GraphValue, History, Impact, ImpactSeed, Invalidation, InvalidationCost,
-    NoRegions, NodeId, NodeSpec, ObligationParts, OutsidePhase, Pending, Phase, Pure, ReadRole,
-    Reading, Reads, ReadsClear, RetryLimit, RetryPolicy, RowChange, Serving, SettleReport,
-    SettledNode, SettledParts, SettledRead, SettledShape, Settlement, Signal, SourceId,
-    SourceLayout, Supersede,
+    NoRegions, NodeSpec, ObligationParts, OutsidePhase, Pending, Phase, Pure, ReadRole, Reading,
+    Reads, ReadsClear, RetryLimit, RetryPolicy, RowChange, Serving, SettleReport, SettledNode,
+    SettledParts, SettledRead, SettledShape, Settlement, Signal, SourceLayout, Supersede,
 };
+pub use ids::{NodeId, SourceId};
 pub use time::{Decision, Gate, MissedTicks, Temporal, TemporalState, Tick, TickSpan};

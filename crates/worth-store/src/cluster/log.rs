@@ -234,11 +234,14 @@ impl ClusterStore {
         } else {
             Vec::new()
         };
-        let (lsn, _) = self.wal.reserve(
-            std::slice::from_mut(&mut record),
-            holds,
-            decode(bytes)?.barrier,
-        )?;
+        let class = if decode(bytes)?.barrier {
+            crate::AdmissionClass::Maintenance
+        } else {
+            crate::AdmissionClass::Normal
+        };
+        let (lsn, _) = self
+            .wal
+            .reserve(std::slice::from_mut(&mut record), holds, class)?;
         self.wal.drive(lsn, Need::Durable)?;
         if lsn != point.lsn || self.wal.synced_through() != lsn {
             return self.checked(Err(Error::ForeignCommit));

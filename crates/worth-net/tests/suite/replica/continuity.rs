@@ -126,7 +126,7 @@ fn reclaimed_upload_requires_reseed_on_reconnect() -> Test {
 
 #[test]
 fn route_retries_only_its_own_offer_and_empty_resume_resets_placement() -> Test {
-    use worth_query_host::Error;
+    use worth_query_host::{Error, StoreError};
     let w = World::new()?;
     let site = site(&w, &Keys::new()?, &Keys::new()?)?;
     let r = open_replica(&w, &RamDisk::new(), &site)?;
@@ -142,7 +142,7 @@ fn route_retries_only_its_own_offer_and_empty_resume_resets_placement() -> Test 
     let replacement = source.connect(w.reader, [2; 32], || {})?;
     assert!(matches!(
         first.acknowledge(&source, &prior, None),
-        Err(Error::ReplicaRole)
+        Err(Error::Store(e)) if matches!(&*e, StoreError::ReplicaRole)
     ));
     replacement.acknowledge(&source, &prior, None)?;
     assert_eq!(
@@ -157,11 +157,11 @@ fn route_retries_only_its_own_offer_and_empty_resume_resets_placement() -> Test 
     assert!(recovered.next(&source, &end)?.is_none());
     assert!(matches!(
         recovered.acknowledge(&source, &prior, None),
-        Err(Error::OutsideCoverage)
+        Err(Error::Store(e)) if matches!(&*e, StoreError::OutsideCoverage)
     ));
     assert!(matches!(
         recovered.next(&source, &end),
-        Err(Error::OutsideCoverage)
+        Err(Error::Store(e)) if matches!(&*e, StoreError::OutsideCoverage)
     ));
     let (reset, _) = source.next(w.reader, &[])?.ok_or("no reset")?;
     assert_eq!(reset.lsn(), point.lsn());
@@ -169,7 +169,7 @@ fn route_retries_only_its_own_offer_and_empty_resume_resets_placement() -> Test 
     assert!(!recovered.current()?);
     assert!(matches!(
         source.next(w.reader, &end),
-        Err(Error::OutsideCoverage)
+        Err(Error::Store(e)) if matches!(&*e, StoreError::OutsideCoverage)
     ));
     assert_eq!(w.home.session(w.author)?.replicated_row(w.row)?.balance, 71);
     assert_eq!(source.released_rows(), 0);
@@ -178,7 +178,7 @@ fn route_retries_only_its_own_offer_and_empty_resume_resets_placement() -> Test 
 
 #[test]
 fn authenticated_other_history_at_the_tip_requires_explicit_reseed() -> Test {
-    use worth_query_host::Error;
+    use worth_query_host::{Error, StoreError};
     let (server, client) = (Keys::new()?, Keys::new()?);
     let old = World::new()?;
     let old_site = site(&old, &server, &client)?;
@@ -197,7 +197,7 @@ fn authenticated_other_history_at_the_tip_requires_explicit_reseed() -> Test {
     w.balance(92)?;
     assert!(matches!(
         source.next(w.reader, &resume),
-        Err(Error::OutsideCoverage)
+        Err(Error::Store(e)) if matches!(&*e, StoreError::OutsideCoverage)
     ));
     let (local, _) = source.next(w.reader, &[])?.ok_or("new base")?;
     assert_eq!(stale.lsn(), local.lsn());
@@ -208,11 +208,11 @@ fn authenticated_other_history_at_the_tip_requires_explicit_reseed() -> Test {
     *forged.first_mut().ok_or("missing token")? ^= 1;
     assert!(matches!(
         route.acknowledge(&source, &forged, None),
-        Err(Error::ReplicaRole)
+        Err(Error::Store(e)) if matches!(&*e, StoreError::ReplicaRole)
     ));
     assert!(matches!(
         route.acknowledge(&source, &resume, None),
-        Err(Error::OutsideCoverage)
+        Err(Error::Store(e)) if matches!(&*e, StoreError::OutsideCoverage)
     ));
     drop(route);
     let mut link = Link::new(&w, &server, &client, &r)?;
@@ -258,7 +258,7 @@ fn replaced_route_discards_a_valid_reply_and_reopens_the_local_view() -> Test {
 
 #[test]
 fn reopening_or_evicting_a_binding_loses_even_an_authentic_tip_receipt() -> Test {
-    use worth_query_host::Error;
+    use worth_query_host::{Error, StoreError};
     let (server, client) = (Keys::new()?, Keys::new()?);
     let w = World::new()?;
     let site = site(&w, &server, &client)?;
@@ -305,7 +305,7 @@ fn reopening_or_evicting_a_binding_loses_even_an_authentic_tip_receipt() -> Test
     drop(evict);
     assert!(matches!(
         source.next(reader, &resume),
-        Err(Error::OutsideCoverage)
+        Err(Error::Store(e)) if matches!(&*e, StoreError::OutsideCoverage)
     ));
     drop(route);
     home.close()?;
@@ -314,7 +314,7 @@ fn reopening_or_evicting_a_binding_loses_even_an_authentic_tip_receipt() -> Test
     let reopened = home.replica_source(site.clone())?;
     assert!(matches!(
         reopened.next(reader, &resume),
-        Err(Error::OutsideCoverage)
+        Err(Error::Store(e)) if matches!(&*e, StoreError::OutsideCoverage)
     ));
     let (tip, _) = reopened.next(reader, &[])?.ok_or("reopened base")?;
 
@@ -334,7 +334,7 @@ fn reopening_or_evicting_a_binding_loses_even_an_authentic_tip_receipt() -> Test
     let active = reopened.connect(reader, [3; 32], || {})?;
     assert!(matches!(
         active.acknowledge(&reopened, &stale.resume()?, None),
-        Err(Error::OutsideCoverage)
+        Err(Error::Store(e)) if matches!(&*e, StoreError::OutsideCoverage)
     ));
     assert_eq!(reopened.released_rows(), 0);
     Ok(())

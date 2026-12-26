@@ -118,9 +118,7 @@ impl FusedMedia {
         self.writer
             .as_ref()
             .map(|_| ())
-            .ok_or(Error::InvalidConfig {
-                reason: "read-only snapshot",
-            })
+            .ok_or(Error::ReadOnlySnapshot)
     }
 
     pub(crate) fn health(&self) -> Health {

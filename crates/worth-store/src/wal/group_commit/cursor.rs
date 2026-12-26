@@ -129,7 +129,8 @@ impl WalLog {
         if self.last_lsn().checked_add(1) != Some(lsn) {
             return Err(Error::ArchiveDiverged);
         }
-        let (reserved, _) = self.reserve(&mut [record], Vec::new(), false)?;
+        let (reserved, _) =
+            self.reserve(&mut [record], Vec::new(), crate::AdmissionClass::Normal)?;
         self.drive(reserved, Need::Durable)
     }
 

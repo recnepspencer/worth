@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use super::entry::Entry;
 use worth_id::CommitId;
 use worth_relational::{MemoCursor, ReadingId, ReadingKey, Readings, RecordedReads};
-use worth_signal::{FlightTable, FlightTicket, Joined, Once};
+use worth_signal::{Joined, OnceFlightTable, OnceFlightTicket};
 use worth_value::Value;
 
 use super::stored::{Input, MemoBinding};
@@ -118,7 +118,7 @@ pub(crate) struct MemoStore {
     pub(super) graph: Arc<Mutex<Readings>>,
     pub(super) meter: Arc<Mutex<crate::ReadingStats>>,
     /// Computing and saving share one table, so one check sees every wait.
-    flights: FlightTable<FlightKey, Landed, Once<Waiter>>,
+    flights: OnceFlightTable<FlightKey, Landed, Waiter>,
     pub(super) by_use: BTreeMap<u64, ReadingId>,
     tick: u64,
     pub(super) stats: MemoStats,
@@ -157,7 +157,7 @@ impl MemoStore {
             graph,
             meter,
             entries: BTreeMap::new(),
-            flights: FlightTable::once(),
+            flights: OnceFlightTable::new(),
             by_use: BTreeMap::new(),
             tick: 0,
             stats: MemoStats::default(),
@@ -321,7 +321,7 @@ impl Drop for Entered<'_> {
 /// own closures.
 pub(crate) struct Leader<'a> {
     store: &'a Mutex<MemoStore>,
-    ticket: Option<FlightTicket<FlightKey>>,
+    ticket: Option<OnceFlightTicket<FlightKey>>,
     outcome: Option<Landed>,
     children: Staged,
     recording: super::Recording,
@@ -374,6 +374,6 @@ impl Drop for Leader<'_> {
             self.recording = Default::default();
             memo.record(*key, value.clone());
         }
-        FlightTable::land(&mut memo.flights, ticket, outcome);
+        OnceFlightTable::land(&mut memo.flights, ticket, outcome);
     }
 }

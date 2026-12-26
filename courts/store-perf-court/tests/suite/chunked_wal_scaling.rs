@@ -58,7 +58,7 @@ fn commit(store: &Store, record: Vec<u8>, blobs: BlobCharges) -> u64 {
     let batch = vec![record];
     let (durable, allocations) = allocations_during(|| {
         let pending: PendingCommit<()> = store
-            .assign_owned_with_blobs(batch, &charges, false)
+            .assign_owned_with_blobs(batch, &charges, worth_store::AdmissionClass::Normal)
             .unwrap();
         store.make_durable(pending)
     });

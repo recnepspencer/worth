@@ -84,7 +84,9 @@ fn a_removal_invalidates_exactly_its_readers_and_refuses_its_id() {
     again.remove(chain.doubled);
     assert_eq!(
         chain.graph.commit(stamp(2), again).map(|_| ()),
-        refused.map(|_| ())
+        refused
+            .map(|_| ())
+            .map_err(worth_signal::StoreFault::Domain)
     );
     // The base no longer reaches the removed node.
     let mut batch = Batch::new();
@@ -108,9 +110,9 @@ fn a_reader_still_reading_a_removed_node_is_refused_and_the_graph_kept() {
     let refused = chain.graph.settle_eager(&serial()).map(|_| ());
     assert_eq!(
         refused,
-        Err(Error::UnknownNode {
+        Err(worth_signal::StoreFault::Domain(Error::UnknownNode {
             node: chain.doubled
-        })
+        }))
     );
     assert_eq!(chain.graph.is_current(chain.shown), Ok(false));
     assert_eq!(chain.graph.peek(chain.shown).expect("shown"), Some(&10));

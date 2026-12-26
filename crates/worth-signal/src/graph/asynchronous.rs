@@ -27,7 +27,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
 {
     /// What `node` serves its readers as it last settled. A node that is
     /// not async serves its output, once it has one.
-    pub fn serving(&self, node: NodeId) -> Result<Serving<'_, V>, Error<N::Error>> {
+    pub fn serving(&self, node: NodeId) -> Result<Serving<'_, V>, Error> {
         self.check(node)?;
         Ok(self.served(node.index()))
     }
@@ -64,7 +64,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
     }
 
     /// Refuses `batch`'s completions unless every one applies.
-    pub(super) fn admit_async(&self, batch: &Batch<K, V, R, N, G>) -> Result<(), Error<N::Error>> {
+    pub(super) fn admit_async(&self, batch: &Batch<K, V, R, N, G>) -> Result<(), Error> {
         let now = batch.clock.unwrap_or(self.branch.clock);
         let mut staged: BTreeMap<usize, Record> = BTreeMap::new();
         for (node, token, completion) in &batch.completions {
@@ -134,7 +134,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
         request_changed: bool,
         poll: bool,
         report: &mut SettleReport<V>,
-    ) -> Result<(), Error<N::Error>> {
+    ) -> Result<(), Error> {
         let now = self.branch.clock;
         let Some(before) = self.branch.obligations.get(node) else {
             return Ok(());

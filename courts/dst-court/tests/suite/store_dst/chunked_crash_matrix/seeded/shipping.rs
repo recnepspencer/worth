@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 
 use worth_query_host::{
     ArchivePlan, BackupRequest, Error, Home, HomeId, RamDisk, RamMedia, RangeReceipt, ReadReplica,
-    ReclaimLimits, RecoveryLimits, ReplicaSite,
+    ReclaimLimits, RecoveryLimits, ReplicaSite, StoreError,
 };
 
 use super::super::world::{config, config_of, Crashes, HOME};
@@ -23,7 +23,10 @@ impl World {
     pub(super) fn sweep(&mut self) {
         self.archive_step();
         if let Err(error) = self.home().checkpoint() {
-            assert!(matches!(error, Error::ArchiveBehind), "{error:?}");
+            assert!(
+                matches!(error, Error::Store(ref e) if matches!(**e, StoreError::ArchiveBehind)),
+                "{error:?}"
+            );
             self.archive_step();
             self.home().checkpoint().expect("a checkpoint");
         }
@@ -85,11 +88,11 @@ impl World {
                     bytes
                 }
                 Ok(None) => break,
-                Err(Error::ArchiveBehind) => {
+                Err(Error::Store(e)) if matches!(*e, StoreError::ArchiveBehind) => {
                     self.archive_step();
                     continue;
                 }
-                Err(Error::OutsideCoverage) if self.stale => {
+                Err(Error::Store(e)) if self.stale && matches!(*e, StoreError::OutsideCoverage) => {
                     self.follower = follower(&self.site);
                     self.stale = false;
                     continue;

@@ -46,7 +46,6 @@ impl Error {
             Self::QuorumUnmet { .. } => ErrorSpec::new("AUTHZ_QUORUM_UNMET", Approval, false, false, 403, "Collect the required approvals for the current plan."),
             Self::AuthorsUnknown { .. } => ErrorSpec::new("AUTHZ_AUTHORS_UNKNOWN", Approval, false, false, 403, "Use commits with recorded authors for rules requiring distinct authors."),
             Self::ApproverRepeated { .. } => ErrorSpec::new("AUTHZ_APPROVER_REPEATED", Approval, false, false, 422, "Name each approver once."),
-            Self::CorpusStore(never) => match *never {},
         }
     }
 }

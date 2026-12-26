@@ -5,7 +5,7 @@
 use std::borrow::Cow;
 
 use crate::durability::AppendFailure;
-use crate::wal::{admit_len, Need, ValidatedRecord};
+use crate::wal::{admit_len, AdmissionClass, Need, ValidatedRecord};
 use crate::{BlobCharges, Commit, Durability, Error, Lsn, PendingCommit, Store};
 use worth_id::{usize_to_u64, CommitSeq, Stamp};
 
@@ -22,7 +22,7 @@ impl Store {
         value: T,
     ) -> Result<Commit<T>, Error> {
         let record = ValidatedRecord::new(Cow::Borrowed(record), self.max_commit_bytes)?;
-        let pending = self.assign(&mut [record], value, &[], false)?;
+        let pending = self.assign(&mut [record], value, &[], AdmissionClass::Normal)?;
         self.complete(pending, durability)
     }
 
@@ -35,7 +35,7 @@ impl Store {
         value: T,
     ) -> Result<Commit<T>, Error> {
         let record = ValidatedRecord::new(Cow::Owned(record), self.max_commit_bytes)?;
-        let pending = self.assign(&mut [record], value, &[], false)?;
+        let pending = self.assign(&mut [record], value, &[], AdmissionClass::Normal)?;
         self.complete(pending, durability)
     }
 
@@ -67,7 +67,7 @@ impl Store {
         records: &[&[u8]],
         durability: Durability,
     ) -> Result<Commit<()>, Error> {
-        let pending = self.assign_with_blobs(records, &[], false)?;
+        let pending = self.assign_with_blobs(records, &[], AdmissionClass::Normal)?;
         self.complete(pending, durability)
     }
 
@@ -76,21 +76,21 @@ impl Store {
         &self,
         records: &[&[u8]],
         blobs: &[BlobCharges],
-        maintenance: bool,
+        class: AdmissionClass,
     ) -> Result<PendingCommit<()>, AppendFailure> {
         let lens = records.iter().map(|r| r.len());
         self.admit_batch(lens, blobs.len())?;
         if let [one] = records {
             let record = ValidatedRecord::new(Cow::Borrowed(one), self.max_commit_bytes)
                 .map_err(AppendFailure::Rejected)?;
-            return self.assign(&mut [record], (), blobs, maintenance);
+            return self.assign(&mut [record], (), blobs, class);
         }
         let mut validated = records
             .iter()
             .map(|bytes| ValidatedRecord::new(Cow::Borrowed(bytes), self.max_commit_bytes))
             .collect::<Result<Vec<_>, _>>()
             .map_err(AppendFailure::Rejected)?;
-        self.assign(&mut validated, (), blobs, maintenance)
+        self.assign(&mut validated, (), blobs, class)
     }
 
     /// [`Store::assign_with_blobs`] of owned records: each record longer
@@ -99,7 +99,7 @@ impl Store {
         &self,
         mut records: Vec<Vec<u8>>,
         blobs: &[BlobCharges],
-        maintenance: bool,
+        class: AdmissionClass,
     ) -> Result<PendingCommit<()>, AppendFailure> {
         self.admit_batch(records.iter().map(Vec::len), blobs.len())?;
         // One record, the common commit, stays on the stack: no batch vector.
@@ -108,14 +108,14 @@ impl Store {
         {
             let record = ValidatedRecord::new(Cow::Owned(one), self.max_commit_bytes)
                 .map_err(AppendFailure::Rejected)?;
-            return self.assign(&mut [record], (), blobs, maintenance);
+            return self.assign(&mut [record], (), blobs, class);
         }
         let mut validated = records
             .into_iter()
             .map(|bytes| ValidatedRecord::new(Cow::Owned(bytes), self.max_commit_bytes))
             .collect::<Result<Vec<_>, _>>()
             .map_err(AppendFailure::Rejected)?;
-        self.assign(&mut validated, (), blobs, maintenance)
+        self.assign(&mut validated, (), blobs, class)
     }
 
     /// The batch shape and its lengths, checked before anything is hashed.
@@ -154,7 +154,7 @@ impl Store {
         records: &mut [ValidatedRecord<'_>],
         value: T,
         blobs: &[BlobCharges],
-        maintenance: bool,
+        class: AdmissionClass,
     ) -> Result<PendingCommit<T>, AppendFailure> {
         self.reserve_epoch().map_err(AppendFailure::Rejected)?;
         let pins = blobs
@@ -164,7 +164,7 @@ impl Store {
             .map_err(AppendFailure::Rejected)?;
         let (lsn, spill) = self
             .wal
-            .reserve(records, pins, maintenance)
+            .reserve(records, pins, class)
             .map_err(AppendFailure::Rejected)?;
         if spill {
             self.wal

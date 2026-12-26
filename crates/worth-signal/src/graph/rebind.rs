@@ -11,7 +11,7 @@ use crate::graph::bounds::{GraphKey, GraphRow, GraphStore, GraphValue};
 use crate::graph::node::NodeId;
 use crate::graph::settled::{SettledParts, SettledRead};
 use crate::graph::Graph;
-use crate::Error;
+use crate::{Error, StoreFault};
 
 impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
     Graph<K, V, R, N, G>
@@ -27,17 +27,17 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
         &mut self,
         parts: SettledParts<K, V, G>,
         binding: &BTreeMap<NodeId, NodeId>,
-    ) -> Result<(), Error<N::Error>> {
+    ) -> Result<(), StoreFault<N::Error>> {
         let parts = rebind(parts, binding)?;
         self.hydrate_settled(parts)
     }
 }
 
 /// `parts` with every id rewritten through `binding`.
-fn rebind<K, V, G: RegionLaw, E>(
+fn rebind<K, V, G: RegionLaw>(
     mut parts: SettledParts<K, V, G>,
     binding: &BTreeMap<NodeId, NodeId>,
-) -> Result<SettledParts<K, V, G>, Error<E>> {
+) -> Result<SettledParts<K, V, G>, Error> {
     let mut targets = BTreeSet::new();
     for node in binding.values() {
         if !targets.insert(*node) {

@@ -128,6 +128,7 @@ impl<P: JobProgram> Inner<P> {
             let mut run = d
                 .record::<JobRun>(&token.job().key()?)?
                 .ok_or(Error::UnknownJob)?;
+            run.validate_state()?;
             if run.replays(attempt, digest) {
                 return Ok::<_, Error>(false);
             }

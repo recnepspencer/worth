@@ -98,10 +98,9 @@ fn remote_blob_spends_only_its_attempt_ticket_and_survives_reopen() -> Test {
         413
     );
     w.advance(Duration::from_secs(10))?;
-    let heartbeat = JobHeartbeat {
+    let heartbeat = JobHeartbeat::Progress {
         lease: InlineBytes::try_new(one.as_bytes().to_vec())?,
         progress: Some(JobProgress { basis_points: 2500 }),
-        acknowledge_cancel: false,
     };
     let (status, renewed) = post(
         &server,
@@ -110,10 +109,9 @@ fn remote_blob_spends_only_its_attempt_ticket_and_survives_reopen() -> Test {
     )?;
     assert_eq!(status, 200);
     let renewed = SignedJobLease::from_bytes(&renewed);
-    let regressing = JobHeartbeat {
+    let regressing = JobHeartbeat::Progress {
         lease: InlineBytes::try_new(renewed.as_bytes().to_vec())?,
         progress: Some(JobProgress { basis_points: 2499 }),
-        acknowledge_cancel: false,
     };
     assert_eq!(
         post(
@@ -129,12 +127,15 @@ fn remote_blob_spends_only_its_attempt_ticket_and_survives_reopen() -> Test {
     assert_eq!(post(&server, COMPLETE_PATH, &completion(&renewed)?)?.0, 200);
     let other = w.jobs.verify(two)?.job();
     w.jobs.cancel(w.people.ana, other)?;
-    for acknowledge_cancel in [false, true] {
-        let poll = JobHeartbeat {
+    for poll in [
+        JobHeartbeat::Progress {
             lease: InlineBytes::try_new(two.as_bytes().to_vec())?,
             progress: None,
-            acknowledge_cancel,
-        };
+        },
+        JobHeartbeat::CancelAck {
+            lease: InlineBytes::try_new(two.as_bytes().to_vec())?,
+        },
+    ] {
         assert_eq!(
             post(&server, HEARTBEAT_PATH, encode_column(&poll)?.as_bytes())?,
             (200, Vec::new())

@@ -7,7 +7,7 @@ use crate::media::sync_full;
 use crate::wal::frame::encode_segment_header;
 use crate::{Error, Media};
 
-pub(crate) const WAL_DIR: &str = "wal";
+pub const WAL_DIR: &str = "wal";
 
 /// One retained segment: its file index and the LSN of its first frame.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

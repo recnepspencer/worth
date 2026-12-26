@@ -1,5 +1,5 @@
 //! A row snapshot whose pages fail to load refuses the call as
-//! [`Error::SourceRead`], fail-closed: never read as an absent row, never
+//! [`StoreFault::Storage`], fail-closed: never read as an absent row, never
 //! parked as a retry, and the graph keeps no output, read, mark or
 //! obligation derived from the part it could read. The store here fails
 //! either the one load at an armed index or every load from it on; each
@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use worth_exec::ExecutionRequestPolicy;
 use worth_ptree::{CountAndMaxStamp, Edit, Node, NodeStore, PTree};
 use worth_signal::{
-    AsyncPolicy, Batch, Error, Graph, NodeId, Pending, Reads, RowChange, Signal, SourceId,
+    AsyncPolicy, Batch, Graph, NodeId, Pending, Reads, RowChange, Signal, SourceId, StoreFault,
 };
 
 use crate::{policies, stamp, work, Cell};
@@ -256,7 +256,7 @@ impl World {
     /// runs it unfaulted and requires the oracle's outcome.
     fn refuse_at_every_load<T: std::fmt::Debug + PartialEq>(
         &mut self,
-        mut call: impl FnMut(&mut FaultyGraph) -> Result<T, Error<Injected>>,
+        mut call: impl FnMut(&mut FaultyGraph) -> Result<T, StoreFault<Injected>>,
     ) -> u64 {
         let mut oracle = self.graph.clone();
         let loads = self.store.loads();
@@ -269,7 +269,7 @@ impl World {
             self.store.heal();
             let fault = format!("load {allowed} of {needed}, every later: {every_later}");
             assert!(
-                matches!(result, Err(Error::SourceRead(Injected))),
+                matches!(result, Err(StoreFault::Storage(Injected))),
                 "{fault}: {result:?}"
             );
             assert_eq!(self.observed(&self.graph), before, "{fault}");

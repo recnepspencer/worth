@@ -9,17 +9,9 @@ impl From<worth_relational::Error> for Error {
             },
             Rel::NameTaken => Self::BranchName { exists: true },
             Rel::SpeculativeBranches => Self::SpeculativeBranches,
-            Rel::Store(
-                error @ (worth_store::Error::ArchiveBehind
-                | worth_store::Error::ArchivePressure
-                | worth_store::Error::ArchiveDiverged
-                | worth_store::Error::ReplicaRole
-                | worth_store::Error::ArchiveState
-                | worth_store::Error::ArchiveLimit { .. }
-                | worth_store::Error::OutsideCoverage),
-            ) => Self::from(error),
-            Rel::Store(error @ worth_store::Error::BackupIndeterminate { .. }) => Self::from(error),
-            Rel::Store(error @ worth_store::Error::LeaseMissing { .. }) => Self::from(error),
+            // One storage-error shape everywhere at the host boundary,
+            // whether raised directly or propagated through worth-relational.
+            Rel::Store(error) => Self::Store(Box::new(error)),
             Rel::Conflict(worth_relational::ConflictReason::ObservationUnavailable) => {
                 Self::ObservationUnavailable
             }
@@ -51,7 +43,6 @@ impl From<worth_relational::Error> for Error {
             | Rel::Exec(_)
             | Rel::Merge(_)
             | Rel::Signal(_)
-            | Rel::Store(_)
             | Rel::UnknownBranch(_)
             | Rel::UnknownCommit(_)
             | Rel::UnknownTable(_)
@@ -154,30 +145,6 @@ impl From<worth_merge::Error> for Error {
 
 impl From<worth_store::Error> for Error {
     fn from(error: worth_store::Error) -> Self {
-        if let worth_store::Error::ArchiveBehind = error {
-            return Self::ArchiveBehind;
-        }
-        if let worth_store::Error::ArchivePressure = error {
-            return Self::ArchivePressure;
-        }
-        if let worth_store::Error::ArchiveDiverged = error {
-            return Self::ArchiveDiverged;
-        }
-        if let worth_store::Error::ReplicaRole = error {
-            return Self::ReplicaRole;
-        }
-        if let worth_store::Error::ArchiveState = error {
-            return Self::ArchiveState;
-        }
-        if let worth_store::Error::ArchiveLimit { required } = error {
-            return Self::ArchiveLimit { required };
-        }
-        if let worth_store::Error::OutsideCoverage = error {
-            return Self::OutsideCoverage;
-        }
-        if let worth_store::Error::BackupIndeterminate { id } = error {
-            return Self::BackupIndeterminate { id: Box::new(id) };
-        }
         Self::Store(Box::new(error))
     }
 }
