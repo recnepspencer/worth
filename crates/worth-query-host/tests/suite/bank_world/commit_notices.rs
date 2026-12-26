@@ -164,3 +164,83 @@ fn revoking_row_access_in_a_callback_withholds_the_rest_of_its_batch() {
     assert!(clerk.pin().is_ok(), "entry alone still stands");
     assert_eq!(notices.try_iter().count(), 2);
 }
+
+#[test]
+fn a_visible_child_insert_reports_its_publication_head() {
+    let home = home();
+    let writer = member(&home, "writer", TELLER);
+    let account = open_account(&writer, NORTH, open_hub(&writer), "one").account;
+    let reader = super::sub_accounts::reader_of(&home, "reader", account);
+    let (send, notices) = mpsc::channel();
+    let _watch = reader.on_commit(move |n| send.send(n).unwrap()).unwrap();
+    super::owner_sides::child(&writer, account);
+    let head = writer.pin().unwrap().commit();
+    assert_eq!(
+        notices.try_iter().collect::<Vec<_>>(),
+        [CommitNotice { branch: MAIN, head }]
+    );
+}
+
+#[test]
+fn a_hidden_refile_preserves_every_pending_visible_head() {
+    use super::super::fixture::{Doc, Drive, DriveEdit, FiledIn, Folder};
+    use super::super::posture_isolation::{drive, refile};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use worth_query_host::{Acted, Run, Session};
+
+    let world = |move_hidden: bool| {
+        let (home, editor, reader, (_, second, visible)) = drive();
+        let (third, hidden) = editor
+            .act::<DriveEdit, _>(Run::Fresh, editor.principal(), None, |w| {
+                let third = w.insert(Folder {
+                    label: text("third"),
+                })?;
+                let hidden = w.insert(Doc { size: 1 })?;
+                w.relate::<FiledIn>(hidden, second)?;
+                Ok((third, hidden))
+            })
+            .and_then(Acted::executed)
+            .unwrap()
+            .0;
+        let write = move |session: &Session<Drive>, size| {
+            session
+                .act::<DriveEdit, _>(Run::Fresh, session.principal(), None, |w| {
+                    w.put(visible, Doc { size })
+                })
+                .and_then(Acted::executed)
+                .unwrap();
+        };
+        let nested = home.session(editor.principal()).unwrap();
+        let (send, notices) = mpsc::channel();
+        let (record, heads) = mpsc::channel();
+        let calls = AtomicUsize::new(0);
+        let _watch = reader
+            .on_commit(move |notice| {
+                send.send(notice).unwrap();
+                match calls.fetch_add(1, Ordering::SeqCst) {
+                    0 => {
+                        record.send(nested.pin().unwrap().commit()).unwrap();
+                        for size in [9, 10] {
+                            write(&nested, size);
+                            record.send(nested.pin().unwrap().commit()).unwrap();
+                        }
+                    }
+                    1 if move_hidden => refile(&nested, hidden, (second, third)),
+                    _ => {}
+                }
+            })
+            .unwrap();
+        write(&editor, 8);
+        let expected = heads
+            .try_iter()
+            .map(|head| CommitNotice { branch: MAIN, head })
+            .collect::<Vec<_>>();
+        assert_eq!(expected.len(), 3);
+        (notices.try_iter().collect::<Vec<_>>(), expected)
+    };
+    let (baseline, expected) = world(false);
+    assert_eq!(baseline, expected);
+    let (with_refile, expected) = world(true);
+    assert_eq!(with_refile, baseline);
+    assert_eq!(with_refile, expected);
+}

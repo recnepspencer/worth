@@ -21,6 +21,7 @@ impl Interest {
             footprint: None,
             listener,
             lagged: 0,
+            placement_resets: 0,
             readopted: false,
             interrupted: false,
             withdrawn: false,
@@ -38,6 +39,7 @@ impl Interest {
     }
 
     fn drain(&mut self, posture: super::AuthorityPosture) -> Result<Polled, Error> {
+        let placements = std::mem::take(&mut self.placement_resets);
         let mut lagged = std::mem::take(&mut self.lagged);
         // A silent adoption always installs the watch posture. A lag
         // in either order requires resync and consumes that adoption.
@@ -56,8 +58,16 @@ impl Interest {
             Delivery::Items(changes) if lagged == 0 => {
                 return Ok(Polled {
                     changes,
+                    placement_notices: None,
                     lagged,
                     readopted,
+                })
+            }
+            Delivery::Items(changes) if lagged == placements => {
+                return Ok(Polled {
+                    placement_notices: Some(changes.iter().map(|c| c.notice).collect()),
+                    lagged,
+                    ..Polled::default()
                 })
             }
             Delivery::Items(_) => {}

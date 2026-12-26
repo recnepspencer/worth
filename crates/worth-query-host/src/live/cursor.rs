@@ -15,6 +15,7 @@
 //! its session through narrowed alike, so a commit changing nothing its
 //! handle reads wakes it on no branch. It counts the wakes it delivers.
 
+use std::collections::VecDeque;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 
@@ -194,19 +195,30 @@ impl LiveCursor {
                 return;
             };
             let (branch, reader) = stream.audience();
-            let posture = core.posture(reader, branch);
-            // Drain even while denied so later grants cannot release old data.
-            let Ok(batch) = stream.poll() else { return };
-            let Ok(posture) = posture else { return };
-            for change in batch.changes {
-                // A callback can revoke row rights while retaining entry.
-                if !core
-                    .open_view(branch, reader, None)
-                    .is_ok_and(|now| now.posture == posture)
-                {
+            let mut pending = VecDeque::new();
+            loop {
+                // Drain even while denied so a later grant cannot release old data.
+                let admitted = core.open_view(branch, reader, None).is_ok();
+                let Ok(batch) = stream.poll() else { return };
+                if !admitted {
                     return;
                 }
-                notify(change.notice);
+                // The subscription distinguishes silent adoption from revocation.
+                // Only stable child births can reset rows while preserving heads.
+                if let Some(notices) = batch.placement_notices {
+                    pending.extend(notices);
+                } else if batch.lagged > 0 {
+                    return;
+                } else {
+                    pending.extend(batch.changes.iter().map(|c| c.notice));
+                }
+                if pending.len() > core.config.live_capacity.get() {
+                    return;
+                }
+                let Some(notice) = pending.pop_front() else {
+                    return;
+                };
+                notify(notice);
             }
         });
         arm(subscription, &wake)?;
@@ -227,6 +239,7 @@ impl LiveCursor {
             changes,
             lagged,
             readopted,
+            ..
         } = subscription.poll()?;
         Ok(Moved {
             commits: changes.len(),

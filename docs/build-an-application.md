@@ -2649,11 +2649,17 @@ match live.poll()? {
   ```
 
   Each watch stays on the branch where it opened, even after a session
-  switch. It reports the head of each disclosed edit in order,
-  even when several edits publish together. Hidden-only edits and loss of
-  entry stay silent. Drop the watch to unsubscribe. Keep the callback short.
-  On overflow the live window discards the batch, so use a change stream
-  when the display needs to recover from lag.
+  switch. It reports each disclosed edit's publication head in order, even
+  when several edits publish together. Inserting a visible `disclosed_with`
+  child under stable rights reports its exact head even though the placement
+  resets a row stream. A hidden relation move that leaves access unchanged
+  stays silent and preserves pending notices.
+
+  The watch rechecks entry and polls for authority changes before each
+  callback. Loss of entry, an authority reset, failed disclosure or overflow
+  discards pending notices without a callback. Use a change stream when the
+  display needs to recover from lag. Keep callbacks short and drop the watch
+  to unsubscribe.
 - **Change streams.** `session.changes()?` compares disclosed rows between polls
   (`Frame<u64, Vec<RowChange>>`). A stream that falls behind gets `Reset`.
   That poll resumes at the head and rearms `on_dirty` for the next

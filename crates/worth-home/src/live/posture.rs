@@ -82,15 +82,16 @@ impl Watch {
             self.posture = posture;
         }
         if moved {
-            self.interrupt();
+            self.interrupt(false);
         }
         moved
     }
 
-    fn interrupt(&mut self) {
+    fn interrupt(&mut self, placement_only: bool) {
         for (_, listener) in self.interests_mut() {
             listener.interrupted = true;
             listener.lagged += 1;
+            listener.placement_resets += u64::from(placement_only);
         }
     }
 
@@ -214,12 +215,12 @@ impl Home {
             {
                 continue;
             }
-            let hidden = audience_at.is_some_and(|at| {
+            let visible = audience_at.and_then(|at| {
                 let audience = watch.reader.on(watch.branch, at);
-                matches!(self.sees_any(audience, roots, &touched), Ok(false))
+                self.sees_any(audience, roots, &touched).ok()
             });
-            if !hidden {
-                watch.interrupt();
+            if visible != Some(false) {
+                watch.interrupt(visible == Some(true));
                 wakes.extend(watch.interests().filter_map(|(_, i)| i.wake()));
             }
         }
@@ -337,14 +338,14 @@ fn affected(
     Some(affected)
 }
 
-/// What a subscription's poll drained, at one instant: the observable
-/// changes since the last poll, how many it missed, and the posture it
-/// adopted silently.
+/// One subscription's changes, resets and silent posture adoption at one instant.
 // v2-guard: plain-data
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct Polled {
     /// Changes it may observe; none once it missed any.
     pub changes: Vec<Arc<LiveChange>>,
+    /// Disclosed heads retained only when stable child placements alone reset rows.
+    pub placement_notices: Option<Vec<super::CommitNotice>>,
     /// What it missed: changes evicted before it read them, commits it
     /// could not be told about, or moves of its audience's posture (a
     /// grant window opening or lapsing with no commit included). Having

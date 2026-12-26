@@ -71,6 +71,8 @@ struct Interest {
     footprint: Option<Box<WatchFootprint>>,
     listener: Listener,
     lagged: u64,
+    // Stable child births reset row projections without invalidating heads.
+    placement_resets: u64,
     readopted: bool,
     /// A real authority change permanently invalidates queued output from
     /// this interest, even if a later grant restores the original digest.

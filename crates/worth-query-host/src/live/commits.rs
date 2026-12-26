@@ -10,10 +10,12 @@ pub struct CommitWatch {
 
 impl<P> Session<P> {
     /// Listen on this branch as this reader, even after a session switch.
-    /// Each notice identifies the head at publication. Hidden-only edits,
-    /// loss of entry and authority resets produce no notice. The bounded
-    /// live window discards missed batches on lag. Keep callbacks short
-    /// and use a live query for a resynchronizing view.
+    /// Each notice identifies the head at publication, including a visible
+    /// child insert that resets row streams under unchanged authority.
+    /// Hidden-only edits leave pending notices intact and emit none.
+    /// Entry loss, authority resets, disclosure failures and overflow
+    /// discard pending notices. Keep callbacks short and use a live query
+    /// for a resynchronizing view.
     ///
     /// ```
     /// # use worth_query_host::{CommitWatch, Error, Session};
