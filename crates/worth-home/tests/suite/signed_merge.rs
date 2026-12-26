@@ -3,6 +3,8 @@ use super::fixture::{clock, config, open, principal, LABEL, NOTE};
 use super::gates::{Gate, Gated, GatedMedia};
 use std::sync::{atomic::Ordering, Arc};
 mod boundaries;
+mod purposed_votes;
+mod row_visibility;
 mod trace;
 use super::governed::{act_as, distinct, fork, grant, review};
 use super::reviewed_revert::{schema, seed, WHO};
