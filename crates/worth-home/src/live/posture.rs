@@ -1,31 +1,18 @@
-//! Live subscriptions under moving authority. A subscription remembers its
-//! audience's posture; a delta that may move it (an authorization row, a
-//! branch's protection, a relation epoch) re-decides it on the root that
-//! delta made, and a poll re-decides it at the clock's instant, which
-//! catches a grant window opening or lapsing with no commit. A move leaves
-//! the subscription lagged and wakes it, so it resynchronizes under the new
-//! authority instead of delivering rows decided under the old.
-//!
-//! A deciding edge can join a hidden row to a readable one without
-//! changing the reader's rights. For an epoch-only move, compare the
-//! readable rights in the affected closure at both heads. Adopt silently
-//! when they agree and no deciding edge was disclosed. An undecidable
-//! comparison still forces a resync.
+//! Recheck live authority at publication and poll, including grant windows.
+//! A hidden relation move with unchanged rights is adopted silently.
+//! A visible placement resets rows. Lost or undecidable rights also
+//! invalidate every pending publication head.
 
-use std::collections::BTreeSet;
-use std::sync::Arc;
+use std::collections::{BTreeMap, BTreeSet};
 
 use worth_authz::{Ability, Audience, Disclosure, FactReader, RebacPolicy, RowRef};
 use worth_id::{BranchId, EntityId};
 use worth_value::Timestamp;
 
-use super::{scope_of, BranchRoutes, Live, LiveChange, Subscription, Watch};
+use super::{scope_of, BranchRoutes, Live, Subscription, Watch};
 use crate::shown::Transition;
-use crate::Error;
-use crate::Home;
-use worth_relational::Facts;
-use worth_relational::Schema;
-use worth_relational::{moves_relation, DbRoot, Staged};
+use crate::{Error, Home};
+use worth_relational::{moves_relation, DbRoot, Facts, Schema, Staged};
 use worth_relational::{named, RowChange, SystemCluster, NO_ITEM};
 use worth_relational::{posture_of, AuthorityPosture};
 
@@ -70,6 +57,14 @@ impl<'a> Touched<'a> {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Impact {
+    Hidden,
+    Placement,
+    DisclosedEdge,
+    Reset,
+}
+
 impl Watch {
     /// Takes `posture` as the audience's now, `None` when it could not be
     /// decided: answers whether it moved, leaving the watch lagged if so.
@@ -78,6 +73,7 @@ impl Watch {
         id: u64,
         routes: &mut BranchRoutes,
         posture: Option<AuthorityPosture>,
+        placement_only: bool,
     ) -> bool {
         let moved = posture != Some(self.posture);
         if let Some(posture) = posture {
@@ -85,15 +81,16 @@ impl Watch {
             self.posture = posture;
         }
         if moved {
-            self.interrupt();
+            self.interrupt(placement_only);
         }
         moved
     }
 
-    fn interrupt(&mut self) {
+    fn interrupt(&mut self, placement_only: bool) {
         for (_, listener) in self.interests_mut() {
             listener.interrupted = true;
             listener.lagged += 1;
+            listener.placement_resets += u64::from(placement_only);
         }
     }
 
@@ -127,7 +124,7 @@ impl Home {
         live: &mut Live,
         transition: &Transition,
         touched: &Touched<'_>,
-        interrupted: &mut BTreeSet<u64>,
+        interrupted: &mut BTreeMap<u64, Impact>,
         woken: &mut Vec<worth_signal::Wakes>,
     ) {
         if live.watches.is_empty() {
@@ -150,35 +147,40 @@ impl Home {
                 }
                 return;
             }
+            let state = audience
+                .and_then(|a| super::authority::observe(after, &self.shared.schema, a, false).ok());
+            let now = live.authority.update(id, watch, state);
+            let routes = live.ranges.entry(watch.branch).or_default();
             let posture = |root: &DbRoot| {
                 let head = root.head(watch.branch).ok()?;
                 posture_of(root, policy, audience?, &head).ok()
             };
-            let state = audience
-                .and_then(|a| super::authority::observe(after, &self.shared.schema, a, false).ok());
-            let unseen = !change.authority
+            let impact = if !change.authority
                 && touched.branch == Some(watch.branch)
                 && posture(before) == Some(watch.posture)
-                && audience.is_some_and(|audience| {
-                    matches!(self.sees_any(audience, (before, after), touched), Ok(false))
-                });
-            let now = live.authority.update(id, watch, state);
-            let routes = live.ranges.entry(watch.branch).or_default();
-            match (unseen, now) {
-                (true, Some(now)) => watch.adopt(id, routes, now),
-                (true, None) | (false, _) => {
-                    if watch.repost(id, routes, now) {
-                        interrupted.insert(id);
-                        if change.authority
-                            && lost_assignment(watch, before, after).unwrap_or(false)
-                        {
-                            for (_, interest) in watch.interests_mut() {
-                                interest.withdrawn = true;
-                            }
-                        }
-                        woken.extend(watch.interests().filter_map(|(_, i)| i.wake()));
+                && let Some(audience) = audience
+                && now.is_some()
+            {
+                self.sees_any(audience, (before, after), touched)
+                    .unwrap_or(Impact::Reset)
+            } else {
+                Impact::Reset
+            };
+            if let (Impact::Hidden, Some(now)) = (impact, now) {
+                watch.adopt(id, routes, now);
+            } else if watch.repost(
+                id,
+                routes,
+                now,
+                matches!(impact, Impact::Placement | Impact::DisclosedEdge),
+            ) {
+                interrupted.insert(id, impact);
+                if change.authority && lost_assignment(watch, before, after).unwrap_or(false) {
+                    for (_, interest) in watch.interests_mut() {
+                        interest.withdrawn = true;
                     }
                 }
+                woken.extend(watch.interests().filter_map(|(_, i)| i.wake()));
             }
         };
         if let Some(ids) = affected {
@@ -201,8 +203,8 @@ impl Home {
         &self,
         live: &mut Live,
         transition: &Transition,
-        interrupted: &BTreeSet<u64>,
-        audience_at: Option<worth_value::Timestamp>,
+        interrupted: &BTreeMap<u64, Impact>,
+        audience_at: Option<Timestamp>,
         wakes: &mut Vec<worth_signal::Wakes>,
     ) {
         let touched = Touched::of(&self.shared.schema, &transition.staged);
@@ -211,18 +213,21 @@ impl Home {
         }
         let roots = (&*transition.before, &*transition.after);
         for (id, watch) in &mut live.watches {
-            if interrupted.contains(id)
+            if interrupted.contains_key(id)
                 || Some(watch.branch) != touched.branch
                 || watch.entry_only()
             {
                 continue;
             }
-            let hidden = audience_at.is_some_and(|at| {
+            let impact = audience_at.and_then(|at| {
                 let audience = watch.reader.on(watch.branch, at);
-                matches!(self.sees_any(audience, roots, &touched), Ok(false))
+                self.sees_any(audience, roots, &touched).ok()
             });
-            if !hidden {
-                watch.interrupt();
+            if impact != Some(Impact::Hidden) {
+                watch.interrupt(matches!(
+                    impact,
+                    Some(Impact::Placement | Impact::DisclosedEdge)
+                ));
                 wakes.extend(watch.interests().filter_map(|(_, i)| i.wake()));
             }
         }
@@ -239,10 +244,13 @@ impl Home {
         audience: Audience,
         roots: (&DbRoot, &DbRoot),
         touched: &Touched<'_>,
-    ) -> Result<bool, Error> {
+    ) -> Result<Impact, Error> {
         let policy = self.shared.schema.policy();
-        let changed =
-            self.with_live_disclosures(audience, roots, |(old, new), (before, after)| {
+        let changed = self.with_live_disclosures(
+            audience,
+            roots,
+            Some(Impact::Hidden),
+            |(old, new), (before, after)| {
                 let visible = |rows, disclosure: &Disclosure<'_>, entity| -> Result<_, Error> {
                     let Some(scope) = scope_of(rows, entity)? else {
                         return Ok(None);
@@ -253,7 +261,8 @@ impl Home {
                 // A merge can restamp a disclosed policy edge without
                 // changing rights. Check both endpoints and the optional
                 // identity together under the authority of that snapshot.
-                for change in &touched.edges {
+                let mut impact = Impact::Hidden;
+                'edges: for change in &touched.edges {
                     for (rows, disclosure, cell) in [
                         (
                             &old.snapshot.rows,
@@ -270,14 +279,15 @@ impl Home {
                                 None => true,
                             }
                         {
-                            return Ok(Some(true));
+                            impact = Impact::DisclosedEdge;
+                            break 'edges;
                         }
                     }
                 }
                 // At a stable epoch only new children can have deciding
                 // edges. Those were checked above, so skip their siblings.
                 if old.relation_epoch == new.relation_epoch {
-                    return Ok(Some(false));
+                    return Ok(Some(impact));
                 }
                 let facts = Facts::new(&roots.0.home_rows, &old.snapshot.rows);
                 let entities = affected(&facts, policy, &touched.entities);
@@ -286,15 +296,27 @@ impl Home {
                     return Ok(None);
                 };
                 for entity in entities {
-                    if visible(&old.snapshot.rows, before, entity)?
-                        != visible(&new.snapshot.rows, after, entity)?
+                    let prior = visible(&old.snapshot.rows, before, entity)?;
+                    let current = visible(&new.snapshot.rows, after, entity)?;
+                    if prior == current {
+                        continue;
+                    }
+                    // A deleted row has no remaining rights to revoke. A surviving
+                    // row must retain every previously disclosed capability.
+                    if let Some((_, rights)) = prior
+                        && scope_of(&new.snapshot.rows, entity)?.is_some()
+                        && !current.is_some_and(|(_, now)| now.covers(rights))
                     {
-                        return Ok(Some(true));
+                        return Ok(Some(Impact::Reset));
+                    }
+                    if impact == Impact::Hidden {
+                        impact = Impact::Placement;
                     }
                 }
-                Ok(Some(false))
-            })?;
-        Ok(changed.unwrap_or(true))
+                Ok(Some(impact))
+            },
+        )?;
+        Ok(changed.unwrap_or(Impact::Reset))
     }
 }
 
@@ -334,26 +356,6 @@ fn affected(
         }
     }
     Some(affected)
-}
-
-/// What a subscription's poll drained, at one instant: the observable
-/// changes since the last poll, how many it missed, and the posture it
-/// adopted silently.
-// v2-guard: plain-data
-#[derive(Clone, Debug, Default, Eq, PartialEq)]
-pub struct Polled {
-    /// Changes it may observe; none once it missed any.
-    pub changes: Vec<Arc<LiveChange>>,
-    /// What it missed: changes evicted before it read them, commits it
-    /// could not be told about, or moves of its audience's posture (a
-    /// grant window opening or lapsing with no commit included). Having
-    /// missed any, it must resynchronize.
-    pub lagged: u64,
-    /// The posture it last adopted, with no lag after it: its fingerprint
-    /// moved while the rights of every readable row stayed the same. A
-    /// consumer keyed by the posture it read under may take this one as
-    /// that posture rather than read afresh.
-    pub readopted: Option<AuthorityPosture>,
 }
 
 // Only a membership removal is an assignment withdrawal. A grant

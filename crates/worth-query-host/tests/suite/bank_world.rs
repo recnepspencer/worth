@@ -10,6 +10,7 @@ mod audit;
 mod isolated;
 mod program;
 
+mod commit_notices;
 mod consumer_masks;
 mod derived_fields;
 mod field_merges;

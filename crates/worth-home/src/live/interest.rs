@@ -1,10 +1,32 @@
 //! Each query on one audience watch owns its predicate, footprint and listener.
+use super::{AuthorityPosture, LiveChange};
 use super::{
-    Destination, Error, FieldRange, Interest, Listener, Live, Polled, Posting, RangeKey,
-    Subscription, Watch,
+    Destination, Error, FieldRange, Interest, Listener, Live, Posting, RangeKey, Subscription,
+    Watch,
 };
 use std::num::NonZeroUsize;
+use std::sync::Arc;
 use worth_signal::{Delivery, DeliveryWindow, DirtySignal, Wakes};
+
+/// One subscription's changes, resets and silent posture adoption at one instant.
+// v2-guard: plain-data
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct Polled {
+    /// Changes it may observe; none once it missed any.
+    pub changes: Vec<Arc<LiveChange>>,
+    /// Disclosed heads retained only when visible placements alone reset rows.
+    pub placement_notices: Option<Vec<super::CommitNotice>>,
+    /// What it missed: changes evicted before it read them, commits it
+    /// could not be told about, or moves of its audience's posture (a
+    /// grant window opening or lapsing with no commit included). Having
+    /// missed any, it must resynchronize.
+    pub lagged: u64,
+    /// The posture it last adopted, with no lag after it: its fingerprint
+    /// moved while the rights of every readable row stayed the same. A
+    /// consumer keyed by the posture it read under may take this one as
+    /// that posture rather than read afresh.
+    pub readopted: Option<AuthorityPosture>,
+}
 
 impl Listener {
     pub(super) fn changes(capacity: NonZeroUsize) -> Self {
@@ -21,6 +43,7 @@ impl Interest {
             footprint: None,
             listener,
             lagged: 0,
+            placement_resets: 0,
             readopted: false,
             interrupted: false,
             withdrawn: false,
@@ -38,6 +61,7 @@ impl Interest {
     }
 
     fn drain(&mut self, posture: super::AuthorityPosture) -> Result<Polled, Error> {
+        let placements = std::mem::take(&mut self.placement_resets);
         let mut lagged = std::mem::take(&mut self.lagged);
         // A silent adoption always installs the watch posture. A lag
         // in either order requires resync and consumes that adoption.
@@ -56,8 +80,16 @@ impl Interest {
             Delivery::Items(changes) if lagged == 0 => {
                 return Ok(Polled {
                     changes,
+                    placement_notices: None,
                     lagged,
                     readopted,
+                })
+            }
+            Delivery::Items(changes) if lagged == placements => {
+                return Ok(Polled {
+                    placement_notices: Some(changes.iter().map(|c| c.notice).collect()),
+                    lagged,
+                    ..Polled::default()
                 })
             }
             Delivery::Items(_) => {}
@@ -202,7 +234,7 @@ impl Subscription {
         let routes = ranges.get_mut(&self.branch).ok_or(Error::Poisoned)?;
         let state = self.home.observe_watch(self.branch, self.reader, false);
         let posture = authority.update(self.id, watch, state.ok());
-        watch.repost(self.id, routes, posture);
+        watch.repost(self.id, routes, posture, false);
         let adopted = watch.posture;
         watch.interest(self.interest)?.drain(adopted)
     }

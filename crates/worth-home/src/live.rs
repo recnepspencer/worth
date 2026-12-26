@@ -9,9 +9,9 @@
 //! A subscription narrowed to a [`worth_relational::WatchFootprint`] is told nothing of a
 //! commit that changes none of what it reads.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
-use worth_authz::{Audience, Authorizer, Disclosure, RowRef};
+use worth_authz::{Ability, Audience, Authorizer, Disclosure, RowRef};
 use worth_id::{BranchId, CommitId, EntityId, SchemaAspectId};
 use worth_ptree::Interval;
 use worth_signal::{DeliveryWindow, DirtySignal, SubscriberId, Wakes};
@@ -35,17 +35,28 @@ mod registration;
 mod release;
 
 pub use entry::EntryWatch;
-pub use posture::Polled;
+pub use interest::Polled;
+use posture::Impact;
 pub(crate) use posture::Touched;
 
 use range::{FieldRange, RangeKey};
 use registration::{BranchRoutes, Destination, Posting};
 
+/// The exact branch and resulting head of one disclosed publication.
+// v2-guard: plain-data
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct CommitNotice {
+    /// The branch whose rows changed.
+    pub branch: BranchId,
+    /// Its head at this transition, including intermediate heads in a batch.
+    pub head: CommitId,
+}
+
 /// The rows of one commit an audience can observe.
 // v2-guard: plain-data
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct LiveChange {
-    pub commit: Option<CommitId>,
+    pub notice: CommitNotice,
     pub rows: Vec<RowRef>,
 }
 
@@ -61,6 +72,8 @@ struct Interest {
     footprint: Option<Box<WatchFootprint>>,
     listener: Listener,
     lagged: u64,
+    // Visible placements without rights loss reset row projections without invalidating heads.
+    placement_resets: u64,
     readopted: bool,
     /// A real authority change permanently invalidates queued output from
     /// this interest, even if a later grant restores the original digest.
@@ -236,7 +249,7 @@ impl Home {
         &self,
         live: &mut Live,
         step: &super::shown::Transition,
-        interrupted: &BTreeSet<u64>,
+        interrupted: &BTreeMap<u64, Impact>,
         wakes: &mut Vec<Wakes>,
     ) {
         let Some(branch) = step.staged.branch else {
@@ -283,12 +296,22 @@ impl Home {
             };
             let observed = at.clone().and_then(|at| {
                 let audience = reader.on(branch, at);
-                self.disclosed_change(audience, interest.range, (before, after), relevant)
+                // Relation rows live outside the program clusters scanned by
+                // observed_rows. A disclosed edge alone still publishes a head.
+                let edge = interest.range.is_none()
+                    && interest.footprint.is_none()
+                    && interrupted.get(&destination.watch) == Some(&Impact::DisclosedEdge);
+                self.disclosed_change(audience, interest.range, (before, after), relevant, edge)
             });
             match observed {
                 Ok(Some(change)) => match &mut interest.listener {
                     Listener::Entry => {}
-                    Listener::Changes(stream) => wakes.push(stream.0.publish(change)),
+                    Listener::Changes(stream) => {
+                        let wake = stream.0.publish(change);
+                        if !interrupted.contains_key(&destination.watch) {
+                            wakes.push(wake);
+                        }
+                    }
                     Listener::Invalidations(signal) => {
                         if interest.lagged == 0 {
                             lagged.push(signal.wake());
@@ -313,11 +336,15 @@ impl Home {
         range: Option<FieldRange>,
         roots: (&DbRoot, &DbRoot),
         changes: &[RowChange],
+        disclosed_edge: bool,
     ) -> Result<Option<LiveChange>, Error> {
-        self.with_live_disclosures(audience, roots, |heads, disclosures| {
+        self.with_live_disclosures(audience, roots, None, |heads, disclosures| {
             let rows = self.observed_rows(range, disclosures, heads, changes)?;
-            Ok((!rows.is_empty()).then_some(LiveChange {
-                commit: Some(heads.1.id),
+            Ok((disclosed_edge || !rows.is_empty()).then_some(LiveChange {
+                notice: CommitNotice {
+                    branch: audience.branch(),
+                    head: heads.1.id,
+                },
                 rows,
             }))
         })
@@ -329,6 +356,7 @@ impl Home {
         &self,
         audience: Audience,
         roots: (&DbRoot, &DbRoot),
+        denied: Option<T>,
         read: impl FnOnce(
             (&CommitNode, &CommitNode),
             (&Disclosure<'_>, &Disclosure<'_>),
@@ -348,8 +376,17 @@ impl Home {
         let new_facts = Facts::new(&roots.1.home_rows, &new.snapshot.rows);
         let policy = self.shared.schema.policy();
         let observed = (|| {
+            let current = Authorizer::new(&new_facts, policy).access(audience)?;
+            // Row rights may outlive branch entry. Gate the publication
+            // before any destination can receive data or a dirty edge.
+            if !current
+                .check_branch(Ability::Enter, audience.branch())
+                .is_allowed()
+            {
+                return Ok(denied);
+            }
             let before = Disclosure::at_head(Authorizer::new(&old_facts, policy).access(audience)?);
-            let after = Disclosure::at_head(Authorizer::new(&new_facts, policy).access(audience)?);
+            let after = Disclosure::at_head(current);
             read((&old, &new), (&before, &after))
         })();
         old_facts.settle()?;
