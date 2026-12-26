@@ -11,13 +11,14 @@ use worth_query_decl::{
 use worth_query_host::{Draft, PurposeId};
 
 #[derive(WorthAction)]
-#[worth(action = "ui.attach", writes(JobRun))]
+#[worth(action = "ui.attach", writes(JobRun, Artifact))]
 pub struct Attach {}
 
 worth_program! {
     pub struct Desk;
     name: "ui.desk",
     version: 1,
+    entities: [Artifact],
     records: [JobRun],
     actions: [Attach],
     effects: [JobDispatch<Render>],
@@ -48,7 +49,7 @@ fn attach(_: &mut Draft<'_, Desk, Attach>, _: &Pages) -> Result<(), Error> {
 
 fn admit(jobs: &JobHost<Desk>, lease: SignedJobLease) -> Result<(), Error> {
     let token = jobs.verify(&lease)?;
-    jobs.complete_job::<Render>(token, &Pages { pages: 1 }, attach)?;
+    jobs.complete_job::<Render>(token, &Pages { pages: 1 }, |d,o,_| attach(d,o))?;
     Ok(())
 }
 
@@ -58,4 +59,19 @@ fn use_plugin(session: &PluginSession<Desk>) {
 
 fn main() {
     let _ = (admit, use_plugin);
+}
+
+#[derive(worth_query_decl::WorthSchema)]
+#[worth(entity = "ui.artifact")]
+pub struct Artifact {
+    pub data: Option<worth_query_decl::BlobField<Pages>>,
+}
+
+fn verified(manifest: &worth_jobs::VerifiedPluginManifest) {
+    let _ = manifest.sections();
+}
+
+fn leased(d: &mut Draft<'_, Desk, Attach>, id: worth_query_decl::EntityRef<Artifact>,
+          tickets: &worth_jobs::JobBlobs, blob: worth_jobs::JobBlob) -> Result<(), Error> {
+    Ok(d.attach_blob(id, Artifact::DATA, tickets.resolve(blob)?)?)
 }

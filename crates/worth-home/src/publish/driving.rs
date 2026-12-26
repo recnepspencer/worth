@@ -199,7 +199,8 @@ impl Home {
             Ok(Some(rewrite(&row)))
         })
     }
-    fn finish_probe(&self, pin: EffectPin, outcome: ReconcileOutcome) -> Result<(), Error> {
+    fn finish_probe(&self, probe: &Probe<'_>, outcome: ReconcileOutcome) -> Result<(), Error> {
+        let pin = probe.pin();
         let pass = admit::<ReportEffectOp>(&self.shared.admission)?;
         self.publish_reply(&pass, |root, expiry| {
             let row = record(root, pin.effect)?;
@@ -219,7 +220,12 @@ impl Home {
             let policy = EffectRetry::load(&root.home_rows, next.policy_revision())?;
             schedule_effect(
                 &mut next,
-                EffectSchedule::Reconciled,
+                match (outcome, probe.observed_deadline()) {
+                    (ReconcileOutcome::StillUncertain, Some(end)) => {
+                        EffectSchedule::LiveUntil(end.unix_micros().try_into().unwrap_or(0))
+                    }
+                    _ => EffectSchedule::Reconciled,
+                },
                 root.home,
                 now,
                 policy,
@@ -288,7 +294,7 @@ impl AdmittedDriver<'_> {
             match call {
                 ProviderCall::Probe(probe) => {
                     let outcome = self.driver.reconcile(&probe);
-                    self.home.finish_probe(probe.pin(), outcome)?;
+                    self.home.finish_probe(&probe, outcome)?;
                     counts.reconciled += 1;
                 }
                 ProviderCall::Send(send, intent) => {

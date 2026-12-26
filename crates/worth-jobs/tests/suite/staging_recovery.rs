@@ -38,7 +38,7 @@ fn a_crash_anywhere_in_a_staged_completion_leaves_one_intake_and_one_result() ->
         if let JobStatus::Running { .. } = s.status(job)? {
             cut_between += usize::from(open.iter().any(|&b| s.pages_on(b).is_ok_and(|p| p == [4])));
             let (mut worker, leases) = s.worker::<Import>()?;
-            s.w.pump(&mut worker, LEASE + Duration::from_secs(62))?;
+            s.w.pump_to_retry(&mut worker, job, LEASE + Duration::from_secs(62))?;
             let retry = leases
                 .try_recv()
                 .map_err(|_| format!("crash at sync {k}: no retry"))?;
@@ -107,7 +107,7 @@ fn crash_sweep(attempts: u32) -> Test<Swept> {
             swept.unsealed += usize::from(commits(&s, *intake)? > 0);
         }
         let (mut worker, leases) = s.worker::<Single>()?;
-        s.w.pump(&mut worker, LEASE + Duration::from_secs(62))?;
+        s.w.pump_to_retry(&mut worker, job, LEASE + Duration::from_secs(62))?;
         if let Ok(retry) = leases.try_recv() {
             s.complete::<Single>(&retry, 4)?;
         }

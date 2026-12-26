@@ -2,6 +2,8 @@
 //! No store or graph lock survives into disclosure.
 use super::{keys, record, Cached, Error, MemoDisclosure, Pinned, DIFF_PAGE};
 use crate::memo::Probe;
+use crate::read::coverage::{corrupt, coverage, watched};
+use crate::schema::{IndexPlan, Lowered, Settling};
 use std::{
     collections::{BTreeMap, BTreeSet},
     ops::ControlFlow,
@@ -9,8 +11,10 @@ use std::{
 };
 use worth_id::{EntityId, SchemaAspectId, TableId};
 use worth_relational::{
-    ReadView, ReadingKey, ReadsToCompare, RecordedRead as Read, Standing, WalkDirection, PRESENCE,
+    ReadView, ReadingKey, ReadsToCompare, RecordedRead as Read, Standing, WalkDirection,
+    WatchFootprint, PRESENCE,
 };
+use worth_value::{decode_admitted, DecodeBudget};
 
 // A missing view means the caller must recompute privately, even on a match.
 type Resident = (Arc<Cached>, Option<Arc<ReadView>>);
@@ -163,6 +167,32 @@ fn route(relation: u32, incoming: bool) -> (u32, WalkDirection) {
         },
     )
 }
+/// Whether no page of rows settled `by` one producer can have moved: neither
+/// its coverage, nor for pairs the rows and the boxes of their ends.
+fn pages_unchanged(
+    lowered: &Lowered,
+    by: &Settling,
+    old: &ReadView,
+    new: &ReadView,
+) -> Result<bool, Error> {
+    let mut watch = watched(lowered, by.table, WatchFootprint::new());
+    if !by.ends.is_empty() {
+        for slot in &lowered.layout(by.table)?.slots {
+            watch = watch.with(by.table, slot.aspect);
+        }
+    }
+    for end in &by.ends {
+        if let IndexPlan::Spatial { field, .. } = lowered.index(end.index)?.plan {
+            watch = watch.with(end.table, lowered.layout(end.table)?.aspect_of(field)?);
+        }
+    }
+    let mut same = true;
+    new.changed_row_pages(old, &watch, DIFF_PAGE, |_| {
+        same = false;
+        Ok::<_, Error>(ControlFlow::Break(()))
+    })?;
+    Ok(same)
+}
 fn compare(
     pinned: &Pinned,
     disclosure: &MemoDisclosure,
@@ -245,18 +275,26 @@ fn compare(
                 producer,
                 partition,
             } => {
-                let key = partition
-                    .as_deref()
-                    .map(|bytes| {
-                        worth_value::decode_admitted(bytes, worth_value::DecodeBudget::STORED)
-                    })
-                    .transpose()?;
-                if super::super::settled::coverage(old, producer, key.as_ref())?
-                    != super::super::settled::coverage(new, producer, key.as_ref())?
-                {
+                let lowered = &pinned.core.lowered;
+                let by = lowered.settled_by(producer)?;
+                let same = match partition {
+                    Some(bytes) => {
+                        let (side, key): (u64, EntityId) =
+                            decode_admitted(bytes, DecodeBudget::STORED)?;
+                        let sides = [usize::try_from(side).map_err(|_| corrupt())?];
+                        let asked = (by.table, sides.as_slice(), key);
+                        coverage(old, lowered, asked)? == coverage(new, lowered, asked)?
+                    }
+                    None => pages_unchanged(lowered, by, old, new)?,
+                };
+                if !same {
                     return Ok(false);
                 }
             }
+            Read::Pairs { producer, operands } => predicates
+                .entry(Probe::Pairs(producer))
+                .or_default()
+                .push(operands),
         }
     }
     if !relations.is_empty() {

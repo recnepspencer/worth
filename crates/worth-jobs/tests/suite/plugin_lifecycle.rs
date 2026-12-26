@@ -17,7 +17,7 @@ fn a_manifest_verifies_only_under_its_publisher_and_every_tamper_reads_alike() -
     let plugin = key("plugin")?;
     let manifest = PluginManifest::new(spec("erp", &plugin, ERP, 0x4552_5001))?;
     let signed = manifest.sign_pq(&w.publisher)?;
-    let verified = PluginManifest::verify_pq(&signed, w.publisher.verifying_key())?;
+    let verified = PluginManifest::verify_pq(&signed, w.publisher.verifying_key(), &[])?;
     assert_eq!(verified.digest(), manifest.digest());
     assert_eq!(verified.to_bytes(), manifest.to_bytes());
     assert_eq!(
@@ -25,14 +25,14 @@ fn a_manifest_verifies_only_under_its_publisher_and_every_tamper_reads_alike() -
         (ERP, &[(0x4552_5001, 1)][..])
     );
     let stranger = key("stranger")?;
-    let foreign = PluginManifest::verify_pq(&signed, stranger.verifying_key());
+    let foreign = PluginManifest::verify_pq(&signed, stranger.verifying_key(), &[]);
     assert!(matches!(foreign, Err(Error::ManifestRefused)));
     for at in [0, signed.len() / 4, signed.len() / 2, signed.len() - 1] {
         let mut tampered = signed.clone();
         if let Some(byte) = tampered.get_mut(at) {
             *byte ^= 1;
         }
-        let refused = PluginManifest::verify_pq(&tampered, w.publisher.verifying_key());
+        let refused = PluginManifest::verify_pq(&tampered, w.publisher.verifying_key(), &[]);
         assert!(matches!(refused, Err(Error::ManifestRefused)), "byte {at}");
     }
     Ok(())
@@ -162,7 +162,7 @@ fn an_install_provisions_once_and_a_conflicting_manifest_is_refused() -> Test {
     assert_eq!(bound, [GrantTarget::Scope(CATALOG)]);
     w.token(&erp, 1)?;
     // The same manifest again changes nothing.
-    let manifest = PluginManifest::verify_pq(&erp.signed, w.publisher.verifying_key())?;
+    let manifest = PluginManifest::verify_pq(&erp.signed, w.publisher.verifying_key(), &[])?;
     let again = PluginHost::install(&w.home, &w.idp, manifest)?;
     assert_eq!(again.principal(), principal);
     assert_eq!(
@@ -171,6 +171,11 @@ fn an_install_provisions_once_and_a_conflicting_manifest_is_refused() -> Test {
     );
     // Another manifest under the same id never replaces it.
     let other = PluginManifest::new(spec("erp", &key("other")?, ERP, 0x4552_5001))?;
+    let other = PluginManifest::verify_pq(
+        &other.sign_pq(&w.publisher)?,
+        w.publisher.verifying_key(),
+        &[],
+    )?;
     let conflict = PluginHost::install(&w.home, &w.idp, other);
     assert!(
         matches!(conflict, Err(Error::PluginConflict)),
@@ -266,7 +271,7 @@ fn one_suspension_severs_every_plane_of_one_plugin_and_spares_its_sibling() -> T
         Err(Error::PluginInactive)
     ));
     // It is never installed again, and suspending again changes nothing.
-    let manifest = PluginManifest::verify_pq(&erp.signed, w.publisher.verifying_key())?;
+    let manifest = PluginManifest::verify_pq(&erp.signed, w.publisher.verifying_key(), &[])?;
     assert!(matches!(
         PluginHost::install(&w.home, &w.idp, manifest),
         Err(Error::PluginInactive)

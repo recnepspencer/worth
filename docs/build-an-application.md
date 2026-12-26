@@ -2711,6 +2711,120 @@ match live.poll()? {
   switch still resets. A switch does not call `on_dirty`; poll after
   switching.
 
+### Settle rows from several owners
+
+A clash between two suppliers' parts belongs to neither of them. Declare it as
+a settled row and let WORTH find the pairs. This continues a program with
+`Part { area, load, cost }`, where `cost` is sensitive, and a supplier's
+`Recipe`, whose `weight` is `#[worth(public_projection)]`:
+
+```rust
+#[derive(WorthMultikeyIndex)]
+#[worth(index = "floor.areas", on = Part, spatial(area))]
+pub struct Areas;
+
+#[derive(WorthSettledRow)]
+#[worth(settled = "floor.near", key(left, right), witnessed_by(left, right))]
+pub struct Near {
+    pub left: EntityRef<Part>,
+    pub right: EntityRef<Part>,
+    pub load: i64,
+    #[worth(sensitive)]
+    pub price: Detailed<i64>,
+}
+
+#[derive(WorthPairProducer)]
+#[worth(
+    pairs = "floor.find_near", left = Areas, right = Areas, row = Near, pad = 0.5,
+    reads(Part::LOAD), detail_reads(Part::COST), linked(MadeBy, Recipe::WEIGHT)
+)]
+pub struct FindNear;
+```
+
+List them in `worth_program!` under `settled: [Near]` and
+`pair_producers: [FindNear]`, then give the home both callbacks:
+
+```rust
+let (home, _) = Home::<Floor>::builder(media, config)
+    .produce_pairs_with_detail::<FindNear>(
+        |reads, left, right| {
+            let mut load = 0;
+            for part in [left, right] {
+                let weight = reads.linked_field::<MadeBy, _, _>(part, Recipe::WEIGHT)?;
+                load += reads.field(part, Part::LOAD)? + weight.unwrap_or(0);
+            }
+            Ok(Some(NearOpen { load }))
+        },
+        |reads, open| {
+            let (left, right) = (reads.left(), reads.right());
+            Ok((reads.field(left, Part::COST)? + reads.field(right, Part::COST)?) * open.load)
+        },
+    )
+    .open()?;
+```
+
+- **Who sees a row.** Whoever sees every row it was computed from. Grants on
+  the settled row itself do nothing. A reader missing one part gets the same
+  answers as if that part did not exist.
+- **What a callback may read.** The declared open fields of its two ends, or of
+  a row whose witnesses are all theirs. Return `Ok(None)` for no row, or
+  `Unproduced::refused(reason)` to settle the pair undecided. Neither stops
+  the commit. An undeclared read does.
+- **Restricted values.** Only the second callback reads `detail_reads`, and its
+  answer is one `Detailed` field under the policy of those reads. If it
+  refuses, the refusal is stored in that field, so a reader without the right
+  cannot tell. Use `produce_pairs` for a row without one.
+- **Two ways to meet.** Spatial indexes join boxes in one partition, no further
+  apart than `pad`. Ordered indexes join equal keys. An index on a settled row
+  can be joined too: placed paths against each other, or drawing views against
+  the paths of their product.
+- **Placing shared assemblies.** `produce_paths` settles one row for each way
+  down from a root, so a part in an assembly used twice has two rows, each
+  with its own witnesses.
+
+Read the pairs of one end, whichever side it is on:
+
+```rust
+let page = pin.pairs_of::<FindNear>(part)?;
+match page.complete() {
+    Ok(rows) => show(&rows),
+    Err(incomplete) => {
+        let (rows, gaps) = incomplete.into_parts();
+        show_unfinished(&rows, &gaps);
+    }
+}
+```
+
+**Coverage.** A page holds its rows and its gaps: every pair of that end this
+reader sees that could not be decided, and every undecided row it was joined
+from, down to the one that refused. With a join on several fields, only rows
+that agree on all of them count. An empty page with a gap does not mean clear. `complete()` gives the
+rows only when there is no gap. `pairs_of_right` starts from the right end of
+a join of two kinds. `pairs_of_within` narrows to a clearance no larger than
+the pad, and refuses a larger one, because pairs further apart were never
+settled. `settled::<I>` and `live_settled::<I>` read a spatial index of the row
+partitioned by one of its key fields, with the same gaps.
+
+**Totals are readings.** Do not settle a count or a sum over such rows. A
+total over every owner would tell each reader how much is hidden from them.
+Compute it with `pin.produce` from the rows the reader sees: two readers may
+get different totals, and both are right.
+
+**What a released projection reveals.** `Recipe::WEIGHT` above reaches everyone
+who sees the pair, including someone who may not see the recipe. They learn
+that a recipe is linked, its weight, and when the weight changes. They learn
+nothing of its other fields, not even that one changed. Release only what you
+would tell every reader of the rows that link to it.
+
+**Limits.** A commit settles every pair it makes or changes before it lands,
+and dense overlaps are quadratic, so choose boxes and partitions that keep
+them rare. A lost pair runs no callback. Add these producers when you create a
+home: one that already exists without them refuses to open and is left as it
+was. `Diagnostics::pair_stats::<FindNear>()` counts work over every owner's
+rows and is for the operator only. `Committed::derived()` leaves that work out,
+and a commit that lands near another at the same time settles again without
+running its action again.
+
 ## 8. Branch, explore, merge
 
 ### Release a reviewed merge with a declared action
@@ -3070,6 +3184,54 @@ a new lease. A replacement branch with the same name has a new identity.
 When `MAIN` already forbids direct writes, fork a feature first. Enqueue
 there, complete into an intake and land it on that feature. Then review
 and merge the feature into `MAIN` under its existing protection.
+
+### Renew a worker lease and publish a large result
+
+Choose `JobOptions::timeout` as the interval a worker can go silent
+(up to 15 minutes). Each attempt has a separate `WorthJob::MAX_RUNTIME`
+(default 12 hours, at most 24 hours). The worker calls
+`jobs.heartbeat(&token, Some(JobProgress { basis_points: 3500 }))?`
+before expiry. Use `None` to leave progress unchanged. On
+`Heartbeat::Renewed(signed)`, replace the lease and verify the new token.
+Serialize heartbeat, upload and completion calls. The old deadline stops
+working when the new one commits, even if the reply gets lost. A lost
+lease recovers through expiry and reissue. `JobStatus::Running` reports
+one value from 0 through 10,000, monotone within this attempt.
+
+The trusted host passes the authenticated requester's principal to
+`jobs.cancel(requester, job)?`. Only the original requester with current
+branch access can cancel. A pending job ends immediately. A running job
+enters `Cancelling`, refuses publication and answers the next heartbeat
+with `Heartbeat::Cancelling`. Stop work and call
+`jobs.acknowledge_cancel(&token)?`. If the worker disappears, the first
+probe at or after expiry ends the job without another dispatch.
+
+For binary results, set `WorthJob::MAX_BLOB_CHUNK_BYTES` on the job kind
+(default zero, maximum 64 MiB). Call
+`let (blob, charges) = jobs.upload::<Solve>(&token, &bytes)?;`
+for each object. An attempt defaults to 16 objects and 64 MiB in total.
+Override `MAX_STAGED_BLOBS` (up to 256) and `MAX_STAGED_BYTES` on the job.
+Concurrent uploads reserve both limits before writing. Keep the returned `JobBlob` in
+the small `Solve::Output` descriptor. The admission callback receives
+the draft, output and the attempt's tickets. For example,
+
+```rust,ignore
+jobs.complete_job::<Solve>(token, &output, |draft, output, tickets| {
+    let row = draft.insert(ResultRow { data: None })?;
+    draft.attach_blob(row, ResultRow::DATA, tickets.resolve(output.blob)?)?;
+    Ok(())
+})?;
+```
+
+Mount `jobs.completions().kind::<Solve>(admit)?.mount(&mut router)?`.
+For remote workers, raise `HttpLimits::max_body_bytes` to at least the
+largest upload plus 8194 bytes. POST binary data to `/jobs/blob` with a
+two-byte big-endian lease length followed by the signed lease and raw
+payload. Decode the response as a `JobBlob` column. POST a `JobHeartbeat`
+column to `/jobs/heartbeat`. A successful reply carries the raw replacement
+lease or an empty body to request a stop. Set `acknowledge_cancel` on the
+final heartbeat after stopping. The acknowledgement also returns an empty
+success. `/jobs/complete` retains its 1 MiB limit including framing.
 
 ### Quarantine AI and bulk intake on staging branches
 
@@ -3779,9 +3941,32 @@ Install each from bytes its publisher signed:
 ```rust
 let signed = PluginManifest::new(erp_sync_manifest("erp-sync", key.verifying_key()))?
     .sign_pq(&publisher)?;
-let manifest = PluginManifest::verify_pq(&signed, publisher.verifying_key())?;
+let manifest = PluginManifest::verify_pq(&signed, publisher.verifying_key(), &[])?;
 let installed = desk.install(manifest)?;
 ```
+
+**Signed sections and lifecycle.** Give the manifest a positive `version`.
+For a typed declaration, add `PluginSection::new("solver.resources", &limits)?`
+to `spec.sections` before signing. Pass `&[SectionSchema::of::<Limits>("solver.resources")]`
+as the last argument to `verify_pq`. Its `VerifiedPluginManifest` result
+supports installation, upgrade and `sections()`. Read a section with
+`section.decode::<Limits>()?`. Use a `WorthBinaryValue` for `Limits`.
+The host chooses the trusted publisher and accepted schemas. An empty
+schema list admits only manifests without sections. The v2 signature domain
+refuses v1 envelopes, including ones without extensions.
+
+Drain or stop workers before replacing a plugin. Use `PluginHost::upgrade`
+with the same id and publisher and a higher
+signed version. For a suspended plugin, have its publisher sign the
+suspended record with `sign_recovery`, then pass that signature and
+publisher key to `PluginHost::recover` on the owner home. Each change
+issues a fresh workload and principal. Existing feature forks retain inherited
+manifest grants capped by the new declaration. Inert forks and quarantine
+intakes receive no replacement grants. Rebind workers and mounts, and
+enqueue new jobs for the returned principal. Reissue any delegations
+explicitly. If provisioning stops in `Installing`, call `PluginHost::resume`.
+Read transitions with `PluginHost::audit` from 1 through the current
+`sequence()`. Each manifest's `signed_bytes()` can be verified again.
 
 **Two front doors.** `buyer_server` mounts the provider's `/auth` and
 OAuth routes and admits browser-session tokens. `integration_server`
@@ -3846,7 +4031,9 @@ environment fork dispatches nothing and refuses production's leases. A
 lease from another home is refused both ways, even when the homes share a
 lease key. An environment branch enqueues no sync.
 
-**Certify.** The workshop's tests implement `AdmissionPluginBench` over the
-desk itself. `check_admission_plugin` passes all twelve checks for the
-sync plugin, and a zombie variant that writes through its own session
-fails the zombie check alone.
+**Certify.** The workshop's `AdmissionPluginBench` exercises the desk and a
+staged sync variant on its certification relay. The seven provider checks
+and six admission checks all pass. On protected `MAIN`, staging and a
+landing without quorum leave the head unchanged. A distinct reviewer's
+approval lets the lead land the intake. A zombie variant that writes through
+its own session fails the zombie check alone.

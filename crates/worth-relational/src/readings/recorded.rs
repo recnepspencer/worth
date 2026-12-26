@@ -72,6 +72,11 @@ pub enum RecordedRead {
     Relation {
         relation: u32,
     },
+    /// The settled pairs of one end, with the coverage of their page.
+    Pairs {
+        producer: Name,
+        operands: Vec<u8>,
+    },
 }
 
 mod session;
@@ -131,6 +136,7 @@ impl RecordedRead {
                 ..
             } => 16 + operands.len() + 4 * projected.len(),
             Self::Coverage { partition, .. } => 16 + partition.as_ref().map_or(0, Vec::len),
+            Self::Pairs { operands, .. } => 16 + operands.len(),
             Self::Output { .. } | Self::Neighbours { .. } | Self::Relation { .. } => 32,
         };
         bytes.div_ceil(64)
@@ -143,7 +149,8 @@ impl RecordedRead {
             Self::Query { .. } => Some(Category::Queries),
             Self::Coverage {
                 partition: Some(_), ..
-            } => Some(Category::Coverage),
+            }
+            | Self::Pairs { .. } => Some(Category::Coverage),
             Self::Coverage {
                 partition: None, ..
             }
@@ -195,7 +202,7 @@ impl RecordedRead {
             Self::Query {
                 table, projected, ..
             } => merge(table, projected),
-            Self::Coverage { producer, .. } => {
+            Self::Coverage { producer, .. } | Self::Pairs { producer, .. } => {
                 out.insert(Self::Coverage {
                     producer,
                     partition: None,
@@ -240,7 +247,7 @@ impl RecordedRead {
                     post(edge(*relation, Some((*owner, *incoming))));
                 }
             }
-            Self::Coverage { .. } => post(coverage()),
+            Self::Coverage { .. } | Self::Pairs { .. } => post(coverage()),
         }
     }
 }

@@ -69,9 +69,10 @@ theorem recorded_reads_complete (a b : Observation) (limit : Nat) (producer : In
 -- Distinct identities in each canonical set, in RecordedRead declaration order.
 def categoryVector : List (List Nat) :=
   [[1,1,2], [3,4,3], [5,6,6], [7,8,7], [9,9,10],
-   [11,12,11], [13,14,14], [15,16,15], [17,17,18], [19,20,19]]
+   [11,12,11], [13,14,14], [15,16,15], [17,17,18], [19,20,19],
+   [21,22,22]]
 
 theorem category_vector : categoryVector.map (fun xs => xs.eraseDups.length) =
-    [2,2,2,2,2,2,2,2,2,2] := by decide
+    [2,2,2,2,2,2,2,2,2,2,2] := by decide
 
 end ReadingMarks

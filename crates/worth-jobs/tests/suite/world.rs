@@ -52,19 +52,20 @@ pub struct Request {}
 
 /// Attaches a rendered quote: the job's admission.
 #[derive(WorthAction)]
-#[worth(action = "desk.attach", writes(Rendering, JobRun))]
+#[worth(action = "desk.attach", writes(Rendering, Artifact, JobRun))]
 pub struct Attach {}
 
+use super::worker_control::{Artifact, Export};
 worth_program! {
     pub struct Desk;
     name: "desk",
     version: 1,
-    entities: [Rendering],
+    entities: [Rendering,Artifact],
     records: [JobRun],
     queries: [Renderings],
     actions: [Request, Attach],
     effects: [
-        JobDispatch<Render>, JobDispatch<Proof>,
+        JobDispatch<Render>, JobDispatch<Export>,JobDispatch<Proof>,
         JobDispatch<Extract>, JobDispatch<Import>, JobDispatch<Single>,
     ],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
@@ -86,6 +87,7 @@ pub struct RenderOutput {
 pub struct Render;
 
 impl WorthJob for Render {
+    const MAX_BLOB_CHUNK_BYTES: usize = 4 << 20;
     const DESTINATION: u64 = 0x5044_4601;
     const OPERATION: u64 = 1;
     const PURPOSE: PurposeId = RENDER_PURPOSE;
@@ -263,6 +265,23 @@ impl World {
             })
             .build()?;
         Ok((worker, leases))
+    }
+
+    /// Stop on the first reissue, even if a prompt probe would also
+    /// expire the second lease within the original wait bound.
+    pub fn pump_to_retry(
+        &self,
+        worker: &mut HomeWorker<'static, Desk>,
+        job: JobId,
+        span: Duration,
+    ) -> Test {
+        self.pump_until(worker, span, || {
+            matches!(
+                self.jobs.status(job),
+                Ok(worth_jobs::JobStatus::Running { attempt: 2, .. })
+            )
+        })
+        .map(drop)
     }
 
     /// Runs `worker` through every wake within `span` of now, moving the

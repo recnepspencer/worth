@@ -120,6 +120,9 @@ pub(super) fn fields(
             Read::Area {
                 index, operands, ..
             } => MemoField::Predicate(Probe::Spatial(index), operands.clone()),
+            Read::Pairs { producer, operands } => {
+                MemoField::Predicate(Probe::Pairs(producer), operands.clone())
+            }
             Read::Coverage {
                 partition: Some(_), ..
             } => continue,

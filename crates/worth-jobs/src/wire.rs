@@ -290,6 +290,7 @@ pub(crate) fn reply<T>(received: Result<T, Error>) -> Response<Bytes> {
             | Error::UnknownJob
             | Error::UnknownWebhook
             | Error::IngressOverPrivileged
+            | Error::InvalidProgress
             | Error::InvalidConfig
             | Error::ManifestRefused
             | Error::PluginOverPrivileged

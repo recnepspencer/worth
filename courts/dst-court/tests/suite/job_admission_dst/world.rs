@@ -139,6 +139,10 @@ impl World {
     }
 
     pub fn request(&mut self, kind: Kind) {
+        self.request_on(kind, MAIN);
+    }
+
+    pub fn request_on(&mut self, kind: Kind, branch: BranchId) {
         let quote = self.jobs.len() as u64 + 1;
         let authority = match kind {
             Kind::Delegated => JobAuthority::Delegated {
@@ -156,6 +160,7 @@ impl World {
         };
         let clerk = self.people.clerk;
         let session = self.live().home.session(clerk).expect("a session");
+        session.branches().switch(branch).expect("origin");
         let acted = session.try_act::<Request, _, Error>(Run::Fresh, clerk, None, |d| {
             let input = RenderInput { quote };
             match kind {
@@ -171,6 +176,7 @@ impl World {
             closed: false,
             holds: Vec::new(),
             state: State::Pending,
+            progress: 0,
             attempt: 0,
             expires: 0,
             landed: None,

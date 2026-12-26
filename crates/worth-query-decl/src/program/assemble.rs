@@ -33,6 +33,7 @@ impl<'a> Catalog<'a> {
             entities,
             settled,
             path_producers,
+            pair_producers,
             records,
             relations,
             actions,
@@ -57,6 +58,7 @@ impl<'a> Catalog<'a> {
             .chain(queries.iter().map(|d| d.name()))
             .chain(settled.iter().map(|d| d.name()))
             .chain(path_producers.iter().map(|d| d.name()))
+            .chain(pair_producers.iter().map(|d| d.name()))
             .chain(producers.iter().map(|d| d.name()))
             .chain(indexes.iter().map(|d| d.name()))
             .chain(parts.declared_indexes().map(|d| d.name()))

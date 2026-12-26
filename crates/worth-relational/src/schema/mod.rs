@@ -10,6 +10,7 @@ mod index;
 mod invariant;
 mod linked;
 mod naming;
+mod pairs;
 mod producer_reads;
 mod ranks;
 mod rollout;
@@ -30,6 +31,7 @@ pub use index::{ExtractInput, Extractor};
 pub(crate) use invariant::{ChangeCheck, InvariantInput, ScopeCheck, ScopePrepare};
 pub use invariant::{InvariantChanges, InvariantDecl};
 pub use linked::LinkedInput;
+pub use pairs::{PairEnd, PairInputs};
 pub(crate) use producer_reads::{
     row_layout, Emissions, Local, PlannedName, ProbeRows, Produced, ProducerFailure, RowStore,
     StoredDerivedOutput,

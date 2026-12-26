@@ -29,6 +29,9 @@ M = "MonotonicIngress.lean"
 Q = "StagingQuarantine.lean"
 F = "FencedAdmission.lean"
 MUTANTS: list[tuple[str, str, str, str]] = [
+    ("extensions unsigned", S8, ":= (body, extension)", ":= (body, ([] : List UInt8))"),
+    ("cross-branch admission", F, " && lease.origin == lease.target_branch", ""),
+    ("completion after cancellation", F, "  run.running && run.attempt", "  true && run.attempt"),
     ("(a) the purpose filter is bypassed", S8,
      "  | some purpose => acting == some purpose",
      "  | some _ => true"),
@@ -66,6 +69,8 @@ MUTANTS: list[tuple[str, str, str, str]] = [
     ("an expired attempt's probe fences nothing", F,
      "then { run with fenced := max run.fenced g } else run",
      "then run else run"),
+    ("a stale lease renews", F, "if admits h r l now then", "if true then"),
+    ("a renewal ignores the ceiling", F, "(min cap (now + span))", "(now + span)"),
     ("an expired lease is admitted", F,
      "  verify host lease && decide (now < lease.expiresAt) && requireLive run lease",
      "  verify host lease && requireLive run lease"),

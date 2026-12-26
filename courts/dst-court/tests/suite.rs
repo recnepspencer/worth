@@ -37,4 +37,5 @@ mod suite {
     mod sso_revocation_dst;
     mod store_dst;
     mod webhook_inbox_dst;
+    mod witnessed_rows_dst;
 }

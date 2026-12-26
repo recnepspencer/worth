@@ -203,10 +203,16 @@ impl Drop for TransactionFeed {
 impl Diagnostics {
     /// Cumulative operator work since this home was opened.
     pub fn path_stats<W: worth_query_decl::WorthPathProducer>(&self) -> crate::PathStats {
-        self.lowered
-            .paths
-            .get(W::NAME)
-            .map(|meter| meter.read())
-            .unwrap_or_default()
+        self.settled_work(W::NAME)
+    }
+
+    /// The same for a join. A pair that stopped meeting runs no callback.
+    pub fn pair_stats<W: worth_query_decl::WorthPairProducer>(&self) -> crate::PairStats {
+        self.settled_work(W::NAME)
+    }
+
+    fn settled_work(&self, producer: &str) -> crate::PathStats {
+        let meter = self.lowered.meters.get(producer);
+        meter.map(|meter| meter.read()).unwrap_or_default()
     }
 }

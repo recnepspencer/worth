@@ -134,6 +134,9 @@ pub fn reserve_effect(
 pub enum EffectSchedule {
     Send(Option<DriverOutcome>),
     Reconciled,
+    /// The current generation is known to be running. A positive
+    /// observation spends no unanswered-question budget.
+    LiveUntil(u64),
 }
 
 pub fn schedule_effect(
@@ -155,6 +158,15 @@ pub fn schedule_effect(
         return Ok(());
     }
     let probe = row.state != EffectState::Pending;
+    if let EffectSchedule::LiveUntil(end) = after
+        && probe
+        && end > now
+    {
+        p.probes = p.probes.saturating_sub(1);
+        p.due = end.min(deadline(now, policy.cap)?);
+        p.disposition = crate::EffectDisposition::Waiting;
+        return Ok(());
+    }
     if probe && p.probes >= policy.probes {
         p.disposition = crate::EffectDisposition::ProbeExhausted;
         return Ok(());

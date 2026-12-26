@@ -17,7 +17,7 @@ help: the trait `worth_query_decl::__DerivedFieldMarker` is not implemented for 
             CanonicalF32
             CanonicalF64
             CivilDate
-            EntityRef<E>
+            Detailed<T>
           and $N others
 note: required by a bound in `FieldType`
  --> src/field/mod.rs

@@ -5,6 +5,8 @@
 pub(crate) enum Probe {
     Spatial(&'static str),
     Query(&'static str),
+    /// The settled pairs of one end, by their producer.
+    Pairs(&'static str),
 }
 
 /// Owned footprint descriptions survive eviction of every child entry.

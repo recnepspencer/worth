@@ -65,6 +65,7 @@ pub struct RenderOutput {
 pub struct Render;
 
 impl WorthJob for Render {
+    const MAX_BLOB_CHUNK_BYTES: usize = 1024;
     const DESTINATION: u64 = 0x5044_4601;
     const OPERATION: u64 = 1;
     const PURPOSE: PurposeId = PurposeId::new(7);
@@ -99,6 +100,7 @@ pub fn attach(d: &mut Draft<'_, Desk, Attach>, output: &RenderOutput) -> Result<
 pub enum State {
     Pending,
     Running,
+    Cancelled,
     Completed,
     Refused,
     Dead,
@@ -122,6 +124,7 @@ pub struct Job {
     /// The pages its intake holds: `MAIN`'s when it forked, and its own.
     pub holds: Vec<u32>,
     pub state: State,
+    pub progress: u64,
     pub attempt: u64,
     pub expires: i64,
     /// The attempt that landed and the pages it landed.

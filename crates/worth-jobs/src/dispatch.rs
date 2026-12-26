@@ -4,7 +4,7 @@
 use std::marker::PhantomData;
 
 use worth_query_decl::{Declares, Effect, Record, WorthAction, Writes};
-use worth_query_host::{BranchId, Draft, WorthEffect};
+use worth_query_host::{BranchId, Draft, PrincipalId, WorthEffect};
 use worth_value::{ColumnReader, ColumnWriter, TypeFingerprint, WorthBinaryValue};
 
 use crate::{Error, JobId, JobOptions, JobRun, WorthJob};
@@ -62,7 +62,7 @@ impl<J: WorthJob> WorthEffect for JobDispatch<J> {
 // v2-guard: law-trait
 pub trait EnqueuesJob<J: WorthJob> {
     #[doc(hidden)]
-    fn origin(&self) -> (BranchId, u64);
+    fn origin(&self) -> (BranchId, u64, PrincipalId);
     #[doc(hidden)]
     fn stage(&mut self, run: JobRun, dispatch: &JobDispatch<J>) -> Result<(), Error>;
 }
@@ -73,8 +73,9 @@ where
     P: Declares<Record, JobRun> + Declares<Effect, JobDispatch<J>>,
     A: WorthAction + Writes<JobRun>,
 {
-    fn origin(&self) -> (BranchId, u64) {
-        self.effect_origin()
+    fn origin(&self) -> (BranchId, u64, PrincipalId) {
+        let (branch, ordinal) = self.effect_origin();
+        (branch, ordinal, self.principal())
     }
     fn stage(&mut self, run: JobRun, dispatch: &JobDispatch<J>) -> Result<(), Error> {
         if self.record::<JobRun>(&dispatch.job().key()?)?.is_some() {

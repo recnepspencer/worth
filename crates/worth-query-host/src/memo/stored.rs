@@ -208,11 +208,12 @@ fn encode_dependencies(
                 row.extend(rows.iter().flatten().copied().map(Value::Entity));
             }
             MemoField::Predicate(selector, bytes) => {
-                let (spatial, name) = match selector {
-                    Probe::Spatial(name) => (true, *name),
-                    Probe::Query(name) => (false, *name),
+                let (kind, name) = match selector {
+                    Probe::Spatial(name) => (0, *name),
+                    Probe::Query(name) => (1, *name),
+                    Probe::Pairs(name) => (2, *name),
                 };
-                row.push(Value::Bool(spatial));
+                row.push(Value::Int(kind));
                 row.push(Value::Text(name.into()));
                 row.push(Value::Bytes(InlineBytes::try_new(bytes.clone())?));
             }
@@ -278,30 +279,20 @@ fn decode_dependencies(
             tail = rest;
             continue;
         }
-        if let [Some(Value::Bool(spatial)), Some(Value::Text(name)), operands @ (None | Some(Value::Bytes(_))), rest @ ..] =
+        if let [Some(Value::Int(kind)), Some(Value::Text(name)), operands @ (None | Some(Value::Bytes(_))), rest @ ..] =
             tail
         {
             let operands = match operands {
                 Some(Value::Bytes(bytes)) => bytes.as_bytes().to_vec(),
                 _ => Vec::new(),
             };
-            let selector = if *spatial {
-                Probe::Spatial(
-                    program
-                        .indexes()
-                        .iter()
-                        .find(|i| i.name() == name.as_ref())?
-                        .name(),
-                )
-            } else {
-                Probe::Query(
-                    program
-                        .parts()
-                        .queries
-                        .iter()
-                        .find(|q| q.name() == name.as_ref())?
-                        .name(),
-                )
+            let parts = program.parts();
+            let named = |declared: &&'static str| *declared == name.as_ref();
+            let selector = match kind {
+                0 => Probe::Spatial(program.indexes().iter().map(|i| i.name()).find(named)?),
+                1 => Probe::Query(parts.queries.iter().map(|q| q.name()).find(named)?),
+                2 => Probe::Pairs(parts.pair_producers.iter().map(|p| p.name()).find(named)?),
+                _ => return None,
             };
             deps.insert(MemoField::Predicate(selector, operands));
             tail = rest;

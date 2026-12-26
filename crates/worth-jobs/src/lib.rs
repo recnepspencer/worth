@@ -41,6 +41,8 @@
 
 mod admission;
 mod admit;
+mod blobs;
+mod control;
 mod dispatch;
 mod error;
 mod host;
@@ -62,11 +64,13 @@ mod webhook;
 mod wire;
 
 pub use admit::JobAdmission;
+pub use control::Heartbeat;
 pub use dispatch::{enqueue, EnqueuesJob, JobDispatch};
 pub use error::Error;
 pub use host::{JobHost, JobProgram};
 pub use http::{
-    JobCompletion, JobCompletionReceipt, JobCompletions, COMPLETE_PATH, MAX_COMPLETION_BYTES,
+    JobCompletion, JobCompletionReceipt, JobCompletions, JobHeartbeat, COMPLETE_PATH,
+    HEARTBEAT_PATH, UPLOAD_PATH,
 };
 pub use inbox::{
     AppendWebhook, ExternalCursor, InboxKey, InboxStatus, RejectReason, WebhookInbox, WebhookReply,
@@ -74,13 +78,18 @@ pub use inbox::{
 pub use ingress::{
     Dedupe, WebhookAdmission, WebhookConfig, WebhookMount, WebhookReceipt, WorthWebhookIngress,
 };
-pub use job::{AdmissionMode, JobAuthority, JobOptions, StagingPolicy, WorthJob, MAX_JOB_TIMEOUT};
+pub use job::{
+    AdmissionMode, JobAuthority, JobOptions, JobProgress, StagingPolicy, WorthJob,
+    MAX_COMPLETION_BYTES, MAX_JOB_TIMEOUT, MAX_UPLOAD_BYTES,
+};
 pub use lease::{JobLeaseToken, SignedJobLease};
 pub use outbound::{OutboundSigner, OutboundWebhooks, SignedWebhook, EFFECT_HEADER};
 pub use plugin::{
     GrantSpec, InstalledPlugin, PluginAdmission, PluginHost, PluginId, PluginManifest,
-    PluginManifestSpec, PluginProgram, PluginRecord, PluginSession, PluginState, WebhookRouteSpec,
+    PluginManifestSpec, PluginProgram, PluginRecord, PluginSection, PluginSession, PluginState,
+    SectionSchema, VerifiedPluginManifest, WebhookRouteSpec,
 };
+pub use record::uploads::{JobBlob, JobBlobs};
 pub use record::{JobId, JobRun, JobStatus};
 pub use serve::LeasedJob;
 pub use staging::Intakes;

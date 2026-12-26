@@ -6,78 +6,13 @@ use std::collections::{btree_map::Entry, BTreeMap};
 use std::ops::RangeInclusive;
 use std::sync::Arc;
 
-use worth_id::Stamp;
-
 use super::candidate::RowCandidate;
 use super::cell::{Phase, RowVersion, StoredCell};
 use super::key::RowKey;
 use super::read::RowCursor;
-use super::space::{RangeStamp, RowChange, RowSpace};
+use super::read_set::ReadSet;
+use super::space::{RowChange, RowSpace};
 use crate::Error;
-
-/// What a draft depended on.
-#[derive(Clone, Debug, Default)]
-pub(crate) struct ReadSet {
-    /// Positive decisions for the reply. Speculative forks start empty and
-    /// contribute their evidence only when their reads are adopted.
-    pub(crate) release: std::sync::OnceLock<Arc<worth_authz::DisclosureReads>>,
-    /// Disclosure can change with time even if no row stamp moves.
-    pub(crate) disclosure: bool,
-    // Fanout fences arrive in entity order; reverse keys keep node inserts fast.
-    points: BTreeMap<Reverse<RowKey>, Option<Stamp>>,
-    ranges: BTreeMap<Reverse<(RowKey, RowKey)>, RangeStamp>,
-}
-
-/// One dependency, seen then and now.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum ReadCheck {
-    Point {
-        seen: Option<Stamp>,
-        now: Option<Stamp>,
-    },
-    Range {
-        seen: RangeStamp,
-        now: RangeStamp,
-    },
-}
-
-impl ReadSet {
-    pub(crate) fn is_empty(&self) -> bool {
-        self.points.is_empty() && self.ranges.is_empty()
-    }
-
-    pub(crate) fn observes(&self, key: &RowKey) -> bool {
-        self.points.contains_key(&Reverse(*key))
-            || self
-                .ranges
-                .keys()
-                .any(|Reverse((a, b))| a <= key && key <= b)
-    }
-
-    /// Every dependency paired with what `current` holds now.
-    pub(crate) fn checks<'a>(
-        &'a self,
-        current: &'a RowSpace,
-    ) -> impl Iterator<Item = Result<ReadCheck, Error>> + 'a {
-        let points = self.points.iter().rev().map(|(Reverse(key), seen)| {
-            Ok(ReadCheck::Point {
-                seen: *seen,
-                now: current.get(key)?.map(|row| row.stamp()),
-            })
-        });
-        let ranges = self
-            .ranges
-            .iter()
-            .rev()
-            .map(|(Reverse((low, high)), seen)| {
-                Ok(ReadCheck::Range {
-                    seen: *seen,
-                    now: current.range_stamp(&(*low..=*high))?,
-                })
-            });
-        points.chain(ranges)
-    }
-}
 
 #[derive(Clone)]
 pub struct Draft {
@@ -102,6 +37,15 @@ impl Draft {
     /// Share the immutable root and pending edits, with independent evidence.
     pub(crate) fn fork(&self) -> Self {
         Self::from_candidate(self.candidate.clone())
+    }
+
+    /// The same writes and evidence over `base`, on which every read holds.
+    pub(crate) fn onto(&self, base: RowSpace) -> Self {
+        Self {
+            candidate: Arc::new(self.candidate.onto(base)),
+            reads: self.reads.clone(),
+            originals: None,
+        }
     }
 
     /// A private write set over the settled prefix, with the original fences.

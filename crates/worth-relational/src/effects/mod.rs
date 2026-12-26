@@ -59,17 +59,20 @@ pub enum EffectStanding {
 pub(crate) fn standing(
     fields: &crate::rows::StoredCell,
     origin: BranchId,
-) -> Result<EffectStanding, Error> {
+) -> Result<(EffectStanding, u64), Error> {
     let row = record::decode_effect(fields)?;
-    Ok(if row.origin != origin || row.state.cancelled() {
-        EffectStanding::Withdrawn
-    } else if row.progress.disposition.parked() {
-        EffectStanding::Parked
-    } else if row.state.is_terminal() {
-        EffectStanding::Settled
-    } else {
-        EffectStanding::Live
-    })
+    Ok((
+        if row.origin != origin || row.state.cancelled() {
+            EffectStanding::Withdrawn
+        } else if row.progress.disposition.parked() {
+            EffectStanding::Parked
+        } else if row.state.is_terminal() {
+            EffectStanding::Settled
+        } else {
+            EffectStanding::Live
+        },
+        row.generation(),
+    ))
 }
 
 pub fn ledger_range() -> std::ops::RangeInclusive<RowKey> {

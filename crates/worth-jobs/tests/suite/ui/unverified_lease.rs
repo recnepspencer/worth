@@ -46,7 +46,7 @@ fn attach(_: &mut Draft<'_, Desk, Attach>, _: &Pages) -> Result<(), Error> {
 }
 
 fn admit(jobs: &JobHost<Desk>, lease: SignedJobLease) -> Result<(), Error> {
-    jobs.complete_job::<Render>(lease, &Pages { pages: 1 }, attach)?;
+    jobs.complete_job::<Render>(lease, &Pages { pages: 1 }, |d,o,_| attach(d,o))?;
     Ok(())
 }
 

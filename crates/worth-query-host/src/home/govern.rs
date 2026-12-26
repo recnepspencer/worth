@@ -134,13 +134,14 @@ pub(super) fn transact<P, R, E: From<Error>>(
 impl<P, const WRITE: bool> GovernanceTx<'_, P, WRITE> {
     /// Fence an external worker's right to read its live dispatch on the
     /// original line, including branch deletion and rewind.
+    /// Returns the claim generation tracked through this commit.
     pub fn require_current_effect(
         &mut self,
         effect: u64,
         origin: BranchId,
         agent: PrincipalId,
         purpose: PurposeId,
-    ) -> Result<(), Error> {
+    ) -> Result<u64, Error> {
         Ok(self
             .tx
             .require_effect_access(effect, origin, agent, Some(purpose), self.now()?)?)
@@ -205,6 +206,11 @@ impl<P, const WRITE: bool> GovernanceTx<'_, P, WRITE> {
     /// All other identities linked to this author, transitively, in id order.
     pub fn linked_principals(&mut self, principal: PrincipalId) -> Result<Vec<PrincipalId>, Error> {
         Ok(self.tx.linked_principals(principal)?)
+    }
+
+    /// Whether the branch is a feature fork, fenced against deletion.
+    pub fn is_feature(&mut self, branch: BranchId) -> Result<bool, Error> {
+        Ok(self.tx.is_feature(branch)?)
     }
 
     /// The branch's enforced protection.

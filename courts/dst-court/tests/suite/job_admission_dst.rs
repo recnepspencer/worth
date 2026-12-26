@@ -26,6 +26,7 @@
 //! quarantined on, holding that result alone, through crashes between
 //! them, and a landing nobody else approved refused.
 
+mod isolation;
 mod world;
 
 use dst_court::{Matrix, Rng, Trace};
@@ -38,7 +39,7 @@ use world::{
     INTAKE, LEASE, MAX_ATTEMPTS, MOST_JOBS, RETRY_CAP, SCOPE,
 };
 
-pub const MATRIX: Matrix = Matrix::new("job_admission_dst", 64, 60);
+pub const MATRIX: Matrix = Matrix::new("job_admission_dst", 128, 60);
 
 #[test]
 fn job_admission_dst() {
@@ -47,6 +48,8 @@ fn job_admission_dst() {
         coverage.borrow_mut().absorb(simulate(seed, steps, trace));
     });
     coverage.into_inner().covers(&[
+        "lease renewed",
+        "cooperative cancellation",
         "result landed",
         "same result replayed",
         "changed result of a landed job refused",
@@ -79,6 +82,7 @@ enum Op {
     /// The clock moves while no worker runs.
     Stall(i64),
     Complete(usize, u32),
+    Heartbeat(usize, bool),
     Tamper(usize, usize),
     Deactivate(Who),
     Revoke,
@@ -101,7 +105,7 @@ fn draw(rng: &mut Rng, w: &World) -> Op {
     let open = w.intakes().len() as u64;
     let kinds = [Kind::Workload, Kind::Delegated, Kind::Staged];
     loop {
-        return match rng.below(28) {
+        return match rng.below(30) {
             0..=2 if w.jobs.len() < MOST_JOBS => Op::Enqueue(kinds[rng.below(3) as usize]),
             3..=6 => Op::Pump(rng.below(150_000_001) as i64),
             7 if !w.stalled => Op::Stall(1 + rng.below(70_000_000) as i64),
@@ -119,6 +123,7 @@ fn draw(rng: &mut Rng, w: &World) -> Op {
             22 if open > 0 => Op::Land(rng.below(open) as usize, rng.below(4) > 0),
             23 if open > 0 && rng.below(3) == 0 => Op::Reject(rng.below(open) as usize),
             24..=26 if w.jobs.len() < MOST_JOBS => Op::Enqueue(Kind::Staged),
+            28..=29 if leases > 0 => Op::Heartbeat(rng.below(leases) as usize, rng.below(3) == 0),
             27 if w.importer && rng.below(6) == 0 => Op::Deactivate(Who::Importer),
             _ => continue,
         };
@@ -153,6 +158,7 @@ fn apply(w: &mut World, op: Op) {
                 .expect("a tick");
             w.stalled = true;
         }
+        Op::Heartbeat(i, cancel) => worker::heartbeat(w, i, cancel),
         Op::Complete(i, pages) => complete(w, i, pages),
         Op::Tamper(i, at) => {
             let mut bytes = w.leases[i].lease.as_bytes().to_vec();
@@ -310,7 +316,13 @@ fn check(w: &mut World) {
         let status = live.jobs.status(j.id).expect("a status");
         let expected = match j.state {
             State::Pending => JobStatus::Pending,
-            State::Running => JobStatus::Running { attempt: j.attempt },
+            State::Running => JobStatus::Running {
+                attempt: j.attempt,
+                progress: worth_jobs::JobProgress {
+                    basis_points: j.progress,
+                },
+            },
+            State::Cancelled => JobStatus::Cancelled { attempt: j.attempt },
             State::Completed => match j.intake {
                 Some(branch) => JobStatus::Quarantined {
                     attempt: j.landed.expect("landed").0,
@@ -350,4 +362,11 @@ fn a_deactivated_importer_cannot_replay_a_receipt_even_at_the_intake_cap() {
         .coverage
         .reached("deactivated agent denied a replay receipt"));
     check(&mut w);
+}
+
+#[test]
+fn shuffled_pre_upgrade_and_pre_suspension_leases_never_land() {
+    for seed in 2..=16 {
+        super::plugin_certification::replay_plugin_leases(seed);
+    }
 }

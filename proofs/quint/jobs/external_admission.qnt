@@ -1,10 +1,18 @@
 // Assumptions & Code-Path Map
-// For jobs MAIN denotes the single target under consideration, including a
-// Home-authorized feature. Webhooks still target MAIN. Branch selection,
-// signed origin, agent access and rewind checks are outside this model
-// (crates/worth-jobs/tests/suite/feature_jobs.rs). The home record commit
-// moves no target head, even when direct writes there are prohibited.
-// System guarantee (Safe, the conjunction of six invariants): over any
+// Direct leases bind origin (0 MAIN, 1 feature). Inner::gate and land in
+// crates/worth-jobs/src/admit.rs select the signed branch (RedirectLease,
+// witnessFeature). Access and rewind are outside this model. JobHost::upload
+// in crates/worth-jobs/src/blobs.rs registers one representative unused ticket by generation.
+// JobRun::release_uploads in crates/worth-jobs/src/record/uploads.rs and Inner::settle_in in
+// crates/worth-jobs/src/host.rs release it on fencing or termination (KeepOrphan, witnessCleanup).
+// Contents, budgets and physical GC timing are outside the model. The Rust
+// replay observes release by reclaiming the one unreferenced chunk.
+// RenewChangesGeneration and NoCancelFence exercise heartbeat and cancellation
+// (witnessCancelled). Branch, cancellation and renewal violations are ghosts.
+// Staging models forbid_direct_writes on MAIN throughout. Inner::quarantine
+// and Inner::stage in crates/worth-jobs/src/job_quarantine.rs write the intake, then record
+// through governance. DirectStage misroutes that write (witnessProtected).
+// System guarantee (Safe, the conjunction below): over any
 // interleaving of enqueue, claim, lease expiry and reclaim, late zombie
 // completions, mid-flight deactivation, crash, backup and restore, an
 // environment fork and webhook delivery around undo, a job lands at most
@@ -29,6 +37,14 @@
 // refused alike: crates/worth-jobs/tests/suite/epochs.rs). Time moves in
 // ticks; a lease lives `LEASE` ticks and the trace's tick is 30 seconds.
 //
+// Heartbeats replace the signed deadline of the same live generation.
+// Cancellation immediately closes publication, including before the
+// worker acknowledges. NoCancelFence drops that check. witnessCancelled
+// exercises delivery. JobHost::{heartbeat,cancel,acknowledge_cancel} in
+// crates/worth-jobs/src/control.rs and JobRun in crates/worth-jobs/src/record/control.rs.
+// This abstracts progress to one report and overapproximates runtime by
+// allowing any number of renewals. FencedAdmission.lean checks the cap.
+// Blob contents and custody are checked by crates/worth-jobs/tests/suite/worker_control.rs.
 // Assumptions, each after the mutant that drops it:
 // - NoGenerationFence: an admission requires the lease's generation to be
 //   the job's live, unfenced attempt and the ledger's current claim.
@@ -131,13 +147,14 @@ module ExternalAdmission {
   pure val PROD: int = 1
   pure val FORK: int = 2
 
-  type Lease = { home: int, epoch: int, gen: int, expires: int }
+  type Lease = { origin: int, home: int, epoch: int, gen: int, expires: int }
   // `state` is "pending", "running", "completed", "refused" or "dead".
-  type Job = { state: str, attempt: int, fenced: int, expires: int }
+  type Job = { origin: int, ticket: int, state: str, attempt: int, fenced: int, expires: int, progress: int }
   // The ledger's claim of the job's dispatch: its generation, whether it
   // is due to be sent, and whether it is settled.
   type Claim = { gen: int, due: bool, settled: bool }
   type St = {
+    target_branch: int, renewedWrong: bool, cancelledLanded: bool,
     clock: int, epoch: int, stands: bool, job: Job, claim: Claim,
     // The leases workers hold, by slot in issue order; `issued` slots used.
     leases: int -> Lease, issued: int,
@@ -160,10 +177,11 @@ module ExternalAdmission {
     highest: int, staleWebhookLanded: bool,
   }
 
-  pure val none: Lease = { home: 0, epoch: 0, gen: 0, expires: 0 }
-  pure val enqueued: Job = { state: "pending", attempt: 0, fenced: 0, expires: 0 }
+  pure val none: Lease = { origin: 0, home: 0, epoch: 0, gen: 0, expires: 0 }
+  pure val enqueued: Job = { origin: 0, ticket: 0, state: "pending", attempt: 0, fenced: 0, expires: 0, progress: 0 }
   pure val fresh: Claim = { gen: 0, due: true, settled: false }
   pure val opened: St = {
+    target_branch: 2, renewedWrong: false, cancelledLanded: false,
     clock: 0, epoch: 1, stands: true, job: enqueued, claim: fresh,
     leases: SLOTS.mapBy(_ => none), issued: 0,
     landed: 0, cut: false, pointJob: enqueued, pointClaim: fresh, pointLanded: 0,
@@ -175,22 +193,24 @@ module ExternalAdmission {
     highest: 0, staleWebhookLanded: false,
   }
 
-  pure def ended(j: Job): bool = Set("completed", "refused", "dead").contains(j.state)
+  pure def ended(j: Job): bool = Set("completed", "refused", "dead", "cancelled").contains(j.state)
   pure def call(w: St, op: str, slot: int, outcome: str): St = { ...w, op: op, slot: slot, outcome: outcome }
 
   // A claimed dispatch: `JobRun::issue` commits the attempt, then its lease
   // is signed and handed to a worker. Past the last attempt the job is
   // dead and the claim fails.
+  pure def release(j: Job): Job = if (defect == "orphan") j else { ...j, ticket: 0 }
   pure def dispatched(w: St): St = {
     val gen = w.claim.gen + 1
-    if (ended(w.job)) call({ ...w, claim: { ...w.claim, due: false, settled: true } }, "dispatch", 0, "ended")
+    if (w.job.state == "cancelling" and (w.clock >= w.job.expires or w.claim.due)) call({ ...w, job: { ...w.job, state: "cancelled" }, claim: { ...w.claim, due: false, settled: true } }, "probe", 0, "confirmed")
+    else if (ended(w.job)) call({ ...w, claim: { ...w.claim, due: false, settled: true } }, "dispatch", 0, "ended")
     else if (gen > MAX_ATTEMPTS)
-      call({ ...w, job: { ...w.job, state: "dead" }, claim: { gen: gen, due: false, settled: true } }, "dispatch", 0, "dead")
+      call({ ...w, job: { ...release(w.job), state: "dead" }, claim: { gen: gen, due: false, settled: true } }, "dispatch", 0, "dead")
     else {
-      val lease = { home: PROD, epoch: w.epoch, gen: gen, expires: w.clock + LEASE }
+      val lease = { origin: w.job.origin, home: PROD, epoch: w.epoch, gen: gen, expires: w.clock + LEASE }
       val slot = w.issued + 1
       call({ ...w,
-        job: { ...w.job, state: "running", attempt: gen, expires: lease.expires },
+        job: { ...release(w.job), state: "running", attempt: gen, expires: lease.expires, progress: 0 },
         claim: { gen: gen, due: false, settled: false },
         leases: if (SLOTS.contains(slot)) w.leases.set(slot, lease) else w.leases,
         issued: if (SLOTS.contains(slot)) slot else w.issued,
@@ -202,9 +222,10 @@ module ExternalAdmission {
   // A status question: an ended job settles its claim; an attempt past
   // its expiry is fenced, and only then is the job due again.
   pure def probed(w: St): St =
-    if (ended(w.job)) call({ ...w, claim: { ...w.claim, due: false, settled: true } }, "probe", 0, "confirmed")
+    if (w.job.state == "cancelling" and (w.clock >= w.job.expires or w.claim.due)) call({ ...w, job: { ...w.job, state: "cancelled" }, claim: { ...w.claim, due: false, settled: true } }, "probe", 0, "confirmed")
+    else if (ended(w.job)) call({ ...w, claim: { ...w.claim, due: false, settled: true } }, "probe", 0, "confirmed")
     else if (w.job.state == "running" and w.clock >= w.job.expires and w.job.fenced < w.job.attempt)
-      call({ ...w, job: { ...w.job, fenced: w.job.attempt }, claim: { ...w.claim, due: true } }, "probe", 0, "fenced")
+      call({ ...w, job: { ...release(w.job), fenced: w.job.attempt }, claim: { ...w.claim, due: true } }, "probe", 0, "fenced")
     else call(w, "probe", 0, "uncertain")
   pure def advanced(w: St): St = call({ ...w, clock: w.clock + 1 }, "advance", 0, "ok")
   pure def deactivated(w: St): St = call({ ...w, stands: false }, "deactivate", 0, "ok")
@@ -223,24 +244,54 @@ module ExternalAdmission {
   pure def admission(w: St, l: Lease, home: int, epoch: int, j: Job, c: Claim): str =
     if (l.home != home or (defect != "no-epoch" and l.epoch != epoch)) "lease-refused"
     else if (w.clock >= l.expires) "expired"
-    else if (ended(j)) "ended"
+    else if (ended(j) or (defect != "no-cancel" and j.state == "cancelling")) "ended"
     else if (defect != "no-generation" and or {
-      j.state != "running", j.attempt != l.gen, j.fenced >= l.gen, j.expires != l.expires,
+      not(Set("running","cancelling").contains(j.state)), j.attempt != l.gen, j.fenced >= l.gen, j.expires != l.expires,
       c.gen != l.gen, c.settled,
     }) "stale"
     else if (defect != "no-delegation" and not(w.stands)) "refused"
     else "ok"
+  pure def cancelJob(w: St): St = {
+    val newState = if (w.job.state == "pending" or w.clock >= w.job.expires or w.job.fenced >= w.job.attempt)
+      "cancelled" else "cancelling"
+    call({ ...w, job: { ...release(w.job), state: newState } }, "cancel", 0, "ok")
+  }
+  pure def heartbeat(w: St, slot: int, ack: bool): St = {
+    val l = w.leases.get(slot)
+    val live = { ...w.job, state: "running" }
+    val answer = admission(w,l,PROD,w.epoch,live,w.claim)
+    if (answer != "ok" or ended(w.job)) call(w,"heartbeat",slot,"denied")
+    else if (w.job.state == "cancelling")
+      if (ack) call({ ...w, job: { ...w.job, state: "cancelled" } }, "ack",slot,"ok")
+      else call(w,"heartbeat",slot,"stop")
+    else if (ack) call(w,"ack",slot,"denied")
+    else {
+      val end = w.clock + LEASE
+      val renewed = { ...l, gen: if (defect == "renew-gen") l.gen + 1 else l.gen, expires: end }
+      call({ ...w, renewedWrong: w.renewedWrong or renewed.gen != w.claim.gen,
+        job: { ...w.job, expires: end, progress: 500 },
+        leases: w.leases.set(slot,renewed) }, "heartbeat",slot,"ok")
+    }
+  }
+  pure def uploaded(w: St, slot: int): St = {
+    val l = w.leases.get(slot)
+    if (admission(w,l,PROD,w.epoch,w.job,w.claim) == "ok" and w.job.ticket == 0)
+      call({ ...w, job: { ...w.job, ticket: l.gen } }, "upload", slot, "ok")
+    else call(w, "upload", slot, "denied")
+  }
   pure def completed(w: St, slot: int): St = {
     val l = w.leases.get(slot)
     val answer = admission(w, l, PROD, w.epoch, w.job, w.claim)
     if (answer == "ok") call({ ...w,
-      job: { ...w.job, state: "completed" }, landed: w.landed + 1,
-      staleLanded: w.staleLanded or l.gen < w.claim.gen,
+      job: { ...release(w.job), state: "completed" }, landed: w.landed + 1,
+      target_branch: if (defect == "redirect") 1 - l.origin else l.origin,
+      cancelledLanded: w.cancelledLanded or w.job.state == "cancelling" or w.job.state == "cancelled",
+      staleLanded: w.staleLanded or l.gen < w.claim.gen or w.job.state == "cancelling" or l.expires != w.job.expires,
       revokedLanded: w.revokedLanded or not(w.stands),
       preRestoreLanded: w.preRestoreLanded or (w.restoredAt > 0 and l.epoch < w.restoredAt),
       foreignLanded: w.foreignLanded or l.home != PROD,
     }, "complete", slot, "ok")
-    else if (answer == "refused") call({ ...w, job: { ...w.job, state: "refused" } }, "complete", slot, "refused")
+    else if (answer == "refused") call({ ...w, job: { ...release(w.job), state: "refused" } }, "complete", slot, "refused")
     else call(w, "complete", slot, answer)
   }
   // A production lease presented to the fork.
@@ -284,7 +335,12 @@ module ExternalAdmission {
     w.onMain.forall(h => w.inbox.get(h) == "admitted"),
     not(w.staleWebhookLanded),
   }
+  pure def isolated(w: St): bool = w.target_branch == 2 or w.target_branch == w.job.origin
+  pure def clean(w: St): bool = w.job.ticket == 0 or and {
+    w.job.state == "running", w.job.ticket == w.job.attempt, w.job.ticket > w.job.fenced,
+  }
   pure def safe(w: St): bool = and {
+    isolated(w), clean(w), not(w.cancelledLanded), not(w.renewedWrong),
     atMostOneAdmittedResultPerJob(w), staleGenerationNeverAdmits(w),
     revokedDelegationNeverLandsOnMain(w), forkNeverMutatesProdOrDispatches(w),
     restoreFencesPreRestoreWorkers(w), webhookDedupMonotonicAcrossUndo(w),
@@ -292,7 +348,10 @@ module ExternalAdmission {
 
   var s: St
 
-  action init = s' = opened
+  action init = {
+    nondet origin = Set(0,1).oneOf()
+    s' = { ...opened, job: { ...enqueued, origin: origin } }
+  }
   action step = {
     nondet slot = SLOTS.oneOf()
     nondet h = WEBHOOKS.oneOf()
@@ -300,6 +359,9 @@ module ExternalAdmission {
       all { s.claim.due, not(s.claim.settled), s' = dispatched(s) },
       all { s.job.state == "running", not(s.claim.settled), s' = reclaimed(s) },
       all { not(s.claim.settled), s' = probed(s) },
+      all { not(ended(s.job)), s' = cancelJob(s) },
+      all { slot <= s.issued, s' = heartbeat(s,slot,false) },
+      all { slot <= s.issued, s.job.state == "cancelling", s' = heartbeat(s,slot,true) },
       s' = advanced(s),
       all { s.stands, s' = deactivated(s) },
       s' = crashed(s),
@@ -307,6 +369,7 @@ module ExternalAdmission {
       all { s.cut, s' = restored(s) },
       all { not(s.forked), s' = forkedFrom(s) },
       all { s.forked, s' = forkDriven(s) },
+      all { slot <= s.issued, s' = uploaded(s, slot) },
       all { slot <= s.issued, s' = completed(s, slot) },
       all { s.forked, slot <= s.issued, s' = forkCompleted(s, slot) },
       s' = delivered(s, h),
@@ -321,7 +384,14 @@ module ExternalAdmission {
   val ForkNeverMutatesProdOrDispatches = forkNeverMutatesProdOrDispatches(s)
   val RestoreFencesPreRestoreWorkers = restoreFencesPreRestoreWorkers(s)
   val WebhookDedupMonotonicAcrossUndo = webhookDedupMonotonicAcrossUndo(s)
+  val FeatureBranchLeaseNeverAdmitsToMain = isolated(s)
+  val StagedBlobOrphanCleanup = clean(s)
+  val RenewPreservesGenerationFence = not(s.renewedWrong)
+  val CancelledJobNeverAdmits = not(s.cancelledLanded)
   val Safe = safe(s)
+  val witnessFeature = s.job.origin == 1 and s.target_branch == 1 and s.landed == 1
+  val witnessCleanup = s.job.ticket > 0 and s.job.state == "running"
+  val witnessCancelled = s.op == "heartbeat" and s.outcome == "stop" and s.job.progress == 500
 
   // The ledger claims the job again while attempt 1 still holds an
   // unexpired lease; attempt 1 comes back and is refused as stale.
@@ -356,6 +426,18 @@ module Admission {
   import ExternalAdmission(defect="none", MAX_ATTEMPTS=2, LEASE=2, SLOTS=1.to(3), WEBHOOKS=1.to(2)).*
 }
 
+module RedirectLease {
+  import ExternalAdmission(defect="redirect", MAX_ATTEMPTS=2, LEASE=2, SLOTS=1.to(3), WEBHOOKS=1.to(2)).*
+}
+module KeepOrphan {
+  import ExternalAdmission(defect="orphan", MAX_ATTEMPTS=2, LEASE=2, SLOTS=1.to(3), WEBHOOKS=1.to(2)).*
+}
+module RenewChangesGeneration {
+  import ExternalAdmission(defect="renew-gen", MAX_ATTEMPTS=2, LEASE=2, SLOTS=1.to(3), WEBHOOKS=1.to(2)).*
+}
+module NoCancelFence {
+  import ExternalAdmission(defect="no-cancel", MAX_ATTEMPTS=2, LEASE=2, SLOTS=1.to(3), WEBHOOKS=1.to(2)).*
+}
 module NoGenerationFence {
   import ExternalAdmission(defect="no-generation", MAX_ATTEMPTS=2, LEASE=2, SLOTS=1.to(3), WEBHOOKS=1.to(2)).*
 }
@@ -371,7 +453,7 @@ module RewindableDedupe {
 
 // Staged admission (`AdmissionMode::StagingBranch`): a quarantined result
 // or event lands on an intake branch of its own and reaches MAIN only by a
-// governed merge. System guarantee (StagedSafe, three invariants): over
+// governed merge. System guarantee (StagedSafe): over
 // any interleaving of racing admissions of one job's results, forks and
 // cap checks, the intake commit and the record commit, crashes between
 // them, revocations, approvals, landings and rejections:
@@ -430,6 +512,7 @@ module StagedAdmission {
     // The intake each job's record names, 0 for none, and how often one
     // was named.
     record: int -> int, recordings: int -> int,
+    forbid_direct_writes: bool, mainWrites: int,
     approved: Set[int], merged: Set[int],
     op: str, slot: int, outcome: str,
     // Ghost: an intake reached MAIN unapproved or unrecorded; intakes
@@ -443,6 +526,7 @@ module StagedAdmission {
     open: Set(), ranked: Set(), ownerOf: BRANCHES.mapBy(_ => 0), nextBranch: 0,
     written: BRANCHES.mapBy(_ => 0),
     record: REQUESTS.map(jobOf).mapBy(_ => 0), recordings: REQUESTS.map(jobOf).mapBy(_ => 0),
+    forbid_direct_writes: true, mainWrites: 0,
     approved: Set(), merged: Set(),
     op: "open", slot: 0, outcome: "ok",
     unquorate: false, cutStaged: Set(),
@@ -483,7 +567,9 @@ module StagedAdmission {
     if (defect != "no-fork-head" and w.written.get(b) > 0) call(moved(w, r, "staged"), "stage", r, "found")
     else if (w.record.get(k) == b) call(moved(w, r, "staged"), "stage", r, "landed")
     else if (w.fenced.get(r) and w.record.get(k) == 0 and w.open.contains(b))
-      call({ ...moved(w, r, "staged"), written: w.written.set(b, w.written.get(b) + 1) }, "stage", r, "ok")
+      call({ ...moved(w, r, "staged"),
+        mainWrites: if (defect == "direct-stage") w.mainWrites + 1 else w.mainWrites,
+        written: w.written.set(b, w.written.get(b) + 1) }, "stage", r, "ok")
     else call(moved(discarded(w, b), r, "lost"), "stage", r, "refused")
   }
   // The home record commit, independent of direct-write protection.
@@ -516,7 +602,7 @@ module StagedAdmission {
     val named = recorded(w, b)
     if (defect != "unrecorded-land" and not(named)) call(w, "land", b, "unknown")
     else if (defect != "no-quorum" and not(w.approved.contains(b))) call(w, "land", b, "quorum")
-    else call({ ...w, open: w.open.exclude(Set(b)), merged: w.merged.union(Set(b)),
+    else call({ ...w, mainWrites: w.mainWrites + 1, open: w.open.exclude(Set(b)), merged: w.merged.union(Set(b)),
       unquorate: w.unquorate or not(named and w.approved.contains(b)) }, "land", b, "ok")
   }
   pure def rejected(w: St, b: int): St = call({ ...w, open: w.open.exclude(Set(b)) }, "reject", b, "ok")
@@ -538,7 +624,9 @@ module StagedAdmission {
     call(f, "stagedComplete", r, if (f.phase.get(r) == "done") "ok" else f.outcome)
   }
 
+  pure def protectedMain(w: St): bool = not(w.forbid_direct_writes) or w.mainWrites == w.merged.size()
   pure def stagedSafe(w: St): bool = and {
+    protectedMain(w),
     quarantinedNeverTouchesMainWithoutQuorum(w), intakeCapNeverExceeded(w),
     quarantinedResultWrittenOnce(w),
   }
@@ -567,6 +655,8 @@ module StagedAdmission {
   val QuarantinedNeverTouchesMainWithoutQuorum = quarantinedNeverTouchesMainWithoutQuorum(s)
   val IntakeCapNeverExceeded = intakeCapNeverExceeded(s)
   val QuarantinedResultWrittenOnce = quarantinedResultWrittenOnce(s)
+  val StagingIntakeRespectsProtectedMain = protectedMain(s)
+  val witnessProtected = s.forbid_direct_writes and s.op == "record" and s.outcome == "ok" and s.mainWrites == 0
   val StagedSafe = stagedSafe(s)
 
   // A recorded intake lands on MAIN once another principal approved it.
@@ -586,6 +676,9 @@ module StagedAdmission {
 // one intake open at a time.
 module Staged {
   import StagedAdmission(defect="none", REQUESTS=1.to(3), BRANCHES=1.to(4), MAX_OPEN=1).*
+}
+module DirectStage {
+  import StagedAdmission(defect="direct-stage", REQUESTS=1.to(3), BRANCHES=1.to(4), MAX_OPEN=1).*
 }
 module NoQuorum {
   import StagedAdmission(defect="no-quorum", REQUESTS=1.to(3), BRANCHES=1.to(4), MAX_OPEN=1).*
@@ -618,7 +711,7 @@ module ExternalAdmissionTrace {
   // counts the intakes open and `merged` those MAIN took.
   type State = {
     op: str, slot: int, outcome: str, status: str, attempt: int, landed: int, webhooks: int,
-    intakes: int, merged: int,
+    intakes: int, merged: int, progress: int, ticket: int, target: int,
   }
   var model: Model::St
   var staged: Staging::St
@@ -626,12 +719,14 @@ module ExternalAdmissionTrace {
 
   pure def observe(w: Model::St, q: Staging::St, o: State): State = { ...o,
     outcome: if (Set("stagedComplete", "approve", "land", "reject").contains(o.op)) q.outcome else w.outcome,
+    progress: if (w.job.state == "running") w.job.progress else 0,
+    ticket: w.job.ticket, target: w.target_branch,
     status: w.job.state, attempt: w.job.attempt, landed: w.landed,
     webhooks: w.onMain.size(), intakes: q.open.size(), merged: q.merged.size(),
   }
   pure val opening: State = {
     op: "enqueue", slot: 0, outcome: "ok", status: "pending", attempt: 0, landed: 0, webhooks: 0,
-    intakes: 0, merged: 0,
+    intakes: 0, merged: 0, progress: 0, ticket: 0, target: 2,
   }
   action start = all {
     model' = Model::opened, staged' = Staging::opened,
@@ -641,8 +736,14 @@ module ExternalAdmissionTrace {
   action step = all { model' = model, staged' = staged, trace' = trace }
   action replay(o: State): bool = {
     val after = if (o.op == "enqueue") { ...Model::opened, clock: model.clock, epoch: model.epoch }
+      else if (o.op == "feature") { ...Model::opened, clock: model.clock, epoch: model.epoch,
+        job: { ...Model::enqueued, origin: 1 } }
+      else if (o.op == "upload") Model::uploaded(model,o.slot)
       else if (o.op == "dispatch") Model::dispatched(model)
       else if (o.op == "expire") Model::dispatched(Model::probed(Model::advanced(Model::advanced(model))))
+      else if (o.op == "heartbeat") Model::heartbeat(model,o.slot,false)
+      else if (o.op == "ack") Model::heartbeat(model,o.slot,true)
+      else if (o.op == "cancel") Model::cancelJob(model)
       else if (o.op == "advance") Model::advanced(model)
       else if (o.op == "deactivate") Model::deactivated(model)
       else if (o.op == "crash") Model::crashed(model)

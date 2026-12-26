@@ -64,6 +64,8 @@ pub enum Error {
     /// policy needs a safe branch prefix and room for an intake, and a
     /// quorum only where the target's protection demands an approver.
     InvalidConfig,
+    /// The report regresses or exceeds 100 percent.
+    InvalidProgress,
     /// A plugin manifest is malformed, not signed by the trust root, or
     /// declares an unsafe id, provider or staging policy, a duplicate lane,
     /// provider or grant target, or an empty grant. Every refusal of its
@@ -142,11 +144,12 @@ impl fmt::Display for Error {
             Self::DeliveryOutsideWindow => {
                 f.write_str("the webhook delivery was sent outside the replay window")
             }
-            Self::BodyTooLarge => f.write_str("the webhook body exceeds the provider's limit"),
+            Self::BodyTooLarge => f.write_str("the payload exceeds its limit"),
             Self::UnknownWebhook => f.write_str("the inbox holds no such delivery"),
             Self::IngressOverPrivileged => f.write_str(
                 "the webhook ingress principal holds a grant outside the inbox; nothing was mounted",
             ),
+            Self::InvalidProgress => f.write_str("progress must be monotone and at most 10000 basis points"),
             Self::InvalidConfig => f.write_str(
                 "a job needs a timeout of 1µs to fifteen minutes and at least one attempt, and a kind is served once",
             ),
@@ -188,6 +191,7 @@ impl std::error::Error for Error {
             | Self::BodyTooLarge
             | Self::UnknownWebhook
             | Self::IngressOverPrivileged
+            | Self::InvalidProgress
             | Self::InvalidConfig
             | Self::ManifestRefused
             | Self::PluginOverPrivileged

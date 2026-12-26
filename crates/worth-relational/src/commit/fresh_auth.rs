@@ -47,7 +47,7 @@ impl FreshAuthSpend {
 }
 
 /// The spends a prepared commit makes, told where it lands by the cut that published it.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct PendingSpends(Vec<Landing>);
 
 impl PendingSpends {

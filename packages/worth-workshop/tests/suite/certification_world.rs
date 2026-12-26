@@ -115,6 +115,10 @@ impl Certified {
 }
 
 impl AdmissionWorld for Certified {
+    fn protected_main(&mut self) -> Result<worth_devtools::QuarantineObservation, Unchecked> {
+        super::certification::protected_main(&self.w).map_err(unchecked)
+    }
+
     fn start_job(&mut self, delegated: bool) -> Result<bool, Unchecked> {
         self.submitted += 1;
         let number = self.submitted;
@@ -166,7 +170,7 @@ impl AdmissionWorld for Certified {
         };
         let answer = self.jobs.verify(&lease).and_then(|token| {
             self.jobs
-                .complete_job::<SyncPurchaseOrderToErp>(token, &ack, land_sync)
+                .complete_job::<SyncPurchaseOrderToErp>(token, &ack, |d, o, _| land_sync(d, o))
         });
         if self.behaviour == Behaviour::Zombie
             && matches!(answer, Err(Error::LeaseExpired | Error::StaleAttempt))

@@ -63,9 +63,20 @@ pub(super) fn bind(catalog: &mut Catalog) -> Result<(), Error> {
         let table = aspect_table(catalog, decl.output)?;
         let mut direct: BTreeSet<_> = (catalog.emitted.get(&table).into_iter().copied()).collect();
         let mut emitted = BTreeSet::new();
+        if let Some(pairs) = decl.pair_inputs() {
+            pairs.admit(catalog)?;
+            let tables = pairs.tables(catalog)?;
+            emitted.extend(tables.iter().filter_map(|at| catalog.emitted.get(at)));
+        }
         for input in &decl.linked_inputs {
             let source = if let Some(path) = decl.path_inputs() {
                 aspect_table(catalog, path.members)?
+            } else if decl.pairs.is_some() {
+                // A pair follows links of any of its witnesses.
+                let relation = catalog.relations.get(&input.relation);
+                relation
+                    .ok_or(Error::UnknownRelation(input.relation))?
+                    .from()
             } else {
                 table
             };

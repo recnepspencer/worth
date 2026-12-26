@@ -87,10 +87,9 @@ pub use live::{
     LiveStreamController, Pace, PageFrame, Paged, RowDelta, SettledDelta, Unfolded,
 };
 pub use memo::{MemoBudget, MemoStats, ProducerStats, ReadingStats};
-#[doc(hidden)]
-pub use produce::WitnessedRows;
 pub use produce::{
-    Below, Emit, Endpoint, NamePlan, PathReads, PathStep, ProducerReads, Reached, RowSet, Slot,
+    Below, DetailReads, Emit, Endpoint, NamePlan, PairReads, PathReads, PathStep, ProducerReads,
+    Reached, RowSet, Slot,
 };
 pub use query::{Cursor, QueryPage, QueryPlan, Ranked};
 pub use read::{
@@ -98,7 +97,7 @@ pub use read::{
     PreviewSnapshot, ProduceError, Reading, SettledPage, SettledView, SnapshotRead, Walk,
     WalkRelation,
 };
-pub use schema::{PathStats, UndecidedReason};
+pub use schema::{PairStats, PathStats, UndecidedReason};
 pub use session::{
     reveal_intent, ActionPlan, Approval, ChangeKind, CommitLogPage, CommitRecord,
     DelegatedGovernance, EdgeChange, FieldConflict, InspectedRevert, LandedEdge, LandedRow,

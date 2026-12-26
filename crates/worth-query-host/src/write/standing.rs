@@ -37,13 +37,25 @@ impl<P, A> Draft<'_, P, A> {
             .require_grant_stands((target, grant), subject, now, purpose)?)
     }
 
+    /// The authenticated principal on whose authority this attempt runs.
+    pub fn principal(&self) -> PrincipalId {
+        self.view.audience().principal()
+    }
+
+    /// Require every attachment so far to come from this principal's
+    /// supplied tickets, releasing unused finished uploads on publication.
+    pub fn settle_uploads(&mut self, tickets: &[crate::StagedBlobId]) -> Result<(), Error> {
+        Ok(self.tx.settle_uploads(tickets)?)
+    }
+
     /// Branch and zero-based position of the next dispatch in this commit.
     pub fn effect_origin(&self) -> (BranchId, u64) {
         self.tx.effect_origin()
     }
 
     /// Refuses a dispatch after its issuing line was rewound or lost.
-    pub fn require_current_effect(&mut self, effect: u64, origin: BranchId) -> Result<(), Error> {
+    /// Returns the claim generation tracked through this commit.
+    pub fn require_current_effect(&mut self, effect: u64, origin: BranchId) -> Result<u64, Error> {
         let actor = self.view.audience();
         Ok(self.tx.require_effect_access(
             effect,

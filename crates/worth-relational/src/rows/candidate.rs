@@ -52,6 +52,15 @@ impl RowCandidate {
         self.phase = phase;
     }
 
+    /// The same writes over `base`.
+    pub(super) fn onto(&self, base: RowSpace) -> Self {
+        Self {
+            root: base,
+            opening: None,
+            ..self.clone()
+        }
+    }
+
     pub(super) fn over_prefix(opening: &RowSpace, prefix: &RowSpace) -> Self {
         Self {
             opening: Some(std::sync::Arc::new(opening.clone())),

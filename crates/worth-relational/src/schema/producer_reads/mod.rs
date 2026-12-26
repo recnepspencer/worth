@@ -7,6 +7,7 @@ pub use emission::EmittedEndpoint;
 pub(crate) use emission::{Emissions, Local, PlannedName};
 mod linked;
 mod logical;
+mod pair;
 mod path;
 mod rank;
 mod stored;

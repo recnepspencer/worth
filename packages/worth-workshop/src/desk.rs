@@ -5,8 +5,8 @@
 use std::sync::Arc;
 
 use worth_jobs::{
-    enqueue, InstalledPlugin, JobAuthority, JobHost, JobId, JobOptions, PluginHost, PluginManifest,
-    WorthWebhookIngress,
+    enqueue, InstalledPlugin, JobAuthority, JobHost, JobId, JobOptions, PluginHost,
+    VerifiedPluginManifest, WorthWebhookIngress,
 };
 use worth_query_decl::{BoundedString, Principal};
 use worth_query_host::{
@@ -122,7 +122,7 @@ impl PurchaseDesk {
 
     /// Installs the plugin `manifest` declares, its workload enrolled in
     /// the desk's own identity provider.
-    pub fn install(&self, manifest: PluginManifest) -> Result<InstalledPlugin, Error> {
+    pub fn install(&self, manifest: VerifiedPluginManifest) -> Result<InstalledPlugin, Error> {
         Ok(PluginHost::install(
             &self.home,
             self.sso.identity(),

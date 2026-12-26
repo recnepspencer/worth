@@ -88,7 +88,9 @@ fn inert_write(key: RowKey) -> InertWrite {
 /// reference marker can fence deletion of a shared record.
 pub(super) fn local_write(tx: &Tx, key: RowKey, durable: bool) -> Result<bool, Error> {
     Ok(match inert_write(key) {
-        InertWrite::Forbidden | InertWrite::AttachedCustody => false,
+        InertWrite::Forbidden => false,
+        // Before attachment, only retirement of an unused ticket is local.
+        InertWrite::AttachedCustody => durable && tx.home.peek(&key)?.is_none(),
         InertWrite::KeyedReceipt => true,
         InertWrite::BranchReferenceMarker => {
             feature_record(&tx.reference, key) || key == reference_marker(key.entity(), tx.branch)
@@ -98,7 +100,8 @@ pub(super) fn local_write(tx: &Tx, key: RowKey, durable: bool) -> Result<bool, E
 }
 
 /// After authorization, consume_blobs can additionally spend an upload
-/// ticket for a settled field. Seal and replay admit just that receipt.
+/// ticket for a settled field. Seal and replay admit that receipt or
+/// the durable retirement of a ticket left unused.
 pub(super) fn local_commit_write(write: &LoggedWrite, reference: &crate::BranchRef) -> bool {
     match inert_write(write.key) {
         InertWrite::Forbidden => false,
@@ -108,9 +111,10 @@ pub(super) fn local_commit_write(write: &LoggedWrite, reference: &crate::BranchR
                 || write.key == reference_marker(write.key.entity(), reference.id)
         }
         InertWrite::DurableNonceSpend => write.after.is_some(),
-        InertWrite::AttachedCustody => write.after.as_ref().is_some_and(|fields| {
-            matches!(CustodyRow::decode(fields), Ok(CustodyRow::Attached(_)))
-        }),
+        InertWrite::AttachedCustody => match &write.after {
+            None => super::stages::durable_outside_gesture(reference),
+            Some(fields) => matches!(CustodyRow::decode(fields), Ok(CustodyRow::Attached(_))),
+        },
     }
 }
 

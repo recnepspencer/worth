@@ -109,6 +109,17 @@ fn query_and_coverage_overflow_retain_their_scope() {
             partition: None
         }]
     );
+    let reads = record(65537, |i| Read::Pairs {
+        producer: "near",
+        operands: i.to_le_bytes().to_vec(),
+    });
+    assert_eq!(
+        reads.reads(),
+        [Read::Coverage {
+            producer: "near",
+            partition: None
+        }]
+    );
 }
 
 #[test]
@@ -156,7 +167,7 @@ fn each_disclosed_read_keeps_distinct_observations_and_merges_repeats() {
         .filter(|s| !s.is_empty())
         .map(|s| s.parse().unwrap())
         .collect();
-    assert_eq!(values.len(), 30);
+    assert_eq!(values.len(), 33);
     for (category, items) in values.as_chunks::<3>().0.iter().enumerate() {
         let mut parent = ReadSession::default();
         for &id in items {
@@ -216,6 +227,10 @@ fn each_disclosed_read_keeps_distinct_observations_and_merges_repeats() {
                     aspects: [SchemaAspectId::new(id)].into(),
                 },
                 9 => Read::Relation { relation: id },
+                10 => Read::Pairs {
+                    producer: "pair",
+                    operands,
+                },
                 _ => unreachable!(),
             };
             let mut child = ReadSession::default();

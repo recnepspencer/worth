@@ -30,7 +30,9 @@ fn leased(w: &World, delegated: bool) -> Test<(Worker, JobId, LeasedJob<Render>)
 fn refused(w: &World, worker: &mut Worker, job: JobId, leased: &LeasedJob<Render>) -> Test {
     let token = w.jobs.verify(&leased.lease)?;
     let effect = token.effect();
-    let result = w.jobs.complete_job::<Render>(token, &OUT, attach);
+    let result = w
+        .jobs
+        .complete_job::<Render>(token, &OUT, |d, o, _| attach(d, o));
     assert!(matches!(result, Err(Error::RefusedAuthority)), "{result:?}");
     assert_eq!(
         w.jobs.status(job)?,
@@ -45,7 +47,7 @@ fn refused(w: &World, worker: &mut Worker, job: JobId, leased: &LeasedJob<Render
     // Presenting it again finds the job ended.
     let again = w
         .jobs
-        .complete_job::<Render>(w.jobs.verify(&leased.lease)?, &OUT, attach);
+        .complete_job::<Render>(w.jobs.verify(&leased.lease)?, &OUT, |d, o, _| attach(d, o));
     assert!(matches!(again, Err(Error::JobEnded)), "{again:?}");
     Ok(())
 }
@@ -56,7 +58,8 @@ fn a_delegated_job_lands_while_its_delegation_stands() -> Test {
     let (_worker, job, leased) = leased(&w, true)?;
     let token = w.jobs.verify(&leased.lease)?;
     assert_eq!(token.agent(), w.people.bot);
-    w.jobs.complete_job::<Render>(token, &OUT, attach)?;
+    w.jobs
+        .complete_job::<Render>(token, &OUT, |d, o, _| attach(d, o))?;
     assert_eq!(w.jobs.status(job)?, JobStatus::Completed { attempt: 1 });
     assert_eq!(w.renderings()?, 1);
     Ok(())
@@ -205,7 +208,7 @@ fn refused_writing(
     let token = w.jobs.verify(&leased.lease)?;
     let job = token.job();
     let mut raced = false;
-    let result = w.jobs.complete_job::<Render>(token, &OUT, |d, output| {
+    let result = w.jobs.complete_job::<Render>(token, &OUT, |d, output, _| {
         if !raced {
             raced = true;
             race().map_err(|_| Error::InvalidConfig)?;

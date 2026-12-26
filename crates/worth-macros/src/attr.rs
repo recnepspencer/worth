@@ -1,18 +1,23 @@
 //! The one `#[worth(...)]` attribute grammar every derive reads.
 //!
 //! An attribute is a list of entries: `flag`, `key = "text"`, `key = 3`,
+//! `key = 0.5`,
 //! `key = Path`, `key = [A, B]` or `key(entry, ...)`. Each derive takes the
 //! keys it knows; any key left over is refused with the keys it accepts.
 
-use proc_macro2::Span;
+use proc_macro2::{Span, TokenStream};
+use quote::quote;
 use syn::meta::ParseNestedMeta;
 use syn::spanned::Spanned;
-use syn::{bracketed, parenthesized, Attribute, Error, LitInt, LitStr, Path, Result, Token};
+use syn::{
+    bracketed, parenthesized, Attribute, Error, LitFloat, LitInt, LitStr, Path, Result, Token,
+};
 
 pub(crate) enum Value {
     Flag,
     Str(LitStr),
     Int(LitInt),
+    Float(LitFloat),
     Path(Path),
     Paths(Vec<Path>),
     Partitioned(Path, Path),
@@ -56,6 +61,22 @@ impl Entry {
             ));
         };
         number.base10_parse()
+    }
+
+    pub(crate) fn float(&self) -> Result<f64> {
+        match &self.value {
+            Value::Float(number) => number.base10_parse(),
+            Value::Int(number) => number.base10_parse(),
+            Value::Flag
+            | Value::Str(_)
+            | Value::Path(_)
+            | Value::Paths(_)
+            | Value::Partitioned(..)
+            | Value::List(_) => Err(Error::new(
+                self.span(),
+                format!("write `{} = <number>`", self.key()),
+            )),
+        }
     }
 
     pub(crate) fn path(&self) -> Result<&Path> {
@@ -233,6 +254,33 @@ impl Attrs {
         }
     }
 
+    /// The entry `key`, which `what` cannot do without.
+    pub(crate) fn required(&mut self, key: &str, what: &str) -> Result<Entry> {
+        let span = self.span;
+        self.take(key)?
+            .ok_or_else(|| Error::new(span, format!("{what} requires `{key}`")))
+    }
+
+    pub(crate) fn optional_names(&mut self, key: &str) -> Result<Vec<Path>> {
+        let names = self.take(key)?.map(|entry| entry.names()).transpose()?;
+        Ok(names.unwrap_or_default())
+    }
+
+    /// Every `linked(Relation, Target::FIELD)` as its declared input.
+    pub(crate) fn linked(&mut self) -> Result<Vec<TokenStream>> {
+        let inputs = self.take_all("linked").into_iter().map(|entry| {
+            let args = entry.names()?;
+            let [relation, field] = args.as_slice() else {
+                return Err(Error::new(
+                    entry.span(),
+                    "write linked(Relation, Target::FIELD)",
+                ));
+            };
+            Ok(quote!(::worth_query_decl::ProducerDecl::linked_field::<#relation,_,_>(#field)))
+        });
+        inputs.collect()
+    }
+
     pub(crate) fn version(&mut self) -> Result<u16> {
         self.take("version")?.map_or(Ok(1), |entry| entry.int())
     }
@@ -260,6 +308,8 @@ fn entry(meta: &ParseNestedMeta<'_>) -> Result<Entry> {
             Value::Str(input.parse()?)
         } else if input.peek(LitInt) {
             Value::Int(input.parse()?)
+        } else if input.peek(LitFloat) {
+            Value::Float(input.parse()?)
         } else if input.peek(syn::token::Bracket) {
             let content;
             bracketed!(content in input);

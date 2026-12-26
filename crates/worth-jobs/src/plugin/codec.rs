@@ -41,6 +41,8 @@ struct WireStaging {
 #[derive(WorthBinaryValue)]
 #[worth(namespace = "worth.jobs.plugin_manifest")]
 pub(super) struct Wire {
+    version: u64,
+    sections: Vec<super::section::PluginSection>,
     plugin_id: BoundedString<MAX_ID>,
     ml_dsa_65: InlineBytes,
     ed25519: InlineBytes,
@@ -91,6 +93,8 @@ pub(super) fn wire(spec: &PluginManifestSpec) -> Result<Wire, Error> {
         }),
     };
     Ok(Wire {
+        version: spec.version,
+        sections: spec.sections.clone(),
         plugin_id: bounded(&spec.plugin_id)?,
         ml_dsa_65: InlineBytes::try_new(spec.verifying_key.ml_dsa_65().to_vec())?,
         ed25519: InlineBytes::try_new(spec.verifying_key.ed25519().to_vec())?,
@@ -131,6 +135,8 @@ pub(super) fn spec(wire: Wire) -> Result<PluginManifestSpec, Error> {
         },
     };
     Ok(PluginManifestSpec {
+        version: wire.version,
+        sections: wire.sections,
         plugin_id: wire.plugin_id.as_str().into(),
         verifying_key: key.map_err(|_| Error::ManifestRefused)?,
         purpose: PurposeId::new(wire.purpose),

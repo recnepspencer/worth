@@ -33,6 +33,13 @@ Assumptions:
   A3 Each issued attempt takes the next generation, and a probe of an
      expired one fences it before the ledger sends again: `JobRun::issue`
      and `JobRun::probe` (crates/worth-jobs/src/record.rs).
+  Renewal: JobHost::heartbeat and worker_change (crates/worth-jobs/src/control.rs),
+  JobRun::renew (crates/worth-jobs/src/record/control.rs) replace the deadline only for a
+  current attempt and clamp it to the configured ceiling. Cancellation
+  removes running standing. Mutants allow stale renewal and ignore the
+  ceiling. renewal_bounds and renewal_vector check the bound and the
+  reachable replacement, cancellation and expiry cases. Progress and
+  blob custody are outside this time model.
   A4 A crash and reopen advances the recovery epoch; the platform's own
      proofs cover that (`RecoveryEpoch` in worth-home).
   Reachability: `fenced_admission_is_reachable` lands attempt 2's lease,
@@ -42,7 +49,14 @@ Assumptions:
 Modeled Rust paths: crates/worth-jobs/src/lease.rs,
   crates/worth-jobs/src/admit.rs, crates/worth-jobs/src/record.rs.
 
-Unmodeled Rust paths: branch identity and rewind fencing (crates/worth-jobs/tests/suite/feature_jobs.rs),
+  Inner::gate checks signed origin against the job and Inner::land switches
+  to that origin (crates/worth-jobs/src/admit.rs). target_branch denotes the requested destination,
+  not a second signed field. feature_branch_isolation drops the equality in
+  the branch mutant. JobRun::cancel (crates/worth-jobs/src/record/control.rs) removes running
+  standing immediately (cancelled_job_never_admits, cancellation mutant).
+  isolation_vector exercises both directions and a cancelled live lease.
+
+Unmodeled Rust paths: branch access and rewind fencing (crates/worth-jobs/tests/suite/feature_jobs.rs),
   signature verification (HybridSig in SsoSoundness),
   the agent's standing and delegations (crates/worth-jobs/src/admit.rs,
   checked by the worth-jobs authority suite), staged intakes
@@ -57,6 +71,8 @@ structure Host where
   deriving DecidableEq, Repr
 
 structure Lease where
+  origin : Nat
+  target_branch : Nat
   home : Nat
   epoch : Nat
   generation : Nat
@@ -77,16 +93,16 @@ def verify (host : Host) (lease : Lease) : Bool :=
 /-- `JobRun::require_live`. -/
 def requireLive (run : Run) (lease : Lease) : Bool :=
   run.running && run.attempt == lease.generation && decide (run.fenced < lease.generation) &&
-    run.expiresAt == lease.expiresAt
+    run.expiresAt == lease.expiresAt && lease.origin == lease.target_branch
 
 /-- Whether an admission at `now` of `lease` lands. -/
 def admits (host : Host) (run : Run) (lease : Lease) (now : Nat) : Bool :=
   verify host lease && decide (now < lease.expiresAt) && requireLive run lease
 
 /-- `JobRun::issue`: the next attempt, its lease and the run it leaves. -/
-def issue (host : Host) (run : Run) (now span : Nat) : Lease × Run :=
+def issue (host : Host) (run : Run) (now span : Nat) (branch : Nat := 0) : Lease × Run :=
   let next := run.attempt + 1
-  ({ home := host.home, epoch := host.epoch, generation := next, expiresAt := now + span },
+  ({ origin := branch, target_branch := branch, home := host.home, epoch := host.epoch, generation := next, expiresAt := now + span },
    { run with running := true, attempt := next, expiresAt := now + span })
 
 /-- `JobRun::probe` of generation `g` at `now`: an expired attempt is fenced. -/
@@ -99,7 +115,7 @@ theorem fenced_admission_matches_active_generation (host : Host) (run : Run) (le
       lease.generation = run.attempt ∧ run.fenced < run.attempt ∧ now < run.expiresAt := by
   simp only [admits, verify, requireLive, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq]
     at landed
-  obtain ⟨⟨⟨home, epoch⟩, unexpired⟩, ⟨⟨running, attempt⟩, fence⟩, expires⟩ := landed
+  obtain ⟨⟨⟨home, epoch⟩, unexpired⟩, ⟨⟨⟨running, attempt⟩, fence⟩, expires⟩, _⟩ := landed
   exact ⟨home, epoch, running, attempt.symm, attempt ▸ fence, expires ▸ unexpired⟩
 
 theorem a_superseded_attempt_never_lands (host : Host) (run : Run) (lease : Lease) (now : Nat)
@@ -121,6 +137,16 @@ theorem a_fenced_attempt_never_lands (host : Host) (run : Run) (lease : Lease) (
       omega
     · simp [probe, same] at facts
       omega
+
+theorem feature_branch_isolation (h : Host) (r : Run) (l : Lease) (now : Nat)
+    (different : l.origin ≠ l.target_branch) : admits h r l now = false := by
+  simp [admits, requireLive, different]
+
+def cancel (r : Run) : Run := { r with running := false }
+
+theorem cancelled_job_never_admits (h : Host) (r : Run) (l : Lease) (now : Nat) :
+    admits h (cancel r) l now = false := by
+  simp [admits, requireLive, cancel]
 
 def host : Host := ⟨7, 1⟩
 def reopened : Host := ⟨7, 2⟩
@@ -157,5 +183,48 @@ theorem fenced_vector :
       verdict reopened second.2 second.1 80, verdict host second.2 second.1 130] =
       fencedVector.toList := by
   decide
+
+def renew (h : Host) (r : Run) (l : Lease) (now span cap : Nat) : Option (Lease × Run) :=
+  if admits h r l now then
+    let expiry := max r.expiresAt (min cap (now + span))
+    some ({ l with expiresAt := expiry }, { r with expiresAt := expiry })
+  else none
+
+theorem renewal_bounds (h : Host) (r : Run) (l : Lease) (now span cap : Nat)
+    (l' : Lease) (r' : Run) (valid : r.expiresAt ≤ cap)
+    (issued : renew h r l now span cap = some (l', r')) :
+    admits h r l now = true ∧ l'.generation = l.generation ∧
+    r'.attempt = r.attempt ∧ l'.expiresAt = r'.expiresAt ∧
+    r.expiresAt ≤ r'.expiresAt ∧ r'.expiresAt ≤ cap := by
+  unfold renew at issued
+  split at issued
+  · rename_i active
+    simp only [Option.some.injEq, Prod.mk.injEq] at issued
+    obtain ⟨rfl, rfl⟩ := issued
+    simp [active]
+    omega
+  · contradiction
+
+def renewalVector : Array UInt8 := #[4,1,3,0,0]
+
+def observations : List UInt8 :=
+  match renew host first.2 first.1 55 60 100 with
+  | none => []
+  | some (l,r) =>
+    [verdict host r first.1 55, verdict host r l 80, verdict host r l 100,
+     if (renew host r first.1 55 60 100).isSome then 1 else 0,
+     if (renew host {r with running := false} l 80 60 100).isSome then 1 else 0]
+
+theorem renewal_vector : observations = renewalVector.toList := by decide
+
+def isolationVector : Array UInt8 := #[1,0,0,0]
+
+def isolation : List UInt8 :=
+  let (l,r) := issue host ⟨false,0,0,0⟩ 10 60 1
+  [admits host r l 11, admits host r {l with target_branch := 0} 11,
+   admits host first.2 {first.1 with target_branch := 1} 11,
+   admits host (cancel r) l 11].map Bool.toUInt8
+
+theorem isolation_vector : isolation = isolationVector.toList := by decide
 
 end FencedAdmission

@@ -1,13 +1,9 @@
-//! Conformance with `proofs/quint/jobs/external_admission.qnt`. One script
-//! drives a real home and jobs host through two jobs: a workload's, whose
-//! lease expires and is reissued, whose zombie and pre-crash workers come
-//! back, and whose live attempt lands; then a delegated one, whose grantor
-//! is deactivated mid-flight; then a shop's billing webhooks, repeated,
-//! admitted out of order, undone on `MAIN` and retried by their sender;
-//! then a quarantined desk's staged jobs, landed only once another
-//! principal approved and rejected. Its ITF trace must equal the committed
-//! file,
-//! which `run_quint.py trace` replays through `ExternalAdmissionTrace`. Set
+//! Real jobs host conformance with `proofs/quint/jobs/external_admission.qnt`.
+//! Observe renewal, cancellation, feature isolation, expiry, reissue,
+//! crash, delegated refusal and reclamation of unused uploads. Replay
+//! webhook ordering around undo and intake review on protected MAIN.
+//! The Rust trace must match the committed ITF file byte for byte.
+//! Quint replays it through `ExternalAdmissionTrace`. Set
 //! `WORTH_BLESS_TRACES=1` to rewrite it after an intended change.
 use std::sync::mpsc::Receiver;
 use std::time::Duration;
@@ -28,6 +24,8 @@ const OUT: RenderOutput = RenderOutput { pages: 4 };
 
 #[derive(Clone, Copy)]
 enum Agent {
+    Feature,
+    Cancelled,
     Workload,
     Delegated,
 }
@@ -38,6 +36,7 @@ enum Agent {
 enum Call {
     Enqueue(Agent),
     Dispatch,
+    Upload,
     Advance,
     /// Two ticks pass and the ledger runs until it sends the job again.
     Expire,
@@ -45,6 +44,9 @@ enum Call {
     Deactivate,
     Crash,
     Complete(usize),
+    Heartbeat,
+    Cancel,
+    Ack,
     /// The billing provider delivers webhook `n`, sequence `n` of one
     /// invoice.
     Webhook(usize),
@@ -70,9 +72,22 @@ enum Staged {
     Reject(u64),
 }
 
-const SCRIPT: [Call; 32] = [
+const SCRIPT: [Call; 46] = [
+    Call::Enqueue(Agent::Cancelled),
+    Call::Dispatch,
+    Call::Upload,
+    Call::Advance,
+    Call::Heartbeat,
+    Call::Cancel,
+    Call::Heartbeat,
+    Call::Complete(1),
+    Call::Ack,
+    Call::Enqueue(Agent::Feature),
+    Call::Dispatch,
+    Call::Complete(1),
     Call::Enqueue(Agent::Workload),
     Call::Dispatch,
+    Call::Upload,
     Call::Advance,
     Call::Expire,
     Call::Complete(1),
@@ -83,6 +98,7 @@ const SCRIPT: [Call; 32] = [
     Call::Complete(2),
     Call::Enqueue(Agent::Delegated),
     Call::Dispatch,
+    Call::Upload,
     Call::Advance,
     Call::Deactivate,
     Call::Complete(1),
@@ -126,113 +142,22 @@ fn outcome<T>(answer: Result<T, Error>) -> Test<&'static str> {
     })
 }
 
-/// The shop whose billing webhooks the script delivers.
-struct Inbox {
-    shop: webhook_world::World,
-    mount: WebhookMount<Shop, Billing, HmacVerifier>,
-    keys: Vec<(usize, InboxKey)>,
-}
+mod inbox;
+use inbox::Inbox;
 
-impl Inbox {
-    fn new() -> Test<Self> {
-        let shop = webhook_world::World::new()?;
-        let mount = shop.billing(shop.hmac(SECRET, None)?)?;
-        Ok(Self {
-            shop,
-            mount,
-            keys: Vec::new(),
-        })
-    }
-
-    fn deliver(&mut self, n: usize) -> Test<&'static str> {
-        let seq = u64::try_from(n)?;
-        let body = paid(1, seq)?;
-        let sent = signed(SECRET, &format!("inv1_seq{n}"), self.shop.seconds()?, &body)?;
-        let receipt = self.mount.receive(&sent, &body)?;
-        self.keys.push((n, receipt.key));
-        Ok(match receipt.status {
-            InboxStatus::Accepted => "ok",
-            InboxStatus::Deduplicated => "dedup",
-            other @ (InboxStatus::Superseded { .. }
-            | InboxStatus::Admitted { .. }
-            | InboxStatus::Quarantined { .. }
-            | InboxStatus::Rejected { .. }) => {
-                return Err(format!("a delivery answered {other:?}").into())
-            }
-        })
-    }
-
-    fn admit(&self, n: usize) -> Test<&'static str> {
-        let key = self
-            .keys
-            .iter()
-            .find(|(m, _)| *m == n)
-            .ok_or("no delivery")?
-            .1;
-        Ok(match self.mount.admit(key)? {
-            InboxStatus::Admitted { .. } => "admitted",
-            InboxStatus::Superseded { .. } => "superseded",
-            other @ (InboxStatus::Accepted
-            | InboxStatus::Deduplicated
-            | InboxStatus::Quarantined { .. }
-            | InboxStatus::Rejected { .. }) => {
-                return Err(format!("an admission answered {other:?}").into())
-            }
-        })
-    }
-}
-
-/// The quarantined desk whose staged jobs the script completes.
-struct Quarantine {
-    desk: Staging,
-    approvals: Vec<(u64, Approval)>,
-}
-
-impl Quarantine {
-    fn call(&mut self, call: Staged) -> Test<(&'static str, usize, &'static str)> {
-        let d = &self.desk;
-        let intakes = d.w.jobs.intakes();
-        let lead = d.session(d.lead)?;
-        Ok(match call {
-            Staged::Complete(r) => {
-                let lease = d.imported::<Extract>(&[r.div_ceil(2)])?.remove(0);
-                (
-                    "stagedComplete",
-                    usize::try_from(r)?,
-                    outcome(d.complete::<Extract>(&lease, 4))?,
-                )
-            }
-            Staged::Approve(b) => {
-                self.approvals.push((b, d.approve(BranchId::new(b), None)?));
-                ("approve", usize::try_from(b)?, "ok")
-            }
-            Staged::Land(b) => {
-                let approval = self.approvals.iter().find(|(a, _)| *a == b).map(|(_, a)| a);
-                let landed = intakes.land(QUORATE, &lead, (BranchId::new(b), None), approval);
-                let done = match landed {
-                    Ok(_) => "ok",
-                    Err(Error::QuorumRequired) => "quorum",
-                    Err(Error::UnknownIntake) => "unknown",
-                    Err(other) => return Err(format!("a landing answered {other}").into()),
-                };
-                ("land", usize::try_from(b)?, done)
-            }
-            Staged::Reject(b) => {
-                intakes.reject(QUORATE, &lead, BranchId::new(b))?;
-                ("reject", usize::try_from(b)?, "ok")
-            }
-        })
-    }
-}
+mod quarantine;
+use quarantine::Quarantine;
 
 struct Bench {
     /// Always present; taken only while the home crashes and reopens.
-    world: Option<World>,
+    world: Option<Staging>,
     worker: Option<(HomeWorker<'static, Desk>, Receiver<LeasedJob<Render>>)>,
     job: Option<JobId>,
     /// The current job's leases, by slot, and the renderings before it.
     leases: Vec<LeasedJob<Render>>,
     before: usize,
+    feature: Option<BranchId>,
+    ticket: usize,
     inbox: Inbox,
     quarantine: Quarantine,
     states: Vec<String>,
@@ -240,12 +165,12 @@ struct Bench {
 
 impl Bench {
     fn w(&self) -> Test<&World> {
-        Ok(self.world.as_ref().ok_or("no home")?)
+        Ok(&self.world.as_ref().ok_or("no home")?.w)
     }
 
     /// Drains the ledger, or pumps it up to `span`, until it sends a lease.
     fn sent(&mut self, span: Duration) -> Test<usize> {
-        let world = self.world.as_ref().ok_or("no home")?;
+        let world = &self.world.as_ref().ok_or("no home")?.w;
         let (worker, received) = self.worker.as_mut().ok_or("no worker")?;
         let mut lease = None;
         world.pump_until(worker, span, || {
@@ -259,19 +184,36 @@ impl Bench {
     fn call(&mut self, call: Call) -> Test<(&'static str, usize, &'static str)> {
         Ok(match call {
             Call::Enqueue(agent) => {
+                self.before = self.w()?.renderings()?;
+                self.feature = None;
+                self.leases.clear();
                 let w = self.w()?;
                 // Each job renders its own quote: a job is its input.
                 let (quote, authority) = match agent {
+                    Agent::Feature => {
+                        let s = self.world.as_ref().ok_or("desk")?;
+                        let branch = super::staging_world::feature(s)?;
+                        let job = super::staging_world::request::<Render>(s, branch, w.workload())?;
+                        self.feature = Some(branch);
+                        self.job = Some(job);
+                        return Ok(("feature", 0, "ok"));
+                    }
+                    Agent::Cancelled => (3, w.workload()),
                     Agent::Workload => (1, w.workload()),
                     Agent::Delegated => (2, w.delegated()),
                 };
                 let job = w.request(quote, authority)?;
-                self.before = w.renderings()?;
                 self.job = Some(job);
-                self.leases.clear();
                 ("enqueue", 0, "ok")
             }
             Call::Dispatch => ("dispatch", self.sent(Duration::ZERO)?, "ok"),
+            Call::Upload => {
+                let w = self.w()?;
+                let token = w.jobs.verify(&self.leases.first().ok_or("lease")?.lease)?;
+                w.jobs.upload::<Render>(&token, b"orphan")?;
+                self.ticket = usize::try_from(token.attempt())?;
+                ("upload", 1, "ok")
+            }
             Call::Advance => {
                 self.w()?.advance(TICK)?;
                 ("advance", 0, "ok")
@@ -288,18 +230,42 @@ impl Bench {
             Call::Crash => {
                 self.worker = None;
                 let world = self.world.take().ok_or("no home")?;
-                let world = world.crash_and_reopen()?;
-                self.worker = Some(world.worker()?);
+                let world = world.reopen()?;
+                self.worker = Some(world.w.worker()?);
                 self.world = Some(world);
                 ("crash", 0, "ok")
+            }
+            Call::Cancel => {
+                let w = self.w()?;
+                w.jobs.cancel(w.people.ana, self.job.ok_or("job")?)?;
+                ("cancel", 0, "ok")
+            }
+            Call::Heartbeat | Call::Ack => {
+                let w = self.w()?;
+                let token = w.jobs.verify(&self.leases.first().ok_or("lease")?.lease)?;
+                if matches!(call, Call::Ack) {
+                    w.jobs.acknowledge_cancel(&token)?;
+                    ("ack", 1, "ok")
+                } else {
+                    match w
+                        .jobs
+                        .heartbeat(&token, Some(worth_jobs::JobProgress { basis_points: 500 }))?
+                    {
+                        worth_jobs::Heartbeat::Renewed(lease) => {
+                            self.leases.first_mut().ok_or("lease")?.lease = lease;
+                            ("heartbeat", 1, "ok")
+                        }
+                        worth_jobs::Heartbeat::Cancelling => ("heartbeat", 1, "stop"),
+                    }
+                }
             }
             Call::Complete(slot) => {
                 let w = self.w()?;
                 let leased = self.leases.get(slot - 1).ok_or("no such lease")?;
-                let answer = w
-                    .jobs
-                    .verify(&leased.lease)
-                    .and_then(|token| w.jobs.complete_job::<Render>(token, &OUT, attach));
+                let answer = w.jobs.verify(&leased.lease).and_then(|token| {
+                    w.jobs
+                        .complete_job::<Render>(token, &OUT, |d, o, _| attach(d, o))
+                });
                 ("complete", slot, outcome(answer)?)
             }
             Call::Webhook(n) => ("webhook", n, self.inbox.deliver(n)?),
@@ -315,22 +281,53 @@ impl Bench {
 
     fn observe(&mut self, op: &str, slot: usize, done: &str) -> Test {
         let w = self.w()?;
-        let (status, attempt) = match w.jobs.status(self.job.ok_or("no job")?)? {
+        // The worker may have already reclaimed the orphan during a drain.
+        let storage = w.home.storage();
+        storage.reclaim_within_budget(worth_query_host::ReclaimLimits::UNBOUNDED)?;
+        let ticket = match storage.scrub_step(2)?.chunks_checked {
+            0 => 0,
+            1 => self.ticket,
+            _ => return Err("unexpected extra blob".into()),
+        };
+        let current = w.jobs.status(self.job.ok_or("no job")?)?;
+        let progress = if let JobStatus::Running { progress, .. } = current {
+            usize::try_from(progress.basis_points)?
+        } else {
+            0
+        };
+        let (status, attempt) = match current {
             JobStatus::Pending => ("pending", 0),
-            JobStatus::Running { attempt } => ("running", attempt),
+            JobStatus::Cancelling { attempt } => ("cancelling", attempt),
+            JobStatus::Cancelled { attempt } => ("cancelled", attempt),
+            JobStatus::Running { attempt, .. } => ("running", attempt),
             JobStatus::Completed { attempt } => ("completed", attempt),
             JobStatus::Quarantined { attempt, .. } => ("quarantined", attempt),
             JobStatus::RefusedAuthority { attempt } => ("refused", attempt),
             JobStatus::DeadLettered { .. } => return Err("the script exhausts no job".into()),
         };
-        let landed = w.renderings()? - self.before;
+        let main = w.renderings()? - self.before;
+        let feature = match self.feature {
+            Some(branch) => self.world.as_ref().ok_or("desk")?.pages_on(branch)?.len(),
+            None => 0,
+        };
+        let landed = main + feature;
+        let target = if main > 0 {
+            0
+        } else if feature > 0 {
+            1
+        } else {
+            2
+        };
         let fields = [
             ("op", string(op)),
             ("slot", int(slot)),
             ("outcome", string(done)),
             ("status", string(status)),
+            ("progress", int(progress)),
             ("attempt", int(usize::try_from(attempt)?)),
             ("landed", int(landed)),
+            ("ticket", int(ticket)),
+            ("target", int(target)),
             ("webhooks", int(self.inbox.shop.payments()?.len())),
             ("intakes", int(self.quarantine.desk.open(QUORATE)?.len())),
             ("merged", int(self.quarantine.desk.pages_on(MAIN)?.len())),
@@ -350,8 +347,8 @@ impl Bench {
 
 #[test]
 fn a_real_jobs_host_follows_the_external_admission_model() -> Test {
-    let world = World::new()?;
-    let worker = world.worker()?;
+    let world = Staging::new()?;
+    let worker = world.w.worker()?;
     let mut bench = Bench {
         world: Some(world),
         worker: Some(worker),
@@ -359,14 +356,9 @@ fn a_real_jobs_host_follows_the_external_admission_model() -> Test {
         leases: Vec::new(),
         before: 0,
         inbox: Inbox::new()?,
-        quarantine: Quarantine {
-            desk: {
-                let desk = Staging::new()?;
-                desk.require_approval()?;
-                desk
-            },
-            approvals: Vec::new(),
-        },
+        quarantine: Quarantine::new()?,
+        feature: None,
+        ticket: 0,
         states: Vec::new(),
     };
     for call in SCRIPT {

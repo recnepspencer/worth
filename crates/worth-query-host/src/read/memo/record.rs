@@ -1,9 +1,10 @@
 //! Resolve the installed declarations while recording, never during a clean hit.
 use super::{keys, Confined, Error, MemoField, Pinned};
 use crate::memo::{stored::producer, Probe};
+use crate::read::settled::partitioned;
 use std::collections::{BTreeMap, BTreeSet};
-use worth_id::{EntityId, TableId};
-use worth_query_decl::{ProducerDecl, WorthProjection, WorthRow};
+use worth_id::{usize_to_u64, EntityId, TableId};
+use worth_query_decl::{IndexProbe, ProducerDecl, WorthProjection, WorthRow};
 use worth_relational::{ReadSession, RecipeStamp, RecordedRead as Read, RecordedReads};
 use worth_value::{decode_admitted, encode_column, DecodeBudget, Value};
 
@@ -135,18 +136,16 @@ pub(super) fn lower(
             else {
                 return Err(Error::Undeclared { name: index });
             };
-            if let Some(path) = core
-                .program
-                .parts()
-                .path_producers
-                .iter()
-                .find(|p| p.row.layout().table() == table)
-            {
-                let (key, _): (Value, Value) = decode_admitted(operands, DecodeBudget::STORED)?;
-                session.observe(Read::Coverage {
-                    producer: path.name(),
-                    partition: Some(encode_column(&key)?.into_vec()),
-                });
+            if core.lowered.settling(table).is_some() {
+                let (key, area): (Value, Value) = decode_admitted(operands, DecodeBudget::STORED)?;
+                let probe = IndexProbe::OverlapsIn(key, area);
+                if let Some((by, side, key)) = partitioned(&core.lowered, index, &probe)? {
+                    let partition = (usize_to_u64(side), key);
+                    session.observe(Read::Coverage {
+                        producer: by.producer,
+                        partition: Some(encode_column(&partition)?.into_vec()),
+                    });
+                }
             }
             // Every area of an index projects the same columns, so once the
             // index itself is recorded its operands need no decoding.
@@ -181,6 +180,10 @@ pub(super) fn lower(
                 projected,
             });
         }
+        MemoField::Predicate(Probe::Pairs(producer), operands) => session.observe(Read::Pairs {
+            producer,
+            operands: operands.clone(),
+        }),
         MemoField::Predicate(Probe::Query(selector), operands) => {
             let (_, layout) = core.lowered.registered_query(&core.program, selector)?;
             session.observe(Read::Query {

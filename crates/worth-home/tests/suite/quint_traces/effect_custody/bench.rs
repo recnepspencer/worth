@@ -51,7 +51,7 @@ struct Caller<'a, S, Q> {
 impl<S, Q> EffectDriver for Caller<'_, S, Q>
 where
     S: Fn() -> DriverOutcome + Send + Sync,
-    Q: Fn(u64) -> ReconcileOutcome + Send + Sync,
+    Q: Fn(&Probe<'_>) -> ReconcileOutcome + Send + Sync,
 {
     fn dispatch(&self, send: &Dispatch<'_>, _: &EffectIntent) -> DriverOutcome {
         assert_eq!(send.pin().effect(), self.bench.id(self.row));
@@ -63,14 +63,14 @@ where
     }
     fn reconcile(&self, probe: &Probe<'_>) -> ReconcileOutcome {
         assert_eq!(probe.pin().effect(), self.bench.id(self.row));
-        (self.ask)(probe.through_generation())
+        (self.ask)(probe)
     }
 }
 
 fn no_send() -> DriverOutcome {
     panic!("unexpected send")
 }
-fn no_probe(_: u64) -> ReconcileOutcome {
+fn no_probe(_: &Probe<'_>) -> ReconcileOutcome {
     panic!("unexpected question")
 }
 
@@ -199,7 +199,7 @@ impl Bench {
         &self,
         row: usize,
         send: impl Fn() -> DriverOutcome + Send + Sync,
-        ask: impl Fn(u64) -> ReconcileOutcome + Send + Sync,
+        ask: impl Fn(&Probe<'_>) -> ReconcileOutcome + Send + Sync,
     ) -> worth_home::DriveReport {
         let caller = Caller {
             bench: self,
@@ -235,11 +235,21 @@ impl Bench {
     }
     pub(super) fn asked(&self, row: usize, op: &str) {
         self.wait();
-        let report = self.call(row, no_send, |generation| match op {
+        let report = self.call(row, no_send, |probe| match op {
+            "live" => {
+                probe.live_until(
+                    self.home()
+                        .clock()
+                        .unwrap()
+                        .checked_add_whole_micros(Duration::from_secs(10))
+                        .unwrap(),
+                );
+                ReconcileOutcome::StillUncertain
+            }
             "closed" => {
                 if self.fenced {
                     let mut book = self.book.lock().unwrap();
-                    book.closed = book.closed.max(generation);
+                    book.closed = book.closed.max(probe.through_generation());
                 }
                 ReconcileOutcome::ProvenNotExecuted
             }
@@ -248,7 +258,12 @@ impl Bench {
         });
         assert_eq!(report.reconciled, 1);
         let generation = self.home().effect(self.id(row)).unwrap().generation();
-        self.observe(op, row, 0, if op == "confirmed" { generation } else { 0 });
+        self.observe(
+            if op == "live" { "held" } else { op },
+            row,
+            0,
+            if op == "confirmed" { generation } else { 0 },
+        );
     }
     pub(super) fn deliver(&self, generation: u64) {
         {
