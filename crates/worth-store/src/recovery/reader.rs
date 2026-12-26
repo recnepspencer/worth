@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 
-use crate::{BlobId, BlobStore, Error, PageRef, PagedNodeStore, RootPin};
+use crate::{BlobId, BlobStore, DecodedCache, Error, PageRef, PagedNodeStore, RootPin};
 
 pub struct RecoveryReader {
     checkpoint_lsn: u64,
@@ -39,8 +39,9 @@ impl RecoveryReader {
     pub fn archive_after(&self) -> Option<u64> {
         self.archive_after
     }
-    pub fn cache_bytes(&self) -> u64 {
-        self.pages.cache_pool().envelope().cache_bytes()
+    /// A cache for values decoded from pages, valid after admission too.
+    pub fn decoded_cache<T: Send + Sync + 'static>(&self) -> DecodedCache<T> {
+        self.pages.decoded_cache()
     }
 
     pub fn read(&self, page: PageRef) -> Result<Arc<[u8]>, Error> {

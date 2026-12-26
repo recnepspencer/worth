@@ -81,6 +81,8 @@ pub(crate) enum Gated {
     WalRead,
     BlobRead,
     BlobSync,
+    /// A replacement of a blob segment's index file.
+    BlobIndex,
     Manifest,
     PublishedManifest,
     /// A spill of the in-memory WAL tail.
@@ -279,6 +281,9 @@ impl Media for GatedMedia {
 
     fn atomic_replace(&self, name: &str, bytes: &[u8]) -> Result<(), Error> {
         self.page_write(name)?;
+        if matches!(self.gated, Gated::BlobIndex) && name.starts_with("blobs/") {
+            self.gate.pass();
+        }
         if name == "manifest" {
             self.check_fault(MediaOp::AtomicReplace)?;
             if self.lose_manifest_reply.swap(false, Ordering::SeqCst) {

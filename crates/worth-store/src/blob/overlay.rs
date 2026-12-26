@@ -282,7 +282,7 @@ impl BlobStore {
         };
         let synced = self.sync_segments(&plan);
         let mut state = self.inner.state_unchecked();
-        state.leases.remove(&staging.lease());
+        state.forget_lease(staging.lease());
         if synced.is_err() {
             for (blob, lease) in &placed {
                 if state.index.object(blob).map(|e| e.lease) == Some(*lease) {
