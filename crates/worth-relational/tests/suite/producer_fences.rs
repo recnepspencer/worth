@@ -2,6 +2,7 @@
 mod linked_replay;
 mod ranked_probes;
 mod ranked_waves;
+mod region_covers;
 mod settled_names;
 mod settled_stages;
 mod unseen_rows;

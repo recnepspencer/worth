@@ -6,6 +6,7 @@
 //! checksum failures, and fork isolation of a home's branches.
 mod home_settlement;
 mod paged_range_checks;
+mod region_reads;
 
 const MODEL: &str = include_str!(
     "../../../../proofs/lean/composition/relational_signal/RelationalSignalComposition.lean"
@@ -86,12 +87,12 @@ fn field(text: &str) -> Field {
     }
 }
 
-/// The entries `⟨…⟩` of the Lean list definition `name`.
-fn vector(name: &str) -> Vec<Vec<Field>> {
-    let start = MODEL
+/// The entries `⟨…⟩` of the Lean list definition `name` in `model`.
+fn vector(model: &str, name: &str) -> Vec<Vec<Field>> {
+    let start = model
         .find(&format!("def {name}"))
         .unwrap_or_else(|| panic!("model defines {name}"));
-    let body = &MODEL[start..];
+    let body = &model[start..];
     let body = &body[..body.find("\n]").expect("vector end")];
     body.split('⟨')
         .skip(1)

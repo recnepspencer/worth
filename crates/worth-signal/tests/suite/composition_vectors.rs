@@ -4,6 +4,8 @@
 //! Range checks on the one shared tree, fail-closed storage faults and fork
 //! isolation must give exactly the model's verdicts.
 
+mod regions;
+
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -93,12 +95,12 @@ fn field(text: &str) -> Field {
     }
 }
 
-/// The entries `⟨…⟩` of the Lean list definition `name`.
-fn vector(name: &str) -> Vec<Vec<Field>> {
-    let start = MODEL
+/// The entries `⟨…⟩` of the Lean list definition `name` in `model`.
+fn vector(model: &str, name: &str) -> Vec<Vec<Field>> {
+    let start = model
         .find(&format!("def {name}"))
         .unwrap_or_else(|| panic!("model defines {name}"));
-    let body = &MODEL[start..];
+    let body = &model[start..];
     let body = &body[..body.find("\n]").expect("vector end")];
     body.split('⟨')
         .skip(1)
@@ -113,7 +115,7 @@ fn vector(name: &str) -> Vec<Vec<Field>> {
 
 #[test]
 fn range_vector_replays_through_scans_of_the_shared_tree() {
-    let cases = vector("rangeVector");
+    let cases = vector(MODEL, "rangeVector");
     assert_eq!(
         cases.len(),
         9,
@@ -238,7 +240,7 @@ fn fault_vector_replays_as_fail_closed_settlements() {
         .into_iter()
         .take(4)
         .collect();
-    let cases = vector("faultVector");
+    let cases = vector(MODEL, "faultVector");
     assert_eq!(
         cases.len(),
         6,
@@ -294,7 +296,7 @@ fn fault_vector_replays_as_fail_closed_settlements() {
 #[test]
 fn fork_vector_replays_as_isolated_branches() {
     const OFFSETS: u64 = 4;
-    let cases = vector("forkVector");
+    let cases = vector(MODEL, "forkVector");
     assert_eq!(cases.len(), 2, "the model's fork cases were not all parsed");
     for case in cases {
         let [writes, before, after] = &case[..] else {

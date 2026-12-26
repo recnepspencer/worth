@@ -1,5 +1,5 @@
 {
-  "imports": ["RelationalSignalComposition", "RouteWriteSets"],
+  "imports": ["RelationalSignalComposition", "RouteWriteSets", "RegionCrossing"],
   "theorems": [
     {"name": "RelationalSignalComposition.range_stamp_sound",
      "type": "∀ {old : RelationalSignalComposition.Rows} {c : RelationalSignalComposition.Commit} {lo n : Nat}, RelationalSignalComposition.Predates old c.stamp → RelationalSignalComposition.count (c.apply old) lo n = RelationalSignalComposition.count old lo n → RelationalSignalComposition.newest (c.apply old) lo n = RelationalSignalComposition.newest old lo n → ∀ i, i < n → c.apply old (lo + i) = old (lo + i)"},
@@ -42,7 +42,19 @@
     {"name": "RouteWriteSets.moving_without_the_delta_leaves_a_stale_output",
      "type": "let before := RouteWriteSets.scratch RouteWriteSets.scenario (RouteWriteSets.inputsOf 1 7 5); let after := RouteWriteSets.scratch RouteWriteSets.scenario (RouteWriteSets.inputsOf 1 9 5); RouteWriteSets.outputsOf (RouteWriteSets.backward (fun _ => none) after) = [9, 90] ∧ RouteWriteSets.outputsOf (RouteWriteSets.backward (RouteWriteSets.capture before after) after) = [7, 70] ∧ RouteWriteSets.outputsOf before = [7, 70]"},
     {"name": "RouteWriteSets.route_vector_conforms",
-     "type": "RouteWriteSets.conforms (RouteWriteSets.genesis RouteWriteSets.scenario) RouteWriteSets.routeVector = true"}
+     "type": "RouteWriteSets.conforms (RouteWriteSets.genesis RouteWriteSets.scenario) RouteWriteSets.routeVector = true"},
+    {"name": "RegionCrossing.region_settle_is_scratch",
+     "type": "open RegionCrossing in ∀ (q : Query) (start : Rows) (commits : List Rows), commits.foldl (commit q) (start, read q start) = (commits.foldl (fun _ rows => rows) start, read q (commits.foldl (fun _ rows => rows) start))"},
+    {"name": "RegionCrossing.proposal_reuse_is_scratch",
+     "type": "open RegionCrossing in ∀ (q : Query) (base : Rows) (outside : List (Option Phase)) (made given : Fork), joins base outside made.rows → (made.token = given.token → made.rows = given.rows) → (adopt q given (read q base) (prove made (read q base) outside)).1 = read q given.rows"},
+    {"name": "RegionCrossing.reopen_preserves_crossings",
+     "type": "open RegionCrossing in ∀ (deps : List Dep) (change : Change), named (reopen (live deps)) change = named (live deps) change"},
+    {"name": "RegionCrossing.settle_vector_conforms",
+     "type": "open RegionCrossing in replay opened settleVector = settleVector.map fun s => (s.ran, s.answers)"},
+    {"name": "RegionCrossing.proposal_vector_conforms",
+     "type": "open RegionCrossing in proposalVector.map offered = proposalVector.map fun o => (o.taken, o.crossedInAll, o.answer)"},
+    {"name": "RegionCrossing.twin_vector_conforms",
+     "type": "open RegionCrossing in twinVector.map twinned = twinVector.map fun t => (t.taken, t.answer)"}
   ],
   "allowed_axioms": []
 }

@@ -1,5 +1,5 @@
 {
-  "imports": ["IndexedDisclosureEquivalence"],
+  "imports": ["IndexedDisclosureEquivalence", "CombinedFence"],
   "theorems": [
     {"name": "IndexedDisclosureEquivalence.probe_answers_full_scan",
      "type": "∀ (p : IndexedDisclosureEquivalence.Policy) (rows : List IndexedDisclosureEquivalence.Row) (lo hi : Nat), (IndexedDisclosureEquivalence.probe p rows lo hi).1 = IndexedDisclosureEquivalence.fullScan p rows lo hi"},
@@ -16,7 +16,13 @@
     {"name": "IndexedDisclosureEquivalence.query_vector_conforms",
      "type": "(IndexedDisclosureEquivalence.queries.flatMap fun q => [q.1, q.2.1, q.2.2]) = IndexedDisclosureEquivalence.queryVector.toList"},
     {"name": "IndexedDisclosureEquivalence.answer_vector_conforms",
-     "type": "(IndexedDisclosureEquivalence.queries.flatMap fun q => [(IndexedDisclosureEquivalence.probe (IndexedDisclosureEquivalence.policyOf q.1) IndexedDisclosureEquivalence.sample q.2.1 q.2.2).1.length, (IndexedDisclosureEquivalence.probe (IndexedDisclosureEquivalence.policyOf q.1) IndexedDisclosureEquivalence.sample q.2.1 q.2.2).2]) = IndexedDisclosureEquivalence.answerVector.toList"}
+     "type": "(IndexedDisclosureEquivalence.queries.flatMap fun q => [(IndexedDisclosureEquivalence.probe (IndexedDisclosureEquivalence.policyOf q.1) IndexedDisclosureEquivalence.sample q.2.1 q.2.2).1.length, (IndexedDisclosureEquivalence.probe (IndexedDisclosureEquivalence.policyOf q.1) IndexedDisclosureEquivalence.sample q.2.1 q.2.2).2]) = IndexedDisclosureEquivalence.answerVector.toList"},
+    {"name": "CombinedFence.every_exact_hit_is_a_candidate",
+     "type": "open CombinedFence in ∀ {q : Probe} {r : Row}, exact q r = true → candidate q r = true"},
+    {"name": "CombinedFence.combined_fence_covers_exact",
+     "type": "open CombinedFence in ∀ (n : Nat) (q : Probe) (base head : Root), Holds n q base head → answer n q base = answer n q head"},
+    {"name": "CombinedFence.fence_vector_conforms",
+     "type": "open CombinedFence in fenceVector.map judged = fenceVector.map fun m => (m.sameIds, m.held, m.before, m.after)"}
   ],
   "allowed_axioms": []
 }

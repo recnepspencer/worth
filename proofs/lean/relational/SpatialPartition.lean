@@ -2,9 +2,12 @@
 Assumptions & Code-Path Map
 
 * isolated: for any box and any change confined to another key, the
-  changed row contributes no hits and cannot wake a subscription.
+  changed row contributes no hits and cannot wake a watched probe.
 * exact_change: at fixed owner, row identity and admitted rank, a probe
   wakes exactly when membership changes. A move checks both images.
+* lane_change: the same holds in either lane, one owner's part or the whole
+  index, when a row posts one image in each. whole_ignores_owner: a row
+  that only changes owner moves nowhere in the whole index.
 * Keys stand for the full tagged equality bytes (Value::ordered_key).
   intersects abstracts crates/worth-id/src/extent.rs::closed_extents_meet.
   hit and matchesWatch model the shared key and box check in
@@ -12,10 +15,12 @@ Assumptions & Code-Path Map
   Coordinates here are integer tenths.
   The environment supplies canonical boxes and a conservative grid cover.
 * Modeled: crates/worth-relational/src/indexes/partitions.rs::IndexSet::answer
-  selects the grid. crates/worth-relational/src/derived/subscriptions.rs::Posting::matches and affected
-  compare both postings. Mutants drop each key check or a retiring image.
+  selects the grid. crates/worth-relational/src/indexes/regions.rs::holds and crosses
+  compare both images, which regions/images.rs::crossings posts in each lane.
+  Mutants drop each key check, a retiring image or the whole index's image.
   crates/worth-query-host/tests/suite/spatial_partition.rs replays the vector
-  against pinned probes, persisted reads and required producer executions.
+  against pinned probes, persisted reads and required producer executions,
+  and laneVector against the stages of an ordered edit.
 * Unmodeled: tree mechanics, floating point rounding, rank changes,
   disclosure and media. These are separate checks in the Rust suites.
 -/
@@ -55,6 +60,38 @@ theorem isolated (q : Row) (old new : Option Row)
     | some r => simp [hit, Ne.symm (away r rfl)]
   simp [exact_change, miss old before, miss new after]
 
+inductive Lane where
+  | owner (id : Nat)
+  | whole
+deriving DecidableEq
+
+/-- A row by owner, key and box. -/
+abbrev Owned := Nat × Row
+
+def shows : Lane → Nat → Bool
+  | .owner o, id => id == o
+  | .whole, _ => true
+
+def laneHit (l : Lane) (q : Row) (r : Owned) : Bool := shows l r.1 && hit q r.2
+
+def images (r : Owned) : List (Lane × Row) := [(.owner r.1, r.2), (.whole, r.2)]
+
+def laneWake (l : Lane) (q : Row) (old new : Option Owned) : Bool :=
+  let held := fun r => (images r).any fun i => decide (i.1 = l) && matchesWatch q i.2
+  old.any held != new.any held
+
+theorem lane_change (l : Lane) (q : Row) (old new : Option Owned) :
+    laneWake l q old new = (old.any (laneHit l q) != new.any (laneHit l q)) := by
+  have same : (fun r => (images r).any fun i => decide (i.1 = l) && matchesWatch q i.2) =
+      laneHit l q := by
+    funext r
+    cases l <;> simp [images, laneHit, shows, matchesWatch, hit, eq_comm, Bool.beq_eq_decide_eq]
+  rw [laneWake, same]
+
+theorem whole_ignores_owner (q : Row) (a b : Nat) (r : Row) :
+    laneWake .whole q (some (a, r)) (some (b, r)) = false := by
+  simp [lane_change, laneHit, shows]
+
 -- Floor zero deletes the moving room. Floor two has a fixed room.
 def edits : List (Nat × Nat) :=
   [(1,0), (1,101), (1,100), (2,100), (1,100), (0,0)]
@@ -74,5 +111,25 @@ def answers : List (List Nat) :=
   [[1,1,1,0], [0,1,1,0], [1,1,1,0], [0,2,1,1], [1,1,1,1], [0,1,1,0]]
 
 theorem conforms : observed = answers := by decide
+
+-- One room's owner, floor and start in tenths. Owner zero deletes it.
+def laneEdits : List (Nat × Nat × Nat) :=
+  [(2,1,0), (1,1,0), (1,1,100), (2,1,100), (2,2,100), (2,1,101), (1,1,100), (0,0,0)]
+
+-- For floor one's cube from 0 to 100: rooms of owner one, rooms of any
+-- owner, and whether each of the two probes wakes.
+def laneVector : List (List Nat) :=
+  [[0,1,0,1], [1,1,1,0], [1,1,0,0], [0,1,1,0], [0,0,0,1], [0,0,0,0], [1,1,1,1], [0,0,1,1]]
+
+def laneStep (old : Option Owned) (e : Nat × Nat × Nat) : Option Owned × List Nat :=
+  let next := if e.1 == 0 then none else some (e.1, e.2.1, Box.mk e.2.2 (e.2.2 + 100))
+  let probe := (1, Box.mk 0 100)
+  let count := fun l => (next.any (laneHit l probe)).toNat
+  let woken := fun l => (laneWake l probe old next).toNat
+  (next, [count (.owner 1), count .whole, woken (.owner 1), woken .whole])
+
+theorem lanes_conform : (laneEdits.foldl (fun (s, out) e =>
+    let (next, values) := laneStep s e
+    (next, out ++ [values])) (none, [])).2 = laneVector := by decide
 
 end SpatialPartition
