@@ -62,6 +62,17 @@ mod query;
 mod record;
 mod schema;
 mod scheme;
+mod settled;
+
+#[proc_macro_derive(WorthPathProducer, attributes(worth))]
+pub fn worth_path_producer(input: TokenStream) -> TokenStream {
+    emit(settled::paths(parse_macro_input!(input as DeriveInput)))
+}
+
+#[proc_macro_derive(WorthSettledRow, attributes(worth))]
+pub fn worth_settled_row(input: TokenStream) -> TokenStream {
+    emit(settled::derive(parse_macro_input!(input as DeriveInput)))
+}
 mod view;
 
 use proc_macro::TokenStream;

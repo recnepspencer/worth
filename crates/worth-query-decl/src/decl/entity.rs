@@ -316,7 +316,7 @@ impl EntityDecl {
 
 /// An entity table: rows with generational [`worth_id::EntityId`]s.
 // v2-guard: law-trait
-pub trait WorthEntity: WorthRow {
+pub trait WorthEntity: WorthRow<Kind = ()> {
     /// The declaration; its table derives from the persisted name, so it is
     /// stable across Rust renames.
     const ENTITY: EntityDecl;

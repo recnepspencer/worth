@@ -289,3 +289,31 @@ fn fed(catalog: &Catalog<'_>, producer: &ProducerDecl) -> Result<FieldPolicy, Er
         )
     })
 }
+
+impl Catalog<'_> {
+    /// The fields of the indexed row `name`.
+    pub(super) fn fields(
+        &self,
+        by: &str,
+        name: &'static str,
+    ) -> Result<&'static [FieldDecl], Error> {
+        if let Some(entity) = self.entities.get(name) {
+            return Ok(entity.field_decls());
+        }
+        if let Some(row) = self.parts.settled.iter().find(|row| row.name() == name) {
+            return Ok(row.layout().field_decls());
+        }
+        let record = self
+            .parts
+            .records
+            .iter()
+            .find(|record| record.name() == name);
+        record
+            .map(crate::RecordDecl::field_decls)
+            .ok_or_else(|| Error::Undeclared {
+                by: by.to_owned(),
+                missing: name.to_owned(),
+                list: "entities`, `settled` or `records",
+            })
+    }
+}

@@ -10,13 +10,14 @@ use std::collections::BTreeSet;
 use std::marker::PhantomData;
 
 use super::kind::{
-    Action, Effect, Entity, Index, Naming, Observed, Producer, Query, Record, Relation, Rule,
+    Action, Effect, Entity, Index, Naming, Observed, PathProducer, Producer, Query, Record,
+    Relation, Rule, Settled,
 };
 use super::{ProgramDecl, ProgramParts, WorthProgram};
 use crate::{
     EffectDecl, Error, ObservedChannelDecl, WorthAction, WorthEntity, WorthIndex,
-    WorthNamingScheme, WorthObservedChannel, WorthProducer, WorthQuery, WorthRecord, WorthRelation,
-    WorthRule,
+    WorthNamingScheme, WorthObservedChannel, WorthPathProducer, WorthProducer, WorthQuery,
+    WorthRecord, WorthRelation, WorthRule, WorthSettledRow,
 };
 
 /// The program `Self` declares `D` as a `K`: [`Entity`], [`Record`],
@@ -199,11 +200,12 @@ macro_rules! listed_kinds {
 
 listed_kinds! {
     Entity: WorthEntity, entities, ENTITY;
+    Settled: WorthSettledRow, settled, SETTLED;
+    PathProducer: WorthPathProducer, path_producers, PATHS;
     Record: WorthRecord, records, RECORD;
     Relation: WorthRelation, relations, RELATION;
     Action: WorthAction, actions, ACTION;
     Query: WorthQuery, queries, QUERY;
-    Index: WorthIndex, indexes, INDEX;
     Naming: WorthNamingScheme, naming, SCHEME;
 }
 
@@ -260,5 +262,19 @@ impl ProgramDecl {
     /// here, so a home of this program can be used as one of `Q`.
     pub fn installs<Q: WorthProgram>(&self) -> Result<(), Error> {
         Q::Declared::installed(self.parts(), &mut Seen::new())
+    }
+}
+
+impl<I: WorthIndex> Entries for Listing<Index, I> {
+    fn installed(parts: &ProgramParts, seen: &mut Seen) -> Result<(), Error> {
+        use crate::WorthRow;
+        let index = I::INDEX;
+        let settled = parts.settled.iter().any(|row| row.name() == index.on());
+        let typed = TypeId::of::<<I::On as WorthRow>::Kind>() == TypeId::of::<Settled>();
+        require::<Index>(
+            parts.indexes.contains(&index) && I::On::ROW_NAME == index.on() && typed == settled,
+            index.name(),
+            seen,
+        )
     }
 }

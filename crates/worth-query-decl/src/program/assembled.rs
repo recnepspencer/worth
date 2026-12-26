@@ -59,6 +59,7 @@ impl ProgramDecl {
         check_effects(parts.effects)?;
         let catalog = Catalog::new(parts)?;
         check_rows(&catalog)?;
+        super::paths::check(&catalog)?;
         check_classes(&catalog)?;
         super::references::check(&catalog)?;
         check_formulas(&catalog)?;
@@ -78,6 +79,8 @@ impl ProgramDecl {
         // to a schema.
         let ProgramParts {
             entities,
+            settled,
+            path_producers: _,
             records,
             relations,
             actions,
@@ -94,6 +97,9 @@ impl ProgramDecl {
             effects: _,
         } = *parts;
         let mut schemas = BTreeMap::new();
+        for row in settled {
+            schemas.insert(row.name(), row.layout().schema()?);
+        }
         for entity in entities {
             schemas.insert(entity.name(), entity.schema()?);
         }

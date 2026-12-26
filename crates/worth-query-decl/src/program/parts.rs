@@ -2,8 +2,8 @@
 
 use crate::{
     AbilitySetDecl, ActionDecl, BranchPolicyDecl, BranchRuleDecl, EffectDecl, EntityDecl,
-    IndexDecl, NamingSchemeDecl, ObservedChannelDecl, ProducerDecl, QueryDecl, RecordDecl,
-    RelationDecl, RuleDecl,
+    IndexDecl, NamingSchemeDecl, ObservedChannelDecl, PathDecl, ProducerDecl, QueryDecl,
+    RecordDecl, RelationDecl, RuleDecl, SettledDecl,
 };
 
 /// Everything a program declares, as `worth_program!` lists it. A consumer
@@ -12,6 +12,8 @@ use crate::{
 #[derive(Clone, Copy, Debug)]
 // v2-guard: plain-data
 pub struct ProgramParts {
+    pub settled: &'static [SettledDecl],
+    pub path_producers: &'static [PathDecl],
     pub entities: &'static [EntityDecl],
     pub records: &'static [RecordDecl],
     pub relations: &'static [RelationDecl],
@@ -53,6 +55,8 @@ impl ProgramParts {
     }
 
     part_builders! {
+        settled: SettledDecl,
+        path_producers: PathDecl,
         entities: EntityDecl,
         records: RecordDecl,
         relations: RelationDecl,

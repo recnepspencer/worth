@@ -22,7 +22,7 @@ const EVOLVING_BYTE_UI_FILES: [&str; 4] = [
     "group_by_an_evolving_key.rs",
 ];
 
-const CHECK_ONLY_UI_FILES: [&str; 55] = [
+const CHECK_ONLY_UI_FILES: [&str; 57] = [
     "overlap_on_number.rs",
     "backup_archive.rs",
     "backup_audit.rs",
@@ -49,6 +49,7 @@ const CHECK_ONLY_UI_FILES: [&str; 55] = [
     "forge_review_conflicts.rs",
     "forge_time.rs",
     "forged_chunk_frame.rs",
+    "forged_settled_ref.rs",
     "forged_spill_ref.rs",
     "forged_stored_value.rs",
     "graph_read_wrong_endpoint.rs",
@@ -64,6 +65,7 @@ const CHECK_ONLY_UI_FILES: [&str; 55] = [
     "move_scope_undeclared_write_entity.rs",
     "no_direct_spill_access.rs",
     "ordered_demand_parent_reads.rs",
+    "plain_probe_on_projection.rs",
     "producer_field_wrong_entity.rs",
     "raw_scope_key.rs",
     "replica_writer.rs",

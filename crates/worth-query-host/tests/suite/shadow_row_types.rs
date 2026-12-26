@@ -59,6 +59,7 @@ pub struct Shadows;
 pub enum Forged {}
 
 impl WorthRow for Forged {
+    type Kind = ();
     const ROW_NAME: &'static str = "shadow.sensor";
     const VERSION: u16 = 1;
     const FIELDS: &'static [FieldDecl] = <Shadow as WorthRow>::FIELDS;

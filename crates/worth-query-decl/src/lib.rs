@@ -80,9 +80,10 @@ pub use names::name_digest;
 pub use naming::{WorthNameDiscriminator, WorthNameRole};
 pub use observed::{ObservedChannelDecl, WorthObservedChannel};
 pub use program::{
-    Action, Behind, Declares, Direction, Effect, Entity, FaceOf, Index, Listed, Listing, Naming,
-    Observed, Place, Producer, ProgramDecl, ProgramParts, Query, Record, Relation, Rule,
-    WorthProgram,
+    Action, Behind, Declares, DetailOf, DetailPayload, Direction, Effect, EndRef, Entity, FaceOf,
+    Index, JoinEnd, Listed, Listing, Naming, NoDetail, Observed, OpenOf, PathDecl, PathProducer,
+    Place, Producer, ProgramDecl, ProgramParts, Query, Record, Relation, Rule, Settled,
+    SettledDecl, SettledRef, WorthPathProducer, WorthProgram, WorthSettledRow,
 };
 pub use row::{
     disclosed_slot, Disclosed, FieldDecl, FieldId, FieldRef, RowField, RowSlots, Seal, Sealed,
@@ -99,7 +100,8 @@ pub use worth_id::{Derivation, EntityId, ScopeKey, TableId};
 pub use worth_macros::{
     worth_program, WorthAbilities, WorthAction, WorthBinaryValue, WorthBranch, WorthManagedIndex,
     WorthMultikeyIndex, WorthNameDiscriminator, WorthNameRole, WorthNamingScheme,
-    WorthObservedChannel, WorthProducer, WorthProjection, WorthQuery, WorthRecord, WorthSchema,
+    WorthObservedChannel, WorthPathProducer, WorthProducer, WorthProjection, WorthQuery,
+    WorthRecord, WorthSchema, WorthSettledRow,
 };
 /// The refusal of a column or key codec, as [`WorthBinaryValue`] impls name it.
 pub use worth_value::Error as ValueError;

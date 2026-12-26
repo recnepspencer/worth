@@ -232,7 +232,13 @@ pub(crate) fn emit_row(
     name: &str,
     version: u16,
     fields: &mut [Field],
+    settled: bool,
 ) -> Result<TokenStream> {
+    let kind = if settled {
+        quote!(::worth_query_decl::Settled)
+    } else {
+        quote!(())
+    };
     let mut decls = Vec::new();
     let mut handles = Vec::new();
     let mut reads = Vec::new();
@@ -297,13 +303,14 @@ pub(crate) fn emit_row(
                 ::worth_query_decl::FieldRef::new(#declared);
         });
         // A derived field is the commit's to compute: no write names it.
-        if derived.is_none() {
+        if !settled && derived.is_none() {
             writable.push(quote!(impl ::worth_query_decl::WritableField<#declared> for #ty {}));
         }
     }
     let idents: Vec<_> = fields.iter().map(|field| &field.ident).collect();
     Ok(quote! {
         impl ::worth_query_decl::WorthRow for #ty {
+            type Kind = #kind;
             const ROW_NAME: &'static str = #name;
             const VERSION: u16 = #version;
             const FIELDS: &'static [::worth_query_decl::FieldDecl] = &[#(#decls),*];

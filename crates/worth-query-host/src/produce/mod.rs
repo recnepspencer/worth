@@ -137,11 +137,21 @@ impl ProducerRegistry {
         if let Some(name) = self.twice {
             return Err(Error::unsupported(name, "is registered twice on one home"));
         }
-        for decl in program.parts().producers.iter().filter(|d| d.is_required()) {
-            if !self.registered.contains_key(decl.name()) {
-                return Err(Error::ProducerUnregistered {
-                    producer: decl.name(),
-                });
+        let parts = program.parts();
+        let required = parts
+            .producers
+            .iter()
+            .filter(|d| d.is_required())
+            .map(ProducerDecl::name)
+            .chain(
+                parts
+                    .path_producers
+                    .iter()
+                    .map(worth_query_decl::PathDecl::name),
+            );
+        for producer in required {
+            if !self.registered.contains_key(producer) {
+                return Err(Error::ProducerUnregistered { producer });
             }
         }
         let orders = self.orders(program, layouts)?;

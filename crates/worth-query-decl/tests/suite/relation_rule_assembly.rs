@@ -28,6 +28,7 @@ pub struct BilledTo;
 pub struct Forged;
 
 impl WorthRow for Forged {
+    type Kind = ();
     const ROW_NAME: &'static str = "plan.forged";
     const VERSION: u16 = 1;
     const FIELDS: &'static [FieldDecl] = &[];
@@ -52,6 +53,7 @@ impl WorthRelation for Forged {
 pub struct MisplacedTask;
 
 impl WorthRow for MisplacedTask {
+    type Kind = ();
     const ROW_NAME: &'static str = "plan.task";
     const VERSION: u16 = 1;
     const FIELDS: &'static [FieldDecl] = Task::FIELDS;
@@ -92,6 +94,7 @@ pub struct CountsToward;
 pub struct Misplaced;
 
 impl WorthRow for Misplaced {
+    type Kind = ();
     const ROW_NAME: &'static str = "plan.misplaced";
     const VERSION: u16 = 1;
     const FIELDS: &'static [FieldDecl] = &[];

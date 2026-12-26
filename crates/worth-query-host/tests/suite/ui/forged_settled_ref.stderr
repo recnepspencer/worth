@@ -1,0 +1,16 @@
+error[E0599]: no associated function or constant named `new` found for struct `SettledRef<R>` in the current scope
+ --> tests/suite/ui/forged_settled_ref.rs:4:17
+  |
+4 |     SettledRef::new(id)
+  |                 ^^^ associated function or constant not found in `SettledRef<_>`
+  |
+note: if you're trying to build a new `SettledRef<_>`, consider using `SettledRef::<R>::disclosed` which returns `Result<SettledRef<_>, worth_query_decl::Error>`
+ --> $WORKSPACE/crates/worth-query-decl/src/program/settled.rs
+  |
+  |     pub fn disclosed(row: &worth_authz::DisclosedRow) -> Result<Self, crate::Error> {
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+help: there is a method `ne` with a similar name
+  |
+4 -     SettledRef::new(id)
+4 +     SettledRef::ne(id)
+  |

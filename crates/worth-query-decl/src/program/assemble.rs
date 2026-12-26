@@ -31,6 +31,8 @@ impl<'a> Catalog<'a> {
         };
         let ProgramParts {
             entities,
+            settled,
+            path_producers,
             records,
             relations,
             actions,
@@ -53,6 +55,8 @@ impl<'a> Catalog<'a> {
             .chain(relations.iter().map(|d| (d.name(), d.field_decls())));
         let mut others = (actions.iter().map(|d| d.name()))
             .chain(queries.iter().map(|d| d.name()))
+            .chain(settled.iter().map(|d| d.name()))
+            .chain(path_producers.iter().map(|d| d.name()))
             .chain(producers.iter().map(|d| d.name()))
             .chain(indexes.iter().map(|d| d.name()))
             .chain(parts.declared_indexes().map(|d| d.name()))
@@ -98,29 +102,6 @@ impl<'a> Catalog<'a> {
                 by: by.to_owned(),
                 missing: name.to_owned(),
                 list: "entities",
-            })
-    }
-
-    /// The fields of the declared entity or record `name`.
-    pub(super) fn fields(
-        &self,
-        by: &str,
-        name: &'static str,
-    ) -> Result<&'static [FieldDecl], Error> {
-        if let Some(entity) = self.entities.get(name) {
-            return Ok(entity.field_decls());
-        }
-        let record = self
-            .parts
-            .records
-            .iter()
-            .find(|record| record.name() == name);
-        record
-            .map(RecordDecl::field_decls)
-            .ok_or_else(|| Error::Undeclared {
-                by: by.to_owned(),
-                missing: name.to_owned(),
-                list: "entities` or `records",
             })
     }
 

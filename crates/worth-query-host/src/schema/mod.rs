@@ -100,6 +100,8 @@ impl Lowered {
         }
         let ProgramParts {
             entities,
+            settled,
+            path_producers: _,
             records,
             relations,
             naming,
@@ -121,7 +123,7 @@ impl Lowered {
         } = *program.parts();
         let mut layouts: BTreeMap<TableId, EntityLayout> = BTreeMap::new();
         let mut homes = BTreeMap::new();
-        for decl in entities {
+        for decl in entities.iter().chain(settled.iter().map(|r| r.layout())) {
             if decl.scope() != RowScope::Branch {
                 homes.insert(decl.name(), HomeLayout::entity(decl));
                 continue;

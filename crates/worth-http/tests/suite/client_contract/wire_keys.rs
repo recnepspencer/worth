@@ -6,6 +6,7 @@ use worth_query_decl::*;
 const KEY: &str = "x\"\\\n]; raise Exception() #";
 struct Label(bool);
 impl WorthRow for Label {
+    type Kind = ();
     const ROW_NAME: &'static str = Customer::ROW_NAME;
     const VERSION: u16 = Customer::VERSION;
     const FIELDS: &'static [FieldDecl] = &[FieldDecl::of::<bool>(KEY)];

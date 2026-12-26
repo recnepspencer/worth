@@ -62,7 +62,7 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     }
     attrs.finish(KEYS)?;
     let ident = &input.ident;
-    let row = emit_row(ident, &name, version, &mut fields)?;
+    let row = emit_row(ident, &name, version, &mut fields, false)?;
     let (targets, write_impls) = written(ident, &writes)?;
     let writes = composed_writes(&targets, &sources);
     Ok(quote! {

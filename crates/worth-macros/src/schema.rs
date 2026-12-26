@@ -22,13 +22,13 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
         let name = entry.str()?;
         let indexes = field_index::take(&name, &mut fields, true)?;
         let new = new_entity(ident, &input.vis, &fields, &mut attrs)?;
-        let row = emit_row(ident, &name, version, &mut fields)?;
+        let row = emit_row(ident, &name, version, &mut fields, false)?;
         let entity = entity((ident, &input.vis), &name, &mut attrs, &fields, indexes)?;
         attrs.finish(ENTITY_KEYS)?;
         Ok(quote!(#row #entity #new))
     } else if let Some(entry) = attrs.take("relation")? {
         let version = attrs.version()?;
-        let row = emit_row(ident, &entry.str()?, version, &mut fields)?;
+        let row = emit_row(ident, &entry.str()?, version, &mut fields, false)?;
         let relation = relation(ident, &mut attrs, &fields)?;
         attrs.finish(RELATION_KEYS)?;
         Ok(quote!(#row #relation))
