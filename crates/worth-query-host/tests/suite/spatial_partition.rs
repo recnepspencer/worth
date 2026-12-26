@@ -359,3 +359,33 @@ fn an_empty_ordered_probe_retries_only_when_the_racing_write_enters_its_floor() 
         assert_eq!(usize::from(commit.attempts()), expected.len());
     }
 }
+
+mod overlap;
+
+#[test]
+fn closed_overlap_agrees_across_probes_wakes_memos_publication_and_footprints() {
+    // Each row compares with [0, 10]³ on floor one.
+    let mut failures = Vec::new();
+    for (case, floor, min, max, hit) in [
+        ("face", 1, [10., 2., 2.], [12.; 3], true),
+        ("edge", 1, [10., 10., 2.], [12.; 3], true),
+        ("corner", 1, [10.; 3], [12.; 3], true),
+        ("zero thickness", 1, [5.; 3], [5., 8., 8.], true),
+        (
+            "one step apart",
+            1,
+            [10_f64.next_up(), 2., 2.],
+            [12.; 3],
+            false,
+        ),
+        ("negative zero", 1, [-1.; 3], [-0.0; 3], true),
+        ("other floor", 2, [0.; 3], [10.; 3], false),
+    ] {
+        for (door, observed) in overlap::observe(floor, min, max) {
+            if observed != u64::from(hit) {
+                failures.push(format!("{case} via {door} expected {hit}, got {observed}"));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}

@@ -72,9 +72,10 @@ fn visit<N: NodeStore<Key, Watch, Cover>>(
             })
         },
         |key, w| {
-            if eligible(&key.2 .1)
-                && spatial().any(|p| p.same_partition(w))
-                && !spatial().any(|p| p.matches(w, id))
+            if eligible(&key.2 .1) && spatial().any(|p| {
+                p.in_scope(w)
+                    && matches!(&w.extent, super::Extent::Box(_, _, key) if key == &p.spatial_key)
+            }) && !spatial().any(|p| p.matches(w, id))
             {
                 schema.count(key.2 .1, |s| s.footprint_skips += 1);
             }

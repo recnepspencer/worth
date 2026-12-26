@@ -124,15 +124,14 @@ impl IndexProbe {
                 .map(super::KeyProbe::matcher)
                 .is_some_and(|matches| matches(keys)),
             IndexImpact::Interval(id, _, lo, hi) => {
-                id == aspect
-                    && matches!(query,IndexQuery::Stab(p) if Value::ordered_key(p).is_some_and(|v|lo<=&v && &v<=hi))
+                id == aspect && matches!(query, IndexQuery::Stab(p) if IndexQuery::stabs(p, lo, hi))
             }
             IndexImpact::Spatial(id, _, area) => {
                 id == aspect && matches!(query,IndexQuery::Spatial(p) if p.intersects(area))
             }
             IndexImpact::Bounds(id, _, area, key) => {
                 id == aspect
-                    && matches!(query,IndexQuery::Overlap(_,p,k) if key == k && IndexQuery::overlaps(p, area))
+                    && matches!(query, IndexQuery::Overlap(_, p, k) if IndexQuery::overlaps((k, p), (key, area)))
             }
             IndexImpact::Ordered(..) | IndexImpact::Keys(..) => false,
         }

@@ -6,8 +6,10 @@ Assumptions & Code-Path Map
 * exact_change: at fixed owner, row identity and admitted rank, a probe
   wakes exactly when membership changes. A move checks both images.
 * Keys stand for the full tagged equality bytes (Value::ordered_key).
-  intersects abstracts the closed-box refinement shared by lookups and
-  watches in crates/worth-schema/src/predicate.rs::IndexQuery::overlaps. Coordinates here are integer tenths.
+  intersects abstracts crates/worth-id/src/extent.rs::closed_extents_meet.
+  hit and matchesWatch model the shared key and box check in
+  crates/worth-schema/src/predicate.rs::IndexQuery::overlaps.
+  Coordinates here are integer tenths.
   The environment supplies canonical boxes and a conservative grid cover.
 * Modeled: crates/worth-relational/src/indexes/partitions.rs::IndexSet::answer
   selects the grid. crates/worth-relational/src/derived/subscriptions.rs::Posting::matches and affected

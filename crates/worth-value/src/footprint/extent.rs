@@ -36,8 +36,7 @@ impl Bounds {
     }
 
     pub fn meets(self, other: Self) -> bool {
-        self.low.iter().zip(other.high).all(|(&a, b)| a <= b)
-            && other.low.iter().zip(self.high).all(|(&a, b)| a <= b)
+        worth_id::closed_extents_meet((&self.low, &self.high), (&other.low, &other.high))
     }
 }
 

@@ -129,9 +129,14 @@ impl Predicate {
         else {
             return true;
         };
-        partition.is_none_or(|at| value(at).and_then(Value::ordered_key).as_ref() == Some(key))
-            && value(field)
+        let found_key = match partition {
+            Some(at) => value(at).and_then(Value::ordered_key),
+            None => Some(Vec::new()),
+        };
+        found_key.is_some_and(|found_key| {
+            value(field)
                 .and_then(|v| bounds(v, axes))
-                .is_some_and(|found| IndexQuery::overlaps(&found, area))
+                .is_some_and(|found| IndexQuery::overlaps((key, area), (&found_key, &found)))
+        })
     }
 }

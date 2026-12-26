@@ -42,9 +42,7 @@ impl Aabb {
 
     pub fn intersects(&self, other: &Self) -> bool {
         let (left, right) = self.comparable(*other);
-        let below = zip_axes(left.min, right.max, |low, high| low <= high);
-        let above = zip_axes(right.min, left.max, |low, high| low <= high);
-        below.into_iter().chain(above).all(|overlaps| overlaps)
+        worth_id::closed_extents_meet((&left.min, &left.max), (&right.min, &right.max))
     }
 
     /// The smallest box holding both.

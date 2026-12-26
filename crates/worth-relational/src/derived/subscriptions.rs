@@ -223,7 +223,9 @@ impl Posting {
             match &self.image {
                 Image::Box(area) => {
                     (self.spatial_key.is_empty() || overlaps(&self.spatial_key, &self.spatial_key))
-                        && c.area.is_some_and(|q| IndexQuery::overlaps(&q, area))
+                        && c.area.is_some_and(|q| {
+                            worth_id::closed_extents_meet((&q.0, &q.1), (&area.0, &area.1))
+                        })
                 }
                 Image::Interval(lo, hi) => overlaps(lo, hi),
                 Image::Key(k) => overlaps(k, k),
@@ -232,22 +234,19 @@ impl Posting {
         })
     }
 
-    fn same_partition(&self, watch: &Watch) -> bool {
+    fn in_scope(&self, watch: &Watch) -> bool {
         self.partition == (watch.aspect.get(), watch.owner)
-            && !matches!(&watch.extent, Extent::Box(_, _, key) if key != &self.spatial_key)
             && crate::indexes::in_scope((self.rank, self.root), watch.limit, watch.predecessor)
                 .is_some()
     }
 
     fn matches(&self, watch: &Watch, id: EntityId) -> bool {
-        self.same_partition(watch)
+        self.in_scope(watch)
             && match (&self.image, &watch.extent) {
-                (Image::Box(area), Extent::Box(_, q, _)) => {
-                    IndexQuery::overlaps(area, &corners(*q))
+                (Image::Box(area), Extent::Box(_, q, key)) => {
+                    IndexQuery::overlaps((&self.spatial_key, area), (key, &corners(*q)))
                 }
-                (Image::Interval(lo, hi), Extent::Point(p)) => {
-                    p.ordered_key().is_some_and(|key| lo <= &key && &key <= hi)
-                }
+                (Image::Interval(lo, hi), Extent::Point(p)) => IndexQuery::stabs(p, lo, hi),
                 (Image::Keys(keys), Extent::Keys(lo, hi)) => {
                     KeyProbe::Range(lo, hi).matcher()(keys)
                 }
