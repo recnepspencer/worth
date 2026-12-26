@@ -50,11 +50,66 @@ worth_program! {
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
+#[derive(WorthManagedIndex)]
+#[worth(index = "rigging.sizes", on = Tag, ordered(length))]
+pub struct Sizes;
+
+#[derive(WorthProducer)]
+#[worth(producer = "rigging.scout", evaluation = fresh, output = u64,
+        reads(Member, Peg, Tag), required, emits(Tag), rank = Member::POSITION,
+        owner = Member::FRAME, stage = 0)]
+pub struct Scout;
+
+#[derive(WorthProducer)]
+#[worth(producer = "rigging.scouted_layout", evaluation = fresh, output = u64,
+        reads(Member, Stud, Tag), required, emits(Stud), rank = Member::POSITION,
+        owner = Member::FRAME, stage = 1)]
+pub struct ScoutedLayout;
+
+#[derive(WorthProducer)]
+#[worth(producer = "rigging.late_raise", evaluation = fresh, output = u64,
+        reads(Member, Stud, Peg), required, emits(Peg), rank = Member::POSITION,
+        owner = Member::FRAME, stage = 2)]
+pub struct LateRaise;
+
+#[derive(WorthProducer)]
+#[worth(producer = "rigging.late_lift", evaluation = fresh, output = u64,
+        reads(Member, Stud, Peg), required, emits(Peg), rank = Member::POSITION,
+        owner = Member::FRAME, stage = 2, footprint = ScoutedLayout)]
+pub struct LateLift;
+
+worth_program! {
+    pub struct Scouted;
+    name: "rigging.scouted",
+    entities: [Frame, Member, Stud, Peg, Tag],
+    relations: [Note],
+    indexes: [Lengths, Sizes],
+    actions: [Annotate],
+    producers: [Scout, ScoutedLayout, LateRaise],
+    queries: [Studs, Pegs],
+    naming: [StudNames, PegNames, TagNames],
+    authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+}
+
+worth_program! {
+    pub struct ScoutedRefined;
+    name: "rigging.scouted_refined",
+    entities: [Frame, Member, Stud, Peg, Tag],
+    relations: [Note],
+    indexes: [Lengths, Sizes],
+    actions: [Annotate],
+    producers: [Scout, ScoutedLayout, LateLift],
+    queries: [Studs, Pegs],
+    naming: [StudNames, PegNames, TagNames],
+    authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+}
+
 #[derive(Clone, Copy, Eq, PartialEq)]
 enum Change {
     Retire,
     Revive,
     Move,
+    ScoutedMove,
 }
 
 #[test]
@@ -87,8 +142,62 @@ fn a_stage_footprint_preserves_the_link_across_an_empty_earlier_probe() {
     refined(Change::Move);
 }
 
+#[test]
+fn an_empty_probe_in_a_prerequisite_preserves_the_linked_stud() {
+    let builder = Home::<Scouted>::builder(RamMedia::new(&RamDisk::new()), config())
+        .produce_rows::<Scout, Member>(scout);
+    check::<Scouted, ScoutedLayout, LateRaise>(builder, Change::ScoutedMove);
+}
+
+#[test]
+fn a_stage_footprint_preserves_the_link_across_a_prerequisite_miss() {
+    let builder = Home::<ScoutedRefined>::builder(RamMedia::new(&RamDisk::new()), config())
+        .produce_rows::<Scout, Member>(scout)
+        .stage_footprint::<LateLift>(1, |rank| Footprint::Keys(vec![rank]).into());
+    check::<ScoutedRefined, ScoutedLayout, LateLift>(builder, Change::ScoutedMove);
+}
+
+fn scout(
+    r: &mut ProducerReads<'_, '_, '_>,
+    id: EntityRef<Member>,
+    rows: &mut RowSet<Scout>,
+) -> Result<u64, Unproduced> {
+    let at = r.field(id, Member::BIAS)?;
+    let frame = r.field(id, Member::FRAME)?;
+    // The first layout wakes only after stage zero publishes its size.
+    // A direct edit would hold the second scout behind that layout.
+    if r.field(id, Member::POSITION)? == 0 {
+        let plan = if at == 0 { "a:1=a0" } else { "a:2=a0" };
+        lay::<_, TagNames, _>(rows, plan, |key, length| Tag {
+            frame,
+            key: text(key),
+            length,
+        })?;
+        return Ok(0);
+    }
+    Ok(u64::from(at == 0 || has_peg(r, frame, at)?))
+}
+
+fn at_length(at: u64) -> IndexProbe {
+    IndexProbe::Predecessor {
+        key: vec![Value::UInt(at)],
+        lower: Some(vec![Value::UInt(at)]),
+        inclusive: true,
+    }
+}
+
+fn has_peg(
+    r: &mut ProducerReads<'_, '_, '_>,
+    frame: EntityRef<Frame>,
+    at: u64,
+) -> Result<bool, Unproduced> {
+    Ok(!r
+        .probe_earlier::<Lengths>(frame, &at_length(at))?
+        .is_empty())
+}
+
 fn authored(change: Change) {
-    check::<Authored, Raise>(
+    check::<Authored, Layout, Raise>(
         Home::builder(RamMedia::new(&RamDisk::new()), config()),
         change,
     );
@@ -97,11 +206,12 @@ fn authored(change: Change) {
 fn refined(change: Change) {
     let builder = Home::<Refined>::builder(RamMedia::new(&RamDisk::new()), config())
         .stage_footprint::<Lift>(1, |rank| Footprint::Keys(vec![rank]).into());
-    check::<Refined, Lift>(builder, change);
+    check::<Refined, Layout, Lift>(builder, change);
 }
 
-fn check<P, W>(builder: HomeBuilder<P>, change: Change)
+fn check<P, L, W>(builder: HomeBuilder<P>, change: Change)
 where
+    L: WorthProducer<Output = u64> + Emits<Stud>,
     W: WorthProducer<Output = u64> + Emits<Peg>,
     P: WorthProgram
         + Declares<Entity, Member>
@@ -109,7 +219,7 @@ where
         + Declares<Entity, Stud>
         + Declares<Action, Annotate>
         + Declares<Relation, Note>
-        + Declares<Producer, Layout>
+        + Declares<Producer, L>
         + Declares<Producer, W>
         + Declares<Query, Studs>
         + Declares<Query, Pegs>,
@@ -120,24 +230,22 @@ where
     let (peg, stud, attempts) = (name.clone(), trigger.clone(), seen.clone());
     let home = builder
         .footprint(Member::POSITION, |rank| Footprint::Keys(vec![rank]))
-        .produce_rows::<Layout, Member>(move |r, id, rows| {
+        .produce_rows::<L, Member>(move |r, id, rows| {
             let frame = r.field(id, Member::FRAME)?;
             let rank = r.field(id, Member::POSITION)?;
-            let at = r.field(id, Member::BIAS)?;
-            if at != 0 {
+            if rank == 1 {
+                // Only Scout sees the moving probe in the three-stage programs.
                 let keep = match change {
+                    Change::ScoutedMove => r.produced::<Scout, _>(id)?.unwrap() == 1,
+                    _ if r.field(id, Member::BIAS)? == 0 => true,
                     Change::Retire => retired(r, peg.get().copied())?.unwrap(),
                     Change::Revive => matches!(
                         r.resolve_name(*peg.get().unwrap(), NameSelection::Exact)?,
                         ResolvedName::Exact(_)
                     ),
                     Change::Move => {
-                        let probe = IndexProbe::Predecessor {
-                            key: vec![Value::UInt(at)],
-                            lower: Some(vec![Value::UInt(at)]),
-                            inclusive: true,
-                        };
-                        !r.probe_earlier::<Lengths>(frame, &probe)?.is_empty()
+                        let at = r.field(id, Member::BIAS)?;
+                        has_peg(r, frame, at)?
                     }
                 };
                 attempts.lock().unwrap().push(keep);
@@ -146,10 +254,16 @@ where
                 }
             }
             let plan = r.field(id, Member::PLAN)?;
+            let size = if change == Change::ScoutedMove && rank == 0 {
+                let larger = !r.probe_owned::<Sizes>(frame, &at_length(2))?.is_empty();
+                Some(if larger { 2 } else { 1 })
+            } else {
+                None
+            };
             lay::<_, StudNames, _>(rows, plan.as_str(), |key, length| Stud {
                 frame,
                 key: text(key),
-                length,
+                length: size.unwrap_or(length),
             })?;
             Ok(rank)
         })
@@ -161,7 +275,7 @@ where
                 } else {
                     match (change, r.field(*stud.get().unwrap(), Stud::LENGTH)?) {
                         (Change::Retire, 2) | (Change::Revive, 1) => "n:3!",
-                        (Change::Move, 2) => "n:4=n0",
+                        (Change::Move | Change::ScoutedMove, 2) => "n:4=n0",
                         _ => "n:3=n0",
                     }
                 };
@@ -207,7 +321,7 @@ where
     // Subscribe the peg writer to t, so the layout change wakes it.
     s.act::<Annotate, _>(Run::Fresh, who, None, |d| {
         d.set(first, Member::PEGS, text("watch"))?;
-        if change == Change::Move {
+        if matches!(change, Change::Move | Change::ScoutedMove) {
             d.set(second, Member::BIAS, 3)?;
         }
         d.relate::<Note>(frame, linked)
@@ -235,7 +349,11 @@ where
     }
     seen.lock().unwrap().clear();
     s.act::<Annotate, _>(Run::Fresh, who, None, |d| {
-        d.set(first, Member::PLAN, text("t:2=t0"))?;
+        if change == Change::ScoutedMove {
+            d.set(first, Member::BIAS, 1)?;
+        } else {
+            d.set(first, Member::PLAN, text("t:2=t0"))?;
+        }
         d.set(second, Member::BIAS, 4)
     })
     .and_then(Acted::executed)

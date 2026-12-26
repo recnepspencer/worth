@@ -55,8 +55,7 @@ fn owner_of(tx: &mut Tx, subject: EntityId) -> Result<EntityId, Error> {
 fn may_gain_writer(read: SettledRead<RowKey>) -> bool {
     match read {
         SettledRead::Row { key, seen, .. } => seen.is_none() || is_lineage_row(&key),
-        SettledRead::Range { .. } => true,
-        SettledRead::Node { .. } => false,
+        SettledRead::Range { .. } | SettledRead::Node { .. } => true,
     }
 }
 
