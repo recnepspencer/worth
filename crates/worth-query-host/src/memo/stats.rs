@@ -13,6 +13,10 @@ pub struct ProducerStats {
     pub early_cutoffs: u64,
     /// Disjoint spatial subscriptions or memo hits across commits.
     pub footprint_skips: u64,
+    /// Spatial grid candidates before rank and exact overlap checks.
+    pub probe_candidates: u64,
+    /// Spatial rows returned after rank and exact overlap checks.
+    pub probe_hits: u64,
     /// Released reusable answers, including persisted and coalesced hits.
     pub memo_hits: u64,
     /// Reusable requests that invoked the callback.
@@ -26,6 +30,10 @@ impl ProducerStats {
             executions: self.executions.saturating_sub(before.executions),
             early_cutoffs: self.early_cutoffs.saturating_sub(before.early_cutoffs),
             footprint_skips: self.footprint_skips.saturating_sub(before.footprint_skips),
+            probe_candidates: self
+                .probe_candidates
+                .saturating_sub(before.probe_candidates),
+            probe_hits: self.probe_hits.saturating_sub(before.probe_hits),
             memo_hits: self.memo_hits.saturating_sub(before.memo_hits),
             memo_misses: self.memo_misses.saturating_sub(before.memo_misses),
         }

@@ -76,7 +76,7 @@ fn visit<N: NodeStore<Key, Watch, Cover>>(
                 && spatial().any(|p| p.same_partition(w))
                 && !spatial().any(|p| p.matches(w, id))
             {
-                schema.record_skip(key.2 .1);
+                schema.count(key.2 .1, |s| s.footprint_skips += 1);
             }
         },
     );

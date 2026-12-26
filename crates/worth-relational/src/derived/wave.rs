@@ -3,7 +3,7 @@
 //! reductions wait for all writers, including newly emitted subjects.
 use super::state::GraphReads;
 use super::{signal, DerivedReport, DerivedState, Target};
-use crate::indexes::{IndexSet, Watch};
+use crate::indexes::{IndexSet, Probes, Watch};
 use crate::rows::RowSpace;
 use crate::schema::{DerivedDecl, Order, Produced, ProducerFailure, Schema};
 use crate::Error;
@@ -312,9 +312,9 @@ impl DerivedState {
             .graph
             .settle_wave(nodes, work, compute)
             .map_err(signal)?;
-        self.record_settlement(&settled, canonical);
         let waits = settled.waits().to_vec();
-        Ok((self.finish_bucket(nodes, settled, records, report)?, waits))
+        let accepted = self.finish_bucket(nodes, settled, records, report, canonical)?;
+        Ok((accepted, waits))
     }
 
     fn computations<'a>(
@@ -322,7 +322,7 @@ impl DerivedState {
         nodes: &[NodeId],
         roots: (&'a RowSpace, &'a IndexSet),
     ) -> Result<
-        impl Fn(NodeId, &mut GraphReads<'_>) -> Result<(Produced, Vec<Watch>), worth_signal::Pending>
+        impl Fn(NodeId, &mut GraphReads<'_>) -> Result<(Produced, Probes), worth_signal::Pending>
             + Sync
             + use<'a>,
         Error,
@@ -331,32 +331,33 @@ impl DerivedState {
         for &node in nodes {
             ready.insert(node, self.bound(node)?);
         }
-        Ok(
-            move |node: NodeId, reads: &mut GraphReads<'_>| match ready.get(&node) {
-                Some(compute) => compute(reads, Some(roots)),
-                None => Ok((
-                    Err(ProducerFailure::Refused("unknown wave target".into())),
-                    Vec::new(),
-                )),
-            },
-        )
+        Ok(move |node, reads: &mut GraphReads<'_>| {
+            let Some(compute) = ready.get(&node) else {
+                let fault = ProducerFailure::Refused("unknown wave target".into());
+                return Ok((Err(fault), Probes::default()));
+            };
+            compute(reads, Some(roots))
+        })
     }
 
     fn finish_bucket(
         &mut self,
         nodes: &[NodeId],
         settled: worth_signal::SettleReport<Produced>,
-        records: impl IntoIterator<Item = (NodeId, Vec<Watch>)>,
+        records: impl IntoIterator<Item = (NodeId, Probes)>,
         report: &mut DerivedReport,
+        canonical: bool,
     ) -> Result<Vec<NodeId>, Error> {
-        report.evaluated += settled.evaluated();
-        report.cut_off += settled.cut_off();
-        report.verified += settled.verified();
-        report.range_checks += settled.range_checks();
-        report.phases += 1;
-        for (node, watches) in records {
+        self.record_settlement(&settled, report, canonical);
+        for (node, probes) in records {
             if let Some(target) = self.target_of(node) {
-                self.subscriptions.replace(target, watches);
+                if canonical && probes.candidates != 0 {
+                    self.schema.count(target, |s| {
+                        s.probe_candidates += probes.candidates;
+                        s.probe_hits += probes.hits;
+                    });
+                }
+                self.subscriptions.replace(target, probes.watches);
             }
         }
         let mut accepted = Vec::new();
