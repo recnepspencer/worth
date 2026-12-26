@@ -2,6 +2,7 @@
 mod combined_fence;
 mod lane_stages;
 mod linked_replay;
+mod mixed_grids;
 mod ranked_probes;
 mod ranked_waves;
 mod region_covers;
