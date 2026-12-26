@@ -1,6 +1,6 @@
-//! Each root owns its complete set of witnessed path rows.
+//! Each root owns dynamic keyed child nodes for its witnessed path steps.
 mod walk;
-use super::replay::{self, exact, Fetch, Request};
+use super::fetch::{self, exact, DirectRead, ReadOp};
 use super::{refusal, Install, Layouts, LoweredIndexes, ProducerRegistry};
 use crate::{
     schema::{aspect_id, EntityLayout, IndexPlan, LoweredIndex, Predicate, ProducedOutput},
@@ -69,8 +69,8 @@ impl ProducerRegistry {
     ) {
         let decide: Arc<Decide<W>> = Arc::new(decide);
         let install: Install = Box::new(move |program, layouts, indexes| {
-            let inputs = Inputs::lower::<W>(program, layouts, indexes)?;
-            let meter = Some(inputs.meter.clone());
+            let inputs = Arc::new(Inputs::lower::<W>(program, layouts, indexes)?);
+            let meter = inputs.meter.clone();
             let links = inputs.links.clone();
             let table = W::Root::ENTITY.table();
             let aspect = aspect_id(W::NAME, "paths", 0);
@@ -94,11 +94,19 @@ impl ProducerRegistry {
                     })
                     .collect::<Result<_, Error>>()?,
             };
+            let (root_in, child_in) = (inputs.clone(), inputs);
             let run = decide.clone();
+            let (cut_meter, ret_meter) = (meter.clone(), meter.clone());
             let mut derived = DerivedDecl::tracked(aspect, move |reads, root| {
-                walk::settle::<W>(reads, &inputs, root, &*run)?;
+                walk::spawn_root(reads, &root_in, root)?;
                 Ok(DerivedOutput::Absent)
             })
+            .with_children(move |reads, root, _key, payload| {
+                walk::settle_step::<W>(reads, &child_in, root, payload, &*run)?;
+                Ok(DerivedOutput::Absent)
+            })
+            .on_child_cutoff(move |_| cut_meter.add_early_cutoff(1))
+            .on_retract(move |count| ret_meter.add_retracted(count))
             .emits(W::Row::SETTLED.layout().table())
             .with_version(W::PATHS.version)
             .paths(binding);
@@ -106,7 +114,7 @@ impl ProducerRegistry {
                 derived = derived.linked_input(link);
             }
             Ok(ProducedOutput {
-                meter,
+                meter: Some(meter),
                 producer: W::NAME,
                 table,
                 aspect: AspectDecl::field(aspect, table, worth_authz::FieldPolicy::Open),
@@ -199,12 +207,12 @@ pub struct PathReads<'a, W: WorthPathProducer> {
     inputs: &'a Inputs,
     visible: BTreeSet<EntityId>,
     references: BTreeSet<EntityId>,
-    fetch: &'a mut Fetch<'a>,
+    read: &'a mut DirectRead<'a>,
     producer: PhantomData<fn() -> W>,
 }
 impl<W: WorthPathProducer> PathReads<'_, W> {
     fn denied<T>(&mut self) -> Result<T, Unproduced> {
-        replay::denied(self.fetch)
+        fetch::denied(self.read)
     }
     pub fn field<E: WorthEntity, T: FieldType, const I: u16>(
         &mut self,
@@ -220,7 +228,7 @@ impl<W: WorthPathProducer> PathReads<'_, W> {
         {
             return self.denied();
         }
-        let (read, value) = replay::field(self.fetch, layout, witness.id(), field)?;
+        let (read, value) = fetch::field(self.read, layout, witness.id(), field)?;
         if let Some(Value::Entity(id)) = value {
             self.references.insert(id);
         }
@@ -238,7 +246,7 @@ impl<W: WorthPathProducer> PathReads<'_, W> {
         if !self.visible.contains(&from.id()) {
             return self.denied();
         }
-        replay::linked(self.fetch, from.id(), *link)
+        fetch::linked(self.read, from.id(), *link)
     }
     pub fn class_rows<I: WorthIndex<On: WorthEntity>, C: WorthEntity>(
         &mut self,
@@ -262,7 +270,7 @@ impl<W: WorthPathProducer> PathReads<'_, W> {
             }
         };
         let mut found = Vec::new();
-        for value in (self.fetch)(Request::Class(witness.id(), aspect, query))? {
+        for value in (self.read)(ReadOp::Class(witness.id(), aspect, query))? {
             if let Value::Entity(id) = value {
                 self.visible.insert(id);
                 found.push(EntityRef::new(id).map_err(refusal)?);
@@ -272,14 +280,15 @@ impl<W: WorthPathProducer> PathReads<'_, W> {
     }
 }
 
-fn fetch(reads: &mut DerivedReads<'_, '_>, request: Request) -> Result<Vec<Value>, Unproduced> {
-    Ok(match request {
-        Request::Field(id, aspect) => replay::values(reads.path_field(id, aspect)?),
-        Request::Linked(id, link) => reads.path_linked(id, link)?.into_iter().collect(),
-        Request::Class(id, aspect, query) => {
-            let rows = reads.path_members(Some(id), aspect, query)?;
-            rows.into_iter().map(Value::Entity).collect()
-        }
-        Request::Denied => return Err(reads.undisclosed_link()),
+fn direct_path(reads: &mut DerivedReads<'_, '_>, op: ReadOp) -> Result<Vec<Value>, Unproduced> {
+    Ok(match op {
+        ReadOp::Field(id, aspect) => fetch::values(reads.path_field(id, aspect)?),
+        ReadOp::Linked(id, link) => reads.path_linked(id, link)?.into_iter().collect(),
+        ReadOp::Class(id, aspect, query) => reads
+            .path_members(Some(id), aspect, query)?
+            .into_iter()
+            .map(Value::Entity)
+            .collect(),
+        ReadOp::Denied => return Err(reads.undisclosed_link()),
     })
 }

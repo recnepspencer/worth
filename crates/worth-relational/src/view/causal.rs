@@ -164,13 +164,10 @@ impl ReadView {
             );
             if self.schema.staged_indexes() {
                 while state.graph.has_marked() {
-                    state.settle_stage(
+                    state.settle_view_stage(
                         &self.schema,
                         (rows, &self.selected.snapshot.indexes),
                         &work,
-                        &mut Default::default(),
-                        (false, None),
-                        crate::derived::wave::Dispatch::View,
                     )?;
                 }
             } else {
@@ -334,7 +331,8 @@ impl ReadView {
         key: RowKey,
         disclosure: &Disclosure<'_>,
     ) -> Result<(), Error> {
-        for ((decl, entity), fault) in state.deferred_readers(key) {
+        for (target, fault) in state.deferred_readers(key) {
+            let (decl, entity) = (target.0, target.1);
             let output = self.schema.numbered(decl)?.output();
             if self.disclosed_key((entity, output), disclosure)?.is_some() {
                 return Err(Error::Store(fault.clone()));

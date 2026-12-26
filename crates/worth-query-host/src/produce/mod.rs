@@ -9,6 +9,7 @@
 //! one another producer emits: that writer then settles first.
 
 mod admission;
+mod fetch;
 mod names;
 mod pairs;
 mod paths;
@@ -16,7 +17,6 @@ pub use pairs::{DetailReads, PairReads};
 pub use paths::{Below, PathReads, PathStep, Reached};
 mod ranks;
 mod reads;
-mod replay;
 mod rows;
 pub use rows::{Emit, Endpoint, NamePlan, RowSet, Slot};
 

@@ -32,4 +32,5 @@ mod suite {
     mod producer_fences;
     mod purpose_bound_acting;
     mod released_reads;
+    mod retired_surfaces;
 }

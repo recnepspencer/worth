@@ -1,8 +1,5 @@
-//! Required derived outputs: pure producers whose results are materialized as
-//! rows (inline fields or a blob reference) in the same visible revision as
-//! the inputs they were computed from. Every entity of the output aspect's
-//! table has one output per declaration, kept current by the branch's
-//! long-lived dependency graph.
+//! Required derived outputs: pure producers materialized in the same visible
+//! revision as their inputs, kept current by the branch's dependency graph.
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -14,12 +11,16 @@ use super::ranks::Phase;
 use super::{DerivedOutput, DerivedReads, LinkedInput, Order, RelationDecl, Schema, Unproduced};
 use crate::Error;
 
-/// A pure producer: what it reads through [`DerivedReads`] is exactly what
-/// its output depends on, wherever the reads lead.
 type Producer = Arc<
     dyn Fn(&mut DerivedReads<'_, '_>, EntityId) -> Result<DerivedOutput, Unproduced> + Send + Sync,
 >;
-
+type ChildProducer = Arc<
+    dyn Fn(&mut DerivedReads<'_, '_>, EntityId, &[u8], &[u8]) -> Result<DerivedOutput, Unproduced>
+        + Send
+        + Sync,
+>;
+type ChildCutoff = Arc<dyn Fn(&[u8]) + Send + Sync>;
+type RetractHook = Arc<dyn Fn(u64) + Send + Sync>;
 type Fixed =
     Arc<dyn Fn(EntityId, &[Option<&[Value]>]) -> Result<DerivedOutput, String> + Send + Sync>;
 
@@ -42,6 +43,9 @@ pub struct DerivedDecl {
     pub(crate) output: SchemaAspectId,
     version: u16,
     pub(crate) producer: Producer,
+    pub(crate) child_producer: Option<ChildProducer>,
+    pub(crate) on_child_cutoff: Option<ChildCutoff>,
+    pub(crate) on_retract: Option<RetractHook>,
     pub(crate) fixed: Option<Fixed>,
     pub(crate) order: Order,
     pub(crate) terminal: Option<u16>,
@@ -143,6 +147,9 @@ impl DerivedDecl {
             output,
             version: 1,
             producer: Arc::new(producer),
+            child_producer: None,
+            on_child_cutoff: None,
+            on_retract: None,
             fixed: None,
             order: Order::Unranked,
             terminal: None,
@@ -163,68 +170,49 @@ impl DerivedDecl {
         }
     }
 
-    /// Owns the complete keyed set of this table for each subject.
     #[must_use]
     pub fn emits(mut self, table: TableId) -> Self {
         self.emits.push(table);
         self
     }
-
-    /// Run this keyed writer after every rank has settled. It may read the
-    /// rows of ranked writers and of strictly earlier terminal stages.
     #[must_use]
     pub fn terminal_rows(mut self, stage: u16) -> Self {
         self.terminal = Some(stage);
         self
     }
-
-    /// Schedule this callback after its co-disclosed index inputs.
     #[must_use]
     pub fn reads_indexes(mut self) -> Self {
         self.indexed = 2;
         self
     }
-
-    /// Schedule this callback with authored-only co-disclosed index inputs.
     #[must_use]
     pub fn reads_authored_indexes(mut self) -> Self {
         self.indexed = 1;
         self
     }
-
-    /// Bind the emitted child to the same disclosure owner as its writer.
     #[must_use]
     pub fn disclosed_emission(mut self, table: TableId, reference: SchemaAspectId) -> Self {
         self.partitions.push((table, reference));
         self
     }
-
     #[must_use]
     pub fn emits_link(mut self, kind: u32) -> Self {
         self.links.push(kind);
         self
     }
-
-    /// Give an otherwise unclassed subject its own disclosure partition.
-    /// Raw writers may instead retain independent, scope-visible rows.
     #[must_use]
     pub fn disclose_emissions(mut self) -> Self {
         self.disclose = true;
         self
     }
-
-    /// The rows it emits are disclosed to the readers of every row each was
-    /// computed from, wherever those are, and to nobody else.
     #[must_use]
     pub fn witnessed_rows(mut self) -> Self {
         self.witnessed = true;
         self
     }
-
     pub fn keyed(&self) -> bool {
         !self.emits.is_empty() || !self.links.is_empty()
     }
-
     pub fn output(&self) -> SchemaAspectId {
         self.output
     }
@@ -365,8 +353,6 @@ impl Schema {
         Ok(keys)
     }
 
-    /// Settlement may also retire names and detach ordinary edges.
-    /// Those operations still need holder and endpoint admission.
     pub fn needs_admission(
         &self,
         key: &crate::rows::RowKey,
@@ -390,7 +376,6 @@ impl Schema {
             && !(key.bundled() && self.produces(key.aspect())))
     }
 
-    /// Check action ownership before preparing even a no-op field edit.
     pub fn require_authored(&self, table: TableId) -> Result<(), Error> {
         if self.emitted(table) {
             return Err(Error::Schema("only the producer may write an emitted row"));

@@ -1,5 +1,5 @@
 //! Reversible history and validation of a rebase on another head.
-use super::parts::ColdParts;
+use super::heads::BranchDerived;
 use super::DerivedDelta;
 use crate::pages::Spilled;
 use crate::rows::{CommitWrite, LoggedWrite};
@@ -57,7 +57,7 @@ impl DerivedDelta {
         .then(|| Spilled::new(self.clone())))
     }
     pub(crate) fn reverse_birth(
-        parts: &ColdParts,
+        derived: &BranchDerived,
         schema: &Schema,
         (parent, rows): (&RowSpace, &RowSpace),
         writes: &[CommitWrite],
@@ -68,13 +68,25 @@ impl DerivedDelta {
             .filter(|w| super::advance::is_directory(&w.key) && w.present)
         {
             if parent.get(&write.key)?.is_none() {
-                super::advance::declare_for(schema, write.key.entity(), &mut targets)?;
+                let mut roots = Vec::new();
+                super::advance::declare_for(schema, write.key.entity(), &mut roots)?;
+                for root in roots {
+                    targets.push(root);
+                    let range = Target::children_range(root.0, root.1);
+                    derived.tree.visit(
+                        range,
+                        |_| true,
+                        |child, _| {
+                            targets.push(*child);
+                        },
+                    )?;
+                }
             }
         }
         targets.sort_unstable();
         let mut changes = Vec::new();
         for t in targets {
-            if let Some(record) = parts.record(schema, rows, t)? {
+            if let Some(record) = derived.record(schema, rows, t)? {
                 changes.push((t, (None, Some(record))));
             }
         }

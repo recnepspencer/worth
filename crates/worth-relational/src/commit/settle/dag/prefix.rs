@@ -64,7 +64,7 @@ impl Publication<'_> {
         // settle_stage already removed withheld roots. Include a root
         // whose only outstanding work is a later stage or an emitted child.
         for &node in nodes {
-            let Some((n, _)) = stages.state.target_of(node) else {
+            let Some(crate::derived::Target(n, _, _)) = stages.state.target_of(node) else {
                 continue;
             };
             let Order::Ranked { stage, .. } = schema.numbered(n)?.order else {

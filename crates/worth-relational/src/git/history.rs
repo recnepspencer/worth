@@ -31,15 +31,16 @@ pub struct Snapshot {
     pub rows: RowSpace,
     pub indexes: IndexSet,
     pub derived: Option<DerivedState>,
-    pub(crate) cold: Option<Box<(bool, crate::derived::wave::FootprintIndex)>>,
+    pub(crate) derived_meta: Option<Box<(bool, crate::derived::wave::FootprintIndex)>>,
     pub(crate) sealed_changes: Option<Vec<crate::rows::RowChange>>,
 }
 
 impl Snapshot {
-    /// A checkpoint can also turn a live base cold between seal and stage.
-    pub(crate) fn keep_cold(&mut self) {
+    /// Release the working settlement graph while keeping its deferred flag and
+    /// updated footprint index for incremental paged head advancement.
+    pub(crate) fn release_derived(&mut self) {
         if let Some(state) = self.derived.take() {
-            self.cold = Some(Box::new((state.has_deferred(), state.footprints)));
+            self.derived_meta = Some(Box::new((state.has_deferred(), state.footprints)));
         }
     }
 }

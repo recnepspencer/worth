@@ -41,10 +41,10 @@ pub(crate) fn commit_phase(
     changes: &[&RowChange],
     stamp: Stamp,
     observes: &dyn Fn(EntityId, SchemaAspectId) -> Result<bool, Error>,
-    (mut causes, canonical): (Option<&mut super::wave::WakeCauses>, bool),
+    canonical: bool,
 ) -> Result<(Vec<NodeId>, Vec<NodeId>), Error> {
     let moved = super::crossings::crossings(schema, (before, rows), changes)?;
-    let deferred = state.deferred_crossed(schema, &moved, causes.as_deref_mut())?;
+    let deferred = state.deferred_crossed(&moved);
     let mut targets = target_changes(state, schema, changes)?;
     // Other images wait for settlement, which still plans with the prior.
     let deleted = changes
@@ -66,12 +66,10 @@ pub(crate) fn commit_phase(
     batch.crossings(state.source, moved.clone());
     let invalidation = state.graph.commit(stamp, batch).map_err(signal)?;
     let mut reached = BTreeSet::new();
-    for (node, region) in invalidation.crossed() {
+    for (node, _) in invalidation.crossed() {
         if let Some(target) = state.target_of(node) {
             reached.insert(target);
-            if let Some(causes) = &mut causes {
-                causes.crossed(schema, target, region)?;
-            }
+            state.crossed_targets.insert(target);
         }
     }
     if canonical {
@@ -147,7 +145,7 @@ pub(super) fn advance_marking(
             &named,
             phase_stamp(clock, phase),
             observes,
-            (None, false),
+            false,
         )?;
         before = rows;
         marked.extend(
@@ -176,9 +174,9 @@ fn target_changes(
             match (&change.before, &change.after) {
                 (None, Some(_)) => created.push(entity),
                 (Some(_), None) => {
-                    found.remove.extend(
-                        decl_numbers(decls).filter_map(|(decl, _)| state.node_of((decl, entity))),
-                    );
+                    for (decl, _) in decl_numbers(decls) {
+                        state.nodes_of_entity(decl, entity, &mut found.remove);
+                    }
                     deleted.insert(entity);
                 }
                 // An entity moved to another cluster has its outputs
@@ -188,9 +186,9 @@ fn target_changes(
                     if DirectoryRow::decode(before.cell())?.cluster
                         != DirectoryRow::decode(after)?.cluster =>
                 {
-                    found.remove.extend(
-                        decl_numbers(decls).filter_map(|(decl, _)| state.node_of((decl, entity))),
-                    );
+                    for (decl, _) in decl_numbers(decls) {
+                        state.nodes_of_entity(decl, entity, &mut found.remove);
+                    }
                     created.push(entity);
                 }
                 _ => {}
@@ -209,9 +207,7 @@ fn target_changes(
         declare_for(schema, entity, &mut found.declare)?;
     }
     // A deleted entity's output rows go with it; no node replaces its own.
-    found
-        .declare
-        .retain(|(_, entity)| !deleted.contains(entity));
+    found.declare.retain(|target| !deleted.contains(&target.1));
     found.declare.sort_unstable();
     found.declare.dedup();
     found.remove.sort_unstable();
@@ -227,7 +223,7 @@ pub(super) fn declare_for(
 ) -> Result<(), Error> {
     for (decl, derived) in decl_numbers(schema.derived()) {
         if schema.derived_table(derived)? == entity.table() {
-            declare.push((decl, entity));
+            declare.push(Target::root(decl, entity));
         }
     }
     Ok(())
@@ -259,8 +255,35 @@ pub(super) fn replacements<'a>(
             .is_some_and(|field| moved || field == key.aspect());
         let replaced = authored && decl.output == key.aspect();
         (replaced || posting && schema.derived_table(decl).is_ok_and(|t| t == id.table()))
-            .then_some(((n, id), decl))
+            .then_some((Target::root(n, id), decl))
     })
+}
+
+/// The output key of `target` as placed in `rows`.
+pub(super) fn output(schema: &Schema, rows: &RowSpace, target: Target) -> Result<RowKey, Error> {
+    let decl = schema.numbered(target.0)?;
+    if schema.derived_table(decl)? != target.1.table() {
+        return Err(Error::Schema("derived target table"));
+    }
+    if target.is_child() {
+        return Ok(RowKey::new(
+            Scope::Volatile,
+            SystemCluster::Emissions.id(),
+            target.1,
+            decl.output(),
+        )
+        .with_item(target.2));
+    }
+    let place = rows
+        .get(&crate::rows::directory_key(target.1))?
+        .ok_or(Error::Corrupt("missing derived subject"))?;
+    output_key(
+        schema,
+        rows,
+        decl,
+        DirectoryRow::decode(place.cell())?,
+        target.1,
+    )
 }
 
 /// Each rank has one root key. Emitted subjects tie-break by identity.
@@ -309,12 +332,12 @@ impl DerivedState {
         target: Target,
         observes: &dyn Fn(EntityId, SchemaAspectId) -> Result<bool, Error>,
     ) -> Result<Option<NodeId>, Error> {
-        match self.declare(schema, rows, target) {
+        match self.declare(schema, rows, target, None) {
             Err(Error::Signal(worth_signal::Error::DuplicateObligation { node }))
                 if let Some(key) = self.output_of(node)
                     && key.scope() == Scope::Volatile =>
             {
-                if let Some((_, holder)) = self.target_of(node)
+                if let Some(Target(_, holder, _)) = self.target_of(node)
                     && (!observes(target.1, key.aspect())? || !observes(holder, key.aspect())?)
                 {
                     return Ok(None);

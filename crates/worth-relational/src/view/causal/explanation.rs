@@ -94,15 +94,69 @@ impl ReadView {
         disclosure: &Disclosure<'_>,
         project: &dyn Fn(TableId, SchemaAspectId) -> Option<F>,
     ) -> Result<Option<DerivedCauseTree<F>>, Error> {
+        let producer_nodes = |target_key: RowKey, writer_key: Option<RowKey>| -> Vec<NodeId> {
+            let key = writer_key.unwrap_or(target_key);
+            let Some((decl, declared)) = self.schema.producer(key.aspect()) else {
+                return Vec::new();
+            };
+            let mut found = Vec::new();
+            if let Some(node) = state.node_of(crate::derived::Target::root(decl, key.entity())) {
+                found.push(node);
+            }
+            if writer_key.is_some() && declared.has_children() {
+                let row_id = target_key.entity();
+                let own_key = crate::rows::ownership(key.entity(), key.aspect()).with_item(row_id);
+                if let Ok(Some(atom)) = self.rows().get(&own_key)
+                    && let Ok(owned) = crate::rows::OwnershipRow::decode(atom.cell())
+                {
+                    let local = (row_id.table().get(), owned.key);
+                    let mut all = Vec::new();
+                    state.nodes_of_entity(decl, key.entity(), &mut all);
+                    let mut matched_children = Vec::new();
+                    for node in &all {
+                        if let Some(t) = state.target_of(*node)
+                            && t.is_child()
+                            && let Ok(Some(Ok((_, emitted)))) = state.graph.peek(*node)
+                            && emitted.rows.contains_key(&local)
+                        {
+                            found.push(*node);
+                            if let Some((ckey, _)) = state.child_spec(*node) {
+                                matched_children.push(ckey);
+                            }
+                        }
+                    }
+                    // Include parent child node(s) (e.g. `Decide` spawning `Detail`).
+                    for node in &all {
+                        if let Some(t) = state.target_of(*node)
+                            && t.is_child()
+                            && let Ok(Some(Ok((_, emitted)))) = state.graph.peek(*node)
+                            && matched_children
+                                .iter()
+                                .any(|ckey| emitted.children.contains_key(ckey))
+                        {
+                            found.push(*node);
+                        }
+                    }
+                }
+            }
+            found
+        };
         let producer = |key: RowKey| {
             let (decl, _) = self.schema.producer(key.aspect())?;
-            state.node_of((decl, key.entity())).map(Reader::Signal)
+            state
+                .node_of(crate::derived::Target::root(decl, key.entity()))
+                .map(Reader::Signal)
         };
         let writer = self.writer(key, disclosure)?;
+        let initial_extra = if reads.contains_key(&key) {
+            Vec::new()
+        } else {
+            producer_nodes(key, writer)
+        };
         let node = if reads.contains_key(&key) {
             Some(Reader::Memo(key))
         } else {
-            producer(writer.unwrap_or(key))
+            initial_extra.first().copied().map(Reader::Signal)
         };
         let Some(node) = node else { return Ok(None) };
         let mut leaves = BTreeMap::new();
@@ -111,7 +165,12 @@ impl ReadView {
             let mut inputs = BTreeMap::new();
             let mut signals = Vec::new();
             match reader {
-                Reader::Signal(n) => signals.push(n),
+                Reader::Signal(n) => {
+                    signals.push(n);
+                    if initial_extra.first() == Some(&n) {
+                        signals.extend(initial_extra.iter().skip(1).copied());
+                    }
+                }
                 Reader::Memo(out) => {
                     persisted = true;
                     for &(key, child) in reads.get(&out).into_iter().flatten() {
@@ -119,10 +178,14 @@ impl ReadView {
                         if child && !reads.contains_key(&key) {
                             continue;
                         }
+                        let w = (!child)
+                            .then(|| self.writer(key, disclosure))
+                            .transpose()?
+                            .flatten();
                         let next = if child {
                             Some(Reader::Memo(key))
                         } else {
-                            producer(self.writer(key, disclosure)?.unwrap_or(key))
+                            producer(w.unwrap_or(key))
                         };
                         if let Some(field) = project(key.entity().table(), key.aspect()) {
                             let cell = (key.entity(), field);
@@ -130,8 +193,8 @@ impl ReadView {
                                 leaves.insert(cell, key);
                             }
                             inputs.insert(cell, next);
-                        } else if let Some(Reader::Signal(node)) = next {
-                            signals.push(node);
+                        } else if !child {
+                            signals.extend(producer_nodes(key, w));
                         }
                     }
                 }

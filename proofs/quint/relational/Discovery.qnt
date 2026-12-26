@@ -80,7 +80,7 @@ module DiscoveryTrace {
 // Bound 4. In one visible partition rank 1 emits at 50. Rank 2 needs
 // rank 1 (hinted or blocked on a tracked node) and emits at 20 or 30.
 // Rank 3 refuses if both 10 and 20 miss. Zero encodes a final refusal.
-// crates/worth-relational/src/commit/settle/ranked.rs Publication::publish
+// crates/worth-relational/src/commit/settle/publish.rs Publication::publish
 // isolates the attempt. crates/worth-relational/src/commit/settle/dag/prefix.rs
 // Publication::wait_for_prefix orders the retry behind rank 2. EarlyRefusal
 // skips that wait in crates/worth-relational/src/commit/settle/dag.rs.

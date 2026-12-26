@@ -30,9 +30,8 @@ pub(crate) enum PlannedName {
 
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub(crate) struct Emissions {
-    /// What each callback read and decided is graph state, never fields on
-    /// a disclosed row.
-    pub(crate) decisions: BTreeMap<InlineBytes, InlineBytes>,
+    /// Dynamic keyed child nodes published by this node (`child_key -> payload`).
+    pub(crate) children: BTreeMap<InlineBytes, InlineBytes>,
     pub(crate) rows: BTreeMap<Local, BTreeMap<u32, StoredCell>>,
     pub(crate) links: BTreeSet<(u32, (EmittedEndpoint, EmittedEndpoint))>,
     pub(crate) names: BTreeMap<Local, PlannedName>,
@@ -40,21 +39,25 @@ pub(crate) struct Emissions {
 
 impl Emissions {
     pub(crate) fn is_empty(&self) -> bool {
-        self.rows.is_empty() && self.links.is_empty() && self.names.is_empty()
+        self.children.is_empty()
+            && self.rows.is_empty()
+            && self.links.is_empty()
+            && self.names.is_empty()
     }
 }
 
 impl WorthBinaryValue for Emissions {
-    const FINGERPRINT: TypeFingerprint = TypeFingerprint::__derived_new("worth.emissions", 3);
-    const MIN_WIRE_BYTES: usize = 12;
+    const FINGERPRINT: TypeFingerprint = TypeFingerprint::__derived_new("worth.emissions", 4);
+    const MIN_WIRE_BYTES: usize = 16;
     fn encode(&self, out: &mut ColumnWriter) -> Result<(), Error> {
+        out.write(&self.children)?;
         out.write(&self.rows)?;
         out.write(&self.links)?;
         out.write(&self.names)
     }
     fn decode(input: &mut ColumnReader<'_>) -> Result<Self, Error> {
         Ok(Self {
-            decisions: BTreeMap::new(),
+            children: input.read()?,
             rows: input.read()?,
             links: input.read()?,
             names: input.read()?,

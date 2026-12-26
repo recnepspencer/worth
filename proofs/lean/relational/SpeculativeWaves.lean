@@ -22,16 +22,16 @@ The Rust refinement obligations are as follows.
   bindings, exact stamps and branch clock on transfer. It rejects held and
   tolerant inputs conservatively. Environment assumption: callbacks do not
   use Reads::revision, which is absent from the recorded reads.
-  crates/worth-relational/src/derived/wave/proposal.rs DerivedState::accept
+  crates/worth-relational/src/commit/settle/speculate/stage.rs accept_stage
   runs canonical verification even for skipped slots. Mutants graph,
   tolerant, clock, skipped. guards_are_needed gives individual
   counterexamples, including an exact-stamp-only change.
-* crates/worth-relational/src/derived/wave/proposal.rs Proposal::capture,
-  translate, rebind and reusable cover private phase translation, emitted
+* crates/worth-relational/src/commit/settle/speculate/stage.rs capture_stage,
+  translate_stage, rebind_stage and stage_conflicts cover private phase translation, emitted
   subject identity, watch answers and both images of intervening changes.
   watches encodes spatial, interval, predecessor, successor, rank-gap and
   prefix observations including misses. Mutants watches, subjects, plan only.
-* crates/worth-relational/src/commit/settle/ranked.rs Publication::publish,
+* crates/worth-relational/src/commit/settle/publish.rs Publication::publish,
   crates/worth-relational/src/commit/settle/reads.rs fence_reads,
   crates/worth-relational/src/commit/settle/materialize.rs materialize,
   crates/worth-relational/src/commit/emissions.rs materialize and
@@ -39,10 +39,11 @@ The Rust refinement obligations are as follows.
   always run on the settled prefix. context encodes any naming, link or policy
   inputs visible to the producer. Mutant context. Publication-only checks
   belong to install and run even on a cache hit.
-* crates/worth-relational/src/derived/wave.rs DerivedState::buckets, window, next_private and WakeCauses::note
-  implement order and deferral. crates/worth-relational/src/commit/tx/open.rs Tx::settlement_overlay and
-  crates/worth-relational/src/commit/settle/ranked.rs Chain::run isolate workers. Cache::take and
-  Publication::ranked retain other ranks and cut stale suffixes.
+* crates/worth-relational/src/commit/settle/ready.rs OrderedReady::speculation_window and
+  crates/worth-exec/src/ordered.rs Work::speculate_ordered_waves
+  implement order and speculative wave execution. crates/worth-relational/src/commit/tx/open.rs Tx::settlement_overlay and
+  crates/worth-relational/src/commit/settle/speculate.rs evaluate_chain isolate workers. Publication::speculate_undeclared
+  retains disjoint ranks and retries conflicting suffixes.
   Mutants leak, eager, drop, reverse, suffix. pair_conforms, isolated_probe
   and deferred_waits exercise these paths. private_prefix proves isolation. The Rust suite in
   crates/worth-relational/tests/suite/producer_fences/ranked_waves/chains/formal_vectors.rs reads waveVector from this file.

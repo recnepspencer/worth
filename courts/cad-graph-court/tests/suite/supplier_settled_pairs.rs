@@ -1,0 +1,279 @@
+//! Dynamic keyed child-node pair isolation:
+//! 1. 1 left anchor + 200 overlapping partners; editing 1 partner runs
+//!    `pair_evaluations == 1` and `replayed_sibling_reads == 0` (warm and
+//!    post-checkpoint).
+//! 2. 4-supplier CAD assembly settled-pair clearance with per-supplier
+//!    disclosure, restricted cost pricing, and warm vs post-checkpoint parity.
+
+mod four_suppliers;
+
+use std::sync::{Arc, Mutex};
+
+use worth_query_decl::*;
+use worth_query_host::{
+    Ability, Acted, CursorKey, Disclosed, EntityId, Grant, GrantTarget, Home, HomeConfig, HomeId,
+    ManualClock, RamDisk, RamMedia, Rights, Run, ScopeKey, Session, Timestamp, MAIN,
+};
+
+const SUPPLIER_A: ScopeKey = ScopeKey::__from_raw_storage(0x5001);
+const SUPPLIER_B: ScopeKey = ScopeKey::__from_raw_storage(0x5002);
+const SUPPLIER_C: ScopeKey = ScopeKey::__from_raw_storage(0x5003);
+const SUPPLIER_D: ScopeKey = ScopeKey::__from_raw_storage(0x5004);
+const ALL_SUPPLIERS: [ScopeKey; 4] = [SUPPLIER_A, SUPPLIER_B, SUPPLIER_C, SUPPLIER_D];
+
+const ADMIN_RIGHTS: &[Ability] = &[
+    Ability::Read,
+    Ability::ReadSensitive,
+    Ability::Write,
+    Ability::Merge,
+    Ability::Delete,
+];
+
+#[derive(WorthSchema)]
+#[worth(entity = "cad_pairs.anchor")]
+pub struct AnchorPart {
+    pub bounds: SpatialBox<3>,
+    pub tolerance_um: i64,
+    #[worth(sensitive)]
+    pub rework_cost: i64,
+}
+
+#[derive(WorthSchema)]
+#[worth(entity = "cad_pairs.partner")]
+pub struct PartnerPart {
+    pub bounds: SpatialBox<3>,
+    pub clearance_um: i64,
+    #[worth(sensitive)]
+    pub unit_cost: i64,
+}
+
+#[derive(WorthMultikeyIndex)]
+#[worth(index = "cad_pairs.anchor_boxes", on = AnchorPart, spatial(bounds))]
+pub struct AnchorBoxes;
+
+#[derive(WorthMultikeyIndex)]
+#[worth(index = "cad_pairs.partner_boxes", on = PartnerPart, spatial(bounds))]
+pub struct PartnerBoxes;
+
+#[derive(WorthSettledRow)]
+#[worth(settled = "cad_pairs.fit", key(left, right), witnessed_by(left, right))]
+pub struct FitCheck {
+    pub left: EntityRef<AnchorPart>,
+    pub right: EntityRef<PartnerPart>,
+    pub margin_um: i64,
+    #[worth(sensitive)]
+    pub mitigation_cost: Detailed<i64>,
+}
+
+#[derive(WorthPairProducer)]
+#[worth(
+    pairs = "cad_pairs.check_fit",
+    left = AnchorBoxes,
+    right = PartnerBoxes,
+    row = FitCheck,
+    pad = 0.25,
+    reads(AnchorPart::TOLERANCE_UM, PartnerPart::CLEARANCE_UM),
+    detail_reads(AnchorPart::REWORK_COST, PartnerPart::UNIT_COST)
+)]
+pub struct CheckFit;
+
+#[derive(WorthAction)]
+#[worth(action = "cad_pairs.edit", writes(AnchorPart, PartnerPart))]
+pub struct CadPairEdit {}
+
+worth_program! {
+    pub struct CadPairProgram;
+    name: "cad_pairs.program",
+    entities: [AnchorPart, PartnerPart],
+    indexes: [AnchorBoxes, PartnerBoxes],
+    settled: [FitCheck],
+    pair_producers: [CheckFit],
+    actions: [CadPairEdit],
+    authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+}
+
+fn cube(x: f64, y: f64, z: f64, side: f64) -> SpatialBox<3> {
+    SpatialBox::new([x, y, z], [x + side, y + side, z + side]).unwrap()
+}
+
+fn present<T: std::fmt::Debug>(val: Disclosed<T>) -> T {
+    match val {
+        Disclosed::Present(v) => v,
+        other => panic!("expected Disclosed::Present, got {other:?}"),
+    }
+}
+
+#[derive(Clone, Default)]
+struct PairTrace {
+    decided: Arc<Mutex<Vec<(EntityId, EntityId)>>>,
+    priced: Arc<Mutex<Vec<(EntityId, EntityId)>>>,
+}
+
+impl PairTrace {
+    fn take(&self) -> (Vec<(EntityId, EntityId)>, Vec<(EntityId, EntityId)>) {
+        let mut d = std::mem::take(&mut *self.decided.lock().unwrap());
+        let mut p = std::mem::take(&mut *self.priced.lock().unwrap());
+        d.sort_unstable();
+        p.sort_unstable();
+        (d, p)
+    }
+}
+
+fn open_cad_pairs(disk: &RamDisk, trace: &PairTrace) -> Home<CadPairProgram> {
+    let config = HomeConfig::new(
+        HomeId::from_bytes([0xC4; 16]),
+        Arc::new(ManualClock::new(Timestamp::from_unix_micros(10_000))),
+        CursorKey::new([0xD0; 32]),
+    );
+    let decided = trace.decided.clone();
+    let priced = trace.priced.clone();
+    Home::<CadPairProgram>::builder(RamMedia::new(disk), config)
+        .produce_pairs_with_detail::<CheckFit>(
+            move |reads, left, right| {
+                decided.lock().unwrap().push((left.id(), right.id()));
+                let tol = reads.field(left, AnchorPart::TOLERANCE_UM)?;
+                let clr = reads.field(right, PartnerPart::CLEARANCE_UM)?;
+                Ok(Some(FitCheckOpen {
+                    margin_um: clr - tol,
+                }))
+            },
+            move |reads, open| {
+                priced
+                    .lock()
+                    .unwrap()
+                    .push((reads.left().id(), reads.right().id()));
+                let rework = reads.field(reads.left(), AnchorPart::REWORK_COST)?;
+                let unit = reads.field(reads.right(), PartnerPart::UNIT_COST)?;
+                Ok(rework + unit + open.margin_um.abs())
+            },
+        )
+        .open()
+        .unwrap()
+        .0
+}
+
+fn grant_user(
+    home: &Home<CadPairProgram>,
+    name: &str,
+    abilities: &[Ability],
+    scopes: &[ScopeKey],
+) -> (EntityId, Session<CadPairProgram>) {
+    let gov = home.governance();
+    let who = gov.register_principal(name.as_bytes()).unwrap();
+    let mut branch_rights = abilities.to_vec();
+    branch_rights.push(Ability::Enter);
+    if abilities.contains(&Ability::Read) {
+        branch_rights.push(Ability::Fork);
+    }
+    if abilities.contains(&Ability::Write) {
+        branch_rights.push(Ability::Commit);
+    }
+    let bid = gov.grant_id(format!("{name}@main").as_bytes());
+    gov.grant(&Grant::allow(
+        bid,
+        who,
+        Rights::of(&branch_rights),
+        GrantTarget::Branch(MAIN),
+    ))
+    .unwrap();
+    for (idx, &scope) in scopes.iter().enumerate() {
+        let sid = gov.grant_id(format!("{name}@scope{idx}").as_bytes());
+        gov.grant(&Grant::allow(
+            sid,
+            who,
+            Rights::of(abilities),
+            GrantTarget::Scope(scope),
+        ))
+        .unwrap();
+    }
+    (who, home.session(who).unwrap())
+}
+
+#[test]
+fn editing_one_of_two_hundred_partners_evaluates_one_pair_with_zero_sibling_replay() {
+    let disk = RamDisk::new();
+    let trace = PairTrace::default();
+    let home = open_cad_pairs(&disk, &trace);
+    let (admin_id, admin) = grant_user(&home, "integrator", ADMIN_RIGHTS, &ALL_SUPPLIERS);
+
+    let (anchor, partners) = admin
+        .act::<CadPairEdit, _>(Run::Fresh, admin.principal(), None, |d| {
+            let anchor = d.in_scope(SUPPLIER_A).insert(AnchorPart {
+                bounds: cube(0.0, 0.0, 0.0, 10.0),
+                tolerance_um: 50,
+                rework_cost: 100,
+            })?;
+            let mut partners = Vec::with_capacity(200);
+            for i in 0..200usize {
+                let scope = ALL_SUPPLIERS[i % 4];
+                let p = d.in_scope(scope).insert(PartnerPart {
+                    bounds: cube(1.0, 1.0, 1.0, 2.0),
+                    clearance_um: 100 + i as i64,
+                    unit_cost: 20 + i as i64,
+                })?;
+                partners.push(p);
+            }
+            Ok((anchor, partners))
+        })
+        .and_then(Acted::executed)
+        .unwrap()
+        .0;
+
+    let (initial_decided, initial_priced) = trace.take();
+    assert_eq!(initial_decided.len(), 200);
+    assert_eq!(initial_priced.len(), 200);
+
+    // Warm edit of 1 partner's clearance field -> exactly 1 decide callback, 0 sibling reads.
+    let before = home.diagnostics().pair_stats::<CheckFit>();
+    let target = partners[137];
+    admin
+        .act::<CadPairEdit, _>(Run::Fresh, admin.principal(), None, |d| {
+            d.set(target, PartnerPart::CLEARANCE_UM, 999)
+        })
+        .and_then(Acted::executed)
+        .unwrap();
+    let (decided, priced) = trace.take();
+    let after = home.diagnostics().pair_stats::<CheckFit>();
+    assert_eq!(decided, vec![(anchor.id(), target.id())]);
+    assert_eq!(priced, vec![(anchor.id(), target.id())]);
+    assert_eq!(after.pair_evaluations - before.pair_evaluations, 1);
+    assert_eq!(after.replayed_sibling_reads, 0);
+
+    // Detail-only edit on 1 partner -> 0 decide callbacks, 1 detail callback, 0 sibling reads.
+    let before = home.diagnostics().pair_stats::<CheckFit>();
+    admin
+        .act::<CadPairEdit, _>(Run::Fresh, admin.principal(), None, |d| {
+            d.set(partners[42], PartnerPart::UNIT_COST, 777)
+        })
+        .and_then(Acted::executed)
+        .unwrap();
+    let (decided, priced) = trace.take();
+    let after = home.diagnostics().pair_stats::<CheckFit>();
+    assert!(decided.is_empty());
+    assert_eq!(priced, vec![(anchor.id(), partners[42].id())]);
+    assert_eq!(after.pair_evaluations - before.pair_evaluations, 0);
+    assert_eq!(after.replayed_sibling_reads, 0);
+
+    // Checkpoint, close, reopen -> edit 1 partner -> STILL 1 pair evaluation & 0 sibling reads.
+    drop(admin);
+    home.checkpoint().unwrap();
+    home.close().unwrap();
+    drop(home);
+
+    let home = open_cad_pairs(&disk, &trace);
+    let admin = home.session(admin_id).unwrap();
+    let before = home.diagnostics().pair_stats::<CheckFit>();
+    let target2 = partners[19];
+    admin
+        .act::<CadPairEdit, _>(Run::Fresh, admin.principal(), None, |d| {
+            d.set(target2, PartnerPart::CLEARANCE_UM, 888)
+        })
+        .and_then(Acted::executed)
+        .unwrap();
+    let (decided, priced) = trace.take();
+    let after = home.diagnostics().pair_stats::<CheckFit>();
+    assert_eq!(decided, vec![(anchor.id(), target2.id())]);
+    assert_eq!(priced, vec![(anchor.id(), target2.id())]);
+    assert_eq!(after.pair_evaluations - before.pair_evaluations, 1);
+    assert_eq!(after.replayed_sibling_reads, 0);
+}

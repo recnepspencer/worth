@@ -4,6 +4,7 @@ mod lane_stages;
 mod linked_replay;
 mod mixed_grids;
 mod ranked_probes;
+mod ranked_scaling;
 mod ranked_waves;
 mod region_covers;
 mod settled_names;

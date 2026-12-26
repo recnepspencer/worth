@@ -190,22 +190,23 @@ impl DerivedReads<'_, '_> {
 
 use worth_value::InlineBytes;
 impl DerivedReads<'_, '_> {
-    /// A prior observation can only be reused after replaying its tracked reads.
-    pub fn decision(&self, key: &InlineBytes) -> Option<InlineBytes> {
-        self.prior?.decisions.get(key).cloned()
-    }
-    pub fn decide(&mut self, key: InlineBytes, decision: InlineBytes) -> Result<(), Unproduced> {
+    /// Publishes a dynamic keyed child node owned by this node.
+    pub fn spawn_child(
+        &mut self,
+        key: InlineBytes,
+        payload: InlineBytes,
+    ) -> Result<(), Unproduced> {
         self.witnessed_access()?;
-        self.emitted.decisions.insert(key, decision);
+        if !self
+            .schema
+            .producer(self.output)
+            .is_some_and(|(_, decl)| decl.has_children())
+        {
+            return Err(Unproduced::refused("producer does not declare child nodes"));
+        }
+        if self.emitted.children.insert(key, payload).is_some() {
+            return Err(Unproduced::refused("duplicate dynamic child key"));
+        }
         Ok(())
-    }
-    pub fn retracted_rows(&self) -> usize {
-        self.prior.map_or(0, |prior| {
-            prior
-                .rows
-                .keys()
-                .filter(|k| !self.emitted.rows.contains_key(k))
-                .count()
-        })
     }
 }

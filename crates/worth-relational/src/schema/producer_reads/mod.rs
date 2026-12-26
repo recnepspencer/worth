@@ -118,7 +118,6 @@ pub struct DerivedReads<'r, 'g> {
     subject_placement: Option<Option<DirectoryRow>>,
     position: Option<rank::Position>,
     probe: Option<&'r mut Probe<'r>>,
-    prior: Option<&'r Emissions>,
     emitted: Emissions,
     emission_failed: bool,
     /// A refusal the callback cannot catch: the output refuses with it.
@@ -148,7 +147,6 @@ impl<'r, 'g> DerivedReads<'r, 'g> {
             subject_placement: None,
             position: None,
             probe: None,
-            prior: None,
             emitted: Emissions::default(),
             emission_failed: false,
             undisclosed: false,
@@ -159,11 +157,6 @@ impl<'r, 'g> DerivedReads<'r, 'g> {
         }
     }
 
-    pub(crate) fn with_prior(mut self, prior: Option<&'r Emissions>) -> Self {
-        self.prior = prior;
-        self
-    }
-
     pub(crate) fn with_probe(mut self, probe: &'r mut Probe<'r>) -> Self {
         self.probe = Some(probe);
         self
@@ -171,8 +164,12 @@ impl<'r, 'g> DerivedReads<'r, 'g> {
 
     /// An incomplete read cannot justify any output, even if the callback
     /// catches the error. Return the wait to the graph before accepting it.
-    pub(crate) fn evaluate(mut self, decl: &DerivedDecl) -> Result<Produced, Pending> {
-        let result = self.run(decl);
+    pub(crate) fn evaluate(
+        mut self,
+        decl: &DerivedDecl,
+        child: Option<(&[u8], &[u8])>,
+    ) -> Result<Produced, Pending> {
+        let result = self.run(decl, child);
         if self.undisclosed {
             return Ok(Err(ProducerFailure::Undisclosed));
         }

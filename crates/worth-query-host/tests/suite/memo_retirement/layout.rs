@@ -15,10 +15,10 @@ fn quote(home: &Home<Press>, key: u8, ran: &Ran) {
 }
 
 // Closed by the prior writer at 9865c24a41 after inserting one plate and
-// saving quotes 0, 1 and 2 (page index converted to WRSTPIX3 while keeping
-// the exact 9865c24a41 page payloads, manifest, and WAL intact). Each old
-// query tag is followed by a declaration name where the new decoder requires
-// an observation tag.
+// saving quotes 0, 1 and 2 (page index converted to WRSTPIX3 and empty-derived
+// manifest tag updated to layout 18 while keeping the exact 9865c24a41 memo
+// WAL intact). Each old query tag is followed by a declaration name where the
+// new decoder requires an observation tag.
 #[test]
 fn prior_layout_misses_before_the_tail_and_replacements_survive_reopen() {
     let disk = RamDisk::new();

@@ -102,7 +102,7 @@ impl DerivedState {
         rows: &RowSpace,
         node: NodeId,
     ) -> Result<Item, Error> {
-        let (_, id) = self
+        let super::super::Target(_, id, _) = self
             .target_of(node)
             .ok_or(Error::Corrupt("missing ranked subject"))?;
         if schema.emitted(id.table()) {

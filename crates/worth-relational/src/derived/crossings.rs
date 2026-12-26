@@ -3,7 +3,6 @@
 //! here, and a tracing operator learns which readers stayed clean.
 use super::persist::{Read, Settled};
 use super::state::{DerivedState, Target};
-use super::wave::WakeCauses;
 use crate::regions::{in_reach, Extent, ImageAt, RowCrossing, RowImage, RowRegion};
 use crate::rows::{RowChange, RowSpace};
 use crate::schema::Schema;
@@ -37,45 +36,17 @@ fn crossed<'a>(
     })
 }
 
-impl WakeCauses {
-    /// Notes the writers of the index `region` reads.
-    pub(super) fn crossed(
-        &mut self,
-        schema: &Schema,
-        reader: Target,
-        region: &RowRegion,
-    ) -> Result<(), Error> {
-        let index = schema.aspect(region.lane.aspect())?;
-        let writers = schema.emitter(index.table()).into_iter();
-        let writers = writers.chain([index.id()]);
-        self.note(
-            reader,
-            region.limit,
-            writers.chain(index.index_sources().iter().copied()),
-        );
-        Ok(())
-    }
-}
-
 impl DerivedState {
     /// Every deferred target a region of which `moved` crosses. It has no
     /// node the graph could mark.
-    pub(super) fn deferred_crossed(
-        &self,
-        schema: &Schema,
-        moved: &[RowCrossing],
-        mut causes: Option<&mut WakeCauses>,
-    ) -> Result<BTreeSet<Target>, Error> {
+    pub(super) fn deferred_crossed(&self, moved: &[RowCrossing]) -> BTreeSet<Target> {
         let mut found = BTreeSet::new();
         for (target, held) in self.deferred.iter() {
-            for region in crossed(&held.settled, moved) {
+            if crossed(&held.settled, moved).next().is_some() {
                 found.insert(*target);
-                if let Some(causes) = &mut causes {
-                    causes.crossed(schema, *target, region)?;
-                }
             }
         }
-        Ok(found)
+        found
     }
 
     /// Counts each settled reader of a box beside which `moved` moved a row
@@ -112,12 +83,12 @@ impl DerivedState {
                     if let Some(target) = self.target_of(node).filter(clean)
                         && skipped(region)
                     {
-                        schema.count(target, |s| s.footprint_skips += 1);
+                        schema.count((target.0, target.1), |s| s.footprint_skips += 1);
                     }
                 },
             );
-            let cold = self.subset.as_ref().map_or(Ok(0), |cold| {
-                cold.index.regions.tree().visit(
+            let paged = self.backing.as_ref().map_or(Ok(0), |backing| {
+                backing.head.edges.regions.tree().visit(
                     ..,
                     |cover| {
                         cover.get().is_some_and(|cover| {
@@ -125,13 +96,14 @@ impl DerivedState {
                         })
                     },
                     |(_, (target, _)), region| {
-                        if clean(target) && !cold.loaded.contains_key(target) && skipped(region) {
-                            schema.count(*target, |s| s.footprint_skips += 1);
+                        if clean(target) && !backing.loaded.contains_key(target) && skipped(region)
+                        {
+                            schema.count((target.0, target.1), |s| s.footprint_skips += 1);
                         }
                     },
                 )
             });
-            if live.is_err() || cold.is_err() {
+            if live.is_err() || paged.is_err() {
                 schema.stats_unavailable();
             }
         }

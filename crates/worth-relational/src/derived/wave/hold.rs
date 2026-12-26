@@ -40,12 +40,12 @@ pub(crate) fn order_of(decl: &DerivedDecl, rank: u64) -> OrderKey {
 
 /// Whether `tier` holds unranked scalars, which no order puts before the
 /// writers that may read them.
-pub(super) fn is_scalar(tier: u8) -> bool {
+pub(crate) fn is_scalar(tier: u8) -> bool {
     matches!(tier, 4 | 6)
 }
 
 /// Where the producer of `subject` dispatches as `rows` stand.
-pub(super) fn order_in(
+pub(crate) fn order_in(
     schema: &Schema,
     rows: &RowSpace,
     decl: &DerivedDecl,
@@ -56,6 +56,23 @@ pub(super) fn order_in(
         Order::Unranked | Order::Index(_) => 0,
     };
     Ok(order_of(decl, rank))
+}
+
+/// Where the producer of `target` dispatches as `rows` stand. Dynamic keyed
+/// child nodes dispatch in strict depth order (`depth == 1, 2, ...`) after
+/// their parent (`depth == 0`) so parents update or drop children before
+/// deeper steps run.
+pub(crate) fn order_in_target(
+    schema: &Schema,
+    rows: &RowSpace,
+    decl: &DerivedDecl,
+    target: super::super::Target,
+) -> Result<OrderKey, Error> {
+    let mut key = order_in(schema, rows, decl, target.1)?;
+    if target.is_child() && key.2 == 0 {
+        key.2 = target.depth();
+    }
+    Ok(key)
 }
 
 /// The earliest rank of each stage whose names have yet to settle, and
@@ -87,14 +104,13 @@ impl Hold {
 }
 
 impl DerivedState {
-    /// Build the holds needed in addition to the dispatcher's own
-    /// ordering. Each entry in `unnamed` identifies a published writer
-    /// by output, subject and rank. Return whether any producer waits.
-    pub(crate) fn hold_after(
+    /// Build holds from precomputed `(OrderKey, is_blocking_emitter)` entries
+    /// supplied by the incremental ready set.
+    pub(crate) fn hold_from_keys(
         &mut self,
         schema: &Schema,
+        entries: impl IntoIterator<Item = (OrderKey, bool)>,
         unnamed: impl IntoIterator<Item = (SchemaAspectId, EntityId, u64)>,
-        (rows, sees): (&RowSpace, Option<&Visible<'_>>),
     ) -> Result<bool, Error> {
         if !schema.names_emissions() {
             self.release_hold();
@@ -102,15 +118,8 @@ impl DerivedState {
         }
         let mut keys = Vec::new();
         let mut held = Hold::default();
-        for entry in self.settling(schema, rows, sees) {
-            let (_, subject, decl) = entry?;
-            let key = order_in(schema, rows, decl, subject)?;
-            // select_prefix already orders pending ranked writers by stage.
-            // A rank hold here would stall their peers behind a later stage
-            // of the first rank. Keep every reader in keys: pending plans
-            // still hold it, even as the prefix restarts at a lower stage.
-            let staged = schema.refined() && matches!(decl.order, Order::Ranked { .. });
-            if !staged && !decl.emits.is_empty() {
+        for (key, blocks) in entries {
+            if blocks {
                 held.lower(key);
             }
             keys.push(key);
@@ -133,7 +142,7 @@ impl DerivedState {
     ) -> impl Iterator<Item = Result<(NodeId, EntityId, &'s DerivedDecl), Error>> {
         let preview = sees.filter(|_| schema.has_footprints());
         let visible = move |node| {
-            let (number, id) = self
+            let super::super::Target(number, id, _) = self
                 .target_of(node)
                 .ok_or(Error::Corrupt("missing producer target"))?;
             let decl = schema.numbered(number)?;
@@ -170,7 +179,7 @@ impl DerivedState {
                 && let Order::Ranked { stage, .. } = decl.order
                 && self.held.refined_stage.is_none_or(|prior| stage < prior)
             {
-                if let Some(node) = self.node_of((number, subject))
+                if let Some(node) = self.node_of(super::super::Target::root(number, subject))
                     && !self.graph.is_current(node).map_err(super::signal)?
                 {
                     continue;

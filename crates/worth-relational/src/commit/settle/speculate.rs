@@ -1,0 +1,384 @@
+//! Undeclared-footprint concurrent ranked settlement routed through
+//! [`worth_exec::Work::speculate_ordered_waves`].
+mod stage;
+
+use std::collections::BTreeSet;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Mutex;
+
+use worth_exec::Work;
+use worth_signal::NodeId;
+
+use self::stage::{
+    accept_stage, capture_stage, next_private_stage, stage_conflicts, translate_stage, wave_writes,
+    SpecChain, SpecReads, WaveWrites,
+};
+use super::publish::{staged, Publication};
+use super::ready::{OrderedReady, RankSlot};
+use super::{scratch_work, Stages};
+use crate::derived::wave::{OrderKey, Visible};
+use crate::derived::{DerivedReport, DerivedState};
+use crate::indexes::IndexSet;
+use crate::rows::RowSpace;
+use crate::schema::{Order, Schema};
+use crate::Error;
+
+#[derive(Clone)]
+struct WaveState {
+    derived: DerivedState,
+    rows: RowSpace,
+    indexes: IndexSet,
+    phase: u16,
+    phases: Vec<WaveWrites>,
+    preempted: bool,
+    stopped: bool,
+}
+
+struct EvalContext<'a> {
+    snap: &'a Mutex<(super::Tx, super::Pending)>,
+    schema: &'a Schema,
+    clock: u64,
+    attempted: &'a AtomicUsize,
+    observes:
+        &'a (dyn Fn(worth_id::EntityId, worth_id::SchemaAspectId) -> Result<bool, Error> + Sync),
+}
+
+struct ApplyCtx<'a> {
+    ready: &'a mut OrderedReady,
+    work: &'a Work,
+    preview: Option<&'a Visible<'a>>,
+    canonical: bool,
+    first_blocked: bool,
+    applied_any: bool,
+}
+
+impl Publication<'_> {
+    pub(super) fn speculate_undeclared(
+        &mut self,
+        stages: &mut Stages<'_>,
+        ready: &mut OrderedReady,
+        work: &Work,
+        window: Vec<RankSlot>,
+        preview: Option<&Visible<'_>>,
+    ) -> Result<bool, Error> {
+        self.report.settlement_waves += 1;
+        self.report.max_in_flight = self.report.max_in_flight.max(window.len());
+        let base_wave = WaveState {
+            derived: stages.state.clone(),
+            rows: stages.materialized.1.clone(),
+            indexes: staged(&stages.indexes)?.clone(),
+            phase: stages.phase,
+            phases: Vec::new(),
+            preempted: false,
+            stopped: false,
+        };
+        let snap = Mutex::new((
+            self.tx.settlement_overlay(&stages.materialized.1)?,
+            self.names.clone(),
+        ));
+        let schema = self.tx.schema.clone();
+        let attempted = AtomicUsize::new(0);
+        let eval_ctx = EvalContext {
+            snap: &snap,
+            schema: &schema,
+            clock: self.clock,
+            attempted: &attempted,
+            observes: stages.observes,
+        };
+        let mut apply_ctx = ApplyCtx {
+            ready,
+            work,
+            preview,
+            canonical: stages.canonical,
+            first_blocked: false,
+            applied_any: false,
+        };
+
+        let final_wave = work.speculate_ordered_waves(
+            &base_wave,
+            &window,
+            |_, _| true,
+            |piece, wave, slot| evaluate_chain(piece, wave, slot, &eval_ctx),
+            stage_conflicts,
+            |wave, chain, _| {
+                if wave.stopped || (chain.blocked_first && apply_ctx.applied_any) {
+                    wave.stopped = true;
+                    return Ok(WaveWrites::default());
+                }
+                stages.state = wave.derived.clone();
+                stages.materialized.1 = wave.rows.clone();
+                stages.indexes = Some(wave.indexes.clone());
+                stages.phase = wave.phase;
+                let (writes, multi) = self.apply_chain(
+                    stages,
+                    chain,
+                    (&wave.phases, wave.preempted),
+                    &mut apply_ctx,
+                )?;
+                wave.derived = stages.state.clone();
+                wave.rows = stages.materialized.1.clone();
+                wave.indexes = staged(&stages.indexes)?.clone();
+                wave.phase = stages.phase;
+                wave.preempted |= multi;
+                wave.phases.push(writes.clone());
+                let next_overlay = self.tx.settlement_overlay(&stages.materialized.1)?;
+                let mut guard = snap
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                *guard = (next_overlay, self.names.clone());
+                drop(guard);
+                Ok(writes)
+            },
+        )?;
+        self.report.speculated_attempted += attempted.into_inner();
+        stages.state = final_wave.derived;
+        stages.materialized.1 = final_wave.rows;
+        stages.indexes = Some(final_wave.indexes);
+        stages.phase = final_wave.phase;
+        Ok(apply_ctx.first_blocked && !apply_ctx.applied_any)
+    }
+
+    fn apply_chain(
+        &mut self,
+        stages: &mut Stages<'_>,
+        chain: SpecChain,
+        (outside_phases, preempted): (&[WaveWrites], bool),
+        ctx: &mut ApplyCtx<'_>,
+    ) -> Result<(WaveWrites, bool), Error> {
+        let start_len = stages.materialized.0.len();
+        let before_rows = stages.materialized.1.clone();
+        let schema = self.tx.schema.clone();
+        let mut spec_by_order: std::collections::BTreeMap<OrderKey, stage::SpecStage> = chain
+            .stages
+            .into_iter()
+            .map(|stage| (stage.order, stage))
+            .collect();
+        let mut local_phases: Vec<WaveWrites> = outside_phases.to_vec();
+        let mut chain_base_len = start_len;
+        let mut intact = true;
+        let mut stages_run = 0_usize;
+
+        while let Some((order, nodes)) =
+            ctx.ready
+                .next_for_rank(&stages.state, &schema, chain.rank)?
+        {
+            let stage_before = stages.materialized.1.clone();
+            let stage_start = stages.materialized.0.len();
+            let roots = (&stages.materialized.1, staged(&stages.indexes)?);
+            let (settled_nodes, reused) =
+                if intact && let Some(mut spec) = spec_by_order.remove(&order) {
+                    let private_actual = stages
+                        .materialized
+                        .0
+                        .get(chain_base_len..)
+                        .unwrap_or_default();
+                    let private_orig = spec.private.clone();
+                    let translated = private_orig.len() == private_actual.len()
+                        && translate_stage(&mut spec, &private_orig, private_actual, self.clock);
+                    if translated {
+                        let since = local_phases.get(spec.base_phases..).unwrap_or_default();
+                        let (accepted, ok) = accept_stage(
+                            &mut stages.state,
+                            &nodes,
+                            roots,
+                            (spec, since),
+                            (ctx.work, self.report, ctx.canonical),
+                        )?;
+                        if ok {
+                            self.report.speculated_accepted += 1;
+                            if preempted {
+                                self.report.retained_across_rescan += 1;
+                            }
+                        } else {
+                            intact = false;
+                            self.report.settlement_waves += 1;
+                        }
+                        (accepted, ok)
+                    } else {
+                        intact = false;
+                        let (accepted, _) = stages.state.settle_bucket(
+                            &nodes,
+                            roots,
+                            ctx.work,
+                            self.report,
+                            ctx.canonical,
+                        )?;
+                        (accepted, false)
+                    }
+                } else {
+                    if order.0 == 1 && order.1 == chain.rank {
+                        intact = false;
+                    }
+                    let (accepted, _) = stages.state.settle_bucket(
+                        &nodes,
+                        roots,
+                        ctx.work,
+                        self.report,
+                        ctx.canonical,
+                    )?;
+                    (accepted, false)
+                };
+            if settled_nodes.is_empty() {
+                if order == chain.first_order {
+                    ctx.first_blocked = true;
+                }
+                break;
+            }
+            stages_run += 1;
+            ctx.applied_any = true;
+            if !self.publish(stages, settled_nodes, Vec::new(), None)? {
+                ctx.ready
+                    .seed(&stages.state, &schema, &stages.materialized.1, ctx.preview)?;
+                break;
+            }
+            ctx.ready.prune(&stages.state, &nodes);
+            stages.ingest_ready(ctx.ready, &schema, ctx.preview)?;
+            if !reused && order.0 == 1 && order.1 == chain.rank {
+                chain_base_len = stages.materialized.0.len();
+            }
+            if stage_start < stages.materialized.0.len() && order.0 != 1 {
+                let stage_changes = stages.materialized.0.get(stage_start..).unwrap_or_default();
+                if let Some(w) = wave_writes(
+                    &schema,
+                    stages.state.source,
+                    &stage_before,
+                    &stages.materialized.1,
+                    stage_changes,
+                ) {
+                    local_phases.push(w);
+                }
+            }
+        }
+        let all_changes = stages.materialized.0.get(start_len..).unwrap_or_default();
+        Ok((
+            wave_writes(
+                &schema,
+                stages.state.source,
+                &before_rows,
+                &stages.materialized.1,
+                all_changes,
+            )
+            .unwrap_or_default(),
+            stages_run > 1,
+        ))
+    }
+}
+
+fn evaluate_chain(
+    piece: &Work,
+    base: &WaveState,
+    slot: &RankSlot,
+    ctx: &EvalContext<'_>,
+) -> Result<(SpecChain, SpecReads), Error> {
+    let local = scratch_work(piece);
+    let (mut overlay, mut names) = {
+        let guard = ctx
+            .snap
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        (guard.0.settlement_overlay(&base.rows)?, guard.1.clone())
+    };
+    let mut targets = BTreeSet::new();
+    let mut report = DerivedReport::default();
+    let mut publication = Publication {
+        tx: &mut overlay,
+        names: &mut names,
+        targets: &mut targets,
+        report: &mut report,
+        clock: ctx.clock,
+    };
+    let mut stages = Stages {
+        entered: None,
+        ready_entered: Vec::new(),
+        reseeded: false,
+        projected: Default::default(),
+        private: true,
+        canonical: false,
+        state: base.derived.clone(),
+        indexes: Some(base.indexes.clone()),
+        materialized: (Vec::new(), base.rows.clone()),
+        phase: base.phase,
+        observes: ctx.observes,
+    };
+    let mut chain = SpecChain {
+        rank: slot.order.1,
+        first_order: slot.order,
+        stages: Vec::new(),
+        blocked_first: false,
+    };
+    let mut first_reads = Vec::new();
+    let mut blocked_first = true;
+    let mut current_order = slot.order;
+    let mut current_nodes: Vec<NodeId> = slot.nodes.clone();
+    let max_stage = ctx
+        .schema
+        .derived()
+        .iter()
+        .filter_map(|d| match d.order() {
+            Order::Ranked { stage, .. } => Some(stage),
+            Order::Unranked | Order::Index(_) => None,
+        })
+        .max()
+        .unwrap_or(0);
+
+    loop {
+        piece.checkpoint()?;
+        let roots = (&stages.materialized.1, staged(&stages.indexes)?);
+        let published_nodes = if current_order.0 == 0 {
+            stages
+                .state
+                .settle_bucket(&current_nodes, roots, &local, publication.report, false)?
+                .0
+        } else {
+            ctx.attempted.fetch_add(1, Ordering::Relaxed);
+            let Some(spec) = capture_stage(
+                &mut stages.state,
+                (current_order, &current_nodes),
+                roots,
+                (&base.derived, base.phases.len(), &stages.materialized.0),
+                &local,
+            )?
+            else {
+                break;
+            };
+            if chain.stages.is_empty() {
+                blocked_first = false;
+                for (_, comp) in spec.members.values() {
+                    if let Some(c) = comp {
+                        first_reads.extend(c.reads.iter().cloned());
+                    }
+                }
+            }
+            chain.stages.push(spec);
+            if current_order.2 >= max_stage {
+                break;
+            }
+            current_nodes.clone()
+        };
+        if published_nodes.is_empty()
+            || !publication.publish(&mut stages, published_nodes, Vec::new(), None)?
+        {
+            break;
+        }
+        let Some((next_order, next_nodes)) = next_private_stage(
+            &stages.state,
+            &base.derived,
+            ctx.schema,
+            &stages.materialized.1,
+            slot.order.1,
+        )?
+        else {
+            break;
+        };
+        current_order = next_order;
+        current_nodes = next_nodes;
+    }
+    chain.blocked_first = blocked_first;
+    Ok((
+        chain,
+        SpecReads {
+            blocked_first,
+            first_reads,
+        },
+    ))
+}

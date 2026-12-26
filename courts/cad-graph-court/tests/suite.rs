@@ -43,6 +43,7 @@ mod suite {
     mod paged_checkpoints;
     mod part_graph;
     mod policy_equivalence;
+    mod post_checkpoint_equivalence;
     mod process_kill_and_reopen;
     mod recovered_sharing;
     mod referential_integrity;
@@ -53,6 +54,7 @@ mod suite {
     mod solid_page_spans;
     mod soundness_traps_on_commits;
     mod soundness_traps_on_effects_and_time;
+    mod supplier_settled_pairs;
     mod table_scoped_reads;
     mod walks;
     mod warm_reads;

@@ -81,6 +81,7 @@ impl FootprintIndex {
         rows: &RowSpace,
         sees: &Visible<'_>,
     ) -> Result<usize, Error> {
+        self.directory_scans += 1;
         let directory = RowKey::cluster_range(Scope::Branch, SystemCluster::Directory.id());
         let mut ids = Vec::new();
         rows.scan(&directory, |key, _| {

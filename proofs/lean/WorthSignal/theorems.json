@@ -1,0 +1,25 @@
+{
+  "imports": ["WorthSignal"],
+  "theorems": [
+    {
+      "name": "WorthSignal.apply_edge_deltas_preserves_agreement",
+      "type": "∀ (e : WorthSignal.InMemEdges) (p : WorthSignal.PagedEdges) (ds : List WorthSignal.EdgeDelta), WorthSignal.StoresAgree e p → WorthSignal.StoresAgree (WorthSignal.applyInMemDeltas e ds) (WorthSignal.applyPagedDeltas p ds)"
+    },
+    {
+      "name": "WorthSignal.extend_cone_paged_eq_in_memory",
+      "type": "∀ (deltas : List WorthSignal.EdgeDelta) (outputOf : WorthSignal.ReaderId → Option WorthSignal.RowKey) (fuel : Nat) (seeds : List WorthSignal.EdgeSeed), WorthSignal.extendConePaged (WorthSignal.applyPagedDeltas WorthSignal.emptyPaged deltas) outputOf fuel seeds = WorthSignal.extendConeInMem (WorthSignal.applyInMemDeltas WorthSignal.emptyInMem deltas) outputOf fuel seeds"
+    },
+    {
+      "name": "WorthSignal.keyed_child_node_early_cutoff",
+      "type": "∀ (prog : WorthSignal.ChildProgram) (before after : WorthSignal.PartnerInputs) (payloads : WorthSignal.ChildKey → WorthSignal.Payload) (target : WorthSignal.ChildKey), (∀ k, k ≠ target → after.openField k = before.openField k) → (∀ k, after.detailField k = before.detailField k) → (∀ k, k ≠ target → let old := WorthSignal.scratchChild prog before (payloads k) k; WorthSignal.settleChild prog after old k (payloads k) false false = (WorthSignal.scratchChild prog after (payloads k) k, 0, 0, 0)) ∧ (let old := WorthSignal.scratchChild prog before (payloads target) target; let res := WorthSignal.settleChild prog after old target (payloads target) true false; res.1 = WorthSignal.scratchChild prog after (payloads target) target ∧ res.2.1 = 1 ∧ res.2.2.2 = 0 ∧ (prog.decide (payloads target) (after.openField target) = old.output → res.2.2.1 = 0))"
+    },
+    {
+      "name": "WorthSignal.paged_cone_conforms",
+      "type": "WorthSignal.observedPagedCones = WorthSignal.pagedConeVector"
+    },
+    {
+      "name": "WorthSignal.keyed_child_cutoff_conforms",
+      "type": "WorthSignal.observedKeyedChildren = WorthSignal.keyedChildCutoffVector"
+    }
+  ]
+}

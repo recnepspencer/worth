@@ -44,12 +44,12 @@ pub use edge::{
 };
 pub use error::Error;
 pub use graph::{
-    AsyncPolicy, AttemptId, Backoff, Batch, CausalBudget, Cause, Command, Completion,
-    CompletionToken, EvaluatedWave, EvaluationMode, Explanation, External, Graph, GraphKey,
-    GraphRow, GraphStore, GraphValue, History, Impact, ImpactSeed, Invalidation, InvalidationCost,
-    NoRegions, NodeId, NodeSpec, ObligationParts, OutsidePhase, Pending, Phase, Pure, ReadRole,
-    Reading, Reads, ReadsClear, RetryLimit, RetryPolicy, RowChange, Serving, SettleReport,
-    SettledNode, SettledParts, SettledRead, SettledShape, Settlement, Signal, SourceId,
-    SourceLayout, Supersede,
+    extend_cone_with_store, AsyncPolicy, AttemptId, Backoff, Batch, CausalBudget, Cause, Command,
+    Completion, CompletionToken, EdgeDelta, EdgeSeed, EdgeStore, EvaluatedWave, EvaluationMode,
+    Explanation, External, Graph, GraphKey, GraphRow, GraphStore, GraphValue, History, Impact,
+    ImpactSeed, Invalidation, InvalidationCost, NoRegions, NodeId, NodeSpec, ObligationParts,
+    OutsidePhase, Pending, Phase, Pure, ReadRole, Reading, Reads, ReadsClear, RetryLimit,
+    RetryPolicy, RowChange, Serving, SettleReport, SettledNode, SettledParts, SettledRead,
+    SettledShape, Settlement, Signal, SourceId, SourceLayout, Supersede,
 };
 pub use time::{Decision, Gate, MissedTicks, Temporal, TemporalState, Tick, TickSpan};

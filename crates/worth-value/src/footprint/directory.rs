@@ -67,10 +67,7 @@ impl FootprintWire {
                 });
             }
         }
-        if image.layers.is_empty()
-            || tag != image.tag()
-            || (tag == 16 && input.read::<[u8; 32]>()? != image.seal()?)
-        {
+        if tag != image.tag() || (tag == 16 && input.read::<[u8; 32]>()? != image.seal()?) {
             return Err(ValueError::OutOfRange {
                 what: "footprint stages",
             });

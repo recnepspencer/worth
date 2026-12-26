@@ -34,6 +34,10 @@ pub struct DerivedReport {
     pub dag_nodes_executed: usize,
     /// Authored and prerequisite footprint projections evaluated for this commit.
     pub footprint_updates: usize,
+    /// Full-branch directory scans executed to reconstruct a missing footprint index.
+    pub footprint_directory_scans: u64,
+    /// Ordered rank lookups performed while maintaining the scheduler frontier.
+    pub rank_lookups: u64,
     /// Largest number of rank chains dispatched together (one for serial work).
     pub max_in_flight: usize,
 }

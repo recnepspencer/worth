@@ -20,8 +20,6 @@ fn projection(field: SchemaAspectId) -> SchemaAspectId {
 }
 
 impl DerivedDecl {
-    /// One graph-only projection per ranked table. Its produced key is
-    /// bound from the authored row at declaration, before any output runs.
     pub fn rank_index(
         table: TableId,
         field: SchemaAspectId,
@@ -34,12 +32,14 @@ impl DerivedDecl {
 
     pub(crate) fn inherited_index(table: TableId, field: SchemaAspectId) -> (AspectDecl, Self) {
         let key = worth_id::name_id("inherited-rank", &table.get().to_string());
-        let aspect = AspectDecl::field(
-            SchemaAspectId::new(key),
-            table,
-            worth_authz::FieldPolicy::Open,
-        );
-        Self::posting(aspect, field)
+        Self::posting(
+            AspectDecl::field(
+                SchemaAspectId::new(key),
+                table,
+                worth_authz::FieldPolicy::Open,
+            ),
+            field,
+        )
     }
 
     fn posting(aspect: AspectDecl, field: SchemaAspectId) -> (AspectDecl, Self) {
@@ -118,11 +118,20 @@ impl DerivedReads<'_, '_> {
         }
     }
 
-    pub(super) fn run(&mut self, decl: &DerivedDecl) -> Result<DerivedOutput, Unproduced> {
+    pub(super) fn run(
+        &mut self,
+        decl: &DerivedDecl,
+        child: Option<(&[u8], &[u8])>,
+    ) -> Result<DerivedOutput, Unproduced> {
+        if let Some((key, payload)) = child {
+            return match &decl.child_producer {
+                Some(run) => run(self, self.subject, key, payload),
+                None => Err(Unproduced::refused("missing child producer")),
+            };
+        }
         if let Order::Ranked { field, stage, .. } = decl.order {
             let rank = self.subject_rank(field)?;
             self.position = Some(Position::Ranked { rank, stage });
-            // Probes depend on the declared prerequisite too.
             if let Some((source, _)) = decl.footprint_binding() {
                 self.produced(self.subject, source)?;
             }
@@ -130,7 +139,6 @@ impl DerivedReads<'_, '_> {
             self.position = decl.terminal.map(Position::Terminal);
         }
         if decl.keyed() {
-            // Propagate scope and rank moves even through constant writers.
             self.placement(self.subject)?;
             self.rank()?;
         }

@@ -75,7 +75,7 @@ impl DerivedState {
                     && change.key.cluster() == SystemCluster::Directory.id()
             })
         };
-        let overwritten = |(decl, entity): Target| {
+        let overwritten = |Target(decl, entity, _): Target| {
             let output = schema.numbered(decl).ok().map(|d| d.output);
             changes.iter().any(|change| {
                 branch(change, entity)

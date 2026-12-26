@@ -1,7 +1,7 @@
 //! Drain a refined stage or an authored chain. Emitted subjects join
 //! their root before it releases dependents.
 mod prefix;
-use super::{ranked::staged, Error, NodeId, Publication, Schema, Stages, Target, Work};
+use super::{publish::staged, Error, NodeId, Publication, Schema, Stages, Target, Work};
 use crate::constraints::{preview_sees, Observes};
 use crate::derived::{
     signal,
