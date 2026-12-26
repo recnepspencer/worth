@@ -80,9 +80,9 @@ pub use home::{
 };
 pub use lifecycle::{Disclosure, FrontDoorOp, FrontDoorStageSpec};
 pub use live::{
-    Aggregate, Changes, FieldPatch, Foldable, Folded, Frame, GroupBy, GroupDelta, GroupFrame,
-    Grouped, ImmediatePages, Live, LiveDelivery, LiveStats, LiveStreamController, Pace, PageFrame,
-    Paged, RowDelta, Unfolded,
+    Aggregate, Changes, CommitWatch, FieldPatch, Foldable, Folded, Frame, GroupBy, GroupDelta,
+    GroupFrame, Grouped, ImmediatePages, Live, LiveDelivery, LiveStats, LiveStreamController, Pace,
+    PageFrame, Paged, RowDelta, Unfolded,
 };
 pub use memo::{MemoBudget, MemoStats, ProducerStats};
 pub use produce::{Emit, Endpoint, NamePlan, ProducerReads, RowSet, Slot};
@@ -130,7 +130,7 @@ pub use worth_home::{
     BreakGlassAudit, BreakGlassReason, BreakGlassRequest, Divergence, Elevation, OpenReport,
     Receipt, MAX_BREAK_GLASS_REASON, MAX_BREAK_GLASS_TTL,
 };
-pub use worth_home::{PostureChange, Reconciled, ReconciliationStatus};
+pub use worth_home::{CommitNotice, PostureChange, Reconciled, ReconciliationStatus};
 pub use worth_id::{
     BranchId, CommitId, CommitSeq, Derivation, Domain, EntityId, HomeId, RecoveryEpoch, ScopeKey,
     Stamp, TableId,

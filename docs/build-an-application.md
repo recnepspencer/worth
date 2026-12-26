@@ -2640,7 +2640,21 @@ match live.poll()? {
 - **Revocation.** When a reader's rights are revoked, their live views move
   on the next poll. Snapshots pinned before the revocation drop the revoked
   rows and fields at their next read.
-- **Change streams.** `session.changes()?` is the exact commit change stream
+- **Commit notices.** Keep one watch for each branch you monitor.
+
+  ```rust
+  let watch = session.on_commit(move |notice| {
+      let _ = sender.send((notice.branch, notice.head));
+  })?;
+  ```
+
+  Each watch stays on the branch where it opened, even after a session
+  switch. It reports the head of each disclosed edit in order,
+  even when several edits publish together. Hidden-only edits and loss of
+  entry stay silent. Drop the watch to unsubscribe. Keep the callback short.
+  On overflow the live window discards the batch, so use a change stream
+  when the display needs to recover from lag.
+- **Change streams.** `session.changes()?` compares disclosed rows between polls
   (`Frame<u64, Vec<RowChange>>`). A stream that falls behind gets `Reset`.
   That poll resumes at the head and rearms `on_dirty` for the next
   observable edit. No extra poll is needed to drain older items.

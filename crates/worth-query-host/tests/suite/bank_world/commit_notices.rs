@@ -1,0 +1,166 @@
+//! A listener sees only the publications disclosed on its chosen branch.
+use std::sync::mpsc;
+
+use worth_query_host::{
+    CommitNotice, CursorKey, GrantTarget, Home, HomeConfig, RamDisk, RamMedia, MAIN,
+};
+
+use super::super::fixture::{clock, text, HOME};
+use super::program::{
+    act, home, member, open_account, open_hub, Account, Bank, Teller, CLERK, NORTH, TELLER,
+};
+
+#[test]
+fn three_publications_on_two_branches_keep_their_heads_and_order() {
+    let home = home();
+    let writer = member(&home, "writer", TELLER);
+    let fork = writer.branches().create("review").unwrap();
+    let (send, received) = mpsc::channel();
+    let record = move |notice| send.send(notice).unwrap();
+    let main = writer.on_commit(record.clone()).unwrap();
+    writer.branches().switch(fork).unwrap();
+    let _review = writer.on_commit(record).unwrap();
+    let expected = [MAIN, fork, MAIN].map(|branch| {
+        writer.branches().switch(branch).unwrap();
+        open_hub(&writer);
+        CommitNotice {
+            branch,
+            head: writer.pin().unwrap().commit(),
+        }
+    });
+    drop(main);
+    open_hub(&writer);
+    assert_eq!(received.try_iter().collect::<Vec<_>>(), expected);
+}
+
+#[test]
+fn hidden_fields_and_a_branch_without_entry_leave_identical_callback_traces() {
+    let world = |hidden: bool| {
+        let (send, received) = mpsc::channel();
+        let home = home();
+        let writer = member(&home, "writer", TELLER);
+        let clerk = member(&home, "clerk", CLERK);
+        let account = open_account(&writer, NORTH, open_hub(&writer), "one").account;
+        let _watch = clerk.on_commit(move |n| send.send(n).unwrap()).unwrap();
+        act::<Teller, _>(&writer, |w| w.add(account, Account::BALANCE, 1)).unwrap();
+        let visible = writer.pin().unwrap().commit();
+        if hidden {
+            act::<Teller, _>(&writer, |w| {
+                w.set(account, Account::TAX_ID, text("private"))
+            })
+            .unwrap();
+        }
+        home.governance()
+            .revoke(
+                GrantTarget::Branch(MAIN),
+                home.governance().grant_id(b"clerk@main"),
+            )
+            .unwrap();
+        assert!(clerk.pin().is_err());
+        if hidden {
+            // Row rights remain. Only the branch entry check prevents release.
+            act::<Teller, _>(&writer, |w| w.add(account, Account::BALANCE, 2)).unwrap();
+        }
+        let trace = received.try_iter().collect::<Vec<_>>();
+        assert_eq!(
+            trace,
+            [CommitNotice {
+                branch: MAIN,
+                head: visible
+            }]
+        );
+        trace
+    };
+    assert_eq!(world(false), world(true));
+}
+
+#[test]
+fn cold_reopen_delivers_only_new_publications() {
+    let (send, received) = mpsc::channel();
+    let disk = RamDisk::new();
+    let open = || {
+        let config = HomeConfig::new(HOME, clock(), CursorKey::new([7; 32]));
+        Home::<Bank>::open(RamMedia::new(&disk), config).unwrap().0
+    };
+    let home = open();
+    let writer = member(&home, "writer", TELLER);
+    let who = writer.principal();
+    open_hub(&writer);
+    let old = writer.pin().unwrap().commit();
+    drop(writer);
+    home.close().unwrap();
+    drop(home);
+    let home = open();
+    let writer = home.session(who).unwrap();
+    let _watch = writer.on_commit(move |n| send.send(n).unwrap()).unwrap();
+    assert_eq!(writer.pin().unwrap().commit(), old);
+    open_hub(&writer);
+    let head = writer.pin().unwrap().commit();
+    assert_ne!(old, head);
+    assert_eq!(
+        received.try_iter().collect::<Vec<_>>(),
+        [CommitNotice { branch: MAIN, head }]
+    );
+}
+
+#[test]
+fn a_callback_that_publishes_twice_does_not_collapse_intermediate_heads() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let home = home();
+    let writer = member(&home, "writer", TELLER);
+    let listener = home.session(writer.principal()).unwrap();
+    let (send, notices) = mpsc::channel();
+    let (record, heads) = mpsc::channel();
+    let first = AtomicBool::new(true);
+    let _watch = listener
+        .on_commit(move |notice| {
+            send.send(notice.head).unwrap();
+            if first.swap(false, Ordering::SeqCst) {
+                record.send(writer.pin().unwrap().commit()).unwrap();
+                for _ in 0..2 {
+                    open_hub(&writer);
+                    record.send(writer.pin().unwrap().commit()).unwrap();
+                }
+            }
+        })
+        .unwrap();
+    open_hub(&listener);
+    let expected = heads.try_iter().collect::<Vec<_>>();
+    assert_eq!(expected.len(), 3);
+    assert_eq!(notices.try_iter().collect::<Vec<_>>(), expected);
+}
+
+#[test]
+fn revoking_row_access_in_a_callback_withholds_the_rest_of_its_batch() {
+    use super::program::HUB;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let home = home();
+    let writer = member(&home, "writer", TELLER);
+    let clerk = member(&home, "clerk", CLERK);
+    let nested = home.session(writer.principal()).unwrap();
+    let (send, notices) = mpsc::channel();
+    let calls = AtomicUsize::new(0);
+    let _watch = clerk
+        .on_commit(move |notice| {
+            send.send(notice).unwrap();
+            match calls.fetch_add(1, Ordering::SeqCst) {
+                0 => {
+                    open_hub(&nested);
+                    open_hub(&nested);
+                }
+                1 => {
+                    let id = home
+                        .governance()
+                        .grant_id(format!("clerk@{}", HUB.get()).as_bytes());
+                    home.governance()
+                        .revoke(GrantTarget::Scope(HUB), id)
+                        .unwrap();
+                }
+                _ => {}
+            }
+        })
+        .unwrap();
+    open_hub(&writer);
+    assert!(clerk.pin().is_ok(), "entry alone still stands");
+    assert_eq!(notices.try_iter().count(), 2);
+}

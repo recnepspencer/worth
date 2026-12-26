@@ -180,6 +180,41 @@ impl LiveCursor {
         Ok(())
     }
 
+    /// A fixed listener never follows session switches. Drain the same
+    /// bounded window as poll, preserving each transition across coalesced wakes.
+    pub(super) fn listen_commits(
+        &self,
+        notify: impl Fn(crate::CommitNotice) + Send + Sync + 'static,
+    ) -> Result<(), Error> {
+        let subscription = self.subscription.as_ref().ok_or(Error::LiveClosed)?;
+        let stream = Arc::downgrade(subscription);
+        let host = Arc::downgrade(&self.core);
+        let wake: Wake = Arc::new(move || {
+            let (Some(stream), Some(core)) = (stream.upgrade(), host.upgrade()) else {
+                return;
+            };
+            let (branch, reader) = stream.audience();
+            let posture = core.posture(reader, branch);
+            // Drain even while denied so later grants cannot release old data.
+            let Ok(batch) = stream.poll() else { return };
+            let Ok(posture) = posture else { return };
+            for change in batch.changes {
+                // A callback can revoke row rights while retaining entry.
+                if !core
+                    .open_view(branch, reader, None)
+                    .is_ok_and(|now| now.posture == posture)
+                {
+                    return;
+                }
+                notify(change.notice);
+            }
+        });
+        arm(subscription, &wake)?;
+        // Establish the starting cursor even if a publication raced arming.
+        subscription.poll()?;
+        Ok(())
+    }
+
     /// What moved since the last poll, after following the session onto
     /// the branch it stands on now; refused once the reader may no longer
     /// enter the branch, before anything is told: not a lag, not even that

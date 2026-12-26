@@ -203,7 +203,7 @@ impl Matches {
         let mut uncertain = Vec::new();
         let stable = audience.and_then(|audience| {
             let branch = audience.branch();
-            home.with_live_disclosures(audience, roots, |(old, new), (before, after)| {
+            home.with_live_disclosures(audience, roots, None, |(old, new), (before, after)| {
                 let posture = posture_of(roots.0, policy, audience, old)?;
                 if roots.0.reference(branch)?.rewinds != roots.1.reference(branch)?.rewinds {
                     return Ok(None);

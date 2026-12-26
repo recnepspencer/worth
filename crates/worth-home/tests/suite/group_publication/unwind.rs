@@ -194,7 +194,7 @@ fn a_panicking_window_cannot_strand_a_later_commits_subscriber() {
     assert_eq!(calls.load(Ordering::SeqCst), 1);
     let (changes, missed) = told(&b);
     assert_eq!(
-        (changes.len(), missed, changes[0].commit),
+        (changes.len(), missed, Some(changes[0].notice.head)),
         (1, 0, receipt.commit())
     );
 }

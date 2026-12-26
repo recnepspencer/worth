@@ -21,11 +21,8 @@ use worth_value::Timestamp;
 
 use super::{scope_of, BranchRoutes, Live, LiveChange, Subscription, Watch};
 use crate::shown::Transition;
-use crate::Error;
-use crate::Home;
-use worth_relational::Facts;
-use worth_relational::Schema;
-use worth_relational::{moves_relation, DbRoot, Staged};
+use crate::{Error, Home};
+use worth_relational::{moves_relation, DbRoot, Facts, Schema, Staged};
 use worth_relational::{named, RowChange, SystemCluster, NO_ITEM};
 use worth_relational::{posture_of, AuthorityPosture};
 
@@ -241,8 +238,11 @@ impl Home {
         touched: &Touched<'_>,
     ) -> Result<bool, Error> {
         let policy = self.shared.schema.policy();
-        let changed =
-            self.with_live_disclosures(audience, roots, |(old, new), (before, after)| {
+        let changed = self.with_live_disclosures(
+            audience,
+            roots,
+            Some(false),
+            |(old, new), (before, after)| {
                 let visible = |rows, disclosure: &Disclosure<'_>, entity| -> Result<_, Error> {
                     let Some(scope) = scope_of(rows, entity)? else {
                         return Ok(None);
@@ -293,7 +293,8 @@ impl Home {
                     }
                 }
                 Ok(Some(false))
-            })?;
+            },
+        )?;
         Ok(changed.unwrap_or(true))
     }
 }

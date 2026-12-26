@@ -11,7 +11,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use worth_authz::{Audience, Authorizer, Disclosure, RowRef};
+use worth_authz::{Ability, Audience, Authorizer, Disclosure, RowRef};
 use worth_id::{BranchId, CommitId, EntityId, SchemaAspectId};
 use worth_ptree::Interval;
 use worth_signal::{DeliveryWindow, DirtySignal, SubscriberId, Wakes};
@@ -41,11 +41,21 @@ pub(crate) use posture::Touched;
 use range::{FieldRange, RangeKey};
 use registration::{BranchRoutes, Destination, Posting};
 
+/// The exact branch and resulting head of one disclosed publication.
+// v2-guard: plain-data
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct CommitNotice {
+    /// The branch whose rows changed.
+    pub branch: BranchId,
+    /// Its head at this transition, including intermediate heads in a batch.
+    pub head: CommitId,
+}
+
 /// The rows of one commit an audience can observe.
 // v2-guard: plain-data
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct LiveChange {
-    pub commit: Option<CommitId>,
+    pub notice: CommitNotice,
     pub rows: Vec<RowRef>,
 }
 
@@ -314,10 +324,13 @@ impl Home {
         roots: (&DbRoot, &DbRoot),
         changes: &[RowChange],
     ) -> Result<Option<LiveChange>, Error> {
-        self.with_live_disclosures(audience, roots, |heads, disclosures| {
+        self.with_live_disclosures(audience, roots, None, |heads, disclosures| {
             let rows = self.observed_rows(range, disclosures, heads, changes)?;
             Ok((!rows.is_empty()).then_some(LiveChange {
-                commit: Some(heads.1.id),
+                notice: CommitNotice {
+                    branch: audience.branch(),
+                    head: heads.1.id,
+                },
                 rows,
             }))
         })
@@ -329,6 +342,7 @@ impl Home {
         &self,
         audience: Audience,
         roots: (&DbRoot, &DbRoot),
+        denied: Option<T>,
         read: impl FnOnce(
             (&CommitNode, &CommitNode),
             (&Disclosure<'_>, &Disclosure<'_>),
@@ -348,8 +362,17 @@ impl Home {
         let new_facts = Facts::new(&roots.1.home_rows, &new.snapshot.rows);
         let policy = self.shared.schema.policy();
         let observed = (|| {
+            let current = Authorizer::new(&new_facts, policy).access(audience)?;
+            // Row rights may outlive branch entry. Gate the publication
+            // before any destination can receive data or a dirty edge.
+            if !current
+                .check_branch(Ability::Enter, audience.branch())
+                .is_allowed()
+            {
+                return Ok(denied);
+            }
             let before = Disclosure::at_head(Authorizer::new(&old_facts, policy).access(audience)?);
-            let after = Disclosure::at_head(Authorizer::new(&new_facts, policy).access(audience)?);
+            let after = Disclosure::at_head(current);
             read((&old, &new), (&before, &after))
         })();
         old_facts.settle()?;

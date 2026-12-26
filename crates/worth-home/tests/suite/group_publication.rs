@@ -142,9 +142,12 @@ fn one_flush_preserves_ordered_live_changes_historical_heads_and_replayed_renewa
         assert_eq!(
             changes
                 .iter()
-                .map(|c| c.commit.unwrap())
+                .map(|c| (c.notice.branch, c.notice.head))
                 .collect::<Vec<_>>(),
-            history.iter().map(|(_, id)| *id).collect::<Vec<_>>()
+            history
+                .iter()
+                .map(|(_, id)| (MAIN, *id))
+                .collect::<Vec<_>>()
         );
         drop(watch);
         let verify = |home: &Home| {
@@ -222,7 +225,10 @@ fn byte_limit_keeps_actions_intact_and_hidden_siblings_out_of_live_delivery() {
     let (changes, missed) = told(&watch);
     assert_eq!(missed, 0);
     assert_eq!(
-        changes.iter().map(|c| c.commit).collect::<Vec<_>>(),
+        changes
+            .iter()
+            .map(|c| Some(c.notice.head))
+            .collect::<Vec<_>>(),
         [commits[0], commits[2]]
     );
 }
