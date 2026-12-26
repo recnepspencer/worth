@@ -74,20 +74,46 @@ impl TransactionLog {
     }
 }
 
+/// Operator observations of raw invalidation and admission work.
+/// These counts can include changes hidden from individual readers.
+// v2-guard: plain-data
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct ReadingStats {
+    pub marked: u64,
+    pub compared: u64,
+    pub admitted: u64,
+    pub not_admitted: u64,
+    pub nodes: usize,
+    pub staged: usize,
+    pub read_units: usize,
+    pub held_outside: usize,
+}
+
 /// The home's diagnostic feeds.
 pub struct Diagnostics {
+    readings: Arc<Mutex<ReadingStats>>,
     dispatch: worth_home::DispatchMeter,
     lowered: Arc<crate::schema::Lowered>,
     log: Arc<Mutex<TransactionLog>>,
 }
 
 impl Diagnostics {
+    /// Raw reading work since opening this home.
+    pub fn reading_stats(&self) -> ReadingStats {
+        *self
+            .readings
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
     pub(crate) fn new(
+        readings: Arc<Mutex<ReadingStats>>,
         dispatch: worth_home::DispatchMeter,
         log: Arc<Mutex<TransactionLog>>,
         lowered: Arc<crate::schema::Lowered>,
     ) -> Self {
         Self {
+            readings,
             dispatch,
             log,
             lowered,

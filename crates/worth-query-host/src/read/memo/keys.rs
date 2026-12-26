@@ -229,6 +229,7 @@ pub(super) fn changed_since(
     from: worth_id::CommitId,
     scope: Projection,
 ) -> Result<Option<Changes>, Error> {
+    pinned.core.readings.lock()?.compared += 1;
     let Some(reopened) = previous(pinned, disclosure, from)? else {
         return Ok(None);
     };

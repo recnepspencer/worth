@@ -390,3 +390,23 @@ fn a_large_encoded_output_survives_repeated_resident_hits() {
     let stats = home.memo_stats().unwrap();
     assert_eq!((stats.misses, stats.hits, stats.resident), (1, 32, 1));
 }
+
+#[test]
+fn unrelated_commits_do_not_run_the_producer() {
+    let (home, editor) = super::editor_home();
+    let ids = super::parts(&editor, 2);
+    let read = || super::readings(&home, &editor.pin().unwrap(), &ids[..1]);
+    assert_eq!(read(), [(0, super::Memo::Produced)]);
+    let diagnostics = home.diagnostics();
+    for x in 2..=4 {
+        editor
+            .act::<super::Edit, _>(super::Run::Fresh, editor.principal(), None, |w| {
+                w.set(ids[1], super::Part::X, x)
+            })
+            .and_then(super::Acted::executed)
+            .unwrap();
+        let before = diagnostics.reading_stats();
+        assert_eq!(read(), [(0, super::Memo::Reused)]);
+        assert_eq!(diagnostics.reading_stats().compared - before.compared, 1);
+    }
+}

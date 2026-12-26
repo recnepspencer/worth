@@ -183,6 +183,7 @@ pub(super) fn valid(
     if predicates.is_empty() {
         return Ok(true);
     }
+    pinned.core.readings.lock()?.compared += 1;
     let Some(old) = keys::previous(pinned, disclosure, from)? else {
         return Ok(false);
     };

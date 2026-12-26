@@ -70,6 +70,7 @@ pub(crate) struct Core {
     /// Where live sessions stand.
     pub(crate) occupied: Occupancy,
     /// The tier-two memo's resident outputs, within the configured budget.
+    pub(crate) readings: Arc<Mutex<crate::ReadingStats>>,
     pub(crate) memo: Mutex<MemoStore>,
     /// The footprint versions tier-two memo keys are built from.
     pub(crate) footprints: Mutex<FootprintClock>,
@@ -281,6 +282,7 @@ impl Core {
             replica: Mutex::default(),
             released_rows: AtomicU64::default(),
             observations: observed::Channels::new(program.parts().observed),
+            readings: Arc::default(),
             memo: Mutex::new(MemoStore::new(config.memo_budget)),
             footprints: Mutex::new(FootprintClock::default()),
             ticking: Mutex::default(),
@@ -328,6 +330,7 @@ impl<P> Home<P> {
     /// The home's diagnostic feeds.
     pub fn diagnostics(&self) -> Diagnostics {
         Diagnostics::new(
+            self.core.readings.clone(),
             self.core.rel.dispatch_meter(),
             self.core.transactions.clone(),
             self.core.lowered.clone(),
