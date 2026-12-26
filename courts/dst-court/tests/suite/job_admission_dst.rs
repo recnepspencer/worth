@@ -362,3 +362,10 @@ fn a_deactivated_importer_cannot_replay_a_receipt_even_at_the_intake_cap() {
         .reached("deactivated agent denied a replay receipt"));
     check(&mut w);
 }
+
+#[test]
+fn shuffled_pre_upgrade_and_pre_suspension_leases_never_land() {
+    for seed in 2..=16 {
+        super::plugin_certification::replay_plugin_leases(seed);
+    }
+}

@@ -13,7 +13,7 @@ fn a_manifest_installs_only_as_its_publisher_signed_it() -> Test {
     let plugin = key("plugin")?;
     let spec = erp_sync_manifest("erp-sync-2", plugin.verifying_key());
     let forged = PluginManifest::new(spec)?.sign_pq(&key("impostor")?)?;
-    assert!(PluginManifest::verify_pq(&forged, w.publisher.verifying_key()).is_err());
+    assert!(PluginManifest::verify_pq(&forged, w.publisher.verifying_key(), &[]).is_err());
     let installed = PluginHost::record(w.desk.home(), w.sync.installed.plugin_id())?;
     assert_eq!(installed.map(|p| p.state()), Some(PluginState::Active));
     Ok(())
@@ -30,7 +30,7 @@ fn a_staged_plugin_asking_to_commit_on_main_is_refused() -> Test {
     });
     let installed = PluginManifest::new(greedy)
         .and_then(|m| m.sign_pq(&w.publisher))
-        .and_then(|signed| PluginManifest::verify_pq(&signed, w.publisher.verifying_key()))
+        .and_then(|signed| PluginManifest::verify_pq(&signed, w.publisher.verifying_key(), &[]))
         .map_err(worth_workshop::Error::from)
         .and_then(|manifest| w.desk.install(manifest));
     assert!(installed.is_err(), "{:?}", installed.map(|p| p.state()));

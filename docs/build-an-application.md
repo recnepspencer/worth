@@ -3825,9 +3825,31 @@ Install each from bytes its publisher signed:
 ```rust
 let signed = PluginManifest::new(erp_sync_manifest("erp-sync", key.verifying_key()))?
     .sign_pq(&publisher)?;
-let manifest = PluginManifest::verify_pq(&signed, publisher.verifying_key())?;
+let manifest = PluginManifest::verify_pq(&signed, publisher.verifying_key(), &[])?;
 let installed = desk.install(manifest)?;
 ```
+
+**Signed sections and lifecycle.** Give the manifest a positive `version`.
+For a typed declaration, add `PluginSection::new("solver.resources", &limits)?`
+to `spec.sections` before signing. Pass `&[SectionSchema::of::<Limits>("solver.resources")]`
+as the last argument to `verify_pq` and read the section with
+`section.decode::<Limits>()?`. Use a `WorthBinaryValue` for `Limits`.
+The host chooses the trusted publisher and accepted schemas. An empty
+schema list admits only manifests without sections. The v2 signature domain
+refuses v1 envelopes, including ones without extensions.
+
+Drain or stop workers before replacing a plugin. Use `PluginHost::upgrade`
+with the same id and publisher and a higher
+signed version. For a suspended plugin, have its publisher sign the
+suspended record with `sign_recovery`, then pass that signature and
+publisher key to `PluginHost::recover` on the owner home. Each change
+issues a fresh workload and principal. Existing feature forks retain inherited
+manifest grants capped by the new declaration. Inert forks and quarantine
+intakes receive no replacement grants. Rebind workers and mounts, and
+enqueue new jobs for the returned principal. Reissue any delegations
+explicitly. If provisioning stops in `Installing`, call `PluginHost::resume`.
+Read transitions with `PluginHost::audit` from 1 through the current
+`sequence()`. Each manifest's `signed_bytes()` can be verified again.
 
 **Two front doors.** `buyer_server` mounts the provider's `/auth` and
 OAuth routes and admits browser-session tokens. `integration_server`

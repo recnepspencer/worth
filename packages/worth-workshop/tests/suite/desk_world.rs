@@ -348,7 +348,7 @@ fn install(
 ) -> Test<Plugin> {
     let key = key("plugin")?;
     let signed = PluginManifest::new(spec(key.verifying_key()))?.sign_pq(publisher)?;
-    let manifest = PluginManifest::verify_pq(&signed, publisher.verifying_key())?;
+    let manifest = PluginManifest::verify_pq(&signed, publisher.verifying_key(), &[])?;
     let installed = desk.install(manifest)?;
     let connector = ErpConnector::new(key, &installed, ORIGIN);
     Ok(Plugin {

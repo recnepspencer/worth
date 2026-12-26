@@ -208,6 +208,11 @@ impl<P, const WRITE: bool> GovernanceTx<'_, P, WRITE> {
         Ok(self.tx.linked_principals(principal)?)
     }
 
+    /// Whether the branch is a feature fork, fenced against deletion.
+    pub fn is_feature(&mut self, branch: BranchId) -> Result<bool, Error> {
+        Ok(self.tx.is_feature(branch)?)
+    }
+
     /// The branch's enforced protection.
     pub fn protection(&mut self, branch: BranchId) -> Result<BranchProtection, Error> {
         Ok(self.tx.protection(branch)?)
