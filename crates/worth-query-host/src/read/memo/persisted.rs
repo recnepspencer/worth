@@ -242,13 +242,10 @@ impl Slot {
         decl: ProducerDecl,
         reading: &Reading<'_>,
     ) -> Result<Option<Cached>, Error> {
-        let Some(mut cached) = self.row(pinned, (decl, reading))? else {
+        let Some(cached) = self.row(pinned, (decl, reading))? else {
             return Ok(None);
         };
         let valid = self.stands(pinned, &cached)?;
-        if valid {
-            cached.from = self.disclosure.commit();
-        }
         Ok(valid.then_some(cached))
     }
 

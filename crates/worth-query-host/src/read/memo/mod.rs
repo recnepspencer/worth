@@ -231,24 +231,31 @@ impl<P> PinnedSnapshot<P> {
                 .transpose()?;
             if disclosure.current(pinned)? {
                 let mut promote = false;
-                let cached = match lookup {
+                let (cached, view) = match lookup {
                     Some(Lookup::Landed(Landed::Value(value))) => {
                         if value.from != disclosure.commit() {
                             continue;
                         }
-                        value
+                        let view = disclosure.relying(pinned, &value)?;
+                        (value, view)
                     }
                     Some(Lookup::Retry | Lookup::Landed(Landed::Saved(_))) => continue,
                     Some(Lookup::Lead(leader)) => {
-                        if let Some(value) = dependencies::resident(pinned, &disclosure, key)? {
-                            leader.recalled(value, false)
-                        } else if let Some(cached) =
+                        if let Some((value, view)) =
+                            dependencies::resident(pinned, &disclosure, key)?
+                        {
+                            (leader.recalled(value, false), view)
+                        } else if let Some(mut cached) =
                             persisted::recall(pinned, decl, &reading, &disclosure)?
                                 .or_else(|| dependencies::fork(pinned, &disclosure, key))
                         {
-                            let stable = !disclosure.fenced_by_another();
+                            let view = disclosure.relying(pinned, &cached)?;
+                            let stable = view.is_some() && !disclosure.fenced_by_another();
+                            if stable {
+                                cached.from = disclosure.commit();
+                            }
                             promote = stable && call.inherited.deferred;
-                            leader.recalled(Arc::new(cached), stable && !promote)
+                            (leader.recalled(Arc::new(cached), stable && !promote), view)
                         } else {
                             break (disclosure, Some((key, Some(leader))));
                         }
@@ -257,7 +264,7 @@ impl<P> PinnedSnapshot<P> {
                 };
                 // Computed again for this caller alone: the entry answers
                 // every other pin once the witness can be read again.
-                let Some(view) = disclosure.relying(pinned, &cached)? else {
+                let Some(view) = view else {
                     break (MemoDisclosure::capture(pinned)?, None);
                 };
                 let answer = decode_atomic(&cached.value);

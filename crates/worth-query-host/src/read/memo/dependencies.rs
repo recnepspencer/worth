@@ -12,11 +12,14 @@ use worth_relational::{
     ReadView, ReadingKey, ReadsToCompare, RecordedRead as Read, Standing, WalkDirection, PRESENCE,
 };
 
+// A missing view means the caller must recompute privately, even on a match.
+type Resident = (Arc<Cached>, Option<Arc<ReadView>>);
+
 pub(super) fn resident(
     pinned: &Pinned,
     disclosure: &MemoDisclosure,
     key: ReadingKey,
-) -> Result<Option<Arc<Cached>>, Error> {
+) -> Result<Option<Resident>, Error> {
     let graph = pinned.core.rel.readings();
     let at = disclosure.commit();
     let mut tried = Vec::new();
@@ -32,7 +35,10 @@ pub(super) fn resident(
             continue;
         }
         match standing {
-            Standing::Current(_) => return Ok(Some(cached)),
+            Standing::Current(_) => {
+                let view = disclosure.relying(pinned, &cached)?;
+                return Ok(Some((cached, view)));
+            }
             Standing::Unknown => return Ok(None),
             Standing::Compare {
                 id,
@@ -49,10 +55,14 @@ pub(super) fn resident(
                     tried.push(id);
                     continue;
                 }
-                // A later head can temporarily hide a witness at this pin.
-                // Equality then releases this answer only, never a new span.
-                if disclosure.fenced_by_another() || graph.lock()?.confirm(id, at, token) {
-                    return Ok(Some(cached));
+                // A hidden witness can make a deleted row look unchanged.
+                // Only an authorized head answer can extend the span.
+                let view = disclosure.relying(pinned, &cached)?;
+                if view.is_none()
+                    || disclosure.fenced_by_another()
+                    || graph.lock()?.confirm(id, at, token)
+                {
+                    return Ok(Some((cached, view)));
                 }
             }
         }
