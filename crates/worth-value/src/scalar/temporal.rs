@@ -35,6 +35,14 @@ pub struct Timestamp {
 }
 
 impl Timestamp {
+    /// Unsigned key preserving chronological order at microsecond resolution.
+    pub fn sort_rank(self) -> u64 {
+        self.unix_micros().cast_unsigned() ^ (1 << 63)
+    }
+    pub fn from_sort_rank(rank: u64) -> Self {
+        Self::from_unix_micros((rank ^ (1 << 63)).cast_signed())
+    }
+
     pub const fn from_unix_micros(micros: i64) -> Self {
         Self {
             micros_since_unix_epoch: micros,

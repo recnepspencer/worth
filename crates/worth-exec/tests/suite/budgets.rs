@@ -75,14 +75,6 @@ fn every_piece_reads_the_request_budget_whatever_earlier_pieces_spent() {
             Ok::<_, Error>(work.work_unit_ceiling())
         });
         assert_eq!(seen, Ok(vec![Some(100); 4]), "{policy:?}");
-        let joined = work.fork_join(
-            |work| {
-                work.charge(5, ChargedBytes::ZERO)?;
-                Ok::<_, Error>(work.work_unit_ceiling())
-            },
-            |work| Ok(work.work_unit_ceiling()),
-        );
-        assert_eq!(joined, Ok((Some(100), Some(100))), "{policy:?}");
     }
 }
 

@@ -11,7 +11,7 @@ use crate::field_index::{self, FieldIndexes};
 use crate::fields::{emit_row, named_fields, persisted, position, Field};
 
 const ENTITY_KEYS: &str = "entity, version, scope, unique(..), unique_global(..), owned_by, key, one_of(group = [..]), partition_isolated, witnessed, disclosed_with, via, view, new, principal";
-const RELATION_KEYS: &str = "relation, version, from, to, acyclic, no_self_edge, unique_edge, symmetric, orbit, same_partition, cross_context, max_out, max_in, min_reachability, on_delete, deny_on(..), target_ability, valid_from, expires_at, identifiable";
+const RELATION_KEYS: &str = "relation, version, from, to, acyclic, no_self_edge, unique_edge, symmetric, same_partition, cross_context, max_out, max_in, min_reachability, on_delete, deny_on(..), target_ability, identifiable";
 
 pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     let mut attrs = Attrs::parse(&input.attrs, input.ident.span())?;
@@ -29,7 +29,7 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     } else if let Some(entry) = attrs.take("relation")? {
         let version = attrs.version()?;
         let row = emit_row(ident, &entry.str()?, version, &mut fields, false)?;
-        let relation = relation(ident, &mut attrs, &fields)?;
+        let relation = relation(ident, &mut attrs)?;
         attrs.finish(RELATION_KEYS)?;
         Ok(quote!(#row #relation))
     } else {
@@ -249,7 +249,7 @@ fn entity(
     })
 }
 
-fn relation(ident: &Ident, attrs: &mut Attrs, fields: &[Field]) -> Result<TokenStream> {
+fn relation(ident: &Ident, attrs: &mut Attrs) -> Result<TokenStream> {
     let endpoint = |attrs: &mut Attrs, key: &str| match attrs.take(key)? {
         Some(entry) => entry.path().cloned(),
         None => Err(Error::new(
@@ -265,7 +265,6 @@ fn relation(ident: &Ident, attrs: &mut Attrs, fields: &[Field]) -> Result<TokenS
         ("no_self_edge", quote!(NoSelfEdge)),
         ("unique_edge", quote!(UniqueEdge)),
         ("symmetric", quote!(Symmetric)),
-        ("orbit", quote!(Orbit)),
         ("same_partition", quote!(SamePartition)),
         ("cross_context", quote!(CrossContext)),
     ] {
@@ -310,19 +309,6 @@ fn relation(ident: &Ident, attrs: &mut Attrs, fields: &[Field]) -> Result<TokenS
     if let Some(entry) = attrs.take("target_ability")? {
         let linking = ability(entry.path()?)?;
         governance.extend(quote!(.requires_on_target(#linking)));
-    }
-    let bound = |attrs: &mut Attrs, key: &str| -> Result<TokenStream> {
-        match attrs.take(key)? {
-            Some(entry) => {
-                let index = position(fields, entry.path()?)?;
-                Ok(quote!(::core::option::Option::Some(#index)))
-            }
-            None => Ok(quote!(::core::option::Option::None)),
-        }
-    };
-    if attrs.has("valid_from") || attrs.has("expires_at") {
-        let (valid_from, expires_at) = (bound(attrs, "valid_from")?, bound(attrs, "expires_at")?);
-        governance.extend(quote!(.validity(#valid_from, #expires_at)));
     }
     let identity = match attrs.flag("identifiable")? {
         false => TokenStream::new(),

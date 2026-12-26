@@ -165,28 +165,17 @@ impl<W: WorthPathProducer> Route<'_, W> {
         let root = Value::Entity(self.root.id());
         let key = self.key()?;
         self.stats.undecided += u64::from(answer.is_err());
-        let mut fields = Vec::new();
         let slots = match answer {
-            Ok(open) => W::Row::open_slots(open).map_err(refusal)?,
-            Err(reason) => {
-                fields.push((aspect_id(path.name(), "gap", 0), vec![root.clone()]));
-                fields.push((
-                    aspect_id(path.name(), "status", 0),
-                    vec![Value::Bytes(key.clone()), Value::text(reason.stored())],
-                ));
-                vec![None; layout.slots.len()]
-            }
+            Ok(open) => Ok(W::Row::open_slots(open).map_err(refusal)?),
+            Err(reason) => Err(reason),
         };
-        for (i, (slot, value)) in layout.slots.iter().zip(slots).enumerate() {
-            let value = if i == usize::from(self.inputs.partition) {
-                Some(&root)
-            } else {
-                value.as_ref()
-            };
-            if let Some(value) = value {
-                fields.push((slot.aspect, slot.cell(value).map_err(refusal)?));
-            }
-        }
-        reads.emit_witnessed(layout.table, key, fields, witnesses)
+        super::super::settled::emit_settled(
+            reads,
+            (path.name(), layout),
+            key,
+            [(usize::from(self.inputs.partition), root)],
+            slots,
+            witnesses,
+        )
     }
 }

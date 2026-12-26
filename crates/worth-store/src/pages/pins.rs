@@ -54,7 +54,6 @@ fn refusal(error: PinTransitionError) -> Error {
     let reason = match error {
         PinTransitionError::DuplicatePinId => "the pin id is already in use",
         PinTransitionError::PinNotFound => "the pin is not in the pin table",
-        PinTransitionError::ParentPinNotActive => "the parent pin is not active",
         PinTransitionError::LeaseNotActive => "the pin is expiring and admits no new readers",
         PinTransitionError::CounterOverflow => "the pin's counters are exhausted",
     };

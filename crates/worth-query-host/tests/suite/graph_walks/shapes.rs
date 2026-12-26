@@ -5,8 +5,8 @@
 //! a row out.
 
 use worth_query_decl::EntityRef;
+use worth_query_host::{EdgeDirection, PinnedSnapshot, WalkLimit};
 use worth_query_host::{EntityId, Walk};
-use worth_query_host::{PinnedSnapshot, WalkDirection, WalkLimit};
 
 use super::program::{edit, graph_home, nodes, Bridge, Graph, Link, Node};
 use worth_query_host::{ScopeKey, WalkRelation};
@@ -33,7 +33,7 @@ fn out(
     from: EntityRef<Node>,
     limit: WalkLimit,
 ) -> (Vec<(usize, EntityId)>, bool) {
-    let walk = pin.walk::<Link>(from, WalkDirection::Out, limit).unwrap();
+    let walk = pin.walk::<Link>(from, EdgeDirection::Out, limit).unwrap();
     (reached(&walk), walk.truncated())
 }
 
@@ -53,7 +53,7 @@ fn a_cycle_and_a_self_loop_enter_each_row_once() {
         out(&pin, n[0], all),
         (vec![(0, n[0].id()), (1, n[1].id())], false)
     );
-    let both = pin.walk::<Link>(n[1], WalkDirection::Both, all).unwrap();
+    let both = pin.walk::<Link>(n[1], EdgeDirection::Both, all).unwrap();
     assert_eq!(reached(&both), [(0, n[1].id()), (1, n[0].id())]);
     // A self-loop: the walk stands still, the row is its own neighbour.
     assert_eq!(out(&pin, n[2], all), (vec![(0, n[2].id())], false));

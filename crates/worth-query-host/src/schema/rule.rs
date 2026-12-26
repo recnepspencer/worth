@@ -11,13 +11,10 @@ use super::lookups::Lookups;
 use std::collections::BTreeMap;
 
 use worth_id::TableId;
-use worth_query_decl::{
-    EntityDecl, FollowDirection, KeyChange, LinkChange, ProgramDecl, RuleCheck, ScopeSelect,
-    StoredRow, Watch,
-};
+use worth_query_decl::{EntityDecl, LinkChange, ProgramDecl, RuleCheck, StoredRow, Watch};
 use worth_relational::{
     ChangeInputs, ChangedRow, InvariantChanges, InvariantDecl, InvariantRefusal, InvariantScope,
-    OwnerEdge, ScopedRow, WalkDirection,
+    OwnerEdge, ScopedRow,
 };
 
 use super::follows::Reading;
@@ -101,33 +98,8 @@ fn prepare(
     rule: worth_query_decl::RuleDecl,
     changed: ChangedRow,
 ) -> Result<InvariantScope, InvariantRefusal> {
-    let key = KeyChange::new(changed.entity, changed.scope);
-    let key = changed.parent.map_or(key, |parent| key.with_parent(parent));
-    Ok(spine_scope(rule.prepare(&key).map_err(refusal)?))
+    rule.prepare(&changed).map_err(refusal)
 }
-
-/// A declared scope as the spine loads it.
-pub(super) fn spine_scope(select: ScopeSelect) -> InvariantScope {
-    match select {
-        ScopeSelect::Row(entity) => InvariantScope::Row(entity),
-        ScopeSelect::ChildrenOf(parent) => InvariantScope::ChildrenOf(parent),
-        ScopeSelect::Partition(scope) => InvariantScope::Partition(scope),
-        ScopeSelect::Table => InvariantScope::Table,
-        ScopeSelect::Changed => InvariantScope::Changed,
-    }
-}
-
-/// A spine scope as a declared check reads it.
-pub(super) fn declared_scope(scope: InvariantScope) -> ScopeSelect {
-    match scope {
-        InvariantScope::Row(entity) => ScopeSelect::Row(entity),
-        InvariantScope::ChildrenOf(parent) => ScopeSelect::ChildrenOf(parent),
-        InvariantScope::Partition(scope) => ScopeSelect::Partition(scope),
-        InvariantScope::Table => ScopeSelect::Table,
-        InvariantScope::Changed => ScopeSelect::Changed,
-    }
-}
-
 /// Decides one scope.
 fn check(
     rule: &RuleCheck,
@@ -143,7 +115,7 @@ fn check(
         .map_err(|error| InvariantRefusal(error.to_string()))?;
     lookups
         .decide(&reading.layout, reads, |readers| {
-            rule.check(declared_scope(scope), &rows, readers)
+            rule.check(scope, &rows, readers)
         })
         .ok_or_else(|| InvariantRefusal("unsupported rule lookup".into()))?
         .map_err(refusal)
@@ -270,10 +242,6 @@ fn check_changes(
         row.as_ref().map(decode).transpose()
     };
     let adjacent = |kind, direction, entity| {
-        let direction = match direction {
-            FollowDirection::Targets => WalkDirection::Out,
-            FollowDirection::Sources => WalkDirection::In,
-        };
         changes
             .neighbors(kind, direction, entity)
             .map_err(|_| failed("adjacency read failed"))

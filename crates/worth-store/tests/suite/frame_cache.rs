@@ -62,7 +62,7 @@ fn a_reference_to_a_reclaimed_slot_is_refused_after_the_slot_is_reused() {
     let (store, _) = open_ram(&disk, config(1));
     let pages = store.pages();
     let old = pages.write(b"old page", &[]).unwrap();
-    store.checkpoint(&[], store.last_lsn()).unwrap();
+    store.reclaim_pages(&[], store.last_lsn()).unwrap();
     let new = pages.write(b"new page", &[]).unwrap();
     assert_eq!(new.slot(), old.slot(), "the retired slot was reused");
     assert!(new.generation() > old.generation());
@@ -115,7 +115,7 @@ fn clean_frames_are_evicted_to_stay_within_the_envelope_and_page_back_in() {
     let _ = store
         .commit(b"tree", Durability::StrictFullSync, ())
         .unwrap();
-    store.checkpoint(&[root], store.last_lsn()).unwrap();
+    store.reclaim_pages(&[root], store.last_lsn()).unwrap();
     let stats = store.pages().cache_pool().stats();
     assert!(
         stats.resident_bytes <= tight().cache_bytes(),
@@ -167,7 +167,7 @@ fn a_frame_pin_dropped_after_its_slot_was_reused_releases_nothing_twice() {
     assert_eq!(pages.cache_pool().stats().pinned_bytes, 1000);
 
     let other = pages.write(&[2; 500], &[]).unwrap();
-    store.checkpoint(&[other], store.last_lsn()).unwrap();
+    store.reclaim_pages(&[other], store.last_lsn()).unwrap();
     assert_eq!(
         pages.cache_pool().stats().pinned_bytes,
         0,

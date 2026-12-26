@@ -101,7 +101,8 @@ impl IndexDecl {
     }
 
     /// Checks every key field against the shape its index kind needs.
-    pub(crate) fn validate(&self, fields: &[FieldDecl]) -> Result<(), Error> {
+    pub(crate) fn validate(&self, entity: &crate::EntityDecl) -> Result<(), Error> {
+        let fields = entity.field_decls();
         let invalid = |reason| Error::invalid(self.name, reason);
         let field = |index: u16| {
             fields
@@ -151,6 +152,14 @@ impl IndexDecl {
                     })
                 {
                     return Err(invalid("group_sum requires an open owner reference and distinct required authored open i64 fields"));
+                }
+                if entity.scope() != crate::RowScope::Branch
+                    || !entity.disclosure_owner().is_some_and(|class| {
+                        class.via() == usize::from(owner)
+                            && reference.shape().target() == Some(class.owner())
+                    })
+                {
+                    return Err(invalid("group owner must be the disclosed_with reference"));
                 }
                 Ok(())
             }

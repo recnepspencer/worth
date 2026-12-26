@@ -7,7 +7,7 @@ use worth_id::EntityId;
 
 use super::followed::{read_row, row_image};
 use crate::rows::{sources, targets, Draft, Edge};
-use crate::schema::{ChangeCheck, ChangeInputs, InvariantChanges, ScopedRow, WalkDirection};
+use crate::schema::{ChangeCheck, ChangeInputs, EdgeDirection, InvariantChanges, ScopedRow};
 use crate::Error;
 
 pub(super) fn decide(
@@ -77,7 +77,7 @@ impl InvariantChanges<'_> {
     pub fn neighbors(
         &self,
         kind: u32,
-        direction: WalkDirection,
+        direction: EdgeDirection,
         entity: EntityId,
     ) -> Result<Vec<EntityId>, Error> {
         self.tracked(|draft| {
@@ -87,9 +87,9 @@ impl InvariantChanges<'_> {
                 .get(&kind)
                 .ok_or(Error::UnknownRelation(kind))?;
             match direction {
-                WalkDirection::Out if entity.table() == from => targets(draft, entity, kind),
-                WalkDirection::In if entity.table() == to => sources(draft, entity, kind),
-                WalkDirection::Out | WalkDirection::In | WalkDirection::Both => Err(Error::Schema(
+                EdgeDirection::Out if entity.table() == from => targets(draft, entity, kind),
+                EdgeDirection::In if entity.table() == to => sources(draft, entity, kind),
+                EdgeDirection::Out | EdgeDirection::In | EdgeDirection::Both => Err(Error::Schema(
                     "expected one direction from a declared endpoint",
                 )),
             }

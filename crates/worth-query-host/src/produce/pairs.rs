@@ -13,14 +13,12 @@ use worth_query_decl::{
     OpenOf, PairDecl, ProducerDecl, ProgramDecl, WorthIndex, WorthPairProducer, WorthRelation,
     WorthSettledRow,
 };
-use worth_relational::{
-    AspectDecl, DerivedDecl, DerivedOutput, LinkedInput, PairEnd, PairInputs, Unproduced,
-};
+use worth_relational::{DerivedDecl, DerivedOutput, LinkedInput, PairEnd, PairInputs, Unproduced};
 use worth_value::Value;
 
 use super::replay::{self, Fetch};
 use super::{refusal, Layouts, LoweredIndexes, ProducerRegistry};
-use crate::schema::{aspect_id, EntityLayout, IndexPlan, ProducedOutput, WorkMeter};
+use crate::schema::{aspect_id, EntityLayout, IndexPlan, WorkMeter};
 use crate::Error;
 
 type Decide<W> = dyn Fn(
@@ -89,27 +87,23 @@ impl ProducerRegistry {
                 let (meter, links) = (inputs.meter.clone(), inputs.links.clone());
                 let binding = inputs.binding()?;
                 let run = callbacks.clone();
-                let mut derived = DerivedDecl::tracked(aspect, move |reads, left| {
+                let derived = DerivedDecl::tracked(aspect, move |reads, left| {
                     join::settle::<W>(reads, &inputs, left, &run)?;
                     Ok(DerivedOutput::Absent)
                 })
                 .emits(W::Row::SETTLED.layout().table())
                 .pairs(binding);
-                for (_, link) in links {
-                    derived = derived.linked_input(link);
-                }
-                Ok(ProducedOutput {
-                    meter: Some(meter),
-                    producer: W::NAME,
+                Ok(super::settled::output(
+                    W::NAME,
                     table,
-                    aspect: AspectDecl::field(aspect, table, worth_authz::FieldPolicy::Open),
+                    aspect,
+                    meter,
+                    links,
                     derived,
-                })
+                ))
             },
         );
-        if self.settled.insert(W::NAME, install).is_some() {
-            self.twice.get_or_insert(W::NAME);
-        }
+        self.install_settled(W::NAME, install);
     }
 }
 

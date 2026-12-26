@@ -21,9 +21,10 @@ use std::marker::PhantomData;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
-use worth_ptree::{Eviction, Node, NodeId, NodeStore};
+use worth_ptree::{Node, NodeId};
 use worth_store::{
-    BlobId, BlobStore, DecodedCache, PageRef, PagedNodeStore, RecoveryReader, RootPin, Store,
+    BlobId, BlobStore, DecodedCache, PageRef, PagedNodeStore, RecoveryReader, ReplicaPageWriter,
+    RootPin, Store,
 };
 use worth_value::BlobRef;
 
@@ -78,6 +79,8 @@ struct Memo {
     by_node: BTreeMap<NodeId, (PageRef, bool)>,
     /// Each page by its body and links, so equal nodes built apart share it.
     by_content: BTreeMap<[u8; 32], PageRef>,
+    /// Scoped, non-escapable replica checkpoint writer; dropped on pass exit.
+    replica_writer: Option<ReplicaPageWriter>,
 }
 
 impl Pages {
@@ -123,6 +126,21 @@ impl Pages {
                 .map(|(store, _)| store)
                 .ok_or(Error::Schema("cannot persist during recovery")),
         }
+    }
+
+    pub(super) fn write_page(&self, bytes: &[u8], links: &[PageRef]) -> Result<PageRef, Error> {
+        if let Some(memo) = self.memo().as_ref()
+            && let Some(writer) = &memo.replica_writer
+        {
+            return Ok(writer.write(bytes, links)?);
+        }
+        Ok(self.writer()?.write(bytes, links)?)
+    }
+
+    /// Writes a framed body + link tree using the active page writer (or the
+    /// scoped [`ReplicaPageWriter`] during [`Self::flushing_with`]).
+    pub fn write_body(&self, body: &[u8], links: &[PageRef]) -> Result<PageRef, Error> {
+        body::write_body_on(self, body, links)
     }
 
     fn read(&self, page: PageRef) -> Result<Arc<[u8]>, Error> {
@@ -218,6 +236,24 @@ impl Pages {
     /// share is persisted once. The memo is cleared however the pass ends,
     /// a panic included, so no later pass answers with its pages.
     pub fn flushing<R>(&self, pass: impl FnOnce() -> Result<R, Error>) -> Result<R, Error> {
+        self.flushing_inner(None, pass)
+    }
+
+    /// Runs one replica checkpoint flush using a scoped, non-escapable
+    /// [`ReplicaPageWriter`] dropped automatically before this call returns.
+    pub fn flushing_with<R>(
+        &self,
+        writer: ReplicaPageWriter,
+        pass: impl FnOnce() -> Result<R, Error>,
+    ) -> Result<R, Error> {
+        self.flushing_inner(Some(writer), pass)
+    }
+
+    fn flushing_inner<R>(
+        &self,
+        replica_writer: Option<ReplicaPageWriter>,
+        pass: impl FnOnce() -> Result<R, Error>,
+    ) -> Result<R, Error> {
         struct Cleared<'a>(&'a Pages);
         impl Drop for Cleared<'_> {
             fn drop(&mut self) {
@@ -227,7 +263,10 @@ impl Pages {
         // A failed or copy-only pass never opened its manifest here.
         // Its page handles cannot be protected by the next manifest.
         self.readers().clear();
-        *self.memo() = Some(Memo::default());
+        *self.memo() = Some(Memo {
+            replica_writer,
+            ..Memo::default()
+        });
         let _cleared = Cleared(self);
         pass()
     }
@@ -295,73 +334,4 @@ pub struct PagedTreeStore<K, V, S> {
     decoded: Arc<DecodedCache<Node<K, V, S, PageRef>>>,
     pin: Option<Arc<RootPin>>,
     types: PhantomData<fn() -> (K, V, S)>,
-}
-
-impl<K, V, S> Clone for PagedTreeStore<K, V, S> {
-    fn clone(&self) -> Self {
-        Self {
-            pages: self.pages.clone(),
-            decoded: self.decoded.clone(),
-            pin: self.pin.clone(),
-            types: PhantomData,
-        }
-    }
-}
-
-impl<K, V, S> PagedTreeStore<K, V, S>
-where
-    K: Send + Sync + 'static,
-    V: Send + Sync + 'static,
-    S: Send + Sync + 'static,
-{
-    /// Trees over `store`'s pages.
-    pub fn new(store: PagedNodeStore) -> Self {
-        Self::over(&Pages::new(store))
-    }
-
-    pub(crate) fn over(pages: &Pages) -> Self {
-        Self {
-            pages: pages.clone(),
-            decoded: Arc::new(pages.decoded_cache()),
-            pin: None,
-            types: PhantomData,
-        }
-    }
-}
-
-impl<K, V, S> PagedTreeStore<K, V, S> {
-    /// Queue only weak references: a seed or failed checkpoint may never
-    /// open a manifest. No pending request can keep its home alive.
-    pub(crate) fn when_pinned(&self, eviction: Eviction<K, V, S, Self>)
-    where
-        Self: NodeStore<K, V, S, Handle = PageRef>,
-        K: Send + Sync + 'static,
-        V: Send + Sync + 'static,
-        S: Send + Sync + 'static,
-    {
-        let decoded = Arc::downgrade(&self.decoded);
-        self.pages.readers().push(Box::new(move |pages, pin| {
-            if let Some(decoded) = decoded.upgrade() {
-                eviction.install(
-                    Self {
-                        pages: pages.clone(),
-                        decoded,
-                        pin: Some(pin.clone()),
-                        types: PhantomData,
-                    },
-                    pin,
-                );
-            }
-        }));
-    }
-
-    /// Nodes loaded through this store and every store sharing its pages.
-    pub fn loads(&self) -> u64 {
-        self.pages.loads()
-    }
-
-    /// Nodes written through this store and every store sharing its pages.
-    pub fn persists(&self) -> u64 {
-        self.pages.persists()
-    }
 }

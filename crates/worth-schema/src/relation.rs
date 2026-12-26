@@ -23,8 +23,6 @@ pub struct RelationDecl {
     pub(crate) on_delete: DeleteRule,
     pub(crate) cross_context: bool,
     pub(crate) symmetric: bool,
-    pub(crate) orbit: bool,
-    pub(crate) orbit_limit: Option<u64>,
     pub(crate) same_partition: bool,
     pub(crate) owned: bool,
     pub(crate) reach_from: Option<TableId>,
@@ -59,8 +57,6 @@ impl RelationDecl {
             on_delete: DeleteRule::Block,
             cross_context: false,
             symmetric: false,
-            orbit: false,
-            orbit_limit: None,
             same_partition: false,
             owned: false,
             reach_from: None,
@@ -92,8 +88,6 @@ impl RelationDecl {
             GraphLaw::OnDelete(rule) => self.on_delete = rule,
             GraphLaw::CrossContext => self.cross_context = true,
             GraphLaw::Symmetric => self.symmetric = true,
-            GraphLaw::Orbit => self.orbit = true,
-            GraphLaw::OrbitLimit(limit) => self.orbit_limit = Some(limit),
             GraphLaw::SamePartition => self.same_partition = true,
             GraphLaw::MinReachability(minimum) => self.min_in = Some(minimum),
             GraphLaw::ReachableFrom(root) => self.reach_from = Some(root),
@@ -171,14 +165,6 @@ impl RelationDecl {
         self.symmetric
     }
 
-    pub fn orbit(&self) -> bool {
-        self.orbit
-    }
-
-    pub fn orbit_limit(&self) -> Option<u64> {
-        self.orbit_limit
-    }
-
     pub fn same_partition(&self) -> bool {
         self.same_partition
     }
@@ -215,14 +201,4 @@ impl RelationDecl {
     }
 }
 
-/// Which way a walk, or an invariant reading along a relation, follows
-/// the relation's edges.
-#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
-pub enum WalkDirection {
-    /// From an edge's source to its target.
-    Out,
-    /// From an edge's target to its source.
-    In,
-    /// Both ways.
-    Both,
-}
+pub use worth_value::EdgeDirection;

@@ -1,5 +1,6 @@
 from dataclasses import dataclass
 import json
+from urllib.parse import urlencode
 from typing import Callable, Generic, Literal, Protocol, TypeVar
 
 
@@ -38,6 +39,7 @@ T = TypeVar("T")
 @dataclass(frozen=True, slots=True)
 class ClientResult(Generic[T]):
     value: T | None = None
+    next_cursor: str | None = None
     etag: str | None = None
     problem: Problem | None = None
     error: Literal["problem", "decode"] | None = None
@@ -87,14 +89,21 @@ def problem(v: object, status: int) -> Problem:
                    text(v["gate_subject"]) if "gate_subject" in v else None)
 
 
-def get(request: RequestAdapter, path: str, row: Callable[[object], T]) -> ClientResult[list[T]]:
+def get(request: RequestAdapter, path: str, row: Callable[[object], T],
+        cursor: str | None, limit: int | None) -> ClientResult[list[T]]:
+    args = {k: v for k, v in (("cursor", cursor), ("limit", limit)) if v is not None}
+    if args:
+        path += "?" + urlencode(args)
     response = request("GET", path)
     try:
         v: object = json.loads(response.body)
         if response.status == 200:
-            if not isinstance(v, list):
+            page = record(v, ("rows", "next_cursor"))
+            rows, after = page["rows"], page["next_cursor"]
+            if not isinstance(rows, list):
                 raise ValueError
-            return ClientResult(value=[row(item) for item in v], etag=text(response.etag))
+            return ClientResult(value=[row(item) for item in rows], etag=text(response.etag),
+                                next_cursor=None if after is None else text(after))
         return ClientResult(problem=problem(v, response.status), error="problem")
     except (KeyError, ValueError, RecursionError):
         return ClientResult(error="decode")

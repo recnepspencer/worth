@@ -1,4 +1,4 @@
-//! A spatial graph: regions owning nodes placed in 3-D, an orbit relation
+//! A spatial graph: regions owning nodes placed in 3-D, a partitioned relation
 //! that closes every node into a cycle, a symmetric adjacency, interval
 //! spans, counters, persistent names and a per-region capacity rule.
 
@@ -27,7 +27,7 @@ pub struct Node {
 }
 
 #[derive(WorthSchema)]
-#[worth(relation = "graph.next", from = Node, to = Node, orbit, same_partition, on_delete = cascade)]
+#[worth(relation = "graph.next", from = Node, to = Node, same_partition, on_delete = cascade)]
 pub struct Next;
 
 #[derive(WorthSchema)]
@@ -92,7 +92,7 @@ worth_program! {
 }
 
 #[test]
-fn spatial_graph_program_assembles_with_orbit_and_symmetric_laws() {
+fn spatial_graph_program_assembles_with_partition_and_symmetric_laws() {
     let program = ProgramDecl::of::<SpatialGraph>().expect("the graph assembles");
     assert_eq!(
         program
@@ -104,7 +104,7 @@ fn spatial_graph_program_assembles_with_orbit_and_symmetric_laws() {
         [("graph.region_capacity", "graph.node")]
     );
     let next = Next::RELATION;
-    assert!(next.has(GraphLaw::Orbit) && next.has(GraphLaw::SamePartition));
+    assert!(next.has(GraphLaw::SamePartition));
     assert!(next.has(GraphLaw::OnDelete(DeleteRule::Cascade)));
     // No delete rule declared: deleting an endpoint is blocked.
     assert!(!Adjacent::RELATION

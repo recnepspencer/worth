@@ -42,7 +42,6 @@ pub use producer::{
     Emits, Evaluation, MemoFootprint, ProducerDecl, Reproducibility, StageFootprint, WorthProducer,
 };
 pub use projection::WorthProjection;
-pub(crate) use query::operand_type;
 pub use query::{
     CompareOp, OrderDecl, ParamDecl, ParamOp, QueryAuthority, QueryDecl, QueryParam, WorthQuery,
 };
@@ -51,7 +50,5 @@ pub use record::{
     WorthRecord,
 };
 pub use relation::{IdentifiableRelation, RelationDecl, WorthRelation};
-pub use scheme::{
-    LineagePosture, NamedKind, NamingSchemeDecl, SplitRule, SplitsWith, WorthNamingScheme,
-};
+pub use scheme::{NamingSchemeDecl, SplitRule, SplitsWith, WorthNamingScheme};
 pub use written::{admit_written, reads_itself};

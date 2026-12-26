@@ -8,7 +8,7 @@ use std::sync::Arc;
 use worth_authz::{Ability, Grant, GrantTarget, Rights};
 use worth_home::{Home, HomeConfig};
 use worth_id::{BranchId, EntityId, SchemaAspectId, ScopeKey, TableId};
-use worth_relational::{Error, Tx, WalkDirection, MAIN};
+use worth_relational::{EdgeDirection, Error, Tx, MAIN};
 use worth_store::{RamDisk, RamMedia};
 use worth_value::{ManualClock, Timestamp, Value};
 
@@ -94,7 +94,7 @@ pub(super) fn held(home: &Home, branch: BranchId) -> Result<(Inputs, Outputs), E
         }
     }
     let found = view.entities(CELL, None)?;
-    let near = view.adjacent_many((NEAR, WalkDirection::Out), &found, usize::MAX)?;
+    let near = view.adjacent_many((NEAR, EdgeDirection::Out), &found, usize::MAX)?;
     inputs.near.extend(near.0);
     for (table, aspects) in DERIVED {
         for entity in view.entities(table, None)? {

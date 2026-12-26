@@ -1,4 +1,4 @@
-//! Differential checks against the ordinary eager grant projection.
+//! Forked grants through replacement, revocation and recovery.
 mod admission;
 mod retirement;
 mod review;
@@ -12,7 +12,7 @@ use worth_relational::{
 use worth_store::RamDisk;
 
 #[test]
-fn nested_grants_match_eager_copy_through_replacement_revocation_and_reopen() {
+fn nested_grants_keep_their_ceiling_through_replacement_revocation_and_reopen() {
     let disk = RamDisk::new();
     let clock = clock();
     let home = open(&disk, schema(), &clock);
@@ -46,10 +46,16 @@ fn nested_grants_match_eager_copy_through_replacement_revocation_and_reopen() {
             ForkNote::None,
         )
         .unwrap();
-    let eager: Vec<_> = source
-        .iter()
-        .filter_map(|g| ceiling.clamp(g, first))
-        .collect();
+    let rights = Rights::of(&[Ability::Enter, Ability::Fork]);
+    let limited =
+        |id, subject, b| Grant::allow(principal(id), principal(subject), rights, target(b));
+    let deny = |b| Grant::deny(principal(4), principal(40), all, target(b));
+    let eager = [
+        limited(1, 10, first),
+        limited(2, 20, first),
+        limited(3, 30, first),
+        deny(first),
+    ];
     assert_eq!(listed(&home, target(first)), eager);
     home.act(MAIN, |tx| {
         tx.grant(&grant(2, 200, first))?;
@@ -60,11 +66,7 @@ fn nested_grants_match_eager_copy_through_replacement_revocation_and_reopen() {
     let child = home
         .fork(first, DurabilityPolicy::PowerLossDurable, ForkNote::None)
         .unwrap();
-    let inherited = [eager[0], grant(2, 200, first), eager[3]];
-    let expected: Vec<_> = inherited
-        .iter()
-        .filter_map(|g| ForkGrantCeiling::inherit_all().clamp(g, child))
-        .collect();
+    let expected = [limited(1, 10, child), grant(2, 200, child), deny(child)];
     home.act(MAIN, |tx| tx.revoke(target(first), principal(2)))
         .unwrap();
     home.delete_branch(first, None, worth_home::DeleteNote::None)
@@ -93,10 +95,7 @@ fn nested_grants_match_eager_copy_through_replacement_revocation_and_reopen() {
             ForkNote::None,
         )
         .unwrap();
-    assert_eq!(
-        listed(&home, target(none)),
-        [ForkGrantCeiling::nothing().clamp(&actual[2], none).unwrap()]
-    );
+    assert_eq!(listed(&home, target(none)), [deny(none)]);
 }
 
 #[test]

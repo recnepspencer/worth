@@ -1,5 +1,5 @@
 //! A program after assembly: its declarations, lowered schemas and admitted
-//! query filters.
+//! query filters, derived formulas, merge conditions and gates.
 
 use std::collections::BTreeMap;
 
@@ -36,6 +36,7 @@ pub struct ProgramDecl {
     version: u16,
     parts: ProgramParts,
     schemas: BTreeMap<&'static str, SchemaDescriptor>,
+    expressions: Expressions,
     filters: BTreeMap<&'static str, RowFilter>,
     indexes: Vec<IndexDecl>,
     abilities: Rights,
@@ -52,7 +53,30 @@ fn check_effects(effects: &[EffectDecl]) -> Result<(), Error> {
     }
 }
 
+#[derive(Clone, Debug, Default)]
+pub(super) struct Expressions {
+    pub(super) formulas: BTreeMap<(&'static str, usize), crate::Formula>,
+    pub(super) conditions: BTreeMap<(&'static str, usize), crate::ManualCondition>,
+    pub(super) gates: BTreeMap<(&'static str, &'static str), crate::LoweredGate>,
+}
 impl ProgramDecl {
+    /// The compiled derivation of an entity field.
+    pub fn derivation(&self, entity: &'static str, index: usize) -> Option<&crate::Formula> {
+        self.expressions.formulas.get(&(entity, index))
+    }
+    /// The compiled escalation predicate of a manual field.
+    pub fn manual_condition(
+        &self,
+        entity: &'static str,
+        index: usize,
+    ) -> Option<&crate::ManualCondition> {
+        self.expressions.conditions.get(&(entity, index))
+    }
+    /// Gate names are local to their branch policy.
+    pub fn gate(&self, policy: &'static str, name: &'static str) -> Option<&crate::LoweredGate> {
+        self.expressions.gates.get(&(policy, name))
+    }
+
     /// Checks and lowers `parts` as the program `name` at `version`.
     pub fn assemble(name: &'static str, version: u16, parts: &ProgramParts) -> Result<Self, Error> {
         check_name(name)?;
@@ -63,7 +87,8 @@ impl ProgramDecl {
         super::pairs::check(&catalog)?;
         check_classes(&catalog)?;
         super::references::check(&catalog)?;
-        check_formulas(&catalog)?;
+        let mut expressions = Expressions::default();
+        check_formulas(&catalog, &mut expressions)?;
         let mut indexes = parts
             .indexes
             .iter()
@@ -71,10 +96,8 @@ impl ProgramDecl {
             .copied()
             .collect();
         let filters = check_uses(&catalog, &mut indexes)?;
-        // Governance names its refusal first: a scheme declared wrongly is
-        // refused as such before it is refused as not lowered yet.
         let abilities = check_governance(&catalog)?;
-        check_policies(&catalog, abilities)?;
+        check_policies(&catalog, abilities, &mut expressions)?;
         let produced = check_storage(&catalog, &filters)?;
         // Every list is named here, so a new one states whether it lowers
         // to a schema.
@@ -120,6 +143,7 @@ impl ProgramDecl {
             parts: *parts,
             schemas,
             filters,
+            expressions,
             indexes,
             abilities,
             produced,
@@ -249,7 +273,7 @@ impl ProgramDecl {
     }
 
     /// Every index: those declared as index types, then those declared on
-    /// entity and record fields, then ordered probes required on unique
+    /// entity fields, then ordered probes required on unique
     /// keys, each named by the first query that required it.
     pub fn indexes(&self) -> &[IndexDecl] {
         &self.indexes

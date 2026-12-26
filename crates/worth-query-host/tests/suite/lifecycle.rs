@@ -1,5 +1,5 @@
 //! Close refuses while holders live and reports them; transitions demand
-//! their ability; compute jobs meter, cancel and resume; keyed runs commit
+//! their ability; compute jobs meter and cancel; keyed runs commit
 //! once; commit diffs name the rows that changed.
 
 use worth_query_host::{
@@ -60,47 +60,6 @@ fn program_transition_demands_the_declared_ability() {
         .unwrap()
         .exists(migrated)
         .unwrap());
-}
-
-#[test]
-fn compute_job_checkpoints_and_resumes_and_stops_when_cancelled() {
-    let (_home, session) = editor_home();
-    session
-        .act::<Edit, _>(Run::Fresh, session.principal(), None, |w| {
-            w.insert(part("bolt", 1, 1))
-        })
-        .and_then(Acted::executed)
-        .unwrap();
-    let job = session
-        .compute_job("tally", super::fixture::budget(1_000, u64::MAX))
-        .unwrap();
-    let (first, ledger) = job
-        .run(|ctx| {
-            assert!(ctx.resumed().is_none());
-            ctx.charge(10, 0)?;
-            ctx.checkpoint(b"half")?;
-            Ok(5u32)
-        })
-        .unwrap();
-    assert_eq!((first, ledger.work_units()), (5, 10));
-    let again = session
-        .compute_job("tally", super::fixture::budget(1_000, u64::MAX))
-        .unwrap();
-    let resumed = again
-        .run(|ctx| Ok(ctx.resumed().map(<[u8]>::to_vec)))
-        .unwrap()
-        .0;
-    assert_eq!(resumed.as_deref(), Some(&b"half"[..]));
-    again.cancellation().cancel();
-    assert!(again
-        .run(|ctx| ctx.check_stop())
-        .unwrap_err()
-        .stop()
-        .is_some());
-    let over = session
-        .compute_job("over", super::fixture::budget(5, u64::MAX))
-        .unwrap();
-    assert!(over.run(|ctx| ctx.charge(10, 0)).is_err());
 }
 
 #[test]
@@ -222,13 +181,13 @@ fn transaction_feed_reports_batches_and_undo() {
 }
 
 #[test]
-fn cancelling_an_ordered_child_preserves_the_last_settled_checkpoint() {
+fn ordered_children_share_cancellation_and_the_run_budget() {
     use worth_query_host::{CancelHandle, ChargedBytes, ExecutionStop};
 
     let (_home, session) = editor_home();
     let launch = || {
         session
-            .compute_job("ordered", super::fixture::budget(5, u64::MAX))
+            .compute_job(super::fixture::budget(5, u64::MAX))
             .unwrap()
     };
     let job = launch();
@@ -238,7 +197,7 @@ fn cancelling_an_ordered_child_preserves_the_last_settled_checkpoint() {
             child.charge(2, ChargedBytes::ZERO)?;
             Ok::<_, Error>(item)
         })?;
-        ctx.checkpoint(&settled)?;
+        assert_eq!(settled, [1, 2]);
         let pending = ctx.work().map_ordered(&[3u8, 4], |child, &item| {
             if item == 3 {
                 cancel.cancel();
@@ -248,13 +207,12 @@ fn cancelling_an_ordered_child_preserves_the_last_settled_checkpoint() {
             Ok::<_, Error>(item)
         });
         assert_eq!(pending.unwrap_err().stop(), Some(ExecutionStop::Cancelled));
-        ctx.checkpoint(&[3, 4])
+        Ok(())
     });
     assert_eq!(stopped.unwrap_err().stop(), Some(ExecutionStop::Cancelled));
-    let resumed = launch();
-    let (_, ledger) = resumed
+    let fresh = launch();
+    let (_, ledger) = fresh
         .run(|ctx| {
-            assert_eq!(ctx.resumed(), Some([1, 2].as_slice()));
             ctx.charge(1, 0)?;
             ctx.work()
                 .map_ordered(&[3, 4], |child, _| child.charge(2, ChargedBytes::ZERO))?;
@@ -262,7 +220,7 @@ fn cancelling_an_ordered_child_preserves_the_last_settled_checkpoint() {
         })
         .unwrap();
     assert_eq!(ledger.work_units(), 5);
-    let over = resumed.run(|ctx| {
+    let over = fresh.run(|ctx| {
         ctx.charge(2, 0)?;
         Ok(ctx
             .work()

@@ -7,9 +7,8 @@
 use worth_authz::{BranchPolicyId, FieldPolicy, GateId};
 use worth_id::{SchemaAspectId, TableId};
 use worth_relational::{
-    AspectDecl, BranchPolicyDecl, DerivedDecl, DerivedOutput, Error, FollowHop, GateDecl,
-    InvariantFollow, InvariantScope, LinkedInput, RelationDecl, Schema, SchemaBuilder,
-    WalkDirection,
+    AspectDecl, BranchPolicyDecl, DerivedDecl, DerivedOutput, EdgeDirection, Error, FollowHop,
+    GateDecl, InvariantFollow, InvariantScope, LinkedInput, RelationDecl, Schema, SchemaBuilder,
 };
 use worth_value::GraphLaw;
 
@@ -139,7 +138,7 @@ fn readers_of_emitted_rows_form_no_cycle_and_keep_no_stage() {
 
 /// A gate over uses following `hops` to rows it reads `reads` of.
 fn gated(
-    hops: &[(u32, WalkDirection, TableId)],
+    hops: &[(u32, EdgeDirection, TableId)],
     reads: &[SchemaAspectId],
 ) -> Result<Schema, Error> {
     let hops = (hops.iter())
@@ -167,12 +166,12 @@ fn gated(
 #[test]
 fn a_gate_follows_only_released_links_to_public_projections() {
     let state = [
-        (USES, WalkDirection::Out, PART),
-        (STATE_OF, WalkDirection::In, STATE),
+        (USES, EdgeDirection::Out, PART),
+        (STATE_OF, EdgeDirection::In, STATE),
     ];
     gated(&state, &[SIZE]).unwrap();
     // A gate judges every row it reaches, so its links need not be sole.
-    let listed = [(LISTS, WalkDirection::Out, PART), state[1]];
+    let listed = [(LISTS, EdgeDirection::Out, PART), state[1]];
     gated(&listed, &[SIZE]).unwrap();
     for reads in [&[COST][..], &[SIZE, COST], &[]] {
         refused(gated(&state, reads), "only public projections");
@@ -180,8 +179,8 @@ fn a_gate_follows_only_released_links_to_public_projections() {
     // The part between two uses holds the second link.
     let through = [
         state[0],
-        (SAMPLE, WalkDirection::Out, USE),
-        (SHOWN_OF, WalkDirection::In, SHOWN),
+        (SAMPLE, EdgeDirection::Out, USE),
+        (SHOWN_OF, EdgeDirection::In, SHOWN),
     ];
     refused(
         gated(&through, &[VIEW]),

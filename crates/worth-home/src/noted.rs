@@ -7,7 +7,7 @@ mod edits;
 use super::{
     publish::Receipt,
     record_edit::{governing, Records},
-    Home, RecordChange,
+    Home,
 };
 use crate::Error;
 use worth_authz::{Ability, Audience, BranchOperation, BranchProtection, ProtectionRule};
@@ -16,7 +16,7 @@ use worth_relational::{
     admit, fork_plane, protection_key, require_branch_right, require_branch_unmoved,
     BranchSharingRow, DbRoot, DeleteBranchOp, DurabilityPolicy, ExpectedHeadToken,
     ExpectedSharingToken, ForkGrantCeiling, ForkHistoryLineOp, ForkOp, GatePass, GatedOp,
-    LoggedWrite, RefOp, RootDelta, WriteRecordsOp,
+    LoggedWrite, RefOp, RootDelta,
 };
 
 pub enum ForkNote {
@@ -345,18 +345,4 @@ pub(super) fn deletable(root: &DbRoot, branch: BranchId) -> Result<(), Error> {
         return Err(Error::GestureActive(open));
     }
     Ok(())
-}
-impl Home {
-    pub fn change_records(&self, change: RecordChange) -> Result<Receipt, Error> {
-        let pass = admit::<WriteRecordsOp>(&self.shared.admission)?;
-        self.publish_home(&pass, super::lanes::LaneSet::none(), |root, _| {
-            let mut records = Records::new(root);
-            records.change(change)?;
-            let writes = records.settled(Vec::new())?;
-            Ok::<_, Error>(
-                (!writes.is_empty()).then_some((RootDelta::transaction(Vec::new(), writes), None)),
-            )
-        })?
-        .into_result()
-    }
 }

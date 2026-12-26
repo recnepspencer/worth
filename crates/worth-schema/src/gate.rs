@@ -10,24 +10,9 @@ use worth_id::{BranchId, CommitId, EntityId, SchemaAspectId, TableId};
 use super::invariant::{
     InvariantFollow, InvariantReads, InvariantRefusal, InvariantScope, OwnerEdge, ScopedRow,
 };
-use super::{AspectDecl, Error, IndexQuery, RelationDecl, WalkDirection};
+use super::{AspectDecl, EdgeDirection, Error, IndexQuery, RelationDecl};
 
-/// How a branch's ref moves.
-#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
-pub enum RefMove {
-    /// A commit sealed on the branch: an action, a pick, a reapplied
-    /// merge, an adoption, a firing, a reconcile or a program transition.
-    Commit,
-    /// A merge commit.
-    Merge,
-    /// The ref moves forward to the source head; no commit is made.
-    FastForward,
-    /// An undo or a redo: the ref moves to a commit it already has.
-    Rewind,
-    /// A commit sealed on the branch that reverts an earlier one.
-    Revert,
-}
-
+pub use worth_value::RefMove;
 /// The movement a gate decides: the branch whose ref moves, how it moves,
 /// the principal moving it (none for a movement bound to no principal)
 /// and, for a merge, the source head and the bases it lands from — the
@@ -65,7 +50,7 @@ pub struct GateRefusal {
 pub struct GateReads<'a> {
     pub work: &'a dyn Fn() -> u64,
     pub probe: &'a dyn Fn(SchemaAspectId, Option<EntityId>, IndexQuery) -> Option<Vec<ScopedRow>>,
-    pub before: &'a dyn Fn(u32, EntityId, super::WalkDirection) -> Option<Vec<EntityId>>,
+    pub before: &'a dyn Fn(u32, EntityId, super::EdgeDirection) -> Option<Vec<EntityId>>,
 }
 
 /// Decides a gate over the rows of its scope, in id order.
@@ -235,8 +220,8 @@ impl GateDecl {
                 let relation =
                     (relations.get(&hop.relation)).ok_or(Error::UnknownRelation(hop.relation))?;
                 let holder = match hop.direction {
-                    WalkDirection::Out => at,
-                    WalkDirection::In | WalkDirection::Both => at + 1,
+                    EdgeDirection::Out => at,
+                    EdgeDirection::In | EdgeDirection::Both => at + 1,
                 };
                 if !(holder == 0 || holder == follow.hops.len())
                     || !relation.disclosed_with_source(aspects)

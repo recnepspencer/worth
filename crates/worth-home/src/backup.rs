@@ -158,7 +158,7 @@ pub(super) fn load_base(
     deployment: [u8; 32],
     release: [u8; 32],
     schema: &Schema,
-    inspection: (RecoveryLimits, Option<worth_store::BlobStore>),
+    inspection: (RecoveryLimits, Option<worth_store::BlobReadView>),
 ) -> Result<(DbRoot, CheckpointReport), Error> {
     let (limits, blobs) = inspection;
     let cut = base.receipt().cut;

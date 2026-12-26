@@ -5,7 +5,7 @@
 //! Declarations, lowering and refusals all name these types, so a law means
 //! the same thing from the declaring macro to the engine's refusal.
 
-use worth_id::TableId;
+use worth_id::{EntityId, ScopeKey, TableId};
 
 /// What deleting a relation's target does to the edges pointing at it.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
@@ -39,11 +39,6 @@ pub enum GraphLaw {
     CrossContext,
     /// Every edge `a -> b` has its mirror `b -> a`; writing one writes both.
     Symmetric,
-    /// Every entity has exactly one outgoing and one incoming edge, so the
-    /// relation partitions entities into closed orbits.
-    Orbit,
-    /// Every connected component (orbit) holds at most this many entities.
-    OrbitLimit(u64),
     /// Both endpoints live in the same partition.
     SamePartition,
     /// Every live target keeps at least this many incoming edges.
@@ -69,8 +64,6 @@ impl GraphLaw {
             Self::OnDelete(_) => 4,
             Self::CrossContext => 5,
             Self::Symmetric => 6,
-            Self::Orbit => 7,
-            Self::OrbitLimit(_) => 8,
             Self::SamePartition => 9,
             Self::MinReachability(_) => 10,
             Self::ReachableFrom(_) => 11,
@@ -88,7 +81,6 @@ impl GraphLaw {
             Self::OnDelete(_) | Self::Owned => GraphBreach::BlockedDelete,
             Self::CrossContext => GraphBreach::CrossContext,
             Self::Symmetric => GraphBreach::Symmetry,
-            Self::Orbit | Self::OrbitLimit(_) => GraphBreach::Orbit,
             Self::SamePartition => GraphBreach::SamePartition,
             Self::MinReachability(_) | Self::ReachableFrom(_) => GraphBreach::MinReachability,
         }
@@ -106,7 +98,6 @@ pub enum GraphBreach {
     BlockedDelete,
     CrossContext,
     Symmetry,
-    Orbit,
     SamePartition,
     MinReachability,
 }
@@ -122,7 +113,6 @@ impl GraphBreach {
             Self::BlockedDelete => "blocked-delete",
             Self::CrossContext => "same-context",
             Self::Symmetry => "symmetry",
-            Self::Orbit => "orbit",
             Self::SamePartition => "same-partition",
             Self::MinReachability => "minimum-reachability",
         }
@@ -167,4 +157,78 @@ pub enum MergeLaw {
     /// A value beats a clear and a clear beats absence; two different
     /// values conflict.
     PreferRicher,
+}
+
+/// The rows one check of a scoped invariant reads.
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub enum InvariantScope {
+    /// One row.
+    Row(EntityId),
+    /// Every owned child of one parent, over the invariant's owner edge.
+    ChildrenOf(EntityId),
+    /// Every row of the table placed in one disclosure scope.
+    Partition(ScopeKey),
+    /// Every row of the table.
+    Table,
+    /// The affected rows with prior images, including deletions.
+    Changed,
+}
+
+/// The most hops a followed path takes.
+pub const MAX_FOLLOW_HOPS: usize = 4;
+
+/// A row a movement changed, where it stood before the movement or where
+/// it stands after: its disclosure scope and, for an owned row, its parent.
+// v2-guard: plain-data
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub struct ChangedRow {
+    pub entity: EntityId,
+    pub scope: ScopeKey,
+    pub parent: Option<EntityId>,
+}
+
+impl ChangedRow {
+    pub fn new(entity: EntityId, scope: ScopeKey) -> Self {
+        Self {
+            entity,
+            scope,
+            parent: None,
+        }
+    }
+
+    #[must_use]
+    pub fn with_parent(self, parent: EntityId) -> Self {
+        Self {
+            parent: Some(parent),
+            ..self
+        }
+    }
+}
+
+/// How a branch's ref moves.
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub enum RefMove {
+    /// A commit sealed on the branch: an action, a pick, a reapplied
+    /// merge, an adoption, a firing, a reconcile or a program transition.
+    Commit,
+    /// A merge commit.
+    Merge,
+    /// The ref moves forward to the source head; no commit is made.
+    FastForward,
+    /// An undo or a redo: the ref moves to a commit it already has.
+    Rewind,
+    /// A commit sealed on the branch that reverts an earlier one.
+    Revert,
+}
+
+/// Which way a walk, or an invariant reading along a relation, follows
+/// the relation's edges.
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub enum EdgeDirection {
+    /// From an edge's source to its target.
+    Out,
+    /// From an edge's target to its source.
+    In,
+    /// Both ways.
+    Both,
 }

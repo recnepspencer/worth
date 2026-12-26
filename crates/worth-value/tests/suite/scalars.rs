@@ -96,3 +96,29 @@ fn binary32_orders_nan_last() {
         "{narrow:?}"
     );
 }
+
+#[test]
+fn unsigned_index_keys_preserve_scalar_order_across_zero() {
+    let times = [i64::MIN, -1, 0, 1, i64::MAX].map(Timestamp::from_unix_micros);
+    let ranks = times.map(Timestamp::sort_rank);
+    assert!(ranks.windows(2).all(|pair| pair[0] < pair[1]));
+    assert_eq!(ranks.map(Timestamp::from_sort_rank), times);
+    let floats = [
+        -f64::MAX,
+        -1.0,
+        -f64::MIN_POSITIVE,
+        0.0,
+        f64::MIN_POSITIVE,
+        1.0,
+        f64::MAX,
+    ]
+    .map(|v| CanonicalF64::from_f64(v).unwrap());
+    assert!(floats
+        .map(CanonicalF64::sort_rank)
+        .windows(2)
+        .all(|pair| pair[0] < pair[1]));
+    assert_eq!(
+        CanonicalF64::from_f64(-0.0).unwrap().sort_rank(),
+        CanonicalF64::ZERO.sort_rank()
+    );
+}

@@ -8,6 +8,8 @@ use worth_query_host as host;
 pub enum Error {
     Host(host::Error),
     Invalid,
+    #[cfg(feature = "http")]
+    InvalidPage,
     Unauthorized,
     Missing,
     TooLarge,
@@ -63,6 +65,8 @@ impl std::fmt::Display for Error {
         match self {
             Self::Host(error) => write!(f, "host refused: {error}"),
             Self::Invalid => f.write_str("invalid HTTP request"),
+            #[cfg(feature = "http")]
+            Self::InvalidPage => f.write_str("invalid page request"),
             Self::Unauthorized => f.write_str("request is not authenticated"),
             Self::Missing => f.write_str("resource not found"),
             Self::TooLarge => f.write_str("request body exceeds limit"),
@@ -129,6 +133,13 @@ impl Error {
                     json!({"code":"RELEASE_UNAVAILABLE","status":403}),
                 );
             }
+            Self::InvalidPage | Self::Host(host::Error::Cursor(_)) => (
+                400,
+                "INVALID_PAGE",
+                Validation,
+                false,
+                "Use the next cursor from this query and a limit from 1 to 1000.",
+            ),
             Self::Host(error) => {
                 let spec = error.spec();
                 if !spec.s8_oracle_safe {

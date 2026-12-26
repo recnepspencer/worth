@@ -7,7 +7,7 @@ use worth_query_decl::{
     WorthProducer, WorthProjection, WorthQuery, WorthRelation, WorthRow,
 };
 use worth_relational::{
-    EntityLineage, EntityName, NameSelection, ResolvedName, WalkDirection, WalkLimit,
+    EdgeDirection, EntityLineage, EntityName, NameSelection, ResolvedName, WalkLimit,
 };
 use worth_store::BlobReader;
 
@@ -287,7 +287,7 @@ pub trait SnapshotRead<P>: sealed::Source<P> {
     fn walk<R>(
         &self,
         from: EntityRef<R::From>,
-        direction: WalkDirection,
+        direction: EdgeDirection,
         limit: WalkLimit,
     ) -> Result<Walk<R::From>, Error>
     where

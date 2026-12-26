@@ -10,16 +10,12 @@ use worth_value::Timestamp;
 use super::{RowChange, RowKey, RowSpace, Scope, SystemCluster, NO_ITEM, PRESENCE};
 use crate::Error;
 
-fn ordered(at: Timestamp) -> u64 {
-    at.unix_micros().cast_unsigned() ^ (1 << 63)
-}
-
 fn timestamp(slot: u64) -> Timestamp {
-    Timestamp::from_unix_micros((slot ^ (1 << 63)).cast_signed())
+    Timestamp::from_sort_rank(slot)
 }
 
 pub(crate) fn expiry_key(at: Timestamp, subject: EntityId) -> RowKey {
-    let instant = EntityId::new(TableId::new(0), ordered(at), 0);
+    let instant = EntityId::new(TableId::new(0), at.sort_rank(), 0);
     RowKey::system(SystemCluster::LeaseExpiries, instant, PRESENCE).with_item(subject)
 }
 
@@ -69,7 +65,7 @@ impl RowSpace {
     /// The first lease deadline after `now`: one successor seek in the
     /// durable index, which is ordered by `(deadline, subject)`.
     pub fn lease_expiry(&self, now: Timestamp) -> Result<Option<Timestamp>, Error> {
-        let Some(start) = ordered(now).checked_add(1) else {
+        let Some(start) = now.sort_rank().checked_add(1) else {
             return Ok(None);
         };
         self.1.answer(now, || {
