@@ -183,7 +183,7 @@ impl<P> PinnedSnapshot<P> {
         let identity = call.enter(pinned, decl, &reading)?;
         // Nested demands come back through this same root. An unpublished
         // view may answer from a committed memo that its changes leave
-        // valid. It never writes one, advances versions or joins a flight.
+        // valid. It never writes one, advances the branch graph or joins a flight.
         if pinned.is_attempt() {
             let disclosure = MemoDisclosure::capture(pinned)?;
             if !decl.requires_fresh_occurrence()

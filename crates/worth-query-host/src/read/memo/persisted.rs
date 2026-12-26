@@ -2,9 +2,9 @@
 //! [`MemoWriter`]. One spine memo row per
 //! recipe, audience and footprint stores the full binding, the branch and
 //! commit it was computed at, the declaration that wrote it and the typed
-//! output. The resident clock is disposable: after a restart, advance from
-//! that saved commit by the same disclosed diff as a resident reading. If
-//! it cannot be checked, recompute.
+//! output. After a restart, compare every observation against the saved
+//! commit before installing a resident graph node. Recompute when the
+//! comparison cannot be made.
 
 use std::marker::PhantomData;
 use std::sync::{Arc, Weak};

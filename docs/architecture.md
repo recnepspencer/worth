@@ -734,9 +734,10 @@ Inspection never publishes a revision or wakes subscribers.
 - `Home::produce_persisted` explicitly persists a reusable producer reading
   for a snapshot of that home. The spine memo row binds the full recipe,
   program version, disclosure posture, relation epoch and footprint to the
-  producing commit and output. After reopen, the same disclosed diff and
-  footprint versions used by the resident memo decide reuse. Losing the
-  base commit or exceeding the diff limit costs a recomputation. Ordinary
+  producing commit and output. After reopen, the first use compares the
+  recorded observations through the saved and current views. A match
+  installs a resident graph node. Publication tracks subsequent crossings
+  on that branch. Losing the base commit costs a recomputation. Ordinary
   `PinnedSnapshot::produce` remains a read with a resident cache.
 - `Home::fork_environment` names a durable preview of the captured session
   branch. Its branch reference shares a commit and two grant roots, the
