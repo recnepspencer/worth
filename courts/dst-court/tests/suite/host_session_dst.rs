@@ -28,6 +28,7 @@ mod observe;
 mod ops;
 mod plan;
 mod program;
+mod readings_dst;
 mod world;
 
 use std::cell::RefCell;

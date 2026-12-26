@@ -35,7 +35,7 @@ Modeled Rust paths:
     relation_epoch
 
 Unmodeled Rust paths: field policies on the settled row, and what an answer
-kept for later stores (`crates/worth-query-host/src/memo/dependency.rs`).
+kept for later stores (`crates/worth-query-host/src/memo/tail.rs`).
 
 Conformance: the release rule is replayed from
 `proofs/lean/composition/witnessed_settlement`. The epoch rule is replayed by

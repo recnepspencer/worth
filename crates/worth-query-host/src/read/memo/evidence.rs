@@ -6,20 +6,24 @@ use std::sync::Arc;
 
 use worth_authz::Rights;
 use worth_home::ReleaseFence;
-use worth_id::CommitId;
+use worth_id::{CommitId, EntityId, ScopeKey};
 use worth_query_decl::ProducerDecl;
 use worth_relational::ReadView;
 
-use super::Reading;
 use crate::disclose::Pinned;
 use crate::home::DisclosureFingerprint;
-use crate::memo::{Cached, Dependency};
+use crate::memo::{stored::Input, Cached, MemoField, Witness};
 use crate::Error;
 
 #[derive(Default)]
 pub(super) struct Evidence {
-    pub(super) inputs: BTreeSet<crate::memo::stored::Input>,
-    pub(super) dependencies: BTreeSet<Dependency>,
+    pub(super) session: worth_relational::ReadSession,
+    pub(super) completed: Option<Arc<worth_relational::RecordedReads>>,
+    pub(super) witnesses: Arc<BTreeSet<Witness>>,
+    witness_units: usize,
+    /// Direct causal inputs, recorded only while the call is traced.
+    pub(super) inputs: Arc<BTreeSet<Input>>,
+    pub(super) recording: crate::memo::Recording,
     pub(super) views: Vec<Arc<ReadView>>,
     pub(super) cached: Vec<Arc<ReadView>>,
     pub(super) incomplete: bool,
@@ -27,57 +31,96 @@ pub(super) struct Evidence {
 }
 
 impl Evidence {
-    /// What a demand of `reading` leaves its parent: the child's evidence
-    /// and the child's own reading.
-    pub(super) fn demanded(mut self, decl: ProducerDecl, reading: &Reading<'_>) -> Self {
+    pub(super) fn account(&mut self, pinned: &Pinned) {
+        let total = self.session.units() + self.witness_units + Input::units(self.inputs.len());
+        if !self.incomplete && !self.recording.resize(&pinned.core.memo, total) {
+            self.incomplete = true;
+            self.session = Default::default();
+            self.witnesses = Default::default();
+            self.inputs = Default::default();
+            self.recording = Default::default();
+        }
+    }
+    pub(super) fn observe(&mut self, pinned: &Pinned, field: MemoField) {
+        if pinned.is_attempt() || self.incomplete {
+            return;
+        }
+        self.incomplete |= super::record::lower(pinned, &mut self.session, &field).is_err();
+        self.account(pinned);
+    }
+    pub(super) fn input(&mut self, pinned: &Pinned, input: Input) {
+        if pinned.is_attempt() || self.incomplete {
+            return;
+        }
+        if Arc::make_mut(&mut self.inputs).insert(input) {
+            self.account(pinned);
+        }
+    }
+    /// What this demand leaves its parent. A named `output` stands for
+    /// everything it was computed from.
+    pub(super) fn demanded(
+        mut self,
+        decl: ProducerDecl,
+        output: Option<(EntityId, usize)>,
+    ) -> Self {
         self.incomplete |=
             decl.requires_fresh_occurrence() || (self.views.is_empty() && self.cached.is_empty());
-        if let Some((id, index)) = reading.output {
-            self.inputs = BTreeSet::from([crate::memo::stored::Input::Child(id, index)]);
+        if let Some((id, index)) = output {
+            self.inputs = Arc::new(BTreeSet::from([Input::Child(id, index)]));
         }
-        self.dependencies.insert(Dependency::Reading {
-            producer: decl.name(),
-            relation: reading.relation,
-            rows: reading.named_rows(),
-        });
         self
     }
-
-    /// Dependencies are a sorted set, so their union never depends on the
-    /// order demands are merged in.
-    pub(super) fn merge(&mut self, demand: Self) {
+    fn witness(&mut self, pinned: &Pinned, witness: Witness) {
+        if self.incomplete {
+            return;
+        }
+        let units = witness.units();
+        if Arc::make_mut(&mut self.witnesses).insert(witness) {
+            self.witness_units += units;
+            self.account(pinned);
+        }
+    }
+    pub(super) fn merge(&mut self, pinned: &Pinned, demand: Self) {
         self.incomplete |= demand.incomplete;
         self.pending.merge(demand.pending);
         self.cached.extend(demand.cached);
         self.views.extend(demand.views);
-        self.inputs.extend(demand.inputs);
-        self.dependencies.extend(demand.dependencies);
+        if self.incomplete || pinned.is_attempt() {
+            return;
+        }
+        if let Some(reads) = demand.completed {
+            self.session.include(&reads);
+        } else {
+            self.session.include(&demand.session.finish());
+        }
+        drop(demand.recording);
+        if !demand.inputs.is_empty() {
+            Arc::make_mut(&mut self.inputs).extend(demand.inputs.iter().copied());
+        }
+        self.account(pinned);
+        for witness in demand.witnesses.iter().cloned() {
+            self.witness(pinned, witness);
+        }
     }
-
-    /// Takes over `cached`, released through the view that
-    /// [relies](MemoDisclosure::relying) on what it read.
     pub(super) fn hit(&mut self, cached: &Cached, view: Arc<ReadView>) {
-        self.inputs.clone_from(&cached.inputs);
-        self.dependencies.clone_from(&cached.dependencies);
-        // Only single-posture answers can be published. All their views
-        // reduce to one exact fence at this pin, including after reopen.
+        self.completed = Some(cached.reads.clone());
+        self.witnesses = cached.witnesses.clone();
+        self.inputs = cached.inputs.clone();
         self.cached.push(view);
     }
-
-    /// Keeps the views one computation read through, and the witnesses it
-    /// relied on beside its answer. The head can hide a settled row from an
-    /// older pin and show it again with no key moving, so where rows are
-    /// settled only an answer computed at the head is anyone else's.
-    pub(super) fn computed(&mut self, own: Vec<Arc<ReadView>>) {
+    pub(super) fn computed(&mut self, pinned: &Pinned, own: Vec<Arc<ReadView>>) {
         for view in &own {
             self.incomplete |= head_decides(view);
-            let read = view.witnesses_read().into_iter();
-            self.dependencies
-                .extend(read.map(|(entity, scope, needed)| Dependency::Witness {
-                    entity,
-                    scope,
-                    needed: needed.stored(),
-                }));
+            for (entity, scope, needed) in view.witnesses_read() {
+                self.witness(
+                    pinned,
+                    Witness {
+                        entity,
+                        scope,
+                        needed: needed.stored(),
+                    },
+                );
+            }
         }
         self.views.extend(own);
     }
@@ -141,7 +184,10 @@ impl MemoDisclosure {
         pinned: &Pinned,
         cached: &Cached,
     ) -> Result<Option<Arc<ReadView>>, Error> {
-        let Some(read) = witnesses(&cached.dependencies) else {
+        let read = witnesses(
+            (cached.witnesses.iter()).map(|w| (w.entity, w.scope, (w.needed.0, &w.needed.1[..]))),
+        );
+        let Some(read) = read else {
             return Ok(None);
         };
         if read.is_empty() {
@@ -183,20 +229,12 @@ fn hands_over(pinned: &Pinned, view: &ReadView) -> Result<bool, Error> {
 }
 
 /// Reconstruct exactly the same authorization obligations for reuse and inspection.
-pub(super) fn witnesses(
-    dependencies: &BTreeSet<Dependency>,
-) -> Option<Vec<(worth_id::EntityId, worth_id::ScopeKey, Rights)>> {
-    let mut read = Vec::new();
-    for dependency in dependencies {
-        if let Dependency::Witness {
-            entity,
-            scope,
-            needed: (builtin, domain),
-        } = dependency
-        {
-            let needed = Rights::from_stored(*builtin, domain.iter().copied())?;
-            read.push((*entity, *scope, needed));
-        }
-    }
-    Some(read)
+pub(super) fn witnesses<'a>(
+    read: impl Iterator<Item = (EntityId, ScopeKey, (u64, &'a [u64]))>,
+) -> Option<Vec<(EntityId, ScopeKey, Rights)>> {
+    read.map(|(entity, scope, (builtin, domain))| {
+        let needed = Rights::from_stored(builtin, domain.iter().copied())?;
+        Some((entity, scope, needed))
+    })
+    .collect()
 }

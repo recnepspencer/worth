@@ -24,6 +24,19 @@ F = "RelationalSignalComposition.lean"
 W = "RouteWriteSets.lean"
 R = "RegionCrossing.lean"
 MUTANTS: list[tuple[str, str, str, str]] = [
+    ('drop edges on closure', 'ReadingMarks.lean', 'key :: seen', 'if seen.isEmpty then [key] else seen'),
+    ('first crossing only', 'ReadingMarks.lean', 'xs.foldl mark []', '(xs.take 1).foldl mark []'),
+    ('skip flagged nodes', 'ReadingMarks.lean', 'key :: seen', 'if seen.length > 0 then seen else key :: seen'),
+    ('clear at old pin', 'ReadingMarks.lean', ':= seen\ndef advance', ':= []\ndef advance'),
+    ('reuse undo position', 'ReadingMarks.lean', 'position + 1', 'if _undo then position else position + 1'),
+    ('ignore projected height', 'ReadingMarks.lean', 's.height,', '0,'),
+    ('sort neighbours', 'ReadingMarks.lean', 's.neighbours.take limit', 's.neighbours.mergeSort.take limit'),
+    ('batch identities only', 'ReadingMarks.lean', 's.batches.flatten.take limit', '(s.batches.flatten.take limit).map Prod.fst'),
+    ('omit truncation', 'ReadingMarks.lean', 'decide (limit < s.batches.flatten.length)', 'false'),
+    ('per-source limit', 'ReadingMarks.lean', 's.batches.flatten.take limit', '(s.batches.map (fun xs => xs.take limit)).flatten'),
+    ('omit zero-read child', 'ReadingMarks.lean', 's.children,', '([] : List Nat),'),
+    ('cluster-specific table', 'ReadingMarks.lean', 's.table,', '(if s.lane == 0 then s.table else 0),'),
+    ('global lane only', 'ReadingMarks.lean', 's.lane)', '0)'),
     ("range: a commit may be stamped no newer than a row it finds", F,
      "def Predates (r : Rows) (s : Nat) : Prop := ∀ k v, r k = some v → v < s",
      "def Predates (r : Rows) (s : Nat) : Prop := ∀ k v, r k = some v → v ≤ s"),

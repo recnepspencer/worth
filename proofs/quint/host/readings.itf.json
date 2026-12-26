@@ -1,0 +1,12 @@
+{
+  "vars": ["s", "result"],
+  "states": [
+    {},
+    { "op": "wait", "value": 2, "nodes": 0, "staged": 0 },
+    { "op": "refuse", "value": 1, "nodes": 0, "staged": 0 },
+    { "op": "unwind", "value": 0, "nodes": 0, "staged": 0 },
+    { "op": "batch", "value": 2, "nodes": 2, "staged": 0 },
+    { "op": "drop", "value": 0, "nodes": 0, "staged": 0 },
+    { "op": "full", "value": 2, "nodes": 0, "staged": 2 }
+  ]
+}

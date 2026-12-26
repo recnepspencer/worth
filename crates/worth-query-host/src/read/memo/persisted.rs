@@ -2,9 +2,9 @@
 //! [`MemoWriter`]. One spine memo row per
 //! recipe, audience and footprint stores the full binding, the branch and
 //! commit it was computed at, the declaration that wrote it and the typed
-//! output. The resident clock is disposable: after a restart, advance from
-//! that saved commit by the same disclosed diff as a resident reading. If
-//! it cannot be checked, recompute.
+//! output. After a restart, compare every observation against the saved
+//! commit before installing a resident graph node. Recompute when the
+//! comparison cannot be made.
 
 use std::marker::PhantomData;
 use std::sync::{Arc, Weak};
@@ -15,13 +15,13 @@ use worth_query_decl::{Declares, Evaluation, Producer, ProducerDecl, WorthProduc
 use super::{
     dependencies,
     keys::{footprint, recipe},
-    Call, Confined, Inherited, MemoDisclosure, PinnedSnapshot, ProduceError, Reading, Versions,
+    Call, Confined, Inherited, MemoDisclosure, PinnedSnapshot, ProduceError, Reading,
 };
 use crate::disclose::Pinned;
 use crate::home::{Core, Home, IsolatedHome};
 use crate::lifecycle::FrontDoorOp;
 use crate::memo::stored::{self, MemoBinding};
-use crate::memo::{Cached, Dependency, FlightKey, Landed, Lookup, MemoStore};
+use crate::memo::{Cached, FlightKey, Landed, Lookup, MemoField, MemoStore};
 use crate::schema::{digest_u32_after_u64, digest_u64};
 use crate::Error;
 
@@ -223,10 +223,7 @@ impl Slot {
             .framed(program.name().as_bytes())
             .u64(u64::from(program.version()))
             .fixed(&disclosure.view.relation_epoch().to_bytes());
-        // Constant versions identify the footprint independently of the
-        // process-local clock. The saved commit supplies the real versions.
-        let base = Versions::fresh(CommitId::from_bytes([0; 32]));
-        let binding = footprint(pinned, decl, reading, &base, recipe)?.finish();
+        let binding = footprint(pinned, decl, reading, recipe)?.finish();
         let id = EntityId::new(
             SystemTable::HostRecords.table(),
             digest_u64(&binding),
@@ -245,33 +242,31 @@ impl Slot {
         decl: ProducerDecl,
         reading: &Reading<'_>,
     ) -> Result<Option<Cached>, Error> {
-        let Some(cached) = self.row(pinned)? else {
+        let Some(cached) = self.row(pinned, (decl, reading))? else {
             return Ok(None);
         };
-        let valid = self.stands(pinned, (decl, reading), &cached)?;
+        let valid = self.stands(pinned, &cached)?;
         Ok(valid.then_some(cached))
     }
 
     /// The row in this slot, at whatever commit it was computed.
-    fn row(&self, pinned: &Pinned) -> Result<Option<Cached>, Error> {
-        let row = pinned.core.rel.memo(self.id, OUTPUT)?;
-        Ok(row.and_then(|row| stored::decode(&pinned.core.program, self.binding, &row)))
-    }
-
-    /// Reopening a footprint can cross a revocation. Validate before
-    /// decoding and again at handoff, as for a resident candidate.
-    fn stands(
+    fn row(
         &self,
         pinned: &Pinned,
-        direct: (ProducerDecl, &Reading<'_>),
-        cached: &Cached,
-    ) -> Result<bool, Error> {
-        Ok(dependencies::valid(
-            pinned,
-            &self.disclosure,
-            (cached.from, &cached.dependencies),
-            Some(direct),
-        )? && self.disclosure.current(pinned)?)
+        (decl, reading): (ProducerDecl, &Reading<'_>),
+    ) -> Result<Option<Cached>, Error> {
+        let row = pinned.core.rel.memo(self.id, OUTPUT)?;
+        let Some((from, value, inputs, fields)) =
+            row.and_then(|row| stored::decode(&pinned.core.program, self.binding, &row))
+        else {
+            return Ok(None);
+        };
+        super::tail::restore(pinned, (decl, reading), from, (value, inputs), fields)
+    }
+
+    fn stands(&self, pinned: &Pinned, cached: &Cached) -> Result<bool, Error> {
+        Ok(dependencies::durable(pinned, &self.disclosure, cached)?
+            && self.disclosure.current(pinned)?)
     }
 
     /// The commit of the row that makes a save from `pinned` needless: one
@@ -282,10 +277,10 @@ impl Slot {
         pinned: &Pinned,
         direct: (ProducerDecl, &Reading<'_>),
     ) -> Result<Option<CommitId>, Error> {
-        let Some(cached) = self.row(pinned)? else {
+        let Some(cached) = self.row(pinned, direct)? else {
             return Ok(None);
         };
-        let keep = self.stands(pinned, direct, &cached)?
+        let keep = self.stands(pinned, &cached)?
             || (pinned.core)
                 .try_open_view(pinned.branch(), pinned.reader, None)?
                 .map(|head| head.view.outranks(cached.from, pinned.commit()))
@@ -357,7 +352,7 @@ impl Slot {
                 match MemoStore::acquire(&pinned.core.memo, FlightKey::Save(binding))? {
                     Lookup::Lead(claim) => break Some(claim),
                     Lookup::Landed(Landed::Saved(at)) if at == pinned.commit() => break None,
-                    Lookup::Landed(_) | Lookup::Resident(_) | Lookup::Retry => {}
+                    Lookup::Landed(_) | Lookup::Retry => {}
                 }
             };
             let Some(claim) = claim else {
@@ -366,6 +361,17 @@ impl Slot {
             if let Some(at) = slot.superseding(pinned, direct)? {
                 claim.saved(at);
             } else if slot.disclosure.current(pinned)? {
+                let Some(mut fields) = super::tail::fields(pinned, direct, &save.cached)? else {
+                    continue;
+                };
+                if save.output.is_some() {
+                    // Inspection opens the row without the reading that wrote it.
+                    fields.insert(MemoField::Reading {
+                        producer: save.decl.name(),
+                        relation: save.relation,
+                        rows: save.rows.clone(),
+                    });
+                }
                 let row = stored::encode(
                     &pinned.core.program,
                     save.decl,
@@ -373,11 +379,7 @@ impl Slot {
                     (pinned.commit(), &save.cached),
                     save.output
                         .map(|out| (super::trace::audience(&slot.disclosure), out)),
-                    &Dependency::Reading {
-                        producer: save.decl.name(),
-                        relation: save.relation,
-                        rows: save.rows,
-                    },
+                    &fields,
                 )?;
                 claims.push(claim);
                 writes.push((slot.id, Some(row)));

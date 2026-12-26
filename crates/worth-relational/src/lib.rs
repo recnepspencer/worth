@@ -35,6 +35,7 @@ mod lifecycle;
 mod memo;
 mod naming;
 mod pages;
+mod readings;
 mod regions;
 mod rows;
 mod schedule;
@@ -125,6 +126,10 @@ pub use git::{
     WALK_BUDGET,
 };
 pub use indexes::text_policy;
+pub use readings::{
+    Candidate, ReadSession, ReadingId, ReadingKey, ReadingLease, Readings, ReadsToCompare,
+    RecipeStamp, RecordedRead, RecordedReads, Standing,
+};
 pub use regions::RowRegions;
 mod keyed;
 pub use keyed::{retention_watermark, validate_keyed_row, KeyDecision, NEVER_RETIRED};
