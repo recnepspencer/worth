@@ -125,7 +125,7 @@ pub(crate) fn producer(program: &ProgramDecl, name: &str) -> Option<ProducerDecl
 
 /// Appends `deps` as ordinary typed fields. The enclosing slot binds
 /// program, audience and epoch. Each child binds its own recipe version
-/// and schema.
+/// and output identity. Fieldless types can share a schema digest.
 fn encode_dependencies(
     program: &ProgramDecl,
     decl: ProducerDecl,
@@ -137,7 +137,7 @@ fn encode_dependencies(
             let decl = producer(program, name).ok_or(Error::Undeclared { name })?;
             row.push(Value::Text(name.into()));
             row.push(Value::UInt(decl.version().into()));
-            row.push(Value::UInt(decl.output().schema_digest()));
+            row.push(Value::UInt(decl.output().identity_tag()));
             Ok(())
         };
         match dep {
@@ -173,7 +173,7 @@ fn encode_dependencies(
                 row.extend([
                     Value::Text(decl.name().into()),
                     Value::UInt(decl.version().into()),
-                    Value::UInt(decl.output().schema_digest()),
+                    Value::UInt(decl.output().identity_tag()),
                 ]);
                 row.extend([Value::Text("".into()), Value::Bool(true)]);
                 row.extend(targets.iter().copied().map(Value::Entity));
@@ -311,7 +311,7 @@ fn decode_dependencies(
             return None;
         };
         let decl = producer(program, name)?;
-        if *version != u64::from(decl.version()) || *schema != decl.output().schema_digest() {
+        if *version != u64::from(decl.version()) || *schema != decl.output().identity_tag() {
             return None;
         }
         let dep = match rest {
