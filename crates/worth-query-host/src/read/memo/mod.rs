@@ -29,7 +29,7 @@ pub use persisted::MemoWriter;
 
 use super::PinnedSnapshot;
 use crate::disclose::Pinned;
-use crate::memo::{Cached, Dependency, FlightKey, Lookup, MemoStore, Versions};
+use crate::memo::{Cached, Dependency, FlightKey, Landed, Lookup, MemoStore, Versions};
 use crate::Error;
 
 /// How many disclosed diffs one page of a comparison buffers. It bounds
@@ -226,8 +226,8 @@ impl<P> PinnedSnapshot<P> {
             if disclosure.current(pinned)? {
                 let mut promote = false;
                 let cached = match lookup {
-                    Some(Lookup::Resident(value) | Lookup::Shared(value)) => value,
-                    Some(Lookup::Retry) => continue,
+                    Some(Lookup::Resident(value) | Lookup::Landed(Landed::Value(value))) => value,
+                    Some(Lookup::Retry | Lookup::Landed(Landed::Saved(_))) => continue,
                     Some(Lookup::Lead(leader)) => {
                         // A persisting call already missed its slot above.
                         let durable = match &slot {

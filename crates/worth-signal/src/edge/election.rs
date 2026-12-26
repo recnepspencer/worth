@@ -1,0 +1,204 @@
+//! Who leads each key, who waits for whom, and which waits could never end.
+//!
+//! A flight is one leader's work on one key. It ends when its leader's
+//! [`Leading`] drops, whether an outcome was left first or not, so a leader
+//! that unwinds wakes its waiters exactly as one that lands.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::{Arc, OnceLock};
+
+use crate::Error;
+
+/// The flights in progress and the workers waiting threads handed work to.
+pub struct Election<K, V, W> {
+    flights: BTreeMap<K, Flight<V, W>>,
+    /// Each entered worker with the lineage it works for, in entry order.
+    entered: Vec<(W, Lineage<W>)>,
+    /// Orders elections and forks, so a worker holds up only what its
+    /// parent began before handing out the work.
+    clock: u64,
+}
+
+struct Flight<V, W> {
+    leader: W,
+    since: u64,
+    landing: Landing<V>,
+    waiters: Vec<W>,
+}
+
+impl<V, W> Flight<V, W> {
+    fn has_ended(&self) -> bool {
+        self.landing.ended.get().is_some()
+    }
+}
+
+/// The lead of one flight. Dropping it ends the flight.
+pub struct Leading {
+    ended: Arc<OnceLock<()>>,
+}
+
+impl Drop for Leading {
+    fn drop(&mut self) {
+        // Only this lead ever sets it.
+        let _first = self.ended.set(());
+    }
+}
+
+/// Where a flight will land. Holding one keeps nothing from landing.
+#[must_use = "a waiter that does not wait should not have joined"]
+pub struct Landing<V> {
+    ended: Arc<OnceLock<()>>,
+    outcome: Arc<OnceLock<V>>,
+}
+
+impl<V> Landing<V> {
+    fn new() -> Self {
+        Self {
+            ended: Arc::default(),
+            outcome: Arc::new(OnceLock::new()),
+        }
+    }
+
+    fn share(&self) -> Self {
+        Self {
+            ended: self.ended.clone(),
+            outcome: self.outcome.clone(),
+        }
+    }
+}
+
+impl<V: Clone> Landing<V> {
+    /// Blocks until the leader lands, and answers with its outcome. `None`
+    /// when it left none: join again, and one of the waiters leads. Release
+    /// the table first, since the leader needs it to land.
+    pub fn wait(self) -> Option<V> {
+        self.ended.wait();
+        self.outcome.get().cloned()
+    }
+}
+
+/// A waiter's leave for others to work on its behalf, from the moment it
+/// handed the work out.
+#[derive(Clone, Copy)]
+pub struct Lineage<W> {
+    parent: W,
+    since: u64,
+}
+
+/// A caller's place in a flight.
+pub enum Seat<V> {
+    Lead(Leading),
+    Wait(Landing<V>),
+}
+
+impl<K: Ord + Clone, V, W: Copy + Eq> Election<K, V, W> {
+    pub fn new() -> Self {
+        Self {
+            flights: BTreeMap::new(),
+            entered: Vec::new(),
+            clock: 0,
+        }
+    }
+
+    pub fn join(&mut self, key: &K, caller: W) -> Result<Seat<V>, Error> {
+        if self.live(key).is_some() {
+            if self.waits_for(key, caller) {
+                return Err(Error::WaitCycle);
+            }
+            if let Some(flight) = self.flights.get_mut(key) {
+                flight.waiters.push(caller);
+                return Ok(Seat::Wait(flight.landing.share()));
+            }
+        }
+        let landing = Landing::new();
+        let leading = Leading {
+            ended: landing.ended.clone(),
+        };
+        let flight = Flight {
+            leader: caller,
+            since: self.tick(),
+            landing,
+            waiters: Vec::new(),
+        };
+        self.flights.insert(key.clone(), flight);
+        Ok(Seat::Lead(leading))
+    }
+
+    /// Ends `leading`'s flight on `key`, unless `key` is led by another.
+    pub fn land(&mut self, key: &K, leading: Leading, outcome: Option<V>) {
+        let flight = self.flights.get(key);
+        if flight.is_some_and(|flight| Arc::ptr_eq(&flight.landing.ended, &leading.ended))
+            && let Some(flight) = self.flights.remove(key)
+            && let Some(outcome) = outcome
+        {
+            let _first = flight.landing.outcome.set(outcome);
+        }
+        // Its waiters wake here, once the outcome is theirs to read.
+        drop(leading);
+    }
+
+    pub fn fork(&mut self, parent: W) -> Lineage<W> {
+        let since = self.tick();
+        Lineage { parent, since }
+    }
+
+    pub fn enter(&mut self, worker: W, lineage: Lineage<W>) {
+        self.entered.push((worker, lineage));
+    }
+
+    pub fn leave(&mut self, worker: W) {
+        if let Some(latest) = self.entered.iter().rposition(|(w, _)| *w == worker) {
+            self.entered.remove(latest);
+        }
+    }
+
+    fn tick(&mut self) -> u64 {
+        self.clock = self.clock.saturating_add(1);
+        self.clock
+    }
+
+    /// The flight on `key` still in progress. One whose leader dropped its
+    /// lead has ended, though nothing removed it.
+    fn live(&self, key: &K) -> Option<&Flight<V, W>> {
+        self.flights.get(key).filter(|flight| !flight.has_ended())
+    }
+
+    /// Whether the flight on `key` cannot land until `caller` goes on, a
+    /// flight `caller` leads itself included.
+    fn waits_for(&self, key: &K, caller: W) -> bool {
+        let (mut reached, mut next) = (BTreeSet::new(), vec![key]);
+        while let Some(key) = next.pop() {
+            let Some(flight) = self.live(key).filter(|_| reached.insert(key)) else {
+                continue;
+            };
+            if self.holds_up(caller, flight) {
+                return true;
+            }
+            let blocking = self.flights.iter().filter(|(_, other)| {
+                let mut waiters = other.waiters.iter();
+                !other.has_ended() && waiters.any(|waiter| self.holds_up(*waiter, flight))
+            });
+            next.extend(blocking.map(|(key, _)| key));
+        }
+        false
+    }
+
+    /// Whether `flight` lands only after `worker` goes on: it leads the
+    /// flight, or works for a leader that handed out the work meanwhile.
+    /// What a parent began after handing it out is another worker's.
+    fn holds_up(&self, worker: W, flight: &Flight<V, W>) -> bool {
+        let (mut worker, mut until) = (worker, u64::MAX);
+        loop {
+            if flight.leader == worker && flight.since < until {
+                return true;
+            }
+            // Each step goes to an earlier hand-out, so the walk ends.
+            let entered = self.entered.iter().rev();
+            let mut lineages = entered.filter(|(w, _)| *w == worker).map(|(_, l)| *l);
+            let Some(lineage) = lineages.find(|lineage| lineage.since < until) else {
+                return false;
+            };
+            (worker, until) = (lineage.parent, lineage.since);
+        }
+    }
+}

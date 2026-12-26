@@ -21,10 +21,14 @@ fn table() -> Table {
 /// Fetches give up after `attempts` tries; failures then wait out the
 /// cooldown.
 fn table_with(attempts: u32) -> Table {
+    table_retrying(attempts, 5)
+}
+
+fn table_retrying(attempts: u32, backoff: u64) -> Table {
     FlightTable::new(FlightPolicy {
         retry: RetryPolicy {
             limit: RetryLimit::Attempts(NonZeroU32::new(attempts).unwrap()),
-            backoff: Backoff::Fixed(span(5)),
+            backoff: Backoff::Fixed(span(backoff)),
         },
         max_age: span(50),
         stale: span(50),
@@ -162,4 +166,31 @@ fn a_cooldown_past_the_last_tick_never_ends() {
         matches!(look(&mut table, u64::MAX, ""), FlightLook::Unavailable),
         "a saturated cooldown end is not reached"
     );
+}
+
+#[test]
+fn a_failure_whose_retry_could_never_come_leaves_no_leader_to_wait_for() {
+    for start in [u64::MAX - 2, u64::MAX] {
+        let mut table = table_with(2);
+        let first = lead(look(&mut table, start, ""));
+        let ended = table.complete(first, None);
+        for now in [start, u64::MAX] {
+            let next = look(&mut table, now, "");
+            assert!(matches!(next, FlightLook::Unavailable), "at {now}");
+        }
+        assert_eq!(ended, Ok(()));
+    }
+}
+
+#[test]
+fn a_flight_out_of_retries_early_still_serves_its_stale_value_and_leads_after_a_cooldown() {
+    // No retry of this policy ever comes, however early the failure.
+    let mut table = table_retrying(2, u64::MAX);
+    let first = lead(look(&mut table, 10, ""));
+    table.complete(first, Some("a")).unwrap();
+    let refresh = lead(look(&mut table, 60, ""));
+    table.complete(refresh, None).unwrap();
+    assert_eq!(ready(look(&mut table, 70, "a")), "a");
+    assert!(matches!(look(&mut table, 79, "b"), FlightLook::Unsatisfied));
+    lead(look(&mut table, 80, "b"));
 }

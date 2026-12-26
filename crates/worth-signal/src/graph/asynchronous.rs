@@ -52,6 +52,12 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
         }
     }
 
+    /// Whether an attempt of the async `node` is running.
+    pub(crate) fn is_running(&self, node: NodeId) -> bool {
+        let obligation = self.branch.obligations.get(node.index());
+        obligation.is_some_and(|held| matches!(held.record.phase, Phase::Running { .. }))
+    }
+
     /// Every async node's obligation, in node order, as plain data.
     pub fn export_obligations(&self) -> Vec<ObligationParts<V>> {
         self.branch.obligations.export(|node| self.id(node))

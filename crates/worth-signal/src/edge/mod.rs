@@ -4,12 +4,16 @@
 //!
 //! [`EdgeGraph`] owns the ceremony a graph without MVCC snapshots needs:
 //! its own commit sequence, a serial settlement and a clock that only
-//! moves forward. [`ObligationPool`] and [`FlightTable`] build on it.
+//! moves forward. [`ObligationPool`] and an [`Aged`] [`FlightTable`] build
+//! on it. A table under [`Once`] needs neither: `election` decides who leads
+//! and who may wait.
 
+mod election;
 mod flight;
 mod pool;
 
-pub use flight::{FlightLook, FlightPolicy, FlightTable, FlightTicket};
+pub use election::{Landing, Lineage};
+pub use flight::{Aged, FlightLook, FlightPolicy, FlightTable, FlightTicket, Joined, Once};
 pub use pool::{Obligation, ObligationPool, ObligationTicket};
 
 use worth_exec::{
@@ -128,6 +132,11 @@ impl<V: GraphValue> EdgeGraph<V> {
     /// next [`EdgeGraph::settle`] starts work it demands.
     pub fn get(&mut self, node: NodeId) -> Result<Option<&V>, Error> {
         self.graph.get(node, &serial())
+    }
+
+    /// Whether an attempt of the async `node` is running.
+    pub(crate) fn is_running(&self, node: NodeId) -> bool {
+        self.graph.is_running(node)
     }
 
     /// Each async node's obligation as it stands.
