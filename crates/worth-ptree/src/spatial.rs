@@ -246,6 +246,15 @@ where
         }
     }
 
+    /// Check a particular posting by key, including the full box because
+    /// different boxes for an identity can occupy the same Morton cell.
+    pub fn contains(&self, id: Id, aabb: &Aabb) -> Result<bool, N::Error> {
+        Ok(self
+            .tree
+            .get(&Self::key(id, aabb))?
+            .is_some_and(|v| *v == *aabb))
+    }
+
     /// The index with `id` placed at `aabb`. A box is removed by the same
     /// identity and box.
     pub fn insert(&self, id: Id, aabb: Aabb) -> Result<Self, N::Error> {

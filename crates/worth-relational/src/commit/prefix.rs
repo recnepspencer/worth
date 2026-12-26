@@ -1,8 +1,7 @@
 //! Feed only changed sources to the prefix's persistent index roots.
 //! Synthetic keys use the very same fixed-input producer as graph settlement.
 use super::FieldReader;
-use crate::indexes::box_of;
-use crate::indexes::{IndexImpact, IndexProbe, IndexQuery, IndexSet, IndexedChange};
+use crate::indexes::{box_of, IndexImpact, IndexProbe, IndexQuery, IndexSet, IndexedChange};
 use crate::rows::{Draft, RowKey, StoredCell};
 use crate::schema::{DerivedOutput, IndexDecl, Schema};
 use crate::Error;
@@ -25,50 +24,44 @@ impl FieldReader<'_> {
         query: IndexQuery,
         owner: Option<EntityId>,
     ) -> Result<Vec<EntityId>, Error> {
-        let prefix = self
-            .prefix
-            .as_mut()
-            .ok_or(Error::Schema("probe outside ordered evaluation"))?;
-        let decl = self.schema.aspect(aspect)?;
-        let derived = |id| self.schema.produces(id);
-        if (decl.index_sources().is_empty() && derived(aspect))
-            || decl.index_sources().iter().copied().any(derived)
-        {
+        let Some(prefix) = &mut self.prefix else {
+            return Err(Error::Schema("probe outside ordered evaluation"));
+        };
+        let schema = self.schema;
+        let inputs = schema.aspect(aspect)?.index_sources();
+        let derived = |id| schema.produces(id);
+        if (inputs.is_empty() && derived(aspect)) || inputs.iter().copied().any(derived) {
             return Err(Error::Schema(
                 "ordered edits precede settlement; probe derived fields in a producer",
             ));
         }
         self.rows.note_disclosure();
         let audience = Some(self.audience);
-        let visible = super::probes::visibility(
-            self.schema,
-            audience,
-            self.rows.base(),
-            self.home.base(),
-            aspect,
-        );
-        let found = prefix.current.tracked(
-            self.schema,
-            (aspect, owner),
-            &query,
-            Some((prefix.base, prefix.probes)),
-            audience,
-            visible,
-        )?;
-        IndexSet::refine(self.schema, prefix.basis, aspect, &query, found)
+        let visible =
+            super::probes::visibility(schema, audience, self.rows.base(), self.home.base(), aspect);
+        let fence = Some((prefix.base, &mut *prefix.probes));
+        let index = prefix.current;
+        let found = index.tracked(schema, (aspect, owner), &query, fence, audience, visible)?;
+        IndexSet::refine(schema, prefix.basis, aspect, &query, found)
     }
 }
 
 type Originals = BTreeMap<RowKey, Option<StoredCell>>;
 
+fn originals<'a>(changes: impl Iterator<Item = &'a crate::rows::RowChange>) -> Originals {
+    changes
+        .map(|c| (c.key, c.before.as_ref().map(|a| a.cell().clone())))
+        .collect()
+}
+
+fn at(key: RowKey, aspect: SchemaAspectId) -> RowKey {
+    RowKey::new(key.scope(), key.cluster(), key.entity(), aspect)
+}
+
 impl IndexSet {
     /// A single candidate index root for all probes on this draft prefix.
     pub(crate) fn prefix(&self, schema: &Schema, rows: &mut Draft) -> Result<Self, Error> {
-        let originals = rows
-            .changes()?
-            .into_iter()
-            .map(|c| (c.key, c.before.map(|a| a.cell().clone())))
-            .collect();
+        let originals = originals(rows.changes()?.iter());
         let mut current = self.clone();
         current.advance_prefix(schema, rows, &originals)?;
         Ok(current)
@@ -80,9 +73,7 @@ impl IndexSet {
         rows: &crate::rows::RowSpace,
         changes: impl Iterator<Item = &'a crate::rows::RowChange>,
     ) -> Result<(), Error> {
-        let originals = changes
-            .map(|c| (c.key, c.before.as_ref().map(|a| a.cell().clone())))
-            .collect();
+        let originals = originals(changes);
         self.advance_prefix(schema, &mut Draft::new(rows.clone()), &originals)
             .map(drop)
     }
@@ -96,10 +87,7 @@ impl IndexSet {
         originals: &Originals,
     ) -> Result<Vec<(Option<EntityId>, IndexImpact)>, Error> {
         let mut affected = BTreeSet::new();
-        for decl in schema.indexes() {
-            if !decl.probeable() {
-                continue;
-            }
+        for decl in schema.indexes().iter().filter(|d| d.probeable()) {
             let aspect = decl.aspect();
             let inputs = schema.aspect(aspect)?.index_sources();
             for key in originals.keys().filter(|k| k.bundled()) {
@@ -107,69 +95,67 @@ impl IndexSet {
                     || inputs.contains(&key.aspect())
                     || schema.index_owner(aspect) == Some(key.aspect())
                 {
-                    affected.insert(RowKey::new(
-                        key.scope(),
-                        key.cluster(),
-                        key.entity(),
-                        aspect,
-                    ));
+                    affected.insert(at(*key, aspect));
                 }
             }
         }
         // An index reads values, so a spilled field it watches is loaded here.
         let pages = rows.base().pages().clone();
-        let values = |cell: &Option<StoredCell>| {
-            let cell = cell.as_ref().map(|cell| cell.materialize(&pages));
-            cell.transpose()
-        };
+        let values = |c: &Option<StoredCell>| c.as_ref().map(|v| v.materialize(&pages)).transpose();
         let mut exact = Vec::new();
         let mut edits = Vec::new();
         for key in affected {
-            let inputs = schema.aspect(key.aspect())?.index_sources();
-            let (before, after) = if inputs.is_empty() {
-                let value = rows.get(&key)?;
-                (originals.get(&key).unwrap_or(&value).clone(), value)
+            let (aspect, entity) = (key.aspect(), key.entity());
+            let decl = schema.aspect(aspect)?;
+            let inputs = decl.index_sources();
+            let mut pair = |aspect| -> Result<_, Error> {
+                let k = at(key, aspect);
+                let now = rows.get(&k)?;
+                Ok([originals.get(&k).unwrap_or(&now).clone(), now])
+            };
+            let [mut before, after] = if inputs.is_empty() {
+                pair(aspect)?
             } else {
-                let mut prior = Vec::new();
-                let mut next = Vec::new();
+                let (mut prior, mut next) = (Vec::new(), Vec::new());
                 for &source in inputs {
-                    let input = RowKey::new(key.scope(), key.cluster(), key.entity(), source);
-                    // An unchanged companion bound can still decide a hit.
-                    let value = rows.get(&input)?;
-                    prior.push(originals.get(&input).unwrap_or(&value).clone());
-                    next.push(value);
+                    let [old, new] = pair(source)?;
+                    prior.push(old);
+                    next.push(new);
                 }
                 let project = schema
-                    .producer(key.aspect())
+                    .producer(aspect)
                     .and_then(|(_, d)| d.fixed.as_ref())
                     .ok_or(Error::Schema("missing index projection"))?;
                 let image = |cells: Vec<Option<StoredCell>>| {
                     let fields = cells.iter().map(values).collect::<Result<Vec<_>, _>>()?;
                     let fields = fields.iter().map(|c| c.as_deref()).collect::<Vec<_>>();
-                    match project(key.entity(), &fields).map_err(Error::Producer)? {
+                    match project(entity, &fields).map_err(Error::Producer)? {
                         DerivedOutput::Inline(values) => StoredCell::from_values(values).map(Some),
                         DerivedOutput::Absent => Ok(None),
                     }
                 };
-                (image(prior)?, image(next)?)
+                [image(prior)?, image(next)?]
             };
-            let mut owners = [None, None];
-            if let Some(owner) = schema.index_owner(key.aspect()) {
-                let k = RowKey::new(key.scope(), key.cluster(), key.entity(), owner);
-                let current = rows.get(&k)?;
-                owners = [originals.get(&k).unwrap_or(&current), &current]
-                    .map(|c| c.as_ref().and_then(crate::rows::named));
-            }
-            let decl = schema.aspect(key.aspect())?;
-            if decl.spatial_bounds().is_some()
-                && let [source, ..] = inputs
-            {
-                let k = RowKey::new(key.scope(), key.cluster(), key.entity(), *source);
-                let now = rows.get(&k)?;
-                let prior = originals.get(&k).unwrap_or(&now);
-                if prior != &now || before != after || owners[0] != owners[1] {
+            let owners = match schema.index_owner(aspect) {
+                Some(owner) => pair(owner)?.map(|c| c.as_ref().and_then(crate::rows::named)),
+                None => [None; 2],
+            };
+            if let (Some(_), [source, ..]) = (decl.spatial_bounds(), inputs) {
+                let [prior, now] = &pair(*source)?;
+                // A v14 projection may still be posted under its integer key.
+                // Earlier stages can already have replaced it in this prefix.
+                let stored = originals
+                    .get(&key)
+                    .map_or_else(|| rows.peek(&key), |c| Ok(c.clone()))?;
+                if stored != before
+                    && let Some(fields) = values(&stored)?
+                    && self.posted(schema, key, &fields)?
+                {
+                    before = stored;
+                }
+                if prior != now || before != after || owners[0] != owners[1] {
                     for ((owner, image), grid) in
-                        owners.into_iter().zip([prior, &now]).zip([&before, &after])
+                        owners.into_iter().zip([prior, now]).zip([&before, &after])
                     {
                         if let Some(grid) = grid
                             && let Some(area) = box_of(decl, values(image)?.as_deref())?
@@ -178,10 +164,7 @@ impl IndexSet {
                                 .field(6)
                                 .and_then(worth_value::Value::ordered_key)
                                 .unwrap_or_default();
-                            exact.push((
-                                owner,
-                                IndexImpact::Bounds(key.aspect(), key.entity(), area, prefix),
-                            ));
+                            exact.push((owner, IndexImpact::Bounds(aspect, entity, area, prefix)));
                         }
                     }
                 }

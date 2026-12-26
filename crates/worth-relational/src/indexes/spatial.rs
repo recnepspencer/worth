@@ -2,11 +2,12 @@
 //! coarsest grid level that fits it, so a giant box never widens the bounds
 //! of the small boxes beside it.
 
-use super::IndexedChange;
+use super::{IndexSet, IndexSlot, IndexedChange};
+use crate::rows::RowKey;
+use crate::schema::{IndexDecl, Schema};
 use std::collections::BTreeMap;
 use worth_id::EntityId;
-use worth_ptree::{Aabb, BoxSummary, GridKey, SpatialEdit, SpatialIndex};
-use worth_ptree::{Count, Edit, PTree};
+use worth_ptree::{Aabb, BoxSummary, Count, Edit, GridKey, PTree, SpatialEdit, SpatialIndex};
 use worth_value::Value;
 
 use crate::pages::{PagedTreeStore, Pages};
@@ -52,11 +53,10 @@ impl GridIndex {
             let entity = change.key.entity();
             let before = change.before.map(aabb_of).transpose()?;
             let after = change.after.map(aabb_of).transpose()?;
-            if before == after {
-                continue;
+            if before != after {
+                edits.extend(before.map(|old| SpatialEdit::Remove(entity, old)));
+                edits.extend(after.map(|new| SpatialEdit::Put(entity, new)));
             }
-            edits.extend(before.map(|old| SpatialEdit::Remove(entity, old)));
-            edits.extend(after.map(|new| SpatialEdit::Put(entity, new)));
         }
         self.0 = self.0.edit_batch(edits)?;
         Ok(())
@@ -100,4 +100,24 @@ pub(super) fn update_grids<'a>(
     }
     *grids = grids.edit_batch(edits)?;
     Ok(())
+}
+
+impl IndexSet {
+    pub(crate) fn posted(
+        &self,
+        schema: &Schema,
+        key: RowKey,
+        fields: &[Value],
+    ) -> Result<bool, Error> {
+        let aspect = key.aspect();
+        let area = aabb_of(fields)?;
+        let check = |grid: &GridIndex| grid.0.contains(key.entity(), &area);
+        match self.slot(schema, |d| *d == IndexDecl::Spatial { aspect })? {
+            Some(IndexSlot::Spatial(grid)) => check(grid),
+            Some(IndexSlot::Grids(grids)) => grids
+                .get(&partition(fields)?)?
+                .map_or(Ok(false), |g| check(&g)),
+            _ => Err(Error::Corrupt("missing spatial grid")),
+        }
+    }
 }
