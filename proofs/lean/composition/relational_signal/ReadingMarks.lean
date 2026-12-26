@@ -9,6 +9,7 @@ Unmodeled Rust paths: physical tree layout, auth decisions and durable decoding.
 -/
 namespace ReadingMarks
 
+
 def mark (seen : List Nat) (key : Nat) : List Nat := key :: seen
 
 def track (xs : List Nat) := xs.foldl mark []
@@ -40,17 +41,37 @@ structure Observation where
   children : List Nat
   table : Nat
   lane : Nat
+  row : Nat
+  output : Nat
+  query : Nat
+  coverage : Nat
+  relation : Nat
 
 def observe (s : Observation) (limit : Nat) :=
   (s.neighbours.take limit, s.batches.flatten.take limit,
-   decide (limit < s.batches.flatten.length), s.height, s.children, s.table, s.lane)
+   decide (limit < s.batches.flatten.length), s.row, s.output, s.query, s.coverage, s.relation, s.height, s.children, s.table, s.lane)
 
-theorem recorded_reads_complete (a b : Observation) (limit : Nat)
+
+abbrev Input := List Nat × List (Nat × Nat) × Bool × Nat × Nat × Nat × Nat × Nat × Nat × List Nat × Nat × Nat
+
+def fresh (v : Observation) (bound : Nat) : Input :=
+  (v.neighbours.take bound, v.batches.flatten.take bound,
+   decide (bound < v.batches.flatten.length), v.row, v.output, v.query, v.coverage,
+   v.relation, v.height, v.children, v.table, v.lane)
+
+theorem recorded_reads_complete (a b : Observation) (limit : Nat) (producer : Input → Nat)
     (equal : observe a limit = observe b limit) :
-    a.neighbours.take limit = b.neighbours.take limit ∧
-    a.batches.flatten.take limit = b.batches.flatten.take limit ∧
-    (limit < a.batches.flatten.length ↔ limit < b.batches.flatten.length) ∧
-    a.height = b.height ∧ a.children = b.children ∧ a.table = b.table ∧ a.lane = b.lane := by
-  simpa [observe] using equal
+    producer (fresh a limit) = producer (fresh b limit) := by
+  apply congrArg producer
+  exact equal
+
+
+-- Distinct identities in each canonical set, in RecordedRead declaration order.
+def categoryVector : List (List Nat) :=
+  [[1,1,2], [3,4,3], [5,6,6], [7,8,7], [9,9,10],
+   [11,12,11], [13,14,14], [15,16,15], [17,17,18], [19,20,19]]
+
+theorem category_vector : categoryVector.map (fun xs => xs.eraseDups.length) =
+    [2,2,2,2,2,2,2,2,2,2] := by decide
 
 end ReadingMarks

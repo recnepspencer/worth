@@ -320,3 +320,30 @@ fn a_candidate_that_refiles_a_row_out_of_reach_answers_from_no_memo() {
     assert_eq!(preview(kept), (7, 0));
     assert_eq!(preview(refiled), (-1, 1), "the merge hides the doc");
 }
+
+#[test]
+fn preview_reuses_an_older_variant_without_changing_branch_state() {
+    let (home, merger, _, parts) = workspace();
+    let ran = Ran::default();
+    let read = || {
+        ran.positions(&parts[..1], |r, x| merger.pin()?.produce::<PartCount>(r, x))
+            .unwrap()
+    };
+    assert_eq!(read(), [0]);
+    edit(&merger, MAIN, |w| w.set(parts[0], Part::X, 7));
+    assert_eq!(read(), [7]);
+    assert_eq!(ran.take(), [0, 0]);
+    let before = home.memo_stats().unwrap();
+    let seen = merger
+        .preview_act::<Edit, _, _>(
+            merger.principal(),
+            None,
+            |w| w.set(parts[0], Part::X, 0),
+            |_, pin| ran.positions(&parts[..1], |r, x| pin.produce::<PartCount>(r, x)),
+        )
+        .unwrap();
+    assert_eq!(seen, [0]);
+    assert_eq!(home.memo_stats().unwrap(), before);
+    assert_eq!(read(), [7]);
+    assert!(ran.take().is_empty());
+}

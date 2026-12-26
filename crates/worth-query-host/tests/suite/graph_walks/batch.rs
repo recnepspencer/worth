@@ -264,7 +264,7 @@ fn persisted_owner_adjacency_observes_only_incident_disclosed_changes() {
     let visible = observe(false);
     assert_eq!(
         visible,
-        [(0, 1), (0, 1), (0, 1), (1, 2), (1, 3), (0, 4), (1, 5)]
+        [(0, 1), (0, 1), (0, 1), (1, 2), (1, 3), (0, 3), (1, 4)]
     );
     assert_eq!(observe(true), visible);
 }

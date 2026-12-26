@@ -242,10 +242,10 @@ impl Slot {
         decl: ProducerDecl,
         reading: &Reading<'_>,
     ) -> Result<Option<Cached>, Error> {
-        let Some(mut cached) = self.row(pinned)? else {
+        let Some(mut cached) = self.row(pinned, (decl, reading))? else {
             return Ok(None);
         };
-        let valid = self.stands(pinned, (decl, reading), &mut cached)?;
+        let valid = self.stands(pinned, &cached)?;
         if valid {
             cached.from = self.disclosure.commit();
         }
@@ -253,20 +253,21 @@ impl Slot {
     }
 
     /// The row in this slot, at whatever commit it was computed.
-    fn row(&self, pinned: &Pinned) -> Result<Option<Cached>, Error> {
-        let row = pinned.core.rel.memo(self.id, OUTPUT)?;
-        Ok(row.and_then(|row| stored::decode(&pinned.core.program, self.binding, &row)))
-    }
-
-    /// Reopening a footprint can cross a revocation. Validate before
-    /// decoding and again at handoff, as for a resident candidate.
-    fn stands(
+    fn row(
         &self,
         pinned: &Pinned,
-        direct: (ProducerDecl, &Reading<'_>),
-        cached: &mut Cached,
-    ) -> Result<bool, Error> {
-        cached.reads = Arc::new(super::record::finish(pinned, direct, &cached.dependencies)?);
+        (decl, reading): (ProducerDecl, &Reading<'_>),
+    ) -> Result<Option<Cached>, Error> {
+        let row = pinned.core.rel.memo(self.id, OUTPUT)?;
+        let Some((from, value, fields)) =
+            row.and_then(|row| stored::decode(&pinned.core.program, self.binding, &row))
+        else {
+            return Ok(None);
+        };
+        super::tail::restore(pinned, decl, reading, from, value, fields)
+    }
+
+    fn stands(&self, pinned: &Pinned, cached: &Cached) -> Result<bool, Error> {
         Ok(dependencies::durable(pinned, &self.disclosure, cached)?
             && self.disclosure.current(pinned)?)
     }
@@ -279,10 +280,10 @@ impl Slot {
         pinned: &Pinned,
         direct: (ProducerDecl, &Reading<'_>),
     ) -> Result<Option<CommitId>, Error> {
-        let Some(mut cached) = self.row(pinned)? else {
+        let Some(cached) = self.row(pinned, direct)? else {
             return Ok(None);
         };
-        let keep = self.stands(pinned, direct, &mut cached)?
+        let keep = self.stands(pinned, &cached)?
             || (pinned.core)
                 .try_open_view(pinned.branch(), pinned.reader, None)?
                 .map(|head| head.view.outranks(cached.from, pinned.commit()))
@@ -361,11 +362,15 @@ impl Slot {
             if let Some(at) = slot.superseding(pinned, direct)? {
                 claim.saved(at);
             } else if slot.disclosure.current(pinned)? {
+                let Some(fields) = super::tail::fields(pinned, direct, &save.cached)? else {
+                    continue;
+                };
                 let row = stored::encode(
                     &pinned.core.program,
                     save.decl,
                     (binding, pinned.branch()),
                     (pinned.commit(), &save.cached),
+                    &fields,
                 )?;
                 claims.push(claim);
                 writes.push((slot.id, Some(row)));

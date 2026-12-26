@@ -37,6 +37,7 @@ pub(crate) fn encode(
     decl: ProducerDecl,
     (binding, branch): (MemoBinding, BranchId),
     (at, cached): (CommitId, &Cached),
+    fields: &BTreeSet<MemoField>,
 ) -> Result<Vec<Value>, Error> {
     let digest = |bytes: [u8; 32]| InlineBytes::from_array(&bytes);
     let mut row = vec![
@@ -46,13 +47,17 @@ pub(crate) fn encode(
         Value::Bytes(digest(generation(program, decl))),
         (*cached.value).clone(),
     ];
-    encode_dependencies(program, decl, &cached.dependencies, &mut row)?;
+    encode_dependencies(program, decl, fields, &mut row)?;
     Ok(row)
 }
 
 /// The answer in `row` if it is the slot's own and `program` still declares
 /// what it depends on. Its validity is the caller's to check.
-pub(crate) fn decode(program: &ProgramDecl, binding: MemoBinding, row: &[Value]) -> Option<Cached> {
+pub(crate) fn decode(
+    program: &ProgramDecl,
+    binding: MemoBinding,
+    row: &[Value],
+) -> Option<(CommitId, Value, BTreeSet<MemoField>)> {
     let [Value::Bytes(bound), Value::UInt(_), Value::Bytes(at), Value::Bytes(_), output, tail @ ..] =
         row
     else {
@@ -62,14 +67,11 @@ pub(crate) fn decode(program: &ProgramDecl, binding: MemoBinding, row: &[Value])
         return None;
     }
     let tail: Vec<_> = tail.iter().map(Some).collect();
-    Some(Cached {
-        outside: Default::default(),
-        publication: None,
-        from: CommitId::from_bytes(at.as_bytes().try_into().ok()?),
-        value: std::sync::Arc::new(output.clone()),
-        reads: std::sync::Arc::new(worth_relational::ReadSession::default().finish()),
-        dependencies: decode_dependencies(program, &tail)?,
-    })
+    Some((
+        CommitId::from_bytes(at.as_bytes().try_into().ok()?),
+        output.clone(),
+        decode_dependencies(program, &tail)?,
+    ))
 }
 
 /// The identity every durable row of `decl` under `program` carries. It

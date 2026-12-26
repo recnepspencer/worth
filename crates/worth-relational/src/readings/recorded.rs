@@ -74,56 +74,13 @@ pub enum RecordedRead {
     },
 }
 
-#[derive(Default)]
-pub struct ReadSession {
-    reads: BTreeSet<RecordedRead>,
-    recipes: BTreeSet<RecipeStamp>,
-}
+mod session;
+pub use session::ReadSession;
 pub struct RecordedReads {
+    coarse: BTreeSet<Category>,
     reads: Vec<RecordedRead>,
     recipes: BTreeSet<RecipeStamp>,
     units: usize,
-}
-impl ReadSession {
-    pub fn observe(&mut self, read: RecordedRead) {
-        self.reads.insert(read);
-    }
-    pub fn recipe(&mut self, recipe: RecipeStamp) {
-        self.recipes.insert(recipe);
-    }
-    pub fn finish(mut self) -> RecordedReads {
-        let mut units = self.reads.iter().map(RecordedRead::units).sum::<usize>();
-        while units > 65536 {
-            let mut sizes = BTreeMap::new();
-            for read in &self.reads {
-                if let Some(category) = read.category() {
-                    *sizes.entry(category).or_insert(0usize) += read.units();
-                }
-            }
-            let Some((largest, _)) = sizes.into_iter().max_by_key(|(_, n)| *n) else {
-                break;
-            };
-            let mut tables = BTreeMap::new();
-            let mut reduced = BTreeSet::new();
-            for read in self.reads {
-                if read.category() != Some(largest) {
-                    reduced.insert(read);
-                    continue;
-                }
-                read.coarsen(&mut tables, &mut reduced);
-            }
-            for (table, aspects) in tables {
-                reduced.insert(RecordedRead::Table { table, aspects });
-            }
-            self.reads = reduced;
-            units = self.reads.iter().map(RecordedRead::units).sum();
-        }
-        RecordedReads {
-            reads: self.reads.into_iter().collect(),
-            recipes: self.recipes,
-            units,
-        }
-    }
 }
 impl RecordedReads {
     pub fn reads(&self) -> &[RecordedRead] {

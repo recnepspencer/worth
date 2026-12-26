@@ -89,3 +89,27 @@ fn crossing_hidden_rows_never_confers_their_read_rights() {
         assert!(reads.witnesses_still_allowed(&shown).expect("release"));
     }
 }
+
+#[test]
+fn fork_equivalence_uses_each_views_own_grant() {
+    let lean = include_str!("../../../../proofs/lean/HostSoundness/ReadingDisclosure.lean");
+    let policy = RebacPolicy::new();
+    let audience = Audience::new(principal(1), MAIN, at(0));
+    let disclosed = |granted| {
+        let held = world(if granted == 1 { 0 } else { 1 });
+        let access = Authorizer::new(&held, &policy)
+            .access(audience)
+            .expect("view access");
+        Disclosure::at_head(access)
+            .allows(row(1, 1), READ)
+            .expect("row decision")
+            .then_some(7)
+    };
+    let results: Vec<_> = numbers(definition(lean, "forkVector"))
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|pair| u64::from(disclosed(pair[0]) == disclosed(pair[1])))
+        .collect();
+    assert_eq!(results, [1, 0, 0, 1]);
+}

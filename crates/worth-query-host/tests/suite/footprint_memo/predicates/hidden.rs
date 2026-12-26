@@ -149,3 +149,88 @@ fn spatial_edges_skip_disjoint_changes_but_include_stationary_projections() {
     assert_eq!(read(), 4);
     assert_eq!(diag.reading_stats().compared, before.compared + 1);
 }
+
+#[test]
+fn a_newer_old_pin_variant_does_not_expose_a_hidden_edit() {
+    let world = |cross| {
+        let home = open(&RamDisk::new());
+        let writer = principal(&home, "writer", EDITOR);
+        let scope = ScopeKey::named("private");
+        grant(
+            &home,
+            ("private", writer),
+            EDITOR,
+            GrantTarget::Scope(scope),
+        );
+        let writer = home.session(writer).unwrap();
+        let reader = home.session(principal(&home, "reader", EDITOR)).unwrap();
+        let hidden = edit(&writer, |d| d.in_scope(scope).insert(solid(0., 1)));
+        let old = reader.pin().unwrap();
+        let public = edit(&writer, |d| d.insert(solid(1., 2)));
+        let read = |pin: &worth_query_host::PinnedSnapshot<Shop>| {
+            pin.produce::<Measure>(
+                Reading::for_rows(b"both", &[hidden.id(), public.id()]),
+                |r| Ok(u64::from(r.exists(public)?) + u64::from(r.exists(hidden)?)),
+            )
+            .unwrap()
+        };
+        assert_eq!(read(&reader.pin().unwrap()), 1);
+        assert_eq!(read(&old), 0);
+        edit(&writer, |d| {
+            if cross {
+                d.in_scope(scope).set(hidden, Solid::HEIGHT, 3)?;
+            }
+            d.insert(Note { number: 3 })?;
+            Ok(())
+        });
+        assert_eq!(read(&reader.pin().unwrap()), 1);
+        home.memo_stats().unwrap()
+    };
+    assert_eq!(world(false), world(true));
+}
+
+#[test]
+fn empty_spatial_probes_release_operands_and_track_an_owner_move() {
+    let home = open(&RamDisk::new());
+    let actor = principal(&home, "writer", EDITOR);
+    let private = ScopeKey::named("private");
+    grant(
+        &home,
+        ("private", actor),
+        EDITOR,
+        GrantTarget::Scope(private),
+    );
+    let writer = home.session(actor).unwrap();
+    let reader = home.session(principal(&home, "reader", EDITOR)).unwrap();
+    let diag = home.diagnostics();
+    let runs = std::cell::Cell::new(0);
+    let read = || {
+        reader
+            .pin()
+            .unwrap()
+            .produce::<Measure>(Reading::for_rows(b"empty boxes", &[]).with_queries(), |r| {
+                runs.set(runs.get() + 1);
+                let before = diag.reading_stats().read_units;
+                let mut hits = 0;
+                for i in 0..65537 {
+                    let x = f64::from(i);
+                    let area = SpatialBox::new([x, 0., 0.], [x, 1., 1.]).unwrap();
+                    hits += r.probe::<Areas>(&IndexProbe::overlapping(area)?)?.len() as u64;
+                }
+                assert_eq!(diag.reading_stats().read_units, before + 1);
+                Ok(hits)
+            })
+            .unwrap()
+    };
+    assert_eq!(read(), 0);
+    assert_eq!(diag.reading_stats().read_units, 1);
+    // Leave a second hit visible after the move, so neither earlier variant
+    // can answer the final pin.
+    let id = edit(&writer, |d| {
+        d.insert(solid(2., 1))?;
+        d.insert(solid(1., 1))
+    });
+    assert_eq!((read(), read(), runs.get()), (2, 2, 2));
+    edit(&writer, |d| d.move_scope(id, private));
+    assert_eq!((read(), read(), runs.get()), (1, 1, 3));
+}

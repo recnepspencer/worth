@@ -1,9 +1,10 @@
 {
   "imports": ["RelationalSignalComposition", "RouteWriteSets", "RegionCrossing", "ReadingMarks"],
   "theorems": [
+    {"name": "ReadingMarks.category_vector", "type": "ReadingMarks.categoryVector.map (fun xs => xs.eraseDups.length) = [2,2,2,2,2,2,2,2,2,2]"},
     {"name": "ReadingMarks.unmarked_reading_is_fresh", "type": "∀ (before after : Nat → Nat) (moves : List Nat), (∀ i, before i ≠ after i → i ∈ moves) → ∀ i, i ∉ ReadingMarks.track moves → before i = after i"},
     {"name": "ReadingMarks.crossing_vector", "type": "ReadingMarks.older (ReadingMarks.track ReadingMarks.crossingVector) = [1,0,0] ∧ ReadingMarks.advance 3 true = 4"},
-    {"name": "ReadingMarks.recorded_reads_complete", "type": "∀ (a b : ReadingMarks.Observation) (limit : Nat), ReadingMarks.observe a limit = ReadingMarks.observe b limit → a.neighbours.take limit = b.neighbours.take limit ∧ a.batches.flatten.take limit = b.batches.flatten.take limit ∧ (limit < a.batches.flatten.length ↔ limit < b.batches.flatten.length) ∧ a.height = b.height ∧ a.children = b.children ∧ a.table = b.table ∧ a.lane = b.lane"},
+    {"name": "ReadingMarks.recorded_reads_complete", "type": "∀ (a b : ReadingMarks.Observation) (limit : Nat) (producer : ReadingMarks.Input → Nat), ReadingMarks.observe a limit = ReadingMarks.observe b limit → producer (ReadingMarks.fresh a limit) = producer (ReadingMarks.fresh b limit)"},
     {"name": "RelationalSignalComposition.range_stamp_sound",
      "type": "∀ {old : RelationalSignalComposition.Rows} {c : RelationalSignalComposition.Commit} {lo n : Nat}, RelationalSignalComposition.Predates old c.stamp → RelationalSignalComposition.count (c.apply old) lo n = RelationalSignalComposition.count old lo n → RelationalSignalComposition.newest (c.apply old) lo n = RelationalSignalComposition.newest old lo n → ∀ i, i < n → c.apply old (lo + i) = old (lo + i)"},
     {"name": "RelationalSignalComposition.range_stamp_needs_newer_commits",

@@ -114,7 +114,7 @@ fn eight_disjoint_versions_keep_their_pins_and_the_ninth_retires_the_oldest() {
 }
 
 #[test]
-fn an_expired_position_requires_a_full_comparison_without_a_rerun() {
+fn an_expired_position_still_hits_the_exact_basis() {
     use super::*;
     let (home, editor) = editor_home();
     let ids = parts(&editor, 2);
@@ -132,10 +132,7 @@ fn an_expired_position_requires_a_full_comparison_without_a_rerun() {
         if n >= 4095 {
             let before = diag.reading_stats();
             assert_eq!(read(), [(0, Memo::Reused)]);
-            assert_eq!(
-                diag.reading_stats().compared - before.compared,
-                u64::from(n == 4096)
-            );
+            assert_eq!(diag.reading_stats().compared - before.compared, 0);
         }
     }
 }
@@ -239,5 +236,64 @@ fn deleting_a_branch_and_evicting_its_only_value_are_order_independent() {
             (1, 0, 1, 0)
         );
         assert_eq!(home.memo_stats().unwrap().resident, 1);
+    }
+}
+
+#[test]
+fn undo_and_redo_reuse_exact_bases_without_comparison() {
+    use super::*;
+    let (home, editor) = editor_home();
+    let ids = parts(&editor, 1);
+    let read = || readings(&home, &editor.pin().unwrap(), &ids);
+    assert_eq!(read(), [(0, Memo::Produced)]);
+    editor
+        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+            w.set(ids[0], Part::X, 7)
+        })
+        .and_then(Acted::executed)
+        .unwrap();
+    assert_eq!(read(), [(7, Memo::Produced)]);
+    let diag = home.diagnostics();
+    let before = diag.reading_stats();
+    for _ in 0..3 {
+        editor.history().undo().unwrap();
+        assert_eq!(read(), [(0, Memo::Reused)]);
+        editor.history().redo().unwrap();
+        assert_eq!(read(), [(7, Memo::Reused)]);
+    }
+    assert_eq!(diag.reading_stats().compared, before.compared);
+}
+
+#[test]
+fn alternating_untracked_pins_hit_both_variants() {
+    use super::*;
+    let (home, editor) = editor_home();
+    let ids = parts(&editor, 1);
+    let pins: Vec<_> = (1..=2)
+        .map(|x| {
+            let pin = editor.pin().unwrap();
+            editor
+                .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+                    w.set(ids[0], Part::X, x)
+                })
+                .and_then(Acted::executed)
+                .unwrap();
+            pin
+        })
+        .collect();
+    for pass in 0..4 {
+        for (i, pin) in pins.iter().enumerate() {
+            assert_eq!(
+                readings(&home, pin, &ids),
+                [(
+                    i as u64,
+                    if pass == 0 {
+                        Memo::Produced
+                    } else {
+                        Memo::Reused
+                    }
+                )]
+            );
+        }
     }
 }

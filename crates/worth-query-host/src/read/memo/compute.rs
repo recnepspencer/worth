@@ -19,11 +19,10 @@ impl<P> PinnedSnapshot<P> {
         let scope = pinned.core.lowered.settlement.enter();
         let rows = reading.named_rows();
         let evidence = call.evidence.get_mut();
-        let units = rows
-            .as_ref()
-            .map_or_else(|| decl.read_set().len(), Vec::len);
-        evidence.incomplete |=
-            !pinned.is_attempt() && !evidence.recording.charge(&pinned.core.memo, units);
+        if !pinned.is_attempt() {
+            super::record::direct(&mut evidence.session, pinned, decl, rows.as_deref())?;
+            evidence.account(pinned);
+        }
         let produced = produce(&Confined {
             root: self,
             call,
@@ -48,11 +47,10 @@ impl<P> PinnedSnapshot<P> {
             return produced;
         }
         let evidence = call.evidence.get_mut();
-        evidence.recording = Default::default();
         let own = snapshot.pinned().answer_views()?;
         // A still-suspended call unwound inside a caught child panic.
         evidence.incomplete |= call.suspended.get() || own.len() != 1;
-        evidence.computed(own);
+        evidence.computed(pinned, own);
         evidence.release(pinned)?;
         // A transient posture may still release a freshly computed answer
         // but must never be collapsed into a single cached authority.

@@ -358,7 +358,8 @@ fn a_single_staging_slot_is_shared_with_saves_and_released_on_unwind() {
                     })?;
                     assert_eq!(
                         (stats().nodes, stats().staged, stats().read_units),
-                        (0, 1, 1)
+                        // One staged child and the parent's deduplicated read.
+                        (0, 1, 2)
                     );
                 }
                 assert_eq!(stats().not_admitted, 1);

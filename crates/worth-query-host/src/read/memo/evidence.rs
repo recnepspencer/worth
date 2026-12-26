@@ -10,15 +10,18 @@ use worth_id::CommitId;
 use worth_query_decl::ProducerDecl;
 use worth_relational::ReadView;
 
-use super::Reading;
 use crate::disclose::Pinned;
 use crate::home::DisclosureFingerprint;
+use crate::memo::Witness;
 use crate::memo::{Cached, MemoField};
 use crate::Error;
 
 #[derive(Default)]
 pub(super) struct Evidence {
-    pub(super) dependencies: BTreeSet<MemoField>,
+    pub(super) session: worth_relational::ReadSession,
+    pub(super) completed: Option<Arc<worth_relational::RecordedReads>>,
+    pub(super) witnesses: Arc<BTreeSet<Witness>>,
+    witness_units: usize,
     pub(super) recording: crate::memo::Recording,
     pub(super) views: Vec<Arc<ReadView>>,
     pub(super) cached: Vec<Arc<ReadView>>,
@@ -27,74 +30,74 @@ pub(super) struct Evidence {
 }
 
 impl Evidence {
+    pub(super) fn account(&mut self, pinned: &Pinned) {
+        let total = self.session.units() + self.witness_units;
+        if !self.incomplete && !self.recording.resize(&pinned.core.memo, total) {
+            self.incomplete = true;
+            self.session = Default::default();
+            self.witnesses = Default::default();
+            self.recording = Default::default();
+        }
+    }
     pub(super) fn observe(&mut self, pinned: &Pinned, field: MemoField) {
-        if pinned.is_attempt() || self.incomplete || self.dependencies.contains(&field) {
+        if pinned.is_attempt() || self.incomplete {
             return;
         }
-        let units = match &field {
-            MemoField::Predicate(_, bytes) => (16 + bytes.len()).div_ceil(64),
-            MemoField::Batch {
-                sources,
-                projected,
-                targets,
-                ..
-            } => (24 + 16 * sources.len() + 4 * projected.len()).div_ceil(64) + targets.len(),
-            MemoField::Reading { rows, .. } => rows.as_ref().map_or(1, Vec::len),
-            MemoField::Output(..) | MemoField::Incident { .. } | MemoField::Witness { .. } => 1,
-        };
-        if self.recording.charge(&pinned.core.memo, units) {
-            self.dependencies.insert(field);
-        } else {
-            self.incomplete = true;
-        }
+        self.incomplete |= super::record::lower(pinned, &mut self.session, &field).is_err();
+        self.account(pinned);
     }
-
-    /// What a demand of `reading` leaves its parent: the child's evidence
-    /// and the child's own reading.
-    pub(super) fn demanded(mut self, decl: ProducerDecl, reading: &Reading<'_>) -> Self {
+    pub(super) fn demanded(mut self, decl: ProducerDecl) -> Self {
         self.incomplete |=
             decl.requires_fresh_occurrence() || (self.views.is_empty() && self.cached.is_empty());
-        self.dependencies.insert(MemoField::Reading {
-            producer: decl.name(),
-            relation: reading.relation,
-            rows: reading.named_rows(),
-        });
         self
     }
-
-    /// Dependencies are a sorted set, so their union never depends on the
-    /// order demands are merged in.
-    pub(super) fn merge(&mut self, demand: Self) {
+    fn witness(&mut self, pinned: &Pinned, witness: Witness) {
+        if self.incomplete {
+            return;
+        }
+        let units = witness.units();
+        if Arc::make_mut(&mut self.witnesses).insert(witness) {
+            self.witness_units += units;
+            self.account(pinned);
+        }
+    }
+    pub(super) fn merge(&mut self, pinned: &Pinned, demand: Self) {
         self.incomplete |= demand.incomplete;
         self.pending.merge(demand.pending);
         self.cached.extend(demand.cached);
         self.views.extend(demand.views);
-        self.dependencies.extend(demand.dependencies);
+        if self.incomplete || pinned.is_attempt() {
+            return;
+        }
+        if let Some(reads) = demand.completed {
+            self.session.include(&reads);
+        } else {
+            self.session.include(&demand.session.finish());
+        }
+        drop(demand.recording);
+        self.account(pinned);
+        for witness in demand.witnesses.iter().cloned() {
+            self.witness(pinned, witness);
+        }
     }
-
-    /// Takes over `cached`, released through the view that
-    /// [relies](MemoDisclosure::relying) on what it read.
     pub(super) fn hit(&mut self, cached: &Cached, view: Arc<ReadView>) {
-        self.dependencies.clone_from(&cached.dependencies);
-        // Only single-posture answers can be published. All their views
-        // reduce to one exact fence at this pin, including after reopen.
+        self.completed = Some(cached.reads.clone());
+        self.witnesses = cached.witnesses.clone();
         self.cached.push(view);
     }
-
-    /// Keeps the views one computation read through, and the witnesses it
-    /// relied on beside its answer. The head can hide a settled row from an
-    /// older pin and show it again with no key moving, so where rows are
-    /// settled only an answer computed at the head is anyone else's.
-    pub(super) fn computed(&mut self, own: Vec<Arc<ReadView>>) {
+    pub(super) fn computed(&mut self, pinned: &Pinned, own: Vec<Arc<ReadView>>) {
         for view in &own {
             self.incomplete |= head_decides(view);
-            let read = view.witnesses_read().into_iter();
-            self.dependencies
-                .extend(read.map(|(entity, scope, needed)| MemoField::Witness {
-                    entity,
-                    scope,
-                    needed: needed.stored(),
-                }));
+            for (entity, scope, needed) in view.witnesses_read() {
+                self.witness(
+                    pinned,
+                    Witness {
+                        entity,
+                        scope,
+                        needed: needed.stored(),
+                    },
+                );
+            }
         }
         self.views.extend(own);
     }
@@ -159,23 +162,17 @@ impl MemoDisclosure {
         cached: &Cached,
     ) -> Result<Option<Arc<ReadView>>, Error> {
         let mut read = Vec::new();
-        for dependency in &cached.dependencies {
-            // Witnesses sort before the durable observation tail.
-            if !matches!(dependency, MemoField::Witness { .. }) {
-                break;
-            }
-            if let MemoField::Witness {
-                entity,
-                scope,
-                needed: (builtin, domain),
-            } = dependency
-            {
-                let needed = Rights::from_stored(*builtin, domain.iter().copied());
-                let Some(needed) = needed else {
-                    return Ok(None);
-                };
-                read.push((*entity, *scope, needed));
-            }
+        for Witness {
+            entity,
+            scope,
+            needed: (builtin, domain),
+        } in cached.witnesses.iter()
+        {
+            let needed = Rights::from_stored(*builtin, domain.iter().copied());
+            let Some(needed) = needed else {
+                return Ok(None);
+            };
+            read.push((*entity, *scope, needed));
         }
         if read.is_empty() {
             return Ok(Some(self.view.clone()));

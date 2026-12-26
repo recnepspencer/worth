@@ -22,8 +22,9 @@ impl Pending {
         pinned: &super::Pinned,
         key: worth_relational::ReadingKey,
         value: &Cached,
+        recording: &mut crate::memo::Recording,
     ) -> Result<bool, crate::Error> {
-        let Some(slot) = pinned.core.memo.lock()?.reserve(value) else {
+        let Some(slot) = pinned.core.memo.lock()?.reserve(value, recording) else {
             return Ok(false);
         };
         self.reservations.insert(key, slot);

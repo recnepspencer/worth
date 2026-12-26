@@ -14,7 +14,7 @@ use worth_signal::{FlightTable, FlightTicket, Joined, Once};
 use worth_value::Value;
 
 use super::stored::MemoBinding;
-use super::MemoField;
+
 use crate::Error;
 
 /// How many memoized outputs one home keeps, resident and durable. A
@@ -89,7 +89,23 @@ pub(crate) struct Cached {
     pub(crate) from: CommitId,
     pub(crate) value: Arc<Value>,
     pub(crate) reads: Arc<RecordedReads>,
-    pub(crate) dependencies: BTreeSet<MemoField>,
+    pub(crate) witnesses: Arc<BTreeSet<Witness>>,
+}
+#[derive(Clone, Eq, PartialEq, Ord, PartialOrd)]
+pub(crate) struct Witness {
+    pub entity: worth_id::EntityId,
+    pub scope: worth_id::ScopeKey,
+    pub needed: (u64, Vec<u64>),
+}
+impl Witness {
+    pub(crate) fn units(&self) -> usize {
+        (40 + 8 * self.needed.1.len()).div_ceil(64)
+    }
+}
+impl Cached {
+    pub(crate) fn units(&self) -> usize {
+        self.reads.units() + self.witnesses.iter().map(Witness::units).sum::<usize>()
+    }
 }
 
 /// The resident entries, by key and by last use, and the flights under way.
@@ -220,6 +236,7 @@ impl MemoStore {
                     ticket: Some(ticket),
                     outcome: None,
                     children: BTreeMap::new(),
+                    recording: Default::default(),
                 }))
             }
         }
@@ -281,6 +298,7 @@ pub(crate) struct Leader<'a> {
     ticket: Option<FlightTicket<FlightKey>>,
     outcome: Option<Landed>,
     children: Staged,
+    recording: super::Recording,
 }
 
 pub(crate) type Staged = BTreeMap<ReadingKey, (Arc<Cached>, super::Reservation)>;
@@ -288,7 +306,13 @@ pub(crate) type Staged = BTreeMap<ReadingKey, (Arc<Cached>, super::Reservation)>
 impl Leader<'_> {
     /// Keeps `output` and the `children` it demanded resident, and hands
     /// `output` to every waiter.
-    pub(crate) fn publish(mut self, output: Arc<Cached>, children: Staged) {
+    pub(crate) fn publish(
+        mut self,
+        output: Arc<Cached>,
+        children: Staged,
+        recording: super::Recording,
+    ) {
+        self.recording = recording;
         self.children = children;
         self.outcome = Some(Landed::Value(output));
     }
@@ -321,6 +345,7 @@ impl Drop for Leader<'_> {
                 drop(slot);
                 memo.record(child, cached);
             }
+            self.recording = Default::default();
             memo.record(*key, value.clone());
         }
         FlightTable::land(&mut memo.flights, ticket, outcome);

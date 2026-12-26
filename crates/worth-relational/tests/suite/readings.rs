@@ -112,3 +112,89 @@ fn batch_overflow_retains_target_columns_as_well_as_the_relation() {
     });
     assert_eq!(reads.reads(), [Read::Relation { relation: 3 }]);
 }
+
+#[test]
+fn each_disclosed_read_keeps_distinct_observations_and_merges_repeats() {
+    let lean =
+        include_str!("../../../../proofs/lean/composition/relational_signal/ReadingMarks.lean");
+    let script = lean
+        .split_once("def categoryVector ")
+        .unwrap()
+        .1
+        .split_once("theorem category_vector")
+        .unwrap()
+        .0;
+    let values: Vec<u32> = script
+        .split(|c: char| !c.is_ascii_digit())
+        .filter(|s| !s.is_empty())
+        .map(|s| s.parse().unwrap())
+        .collect();
+    assert_eq!(values.len(), 30);
+    for (category, items) in values.as_chunks::<3>().0.iter().enumerate() {
+        let mut parent = ReadSession::default();
+        for &id in items {
+            let row = EntityId::new(TABLE, u64::from(id), 1);
+            let projected = [HEIGHT].into();
+            let operands = id.to_le_bytes().to_vec();
+            let read = match category {
+                0 => Read::Row {
+                    row,
+                    aspects: projected,
+                },
+                1 => Read::Neighbours {
+                    relation: 1,
+                    owner: row,
+                    incoming: false,
+                    limit: 1,
+                },
+                2 => Read::NeighbourBatch {
+                    relation: 1,
+                    sources: vec![row],
+                    incoming: false,
+                    limit: 1,
+                    target: TABLE,
+                    projected,
+                },
+                3 => Read::Output {
+                    producer: "height",
+                    row,
+                    aspect: HEIGHT,
+                },
+                4 => Read::Area {
+                    aspect: HEIGHT,
+                    partition: vec![],
+                    corners: ([0; 3], [0; 3]),
+                    index: "area",
+                    table: TABLE,
+                    operands,
+                    projected,
+                },
+                5 => Read::Query {
+                    selector: "low",
+                    table: TABLE,
+                    operands,
+                    projected,
+                },
+                6 => Read::Coverage {
+                    producer: "path",
+                    partition: Some(operands),
+                },
+                7 => Read::Index {
+                    index: "area",
+                    table: TABLE,
+                    projected: [SchemaAspectId::new(id)].into(),
+                },
+                8 => Read::Table {
+                    table: TABLE,
+                    aspects: [SchemaAspectId::new(id)].into(),
+                },
+                9 => Read::Relation { relation: id },
+                _ => unreachable!(),
+            };
+            let mut child = ReadSession::default();
+            child.observe(read);
+            parent.include(&child.finish());
+        }
+        assert_eq!(parent.finish().reads().len(), 2, "{items:?}");
+    }
+}

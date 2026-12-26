@@ -1,7 +1,7 @@
 //! Compare only the observations selected by the branch frontier.
 //! No store or graph lock survives into disclosure.
 use super::{keys, record, Cached, Error, MemoDisclosure, Pinned, DIFF_PAGE};
-use crate::memo::{MemoField, Probe};
+use crate::memo::Probe;
 use std::{
     collections::{BTreeMap, BTreeSet},
     ops::ControlFlow,
@@ -19,12 +19,17 @@ pub(super) fn resident(
 ) -> Result<Option<Arc<Cached>>, Error> {
     let graph = pinned.core.rel.readings();
     let at = disclosure.commit();
+    let mut tried = Vec::new();
     loop {
-        let Some((cached, standing)) = pinned.core.memo.lock()?.lookup(key, at)? else {
+        let Some((cached, standing)) = pinned.core.memo.lock()?.lookup(key, at, &tried)? else {
             return Ok(None);
         };
         if !record::installed(pinned, &cached.reads) {
-            return Ok(None);
+            match standing {
+                Standing::Current(id) | Standing::Compare { id, .. } => tried.push(id),
+                Standing::Unknown => return Ok(None),
+            }
+            continue;
         }
         match standing {
             Standing::Current(_) => return Ok(Some(cached)),
@@ -36,11 +41,13 @@ pub(super) fn resident(
                 token,
             } => {
                 let Some(old) = keys::previous(pinned, disclosure, basis)? else {
-                    return Ok(None);
+                    tried.push(id);
+                    continue;
                 };
                 if !compare(pinned, disclosure, &cached, &old.view, &reads)? {
                     graph.lock()?.refute(id, at, token);
-                    return Ok(None);
+                    tried.push(id);
+                    continue;
                 }
                 if graph.lock()?.confirm(id, at, token) {
                     return Ok(Some(cached));
@@ -58,30 +65,31 @@ pub(super) fn fork(
     let graph = pinned.core.rel.readings();
     let candidates = graph.lock().ok()?.ancestors(&key, &disclosure.view);
     for candidate in candidates {
-        let cached = pinned.core.memo.lock().ok()?.candidate(candidate.id)?;
-        let old = pinned
-            .core
-            .try_open_view(candidate.id.branch(), pinned.reader, Some(candidate.at))
-            .ok()??;
+        let Some(cached) = pinned.core.memo.lock().ok()?.candidate(candidate.id) else {
+            continue;
+        };
+        let Ok(Some(old)) =
+            pinned
+                .core
+                .try_open_view(candidate.id.branch(), pinned.reader, Some(candidate.at))
+        else {
+            continue;
+        };
         if old.posture.bytes() != candidate.posture || !record::installed(pinned, &cached.reads) {
             continue;
         }
         // A settled answer may require witnesses the fork does not have.
-        if cached
-            .dependencies
-            .iter()
-            .any(|d| matches!(d, MemoField::Witness { .. }))
-        {
+        if !cached.witnesses.is_empty() {
             continue;
         }
-        if compare(pinned, disclosure, &cached, &old.view, &ReadsToCompare::All).ok()? {
+        if compare(pinned, disclosure, &cached, &old.view, &ReadsToCompare::All).unwrap_or(false) {
             return Some(Cached {
                 outside: Default::default(),
                 from: disclosure.commit(),
                 publication: None,
                 reads: cached.reads.clone(),
                 value: cached.value.clone(),
-                dependencies: cached.dependencies.clone(),
+                witnesses: cached.witnesses.clone(),
             });
         }
     }
@@ -259,16 +267,24 @@ pub(super) fn preview(
         return Ok(None);
     }
     let key = ReadingKey::new(identity, disclosure.posture.bytes(), &disclosure.view);
-    let Some(private) = pinned.core.rel.readings().lock()?.preview(&key) else {
-        return Ok(None);
-    };
-    let (id, basis) = private.candidate();
-    let Some(cached) = pinned.core.memo.lock()?.peek(id) else {
-        return Ok(None);
-    };
-    let Some(old) = keys::previous(pinned, disclosure, basis)? else {
-        return Ok(None);
-    };
-    let reads = private.advance(&old.view, &disclosure.view)?;
-    Ok(compare(pinned, disclosure, &cached, &old.view, &reads)?.then_some(cached))
+    let mut tried = Vec::new();
+    loop {
+        let Some(private) = pinned.core.rel.readings().lock()?.preview(&key, &tried) else {
+            return Ok(None);
+        };
+        let (id, basis) = private.candidate();
+        tried.push(id);
+        let Some(cached) = pinned.core.memo.lock()?.peek(id) else {
+            continue;
+        };
+        let Some(old) = keys::previous(pinned, disclosure, basis)? else {
+            continue;
+        };
+        let reads = private.advance(&old.view, &disclosure.view)?;
+        if record::installed(pinned, &cached.reads)
+            && compare(pinned, disclosure, &cached, &old.view, &reads)?
+        {
+            return Ok(Some(cached));
+        }
+    }
 }

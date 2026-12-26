@@ -268,7 +268,7 @@ impl Readings {
             retired: self.retired.clone(),
         })
     }
-    pub fn standing(&mut self, key: &ReadingKey, at: CommitId) -> Standing {
+    pub fn standing(&mut self, key: &ReadingKey, at: CommitId, tried: &[ReadingId]) -> Standing {
         self.drain();
         self.tick += 1;
         let Some(b) = self.branches.get_mut(&key.branch) else {
@@ -286,11 +286,16 @@ impl Readings {
                 node,
                 generation: n.generation,
             };
-            if position.is_some_and(|p| {
-                n.spans
-                    .iter()
-                    .any(|&(start, end)| start <= p && end.is_none_or(|last| p <= last))
-            }) {
+            if tried.contains(&id) {
+                continue;
+            }
+            if n.basis == at
+                || position.is_some_and(|p| {
+                    n.spans
+                        .iter()
+                        .any(|&(start, end)| start <= p && end.is_none_or(|last| p <= last))
+                })
+            {
                 return Standing::Current(id);
             }
             if matches!(compare, Standing::Unknown) {

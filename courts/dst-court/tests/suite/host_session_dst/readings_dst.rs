@@ -18,6 +18,10 @@ fn readings_dst() {
             let op = Op::draw(&mut rng, &plan);
             trace.op(step, &op);
             let now = worlds[0].clock.wall().expect("manual time").unix_micros();
+            let previous: Vec<_> = worlds
+                .iter()
+                .map(|w| w.editor.pin().ok().map(|p| p.commit()))
+                .collect();
             let answers = run(&mut worlds, &plan, &op);
             plan.absorb(&op, &answers, now);
             for (twin, world) in worlds.iter().enumerate() {
@@ -35,20 +39,25 @@ fn readings_dst() {
                 .flatten()
                 {
                     let Ok(pin) = session.pin() else { continue };
-                    for pair in &plan.docs {
-                        let doc = pair[twin];
-                        let (_, direct) = observe::memo(&pin, doc)
-                            .unwrap_or_else(|e| panic!("seed {seed}, step {step}: {e}"));
-                        let answer = pin
-                            .produce::<Seen>(Reading::for_rows(b"direct", &[doc.id()]), |r| {
-                                if r.exists(doc)? {
-                                    Ok(r.view(doc)?.size)
-                                } else {
-                                    Ok(-1)
-                                }
-                            })
-                            .unwrap_or_else(|e| panic!("seed {seed}, step {step}: {e}"));
-                        assert_eq!(answer, direct, "seed {seed}, step {step}");
+                    let old = previous[twin]
+                        .filter(|_| step % 3 == 0)
+                        .and_then(|at| session.pin_at(at).ok());
+                    for pin in std::iter::once(pin).chain(old) {
+                        for pair in &plan.docs {
+                            let doc = pair[twin];
+                            let (_, direct) = observe::memo(&pin, doc)
+                                .unwrap_or_else(|e| panic!("seed {seed}, step {step}: {e}"));
+                            let answer = pin
+                                .produce::<Seen>(Reading::for_rows(b"direct", &[doc.id()]), |r| {
+                                    if r.exists(doc)? {
+                                        Ok(r.view(doc)?.size)
+                                    } else {
+                                        Ok(-1)
+                                    }
+                                })
+                                .unwrap_or_else(|e| panic!("seed {seed}, step {step}: {e}"));
+                            assert_eq!(answer, direct, "seed {seed}, step {step}");
+                        }
                     }
                 }
             }

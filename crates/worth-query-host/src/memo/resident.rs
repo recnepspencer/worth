@@ -12,7 +12,7 @@ impl MemoStore {
         if let Some(entry) = self.entries.remove(&id) {
             self.by_use.remove(&entry.used);
             let mut meter = self.meter.lock().unwrap_or_else(PoisonError::into_inner);
-            meter.read_units -= entry.output.reads.units();
+            meter.read_units -= entry.output.units();
             if Arc::strong_count(&entry.output) > 1 {
                 entry.output.outside.get_or_init(|| {
                     meter.held_outside += 1;
@@ -59,9 +59,10 @@ impl MemoStore {
         &mut self,
         key: ReadingKey,
         at: CommitId,
+        tried: &[ReadingId],
     ) -> Result<Option<(Arc<Cached>, Standing)>, Error> {
         self.prune();
-        let standing = self.graph.lock()?.standing(&key, at);
+        let standing = self.graph.lock()?.standing(&key, at, tried);
         let id = match standing {
             Standing::Unknown => return Ok(None),
             Standing::Compare { id, .. } | Standing::Current(id) => id,
@@ -94,11 +95,11 @@ impl MemoStore {
             .graph
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .standing(&key, output.from);
+            .standing(&key, output.from, &[]);
         if let Standing::Current(id) = current {
             self.remove(id);
         }
-        let units = output.reads.units();
+        let units = output.units();
         if !self.room(units, true) {
             self.meter
                 .lock()
@@ -149,9 +150,14 @@ impl Drop for Reservation {
     }
 }
 impl MemoStore {
-    pub(crate) fn reserve(&mut self, value: &Cached) -> Option<Reservation> {
-        let units = value.reads.units();
-        if !self.room(units, true) {
+    pub(crate) fn reserve(
+        &mut self,
+        value: &Cached,
+        recording: &mut Recording,
+    ) -> Option<Reservation> {
+        let units = value.units();
+        let added = units - recording.units;
+        if !self.room(added, true) {
             self.meter
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
@@ -160,7 +166,8 @@ impl MemoStore {
         }
         let mut stats = self.meter.lock().unwrap_or_else(PoisonError::into_inner);
         stats.staged += 1;
-        stats.read_units += units;
+        stats.read_units += added;
+        recording.units = 0;
         Some(Reservation {
             meter: self.meter.clone(),
             units,
@@ -189,8 +196,20 @@ pub(crate) struct Recording {
 }
 
 impl Recording {
-    pub(crate) fn charge(&mut self, memo: &std::sync::Mutex<MemoStore>, added: usize) -> bool {
-        let units = added.min(65536 - self.units);
+    pub(crate) fn resize(&mut self, memo: &std::sync::Mutex<MemoStore>, total: usize) -> bool {
+        if total > 65536 {
+            return false;
+        }
+        if total < self.units {
+            if let Some(meter) = &self.meter {
+                meter
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .read_units -= self.units - total;
+            }
+            self.units = total;
+        }
+        let units = total - self.units;
         if units == 0 {
             return true;
         }

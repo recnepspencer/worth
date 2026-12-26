@@ -332,9 +332,16 @@ pub struct Preview {
 }
 
 impl Readings {
-    pub fn preview(&self, key: &ReadingKey) -> Option<Preview> {
+    pub fn preview(&self, key: &ReadingKey, tried: &[ReadingId]) -> Option<Preview> {
         let branch = self.branches.get(&key.branch)?;
-        let node = *branch.variants.get(key)?.back()?;
+        let node = *branch.variants.get(key)?.iter().rev().find(|&&node| {
+            branch.nodes.get(&node).is_some_and(|n| {
+                n.live.load(Ordering::Acquire)
+                    && !tried
+                        .iter()
+                        .any(|id| id.node == node && id.generation == n.generation)
+            })
+        })?;
         let n = branch.nodes.get(&node)?;
         Some(Preview {
             graph: branch.graph.clone(),

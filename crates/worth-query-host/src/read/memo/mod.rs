@@ -15,6 +15,8 @@ mod persisted;
 mod predicates;
 mod publication;
 mod record;
+mod tail;
+
 mod stats;
 
 use std::cell::RefCell;
@@ -102,7 +104,10 @@ impl<P> Confined<'_, P> {
         let (answer, evidence) =
             (self.root).demand::<W, _>(self.call.descend(), typed, reading, produce);
         self.call.suspended.set(false);
-        self.call.evidence.borrow_mut().merge(evidence);
+        self.call
+            .evidence
+            .borrow_mut()
+            .merge(&self.root.pinned, evidence);
         answer
     }
 
@@ -166,7 +171,7 @@ impl<P> PinnedSnapshot<P> {
         if answer.is_err() || evidence.incomplete {
             evidence.pending = publication::Pending::default();
         }
-        (answer, evidence.demanded(W::PRODUCER, &reading))
+        (answer, evidence.demanded(W::PRODUCER))
     }
 
     fn produce_memo<W: WorthProducer, F: From<Error>>(
@@ -259,7 +264,7 @@ impl<P> PinnedSnapshot<P> {
                     let pending = &mut call.evidence.get_mut().pending;
                     let stage = !call.inherited.deferred
                         || (!promote && slot.is_none())
-                        || pending.reserve(pinned, key, &cached)?;
+                        || pending.reserve(pinned, key, &cached, &mut Default::default())?;
                     if stage && promote && answer.is_ok() {
                         pending.resident.insert(key, cached.clone());
                     }
@@ -308,14 +313,11 @@ impl<P> PinnedSnapshot<P> {
                 publication: Some(publication),
                 from: pinned.commit(),
                 value: Arc::new(value),
-                reads: Arc::new(record::finish(
-                    pinned,
-                    (decl, &reading),
-                    &evidence.dependencies,
-                )?),
-                dependencies: evidence.dependencies.clone(),
+                reads: Arc::new(std::mem::take(&mut evidence.session).finish()),
+                witnesses: evidence.witnesses.clone(),
             });
-            if cached.reads.units() > 65536 {
+            evidence.completed = Some(cached.reads.clone());
+            if cached.units() > 65536 {
                 evidence.incomplete = true;
                 pinned
                     .core
@@ -325,7 +327,11 @@ impl<P> PinnedSnapshot<P> {
                     .not_admitted += 1;
                 return Ok(output);
             }
-            if call.inherited.deferred && !evidence.pending.reserve(pinned, key, &cached)? {
+            if call.inherited.deferred
+                && !evidence
+                    .pending
+                    .reserve(pinned, key, &cached, &mut evidence.recording)?
+            {
                 return Ok(output);
             }
             evidence
@@ -354,13 +360,16 @@ impl<P> PinnedSnapshot<P> {
             }
             let children = pending.released(&call.inherited.dues);
             match leader {
-                Some(leader) => leader.publish(cached, children),
+                Some(leader) => {
+                    leader.publish(cached, children, std::mem::take(&mut evidence.recording))
+                }
                 None => {
                     let mut store = memo.lock().map_err(Error::from)?;
                     for (child, (value, slot)) in children {
                         drop(slot);
                         store.record(child, value);
                     }
+                    evidence.recording = Default::default();
                     store.record(key, cached);
                 }
             }

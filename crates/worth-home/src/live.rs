@@ -237,8 +237,6 @@ impl Home {
         })
     }
 
-    /// Delivers `changes` (from `before` to `after` on `branch`) to every
-    /// subscription that can observe one of them.
     pub fn readings(&self) -> std::sync::Arc<std::sync::Mutex<worth_relational::Readings>> {
         self.shared.readings.clone()
     }
@@ -252,6 +250,8 @@ impl Home {
             .track(&root, branch)
     }
 
+    /// Delivers `changes` (from `before` to `after` on `branch`) to every
+    /// subscription that can observe one of them.
     pub(super) fn notify_live(
         &self,
         live: &mut Live,
