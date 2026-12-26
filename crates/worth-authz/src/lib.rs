@@ -71,10 +71,11 @@ pub use disclosure::{
     DisclosedField, DisclosedOptional, DisclosedRow, Disclosure, DisclosureReads, FieldAccess,
     FieldMask, FieldPolicy, RowDisclosure, RowShape,
 };
-pub use error::Error;
+pub use error::{Error, StoreFault};
 pub use facts::{
-    effective_rights, Ability, AbilityId, FactReader, FieldRef, Grant, GrantEffect, GrantParts,
-    GrantTarget, PrincipalStatus, PurposeId, RelationKind, Rights, RowRef, Witnessing,
+    effective_rights, plugin_forbidden_rights, Ability, AbilityId, FactReader, FieldRef, Grant,
+    GrantEffect, GrantParts, GrantTarget, PrincipalStatus, PurposeId, RelationKind, Rights, RowRef,
+    Witnessing,
 };
 pub use governance::{
     require_distinct_recorded_actor, ActionApprovalRequest, ApprovalClause, ApprovalDiscard,

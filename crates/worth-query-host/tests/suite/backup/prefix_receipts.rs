@@ -6,7 +6,7 @@ use super::wide_transfers::{config, draw, noise, Sheets, MIB};
 use crate::suite::fixture::{entrant, grant, principal, EDITOR, HOME};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
-use worth_query_host::{Error, Home, RamDisk, RamMedia, ReplicaSite};
+use worth_query_host::{Error, Home, RamDisk, RamMedia, ReplicaSite, StoreError};
 
 #[test]
 fn a_prefix_receipt_cut_to_its_point_confirms_nothing() {
@@ -71,12 +71,12 @@ fn a_prefix_receipt_cut_to_its_point_confirms_nothing() {
         for expected in [None, Some(end)] {
             assert!(matches!(
                 route.acknowledge(&source, cut_down, expected),
-                Err(Error::ReplicaRole)
+                Err(Error::Store(e)) if matches!(&*e, StoreError::ReplicaRole)
             ));
         }
         assert!(matches!(
             route.next(&source, cut_down),
-            Err(Error::ReplicaRole)
+            Err(Error::Store(e)) if matches!(&*e, StoreError::ReplicaRole)
         ));
         assert!(route.current().unwrap());
         assert!(!delegated());

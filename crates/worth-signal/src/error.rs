@@ -5,17 +5,14 @@ use std::fmt;
 
 use worth_id::Stamp;
 
-use crate::graph::{NodeId, SourceId};
+use crate::ids::{NodeId, SourceId};
 use crate::time::Tick;
 
 /// Why a graph or delivery window refused an operation.
 /// A refused operation changes nothing, except that settlement keeps the
 /// nodes it settled before work ran out.
-///
-/// `E` is the error of the row store a graph reads through: a graph over
-/// heap rows never sees one, so its errors are plain `Error`.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum Error<E = Infallible> {
+pub enum Error {
     DuplicateGate,
     TimeOverflow,
     AttemptExhausted,
@@ -72,10 +69,6 @@ pub enum Error<E = Infallible> {
     UnknownSubscriber {
         subscriber: u64,
     },
-    /// Reading a row snapshot failed in its store. The operation that read
-    /// it refused as a whole: a settlement keeps every node as it was
-    /// before the call, and the failure is never taken for a missing row.
-    SourceRead(E),
     /// A commit's row snapshot for `source` contradicts its row changes or
     /// the commit stamp: a written row not stamped with the commit, a
     /// removed row still present, a row stamped after the commit, or rows
@@ -86,17 +79,49 @@ pub enum Error<E = Infallible> {
     /// Waiting for a flight that itself waits for the caller: the wait could
     /// never end, so it did not begin.
     WaitCycle,
-    /// A flight ticket was completed on a table of the other mode.
-    ForeignTicket,
 }
 
-impl<E> From<worth_exec::Error> for Error<E> {
+/// Either a signal refusal or a failure reading from the backing row store `E`.
+/// Splitting storage faults out avoids variant-by-variant copying across
+/// store error types.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum StoreFault<E = Infallible> {
+    /// A graph refusal; the backing row store did not fail.
+    Domain(Error),
+    /// Reading a row snapshot failed in its store. The operation that read
+    /// it refused as a whole: a settlement keeps every node as it was
+    /// before the call, and the failure is never taken for a missing row.
+    Storage(E),
+}
+
+impl From<worth_exec::Error> for Error {
     fn from(error: worth_exec::Error) -> Self {
         Self::Work(error)
     }
 }
 
-impl<E: fmt::Display> fmt::Display for Error<E> {
+impl<E> From<Error> for StoreFault<E> {
+    fn from(error: Error) -> Self {
+        Self::Domain(error)
+    }
+}
+
+impl<E> From<worth_exec::Error> for StoreFault<E> {
+    fn from(error: worth_exec::Error) -> Self {
+        Self::Domain(Error::Work(error))
+    }
+}
+
+impl From<StoreFault<Infallible>> for Error {
+    fn from(fault: StoreFault<Infallible>) -> Self {
+        match fault {
+            StoreFault::Domain(error) => error,
+            StoreFault::Storage(never) => match never {},
+        }
+    }
+}
+
+impl fmt::Display for Error {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::DuplicateGate => formatter.write_str("a signal allows one predicate and one time policy"),
@@ -144,18 +169,41 @@ impl<E: fmt::Display> fmt::Display for Error<E> {
             Self::UnknownSubscriber { subscriber } => {
                 write!(formatter, "subscriber {subscriber} is not subscribed to this window")
             }
-            Self::SourceRead(error) => write!(
-                formatter,
-                "reading a row snapshot failed: {error}; the graph is as it was before the call",
-            ),
             Self::SnapshotMismatch { source } => write!(
                 formatter,
                 "the row snapshot of source {source:?} does not match its row changes; stamp written rows with the commit stamp and name every changed key",
             ),
             Self::WaitCycle => formatter.write_str("the flight waits for this caller, so the caller cannot wait for it"),
-            Self::ForeignTicket => formatter.write_str("the ticket was not issued by this flight table; complete it where it was led"),
         }
     }
 }
 
-impl<E: fmt::Debug + fmt::Display> std::error::Error for Error<E> {}
+impl std::error::Error for Error {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        if let Self::Work(error) = self {
+            return Some(error);
+        }
+        None
+    }
+}
+
+impl<E: fmt::Display> fmt::Display for StoreFault<E> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Domain(error) => error.fmt(formatter),
+            Self::Storage(error) => write!(
+                formatter,
+                "reading a row snapshot failed: {error}; the graph is as it was before the call",
+            ),
+        }
+    }
+}
+
+impl<E: fmt::Debug + fmt::Display> std::error::Error for StoreFault<E> {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        if let Self::Domain(error) = self {
+            return Some(error);
+        }
+        None
+    }
+}

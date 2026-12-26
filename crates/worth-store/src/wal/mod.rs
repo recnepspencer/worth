@@ -7,7 +7,7 @@ mod segments;
 mod tail;
 
 pub(crate) use group_commit::WalLoan;
-pub use policy::WalGroupCommitPolicy;
+pub use policy::{AdmissionClass, WalGroupCommitPolicy};
 
 pub(crate) use frame::{
     admit_len, decode_frames, decode_segment_header, frame_epoch_beyond, max_wire_bytes,
@@ -15,6 +15,5 @@ pub(crate) use frame::{
     CLUSTER_FRAME, SEGMENT_HEADER_BYTES,
 };
 pub(crate) use group_commit::{Need, WalLog, WalSettings, WalTip};
-pub(crate) use segments::{
-    chain_ascends, create_segment, parse_segment, segment_name, Segment, WAL_DIR,
-};
+pub use segments::WAL_DIR;
+pub(crate) use segments::{chain_ascends, create_segment, parse_segment, segment_name, Segment};

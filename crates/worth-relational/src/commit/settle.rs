@@ -367,8 +367,8 @@ fn settle_passes(
 
 /// The graph's refusal of a settlement as this crate's: a cycle names the
 /// output that reads itself.
-fn refusal(state: &DerivedState, schema: &Schema, error: worth_signal::Error<Error>) -> Error {
-    if let worth_signal::Error::Cycle { node } = error
+fn refusal(state: &DerivedState, schema: &Schema, error: worth_signal::StoreFault<Error>) -> Error {
+    if let worth_signal::StoreFault::Domain(worth_signal::Error::Cycle { node }) = error
         && let Some((decl, entity)) = state.target_of(node)
         && let Ok(declared) = schema.numbered(decl)
     {

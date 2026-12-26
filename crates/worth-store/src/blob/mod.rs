@@ -47,7 +47,7 @@ use std::fmt;
 use sha2::{Digest, Sha256};
 
 /// The bytes of every chunk but a blob's last.
-pub(crate) const CHUNK_BYTES: usize = 64 * 1024;
+pub const CHUNK_BYTES: usize = 64 * 1024;
 
 /// A blob: the SHA-256 of its bytes.
 #[derive(Clone, Copy, Eq, Hash, Ord, PartialEq, PartialOrd)]
@@ -122,16 +122,7 @@ pub(crate) fn content_id(
 }
 
 /// Lowercase hexadecimal, two digits per byte.
-pub(crate) fn hex(bytes: &[u8]) -> String {
-    let mut out = String::with_capacity(bytes.len() * 2);
-    out.extend(
-        bytes
-            .iter()
-            .flat_map(|byte| [byte >> 4, byte & 0xf])
-            .filter_map(|nibble| char::from_digit(u32::from(nibble), 16)),
-    );
-    out
-}
+pub(crate) use worth_id::encode_hex as hex;
 
 pub(crate) const LEASES_DIR: &str = "blobs/leases";
 pub(crate) const QUARANTINE_DIR: &str = "blobs/quarantine";

@@ -55,7 +55,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
         &self,
         seeds: &[ImpactSeed<K, G>],
         limit: usize,
-    ) -> Result<Vec<usize>, Error<N::Error>> {
+    ) -> Result<Vec<usize>, Error> {
         let mut direct = BTreeSet::new();
         let mut add = |reader| {
             // Keep the least readers and one truncation witness, even
@@ -110,11 +110,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
 
     /// Who depends on changes at `seeds`, without invalidating, settling
     /// or waking anyone. A produced key is read through its producer.
-    pub fn impact(
-        &self,
-        seeds: &[ImpactSeed<K, G>],
-        fuel: CausalBudget,
-    ) -> Result<Impact, Error<N::Error>> {
+    pub fn impact(&self, seeds: &[ImpactSeed<K, G>], fuel: CausalBudget) -> Result<Impact, Error> {
         let direct = self.direct_readers(seeds, fuel.max_nodes)?;
         Ok(walk(
             &self.branch.dependents,
@@ -132,7 +128,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
         source: SourceId,
         memos: &BTreeMap<K, BTreeSet<(K, bool)>>,
         output: impl Fn(NodeId) -> Option<K>,
-    ) -> Result<impl Fn(K, CausalBudget) -> ImpactResult<K, N::Error>, Error<N::Error>> {
+    ) -> Result<impl Fn(K, CausalBudget) -> ImpactResult<K>, Error> {
         let mut readers = BTreeMap::<&K, Vec<usize>>::new();
         let mut links = self.branch.dependents.clone();
         let mut subscribed = self.branch.subscribed.clone();
@@ -187,7 +183,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
     }
 }
 
-type ImpactResult<K, E> = Result<Impact<K>, Error<E>>;
+type ImpactResult<K> = Result<Impact<K>, Error>;
 
 fn walk<T>(
     links: &super::dependents::Dependents,

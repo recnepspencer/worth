@@ -50,9 +50,7 @@ pub(crate) fn staging_valid(prefix: &str, max_open_branches: u16) -> bool {
 }
 
 /// `bytes` in lowercase hex.
-pub(crate) fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
-}
+pub(crate) use worth_query_host::encode_hex as hex;
 
 /// The 32 bytes `text` spells in lowercase hex.
 pub(crate) fn unhex(text: &str) -> Option<[u8; 32]> {

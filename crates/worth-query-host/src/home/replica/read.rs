@@ -79,7 +79,7 @@ impl ReplicaConnection {
         let resume = source.resume(receipt)?;
         let mut routes = source.home.core.replica.lock()?;
         if self.route.channel != source.channel() || !routes.active(&self.route) {
-            return Err(Error::ReplicaRole);
+            return Err(Error::from(worth_store::Error::ReplicaRole));
         }
         let mut lane = self.route.lane.lock()?;
         lane.applied = None;
@@ -93,7 +93,7 @@ impl ReplicaConnection {
         } else if expected.is_none() {
             routes.reset()?;
         } else {
-            return Err(Error::ReplicaRole);
+            return Err(Error::from(worth_store::Error::ReplicaRole));
         }
         Ok(())
     }
@@ -104,13 +104,13 @@ impl ReplicaConnection {
         resume: &[u8],
     ) -> Result<Option<(ReplicaPoint, Vec<u8>)>, Error> {
         if self.route.channel != source.channel() {
-            return Err(Error::ReplicaRole);
+            return Err(Error::from(worth_store::Error::ReplicaRole));
         }
         source.offer(self.route.principal, resume, Some(&self.route))
     }
 
     pub fn take_request(&self) -> Result<Option<Vec<u8>>, Error> {
-        let core = self.core.upgrade().ok_or(Error::ReplicaRole)?;
+        let core = self.core.upgrade().ok_or(worth_store::Error::ReplicaRole)?;
         let routes = core.replica.lock()?;
         let mut lane = self.route.lane.lock()?;
         if !routes.active(&self.route) || !lane.applied.is_some_and(|p| routes.delegates(p)) {
@@ -120,7 +120,9 @@ impl ReplicaConnection {
         Ok(lane.pending.as_mut().and_then(|p| p.request.take()))
     }
     pub fn answer(&self, bytes: &[u8]) -> Result<(), Error> {
-        let (digest, response) = bytes.split_first_chunk::<32>().ok_or(Error::ReplicaRole)?;
+        let (digest, response) = bytes
+            .split_first_chunk::<32>()
+            .ok_or(worth_store::Error::ReplicaRole)?;
         let mut lane = self.route.lane.lock()?;
         if lane
             .pending
@@ -251,7 +253,7 @@ impl<P> ReadReplica<P> {
     pub fn respond(&self, request: &[u8]) -> Result<Vec<u8>, Error> {
         let (digest, _) = request
             .split_first_chunk::<32>()
-            .ok_or(Error::ReplicaRole)?;
+            .ok_or(worth_store::Error::ReplicaRole)?;
         let grant = self.inner.rel.admit(&self.site().key, request)?;
         let layout = self.inner.lowered.layout(grant.row().table())?;
         let row: Row = grant

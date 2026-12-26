@@ -229,3 +229,32 @@ fn resuming_a_missing_lease_writes_nothing() {
     let (_, again) = reopen(&disk);
     assert_eq!((again.epoch, again.writer_active), (report.epoch, false));
 }
+
+#[test]
+fn mutating_a_read_only_home_refuses_with_read_only_snapshot() {
+    let dir = std::env::temp_dir().join(format!("worth-home-ro-snapshot-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let writer = Home::open(
+        worth_store::FsMedia::open(&dir).unwrap(),
+        schema(),
+        config(&clock()),
+    )
+    .unwrap()
+    .0;
+    writer.checkpoint().unwrap();
+    let reader = Home::open_read_only(&dir, schema(), config(&clock())).unwrap();
+    let refused = reader.act(MAIN, |tx| tx.put_record(principal(6), vec![Value::UInt(1)]));
+    assert!(
+        matches!(
+            refused,
+            Err(worth_home::Error::Store(
+                worth_store::Error::ReadOnlySnapshot
+            ))
+        ),
+        "{refused:?}"
+    );
+    reader.close().unwrap();
+    writer.close().unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+}

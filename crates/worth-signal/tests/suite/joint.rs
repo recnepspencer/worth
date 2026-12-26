@@ -162,7 +162,10 @@ fn native_deadline_beats_equality_in_both_orders_and_never_rounds_down() {
             .complete(f.fetch, token, Completion::Succeeded(7));
         let result = f.graph.commit(stamp(3), reply);
         if timer_first {
-            assert!(matches!(result, Err(Error::StaleAttempt { .. })));
+            assert!(matches!(
+                result,
+                Err(worth_signal::StoreFault::Domain(Error::StaleAttempt { .. }))
+            ));
         } else {
             result.unwrap();
         }
@@ -217,7 +220,7 @@ fn impossible_successor_rolls_back_the_whole_settlement() {
         let before = graph.export_obligations();
         assert!(matches!(
             graph.settle_eager(&serial()),
-            Err(Error::TimeOverflow)
+            Err(worth_signal::StoreFault::Domain(Error::TimeOverflow))
         ));
         assert_eq!(graph.export_obligations(), before);
         assert_eq!(graph.next_wake(), None);

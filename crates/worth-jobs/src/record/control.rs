@@ -1,5 +1,5 @@
 //! Attempt-local progress and cancellation transitions.
-use super::{entity, JobRun, CANCELLED, CANCELLING, PENDING, RUNNING};
+use super::{entity, JobRun, CANCELLED, CANCELLING, COMPLETED, DEAD, PENDING, REFUSED, RUNNING};
 use crate::{Error, JobProgress};
 use std::time::Duration;
 use worth_query_host::{PrincipalId, Timestamp};
@@ -20,7 +20,8 @@ impl JobRun {
                 CANCELLED
             }
             RUNNING | CANCELLING => CANCELLING,
-            _ => return Err(Error::JobEnded),
+            COMPLETED | REFUSED | DEAD => return Err(Error::JobEnded),
+            _ => return Err(Error::Corrupt),
         };
         Ok(())
     }

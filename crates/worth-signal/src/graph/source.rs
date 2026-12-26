@@ -22,23 +22,10 @@ use worth_ptree::{
 };
 
 use crate::graph::layout::SourceLayout;
-use crate::graph::narrow::low_u32;
 use crate::graph::ordered_set::OrderedSet;
 use crate::graph::regions::{no_readers, RegionReaders};
 
-/// A keyed source of input rows in a [`Graph`](crate::Graph).
-#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
-pub struct SourceId(u32);
-
-impl SourceId {
-    pub(crate) fn new(index: usize) -> Self {
-        Self(low_u32(index))
-    }
-
-    pub(crate) fn index(self) -> usize {
-        worth_id::u32_to_usize(self.0)
-    }
-}
+pub use crate::ids::SourceId;
 
 /// The node at `.0` reads through its dependency numbered `.1`.
 type RangeReader = (usize, u32);

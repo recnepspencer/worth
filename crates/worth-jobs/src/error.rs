@@ -2,6 +2,8 @@
 //! received, admitted or sent.
 use std::fmt;
 
+use http::StatusCode;
+
 /// A refusal of this crate. A lease refusal never says more than which
 /// fence refused it, so a worker learns nothing of other jobs.
 #[derive(Clone, Debug)]
@@ -85,6 +87,63 @@ pub enum Error {
     /// The plugin's manifest does not declare this job lane or webhook
     /// provider, with this purpose, admission and principal.
     UndeclaredRoute,
+    /// A stored job or plugin record holds an unknown or corrupt state code.
+    Corrupt,
+}
+
+/// Message and HTTP refusal statuses for one [`Error`] variant, kept in a
+/// single table across display, webhook ingress and worker endpoints.
+pub(crate) struct ErrorSpec {
+    pub(crate) message: &'static str,
+    pub(crate) webhook: StatusCode,
+    pub(crate) worker: StatusCode,
+}
+
+impl ErrorSpec {
+    const fn new(message: &'static str, webhook: StatusCode, worker: StatusCode) -> Self {
+        Self {
+            message,
+            webhook,
+            worker,
+        }
+    }
+}
+
+impl Error {
+    #[rustfmt::skip]
+    pub(crate) const fn spec(&self) -> ErrorSpec {
+        use StatusCode as S;
+        match self {
+            Self::Home(_) => ErrorSpec::new("the home refused", S::SERVICE_UNAVAILABLE, S::SERVICE_UNAVAILABLE),
+            Self::Signing(_) => ErrorSpec::new("lease signing failed", S::SERVICE_UNAVAILABLE, S::SERVICE_UNAVAILABLE),
+            Self::Codec(_) => ErrorSpec::new("a job message does not decode", S::SERVICE_UNAVAILABLE, S::BAD_REQUEST),
+            Self::LeaseRefused => ErrorSpec::new("the lease is not one this home issued", S::SERVICE_UNAVAILABLE, S::UNAUTHORIZED),
+            Self::LeaseExpired => ErrorSpec::new("the lease expired; the job will be reissued", S::SERVICE_UNAVAILABLE, S::CONFLICT),
+            Self::StaleAttempt => ErrorSpec::new("the lease's attempt was reclaimed; drop this result", S::SERVICE_UNAVAILABLE, S::CONFLICT),
+            Self::JobEnded => ErrorSpec::new("the job already ended; drop this result", S::SERVICE_UNAVAILABLE, S::CONFLICT),
+            Self::RefusedAuthority => ErrorSpec::new("the job's authority no longer stands; its result was refused and nothing landed", S::SERVICE_UNAVAILABLE, S::FORBIDDEN),
+            Self::StagingFull => ErrorSpec::new("every intake branch the policy allows is open; land or reject one", S::SERVICE_UNAVAILABLE, S::SERVICE_UNAVAILABLE),
+            Self::StagingOverPrivileged => ErrorSpec::new("the staged principal holds a right on the target that escapes its quarantine", S::SERVICE_UNAVAILABLE, S::SERVICE_UNAVAILABLE),
+            Self::QuorumRequired => ErrorSpec::new("landing the intake needs an approval by another principal", S::SERVICE_UNAVAILABLE, S::SERVICE_UNAVAILABLE),
+            Self::UnknownIntake => ErrorSpec::new("no open intake of the policy has that branch", S::SERVICE_UNAVAILABLE, S::SERVICE_UNAVAILABLE),
+            Self::JobExists => ErrorSpec::new("a job with this input is already enqueued; add an identifier to the input", S::SERVICE_UNAVAILABLE, S::SERVICE_UNAVAILABLE),
+            Self::UnknownJob => ErrorSpec::new("no job by this id or kind is served here", S::SERVICE_UNAVAILABLE, S::NOT_FOUND),
+            Self::WebhookRefused => ErrorSpec::new("the webhook delivery does not verify", S::UNAUTHORIZED, S::SERVICE_UNAVAILABLE),
+            Self::DeliveryOutsideWindow => ErrorSpec::new("the webhook delivery was sent outside the replay window", S::BAD_REQUEST, S::SERVICE_UNAVAILABLE),
+            Self::BodyTooLarge => ErrorSpec::new("the payload exceeds its limit", S::PAYLOAD_TOO_LARGE, S::PAYLOAD_TOO_LARGE),
+            Self::UnknownWebhook => ErrorSpec::new("the inbox holds no such delivery", S::SERVICE_UNAVAILABLE, S::SERVICE_UNAVAILABLE),
+            Self::IngressOverPrivileged => ErrorSpec::new("the webhook ingress principal holds a grant outside the inbox; nothing was mounted", S::SERVICE_UNAVAILABLE, S::SERVICE_UNAVAILABLE),
+            Self::InvalidProgress => ErrorSpec::new("progress must be monotone and at most 10000 basis points", S::SERVICE_UNAVAILABLE, S::BAD_REQUEST),
+            Self::InvalidConfig => ErrorSpec::new("a job needs a timeout of 1µs to fifteen minutes and at least one attempt, and a kind is served once", S::SERVICE_UNAVAILABLE, S::SERVICE_UNAVAILABLE),
+            Self::ManifestRefused => ErrorSpec::new("the plugin manifest does not verify or validate", S::SERVICE_UNAVAILABLE, S::SERVICE_UNAVAILABLE),
+            Self::PluginOverPrivileged => ErrorSpec::new("the plugin manifest grants a right beyond least privilege", S::SERVICE_UNAVAILABLE, S::SERVICE_UNAVAILABLE),
+            Self::PluginConflict => ErrorSpec::new("another manifest is installed under this plugin id", S::SERVICE_UNAVAILABLE, S::SERVICE_UNAVAILABLE),
+            Self::PluginInactive => ErrorSpec::new("the plugin is suspended or not yet active", S::SERVICE_UNAVAILABLE, S::SERVICE_UNAVAILABLE),
+            Self::UnknownPlugin => ErrorSpec::new("no plugin is installed under this id", S::SERVICE_UNAVAILABLE, S::SERVICE_UNAVAILABLE),
+            Self::UndeclaredRoute => ErrorSpec::new("the plugin's manifest does not declare this lane or provider", S::SERVICE_UNAVAILABLE, S::SERVICE_UNAVAILABLE),
+            Self::Corrupt => ErrorSpec::new("a stored job or plugin record holds an unknown state", S::SERVICE_UNAVAILABLE, S::SERVICE_UNAVAILABLE),
+        }
+    }
 }
 
 impl From<worth_query_host::Error> for Error {
@@ -113,92 +172,31 @@ impl From<worth_value::Error> for Error {
 
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Home(error) => write!(f, "the home refused: {error}"),
-            Self::Signing(error) => write!(f, "lease signing failed: {error}"),
-            Self::Codec(error) => write!(f, "a job message does not decode: {error}"),
-            Self::LeaseRefused => f.write_str("the lease is not one this home issued"),
-            Self::LeaseExpired => f.write_str("the lease expired; the job will be reissued"),
-            Self::StaleAttempt => {
-                f.write_str("the lease's attempt was reclaimed; drop this result")
-            }
-            Self::JobEnded => f.write_str("the job already ended; drop this result"),
-            Self::RefusedAuthority => f.write_str(
-                "the job's authority no longer stands; its result was refused and nothing landed",
-            ),
-            Self::StagingFull => {
-                f.write_str("every intake branch the policy allows is open; land or reject one")
-            }
-            Self::StagingOverPrivileged => f.write_str(
-                "the staged principal holds a right on the target that escapes its quarantine",
-            ),
-            Self::QuorumRequired => {
-                f.write_str("landing the intake needs an approval by another principal")
-            }
-            Self::UnknownIntake => f.write_str("no open intake of the policy has that branch"),
-            Self::JobExists => f.write_str(
-                "a job with this input is already enqueued; add an identifier to the input",
-            ),
-            Self::UnknownJob => f.write_str("no job by this id or kind is served here"),
-            Self::WebhookRefused => f.write_str("the webhook delivery does not verify"),
-            Self::DeliveryOutsideWindow => {
-                f.write_str("the webhook delivery was sent outside the replay window")
-            }
-            Self::BodyTooLarge => f.write_str("the payload exceeds its limit"),
-            Self::UnknownWebhook => f.write_str("the inbox holds no such delivery"),
-            Self::IngressOverPrivileged => f.write_str(
-                "the webhook ingress principal holds a grant outside the inbox; nothing was mounted",
-            ),
-            Self::InvalidProgress => f.write_str("progress must be monotone and at most 10000 basis points"),
-            Self::InvalidConfig => f.write_str(
-                "a job needs a timeout of 1µs to fifteen minutes and at least one attempt, and a kind is served once",
-            ),
-            Self::ManifestRefused => f.write_str("the plugin manifest does not verify or validate"),
-            Self::PluginOverPrivileged => {
-                f.write_str("the plugin manifest grants a right beyond least privilege")
-            }
-            Self::PluginConflict => {
-                f.write_str("another manifest is installed under this plugin id")
-            }
-            Self::PluginInactive => f.write_str("the plugin is suspended or not yet active"),
-            Self::UnknownPlugin => f.write_str("no plugin is installed under this id"),
-            Self::UndeclaredRoute => {
-                f.write_str("the plugin's manifest does not declare this lane or provider")
-            }
+        let message = self.spec().message;
+        if let Self::Home(error) = self {
+            return write!(f, "{message}: {error}");
         }
+        if let Self::Signing(error) = self {
+            return write!(f, "{message}: {error}");
+        }
+        if let Self::Codec(error) = self {
+            return write!(f, "{message}: {error}");
+        }
+        f.write_str(message)
     }
 }
 
 impl std::error::Error for Error {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Home(error) => Some(error),
-            Self::Signing(error) => Some(error),
-            Self::Codec(error) => Some(error),
-            Self::LeaseRefused
-            | Self::LeaseExpired
-            | Self::StaleAttempt
-            | Self::JobEnded
-            | Self::RefusedAuthority
-            | Self::StagingFull
-            | Self::StagingOverPrivileged
-            | Self::QuorumRequired
-            | Self::UnknownIntake
-            | Self::JobExists
-            | Self::UnknownJob
-            | Self::WebhookRefused
-            | Self::DeliveryOutsideWindow
-            | Self::BodyTooLarge
-            | Self::UnknownWebhook
-            | Self::IngressOverPrivileged
-            | Self::InvalidProgress
-            | Self::InvalidConfig
-            | Self::ManifestRefused
-            | Self::PluginOverPrivileged
-            | Self::PluginConflict
-            | Self::PluginInactive
-            | Self::UnknownPlugin
-            | Self::UndeclaredRoute => None,
+        if let Self::Home(error) = self {
+            return Some(error);
         }
+        if let Self::Signing(error) = self {
+            return Some(error);
+        }
+        if let Self::Codec(error) = self {
+            return Some(error);
+        }
+        None
     }
 }

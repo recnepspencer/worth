@@ -1,54 +1,17 @@
 //! Node identities and the declarations installed in the shared graph schema.
 
-use std::fmt;
 use std::sync::Arc;
 
 use worth_id::Stamp;
 use worth_ptree::{CountAndMaxStamp, HeapNodeStore, NodeStore, RegionLaw};
 
-use crate::graph::narrow::low_u32;
 use crate::graph::obligation::AsyncPolicy;
 use crate::graph::reads::{Pending, Reads};
 use crate::graph::regions::NoRegions;
-use crate::graph::source::SourceId;
+use crate::ids::SourceId;
 use crate::time::Temporal;
 
-/// A node of a [`Graph`](crate::Graph): an input or a derived value.
-///
-/// An id names one node for as long as it lives. A removed node's slot may
-/// be reused by a later node, under a new generation, so an id kept from
-/// before the removal is refused rather than taken for the newcomer.
-#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
-pub struct NodeId {
-    index: u32,
-    generation: u32,
-}
-
-impl NodeId {
-    pub(crate) fn new(index: usize, generation: u32) -> Self {
-        Self {
-            index: low_u32(index),
-            generation,
-        }
-    }
-
-    pub(crate) fn index(self) -> usize {
-        worth_id::u32_to_usize(self.index)
-    }
-
-    pub(crate) fn generation(self) -> u32 {
-        self.generation
-    }
-}
-
-impl fmt::Display for NodeId {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self.generation {
-            0 => write!(formatter, "node {}", self.index),
-            generation => write!(formatter, "node {} (reuse {generation})", self.index),
-        }
-    }
-}
+pub use crate::ids::NodeId;
 
 /// When a derived node is brought up to date.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]

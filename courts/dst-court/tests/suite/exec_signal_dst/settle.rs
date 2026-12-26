@@ -7,15 +7,15 @@ use std::num::NonZeroUsize;
 
 use dst_court::{Fault, Rng, Trace};
 use worth_exec::{CancellationSource, ExecutionBudget, ExecutionRequestPolicy, Work, WorkLedger};
-use worth_signal::{Explanation, SettleReport};
+use worth_signal::{Error as SignalError, Explanation, SettleReport};
 
 use super::formula::{node, GraphError};
 use super::{Fork, SignalGraph, Spec};
 
 type Snapshot = Vec<(
     usize,
-    Result<Option<i64>, GraphError>,
-    Result<bool, GraphError>,
+    Result<Option<i64>, SignalError>,
+    Result<bool, SignalError>,
     Result<Explanation<u64>, GraphError>,
 )>;
 type Outcome = (
@@ -124,7 +124,9 @@ pub fn budgeted(fork: &mut Fork, rng: &mut Rng, step: usize, trace: &mut Trace) 
     });
     match result {
         Ok(_) => check_cold(fork),
-        Err(GraphError::Work(worth_exec::Error::WorkCeilingReached { ceiling })) => {
+        Err(GraphError::Domain(SignalError::Work(worth_exec::Error::WorkCeilingReached {
+            ceiling,
+        }))) => {
             assert_eq!(ceiling, units)
         }
         Err(other) => panic!("a budgeted settlement refused with {other:?}"),
@@ -148,7 +150,7 @@ pub fn nested(fork: &mut Fork, rng: &mut Rng, step: usize, trace: &mut Trace) {
     });
     match result {
         Ok(_) => check_cold(fork),
-        Err(GraphError::Work(worth_exec::Error::NestedBudgetExceeded(_))) => {}
+        Err(GraphError::Domain(SignalError::Work(worth_exec::Error::NestedBudgetExceeded(_)))) => {}
         Err(other) => panic!("a nested settlement refused with {other:?}"),
     }
 }
@@ -160,7 +162,7 @@ pub fn cancelled(fork: &mut Fork, step: usize, trace: &mut Trace) {
     });
     match result {
         Ok(_) => check_cold(fork),
-        Err(GraphError::Work(worth_exec::Error::Cancelled)) => assert!(
+        Err(GraphError::Domain(SignalError::Work(worth_exec::Error::Cancelled))) => assert!(
             snapshot(fork, &fork.graph) == before,
             "a cancelled request settles nothing"
         ),
@@ -186,7 +188,7 @@ pub fn faulted(fork: &mut Fork, rng: &mut Rng, step: usize, trace: &mut Trace) {
     store.heal();
     match result {
         Ok(_) => check_cold(fork),
-        Err(GraphError::SourceRead(Fault::Injected)) => {
+        Err(GraphError::Storage(Fault::Injected)) => {
             assert!(
                 snapshot(fork, &fork.graph) == before,
                 "a failed row read commits no partial or derived value"

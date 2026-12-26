@@ -27,7 +27,7 @@ worth_program! {
 
 #[test]
 fn empty_resume_supersedes_an_offer_during_wal_io() {
-    use worth_query_host::Error as HostError;
+    use worth_query_host::{Error as HostError, StoreError};
     let (media, parked) = ParkedReads::of(&RamDisk::new(), |name, offset| {
         name.starts_with("wal/") && offset == 0
     });
@@ -71,14 +71,14 @@ fn empty_resume_supersedes_an_offer_during_wal_io() {
         parked.resume();
         assert!(matches!(
             sending.join().unwrap(),
-            Err(HostError::ReplicaRole)
+            Err(HostError::Store(e)) if matches!(&*e, StoreError::ReplicaRole)
         ));
         reset.unwrap().unwrap()
     });
     assert!(!route.current().unwrap());
     assert!(matches!(
         route.acknowledge(&source, &prior, None),
-        Err(HostError::ReplicaRole)
+        Err(HostError::Store(e)) if matches!(&*e, StoreError::ReplicaRole)
     ));
     let replacement = follower();
     assert_eq!(replacement.receive(&fresh.1).unwrap(), Some(fresh.0));
@@ -87,6 +87,6 @@ fn empty_resume_supersedes_an_offer_during_wal_io() {
     assert!(source.next(principal, &applied).unwrap().is_none());
     assert!(matches!(
         source.next(principal, &prior),
-        Err(HostError::OutsideCoverage)
+        Err(HostError::Store(e)) if matches!(&*e, StoreError::OutsideCoverage)
     ));
 }

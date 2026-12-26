@@ -77,8 +77,9 @@ impl<P: JobProgram> JobHost<P> {
         self.0.home.govern_read(|g| {
             let key = job.key()?;
             let mut run = g.record::<JobRun>(&key)?.ok_or(Error::UnknownJob)?;
+            let status = run.status()?;
             if run.is_ended() {
-                return Ok(run.status());
+                return Ok(status);
             }
             let id = if run.effect() == 0 {
                 g.record_effect_id::<JobRun>(&key, run.ordinal())?
@@ -87,10 +88,10 @@ impl<P: JobProgram> JobHost<P> {
             };
             match g.origin_effect(id, run.origin())? {
                 EffectStanding::Parked => Ok(JobStatus::DeadLettered { effect_id: id }),
-                EffectStanding::Live | EffectStanding::Settled => Ok(run.status()),
+                EffectStanding::Live | EffectStanding::Settled => Ok(status),
                 EffectStanding::Withdrawn => {
                     run.refuse();
-                    Ok(run.status())
+                    run.status()
                 }
             }
         })

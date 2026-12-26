@@ -1,8 +1,5 @@
-//! Splice privately, assign the whole WAL batch, then install under the writer.
-//!
-//! A clean open defers its incarnation. Every cut of that open splices it first, at the next
-//! LSN, and decides on the root after it; it reaches the WAL only together with the first record
-//! that needs it, in the same assignment and sync. A cut that logs nothing else writes nothing.
+//! Splice privately, assign the WAL batch, then install under the writer.
+//! A clean open defers its incarnation until the first record needs it.
 use super::{Change, Need, Prepared};
 use crate::{
     blob_gc::Reachability, close::WriterGuard, publish::group::Submission, shown::Showing, Error,
@@ -303,10 +300,15 @@ impl Batch {
             .iter_mut()
             .map(|s| std::mem::take(&mut s.bytes))
             .collect();
+        let class = if self.maintenance {
+            worth_store::AdmissionClass::Maintenance
+        } else {
+            worth_store::AdmissionClass::Normal
+        };
         let appended = match store.assign_owned_with_blobs(
             records,
             self.charges.as_deref().unwrap_or_default(),
-            self.maintenance,
+            class,
         ) {
             Err(AppendFailure::Rejected(error)) => {
                 // This batch owns no LSN. A previous device failure can
@@ -387,8 +389,8 @@ pub(super) fn flush_blobs_for_cut(
     overlays: &[worth_store::BlobStore],
     spills: &[worth_relational::StoredCell],
 ) -> Result<Vec<worth_store::BlobPin>, Error> {
-    let overlay_refs: Vec<&worth_store::BlobStore> = overlays.iter().collect();
-    let extra: Vec<(worth_store::BlobId, &[u8])> = spills
+    let overlay_refs: Vec<_> = overlays.iter().collect();
+    let extra: Vec<_> = spills
         .iter()
         .flat_map(worth_relational::StoredCell::unflushed_blobs)
         .collect();

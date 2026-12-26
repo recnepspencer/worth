@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use worth_ptree::{CountAndMaxStamp, Edit, Node, NodeBody, NodeStore, PTree};
-use worth_signal::{Batch, Error, Graph, NodeId, RowChange, Signal};
+use worth_signal::{Batch, Graph, NodeId, RowChange, Signal, StoreFault};
 
 use super::storage_faults::Injected;
 use crate::{over_cells, serial, set_inputs, stamp, Cell, CellGraph, Table};
@@ -283,7 +283,7 @@ fn fault_vector_replays_as_fail_closed_settlements() {
             .clear();
         assert_eq!(settled.is_ok(), accepted.flag(), "{case:?}: {settled:?}");
         if let Err(error) = settled {
-            assert_eq!(error, Error::SourceRead(Injected));
+            assert_eq!(error, StoreFault::Storage(Injected));
         }
         let shown: Vec<u64> = nodes
             .iter()

@@ -195,4 +195,4 @@ pub fn node(
 }
 
 /// The store error a graph reports for a failed row load.
-pub type GraphError = worth_signal::Error<Fault>;
+pub type GraphError = worth_signal::StoreFault<Fault>;

@@ -60,11 +60,62 @@ impl From<host::Error> for Error {
 
 impl std::fmt::Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{self:?}")
+        match self {
+            Self::Host(error) => write!(f, "host refused: {error}"),
+            Self::Invalid => f.write_str("invalid HTTP request"),
+            Self::Unauthorized => f.write_str("request is not authenticated"),
+            Self::Missing => f.write_str("resource not found"),
+            Self::TooLarge => f.write_str("request body exceeds limit"),
+            Self::Headers => f.write_str("request headers exceed limit"),
+            Self::Precondition => f.write_str("request precondition failed"),
+            Self::InFlight => f.write_str("keyed request is already in flight"),
+            Self::Conflict => f.write_str("keyed request conflicts with a prior request"),
+            Self::Offset => f.write_str("upload offset mismatch"),
+            Self::Indeterminate => f.write_str("request outcome is indeterminate"),
+            Self::Busy => f.write_str("server is busy; retry later"),
+            Self::Draining => f.write_str("server is draining"),
+            Self::Deadline => f.write_str("request deadline exceeded"),
+            Self::Transport => f.write_str("transport failure"),
+            Self::Encoding => f.write_str("response encoding failure"),
+            Self::Configuration => f.write_str("invalid HTTP server configuration"),
+            #[cfg(feature = "http")]
+            Self::StepUp(_) => f.write_str("fresh step-up authentication required"),
+            #[cfg(feature = "http")]
+            Self::UnsupportedCodec {
+                method,
+                path,
+                reason,
+            } => write!(f, "{method} {path}: unsupported codec ({reason})"),
+            #[cfg(feature = "http")]
+            Self::UnsupportedShape {
+                method,
+                path,
+                reason,
+            } => write!(f, "{method} {path}: unsupported shape ({reason})"),
+            #[cfg(feature = "http")]
+            Self::LossyNumber {
+                method,
+                path,
+                reason,
+            } => write!(f, "{method} {path}: lossy number ({reason})"),
+            #[cfg(feature = "http")]
+            Self::NameCollision {
+                method,
+                path,
+                reason,
+            } => write!(f, "{method} {path}: name collision ({reason})"),
+        }
     }
 }
 
-impl std::error::Error for Error {}
+impl std::error::Error for Error {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        if let Self::Host(error) = self {
+            return Some(error);
+        }
+        None
+    }
+}
 
 #[cfg(feature = "http")]
 impl Error {

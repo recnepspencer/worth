@@ -5,7 +5,9 @@ use worth_jobs::{
     Error, GrantSpec, InboxStatus, JobStatus, PluginAdmission, PluginHost, PluginId,
     PluginManifest, PluginState, RejectReason,
 };
-use worth_query_host::{Ability, GrantTarget, PrincipalStatus, Rights, Run, MAIN};
+use worth_query_host::{
+    plugin_forbidden_rights, Ability, GrantTarget, PrincipalStatus, Rights, Run, MAIN,
+};
 
 use super::plugin_world::{
     grants, key, spec, ShipOrder, SyncOrder, Synced, Test, World, CATALOG, ERP, SCOPE, SHIPPING,
@@ -41,6 +43,19 @@ fn a_manifest_verifies_only_under_its_publisher_and_every_tamper_reads_alike() -
 #[test]
 fn a_manifest_refuses_administration_and_a_staged_plugins_writes_on_main() -> Test {
     let k = key("plugin")?;
+    let forbidden = plugin_forbidden_rights();
+    assert_eq!(
+        forbidden,
+        Rights::of(&[
+            Ability::Merge,
+            Ability::Approve,
+            Ability::Fork,
+            Ability::Protect,
+            Ability::BreakGlass,
+            Ability::Delete,
+        ]),
+        "plugin forbidden rights must match every branch-lifecycle admin right"
+    );
     for admin in [
         Ability::Merge,
         Ability::Approve,
@@ -49,6 +64,7 @@ fn a_manifest_refuses_administration_and_a_staged_plugins_writes_on_main() -> Te
         Ability::BreakGlass,
         Ability::Delete,
     ] {
+        assert!(forbidden.contains(admin));
         for target in [GrantTarget::Branch(MAIN), GrantTarget::Scope(SCOPE)] {
             let mut s = spec("p", &k, ERP, 1);
             s.grants = vec![GrantSpec {

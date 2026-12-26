@@ -14,7 +14,7 @@ fn a_fork_cannot_install_another_branchs_wave_at_the_same_stamp() {
     assert!(!fork.wave_holds(&wave));
     assert!(matches!(
         fork.accept_wave(wave),
-        Err(Error::StaleStamp { .. })
+        Err(worth_signal::StoreFault::Domain(Error::StaleStamp { .. }))
     ));
     assert_eq!(fork.marked(), [node]);
     assert_eq!(fork.peek(node).unwrap(), None);
@@ -273,7 +273,7 @@ fn rescheduling_a_skipped_clean_node_rejects_the_entire_wave() {
     assert!(!graph.wave_holds(&wave));
     assert!(matches!(
         graph.accept_wave(wave),
-        Err(Error::StaleStamp { .. })
+        Err(worth_signal::StoreFault::Domain(Error::StaleStamp { .. }))
     ));
     assert_eq!(graph.marked(), [clean, dirty]);
     assert_eq!(graph.peek(dirty).unwrap(), None);

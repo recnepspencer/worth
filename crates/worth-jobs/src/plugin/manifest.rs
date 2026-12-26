@@ -7,7 +7,9 @@
 //! administers a branch, and, for a staged plugin, any right to write
 //! `MAIN`. Its canonical bytes are what a publisher signs, under ML-DSA-65
 //! and Ed25519 together, and what the home keeps.
-use worth_query_host::{Ability, Derivation, Domain, GrantTarget, PurposeId, Rights, MAIN};
+use worth_query_host::{
+    plugin_forbidden_rights, Ability, Derivation, Domain, GrantTarget, PurposeId, Rights, MAIN,
+};
 use worth_sso::{HybridSigningKey, HybridVerifyingKey};
 use worth_value::{decode_admitted, encode_column, InlineBytes};
 
@@ -27,18 +29,8 @@ const MAX_GRANTS: usize = 32;
 const MAX_LANES: usize = 64;
 const MAX_WEBHOOKS: usize = 16;
 
-/// Rights no plugin holds anywhere: each administers a branch, lands or
-/// approves a merge, or escapes the plugin's own data.
-const ADMIN: [Ability; 6] = [
-    Ability::Merge,
-    Ability::Approve,
-    Ability::Fork,
-    Ability::Protect,
-    Ability::BreakGlass,
-    Ability::Delete,
-];
 /// Rights a staged plugin never holds on `MAIN`.
-const WRITES_MAIN: [Ability; 2] = [Ability::Commit, Ability::Write];
+const WRITES_MAIN: Rights = Rights::NONE.with(Ability::Commit).with(Ability::Write);
 
 /// A plugin's id: 1 to 48 bytes of lowercase letters, digits, `.`, `_`
 /// and `-`. Its workload in the identity home is named by a digest of
@@ -330,8 +322,8 @@ impl PluginManifest {
 /// right to commit or write on `MAIN`.
 pub(crate) fn escalates(grant: &GrantSpec, staged: bool) -> bool {
     let on_main = grant.target == GrantTarget::Branch(MAIN);
-    ADMIN.iter().any(|&a| grant.rights.contains(a))
-        || (staged && on_main && WRITES_MAIN.iter().any(|&a| grant.rights.contains(a)))
+    !grant.rights.intersect(plugin_forbidden_rights()).is_empty()
+        || (staged && on_main && !grant.rights.intersect(WRITES_MAIN).is_empty())
 }
 
 fn provider_valid(provider: &str) -> bool {

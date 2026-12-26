@@ -340,7 +340,7 @@ impl<P: WorthProgram> HomeBuilder<P> {
     /// Enroll blank media or recover its existing import-only role.
     pub fn open_replica(self, site: crate::ReplicaSite) -> Result<crate::ReadReplica<P>, Error> {
         if self.owner?.is_some() || self.recovery.is_some() || !self.schedules.handlers.is_empty() {
-            return Err(Error::ReplicaRole);
+            return Err(worth_store::Error::ReplicaRole.into());
         }
         let program = ProgramDecl::of::<P>()?;
         let lowered = backup::lower(

@@ -228,3 +228,24 @@ fn a_checkpoint_published_during_the_rebuild_neither_restarts_nor_disturbs_it() 
 fn small_blobs() -> StoreConfig {
     super::blob_segment_compaction::small_segments(25)
 }
+
+#[test]
+fn mutating_a_read_only_snapshot_refuses_with_read_only_snapshot() {
+    let dir = scratch_dir("snapshot-refuses-write");
+    let writer = open(&dir);
+    publish(&writer, 1, 4);
+    let reader = Reader::open(&dir).unwrap();
+    assert_eq!(reader.store.reserve_epoch(), Err(Error::ReadOnlySnapshot));
+    let commit = reader.store.commit(b"x", StrictFullSync, ());
+    assert!(matches!(commit, Err(Error::ReadOnlySnapshot)), "{commit:?}");
+    assert_eq!(
+        reader.store.blobs().writer().err(),
+        Some(Error::ReadOnlySnapshot)
+    );
+    let spec = Error::ReadOnlySnapshot.spec();
+    assert_eq!(spec.code, "STORE_READ_ONLY_SNAPSHOT");
+    assert!(Error::ReadOnlySnapshot
+        .to_string()
+        .contains("read-only snapshot"));
+    assert!(spec.fix_hint.contains("writable"));
+}

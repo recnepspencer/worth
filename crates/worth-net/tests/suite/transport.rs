@@ -225,3 +225,22 @@ fn damaged_application_record_cannot_grant_credit_or_leave_a_holder() -> Test {
     assert_eq!(w.home.census()?.total(), 0);
     Ok(())
 }
+
+#[test]
+fn error_display_is_human_readable_and_exposes_wrapped_sources() {
+    use std::error::Error as StdError;
+    let host = Error::Host(worth_query_host::Error::ForeignView);
+    assert!(host.source().is_some(), "Host error must expose .source()");
+    assert!(
+        !host.to_string().contains("Host("),
+        "Display must not emit Debug format: {host}"
+    );
+    let edge = Error::Edge(worth_http::Error::Busy);
+    assert!(edge.source().is_some(), "Edge error must expose .source()");
+    assert!(edge.to_string().contains("server is busy"));
+    assert!(Error::Unauthorized.source().is_none());
+    assert_eq!(
+        Error::Unauthorized.to_string(),
+        "peer authentication refused"
+    );
+}

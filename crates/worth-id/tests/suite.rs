@@ -367,3 +367,12 @@ fn archive_prefix_matches_little_endian_sha256_vectors() {
         ]
     );
 }
+
+#[test]
+fn encode_hex_formats_every_byte_as_two_lowercase_hex_digits() {
+    assert_eq!(worth_id::encode_hex(&[]), "");
+    assert_eq!(
+        worth_id::encode_hex(&[0x00, 0x09, 0x0a, 0x1f, 0xfe, 0xff]),
+        "00090a1ffeff"
+    );
+}

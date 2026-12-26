@@ -22,7 +22,28 @@ impl From<worth_query_host::Error> for Error {
 }
 impl std::fmt::Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{self:?}")
+        match self {
+            Self::Host(error) => write!(f, "host refused: {error}"),
+            Self::Edge(error) => write!(f, "edge transport refused: {error}"),
+            Self::Configuration => f.write_str("invalid network configuration"),
+            Self::Unauthorized => f.write_str("peer authentication refused"),
+            Self::Invalid => f.write_str("invalid network frame or request"),
+            Self::TooLarge => f.write_str("network payload exceeds limit"),
+            Self::Busy => f.write_str("network peer is busy; retry later"),
+            Self::Transport => f.write_str("network transport failure"),
+            Self::Draining => f.write_str("network server is draining"),
+        }
     }
 }
-impl std::error::Error for Error {}
+
+impl std::error::Error for Error {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        if let Self::Host(error) = self {
+            return Some(error);
+        }
+        if let Self::Edge(error) = self {
+            return Some(error);
+        }
+        None
+    }
+}

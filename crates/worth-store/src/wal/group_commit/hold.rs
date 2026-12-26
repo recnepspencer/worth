@@ -23,7 +23,7 @@ impl Hold {
         records: &[ValidatedRecord<'_>],
         limit: u64,
         charges: Vec<PinnedBlobs>,
-        maintenance: bool,
+        class: crate::AdmissionClass,
     ) -> Result<(), Error> {
         let (mut index, mut len) = self
             .segments
@@ -63,7 +63,7 @@ impl Hold {
         // Incarnations and closing discards keep the drain path reachable
         // even after repeated crashes consume the reserve. Charge them in
         // full so ordinary appends stay blocked until turnover.
-        if !maintenance && total > self.cap.saturating_sub(MAINTENANCE) {
+        if class == crate::AdmissionClass::Normal && total > self.cap.saturating_sub(MAINTENANCE) {
             return Err(Error::ArchivePressure);
         }
         self.segments.extend(rolls);

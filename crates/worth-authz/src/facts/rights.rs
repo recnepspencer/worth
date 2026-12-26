@@ -53,6 +53,14 @@ impl Rights {
         .with(Ability::BreakGlass)
         .with(Ability::Delete);
 
+    /// Every branch-lifecycle/admin right no plugin may hold anywhere: derived
+    /// directly from [`Self::BRANCH_LIFECYCLE`] minus [`Ability::Enter`] and
+    /// [`Ability::Commit`], so adding any new lifecycle right automatically
+    /// restricts plugins.
+    pub const fn plugin_forbidden_rights() -> Self {
+        Self::BRANCH_LIFECYCLE.without(Self::NONE.with(Ability::Enter).with(Ability::Commit))
+    }
+
     /// The set holding exactly `abilities`.
     ///
     /// # Panics
@@ -330,4 +338,10 @@ const fn merge(
 /// therefore applies to every older pinned read at once.
 pub fn effective_rights(selected: Rights, current_head: Rights) -> Rights {
     selected.intersect(current_head)
+}
+
+/// Every branch-lifecycle/admin right no plugin may hold anywhere, derived
+/// directly from [`Rights::BRANCH_LIFECYCLE`].
+pub const fn plugin_forbidden_rights() -> Rights {
+    Rights::plugin_forbidden_rights()
 }
