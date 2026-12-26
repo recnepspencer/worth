@@ -89,10 +89,10 @@ pub use schema::{
 };
 pub use tags::{branch_slot, tag_key, tagged, visible_tag};
 pub use view::{
-    AuthorityPosture, CausalField, ClassOwner, CommitLog, DerivedCauseTree, DisclosedCommit,
-    DisclosedFields, EdgeChangeKind, EdgeDiff, EntityLineage, ExpectedSharingToken, FieldMerge,
-    ImpactReport, LandedEdge, LandedOwner, LandedRow, ReadView, Reader, RevealAuthorization,
-    RevealRequest, RowDiff, StepUp, WatchFootprint,
+    AspectChange, AuthorityPosture, CausalField, ClassOwner, CommitLog, DerivedCauseTree,
+    DisclosedCommit, DisclosedFields, EdgeChangeKind, EdgeDiff, EntityLineage,
+    ExpectedSharingToken, FieldMerge, ImpactReport, LandedEdge, LandedOwner, LandedRow, ReadView,
+    Reader, RevealAuthorization, RevealRequest, RowDiff, StepUp, WatchFootprint,
 };
 pub use walks::{WalkLimit, Walked};
 pub use worth_ptree::Aabb;

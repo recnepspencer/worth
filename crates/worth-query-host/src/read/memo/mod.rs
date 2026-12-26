@@ -259,7 +259,9 @@ impl<P> PinnedSnapshot<P> {
                     if promote && answer.is_ok() {
                         pending.resident.insert(key, cached.clone());
                     }
-                    if let (Some(slot), Ok(_)) = (slot.as_ref(), &answer) {
+                    if let (Some(slot), Ok(_)) = (slot.as_ref(), &answer)
+                        && !disclosure.fenced_by_another()
+                    {
                         pending.saves.stage(
                             slot.clone(),
                             decl,

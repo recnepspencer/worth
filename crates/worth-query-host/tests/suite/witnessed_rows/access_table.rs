@@ -101,3 +101,18 @@ fn only_a_reader_of_every_witness_is_told_of_the_clash() {
         assert_eq!(seen.live, [Seen::Rows(0), Seen::Quiet, Seen::Quiet]);
     }
 }
+
+#[test]
+fn a_control_is_offered_for_the_row_exactly_while_it_can_be_read() {
+    let all = world(false, &OWNERS);
+    let clash = GrantTarget::Entity(clashes(&all.pin())[0].0);
+    let can = |session: &Session<Yard>, ability| session.can(ability, clash).unwrap();
+    assert!(can(&all.reader, Ability::Read) && can(&all.author, Ability::Read));
+    for ability in [Ability::Write, Ability::Delete, Ability::ReadSensitive] {
+        assert!(!can(&all.reader, ability) && !can(&all.author, ability));
+    }
+    all.place(2, DENIED);
+    assert!(!can(&all.reader, Ability::Read) && can(&all.author, Ability::Read));
+    let part = GrantTarget::Entity(all.parts[0].id());
+    assert!(all.author.can(Ability::Write, part).unwrap());
+}

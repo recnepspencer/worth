@@ -3,7 +3,11 @@
 
 use worth_authz::{RebacPolicy, RelationKind};
 use worth_home::{ForkNote, Subscription};
-use worth_relational::{DurabilityPolicy, IndexDecl, RelationDecl, Resolutions, WatchFootprint};
+use worth_id::BranchId;
+use worth_relational::{
+    DurabilityPolicy, IndexDecl, LandedRow, RelationDecl, Resolutions, WatchFootprint,
+};
+use worth_value::GraphLaw;
 
 use super::*;
 use crate::suite::fixture::{lifecycle, told};
@@ -126,25 +130,36 @@ fn a_diff_tells_a_row_whose_witness_moved() {
     }
 }
 
+/// A branch of the world's head, which the reader may enter and merge.
+fn forked(world: &World) -> BranchId {
+    let source = (world.home)
+        .fork(MAIN, DurabilityPolicy::PowerLossDurable, ForkNote::None)
+        .unwrap();
+    world.act(|tx| lifecycle(tx, READER, source));
+    source
+}
+
+/// What the reader is shown of merging the two histories.
+fn reviewed(world: &World, source: BranchId) -> Vec<LandedRow> {
+    let review = (world.home)
+        .ref_transaction(MAIN, READER.into())
+        .review_merge(source, &Resolutions::new(), READER, &Default::default());
+    let landing = review.unwrap().0;
+    assert!(!landing.preview.fast_forward);
+    landing.landed.unwrap().rows
+}
+
 #[test]
 fn a_merge_review_tells_a_row_whose_witness_the_merge_moves() {
     let landed = |twin| {
         let world = world(twin);
         world.admit(&OWNERS);
-        let source = (world.home)
-            .fork(MAIN, DurabilityPolicy::PowerLossDurable, ForkNote::None)
-            .unwrap();
-        world.act(|tx| lifecycle(tx, READER, source));
+        let source = forked(&world);
         // An edit of the target makes this a merge of two histories.
         world.act(|tx| tx.create(PART, 4, OWNERS[0]).map(drop));
         let moved = |tx: &mut Tx| tx.move_scope(world.parts[2], DENIED);
         world.home.act(source, moved).unwrap();
-        let review = (world.home)
-            .ref_transaction(MAIN, READER.into())
-            .review_merge(source, &Resolutions::new(), READER, &Default::default());
-        let landing = review.unwrap().0;
-        assert!(!landing.preview.fast_forward);
-        let rows = landing.landed.unwrap().rows;
+        let rows = reviewed(&world, source);
         let settled = rows.iter().filter(|row| row.entity.table() == PAIR);
         settled
             .filter(|r| r.before.is_some() && r.after.is_none())
@@ -154,25 +169,25 @@ fn a_merge_review_tells_a_row_whose_witness_the_merge_moves() {
     assert!(landed(false) > 0);
 }
 
-/// Under a policy that inherits, a witness is read through its owner. A cut
-/// edge changes who may read it with no placement moving.
-#[test]
-fn a_witness_cut_from_the_owner_it_was_read_through_takes_the_row_along() {
-    const HOLDS: u32 = 1;
+const HOLDS: u32 = 1;
+
+/// Under a policy that inherits, a witness is read through the owner of the
+/// row it hangs from. [`cut`] takes that row from its owner: both stay
+/// readable, and the witness is lost with no placement moving.
+fn read_through_an_owner() -> (World, [EntityId; 2]) {
     let schema = parts(false)
-        .relation(RelationDecl::new(HOLDS, PART, PART))
+        .relation(RelationDecl::new(HOLDS, PART, PART).laws(&[GraphLaw::CrossContext]))
         .policy(RebacPolicy::new().inherit_through(RelationKind::new(HOLDS)));
     let home = opened(schema);
     let made = home.act(MAIN, |tx| {
         let mut create = |owner| tx.create(PART, 4, owner);
         let parts = [create(OWNERS[0])?, create(OWNERS[1])?, create(DENIED)?];
-        let parent = create(DENIED)?;
-        for (from, to) in [(parent, parts[2]), (parts[2], parent)] {
-            tx.relate(HOLDS, from, to)?;
-        }
-        meet(tx, parts, 7).map(|()| (parts, parent))
+        let held = [create(OWNERS[0])?, create(DENIED)?];
+        tx.relate(HOLDS, parts[2], held[0])?;
+        tx.relate(HOLDS, held[0], held[1])?;
+        meet(tx, parts, 7).map(|()| (parts, held))
     });
-    let (parts, parent) = made.unwrap().0;
+    let (parts, held) = made.unwrap().0;
     let world = World { home, parts };
     world.admit(&OWNERS[..2]);
     world.act(|tx| {
@@ -182,19 +197,69 @@ fn a_witness_cut_from_the_owner_it_was_read_through_takes_the_row_along() {
             id,
             READER,
             rights,
-            GrantTarget::Entity(parent),
+            GrantTarget::Entity(held[1]),
         ))
     });
-    let before = world.view();
     assert_eq!(world.settled().len(), 1, "read through its owner");
+    (world, held)
+}
+
+fn cut(tx: &mut Tx, [middle, owner]: [EntityId; 2]) -> Result<(), Error> {
+    tx.unrelate(HOLDS, middle, owner)
+}
+
+#[test]
+fn a_witness_cut_from_the_owner_it_was_read_through_takes_the_row_along() {
+    let (world, held) = read_through_an_owner();
+    let before = world.view();
     let watch = watch(&world);
-    world.act(|tx| {
-        tx.unrelate(HOLDS, parent, parts[2])?;
-        tx.unrelate(HOLDS, parts[2], parent)
-    });
+    world.act(|tx| cut(tx, held));
     assert!(world.settled().is_empty());
     let (_, lagged) = poll(&watch);
     assert!(lagged > 0, "the page is read again");
     let diffs = world.view().diff_from(&before).unwrap();
     assert!(diffs.iter().any(|diff| diff.entity.table() == PAIR));
+}
+
+#[test]
+fn a_merge_review_tells_a_row_whose_witness_the_merge_cuts_from_its_owner() {
+    let (world, held) = read_through_an_owner();
+    let source = forked(&world);
+    world.act(|tx| tx.create(PART, 4, OWNERS[0]).map(drop));
+    world.home.act(source, |tx| cut(tx, held)).unwrap();
+    let rows = reviewed(&world, source);
+    let lost = rows.iter().filter(|row| row.entity.table() == PAIR);
+    assert!(lost.clone().count() > 0);
+    assert!(lost
+        .clone()
+        .all(|row| row.before.is_some() && row.after.is_none()));
+}
+
+#[test]
+fn pins_of_one_commit_on_two_branches_differ_where_only_one_lost_a_witness() {
+    let world = world(false);
+    world.admit(&OWNERS);
+    let (common, row) = (world.view().commit(), world.pair());
+    let common_view = |branch| (world.home).view(branch, READER, Some(common)).unwrap();
+    let source = forked(&world);
+    let moved = |tx: &mut Tx| tx.move_scope(world.parts[2], DENIED);
+    world.home.act(source, moved).unwrap();
+    world.act(|tx| tx.create(PART, 4, OWNERS[0]).map(drop));
+    let (kept, lost) = (common_view(MAIN), common_view(source));
+    assert_eq!(
+        kept.disclosure_basis().unwrap(),
+        lost.disclosure_basis().unwrap()
+    );
+    assert!(kept.disclosure_basis().unwrap().is_some());
+    assert_eq!(kept.entities(PAIR, None).unwrap(), [row]);
+    assert!(lost.entities(PAIR, None).unwrap().is_empty());
+    for (from, to, shown) in [(&kept, &lost, (true, false)), (&lost, &kept, (false, true))] {
+        let diffs = to.diff_from(from).unwrap();
+        assert!(!diffs.is_empty());
+        for diff in diffs {
+            assert_eq!(diff.entity, row, "no other row differs");
+            assert_eq!((diff.before.is_some(), diff.after.is_some()), shown);
+        }
+    }
+    assert!(kept.diff_from(&common_view(MAIN)).unwrap().is_empty());
 }

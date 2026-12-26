@@ -147,3 +147,56 @@ fn memos_stay_while_rows_the_reader_never_sees_come_and_go() {
     }
     assert_eq!(world.posture(), posture);
 }
+
+/// The gap of `clash` read by its row, 0 while the reader sees none.
+fn gap(world: &World, pin: &PinnedSnapshot<Yard>, clash: EntityRef<Clash>, asked: &[u8]) -> u64 {
+    let rows = [clash.id()];
+    let read = |reads: &Confined<'_, Yard>| match reads.exists(clash)? {
+        true => Ok(reads.view(clash)?.gap),
+        false => Ok(0),
+    };
+    let reading = Reading::for_rows(asked, &rows);
+    let (answer, _) = observed(&world.home, || pin.produce::<ClashCount>(reading, read));
+    answer.unwrap()
+}
+
+fn settled(world: &World) -> EntityRef<Clash> {
+    EntityRef::new(clashes(&world.pin())[0].0).unwrap()
+}
+
+#[test]
+fn a_row_read_while_its_witness_is_away_never_passes_for_an_older_value() {
+    let world = world(false, &EVERYWHERE);
+    let (clash, first) = (settled(&world), world.pin());
+    assert_eq!(gap(&world, &first, clash, b"gap"), 7);
+    edit(&world.author, |d| d.set(world.parts[0], Part::GAP, 9));
+    assert_eq!(settled(&world).id(), clash.id(), "the same row changed");
+    let second = world.pin();
+    world.place(1, DENIED);
+    assert_eq!(gap(&world, &second, clash, b"gap"), 0);
+    world.place(1, OWNERS[1]);
+    assert_eq!(gap(&world, &second, clash, b"gap"), 9);
+    assert_eq!(gap(&world, &first, clash, b"gap"), 7);
+}
+
+#[test]
+fn an_answer_reused_while_a_row_is_hidden_is_not_stored_without_it() {
+    let world = world(false, &EVERYWHERE);
+    let asked = Reading::for_rows(b"matches", &[]).with_queries();
+    let matches = |pin: &PinnedSnapshot<Yard>| {
+        let (answer, memo) = observed(&world.home, || {
+            (world.home).produce_persisted::<ClashCount>(pin, asked, count)
+        });
+        (answer.unwrap(), memo)
+    };
+    edit(&world.author, |d| part_from(d, world.parts[0]));
+    let none = world.pin();
+    let produced = none.produce::<ClashCount>(asked, count);
+    assert_eq!(produced.unwrap(), 0);
+    edit(&world.author, |d| meet(d, world.parts));
+    let met = world.pin();
+    world.place(1, DENIED);
+    assert_eq!(matches(&met), (0, Memo::Reused));
+    world.place(1, OWNERS[1]);
+    assert_eq!(matches(&met), (1, Memo::Produced));
+}

@@ -64,7 +64,7 @@ impl Evidence {
     /// settled only an answer computed at the head is anyone else's.
     pub(super) fn computed(&mut self, own: Vec<Arc<ReadView>>) {
         for view in &own {
-            self.incomplete |= !view.at_head() && view.settles_rows();
+            self.incomplete |= head_decides(view);
             let read = view.witnesses_read().into_iter();
             self.dependencies
                 .extend(read.map(|(entity, scope, needed)| Dependency::Witness {
@@ -87,6 +87,12 @@ impl Evidence {
     }
 }
 
+/// Whether a head other than the commit `view` reads decides which settled
+/// rows it shows: it may show others under the next.
+fn head_decides(view: &ReadView) -> bool {
+    !view.at_head() && view.settles_rows()
+}
+
 /// The posture and view one reading is answered under.
 #[derive(Clone)]
 pub(super) struct MemoDisclosure {
@@ -98,6 +104,12 @@ impl MemoDisclosure {
     pub(super) fn capture(pinned: &Pinned) -> Result<Self, Error> {
         let (posture, view) = pinned.disclosed()?;
         Ok(Self { posture, view })
+    }
+
+    /// An answer found valid here may leave out a row that only the head
+    /// hides, so it must not be stored as an answer at this commit.
+    pub(super) fn fenced_by_another(&self) -> bool {
+        head_decides(&self.view)
     }
 
     pub(super) fn same_view(&self, other: &Self) -> bool {

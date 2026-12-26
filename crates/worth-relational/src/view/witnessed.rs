@@ -7,11 +7,14 @@ use std::collections::BTreeSet;
 
 use worth_id::EntityId;
 
-use super::diff_scope::affected_entities;
+use super::diff_scope::{affected_entities, reached};
 use super::posture::relation_bound;
-use super::ReadView;
-use crate::rows::{directory_key, settled_from, RowChange, RowDiffed, RowKey, RowSpace};
-use crate::schema::Schema;
+use super::{ClassOwner, ReadView};
+use crate::rows::{
+    directory_key, settled_from, witness_list, RowChange, RowDiffed, RowKey, RowSpace, Scope,
+    SystemCluster,
+};
+use crate::schema::{Schema, WalkDirection};
 use crate::Error;
 
 impl Schema {
@@ -86,6 +89,28 @@ impl ReadView {
             ..self.share()
         })
     }
+
+    /// [`Self::class_owners`] as this commit read while it was the head.
+    pub fn class_owners_then(
+        &self,
+        entities: &[EntityId],
+    ) -> Result<Vec<Option<ClassOwner>>, Error> {
+        let then = self.as_then_read();
+        then.as_ref().unwrap_or(self).class_owners(entities)
+    }
+
+    /// [`Self::adjacent_many`] as this commit read while it was the head.
+    pub fn adjacent_many_then(
+        &self,
+        route: (u32, WalkDirection),
+        sources: &[EntityId],
+        rows: usize,
+    ) -> Result<(Vec<(EntityId, EntityId)>, bool), Error> {
+        let then = self.as_then_read();
+        then.as_ref()
+            .unwrap_or(self)
+            .adjacent_many(route, sources, rows)
+    }
 }
 
 /// [`affected_entities`], with the rows settled from them.
@@ -104,19 +129,34 @@ pub(super) fn affected_rows(
     Ok(Some(affected))
 }
 
-/// `keys` with the placement of every row settled from an entity they move.
+/// `keys` with the placement of every settled row whose readers their
+/// change could decide.
 pub(super) fn with_settled(
     schema: &Schema,
-    keys: &BTreeSet<RowKey>,
+    mut keys: BTreeSet<RowKey>,
     sides: [&RowSpace; 2],
 ) -> Result<BTreeSet<RowKey>, Error> {
-    let moved = keys
-        .iter()
-        .filter(|key| **key == directory_key(key.entity()));
-    let settled = schema.settled_from(moved.map(RowKey::entity), sides)?;
-    Ok(keys
-        .iter()
-        .copied()
-        .chain(settled.into_iter().map(directory_key))
-        .collect())
+    if !schema.has_witnessed_rows() {
+        return Ok(keys);
+    }
+    let [old, new] = sides;
+    let settled = match reached(schema.policy(), (old, new), &keys)? {
+        Some(witnesses) => schema.settled_from(witnesses, sides)?,
+        None => every_settled(sides)?,
+    };
+    keys.extend(settled.into_iter().map(directory_key));
+    Ok(keys)
+}
+
+fn every_settled(sides: [&RowSpace; 2]) -> Result<BTreeSet<EntityId>, Error> {
+    let mut settled = BTreeSet::new();
+    let witnesses = RowKey::cluster_range(Scope::Branch, SystemCluster::Witnesses.id());
+    for rows in sides {
+        rows.scan(&witnesses, |key, _| {
+            if *key == witness_list(key.entity()) {
+                settled.insert(key.entity());
+            }
+        })?;
+    }
+    Ok(settled)
 }

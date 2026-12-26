@@ -53,7 +53,7 @@ pub use branch_rights::require_branch_right;
 pub use causal::{CausalField, DerivedCauseTree, ImpactReport};
 pub use class_owner::ClassOwner;
 pub use commit_meta::{CommitLog, DisclosedCommit};
-pub use diff::RowDiff;
+pub use diff::{AspectChange, RowDiff};
 pub use fields::{disclosable, DisclosedFields};
 pub use footprint::WatchFootprint;
 pub use fresh_auth::StepUp;
