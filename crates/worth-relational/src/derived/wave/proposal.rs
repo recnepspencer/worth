@@ -4,7 +4,7 @@ use super::{
     signal, Bucket, DerivedReport, DerivedState, Error, IndexSet, NodeId, Probes, RowSpace, Target,
     Work,
 };
-use crate::indexes::{RowCrossing, RowRegions};
+use crate::regions::{RowCrossing, RowRegions};
 use crate::rows::{phase_stamp, RowChange, RowKey};
 use crate::schema::Produced;
 use std::collections::BTreeMap;

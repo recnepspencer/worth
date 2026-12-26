@@ -2,7 +2,7 @@
 //! record outlives node numbers, so it names an output by its target.
 use super::persist::Read;
 use super::state::DerivedState;
-use crate::indexes::RowRegions;
+use crate::regions::RowRegions;
 use crate::rows::RowKey;
 use std::sync::Arc;
 use worth_signal::SettledRead;

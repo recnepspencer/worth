@@ -28,8 +28,7 @@ pub(crate) enum SlotWire {
     GroupSum([u8; 32], TreeWire<(u64, i128)>),
     Ordered(TreeWire<u64>),
     Spatial(TreeWire<BoxWire>),
-    // Tag 7 adds a directory inside the slot. All existing tags, owner
-    // directory keys and single-grid page fingerprints retain their layout.
+    // A directory of grids inside the slot, one for each partition.
     Grids(TreeWire<u64>),
     /// The corpus's four root pages are the slot's links, in order, for
     /// each bit of `roots` set.

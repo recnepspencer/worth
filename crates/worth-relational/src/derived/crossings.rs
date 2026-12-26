@@ -4,7 +4,7 @@
 use super::persist::{Read, Settled};
 use super::state::{DerivedState, Target};
 use super::wave::WakeCauses;
-use crate::indexes::{in_reach, Extent, ImageAt, RowCrossing, RowImage, RowRegion};
+use crate::regions::{in_reach, Extent, ImageAt, RowCrossing, RowImage, RowRegion};
 use crate::rows::{RowChange, RowSpace};
 use crate::schema::Schema;
 use crate::Error;

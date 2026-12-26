@@ -1,6 +1,7 @@
 //! Predicate evidence is the disclosed opening answer, even for a miss.
 //! The evaluator reads the accepted prefix, which can differ on both sides.
-use super::{box_of, regions::Lane, IndexProbe, IndexQuery, IndexSet};
+use super::{box_of, IndexProbe, IndexQuery, IndexSet};
+use crate::regions::Lane;
 use crate::rows::Draft;
 use crate::schema::Schema;
 use crate::Error;

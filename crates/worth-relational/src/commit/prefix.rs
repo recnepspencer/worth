@@ -1,9 +1,8 @@
 //! Feed only changed sources to the prefix's persistent index roots.
 //! Synthetic keys use the very same fixed-input producer as graph settlement.
 use super::FieldReader;
-use crate::indexes::{
-    box_of, stage_crossings, IndexProbe, IndexQuery, IndexSet, IndexedChange, Lane, RowCrossing,
-};
+use crate::indexes::{box_of, stage_crossings, IndexProbe, IndexQuery, IndexSet, IndexedChange};
+use crate::regions::{Lane, RowCrossing};
 use crate::rows::{Draft, RowKey, StoredCell};
 use crate::schema::{DerivedOutput, IndexDecl, Schema};
 use crate::Error;

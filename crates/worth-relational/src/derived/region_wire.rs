@@ -1,8 +1,8 @@
 //! How a region is stored. A checkpoint retains the exact contracted range
 //! and the original corners: the grid cover is recomputed from them, since
 //! grid coordinates alone lose edits inside one bin.
-use crate::indexes::{Extent, Lane, RowCover, RowRegion, RowRegions};
 use crate::pages::{Incoming, Outgoing, PageCodec};
+use crate::regions::{Extent, Lane, RowCover, RowRegion, RowRegions};
 use worth_id::{EntityId, SchemaAspectId};
 use worth_ptree::{Aabb, RegionCover};
 use worth_value::{ColumnReader, ColumnWriter, Error, KeyRange, TypeFingerprint, WorthBinaryValue};

@@ -11,7 +11,7 @@ pub struct ProducerStats {
     pub executions: u64,
     /// Settled outputs equal to their previous value.
     pub early_cutoffs: u64,
-    /// Disjoint spatial subscriptions or memo hits across commits.
+    /// Disjoint spatial regions or memo hits across commits.
     pub footprint_skips: u64,
     /// Spatial grid candidates before rank and exact overlap checks.
     pub probe_candidates: u64,

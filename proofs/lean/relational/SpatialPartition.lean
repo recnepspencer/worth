@@ -15,8 +15,9 @@ Assumptions & Code-Path Map
   Coordinates here are integer tenths.
   The environment supplies canonical boxes and a conservative grid cover.
 * Modeled: crates/worth-relational/src/indexes/partitions.rs::IndexSet::answer
-  selects the grid. crates/worth-relational/src/indexes/regions.rs::holds and crosses
-  compare both images, which regions/images.rs::crossings posts in each lane.
+  selects the grid. crates/worth-relational/src/regions.rs::holds and crosses
+  compare both images, which
+  crates/worth-relational/src/indexes/images.rs::crossings posts in each lane.
   Mutants drop each key check, a retiring image or the whole index's image.
   crates/worth-query-host/tests/suite/spatial_partition.rs replays the vector
   against pinned probes, persisted reads and required producer executions.

@@ -10,7 +10,7 @@
 //   Chain::run give each kernel just its own plan and settled stock
 //   (LeakedOverlay). Publication::ranked and Cache::take preserve the
 //   waiting suffix through child preemption (DiscardOnRescan).
-//   crates/worth-relational/src/derived/wave/proposal.rs Proposal::reusable, rebind and DerivedState::accept
+//   crates/worth-relational/src/derived/wave/proposal.rs Proposal::translate, rebind and DerivedState::accept
 //   recheck the kernel's own probe after the other boundary (TrustPlan).
 //   Publication::publish and crates/worth-relational/src/commit/emissions.rs materialize publish only in
 //   frontier order. EarlyBoundary reverses that visibility.

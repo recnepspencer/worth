@@ -1,5 +1,5 @@
 //! Read dependencies shared by queries, scoped laws and publication.
-use super::regions::{Extent, Lane, RowRegion};
+use crate::regions::{Extent, Lane, RowRegion};
 use crate::schema::IndexQuery;
 use worth_id::{EntityId, SchemaAspectId};
 

@@ -1,8 +1,8 @@
 //! Both images of every row a change moved, per index and lane. This only
 //! says where rows were posted. The region law decides whom that reaches.
-use super::super::settlement::{bounds, field, position};
-use super::super::{aabb_of, interval, interval_of, keys_of, IndexSet, IndexedChange};
-use super::{ImageAt, Lane, RowCrossing, RowImage};
+use super::settlement::{bounds, field, position};
+use super::{aabb_of, interval, interval_of, keys_of, IndexSet, IndexedChange};
+use crate::regions::{ImageAt, Lane, RowCrossing, RowImage};
 use crate::rows::{source_record, RowChange, RowSpace};
 use crate::schema::{AspectDecl, IndexDecl, Schema};
 use crate::Error;

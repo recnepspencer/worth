@@ -5,8 +5,8 @@
 // reads before insertion. The second predicate still misses on the rerun.
 // crates/worth-relational/src/derived/wave/dag/honesty.rs Discoveries::record
 // checks strict rank (NoGuard). crates/worth-relational/src/commit/settle/dag.rs Publication::drain
-// reissues the reader after the writer. crates/worth-relational/src/derived/subscriptions.rs
-// Subscriptions::replace retains misses (LostEmpty). crates/worth-relational/src/commit/settle/reads.rs
+// reissues the reader after the writer. crates/worth-relational/src/schema/producer_reads/rank.rs
+// DerivedReads::read_partition retains misses (LostEmpty). crates/worth-relational/src/commit/settle/reads.rs
 // fence_reads and the host Session::publish_preview prevent stale release
 // (StalePreview). The environment supplies an intact checkpoint and WAL.
 // Output and calls are observed in crates/worth-query-host/tests/suite/settlement_indexes/footprint/discovery.rs.

@@ -1,7 +1,7 @@
 //! A producer observes a partition, a rank ceiling and a closed extent.
-//! A seek contracts to the winning key before either subscription or fence.
-use super::regions::{Extent, Lane, RowRegion};
+//! A seek contracts to the winning key before either region or fence.
 use super::{IndexProbe, IndexQuery, IndexSet};
+use crate::regions::{corners, in_scope, Extent, Lane, RowRegion};
 use crate::rows::{
     aspect_key, directory_key, source_record, DirectoryRow, EmissionSource, RowSpace, StoredCell,
 };
@@ -34,11 +34,6 @@ impl Observation {
             Self::All(entries) => entries,
         }
     }
-}
-
-/// Keep exact wire identity in history, including signed zero.
-pub(crate) fn corners((lo, hi): ([u64; 3], [u64; 3])) -> ([f64; 3], [f64; 3]) {
-    (lo.map(f64::from_bits), hi.map(f64::from_bits))
 }
 
 pub(crate) fn field(
@@ -79,14 +74,6 @@ pub(crate) fn position(
         };
     }
     Ok((0, None))
-}
-
-pub(crate) fn in_scope(
-    (rank, root): (u64, Option<EntityId>),
-    limit: u64,
-    predecessor: Option<EntityId>,
-) -> Option<u64> {
-    (rank <= limit && predecessor.is_none_or(|p| Some(p) == root)).then_some(rank)
 }
 
 impl RowRegion {

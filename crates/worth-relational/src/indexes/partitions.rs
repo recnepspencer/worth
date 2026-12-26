@@ -4,8 +4,9 @@ use std::collections::BTreeMap;
 use worth_id::EntityId;
 use worth_ptree::{Count, Edit, PTree};
 
-use super::{regions::Lane, IndexQuery, IndexSet, IndexSlot, IndexedChange};
+use super::{IndexQuery, IndexSet, IndexSlot, IndexedChange};
 use crate::pages::PagedTreeStore;
+use crate::regions::Lane;
 use crate::schema::{IndexDecl, Schema};
 use crate::Error;
 

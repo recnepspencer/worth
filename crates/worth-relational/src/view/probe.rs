@@ -11,7 +11,8 @@ use worth_value::Value;
 
 use super::query::{disclosed, entity_ids};
 use super::{DisclosedFields, ReadView};
-use crate::indexes::{IndexSet, KeyProbe, Lane};
+use crate::indexes::{IndexSet, KeyProbe};
+use crate::regions::Lane;
 use crate::schema::IndexDecl;
 use crate::Error;
 

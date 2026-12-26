@@ -35,6 +35,7 @@ mod lifecycle;
 mod memo;
 mod naming;
 mod pages;
+mod regions;
 mod rows;
 mod schedule;
 mod schema;

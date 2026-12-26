@@ -1,7 +1,8 @@
 //! Changed-row invariants and gates read candidate index roots. Only a
 //! sealing writer has to re-prove its predicates under the writer lock.
 use super::followed::read_row;
-use crate::indexes::{IndexProbe, IndexQuery, IndexSet, Lane};
+use crate::indexes::{IndexProbe, IndexQuery, IndexSet};
+use crate::regions::Lane;
 use crate::rows::{in_range, named, out_range, Draft, RowSpace};
 use crate::schema::{GateReads, Schema, ScopedRow, WalkDirection};
 use crate::Error;

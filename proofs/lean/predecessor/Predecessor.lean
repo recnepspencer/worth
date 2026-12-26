@@ -5,11 +5,11 @@ Modeled Rust paths and assumptions.
 * crates/worth-relational/src/schema/producer_reads/rank/predecessor.rs
   DerivedReads::predecessor checks the tracked edge and strict rank. The edge
   boolean includes disclosure. Missing-edge and equal-rank mutants negate these.
-* crates/worth-relational/src/indexes/settlement.rs Watch::observe and in_scope
+* crates/worth-relational/src/indexes/settlement.rs RowRegion::select and
+  crates/worth-relational/src/regions.rs in_scope
   compare the root and rank in the selected owner. Closed interval membership
   stands for exact index refinement. Owner, sibling and boundary mutants apply.
-* crates/worth-relational/src/derived/subscriptions.rs Posting::matches and
-  affected use both images. The environment reports all changed keys and
+* crates/worth-relational/src/regions.rs crosses uses both images. The environment reports all changed keys and
   the graph independently tracks fields, placement and edge edits. Arrival
   and departure mutants remove one image. Vectors exercise those changes in
   crates/worth-query-host/tests/suite/branching_document.rs.

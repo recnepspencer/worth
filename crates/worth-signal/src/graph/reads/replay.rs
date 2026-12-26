@@ -9,6 +9,7 @@ use worth_ptree::{Crossing, RegionLaw};
 
 /// One commit outside a speculative computation, as its rows and keys
 /// changed between its own before and after states.
+// v2-guard: plain-data
 pub struct OutsidePhase<'a, K, G: RegionLaw = NoRegions> {
     pub crossings: &'a [(SourceId, Crossing<G>)],
     /// Every key changed, as the source's rows are keyed.

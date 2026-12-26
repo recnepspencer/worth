@@ -2,18 +2,14 @@
 //! answer. Producers, ordered edits and publication ask the same exact law.
 //! A region names the lane its probe was answered from, so an owner's
 //! partition and the whole index never answer for each other.
-use super::settlement::{corners, in_scope};
-use super::{KeyProbe, KeyRange};
-use crate::schema::IndexQuery;
 use std::collections::BTreeSet;
 use worth_id::{EntityId, SchemaAspectId};
 use worth_ptree::{Aabb, Crossing};
-use worth_value::Value;
+use worth_schema::{IndexQuery, KeyProbe};
+use worth_value::{KeyRange, Value};
 
 mod cover;
-mod images;
 pub(crate) use cover::RowCover;
-pub(crate) use images::{crossings, stage_crossings};
 
 /// The part of an index one probe reads.
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
@@ -39,6 +35,10 @@ impl Lane {
 
 /// The bits of a box's closed corners: exact, signed zero included.
 pub(crate) type CornerBits = ([u64; 3], [u64; 3]);
+
+pub(crate) fn corners((lo, hi): CornerBits) -> ([f64; 3], [f64; 3]) {
+    (lo.map(f64::from_bits), hi.map(f64::from_bits))
+}
 
 /// Where an index posts a row.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -105,6 +105,15 @@ impl RowRegion {
 pub enum RowRegions {}
 
 pub(crate) type RowCrossing = Crossing<RowRegions>;
+
+/// The rank of a row a probe limited to `limit` and `predecessor` may see.
+pub(crate) fn in_scope(
+    (rank, root): (u64, Option<EntityId>),
+    limit: u64,
+    predecessor: Option<EntityId>,
+) -> Option<u64> {
+    (rank <= limit && predecessor.is_none_or(|p| Some(p) == root)).then_some(rank)
+}
 
 /// Whether `image` lies in the part of the index `region` was limited to.
 pub(crate) fn in_reach(image: &RowImage, region: &RowRegion) -> bool {

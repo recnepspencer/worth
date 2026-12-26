@@ -6,8 +6,8 @@ Assumptions & Code-Path Map
   follows: a descent that skips refused subtrees finds exactly the regions a
   change crosses.
   cover, join and mayEnter model
-  crates/worth-relational/src/indexes/regions/cover.rs::RowCover, and holds and
-  crosses model crates/worth-relational/src/indexes/regions.rs. search models
+  crates/worth-relational/src/regions/cover.rs::RowCover, and holds and
+  crosses model crates/worth-relational/src/regions.rs. search models
   crates/worth-ptree/src/region.rs::RegionIndex::crossed, whose wide nodes are
   nested joins here: join is associative on these fields.
 * A lane is its rank in the order Lane derives, so first and last bound a

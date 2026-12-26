@@ -5,10 +5,10 @@ use super::delta::{Entry, Replacement};
 use super::parts::ColdParts;
 use super::persist::Read;
 use super::state::Target;
-use crate::indexes::{RowRegion, RowRegions};
 use crate::pages::{
     put_tree, take_tree, Incoming, Outgoing, PageCodec, PagedTreeStore, Pages, TreeWire,
 };
+use crate::regions::{RowRegion, RowRegions};
 use crate::rows::{RowKey, RowSpace};
 use crate::schema::Schema;
 use crate::Error;

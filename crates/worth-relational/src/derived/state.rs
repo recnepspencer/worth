@@ -15,7 +15,8 @@ use worth_signal::{Batch, Graph, NodeId, Reads, SettledRead, Signal, SourceId};
 
 use super::fault::signal;
 use super::persist::Deferred;
-use crate::indexes::{Lane, Probes, RowRegion, RowRegions};
+use crate::indexes::Probes;
+use crate::regions::{Lane, RowRegion, RowRegions};
 use crate::rows::{
     directory_key, DirectoryRow, RowKey, RowSpace, RowVersion, Scope, SystemCluster,
 };

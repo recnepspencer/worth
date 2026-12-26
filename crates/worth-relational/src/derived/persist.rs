@@ -8,7 +8,7 @@ use worth_id::Stamp;
 use worth_signal::{EvaluationMode, NodeId, SettledNode, SettledParts, SettledShape};
 
 use super::state::{DerivedState, Target};
-use crate::indexes::{RowRegion, RowRegions};
+use crate::regions::{RowRegion, RowRegions};
 use crate::rows::{RowKey, RowSpace};
 use crate::schema::{Produced, Schema};
 use crate::Error;

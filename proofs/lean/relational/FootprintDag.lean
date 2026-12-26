@@ -25,8 +25,8 @@ Modeled Rust paths and assumptions.
   deterministic callbacks are environment assumptions.
 * crates/worth-relational/src/commit/settle/dag.rs Publication::drain and
   Frontier::enqueue, crates/worth-relational/src/derived/advance.rs
-  commit_phase, crates/worth-relational/src/derived/subscriptions.rs
-  Subscriptions::affected and crates/worth-signal/src/graph/stage.rs
+  commit_phase, crates/worth-signal/src/graph/regions.rs
+  Graph::cross and crates/worth-signal/src/graph/stage.rs
   Graph::settle_wave. A key abstracts a row, producer or predicate hit.
   The graph reports blocked reads or marks affected readers. Complete
   read capture and disjoint keyed ownership are refinement obligations.

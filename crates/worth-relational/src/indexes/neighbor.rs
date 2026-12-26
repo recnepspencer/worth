@@ -1,5 +1,6 @@
 //! Directional reads and the exact interval that justified each answer.
-use super::{regions::Lane, IndexProbe, IndexQuery, IndexSet, IndexSlot, KeyRange};
+use super::{IndexProbe, IndexQuery, IndexSet, IndexSlot, KeyRange};
+use crate::regions::Lane;
 use crate::schema::{IndexDecl, Schema};
 use crate::Error;
 use worth_authz::Audience;

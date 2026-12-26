@@ -20,7 +20,8 @@ use worth_value::Value;
 
 use super::lookup::DisclosedLookup;
 use super::{DisclosedFields, ReadView};
-use crate::indexes::{aabb_of, corpus_error, Arena, IndexQuery, KeyRange, Lane};
+use crate::indexes::{aabb_of, corpus_error, Arena, IndexQuery, KeyRange};
+use crate::regions::Lane;
 use crate::rows::{aspect_key, directory_range, DirectoryRow, RowKey, Scope, StoredCell, NO_ITEM};
 use crate::Error;
 

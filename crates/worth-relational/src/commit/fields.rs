@@ -11,7 +11,8 @@ use worth_id::{EntityId, SchemaAspectId};
 use worth_value::{BlobRef, Value};
 
 use super::{prefix::PrefixReader, StagedBlobId, Tx};
-use crate::indexes::{IndexProbe, IndexSet, RowCrossing};
+use crate::indexes::{IndexProbe, IndexSet};
+use crate::regions::RowCrossing;
 use crate::rows::{aspect_key, directory_key, locate, DirectoryRow, Draft, ReadSet, RowKey};
 use crate::schema::Schema;
 use crate::Error;

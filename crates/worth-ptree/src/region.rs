@@ -41,6 +41,7 @@ pub trait RegionLaw: Clone + Debug + Eq + Send + Sync + 'static {
 
 /// Both images of one changed row, so no caller can name only where the
 /// row went.
+// v2-guard: plain-data
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Crossing<L: RegionLaw> {
     pub before: Option<L::Image>,

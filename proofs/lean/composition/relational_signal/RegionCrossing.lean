@@ -5,9 +5,9 @@ Assumptions & Code-Path Map
   and is run again whenever a commit crosses that region holds, after any
   commits, what it would answer from nothing. A region is recorded whether
   or not the read found a row.
-  evidence and images model crates/worth-relational/src/indexes/regions/images.rs::crossings,
+  evidence and images model crates/worth-relational/src/indexes/images.rs::crossings,
   which posts a row under its owner and in the whole index.
-  crosses models crates/worth-relational/src/indexes/regions.rs::crosses, and
+  crosses models crates/worth-relational/src/regions.rs::crosses, and
   read's region crates/worth-relational/src/indexes/settlement.rs, where a
   first-key read stops at the winning key and row.
   commit models crates/worth-signal/src/graph/regions.rs::Graph::cross followed
@@ -22,7 +22,8 @@ Assumptions & Code-Path Map
 * reopen_preserves_crossings: writing a reader's dependencies and reading
   them back leaves the same region at the same place, so a change names the
   same regions. store and load model
-  crates/worth-relational/src/derived/read_wire.rs and region_wire.rs, and
+  crates/worth-relational/src/derived/read_wire.rs and
+  crates/worth-relational/src/derived/region_wire.rs, and
   restored crates/worth-signal/src/graph/hydrate.rs.
 * Keys are ranks of ordered bytes, and a row's position is its key followed
   by its ID. width bounds the IDs in play.

@@ -52,9 +52,9 @@ type Probe<'a> = dyn FnMut(
         super::IndexQuery,
         u64,
         ProbeRows<'_>,
-    ) -> Result<crate::indexes::RowRegion, crate::Error>
+    ) -> Result<crate::regions::RowRegion, crate::Error>
     + 'a;
-type GraphReads<'g> = Reads<'g, RowKey, Produced, RowVersion, RowStore, crate::indexes::RowRegions>;
+type GraphReads<'g> = Reads<'g, RowKey, Produced, RowVersion, RowStore, crate::regions::RowRegions>;
 
 /// Propagate waits with `?`. An explicit refusal rejects the commit.
 #[derive(Debug)]

@@ -14,9 +14,10 @@ use crate::{
     constraints::{check_shape, reclaim, Facts, Observes},
     effects::EffectIntent,
     git::{BranchRef, CommitKind, CommitMeta, Snapshot, MAX_COMMIT_SUMMARY},
-    indexes::{IndexSet, Lane},
+    indexes::IndexSet,
     lifecycle::{Holder, Transition},
     naming::PostureCheck,
+    regions::Lane,
     rows::{
         aspect_key, locate, require, Committed, DirectoryRow, Draft, RowChange, RowKey, RowSpace,
         Scope, RESERVED_CLUSTERS,

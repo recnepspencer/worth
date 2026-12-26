@@ -5,7 +5,8 @@
 //! own answer was empty and a racing commit put an entity in the box.
 
 use super::FieldReader;
-use crate::indexes::{selection, IndexSet, RowRegion};
+use crate::indexes::{selection, IndexSet};
+use crate::regions::RowRegion;
 use crate::rows::{Draft, RowSpace};
 use crate::schema::Schema;
 use crate::{ConflictReason, Error};
