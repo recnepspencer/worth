@@ -293,13 +293,12 @@ crates/worth-query-host/src/live/page.rs live::page::Live::open LiveCursor Watch
 crates/worth-query-host/src/live/page.rs live::page::Session::live LiveCursor
 crates/worth-query-host/src/live/page.rs reference LiveCursor Watches plan_poll
 crates/worth-query-host/src/memo/mod.rs reference FlightKey
-crates/worth-query-host/src/memo/store.rs memo::store::Flight Flight
 crates/worth-query-host/src/memo/store.rs memo::store::FlightKey FlightKey
 crates/worth-query-host/src/memo/store.rs memo::store::Leader FlightKey Leader
 crates/worth-query-host/src/memo/store.rs memo::store::Leader::drop FlightKey
 crates/worth-query-host/src/memo/store.rs memo::store::Lookup Leader
-crates/worth-query-host/src/memo/store.rs memo::store::MemoStore Flight FlightKey FlightKey
-crates/worth-query-host/src/memo/store.rs memo::store::MemoStore::acquire Flight FlightKey FlightKey FlightKey Leader
+crates/worth-query-host/src/memo/store.rs memo::store::MemoStore FlightKey
+crates/worth-query-host/src/memo/store.rs memo::store::MemoStore::acquire FlightKey FlightKey FlightKey Leader
 crates/worth-query-host/src/memo/store.rs reference Leader Leader
 crates/worth-query-host/src/read/access.rs read::access::PinnedSnapshot::lease LeaseState
 crates/worth-query-host/src/read/access.rs reference LeaseState

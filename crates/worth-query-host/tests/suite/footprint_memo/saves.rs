@@ -1,0 +1,322 @@
+//! A durable slot has one writer at a time, and a row it no longer needs to
+//! write is left alone: readers of one reading save it once, an older pin
+//! never replaces a newer row, batches that share slots never wait on each
+//! other, and a writer that is gone holds up nobody.
+
+use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{mpsc, Arc, Barrier, Condvar, Mutex};
+use std::thread;
+use std::time::Duration;
+
+use worth_query_decl::{
+    worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthProducer,
+    WorthSchema,
+};
+use worth_query_host::{
+    Acted, Confined, Error, Home, InlineBytes, Media, PinnedSnapshot, RamDisk, RamMedia, Reading,
+    Run, Session,
+};
+
+use crate::suite::fixture::{config, principal, ParkedReads, OWNER};
+
+const PATIENCE: Duration = Duration::from_secs(10);
+
+#[derive(Clone, Debug, PartialEq, WorthSchema)]
+#[worth(entity = "loom.thread")]
+pub struct Thread {
+    pub size: i64,
+}
+
+#[derive(WorthAction)]
+#[worth(action = "loom.spin", writes(Thread))]
+pub struct Spin {}
+
+/// Long enough that its output spills, so a slot that holds one is read
+/// from the media.
+#[derive(WorthProducer)]
+#[worth(producer = "loom.cloth", evaluation = fresh, output = InlineBytes, reads(Thread))]
+pub struct Cloth;
+
+worth_program! {
+    pub struct Loom;
+    name: "loom.floor", entities: [Thread], actions: [Spin], producers: [Cloth],
+    authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+}
+
+type Id = EntityRef<Thread>;
+
+const BYTES: usize = 20 << 10;
+
+fn open(media: impl Media + 'static) -> Home<Loom> {
+    Home::<Loom>::open(media, config()).unwrap().0
+}
+
+fn session(home: &Home<Loom>) -> Session<Loom> {
+    home.session(principal(home, "weaver", OWNER)).unwrap()
+}
+
+fn spin<T>(
+    session: &Session<Loom>,
+    write: impl FnMut(&mut worth_query_host::Draft<'_, Loom, Spin>) -> Result<T, Error>,
+) -> T {
+    let done = session.act::<Spin, _>(Run::Fresh, session.principal(), None, write);
+    done.and_then(Acted::executed).unwrap().0
+}
+
+fn cloth(size: i64) -> InlineBytes {
+    let bytes: Vec<u8> = size.to_le_bytes().into_iter().cycle().take(BYTES).collect();
+    InlineBytes::try_new(bytes).unwrap()
+}
+
+fn weave(reads: &Confined<'_, Loom>, id: Id) -> Result<InlineBytes, Error> {
+    Ok(cloth(reads.row(id)?.size))
+}
+
+/// Persists the cloth of `id` on `pin`; the answer and whether it ran.
+fn persist(home: &Home<Loom>, pin: &PinnedSnapshot<Loom>, id: Id) -> (InlineBytes, bool) {
+    let mut ran = false;
+    let rows = [id.id()];
+    let answer = home.produce_persisted::<Cloth>(pin, Reading::for_rows(b"cloth", &rows), |r| {
+        ran = true;
+        weave(r, id)
+    });
+    (answer.unwrap(), ran)
+}
+
+/// What the head answers for each of `ids` once nothing is resident.
+fn reopened(disk: &RamDisk, home: Home<Loom>, ids: &[Id]) -> Vec<(InlineBytes, bool)> {
+    drop(home);
+    let home = open(RamMedia::new(disk));
+    let pin = session(&home).pin().unwrap();
+    ids.iter().map(|id| persist(&home, &pin, *id)).collect()
+}
+
+/// A disk whose slots each hold the cloth of a size its thread has left.
+fn outdated(count: i64) -> (RamDisk, Vec<Id>) {
+    let disk = RamDisk::new();
+    let home = open(RamMedia::new(&disk));
+    let weaver = session(&home);
+    let ids = spin(&weaver, |w| {
+        (0..count)
+            .map(|size| w.insert(Thread { size }))
+            .collect::<Result<Vec<_>, _>>()
+    });
+    let pin = weaver.pin().unwrap();
+    for id in &ids {
+        persist(&home, &pin, *id);
+    }
+    spin(&weaver, |w| {
+        ids.iter()
+            .zip(100..)
+            .try_for_each(|(id, size)| w.set(*id, Thread::SIZE, size))
+    });
+    drop((pin, weaver));
+    home.close().unwrap();
+    (disk, ids)
+}
+
+#[test]
+fn sixteen_readers_of_one_new_reading_write_its_slot_once() {
+    let home = open(RamMedia::new(&RamDisk::new()));
+    let weaver = session(&home);
+    let ids = spin(&weaver, |w| {
+        Ok([w.insert(Thread { size: 1 })?, w.insert(Thread { size: 2 })?])
+    });
+    let pin = weaver.pin().unwrap();
+    let before = home.media_counters();
+    persist(&home, &pin, ids[0]);
+    let one = home.media_counters().since(&before).writes;
+    assert!(one > 0);
+
+    let before = home.media_counters();
+    let (start, runs) = (Barrier::new(16), AtomicUsize::new(0));
+    thread::scope(|s| {
+        for _ in 0..16 {
+            s.spawn(|| {
+                start.wait();
+                let (answer, ran) = persist(&home, &pin, ids[1]);
+                assert_eq!(answer, cloth(2));
+                runs.fetch_add(usize::from(ran), Ordering::Relaxed);
+            });
+        }
+    });
+    assert_eq!(runs.into_inner(), 1);
+    assert_eq!(home.media_counters().since(&before).writes, one);
+}
+
+#[test]
+fn a_reader_at_an_older_pin_leaves_the_newer_row_in_the_slot() {
+    let disk = RamDisk::new();
+    let home = open(RamMedia::new(&disk));
+    let weaver = session(&home);
+    let id = spin(&weaver, |w| w.insert(Thread { size: 1 }));
+    let older = weaver.pin().unwrap();
+    let rows = [id.id()];
+    let reading = Reading::for_rows(b"cloth", &rows);
+    let answer = home.produce_persisted::<Cloth>(&older, reading, |reads| {
+        // The slot was empty when this reader looked. It fills meanwhile.
+        spin(&weaver, |w| w.set(id, Thread::SIZE, 2));
+        let newer = weaver.pin()?;
+        let saved = thread::scope(|s| s.spawn(|| persist(&home, &newer, id)).join());
+        assert_eq!(saved.unwrap(), (cloth(2), true));
+        weave(reads, id)
+    });
+    assert_eq!(answer.unwrap(), cloth(1));
+    drop((older, weaver));
+    assert_eq!(reopened(&disk, home, &[id]), [(cloth(2), false)]);
+}
+
+#[test]
+fn a_reader_of_undone_work_leaves_the_row_of_the_history_that_replaced_it() {
+    let disk = RamDisk::new();
+    let home = open(RamMedia::new(&disk));
+    let weaver = session(&home);
+    let id = spin(&weaver, |w| w.insert(Thread { size: 1 }));
+    spin(&weaver, |w| w.set(id, Thread::SIZE, 2));
+    let undone = weaver.pin().unwrap();
+    let rows = [id.id()];
+    let reading = Reading::for_rows(b"cloth", &rows);
+    let answer = home.produce_persisted::<Cloth>(&undone, reading, |reads| {
+        weaver.history().undo()?;
+        spin(&weaver, |w| w.set(id, Thread::SIZE, 3));
+        let head = weaver.pin()?;
+        let saved = thread::scope(|s| s.spawn(|| persist(&home, &head, id)).join());
+        assert_eq!(saved.unwrap(), (cloth(3), true));
+        weave(reads, id)
+    });
+    assert_eq!(answer.unwrap(), cloth(2));
+    drop((undone, weaver));
+    assert_eq!(reopened(&disk, home, &[id]), [(cloth(3), false)]);
+}
+
+#[test]
+fn a_row_of_undone_work_gives_way_to_the_head() {
+    let disk = RamDisk::new();
+    let home = open(RamMedia::new(&disk));
+    let weaver = session(&home);
+    let id = spin(&weaver, |w| w.insert(Thread { size: 1 }));
+    spin(&weaver, |w| w.set(id, Thread::SIZE, 2));
+    persist(&home, &weaver.pin().unwrap(), id);
+    weaver.history().undo().unwrap();
+    let head = persist(&home, &weaver.pin().unwrap(), id);
+    assert_eq!(head, (cloth(1), true));
+    drop(weaver);
+    assert_eq!(reopened(&disk, home, &[id]), [(cloth(1), false)]);
+}
+
+#[test]
+fn a_leader_that_panics_while_saving_frees_the_slot_and_its_waiters() {
+    let (disk, ids) = outdated(1);
+    let armed = Arc::new(AtomicBool::new(false));
+    let strike = armed.clone();
+    // The writer's look at the row standing in the slot is the next read.
+    let (media, _) = ParkedReads::of(&disk, move |_, _| {
+        assert!(!strike.swap(false, Ordering::SeqCst), "the media is gone");
+        false
+    });
+    let home = open(media);
+    let weaver = session(&home);
+    let pin = weaver.pin().unwrap();
+    let rows = [ids[0].id()];
+    let reading = Reading::for_rows(b"cloth", &rows);
+    let (start, (tx, rx)) = (Barrier::new(2), mpsc::channel());
+    thread::scope(|s| {
+        s.spawn(|| {
+            start.wait();
+            tx.send(persist(&home, &pin, ids[0])).unwrap();
+        });
+        let leader = catch_unwind(AssertUnwindSafe(|| {
+            home.produce_persisted::<Cloth>(&pin, reading, |reads| {
+                start.wait();
+                let early = rx.recv_timeout(Duration::from_millis(100));
+                assert!(early.is_err(), "the other reader waits for this one");
+                let woven = weave(reads, ids[0]);
+                armed.store(true, Ordering::SeqCst);
+                woven
+            })
+        }));
+        assert!(leader.is_err() && !armed.load(Ordering::SeqCst));
+        assert_eq!(rx.recv_timeout(PATIENCE).unwrap(), (cloth(100), true));
+    });
+    assert_eq!(persist(&home, &pin, ids[0]), (cloth(100), false));
+    drop((pin, weaver));
+    assert_eq!(reopened(&disk, home, &ids), [(cloth(100), false)]);
+}
+
+/// Holds a writer at every slot it reads until the other one reads a slot
+/// too, or for long enough to show that it cannot.
+#[derive(Default)]
+struct Crossing {
+    armed: AtomicBool,
+    reading: Mutex<Vec<thread::ThreadId>>,
+    came: Condvar,
+}
+
+impl Crossing {
+    fn meet(&self) {
+        let mut reading = self.reading.lock().unwrap();
+        let me = thread::current().id();
+        if !self.armed.load(Ordering::SeqCst) {
+            return;
+        }
+        if !reading.contains(&me) {
+            reading.push(me);
+        }
+        self.came.notify_all();
+        let alone = |reading: &mut Vec<_>| reading.len() < 2;
+        let patience = Duration::from_millis(200);
+        drop(
+            self.came
+                .wait_timeout_while(reading, patience, alone)
+                .unwrap(),
+        );
+    }
+}
+
+#[test]
+fn batches_that_name_two_slots_in_opposite_orders_write_each_once_and_both_finish() {
+    let (disk, ids) = outdated(2);
+    let crossing = Arc::new(Crossing::default());
+    let writers = crossing.clone();
+    let (media, _) = ParkedReads::of(&disk, move |_, _| {
+        writers.meet();
+        false
+    });
+    let home = open(media);
+    let weaver = session(&home);
+    let pin = weaver.pin().unwrap();
+    let computed = Barrier::new(2);
+    let before = home.media_counters();
+    // A typed parent releases its children with itself, as one batch.
+    let batch = |name: &[u8], order: [Id; 2]| {
+        home.try_produce_persisted::<Cloth, Error>(&pin, Reading::for_rows(name, &[]), |reads| {
+            for id in order {
+                let rows = [id.id()];
+                let child = Reading::for_rows(b"cloth", &rows);
+                reads.produce::<Cloth, _, _>(child, |r| weave(r, id))?;
+            }
+            computed.wait();
+            crossing.armed.store(true, Ordering::SeqCst);
+            Ok(InlineBytes::try_new(name.to_vec())?)
+        })
+        .map(|answer| answer.as_bytes().to_vec())
+    };
+    thread::scope(|s| {
+        let one = s.spawn(|| batch(b"one", [ids[0], ids[1]]));
+        let two = s.spawn(|| batch(b"two", [ids[1], ids[0]]));
+        assert_eq!(one.join().unwrap().unwrap(), b"one");
+        assert_eq!(two.join().unwrap().unwrap(), b"two");
+    });
+    // The first keeps every slot it claimed until its batch is written.
+    assert_eq!(crossing.reading.lock().unwrap().len(), 1);
+    let written = home.media_counters().since(&before).write_bytes;
+    let cloths = 2 * BYTES as u64;
+    assert!(
+        (cloths..cloths + BYTES as u64).contains(&written),
+        "{written} bytes for two slots written once"
+    );
+    drop((pin, weaver));
+    let standing = [(cloth(100), false), (cloth(101), false)];
+    assert_eq!(reopened(&disk, home, &ids), standing);
+}

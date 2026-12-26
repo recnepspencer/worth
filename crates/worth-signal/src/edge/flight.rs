@@ -1,15 +1,23 @@
-//! One fetch per key for every caller that needs it. One async node per
-//! key owns the fetch: the caller whose look starts its attempt leads it,
-//! every other caller waits for that attempt or is served the value
-//! already held. The node is deferred `.at` the instant its value ages
-//! out, so a refresh starts only when a caller moves the clock there.
+//! One flight per key for every caller that needs it: one caller leads,
+//! the rest wait for it. What a landing leaves behind is the table's mode.
+//!
+//! Under [`Aged`], one async node per key owns the fetch: the caller whose
+//! look starts its attempt leads it, every other caller waits for that
+//! attempt or is served the value already held. The node is deferred `.at`
+//! the instant its value ages out, so a refresh starts only when a caller
+//! moves the clock there.
+//!
+//! Under [`Once`], a flight ends when its leader lands and nothing is held
+//! after it. A caller whose wait could never end is refused before it waits.
 //!
 //! The table is a pure state machine: it never blocks and holds no lock.
-//! A blocking wrapper waits between looks and completes for a leader that
-//! is gone.
+//! A blocking wrapper waits between looks, or on the [`Landing`] it was
+//! handed, with the table released.
 
 use std::collections::BTreeMap;
+use std::marker::PhantomData;
 
+use super::election::{Election, Landing, Leading, Lineage, Seat};
 use super::EdgeGraph;
 use crate::graph::{
     AsyncPolicy, Batch, Command, Completion, CompletionToken, GraphValue, NodeId, RetryPolicy,
@@ -49,11 +57,40 @@ pub enum FlightLook<K, V> {
     Unavailable,
 }
 
-/// The attempt a caller leads. Complete it exactly once, as failed if the
-/// fetch never finished, or every later caller waits on a leader that is
-/// gone.
+/// What a caller of a [`Once`] table does after it joined a flight.
+pub enum Joined<K, V> {
+    /// The caller leads: it does the work, then lands the ticket.
+    Lead(FlightTicket<K>),
+    /// Another caller leads: release the table, then wait for it to land.
+    Wait(Landing<V>),
+}
+
+/// The flight a caller leads.
+///
+/// Complete an [`Aged`] ticket exactly once, as failed if the fetch never
+/// finished, or every later caller waits on a leader that is gone. A
+/// [`Once`] ticket dropped before it lands, as when its leader unwinds,
+/// lands nothing: its waiters wake and one of them leads.
 pub struct FlightTicket<K> {
     key: K,
+    claim: Claim,
+}
+
+impl<K> FlightTicket<K> {
+    /// The key whose flight this ticket leads.
+    pub fn key(&self) -> &K {
+        &self.key
+    }
+}
+
+/// What a ticket leads, by the mode of the table that issued it.
+enum Claim {
+    Attempt(Attempt),
+    Leading(Leading),
+}
+
+/// One try of an aged flight's fetch.
+struct Attempt {
     request: NodeId,
     token: CompletionToken,
     started: Tick,
@@ -72,21 +109,98 @@ struct Flight<V: GraphValue> {
     request: NodeId,
     /// When the latest fetch began.
     attempted_at: Option<Tick>,
-    leading: bool,
+}
+
+/// Values age: they serve until a max age, refresh, retry and cool down on
+/// the caller's clock.
+pub struct Aged;
+
+/// A flight ends when its leader lands. `W` names who waits: a thread, for
+/// callers that block.
+pub struct Once<W>(PhantomData<W>);
+
+/// What a table keeps under each mode. Only the two modes here implement
+/// it, and no caller can name it.
+// v2-guard: law-trait
+pub trait Mode<K, V> {
+    type Flights;
+}
+
+impl<K, V: GraphValue> Mode<K, V> for Aged {
+    type Flights = AgedFlights<K, V>;
+}
+
+impl<K, V, W> Mode<K, V> for Once<W> {
+    type Flights = Election<K, V, W>;
+}
+
+/// The flights of an [`Aged`] table and the policy they share.
+pub struct AgedFlights<K, V: GraphValue> {
+    policy: FlightPolicy,
+    by_key: BTreeMap<K, Flight<V>>,
 }
 
 /// Each key's flight. Values and keys are the caller's; the table only
-/// decides who fetches, who waits and what is served.
-pub struct FlightTable<K, V: GraphValue> {
-    policy: FlightPolicy,
-    flights: BTreeMap<K, Flight<V>>,
+/// decides who leads, who waits and what is served.
+pub struct FlightTable<K, V, P: Mode<K, V> = Aged> {
+    flights: P::Flights,
+}
+
+impl<K: Ord + Clone, V: Clone, W: Copy + Eq> FlightTable<K, V, Once<W>> {
+    /// An empty table whose flights end when they land.
+    pub fn once() -> Self {
+        Self {
+            flights: Election::new(),
+        }
+    }
+
+    /// Joins `key`'s flight as `waiter`, leading it when nobody does. A wait
+    /// that could never end, because the leader itself waits for `waiter`,
+    /// is refused as [`Error::WaitCycle`] before anyone waits.
+    pub fn join(&mut self, key: &K, waiter: W) -> Result<Joined<K, V>, Error> {
+        Ok(match self.flights.join(key, waiter)? {
+            Seat::Lead(leading) => Joined::Lead(FlightTicket {
+                key: key.clone(),
+                claim: Claim::Leading(leading),
+            }),
+            Seat::Wait(landing) => Joined::Wait(landing),
+        })
+    }
+
+    /// Ends the flight `ticket` leads: every waiter wakes with `outcome`,
+    /// and with `None` tries again. A ticket of another table ends nothing
+    /// here.
+    pub fn land(&mut self, ticket: FlightTicket<K>, outcome: Option<V>) {
+        if let Claim::Leading(leading) = ticket.claim {
+            self.flights.land(&ticket.key, leading, outcome);
+        }
+    }
+
+    /// Notes that `parent` is about to wait for work it hands to others, and
+    /// only for those that [`enter`](Self::enter) through the answer.
+    pub fn fork(&mut self, parent: W) -> Lineage<W> {
+        self.flights.fork(parent)
+    }
+
+    /// Counts every wait of `worker` as a wait of `lineage`'s parent until
+    /// the matching [`leave`](Self::leave).
+    pub fn enter(&mut self, worker: W, lineage: Lineage<W>) {
+        self.flights.enter(worker, lineage);
+    }
+
+    /// Ends the latest [`enter`](Self::enter) of `worker`.
+    pub fn leave(&mut self, worker: W) {
+        self.flights.leave(worker);
+    }
 }
 
 impl<K: Ord + Clone, V: GraphValue> FlightTable<K, V> {
     pub fn new(policy: FlightPolicy) -> Self {
         Self {
-            policy,
-            flights: BTreeMap::new(),
+            flights: AgedFlights {
+                policy,
+                by_key: BTreeMap::new(),
+            },
         }
     }
 
@@ -99,12 +213,12 @@ impl<K: Ord + Clone, V: GraphValue> FlightTable<K, V> {
         now: Tick,
         satisfies: &dyn Fn(&V) -> bool,
     ) -> Result<FlightLook<K, V>, Error> {
-        if !self.flights.contains_key(key) {
-            let flight = Flight::new(now, &self.policy)?;
-            self.flights.insert(key.clone(), flight);
+        let AgedFlights { policy, by_key } = &mut self.flights;
+        if !by_key.contains_key(key) {
+            by_key.insert(key.clone(), Flight::new(now, policy)?);
         }
-        let flight = self.flights.get_mut(key).ok_or(Error::AttemptExhausted)?;
-        let look = flight.look(now, self.policy.cooldown, satisfies)?;
+        let flight = by_key.get_mut(key).ok_or(Error::AttemptExhausted)?;
+        let look = flight.look(now, policy.cooldown, satisfies)?;
         Ok(keyed(look, key))
     }
 
@@ -112,19 +226,22 @@ impl<K: Ord + Clone, V: GraphValue> FlightTable<K, V> {
     /// fetch failed. A success defers the next fetch until the value ages
     /// out, a max age after the attempt began.
     pub fn complete(&mut self, ticket: FlightTicket<K>, fetched: Option<V>) -> Result<(), Error> {
-        let node = ticket.request;
-        let flight = self.flights.get_mut(&ticket.key);
+        let Claim::Attempt(attempt) = ticket.claim else {
+            return Err(Error::ForeignTicket);
+        };
+        let AgedFlights { policy, by_key } = &mut self.flights;
+        let node = attempt.request;
+        let flight = by_key.get_mut(&ticket.key);
         let flight = flight.ok_or(Error::UnknownNode { node })?;
-        flight.leading = false;
         let fetched = fetched.map(Slot::Fetched);
         let succeeded = fetched.is_some();
         let completion = fetched.map_or(Completion::Failed, Completion::Succeeded);
         let mut batch = Batch::new();
-        batch.complete(node, ticket.token, completion);
+        batch.complete(node, attempt.token, completion);
         flight.graph.commit_and_settle(batch)?;
         if succeeded {
-            let from = ticket.started.max(flight.graph.clock()).get();
-            let next = Tick::new(from.saturating_add(self.policy.max_age.get()));
+            let from = attempt.started.max(flight.graph.clock()).get();
+            let next = Tick::new(from.saturating_add(policy.max_age.get()));
             let mut batch = Batch::new();
             batch.set(flight.due, Slot::Due(next));
             // A refused deferral leaves the value due now: the next caller
@@ -159,7 +276,6 @@ impl<V: GraphValue> Flight<V> {
             due,
             request,
             attempted_at: None,
-            leading: false,
         })
     }
 
@@ -180,25 +296,26 @@ impl<V: GraphValue> Flight<V> {
             .attempted_at
             .is_none_or(|at| at.after(cooldown).is_some_and(|end| now >= end));
         let stuck = failed || held.as_ref().is_some_and(|value| !satisfies(value));
-        if started.is_none() && !self.leading && cooled && stuck {
+        let led = self.graph.is_running(self.request);
+        if started.is_none() && !led && cooled && stuck {
             let mut batch = Batch::new();
             batch.set(self.due, Slot::Due(now));
             started = self::started(&self.graph.commit_and_settle(batch)?);
         }
         if let Some(token) = started {
-            self.leading = true;
             self.attempted_at = Some(now);
-            let request = self.request;
             return Ok(FlightLook::Lead(FlightTicket {
                 key: (),
-                request,
-                token,
-                started: now,
+                claim: Claim::Attempt(Attempt {
+                    request: self.request,
+                    token,
+                    started: now,
+                }),
             }));
         }
         Ok(match held {
             Some(value) if satisfies(&value) => FlightLook::Ready(value),
-            Some(_) | None if self.leading => FlightLook::Wait,
+            Some(_) | None if led => FlightLook::Wait,
             Some(_) => FlightLook::Unsatisfied,
             None => FlightLook::Unavailable,
         })
@@ -223,9 +340,7 @@ fn keyed<K: Clone, V>(look: FlightLook<(), V>, key: &K) -> FlightLook<K, V> {
     match look {
         FlightLook::Lead(ticket) => FlightLook::Lead(FlightTicket {
             key: key.clone(),
-            request: ticket.request,
-            token: ticket.token,
-            started: ticket.started,
+            claim: ticket.claim,
         }),
         FlightLook::Ready(value) => FlightLook::Ready(value),
         FlightLook::Wait => FlightLook::Wait,

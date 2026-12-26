@@ -21,7 +21,8 @@ pub enum Phase {
     Backoff { failed: u32, retry_at: Tick },
     /// A result is published.
     Ready,
-    /// Every try at the current request failed.
+    /// Every try at the current request failed, or the last one did and its
+    /// retry would start past the last tick.
     Failed { tries: u32 },
     /// Nothing runs and nothing current is published: every waiter left
     /// before a result arrived, or the request changed after a failure
@@ -87,7 +88,7 @@ impl Record {
         let mut next = self.clone();
         match event {
             Event::Invalidate | Event::Defer => next.invalidate(now, event == Event::Defer)?,
-            Event::Elapse => next.elapse(now)?,
+            Event::Elapse => next.elapse(now),
         }
         Ok(next)
     }
@@ -119,7 +120,7 @@ impl Record {
         }
         let mut next = self.clone();
         if self.expired(now) {
-            next.elapse(now)?;
+            next.elapse(now);
         } else if succeeded {
             next.published = true;
             next.phase = Phase::Ready;
@@ -128,7 +129,7 @@ impl Record {
             }
             next.rerun = false;
         } else {
-            next.fail_try(try_number, now)?;
+            next.fail_try(try_number, now);
         }
         Ok(next)
     }
@@ -239,33 +240,30 @@ impl Record {
         Ok(())
     }
 
-    fn fail_try<E>(&mut self, try_number: u32, now: Tick) -> Result<(), Error<E>> {
-        if self.deferred || std::mem::take(&mut self.rerun) {
-            self.phase = Phase::Cancelled;
-        } else if self.policy.retry.limit.permits_retry(try_number) {
-            let retry_at = self
-                .policy
-                .retry
-                .backoff
-                .retry_at(try_number, now)
-                .ok_or(Error::TimeOverflow)?;
-            self.phase = Phase::Backoff {
+    /// Always ends the attempt: refusing would leave it running with nobody
+    /// to end it.
+    fn fail_try(&mut self, try_number: u32, now: Tick) {
+        let retry = self.policy.retry;
+        self.phase = if self.deferred || std::mem::take(&mut self.rerun) {
+            Phase::Cancelled
+        } else if retry.limit.permits_retry(try_number)
+            && let Some(retry_at) = retry.backoff.retry_at(try_number, now)
+        {
+            Phase::Backoff {
                 failed: try_number,
                 retry_at,
-            };
+            }
         } else {
-            self.phase = Phase::Failed { tries: try_number };
-        }
-        Ok(())
+            Phase::Failed { tries: try_number }
+        };
     }
 
-    fn elapse<E>(&mut self, now: Tick) -> Result<(), Error<E>> {
+    fn elapse(&mut self, now: Tick) {
         if let Phase::Running { try_number, .. } = self.phase
             && self.expired(now)
         {
-            self.fail_try(try_number, now)?;
+            self.fail_try(try_number, now);
         }
-        Ok(())
     }
 
     pub(super) fn freshness(&self, now: Tick) -> Freshness {

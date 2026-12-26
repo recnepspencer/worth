@@ -83,6 +83,11 @@ pub enum Error<E = Infallible> {
     SnapshotMismatch {
         source: SourceId,
     },
+    /// Waiting for a flight that itself waits for the caller: the wait could
+    /// never end, so it did not begin.
+    WaitCycle,
+    /// A flight ticket was completed on a table of the other mode.
+    ForeignTicket,
 }
 
 impl<E> From<worth_exec::Error> for Error<E> {
@@ -147,6 +152,8 @@ impl<E: fmt::Display> fmt::Display for Error<E> {
                 formatter,
                 "the row snapshot of source {source:?} does not match its row changes; stamp written rows with the commit stamp and name every changed key",
             ),
+            Self::WaitCycle => formatter.write_str("the flight waits for this caller, so the caller cannot wait for it"),
+            Self::ForeignTicket => formatter.write_str("the ticket was not issued by this flight table; complete it where it was led"),
         }
     }
 }

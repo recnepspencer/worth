@@ -29,5 +29,7 @@ pub(crate) fn signal(error: worth_signal::Error<Error>) -> Error {
         Signal::InvalidSettled { node } => Signal::InvalidSettled { node },
         Signal::UnknownSubscriber { subscriber } => Signal::UnknownSubscriber { subscriber },
         Signal::SnapshotMismatch { source } => Signal::SnapshotMismatch { source },
+        Signal::WaitCycle => Signal::WaitCycle,
+        Signal::ForeignTicket => Signal::ForeignTicket,
     })
 }
