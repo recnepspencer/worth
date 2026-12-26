@@ -1,0 +1,6 @@
+name = "witnessed_settlement"
+version = "0.1.0"
+defaultTargets = ["WitnessRelease"]
+
+[[lean_lib]]
+name = "WitnessRelease"
