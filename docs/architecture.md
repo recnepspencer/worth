@@ -1162,12 +1162,36 @@ A verified checkpoint supplies the exact cut, authority clock floor, source
 epoch and initial continuity digest. Page rehydration preserves the original
 Home and secret bindings. The manifest moves to `Replica` after the pages,
 object inventory and their names are durable. For each successor the receiver
-checks the predecessor, frame, stamp, digest and exact dependency inventory.
-It validates replay privately, syncs the objects, records a prepared successor,
-appends the original bytes to its one WAL, syncs and certifies the new prefix.
-A complete prepared frame can survive loss of the final manifest replacement.
-A torn unacknowledged tail can be retried. Damage below the certified point
-fails recovery. Conflicting histories quarantine the destination.
+checks the predecessor, frame, stamp, digest and exact dependency inventory,
+streams any missing blob chunks directly into a leased upload on its own
+`BlobStore` (zero scratch-archive restaging; already-present chunks write 0
+bytes; `have/need` inventory exchange over `BlobTransferOffer` /
+`BlobTransferNeed` transfers 0 wire bytes for already-present chunks), validates
+replay privately, appends the original frame bytes to its WAL, syncs, and
+advances the manifest in a **single** atomic replacement. An uncommitted WAL
+tail past the manifest's `durable_through` is trimmed cleanly on restart,
+conflicting histories quarantine the destination, and damage below the certified
+point fails recovery.
+
+Replicas also run the ordinary copy-on-write page-index checkpoint and WAL
+retirement path (`ReplicaConfig::checkpoint_every_records`, default 1,024,
+applied automatically inside `Replica::apply` via closure-scoped
+`ReplicaStore::checkpoint_state`). Each replica checkpoint seals the WAL,
+flushes dirty copy-on-write 4 KiB index blocks, and advances the replica's
+continuity `base`, `checkpoint_lsn`, `wal_first_segment`, `page_index`, and
+roots atomically in one manifest update before deleting retired WAL segments
+strictly at or below the new continuity base.
+
+Ordinary `Store::checkpoint` uses copy-on-write 4 KiB index blocks (`WRSTPIX3`:
+`WIBL` 128-slot leaves and `WIBI` 128-way internal blocks in
+`pages/blocks-<arena>.dat`, external child records in
+`pages/children-<arena>.dat`, and a `<= 4 KiB` root in `pages/index-<gen>`).
+Under the page mutex, a checkpoint snapshots only the dirty overlay and dirty
+frame handles; all slot write-back, fsync, CoW block encoding (`O(changed_blocks)`),
+and manifest publication execute outside the page mutex so frame-cache reads
+never stall during sync. Full reachability reclamation, arena compaction, and
+`pages/slots.dat` tail truncation run in an explicit maintenance pass
+(`Store::reclaim_pages` / `HomeStorage::reclaim_pages`).
 
 Relational recovery uses the same `replay_prefix` as writer recovery.
 Publication replaces the point, authority time and immutable root together.
@@ -1182,7 +1206,7 @@ base on fresh media and never delays a writer.
 | Layer | Mechanism | Scope on `master` |
 |---|---|---|
 | **1. Inline Verus kernels** | Each kernel is the production Rust body itself, proved in place. Plain `cargo` compiles the exact code Verus proves. `kernel_suite.py mutants` plants body mutations and requires Verus to refuse each one. | 9 kernels: `value_codec`, `ptree_plan`, `exec`, `merge`, `signal`, `store`, `authz`, `relational`, `query_host` |
-| **2. Lean 4 theorems** | `run_lean.py` sweeps every declaration for `sorry` and non-standard axioms, and checks each theorem in `theorems.json` against the kernel's type. Each project's `mutants.py` changes one rule and requires `lake build` to fail. Rust tests replay the Lean conformance vectors. | `authz` (ReBAC reachability, early exit, field non-interference, branch/data separation), `relational` (commit exactness, persistent naming, structural tree diff, entity bundles), `store` (reclamation, sealed WAL receipts, budget envelope), `exec_determinism` (ordered map and wave settlement), `signal_equiv`, `secret_custody`, `HostSoundness`, `SsoSoundness` (hybrid signatures, purpose attenuation, single-use step-up, indistinguishable refusals), `AdmissionSoundness` (plugin view non-interference, monotonic ingress, staging quarantine, fenced admission), `live_footprint` (live wakes, sparse patches, grouped folds), `composition/*` |
+| **2. Lean 4 theorems** | `run_lean.py` sweeps every declaration for `sorry` and non-standard axioms, and checks each theorem in `theorems.json` against the kernel's type. Each project's `mutants.py` changes one rule and requires `lake build` to fail. Rust tests replay the Lean conformance vectors. | `authz` (ReBAC reachability, early exit, field non-interference, branch/data separation), `relational` (commit exactness, persistent naming, structural tree diff, entity bundles), `store` (reclamation, sealed WAL receipts, budget envelope, CoW index-block crash recovery & replica WAL-retirement safety), `exec_determinism` (ordered map and wave settlement), `signal_equiv`, `secret_custody`, `HostSoundness`, `SsoSoundness` (hybrid signatures, purpose attenuation, single-use step-up, indistinguishable refusals), `AdmissionSoundness` (plugin view non-interference, monotonic ingress, staging quarantine, fenced admission), `live_footprint` (live wakes, sparse patches, grouped folds), `composition/*` |
 | **3. Quint models** | Apalache refutes every planted mutant within a step bound. Witness scenarios rule out vacuous invariants. Rust suites record ITF traces from real homes, and the trace models replay them. | host session lifecycle, store (blob GC, double-crash recovery, unified checkpoint), relational (semantic git, workspace undo), ReBAC, async/temporal lifecycle, effect ownership, restore after revocation, whole-system lifecycle |
 | **4. DST + twin worlds** | `courts/dst-court` drives the real public APIs through long seeded sequences with injected faults, and checks an independent oracle after each step. `certify` runs twin worlds that differ only in what the reader may not see. | ptree, store, merge, exec/signal, authz, clock, cross-branch, relational home, derived completeness, indexes and text corpora, effect custody, restored access, host session, governance |
 

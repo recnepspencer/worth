@@ -389,3 +389,4 @@ fn blob_collection_matches_the_reclamation_safety_scenarios() {
 }
 
 mod audit;
+mod cow_recovery;

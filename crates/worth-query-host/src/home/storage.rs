@@ -158,6 +158,12 @@ impl<'h> HomeStorage<'h> {
         self.core.rel.cache_pool().envelope()
     }
 
+    /// Explicit maintenance pass: runs full reachability reclamation over the
+    /// page table, compacting the CoW index arena and truncating `pages/slots.dat`.
+    pub fn reclaim_pages(&self) -> Result<usize, Error> {
+        Ok(self.core.rel.reclaim_pages()?)
+    }
+
     /// Collects objects outside retained history, snapshots, home records,
     /// staging and active readers. Limits apply to object and chunk deletion.
     pub fn reclaim_within_budget(&self, limits: ReclaimLimits) -> Result<ReclaimReport, Error> {

@@ -1,20 +1,20 @@
-//! The page table: lazy `WRSTPIX2` on-disk index plus an in-memory mutation
-//! overlay, with Verus-guarded slot reuse and safe tail trimming.
+//! The page table: lazy `WRSTPIX3` copy-on-write paged index plus an in-memory
+//! mutation overlay, with Verus-guarded slot reuse and safe tail trimming.
 
 mod allocation;
 mod retained;
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
-use worth_id::HomeId;
+use worth_id::{usize_to_u64, HomeId};
+
+pub(super) use allocation::AllocateStep;
 
 use crate::cache::identity;
 use crate::kernel::{can_admit_for_reuse, GuardRange, ReuseBarrier};
-use crate::pages::checkpoint_view::CheckpointSnapshot;
-use crate::pages::collection::SlotBits;
-use crate::pages::disk_index::DiskIndex;
-use crate::pages::index_encode::encode_table;
-use crate::pages::index_wire::IndexContext;
+use crate::pages::disk_index::{DiskIndex, DiskMeta};
+use crate::pages::index_cache::{BlockCache, ChildrenCache, InternalCache};
+use crate::pages::index_wire::{DiskSlot, IndexContext, MAX_INLINE_FREE_HINTS, SLOTS_PER_LEAF};
 use crate::{Error, Media, PageRef};
 use retained::RetainedIndexes;
 
@@ -75,7 +75,11 @@ impl Default for PageTable {
 }
 
 impl PageTable {
-    /// Opens a durable `WRSTPIX2` index lazily with a single `<= 4 KiB` read.
+    /// Opens a durable `WRSTPIX3` index root lazily with a single `<= 4 KiB` read.
+    pub(crate) fn arena(&self) -> Option<u64> {
+        self.disk.as_ref().map(DiskIndex::arena).filter(|&a| a != 0)
+    }
+
     pub(crate) fn open_index(
         media: &dyn Media,
         name: String,
@@ -85,8 +89,8 @@ impl PageTable {
     ) -> Result<Self, Error> {
         let ctx = IndexContext::new(home, index_id);
         let (disk, free_hints) = DiskIndex::open(media, name, ctx, expected_roots)?;
-        let (slot_count, min_new_generation) = (disk.slot_count, disk.min_new_generation);
-        let has_unscanned_disk_free = disk.free_count > worth_id::usize_to_u64(free_hints.len());
+        let (slot_count, min_new_generation) = (disk.slot_count(), disk.min_new_generation());
+        let has_unscanned_disk_free = disk.free_count() > worth_id::usize_to_u64(free_hints.len());
         let mut free = BTreeMap::new();
         for (slot, generation) in free_hints {
             if admit_free(slot, generation, &[], ReuseBarrier::CompletedRetirement) {
@@ -107,81 +111,133 @@ impl PageTable {
         self.slot_count
     }
 
+    pub(super) fn min_new_generation(&self) -> u64 {
+        self.min_new_generation
+    }
+
+    pub(super) fn seq(&self) -> u64 {
+        self.seq
+    }
+
     pub(super) fn overlay(&self) -> &BTreeMap<u64, (u64, Slot)> {
         &self.overlay
     }
 
-    pub(super) fn open_checkpoint_snapshot(
+    pub(super) fn disk_meta(&self) -> Option<DiskMeta> {
+        self.disk.as_ref().map(DiskIndex::snapshot_meta)
+    }
+
+    pub(super) fn disk_ctx(&self) -> Option<IndexContext> {
+        self.disk.as_ref().map(|disk| disk.meta.ctx)
+    }
+
+    pub(super) fn disk_caches(&self) -> (BlockCache, InternalCache, ChildrenCache) {
+        self.disk.as_ref().map_or_else(
+            || {
+                (
+                    BlockCache::default(),
+                    InternalCache::default(),
+                    ChildrenCache::default(),
+                )
+            },
+            DiskIndex::snapshot_caches,
+        )
+    }
+
+    pub(super) fn free_hints(&self) -> Vec<(u64, u64)> {
+        self.free
+            .iter()
+            .filter(|&(_, &(generation, _))| generation < u64::MAX)
+            .take(MAX_INLINE_FREE_HINTS)
+            .map(|(&slot, &(generation, _))| (slot, generation))
+            .collect()
+    }
+
+    /// Checks whether `page` is live using overlay, global cache, or caller-loaded
+    /// off-lock leaf blocks. Returns `None` only on a leaf-block miss.
+    pub(super) fn live_in_memory(
         &self,
-        media: &dyn Media,
-    ) -> Result<CheckpointSnapshot, Error> {
-        CheckpointSnapshot::load(self.disk.as_ref(), media)
-    }
-
-    /// Checks that `page` is live at its generation without reading children.
-    pub(crate) fn live(&mut self, media: &dyn Media, page: PageRef) -> Result<LiveMeta, Error> {
-        let missing = || Error::PageMissing {
-            slot: page.slot(),
-            generation: page.generation(),
-        };
-        let stale = |current| Error::StaleGeneration {
-            slot: page.slot(),
-            presented: page.generation(),
-            current,
-        };
-        if let Some((_, slot)) = self.overlay.get(&page.slot()) {
-            return match slot {
-                Slot::Live(l) if l.generation == page.generation() => Ok(LiveMeta {
-                    generation: l.generation,
-                    len: l.len,
-                    on_media: l.on_media,
-                }),
-                Slot::Live(l) => Err(stale(l.generation)),
-                Slot::Free { generation: g } | Slot::Retired { generation: g }
-                    if *g != page.generation() =>
-                {
-                    Err(stale(*g))
-                }
-                Slot::Free { .. } | Slot::Retired { .. } => Err(missing()),
-            };
-        }
-        let Some(entry) = self
-            .disk
-            .as_mut()
-            .and_then(|d| d.slot(media, page.slot()).transpose())
-            .transpose()?
-        else {
-            return Err(missing());
-        };
-        if entry.live && entry.generation == page.generation() {
-            return Ok(LiveMeta {
-                generation: entry.generation,
-                len: entry.len,
-                on_media: true,
-            });
-        }
-        Err(if entry.live || entry.generation != page.generation() {
-            stale(entry.generation)
-        } else {
-            missing()
-        })
-    }
-
-    pub(super) fn children(
-        &mut self,
-        media: &dyn Media,
         page: PageRef,
-    ) -> Result<Vec<PageRef>, Error> {
-        self.live(media, page)?;
-        if let Some((_, Slot::Live(live))) = self.overlay.get(&page.slot()) {
-            return Ok(live.children.clone());
+        local_leaves: &BTreeMap<u64, [DiskSlot; SLOTS_PER_LEAF]>,
+    ) -> Option<Result<LiveMeta, Error>> {
+        if let Some(result) = self.live_cached(page) {
+            return Some(result);
         }
-        let missing = || Error::PageMissing {
-            slot: page.slot(),
-            generation: page.generation(),
+        let per_leaf = usize_to_u64(SLOTS_PER_LEAF);
+        let group = page.slot() / per_leaf;
+        let idx = usize::try_from(page.slot() % per_leaf).unwrap_or(0);
+        let leaf = local_leaves.get(&group)?;
+        Some(eval_disk_live(page, leaf.get(idx).copied()))
+    }
+
+    pub(super) fn cache_retained_leaf(
+        &mut self,
+        index: usize,
+        ctx: IndexContext,
+        group: u64,
+        leaf: [DiskSlot; SLOTS_PER_LEAF],
+        internals: &InternalCache,
+    ) {
+        self.retained
+            .cache_loaded_leaf(index, ctx, group, leaf, internals);
+    }
+
+    /// Checks whether `page` is live using only in-memory overlay and caches.
+    /// Returns `None` on a cold disk leaf-block cache miss so callers can load
+    /// the CoW block outside the page mutex.
+    pub(super) fn live_cached(&self, page: PageRef) -> Option<Result<LiveMeta, Error>> {
+        if let Some((_, slot)) = self.overlay.get(&page.slot()) {
+            return Some(eval_overlay_live(page, slot));
+        }
+        let Some(disk) = &self.disk else {
+            return Some(Err(page_missing(page)));
         };
-        let disk = self.disk.as_mut().ok_or_else(missing)?;
-        disk.children_for(media, page)
+        let entry = disk.cached_slot(page.slot())?;
+        Some(eval_disk_live(page, entry))
+    }
+
+    pub(super) fn disk_load_plan(&self) -> Option<(DiskMeta, InternalCache)> {
+        self.disk
+            .as_ref()
+            .map(|disk| (disk.snapshot_meta(), disk.snapshot_internals()))
+    }
+
+    pub(super) fn cache_loaded_leaf(
+        &mut self,
+        ctx: IndexContext,
+        group: u64,
+        leaf: [DiskSlot; SLOTS_PER_LEAF],
+        internals: &InternalCache,
+    ) {
+        if let Some(disk) = &mut self.disk {
+            disk.insert_loaded_leaf(ctx, group, leaf, internals);
+        }
+    }
+
+    pub(super) fn cached_children(&self, page: PageRef) -> Option<Vec<PageRef>> {
+        if let Some((_, Slot::Live(live))) = self.overlay.get(&page.slot()) {
+            return Some(live.children.clone());
+        }
+        self.disk
+            .as_ref()
+            .and_then(|disk| disk.cached_children(page))
+    }
+
+    pub(super) fn disk_children_plan(&self, page: PageRef) -> Option<(DiskMeta, DiskSlot)> {
+        let disk = self.disk.as_ref()?;
+        let entry = disk.cached_slot(page.slot())??;
+        Some((disk.snapshot_meta(), entry))
+    }
+
+    pub(super) fn cache_loaded_children(
+        &mut self,
+        ctx: IndexContext,
+        page: PageRef,
+        children: Vec<PageRef>,
+    ) {
+        if let Some(disk) = &mut self.disk {
+            disk.insert_loaded_children(ctx, page, children);
+        }
     }
 
     pub(super) fn overlay_live_mut(&mut self, slot: u64) -> Option<&mut LivePage> {
@@ -191,27 +247,6 @@ impl PageTable {
         }
     }
 
-    /// Encodes a new `WRSTPIX2` index, trimming trailing free/retiring slots
-    /// and advancing `min_new_generation` above every trimmed generation.
-    pub(super) fn encode_index(
-        &self,
-        snap: &CheckpointSnapshot,
-        reach: &SlotBits,
-        name: String,
-        ctx: IndexContext,
-        roots: &[PageRef],
-        retiring: &BTreeSet<u64>,
-    ) -> Result<(Vec<u8>, PublishedIndex), Error> {
-        let meta = (self.slot_count, self.min_new_generation, self.seq);
-        encode_table(
-            snap,
-            &self.overlay,
-            meta,
-            reach,
-            (name, ctx, roots, retiring),
-        )
-    }
-
     /// Commits a published index, returning `Some(new_slot_count)` when safe to truncate.
     pub(super) fn commit_published(
         &mut self,
@@ -219,7 +254,7 @@ impl PageTable {
         barrier: ReuseBarrier,
         writing: &[GuardRange],
     ) -> Option<u64> {
-        let new_slots = published.disk.slot_count;
+        let new_slots = published.disk.slot_count();
         let snapshot_seq = published.snapshot_seq;
         let has_tail = self
             .overlay
@@ -228,8 +263,8 @@ impl PageTable {
         self.overlay.retain(|_, (seq, _)| *seq > snapshot_seq);
         self.min_new_generation = self
             .min_new_generation
-            .max(published.disk.min_new_generation);
-        let new_free = published.disk.free_count;
+            .max(published.disk.min_new_generation());
+        let new_free = published.disk.free_count();
         self.disk = Some(published.disk);
         self.has_unscanned_disk_free &= new_free != 0;
         for (slot, generation) in published.retiring_gens {
@@ -238,14 +273,14 @@ impl PageTable {
                 if admitted {
                     self.free.insert(slot, (generation, true));
                 } else {
-                    self.record_retired(slot, generation);
+                    self.record_overlay(slot, Slot::Retired { generation });
                 }
             } else if has_tail && !self.overlay.contains_key(&slot) {
                 if admitted {
                     self.record_overlay(slot, Slot::Free { generation });
                     self.free.insert(slot, (generation, true));
                 } else {
-                    self.record_retired(slot, generation);
+                    self.record_overlay(slot, Slot::Retired { generation });
                 }
             }
         }
@@ -273,10 +308,60 @@ impl PageTable {
         self.seq += 1;
         self.overlay.insert(slot, (self.seq, state));
     }
+}
 
-    fn record_retired(&mut self, slot: u64, generation: u64) {
-        self.record_overlay(slot, Slot::Retired { generation });
+fn page_missing(page: PageRef) -> Error {
+    Error::PageMissing {
+        slot: page.slot(),
+        generation: page.generation(),
     }
+}
+
+fn eval_overlay_live(page: PageRef, slot: &Slot) -> Result<LiveMeta, Error> {
+    match slot {
+        Slot::Live(l) if l.generation == page.generation() => Ok(LiveMeta {
+            generation: l.generation,
+            len: l.len,
+            on_media: l.on_media,
+        }),
+        Slot::Live(l) => Err(Error::StaleGeneration {
+            slot: page.slot(),
+            presented: page.generation(),
+            current: l.generation,
+        }),
+        Slot::Free { generation: g } | Slot::Retired { generation: g }
+            if *g != page.generation() =>
+        {
+            Err(Error::StaleGeneration {
+                slot: page.slot(),
+                presented: page.generation(),
+                current: *g,
+            })
+        }
+        Slot::Free { .. } | Slot::Retired { .. } => Err(page_missing(page)),
+    }
+}
+
+fn eval_disk_live(page: PageRef, entry: Option<DiskSlot>) -> Result<LiveMeta, Error> {
+    let Some(entry) = entry else {
+        return Err(page_missing(page));
+    };
+    if entry.live && entry.generation == page.generation() {
+        return Ok(LiveMeta {
+            generation: entry.generation,
+            len: entry.len,
+            on_media: true,
+        });
+    }
+    Err(if entry.live || entry.generation != page.generation() {
+        Error::StaleGeneration {
+            slot: page.slot(),
+            presented: page.generation(),
+            current: entry.generation,
+        }
+    } else {
+        page_missing(page)
+    })
 }
 
 fn admit_free(slot: u64, generation: u64, writing: &[GuardRange], barrier: ReuseBarrier) -> bool {

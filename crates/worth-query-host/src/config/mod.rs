@@ -12,7 +12,7 @@ use worth_exec::{unbounded_budget, ExecutionBudget, ExecutionRequestPolicy};
 use worth_id::HomeId;
 use worth_query_decl::WorthAction;
 use worth_relational::RolloutPosture;
-use worth_store::{SharedCachePool, StorageBudgetEnvelope, TailFence};
+use worth_store::{ReplicaConfig, SharedCachePool, StorageBudgetEnvelope, TailFence};
 use worth_value::{Clock, KeyProvider, SystemClock};
 
 use crate::memo::MemoBudget;
@@ -279,6 +279,13 @@ impl HomeConfig {
     #[must_use]
     pub fn tail_fence(mut self, fence: TailFence) -> Self {
         self.engine = self.engine.tail_fence(fence);
+        self
+    }
+
+    /// Configures read-replica checkpoint cadence and WAL retirement.
+    #[must_use]
+    pub fn replica(mut self, replica: ReplicaConfig) -> Self {
+        self.engine = self.engine.replica(replica);
         self
     }
 

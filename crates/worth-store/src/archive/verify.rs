@@ -8,13 +8,13 @@ use crate::{BackupId, BlobId, Error, PageRef, PagedNodeStore, MAX_PAGE_BYTES};
 use std::collections::{BTreeMap, BTreeSet};
 use worth_id::usize_to_u64;
 
-struct Page {
+pub(super) struct Page {
     body: Vec<u8>,
     links: Vec<Digest>,
 }
 
 impl Page {
-    fn decode(bytes: &[u8]) -> Result<Self, Error> {
+    pub(super) fn decode(bytes: &[u8]) -> Result<Self, Error> {
         let mut input = LeReader::new("page", bytes);
         let length = input.u64()?;
         check(length, usize_to_u64(MAX_PAGE_BYTES))?;
@@ -43,6 +43,9 @@ pub(super) struct Contents {
 }
 
 impl VerifiedCheckpoint {
+    pub(super) fn from_parts(receipt: BackupReceipt, contents: Contents) -> Self {
+        Self { receipt, contents }
+    }
     pub fn receipt(&self) -> BackupReceipt {
         self.receipt
     }
@@ -80,6 +83,14 @@ impl VerifiedCheckpoint {
 }
 
 impl Contents {
+    pub(super) fn insert_page(&mut self, digest: Digest, page: Page) {
+        self.pages.insert(digest, page);
+    }
+
+    pub(super) fn postorder_root(&mut self, top: Digest, limit: usize) -> Result<(), Error> {
+        self.postorder(top, limit)
+    }
+
     fn postorder(&mut self, top: Digest, limit: usize) -> Result<(), Error> {
         let mut visit = vec![(top, false)];
         let mut depths = BTreeMap::new();
@@ -121,7 +132,7 @@ impl Contents {
     fn blob(
         &mut self,
         namespace: &str,
-        scratch: Option<&crate::BlobStore>,
+        target: Option<&crate::BlobStore>,
         bytes: &[u8],
         archive: &BackupArchive,
         chunks: &BTreeMap<Digest, u64>,
@@ -130,39 +141,45 @@ impl Contents {
     ) -> Result<(), Error> {
         let mut input = LeReader::new("blob", bytes);
         let id = BlobId::from_bytes(input.array()?);
-        let mut left = input.u64()?;
-        self.logical = self.logical.checked_add(left).ok_or(Error::Exhausted)?;
+        let total = input.u64()?;
+        self.logical = self.logical.checked_add(total).ok_or(Error::Exhausted)?;
         check(self.logical, limits.max_logical_bytes)?;
         let width = usize_to_u64(CHUNK_BYTES);
-        if self.blobs.insert(id, left).is_some() || input.u64()? != left.div_ceil(width) {
+        let count = total.div_ceil(width);
+        if self.blobs.insert(id, total).is_some() || input.u64()? != count {
             return Err(bad("blob descriptor"));
         }
-        let mut writer = scratch.map(crate::BlobStore::writer).transpose()?;
-        let actual = content_id_of((0..left.div_ceil(width)).map(|_| {
+        let mut ids = Vec::with_capacity(size(count)?);
+        let mut left = total;
+        for _ in 0..count {
             let digest = input.array()?;
             let len = left.min(width);
             if chunks.get(&digest) != Some(&len) {
                 return Err(bad("chunk length"));
             }
-            let body = archive.read(&name(namespace, CHUNK, digest), size(len)?)?;
-            if sha256(&body) != digest {
-                return Err(bad("chunk digest"));
-            }
-            if let Some(writer) = &mut writer {
-                writer.push(&body)?;
-            }
             used.insert(digest);
+            ids.push(digest);
             left -= len;
-            Ok(body)
-        }))?;
+        }
         input.end()?;
-        if actual != id
-            || writer
-                .map(|w| w.commit())
-                .transpose()?
-                .is_some_and(|saved| saved != id)
-        {
-            return Err(bad("blob digest"));
+        if let Some(target) = target {
+            target.ingest_archive_blob(id, total, ids, |digest, want| {
+                archive.read(&name(namespace, CHUNK, *digest), want)
+            })?;
+        } else {
+            let mut left = total;
+            let actual = content_id_of(ids.into_iter().map(|digest| {
+                let len = left.min(width);
+                let body = archive.read(&name(namespace, CHUNK, digest), size(len)?)?;
+                if sha256(&body) != digest {
+                    return Err(bad("chunk digest"));
+                }
+                left -= len;
+                Ok(body)
+            }))?;
+            if actual != id {
+                return Err(bad("blob digest"));
+            }
         }
         Ok(())
     }

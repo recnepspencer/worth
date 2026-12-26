@@ -198,7 +198,7 @@ MUTANTS: list[tuple[str, str, str, str, str]] = [
     ("store: reclamation pass overruns its byte budget", "store", "reclamation.rs",
      "            && next_bytes <= budget.max_bytes - selected_bytes\n", ""),
     ("store: pin expires with a reader loan in flight", "store", "pin_transitions.rs",
-     "if entry.active_reader_loans == 0 && entry.live_child_pins == 0 {", "if entry.live_child_pins == 0 {"),
+     "if entry.active_reader_loans == 0 {", "if true {"),
     ("store: protecting pin forgotten", "store", "pin_table.rs",
      "if !expired {", "if false {"),
     ("relational: a changed newest stamp under an equal count admitted", "relational", "admission.rs",

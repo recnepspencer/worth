@@ -85,10 +85,12 @@ impl ReplicaConnection {
         lane.applied = None;
         lane.pending = None;
         if let Some(resume) = resume {
+            let point = resume.point;
+            let whole = resume.is_whole();
             routes.confirm(source.binding, resume, expected)?;
-            // A held prefix moves nothing a reader may be delegated.
-            if resume.held.is_none() {
-                lane.applied = Some(resume.point);
+            // A held prefix or have/need response moves nothing a reader may be delegated.
+            if whole {
+                lane.applied = Some(point);
             }
         } else if expected.is_none() {
             routes.reset()?;

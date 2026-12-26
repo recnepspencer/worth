@@ -3,70 +3,21 @@
 //! Transport fragmentation never enters WAL admission.
 use std::sync::Arc;
 
+use super::extension::PendingNegotiation;
+pub(super) use super::packet::open;
+use super::packet::ReplicaTransfer;
 use super::parts::{Stream, BASE_PART, EXTENSION_PART};
+use super::resume::ReplicaResume;
 use super::spill::{Packed, Packer, EXPORT_DIR};
 use crate::archive::Scratch;
-use crate::kernel::MAX_PROTOCOL_COMMIT_BYTES;
-use crate::little_endian::{LeReader, LeWriter};
+use crate::little_endian::LeWriter;
 use crate::{
-    BackupArchive, BlobCharges, CoveredRange, Error, RecoveredRecord, RecoveryLimits,
-    ReplicaBinding, ReplicaPoint, Store,
+    BackupArchive, BlobCharges, CoveredRange, Error, RecoveredRecord, ReplicaBinding, ReplicaPoint,
+    Store,
 };
-use worth_id::usize_to_u64;
 
-const MAX_PARTS: u64 = 32768;
 const BASE: u8 = 1;
 const EXTENSION: u8 = 2;
-pub struct ReplicaTransfer {
-    point: ReplicaPoint,
-    bytes: Vec<u8>,
-    completes: bool,
-}
-impl ReplicaTransfer {
-    /// The largest packet; a larger stream travels in parts.
-    pub const MAX_BYTES: usize = 32 << 20;
-    /// Bounds a whole base or extension stream, however many parts carry it.
-    pub fn limits() -> RecoveryLimits {
-        RecoveryLimits {
-            max_parts: MAX_PARTS,
-            max_bytes: MAX_PROTOCOL_COMMIT_BYTES,
-            max_logical_bytes: MAX_PROTOCOL_COMMIT_BYTES,
-            ..RecoveryLimits::default()
-        }
-    }
-    pub fn point(&self) -> ReplicaPoint {
-        self.point
-    }
-    pub fn into_bytes(self) -> Vec<u8> {
-        self.bytes
-    }
-    /// Whether this packet completes its offer: a whole offer or its last
-    /// part. Only such a packet may carry the source's evidence for
-    /// `point` itself; an earlier part carries evidence for a held prefix,
-    /// so a receipt for a prefix can never pass as one for the whole point.
-    pub fn completes(&self) -> bool {
-        self.completes
-    }
-    /// The largest stream one offer packs, however many parts carry it: a
-    /// commit at the protocol ceiling over all its frames, with its blob
-    /// closure and metadata, always packs.
-    pub fn max_stream_bytes() -> u64 {
-        super::parts::max_stream_bytes()
-    }
-    pub(super) fn finish(
-        point: ReplicaPoint,
-        out: LeWriter,
-        completes: bool,
-    ) -> Result<Self, Error> {
-        let bytes = out.finish_with_crc();
-        bound(bytes.len())?;
-        Ok(Self {
-            point,
-            bytes,
-            completes,
-        })
-    }
-}
 
 /// Source evidence is scoped to the issuing open, independent of the peer's token.
 /// An offer never pins a segment between requests; an offer sent in parts
@@ -78,6 +29,11 @@ pub struct ExportCursor {
     acknowledged: Option<ReplicaPoint>,
     offered: Option<ReplicaPoint>,
     stream: Option<Arc<Stream>>,
+    /// Active `have/need` blob inventory negotiation for the next extension.
+    negotiating: Option<Arc<PendingNegotiation>>,
+    /// Offer digest whose filtered stream is currently built (allows clean
+    /// rewind to part 0 if the first post-negotiation packet is lost in flight).
+    negotiated_digest: Option<[u8; 32]>,
     /// The next part of `stream` to send.
     sent: u32,
 }
@@ -93,6 +49,8 @@ impl PartialEq for ExportCursor {
             && self.acknowledged == other.acknowledged
             && self.offered == other.offered
             && same_stream
+            && self.negotiating == other.negotiating
+            && self.negotiated_digest == other.negotiated_digest
             && self.sent == other.sent
     }
 }
@@ -139,6 +97,8 @@ impl ExportCursor {
             acknowledged: None,
             offered: None,
             stream: None,
+            negotiating: None,
+            negotiated_digest: None,
             sent: 0,
         };
         let first = cursor.offer(BASE, receipt.replica_point(), None, packed)?;
@@ -177,20 +137,49 @@ impl ExportCursor {
     /// reports that the receiver holds the first `held` parts of the offer
     /// for `point` (see [`crate::ReplicaStore::staged_parts`]): sending
     /// continues from part `held`, which also rewinds after a disconnect.
+    /// Applies a full [`ReplicaResume`] from the receiver: confirms a whole
+    /// durable point, resumes a held multipart prefix, or binds the receiver's
+    /// `have/need` bitset to the pending blob inventory offer.
+    pub fn resume_with(&mut self, resume: &ReplicaResume) -> Result<(), Error> {
+        if let Some(need) = &resume.need {
+            if let Some(neg) = self
+                .negotiating
+                .as_ref()
+                .filter(|n| self.offered == Some(resume.point) && n.point == resume.point)
+            {
+                self.negotiating = Some(Arc::new(neg.with_need(need)?));
+                return Ok(());
+            }
+            if self.offered == Some(resume.point)
+                && self.negotiated_digest == Some(need.offer_digest)
+            {
+                self.sent = 0;
+                return Ok(());
+            }
+            return Err(Error::OutsideCoverage);
+        }
+        self.resume_part(resume.point, resume.held.map(|h| h.parts))
+    }
+
     pub fn resume_part(&mut self, point: ReplicaPoint, held: Option<u32>) -> Result<(), Error> {
         let Some(held) = held else {
-            // A receiver cannot hold a point whose last part was never sent.
-            let unsent = self
-                .stream
-                .as_ref()
-                .is_some_and(|stream| self.sent < stream.parts());
+            // A receiver cannot confirm a point whose final packet was never sent.
+            let unsent = self.negotiating.is_some()
+                || self
+                    .stream
+                    .as_ref()
+                    .is_some_and(|stream| self.sent < stream.parts());
             if self.offered == Some(point) && unsent {
                 return Err(Error::OutsideCoverage);
             }
             if self.offered == Some(point) {
                 self.acknowledged = self.offered.take();
                 self.stream = None;
-            } else if self.acknowledged != Some(point) {
+                self.negotiating = None;
+                self.negotiated_digest = None;
+            } else if self.acknowledged == Some(point) {
+                self.negotiating = None;
+            } else {
                 return Err(Error::OutsideCoverage);
             }
             self.sent = 0;
@@ -291,6 +280,25 @@ impl CoveredRange<'_> {
         {
             return Err(Error::OutsideCoverage);
         }
+        if let Some(neg) = cursor.negotiating.clone() {
+            if neg.point.lsn > self.through() {
+                return Err(Error::OutsideCoverage);
+            }
+            let Some(need) = &neg.need else {
+                return Ok(NextExtension::Ready(Some(neg.packet()?)));
+            };
+            let retained = self.read(neg.after.lsn, neg.point.lsn)?;
+            let (bytes, _) = retained
+                .original_frames()?
+                .pop()
+                .ok_or(Error::OutsideCoverage)?;
+            let packed =
+                store.pack_extension_needed(neg.after, neg.point, bytes, &neg.offer, need)?;
+            cursor.negotiating = None;
+            cursor.negotiated_digest = Some(neg.offer_digest);
+            let pkt = cursor.offer(EXTENSION, neg.point, Some(neg.after), packed)?;
+            return Ok(NextExtension::Ready(Some(pkt)));
+        }
         if let Some(parts) = cursor.stream.as_ref().map(|stream| stream.parts()) {
             if cursor.sent >= parts {
                 cursor.sent = parts.saturating_sub(1);
@@ -328,8 +336,18 @@ impl CoveredRange<'_> {
             record,
         } = next;
         drop(record);
-        let packed = self.store().pack_extension(after, point, bytes, refs)?;
-        cursor.offer(EXTENSION, point, Some(after), packed)
+        if refs.is_empty() {
+            let packed = self.store().pack_extension_empty(after, point, bytes)?;
+            return cursor.offer(EXTENSION, point, Some(after), packed);
+        }
+        let neg = self.store().prepare_extension_offer(after, point, &refs)?;
+        let packet = neg.packet()?;
+        cursor.offered = Some(point);
+        cursor.stream = None;
+        cursor.sent = 0;
+        cursor.negotiated_digest = None;
+        cursor.negotiating = Some(Arc::new(neg));
+        Ok(packet)
     }
 }
 /// What [`CoveredRange::next_extension`] found.
@@ -353,19 +371,4 @@ impl crate::BackupReceipt {
             digest: self.base_prefix(),
         }
     }
-}
-
-fn bound(n: usize) -> Result<(), Error> {
-    if n > ReplicaTransfer::MAX_BYTES {
-        return Err(Error::TooLarge {
-            bytes: usize_to_u64(n),
-            limit: usize_to_u64(ReplicaTransfer::MAX_BYTES),
-        });
-    }
-    Ok(())
-}
-pub(super) fn open(bytes: &[u8]) -> Result<(u8, LeReader<'_>), Error> {
-    bound(bytes.len())?;
-    let mut input = LeReader::checked("replica transfer", bytes)?;
-    Ok((input.u8()?, input))
 }

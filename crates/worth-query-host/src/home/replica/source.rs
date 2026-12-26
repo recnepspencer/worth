@@ -50,13 +50,14 @@ impl Routes {
         resume: ReplicaResume,
         expected: Option<ReplicaPoint>,
     ) -> Result<(), Error> {
-        let ReplicaResume { point, held, .. } = resume;
+        let point = resume.point;
+        let held = resume.held;
         let resumed = self
             .cursor
             .as_mut()
             .filter(|c| c.binding() == binding)
             .filter(|c| expected.is_none_or(|p| p == point && c.offered() == Some(point)))
-            .is_some_and(|c| c.resume_part(point, held.map(|h| h.parts)).is_ok());
+            .is_some_and(|c| c.resume_with(&resume).is_ok());
         if resumed {
             return Ok(());
         }

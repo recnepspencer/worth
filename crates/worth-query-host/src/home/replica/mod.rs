@@ -216,7 +216,7 @@ impl<P> ReplicaSource<'_, P> {
             return Ok(None);
         }
         let resume = ReplicaResume::from_bytes(bytes)?;
-        if self.token(resume.point, resume.held.is_none()) != resume.token {
+        if self.token(resume.point, resume.is_whole()) != resume.token {
             return Err(Error::ReplicaRole);
         }
         Ok(Some(resume))

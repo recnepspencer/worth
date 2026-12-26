@@ -1,4 +1,5 @@
 mod anchor;
+mod direct_base;
 mod exam;
 pub use anchor::{AnchorRequest, AuditInterval, AuditSigner, SignedAnchor};
 pub use exam::AuditPackage;
@@ -10,6 +11,7 @@ pub(crate) use objects::{Pack, Scratch};
 mod range;
 mod tail;
 pub use chain::{RecoveryPoint, VerifiedChain};
+pub use direct_base::VerifiedBase;
 pub use lifecycle::ArchivePlan;
 mod verify;
 
