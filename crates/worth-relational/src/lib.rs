@@ -72,7 +72,7 @@ pub use lifecycle::{
 pub use naming::{
     Birth, EntityName, GroupName, GroupPart, Lineage, LineageOp, MergePosture, NameHolder,
     NameInput, NameKind, NameSelection, NameSpec, NamingBatch, OfEntity, OfGroup, OfRelation,
-    PersistentName, RelationEdge, RelationName, ResolvedName, SplitPosture,
+    PersistentName, RelationEdge, RelationName, ResolutionSelection, ResolvedName, SplitPosture,
 };
 pub use pages::{Incoming, Outgoing, PageCodec, PagedTreeStore};
 pub use rows::{cluster_of, LeaseState, LeaseState as LeaseGrant, PRESENCE};

@@ -10,6 +10,7 @@ mod failure;
 mod fields;
 mod footprint;
 mod keys;
+mod names;
 mod neighbours;
 mod ordered;
 mod persisted;

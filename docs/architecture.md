@@ -776,8 +776,11 @@ Inspection never publishes a revision or wakes subscribers.
   changing the home tag row. A stale comparison reveals no competing id.
 - `Home::produce_persisted` explicitly persists a reusable producer reading
   for a snapshot of that home. The spine memo row binds the full recipe,
-  program version, disclosure posture, relation epoch and footprint to the
-  producing commit and output. After reopen, the first use compares the
+  program version, disclosure posture and footprint to the producing commit
+  and output. Nonempty direct footprints also bind the relation epoch.
+  With an empty direct footprint, a name-only reading can compare its
+  disclosed answers across placement changes. Other recorded reads still
+  require the same epoch for durable reuse. After reopen, the first use compares the
   recorded observations through the saved and current views. A match
   installs a resident graph node. Publication tracks subsequent crossings
   on that branch. Losing the base commit costs a recomputation. Ordinary

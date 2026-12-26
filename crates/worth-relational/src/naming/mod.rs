@@ -31,7 +31,7 @@ pub use name::{
 pub use ops::Birth;
 pub use posture::SplitPosture;
 pub use record::LineageOp;
-pub use resolve::{NameSelection, ResolvedName};
+pub use resolve::{NameSelection, ResolutionSelection, ResolvedName};
 
 pub(crate) use batch::{birth, grammar_of};
 pub use gates::validate_name_scope;
@@ -42,7 +42,7 @@ pub(crate) use posture::{settle_postures, PostureCheck};
 pub(crate) use precedence::{resolve_lineage, NameResolution};
 pub(crate) use record::holder_key;
 pub use record::{is_lineage_row, lineage_key, NameState, Record};
-pub(crate) use resolve::{resolve_raw, typed, Hidden, LineageSource};
+pub(crate) use resolve::{resolve_raw, resolve_selected, typed, Hidden, LineageSource};
 pub use standing::held_by;
 pub(crate) use standing::{held, lineage_record, placed, release_index, stands_in, NameRows};
 pub(crate) use visibility::{disclosed, holder_disclosed, NameAudience};

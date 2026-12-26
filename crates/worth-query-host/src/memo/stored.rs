@@ -1,10 +1,9 @@
-//! The layout of a durable memo row: the slot's full binding, the branch
-//! and commit it was computed at, the declaration that wrote it, the typed
-//! output and what the output depends on. A row says of itself whether the
-//! installed program can still answer from it, so storage maintenance asks
-//! without a reading, a principal or the blob its output spilled to.
+//! Durable memo rows bind a recipe, audience, footprint and producing
+//! commit to a typed output and its observations. Maintenance can check
+//! the declaration without reading a spilled output.
 
 mod inputs;
+mod names;
 use inputs::Coordinate;
 pub(crate) use inputs::{subject, Input};
 use std::collections::BTreeSet;
@@ -17,9 +16,8 @@ use worth_value::{InlineBytes, Value};
 use super::{Cached, MemoField, Probe};
 use crate::Error;
 
-/// The full identity of one durable slot: recipe, program, posture, relation
-/// epoch and footprint, whatever commit its row was computed at. Slots are
-/// claimed in this order.
+/// A slot binds recipe, program, posture and footprint. Nonempty direct
+/// footprints also bind the relation epoch. Slots are claimed in this order.
 #[derive(Clone, Copy, Eq, PartialEq, Ord, PartialOrd)]
 pub(crate) struct MemoBinding([u8; 32]);
 
@@ -167,7 +165,7 @@ pub(crate) fn producer(program: &ProgramDecl, name: &str) -> Option<ProducerDecl
 }
 
 /// Appends `deps` as ordinary typed fields. The enclosing slot binds
-/// program, audience and epoch. Each child binds its own recipe version
+/// program and audience. Each child binds its own recipe version
 /// and output identity. Fieldless types can share a schema digest.
 fn encode_dependencies(
     program: &ProgramDecl,
@@ -234,6 +232,11 @@ fn encode_dependencies(
                     Value::Bool(*incoming),
                 ]);
             }
+            MemoField::Resolution(name, selection) => {
+                row.push(Value::name(*name));
+                names::encode(selection, row)?;
+            }
+            MemoField::HeldName(id) => row.extend([Value::Bool(true), Value::Entity(*id)]),
             MemoField::Output(name, id) => {
                 bind(name)?;
                 row.push(Value::Entity(*id));
@@ -288,14 +291,24 @@ fn decode_witness<'a, 'v>(
 
 /// The dependencies `encode_dependencies` wrote, unless `program` declares
 /// one of them otherwise or no longer. A field is `None` while its bytes are
-/// spilled. Only a predicate's operands grow that long, and what declares
-/// the predicate is beside them; its dependency then has no operands.
+/// spilled. Standing checks can omit predicate and name operands.
 fn decode_dependencies(
     program: &ProgramDecl,
     mut tail: &[Option<&Value>],
 ) -> Option<BTreeSet<MemoField>> {
     let mut deps = BTreeSet::new();
     while !tail.is_empty() {
+        if let [Some(Value::Name(name)), rest @ ..] = tail {
+            let (selection, rest) = names::decode(rest)?;
+            deps.insert(MemoField::Resolution(**name, selection));
+            tail = rest;
+            continue;
+        }
+        if let [Some(Value::Bool(true)), Some(Value::Entity(id)), rest @ ..] = tail {
+            deps.insert(MemoField::HeldName(*id));
+            tail = rest;
+            continue;
+        }
         if let [Some(Value::Entity(_)), ..] = tail {
             let (witness, rest) = decode_witness(tail)?;
             deps.insert(witness);

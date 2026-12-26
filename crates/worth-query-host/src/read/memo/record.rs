@@ -72,6 +72,10 @@ pub(super) fn lower(
 ) -> Result<(), Error> {
     let core = &pinned.core;
     match field {
+        MemoField::Resolution(name, selection) => {
+            session.observe(Read::Resolution(*name, selection.clone()))
+        }
+        MemoField::HeldName(id) => session.observe(Read::HeldName(*id)),
         MemoField::Witness { .. } => {}
         MemoField::Reading {
             producer: name,

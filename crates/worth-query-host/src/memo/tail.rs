@@ -41,6 +41,11 @@ pub(crate) enum MemoField {
         projected: std::collections::BTreeSet<worth_id::SchemaAspectId>,
         targets: Vec<worth_id::EntityId>,
     },
+    Resolution(
+        worth_value::PersistentNameId,
+        worth_relational::ResolutionSelection,
+    ),
+    HeldName(worth_id::EntityId),
     Output(&'static str, worth_id::EntityId),
     Predicate(Probe, Vec<u8>),
 }

@@ -55,6 +55,8 @@ pub(super) fn fields(
             continue;
         }
         let field = match read {
+            Read::Resolution(name, selection) => MemoField::Resolution(*name, selection.clone()),
+            Read::HeldName(id) => MemoField::HeldName(*id),
             Read::Row { row, aspects } => {
                 let key = Read::Table {
                     table: row.table(),

@@ -14,6 +14,8 @@ use std::sync::{
 use worth_id::{BranchId, CommitId, EntityId};
 use worth_signal::NodeId;
 
+mod lease;
+pub use lease::ReadingLease;
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
 pub struct RecipeKey([u8; 32]);
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
@@ -22,7 +24,8 @@ pub struct ReadingKey {
     pub recipe: RecipeKey,
     branch: BranchId,
     posture: [u8; 32],
-    epoch: CommitId,
+    epoch: Option<CommitId>,
+    policy_bound: bool,
     principal: EntityId,
     purpose: Option<worth_authz::PurposeId>,
 }
@@ -33,13 +36,21 @@ impl ReadingKey {
             recipe: RecipeKey(recipe),
             branch: view.branch(),
             posture,
-            epoch: view.relation_epoch(),
+            epoch: Some(view.relation_epoch()),
+            policy_bound: crate::relation_bound(view.schema().policy()),
             principal: audience.principal(),
             purpose: audience.purpose(),
         }
     }
     pub fn branch(self) -> BranchId {
         self.branch
+    }
+    // Only name observations without a relation policy compare across placements.
+    fn for_names(mut self) -> Self {
+        if !self.policy_bound {
+            self.epoch = None;
+        }
+        self
     }
 }
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
@@ -49,30 +60,6 @@ pub struct ReadingId {
     generation: u64,
 }
 type Retired = Arc<Mutex<Vec<ReadingId>>>;
-#[must_use]
-pub struct ReadingLease {
-    id: ReadingId,
-    live: Arc<AtomicBool>,
-    retired: Retired,
-}
-impl ReadingLease {
-    pub fn id(&self) -> ReadingId {
-        self.id
-    }
-    pub fn is_live(&self) -> bool {
-        self.live.load(Ordering::Acquire)
-    }
-}
-impl Drop for ReadingLease {
-    fn drop(&mut self) {
-        if self.live.swap(false, Ordering::AcqRel) {
-            self.retired
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .push(self.id);
-        }
-    }
-}
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum ReadsToCompare {
     Crossed(BTreeSet<usize>),
@@ -232,6 +219,11 @@ impl Readings {
             .get_mut(&key.branch)
             .ok_or(Error::UnknownBranch(key.branch))?;
         b.used = self.tick;
+        let key = if reads.names_only() {
+            key.for_names()
+        } else {
+            key
+        };
         if let Some(list) = b.variants.get(&key)
             && list.len() >= 8
             && let Some(&old) = list.front()
@@ -277,7 +269,7 @@ impl Readings {
         b.used = self.tick;
         let position = b.position_of(at);
         let mut compare = Standing::Unknown;
-        for &node in b.variants.get(key).into_iter().flatten().rev() {
+        for &node in b.candidates(key) {
             let Some(n) = b.nodes.get(&node) else {
                 continue;
             };

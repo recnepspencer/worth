@@ -18,6 +18,8 @@ pub struct RecipeStamp {
 /// An empty column set requests the whole row.
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub enum RecordedRead {
+    Resolution(worth_value::PersistentNameId, crate::ResolutionSelection),
+    HeldName(EntityId),
     Row {
         row: EntityId,
         aspects: Aspects,
@@ -88,6 +90,18 @@ pub struct RecordedReads {
     units: usize,
 }
 impl RecordedReads {
+    pub(super) fn names_only(&self) -> bool {
+        !self.reads.is_empty()
+            && self
+                .reads
+                .iter()
+                .all(|r| matches!(r, RecordedRead::Resolution(..) | RecordedRead::HeldName(_)))
+    }
+    /// A durable name-only answer can be compared directly across placement
+    /// changes. Other observations retain the graph's epoch fence.
+    pub fn can_compare(&self, old: &crate::ReadView, new: &crate::ReadView) -> bool {
+        old.relation_epoch() == new.relation_epoch() || self.names_only()
+    }
     pub fn reads(&self) -> &[RecordedRead] {
         &self.reads
     }
@@ -117,6 +131,18 @@ enum Category {
 impl RecordedRead {
     fn units(&self) -> usize {
         let bytes = match self {
+            Self::HeldName(_) => 16,
+            Self::Resolution(_, selection) => {
+                32 + match selection {
+                    crate::ResolutionSelection::BoundedByCarriers(ids) => 16 * ids.len(),
+                    crate::ResolutionSelection::TypedSide {
+                        context, column, ..
+                    } => context.len() + column.len(),
+                    crate::ResolutionSelection::Exact
+                    | crate::ResolutionSelection::AllDescendants
+                    | crate::ResolutionSelection::KeepSide(_) => 8,
+                }
+            }
             Self::Row { aspects, .. }
             | Self::Table { aspects, .. }
             | Self::Index {
@@ -151,7 +177,9 @@ impl RecordedRead {
                 partition: Some(_), ..
             }
             | Self::Pairs { .. } => Some(Category::Coverage),
-            Self::Coverage {
+            Self::Resolution(..)
+            | Self::HeldName(_)
+            | Self::Coverage {
                 partition: None, ..
             }
             | Self::Table { .. }
@@ -208,7 +236,11 @@ impl RecordedRead {
                     partition: None,
                 });
             }
-            Self::Table { .. } | Self::Index { .. } | Self::Relation { .. } => {
+            Self::Resolution(..)
+            | Self::HeldName(_)
+            | Self::Table { .. }
+            | Self::Index { .. }
+            | Self::Relation { .. } => {
                 out.insert(self);
             }
         }
@@ -219,6 +251,7 @@ impl RecordedRead {
             Self::Output { row, aspect, .. } => {
                 columns(Some(*row), row.table(), &Aspects::from([*aspect]), post)
             }
+            Self::Resolution(..) | Self::HeldName(_) => post(names()),
             Self::Area { .. } => {}
             Self::Query {
                 table, projected, ..
@@ -286,12 +319,23 @@ fn edge(relation: u32, owner: Option<(EntityId, bool)>) -> RowKey {
     });
     RowKey::new(Scope::Branch, cluster, id, SchemaAspectId::new(relation))
 }
+// A successor or its owner may move independently of the held name.
+// Cross the graph route without keeping private lineage keys in the memo.
+fn names() -> RowKey {
+    RowKey::new(Scope::Branch, 8, crate::rows::NO_ITEM, PRESENCE)
+}
 fn coverage() -> RowKey {
     RowKey::new(Scope::Branch, 5, crate::rows::NO_ITEM, PRESENCE)
 }
 pub(super) fn changed(keys: impl Iterator<Item = RowKey>) -> BTreeSet<RowKey> {
     let mut result = BTreeSet::new();
     for key in keys {
+        if crate::is_lineage_row(&key)
+            || key.cluster() == SystemCluster::NameHolders.id()
+            || key.cluster() == SystemCluster::Directory.id()
+        {
+            result.insert(names());
+        }
         let id = key.entity();
         let relation = key.aspect().get();
         let incoming = key.cluster() == SystemCluster::RelationIn.id();

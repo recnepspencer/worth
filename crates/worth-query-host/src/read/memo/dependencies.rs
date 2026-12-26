@@ -129,6 +129,9 @@ pub(super) fn durable(
     let Some(old) = keys::previous(pinned, disclosure, cached.from)? else {
         return Ok(false);
     };
+    if !cached.reads.can_compare(&old.view, &disclosure.view) {
+        return Ok(false);
+    }
     compare(
         pinned,
         disclosure,
@@ -157,6 +160,9 @@ pub(super) fn unmoved(
         record::lower(pinned, &mut session, field)?;
     }
     let reads = session.finish();
+    if !reads.can_compare(&old.view, &disclosure.view) {
+        return Ok(false);
+    }
     compare(pinned, disclosure, &reads, &old.view, &ReadsToCompare::All)
 }
 
@@ -249,6 +255,16 @@ fn compare(
     pinned.core.readings.lock()?.compared += worth_id::usize_to_u64(selected.len());
     for read in selected {
         match read {
+            Read::Resolution(name, selection) => {
+                if !old.same_resolution(new, *name, selection)? {
+                    return Ok(false);
+                }
+            }
+            Read::HeldName(id) => {
+                if old.name_of(*id)? != new.name_of(*id)? {
+                    return Ok(false);
+                }
+            }
             Read::Row { row, aspects } => {
                 columns.rows.entry(*row).or_default().push(aspects.clone())
             }
