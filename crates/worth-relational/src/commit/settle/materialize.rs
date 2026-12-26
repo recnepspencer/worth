@@ -41,7 +41,10 @@ pub(super) fn materialize(
             let failed = produced.as_ref().is_none_or(|result| result.is_err());
             let declared = schema.numbered(decl)?;
             let aspect = declared.output;
-            if (declared.keyed() || failed)
+            // Successful witnessed emissions must settle and retract against
+            // the candidate. A join subject may exist on only one head, and
+            // each output is disclosed by its own witnesses at read time.
+            if (failed || (declared.keyed() && !declared.witnessed))
                 && let Some(observes) = &tx.previewer
                 && !observes(entity, Observation::Field(aspect, Some(&tx.rows)))?
             {
