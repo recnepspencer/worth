@@ -9,6 +9,7 @@ mod failure;
 mod fields;
 mod footprint;
 mod keys;
+mod names;
 mod ordered;
 mod persisted;
 mod predicates;

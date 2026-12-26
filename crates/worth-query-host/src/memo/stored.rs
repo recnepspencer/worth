@@ -229,6 +229,8 @@ fn encode_dependencies(
                     Value::Bool(*incoming),
                 ]);
             }
+            Dependency::NameRecord(name) => row.push(Value::name(*name)),
+            Dependency::HeldName(id) => row.extend([Value::Bool(true), Value::Entity(*id)]),
             Dependency::Output(name, id) => {
                 bind(name)?;
                 row.push(Value::Entity(*id));
@@ -291,6 +293,16 @@ fn decode_dependencies(
 ) -> Option<BTreeSet<Dependency>> {
     let mut deps = BTreeSet::new();
     while !tail.is_empty() {
+        if let [Some(Value::Name(name)), rest @ ..] = tail {
+            deps.insert(Dependency::NameRecord(**name));
+            tail = rest;
+            continue;
+        }
+        if let [Some(Value::Bool(true)), Some(Value::Entity(id)), rest @ ..] = tail {
+            deps.insert(Dependency::HeldName(*id));
+            tail = rest;
+            continue;
+        }
         if let [Some(Value::Entity(_)), ..] = tail {
             let (witness, rest) = decode_witness(tail)?;
             deps.insert(witness);

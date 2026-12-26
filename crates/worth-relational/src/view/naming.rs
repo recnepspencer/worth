@@ -178,3 +178,67 @@ impl ReadView {
         }
     }
 }
+
+/// The host keeps lineage keys private to validation. Only disclosed
+/// holders cross the producer's read-set gate.
+struct Observed<'a, E> {
+    view: &'a ReadView,
+    track: &'a mut dyn FnMut(PersistentNameId),
+    admit: &'a dyn Fn(EntityId) -> Result<(), E>,
+}
+
+impl<E: From<Error>> LineageSource for Observed<'_, E> {
+    type Fault = E;
+
+    fn record(&mut self, name: PersistentNameId) -> Result<Option<Record>, E> {
+        (self.track)(name);
+        let record = self.view.record(name)?;
+        if let Some(found) = &record
+            && let NameHolder::Entity(id) = found.state.holder()
+            && self.view.visible(found)?
+        {
+            (self.admit)(id)?;
+        }
+        Ok(record)
+    }
+
+    fn visible(&mut self, record: &Record) -> Result<bool, E> {
+        Ok(self.view.visible(record)?)
+    }
+}
+
+impl ReadView {
+    /// Resolve for a host memo. Validation keys include withheld and
+    /// missing records and must never be used as disclosed causal inputs.
+    pub fn resolve_tracked<E: From<Error>>(
+        &self,
+        held: EntityName,
+        selection: NameSelection<'_>,
+        track: &mut dyn FnMut(PersistentNameId),
+        admit: &dyn Fn(EntityId) -> Result<(), E>,
+    ) -> Result<ResolvedName<EntityId>, E> {
+        let mut source = Observed {
+            view: self,
+            track,
+            admit,
+        };
+        let raw = resolve_raw(&mut source, OfEntity::TAG, held.id(), selection)?;
+        Ok(typed::<OfEntity>(
+            raw.ok_or(Error::UnknownName(held.id()))?,
+        )?)
+    }
+
+    /// Placement and owner disclosure can change independently of lineage.
+    pub fn same_name_record(&self, other: &Self, name: PersistentNameId) -> Result<bool, Error> {
+        let mut before = self;
+        let mut after = other;
+        let record = before.record(name)?;
+        if record != after.record(name)? {
+            return Ok(false);
+        }
+        match record {
+            Some(found) => Ok(before.visible(&found)? == after.visible(&found)?),
+            None => Ok(true),
+        }
+    }
+}

@@ -46,7 +46,15 @@ pub(super) fn valid(
         compared.insert(scope, Arc::clone(&versions));
         Ok(Some(versions))
     };
-    let mut previous = None;
+    // Open the old disclosure once, only for reads compared directly.
+    let prior = std::cell::OnceCell::new();
+    let previous = || {
+        prior
+            .get_or_init(|| keys::previous(pinned, disclosure, from))
+            .as_ref()
+            .map(Option::as_ref)
+            .map_err(Clone::clone)
+    };
     let mut readings = Vec::new();
     if let Some((decl, reading)) = direct {
         readings.push((decl, *reading));
@@ -56,6 +64,22 @@ pub(super) fn valid(
         match dep {
             // Judged at the head, whichever commit the answer is of.
             Dependency::Witness { .. } => {}
+            Dependency::NameRecord(name) => {
+                let Some(old) = previous()? else {
+                    return Ok(false);
+                };
+                if !old.view.same_name_record(&disclosure.view, *name)? {
+                    return Ok(false);
+                }
+            }
+            Dependency::HeldName(id) => {
+                let Some(old) = previous()? else {
+                    return Ok(false);
+                };
+                if old.view.name_of(*id)? != disclosure.view.name_of(*id)? {
+                    return Ok(false);
+                }
+            }
             Dependency::Incident {
                 relation,
                 owner,
@@ -64,10 +88,7 @@ pub(super) fn valid(
             } => {
                 // Compare the two disclosed, ordered prefixes. This includes
                 // deletions and endpoint visibility, without projecting fields.
-                if previous.is_none() {
-                    previous = keys::previous(pinned, disclosure, from)?;
-                }
-                let Some(old) = &previous else {
+                let Some(old) = previous()? else {
                     return Ok(false);
                 };
                 let direction = if *incoming {
