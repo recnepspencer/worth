@@ -107,3 +107,50 @@ fn encoded_read_units_are_bounded_before_union() {
         "{answer:?}"
     );
 }
+
+#[derive(WorthQuery)]
+#[worth(query = "press.by_size", from = Plate, public, select(size))]
+pub struct BySize {
+    #[worth(on = size, cmp = "in")]
+    pub sizes: Vec<i64>,
+}
+
+worth_program! {
+    pub struct RenamedPress;
+    name: "press.floor", version: 1,
+    entities: [Plate], actions: [Cut], queries: [BySize],
+    producers: [Render, Weigh, Quote],
+    authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+}
+
+#[test]
+fn renamed_query_misses_and_supersedes_persisted_reading_without_corruption() {
+    let disk = RamDisk::new();
+    let home: Home<Press> = open(&disk, config());
+    plates(&session(&home), 1);
+    let ran = Ran::default();
+    quote(&home, 0, &ran);
+    quote(&home, 1, &ran);
+    assert_eq!(ran.take(), [0, 1]);
+
+    let save = |home: &Home<RenamedPress>| {
+        let pin = session(home).pin().unwrap();
+        let reading = Reading::for_rows(&[0], &[]).with_queries();
+        let value = home
+            .produce_persisted::<Quote>(&pin, reading, |reads| {
+                ran.0.borrow_mut().push(0);
+                Ok(reads.query_all(BySize { sizes: vec![0] })?.len() as i64)
+            })
+            .unwrap();
+        assert_eq!(value, 1);
+    };
+    let home: Home<RenamedPress> = cold(&disk, home);
+    save(&home);
+    assert_eq!(ran.take(), [0]);
+    // The untouched slot still names the old query. Only it should retire.
+    assert_eq!(retire(&home, WHOLE), step(2, 1));
+    let home: Home<RenamedPress> = cold(&disk, home);
+    save(&home);
+    assert_eq!(ran.take(), NONE);
+    assert_eq!(retire(&home, WHOLE), step(1, 0));
+}

@@ -151,7 +151,9 @@ pub(crate) fn decode(
 
     // Charge encoded observations before streaming union can deduplicate or coarsen them.
     while !fields.0.is_empty() {
-        let read = fields.read(program).ok_or_else(corrupt)?;
+        let reads::Decoded::Installed(read) = fields.read(program).ok_or_else(corrupt)? else {
+            return Ok(None);
+        };
         units += read.units();
         if units > 65_536 {
             return Err(corrupt());
@@ -249,13 +251,16 @@ pub(crate) fn standing_under(program: &ProgramDecl) -> impl Fn(&StoredCell) -> M
         if !digest(row, 3).is_some_and(|g| generations.contains(&g)) {
             return MemoStanding::Superseded;
         }
-        let (Some(Value::UInt(branch)), Some(at), Ok(Some(_))) = (
+        let (Some(Value::UInt(branch)), Some(at), Ok(Some(start))) = (
             row.field(1),
             digest(row, 2),
             recipes(program, |i| row.field(i), |_| {}),
         ) else {
             return MemoStanding::Superseded;
         };
+        if !reads::installed(program, row, start) {
+            return MemoStanding::Superseded;
+        }
         MemoStanding::Computed {
             branch: BranchId::new(*branch),
             at: CommitId::from_bytes(at),

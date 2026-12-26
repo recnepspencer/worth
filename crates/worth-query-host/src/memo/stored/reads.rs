@@ -189,15 +189,11 @@ impl<'a> Fields<'a> {
         // Duplicate fields would undercharge the encoded projection.
         (columns.len() == count).then_some(columns)
     }
-    fn index(&mut self, p: &ProgramDecl) -> Option<&'static str> {
-        let name = self.text()?;
-        Some(p.indexes().iter().find(|i| i.name() == name)?.name())
-    }
     fn corner(&mut self) -> Option<[u64; 3]> {
         Some([self.uint()?, self.uint()?, self.uint()?])
     }
 
-    pub(super) fn read(&mut self, p: &ProgramDecl) -> Option<Read> {
+    pub(super) fn read(&mut self, p: &ProgramDecl) -> Option<Decoded> {
         // No observation begins with an unsigned integer, so the
         // projected aspects end exactly at the next observation.
         if let [Value::Entity(row), rest @ ..] = self.0 {
@@ -208,9 +204,13 @@ impl<'a> Fields<'a> {
                     return None;
                 }
             }
-            return Some(Read::Row { row: *row, aspects });
+            return Some(Decoded::Installed(Read::Row { row: *row, aspects }));
         }
-        Some(match self.text()? {
+        let tag = self.text()?;
+        if let Some(source) = Source::of(tag) {
+            return self.named(p, source);
+        }
+        Some(Decoded::Installed(match tag {
             "table" => Read::Table {
                 table: TableId::new(self.id()?),
                 aspects: self.columns()?,
@@ -234,66 +234,141 @@ impl<'a> Fields<'a> {
                     .collect::<Option<_>>()?,
                 projected: self.columns()?,
             },
-            "output" => Read::Output {
-                producer: super::producer(p, self.text()?)?.name(),
-                row: self.entity()?,
-                aspect: SchemaAspectId::new(self.id()?),
-            },
-            "index" => Read::Index {
-                index: self.index(p)?,
-                table: TableId::new(self.id()?),
-                projected: self.columns()?,
-            },
-            "area" => Read::Area {
-                index: self.index(p)?,
-                table: TableId::new(self.id()?),
-                aspect: SchemaAspectId::new(self.id()?),
-                partition: self.bytes()?,
-                operands: self.bytes()?,
-                corners: (self.corner()?, self.corner()?),
-                projected: self.columns()?,
-            },
-            "query" => {
-                let name = self.text()?;
-                Read::Query {
-                    selector: p.parts().queries.iter().find(|q| q.name() == name)?.name(),
-                    table: TableId::new(self.id()?),
-                    operands: self.bytes()?,
-                    projected: self.columns()?,
-                }
-            }
-            "pairs" => {
-                let name = self.text()?;
-                let producer = p
-                    .parts()
-                    .pair_producers
-                    .iter()
-                    .find(|r| r.name() == name)?
-                    .name();
-                Read::Pairs {
+            _ => return None,
+        }))
+    }
+    fn named(&mut self, p: &ProgramDecl, source: Source) -> Option<Decoded> {
+        let name = source.resolve(p, self.text()?);
+        // Parse every operand even when the declaration has gone.
+        let read = match source {
+            Source::Output => {
+                let row = self.entity()?;
+                let aspect = SchemaAspectId::new(self.id()?);
+                name.map(|producer| Read::Output {
                     producer,
-                    operands: self.bytes()?,
-                }
+                    row,
+                    aspect,
+                })
             }
-            "coverage" => {
-                let name = self.text()?;
-                let parts = p.parts();
-                let producer = parts
-                    .path_producers
-                    .iter()
-                    .map(|r| r.name())
-                    .chain(parts.pair_producers.iter().map(|r| r.name()))
-                    .find(|n| *n == name)?;
-                Read::Coverage {
+            Source::Index => {
+                let table = TableId::new(self.id()?);
+                let projected = self.columns()?;
+                name.map(|index| Read::Index {
+                    index,
+                    table,
+                    projected,
+                })
+            }
+            Source::Area => {
+                let table = TableId::new(self.id()?);
+                let aspect = SchemaAspectId::new(self.id()?);
+                let partition = self.bytes()?;
+                let operands = self.bytes()?;
+                let corners = (self.corner()?, self.corner()?);
+                let projected = self.columns()?;
+                name.map(|index| Read::Area {
+                    index,
+                    table,
+                    aspect,
+                    partition,
+                    operands,
+                    corners,
+                    projected,
+                })
+            }
+            Source::Query => {
+                let table = TableId::new(self.id()?);
+                let operands = self.bytes()?;
+                let projected = self.columns()?;
+                name.map(|selector| Read::Query {
+                    selector,
+                    table,
+                    operands,
+                    projected,
+                })
+            }
+            Source::Pairs => {
+                let operands = self.bytes()?;
+                name.map(|producer| Read::Pairs { producer, operands })
+            }
+            Source::Coverage => {
+                let partition = if self.flag()? {
+                    Some(self.bytes()?)
+                } else {
+                    None
+                };
+                name.map(|producer| Read::Coverage {
                     producer,
-                    partition: if self.flag()? {
-                        Some(self.bytes()?)
-                    } else {
-                        None
-                    },
-                }
+                    partition,
+                })
             }
+        };
+        Some(read.map_or(Decoded::Uninstalled, Decoded::Installed))
+    }
+}
+
+pub(super) enum Decoded {
+    Installed(Read),
+    Uninstalled,
+}
+
+enum Source {
+    Output,
+    Index,
+    Area,
+    Query,
+    Pairs,
+    Coverage,
+}
+
+impl Source {
+    fn of(tag: &str) -> Option<Self> {
+        Some(match tag {
+            "output" => Self::Output,
+            "index" => Self::Index,
+            "area" => Self::Area,
+            "query" => Self::Query,
+            "pairs" => Self::Pairs,
+            "coverage" => Self::Coverage,
             _ => return None,
         })
     }
+
+    fn resolve(&self, p: &ProgramDecl, name: &str) -> Option<&'static str> {
+        let parts = p.parts();
+        match self {
+            Self::Output => Some(super::producer(p, name)?.name()),
+            Self::Index | Self::Area => Some(p.indexes().iter().find(|i| i.name() == name)?.name()),
+            Self::Query => Some(parts.queries.iter().find(|q| q.name() == name)?.name()),
+            Self::Pairs => Some(
+                parts
+                    .pair_producers
+                    .iter()
+                    .find(|r| r.name() == name)?
+                    .name(),
+            ),
+            Self::Coverage => parts
+                .path_producers
+                .iter()
+                .map(|r| r.name())
+                .chain(parts.pair_producers.iter().map(|r| r.name()))
+                .find(|n| *n == name),
+        }
+    }
+}
+
+/// After the stamps only tags and declaration names are text. Consume
+/// each name with its tag, even if the name itself is a tag. Other
+/// operands, including spilled bytes, need never be materialized.
+pub(super) fn installed(p: &ProgramDecl, row: &worth_relational::StoredCell, start: usize) -> bool {
+    let mut fields = (start..row.len()).map(|i| row.field(i));
+    while let Some(field) = fields.next() {
+        if let Some(Value::Text(tag)) = field
+            && let Some(source) = Source::of(tag)
+            && !matches!(fields.next(), Some(Some(Value::Text(name))) if source.resolve(p, name).is_some())
+        {
+            return false;
+        }
+    }
+    true
 }
