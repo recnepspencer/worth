@@ -1,4 +1,7 @@
-//! `PagedNodeStore`: tree nodes as checksummed pages behind the frame cache.
+//! `PagedNodeStore`: tree nodes as checksummed pages behind the frame cache,
+//! with copy-on-write 4 KiB index blocks and lock-free checkpoint sync.
+
+mod checkpoint;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -6,13 +9,12 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use worth_id::{u32_to_usize, usize_to_u64, HomeId};
 
 use crate::cache::FrameKey;
-use crate::kernel::{PinTableKernel, ReuseBarrier};
-use crate::media::{sync_full, FusedMedia};
-use crate::pages::checkpoint_view::CheckpointSnapshot;
-use crate::pages::collection::{reachable, retirement_plan, SlotBits};
-use crate::pages::table::{PageTable, PublishedIndex};
+use crate::kernel::PinTableKernel;
+use crate::media::FusedMedia;
+use crate::pages::index_wire::SLOTS_PER_LEAF;
+use crate::pages::table::{LiveMeta, PageTable, PublishedIndex};
 use crate::pages::write_back::{decode_slot, page_len};
-use crate::pages::{index_name, MAX_PAGE_CHILDREN, PAGE_HEADER_BYTES, PAGE_SLOT_BYTES, SLOTS_NAME};
+use crate::pages::{MAX_PAGE_CHILDREN, PAGE_HEADER_BYTES, PAGE_SLOT_BYTES, SLOTS_NAME};
 use crate::{
     Error, Media, PageRef, PinnedFrame, RootPin, SharedCachePool, StorageRequest, StorageUsage,
 };
@@ -36,20 +38,21 @@ pub(crate) struct PagesState {
     pub(crate) pinned_roots: BTreeMap<u64, PageRef>,
     next_pin: u64,
     pub(super) dirty_bytes: u64,
-    /// Slots a checkpoint's index already writes as free, still live here
+    /// Slots an explicit reclamation pass already writes as free, still live here
     /// until that checkpoint's manifest is published (or abandoned). No new
     /// link or root pin may name them meanwhile.
     pub(super) retiring: BTreeSet<u64>,
-    /// Prepared index waiting for manifest publication.
-    pending_publish: Option<PublishedIndex>,
-    /// Slots written since the slots file last synced: the next index
-    /// syncs them before it names them.
-    pub(super) unsynced: bool,
+    /// Highest overlay sequence written to `slots.dat` that has not yet been fsynced.
+    pub(super) unsynced_seq: u64,
 }
 
-/// What the page half of a checkpoint produced.
+/// What the page half of a checkpoint produced (carried outside the page mutex
+/// until manifest publication succeeds or is abandoned).
 pub(crate) struct PagesCheckpoint {
     pub(crate) retired: usize,
+    published: PublishedIndex,
+    flushed: Vec<(u64, u64)>,
+    slots_synced: bool,
 }
 
 /// The byte offset of a page slot in the slots file.
@@ -72,8 +75,7 @@ impl PagedNodeStore {
             next_pin: 0,
             dirty_bytes: 0,
             retiring: BTreeSet::new(),
-            pending_publish: None,
-            unsynced: false,
+            unsynced_seq: 0,
         };
         Self {
             inner: Arc::new(PagesInner {
@@ -99,22 +101,20 @@ impl PagedNodeStore {
 
     /// The pages `page` links to.
     pub fn children(&self, page: PageRef) -> Result<Vec<PageRef>, Error> {
-        self.inner
-            .state()
-            .table
-            .children(self.inner.media.as_ref(), page)
+        self.inner.children(page)
     }
 
     /// Keeps `root` and every page reachable from it alive across
-    /// checkpoints until the pin is dropped.
+    /// reclamation passes until the pin is dropped.
     pub fn pin_root(&self, root: PageRef) -> Result<RootPin, Error> {
+        self.inner.ensure_live(root)?;
         let mut state = self.inner.state();
         state.linkable(self.inner.media.as_ref(), root)?;
         state.next_pin += 1;
         let pin_id = state.next_pin;
         state
             .pins
-            .acquire_pin(pin_id, root.slot(), None)
+            .acquire_pin(pin_id, root.slot())
             .map_err(|_| Error::PinRefused {
                 reason: "the pin table refused a new pin",
             })?;
@@ -143,57 +143,36 @@ impl PagedNodeStore {
         &self.inner.pool
     }
 
+    /// Ordinary incremental CoW checkpoint (`O(changed_blocks)`): snapshots the
+    /// dirty overlay under the page mutex and runs all encoding, writes, and
+    /// fsyncs completely outside the mutex.
     pub(crate) fn checkpoint(
         &self,
         roots: &[PageRef],
         index_generation: u64,
     ) -> Result<PagesCheckpoint, Error> {
-        self.inner.checkpoint(roots, index_generation)
+        self.inner.checkpoint_incremental(roots, index_generation)
     }
 
-    /// The checkpoint's manifest is published: retire the planned slots, let
-    /// the verified guard admit them for reuse, truncate any trimmed tail of
-    /// `pages/slots.dat`, and delete the old index. Whatever a snapshot
-    /// reader still shares stays (see `table::retained`).
-    pub(crate) fn published(&self, previous_index: u64) -> Result<(), Error> {
-        let media = self.inner.media.as_ref();
-        let (released, mut cleaned);
-        {
-            let mut state = self.inner.state();
-            for slot in std::mem::take(&mut state.retiring) {
-                if let Some(live) = state.table.overlay_live_mut(slot)
-                    && !live.on_media
-                {
-                    state.dirty_bytes -= u64::from(live.len);
-                }
-                self.inner.pool.remove(self.inner.key(slot));
-            }
-            (released, cleaned) = state.table.supersede(media, previous_index);
-            if let Some(published) = state.pending_publish.take()
-                && let Some(new_slots) =
-                    state
-                        .table
-                        .commit_published(published, ReuseBarrier::CompletedRetirement, &[])
-            {
-                let target_len = slot_offset(state.table.readable_end(new_slots));
-                let truncated = match media.stat(SLOTS_NAME) {
-                    Ok(Some(len)) if len > target_len => {
-                        let truncated = media.truncate(SLOTS_NAME, target_len);
-                        if truncated.is_ok() {
-                            state.unsynced = true;
-                        }
-                        truncated
-                    }
-                    Ok(_) => Ok(()),
-                    Err(error) => Err(error),
-                };
-                cleaned = cleaned.and(truncated);
-            }
-        }
-        for index in released {
-            cleaned = cleaned.and(media.remove(&index));
-        }
-        cleaned
+    /// Explicit full reachability reclamation and CoW arena compaction pass,
+    /// also running its heavy I/O and fsyncs outside the page mutex.
+    pub(crate) fn reclaim(
+        &self,
+        roots: &[PageRef],
+        index_generation: u64,
+    ) -> Result<PagesCheckpoint, Error> {
+        self.inner.checkpoint_reclaim(roots, index_generation)
+    }
+
+    /// The checkpoint's manifest is published: swap the published CoW index
+    /// under a brief mutex hold, then truncate `slots.dat` and delete released
+    /// index / dead arena files outside the mutex.
+    pub(crate) fn published(
+        &self,
+        previous_index: u64,
+        checkpoint: PagesCheckpoint,
+    ) -> Result<(), Error> {
+        self.inner.published(previous_index, checkpoint)
     }
 
     /// Keeps the replaced indexes an open found snapshot readers sharing,
@@ -208,9 +187,7 @@ impl PagedNodeStore {
 
     /// The checkpoint's manifest was not published: every planned slot stays live.
     pub(crate) fn abandoned(&self) {
-        let mut state = self.inner.state();
-        state.retiring.clear();
-        state.pending_publish = None;
+        self.inner.state().retiring.clear();
     }
 }
 
@@ -248,6 +225,9 @@ impl PagesInner {
                 bytes: usize_to_u64(children.len()).saturating_mul(16),
                 limit: usize_to_u64(MAX_PAGE_CHILDREN).saturating_mul(16),
             });
+        }
+        for child in children {
+            self.ensure_live(*child)?;
         }
         let mut state = self.state();
         for child in children {
@@ -294,29 +274,109 @@ impl PagesInner {
         Ok(page)
     }
 
-    pub(crate) fn read(&self, page: PageRef) -> Result<Arc<[u8]>, Error> {
-        let key = self.key(page.slot());
-        let len = {
-            let mut state = self.state();
-            let live = state.table.live(self.media.as_ref(), page)?;
-            if let Some(bytes) = self.pool.lookup(key, page.generation()) {
-                return Ok(bytes);
-            }
-            if !live.on_media {
+    /// Verifies `page` is live, loading any cold CoW index block outside the
+    /// page mutex so concurrent readers never stall on disk I/O.
+    pub(crate) fn ensure_live(&self, page: PageRef) -> Result<LiveMeta, Error> {
+        loop {
+            let plan = {
+                let state = self.state();
+                if let Some(result) = state.table.live_cached(page) {
+                    return result;
+                }
+                state.table.disk_load_plan()
+            };
+            let Some((meta, mut internals)) = plan else {
                 return Err(Error::PageMissing {
                     slot: page.slot(),
                     generation: page.generation(),
                 });
-            }
-            u32_to_usize(live.len)
+            };
+            let group = page.slot() / usize_to_u64(SLOTS_PER_LEAF);
+            let leaf = meta.load_leaf_cached(self.media.as_ref(), group, &mut internals)?;
+            let mut state = self.state();
+            state
+                .table
+                .cache_loaded_leaf(meta.ctx, group, leaf, &internals);
+        }
+    }
+
+    pub(crate) fn children(&self, page: PageRef) -> Result<Vec<PageRef>, Error> {
+        loop {
+            let plan = {
+                let state = self.state();
+                match state.table.live_cached(page) {
+                    Some(Ok(_)) => {
+                        if let Some(children) = state.table.cached_children(page) {
+                            return Ok(children);
+                        }
+                        state.table.disk_children_plan(page)
+                    }
+                    Some(Err(err)) => return Err(err),
+                    None => {
+                        drop(state);
+                        self.ensure_live(page)?;
+                        continue;
+                    }
+                }
+            };
+            let Some((meta, entry)) = plan else {
+                return Err(Error::PageMissing {
+                    slot: page.slot(),
+                    generation: page.generation(),
+                });
+            };
+            let decoded = meta.load_children(self.media.as_ref(), page, entry)?;
+            let mut state = self.state();
+            state
+                .table
+                .cache_loaded_children(meta.ctx, page, decoded.clone());
+            return Ok(decoded);
+        }
+    }
+
+    pub(crate) fn read(&self, page: PageRef) -> Result<Arc<[u8]>, Error> {
+        let key = self.key(page.slot());
+        let len = loop {
+            let plan = {
+                let state = self.state();
+                if let Some(result) = state.table.live_cached(page) {
+                    let live = result?;
+                    if let Some(bytes) = self.pool.lookup(key, page.generation()) {
+                        return Ok(bytes);
+                    }
+                    if !live.on_media {
+                        return Err(Error::PageMissing {
+                            slot: page.slot(),
+                            generation: page.generation(),
+                        });
+                    }
+                    break u32_to_usize(live.len);
+                }
+                state.table.disk_load_plan()
+            };
+            let Some((meta, mut internals)) = plan else {
+                return Err(Error::PageMissing {
+                    slot: page.slot(),
+                    generation: page.generation(),
+                });
+            };
+            let group = page.slot() / usize_to_u64(SLOTS_PER_LEAF);
+            let leaf = meta.load_leaf_cached(self.media.as_ref(), group, &mut internals)?;
+            let mut state = self.state();
+            state
+                .table
+                .cache_loaded_leaf(meta.ctx, group, leaf, &internals);
         };
         let offset = slot_offset(page.slot());
         let raw = self
             .media
             .read_range(SLOTS_NAME, offset, PAGE_HEADER_BYTES + len)?;
         let payload = decode_slot(&raw, page, offset)?;
-        let mut state = self.state();
-        state.table.live(self.media.as_ref(), page)?;
+        self.ensure_live(page)?;
+        let state = self.state();
+        if let Some(result) = state.table.live_cached(page) {
+            result?;
+        }
         if let Some(bytes) = self.pool.lookup(key, page.generation()) {
             return Ok(bytes);
         }
@@ -327,61 +387,5 @@ impl PagesInner {
             Ok(()) | Err(Error::CacheSaturated { .. }) => Ok(payload),
             Err(error) => Err(error),
         }
-    }
-
-    fn checkpoint(
-        &self,
-        roots: &[PageRef],
-        index_generation: u64,
-    ) -> Result<PagesCheckpoint, Error> {
-        let mut state = self.state();
-        let mut protected: Vec<PageRef> = roots.to_vec();
-        for root in state.pinned_roots.values() {
-            if state.pins.is_root_protected(root.slot()) {
-                protected.push(*root);
-            }
-        }
-        let snap = state.table.open_checkpoint_snapshot(self.media.as_ref())?;
-        let reach = reachable(
-            &snap,
-            state.table.overlay(),
-            state.table.slot_count(),
-            &protected,
-        )?;
-        state.retiring = retirement_plan(&snap, state.table.overlay(), &reach)
-            .into_iter()
-            .collect();
-        let written = self.write_index(&mut state, &snap, &reach, roots, index_generation);
-        if written.is_err() {
-            state.retiring.clear();
-            state.pending_publish = None;
-        }
-        written.map(|()| PagesCheckpoint {
-            retired: state.retiring.len(),
-        })
-    }
-
-    fn write_index(
-        &self,
-        state: &mut PagesState,
-        snap: &CheckpointSnapshot,
-        reach: &SlotBits,
-        roots: &[PageRef],
-        index_generation: u64,
-    ) -> Result<(), Error> {
-        self.write_back(state)?;
-        if state.unsynced {
-            sync_full(self.media.as_ref(), SLOTS_NAME)?;
-            state.unsynced = false;
-        }
-        let name = index_name(index_generation);
-        let ctx = crate::pages::index_wire::IndexContext::new(self.home, index_generation);
-        let (index, published) =
-            state
-                .table
-                .encode_index(snap, reach, name.clone(), ctx, roots, &state.retiring)?;
-        self.media.atomic_replace(&name, &index)?;
-        state.pending_publish = Some(published);
-        Ok(())
     }
 }

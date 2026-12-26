@@ -9,12 +9,11 @@ use vstd::prelude::*;
 
 verus_method! {
     impl PinTableKernel;
-    /// Acquire a fresh `Active` pin on `root_id`, optionally linked to an active parent pin.
+    /// Acquire a fresh `Active` pin on `root_id`.
     pub(crate) fn acquire_pin(
         &mut self,
         pin_id: u64,
         root_id: u64,
-        parent_pin_id: Option<u64>,
     ) -> (result: Result<(), PinTransitionError>);
     requires {
         old(self).spec_well_formed(),
@@ -26,27 +25,14 @@ verus_method! {
                 && final(self).spec_entry_at(old(self).spec_len()) == (PinRecord {
                     pin_id,
                     root_id,
-                    parent_pin_id,
                     state: PinLifecycleState::Active,
                     active_reader_loans: 0,
-                    live_child_pins: 0,
                 })
                 && final(self).spec_root_protected(root_id)
                 && (forall|r: u64| old(self).spec_root_protected(r)
                     ==> final(self).spec_root_protected(r))
-                && (match parent_pin_id {
-                    Some(pid) => exists|p: int| 0 <= p < old(self).spec_len()
-                        && old(self).spec_entry_at(p).pin_id == pid
-                        && old(self).spec_entry_at(p).state == PinLifecycleState::Active
-                        && final(self).spec_entry_at(p) == (PinRecord {
-                            live_child_pins: (old(self).spec_entry_at(p).live_child_pins + 1) as u64,
-                            ..old(self).spec_entry_at(p)
-                        })
-                        && (forall|k: int| 0 <= k < old(self).spec_len() && k != p
-                            ==> final(self).spec_entry_at(k) == old(self).spec_entry_at(k)),
-                    None => forall|k: int| 0 <= k < old(self).spec_len()
-                        ==> final(self).spec_entry_at(k) == old(self).spec_entry_at(k),
-                }),
+                && (forall|k: int| 0 <= k < old(self).spec_len()
+                    ==> final(self).spec_entry_at(k) == old(self).spec_entry_at(k)),
             Err(_) => final(self).spec_entries() == old(self).spec_entries(),
         },
     }
@@ -54,41 +40,11 @@ verus_method! {
         if self.find_index(pin_id).is_some() {
             return Err(PinTransitionError::DuplicatePinId);
         }
-
-        let _parent_idx_opt = match parent_pin_id {
-            Some(parent_id) => {
-                let parent_idx = match self.find_index(parent_id) {
-                    Some(idx) => idx,
-                    None => return Err(PinTransitionError::ParentPinNotActive),
-                };
-                // `find_index` keeps `parent_idx < len`.
-                let parent = match self.entries.get(parent_idx) {
-                    Some(parent) => *parent,
-                    None => return Err(PinTransitionError::ParentPinNotActive),
-                };
-                if !matches!(parent.state, PinLifecycleState::Active) {
-                    return Err(PinTransitionError::ParentPinNotActive);
-                }
-                if parent.live_child_pins == u64::MAX {
-                    return Err(PinTransitionError::CounterOverflow);
-                }
-                let updated_parent = PinRecord {
-                    live_child_pins: parent.live_child_pins + 1,
-                    ..parent
-                };
-                self.entries.set(parent_idx, updated_parent);
-                Some(parent_idx)
-            }
-            None => None,
-        };
-
         let record = PinRecord {
             pin_id,
             root_id,
-            parent_pin_id,
             state: PinLifecycleState::Active,
             active_reader_loans: 0,
-            live_child_pins: 0,
         };
         self.entries.push(record);
     }
@@ -96,14 +52,6 @@ verus_method! {
         let last = (self.entries@.len() - 1) as int;
         assert(self.spec_entry_at(last) == record);
         assert(Self::spec_entry_protects(self.entries@[last], root_id));
-        if let Some(p_idx) = _parent_idx_opt {
-            let p = p_idx as int;
-            assert(0 <= p < old(self).spec_len());
-            assert(self.spec_entry_at(p) == (PinRecord {
-                live_child_pins: (old(self).spec_entry_at(p).live_child_pins + 1) as u64,
-                ..old(self).spec_entry_at(p)
-            }));
-        }
         assert forall|r: u64| old(self).spec_root_protected(r)
             implies self.spec_root_protected(r) by {
             let i = choose|i: int| 0 <= i < old(self).entries@.len()
@@ -244,9 +192,7 @@ verus_method! {
     /// Advance `pin_id` along `Active -> Expiring -> Expired`.
     ///
     /// Enforces `LeaseExpiryNoReaderLoss`: never reaches `Expired` while
-    /// `active_reader_loans > 0 || live_child_pins > 0`, and preserves every
-    /// unrelated entry (decrementing only the linked parent's `live_child_pins`
-    /// by exactly 1 upon `Expiring -> Expired`).
+    /// `active_reader_loans > 0`, and preserves every unrelated entry.
     pub(crate) fn expire_lease(&mut self, pin_id: u64) -> (result: Result<PinLifecycleState, PinTransitionError>);
     requires {
         old(self).spec_well_formed(),
@@ -264,9 +210,7 @@ verus_method! {
                     && (match old(self).spec_entry_at(idx).state {
                         PinLifecycleState::Active => next_state == PinLifecycleState::Expiring,
                         PinLifecycleState::Expiring =>
-                            if old(self).spec_entry_at(idx).active_reader_loans == 0
-                                && old(self).spec_entry_at(idx).live_child_pins == 0
-                            {
+                            if old(self).spec_entry_at(idx).active_reader_loans == 0 {
                                 next_state == PinLifecycleState::Expired
                             } else {
                                 next_state == PinLifecycleState::Expiring
@@ -276,25 +220,9 @@ verus_method! {
                     && (next_state == PinLifecycleState::Expiring
                         ==> final(self).spec_root_protected(final(self).spec_entry_at(idx).root_id))
                     && (next_state == PinLifecycleState::Expired
-                        ==> final(self).spec_entry_at(idx).active_reader_loans == 0
-                            && final(self).spec_entry_at(idx).live_child_pins == 0)
-                    && (forall|k: int| 0 <= k < old(self).spec_len() && k != idx ==>
-                        if old(self).spec_entry_at(idx).state == PinLifecycleState::Expiring
-                            && next_state == PinLifecycleState::Expired
-                            && old(self).spec_entry_at(idx).parent_pin_id
-                                == Some(old(self).spec_entry_at(k).pin_id)
-                        {
-                            final(self).spec_entry_at(k) == (PinRecord {
-                                live_child_pins: if old(self).spec_entry_at(k).live_child_pins > 0 {
-                                    (old(self).spec_entry_at(k).live_child_pins - 1) as u64
-                                } else {
-                                    0
-                                },
-                                ..old(self).spec_entry_at(k)
-                            })
-                        } else {
-                            final(self).spec_entry_at(k) == old(self).spec_entry_at(k)
-                        })),
+                        ==> final(self).spec_entry_at(idx).active_reader_loans == 0)
+                    && (forall|k: int| 0 <= k < old(self).spec_len() && k != idx
+                        ==> final(self).spec_entry_at(k) == old(self).spec_entry_at(k))),
             Err(_) => final(self).spec_entries() == old(self).spec_entries(),
         },
     }
@@ -318,34 +246,12 @@ verus_method! {
                 PinLifecycleState::Expiring
             }
             PinLifecycleState::Expiring => {
-                if entry.active_reader_loans == 0 && entry.live_child_pins == 0 {
+                if entry.active_reader_loans == 0 {
                     let updated = PinRecord {
                         state: PinLifecycleState::Expired,
                         ..entry
                     };
                     self.entries.set(idx, updated);
-                    let parent_idx_opt = match entry.parent_pin_id {
-                        Some(parent_id) => self.find_index(parent_id),
-                        None => None,
-                    };
-                    match parent_idx_opt {
-                        Some(parent_idx) if parent_idx != idx => {
-                            // `find_index` keeps `parent_idx < len`; a
-                            // missing parent has no child count to release.
-                            let parent = match self.entries.get(parent_idx) {
-                                Some(parent) => *parent,
-                                None => PinRecord { live_child_pins: 0, ..entry },
-                            };
-                            if parent.live_child_pins > 0 {
-                                let updated_parent = PinRecord {
-                                    live_child_pins: parent.live_child_pins - 1,
-                                    ..parent
-                                };
-                                self.entries.set(parent_idx, updated_parent);
-                            }
-                        }
-                        _ => {}
-                    }
                     PinLifecycleState::Expired
                 } else {
                     PinLifecycleState::Expiring

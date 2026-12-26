@@ -1,28 +1,20 @@
-//! Transient single-pass decoded view of `WRSTPIX2` for one checkpoint.
-//!
-//! Reads the directory and external children section sequentially once (one
-//! `read_range` up to `BULK_READ_CHUNK`, or sequential chunks above it),
-//! decodes and CRC-checks every directory block once, and drops on return so
-//! cold-open and steady-state memory remain `O(1)`.
+//! Transient decoded view of a `WRSTPIX3` CoW index for one explicit
+//! `Store::reclaim_pages` pass. Runs outside the page mutex and drops on return
+//! so cold-open and steady-state memory remain `O(1)`.
 
 use std::collections::BTreeMap;
 
-use worth_id::usize_to_u64;
+use worth_id::{usize_to_u64, HomeId};
 
-use crate::pages::disk_index::DiskIndex;
-use crate::pages::index_wire::{
-    block_wire_bytes, children_wire_bytes, decode_block, directory_bytes, verify_children_raw,
-    DiskSlot, IndexContext, ENTRIES_PER_BLOCK, FULL_BLOCK_BYTES,
-};
+use crate::pages::children_name;
+use crate::pages::disk_index::DiskMeta;
+use crate::pages::index_wire::{children_wire_bytes, verify_children_raw, DiskSlot};
 use crate::pages::table::Slot;
 use crate::{Error, Media, PageRef};
 
-/// Maximum bytes requested in one sequential `read_range` during checkpoint.
 const BULK_READ_CHUNK: usize = 16 * 1024 * 1024;
-/// Directory blocks decoded per sequential read when the index exceeds one chunk.
-const DIR_BATCH_BLOCKS: u64 = 4096;
 
-/// Live page metadata resolved during checkpoint reachability.
+/// Live page metadata resolved during reclamation reachability.
 pub(super) enum LiveLookup<'a> {
     Overlay(&'a [PageRef]),
     Disk(DiskSlot),
@@ -31,42 +23,32 @@ pub(super) enum LiveLookup<'a> {
 /// Decoded on-disk directory slots and raw external children section.
 pub(super) struct CheckpointSnapshot {
     name: String,
-    ctx: Option<IndexContext>,
+    home: Option<HomeId>,
     slots: Vec<DiskSlot>,
     children: Vec<u8>,
 }
 
 impl CheckpointSnapshot {
-    pub(super) fn load(disk: Option<&DiskIndex>, media: &dyn Media) -> Result<Self, Error> {
+    pub(super) fn load(disk: Option<&DiskMeta>, media: &dyn Media) -> Result<Self, Error> {
         let Some(disk) = disk else {
             return Ok(Self {
                 name: String::new(),
-                ctx: None,
+                home: None,
                 slots: Vec::new(),
                 children: Vec::new(),
             });
         };
         let slot_count = usize::try_from(disk.slot_count).map_err(|_| Error::Exhausted)?;
-        let dir_bytes = directory_bytes(disk.slot_count)?;
-        let total_bytes = dir_bytes
-            .checked_add(disk.children_bytes)
-            .ok_or(Error::Exhausted)?;
         let mut slots = Vec::with_capacity(slot_count);
-        let children = if total_bytes == 0 {
-            Vec::new()
-        } else if total_bytes <= usize_to_u64(BULK_READ_CHUNK) {
-            let total_len = usize::try_from(total_bytes).map_err(|_| Error::Exhausted)?;
-            let dir_len = usize::try_from(dir_bytes).map_err(|_| Error::Exhausted)?;
-            let mut raw = media.read_range(&disk.name, disk.entries_offset, total_len)?;
-            decode_directory_blocks(disk, &raw, 0, total_blocks(disk), &mut slots)?;
-            raw.split_off(dir_len)
-        } else {
-            decode_directory_chunked(disk, media, &mut slots)?;
-            read_children_chunked(disk, media)?
-        };
+        disk.for_each_slot(media, |_, entry| {
+            slots.push(entry);
+            Ok(())
+        })?;
+        let cname = children_name(disk.arena);
+        let children = read_children_chunked(&cname, disk.children_bytes, media)?;
         Ok(Self {
-            name: disk.name.clone(),
-            ctx: Some(disk.ctx),
+            name: cname,
+            home: Some(disk.ctx.home),
             slots,
             children,
         })
@@ -122,31 +104,31 @@ impl CheckpointSnapshot {
         })
     }
 
-    /// Slices and CRC-authenticates the external children body for a disk slot.
+    /// Slices and CRC-authenticates the external children body (without 4-byte CRC).
     pub(super) fn children_body_checked(&self, slot: u64, entry: DiskSlot) -> Result<&[u8], Error> {
-        let raw = self.children_raw(entry)?;
-        let ctx = self
-            .ctx
+        let raw = self.children_raw_checked(slot, entry)?;
+        raw.get(..raw.len().saturating_sub(4))
+            .ok_or_else(|| Error::corrupt(&self.name, 0, "short children record"))
+    }
+
+    /// Slices and CRC-authenticates the full raw external children record (including CRC).
+    pub(super) fn children_raw_checked(&self, slot: u64, entry: DiskSlot) -> Result<&[u8], Error> {
+        let raw = self.children_raw_verified(entry)?;
+        let home = self
+            .home
             .ok_or_else(|| Error::corrupt(&self.name, 0, "missing index context"))?;
         verify_children_raw(
             &self.name,
+            home,
             (slot, entry.generation),
             raw,
             entry.child_count,
-            ctx,
         )?;
-        raw.get(..raw.len().saturating_sub(4))
-            .ok_or_else(|| Error::corrupt(&self.name, 0, "short children record"))
+        Ok(raw)
     }
 
-    /// Slices the external children body for a slot whose CRC was already verified.
-    pub(super) fn children_body_verified(&self, entry: DiskSlot) -> Result<&[u8], Error> {
-        let raw = self.children_raw(entry)?;
-        raw.get(..raw.len().saturating_sub(4))
-            .ok_or_else(|| Error::corrupt(&self.name, 0, "short children record"))
-    }
-
-    fn children_raw(&self, entry: DiskSlot) -> Result<&[u8], Error> {
+    /// Slices the full raw external children record for an already-verified slot.
+    pub(super) fn children_raw_verified(&self, entry: DiskSlot) -> Result<&[u8], Error> {
         let len = children_wire_bytes(&self.name, entry.child_count)?;
         let start = usize::try_from(entry.child_offset)
             .map_err(|_| Error::corrupt(&self.name, 0, "children offset"))?;
@@ -159,62 +141,22 @@ impl CheckpointSnapshot {
     }
 }
 
-fn total_blocks(disk: &DiskIndex) -> u64 {
-    disk.slot_count.div_ceil(usize_to_u64(ENTRIES_PER_BLOCK))
-}
-
-fn decode_directory_blocks(
-    disk: &DiskIndex,
-    raw: &[u8],
-    first_block: u64,
-    block_count: u64,
-    out: &mut Vec<DiskSlot>,
-) -> Result<(), Error> {
-    let mut pos = 0usize;
-    for b in first_block..first_block + block_count {
-        let count = disk.block_entries(b);
-        let len = block_wire_bytes(count);
-        let slice = raw
-            .get(pos..pos + len)
-            .ok_or_else(|| Error::corrupt(&disk.name, disk.entries_offset, "short block batch"))?;
-        let decoded = decode_block(&disk.name, b, slice, count, disk.ctx, disk.children_bytes)?;
-        if let Some(used) = decoded.get(..count) {
-            out.extend_from_slice(used);
-        }
-        pos += len;
-    }
-    Ok(())
-}
-
-fn decode_directory_chunked(
-    disk: &DiskIndex,
+fn read_children_chunked(
+    name: &str,
+    children_bytes: u64,
     media: &dyn Media,
-    out: &mut Vec<DiskSlot>,
-) -> Result<(), Error> {
-    let blocks = total_blocks(disk);
-    let mut block = 0u64;
-    while block < blocks {
-        let batch = (blocks - block).min(DIR_BATCH_BLOCKS);
-        let offset = disk.entries_offset + block * usize_to_u64(FULL_BLOCK_BYTES);
-        let batch_len: usize = (block..block + batch)
-            .map(|b| block_wire_bytes(disk.block_entries(b)))
-            .sum();
-        let raw = media.read_range(&disk.name, offset, batch_len)?;
-        decode_directory_blocks(disk, &raw, block, batch, out)?;
-        block += batch;
+) -> Result<Vec<u8>, Error> {
+    if children_bytes == 0 {
+        return Ok(Vec::new());
     }
-    Ok(())
-}
-
-fn read_children_chunked(disk: &DiskIndex, media: &dyn Media) -> Result<Vec<u8>, Error> {
-    let total = usize::try_from(disk.children_bytes).map_err(|_| Error::Exhausted)?;
+    let total = usize::try_from(children_bytes).map_err(|_| Error::Exhausted)?;
     let mut out = Vec::with_capacity(total);
     let mut read = 0u64;
-    while read < disk.children_bytes {
-        let rem = disk.children_bytes - read;
+    while read < children_bytes {
+        let rem = children_bytes - read;
         let len =
             usize::try_from(rem.min(usize_to_u64(BULK_READ_CHUNK))).unwrap_or(BULK_READ_CHUNK);
-        let chunk = media.read_range(&disk.name, disk.children_offset + read, len)?;
+        let chunk = media.read_range(name, read, len)?;
         out.extend_from_slice(&chunk);
         read += usize_to_u64(chunk.len());
     }

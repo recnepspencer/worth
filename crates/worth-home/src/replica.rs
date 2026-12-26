@@ -313,7 +313,37 @@ impl Replica {
         if import.store.reseed().is_some() {
             return Err(worth_store::Error::ReplicaRole.into());
         }
-        if let Some(next) = import.pending.take() {
+        if let Some(mut next) = import.pending.take() {
+            if import.store.should_checkpoint() {
+                let declarations = self.declarations;
+                let clock = next.clock;
+                let mut flushed_top = None;
+                let res = import.store.checkpoint_state(|pages, blobs| {
+                    next.root
+                        .pages
+                        .activate_handles(pages.clone(), blobs.clone());
+                    let (body, links) = checkpoint::flush(&next.root, clock, declarations, None)?;
+                    let top = worth_relational::write_body(pages, &body, &links)?;
+                    flushed_top = Some(top);
+                    Ok::<_, Error>(vec![top])
+                });
+                if let Err(err) = res {
+                    import.pending = Some(next);
+                    return Err(err);
+                }
+                if let Some(top) = flushed_top {
+                    let opened =
+                        checkpoint::open_manifest(&next.root.pages, top, declarations, None)?;
+                    let cold = DbRoot {
+                        home_rows: opened.home_rows,
+                        graph: opened.graph,
+                        derived: opened.derived.into(),
+                        _pin: Some(opened.pin),
+                        ..(*next.root).clone()
+                    };
+                    next.root = Arc::new(cold);
+                }
+            }
             *self.published.write().map_err(|_| Error::Poisoned)? = Some(next);
         }
         Ok(())

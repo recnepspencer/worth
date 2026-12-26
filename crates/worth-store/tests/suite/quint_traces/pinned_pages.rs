@@ -201,7 +201,7 @@ impl Pages {
                 let (store, root) = (Arc::clone(self.store()), self.head.unwrap());
                 self.checkpoint = Some(
                     self.publication
-                        .stopped(move || store.checkpoint(&[root], store.last_lsn())),
+                        .stopped(move || store.reclaim_pages(&[root], store.last_lsn())),
                 );
             }
             "publish" => {
@@ -260,7 +260,7 @@ impl Pages {
     }
 
     /// Logical `slot_count` and persisted `min_new_generation` from the
-    /// currently published `WRSTPIX2` index on disk.
+    /// currently published `WRSTPIX3` index on disk.
     fn durable_index_meta(&self) -> (u64, u64) {
         let Some(gen_id) = self.published_index else {
             return (0, 1);
@@ -268,7 +268,7 @@ impl Pages {
         let media = FsMedia::open(&self.dir).unwrap();
         let name = format!("pages/index-{gen_id:016x}");
         let header = media.read_range(&name, 0, 24).unwrap();
-        assert_eq!(&header[..8], b"WRSTPIX2");
+        assert_eq!(&header[..8], b"WRSTPIX3");
         let slots = u64::from_le_bytes(header[8..16].try_into().unwrap());
         let min_new_gen = u64::from_le_bytes(header[16..24].try_into().unwrap());
         (slots, min_new_gen)

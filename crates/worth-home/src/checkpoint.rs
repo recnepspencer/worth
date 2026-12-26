@@ -32,7 +32,7 @@ use worth_relational::{BranchRef, CommitGraph, RowSpace};
 /// links. Some flushed trees are built for the pass and dropped
 /// in it (each branch's derived parts); the pass's memo keys nodes by ids
 /// never given out twice, so their reused addresses cannot alias.
-fn flush(
+pub(super) fn flush(
     root: &DbRoot,
     clock: i64,
     declarations: Declarations,
@@ -65,15 +65,15 @@ fn flush(
 
 /// The trees a manifest page records, opened on their cold roots, with a
 /// pin that keeps the page and all it reaches alive while they are held.
-struct Opened {
+pub(super) struct Opened {
     manifest: Manifest,
-    home_rows: RowSpace,
-    graph: CommitGraph,
-    derived: DerivedHeads,
-    pin: Arc<RootPin>,
+    pub(super) home_rows: RowSpace,
+    pub(super) graph: CommitGraph,
+    pub(super) derived: DerivedHeads,
+    pub(super) pin: Arc<RootPin>,
 }
 
-fn open_manifest(
+pub(super) fn open_manifest(
     pages: &Pages,
     top: PageRef,
     declarations: Declarations,
@@ -195,6 +195,22 @@ pub(super) fn seed(
     Ok(top)
 }
 
+pub(super) enum CheckpointMode<'a> {
+    Ordinary,
+    Poll,
+    Reclaim(&'a mut usize),
+}
+
+impl From<bool> for CheckpointMode<'_> {
+    fn from(poll: bool) -> Self {
+        if poll {
+            Self::Poll
+        } else {
+            Self::Ordinary
+        }
+    }
+}
+
 impl Home {
     /// Persists the current root and publishes it as the store's checkpoint,
     /// retiring the WAL it covers; answers the LSN it covers.
@@ -219,15 +235,37 @@ impl Home {
         )
     }
 
+    /// Explicit maintenance pass: flushes the current root and runs full
+    /// reachability reclamation over the page table, compacting the CoW
+    /// index arena and truncating `pages/slots.dat`. Answers the number of
+    /// retired page slots.
+    pub fn reclaim_pages(&self) -> Result<usize, Error> {
+        let pass = admit::<CheckpointOp>(&self.shared.admission)?;
+        self.log_incarnation(&pass)?;
+        let _one = self.checkpoint_guard()?;
+        let mut retired = 0;
+        self.checkpoint_locked(
+            self.writer()?,
+            CheckpointMode::Reclaim(&mut retired),
+            None,
+            |_| Ok(()),
+            |_, (), _, _| Ok(()),
+        )?;
+        Ok(retired)
+    }
+
     /// Capture the suffix during flush and trace, then resplice and finish under the writer.
-    pub(super) fn checkpoint_locked<T, R>(
+    pub(super) fn checkpoint_locked<'m, T, R>(
         &self,
         mut writer: MutexGuard<'_, Writer>,
-        poll: bool,
+        mode: impl Into<CheckpointMode<'m>>,
         mut start: Option<worth_store::ArchiveStart<'_>>,
         trace: impl FnOnce(&DbRoot) -> Result<T, Error>,
         finish: impl FnOnce(PublishedCut, T, &DbRoot, &[(Arc<Staged>, LogPosition)]) -> Result<R, Error>,
     ) -> Result<R, Error> {
+        let mut mode = mode.into();
+        let poll = matches!(mode, CheckpointMode::Poll);
+        let reclaim = matches!(mode, CheckpointMode::Reclaim(_));
         if !writer.root.reference(worth_relational::MAIN)?.is_live() {
             return Err(Error::EffectPosture {
                 branch: worth_relational::MAIN,
@@ -243,13 +281,16 @@ impl Home {
         let base = Arc::clone(&writer.root);
         drop(writer);
         let cold = self
-            .cold_root(&base, lsn, poll, start.as_mut())
+            .cold_root(&base, lsn, poll, start.as_mut(), reclaim)
             .map(|root| (root, trace(&base)));
         let mut writer = self.writer()?;
         // Roll back a failed reservation only between writer cuts.
         drop(start);
         let logged = writer.since_checkpoint.take().unwrap_or_default();
-        let ((mut cold, cut), traced) = cold?;
+        let ((mut cold, cut, retired), traced) = cold?;
+        if let CheckpointMode::Reclaim(slot) = &mut mode {
+            **slot = retired;
+        }
         for (staged, at) in &logged {
             resplice(&mut cold, staged, *at)?;
         }
@@ -270,7 +311,8 @@ impl Home {
         lsn: worth_store::Lsn,
         poll: bool,
         start: Option<&mut worth_store::ArchiveStart<'_>>,
-    ) -> Result<(DbRoot, PublishedCut), Error> {
+        reclaim: bool,
+    ) -> Result<(DbRoot, PublishedCut, usize), Error> {
         let store = &self.shared.store;
         // The clock read now: no later reading is ever earlier, so the
         // mark recorded never runs ahead of what readers were shown.
@@ -283,6 +325,7 @@ impl Home {
         let top = write_body(store.pages(), &body, &links)?;
         let receipt = match start {
             Some(reserved) => reserved.publish_held(&[top])?,
+            None if reclaim => store.reclaim_pages(&[top], lsn)?,
             None if poll => store.try_checkpoint(&[top], lsn)?,
             None => store.checkpoint(&[top], lsn)?,
         };
@@ -303,6 +346,7 @@ impl Home {
                 generation: receipt.generation,
                 authority_floor: opened.manifest.authority_clock,
             },
+            receipt.retired_pages,
         ))
     }
 

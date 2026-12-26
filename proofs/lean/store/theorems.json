@@ -1,5 +1,5 @@
 {
-  "imports": ["StoreBudgetEnvelope", "SealedWalModel", "SealedWalReceipt", "SealedWalChunkedRecovery", "ReclamationSafety", "AuditSequence", "ClusterQuorum", "BlobLiveSet", "SpillEqualitySeam", "SpillDisclosureSeam"],
+  "imports": ["StoreBudgetEnvelope", "SealedWalModel", "SealedWalReceipt", "SealedWalChunkedRecovery", "ReclamationSafety", "AuditSequence", "ClusterQuorum", "BlobLiveSet", "SpillEqualitySeam", "SpillDisclosureSeam", "CowIndexRecovery"],
   "theorems": [
     {"name":"ClusterQuorum.campaign_requires_support","type":"∀ (s : ClusterQuorum.State) (c v : ClusterQuorum.V) (t u : Nat) (a b active : Bool), ClusterQuorum.campaignDecision s c v t u a b active = true → a = true ∧ b = true ∧ active = false ∧ v ≠ c ∧ u < t + 1 ∧ ClusterQuorum.Fresh (s.atV c) (s.atV v)"},
     {"name":"ClusterQuorum.retry_after_refusal","type":"∀ (localTerm durable : Nat), localTerm < durable → ClusterQuorum.observeTerm localTerm durable + 1 = durable + 1"},
@@ -175,7 +175,25 @@
     {"name": "SpillDisclosureSeam.disclosure_vector",
      "type": "List.map SpillDisclosureSeam.code ((SpillDisclosureSeam.read SpillDisclosureSeam.shelf SpillDisclosureSeam.verdicts SpillDisclosureSeam.long).fields.getD []) ++ [(SpillDisclosureSeam.read SpillDisclosureSeam.shelf SpillDisclosureSeam.verdicts SpillDisclosureSeam.short).reads.length, (SpillDisclosureSeam.read SpillDisclosureSeam.shelf SpillDisclosureSeam.verdicts SpillDisclosureSeam.long).reads.length, if SpillDisclosureSeam.read SpillDisclosureSeam.shelf SpillDisclosureSeam.verdicts SpillDisclosureSeam.short = SpillDisclosureSeam.read SpillDisclosureSeam.shelf SpillDisclosureSeam.verdicts SpillDisclosureSeam.long then 1 else 0] = SpillDisclosureSeam.disclosureVector"},
     {"name": "SpillDisclosureSeam.the_twins_are_twins",
-     "type": "SpillDisclosureSeam.Twin SpillDisclosureSeam.shelf SpillDisclosureSeam.shelf SpillDisclosureSeam.verdicts SpillDisclosureSeam.short SpillDisclosureSeam.long"}
+     "type": "SpillDisclosureSeam.Twin SpillDisclosureSeam.shelf SpillDisclosureSeam.shelf SpillDisclosureSeam.verdicts SpillDisclosureSeam.short SpillDisclosureSeam.long"},
+    {"name": "CowIndexRecovery.cow_published_root_always_synced",
+     "type": "∀ {s : CowIndexRecovery.CowState}, CowIndexRecovery.CowReachable s → s.syncedBlocks ≤ s.arena.length ∧ CowIndexRecovery.allSynced s.syncedBlocks s.published.ptrs"},
+    {"name": "CowIndexRecovery.cow_crash_recovery_preserves_mapping",
+     "type": "∀ {s : CowIndexRecovery.CowState}, CowIndexRecovery.CowReachable s → ∀ (group : Nat), CowIndexRecovery.resolvePtrs (s.arena.take s.syncedBlocks) s.published.ptrs group = CowIndexRecovery.resolvePtrs s.arena s.published.ptrs group"},
+    {"name": "CowIndexRecovery.cow_write_never_clobbers_published_blocks",
+     "type": "∀ (s : CowIndexRecovery.CowState) (group value i : Nat), i < s.arena.length → (CowIndexRecovery.appendDirtyGroup s group value).arena[i]? = s.arena[i]?"},
+    {"name": "CowIndexRecovery.cow_ordinary_checkpoint_writes_only_dirty_blocks",
+     "type": "∀ (s : CowIndexRecovery.CowState) (dirty : List (Nat × Nat)), (CowIndexRecovery.applyDirtyGroups s dirty).arena.length = s.arena.length + dirty.length"},
+    {"name": "CowIndexRecovery.replica_wal_never_retired_ahead_of_base",
+     "type": "∀ {base0 : Nat} {s : CowIndexRecovery.ReplicaState}, CowIndexRecovery.ReplicaReachable base0 s → s.walFirst ≤ s.base + 1 ∧ s.base ≤ s.durable ∧ s.durable ≤ s.walTip"},
+    {"name": "CowIndexRecovery.replica_continuity_recoverable_after_crash",
+     "type": "∀ {base0 : Nat} {s : CowIndexRecovery.ReplicaState}, CowIndexRecovery.ReplicaReachable base0 s → ∀ (lsn : Nat), s.base < lsn → lsn ≤ s.durable → (CowIndexRecovery.replicaCrashRecover s).walFirst ≤ lsn ∧ lsn ≤ (CowIndexRecovery.replicaCrashRecover s).walTip"},
+    {"name": "CowIndexRecovery.replica_single_manifest_commit_atomic",
+     "type": "∀ (s : CowIndexRecovery.ReplicaState), (CowIndexRecovery.publishImport (CowIndexRecovery.walImport s)).manifestWrites = s.manifestWrites + 1 ∧ (CowIndexRecovery.publishImport (CowIndexRecovery.walImport s)).durable = s.durable + 1"},
+    {"name": "CowIndexRecovery.cow_recovery_vector_conforms",
+     "type": "CowIndexRecovery.cowTraceAfter CowIndexRecovery.cowInitial = CowIndexRecovery.cowRecoveryVector"},
+    {"name": "CowIndexRecovery.replica_checkpoint_vector_conforms",
+     "type": "CowIndexRecovery.replicaTrace = CowIndexRecovery.replicaCheckpointVector"}
   ],
   "allowed_axioms": []
 }

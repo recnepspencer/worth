@@ -31,11 +31,16 @@ pub(super) fn checkpoint(
         .max(last.saturating_sub(rng.below(3)))
         .min(last);
     let pinned: Vec<PageRef> = process.roots.iter().map(RootPin::root).collect();
-    let (table, retired) = model.plan(&roots, &pinned);
+    let reclaim = rng.below(2) == 0;
+    let (table, retired) = if reclaim {
+        model.plan(&roots, &pinned)
+    } else {
+        (model.live.clone(), 0)
+    };
     trace.op(
         step,
         format_args!(
-            "checkpoint roots={roots:?} through={through} (last {last}) pinned={pinned:?}"
+            "checkpoint(reclaim={reclaim}) roots={roots:?} through={through} (last {last}) pinned={pinned:?}"
         ),
     );
     model.candidate = Some(Published {
@@ -44,13 +49,17 @@ pub(super) fn checkpoint(
         table: table.clone(),
     });
     let receipt = crashed(
-        store.checkpoint(&roots, worth_store::Lsn::new(through)),
+        if reclaim {
+            store.reclaim_pages(&roots, worth_store::Lsn::new(through))
+        } else {
+            store.checkpoint(&roots, worth_store::Lsn::new(through))
+        },
         "checkpoint",
     )?;
     assert_eq!(receipt.lsn.get(), through, "checkpoint cut");
     assert_eq!(
         receipt.retired_pages, retired,
-        "checkpoint retires exactly the pages neither reachable nor pinned"
+        "reclaim={reclaim}: retired pages match model"
     );
     model.candidate = None;
     model.published = Published {

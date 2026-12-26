@@ -12,7 +12,7 @@ use worth_exec::{unbounded_budget, ExecutionBudget, ExecutionRequestPolicy};
 use worth_id::HomeId;
 use worth_query_decl::WorthAction;
 use worth_relational::RolloutPosture;
-use worth_store::{SharedCachePool, StorageBudgetEnvelope, TailFence};
+use worth_store::{ReplicaConfig, SharedCachePool, StorageBudgetEnvelope, TailFence};
 use worth_value::{Clock, KeyProvider, SystemClock};
 
 use crate::memo::MemoBudget;
@@ -65,6 +65,7 @@ pub struct HomeConfig {
     pub(crate) rollout: RolloutPosture,
     max_commit_bytes: u64,
     tail_fence: TailFence,
+    replica: ReplicaConfig,
 }
 
 const MIB: u64 = 1 << 20;
@@ -104,6 +105,7 @@ impl HomeConfig {
             effect_retry: None,
             max_commit_bytes: worth_store::DEFAULT_MAX_COMMIT_BYTES,
             tail_fence: TailFence::ManifestPinned,
+            replica: ReplicaConfig::default(),
         }
     }
 
@@ -299,6 +301,13 @@ impl HomeConfig {
         self
     }
 
+    /// Configures read-replica checkpoint cadence and WAL retirement.
+    #[must_use]
+    pub fn replica(mut self, replica: ReplicaConfig) -> Self {
+        self.replica = replica;
+        self
+    }
+
     /// The home's clock.
     pub fn clock(&self) -> &Arc<dyn Clock> {
         &self.clock
@@ -316,6 +325,7 @@ impl HomeConfig {
             .live_capacity(self.live_capacity)
             .with_max_commit_bytes(self.max_commit_bytes)
             .tail_fence(self.tail_fence)
+            .replica(self.replica)
             .rollout(self.rollout);
         match self.effect_retry {
             Some(policy) => config.effect_retry(policy),

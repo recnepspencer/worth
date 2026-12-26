@@ -125,6 +125,14 @@ impl Pages {
             .map_err(|_| Error::Schema("home pages already active"))
     }
 
+    /// Binds writable page and blob handles once on a replica's recovering
+    /// page handle so periodic replica checkpoints can flush resident nodes.
+    pub fn activate_handles(&self, pages: PagedNodeStore, blobs: BlobStore) {
+        if let Backing::Home { writers, .. } = &self.shared.backing {
+            drop(writers.set((pages, blobs)));
+        }
+    }
+
     pub fn writer(&self) -> Result<&PagedNodeStore, Error> {
         match &self.shared.backing {
             Backing::Standalone(store) => Ok(store),

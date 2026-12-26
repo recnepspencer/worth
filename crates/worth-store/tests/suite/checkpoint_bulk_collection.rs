@@ -77,11 +77,11 @@ fn wide_shared_dag_checkpoint_retires_exact_unreachable_set_with_pins_and_concur
     );
     *store_slot.lock().unwrap() = None;
 
-    // Drop pin and checkpoint with both new_root and concurrent page.
+    // Drop pin and run explicit page reclamation with both new_root and concurrent page.
     drop(pin);
     drop(store.commit(b"v3", Durability::StrictFullSync, ()).unwrap());
     let r2 = store
-        .checkpoint(&[new_root, concurrent], store.last_lsn())
+        .reclaim_pages(&[new_root, concurrent], store.last_lsn())
         .unwrap();
     assert_eq!(
         r2.retired_pages, 601,

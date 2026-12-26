@@ -31,6 +31,7 @@ pub(crate) mod recover;
 mod scrub;
 mod segment;
 mod store;
+mod stream;
 mod writer;
 
 pub use gc::{ReclaimLimits, ReclaimReport};
@@ -40,6 +41,7 @@ pub use reader::{BlobPin, BlobReader};
 pub use scrub::ScrubReport;
 pub use store::BlobStore;
 pub(crate) use store::{BlobSettings, EpochGate};
+pub use stream::{BlobTransferNeed, BlobTransferOffer};
 pub use writer::BlobWriter;
 
 use std::fmt;

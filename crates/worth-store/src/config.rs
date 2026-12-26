@@ -21,6 +21,42 @@ const MIN_BLOB_BATCH_BYTES: usize = 64 << 10;
 const DEFAULT_BLOB_SEGMENT_BYTES: u64 = 64 << 20;
 const MIN_BLOB_SEGMENT_BYTES: u64 = 128 << 10;
 const DEFAULT_BLOB_COMPACT_DEAD_PERCENT: u8 = 50;
+/// Default number of imported records between automatic replica checkpoints.
+pub const DEFAULT_REPLICA_CHECKPOINT_EVERY_RECORDS: usize = 1024;
+
+/// Configuration for read-replica checkpointing and WAL retirement.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ReplicaConfig {
+    checkpoint_every_records: usize,
+}
+
+impl Default for ReplicaConfig {
+    fn default() -> Self {
+        Self {
+            checkpoint_every_records: DEFAULT_REPLICA_CHECKPOINT_EVERY_RECORDS,
+        }
+    }
+}
+
+impl ReplicaConfig {
+    pub const fn new() -> Self {
+        Self {
+            checkpoint_every_records: DEFAULT_REPLICA_CHECKPOINT_EVERY_RECORDS,
+        }
+    }
+
+    /// Checkpoint the replica and retire covered WAL segments every `records`
+    /// imported commits (`0` disables automatic periodic checkpoints).
+    #[must_use]
+    pub const fn checkpoint_every_records(mut self, records: usize) -> Self {
+        self.checkpoint_every_records = records;
+        self
+    }
+
+    pub const fn checkpoint_interval(self) -> usize {
+        self.checkpoint_every_records
+    }
+}
 
 /// The settings of one store.
 ///
@@ -38,6 +74,7 @@ pub struct StoreConfig {
     pub(crate) blob: BlobSettings,
     pub(crate) max_commit_bytes: u64,
     pub(crate) tail_fence: TailFence,
+    pub(crate) replica: ReplicaConfig,
 }
 
 impl StoreConfig {
@@ -61,6 +98,7 @@ impl StoreConfig {
             },
             max_commit_bytes: DEFAULT_MAX_COMMIT_BYTES,
             tail_fence: TailFence::ManifestPinned,
+            replica: ReplicaConfig::default(),
         }
     }
 
@@ -140,6 +178,16 @@ impl StoreConfig {
 
     pub fn tail_fence(&self) -> TailFence {
         self.tail_fence
+    }
+
+    /// Configures replica checkpoint cadence and WAL retirement.
+    pub fn with_replica(mut self, replica: ReplicaConfig) -> Self {
+        self.replica = replica;
+        self
+    }
+
+    pub fn replica(&self) -> ReplicaConfig {
+        self.replica
     }
 
     pub fn home(&self) -> HomeId {

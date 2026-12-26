@@ -67,8 +67,8 @@ pub use archive::{
 };
 pub use backup_id::BackupId;
 pub use blob::{
-    BlobId, BlobInventory, BlobPin, BlobReader, BlobStore, BlobWriter, LeaseId, ReclaimLimits,
-    ReclaimReport, ScrubReport,
+    BlobId, BlobInventory, BlobPin, BlobReader, BlobStore, BlobTransferNeed, BlobTransferOffer,
+    BlobWriter, LeaseId, ReclaimLimits, ReclaimReport, ScrubReport,
 };
 pub use cache::{
     CacheStats, SharedCachePool, StorageBudgetEnvelope, StorageRequest, StorageUsage, CACHE_SHARDS,
@@ -78,7 +78,10 @@ pub use cluster::{
     AppendReply, AppendRequest, ClusterLeaderToken, ClusterSnapshot, ClusterStatus, ClusterStore,
     PreVote, PreVoteRequest, QuorumCommitted, ReadIndex, RequestVote, Vote,
 };
-pub use config::{StoreConfig, DEFAULT_MAX_COMMIT_BYTES, MAX_PROTOCOL_COMMIT_BYTES};
+pub use config::{
+    ReplicaConfig, StoreConfig, DEFAULT_MAX_COMMIT_BYTES, DEFAULT_REPLICA_CHECKPOINT_EVERY_RECORDS,
+    MAX_PROTOCOL_COMMIT_BYTES,
+};
 pub use crc32c::crc32c;
 pub use durability::{
     AppendFailure, Commit, Durability, DurablyCommitted, Lsn, PendingCommit, TailFence,

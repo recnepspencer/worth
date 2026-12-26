@@ -1,9 +1,8 @@
 //! Root pins: which page roots reachability collection must keep.
 //!
 //! A pin moves `Active -> Expiring -> Expired` and never reaches `Expired`
-//! while a reader loan or a child pin is live, so a reader that borrowed a
-//! root never loses it to collection (`StoreGCPinSafety`,
-//! `LeaseExpiryNoReaderLoss`).
+//! while a reader loan is live, so a reader that borrowed a root never loses
+//! it to collection (`StoreGCPinSafety`, `LeaseExpiryNoReaderLoss`).
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
@@ -22,20 +21,17 @@ verus_items! {
     pub(crate) enum PinTransitionError {
         DuplicatePinId,
         PinNotFound,
-        ParentPinNotActive,
         LeaseNotActive,
         CounterOverflow,
     }
 
-    /// One pin: the root it protects, its optional parent and its live loans.
+    /// One pin: the root it protects and its live reader loans.
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     pub(crate) struct PinRecord {
         pub(crate) pin_id: u64,
         pub(crate) root_id: u64,
-        pub(crate) parent_pin_id: Option<u64>,
         pub(crate) state: PinLifecycleState,
         pub(crate) active_reader_loans: u64,
-        pub(crate) live_child_pins: u64,
     }
 
     /// The pin table every root pin and reader loan goes through.
@@ -71,8 +67,7 @@ verus! {
                 ==> self.entries@[i].pin_id != self.entries@[j].pin_id)
             && (forall|i: int|
                 0 <= i < self.entries@.len() && self.entries@[i].state == PinLifecycleState::Expired
-                ==> self.entries@[i].active_reader_loans == 0
-                    && self.entries@[i].live_child_pins == 0)
+                ==> self.entries@[i].active_reader_loans == 0)
         }
 
         pub(crate) open spec fn spec_entry_at(&self, idx: int) -> PinRecord {
@@ -204,8 +199,7 @@ verus_method! {
             };
             assert forall|i: int|
                 0 <= i < self.entries@.len() && self.entries@[i].state == PinLifecycleState::Expired
-                implies self.entries@[i].active_reader_loans == 0
-                    && self.entries@[i].live_child_pins == 0 by {
+                implies self.entries@[i].active_reader_loans == 0 by {
                 assert(self.entries@[i] == before[if i < at { i } else { i + 1 }]);
             };
             assert forall|r: u64| old(self).spec_root_protected(r)

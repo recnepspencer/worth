@@ -99,16 +99,16 @@ fn checkpoint_truncates_slots_tail_and_blocks_stale_references_on_fs_media() {
     // it to slot 0 so the entire tail trims down to 1 slot.
     let small_a = store.pages().write(b"small-a", &[]).unwrap();
     drop(store.commit(b"v2", Durability::StrictFullSync, ()).unwrap());
-    let r1 = store.checkpoint(&[small_a], store.last_lsn()).unwrap();
+    let r1 = store.reclaim_pages(&[small_a], store.last_lsn()).unwrap();
     assert_eq!(r1.retired_pages, 257);
 
-    // Slot 0 is now free; writing `small_b` reuses slot 0, and checkpointing
+    // Slot 0 is now free; writing `small_b` reuses slot 0, and reclaiming
     // with only `small_b` retires `small_a` at slot 257 and trims slots 1..=257.
     let small_b = store.pages().write(b"small-b", &[]).unwrap();
     assert_eq!(small_b.slot(), 0);
     assert!(small_b.generation() > old_leaves[0].generation());
     drop(store.commit(b"v3", Durability::StrictFullSync, ()).unwrap());
-    store.checkpoint(&[small_b], store.last_lsn()).unwrap();
+    store.reclaim_pages(&[small_b], store.last_lsn()).unwrap();
 
     let shrunk = slots_len(&dir);
     assert_eq!(

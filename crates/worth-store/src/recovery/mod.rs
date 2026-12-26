@@ -16,8 +16,8 @@
 mod reader;
 mod repair;
 pub(crate) mod scan;
-pub(crate) use repair::repair_tail;
-use repair::{find_indexes, publish, unsealed};
+pub(crate) use repair::{find_indexes, repair_tail};
+use repair::{publish, unsealed};
 pub(crate) use scan::scan as scan_log;
 
 pub use reader::RecoveryReader;
@@ -181,6 +181,7 @@ pub(crate) struct PendingRecovery {
     previous: Manifest,
     tail: TailWriter,
     scan: WalScan,
+    arena: Option<u64>,
     pub(crate) epoch: RecoveryEpoch,
 }
 
@@ -240,12 +241,14 @@ pub(crate) fn inspect(
         });
     }
     let table = load_pages(media, &previous)?;
+    let arena = table.arena();
     let epoch = RecoveryEpoch::new(previous.epoch).next()?;
     Ok((
         PendingRecovery {
             previous,
             tail,
             scan,
+            arena,
             epoch,
         },
         table,
@@ -264,9 +267,10 @@ fn reserve(media: &dyn Media, admitted: AdmittedRepair) -> Result<Recovered, Err
         previous,
         mut tail,
         scan,
+        arena,
         epoch,
     } = pending;
-    let indexes = find_indexes(media, &previous)?;
+    let indexes = find_indexes(media, &previous, arena)?;
     let clean = match scan.repair {
         TailRepair::Clean { segment } => Some(segment),
         TailRepair::Truncate { .. } | TailRepair::Recreate { .. } | TailRepair::Create { .. } => {

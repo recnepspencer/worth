@@ -1,5 +1,6 @@
 //! Import-only ownership. Never return Store, writable pages or a blob
 //! writer from this open, including during incomplete installation.
+mod checkpoint;
 mod extension;
 mod parts;
 mod resume;
@@ -8,12 +9,13 @@ mod transfer;
 use crate::archive::Scratch;
 use crate::enrollment::replica::{ReplicaEnrollment, Role};
 use crate::manifest::{Manifest, MANIFEST_NAME};
-use crate::media::{read_all, sync_full, FusedMedia};
-use crate::recovery::{load_pages, repair_tail, scan::scan};
-use crate::wal::{WalLog, WAL_DIR};
+use crate::media::{read_all, FusedMedia};
+use crate::recovery::{find_indexes, load_pages, repair_tail, scan::scan_to};
+use crate::wal::{Segment, WalLog};
 use crate::{
     BlobCharges, BlobStore, DirectoryMode, Error, Media, PageRef, PagedNodeStore, RecoveredRecord,
-    RecoveryReader, ReplicaBinding, ReplicaPoint, Store, StoreConfig, StoreSource, VerifiedChain,
+    RecoveryReader, ReplicaBinding, ReplicaConfig, ReplicaPoint, Store, StoreConfig, StoreSource,
+    VerifiedChain,
 };
 pub use parts::REPLICA_PART_BYTES;
 pub use resume::{HeldParts, ReplicaResume};
@@ -29,6 +31,8 @@ pub enum ReseedReason {
 pub struct ReplicaStore {
     media: Arc<FusedMedia>,
     open_wal: Option<crate::store::OpenWal>,
+    replica_config: ReplicaConfig,
+    records_since_checkpoint: usize,
     state: ReplicaEnrollment,
     received: Option<ReplicaPoint>,
     /// The offer whose parts are staging, until a publish supersedes it.
@@ -46,6 +50,7 @@ impl ReplicaStore {
     ) -> Result<(Self, Vec<RecoveredRecord>), Error> {
         // A source and a same-Home copy must not alias cache keys.
         let home = config.home;
+        let replica_config = config.replica();
         let mut config = config;
         config.pool = None;
         let crate::store::Opening {
@@ -64,6 +69,8 @@ impl ReplicaStore {
         let mut store = Self {
             media,
             open_wal: Some(open_wal),
+            replica_config,
+            records_since_checkpoint: 0,
             state,
             received: None,
             staging: None,
@@ -111,7 +118,6 @@ impl ReplicaStore {
                 base: ReplicaPoint::default(),
                 durable: ReplicaPoint::default(),
                 token: [0; 32],
-                prepared: None,
             });
             media.atomic_replace(MANIFEST_NAME, &m.encode()?)?;
             m
@@ -128,42 +134,39 @@ impl ReplicaStore {
     fn restart(&mut self) -> Result<Vec<RecoveredRecord>, Error> {
         let m = &self.manifest;
         let media = self.media.as_ref();
-        let scan = scan(media, m)?;
+        let scan = scan_to(media, m, Some(m.durable_through))?;
         let stream = self.state.binding.stream(m.home);
         let mut point = self.state.base;
         for r in &scan.records {
             point = point.next(stream, r)?;
-            if point.lsn == m.durable_through && point != self.state.durable {
-                return Err(Error::ArchiveDiverged);
-            }
         }
-        let mut state = self.state;
-        if point != state.durable {
-            let (_, token) = state
-                .prepared
-                .filter(|(p, _)| *p == point)
-                .ok_or(Error::ArchiveDiverged)?;
-            let segment = scan.chain.last().ok_or(Error::ArchiveDiverged)?;
-            sync_full(media, &segment.name())?;
-            media.sync_namespace(WAL_DIR)?;
-            state.durable = point;
-            state.token = token;
+        if point != self.state.durable {
+            return Err(Error::ArchiveDiverged);
+        }
+        // Remove retired or uncommitted segments before recreating any empty tip.
+        for &index in &scan.stale {
+            media.remove(
+                &Segment {
+                    index,
+                    first_lsn: 0,
+                }
+                .name(),
+            )?;
+        }
+        for name in &find_indexes(media, m, None)?.unpublished {
+            media.remove(name)?;
         }
         let (mut tip, _) = repair_tail(media, m.home, &scan)?;
         tip.ends = scan.ends;
         let open = self.open_wal.take().ok_or(Error::ReplicaRole)?;
         self.wal = Some(open(tip));
-        if state.prepared.take().is_some() {
-            self.publish(state)?;
-        }
+        self.records_since_checkpoint = scan.records.len();
         Ok(scan.records)
     }
     fn publish(&mut self, state: ReplicaEnrollment) -> Result<(), Error> {
         let mut next = self.manifest.clone();
         next.replica = Some(state);
-        next.epoch = next
-            .epoch
-            .max(state.prepared.map_or(state.durable.epoch, |(p, _)| p.epoch));
+        next.epoch = next.epoch.max(state.durable.epoch);
         next.durable_through = state.durable.lsn;
         self.media.atomic_replace(MANIFEST_NAME, &next.encode()?)?;
         self.manifest = next;
@@ -208,13 +211,13 @@ impl ReplicaStore {
         token: [u8; 32],
         inspect: impl FnOnce(&VerifiedChain) -> Result<(), E>,
     ) -> Result<(), E> {
-        if let Some((chain, point)) = self.base(bytes, token)? {
+        if let Some((chain, point)) = self.unpack_base(bytes, token)? {
             inspect(&chain)?;
             self.install_checked(chain, point, token)?;
         }
         Ok(())
     }
-    fn base(
+    fn unpack_base(
         &mut self,
         bytes: &[u8],
         token: [u8; 32],
@@ -237,10 +240,22 @@ impl ReplicaStore {
             };
             let media: Arc<dyn Media> = self.media.clone();
             let scratch = Scratch::Media(&media, parts::STAGING_DIR);
-            let chain = crate::BackupArchive::unpack_base(&mut stream.reader(), limits, scratch)?;
+            let target = (self.state.role == Role::InstallingReplica).then_some(&self.blobs);
+            let chain = crate::BackupArchive::unpack_base_into(
+                &mut stream.reader(),
+                limits,
+                scratch,
+                target,
+            )?;
             (chain, Some(part.point))
         } else {
-            let chain = crate::BackupArchive::unpack_base(&mut input.rest(), limits, Scratch::Ram)?;
+            let target = (self.state.role == Role::InstallingReplica).then_some(&self.blobs);
+            let chain = crate::BackupArchive::unpack_base_into(
+                &mut input.rest(),
+                limits,
+                Scratch::Ram,
+                target,
+            )?;
             (chain, None)
         };
         let base = chain.base();
@@ -274,13 +289,15 @@ impl ReplicaStore {
     ) -> Result<(), Error> {
         let base = chain.base();
         let cut = base.receipt().cut;
-        chain
-            .blobs()
-            .copy_blobs(base.blobs().keys().copied(), &self.blobs)?;
+        if !Arc::ptr_eq(&chain.blobs().inner, &self.blobs.inner) {
+            chain
+                .blobs()
+                .copy_blobs(base.blobs().keys().copied(), &self.blobs)?;
+        }
         let _pins = self.blobs.pin_charges(base.blobs())?;
         self.blobs.persist_index()?;
         let top = base.rehydrate(&self.pages, ReplicaTransfer::limits())?;
-        self.pages.checkpoint(&[top], 1)?;
+        let ckpt = self.pages.checkpoint(&[top], 1)?;
         self.manifest.roots = vec![top];
         self.manifest.page_index = 1;
         self.manifest.checkpoint_generation = cut.generation;
@@ -293,7 +310,7 @@ impl ReplicaStore {
             role: Role::Replica,
             ..self.state
         })?;
-        self.pages.published(0)?;
+        self.pages.published(0, ckpt)?;
         self.restart()?;
         Ok(())
     }

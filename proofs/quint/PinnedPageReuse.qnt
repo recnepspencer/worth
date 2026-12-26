@@ -27,9 +27,9 @@
 // - DropsGenFloor: truncating trailing free slots advances persisted
 //   `min_new_generation` strictly above every trimmed generation so
 //   post-crash extension never re-mints a retired `(slot, gen)`.
-//   `finish` in crates/worth-store/src/pages/index_encode.rs
+//   `encode_compacted` in crates/worth-store/src/pages/cow_reclaim.rs
 // - IndexesUnwritten: a page is in its slot before an index names it.
-//   `write_index` in crates/worth-store/src/pages/node_store.rs
+//   `checkpoint` in crates/worth-store/src/pages/node_store.rs
 // - InstallsRetired: a read from the media enters the cache only if its page
 //   is still live.
 //   `read` in crates/worth-store/src/pages/node_store.rs
@@ -51,15 +51,16 @@
 //
 // Modeled Rust paths:
 // - crates/worth-store/src/pages/node_store.rs: write, read, pin_root,
-//   checkpoint, write_index, published, abandoned, linkable;
+//   checkpoint, reclaim, published, abandoned, linkable;
 // - crates/worth-store/src/pages/write_back.rs: write_back;
 // - crates/worth-store/src/pages/table.rs: live, commit_published,
-//   encode_index, open_index;
+//   open_index;
 // - crates/worth-store/src/pages/table/allocation.rs: allocate, readmit;
 // - crates/worth-store/src/pages/table/retained.rs: supersede, retain,
 //   readable_end;
 // - crates/worth-store/src/store/snapshot.rs: open_snapshot;
-// - crates/worth-store/src/pages/index_encode.rs: finish;
+// - crates/worth-store/src/pages/cow_reclaim.rs: encode_compacted;
+// - crates/worth-store/src/pages/cow_encode.rs: encode_incremental;
 // - crates/worth-store/src/pages/collection.rs: reachable, retirement_plan;
 // - crates/worth-store/src/pages/pins.rs: RootPin;
 // - crates/worth-store/src/checkpoint.rs: checkpoint_inner.
@@ -259,7 +260,7 @@ module PinnedPageReuse {
     }) }
   }
 
-  // `write_back` of one page. The slots sync once, in `write_index`,
+  // `write_back` of one page. The slots sync once, in `checkpoint`,
   // before an index names it; a crash keeps a page no durable index names
   // or loses it, and either way no reader can reach it.
   pure def writtenBack(w: St, slot: int): St =
@@ -273,7 +274,7 @@ module PinnedPageReuse {
   pure def retired(w: St, retiring: Set[int]): St = { ...w, retiring: Set(),
     pages: SLOTS.mapBy(k => if (retiring.contains(k)) { ...w.pages.get(k), live: false } else w.pages.get(k)),
     frames: SLOTS.mapBy(k => if (retiring.contains(k)) noBytes else w.frames.get(k)) }
-  // `PagesInner::checkpoint` + `IndexBuilder::finish`: plan, write back,
+  // `PagedNodeStore::reclaim` + `cow_reclaim::encode_compacted`: plan, write back,
   // trim trailing free/retiring slots, advance `minNewGen`, and write index.
   pure def plan(w: St): St = if (w.planned or w.head == noRef) w else {
     val roots = Set(w.head).union(READERS.filter(i => w.readers.get(i).held and defect != "ignore-pins")

@@ -28,6 +28,7 @@ mod suite {
     mod checksums;
     mod chunked_wal;
     mod cold_paging;
+    mod cow_index_crash_matrix;
     mod crash_recovery;
     mod durability_tiers;
     mod formal_vectors;
@@ -43,6 +44,7 @@ mod suite {
     mod recovery_oracle;
     mod recursive_recovery;
     mod refusal_specs;
+    mod replica_checkpoint_and_streaming;
     pub mod seed;
     mod snapshot_readers;
     mod tail_truncation_recovery;

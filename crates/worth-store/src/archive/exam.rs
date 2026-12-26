@@ -96,12 +96,12 @@ impl BackupArchive {
         self.send_inventory(ns, count, &mut output)
     }
 
-    /// Reads a packed base from `src` to its end, staging its objects and
-    /// the verified blob store in `scratch`.
-    pub(crate) fn unpack_base(
+    /// Reads a packed base from `src` to its end, streaming verified chunks into `target` if supplied.
+    pub(crate) fn unpack_base_into(
         src: &mut dyn Read,
         limits: RecoveryLimits,
         scratch: Scratch<'_>,
+        target: Option<&crate::BlobStore>,
     ) -> Result<VerifiedChain, Error> {
         let archive = Self::scratch_in(scratch)?;
         let mut input = Input {
@@ -112,7 +112,7 @@ impl BackupArchive {
         };
         let base = input.base(&archive)?;
         archive.unpack_inventory(&hex(&base.id.attempt), base.parts, src, limits)?;
-        archive.verify_base_in(base.id, limits, scratch)
+        archive.verify_base_into(base.id, limits, target, scratch)
     }
 
     pub(super) fn unpack_inventory(

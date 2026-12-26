@@ -1,13 +1,17 @@
-//! Gate: `Store::checkpoint` loads the published `WRSTPIX2` page index in a
-//! single sequential pass without `BlockCache` thrashing or read amplification,
-//! and uncheckpointed rolled blob segments reopen from post-sync `.idx` files
-//! plus bounded buffered active-tail scanning.
+//! Gate: `Store::checkpoint` writes `O(changed_blocks)` copy-on-write 4 KiB
+//! index blocks (`WRSTPIX3`) independent of total home size, never blocks
+//! concurrent frame-cache hits while `Media::sync` runs, and uncheckpointed
+//! rolled blob segments reopen from post-sync `.idx` files.
 
 use std::fs;
-use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Barrier};
 
 use store_perf_court::TalliedMedia;
-use worth_store::{Durability, FsMedia, Media, PageRef, RamDisk, RamMedia, Store};
+use worth_store::{
+    AchievedDurability, Durability, Error, FsMedia, Media, MediaCounterObserver, PageRef, RamDisk,
+    RamMedia, ReaderExclusion, Store, SyncStrength, WriterLease,
+};
 
 use crate::{config, scratch_dir};
 
@@ -39,7 +43,9 @@ fn build_wide_dag(media: impl Media + 'static, rounds: usize, leaves: usize) -> 
     prev.expect("at least one round")
 }
 
-fn measure_checkpoint_index_reads(media: impl Media + 'static, index_len: u64) -> (u64, u64) {
+/// Measures reads and writes performed by a 1-page incremental CoW checkpoint
+/// on a freshly cold-reopened home.
+fn measure_incremental_checkpoint_io(media: impl Media + 'static) -> (u64, u64, u64) {
     let tallied = TalliedMedia::new(media);
     let tally = tallied.tally();
     let (store, recovery) = Store::open(tallied, config()).unwrap();
@@ -57,56 +63,156 @@ fn measure_checkpoint_index_reads(media: impl Media + 'static, index_len: u64) -
     let before_counters = store.media_counters();
     store.checkpoint(&[fresh], store.last_lsn()).unwrap();
     let spent_tally = tally().since(&before_tally);
-    let spent_bytes = store.media_counters().since(&before_counters).read_bytes;
-    let index_reads = spent_tally.count("read", "pages/index");
-    assert!(
-        index_reads <= 1,
-        "checkpoint read pages/index {index_reads} times (expected single sequential bulk read)"
+    let spent = store.media_counters().since(&before_counters);
+    let block_writes = spent_tally.count("write", "pages/blocks");
+    assert_eq!(
+        block_writes, 1,
+        "1-page update should append dirty CoW blocks in one write_at (got {block_writes})"
     );
-    assert!(
-        spent_bytes <= index_len + 4096,
-        "checkpoint amplified reads: {spent_bytes} B read for {index_len} B index"
-    );
-    (index_reads, spent_bytes)
-}
-
-fn published_index_len_ram(disk: &RamDisk) -> u64 {
-    let media = RamMedia::new(disk);
-    let name = media
-        .list("pages")
-        .unwrap()
-        .into_iter()
-        .find(|n| n.starts_with("index-"))
-        .expect("published index");
-    media.stat(&format!("pages/{name}")).unwrap().unwrap()
-}
-
-fn published_index_len_fs(dir: &Path) -> u64 {
-    fs::read_dir(dir.join("pages"))
-        .unwrap()
-        .flatten()
-        .find(|e| e.file_name().to_string_lossy().starts_with("index-"))
-        .expect("published index")
-        .metadata()
-        .unwrap()
-        .len()
+    (spent.read_bytes, spent.write_bytes, block_writes)
 }
 
 #[test]
-fn checkpoint_reads_index_sequentially_without_amplification_at_1x_and_10x() {
-    for (rounds, leaves) in [(40, 10), (40, 100)] {
-        let disk = RamDisk::new();
-        build_wide_dag(RamMedia::new(&disk), rounds, leaves);
-        let len = published_index_len_ram(&disk);
-        let (reads, _) = measure_checkpoint_index_reads(RamMedia::new(&disk), len);
-        assert_eq!(reads, 1, "rounds={rounds} leaves={leaves}");
-    }
+fn incremental_cow_checkpoint_writes_scale_with_changed_blocks_at_1x_and_10x() {
+    let disk_1x = RamDisk::new();
+    build_wide_dag(RamMedia::new(&disk_1x), 40, 10); // ~440 pages
+    let (reads_1x, writes_1x, _) = measure_incremental_checkpoint_io(RamMedia::new(&disk_1x));
 
-    let dir = scratch_dir("checkpoint-bulk-10x");
+    let disk_10x = RamDisk::new();
+    build_wide_dag(RamMedia::new(&disk_10x), 40, 100); // ~4,040 pages (10x)
+    let (reads_10x, writes_10x, _) = measure_incremental_checkpoint_io(RamMedia::new(&disk_10x));
+
+    // A 1-page update touches 1 leaf block + 1 internal block (8 KiB) + <= 4 KiB
+    // index root + 4 KiB page slot + small WAL/manifest — flat between 1x and 10x.
+    assert!(
+        writes_10x <= writes_1x + 4096,
+        "10x home checkpoint rewrote full index instead of O(changed_blocks): \
+         1x={writes_1x} B vs 10x={writes_10x} B"
+    );
+    assert!(
+        writes_10x <= 32 * 1024,
+        "1-page CoW checkpoint wrote too many bytes on 4,040-page home: {writes_10x} B"
+    );
+    assert!(
+        reads_10x <= reads_1x + 8192,
+        "10x home incremental checkpoint amplified reads: 1x={reads_1x} B vs 10x={reads_10x} B"
+    );
+
+    // Same O(changed_blocks) write bound on real FsMedia.
+    let dir = scratch_dir("checkpoint-cow-10x");
     build_wide_dag(FsMedia::open(&dir).unwrap(), 40, 100);
-    let len = published_index_len_fs(&dir);
-    let (reads, _) = measure_checkpoint_index_reads(FsMedia::open(&dir).unwrap(), len);
-    assert_eq!(reads, 1);
+    let (_, fs_writes_10x, _) = measure_incremental_checkpoint_io(FsMedia::open(&dir).unwrap());
+    assert!(
+        fs_writes_10x <= 32 * 1024,
+        "1-page CoW checkpoint on FsMedia wrote {fs_writes_10x} B (expected <= 32 KiB)"
+    );
+}
+
+struct SyncBarrierMedia {
+    inner: RamMedia,
+    armed: Arc<AtomicBool>,
+    in_sync: Arc<Barrier>,
+    release: Arc<Barrier>,
+}
+
+impl Media for SyncBarrierMedia {
+    fn lock(&self) -> Result<WriterLease, Error> {
+        self.inner.lock()
+    }
+    fn exclude_readers(&self, name: &str) -> Result<Option<ReaderExclusion>, Error> {
+        self.inner.exclude_readers(name)
+    }
+    fn read_range(&self, name: &str, offset: u64, len: usize) -> Result<Vec<u8>, Error> {
+        self.inner.read_range(name, offset, len)
+    }
+    fn write_at(&self, name: &str, offset: u64, bytes: &[u8]) -> Result<(), Error> {
+        self.inner.write_at(name, offset, bytes)
+    }
+    fn append(&self, name: &str, bytes: &[u8]) -> Result<u64, Error> {
+        self.inner.append(name, bytes)
+    }
+    fn sync(&self, name: &str, strength: SyncStrength) -> Result<AchievedDurability, Error> {
+        if name.starts_with("pages/blocks-") && self.armed.swap(false, Ordering::SeqCst) {
+            self.in_sync.wait();
+            self.release.wait();
+        }
+        self.inner.sync(name, strength)
+    }
+    fn sync_namespace(&self, dir: &str) -> Result<(), Error> {
+        self.inner.sync_namespace(dir)
+    }
+    fn atomic_replace(&self, name: &str, bytes: &[u8]) -> Result<(), Error> {
+        self.inner.atomic_replace(name, bytes)
+    }
+    fn truncate(&self, name: &str, len: u64) -> Result<(), Error> {
+        self.inner.truncate(name, len)
+    }
+    fn remove(&self, name: &str) -> Result<(), Error> {
+        self.inner.remove(name)
+    }
+    fn list(&self, dir: &str) -> Result<Vec<String>, Error> {
+        self.inner.list(dir)
+    }
+    fn stat(&self, name: &str) -> Result<Option<u64>, Error> {
+        self.inner.stat(name)
+    }
+    fn observer(&self) -> MediaCounterObserver {
+        self.inner.observer()
+    }
+}
+
+#[test]
+fn concurrent_frame_cache_reads_never_stall_while_checkpoint_fsync_blocks() {
+    let disk = RamDisk::new();
+    let armed = Arc::new(AtomicBool::new(false));
+    let in_sync = Arc::new(Barrier::new(2));
+    let release = Arc::new(Barrier::new(2));
+    let media = SyncBarrierMedia {
+        inner: RamMedia::new(&disk),
+        armed: Arc::clone(&armed),
+        in_sync: Arc::clone(&in_sync),
+        release: Arc::clone(&release),
+    };
+    let (store, _) = Store::open(media, config()).unwrap();
+    let store = Arc::new(store);
+
+    let warm = store.pages().write(b"hot-cached-page", &[]).unwrap();
+    drop(
+        store
+            .commit(b"seed", Durability::StrictFullSync, ())
+            .unwrap(),
+    );
+    store.checkpoint(&[warm], store.last_lsn()).unwrap();
+    // Ensure `warm` is hot in the frame cache.
+    assert_eq!(&*store.pages().read(warm).unwrap(), b"hot-cached-page");
+
+    let dirty = store.pages().write(b"new-root", &[warm]).unwrap();
+    drop(
+        store
+            .commit(b"update", Durability::StrictFullSync, ())
+            .unwrap(),
+    );
+
+    // Park checkpoint inside `Media::sync("pages/blocks-...")`; if the page mutex
+    // were held across sync/encoding, every read below would deadlock on the barrier.
+    armed.store(true, Ordering::SeqCst);
+    let ckpt_store = Arc::clone(&store);
+    let ckpt = std::thread::spawn(move || ckpt_store.checkpoint(&[dirty], ckpt_store.last_lsn()));
+
+    in_sync.wait();
+    let before_reads = store.media_counters().reads;
+    for _ in 0..256 {
+        assert_eq!(&*store.pages().read(warm).unwrap(), b"hot-cached-page");
+    }
+    assert_eq!(
+        store.media_counters().reads,
+        before_reads,
+        "warm reads must hit the frame cache without blocking on checkpoint sync"
+    );
+    release.wait();
+
+    ckpt.join().unwrap().unwrap();
+    assert_eq!(&*store.pages().read(dirty).unwrap(), b"new-root");
 }
 
 #[test]
@@ -120,7 +226,6 @@ fn uncheckpointed_rolled_blob_segments_reopen_without_scanning_sealed_segments()
             let payload = vec![i.wrapping_mul(37).wrapping_add(1); 100_000];
             ids.push((store.blobs().put(&payload).unwrap(), payload));
         }
-        // Drop without checkpointing: sealed segments already have post-sync `.idx`.
     }
     let idx_count = fs::read_dir(dir.join("blobs/segments"))
         .unwrap()
@@ -137,8 +242,6 @@ fn uncheckpointed_rolled_blob_segments_reopen_without_scanning_sealed_segments()
     let (reopened, _) = Store::open(tallied, cfg).unwrap();
     let open_ops = tally();
     let seg_reads = open_ops.count("read", "blobs/segments");
-    // Each sealed segment reads only its small .idx (1 read each); active tail
-    // uses the 1 MiB buffered scanner (<= 2 reads).
     assert!(
         seg_reads <= (idx_count as u64) + 3,
         "reopen performed {seg_reads} reads across blobs/segments (expected <= {}): {open_ops:?}",
