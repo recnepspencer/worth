@@ -1,7 +1,7 @@
 //! The governance commit fences a generation before any identity work.
 //! A durable Installing record is the retry point between the two homes.
 //! No generation ever uses another's principal, workload or grants.
-use worth_query_host::{GovernanceTx, Home};
+use worth_query_host::{GovernanceTx, Grant, GrantTarget, Home};
 use worth_sso::{HybridSigningKey, HybridVerifyingKey, IdentityHome};
 
 use super::provision::{grants_of, names, register, retire, Names};
@@ -74,7 +74,7 @@ impl PluginHost {
                 return Err(Error::PluginConflict);
             }
             disable(home, g, &old)?;
-            claim(home, g, &manifest, next(&old)?, old.sequence(), &[])
+            replace(home, g, &old, &manifest, &[])
         })?;
         finish(home, idp, pending)
     }
@@ -100,14 +100,7 @@ impl PluginHost {
             publisher
                 .verify_in_domain(RECOVER, &old.challenge(), signature)
                 .map_err(|_| Error::ManifestRefused)?;
-            claim(
-                home,
-                g,
-                old.manifest(),
-                next(&old)?,
-                old.sequence(),
-                signature,
-            )
+            replace(home, g, &old, old.manifest(), signature)
         })?;
         finish(home, idp, pending)
     }
@@ -159,8 +152,54 @@ impl PluginHost {
     }
 }
 
-fn next(old: &InstalledPlugin) -> Result<u64, Error> {
-    old.generation.checked_add(1).ok_or(Error::PluginConflict)
+/// Forks copy branch grants only at creation. Move those copies before
+/// identity work so another suspension during Installing preserves them.
+/// The inactive principal cannot use them until activation.
+fn replace<P: PluginProgram>(
+    home: &Home<P>,
+    g: &mut GovernanceTx<'_, P>,
+    old: &InstalledPlugin,
+    manifest: &PluginManifest,
+    recovery: &[u8],
+) -> Result<InstalledPlugin, Error> {
+    let generation = old.generation.checked_add(1).ok_or(Error::PluginConflict)?;
+    let pending = claim(home, g, manifest, generation, old.sequence(), recovery)?;
+    let prior = grants_of(home, old.manifest(), old.principal());
+    let next = grants_of(home, manifest, pending.principal());
+    for held in g.grants_held_by(old.principal())? {
+        let GrantTarget::Branch(branch) = held.target() else {
+            continue;
+        };
+        let Some(source) = prior.iter().find(|grant| {
+            grant.id() == held.id() && matches!(grant.target(), GrantTarget::Branch(_))
+        }) else {
+            continue;
+        };
+        if source.target() == held.target() || !g.is_feature(branch)? {
+            continue;
+        }
+        g.revoke(held.target(), held.id())?;
+        // Never turn a denial, delegation or conditional grant into a plain allow.
+        if held != Grant::allow(held.id(), old.principal(), held.rights(), held.target()) {
+            continue;
+        }
+        let Some(replacement) = next.iter().find(|grant| grant.target() == source.target()) else {
+            continue;
+        };
+        let rights = held
+            .rights()
+            .intersect(source.rights())
+            .intersect(replacement.rights());
+        if !rights.is_empty() {
+            g.grant(&Grant::allow(
+                replacement.id(),
+                pending.principal(),
+                rights,
+                held.target(),
+            ))?;
+        }
+    }
+    Ok(pending)
 }
 
 fn require_publisher(record: &PluginRecord, manifest: &PluginManifest) -> Result<(), Error> {
@@ -179,7 +218,7 @@ fn claim<P: PluginProgram>(
     sequence: u64,
     recovery: &[u8],
 ) -> Result<InstalledPlugin, Error> {
-    let principal = g.principal_id(&names(home, manifest.plugin_id(), generation).key);
+    let principal = g.set_principal(&names(home, manifest.plugin_id(), generation).key, false)?;
     let record = PluginRecord::installing(manifest, principal, generation, sequence, recovery)?;
     let pending = record.installed(home)?;
     record.save(g)?;

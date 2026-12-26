@@ -143,6 +143,12 @@ impl Tx {
             self.with_facts(|facts| Authorizer::new(facts, &policy).linked_principals(principal))??;
         Ok(links.into_iter().collect())
     }
+    /// Whether this live catalog entry is an authorized feature fork.
+    pub fn is_feature(&mut self, branch: BranchId) -> Result<bool, Error> {
+        let reference = self.catalog.rely_on(&self.base.branches, branch)?;
+        Ok(reference.execution == crate::Execution::Feature)
+    }
+
     /// The branch's enforced protection at the opening root.
     pub fn protection(&mut self, branch: BranchId) -> Result<BranchProtection, Error> {
         let sharing = self.catalog.rely_on(&self.base.branches, branch)?.sharing;

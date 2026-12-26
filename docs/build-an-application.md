@@ -3838,11 +3838,14 @@ The host chooses the trusted publisher and accepted schemas. An empty
 schema list admits only manifests without sections. The v2 signature domain
 refuses v1 envelopes, including ones without extensions.
 
-Use `PluginHost::upgrade` with the same id and publisher and a higher
+Drain or stop workers before replacing a plugin. Use `PluginHost::upgrade`
+with the same id and publisher and a higher
 signed version. For a suspended plugin, have its publisher sign the
 suspended record with `sign_recovery`, then pass that signature and
 publisher key to `PluginHost::recover` on the owner home. Each change
-issues a fresh workload and principal. Rebind workers and mounts, and
+issues a fresh workload and principal. Existing feature forks retain inherited
+manifest grants capped by the new declaration. Inert forks and quarantine
+intakes receive no replacement grants. Rebind workers and mounts, and
 enqueue new jobs for the returned principal. Reissue any delegations
 explicitly. If provisioning stops in `Installing`, call `PluginHost::resume`.
 Read transitions with `PluginHost::audit` from 1 through the current
