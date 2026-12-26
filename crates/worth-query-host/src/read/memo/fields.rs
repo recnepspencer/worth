@@ -1,7 +1,9 @@
-use super::{Confined, Error};
+use super::{Confined, Dependency, Error};
 use worth_query_decl::{
-    disclosed_slot, Declares, Disclosed, Entity, EntityRef, FieldRef, FieldType, WorthEntity,
+    disclosed_slot, Declares, Disclosed, Entity, EntityRef, FieldRef, FieldType, Producer,
+    WorthEntity, WorthProducer,
 };
+
 impl<P> Confined<'_, P> {
     /// Field `field` of row `id` as the reader is disclosed it: one field
     /// aspect read. Under a declared field footprint only its fields are
@@ -26,6 +28,29 @@ impl<P> Confined<'_, P> {
             self.record(id.id(), [field.index()]);
             let slot = self.snapshot.disclosed_field(id, field.index())?;
             Ok(disclosed_slot(slot.as_ref(), field.name())?)
+        })
+    }
+    /// The settled output on an admitted subject, tracked independently
+    /// of any declared authored fields.
+    pub fn produced<Pr: WorthProducer, E: WorthEntity>(
+        &self,
+        subject: EntityRef<E>,
+    ) -> Result<Option<Pr::Output>, Error>
+    where
+        P: Declares<Producer, Pr> + Declares<Entity, E>,
+    {
+        self.call.read(|| {
+            self.admit_row(E::ROW_NAME, Some(subject.id()))?;
+            let (table, aspect) = self.snapshot.pinned().core.lowered.produced(Pr::NAME)?;
+            if table == subject.id().table() {
+                self.record_aspect(subject.id(), aspect);
+                self.call
+                    .evidence
+                    .borrow_mut()
+                    .dependencies
+                    .insert(Dependency::Output(Pr::NAME, subject.id()));
+            }
+            self.snapshot.produced::<Pr, E>(subject)
         })
     }
 }

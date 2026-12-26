@@ -731,8 +731,15 @@ Inspection never publishes a revision or wakes subscribers.
   coordinate. It also lists invariant declarations that read the subject
   or a returned output, including declared follows, without looking up
   neighboring rows.
+- Row producers already record ownership on the branch. Forward inspection
+  visits the writer's ownership range, projects disclosed child fields and
+  continues through their readers. Backward inspection follows the child's
+  source record to the disclosed writer. A required output with no public
+  field contributes its disclosed inputs.
 - A persisted reading can name its output with `Reading::publishes`.
-  Its memo stores direct field reads, including returned query and spatial
+  Inspection visits metadata one memo at a time without loading the
+  output. Named readings store packed row, aspect and child references.
+  Their inputs include direct field reads and returned query and spatial
   hits. A named child contributes its output coordinate to the parent,
   while validation retains the transitive dependency set. Inspection
   selects valid records of the pin's branch, program, posture and relation

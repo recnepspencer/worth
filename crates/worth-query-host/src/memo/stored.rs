@@ -4,6 +4,8 @@
 //! installed program can still answer from it, so storage maintenance asks
 //! without a reading, a principal or the blob its output spilled to.
 
+mod inputs;
+pub(crate) use inputs::Input;
 use std::collections::BTreeSet;
 
 use worth_id::{BranchId, CommitId, Derivation, Domain, ScopeKey};
@@ -55,12 +57,8 @@ pub(crate) fn encode(
             Value::UInt(worth_id::usize_to_u64(index)),
         ]);
     }
-    row.push(Value::UInt(worth_id::usize_to_u64(cached.inputs.len())));
-    for &(id, index) in &cached.inputs {
-        row.extend([
-            Value::Entity(id),
-            Value::UInt(worth_id::usize_to_u64(index)),
-        ]);
+    if !cached.inputs.is_empty() {
+        row.push(inputs::pack(&cached.inputs)?);
     }
     let mut deps = cached.dependencies.clone();
     if subject.is_some() {
@@ -81,38 +79,38 @@ pub(crate) fn decode(program: &ProgramDecl, binding: MemoBinding, row: &[Value])
     if bound.as_bytes() != binding.as_bytes() {
         return None;
     }
-    let tail: Vec<_> = tail.iter().map(Some).collect();
-    let (inputs, tail) = trace(&tail)?;
+    let (inputs, dependencies) = metadata(program, tail)?;
     Some(Cached {
         inputs,
         publication: None,
         from: CommitId::from_bytes(at.as_bytes().try_into().ok()?),
         value: output.clone(),
-        dependencies: decode_dependencies(program, tail)?,
+        dependencies,
     })
 }
 
 type Coordinate = (worth_id::EntityId, usize);
 type Tail<'a, 'v> = &'a [Option<&'v Value>];
 
-fn trace<'a, 'v>(tail: Tail<'a, 'v>) -> Option<(BTreeSet<Coordinate>, Tail<'a, 'v>)> {
+fn trace<'a, 'v>(tail: Tail<'a, 'v>) -> Option<(BTreeSet<Input>, Tail<'a, 'v>)> {
     let tail = match tail {
         [Some(Value::Bytes(_)), Some(Value::Entity(_)), Some(Value::UInt(_)), rest @ ..] => rest,
         other => other,
     };
-    let [Some(Value::UInt(count)), mut_tail @ ..] = tail else {
-        return None;
-    };
-    let mut rest = mut_tail;
-    let mut inputs = BTreeSet::new();
-    for _ in 0..*count {
-        let [Some(Value::Entity(id)), Some(Value::UInt(index)), next @ ..] = rest else {
-            return None;
-        };
-        inputs.insert((*id, usize::try_from(*index).ok()?));
-        rest = next;
+    match tail {
+        [Some(Value::Bytes(bytes)), rest @ ..] => Some((inputs::unpack(bytes.as_bytes())?, rest)),
+        [None, rest @ ..] => Some((BTreeSet::new(), rest)),
+        _ => Some((BTreeSet::new(), tail)),
     }
-    Some((inputs, rest))
+}
+
+pub(crate) fn metadata(
+    program: &ProgramDecl,
+    tail: &[Value],
+) -> Option<(BTreeSet<Input>, BTreeSet<Dependency>)> {
+    let tail: Vec<_> = tail.iter().map(Some).collect();
+    let (inputs, rest) = trace(&tail)?;
+    Some((inputs, decode_dependencies(program, rest)?))
 }
 
 /// Reject other audiences before reading any spilled values.

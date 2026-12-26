@@ -34,29 +34,48 @@ impl ReadView {
             }
             Ok(())
         };
-        for read in state.graph.explain(node).map_err(signal)?.readings {
-            match read {
-                Reading::Node { node, .. } => {
-                    if let Some(key) = state.output_of(node) {
-                        admit(key, Some(node))?;
-                    }
-                }
-                Reading::Row { key, .. } => admit(key, None)?,
-                // An index lane is no program field. The rows a probe found
-                // are explained by the reads of them.
-                Reading::Region { .. } => {}
-                Reading::Range {
-                    low, high, part, ..
-                } => {
-                    // Cluster scans record the aspect in part. System
-                    // ranges (e.g. placement edges) name no program field.
-                    if let Some(part) = part.filter(|p| p.bundled()) {
-                        for (entity, _) in self.aspect_rows(part.aspect(), Some(part.cluster()))? {
-                            if let Some(key) =
-                                self.disclosed_key((entity, part.aspect()), disclosure)?
-                                && (low..=high).contains(&key)
+        // A required output can be disclosed but have no application field.
+        // Keep its reads at the same visible depth.
+        let mut pending = vec![node];
+        let mut visited = std::collections::BTreeSet::new();
+        while let Some(node) = pending.pop() {
+            if !visited.insert(node) {
+                continue;
+            }
+            for read in state.graph.explain(node).map_err(signal)?.readings {
+                match read {
+                    Reading::Node { node, .. } => {
+                        if let Some(key) = state.output_of(node) {
+                            if project(key.entity().table(), key.aspect()).is_none()
+                                && self.disclosed_key((key.entity(), key.aspect()), disclosure)?
+                                    == Some(key)
                             {
-                                admit(key, None)?;
+                                state.check_producer(&self.schema, key)?;
+                                pending.push(node);
+                            } else {
+                                admit(key, Some(node))?;
+                            }
+                        }
+                    }
+                    Reading::Row { key, .. } => admit(key, None)?,
+                    // An index lane is no program field. The rows a probe found
+                    // are explained by the reads of them.
+                    Reading::Region { .. } => {}
+                    Reading::Range {
+                        low, high, part, ..
+                    } => {
+                        // Cluster scans record the aspect in part. System
+                        // ranges (e.g. placement edges) name no program field.
+                        if let Some(part) = part.filter(|p| p.bundled()) {
+                            for (entity, _) in
+                                self.aspect_rows(part.aspect(), Some(part.cluster()))?
+                            {
+                                if let Some(key) =
+                                    self.disclosed_key((entity, part.aspect()), disclosure)?
+                                    && (low..=high).contains(&key)
+                                {
+                                    admit(key, None)?;
+                                }
                             }
                         }
                     }
@@ -76,51 +95,67 @@ impl ReadView {
         project: &dyn Fn(TableId, SchemaAspectId) -> Option<F>,
     ) -> Result<Option<DerivedCauseTree<F>>, Error> {
         let producer = |key: RowKey| {
-            if reads.contains_key(&key) {
-                return Some(Reader::Memo(key));
-            }
             let (decl, _) = self.schema.producer(key.aspect())?;
             state.node_of((decl, key.entity())).map(Reader::Signal)
         };
-        let Some(node) = producer(key) else {
-            return Ok(None);
+        let writer = self.writer(key, disclosure)?;
+        let node = if reads.contains_key(&key) {
+            Some(Reader::Memo(key))
+        } else {
+            producer(writer.unwrap_or(key))
         };
+        let Some(node) = node else { return Ok(None) };
         let mut leaves = BTreeMap::new();
-        let mut persisted = false;
+        let mut persisted = writer.is_some();
         let mut tree = DerivedCauseTree::walk(root, node, budget, |reader| {
             let mut inputs = BTreeMap::new();
+            let mut signals = Vec::new();
             match reader {
-                Reader::Signal(n) => {
-                    for (cell, (key, upstream)) in
-                        self.dependencies(state, n, disclosure, project)?
-                    {
-                        let next = upstream
-                            .map(Reader::Signal)
-                            .or_else(|| reads.contains_key(&key).then_some(Reader::Memo(key)));
-                        if next.is_none() && self.schema.producer(key.aspect()).is_none() {
-                            leaves.insert(cell, key);
-                        }
-                        inputs.insert(cell, next);
-                    }
-                }
+                Reader::Signal(n) => signals.push(n),
                 Reader::Memo(out) => {
                     persisted = true;
-                    for &key in reads.get(&out).into_iter().flatten() {
+                    for &(key, child) in reads.get(&out).into_iter().flatten() {
+                        state.check_producer(&self.schema, key)?;
+                        if child && !reads.contains_key(&key) {
+                            continue;
+                        }
+                        let next = if child {
+                            Some(Reader::Memo(key))
+                        } else {
+                            producer(self.writer(key, disclosure)?.unwrap_or(key))
+                        };
                         if let Some(field) = project(key.entity().table(), key.aspect()) {
-                            state.check_producer(&self.schema, key)?;
                             let cell = (key.entity(), field);
-                            let next = producer(key);
-                            if next.is_none() {
+                            if next.is_none() && !self.schema.emitted(key.entity().table()) {
                                 leaves.insert(cell, key);
                             }
                             inputs.insert(cell, next);
+                        } else if let Some(Reader::Signal(node)) = next {
+                            signals.push(node);
                         }
                     }
+                }
+            }
+            for n in signals {
+                for (cell, (key, upstream)) in self.dependencies(state, n, disclosure, project)? {
+                    let next = if let Some(writer) = self.writer(key, disclosure)? {
+                        persisted = true;
+                        producer(writer)
+                    } else {
+                        upstream.map(Reader::Signal)
+                    };
+                    if next.is_none()
+                        && self.schema.producer(key.aspect()).is_none()
+                        && !self.schema.emitted(key.entity().table())
+                    {
+                        leaves.insert(cell, key);
+                    }
+                    inputs.insert(cell, next);
                 }
             }
             Ok(inputs)
         })?;
-        if persisted {
+        if persisted && self.commit_meta()?.is_some() {
             for (_, input) in &tree.edges {
                 if let Some(key) = leaves.get(input)
                     && let Some(commit) = self.why_changed(key.entity(), key.aspect(), 1)?.first()

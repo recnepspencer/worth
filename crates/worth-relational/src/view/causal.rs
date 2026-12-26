@@ -2,6 +2,7 @@
 //! the answer. Neither graph slot numbers nor stamps, directory keys,
 //! range bounds or raw range cardinalities leave this view.
 
+mod emissions;
 mod explanation;
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
@@ -21,8 +22,8 @@ use crate::rows::{RowKey, PRESENCE};
 use crate::Error;
 
 type StoredCell<F = SchemaAspectId> = (EntityId, F);
-type Memos = BTreeMap<StoredCell, BTreeSet<StoredCell>>;
-type Reads = BTreeMap<RowKey, BTreeSet<RowKey>>;
+type Memos = BTreeMap<StoredCell, BTreeSet<(StoredCell, bool)>>;
+type Reads = BTreeMap<RowKey, BTreeSet<(RowKey, bool)>>;
 type Downstream<F> = BTreeSet<(usize, StoredCell<F>)>;
 
 /// The aspect being read and the caller's field coordinates. A formula
@@ -178,6 +179,7 @@ impl ReadView {
         }
         Ok(state)
     }
+
     fn disclosed_key(
         &self,
         (entity, aspect): StoredCell,
@@ -208,9 +210,9 @@ impl ReadView {
                 continue;
             };
             let visible = reads.entry(output).or_default();
-            for &input in inputs {
+            for &(input, child) in inputs {
                 if let Some(key) = self.disclosed_key(input, disclosure)? {
-                    visible.insert(key);
+                    visible.insert((key, child));
                 }
             }
         }
@@ -231,7 +233,10 @@ impl ReadView {
             memos,
         } = field.into();
         self.disclose(|disclosure| {
-            if self.schema.producer(aspect).is_none() && !memos.contains_key(&(entity, aspect)) {
+            if !self.schema.emitted(entity.table())
+                && self.schema.producer(aspect).is_none()
+                && !memos.contains_key(&(entity, aspect))
+            {
                 return Ok(None);
             }
             let Some(key) = self.disclosed_key((entity, aspect), disclosure)? else {
@@ -355,13 +360,10 @@ impl ReadView {
             max_depth: budget.max_depth.saturating_add(1),
             max_nodes: worth_id::u32_to_usize(u32::MAX),
         };
-        let cone = state
-            .graph
-            .impact_rows(state.source, key, reads, |node| state.output_of(node), fuel)
-            .map_err(signal)?;
         let mut visible = BTreeSet::new();
         let mut truncated = false;
-        for (depth, output) in cone.readers {
+        let outputs = self.affected(&state, key, reads, disclosure, fuel)?;
+        for (output, depth) in outputs {
             // The intermediate can be hidden while its reader is visible.
             if depth <= budget.max_depth {
                 self.check_readers(&state, output, disclosure)?;

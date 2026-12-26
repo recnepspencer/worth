@@ -151,3 +151,33 @@ fn persisted_causes_hide_supplier_inaccessible_subjects_inputs_and_cutoffs() {
     };
     assert_eq!(world(false), world(true));
 }
+
+#[test]
+fn causal_stored_reads_do_not_consume_memos_named_for_the_same_field() {
+    let (home, s) = editor_home();
+    let ids = parts(&s, 2);
+    let (p, q) = (ids[0], ids[1]);
+    let pin = s.pin().unwrap();
+    home.produce_persisted::<PartCount>(
+        &pin,
+        Reading::for_rows(b"a", &[p.id()]).publishes(p, Part::Y),
+        |r| Ok(r.view(p)?.x as u64),
+    )
+    .unwrap();
+    home.produce_persisted::<PartCount>(
+        &pin,
+        Reading::for_rows(b"b", &[q.id()]).publishes(p, Part::X),
+        |r| Ok(r.field(q, Part::X)?.present().unwrap() as u64),
+    )
+    .unwrap();
+    assert_eq!(
+        pin.impact(q, Part::X, BUDGET).unwrap().derived,
+        [(p.id(), Part::X.id())]
+    );
+    assert!(pin.impact(p, Part::Y, BUDGET).unwrap().derived.is_empty());
+    let tree = pin.why_derived(p, Part::Y, BUDGET).unwrap().unwrap();
+    assert!(tree.edges.iter().all(|(_, input)| input.0 == p.id()));
+    assert!(tree
+        .commits
+        .contains(&((p.id(), Part::X.id()), pin.commit())));
+}

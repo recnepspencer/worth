@@ -21,6 +21,7 @@ use crate::Error;
 /// without narrowing a reading's direct footprint.
 #[derive(Clone, Copy, Debug)]
 pub struct Reading<'a> {
+    pub(super) nested_trace: bool,
     pub(super) output: Option<(EntityId, usize)>,
     pub(super) inputs: &'a [u8],
     pub(super) seed: u64,
@@ -37,6 +38,7 @@ impl<'a> Reading<'a> {
     /// An empty slice permits no direct row reads.
     pub fn for_rows(inputs: &'a [u8], rows: &'a [EntityId]) -> Self {
         Self {
+            nested_trace: false,
             output: None,
             inputs,
             seed: 0,
@@ -97,6 +99,7 @@ impl<'a> Reading<'a> {
     /// reads: any change to one of those tables moves it.
     pub fn whole_tables(inputs: &'a [u8]) -> Self {
         Self {
+            nested_trace: false,
             output: None,
             inputs,
             seed: 0,

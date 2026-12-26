@@ -106,6 +106,11 @@ pub(super) fn footprint(
     versions: &Versions,
     key: Derivation,
 ) -> Result<Derivation, Error> {
+    let key = if reading.nested_trace {
+        key.u64(8)
+    } else {
+        key
+    };
     let key = match reading.output {
         Some((id, field)) => key
             .u64(7)

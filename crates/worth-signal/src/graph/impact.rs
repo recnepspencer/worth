@@ -131,7 +131,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
         &self,
         source: SourceId,
         key: K,
-        memos: &BTreeMap<K, BTreeSet<K>>,
+        memos: &BTreeMap<K, BTreeSet<(K, bool)>>,
         output: impl Fn(NodeId) -> Option<K>,
         fuel: CausalBudget,
     ) -> Result<Impact<K>, Error<N::Error>> {
@@ -155,19 +155,18 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
             let Some(&reader) = indices.get(out) else {
                 continue;
             };
-            // Ordinary nodes that read this field still read it when its
-            // value comes from the additional producer.
-            for downstream in self.direct_readers(&[ImpactSeed::Row(source, out.clone())], limit)? {
-                links.link(reader, downstream);
-            }
-            for input in inputs {
-                if input == &key {
-                    direct.push(reader);
-                }
-                if let Some(&upstream) = indices.get(input) {
-                    links.link(upstream, reader);
-                } else if let Some((upstream, _)) = self.producer_of(source.index(), input) {
-                    links.link(upstream, reader);
+            for (input, child) in inputs {
+                if *child {
+                    if let Some(&upstream) = indices.get(input) {
+                        links.link(upstream, reader);
+                    }
+                } else {
+                    if input == &key && out != &key {
+                        direct.push(reader);
+                    }
+                    if let Some((upstream, _)) = self.producer_of(source.index(), input) {
+                        links.link(upstream, reader);
+                    }
                 }
             }
         }

@@ -266,10 +266,12 @@ impl Slot {
         direct: (ProducerDecl, &Reading<'_>),
         cached: &Cached,
     ) -> Result<bool, Error> {
-        Ok(
-            dependencies::valid(pinned, &self.disclosure, cached, Some(direct))?
-                && self.disclosure.current(pinned)?,
-        )
+        Ok(dependencies::valid(
+            pinned,
+            &self.disclosure,
+            (cached.from, &cached.dependencies),
+            Some(direct),
+        )? && self.disclosure.current(pinned)?)
     }
 
     /// The commit of the row that makes a save from `pinned` needless: one

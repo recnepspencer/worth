@@ -89,7 +89,7 @@ pub(crate) struct Cached {
     pub(crate) from: CommitId,
     pub(crate) value: Value,
     pub(crate) dependencies: BTreeSet<Dependency>,
-    pub(crate) inputs: BTreeSet<(worth_id::EntityId, usize)>,
+    pub(crate) inputs: BTreeSet<super::stored::Input>,
 }
 
 struct Entry {

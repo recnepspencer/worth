@@ -10,7 +10,6 @@ use worth_relational::WalkDirection;
 impl<P> Confined<'_, P> {
     fn track_row<E: WorthEntity>(&self, id: EntityRef<E>) -> Result<(), Error> {
         self.admit_source(E::ROW_NAME, self.dynamic && self.fields.is_none())?;
-
         self.call
             .evidence
             .borrow_mut()

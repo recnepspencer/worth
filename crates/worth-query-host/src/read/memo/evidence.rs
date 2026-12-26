@@ -18,7 +18,7 @@ use crate::Error;
 
 #[derive(Default)]
 pub(super) struct Evidence {
-    pub(super) inputs: BTreeSet<(worth_id::EntityId, usize)>,
+    pub(super) inputs: BTreeSet<crate::memo::stored::Input>,
     pub(super) dependencies: BTreeSet<Dependency>,
     pub(super) views: Vec<Arc<ReadView>>,
     pub(super) cached: Vec<Arc<ReadView>>,
@@ -32,8 +32,8 @@ impl Evidence {
     pub(super) fn demanded(mut self, decl: ProducerDecl, reading: &Reading<'_>) -> Self {
         self.incomplete |=
             decl.requires_fresh_occurrence() || (self.views.is_empty() && self.cached.is_empty());
-        if let Some(output) = reading.output {
-            self.inputs = BTreeSet::from([output]);
+        if let Some((id, index)) = reading.output {
+            self.inputs = BTreeSet::from([crate::memo::stored::Input::Child(id, index)]);
         }
         self.dependencies.insert(Dependency::Reading {
             producer: decl.name(),
@@ -141,7 +141,7 @@ impl MemoDisclosure {
         pinned: &Pinned,
         cached: &Cached,
     ) -> Result<Option<Arc<ReadView>>, Error> {
-        let Some(read) = witnesses(cached) else {
+        let Some(read) = witnesses(&cached.dependencies) else {
             return Ok(None);
         };
         if read.is_empty() {
@@ -184,18 +184,17 @@ fn hands_over(pinned: &Pinned, view: &ReadView) -> Result<bool, Error> {
 
 /// Reconstruct exactly the same authorization obligations for reuse and inspection.
 pub(super) fn witnesses(
-    cached: &Cached,
+    dependencies: &BTreeSet<Dependency>,
 ) -> Option<Vec<(worth_id::EntityId, worth_id::ScopeKey, Rights)>> {
     let mut read = Vec::new();
-    for dependency in &cached.dependencies {
+    for dependency in dependencies {
         if let Dependency::Witness {
             entity,
             scope,
             needed: (builtin, domain),
         } = dependency
         {
-            let needed = Rights::from_stored(*builtin, domain.iter().copied());
-            let needed = needed?;
+            let needed = Rights::from_stored(*builtin, domain.iter().copied())?;
             read.push((*entity, *scope, needed));
         }
     }

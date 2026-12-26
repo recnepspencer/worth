@@ -2209,14 +2209,20 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   so an equivalent result is saved once. Bump the program version when
   changing disclosure rules and the producer version when changing its
   computation. Read through `Confined` or `ProducerReads` inside callbacks.
-  To associate a result with an existing field, pass
+  Rows emitted through a registered row producer already carry their
+  writer. Inspect their fields directly with `impact` and `why_derived`.
+  To associate a memo result with an existing field, pass
   `reading.publishes(subject, Part::MESH)` to the persisted call. This
   names the result for inspection without mutating the entity. Use one
   distinct field per independent result, including nested demands.
   `pin.impact` and `pin.why_derived` include valid saved readings for
   this branch and audience. The explanation's `commits` pairs authored
   inputs with their latest disclosed changes when branch accounts are
-  readable. Unnamed results have no field of their own.
+  readable. Unnamed results have no field of their own. Reading a stored
+  field does not demand the memo associated with that field. Only a
+  nested producer call does that. Inspection describes current field
+  reads and returned matches. Identity-only reads and potential new
+  matches outside the current query or spatial result have no field edge.
   Debug builds reject captured pins on the callback thread during persisted
   computation and required producer settlement for the same installed program.
 - **Measure producer work.** From the trusted home, sample
