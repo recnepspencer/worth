@@ -27,6 +27,7 @@ pub const FOLDERS: usize = 3;
 
 /// One home and what is open on it.
 pub struct World {
+    pub memo: worth_query_host::MemoBudget,
     pub disk: RamDisk,
     pub clock: Arc<ManualClock>,
     pub home: Home<Vault>,
@@ -66,13 +67,17 @@ impl World {
     /// A fresh world: principals, grants, folders, a ledger line booked
     /// every second, and a release branch.
     pub fn create() -> Self {
+        Self::with_budget(worth_query_host::MemoBudget::default())
+    }
+
+    pub fn with_budget(memo: worth_query_host::MemoBudget) -> Self {
         let disk = RamDisk::new();
         let clock = Arc::new(ManualClock::new(Timestamp::from_unix_micros(1_000_000)));
-        let (home, _) = builder(RamMedia::new(&disk), &clock)
+        let (home, _) = builder(RamMedia::new(&disk), &clock, memo)
             .open()
             .expect("the home opens");
         let ids = setup(&home);
-        Self::on(disk, clock, home, ids, None)
+        Self::on(disk, clock, home, ids, memo)
     }
 
     /// The world reopened on its disk after a crash, with `faults` planned.
@@ -81,13 +86,16 @@ impl World {
         clock: Arc<ManualClock>,
         ids: Ids,
         faults: Option<FaultPlan>,
+        memo: worth_query_host::MemoBudget,
     ) -> Self {
         let media = match faults {
             Some(plan) => RamMedia::with_faults(&disk, plan),
             None => RamMedia::new(&disk),
         };
-        let (home, _) = builder(media, &clock).open().expect("the home reopens");
-        Self::on(disk, clock, home, ids, None)
+        let (home, _) = builder(media, &clock, memo)
+            .open()
+            .expect("the home reopens");
+        Self::on(disk, clock, home, ids, memo)
     }
 
     fn on(
@@ -95,7 +103,7 @@ impl World {
         clock: Arc<ManualClock>,
         home: Home<Vault>,
         ids: Ids,
-        feature: Option<Session<Vault>>,
+        memo: worth_query_host::MemoBudget,
     ) -> Self {
         let session = |who| home.session(who).expect("a session opens");
         let alice = session(ids.alice);
@@ -103,7 +111,8 @@ impl World {
         Self {
             editor: session(ids.editor),
             auditor: session(ids.bob),
-            feature,
+            memo,
+            feature: None,
             alice,
             surfaces,
             ids,

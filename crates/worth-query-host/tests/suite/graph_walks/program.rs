@@ -48,13 +48,17 @@ pub struct EditGraph {}
 #[worth(producer = "graph.degree", evaluation = fresh, output = u64, reads(Node, Link, Tag))]
 pub struct Degree;
 
+#[derive(worth_query_decl::WorthProducer)]
+#[worth(producer = "graph.label_length", evaluation = fresh, output = u64, reads(Node, Link), memo(Node::LABEL, Node::WEIGHT))]
+pub struct LabelLength;
+
 worth_program! {
     pub struct Graph;
     name: "graph.core",
     entities: [Node, Tag],
     relations: [Link, Tagged, Bridge],
     actions: [EditGraph],
-    producers: [Degree],
+    producers: [Degree, LabelLength],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

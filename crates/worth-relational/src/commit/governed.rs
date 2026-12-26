@@ -32,6 +32,7 @@ pub(crate) struct ActionQuorum {
 /// The governance a commit carries beyond its rows.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Governed {
+    pub(super) subject: Option<EntityId>,
     pub(super) reviewing: bool,
     pub(crate) signed: Option<worth_authz::SignedAction>,
     /// For a merge: the source head, every base it lands from and the

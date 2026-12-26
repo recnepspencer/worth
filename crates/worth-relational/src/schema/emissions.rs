@@ -145,13 +145,47 @@ pub(super) fn bind_emissions(catalog: &mut Catalog) -> Result<(), Error> {
     Ok(())
 }
 
+impl super::Schema {
+    /// The witness cluster shares one format. Only records for an authored
+    /// table travel with the row. Producers regenerate their own records.
+    pub fn merges_raw(&self, key: &crate::rows::RowKey) -> Result<bool, Error> {
+        use crate::rows::{ClusterSpec, RowMergeMode, SystemCluster, NO_ITEM};
+        if key.cluster() == SystemCluster::Witnesses.id() {
+            let row = if key.item() == NO_ITEM {
+                key.entity()
+            } else {
+                key.item()
+            };
+            return Ok(self.authored_witnesses(row.table()));
+        }
+        Ok(ClusterSpec::of(key)?.merge == RowMergeMode::Raw)
+    }
+}
+
+impl super::SchemaBuilder {
+    /// An authored table whose rows always name their disclosure witnesses.
+    pub fn authored_witnesses(mut self, table: worth_id::TableId) -> Self {
+        self.0.authored_witnesses.insert(table);
+        self
+    }
+}
+
 /// What else could tell a reader of a settled row it may not see: an edge
 /// or a unique key on it, a grant through a disclosure class, or an authored
 /// writer's row beneath it.
 fn check_witnessed(
     catalog: &Catalog,
 ) -> Result<std::collections::BTreeSet<worth_id::TableId>, Error> {
-    let mut settled = std::collections::BTreeSet::new();
+    let mut settled = catalog.authored_witnesses.clone();
+    if settled.iter().any(|t| {
+        !catalog.tables.contains(t)
+            || catalog.emitted.contains_key(t)
+            || catalog.principal == Some(*t)
+    }) {
+        return Err(Error::Schema(
+            "authored witnesses require an independent table",
+        ));
+    }
     for decl in catalog.derived.iter().filter(|decl| decl.witnessed) {
         if decl.emits.is_empty()
             || !decl.links.is_empty()

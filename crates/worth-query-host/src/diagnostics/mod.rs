@@ -1,11 +1,15 @@
 //! Operator diagnostics for installed transactions and live dispatch.
 use crate::Error;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 pub use worth_home::{LiveDispatch, TransactionEvent, TransactionKind};
 use worth_id::EntityId;
 
+use crate::memo::ReadingStats;
 /// The home's diagnostic feeds.
 pub struct Diagnostics {
+    memo: std::sync::Weak<Mutex<crate::memo::MemoStore>>,
+    graph: Arc<Mutex<worth_relational::Readings>>,
+    readings: Arc<Mutex<ReadingStats>>,
     dispatch: worth_home::DispatchMeter,
     lowered: Arc<crate::schema::Lowered>,
     home: std::sync::Weak<crate::home::Core>,
@@ -15,6 +19,9 @@ impl<P> crate::Home<P> {
     /// The home's diagnostic feeds, without retaining the directory writer.
     pub fn diagnostics(&self) -> Diagnostics {
         Diagnostics {
+            memo: Arc::downgrade(&self.core.memo),
+            graph: self.core.rel.readings(),
+            readings: self.core.readings.clone(),
             dispatch: self.core.rel.dispatch_meter(),
             home: Arc::downgrade(&self.core),
             lowered: self.core.lowered.clone(),
@@ -23,6 +30,27 @@ impl<P> crate::Home<P> {
 }
 
 impl Diagnostics {
+    /// Raw reading work since opening this home.
+    pub fn reading_stats(&self) -> ReadingStats {
+        let memo = self.memo.upgrade();
+        let mut store = memo
+            .as_ref()
+            .map(|m| m.lock().unwrap_or_else(std::sync::PoisonError::into_inner));
+        if let Some(store) = store.as_mut() {
+            store.stats();
+        }
+        let mut stats = *self
+            .readings
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        (stats.marked, stats.nodes) = self
+            .graph
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .counts();
+        stats
+    }
+
     /// Cumulative dispatch work across all readers of this home.
     pub fn live_dispatch(&self) -> LiveDispatch {
         self.dispatch.snapshot()

@@ -141,7 +141,7 @@ impl RefTransaction<'_> {
             let view = tx.view()?.merged_view(tx.candidate(None)?)?;
             tx.edit_draft().begin_stage();
             draft(&mut tx, &view)?;
-            let attempted = tx.edit_draft().end_stage();
+            let attempted = tx.finish_signed_action()?;
             restamped.retain(|(k, _)| !attempted.contains_key(k));
             let mut hash = Derivation::new(Domain::MergePlan)
                 .fixed(&who.to_le_bytes())

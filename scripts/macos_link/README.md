@@ -51,19 +51,17 @@ Original `@file` argv is passed unchanged to `cc`; GNU token expansion serves
 inspection only. A final `-o` overrides the inspected destination for staging.
 Command/response errors, including E2BIG, use `MACOS_LINK_COMMAND`; they are not
 misclassified as layout refusal. The standalone inspector models historical
-low-top images; the runner uses that same owner after a real failure while
-preserving the original outcome and executing the child once.
+low-top images.
 
 Ad-hoc signing and native execution were verified. **Release notarization and
 symbolication have not been verified**; follow-up [#106](https://github.com/recnepspencer/worth/issues/106)
 tracks Developer ID signing/notarization/stapling and dSYM/debugger/crash
 symbolication. Canonical SDK payloads and commitments are unchanged.
 
-Run the registered tooling courts through:
+Run the linker tests from the repository root.
 
-```
-python3 scripts/ci/query_gate.py tooling --out target/linker-tooling-gate
+```sh
+python3 -B -m unittest discover -s scripts/macos_link -t .
 ```
 
-The full gate includes `tooling`. Merging the declared linker setting changes
-the arm64-Darwin artifact fingerprint once. Rebuild old unsafe executables.
+Rebuild old arm64 Darwin executables after changing the linker setting.

@@ -37,6 +37,28 @@ impl<P, A> Draft<'_, P, A> {
         self.field_stage().insert_keyed(key, row)
     }
 
+    /// Inserts a keyed row disclosed through the action subject and every
+    /// additional witness. The subject, key and canonical set name the row.
+    pub fn insert_witnessed<E: WorthEntity>(
+        &mut self,
+        key: &[u8],
+        row: E,
+        witnesses: &[EntityId],
+    ) -> Result<EntityRef<E>, Error>
+    where
+        P: Declares<Entity, E>,
+        A: Writes<E>,
+    {
+        let layout = self.core.lowered.layout(E::ENTITY.table())?;
+        let entity = self.field_stage().born(
+            layout,
+            row.into_slots()?,
+            None,
+            Placement::Witnessed(key, witnesses),
+        )?;
+        Ok(EntityRef::new(entity)?)
+    }
+
     /// Inserts a child under a semantic key local to this owner occurrence.
     pub fn insert_class_child_keyed<E: worth_query_decl::ClassChild>(
         &mut self,

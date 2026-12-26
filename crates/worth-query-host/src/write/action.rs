@@ -162,6 +162,7 @@ impl<'a> ActionRun<'a> {
     ) -> Result<R, E> {
         let principal = view.audience().principal();
         self.seal(core, tx)?;
+        tx.bind_action_subject(self.subject).map_err(Error::from)?;
         let (answer, log) = super::write_in(core, (&mut *tx, view), Some(&self.decl), write)?;
         self.fence(tx, principal)?;
         super::note(core, tx, principal, log.summary).map_err(Error::from)?;

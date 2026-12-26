@@ -1,0 +1,400 @@
+//! Ephemeral, branch-local graphs of released readings. Only publication
+//! advances positions. A lease retires its graph node independently of
+//! callers that still hold the immutable output.
+mod branch;
+mod recorded;
+use crate::{commit::Step, DbRoot, Error, ReadView, RowChange, Staged};
+use branch::{Branch, Node};
+pub use recorded::{ReadSession, RecipeStamp, RecordedRead, RecordedReads};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc, Mutex,
+};
+use worth_id::{BranchId, CommitId, EntityId};
+use worth_signal::NodeId;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
+pub struct RecipeKey([u8; 32]);
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
+// v2-guard: plain-data
+pub struct ReadingKey {
+    pub recipe: RecipeKey,
+    branch: BranchId,
+    posture: [u8; 32],
+    epoch: CommitId,
+    principal: EntityId,
+    purpose: Option<worth_authz::PurposeId>,
+}
+impl ReadingKey {
+    pub fn new(recipe: [u8; 32], posture: [u8; 32], view: &ReadView) -> Self {
+        let audience = view.audience();
+        Self {
+            recipe: RecipeKey(recipe),
+            branch: view.branch(),
+            posture,
+            epoch: view.relation_epoch(),
+            principal: audience.principal(),
+            purpose: audience.purpose(),
+        }
+    }
+    pub fn branch(self) -> BranchId {
+        self.branch
+    }
+}
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
+pub struct ReadingId {
+    branch: BranchId,
+    node: NodeId,
+    generation: u64,
+}
+type Retired = Arc<Mutex<Vec<ReadingId>>>;
+#[must_use]
+pub struct ReadingLease {
+    id: ReadingId,
+    live: Arc<AtomicBool>,
+    retired: Retired,
+}
+impl ReadingLease {
+    pub fn id(&self) -> ReadingId {
+        self.id
+    }
+    pub fn is_live(&self) -> bool {
+        self.live.load(Ordering::Acquire)
+    }
+}
+impl Drop for ReadingLease {
+    fn drop(&mut self) {
+        if self.live.swap(false, Ordering::AcqRel) {
+            self.retired
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .push(self.id);
+        }
+    }
+}
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum ReadsToCompare {
+    Crossed(BTreeSet<usize>),
+    All,
+}
+#[derive(Clone, Copy)]
+pub struct Compared {
+    revision: u64,
+    position: u64,
+}
+pub enum Standing {
+    Current(ReadingId),
+    Compare {
+        id: ReadingId,
+        basis: CommitId,
+        reads: ReadsToCompare,
+        token: Compared,
+    },
+    Unknown,
+}
+// v2-guard: plain-data
+pub struct Candidate {
+    pub id: ReadingId,
+    pub at: CommitId,
+    pub posture: [u8; 32],
+}
+#[derive(Default)]
+pub struct Readings {
+    branches: BTreeMap<BranchId, Branch>,
+    parents: BTreeMap<BranchId, (BranchId, CommitId)>,
+    retired: Retired,
+    tick: u64,
+    marked: u64,
+    invalidated: bool,
+}
+impl Readings {
+    /// Has publication or a graph limit invalidated any resident leases?
+    pub fn take_invalidations(&mut self) -> bool {
+        std::mem::take(&mut self.invalidated)
+    }
+    fn discard(&mut self, branch: &BranchId) {
+        self.invalidated |= self.branches.remove(branch).is_some();
+    }
+    pub fn counts(&mut self) -> (u64, usize) {
+        self.drain();
+        (
+            self.marked,
+            self.branches.values().map(|b| b.nodes.len()).sum(),
+        )
+    }
+    fn drain(&mut self) {
+        let retired = std::mem::take(
+            &mut *self
+                .retired
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner),
+        );
+        for id in retired {
+            if let Some(b) = self.branches.get_mut(&id.branch)
+                && b.nodes
+                    .get(&id.node)
+                    .is_some_and(|n| n.generation == id.generation)
+                && b.remove(id.node).is_err()
+            {
+                self.discard(&id.branch);
+            }
+        }
+    }
+    /// Register the published head under Home's publication lock.
+    pub fn track(&mut self, root: &DbRoot, branch: BranchId) -> Result<(), Error> {
+        self.drain();
+        self.tick += 1;
+        if let Some(b) = self.branches.get_mut(&branch) {
+            b.used = self.tick;
+            return Ok(());
+        }
+        let mut state = Branch::new(root, branch)?;
+        if self.branches.len() >= 256
+            && let Some((&old, _)) = self.branches.iter().min_by_key(|(_, b)| b.used)
+        {
+            self.discard(&old);
+        }
+        state.used = self.tick;
+        self.branches.insert(branch, state);
+        Ok(())
+    }
+    /// Process a published transition. No failure of derived state can refuse a write.
+    pub fn publish(
+        &mut self,
+        step: &Staged,
+        roots: (&DbRoot, &DbRoot),
+        schema: &crate::Schema,
+        changes: Option<&[RowChange]>,
+    ) {
+        self.drain();
+        let (before, after) = roots;
+        for edit in &step.steps {
+            match edit {
+                Step::Fork(from, to, _) => {
+                    if let Ok(reference) = after.reference(*to) {
+                        self.parents.insert(*to, (*from, reference.head()));
+                    }
+                }
+                Step::Ref(branch, None) => {
+                    self.discard(branch);
+                    self.parents.remove(branch);
+                }
+                Step::Ref(branch, Some(reference)) => {
+                    if let Some(b) = self.branches.get_mut(branch)
+                        && b.head != reference.head()
+                    {
+                        let advanced =
+                            changes
+                                .filter(|_| step.branch == Some(*branch))
+                                .and_then(|rows| {
+                                    let areas = if b.areas.is_empty() {
+                                        Vec::new()
+                                    } else {
+                                        crate::indexes::reading_crossings(
+                                            schema,
+                                            (
+                                                &before.head(*branch).ok()?.snapshot.rows,
+                                                &after.head(*branch).ok()?.snapshot.rows,
+                                            ),
+                                            rows,
+                                            b.areas.keys().copied(),
+                                        )
+                                        .ok()?
+                                    };
+                                    b.advance(reference.head(), rows, areas).ok()
+                                });
+                        if let Some(n) = advanced {
+                            self.marked += n;
+                        } else {
+                            self.discard(branch);
+                        }
+                    }
+                }
+                Step::Home { .. }
+                | Step::Graph(_)
+                | Step::Derived(..)
+                | Step::DropPlane(_)
+                | Step::Incarnation(_) => {}
+            }
+        }
+    }
+    pub fn admit(
+        &mut self,
+        key: ReadingKey,
+        at: CommitId,
+        reads: &RecordedReads,
+    ) -> Result<ReadingLease, Error> {
+        self.drain();
+        self.tick += 1;
+        let b = self
+            .branches
+            .get_mut(&key.branch)
+            .ok_or(Error::UnknownBranch(key.branch))?;
+        b.used = self.tick;
+        if let Some(list) = b.variants.get(&key)
+            && list.len() >= 8
+            && let Some(&old) = list.front()
+        {
+            self.invalidated = true;
+            b.remove(old)?;
+        }
+        let node = b.install(reads)?;
+        let id = ReadingId {
+            branch: key.branch,
+            node,
+            generation: self.tick,
+        };
+        let live = Arc::new(AtomicBool::new(true));
+        let mut value = Node {
+            signal: node,
+            key,
+            generation: self.tick,
+            basis: at,
+            tracked: None,
+            frontier: ReadsToCompare::All,
+            spans: VecDeque::new(),
+            revision: 0,
+            live: live.clone(),
+        };
+        if let Some(position) = b.position_of(at) {
+            value.confirmed(position, (at == b.head).then_some(at));
+        }
+        b.nodes.insert(node, value);
+        b.variants.entry(key).or_default().push_back(node);
+        Ok(ReadingLease {
+            id,
+            live,
+            retired: self.retired.clone(),
+        })
+    }
+    pub fn standing(&mut self, key: &ReadingKey, at: CommitId, tried: &[ReadingId]) -> Standing {
+        self.drain();
+        self.tick += 1;
+        let Some(b) = self.branches.get_mut(&key.branch) else {
+            return Standing::Unknown;
+        };
+        b.used = self.tick;
+        let position = b.position_of(at);
+        let mut compare = Standing::Unknown;
+        for &node in b.variants.get(key).into_iter().flatten().rev() {
+            let Some(n) = b.nodes.get(&node) else {
+                continue;
+            };
+            let id = ReadingId {
+                branch: key.branch,
+                node,
+                generation: n.generation,
+            };
+            if tried.contains(&id) {
+                continue;
+            }
+            if n.basis == at
+                || position.is_some_and(|p| {
+                    n.spans
+                        .iter()
+                        .any(|&(start, end)| start <= p && end.is_none_or(|last| p <= last))
+                })
+            {
+                return Standing::Current(id);
+            }
+            if matches!(compare, Standing::Unknown) {
+                let reads = match (position, n.tracked) {
+                    (Some(p), Some(first)) if p >= first && b.position - first < 4096 => {
+                        n.frontier.clone()
+                    }
+                    _ => ReadsToCompare::All,
+                };
+                compare = Standing::Compare {
+                    id,
+                    basis: n.basis,
+                    reads,
+                    token: Compared {
+                        revision: n.revision,
+                        position: b.position,
+                    },
+                };
+            }
+        }
+        compare
+    }
+    pub fn confirm(&mut self, id: ReadingId, at: CommitId, token: Compared) -> bool {
+        let Some(b) = self.branches.get_mut(&id.branch) else {
+            return false;
+        };
+        let pos = b.position_of(at);
+        let Some(n) = b.nodes.get_mut(&id.node) else {
+            return false;
+        };
+        if n.generation != id.generation
+            || n.revision != token.revision
+            || b.position != token.position
+            || !n.live.load(Ordering::Acquire)
+        {
+            return false;
+        }
+        if let Some(position) = pos {
+            let attach = at == b.head && n.tracked.is_none() && n.signal != id.node;
+            n.confirmed(position, (at == b.head).then_some(at));
+            if attach && b.relink(id.node, true).is_err() {
+                self.discard(&id.branch);
+                return false;
+            }
+        }
+        true
+    }
+    pub fn refute(&mut self, id: ReadingId, at: CommitId, token: Compared) {
+        if let Some(b) = self.branches.get_mut(&id.branch)
+            && b.head == at
+            && b.position == token.position
+            && let Some(n) = b.nodes.get_mut(&id.node)
+            && n.generation == id.generation
+            && n.revision == token.revision
+        {
+            let detach = n.tracked.take().is_some();
+            n.frontier = ReadsToCompare::All;
+            n.revision += 1;
+            if detach && b.relink(id.node, false).is_err() {
+                self.discard(&id.branch);
+            }
+        }
+    }
+    pub fn ancestors(&self, key: &ReadingKey, view: &ReadView) -> Vec<Candidate> {
+        let mut found = Vec::new();
+        let mut branch = key.branch;
+        while let Some(&(parent, tip)) = self.parents.get(&branch) {
+            branch = parent;
+            let Some(b) = self.branches.get(&branch) else {
+                continue;
+            };
+            for (&node, n) in &b.nodes {
+                if n.key.recipe == key.recipe
+                    && n.key.principal == key.principal
+                    && n.key.purpose == key.purpose
+                    && n.live.load(Ordering::Acquire)
+                    && (n.basis == tip
+                        || matches!(
+                            view.root.graph.advance(tip, n.basis),
+                            Ok((worth_merge::MergeAdvance::UpToDate, _))
+                        ))
+                {
+                    found.push(Candidate {
+                        id: ReadingId {
+                            branch,
+                            node,
+                            generation: n.generation,
+                        },
+                        at: n.basis,
+                        posture: n.key.posture,
+                    });
+                }
+            }
+        }
+        found
+    }
+}
+impl ReadingId {
+    pub fn branch(self) -> BranchId {
+        self.branch
+    }
+}

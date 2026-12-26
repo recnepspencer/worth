@@ -198,7 +198,7 @@ impl RefTransaction<'_> {
             let spend = self.home.admit_on_head(
                 root,
                 (branch, branch),
-                (rows, &Default::default()),
+                (rows, &Default::default(), &Default::default()),
                 (&options, None, &proposal),
                 limits,
             )?;

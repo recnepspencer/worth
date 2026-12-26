@@ -1,6 +1,5 @@
-//! The home: the program lowered onto one relational home, whose holder
-//! census and close fence are the spine's own, and the handles every other
-//! subsystem reaches the spine through.
+//! One lowered program and relational home. The spine owns holder counts
+//! and the close fence shared by all handles.
 
 pub(crate) mod backup;
 mod face;
@@ -21,8 +20,7 @@ mod worker;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::marker::PhantomData;
-use std::sync::atomic::AtomicU64;
-use std::sync::{Arc, Mutex};
+use std::sync::{atomic::AtomicU64, Arc, Mutex};
 
 use worth_authz::BranchOperation;
 use worth_home::{Occurrence, OpenReport};
@@ -50,8 +48,7 @@ pub use work::{HomeTask, HomeTurn, HomeWork, IssuedWork};
 pub use worker::{HomeWorker, RunningHomeWorker};
 
 use crate::config::HomeConfig;
-
-use crate::memo::{FootprintClock, MemoStats, MemoStore};
+use crate::memo::{MemoStats, MemoStore};
 use crate::produce::ProducerRegistry;
 use crate::schema::Lowered;
 use crate::Error;
@@ -68,9 +65,8 @@ pub(crate) struct Core {
     /// Where live sessions stand.
     pub(crate) occupied: Occupancy,
     /// The tier-two memo's resident outputs, within the configured budget.
-    pub(crate) memo: Mutex<MemoStore>,
-    /// The footprint versions tier-two memo keys are built from.
-    pub(crate) footprints: Mutex<FootprintClock>,
+    pub(crate) readings: Arc<Mutex<crate::ReadingStats>>,
+    pub(crate) memo: Arc<Mutex<MemoStore>>,
     /// The branches whose schedules are ticking now. A tick never overlaps
     /// another of its own branch, as a publication wake re-entering it
     /// would; independent branches tick at once.
@@ -258,12 +254,17 @@ impl Core {
         lowered: Arc<Lowered>,
         config: HomeConfig,
     ) -> Result<Arc<Self>, Error> {
+        let readings = Arc::default();
         let core = Self {
             replica: Mutex::default(),
             released_rows: AtomicU64::default(),
             observations: observed::Channels::new(program.parts().observed),
-            memo: Mutex::new(MemoStore::new(config.memo_budget)),
-            footprints: Mutex::new(FootprintClock::default()),
+            readings: Arc::clone(&readings),
+            memo: Arc::new(Mutex::new(MemoStore::new(
+                config.memo_budget,
+                rel.readings(),
+                readings,
+            ))),
             ticking: Mutex::default(),
             worker_schedules: Mutex::default(),
             standing_bindings: Mutex::default(),
@@ -323,8 +324,7 @@ impl<P> Home<P> {
 
     /// What the tier-two memo holds and has reused since the home opened.
     pub fn memo_stats(&self) -> Result<MemoStats, Error> {
-        let restarts = self.core.footprints.lock()?.restarts();
-        Ok(self.core.memo.lock()?.stats(restarts))
+        Ok(self.core.memo.lock()?.stats())
     }
 
     /// Stop selected producer measurements and discard their counters.

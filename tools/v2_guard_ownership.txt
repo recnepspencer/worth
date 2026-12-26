@@ -295,7 +295,7 @@ crates/worth-query-host/src/memo/store.rs memo::store::Leader FlightKey Leader
 crates/worth-query-host/src/memo/store.rs memo::store::Leader::drop FlightKey
 crates/worth-query-host/src/memo/store.rs memo::store::Lookup Leader
 crates/worth-query-host/src/memo/store.rs memo::store::MemoStore FlightKey
-crates/worth-query-host/src/memo/store.rs memo::store::MemoStore::acquire FlightKey FlightKey FlightKey Leader
+crates/worth-query-host/src/memo/store.rs memo::store::MemoStore::acquire FlightKey FlightKey Leader
 crates/worth-query-host/src/memo/store.rs reference Leader Leader
 crates/worth-query-host/src/read/access.rs read::access::PinnedSnapshot::lease LeaseState
 crates/worth-query-host/src/read/access.rs reference LeaseState
