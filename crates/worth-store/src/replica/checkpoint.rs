@@ -91,13 +91,28 @@ impl ReplicaStore {
             && self.records_since_checkpoint >= interval
     }
 
-    /// Computes missing chunks against this active replica's [`BlobStore`] for
-    /// an offered inventory (0 bytes needed for already-present chunks).
-    /// Refuses installing, retired, or quarantined replicas.
-    pub fn plan_blob_receive(&self, offer: &BlobTransferOffer) -> Result<BlobTransferNeed, Error> {
+    fn authorized_offer(
+        &self,
+        offer: &BlobTransferOffer,
+    ) -> Result<&super::resume::BlobNeedResume, Error> {
         if self.state.role != Role::Replica {
             return Err(Error::ReplicaRole);
         }
+        let Some(authorized) = self.staging.as_ref().and_then(|s| s.need.as_ref()) else {
+            return Err(Error::ReplicaRole);
+        };
+        if offer.offer_digest()? != authorized.offer_digest {
+            return Err(Error::ReplicaRole);
+        }
+        Ok(authorized)
+    }
+
+    /// Computes missing chunks against this active replica's [`BlobStore`] for
+    /// an **authorized** successor offer (0 bytes needed for already-present
+    /// chunks). Refuses installing, retired, or quarantined replicas and any
+    /// unadmitted inventory.
+    pub fn plan_blob_receive(&self, offer: &BlobTransferOffer) -> Result<BlobTransferNeed, Error> {
+        let _ = self.authorized_offer(offer)?;
         self.blobs.plan_receive(offer)
     }
 
@@ -113,15 +128,8 @@ impl ReplicaStore {
         need: &BlobTransferNeed,
         input: &mut dyn Read,
     ) -> Result<Vec<BlobPin>, Error> {
-        if self.state.role != Role::Replica {
-            return Err(Error::ReplicaRole);
-        }
-        let Some(authorized) = self.staging.as_ref().and_then(|s| s.need.as_ref()) else {
-            return Err(Error::ReplicaRole);
-        };
-        if offer.offer_digest()? != authorized.offer_digest
-            || offer.decode_need_bitset(&authorized.bits)? != *need
-        {
+        let authorized = self.authorized_offer(offer)?;
+        if offer.decode_need_bitset(&authorized.bits)? != *need {
             return Err(Error::ReplicaRole);
         }
         self.blobs.ingest_stream(offer, need, input)

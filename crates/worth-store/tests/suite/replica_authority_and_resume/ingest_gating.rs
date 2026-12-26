@@ -119,9 +119,13 @@ fn replica_blob_stream_ingest_rejects_unauthorized_offers_retired_and_quarantine
     replica
         .install(&base_bytes, [1; 32], |_| Ok::<_, Error>(()))
         .unwrap();
-    let active_need = replica.plan_blob_receive(&offer).unwrap();
+    // Active replica with no admitted EXTENSION_OFFER must reject BOTH plan and ingest.
     assert!(matches!(
-        replica.ingest_blob_stream(&offer, &active_need, &mut Cursor::new(&[][..])),
+        replica.plan_blob_receive(&offer),
+        Err(Error::ReplicaRole)
+    ));
+    assert!(matches!(
+        replica.ingest_blob_stream(&offer, &need, &mut Cursor::new(&[][..])),
         Err(Error::ReplicaRole)
     ));
 
@@ -132,7 +136,7 @@ fn replica_blob_stream_ingest_rejects_unauthorized_offers_retired_and_quarantine
         Err(Error::ReplicaRole)
     ));
     assert!(matches!(
-        replica.ingest_blob_stream(&offer, &active_need, &mut Cursor::new(&[][..])),
+        replica.ingest_blob_stream(&offer, &need, &mut Cursor::new(&[][..])),
         Err(Error::ReplicaRole)
     ));
 
@@ -162,7 +166,7 @@ fn replica_blob_stream_ingest_rejects_unauthorized_offers_retired_and_quarantine
         Err(Error::ReplicaRole)
     ));
     assert!(matches!(
-        q_replica.ingest_blob_stream(&offer, &active_need, &mut Cursor::new(&[][..])),
+        q_replica.ingest_blob_stream(&offer, &need, &mut Cursor::new(&[][..])),
         Err(Error::ReplicaRole)
     ));
 }

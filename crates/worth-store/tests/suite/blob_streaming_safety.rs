@@ -179,13 +179,17 @@ fn unsynced_reused_chunk_is_synced_durably_before_stream_ingest_returns() {
     let shared: Vec<u8> = (0..(64 * 1024usize))
         .map(|i| (((i * 13) ^ 0x55) & 0xFF) as u8)
         .collect();
+    // Full 64 KiB tail forces `ingest_stream` to roll to a brand-new segment past
+    // the 128 KiB segment ceiling, keeping `shared` in its own distinct unsynced
+    // segment so syncing only the new tail/object segment would lose `shared`.
     let mut blob_b = shared.clone();
-    blob_b.extend_from_slice(&[0x42; 4096]);
+    blob_b.extend((0..(64 * 1024usize)).map(|i| (((i * 19) ^ 0xA3) & 0xFF) as u8));
     let id_b = sender.blobs().put(&blob_b).unwrap();
     let refs: BlobCharges = [(id_b, blob_b.len() as u64)].into();
     let offer = sender.blobs().export_inventory(&refs).unwrap();
 
-    // Thread A appends [extra_c0, extra_c1 (seg 1), shared (seg 2)] and parks BEFORE any sync.
+    // Thread A appends [extra_c0, extra_c1, shared] across distinct 128 KiB segments
+    // and parks BEFORE syncing segment 1 (leaving `shared`'s segment unsynced).
     armed.store(true, Ordering::SeqCst);
     let r_writer = Arc::clone(&receiver);
     let writer_thread = std::thread::spawn(move || {
@@ -196,7 +200,13 @@ fn unsynced_reused_chunk_is_synced_durably_before_stream_ingest_returns() {
     });
     entered.wait();
 
-    // `shared` is in receiver's index (unsynced in seg 2); plan_receive skips it.
+    let segs_before = RamMedia::new(&disk)
+        .list("blobs/segments")
+        .unwrap()
+        .into_iter()
+        .filter(|n| n.ends_with(".seg"))
+        .count();
+    // `shared` is in receiver's index (unsynced in its own segment); plan_receive skips it.
     let need = receiver.blobs().plan_receive(&offer).unwrap();
     assert_eq!(need.missing_chunks(), 1);
     let mut wire = Vec::new();
@@ -213,6 +223,16 @@ fn unsynced_reused_chunk_is_synced_durably_before_stream_ingest_returns() {
         .unwrap();
     assert_eq!(pins.len(), 1);
     drop(pins);
+    let segs_after = RamMedia::new(&disk)
+        .list("blobs/segments")
+        .unwrap()
+        .into_iter()
+        .filter(|n| n.ends_with(".seg"))
+        .count();
+    assert!(
+        segs_after > segs_before,
+        "new 64 KiB tail must roll into a separate segment from unsynced reused chunk ({segs_before} -> {segs_after})"
+    );
 
     // Abort Thread A BEFORE it can ever sync seg 1 or seg 2, then crash immediately
     // (no checkpoint!). Only `ingest_stream`'s own reused-chunk sync can save `shared`.
