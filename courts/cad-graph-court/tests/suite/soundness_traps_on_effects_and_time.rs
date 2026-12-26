@@ -10,6 +10,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use cad_graph_court::{READER, SCOPE};
+use worth_authz::{Ability, Grant, GrantTarget, Rights};
 use worth_home::{EffectDriver, HomeConfig};
 use worth_id::{EntityId, HomeId, ScopeKey, TableId};
 use worth_relational::{
@@ -194,6 +195,18 @@ fn a_schedule_never_fires_an_occurrence_twice_across_a_crash() {
 #[test]
 fn a_commit_touching_only_hidden_rows_wakes_no_subscriber() {
     let court = Court::new();
+    // Admit the reader to live delivery without widening its visible scope.
+    court
+        .home
+        .act(MAIN, |tx| {
+            tx.grant(&Grant::allow(
+                EntityId::new(TableId::new(76), READER.slot(), 0),
+                READER,
+                Rights::of(&[Ability::Enter]),
+                GrantTarget::Branch(MAIN),
+            ))
+        })
+        .unwrap();
     let subscription = court.home.subscribe(MAIN, READER).unwrap();
     let woken = Arc::new(AtomicUsize::new(0));
     let counted = woken.clone();
