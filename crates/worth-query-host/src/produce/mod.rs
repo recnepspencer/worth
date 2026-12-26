@@ -312,7 +312,8 @@ impl ProducerRegistry {
             #[cfg(debug_assertions)]
             let _scope = settlement.enter();
             run(&mut reads, entity)
-        });
+        })
+        .with_version(decl.version());
         for (_, input) in linked {
             derived = derived.linked_input(input);
         }

@@ -186,6 +186,12 @@ consuming output must protect all fields the upstream output protects.
 Required outputs whose encoded columns exceed one store page materialize
 as blobs. Both producer and snapshot reads return the declared output type.
 
+Bump a required producer's `version` (default `1`) when its computation
+changes. Home binds that version to the stored declarations because recovery
+reuses settled outputs, emitted rows and index postings without running the
+producer. Opening with a different version fails with the schema error
+`incompatible index or derived declarations`.
+
 For an entity with derived fields, `WorthSchema` generates a `New<Entity>`
 input with just the authored fields, including any formula sources. For
 example, insert a line without writing an amount.

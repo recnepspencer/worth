@@ -71,7 +71,8 @@ impl Declarations {
         for (ordinal, decl) in decl_numbers(outputs) {
             hash = hash
                 .fixed(&ordinal.to_le_bytes())
-                .fixed(&decl.output().get().to_le_bytes());
+                .fixed(&decl.output().get().to_le_bytes())
+                .fixed(&decl.version().to_le_bytes());
             for input in decl.linked_inputs() {
                 let field = input.field;
                 let relation = schema.relation(input.relation)?;
@@ -153,9 +154,9 @@ impl Declarations {
         let binding = (identity.finish(), schema.bind_links(hash).finish());
         // Scheduling metadata may change without invalidating durable
         // outputs or WAL records. Bind the cache separately to both.
-        // Version 3 images support box unions and key reverse postings by both corners.
+        // Scoped box unions use four words per corner in reverse postings.
         let mut digest = Derivation::new(Domain::Declarations)
-            .fixed(b"footprints-v3")
+            .fixed(b"footprints-v4")
             .fixed(&binding.0)
             .fixed(&binding.1);
         let mut present = false;
