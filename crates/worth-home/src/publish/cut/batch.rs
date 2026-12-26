@@ -22,8 +22,7 @@ struct Step {
     showing: Showing,
 }
 
-/// A device panic leaves the assigned prefix to recovery. Wake readers
-/// and close even if a pending publication will never become visible.
+/// On panic, poison the home so readers wake and close.
 struct Publishing<'a>(Option<&'a Home>);
 impl Drop for Publishing<'_> {
     fn drop(&mut self) {
@@ -385,8 +384,7 @@ impl Batch {
     }
 }
 
-/// Flushes all staged overlays (zero re-hashing) and any direct unflushed
-/// spills for a `Cut` in ONE coalesced `append_frames` + `sync_segments` call.
+/// Flushes staged overlays and unflushed spills for a `Cut` in one WAL sync.
 pub(super) fn flush_blobs_for_cut(
     home: &Home,
     overlays: &[worth_store::BlobStore],
