@@ -1,20 +1,19 @@
 //! A typed action input and the subject revision its reviewers saw.
 
+use super::Session;
+use crate::{
+    lifecycle::FrontDoorOp,
+    write::{self, Acted, Draft, Run},
+    Error,
+};
 use std::marker::PhantomData;
-
-use worth_authz::ApprovalSubject;
-use worth_authz::{Ability, FreshAuthProof};
+use worth_authz::{Ability, ApprovalSubject, FreshAuthProof};
 use worth_home::ApprovalProposal;
 use worth_id::EntityId;
 use worth_merge::ApprovalDigest;
 use worth_query_decl::{Action, ActionDecl, Declares, WorthAction, WorthRow};
 use worth_relational::{ActionPlan as BoundAction, ApprovalOutcome};
 use worth_value::{encode_column, Value};
-
-use super::Session;
-use crate::lifecycle::FrontDoorOp;
-use crate::write::{self, Acted, Draft, Run};
-use crate::Error;
 
 /// A previewed action. Keep the canonical slots private so even a non-Clone
 /// input can be reviewed repeatedly and executed exactly as previewed.
@@ -30,15 +29,12 @@ impl<A: WorthAction + WorthRow> ActionPlan<A> {
     pub fn subject(&self) -> EntityId {
         self.subject
     }
-
     pub fn proposal(&self) -> &ApprovalProposal {
         &self.proposal
     }
-
     pub fn input(&self) -> Result<A, Error> {
         Ok(A::from_slots(&self.slots)?)
     }
-
     pub fn digest(&self) -> ApprovalDigest {
         self.proposal.digest()
     }
@@ -73,7 +69,6 @@ impl<P> Session<P> {
             action: PhantomData,
         })
     }
-
     /// Review a declared action against the whole source contribution.
     /// The row is the anchor for the action's declared ability, if any.
     pub fn preview_branch_action<A: WorthAction + WorthRow>(
@@ -102,8 +97,7 @@ impl<P> Session<P> {
             action: PhantomData,
         })
     }
-
-    fn bind_action(
+    pub(super) fn bind_action(
         &self,
         decl: ActionDecl,
         subject: EntityId,
@@ -122,7 +116,6 @@ impl<P> Session<P> {
         )
         .requiring_fresh_auth(decl.fresh_auth_policy().is_some()))
     }
-
     /// Disclose every required clause on the same revision as the proposal.
     pub fn approval_readiness(
         &self,
@@ -141,7 +134,6 @@ impl<P> Session<P> {
             }
         }
     }
-
     /// Each attempt checks the approved plan before invoking the closure.
     /// A keyed replay returns its receipt.
     pub fn act_approved<A: WorthAction + WorthRow, R>(
@@ -208,7 +200,10 @@ impl<P> super::SessionBranches<'_, P> {
             }
         }
         let approver = self.session.principal();
-        let outcome = self.core().rel.record_approval(approver, proposal)?;
+        let outcome = self
+            .core()
+            .rel
+            .record_approval(self.session.reader(), proposal)?;
         Ok(Approval {
             subject,
             digest: proposal.digest(),

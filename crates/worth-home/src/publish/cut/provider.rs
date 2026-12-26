@@ -1,17 +1,17 @@
 //! Only a covered, installed reservation may cross into provider code.
 use super::{Need, Released};
-use crate::EffectPin;
 use crate::{
     due,
     lanes::LaneSet,
     publish::driving::{reserve, Reservation},
-    Home, ProviderFence,
+    EffectPin, Home, ProviderFence,
 };
 use std::cell::Cell;
 use worth_id::BranchId;
-use worth_relational::{DbRoot, RootDelta};
-use worth_relational::{DriveEffectsOp, GatePass, ReportEffectOp};
-use worth_relational::{EffectIntent, Error, IdempotencyKey};
+use worth_relational::{
+    DbRoot, DriveEffectsOp, EffectIntent, Error, GatePass, IdempotencyKey, ReportEffectOp,
+    RootDelta,
+};
 use worth_value::Timestamp;
 
 /// Metadata for the authenticated provider channel only.
@@ -38,7 +38,6 @@ impl Dispatch<'_> {
     pub fn origin(&self) -> BranchId {
         self.pin.branch
     }
-
     pub fn key(&self) -> &IdempotencyKey {
         &self.pin.key
     }
@@ -70,7 +69,6 @@ impl Probe<'_> {
     pub fn origin(&self) -> BranchId {
         self.pin.branch
     }
-
     /// The original intent from the same durable reservation as this pin.
     pub fn intent(&self) -> &EffectIntent {
         self.intent
@@ -101,12 +99,10 @@ pub(crate) struct ReplyExpiry {
     end: Option<Timestamp>,
     retire: Option<Box<dyn FnOnce() -> Result<RootDelta, Error>>>,
 }
-
 impl ReplyExpiry {
     pub(crate) fn ignore_at(&mut self, end: Timestamp) {
         self.end = Some(end);
     }
-
     pub(crate) fn retire_at(
         &mut self,
         end: Timestamp,
@@ -115,16 +111,13 @@ impl ReplyExpiry {
         self.end = Some(end);
         self.retire = Some(Box::new(retire));
     }
-
     pub(super) fn expired(&self, clock: i64) -> bool {
         self.end.is_some_and(|end| clock >= end.unix_micros())
     }
-
     pub(super) fn retirement(&mut self) -> Result<Option<RootDelta>, Error> {
         self.retire.take().map(|retire| retire()).transpose()
     }
 }
-
 impl Home {
     pub(crate) fn publish_reply(
         &self,
@@ -137,7 +130,6 @@ impl Home {
         })?;
         crate::CommitOutcome::from(released).into_result().map(drop)
     }
-
     /// The adapter receives a single borrowed call only after installation
     /// and a fresh check of the claim and the published posture.
     pub(crate) fn with_provider_call(
@@ -161,7 +153,6 @@ impl Home {
         Dispatch::issue(self, pass, released, invoke)
     }
 }
-
 impl<'a> Dispatch<'a> {
     fn issue(
         home: &'a Home,

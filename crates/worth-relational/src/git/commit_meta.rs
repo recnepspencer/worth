@@ -1,14 +1,12 @@
-//! Who made a commit, when, and why: the front door's account of a commit,
-//! recorded in the commit itself (its WAL record, its id and its page), so
-//! it lands, syncs, replays and rewinds with the commit and never
-//! collides with another commit's account. A commit bound to a principal
-//! always carries one — the spine writes it when the caller did not — and
-//! only a trusted commit the spine makes on its own may carry none.
+//! Who made a commit, when, and why: the front door's account of a commit, recorded in the
+//! commit itself (its WAL record, its id and its page), so it lands, syncs, replays and rewinds
+//! with the commit and never collides with another commit's account. A commit bound to a
+//! principal always carries one — the spine writes it when the caller did not — and only a
+//! trusted commit the spine makes on its own may carry none.
 //!
-//! What governance decided is the spine's to record, never the caller's:
-//! the commit a pick or revert replayed, the approvers who counted for a
-//! merge and every gate a principal bypassed are written as the commit
-//! seals, replacing whatever the caller put there.
+//! What governance decided is the spine's to record, never the caller's: the commit a pick or
+//! revert replayed, the approvers who counted for a merge and every gate a principal bypassed
+//! are written as the commit seals, replacing whatever the caller put there.
 
 use super::counter::Contribution;
 use worth_authz::GateId;
@@ -36,11 +34,11 @@ pub struct CommitMeta {
     pub approvers: Vec<EntityId>,
     /// Every gate the actor's bypass ability let this commit past.
     pub bypassed: Vec<GateId>,
+    pub signed: Option<worth_authz::SignedAction>,
 }
 
 impl CommitMeta {
-    /// `actor`'s account of a commit at `at`; the governance fields are
-    /// the spine's to fill.
+    /// `actor`'s account of a commit at `at`; the governance fields are the spine's to fill.
     pub fn new(actor: EntityId, at: Timestamp, summary: impl Into<String>) -> Self {
         Self {
             actor,
@@ -49,13 +47,15 @@ impl CommitMeta {
             replayed_from: None,
             approvers: Vec::new(),
             bypassed: Vec::new(),
+            signed: None,
         }
     }
 }
 
 impl WorthBinaryValue for CommitMeta {
     const FINGERPRINT: TypeFingerprint =
-        TypeFingerprint::__derived_new("worth.relational.commit_meta", 2)
+        TypeFingerprint::__derived_new("worth.relational.commit_meta", 3)
+            .__derived_field("signed", Option::<worth_authz::SignedAction>::FINGERPRINT)
             .__derived_field("actor", EntityId::FINGERPRINT)
             .__derived_field("at", Timestamp::FINGERPRINT)
             .__derived_field("summary", String::FINGERPRINT)
@@ -65,6 +65,7 @@ impl WorthBinaryValue for CommitMeta {
     const MIN_WIRE_BYTES: usize = 1;
 
     fn encode(&self, out: &mut ColumnWriter) -> Result<(), Error> {
+        out.write(&self.signed)?;
         out.write(&self.actor)?;
         out.write(&self.at)?;
         out.write(&self.summary)?;
@@ -78,9 +79,9 @@ impl WorthBinaryValue for CommitMeta {
                 .collect::<Vec<u32>>(),
         )
     }
-
     fn decode(input: &mut ColumnReader<'_>) -> Result<Self, Error> {
         let meta = Self {
+            signed: input.read()?,
             actor: input.read()?,
             at: input.read()?,
             summary: input.read()?,
@@ -111,7 +112,6 @@ impl Attribution {
     pub fn account(&self) -> Option<&CommitMeta> {
         self.account.as_ref()
     }
-
     pub(crate) fn new(account: Option<CommitMeta>, counters: Vec<Contribution>) -> Self {
         Self { account, counters }
     }
@@ -128,7 +128,6 @@ impl WorthBinaryValue for Attribution {
         out.write(&self.account)?;
         out.write(&self.counters)
     }
-
     fn decode(input: &mut ColumnReader<'_>) -> Result<Self, Error> {
         Ok(Self {
             account: input.read()?,
@@ -152,7 +151,6 @@ impl WorthBinaryValue for Contribution {
         out.write(&self.origin.map(CommitId::to_bytes))?;
         out.write(&self.weight.to_le_bytes())
     }
-
     fn decode(input: &mut ColumnReader<'_>) -> Result<Self, Error> {
         Ok(Self {
             field: (input.read()?, SchemaAspectId::new(input.read()?)),

@@ -5,12 +5,10 @@ use worth_relational::{
     admit, branch_slot, tag_key, tagged, visible_tag, DbRoot, Error, Facts, LoggedWrite, Reader,
     RootDelta, TagFrontierOp, TagRow,
 };
-
 impl Home {
     pub fn tag(&self, tag: EntityId) -> Result<Option<CommitId>, Error> {
         tagged(&*self.root()?, tag)
     }
-
     /// Points `tag` at `commit` if it currently points at `expected`.
     pub fn tag_frontier_expected(
         &self,
@@ -20,7 +18,6 @@ impl Home {
     ) -> Result<Receipt, Error> {
         self.change_tag(tag, expected, Some(commit), None)
     }
-
     /// Changes one branch-local tag under the same fence that checks
     /// entry, direct-write authority and history membership.
     pub fn change_branch_tag(
@@ -38,7 +35,6 @@ impl Home {
             Some((branch, reader)),
         )
     }
-
     fn change_tag(
         &self,
         tag: EntityId,
@@ -70,7 +66,6 @@ impl Home {
             Ok(RootDelta::transaction(Vec::new(), vec![row]))
         })
     }
-
     pub(super) fn admit_tag(
         &self,
         root: &DbRoot,

@@ -1,6 +1,10 @@
 {
   "imports": ["DynamicReads", "PostureSoundness", "CacheRefinement", "Tier1Exposure", "WatermarkIdempotency", "HistoryInterleaving", "GestureAndWorkIsolation", "RefusalNonInterference", "Governance", "AuditProjection", "ReplayAuthority", "ClassOwnerProjection"],
   "theorems": [
+    {"name": "Governance.Signed.signed_merge_requires_joint_admission", "type": "∀ (r : Governance.Signed.Request), Governance.Signed.authorized r = true → Governance.Signed.Required r"},
+    {"name": "Governance.Signed.shared_nonce_spent_once", "type": "∀ (now a b d : Nat) (used : Bool), Governance.Signed.spend now a b used = some d → used = false ∧ now < a ∧ now < b ∧ d = min a b ∧ Governance.Signed.spend now a b true = none"},
+    {"name": "Governance.Signed.approved_merge_atomic_recovery", "type": "∀ (s : Governance.Signed.State), Governance.Signed.Reachable s → Governance.Signed.Atomic s"},
+    {"name": "Governance.Signed.signed_release_noninterference", "type": "∀ (a b : Governance.Signed.State) (eligible : Bool), (eligible = true → a.installed.map Governance.Signed.Effects.receipt = b.installed.map Governance.Signed.Effects.receipt) → Governance.Signed.reply eligible a = Governance.Signed.reply eligible b"},
     {"name": "DynamicReads.dynamic_read_refines", "type": "∀ (p q : DynamicReads.Post) (a b : DynamicReads.World) (ks : List DynamicReads.Key), DynamicReads.reuse p q a b ks = true → ks.map (DynamicReads.observe p a) = ks.map (DynamicReads.observe q b)"},
     {"name": "DynamicReads.dynamic_s8_noninterference", "type": "∀ (p : DynamicReads.Post) (a b : DynamicReads.World) (ks : List DynamicReads.Key), DynamicReads.Hidden p a b → ks.map (DynamicReads.observe p a) = ks.map (DynamicReads.observe p b) ∧ DynamicReads.reuse p p a b ks = true"},
     {"name": "DynamicReads.omitted_absence_is_unsound", "type": "let t := (DynamicReads.step [1,2] DynamicReads.start 1).2; DynamicReads.reuse [1,2] [1,2] DynamicReads.start t (DynamicReads.keys.drop 1) = true ∧ DynamicReads.keys.map (DynamicReads.observe [1,2] DynamicReads.start) ≠ DynamicReads.keys.map (DynamicReads.observe [1,2] t)"},

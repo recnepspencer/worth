@@ -1,28 +1,22 @@
-//! Declared actions: an action with an external effect is refused on a
-//! speculative branch, the ability it requires on its subject is decided
-//! before it runs or replays and again in its own commit, a step-up it
-//! demands is admitted before it runs and spent in its own commit, and the
+//! Declared actions: an action with an external effect is refused on a speculative branch, the
+//! ability it requires on its subject is decided before it runs or replays and again in its own
+//! commit, a step-up it demands is admitted before it runs and spent in its own commit, and the
 //! action writes only the rows and fields it declares.
 
+use super::{Draft, Run, WriteLog};
+use crate::{home::Core, lifecycle::FrontDoorOp, Error};
 use std::sync::Arc;
-
 use worth_authz::{
     Ability, FreshAuthAdmission, FreshAuthDecision, FreshAuthProof, GrantTarget, IntentDigest,
     Rights,
 };
+use worth_home::ReleaseFence;
 use worth_id::{derive, BranchId, Domain, EntityId};
 use worth_query_decl::{ActionDecl, ActionWrite, EffectPosture, WorthAction};
 use worth_relational::{ReadView, Reader, StepUp, Tx};
-
-use super::{Draft, Run, WriteLog};
-use crate::home::Core;
-use crate::lifecycle::FrontDoorOp;
-use crate::Error;
-use worth_home::ReleaseFence;
 use worth_value::Timestamp;
 
-/// The intent a step-up proof must be issued for to run action `A` on
-/// `subject`.
+/// The intent a step-up proof must be issued for to run action `A` on `subject`.
 pub fn action_intent<A: WorthAction>(subject: EntityId) -> IntentDigest {
     IntentDigest::new(derive(
         Domain::Action,
@@ -37,15 +31,14 @@ pub(crate) struct ActionRun<'a> {
     subject: EntityId,
     intent: IntentDigest,
     view: Option<ReadView>,
-    admission: Option<FreshAuthAdmission>,
+    pub(crate) admission: Option<FreshAuthAdmission>,
     approved: Option<&'a worth_home::ApprovalProposal>,
 }
 
 impl<'a> ActionRun<'a> {
-    /// Admits `decl` on `branch` for `actor`: its effect posture, the
-    /// ability it requires on `subject`, then its step-up with `proof` for
-    /// `intent` on `subject`. A keyed run is admitted before its receipt
-    /// replays, so a revoked ability replays nothing.
+    /// Admits `decl` on `branch` for `actor`: its effect posture, the ability it requires on
+    /// `subject`, then its step-up with `proof` for `intent` on `subject`. A keyed run is
+    /// admitted before its receipt replays, so a revoked ability replays nothing.
     pub(crate) fn admit(
         core: &Core,
         (branch, actor): (BranchId, Reader),
@@ -117,18 +110,15 @@ impl<'a> ActionRun<'a> {
             ..run
         })
     }
-
     pub(super) fn required(&self) -> Option<(Ability, EntityId)> {
         self.decl
             .required_ability()
             .map(|ability| (ability, self.subject))
     }
-
-    /// What `compute` answers, a refusal included, handed over only once
-    /// every disclosure behind it may still be released
-    /// ([`Core::release_after`]) to the admitted step-up's deadline: the
-    /// admission's, and every disclosure the final `attempt` made,
-    /// queries included. A replay relies on admission alone.
+    /// What `compute` answers, a refusal included, handed over only once every disclosure behind
+    /// it may still be released ([`Core::release_after`]) to the admitted step-up's deadline:
+    /// the admission's, and every disclosure the final `attempt` made, queries included. A
+    /// replay relies on admission alone.
     pub(super) fn release_after<T, E: From<Error>>(
         &self,
         core: &Core,
@@ -149,7 +139,6 @@ impl<'a> ActionRun<'a> {
             },
         }
     }
-
     /// Until when the admitted step-up lets what `views` disclosed be
     /// released; `None` with no step-up, or no time limit.
     pub(super) fn deadline(&self, views: &[&ReadView]) -> Result<Option<Timestamp>, Error> {
@@ -160,14 +149,11 @@ impl<'a> ActionRun<'a> {
             (None, _) | (Some(_), None) => Ok(None),
         }
     }
-
     pub(super) fn into_view(self) -> Option<ReadView> {
         self.view
     }
-
-    /// Drafts the admitted action in `tx`, one attempt: `write` runs judged
-    /// through `view`, the transaction's own, and the commit it drafts is
-    /// fenced and noted.
+    /// Drafts the admitted action in `tx`, one attempt: `write` runs judged through `view`, the
+    /// transaction's own, and the commit it drafts is fenced and noted.
     pub(super) fn draft<P, A, R, E: From<Error>>(
         &self,
         core: &Arc<Core>,
@@ -181,7 +167,6 @@ impl<'a> ActionRun<'a> {
         super::note(core, tx, principal, log.summary).map_err(Error::from)?;
         Ok(answer)
     }
-
     /// Seal approvals against the committed subject before any caller writes.
     pub(super) fn seal(&self, core: &Core, tx: &mut Tx) -> Result<(), Error> {
         if let Some(proposal) = self.approved {
@@ -200,14 +185,11 @@ impl<'a> ActionRun<'a> {
         }
         Ok(())
     }
-
-    /// Fences the admitted action into `tx`: decides its required ability
-    /// on its subject again through the transaction's tracked facts, and
-    /// requires it of the commit's seal, so a revocation landing since
-    /// admission, or a grant lapsing before the seal, refuses the commit;
-    /// and spends
-    /// the admitted proof, so it is spent exactly when the action commits;
-    /// a proof spent meanwhile refuses as missing.
+    /// Fences the admitted action into `tx`: decides its required ability on its subject again
+    /// through the transaction's tracked facts, and requires it of the commit's seal, so a
+    /// revocation landing since admission, or a grant lapsing before the seal, refuses the
+    /// commit; and spends the admitted proof, so it is spent exactly when the action commits; a
+    /// proof spent meanwhile refuses as missing.
     pub(crate) fn fence(&self, tx: &mut Tx, principal: EntityId) -> Result<(), Error> {
         if let Some(ability) = self.decl.required_ability() {
             let permitted = tx.permits(ability, self.subject)?;
@@ -228,7 +210,6 @@ impl<'a> ActionRun<'a> {
             Err(other) => Err(other.into()),
         }
     }
-
     /// Refuses `principal` the required ability on the subject unless it
     /// was `permitted`; an unseen subject refuses alike.
     fn decide(
@@ -250,13 +231,12 @@ impl<'a> ActionRun<'a> {
 }
 
 /// Whether action `decl` may send external effects.
-pub(super) fn sends_effects(decl: &ActionDecl) -> bool {
+pub(crate) fn sends_effects(decl: &ActionDecl) -> bool {
     decl.effect() == EffectPosture::ExternalEffect
 }
 
-/// Backstop for handwritten `Writes` and `WritesField` implementations.
-/// A whole row covers every slot. Even all its individual fields together
-/// do not authorize a whole-row operation.
+/// Backstop for handwritten `Writes` and `WritesField` implementations. A whole row covers every
+/// slot. Even all its individual fields together do not authorize a whole-row operation.
 pub(super) fn confine(decl: &ActionDecl, log: &WriteLog) -> Result<(), Error> {
     for &(row, slot) in &log.fields.wrote {
         let permitted = decl.written().iter().any(|target| match target {

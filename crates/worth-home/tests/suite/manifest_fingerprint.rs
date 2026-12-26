@@ -7,8 +7,8 @@ use worth_store::{RamDisk, RamMedia, Store, StoreConfig};
 
 use super::fixture::{clock, config};
 
-/// The manifest's wire tag as checkpoints persist it (with grouped reverse postings).
-const MANIFEST_WIRE_TAG: u64 = 0x433b_e589_af7e_045d;
+/// The manifest's wire tag as checkpoints persist it (with `CommitMeta` v3).
+const MANIFEST_WIRE_TAG: u64 = 0xe323_f42c_bfef_60b2;
 
 #[test]
 fn checkpoint_manifests_keep_their_known_answer_wire_tag() {

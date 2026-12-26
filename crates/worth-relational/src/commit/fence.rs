@@ -1,27 +1,27 @@
-//! The writer fence. It never re-runs an action: a prepared commit whose
-//! branch has not moved publishes its sealed head as is, and one whose
-//! branch moved is admitted only if the verified kernel proves every read it
-//! made still holds, in which case the same delta is rebased onto the new
-//! head. Anything else is refused with a typed conflict and no effect. The
-//! fence may be asked twice of one prepared commit — again under the home
-//! lane when home rows moved after its first answer — so it reads the
-//! prepared commit and never consumes it.
+//! The writer fence. It never re-runs an action: a prepared commit whose branch has not moved
+//! publishes its sealed head as is, and one whose branch moved is admitted only if the verified
+//! kernel proves every read it made still holds, in which case the same delta is rebased onto
+//! the new head. Anything else is refused with a typed conflict and no effect. The fence may be
+//! asked twice of one prepared commit — again under the home lane when home rows moved after its
+//! first answer — so it reads the prepared commit and never consumes it.
 
+use super::{
+    apply::changes_of,
+    probes::probes_hold,
+    record::{Advance, CommitRecord, RootDelta},
+    root::DbRoot,
+    seal::Prepared,
+};
+use crate::{
+    derived::rebase_holds,
+    git::{BranchRef, Snapshot},
+    kernel::{admit_commit, disjoint_deltas, Dependency, Verdict},
+    rows::{RangeStamp, ReadCheck, ReadSet, RowKey, RowSpace},
+    schema::InvariantSetDigest,
+    ConflictReason, Error,
+};
 use worth_id::{CommitId, Derivation, Domain, Stamp};
 use worth_value::{encode_column, Timestamp};
-
-use super::apply::changes_of;
-use super::probes::probes_hold;
-use super::record::{Advance, CommitRecord, RootDelta};
-use super::root::DbRoot;
-use super::seal::Prepared;
-
-use crate::derived::rebase_holds;
-use crate::git::{BranchRef, Snapshot};
-use crate::kernel::{admit_commit, disjoint_deltas, Dependency, Verdict};
-use crate::rows::{RangeStamp, ReadCheck, ReadSet, RowKey, RowSpace};
-use crate::schema::InvariantSetDigest;
-use crate::{ConflictReason, Error};
 
 fn word(stamp: Option<Stamp>) -> u128 {
     stamp.map_or(0, |stamp| {
@@ -46,7 +46,7 @@ fn dependency(check: ReadCheck) -> Dependency {
     }
 }
 
-fn validate(reads: &ReadSet, current: &RowSpace, rewound: bool) -> Result<(), Error> {
+pub(super) fn validate(reads: &ReadSet, current: &RowSpace, rewound: bool) -> Result<(), Error> {
     let dependencies = reads
         .checks(current)
         .map(|check| check.map(dependency))
@@ -123,11 +123,10 @@ fn branch_reads_hold(
     )
 }
 
-/// The delta to publish on `now`, with the sealed head when it is still
-/// valid (`None`: the apply rebuilds the head from the delta). A commit
-/// that writes nothing is judged exactly as one that writes: its answer
-/// rests on every home and branch row it read, so it holds only while
-/// they do.
+/// The delta to publish on `now`, with the sealed head when it is still valid (`None`: the apply
+/// rebuilds the head from the delta). A commit that writes nothing is judged exactly as one that
+/// writes: its answer rests on every home and branch row it read, so it holds only while they
+/// do.
 pub(crate) fn admit_prepared(
     now: &DbRoot,
     prepared: &Prepared,
@@ -136,9 +135,8 @@ pub(crate) fn admit_prepared(
     validate(&prepared.home_reads, &now.home_rows, false)?;
     prepared.catalog.hold(&now.branches)?;
     prepared.grant_reads.hold(now)?;
-    // A home-only delta (records, effects) still rests on every branch row
-    // its action read: an effect enqueued for a row since rewritten, undone
-    // or deleted must not publish.
+    // A home-only delta (records, effects) still rests on every branch row its action read: an
+    // effect enqueued for a row since rewritten, undone or deleted must not publish.
     if let Some((gesture, adopted)) = prepared.adopts {
         let open = now
             .branches
@@ -221,9 +219,8 @@ pub(crate) fn admit_prepared(
     }
 }
 
-/// A retirement embeds the predicted clock in the persisted record.
-/// A producer may already have observed it. Retry the whole transaction
-/// when the prediction no longer holds.
+/// A retirement embeds the predicted clock in the persisted record. A producer may already have
+/// observed it. Retry the whole transaction when the prediction no longer holds.
 fn check_retirement_clock(record: &CommitRecord, predicted: u64) -> Result<(), Error> {
     for write in &record.writes {
         if crate::naming::is_lineage_row(&write.key)
@@ -238,12 +235,11 @@ fn check_retirement_clock(record: &CommitRecord, predicted: u64) -> Result<(), E
     Ok(())
 }
 
-/// The rule set a commit sealed with `stamp` on `seen` carries once
-/// rebased onto `current`. A commit lands reconciled on a reconciled head;
-/// one that reconciled the branch itself (every row it read still holds)
-/// stays reconciled; one that only inherited the stamp of a head since
-/// rewound past its reconciliation is refused, as what it relied on
-/// changed; any other lands with the head's own set.
+/// The rule set a commit sealed with `stamp` on `seen` carries once rebased onto `current`. A
+/// commit lands reconciled on a reconciled head; one that reconciled the branch itself (every
+/// row it read still holds) stays reconciled; one that only inherited the stamp of a head since
+/// rewound past its reconciliation is refused, as what it relied on changed; any other lands
+/// with the head's own set.
 fn restamped(
     stamp: InvariantSetDigest,
     (seen, current): (&BranchRef, &BranchRef),
@@ -258,10 +254,9 @@ fn restamped(
     }
 }
 
-/// Refuses a commit rebased onto a moved head when the head's derived
-/// graph would leave a target to settle that the commit did not settle
-/// itself, or when no state of the head was kept to tell. A producer's
-/// index read holds only if it answers the same over both applied states.
+/// Refuses a commit rebased onto a moved head when the head's derived graph would leave a target
+/// to settle that the commit did not settle itself, or when no state of the head was kept to
+/// tell. A producer's index read holds only if it answers the same over both applied states.
 fn derived_holds(
     now: &DbRoot,
     prepared: &Prepared,

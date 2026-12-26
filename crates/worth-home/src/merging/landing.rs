@@ -1,26 +1,18 @@
 //! Fence both histories and publish the governed merge with its ref edits.
 use super::merge_advancing;
-use std::collections::BTreeSet;
-use std::sync::Arc;
-
+use crate::{
+    merge_inputs::Planning,
+    merge_policy::{resolving, MergeEvidence},
+    merge_touches::Writes,
+    publish::Receipt,
+    Error, Home, MergeOptions,
+};
+use std::{collections::BTreeSet, sync::Arc};
 use worth_id::BranchId;
 use worth_merge::MergeAdvance;
-
-use crate::merge_inputs::Planning;
-use crate::merge_policy::{resolving, MergeEvidence};
-use crate::merge_touches::Writes;
-use crate::publish::Receipt;
-use crate::Home;
-
-use crate::Error;
-use crate::MergeOptions;
-use worth_relational::authors_of;
-
-use worth_relational::Reader;
-use worth_relational::RefOp;
-use worth_relational::{admit, MergeBranchOp};
-use worth_relational::{MergeSeal, Move, RootDelta};
-
+use worth_relational::{
+    admit, authors_of, MergeBranchOp, MergeSeal, Move, Reader, RefOp, RootDelta,
+};
 impl Home {
     pub(crate) fn merge_with(
         &self,

@@ -3,16 +3,16 @@
 
 mod authored;
 mod landing;
-use crate::deleted::Deletions;
-use crate::merge_inputs::{Decisions, MergeInputs, Planning};
-use crate::{Error, Home, MergeOptions, Receipt};
-use worth_id::{BranchId, CommitId};
-use worth_relational::{Advance, Advancing};
-
+use crate::{
+    deleted::Deletions,
+    merge_inputs::{Decisions, MergeInputs, Planning},
+    Error, Home, MergeOptions, Receipt,
+};
 use std::collections::BTreeSet;
+use worth_id::{BranchId, CommitId};
 use worth_relational::{
-    merge_rows, reconcile_holders, MergeConflict, MergeSides, Resolutions, RowKey, RowSpace,
-    SharedCounters, Transition, Tx,
+    merge_rows, reconcile_holders, Advance, Advancing, MergeConflict, MergeSides, Resolutions,
+    RowKey, RowSpace, SharedCounters, Transition, Tx,
 };
 
 /// What merging would do now.
@@ -24,14 +24,12 @@ pub struct MergePreview {
     pub fast_forward: bool,
     pub up_to_date: bool,
 }
-
 impl Home {
-    /// Fast-forward or commit a three-way merge on the target, holding both
-    /// lanes in ascending order. An up-to-date target needs no new commit.
-    /// Unresolved conflicts, changed plans, broken rules and denied gates
-    /// refuse publication. Reviewed plans and measured rules also fence the
-    /// source head. The note runs only when the merge creates a commit.
-    /// Use [`Self::ref_transaction`] to publish other refs with this merge.
+    /// Fast-forward or commit a three-way merge on the target, holding both lanes in ascending
+    /// order. An up-to-date target needs no new commit. Unresolved conflicts, changed plans,
+    /// broken rules and denied gates refuse publication. Reviewed plans and measured rules also
+    /// fence the source head. The note runs only when the merge creates a commit. Use
+    /// [`Self::ref_transaction`] to publish other refs with this merge.
     pub fn merge_branch(
         &self,
         target: BranchId,
@@ -50,7 +48,6 @@ pub(super) fn merge_advancing(from: CommitId) -> Advancing {
         adopts: None,
     }
 }
-
 impl Home {
     /// Preview, merge and gesture adoption reconcile the same histories.
     pub(crate) fn merge_on(
@@ -75,10 +72,8 @@ impl Home {
         let rows = (&inputs.bases[..], &inputs.source);
         self.three_way_on(tx, rows, &inputs.keys, decided, shared, planning)
     }
-
-    /// Track each inspected key for the commit fence. Only a replay has
-    /// no shared ancestry with its supplied base. Derived outputs and
-    /// unique claims are rebuilt from the merged rows.
+    /// Track each inspected key for the commit fence. Only a replay has no shared ancestry with
+    /// its supplied base. Derived outputs and unique claims are rebuilt from the merged rows.
     pub(crate) fn three_way_on(
         &self,
         tx: &mut Tx,

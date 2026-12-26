@@ -240,6 +240,12 @@ impl<P, A> Draft<'_, P, A> {
     /// branch, or by a writer without `Write` on the branch from now until
     /// the commit seals.
     pub(super) fn admit_durable(&mut self, name: &'static str) -> Result<(), Error> {
+        if self.tx.is_merging() {
+            return Err(Error::unsupported(
+                name,
+                "a signed merge cannot write independent home records",
+            ));
+        }
         if self.core.speculative(self.view.branch())? {
             return Err(Error::SpeculativeEffect { action: name });
         }

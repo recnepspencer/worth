@@ -1,12 +1,9 @@
-//! Reading rows out of the side a replay or an adoption takes them from,
-//! as its actor would.
-
-use std::collections::BTreeSet;
-
-use worth_authz::{Audience, BranchAuthorization, RowRef};
+//! Reading rows out of the side a replay or an adoption takes them from, as its actor would.
 
 use super::merge_touches::touched_rows;
 use crate::Error;
+use std::collections::BTreeSet;
+use worth_authz::{Audience, BranchAuthorization, RowRef};
 use worth_relational::{directory_key, RowKey, RowSpace, Tx};
 
 /// An inherited grant reaches the child only on the side where the child
@@ -32,8 +29,7 @@ pub(super) fn read_protected(
     Ok(())
 }
 
-/// Refuses unless `reader` may read every one of `rows` as `source` holds
-/// them.
+/// Refuses unless `reader` may read every one of `rows` as `source` holds them.
 pub(super) fn read_source(
     tx: &mut Tx,
     reader: Audience,

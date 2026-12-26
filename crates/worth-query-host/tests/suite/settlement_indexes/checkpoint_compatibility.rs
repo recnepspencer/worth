@@ -1,6 +1,7 @@
-//! Frozen v14 media from c7b53c304b. Two bookings emit indexed spans under
-//! one track. Adding a marker takes the head past the eight-target inline
-//! limit and persists spatial, ordered and interval watches.
+//! Frozen v14 media with the pre-#1429 index encoding and `CommitMeta` v3.
+//! Two bookings emit indexed spans under one track. Adding a marker takes
+//! the head past the eight-target inline limit and persists spatial, ordered
+//! and interval watches.
 use super::*;
 use worth_query_host::Media;
 use worth_value::{decode_admitted, DecodeBudget};

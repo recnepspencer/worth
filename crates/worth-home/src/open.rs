@@ -1,37 +1,26 @@
-//! Under the store lock, open the checkpoint manifest on
-//! cold tree roots, replay only the WAL records after it through the same
-//! apply the writer used, resume the authority clock from the latest
-//! reading the checkpoint or a replayed record carries, then move to a new
-//! incarnation so claims of the previous process are fenced off. Replay
-//! runs no producer and no action: derived outputs are rows.
-//!
-//! A clean store image whose root holds no gesture or memory-only branch
-//! to retire defers that incarnation, as the store defers its epoch:
-//! opening it, reading it and previewing against it write nothing. The
-//! first cut that logs a record logs the incarnation first. Claims of the
-//! previous process are abandoned from the open on, logged or not.
+//! Open cold checkpoint roots under the store lock. Replay the WAL suffix through normal
+//! apply, including derived outputs and clock coverage, without rerunning user work.
+//! Fence old claims immediately. Clean opens defer logging the incarnation to first write.
 
-use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicBool, AtomicU64};
-use std::sync::{Arc, Condvar, Mutex, RwLock};
+use std::{
+    collections::BTreeMap,
+    sync::atomic::{AtomicBool, AtomicU64},
+    sync::{Arc, Condvar, Mutex, RwLock},
+};
 
 mod snapshot;
-
-use super::blob_gc::Reachability;
+use super::{
+    blob_gc::Reachability, checkpoint::load, declarations::Declarations, lanes::LaneSet, Home,
+    HomeConfig, Shared, Writer,
+};
+use crate::Error;
+use worth_relational::{
+    admit, apply, DbRoot, Genesis, InitialOwner, LogPosition, OpenOp, Pages, RootDelta, Schema,
+    MAIN,
+};
 use worth_store::{
     DirectoryMode, Media, PageRef, RecoveredRecord, RecoveryReader, Store, StoreSource,
 };
-
-use super::checkpoint::load;
-use super::declarations::Declarations;
-use super::lanes::LaneSet;
-use super::{Home, HomeConfig, Shared, Writer};
-use crate::Error;
-use worth_relational::Pages;
-use worth_relational::Schema;
-use worth_relational::{admit, OpenOp};
-use worth_relational::{apply, DbRoot, LogPosition, RootDelta, MAIN};
-use worth_relational::{Genesis, InitialOwner};
 
 /// What opening found.
 // v2-guard: plain-data
@@ -42,8 +31,7 @@ pub struct OpenReport {
     pub created: bool,
     /// Whether a checkpoint was opened.
     pub from_checkpoint: bool,
-    /// Tree nodes loaded to open the checkpoint: zero, since only its
-    /// manifest page is read.
+    /// Tree nodes loaded to open the checkpoint: zero, since only its manifest page is read.
     pub checkpoint_loads: u64,
     /// WAL records replayed after it.
     pub replayed: usize,
@@ -201,12 +189,11 @@ pub(super) fn replay_prefix(
     })
 }
 
-/// Whether the incarnation may wait for the first record: the store
-/// deferred its epoch, and no branch reference holds what the incarnation
-/// retires (a gesture) or a close discards (a memory-only branch). Claims
-/// of the previous process stay fenced: every cut decides on the new
-/// incarnation, and deadline reads and the census already count it.
-/// Only references are read, so a cold root loads nothing.
+/// Whether the incarnation may wait for the first record: the store deferred its epoch, and no
+/// branch reference holds what the incarnation retires (a gesture) or a close discards (a
+/// memory-only branch). Claims of the previous process stay fenced: every cut decides on the new
+/// incarnation, and deadline reads and the census already count it. Only references are read, so
+/// a cold root loads nothing.
 fn deferrable(store: &Store, root: &DbRoot) -> Result<bool, Error> {
     if store.epoch_reserved() || !root.reference(MAIN)?.is_live() {
         return Ok(false);
@@ -217,7 +204,6 @@ fn deferrable(store: &Store, root: &DbRoot) -> Result<bool, Error> {
             || reference.durability == worth_relational::DurabilityPolicy::MemoryOnly
     }))
 }
-
 impl Home {
     pub fn open(
         media: impl Media + 'static,
@@ -226,7 +212,6 @@ impl Home {
     ) -> Result<(Self, OpenReport), Error> {
         Self::open_shared(Arc::new(media), schema, config)
     }
-
     pub fn open_shared(
         media: Arc<dyn Media>,
         schema: Schema,
@@ -234,7 +219,6 @@ impl Home {
     ) -> Result<(Self, OpenReport), Error> {
         Self::open_from(StoreSource::Shared(media), schema, config, None)
     }
-
     /// The schema is admitted before the source acquires the writer lock.
     /// The caller supplies configuration, never a set of Home writes.
     ///
@@ -302,7 +286,6 @@ impl Home {
         };
         Ok((home, report))
     }
-
     fn publish_incarnation(
         &self,
         number: u64,
@@ -331,7 +314,6 @@ impl Home {
         .into_result()
         .map(drop)
     }
-
     pub(super) fn assemble(
         store: Store,
         schema: Schema,

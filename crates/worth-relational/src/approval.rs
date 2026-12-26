@@ -1,29 +1,27 @@
 //! One action input bound to the committed subject. Approval reads, grant
 //! reads, subject reads and the single-use nonce join the same writer fence.
 
-use worth_authz::{ApprovalSubject, QuorumProgress};
-
+use crate::{
+    authors::authors_of,
+    commit::{ActionQuorum, DbRoot, Tx},
+    constraints::{action_nonce_key, approval_key, approvals_at, Facts},
+    rows::{ApprovalRow, RowKey, RowSpace, Scope, PRESENCE},
+    schema::{ActionSubject, ApprovalDecl},
+    view::ReadView,
+    Error,
+};
 use worth_authz::{
-    ActionApprovalRequest, ApprovalDiscard, Audience, AuthorSet, BranchAuthorization,
-    DisclosedField, RowRef,
+    ActionApprovalRequest, ApprovalDiscard, ApprovalSubject, Audience, AuthorSet,
+    BranchAuthorization, DisclosedField, QuorumProgress, RowRef,
 };
 use worth_id::{derive, BranchId, Derivation, Domain, EntityId, HomeId};
 use worth_value::encode_column;
-
-use crate::authors::authors_of;
-
-use crate::commit::{ActionQuorum, DbRoot, Tx};
-use crate::constraints::{action_nonce_key, approval_key, approvals_at, Facts};
-
-use crate::rows::{ApprovalRow, RowKey, RowSpace, Scope, PRESENCE};
-use crate::schema::{ActionSubject, ApprovalDecl};
-use crate::view::ReadView;
-use crate::Error;
 
 /// A declared action's identity, canonical input and approval rule.
 #[derive(Clone, Copy, Debug)]
 pub struct ActionPlan {
     name: &'static str,
+    version: u16,
     subject: EntityId,
     input: [u8; 32],
     rule: ApprovalDecl,
@@ -78,30 +76,35 @@ impl ActionPlan {
         );
         Self {
             name,
+            version,
             subject,
             input,
             rule,
             fresh: false,
         }
     }
-
     #[must_use]
     pub fn requiring_fresh_auth(mut self, required: bool) -> Self {
         self.fresh = required;
         self
     }
-
     pub fn requires_fresh_auth(&self) -> bool {
         self.fresh
     }
-
+    pub fn signed(self, digest: [u8; 32]) -> worth_authz::SignedAction {
+        worth_authz::SignedAction {
+            name: self.name.into(),
+            version: self.version,
+            subject: self.subject,
+            digest,
+        }
+    }
     pub fn rule(&self) -> ApprovalDecl {
         self.rule
     }
     pub fn input_digest(&self) -> [u8; 32] {
         self.input
     }
-
     /// Bind a keyed receipt to both the submitted payload and the expected
     /// plan. Replaying it never needs the subject's post-commit state.
     pub fn keyed_request(&self, request: [u8; 32], expected: [u8; 32]) -> [u8; 32] {
@@ -110,11 +113,9 @@ impl ActionPlan {
             &[b"receipt", &request, &self.input, &expected],
         )
     }
-
     fn key(&self, branch: BranchId) -> RowKey {
         approval_key(self.subject(branch), self.name)
     }
-
     fn digest(
         &self,
         home: HomeId,
@@ -145,7 +146,6 @@ impl ActionPlan {
         }
         Ok(hash.finish())
     }
-
     fn verify(
         &self,
         home: HomeId,
@@ -159,14 +159,12 @@ impl ActionPlan {
         }
         Ok(subject.row())
     }
-
     pub fn subject(&self, branch: BranchId) -> ApprovalSubject {
         ApprovalSubject::Entity {
             branch,
             entity: self.subject,
         }
     }
-
     fn authors(
         &self,
         root: &DbRoot,
@@ -187,7 +185,6 @@ impl ReadView {
             .ok_or(Error::UnknownEntity(plan.subject))?;
         plan.digest(self.root.home, self.branch, self.rows(), &subject, cluster)
     }
-
     /// Suppress other principals before counting whenever the branch
     /// withholds account identities. Even an empty tally is then unknown.
     pub fn entity_progress(
@@ -215,7 +212,6 @@ impl ReadView {
             Ok(progress?)
         })
     }
-
     /// Tally only observable candidates. A hidden account cannot change
     /// the verdict, the number of signers, or a discard reason.
     pub fn approval_progress(
@@ -245,7 +241,6 @@ impl ReadView {
         let progress = tally(&current)?;
         self.disclose_progress(progress, stale, visible, spent, history)
     }
-
     fn disclose_progress(
         &self,
         progress: QuorumProgress,

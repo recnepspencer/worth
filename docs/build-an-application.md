@@ -2658,6 +2658,33 @@ match live.poll()? {
 
 ## 8. Branch, explore, merge
 
+### Release a reviewed merge with a declared action
+
+1. Open a ref transaction on the durable target. Add the pin and conditional
+   tag with `RefOrigin::LandedCommit`. Explicitly protect the source, preserving
+   its policy and existing restrictions. Preview the merge and resolve each
+   conflict. Use exact heads and omit the proof during planning.
+2. Pass the completed review, a persistent unbounded 32-byte ticket, subject,
+   typed action and one draft closure to `plan_signed_merge`. The closure
+   sees the merged values. Keep it free of external work. Save the ticket
+   and `plan.digest()` before publication.
+3. Each reviewer calls `inspect_signed_merge` and votes with
+   `session.branches().approve(plan.proposal())`. Consult
+   `approval_readiness` for the native tally. A gate requiring the approved
+   subject remains unknown until joint admission. A standalone approved
+   action still needs direct-write permission and cannot attest a merge.
+4. Obtain any required fresh proof for `plan.proposal().intent()`, covering
+   both the branch and the action subject. The original publisher calls
+   `prepare_signed_merge`. Inspect the settled rows. Drop a staged result
+   to cancel, or pass it once to `publish_signed_merge`. Only a committed
+   merge records sign-off. Even a fast-forwardable change has two parents.
+5. After a lost reply reopen authoritatively and use
+   `signed_merge_status(ticket, digest)`. Navigate to `Published(receipt)`
+   by `receipt.commit`. `InFlight`, `Withheld` and `Indeterminate` leave the
+   outcome unresolved. `Conflict` means the ticket has another binding.
+   `Unused` gives no reservation. A stale review needs a new plan and votes.
+
+
 ```rust
 let main = session.branch()?;
 let explore = session.branches().create("explore/agent-1")?;   // O(1), inherits grants

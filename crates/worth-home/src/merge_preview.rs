@@ -1,60 +1,39 @@
-//! Previewing a merge, entirely in memory over one root: the three-way
-//! merge is built as its merge commit's transaction would be but never
-//! sealed or published, so a preview writes nothing — no WAL record, no
-//! LSN, no branch — and needs no leave to fork the target. Its merged rows
-//! are checked against the graph laws and row rules exactly as the merge
-//! commit would be. A disclosed review cannot promise publication:
-//! hidden changes are judged only by the trusted preview and the writer.
-//! The target, source and proposed target disclose their own values
-//! to the reviewing principal.
-//!
-//! A landing for one principal is a function of what it may see alone
-//! (S8): it lists only the conflicts on entities it may read on either
-//! side, takes every other conflict as kept on the target for its answer
-//! only, and works all of it out on the one root it began on.
+//! Preview one in-memory merge on one root without sealing or logging. Only disclosed
+//! conflicts affect the answer. Hidden disputes keep the target for preview alone.
+//! The trusted writer checks the whole candidate before publication.
 
-use std::collections::BTreeSet;
-use std::sync::Arc;
-
-use super::proposal::Publication;
+use super::{
+    blind::{observing, Blocked, Merge},
+    merge_inputs::{merge_inputs, written, MergeInputs, Planning},
+    merging::{merge_advancing, MergePreview},
+    proposal::Publication,
+    reconcile::fast_forward_reconciled,
+    Home,
+};
+use crate::Error;
+use std::{collections::BTreeSet, sync::Arc};
 use worth_id::{BranchId, CommitId};
 use worth_merge::MergeAdvance;
-
-use super::blind::{observing, Blocked, Merge};
-use super::merge_inputs::{merge_inputs, written, MergeInputs, Planning};
-use super::merging::{merge_advancing, MergePreview};
-use super::reconcile::fast_forward_reconciled;
-use super::Home;
-use crate::Error;
-use worth_relational::RefMove;
-use worth_relational::Transition;
-use worth_relational::{admit, GatePass, PreviewMergeOp};
-use worth_relational::{directory_key, Draft, RowKey, AUTHORED, PRESENCE};
-use worth_relational::{follow_identified_edges, settle_unsealed, DbRoot, Tx};
-use worth_relational::{ConflictKind, MergeConflict, Resolutions};
-use worth_relational::{FloorCheck, InvariantSetDigest, Observation};
-use worth_relational::{Landing, ReadView, Reader};
+use worth_relational::{
+    admit, directory_key, follow_identified_edges, settle_unsealed, ConflictKind, DbRoot, Draft,
+    FloorCheck, GatePass, InvariantSetDigest, Landing, MergeConflict, Observation, PreviewMergeOp,
+    ReadView, Reader, RefMove, Resolutions, RowKey, Transition, Tx, AUTHORED, PRESENCE,
+};
 
 /// What merging would do now and, when it would land, what it would land
 /// as one principal may observe it.
 // v2-guard: plain-data
 #[derive(Clone, Debug)]
 pub struct MergeLanding {
-    /// The plan as asked: its digest seals the resolutions given. Its
-    /// conflicts are only those on entities the principal may read on the
-    /// target or the source.
+    /// The plan as asked: its digest seals the resolutions given. Its conflicts are only those
+    /// on entities the principal may read on the target or the source.
     pub preview: MergePreview,
     /// Exact even for a source-pinned approval.
     pub target_head: CommitId,
-    /// Every aspect row and relation edge the merge would change on the
-    /// target, disclosed at each respective placement, with every
-    /// conflict the principal may not see kept on the target;
-    /// `None` while a conflict it may see (or the laws) blocks the merge.
-    /// Derived outputs are settled as the merge commit's own seal settles
-    /// them, to judge the laws, but none is listed.
+    /// Disclosed aspect and edge changes, absent on conflict or law failure.
+    /// Derived outputs are settled for checks and excluded from the list.
     pub landed: Option<Landing>,
 }
-
 impl Home {
     /// What merging `source` into `target` would do now. A three-way merge
     /// whose rows merge cleanly is checked against the laws its merge
@@ -78,13 +57,8 @@ impl Home {
         )?;
         Ok(reviewed.landing.preview)
     }
-
-    /// The preview of merging `source` into `target` on `root`, worked out
-    /// for `reader` when one is given: only what it may read decides the
-    /// conflicts it is told of, whether the merge fast-forwards, and what
-    /// it would land — every manual condition on a row it may not read
-    /// escalates unjudged, and every conflict it may not see is kept on the
-    /// target — so its answer is a function of what it may see alone.
+    /// Use only visible changes for conflicts, advance and landing. Hidden
+    /// manual conditions escalate without evaluating their predicates.
     pub(super) fn reviewed<'v>(
         &self,
         pass: &GatePass<PreviewMergeOp>,
@@ -262,10 +236,8 @@ impl Home {
             visible,
         })
     }
-
-    /// The heads of `target` and `source` on `root`, how merging moves the
-    /// target with their merge bases, and the digest of the plan
-    /// `resolutions` make.
+    /// The heads of `target` and `source` on `root`, how merging moves the target with their
+    /// merge bases, and the digest of the plan `resolutions` make.
     pub(super) fn plan(
         &self,
         root: &DbRoot,
@@ -276,7 +248,6 @@ impl Home {
         let (advance, bases) = root.graph.advance(into, from)?;
         Ok((into, from, (advance, bases)))
     }
-
     /// [`Home::merged`] on a transaction begun on `merge`'s root.
     pub(super) fn merged_on(
         &self,
@@ -291,14 +262,9 @@ impl Home {
         let inputs = (merge.inputs, merge.carried);
         self.merged(tx, inputs, (resolutions, merge.blind), planning)
     }
-
-    /// The transaction holding the three-way merge of `inputs` onto the
-    /// begun `tx`, or the conflicts it would meet: its row conflicts, else
-    /// the law or row rule its merged rows break — the unique claims the
-    /// merge moves included — as one [`ConflictKind::Law`] conflict at the
-    /// entity refused. Trusted, it is judged as the merge commit is: over
-    /// the whole branch when the source rows' stamp `carried` is stale.
-    fn merged(
+    /// Build the three-way draft and report row conflicts before law conflicts.
+    /// When source coverage is stale, the trusted path checks the whole branch.
+    pub(crate) fn merged(
         &self,
         mut tx: Tx,
         (inputs, carried): (&MergeInputs, InvariantSetDigest),
@@ -317,10 +283,13 @@ impl Home {
         {
             return Ok(Err((law_conflicts(Err(refused))?, None)));
         }
-        // The identified edges follow the merged rows, and the derived
-        // outputs (unique keys and index projections among them) settle
-        // from them with the claims they move, before the laws judge them,
-        // exactly as sealing the merge commit will.
+        // A signed merge still has its action stage before settlement.
+        if tx.actor().is_some() {
+            return Ok(Ok(tx));
+        }
+        // The identified edges follow the merged rows, and the derived outputs (unique keys and
+        // index projections among them) settle from them with the claims they move, before the
+        // laws judge them, exactly as sealing the merge commit will.
         let workers = self.shared.config.workers;
         let checked = follow_identified_edges(&mut tx)
             .and_then(|()| settle_unsealed(&mut tx, workers))
@@ -364,8 +333,7 @@ pub(super) struct Reviewed<'v> {
     pub(super) visible: BTreeSet<RowKey>,
 }
 
-/// What the merge `tx` holds would land on `view`'s head, as its audience
-/// would see it there.
+/// What the merge `tx` holds would land on `view`'s head, as its audience would see it there.
 fn landing(
     view: &ReadView,
     tx: &Tx,

@@ -1,13 +1,13 @@
 //! Splice privately, assign the whole WAL batch, then install under the writer.
 //!
-//! A clean open defers its incarnation. Every cut of that open splices it
-//! first, at the next LSN, and decides on the root after it; it reaches
-//! the WAL only together with the first record that needs it, in the same
-//! assignment and sync. A cut that logs nothing else writes nothing.
+//! A clean open defers its incarnation. Every cut of that open splices it first, at the next
+//! LSN, and decides on the root after it; it reaches the WAL only together with the first record
+//! that needs it, in the same assignment and sync. A cut that logs nothing else writes nothing.
 use super::{Change, Need, Prepared};
-use crate::publish::group::Submission;
-use crate::Error;
-use crate::{blob_gc::Reachability, close::WriterGuard, shown::Showing, Home, Writer};
+use crate::{
+    blob_gc::Reachability, close::WriterGuard, publish::group::Submission, shown::Showing, Error,
+    Home, Writer,
+};
 use std::sync::Arc;
 use worth_id::{CommitSeq, Stamp};
 use worth_relational::{splice, DbRoot, LogPosition, RootDelta, Staged};
@@ -28,7 +28,6 @@ struct Step {
 /// A device panic leaves the assigned prefix to recovery. Wake readers
 /// and close even if a pending publication will never become visible.
 struct Publishing<'a>(Option<&'a Home>);
-
 impl Drop for Publishing<'_> {
     fn drop(&mut self) {
         if let Some(home) = self.0 {
@@ -55,7 +54,6 @@ pub(super) struct Batch {
     /// Whether `steps` begins with the open's deferred incarnation.
     opening: bool,
 }
-
 impl Batch {
     pub(super) fn new(home: &Home, writer: &Writer, maintenance: bool) -> Result<Self, Error> {
         let start = home.last_lsn().get();
@@ -81,12 +79,10 @@ impl Batch {
         }
         Ok(batch)
     }
-
     /// Whether this cut decides on the open's deferred incarnation.
     pub(super) fn opening(&self) -> bool {
         self.opening
     }
-
     /// Splice the incarnation the eager open would have published, with
     /// its maintenance clock. Gestures and bootstraps never defer.
     fn open(&mut self, home: &Home) -> Result<(), Error> {
@@ -109,7 +105,6 @@ impl Batch {
         self.opening = true;
         Ok(())
     }
-
     fn next(&self, home: &Home) -> Result<LogPosition, Error> {
         let lsn = self.last.checked_add(1).ok_or(StoreError::Exhausted)?;
         Ok(LogPosition {
@@ -117,18 +112,15 @@ impl Batch {
             stamp: Stamp::new(home.store().epoch(), CommitSeq::new(lsn)),
         })
     }
-
     fn records(&self) -> usize {
         self.steps.len().saturating_sub(usize::from(self.opening))
     }
-
     /// The deferred incarnation is one more WAL record and one more change.
     pub(super) fn full(&self, bytes: usize, changes: usize) -> bool {
         let changes = changes + usize::from(self.opening);
         self.records() > 0
             && (self.bytes + bytes > Store::MAX_BATCH_BYTES || changes > Store::MAX_BATCH_RECORDS)
     }
-
     pub(super) fn add(
         &mut self,
         home: &Home,
@@ -186,7 +178,6 @@ impl Batch {
             need,
         }))
     }
-
     fn push(
         &mut self,
         home: &Home,
@@ -218,15 +209,12 @@ impl Batch {
         });
         Ok((staged, need))
     }
-
     pub(super) fn has_pending_blobs(&self) -> bool {
         !self.pending_overlays.is_empty() || !self.pending_spills.is_empty()
     }
-
     pub(super) fn charges_active(&self) -> bool {
         self.charges.is_some()
     }
-
     pub(super) fn take_pending_blobs(
         &mut self,
     ) -> (
@@ -238,11 +226,9 @@ impl Batch {
             std::mem::take(&mut self.pending_spills),
         )
     }
-
     pub(super) fn attach_pins(&mut self, pins: Vec<worth_store::BlobPin>) {
         self.pins.extend(pins);
     }
-
     pub(super) fn flush(
         self,
         home: &Home,
@@ -254,7 +240,6 @@ impl Batch {
         }
         self.publish(home, writer, wakes)
     }
-
     /// Log the deferred incarnation alone, for an operation that needs this
     /// open's identity without a record of its own.
     pub(super) fn activate(
@@ -268,7 +253,6 @@ impl Batch {
         }
         self.publish(home, writer, wakes)
     }
-
     fn publish(
         self,
         home: &Home,

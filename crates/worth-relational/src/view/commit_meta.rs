@@ -1,19 +1,18 @@
-//! A commit's account through a view: who made it, when and why, as the
-//! audience may observe it. An account describes the whole commit, hidden
-//! rows' included, so reading one is a branch-wide read granted on the
-//! branch itself (enter and read), and the actor is a sensitive field of
-//! it, withheld without read-sensitive there. Both are decided by
-//! [`RowDisclosure::for_branch`], the one disclosure of a branch record.
+//! A commit's account through a view: who made it, when and why, as the audience may observe it.
+//! An account describes the whole commit, hidden rows' included, so reading one is a branch-wide
+//! read granted on the branch itself (enter and read), and the actor is a sensitive field of it,
+//! withheld without read-sensitive there. Both are decided by [`RowDisclosure::for_branch`], the
+//! one disclosure of a branch record.
 
+use super::ReadView;
+use crate::{
+    git::{CommitKind, CommitNode},
+    Error,
+};
 use std::sync::Arc;
-
 use worth_authz::{DisclosedField, FieldPolicy, GateId, RowDisclosure, RowShape};
 use worth_id::{CommitId, EntityId};
 use worth_value::{Timestamp, Value};
-
-use super::ReadView;
-use crate::git::{CommitKind, CommitNode};
-use crate::Error;
 
 /// One commit's account as an audience observes it.
 // v2-guard: plain-data
@@ -24,17 +23,16 @@ pub struct DisclosedCommit {
     /// The mainline parent first; a merge's source second.
     pub parents: Vec<CommitId>,
     pub at: Timestamp,
-    /// The principal the commit was made for; withheld without
-    /// read-sensitive on the branch.
+    /// The principal the commit was made for; withheld without read-sensitive on the branch.
     pub actor: DisclosedField,
     pub summary: String,
     /// For a pick or revert: the commit it replays.
     pub replayed_from: Option<CommitId>,
-    /// The approvers whose recorded approvals a merge counted, each
-    /// withheld as the actor is.
+    /// The approvers whose recorded approvals a merge counted, each withheld as the actor is.
     pub approvers: Vec<DisclosedField>,
     /// The gates and approval rules the commit's principal bypassed.
     pub bypassed: Vec<GateId>,
+    pub signed: Option<[u8; 32]>,
 }
 
 /// One page of a branch's first-parent history of accounts.
@@ -59,14 +57,12 @@ impl ReadView {
         };
         disclosed(&self.selected, &disclosure)
     }
-
-    /// Up to `limit` accounts of this view's first-parent history, newest
-    /// first: from the view's commit, or from the parent of `after`, which
-    /// must be in the branch's history (otherwise the log is empty). A walk
-    /// passes at most `scan` commits without an account. Every commit is
-    /// read from this view's one root, so a page never mixes two heads. An
-    /// audience that may not read the branch sees an empty log, so neither
-    /// tells an unreadable history from an absent one.
+    /// Up to `limit` accounts of this view's first-parent history, newest first: from the view's
+    /// commit, or from the parent of `after`, which must be in the branch's history (otherwise
+    /// the log is empty). A walk passes at most `scan` commits without an account. Every commit
+    /// is read from this view's one root, so a page never mixes two heads. An audience that may
+    /// not read the branch sees an empty log, so neither tells an unreadable history from an
+    /// absent one.
     pub fn commit_log(
         &self,
         after: Option<CommitId>,
@@ -100,14 +96,12 @@ impl ReadView {
         log.next = cursor.and(scanned);
         Ok(log)
     }
-
     pub(super) fn first_parent(&self, node: &CommitNode) -> Result<Option<Arc<CommitNode>>, Error> {
         node.parents
             .first()
             .map(|parent| self.root.commit(*parent))
             .transpose()
     }
-
     /// How the audience observes this view's branch's accounts, decided at
     /// the head; `None` unless it may enter the branch.
     fn account_disclosure(&self) -> Result<Option<RowDisclosure>, Error> {
@@ -116,9 +110,8 @@ impl ReadView {
 }
 
 impl ReadView {
-    /// `principals` recorded on the view's branch, each disclosed as an
-    /// account's actor is (a sensitive field); none unless the audience
-    /// may enter the branch.
+    /// `principals` recorded on the view's branch, each disclosed as an account's actor is (a
+    /// sensitive field); none unless the audience may enter the branch.
     pub fn disclosed_principals(
         &self,
         principals: &[EntityId],
@@ -162,6 +155,11 @@ fn disclosed(
         kind: node.kind,
         parents: node.parents.clone(),
         at: meta.at,
+        signed: meta
+            .signed
+            .as_ref()
+            .filter(|_| matches!(actor, DisclosedField::Value(_)))
+            .map(|a| a.digest),
         actor,
         summary: meta.summary.clone(),
         replayed_from: meta.replayed_from,

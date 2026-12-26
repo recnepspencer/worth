@@ -1,9 +1,5 @@
-//! The home: one store, one published root, one writer per branch. Every
-//! mutation — commits, branch movements, effect transitions, schedule
-//! frontiers — is a typed root delta that goes through [`publish`], the
-//! same apply recovery replays. Each branch's deltas are decided under its
-//! own lane ([`lanes`]); the home lane is held only to splice a staged
-//! delta onto the newest root and append it to the WAL.
+//! One store, one published root and one writer per branch. Every mutation uses
+//! [`publish`] and the same typed delta that recovery applies.
 
 //! ```
 //! use std::sync::Arc;
@@ -35,9 +31,11 @@ mod archive;
 mod audit;
 mod branch_action;
 mod proposal;
+mod signed;
 pub use audit::{
     audit_publications, AuditEffect, AuditEvent, AuditPublication, AuditWrite, RecordedAccount,
 };
+pub use signed::SignedPlan;
 mod authority_rows;
 pub use archive::{authority_marks, inspect_prefix, PrefixReport, RetainedEffects};
 mod backup;
@@ -101,21 +99,20 @@ mod tags;
 mod transition;
 mod uploads;
 mod visible;
-
-use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, RwLock};
-
+use std::{
+    collections::BTreeMap,
+    sync::atomic::{AtomicBool, AtomicU64, Ordering},
+    sync::{Arc, Condvar, Mutex, MutexGuard, RwLock},
+};
 use worth_id::BranchId;
 use worth_store::Store;
 use worth_value::Timestamp;
 
 pub use worth_relational::Error;
-use worth_relational::Schema;
-use worth_relational::{admit, Admission, PinSnapshotOp, Role};
-use worth_relational::{BranchRef, ExpectedHeadToken};
-use worth_relational::{DbRoot, LogPosition, Staged, Tx};
-use worth_relational::{ReadView, Reader};
+use worth_relational::{
+    admit, Admission, BranchRef, DbRoot, ExpectedHeadToken, LogPosition, PinSnapshotOp, ReadView,
+    Reader, Role, Schema, Staged, Tx,
+};
 
 pub use backup::{inspect_checkpoint, CheckpointReport};
 pub use break_glass::{
@@ -129,7 +126,7 @@ pub use divergence::Divergence;
 pub use due::WorkDue;
 pub use home_records::HomeRecords;
 pub use inventory::{recovery_lineage, recovery_release};
-pub use keyed::{KeyedOutcome, KeyedRun, Landed};
+pub use keyed::{KeyedOutcome, KeyedRun, Landed, SignedClaim, SignedLookup};
 pub use later_revocations::LaterRevocations;
 pub use live::{EntryWatch, LiveChange, Polled, Subscription};
 pub use merge_inputs::MergeOptions;
@@ -186,8 +183,7 @@ pub(crate) struct Shared {
     pub(crate) config: HomeConfig,
     pub(crate) writer: Mutex<Writer>,
     group: publish::group::Queue,
-    /// Woken whenever the root readers see advances, or the writer is
-    /// poisoned.
+    /// Woken whenever the root readers see advances, or the writer is poisoned.
     pub(crate) shown: Condvar,
     /// The root readers see.
     pub(crate) published: RwLock<Arc<DbRoot>>,
@@ -212,13 +208,11 @@ pub(crate) struct Shared {
     pins: Arc<worth_relational::SnapshotPins>,
 }
 
-/// One open home. Cheap to clone; every clone shares the same store and
-/// root.
+/// One open home. Cheap to clone; every clone shares the same store and root.
 #[derive(Clone)]
 pub struct Home {
     pub(crate) shared: Arc<Shared>,
 }
-
 impl Home {
     /// Tree nodes this home has persisted to its store's pages since it
     /// opened. A checkpoint persists only the nodes it built since the
@@ -226,24 +220,19 @@ impl Home {
     pub fn tree_persists(&self) -> Result<u64, Error> {
         Ok(self.root()?.pages.persists())
     }
-
-    /// Tree nodes this home has loaded from its store's pages since it
-    /// opened. A root a checkpoint left cold loads each node a read
-    /// reaches; a resident root loads none.
+    /// Tree nodes this home has loaded from its store's pages since it opened. A root a
+    /// checkpoint left cold loads each node a read reaches; a resident root loads none.
     pub fn tree_loads(&self) -> Result<u64, Error> {
         Ok(self.root()?.pages.loads())
     }
-
     /// Physical leaf entries decoded across the home's paged trees.
     /// Hits in the decoded page cache add no rows.
     pub fn decoded_rows(&self) -> Result<u64, Error> {
         Ok(self.root()?.pages.decoded_rows())
     }
-
-    /// The home lane, refused once a lost WAL append poisoned it: no
-    /// publish, checkpoint or fork may build on a root the WAL may not hold.
-    /// Maintenance (a checkpoint's snapshot and swap, a close's census)
-    /// takes it here; a publication enters through
+    /// The home lane, refused once a lost WAL append poisoned it: no publish, checkpoint or fork
+    /// may build on a root the WAL may not hold. Maintenance (a checkpoint's snapshot and swap,
+    /// a close's census) takes it here; a publication enters through
     /// [`enter_writer`](Self::enter_writer), past the close fence.
     pub(crate) fn writer(&self) -> Result<MutexGuard<'_, Writer>, Error> {
         let writer = self.shared.writer.lock().map_err(|_| Error::Poisoned)?;
@@ -252,7 +241,6 @@ impl Home {
         }
         Ok(writer)
     }
-
     /// The root readers see now.
     pub(crate) fn root(&self) -> Result<Arc<DbRoot>, Error> {
         Ok(self
@@ -262,87 +250,64 @@ impl Home {
             .map_err(|_| Error::Poisoned)?
             .clone())
     }
-
-    /// The authority clock: the wall clock, latched so it never steps back.
-    /// Every WAL record and every checkpoint (a close's included) carries
-    /// the latch, and a reopen resumes from the latest it replays, so a
-    /// grant or emergency elevation seen expired at or before the last
-    /// durable write stays expired however the wall clock is set back,
-    /// across crashes and restarts too. Reads write nothing: a reading
-    /// taken after the last durable write is lost with a crash.
+    /// Monotonic authority time. WAL records and checkpoints persist the latch so
+    /// rollback cannot revive expired rights. Read-only advances can be lost on crash.
     pub(crate) fn now(&self) -> Result<Timestamp, Error> {
         Ok(self.shared.clock.sample()?.timestamp())
     }
-
     /// The home's clock now: the instant grant validity windows, live
     /// delivery cutoffs and schedules are decided against.
     pub fn clock(&self) -> Result<Timestamp, Error> {
         self.now()
     }
-
     pub fn schema(&self) -> &Schema {
         &self.shared.schema
     }
-
     fn store(&self) -> &Store {
         &self.shared.store
     }
-
     pub fn home_id(&self) -> worth_id::HomeId {
         self.store().home()
     }
-
     pub fn epoch(&self) -> worth_id::RecoveryEpoch {
         self.store().epoch()
     }
-
     pub fn media_counters(&self) -> worth_store::MediaCounterSnapshot {
         self.store().media_counters()
     }
-
     /// Assigned tail for diagnostics only. This is not a publication fence.
     pub fn last_lsn(&self) -> worth_store::Lsn {
         self.store().last_lsn()
     }
-
     pub fn blobs(&self) -> &worth_store::BlobStore {
         self.store().blobs()
     }
-
     pub fn cache_pool(&self) -> &worth_store::SharedCachePool {
         self.store().pages().cache_pool()
     }
-
     /// Borrow archive enrollment without granting WAL or checkpoint access.
     pub fn archive_control(&self) -> worth_store::ArchiveControl<'_> {
         self.store().archive_control()
     }
-
     pub fn branch(&self, branch: BranchId) -> Result<BranchRef, Error> {
         Ok(*self.root()?.reference(branch)?)
     }
-
-    /// The token expecting `branch`'s current head in this home, for
-    /// [`Home::commit`].
+    /// The token expecting `branch`'s current head in this home, for [`Home::commit`].
     pub fn expected_head(&self, branch: BranchId) -> Result<ExpectedHeadToken, Error> {
         let root = self.root()?;
         Ok(root.reference(branch)?.token(root.home))
     }
-
     pub fn branches(&self) -> Result<Vec<BranchRef>, Error> {
         Ok(self.root()?.branches.values().copied().collect())
     }
-
     /// Physical subject resolutions by the shared read cache. Operator
     /// diagnostics only, never disclosed to a reader.
     pub fn access_resolutions(&self) -> u64 {
         self.shared.access.resolutions()
     }
-
-    /// `reader`'s view of `branch`'s head, or with `at` of an earlier
-    /// commit of `branch`, disclosed no further than the head's rights
-    /// allow. A commit outside `branch`'s history (head or redo tip) is
-    /// refused as `UnknownCommit`, exactly as one that never existed.
+    /// `reader`'s view of `branch`'s head, or with `at` of an earlier commit of `branch`,
+    /// disclosed no further than the head's rights allow. A commit outside `branch`'s history
+    /// (head or redo tip) is refused as `UnknownCommit`, exactly as one that never existed.
     pub fn view(
         &self,
         branch: BranchId,
@@ -361,7 +326,6 @@ impl Home {
         self.admit_snapshot_view(&view)?;
         Ok(view)
     }
-
     /// Registers what schedule action `id` does when it fires.
     pub fn register_action(
         &self,
@@ -375,21 +339,18 @@ impl Home {
             .insert(id, Arc::new(action));
         Ok(())
     }
-
     /// What schedule action `id` was registered to do.
     fn registered(&self, id: u64) -> Result<Action, Error> {
         let actions = self.shared.actions.read().map_err(|_| Error::Poisoned)?;
         actions.get(&id).cloned().ok_or(Error::UnknownAction(id))
     }
 }
-
 impl Home {
     /// The incarnation this process runs as. A deferred open has not
     /// logged it yet, but the previous process's claims are dead already.
     pub(crate) fn incarnation(&self) -> u64 {
         self.shared.incarnation
     }
-
     /// Keep checkpoint pages and blobs stable while other writers continue.
     fn checkpoint_guard(&self) -> Result<MutexGuard<'_, ()>, Error> {
         self.shared

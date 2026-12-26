@@ -12,7 +12,6 @@ pub enum CommitOutcome {
     ProvenNoEffect(Error),
     Indeterminate(Error),
 }
-
 impl CommitOutcome {
     pub fn into_result(self) -> Result<Receipt, Error> {
         match self {
@@ -21,7 +20,6 @@ impl CommitOutcome {
             Self::Indeterminate(error) => Err(Error::OutcomeUnknown(Box::new(error))),
         }
     }
-
     pub fn is_committed(&self) -> bool {
         matches!(self, Self::Committed(_))
     }

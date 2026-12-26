@@ -1,40 +1,24 @@
-//! Publication: the one path by which a root delta becomes visible.
-//!
-//! A lone caller stages and encodes under its branch lanes. A queued group
-//! decides each sealed action under the home lane against the preceding
-//! successful splice. Both paths append under the home lane. Outside
-//! the home lane the record is synced if its branch asks for it — the store's
-//! group commit lets syncs of several branches share one flush — and the
-//! delta is shown to readers (see [`super::shown`]). Readers never see a
-//! change a power loss could take back from a durable branch, and no branch
-//! waits for another branch's sync to show its own memory-only work.
-//!
-//! A delta decided before another delta wrote home rows, or changed the set
-//! of branches, is decided again under the home lane against the newest
-//! root before it is spliced: the newest home rows may refuse it. Branch
-//! state cannot have moved: the lanes held it.
+//! Branch lanes stabilize each decision through visibility. Queued submissions decide
+//! against their predecessor under the home lane. A lone writer rechecks intervening
+//! home changes there before append. Sync runs outside that lane. [`super::shown`]
+//! orders visibility by durability so unrelated memory-only work can proceed.
 
 mod cut;
 mod driving;
 pub(crate) mod group;
 mod receipt;
-pub use driving::{DriveReport, EffectDriver, ProviderFence};
-pub use receipt::CommitOutcome;
-
-use worth_id::BranchId;
-
-use super::lanes::LaneSet;
-use super::Home;
+use super::{lanes::LaneSet, Home};
 use crate::Error;
 pub(super) use cut::Details;
 pub(crate) use cut::ProviderCall;
 pub use cut::{Dispatch, Probe, ProviderAttempt, Receipt};
-use worth_relational::RefOp;
+pub use driving::{DriveReport, EffectDriver, ProviderFence};
+pub use receipt::CommitOutcome;
+use worth_id::BranchId;
 use worth_relational::{
-    stage_prepared, DbRoot, LoggedDelta, PreparedCommitBytes, RootDelta, Staged, SystemCluster,
-    Validity,
+    stage_prepared, DbRoot, DurabilityPolicy, LoggedDelta, PreparedCommitBytes, PreparedLog, RefOp,
+    RootDelta, Snapshot, Staged, SystemCluster, Validity,
 };
-use worth_relational::{DurabilityPolicy, PreparedLog, Snapshot};
 use worth_store::Store;
 
 /// Whether `delta` writes only evictable, recomputable tier-2 memo rows
@@ -119,7 +103,6 @@ enum Decided<E> {
 /// The decider of a publication: `None` when there is nothing to do. It may
 /// run twice — again under the home lane when home rows moved first.
 pub(crate) type Decision = Option<(RootDelta, Option<Snapshot>)>;
-
 impl Home {
     fn prepare<E: From<Error>>(
         &self,
@@ -138,7 +121,6 @@ impl Home {
             Err(error) => Decided::NoEffect(error),
         }
     }
-
     fn prepare_delta(
         &self,
         base: &DbRoot,
@@ -167,7 +149,6 @@ impl Home {
             validity,
         })
     }
-
     fn check_publication_time(
         &self,
         action: Option<&group::Submission>,

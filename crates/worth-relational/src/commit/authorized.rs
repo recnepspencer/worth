@@ -1,22 +1,26 @@
 //! Authorization precedes no-op suppression. Even a write of a guessed
 //! value must be admitted. Only the checked draft can supply logged writes.
 
-use std::cell::RefCell;
-use std::collections::{BTreeMap, BTreeSet};
-
+use super::{
+    settle::{settle_derived, Settlement},
+    tx::Tx,
+};
+use crate::{
+    constraints::{check_referential_integrity, Facts},
+    naming::{NameHolder, Record},
+    rows::{
+        directory_key, Committed, DirectoryRow, Draft, Edge, LoggedWrite, RowChange, RowKey,
+        StoredCell, SystemCluster,
+    },
+    Error,
+};
+use std::{
+    cell::RefCell,
+    collections::{BTreeMap, BTreeSet},
+};
 use worth_authz::{Ability, Audience, BranchAuthorization, RowRef, ScopeWriteProbe, WriteRequest};
 use worth_exec::Work;
 use worth_id::{EntityId, ScopeKey};
-
-use super::settle::{settle_derived, Settlement};
-use super::tx::Tx;
-use crate::constraints::{check_referential_integrity, Facts};
-use crate::naming::{NameHolder, Record};
-use crate::rows::{
-    directory_key, Committed, DirectoryRow, Draft, Edge, LoggedWrite, RowChange, RowKey,
-    StoredCell, SystemCluster,
-};
-use crate::Error;
 
 /// Decide on tracked, committed facts even when an operation already
 /// borrows the branch draft (a naming batch may discover a duplicate).
@@ -42,8 +46,7 @@ pub(crate) fn committed_facts<R>(
 pub(super) struct CommittedRowRef(RowRef);
 
 impl CommittedRowRef {
-    /// `entity` where the opening head places it; `None` when it is unborn
-    /// there.
+    /// `entity` where the opening head places it; `None` when it is unborn there.
     pub(super) fn committed(rows: &mut Draft, entity: EntityId) -> Result<Option<Self>, Error> {
         let Some(cell) = rows.get_committed(&directory_key(entity))? else {
             return Ok(None);
@@ -51,9 +54,7 @@ impl CommittedRowRef {
         let at = DirectoryRow::decode(&cell)?;
         Ok(Some(Self(RowRef::new(entity, at.scope))))
     }
-
-    /// The same committed entity placed in `scope`, as a move leaves or
-    /// enters it.
+    /// The same committed entity placed in `scope`, as a move leaves or enters it.
     pub(super) fn in_scope(self, scope: ScopeKey) -> Self {
         Self(RowRef::new(self.0.entity(), scope))
     }
@@ -89,7 +90,6 @@ impl CheckedDraft {
             home: logged(&tx.home.changes()?, &[]),
         })
     }
-
     /// The branch writes and the home writes the commit records.
     pub(super) fn into_writes(self) -> (Vec<LoggedWrite>, Vec<LoggedWrite>) {
         let Self { writes, home } = self;
@@ -98,10 +98,9 @@ impl CheckedDraft {
 }
 
 impl AuthorizedDraft<'_> {
-    /// Settles the outputs that rows written since `edited` (postures,
-    /// fenced outputs) leave required, then answers the settlement and the
-    /// checked effective changes: producer writes, not the actor's, so
-    /// admitting them again is not needed. A change that leaves a
+    /// Settles the outputs that rows written since `edited` (postures, fenced outputs) leave
+    /// required, then answers the settlement and the checked effective changes: producer writes,
+    /// not the actor's, so admitting them again is not needed. A change that leaves a
     /// `restamped` row its value is recorded as no write of anyone's.
     pub(super) fn settle_remaining(
         self,
@@ -119,11 +118,10 @@ impl AuthorizedDraft<'_> {
     }
 }
 
-/// Admits every ability the draft [required](Tx::require) of its audience,
-/// the actor's direct write to every entity row it changed, and every link
-/// it made or removed to a row of a relation naming a target ability. The
-/// facts are read through the tracked drafts, so a concurrent
-/// revocation of what admitted the write refuses it at the fence.
+/// Admits every ability the draft [required](Tx::require) of its audience, the actor's direct
+/// write to every entity row it changed, and every link it made or removed to a row of a
+/// relation naming a target ability. The facts are read through the tracked drafts, so a
+/// concurrent revocation of what admitted the write refuses it at the fence.
 pub(super) fn authorize<'t>(
     tx: &'t mut Tx,
     refreshed: &BTreeSet<RowKey>,
@@ -141,11 +139,10 @@ pub(super) fn authorize<'t>(
     if tx.governs_only()? {
         return Ok(AuthorizedDraft { tx });
     }
-    // Every attempted write is judged, not only the effective changes: a
-    // write of a row's own value must refuse exactly as any other write
-    // would, or its silent success would confirm a guessed value.
-    // Seal judges the complete write set, the commit's own births among
-    // it: each row is one this commit writes.
+    // Every attempted write is judged, not only the effective changes: a write of a row's own
+    // value must refuse exactly as any other write would, or its silent success would confirm a
+    // guessed value. Seal judges the complete write set, the commit's own births among it: each
+    // row is one this commit writes.
     let (mut written, mut linked) = (BTreeSet::new(), BTreeSet::new());
     for key in tx.schema.admission_keys(&tx.rows)? {
         // Maintenance only changes a holder's recorded scope or advances
@@ -191,7 +188,7 @@ pub(super) fn admit_writes(
     rows: &[CommittedRowRef],
     linked: &[(CommittedRowRef, Ability)],
 ) -> Result<(), Error> {
-    let reviewing = tx.governed.reviewing;
+    let reviewing = tx.governed.reviewing || tx.governed.signed.is_some();
     let (schema, branch, sharing) = (tx.schema.clone(), tx.branch, tx.reference.sharing);
     let rows: Vec<RowRef> = rows.iter().map(|row| row.0).collect();
     let linked: Vec<(RowRef, Ability)> = linked.iter().map(|&(row, need)| (row.0, need)).collect();
@@ -207,18 +204,22 @@ pub(super) fn admit_writes(
     })??)
 }
 
-/// A row with no committed identity — about to be inserted under a name
-/// its writer chose, or the action's own birth — must pass this check
-/// before anything is probed: it judges the scope alone, never a row the
-/// name may already hold. The seal judges the written row.
+/// A row with no committed identity — about to be inserted under a name its writer chose, or the
+/// action's own birth — must pass this check before anything is probed: it judges the scope
+/// alone, never a row the name may already hold. The seal judges the written row.
 pub(super) fn admit_scope_write(
     tx: &mut Tx,
     actor: Audience,
     scope: ScopeKey,
 ) -> Result<(), Error> {
     let (schema, branch, sharing) = (tx.schema.clone(), tx.branch, tx.reference.sharing);
+    let merge = tx.transition == crate::lifecycle::Transition::ThreeWayMerge;
     Ok(tx.with_facts(|facts| {
-        let protection = schema.enforced(facts.protection(branch, sharing.protection()));
+        let protection = if merge {
+            worth_authz::BranchProtection::open()
+        } else {
+            schema.enforced(facts.protection(branch, sharing.protection()))
+        };
         let probe = ScopeWriteProbe::new(actor, protection, scope);
         BranchAuthorization::all_from(schema.policy().clone()).authorize_scope_write(facts, &probe)
     })??)

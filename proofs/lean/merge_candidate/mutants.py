@@ -14,6 +14,7 @@ MUTANTS = [
 
 
 DIRECTED = [
+    ("omit signed action", "(readRows (preview p) fs).map action", "readRows (preview p) fs"),
     ("swap selected and parent", "reconcile (r.selected k) (r.current k) (r.before k)",
      "reconcile (r.before k) (r.current k) (r.selected k)"),
     ("copy parent bundle", "else some (r.current k)", "else some (r.before k)"),
@@ -35,7 +36,7 @@ def main():
                 # Mutate only the implementation, leaving the law intact.
                 section = base.split("theorem revert_applies_only_selected_change", 1)[0]
                 guards = base.split("def mayLand", 1)[1].split("def Preserved", 1)[0]
-                section += guards
+                section += guards + base.split("def signedPreview", 1)[1]
                 changed = base.replace(before, after, 1)
             else:
                 section = preview

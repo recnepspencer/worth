@@ -1,14 +1,13 @@
 //! A declared action can be reviewed against a source contribution while
 //! remaining a direct write. Its transaction cannot rebase or switch sources.
-use super::merge_inputs::merge_inputs;
-use super::merge_policy::MergeEvidence;
-use super::merge_touches::Writes;
-use super::proposal::Publication;
+use super::{
+    merge_inputs::merge_inputs, merge_policy::MergeEvidence, merge_touches::Writes,
+    proposal::Publication,
+};
 use crate::{ApprovalProposal, ApprovalReadiness, BranchIntent, Error, Home, MergeOptions};
 use worth_authz::{Ability, ApprovalSubject, Audience, FreshAuthProof};
 use worth_id::BranchId;
 use worth_relational::{admit, authors_of, ActionPlan, PreviewMergeOp, Reader, Tx};
-
 impl Home {
     pub fn review_branch_action(
         &self,
@@ -18,7 +17,7 @@ impl Home {
         terms: &BranchIntent,
     ) -> Result<(ApprovalProposal, ApprovalReadiness), Error> {
         let mut publication = Publication::new(terms, None, true);
-        publication.action = Some(action);
+        publication.route = crate::proposal::Route::Direct(action);
         let (landing, readiness) = self.review_merge(
             pair,
             &Default::default(),
@@ -30,7 +29,6 @@ impl Home {
         }
         Ok((landing.preview.proposal, readiness))
     }
-
     pub fn spend_approval(
         &self,
         tx: &mut Tx,
@@ -52,7 +50,7 @@ impl Home {
             return tx.spend_action_approval(action, plan.digest().to_bytes());
         };
         let publication = plan.publication()?;
-        if publication.action.is_none() {
+        if !matches!(publication.route, crate::proposal::Route::Direct(_)) {
             return Err(Error::StalePlan);
         }
         let now = self.now()?;
@@ -110,21 +108,30 @@ impl Home {
                 tx.fence_group_access(Audience::new(*principal, branch, now))?;
             }
         }
-        if let Some(admission) = admitted.step {
-            // Both policies inspect the same proof. Retire a shared
-            // nonce once while fencing the earlier of the two deadlines.
-            if admission.spends().is_some()
-                && admission.spends() == declared.and_then(|a| a.spends())
-            {
-                tx.retain_boundary(
-                    admission
-                        .deadline(who, plan.intent())
-                        .map_err(worth_authz::Error::from)?,
-                );
-            } else {
-                tx.spend_fresh_auth(who, plan.intent(), admission)?;
-            }
-        }
+        spend_step(tx, who, plan, declared, admitted.step)?;
         tx.record_branch_action(source, plan.digest().to_bytes(), admitted.approvers)
     }
+}
+
+pub(crate) fn spend_step(
+    tx: &mut Tx,
+    who: worth_id::EntityId,
+    plan: &ApprovalProposal,
+    declared: Option<worth_authz::FreshAuthAdmission>,
+    step: Option<worth_authz::FreshAuthAdmission>,
+) -> Result<(), Error> {
+    if let Some(admission) = step {
+        // Both policies inspect the same proof. Retire a shared
+        // nonce once while fencing the earlier of the two deadlines.
+        if admission.spends().is_some() && admission.spends() == declared.and_then(|a| a.spends()) {
+            tx.retain_boundary(
+                admission
+                    .deadline(who, plan.intent())
+                    .map_err(worth_authz::Error::from)?,
+            );
+        } else {
+            tx.spend_fresh_auth(who, plan.intent(), admission)?;
+        }
+    }
+    Ok(())
 }

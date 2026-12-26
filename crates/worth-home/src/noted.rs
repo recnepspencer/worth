@@ -1,28 +1,22 @@
-//! Branch movements that carry global records in their own root delta: a
-//! fork and the records naming it, a deletion and the records forgetting
-//! it, land together or not at all, so a crash or a refusal never leaves a
-//! branch its records do not describe, or a record naming a branch that is
-//! gone. The records are edited against the root the movement publishes
-//! onto.
+//! Branch movements that carry global records in their own root delta: a fork and the records
+//! naming it, a deletion and the records forgetting it, land together or not at all, so a crash
+//! or a refusal never leaves a branch its records do not describe, or a record naming a branch
+//! that is gone. The records are edited against the root the movement publishes onto.
 
 mod edits;
-
+use super::{
+    publish::Receipt,
+    record_edit::{governing, Records},
+    Home, RecordChange,
+};
+use crate::Error;
 use worth_authz::{Ability, Audience, BranchOperation, BranchProtection, ProtectionRule};
 use worth_id::{BranchId, CommitId, EntityId};
-
-use super::publish::Receipt;
-use super::record_edit::{governing, Records};
-use super::{Home, RecordChange};
-use crate::Error;
-use worth_relational::require_branch_right;
-use worth_relational::DurabilityPolicy;
-use worth_relational::RefOp;
 use worth_relational::{
-    admit, DeleteBranchOp, ForkHistoryLineOp, ForkOp, GatePass, GatedOp, WriteRecordsOp,
+    admit, fork_plane, protection_key, require_branch_right, BranchSharingRow, DbRoot,
+    DeleteBranchOp, DurabilityPolicy, ForkGrantCeiling, ForkHistoryLineOp, ForkOp, GatePass,
+    GatedOp, LoggedWrite, RefOp, RootDelta, WriteRecordsOp,
 };
-use worth_relational::{fork_plane, protection_key, ForkGrantCeiling};
-use worth_relational::{BranchSharingRow, LoggedWrite};
-use worth_relational::{DbRoot, RootDelta};
 
 pub enum ForkNote {
     None,
@@ -48,17 +42,14 @@ pub enum DeleteNote {
 pub enum ForkProtection {
     /// Its source's protection; refused when the source forbids branching.
     Inherit,
-    /// `protection`, whatever its source's; refused when the source forbids
-    /// branching.
+    /// `protection`, whatever its source's; refused when the source forbids branching.
     Set(BranchProtection),
     /// Durable environment bound to the reader captured at admission.
     Environment(BranchProtection, worth_relational::Reader),
-    /// A line of the source's own history: every branch grant and the
-    /// source's protection, its governing policy included, except
-    /// `forbid_delete` (retention and bookmark removal must be able to
-    /// delete it), unclamped. It copies nothing the source does
-    /// not already expose to the same principals, so a source that forbids
-    /// branching still keeps its own history.
+    /// A line of the source's own history: every branch grant and the source's protection, its
+    /// governing policy included, except `forbid_delete` (retention and bookmark removal must be
+    /// able to delete it), unclamped. It copies nothing the source does not already expose to
+    /// the same principals, so a source that forbids branching still keeps its own history.
     HistoryLine,
 }
 
@@ -69,11 +60,10 @@ pub struct ForkPlan {
     pub durability: DurabilityPolicy,
     pub ceiling: ForkGrantCeiling,
     pub protection: ForkProtection,
-    /// The principal forking, who must hold fork on the source as the
-    /// root the fork publishes onto holds it; `None` for a fork no
-    /// principal makes. A history line belongs to whoever may move the
-    /// line it continues, so it needs commit there instead, and is always
-    /// recorded as that line's or as a bookmark.
+    /// The principal forking, who must hold fork on the source as the root the fork publishes
+    /// onto holds it; `None` for a fork no principal makes. A history line belongs to whoever
+    /// may move the line it continues, so it needs commit there instead, and is always recorded
+    /// as that line's or as a bookmark.
     pub by: Option<EntityId>,
 }
 
@@ -89,21 +79,17 @@ impl From<DurabilityPolicy> for ForkPlan {
         }
     }
 }
-
 impl Home {
-    /// Forks a new branch at `from`'s head under `plan` (a bare
-    /// durability inherits every branch grant and the source's
-    /// protection), writing in the same delta the records `note` answers
-    /// for the new branch and the head it forked at. The fork receives its protection and its branch
-    /// grants, each allow clamped to the plan's ceiling, in its own delta;
-    /// later changes to either branch's grants or protection, and any undo
-    /// of either, never reach the other. A history line is its own
-    /// lifecycle operation: no protection flag of its source refuses it.
-    /// A plan made [`by`](ForkPlan::by) a principal is refused unless it
-    /// holds its right as the root the fork publishes onto holds
-    /// it, so no revocation slips between a front door's check and the
-    /// fork. On an inert source the note can only name this new branch
-    /// or register its history entry.
+    /// Forks a new branch at `from`'s head under `plan` (a bare durability inherits every branch
+    /// grant and the source's protection), writing in the same delta the records `note` answers
+    /// for the new branch and the head it forked at. The fork receives its protection and its
+    /// branch grants, each allow clamped to the plan's ceiling, in its own delta; later changes
+    /// to either branch's grants or protection, and any undo of either, never reach the other. A
+    /// history line is its own lifecycle operation: no protection flag of its source refuses it.
+    /// A plan made [`by`](ForkPlan::by) a principal is refused unless it holds its right as the
+    /// root the fork publishes onto holds it, so no revocation slips between a front door's
+    /// check and the fork. On an inert source the note can only name this new branch or register
+    /// its history entry.
     pub fn fork(
         &self,
         from: BranchId,
@@ -122,7 +108,6 @@ impl Home {
             }
         }
     }
-
     fn fork_with<Op: GatedOp>(
         &self,
         pass: &GatePass<Op>,
@@ -182,15 +167,12 @@ impl Home {
             Ok((RootDelta::transaction(vec![opened], home), branch))
         })
     }
-
-    /// Deletes `branch`, writing the records `note` edits in the same
-    /// delta. Bound to a principal by `by`, it is refused unless that
-    /// principal holds delete on the branch as the root the deletion
-    /// publishes onto holds it; to remove a bookmark, commit on the line it
-    /// was taken on. Notes may only retire this branch's name
-    /// or its bookmark and the matching index; a bookmark's pin is deleted
-    /// only with its bookmark. A history line is retired
-    /// by [`Home::retire_history_line`] instead.
+    /// Deletes `branch`, writing the records `note` edits in the same delta. Bound to a
+    /// principal by `by`, it is refused unless that principal holds delete on the branch as the
+    /// root the deletion publishes onto holds it; to remove a bookmark, commit on the line it
+    /// was taken on. Notes may only retire this branch's name or its bookmark and the matching
+    /// index; a bookmark's pin is deleted only with its bookmark. A history line is retired by
+    /// [`Home::retire_history_line`] instead.
     pub fn delete_branch(
         &self,
         branch: BranchId,
@@ -222,11 +204,9 @@ impl Home {
             Ok::<_, Error>(RootDelta::transaction(ops, records.settled(Vec::new())?))
         })
     }
-
-    /// Refuses a history fork of `from` unless `note` says whose history it
-    /// is and `by` may commit to that line. The caller names the line, so it
-    /// is refused on that name's own rights first: a principal without them
-    /// is never told whether `from` belongs to it.
+    /// Refuses a history fork of `from` unless `note` says whose history it is and `by` may
+    /// commit to that line. The caller names the line, so it is refused on that name's own
+    /// rights first: a principal without them is never told whether `from` belongs to it.
     fn require_line(
         &self,
         root: &DbRoot,
@@ -256,10 +236,8 @@ impl Home {
             )),
         }
     }
-
-    /// Refuses `by`, when a principal is bound, unless it holds `ability`
-    /// on `branch` as `root`, the root a movement publishes onto, holds it
-    /// now.
+    /// Refuses `by`, when a principal is bound, unless it holds `ability` on `branch` as `root`,
+    /// the root a movement publishes onto, holds it now.
     pub(super) fn require_right(
         &self,
         root: &DbRoot,
@@ -326,7 +304,6 @@ pub(super) fn deletable(root: &DbRoot, branch: BranchId) -> Result<(), Error> {
     }
     Ok(())
 }
-
 impl Home {
     pub fn change_records(&self, change: RecordChange) -> Result<Receipt, Error> {
         let pass = admit::<WriteRecordsOp>(&self.shared.admission)?;

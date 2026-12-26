@@ -99,6 +99,8 @@ pub(crate) struct GatedMedia {
     inner: RamMedia,
     gated: Gated,
     gate: Arc<Gate>,
+    pub(crate) synced: Gate,
+    pub(crate) tear_wal: AtomicBool,
     pub(crate) pages: Gate,
     pub(crate) retirement: Gate,
     panic_at: AtomicUsize,
@@ -115,6 +117,8 @@ impl GatedMedia {
             inner: RamMedia::new(disk),
             gated,
             gate: Arc::clone(gate),
+            synced: Gate::default(),
+            tear_wal: AtomicBool::new(false),
             pages: Gate::default(),
             retirement: Gate::default(),
             panic_at: AtomicUsize::new(0),
@@ -206,6 +210,7 @@ impl Media for GatedMedia {
             }
             if matches!(self.gated, Gated::Manifest) {
                 self.gate.pass();
+                self.alive()?;
             }
         }
         self.inner.write_at(name, offset, bytes)
@@ -226,6 +231,16 @@ impl Media for GatedMedia {
             self.before_panic.pass();
             panic!("interrupted WAL append");
         }
+        if name.starts_with("wal")
+            && !bytes.is_empty()
+            && self.tear_wal.swap(false, Ordering::SeqCst)
+        {
+            self.inner.append(name, &bytes[..bytes.len() / 2])?;
+            self.inner.sync(name, SyncStrength::Full)?;
+            self.dead.store(true, Ordering::SeqCst);
+            return Err(Error::Crashed);
+        }
+        self.alive()?;
         self.inner.append(name, bytes)
     }
 
@@ -244,6 +259,10 @@ impl Media for GatedMedia {
             self.check_fault(MediaOp::Sync)?;
         }
         let achieved = self.inner.sync(name, strength)?;
+        if name.starts_with("wal") {
+            self.synced.pass();
+            self.alive()?;
+        }
         if name == "durable_tail" && matches!(self.gated, Gated::PublishedManifest) {
             self.gate.pass();
         }
@@ -268,6 +287,7 @@ impl Media for GatedMedia {
             }
             if matches!(self.gated, Gated::Manifest) {
                 self.gate.pass();
+                self.alive()?;
             }
         }
         self.inner.atomic_replace(name, bytes)?;

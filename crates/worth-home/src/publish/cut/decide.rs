@@ -1,16 +1,13 @@
 //! Bind each decision to the snapshot it actually read.
 use super::{Basis, Candidate, Cut, DecisionValue, Details, Released};
-use crate::Error;
 use crate::{
     lanes::LaneSet,
-    publish::group::Submission,
+    publish::group::{FenceCheck, Submission},
     publish::{Decided, Decision},
-    CommitOutcome, Home,
+    CommitOutcome, Error, Home,
 };
 use std::sync::Arc;
-use worth_relational::{CloseOp, GatePass, GatedOp, OpenOp};
-use worth_relational::{DbRoot, Validity};
-
+use worth_relational::{CloseOp, DbRoot, GatePass, GatedOp, OpenOp, Validity};
 impl Home {
     pub(crate) fn up_to_date<Op: GatedOp>(
         &self,
@@ -34,7 +31,6 @@ impl Home {
         );
         CommitOutcome::from(cut.one(&mut wakes)?).into_result()
     }
-
     pub(crate) fn publish<Op: GatedOp>(
         &self,
         pass: &GatePass<Op>,
@@ -46,7 +42,6 @@ impl Home {
         self.release_lanes(lanes, wakes);
         outcome
     }
-
     pub(crate) fn publish_one<Op: GatedOp>(
         &self,
         pass: &GatePass<Op>,
@@ -59,7 +54,6 @@ impl Home {
         };
         self.publish_submission(pass, &lanes, action, wakes)
     }
-
     pub(crate) fn publish_submission<Op: GatedOp>(
         &self,
         pass: &GatePass<Op>,
@@ -76,7 +70,6 @@ impl Home {
             Some((&action, details)),
         )
     }
-
     fn publish_decided<Op: GatedOp>(
         &self,
         pass: &GatePass<Op>,
@@ -126,10 +119,10 @@ impl Home {
             )
         });
         cut.accept(basis, decided, (), details.unwrap_or_default(), action);
-        // Perform at most one off-writer blob flush. If another writer moved
-        // the root or changed archive holding meanwhile, re-decide once under
-        // WriterGuard and publish directly (retaining `held_pins`).
-        let cut = match cut.flush_blobs_off_writer(pass, &mut held_pins) {
+        // After I/O a prepared movement must recheck grants, proofs and gates
+        // on the writer clock even when the root has stayed still.
+        let recheck = action.is_some_and(|a| matches!(a.check, FenceCheck::Preview { .. }));
+        let cut = match cut.flush_blobs_off_writer(pass, &mut held_pins, recheck) {
             Ok(Ok(ready)) => ready,
             Ok(Err(mut saved)) => {
                 let writer = match self.enter_writer(pass) {
@@ -144,6 +137,10 @@ impl Home {
                 let decided = self.prepare(&cut.batch.root, lanes, &mut decide);
                 let details = saved.pop().unwrap_or_default();
                 cut.accept(basis, decided, (), details, action);
+                // The sealed movement's exact bytes are already pinned.
+                if recheck {
+                    drop(cut.batch.take_pending_blobs());
+                }
                 cut.batch.attach_pins(held_pins);
                 cut
             }
@@ -153,7 +150,6 @@ impl Home {
             .map(CommitOutcome::from)
             .unwrap_or_else(CommitOutcome::ProvenNoEffect)
     }
-
     pub(crate) fn publish_home<Op: GatedOp, E: From<Error>>(
         &self,
         pass: &GatePass<Op>,
@@ -165,7 +161,6 @@ impl Home {
         })
         .map(CommitOutcome::from)
     }
-
     /// Keep the value calculated from the writer with the delta that justifies it.
     pub(crate) fn publish_change<Op: GatedOp, T>(
         &self,
@@ -183,7 +178,6 @@ impl Home {
             Released::Indeterminate(error) => Err(Error::OutcomeUnknown(Box::new(error))),
         }
     }
-
     pub(super) fn release_home<Op: GatedOp, E: From<Error>, T>(
         &self,
         pass: &GatePass<Op>,
@@ -220,14 +214,11 @@ impl Home {
                 details: Details::default(),
             }),
         }
-        // `decide` is `FnOnce`, so flush any pending blobs under `WriterGuard`
-        // inside `flush_inner` rather than dropping the lock and risking a
-        // spurious `DecisionUnavailable` on concurrent commits.
+        // A one-shot decision must keep the writer through blob flush.
         let result = cut.one(&mut wakes);
         self.release_lanes(lanes, wakes);
         result
     }
-
     /// Log a clean open's deferred incarnation before an operation that
     /// needs this open's identity but logs no record of its own: a
     /// checkpoint, a backup or a close that must keep a later clock.
@@ -248,17 +239,13 @@ impl Home {
         result
     }
 }
-
 impl<'a, E, T> Cut<'a, E, T> {
-    /// Flushes any pending overlays/spills in ONE coalesced pass completely
-    /// OFF `WriterGuard`, then re-acquires `WriterGuard`. Returns `Ok(Ok(self))`
-    /// when writer state and archive holding did not move while syncing blobs,
-    /// or `Ok(Err(details))` (keeping `held_pins` alive) when the caller must
-    /// re-decide once on the moved root.
+    /// Flush off writer. Keep pins across one re-decision on movement or a time fence.
     pub(super) fn flush_blobs_off_writer<Op: GatedOp>(
         mut self,
         pass: &GatePass<Op>,
         held_pins: &mut Vec<worth_store::BlobPin>,
+        recheck: bool,
     ) -> Result<Result<Self, Vec<Details>>, Error> {
         if !self.batch.has_pending_blobs() {
             if !held_pins.is_empty() {
@@ -281,7 +268,8 @@ impl<'a, E, T> Cut<'a, E, T> {
         let pins = super::batch::flush_blobs_for_cut(home, &overlays, &spills)?;
         held_pins.extend(pins);
         let writer = home.enter_writer(pass)?;
-        if home.last_lsn().get() == saved_lsn
+        if !recheck
+            && home.last_lsn().get() == saved_lsn
             && writer.home_version == saved_version
             && writer.opening.is_some() == saved_opening
             && home.store().archive_holding() == saved_holding

@@ -1,15 +1,12 @@
 //! The only vote writer. Both subject kinds are checked on the publication
 //! root. The record is outside branch history and replaces one signer's vote.
-use super::merge_inputs::merge_inputs;
-use super::proposal::Operation;
+use super::{merge_inputs::merge_inputs, proposal::Operation};
 use crate::{ApprovalProposal, Error, Home};
 use worth_authz::{ApprovalSubject, Audience, BranchAuthorization};
-use worth_id::EntityId;
 use worth_relational::{
     admit, approval_key, ApprovalOutcome, ApprovalRow, Facts, LoggedWrite, RecordApprovalOp,
     RootDelta,
 };
-
 impl Home {
     /// Reconstruct the proposal on the reader's current, disclosed landing.
     pub fn branch_readiness(
@@ -36,16 +33,29 @@ impl Home {
         }
         Ok(readiness)
     }
-
     pub fn record_approval(
         &self,
-        approver: EntityId,
+        approver: impl Into<worth_relational::Reader>,
         proposal: &ApprovalProposal,
     ) -> Result<ApprovalOutcome, Error> {
+        let reader = approver.into();
+        let approver = reader.principal();
         let pass = admit::<RecordApprovalOp>(&self.shared.admission)?;
         let subject = proposal.subject();
         let target = subject.target();
         let expected = proposal.digest();
+        let review = if let Operation::Branch(p, _) = &proposal.operation
+            && let Some(s) = p.signed()
+        {
+            let root = self.root()?;
+            let (_, source, _) = proposal.merge_source()?;
+            let pair = (target, source);
+            let views = self.views_of(&root, pair, reader)?;
+            s.check(self.review_basis(&root, pair)?, &views)?;
+            Some((root, views))
+        } else {
+            None
+        };
         let mut outcome = None;
         self.moved(&pass, &[], |root, limits| {
             let at = self.now()?;
@@ -63,7 +73,21 @@ impl Home {
                     let (into, from, (_, bases)) = self.plan(root, target, source)?;
                     let inputs = merge_inputs(root, (into, from), &bases)?;
                     let head = &root.commit(into)?.snapshot.rows;
-                    let touched = inputs.touched(self.schema(), &inputs.source_keys, head, None)?;
+                    let touched = if let Some(s) = publication.signed() {
+                        let (old, views) = review.as_ref().ok_or(Error::StalePlan)?;
+                        if s.basis != self.review_basis(root, (target, source))?
+                            || !root.authority_unchanged(old)?
+                            || self.posture_on_root(old, target, approver, at)?
+                                != views.0.posture()?
+                            || self.posture_on_root(old, source, approver, at)?
+                                != views.1.posture()?
+                        {
+                            return Err(Error::MergePlanChanged);
+                        }
+                        s.touched.clone()
+                    } else {
+                        inputs.touched(self.schema(), &inputs.source_keys, head, None)?
+                    };
                     let facts = Facts::new(&root.home_rows, head);
                     let at_source = facts.with_branch(&inputs.source);
                     let auth = BranchAuthorization::all_from(self.schema().policy().clone());
@@ -102,7 +126,6 @@ impl Home {
         outcome.ok_or(Error::Poisoned)
     }
 }
-
 impl ApprovalProposal {
     pub fn entity_readiness(
         &self,

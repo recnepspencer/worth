@@ -1,25 +1,19 @@
-//! The merge gate. Whether a merge into a branch is governed is decided in
-//! one place, [`MergeGovernance::of`], from the branch's protection and
-//! sharing; a merge that names an actor is judged by the ReBAC gate
-//! whatever the target's governance, and only an actorless merge into an
-//! ungoverned branch passes without it.
+//! Every actor goes through ReBAC. Only ungoverned private targets accept actorless merges.
 
+use super::{
+    merge_policy::{triggered, MergeAdmitted, MergeEvidence},
+    Home, MergeOptions,
+};
+use crate::Error;
 use std::collections::BTreeSet;
-
 use worth_authz::{
     Audience, BranchAuthorization, BranchOperation, BranchProtection, MergeRequest, Rights,
 };
 use worth_id::{BranchId, CommitId};
-
-use super::merge_policy::{triggered, MergeAdmitted, MergeEvidence};
-use super::Home;
-use super::MergeOptions;
-use crate::Error;
-use worth_relational::Facts;
-use worth_relational::GateLanding;
-use worth_relational::{with_bypass, DbRoot, Tx};
-use worth_relational::{BranchRef, Schema, Sharing};
-use worth_relational::{RowKey, RowRead, RowSpace};
+use worth_relational::{
+    with_bypass, BranchRef, DbRoot, Facts, GateLanding, RowKey, RowRead, RowSpace, Schema, Sharing,
+    Tx,
+};
 
 /// Whether every merge into a branch must pass the merge gate.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -27,16 +21,13 @@ enum MergeGovernance {
     /// A private branch under no protection: a merge naming an actor is
     /// still judged, and an actorless (system) merge lands.
     Ungoverned,
-    /// A shared branch, or one carrying protection: every merge names an
-    /// actor the gate admits.
+    /// A shared branch, or one carrying protection: every merge names an actor the gate admits.
     Governed,
 }
-
 impl MergeGovernance {
-    /// The one decision: a branch is ungoverned exactly when it is private
-    /// and its protection — its row, else what its sharing stands for — is
-    /// open. Sharing is not protection: a branch shared under an open
-    /// protection is still governed.
+    /// The one decision: a branch is ungoverned exactly when it is private and its protection —
+    /// its row, else what its sharing stands for — is open. Sharing is not protection: a branch
+    /// shared under an open protection is still governed.
     pub(crate) fn of(protection: BranchProtection, sharing: Sharing) -> Self {
         match (sharing, protection == BranchProtection::open()) {
             (Sharing::Private, true) => Self::Ungoverned,
@@ -47,10 +38,9 @@ impl MergeGovernance {
 
 use super::merge_touches::Writes;
 
-/// The rights merging `source` asks beyond its rows: a source not
-/// reconciled to the program's floors is judged completely, classes
-/// outside its diff included, so only the program's transition ability
-/// may merge it, and a program declaring none refuses it.
+/// The rights merging `source` asks beyond its rows: a source not reconciled to the program's
+/// floors is judged completely, classes outside its diff included, so only the program's
+/// transition ability may merge it, and a program declaring none refuses it.
 fn unreconciled_floors(schema: &Schema, source: &BranchRef) -> Result<Option<Rights>, Error> {
     if !schema.has_floors() || source.reconciled.covers(schema.invariant_digest()) {
         return Ok(None);
@@ -60,16 +50,9 @@ fn unreconciled_floors(schema: &Schema, source: &BranchRef) -> Result<Option<Rig
         .ok_or(Error::BranchNeedsReconciliation { branch: source.id })?;
     Ok(Some(Rights::of(&[admin])))
 }
-
 impl Home {
-    /// Admits a merge into `target` through the merge gate, reading grants,
-    /// relations, both branches' protection and the recorded approvals of
-    /// the plan through `facts`, and the source's own relations and fields
-    /// through `facts` read with the source's rows. Every entity a key of
-    /// `keys` belongs to — both ends of an edge — is decided at its
-    /// partition on the target head and at its partition on the source,
-    /// whichever exist. With `evidence`, the merge also meets the quorum of
-    /// every approval rule of the target's policy its changes trigger.
+    /// Check permissions at both placements of each row and both edge endpoints.
+    /// With evidence, require the triggered quorums on the same tracked facts.
     pub(super) fn admit_merge<H: RowRead + ?Sized, B: RowRead + ?Sized>(
         &self,
         (target, source): (&BranchRef, &BranchRef),
@@ -84,7 +67,6 @@ impl Home {
         at_source.settle()?;
         admitted
     }
-
     fn admit_merge_on<H: RowRead + ?Sized, B: RowRead + ?Sized>(
         &self,
         (target, source): (&BranchRef, &BranchRef),
@@ -97,7 +79,7 @@ impl Home {
         // or not, so a sandbox that forbids merging out never lands.
         let source_protection = facts.protection(source.id, source.sharing.protection());
         let publication = evidence.proposal.publication()?;
-        if !publication.refs_only {
+        if !publication.refs_only() {
             source_protection.require(BranchOperation::MergeAsSource, source.id)?;
         }
         let protection = facts.protection(target.id, target.sharing.protection());
@@ -109,7 +91,7 @@ impl Home {
         ) {
             (Some(actor), MergeGovernance::Ungoverned | MergeGovernance::Governed) => actor,
             (None, MergeGovernance::Ungoverned)
-                if options.intent.extra.rules().is_empty()
+                if options.intent.extra.rules().next().is_none()
                     && !options.intent.extra.require_fresh_auth =>
             {
                 return Ok(MergeAdmitted::default())
@@ -127,7 +109,7 @@ impl Home {
         let rules = triggered(
             policy,
             &extra,
-            publication.composed(),
+            publication,
             keys,
             &touched,
             [rows.0, rows.1],
@@ -153,10 +135,10 @@ impl Home {
             .then(|| self.branch_step(audience, &evidence.proposal, options.proof))
             .transpose()?;
         let authorization = BranchAuthorization::all_from(schema.policy().clone());
-        if publication.refs_only {
+        if publication.refs_only() {
             // Each edit has already passed its own rights and direct-write
             // checks. There is no merge right or commit to audit a bypass.
-            if publication.action.is_some() {
+            if publication.action().is_some() {
                 authorization.authorize_source_read(
                     at_source,
                     audience.on_branch(source.id),
@@ -211,7 +193,6 @@ impl Home {
             bypassed,
         })
     }
-
     pub(super) fn admit_landing(
         &self,
         tx: &mut Tx,
@@ -236,12 +217,10 @@ impl Home {
         admitted.record(tx, source)?;
         Ok(step)
     }
-
-    /// Admits telling `actor` a merge into `target` has conflicts: an
-    /// actorless merge only into an ungoverned branch, and an actor only
-    /// when it may merge every row `keys` touch — enter and read at the
-    /// source, merge and the required row rights on the target — so a conflict on a
-    /// row it may not read is refused as that, never counted (S8).
+    /// Admits telling `actor` a merge into `target` has conflicts: an actorless merge only into
+    /// an ungoverned branch, and an actor only when it may merge every row `keys` touch — enter
+    /// and read at the source, merge and the required row rights on the target — so a conflict
+    /// on a row it may not read is refused as that, never counted (S8).
     pub(super) fn admit_before_conflicts(
         &self,
         tx: &mut Tx,
@@ -290,13 +269,11 @@ impl Home {
             admitted.map(drop).map_err(Error::from)
         })?
     }
-
-    /// Admits a merge that lands no merge commit (up to date, or a
-    /// fast-forward) against `root`'s head of `target`, reading the facts
-    /// straight from `root`: under the writer lock when `root` is the root
-    /// being published over. A fast-forward also passes every gate of the
-    /// target's policy over the head it moves to, with no bypass: it makes
-    /// no commit to record one on.
+    /// Admits a merge that lands no merge commit (up to date, or a fast-forward) against
+    /// `root`'s head of `target`, reading the facts straight from `root`: under the writer lock
+    /// when `root` is the root being published over. A fast-forward also passes every gate of
+    /// the target's policy over the head it moves to, with no bypass: it makes no commit to
+    /// record one on.
     pub(super) fn admit_on_head(
         &self,
         root: &DbRoot,
@@ -380,7 +357,6 @@ impl Home {
         Ok(None)
     }
 }
-
 impl MergeAdmitted {
     /// Keep both sides' authority live through publication of a checked merge.
     pub(super) fn record(self, tx: &mut Tx, source: BranchId) -> Result<(), Error> {

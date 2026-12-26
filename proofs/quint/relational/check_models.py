@@ -34,6 +34,7 @@ sys.path.insert(0, str(HERE.parents[2] / "tools/quint"))
 import run_batch  # noqa: E402  (the shared Quint scheduler, beside run_quint.py)
 
 CONFORMANCE = HERE.parent / "conformance"
+SIGNED = HERE / "SignedMerge.qnt"
 GIT = HERE / "SemanticGitVerify.qnt"
 EFFECTS = HERE / "Effects.qnt"
 UNDO = HERE / "WorkspaceUndo.qnt"
@@ -112,6 +113,7 @@ TRACES: list[tuple[pathlib.Path, str, pathlib.Path]] = [
     (OWNER, "OwnerTrace", HERE / "initial_owner.itf.json"),
     (BINDING, "DeclarationTrace", HERE / "declaration_binding.itf.json"),
     (GIT, "ScopeMoveTrace", HERE / "scope_move.itf.json"),
+    (SIGNED, "SignedMergeTrace", HERE / "signed_merge.itf.json"),
     (GIT, "ReviewedRevertTrace", HERE / "reviewed_revert.itf.json"),
     (GIT, "SemanticGitTrace", CONFORMANCE / "semantic_git.itf.json"),
     (EFFECTS, "EffectsTrace", HERE / "effects.itf.json"),
@@ -148,6 +150,11 @@ TRACES.extend([
 ])
 COMMON_GROUP_WITNESSES = {"witnessField", "witnessEdge", "witnessWal", "witnessWaiting", "witnessRollback", "witnessHidden"}
 for model, clean, defects, scenarios in (
+    (SIGNED, "SignedMerge",
+     ("DropsActionClause", "OmitsSourceFence", "PublishesSignFirst", "MovesTagLater",
+      "ForgetsReceipt", "DoubleSpendsSharedProof", "AnswersLatestHead"),
+     ("ForcedCommit", "DivergentApproval", "ExpiredWhileQueued", "CrashAfterDurability",
+      "RejectedCompetitor", "ReplayAfterTagMove")),
     (REFINED, "Refines",
      ("SkipCleanRank", "SkipStock", "LostStockRetraction", "SkipBarrier", "LooseStage", "Premature", "MissedEdge", "DropRetired", "Swallow", "UndoOld", "SkipLog", "StaleOpen"),
      ("Bridge", "Stock", "Shift", "Mixed", "Resize", "Rotate", "Parallel", "Retraction", "Vacated", "Refusal", "Invalid", "Undo", "Wal", "Open")),
@@ -185,7 +192,7 @@ for model, clean, defects, scenarios in (
 PARTS = ("owner-binding", "git-undo", "group-publication", "group-reads", "publication-time")
 PART_MODELS = {
     "owner-binding": (OWNER, BINDING, EFFECTS),
-    "git-undo": (GIT, UNDO),
+    "git-undo": (GIT, SIGNED, UNDO),
     "group-publication": (GROUP_SUM, GROUP_DRAFT, GROUP_FLOOR),
     "group-reads": (GROUP_PIN,),
     "publication-time": (TIME, WAVES, DAG, REFINED, SCOPED),
@@ -202,7 +209,7 @@ def report(row: Row, outcome: run_batch.Outcome) -> bool:
 
 def rows(groups_only: bool = False) -> list[Row]:
     def limits(spec, module):
-        if module in {"ReviewedRevert", "IgnoresReviewGeneration", "SkipsDeliveryCheck"}:
+        if spec == SIGNED or module in {"ReviewedRevert", "IgnoresReviewGeneration", "SkipsDeliveryCheck"}:
             return "10000", "24", "12"
         return SAMPLES, STEPS, BOUNDS.get(spec, BOUND)
 
@@ -267,6 +274,7 @@ def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     parser.add_argument("--jobs", type=int, default=run_batch.default_jobs())
     selection = parser.add_mutually_exclusive_group()
+    selection.add_argument("--signed-only", action="store_true", help="only signed merge and its trace")
     selection.add_argument("--groups-only", action="store_true", help="only the group protocols")
     selection.add_argument("--draft-only", action="store_true", help="only the draft group protocol")
     selection.add_argument("--part", choices=PARTS, help="run only this part of the table")
@@ -279,6 +287,8 @@ def main(argv: list[str]) -> int:
         parser.error(str(error))
     if options.part:
         table = parts[options.part]
+    elif options.signed_only:
+        table = [row for row in table if row[3][1] == str(SIGNED)]
     elif options.draft_only:
         table = [row for row in table if row[3][1] == str(GROUP_DRAFT)]
     elif options.groups_only:
@@ -291,6 +301,7 @@ def main(argv: list[str]) -> int:
     # Remove the retraction wave in the separating edit, then independently
     # substitute the stale writer's contribution in the vacated-box probe.
     mutations = {
+        "SignedMergeTrace": [(2,"votes","1"), (5,"sibling","4"), (7,"commit","2"), (7,"tag","0")],
         "ReviewedRevertTrace": [(2, "sibling", "8"), (10, "head", "3")],
         "PredecessorTrace": [(1, "result", "9"), (2, "ran", "1"), (3, "result", "6"), (5, "refused", "0")],
         "FootprintTrace": [(1, "last", "7")],

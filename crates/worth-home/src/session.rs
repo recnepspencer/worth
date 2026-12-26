@@ -1,20 +1,18 @@
 //! Each transaction publishes through its admitting operation's fence.
-use std::sync::atomic::Ordering;
-use std::sync::Arc;
-
-use super::publish::{Decision, Details};
+use super::{
+    publish::group::{FenceCheck, Submission},
+    publish::{CommitOutcome, Receipt},
+    publish::{Decision, Details},
+    Home,
+};
+use crate::{publish::group::PreparedMove, Error};
+use std::{sync::atomic::Ordering, sync::Arc};
 use worth_authz::Audience;
 use worth_id::{BranchId, EntityId};
-
-use super::publish::group::{FenceCheck, Submission};
-use super::publish::{CommitOutcome, Receipt};
-use super::Home;
-use worth_relational::{CommitStage, DbRoot, MergeSeal, Prepared, Tx};
-
-use crate::Error;
-use worth_relational::RolloutPosture;
-use worth_relational::{admit, ActAsPrincipalOp, ActOp, CommitOp, GatePass, GatedOp, Role};
-
+use worth_relational::{
+    admit, ActAsPrincipalOp, ActOp, CommitOp, CommitStage, DbRoot, GatePass, GatedOp, MergeSeal,
+    Prepared, Role, RolloutPosture, Tx,
+};
 impl Submission {
     pub(super) fn details(&mut self) -> Details {
         let (derived, mut stages, affected) = self.prepared.take_details();
@@ -27,7 +25,6 @@ impl Submission {
             spends: self.prepared.take_spends(),
         }
     }
-
     pub(super) fn decide(
         &self,
         root: &DbRoot,
@@ -61,7 +58,7 @@ impl Submission {
                 super::replay::custody_admits(root, node, *reverting)?;
             }
             FenceCheck::Preview {
-                revert,
+                movement,
                 base,
                 invariant_digest,
                 actor,
@@ -74,7 +71,17 @@ impl Submission {
                 }
                 let before = base.reference(self.branch)?;
                 let current = root.reference(self.branch)?;
-                if let Some(node) = revert {
+                if let Some(PreparedMove::Signed(source, _, hold)) = movement.as_deref() {
+                    let _held = hold;
+                    for b in [self.branch, *source] {
+                        if root.reference(b)? != base.reference(b)?
+                            || root.protection(b)? != base.protection(b)?
+                        {
+                            return Err(Error::MergePlanChanged);
+                        }
+                    }
+                }
+                if let Some(PreparedMove::Revert(node)) = movement.as_deref() {
                     let protection = self.home.schema().enforced(root.protection(self.branch)?);
                     protection.require(worth_authz::BranchOperation::DirectWrite, self.branch)?;
                     if current != before
@@ -119,7 +126,19 @@ impl Submission {
                     gesture: None,
                 });
             }
-            if let FenceCheck::Merge { source, edits, .. } = &self.check {
+            let merge = match &self.check {
+                FenceCheck::Merge { source, edits, .. } => Some((source, edits.as_ref())),
+                FenceCheck::Preview {
+                    movement: Some(m), ..
+                } => match m.as_ref() {
+                    PreparedMove::Signed(source, edits, _) => Some((source, Some(edits))),
+                    PreparedMove::Revert(_) => None,
+                },
+                FenceCheck::Preview { movement: None, .. }
+                | FenceCheck::Ordinary
+                | FenceCheck::Replay { .. } => None,
+            };
+            if let Some((source, edits)) = merge {
                 writes.extend(worth_relational::MergeReviewRow::deletions(
                     &root.home_rows,
                     (self.branch, *source),
@@ -132,7 +151,6 @@ impl Submission {
         Ok(decision)
     }
 }
-
 impl Home {
     /// Validate reads and probes at the live clock even for unchanged drafts.
     pub(super) fn validate_prepared(
@@ -144,7 +162,6 @@ impl Home {
         prepared.admit_on_root(root, at)
     }
 }
-
 impl Home {
     /// Open a counted session at the current branch head.
     pub(crate) fn begin_tx<Op: CommitOp>(
@@ -157,7 +174,6 @@ impl Home {
         let root = self.shared.published.read().map_err(|_| Error::Poisoned)?;
         self.begin_on(pass, root.clone(), branch, principal)
     }
-
     /// [`Home::begin_tx`] on `root`, a snapshot the caller already reads,
     /// so what it decided and what the transaction reads are one state.
     pub(super) fn begin_on<Op: CommitOp>(
@@ -181,7 +197,6 @@ impl Home {
             (held, &self.shared.pins),
         )
     }
-
     /// Begin a principal-bound or system action on the current head.
     pub fn begin(&self, branch: BranchId, principal: Option<EntityId>) -> Result<Tx, Error> {
         match principal {
@@ -191,11 +206,9 @@ impl Home {
                 .and_then(|pass| self.begin_tx(&pass, branch, Some(principal))),
         }
     }
-
-    /// Seals `tx` under its branch's lane, then admits it through the fence.
-    /// It is admitted as the action its session was begun for: a
-    /// principal's when one is bound, an unauthenticated one otherwise.
-    /// A transaction fenced by [`Tx::expect_head`] cannot rebase.
+    /// Seals `tx` under its branch's lane, then admits it through the fence. It is admitted as
+    /// the action its session was begun for: a principal's when one is bound, an unauthenticated
+    /// one otherwise. A transaction fenced by [`Tx::expect_head`] cannot rebase.
     pub fn commit(&self, tx: Tx) -> CommitOutcome {
         let admitted = match tx.actor() {
             None => admit::<ActOp>(&self.shared.admission)
@@ -205,11 +218,9 @@ impl Home {
         };
         admitted.unwrap_or_else(CommitOutcome::ProvenNoEffect)
     }
-
-    /// Commits `tx` for the operation `pass` admitted, publishing only if
-    /// `check` holds of the root it would publish onto. The transaction's
-    /// session stays counted until the publication is decided, so a close
-    /// never seals between the two.
+    /// Commits `tx` for the operation `pass` admitted, publishing only if `check` holds of the
+    /// root it would publish onto. The transaction's session stays counted until the publication
+    /// is decided, so a close never seals between the two.
     pub(super) fn commit_checked<Op: GatedOp>(
         &self,
         pass: &GatePass<Op>,
@@ -218,7 +229,6 @@ impl Home {
     ) -> CommitOutcome {
         self.commit_with(pass, tx, None, check)
     }
-
     /// A merge holds its source lane through publication and retires the
     /// pair's reviews in the same delta. Acquire all lanes in ascending
     /// order after sealing and hold them until the commit is shown.
@@ -273,7 +283,6 @@ impl Home {
             Err(refused) => CommitOutcome::ProvenNoEffect(refused),
         }
     }
-
     /// Stage long fields privately until the writer admits the frame.
     pub(super) fn seal_draft(
         &self,
@@ -299,7 +308,6 @@ impl Home {
         )?;
         Ok((prepared, blobs))
     }
-
     pub(super) fn check_seal(
         &self,
         tx: &mut Tx,
@@ -317,7 +325,6 @@ impl Home {
         }
         tx.check_lease_standing()
     }
-
     pub(super) fn submit_lanes<Op: GatedOp>(
         &self,
         pass: &GatePass<Op>,
@@ -336,13 +343,10 @@ impl Home {
         self.release_lanes(lanes, wakes);
         outcome
     }
-
-    /// Refuses a write to a branch not reconciled to the program's rule
-    /// set when the home rolls rules out strictly, or while a grant or
-    /// deny of the home names a row disclosed with an owner, as the commit
-    /// leaves the home: the one revoking the last of them is admitted. A
-    /// reconciling commit — one that checked every rule — is what such a
-    /// branch still admits.
+    /// Refuses a write to a branch not reconciled to the program's rule set when the home rolls
+    /// rules out strictly, or while a grant or deny of the home names a row disclosed with an
+    /// owner, as the commit leaves the home: the one revoking the last of them is admitted. A
+    /// reconciling commit — one that checked every rule — is what such a branch still admits.
     pub(super) fn rollout_admits(&self, tx: &mut Tx) -> Result<(), Error> {
         let schema = &self.shared.schema;
         let pending = match self.shared.config.rollout {
@@ -361,7 +365,6 @@ impl Home {
             false => Ok(()),
         }
     }
-
     /// Runs `action` in a fresh transaction on `branch` and commits it.
     pub fn act<R>(
         &self,

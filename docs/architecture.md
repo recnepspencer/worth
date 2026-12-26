@@ -42,6 +42,20 @@ work the same way for every table, including the engine's own system rows.
 
 ### WAL receipts and recovery
 
+Signed merge uses the existing branch lanes and one transaction delta.
+The target publication, approval account, action rows, attachment claims,
+nonce spends, review cleanup and requested ref operations share one WAL
+position. A pending keyed row carries the admitted digest, publisher binding
+and action identity. Splice checks the action spend and both parents, then
+fills in the graph node ID before exposing the receipt. Replay and checkpoint
+resplice do the same work without executing the action or producers.
+
+The current receipt format distinguishes ordinary outcomes (0), installed
+signed merges (1) and pending logged merges (2). Checkpoint decoding rejects
+pending receipts. The commit account format advances to version 3. Recovery
+selects an intact prefix. A confirmed receipt keeps naming the historical
+commit even when another publication later moves the target or tag.
+
 Single-branch durable transactions seal concurrently. An idle Home writer
 starts immediately. While it is busy, up to 256 sealed actions can queue
 without holding branch lanes. The oldest waiter takes the next group and

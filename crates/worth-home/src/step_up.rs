@@ -5,7 +5,6 @@ use worth_authz::{
     Audience, AuthChallenge, FreshAuthAdmission, FreshAuthProof, FreshAuthRefusal, GrantTarget,
 };
 use worth_relational::{cell, nonce_key, DbRoot, LoggedWrite, Validity};
-
 impl Home {
     pub(crate) fn branch_step(
         &self,
@@ -27,7 +26,6 @@ impl Home {
             })?,
         )
     }
-
     pub(crate) fn step_write(
         &self,
         root: &DbRoot,

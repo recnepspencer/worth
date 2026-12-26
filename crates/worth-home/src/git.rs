@@ -1,25 +1,22 @@
-//! Branch movements: forks, gestures, undo and redo (with their effects),
-//! sharing, deletion, compare-and-set program transitions and memo
-//! writes. Each is one root delta decided under the lanes of the branches
-//! it moves; memo writes move none.
+//! Branch movements: forks, gestures, undo and redo (with their effects), sharing, deletion,
+//! compare-and-set program transitions and memo writes. Each is one root delta decided under the
+//! lanes of the branches it moves; memo writes move none.
 
+use super::{
+    publish::{CommitOutcome, Receipt},
+    Home,
+};
+use crate::Error;
 use worth_authz::{Ability, BranchProtection};
 use worth_id::{BranchId, CommitId, EntityId, SchemaAspectId};
-use worth_value::Value;
-
-use super::publish::{CommitOutcome, Receipt};
-use super::Home;
-use crate::Error;
 use worth_relational::{
-    admit, BeginGestureOp, CancelGestureOp, GatePass, GatedOp, MemoPutOp, RedoOp, SetSharingOp,
-    UndoOp,
+    admit, cancel, cell, decode_effect, effect_key, fork_plane, protection_key, reinstate,
+    BeginGestureOp, BranchSharingRow, CancelGestureOp, CommitKind, CommitNode, DbRoot,
+    DurabilityPolicy, EffectState, ExpectedHeadToken, ForkGrantCeiling, GatePass, GatedOp,
+    LoggedWrite, MemoPutOp, Move, RedoOp, RefOp, RootDelta, RowKey, SetSharingOp, Sharing,
+    SystemCluster, Tx, UndoOp, Validity,
 };
-use worth_relational::{cancel, effect_key, reinstate, EffectState};
-use worth_relational::{cell, BranchSharingRow, LoggedWrite, RowKey, SystemCluster};
-use worth_relational::{decode_effect, RefOp};
-use worth_relational::{fork_plane, protection_key, ForkGrantCeiling};
-use worth_relational::{CommitKind, CommitNode, DurabilityPolicy, ExpectedHeadToken, Sharing};
-use worth_relational::{DbRoot, Move, RootDelta, Tx, Validity};
+use worth_value::Value;
 
 fn memo_key(key: EntityId, aspect: SchemaAspectId) -> RowKey {
     RowKey::system(SystemCluster::Memo, key, aspect)
@@ -77,11 +74,9 @@ fn cancel_effects(
     writes.sort_by_key(|write| write.key);
     Ok(writes)
 }
-
 impl Home {
-    /// Publishes the delta `delta` decides under the lanes of `branches`,
-    /// for the operation `pass` admitted; a delta that moves no branch is
-    /// decided under the home lane.
+    /// Publishes the delta `delta` decides under the lanes of `branches`, for the operation
+    /// `pass` admitted; a delta that moves no branch is decided under the home lane.
     pub(super) fn moved<Op: GatedOp>(
         &self,
         pass: &GatePass<Op>,
@@ -98,10 +93,8 @@ impl Home {
         };
         outcome.into_result()
     }
-
-    /// Publishes the home-wide delta `delta` decides once, under the home
-    /// lane and the lanes of `branches`, returning a refusal of `delta` as
-    /// it was raised, in the caller's error type.
+    /// Publishes the home-wide delta `delta` decides once, under the home lane and the lanes of
+    /// `branches`, returning a refusal of `delta` as it was raised, in the caller's error type.
     pub(super) fn moved_with<Op: GatedOp, E: From<Error>>(
         &self,
         pass: &GatePass<Op>,
@@ -114,7 +107,6 @@ impl Home {
         });
         Ok(decided?.into_result()?)
     }
-
     /// Opens a memory-only gesture branch over `branch`; one at a time.
     /// Bound to a principal by `by`, it is refused unless that principal
     /// may commit to the branch as the root it opens on holds it.
@@ -143,7 +135,6 @@ impl Home {
             Ok((RootDelta::transaction(vec![fork, link], home), id))
         })
     }
-
     /// Discards a gesture branch; a closing home still admits it until
     /// sealed, as it releases a holder the close waits for.
     pub fn cancel_gesture(&self, gesture: BranchId) -> Result<Receipt, Error> {
@@ -164,14 +155,12 @@ impl Home {
         })
         .into_result()
     }
-
     /// `branch`'s protection, every flag of it, as the schema's policies
     /// enforce what its home row holds.
     pub fn protection(&self, branch: BranchId) -> Result<worth_authz::BranchProtection, Error> {
         let recorded = self.root()?.protection(branch)?;
         Ok(self.shared.schema.enforced(recorded))
     }
-
     /// Refuses recording a protection that names a policy with approvals
     /// and still admits the direct writes that would skip them.
     pub(super) fn admit_protection(&self, asked: BranchProtection) -> Result<(), Error> {
@@ -182,7 +171,6 @@ impl Home {
             Some(_) | None => Ok(()),
         }
     }
-
     /// Shares `branch` as `sharing` says. Bound to a principal by `by`, it
     /// is refused unless that principal holds protect on the branch as the
     /// root the change publishes onto holds it.
@@ -201,7 +189,6 @@ impl Home {
             ))
         })
     }
-
     pub(super) fn sharing_write(
         &self,
         root: &DbRoot,
@@ -219,14 +206,11 @@ impl Home {
         };
         Ok(LoggedWrite::authored(protection_key(branch), protection))
     }
-
-    /// Rewinds `branch` by its head's undo group. Pending effects of the
-    /// undone commits are cancelled in the same delta; an undo is refused
-    /// if any of them may already have been sent. Bound to a principal by
-    /// `by`, it is refused unless that principal could write every row the
-    /// undone commits wrote directly, under the branch's protection; any
-    /// undo is refused unless every gate of the branch's policy holds over
-    /// the head it rewinds to.
+    /// Rewinds `branch` by its head's undo group. Pending effects of the undone commits are
+    /// cancelled in the same delta; an undo is refused if any of them may already have been
+    /// sent. Bound to a principal by `by`, it is refused unless that principal could write every
+    /// row the undone commits wrote directly, under the branch's protection; any undo is refused
+    /// unless every gate of the branch's policy holds over the head it rewinds to.
     pub fn undo(&self, branch: BranchId, by: Option<EntityId>) -> Result<Receipt, Error> {
         let pass = admit::<UndoOp>(&self.shared.admission)?;
         self.moved(&pass, &[branch], |root, limits| {
@@ -240,7 +224,6 @@ impl Home {
             ))
         })
     }
-
     /// Admits an undo of `branch` on `root` for `by`, answering the commit
     /// it rewinds to and the ledger rows that cancel its effects.
     pub(super) fn undone(
@@ -259,10 +242,8 @@ impl Home {
         )?;
         Ok((to, cancel_effects(branch, root, &undone)?))
     }
-
-    /// Replays the next undone group of `branch`, re-enqueueing the effects
-    /// its undo cancelled; governed by `by` and the branch's policy exactly
-    /// as [`Home::undo`] is.
+    /// Replays the next undone group of `branch`, re-enqueueing the effects its undo cancelled;
+    /// governed by `by` and the branch's policy exactly as [`Home::undo`] is.
     pub fn redo(
         &self,
         branch: BranchId,
@@ -320,7 +301,6 @@ impl Home {
             ))
         })
     }
-
     /// Commits `tx` as `kind` for the operation `pass` admitted, only if
     /// its branch is still exactly at `expected`.
     pub(super) fn commit_at<Op: GatedOp>(
@@ -337,7 +317,6 @@ impl Home {
         tx.record_movement(kind);
         self.commit_checked(pass, tx, super::publish::group::FenceCheck::Ordinary)
     }
-
     /// Writes a tier-two memo row. It reads nothing, so it never conflicts
     /// with — and never overwrites — a concurrent grant change.
     pub fn memo_put(
@@ -348,7 +327,6 @@ impl Home {
     ) -> Result<Receipt, Error> {
         self.memo_put_batch(aspect, &[(key, fields)])
     }
-
     /// One root delta for a released reading and its demanded readings.
     pub fn memo_put_batch(
         &self,
@@ -366,7 +344,6 @@ impl Home {
             Ok(RootDelta::transaction(Vec::new(), writes))
         })
     }
-
     /// The tier-two memo row at `key`. One retired since this root was
     /// shown may have lost its spilled output, and the writer of a
     /// snapshot's directory may move or unlink any: that is a miss.

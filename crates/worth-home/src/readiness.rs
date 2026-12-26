@@ -1,41 +1,25 @@
-//! How ready a merge is to land under its target's policy, as one
-//! requester may know it: each gate's verdict over what the merge would
-//! land, and each triggered approval rule's progress. A gate is reported
-//! passing or failing only when the requester reads the whole scope it
-//! decides — one row it sees, or a partition every row of which it reads
-//! — over fields disclosed whenever their rows are; otherwise it is
-//! unknown, so a verdict never discloses what the requester may not read
-//! (S8). Only the source changes the requester reads decide which rules
-//! a merge triggers and how far their quorums are met, and approvers are
-//! disclosed as an account's actor is, each one a rule does not count with
-//! why. Readiness is worked out for a lander, the requester or a principal
-//! whose identity the requester's accounts disclose, so asking it of
-//! another lander tells nothing an account withholds. It writes nothing, and is
-//! worked out on the one root and the one merged draft its preview was —
-//! every conflict the requester may not see kept on the target — so a
-//! hidden row never moves a verdict it is shown.
+//! Readiness uses the disclosed landing on the review root. A verdict needs full field
+//! and scope coverage. Hidden conflicts keep the target. The requester must be able to
+//! identify the lander, and only disclosed contributions can affect the tally.
 
+use super::{
+    blind::{readable, readable_over},
+    merge_policy::triggered,
+    merge_preview::{MergeLanding, Reviewed},
+    Home,
+};
+use crate::{Error, ReleaseFence};
 use std::collections::BTreeSet;
-
 use worth_authz::{
     Ability, Audience, BranchAuthorization, DisclosedField, Disclosure, FieldPolicy, GateId,
     GrantTarget, MergeRequest, PartitionAccess, Rights, RuleId,
 };
 use worth_id::{BranchId, EntityId};
-
-use super::blind::{readable, readable_over};
-use super::merge_policy::triggered;
-use super::merge_preview::{MergeLanding, Reviewed};
-use super::Home;
-use crate::{Error, ReleaseFence};
-use worth_relational::DbRoot;
-use worth_relational::Resolutions;
-use worth_relational::{admit, PreviewMergeOp};
-use worth_relational::{approval_key, gate_scope, Facts, Moved};
-use worth_relational::{authors_of, ApprovalProgress, GateReadiness};
-use worth_relational::{Draft, RowSpace};
-use worth_relational::{GateDecl, GateLanding, InvariantScope, RefMove};
-use worth_relational::{ReadView, Reader};
+use worth_relational::{
+    admit, approval_key, authors_of, gate_scope, ApprovalProgress, DbRoot, Draft, Facts, GateDecl,
+    GateLanding, GateReadiness, InvariantScope, Moved, PreviewMergeOp, ReadView, Reader, RefMove,
+    Resolutions, RowSpace,
+};
 
 /// Disclosed gates, approval clauses and proof requirements for a proposal.
 // v2-guard: plain-data
@@ -48,14 +32,12 @@ pub struct ApprovalReadiness {
     pub gates: Vec<(GateId, GateReadiness)>,
     pub approvals: Vec<(RuleId, ApprovalProgress)>,
 }
-
 impl Home {
-    /// What merging `source` into `target` by the plan `resolutions` would
-    /// land as `reader` observes it, and how ready it is for `lander` to
-    /// land now as `reader` may know it, worked out together on one root.
-    /// A target under no policy is ready with nothing to report. A lander
-    /// other than the reader is refused unless the reader's accounts on
-    /// the target disclose its identity.
+    /// What merging `source` into `target` by the plan `resolutions` would land as `reader`
+    /// observes it, and how ready it is for `lander` to land now as `reader` may know it, worked
+    /// out together on one root. A target under no policy is ready with nothing to report. A
+    /// lander other than the reader is refused unless the reader's accounts on the target
+    /// disclose its identity.
     pub(crate) fn review_merge(
         &self,
         (target, source): (BranchId, BranchId),
@@ -76,11 +58,20 @@ impl Home {
                 seen,
             )?;
             let pair = (target, source);
+            let basis = self.review_basis(&root, pair)?;
+            if let crate::proposal::Operation::Branch(p, _) =
+                &mut reviewed.landing.preview.proposal.operation
+            {
+                match &mut p.route {
+                    crate::proposal::Route::Merge(slot) => *slot = Some(basis),
+                    crate::proposal::Route::Signed(_, s) => s.check(basis, &views)?,
+                    crate::proposal::Route::Refs | crate::proposal::Route::Direct(_) => {}
+                }
+            }
             let readiness = self.readiness_of(&root, pair, &mut reviewed, (reader, lander))?;
             Ok((reviewed.landing, readiness))
         })
     }
-
     pub(super) fn readiness_of(
         &self,
         root: &DbRoot,
@@ -98,12 +89,16 @@ impl Home {
         let publication = proposal.publication()?;
         let extra = &publication.terms.extra;
         let require_fresh_auth = extra.require_fresh_auth
-            || publication.action.is_some_and(|a| a.requires_fresh_auth())
+            || publication
+                .action()
+                .is_some_and(|a| a.requires_fresh_auth())
             || policy.is_some_and(|p| p.requires_fresh_auth());
         let additional = publication.additional();
         let Some((view, from_view)) = reviewed.views else {
             return Ok(ApprovalReadiness::default());
         };
+        let signed = publication.signed();
+        let lander = signed.map_or(lander, |s| s.reader.principal());
         let shown = view.disclosed_principals(&[lander])?;
         if lander != reader.principal() && !matches!(&shown[..], [DisclosedField::Value(_)]) {
             return Err(worth_authz::Error::MissingRight {
@@ -134,27 +129,27 @@ impl Home {
         };
         let mut gates = Vec::new();
         for gate in policy.into_iter().flat_map(|p| p.gates()) {
-            let verdict = match (&mut reviewed.draft, &moved) {
-                (Some((_, draft)), Some(moved)) => {
-                    let sides = (view, from_view, &reviewed.inputs.source);
-                    self.gate_readiness(gate, &landing, (draft, moved), sides)?
+            let verdict = if signed.is_some() {
+                GateReadiness::Unknown
+            } else {
+                match (&mut reviewed.draft, &moved) {
+                    (Some((_, draft)), Some(moved)) => {
+                        let sides = (view, from_view, &reviewed.inputs.source);
+                        self.gate_readiness(gate, &landing, (draft, moved), sides)?
+                    }
+                    (None, _) | (_, None) => GateReadiness::Unknown,
                 }
-                (None, _) | (_, None) => GateReadiness::Unknown,
             };
             gates.push((gate.id(), verdict));
         }
         let sides = [head, &reviewed.inputs.source];
         let visible = &reviewed.visible;
         let landing = reviewed.draft.as_ref().map(|(_, draft)| draft);
-        let touched = reviewed.inputs.touched(schema, visible, head, landing)?;
-        let rules = triggered(
-            policy,
-            &additional,
-            publication.composed(),
-            visible,
-            &touched,
-            sides,
-        )?;
+        let touched = match signed {
+            Some(s) => s.touched.clone(),
+            None => reviewed.inputs.touched(schema, visible, head, landing)?,
+        };
+        let rules = triggered(policy, &additional, publication, visible, &touched, sides)?;
         let subject = proposal.subject();
         let (authors, history, linear) = authors_of(root, subject, &bases)?;
         let authorization = BranchAuthorization::all_from(schema.policy().clone());
@@ -189,7 +184,7 @@ impl Home {
                 approval_key(subject, ""),
                 proposal.digest().to_bytes(),
                 reason,
-                publication.action.is_some(),
+                publication.action().is_some(),
                 |approvers| {
                     let request = MergeRequest::new(audience, source, &touched)
                         .source_facts(&at_source)
@@ -210,9 +205,7 @@ impl Home {
             require_fresh_auth,
         })
     }
-
-    /// `gate`'s verdict over `draft`, known only when `view`'s audience
-    /// reads all it decides.
+    /// `gate`'s verdict over `draft`, known only when `view`'s audience reads all it decides.
     fn gate_readiness(
         &self,
         gate: &GateDecl,
@@ -236,16 +229,13 @@ impl Home {
             Err(_) => GateReadiness::Fail,
         })
     }
-
-    /// Whether `view`'s audience reads every value `gate` decides over
-    /// `scope`: only its own table's (a preview settles just the outputs
-    /// its reader observes, so the rows a gate follows may stand otherwise
-    /// once landed), only fields disclosed whenever their rows are, of one row
-    /// it sees both on the head and where the merge would leave it, or of
-    /// a partition it reads whole. A row is seen only where the target
-    /// head, the source and the merged rows each let the audience see it,
-    /// relations each of them holds included; a partition is read whole
-    /// only when it is on each of the three.
+    /// Whether `view`'s audience reads every value `gate` decides over `scope`: only its own
+    /// table's (a preview settles just the outputs its reader observes, so the rows a gate
+    /// follows may stand otherwise once landed), only fields disclosed whenever their rows are,
+    /// of one row it sees both on the head and where the merge would leave it, or of a partition
+    /// it reads whole. A row is seen only where the target head, the source and the merged rows
+    /// each let the audience see it, relations each of them holds included; a partition is read
+    /// whole only when it is on each of the three.
     fn reads_whole(
         &self,
         gate: &GateDecl,
@@ -294,7 +284,6 @@ fn landed(draft: &Draft) -> Result<RowSpace, Error> {
     merged.apply_phased(&draft.changes()?, 0)?;
     Ok(merged)
 }
-
 impl Home {
     /// Hold both input views and the output's in-memory spills until inspection returns.
     pub fn with_merge_candidate<R, E: From<Error>>(
@@ -331,7 +320,6 @@ impl Home {
             },
         )
     }
-
     fn candidate_rows(
         &self,
         reviewed: Reviewed<'_>,

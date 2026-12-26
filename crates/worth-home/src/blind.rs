@@ -1,18 +1,13 @@
-//! The rows of a merge its principal may not read. A manual field's
-//! condition reads the field's base, target and source values; on a row
-//! the merging principal may not read at its placement on the target or
-//! the source, the condition is never evaluated and the change escalates,
-//! so neither a conflict, a landing nor a gate verdict ever turns on a
-//! value the principal may not see (S8).
+//! The rows of a merge its principal may not read. A manual field's condition reads the field's
+//! base, target and source values; on a row the merging principal may not read at its placement
+//! on the target or the source, the condition is never evaluated and the change escalates, so
+//! neither a conflict, a landing nor a gate verdict ever turns on a value the principal may not
+//! see (S8).
 
-use std::collections::BTreeSet;
-use std::sync::Arc;
-
+use super::{merge_inputs::MergeInputs, merge_inputs::Planning};
+use std::{collections::BTreeSet, sync::Arc};
 use worth_authz::{DisclosedOptional, RowRef, RowShape};
 use worth_id::{BranchId, CommitId, EntityId};
-
-use super::merge_inputs::MergeInputs;
-use super::merge_inputs::Planning;
 use worth_relational::{GatePass, InvariantSetDigest, PreviewMergeOp};
 /// Only a law refusal can concern a newly emitted entity, and a law
 /// names exactly one row. Decide visibility before dropping its ancestry.
@@ -27,8 +22,7 @@ pub(super) struct Merge<'m> {
     pub(super) inputs: &'m MergeInputs,
     /// The rule-set stamp the source's rows carry.
     pub(super) carried: InvariantSetDigest,
-    /// The keys whose manual conditions the merge may not judge: rows its
-    /// reader may not read.
+    /// The keys whose manual conditions the merge may not judge: rows its reader may not read.
     pub(super) blind: &'m BTreeSet<RowKey>,
     /// What its reader observes, when it has one: only those claim
     /// collisions and producer refusals decide its answer.
@@ -38,15 +32,11 @@ pub(super) struct Merge<'m> {
 use super::Home;
 use crate::Error;
 use worth_relational::{
-    directory_key, source_record, ClusterSpec, DirectoryRow, Draft, EmissionSource, RowKey,
-    RowMergeMode, RowSpace, Scope, PRESENCE, RESERVED_CLUSTERS,
+    directory_key, is_lineage_row, lineage_key, preview_sees, source_record, ClusterSpec,
+    ConflictKind, DbRoot, DirectoryRow, Draft, EmissionSource, MergeConflict, Observation,
+    Observes, ReadView, Reader, Resolutions, RowKey, RowMergeMode, RowSpace, Scope, Side, Tx,
+    PRESENCE, RESERVED_CLUSTERS,
 };
-use worth_relational::{is_lineage_row, lineage_key, preview_sees};
-use worth_relational::{ConflictKind, MergeConflict, Resolutions, Side};
-use worth_relational::{DbRoot, Tx};
-use worth_relational::{Observation, Observes};
-use worth_relational::{ReadView, Reader};
-
 impl Home {
     /// Keep unseen conflicts on the target. Only law conflicts on emitted
     /// rows were judged with the candidate and its ancestry available.
@@ -66,9 +56,8 @@ impl Home {
             {
                 disclosed == Some(conflict.entity())
             } else {
-                // A blind manual change escalates without comparing values,
-                // but is told, as any conflict is, only where its entity
-                // reads on every side it stands on.
+                // A blind manual change escalates without comparing values, but is told, as any
+                // conflict is, only where its entity reads on every side it stands on.
                 preview_sees(merge.observes.as_ref(), conflict.entity())?
             };
             match visible {
@@ -87,7 +76,6 @@ impl Home {
             self.merged_on(merge, &assumed, Planning::Compute)?.ok(),
         ))
     }
-
     /// The audience's views of `target` and `source` on `root`.
     pub(super) fn views_of(
         &self,
@@ -102,13 +90,11 @@ impl Home {
         };
         Ok((view(target)?, view(source)?))
     }
-
-    /// Every key of `keys` the audience of `views` sees the merge change:
-    /// a row merged row by row whose cell differs between the target head
-    /// (`rows.0`) and the source (`rows.1`), every entity it belongs to
-    /// (both ends of an edge) standing on one of them and readable wherever
-    /// it stands. A row keyed by no entity, a rebuilt index and a row the
-    /// source wrote and dropped again are never seen.
+    /// Every key of `keys` the audience of `views` sees the merge change: a row merged row by
+    /// row whose cell differs between the target head (`rows.0`) and the source (`rows.1`),
+    /// every entity it belongs to (both ends of an edge) standing on one of them and readable
+    /// wherever it stands. A row keyed by no entity, a rebuilt index and a row the source wrote
+    /// and dropped again are never seen.
     pub(super) fn visible_keys(
         &self,
         (into, from): &(ReadView, ReadView),
@@ -147,10 +133,8 @@ impl Home {
         }
         Ok(visible)
     }
-
-    /// Every key of `keys` on an aspect with manual fields whose entity the
-    /// audience of `views` may not read where it stands on the target head
-    /// (`rows.0`) or the source (`rows.1`).
+    /// Every key of `keys` on an aspect with manual fields whose entity the audience of `views`
+    /// may not read where it stands on the target head (`rows.0`) or the source (`rows.1`).
     pub(super) fn blind_keys(
         &self,
         (into, from): &(ReadView, ReadView),
@@ -177,12 +161,11 @@ impl Home {
     }
 }
 
-/// What the audience of `views` observes of a merge of the source rows
-/// `rows.1` into the target head `rows.0`: `aspect` of `entity` where the
-/// entity stands on either side, never withheld there. A merge preview's
-/// claim collisions and producer refusals decide the audience's answer only
-/// where it observes them, so a key part or a producer input it may not see
-/// never turns its preview (S8). Its views share `views`' evidence.
+/// What the audience of `views` observes of a merge of the source rows `rows.1` into the target
+/// head `rows.0`: `aspect` of `entity` where the entity stands on either side, never withheld
+/// there. A merge preview's claim collisions and producer refusals decide the audience's answer
+/// only where it observes them, so a key part or a producer input it may not see never turns its
+/// preview (S8). Its views share `views`' evidence.
 pub(super) fn observing(
     (into, from): &(ReadView, ReadView),
     (head, source): (&RowSpace, &RowSpace),
@@ -306,9 +289,8 @@ pub(super) fn readable(view: &ReadView, rows: &RowSpace, entity: EntityId) -> Re
     }
 }
 
-/// Whether `view`'s audience would see `entity` where it stands on
-/// `rows` were they its branch's head: rows no commit holds yet, decided
-/// by the grants and relations they hold.
+/// Whether `view`'s audience would see `entity` where it stands on `rows` were they its branch's
+/// head: rows no commit holds yet, decided by the grants and relations they hold.
 pub(super) fn readable_over(
     view: &ReadView,
     rows: &RowSpace,
