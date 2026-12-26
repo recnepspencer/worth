@@ -13,7 +13,7 @@ use std::collections::BTreeSet;
 use worth_id::{BranchId, CommitId};
 use worth_relational::{
     merge_rows, reconcile_holders, Advance, Advancing, MergeConflict, MergeSides, Resolutions,
-    RowKey, RowRead, RowSpace, SharedCounters, Transition, Tx,
+    RowKey, RowRead, SharedCounters, Transition, Tx,
 };
 
 /// What merging would do now.
@@ -70,7 +70,7 @@ impl Home {
                 tx.is_merging(),
             )?
         };
-        let rows = (&inputs.bases[..], &inputs.source);
+        let rows = crate::merge_touches::Changes::merging(inputs, None);
         self.three_way_on(tx, rows, &inputs.keys, decided, shared, planning)
     }
     /// Track each inspected key for the commit fence. Only a replay has no shared ancestry with
@@ -78,12 +78,13 @@ impl Home {
     pub(crate) fn three_way_on(
         &self,
         tx: &mut Tx,
-        rows: (&[RowSpace], &RowSpace),
+        changes: crate::merge_touches::Changes<'_>,
         keys: &BTreeSet<RowKey>,
         (resolutions, blind): (&Resolutions, &BTreeSet<RowKey>),
         mut shared: SharedCounters,
         planning: Planning<'_>,
     ) -> Result<Vec<MergeConflict>, Error> {
+        let rows = (changes.bases, changes.source);
         let target_descends = !matches!(
             tx.transition(),
             Transition::CherryPick | Transition::Revert | Transition::ReapplyMerge
@@ -145,7 +146,6 @@ impl Home {
         // counter events changes without changing the total.
         let restamp = target_descends || !sides.single_parent;
         let clock = tx.commit_clock()?;
-        let changes = crate::merge_touches::Changes::from_bases(rows.0, rows.1);
         for (key, after) in &mut outcome.writes {
             let cleanup = match &replay {
                 Some(keys) => keys.contains(key) && rows.1.row(key)? == *after,

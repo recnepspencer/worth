@@ -1,5 +1,6 @@
 //! A designer publishes under a case, borrowing read access to a supplier.
 mod movements;
+mod restoration;
 use super::*;
 use crate::suite::fixture::{Drawing, Held, Seen, EDITOR, OWNER, VIEWER};
 use std::io::Read;

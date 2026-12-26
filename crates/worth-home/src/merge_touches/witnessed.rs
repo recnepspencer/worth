@@ -51,12 +51,13 @@ impl Changes<'_> {
         Ok(removed)
     }
 
-    /// Reverting a retirement restores the original data in an output
-    /// phase. A subsequent edit stamps its own atom as authored again.
+    /// A retirement and its inverse can overwrite every phase stamp.
+    /// An authored change anywhere in the bundle still needs admission.
     pub(crate) fn restored(&self, schema: &Schema, key: &RowKey) -> Result<bool, Error> {
         let row = key.entity();
         if !schema.authored_witnesses(row.table())
             || !(key.bundled() || *key == directory_key(row))
+            || self.authored.is_some_and(|rows| rows.contains(&row))
             || self.source.get(key)?.is_none_or(|atom| atom.authored())
         {
             return Ok(false);

@@ -19,8 +19,9 @@ use worth_relational::{
 /// already have dropped the edge, but a resolution that restores it or
 /// transfers the name must still pass normal authorization.
 pub(crate) struct Changes<'a> {
-    bases: &'a [RowSpace],
-    source: &'a RowSpace,
+    pub(super) bases: &'a [RowSpace],
+    authored: Option<&'a BTreeSet<worth_id::EntityId>>,
+    pub(super) source: &'a RowSpace,
     landing: Option<&'a Draft>,
 }
 impl<'a> Changes<'a> {
@@ -32,6 +33,7 @@ impl<'a> Changes<'a> {
             bases,
             source,
             landing: None,
+            authored: None,
         }
     }
     pub(crate) fn merging(inputs: &'a MergeInputs, landing: Option<&'a Draft>) -> Self {
@@ -39,7 +41,12 @@ impl<'a> Changes<'a> {
             bases: &inputs.bases,
             source: &inputs.source,
             landing,
+            authored: Some(&inputs.authored),
         }
+    }
+    pub(super) fn with_authored(mut self, rows: &'a BTreeSet<worth_id::EntityId>) -> Self {
+        self.authored = Some(rows);
+        self
     }
     fn cleanup(&self, schema: &Schema, key: &RowKey) -> Result<bool, Error> {
         if !is_lineage_row(key) && Edge::from_row_or_name(key).is_none() {

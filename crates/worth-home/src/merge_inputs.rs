@@ -33,6 +33,7 @@ pub(super) struct MergeInputs {
     pub(super) base_ids: Vec<CommitId>,
     pub(super) bases: Vec<RowSpace>,
     pub(super) source: RowSpace,
+    pub(super) authored: BTreeSet<EntityId>,
     pub(super) source_keys: BTreeSet<RowKey>,
     pub(super) keys: BTreeSet<RowKey>,
 }
@@ -52,12 +53,40 @@ pub(super) fn merge_inputs(
         target_keys.extend(written(root, into, *base)?);
         rows.push(root.commit(*base)?.snapshot.rows.clone());
     }
+    let source = root.commit(from)?.snapshot.rows.clone();
+    let mut candidates = BTreeSet::new();
+    // Only a returning witnessed row needs a history check. The ancestors
+    // shared with the target are exactly the union of the bases' histories.
+    for key in &source_keys {
+        let row = key.entity();
+        if *key == worth_relational::directory_key(row)
+            && source.get(key)?.is_some_and(|atom| !atom.authored())
+            && source.witnessed_action(row)?.is_some()
+        {
+            candidates.insert(row);
+        }
+    }
+    let mut authored = BTreeSet::new();
+    if !candidates.is_empty() {
+        for node in root.graph.exclusive(from, into)? {
+            for write in node.writes.load()?.iter() {
+                let key = write.key;
+                if write.phase == worth_relational::AUTHORED
+                    && candidates.contains(&key.entity())
+                    && (key.bundled() || key == worth_relational::directory_key(key.entity()))
+                {
+                    authored.insert(key.entity());
+                }
+            }
+        }
+    }
     let keys = source_keys.union(&target_keys).copied().collect();
     Ok(MergeInputs {
         heads: (into, from),
         base_ids: bases.to_vec(),
         bases: rows,
-        source: root.commit(from)?.snapshot.rows.clone(),
+        source,
+        authored,
         source_keys,
         keys,
     })
@@ -102,6 +131,7 @@ struct Preview {
     digest: ApprovalDigest,
     resolutions: Resolutions,
     blind: BTreeSet<RowKey>,
+    authored: BTreeSet<EntityId>,
     source_keys: BTreeSet<RowKey>,
     keys: BTreeSet<RowKey>,
     decisions: Box<Decisions>,
@@ -124,6 +154,7 @@ impl PreviewSlot {
             digest: plan.0,
             resolutions: plan.1.clone(),
             blind,
+            authored: inputs.authored.clone(),
             source_keys: inputs.source_keys.clone(),
             keys: inputs.keys.clone(),
             decisions: Box::new(decisions),
@@ -179,6 +210,7 @@ impl Home {
                 .map(|id| Ok(root.commit(*id)?.snapshot.rows.clone()))
                 .collect::<Result<_, Error>>()?,
             source: root.commit(heads.1)?.snapshot.rows.clone(),
+            authored: p.authored,
             source_keys: p.source_keys,
             keys: p.keys,
         };
