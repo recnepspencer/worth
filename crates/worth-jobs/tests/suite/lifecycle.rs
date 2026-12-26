@@ -89,7 +89,7 @@ fn a_job_lands_only_with_the_commit_that_enqueues_it() -> Test {
         Err(Error::InvalidConfig)
     });
     assert!(matches!(rolled_back, Err(Error::InvalidConfig)));
-    let job = JobId::of::<Render>(&input)?;
+    let job = JobId::of::<Render>(worth_query_host::MAIN, &input)?;
     assert!(matches!(w.jobs.status(job), Err(Error::UnknownJob)));
     assert!(w.home.effects().due_effects(8)?.is_empty());
     assert_eq!(w.request_with(&input, options)?, job);

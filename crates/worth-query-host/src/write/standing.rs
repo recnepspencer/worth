@@ -37,6 +37,27 @@ impl<P, A> Draft<'_, P, A> {
             .require_grant_stands((target, grant), subject, now, purpose)?)
     }
 
+    /// Branch and durable rewind counter to bind to external work.
+    pub fn effect_origin(&self) -> (BranchId, u64) {
+        self.tx.effect_origin()
+    }
+
+    /// Refuses a dispatch after its issuing line was rewound or lost.
+    pub fn require_current_effect(
+        &mut self,
+        effect: u64,
+        origin: (BranchId, u64),
+    ) -> Result<(), Error> {
+        let actor = self.view.audience();
+        Ok(self.tx.require_effect_access(
+            effect,
+            origin,
+            actor.principal(),
+            actor.purpose(),
+            self.core.now()?,
+        )?)
+    }
+
     /// Refuses unless effect `effect`, sent from this branch, is live:
     /// neither settled nor parked. A refusal is final, never retried, and
     /// tells nothing of effects sent elsewhere.

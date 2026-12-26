@@ -230,7 +230,7 @@ impl<P, A> Draft<'_, P, A> {
                 "only a home entity is written whole by an action",
             ));
         }
-        self.admit_durable(name)?;
+        self.admit_durable(name, home.key.is_some())?;
         self.log.wrote(name);
         self.log.homes += 1;
         Ok(home)
@@ -239,7 +239,7 @@ impl<P, A> Draft<'_, P, A> {
     /// Refuses a durable home write named `name` on a speculative or inert
     /// branch, or by a writer without `Write` on the branch from now until
     /// the commit seals.
-    pub(super) fn admit_durable(&mut self, name: &'static str) -> Result<(), Error> {
+    pub(super) fn admit_durable(&mut self, name: &'static str, keyed: bool) -> Result<(), Error> {
         if self.tx.is_merging() {
             return Err(Error::unsupported(
                 name,
@@ -249,7 +249,11 @@ impl<P, A> Draft<'_, P, A> {
         if self.core.speculative(self.view.branch())? {
             return Err(Error::SpeculativeEffect { action: name });
         }
-        self.core.require_live(self.view.branch())?;
+        let branch = self.view.branch();
+        if !keyed || self.core.rel.branch(branch)?.execution != worth_relational::Execution::Feature
+        {
+            self.core.require_live(branch)?;
+        }
         self.require_tracked(Ability::Write)
     }
 }

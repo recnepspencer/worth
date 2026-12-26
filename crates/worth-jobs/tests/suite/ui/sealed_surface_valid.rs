@@ -2,7 +2,7 @@
 //! verification, declared admission, and public plugin-session use check
 //! cleanly through the same compiler invocation.
 use worth_jobs::{
-    AdmissionMode, Error, JobDispatch, JobHost, JobRun, PluginSession, SettleJob, SignedJobLease,
+    AdmissionMode, Error, JobDispatch, JobHost, JobRun, PluginSession, SignedJobLease,
     WorthJob,
 };
 use worth_query_decl::{
@@ -19,7 +19,7 @@ worth_program! {
     name: "ui.desk",
     version: 1,
     records: [JobRun],
-    actions: [Attach, SettleJob],
+    actions: [Attach],
     effects: [JobDispatch<Render>],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }

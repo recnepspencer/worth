@@ -39,6 +39,8 @@ pub struct JobCompletion {
 #[worth(namespace = "worth.jobs.completion_receipt")]
 pub struct JobCompletionReceipt {
     pub job: [u8; 32],
+    pub origin: u64,
+    pub intake: Option<u64>,
     pub attempt: u64,
     pub replayed: bool,
 }
@@ -64,8 +66,8 @@ impl<P: JobProgram> JobHost<P> {
 
 impl<P: JobProgram> JobCompletions<P> {
     /// Admits completions of kind `J` through `admit`. Refused for a kind
-    /// mounted twice, or a staged kind whose policy is invalid or demands
-    /// a quorum `MAIN`'s protection does not.
+    /// mounted twice or whose staging policy is invalid. The signed origin
+    /// determines which protection applies when the result arrives.
     pub fn kind<J: WorthJob>(
         mut self,
         admit: impl Fn(&mut Draft<'_, P, J::Admit>, &J::Output) -> Result<(), Error>
@@ -121,6 +123,8 @@ fn reply(admitted: Result<JobAdmission, Error>) -> Response<Bytes> {
         Ok(admission) => {
             let receipt = JobCompletionReceipt {
                 job: admission.job.to_bytes(),
+                origin: admission.origin.get(),
+                intake: admission.intake.map(|branch| branch.get()),
                 attempt: admission.attempt,
                 replayed: admission.stamp.is_none(),
             };

@@ -4,6 +4,7 @@ use worth_jobs::{JobId, JobLeaseToken};
 
 fn forge(job: JobId) -> JobLeaseToken {
     JobLeaseToken {
+        origin: worth_query_host::MAIN,
         effect: 1,
         generation: 1,
         job,

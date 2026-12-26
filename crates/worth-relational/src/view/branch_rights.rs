@@ -164,8 +164,17 @@ impl Tx {
         branch: BranchId,
         ability: Ability,
     ) -> Result<(), Error> {
+        self.require_branch_access(Audience::new(principal, branch, at), branch, ability)
+    }
+
+    pub(crate) fn require_branch_access(
+        &mut self,
+        audience: Audience,
+        branch: BranchId,
+        ability: Ability,
+    ) -> Result<(), Error> {
         self.base.reference(branch)?;
-        let audience = Audience::new(principal, branch, at);
+        let principal = audience.principal();
         let policy = self.schema.policy().clone();
         let allowed = self.with_facts(|facts| {
             let access = Authorizer::new(facts, &policy).access(audience)?;

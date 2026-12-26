@@ -1,5 +1,5 @@
 //! A job admits only through an action its program declares.
-use worth_jobs::{AdmissionMode, Error, JobDispatch, JobHost, JobRun, SettleJob, SignedJobLease, WorthJob};
+use worth_jobs::{AdmissionMode, Error, JobDispatch, JobHost, JobRun, SignedJobLease, WorthJob};
 use worth_query_decl::{
     worth_program, BranchAuthorization, RebacPolicy, WorthAction, WorthBinaryValue,
 };
@@ -18,7 +18,7 @@ worth_program! {
     name: "ui.desk",
     version: 1,
     records: [JobRun],
-    actions: [Attach, SettleJob],
+    actions: [Attach],
     effects: [JobDispatch<Render>],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }

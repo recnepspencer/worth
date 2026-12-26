@@ -127,6 +127,10 @@ fn a_remote_completion_lands_once_and_each_refusal_answers_its_status() -> Test 
     assert_eq!(status, 200);
     let receipt = decode_admitted::<JobCompletionReceipt>(&body, DecodeBudget::STORED)?;
     assert_eq!(
+        (receipt.origin, receipt.intake),
+        (worth_query_host::MAIN.get(), None)
+    );
+    assert_eq!(
         (receipt.job, receipt.attempt, receipt.replayed),
         (job.to_bytes(), 1, false)
     );

@@ -14,7 +14,7 @@ impl<P, A> Draft<'_, P, A> {
     /// the attempt's read set, so two actions racing to spend one digest
     /// never both spend it: the one that runs again finds it spent.
     pub fn spend_nonce(&mut self, space: &str, digest: &[u8]) -> Result<bool, Error> {
-        self.admit_durable("worth.nonce")?;
+        self.admit_durable("worth.nonce", false)?;
         Ok(self.tx.spend_program_nonce(space, digest)?)
     }
 

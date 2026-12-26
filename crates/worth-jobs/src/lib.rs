@@ -11,7 +11,7 @@
 //!
 //! ```
 //! use std::sync::Arc;
-//! use worth_jobs::{Error, JobHost, JobRun, SettleJob, SignedJobLease};
+//! use worth_jobs::{Error, JobHost, JobRun, SignedJobLease};
 //! use worth_query_decl::{worth_program, BranchAuthorization, RebacPolicy};
 //! use worth_query_host::{EntityId, Home, KmsScope, LocalKmsProvider, Timestamp};
 //! use worth_value::{MasterKey, SecretBinding};
@@ -20,7 +20,6 @@
 //!     pub struct Desk;
 //!     name: "desk",
 //!     records: [JobRun],
-//!     actions: [SettleJob],
 //!     authorization: BranchAuthorization::all_from(RebacPolicy::new())
 //! }
 //! # let home_id = HomeId::from_bytes([1; 16]);
@@ -82,7 +81,7 @@ pub use plugin::{
     GrantSpec, InstalledPlugin, PluginAdmission, PluginHost, PluginId, PluginManifest,
     PluginManifestSpec, PluginProgram, PluginRecord, PluginSession, PluginState, WebhookRouteSpec,
 };
-pub use record::{JobId, JobRun, JobStatus, SettleJob};
+pub use record::{JobId, JobRun, JobStatus};
 pub use serve::LeasedJob;
 pub use staging::Intakes;
 pub use verify::{

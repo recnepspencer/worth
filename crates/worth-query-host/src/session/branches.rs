@@ -56,6 +56,28 @@ fn fork_named(
 }
 
 impl<P: worth_query_decl::WorthProgram> Home<P> {
+    /// Authorizes a durable feature fork to send external effects and write
+    /// keyed records. The source must itself dispatch and allow this actor to fork.
+    /// Ordinary forks, including further forks of this branch, remain inert.
+    pub fn fork_feature(&self, source: &Session<P>, name: &str) -> Result<BranchId, Error> {
+        if !std::sync::Arc::ptr_eq(&self.core, &source.core) {
+            return Err(Error::BranchName { exists: false });
+        }
+        let from = source.branch()?;
+        source.branches().require(from, Ability::Enter)?;
+        if !self.core.rel.branch(from)?.dispatches() {
+            self.core.require_live(from)?;
+        }
+        fork_named(
+            &self.core,
+            (from, source.principal()),
+            ForkProtection::Feature(self.core.program.protection_for(name), source.reader()),
+            name,
+            DurabilityPolicy::PowerLossDurable,
+            ForkGrantCeiling::inherit_all(),
+        )
+    }
+
     /// Shares the admitted branch head in a durable, permanently inert environment.
     pub fn fork_environment(&self, source: &Session<P>, name: &str) -> Result<BranchId, Error> {
         if !std::sync::Arc::ptr_eq(&self.core, &source.core) {
@@ -82,7 +104,7 @@ impl<'s, P> SessionBranches<'s, P> {
     pub fn effect_posture(&self) -> Result<EffectPosture, Error> {
         let branch = self.session.branch()?;
         self.require(branch, Ability::Enter)?;
-        if !self.core().rel.branch(branch)?.is_live() {
+        if !self.core().rel.branch(branch)?.dispatches() {
             return Ok(EffectPosture::Inert);
         }
         Ok(self.core().rel.effect_posture()?)

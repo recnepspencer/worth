@@ -47,6 +47,7 @@ pub enum RefOp {
         movement: Move,
     },
     OpenRef {
+        feature: bool,
         branch: BranchId,
         from: BranchId,
         origin: RefOrigin,
@@ -188,7 +189,6 @@ impl WorthBinaryValue for CommitRecord {
         })
     }
 }
-
 impl RootDelta {
     pub fn transaction(ops: Vec<RefOp>, writes: Vec<LoggedWrite>) -> Self {
         Self::Transaction {
@@ -246,7 +246,7 @@ impl RootDelta {
 
 impl WorthBinaryValue for RootDelta {
     const FINGERPRINT: TypeFingerprint =
-        TypeFingerprint::__derived_new("worth.relational.root_delta", 16)
+        TypeFingerprint::__derived_new("worth.relational.root_delta", 17)
             .__derived_field("bootstrap", Option::<Genesis>::FINGERPRINT)
             .__derived_field("declarations", DeclarationBinding::FINGERPRINT)
             .__derived_field("commit", CommitRecord::FINGERPRINT);
@@ -305,6 +305,7 @@ impl RefOp {
                 movement.write(out)
             }
             Self::OpenRef {
+                feature,
                 branch,
                 from,
                 origin,
@@ -313,7 +314,7 @@ impl RefOp {
                 pinned,
                 ceiling,
             } => {
-                out.write_tag_u8(2);
+                out.write_tag_u8(if *feature { 6 } else { 2 });
                 put_branch(out, *branch)?;
                 put_branch(out, *from)?;
                 out.write(&(*origin == RefOrigin::LandedCommit))?;
@@ -358,7 +359,8 @@ impl RefOp {
                 branch: get_branch(input)?,
                 movement: Move::read(input)?,
             },
-            2 => Self::OpenRef {
+            tag @ (2 | 6) => Self::OpenRef {
+                feature: tag == 6,
                 branch: get_branch(input)?,
                 from: get_branch(input)?,
                 origin: match input.read()? {
@@ -388,7 +390,6 @@ impl RefOp {
         })
     }
 }
-
 fn get_ceiling(input: &mut ColumnReader<'_>) -> Result<ForkGrantCeiling, Error> {
     let head = input.read()?;
     let count = ForkGrantCeiling::stored_count(head).ok_or_else(|| bad("fork grant ceiling"))?;

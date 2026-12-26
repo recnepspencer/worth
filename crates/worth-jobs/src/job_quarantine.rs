@@ -1,15 +1,15 @@
-//! Quarantined admission of a staged job, in two commits, since a fork may
+//! Quarantined admission of a staged job, in two commits, since an intake may
 //! change no home record. The first runs on the intake branch the job's
 //! attempt and result name, as the job's agent for its purpose, only at
 //! the intake's fork head: it requires every fence of a direct admission,
-//! the dispatch `MAIN` sent live included, and the agent's grant on the
-//! intake, and writes the result's rows there. The second, on `MAIN` as
-//! the jobs service, requires them all again with the agent active and its
+//! the original dispatch live included, and the agent's grant on the
+//! intake, and writes the result's rows there. The second, through
+//! home governance, requires them all again with the agent active and its
 //! intake grant standing, and ends the job quarantined on that intake. A
 //! retry after a crash between them finds the intake ahead of its fork and
 //! goes straight to the second; a racing retry that loses the first meets
 //! a moved head and does the same, so the result is written once. Nothing
-//! reaches `MAIN` before a governed merge, and an intake whose second
+//! reaches the origin before a governed merge, and an intake whose second
 //! commit is refused, or whose job another attempt or result ended, is
 //! retired. So is an older attempt's that a crash cut off before its
 //! record, before a later attempt forks its own, and every unrecorded one
@@ -17,13 +17,15 @@
 //! each such retirement seals again, so a crash after the record cannot
 //! leave its agent a grant there.
 use worth_query_decl::{Action, Declares, Writes};
-use worth_query_host::{Acted, Draft, GrantTarget, Run};
+use worth_query_host::{Draft, GrantTarget, Stamp};
 
 use crate::admit::{opened, Fence};
 use crate::host::Inner;
 use crate::intake_records::{hex, job_attempt, job_intake};
 use crate::staging::Intake;
-use crate::{Error, JobAdmission, JobId, JobProgram, JobRun, SettleJob, StagingPolicy, WorthJob};
+use crate::{
+    Error, JobAdmission, JobAuthority, JobId, JobProgram, JobRun, StagingPolicy, WorthJob,
+};
 
 impl<P: JobProgram> Inner<P> {
     /// Lands `admit` of the fenced attempt on its intake under `policy`,
@@ -39,10 +41,13 @@ impl<P: JobProgram> Inner<P> {
         J::Admit: Writes<JobRun>,
     {
         let (token, (attempt, _), digest) = fence;
-        self.intakes.require_quarantined(policy, token.agent())?;
+        self.intakes
+            .require_quarantined(policy, token.agent(), token.origin())?;
         self.retire(policy, token.job(), |older| older < attempt.generation)?;
         let name = job_intake(policy, token.job(), attempt.generation, digest);
-        let intake = self.intakes.intake(policy, token.agent(), name)?;
+        let intake = self
+            .intakes
+            .intake(policy, token.agent(), token.origin(), name)?;
         let acted = self
             .stage::<J>(fence, &intake, admit)
             .and_then(|()| self.record(fence, &intake));
@@ -110,24 +115,31 @@ impl<P: JobProgram> Inner<P> {
         })
     }
 
-    /// The commit on `MAIN` that ends the job quarantined on `intake`,
-    /// under every fence again; `false` when an earlier call's did.
+    /// Settle only the home record. No branch head moves in this commit.
     fn record(
         &self,
         (token, (attempt, authority), digest): Fence<'_>,
         intake: &Intake,
-    ) -> Result<Acted<bool>, Error> {
-        let session = self.home.session(self.service)?;
+    ) -> Result<Option<Stamp>, Error> {
         let on = GrantTarget::Branch(intake.branch);
-        session.try_act::<SettleJob, _, Error>(Run::Fresh, self.service, None, |d| {
-            let Some(mut run) = opened(d, token, (attempt, authority), digest)? else {
-                return Ok(false);
-            };
-            d.require_principal_active(token.agent())?;
+        let (fresh, receipt) = self.home.govern_with_receipt(|d| {
+            d.require_before(attempt.expires_at)?;
+            let mut run = d
+                .record::<JobRun>(&token.job().key()?)?
+                .ok_or(Error::UnknownJob)?;
+            if run.completed_by(attempt) && run.landed(digest) {
+                return Ok::<_, Error>(false);
+            }
+            run.require_live(attempt)?;
+            d.require_current_effect(token.effect(), run.origin(), token.agent(), token.purpose())?;
+            if let JobAuthority::Delegated { grant, target, .. } = authority {
+                d.require_grant_stands(token.agent(), target, grant, Some(token.purpose()))?;
+            }
             d.require_grant_stands(intake.agent, on, intake.grant, Some(token.purpose()))?;
             run.complete(digest, Some(intake.branch))?;
             d.put_record(run)?;
             Ok(true)
-        })
+        })?;
+        Ok(fresh.then(|| receipt.stamp()))
     }
 }

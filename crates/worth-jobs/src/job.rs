@@ -28,7 +28,7 @@ pub trait WorthJob: 'static {
     const PURPOSE: PurposeId;
     const ADMISSION: AdmissionMode;
     /// What the worker is given. It identifies the job: two jobs of one
-    /// kind with equal inputs are the same job.
+    /// kind on one branch with equal inputs are the same job.
     type Input: WorthBinaryValue + Clone + Send + 'static;
     /// What the worker returns.
     type Output: WorthBinaryValue + Send + 'static;
@@ -39,10 +39,10 @@ pub trait WorthJob: 'static {
 /// Where a job's result lands.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum AdmissionMode {
-    /// On `MAIN`, in the admission commit.
+    /// On the origin, in the admission commit.
     Direct,
-    /// On an intake branch of its own, forked from `MAIN`, landing on
-    /// `MAIN` only through a governed merge; see
+    /// On an intake branch of its own, forked from the origin, landing on
+    /// the origin only through a governed merge; see
     /// [`Intakes`](crate::Intakes).
     StagingBranch(StagingPolicy),
 }
@@ -57,9 +57,9 @@ impl AdmissionMode {
     }
 }
 
-/// How staged results are kept apart from `MAIN`: each lands on an
+/// How staged results are kept apart from the origin: each lands on an
 /// intake branch `<branch_prefix>/<id>`, at most `max_open_branches` of
-/// which stand open at once; with `require_quorum`, `MAIN`'s protection
+/// which stand open at once; with `require_quorum`, the origin's protection
 /// must demand an approver beyond the merging principal, and landing one
 /// needs such an approval.
 // v2-guard: plain-data

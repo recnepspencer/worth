@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use worth_jobs::{
     enqueue, AdmissionMode, Error, JobAuthority, JobDispatch, JobHost, JobId, JobOptions, JobRun,
-    SettleJob, SignedJobLease, StagingPolicy, WorthJob,
+    SignedJobLease, StagingPolicy, WorthJob,
 };
 use worth_query_decl::{
     worth_program, BranchAuthorization, RebacPolicy, WorthAction, WorthBinaryValue, WorthQuery,

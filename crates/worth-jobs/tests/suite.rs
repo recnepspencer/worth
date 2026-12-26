@@ -4,6 +4,7 @@ mod suite {
     mod admission_trace;
     mod authority;
     mod epochs;
+    mod feature_jobs;
     mod formal_vectors;
     mod http;
     mod lifecycle;

@@ -70,6 +70,14 @@ fn reference_marker(record: EntityId, branch: BranchId) -> RowKey {
     ))
 }
 
+// Feature authority extends only to program keyed records. Home entities,
+// grants, protection and custody keep their existing production fences.
+fn feature_record(reference: &crate::BranchRef, key: RowKey) -> bool {
+    reference.execution == crate::Execution::Feature
+        && key.entity().table() == worth_id::SystemTable::HostRecords.table()
+        && key == record_key(key.entity())
+}
+
 fn inert_write(key: RowKey) -> InertWrite {
     SystemCluster::of(key.cluster())
         .map(SystemCluster::spec)
@@ -82,19 +90,22 @@ pub(super) fn local_write(tx: &Tx, key: RowKey, durable: bool) -> Result<bool, E
     Ok(match inert_write(key) {
         InertWrite::Forbidden | InertWrite::AttachedCustody => false,
         InertWrite::KeyedReceipt => true,
-        InertWrite::BranchReferenceMarker => key == reference_marker(key.entity(), tx.branch),
+        InertWrite::BranchReferenceMarker => {
+            feature_record(&tx.reference, key) || key == reference_marker(key.entity(), tx.branch)
+        }
         InertWrite::DurableNonceSpend => durable && tx.home.peek(&key)?.is_some(),
     })
 }
 
 /// After authorization, consume_blobs can additionally spend an upload
 /// ticket for a settled field. Seal and replay admit just that receipt.
-pub(super) fn local_commit_write(write: &LoggedWrite, branch: BranchId) -> bool {
+pub(super) fn local_commit_write(write: &LoggedWrite, reference: &crate::BranchRef) -> bool {
     match inert_write(write.key) {
         InertWrite::Forbidden => false,
         InertWrite::KeyedReceipt => true,
         InertWrite::BranchReferenceMarker => {
-            write.key == reference_marker(write.key.entity(), branch)
+            feature_record(reference, write.key)
+                || write.key == reference_marker(write.key.entity(), reference.id)
         }
         InertWrite::DurableNonceSpend => write.after.is_some(),
         InertWrite::AttachedCustody => write.after.as_ref().is_some_and(|fields| {

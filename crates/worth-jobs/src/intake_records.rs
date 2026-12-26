@@ -96,16 +96,18 @@ pub(crate) fn job<P: WorthProgram + Declares<Record, JobRun>>(
     policy: StagingPolicy,
     name: &str,
     branch: BranchId,
-) -> Result<bool, Error> {
+) -> Result<Option<BranchId>, Error> {
     let job = policy
         .intake_id(name)
         .and_then(|id| id.get(..64))
         .and_then(unhex);
     let Some(job) = job else {
-        return Ok(false);
+        return Ok(None);
     };
     let run = g.record::<JobRun>(&JobId::from_bytes(job).key()?)?;
-    Ok(run.and_then(|run| run.intake()) == Some(branch))
+    Ok(run
+        .filter(|run| run.intake() == Some(branch))
+        .map(|run| run.origin().0))
 }
 
 /// Whether intake `name` of `policy`, branch `branch`, is the one its
@@ -115,10 +117,10 @@ pub(crate) fn delivery<P: WorthProgram + Declares<Record, WebhookInbox>>(
     policy: StagingPolicy,
     name: &str,
     branch: BranchId,
-) -> Result<bool, Error> {
+) -> Result<Option<BranchId>, Error> {
     let Some(key) = policy.intake_id(name).and_then(unhex) else {
-        return Ok(false);
+        return Ok(None);
     };
     let entry = g.record::<WebhookInbox>(&InboxKey::from_bytes(key).key()?)?;
-    Ok(entry.and_then(|entry| entry.intake()) == Some(branch))
+    Ok((entry.and_then(|entry| entry.intake()) == Some(branch)).then_some(worth_query_host::MAIN))
 }

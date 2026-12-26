@@ -119,6 +119,7 @@ impl Home {
             }
             let id = BranchId::new(root.next_branch);
             let fork = RefOp::OpenRef {
+                feature: false,
                 origin: worth_authz::RefOrigin::BranchHead,
                 branch: id,
                 from: branch,

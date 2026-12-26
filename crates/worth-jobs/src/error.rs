@@ -31,7 +31,7 @@ pub enum Error {
     /// stays accepted and its admission is retried by the effect ledger.
     StagingFull,
     /// A staged principal holds, itself or through a group, a right on
-    /// `MAIN` that writes it, merges into it, approves for it, protects it
+    /// the target that writes it, merges into it, approves for it, protects it
     /// or breaks glass on it. Nothing was admitted or mounted.
     StagingOverPrivileged,
     /// The staging policy requires a quorum and no principal other than
@@ -62,8 +62,7 @@ pub enum Error {
     /// Options need a timeout of 1µs to [`MAX_JOB_TIMEOUT`](crate::MAX_JOB_TIMEOUT)
     /// and at least one attempt, and a kind is served once; a staging
     /// policy needs a safe branch prefix and room for an intake, and a
-    /// quorum only where `MAIN`'s protection demands an approver; an
-    /// intake lands from a session on `MAIN`.
+    /// quorum only where the target's protection demands an approver.
     InvalidConfig,
     /// A plugin manifest is malformed, not signed by the trust root, or
     /// declares an unsafe id, provider or staging policy, a duplicate lane,
@@ -129,7 +128,7 @@ impl fmt::Display for Error {
                 f.write_str("every intake branch the policy allows is open; land or reject one")
             }
             Self::StagingOverPrivileged => f.write_str(
-                "the staged principal holds a right on MAIN that escapes its quarantine",
+                "the staged principal holds a right on the target that escapes its quarantine",
             ),
             Self::QuorumRequired => {
                 f.write_str("landing the intake needs an approval by another principal")

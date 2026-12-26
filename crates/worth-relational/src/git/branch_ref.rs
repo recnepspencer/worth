@@ -61,16 +61,20 @@ impl ExpectedHeadToken {
     }
 }
 
-/// Fixed at creation. Only genesis is live.
+/// Fixed at creation. Only genesis owns production custody.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Execution {
     Live,
+    Feature,
     Inert,
 }
 
 impl Execution {
     pub fn checked(id: BranchId, live: bool) -> Result<Self, crate::Error> {
-        if live != (id.get() == 0) {
+        if live && id.get() != 0 {
+            return Ok(Self::Feature);
+        }
+        if !live && id.get() == 0 {
             return Err(crate::Error::Corrupt("branch execution class"));
         }
         Ok(if live { Self::Live } else { Self::Inert })
@@ -95,9 +99,8 @@ pub struct BranchRef {
     pub clock: u64,
     /// How many times the head moved backwards or sideways (undo, redo).
     pub rewinds: u64,
-    /// How many undos and redos moved the head since the home opened. A
-    /// fast-forward counts as a rewind but not here. Never persisted, so
-    /// volatile observations follow it only for this process.
+    /// Durable undo and redo count. Fast-forward preserves ancestry and
+    /// keeps pending effects current even though it invalidates row reads.
     pub undo_rewinds: u64,
     /// The gesture branch open on this branch, if any.
     pub gesture: Option<BranchId>,
@@ -112,7 +115,12 @@ pub struct BranchRef {
 }
 
 impl BranchRef {
-    /// Only the production reference can execute external work.
+    /// Production and explicitly authorized feature forks can dispatch effects.
+    pub fn dispatches(&self) -> bool {
+        self.execution != Execution::Inert
+    }
+
+    /// Only the production reference owns secret custody and schedules.
     pub fn is_live(&self) -> bool {
         self.execution == Execution::Live
     }

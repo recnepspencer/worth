@@ -28,7 +28,9 @@
 //   `with_provider_call` in crates/worth-home/src/publish/cut/provider.rs
 // - ResumeResends: a resumed row may only be asked again.
 //   `resume_probe` in crates/worth-home/src/effects.rs
-// - PreviewSends: only MAIN rows are sent.
+// - PreviewSends: only rows born on dispatch-enabled branches are sent.
+//   Production and Home-authorized features share the live case. Inert
+//   forks are previews. See crates/worth-relational/src/commit/splice.rs and
 //   `is_dispatchable` in crates/worth-relational/src/effects/record.rs
 // - UnfencedProvider: ProvenNotExecuted closes every send through its
 //   generation. The provider keeps this part of the contract, and it

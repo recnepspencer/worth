@@ -12,6 +12,10 @@ the model produces it.
 -/
 
 /- Assumptions & Code-Path Map
+Scope: MAIN is the fixed target for the admission theorem. The same
+quarantine check takes a feature origin in production. Plugin manifest
+vectors specifically concern MAIN. Origin selection, protection and
+record settlement are exercised by crates/worth-jobs/tests/suite/feature_jobs.rs and crates/worth-jobs/tests/suite/staging_races.rs.
 System guarantee: a staged admission whose agent passed the quarantine
 check lands on its intake, never on `MAIN`, and its agent holds no right
 that commits or writes on `MAIN` (`quarantined_job_cannot_touch_main`); a

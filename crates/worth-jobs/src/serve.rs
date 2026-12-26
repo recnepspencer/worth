@@ -30,7 +30,7 @@ impl<P: JobProgram> JobHost<P> {
     /// Serves jobs of kind `J` on `worker`: each claimed dispatch issues
     /// an attempt and hands its lease and input to `deliver`, which must
     /// not block on the work itself. Refused for a staged kind whose
-    /// policy is invalid or demands a quorum `MAIN`'s protection does not.
+    /// policy is invalid. Each origin decides quorum at admission.
     pub fn serve<'a, J: WorthJob>(
         &self,
         worker: HomeWorkerBuilder<'a, P>,
@@ -81,7 +81,15 @@ fn dispatch<P: JobProgram, J: WorthJob>(
     let generation = send.attempt().generation();
     let effect = send.pin().effect();
     let job = message.job();
-    let issued = inner.issue(job, (generation, effect), serves)?;
+    if job != crate::JobId::of::<J>(send.origin(), message.input())? {
+        return Ok(DriverOutcome::Failed);
+    }
+    let issued = inner.issue(
+        job,
+        (generation, effect),
+        (send.origin(), J::PURPOSE),
+        serves,
+    )?;
     let ended = match issued {
         Issued::Lease(expires_at) => Ok(expires_at),
         Issued::Exhausted => Err(DriverOutcome::Failed),
@@ -95,6 +103,7 @@ fn dispatch<P: JobProgram, J: WorthJob>(
     let lease = LeaseTerms {
         home: inner.home.home_id(),
         epoch: inner.home.recovery_epoch(),
+        origin: send.origin(),
         effect,
         generation,
         job,
@@ -117,6 +126,9 @@ fn reconcile<P: JobProgram, J: WorthJob>(
     message: &JobDispatch<J>,
 ) -> Result<ReconcileOutcome, Error> {
     let (generation, job) = (probe.through_generation(), message.job());
+    if job != crate::JobId::of::<J>(probe.origin(), message.input())? {
+        return Ok(ReconcileOutcome::ProvenNotExecuted);
+    }
     let probed = inner.settle(job, |run, now| Ok(run.probe(generation, now)))?;
     // The intakes no attempt it closed can record any more are retired
     // before the ledger may send the job again.

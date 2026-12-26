@@ -36,7 +36,7 @@ fn eligible(root: &DbRoot, row: &EffectRecord, probe: bool) -> bool {
     row.is_dispatchable()
         && match root.branches.get(&row.origin()) {
             Some(branch) => {
-                branch.is_live()
+                branch.dispatches()
                     && branch.gesture_of.is_none()
                     && branch.durability() == worth_relational::DurabilityPolicy::PowerLossDurable
             }

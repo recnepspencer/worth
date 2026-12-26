@@ -66,7 +66,7 @@ pub(crate) fn held(branch: BranchId) -> RowKey {
 impl EffectRow {
     pub fn projections(&self) -> [Option<RowKey>; 4] {
         let [state, owner, ..] = self.state;
-        if self.origin != 0 {
+        if self.origin != 0 && !self.dispatchable {
             let marker = (state == 0).then(|| {
                 held(BranchId::new(self.origin)).with_item(EntityId::new(
                     TableId::new(0),

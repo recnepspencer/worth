@@ -231,7 +231,8 @@ impl<P: WebhookProgram> WorthWebhookIngress<P> {
         self.0.home.govern_read(|g| {
             self.require_least_privilege(g)?;
             match staging {
-                Some(policy) => Intakes::check_quarantine(g, policy, integration),
+                Some(_) if g.protection(MAIN)?.forbids_direct_writes() => Err(Error::InvalidConfig),
+                Some(policy) => Intakes::check_quarantine(g, policy, integration, MAIN),
                 None => Ok(()),
             }
         })

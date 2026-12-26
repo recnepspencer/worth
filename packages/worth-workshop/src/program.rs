@@ -5,8 +5,8 @@
 //! sync plugin writes orders and only reads lines, the pricing plugin
 //! writes lines and only reads orders.
 use worth_jobs::{
-    AppendWebhook, ExternalCursor, InboxDelivery, JobDispatch, JobRun, PluginRecord, SettleJob,
-    WebhookInbox, WebhookReply,
+    AppendWebhook, ExternalCursor, InboxDelivery, JobDispatch, JobRun, PluginRecord, WebhookInbox,
+    WebhookReply,
 };
 use worth_query_decl::{
     worth_program, BoundedString, BranchAuthorization, EntityRef, Principal, RebacPolicy,
@@ -162,7 +162,7 @@ worth_program! {
     queries: [PurchaseOrders, PoLines],
     actions: [
         DraftOrder, SubmitOrder, ErpSynced, ShipmentUpdate, SupplierPrice, AcceptPrice,
-        RevisePrice, SettleJob, AppendWebhook
+        RevisePrice, AppendWebhook
     ],
     branches: [Main],
     policies: [PriceReview],

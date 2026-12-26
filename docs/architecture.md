@@ -219,16 +219,17 @@ only `Submission::decide` can request admission on the preceding root.
 Applications continue to use the declaration and host facades.
 
 `worth-jobs` hosts jobs and webhooks on a Home through those facades
-alone. A staged kind (`AdmissionMode::StagingBranch`) quarantines each
-result on an intake branch of its own, in two commits: the result's rows
-on the intake, at its fork head, fenced by
-`Draft::require_effect_live_from(effect, MAIN)` because only `MAIN` sends
-effects; then the job's or inbox entry's home record on `MAIN`, fenced
-again. The result reaches `MAIN` only through a governed merge
-(`Intakes::land`), and an intake no record names is deleted. The Quint
-model `StagedAdmission` in `proofs/quint/jobs/external_admission.qnt`
-proves that no quarantined result touches `MAIN` without the merge its
-policy demands.
+alone. Job identity includes the issuing branch. Its signed lease binds
+that branch, the effect, generation and recovery epoch. Worker issue and
+completion check the live ledger row, branch access and durable undo/redo
+counter in the committing transaction. Direct admission writes the result
+and job record together. A staged job writes its result at its intake's
+fork head, then rechecks those fences and records the intake through
+home governance without advancing the target. Webhooks still use their
+ingress action on `MAIN`. Only a governed merge can publish an intake on
+its recorded target. The Quint model in
+`proofs/quint/jobs/external_admission.qnt` checks quarantine and quorum
+for a single target. Rust integration tests check target selection.
 
 Remote capability plugins enter a home through `PluginHost` alone. A
 `PluginManifest` names the plugin's id, hybrid key, one purpose, its least
@@ -508,7 +509,11 @@ session.act::<A, _>(run, subject, proof, |draft| { ... })? // -> Acted<R>
   until `publish_preview` lands that one settlement or the preview is dropped.
 - **Effects on speculative branches.** An action declared with
   `effect = external` is refused on a speculative branch (a memory-only fork
-  or an unadopted gesture). Every non-genesis branch is permanently inert.
+  or an unadopted gesture). Ordinary forks remain inert. The Home
+  owner can explicitly create a durable `fork_feature` from a dispatching
+  source under its fork authorization. Its execution class survives WAL
+  replay and checkpoints. It permits external effects and keyed records,
+  leaving schedules, secret custody and governance with production.
   Durable previews may record held intents. Their origin prevents dispatch,
   even after a merge or a change of Home posture. Deleting the preview
   cancels its pending work and retains its ledger history.

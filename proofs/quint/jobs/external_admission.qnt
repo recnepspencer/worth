@@ -1,4 +1,9 @@
 // Assumptions & Code-Path Map
+// For jobs MAIN denotes the single target under consideration, including a
+// Home-authorized feature. Webhooks still target MAIN. Branch selection,
+// signed origin, agent access and rewind checks are outside this model
+// (crates/worth-jobs/tests/suite/feature_jobs.rs). The home record commit
+// moves no target head, even when direct writes there are prohibited.
 // System guarantee (Safe, the conjunction of six invariants): over any
 // interleaving of enqueue, claim, lease expiry and reclaim, late zombie
 // completions, mid-flight deactivation, crash, backup and restore, an
@@ -481,7 +486,7 @@ module StagedAdmission {
       call({ ...moved(w, r, "staged"), written: w.written.set(b, w.written.get(b) + 1) }, "stage", r, "ok")
     else call(moved(discarded(w, b), r, "lost"), "stage", r, "refused")
   }
-  // The record commit on MAIN.
+  // The home record commit, independent of direct-write protection.
   pure def recordedBy(w: St, r: int): St = {
     val b = w.branchOf.get(r)
     val k = jobOf(r)

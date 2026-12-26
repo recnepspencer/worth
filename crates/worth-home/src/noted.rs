@@ -47,6 +47,8 @@ pub enum ForkProtection {
     Inherit,
     /// `protection`, whatever its source's; refused when the source forbids branching.
     Set(BranchProtection),
+    /// Home-authorized durable fork with external effects and keyed records.
+    Feature(BranchProtection, worth_relational::Reader),
     /// Durable environment bound to the reader captured at admission.
     Environment(BranchProtection, worth_relational::Reader),
     /// A line of the source's own history: every branch grant and the source's protection, its
@@ -105,7 +107,10 @@ impl Home {
                 let pass = admit::<ForkHistoryLineOp>(&self.shared.admission)?;
                 self.fork_with(&pass, from, plan, note)
             }
-            ForkProtection::Inherit | ForkProtection::Set(_) | ForkProtection::Environment(..) => {
+            ForkProtection::Inherit
+            | ForkProtection::Feature(..)
+            | ForkProtection::Set(_)
+            | ForkProtection::Environment(..) => {
                 let pass = admit::<ForkOp>(&self.shared.admission)?;
                 self.fork_with(&pass, from, plan, note)
             }
@@ -120,11 +125,13 @@ impl Home {
     ) -> Result<BranchId, Error> {
         self.publish_change(pass, self.lanes(&[from])?, |root, limits| {
             pass.clear(from, root.protection(from)?)?;
-            if let ForkProtection::Environment(_, reader) = plan.protection {
+            if let ForkProtection::Environment(_, reader) | ForkProtection::Feature(_, reader) =
+                plan.protection
+            {
                 if plan.by != Some(reader.principal())
                     || plan.durability != DurabilityPolicy::PowerLossDurable
                 {
-                    return Err(Error::Schema("environment fork binding"));
+                    return Err(Error::Schema("durable fork binding"));
                 }
                 let audience = reader.on(from, self.now()?);
                 limits.branch = Some((audience, Ability::Fork));
@@ -138,12 +145,15 @@ impl Home {
             let ceiling = match plan.protection {
                 ForkProtection::HistoryLine => ForkGrantCeiling::inherit_all(),
                 ForkProtection::Inherit
+                | ForkProtection::Feature(..)
                 | ForkProtection::Set(_)
                 | ForkProtection::Environment(..) => plan.ceiling,
             };
             let protection = match plan.protection {
                 ForkProtection::Inherit => None,
-                ForkProtection::Set(protection) | ForkProtection::Environment(protection, _) => {
+                ForkProtection::Feature(protection, _)
+                | ForkProtection::Set(protection)
+                | ForkProtection::Environment(protection, _) => {
                     self.admit_protection(protection)?;
                     Some(protection)
                 }
@@ -159,6 +169,7 @@ impl Home {
                 Vec::new(),
             )?;
             let opened = RefOp::OpenRef {
+                feature: matches!(plan.protection, ForkProtection::Feature(..)),
                 origin: worth_authz::RefOrigin::BranchHead,
                 branch,
                 from,

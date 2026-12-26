@@ -74,6 +74,40 @@ impl Tx {
         Ok(())
     }
 
+    /// The branch and its durable rewind counter at enqueue.
+    pub fn effect_origin(&self) -> (BranchId, u64) {
+        (self.branch, self.reference.undo_rewinds)
+    }
+
+    /// Fence a provider's authority on the exact line that issued the
+    /// effect. Forward commits are compatible, undo and checkout are not.
+    pub fn require_effect_access(
+        &mut self,
+        effect: u64,
+        (origin, rewinds): (BranchId, u64),
+        principal: EntityId,
+        purpose: Option<PurposeId>,
+        at: Timestamp,
+    ) -> Result<(), Error> {
+        self.require_principal_active(principal)?;
+        let audience = worth_authz::Audience::new(principal, origin, at).with_purpose(purpose);
+        let closed = || Error::EffectClosed { effect };
+        let Some(reference) = self.base.branches.get(&origin) else {
+            return Err(closed());
+        };
+        if reference.undo_rewinds != rewinds {
+            return Err(closed());
+        }
+        self.catalog.rewinds.insert(origin, rewinds);
+        for ability in [worth_authz::Ability::Enter, worth_authz::Ability::Read] {
+            match self.require_branch_access(audience, origin, ability) {
+                Err(Error::Authz(_)) => return Err(closed()),
+                result => result?,
+            }
+        }
+        self.live_dispatch(effect, origin)
+    }
+
     /// Refuses with [`Error::EffectClosed`] unless effect `effect`, sent
     /// from this transaction's branch, is live: neither settled nor parked.
     /// One refusal covers an effect absent or sent elsewhere, so it tells
@@ -95,6 +129,11 @@ impl Tx {
         if origin != self.branch && !self.may_enter_branch(origin)? {
             return Err(closed);
         }
+        self.live_dispatch(effect, origin)
+    }
+
+    fn live_dispatch(&mut self, effect: u64, origin: BranchId) -> Result<(), Error> {
+        let closed = Error::EffectClosed { effect };
         let row = self.home.get(&effect_key(effect))?;
         match row.map(|fields| is_live(&fields, origin)).transpose()? {
             Some(true) => Ok(()),

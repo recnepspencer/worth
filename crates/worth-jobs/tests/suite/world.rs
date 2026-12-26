@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use worth_jobs::{
     enqueue, AdmissionMode, Error, JobAuthority, JobDispatch, JobHost, JobId, JobOptions, JobRun,
-    LeasedJob, SettleJob, WorthJob,
+    LeasedJob, WorthJob,
 };
 use worth_query_decl::{
     worth_program, BranchAuthorization, RebacPolicy, WorthAction, WorthBinaryValue, WorthQuery,
@@ -62,7 +62,7 @@ worth_program! {
     entities: [Rendering],
     records: [JobRun],
     queries: [Renderings],
-    actions: [Request, Attach, SettleJob],
+    actions: [Request, Attach],
     effects: [
         JobDispatch<Render>, JobDispatch<Proof>,
         JobDispatch<Extract>, JobDispatch<Import>, JobDispatch<Single>,

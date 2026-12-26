@@ -312,6 +312,7 @@ impl Edits {
                     )?;
                     writes.extend(rows);
                     ops.push(RefOp::OpenRef {
+                        feature: false,
                         branch,
                         from: target,
                         origin,

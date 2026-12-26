@@ -318,7 +318,7 @@ fn apply_home(
                 false => EffectState::Pending,
             },
             claims: 0,
-            dispatchable: root.reference(origin.0)?.is_live()
+            dispatchable: root.reference(origin.0)?.dispatches()
                 && intent.destination != AUDIT_DESTINATION,
         };
         changes.push(RowChange {
