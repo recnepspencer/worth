@@ -8,7 +8,7 @@ use std::collections::BTreeSet;
 use std::ops::ControlFlow;
 use worth_id::{Derivation, Domain, EntityId, SchemaAspectId, TableId};
 use worth_query_decl::{Evaluation, FieldId, ProducerDecl, Reproducibility};
-use worth_relational::WalkDirection;
+use worth_relational::EdgeDirection;
 
 /// The edges of one page of changed rows followed to their owners.
 const OWNERS_NAMED: usize = 1 << 16;
@@ -316,8 +316,8 @@ fn projected_changes(
 ) -> Result<(), Error> {
     let relation = view.schema().relation(kind)?;
     for (table, direction) in [
-        (relation.from(), WalkDirection::Out),
-        (relation.to(), WalkDirection::In),
+        (relation.from(), EdgeDirection::Out),
+        (relation.to(), EdgeDirection::In),
     ] {
         let sources: Vec<_> = rows
             .iter()

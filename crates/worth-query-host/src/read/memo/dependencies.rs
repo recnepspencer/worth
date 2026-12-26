@@ -71,9 +71,9 @@ pub(super) fn valid(
                     return Ok(false);
                 };
                 let direction = if *incoming {
-                    worth_relational::WalkDirection::In
+                    worth_relational::EdgeDirection::In
                 } else {
-                    worth_relational::WalkDirection::Out
+                    worth_relational::EdgeDirection::Out
                 };
                 let route = (pinned.core.lowered.relation(relation)?, direction);
                 if old.view.adjacent(route, *owner, *limit)?.steps()

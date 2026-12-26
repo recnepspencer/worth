@@ -41,6 +41,15 @@ impl CanonicalF32 {
 pub struct CanonicalF64(u64);
 
 impl CanonicalF64 {
+    /// Unsigned key preserving the total order of canonical floats.
+    pub fn sort_rank(self) -> u64 {
+        if self.0 >> 63 == 0 {
+            self.0 ^ (1 << 63)
+        } else {
+            !self.0
+        }
+    }
+
     pub fn from_f64(value: f64) -> Self {
         Self::from_bits(value.to_bits())
     }

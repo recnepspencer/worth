@@ -62,7 +62,7 @@ pub use git::{
     ExpectedHeadToken, MergeConflict, MergeDecision, Movement, Resolutions, Sharing, Side,
     MAX_COMMIT_SUMMARY,
 };
-pub use indexes::{Arena, IndexQuery, KeyProbe};
+pub use indexes::{IndexQuery, KeyProbe};
 pub use lifecycle::{
     CommitLifecycle, CommitStageSpec, EditConflict, EntityLifecycle, EntityStageSpec, Fence,
     HolderCensus, HomeLifecycle, HomeOperation, HomeStageSpec, NameStanding, PrincipalPolicy,
@@ -79,14 +79,13 @@ pub use rows::{EffectDisposition, EffectPosture, SchedulePosture};
 pub use schedule::{schedule_key, schedules_range, Definition, ScheduleSpec};
 pub use schema::SettlementStats;
 pub use schema::{
-    decl_numbers, ApprovalDecl, ApprovalTouch, AspectDecl, AspectMerge, BranchPolicyDecl,
-    ChangeInputs, ChangedRow, DerivedDecl, DerivedOutput, DerivedReads, EmittedEndpoint,
+    decl_numbers, ApprovalDecl, ApprovalTouch, AspectDecl, BranchPolicyDecl, ChangeInputs,
+    ChangedRow, DerivedDecl, DerivedOutput, DerivedReads, EdgeDirection, EmittedEndpoint,
     ExtractInput, Extractor, FollowHop, GateDecl, GateLanding, GateReads, GateRefusal, IndexDecl,
     InvariantChanges, InvariantDecl, InvariantFollow, InvariantRefusal, InvariantScope,
-    InvariantSetDigest, LinkedInput, ManualField, ManualSides, NamingScheme, OwnerEdge, PairEnd,
-    PairInputs, PathInputs, RefMove, RelationDecl, RolloutPosture, RowBefore, Schema,
-    SchemaBuilder, ScopedRow, SplitLabel, UniqueDecl, Unproduced, WalkDirection, MAX_FOLLOW_HOPS,
-    MAX_FOLLOW_NODES,
+    InvariantSetDigest, LinkedInput, ManualField, ManualSides, MergeLaw, NamingScheme, OwnerEdge,
+    PairEnd, PairInputs, PathInputs, RefMove, RelationDecl, RolloutPosture, RowBefore, Schema,
+    SchemaBuilder, ScopedRow, SplitLabel, UniqueDecl, Unproduced, MAX_FOLLOW_NODES,
 };
 pub use tags::{branch_slot, tag_key, tagged, visible_tag};
 pub use view::{

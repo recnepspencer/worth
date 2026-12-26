@@ -17,7 +17,7 @@ use worth_value::{encode_column, Value};
 
 use super::merge::ConflictKind;
 use crate::rows::{Atom, RowKey, Scope, StoredCell, StoredValue, RESERVED_CLUSTERS};
-use crate::schema::{AspectMerge, Schema};
+use crate::schema::{MergeLaw, Schema};
 
 /// A key both sides changed differently: `Ok(Some(row))` writes the row,
 /// `Ok(None)` keeps the target's, `Err` is a conflict.
@@ -35,13 +35,23 @@ pub(super) type Decision = (Resolution, FieldOutcome);
 
 /// `merge`'s decision for a key both sides changed differently, both of
 /// them still holding it, with the kernel's own outcome.
-pub(super) fn by_law(merge: AspectMerge, sides: Sides<'_>, overlap: i128) -> Decision {
+pub(super) fn by_law(decl: &crate::AspectDecl, sides: Sides<'_>, overlap: i128) -> Decision {
+    let merge = decl.merge();
     let mut named = Named::new();
-    let field = match field_sides(merge, sides, &mut named, overlap) {
+    let field = match field_sides(decl, sides, &mut named, overlap) {
         Ok(field) => field,
         Err(kind) => return (Err(kind), FieldOutcome::BothModified),
     };
-    let outcome = reconcile_field(merge.policy(), &field);
+    let outcome = reconcile_field(
+        match merge {
+            MergeLaw::Manual | MergeLaw::ThreeWay => worth_merge::MergePolicy::FailOnConflict,
+            MergeLaw::DeltaSum => worth_merge::MergePolicy::MonotonicCounter,
+            MergeLaw::LastWriterWins => worth_merge::MergePolicy::LastWriterWins,
+            MergeLaw::AdditiveSet => worth_merge::MergePolicy::AdditiveSet,
+            MergeLaw::PreferRicher => worth_merge::MergePolicy::PreferRicher,
+        },
+        &field,
+    );
     let resolution = match &outcome {
         FieldOutcome::Target => Ok(None),
         FieldOutcome::Source => Ok(Some(sides.2.as_ref().map(|atom| atom.cell().clone()))),
@@ -85,13 +95,13 @@ pub(super) fn by_law(merge: AspectMerge, sides: Sides<'_>, overlap: i128) -> Dec
 
 /// The part of the field `merge` reads, from the three sides.
 fn field_sides(
-    merge: AspectMerge,
+    decl: &crate::AspectDecl,
     sides: Sides<'_>,
     named: &mut Named,
     overlap: i128,
 ) -> Result<FieldSides, ConflictKind> {
-    Ok(match merge {
-        AspectMerge::ThreeWay => {
+    Ok(match decl.merge() {
+        MergeLaw::Manual | MergeLaw::ThreeWay => {
             let images = versions(sides, |side| side.as_ref().map(image).transpose())?;
             FieldSides {
                 base: images.base,
@@ -100,16 +110,21 @@ fn field_sides(
                 ..FieldSides::default()
             }
         }
-        AspectMerge::Counter { minimum, maximum } => counted(sides, minimum, maximum, overlap)?,
-        AspectMerge::LastWriterWins => FieldSides {
+        MergeLaw::DeltaSum => {
+            let (minimum, maximum) = decl
+                .counter_bounds()
+                .ok_or(ConflictKind::CounterOutOfRange)?;
+            counted(sides, minimum, maximum, overlap)?
+        }
+        MergeLaw::LastWriterWins => FieldSides {
             writes: versions(sides, write)?,
             ..FieldSides::default()
         },
-        AspectMerge::PreferRicher => FieldSides {
+        MergeLaw::PreferRicher => FieldSides {
             presence: versions(sides, presence)?,
             ..FieldSides::default()
         },
-        AspectMerge::AdditiveSet => FieldSides {
+        MergeLaw::AdditiveSet => FieldSides {
             entries: versions(sides, |side| members(side, named))?,
             ..FieldSides::default()
         },
@@ -118,11 +133,12 @@ fn field_sides(
 
 /// The declared law of a key: an application aspect's; every other row
 /// merges three-way.
-pub(super) fn law_of(schema: &Schema, key: &RowKey) -> Option<AspectMerge> {
+pub(super) fn law_of(schema: &Schema, key: &RowKey) -> Option<MergeLaw> {
+    aspect_of(schema, key).map(crate::AspectDecl::merge)
+}
+pub(super) fn aspect_of<'a>(schema: &'a Schema, key: &RowKey) -> Option<&'a crate::AspectDecl> {
     let declared = key.scope() == Scope::Branch && key.cluster() < RESERVED_CLUSTERS;
-    (declared.then(|| schema.aspect(key.aspect()).ok()))
-        .flatten()
-        .map(|decl| decl.merge())
+    (declared.then(|| schema.aspect(key.aspect()).ok())).flatten()
 }
 
 /// Whether the target and source agree on a key, so the merge keeps the
@@ -132,21 +148,20 @@ pub(super) fn law_of(schema: &Schema, key: &RowKey) -> Option<AspectMerge> {
 /// count to move from; bases that differ on it each decide, a base
 /// lacking it taking equal counts as two equal creations.
 pub(super) fn agree(
-    law: Option<AspectMerge>,
+    law: Option<MergeLaw>,
     bases: &[Option<Atom>],
     sides: (&Option<Atom>, &Option<Atom>),
 ) -> bool {
     let (target, source) = sides;
     target.as_ref().map(Atom::cell) == source.as_ref().map(Atom::cell)
         && match law {
-            Some(AspectMerge::Counter { .. }) => {
-                target.is_none() || bases.iter().all(Option::is_none)
-            }
+            Some(MergeLaw::DeltaSum) => target.is_none() || bases.iter().all(Option::is_none),
             Some(
-                AspectMerge::ThreeWay
-                | AspectMerge::LastWriterWins
-                | AspectMerge::AdditiveSet
-                | AspectMerge::PreferRicher,
+                MergeLaw::Manual
+                | MergeLaw::ThreeWay
+                | MergeLaw::LastWriterWins
+                | MergeLaw::AdditiveSet
+                | MergeLaw::PreferRicher,
             )
             | None => true,
         }
@@ -159,12 +174,12 @@ pub(super) fn agree(
 /// own that only the law may weigh: there only the same write (one stamp,
 /// one cell) is kept.
 pub(super) fn kept(
-    law: Option<AspectMerge>,
+    law: Option<MergeLaw>,
     base: &Option<Atom>,
     side: &Option<Atom>,
     lineage: bool,
 ) -> bool {
-    let by_value = law != Some(AspectMerge::LastWriterWins);
+    let by_value = law != Some(MergeLaw::LastWriterWins);
     match (base, side) {
         (Some(base), Some(side)) => {
             let stamped = base.stamp() == side.stamp();

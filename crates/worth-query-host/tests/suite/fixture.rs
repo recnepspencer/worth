@@ -6,7 +6,7 @@ use std::sync::{Arc, OnceLock};
 
 use worth_query_decl::{
     worth_program, BlobField, BoundedString, BranchAuthorization, ChangedKey, Counter, EntityRef,
-    RebacPolicy, Scope, ScopeRows, ScopeSelect, SecretField, SpatialBox, Violation, WorthAction,
+    InvariantScope, RebacPolicy, Scope, ScopeRows, SecretField, SpatialBox, Violation, WorthAction,
     WorthBinaryValue, WorthBranch, WorthInvariant, WorthManagedIndex, WorthMultikeyIndex,
     WorthProducer, WorthQuery, WorthRecord, WorthSchema, Writes, WritesField,
 };
@@ -207,7 +207,7 @@ impl WorthInvariant for TwoVaultsPerScope {
     fn check(scope: &Scope<Vault>, rows: ScopeRows<'_, Vault>) -> Result<(), Violation> {
         let mut count = 0;
         for row in rows.iter() {
-            if scope.select() != ScopeSelect::Partition(row.scope_key()) {
+            if scope.select() != InvariantScope::Partition(row.scope_key()) {
                 return Err(Violation::new("a partition read a row of another scope"));
             }
             count += 1;

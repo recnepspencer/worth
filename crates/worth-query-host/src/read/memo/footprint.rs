@@ -6,7 +6,7 @@ use worth_query_decl::{
     AllOpen, Declares, Entity, EntityRef, FieldId, Relation, RelationDecl, WorthEntity,
     WorthProjection, WorthRelation, WorthRow,
 };
-use worth_relational::WalkDirection;
+use worth_relational::EdgeDirection;
 
 use crate::read::{NeighborBatch, PinnedSnapshot};
 use crate::Error;
@@ -301,7 +301,7 @@ impl<P> Confined<'_, P> {
     where
         P: Declares<Relation, R>,
     {
-        self.neighbor_ids::<R, _>(from.id(), WalkDirection::Out, rows)
+        self.neighbor_ids::<R, _>(from.id(), EdgeDirection::Out, rows)
     }
 
     /// Incoming neighbor identities only, in entity order.
@@ -313,13 +313,13 @@ impl<P> Confined<'_, P> {
     where
         P: Declares<Relation, R>,
     {
-        self.neighbor_ids::<R, _>(to.id(), WalkDirection::In, rows)
+        self.neighbor_ids::<R, _>(to.id(), EdgeDirection::In, rows)
     }
 
     fn neighbor_ids<R: WorthRelation, E: WorthEntity>(
         &self,
         owner: EntityId,
-        direction: WalkDirection,
+        direction: EdgeDirection,
         rows: usize,
     ) -> Result<Vec<EntityRef<E>>, Error> {
         self.call.read(|| {
@@ -331,7 +331,7 @@ impl<P> Confined<'_, P> {
     pub(super) fn adjacent_ids<R: WorthRelation, E: WorthEntity>(
         &self,
         owner: EntityId,
-        direction: WalkDirection,
+        direction: EdgeDirection,
         rows: usize,
     ) -> Result<Vec<EntityRef<E>>, Error> {
         let pinned = self.snapshot.pinned();

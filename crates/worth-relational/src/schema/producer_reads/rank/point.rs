@@ -5,7 +5,7 @@ use worth_id::{EntityId, SchemaAspectId, TableId};
 
 use super::{authored_rank, DerivedReads, Position, Unproduced};
 use crate::rows::{aspect_key, DirectoryRow};
-use crate::schema::{ranks::Phase, WalkDirection};
+use crate::schema::{ranks::Phase, EdgeDirection};
 
 impl DerivedReads<'_, '_> {
     /// An earlier rank can supply even a later stage.
@@ -108,7 +108,7 @@ impl DerivedReads<'_, '_> {
     pub(crate) fn check_link_order(
         &mut self,
         kind: u32,
-        direction: WalkDirection,
+        direction: EdgeDirection,
         anchor: Option<EntityId>,
     ) -> Result<(), Unproduced> {
         let (Some(_), Ok(link)) = (self.position, self.schema.relation(kind)) else {
@@ -127,18 +127,18 @@ impl DerivedReads<'_, '_> {
             .link_anchor(link, writer)
             .map_err(|_| self.out_of_order())?;
         let table = match direction {
-            WalkDirection::Out => link.from(),
-            WalkDirection::In => link.to(),
-            WalkDirection::Both => {
-                self.check_link_order(kind, WalkDirection::Out, anchor)?;
-                return self.check_link_order(kind, WalkDirection::In, anchor);
+            EdgeDirection::Out => link.from(),
+            EdgeDirection::In => link.to(),
+            EdgeDirection::Both => {
+                self.check_link_order(kind, EdgeDirection::Out, anchor)?;
+                return self.check_link_order(kind, EdgeDirection::In, anchor);
             }
         };
         // A refined stage also orders the subject side of an emitted edge.
         let subject_side = self.schema.refined()
             && self.schema.emitter(local) == Some(writer)
             && self.schema.aspect(writer).is_ok_and(|a| a.table() == table);
-        if subject_side || (direction == WalkDirection::Out) == out {
+        if subject_side || (direction == EdgeDirection::Out) == out {
             let phase = self.point_phase(writer)?;
             // The schema gives no such link to an endpoint of another table.
             let Some(id) = anchor.filter(|id| id.table() == table) else {

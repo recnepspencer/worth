@@ -22,7 +22,7 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     let row = required("row")?.path()?.clone();
     let depth = required("max_depth")?.int::<u16>()?;
     let reads = attrs.optional_names("reads")?;
-    let linked = attrs.linked()?;
+    let linked = attrs.linked(false)?;
     attrs.finish(
         "paths, version, root, start, steps, inward, row, max_depth, reads(..), linked(..)",
     )?;

@@ -9,7 +9,6 @@ use worth_value::{
     ColumnReader, ColumnWriter, Error as ValueError, TypeFingerprint, WorthBinaryValue,
 };
 
-use super::arena::DenseArena;
 use super::group::GroupSlot;
 use super::interval::IntervalSlot;
 use super::multikey::MultikeySlot;
@@ -37,7 +36,6 @@ pub(crate) enum SlotWire {
         sensitive: bool,
         roots: u8,
     },
-    Arena(TreeWire<u64>),
     Interval(TreeWire<IntervalWire>),
     /// Posting, document-number and entity roots in link order.
     Multikey([TreeWire<u64>; 3]),
@@ -87,7 +85,6 @@ impl WorthBinaryValue for SlotWire {
                 out.write(sensitive)?;
                 out.write(roots)
             }
-            Self::Arena(tree) => root(out, 3, tree),
             Self::Interval(tree) => root(out, 4, tree),
             Self::Multikey(roots) => {
                 out.write_tag_u8(5);
@@ -107,7 +104,6 @@ impl WorthBinaryValue for SlotWire {
                 sensitive: input.read()?,
                 roots: input.read()?,
             },
-            3 => Self::Arena(input.read()?),
             4 => Self::Interval(input.read()?),
             5 => Self::Multikey([input.read()?, input.read()?, input.read()?]),
             _ => {
@@ -156,7 +152,6 @@ impl PageCodec for IndexSlot {
                     roots,
                 }
             }
-            IndexSlot::Arena(index) => SlotWire::Arena(put_tree(&index.0, out)?),
             IndexSlot::Interval(index) => SlotWire::Interval(put_tree(index.0.tree(), out)?),
             IndexSlot::Multikey(index) => SlotWire::Multikey([
                 put_tree(index.postings.tree(), out)?,
@@ -179,7 +174,6 @@ impl IndexSlot {
         let home = incoming.pages();
         Ok(match slot {
             SlotWire::Ordered(None) => empty.ordered(home),
-            SlotWire::Arena(None) => empty.arena(home),
             SlotWire::Spatial(None) => empty.spatial(home),
             SlotWire::Interval(None) => empty.interval(home),
             SlotWire::Multikey([None, None, None]) => empty.multikey(home),
@@ -219,9 +213,6 @@ impl IndexSlot {
                 }
 
                 IndexSlot::Text(Arc::new(TextIndex::reopened(field, policy, home, pages)?))
-            }
-            SlotWire::Arena(root) => {
-                IndexSlot::Arena(Arc::new(DenseArena(take_tree(root, incoming)?)))
             }
             SlotWire::Interval(root) => IndexSlot::Interval(Arc::new(IntervalSlot(
                 worth_ptree::IntervalIndex::from_tree(take_tree(root, incoming)?),

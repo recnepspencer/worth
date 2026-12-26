@@ -9,24 +9,13 @@ use worth_id::TableId;
 use super::rows::{Row, ScopeRows};
 use crate::{EntityDecl, Error, WorthEntity, WorthRelation};
 
-/// The most hops a followed path takes; assembly refuses a longer one.
-pub const MAX_FOLLOW_HOPS: usize = 4;
-
-/// Which way an invariant follows a relation from its own rows.
-#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
-pub enum FollowDirection {
-    /// To the targets of the row's own edges: `From -> To`.
-    Targets,
-    /// To the sources of the edges arriving at the row: `To <- From`.
-    Sources,
-}
-
+pub use worth_value::{EdgeDirection, MAX_FOLLOW_HOPS};
 /// One hop of a followed path as a program lists it: the relation's
 /// persisted name, the direction, and the entity it reaches.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct FollowHop {
     relation: &'static str,
-    direction: FollowDirection,
+    direction: EdgeDirection,
     /// The exact declaration of the entity the hop reaches.
     neighbor: EntityDecl,
 }
@@ -36,7 +25,7 @@ impl FollowHop {
         self.relation
     }
 
-    pub const fn direction(&self) -> FollowDirection {
+    pub const fn direction(&self) -> EdgeDirection {
         self.direction
     }
 
@@ -56,14 +45,14 @@ impl FollowHop {
     }
 
     const fn targets<R: WorthRelation>() -> Self {
-        Self::reaching::<R::To>(R::RELATION.name(), FollowDirection::Targets)
+        Self::reaching::<R::To>(R::RELATION.name(), EdgeDirection::Out)
     }
 
     const fn sources<R: WorthRelation>() -> Self {
-        Self::reaching::<R::From>(R::RELATION.name(), FollowDirection::Sources)
+        Self::reaching::<R::From>(R::RELATION.name(), EdgeDirection::In)
     }
 
-    const fn reaching<N: WorthEntity>(relation: &'static str, direction: FollowDirection) -> Self {
+    const fn reaching<N: WorthEntity>(relation: &'static str, direction: EdgeDirection) -> Self {
         Self {
             relation,
             direction,

@@ -9,7 +9,7 @@ use worth_authz::FieldPolicy;
 use worth_home::{ForkNote, Home, MergeOptions, ReplayActor};
 use worth_id::{BranchId, EntityId, SchemaAspectId};
 use worth_relational::{
-    AspectDecl, AspectMerge, ConflictKind, DurabilityPolicy, Error, Resolutions, Schema, Side, MAIN,
+    AspectDecl, ConflictKind, DurabilityPolicy, Error, MergeLaw, Resolutions, Schema, Side, MAIN,
 };
 use worth_store::RamDisk;
 use worth_value::Value;
@@ -27,14 +27,12 @@ fn home() -> Home {
     let field = |id, merge| AspectDecl::fields(id, NODE, &[FieldPolicy::Open]).merged(merge);
     let schema = Schema::builder()
         .table(NODE)
-        .aspect(field(TITLE, AspectMerge::ThreeWay))
-        .aspect(field(RANK, AspectMerge::ThreeWay))
-        .aspect(field(LATEST, AspectMerge::LastWriterWins))
-        .aspect(
-            AspectDecl::fields(TAGS, NODE, &[FieldPolicy::Open]).merged(AspectMerge::AdditiveSet),
-        )
-        .aspect(field(NOTE, AspectMerge::PreferRicher))
-        .aspect(field(MEMO, AspectMerge::ThreeWay))
+        .aspect(field(TITLE, MergeLaw::ThreeWay))
+        .aspect(field(RANK, MergeLaw::ThreeWay))
+        .aspect(field(LATEST, MergeLaw::LastWriterWins))
+        .aspect(AspectDecl::fields(TAGS, NODE, &[FieldPolicy::Open]).merged(MergeLaw::AdditiveSet))
+        .aspect(field(NOTE, MergeLaw::PreferRicher))
+        .aspect(field(MEMO, MergeLaw::ThreeWay))
         .build()
         .expect("the schema is valid");
     open(&RamDisk::new(), schema, &clock())

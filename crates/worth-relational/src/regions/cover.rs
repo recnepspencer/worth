@@ -40,11 +40,7 @@ fn span(extent: &Extent) -> (Vec<u8>, Option<Vec<u8>>, Option<Bounds>) {
         // An unkeyed box sorts by its first coordinate.
         Extent::Box(area, _) => {
             let bits = area.0.first().copied().unwrap_or_default();
-            let ordered = if bits >> 63 == 0 {
-                bits ^ (1 << 63)
-            } else {
-                !bits
-            };
+            let ordered = worth_value::CanonicalF64::from_bits(bits).sort_rank();
             (ordered.to_be_bytes().to_vec(), None, Some(corners(*area)))
         }
         Extent::Every(_) | Extent::Any(_) | Extent::Grid(_) => (Vec::new(), None, Some(EVERYWHERE)),

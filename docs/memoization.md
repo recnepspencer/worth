@@ -91,7 +91,7 @@ A parent whose children do not depend on each other can demand them as one
 batch. Inside a compute job, pass the job's `Work`:
 
 ```rust
-let job = session.compute_job("clash", budget)?;
+let job = session.compute_job(budget)?;
 let (clashes, _) = job.run(|ctx| {
     ctx.snapshot().produce::<Report>(Reading::for_rows(b"report", &[]), |parent| {
         let hits = parent.produce_ordered::<Clash, _>(

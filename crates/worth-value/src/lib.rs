@@ -62,8 +62,8 @@ pub use scalar::{
     Timestamp,
 };
 pub use schema::{
-    ContinuityRule, DeleteRule, FieldDescriptor, GraphBreach, GraphLaw, MergeLaw, OpaqueLayout,
-    SchemaDescriptor,
+    ChangedRow, ContinuityRule, DeleteRule, EdgeDirection, FieldDescriptor, GraphBreach, GraphLaw,
+    InvariantScope, MergeLaw, OpaqueLayout, RefMove, SchemaDescriptor, MAX_FOLLOW_HOPS,
 };
 pub use secrets::{
     reveal_secret, rotate_secret, seal_secret, CipherSuite, DataKey, KeyProvider, KeyVersion,

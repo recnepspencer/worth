@@ -13,8 +13,8 @@ use worth_authz::FieldPolicy;
 use worth_home::Home;
 use worth_id::{EntityId, SchemaAspectId, TableId};
 use worth_relational::{
-    AspectDecl, ConflictReason, Error, FollowHop, InvariantDecl, InvariantFollow, InvariantRefusal,
-    InvariantScope, RelationDecl, Schema, ScopedRow, Tx, WalkDirection, MAIN,
+    AspectDecl, ConflictReason, EdgeDirection, Error, FollowHop, InvariantDecl, InvariantFollow,
+    InvariantRefusal, InvariantScope, RelationDecl, Schema, ScopedRow, Tx, MAIN,
 };
 use worth_store::{RamDisk, RamMedia};
 use worth_value::{DeleteRule, GraphLaw, Value};
@@ -49,7 +49,7 @@ fn flag(row: &ScopedRow) -> bool {
 /// neighbours must all be `flag`ged (`want`).
 fn rule(
     name: &'static str,
-    (relation, direction, table, read): (u32, WalkDirection, TableId, SchemaAspectId),
+    (relation, direction, table, read): (u32, EdgeDirection, TableId, SchemaAspectId),
     want: bool,
     decided: &Decided,
 ) -> InvariantDecl {
@@ -80,8 +80,8 @@ fn rule(
 
 pub(crate) fn schema(decided: &Decided) -> Schema {
     let open = FieldPolicy::Open;
-    let out = (BLOCKED_BY, WalkDirection::Out, TASK, STATE);
-    let incoming = (AFFECTS, WalkDirection::In, CHANGE, OPEN);
+    let out = (BLOCKED_BY, EdgeDirection::Out, TASK, STATE);
+    let incoming = (AFFECTS, EdgeDirection::In, CHANGE, OPEN);
     Schema::builder()
         .table(TASK)
         .table(NOTE)

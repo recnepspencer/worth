@@ -70,7 +70,7 @@ fn schema() -> Schema {
 /// The number lists of the Lean definition `name`, split at `open`.
 fn lists<const N: usize>(name: &str, open: char) -> Vec<[u64; N]> {
     let start = MODEL.find(&format!("def {name} ")).expect("a definition");
-    let body = &MODEL[start..];
+    let body = MODEL[start..].replace("\r\n", "\n");
     let body = &body[body.find(":=").expect("a body")..];
     let body = &body[body.find('[').expect("a list") + 1..body.find("]\n\n").expect("an end")];
     let numbers = |list: &str| {

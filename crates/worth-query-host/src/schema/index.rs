@@ -90,9 +90,7 @@ pub(super) fn lower_indexes(
         let unsupported = |reason| Error::unsupported(index.name(), reason);
         let layout = layouts
             .get(&TableId::derive(index.on()))
-            .ok_or(unsupported(
-                "indexes over records are not lowered yet; index an entity",
-            ))?;
+            .ok_or(unsupported("an index requires a branch entity layout"))?;
         let table = layout.table;
         let mut extract =
             |aspect: SchemaAspectId, extractor: Extractor, builder: SchemaBuilder| match extracted
@@ -108,30 +106,14 @@ pub(super) fn lower_indexes(
                 amount,
                 unit,
             } => {
-                let Some(super::ClassSide::Child { via, owner: class }) = layout.class else {
+                let Some(super::ClassSide::Child { owner: class, .. }) = layout.class else {
                     return Err(unsupported("a group requires a co-disclosed child"));
                 };
-                let mut sources = [SchemaAspectId::new(0); 3];
-                for (target, field) in sources.iter_mut().zip([owner, bucket, amount]) {
-                    let at = usize::from(field);
-                    let slot = layout.slot(at)?;
-                    let valid = layout.fields.get(at).is_some_and(|f| {
-                        f.shape().policy() == FieldPolicy::Open
-                            && !f.shape().is_optional()
-                            && !f.shape().is_multikey()
-                            && f.derivation().is_none()
-                            && f.formula().is_none()
-                            && if field == owner {
-                                via == at && f.shape().target().map(TableId::derive) == Some(class)
-                            } else {
-                                f.identity() == <i64 as worth_query_decl::FieldType>::IDENTITY
-                            }
-                    });
-                    if slot.members.is_some() || !valid {
-                        return Err(unsupported("invalid group source"));
-                    }
-                    *target = slot.aspect;
-                }
+                let sources = [
+                    layout.aspect_of(usize::from(owner))?,
+                    layout.aspect_of(usize::from(bucket))?,
+                    layout.aspect_of(usize::from(amount))?,
+                ];
                 let aspect = aspect_id(index.name(), "group_sum", position);
                 builder = builder.index(IndexDecl::GroupSum {
                     aspect,

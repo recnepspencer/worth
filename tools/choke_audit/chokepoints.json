@@ -501,10 +501,9 @@
       "match": {"kind": "reference", "names": ["parent_grant"]},
       "allow": [
         {"dir": "crates/worth-authz/src"},
-        {"file": "crates/worth-relational/src/constraints/grant_rows.rs", "fn": "grant_cell"},
-        {"file": "crates/worth-relational/src/constraints/branch_plane.rs", "fn": "ForkGrantCeiling::clamp"}
+        {"file": "crates/worth-relational/src/constraints/grant_rows.rs", "fn": "grant_cell"}
       ],
-      "why": "reads a grant's parent outside `worth-authz` and the two field-by-field copies of a grant row (its cell codec and a fork's clamped copy); whether a delegated grant stands is `Authorizer::delegated_rights` alone, every ancestor's window, delegability and grantor standing included, and `Governance::grant_stands` answers it for an application. `Grant::is_delegated` says only that a parent exists"
+      "why": "reads a grant's parent outside `worth-authz` and the grant cell codec; whether a delegated grant stands is `Authorizer::delegated_rights` alone, every ancestor's window, delegability and grantor standing included, and `Governance::grant_stands` answers it for an application. `Grant::is_delegated` says only that a parent exists"
     },
     {
       "id": "signal-graph-owner",

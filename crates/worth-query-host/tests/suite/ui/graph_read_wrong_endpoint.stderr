@@ -47,7 +47,7 @@ error[E0308]: mismatched types
 error[E0271]: type mismatch resolving `<StoredIn as WorthRelation>::To == Part`
   --> tests/suite/ui/graph_read_wrong_endpoint.rs:67:24
    |
-67 |     let _ = pin.walk::<StoredIn>(part, WalkDirection::Out, WalkLimit::UNBOUNDED);
+67 |     let _ = pin.walk::<StoredIn>(part, EdgeDirection::Out, WalkLimit::UNBOUNDED);
    |                        ^^^^^^^^ type mismatch resolving `<StoredIn as WorthRelation>::To == Part`
    |
 note: expected this to be `Part`

@@ -97,3 +97,25 @@ fn floats_order_numerically_with_one_nan_above_everything() {
     let negative_nan = CanonicalF64::from_f64(-f64::NAN);
     assert_eq!(negative_nan, CanonicalF64::from_f64(f64::NAN));
 }
+
+#[test]
+fn unsigned_index_keys_preserve_scalar_order_across_zero() {
+    let times = [i64::MIN, -1, 0, 1, i64::MAX].map(Timestamp::from_unix_micros);
+    let ranks = times.map(Timestamp::sort_rank);
+    assert!(ranks.windows(2).all(|pair| pair[0] < pair[1]));
+    assert_eq!(ranks.map(Timestamp::from_sort_rank), times);
+    let floats = [
+        f64::NEG_INFINITY,
+        -1.0,
+        -0.0,
+        0.0,
+        1.0,
+        f64::INFINITY,
+        f64::NAN,
+    ]
+    .map(CanonicalF64::from_f64);
+    assert!(floats
+        .map(CanonicalF64::sort_rank)
+        .windows(2)
+        .all(|pair| pair[0] < pair[1]));
+}

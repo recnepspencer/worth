@@ -1,5 +1,4 @@
-//! Disclosed index reads: BM25 ranking, spatial and ordered index probes
-//! and arenas. Hidden rows never reach a score or a probe's answer.
+//! Disclosed index reads: BM25 ranking, spatial and ordered index probes. Hidden rows never reach a score or a probe's answer.
 //!
 //! An index probe narrows to the index's candidate rows only when every
 //! indexed field is [`FieldPolicy::Open`], decided from the schema before
@@ -9,18 +8,15 @@
 //! narrowed path the number of rows projected follows the index's answer
 //! over open values; which path runs never depends on stored data.
 
-use std::collections::BTreeSet;
 use std::ops::{Range, RangeBounds};
-use std::sync::Arc;
 
-use worth_authz::{DisclosedField, FieldAccess, FieldPolicy, RankedRow, RowShape};
+use worth_authz::{DisclosedField, FieldPolicy, RankedRow, RowShape};
 use worth_id::{EntityId, SchemaAspectId};
 use worth_ptree::Aabb;
 use worth_value::Value;
 
-use super::lookup::DisclosedLookup;
 use super::{DisclosedFields, ReadView};
-use crate::indexes::{aabb_of, corpus_error, Arena, IndexQuery, KeyRange};
+use crate::indexes::{aabb_of, corpus_error, IndexQuery, KeyRange};
 use crate::regions::Lane;
 use crate::rows::{aspect_key, directory_range, DirectoryRow, RowKey, Scope, StoredCell, NO_ITEM};
 use crate::Error;
@@ -209,42 +205,6 @@ impl ReadView {
                 .filter(|key| range.contains(key)))
         })
         .map(entity_ids)
-    }
-
-    /// The dense arena of `aspect` in `cluster`, holding only the visible
-    /// entities that disclose every one of its fields.
-    pub fn arena(&self, aspect: SchemaAspectId, cluster: u64) -> Result<Option<Arc<Arena>>, Error> {
-        let Some(part) = self
-            .selected
-            .snapshot
-            .indexes
-            .arena(&self.schema, aspect, cluster)?
-        else {
-            return Ok(None);
-        };
-        let shape = self.shape(aspect)?;
-        let fields = 0..part.width();
-        let kept: BTreeSet<EntityId> = self.disclose(|disclosure| {
-            let mut kept = BTreeSet::new();
-            for &entity in part.entities() {
-                let DisclosedLookup::Visible(at) = self.locate_in(entity, disclosure)? else {
-                    continue;
-                };
-                let row = disclosure.row(at.row(), &shape)?;
-                let discloses = row.is_visible()
-                    && fields
-                        .clone()
-                        .all(|field| row.field_access(field) == FieldAccess::Observed);
-                if discloses {
-                    kept.insert(entity);
-                }
-            }
-            Ok(kept)
-        })?;
-        if kept.len() == part.entities().len() {
-            return Ok(Some(part));
-        }
-        Ok(Some(Arc::new(part.retain(|entity| kept.contains(&entity)))))
     }
 }
 

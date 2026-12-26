@@ -130,18 +130,6 @@ impl Entry {
     }
 }
 
-/// Whether `name` obeys the persisted-name law `worth_query_decl` enforces
-/// at assembly: lowercase dotted identifiers such as `acme.account`.
-pub(crate) fn is_persisted_name(name: &str) -> bool {
-    !name.is_empty()
-        && name.split('.').all(|part| {
-            part.starts_with(|c: char| c.is_ascii_lowercase())
-                && part
-                    .chars()
-                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
-        })
-}
-
 /// The entries of every `#[worth(...)]` attribute on one item.
 pub(crate) struct Attrs {
     entries: Vec<Entry>,
@@ -267,18 +255,27 @@ impl Attrs {
     }
 
     /// Every `linked(Relation, Target::FIELD)` as its declared input.
-    pub(crate) fn linked(&mut self) -> Result<Vec<TokenStream>> {
-        let inputs = self.take_all("linked").into_iter().map(|entry| {
+    pub(crate) fn linked(&mut self, through: bool) -> Result<Vec<TokenStream>> {
+        let mut linked = Vec::new();
+        for entry in self.take_all("linked") {
             let args = entry.names()?;
-            let [relation, field] = args.as_slice() else {
+            linked.push(match args.as_slice() {
+            [relation, field] => {
+                quote!(::worth_query_decl::ProducerDecl::linked_field::<#relation, _, _>(#field))
+            }
+            [out, back, field] if through => {
+                quote!(::worth_query_decl::ProducerDecl::linked_through::<#out, #back, _, _>(#field))
+            }
+            _ if !through=>return Err(Error::new(entry.span(),"write linked(Relation, Target::FIELD)")),
+            _ => {
                 return Err(Error::new(
                     entry.span(),
-                    "write linked(Relation, Target::FIELD)",
-                ));
-            };
-            Ok(quote!(::worth_query_decl::ProducerDecl::linked_field::<#relation,_,_>(#field)))
+                    "write linked(Relation, Target::FIELD) or linked(Relation, Back, Source::FIELD)",
+                ))
+            }
         });
-        inputs.collect()
+        }
+        Ok(linked)
     }
 
     pub(crate) fn version(&mut self) -> Result<u16> {

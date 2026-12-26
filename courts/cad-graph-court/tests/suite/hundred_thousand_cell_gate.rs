@@ -1,6 +1,6 @@
 //! The 100k-cell gate: a synthetic graph of 100,000 cells (10,000 in debug
 //! builds) and the costs a modeller pays on it — O(log N) range summaries,
-//! a 2,000-row batch commit, sub-millisecond spatial queries and arena
+//! a 2,000-row batch commit, sub-millisecond spatial queries and reading
 //! updates, a diff and an undo. Run with `--release --nocapture` to read
 //! the numbers.
 
@@ -121,9 +121,9 @@ fn a_hundred_thousand_cell_graph_meets_its_gates() {
     let ((_, undo_time), undo) = allocations_during(|| timed(|| home.undo(MAIN, None).unwrap()));
     let ((_, redo_time), redo) = allocations_during(|| timed(|| home.redo(MAIN, None).unwrap()));
 
-    // One arena reading updated, and the arena read back.
+    // One reading updated.
     let target = bodies[0].vertices[1];
-    let arena_update = median(
+    let reading_update = median(
         (0..21_i64)
             .map(|at| {
                 timed(|| {
@@ -136,9 +136,6 @@ fn a_hundred_thousand_cell_graph_meets_its_gates() {
             })
             .collect(),
     );
-    let view = home.view(MAIN, reader, None).unwrap();
-    let (arena, arena_read) = timed(|| view.arena(READING, 0).unwrap().unwrap());
-    assert_eq!(arena.entities().len(), RING);
 
     println!("| gate | value |");
     println!("|---|---|");
@@ -160,16 +157,15 @@ fn a_hundred_thousand_cell_graph_meets_its_gates() {
         "| redo of the batch | {redo_time:?}, {} allocations, {} bytes |",
         redo.count, redo.bytes
     );
-    println!("| one arena update commit (median of 21) | {arena_update:?} |");
-    println!("| arena read of one body | {arena_read:?} |");
+    println!("| one reading update commit (median of 21) | {reading_update:?} |");
     if !cfg!(debug_assertions) {
         assert!(
             spatial < Duration::from_millis(1),
             "spatial query {spatial:?}"
         );
         assert!(
-            arena_update < Duration::from_millis(1),
-            "arena update {arena_update:?}"
+            reading_update < Duration::from_millis(1),
+            "reading update {reading_update:?}"
         );
     }
 }

@@ -41,12 +41,7 @@ impl Bounds {
 }
 
 fn ordered(x: f64) -> u64 {
-    let bits = (x + 0.0).to_bits();
-    if bits >> 63 == 0 {
-        bits ^ (1 << 63)
-    } else {
-        !bits
-    }
+    crate::CanonicalF64::from_f64(x + 0.0).sort_rank()
 }
 pub(super) fn signed(x: i64) -> u64 {
     x.cast_unsigned() ^ (1 << 63)

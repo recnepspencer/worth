@@ -188,7 +188,6 @@ crates/worth-query-decl/src/decl/action.rs decl::action::EffectPosture EffectPos
 crates/worth-query-decl/src/decl/action.rs reference EffectPosture
 crates/worth-query-decl/src/decl/mod.rs reference EffectPosture
 crates/worth-query-decl/src/lib.rs reference EffectPosture
-crates/worth-query-host/src/config/mod.rs config::HomeConfig EffectRetry
 crates/worth-query-host/src/config/mod.rs config::HomeConfig::effect_retry EffectRetry
 crates/worth-query-host/src/effects.rs effects::HomeEffectLedger::dead_letters EffectRecord dead_letters dead_letters
 crates/worth-query-host/src/effects.rs effects::HomeEffectLedger::drive_effects drive_effects drive_effects
@@ -364,7 +363,7 @@ crates/worth-relational/src/commit/observations.rs reference ObservationRevision
 crates/worth-relational/src/commit/seal.rs commit::seal::Prepared Observations
 crates/worth-relational/src/commit/seal.rs commit::seal::seal EffectPosture
 crates/worth-relational/src/commit/splice.rs commit::splice::apply_home EffectRecord EffectState EffectState KeyedReceiptRow
-crates/worth-relational/src/commit/splice.rs reference EffectRecord EffectState KeyedReceiptRow
+crates/worth-relational/src/commit/splice.rs reference EffectState KeyedReceiptRow
 crates/worth-relational/src/commit/stage.rs commit::stage::stage_commit EffectPosture
 crates/worth-relational/src/commit/stages.rs commit::stages::check_effect_posture EffectPosture
 crates/worth-relational/src/commit/stages.rs commit::stages::check_preview_changes EffectPosture
@@ -372,8 +371,6 @@ crates/worth-relational/src/commit/tx.rs commit::tx::Tx Observations
 crates/worth-relational/src/effects/inbound.rs effects::inbound::Inbound EffectState
 crates/worth-relational/src/effects/inbound.rs effects::inbound::report EffectRecord EffectRecord EffectState InFlight
 crates/worth-relational/src/effects/inbound.rs reference EffectRecord EffectState
-crates/worth-relational/src/effects/mod.rs effects::EffectRecord EffectRecord EffectState
-crates/worth-relational/src/effects/mod.rs effects::EffectRecord::cell EffectRecord
 crates/worth-relational/src/effects/mod.rs effects::dispose EffectState
 crates/worth-relational/src/effects/mod.rs reference EffectRecord EffectRetry EffectState
 crates/worth-relational/src/effects/record.rs effects::record::EffectRecord EffectRecord EffectState

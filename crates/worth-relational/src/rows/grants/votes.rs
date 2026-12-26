@@ -31,10 +31,6 @@ fn prefix(subject: EntityId, aspect: u32) -> RowKey {
     )
 }
 
-fn ordered(at: Timestamp) -> u64 {
-    at.unix_micros().cast_unsigned() ^ (1 << 63)
-}
-
 // In the private overlay, low Home clusters are disjoint from HomeGrants.
 // Pack the subject generation, built-in ability bit and polarity there.
 // The remaining subject prefix precedes the full ordered expiry, then
@@ -115,7 +111,7 @@ impl Grants {
             };
             for lane in lanes(&grant.rights) {
                 edit(match grant.expires_at {
-                    Some(end) => expiring(grant.subject, lane, grant.allow, ordered(end)),
+                    Some(end) => expiring(grant.subject, lane, grant.allow, end.sort_rank()),
                     None => vote(grant.subject, lane, grant.allow, conditional),
                 });
             }
@@ -160,7 +156,7 @@ impl RowSpace {
         for &subject in subjects {
             let mut found = false;
             let unbounded = vote(subject, lane, allow, true).items_range();
-            let finite = ordered(at).checked_add(1).map(|start| {
+            let finite = at.sort_rank().checked_add(1).map(|start| {
                 let low = expiring(subject, lane, allow, start);
                 let high = expiring(subject, lane, allow, u64::MAX);
                 low..=*high.items_range().end()

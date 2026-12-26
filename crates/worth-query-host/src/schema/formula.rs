@@ -38,10 +38,11 @@ struct RowCells {
 /// Declares every formula field's value aspect, then every derived and
 /// formula field's derived output.
 pub(super) fn lower_formulas(
-    entities: &'static [EntityDecl],
+    program: &ProgramDecl,
     layouts: &mut BTreeMap<TableId, EntityLayout>,
     mut builder: SchemaBuilder,
 ) -> Result<SchemaBuilder, Error> {
+    let entities = program.parts().entities;
     let branch = || entities.iter().filter(|e| e.scope() == RowScope::Branch);
     for entity in branch() {
         let Some(layout) = layouts.get_mut(&entity.table()) else {
@@ -62,13 +63,7 @@ pub(super) fn lower_formulas(
             let cells = Arc::clone(&cells);
             let aspect = cells.values.get(index).map(|slot| slot.aspect);
             let aspect = aspect.ok_or(Error::unsupported(field.name(), "a declared field"));
-            if let Some(source) = field.derivation() {
-                let formula = Formula::admit(entities, entity, index, source).map_err(|_| {
-                    Error::unsupported(
-                        field.name(),
-                        "a derived field's expression admits at assembly",
-                    )
-                })?;
+            if let Some(formula) = program.derivation(entity.name(), index).cloned() {
                 if let Some(layout) = layouts.get_mut(&entity.table()) {
                     layout.derivations.insert(index, formula.clone());
                 }

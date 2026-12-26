@@ -1,9 +1,0 @@
-error[E0502]: cannot borrow `*ctx` as mutable because it is also borrowed as immutable
- --> tests/suite/ui/job_checkpoint.rs:5:5
-  |
-4 |     let work = ctx.work();
-  |                --- immutable borrow occurs here
-5 |     ctx.checkpoint(b"speculative")?;
-  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ mutable borrow occurs here
-6 |     work.check_stop()?;
-  |     ---- immutable borrow later used here

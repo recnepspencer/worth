@@ -1,7 +1,7 @@
 //! Walks, reachability and persistent names through the reader's
 //! disclosure.
 
-use worth_query_host::{Acted, NameSelection, ResolvedName, Run, WalkDirection, WalkLimit};
+use worth_query_host::{Acted, EdgeDirection, NameSelection, ResolvedName, Run, WalkLimit};
 
 use super::fixture::{editor_home, entrant, part, text, Attached, Edit, Holds, Mount};
 
@@ -22,7 +22,7 @@ fn walks_and_reachability_follow_declared_relations() {
         .0;
     let pin = editor.pin().unwrap();
     let walked = pin
-        .walk::<Attached>(a, WalkDirection::Out, WalkLimit::UNBOUNDED)
+        .walk::<Attached>(a, EdgeDirection::Out, WalkLimit::UNBOUNDED)
         .unwrap();
     let reached: Vec<_> = walked
         .steps()

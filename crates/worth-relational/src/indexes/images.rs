@@ -63,7 +63,7 @@ impl Posted {
                 let fields = cell.materialize(rows.pages())?;
                 image_of(schema, &decl, &fields, rows.pages())?
             }
-            IndexDecl::GroupSum { .. } | IndexDecl::Text { .. } | IndexDecl::Arena { .. } => None,
+            IndexDecl::GroupSum { .. } | IndexDecl::Text { .. } => None,
         };
         let Some(at) = at else { return Ok(None) };
         Self::ranked(schema, rows, id, (Vec::new(), at)).map(Some)
@@ -128,7 +128,7 @@ fn image_of(
             .and_then(Value::ordered_key)
             .map(ImageAt::Key),
         IndexDecl::Spatial { .. } => Some(ImageAt::Grid(aabb_of(fields)?)),
-        IndexDecl::Text { .. } | IndexDecl::Arena { .. } | IndexDecl::GroupSum { .. } => None,
+        IndexDecl::Text { .. } | IndexDecl::GroupSum { .. } => None,
     })
 }
 

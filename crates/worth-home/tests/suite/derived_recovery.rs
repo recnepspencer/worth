@@ -12,7 +12,7 @@ use worth_authz::{FieldPolicy, RebacPolicy};
 use worth_home::Home;
 use worth_id::{EntityId, SchemaAspectId, TableId};
 use worth_relational::{
-    AspectDecl, DerivedDecl, DerivedOutput, Error, IndexDecl, IndexQuery, Schema, WalkDirection,
+    AspectDecl, DerivedDecl, DerivedOutput, EdgeDirection, Error, IndexDecl, IndexQuery, Schema,
     MAIN,
 };
 use worth_store::{RamDisk, RamMedia};
@@ -68,7 +68,7 @@ fn schema(calls: &Arc<AtomicUsize>) -> Schema {
                 if input == OTHER {
                     return Ok(DerivedOutput::Inline(fields.to_vec()));
                 }
-                let children = r.neighbors(ITEMS.via, WalkDirection::In, id)?;
+                let children = r.neighbors(ITEMS.via, EdgeDirection::In, id)?;
                 let hits = r.probe_owned(id, LIMITS, IndexQuery::Stab(Value::Int(5)))?;
                 let mut sum = 0;
                 r.scan_cluster(id.slot(), LIMITS, |_, fields| {

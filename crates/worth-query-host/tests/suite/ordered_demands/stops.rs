@@ -54,7 +54,7 @@ fn afterwards(s: &Session<Assembly>) -> (u64, Vec<u64>) {
 fn a_cancelled_batch_refuses_and_leaves_no_answer_that_carried_on() {
     for count in [0, 4] {
         let (home, s) = assembly(workers(count));
-        let job = s.compute_job("cancelled", budget(1_000, 1 << 20)).unwrap();
+        let job = s.compute_job(budget(1_000, 1 << 20)).unwrap();
         let cancel = job.cancellation();
         let mut seen = None;
         let stopped = job.run(|ctx| {
@@ -78,7 +78,7 @@ fn a_batch_past_its_budget_stops_where_a_serial_one_does() {
     let observe = |count| {
         let (_home, s) = assembly(workers(count));
         // The first two children fit, the third passes the ceiling.
-        let job = s.compute_job("tight", budget(5, 1 << 20)).unwrap();
+        let job = s.compute_job(budget(5, 1 << 20)).unwrap();
         let mut seen = None;
         let stopped = job.run(|ctx| {
             let answer = tolerant(ctx, &mut seen, |_, work, key| {
@@ -94,7 +94,7 @@ fn a_batch_past_its_budget_stops_where_a_serial_one_does() {
         assert_eq!(afterwards(&s).0, 10, "the handled refusal was not kept");
         // Ample for each child alone, so a worker may finish the third one
         // early. It still counts in demand order.
-        let job = s.compute_job("again", budget(5, 1 << 20)).unwrap();
+        let job = s.compute_job(budget(5, 1 << 20)).unwrap();
         let spent = job.run(|ctx| tolerant(ctx, &mut None, |_, _, _| panic!("kept")));
         assert_eq!(spent.unwrap().1.work_units(), 0, "warm answers are free");
     };
@@ -107,7 +107,7 @@ fn a_batch_past_its_budget_stops_where_a_serial_one_does() {
 fn a_batch_charges_the_request_the_same_on_any_number_of_workers() {
     let spent = |count| {
         let (_home, s) = assembly(workers(count));
-        let job = s.compute_job("metered", budget(1_000, 1 << 20)).unwrap();
+        let job = s.compute_job(budget(1_000, 1 << 20)).unwrap();
         let (sum, ledger) = job
             .run(|ctx| {
                 tolerant(ctx, &mut None, |_, work, key| {

@@ -12,6 +12,7 @@ mod admission;
 mod names;
 mod pairs;
 mod paths;
+mod settled;
 pub use pairs::{DetailReads, PairReads};
 pub use paths::{Below, PathReads, PathStep, Reached};
 mod ranks;
@@ -217,12 +218,6 @@ impl ProducerRegistry {
         } = registration;
         let name = decl.name();
         self.admit(program, decl, subject)?;
-        if !decl.automatic_stage() && !decl.upstream().is_empty() {
-            return Err(Error::unsupported(
-                name,
-                "after requires automatic ranked stages",
-            ));
-        }
         if !program.parts().producers.contains(decl)
             || (*production == Production::Scalar) != decl.emitted().next().is_none()
         {

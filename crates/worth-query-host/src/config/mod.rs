@@ -46,25 +46,16 @@ impl std::fmt::Debug for CursorKey {
 /// The configuration a [`Home`](crate::Home) opens with.
 #[derive(Clone)]
 pub struct HomeConfig {
-    pub(crate) home: HomeId,
-    pub(crate) clock: Arc<dyn Clock>,
+    pub(crate) engine: worth_home::HomeConfig,
     pub(crate) execution_budget: ExecutionBudget,
     pub(crate) max_job_budget: ExecutionBudget,
-    pub(crate) workers: ExecutionRequestPolicy,
     pub(crate) budget: StorageBudgetEnvelope,
-    pub(crate) cache_pool: Option<SharedCachePool>,
-    pub(crate) live_capacity: NonZeroUsize,
     pub(crate) change_bytes: u64,
     pub(crate) recent_steps: usize,
-    pub(crate) fresh_auth: Option<AuthChallengePolicy>,
     pub(crate) actions: Vec<(&'static str, AuthChallengePolicy)>,
     pub(crate) cursor_key: CursorKey,
     pub(crate) transitions: Option<Ability>,
     pub(crate) memo_budget: MemoBudget,
-    effect_retry: Option<crate::EffectRetry>,
-    pub(crate) rollout: RolloutPosture,
-    max_commit_bytes: u64,
-    tail_fence: TailFence,
 }
 
 const MIB: u64 = 1 << 20;
@@ -85,25 +76,16 @@ impl HomeConfig {
     /// default page-cache envelope.
     pub fn new(home: HomeId, clock: Arc<dyn Clock>, cursor: CursorKey) -> Self {
         Self {
-            home,
-            clock,
-            workers: ExecutionRequestPolicy::Serial,
+            engine: worth_home::HomeConfig::new(home, clock).live_capacity(LIVE_CAPACITY),
             execution_budget: unbounded_budget(),
             max_job_budget: MAX_JOB_BUDGET,
             budget: StorageBudgetEnvelope::default(),
-            cache_pool: None,
-            live_capacity: LIVE_CAPACITY,
             change_bytes: MIB,
             recent_steps: 256,
-            fresh_auth: None,
             actions: Vec::new(),
             cursor_key: cursor,
             transitions: None,
             memo_budget: MemoBudget::default(),
-            rollout: RolloutPosture::default(),
-            effect_retry: None,
-            max_commit_bytes: worth_store::DEFAULT_MAX_COMMIT_BYTES,
-            tail_fence: TailFence::ManifestPinned,
         }
     }
 
@@ -139,8 +121,8 @@ impl HomeConfig {
     /// bound to. Checked when the home opens, never at first use.
     pub(crate) fn check(&self, program: &worth_query_decl::ProgramDecl) -> Result<(), Error> {
         if self
-            .fresh_auth
-            .as_ref()
+            .engine
+            .authentication()
             .is_some_and(|policy| !policy.is_bound())
         {
             return Err(Error::Unsupported {
@@ -164,7 +146,7 @@ impl HomeConfig {
 
     #[must_use]
     pub fn workers(mut self, policy: ExecutionRequestPolicy) -> Self {
-        self.workers = policy;
+        self.engine = self.engine.workers(policy);
         self
     }
 
@@ -196,14 +178,14 @@ impl HomeConfig {
     /// many homes of one process stay within one budget.
     #[must_use]
     pub fn cache_pool(mut self, pool: SharedCachePool) -> Self {
-        self.cache_pool = Some(pool);
+        self.engine = self.engine.cache_pool(pool);
         self
     }
 
     /// How many unread commits one live subscription retains.
     #[must_use]
     pub fn live_capacity(mut self, capacity: NonZeroUsize) -> Self {
-        self.live_capacity = capacity;
+        self.engine = self.engine.live_capacity(capacity);
         self
     }
 
@@ -228,7 +210,7 @@ impl HomeConfig {
     /// Reveals require [`AuthChallengePolicy::single_use`].
     #[must_use]
     pub fn fresh_auth(mut self, policy: AuthChallengePolicy) -> Self {
-        self.fresh_auth = Some(policy);
+        self.engine = self.engine.fresh_auth(Some(policy));
         self
     }
 
@@ -268,7 +250,7 @@ impl HomeConfig {
     /// is treated until it is reconciled; `Ratchet` by default.
     #[must_use]
     pub fn rollout(mut self, posture: RolloutPosture) -> Self {
-        self.rollout = posture;
+        self.engine = self.engine.rollout(posture);
         self
     }
 
@@ -276,7 +258,7 @@ impl HomeConfig {
     /// or more is stored outside the record, which holds its reference.
     #[must_use]
     pub fn with_max_commit_bytes(mut self, bytes: u64) -> Self {
-        self.max_commit_bytes = bytes;
+        self.engine = self.engine.with_max_commit_bytes(bytes);
         self
     }
 
@@ -284,42 +266,28 @@ impl HomeConfig {
     /// keep their durable version.
     pub fn effect_retry(mut self, policy: crate::EffectRetry) -> Result<Self, Error> {
         policy.validate_at(
-            self.clock
+            self.engine
+                .clock()
                 .wall()
                 .map_err(|_| worth_relational::Error::TimeUnavailable)?,
         )?;
-        self.effect_retry = Some(policy);
+        self.engine = self.engine.effect_retry(policy);
         Ok(self)
     }
 
     /// How strict receipts fence the WAL tail (default [`TailFence::ManifestPinned`]).
     #[must_use]
     pub fn tail_fence(mut self, fence: TailFence) -> Self {
-        self.tail_fence = fence;
+        self.engine = self.engine.tail_fence(fence);
         self
     }
 
     /// The home's clock.
     pub fn clock(&self) -> &Arc<dyn Clock> {
-        &self.clock
+        self.engine.clock()
     }
 
     pub(crate) fn relational(&self) -> worth_home::HomeConfig {
-        let config = worth_home::HomeConfig::new(self.home, self.clock.clone())
-            .fresh_auth(self.fresh_auth)
-            .workers(self.workers)
-            .cache_pool(
-                self.cache_pool
-                    .clone()
-                    .unwrap_or_else(|| SharedCachePool::new(self.budget)),
-            )
-            .live_capacity(self.live_capacity)
-            .with_max_commit_bytes(self.max_commit_bytes)
-            .tail_fence(self.tail_fence)
-            .rollout(self.rollout);
-        match self.effect_retry {
-            Some(policy) => config.effect_retry(policy),
-            None => config,
-        }
+        self.engine.clone().default_cache(self.budget)
     }
 }

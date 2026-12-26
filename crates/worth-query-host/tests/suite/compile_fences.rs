@@ -22,7 +22,7 @@ const EVOLVING_BYTE_UI_FILES: [&str; 4] = [
     "group_by_an_evolving_key.rs",
 ];
 
-const CHECK_ONLY_UI_FILES: [&str; 60] = [
+const CHECK_ONLY_UI_FILES: [&str; 59] = [
     "overlap_on_number.rs",
     "backup_archive.rs",
     "backup_audit.rs",
@@ -56,7 +56,6 @@ const CHECK_ONLY_UI_FILES: [&str; 60] = [
     "graph_read_wrong_endpoint.rs",
     "group_access.rs",
     "group_by_wrong_entity_field.rs",
-    "job_checkpoint.rs",
     "memo_writer_doors.rs",
     "merge_choosers.rs",
     "merge_escape.rs",

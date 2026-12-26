@@ -8,7 +8,7 @@ use worth_query_decl::{
     decode_atomic, EntityDecl, EntityRef, FieldRef, FieldType, IndexDecl, IndexProbe, LinkedInput,
     ProducerDecl, RelationDecl, WorthEntity, WorthIndex, WorthProducer, WorthRelation,
 };
-use worth_relational::{DerivedReads, Unproduced, WalkDirection};
+use worth_relational::{DerivedReads, EdgeDirection, Unproduced};
 
 use crate::schema::EntityLayout;
 
@@ -260,7 +260,7 @@ impl<'p, 'r, 'g> ProducerReads<'p, 'r, 'g> {
         from: EntityRef<R::From>,
     ) -> Result<Vec<EntityRef<R::To>>, Unproduced> {
         self.layout(from)?;
-        self.adjacent::<R, R::To>(from.id(), WalkDirection::Out)
+        self.adjacent::<R, R::To>(from.id(), EdgeDirection::Out)
     }
 
     /// Direct sources, with the same disclosure as [`Self::neighbors`].
@@ -269,13 +269,13 @@ impl<'p, 'r, 'g> ProducerReads<'p, 'r, 'g> {
         to: EntityRef<R::To>,
     ) -> Result<Vec<EntityRef<R::From>>, Unproduced> {
         self.layout(to)?;
-        self.adjacent::<R, R::From>(to.id(), WalkDirection::In)
+        self.adjacent::<R, R::From>(to.id(), EdgeDirection::In)
     }
 
     fn adjacent<R: WorthRelation, E: WorthEntity>(
         &mut self,
         id: EntityId,
-        direction: WalkDirection,
+        direction: EdgeDirection,
     ) -> Result<Vec<EntityRef<E>>, Unproduced> {
         let relation = R::RELATION;
         if !self.inputs.relations.contains(&relation) || relation.is_identifiable() {

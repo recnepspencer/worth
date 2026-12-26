@@ -173,9 +173,9 @@ impl Admitted {
         let reading = Reading {
             pinned,
             matcher,
-            order: Arc::new(query::order(matcher.decl)),
+            order: Arc::new(matcher.decl.row_order()),
             work: issue_root_work(
-                pinned.core.config.workers,
+                pinned.core.config.engine.worker_policy(),
                 pinned.core.config.execution_budget,
                 CancellationSource::new().token(),
             ),

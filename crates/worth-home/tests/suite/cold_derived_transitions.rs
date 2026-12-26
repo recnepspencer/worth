@@ -11,8 +11,8 @@ use worth_authz::{Ability, FieldPolicy, RebacPolicy};
 use worth_home::{CommitOutcome, ForkNote, MergeOptions};
 use worth_id::{SchemaAspectId, ScopeKey, TableId};
 use worth_relational::{
-    AspectDecl, ConflictReason, DerivedDecl, DerivedOutput, DurabilityPolicy, Error, RelationDecl,
-    Resolutions, Schema, WalkDirection, MAIN,
+    AspectDecl, ConflictReason, DerivedDecl, DerivedOutput, DurabilityPolicy, EdgeDirection, Error,
+    RelationDecl, Resolutions, Schema, MAIN,
 };
 use worth_store::RamDisk;
 use worth_value::{InlineBytes, Value};
@@ -67,7 +67,7 @@ fn a_concurrent_write_into_a_refreshed_range_does_not_corrupt_cold_parts() {
             Ok(DerivedOutput::Inline(vec![Value::Int(sum)]))
         }))
         .derived(DerivedDecl::tracked(OUT_B, |r, id| {
-            let links = r.neighbors(LINK, WalkDirection::Out, id)?;
+            let links = r.neighbors(LINK, EdgeDirection::Out, id)?;
             Ok(DerivedOutput::Inline(vec![Value::Int(links.len() as i64)]))
         }))
         .build()

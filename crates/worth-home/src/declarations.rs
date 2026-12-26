@@ -52,7 +52,6 @@ impl Declarations {
                         .fixed(&[u8::from(sensitive)])
                         .u64(usize_to_u64(field))
                 }
-                IndexDecl::Arena { .. } => hash.fixed(&[3]).u64(usize_to_u64(source.width())),
                 IndexDecl::Interval { low, high, .. } => hash
                     .fixed(&[4])
                     .u64(usize_to_u64(low))

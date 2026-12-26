@@ -156,7 +156,7 @@ impl ReplicaSite {
         let view = core.open_view(MAIN, Reader::new(principal), None)?;
         if !view
             .view
-            .permits(self.ability, self.target(core.config.home))?
+            .permits(self.ability, self.target(core.config.engine.id()))?
         {
             return Err(Error::ReplicaRole);
         }
@@ -171,7 +171,7 @@ pub struct ReplicaSource<'a, P> {
 }
 impl<P: WorthProgram> Home<P> {
     pub fn replica_source(&self, site: ReplicaSite) -> Result<ReplicaSource<'_, P>, Error> {
-        let binding = site.bind(self.core.config.home, &self.core.program)?;
+        let binding = site.bind(self.core.config.engine.id(), &self.core.program)?;
         Ok(ReplicaSource {
             home: self,
             site,

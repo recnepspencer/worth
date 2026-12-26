@@ -10,7 +10,7 @@ use super::super::history::WALK_BUDGET;
 use super::super::laws::{count, law_of};
 use super::super::{CommitGraph, CommitKind, CommitNode};
 use crate::rows::{aspect_key, Atom, RowKey, RowSpace};
-use crate::schema::{AspectMerge, Schema};
+use crate::schema::{MergeLaw, Schema};
 use crate::Error;
 
 pub(super) type Field = (EntityId, SchemaAspectId);
@@ -25,7 +25,7 @@ pub(super) fn fields<'a>(
     schema: &Schema,
     keys: impl Iterator<Item = &'a RowKey>,
 ) -> BTreeSet<Field> {
-    keys.filter(|key| matches!(law_of(schema, key), Some(AspectMerge::Counter { .. })))
+    keys.filter(|key| matches!(law_of(schema, key), Some(MergeLaw::DeltaSum)))
         .map(field)
         .collect()
 }
@@ -134,10 +134,7 @@ impl<'a> History<'a> {
         for write in node.writes.load()?.iter() {
             let key = field(&write.key);
             let relevant = match discover {
-                Some(schema) => matches!(
-                    law_of(schema, &write.key),
-                    Some(AspectMerge::Counter { .. })
-                ),
+                Some(schema) => matches!(law_of(schema, &write.key), Some(MergeLaw::DeltaSum)),
                 None => write.key.bundled() && self.fields.contains(&key),
             };
             if !relevant || !write.present {

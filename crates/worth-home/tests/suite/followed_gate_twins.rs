@@ -8,9 +8,9 @@ use worth_authz::{Ability, FieldPolicy, GrantTarget};
 use worth_home::Home;
 use worth_id::{BranchId, EntityId, SchemaAspectId, ScopeKey, TableId};
 use worth_relational::{
-    AspectDecl, BranchPolicyDecl, Error, FollowHop, GateDecl, GateLanding, GateReadiness,
-    GateReads, GateRefusal, InvariantFollow, InvariantScope, RelationDecl, Resolutions, Schema,
-    ScopedRow, WalkDirection, MAIN, MAX_FOLLOW_NODES,
+    AspectDecl, BranchPolicyDecl, EdgeDirection, Error, FollowHop, GateDecl, GateLanding,
+    GateReadiness, GateReads, GateRefusal, InvariantFollow, InvariantScope, RelationDecl,
+    Resolutions, Schema, ScopedRow, MAIN, MAX_FOLLOW_NODES,
 };
 use worth_value::{GraphLaw, Value};
 
@@ -52,7 +52,7 @@ fn uses_ready_parts() -> GateDecl {
         .follows(InvariantFollow {
             hops: vec![FollowHop {
                 relation: USES,
-                direction: WalkDirection::Out,
+                direction: EdgeDirection::Out,
                 table: PART,
             }],
             reads: vec![READY],

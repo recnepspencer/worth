@@ -12,14 +12,13 @@
 
 use worth_authz::FieldPolicy;
 use worth_expr::{
-    AdmittedExpression, CompiledExpression, ExpressionDraft, ExpressionFunctionCatalog,
-    ExpressionInputs, ExpressionProfile, ExpressionSchema, ExpressionType, ExpressionTypeName,
+    AdmittedExpression, ExpressionDraft, ExpressionSchema, ExpressionType, ExpressionTypeName,
     ExpressionValue,
 };
 use worth_value::{Value, ValueKind};
 
-use super::{operand_type, EntityDecl};
-use crate::filter::operand_value;
+use super::EntityDecl;
+use crate::filter::BoundExpression;
 use crate::FieldDecl;
 
 /// The record type the owner a row is disclosed with is read through.
@@ -72,9 +71,7 @@ enum Binding {
 /// An admitted formula: compiled, with exactly the fields it reads.
 #[derive(Clone, Debug)]
 pub struct Formula {
-    program: CompiledExpression,
-    schema: ExpressionSchema,
-    profile: ExpressionProfile,
+    expression: BoundExpression,
     slots: Vec<(Box<str>, Binding)>,
     reads: Vec<FormulaRead>,
     kind: ValueKind,
@@ -116,21 +113,30 @@ impl Formula {
             }
             None => None,
         };
-        let all: Vec<usize> = (owner.iter())
-            .flat_map(|(_, owned)| owned.iter().enumerate())
-            .filter(|(_, owned)| readable(owned).is_some())
-            .map(|(index, _)| index)
-            .collect();
-        let scope = owner.map(|(via, owned)| (via, owned, all.as_slice()));
-        let (admitted, _) =
-            admit_in(fields, scope, body, &expected).map_err(|e| e.shifted(offset))?;
+        let draft =
+            ExpressionDraft::parse(body).map_err(|e| FormulaRefusal::from(e).shifted(offset))?;
         let mut used = Vec::new();
-        if let Some((via, _)) = owner.filter(|(via, _)| uses(&admitted, via)) {
-            let read = admitted.operand_fields(via).ok_or_else(|| {
-                FormulaRefusal::whole(format!("a formula reads the owner's fields one by one (`{via}.field`), never the owner whole"))
-            })?;
-            let read = read.into_iter().filter_map(|i| usize::try_from(i).ok());
-            used = read.filter_map(|i| all.get(i).copied()).collect();
+        if let Some((via, owned)) = owner {
+            let names = draft.projected_fields(via)?;
+            used.extend(
+                owned
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, field)| names.contains(field.name()) && readable(field).is_some())
+                    .map(|(index, _)| index),
+            );
+        }
+        let scope = owner.map(|(via, owned)| (via, owned, used.as_slice()));
+        let (admitted, schema) =
+            admit_in(fields, scope, &draft, &expected).map_err(|e| e.shifted(offset))?;
+        if let Some((via, _)) = owner.filter(|(via, _)| uses(&admitted, via))
+            && admitted
+                .operand_fields(via)
+                .is_none_or(|read| read.len() != used.len())
+        {
+            return Err(FormulaRefusal::whole(format!(
+                "a formula reads the owner's fields one by one, never the owner whole ({via})"
+            )));
         }
         if uses(&admitted, target.name()) {
             return Err(FormulaRefusal::whole(format!(
@@ -152,16 +158,10 @@ impl Formula {
             Some(_) => return Err(FormulaRefusal::whole(format!("field policy: `{}` is disclosed more widely than a field its formula reads; declare it as strictly", target.name()))),
             None => return Err(FormulaRefusal::whole("field policy: a secret field, or fields gated differently, never feed a formula")),
         }
-        // Compiled over the owner fields it reads alone, so binding the
-        // owner reads nothing else.
-        let narrowed = owner.filter(|_| !used.is_empty());
-        let scope = narrowed.map(|(via, owned)| (via, owned, used.as_slice()));
-        let (admitted, schema) =
-            admit_in(fields, scope, body, &expected).map_err(|e| e.shifted(offset))?;
         let (mut slots, mut reads) = (Vec::new(), Vec::new());
         for (name, _) in admitted.slots() {
             // The owner operand is named by the row's field naming the owner.
-            let own = match narrowed.is_some_and(|(via, _)| via == name) {
+            let own = match owner.is_some_and(|(via, _)| via == name) {
                 true => None,
                 false => fields.iter().position(|f| f.name() == name),
             };
@@ -182,9 +182,7 @@ impl Formula {
             slots.push((name.into(), binding));
         }
         Ok(Self {
-            program: admitted.compile(),
-            schema,
-            profile: ExpressionProfile::interactive(),
+            expression: BoundExpression::new(&admitted, schema),
             slots,
             reads,
             kind,
@@ -210,25 +208,25 @@ impl Formula {
     pub fn evaluate(&self, values: &[Option<Value>]) -> Result<Value, String> {
         let operand = |name: &str, at: &usize| {
             let value = values.get(*at).and_then(Option::as_ref);
-            let value = value.ok_or_else(|| format!("operand `{name}` is absent"))?;
-            operand_value(name, value).map_err(|error| error.to_string())
+            let value = value.ok_or_else(|| {
+                worth_authz::Error::Expression(format!("operand `{name}` is absent"))
+            })?;
+            BoundExpression::scalar(name, value)
         };
-        let mut inputs = ExpressionInputs::builder(&self.schema);
-        for (name, binding) in &self.slots {
-            let value = match binding {
-                Binding::Value(at) => operand(name, at)?,
-                Binding::Record(ats) => ExpressionValue::record(
-                    (ats.iter())
+        let result = self
+            .expression
+            .evaluate(self.slots.iter().map(|(name, binding)| {
+                let value = match binding {
+                    Binding::Value(at) => operand(name, at),
+                    Binding::Record(ats) => ats
+                        .iter()
                         .map(|at| operand(name, at))
-                        .collect::<Result<_, _>>()?,
-                ),
-            };
-            inputs = inputs
-                .bind(name, value)
-                .map_err(|error| error.to_string())?;
-        }
-        let result = self.program.evaluate(&inputs.build(), &self.profile);
-        let result = result.into_result().map_err(|error| error.to_string())?;
+                        .collect::<Result<_, _>>()
+                        .map(ExpressionValue::record),
+                };
+                (name.as_ref(), value)
+            }))
+            .map_err(|e| e.to_string())?;
         output(self.kind, &result)
             .ok_or_else(|| format!("the formula's value is not a {:?}", self.kind))
     }
@@ -262,20 +260,17 @@ fn readable(field: &FieldDecl) -> Option<ExpressionType> {
     if shape.is_optional() || field.members().is_some() || field.identity().evolves() {
         return None;
     }
-    operand_type(field.formula().unwrap_or(shape.kind()))
+    ExpressionType::from_value_kind(field.formula().unwrap_or(shape.kind())).ok()
 }
 
 fn admit_in(
     fields: &[FieldDecl],
     owner: Option<OwnerScope<'_>>,
-    source: &str,
+    source: &ExpressionDraft,
     expected: &ExpressionType,
 ) -> Result<(AdmittedExpression, ExpressionSchema), FormulaRefusal> {
     let schema = admitted_schema(fields, owner).map_err(FormulaRefusal::whole)?;
-    let profile = ExpressionProfile::interactive();
-    let catalog = ExpressionFunctionCatalog::builder(&schema, profile).build();
-    let admitted =
-        ExpressionDraft::parse(source)?.admit_as(&schema, &catalog, profile, expected)?;
+    let admitted = BoundExpression::admit(source, &schema, Some(expected))?;
     Ok((admitted, schema))
 }
 
@@ -312,7 +307,9 @@ fn result_type(kind: ValueKind) -> Option<ExpressionType> {
         kind,
         ValueKind::Int | ValueKind::UInt | ValueKind::Decimal | ValueKind::Bool
     );
-    computed.then(|| operand_type(kind)).flatten()
+    computed
+        .then(|| ExpressionType::from_value_kind(kind).ok())
+        .flatten()
 }
 
 /// `result` as a stored value of `kind`; `None` for a kind no formula

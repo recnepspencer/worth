@@ -144,7 +144,7 @@ pub use publish::{Dispatch, Probe, ProviderAttempt};
 pub use publish::{DriveReport, EffectDriver, ProviderFence};
 pub use readiness::ApprovalReadiness;
 pub use reconcile::{Reconciled, ReconciliationStatus};
-pub use record_edit::{Bookmark, HistoryLine, RecordChange};
+pub use record_edit::{Bookmark, HistoryLine};
 pub use refs::RefTransaction;
 pub use release::ReleaseFence;
 pub use replay::{CommitNote, ReplayActor, ReplayAs, RevertPlan};

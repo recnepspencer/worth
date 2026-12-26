@@ -81,8 +81,13 @@ error[E0599]: no associated function or constant named `decode` found for struct
 19 |     let _ = EffectRecord::decode;
    |                           ^^^^^^ associated function or constant not found in `EffectRecord`
 
-error[E0599]: no associated function or constant named `cell` found for struct `EffectRecord` in the current scope
+error[E0624]: method `cell` is private
   --> tests/suite/ui/effect_ledger_fields.rs:20:27
    |
 20 |     let _ = EffectRecord::cell;
-   |                           ^^^^ associated function or constant not found in `EffectRecord`
+   |                           ^^^^ private method
+   |
+  ::: $WORKSPACE/crates/worth-relational/src/effects/mod.rs
+   |
+   |     pub(crate) fn cell(&self) -> crate::rows::StoredCell {
+   |     ---------------------------------------------------- private method defined here

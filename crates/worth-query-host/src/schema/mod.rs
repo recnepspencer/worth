@@ -38,8 +38,8 @@ use std::collections::BTreeMap;
 use worth_authz::{Ability, RebacPolicy, RelationKind};
 use worth_id::{SchemaAspectId, TableId};
 use worth_query_decl::{
-    NamedKind, NamingSchemeDecl, ProgramDecl, ProgramParts, QueryDecl,
-    RelationDecl as DeclRelation, RowScope, WorthEntity, WorthNamingScheme,
+    NamingSchemeDecl, ProgramDecl, ProgramParts, QueryDecl, RelationDecl as DeclRelation, RowScope,
+    WorthEntity, WorthNamingScheme,
 };
 use worth_relational::{AspectDecl, DerivedDecl, RelationDecl, Schema};
 
@@ -140,7 +140,7 @@ impl Lowered {
                 homes.insert(decl.name(), HomeLayout::entity(decl));
                 continue;
             }
-            let (layout, aspects) = EntityLayout::lower(decl)?;
+            let (layout, aspects) = EntityLayout::lower(program, decl)?;
             builder = aspects
                 .into_iter()
                 .fold(builder.table(decl.table()), |b, a| b.aspect(a));
@@ -152,7 +152,7 @@ impl Lowered {
             builder = coverage::install(builder, rows, program.indexes(), &layouts)?;
         }
         builder = class::lower_classes(entities, &mut layouts, builder);
-        builder = formula::lower_formulas(entities, &mut layouts, builder)?;
+        builder = formula::lower_formulas(program, &mut layouts, builder)?;
         for decl in entities.iter().filter(|d| d.scope() == RowScope::Branch) {
             let parent = decl.owner().map(|owner| owner.table());
             let layout = layouts
@@ -179,7 +179,7 @@ impl Lowered {
             if decl.is_identifiable() {
                 let table = decl.table();
                 let (layout, aspects) =
-                    EntityLayout::edge_of((decl.name(), table), decl.field_decls())?;
+                    EntityLayout::edge_of(program, (decl.name(), table), decl.field_decls())?;
                 builder = aspects
                     .into_iter()
                     .fold(builder.table(table), |b, a| b.aspect(a));
@@ -201,9 +201,8 @@ impl Lowered {
                 builder.invariant(rule::lower_rule(rule, program, &layouts, lookups.clone())?);
         }
         for declared in policies {
-            builder = builder.branch_policy(policy::lower_policy(
-                declared, entities, &layouts, &lookups,
-            )?);
+            builder =
+                builder.branch_policy(policy::lower_policy(declared, program, &layouts, &lookups)?);
         }
         let mut produced = BTreeMap::new();
         let mut meters = BTreeMap::new();
@@ -352,7 +351,7 @@ impl Lowered {
     pub(crate) fn scheme<E: WorthEntity>(&self, name: &'static str) -> Result<u32, Error> {
         self.schemes
             .get(name)
-            .filter(|(_, decl)| decl.kind() == NamedKind::Entity(E::ENTITY.name()))
+            .filter(|(_, decl)| decl.entity() == E::ENTITY.name())
             .map(|(id, _)| *id)
             .ok_or(Error::Undeclared { name })
     }
@@ -376,9 +375,9 @@ where
     S::Target: WorthEntity,
 {
     let name = S::SCHEME.name();
-    let target = NamedKind::Entity(<S::Target as WorthEntity>::ENTITY.name());
+    let target = <S::Target as WorthEntity>::ENTITY.name();
     (schemes.get(name))
-        .filter(|(_, decl)| *decl == S::SCHEME && decl.kind() == target)
+        .filter(|(_, decl)| *decl == S::SCHEME && decl.entity() == target)
         .map(|(id, _)| *id)
         .ok_or(Error::Undeclared { name })
 }

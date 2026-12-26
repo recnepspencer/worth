@@ -9,7 +9,7 @@ use std::num::NonZeroU8;
 use worth_query_decl::{
     worth_program, Ability, ApprovalRule, ApprovalTrigger, BoundedString, BranchAuthorization,
     BranchGateDecl, BranchPattern, BranchPolicyDecl, BranchProtection, BranchRuleDecl, FieldDecl,
-    Landing, MergeLaw, ProgramDecl, ProgramParts, QuorumExpr, RebacPolicy, ScopeSelect,
+    InvariantScope, Landing, MergeLaw, ProgramDecl, ProgramParts, QuorumExpr, RebacPolicy,
     WorthAbilities, WorthBranch, WorthBranchPolicy, WorthEntity, WorthRow, WorthSchema,
 };
 
@@ -30,8 +30,8 @@ pub struct Item {
     pub cost: i64,
 }
 
-fn whole(_: &Landing) -> ScopeSelect {
-    ScopeSelect::Table
+fn whole(_: &Landing) -> InvariantScope {
+    InvariantScope::Table
 }
 
 const TWO: QuorumExpr = QuorumExpr::AtLeast {
@@ -69,6 +69,12 @@ worth_program! {
 #[test]
 fn a_branch_rule_naming_a_policy_governs_its_branches_by_it() {
     let program = ProgramDecl::of::<Shop>().expect("the program assembles");
+    let condition = program.manual_condition("shop.item", 1).unwrap();
+    let low = worth_query_decl::Value::Int(1);
+    let high = worth_query_decl::Value::Int(2);
+    assert!(condition.escalates([Some(&low), Some(&high), Some(&low)]));
+    assert!(!condition.escalates([Some(&low), Some(&low), Some(&high)]));
+    assert!(program.gate("shop.release", "shop.priced").is_some());
     let main = program.protection_for("main");
     assert_eq!(main.policy(), Some(Release::POLICY.id()));
     assert_eq!(program.protection_for("feature"), BranchProtection::open());

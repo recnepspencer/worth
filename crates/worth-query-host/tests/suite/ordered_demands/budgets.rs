@@ -96,7 +96,7 @@ fn a_run_ahead_that_did_not_count_leaves_no_grandchild_to_find_for_free() {
     ] {
         let run = |count, units| {
             let (home, s) = assembly(workers(count));
-            let job = s.compute_job("family", budget(units, 1 << 20)).unwrap();
+            let job = s.compute_job(budget(units, 1 << 20)).unwrap();
             let ran = job.run(|ctx| family(ctx, durable.then_some(&home), below, count));
             ran.map(|(answer, ledger)| (answer, ledger.work_units()))
                 .map_err(|error| error.stop())
@@ -118,7 +118,7 @@ fn a_demand_repeated_after_a_refused_batch_pays_for_what_ran_ahead_of_it() {
     let spent = |count| {
         let (_home, s) = assembly(workers(count));
         let ahead = AtomicBool::new(false);
-        let job = s.compute_job("repeat", budget(100, 1 << 20)).unwrap();
+        let job = s.compute_job(budget(100, 1 << 20)).unwrap();
         let ran = job.run(|ctx| {
             ctx.snapshot().produce::<Report>(report(), |c| {
                 let batch = |work: &Work, keys: &[[u8; 1]]| {
@@ -240,7 +240,7 @@ fn an_answer_over_a_scopes_spent_budget_is_not_kept_for_an_ampler_one() {
 fn an_answer_over_the_requests_spent_budget_is_not_kept_for_the_next() {
     let (_home, s) = assembly(workers(0));
     let ask = |units| {
-        let job = s.compute_job("plain", budget(units, 1 << 20)).unwrap();
+        let job = s.compute_job(budget(units, 1 << 20)).unwrap();
         job.run(|ctx| {
             ctx.snapshot().produce::<Report>(report(), |c| {
                 let child = Reading::for_rows(b"plain", &[]);

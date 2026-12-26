@@ -8,7 +8,7 @@
 
 use worth_query_decl::{
     worth_program, BoundedString, BranchAuthorization, BranchGateDecl, BranchPolicyDecl, EntityRef,
-    Landing, LandingMove, Principal, RebacPolicy, Scope, ScopeRows, ScopeSelect, Violation,
+    InvariantScope, Landing, Principal, RebacPolicy, RefMove, Scope, ScopeRows, Violation,
     WorthAction, WorthBranch, WorthBranchPolicy, WorthGate, WorthSchema,
 };
 use worth_query_host::{Ability, Acted, Error, GrantTarget, Home, RefusalKind, Run, Session, MAIN};
@@ -43,7 +43,7 @@ impl WorthGate for StaysApproved {
     }
 
     fn check(landing: &Landing, _: &Scope<Doc>, docs: ScopeRows<'_, Doc>) -> Result<(), Violation> {
-        if matches!(landing.movement, LandingMove::Revert | LandingMove::Rewind) {
+        if matches!(landing.movement, RefMove::Revert | RefMove::Rewind) {
             return Ok(());
         }
         for doc in docs.iter() {
@@ -91,8 +91,8 @@ impl WorthGate for FourEyes {
 const STAYS: BranchGateDecl = BranchGateDecl::of::<StaysApproved>();
 const FOUR_EYES: BranchGateDecl = BranchGateDecl::of::<FourEyes>();
 
-fn changed(_: &Landing) -> ScopeSelect {
-    ScopeSelect::Changed
+fn changed(_: &Landing) -> InvariantScope {
+    InvariantScope::Changed
 }
 
 /// Every document a movement leaves has a known state; one it deletes

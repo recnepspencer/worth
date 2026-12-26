@@ -5,7 +5,7 @@ use std::time::Duration;
 use super::fixture::{clock, config_at, principal, OWNER};
 use worth_query_decl::{
     worth_program, BranchAuthorization, BranchGateDecl, BranchPolicyDecl, EntityRef, Landing,
-    LandingMove, RebacPolicy, Scope, ScopeRows, Timestamp, Violation, WorthAction, WorthBranch,
+    RebacPolicy, RefMove, Scope, ScopeRows, Timestamp, Violation, WorthAction, WorthBranch,
     WorthBranchPolicy, WorthGate, WorthSchema,
 };
 use worth_query_host::{
@@ -43,11 +43,11 @@ impl WorthGate for Current {
         for row in rows.iter() {
             if at.now >= row.get(Waiver::EXPIRES)? {
                 let reason = match at.movement {
-                    LandingMove::Commit => "commit",
-                    LandingMove::Merge => "merge",
-                    LandingMove::FastForward => "forward",
-                    LandingMove::Revert => "revert",
-                    LandingMove::Rewind => "rewind",
+                    RefMove::Commit => "commit",
+                    RefMove::Merge => "merge",
+                    RefMove::FastForward => "forward",
+                    RefMove::Revert => "revert",
+                    RefMove::Rewind => "rewind",
                 };
                 return Err(Violation::with_subject(reason, row.id()));
             }

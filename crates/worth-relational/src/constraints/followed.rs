@@ -16,7 +16,7 @@ use worth_id::{EntityId, SchemaAspectId, TableId};
 
 use crate::rows::{aspect_key, directory_key, locate, DirectoryRow, Draft, Edge};
 use crate::schema::{
-    InvariantDecl, InvariantFollow, RowBefore, ScopedRow, WalkDirection, MAX_FOLLOW_NODES,
+    EdgeDirection, InvariantDecl, InvariantFollow, RowBefore, ScopedRow, MAX_FOLLOW_NODES,
 };
 use crate::walks::{draft_path, PathMemo};
 use crate::Error;
@@ -69,8 +69,8 @@ pub(super) fn reach(
                 .filter(|e| e.kind == hop.relation)
             {
                 let near = match hop.direction {
-                    WalkDirection::In => edge.to,
-                    WalkDirection::Out | WalkDirection::Both => edge.from,
+                    EdgeDirection::In => edge.to,
+                    EdgeDirection::Out | EdgeDirection::Both => edge.from,
                 };
                 let before = route.get(..at).unwrap_or_default();
                 back(paths.table, draft, (before, near), subjects)?;
@@ -97,10 +97,10 @@ pub(super) fn reach(
 fn back(
     table: TableId,
     draft: &mut Draft,
-    (hops, from): (&[(u32, WalkDirection)], EntityId),
+    (hops, from): (&[(u32, EdgeDirection)], EntityId),
     subjects: &mut BTreeSet<EntityId>,
 ) -> Result<(), Error> {
-    let reversed: Vec<(u32, WalkDirection)> = (hops.iter().rev())
+    let reversed: Vec<(u32, EdgeDirection)> = (hops.iter().rev())
         .map(|(relation, direction)| (*relation, reverse(*direction)))
         .collect();
     let walked = draft_path(draft, &reversed, from, usize::MAX, None, None)?;
@@ -111,11 +111,11 @@ fn back(
     Ok(())
 }
 
-fn reverse(direction: WalkDirection) -> WalkDirection {
+fn reverse(direction: EdgeDirection) -> EdgeDirection {
     match direction {
-        WalkDirection::Out => WalkDirection::In,
-        WalkDirection::In => WalkDirection::Out,
-        WalkDirection::Both => WalkDirection::Both,
+        EdgeDirection::Out => EdgeDirection::In,
+        EdgeDirection::In => EdgeDirection::Out,
+        EdgeDirection::Both => EdgeDirection::Both,
     }
 }
 

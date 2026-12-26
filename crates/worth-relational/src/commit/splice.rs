@@ -11,7 +11,7 @@ use super::{
 use crate::{
     constraints::drop_plane,
     derived::BranchDerived,
-    effects::{effect_key, EffectIntent, EffectRecord, EffectState, AUDIT_DESTINATION},
+    effects::{effect_key, EffectIntent, EffectState, AUDIT_DESTINATION},
     git::{Attribution, BranchRef, CommitKind, CommitNode, Snapshot},
     pages::Spilled,
     rows::{CommitWrite, KeyedReceiptRow, LoggedWrite, RowChange, SystemCluster, AUTHORED},
@@ -307,7 +307,8 @@ fn apply_home(
     let writes = KeyedReceiptRow::recording(writes, &ids, signed)?;
     let mut changes = changes_of(&root.home_rows, &writes)?;
     for (id, intent) in ids.iter().zip(effects) {
-        let record = EffectRecord {
+        let record = crate::EffectRecord {
+            progress: crate::rows::EffectProgress::default(),
             id: *id,
             intent: intent.clone(),
             origin: origin.0,

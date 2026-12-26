@@ -2,7 +2,7 @@
 //! withheld row cannot turn a refusal into an empty answer.
 use super::*;
 use worth_id::EntityId;
-use worth_relational::{DerivedReads, EmittedEndpoint, Unproduced, WalkDirection};
+use worth_relational::{DerivedReads, EdgeDirection, EmittedEndpoint, Unproduced};
 
 const GUEST: TableId = TableId::new(22);
 const HOST: SchemaAspectId = SchemaAspectId::new(31);
@@ -149,7 +149,7 @@ fn an_absent_row_does_not_hide_a_withheld_rank() {
         |reads: &mut DerivedReads<'_, '_>, _| reads.exists(ABSENT).map(drop),
         |reads: &mut DerivedReads<'_, '_>, _| reads.get(ABSENT, HOST).map(drop),
         |reads: &mut DerivedReads<'_, '_>, id| {
-            reads.neighbors(KNOWS, WalkDirection::Out, id).map(drop)
+            reads.neighbors(KNOWS, EdgeDirection::Out, id).map(drop)
         },
     ] {
         let outcome = sealed(true, FieldPolicy::Sensitive, read);
@@ -183,7 +183,7 @@ fn the_end_of_an_earlier_rows_link_is_not_itself_a_later_read() {
     let count = DerivedDecl::tracked(WINNER, |reads, _| {
         let mut reached = 0;
         for earlier in reads.earlier()? {
-            reached += reads.walk(CHOSEN, WalkDirection::Out, earlier)?.len() as u64;
+            reached += reads.walk(CHOSEN, EdgeDirection::Out, earlier)?.len() as u64;
         }
         Ok(DerivedOutput::Inline(vec![Value::UInt(reached)]))
     });

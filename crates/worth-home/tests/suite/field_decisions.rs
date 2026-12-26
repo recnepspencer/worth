@@ -4,8 +4,8 @@ use worth_authz::{Ability, FieldPolicy, GrantTarget};
 use worth_home::{Home, MergeOptions, ReplayActor};
 use worth_id::{BranchId, CommitId, EntityId, SchemaAspectId};
 use worth_relational::{
-    AspectDecl, AspectMerge, MergeDecision, NameInput, NameSpec, NamingBatch, NamingScheme,
-    OfEntity, Schema, Side, MAIN,
+    AspectDecl, MergeDecision, MergeLaw, NameInput, NameSpec, NamingBatch, NamingScheme, OfEntity,
+    Schema, Side, MAIN,
 };
 use worth_store::RamDisk;
 use worth_value::Value;
@@ -29,7 +29,7 @@ fn schema() -> Schema {
     }
     builder
         .aspect(AspectDecl::counter(COUNT, NODE, 0, 100))
-        .aspect(AspectDecl::field(TAGS, NODE, FieldPolicy::Open).merged(AspectMerge::AdditiveSet))
+        .aspect(AspectDecl::field(TAGS, NODE, FieldPolicy::Open).merged(MergeLaw::AdditiveSet))
         .build()
         .unwrap()
 }
@@ -50,13 +50,7 @@ fn check(home: &Home, row: EntityId, branch: BranchId) {
         (SAME, Converged),
         (LOCAL, KeptTarget),
         (INCOMING, TookSource),
-        (
-            COUNT,
-            AutoLaw(AspectMerge::Counter {
-                minimum: 0,
-                maximum: 100,
-            }),
-        ),
+        (COUNT, AutoLaw(MergeLaw::DeltaSum)),
         (CHOICE, ManualResolution),
         (REFERENCE, LineagePrecedence),
     ] {
@@ -152,7 +146,7 @@ fn a_law_required_by_either_base_is_reported_in_both_base_orders() {
         let result = view.why_merged(row, TAGS).unwrap().unwrap();
         assert_eq!(
             result.decision,
-            MergeDecision::AutoLaw(AspectMerge::AdditiveSet)
+            MergeDecision::AutoLaw(MergeLaw::AdditiveSet)
         );
         if orders == [true, true] {
             break;
@@ -285,10 +279,7 @@ fn counter_replay(accounts: [bool; 2], chained: bool) -> CommitId {
     home.checkpoint().unwrap();
     drop(home);
     let cold = decision(&open(&disk, schema(), &clock()));
-    let expected = MergeDecision::AutoLaw(AspectMerge::Counter {
-        minimum: 0,
-        maximum: 100,
-    });
+    let expected = MergeDecision::AutoLaw(MergeLaw::DeltaSum);
     assert_eq!(
         (live, cold),
         (expected, expected),
@@ -368,7 +359,7 @@ fn additive_set_replay(accounts: [bool; 2], interleaved: bool) {
     home.checkpoint().unwrap();
     drop(home);
     let cold = decision(&open(&disk, schema(), &clock()));
-    let expected = MergeDecision::AutoLaw(AspectMerge::AdditiveSet);
+    let expected = MergeDecision::AutoLaw(MergeLaw::AdditiveSet);
     assert_eq!(
         (live, cold),
         (expected, expected),

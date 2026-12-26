@@ -24,7 +24,11 @@ use crate::{
 };
 
 /// Checks every policy, every branch rule's policy and every manual field.
-pub(super) fn check_policies(catalog: &Catalog<'_>, declared: Rights) -> Result<(), Error> {
+pub(super) fn check_policies(
+    catalog: &Catalog<'_>,
+    declared: Rights,
+    expressions: &mut super::assembled::Expressions,
+) -> Result<(), Error> {
     let parts = catalog.parts;
     let mut names = BTreeSet::new();
     let mut ids = BTreeMap::new();
@@ -46,7 +50,7 @@ pub(super) fn check_policies(catalog: &Catalog<'_>, declared: Rights) -> Result<
                 format!("the policy's name digest collides with `{first}`; rename one"),
             ));
         }
-        check_policy(catalog, declared, policy)?;
+        check_policy(catalog, declared, policy, expressions)?;
     }
     for rule in parts.branches {
         if let Some(policy) = rule.policy_name()
@@ -76,8 +80,12 @@ pub(super) fn check_policies(catalog: &Catalog<'_>, declared: Rights) -> Result<
         }
     }
     for entity in parts.entities {
-        for field in entity.field_decls() {
-            check_manual(field, declared)?;
+        for (index, field) in entity.field_decls().iter().enumerate() {
+            if let Some(condition) = check_manual(field, declared)? {
+                expressions
+                    .conditions
+                    .insert((entity.name(), index), condition);
+            }
         }
     }
     let others = (parts.records.iter().map(|r| r.field_decls()))
@@ -98,6 +106,7 @@ fn check_policy(
     catalog: &Catalog<'_>,
     declared: Rights,
     policy: &BranchPolicyDecl,
+    expressions: &mut super::assembled::Expressions,
 ) -> Result<(), Error> {
     // Gates and rules share one record of bypasses, so one namespace.
     let mut names = BTreeSet::new();
@@ -115,7 +124,9 @@ fn check_policy(
     for gate in policy.gates() {
         claim(gate.name(), gate.id().get())?;
         let entity = catalog.entity(gate.name(), gate.entity())?;
-        gate.lower(entity)?;
+        expressions
+            .gates
+            .insert((policy.name(), gate.name()), gate.lower(entity)?);
         check_gate(catalog, gate)?;
         let bypass = gate.bypass().map(Ability::Custom);
         require_declared(gate.name(), declared, rights(bypass))?;
@@ -185,10 +196,10 @@ fn rights(ability: Option<Ability>) -> Rights {
     }
 }
 
-fn check_manual(field: &FieldDecl, declared: Rights) -> Result<(), Error> {
+fn check_manual(field: &FieldDecl, declared: Rights) -> Result<Option<ManualCondition>, Error> {
     let shape = field.shape();
     if shape.merge() != MergeLaw::Manual {
-        return Ok(());
+        return Ok(None);
     }
     if shape.is_secret() {
         return Err(Error::invalid(
@@ -196,12 +207,19 @@ fn check_manual(field: &FieldDecl, declared: Rights) -> Result<(), Error> {
             "a sealed secret is never compared, so it cannot be merged manually",
         ));
     }
-    if let Some(condition) = shape.manual_condition() {
+    let condition = if let Some(condition) = shape.manual_condition() {
         if field.identity().evolves() {
             return Err(Error::invalid(field.name(), "a manual condition reads stored bytes, which a field holding an evolving type does not keep in one layout"));
         }
-        ManualCondition::admit(field.name(), shape.kind(), condition)?;
-    }
+        Some(ManualCondition::admit(
+            field.name(),
+            shape.kind(),
+            condition,
+        )?)
+    } else {
+        None
+    };
     let resolver = shape.resolution_ability().map(Ability::Custom);
-    require_declared(field.name(), declared, rights(resolver))
+    require_declared(field.name(), declared, rights(resolver))?;
+    Ok(condition)
 }

@@ -49,7 +49,7 @@ mod width;
 pub use audit::AuditStream;
 pub use band::package_in_band;
 pub use collections::{CanonicalUniqueVec, NonEmpty, NonEmptyIter};
-pub use derive::{derive, name_id, Derivation, Domain};
+pub use derive::{derive, is_persisted_name, name_id, Derivation, Domain};
 pub use entity::{EntityId, TableId};
 pub use error::Error;
 pub use error_spec::{ErrorSpec, RefusalKind};

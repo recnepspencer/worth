@@ -66,7 +66,6 @@ fn schema() -> Schema {
             aspect: LABEL,
             field: 0,
         })
-        .index(IndexDecl::Arena { aspect: SCORE })
         .derived(elect.reads_authored_indexes())
         .build()
         .unwrap()
