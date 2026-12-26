@@ -1,5 +1,6 @@
 //! Two floors share one disclosure owner and exactly the same coordinates.
 mod pruning;
+mod region_wakes;
 use super::fixture::{config, principal, EDITOR, VIEWER};
 use super::lean_vectors::{definition, items, numbers};
 use std::sync::{Arc, Mutex};
