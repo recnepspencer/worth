@@ -95,6 +95,14 @@ impl<P> Home<P> {
         &self,
         write: impl FnMut(&mut GovernanceTx<'_, P>) -> Result<R, E>,
     ) -> Result<R, E> {
+        self.govern_with_receipt(write).map(|(answer, _)| answer)
+    }
+
+    /// As [`Self::govern`], returning the durable publication receipt.
+    pub fn govern_with_receipt<R, E: From<Error>>(
+        &self,
+        write: impl FnMut(&mut GovernanceTx<'_, P>) -> Result<R, E>,
+    ) -> Result<(R, worth_home::Receipt), E> {
         transact(&self.core, write)
     }
 }
@@ -103,7 +111,7 @@ impl<P> Home<P> {
 pub(super) fn transact<P, R, E: From<Error>>(
     core: &Core,
     mut write: impl FnMut(&mut GovernanceTx<'_, P>) -> Result<R, E>,
-) -> Result<R, E> {
+) -> Result<(R, worth_home::Receipt), E> {
     for _ in 0..ATTEMPTS {
         let mut tx = core.open_home_tx(FrontDoorOp::Governance)?;
         let program = PhantomData;
@@ -118,13 +126,26 @@ pub(super) fn transact<P, R, E: From<Error>>(
         {
             continue;
         }
-        outcome.into_result().map_err(Error::from)?;
-        return Ok(answer);
+        return Ok((answer, outcome.into_result().map_err(Error::from)?));
     }
     Err(Error::Contended { attempts: ATTEMPTS }.into())
 }
 
 impl<P, const WRITE: bool> GovernanceTx<'_, P, WRITE> {
+    /// Fence an external worker's right to read its live dispatch on the
+    /// original line, including branch deletion and rewind.
+    pub fn require_current_effect(
+        &mut self,
+        effect: u64,
+        origin: BranchId,
+        agent: PrincipalId,
+        purpose: PurposeId,
+    ) -> Result<(), Error> {
+        Ok(self
+            .tx
+            .require_effect_access(effect, origin, agent, Some(purpose), self.now()?)?)
+    }
+
     /// The home's clock, read afresh; rely on it only through
     /// [`Self::require_before`].
     pub fn now(&self) -> Result<Timestamp, Error> {
@@ -277,7 +298,7 @@ impl<P, const WRITE: bool> GovernanceTx<'_, P, WRITE> {
         Ok(self.tx.program_nonce_spent(space, digest)?)
     }
 
-    fn durable(&self, name: &'static str) -> Result<HomeLayout, Error> {
+    pub(super) fn durable(&self, name: &'static str) -> Result<HomeLayout, Error> {
         let home = self.core.lowered.home(name)?;
         if home.scope != RowScope::Home {
             return Err(Error::unsupported(name, "a volatile row is never governed"));

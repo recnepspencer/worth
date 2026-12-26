@@ -43,9 +43,12 @@ where
         event: &H::Event,
         reply: Option<[u8; 32]>,
     ) -> Result<Landed, Error> {
-        self.intakes.require_quarantined(policy, self.integration)?;
+        self.intakes
+            .require_quarantined(policy, self.integration, worth_query_host::MAIN)?;
         let name = policy.intake_name(&hex(&key.to_bytes()));
-        let intake = self.intakes.intake(policy, self.integration, name)?;
+        let intake = self
+            .intakes
+            .intake(policy, self.integration, worth_query_host::MAIN, name)?;
         let reads = self.reads(key, event)?;
         let landed = self
             .stage(&reads, event, &intake)

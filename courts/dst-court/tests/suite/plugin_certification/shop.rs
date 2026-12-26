@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use worth_jobs::{
     AdmissionMode, AppendWebhook, ExternalCursor, ExternalVersion, GrantSpec, JobDispatch, JobRun,
-    OutOfOrderPolicy, PluginAdmission, PluginManifestSpec, PluginRecord, SettleJob, WebhookInbox,
+    OutOfOrderPolicy, PluginAdmission, PluginManifestSpec, PluginRecord, WebhookInbox,
     WebhookReply, WebhookRouteSpec, WorthJob, WorthWebhook,
 };
 use worth_query_decl::{
@@ -79,7 +79,7 @@ worth_program! {
     entities: [Mirror, Ledger],
     records: [JobRun, PluginRecord, WebhookInbox, ExternalCursor, WebhookReply],
     queries: [Mirrors, Ledgers],
-    actions: [Request, Synced, Status, Book, SettleJob, AppendWebhook],
+    actions: [Request, Synced, Status, Book, AppendWebhook],
     effects: [JobDispatch<Sync>, worth_jobs::InboxDelivery<Events>],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }

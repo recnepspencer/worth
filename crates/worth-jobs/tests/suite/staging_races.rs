@@ -47,7 +47,7 @@ fn an_agent_holding_a_right_on_main_is_refused_before_anything_forks() -> Test {
     s.grant_main(
         s.importer,
         "importer@main",
-        &[Ability::Enter, Ability::Commit],
+        &[Ability::Enter, Ability::Read, Ability::Commit],
     )?;
     let refused = s.complete::<Import>(&lease, 1);
     assert!(
@@ -82,8 +82,12 @@ fn an_agent_holding_a_right_on_main_is_refused_before_anything_forks() -> Test {
 #[test]
 fn a_quorum_policy_needs_a_main_that_demands_a_distinct_approver() -> Test {
     let s = Staging::new()?;
-    let unprotected = s.w.jobs.serve::<Extract>(s.w.home.worker(), |_| Ok(()));
-    assert!(matches!(unprotected, Err(Error::InvalidConfig)));
+    // Worker registration has no target. The actual dispatch chooses one.
+    let pending = s.imported::<Extract>(&[2])?.remove(0);
+    assert!(matches!(
+        s.complete::<Extract>(&pending, 1),
+        Err(Error::InvalidConfig)
+    ));
     s.require_approval()?;
     let lease = s.imported::<Extract>(&[1])?.remove(0);
     s.w.home
@@ -96,24 +100,34 @@ fn a_quorum_policy_needs_a_main_that_demands_a_distinct_approver() -> Test {
 }
 
 #[test]
-fn a_main_closed_to_direct_writes_is_refused_as_a_staging_setup() -> Test {
+fn a_protected_target_only_receives_the_recorded_result_by_reviewed_merge() -> Test {
     let s = Staging::new()?;
     s.require_approval()?;
     let lease = s.imported::<Extract>(&[1])?.remove(0);
     let closed = BranchProtection::open()
         .forbid_direct_writes()
         .require_distinct_approver();
-    s.w.home.governance().protect(MAIN, closed)?;
-    let refused = s.complete::<Extract>(&lease, 4);
-    assert!(matches!(refused, Err(Error::InvalidConfig)), "{refused:?}");
-    let serving = s.w.jobs.serve::<Extract>(s.w.home.worker(), |_| Ok(()));
-    assert!(matches!(serving, Err(Error::InvalidConfig)));
-    assert_eq!(s.open(QUORATE)?, []);
-    // Under a distinct approver alone the same result lands quarantined,
-    // and reaches `MAIN` only through an approved merge.
-    s.require_approval()?;
+    s.grant_main(s.w.people.ana, "protect", &[Ability::Protect])?;
+    s.session(s.w.people.ana)?
+        .branches()
+        .protect(MAIN, closed)?;
+    drop(s.w.jobs.serve::<Extract>(s.w.home.worker(), |_| Ok(()))?);
+    let before = s.session(s.lead)?.durable_expected_head()?;
     let intake = s.complete::<Extract>(&lease, 4)?.intake.ok_or("staged")?;
+    assert_eq!(s.pages_on(intake)?, [4]);
+    assert!(s.rendering(9).is_err());
+    let s = s.reopen()?;
+    assert_eq!(s.open(QUORATE)?, [intake]);
+    assert_eq!(s.pages_on(intake)?, [4]);
     let (lead, none) = (s.session(s.lead)?, None);
+    assert!(s
+        .w
+        .jobs
+        .intakes()
+        .land(QUORATE, &lead, (intake, none), None)
+        .is_err());
+    assert_eq!(lead.durable_expected_head()?, before);
+    assert!(s.pages_on(MAIN)?.is_empty());
     let approval = s.approve(intake, none)?;
     s.w.jobs
         .intakes()
@@ -182,7 +196,7 @@ fn rights_on_main_granted_mid_commit_reach_only_the_intake_and_refuse_the_next()
         s.grant_main(
             s.importer,
             "importer@main",
-            &[Ability::Enter, Ability::Commit],
+            &[Ability::Enter, Ability::Read, Ability::Commit],
         )
     })?;
     let intake = answer?.intake.ok_or("staged")?;
@@ -262,5 +276,32 @@ fn admissions_racing_one_below_the_cap_never_exceed_it() -> Test {
     s.w.jobs.intakes().reject(BULK, &lead, oldest)?;
     assert!(s.complete::<Import>(&last, 1)?.intake.is_some());
     assert_eq!(s.open(BULK)?.len(), 8);
+    Ok(())
+}
+
+#[test]
+fn a_conflicting_result_stays_ended_after_the_importer_loses_access() -> Test {
+    let s = Staging::new()?;
+    let lease = s.imported::<Import>(&[1])?.remove(0);
+    let receipt = s.complete::<Import>(&lease, 1)?;
+    let intake = receipt.intake.ok_or("missing intake")?;
+    s.w.home.governance().deactivate_principal(s.importer)?;
+    assert!(matches!(
+        s.complete::<Import>(&lease, 2),
+        Err(Error::JobEnded)
+    ));
+    assert!(matches!(
+        s.complete::<Import>(&lease, 1),
+        Err(Error::RefusedAuthority)
+    ));
+    assert_eq!(
+        s.status(receipt.job)?,
+        JobStatus::Quarantined {
+            attempt: receipt.attempt,
+            branch: intake,
+        }
+    );
+    assert_eq!(s.pages_on(intake)?, [1]);
+    assert!(s.pages_on(MAIN)?.is_empty());
     Ok(())
 }

@@ -5,7 +5,7 @@
 //! the admission commit marks it completed with the result.
 use std::time::Duration;
 
-use worth_query_decl::{InlineBytes, WorthAction, WorthRecord};
+use worth_query_decl::{InlineBytes, WorthRecord};
 use worth_query_host::{
     BranchId, Derivation, Domain, EntityId, GrantTarget, ScopeKey, Timestamp, Value,
 };
@@ -23,6 +23,8 @@ const DEAD: u64 = 4;
 #[worth(record = "worth.jobs.run", key(job))]
 pub struct JobRun {
     job: InlineBytes<32>,
+    origin: u64,
+    ordinal: u64,
     destination: u64,
     operation: u64,
     /// The digest of the encoded input.
@@ -47,28 +49,23 @@ pub struct JobRun {
     intake: Option<u64>,
 }
 
-/// Writes job records on behalf of the host's service. List it among the
-/// program's actions; only this crate runs it.
-#[derive(WorthAction)]
-#[worth(action = "worth.jobs.settle", writes(JobRun))]
-pub struct SettleJob {}
-
-/// A job's identity: the digest of its kind and its encoded input, as an
+/// A job's identity: the digest of its branch, kind and its encoded input, as an
 /// effect's idempotency key digests its payload.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub struct JobId([u8; 32]);
 
 impl JobId {
     /// The id of the job of kind `J` with `input`.
-    pub fn of<J: WorthJob>(input: &J::Input) -> Result<Self, Error> {
+    pub fn of<J: WorthJob>(branch: BranchId, input: &J::Input) -> Result<Self, Error> {
         let encoded = worth_value::encode_column(input)?;
-        Ok(Self::of_encoded::<J>(encoded.as_bytes()))
+        Ok(Self::of_encoded::<J>(branch, encoded.as_bytes()))
     }
 
-    pub(crate) fn of_encoded<J: WorthJob>(input: &[u8]) -> Self {
+    pub(crate) fn of_encoded<J: WorthJob>(branch: BranchId, input: &[u8]) -> Self {
         Self(
             Derivation::new(Domain::Effect)
                 .fixed(b"worth.jobs.job\0")
+                .u64(branch.get())
                 .u64(J::DESTINATION)
                 .u64(J::OPERATION)
                 .fixed(input)
@@ -99,12 +96,12 @@ pub enum JobStatus {
     Pending,
     /// Attempt `attempt` holds the live lease.
     Running { attempt: u64 },
-    /// Attempt `attempt`'s result landed on `MAIN`.
+    /// Attempt `attempt`'s result landed on the origin.
     Completed { attempt: u64 },
     /// Attempt `attempt`'s result landed on intake branch `branch`, where
-    /// it waits to be merged into `MAIN` or rejected.
+    /// it waits to be merged into the origin or rejected.
     Quarantined { attempt: u64, branch: BranchId },
-    /// The job's authority no longer stood at admission; nothing landed.
+    /// The origin or dispatch was withdrawn, or authority failed. No result landed.
     RefusedAuthority { attempt: u64 },
     /// Every attempt or question allowed was spent; inspect `effect_id`
     /// in the home's dead letters.
@@ -120,6 +117,7 @@ pub(crate) struct Attempt {
 impl JobRun {
     pub(crate) fn pending<J: WorthJob>(
         job: JobId,
+        (origin, ordinal): (BranchId, u64),
         input: &[u8],
         authority: JobAuthority,
         lease: u64,
@@ -138,6 +136,8 @@ impl JobRun {
         };
         Ok(Self {
             job: InlineBytes::new(job.to_bytes())?,
+            origin: origin.get(),
+            ordinal,
             destination: J::DESTINATION,
             operation: J::OPERATION,
             input: InlineBytes::new(digest)?,
@@ -154,6 +154,14 @@ impl JobRun {
             result: None,
             intake: None,
         })
+    }
+
+    pub(crate) fn origin(&self) -> BranchId {
+        BranchId::new(self.origin)
+    }
+
+    pub(crate) fn ordinal(&self) -> u64 {
+        self.ordinal
     }
 
     pub(crate) fn authority(&self) -> Result<JobAuthority, Error> {
@@ -189,11 +197,15 @@ impl JobRun {
         live.then_some(()).ok_or(Error::StaleAttempt)
     }
 
-    /// Whether `attempt`'s result is the one that landed.
-    pub(crate) fn completed_by(&self, attempt: &Attempt) -> bool {
+    /// Only the same attempt and output may replay a completed job.
+    pub(crate) fn replays(&self, attempt: &Attempt, digest: [u8; 32]) -> bool {
         self.state == COMPLETED
             && self.attempt == attempt.generation
             && self.expires_at == attempt.expires_at
+            && self
+                .result
+                .as_ref()
+                .is_some_and(|landed| landed.as_bytes() == digest)
     }
 
     /// Issues the lease of attempt `generation` of effect `effect`, until
@@ -237,7 +249,7 @@ impl JobRun {
     }
 
     /// Ends the job with the result whose digest is `result`, landed on
-    /// `MAIN` or on intake branch `intake`.
+    /// the origin or on intake branch `intake`.
     pub(crate) fn complete(
         &mut self,
         result: [u8; 32],
@@ -255,13 +267,6 @@ impl JobRun {
             COMPLETED => self.intake.map(BranchId::new),
             _ => None,
         }
-    }
-
-    /// Whether the result that landed has digest `result`.
-    pub(crate) fn landed(&self, result: [u8; 32]) -> bool {
-        self.result
-            .as_ref()
-            .is_some_and(|landed| landed.as_bytes() == result)
     }
 
     pub(crate) fn refuse(&mut self) {

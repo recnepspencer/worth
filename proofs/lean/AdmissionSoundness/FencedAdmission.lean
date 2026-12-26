@@ -42,7 +42,8 @@ Assumptions:
 Modeled Rust paths: crates/worth-jobs/src/lease.rs,
   crates/worth-jobs/src/admit.rs, crates/worth-jobs/src/record.rs.
 
-Unmodeled Rust paths: signature verification (HybridSig in SsoSoundness),
+Unmodeled Rust paths: branch identity and rewind fencing (crates/worth-jobs/tests/suite/feature_jobs.rs),
+  signature verification (HybridSig in SsoSoundness),
   the agent's standing and delegations (crates/worth-jobs/src/admit.rs,
   checked by the worth-jobs authority suite), staged intakes
   (StagingQuarantine.lean).

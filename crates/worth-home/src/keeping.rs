@@ -64,6 +64,7 @@ impl Home {
                     home = super::noted::history_rows(root, (branch, id), note, home)?;
                     line = Some(id);
                     ops.push(RefOp::OpenRef {
+                        feature: false,
                         branch: id,
                         from: branch,
                         origin: worth_authz::RefOrigin::BranchHead,

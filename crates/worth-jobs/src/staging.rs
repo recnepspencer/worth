@@ -1,20 +1,20 @@
 //! Staging-branch admission: a quarantined job's result or webhook's event
-//! lands on an intake branch of its own, forked from `MAIN` under a name
+//! lands on an intake branch of its own, forked from the target under a name
 //! its job attempt or delivery decides, so a retry finds it. The intake
-//! steward forks and deletes intakes. A fork copies every grant on `MAIN`
+//! steward forks and deletes intakes. A fork copies every grant on the target
 //! but the rights to commit, merge, approve, fork, protect or break glass,
 //! so the admitting principal, granted to commit on its intake alone, is
-//! the only one that can change it; it holds nothing on `MAIN` that could
+//! the only one that can change it; it holds nothing on the target that could
 //! write it, merge into it or approve for it. A policy bounds how many
 //! intakes stand open: branch ids only grow, so an intake that finds as
 //! many forked before it as the policy allows deletes itself, and racing
-//! intakes never exceed the bound. An intake lands on `MAIN` only once its
+//! intakes never exceed the bound. An intake lands on the target only once its
 //! job's or delivery's record names it, through a governed merge, and goes
 //! when it lands or is rejected.
 use worth_query_decl::WorthProgram;
 use worth_query_host::{
     Ability, Approval, BranchId, EntityId, Error as HomeError, ExpectedHeadToken, GovernanceTx,
-    Grant, GrantTarget, Home, MergeResolutions, PrincipalId, Receipt, Rights, Session, MAIN,
+    Grant, GrantTarget, Home, MergeResolutions, PrincipalId, Receipt, Rights, Session,
 };
 
 use crate::{Error, StagingPolicy};
@@ -33,7 +33,7 @@ const LOST: [&str; 4] = [
 /// The principal that forks and deletes intakes.
 const STEWARD: &[u8] = b"worth.jobs.intake.steward";
 
-/// What a staged principal may never hold on `MAIN`: a right that writes
+/// What a staged principal may never hold on the target: a right that writes
 /// it, merges into it, approves for it, changes its protection or breaks
 /// glass on it.
 const ESCAPES: [Ability; 6] = [
@@ -53,6 +53,7 @@ const UNCOPIED: Rights =
 /// One open intake and the grant its admitting principal commits on.
 pub(crate) struct Intake {
     pub branch: BranchId,
+    origin: BranchId,
     pub agent: PrincipalId,
     pub grant: EntityId,
     name: String,
@@ -68,7 +69,7 @@ impl Intake {
 /// job's or delivery's record names, read in the governance commit that
 /// would retire or land it.
 pub(crate) type Recorded<P> =
-    fn(&mut GovernanceTx<'_, P>, StagingPolicy, &str, BranchId) -> Result<bool, Error>;
+    fn(&mut GovernanceTx<'_, P>, StagingPolicy, &str, BranchId) -> Result<Option<BranchId>, Error>;
 
 /// The intake branches of one open home. Clones share it.
 pub struct Intakes<P> {
@@ -88,14 +89,10 @@ impl<P> Clone for Intakes<P> {
 }
 
 impl<P: WorthProgram> Intakes<P> {
-    /// Registers the steward with `Enter`, `Read` and `Fork` on `MAIN`;
-    /// `recorded` tells an intake its record names.
+    /// Register the intake steward. Its target can predate this host.
     pub(crate) fn open(home: Home<P>, recorded: Recorded<P>) -> Result<Self, Error> {
         let g = home.governance();
         let steward = g.register_principal(STEWARD)?;
-        let rights = Rights::of(&[Ability::Enter, Ability::Read, Ability::Fork]);
-        let main = GrantTarget::Branch(MAIN);
-        g.grant(&Grant::allow(g.grant_id(STEWARD), steward, rights, main))?;
         Ok(Self {
             home,
             steward,
@@ -107,51 +104,42 @@ impl<P: WorthProgram> Intakes<P> {
         Ok(self.home.session(self.steward)?)
     }
 
-    /// Refuses an invalid `policy`, one requiring a quorum when `MAIN`'s
-    /// protection demands no approver beyond the merging principal, and
-    /// any while `MAIN` forbids direct writes: the job's and delivery's
-    /// records are kept by commits on `MAIN` that such a protection
-    /// refuses, so the setup fails here rather than mid-admission.
-    pub(crate) fn require_policy(&self, policy: StagingPolicy) -> Result<(), Error> {
-        self.home.govern_read(|g| Self::check_policy(g, policy))
-    }
-
-    fn check_policy(
-        g: &mut GovernanceTx<'_, P, false>,
-        policy: StagingPolicy,
-    ) -> Result<(), Error> {
-        policy.validate()?;
-        let main = g.protection(MAIN)?;
-        let demands = main.requires_distinct_approver() || main.policy().is_some();
-        match (!policy.require_quorum || demands) && !main.forbids_direct_writes() {
-            true => Ok(()),
-            false => Err(Error::InvalidConfig),
-        }
-    }
-
     /// Refuses unless `policy` holds and no allow grant reaching `agent`,
-    /// its own or a group's, gives it a right on `MAIN` that escapes the
+    /// its own or a group's, gives it a right on the target that escapes the
     /// quarantine. Its intake commits decide its grant there again.
     pub(crate) fn require_quarantined(
         &self,
         policy: StagingPolicy,
         agent: PrincipalId,
+        origin: BranchId,
     ) -> Result<(), Error> {
         self.home
-            .govern_read(|g| Self::check_quarantine(g, policy, agent))
+            .govern_read(|g| Self::check_quarantine(g, policy, agent, origin))
     }
 
     pub(crate) fn check_quarantine(
         g: &mut GovernanceTx<'_, P, false>,
         policy: StagingPolicy,
         agent: PrincipalId,
+        origin: BranchId,
     ) -> Result<(), Error> {
-        Self::check_policy(g, policy)?;
+        policy.validate()?;
+        let protection = g.protection(origin)?;
+        if policy.require_quorum
+            && !(protection.requires_distinct_approver() || protection.policy().is_some())
+        {
+            return Err(Error::InvalidConfig);
+        }
         let reaching = g.grants_reaching(agent)?;
-        let main = GrantTarget::Branch(MAIN);
-        let deny = Grant::deny(EntityId::from_le_bytes([0; 16]), agent, Rights::NONE, main);
+        let target = GrantTarget::Branch(origin);
+        let deny = Grant::deny(
+            EntityId::from_le_bytes([0; 16]),
+            agent,
+            Rights::NONE,
+            target,
+        );
         let escapes = |grant: &Grant| {
-            grant.target() == main
+            grant.target() == target
                 && grant.effect() != deny.effect()
                 && ESCAPES.iter().any(|&a| grant.rights().contains(a))
         };
@@ -169,9 +157,22 @@ impl<P: WorthProgram> Intakes<P> {
         &self,
         policy: StagingPolicy,
         agent: PrincipalId,
+        origin: BranchId,
         name: String,
     ) -> Result<Intake, Error> {
+        // Provision only the dispatch origin. The normal fork still checks
+        // that branch's protection and the steward's effective rights.
+        let g = self.home.governance();
+        let rights = Rights::of(&[Ability::Enter, Ability::Read, Ability::Fork]);
+        let target = GrantTarget::Branch(origin);
+        g.grant(&Grant::allow(
+            g.grant_id(STEWARD),
+            self.steward,
+            rights,
+            target,
+        ))?;
         let steward = self.session()?;
+        steward.branches().switch(origin)?;
         let branch = match steward.branches().lookup(&name) {
             Ok(branch) => branch,
             Err(HomeError::BranchName { exists: false }) => self.fork(&steward, policy, &name)?,
@@ -182,7 +183,7 @@ impl<P: WorthProgram> Intakes<P> {
         // Once its record names it the intake stays sealed: a late call
         // that passed its checks before the record landed grants nothing.
         self.home.govern(|g| {
-            if !recorded(g, policy, &name, branch)? {
+            if recorded(g, policy, &name, branch)?.is_none() {
                 let commits = Rights::of(&[Ability::Enter, Ability::Commit]);
                 g.grant(&Grant::allow(grant, agent, commits, target))?;
             }
@@ -196,6 +197,7 @@ impl<P: WorthProgram> Intakes<P> {
             return Err(Error::StagingFull);
         }
         Ok(Intake {
+            origin,
             branch,
             agent,
             grant,
@@ -249,7 +251,7 @@ impl<P: WorthProgram> Intakes<P> {
         );
         let revoked = self.home.govern(|g| {
             g.revoke(target, grant)?;
-            if recorded(g, policy, name, branch)? {
+            if recorded(g, policy, name, branch)?.is_some() {
                 return Ok::<_, Error>(false);
             }
             g.grant(&delete)?;
@@ -291,7 +293,7 @@ impl<P: WorthProgram> Intakes<P> {
         });
         for _ in 0..RACES {
             let expected = agent.durable_expected_head()?;
-            if steward.branches().divergence(MAIN)?.ahead > 0 {
+            if steward.branches().divergence(intake.origin)?.ahead > 0 {
                 return Ok(());
             }
             match commit(expected) {
@@ -344,10 +346,10 @@ impl<P: WorthProgram> Intakes<P> {
         Ok(found.ok_or(Error::UnknownIntake)?.0)
     }
 
-    /// Merges intake `branch` of `policy` into `MAIN`, where `lander`'s
+    /// Merges intake `branch` of `policy` into the target, where `lander`'s
     /// session stands, by `resolutions` and the plan `approval` approved,
     /// then deletes it. Refused with [`Error::UnknownIntake`] unless its
-    /// job's or delivery's record names it. `MAIN`'s protection decides
+    /// job's or delivery's record names it. The target's protection decides
     /// the merge at its fence; a policy requiring a quorum also refuses,
     /// before anything moves, unless a principal other than the lander
     /// approved the plan.
@@ -358,12 +360,13 @@ impl<P: WorthProgram> Intakes<P> {
         (branch, resolutions): (BranchId, Option<&MergeResolutions<P>>),
         approval: Option<&Approval>,
     ) -> Result<Receipt, Error> {
-        if lander.branch()? != MAIN {
-            return Err(Error::InvalidConfig);
-        }
         let name = self.name_of(policy, branch)?;
         let recorded = self.recorded;
-        if !self.home.govern(|g| recorded(g, policy, &name, branch))? {
+        let publication = lander.branches().ref_transaction()?;
+        let target = publication
+            .target_in(&self.home)
+            .ok_or(Error::UnknownIntake)?;
+        if self.home.govern(|g| recorded(g, policy, &name, branch))? != Some(target) {
             return Err(Error::UnknownIntake);
         }
         let distinct = approval.is_some_and(|a| a.approver() != lander.principal());
@@ -371,9 +374,7 @@ impl<P: WorthProgram> Intakes<P> {
             return Err(Error::QuorumRequired);
         }
         let digest = approval.map(Approval::digest);
-        let receipt = lander
-            .branches()
-            .merge_branch(branch, resolutions, digest, approval)?;
+        let receipt = publication.merge(branch, resolutions, digest, approval)?;
         // A sweep racing the merge may have deleted it already.
         match self.session()?.branches().delete(&name) {
             Ok(()) => Ok(receipt),
@@ -382,8 +383,8 @@ impl<P: WorthProgram> Intakes<P> {
     }
 
     /// Rejects intake `branch` of `policy`: `reviewer` deletes it, as a
-    /// principal holding `Delete` on it, which a `Delete` grant on `MAIN`
-    /// carries into every intake. Nothing of it reaches `MAIN`; one its
+    /// principal holding `Delete` on it, which a `Delete` grant on the target
+    /// carries into every intake. Nothing of it reaches the target; one its
     /// record does not name yet never will, its agent's grant gone with it.
     pub fn reject(
         &self,

@@ -53,8 +53,8 @@ pub use constraints::{grant_named, ForkGrantCeiling, InitialOwner};
 pub use derived::DerivedReport;
 pub use effects::record::{decode_effect, encode_effect, EffectRecord, ReplayEffects};
 pub use effects::{
-    DriverOutcome, EffectIntent, EffectPayload, EffectRetry, EffectState, IdempotencyKey, Inbound,
-    ReconcileOutcome, AUDIT_DESTINATION,
+    DriverOutcome, EffectIntent, EffectPayload, EffectRetry, EffectStanding, EffectState,
+    IdempotencyKey, Inbound, ReconcileOutcome, AUDIT_DESTINATION,
 };
 pub use error::{ConflictReason, Error};
 pub use git::{

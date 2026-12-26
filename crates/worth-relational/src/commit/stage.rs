@@ -76,6 +76,7 @@ pub fn stage_prepared(
                         stage_move(base, schema, branch, movement, &mut staged)?
                     }
                     RefOp::OpenRef {
+                        feature,
                         branch,
                         from,
                         origin,
@@ -86,6 +87,7 @@ pub fn stage_prepared(
                     } => {
                         staged.footprint.push(*from);
                         Opened {
+                            feature: *feature,
                             branch: *branch,
                             from: *from,
                             origin: *origin,
@@ -266,7 +268,7 @@ fn stage_commit(
         && commit
             .home
             .iter()
-            .any(|w| !super::tx_home::local_commit_write(w, commit.branch))
+            .any(|w| !super::tx_home::local_commit_write(w, &reference))
     {
         return Err(Error::EffectPosture {
             branch: commit.branch,

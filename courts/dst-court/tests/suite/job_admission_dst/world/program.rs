@@ -37,7 +37,7 @@ worth_program! {
     entities: [Rendering],
     records: [JobRun],
     queries: [Renderings],
-    actions: [Request, Attach, SettleJob],
+    actions: [Request, Attach],
     effects: [JobDispatch<Render>, JobDispatch<Staged>],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }

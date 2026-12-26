@@ -154,7 +154,11 @@ impl Staged {
     }
 }
 
-/// The ids of the effects a delta at `at` enqueues.
+/// The ledger id of one effect at its commit position.
+pub(super) fn effect_id(lsn: u64, ordinal: u64) -> u64 {
+    (lsn << 16) | ordinal
+}
+
 fn effect_ids(staged: &Staged, at: LogPosition) -> Vec<u64> {
     let count = staged
         .steps
@@ -170,7 +174,7 @@ fn effect_ids(staged: &Staged, at: LogPosition) -> Vec<u64> {
         })
         .sum::<usize>();
     (0..usize_to_u64(count))
-        .map(|ordinal| (at.lsn << 16) | ordinal)
+        .map(|ordinal| effect_id(at.lsn, ordinal))
         .collect()
 }
 
@@ -280,7 +284,7 @@ fn apply_home(
     node: Option<&CommitNode>,
 ) -> Result<Vec<u64>, Error> {
     let ids: Vec<u64> = (0..usize_to_u64(effects.len()))
-        .map(|ordinal| (at.lsn << 16) | ordinal)
+        .map(|ordinal| effect_id(at.lsn, ordinal))
         .collect();
     // A keyed run's receipt records the ledger ids its commit's effects
     // take here, in the same delta, so a replay names exactly them.
@@ -318,7 +322,7 @@ fn apply_home(
                 false => EffectState::Pending,
             },
             claims: 0,
-            dispatchable: root.reference(origin.0)?.is_live()
+            dispatchable: root.reference(origin.0)?.dispatches()
                 && intent.destination != AUDIT_DESTINATION,
         };
         changes.push(RowChange {

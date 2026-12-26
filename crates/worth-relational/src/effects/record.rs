@@ -32,6 +32,10 @@ pub enum EffectState {
 }
 
 impl EffectState {
+    pub(super) fn cancelled(self) -> bool {
+        self == Self::Cancelled
+    }
+
     /// Whether anything may have left the home.
     pub fn was_sent(self) -> bool {
         !matches!(self, Self::Pending | Self::Cancelled)
@@ -276,7 +280,7 @@ impl EffectRecord {
     /// Whether the ledger permits driving this row. Inherited effects and
     /// duplicate operations owned by another ledger row stay inactive.
     pub fn is_dispatchable(&self) -> bool {
-        self.dispatchable && self.origin.get() == 0 && self.progress.waiting_on.is_none()
+        self.dispatchable && self.progress.waiting_on.is_none()
     }
 
     /// Refuses a row no provider reply can be about by its key alone: one
@@ -284,7 +288,7 @@ impl EffectRecord {
     /// of its own.
     pub fn require_reportable(&self) -> Result<(), Error> {
         let waiting_unsent = self.progress.waiting_on.is_some() && self.claims == 0;
-        if !self.dispatchable || self.origin.get() != 0 || waiting_unsent {
+        if !self.dispatchable || waiting_unsent {
             return Err(Error::EffectDispatchHeld { effect: self.id });
         }
         Ok(())

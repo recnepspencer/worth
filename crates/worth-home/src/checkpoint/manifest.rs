@@ -33,7 +33,7 @@ fn corrupt(what: &'static str) -> ValueError {
 impl WorthBinaryValue for Manifest {
     // Bind the cold commit tree's index format at the admission boundary.
     const FINGERPRINT: TypeFingerprint =
-        TypeFingerprint::__derived_new("worth.relational.manifest", 15)
+        TypeFingerprint::__derived_new("worth.relational.manifest", 17)
             .__derived_field("commit_node", CommitGraph::PAGE_FORMAT)
             .__derived_field("grants", Vec::<GrantWire>::FINGERPRINT)
             .__derived_field("declarations", DeclarationBinding::FINGERPRINT)

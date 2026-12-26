@@ -36,7 +36,7 @@ fn eligible(root: &DbRoot, row: &EffectRecord, probe: bool) -> bool {
     row.is_dispatchable()
         && match root.branches.get(&row.origin()) {
             Some(branch) => {
-                branch.is_live()
+                branch.dispatches()
                     && branch.gesture_of.is_none()
                     && branch.durability() == worth_relational::DurabilityPolicy::PowerLossDurable
             }
@@ -106,7 +106,10 @@ pub(crate) fn reserve(
         if probe {
             return Err(Error::Corrupt("inactive origin in effect probe index"));
         }
-        if row.generation() == 0 && !crate::operation::owns_key(root, &row)? {
+        if root.branches.contains_key(&row.origin())
+            && row.generation() == 0
+            && !crate::operation::owns_key(root, &row)?
+        {
             revise_effect(&mut row, EffectRevision::Hold)?;
         } else {
             // A successor may already hold the key before its first claim.

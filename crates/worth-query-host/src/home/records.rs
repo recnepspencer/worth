@@ -39,3 +39,30 @@ pub(crate) fn write_keyed(
     let key = home.key_bytes(key)?;
     Ok(tx.write_program_record(&program_space(home), &key, fields)?)
 }
+
+impl<P> super::GovernanceTx<'_, P, false> {
+    /// The id at `ordinal` in the effects of the commit that last wrote
+    /// this record. Use only with a position saved by that same write.
+    pub fn record_effect_id<R: worth_query_decl::WorthRecord>(
+        &self,
+        key: &[Value],
+        ordinal: u64,
+    ) -> Result<u64, Error>
+    where
+        P: worth_query_decl::Declares<worth_query_decl::Record, R>,
+    {
+        let home = self.durable(R::ROW_NAME)?;
+        let record = worth_relational::record_id(&program_space(&home), &home.key_bytes(key)?);
+        let ordinal = u16::try_from(ordinal).map_err(|_| corrupt("effect ordinal"))?;
+        Ok(self.tx.record_effect_id(record, ordinal)?)
+    }
+
+    /// A dispatch on a still-present origin, in this governance snapshot.
+    pub fn origin_effect(
+        &mut self,
+        effect: u64,
+        origin: worth_id::BranchId,
+    ) -> Result<crate::EffectStanding, Error> {
+        Ok(self.tx.origin_effect(effect, origin)?)
+    }
+}

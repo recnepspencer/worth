@@ -36,6 +36,11 @@ impl<'s, P> SessionBranches<'s, P> {
 }
 
 impl<P> RefTransaction<'_, P> {
+    /// The captured destination, only for the same open of the home.
+    pub fn target_in(&self, home: &crate::Home<P>) -> Option<BranchId> {
+        std::sync::Arc::ptr_eq(&home.core, &self.door.session.core).then_some(self.target)
+    }
+
     /// Open a durable immutable branch under the program's name rules.
     pub fn pin(mut self, name: &str, origin: RefOrigin) -> Self {
         let policy = self.door.core().program.protection_for(name);

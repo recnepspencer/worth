@@ -4,7 +4,7 @@
 use std::marker::PhantomData;
 
 use worth_query_decl::{Declares, Effect, Record, WorthAction, Writes};
-use worth_query_host::{Draft, WorthEffect};
+use worth_query_host::{BranchId, Draft, WorthEffect};
 use worth_value::{ColumnReader, ColumnWriter, TypeFingerprint, WorthBinaryValue};
 
 use crate::{Error, JobId, JobOptions, JobRun, WorthJob};
@@ -62,6 +62,8 @@ impl<J: WorthJob> WorthEffect for JobDispatch<J> {
 // v2-guard: law-trait
 pub trait EnqueuesJob<J: WorthJob> {
     #[doc(hidden)]
+    fn origin(&self) -> (BranchId, u64);
+    #[doc(hidden)]
     fn stage(&mut self, run: JobRun, dispatch: &JobDispatch<J>) -> Result<(), Error>;
 }
 
@@ -71,6 +73,9 @@ where
     P: Declares<Record, JobRun> + Declares<Effect, JobDispatch<J>>,
     A: WorthAction + Writes<JobRun>,
 {
+    fn origin(&self) -> (BranchId, u64) {
+        self.effect_origin()
+    }
     fn stage(&mut self, run: JobRun, dispatch: &JobDispatch<J>) -> Result<(), Error> {
         if self.record::<JobRun>(&dispatch.job().key()?)?.is_some() {
             return Err(Error::JobExists);
@@ -92,9 +97,11 @@ pub fn enqueue<J: WorthJob>(
     J::ADMISSION.staging()?;
     let lease = options.lease_micros()?;
     let encoded = worth_value::encode_column(input)?;
-    let job = JobId::of_encoded::<J>(encoded.as_bytes());
+    let origin = draft.origin();
+    let job = JobId::of_encoded::<J>(origin.0, encoded.as_bytes());
     let run = JobRun::pending::<J>(
         job,
+        origin,
         encoded.as_bytes(),
         options.authority,
         lease,

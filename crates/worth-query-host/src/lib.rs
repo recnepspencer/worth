@@ -157,7 +157,8 @@ pub use worth_relational::{
 };
 pub use worth_relational::{
     DriverOutcome, EffectDisposition, EffectIntent, EffectPayload, EffectPosture, EffectRecord,
-    EffectRetry, EffectState, IdempotencyKey, Inbound, ReconcileOutcome, SchedulePosture,
+    EffectRetry, EffectStanding, EffectState, IdempotencyKey, Inbound, ReconcileOutcome,
+    SchedulePosture,
 };
 pub use worth_relational::{InvariantSetDigest, MemoSweepLimits, RolloutPosture};
 pub use worth_signal::{

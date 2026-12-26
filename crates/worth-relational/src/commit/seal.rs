@@ -164,7 +164,7 @@ pub(crate) fn seal(
     if !tx.reference.is_live()
         && home
             .iter()
-            .any(|w| !super::tx_home::local_commit_write(w, tx.branch))
+            .any(|w| !super::tx_home::local_commit_write(w, &tx.reference))
     {
         return Err(Error::EffectPosture { branch: tx.branch });
     }

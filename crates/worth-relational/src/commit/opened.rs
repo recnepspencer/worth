@@ -12,6 +12,7 @@ use worth_authz::RefOrigin;
 
 // v2-guard: plain-data
 pub(super) struct Opened {
+    pub feature: bool,
     pub branch: BranchId,
     pub from: BranchId,
     pub origin: RefOrigin,
@@ -39,11 +40,20 @@ impl Opened {
             }
             RefOrigin::LandedCommit => return Err(Error::Corrupt("missing landing for fork")),
         };
+        if self.feature
+            && (!source.dispatches()
+                || self.durability != DurabilityPolicy::PowerLossDurable
+                || self.pinned
+                || self.gesture_of.is_some()
+                || self.origin != RefOrigin::BranchHead)
+        {
+            return Err(Error::Corrupt("invalid feature fork"));
+        }
         staged.steps.push(Step::Ref(
             self.branch,
             Some(BranchRef {
                 id: self.branch,
-                execution: Execution::checked(self.branch, false)?,
+                execution: Execution::checked(self.branch, self.feature)?,
                 incarnation: base.incarnation,
                 movement_generation: 0,
                 head: source.head,

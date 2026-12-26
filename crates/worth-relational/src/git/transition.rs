@@ -57,7 +57,9 @@ impl Movement {
 /// The reference after `movement`, or why it may not happen.
 pub fn transition(reference: &BranchRef, movement: Movement) -> Result<BranchRef, Error> {
     // Movement can change the head, never the execution authority of a ref.
-    super::Execution::checked(reference.id, reference.is_live())?;
+    if super::Execution::checked(reference.id, reference.dispatches())? != reference.execution {
+        return Err(Error::Corrupt("branch execution class"));
+    }
     if reference.pinned && movement.changes_history() {
         return Err(Error::BranchPinned(reference.id));
     }

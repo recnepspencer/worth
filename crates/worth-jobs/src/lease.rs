@@ -1,25 +1,26 @@
 //! The lease a worker carries back. It binds the home, its recovery epoch,
-//! the effect and its claim generation, the job, the acting principal, the
+//! the branch, effect and claim generation, the job, the acting principal, the
 //! purpose and the expiry, and is signed by ML-DSA-65 and Ed25519 together.
 //! Only [`JobHost::verify`](crate::JobHost::verify) turns its bytes into a
 //! [`JobLeaseToken`]; nothing builds one from its parts.
 use std::fmt;
 
 use worth_query_decl::WorthBinaryValue;
-use worth_query_host::{HomeId, PrincipalId, PurposeId, RecoveryEpoch, Timestamp};
+use worth_query_host::{BranchId, HomeId, PrincipalId, PurposeId, RecoveryEpoch, Timestamp};
 use worth_sso::{HybridSigningKey, HybridVerifyingKey};
 use worth_value::{decode_admitted, encode_column, DecodeBudget, InlineBytes};
 
 use crate::{Error, JobId};
 
 /// Separates a lease's signature from every other use of the key.
-const LEASE_DOMAIN: &[u8] = b"worth.jobs.lease.v1\0";
+const LEASE_DOMAIN: &[u8] = b"worth.jobs.lease.v2\0";
 
 #[derive(WorthBinaryValue)]
 #[worth(namespace = "worth.jobs.lease_claims")]
 struct Claims {
     home: [u8; 16],
     epoch: u32,
+    origin: u64,
     effect: u64,
     generation: u64,
     job: [u8; 32],
@@ -66,6 +67,7 @@ impl fmt::Debug for SignedJobLease {
 pub struct JobLeaseToken {
     home: HomeId,
     epoch: RecoveryEpoch,
+    origin: BranchId,
     effect: u64,
     generation: u64,
     job: JobId,
@@ -83,6 +85,10 @@ impl JobLeaseToken {
     /// The claim generation of the attempt the lease was issued to.
     pub fn attempt(&self) -> u64 {
         self.generation
+    }
+
+    pub fn origin(&self) -> BranchId {
+        self.origin
     }
 
     pub fn effect(&self) -> u64 {
@@ -139,6 +145,7 @@ impl JobLeaseToken {
         Ok(Self {
             home,
             epoch,
+            origin: BranchId::new(claims.origin),
             effect: claims.effect,
             generation: claims.generation,
             job: JobId::from_bytes(claims.job),
@@ -164,6 +171,7 @@ impl fmt::Debug for JobLeaseToken {
 pub(crate) struct LeaseTerms {
     pub home: HomeId,
     pub epoch: RecoveryEpoch,
+    pub origin: BranchId,
     pub effect: u64,
     pub generation: u64,
     pub job: JobId,
@@ -179,6 +187,7 @@ impl LeaseTerms {
         let claims = encode_column(&Claims {
             home: self.home.to_bytes(),
             epoch: self.epoch.get(),
+            origin: self.origin.get(),
             effect: self.effect,
             generation: self.generation,
             job: self.job.to_bytes(),

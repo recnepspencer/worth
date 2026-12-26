@@ -3049,13 +3049,33 @@ vote returns `Recorded` and each rule assesses it at the current fence.
   Pick tags that every caller may see. Never select distinct tags based
   on a hidden value, identity or row's existence.
 
+### Run a job on a feature branch
+
+The Home owner calls `home.fork_feature(&session, "design")?` and
+`session.branches().switch(branch)?` before the normal enqueue action.
+The source must permit the fork and already support dispatch. Give this
+authority only to a branch trusted with external effects and shared keyed
+records. Ordinary forks remain previews. Job identity is per branch,
+kind and input. Use `JobId::of::<J>(branch, &input)?` for lookup.
+
+The worker's agent needs `Enter` and `Read` on that branch for the job's
+purpose. The signed lease exposes `origin()`. Direct admission writes
+the rows and job record atomically there under the agent's own rights.
+Forward commits, fast-forwards and undo of unrelated edits preserve work.
+Undo of an unsent dispatch cancels that effect. Redo can reinstate it.
+Home refuses to undo a dispatch that may already have been sent.
+Deletion or lost access fences admission. After recovery the worker needs
+a new lease. A replacement branch with the same name has a new identity.
+
+When `MAIN` already forbids direct writes, fork a feature first. Enqueue
+there, complete into an intake and land it on that feature. Then review
+and merge the feature into `MAIN` under its existing protection.
+
 ### Quarantine AI and bulk intake on staging branches
 
-A `worth-jobs` job or webhook provider whose results should not reach
-`MAIN` until someone reviews them declares
-`AdmissionMode::StagingBranch`. Each result then lands on an intake
-branch of its own, and `MAIN` holds none of it until a governed merge
-lands it.
+Declare `AdmissionMode::StagingBranch` to keep a job result on a separate
+intake until reviewed. Its target is the issuing branch. A staged webhook
+targets `MAIN`. The following example reviews a job issued on `MAIN`.
 
 ```rust
 use worth_jobs::{AdmissionMode, StagingPolicy, WorthJob};
@@ -3092,13 +3112,14 @@ jobs.intakes().reject(AI_QUOTES, &lead, other_intake)?;
   the same intake, and no other attempt or result ever does. Intakes are
   listed by `<prefix>/`, so give distinct policies in one home prefixes
   that do not nest.
-- **Two commits.** A fork may change no home record, so admission takes
+- **Two commits.** An intake may change no home record, so admission takes
   two commits. The first runs on the intake, as the agent or integration
   principal, only at the intake's fork head. It requires every fence a
-  direct admission does: the lease, the live attempt, the dispatch `MAIN`
-  sent (`Draft::require_effect_live_from`), a named delegation, and the
+  direct admission does: the lease, the live attempt, the original
+  dispatch (`Draft::require_current_effect`), a named delegation, and the
   agent's grant on the intake. It then writes the result's rows there. The
-  second runs on `MAIN` as the service. It requires those fences again with
+  second records job state through home governance. Webhooks use the
+  ingress action on `MAIN`. Each requires those fences again with
   the agent active, then ends the job `JobStatus::Quarantined { attempt,
   branch }`, or the inbox entry `InboxStatus::Quarantined { branch_id }`
   with its subject's cursor advanced. If either commit is refused, the
@@ -3123,25 +3144,26 @@ jobs.intakes().reject(AI_QUOTES, &lead, other_intake)?;
 - **Quarantine fence.** A staged kind is refused with
   `Error::StagingOverPrivileged` when its agent holds, through its own
   grant or a group's, any of `Commit`, `Write`, `Merge`, `Approve`,
-  `Protect` or `BreakGlass` on `MAIN`. Each intake grants the agent only
-  `Enter` and `Commit`, and copies no lifecycle right from `MAIN`.
-- **Quorum.** `require_quorum: true` needs `MAIN` protected with
+  `Protect` or `BreakGlass` on the target. Each intake grants the agent only
+  `Enter` and `Commit`, and copies no lifecycle right from the target.
+- **Quorum.** `require_quorum: true` needs the target protected with
   `require_distinct_approver()` or `governed_by(policy)`, otherwise the kind
   is refused with `Error::InvalidConfig`. `Intakes::land` then refuses with
   `Error::QuorumRequired` unless a principal other than the lander approved
-  the plan. `MAIN`'s protection decides the merge at its fence either way.
+  the plan. The target's protection decides the merge at its fence either way.
   `land` refuses an intake its record does not name with
   `Error::UnknownIntake`, and deletes the intake once it merges.
-- **No `forbid_direct_writes` on `MAIN`.** The second commit is a
-  service commit on `MAIN`, so a `MAIN` protected with
-  `forbid_direct_writes()` is refused as a staging setup with
-  `Error::InvalidConfig` when the kind is served or mounted, and again
-  before each admission forks anything, so it fails closed rather than
-  between the two commits. Gather approvals with
-  `require_distinct_approver()` or `governed_by(policy)` instead.
-- **Conflicts and undo.** An intake is a fork of `MAIN`. `preview_merge`
-  shows field conflicts with edits made on `MAIN` since the fork, and
-  `land` takes the lead’s own `MergeResolutions` via `Some(&choices)`. An undo on `MAIN` rewinds its ref,
+- **Protected job targets.** Enqueue remains subject to the issuing
+  action's normal authorization. Even if direct writes are forbidden at
+  delivery or completion, job bookkeeping moves no target head.
+  `JobAdmission.intake` and `JobStatus::Quarantined` identify the branch
+  to review. Stand on the recorded origin for both review and landing.
+  `Intakes::land` uses the existing merge checks and preserves the intake
+  on refusal. A signed-merge policy still requires its normal signed
+  review flow. Webhook ingress still needs direct writes on `MAIN`.
+- **Conflicts and undo.** An intake is a fork of the target. `preview_merge`
+  shows field conflicts with edits made on the target since the fork, and
+  `land` takes the lead’s own `MergeResolutions` via `Some(&choices)`. An undo on the target rewinds its ref,
   so an intake forked before the undo carries the undone rows back as its
   own. Its review shows them, so read the review before approving.
 - **Replies.** A quarantined webhook reply still confirms the outbound
@@ -3289,7 +3311,7 @@ durable ledger below for provider operations that must survive restart.
   captures the current head and returns a new branch ID. Switch with
   `session.branches().switch(id)?` and inspect `session.branches().effect_posture()?`.
   After a lost reply, check `session.branches().lookup("rollout")?` before
-  retrying. Every non-genesis branch is permanently inert. A durable preview
+  retrying. These previews are permanently inert. A durable preview
   may enqueue held effects, but cannot dispatch, reveal secrets, change
   schedules or write shared application records or governance. A durable
   named branch can consume a single-use proof or approved action plan

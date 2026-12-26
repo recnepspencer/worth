@@ -1,4 +1,9 @@
 // Assumptions & Code-Path Map
+// For jobs MAIN denotes the single target under consideration, including a
+// Home-authorized feature. Webhooks still target MAIN. Branch selection,
+// signed origin, agent access and rewind checks are outside this model
+// (crates/worth-jobs/tests/suite/feature_jobs.rs). The home record commit
+// moves no target head, even when direct writes there are prohibited.
 // System guarantee (Safe, the conjunction of six invariants): over any
 // interleaving of enqueue, claim, lease expiry and reclaim, late zombie
 // completions, mid-flight deactivation, crash, backup and restore, an
@@ -65,7 +70,7 @@
 // the job's record re-read, so a racing landing of the same result is
 // answered landed and any other refused
 // (crates/worth-jobs/tests/suite/lifecycle.rs), its dispatch unsettled
-// (`Draft::require_effect_live` in
+// (`Draft::require_current_effect` in
 // crates/worth-query-host/src/write/standing.rs;
 // crates/worth-jobs/tests/suite/epochs.rs,
 // a_dispatch_settled_while_its_admission_is_drafted_lands_nothing), and a
@@ -86,7 +91,7 @@
 // - crates/worth-jobs/src/dispatch.rs: enqueue, EnqueuesJob::stage;
 // - crates/worth-jobs/src/serve.rs: dispatch, reconcile;
 // - crates/worth-jobs/src/record.rs: JobRun::issue, probe, require_live,
-//   completed_by, complete, refuse;
+//   replays, complete, refuse;
 // - crates/worth-jobs/src/admit.rs: JobHost::complete_job, opened,
 //   Inner::gate, Inner::admitted;
 // - crates/worth-jobs/src/lease.rs: JobLeaseToken::verify, LeaseTerms::sign;
@@ -481,7 +486,7 @@ module StagedAdmission {
       call({ ...moved(w, r, "staged"), written: w.written.set(b, w.written.get(b) + 1) }, "stage", r, "ok")
     else call(moved(discarded(w, b), r, "lost"), "stage", r, "refused")
   }
-  // The record commit on MAIN.
+  // The home record commit, independent of direct-write protection.
   pure def recordedBy(w: St, r: int): St = {
     val b = w.branchOf.get(r)
     val k = jobOf(r)

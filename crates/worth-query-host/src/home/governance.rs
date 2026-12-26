@@ -44,6 +44,7 @@ impl<'h> Governance<'h> {
         write: impl Fn(&mut Tx) -> Result<(), worth_relational::Error>,
     ) -> Result<(), Error> {
         super::govern::transact(self.core, |g: &mut GovernanceTx<'_, ()>| Ok(write(g.tx)?))
+            .map(drop)
     }
 
     /// The principal named `key` (a login, a service account), registered

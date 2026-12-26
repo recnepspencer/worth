@@ -4,8 +4,8 @@ use std::time::Duration;
 
 use worth_jobs::{
     AdmissionMode, AppendWebhook, Error, ExternalCursor, ExternalVersion, InboxDelivery,
-    JobDispatch, JobRun, OutOfOrderPolicy, PluginRecord, SettleJob, WebhookInbox, WebhookReply,
-    WorthJob, WorthWebhook,
+    JobDispatch, JobRun, OutOfOrderPolicy, PluginRecord, WebhookInbox, WebhookReply, WorthJob,
+    WorthWebhook,
 };
 use worth_query_decl::{
     worth_program, BranchAuthorization, RebacPolicy, WorthAction, WorthBinaryValue, WorthQuery,
@@ -68,7 +68,7 @@ worth_program! {
     entities: [Order, Vault],
     records: [JobRun, PluginRecord, WebhookInbox, ExternalCursor, WebhookReply],
     queries: [Orders],
-    actions: [Request, Synced, Status, SettleJob, AppendWebhook],
+    actions: [Request, Synced, Status, AppendWebhook],
     effects: [JobDispatch<SyncOrder>, JobDispatch<ShipOrder>, InboxDelivery<ErpEvents>],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }

@@ -13,10 +13,10 @@
 use worth_query_decl::{Action, Declares, Effect, WorthAction, Writes};
 use worth_query_host::{
     Acted, BranchId, Derivation, Domain, Draft, Error as HomeError, PurposeId, RefusalKind, Run,
-    Stamp, MAIN,
+    Stamp,
 };
 
-use crate::host::Inner;
+use crate::host::{Inner, EFFECT_CLOSED};
 use crate::record::Attempt;
 use crate::WorthJob;
 use crate::{Error, JobAuthority, JobDispatch, JobHost, JobId, JobLeaseToken, JobProgram, JobRun};
@@ -26,23 +26,20 @@ use crate::{Error, JobAuthority, JobDispatch, JobHost, JobId, JobLeaseToken, Job
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct JobAdmission {
     pub job: JobId,
+    pub origin: BranchId,
     pub attempt: u64,
     /// The admission commit's stamp; `None` when this call found the same
     /// attempt's same result already landed and landed nothing new.
     pub stamp: Option<Stamp>,
-    /// The intake branch a staged result landed on; `None` on `MAIN`.
+    /// The intake branch a staged result landed on; `None` on the origin.
     pub intake: Option<BranchId>,
 }
-
-/// The refusal of `Draft::require_effect_live_from`: the dispatch is
-/// settled or parked, so the job ended as the ledger sees it.
-const EFFECT_CLOSED: &str = "REL_EFFECT_CLOSED";
 
 /// What the checks before an admission found.
 enum Gate {
     /// The attempt may land its result on the job's authority.
     Open(Attempt, JobAuthority),
-    /// The attempt's same result already landed, on `MAIN` or an intake.
+    /// The attempt's same result already landed, on the origin or an intake.
     Landed(Attempt, Option<BranchId>),
 }
 
@@ -55,7 +52,8 @@ impl<P: JobProgram> JobHost<P> {
     /// one commit of `J::Admit` as the job's agent acting for
     /// `J::PURPOSE`, which also ends the job completed. The same attempt
     /// presenting the same output again lands nothing and is answered with
-    /// no stamp; any other result of an ended job is refused.
+    /// no stamp if the agent may still enter the origin. Any other result
+    /// of an ended job is refused.
     ///
     /// Refused unless the lease is `J`'s and unexpired on the home clock
     /// until the commit seals, its attempt is the ledger's current claim and
@@ -68,11 +66,11 @@ impl<P: JobProgram> JobHost<P> {
     /// A job of a [staged](crate::AdmissionMode::StagingBranch) kind lands
     /// on the intake branch its job, attempt and result name, under every
     /// fence above and its agent's grant on that intake, and then ends
-    /// [`Quarantined`](crate::JobStatus::Quarantined) on `MAIN` under them
+    /// [`Quarantined`](crate::JobStatus::Quarantined) in the home under them
     /// all again; a retry after a crash between the two finishes the second
     /// and writes the result once. Refused with
     /// [`Error::StagingOverPrivileged`] while its agent holds a right on
-    /// `MAIN` beyond its quarantine, and with [`Error::StagingFull`] while
+    /// the origin beyond its quarantine, and with [`Error::StagingFull`] while
     /// the policy's intakes are all open. An intake whose job does not end
     /// quarantined on it is deleted again.
     pub fn complete_job<J: WorthJob>(
@@ -100,7 +98,10 @@ impl<P: JobProgram> JobHost<P> {
         let fence = (&token, (&attempt, authority), digest);
         let mut admit = |d: &mut Draft<'_, P, J::Admit>| admit(d, output);
         let Some(policy) = staging else {
-            let acted = self.0.land::<J>(fence, &mut admit);
+            let acted = self.0.land::<J>(fence, &mut admit).and_then(|acted| {
+                let (fresh, committed) = acted.executed()?;
+                Ok(fresh.then(|| committed.stamp()))
+            });
             return self.0.admitted(&token, &attempt, acted, None);
         };
         self.0.quarantine::<J>(policy, fence, &mut admit)
@@ -108,7 +109,7 @@ impl<P: JobProgram> JobHost<P> {
 }
 
 impl<P: JobProgram> Inner<P> {
-    /// The admission commit of `J` on `MAIN`, as the job's agent for
+    /// The admission commit of `J` on the origin, as the job's agent for
     /// `J::PURPOSE`.
     fn land<J: WorthJob>(
         &self,
@@ -121,6 +122,7 @@ impl<P: JobProgram> Inner<P> {
     {
         let session = self.home.session(token.agent())?;
         let session = session.with_purpose(Some(J::PURPOSE));
+        session.branches().switch(token.origin())?;
         session.try_act::<J::Admit, _, Error>(Run::Fresh, token.agent(), None, |d| {
             let Some(mut run) = opened(d, token, (attempt, authority), digest)? else {
                 return Ok(false);
@@ -134,7 +136,7 @@ impl<P: JobProgram> Inner<P> {
 }
 
 /// The job's record as the admission commit reads it, once the lease is
-/// required unexpired, the attempt live, its dispatch, which `MAIN` sent,
+/// required unexpired, the attempt live, its dispatch, which the origin sent,
 /// live in the effect ledger and a named delegation standing for the
 /// agent and the lease's purpose, each until the commit seals; `None` when
 /// a racing admission of the attempt landed this same result first, and
@@ -149,14 +151,11 @@ pub(crate) fn opened<P: JobProgram, A: WorthAction>(
     d.require_before(attempt.expires_at)?;
     let key = token.job().key()?;
     let run = d.record::<JobRun>(&key)?.ok_or(Error::UnknownJob)?;
-    if run.completed_by(attempt) {
-        return match run.landed(digest) {
-            true => Ok(None),
-            false => Err(Error::JobEnded),
-        };
+    if run.replays(attempt, digest) {
+        return Ok(None);
     }
     run.require_live(attempt)?;
-    d.require_effect_live_from(token.effect(), MAIN)?;
+    d.require_current_effect(token.effect(), run.origin())?;
     if let JobAuthority::Delegated { grant, target, .. } = authority {
         d.require_grant_stands(token.agent(), target, grant, Some(token.purpose()))?;
     }
@@ -178,6 +177,7 @@ pub(crate) fn answer(
 ) -> JobAdmission {
     JobAdmission {
         job: token.job(),
+        origin: token.origin(),
         attempt: attempt.generation,
         stamp,
         intake,
@@ -198,7 +198,11 @@ impl<P: JobProgram> Inner<P> {
         purpose: PurposeId,
         digest: [u8; 32],
     ) -> Result<Gate, Error> {
-        if token.kind() != kind || token.purpose() != purpose {
+        if token.home() != self.home.home_id()
+            || token.recovery_epoch() != self.home.recovery_epoch()
+            || token.kind() != kind
+            || token.purpose() != purpose
+        {
             return Err(Error::LeaseRefused);
         }
         if token.expires_at().is_expired_at(self.now()?) {
@@ -210,25 +214,46 @@ impl<P: JobProgram> Inner<P> {
         };
         let run = self.run(token.job())?;
         let authority = run.authority()?;
-        if run.kind() != kind || authority.agent() != token.agent() {
+        if run.origin() != token.origin()
+            || run.kind() != kind
+            || authority.agent() != token.agent()
+        {
             return Err(Error::LeaseRefused);
         }
-        if run.completed_by(&attempt) {
-            return match run.landed(digest) {
-                true => Ok(Gate::Landed(attempt, run.intake())),
-                false => Err(Error::JobEnded),
-            };
+        if run.replays(&attempt, digest) {
+            let agent = self
+                .home
+                .session(token.agent())?
+                .with_purpose(Some(purpose));
+            agent
+                .branches()
+                .switch(token.origin())
+                .map_err(|_| Error::RefusedAuthority)?;
+            return Ok(Gate::Landed(attempt, run.intake()));
         }
         run.require_live(&attempt)?;
         if run.effect() != token.effect() {
             return Err(Error::LeaseRefused);
         }
         let effect = self.home.effects().effect(token.effect())?;
+        if effect.origin() != token.origin() {
+            return Err(Error::LeaseRefused);
+        }
         if effect.disposition().parked() || effect.state().is_terminal() {
             return Err(Error::JobEnded);
         }
         if effect.generation() != token.attempt() {
             return Err(Error::StaleAttempt);
+        }
+        let access = self.home.govern_read(|g| {
+            g.require_current_effect(token.effect(), run.origin(), token.agent(), token.purpose())
+        });
+        if let Err(error) = access {
+            if error.kind() == RefusalKind::Authz || error.spec().code == EFFECT_CLOSED {
+                self.refuse(token.job(), &attempt)?;
+                return Err(Error::RefusedAuthority);
+            }
+            return Err(error.into());
         }
         Ok(Gate::Open(attempt, authority))
     }
@@ -243,15 +268,11 @@ impl<P: JobProgram> Inner<P> {
         &self,
         token: &JobLeaseToken,
         attempt: &Attempt,
-        acted: Result<Acted<bool>, Error>,
+        acted: Result<Option<Stamp>, Error>,
         intake: Option<BranchId>,
     ) -> Result<JobAdmission, Error> {
         match acted {
-            Ok(acted) => {
-                let (fresh, committed) = acted.executed()?;
-                let stamp = fresh.then(|| committed.stamp());
-                Ok(answer(token, attempt, stamp, intake))
-            }
+            Ok(stamp) => Ok(answer(token, attempt, stamp, intake)),
             Err(Error::Home(HomeError::LeaseChanged)) => Err(Error::LeaseExpired),
             Err(Error::Home(error)) if error.spec().code == EFFECT_CLOSED => Err(Error::JobEnded),
             Err(Error::Home(error)) if error.kind() == RefusalKind::Authz => {

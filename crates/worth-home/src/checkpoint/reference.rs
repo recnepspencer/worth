@@ -12,7 +12,7 @@ pub(super) fn put_reference(
 ) -> Result<(), ValueError> {
     let (sharing, bits) = sharing_fields(reference.sharing);
     out.write(&reference.id.get())?;
-    out.write(&reference.is_live())?;
+    out.write(&reference.dispatches())?;
     out.write(&reference.incarnation.get())?;
     out.write(&reference.movement_generation)?;
     out.write(&reference.head.to_bytes())?;

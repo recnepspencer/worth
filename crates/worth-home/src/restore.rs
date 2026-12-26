@@ -5,9 +5,9 @@ use super::{
     PrefixReport,
 };
 use worth_id::{CommitSeq, Derivation, Domain, HomeId, RecoveryEpoch, Stamp};
+use worth_relational::DbRoot;
 use worth_relational::Execution;
 use worth_relational::HomePosture;
-use worth_relational::{DbRoot, MAIN};
 use worth_relational::{Error, Schema};
 use worth_relational::{Pages, RowChange};
 use worth_store::{
@@ -118,9 +118,16 @@ impl Home {
         let Some(changes) = later.admit(&report, withdrawals) else {
             return Ok(Restored::RevokedLater(Box::new(report)));
         };
-        let mut main = *root.reference(MAIN)?;
-        main.execution = Execution::Inert;
-        root.branches.insert(MAIN, main);
+        let active: Vec<_> = root
+            .branches
+            .values()
+            .filter(|b| b.dispatches())
+            .copied()
+            .collect();
+        for mut branch in active {
+            branch.execution = Execution::Inert;
+            root.branches.insert(branch.id, branch);
+        }
         let epoch = point.epoch().unwrap_or(chain.base().receipt().cut.epoch);
         let floor = Stamp::new(RecoveryEpoch::new(epoch), CommitSeq::new(point.lsn()));
         effects::prepare_child(&mut root, &config, floor, changes)?;

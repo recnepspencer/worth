@@ -31,7 +31,7 @@ fn follow_up(session: &Session<Ops>, id: u64, race: impl FnOnce()) -> (Result<()
     let (mut race, mut runs) = (Some(race), 0);
     let acted = session.act::<Edit, _>(Run::Fresh, session.principal(), None, |w| {
         runs += 1;
-        w.require_effect_live(id)?;
+        w.require_current_effect(id, worth_query_host::MAIN)?;
         if let Some(race) = race.take() {
             race();
         }

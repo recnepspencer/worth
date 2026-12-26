@@ -182,7 +182,7 @@ impl Home {
         };
         // Held intents never dispatch. Even the first intent in a Home must
         // not install or rotate the shared retry policy from a preview.
-        if has_effects && base.reference(branch)?.is_live() {
+        if has_effects && base.reference(branch)?.dispatches() {
             EffectRetry::install(
                 &base.home_rows,
                 self.shared.config.effect_retry,
