@@ -61,7 +61,8 @@ impl Home {
         {
             return Err(Error::MergePlanChanged);
         }
-        if advance == MergeAdvance::UpToDate && !publication.composed() {
+        let has_commit_writes = edits.as_ref().is_some_and(|e| !e.commit_writes.is_empty());
+        if advance == MergeAdvance::UpToDate && !publication.composed() && !has_commit_writes {
             let mut limits = Default::default();
             self.admit_on_head(
                 &root,

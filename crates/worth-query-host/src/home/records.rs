@@ -125,6 +125,7 @@ pub(crate) fn governance_record_write<R: WorthRecord<Expiry = Permanent>>(
 ) -> Result<PublicationWrite, Error> {
     let space = program_space(&home);
     let key_bytes = home.key_bytes(key)?;
+    let expected_key = key_bytes.clone();
     Ok(keyed_record_write(
         space,
         key_bytes,
@@ -140,6 +141,15 @@ pub(crate) fn governance_record_write<R: WorthRecord<Expiry = Permanent>>(
                     let slots = record
                         .into_slots()
                         .map_err(|_| worth_relational::Error::Corrupt("governance record slots"))?;
+                    let actual_key = home
+                        .key_of(&slots)
+                        .and_then(|vals| home.key_bytes(&vals))
+                        .map_err(|_| worth_relational::Error::Corrupt("governance record key"))?;
+                    if actual_key != expected_key {
+                        return Err(worth_relational::Error::Schema(
+                            "governance record key mismatch",
+                        ));
+                    }
                     let fields = home.encode(slots).map_err(|_| {
                         worth_relational::Error::Corrupt("governance record encode")
                     })?;

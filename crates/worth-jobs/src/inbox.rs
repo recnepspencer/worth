@@ -35,6 +35,23 @@ pub struct WebhookInbox {
     admitted_at: Option<Timestamp>,
     /// The intake branch a staged admission landed it on.
     intake: Option<u64>,
+    /// Outbound effect id correlated with an admitted reply, persisted so
+    /// crash recovery never re-decodes the raw body under a changed budget.
+    reply_effect: Option<u64>,
+    /// Outbound webhook event id paired with `reply_effect`.
+    reply_event: Option<InlineBytes<32>>,
+}
+
+/// The outbound webhook a reply answers: the effect's ledger id and the
+/// event id its delivery carried, which the ledger's idempotency key for
+/// that effect must reproduce. The reply is recorded in its event's own
+/// admission commit, quarantined on an intake or not, and the effect is
+/// confirmed right after it, or by recovery from the inbox entry.
+// v2-guard: plain-data
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Correlation {
+    pub effect: u64,
+    pub event: [u8; 32],
 }
 
 /// The highest sequence admitted for one external subject of one
@@ -191,6 +208,8 @@ impl WebhookInbox {
             reason: 0,
             admitted_at: None,
             intake: None,
+            reply_effect: None,
+            reply_event: None,
         })
     }
 
@@ -208,14 +227,48 @@ impl WebhookInbox {
     }
 
     /// Settles the delivery admitted at `at`, on `MAIN` or on intake
-    /// branch `intake`.
-    pub(crate) fn admit(&mut self, at: Timestamp, intake: Option<BranchId>) {
+    /// branch `intake`, persisting any correlated outbound reply target.
+    pub(crate) fn admit(
+        &mut self,
+        at: Timestamp,
+        intake: Option<BranchId>,
+        reply: Option<Correlation>,
+    ) -> Result<(), Error> {
         self.state = match intake {
             Some(_) => QUARANTINED,
             None => ADMITTED,
         };
         self.admitted_at = Some(at);
         self.intake = intake.map(BranchId::get);
+        match reply {
+            Some(correlation) => {
+                self.reply_effect = Some(correlation.effect);
+                self.reply_event = Some(InlineBytes::new(correlation.event)?);
+            }
+            None => {
+                self.reply_effect = None;
+                self.reply_event = None;
+            }
+        }
+        Ok(())
+    }
+
+    /// Persisted outbound reply correlation recorded at admission, if any.
+    pub(crate) fn reply_correlation(&self) -> Result<Option<Correlation>, Error> {
+        match (self.reply_effect, &self.reply_event) {
+            (None, None) => Ok(None),
+            (Some(effect), Some(event)) => {
+                let bytes: [u8; 32] = event
+                    .as_bytes()
+                    .try_into()
+                    .map_err(|_| Error::UnknownWebhook)?;
+                Ok(Some(Correlation {
+                    effect,
+                    event: bytes,
+                }))
+            }
+            (Some(_), None) | (None, Some(_)) => Err(Error::UnknownWebhook),
+        }
     }
 
     /// The intake branch a staged admission landed the delivery on.

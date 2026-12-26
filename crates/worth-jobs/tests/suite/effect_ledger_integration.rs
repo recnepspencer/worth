@@ -2,6 +2,8 @@
 //! exhaustion, worker error forwarding, and single-commit intake landing
 //! atomicity across injected crash sweeps.
 mod boundaries;
+mod intake_ownership;
+mod recovery;
 use std::sync::{
     atomic::{AtomicUsize, Ordering},
     Arc,

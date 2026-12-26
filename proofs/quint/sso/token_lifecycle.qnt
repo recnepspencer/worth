@@ -384,7 +384,7 @@ module TokenLifecycleTrace {
 }
 
 // Assumptions & Code-Path Map: the revocation bus
-// System guarantee (FederatedSafe, the conjunction of two invariants): an
+// System guarantee (FederatedSafe, the conjunction of three invariants): an
 // App Home following its identity home's signed watermark admits no
 // revoked session once it could have heard of the revocation.
 // - FailClosedOnStaleness: from `MAX_STALENESS` ticks after a family
@@ -392,6 +392,8 @@ module TokenLifecycleTrace {
 //   delays, reorders, repeats or drops the deltas between them.
 // - RevocationNeverForgotten: a family a delta the App Home applied named
 //   revoked is never admitted there again.
+// - AtomicEpochInstall: a committed epoch holds the revocations of every
+//   page signed for it, each of them delivered.
 // A delta is the identity home's epoch, the families its window holds,
 // and when it was signed; signatures are not modeled (both halves of a
 // pinned key sign each one: crates/worth-sso/tests/suite/federation.rs).
@@ -413,6 +415,9 @@ module TokenLifecycleTrace {
 //   every access token it issued has expired.
 //   `end_all` in crates/worth-sso/src/identity/ledger.rs and `publish_in` in
 //   crates/worth-sso/src/identity/watermark.rs
+// - PartialEpochInstall: a multi-page epoch commits only once every page of
+//   it arrived. `FederatedRevocationCache::apply_page` in
+//   crates/worth-sso/src/federation/cache.rs
 // Environment: each revocation entry expires at the end of its token
 // lifetime (`after(now, family.ttl).min(family.refresh_expires_at)`), and the
 // trace publishes within the ending's tick. The identity home and App Home
@@ -461,9 +466,9 @@ module RevocationFederation {
     cache: Cache,
     // The last call and what it answered; `epoch` of a delta it named.
     op: str, family: int, named: int, outcome: str,
-    // Ghost: every family a delta the cache applied named revoked, and whether
-    // a multi-page epoch was ever installed before every page arrived.
-    learned: Set[int], partialInstall: bool,
+    // Ghost: every family a delta the cache applied named revoked, and every
+    // delta page actually delivered to the cache.
+    learned: Set[int], delivered: Set[Delta],
   }
 
   pure val opened: St = {
@@ -473,7 +478,7 @@ module RevocationFederation {
       has: false, epoch: 0, revoked: Set(), verifiedAt: 0,
       pendingEpoch: 0, pendingCount: 0, pendingPages: Set(), pendingRevoked: Set(), pendingIssuedAt: 0,
     },
-    op: "open", family: 0, named: 0, outcome: "ok", learned: Set(), partialInstall: false,
+    op: "open", family: 0, named: 0, outcome: "ok", learned: Set(), delivered: Set(),
   }
 
   pure def fresh(w: St): bool = w.cache.has and w.clock < w.cache.verifiedAt + MAX_STALENESS
@@ -529,13 +534,15 @@ module RevocationFederation {
           has: true, epoch: d.epoch, revoked: d.revoked, verifiedAt: at,
           pendingEpoch: 0, pendingCount: 0, pendingPages: Set(), pendingRevoked: Set(), pendingIssuedAt: 0,
         }
-        did({ ...w, cache: nextCache, learned: w.learned.union(d.revoked) }, "deliver", 0, d.epoch, "ok")
+        did({ ...w, cache: nextCache, learned: w.learned.union(d.revoked),
+          delivered: w.delivered.union(Set(d)) }, "deliver", 0, d.epoch, "ok")
       } else if (defect == "partial-epoch-install") {
         val nextCache = {
           has: true, epoch: d.epoch, revoked: d.revoked, verifiedAt: at,
           pendingEpoch: 0, pendingCount: 0, pendingPages: Set(), pendingRevoked: Set(), pendingIssuedAt: 0,
         }
-        did({ ...w, cache: nextCache, learned: w.learned.union(d.revoked), partialInstall: true }, "deliver", 0, d.epoch, "ok")
+        did({ ...w, cache: nextCache, learned: w.learned.union(d.revoked),
+          delivered: w.delivered.union(Set(d)) }, "deliver", 0, d.epoch, "ok")
       } else {
         val reset = w.cache.pendingEpoch < d.epoch
         val basePages = if (reset) Set() else w.cache.pendingPages
@@ -553,13 +560,15 @@ module RevocationFederation {
               has: true, epoch: d.epoch, revoked: nextRevoked, verifiedAt: at,
               pendingEpoch: 0, pendingCount: 0, pendingPages: Set(), pendingRevoked: Set(), pendingIssuedAt: 0,
             }
-            did({ ...w, cache: nextCache, learned: w.learned.union(nextRevoked) }, "deliver", 0, d.epoch, "ok")
+            did({ ...w, cache: nextCache, learned: w.learned.union(nextRevoked),
+              delivered: w.delivered.union(Set(d)) }, "deliver", 0, d.epoch, "ok")
           } else {
             val nextCache = {
               ...w.cache, pendingEpoch: d.epoch, pendingCount: d.pageCount,
               pendingPages: nextPages, pendingRevoked: nextRevoked, pendingIssuedAt: d.issuedAt,
             }
-            did({ ...w, cache: nextCache }, "deliver", 0, d.epoch, "pending")
+            did({ ...w, cache: nextCache,
+              delivered: w.delivered.union(Set(d)) }, "deliver", 0, d.epoch, "pending")
           }
         }
       }
@@ -573,7 +582,18 @@ module RevocationFederation {
   pure def failClosedOnStaleness(w: St): bool = FAMILIES.forall(f =>
     (w.ended.contains(f) and w.clock >= w.endedAt.get(f) + MAX_STALENESS) implies not(admits(w, f)))
   pure def revocationNeverForgotten(w: St): bool = w.learned.forall(f => not(admits(w, f)))
-  pure def atomicEpochInstall(w: St): bool = not(w.partialInstall)
+  // Completeness derived independently from delivered pages: whenever the cache
+  // has committed an epoch, every signed page of that epoch must have been
+  // delivered and the installed revocation set must equal their union.
+  pure def atomicEpochInstall(w: St): bool =
+    w.cache.has implies {
+      val epochPages = w.sent.filter(d => d.epoch == w.cache.epoch)
+      and {
+        epochPages != Set(),
+        epochPages.forall(d => w.delivered.contains(d)),
+        w.cache.revoked == epochPages.fold(Set(), (acc, d) => acc.union(d.revoked)),
+      }
+    }
   pure def federatedSafe(w: St): bool =
     failClosedOnStaleness(w) and revocationNeverForgotten(w) and atomicEpochInstall(w)
 
@@ -640,7 +660,7 @@ module RevocationFederationTrace {
 
   // `op`, `family` and `named` are the call and its arguments: families
   // are numbered from 1 as they signed in, `named` is the epoch a publish
-  // signed or a delivery carried. `admitted` holds the families whose
+  // signed or a delivery carried; a delivery's `family` is its page. `admitted` holds the families whose
   // newest access token the App Home's authenticator admits; `epoch`,
   // `pending` (staged page count of an incomplete multi-page epoch) and
   // `stale` are the cache's health.

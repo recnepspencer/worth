@@ -22,8 +22,12 @@ const TICK: Duration = Duration::from_secs(10);
 #[derive(Clone, Copy)]
 enum Call {
     Publish,
-    /// The delta the identity home signed under this epoch.
+    /// Multi-page watermark spanning 2 pages.
+    PublishPaged,
+    /// The single-page delta the identity home signed under this epoch.
     Deliver(usize),
+    /// One page (`0` or `1`) of a multi-page epoch.
+    DeliverPage(usize, usize),
     End(usize),
     Refresh(usize),
     Advance,
@@ -31,7 +35,11 @@ enum Call {
     Heal,
 }
 
-const SCRIPT: [Call; 18] = [
+/// The subject whose ended sessions fill a second watermark page. No model
+/// family is its, and the trace never observes one.
+const FILLER: u8 = 99;
+
+const SCRIPT: [Call; 25] = [
     Call::Publish,
     Call::Deliver(1),
     Call::End(1),
@@ -50,6 +58,17 @@ const SCRIPT: [Call; 18] = [
     Call::Publish,
     Call::Deliver(4),
     Call::Advance,
+    // Refresh family 2, publish single-page epoch 5 (held back), end family 2,
+    // publish 2-page epoch 6, deliver page 0 (pending=1), deliver delayed
+    // single-page epoch 5 (preserving pending=1), then deliver page 1 (atomic
+    // commit of epoch 6 with pending=0 and family 2 revoked).
+    Call::Refresh(2),
+    Call::Publish,
+    Call::End(2),
+    Call::PublishPaged,
+    Call::DeliverPage(6, 0),
+    Call::Deliver(5),
+    Call::DeliverPage(6, 1),
 ];
 
 struct Bench {
@@ -57,7 +76,7 @@ struct Bench {
     cache: FederatedRevocationCache,
     app_home: SsoAuthenticator,
     sessions: Vec<IssuedSession>,
-    sent: Vec<SignedRevocationDelta>,
+    sent: Vec<Vec<SignedRevocationDelta>>,
     states: Vec<Vec<(&'static str, String)>>,
 }
 
@@ -66,22 +85,59 @@ impl Bench {
         Ok(self.sessions.get_mut(n - 1).ok_or("no such family")?)
     }
 
-    /// The call's op, family and named epoch, and what it answered.
+    /// The call's op, family (or page index for `deliver`) and named epoch,
+    /// and what it answered.
     fn call(&mut self, call: Call) -> Test<((&'static str, usize, usize), &'static str)> {
         let now = self.idp.home.clock()?;
         Ok(match call {
             Call::Publish => {
-                self.sent.push(self.idp.idp.publish_watermark()?);
+                let pages = self.idp.idp.publish_watermark_pages()?;
+                assert_eq!(pages.len(), 1, "expected single-page watermark");
+                self.sent.push(pages);
                 (("publish", 0, self.sent.len()), "ok")
             }
+            Call::PublishPaged => {
+                let filler = subject(FILLER);
+                for _ in 0..420 {
+                    let s = self.idp.idp.issue_session(SubjectAuth {
+                        ttl: 3 * TICK,
+                        refresh_ttl: 60 * TICK,
+                        ..auth(filler)
+                    })?;
+                    self.idp.idp.logout(s.family_id)?;
+                }
+                let pages = self.idp.idp.publish_watermark_pages()?;
+                assert_eq!(pages.len(), 2, "expected 2-page watermark for ITF trace");
+                self.sent.push(pages);
+                (("publishPaged", 0, self.sent.len()), "ok")
+            }
             Call::Deliver(epoch) => {
-                let delta = self.sent.get(epoch - 1).ok_or("no such delta")?;
-                let done = match self.cache.apply(delta, now) {
-                    Ok(_) => "ok",
+                let delta = self
+                    .sent
+                    .get(epoch - 1)
+                    .and_then(|p| p.first())
+                    .ok_or("no such delta")?;
+                let done = match self.cache.apply_page(delta, now) {
+                    Ok(Some(_)) => "ok",
+                    Ok(None) => "pending",
                     Err(Error::DeltaRefused) => "refused",
                     Err(other) => return Err(format!("unexpected: {other}").into()),
                 };
                 (("deliver", 0, epoch), done)
+            }
+            Call::DeliverPage(epoch, page) => {
+                let delta = self
+                    .sent
+                    .get(epoch - 1)
+                    .and_then(|p| p.get(page))
+                    .ok_or("no such delta page")?;
+                let done = match self.cache.apply_page(delta, now) {
+                    Ok(Some(_)) => "ok",
+                    Ok(None) => "pending",
+                    Err(Error::DeltaRefused) => "refused",
+                    Err(other) => return Err(format!("unexpected: {other}").into()),
+                };
+                (("deliver", page, epoch), done)
             }
             Call::End(n) => {
                 let family = self.session(n)?.family_id;
@@ -118,6 +174,10 @@ impl Bench {
             }
         }
         let health = self.cache.health(now);
+        if (op, done) == ("deliver", "ok") {
+            let committed = usize::try_from(health.epoch)?;
+            assert_eq!(committed, named, "an epoch the script never published");
+        }
         let pending = usize::from(!self.cache.missing_pages().is_empty());
         self.states.push(vec![
             ("op", string(op)),
@@ -145,6 +205,9 @@ fn a_real_identity_home_and_app_home_follow_the_revocation_federation_model() ->
         TokenPolicy::HybridPqOnly,
         AUDIENCE,
     );
+    // Registering a subject steps the home's worker, which may publish, so
+    // every subject is registered before the script's first epoch.
+    idp.idp.register_subject(subject(FILLER))?;
     let mut sessions = Vec::new();
     for n in 1..=2 {
         idp.idp.register_subject(subject(n))?;

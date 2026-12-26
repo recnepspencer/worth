@@ -61,6 +61,7 @@ mod suite {
     mod standing_reactivation;
     mod step_up;
     mod token_lifecycle_trace;
+    mod watermark_cutoff;
     mod workload_mtls;
     mod workloads;
 }

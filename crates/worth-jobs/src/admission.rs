@@ -22,11 +22,12 @@ use worth_query_host::{
 use worth_value::decode_admitted;
 
 use crate::inbox::{
-    cursor_key, ExternalCursor, InboxKey, InboxStatus, RejectReason, WebhookInbox, WebhookReply,
+    cursor_key, Correlation, ExternalCursor, InboxKey, InboxStatus, RejectReason, WebhookInbox,
+    WebhookReply,
 };
 use crate::ingress::{Mount, WebhookMount};
 use crate::outbound::outbound_event;
-use crate::webhook::{Correlation, InboxDelivery, WebhookProgram, WorthWebhook};
+use crate::webhook::{InboxDelivery, WebhookProgram, WorthWebhook};
 use crate::{AppendWebhook, Error};
 
 impl<P, H, V> WebhookMount<P, H, V>
@@ -104,7 +105,6 @@ where
             },
             None => None,
         };
-        let reply = reply.map(|c| c.event);
         let landed = match self.staging {
             Some(policy) => self.quarantine(policy, key, &event, reply),
             None => self.land(key, &event, reply),
@@ -138,6 +138,9 @@ where
         Ok(status)
     }
 
+    /// Confirms the outbound effect a settled reply answered, from the
+    /// correlation its admission persisted rather than its body, which a
+    /// budget lowered since may no longer decode.
     fn confirm_reply_if_needed(
         &self,
         entry: &WebhookInbox,
@@ -149,25 +152,27 @@ where
         ) {
             return Ok(());
         }
-        let Ok(event) = decode_admitted::<H::Event>(entry.body(), self.budget) else {
+        let Some(correlation) = entry.reply_correlation()? else {
             return Ok(());
         };
-        if let Some(correlation) = H::correlation(&event)
-            && let Some(idempotency) = self.answers(correlation)?
-        {
-            self.confirm_effect(correlation.effect, &idempotency)?;
+        // Admission proved the pair, so one that no longer resolves is a
+        // fault to report, never a reply to acknowledge unconfirmed.
+        let record = self.home.effects().effect(correlation.effect)?;
+        let idempotency = record.intent().key(self.home.home_id());
+        if outbound_event(&idempotency) != correlation.event {
+            return Err(Error::UnknownWebhook);
         }
-        Ok(())
+        self.confirm_effect(correlation.effect, &idempotency)
     }
 
     /// The admission commit on `MAIN`, as the integration principal acting
     /// for the provider's purpose. An admitted reply records, once, that it
-    /// answered the outbound webhook with event id `reply`.
+    /// answered the outbound webhook with `reply`.
     fn land(
         &self,
         key: InboxKey,
         event: &H::Event,
-        reply: Option<[u8; 32]>,
+        reply: Option<Correlation>,
     ) -> Result<Landed, Error> {
         let reads = self.reads(key, event)?;
         let session = self
@@ -261,7 +266,7 @@ pub(crate) fn supersede<P: WebhookProgram, A: WorthAction + Writes<WebhookInbox>
 pub(crate) fn book<P, A>(
     d: &mut Draft<'_, P, A>,
     mut inbox: WebhookInbox,
-    (reads, reply): (&Reads, Option<[u8; 32]>),
+    (reads, reply): (&Reads, Option<Correlation>),
     intake: Option<BranchId>,
 ) -> Result<Landed, Error>
 where
@@ -269,14 +274,14 @@ where
     A: WorthAction + Writes<WebhookInbox> + Writes<ExternalCursor> + Writes<WebhookReply>,
 {
     d.put_record(ExternalCursor::at(reads.cursor, reads.seq)?)?;
-    if let Some(event) = reply
-        && d.record::<WebhookReply>(&WebhookReply::key(event)?)?
+    if let Some(correlation) = reply
+        && d.record::<WebhookReply>(&WebhookReply::key(correlation.event)?)?
             .is_none()
     {
-        d.put_record(WebhookReply::of(event, reads.key)?)?;
+        d.put_record(WebhookReply::of(correlation.event, reads.key)?)?;
     }
     let at = d.now()?;
-    inbox.admit(at, intake);
+    inbox.admit(at, intake, reply)?;
     let status = inbox.status()?;
     d.put_record(inbox)?;
     Ok((status, None))

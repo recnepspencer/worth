@@ -20,6 +20,13 @@
     { "#meta": { "index": 15 }, "op": "advance", "family": { "#bigint": "0" }, "named": { "#bigint": "0" }, "outcome": "ok", "admitted": { "#set": [] }, "epoch": { "#bigint": "3" }, "pending": { "#bigint": "0" }, "stale": true },
     { "#meta": { "index": 16 }, "op": "publish", "family": { "#bigint": "0" }, "named": { "#bigint": "4" }, "outcome": "ok", "admitted": { "#set": [] }, "epoch": { "#bigint": "3" }, "pending": { "#bigint": "0" }, "stale": true },
     { "#meta": { "index": 17 }, "op": "deliver", "family": { "#bigint": "0" }, "named": { "#bigint": "4" }, "outcome": "ok", "admitted": { "#set": [{ "#bigint": "2" }] }, "epoch": { "#bigint": "4" }, "pending": { "#bigint": "0" }, "stale": false },
-    { "#meta": { "index": 18 }, "op": "advance", "family": { "#bigint": "0" }, "named": { "#bigint": "0" }, "outcome": "ok", "admitted": { "#set": [] }, "epoch": { "#bigint": "4" }, "pending": { "#bigint": "0" }, "stale": false }
+    { "#meta": { "index": 18 }, "op": "advance", "family": { "#bigint": "0" }, "named": { "#bigint": "0" }, "outcome": "ok", "admitted": { "#set": [] }, "epoch": { "#bigint": "4" }, "pending": { "#bigint": "0" }, "stale": false },
+    { "#meta": { "index": 19 }, "op": "refresh", "family": { "#bigint": "2" }, "named": { "#bigint": "0" }, "outcome": "ok", "admitted": { "#set": [{ "#bigint": "2" }] }, "epoch": { "#bigint": "4" }, "pending": { "#bigint": "0" }, "stale": false },
+    { "#meta": { "index": 20 }, "op": "publish", "family": { "#bigint": "0" }, "named": { "#bigint": "5" }, "outcome": "ok", "admitted": { "#set": [{ "#bigint": "2" }] }, "epoch": { "#bigint": "4" }, "pending": { "#bigint": "0" }, "stale": false },
+    { "#meta": { "index": 21 }, "op": "end", "family": { "#bigint": "2" }, "named": { "#bigint": "0" }, "outcome": "ok", "admitted": { "#set": [{ "#bigint": "2" }] }, "epoch": { "#bigint": "4" }, "pending": { "#bigint": "0" }, "stale": false },
+    { "#meta": { "index": 22 }, "op": "publishPaged", "family": { "#bigint": "0" }, "named": { "#bigint": "6" }, "outcome": "ok", "admitted": { "#set": [{ "#bigint": "2" }] }, "epoch": { "#bigint": "4" }, "pending": { "#bigint": "0" }, "stale": false },
+    { "#meta": { "index": 23 }, "op": "deliver", "family": { "#bigint": "0" }, "named": { "#bigint": "6" }, "outcome": "pending", "admitted": { "#set": [{ "#bigint": "2" }] }, "epoch": { "#bigint": "4" }, "pending": { "#bigint": "1" }, "stale": false },
+    { "#meta": { "index": 24 }, "op": "deliver", "family": { "#bigint": "0" }, "named": { "#bigint": "5" }, "outcome": "ok", "admitted": { "#set": [{ "#bigint": "2" }] }, "epoch": { "#bigint": "5" }, "pending": { "#bigint": "1" }, "stale": false },
+    { "#meta": { "index": 25 }, "op": "deliver", "family": { "#bigint": "1" }, "named": { "#bigint": "6" }, "outcome": "ok", "admitted": { "#set": [] }, "epoch": { "#bigint": "6" }, "pending": { "#bigint": "0" }, "stale": false }
   ]
 }

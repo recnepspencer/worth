@@ -273,3 +273,88 @@ fn prefix_scan_hides_records_keyed_by_unreadable_entities_and_never_leaks_cursor
     assert_eq!(all.len(), 2);
     assert!(all.contains(&pub_item) && all.contains(&sec_item));
 }
+
+#[test]
+fn governance_record_write_rejects_mismatched_encoded_key() {
+    let clock = Arc::new(ManualClock::new(Timestamp::from_unix_micros(1_000_000)));
+    let config = HomeConfig::new(HOME, clock, CursorKey::new([12; 32]));
+    let (home, _) = Home::<Auth>::open(RamMedia::new(&RamDisk::new()), config).unwrap();
+    let admin = home.governance().register_principal(b"admin").unwrap();
+    let scope = ScopeKey::named("public");
+    let gov = home.governance();
+    gov.grant(&Grant::allow(
+        gov.grant_id(b"admin-all"),
+        admin,
+        Rights::of(&[
+            Ability::Enter,
+            Ability::Read,
+            Ability::Write,
+            Ability::Commit,
+            Ability::Fork,
+            Ability::Delete,
+        ]),
+        GrantTarget::Branch(MAIN),
+    ))
+    .unwrap();
+    gov.grant(&Grant::allow(
+        gov.grant_id(b"admin-scope"),
+        admin,
+        Rights::of(&[Ability::Read, Ability::Write]),
+        GrantTarget::Scope(scope),
+    ))
+    .unwrap();
+    let session = home.session(admin).unwrap();
+    let (item_a, item_b) = session
+        .act::<Begin, _>(Run::Fresh, admin, None, |d| {
+            d.in_scope(scope);
+            let a = d.insert(Item { title: text("a") })?;
+            let b = d.insert(Item { title: text("b") })?;
+            Ok((Principal::new(a.id()), Principal::new(b.id())))
+        })
+        .and_then(Acted::executed)
+        .unwrap()
+        .0;
+    let branch = session
+        .branches()
+        .fork(
+            "mismatched-key-test",
+            worth_query_host::DurabilityPolicy::PowerLossDurable,
+            worth_query_host::ForkGrantCeiling::inherit_all(),
+        )
+        .unwrap();
+
+    // Writing a record whose key fields encode to `item_b` under key address
+    // `item_a` must be rejected atomically without deleting `branch`.
+    let res = home.delete_branch_with_record::<ItemNote>(
+        &session,
+        branch,
+        &[Value::Entity(item_a.id())],
+        move |_| {
+            Ok(Some(ItemNote {
+                item: item_b,
+                note: text("mismatched"),
+            }))
+        },
+    );
+    assert!(
+        res.is_err(),
+        "governance_record_write must reject a record whose encoded key differs from its target address"
+    );
+    assert!(
+        session
+            .branches()
+            .list("mismatched-key-test")
+            .unwrap()
+            .into_iter()
+            .any(|(_, b)| b == branch),
+        "rejected atomic delete must leave the branch intact"
+    );
+    let rows = session
+        .act::<Begin, _>(Run::Fresh, admin, None, |d| {
+            Ok(d.scan_records::<ItemNote>(b"", None, 16)?.items.len())
+        })
+        .and_then(Acted::executed)
+        .unwrap()
+        .0;
+    assert_eq!(rows, 0);
+}

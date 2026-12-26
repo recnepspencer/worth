@@ -71,6 +71,9 @@ impl<P: WorthProgram> Intakes<P> {
     /// Rejects intake `branch` of `policy`: `reviewer` (which must belong to
     /// this exact home and hold `Delete` on `branch`) deletes exact `branch`
     /// and settles the job disposition atomically in the same WAL frame.
+    /// Refused with [`Error::UnknownIntake`] when `branch` is a job's intake
+    /// and these are a webhook ingress's intakes, or the other way round:
+    /// only its own host can settle its record.
     pub fn reject(
         &self,
         policy: StagingPolicy,
