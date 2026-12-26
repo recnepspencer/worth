@@ -200,3 +200,26 @@ fn an_answer_reused_while_a_row_is_hidden_is_not_stored_without_it() {
     world.place(1, OWNERS[1]);
     assert_eq!(matches(&met), (1, Memo::Produced));
 }
+
+#[test]
+fn causal_unnamed_report_reuses_its_witnessed_child_after_reopen() {
+    let disk = RamDisk::new();
+    let world = on(&disk, false, &EVERYWHERE);
+    edit(&world.author, |d| meet(d, world.parts));
+    let who = world.reader.principal();
+    let part = world.parts[0];
+    let executions = std::cell::Cell::new(0);
+    let run = |home: &Home<Yard>| {
+        let pin = home.session(who).unwrap().pin().unwrap();
+        home.produce_persisted::<Report>(&pin, all(), |r| {
+            executions.set(executions.get() + 1);
+            r.produce::<ClashCount, _, _>(all().publishes(part, Part::GAP), count)
+        })
+        .unwrap()
+    };
+    assert_eq!(run(&world.home), 1);
+    drop(world);
+    executions.set(0);
+    assert_eq!(run(&open(&disk, false)), 1);
+    assert_eq!(executions.get(), 0);
+}

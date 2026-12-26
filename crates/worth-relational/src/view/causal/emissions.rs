@@ -10,6 +10,9 @@ impl ReadView {
         key: RowKey,
         access: &Disclosure<'_>,
     ) -> Result<Option<RowKey>, Error> {
+        if self.schema.produces(key.aspect()) {
+            return Ok(None);
+        }
         let id = key.entity();
         let Some(output) = self.schema.emitter(id.table()) else {
             return Ok(None);
@@ -29,6 +32,10 @@ impl ReadView {
         access: &Disclosure<'_>,
         fuel: CausalBudget,
     ) -> Result<BTreeMap<RowKey, usize>, Error> {
+        let impact = state
+            .graph
+            .impact_rows(state.source, reads, |node| state.output_of(node))
+            .map_err(signal)?;
         let mut pending = BTreeSet::from([(0, seed)]);
         let mut outputs = BTreeMap::new();
         let mut visited = BTreeSet::new();
@@ -41,16 +48,7 @@ impl ReadView {
                 max_depth: fuel.max_depth - base,
                 ..fuel
             };
-            let cone = state
-                .graph
-                .impact_rows(
-                    state.source,
-                    key,
-                    reads,
-                    |node| state.output_of(node),
-                    remaining,
-                )
-                .map_err(signal)?;
+            let cone = impact(key, remaining).map_err(signal)?;
             for (distance, out) in cone.readers {
                 let depth = base + distance;
                 if outputs.get(&out).is_some_and(|&prior| prior <= depth) {
@@ -72,6 +70,9 @@ impl ReadView {
                         return Ok(true);
                     }
                     for aspect in self.schema.aspect_ids() {
+                        if self.schema.produces(aspect) {
+                            continue;
+                        }
                         if let Some(field) = self.disclosed_key((child, aspect), access)? {
                             outputs
                                 .entry(field)

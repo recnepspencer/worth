@@ -49,6 +49,7 @@ pub(crate) fn encode(
         Value::Bytes(digest(at.to_bytes())),
         Value::Bytes(digest(generation(program, decl))),
         cached.value.clone(),
+        inputs::pack(&cached.inputs)?,
     ];
     if let Some((audience, (id, index))) = subject {
         row.extend([
@@ -56,9 +57,6 @@ pub(crate) fn encode(
             Value::Entity(id),
             Value::UInt(worth_id::usize_to_u64(index)),
         ]);
-    }
-    if !cached.inputs.is_empty() {
-        row.push(inputs::pack(&cached.inputs)?);
     }
     let mut deps = cached.dependencies.clone();
     if subject.is_some() {
@@ -93,15 +91,18 @@ type Coordinate = (worth_id::EntityId, usize);
 type Tail<'a, 'v> = &'a [Option<&'v Value>];
 
 fn trace<'a, 'v>(tail: Tail<'a, 'v>) -> Option<(BTreeSet<Input>, Tail<'a, 'v>)> {
-    let tail = match tail {
+    // A witness starts with Entity, UInt. Consume the fixed input slot
+    // before looking for the optional audience, entity and field.
+    let (inputs, tail) = match tail {
+        [Some(Value::Bytes(bytes)), rest @ ..] => (inputs::unpack(bytes.as_bytes())?, rest),
+        [None, rest @ ..] => (BTreeSet::new(), rest),
+        _ => return Some((BTreeSet::new(), tail)),
+    };
+    let deps = match tail {
         [Some(Value::Bytes(_)), Some(Value::Entity(_)), Some(Value::UInt(_)), rest @ ..] => rest,
         other => other,
     };
-    match tail {
-        [Some(Value::Bytes(bytes)), rest @ ..] => Some((inputs::unpack(bytes.as_bytes())?, rest)),
-        [None, rest @ ..] => Some((BTreeSet::new(), rest)),
-        _ => Some((BTreeSet::new(), tail)),
-    }
+    Some((inputs, deps))
 }
 
 pub(crate) fn metadata(
@@ -124,7 +125,7 @@ pub(crate) fn subject(
         Some(Value::Bytes(bound)),
         Some(Value::Entity(id)),
         Some(Value::UInt(index)),
-    ) = (row.field(1), row.field(5), row.field(6), row.field(7))
+    ) = (row.field(1), row.field(6), row.field(7), row.field(8))
     else {
         return None;
     };

@@ -125,18 +125,15 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
         ))
     }
 
-    /// Inspect one source with additional, already disclosed output-to-input
+    /// Prepare a reusable traversal for one source with additional, already disclosed output-to-input
     /// edges. Temporary indices live only in this walk, never in a NodeId.
     pub fn impact_rows(
         &self,
         source: SourceId,
-        key: K,
         memos: &BTreeMap<K, BTreeSet<(K, bool)>>,
         output: impl Fn(NodeId) -> Option<K>,
-        fuel: CausalBudget,
-    ) -> Result<Impact<K>, Error<N::Error>> {
-        let mut direct =
-            self.direct_readers(&[ImpactSeed::Row(source, key.clone())], fuel.max_nodes)?;
+    ) -> Result<impl Fn(K, CausalBudget) -> ImpactResult<K, N::Error>, Error<N::Error>> {
+        let mut readers = BTreeMap::<&K, Vec<usize>>::new();
         let mut links = self.branch.dependents.clone();
         let mut subscribed = self.branch.subscribed.clone();
         let base = links.len();
@@ -161,8 +158,8 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
                         links.link(upstream, reader);
                     }
                 } else {
-                    if input == &key && out != &key {
-                        direct.push(reader);
+                    if input != out {
+                        readers.entry(input).or_default().push(reader);
                     }
                     if let Some((upstream, _)) = self.producer_of(source.index(), input) {
                         links.link(upstream, reader);
@@ -170,18 +167,27 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
                 }
             }
         }
-        Ok(walk(
-            &links,
-            &subscribed,
-            &direct,
-            fuel,
-            |node| match node.checked_sub(base) {
-                Some(i) => outputs.get(i).map(|k| (*k).clone()),
-                None => output(self.id(node)),
-            },
-        ))
+        Ok(move |key: K, fuel: CausalBudget| {
+            let mut direct =
+                self.direct_readers(&[ImpactSeed::Row(source, key.clone())], fuel.max_nodes)?;
+            if let Some(extra) = readers.get(&key) {
+                direct.extend(extra);
+            }
+            Ok(walk(
+                &links,
+                &subscribed,
+                &direct,
+                fuel,
+                |node| match node.checked_sub(base) {
+                    Some(i) => outputs.get(i).map(|k| (*k).clone()),
+                    None => output(self.id(node)),
+                },
+            ))
+        })
     }
 }
+
+type ImpactResult<K, E> = Result<Impact<K>, Error<E>>;
 
 fn walk<T>(
     links: &super::dependents::Dependents,

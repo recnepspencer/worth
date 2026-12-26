@@ -24,8 +24,8 @@ worth_program! {
     actions:[Edit],
     authorization:BranchAuthorization::all_from(RebacPolicy::new()),
 }
-#[test]
-fn an_emitted_rows_index_tracks_its_computed_upper_bound() {
+
+fn layout() -> (Home<Layout>, Session<Layout>, EntityRef<Booking>) {
     let home = Home::<Layout>::builder(
         RamMedia::new(&RamDisk::new()),
         config().workers(ExecutionRequestPolicy::Automatic(8.try_into().unwrap())),
@@ -47,7 +47,7 @@ fn an_emitted_rows_index_tracks_its_computed_upper_bound() {
     .0;
     let who = principal(&home, "writer", EDITOR);
     let s = home.session(who).unwrap();
-    let (_, receipt) = s
+    let (last, receipt) = s
         .act::<Edit, _>(Run::Fresh, who, None, |d| {
             let track = d.insert(Track {
                 calendar: 1,
@@ -59,6 +59,12 @@ fn an_emitted_rows_index_tracks_its_computed_upper_bound() {
         .and_then(Acted::executed)
         .unwrap();
     assert_eq!(receipt.derived().dag_nodes_executed, 2);
+    (home, s, last)
+}
+
+#[test]
+fn an_emitted_rows_index_tracks_its_computed_upper_bound() {
+    let (_home, s, _) = layout();
     assert_eq!(
         s.pin()
             .unwrap()
@@ -67,4 +73,42 @@ fn an_emitted_rows_index_tracks_its_computed_upper_bound() {
             .len(),
         1
     );
+}
+
+#[test]
+fn causal_computed_end_depends_on_emitted_start_at_the_next_depth() {
+    let (_home, s, last) = layout();
+    let pin = s.pin().unwrap();
+    let piece = pin
+        .probe::<Ends>(&IndexProbe::succ([Value::Int(7)]))
+        .unwrap()[0]
+        .id()
+        .unwrap();
+    let budget = worth_query_host::CausalBudget {
+        max_depth: 2,
+        max_nodes: 32,
+    };
+    let tree = pin.why_derived(piece, Piece::END, budget).unwrap().unwrap();
+    assert!(
+        tree.edges
+            .contains(&(tree.root, (piece.id(), Piece::START.id()))),
+        "{tree:?}"
+    );
+    let shallow = pin
+        .impact(
+            last,
+            Booking::START,
+            worth_query_host::CausalBudget {
+                max_depth: 1,
+                ..budget
+            },
+        )
+        .unwrap();
+    assert!(shallow.derived.contains(&(piece.id(), Piece::START.id())));
+    assert!(!shallow.derived.contains(&(piece.id(), Piece::END.id())));
+    assert!(pin
+        .impact(last, Booking::START, budget)
+        .unwrap()
+        .derived
+        .contains(&(piece.id(), Piece::END.id())));
 }
