@@ -1032,7 +1032,7 @@ draft.edit_ordered(
 ```
 
 For compute outside a request, run a managed job:
-`session.compute_job(name, ExecutionBudget::bounded(units, bytes))?` and
+`session.compute_job(ExecutionBudget::bounded(units, bytes))?` and
 `job.run(|ctx| ..)`, mapping with `ctx.work().map_ordered(..)`. The home
 narrows the budget to `HomeConfig::max_job_budget`, and a run that passed
 its budget or was cancelled refuses even if the callback carried on.
@@ -2301,7 +2301,7 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   let bins = pin.neighbors::<StoredIn>(part, 50)?;     // Walk<Bin>
   let parts = pin.neighbors_in::<StoredIn>(bin, 50)?;  // Walk<Part>
   let held = pin.edge::<StoredIn>(part, bin)?;          // bool
-  let near = pin.walk::<Attached>(part, WalkDirection::Out, WalkLimit::new(3, 200))?;
+  let near = pin.walk::<Attached>(part, EdgeDirection::Out, WalkLimit::new(3, 200))?;
   for (depth, row) in near.steps() {
       let view = row.view()?;                           // PartView, disclosed
   }
@@ -3017,8 +3017,7 @@ vote returns `Recorded` and each rule assesses it at the current fence.
   Use `adopt_with_summary("Move bolt")` to label that step in
   `session.commit_log(None, limit)?`. Every branch reader sees the
   summary, even when the edited rows are hidden.
-  `session.begin_gesture_with(DurabilityPolicy::MemoryOnly)?` selects
-  this same policy explicitly. Ticks write no WAL and copy no environment.
+  Ticks write no WAL and copy no environment.
   Dropping the gesture discards it. Only adoption can be durable.
 - **Undo and history.** `session.history()` provides `undo`, `redo`,
   `redo_choices`, `checkout_history`, and bookmarks. A bookmark's branch,
@@ -3124,7 +3123,7 @@ vote returns `Recorded` and each rule assesses it at the current fence.
   `row.get` refuses it, so a gate that never asks refuses deletions. Over
   `Scope::partition(p)`, a row brought into `p` from another partition
   reads as created: a partition gate judges only its partition.
-  `landing.movement` is a `LandingMove`: `Commit`, `Merge`, `FastForward`,
+  `landing.movement` is a `RefMove`: `Commit`, `Merge`, `FastForward`,
   `Rewind` (undo or redo) or `Revert`, so a gate may let a revert take back
   what it refuses a commit. `landing.actor` is the `Principal` moving the
   ref; compare it with a `Principal` field of the row (`submitted_by:

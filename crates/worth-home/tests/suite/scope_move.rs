@@ -138,13 +138,6 @@ fn indexes_claims_and_names_follow_a_directory_move_in_either_key_order() {
             row
         );
         assert!(left.rank(NOTE, &["ledger"], 5).unwrap().is_empty());
-        assert_eq!(
-            view.arena(READINGS, cluster_of(scope))
-                .unwrap()
-                .unwrap()
-                .entities(),
-            [row]
-        );
         let mut tx = home.begin(MAIN, None).unwrap();
         assert_eq!(tx.get(row, LENGTH).unwrap(), Some(vec![Value::Int(3)]));
         if scope != SAME {

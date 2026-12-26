@@ -1,13 +1,13 @@
 //! A review program declares its governance beside its rows: an external
 //! payout action with step-up authentication, observational and seeded
-//! producers, a conflict-of-interest relation with a validity window, and
+//! producers, a conflict-of-interest relation, and
 //! branch protection by name and prefix.
 
 use worth_query_decl::{
     worth_program, Ability, AuthChallengePolicy, BoundedString, BranchAuthorization, BranchPattern,
     BranchProtection, EffectPosture, EntityRef, Error, ProgramDecl, ProgramParts, RebacPolicy,
     RelationDecl, Reproducibility, Timestamp, WorthAbilities, WorthAction, WorthBranch,
-    WorthEntity, WorthProducer, WorthProgram, WorthRelation, WorthRow, WorthSchema,
+    WorthEntity, WorthProducer, WorthProgram, WorthRelation, WorthSchema,
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthAbilities)]
@@ -30,7 +30,7 @@ pub struct Paper {
 
 #[derive(WorthSchema)]
 #[worth(relation = "review.authored", from = Paper, to = Person, cross_context,
-        deny_on(Approve, ReviewAbility::Score), valid_from = since, expires_at = until)]
+        deny_on(Approve, ReviewAbility::Score))]
 pub struct Authored {
     pub since: Timestamp,
     pub until: Option<Timestamp>,
@@ -140,7 +140,6 @@ fn governance_relation_conflicts_join_the_program_policy() {
         withheld.contains(Ability::Approve) && withheld.contains(ReviewAbility::Score.ability())
     );
     assert!(!withheld.contains(Ability::Read));
-    assert_eq!(authored.validity_fields(), (Some(0), Some(1)));
     let governed = program.governed(&Review::authorization());
     assert_eq!(
         governed.policy().conflict_rules(),
@@ -172,18 +171,9 @@ fn refusal(parts: &ProgramParts) -> String {
 }
 
 #[test]
-fn governance_refuses_bad_windows_undeclared_conflicts_and_repeated_branch_rules() {
+fn governance_refuses_undeclared_conflicts_and_repeated_branch_rules() {
     const BARE: ProgramParts = ProgramParts::new().entities(&[Person::ENTITY, Paper::ENTITY]);
     const ROWS: ProgramParts = BARE.abilities(&[ReviewAbility::ABILITIES]);
-    const SAME: RelationDecl = Authored::RELATION.validity(Some(0), Some(0));
-    assert!(refusal(&ROWS.relations(&[SAME])).contains("name the same field"));
-    const TITLE: RelationDecl =
-        RelationDecl::new("review.titled", 1, "review.paper", "review.paper")
-            .fields(Paper::FIELDS)
-            .validity(Some(0), None);
-    assert!(
-        refusal(&ROWS.relations(&[TITLE])).contains("validity bound `title` is not a Timestamp")
-    );
     assert!(ProgramDecl::assemble("review.ok", 1, &ROWS.relations(&[Authored::RELATION])).is_ok());
     let undeclared = refusal(&BARE.relations(&[Authored::RELATION]));
     let score = ReviewAbility::Score.ability();

@@ -30,6 +30,28 @@ pub struct HomeConfig {
 const DEFAULT_LIVE_CAPACITY: NonZeroUsize = NonZeroUsize::MIN.saturating_add(63);
 
 impl HomeConfig {
+    pub fn id(&self) -> HomeId {
+        self.home
+    }
+    pub fn clock(&self) -> &Arc<dyn Clock> {
+        &self.clock
+    }
+    pub fn worker_policy(&self) -> ExecutionRequestPolicy {
+        self.workers
+    }
+    pub fn live_limit(&self) -> NonZeroUsize {
+        self.live_capacity
+    }
+    pub fn authentication(&self) -> Option<&worth_authz::AuthChallengePolicy> {
+        self.fresh_auth.as_ref()
+    }
+    /// Allocate a private cache only when no shared pool was supplied.
+    pub fn default_cache(mut self, budget: worth_store::StorageBudgetEnvelope) -> Self {
+        self.cache
+            .get_or_insert_with(|| SharedCachePool::new(budget));
+        self
+    }
+
     #[must_use]
     pub fn fresh_auth(mut self, policy: Option<worth_authz::AuthChallengePolicy>) -> Self {
         self.fresh_auth = policy;

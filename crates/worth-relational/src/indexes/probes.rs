@@ -2,13 +2,11 @@
 //! candidate set the read view narrows to and discloses, or `None` when no
 //! index of that kind covers the aspect.
 
-use std::sync::Arc;
-
 use worth_id::{EntityId, SchemaAspectId};
 use worth_value::Value;
 
 use super::text::Corpus;
-use super::{Arena, IndexSet, IndexSlot, KeyProbe, KeyRange};
+use super::{IndexSet, IndexSlot, KeyProbe, KeyRange};
 use crate::schema::{IndexDecl, Schema};
 use crate::Error;
 
@@ -51,18 +49,6 @@ impl IndexSet {
             |decl| matches!(decl, IndexDecl::Text { aspect: a, .. } if *a == aspect),
         )? {
             Some(IndexSlot::Text(index)) => Ok(Some(&index.corpus)),
-            _ => Ok(None),
-        }
-    }
-
-    pub(crate) fn arena(
-        &self,
-        schema: &Schema,
-        aspect: worth_id::SchemaAspectId,
-        cluster: u64,
-    ) -> Result<Option<Arc<Arena>>, Error> {
-        match self.slot(schema, |decl| *decl == IndexDecl::Arena { aspect })? {
-            Some(IndexSlot::Arena(index)) => index.part(cluster),
             _ => Ok(None),
         }
     }

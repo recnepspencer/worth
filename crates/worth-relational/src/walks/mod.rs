@@ -19,9 +19,9 @@ use std::collections::BTreeSet;
 use worth_id::EntityId;
 
 use crate::rows::{in_range, out_range, RowKey};
-use crate::schema::WalkDirection;
+use crate::schema::EdgeDirection;
 
-pub(crate) use draft::{draft_orbit_within, draft_path, draft_reaches, PathMemo};
+pub(crate) use draft::{draft_path, draft_reaches, PathMemo};
 
 /// How far a walk reaches: at most `depth` edges from its nearest root,
 /// and at most `rows` entities in all, roots included.
@@ -88,17 +88,17 @@ impl Walked {
 pub(crate) enum Route<'a> {
     /// One relation one way at every level; each entity is entered once,
     /// at its distance from the nearest root.
-    Along((u32, WalkDirection)),
+    Along((u32, EdgeDirection)),
     /// Expand every relation at each level with a single visited set.
-    Union(&'a [(u32, WalkDirection)]),
+    Union(&'a [(u32, EdgeDirection)]),
     /// Level `d` expands along hop `d` of the path, and the walk ends
     /// with it. Each level is its own set: an entity a cycle brings back
     /// is entered again one level on, never twice in one level.
-    Path(&'a [(u32, WalkDirection)]),
+    Path(&'a [(u32, EdgeDirection)]),
 }
 
 impl Route<'_> {
-    fn hops(&self, distance: usize) -> &[(u32, WalkDirection)] {
+    fn hops(&self, distance: usize) -> &[(u32, EdgeDirection)] {
         match self {
             Self::Along(hop) => std::slice::from_ref(hop),
             Self::Union(hops) => hops,
@@ -107,8 +107,8 @@ impl Route<'_> {
     }
 }
 
-impl From<(u32, WalkDirection)> for Route<'_> {
-    fn from((relation, direction): (u32, WalkDirection)) -> Self {
+impl From<(u32, EdgeDirection)> for Route<'_> {
+    fn from((relation, direction): (u32, EdgeDirection)) -> Self {
         Self::Along((relation, direction))
     }
 }
@@ -161,20 +161,20 @@ impl Level {
 fn neighbours<A: Adjacency>(
     reader: &mut A,
     relation: u32,
-    direction: WalkDirection,
+    direction: EdgeDirection,
     entity: EntityId,
     found: &mut Level,
 ) -> Result<(), A::Fault> {
     let mut add = |neighbour| {
         found.insert(neighbour);
     };
-    if matches!(direction, WalkDirection::Out | WalkDirection::Both) {
+    if matches!(direction, EdgeDirection::Out | EdgeDirection::Both) {
         reader.scan(&out_range(entity, relation), &mut add)?;
         if reader.truncated() {
             return Ok(());
         }
     }
-    if matches!(direction, WalkDirection::In | WalkDirection::Both) {
+    if matches!(direction, EdgeDirection::In | EdgeDirection::Both) {
         reader.scan(&in_range(entity, relation), &mut add)?;
     }
     Ok(())
@@ -245,7 +245,7 @@ pub(crate) fn breadth_first<'r, A: Adjacency>(
 /// admitted.
 pub(crate) fn adjacent<A: Adjacency>(
     reader: &mut A,
-    (relation, direction): (u32, WalkDirection),
+    (relation, direction): (u32, EdgeDirection),
     from: EntityId,
     rows: usize,
 ) -> Result<Walked, A::Fault> {

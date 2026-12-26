@@ -5,9 +5,9 @@
 //! conflict-of-interest rules, clock advances, tight traversal budgets),
 //! then checks every decision path in a random call order: the complete
 //! path, the early-exit path, and closure-backed authorizers. Each step
-//! also checks that no declared purpose lifts a deny, and that a fork copy,
+//! also checks that no declared purpose lifts a deny and that
 //! a delegation and an emergency elevation keep every restriction of the
-//! grant they come from.
+//! grant they come from. Each seed checks real forks under all ceilings.
 
 mod delegation_chain;
 mod facts;
@@ -110,6 +110,7 @@ fn simulate(seed: u64, steps: usize, trace: &mut Trace) {
             .insert(principal(p), PrincipalStatus::Active);
     }
     let mut restrictions = rng.split();
+    restriction::check_forks(&mut restrictions.split());
     let mut deny_witnesses = 0;
     for step in 0..steps {
         mutate(&mut sim, &mut rng, step, trace);

@@ -4,10 +4,9 @@
 
 use worth_query_decl::{
     BoundedString, ChangedKey, Counter, Error, Evaluation, FieldPolicy, IndexDecl, IndexKind,
-    LineagePosture, NamedKind, NamingSchemeDecl, OrderDecl, ProducerDecl, ProgramDecl,
-    ProgramParts, QueryDecl, RankOrder, RuleDecl, Scope, ScopeRows, SecretField, SortDirection,
-    SplitRule, TypeFingerprint, Violation, WorthAbilities, WorthEntity, WorthInvariant,
-    WorthNameRole, WorthRecord, WorthRelation, WorthSchema,
+    NamingSchemeDecl, OrderDecl, ProducerDecl, ProgramDecl, ProgramParts, QueryDecl, RankOrder,
+    RuleDecl, Scope, ScopeRows, SecretField, SortDirection, SplitRule, TypeFingerprint, Violation,
+    WorthAbilities, WorthEntity, WorthInvariant, WorthNameRole, WorthRecord, WorthSchema,
 };
 
 #[derive(WorthSchema)]
@@ -332,18 +331,9 @@ pub enum Role {
 #[worth(relation = "store.beside", from = Label, to = Label)]
 pub struct Beside;
 
-fn naming_refused(scheme: NamingSchemeDecl, reason: &str) {
-    let naming: &'static [NamingSchemeDecl] = Box::leak(Box::new([scheme]));
-    let parts = ProgramParts::new()
-        .entities(&[Label::ENTITY])
-        .relations(&[Beside::RELATION])
-        .naming(naming);
-    refused_as(&parts, "store.names", reason);
-}
-
 #[test]
-fn entity_schemes_admit_typed_splits_only_with_default_postures() {
-    let plain = NamingSchemeDecl::new::<Role>("store.names", 1, NamedKind::Entity("store.label"));
+fn entity_schemes_admit_typed_splits_only_on_branch_entities() {
+    let plain = NamingSchemeDecl::new::<Role>("store.names", 1, "store.label");
     let naming: &'static [NamingSchemeDecl] = Box::leak(Box::new([plain]));
     let parts = ProgramParts::new()
         .entities(&[Label::ENTITY])
@@ -357,21 +347,31 @@ fn entity_schemes_admit_typed_splits_only_with_default_postures() {
     ProgramDecl::assemble("store.program", 1, &parts.naming(naming))
         .expect("one declared role admits multiple values");
     const HOME: &[NamingSchemeDecl] =
-        &[
-            NamingSchemeDecl::new::<Role>("store.names", 1, NamedKind::Entity("store.yard"))
-                .splits(SPLIT),
-        ];
+        &[NamingSchemeDecl::new::<Role>("store.names", 1, "store.yard").splits(SPLIT)];
     let home = ProgramParts::new().entities(&[Yard::ENTITY]).naming(HOME);
     refused_as(&home, "store.names", "branch entity");
-    naming_refused(
-        plain.on_split(LineagePosture::KeepParent),
-        "other than mint_new",
+}
+
+#[test]
+fn assembly_refuses_indexes_on_records_and_dependencies_without_automatic_stages() {
+    const BY_RANK: IndexDecl = IndexDecl::new(
+        "store.by_rank",
+        "store.vault",
+        IndexKind::Ordered { fields: &[0] },
     );
-    naming_refused(
-        plain.on_merge(LineagePosture::KeepParent),
-        "other than mint_new",
-    );
-    let seams =
-        NamingSchemeDecl::new::<Role>("store.names", 1, NamedKind::Relation("store.beside"));
-    naming_refused(seams, "only entity naming schemes");
+    const INDEXED: ProgramParts = ProgramParts::new()
+        .records(&[Vault::RECORD])
+        .indexes(&[BY_RANK]);
+    refused_as(&INDEXED, "store.by_rank", "record");
+    const FIRST: ProducerDecl = ProducerDecl::new::<u32>("store.first", 1, Evaluation::Fresh)
+        .reads(&["store.label"])
+        .required();
+    const LATER: ProducerDecl = ProducerDecl::new::<u32>("store.later", 1, Evaluation::Fresh)
+        .reads(&["store.label"])
+        .required()
+        .after(&["store.first"]);
+    const STAGES: ProgramParts = ProgramParts::new()
+        .entities(&[Label::ENTITY])
+        .producers(&[FIRST, LATER]);
+    refused_as(&STAGES, "store.later", "automatic");
 }

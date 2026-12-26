@@ -5,7 +5,7 @@
 
 use worth_query_decl::{
     worth_program, BranchAuthorization, BranchGateDecl, BranchPolicyDecl, EntityRef, Landing,
-    LandingMove, PublicationEdit, RebacPolicy, RefOrigin, Scope, ScopeRows, Violation, WorthAction,
+    PublicationEdit, RebacPolicy, RefMove, RefOrigin, Scope, ScopeRows, Violation, WorthAction,
     WorthBranch, WorthBranchPolicy, WorthGate, WorthSchema,
 };
 use worth_query_host::{
@@ -66,17 +66,14 @@ impl WorthGate for WholeRelease {
                 && (landing.approved_action::<Authorize>() != Some(row.id().id())
                     || landing.now >= worth_query_host::Timestamp::from_unix_micros(1_000_010)
                     || landing.actor.is_none()
-                    || landing.movement != LandingMove::Merge
+                    || landing.movement != RefMove::Merge
                     || landing.approval_digest().is_none()
                     || edits.iter().count() != 3)
             {
                 return refuse("published");
             }
         }
-        if !matches!(
-            landing.movement,
-            LandingMove::Merge | LandingMove::FastForward
-        ) {
+        if !matches!(landing.movement, RefMove::Merge | RefMove::FastForward) {
             return match edits.is_empty() {
                 true => Ok(()),
                 false => refuse("published"),

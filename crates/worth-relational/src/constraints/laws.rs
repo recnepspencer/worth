@@ -7,7 +7,7 @@ use worth_id::EntityId;
 
 use crate::rows::{in_range, locate, out_range, require, sources, Draft, Edge};
 use crate::schema::{RelationDecl, Schema};
-use crate::walks::{draft_orbit_within, draft_reaches};
+use crate::walks::draft_reaches;
 use worth_value::GraphBreach;
 
 use crate::Error;
@@ -41,11 +41,6 @@ pub(super) fn check_added_edge(
         && (edge.from == edge.to || draft_reaches(draft, edge.kind, (edge.to, edge.from))?)
     {
         return Err(refuse(GraphBreach::Acyclicity, edge.from));
-    }
-    if let Some(limit) = decl.orbit_limit()
-        && !draft_orbit_within(draft, edge.kind, edge.from, limit)?
-    {
-        return Err(refuse(GraphBreach::Orbit, edge.from));
     }
     Ok(())
 }

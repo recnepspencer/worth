@@ -28,21 +28,59 @@ pub const ELSEWHERE: BranchId = BranchId::new(7);
 /// The two purposes generated grants and audiences name.
 pub const PURPOSES: [PurposeId; 2] = [PurposeId::new(1), PurposeId::new(2)];
 
-/// One fork copy of each of a few generated grants on [`SOURCE`], under
-/// every kind of ceiling.
-pub fn check(rng: &mut Rng) {
-    for n in 0..6 {
-        let grant = generated(rng, n, GrantTarget::Branch(SOURCE));
-        let clamp = rights(rng);
-        let ceilings = [
-            (ForkGrantCeiling::inherit_all(), None),
-            (ForkGrantCeiling::nothing(), Some(Rights::NONE)),
-            (ForkGrantCeiling::at_most(clamp), Some(clamp)),
-        ];
-        for (ceiling, at_most) in ceilings {
-            check_fork(&grant, ceiling, at_most);
+/// Exercise all three ceilings against the same persisted grant rows.
+pub fn check_forks(rng: &mut Rng) {
+    use std::sync::Arc;
+    use worth_home::{ForkNote, ForkPlan, Home, HomeConfig};
+    use worth_id::HomeId;
+    use worth_relational::{DurabilityPolicy, Schema};
+    use worth_store::{RamDisk, RamMedia};
+    use worth_value::ManualClock;
+
+    let config = HomeConfig::new(
+        HomeId::from_bytes([7; 16]),
+        Arc::new(ManualClock::new(at(1))),
+    );
+    let schema = Schema::builder().build().expect("the grant schema builds");
+    let (home, _) =
+        Home::open(RamMedia::new(&RamDisk::new()), schema, config).expect("the grant home opens");
+    let grants: Vec<_> = (0..64)
+        .map(|n| generated(rng, n, GrantTarget::Branch(SOURCE)))
+        .collect();
+    home.act(SOURCE, |tx| {
+        for grant in &grants {
+            tx.grant(grant)?;
+        }
+        Ok(())
+    })
+    .expect("the generated grants land");
+    let limit = rights(rng);
+    for (ceiling, at_most) in [
+        (ForkGrantCeiling::inherit_all(), None),
+        (ForkGrantCeiling::nothing(), Some(Rights::NONE)),
+        (ForkGrantCeiling::at_most(limit), Some(limit)),
+    ] {
+        let plan = ForkPlan {
+            ceiling,
+            ..ForkPlan::from(DurabilityPolicy::PowerLossDurable)
+        };
+        let branch = home
+            .fork(SOURCE, plan, ForkNote::None)
+            .expect("the source forks");
+        let target = GrantTarget::Branch(branch);
+        let rows = home
+            .begin(SOURCE, None)
+            .expect("the source opens for reading")
+            .list_grants(target)
+            .expect("the fork lists its inherited grants");
+        for grant in &grants {
+            let copy = rows.iter().find(|row| row.id() == grant.id());
+            check_fork(grant, copy, target, at_most);
         }
     }
+}
+
+pub fn check(rng: &mut Rng) {
     for n in 0..3 {
         check_elevation(rng, n);
     }
@@ -100,8 +138,7 @@ fn preserved(original: &Grant, copied: &Grant, rights: Rights, target: GrantTarg
 /// A fork copy keeps every restriction, lands only on the fork, copies a
 /// deny whole, keeps of an allow only what the ceiling holds, and never
 /// carries an elevation off the branch the glass was broken on.
-fn check_fork(grant: &Grant, ceiling: ForkGrantCeiling, at_most: Option<Rights>) {
-    let copied = ceiling.clamp(grant, ELSEWHERE);
+fn check_fork(grant: &Grant, copied: Option<&Grant>, target: GrantTarget, at_most: Option<Rights>) {
     let kept = match (grant.effect(), at_most) {
         (GrantEffect::Deny, _) | (GrantEffect::Allow, None) => grant.rights(),
         (GrantEffect::Allow, Some(at_most)) => grant.rights().intersect(at_most),
@@ -109,7 +146,7 @@ fn check_fork(grant: &Grant, ceiling: ForkGrantCeiling, at_most: Option<Rights>)
     let Some(copied) = copied else {
         assert!(
             grant.emergency_branch().is_some() || kept.is_empty(),
-            "a fork dropped {grant:?} under {ceiling:?}, though it keeps {kept:?}"
+            "a fork dropped {grant:?} under {at_most:?}, though it keeps {kept:?}"
         );
         return;
     };
@@ -119,8 +156,8 @@ fn check_fork(grant: &Grant, ceiling: ForkGrantCeiling, at_most: Option<Rights>)
         "an emergency elevation {grant:?} was copied to a fork"
     );
     assert!(
-        preserved(grant, &copied, kept, GrantTarget::Branch(ELSEWHERE)),
-        "fork copy {copied:?} of {grant:?} under {ceiling:?} lost a restriction or kept {kept:?} wrongly"
+        preserved(grant, copied, kept, target),
+        "fork copy {copied:?} of {grant:?} under {at_most:?} lost a restriction or kept {kept:?} wrongly"
     );
     let parts = copied.parts();
     let loosened = Grant::from_parts(GrantParts {
@@ -130,9 +167,9 @@ fn check_fork(grant: &Grant, ceiling: ForkGrantCeiling, at_most: Option<Rights>)
         ceiling: None,
         ..parts
     });
-    if loosened != copied {
+    if &loosened != copied {
         assert!(
-            !preserved(grant, &loosened, kept, GrantTarget::Branch(ELSEWHERE)),
+            !preserved(grant, &loosened, kept, target),
             "the preservation check accepted {loosened:?}, which dropped restrictions of {grant:?}"
         );
     }

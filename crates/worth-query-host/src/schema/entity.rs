@@ -18,7 +18,7 @@ use worth_query_decl::{
     WorthRow,
 };
 use worth_relational::{
-    AspectDecl, AspectMerge, ManualField, ManualSides, RelationDecl, SchemaBuilder, UniqueDecl,
+    AspectDecl, ManualField, ManualSides, RelationDecl, SchemaBuilder, UniqueDecl,
 };
 use worth_value::{GraphLaw, TypeFingerprint, ValueKind};
 
@@ -76,23 +76,17 @@ pub(crate) struct EntityLayout {
 
 /// The aspect declaration of one field: its disclosure policy and its law.
 fn field_aspect(
+    condition: Option<&ManualCondition>,
     table: TableId,
     aspect: SchemaAspectId,
     field: &FieldDecl,
-) -> Result<AspectDecl, Error> {
+) -> AspectDecl {
     let shape = field.shape();
     let decl = AspectDecl::field(aspect, table, shape.policy());
     let decl = match shape.merge() {
-        MergeLaw::ThreeWay => decl,
-        // Assembly admits only an open Int counter.
-        MergeLaw::DeltaSum => AspectDecl::counter(aspect, table, i64::MIN, i64::MAX),
-        MergeLaw::LastWriterWins => decl.merged(AspectMerge::LastWriterWins),
-        MergeLaw::AdditiveSet => decl.merged(AspectMerge::AdditiveSet),
-        MergeLaw::PreferRicher => decl.merged(AspectMerge::PreferRicher),
         MergeLaw::Manual => {
             let mut manual = ManualField::new();
-            if let Some(source) = shape.manual_condition() {
-                let condition = ManualCondition::admit(field.name(), shape.kind(), source)?;
+            if let Some(condition) = condition.cloned() {
                 manual = manual.when(move |sides: ManualSides<'_>| {
                     condition.escalates([sides.base, sides.ours, sides.theirs])
                 });
@@ -102,12 +96,17 @@ fn field_aspect(
             }
             decl.manual(manual)
         }
+        MergeLaw::ThreeWay
+        | MergeLaw::DeltaSum
+        | MergeLaw::LastWriterWins
+        | MergeLaw::AdditiveSet
+        | MergeLaw::PreferRicher => decl.merged(shape.merge()),
     };
-    Ok(if field.is_public_projection() {
+    if field.is_public_projection() {
         decl.public_projection(field.identity().identity_tag())
     } else {
         decl
-    })
+    }
 }
 
 impl EntityLayout {
@@ -167,6 +166,7 @@ impl EntityLayout {
     /// identified edge's payload. An `isolated` row keeps its entity
     /// references inside its partition.
     pub(super) fn fields_of(
+        program: &worth_query_decl::ProgramDecl,
         (name, table): (&'static str, TableId),
         fields: &'static [FieldDecl],
         isolated: bool,
@@ -195,7 +195,7 @@ impl EntityLayout {
             // A derived field's aspect is the commit's output, not a write's.
             let lowered = match field.derivation() {
                 Some(_) => AspectDecl::fields(aspect, table, &[field.shape().policy()]),
-                None => field_aspect(table, aspect, field)?,
+                None => field_aspect(program.manual_condition(name, index), table, aspect, field),
             };
             aspects.push(if isolated {
                 lowered.isolated()
@@ -226,10 +226,11 @@ impl EntityLayout {
     /// The layout of an identified edge's rows: its payload fields, and
     /// its endpoints in one two-field three-way aspect the edge follows.
     pub(super) fn edge_of(
+        program: &worth_query_decl::ProgramDecl,
         (name, table): (&'static str, TableId),
         payload: &'static [FieldDecl],
     ) -> Result<(Self, Vec<AspectDecl>), Error> {
-        let (mut layout, mut aspects) = Self::fields_of((name, table), payload, false)?;
+        let (mut layout, mut aspects) = Self::fields_of(program, (name, table), payload, false)?;
         let endpoints = endpoints_aspect(name);
         aspects.push(AspectDecl::fields(
             endpoints,
@@ -240,10 +241,13 @@ impl EntityLayout {
         Ok((layout, aspects))
     }
 
-    pub(super) fn lower(decl: &EntityDecl) -> Result<(Self, Vec<AspectDecl>), Error> {
+    pub(super) fn lower(
+        program: &worth_query_decl::ProgramDecl,
+        decl: &EntityDecl,
+    ) -> Result<(Self, Vec<AspectDecl>), Error> {
         let (name, table, fields) = (decl.name(), decl.table(), decl.field_decls());
         let (mut layout, mut aspects) =
-            Self::fields_of((name, table), fields, decl.is_partition_isolated())?;
+            Self::fields_of(program, (name, table), fields, decl.is_partition_isolated())?;
         let owner = decl.owner().map(|_| Owner {
             relation: name_id("owned", name),
             aspect: aspect_id(name, "owner", 0),

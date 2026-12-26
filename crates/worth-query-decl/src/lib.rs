@@ -52,14 +52,13 @@ pub use decl::{
     ApprovalRule, ApprovalTrigger, BranchPattern, BranchRead, BranchRuleDecl, ClassChild,
     CompareOp, Composes, DisclosedWith, EffectDecl, EffectPosture, Emits, EntityDecl, Evaluation,
     ExtractFn, ExtractorDecl, Formula, FormulaRead, FormulaRefusal, GroupIndex,
-    IdentifiableRelation, IndexDecl, IndexKind, LineagePosture, LinkedInput, ManualCondition,
-    MemoFootprint, NamedKind, NamingSchemeDecl, OneOfDecl, Openness, OrderDecl, Owned, OwnerDecl,
-    ParamDecl, ParamOp, ProducerDecl, QueryAuthority, QueryDecl, QueryParam, RankOrder, Reads,
-    RecordAccess, RecordDecl, RecordPlacement, RelationDecl, Reproducibility, RowScope, SplitRule,
-    SplitsWith, StageFootprint, UniqueDecl, WorthAbilities, WorthAction, WorthAspect, WorthBranch,
-    WorthEntity, WorthExtractor, WorthIndex, WorthNamingScheme, WorthOwned, WorthPrincipal,
-    WorthProducer, WorthProjection, WorthQuery, WorthRecord, WorthRelation, WritableField, Writes,
-    WritesField,
+    IdentifiableRelation, IndexDecl, IndexKind, LinkedInput, ManualCondition, MemoFootprint,
+    NamingSchemeDecl, OneOfDecl, Openness, OrderDecl, Owned, OwnerDecl, ParamDecl, ParamOp,
+    ProducerDecl, QueryAuthority, QueryDecl, QueryParam, RankOrder, Reads, RecordAccess,
+    RecordDecl, RecordPlacement, RelationDecl, Reproducibility, RowScope, SplitRule, SplitsWith,
+    StageFootprint, UniqueDecl, WorthAbilities, WorthAction, WorthAspect, WorthBranch, WorthEntity,
+    WorthExtractor, WorthIndex, WorthNamingScheme, WorthOwned, WorthPrincipal, WorthProducer,
+    WorthProjection, WorthQuery, WorthRecord, WorthRelation, WritableField, Writes, WritesField,
 };
 pub use error::Error;
 pub use field::{
@@ -70,10 +69,10 @@ pub use field::{
 pub use filter::ExpressionFilter;
 pub use handles::{EntityRef, IndexRef, Principal, RelationId, RelationRef};
 pub use invariant::{
-    BranchGateDecl, BranchPolicyDecl, ChangedKey, Delta, Follow, FollowDecl, FollowDirection,
-    FollowHop, FollowPath, GateReads, IndexProbe, KeyChange, Landing, LandingMove, LinkChange,
-    LinkDelta, LoweredGate, Prior, Projected, ProjectedRow, Row, RowsAreReadInCheck, RuleBinding,
-    RuleChanges, RuleCheck, RuleDecl, RuleInput, Scope, ScopeRows, ScopeSelect, StoredRow,
+    BranchGateDecl, BranchPolicyDecl, ChangedKey, ChangedRow, Delta, EdgeDirection, Follow,
+    FollowDecl, FollowHop, FollowPath, GateReads, IndexProbe, InvariantScope, Landing, LinkChange,
+    LinkDelta, LoweredGate, Prior, Projected, ProjectedRow, RefMove, Row, RowsAreReadInCheck,
+    RuleBinding, RuleChanges, RuleCheck, RuleDecl, RuleInput, Scope, ScopeRows, StoredRow,
     Violation, Watch, WorthBoundChangeRule, WorthBoundInvariant, WorthBranchPolicy, WorthGate,
     WorthInvariant, WorthRule, MAX_FOLLOW_HOPS,
 };
@@ -109,10 +108,10 @@ pub use worth_macros::{
 pub use worth_value::Error as ValueError;
 pub use worth_value::{
     decode_admitted, decode_evolved, decode_key, encode_column, encode_key, BigInt, BlobRef,
-    CanonicalF32, CanonicalF64, CivilDate, ColumnReader, ColumnWriter, ContinuityRule, Decimal,
-    DecodeBudget, DeleteRule, Footprint, GraphLaw, KeyReader, KeyWriter, MergeLaw, OpaqueLayout,
-    OrderedKey, PersistentNameId, RankedFootprint, References, SchemaDescriptor, SecretEnvelope,
-    SecretField, Timestamp, TypeFingerprint, Value, ValueKind, WorthBinaryValue,
+    CanonicalF32, CanonicalF64, CivilDate, ColumnReader, ColumnWriter, Decimal, DecodeBudget,
+    DeleteRule, Footprint, GraphLaw, KeyReader, KeyWriter, MergeLaw, OpaqueLayout, OrderedKey,
+    PersistentNameId, RankedFootprint, References, SchemaDescriptor, SecretEnvelope, SecretField,
+    Timestamp, TypeFingerprint, Value, ValueKind, WorthBinaryValue,
 };
 
 /// The largest column value: a [`WorthBinaryValue`] whose minimum encoding

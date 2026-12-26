@@ -12,7 +12,7 @@ use worth_id::EntityId;
 use worth_query_decl::{
     Declares, Entity, EntityRef, Relation, WorthEntity, WorthProjection, WorthRelation,
 };
-use worth_relational::{ReadView, WalkDirection, WalkLimit, Walked};
+use worth_relational::{EdgeDirection, ReadView, WalkLimit, Walked};
 
 use super::PinnedSnapshot;
 use crate::disclose::DisclosedEntity;
@@ -178,7 +178,7 @@ impl<P> PinnedSnapshot<P> {
         M: WorthProjection<Of = R::To>,
         P: Declares<Relation, R>,
     {
-        self.batch::<R, _, M>(sources, WalkDirection::Out, rows)
+        self.batch::<R, _, M>(sources, EdgeDirection::Out, rows)
     }
 
     /// Incoming adjacency with the same bound as [`Self::neighbors_many`].
@@ -192,13 +192,13 @@ impl<P> PinnedSnapshot<P> {
         M: WorthProjection<Of = R::From>,
         P: Declares<Relation, R>,
     {
-        self.batch::<R, _, M>(sources, WalkDirection::In, rows)
+        self.batch::<R, _, M>(sources, EdgeDirection::In, rows)
     }
 
     fn batch<R: WorthRelation, S: WorthEntity, M: WorthProjection>(
         &self,
         sources: &[EntityRef<S>],
-        direction: WalkDirection,
+        direction: EdgeDirection,
         rows: usize,
     ) -> Result<NeighborBatch<S, M>, Error> {
         let pinned = self.pinned()?;
@@ -239,7 +239,7 @@ impl<P> PinnedSnapshot<P> {
     where
         P: Declares<Relation, R>,
     {
-        self.adjacent::<R, R::To>((from.id(), WalkDirection::Out), rows)
+        self.adjacent::<R, R::To>((from.id(), EdgeDirection::Out), rows)
     }
 
     /// The rows of `R`'s sources with an edge into `to`, as
@@ -252,7 +252,7 @@ impl<P> PinnedSnapshot<P> {
     where
         P: Declares<Relation, R>,
     {
-        self.adjacent::<R, R::From>((to.id(), WalkDirection::In), rows)
+        self.adjacent::<R, R::From>((to.id(), EdgeDirection::In), rows)
     }
 
     /// Whether the reader sees an edge of `R` from `from` to `to`: `false`
@@ -278,7 +278,7 @@ impl<P> PinnedSnapshot<P> {
     pub fn walk<R>(
         &self,
         from: EntityRef<R::From>,
-        direction: WalkDirection,
+        direction: EdgeDirection,
         limit: WalkLimit,
     ) -> Result<Walk<R::From>, Error>
     where
@@ -310,7 +310,7 @@ impl<P> PinnedSnapshot<P> {
 
     fn adjacent<R: WorthRelation, E: WorthEntity>(
         &self,
-        (from, direction): (EntityId, WalkDirection),
+        (from, direction): (EntityId, EdgeDirection),
         rows: usize,
     ) -> Result<Walk<E>, Error> {
         let relation = self.pinned()?.core.lowered.relation(R::RELATION.name())?;

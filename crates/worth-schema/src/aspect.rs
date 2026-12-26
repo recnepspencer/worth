@@ -8,44 +8,10 @@
 
 use worth_authz::{FieldPolicy, RowShape};
 use worth_id::{SchemaAspectId, TableId};
-use worth_merge::MergePolicy;
+pub use worth_value::MergeLaw;
 use worth_value::Value;
 
 use super::manual::ManualField;
-
-/// How concurrent edits to one aspect of one entity merge: the laws of
-/// worth-merge's Verus-proved `reconcile_field` an aspect may declare.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum AspectMerge {
-    /// Equal edits agree, a one-sided edit wins, two different edits
-    /// conflict, over the aspect's whole cell.
-    ThreeWay,
-    /// A one-field `Int` counter: both sides' deltas add, within the range.
-    Counter { minimum: i64, maximum: i64 },
-    /// Two different edits keep the later logical write: the higher stamp,
-    /// then the greater canonical bytes.
-    LastWriterWins,
-    /// A set whose cell lists its members ascending: concurrent adds both
-    /// land and a one-sided removal stands.
-    AdditiveSet,
-    /// A one-sided change stands; otherwise a value beats a clear beats
-    /// absence, and only two different values conflict.
-    PreferRicher,
-}
-
-impl AspectMerge {
-    /// The worth-merge policy that decides this law. A counter's range is
-    /// read with its sides.
-    pub fn policy(self) -> MergePolicy {
-        match self {
-            Self::ThreeWay => MergePolicy::FailOnConflict,
-            Self::Counter { .. } => MergePolicy::MonotonicCounter,
-            Self::LastWriterWins => MergePolicy::LastWriterWins,
-            Self::AdditiveSet => MergePolicy::AdditiveSet,
-            Self::PreferRicher => MergePolicy::PreferRicher,
-        }
-    }
-}
 
 /// Whether the entity references an aspect's cell holds may leave their
 /// row's partition.
@@ -70,7 +36,8 @@ pub struct AspectDecl {
     pub(crate) index_sources: Box<[SchemaAspectId]>,
     pub(crate) spatial_axes: Option<u8>,
     pub(crate) spatial_bounds: Option<BoxDecoder>,
-    merge: AspectMerge,
+    merge: MergeLaw,
+    bounds: Option<(i64, i64)>,
     manual: Option<ManualField>,
     partition: PartitionRule,
     public_projection: Option<u64>,
@@ -123,7 +90,8 @@ impl AspectDecl {
             index_sources: Box::default(),
             spatial_axes: None,
             spatial_bounds: None,
-            merge: AspectMerge::ThreeWay,
+            merge: MergeLaw::ThreeWay,
+            bounds: None,
             manual: None,
             partition: PartitionRule::Free,
             public_projection: None,
@@ -152,13 +120,20 @@ impl AspectDecl {
 
     /// A merge-additive counter of `table`, kept within `minimum..=maximum`.
     pub fn counter(id: SchemaAspectId, table: TableId, minimum: i64, maximum: i64) -> Self {
-        Self::field(id, table, FieldPolicy::Open).merged(AspectMerge::Counter { minimum, maximum })
+        let mut counter = Self::field(id, table, FieldPolicy::Open).merged(MergeLaw::DeltaSum);
+        counter.bounds = Some((minimum, maximum));
+        counter
     }
 
+    /// Inclusive limits for a counter, defaulting to the entire signed range.
+    pub fn counter_bounds(&self) -> Option<(i64, i64)> {
+        (self.merge == MergeLaw::DeltaSum).then_some(self.bounds.unwrap_or((i64::MIN, i64::MAX)))
+    }
     /// The aspect merged by `merge`.
     #[must_use]
-    pub fn merged(mut self, merge: AspectMerge) -> Self {
+    pub fn merged(mut self, merge: MergeLaw) -> Self {
         self.merge = merge;
+        self.bounds = None;
         self
     }
 
@@ -166,6 +141,8 @@ impl AspectDecl {
     #[must_use]
     pub fn manual(mut self, field: ManualField) -> Self {
         self.manual = Some(field);
+        self.merge = MergeLaw::Manual;
+        self.bounds = None;
         self
     }
 
@@ -209,7 +186,7 @@ impl AspectDecl {
         self.fields.len()
     }
 
-    pub fn merge(&self) -> AspectMerge {
+    pub fn merge(&self) -> MergeLaw {
         self.merge
     }
 

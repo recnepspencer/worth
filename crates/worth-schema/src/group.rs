@@ -1,5 +1,5 @@
 //! Rules for measured projections and their authored inputs.
-use crate::{AspectDecl, AspectMerge, CoDisclosure, Error, IndexDecl};
+use crate::{AspectDecl, CoDisclosure, Error, IndexDecl, MergeLaw};
 use std::collections::BTreeMap;
 use worth_authz::FieldPolicy;
 use worth_id::{EntityId, SchemaAspectId, TableId};
@@ -52,10 +52,7 @@ pub fn install_group(
         let field = aspects.get(&input).ok_or(Error::UnknownAspect(input))?;
         if field.table() != table
             || field.policies() != [FieldPolicy::Open]
-            || matches!(
-                field.merge(),
-                AspectMerge::AdditiveSet | AspectMerge::Counter { .. }
-            )
+            || matches!(field.merge(), MergeLaw::AdditiveSet | MergeLaw::DeltaSum)
             || !field.index_sources.is_empty()
             || is_derived(input)
         {

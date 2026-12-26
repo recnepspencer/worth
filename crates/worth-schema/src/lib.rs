@@ -32,7 +32,7 @@ mod relation;
 mod rollout;
 mod rules;
 
-pub use aspect::{AspectDecl, AspectMerge, PartitionRule};
+pub use aspect::{AspectDecl, MergeLaw, PartitionRule};
 pub use authority::validate_authority;
 pub use derived::{DerivedOutput, Order};
 pub use disclosure::{ActionSubject, CoDisclosed, CoDisclosure};
@@ -48,6 +48,6 @@ pub use manual::{ManualField, ManualSides};
 pub use naming::{validate_schemes, NamingScheme, SplitKey, SplitLabel};
 pub use policy::{validate_policies, ApprovalDecl, ApprovalTouch, BranchPolicyDecl};
 pub use predicate::{IndexQuery, KeyProbe};
-pub use relation::{RelationDecl, WalkDirection};
+pub use relation::{EdgeDirection, RelationDecl};
 pub use rollout::{InvariantSetDigest, RolloutPosture};
 pub use rules::{validate_keys, validate_shapes, UniqueDecl};

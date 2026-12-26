@@ -14,7 +14,7 @@ use worth_merge::{
     Versions,
 };
 use worth_relational::{
-    AspectDecl, AspectMerge, ConflictKind, DurabilityPolicy, Resolutions, Schema, MAIN,
+    AspectDecl, ConflictKind, DurabilityPolicy, MergeLaw, Resolutions, Schema, MAIN,
 };
 use worth_store::RamDisk;
 use worth_value::{encode_column, Value};
@@ -40,12 +40,12 @@ pub(super) fn home() -> Home {
     let field = |id, merge| AspectDecl::fields(id, NODE, &[FieldPolicy::Open]).merged(merge);
     let schema = Schema::builder()
         .table(NODE)
-        .aspect(field(THREE_WAY, AspectMerge::ThreeWay))
+        .aspect(field(THREE_WAY, MergeLaw::ThreeWay))
         .aspect(AspectDecl::counter(COUNT, NODE, RANGE.0, RANGE.1))
-        .aspect(field(LATEST, AspectMerge::LastWriterWins))
-        .aspect(field(NOTE, AspectMerge::PreferRicher))
-        .aspect(field(TAGS, AspectMerge::AdditiveSet))
-        .aspect(field(FILLER, AspectMerge::ThreeWay))
+        .aspect(field(LATEST, MergeLaw::LastWriterWins))
+        .aspect(field(NOTE, MergeLaw::PreferRicher))
+        .aspect(field(TAGS, MergeLaw::AdditiveSet))
+        .aspect(field(FILLER, MergeLaw::ThreeWay))
         .aspect(AspectDecl::counter(BALANCE, NODE, WIDE.0, WIDE.1))
         .build()
         .expect("the schema is valid");

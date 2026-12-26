@@ -58,7 +58,7 @@ pins every edge:
  7 worth-signal      ← id, ptree, exec
  8 worth-store       ← id
  9 worth-authz       ← id, value, ptree
-10 worth-schema      ← id, value, ptree, authz, merge
+10 worth-schema      ← id, value, ptree, authz
 11 worth-relational  ← id, value, ptree, exec, merge, signal, store, authz, schema
 12 worth-home        ← id, value, ptree, exec, merge, signal, store, authz, relational
 13 worth-macros      ← id                      (the only proc-macro crate)

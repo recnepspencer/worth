@@ -81,24 +81,7 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
         ::worth_query_decl::ProducerDecl::new::<#output>(#name, #version, ::worth_query_decl::Evaluation::#evaluation)
             .reads(&[#(<#reads as ::worth_query_decl::WorthRow>::ROW_NAME),*])
     };
-    let mut linked = Vec::new();
-    for entry in attrs.take_all("linked") {
-        let args = entry.names()?;
-        linked.push(match args.as_slice() {
-            [relation, field] => {
-                quote!(::worth_query_decl::ProducerDecl::linked_field::<#relation, _, _>(#field))
-            }
-            [out, back, field] => {
-                quote!(::worth_query_decl::ProducerDecl::linked_through::<#out, #back, _, _>(#field))
-            }
-            _ => {
-                return Err(Error::new(
-                    entry.span(),
-                    "write linked(Relation, Target::FIELD) or linked(Relation, Back, Source::FIELD)",
-                ))
-            }
-        });
-    }
+    let linked = attrs.linked(true)?;
     decl.extend(quote!(.linked(&[#(#linked),*])));
     if let Some(entry) = attrs.take("memo")? {
         let fields = entry.names()?;

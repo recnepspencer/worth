@@ -7,7 +7,7 @@ use worth_id::{BranchId, CommitId, EntityId};
 use worth_relational::{
     cell, keyed_fields, keyed_row, record_key, DbRoot, LoggedWrite, RowSpace, Tx,
 };
-use worth_value::{BlobRef, InlineBytes, Value};
+use worth_value::{InlineBytes, Value};
 
 /// One history line.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -56,17 +56,11 @@ impl Bookmark {
     }
 }
 
-pub enum RecordChange {
-    PutCheckpoint { job: [u8; 32], state: BlobRef },
-    RemoveCheckpoint { job: [u8; 32] },
-}
-
 pub(super) const NAME: &str = "worth.host.branch-name";
 pub(super) const LABEL: &str = "worth.host.branch-label";
 pub(super) const LINE: &str = "worth.host.history-line";
 const BOUNDARY: &str = "worth.host.history-boundary";
 pub(super) const BOOKMARK: &str = "worth.host.bookmark";
-const CHECKPOINT: &str = "worth.host.compute-checkpoint";
 pub(super) const INDEX: &[u8] = b"\0index";
 impl HomeRecords {
     /// `branch`'s name as `tx` leaves it, the read joining its read set.
@@ -134,13 +128,6 @@ impl HomeRecords {
     /// its pin once that line is gone.
     pub fn governs(&self, mark: &Bookmark) -> BranchId {
         governing(&self.root, mark.pin, Some(mark.origin))
-    }
-    pub fn compute_checkpoint(&self, job: &[u8; 32]) -> Result<Option<BlobRef>, Error> {
-        match self.fields(CHECKPOINT, job)?.as_deref() {
-            Some([Value::Blob(blob)]) => Ok(Some(**blob)),
-            None => Ok(None),
-            Some(_) => Err(Error::Corrupt("compute checkpoint")),
-        }
     }
 }
 
@@ -351,18 +338,5 @@ impl<'a> Records<'a> {
             return Ok(true);
         }
         Ok(false)
-    }
-    pub(super) fn change(&mut self, change: RecordChange) -> Result<(), Error> {
-        match change {
-            RecordChange::PutCheckpoint { job, state } => {
-                self.write(CHECKPOINT, &job, Some(vec![Value::blob(state)]))?
-            }
-            RecordChange::RemoveCheckpoint { job } => {
-                if self.get(CHECKPOINT, &job)?.is_some() {
-                    self.write(CHECKPOINT, &job, None)?;
-                }
-            }
-        }
-        Ok(())
     }
 }

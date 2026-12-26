@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use worth_id::TableId;
 use worth_query_decl::{
-    Emits, EntityRef, NamedKind, NamingSchemeDecl, SplitsWith, WorthEntity, WorthNameDiscriminator,
+    Emits, EntityRef, NamingSchemeDecl, SplitsWith, WorthEntity, WorthNameDiscriminator,
     WorthNameRole, WorthNamingScheme, WorthProducer, WorthRelation,
 };
 use worth_relational::{DerivedReads, EmittedEndpoint, Unproduced};
@@ -271,9 +271,7 @@ impl<W: WorthProducer> Emit<W> for RowSet<W> {
     {
         if self.failed
             || !self.owns(&row)
-            || plan
-                .scheme
-                .is_some_and(|s| s.kind() != NamedKind::Entity(E::ROW_NAME))
+            || plan.scheme.is_some_and(|s| s.entity() != E::ROW_NAME)
             || self
                 .names
                 .insert((E::ENTITY.table(), row.key), (plan.scheme, plan.apply))

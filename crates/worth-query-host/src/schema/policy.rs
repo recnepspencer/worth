@@ -14,16 +14,16 @@ use worth_authz::Bypass;
 use worth_id::TableId;
 use worth_query_decl::{
     ApprovalRule, ApprovalTrigger, BranchGateDecl, BranchPolicyDecl as DeclaredPolicy, EntityDecl,
-    Landing, LandingMove, LoweredGate, Principal,
+    Landing, LoweredGate, Principal,
 };
 use worth_relational::{
     ApprovalDecl, ApprovalTouch, BranchPolicyDecl, GateDecl, GateLanding, GateRefusal,
-    InvariantRefusal, InvariantScope, OwnerEdge, RefMove, ScopedRow,
+    InvariantRefusal, InvariantScope, OwnerEdge, ScopedRow,
 };
 
 use super::follows::Reading;
 use super::lookups::Lookups;
-use super::rule::{declared_scope, refusal, spine_scope};
+use super::rule::refusal;
 use super::EntityLayout;
 use crate::Error;
 
@@ -31,7 +31,7 @@ use crate::Error;
 /// `entities` declares.
 pub(super) fn lower_policy(
     policy: &DeclaredPolicy,
-    entities: &[EntityDecl],
+    program: &worth_query_decl::ProgramDecl,
     layouts: &BTreeMap<TableId, EntityLayout>,
     lookups: &Arc<Lookups>,
 ) -> Result<BranchPolicyDecl, Error> {
@@ -44,19 +44,18 @@ pub(super) fn lower_policy(
             gate.name(),
             "a gate is declared over a branch entity's rows",
         ))?;
-        let entity =
-            (entities.iter().find(|e| e.table() == gate.table())).ok_or(Error::Undeclared {
-                name: gate.entity(),
-            })?;
+        let admitted = program
+            .gate(policy.name(), gate.name())
+            .ok_or(Error::Undeclared { name: gate.name() })?;
         lowered = lowered.gate(lower_gate(
             gate,
-            gate.lower(entity)?,
+            admitted.clone(),
             (layout, layouts),
             Arc::clone(lookups),
         )?);
     }
     for rule in policy.approvals() {
-        lowered = lowered.approval(lower_approval(rule, entities, layouts)?);
+        lowered = lowered.approval(lower_approval(rule, program.parts().entities, layouts)?);
     }
     Ok(lowered)
 }
@@ -111,13 +110,7 @@ fn landing(landing: &GateLanding) -> Landing {
     Landing {
         target: landing.target,
         now: landing.now,
-        movement: match landing.movement {
-            RefMove::Commit => LandingMove::Commit,
-            RefMove::Merge => LandingMove::Merge,
-            RefMove::FastForward => LandingMove::FastForward,
-            RefMove::Rewind => LandingMove::Rewind,
-            RefMove::Revert => LandingMove::Revert,
-        },
+        movement: landing.movement,
         actor: landing.actor.map(Principal::new),
         source_head: landing.source_head,
         bases: landing.bases.clone(),
@@ -126,7 +119,7 @@ fn landing(landing: &GateLanding) -> Landing {
 }
 
 fn prepare(gate: &LoweredGate, at: &GateLanding) -> Result<InvariantScope, InvariantRefusal> {
-    Ok(spine_scope(gate.prepare(&landing(at)).map_err(refusal)?))
+    gate.prepare(&landing(at)).map_err(refusal)
 }
 
 fn check(
@@ -141,7 +134,7 @@ fn check(
         .map(|row| reading.subject(row))
         .collect::<Result<Vec<_>, Error>>()
         .map_err(|_| GateRefusal::default())?;
-    let select = declared_scope(scope);
+    let select = scope;
     lookups
         .decide(&reading.layout, reads, |readers| {
             gate.check(&landing(at), select, &rows, readers)

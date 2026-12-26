@@ -2,63 +2,49 @@
 
 use std::marker::PhantomData;
 
-use worth_id::{EntityId, ScopeKey};
+use worth_id::ScopeKey;
 
 use crate::field::FieldType;
 use crate::{EntityRef, Error, FieldRef, WorthEntity, WorthOwned};
 
-/// The rows one rule check reads, as the platform loads them.
-#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
-pub enum ScopeSelect {
-    /// One row.
-    Row(EntityId),
-    /// Every owned child of one parent.
-    ChildrenOf(EntityId),
-    /// Every row of one disclosure scope.
-    Partition(ScopeKey),
-    /// Every row of the table.
-    Table,
-    /// Changed subjects, including deletions, in identity order.
-    Changed,
-}
-
+pub use worth_value::{ChangedRow, InvariantScope};
 /// A typed rule scope over rows of `E`.
 pub struct Scope<E> {
-    select: ScopeSelect,
+    select: InvariantScope,
     entity: PhantomData<fn() -> E>,
 }
 
 impl<E: WorthEntity> Scope<E> {
     pub fn row(row: EntityRef<E>) -> Self {
-        Self::from_select(ScopeSelect::Row(row.id()))
+        Self::from_select(InvariantScope::Row(row.id()))
     }
 
     pub fn partition(scope: ScopeKey) -> Self {
-        Self::from_select(ScopeSelect::Partition(scope))
+        Self::from_select(InvariantScope::Partition(scope))
     }
 
     pub fn table() -> Self {
-        Self::from_select(ScopeSelect::Table)
+        Self::from_select(InvariantScope::Table)
     }
 
     /// Created, edited and deleted rows, including subjects affected by
     /// followed paths. Enables prior images and metered candidate probes.
     pub fn changed() -> Self {
-        Self::from_select(ScopeSelect::Changed)
+        Self::from_select(InvariantScope::Changed)
     }
 
-    pub fn select(&self) -> ScopeSelect {
+    pub fn select(&self) -> InvariantScope {
         self.select
     }
 
     /// Admits a scope a loader hands back: a row of `E`'s table, or the
     /// children of a row of `E`'s owner.
-    pub(crate) fn admit(select: ScopeSelect) -> Result<Self, Error> {
+    pub(crate) fn admit(select: InvariantScope) -> Result<Self, Error> {
         match select {
-            ScopeSelect::Row(row) => {
+            InvariantScope::Row(row) => {
                 EntityRef::<E>::new(row)?;
             }
-            ScopeSelect::ChildrenOf(parent) => {
+            InvariantScope::ChildrenOf(parent) => {
                 let owned = E::ENTITY.owner();
                 if !owned.is_some_and(|owner| parent.table() == owner.table()) {
                     return Err(Error::invalid(
@@ -67,12 +53,12 @@ impl<E: WorthEntity> Scope<E> {
                     ));
                 }
             }
-            ScopeSelect::Partition(_) | ScopeSelect::Table | ScopeSelect::Changed => {}
+            InvariantScope::Partition(_) | InvariantScope::Table | InvariantScope::Changed => {}
         }
         Ok(Self::from_select(select))
     }
 
-    fn from_select(select: ScopeSelect) -> Self {
+    fn from_select(select: InvariantScope) -> Self {
         Self {
             select,
             entity: PhantomData,
@@ -83,48 +69,21 @@ impl<E: WorthEntity> Scope<E> {
 impl<E: WorthOwned> Scope<E> {
     /// Every child of `parent`: the scope of a rule over siblings.
     pub fn children_of(parent: EntityRef<E::Parent>) -> Self {
-        Self::from_select(ScopeSelect::ChildrenOf(parent.id()))
-    }
-}
-
-/// A key the candidate changed: the row, its disclosure scope and, for an
-/// owned row, its parent. It carries no field values.
-#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
-pub struct KeyChange {
-    entity: EntityId,
-    scope: ScopeKey,
-    parent: Option<EntityId>,
-}
-
-impl KeyChange {
-    pub fn new(entity: EntityId, scope: ScopeKey) -> Self {
-        Self {
-            entity,
-            scope,
-            parent: None,
-        }
-    }
-
-    #[must_use]
-    pub fn with_parent(self, parent: EntityId) -> Self {
-        Self {
-            parent: Some(parent),
-            ..self
-        }
+        Self::from_select(InvariantScope::ChildrenOf(parent.id()))
     }
 }
 
 /// The changed key as `prepare_scope` sees it. There is no row behind it:
 /// a scope is chosen from keys alone, and rows are read once, in `check`.
 pub struct ChangedKey<'a, E> {
-    change: &'a KeyChange,
+    change: &'a ChangedRow,
     entity: PhantomData<fn() -> E>,
 }
 
 impl<'a, E: WorthEntity> ChangedKey<'a, E> {
     /// Admits `change` as a key of `E`, with a parent of `E`'s declared
     /// owner exactly when `E` is owned.
-    pub(crate) fn admit(change: &'a KeyChange) -> Result<Self, Error> {
+    pub(crate) fn admit(change: &'a ChangedRow) -> Result<Self, Error> {
         EntityRef::<E>::new(change.entity)?;
         match (E::ENTITY.owner(), change.parent) {
             (None, None) => {}

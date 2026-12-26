@@ -3,7 +3,7 @@
 use std::cell::Cell;
 use std::collections::BTreeSet;
 
-use super::{FollowDirection, RuleCheck, RuleDecl, RuleInput, StoredRow, Violation};
+use super::{EdgeDirection, RuleCheck, RuleDecl, RuleInput, StoredRow, Violation};
 use crate::{
     EntityDecl, EntityId, EntityRef, Error, RelationDecl, ScopeKey, WorthEntity, WorthRelation,
 };
@@ -128,7 +128,7 @@ pub struct LinkDelta<R: WorthRelation> {
 type Images = (Option<StoredRow>, Option<StoredRow>);
 type Edge = (u32, EntityId, EntityId, LinkChange);
 type Lookup<'a> = dyn Fn(EntityId) -> Result<Option<StoredRow>, Error> + 'a;
-type Adjacent<'a> = dyn Fn(u32, FollowDirection, EntityId) -> Result<Vec<EntityId>, Error> + 'a;
+type Adjacent<'a> = dyn Fn(u32, EdgeDirection, EntityId) -> Result<Vec<EntityId>, Error> + 'a;
 
 /// The net changes from the base to this candidate. Reconciliation
 /// supplies every standing watched row and edge as a creation or addition.
@@ -278,7 +278,7 @@ impl RuleChanges<'_> {
         &self,
         from: EntityRef<R::From>,
     ) -> Result<Vec<EntityRef<R::To>>, Error> {
-        self.neighbors::<R, R::To>(from.id(), FollowDirection::Targets)
+        self.neighbors::<R, R::To>(from.id(), EdgeDirection::Out)
     }
 
     /// Current sources of a watched relation, in id order.
@@ -286,13 +286,13 @@ impl RuleChanges<'_> {
         &self,
         to: EntityRef<R::To>,
     ) -> Result<Vec<EntityRef<R::From>>, Error> {
-        self.neighbors::<R, R::From>(to.id(), FollowDirection::Sources)
+        self.neighbors::<R, R::From>(to.id(), EdgeDirection::In)
     }
 
     fn neighbors<R: WorthRelation, E: WorthEntity>(
         &self,
         id: EntityId,
-        direction: FollowDirection,
+        direction: EdgeDirection,
     ) -> Result<Vec<EntityRef<E>>, Error> {
         self.require(self.watch.contains(&Watch::links::<R>()), R::ROW_NAME)?;
         (self.adjacent)(R::RELATION.kind().get(), direction, id)?

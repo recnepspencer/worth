@@ -6,7 +6,7 @@ use std::fmt;
 use super::bound::{WorthBoundChangeRule, WorthBoundInvariant};
 use super::follow::{Follow, FollowDecl};
 use super::rows::{ScopeRows, StoredRow};
-use super::scope::{ChangedKey, KeyChange, Scope, ScopeSelect};
+use super::scope::{ChangedKey, ChangedRow, InvariantScope, Scope};
 use super::{RuleChanges, Watch, WorthRule};
 use crate::{EntityDecl, Error, FieldRef, FieldType, WorthEntity, WorthRow};
 
@@ -157,12 +157,12 @@ pub enum RuleInput {
     },
     Rows {
         follows: fn() -> Vec<FollowDecl>,
-        prepare: fn(&KeyChange) -> Result<ScopeSelect, Error>,
-        check: fn(ScopeSelect, &[StoredRow], Option<super::GateReads<'_>>) -> Result<(), Error>,
+        prepare: fn(&ChangedRow) -> Result<InvariantScope, Error>,
+        check: fn(InvariantScope, &[StoredRow], Option<super::GateReads<'_>>) -> Result<(), Error>,
     },
     BoundRows {
         follows: fn() -> Vec<FollowDecl>,
-        prepare: fn(&KeyChange) -> Result<ScopeSelect, Error>,
+        prepare: fn(&ChangedRow) -> Result<InvariantScope, Error>,
     },
     Nonnegative {
         index: crate::IndexDecl,
@@ -330,7 +330,7 @@ impl RuleDecl {
     }
 
     /// The scope `change` affects.
-    pub fn prepare(&self, change: &KeyChange) -> Result<ScopeSelect, Error> {
+    pub fn prepare(&self, change: &ChangedRow) -> Result<InvariantScope, Error> {
         match self.input {
             RuleInput::Rows { prepare, .. } | RuleInput::BoundRows { prepare, .. } => {
                 prepare(change)
@@ -350,7 +350,7 @@ impl RuleDecl {
     /// host-bound rule is checked by its home's binding ([`crate::RuleCheck`]).
     pub fn check(
         &self,
-        scope: ScopeSelect,
+        scope: InvariantScope,
         rows: &[StoredRow],
         reads: Option<super::GateReads<'_>>,
     ) -> Result<(), Error> {
@@ -374,9 +374,9 @@ pub(super) fn follows<E: WorthEntity>(follows: &'static [Follow<E>]) -> Vec<Foll
 }
 
 fn prepare<E: WorthEntity>(
-    change: &KeyChange,
+    change: &ChangedRow,
     scope: fn(ChangedKey<'_, E>) -> Scope<E>,
-) -> Result<ScopeSelect, Error> {
+) -> Result<InvariantScope, Error> {
     Ok(scope(ChangedKey::admit(change)?).select())
 }
 
@@ -385,12 +385,12 @@ fn prepare<E: WorthEntity>(
 pub(super) fn decide<E: WorthEntity>(
     name: &'static str,
     follows: &'static [Follow<E>],
-    (scope, rows, reads): (ScopeSelect, &[StoredRow], Option<super::GateReads<'_>>),
+    (scope, rows, reads): (InvariantScope, &[StoredRow], Option<super::GateReads<'_>>),
     check: impl FnOnce(&Scope<E>, ScopeRows<'_, E>) -> Result<(), Violation>,
 ) -> Result<(), Error> {
     let scope = Scope::admit(scope)?;
     let mut rows = ScopeRows::admit(rows, follows)?;
-    if scope.select() == ScopeSelect::Changed {
+    if scope.select() == InvariantScope::Changed {
         rows.reads = reads;
     }
     check(&scope, rows).map_err(|violation| Error::RuleViolated {

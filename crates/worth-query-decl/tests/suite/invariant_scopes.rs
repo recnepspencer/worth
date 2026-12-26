@@ -2,9 +2,9 @@
 //! malformed keys or rows are refused before a rule sees them.
 
 use worth_query_decl::{
-    BoundedString, ChangedKey, EntityId, EntityRef, Error, KeyChange, RuleDecl, Scope, ScopeKey,
-    ScopeRows, ScopeSelect, StoredRow, Value, ValueError, Violation, WorthEntity, WorthInvariant,
-    WorthSchema,
+    BoundedString, ChangedKey, ChangedRow, EntityId, EntityRef, Error, InvariantScope, RuleDecl,
+    Scope, ScopeKey, ScopeRows, StoredRow, Value, ValueError, Violation, WorthEntity,
+    WorthInvariant, WorthSchema,
 };
 
 #[derive(WorthSchema)]
@@ -92,7 +92,7 @@ fn slot_row(id: u64, load: u32) -> StoredRow {
 #[test]
 fn invariant_changes_name_the_scope_they_affect() {
     let rule = RuleDecl::of::<BayLoad>();
-    let child = KeyChange::new(slot(4), PARTITION).with_parent(bay(2));
+    let child = ChangedRow::new(slot(4), PARTITION).with_parent(bay(2));
     let second = EntityRef::<Bay>::new(bay(2)).expect("a bay");
     assert_eq!(
         rule.prepare(&child).expect("an owned key"),
@@ -100,7 +100,7 @@ fn invariant_changes_name_the_scope_they_affect() {
     );
     assert_eq!(
         Scope::<Slot>::children_of(second).select(),
-        ScopeSelect::ChildrenOf(bay(2))
+        InvariantScope::ChildrenOf(bay(2))
     );
     let scope = rule.prepare(&child).expect("an owned key");
     rule.check(scope, &[slot_row(1, 4), slot_row(2, 6)], None)
@@ -110,7 +110,7 @@ fn invariant_changes_name_the_scope_they_affect() {
 #[test]
 fn invariant_violations_name_the_rule_and_its_message() {
     let rule = RuleDecl::of::<BayLoad>();
-    let change = KeyChange::new(slot(1), PARTITION).with_parent(bay(1));
+    let change = ChangedRow::new(slot(1), PARTITION).with_parent(bay(1));
     let scope = rule.prepare(&change).expect("an owned key");
     match rule.check(scope, &[slot_row(1, 7), slot_row(2, 7)], None) {
         Err(Error::RuleViolated { rule, message }) => {
@@ -126,9 +126,9 @@ fn invariant_violations_name_the_rule_and_its_message() {
     ];
     let rule = RuleDecl::of::<DistinctCodes>();
     let scope = rule
-        .prepare(&KeyChange::new(bay(2), PARTITION))
+        .prepare(&ChangedRow::new(bay(2), PARTITION))
         .expect("an unowned key");
-    assert_eq!(scope, ScopeSelect::Partition(PARTITION));
+    assert_eq!(scope, InvariantScope::Partition(PARTITION));
     assert!(matches!(
         rule.check(scope, &duplicate, None),
         Err(Error::RuleViolated {
@@ -141,16 +141,16 @@ fn invariant_violations_name_the_rule_and_its_message() {
 #[test]
 fn invariant_changed_keys_refuse_a_missing_misplaced_or_foreign_parent() {
     let rule = RuleDecl::of::<BayLoad>();
-    let orphan = KeyChange::new(slot(1), PARTITION);
+    let orphan = ChangedRow::new(slot(1), PARTITION);
     assert!(
         matches!(rule.prepare(&orphan), Err(Error::InvalidDeclaration { item, .. }) if item == "yard.slot")
     );
-    let foreign_parent = KeyChange::new(slot(1), PARTITION).with_parent(slot(2));
+    let foreign_parent = ChangedRow::new(slot(1), PARTITION).with_parent(slot(2));
     assert!(matches!(
         rule.prepare(&foreign_parent),
         Err(Error::InvalidDeclaration { .. })
     ));
-    let foreign_row = KeyChange::new(bay(1), PARTITION).with_parent(bay(2));
+    let foreign_row = ChangedRow::new(bay(1), PARTITION).with_parent(bay(2));
     assert!(matches!(
         rule.prepare(&foreign_row),
         Err(Error::WrongTable {
@@ -158,7 +158,7 @@ fn invariant_changed_keys_refuse_a_missing_misplaced_or_foreign_parent() {
             ..
         })
     ));
-    let parented = KeyChange::new(bay(1), PARTITION).with_parent(bay(2));
+    let parented = ChangedRow::new(bay(1), PARTITION).with_parent(bay(2));
     assert!(
         matches!(RuleDecl::of::<DistinctCodes>().prepare(&parented), Err(Error::InvalidDeclaration { item, .. }) if item == "yard.bay")
     );
@@ -167,7 +167,7 @@ fn invariant_changed_keys_refuse_a_missing_misplaced_or_foreign_parent() {
 #[test]
 fn invariant_scope_rows_refuse_foreign_or_misshapen_rows_and_name_bad_fields() {
     let rule = RuleDecl::of::<BayLoad>();
-    let scope = ScopeSelect::ChildrenOf(bay(1));
+    let scope = InvariantScope::ChildrenOf(bay(1));
     let foreign = [StoredRow::new(bay(1), PARTITION, vec![None, None])];
     assert!(matches!(
         rule.check(scope, &foreign, None),
@@ -200,17 +200,20 @@ fn invariant_checks_refuse_scopes_outside_the_rules_entity() {
     let rule = RuleDecl::of::<BayLoad>();
     let rows = [slot_row(1, 2)];
     assert!(matches!(
-        rule.check(ScopeSelect::Row(bay(1)), &rows, None),
+        rule.check(InvariantScope::Row(bay(1)), &rows, None),
         Err(Error::WrongTable { .. })
     ));
-    let foreign_parent = rule.check(ScopeSelect::ChildrenOf(slot(2)), &rows, None);
+    let foreign_parent = rule.check(InvariantScope::ChildrenOf(slot(2)), &rows, None);
     assert!(
         matches!(foreign_parent, Err(Error::InvalidDeclaration { item, .. }) if item == "yard.slot")
     );
-    let unowned = RuleDecl::of::<DistinctCodes>().check(ScopeSelect::ChildrenOf(bay(1)), &[], None);
+    let unowned =
+        RuleDecl::of::<DistinctCodes>().check(InvariantScope::ChildrenOf(bay(1)), &[], None);
     assert!(matches!(unowned, Err(Error::InvalidDeclaration { item, .. }) if item == "yard.bay"));
-    assert!(rule.check(ScopeSelect::Row(slot(1)), &rows, None).is_ok());
     assert!(rule
-        .check(ScopeSelect::ChildrenOf(bay(1)), &rows, None)
+        .check(InvariantScope::Row(slot(1)), &rows, None)
+        .is_ok());
+    assert!(rule
+        .check(InvariantScope::ChildrenOf(bay(1)), &rows, None)
         .is_ok());
 }

@@ -204,26 +204,14 @@ impl Pair<'_> {
         let (name, layout) = (self.inputs.pair.name(), &self.inputs.output);
         let (left, right) = self.ends;
         let key = self.key(b"")?;
-        let ends = [Value::Entity(left), Value::Entity(right)];
-        let mut fields = Vec::new();
-        let mut slots = answer.unwrap_or_else(|reason| {
-            for (side, end) in ends.iter().enumerate() {
-                fields.push((aspect_id(name, "gap", side), vec![end.clone()]));
-            }
-            let status = vec![Value::Bytes(key.clone()), Value::text(reason.stored())];
-            fields.push((aspect_id(name, "status", 0), status));
-            vec![None; layout.slots.len()]
-        });
-        for (at, end) in self.inputs.sides().into_iter().zip(ends) {
-            if let Some(slot) = slots.get_mut(at) {
-                *slot = Some(end);
-            }
-        }
-        for (slot, value) in layout.slots.iter().zip(slots) {
-            if let Some(value) = value {
-                fields.push((slot.aspect, slot.cell(&value).map_err(refusal)?));
-            }
-        }
-        reads.emit_witnessed(layout.table, key, fields, BTreeSet::from([left, right]))
+        let [a, b] = self.inputs.sides();
+        super::super::settled::emit_settled(
+            reads,
+            (name, layout),
+            key,
+            [(a, Value::Entity(left)), (b, Value::Entity(right))],
+            answer,
+            BTreeSet::from([left, right]),
+        )
     }
 }

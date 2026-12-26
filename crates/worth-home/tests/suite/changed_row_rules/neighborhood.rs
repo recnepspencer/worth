@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 use worth_home::{CommitOutcome, Home};
 use worth_id::EntityId;
 use worth_relational::{
-    ConflictReason, Error, InvariantChanges, InvariantRefusal, WalkDirection, MAIN,
+    ConflictReason, EdgeDirection, Error, InvariantChanges, InvariantRefusal, MAIN,
     MAX_FOLLOW_NODES,
 };
 use worth_value::Value;
@@ -37,7 +37,7 @@ fn inspect(changes: &InvariantChanges<'_>) -> (Visit, bool) {
         visit.rows.push(item);
         ids.insert(item);
         let parents = changes
-            .neighbors(CONTAINS, WalkDirection::In, item)
+            .neighbors(CONTAINS, EdgeDirection::In, item)
             .unwrap();
         ids.extend(&parents);
         visit.parents.push((item, parents));

@@ -13,8 +13,8 @@ use worth_authz::FieldPolicy;
 use worth_home::{CommitOutcome, ForkNote, Home, MergeOptions};
 use worth_id::{EntityId, SchemaAspectId, TableId};
 use worth_relational::{
-    AspectDecl, ConflictReason, DurabilityPolicy, Error, FollowHop, InvariantDecl, InvariantFollow,
-    InvariantRefusal, InvariantScope, RelationDecl, Schema, ScopedRow, Tx, WalkDirection, MAIN,
+    AspectDecl, ConflictReason, DurabilityPolicy, EdgeDirection, Error, FollowHop, InvariantDecl,
+    InvariantFollow, InvariantRefusal, InvariantScope, RelationDecl, Schema, ScopedRow, Tx, MAIN,
     MAX_FOLLOW_NODES,
 };
 use worth_store::{RamDisk, RamMedia};
@@ -48,7 +48,7 @@ fn path(hops: &[(u32, TableId)], read: SchemaAspectId) -> InvariantFollow {
     let hops = (hops.iter())
         .map(|(relation, table)| FollowHop {
             relation: *relation,
-            direction: WalkDirection::Out,
+            direction: EdgeDirection::Out,
             table: *table,
         })
         .collect();

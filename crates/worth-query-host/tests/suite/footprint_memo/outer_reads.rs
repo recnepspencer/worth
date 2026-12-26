@@ -82,9 +82,7 @@ fn a_producers_helper_thread_reads_no_outer_snapshot() {
     let four = ExecutionRequestPolicy::Automatic(NonZeroUsize::new(4).unwrap());
     let home = open_on(RamMedia::new(&RamDisk::new()), config().workers(four));
     let editor = home.session(principal(&home, "editor", EDITOR)).unwrap();
-    let job = editor
-        .compute_job("fan out", budget(1_000, 1 << 20))
-        .unwrap();
+    let job = editor.compute_job(budget(1_000, 1 << 20)).unwrap();
     let here = thread::current().id();
     let tried = job.run(|ctx| {
         let pin = ctx.snapshot();

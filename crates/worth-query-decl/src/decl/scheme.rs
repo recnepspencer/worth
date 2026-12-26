@@ -1,36 +1,7 @@
-//! Persistent naming schemes: what a scheme names (entities, relation edges
-//! or groups of related entities), the roles its names play, how siblings
-//! of a role are told apart when a name splits, and how lineage continues
-//! across splits and merges.
-
-use worth_value::{ContinuityRule, TypeFingerprint};
-
+//! Entity names, roles and split discriminators.
 use crate::naming::WorthNameRole;
 use crate::row::WorthRow;
-
-/// What a naming scheme names.
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
-pub enum NamedKind {
-    /// Rows of the entity.
-    Entity(&'static str),
-    /// Edges of the relation; parallel edges of one role are told apart by
-    /// their discriminator.
-    Relation(&'static str),
-    /// Groups of entities the relation connects (orbits, components); a
-    /// group has no row of its own, so its continuity rules decide which
-    /// successor keeps its name.
-    Group { relation: &'static str },
-}
-
-/// What a split or merge does to the name it consumes.
-#[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
-pub enum LineagePosture {
-    /// One result keeps the consumed name; the others are minted beside it.
-    KeepParent,
-    /// Every result is minted new, with the consumed names as parents.
-    #[default]
-    MintNew,
-}
+use worth_value::TypeFingerprint;
 
 /// The discriminator that tells apart siblings of one role when a name
 /// splits.
@@ -63,45 +34,31 @@ impl SplitRule {
 pub struct NamingSchemeDecl {
     name: &'static str,
     version: u16,
-    kind: NamedKind,
+    entity: &'static str,
     roles: &'static str,
     role_tags: &'static [(u16, &'static str)],
     splits: &'static [SplitRule],
-    continuity: &'static [ContinuityRule],
-    on_split: LineagePosture,
-    on_merge: LineagePosture,
 }
 
 impl NamingSchemeDecl {
-    /// A scheme naming `kind` with the roles of `R`.
-    pub const fn new<R: WorthNameRole>(name: &'static str, version: u16, kind: NamedKind) -> Self {
+    /// A scheme naming an entity with the roles of `R`.
+    pub const fn new<R: WorthNameRole>(
+        name: &'static str,
+        version: u16,
+        entity: &'static str,
+    ) -> Self {
         Self {
             name,
             version,
-            kind,
+            entity,
             roles: R::NAMESPACE,
             role_tags: R::ROLES,
             splits: &[],
-            continuity: &[],
-            on_split: LineagePosture::MintNew,
-            on_merge: LineagePosture::MintNew,
         }
     }
 
     pub const fn splits(self, splits: &'static [SplitRule]) -> Self {
         Self { splits, ..self }
-    }
-
-    pub const fn continuity(self, continuity: &'static [ContinuityRule]) -> Self {
-        Self { continuity, ..self }
-    }
-
-    pub const fn on_split(self, on_split: LineagePosture) -> Self {
-        Self { on_split, ..self }
-    }
-
-    pub const fn on_merge(self, on_merge: LineagePosture) -> Self {
-        Self { on_merge, ..self }
     }
 
     pub const fn name(&self) -> &'static str {
@@ -112,8 +69,8 @@ impl NamingSchemeDecl {
         self.version
     }
 
-    pub const fn kind(&self) -> NamedKind {
-        self.kind
+    pub const fn entity(&self) -> &'static str {
+        self.entity
     }
 
     /// The namespace of the scheme's role set.
@@ -134,25 +91,13 @@ impl NamingSchemeDecl {
     pub fn split_rule(&self, role: u16) -> Option<SplitRule> {
         self.splits.iter().copied().find(|rule| rule.role == role)
     }
-
-    pub const fn continuity_rules(&self) -> &'static [ContinuityRule] {
-        self.continuity
-    }
-
-    pub const fn split_posture(&self) -> LineagePosture {
-        self.on_split
-    }
-
-    pub const fn merge_posture(&self) -> LineagePosture {
-        self.on_merge
-    }
 }
 
 /// A naming scheme over rows of [`WorthNamingScheme::Target`]; derive it
 /// with `#[derive(WorthNamingScheme)]`. The host checks its target and split roles.
 // v2-guard: law-trait
 pub trait WorthNamingScheme: 'static {
-    /// The entity, or the relation whose edges or groups are named.
+    /// The entity whose rows are named.
     type Target: WorthRow;
     type Role: WorthNameRole;
     const SCHEME: NamingSchemeDecl;

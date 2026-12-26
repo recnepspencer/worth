@@ -139,6 +139,12 @@ pub(super) fn check_uses(
         }
     }
     for producer in parts.producers {
+        if !producer.automatic_stage() && !producer.upstream().is_empty() {
+            return Err(Error::invalid(
+                producer.name(),
+                "after requires an automatic ranked producer",
+            ));
+        }
         check_producer(catalog, producer)?;
     }
     let mut units = BTreeMap::new();
@@ -153,7 +159,7 @@ pub(super) fn check_uses(
                 "one amount field has one fixed unit",
             ));
         }
-        index.validate(catalog.fields(index.name(), index.on())?)?;
+        index.validate(catalog.indexed(index)?)?;
     }
     let mut floors = std::collections::BTreeSet::new();
     for rule in parts.rules {
@@ -298,7 +304,7 @@ fn require_index(
             fields: unique.fields,
         };
         let probe = IndexDecl::new(query.name(), entity.name(), kind);
-        if usable(&probe) && probe.validate(fields).is_ok() {
+        if usable(&probe) && probe.validate(entity).is_ok() {
             indexes.push(probe);
             return Ok(());
         }

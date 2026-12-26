@@ -14,7 +14,6 @@ test = false
 worth-id.workspace = true
 worth-value.workspace = true
 worth-ptree.workspace = true
-worth-merge.workspace = true
 worth-authz.workspace = true
 
 [lints]

@@ -34,7 +34,7 @@ pub(crate) const PRIVATE: SchemaAspectId = SchemaAspectId::new(5);
 pub(crate) const LENGTH: SchemaAspectId = SchemaAspectId::new(6);
 pub(crate) const ROUND: SchemaAspectId = SchemaAspectId::new(7);
 pub(crate) const SQUARE: SchemaAspectId = SchemaAspectId::new(8);
-/// Two `Int` readings packed in the dense arena.
+/// Two `Int` readings.
 pub(crate) const READINGS: SchemaAspectId = SchemaAspectId::new(9);
 /// `[sensitive: Int, open: Int]`.
 pub(crate) const GUARDED: SchemaAspectId = SchemaAspectId::new(10);
@@ -147,7 +147,6 @@ fn suite_schema(
             aspect: LABEL,
             field: 1,
         })
-        .index(IndexDecl::Arena { aspect: READINGS })
         .policy(policy)
         .build()
         .expect("the suite schema is valid")

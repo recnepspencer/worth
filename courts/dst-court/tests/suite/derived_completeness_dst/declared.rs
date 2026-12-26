@@ -3,8 +3,8 @@
 use worth_authz::{FieldPolicy, RebacPolicy, RelationKind};
 use worth_id::{EntityId, SchemaAspectId, TableId};
 use worth_relational::{
-    AspectDecl, DerivedDecl, DerivedOutput, DerivedReads, IndexDecl, IndexQuery, RelationDecl,
-    Schema, SchemaBuilder, Unproduced, WalkDirection,
+    AspectDecl, DerivedDecl, DerivedOutput, DerivedReads, EdgeDirection, IndexDecl, IndexQuery,
+    RelationDecl, Schema, SchemaBuilder, Unproduced,
 };
 use worth_value::{DeleteRule, GraphLaw, InlineBytes, Value};
 
@@ -102,7 +102,7 @@ fn chain(reads: &mut DerivedReads<'_, '_>, cell: EntityId) -> Produced {
 
 fn walked(reads: &mut DerivedReads<'_, '_>, cell: EntityId) -> Produced {
     let mut sum = 0;
-    let steps = reads.walk(NEAR, WalkDirection::Out, cell)?;
+    let steps = reads.walk(NEAR, EdgeDirection::Out, cell)?;
     for (_, entity) in &steps {
         sum += number(reads.get(*entity, SCORE)?.as_deref()).unwrap_or(0);
     }

@@ -7,9 +7,8 @@ use worth_authz::FieldPolicy;
 use worth_home::{ForkNote, Home, MergeOptions};
 use worth_id::{BranchId, EntityId, SchemaAspectId};
 use worth_relational::{
-    AspectDecl, DerivedDecl, DerivedOutput, DurabilityPolicy, EntityName, NameInput, NameSpec,
-    NamingBatch, NamingScheme, OfEntity, RelationDecl, Resolutions, Schema, Side, WalkDirection,
-    MAIN,
+    AspectDecl, DerivedDecl, DerivedOutput, DurabilityPolicy, EdgeDirection, EntityName, NameInput,
+    NameSpec, NamingBatch, NamingScheme, OfEntity, RelationDecl, Resolutions, Schema, Side, MAIN,
 };
 use worth_store::RamDisk;
 use worth_value::Value;
@@ -35,7 +34,7 @@ fn schema() -> Schema {
                 Some([Value::Int(value)]) => 2 * value,
                 _ => 0,
             };
-            let edges = reads.neighbors(LINK, WalkDirection::Out, node)?.len();
+            let edges = reads.neighbors(LINK, EdgeDirection::Out, node)?.len();
             let edges = 100 * i64::try_from(edges).expect("an edge or none");
             let name = reads.name_of(node)?.map_or(0, |_| 1000);
             Ok(DerivedOutput::Inline(vec![Value::Int(

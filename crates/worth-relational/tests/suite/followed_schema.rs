@@ -4,9 +4,10 @@
 use worth_authz::FieldPolicy;
 use worth_id::{SchemaAspectId, TableId};
 use worth_relational::{
-    AspectDecl, Error, FollowHop, InvariantDecl, InvariantFollow, InvariantScope, RelationDecl,
-    Schema, WalkDirection, MAX_FOLLOW_HOPS,
+    AspectDecl, EdgeDirection, Error, FollowHop, InvariantDecl, InvariantFollow, InvariantScope,
+    RelationDecl, Schema,
 };
+use worth_value::MAX_FOLLOW_HOPS;
 
 const TASK: TableId = TableId::new(31);
 const NOTE: TableId = TableId::new(32);
@@ -38,12 +39,12 @@ fn with_follow(followed: InvariantFollow) -> Result<Schema, Error> {
                 |_, _, _| Ok(()),
             )
             .follows(followed)
-            .follows(follow(BLOCKED_BY, WalkDirection::In)),
+            .follows(follow(BLOCKED_BY, EdgeDirection::In)),
         )
         .build()
 }
 
-fn follow(relation: u32, direction: WalkDirection) -> InvariantFollow {
+fn follow(relation: u32, direction: EdgeDirection) -> InvariantFollow {
     let (table, read) = match relation {
         AFFECTS => (CHANGE, OPEN),
         _ => (TASK, STATE),
@@ -60,27 +61,27 @@ fn follow(relation: u32, direction: WalkDirection) -> InvariantFollow {
 
 #[test]
 fn a_follow_along_a_declared_relation_from_the_rule_table_builds() {
-    with_follow(follow(BLOCKED_BY, WalkDirection::Out)).unwrap();
-    with_follow(follow(AFFECTS, WalkDirection::In)).unwrap();
+    with_follow(follow(BLOCKED_BY, EdgeDirection::Out)).unwrap();
+    with_follow(follow(AFFECTS, EdgeDirection::In)).unwrap();
 }
 
 #[test]
 fn a_follow_the_spine_could_not_decide_is_refused() {
     assert!(matches!(
-        with_follow(follow(99, WalkDirection::Out)),
+        with_follow(follow(99, EdgeDirection::Out)),
         Err(Error::UnknownRelation(99))
     ));
     let refusals = [
         (
-            follow(AFFECTS, WalkDirection::Out),
+            follow(AFFECTS, EdgeDirection::Out),
             "from the table the path stands on",
         ),
-        (follow(BLOCKED_BY, WalkDirection::Both), "one way"),
-        (follow(BLOCKED_BY, WalkDirection::In), "one path twice"),
+        (follow(BLOCKED_BY, EdgeDirection::Both), "one way"),
+        (follow(BLOCKED_BY, EdgeDirection::In), "one path twice"),
         (
             InvariantFollow {
                 reads: vec![OPEN],
-                ..follow(BLOCKED_BY, WalkDirection::Out)
+                ..follow(BLOCKED_BY, EdgeDirection::Out)
             },
             "an aspect of another table",
         ),
@@ -88,7 +89,7 @@ fn a_follow_the_spine_could_not_decide_is_refused() {
             InvariantFollow {
                 hops: vec![FollowHop {
                     relation: AFFECTS,
-                    direction: WalkDirection::In,
+                    direction: EdgeDirection::In,
                     table: NOTE,
                 }],
                 reads: vec![MEMO],
@@ -104,7 +105,7 @@ fn a_follow_the_spine_could_not_decide_is_refused() {
     }
     let unknown = InvariantFollow {
         reads: vec![SchemaAspectId::new(77)],
-        ..follow(BLOCKED_BY, WalkDirection::Out)
+        ..follow(BLOCKED_BY, EdgeDirection::Out)
     };
     assert!(matches!(with_follow(unknown), Err(Error::UnknownAspect(_))));
 }
@@ -114,11 +115,11 @@ fn the_rule_digest_names_what_each_rule_follows() {
     let followed = with_follow(path(&[(BLOCKED_BY, TASK); 2]))
         .unwrap()
         .invariant_digest();
-    let out = with_follow(follow(BLOCKED_BY, WalkDirection::Out)).unwrap();
-    let incoming = with_follow(follow(AFFECTS, WalkDirection::In)).unwrap();
+    let out = with_follow(follow(BLOCKED_BY, EdgeDirection::Out)).unwrap();
+    let incoming = with_follow(follow(AFFECTS, EdgeDirection::In)).unwrap();
     assert_ne!(out.invariant_digest(), incoming.invariant_digest());
     assert_ne!(followed, out.invariant_digest());
-    let again = with_follow(follow(BLOCKED_BY, WalkDirection::Out)).unwrap();
+    let again = with_follow(follow(BLOCKED_BY, EdgeDirection::Out)).unwrap();
     assert_eq!(out.invariant_digest(), again.invariant_digest());
 }
 
@@ -127,7 +128,7 @@ fn path(hops: &[(u32, TableId)]) -> InvariantFollow {
     let hops = (hops.iter())
         .map(|(relation, table)| FollowHop {
             relation: *relation,
-            direction: WalkDirection::Out,
+            direction: EdgeDirection::Out,
             table: *table,
         })
         .collect();

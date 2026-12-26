@@ -1,12 +1,10 @@
-//! Persistent naming schemes over a solid model: faces (entities), their
-//! adjacency edges (a relation) and shells (groups the adjacency connects),
-//! with typed split discriminators, group continuity and lineage postures.
+//! Persistent entity names and typed split discriminators.
 
 use worth_query_decl::{
-    worth_program, BoundedString, BranchAuthorization, ContinuityRule, EntityDecl, Error,
-    LineagePosture, NamedKind, NamingSchemeDecl, ProgramDecl, ProgramParts, RebacPolicy,
-    RelationDecl, SplitRule, TypeFingerprint, WorthBinaryValue, WorthEntity,
-    WorthNameDiscriminator, WorthNameRole, WorthNamingScheme, WorthRelation, WorthSchema,
+    worth_program, BoundedString, BranchAuthorization, EntityDecl, Error, NamingSchemeDecl,
+    ProgramDecl, ProgramParts, RebacPolicy, RelationDecl, SplitRule, TypeFingerprint,
+    WorthBinaryValue, WorthEntity, WorthNameDiscriminator, WorthNameRole, WorthNamingScheme,
+    WorthRelation, WorthSchema,
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthNameRole)]
@@ -43,30 +41,20 @@ pub struct Adjacent {
 }
 
 #[derive(WorthNamingScheme)]
-#[worth(scheme = "solid.faces", entity = Face, role = Role, split(Side = Ordinal, Cap = SideOf),
-        on_split = keep_parent)]
+#[worth(scheme="solid.faces",entity=Face,role=Role,split(Side=Ordinal, Cap=SideOf))]
 pub struct FaceNames;
-
-#[derive(WorthNamingScheme)]
-#[worth(scheme = "solid.seams", relation = Adjacent, role = Role, split(Seam = Ordinal))]
-pub struct SeamNames;
-
-#[derive(WorthNamingScheme)]
-#[worth(scheme = "solid.shells", version = 2, group = Adjacent, role = Role,
-        continuity(anchor, producer_role), on_merge = keep_parent)]
-pub struct ShellNames;
 
 worth_program! {
     pub struct Solid;
     name: "solid.model", entities: [Face], relations: [Adjacent],
-    naming: [FaceNames, SeamNames, ShellNames],
+    naming: [FaceNames],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
 #[test]
-fn naming_schemes_declare_kind_roles_splits_and_postures() {
+fn naming_schemes_declare_entity_roles_and_splits() {
     let faces = FaceNames::SCHEME;
-    assert_eq!(faces.kind(), NamedKind::Entity("solid.face"));
+    assert_eq!(faces.entity(), "solid.face");
     assert_eq!(faces.role_namespace(), "solid.roles");
     assert_eq!(
         faces.split_rules(),
@@ -76,33 +64,7 @@ fn naming_schemes_declare_kind_roles_splits_and_postures() {
         ]
     );
     assert_eq!(faces.split_rule(3), None);
-    assert_eq!(
-        (faces.split_posture(), faces.merge_posture()),
-        (LineagePosture::KeepParent, LineagePosture::MintNew)
-    );
-    let seams = SeamNames::SCHEME;
-    assert_eq!(seams.kind(), NamedKind::Relation("solid.adjacent"));
-    assert_eq!(
-        seams.split_rule(3).map(|rule| rule.discriminator()),
-        Some(Ordinal::FINGERPRINT)
-    );
-    let shells = ShellNames::SCHEME;
-    assert_eq!(
-        shells.kind(),
-        NamedKind::Group {
-            relation: "solid.adjacent"
-        }
-    );
-    assert_eq!(
-        shells.continuity_rules(),
-        [ContinuityRule::Anchor, ContinuityRule::ProducerRole]
-    );
-    assert_eq!(shells.merge_posture(), LineagePosture::KeepParent);
-    let refused = ProgramDecl::of::<Solid>().expect_err("keep_parent is not lowered");
-    assert_eq!(
-        refused.to_string(),
-        "`solid.faces`: lineage postures other than mint_new are not lowered yet"
-    );
+    ProgramDecl::of::<Solid>().unwrap();
 }
 
 fn refusal(parts: &ProgramParts) -> String {
@@ -123,8 +85,8 @@ fn with(scheme: NamingSchemeDecl) -> ProgramParts {
 }
 
 #[test]
-fn naming_schemes_refuse_ambiguous_splits_and_missing_continuity_at_install() {
-    let base = NamingSchemeDecl::new::<Role>("solid.hand", 1, NamedKind::Entity("solid.face"));
+fn naming_schemes_refuse_ambiguous_splits_at_install() {
+    let base = NamingSchemeDecl::new::<Role>("solid.hand", 1, "solid.face");
     const TWO: &[SplitRule] = &[
         SplitRule::new(1, Ordinal::FINGERPRINT),
         SplitRule::new(1, SideOf::FINGERPRINT),
@@ -134,22 +96,9 @@ fn naming_schemes_refuse_ambiguous_splits_and_missing_continuity_at_install() {
     const UNKNOWN: &[SplitRule] = &[SplitRule::new(9, Ordinal::FINGERPRINT)];
     let unknown = base.splits(UNKNOWN);
     assert!(refusal(&with(unknown)).contains("role tag 9, which `solid.roles` does not declare"));
-    let entity_continuity = base.continuity(&[ContinuityRule::Boundary]);
-    assert!(refusal(&with(entity_continuity)).contains("remove `continuity`"));
-    let group = NamingSchemeDecl::new::<Role>(
-        "solid.hand",
-        1,
-        NamedKind::Group {
-            relation: "solid.adjacent",
-        },
-    );
-    assert!(refusal(&with(group)).contains("a group has no row of its own"));
-    let repeated = group.continuity(&[ContinuityRule::Anchor, ContinuityRule::Anchor]);
-    assert!(refusal(&with(repeated)).contains("listed twice"));
-    let missing =
-        NamingSchemeDecl::new::<Role>("solid.hand", 1, NamedKind::Relation("solid.missing"));
+    let missing = NamingSchemeDecl::new::<Role>("solid.hand", 1, "solid.missing");
     assert!(refusal(&with(missing)).contains("refers to `solid.missing`"));
-    let clash = NamingSchemeDecl::new::<Role>("solid.face", 1, NamedKind::Entity("solid.face"));
+    let clash = NamingSchemeDecl::new::<Role>("solid.face", 1, "solid.face");
     assert!(refusal(&with(clash)).contains("declared twice in one program"));
 }
 
@@ -172,13 +121,13 @@ impl WorthNameRole for NoRoles {
 
 #[test]
 fn naming_schemes_refuse_empty_role_sets_and_unnamed_discriminators() {
-    let empty = NamingSchemeDecl::new::<NoRoles>("solid.hand", 1, NamedKind::Entity("solid.face"));
+    let empty = NamingSchemeDecl::new::<NoRoles>("solid.hand", 1, "solid.face");
     assert!(refusal(&with(empty)).contains("`solid.no_roles` declares no role"));
     const UNNAMED: &[SplitRule] = &[SplitRule::new(
         1,
         TypeFingerprint::__derived_new("Solid Ordinal", 1),
     )];
-    let base = NamingSchemeDecl::new::<Role>("solid.hand", 1, NamedKind::Entity("solid.face"));
+    let base = NamingSchemeDecl::new::<Role>("solid.hand", 1, "solid.face");
     let unnamed = ProgramDecl::assemble("solid.refused", 1, &with(base.splits(UNNAMED)));
     assert_eq!(
         unnamed.unwrap_err(),

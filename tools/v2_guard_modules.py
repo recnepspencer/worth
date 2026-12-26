@@ -24,7 +24,7 @@ DEAD_EXPORT_ALLOW = {
     },
     "worth-relational": {
         **dict.fromkeys((
-            "Arena", "ExtractInput",
+            "ExtractInput",
             "PageCodec", "PagedTreeStore"), _H2B),
         **dict.fromkeys((
             "CommitLifecycle", "HomeOperation", "ProtectionCheck"),

@@ -154,7 +154,7 @@ pub fn request<T>(
     s: &Session<Assembly>,
     f: impl FnOnce(&mut JobContext<'_, Assembly>) -> Result<T, Error>,
 ) -> Result<T, Error> {
-    s.compute_job("report", budget(1_000_000, 1 << 30))?
+    s.compute_job(budget(1_000_000, 1 << 30))?
         .run(f)
         .map(|(answer, _)| answer)
 }

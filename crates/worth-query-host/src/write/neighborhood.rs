@@ -4,7 +4,7 @@ use worth_id::EntityId;
 use worth_query_decl::{
     Declares, EntityRef, Index, Relation, WorthEntity, WorthIndex, WorthRelation,
 };
-use worth_relational::WalkDirection;
+use worth_relational::EdgeDirection;
 
 use super::EditView;
 use crate::{DisclosedEntity, Error, Walk};
@@ -80,7 +80,7 @@ impl<P, A> EditView<'_, P, A> {
     where
         P: Declares<Relation, R>,
     {
-        self.adjacent::<R, _>(from.id(), WalkDirection::Out, limit)
+        self.adjacent::<R, _>(from.id(), EdgeDirection::Out, limit)
     }
 
     /// Outgoing neighbors and their fields as they stood when the attempt opened.
@@ -116,13 +116,13 @@ impl<P, A> EditView<'_, P, A> {
     where
         P: Declares<Relation, R>,
     {
-        self.adjacent::<R, _>(to.id(), WalkDirection::In, limit)
+        self.adjacent::<R, _>(to.id(), EdgeDirection::In, limit)
     }
 
     fn adjacent<R: WorthRelation, E: WorthEntity>(
         &mut self,
         from: EntityId,
-        direction: WalkDirection,
+        direction: EdgeDirection,
         limit: usize,
     ) -> Result<Walk<E>, Error> {
         let kind = self.fields.core.lowered.relation(R::RELATION.name())?;

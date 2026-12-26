@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 use worth_id::TableId;
 use worth_value::{ContinuityRule, DeleteRule, GraphBreach, GraphLaw, MergeLaw};
 
-const EVERY_LAW: [GraphLaw; 13] = [
+const EVERY_LAW: [GraphLaw; 11] = [
     GraphLaw::Cardinality {
         max_out: Some(1),
         max_in: None,
@@ -16,8 +16,6 @@ const EVERY_LAW: [GraphLaw; 13] = [
     GraphLaw::OnDelete(DeleteRule::Detach),
     GraphLaw::CrossContext,
     GraphLaw::Symmetric,
-    GraphLaw::Orbit,
-    GraphLaw::OrbitLimit(4),
     GraphLaw::SamePartition,
     GraphLaw::MinReachability(1),
     GraphLaw::ReachableFrom(TableId::new(2)),
@@ -44,13 +42,12 @@ fn every_law_names_the_breach_its_refusal_reports() {
         breach(GraphLaw::OnDelete(DeleteRule::Block)),
         GraphBreach::BlockedDelete
     );
-    assert_eq!(breach(GraphLaw::OrbitLimit(3)), GraphBreach::Orbit);
     assert_eq!(
         breach(GraphLaw::ReachableFrom(TableId::new(1))),
         GraphBreach::MinReachability
     );
     let breaches: BTreeSet<GraphBreach> = EVERY_LAW.iter().map(|law| law.breach()).collect();
-    assert_eq!(breaches.len(), 10, "every breach is reachable from a law");
+    assert_eq!(breaches.len(), 9, "every breach is reachable from a law");
     let names: BTreeSet<&str> = breaches.iter().map(|breach| breach.name()).collect();
     assert_eq!(names.len(), breaches.len());
     assert!(names.iter().all(|name| name

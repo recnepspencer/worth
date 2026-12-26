@@ -173,12 +173,6 @@ fn history_line(home: &Home) -> Result<BranchId, Error> {
     home.fork(MAIN, plan, ForkNote::None)
 }
 
-/// Drive the global record gate even if the checkpoint is absent.
-fn record(home: &Home) -> Result<(), Error> {
-    home.change_records(worth_home::RecordChange::RemoveCheckpoint { job: [1; 32] })
-        .map(drop)
-}
-
 /// `world`'s principal adopting the gesture. Under a protection of `MAIN`
 /// the gesture is reopened over `MAIN` itself, which no branch may be
 /// shared while a gesture is open over it, so adopting lands under it.
@@ -245,7 +239,9 @@ pub(super) fn home_op(world: &mut World, op: HomeOperation) -> Reached {
             done(home.tag_frontier_expected(tag, None, world.main_commit))
         }
         HomeOperation::MemoPut => done(home.memo_put(tag, VALUE, Some(vec![Value::Int(1)]))),
-        HomeOperation::WriteRecords => done(record(&home)),
+        HomeOperation::WriteRecords => {
+            done(home.discard_merge_review((MAIN, world.feature), world.who))
+        }
         HomeOperation::ResumeProbe => done(home.resume_probe(world.pending, 0)),
         HomeOperation::ReportEffect => done(home.report(world.claim, ReconcileOutcome::Confirmed)),
         HomeOperation::DriveEffects => done(home.drive_effects(&Completing, 4)),

@@ -8,7 +8,7 @@ use worth_authz::FieldPolicy;
 use worth_home::{ForkNote, Home, MergeOptions};
 use worth_id::{BranchId, EntityId, SchemaAspectId};
 use worth_relational::{
-    AspectDecl, AspectMerge, DurabilityPolicy, Schema, MAIN, SPILL_THRESHOLD_BYTES,
+    AspectDecl, DurabilityPolicy, MergeLaw, Schema, MAIN, SPILL_THRESHOLD_BYTES,
 };
 use worth_store::{Media, RamDisk, RamMedia};
 use worth_value::Value;
@@ -30,14 +30,10 @@ fn schema() -> Schema {
         |id, fields: &[FieldPolicy], merge| AspectDecl::fields(id, NODE, fields).merged(merge);
     Schema::builder()
         .table(NODE)
-        .aspect(open(
-            LATEST,
-            &[FieldPolicy::Open],
-            AspectMerge::LastWriterWins,
-        ))
-        .aspect(open(TAGS, &[FieldPolicy::Open], AspectMerge::AdditiveSet))
-        .aspect(open(DOC, &[FieldPolicy::Open; 2], AspectMerge::ThreeWay))
-        .aspect(open(TITLE, &[FieldPolicy::Open], AspectMerge::ThreeWay))
+        .aspect(open(LATEST, &[FieldPolicy::Open], MergeLaw::LastWriterWins))
+        .aspect(open(TAGS, &[FieldPolicy::Open], MergeLaw::AdditiveSet))
+        .aspect(open(DOC, &[FieldPolicy::Open; 2], MergeLaw::ThreeWay))
+        .aspect(open(TITLE, &[FieldPolicy::Open], MergeLaw::ThreeWay))
         .build()
         .unwrap()
 }

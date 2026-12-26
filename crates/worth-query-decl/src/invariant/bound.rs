@@ -8,7 +8,7 @@ use std::sync::Arc;
 use super::follow::Follow;
 use super::rows::{ScopeRows, StoredRow};
 use super::rule::decide;
-use super::scope::{ChangedKey, Scope, ScopeSelect};
+use super::scope::{ChangedKey, InvariantScope, Scope};
 use super::{RuleChanges, RuleDecl, RuleInput, Violation, Watch};
 use crate::{EntityDecl, Error, WorthEntity};
 
@@ -47,7 +47,7 @@ pub trait WorthBoundInvariant: 'static {
 }
 
 type ChangesCheck = dyn Fn(&RuleChanges<'_>) -> Result<(), Violation> + Send + Sync;
-type RowsCheck = dyn Fn(ScopeSelect, &[StoredRow], Option<super::GateReads<'_>>) -> Result<(), Error>
+type RowsCheck = dyn Fn(InvariantScope, &[StoredRow], Option<super::GateReads<'_>>) -> Result<(), Error>
     + Send
     + Sync;
 
@@ -84,10 +84,11 @@ impl RuleBinding {
             + Sync
             + 'static,
     ) -> Self {
-        let check =
-            move |scope: ScopeSelect, rows: &[StoredRow], reads: Option<super::GateReads<'_>>| {
-                decide(I::NAME, I::FOLLOWS, (scope, rows, reads), &check)
-            };
+        let check = move |scope: InvariantScope,
+                          rows: &[StoredRow],
+                          reads: Option<super::GateReads<'_>>| {
+            decide(I::NAME, I::FOLLOWS, (scope, rows, reads), &check)
+        };
         Self {
             made_for: RuleDecl::bound_invariant::<I>(),
             decide: Decide::Rows(Arc::new(check)),
@@ -182,7 +183,7 @@ impl RuleCheck {
     /// Checks the rows of one scope.
     pub fn check(
         &self,
-        scope: ScopeSelect,
+        scope: InvariantScope,
         rows: &[StoredRow],
         reads: Option<super::GateReads<'_>>,
     ) -> Result<(), Error> {

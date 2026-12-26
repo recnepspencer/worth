@@ -13,7 +13,10 @@ use crate::{
 
 use super::assemble::Catalog;
 
-pub(super) fn check_formulas(catalog: &Catalog<'_>) -> Result<(), Error> {
+pub(super) fn check_formulas(
+    catalog: &Catalog<'_>,
+    expressions: &mut super::assembled::Expressions,
+) -> Result<(), Error> {
     let parts = catalog.parts;
     let others = (parts.relations.iter().map(|r| (r.name(), r.field_decls())))
         .chain(parts.records.iter().map(|r| (r.name(), r.field_decls())))
@@ -84,6 +87,7 @@ pub(super) fn check_formulas(catalog: &Catalog<'_>) -> Result<(), Error> {
             if let Some(slot) = derived.get_mut(index) {
                 *slot = Some(formula.own_reads().collect::<Vec<_>>());
             }
+            expressions.formulas.insert((entity.name(), index), formula);
         }
         for (index, field) in fields.iter().enumerate() {
             let read = |field: usize| Ok::<_, Error>(derived.get(field).cloned().flatten());

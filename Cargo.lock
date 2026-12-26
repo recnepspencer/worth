@@ -2074,7 +2074,6 @@ version = "0.1.0"
 dependencies = [
  "worth-authz",
  "worth-id",
- "worth-merge",
  "worth-ptree",
  "worth-value",
 ]

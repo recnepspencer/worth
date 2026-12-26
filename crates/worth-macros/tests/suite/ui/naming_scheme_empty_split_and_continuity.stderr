@@ -4,8 +4,8 @@ error: `split()` lists nothing; write `split(Role = Discriminator, ...)` or remo
 2 | #[worth(scheme = "acme.faces", entity = Face, role = FaceRole, split())]
   |                                                                ^^^^^
 
-error: `continuity()` lists nothing; write `continuity(anchor, boundary, producer_role)` or remove it
- --> tests/suite/ui/naming_scheme_empty_split_and_continuity.rs:6:69
+error: unknown key `continuity`; this derive accepts: scheme, version, entity, role, split(..)
+ --> tests/suite/ui/naming_scheme_empty_split_and_continuity.rs:6:67
   |
-6 | #[worth(scheme = "acme.shells", group = Adjacent, role = ShellRole, continuity())]
-  |                                                                     ^^^^^^^^^^
+6 | #[worth(scheme = "acme.shells", entity = Shell, role = ShellRole, continuity())]
+  |                                                                   ^^^^^^^^^^

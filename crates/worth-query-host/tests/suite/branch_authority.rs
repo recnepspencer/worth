@@ -158,25 +158,6 @@ fn a_declared_query_needs_its_ability_on_the_branch_itself() {
 }
 
 #[test]
-fn a_compute_checkpoint_is_resumed_only_by_its_own_principal() {
-    let (home, editor) = editor_home();
-    let other = home.session(principal(&home, "other", EDITOR)).unwrap();
-    let budget = super::fixture::budget(u64::MAX, u64::MAX);
-    let job = editor.compute_job("layout", budget).unwrap();
-    job.run(|context| context.checkpoint(b"half").map(|_| ()))
-        .unwrap();
-    assert!(job.checkpointed().unwrap().is_some());
-    let foreign = other.compute_job("layout", budget).unwrap();
-    assert!(foreign.checkpointed().unwrap().is_none());
-    let (resumed, _) = editor
-        .compute_job("layout", budget)
-        .unwrap()
-        .run(|context| Ok(context.resumed().map(<[u8]>::to_vec)))
-        .unwrap();
-    assert_eq!(resumed.as_deref(), Some(&b"half"[..]));
-}
-
-#[test]
 fn a_home_that_began_closing_admits_no_further_mutation() {
     let (home, editor) = editor_home();
     let (bolt, _) = editor

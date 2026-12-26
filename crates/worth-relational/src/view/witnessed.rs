@@ -14,7 +14,7 @@ use crate::rows::{
     directory_key, settled_from, witness_list, RowChange, RowDiffed, RowKey, RowSpace, Scope,
     SystemCluster,
 };
-use crate::schema::{Schema, WalkDirection};
+use crate::schema::{EdgeDirection, Schema};
 use crate::Error;
 
 impl Schema {
@@ -102,7 +102,7 @@ impl ReadView {
     /// [`Self::adjacent_many`] as this commit read while it was the head.
     pub fn adjacent_many_then(
         &self,
-        route: (u32, WalkDirection),
+        route: (u32, EdgeDirection),
         sources: &[EntityId],
         rows: usize,
     ) -> Result<(Vec<(EntityId, EntityId)>, bool), Error> {

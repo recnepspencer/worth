@@ -200,6 +200,9 @@ fn a_class_and_its_derived_fields_assemble() {
         ProgramParts::new().entities(&[Account::ENTITY, SubAccount::ENTITY]);
     let program = ProgramDecl::assemble("formula.program", 1, &LAWFUL).unwrap();
     let sub = program.entity("formula.sub_account").unwrap();
+    let interest = program.derivation("formula.sub_account", 2).unwrap();
+    use worth_query_decl::FormulaRead::{Own, Owner};
+    assert_eq!(interest.reads(), [Owner(1), Own(1)]);
     assert_eq!(
         sub.disclosure_owner().map(|class| class.owner()),
         Some("formula.account")

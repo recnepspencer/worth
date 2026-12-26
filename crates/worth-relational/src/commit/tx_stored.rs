@@ -9,7 +9,7 @@ use worth_value::Value;
 
 use super::fields::FieldWrites;
 use crate::rows::{aspect_key, require, StoredCell};
-use crate::schema::{AspectMerge, Schema};
+use crate::schema::{MergeLaw, Schema};
 use crate::Error;
 
 /// `fields` as `aspect` stores them: an additive set's members in the one
@@ -22,7 +22,7 @@ pub(super) fn stored_cell(
 ) -> Result<StoredCell, Error> {
     let cell = StoredCell::from_values(fields)?;
     match schema.aspect(aspect).map(|decl| decl.merge()) {
-        Ok(AspectMerge::AdditiveSet) => cell.into_set(),
+        Ok(MergeLaw::AdditiveSet) => cell.into_set(),
         _ => Ok(cell),
     }
 }

@@ -5,9 +5,9 @@ use worth_devtools::{
     AuditVerifier, EvidenceCoverage, ExpectedInterval, GateEvidence, TrustedAuditPolicy,
 };
 use worth_query_decl::{
-    worth_program, BoundedString, BranchAuthorization, BranchGateDecl, BranchPolicyDecl, Landing,
-    RebacPolicy, ScopeSelect, WorthAbilities, WorthAction, WorthBranch, WorthBranchPolicy,
-    WorthSchema,
+    worth_program, BoundedString, BranchAuthorization, BranchGateDecl, BranchPolicyDecl,
+    InvariantScope, Landing, RebacPolicy, WorthAbilities, WorthAction, WorthBranch,
+    WorthBranchPolicy, WorthSchema,
 };
 use worth_query_host::{
     Ability, Acted, AuditInterval, BackupArchive, CommitId, Grant, GrantTarget, Home, RamDisk,
@@ -29,8 +29,8 @@ pub struct Build {
 #[derive(WorthAction)]
 #[worth(action = "build.record", writes(Build))]
 pub struct Record {}
-fn whole(_: &Landing) -> ScopeSelect {
-    ScopeSelect::Table
+fn whole(_: &Landing) -> InvariantScope {
+    InvariantScope::Table
 }
 const CHECK: BranchGateDecl =
     BranchGateDecl::expression::<Build>("build.check", whole, "status >= 0")

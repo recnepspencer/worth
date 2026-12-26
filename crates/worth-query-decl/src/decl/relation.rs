@@ -40,8 +40,6 @@ pub struct RelationDecl {
     laws: &'static [GraphLaw],
     fields: &'static [FieldDecl],
     deny: Rights,
-    valid_from: Option<u16>,
-    expires_at: Option<u16>,
     identified: bool,
     target_ability: Option<Ability>,
     typed: Option<RelationType>,
@@ -62,8 +60,6 @@ impl RelationDecl {
             laws: &[],
             fields: &[],
             deny: Rights::NONE,
-            valid_from: None,
-            expires_at: None,
             identified: false,
             target_ability: None,
             typed: None,
@@ -118,16 +114,6 @@ impl RelationDecl {
         }
     }
 
-    /// Edges hold only from the `Timestamp` payload field at `valid_from`
-    /// and before the one at `expires_at`; either may be absent.
-    pub const fn validity(self, valid_from: Option<u16>, expires_at: Option<u16>) -> Self {
-        Self {
-            valid_from,
-            expires_at,
-            ..self
-        }
-    }
-
     /// Declares `laws`, refusing at compile time (in a constant) a repeated
     /// law and laws that contradict each other or the endpoints.
     pub const fn laws(self, laws: &'static [GraphLaw]) -> Self {
@@ -145,26 +131,12 @@ impl RelationDecl {
         let homogeneous = crate::names::same_name(self.from, self.to);
         assert!(
             homogeneous
-                || !(declares(seen, GraphLaw::Acyclic)
-                    || declares(seen, GraphLaw::Symmetric)
-                    || declares(seen, GraphLaw::Orbit)),
-            "acyclic, symmetric and orbit laws need `from` and `to` to be the same entity"
+                || !(declares(seen, GraphLaw::Acyclic) || declares(seen, GraphLaw::Symmetric)),
+            "acyclic and symmetric laws require the same entity at both ends"
         );
         assert!(
-            !(declares(seen, GraphLaw::Acyclic)
-                && (declares(seen, GraphLaw::Symmetric) || declares(seen, GraphLaw::Orbit))),
-            "an acyclic relation cannot be symmetric or form orbits: both imply cycles"
-        );
-        assert!(
-            !(declares(seen, GraphLaw::Orbit)
-                && declares(
-                    seen,
-                    GraphLaw::Cardinality {
-                        max_out: None,
-                        max_in: None
-                    }
-                )),
-            "an orbit already fixes one outgoing and one incoming edge; drop max_out / max_in"
+            !(declares(seen, GraphLaw::Acyclic) && declares(seen, GraphLaw::Symmetric)),
+            "a symmetric relation cannot be acyclic"
         );
         Self { laws, ..self }
     }
@@ -213,12 +185,6 @@ impl RelationDecl {
     /// The abilities a conflict-of-interest rule withholds; empty when none.
     pub const fn denied_rights(&self) -> Rights {
         self.deny
-    }
-
-    /// The payload positions of the validity window `(valid_from,
-    /// expires_at)`.
-    pub const fn validity_fields(&self) -> (Option<u16>, Option<u16>) {
-        (self.valid_from, self.expires_at)
     }
 
     /// `policy` with this relation's conflict-of-interest rule, if any.
@@ -284,8 +250,6 @@ impl RelationDecl {
                 | GraphLaw::UniqueEdge
                 | GraphLaw::CrossContext
                 | GraphLaw::Symmetric
-                | GraphLaw::Orbit
-                | GraphLaw::OrbitLimit(_)
                 | GraphLaw::SamePartition
                 | GraphLaw::MinReachability(_)
                 | GraphLaw::ReachableFrom(_)

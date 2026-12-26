@@ -4,7 +4,7 @@ use worth_id::EntityId;
 use worth_query_decl::{
     Declares, EntityRef, Relation, WorthEntity, WorthProjection, WorthRelation, WorthRow,
 };
-use worth_relational::WalkDirection;
+use worth_relational::EdgeDirection;
 impl<P> Confined<'_, P> {
     /// Adjacency requires the declared relation and both endpoint tables.
     /// The whole-table footprint tracks the relation's visible adjacency.
@@ -53,7 +53,7 @@ impl<P> Confined<'_, P> {
     where
         P: Declares<Relation, R>,
     {
-        self.neighbor_ids::<R, _>(from.id(), WalkDirection::Out, rows)
+        self.neighbor_ids::<R, _>(from.id(), EdgeDirection::Out, rows)
     }
 
     /// Incoming neighbor identities only, in entity order.
@@ -65,13 +65,13 @@ impl<P> Confined<'_, P> {
     where
         P: Declares<Relation, R>,
     {
-        self.neighbor_ids::<R, _>(to.id(), WalkDirection::In, rows)
+        self.neighbor_ids::<R, _>(to.id(), EdgeDirection::In, rows)
     }
 
     fn neighbor_ids<R: WorthRelation, E: WorthEntity>(
         &self,
         owner: EntityId,
-        direction: WalkDirection,
+        direction: EdgeDirection,
         rows: usize,
     ) -> Result<Vec<EntityRef<E>>, Error> {
         self.call.read(|| {
@@ -82,7 +82,7 @@ impl<P> Confined<'_, P> {
                 worth_relational::RecordedRead::Neighbours {
                     relation: pinned.core.lowered.relation(R::ROW_NAME)?,
                     owner,
-                    incoming: direction == WalkDirection::In,
+                    incoming: direction == EdgeDirection::In,
                     limit: rows,
                 },
             );
@@ -93,7 +93,7 @@ impl<P> Confined<'_, P> {
     pub(super) fn adjacent_ids<R: WorthRelation, E: WorthEntity>(
         &self,
         owner: EntityId,
-        direction: WalkDirection,
+        direction: EdgeDirection,
         rows: usize,
     ) -> Result<Vec<EntityRef<E>>, Error> {
         let pinned = self.snapshot.pinned()?;

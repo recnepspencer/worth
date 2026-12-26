@@ -16,8 +16,8 @@ use worth_exec::ExecutionBudget;
 use worth_home::{EffectDriver, ForkNote};
 use worth_id::{EntityId, TableId};
 use worth_relational::{
-    DriverOutcome, DurabilityPolicy, EffectIntent, EffectPayload, EffectState, Error, HolderCensus,
-    Inbound, ReconcileOutcome, ScheduleSpec, Sharing, Tx, WalkDirection, MAIN,
+    DriverOutcome, DurabilityPolicy, EdgeDirection, EffectIntent, EffectPayload, EffectState,
+    Error, HolderCensus, Inbound, ReconcileOutcome, ScheduleSpec, Sharing, Tx, MAIN,
 };
 use worth_signal::{MissedTicks, Temporal, TickSpan};
 use worth_value::{InlineBytes, Value};
@@ -230,7 +230,7 @@ fn an_effect_enqueued_by_an_action_a_transition_retired_still_completes() {
 fn an_exhausted_work_budget_refuses_the_commit_as_an_execution_stop() {
     let parts = Parts::new(Arc::new(|reads, label| {
         let root = root_of(reads, label)?;
-        Ok(reads.walk(LINK, WalkDirection::Out, root)?.len() as i64)
+        Ok(reads.walk(LINK, EdgeDirection::Out, root)?.len() as i64)
     }));
     let root = parts.parts(1)[0];
     let mut tx = parts.home.begin(MAIN, None).unwrap();
@@ -346,7 +346,7 @@ fn a_closing_or_closed_home_asks_no_provider_anything() {
 fn a_program_transition_receipt_reports_the_outputs_it_settled() {
     let parts = Parts::new(Arc::new(|reads, label| {
         let root = root_of(reads, label)?;
-        Ok(reads.walk(LINK, WalkDirection::Out, root)?.len() as i64)
+        Ok(reads.walk(LINK, EdgeDirection::Out, root)?.len() as i64)
     }));
     let nodes = parts.parts(2);
     let label = parts.label(nodes[0]);

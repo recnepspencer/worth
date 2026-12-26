@@ -7,32 +7,18 @@ use super::{
     follow::{Follow, FollowDecl},
     rows::{ScopeRows, StoredRow},
     rule::Violation,
-    scope::{Scope, ScopeSelect},
+    scope::{InvariantScope, Scope},
 };
 use crate::{decl::EntityDecl, filter::ExpressionFilter, AbilityId, Error, Principal, WorthEntity};
 use worth_id::{BranchId, CommitId};
 
-/// How a branch's ref moves.
-#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
-pub enum LandingMove {
-    /// A commit lands on the branch: an action, a cherry-pick, a reapplied merge, an adoption.
-    Commit,
-    /// A merge commit lands another branch's history.
-    Merge,
-    /// The ref fast-forwards to another branch's head.
-    FastForward,
-    /// An undo or a redo moves the ref along its own history.
-    Rewind,
-    /// A commit lands that reverts an earlier one.
-    Revert,
-}
-
+pub use worth_value::RefMove;
 /// The movement a gate decides.
 // v2-guard: plain-data
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Landing {
     pub target: BranchId,
-    pub movement: LandingMove,
+    pub movement: RefMove,
     /// The home's trusted clock for this decision. Publication checks again
     /// at its own instant if time advanced after a preview or seal. The
     /// full and disclosed checks of one decision see the same timestamp.
@@ -112,11 +98,11 @@ pub trait WorthGate: 'static {
 
 #[derive(Clone, Copy, Debug)]
 enum Prepare {
-    Typed(fn(&Landing) -> Result<ScopeSelect, Error>),
+    Typed(fn(&Landing) -> Result<InvariantScope, Error>),
     /// A scope chosen untyped, admitted as a scope of the gate's entity.
     Untyped {
-        select: fn(&Landing) -> ScopeSelect,
-        admit: fn(ScopeSelect) -> Result<ScopeSelect, Error>,
+        select: fn(&Landing) -> InvariantScope,
+        admit: fn(InvariantScope) -> Result<InvariantScope, Error>,
     },
 }
 
@@ -125,7 +111,7 @@ enum Decide {
     Typed(
         fn(
             &Landing,
-            ScopeSelect,
+            InvariantScope,
             &[StoredRow],
             Option<super::GateReads<'_>>,
         ) -> Result<(), Violation>,
@@ -166,7 +152,7 @@ impl BranchGateDecl {
     /// a boolean over `E`'s fields admitted when the program assembles.
     pub const fn expression<E: WorthEntity>(
         name: &'static str,
-        scope: fn(&Landing) -> ScopeSelect,
+        scope: fn(&Landing) -> InvariantScope,
         expression: &'static str,
     ) -> Self {
         Self {
@@ -240,7 +226,7 @@ pub struct LoweredGate {
 
 impl LoweredGate {
     /// The scope `landing` decides.
-    pub fn prepare(&self, landing: &Landing) -> Result<ScopeSelect, Error> {
+    pub fn prepare(&self, landing: &Landing) -> Result<InvariantScope, Error> {
         match self.decl.prepare {
             Prepare::Typed(prepare) => prepare(landing),
             Prepare::Untyped { select, admit } => admit(select(landing)),
@@ -250,7 +236,7 @@ impl LoweredGate {
     pub fn check(
         &self,
         landing: &Landing,
-        scope: ScopeSelect,
+        scope: InvariantScope,
         rows: &[StoredRow],
         reads: Option<super::GateReads<'_>>,
     ) -> Result<(), Violation> {
@@ -274,23 +260,23 @@ impl LoweredGate {
     }
 }
 
-fn prepare<G: WorthGate>(landing: &Landing) -> Result<ScopeSelect, Error> {
+fn prepare<G: WorthGate>(landing: &Landing) -> Result<InvariantScope, Error> {
     admit_scope::<G::Entity>(G::prepare_scope(landing).select())
 }
 
-fn admit_scope<E: WorthEntity>(select: ScopeSelect) -> Result<ScopeSelect, Error> {
+fn admit_scope<E: WorthEntity>(select: InvariantScope) -> Result<InvariantScope, Error> {
     Scope::<E>::admit(select).map(|scope| scope.select())
 }
 
 fn check<G: WorthGate>(
     landing: &Landing,
-    select: ScopeSelect,
+    select: InvariantScope,
     rows: &[StoredRow],
     reads: Option<super::GateReads<'_>>,
 ) -> Result<(), Violation> {
     let scope = Scope::admit(select)?;
     let mut rows = ScopeRows::admit(rows, G::FOLLOWS)?.projecting();
-    if select == ScopeSelect::Changed {
+    if select == InvariantScope::Changed {
         rows.reads = reads;
     }
     // The public lowered check also keeps messages and witnesses private.

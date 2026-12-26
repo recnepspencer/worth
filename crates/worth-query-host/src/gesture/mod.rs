@@ -33,20 +33,6 @@ pub struct WorkspaceGesture<P> {
 impl<P> Session<P> {
     /// Opens a gesture over the session's branch.
     pub fn begin_gesture(&self) -> Result<WorkspaceGesture<P>, Error> {
-        self.begin_gesture_with(crate::DurabilityPolicy::MemoryOnly)
-    }
-
-    /// Open a speculative branch. Only adoption may make a gesture durable.
-    pub fn begin_gesture_with(
-        &self,
-        durability: crate::DurabilityPolicy,
-    ) -> Result<WorkspaceGesture<P>, Error> {
-        if durability != crate::DurabilityPolicy::MemoryOnly {
-            return Err(Error::unsupported(
-                "gesture",
-                "only adoption can be durable",
-            ));
-        }
         let parent = self.branch()?;
         may_land(&self.core, parent, self.reader())?;
         let gesture = self

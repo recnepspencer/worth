@@ -34,3 +34,17 @@ fn a_record_read_whole_or_not_at_all_names_no_fields() {
     assert_eq!(fields("frame == frame", "frame"), None);
     assert_eq!(fields("clear_width", "frame"), None);
 }
+
+#[test]
+fn projection_skips_shadowed_names_but_keeps_the_binding_value() {
+    let draft =
+        worth_expr::ExpressionDraft::parse("let frame = frame.material; frame.thickness").unwrap();
+    assert_eq!(
+        draft
+            .projected_fields("frame")
+            .unwrap()
+            .into_iter()
+            .collect::<Vec<_>>(),
+        ["material"]
+    );
+}

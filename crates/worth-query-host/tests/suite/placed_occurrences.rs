@@ -10,7 +10,7 @@ mod settled_summaries;
 
 use worth_query_decl::{
     worth_program, BranchAuthorization, BranchGateDecl, BranchPolicyDecl, EntityRef, Follow,
-    FollowPath, Landing, LandingMove, RebacPolicy, Scope, ScopeRows, SpatialBox, Violation,
+    FollowPath, Landing, RebacPolicy, RefMove, Scope, ScopeRows, SpatialBox, Violation,
     WorthAction, WorthBranch, WorthBranchPolicy, WorthGate, WorthManagedIndex, WorthMultikeyIndex,
     WorthProducer, WorthSchema,
 };
@@ -154,7 +154,7 @@ impl WorthGate for ReleasedAreReady {
         rows: ScopeRows<'_, Occurrence>,
     ) -> Result<(), Violation> {
         for row in rows.iter().filter(|row| row.exists()) {
-            if landing.movement != LandingMove::Rewind && !row.get(Occurrence::RELEASED)? {
+            if landing.movement != RefMove::Rewind && !row.get(Occurrence::RELEASED)? {
                 continue;
             }
             let mut ready = false;

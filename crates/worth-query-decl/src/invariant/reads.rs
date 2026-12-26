@@ -1,5 +1,5 @@
 //! Predicates shared between disclosed queries and trusted transition rules.
-use super::{FollowDirection, ScopeRows, StoredRow};
+use super::{EdgeDirection, ScopeRows, StoredRow};
 use crate::{EntityRef, Error, WorthEntity, WorthIndex, WorthOwned, WorthRelation};
 use worth_id::EntityId;
 use worth_value::Value;
@@ -82,7 +82,7 @@ pub struct GateReads<'a> {
     pub work: &'a dyn Fn() -> u64,
     pub probe:
         &'a dyn Fn(&'static str, Option<EntityId>, &IndexProbe) -> Result<Vec<StoredRow>, Error>,
-    pub before: &'a dyn Fn(&'static str, EntityId, FollowDirection) -> Result<Vec<EntityId>, Error>,
+    pub before: &'a dyn Fn(&'static str, EntityId, EdgeDirection) -> Result<Vec<EntityId>, Error>,
 }
 
 impl<E: WorthEntity> ScopeRows<'_, E> {
@@ -134,7 +134,7 @@ impl<E: WorthEntity> ScopeRows<'_, E> {
         &self,
         id: EntityRef<E>,
     ) -> Result<Vec<EntityRef<R::From>>, Error> {
-        (self.reader()?.before)(R::RELATION.name(), id.id(), FollowDirection::Sources)?
+        (self.reader()?.before)(R::RELATION.name(), id.id(), EdgeDirection::In)?
             .into_iter()
             .map(EntityRef::new)
             .collect()
@@ -145,7 +145,7 @@ impl<E: WorthEntity> ScopeRows<'_, E> {
         &self,
         id: EntityRef<E>,
     ) -> Result<Vec<EntityRef<R::To>>, Error> {
-        (self.reader()?.before)(R::RELATION.name(), id.id(), FollowDirection::Targets)?
+        (self.reader()?.before)(R::RELATION.name(), id.id(), EdgeDirection::Out)?
             .into_iter()
             .map(EntityRef::new)
             .collect()

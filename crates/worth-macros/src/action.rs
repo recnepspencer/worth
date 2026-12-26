@@ -60,6 +60,11 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
             let bypass = domain_id(entry.path()?)?;
             posture.extend(quote!(.bypassable_by(#bypass)));
         }
+    } else if let Some(entry) = attrs.take("bypassable_by")? {
+        return Err(syn::Error::new(
+            entry.span(),
+            "bypassable_by requires quorum. Declare a quorum or remove bypassable_by.",
+        ));
     }
     attrs.finish(KEYS)?;
     let ident = &input.ident;

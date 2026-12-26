@@ -11,8 +11,8 @@ use super::{
     whole_rows::{check_home_entity, check_record_fields},
 };
 use crate::{
-    EntityDecl, Error, Evaluation, FieldDecl, IndexDecl, IndexKind, LineagePosture, NamedKind,
-    NamingSchemeDecl, ProducerDecl, QueryDecl, RecordPlacement, RowScope, RuleDecl, RuleInput,
+    EntityDecl, Error, Evaluation, FieldDecl, IndexDecl, IndexKind, NamingSchemeDecl, ProducerDecl,
+    QueryDecl, RecordPlacement, RowScope, RuleDecl, RuleInput,
 };
 
 /// Checks the storage laws and returns the disclosure policy of each
@@ -172,33 +172,12 @@ fn check_keys(entity: &EntityDecl) -> Result<(), Error> {
 }
 
 /// What an index derives discloses no more than its strictest source
-/// field: no secret, nor fields gated differently, feed it. (A record's
-/// index is declared here but not lowered yet; the host refuses it.)
+/// field: no secret, nor fields gated differently, feed it.
 fn check_index(catalog: &Catalog<'_>, index: &IndexDecl) -> Result<(), Error> {
-    let fields = catalog.fields(index.name(), index.on())?;
+    let fields = catalog.indexed(index)?.field_decls();
     let sources = match index.kind() {
-        IndexKind::GroupSum {
-            owner,
-            bucket,
-            amount,
-            ..
-        } => {
-            let entity = catalog.entity(index.name(), index.on())?;
-            let reference = fields
-                .get(usize::from(owner))
-                .and_then(|f| f.shape().target());
-            if entity.scope() != RowScope::Branch
-                || !entity.disclosure_owner().is_some_and(|class| {
-                    class.via() == usize::from(owner) && reference == Some(class.owner())
-                })
-            {
-                return Err(Error::invalid(
-                    index.name(),
-                    "group owner must be the disclosed_with reference",
-                ));
-            }
-            vec![owner, bucket, amount]
-        }
+        // Group sums require open fields at validation.
+        IndexKind::GroupSum { .. } => return Ok(()),
         // Ordered and interval keys read the row itself, under each field's
         // own policy.
         IndexKind::Ordered { .. } | IndexKind::Interval { .. } => return Ok(()),
@@ -222,22 +201,13 @@ fn check_index(catalog: &Catalog<'_>, index: &IndexDecl) -> Result<(), Error> {
 
 /// Lineage lives on the branch alongside the rows it names.
 fn check_naming(catalog: &Catalog<'_>, scheme: &NamingSchemeDecl) -> Result<(), Error> {
-    let NamedKind::Entity(entity) = scheme.kind() else {
+    if catalog.entity(scheme.name(), scheme.entity())?.scope() != RowScope::Branch {
         return Err(Error::invalid(
             scheme.name(),
-            "only entity naming schemes are lowered yet; relation and group names are not",
+            "a naming scheme names branch entity rows",
         ));
-    };
-    let why = if catalog.entity(scheme.name(), entity)?.scope() != RowScope::Branch {
-        "a naming scheme names branch entity rows"
-    } else if scheme.split_posture() != LineagePosture::default()
-        || scheme.merge_posture() != LineagePosture::default()
-    {
-        "lineage postures other than mint_new are not lowered yet"
-    } else {
-        return Ok(());
-    };
-    Err(Error::invalid(scheme.name(), why))
+    }
+    Ok(())
 }
 
 /// A query compares, filters or orders only by fields its entity's row
@@ -291,29 +261,25 @@ fn fed(catalog: &Catalog<'_>, producer: &ProducerDecl) -> Result<FieldPolicy, Er
 }
 
 impl Catalog<'_> {
-    /// The fields of the indexed row `name`.
-    pub(super) fn fields(
-        &self,
-        by: &str,
-        name: &'static str,
-    ) -> Result<&'static [FieldDecl], Error> {
+    /// The physical row an index can address.
+    pub(super) fn indexed(&self, index: &IndexDecl) -> Result<&EntityDecl, Error> {
+        let name = index.on();
         if let Some(entity) = self.entities.get(name) {
-            return Ok(entity.field_decls());
+            return Ok(entity);
         }
         if let Some(row) = self.parts.settled.iter().find(|row| row.name() == name) {
-            return Ok(row.layout().field_decls());
+            return Ok(row.layout());
         }
-        let record = self
-            .parts
-            .records
-            .iter()
-            .find(|record| record.name() == name);
-        record
-            .map(crate::RecordDecl::field_decls)
-            .ok_or_else(|| Error::Undeclared {
-                by: by.to_owned(),
-                missing: name.to_owned(),
-                list: "entities`, `settled` or `records",
-            })
+        if self.parts.records.iter().any(|r| r.name() == name) {
+            return Err(Error::invalid(
+                index.name(),
+                "indexes require entity rows. Index an entity instead of a record.",
+            ));
+        }
+        Err(Error::Undeclared {
+            by: index.name().to_owned(),
+            missing: name.to_owned(),
+            list: "entities or settled rows",
+        })
     }
 }
