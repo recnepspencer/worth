@@ -1,20 +1,14 @@
 //! Principal-bound merges and direct replays. A disclosed merge projection
 //! may omit disputes. Actual publication always checks the full decision.
 
+use super::{approval::Approval, branches::SessionBranches, MergeResolutions, MergeReview};
+use crate::{diagnostics::TransactionKind, home::Core, lifecycle::FrontDoorOp, Error};
 use worth_authz::{Ability, BranchOperation, GrantTarget};
 use worth_home::{ApprovalReadiness, Divergence, MergeOptions, Receipt, ReplayActor, ReplayAs};
 use worth_id::{BranchId, CommitId, EntityId};
 use worth_merge::ApprovalDigest;
-use worth_relational::{Reader, Resolutions};
-
-use super::approval::Approval;
-use super::branches::SessionBranches;
-use super::{MergeResolutions, MergeReview};
-use crate::diagnostics::TransactionKind;
-use crate::home::Core;
-use crate::lifecycle::FrontDoorOp;
-use crate::Error;
 use worth_query_decl::WorthProgram;
+use worth_relational::{Reader, Resolutions};
 
 impl<P: WorthProgram> SessionBranches<'_, P> {
     /// What merging `source` into the session's branch would do under
@@ -26,7 +20,6 @@ impl<P: WorthProgram> SessionBranches<'_, P> {
     ) -> Result<MergeReview<P>, Error> {
         self.ref_transaction()?.preview_merge(source, resolutions)
     }
-
     /// Judge `lander` against the disclosed authors and approvals, including
     /// linked identities. Requires access to approver identities.
     pub fn readiness_for(
@@ -40,7 +33,6 @@ impl<P: WorthProgram> SessionBranches<'_, P> {
             .review_for(source, resolutions, lander)?
             .readiness)
     }
-
     /// Merge bases and exclusive commits. Both branches require Enter.
     pub fn divergence(&self, other: BranchId) -> Result<Divergence, Error> {
         divergence(
@@ -50,13 +42,11 @@ impl<P: WorthProgram> SessionBranches<'_, P> {
             other,
         )
     }
-
     fn review_target(&self, source: BranchId) -> Result<BranchId, Error> {
         let target = self.session.branch()?;
         self.require_review(target, source)?;
         Ok(target)
     }
-
     /// Replace your draft with all choices so far. Pass the digest from
     /// previewing these choices, including when some conflicts remain.
     pub fn save_merge_review_choices(
@@ -79,7 +69,6 @@ impl<P: WorthProgram> SessionBranches<'_, P> {
         )?;
         Ok(())
     }
-
     /// Resume only at the saved heads and under today's disclosure.
     pub fn resume_merge_review(
         &self,
@@ -94,7 +83,6 @@ impl<P: WorthProgram> SessionBranches<'_, P> {
         )?
         .map(|review| (review.resolutions(), review.digest())))
     }
-
     /// Forget your own choices even after access to the source has lapsed.
     pub fn discard_merge_review(&self, source: BranchId) -> Result<(), Error> {
         self.core().admit(FrontDoorOp::Branches)?;
@@ -104,7 +92,6 @@ impl<P: WorthProgram> SessionBranches<'_, P> {
             .discard_merge_review((target, source), self.session.principal())?;
         Ok(())
     }
-
     /// Merge as the session principal, checking any expected digest and
     /// approval against exactly this target, source and resolved plan.
     pub fn merge_branch(
@@ -123,22 +110,18 @@ impl<P> SessionBranches<'_, P> {
     pub(super) fn require_review(&self, target: BranchId, source: BranchId) -> Result<(), Error> {
         require_review(self.core(), self.session.reader(), target, source)
     }
-
     /// Replays `commit`'s changes onto the session's branch.
     pub fn cherry_pick(&self, commit: CommitId) -> Result<Receipt, Error> {
         self.replay(TransactionKind::CherryPick, commit)
     }
-
     #[doc = include_str!("revert_commit.md")]
     pub fn revert_commit(&self, commit: CommitId) -> Result<Receipt, Error> {
         self.replay(TransactionKind::Revert, commit)
     }
-
     /// Reapplies a merge in this branch's history, including its redo tip.
     pub fn reapply_undone_merge(&self, commit: CommitId) -> Result<Receipt, Error> {
         self.replay(TransactionKind::Merge, commit)
     }
-
     /// The transaction checks source membership, row access and direct protection.
     fn replay(&self, kind: TransactionKind, commit: CommitId) -> Result<Receipt, Error> {
         let target = self.session.branch()?;
@@ -174,7 +157,6 @@ impl<P> SessionBranches<'_, P> {
         }
         Ok(receipt)
     }
-
     fn holder(&self, branch: BranchId, commit: CommitId) -> Result<BranchId, Error> {
         let opened = (self.core()).try_open_view(branch, self.session.reader(), Some(commit))?;
         match opened {
@@ -182,7 +164,6 @@ impl<P> SessionBranches<'_, P> {
             None => Err(worth_relational::Error::UnknownCommit(commit).into()),
         }
     }
-
     /// Select a readable source. Replay checks it again inside the transaction.
     fn source_of(&self, target: BranchId, commit: CommitId) -> Result<BranchId, Error> {
         if let Ok(own) = self.holder(target, commit) {
@@ -258,8 +239,7 @@ pub(super) fn land(
     Ok(receipt)
 }
 
-/// What a merge lands: its resolutions, the plan digest it expects and
-/// the approval it presents.
+/// What a merge lands: its resolutions, the plan digest it expects and the approval it presents.
 type Plan<'a> = (
     Resolutions,
     Option<(CommitId, CommitId)>,

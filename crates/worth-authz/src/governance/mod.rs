@@ -20,6 +20,8 @@ pub use lifecycle::BranchAdmission;
 pub use merge::{MergeAdmission, MergeRequest, RebacMergeGate};
 pub use policy::{BranchPolicyId, Bypass, GateId, RuleId};
 pub use protection::{BranchOperation, BranchProtection, ProtectionRule};
-pub use publication::{PublicationEdit, PublicationEdits, RefOrigin};
+pub use publication::{
+    BranchIntent, ExtraClauses, PublicationEdit, PublicationEdits, RefOrigin, SignedAction,
+};
 pub use quorum::{ApprovalDiscard, AuthorSet, QuorumProgress};
 pub use subject::{ActionApprovalRequest, ApprovalFreshness, ApprovalSubject, QuorumRequest};

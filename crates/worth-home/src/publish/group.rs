@@ -2,17 +2,22 @@
 //! writer starts immediately. The oldest waiter leads the next cut, so a
 //! continuous stream cannot keep the previous leader from returning.
 
-use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
-use std::sync::{Arc, Condvar, Mutex, PoisonError};
-
-use worth_id::{BranchId, EntityId};
+use crate::{posture::notify_all, proposal::Edits};
+use std::{
+    panic::{catch_unwind, resume_unwind, AssertUnwindSafe},
+    sync::{Arc, Condvar, Mutex, PoisonError},
+};
+use worth_id::{BranchId, CommitId, EntityId};
 use worth_store::Store;
 use worth_value::Timestamp;
 
-use crate::posture::notify_all;
+/// One key in use: it stays so while its run, or the preview its run staged, keeps this.
+pub(crate) struct KeyHold;
 
-use crate::proposal::Edits;
-use worth_id::CommitId;
+pub(crate) enum PreparedMove {
+    Revert(Arc<worth_relational::CommitNode>),
+    Signed(BranchId, crate::proposal::Edits, Arc<KeyHold>),
+}
 
 pub(crate) enum FenceCheck {
     Ordinary,
@@ -27,7 +32,7 @@ pub(crate) enum FenceCheck {
         reverting: bool,
     },
     Preview {
-        revert: Option<Arc<worth_relational::CommitNode>>,
+        movement: Option<Box<PreparedMove>>,
         base: Arc<worth_relational::DbRoot>,
         invariant_digest: worth_relational::InvariantSetDigest,
         actor: Option<EntityId>,
@@ -35,10 +40,8 @@ pub(crate) enum FenceCheck {
     },
 }
 
-use crate::Error;
-use crate::{CommitOutcome, Home};
-use worth_relational::Prepared;
-use worth_relational::{Fence, GatePass, GatedOp};
+use crate::{CommitOutcome, Error, Home};
+use worth_relational::{Fence, GatePass, GatedOp, Prepared};
 
 pub(crate) struct Submission {
     pub home: Home,
@@ -59,19 +62,16 @@ enum Answer {
     Lead,
     Finished(CommitOutcome),
 }
-
 #[derive(Default)]
 struct Reply {
     answer: Mutex<Option<Answer>>,
     changed: Condvar,
 }
-
 impl Reply {
     fn send(&self, answer: Answer) {
         *self.answer.lock().unwrap_or_else(PoisonError::into_inner) = Some(answer);
         self.changed.notify_one();
     }
-
     fn wait(&self) -> Answer {
         let mut answer = self.answer.lock().unwrap_or_else(PoisonError::into_inner);
         loop {
@@ -91,14 +91,12 @@ pub(crate) struct Waiting {
     reply: Arc<Reply>,
     finished: bool,
 }
-
 impl Waiting {
     pub(crate) fn finish(mut self, outcome: CommitOutcome) {
         self.reply.send(Answer::Finished(outcome));
         self.finished = true;
     }
 }
-
 impl Drop for Waiting {
     fn drop(&mut self) {
         // Only a leader that left without finalizing this reply can
@@ -111,14 +109,12 @@ impl Drop for Waiting {
         }
     }
 }
-
 #[derive(Default)]
 struct State {
     busy: bool,
     blocked: usize,
     waiting: Vec<Waiting>,
 }
-
 #[derive(Default)]
 pub(crate) struct Queue {
     state: Mutex<State>,
@@ -126,7 +122,6 @@ pub(crate) struct Queue {
 }
 
 struct Leader<'a>(&'a Queue);
-
 impl Drop for Leader<'_> {
     fn drop(&mut self) {
         let mut state = self.0.state.lock().unwrap_or_else(PoisonError::into_inner);
@@ -137,7 +132,6 @@ impl Drop for Leader<'_> {
         }
     }
 }
-
 impl Home {
     /// Sealed actions waiting for admission, including those waiting for
     /// queue space and excluding the current flush.
@@ -150,7 +144,6 @@ impl Home {
             .unwrap_or_else(PoisonError::into_inner);
         state.waiting.len() + state.blocked
     }
-
     pub(crate) fn submit<Op: GatedOp>(
         &self,
         pass: &GatePass<Op>,
@@ -175,7 +168,6 @@ impl Home {
             }
         }
     }
-
     fn admit_group<Op: GatedOp>(
         &self,
         pass: &GatePass<Op>,

@@ -1,35 +1,35 @@
-//! An action's transaction: entity, aspect and relation writes into a
-//! copy-on-write candidate of one branch head, read-tracked, off the writer
-//! lock. Dropping it is the rollback.
+//! An action's transaction: entity, aspect and relation writes into a copy-on-write candidate of
+//! one branch head, read-tracked, off the writer lock. Dropping it is the rollback.
 
-use std::cell::RefCell;
-use std::sync::Arc;
-
+use super::{
+    expect::{Expectation, HeadFence},
+    feed::finish_candidate_indexes,
+    governed::Governed,
+    probes::{IndexProbe, IndexQuery},
+    root::DbRoot,
+    seal::Advancing,
+    tx_stored::stored_cell,
+};
+use crate::{
+    constraints::{check_shape, reclaim, Facts, Observes},
+    effects::EffectIntent,
+    git::{BranchRef, CommitKind, CommitMeta, Snapshot, MAX_COMMIT_SUMMARY},
+    indexes::IndexSet,
+    lifecycle::{Holder, Transition},
+    naming::PostureCheck,
+    rows::{
+        aspect_key, locate, require, Committed, DirectoryRow, Draft, RowChange, RowKey, RowSpace,
+        Scope, RESERVED_CLUSTERS,
+    },
+    schema::Schema,
+    Error,
+};
+use std::{cell::RefCell, sync::Arc};
 use worth_authz::Ability;
 use worth_exec::ExecutionBudget;
 use worth_id::{BranchId, Derivation, Domain, EntityId, SchemaAspectId, ScopeKey, TableId};
 use worth_ptree::Aabb;
 use worth_value::Value;
-
-use super::expect::{Expectation, HeadFence};
-use super::feed::finish_candidate_indexes;
-use super::governed::Governed;
-use super::probes::{IndexProbe, IndexQuery};
-use super::root::DbRoot;
-use super::seal::Advancing;
-use super::tx_stored::stored_cell;
-use crate::constraints::{check_shape, reclaim, Facts, Observes};
-use crate::effects::EffectIntent;
-use crate::git::{BranchRef, CommitKind, CommitMeta, Snapshot, MAX_COMMIT_SUMMARY};
-use crate::indexes::IndexSet;
-use crate::lifecycle::{Holder, Transition};
-use crate::naming::PostureCheck;
-use crate::rows::{
-    aspect_key, locate, require, Committed, DirectoryRow, Draft, RowChange, RowKey, RowSpace,
-    Scope, RESERVED_CLUSTERS,
-};
-use crate::schema::Schema;
-use crate::Error;
 
 /// One action's pending writes to one branch (and to home rows).
 pub struct Tx {
@@ -74,8 +74,7 @@ pub struct Tx {
     /// It records an audit: it commits on its branch even with no row
     /// writes, so the audit is in its history and no rewind passes it.
     pub(crate) audits: bool,
-    /// An identified relation's endpoints were written since its half
-    /// edges were last settled.
+    /// An identified relation's endpoints were written since its half edges were last settled.
     pub(crate) unfollowed: bool,
     /// Who wrote each edge half this transaction wrote: itself, or an erase.
     pub(crate) edges: std::collections::BTreeMap<RowKey, super::tx_graph::EdgeOrigin>,
@@ -107,20 +106,16 @@ impl Tx {
     pub fn branch(&self) -> BranchId {
         self.branch
     }
-
-    /// The principal this transaction acts as: the one its session was
-    /// begun for, or the definer a schedule firing runs as; `None` when
-    /// unauthenticated.
+    /// The principal this transaction acts as: the one its session was begun for, or the definer
+    /// a schedule firing runs as; `None` when unauthenticated.
     pub fn actor(&self) -> Option<EntityId> {
         self.authority
             .write_actor()
             .map(|audience| audience.principal())
     }
-
-    /// Records `meta` as the account of the commit this transaction makes;
-    /// a later note replaces it. Refused when its summary is longer than
-    /// [`MAX_COMMIT_SUMMARY`] bytes. A transaction that writes nothing
-    /// makes no commit, so its note is dropped with it.
+    /// Records `meta` as the account of the commit this transaction makes; a later note replaces
+    /// it. Refused when its summary is longer than [`MAX_COMMIT_SUMMARY`] bytes. A transaction
+    /// that writes nothing makes no commit, so its note is dropped with it.
     pub fn note(&mut self, meta: CommitMeta) -> Result<(), Error> {
         if meta.summary.len() > MAX_COMMIT_SUMMARY {
             return Err(Error::Schema("a commit summary is at most 4096 bytes"));
@@ -128,32 +123,26 @@ impl Tx {
         self.meta = Some(meta);
         Ok(())
     }
-
     /// Enqueues an outbound effect; it becomes `Pending` in the same commit
     /// and is dispatched only after that commit is durable.
     pub fn enqueue_effect(&mut self, intent: EffectIntent) {
         self.effects.push(intent);
     }
-
     /// Records `audit` in the effect ledger, delivered as it lands.
     pub fn audit(&mut self, audit: EffectIntent) {
         self.audits = true;
         self.effects.push(audit);
     }
-
-    /// Bounds what settling this action's derived outputs may spend. A
-    /// settlement that passes it refuses the commit with an execution stop
-    /// ([`Error::stop`]), never a producer refusal.
+    /// Bounds what settling this action's derived outputs may spend. A settlement that passes it
+    /// refuses the commit with an execution stop ([`Error::stop`]), never a producer refusal.
     pub fn set_budget(&mut self, budget: ExecutionBudget) {
         self.budget = budget;
     }
-
     /// Joins this commit to undo group `group` (0 for its own group): an
     /// undo rewinds a whole run of commits that share a non-zero group.
     pub fn set_undo_group(&mut self, group: u64) {
         self.undo_group = group;
     }
-
     /// What distinguishes this transaction from others prepared on the
     /// same head: its branch's head and clock, and its nonce.
     pub fn distinction(&self) -> Vec<u8> {
@@ -162,7 +151,6 @@ impl Tx {
         bytes.extend(self.nonce.to_le_bytes());
         bytes
     }
-
     pub fn create(
         &mut self,
         table: TableId,
@@ -173,7 +161,6 @@ impl Tx {
         self.insert(entity, cluster, scope)?;
         Ok(entity)
     }
-
     /// Give each table and disclosure scope its own randomly located run.
     /// Interleaved births elsewhere cannot move this counter. Shuffle the
     /// offsets so handles expose neither a sequence number nor short gaps.
@@ -199,7 +186,6 @@ impl Tx {
         let slot = (seed.slot() + (high << 24 | low)) & (u64::MAX >> 1);
         EntityId::new(table, slot, 0)
     }
-
     /// A ranked child may itself be a callback subject. Its identity has
     /// to be known before other ranks reveal how many rows they emit.
     pub(super) fn mint_ranked(
@@ -221,7 +207,6 @@ impl Tx {
         self.ranked_births.insert(writer, ordinal + 1);
         EntityId::new(table, slot, 0)
     }
-
     /// Inserts an entity with a caller-chosen identity.
     pub fn insert(&mut self, entity: EntityId, cluster: u64, scope: ScopeKey) -> Result<(), Error> {
         self.schema.require_authored(entity.table())?;
@@ -237,7 +222,6 @@ impl Tx {
         let placement = DirectoryRow { cluster, scope };
         self.rows.place(entity, None, placement)
     }
-
     /// How many rows `cluster` holds as this action sees it, answered from
     /// the tree's range summary in O(log N). The read is tracked as a range,
     /// so any concurrent write into the cluster refuses this commit.
@@ -248,12 +232,10 @@ impl Tx {
         self.rows
             .count(&RowKey::cluster_range(Scope::Branch, cluster))
     }
-
     /// Whether `entity` exists on the branch as this action sees it.
     pub fn exists(&mut self, entity: EntityId) -> Result<bool, Error> {
         Ok(locate(&mut self.rows, entity)?.is_some())
     }
-
     /// Writes `aspect` of `entity`.
     pub(super) fn put_cell(
         &mut self,
@@ -278,7 +260,6 @@ impl Tx {
         self.note_endpoints(aspect);
         self.rows.put(key, after)
     }
-
     /// Reads `aspect` of `entity` as this action sees it.
     pub fn get(
         &mut self,
@@ -290,7 +271,6 @@ impl Tx {
         }
         self.rows.aspect_cell(entity, aspect)
     }
-
     /// Removes `aspect` from `entity`.
     pub fn remove(&mut self, entity: EntityId, aspect: SchemaAspectId) -> Result<(), Error> {
         self.schema.authored(aspect)?;
@@ -308,7 +288,6 @@ impl Tx {
         self.note_endpoints(aspect);
         self.rows.delete(key)
     }
-
     /// Entities of the spatial `aspect` whose box meets `query`, including
     /// this action's own uncommitted writes. The query is recorded, empty
     /// answer or not, and re-run against the head the commit lands on.
@@ -326,7 +305,6 @@ impl Tx {
             .indexes
             .answer(&self.schema, &query, aspect, None)
     }
-
     /// Share the graph's final row tree and probeable indexes when this
     /// transaction's phased changes match; feed only post-settlement diffs.
     pub fn candidate(
@@ -362,13 +340,11 @@ impl Tx {
             sealed_changes: Some(changes),
         })
     }
-
     pub(super) fn candidate_rows(&self, changes: &[RowChange]) -> Result<RowSpace, Error> {
         let mut rows = self.rows.base().clone();
         rows.apply_phased(changes, self.commit_clock()?)?;
         Ok(rows)
     }
-
     /// Runs one stage of an ordered batch: `stage` writes, then every law
     /// its writes can affect is checked. A refusal names the stage; the
     /// caller drops the transaction to roll back all stages at once.
@@ -384,12 +360,10 @@ impl Tx {
             cause: Box::new(cause),
         })
     }
-
-    /// Runs `decide` over authorization facts as committed when this action
-    /// began, never its own writes, so an edge or grant it adds or removes
-    /// cannot authorize it. The reads go through its tracked drafts, so the
-    /// writer fence re-proves every fact it relied on; refused when a fact
-    /// failed to load.
+    /// Runs `decide` over authorization facts as committed when this action began, never its own
+    /// writes, so an edge or grant it adds or removes cannot authorize it. The reads go through
+    /// its tracked drafts, so the writer fence re-proves every fact it relied on; refused when a
+    /// fact failed to load.
     pub fn with_facts<R>(
         &mut self,
         decide: impl FnOnce(&Facts<'_, Committed<'_>, Committed<'_>>) -> R,

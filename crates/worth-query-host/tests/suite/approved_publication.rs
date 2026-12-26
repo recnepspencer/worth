@@ -356,3 +356,4 @@ fn proof_binds_actor_edit_list_intent_and_deadline() {
 }
 
 mod revert;
+mod signed_merge;

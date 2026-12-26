@@ -2,19 +2,17 @@
 //! cover all of them. Target writes retain each endpoint's role, even
 //! when the same row is also edited or linked by a different relation.
 
-use std::borrow::Cow;
-use std::collections::{BTreeMap, BTreeSet};
-
-use worth_authz::{Ability, Rights, RowRef};
-
 use super::merge_inputs::MergeInputs;
 use crate::Error;
-use worth_relational::Schema;
-use worth_relational::{is_lineage_row, NameHolder, Record};
-use worth_relational::{
-    ClusterSpec, CommitWrite, Draft, Edge, RowKey, RowRead, RowSpace, StoredCell,
+use std::{
+    borrow::Cow,
+    collections::{BTreeMap, BTreeSet},
 };
-use worth_relational::{Destination, MergeConflict, Tx};
+use worth_authz::{Ability, Rights, RowRef};
+use worth_relational::{
+    is_lineage_row, ClusterSpec, CommitWrite, Destination, Draft, Edge, MergeConflict, NameHolder,
+    Record, RowKey, RowRead, RowSpace, Schema, StoredCell, Tx,
+};
 
 /// Cleanup is established on the source's own change. The target may
 /// already have dropped the edge, but a resolution that restores it or
@@ -24,7 +22,6 @@ pub(crate) struct Changes<'a> {
     source: &'a RowSpace,
     landing: Option<&'a Draft>,
 }
-
 impl<'a> Changes<'a> {
     pub(crate) fn between([before, after]: [&'a RowSpace; 2]) -> Self {
         Self {
@@ -33,7 +30,6 @@ impl<'a> Changes<'a> {
             landing: None,
         }
     }
-
     pub(crate) fn merging(inputs: &'a MergeInputs, landing: Option<&'a Draft>) -> Self {
         Self {
             bases: &inputs.bases,
@@ -41,7 +37,6 @@ impl<'a> Changes<'a> {
             landing,
         }
     }
-
     fn cleanup(&self, schema: &Schema, key: &RowKey) -> Result<bool, Error> {
         if !is_lineage_row(key) && Edge::from_row_or_name(key).is_none() {
             return Ok(false);
@@ -65,7 +60,6 @@ impl<'a> Changes<'a> {
         }
         Ok(removed)
     }
-
     /// Only authorization omits automatic cleanup. The merge still
     /// applies the full delta and checks its referential integrity.
     pub(crate) fn authority_keys<'k>(
@@ -82,7 +76,6 @@ impl<'a> Changes<'a> {
         Ok(judged)
     }
 }
-
 impl MergeInputs {
     /// A target-only row may take the merge clock without changing value.
     /// Source writes and explicit decisions always require admission.
@@ -106,11 +99,9 @@ impl MergeInputs {
         }
         Ok((written, restamped))
     }
-
-    /// The keys a merge that did not come out clean tells of only to an
-    /// actor admitted to every one (S8): each key it lands and each
-    /// conflicting one, or, when `merged` broke off, each key it would
-    /// have written but those it only restamps.
+    /// The keys a merge that did not come out clean tells of only to an actor admitted to every
+    /// one (S8): each key it lands and each conflicting one, or, when `merged` broke off, each
+    /// key it would have written but those it only restamps.
     pub(crate) fn told_keys(
         &self,
         tx: &Tx,
@@ -128,7 +119,6 @@ impl MergeInputs {
         }
         Ok(told)
     }
-
     /// Attempts every removal of an adopted gesture that the parent made
     /// too. Nothing is left to delete, but it stays the actor's own write
     /// for seal to judge. Automatic cleanup is no write of theirs.
@@ -152,7 +142,6 @@ impl MergeInputs {
         }
         Ok(())
     }
-
     pub(crate) fn touched(
         &self,
         schema: &Schema,
@@ -212,12 +201,10 @@ pub(crate) fn touched_rows<const N: usize>(
     })?;
     Ok(rows.into_iter().collect())
 }
-
-#[derive(Default)]
+#[derive(Clone, Default, Debug)]
 pub(crate) struct Writes {
     pub(crate) required: BTreeMap<RowRef, Rights>,
 }
-
 impl Writes {
     pub(crate) fn landing(
         tx: &Tx,
@@ -232,7 +219,6 @@ impl Writes {
             [tx.branch_draft().base(), &inputs.source],
         )
     }
-
     pub(super) fn merging(
         schema: &Schema,
         keys: &BTreeSet<RowKey>,
@@ -248,7 +234,6 @@ impl Writes {
         }
         Ok(writes)
     }
-
     pub(crate) fn include(
         &mut self,
         schema: &Schema,
@@ -265,7 +250,6 @@ impl Writes {
             }
         })
     }
-
     pub(super) fn touched(&self) -> Vec<RowRef> {
         self.required.keys().copied().collect()
     }

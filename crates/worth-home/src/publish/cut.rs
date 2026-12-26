@@ -3,9 +3,6 @@
 mod batch;
 mod decide;
 mod provider;
-pub(crate) use provider::ProviderCall;
-pub use provider::{Dispatch, Probe, ProviderAttempt};
-
 use super::{Decided, Prepared};
 use crate::{
     close::WriterGuard,
@@ -15,6 +12,8 @@ use crate::{
     CommitOutcome, Error, Home,
 };
 use batch::{Batch, Failure};
+pub(crate) use provider::ProviderCall;
+pub use provider::{Dispatch, Probe, ProviderAttempt};
 use std::sync::Arc;
 use worth_id::{BranchId, CommitId, Stamp};
 use worth_relational::{
@@ -34,7 +33,6 @@ pub struct Receipt {
     stages: Vec<CommitStage>,
     affected: usize,
 }
-
 impl Receipt {
     /// The commit published, or the branch head moved to.
     pub fn commit(&self) -> Option<CommitId> {
@@ -73,7 +71,6 @@ impl Receipt {
         self.affected
     }
 }
-
 #[derive(Default)]
 pub(crate) struct Details {
     pub(crate) unchanged_head: Option<(BranchId, CommitId)>,
@@ -96,7 +93,6 @@ enum Basis {
     Published(Arc<DbRoot>),
     Writer { through: u64 },
 }
-
 impl Basis {
     fn root<'a>(&'a self, writer: &'a Arc<DbRoot>) -> &'a DbRoot {
         match self {
@@ -104,7 +100,6 @@ impl Basis {
             Self::Writer { .. } => writer,
         }
     }
-
     fn writer(writer: &crate::Writer) -> Self {
         match writer.shown.pending_through() {
             Some(through) => Self::Writer { through },
@@ -132,7 +127,6 @@ enum Released<T> {
     ProvenNoEffect(Error),
     Indeterminate(Error),
 }
-
 impl From<Released<()>> for CommitOutcome {
     fn from(released: Released<()>) -> Self {
         match released {
@@ -151,7 +145,6 @@ struct Cut<'a, E, T> {
     batch: Batch,
     candidates: Vec<Candidate<E, T>>,
 }
-
 impl<'a, E, T> Cut<'a, E, T> {
     fn new(home: &'a Home, writer: WriterGuard<'a>, maintenance: bool) -> Result<Self, Error> {
         let batch = Batch::new(home, &writer, maintenance)?;
@@ -162,7 +155,6 @@ impl<'a, E, T> Cut<'a, E, T> {
             candidates: Vec::new(),
         })
     }
-
     /// The basis of the cut's first decision. A deferred incarnation is
     /// a predecessor inside this cut, logged only with its successors.
     fn basis(&self) -> Basis {
@@ -174,7 +166,6 @@ impl<'a, E, T> Cut<'a, E, T> {
             Basis::writer(&self.writer)
         }
     }
-
     fn accept(
         &mut self,
         basis: Basis,
@@ -212,7 +203,6 @@ impl<'a, E, T> Cut<'a, E, T> {
         });
         changed
     }
-
     fn resolve(self, wakes: &mut Vec<worth_signal::Wakes>) -> Vec<Result<Released<T>, E>> {
         let start = self.batch.start;
         let result = self.batch.flush(self.home, self.writer, wakes);
@@ -243,9 +233,8 @@ impl<'a, E, T> Cut<'a, E, T> {
                 if !matches!(value, DecisionValue::Change(..))
                     && let Basis::Writer { through } = basis
                 {
-                    // Only a strict group has predecessors inside this cut.
-                    // Its own successful flush proves their installation,
-                    // even if another writer has since failed.
+                    // Only a strict group has predecessors inside this cut. Its own successful
+                    // flush proves their installation, even if another writer has since failed.
                     let supported = if through > start {
                         result.is_ok()
                     } else {
@@ -275,7 +264,6 @@ impl<'a, E, T> Cut<'a, E, T> {
             })
             .collect()
     }
-
     fn one(self, wakes: &mut Vec<worth_signal::Wakes>) -> Result<Released<T>, E> {
         self.resolve(wakes)
             .pop()
@@ -315,7 +303,6 @@ fn changes(staged: &Staged) -> usize {
         .sum::<usize>();
     (branch + home).max(1)
 }
-
 impl Home {
     pub(crate) fn publish_group<Op: GatedOp>(
         &self,
@@ -377,7 +364,7 @@ impl Home {
                 cut.batch.attach_pins(std::mem::take(&mut held_pins));
                 cut
             } else {
-                match cut.flush_blobs_off_writer(pass, &mut held_pins) {
+                match cut.flush_blobs_off_writer(pass, &mut held_pins, false) {
                     Ok(Ok(cut)) => cut,
                     Ok(Err(details)) => {
                         flushed_off_writer = true;

@@ -1,27 +1,24 @@
-//! Branches: create and fork (under a grant ceiling), switch, list by name
-//! prefix, protection and delete. Branch names are host home records: a
-//! branch keeps its name across undo, and the name never rewinds. A new
-//! branch is born with the protection the program's branch rules declare
-//! for its name, and its name, protection and branch grants land in the
-//! fork's own delta; a deletion forgets the name in its own. Every
-//! operation is authorized for the session's principal on the branch
-//! itself: `Read` to fork from, find, list or stand on a branch, `Delete`
-//! to delete one. The spine decides a fork's, a deletion's and a
-//! protection's right again on the root it publishes onto, so a
-//! revocation landing after this door's own check still refuses it. A branch the principal may not read is not found by
-//! name and is never listed.
-
-use crate::{EffectPosture, Home};
-use worth_authz::{Ability, BranchProtection, Rights};
-use worth_home::{ForkPlan, ForkProtection};
-use worth_id::BranchId;
-use worth_relational::{DurabilityPolicy, ForkGrantCeiling, Sharing};
+//! Branches: create and fork (under a grant ceiling), switch, list by name prefix, protection
+//! and delete. Branch names are host home records: a branch keeps its name across undo, and the
+//! name never rewinds. A new branch is born with the protection the program's branch rules
+//! declare for its name, and its name, protection and branch grants land in the fork's own
+//! delta; a deletion forgets the name in its own. Every operation is authorized for the
+//! session's principal on the branch itself: `Read` to fork from, find, list or stand on a
+//! branch, `Delete` to delete one. The spine decides a fork's, a deletion's and a protection's
+//! right again on the root it publishes onto, so a revocation landing after this door's own
+//! check still refuses it. A branch the principal may not read is not found by name and is never
+//! listed.
 
 use super::Session;
-use crate::home::{Core, Standing};
-use crate::lifecycle::FrontDoorOp;
-use crate::Error;
-use worth_home::{DeleteNote, ForkNote};
+use crate::{
+    home::{Core, Standing},
+    lifecycle::FrontDoorOp,
+    EffectPosture, Error, Home,
+};
+use worth_authz::{Ability, BranchProtection, Rights};
+use worth_home::{DeleteNote, ForkNote, ForkPlan, ForkProtection};
+use worth_id::BranchId;
+use worth_relational::{DurabilityPolicy, ForkGrantCeiling, Sharing};
 
 /// The session's branch operations.
 pub struct SessionBranches<'s, P> {
@@ -34,9 +31,8 @@ fn lookup(core: &Core, name: &str) -> Result<Option<BranchId>, Error> {
     Ok(core.rel.home_records()?.named_branch(name)?)
 }
 
-/// Forks `from` as `name` by `by`: the name, its protection and the fork
-/// land in one delta, which the spine admits only while `by` holds fork on
-/// `from`.
+/// Forks `from` as `name` by `by`: the name, its protection and the fork land in one delta,
+/// which the spine admits only while `by` holds fork on `from`.
 fn fork_named(
     core: &Core,
     (from, by): (BranchId, worth_id::EntityId),
@@ -51,9 +47,8 @@ fn fork_named(
         protection,
         by: Some(by),
     };
-    // The name is checked and taken in the fork's own edit, against the
-    // root it publishes onto: two forks racing for one name never both
-    // win it.
+    // The name is checked and taken in the fork's own edit, against the root it publishes onto:
+    // two forks racing for one name never both win it.
     Ok(core.rel.fork(from, plan, ForkNote::Name(name.to_owned()))?)
 }
 
@@ -89,7 +84,6 @@ impl<'s, P> SessionBranches<'s, P> {
         }
         Ok(self.core().rel.effect_posture()?)
     }
-
     pub(super) fn new(session: &'s Session<P>) -> Self {
         Self {
             session,
@@ -97,7 +91,6 @@ impl<'s, P> SessionBranches<'s, P> {
             proof: None,
         }
     }
-
     /// Apply to the next preview, merge, or ref transaction on this handle.
     #[must_use]
     pub fn governed(
@@ -109,15 +102,12 @@ impl<'s, P> SessionBranches<'s, P> {
         self.proof = proof;
         self
     }
-
     pub(super) fn core(&self) -> &Core {
         &self.session.core
     }
-
-    /// Refuses unless the session holds `ability` on `branch`: entering it
-    /// as the session reads, for its purpose; acting on it (fork, merge,
-    /// protect) as its [`writer`](crate::write::writer). A branch that
-    /// does not exist refuses alike.
+    /// Refuses unless the session holds `ability` on `branch`: entering it as the session reads,
+    /// for its purpose; acting on it (fork, merge, protect) as its
+    /// [`writer`](crate::write::writer). A branch that does not exist refuses alike.
     pub(super) fn require(&self, branch: BranchId, ability: Ability) -> Result<(), Error> {
         self.core().admit(FrontDoorOp::Branches)?;
         let actor = match ability == Ability::Enter {
@@ -126,19 +116,15 @@ impl<'s, P> SessionBranches<'s, P> {
         };
         self.core().require(branch, actor, ability)
     }
-
-    /// Forks the session's branch as `name`, durable, inheriting every
-    /// branch grant.
+    /// Forks the session's branch as `name`, durable, inheriting every branch grant.
     pub fn create(&self, name: &str) -> Result<BranchId, Error> {
         self.create_withholding(name, Rights::NONE)
     }
-
-    /// Forks the session's branch as `name`, durable, inheriting every
-    /// branch grant without the rights `withheld`, domain abilities kept.
-    /// The name, the protection its branch rules declare and the copied
-    /// grants land in the fork's one delta, so withholding
-    /// [`Ability::Protect`] and [`Ability::Fork`] seals a release branch:
-    /// no copied grant ever lets its creator reopen it or branch from it.
+    /// Forks the session's branch as `name`, durable, inheriting every branch grant without the
+    /// rights `withheld`, domain abilities kept. The name, the protection its branch rules
+    /// declare and the copied grants land in the fork's one delta, so withholding
+    /// [`Ability::Protect`] and [`Ability::Fork`] seals a release branch: no copied grant ever
+    /// lets its creator reopen it or branch from it.
     pub fn create_withholding(&self, name: &str, withheld: Rights) -> Result<BranchId, Error> {
         let ceiling = match withheld.is_empty() {
             true => ForkGrantCeiling::inherit_all(),
@@ -152,10 +138,8 @@ impl<'s, P> SessionBranches<'s, P> {
         };
         self.fork(name, DurabilityPolicy::PowerLossDurable, ceiling)
     }
-
-    /// Forks the session's branch as `name` with `durability`, carrying no
-    /// branch grant beyond `ceiling`. Refused when the source's protection
-    /// forbids branching from it.
+    /// Forks the session's branch as `name` with `durability`, carrying no branch grant beyond
+    /// `ceiling`. Refused when the source's protection forbids branching from it.
     pub fn fork(
         &self,
         name: &str,
@@ -174,7 +158,6 @@ impl<'s, P> SessionBranches<'s, P> {
             ceiling,
         )
     }
-
     /// The branch named `name`; a branch the principal may not read is
     /// not found, exactly like one that does not exist.
     pub fn lookup(&self, name: &str) -> Result<BranchId, Error> {
@@ -184,9 +167,7 @@ impl<'s, P> SessionBranches<'s, P> {
             _ => Err(Error::BranchName { exists: false }),
         }
     }
-
-    /// Every named branch the principal may read whose name starts with
-    /// `prefix`, in name order.
+    /// Every named branch the principal may read whose name starts with `prefix`, in name order.
     pub fn list(&self, prefix: &str) -> Result<Vec<(String, BranchId)>, Error> {
         let core = self.core();
         core.admit(FrontDoorOp::Branches)?;
@@ -199,7 +180,6 @@ impl<'s, P> SessionBranches<'s, P> {
         named.sort();
         Ok(named)
     }
-
     /// Whether the principal may enter `branch`.
     fn readable(&self, branch: BranchId) -> Result<bool, Error> {
         // The directory snapshot can still name a branch the live writer
@@ -209,7 +189,6 @@ impl<'s, P> SessionBranches<'s, P> {
             result => result,
         }
     }
-
     /// Moves the session to `branch`; the next read and batch use it.
     pub fn switch(&self, branch: BranchId) -> Result<(), Error> {
         self.require(branch, Ability::Enter)?;
@@ -217,14 +196,11 @@ impl<'s, P> SessionBranches<'s, P> {
             .ok_or(worth_relational::Error::UnknownBranch(branch))?;
         self.session.settle(target)
     }
-
-    /// Deletes the branch named `name` and its name, as a principal
-    /// holding [`Ability::Delete`] on it: no data, merge or protect right
-    /// stands in for it. A fork copies its source's grants under its
-    /// ceiling, so `Delete` held on `main`, where it deletes nothing,
-    /// reaches each fork whose ceiling keeps it. Refused when its
-    /// protection forbids deleting it; a branch the principal may not
-    /// read is not found.
+    /// Deletes the branch named `name` and its name, as a principal holding [`Ability::Delete`]
+    /// on it: no data, merge or protect right stands in for it. A fork copies its source's
+    /// grants under its ceiling, so `Delete` held on `main`, where it deletes nothing, reaches
+    /// each fork whose ceiling keeps it. Refused when its protection forbids deleting it; a
+    /// branch the principal may not read is not found.
     pub fn delete(&self, name: &str) -> Result<(), Error> {
         let branch = self.lookup(name)?;
         self.require(branch, Ability::Delete)?;
@@ -236,15 +212,12 @@ impl<'s, P> SessionBranches<'s, P> {
         )?;
         Ok(())
     }
-
     pub fn protection(&self, branch: BranchId) -> Result<BranchProtection, Error> {
         self.require(branch, Ability::Enter)?;
         Ok(self.core().rel.protection(branch)?)
     }
-
-    /// Shares `branch` under `protection`, as the session's principal:
-    /// refused unless it holds protect on the branch. A branch's
-    /// protection is a home row no undo or checkout rewinds.
+    /// Shares `branch` under `protection`, as the session's principal: refused unless it holds
+    /// protect on the branch. A branch's protection is a home row no undo or checkout rewinds.
     pub fn protect(&self, branch: BranchId, protection: BranchProtection) -> Result<(), Error> {
         let from = self.session.branch()?;
         if from != branch {

@@ -1,13 +1,13 @@
 //! Volatile transaction dependencies. Only the revision lock crosses
 //! into the spine. No payload or dependency enters a commit record.
-use std::collections::BTreeMap;
-use std::sync::{Arc, Mutex};
-
-use worth_id::EntityId;
-use worth_value::Timestamp;
-
 use super::Tx;
 use crate::{ConflictReason, Error};
+use std::{
+    collections::BTreeMap,
+    sync::{Arc, Mutex},
+};
+use worth_id::EntityId;
+use worth_value::Timestamp;
 
 type Key = (&'static str, EntityId);
 
@@ -26,11 +26,9 @@ impl ObservationRevision {
             sequence: Mutex::new(sequence),
         }
     }
-
     pub fn current(&self) -> Result<u64, Error> {
         Ok(*self.sequence.lock().map_err(|_| Error::Poisoned)?)
     }
-
     pub fn advance(&self, sequence: u64) -> Result<(), Error> {
         let mut current = self.sequence.lock().map_err(|_| Error::Poisoned)?;
         if sequence <= *current {
@@ -45,6 +43,7 @@ fn unavailable() -> Error {
     Error::Conflict(ConflictReason::ObservationUnavailable)
 }
 
+#[derive(Clone)]
 struct Required {
     slot: Arc<ObservationRevision>,
     sequence: u64,
@@ -62,6 +61,13 @@ pub(crate) struct Observations {
 }
 
 impl Tx {
+    pub(super) fn inherit_observations(&mut self, old: &Self) {
+        self.observations.slots.clone_from(&old.observations.slots);
+        self.observations
+            .validity
+            .clone_from(&old.observations.validity);
+        self.observations.fresh_until = old.observations.fresh_until;
+    }
     /// Retain the first revision read, even when the action reads twice.
     pub fn require_observation(
         &mut self,
@@ -97,6 +103,7 @@ impl Tx {
 /// Keep the movement and its disclosure inputs until the writer decides.
 /// Only bypasses already authorized and recorded at seal can count.
 // v2-guard: plain-data
+#[derive(Clone)]
 pub struct GateFence {
     pub landing: crate::schema::GateLanding,
     pub purpose: Option<worth_authz::PurposeId>,
@@ -109,6 +116,7 @@ pub struct GateFence {
 /// walking unrelated grant history to discover a scalar deadline.
 #[derive(Default)]
 // v2-guard: plain-data
+#[derive(Clone)]
 pub struct Validity {
     pub gates: Option<Box<GateFence>>,
     until: Option<Timestamp>,
@@ -119,7 +127,6 @@ impl Validity {
     pub fn retain(&mut self, until: Option<Timestamp>) {
         self.until = self.until.into_iter().chain(until).min();
     }
-
     pub fn check(&self, at: Timestamp) -> Result<Timestamp, Error> {
         if self.until.is_some_and(|end| at >= end) {
             return Err(Error::Conflict(ConflictReason::ReadSetChanged));
@@ -137,7 +144,6 @@ impl Observations {
             && self.fresh_until.is_none()
             && self.probe_boundary.get().is_none()
     }
-
     /// Lock once per slot in channel/subject order. Sample the authority
     /// clock after acquiring the last lock, including any wait in the age.
     pub(crate) fn check_fresh(

@@ -1,20 +1,22 @@
-//! A merge's review: what merging a source into a branch would land and
-//! how ready it is, worked out in memory on one root as one principal may
-//! observe it, for a lander the principal names.
+//! A merge's review: what merging a source into a branch would land and how ready it is, worked
+//! out in memory on one root as one principal may observe it, for a lander the principal names.
 
-use super::resolutions::{Binding, Disputes, LifecycleConflict, MergeConflict, MergeResolutions};
-use crate::read::{PinnedSnapshot, PreviewSnapshot};
+use super::{
+    attributed::{self, FieldConflict, LandedEdge, LandedRow},
+    changes::{RowChange, RowChanges},
+    resolutions::{Binding, Disputes, LifecycleConflict, MergeConflict, MergeResolutions},
+};
+use crate::{
+    home::Core,
+    read::{PinnedSnapshot, PreviewSnapshot},
+    Error,
+};
 use std::sync::{Arc, Weak};
 use worth_authz::{Ability, GrantTarget};
 use worth_home::{ApprovalReadiness, ReleaseFence};
 use worth_merge::ApprovalDigest;
 use worth_query_decl::{WorthEntity, WorthProgram};
 use worth_relational::{ConflictKind, MergeConflict as RawConflict, Reader, Resolutions, Side};
-
-use super::attributed::{self, FieldConflict, LandedEdge, LandedRow};
-use super::changes::{RowChange, RowChanges};
-use crate::home::Core;
-use crate::Error;
 
 /// What merging a source into the session's branch would do now, as the
 /// principal may observe it.
@@ -52,7 +54,6 @@ impl<P: WorthProgram> MergeReview<P> {
     pub fn resolutions(&self) -> MergeResolutions<P> {
         self.base.clone()
     }
-
     /// Inspect an unpublished, settled candidate and return an owned answer.
     pub fn with_candidate<R>(
         &self,
@@ -78,8 +79,7 @@ impl<P: WorthProgram> MergeReview<P> {
             },
         )
     }
-
-    fn bound(&self, resolutions: &MergeResolutions<P>) -> Result<Arc<Core>, Error> {
+    pub(super) fn bound(&self, resolutions: &MergeResolutions<P>) -> Result<Arc<Core>, Error> {
         if !Arc::ptr_eq(&self.base.binding, &resolutions.binding) {
             return Err(worth_relational::Error::MergePlanChanged.into());
         }
@@ -87,7 +87,6 @@ impl<P: WorthProgram> MergeReview<P> {
             .upgrade()
             .ok_or_else(|| worth_relational::Error::MergePlanChanged.into())
     }
-
     /// Resolve one disclosed field on this review's heads as its reader.
     pub fn choose(
         &self,
@@ -100,12 +99,10 @@ impl<P: WorthProgram> MergeReview<P> {
         resolutions.choices.choose(&raw.raw, side);
         Ok(())
     }
-
     /// Structural conflicts, including identified edges, placements and names.
     pub fn edge_conflicts(&self) -> impl Iterator<Item = &MergeConflict> {
         self.conflicts().iter().filter(|c| self.disputes.is_edge(c))
     }
-
     /// Resolve a structural edge (including a placement or naming edge).
     /// Field, lifecycle and law conflicts cannot use this door.
     pub fn choose_edge(
@@ -119,11 +116,9 @@ impl<P: WorthProgram> MergeReview<P> {
         resolutions.choices.choose(&conflict.raw, side);
         Ok(())
     }
-
     pub fn lifecycle_conflicts(&self) -> &[LifecycleConflict] {
         &self.disputes.lifecycle
     }
-
     /// Resolve every disputed authored aspect together. Home's deletion
     /// settlement restores the keeper's bundle, links and names before seal.
     pub fn choose_lifecycle(
@@ -139,7 +134,6 @@ impl<P: WorthProgram> MergeReview<P> {
         }
         Ok(())
     }
-
     fn admit(&self, resolutions: &MergeResolutions<P>, rows: &[&RawConflict]) -> Result<(), Error> {
         let core = self.bound(resolutions)?;
         let binding = &self.base.binding;
@@ -166,7 +160,6 @@ impl<P: WorthProgram> MergeReview<P> {
             Ok(())
         })
     }
-
     fn require_resolver(
         &self,
         core: &Core,
@@ -198,47 +191,38 @@ impl<P: WorthProgram> MergeReview<P> {
         }
         Ok(())
     }
-
     /// Binds the heads, bases and every resolution.
     pub fn digest(&self) -> ApprovalDigest {
         self.proposal().digest()
     }
-
     pub fn proposal(&self) -> &crate::ApprovalProposal {
         &self.base.binding.proposal
     }
-
     /// The conflicts on rows the principal may see on either side.
     pub fn conflicts(&self) -> &[MergeConflict] {
         &self.disputes.conflicts
     }
-
     /// The conflicts on declared fields, each named by its entity and field;
     /// resolve one with [`Self::choose`].
     pub fn field_conflicts(&self) -> &[FieldConflict] {
         &self.disputes.fields
     }
-
     pub fn fast_forward(&self) -> bool {
         self.fast_forward
     }
-
     pub fn up_to_date(&self) -> bool {
         self.up_to_date
     }
-
     /// Disclosed approval counts, discards and gates. A gate is unknown
     /// unless the principal reads everything it decides.
     pub fn readiness(&self) -> &ApprovalReadiness {
         &self.readiness
     }
-
     /// Visible edits in entity order, or `None` for an unresolved visible
     /// dispute. Hidden conflicts keep target for this projection only.
     pub fn landed(&self) -> Option<&[RowChange]> {
         self.landed.as_ref().map(|landed| &landed.changes[..])
     }
-
     /// The rows of `E` the merge would land, as [`Self::landed`] shows them.
     pub fn landed_of<E: WorthEntity>(&self) -> Option<Vec<RowChange>> {
         let landed = self.landed.as_ref()?;
@@ -249,12 +233,10 @@ impl<P: WorthProgram> MergeReview<P> {
                 .collect(),
         )
     }
-
     /// Changed fields in entity order with target, source and merged values.
     pub fn landed_values(&self) -> Option<&[LandedRow]> {
         self.landed.as_ref().map(|landed| &landed.rows[..])
     }
-
     /// Changed relations whose endpoints the principal can both read.
     pub fn landed_edges(&self) -> Option<&[LandedEdge]> {
         self.landed.as_ref().map(|landed| &landed.edges[..])

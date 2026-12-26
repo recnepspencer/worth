@@ -3,14 +3,12 @@
 //! A refusal is still a read and must pass the same release fence.
 use crate::{Error, Home, ReleaseFence};
 use std::sync::Arc;
-use worth_authz::Audience;
-use worth_authz::{Disclosure, RowRef};
+use worth_authz::{Audience, Disclosure, RowRef};
 use worth_id::{BranchId, EntityId, SchemaAspectId};
 use worth_relational::{
     require_gates, BranchPolicyDecl, DbRoot, GateDisclosure, GateFence, Observation, ReadView,
     RowSpace, Snapshot,
 };
-
 impl Home {
     /// At the writer's publication instant even a settled preview can
     /// expire. Re-evaluate against the private splice, including any rebase,
@@ -33,7 +31,6 @@ impl Home {
             .ok_or(Error::HeadMoved { branch })?;
         self.check_gates(root, policy, gates, &next.head(branch)?.snapshot, now)
     }
-
     /// Fast-forwards and rewinds have no commit to record a bypass.
     pub(super) fn ref_gates(
         &self,
@@ -54,7 +51,6 @@ impl Home {
         limits.gates = Some(Box::new(gates));
         Ok(())
     }
-
     fn check_gates(
         &self,
         root: &DbRoot,
@@ -80,7 +76,6 @@ impl Home {
             )
         })
     }
-
     pub(super) fn gate_answer<T>(
         &self,
         root: Arc<DbRoot>,

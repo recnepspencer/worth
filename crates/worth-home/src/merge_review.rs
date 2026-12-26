@@ -1,20 +1,16 @@
 //! One Home record per ordered branch pair and reviewer. The two heads
 //! bind the choices, never pin history. The saved proposal digest binds the intent and choices.
 
+use super::{proposal::Publication, ApprovalReadiness, BranchIntent, Home, MergeLanding, Receipt};
+use crate::{Error, ReleaseFence};
 use std::sync::Arc;
-
 use worth_authz::Ability;
 use worth_id::{BranchId, CommitId, EntityId};
 use worth_merge::ApprovalDigest;
-
-use super::proposal::Publication;
-use super::{ApprovalReadiness, BranchIntent, Home, MergeLanding, Receipt};
-use crate::{Error, ReleaseFence};
-use worth_relational::{admit, GatePass, PreviewMergeOp, WriteRecordsOp};
-use worth_relational::{ConflictKind, Resolutions, Side};
-use worth_relational::{DbRoot, RootDelta};
-use worth_relational::{LoggedWrite, MergeReviewRow, RowKey};
-use worth_relational::{ReadView, Reader};
+use worth_relational::{
+    admit, ConflictKind, DbRoot, GatePass, LoggedWrite, MergeReviewRow, PreviewMergeOp, ReadView,
+    Reader, Resolutions, RootDelta, RowKey, Side, WriteRecordsOp,
+};
 
 type Pair = (BranchId, BranchId);
 type Choices = [(RowKey, bool)];
@@ -30,12 +26,10 @@ fn resolutions(choices: &Choices) -> Resolutions {
     }
     result
 }
-
 impl Home {
-    /// Bind only actual conflict choices from the submitted preview. Do
-    /// the three-way review off the writer lane, then recheck both heads
-    /// and disclosure on the root that will receive the Home write.
-    /// `expected` pairs the exact target head with the preview digest.
+    /// Bind only actual conflict choices from the submitted preview. Do the three-way review off
+    /// the writer lane, then recheck both heads and disclosure on the root that will receive the
+    /// Home write. `expected` pairs the exact target head with the preview digest.
     pub fn save_merge_review_choices(
         &self,
         pair: Pair,
@@ -63,7 +57,6 @@ impl Home {
         })?
         .into_result()
     }
-
     /// Reconstruct the submitted choices from conflicts this reader can
     /// discover, using one pinned root throughout.
     fn review_draft(
@@ -125,7 +118,6 @@ impl Home {
             choices: selected,
         })
     }
-
     /// No draft and newly withheld choices answer alike.
     /// Rebuild the proposal and readiness on the same root as the draft.
     /// Only release an answer, including refusals, through both views.
@@ -168,7 +160,6 @@ impl Home {
             Ok(Some((choices, review.landing, readiness)))
         })
     }
-
     /// Forget only this principal's record, including one no longer readable.
     pub fn discard_merge_review(&self, pair: Pair, reviewer: EntityId) -> Result<Receipt, Error> {
         let pass = admit::<WriteRecordsOp>(&self.shared.admission)?;
@@ -184,7 +175,6 @@ impl Home {
         })?
         .into_result()
     }
-
     fn can_review(
         &self,
         root: &Arc<DbRoot>,

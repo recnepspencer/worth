@@ -1,23 +1,19 @@
 //! A reservation is durable before the sole provider call site consumes
 //! it. Renewals and replies compare the current revision under the writer.
 //! No writer, lifecycle or publication lock crosses provider I/O.
-use crate::ledger::rewrite_with;
-use crate::EffectPin;
-use crate::{due, publish::ProviderCall};
 use crate::{
+    due,
     lanes::LaneSet,
+    ledger::rewrite_with,
     ledger::{record, rewrite},
-    Dispatch, Home, Probe,
-};
-use worth_relational::{admit, DriveEffectsOp, GatePass, ReportEffectOp};
-use worth_relational::{deadline, report};
-use worth_relational::{
-    reserve_effect, revise_effect, schedule_effect, DbRoot, EffectRevision, EffectSchedule,
-    RootDelta,
+    publish::ProviderCall,
+    Dispatch, EffectPin, Home, Probe,
 };
 use worth_relational::{
-    DriverOutcome, EffectIntent, EffectPosture, EffectRecord, EffectRetry, EffectState, Error,
-    Inbound, ReconcileOutcome,
+    admit, deadline, report, reserve_effect, revise_effect, schedule_effect, DbRoot,
+    DriveEffectsOp, DriverOutcome, EffectIntent, EffectPosture, EffectRecord, EffectRetry,
+    EffectRevision, EffectSchedule, EffectState, Error, GatePass, Inbound, ReconcileOutcome,
+    ReportEffectOp, RootDelta,
 };
 use worth_value::Timestamp;
 
@@ -135,7 +131,6 @@ pub(crate) fn reserve(
         });
     Ok((rewrite_with(&row, writes), job))
 }
-
 impl Home {
     pub(crate) fn may_dispatch(
         &self,
@@ -156,7 +151,6 @@ impl Home {
         let now = self.effect_time()?;
         Ok(end.is_some_and(|end| now < end))
     }
-
     pub(crate) fn finish_send(
         &self,
         pin: EffectPin,
@@ -202,7 +196,6 @@ impl Home {
             Ok(Some(rewrite(&row)))
         })
     }
-
     fn finish_probe(&self, pin: EffectPin, outcome: ReconcileOutcome) -> Result<(), Error> {
         let pass = admit::<ReportEffectOp>(&self.shared.admission)?;
         self.publish_reply(&pass, |root, expiry| {
@@ -233,10 +226,9 @@ impl Home {
     }
 }
 
-/// Synchronous adapter for a trusted standalone provider. Dispatch starts
-/// once. Report timeouts, broken connections, cancellation and unknown
-/// errors after release as Uncertain. Failed requires a terminal rejection.
-/// Accepted means the provider owns incomplete work.
+/// Synchronous adapter for a trusted standalone provider. Dispatch starts once. Report timeouts,
+/// broken connections, cancellation and unknown errors after release as Uncertain. Failed
+/// requires a terminal rejection. Accepted means the provider owns incomplete work.
 pub trait EffectDriver: Send + Sync {
     fn dispatch(&self, send: &Dispatch<'_>, intent: &EffectIntent) -> DriverOutcome;
 
@@ -245,7 +237,6 @@ pub trait EffectDriver: Send + Sync {
     /// Without that fence an empty status lookup is StillUncertain.
     fn reconcile(&self, probe: &Probe<'_>) -> ReconcileOutcome;
 }
-
 impl Dispatch<'_> {
     pub fn renew(&self) -> Result<Timestamp, Error> {
         let home = self.home();
@@ -308,7 +299,6 @@ impl AdmittedDriver<'_> {
         })
     }
 }
-
 impl Home {
     pub fn drive_effects(
         &self,

@@ -1,20 +1,8 @@
-//! What readers may see. The writer's root holds every delta the WAL holds;
-//! readers see a root holding only those a power loss could not take back
-//! from a branch that asked to survive one. A delta that asks for no sync
-//! and moves only its own branches is shown the moment it is appended,
-//! whatever other branch is still syncing; a delta that waits for its sync
-//! is shown once the sync covers it. Deltas that write home rows or change
-//! the set of branches are shown in log order among themselves, so the
-//! shown home rows and branch set are always a prefix of the log's. Once nothing waits, readers see the writer's root
-//! itself.
-//!
-//! A delta waiting here never blocks one on another branch: every delta
-//! holds its branches' lanes until it is shown, so a later delta that
-//! reads those branches is not even staged before then.
+//! Readers see durable changes once synced and independent memory-only changes at append.
+//! Home rows and branch membership always advance in WAL order. Lanes stay held through
+//! visibility, so a successor can only stage against visible branch state.
 
-use std::collections::BTreeMap;
-use std::sync::Arc;
-
+use std::{collections::BTreeMap, sync::Arc};
 use worth_id::BranchId;
 
 /// What one shown delta may have moved.
@@ -55,7 +43,6 @@ pub(super) struct Transition {
     pub before: Arc<DbRoot>,
     pub after: Arc<DbRoot>,
 }
-
 impl Publication {
     fn at(root: &Arc<DbRoot>) -> Self {
         Self {
@@ -63,7 +50,6 @@ impl Publication {
             transitions: Vec::new(),
         }
     }
-
     fn advance(&mut self, waiting: Waiting, newest: Option<&Arc<DbRoot>>) -> Result<(), Error> {
         let before = (waiting.showing.reconcile
             || waiting.showing.posture.is_some()
@@ -103,55 +89,45 @@ pub(super) struct Showing {
     /// It writes home rows or changes the branch set.
     pub(super) ordered: bool,
 }
-
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum Need {
     Assigned,
     Covered,
 }
-
 impl Shown {
     /// Highest unresolved position in the writer snapshot. A visible
     /// sparse append cannot stand in for a missing predecessor.
     pub(super) fn pending_through(&self) -> Option<u64> {
         self.waiting.keys().next_back().copied()
     }
-
     pub(super) fn contiguous_end(&self, last: u64) -> u64 {
         self.waiting
             .first_key_value()
             .map_or(last, |(&first, _)| first.saturating_sub(1))
     }
-
     pub(super) fn shows_prefix(&self, through: u64) -> bool {
         self.waiting.range(..=through).next().is_none()
     }
-
     fn ready(&self, waiting: &Waiting) -> bool {
         waiting.showing.need == Need::Assigned || waiting.at.lsn <= self.covered
     }
-
     /// Whether the delta at `lsn` is shown.
     pub(super) fn shows(&self, lsn: u64) -> bool {
         !self.waiting.contains_key(&lsn)
     }
-
     /// Together with the published root, these deltas cover the writer's
     /// cut even while durability acknowledgements are outstanding.
     pub(super) fn pending(&self) -> impl Iterator<Item = &Arc<Staged>> {
         self.waiting.values().map(|waiting| &waiting.staged)
     }
-
     /// Deltas appended but not shown.
     pub(crate) fn len(&self) -> usize {
         self.waiting.len()
     }
-
     /// Whether readers see the writer's root itself.
     pub(super) fn is_empty(&self) -> bool {
         self.waiting.is_empty()
     }
-
     /// Admits the delta just spliced onto `newest` at `at`, showing what
     /// may be shown. Answers the root readers see next, if it changed.
     pub(super) fn admit(
@@ -178,7 +154,6 @@ impl Shown {
         }
         self.drain(published, newest)
     }
-
     /// Marks every delta through `through` synced and shows what may be.
     pub(super) fn synced(
         &mut self,
@@ -188,7 +163,6 @@ impl Shown {
         self.covered = self.covered.max(through);
         self.drain(published, newest)
     }
-
     /// Shows every ready delta no earlier ordered delta holds back, onto a
     /// copy of `published`; once none waits, readers see `newest`.
     fn drain(

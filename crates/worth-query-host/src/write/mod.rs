@@ -1,7 +1,6 @@
-//! Writes: one door, [`Session::act`](crate::Session::act). Each call runs
-//! a declared action's typed writes through one relational transaction;
-//! the action's declaration bounds what it may write at compile time, the
-//! spine decides the program's invariants as it seals the commit, and
+//! Writes: one door, [`Session::act`](crate::Session::act). Each call runs a declared action's
+//! typed writes through one relational transaction; the action's declaration bounds what it may
+//! write at compile time, the spine decides the program's invariants as it seals the commit, and
 //! each landed commit carries its own account.
 
 mod account;
@@ -29,9 +28,7 @@ mod standing;
 mod stored;
 mod transition;
 
-use std::collections::BTreeSet;
-use std::sync::Arc;
-
+use std::{collections::BTreeSet, sync::Arc};
 use worth_id::EntityId;
 use worth_query_decl::ActionDecl;
 use worth_relational::{Reader, Tx};
@@ -39,6 +36,7 @@ use worth_relational::{Reader, Tx};
 pub(crate) use account::note;
 pub(crate) use act::{act, publish_preview};
 pub use action::action_intent;
+pub(crate) use action::{sends_effects, ActionRun};
 pub use draft::Draft;
 pub(crate) use effect::{action_id, schedulable};
 pub use keyed::RunKey;
@@ -50,13 +48,11 @@ pub(crate) use secret::secret_binding;
 pub use secret::SecretSlot;
 pub use transition::Transition;
 
-use crate::home::Core;
-use crate::Error;
+use crate::{home::Core, Error};
 
-/// Whom a write by `actor` is authorized for: its principal, bound to no
-/// purpose. A purpose narrows what a session reads, never what it may
-/// write: an allow grant bound to a purpose opens no write, and a deny
-/// binds every write alike.
+/// Whom a write by `actor` is authorized for: its principal, bound to no purpose. A purpose
+/// narrows what a session reads, never what it may write: an allow grant bound to a purpose
+/// opens no write, and a deny binds every write alike.
 pub(crate) fn writer(actor: Reader) -> Reader {
     Reader::new(actor.principal())
 }
@@ -67,7 +63,7 @@ pub(crate) struct WriteLog {
     fields: FieldLog,
     /// How many home rows the attempt wrote, minting each new one apart.
     homes: usize,
-    summary: Option<String>,
+    pub(crate) summary: Option<String>,
     /// Whether the attempt runs an action declaring an external effect.
     effects_admitted: bool,
 }
@@ -91,16 +87,14 @@ impl WriteLog {
     }
 }
 
-/// Runs `write` in `tx` as action `decl` (none for a program transition):
-/// every front-door commit's body. The writes send effects only when the
-/// action's posture is external, and touch only what it declares; the
-/// spine decides the program's invariants when the commit seals. Answers
-/// the summary the writes gave their commit; a refusal `write` raises is
-/// answered as it raised it, and the transaction is dropped uncommitted.
-/// Visibility is judged through `view`, the transaction's own view of the
-/// head it writes onto ([`Tx::view`]), on the very root it began on: the
-/// write door opens no second snapshot a commit landing in between could
-/// move, and the caller releases what the writes disclosed through it.
+/// Runs `write` in `tx` as action `decl` (none for a program transition): every front-door
+/// commit's body. The writes send effects only when the action's posture is external, and touch
+/// only what it declares; the spine decides the program's invariants when the commit seals.
+/// Answers the summary the writes gave their commit; a refusal `write` raises is answered as it
+/// raised it, and the transaction is dropped uncommitted. Visibility is judged through `view`,
+/// the transaction's own view of the head it writes onto ([`Tx::view`]), on the very root it
+/// began on: the write door opens no second snapshot a commit landing in between could move, and
+/// the caller releases what the writes disclosed through it.
 pub(crate) fn write_in<P, A, R, E: From<Error>>(
     core: &Arc<Core>,
     (tx, view): (&mut Tx, &worth_relational::ReadView),

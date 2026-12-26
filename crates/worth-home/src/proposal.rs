@@ -2,83 +2,48 @@
 //! edits, including tag comparisons and every protection bit.
 use crate::Error;
 use std::collections::BTreeSet;
-use std::num::NonZeroU8;
 use worth_authz::{
     ApprovalFreshness, ApprovalSubject, BranchProtection, IntentDigest, PublicationEdit,
-    PublicationEdits, QuorumExpr, RefOrigin, RuleId,
+    PublicationEdits, RefOrigin,
 };
+pub use worth_authz::{BranchIntent, ExtraClauses};
 use worth_id::{BranchId, CommitId, Derivation, Domain, EntityId, HomeId, Stamp};
 use worth_merge::ApprovalDigest;
 use worth_relational::{
-    ActionPlan, ApprovalDecl, ApprovalTouch, BranchSharingRow, Reader, Resolutions,
+    ActionPlan, ApprovalDecl, ApprovalTouch, BranchSharingRow, Reader, Resolutions, RowKey,
+    RowSpace,
 };
-use worth_relational::{RowKey, RowSpace};
 
 /// What one publication applies beside its landing, and the row stamps on
 /// the target it rests on.
+#[derive(Clone)]
 pub(crate) struct Edits {
     pub(crate) reader: Reader,
     pub(crate) edits: Vec<PublicationEdit>,
     pub(crate) expected: Vec<(EntityId, Option<Stamp>)>,
 }
-
-/// Additional mandatory clauses. There is no bypass or replacement mode.
-#[derive(Clone, Debug, Default)]
-// v2-guard: plain-data
-pub struct ExtraClauses {
-    groups: Vec<(RuleId, EntityId, NonZeroU8, bool)>,
-    pub require_fresh_auth: bool,
-}
-
-impl ExtraClauses {
-    #[must_use]
-    pub fn group(
-        mut self,
-        id: RuleId,
-        group: EntityId,
-        count: NonZeroU8,
-        distinct_from_authors: bool,
-    ) -> Self {
-        self.groups.push((id, group, count, distinct_from_authors));
-        self
-    }
-
-    pub(crate) fn rules(&self) -> Vec<ApprovalDecl> {
-        self.groups
-            .iter()
-            .map(|&(id, group, count, distinct_from_authors)| {
-                ApprovalDecl::new(
-                    id,
-                    ApprovalTouch::Always,
-                    QuorumExpr::Group {
-                        group,
-                        count,
-                        distinct_from_authors,
-                    },
-                )
-            })
-            .collect()
-    }
-}
-
-/// Exact heads by default. An optional application intent is in addition
-/// to the native edit list and resolutions, never a substitute for them.
-#[derive(Clone, Debug, Default)]
-// v2-guard: plain-data
-pub struct BranchIntent {
-    pub source_pinned: bool,
-    pub extra: ExtraClauses,
-    pub payload: Option<IntentDigest>,
-}
-
 #[derive(Clone, Debug)]
 pub(crate) struct Publication {
     pub terms: BranchIntent,
     /// What the target's gates read of this publication.
     pub edits: PublicationEdits,
     sealed: [u8; 32],
-    pub refs_only: bool,
-    pub action: Option<ActionPlan>,
+    pub route: Route,
+}
+#[derive(Debug)]
+pub(crate) struct Terms {
+    pub basis: [u8; 32],
+    pub reader: Reader,
+    pub effect: [u8; 32],
+    pub touched: Vec<worth_authz::RowRef>,
+    pub aspects: BTreeSet<worth_id::SchemaAspectId>,
+}
+#[derive(Clone, Debug)]
+pub(crate) enum Route {
+    Merge(Option<[u8; 32]>),
+    Refs,
+    Direct(ActionPlan),
+    Signed(ActionPlan, std::sync::Arc<Terms>),
 }
 
 fn origin(value: RefOrigin) -> u64 {
@@ -87,7 +52,6 @@ fn origin(value: RefOrigin) -> u64 {
         RefOrigin::LandedCommit => 1,
     }
 }
-
 impl Publication {
     pub fn new(terms: &BranchIntent, asked: Option<&Edits>, refs_only: bool) -> Self {
         let (edits, expected) = asked.map_or((&[][..], &[][..]), |e| (&e.edits, &e.expected));
@@ -139,22 +103,44 @@ impl Publication {
             terms: terms.clone(),
             edits: edits.into(),
             sealed: hash.finish(),
-            refs_only,
-            action: None,
+            route: if refs_only {
+                Route::Refs
+            } else {
+                Route::Merge(None)
+            },
         }
     }
-
     /// Whether the landing also edits other refs.
     pub fn composed(&self) -> bool {
-        !self.edits.is_empty()
+        !self.edits.is_empty() || self.signed().is_some()
     }
-
+    pub fn action(&self) -> Option<ActionPlan> {
+        match self.route {
+            Route::Direct(a) | Route::Signed(a, _) => Some(a),
+            Route::Refs | Route::Merge(_) => None,
+        }
+    }
+    pub fn signed(&self) -> Option<&Terms> {
+        if let Route::Signed(_, terms) = &self.route {
+            Some(terms)
+        } else {
+            None
+        }
+    }
+    pub fn refs_only(&self) -> bool {
+        matches!(self.route, Route::Refs | Route::Direct(_))
+    }
+    pub fn extra_rules(&self) -> impl Iterator<Item = ApprovalDecl> + '_ {
+        self.terms
+            .extra
+            .rules()
+            .map(|(id, q)| ApprovalDecl::new(id, ApprovalTouch::Always, q))
+    }
     pub fn additional(&self) -> Vec<ApprovalDecl> {
-        let mut rules = self.terms.extra.rules();
-        rules.extend(self.action.map(|a| a.rule()));
+        let mut rules: Vec<_> = self.extra_rules().collect();
+        rules.extend(self.action().map(|a| a.rule()));
         rules
     }
-
     pub fn proposal(
         &self,
         home: HomeId,
@@ -202,22 +188,16 @@ impl Publication {
             hash = hash.framed(b"exact").fixed(&target_head.to_bytes());
             ApprovalFreshness::ExactHeads { target_head }
         };
-        if let Some(action) = self.action {
+        if let Some(action) = self.action() {
             hash = hash.framed(b"action").fixed(&action.input_digest());
         }
-        let extra = &self.terms.extra;
-        hash = hash.u64(u64::from(extra.require_fresh_auth)).framed(
-            self.terms
-                .payload
-                .as_ref()
-                .map_or(&[][..], |p| p.as_bytes()),
-        );
-        for (id, group, count, separate) in &extra.groups {
-            hash = hash
-                .u64(u64::from(id.get()))
-                .fixed(&group.to_le_bytes())
-                .u64(u64::from(count.get()))
-                .u64(u64::from(*separate));
+        hash = self.terms.bind(hash);
+        if let Some(signed) = self.signed() {
+            hash = Derivation::new(Domain::MergePlan)
+                .framed(b"signed-merge/v1")
+                .fixed(&signed.basis)
+                .fixed(&hash.finish())
+                .fixed(&signed.effect);
         }
         Ok(ApprovalProposal {
             subject: ApprovalSubject::BranchSource {
@@ -231,13 +211,11 @@ impl Publication {
         })
     }
 }
-
 impl Default for Publication {
     fn default() -> Self {
         Self::new(&BranchIntent::default(), None, false)
     }
 }
-
 #[derive(Clone, Debug)]
 pub(crate) enum Operation {
     Action(ActionPlan),
@@ -245,13 +223,17 @@ pub(crate) enum Operation {
 }
 
 /// A previewed operation. Votes and proof challenges share the same digest.
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct ApprovalProposal {
     subject: ApprovalSubject,
     digest: ApprovalDigest,
     pub(crate) operation: Operation,
 }
-
+impl std::fmt::Debug for ApprovalProposal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("ApprovalProposal { .. }")
+    }
+}
 impl ApprovalProposal {
     pub fn action(branch: BranchId, action: ActionPlan, digest: ApprovalDigest) -> Self {
         Self {
@@ -260,7 +242,6 @@ impl ApprovalProposal {
             operation: Operation::Action(action),
         }
     }
-
     pub(crate) fn merge_source(&self) -> Result<(BranchId, BranchId, CommitId), Error> {
         match self.subject {
             ApprovalSubject::BranchSource {
@@ -272,7 +253,6 @@ impl ApprovalProposal {
             _ => Err(Error::MergePlanChanged),
         }
     }
-
     pub(crate) fn publication(&self) -> Result<&Publication, Error> {
         match &self.operation {
             Operation::Branch(publication, _) => Ok(publication),

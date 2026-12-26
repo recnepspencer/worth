@@ -35,6 +35,11 @@ Y = "ReplayAuthority.lean"
 O = "ClassOwnerProjection.lean"
 D = "DynamicReads.lean"
 MUTANTS: list[tuple[str, str, str, str]] = [
+    ("signed action dropped", V, "judge w.facts s [r.rule]", "judge w.facts s []"),
+    ("signed deadline extended", V, "now < min a b", "now < max a b"),
+    ("signed pending tag lost", V, "wal := e :: s.wal", "wal := {e with tag := 0} :: s.wal"),
+    ("signed replay leaked", V, "if eligible then s.installed", "if true then s.installed"),
+    ("signed ticket reused", V, "!used && now", "true && now"),
     ("dynamic: absent rows omitted", D, "| .row _ => true", "| .row i => (_s.row i).isSome"),
     ("dynamic: empty ranges omitted", D, "| .incident _ _ _ => true", "| .incident k i _ => !(_s.edges k i).isEmpty"),
     ("dynamic: ignore relation deletions", D, "old != next", "old.length < next.length"),

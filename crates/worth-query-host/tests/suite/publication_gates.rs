@@ -21,11 +21,22 @@ use super::fixture::{config, principal, OWNER, SCOPE};
 #[worth(entity = "ship.item")]
 pub struct Item {
     pub amount: i64,
+    pub package: Option<worth_query_decl::BlobField<i64>>,
 }
 
 #[derive(WorthAction)]
 #[worth(action = "ship.edit", writes(Item))]
 pub struct ShipEdit {}
+
+const ONE: worth_query_decl::QuorumExpr = worth_query_decl::QuorumExpr::AtLeast {
+    count: std::num::NonZeroU8::MIN,
+    ability: Ability::Approve,
+    distinct_from_authors: true,
+};
+#[derive(WorthAction)]
+#[worth(action = "ship.authorize", writes(Item), quorum=ONE)]
+pub struct Authorize {}
+mod signed_subject;
 
 const PIN: &str = "release/r1";
 const SLOT: u32 = 7;
@@ -43,9 +54,25 @@ impl WorthGate for WholeRelease {
         Scope::partition(SCOPE)
     }
 
-    fn check(landing: &Landing, _: &Scope<Item>, _: ScopeRows<'_, Item>) -> Result<(), Violation> {
+    fn check(
+        landing: &Landing,
+        _: &Scope<Item>,
+        rows: ScopeRows<'_, Item>,
+    ) -> Result<(), Violation> {
         let refuse = |reason| Err(Violation::new("a release lands whole").with_reason(reason));
         let edits = &landing.edits;
+        for row in rows.iter() {
+            if row.get(Item::AMOUNT)? == 6
+                && (landing.approved_action::<Authorize>() != Some(row.id().id())
+                    || landing.now >= worth_query_host::Timestamp::from_unix_micros(1_000_010)
+                    || landing.actor.is_none()
+                    || landing.movement != LandingMove::Merge
+                    || landing.approval_digest().is_none()
+                    || edits.iter().count() != 3)
+            {
+                return refuse("published");
+            }
+        }
         if !matches!(
             landing.movement,
             LandingMove::Merge | LandingMove::FastForward
@@ -104,7 +131,7 @@ pub struct Released;
 
 worth_program! {
     pub struct Ship;
-    name: "ship", entities: [Item], actions: [ShipEdit],
+    name: "ship", entities: [Item], actions: [ShipEdit, Authorize],
     branches: [Main, Released], policies: [Shipping],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
@@ -137,11 +164,24 @@ fn world(diverged: bool) -> World {
     let home = Home::<Ship>::open(RamMedia::new(&RamDisk::new()), config())
         .unwrap()
         .0;
+    world_on(home, diverged)
+}
+
+fn world_on(home: Home<Ship>, diverged: bool) -> World {
     let who = principal(&home, "releaser", &[OWNER, &[Ability::Protect]].concat());
     let session = home.session(who).unwrap();
     let ([item, other], _) = session
         .act::<ShipEdit, _>(Run::Fresh, who, None, |d| {
-            Ok([d.insert(Item { amount: 1 })?, d.insert(Item { amount: 1 })?])
+            Ok([
+                d.insert(Item {
+                    amount: 1,
+                    package: None,
+                })?,
+                d.insert(Item {
+                    amount: 1,
+                    package: None,
+                })?,
+            ])
         })
         .and_then(Acted::executed)
         .unwrap();

@@ -1,0 +1,178 @@
+use super::*;
+use worth_query_host::{SignedMergePreparation, SignedMergeStatus};
+
+#[test]
+fn only_the_admitted_subject_can_mark_the_item() {
+    for diverged in [false, true] {
+        let w = world(diverged);
+        let reviewer = reviewer(&w);
+        for valid in [false, true] {
+            let refs = w
+                .refs()
+                .pin(PIN, LandedCommit)
+                .tag(SLOT, None, LandedCommit)
+                .protect(w.source, frozen());
+            let shown = refs.preview_merge(w.source, None).unwrap();
+            let subject = if valid {
+                w.item.id()
+            } else {
+                w.session.principal()
+            };
+            let p = refs
+                .plan_signed_merge(&shown, [6; 32], subject, Authorize {}, |d, _| {
+                    d.set(w.item, Item::AMOUNT, 6)
+                })
+                .unwrap();
+            reviewer.branches().approve(p.proposal()).unwrap();
+            let result = w.session.prepare_signed_merge(&p, None, |_| Ok(()));
+            if !valid {
+                assert!(result.is_err());
+                w.assert_untouched();
+                continue;
+            }
+            let SignedMergePreparation::Staged(stage, ()) = result.unwrap() else {
+                panic!("missing stage")
+            };
+            let SignedMergeStatus::Published(receipt) =
+                w.session.publish_signed_merge(stage).unwrap()
+            else {
+                panic!("missing receipt")
+            };
+            assert_eq!(receipt.digest, p.digest());
+            assert_eq!(
+                w.session
+                    .commit_info(receipt.commit)
+                    .unwrap()
+                    .unwrap()
+                    .parents()
+                    .len(),
+                2
+            );
+        }
+    }
+}
+
+fn reviewer(w: &World) -> Session<Ship> {
+    let reviewer = w
+        ._home
+        .session(principal(
+            &w._home,
+            "review",
+            &[OWNER, &[Ability::Approve]].concat(),
+        ))
+        .unwrap();
+    super::super::fixture::grant(
+        &w._home,
+        ("source reviewer", reviewer.principal()),
+        OWNER,
+        worth_query_host::GrantTarget::Branch(w.source),
+    );
+    reviewer
+}
+
+#[test]
+fn custody_survives_cancellation_and_directory_recovery() {
+    use std::io::Read;
+    use worth_query_host::DirectoryMode::{CreateOnly, ExistingOnly};
+    super::super::directory_open::in_directory("signed-attachment", |path| {
+        let open = |mode| {
+            Home::<Ship>::directory(path, mode, config())
+                .open()
+                .unwrap()
+                .0
+        };
+        let w = world_on(open(CreateOnly), true);
+        let reviewer = reviewer(&w);
+        let actor = w.session.principal();
+        let item = w.item;
+        let contents = vec![19; 70_000];
+        let mut upload = w.session.blobs().writer().unwrap();
+        upload.push(&contents).unwrap();
+        let uploaded = upload.commit().unwrap();
+        let refs = w
+            .refs()
+            .pin(PIN, LandedCommit)
+            .tag(SLOT, None, LandedCommit)
+            .protect(w.source, frozen());
+        let shown = refs.preview_merge(w.source, None).unwrap();
+        let ticket = [77; 32];
+        let plan = refs
+            .plan_signed_merge(&shown, ticket, item.id(), Authorize {}, |d, _| {
+                d.attach_blob(item, Item::PACKAGE, uploaded)?;
+                d.set(item, Item::AMOUNT, 6)
+            })
+            .unwrap();
+        let stage = || w.session.prepare_signed_merge(&plan, None, |_| Ok(()));
+        assert!(stage().is_err());
+        reviewer.branches().approve(plan.proposal()).unwrap();
+        drop(stage().unwrap());
+        w.assert_untouched();
+        assert!(w
+            .session
+            .blobs()
+            .open(item, Item::PACKAGE)
+            .unwrap()
+            .is_none());
+        let SignedMergePreparation::Staged(prepared, ()) = stage().unwrap() else {
+            panic!("missing stage")
+        };
+        let digest = plan.digest();
+        let result = w.session.publish_signed_merge(prepared).unwrap();
+        assert!(matches!(result, SignedMergeStatus::Published(_)));
+        drop((reviewer, w, plan, shown));
+        let home = open(ExistingOnly);
+        let session = home.session(actor).unwrap();
+        let SignedMergeStatus::Published(receipt) =
+            session.signed_merge_status(ticket, digest).unwrap()
+        else {
+            panic!("missing receipt")
+        };
+        assert_eq!(receipt.commit, session.pin().unwrap().commit());
+        let mut restored = Vec::new();
+        session
+            .blobs()
+            .open(item, Item::PACKAGE)
+            .unwrap()
+            .unwrap()
+            .read_to_end(&mut restored)
+            .unwrap();
+        assert_eq!(restored, contents);
+    });
+}
+
+#[test]
+fn the_publication_clock_rechecks_the_signed_witness() {
+    let clock = super::super::fixture::clock();
+    let config = super::super::fixture::config_at(clock.clone());
+    let home = Home::<Ship>::open(RamMedia::new(&RamDisk::new()), config)
+        .unwrap()
+        .0;
+    let w = world_on(home, false);
+    let reviewer = reviewer(&w);
+    let refs = w
+        .refs()
+        .pin(PIN, LandedCommit)
+        .tag(SLOT, None, LandedCommit)
+        .protect(w.source, frozen());
+    let shown = refs.preview_merge(w.source, None).unwrap();
+    let p = refs
+        .plan_signed_merge(&shown, [1; 32], w.item.id(), Authorize {}, |d, _| {
+            d.set(w.item, Item::AMOUNT, 6)
+        })
+        .unwrap();
+    reviewer.branches().approve(p.proposal()).unwrap();
+    let SignedMergePreparation::Staged(stage, ()) = w
+        .session
+        .prepare_signed_merge(&p, None, |_| Ok(()))
+        .unwrap()
+    else {
+        panic!("missing stage")
+    };
+    clock.advance(std::time::Duration::from_micros(10)).unwrap();
+    assert!(w.session.publish_signed_merge(stage).is_err());
+    w.assert_untouched();
+    assert!(matches!(
+        w.session.signed_merge_status(p.ticket(), p.digest()),
+        Ok(SignedMergeStatus::Unused)
+    ));
+}

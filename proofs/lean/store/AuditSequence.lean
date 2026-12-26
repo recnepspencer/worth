@@ -73,18 +73,18 @@ def account (metadata : Option Body) : Body :=
 
 def suffix (metadata : Option Body) := account metadata ++ [0,0,0,0,0]
 
-def metaVector : Body := [160, 204, 105, 67, 177, 140, 134, 254, 110, 138, 45, 89, 0, 0, 0, 0, 64, 66, 15, 0, 0, 0, 0, 0, 8, 0, 0, 0, 116, 114, 97, 110, 115, 102, 101, 114, 0, 0, 0, 0, 0, 0, 0, 0, 0]
-def suffixVector : Body := [1, 160, 204, 105, 67, 177, 140, 134, 254, 110, 138, 45, 89, 0, 0, 0, 0, 64, 66, 15, 0, 0, 0, 0, 0, 8, 0, 0, 0, 116, 114, 97, 110, 115, 102, 101, 114, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+def metaVector : Body := [0, 160, 204, 105, 67, 177, 140, 134, 254, 110, 138, 45, 89, 0, 0, 0, 0, 64, 66, 15, 0, 0, 0, 0, 0, 8, 0, 0, 0, 116, 114, 97, 110, 115, 102, 101, 114, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+def suffixVector : Body := [1, 0, 160, 204, 105, 67, 177, 140, 134, 254, 110, 138, 45, 89, 0, 0, 0, 0, 64, 66, 15, 0, 0, 0, 0, 0, 8, 0, 0, 0, 116, 114, 97, 110, 115, 102, 101, 114, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
 -- RootDelta::Transaction carries two publication writes after the first
 -- commit and none after the second. These offsets locate the account tag.
 def accountOffsets : Body := [354, 784]
-def lengthVector : Body := [542, 843]
-def digestVector : Body := [101, 71, 54, 32, 166, 226, 184, 73, 240, 157, 7, 248, 71, 36, 31, 213, 182, 211, 43, 144, 35, 81, 136, 42, 11, 240, 227, 109, 46, 207, 65, 144, 84, 169, 51, 58, 213, 156, 234, 73, 87, 90, 11, 31, 42, 253, 191, 184, 198, 23, 70, 64, 97, 211, 45, 13, 248, 237, 168, 44, 193, 255, 40, 129]
+def lengthVector : Body := [542, 844]
+def digestVector : Body := [174, 6, 241, 243, 174, 158, 36, 7, 191, 2, 205, 135, 29, 83, 100, 7, 246, 18, 166, 4, 106, 126, 224, 196, 228, 60, 232, 121, 223, 104, 30, 226, 226, 44, 228, 120, 86, 18, 52, 7, 39, 51, 56, 29, 86, 120, 247, 14, 177, 161, 119, 126, 184, 2, 25, 84, 118, 193, 26, 80, 167, 226, 139, 230]
 
 theorem vector_conforms :
     suffix none = [0,0,0,0,0,0] ∧ suffix (some metaVector) = suffixVector ∧
-    frame (suffix (some metaVector)) = 51 :: suffixVector ∧
-    roll (fun a p => a + p.length) 7 [suffix none, suffix (some metaVector)] = 66 := by
+    frame (suffix (some metaVector)) = 52 :: suffixVector ∧
+    roll (fun a p => a + p.length) 7 [suffix none, suffix (some metaVector)] = 67 := by
   decide
 
 #print axioms witnessed_sequence

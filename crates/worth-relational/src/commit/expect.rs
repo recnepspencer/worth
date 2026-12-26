@@ -1,17 +1,16 @@
-//! Preconditions an action states about the head it read: an entity's
-//! newest stamp, or one field's value. They are checked against the head
-//! as committed when the action began, in the commit's first stage, as
-//! recorded reads, so a commit that moved them first refuses this one at
-//! the fence; and they are bound into a keyed run's request digest.
+//! Preconditions an action states about the head it read: an entity's newest stamp, or one
+//! field's value. They are checked against the head as committed when the action began, in the
+//! commit's first stage, as recorded reads, so a commit that moved them first refuses this one
+//! at the fence; and they are bound into a keyed run's request digest.
 
+use super::{tx::Tx, tx_stored::stored_cell};
+use crate::{
+    git::ExpectedHeadToken,
+    rows::{aspect_key, cell, directory_key, DirectoryRow, RowKey, Scope},
+    Error,
+};
 use worth_id::{usize_to_u64, Derivation, Domain, EntityId, SchemaAspectId, Stamp};
 use worth_value::{encode_column, Value};
-
-use super::tx::Tx;
-use super::tx_stored::stored_cell;
-use crate::git::ExpectedHeadToken;
-use crate::rows::{aspect_key, cell, directory_key, DirectoryRow, RowKey, Scope};
-use crate::Error;
 
 /// A mismatch is final even if the caller discards the error or
 /// subsequently supplies a matching token.
@@ -40,9 +39,8 @@ impl Tx {
     pub fn add_expectations(&mut self, expected: &[Expectation]) {
         self.expectations.extend_from_slice(expected);
     }
-    /// Pin publication to the head this transaction actually read. The
-    /// opening reference is immutable, so repeating the same token is safe
-    /// and no other token can replace it.
+    /// Pin publication to the head this transaction actually read. The opening reference is
+    /// immutable, so repeating the same token is safe and no other token can replace it.
     pub fn expect_head(&mut self, expected: &ExpectedHeadToken) -> Result<(), Error> {
         if self.head_fence == HeadFence::Refused
             || self.reference.token(self.base.home) != *expected
@@ -55,25 +53,20 @@ impl Tx {
         self.head_fence = HeadFence::Matched;
         Ok(())
     }
-
     /// A fenced attempt may neither rebase nor retry on a different head.
     pub fn head_fenced(&self) -> bool {
         self.head_fence != HeadFence::Unset
     }
-
-    /// Commits only if `entity`'s newest row the writer observes on the
-    /// head this action read is stamped `stamp` (`None`: the entity does
-    /// not exist or is hidden), as [`ReadView::stamp`](crate::ReadView::stamp)
-    /// answers it.
+    /// Commits only if `entity`'s newest row the writer observes on the head this action read is
+    /// stamped `stamp` (`None`: the entity does not exist or is hidden), as
+    /// [`ReadView::stamp`](crate::ReadView::stamp) answers it.
     pub fn expect_stamp(&mut self, entity: EntityId, stamp: Option<Stamp>) -> &mut Self {
         self.expectations.push(Expectation::Stamp { entity, stamp });
         self
     }
-
-    /// Commits only if `aspect` of `entity` on the head this action read
-    /// holds exactly the cell `expected`: every field, an additive set's
-    /// every member. An absent aspect holds the empty cell, as a cleared
-    /// field does.
+    /// Commits only if `aspect` of `entity` on the head this action read holds exactly the cell
+    /// `expected`: every field, an additive set's every member. An absent aspect holds the empty
+    /// cell, as a cleared field does.
     pub fn expect_cell(
         &mut self,
         entity: EntityId,
@@ -87,7 +80,6 @@ impl Tx {
         });
         self
     }
-
     /// Checks every stated precondition against the head as committed.
     pub(super) fn check_expectations(&mut self) -> Result<(), Error> {
         if self.head_fence == HeadFence::Refused {
@@ -126,7 +118,6 @@ impl Tx {
         }
         Ok(())
     }
-
     pub(super) fn committed_placement(
         &mut self,
         entity: EntityId,
@@ -136,7 +127,6 @@ impl Tx {
             .map(|cell| DirectoryRow::decode(&cell))
             .transpose()
     }
-
     fn stamp_of(&mut self, entity: EntityId) -> Result<Option<Stamp>, Error> {
         let Some(placement) = self.committed_placement(entity)? else {
             return Ok(None);

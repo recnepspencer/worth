@@ -91,6 +91,7 @@ every_variant! {
     Error::ObservationCapacity => Error::ObservationCapacity,
     Error::ScheduleFailures(_) => Error::ScheduleFailures(Vec::new()),
     Error::LiveClosed => Error::LiveClosed,
+    Error::NoMergeContribution => Error::NoMergeContribution,
 }
 
 #[test]

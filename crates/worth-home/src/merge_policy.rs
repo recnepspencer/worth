@@ -1,24 +1,22 @@
-//! What a governed target's policy demands of a merge into it: the
-//! approval rules the merge's changes trigger, who authored what it
-//! carries, and the recorded approvals of its exact plan. The quorum is
-//! decided by the authz merge gate; a rule the merging actor may bypass is
-//! dropped only once its quorum is unmet, and recorded as bypassed.
+//! What a governed target's policy demands of a merge into it: the approval rules the merge's
+//! changes trigger, who authored what it carries, and the recorded approvals of its exact plan.
+//! The quorum is decided by the authz merge gate; a rule the merging actor may bypass is dropped
+//! only once its quorum is unmet, and recorded as bypassed.
 
+use super::{
+    merge_inputs::MergeInputs,
+    merge_touches::{touched_rows, Writes},
+    proposal::Publication,
+    Home,
+};
+use crate::Error;
 use std::collections::BTreeSet;
-
-use super::proposal::Publication;
 use worth_authz::{AbilityId, Audience, AuthorSet, GateId, RowRef};
 use worth_id::{BranchId, EntityId};
-
-use super::merge_inputs::MergeInputs;
-use super::merge_touches::{touched_rows, Writes};
-use super::Home;
-use worth_relational::Facts;
-use worth_relational::{DbRoot, Tx};
-
-use crate::Error;
-use worth_relational::{ApprovalDecl, ApprovalTouch, BranchPolicyDecl};
-use worth_relational::{RowKey, RowSpace, Scope, RESERVED_CLUSTERS};
+use worth_relational::{
+    ApprovalDecl, ApprovalTouch, BranchPolicyDecl, DbRoot, Facts, RowKey, RowSpace, Scope, Tx,
+    RESERVED_CLUSTERS,
+};
 
 /// What a merge commit lands with, beyond the gate's admission.
 #[derive(Clone, Debug, Default)]
@@ -48,14 +46,17 @@ pub(crate) struct MergeEvidence {
 pub(crate) fn triggered<'p>(
     policy: Option<&'p BranchPolicyDecl>,
     extra: &'p [ApprovalDecl],
-    composed: bool,
+    publication: &Publication,
     keys: &BTreeSet<RowKey>,
     touched: &[RowRef],
     sides: [&RowSpace; 2],
 ) -> Result<Vec<&'p ApprovalDecl>, Error> {
     let mut rules = Vec::new();
     for rule in policy.into_iter().flat_map(BranchPolicyDecl::approvals) {
-        if (composed && matches!(rule.touch(), ApprovalTouch::Always))
+        if (publication.composed() && matches!(rule.touch(), ApprovalTouch::Always))
+            || publication.signed().is_some_and(
+                |s| matches!(rule.touch(),ApprovalTouch::Aspect(a) if s.aspects.contains(&a)),
+            )
             || triggers(rule.touch(), keys, touched, sides)?
         {
             rules.push(rule);
@@ -104,17 +105,14 @@ fn triggers(
         }
     })
 }
-
 impl Home {
-    /// Whether a merge of `inputs` into `target`, a fast-forward by its
-    /// history, must still land as a merge commit, judged over the source
-    /// keys `keys` (all of them for the merge itself; a preview judges only
-    /// those its principal may read): the source changed a row of an
-    /// aspect with manual fields, which only a merge decides; the target's
-    /// policy triggers an approval rule, whose approvers only a commit
-    /// records; or the source is not reconciled to a program declaring
-    /// unique keys, whose claims over the rows it lands only a commit
-    /// writes (a moved ref would stamp the target reconciled without them).
+    /// Whether a merge of `inputs` into `target`, a fast-forward by its history, must still land
+    /// as a merge commit, judged over the source keys `keys` (all of them for the merge itself;
+    /// a preview judges only those its principal may read): the source changed a row of an
+    /// aspect with manual fields, which only a merge decides; the target's policy triggers an
+    /// approval rule, whose approvers only a commit records; or the source is not reconciled to
+    /// a program declaring unique keys, whose claims over the rows it lands only a commit writes
+    /// (a moved ref would stamp the target reconciled without them).
     pub(super) fn lands_by_commit(
         &self,
         root: &DbRoot,
@@ -148,8 +146,8 @@ impl Home {
         let touched = inputs.touched(schema, keys, head, None)?;
         Ok(!triggered(
             policy,
-            &publication.terms.extra.rules(),
-            publication.composed(),
+            &publication.extra_rules().collect::<Vec<_>>(),
+            publication,
             keys,
             &touched,
             sides,
@@ -158,10 +156,9 @@ impl Home {
     }
 }
 
-/// The rows whose escalated manual conflicts `tx`'s merge resolved, each
-/// at its partition on the target head and on the source — a row the
-/// source inserted, or moved, is decided where the source holds it — with
-/// the ability its resolution needs.
+/// The rows whose escalated manual conflicts `tx`'s merge resolved, each at its partition on the
+/// target head and on the source — a row the source inserted, or moved, is decided where the
+/// source holds it — with the ability its resolution needs.
 pub(crate) fn resolving(tx: &Tx, source: &RowSpace) -> Result<Vec<(RowRef, AbilityId)>, Error> {
     let mut rows = Vec::new();
     for &(key, ability) in tx.resolved() {
