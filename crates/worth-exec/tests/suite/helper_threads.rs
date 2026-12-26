@@ -62,19 +62,24 @@ fn a_panicking_helpers_mark_survives_the_callers_retry() {
     let started = AtomicUsize::new(0);
     let (_, marked) = threads.scoped(|| {
         reporting(&threads)
-            .map_ordered(&[(); 2], |_, _| {
-                if started.fetch_add(1, Ordering::SeqCst) < 2 {
-                    gate.wait();
-                }
-                if thread::current().id() != here {
-                    threads.mark_scope();
-                    std::panic::resume_unwind(Box::new("a piece ends badly"));
-                }
-                Ok::<_, Error>(())
-            })
-            .expect("the caller ran the lost piece again");
+            // Either thread may claim item zero. Replay both attempts on the caller.
+            .map_ordered_checked(
+                &[(); 2],
+                |_, _| {
+                    if started.fetch_add(1, Ordering::SeqCst) < 2 {
+                        gate.wait();
+                    }
+                    if thread::current().id() != here {
+                        threads.mark_scope();
+                        std::panic::resume_unwind(Box::new("a piece ends badly"));
+                    }
+                    Ok::<_, Error>(())
+                },
+                |_| false,
+            )
+            .expect("the caller replayed both pieces");
     });
-    assert_eq!(started.into_inner(), 3);
+    assert_eq!(started.into_inner(), 4);
     assert!(marked);
     assert!(!threads.mark_scope());
 }
