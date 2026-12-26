@@ -3,7 +3,7 @@
 //! delivery's for its inbox key, so a retry finds the same intake and no
 //! other attempt, result or delivery ever does.
 use worth_query_decl::{Declares, Record, WorthProgram};
-use worth_query_host::{BranchId, GovernanceTx, Home};
+use worth_query_host::{BranchId, GovernanceTx, Home, RefTransaction, Session};
 
 use crate::inbox::{InboxKey, WebhookInbox};
 use crate::record::{IntakeDisposition, JobId, JobRun};
@@ -110,41 +110,90 @@ pub(crate) fn job<P: WorthProgram + Declares<Record, JobRun>>(
         .map(|run| run.origin()))
 }
 
-/// Records the terminal intake disposition on the job record naming `branch`.
-pub(crate) fn settle_job<P: WorthProgram + Declares<Record, JobRun>>(
+/// Attaches atomic `Landed` disposition settlement onto `publication` for the
+/// job record naming `branch`, committing in the same WAL frame as the merge
+/// and branch closure.
+pub(crate) fn attach_job_land<'s, P: WorthProgram + Declares<Record, JobRun>>(
     home: &Home<P>,
+    publication: RefTransaction<'s, P>,
     policy: StagingPolicy,
     name: &str,
     branch: BranchId,
-    disposition: IntakeDisposition,
+) -> Result<RefTransaction<'s, P>, Error> {
+    let Some(job) = policy
+        .intake_id(name)
+        .and_then(|id| id.get(..64))
+        .and_then(unhex)
+    else {
+        return Ok(publication);
+    };
+    let key = JobId::from_bytes(job).key()?;
+    Ok(
+        publication.with_governance_record::<JobRun>(home, &key, move |cur, merge_commit| {
+            if let Some(mut run) = cur
+                && run.waiting_intake() == Some(branch)
+            {
+                run.settle_intake(IntakeDisposition::Landed {
+                    intake_id: branch,
+                    merge_commit,
+                })?;
+                return Ok(Some(run));
+            }
+            Ok(None)
+        })?,
+    )
+}
+
+/// Deletes exact intake `branch` on `home` as `reviewer` and records `Rejected`
+/// disposition on its job record atomically in the same WAL frame.
+pub(crate) fn reject_job<P: WorthProgram + Declares<Record, JobRun>>(
+    home: &Home<P>,
+    reviewer: &Session<P>,
+    policy: StagingPolicy,
+    name: &str,
+    branch: BranchId,
 ) -> Result<(), Error> {
     let Some(job) = policy
         .intake_id(name)
         .and_then(|id| id.get(..64))
         .and_then(unhex)
     else {
+        home.delete_branch_by_id(reviewer, branch)?;
         return Ok(());
     };
     let key = JobId::from_bytes(job).key()?;
-    home.govern(|g| {
-        if let Some(mut run) = g.record::<JobRun>(&key)?
+    home.delete_branch_with_record::<JobRun>(reviewer, branch, &key, move |cur| {
+        if let Some(mut run) = cur
             && run.waiting_intake() == Some(branch)
         {
-            run.settle_intake(disposition)?;
-            g.put_record(run)?;
+            run.settle_intake(IntakeDisposition::Rejected { intake_id: branch })?;
+            return Ok(Some(run));
         }
-        Ok(())
-    })
+        Ok(None)
+    })?;
+    Ok(())
 }
 
 /// Webhook inbox entries record quarantine state directly and need no job disposition update.
-pub(crate) fn settle_delivery<P: WorthProgram>(
+pub(crate) fn attach_delivery_land<'s, P: WorthProgram>(
     _: &Home<P>,
+    publication: RefTransaction<'s, P>,
     _: StagingPolicy,
     _: &str,
     _: BranchId,
-    _: IntakeDisposition,
+) -> Result<RefTransaction<'s, P>, Error> {
+    Ok(publication)
+}
+
+/// Deletes exact webhook intake `branch` on `home` as `reviewer`.
+pub(crate) fn reject_delivery<P: WorthProgram>(
+    home: &Home<P>,
+    reviewer: &Session<P>,
+    _: StagingPolicy,
+    _: &str,
+    branch: BranchId,
 ) -> Result<(), Error> {
+    home.delete_branch_by_id(reviewer, branch)?;
     Ok(())
 }
 

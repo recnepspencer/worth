@@ -83,16 +83,17 @@ impl IdentityWorker {
     }
 }
 
-/// Collects all live expiring [`RevocationEntry`] rows in `w` and partitions
-/// them into bounded pages that each sign under [`SIGNED_DELTA_BYTES`].
+/// Collects all live expiring [`RevocationEntry`] rows in `w` as of `cutoff`
+/// so expiry filtering and signed `issued_at` share one consistent timestamp.
 fn collect_entries<A>(
     w: &mut Draft<'_, IdentityStore, A>,
+    cutoff: Timestamp,
 ) -> Result<(Vec<[u8; 16]>, Vec<PrincipalCutoff>), Error> {
     let mut families = Vec::new();
     let mut cutoffs = Vec::new();
     let mut after: Option<RecordKey> = None;
     loop {
-        let page = w.scan_records::<RevocationEntry>(b"", after.as_ref(), SCAN_BATCH)?;
+        let page = w.scan_records_at::<RevocationEntry>(b"", after.as_ref(), SCAN_BATCH, cutoff)?;
         for (_, row) in page.items {
             match row.entry.as_bytes().split_first() {
                 Some((&b'f', rest)) if rest.len() == 16 => {
@@ -159,7 +160,7 @@ where
     A: Writes<super::records::Counter> + Writes<Watermark>,
 {
     let keys = unsealed.keys(w)?;
-    let (families, cutoffs) = collect_entries(w)?;
+    let (families, cutoffs) = collect_entries(w, now)?;
     let active_kids: Vec<KeyId> = keys.verifying.keys().copied().collect();
     let retired_kids: Vec<KeyId> = keys.retired.iter().copied().collect();
     let keys_overhead = (active_kids.len() + retired_kids.len()) * 36;
@@ -227,7 +228,7 @@ impl IdentityHome {
     /// publishes all bounded watermark pages, and returns every signed page.
     pub fn publish_watermark_pages(&self) -> Result<Vec<SignedRevocationDelta>, Error> {
         self.act(|w| {
-            let now = self.now()?;
+            let now = w.now()?;
             publish_in(w, &self.0.unsealed, now)
         })
     }
@@ -251,7 +252,6 @@ impl IdentityHome {
         &self,
         on_error: impl Fn(&worth_query_host::Error) + Send + Sync + 'static,
     ) -> Result<IdentityWorker, Error> {
-        let home_for_sched = self.0.home.clone();
         let unsealed = self.0.unsealed.clone();
         let for_effect = self.clone();
         let for_probe = self.clone();
@@ -260,7 +260,7 @@ impl IdentityHome {
             .home
             .worker()
             .on_schedule::<PublishWatermark>(move |w, _| {
-                let now = home_for_sched.clock()?;
+                let now = w.now()?;
                 publish_in(w, &unsealed, now).map_err(host_err)?;
                 Ok(())
             })

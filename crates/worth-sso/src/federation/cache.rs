@@ -188,7 +188,9 @@ impl FederatedRevocationCache {
         let active: BTreeSet<_> = active_kids.into_iter().collect();
         let retired: BTreeSet<_> = retired_kids.into_iter().collect();
         if page_count == 1 {
-            state.pending = None;
+            if state.pending.as_ref().is_some_and(|p| p.epoch <= epoch) {
+                state.pending = None;
+            }
             Self::install(
                 &mut state,
                 (epoch, issued_at, now),

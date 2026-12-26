@@ -33,7 +33,9 @@ pub fn record_id(space: &str, key: &[u8]) -> EntityId {
 // A digest alone cannot tell a program key from a branch registry key.
 // Raw IDs may write application rows only.
 fn require_application_record(record: EntityId) -> Result<(), Error> {
-    if record.table() == worth_id::SystemTable::HostRecords.table() {
+    if record.table() == worth_id::SystemTable::HostRecords.table()
+        || record.table() == crate::rows::KEYED_RECORD_TABLE
+    {
         return Err(Error::Schema("reserved host record"));
     }
     Ok(())

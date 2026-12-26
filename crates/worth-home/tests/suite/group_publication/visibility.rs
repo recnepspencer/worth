@@ -155,6 +155,9 @@ fn raw_transaction_writes_cannot_replace_or_erase_registry_rows() {
             );
         }
     }
+    let keyed_id = worth_id::EntityId::new(worth_relational::KEYED_RECORD_TABLE, 1, 0);
+    assert!(tx.put_record(keyed_id, vec![Value::UInt(0)]).is_err());
+    assert!(tx.delete_record(keyed_id).is_err());
     assert!(!home.commit(tx).into_result().unwrap().changed());
     assert_eq!(
         home.home_records().unwrap().named_branch("kept").unwrap(),

@@ -146,7 +146,8 @@ impl<P: WebhookProgram> WorthWebhookIngress<P> {
         let intakes = Intakes::open(
             home.clone(),
             crate::intake_records::delivery::<P>,
-            crate::intake_records::settle_delivery::<P>,
+            crate::intake_records::attach_delivery_land::<P>,
+            crate::intake_records::reject_delivery::<P>,
         )?;
         let ingress = Ingress {
             home,

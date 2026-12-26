@@ -23,7 +23,7 @@ worth_program! {
 }
 
 fn begin(draft: &mut Draft<'_, Auth, Begin>, ceremony: Ceremony) {
-    let _ = draft.write_record(ceremony);
+    let _ = draft.put_record(ceremony);
 }
 
 fn main() {}

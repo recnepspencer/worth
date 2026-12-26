@@ -1,8 +1,8 @@
 error[E0271]: type mismatch resolving `<Ceremony as WorthRecord>::Expiry == Permanent`
-  --> tests/suite/ui/expiring_record_requires_expiry.rs:26:32
+  --> tests/suite/ui/expiring_record_requires_expiry.rs:26:30
    |
-26 |     let _ = draft.write_record(ceremony);
-   |                   ------------ ^^^^^^^^ type mismatch resolving `<Ceremony as WorthRecord>::Expiry == Permanent`
+26 |     let _ = draft.put_record(ceremony);
+   |                   ---------- ^^^^^^^^ type mismatch resolving `<Ceremony as WorthRecord>::Expiry == Permanent`
    |                   |
    |                   required by a bound introduced by this call
    |
@@ -11,9 +11,9 @@ note: expected this to be `worth_query_decl::Permanent`
    |
  6 | #[derive(WorthRecord)]
    |          ^^^^^^^^^^^
-note: required by a bound in `worth_query_host::write::record::<impl Draft<'_, P, A>>::write_record`
+note: required by a bound in `worth_query_host::write::record::<impl Draft<'_, P, A>>::put_record`
   --> src/write/record.rs
    |
-   |     pub fn write_record<R: WorthRecord<Expiry = Permanent>>(
-   |                                        ^^^^^^^^^^^^^^^^^^ required by this bound in `worth_query_host::write::record::<impl Draft<'_, P, A>>::write_record`
+   |     pub fn put_record<R: WorthRecord<Expiry = Permanent>>(&mut self, record: R) -> Result<(), Error>
+   |                                      ^^^^^^^^^^^^^^^^^^ required by this bound in `worth_query_host::write::record::<impl Draft<'_, P, A>>::put_record`
    = note: this error originates in the derive macro `WorthRecord` (in Nightly builds, run with -Z macro-backtrace for more info)

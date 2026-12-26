@@ -23,7 +23,9 @@ impl Home {
         edits: Option<crate::proposal::Edits>,
     ) -> Result<Receipt, Error> {
         let purpose = edits.as_ref().and_then(|e| e.reader.purpose());
-        let mut edits = edits.filter(|e| !e.edits.is_empty() || !e.expected.is_empty());
+        let mut edits = edits.filter(|e| {
+            !e.edits.is_empty() || !e.expected.is_empty() || !e.commit_writes.is_empty()
+        });
         let pass = admit::<MergeBranchOp>(&self.shared.admission)?;
         let root = self.root()?;
         let rules = self.shared.schema.invariant_digest();

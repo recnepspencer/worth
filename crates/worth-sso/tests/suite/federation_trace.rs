@@ -118,6 +118,7 @@ impl Bench {
             }
         }
         let health = self.cache.health(now);
+        let pending = usize::from(!self.cache.missing_pages().is_empty());
         self.states.push(vec![
             ("op", string(op)),
             ("family", int(family)),
@@ -125,6 +126,7 @@ impl Bench {
             ("outcome", string(done)),
             ("admitted", set(&admitted)),
             ("epoch", int(usize::try_from(health.epoch)?)),
+            ("pending", int(pending)),
             ("stale", health.staleness_breached.to_string()),
         ]);
         Ok(())
@@ -181,5 +183,92 @@ fn a_real_identity_home_and_app_home_follow_the_revocation_federation_model() ->
         produced, TRACE,
         "revocation_federation.itf.json no longer matches production; replay it through the model and bless"
     );
+    Ok(())
+}
+
+#[test]
+fn multi_page_epoch_installs_atomically_and_preserves_pending_across_delayed_single_page() -> Test {
+    let idp = Idp::new()?;
+    let policy = RevocationPolicy {
+        max_staleness: 2 * TICK,
+    };
+    let cache = FederatedRevocationCache::new(idp.idp.ring().verifying_keys()?, policy)?;
+    let app_home = SsoAuthenticator::federated_to_identity_home(
+        cache.clone(),
+        TokenPolicy::HybridPqOnly,
+        AUDIENCE,
+    );
+    let sub = subject(9);
+    idp.idp.register_subject(sub.clone())?;
+    let auth_req = || SubjectAuth {
+        ttl: 3 * TICK,
+        refresh_ttl: 60 * TICK,
+        ..auth(sub.clone())
+    };
+    let mid = idp.idp.issue_session(auth_req())?;
+    let mut bulk = Vec::new();
+    for _ in 0..420 {
+        bulk.push(idp.idp.issue_session(auth_req())?);
+    }
+
+    // Epoch 1: single-page baseline.
+    let e1 = idp.idp.publish_watermark_pages()?;
+    assert_eq!(e1.len(), 1);
+
+    // Epoch 2: single-page revocation of `mid`.
+    idp.idp.logout(mid.family_id)?;
+    let e2 = idp.idp.publish_watermark_pages()?;
+    assert_eq!(e2.len(), 1);
+
+    // Epoch 3: multi-page revocation spanning >= 2 pages.
+    for session in &bulk {
+        idp.idp.logout(session.family_id)?;
+    }
+    let e3 = idp.idp.publish_watermark_pages()?;
+    assert!(
+        e3.len() >= 2,
+        "expected multi-page epoch 3, got {}",
+        e3.len()
+    );
+    let now = idp.home.clock()?;
+
+    // Apply single-page epoch 1.
+    let e1_p0 = e1.first().ok_or("epoch 1 page 0")?;
+    assert_eq!(cache.apply_page(e1_p0, now)?.map(|h| h.epoch), Some(1));
+    assert!(cache.missing_pages().is_empty());
+    assert!(app_home.verify(&bearer(&mid.access)?, now).is_ok());
+
+    // Partial delivery of epoch 3 (page 0 only) stages without installing epoch 3.
+    let e3_p0 = e3.first().ok_or("epoch 3 page 0")?;
+    assert_eq!(cache.apply_page(e3_p0, now)?, None);
+    assert_eq!(cache.health(now).epoch, 1);
+    assert_eq!(cache.missing_pages().len(), e3.len() - 1);
+    let first_bulk = bulk.first().ok_or("first bulk")?;
+    let last_bulk = bulk.last().ok_or("last bulk")?;
+    assert!(
+        app_home.verify(&bearer(&first_bulk.access)?, now).is_ok()
+            && app_home.verify(&bearer(&last_bulk.access)?, now).is_ok(),
+        "incomplete multi-page epoch must not install"
+    );
+
+    // Delayed single-page epoch 2 commits epoch 2 while preserving pending epoch 3!
+    let e2_p0 = e2.first().ok_or("epoch 2 page 0")?;
+    assert_eq!(cache.apply_page(e2_p0, now)?.map(|h| h.epoch), Some(2));
+    assert_eq!(cache.health(now).epoch, 2);
+    assert_eq!(cache.missing_pages().len(), e3.len() - 1);
+    assert!(app_home.verify(&bearer(&mid.access)?, now).is_err());
+
+    // Delivering the remaining pages of epoch 3 installs epoch 3 atomically.
+    for (idx, page) in e3.iter().enumerate().skip(1) {
+        let applied = cache.apply_page(page, now)?;
+        if idx + 1 == e3.len() {
+            assert_eq!(applied.map(|h| h.epoch), Some(3));
+        } else {
+            assert_eq!(applied, None);
+        }
+    }
+    assert!(cache.missing_pages().is_empty());
+    assert!(app_home.verify(&bearer(&first_bulk.access)?, now).is_err());
+    assert!(app_home.verify(&bearer(&last_bulk.access)?, now).is_err());
     Ok(())
 }

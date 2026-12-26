@@ -1,6 +1,7 @@
 //! Effect-ledger-backed jobs, immediate reply confirmation past probe
 //! exhaustion, worker error forwarding, and single-commit intake landing
 //! atomicity across injected crash sweeps.
+mod boundaries;
 use std::sync::{
     atomic::{AtomicUsize, Ordering},
     Arc,
@@ -234,12 +235,27 @@ fn crash_at_every_sync_of_intake_landing_leaves_zero_stranded_open_intakes() -> 
                 open.is_empty(),
                 "crash at sync {k}: merge landed on MAIN but intake branch remained open: {open:?}"
             );
+            let status = reopened.status(job)?;
+            assert!(
+                matches!(
+                    status,
+                    JobStatus::IntakeSettled {
+                        disposition: IntakeDisposition::Landed { intake_id, .. },
+                        ..
+                    } if intake_id == branch
+                ),
+                "crash at sync {k}: merge landed without atomic IntakeSettled::Landed: {status:?}"
+            );
         } else {
             assert_eq!(on_main, Vec::<u32>::new(), "crash at sync {k}");
             assert_eq!(
                 open,
                 vec![branch],
                 "crash at sync {k}: intake stays open for retry"
+            );
+            assert!(
+                matches!(reopened.status(job)?, JobStatus::Quarantined { branch: b, .. } if b == branch),
+                "crash at sync {k}: unlanded job must remain Quarantined"
             );
             let lead = reopened.session(reopened.lead)?;
             reopened
@@ -249,6 +265,13 @@ fn crash_at_every_sync_of_intake_landing_leaves_zero_stranded_open_intakes() -> 
                 .land(BULK, &lead, (branch, None), None)?;
             assert_eq!(reopened.pages_on(MAIN)?, vec![42]);
             assert!(reopened.open(BULK)?.is_empty());
+            assert!(matches!(
+                reopened.status(job)?,
+                JobStatus::IntakeSettled {
+                    disposition: IntakeDisposition::Landed { intake_id, .. },
+                    ..
+                } if intake_id == branch
+            ));
         }
     }
     assert!(

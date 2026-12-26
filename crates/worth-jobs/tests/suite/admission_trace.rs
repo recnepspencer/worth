@@ -333,6 +333,7 @@ impl Bench {
             ("webhooks", int(self.inbox.shop.payments()?.len())),
             ("intakes", int(self.quarantine.desk.open(QUORATE)?.len())),
             ("merged", int(self.quarantine.desk.pages_on(MAIN)?.len())),
+            ("disposition", string(self.quarantine.disposition()?)),
         ];
         let fields: Vec<String> = fields
             .iter()

@@ -7,15 +7,28 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use worth_query_decl::{
-    worth_program, BoundedString, BranchAuthorization, RebacPolicy, RecordExpiry, WorthAction,
-    WorthRecord,
+    worth_program, BoundedString, BranchAuthorization, Principal, RebacPolicy, RecordExpiry,
+    WorthAction, WorthRecord, WorthSchema,
 };
 use worth_query_host::{
-    Acted, CursorKey, Home, HomeConfig, ManualClock, RamDisk, RamMedia, RecordKey, Run, Timestamp,
-    Value,
+    Ability, Acted, CursorKey, Grant, GrantTarget, Home, HomeConfig, ManualClock, RamDisk,
+    RamMedia, RecordKey, Rights, Run, ScopeKey, Timestamp, Value, MAIN,
 };
 
 use super::fixture::{principal, text, EDITOR, HOME};
+
+#[derive(Clone, Debug, PartialEq, WorthSchema)]
+#[worth(entity = "auth.item")]
+pub struct Item {
+    pub title: BoundedString<32>,
+}
+
+#[derive(Clone, Debug, PartialEq, WorthRecord)]
+#[worth(record = "auth.item_note", key(item))]
+pub struct ItemNote {
+    pub item: Principal,
+    pub note: BoundedString<32>,
+}
 
 #[derive(Clone, Debug, PartialEq, WorthRecord)]
 #[worth(record = "auth.ceremony", key(challenge), expiring, ttl_secs = 300)]
@@ -25,15 +38,15 @@ pub struct Ceremony {
 }
 
 #[derive(WorthAction)]
-#[worth(action = "auth.begin", writes(Ceremony))]
+#[worth(action = "auth.begin", writes(Ceremony, Item, ItemNote))]
 pub struct Begin {}
 
 worth_program! {
     pub struct Auth;
     name: "auth.expiry",
     version: 1,
-    entities: [],
-    records: [Ceremony],
+    entities: [Item],
+    records: [Ceremony, ItemNote],
     actions: [Begin],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
@@ -131,4 +144,132 @@ fn expiring_record_writes_with_expiry_scans_by_prefix_and_reclaims_in_maintenanc
             .rows_retired,
         0
     );
+}
+
+#[test]
+fn prefix_scan_hides_records_keyed_by_unreadable_entities_and_never_leaks_cursor() {
+    let clock = Arc::new(ManualClock::new(Timestamp::from_unix_micros(1_000_000)));
+    let config = HomeConfig::new(HOME, clock, CursorKey::new([11; 32]));
+    let (home, _) = Home::<Auth>::open(RamMedia::new(&RamDisk::new()), config).unwrap();
+    let public = ScopeKey::named("public");
+    let secret = ScopeKey::named("secret");
+    let admin = home.governance().register_principal(b"admin").unwrap();
+    let reader = home.governance().register_principal(b"reader").unwrap();
+    let gov = home.governance();
+    for (id, who, rights, target) in [
+        (
+            b"admin-main".as_slice(),
+            admin,
+            Rights::of(&[
+                Ability::Enter,
+                Ability::Read,
+                Ability::Write,
+                Ability::Commit,
+            ]),
+            GrantTarget::Branch(MAIN),
+        ),
+        (
+            b"admin-pub",
+            admin,
+            Rights::of(&[Ability::Read, Ability::Write]),
+            GrantTarget::Scope(public),
+        ),
+        (
+            b"admin-sec",
+            admin,
+            Rights::of(&[Ability::Read, Ability::Write]),
+            GrantTarget::Scope(secret),
+        ),
+        (
+            b"reader-main",
+            reader,
+            Rights::of(&[
+                Ability::Enter,
+                Ability::Read,
+                Ability::Write,
+                Ability::Commit,
+            ]),
+            GrantTarget::Branch(MAIN),
+        ),
+        (
+            b"reader-pub",
+            reader,
+            Rights::of(&[Ability::Read, Ability::Write]),
+            GrantTarget::Scope(public),
+        ),
+    ] {
+        gov.grant(&Grant::allow(gov.grant_id(id), who, rights, target))
+            .unwrap();
+    }
+
+    let admin_session = home.session(admin).unwrap();
+    let (pub_item, sec_item) = admin_session
+        .act::<Begin, _>(Run::Fresh, admin, None, |d| {
+            d.in_scope(public);
+            let p = d.insert(Item {
+                title: text("public"),
+            })?;
+            d.put_record(ItemNote {
+                item: Principal::new(p.id()),
+                note: text("visible-note"),
+            })?;
+            d.in_scope(secret);
+            let s = d.insert(Item {
+                title: text("secret"),
+            })?;
+            d.put_record(ItemNote {
+                item: Principal::new(s.id()),
+                note: text("hidden-note"),
+            })?;
+            Ok((Principal::new(p.id()), Principal::new(s.id())))
+        })
+        .and_then(Acted::executed)
+        .unwrap()
+        .0;
+
+    // Reader with access ONLY to `public` sees ONLY `pub_item`'s note,
+    // and receives `next == None` even with `limit == 1` (never leaking
+    // the existence of the hidden `sec_item` note via a trailing cursor).
+    let reader_session = home.session(reader).unwrap();
+    let (seen, next) = reader_session
+        .act::<Begin, _>(Run::Fresh, reader, None, |d| {
+            let page = d.scan_records::<ItemNote>(b"", None, 1)?;
+            let notes: Vec<_> = page
+                .items
+                .into_iter()
+                .map(|(_, row)| (row.item, row.note.as_str().to_owned()))
+                .collect();
+            Ok((notes, page.next.is_some()))
+        })
+        .and_then(Acted::executed)
+        .unwrap()
+        .0;
+    assert_eq!(seen, vec![(pub_item, "visible-note".to_owned())]);
+    assert!(
+        !next,
+        "prefix scan must not emit a trailing cursor disclosing hidden entity records"
+    );
+
+    // Admin sees both records across paginated prefix scan.
+    let all = admin_session
+        .act::<Begin, _>(Run::Fresh, admin, None, |d| {
+            let mut out = Vec::new();
+            let mut after = None;
+            loop {
+                let page = d.scan_records::<ItemNote>(b"", after.as_ref(), 1)?;
+                for (_, row) in page.items {
+                    out.push(row.item);
+                }
+                match page.next {
+                    Some(c) => after = Some(c),
+                    None => break,
+                }
+            }
+            Ok(out)
+        })
+        .and_then(Acted::executed)
+        .unwrap()
+        .0;
+    assert_eq!(all.len(), 2);
+    assert!(all.contains(&pub_item) && all.contains(&sec_item));
 }

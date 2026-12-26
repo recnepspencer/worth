@@ -26,6 +26,7 @@ impl Home {
                 reader,
                 edits: Vec::new(),
                 expected: Vec::new(),
+                commit_writes: Vec::new(),
             },
         }
     }
@@ -129,6 +130,13 @@ impl RefTransaction<'_> {
     /// absence. Preview binds the expectation without deciding it.
     pub fn expect_stamp(mut self, entity: EntityId, stamp: Option<Stamp>) -> Self {
         self.asked.expected.push((entity, stamp));
+        self
+    }
+
+    /// Attach home-owned record writes computed on the exact publication root
+    /// and landed commit, emitted in the same atomic WAL frame.
+    pub fn with_commit_write(mut self, write: crate::proposal::PublicationWrite) -> Self {
+        self.asked.commit_writes.push(write);
         self
     }
 

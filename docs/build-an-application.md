@@ -942,7 +942,7 @@ of a quorum action goes through `act_approved`.
   edges follow their rows (`relate` and `unrelate` refuse it),
   `relate_identified` (returns its `RelationId`), `rewire`, `set_payload`,
   `clear_payload`, `unrelate_identified` and `edge`;
-- aspects and records: `attach`, `detach`, `put_record` / `write_record` (permanent records), `write_expiring_record` (records declared `#[worth(record = "..", expiring)]`), `scan_records`, `delete_record`;
+- aspects and records: `attach`, `detach`, `put_record` (permanent records), `write_expiring_record` (records declared `#[worth(record = "..", expiring)]`), `scan_records`, `scan_records_at`, `delete_record`;
 - home rows: `insert_home`, `put_home`, `delete_home`;
 - preconditions: `expect_stamp`, `expect_field` (the whole field: every
   member of a set);

@@ -16,10 +16,10 @@ mod land;
 use worth_query_decl::WorthProgram;
 use worth_query_host::{
     Ability, BranchId, EntityId, Error as HomeError, ExpectedHeadToken, GovernanceTx, Grant,
-    GrantTarget, Home, PrincipalId, Rights, Session,
+    GrantTarget, Home, PrincipalId, RefTransaction, Rights, Session,
 };
 
-use crate::{Error, IntakeDisposition, StagingPolicy};
+use crate::{Error, StagingPolicy};
 
 use worth_query_host::DEFAULT_RACE_RETRY_LIMIT;
 
@@ -63,16 +63,26 @@ impl Intake {
 pub(crate) type Recorded<P> =
     fn(&mut GovernanceTx<'_, P>, StagingPolicy, &str, BranchId) -> Result<Option<BranchId>, Error>;
 
-/// Records the terminal disposition of a settled intake branch.
-pub(crate) type Settled<P> =
-    fn(&Home<P>, StagingPolicy, &str, BranchId, IntakeDisposition) -> Result<(), Error>;
+/// Attaches atomic record settlement onto a landing `RefTransaction`.
+pub(crate) type OnLand<P> = for<'s> fn(
+    &Home<P>,
+    RefTransaction<'s, P>,
+    StagingPolicy,
+    &str,
+    BranchId,
+) -> Result<RefTransaction<'s, P>, Error>;
+
+/// Atomically closes exact intake `BranchId` on `Home<P>` and settles its record.
+pub(crate) type OnReject<P> =
+    fn(&Home<P>, &Session<P>, StagingPolicy, &str, BranchId) -> Result<(), Error>;
 
 /// The intake branches of one open home. Clones share it.
 pub struct Intakes<P> {
     home: Home<P>,
     steward: PrincipalId,
     recorded: Recorded<P>,
-    settled: Settled<P>,
+    on_land: OnLand<P>,
+    on_reject: OnReject<P>,
 }
 
 impl<P> Clone for Intakes<P> {
@@ -81,7 +91,8 @@ impl<P> Clone for Intakes<P> {
             home: self.home.clone(),
             steward: self.steward,
             recorded: self.recorded,
-            settled: self.settled,
+            on_land: self.on_land,
+            on_reject: self.on_reject,
         }
     }
 }
@@ -91,7 +102,8 @@ impl<P: WorthProgram> Intakes<P> {
     pub(crate) fn open(
         home: Home<P>,
         recorded: Recorded<P>,
-        settled: Settled<P>,
+        on_land: OnLand<P>,
+        on_reject: OnReject<P>,
     ) -> Result<Self, Error> {
         let g = home.governance();
         let steward = g.register_principal(STEWARD)?;
@@ -99,7 +111,8 @@ impl<P: WorthProgram> Intakes<P> {
             home,
             steward,
             recorded,
-            settled,
+            on_land,
+            on_reject,
         })
     }
 

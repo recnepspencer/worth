@@ -203,6 +203,15 @@ impl Edits {
                 }
             }
         }
+        if !self.commit_writes.is_empty() {
+            let commit = match landed {
+                Some(id) => id,
+                None => landing(root, ops).unwrap_or(root.reference(target)?.head),
+            };
+            for hook in &self.commit_writes {
+                writes.extend(hook(root, commit)?);
+            }
+        }
         Ok(())
     }
 }

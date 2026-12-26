@@ -2,8 +2,8 @@
 //! one view's own root ([`worth_relational::ReadView::keyed_record`]) or
 //! scanned in key order through `KeyedRecords`.
 
-use worth_home::{RecordKey, RecordPage};
-use worth_query_decl::WorthRecord;
+use worth_home::{keyed_record_write, PublicationWrite, RecordKey, RecordPage};
+use worth_query_decl::{Permanent, WorthRecord};
 use worth_relational::Tx;
 use worth_value::{Timestamp, Value};
 
@@ -65,23 +65,93 @@ pub(crate) fn scan_keyed<R: WorthRecord>(
     limit: usize,
     now: Timestamp,
 ) -> Result<RecordPage<R>, Error> {
-    let (rows, next_row) = tx.scan_program_records(
-        &program_space(home),
-        prefix,
-        after.map(RecordKey::row_key),
-        limit,
-        Some(now),
-    )?;
-    let mut items = Vec::with_capacity(rows.len());
-    for (row_key, user_key, fields) in rows {
-        let decoded = R::from_slots(&home.decode(&fields))?;
-        items.push((RecordKey::from_row(row_key, user_key.as_bytes()), decoded));
+    scan_keyed_filtered(tx, home, prefix, after, limit, now, |_, _| Ok(true))
+}
+
+/// Scans up to `limit` live keyed records of `R` matching `prefix` after
+/// `after` at expiry cutoff `now`, invoking `allow` on each row's decoded key
+/// values before releasing it or advancing the returned page cursor.
+pub(crate) fn scan_keyed_filtered<R: WorthRecord>(
+    tx: &mut Tx,
+    home: &HomeLayout,
+    prefix: &[u8],
+    after: Option<&RecordKey>,
+    limit: usize,
+    now: Timestamp,
+    mut allow: impl FnMut(&mut Tx, &[Value]) -> Result<bool, Error>,
+) -> Result<RecordPage<R>, Error> {
+    if limit == 0 {
+        return Ok(RecordPage {
+            items: Vec::new(),
+            next: None,
+        });
     }
-    let next = next_row.and_then(|_| items.last().map(|(k, _)| k.clone()));
+    let space = program_space(home);
+    let mut cursor = after.map(RecordKey::row_key);
+    let mut items = Vec::with_capacity(limit.min(256));
+    let mut has_more = false;
+    let batch = limit.saturating_add(1).min(256);
+    loop {
+        let (rows, next_row) = tx.scan_program_records(&space, prefix, cursor, batch, Some(now))?;
+        for (row_key, user_key, fields) in rows {
+            let slots = home.decode(&fields);
+            let key_vals = home.key_of(&slots)?;
+            if !allow(tx, &key_vals)? {
+                continue;
+            }
+            if items.len() == limit {
+                has_more = true;
+                break;
+            }
+            let decoded = R::from_slots(&slots)?;
+            items.push((RecordKey::from_row(row_key, user_key.as_bytes()), decoded));
+        }
+        if has_more || next_row.is_none() {
+            break;
+        }
+        cursor = next_row;
+    }
+    let next = has_more
+        .then(|| items.last().map(|(k, _)| k.clone()))
+        .flatten();
     Ok(RecordPage { items, next })
 }
 
-impl<P> super::GovernanceTx<'_, P, false> {
+/// Builds an atomic [`PublicationWrite`] for permanent keyed record `R` under `key`.
+pub(crate) fn governance_record_write<R: WorthRecord<Expiry = Permanent>>(
+    home: HomeLayout,
+    key: &[Value],
+    update: impl Fn(Option<R>, worth_id::CommitId) -> Result<Option<R>, Error> + Send + Sync + 'static,
+) -> Result<PublicationWrite, Error> {
+    let space = program_space(&home);
+    let key_bytes = home.key_bytes(key)?;
+    Ok(keyed_record_write(
+        space,
+        key_bytes,
+        move |before, commit| {
+            let current = before
+                .map(|row| R::from_slots(&home.decode(&row)))
+                .transpose()
+                .map_err(|_| worth_relational::Error::Corrupt("governance record"))?;
+            let next = update(current, commit)
+                .map_err(|_| worth_relational::Error::Schema("governance record update failed"))?;
+            match next {
+                Some(record) => {
+                    let slots = record
+                        .into_slots()
+                        .map_err(|_| worth_relational::Error::Corrupt("governance record slots"))?;
+                    let fields = home.encode(slots).map_err(|_| {
+                        worth_relational::Error::Corrupt("governance record encode")
+                    })?;
+                    Ok(Some(fields))
+                }
+                None => Ok(None),
+            }
+        },
+    ))
+}
+
+impl<P, const WRITE: bool> super::GovernanceTx<'_, P, WRITE> {
     /// The id at `ordinal` in the effects of the commit that last wrote
     /// this record. Use only with a position saved by that same write.
     pub fn record_effect_id<R: worth_query_decl::WorthRecord>(

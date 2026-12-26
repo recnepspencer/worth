@@ -35,7 +35,8 @@ impl<P: JobProgram> JobHost<P> {
         let intakes = Intakes::open(
             home.clone(),
             crate::intake_records::job::<P>,
-            crate::intake_records::settle_job::<P>,
+            crate::intake_records::attach_job_land::<P>,
+            crate::intake_records::reject_job::<P>,
         )?;
         Ok(Self(Arc::new(Inner {
             home,

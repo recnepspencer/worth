@@ -4,7 +4,7 @@ use worth_query_decl::WorthProgram;
 use worth_query_host::{Approval, BranchId, MergeResolutions, MergeReview, Receipt, Session};
 
 use super::Intakes;
-use crate::{Error, IntakeDisposition, StagingPolicy};
+use crate::{Error, StagingPolicy};
 
 impl<P: WorthProgram> Intakes<P> {
     /// Every open intake of `policy`, in name order.
@@ -36,11 +36,10 @@ impl<P: WorthProgram> Intakes<P> {
 
     /// Merges intake `branch` of `policy` into the target, where `lander`'s
     /// session stands, by `resolutions` and the plan `approval` approved,
-    /// and closes `branch` atomically in the same WAL frame. Refused with
-    /// [`Error::UnknownIntake`] unless its job's or delivery's record names it.
-    /// The target's protection decides the merge at its fence; a policy
-    /// requiring a quorum also refuses, before anything moves, unless a
-    /// principal other than the lander approved the plan.
+    /// closing `branch` and recording the terminal intake disposition
+    /// atomically in the same WAL frame. Refused with [`Error::UnknownIntake`]
+    /// unless `lander` belongs to this home and its job's or delivery's record
+    /// names `branch`.
     pub fn land(
         &self,
         policy: StagingPolicy,
@@ -64,43 +63,29 @@ impl<P: WorthProgram> Intakes<P> {
         if policy.require_quorum && !distinct {
             return Err(Error::QuorumRequired);
         }
+        let publication = (self.on_land)(&self.home, publication, policy, &name, branch)?;
         let digest = approval.map(Approval::digest);
-        let receipt = publication.merge(branch, resolutions, digest, approval)?;
-        let merge_commit = match receipt.commit() {
-            Some(commit) => commit,
-            None => lander.durable_expected_head()?.head(),
-        };
-        (self.settled)(
-            &self.home,
-            policy,
-            &name,
-            branch,
-            IntakeDisposition::Landed {
-                intake_id: branch,
-                merge_commit,
-            },
-        )?;
-        Ok(receipt)
+        Ok(publication.merge(branch, resolutions, digest, approval)?)
     }
 
-    /// Rejects intake `branch` of `policy`: `reviewer` deletes it, as a
-    /// principal holding `Delete` on it, which a `Delete` grant on the target
-    /// carries into every intake. Nothing of it reaches the target; one its
-    /// record does not name yet never will, its agent's grant gone with it.
+    /// Rejects intake `branch` of `policy`: `reviewer` (which must belong to
+    /// this exact home and hold `Delete` on `branch`) deletes exact `branch`
+    /// and settles the job disposition atomically in the same WAL frame.
     pub fn reject(
         &self,
         policy: StagingPolicy,
         reviewer: &Session<P>,
         branch: BranchId,
     ) -> Result<(), Error> {
+        if reviewer
+            .branches()
+            .ref_transaction()?
+            .target_in(&self.home)
+            .is_none()
+        {
+            return Err(Error::UnknownIntake);
+        }
         let name = self.name_of(policy, branch)?;
-        reviewer.branches().delete(&name)?;
-        (self.settled)(
-            &self.home,
-            policy,
-            &name,
-            branch,
-            IntakeDisposition::Rejected { intake_id: branch },
-        )
+        (self.on_reject)(&self.home, reviewer, policy, &name, branch)
     }
 }

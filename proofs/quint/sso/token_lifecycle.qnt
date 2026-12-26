@@ -442,29 +442,38 @@ module RevocationFederation {
   const TTL: int
   const MAX_STALENESS: int
 
-  type Delta = { epoch: int, revoked: Set[int], issuedAt: int }
-  // AppHomeCache: the newest delta it verified, and when that was issued.
-  type Cache = { has: bool, epoch: int, revoked: Set[int], verifiedAt: int }
+  type Delta = { epoch: int, page: int, pageCount: int, revoked: Set[int], issuedAt: int }
+  // AppHomeCache: the newest delta epoch it committed atomically, plus any
+  // in-progress multi-page epoch staged until every page 0..pendingCount-1 arrives.
+  type Cache = {
+    has: bool, epoch: int, revoked: Set[int], verifiedAt: int,
+    pendingEpoch: int, pendingCount: int, pendingPages: Set[int],
+    pendingRevoked: Set[int], pendingIssuedAt: int,
+  }
   type St = {
     clock: int,
     // The identity home: its last epoch, its ended families and when each
     // ended, and when each family's newest access token expires.
     epoch: int, ended: Set[int], endedAt: int -> int, until: int -> int,
-    // NetworkPartition: every delta signed, which the network may deliver
+    // NetworkPartition: every delta page signed, which the network may deliver
     // late, out of order, twice or never, and nothing while partitioned.
     sent: Set[Delta], partitioned: bool,
     cache: Cache,
     // The last call and what it answered; `epoch` of a delta it named.
     op: str, family: int, named: int, outcome: str,
-    // Ghost: every family a delta the cache applied named revoked.
-    learned: Set[int],
+    // Ghost: every family a delta the cache applied named revoked, and whether
+    // a multi-page epoch was ever installed before every page arrived.
+    learned: Set[int], partialInstall: bool,
   }
 
   pure val opened: St = {
     clock: 0, epoch: 0, ended: Set(), endedAt: FAMILIES.mapBy(_ => 0), until: FAMILIES.mapBy(_ => TTL),
     sent: Set(), partitioned: false,
-    cache: { has: false, epoch: 0, revoked: Set(), verifiedAt: 0 },
-    op: "open", family: 0, named: 0, outcome: "ok", learned: Set(),
+    cache: {
+      has: false, epoch: 0, revoked: Set(), verifiedAt: 0,
+      pendingEpoch: 0, pendingCount: 0, pendingPages: Set(), pendingRevoked: Set(), pendingIssuedAt: 0,
+    },
+    op: "open", family: 0, named: 0, outcome: "ok", learned: Set(), partialInstall: false,
   }
 
   pure def fresh(w: St): bool = w.cache.has and w.clock < w.cache.verifiedAt + MAX_STALENESS
@@ -491,20 +500,69 @@ module RevocationFederation {
     if (w.ended.contains(f)) did(w, "end", f, 0, "ok")
     else did({ ...w, ended: w.ended.union(Set(f)), endedAt: w.endedAt.set(f, w.clock) }, "end", f, 0, "ok")
 
-  pure def published(w: St): St = {
-    val d = { epoch: w.epoch + 1, revoked: w.ended.filter(f => kept(w, f)), issuedAt: w.clock }
-    did({ ...w, epoch: d.epoch, sent: w.sent.union(Set(d)) }, "publish", 0, d.epoch, "ok")
+  pure def publishedPaged(w: St, pageCount: int): St = {
+    val active = w.ended.filter(f => kept(w, f))
+    val ep = w.epoch + 1
+    val pages = 0.to(pageCount - 1).map(p => {
+      epoch: ep, page: p, pageCount: pageCount,
+      revoked: active.filter(f => f % pageCount == p), issuedAt: w.clock,
+    })
+    did({ ...w, epoch: ep, sent: w.sent.union(pages) }, "publish", 0, ep, "ok")
   }
+  pure def published(w: St): St = publishedPaged(w, 1)
 
-  // `apply`: refused unless its epoch is higher and it is not yet stale.
+  // `apply_page`: single-page epochs commit immediately (preserving any newer
+  // in-progress multi-page assembly); multi-page epochs commit atomically only
+  // once every page 0..pageCount-1 has arrived.
   pure def delivered(w: St, d: Delta): St = {
     val newer = if (defect == "accepts-rollback") d.epoch != w.cache.epoch else d.epoch > w.cache.epoch
-    if (not(newer) or w.clock >= d.issuedAt + MAX_STALENESS) did(w, "deliver", 0, d.epoch, "refused")
+    if (not(newer) or d.pageCount <= 0 or d.page < 0 or d.page >= d.pageCount or w.clock >= d.issuedAt + MAX_STALENESS)
+      did(w, "deliver", 0, d.epoch, "refused")
     else {
       val at = if (defect == "stamps-arrival") w.clock
         else if (d.issuedAt < w.clock) d.issuedAt else w.clock
-      did({ ...w, cache: { has: true, epoch: d.epoch, revoked: d.revoked, verifiedAt: at },
-        learned: w.learned.union(d.revoked) }, "deliver", 0, d.epoch, "ok")
+      if (d.pageCount == 1) {
+        val keepPending = w.cache.pendingEpoch > d.epoch
+        val nextCache = if (keepPending) {
+          ...w.cache, has: true, epoch: d.epoch, revoked: d.revoked, verifiedAt: at,
+        } else {
+          has: true, epoch: d.epoch, revoked: d.revoked, verifiedAt: at,
+          pendingEpoch: 0, pendingCount: 0, pendingPages: Set(), pendingRevoked: Set(), pendingIssuedAt: 0,
+        }
+        did({ ...w, cache: nextCache, learned: w.learned.union(d.revoked) }, "deliver", 0, d.epoch, "ok")
+      } else if (defect == "partial-epoch-install") {
+        val nextCache = {
+          has: true, epoch: d.epoch, revoked: d.revoked, verifiedAt: at,
+          pendingEpoch: 0, pendingCount: 0, pendingPages: Set(), pendingRevoked: Set(), pendingIssuedAt: 0,
+        }
+        did({ ...w, cache: nextCache, learned: w.learned.union(d.revoked), partialInstall: true }, "deliver", 0, d.epoch, "ok")
+      } else {
+        val reset = w.cache.pendingEpoch < d.epoch
+        val basePages = if (reset) Set() else w.cache.pendingPages
+        val baseRevoked = if (reset) Set() else w.cache.pendingRevoked
+        val baseCount = if (reset) d.pageCount else w.cache.pendingCount
+        val baseIssued = if (reset) d.issuedAt else w.cache.pendingIssuedAt
+        val baseEpoch = if (reset) d.epoch else w.cache.pendingEpoch
+        if (baseEpoch != d.epoch or baseCount != d.pageCount or baseIssued != d.issuedAt)
+          did(w, "deliver", 0, d.epoch, "refused")
+        else {
+          val nextPages = basePages.union(Set(d.page))
+          val nextRevoked = baseRevoked.union(d.revoked)
+          if (nextPages.size() == d.pageCount) {
+            val nextCache = {
+              has: true, epoch: d.epoch, revoked: nextRevoked, verifiedAt: at,
+              pendingEpoch: 0, pendingCount: 0, pendingPages: Set(), pendingRevoked: Set(), pendingIssuedAt: 0,
+            }
+            did({ ...w, cache: nextCache, learned: w.learned.union(nextRevoked) }, "deliver", 0, d.epoch, "ok")
+          } else {
+            val nextCache = {
+              ...w.cache, pendingEpoch: d.epoch, pendingCount: d.pageCount,
+              pendingPages: nextPages, pendingRevoked: nextRevoked, pendingIssuedAt: d.issuedAt,
+            }
+            did({ ...w, cache: nextCache }, "deliver", 0, d.epoch, "pending")
+          }
+        }
+      }
     }
   }
 
@@ -515,7 +573,9 @@ module RevocationFederation {
   pure def failClosedOnStaleness(w: St): bool = FAMILIES.forall(f =>
     (w.ended.contains(f) and w.clock >= w.endedAt.get(f) + MAX_STALENESS) implies not(admits(w, f)))
   pure def revocationNeverForgotten(w: St): bool = w.learned.forall(f => not(admits(w, f)))
-  pure def federatedSafe(w: St): bool = failClosedOnStaleness(w) and revocationNeverForgotten(w)
+  pure def atomicEpochInstall(w: St): bool = not(w.partialInstall)
+  pure def federatedSafe(w: St): bool =
+    failClosedOnStaleness(w) and revocationNeverForgotten(w) and atomicEpochInstall(w)
 
   var s: St
 
@@ -526,6 +586,7 @@ module RevocationFederation {
       s' = refreshed(s, f),
       s' = endedFamily(s, f),
       s' = published(s),
+      s' = publishedPaged(s, 2),
       all { not(s.partitioned), s.sent != Set(), nondet d = s.sent.oneOf() s' = delivered(s, d) },
       s' = advanced(s),
       all { not(s.partitioned), s' = partition(s) },
@@ -535,6 +596,7 @@ module RevocationFederation {
 
   val FailClosedOnStaleness = failClosedOnStaleness(s)
   val RevocationNeverForgotten = revocationNeverForgotten(s)
+  val AtomicEpochInstall = atomicEpochInstall(s)
   val FederatedSafe = federatedSafe(s)
 
   // Cut off from its identity home, an App Home that had followed it
@@ -567,6 +629,9 @@ module AcceptsRollback {
 module PrunesEarly {
   import RevocationFederation(defect="prunes-early", FAMILIES=1.to(2), TTL=3, MAX_STALENESS=2).*
 }
+module PartialEpochInstall {
+  import RevocationFederation(defect="partial-epoch-install", FAMILIES=1.to(2), TTL=3, MAX_STALENESS=2).*
+}
 
 // Replays the trace a real identity home and App Home recorded through
 // `crates/worth-sso/tests/suite/federation_trace.rs`.
@@ -576,19 +641,23 @@ module RevocationFederationTrace {
   // `op`, `family` and `named` are the call and its arguments: families
   // are numbered from 1 as they signed in, `named` is the epoch a publish
   // signed or a delivery carried. `admitted` holds the families whose
-  // newest access token the App Home's authenticator admits; `epoch` and
+  // newest access token the App Home's authenticator admits; `epoch`,
+  // `pending` (staged page count of an incomplete multi-page epoch) and
   // `stale` are the cache's health.
   type State = {
-    op: str, family: int, named: int, outcome: str, admitted: Set[int], epoch: int, stale: bool,
+    op: str, family: int, named: int, outcome: str, admitted: Set[int], epoch: int,
+    pending: int, stale: bool,
   }
   var model: Model::St
   var trace: State
 
   pure def observe(w: Model::St, o: State): State = { ...o,
     outcome: w.outcome, admitted: Model::FAMILIES.filter(f => Model::admits(w, f)),
-    epoch: w.cache.epoch, stale: not(Model::fresh(w)),
+    epoch: w.cache.epoch, pending: w.cache.pendingPages.size(), stale: not(Model::fresh(w)),
   }
-  pure val opening: State = { op: "open", family: 0, named: 0, outcome: "ok", admitted: Set(), epoch: 0, stale: true }
+  pure val opening: State = {
+    op: "open", family: 0, named: 0, outcome: "ok", admitted: Set(), epoch: 0, pending: 0, stale: true,
+  }
   action start = all { model' = Model::opened, trace' = observe(Model::opened, opening) }
   action init = start
   action step = all { model' = model, trace' = trace }
@@ -596,7 +665,8 @@ module RevocationFederationTrace {
     val after = if (o.op == "refresh") Model::refreshed(model, o.family)
       else if (o.op == "end") Model::endedFamily(model, o.family)
       else if (o.op == "publish") Model::published(model)
-      else if (o.op == "deliver") Model::delivered(model, model.sent.filter(d => d.epoch == o.named).getOnlyElement())
+      else if (o.op == "publishPaged") Model::publishedPaged(model, 2)
+      else if (o.op == "deliver") Model::delivered(model, model.sent.filter(d => d.epoch == o.named and d.page == o.family).getOnlyElement())
       else if (o.op == "advance") Model::advanced(model)
       else if (o.op == "partition") Model::partition(model)
       else Model::heal(model)

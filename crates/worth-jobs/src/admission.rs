@@ -60,9 +60,12 @@ where
             .on_reconcile::<InboxDelivery<H>>(move |_, delivery| {
                 // An entry still accepted landed nothing on `MAIN`, and a
                 // staged event already on its intake is not written again,
-                // so sending it again is safe.
+                // so sending it again is safe. For settled replies, replay
+                // the durable outbound-effect confirmation before confirming
+                // the inbox delivery itself so a crash between admission and
+                // confirmation never leaves a probe-exhausted effect parked.
                 let key = delivery.key();
-                match probes.status(key).and_then(|s| probes.0.resealed(key, s))? {
+                match probes.0.reconcile_entry(key)? {
                     InboxStatus::Accepted => Ok(ReconcileOutcome::ProvenNotExecuted),
                     InboxStatus::Deduplicated
                     | InboxStatus::Superseded { .. }
@@ -86,7 +89,9 @@ where
     fn admit(&self, key: InboxKey) -> Result<InboxStatus, Error> {
         let entry = self.entry(key)?;
         if !entry.is_accepted() {
-            return self.resealed(key, entry.status()?);
+            let status = self.resealed(key, entry.status()?)?;
+            self.confirm_reply_if_needed(&entry, status)?;
+            return Ok(status);
         }
         let Ok(event) = decode_admitted::<H::Event>(entry.body(), self.budget) else {
             return self.reject(key, RejectReason::Malformed);
@@ -112,7 +117,7 @@ where
                         InboxStatus::Admitted { .. } | InboxStatus::Quarantined { .. }
                     )
                 {
-                    self.confirm_effect(effect, &idempotency);
+                    self.confirm_effect(effect, &idempotency)?;
                 }
                 if let (Some(seen), Some(reconcile)) = (seen, &self.stale) {
                     reconcile(&event, seen);
@@ -124,6 +129,35 @@ where
             }
             Err(error) => Err(error),
         }
+    }
+
+    fn reconcile_entry(&self, key: InboxKey) -> Result<InboxStatus, Error> {
+        let entry = self.entry(key)?;
+        let status = self.resealed(key, entry.status()?)?;
+        self.confirm_reply_if_needed(&entry, status)?;
+        Ok(status)
+    }
+
+    fn confirm_reply_if_needed(
+        &self,
+        entry: &WebhookInbox,
+        status: InboxStatus,
+    ) -> Result<(), Error> {
+        if !matches!(
+            status,
+            InboxStatus::Admitted { .. } | InboxStatus::Quarantined { .. }
+        ) {
+            return Ok(());
+        }
+        let Ok(event) = decode_admitted::<H::Event>(entry.body(), self.budget) else {
+            return Ok(());
+        };
+        if let Some(correlation) = H::correlation(&event)
+            && let Some(idempotency) = self.answers(correlation)?
+        {
+            self.confirm_effect(correlation.effect, &idempotency)?;
+        }
+        Ok(())
     }
 
     /// The admission commit on `MAIN`, as the integration principal acting
@@ -285,8 +319,9 @@ impl<P: WebhookProgram, H: WorthWebhook, V> Mount<P, H, V> {
     }
 
     /// Reports the correlated outbound effect confirmed immediately after
-    /// the reply's admission commit; probes remain the crash-recovery path.
-    fn confirm_effect(&self, effect: u64, key: &IdempotencyKey) {
-        drop(self.home.effects().confirm_effect(effect, key));
+    /// the reply's admission commit; propagates errors so recovery retries.
+    fn confirm_effect(&self, effect: u64, key: &IdempotencyKey) -> Result<(), Error> {
+        self.home.effects().confirm_effect(effect, key)?;
+        Ok(())
     }
 }

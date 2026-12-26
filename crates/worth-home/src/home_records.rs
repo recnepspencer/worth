@@ -240,3 +240,30 @@ impl Home {
         Ok((retired, more))
     }
 }
+
+/// Builds a [`crate::PublicationWrite`] that atomically reads, transforms, and
+/// updates one permanent keyed home record inside the same WAL frame as a ref
+/// publication or branch deletion.
+pub fn keyed_record_write(
+    space: String,
+    key: Vec<u8>,
+    transform: impl Fn(Option<Vec<Value>>, worth_id::CommitId) -> Result<Option<Vec<Value>>, Error>
+        + Send
+        + Sync
+        + 'static,
+) -> crate::proposal::PublicationWrite {
+    Arc::new(move |root, commit| {
+        let address = worth_relational::keyed_record_key(&space, &key);
+        let before = root
+            .home_rows
+            .get(&address)?
+            .map(|row| row.cell().fields().map(<[Value]>::to_vec))
+            .transpose()?;
+        let current = worth_relational::keyed_fields(before, &key)?;
+        let Some(next) = transform(current, commit)? else {
+            return Ok(Vec::new());
+        };
+        let encoded = worth_relational::cell(worth_relational::keyed_row(&key, None, next)?);
+        Ok(vec![LoggedWrite::authored(address, Some(encoded))])
+    })
+}
