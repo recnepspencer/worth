@@ -175,9 +175,27 @@ fn withheld_sibling_edits_preserve_supplier_name_memo_and_causality() {
     let reading = Reading::for_rows(&key, &[])
         .with_dynamic_reads()
         .publishes(root, Parcel::AREA);
+    // A resident-only recipe cannot fall back to a durable answer.
+    let resident = Reading::for_rows(b"resident", &[]).with_dynamic_reads();
+    supplier
+        .pin()
+        .unwrap()
+        .produce::<Locate>(resident, |r| {
+            assert_eq!(
+                r.resolve_name(parent, NameSelection::AllDescendants)?,
+                ResolvedName::Exact(shown.id())
+            );
+            Ok(1)
+        })
+        .unwrap();
     let observe = || {
         let pin = supplier.pin().unwrap();
         let before = home.reading_stats::<Locate>(&pin, None).unwrap();
+        assert_eq!(
+            pin.produce::<Locate>(resident, |_| panic!("resident hit"))
+                .unwrap(),
+            1
+        );
         let impact = pin.impact(shown, Parcel::AREA, BUDGET).unwrap();
         let why = pin.why_derived(root, Parcel::AREA, BUDGET).unwrap();
         let answer = home

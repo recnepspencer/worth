@@ -35,6 +35,7 @@ mod lifecycle;
 mod memo;
 mod naming;
 mod pages;
+mod readings;
 mod regions;
 mod rows;
 mod schedule;
@@ -122,8 +123,13 @@ pub use effects::{reserve_effect, revise_effect, schedule_effect, EffectRevision
 pub use git::{
     commit_id, merge_rows, only_holder_scopes, reconcile_holders, restore_name, settle_dead_name,
     CommitGraph, CommitNode, Execution, MergeOutcome, MergeSides, SharedCounters, Snapshot,
+    WALK_BUDGET,
 };
 pub use indexes::text_policy;
+pub use readings::{
+    Candidate, ReadSession, ReadingId, ReadingKey, ReadingLease, Readings, ReadsToCompare,
+    RecipeStamp, RecordedRead, RecordedReads, Standing,
+};
 pub use regions::RowRegions;
 mod keyed;
 pub use keyed::{retention_watermark, validate_keyed_row, KeyDecision, NEVER_RETIRED};

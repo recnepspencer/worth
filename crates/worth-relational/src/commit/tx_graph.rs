@@ -158,6 +158,9 @@ impl Tx {
         let Some(placement) = locate(&mut self.rows, entity)? else {
             return Ok(Vec::new());
         };
+        if self.schema.authored_witnesses(entity.table()) {
+            self.forget_witnesses(entity)?;
+        }
         // A deleted holder's name retires while the holder is still placed,
         // so the record keeps the scope it is disclosed by. An emitted row's
         // name waits for the subjects that may still split or merge it.

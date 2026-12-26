@@ -64,7 +64,7 @@ impl Home {
             self.admit_on_head(
                 &root,
                 (target, source),
-                (source_rows, keys),
+                (source_rows, keys, &inputs.authored),
                 (options, None, &proposal),
                 &mut limits,
             )?;
@@ -87,7 +87,7 @@ impl Home {
                 self.admit_on_head(
                     &root,
                     (target, source),
-                    (source_rows, keys),
+                    (source_rows, keys, &inputs.authored),
                     (options, None, &proposal),
                     &mut Default::default(),
                 )?;
@@ -127,7 +127,7 @@ impl Home {
                     let spend = self.admit_on_head(
                         now,
                         (target, source),
-                        (source_rows, keys),
+                        (source_rows, keys, &inputs.authored),
                         judged,
                         limits,
                     )?;

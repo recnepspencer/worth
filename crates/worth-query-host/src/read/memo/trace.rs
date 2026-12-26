@@ -1,6 +1,6 @@
 //! Direct causal edges travel with the memo. Reuse still checks the full
 //! transitive dependency set, even if a child has since been evicted.
-use super::{dependencies, Confined, Error, MemoDisclosure, Pinned, Reading};
+use super::{dependencies, Confined, Error, MemoDisclosure, MemoField, Pinned, Reading};
 use crate::memo::stored;
 use crate::read::causal::value_aspect;
 use std::collections::{BTreeMap, BTreeSet};
@@ -37,21 +37,15 @@ impl<P> Confined<'_, P> {
 
     pub(super) fn record_aspect(&self, id: EntityId, aspect: SchemaAspectId) {
         if self.call.inherited.trace {
-            self.call
-                .evidence
-                .borrow_mut()
-                .inputs
-                .insert(Input::Aspect(id, aspect));
+            let pinned = self.snapshot.pinned();
+            (self.call.evidence.borrow_mut()).input(pinned, Input::Aspect(id, aspect));
         }
     }
 
     pub(super) fn record_row(&self, id: EntityId) {
         if self.call.inherited.trace {
-            self.call
-                .evidence
-                .borrow_mut()
-                .inputs
-                .insert(Input::Row(id));
+            let pinned = self.snapshot.pinned();
+            (self.call.evidence.borrow_mut()).input(pinned, Input::Row(id));
         }
     }
 }
@@ -78,13 +72,24 @@ pub(in crate::read) fn read(
             Some((out, at))
         },
         |((id, index), from), tail| -> Result<(), Error> {
-            let Some((inputs, deps)) = stored::metadata(program, tail) else {
+            let Some((inputs, fields)) = stored::metadata(program, tail) else {
                 return Ok(());
             };
-            if !dependencies::valid(pinned, &disclosure, (from, &deps), None)? {
+            if !dependencies::unmoved(pinned, &disclosure, from, &fields)? {
                 return Ok(());
             }
-            let Some(witnesses) = super::evidence::witnesses(&deps) else {
+            let read = fields.iter().filter_map(|field| {
+                let MemoField::Witness {
+                    entity,
+                    scope,
+                    needed: (builtin, domain),
+                } = field
+                else {
+                    return None;
+                };
+                Some((*entity, *scope, (*builtin, &domain[..])))
+            });
+            let Some(witnesses) = super::evidence::witnesses(read) else {
                 return Ok(());
             };
             if !view.rely_on_witnesses(witnesses)? {

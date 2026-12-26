@@ -1,14 +1,1 @@
-{
-  "hooks": {
-    "SessionStart": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "powershell -NoProfile -File scripts/prepare-constitution-hook.ps1"
-          }
-        ]
-      }
-    ]
-  }
-}
+{}

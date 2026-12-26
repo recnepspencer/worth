@@ -148,6 +148,25 @@ impl Home {
                     let touched = Touched::of(&self.shared.schema, &transition.staged);
                     self.live_postures_moved(live, transition, &touched, &mut interrupted, wakes);
                 }
+                let step = &transition.staged;
+                let changes = step.branch.and_then(|branch| {
+                    self.with_regrounded(
+                        branch,
+                        (&transition.before, &transition.after),
+                        &step.changes,
+                    )
+                    .ok()
+                });
+                self.shared
+                    .readings
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .publish(
+                        step,
+                        (&transition.before, &transition.after),
+                        &self.shared.schema,
+                        changes.as_deref(),
+                    );
                 self.notify_live(live, transition, &interrupted, wakes);
             }
         }

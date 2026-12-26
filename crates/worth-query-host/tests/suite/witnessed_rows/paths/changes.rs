@@ -297,14 +297,18 @@ fn preview_and_memo_agree_on_coverage_only_after_publication() {
     let missing = || {
         s.pin()
             .unwrap()
-            .produce::<Missing>(Reading::whole_tables(b"coverage").with_queries(), |reads| {
-                Ok(worth_id::usize_to_u64(
-                    reads.settled::<PlacedAreas>(&probe)?.into_parts().1.len(),
-                ))
-            })
+            .produce::<Missing>(
+                Reading::for_rows(b"coverage", &[]).with_queries(),
+                |reads| {
+                    Ok(worth_id::usize_to_u64(
+                        reads.settled::<PlacedAreas>(&probe)?.into_parts().1.len(),
+                    ))
+                },
+            )
             .unwrap()
     };
     assert_eq!(missing(), 0);
+    let before = home.diagnostics().reading_stats();
     let (preview, staged) = s
         .prepare_preview::<Edit, _, _>(
             Run::Fresh,
@@ -317,6 +321,11 @@ fn preview_and_memo_agree_on_coverage_only_after_publication() {
         .unwrap();
     assert_eq!(preview, 1);
     assert_eq!(missing(), 0);
+    assert_eq!(home.diagnostics().reading_stats().compared, before.compared);
     s.publish_preview(staged).unwrap();
     assert_eq!(missing(), 1);
+    assert_eq!(
+        home.diagnostics().reading_stats().compared,
+        before.compared + 1
+    );
 }

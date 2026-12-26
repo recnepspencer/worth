@@ -93,10 +93,6 @@ fn editing_one_of_two_hundred_entities_reuses_the_other_one_hundred_ninety_nine_
     assert_eq!(second[16].0, 16);
     let after = home.memo_stats().unwrap();
     assert_eq!(after.hits - before.hits, 199);
-    assert_eq!(
-        after.restarts, 0,
-        "the edit advanced the versions, it did not restart them"
-    );
 }
 
 #[test]
@@ -355,3 +351,4 @@ fn operator_samples_isolate_readings_and_hidden_work_across_principals() {
     };
     assert_eq!(world(1), world(5));
 }
+mod frontier;

@@ -55,14 +55,19 @@ struct Slot {
 impl Evidence {
     /// Merges what the demands left, in demand order. A serial loop never
     /// reaches the ones after its refusal, and they leave nothing.
-    fn gather(&mut self, slots: impl Iterator<Item = Slot>, refused: Option<&Refused>) {
+    fn gather(
+        &mut self,
+        pinned: &super::Pinned,
+        slots: impl Iterator<Item = Slot>,
+        refused: Option<&Refused>,
+    ) {
         let reached = refused
             .and_then(|refused| refused.at)
             .map_or(usize::MAX, |at| at.saturating_add(1));
         for slot in slots.take(reached) {
             let left = slot.left.into_inner();
             if let Some(left) = left.unwrap_or_else(PoisonError::into_inner) {
-                self.merge(left);
+                self.merge(pinned, left);
             }
         }
     }
@@ -162,7 +167,11 @@ impl<P> Confined<'_, P> {
             let answers = work.map_ordered_checked(&demands, run, |(.., slot)| settle(&slot.run));
             self.call.suspended.set(false);
             let slots = demands.into_iter().map(|(.., slot)| slot);
-            (self.call.evidence.borrow_mut()).gather(slots, answers.as_ref().err());
+            (self.call.evidence.borrow_mut()).gather(
+                &self.root.pinned,
+                slots,
+                answers.as_ref().err(),
+            );
             answers.map_err(|refused| refused.error)
         })
     }

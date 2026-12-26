@@ -34,7 +34,7 @@ pub enum NameSelection<'a> {
 
 /// Operands for the same resolver, borrowed for immediate reads and owned
 /// for durable comparisons. A stored side cannot mint a checked split label.
-#[derive(Clone, Eq, Ord, PartialEq, PartialOrd)]
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub enum ResolutionSelection<C = Vec<EntityId>> {
     Exact,
     AllDescendants,
