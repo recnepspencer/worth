@@ -11,6 +11,7 @@ use worth_relational::MemoCursor;
 use worth_value::Value;
 
 use super::waits::Waits;
+use super::Dependency;
 use crate::Error;
 
 /// How many memoized outputs one home keeps, resident and durable. A
@@ -86,31 +87,6 @@ pub(crate) struct Cached {
     pub(crate) from: worth_id::CommitId,
     pub(crate) value: Value,
     pub(crate) dependencies: BTreeSet<Dependency>,
-}
-
-/// A registered predicate. All pages of one call share its operands.
-#[derive(Clone, Copy, Eq, Ord, PartialEq, PartialOrd)]
-pub(crate) enum Selector {
-    Spatial(&'static str),
-    Query(&'static str),
-}
-
-/// Owned footprint descriptions survive eviction of every child entry.
-#[derive(Clone, Eq, Ord, PartialEq, PartialOrd)]
-pub(crate) enum Dependency {
-    Reading {
-        producer: &'static str,
-        relation: Option<&'static str>,
-        rows: Option<Vec<worth_id::EntityId>>,
-    },
-    Incident {
-        relation: &'static str,
-        owner: worth_id::EntityId,
-        incoming: bool,
-        limit: usize,
-    },
-    Output(&'static str, worth_id::EntityId),
-    Predicate(Selector, Vec<u8>),
 }
 
 struct Entry {

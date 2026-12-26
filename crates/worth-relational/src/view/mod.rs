@@ -33,6 +33,7 @@ mod reveal;
 mod settled;
 mod tx_view;
 mod walks;
+mod witnessed;
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
@@ -54,7 +55,7 @@ pub use branch_rights::require_branch_right;
 pub use causal::{CausalField, DerivedCauseTree, ImpactReport};
 pub use class_owner::ClassOwner;
 pub use commit_meta::{CommitLog, DisclosedCommit};
-pub use diff::RowDiff;
+pub use diff::{AspectChange, RowDiff};
 pub use fields::{disclosable, DisclosedFields};
 pub use footprint::WatchFootprint;
 pub use fresh_auth::StepUp;
@@ -165,7 +166,7 @@ impl ReadView {
             None => head.clone(),
         };
         Ok(Self {
-            observed: relation_bound(schema.policy()).then(Arc::default),
+            observed: schema.rechecks_rows().then(Arc::default),
             schema,
             root,
             branch,

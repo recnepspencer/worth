@@ -13,7 +13,7 @@ mod names;
 mod ranks;
 mod reads;
 mod rows;
-pub use rows::{Emit, Endpoint, NamePlan, RowSet, Slot};
+pub use rows::{Emit, Endpoint, NamePlan, RowSet, Slot, WitnessedRows};
 
 use std::any::TypeId;
 use std::collections::BTreeMap;
@@ -43,6 +43,7 @@ pub(crate) enum Production {
     Scalar,
     Rows,
     TerminalRows(u16),
+    WitnessedRows,
 }
 
 struct Registration {
@@ -327,7 +328,12 @@ impl ProducerRegistry {
         }
         for target in decl.emitted() {
             if let Some(entity) = program.entity(target) {
-                derived = derived.emits(entity.table()).disclose_emissions();
+                derived = derived.emits(entity.table());
+                if *production == Production::WitnessedRows {
+                    derived = derived.witnessed_rows();
+                    continue;
+                }
+                derived = derived.disclose_emissions();
                 if let Some(class) = entity.disclosure_owner() {
                     let layout = layouts
                         .get(&entity.table())

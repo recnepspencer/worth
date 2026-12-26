@@ -246,6 +246,9 @@ impl Tx {
     }
     /// Makes branch entity `from` reference global record `record`.
     pub fn reference_record(&mut self, from: EntityId, record: EntityId) -> Result<(), Error> {
+        if self.schema.witnessed(from.table()) {
+            return Err(Error::Schema("a settled row references no record"));
+        }
         self.hold_record(record)?;
         Edge {
             kind: RECORD_REFERENCE,

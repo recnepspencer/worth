@@ -5,7 +5,7 @@
 
 use worth_authz::{
     Ability, Audience, Authorizer, DisclosedRow, Disclosure, Error, FactReader, FieldRef, Grant,
-    GrantTarget, PrincipalStatus, RelationKind, RowRef, RowShape,
+    GrantTarget, PrincipalStatus, RelationKind, RowRef, RowShape, Witnessing,
 };
 use worth_expr::{
     AdmittedExpression, ExpressionDraft, ExpressionFunctionCatalog, ExpressionProfile,
@@ -34,6 +34,14 @@ struct Facts(Vec<Grant>);
 impl FactReader for Facts {
     fn principal_status(&self, _: EntityId) -> PrincipalStatus {
         PrincipalStatus::Active
+    }
+
+    fn witnesses(&self, _: RowRef, _: &mut Vec<EntityId>) -> Result<Witnessing, Error> {
+        Ok(Witnessing::Own)
+    }
+
+    fn placement(&self, _: EntityId) -> Result<Option<ScopeKey>, Error> {
+        Ok(Some(SCOPE))
     }
 
     fn groups_of(&self, _: EntityId, _: &mut Vec<EntityId>) {}

@@ -4,6 +4,7 @@
 //! and diffs and hands them in.
 
 mod clock;
+mod dependency;
 mod stats;
 pub use stats::ProducerStats;
 pub(crate) use stats::Selection;
@@ -13,6 +14,7 @@ mod versions;
 mod waits;
 
 pub(crate) use clock::{Audience, FootprintClock};
-pub(crate) use store::{Cached, Dependency, FlightKey, Lookup, MemoStore, Selector};
+pub(crate) use dependency::{Dependency, Selector};
+pub(crate) use store::{Cached, FlightKey, Lookup, MemoStore};
 pub use store::{MemoBudget, MemoStats};
 pub(crate) use versions::{Cell, Changes, Versions};

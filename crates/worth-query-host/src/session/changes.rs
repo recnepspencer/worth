@@ -2,10 +2,13 @@
 //! streams use the same row classification.
 
 use std::collections::BTreeMap;
+use std::ops::ControlFlow;
 
 use worth_id::{EntityId, SchemaAspectId};
 use worth_query_decl::FieldId;
-use worth_relational::{ClassOwner, EdgeChangeKind, LandedOwner, ReadView, RowDiff, PRESENCE};
+use worth_relational::{
+    AspectChange, ClassOwner, EdgeChangeKind, LandedOwner, ReadView, RowDiff, PRESENCE,
+};
 
 use crate::home::Core;
 use crate::{Error, PinnedSnapshot, PreviewSnapshot};
@@ -105,14 +108,16 @@ impl<P> PinnedSnapshot<P> {
             for diff in diffs {
                 rows.note(&pinned.core, &diff);
             }
-            rows.between(from, to)
+            rows.between(|entities| Ok((from.class_owners(entities)?, to.class_owners(entities)?)))
         })
     }
 }
 
-/// The program rows `view` shows changed since the view `from` of the same
-/// principal, in entity order. Bound the aspect buffer first, then
-/// charge the grouped rows and their field lists to the byte window.
+/// The program rows changed since the view `from` of the same principal, in
+/// entity order, each commit judged as it read while it was the head: a row
+/// told then is told removed once a witness has left. Names no value. Bound
+/// the aspect buffer first, then charge the grouped rows and their field
+/// lists to the byte window.
 pub(crate) fn changes_between(
     core: &Core,
     view: &ReadView,
@@ -121,14 +126,24 @@ pub(crate) fn changes_between(
 ) -> Result<Option<Vec<RowChange>>, Error> {
     let limit = bytes / size_of::<FieldId>();
     let mut rows = RowChanges::default();
-    let within = view.diff_from_within(from, None, limit, &mut |diff| {
-        rows.note(core, &diff);
-        Ok(())
+    // Only a run past the limit fills a page one longer than it.
+    let mut changed: Vec<AspectChange> = Vec::new();
+    view.changed_aspect_pages(from, None, limit.saturating_add(1), |page| {
+        changed = page;
+        Ok::<_, Error>(ControlFlow::Break(()))
     })?;
-    if !within {
+    if changed.len() > limit {
         return Ok(None);
     }
-    let changes = rows.between(from, view)?;
+    for row in changed {
+        rows.note_row(core, (row.entity, row.aspect), (row.before, row.after));
+    }
+    let changes = rows.between(|entities| {
+        Ok((
+            from.class_owners_then(entities)?,
+            view.class_owners_then(entities)?,
+        ))
+    })?;
     let mut used = std::mem::size_of_val(changes.as_slice());
     for change in &changes {
         if let ChangeKind::Updated { fields } = &change.kind {
@@ -137,6 +152,9 @@ pub(crate) fn changes_between(
     }
     Ok((used <= bytes).then_some(changes))
 }
+
+/// The class owners of the same rows, before and after.
+type Sides = (Vec<Option<ClassOwner>>, Vec<Option<ClassOwner>>);
 
 /// The program rows a run of aspect-row diffs changed, as they accrue.
 #[derive(Default)]
@@ -181,16 +199,15 @@ impl RowChanges {
         }
     }
 
-    /// The changes with each side's owner resolved on that side's view.
+    /// The changes with the owners `resolve` finds on each side.
     fn between(
         self,
-        from: &ReadView,
-        to: &ReadView,
+        resolve: impl FnOnce(&[EntityId]) -> Result<Sides, worth_relational::Error>,
     ) -> Result<Vec<RowChange>, worth_relational::Error> {
         let entities: Vec<EntityId> = self.0.keys().copied().collect();
-        let before = from.class_owners(&entities)?;
+        let (before, after) = resolve(&entities)?;
         // `attributed` visits the changes in this same entity order.
-        let mut owners = before.into_iter().zip(to.class_owners(&entities)?);
+        let mut owners = before.into_iter().zip(after);
         Ok(self.attributed(|_| owners.next().unwrap_or_default()))
     }
 
