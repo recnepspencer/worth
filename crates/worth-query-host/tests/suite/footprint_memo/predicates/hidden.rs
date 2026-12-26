@@ -189,6 +189,45 @@ fn a_newer_old_pin_variant_does_not_expose_a_hidden_edit() {
     assert_eq!(world(false), world(true));
 }
 
+/// One reading of 65,537 distinct boxes, more than it may record apart.
+/// Every run must leave the whole index as its only recorded read.
+fn overflowing_boxes(
+    home: &Home<Shop>,
+    reader: &Session<Shop>,
+    runs: &std::cell::Cell<u64>,
+) -> u64 {
+    let diag = home.diagnostics();
+    reader
+        .pin()
+        .unwrap()
+        .produce::<Measure>(Reading::for_rows(b"empty boxes", &[]).with_queries(), |r| {
+            runs.set(runs.get() + 1);
+            let before = diag.reading_stats().read_units;
+            let mut hits = 0;
+            for i in 0..65537 {
+                let x = f64::from(i);
+                let area = SpatialBox::new([x, 0., 0.], [x, 1., 1.]).unwrap();
+                hits += r.probe::<Areas>(&IndexProbe::overlapping(area)?)?.len() as u64;
+            }
+            assert_eq!(diag.reading_stats().read_units, before + 1);
+            Ok(hits)
+        })
+        .unwrap()
+}
+
+#[test]
+fn empty_spatial_probes_release_operands_and_track_an_insert() {
+    let home = open(&RamDisk::new());
+    let writer = home.session(principal(&home, "writer", EDITOR)).unwrap();
+    let reader = home.session(principal(&home, "reader", EDITOR)).unwrap();
+    let runs = std::cell::Cell::new(0);
+    let read = || overflowing_boxes(&home, &reader, &runs);
+    assert_eq!((read(), read(), runs.get()), (0, 0, 1));
+    assert_eq!(home.diagnostics().reading_stats().read_units, 1);
+    edit(&writer, |d| d.insert(solid(1., 1)));
+    assert_eq!((read(), read(), runs.get()), (1, 1, 2));
+}
+
 #[test]
 fn empty_spatial_probes_release_operands_and_track_an_owner_move() {
     let home = open(&RamDisk::new());
@@ -202,35 +241,11 @@ fn empty_spatial_probes_release_operands_and_track_an_owner_move() {
     );
     let writer = home.session(actor).unwrap();
     let reader = home.session(principal(&home, "reader", EDITOR)).unwrap();
-    let diag = home.diagnostics();
+    let id = edit(&writer, |d| d.insert(solid(1., 1)));
     let runs = std::cell::Cell::new(0);
-    let read = || {
-        reader
-            .pin()
-            .unwrap()
-            .produce::<Measure>(Reading::for_rows(b"empty boxes", &[]).with_queries(), |r| {
-                runs.set(runs.get() + 1);
-                let before = diag.reading_stats().read_units;
-                let mut hits = 0;
-                for i in 0..65537 {
-                    let x = f64::from(i);
-                    let area = SpatialBox::new([x, 0., 0.], [x, 1., 1.]).unwrap();
-                    hits += r.probe::<Areas>(&IndexProbe::overlapping(area)?)?.len() as u64;
-                }
-                assert_eq!(diag.reading_stats().read_units, before + 1);
-                Ok(hits)
-            })
-            .unwrap()
-    };
-    assert_eq!(read(), 0);
-    assert_eq!(diag.reading_stats().read_units, 1);
-    // Leave a second hit visible after the move, so neither earlier variant
-    // can answer the final pin.
-    let id = edit(&writer, |d| {
-        d.insert(solid(2., 1))?;
-        d.insert(solid(1., 1))
-    });
-    assert_eq!((read(), read(), runs.get()), (2, 2, 2));
+    let read = || overflowing_boxes(&home, &reader, &runs);
+    assert_eq!((read(), read(), runs.get()), (1, 1, 1));
+    assert_eq!(home.diagnostics().reading_stats().read_units, 1);
     edit(&writer, |d| d.move_scope(id, private));
-    assert_eq!((read(), read(), runs.get()), (1, 1, 3));
+    assert_eq!((read(), read(), runs.get()), (0, 0, 2));
 }
