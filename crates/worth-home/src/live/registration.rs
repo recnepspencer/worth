@@ -1,6 +1,7 @@
 //! One region posting per selected interval, under the live registry lock.
 use super::{AuthorityPosture, Reader, Subscription, Watch};
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::{Arc, Mutex};
 use worth_id::TableId;
 use worth_ptree::{HeapNodeStore, RegionEdit, RegionIndex};
 use worth_relational::{RowRegions, Schema, Selector, SelectorSource, WatchFootprint};
@@ -163,12 +164,29 @@ pub struct LiveDispatch {
     pub widened: u64,
 }
 
+/// A diagnostic reader retains only the totals, never a Home writer lease.
+#[derive(Clone, Default)]
+pub struct DispatchMeter(Arc<Mutex<LiveDispatch>>);
+
+impl DispatchMeter {
+    pub fn snapshot(&self) -> LiveDispatch {
+        *self.0.lock().unwrap_or_else(|err| err.into_inner())
+    }
+
+    pub(super) fn record(&self, delta: LiveDispatch) {
+        let mut total = self.0.lock().unwrap_or_else(|err| err.into_inner());
+        total.judged += delta.judged;
+        total.widened += delta.widened;
+    }
+}
+
 impl super::Home {
-    pub fn live_dispatch(&self) -> LiveDispatch {
+    pub fn dispatch_meter(&self) -> DispatchMeter {
         self.shared
             .live
             .lock()
             .unwrap_or_else(|err| err.into_inner())
             .dispatch
+            .clone()
     }
 }

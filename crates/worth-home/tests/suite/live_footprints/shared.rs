@@ -321,17 +321,18 @@ fn an_exhausted_inheritance_walk_widens_its_position_and_leaves_the_next_edit_ex
         page.narrow(by_label(key)).unwrap();
         page
     });
-    let before = home.live_dispatch();
+    let meter = home.dispatch_meter();
+    let before = meter.snapshot();
     home.act(MAIN, |tx| tx.put(uncertain, NOTE, vec![Value::Int(9)]))
         .unwrap();
-    let after = home.live_dispatch();
+    let after = meter.snapshot();
     assert_eq!(after.widened - before.widened, 3);
     for page in &pages {
         assert_eq!(page.poll().unwrap().lagged, 1);
     }
     home.act(MAIN, |tx| tx.put(clear, NOTE, vec![Value::Int(7)]))
         .unwrap();
-    assert_eq!(home.live_dispatch().judged - after.judged, 1);
+    assert_eq!(meter.snapshot().judged - after.judged, 1);
     assert_eq!(
         pages.map(|page| page.poll().unwrap().changes.len()),
         [1, 0, 0]

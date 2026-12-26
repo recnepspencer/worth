@@ -328,7 +328,7 @@ impl<P> Home<P> {
     /// The home's diagnostic feeds.
     pub fn diagnostics(&self) -> Diagnostics {
         Diagnostics::new(
-            self.core.rel.clone(),
+            self.core.rel.dispatch_meter(),
             self.core.transactions.clone(),
             self.core.lowered.clone(),
         )
