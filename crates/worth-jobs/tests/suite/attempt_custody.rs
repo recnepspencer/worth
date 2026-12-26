@@ -89,3 +89,50 @@ fn quarantined_blob_opens_on_the_intake_alone() -> Test {
     assert_eq!(data, b"review me");
     Ok(())
 }
+
+#[derive(worth_query_decl::WorthSchema)]
+#[worth(entity = "desk.worker", principal)]
+pub struct Worker {
+    pub active: bool,
+}
+
+#[derive(worth_query_decl::WorthSchema)]
+#[worth(entity = "desk.published", witnessed)]
+pub struct Published {
+    pub data: Option<worth_query_decl::BlobField<RenderOutput>>,
+}
+
+#[test]
+fn admission_attaches_the_worker_ticket_under_its_placed_agent_and_input() -> Test {
+    use super::world::{Attach, Rendering};
+    let s = Staging::new()?;
+    let agent = s.w.people.robot;
+    let input = s
+        .session(agent)?
+        .act::<Attach, _>(worth_query_host::Run::Fresh, agent, None, |d| {
+            d.in_scope(SCOPE)
+                .place_principal(agent, Worker { active: true })?;
+            d.insert(Rendering { pages: 2 })
+        })?
+        .executed()?
+        .0;
+    let lease = s.leases::<Export>(&[1], s.w.workload())?.remove(0);
+    let jobs = &s.w.jobs;
+    let token = jobs.verify(&lease)?;
+    let (blob, _) = jobs.upload::<Export>(&token, b"worker output")?;
+    let mut row = None;
+    jobs.complete_job::<Export>(token, &blob, |d, blob, tickets| {
+        let id = d.insert_witnessed(b"output", Published { data: None }, &[input.id()])?;
+        d.attach_blob(id, Published::DATA, tickets.resolve(*blob)?)?;
+        row = Some(id);
+        Ok(())
+    })?;
+    let mut data = Vec::new();
+    s.session(s.w.people.reader)?
+        .pin()?
+        .open_blob(row.ok_or("missing output")?, Published::DATA)?
+        .ok_or("missing attachment")?
+        .read_to_end(&mut data)?;
+    assert_eq!(data, b"worker output");
+    Ok(())
+}

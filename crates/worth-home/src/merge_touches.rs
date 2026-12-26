@@ -240,7 +240,12 @@ impl Writes {
         keys: &BTreeSet<RowKey>,
         sides: [&RowSpace; 2],
     ) -> Result<(), Error> {
+        let mut actions = BTreeSet::new();
         visit(keys, sides, |row, target, holder| {
+            if schema.authored_witnesses(row.entity().table()) {
+                actions.insert(row.entity());
+                return;
+            }
             let ability =
                 target.and_then(|kind| schema.relation(kind).ok()?.required_target_ability());
             let needed = self.required.entry(row).or_insert(Rights::NONE);
@@ -248,7 +253,26 @@ impl Writes {
             if holder || ability.is_some() {
                 *needed = needed.with(Ability::Read);
             }
-        })
+        })?;
+        for row in actions {
+            for side in sides {
+                if let Some((subject, witnesses)) = side.witnessed_action(row)? {
+                    for witness in witnesses {
+                        for placement in sides {
+                            if let Some(at) = placement.placement(witness)? {
+                                let at = RowRef::new(witness, at.scope);
+                                let rights = self.required.entry(at).or_insert(Rights::NONE);
+                                *rights = rights.with(Ability::Read);
+                                if subject == witness {
+                                    *rights = rights.with(Ability::Write);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Ok(())
     }
     pub(super) fn touched(&self) -> Vec<RowRef> {
         self.required.keys().copied().collect()

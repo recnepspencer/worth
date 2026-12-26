@@ -1,6 +1,6 @@
 //! One directed reconciliation for picking, reapplying and reverting.
 use super::{custody_admits, ReplayAs, Replayed};
-use crate::merge_touches::{restamp_again, touched_rows, Changes};
+use crate::merge_touches::{restamp_again, touched_rows, Changes, Writes};
 use crate::source_read::{read_protected, read_source};
 use crate::{Error, Home};
 use std::collections::BTreeSet;
@@ -127,7 +127,7 @@ impl Home {
                     judged.to_mut().remove(&write.key);
                 }
             }
-            let rows = touched_rows(&judged, sides)?;
+            let rows = Writes::merging(tx.schema(), &judged, sides)?.touched();
             let reader = reader_on(by, self.now()?);
             read_source(&mut tx, reader, &root.head(by.source)?.snapshot.rows, &rows)?;
             if tx.schema().has_floors() {

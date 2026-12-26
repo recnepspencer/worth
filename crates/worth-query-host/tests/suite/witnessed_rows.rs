@@ -2,6 +2,7 @@
 //! all three. To anyone else every door answers as if it never settled.
 
 mod access_table;
+mod authored;
 mod live_pages;
 mod memos;
 mod paths;
@@ -17,6 +18,7 @@ use worth_query_host::{
 };
 
 use super::fixture::{config, entrant, grant};
+use authored::{Chunk, Chunks};
 
 const OWNERS: [ScopeKey; 3] = [scope(31), scope(32), scope(33)];
 /// Two more places: one the reader may be granted and one it never is.
@@ -63,16 +65,16 @@ pub struct ClashCount;
 pub struct Report;
 
 #[derive(WorthAction)]
-#[worth(action = "yard.edit", writes(Part))]
+#[worth(action = "yard.edit", writes(Part, Chunk))]
 pub struct Edit {}
 
 worth_program! {
     pub struct Yard;
     name: "yard.core",
-    entities: [Part, Clash],
+    entities: [Part, Clash, Chunk],
     actions: [Edit],
     producers: [Meet, ClashCount, Report],
-    queries: [Clashes],
+    queries: [Clashes, Chunks],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

@@ -252,15 +252,25 @@ impl Schema {
         self.producer(aspect).is_some()
     }
 
+    /// Whether an action supplies this table’s witness lists.
+    pub fn authored_witnesses(&self, table: TableId) -> bool {
+        self.0.authored_witnesses.contains(&table)
+    }
+
+    pub(crate) fn has_authored_witnesses(&self) -> bool {
+        !self.0.authored_witnesses.is_empty()
+    }
+
     /// Whether the rows of `table` are disclosed by their witnesses.
     pub(crate) fn witnessed(&self, table: TableId) -> bool {
         let output = self.emitter(table);
-        output.is_some_and(|output| self.producer(output).is_some_and(|(_, d)| d.witnessed))
+        self.authored_witnesses(table)
+            || output.is_some_and(|output| self.producer(output).is_some_and(|(_, d)| d.witnessed))
     }
 
     /// Whether any row can be disclosed by its witnesses.
     pub(crate) fn has_witnessed_rows(&self) -> bool {
-        self.derived().iter().any(|decl| decl.witnessed)
+        self.has_authored_witnesses() || self.derived().iter().any(|decl| decl.witnessed)
     }
 
     pub(crate) fn rank_field(&self, table: TableId) -> Option<SchemaAspectId> {
@@ -354,6 +364,15 @@ impl Schema {
         authored: bool,
     ) -> Result<bool, Error> {
         use crate::rows::{ClusterSpec, RowMergeMode};
+        if key.cluster() == crate::rows::SystemCluster::Witnesses.id() {
+            return Ok(false);
+        }
+        if !authored
+            && self.authored_witnesses(key.entity().table())
+            && (key.bundled() || *key == crate::rows::directory_key(key.entity()))
+        {
+            return Ok(false);
+        }
         if authored {
             return Ok(true);
         }

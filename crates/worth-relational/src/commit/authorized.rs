@@ -143,6 +143,7 @@ pub(super) fn authorize<'t>(
     // value must refuse exactly as any other write would, or its silent success would confirm a
     // guessed value. Seal judges the complete write set, the commit's own births among it: each
     // row is one this commit writes.
+    let mut witnessed = BTreeSet::new();
     let (mut written, mut linked) = (BTreeSet::new(), BTreeSet::new());
     for key in tx.schema.admission_keys(&tx.rows)? {
         // Maintenance only changes a holder's recorded scope or advances
@@ -152,6 +153,14 @@ pub(super) fn authorize<'t>(
         }
         if crate::naming::is_lineage_row(&key) {
             authorize_holders(tx, &key, &mut written, &mut linked)?;
+            continue;
+        }
+        if tx.schema.authored_witnesses(key.entity().table())
+            && (key.bundled() || key == directory_key(key.entity()))
+        {
+            if witnessed.insert(key.entity()) {
+                tx.admit_witnessed(key.entity())?;
+            }
             continue;
         }
         let needed = row_needs(tx, &key);

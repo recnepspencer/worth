@@ -1,4 +1,4 @@
-//! The rows whose rights disclose a row. An authored row answers for
+//! The rows whose rights disclose a row. An ordinary row answers for
 //! itself. A settled one shows only what the audience may read on every row
 //! it was settled from, so one hidden witness makes it look never written.
 
@@ -9,7 +9,7 @@ use crate::rebac::Access;
 use crate::Error;
 
 /// What nobody holds on a settled row, whatever they hold on its witnesses:
-/// its producer alone writes it.
+/// writes are admitted separately on the subject or owned by a producer.
 const UNHELD: Rights = Rights::BRANCH_LIFECYCLE.with(Ability::Write);
 
 /// The rows one disclosure decision rests on.

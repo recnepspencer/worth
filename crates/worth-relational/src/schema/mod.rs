@@ -54,6 +54,7 @@ struct Catalog {
     sensitive: bool,
     program_name: Option<&'static str>,
     tables: BTreeSet<TableId>,
+    authored_witnesses: BTreeSet<TableId>,
     aspects: Arc<BTreeMap<SchemaAspectId, AspectDecl>>,
     relations: BTreeMap<u32, RelationDecl>,
     links: BTreeMap<TableId, Vec<(u32, SchemaAspectId, bool)>>,

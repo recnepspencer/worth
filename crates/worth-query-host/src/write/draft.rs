@@ -165,6 +165,7 @@ impl<P, A> EditStage<'_, P, A> {
             | Placement::Owner
             | Placement::Child(_)
             | Placement::KeyedChild(_, _)
+            | Placement::Witnessed(_, _)
             | Placement::ByKey(_) => None,
         };
         let empty = vec![None; layout.fields.len()];
@@ -185,6 +186,9 @@ impl<P, A> EditStage<'_, P, A> {
                 self.tx.insert(id, self.scope)?;
                 id
             }
+            Placement::Witnessed(key, witnesses) => {
+                self.tx.insert_witnessed(layout.table, key, witnesses)?
+            }
             Placement::ByKey(key) => self.tx.insert_keyed(layout.table, self.scope, key)?,
         };
         self.apply(layout, entity, prepared)?;
@@ -199,6 +203,7 @@ pub(super) enum Placement<'k> {
     Child(EntityId),
     KeyedChild(EntityId, &'k [u8]),
     Principal(EntityId),
+    Witnessed(&'k [u8], &'k [EntityId]),
     ByKey(&'k [u8]),
 }
 

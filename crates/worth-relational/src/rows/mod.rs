@@ -33,8 +33,8 @@ pub use codec::{
     ReferenceMarkerRow, TagRow, UniqueClaimRow,
 };
 pub(crate) use codec::{
-    ownership, witness_back, witness_records, EffectProgress, KeptMerge, KeyedReceiptRow,
-    OwnershipRow, PayloadCell, RetentionRow, RootRank, ScheduleRow,
+    ownership, witness_back, witness_basis, witness_records, EffectProgress, KeptMerge,
+    KeyedReceiptRow, OwnershipRow, PayloadCell, RetentionRow, RootRank, ScheduleRow,
 };
 pub use codec::{EffectDisposition, LeaseState};
 pub use draft::Draft;
