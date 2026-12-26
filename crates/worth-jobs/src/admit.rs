@@ -150,11 +150,8 @@ pub(crate) fn opened<P: JobProgram, A: WorthAction>(
     d.require_before(attempt.expires_at)?;
     let key = token.job().key()?;
     let run = d.record::<JobRun>(&key)?.ok_or(Error::UnknownJob)?;
-    if run.completed_by(attempt) {
-        return match run.landed(digest) {
-            true => Ok(None),
-            false => Err(Error::JobEnded),
-        };
+    if run.replays(attempt, digest) {
+        return Ok(None);
     }
     run.require_live(attempt)?;
     d.require_current_effect(token.effect(), run.origin())?;
@@ -222,7 +219,7 @@ impl<P: JobProgram> Inner<P> {
         {
             return Err(Error::LeaseRefused);
         }
-        if run.completed_by(&attempt) {
+        if run.replays(&attempt, digest) {
             let agent = self
                 .home
                 .session(token.agent())?
@@ -231,10 +228,7 @@ impl<P: JobProgram> Inner<P> {
                 .branches()
                 .switch(token.origin())
                 .map_err(|_| Error::RefusedAuthority)?;
-            return match run.landed(digest) {
-                true => Ok(Gate::Landed(attempt, run.intake())),
-                false => Err(Error::JobEnded),
-            };
+            return Ok(Gate::Landed(attempt, run.intake()));
         }
         run.require_live(&attempt)?;
         if run.effect() != token.effect() {

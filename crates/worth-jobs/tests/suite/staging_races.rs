@@ -278,3 +278,30 @@ fn admissions_racing_one_below_the_cap_never_exceed_it() -> Test {
     assert_eq!(s.open(BULK)?.len(), 8);
     Ok(())
 }
+
+#[test]
+fn a_conflicting_result_stays_ended_after_the_importer_loses_access() -> Test {
+    let s = Staging::new()?;
+    let lease = s.imported::<Import>(&[1])?.remove(0);
+    let receipt = s.complete::<Import>(&lease, 1)?;
+    let intake = receipt.intake.ok_or("missing intake")?;
+    s.w.home.governance().deactivate_principal(s.importer)?;
+    assert!(matches!(
+        s.complete::<Import>(&lease, 2),
+        Err(Error::JobEnded)
+    ));
+    assert!(matches!(
+        s.complete::<Import>(&lease, 1),
+        Err(Error::RefusedAuthority)
+    ));
+    assert_eq!(
+        s.status(receipt.job)?,
+        JobStatus::Quarantined {
+            attempt: receipt.attempt,
+            branch: intake,
+        }
+    );
+    assert_eq!(s.pages_on(intake)?, [1]);
+    assert!(s.pages_on(MAIN)?.is_empty());
+    Ok(())
+}

@@ -197,11 +197,15 @@ impl JobRun {
         live.then_some(()).ok_or(Error::StaleAttempt)
     }
 
-    /// Whether `attempt`'s result is the one that landed.
-    pub(crate) fn completed_by(&self, attempt: &Attempt) -> bool {
+    /// Only the same attempt and output may replay a completed job.
+    pub(crate) fn replays(&self, attempt: &Attempt, digest: [u8; 32]) -> bool {
         self.state == COMPLETED
             && self.attempt == attempt.generation
             && self.expires_at == attempt.expires_at
+            && self
+                .result
+                .as_ref()
+                .is_some_and(|landed| landed.as_bytes() == digest)
     }
 
     /// Issues the lease of attempt `generation` of effect `effect`, until
@@ -263,13 +267,6 @@ impl JobRun {
             COMPLETED => self.intake.map(BranchId::new),
             _ => None,
         }
-    }
-
-    /// Whether the result that landed has digest `result`.
-    pub(crate) fn landed(&self, result: [u8; 32]) -> bool {
-        self.result
-            .as_ref()
-            .is_some_and(|landed| landed.as_bytes() == result)
     }
 
     pub(crate) fn refuse(&mut self) {

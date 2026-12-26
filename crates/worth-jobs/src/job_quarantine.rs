@@ -127,7 +127,7 @@ impl<P: JobProgram> Inner<P> {
             let mut run = d
                 .record::<JobRun>(&token.job().key()?)?
                 .ok_or(Error::UnknownJob)?;
-            if run.completed_by(attempt) && run.landed(digest) {
+            if run.replays(attempt, digest) {
                 return Ok::<_, Error>(false);
             }
             run.require_live(attempt)?;

@@ -91,7 +91,7 @@
 // - crates/worth-jobs/src/dispatch.rs: enqueue, EnqueuesJob::stage;
 // - crates/worth-jobs/src/serve.rs: dispatch, reconcile;
 // - crates/worth-jobs/src/record.rs: JobRun::issue, probe, require_live,
-//   completed_by, complete, refuse;
+//   replays, complete, refuse;
 // - crates/worth-jobs/src/admit.rs: JobHost::complete_job, opened,
 //   Inner::gate, Inner::admitted;
 // - crates/worth-jobs/src/lease.rs: JobLeaseToken::verify, LeaseTerms::sign;

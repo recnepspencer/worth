@@ -239,8 +239,22 @@ fn land(w: &mut World, i: usize, approved: bool) {
 }
 
 fn close(w: &mut World, intake: BranchId) {
-    let j = w.jobs.iter_mut().find(|j| j.intake == Some(intake));
-    j.expect("the intake's job").closed = true;
+    let job = w
+        .jobs
+        .iter()
+        .position(|j| j.intake == Some(intake))
+        .expect("the intake's job");
+    w.jobs[job].closed = true;
+    // Replay while the receipt is still accessible. A later random draw
+    // may instead hit expiry, deactivation or a new recovery epoch.
+    let (attempt, pages) = w.jobs[job].landed.expect("a staged result");
+    if w.agent_active(&w.jobs[job])
+        && let Some(i) = w.leases.iter().position(|l| {
+            l.job == job && l.attempt == attempt && l.epoch == w.epoch && w.now() < l.expires
+        })
+    {
+        complete(w, i, pages);
+    }
 }
 
 mod worker;
