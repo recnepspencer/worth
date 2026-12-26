@@ -80,6 +80,7 @@ impl ProducerRegistry {
                 start: inputs.start,
                 members: inputs.members,
                 inward: inputs.path.inward.kind().get(),
+                row_version: inputs.path.row.layout().version(),
                 depth: inputs.path.max_depth,
                 partition: inputs.path.row.partition(),
                 fields: inputs
@@ -101,6 +102,7 @@ impl ProducerRegistry {
                 Ok(DerivedOutput::Absent)
             })
             .emits(W::Row::SETTLED.layout().table())
+            .with_version(W::PATHS.version)
             .paths(binding);
             for (_, link) in links {
                 derived = derived.linked_input(link);
@@ -222,12 +224,15 @@ impl<W: WorthPathProducer> PathReads<'_, W> {
         {
             return self.denied();
         }
-        let aspect = layout.aspect_of(field.index()).map_err(refusal)?;
-        let values = (self.fetch)(Request::Field(witness.id(), aspect))?;
-        if let Some(Value::Entity(id)) = values.first() {
+        let Some(slot) = layout.slots.get(field.index()) else {
+            return self.denied();
+        };
+        let cell = (self.fetch)(Request::Field(witness.id(), slot.aspect))?;
+        let value = slot.value(&cell).map_err(refusal)?;
+        if let Some(Value::Entity(id)) = &value {
             self.references.insert(*id);
         }
-        T::read_slot(values.first(), field.name()).map_err(refusal)
+        T::read_slot(value.as_ref(), field.name()).map_err(refusal)
     }
     pub fn linked_field<R: WorthRelation, T: FieldType, const I: u16>(
         &mut self,
@@ -282,7 +287,13 @@ impl<W: WorthPathProducer> PathReads<'_, W> {
 
 fn fetch(reads: &mut DerivedReads<'_, '_>, request: Request) -> Result<Vec<Value>, Unproduced> {
     let value = match request {
-        Request::Field(id, aspect) => reads.path_field(id, aspect)?,
+        Request::Field(id, aspect) => {
+            return Ok(reads
+                .path_field(id, aspect)?
+                .as_deref()
+                .unwrap_or_default()
+                .to_vec())
+        }
         Request::Linked(id, link) => reads.path_linked(id, link)?,
         Request::Class(id, aspect, query) => {
             return Ok(reads

@@ -76,6 +76,7 @@ pub(crate) fn paths(input: DeriveInput) -> Result<TokenStream> {
         return Err(Error::new(ident.span(), "a path producer is a unit struct"));
     }
     let name = attrs.name("paths", "assembly.place")?;
+    let version = attrs.version()?;
     let mut required = |key| {
         attrs
             .take(key)?
@@ -104,12 +105,14 @@ pub(crate) fn paths(input: DeriveInput) -> Result<TokenStream> {
         linked
             .push(quote!(::worth_query_decl::ProducerDecl::linked_field::<#relation,_,_>(#field)));
     }
-    attrs.finish("paths, root, start, steps, inward, row, max_depth, reads(..), linked(..)")?;
+    attrs.finish(
+        "paths, version, root, start, steps, inward, row, max_depth, reads(..), linked(..)",
+    )?;
     Ok(quote! {
         impl ::worth_query_decl::WorthPathProducer for #ident {
             const NAME: &'static str = #name;
             const PATHS: ::worth_query_decl::PathDecl = ::worth_query_decl::PathDecl::new::<Self,#inward,_>(#start,#depth)
-                .reads(&[#(#reads.id()),*]).linked(&[#(#linked),*]);
+                .with_version(#version).reads(&[#(#reads.id()),*]).linked(&[#(#linked),*]);
             type Root = #root;
             type Step = <#inward as ::worth_query_decl::WorthRelation>::From;
             type Container = <#inward as ::worth_query_decl::WorthRelation>::To;

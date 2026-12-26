@@ -88,11 +88,6 @@ pub(super) fn bind_emissions(catalog: &mut Catalog) -> Result<(), Error> {
     }
     let witnessed = check_witnessed(catalog)?;
     for (table, &output) in &catalog.emitted {
-        // A writer may own a disclosure class, but its witnessed outputs
-        // have no inherited owner edge. Their entire witness set governs access.
-        if witnessed.contains(table) {
-            continue;
-        }
         let mut next = table;
         for _ in 0..=parents.len() {
             let Some(parent) = parents.get(next) else {
@@ -102,6 +97,11 @@ pub(super) fn bind_emissions(catalog: &mut Catalog) -> Result<(), Error> {
                 return Err(Error::Schema("producer subject cycle"));
             }
             next = parent;
+        }
+        // A writer may own a disclosure class, but its witnessed outputs
+        // have no inherited owner edge. Their entire witness set governs access.
+        if witnessed.contains(table) {
+            continue;
         }
         // One inherited edge goes directly to the authored class owner,
         // even through several levels of emitted subjects.

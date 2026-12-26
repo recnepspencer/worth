@@ -127,6 +127,7 @@ pub type DetailOf<R> = <R as WorthSettledRow>::Detail;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct PathDecl {
     name: &'static str,
+    pub version: u16,
     pub root: FieldId,
     pub steps: IndexDecl,
     pub inward: RelationDecl,
@@ -146,6 +147,7 @@ impl PathDecl {
     {
         Self {
             name: W::NAME,
+            version: 1,
             root: root.id(),
             steps: W::Steps::INDEX,
             inward: R::RELATION,
@@ -157,6 +159,9 @@ impl PathDecl {
     }
     pub const fn name(&self) -> &'static str {
         self.name
+    }
+    pub const fn with_version(self, version: u16) -> Self {
+        Self { version, ..self }
     }
     pub const fn reads(self, reads: &'static [FieldId]) -> Self {
         Self { reads, ..self }

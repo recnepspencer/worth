@@ -215,3 +215,18 @@ fn only_a_released_field_can_feed_a_witnessed_path() {
     });
     assert_eq!(admission.as_slice(), expected);
 }
+
+#[test]
+fn a_witnessed_producer_cannot_emit_its_own_subject_table() {
+    let writer = DerivedDecl::tracked(SOLVED, |_, _| Ok(DerivedOutput::Absent))
+        .emits(PART)
+        .witnessed_rows();
+    refused(
+        Schema::builder()
+            .table(PART)
+            .aspect(AspectDecl::field(SOLVED, PART, FieldPolicy::Open))
+            .derived(writer)
+            .build(),
+        "producer subject cycle",
+    );
+}

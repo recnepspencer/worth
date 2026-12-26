@@ -19,7 +19,8 @@ pub(super) fn settle<W: WorthPathProducer>(
     root: EntityId,
     decide: &Decide<W>,
 ) -> Result<(), Unproduced> {
-    let Some(Value::Entity(start)) = reads.path_field(root, inputs.start)? else {
+    let cell = reads.path_field(root, inputs.start)?;
+    let Some([Value::Entity(start)]) = cell.as_deref() else {
         return Ok(());
     };
     let mut route = Route::<W> {
@@ -30,7 +31,7 @@ pub(super) fn settle<W: WorthPathProducer>(
         inputs,
         decide,
     };
-    route.expand(reads, start, None, false)?;
+    route.expand(reads, *start, None, false)?;
     route.stats.retracted = worth_id::usize_to_u64(reads.retracted_paths());
     inputs.meter.add(route.stats);
     Ok(())

@@ -30,6 +30,7 @@ pub struct PathInputs {
     pub start: SchemaAspectId,
     pub members: SchemaAspectId,
     pub inward: u32,
+    pub row_version: u16,
     pub depth: u16,
     pub partition: u16,
     pub fields: BTreeSet<SchemaAspectId>,

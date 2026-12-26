@@ -3,6 +3,7 @@
 use super::{DerivedReads, Fault, ProbeRows, Unproduced};
 use crate::rows::{aspect_key, out_range};
 use crate::schema::IndexQuery;
+use std::sync::Arc;
 use worth_id::{EntityId, SchemaAspectId};
 use worth_value::Value;
 
@@ -32,7 +33,7 @@ impl DerivedReads<'_, '_> {
         &mut self,
         entity: EntityId,
         aspect: SchemaAspectId,
-    ) -> Result<Option<Value>, Unproduced> {
+    ) -> Result<Option<Arc<[Value]>>, Unproduced> {
         self.path_access()?;
         let allowed = self
             .schema
@@ -51,7 +52,7 @@ impl DerivedReads<'_, '_> {
         &mut self,
         entity: EntityId,
         aspect: SchemaAspectId,
-    ) -> Result<Option<Value>, Unproduced> {
+    ) -> Result<Option<Arc<[Value]>>, Unproduced> {
         if self.admit_fields(aspect).is_err()
             || !self
                 .schema
@@ -66,7 +67,7 @@ impl DerivedReads<'_, '_> {
         let Some(cell) = self.tracked(&aspect_key(place, entity, aspect))? else {
             return Ok(None);
         };
-        Ok(self.values(&cell)?.first().cloned())
+        self.values(&cell).map(Some)
     }
 
     pub fn path_linked(
@@ -87,7 +88,9 @@ impl DerivedReads<'_, '_> {
         let Some(target) = self.sole(&out_range(from, input.relation))? else {
             return Ok(None);
         };
-        self.path_value(target, input.field)
+        Ok(self
+            .path_value(target, input.field)?
+            .and_then(|cell| cell.first().cloned()))
     }
     pub fn path_inner(
         &mut self,

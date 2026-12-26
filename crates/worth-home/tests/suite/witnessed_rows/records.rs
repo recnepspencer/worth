@@ -190,7 +190,10 @@ fn a_path_waits_for_a_computed_field_before_publishing_its_row() {
     let runs = attempts.clone();
     let path = DerivedDecl::tracked(OUTPUT, move |reads, root| {
         runs.fetch_add(1, Ordering::Relaxed);
-        let value = match reads.path_field(root, MEETS) {
+        let value = match reads
+            .path_field(root, MEETS)
+            .map(|cell| cell.and_then(|v| v.first().cloned()))
+        {
             Ok(Some(value)) => value,
             Ok(None) => return Ok(DerivedOutput::Absent),
             Err(error) => Value::text(error.into_refusal()?),

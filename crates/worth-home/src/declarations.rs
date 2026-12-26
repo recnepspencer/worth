@@ -79,6 +79,7 @@ impl Declarations {
                     .fixed(&path.start.get().to_le_bytes())
                     .fixed(&path.members.get().to_le_bytes())
                     .fixed(&path.inward.to_le_bytes())
+                    .fixed(&path.row_version.to_le_bytes())
                     .fixed(&path.depth.to_le_bytes())
                     .fixed(&path.partition.to_le_bytes())
                     .u64(usize_to_u64(path.fields.len()));
