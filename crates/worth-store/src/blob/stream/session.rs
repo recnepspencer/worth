@@ -221,40 +221,26 @@ impl<'a> IngestSession<'a> {
         if offer.blobs.is_empty() {
             return Ok(());
         }
-        let mut records = Vec::new();
+        self.to.inner.reserve()?;
         {
-            let state = self.to.inner.state()?;
+            let mut state = self.to.inner.state()?;
+            let mut seen = BTreeSet::new();
+            let mut fresh_records = Vec::new();
+            let mut stored = Vec::new();
             for blob in &offer.blobs {
+                if !seen.insert(blob.id) {
+                    continue;
+                }
                 let record = ObjectRecord {
                     len: blob.len,
                     chunks: blob.chunks.clone(),
                 };
                 if let Some(entry) = state.index.object(&blob.id) {
                     held_matches(self.to, blob.id, entry.at, &record)?;
-                } else {
-                    records.push((blob.id, record));
-                }
-            }
-        }
-        if !records.is_empty() {
-            self.to.inner.reserve()?;
-        }
-        {
-            let mut state = self.to.inner.state()?;
-            let mut fresh_leases = Vec::with_capacity(records.len());
-            for _ in 0..records.len() {
-                fresh_leases.push(state.issue_lease(self.to.inner.epoch)?);
-            }
-            let mut fresh_meta = Vec::with_capacity(records.len());
-            for ((blob, record), lease) in records.iter().zip(&fresh_leases) {
-                if state.index.object(blob).is_none() {
-                    fresh_meta.push((*blob, *lease, record));
-                }
-            }
-            let mut stored = Vec::new();
-            for blob in &offer.blobs {
-                if let Some(entry) = state.index.object(&blob.id) {
                     stored.push(entry.at);
+                } else {
+                    let lease = state.issue_lease(self.to.inner.epoch)?;
+                    fresh_records.push((blob.id, lease, record));
                 }
                 for chunk in &blob.chunks {
                     let at = state
@@ -264,6 +250,10 @@ impl<'a> IngestSession<'a> {
                     stored.push(at);
                 }
             }
+            let fresh_meta: Vec<_> = fresh_records
+                .iter()
+                .map(|(blob, lease, record)| (*blob, *lease, record))
+                .collect();
             let BlobsState { index, young, .. } = &mut *state;
             let mut plan = if fresh_meta.is_empty() {
                 Vec::new()
@@ -274,15 +264,15 @@ impl<'a> IngestSession<'a> {
             for (blob, lease, _) in &fresh_meta {
                 self.placed.push((*blob, *lease));
             }
-            for blob in &offer.blobs {
-                young.insert(blob.id);
+            for &blob in &seen {
+                young.insert(blob);
             }
             for (segment, needed) in plan {
                 let at = self.plan.entry(segment).or_default();
                 *at = (*at).max(needed);
             }
-            for blob in &offer.blobs {
-                self.pins.push(self.to.pin(&mut state, blob.id));
+            for &blob in &seen {
+                self.pins.push(self.to.pin(&mut state, blob));
             }
         }
         if !self.plan.is_empty() {

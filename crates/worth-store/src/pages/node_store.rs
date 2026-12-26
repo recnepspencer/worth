@@ -351,25 +351,32 @@ impl PagesInner {
             .media
             .read_range(SLOTS_NAME, offset, PAGE_HEADER_BYTES + len)?;
         let payload = decode_slot(&raw, page, offset)?;
-        self.ensure_live(page)?;
-        // Declared before the state guard: an evicted node's drop can take it.
-        let mut evicted = Evicted::new();
-        let state = self.state();
-        if let Some(result) = state.table.live_cached(page) {
-            result?;
-        }
-        if let Some(bytes) = self.pool.lookup(key, page.generation()) {
-            return Ok(bytes);
-        }
-        let frame = NewFrame {
-            key,
-            generation: page.generation(),
-            bytes: payload.clone(),
-            dirty: false,
-        };
-        match self.pool.insert(frame, &mut evicted) {
-            Ok(()) | Err(Error::CacheSaturated { .. }) => Ok(payload),
-            Err(error) => Err(error),
+        loop {
+            // Declared before the state guard: an evicted node's drop can take it.
+            let mut evicted = Evicted::new();
+            let state = self.state();
+            match state.table.live_cached(page) {
+                Some(Ok(_)) => {
+                    if let Some(bytes) = self.pool.lookup(key, page.generation()) {
+                        return Ok(bytes);
+                    }
+                    let frame = NewFrame {
+                        key,
+                        generation: page.generation(),
+                        bytes: payload.clone(),
+                        dirty: false,
+                    };
+                    return match self.pool.insert(frame, &mut evicted) {
+                        Ok(()) | Err(Error::CacheSaturated { .. }) => Ok(payload),
+                        Err(error) => Err(error),
+                    };
+                }
+                Some(Err(err)) => return Err(err),
+                None => {
+                    drop(state);
+                    self.ensure_live(page)?;
+                }
+            }
         }
     }
 }

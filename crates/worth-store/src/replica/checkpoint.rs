@@ -91,20 +91,39 @@ impl ReplicaStore {
             && self.records_since_checkpoint >= interval
     }
 
-    /// Computes missing chunks against this replica's [`BlobStore`] for an
-    /// offered inventory (0 bytes needed for already-present chunks).
+    /// Computes missing chunks against this active replica's [`BlobStore`] for
+    /// an offered inventory (0 bytes needed for already-present chunks).
+    /// Refuses installing, retired, or quarantined replicas.
     pub fn plan_blob_receive(&self, offer: &BlobTransferOffer) -> Result<BlobTransferNeed, Error> {
+        if self.state.role != Role::Replica {
+            return Err(Error::ReplicaRole);
+        }
         self.blobs.plan_receive(offer)
     }
 
-    /// Directly streams requested chunks into a leased upload on this replica's
-    /// [`BlobStore`] without any scratch archive or intermediate copy.
+    /// Directly streams chunks requested for an **authorized** successor offer
+    /// into a leased upload on this active replica's [`BlobStore`].
+    ///
+    /// Refuses installing, retired, or quarantined replicas, and refuses any
+    /// offer/need that does not match the currently admitted successor offer
+    /// staged via authenticated [`ReplicaStore::receive`].
     pub fn ingest_blob_stream(
         &self,
         offer: &BlobTransferOffer,
         need: &BlobTransferNeed,
         input: &mut dyn Read,
     ) -> Result<Vec<BlobPin>, Error> {
+        if self.state.role != Role::Replica {
+            return Err(Error::ReplicaRole);
+        }
+        let Some(authorized) = self.staging.as_ref().and_then(|s| s.need.as_ref()) else {
+            return Err(Error::ReplicaRole);
+        };
+        if offer.offer_digest()? != authorized.offer_digest
+            || offer.decode_need_bitset(&authorized.bits)? != *need
+        {
+            return Err(Error::ReplicaRole);
+        }
         self.blobs.ingest_stream(offer, need, input)
     }
 

@@ -207,7 +207,7 @@ fn have_need_direct_chunk_streaming_writes_within_1_05x_and_zero_bytes_for_prese
     let logical_a = blob_a_bytes.len() as u64;
 
     let binding = replica_binding();
-    let (_, base_packet) = export_base(&sender, 82, binding);
+    let (mut cursor, base_packet) = export_base(&sender, 82, binding);
     let receiver_disk = RamDisk::new();
     let receiver_media = Arc::new(RamMedia::new(&receiver_disk));
     let observer = receiver_media.observer();
@@ -216,39 +216,62 @@ fn have_need_direct_chunk_streaming_writes_within_1_05x_and_zero_bytes_for_prese
     replica
         .install(&base_packet, [1; 32], |_| Ok::<_, Error>(()))
         .unwrap();
+    cursor.resume(replica.point().unwrap()).unwrap();
+
+    // Helper: runs the full authenticated `have/need` extension handshake and
+    // returns `(wire_bytes_sent, receiver_media_bytes_written)`.
+    let deliver_with_blobs = |sender: &Store,
+                              cursor: &mut ExportCursor,
+                              replica: &mut ReplicaStore,
+                              refs: &BlobCharges,
+                              token: [u8; 32]|
+     -> (u64, u64) {
+        let before = observer.snapshot();
+        let mut wire_bytes = 0u64;
+        loop {
+            let pkt = sender
+                .covered_range(u64::MAX)
+                .unwrap()
+                .replica_extension_part(cursor, |_| Ok::<_, Error>(refs.clone()))
+                .unwrap()
+                .unwrap();
+            let raw = pkt.into_bytes();
+            wire_bytes += raw.len() as u64;
+            let applied = replica
+                .receive(&raw, token, |_| Ok::<_, Error>(((), refs.clone())))
+                .unwrap();
+            let resume = replica.resume().unwrap().unwrap();
+            cursor.resume_with(&resume).unwrap();
+            if applied.is_some() {
+                let written = observer.snapshot().since(&before).write_bytes;
+                return (wire_bytes, written);
+            }
+        }
+    };
 
     // 1. Cold transfer of 512 KiB blob: <= 1.05x wire bytes AND <= 1.05x media writes.
     let refs_a: BlobCharges = [(blob_a, logical_a)].into();
     let offer_a = sender.blobs().export_inventory(&refs_a).unwrap();
     let offer_a_roundtrip = BlobTransferOffer::from_bytes(&offer_a.to_bytes().unwrap()).unwrap();
     assert_eq!(offer_a_roundtrip, offer_a);
-
     let need_a = replica.plan_blob_receive(&offer_a_roundtrip).unwrap();
     let need_a_roundtrip = BlobTransferNeed::from_bytes(&need_a.to_bytes().unwrap()).unwrap();
     assert_eq!(need_a_roundtrip.missing_chunks(), 8);
 
-    let mut wire = Vec::new();
-    let wire_bytes = sender
-        .blobs()
-        .stream_needed(&offer_a_roundtrip, &need_a_roundtrip, &mut |chunk| {
-            wire.extend_from_slice(chunk);
-            Ok(())
-        })
-        .unwrap();
-    assert_eq!(wire_bytes, wire.len() as u64);
-    assert!(
-        wire_bytes * 100 <= logical_a * 105,
-        "wire bytes exceeded 1.05x: wire={wire_bytes} vs logical={logical_a}"
+    drop(
+        sender
+            .commit(b"c-cold", Durability::StrictFullSync, ())
+            .unwrap(),
     );
-
-    let before_write = observer.snapshot();
-    let _pins_a = replica
-        .ingest_blob_stream(&offer_a_roundtrip, &need_a_roundtrip, &mut wire.as_slice())
-        .unwrap();
-    let written_a = observer.snapshot().since(&before_write).write_bytes;
+    let (wire_a, written_a) =
+        deliver_with_blobs(&sender, &mut cursor, &mut replica, &refs_a, [2; 32]);
+    assert!(
+        wire_a * 100 <= logical_a * 105,
+        "cold wire bytes exceeded 1.05x: wire={wire_a} vs logical={logical_a}"
+    );
     assert!(
         written_a * 100 <= logical_a * 105,
-        "receiver media writes exceeded 1.05x (scratch restaging regression!): \
+        "cold receiver media writes exceeded 1.05x (scratch restaging regression!): \
          written={written_a} vs logical={logical_a}"
     );
     assert_eq!(
@@ -256,31 +279,22 @@ fn have_need_direct_chunk_streaming_writes_within_1_05x_and_zero_bytes_for_prese
         blob_a_bytes
     );
 
-    // 2. Repeated transfer of already-present blob: 0 wire bytes, 0 media write bytes!
-    let need_repeat = replica.plan_blob_receive(&offer_a).unwrap();
-    assert!(
-        need_repeat.is_empty(),
-        "already-present blob must need 0 chunks"
+    // 2. Repeated transfer of already-present blob: 0 chunk bytes sent or written!
+    assert!(replica.plan_blob_receive(&offer_a).unwrap().is_empty());
+    drop(
+        sender
+            .commit(b"c-repeat", Durability::StrictFullSync, ())
+            .unwrap(),
     );
-    let mut repeat_wire = Vec::new();
-    let repeat_wire_bytes = sender
-        .blobs()
-        .stream_needed(&offer_a, &need_repeat, &mut |chunk| {
-            repeat_wire.extend_from_slice(chunk);
-            Ok(())
-        })
-        .unwrap();
-    assert_eq!(repeat_wire_bytes, 0);
-    assert!(repeat_wire.is_empty());
-
-    let before_repeat = observer.snapshot();
-    let _pins_repeat = replica
-        .ingest_blob_stream(&offer_a, &need_repeat, &mut repeat_wire.as_slice())
-        .unwrap();
-    assert_eq!(
-        observer.snapshot().since(&before_repeat).write_bytes,
-        0,
-        "repeated transfer of already-present blob must write 0 bytes"
+    let (wire_repeat, written_repeat) =
+        deliver_with_blobs(&sender, &mut cursor, &mut replica, &refs_a, [3; 32]);
+    assert!(
+        wire_repeat < 2048,
+        "repeated transfer must send 0 chunk bytes (only framing/manifest), sent {wire_repeat}"
+    );
+    assert!(
+        written_repeat < 4096,
+        "repeated transfer must write 0 chunk bytes (only WAL+manifest), wrote {written_repeat}"
     );
 
     // 3. New blob sharing 6 of 8 chunks with blob_a + 2 brand-new 64 KiB chunks:
@@ -293,33 +307,29 @@ fn have_need_direct_chunk_streaming_writes_within_1_05x_and_zero_bytes_for_prese
     let blob_b = sender.blobs().put(&blob_b_bytes).unwrap();
     let refs_b: BlobCharges = [(blob_b, blob_b_bytes.len() as u64)].into();
     let offer_b = sender.blobs().export_inventory(&refs_b).unwrap();
-    let need_b = replica.plan_blob_receive(&offer_b).unwrap();
     assert_eq!(
-        need_b.missing_chunks(),
+        replica
+            .plan_blob_receive(&offer_b)
+            .unwrap()
+            .missing_chunks(),
         2,
         "only the 2 new chunks should be requested; 6 shared chunks must transfer 0 bytes"
     );
     let new_logical = 2 * 65_536u64;
-    let mut wire_b = Vec::new();
-    let wire_b_bytes = sender
-        .blobs()
-        .stream_needed(&offer_b, &need_b, &mut |chunk| {
-            wire_b.extend_from_slice(chunk);
-            Ok(())
-        })
-        .unwrap();
-    assert!(
-        wire_b_bytes * 100 <= new_logical * 105,
-        "delta stream exceeded 1.05x new bytes: wire={wire_b_bytes} vs new={new_logical}"
+    drop(
+        sender
+            .commit(b"c-delta", Durability::StrictFullSync, ())
+            .unwrap(),
     );
-    let before_b = observer.snapshot();
-    let _pins_b = replica
-        .ingest_blob_stream(&offer_b, &need_b, &mut wire_b.as_slice())
-        .unwrap();
-    let written_b = observer.snapshot().since(&before_b).write_bytes;
+    let (wire_b, written_b) =
+        deliver_with_blobs(&sender, &mut cursor, &mut replica, &refs_b, [4; 32]);
+    assert!(
+        wire_b * 100 <= new_logical * 105,
+        "delta wire bytes exceeded 1.05x new bytes: wire={wire_b} vs new={new_logical}"
+    );
     assert!(
         written_b * 100 <= new_logical * 105,
-        "delta ingest exceeded 1.05x new bytes: written={written_b} vs new={new_logical}"
+        "delta receiver writes exceeded 1.05x new bytes: written={written_b} vs new={new_logical}"
     );
     assert_eq!(
         replica.checkpoint().0.read_blob(blob_b).unwrap(),

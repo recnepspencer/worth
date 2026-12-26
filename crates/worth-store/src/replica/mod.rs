@@ -55,7 +55,9 @@ impl ReplicaStore {
         let home = config.home;
         let replica_config = config.replica();
         let mut config = config;
-        config.pool = None;
+        if let Some(pool) = config.pool.take() {
+            config.envelope = pool.envelope();
+        }
         let crate::store::Opening {
             media,
             pending: (manifest, state),
@@ -176,7 +178,10 @@ impl ReplicaStore {
         self.manifest = next;
         self.state = state;
         if self.staging.take().is_some() {
-            self.sweep_staging()?;
+            // Post-publish staging cleanup is best-effort: the manifest is
+            // already durable and the committed candidate must still reach
+            // the caller; any leftover staging files are swept on next stage/open.
+            drop(self.sweep_staging());
         }
         Ok(())
     }

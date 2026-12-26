@@ -20,24 +20,25 @@ impl BlobReadView {
     }
 
     pub fn read_all(&self, id: BlobId) -> Result<Vec<u8>, Error> {
-        self.store.read_all(id)
+        self.store.read_bytes(id, false)
     }
 
     pub fn reader(&self, id: BlobId) -> Result<BlobReader, Error> {
-        self.store.reader(id)
+        self.store.reader_quarantining(id, false)
     }
 
     pub fn contains(&self, id: BlobId) -> Result<bool, Error> {
         self.store.contains(id)
     }
 
-    /// Copies `ids` out of this read-only view into a writable destination store.
+    /// Copies `ids` out of this read-only view into a writable destination store
+    /// without quarantining corrupt source chunks.
     pub fn copy_blobs(
         &self,
         ids: impl IntoIterator<Item = BlobId>,
         to: &BlobStore,
     ) -> Result<(), Error> {
-        self.store.copy_blobs(ids, to)
+        self.store.copy_verified(to, ids, false).map(drop)
     }
 }
 

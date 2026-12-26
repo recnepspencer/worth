@@ -290,3 +290,5 @@ fn replica_grant_past_its_expiry_stays_refused_when_the_follower_clock_is_set_ba
     time.shift(-5_000_000);
     assert!(request(3).is_err(), "a clock set back never restores it");
 }
+
+mod reopen_retry;

@@ -93,25 +93,35 @@ fn cow_index_recovery_matches_the_lean_vector() {
     let expected = lean_vector(COW_LEAN, "cowRecoveryVector");
     let disk = RamDisk::new();
 
-    // Populate slots in two distinct 128-slot leaf groups (group 0: slot 0, group 1: slot 128).
+    // Populate two distinct 128-slot leaf groups:
+    // - Group 0: slot 0 holds value 10 (`g0_page`), slot 1 is unlinked and reclaimed
+    //   into free hints at checkpoint 1 so later dirty writes reuse group 0 (slot 1),
+    //   and slots 2..128 hold fillers.
+    // - Group 1: slot 128 holds value 20 (`g1_page`), slot 129 holds `root1`.
     let (store, _) = open_ram(&disk, config(61));
-    let mut g0_pages: Vec<PageRef> = (0..128u64)
+    let g0_page = store.pages().write(&10u64.to_le_bytes(), &[]).unwrap();
+    let spare_g0 = store.pages().write(b"spare", &[]).unwrap();
+    let fillers: Vec<PageRef> = (2..128u64)
         .map(|i| store.pages().write(&i.to_le_bytes(), &[]).unwrap())
         .collect();
     let g1_page = store.pages().write(&20u64.to_le_bytes(), &[]).unwrap();
-    g0_pages[0] = store.pages().write(&10u64.to_le_bytes(), &[]).unwrap();
-    let mut all = vec![g0_pages[0], g1_page];
-    all.extend(g0_pages.iter().skip(1).copied());
+    assert_eq!(g0_page.slot() / 128, 0);
+    assert_eq!(spare_g0.slot() / 128, 0);
+    assert_eq!(g1_page.slot() / 128, 1);
+    let mut all = vec![g0_page, g1_page];
+    all.extend(fillers);
     let root1 = store.pages().write(b"r1", &all).unwrap();
     drop(store.commit(b"c1", Durability::StrictFullSync, ()).unwrap());
-    let r1 = store.checkpoint(&[root1], store.last_lsn()).unwrap();
+    let r1 = store.reclaim_pages(&[root1], store.last_lsn()).unwrap();
     assert_eq!(r1.generation, 1);
+    assert_eq!(r1.retired_pages, 1);
     let leaf_groups_after_c1 = latest_index_slot_count(&disk).div_ceil(128);
     let leaves_after_c1 = leaf_block_count(&disk);
     assert_eq!(leaf_groups_after_c1, leaves_after_c1);
     drop(store);
 
-    // Dirty 1 leaf group, crash BEFORE manifest swap -> previous mapping recovers intact.
+    // Dirty group 0 only (group 1 untouched), crash BEFORE manifest swap -> previous
+    // mapping recovers intact (matches `CowIndexRecovery.lean:270`).
     let armed = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let hook_armed = Arc::clone(&armed);
     let scripted = ScriptedMedia::new(RamMedia::new(&disk)).with_hook(move |op, name, at| {
@@ -126,7 +136,11 @@ fn cow_index_recovery_matches_the_lean_vector() {
     });
     let (store, _) = Store::open(scripted, config(61)).unwrap();
     let dirty_99 = store.pages().write(&99u64.to_le_bytes(), &[]).unwrap();
-    assert_eq!(dirty_99.slot() / 128, 1);
+    assert_eq!(
+        dirty_99.slot() / 128,
+        0,
+        "dirty write must land in group 0 while group 1 stays untouched"
+    );
     drop(store.commit(b"c2", Durability::StrictFullSync, ()).unwrap());
     armed.store(true, Ordering::SeqCst);
     assert!(matches!(
@@ -141,7 +155,7 @@ fn cow_index_recovery_matches_the_lean_vector() {
     let (reopened, rec) = open_ram(&disk, config(61));
     assert_eq!(rec.roots(), &[root1]);
     let v0_crashed = u64::from_le_bytes(
-        (*reopened.pages().read(g0_pages[0]).unwrap())
+        (*reopened.pages().read(g0_page).unwrap())
             .try_into()
             .unwrap(),
     );
@@ -151,9 +165,14 @@ fn cow_index_recovery_matches_the_lean_vector() {
             .unwrap(),
     );
 
-    // Publish checkpoint 2 with value 42 while keeping group 1 (20) intact, then
-    // crash and cold-reopen before reading the final durable mapping.
+    // Publish checkpoint 2 mutating group 0 to 42 while keeping group 1 (20)
+    // untouched, then crash and cold-reopen before reading the final mapping.
     let p42 = reopened.pages().write(&42u64.to_le_bytes(), &[]).unwrap();
+    assert_eq!(
+        p42.slot() / 128,
+        0,
+        "checkpoint 2 update must land in group 0 while group 1 stays untouched"
+    );
     drop(
         reopened
             .commit(b"c3", Durability::StrictFullSync, ())

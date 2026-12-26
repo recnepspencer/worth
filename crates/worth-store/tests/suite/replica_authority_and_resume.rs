@@ -1,6 +1,8 @@
 //! Replica checkpoint authority revocation, historical seed idempotency,
 //! multipart resume preservation, and authenticated `have/need` negotiation.
 
+mod ingest_gating;
+
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
