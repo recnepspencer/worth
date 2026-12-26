@@ -2,7 +2,7 @@
 
 /// A registered predicate. All pages of one call share its operands.
 #[derive(Clone, Copy, Eq, Ord, PartialEq, PartialOrd)]
-pub(crate) enum Selector {
+pub(crate) enum Probe {
     Spatial(&'static str),
     Query(&'static str),
     /// The settled pairs of one end, by their producer.
@@ -11,7 +11,7 @@ pub(crate) enum Selector {
 
 /// Owned footprint descriptions survive eviction of every child entry.
 #[derive(Clone, Eq, Ord, PartialEq, PartialOrd)]
-pub(crate) enum Dependency {
+pub(crate) enum MemoField {
     /// A row some settled row in the answer was computed from. It must stay
     /// readable wherever it moves, which no posture tells. First, so the
     /// rows a stored `Reading` ends with are never followed by an entity.
@@ -32,6 +32,20 @@ pub(crate) enum Dependency {
         incoming: bool,
         limit: usize,
     },
+    Batch {
+        relation: &'static str,
+        sources: Vec<worth_id::EntityId>,
+        incoming: bool,
+        limit: usize,
+        target: worth_id::TableId,
+        projected: std::collections::BTreeSet<worth_id::SchemaAspectId>,
+        targets: Vec<worth_id::EntityId>,
+    },
+    Resolution(
+        worth_value::PersistentNameId,
+        worth_relational::ResolutionSelection,
+    ),
+    HeldName(worth_id::EntityId),
     Output(&'static str, worth_id::EntityId),
-    Predicate(Selector, Vec<u8>),
+    Predicate(Probe, Vec<u8>),
 }

@@ -10,6 +10,7 @@ mod absorptions;
 mod anchors;
 mod branches;
 mod cascades;
+mod confined;
 mod differential;
 mod drafts;
 mod handoffs;
@@ -112,13 +113,17 @@ pub struct Pack;
 #[worth(action = "storage.arrange", writes(Warehouse, Shelf))]
 pub struct Arrange {}
 
+#[derive(WorthProducer)]
+#[worth(producer = "storage.locate", evaluation = fresh, output = u64, reads(Parcel))]
+pub struct Locate;
+
 worth_program! {
     pub struct Storage;
     name: "storage.core",
     entities: [Warehouse, Shelf, Parcel, Crate],
     relations: [Holds],
     actions: [Arrange],
-    producers: [Stow, Pack],
+    producers: [Stow, Pack, Locate],
     queries: [Parcels],
     naming: [ParcelNames, SealedNames, CrateNames],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),

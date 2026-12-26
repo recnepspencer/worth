@@ -118,6 +118,7 @@ impl Home {
                     if fence_source && now.reference(source)?.head != from {
                         return Err(Error::MergePlanChanged);
                     }
+                    limits.publication = Some((target, options.actor));
                     let forward = advance == MergeAdvance::FastForward;
                     let judged = (
                         options,

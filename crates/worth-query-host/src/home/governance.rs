@@ -21,7 +21,6 @@ use worth_id::{BranchId, EntityId};
 use worth_relational::{Sharing, Tx};
 
 use super::{Core, GovernanceTx};
-use crate::lifecycle::FrontDoorOp;
 use crate::Error;
 
 /// A principal: the identity sessions act and read as.
@@ -60,7 +59,7 @@ impl<'h> Governance<'h> {
     /// [`Self::register_principal`] it changes nothing, so a deactivated
     /// principal stays deactivated.
     pub fn find_principal(&self, key: &[u8]) -> Result<(PrincipalId, PrincipalStatus), Error> {
-        self.core.admit(FrontDoorOp::Governance)?;
+        self.core.require_open()?;
         let principal = self.core.lowered.schema.principal_named(key);
         Ok((principal, self.core.rel.principal_status(principal)?))
     }
@@ -68,7 +67,7 @@ impl<'h> Governance<'h> {
     /// `principal`'s standing as the home's rows hold it: `Unknown` for one
     /// never registered.
     pub fn principal_status(&self, principal: PrincipalId) -> Result<PrincipalStatus, Error> {
-        self.core.admit(FrontDoorOp::Governance)?;
+        self.core.require_open()?;
         Ok(self.core.rel.principal_status(principal)?)
     }
 
@@ -83,7 +82,7 @@ impl<'h> Governance<'h> {
         grant: EntityId,
         purpose: Option<PurposeId>,
     ) -> Result<bool, Error> {
-        self.core.admit(FrontDoorOp::Governance)?;
+        self.core.require_open()?;
         Ok(self.core.rel.grant_stands(target, grant, purpose)?)
     }
 
@@ -146,7 +145,7 @@ impl<'h> Governance<'h> {
     /// Shares `branch` under `protection` (direct-write, merge, delete and
     /// branching isolation flags).
     pub fn protect(&self, branch: BranchId, protection: BranchProtection) -> Result<(), Error> {
-        self.core.admit(FrontDoorOp::Governance)?;
+        self.core.require_open()?;
         let shared = Sharing::Shared(protection);
         self.core.rel.set_sharing(branch, shared, None)?;
         Ok(())
@@ -159,7 +158,7 @@ impl<'h> Governance<'h> {
     /// next read. A grant window opening or lapsing moves postures with no
     /// change at all, which `PinnedSnapshot::disclosure_fingerprint` shows.
     pub fn watch_postures(&self) -> Result<worth_signal::DeliveryCursor<PostureChange>, Error> {
-        self.core.admit(FrontDoorOp::Governance)?;
+        self.core.require_open()?;
         Ok(self.core.rel.watch_posture())
     }
 
@@ -171,13 +170,13 @@ impl<'h> Governance<'h> {
     /// never to return however the clock is set back. Every posture the
     /// grant reaches moves, so [`Self::watch_postures`] is told at once.
     pub fn activate_break_glass(&self, request: &BreakGlassRequest) -> Result<Elevation, Error> {
-        self.core.admit(FrontDoorOp::Governance)?;
+        self.core.require_open()?;
         Ok(self.core.rel.activate_break_glass(request)?)
     }
 
     /// Every emergency elevation this home recorded, oldest first.
     pub fn break_glass_audits(&self) -> Result<Vec<BreakGlassAudit>, Error> {
-        self.core.admit(FrontDoorOp::Governance)?;
+        self.core.require_open()?;
         let effects = self.core.rel.effects()?;
         Ok(effects
             .iter()

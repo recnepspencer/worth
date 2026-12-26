@@ -58,6 +58,7 @@ pub use ledger::EffectPin;
 mod gate_disclosure;
 mod git;
 mod home_records;
+mod initial_sharing;
 mod keeping;
 mod keyed;
 mod lanes;
@@ -95,6 +96,8 @@ mod rewind;
 mod schedules;
 mod session;
 mod shown;
+mod transactions;
+pub use transactions::{TransactionEvent, TransactionKind};
 mod source_read;
 mod tags;
 mod transition;
@@ -197,10 +200,12 @@ pub(crate) struct Shared {
     pub(crate) checkpointing: Mutex<()>,
     pub(crate) reconciliation: worth_signal::SharedWindow<Reconciled>,
     pub(crate) posture: worth_signal::SharedWindow<PostureChange>,
+    pub(crate) transactions: worth_signal::SharedWindow<TransactionEvent>,
     pub(crate) revisions: worth_signal::SharedWindow<()>,
     /// Transactions begun, the nonce of the next.
     pub(crate) begun: AtomicU64,
     pub(crate) actions: RwLock<BTreeMap<u64, Action>>,
+    pub(crate) readings: Arc<Mutex<worth_relational::Readings>>,
     pub(crate) live: Mutex<live::Live>,
     clock: clock::AuthorityClock,
     poisoned: AtomicBool,
@@ -317,16 +322,27 @@ impl Home {
         reader: impl Into<Reader>,
         at: Option<worth_id::CommitId>,
     ) -> Result<ReadView, Error> {
+        let view = self.pin_view(branch, reader.into(), at)?;
+        self.admit_snapshot_view(&view)?;
+        Ok(view)
+    }
+
+    // Private until the caller checks release. A directory listing judges
+    // the named branches together and discloses nothing about main.
+    fn pin_view(
+        &self,
+        branch: BranchId,
+        reader: Reader,
+        at: Option<worth_id::CommitId>,
+    ) -> Result<ReadView, Error> {
         let pass = admit::<PinSnapshotOp>(&self.shared.admission)?;
         let held = self.hold(&pass, Role::PinnedSnapshot)?;
-        let audience = reader.into().on(branch, self.now()?);
+        let audience = reader.on(branch, self.now()?);
         // Register the snapshot before a ref move can retire its root.
         let root = self.shared.published.read().map_err(|_| Error::Poisoned)?;
         self.check_health()?;
         let view = ReadView::at(self.shared.schema.clone(), root.clone(), audience, at)
             .and_then(|view| view.held(held, &self.shared.pins, self.shared.access.clone()))?;
-        drop(root);
-        self.admit_snapshot_view(&view)?;
         Ok(view)
     }
     /// Registers what schedule action `id` does when it fires.

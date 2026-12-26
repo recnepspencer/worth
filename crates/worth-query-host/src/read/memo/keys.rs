@@ -1,39 +1,11 @@
 //! Direct footprint keys and disclosed changes for resident and durable reuse.
-use super::{MemoDisclosure, Reading, DIFF_PAGE};
+use super::{MemoDisclosure, Reading};
 use crate::disclose::Pinned;
 use crate::home::{DisclosureFingerprint, Fenced};
-use crate::memo::{Audience, Cell, Changes, Versions};
 use crate::{Error, Unknown};
 use std::collections::BTreeSet;
-use std::ops::ControlFlow;
 use worth_id::{Derivation, Domain, EntityId, SchemaAspectId, TableId};
-use worth_query_decl::{Evaluation, FieldId, ProducerDecl, Reproducibility};
-use worth_relational::WalkDirection;
-
-/// The edges of one page of changed rows followed to their owners.
-const OWNERS_NAMED: usize = 1 << 16;
-
-pub(super) type Projection = Option<(&'static str, Option<&'static [FieldId]>)>;
-
-pub(super) fn projection(decl: ProducerDecl, reading: &Reading<'_>) -> Projection {
-    reading
-        .relation
-        .map(|name| (name, decl.memo_footprint().map(|f| f.fields())))
-}
-
-/// Whom the versions of `scope` under `disclosure` are followed for.
-pub(super) fn audience(
-    pinned: &Pinned,
-    disclosure: &MemoDisclosure,
-    scope: Projection,
-) -> Audience {
-    (
-        disclosure.posture.bytes(),
-        pinned.branch(),
-        disclosure.view.relation_epoch(),
-        scope,
-    )
-}
+use worth_query_decl::{Evaluation, ProducerDecl, Reproducibility};
 
 pub(super) fn fresh_producer(decl: ProducerDecl) -> Result<ProducerDecl, Error> {
     if decl.evaluation() != Evaluation::Fresh {
@@ -45,39 +17,32 @@ pub(super) fn fresh_producer(decl: ProducerDecl) -> Result<ProducerDecl, Error> 
     Ok(decl)
 }
 
-/// The equivalence key and the disclosure under which it was computed.
-pub(super) fn memo_key(
-    pinned: &Pinned,
-    decl: ProducerDecl,
-    reading: &Reading<'_>,
-) -> Result<([u8; 32], MemoDisclosure), Error> {
-    let disclosure = MemoDisclosure::capture(pinned)?;
-    let scope = projection(decl, reading);
-    // Predicate-only readings have no direct versions. Their disclosed
-    // diff is limited to the predicate's projection during validation.
-    let versions = if reading.rows == Some(&[]) {
-        std::sync::Arc::new(Versions::fresh(pinned.commit()))
-    } else {
-        pinned.core.footprints.lock()?.at(
-            audience(pinned, &disclosure, scope),
-            pinned.commit(),
-            &mut |from| changed_since(pinned, &disclosure, from, scope),
-        )?
-    };
-    let key = recipe(decl, reading, disclosure.posture)
-        .fixed(&disclosure.view.relation_epoch().to_bytes());
-    Ok((
-        footprint(pinned, decl, reading, &versions, key)?.finish(),
-        disclosure,
-    ))
-}
-
 pub(super) fn recipe(
     decl: ProducerDecl,
     reading: &Reading<'_>,
     posture: DisclosureFingerprint,
 ) -> Derivation {
     inputs(decl, reading).fixed(&posture.bytes())
+}
+
+pub(super) fn durable(
+    pinned: &Pinned,
+    decl: ProducerDecl,
+    reading: &Reading<'_>,
+    disclosure: &MemoDisclosure,
+) -> Result<[u8; 32], Error> {
+    let program = &pinned.core.program;
+    let recipe = recipe(decl, reading, disclosure.posture)
+        .framed(program.name().as_bytes())
+        .u64(u64::from(program.version()));
+    // Empty footprints can consist entirely of disclosed name lookups.
+    // Their restored observations decide whether the epoch matters.
+    let recipe = if reading.rows == Some(&[]) {
+        recipe
+    } else {
+        recipe.fixed(&disclosure.view.relation_epoch().to_bytes())
+    };
+    Ok(footprint(pinned, decl, reading, recipe)?.finish())
 }
 
 pub(super) fn inputs(decl: ProducerDecl, reading: &Reading<'_>) -> Derivation {
@@ -96,14 +61,11 @@ pub(super) fn inputs(decl: ProducerDecl, reading: &Reading<'_>) -> Derivation {
         .u64(seed)
 }
 
-/// `key` extended with the versions of the reading's footprint: each row
-/// it names, or each entity table its producer reads; under a declared
-/// field footprint, only those fields of those rows or tables.
+/// Bind the declared footprint. Zero stamp fields preserve durable slot identities.
 pub(super) fn footprint(
     pinned: &Pinned,
     decl: ProducerDecl,
     reading: &Reading<'_>,
-    versions: &Versions,
     key: Derivation,
 ) -> Result<Derivation, Error> {
     let key = if reading.nested_trace {
@@ -123,14 +85,13 @@ pub(super) fn footprint(
     // Owner identity matters even when no declared field belongs to
     // the owner table, and even when its incident range is empty.
     let key = if let (Some(name), Some(rows)) = (reading.relation, reading.rows) {
-        let kind = pinned.core.lowered.relation(name)?;
+        pinned.core.lowered.relation(name)?;
         rows.iter()
             .copied()
             .collect::<BTreeSet<_>>()
             .into_iter()
             .fold(key.u64(4).framed(name.as_bytes()), |key, owner| {
-                key.fixed(&owner.to_le_bytes())
-                    .fixed(&versions.cell(Cell::Incident(kind, owner)).to_bytes())
+                key.fixed(&owner.to_le_bytes()).fixed(&[0; 32])
             })
     } else {
         key
@@ -149,14 +110,12 @@ pub(super) fn footprint(
                     (fields.range(first..))
                         .take_while(|(table, _)| *table == row.table())
                         .fold(key, |key, &(_, aspect)| {
-                            key.u64(u64::from(aspect.get()))
-                                .fixed(&versions.cell(Cell::Field(row, aspect)).to_bytes())
+                            key.u64(u64::from(aspect.get())).fixed(&[0; 32])
                         })
                 })
             }
-            None => (fields.into_iter()).fold(key.u64(3), |key, (table, aspect)| {
-                key.u64(u64::from(aspect.get()))
-                    .fixed(&versions.cell(Cell::Column(table, aspect)).to_bytes())
+            None => (fields.into_iter()).fold(key.u64(3), |key, (_, aspect)| {
+                key.u64(u64::from(aspect.get())).fixed(&[0; 32])
             }),
         });
     }
@@ -165,8 +124,7 @@ pub(super) fn footprint(
             let rows: BTreeSet<EntityId> = rows.iter().copied().collect();
             let key = key.u64(1);
             (rows.into_iter()).fold(key, |key, row| {
-                key.fixed(&row.to_le_bytes())
-                    .fixed(&versions.cell(Cell::Row(row)).to_bytes())
+                key.fixed(&row.to_le_bytes()).fixed(&[0; 32])
             })
         }
         None => {
@@ -174,9 +132,7 @@ pub(super) fn footprint(
             for relation in pinned.core.program.parts().relations {
                 if decl.read_set().contains(&relation.name()) {
                     let kind = relation.kind().get();
-                    key = key
-                        .u64(u64::from(kind))
-                        .fixed(&versions.cell(Cell::Adjacency(kind)).to_bytes());
+                    key = key.u64(u64::from(kind)).fixed(&[0; 32]);
                 }
             }
             let tables: BTreeSet<_> = (decl.read_set().iter())
@@ -184,15 +140,14 @@ pub(super) fn footprint(
                 .map(|entity| entity.table())
                 .collect();
             (tables.into_iter()).fold(key, |key, table| {
-                key.u64(u64::from(table.get()))
-                    .fixed(&versions.cell(Cell::Table(table)).to_bytes())
+                key.u64(u64::from(table.get())).fixed(&[0; 32])
             })
         }
     })
 }
 
 /// The table and aspect of field `index` of entity `row`.
-fn field_aspect(
+pub(super) fn field_aspect(
     pinned: &Pinned,
     row: &'static str,
     index: usize,
@@ -231,114 +186,6 @@ pub(super) fn previous(
     Ok(opened.filter(|old| old.posture == disclosure.posture))
 }
 
-/// Disclosed changes since `from`, however many, or `None` if the prior
-/// commit cannot be compared under the original posture. Each commit is
-/// judged as it read while it was the head, since pins read under every
-/// later head share the versions these changes advance.
-pub(super) fn changed_since(
-    pinned: &Pinned,
-    disclosure: &MemoDisclosure,
-    from: worth_id::CommitId,
-    scope: Projection,
-) -> Result<Option<Changes>, Error> {
-    let Some(reopened) = previous(pinned, disclosure, from)? else {
-        return Ok(None);
-    };
-    let mut watch = None;
-    if let Some((_, Some(fields))) = scope {
-        let mut selected = worth_relational::WatchFootprint::new();
-        for field in fields {
-            let (table, aspect) = field_aspect(pinned, field.row(), field.index())?;
-            selected = selected.with(table, aspect);
-        }
-        watch = Some(selected);
-    }
-    // Ordinary readings share table versions. Owner readings advance
-    // independently so an unused relation never needs endpoint postings.
-    let owner = scope
-        .map(|(name, _)| pinned.core.lowered.relation(name))
-        .transpose()?;
-    let view = &disclosure.view;
-    let mut changed = Changes::default();
-    view.changed_aspect_pages(&reopened.view, watch.as_ref(), DIFF_PAGE, |page| {
-        for row in &page {
-            changed.field(row.entity, row.aspect);
-        }
-        if let Some(kind) = owner {
-            let rows = (page.iter())
-                .filter(|row| {
-                    (watch.as_ref()).is_none_or(|w| w.watches(row.entity.table(), row.aspect))
-                })
-                .map(|row| row.entity)
-                .collect();
-            projected_changes(view, kind, &rows, &mut changed)?;
-        }
-        Ok::<_, Error>(ControlFlow::Continue(()))
-    })?;
-    let kinds = match owner {
-        Some(kind) => BTreeSet::from([kind]),
-        None => {
-            let parts = pinned.core.program.parts();
-            parts
-                .relations
-                .iter()
-                .filter(|r| {
-                    parts
-                        .producers
-                        .iter()
-                        .any(|p| p.read_set().contains(&r.name()))
-                })
-                .map(|r| r.kind().get())
-                .collect()
-        }
-    };
-    if !kinds.is_empty() {
-        view.changed_adjacency_from(&reopened.view, kinds, owner.is_some(), &mut |kind, a, b| {
-            if owner.is_some() {
-                changed.note(Cell::Incident(kind, a));
-                changed.note(Cell::Incident(kind, b));
-            } else {
-                changed.note(Cell::Adjacency(kind));
-            }
-        })?;
-    }
-    Ok(Some(changed))
-}
-
-/// A visible neighbor supplies projected fields to the opposite endpoint.
-/// Removed edges already moved both owners in the adjacency diff. Past
-/// `OWNERS_NAMED` edges of one page's rows, every owner is told as moved.
-fn projected_changes(
-    view: &worth_relational::ReadView,
-    kind: u32,
-    rows: &BTreeSet<EntityId>,
-    changed: &mut Changes,
-) -> Result<(), Error> {
-    let relation = view.schema().relation(kind)?;
-    for (table, direction) in [
-        (relation.from(), WalkDirection::Out),
-        (relation.to(), WalkDirection::In),
-    ] {
-        let sources: Vec<_> = rows
-            .iter()
-            .copied()
-            .filter(|id| id.table() == table)
-            .collect();
-        if !sources.is_empty() {
-            let (pairs, truncated) =
-                view.adjacent_many_then((kind, direction), &sources, OWNERS_NAMED)?;
-            if truncated {
-                changed.all_owners(kind);
-                return Ok(());
-            }
-            for (_, owner) in pairs {
-                changed.note(Cell::Incident(kind, owner));
-            }
-        }
-    }
-    Ok(())
-}
-
 impl super::Call {
     pub(super) fn enter(
         &mut self,
@@ -346,8 +193,7 @@ impl super::Call {
         decl: ProducerDecl,
         reading: &Reading<'_>,
     ) -> Result<[u8; 32], Error> {
-        let base = Versions::fresh(worth_id::CommitId::from_bytes([0; 32]));
-        let identity = footprint(pinned, decl, reading, &base, inputs(decl, reading))?.finish();
+        let identity = footprint(pinned, decl, reading, inputs(decl, reading))?.finish();
         let stack = &mut self.inherited.stack;
         if stack.contains(&identity) {
             return Err(Error::CyclicProducerDependency);

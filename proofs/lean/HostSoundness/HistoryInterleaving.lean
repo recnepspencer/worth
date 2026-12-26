@@ -110,7 +110,8 @@ Modeled Rust paths: crates/worth-home/src/keeping.rs (`undo_keeping`,
   `governs`, `visible_bookmark`), crates/worth-relational/src/git/transition.rs
   (head and redo tip after commit, undo, redo).
 
-Unmodeled Rust paths: `redo_choices` (which future is offered), truncation
+The strict ancestry test in HomeRecords.redo_futures is modeled by redoFuture.
+Unmodeled Rust paths: visibility and deduplication of choices, truncation
   boundaries told to readers (`reachable`; the model calls a truncated line
   unknown), the rewind policy (`rewind_admits` in
   crates/worth-home/src/rewind.rs) and effect cancellation inside undo,
@@ -1634,6 +1635,20 @@ theorem isAnc_complete {p : Nat → Nat} (o : Ordered p) {x c : Nat} : Anc p x c
   | ⟨n, hn⟩ => by
     obtain ⟨m, hm, e⟩ := climb_short o c n
     exact List.any_eq_true.mpr ⟨m, List.mem_range.mpr (by omega), by simp [e, hn]⟩
+
+/-- The strict fast-forward condition, specialized to single-parent histories. -/
+def redoFuture (p : Nat → Nat) (head candidate : Nat) : Bool :=
+  isAnc p head candidate && head != candidate
+
+theorem redo_exact (p : Nat → Nat) (o : Ordered p) (head candidate : Nat) :
+    redoFuture p head candidate = true ↔ Anc p head candidate ∧ ¬ Anc p candidate head := by
+  simp only [redoFuture, Bool.and_eq_true, bne_iff_ne]
+  constructor
+  · rintro ⟨h, ne⟩
+    have forward := anc_of_isAnc h
+    exact ⟨forward, fun back => ne (Nat.le_antisymm (Anc.le o forward) (Anc.le o back))⟩
+  · rintro ⟨forward, h⟩
+    exact ⟨isAnc_complete o forward, fun e => h (e ▸ Anc.refl p head)⟩
 
 /-- Commit 1, a keeper forked to hold it, commit 2 racing in, then the undo,
 its settlement, and one more commit on main. -/

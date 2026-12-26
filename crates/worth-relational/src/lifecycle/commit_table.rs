@@ -1,9 +1,7 @@
 //! The operations that publish a commit or move a branch, and the one
 //! table stating how each passes through the lifecycle.
 
-use super::stage::{
-    CommitStageSpec, Fence as F, PrincipalPolicy as P, ProtectionCheck as X, SourceRead as S,
-};
+use super::stage::{CommitStageSpec, Fence as F, ProtectionCheck as X, SourceRead as S};
 
 /// An operation that publishes a commit or moves a branch.
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
@@ -39,47 +37,26 @@ pub enum CommitLifecycle {
 }
 
 impl CommitLifecycle {
-    pub const ALL: &'static [Self] = &[
-        Self::Act,
-        Self::ActAsPrincipal,
-        Self::MergeBranch,
-        Self::PreviewMerge,
-        Self::CherryPick,
-        Self::RevertCommit,
-        Self::ReapplyMerge,
-        Self::Undo,
-        Self::Redo,
-        Self::AdoptGesture,
-        Self::ProgramTransition,
-        Self::KeyedRun,
-        Self::FireSchedule,
-        Self::ReconcileBranch,
-    ];
-
     /// How this operation passes through the lifecycle.
     pub const fn spec(self) -> CommitStageSpec {
         match self {
             Self::Act => CommitStageSpec {
                 fence: F::SessionThenPublication,
-                principal: P::Trusted,
                 source_read: S::NotApplicable,
                 protection: X::None,
             },
             Self::ActAsPrincipal | Self::KeyedRun | Self::FireSchedule => CommitStageSpec {
                 fence: F::SessionThenPublication,
-                principal: P::ActorIfPresent,
                 source_read: S::NotApplicable,
                 protection: X::DirectWriteWithActor,
             },
             Self::MergeBranch => CommitStageSpec {
                 fence: F::SessionThenPublication,
-                principal: P::MergeGate,
                 source_read: S::WhenPrincipalBound,
                 protection: X::MergeIntoAndSource,
             },
             Self::PreviewMerge => CommitStageSpec {
                 fence: F::HolderEntry,
-                principal: P::Trusted,
                 source_read: S::NotApplicable,
                 protection: X::None,
             },
@@ -88,7 +65,6 @@ impl CommitLifecycle {
             // commit; one bound to no principal is trusted.
             Self::CherryPick | Self::RevertCommit | Self::ReapplyMerge => CommitStageSpec {
                 fence: F::SessionThenPublication,
-                principal: P::ActorIfPresent,
                 source_read: S::WhenPrincipalBound,
                 protection: X::DirectWriteWithActor,
             },
@@ -98,13 +74,11 @@ impl CommitLifecycle {
             // gates decide the head it lands on.
             Self::Undo => CommitStageSpec {
                 fence: F::Publication,
-                principal: P::ActorIfPresent,
                 source_read: S::NotApplicable,
                 protection: X::DirectWriteWithActor,
             },
             Self::Redo => CommitStageSpec {
                 fence: F::Publication,
-                principal: P::ActorIfPresent,
                 source_read: S::NotApplicable,
                 protection: X::DirectWriteWithActor,
             },
@@ -112,7 +86,6 @@ impl CommitLifecycle {
             // direct write onto the branch the gesture was opened over.
             Self::AdoptGesture => CommitStageSpec {
                 fence: F::SessionThenPublication,
-                principal: P::ActorIfPresent,
                 source_read: S::NotApplicable,
                 protection: X::DirectWriteWithActor,
             },
@@ -120,13 +93,11 @@ impl CommitLifecycle {
             // head it checked is the head it stamps.
             Self::ReconcileBranch => CommitStageSpec {
                 fence: F::SessionThenPublication,
-                principal: P::Trusted,
                 source_read: S::NotApplicable,
                 protection: X::None,
             },
             Self::ProgramTransition => CommitStageSpec {
                 fence: F::SessionThenPublication,
-                principal: P::BranchCapability,
                 source_read: S::NotApplicable,
                 protection: X::None,
             },
