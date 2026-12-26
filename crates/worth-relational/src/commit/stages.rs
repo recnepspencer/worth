@@ -30,13 +30,16 @@ pub enum CommitStage {
     CompareAndSwapRoot,
 }
 
+pub(super) fn durable_outside_gesture(reference: &crate::BranchRef) -> bool {
+    reference.durability == DurabilityPolicy::PowerLossDurable && reference.gesture_of.is_none()
+}
+
 /// Refuses effects declared where they could be lost or outlive what
 /// declared them: a memory-only branch or an open gesture. A gesture's
 /// effects are declared once it is adopted. Only an auditing operation
 /// may record to the audit destination.
 pub(super) fn check_effect_posture(tx: &Tx) -> Result<(), Error> {
-    let durable = tx.reference.durability == DurabilityPolicy::PowerLossDurable
-        && tx.reference.gesture_of.is_none();
+    let durable = durable_outside_gesture(&tx.reference);
     let refused = || Error::EffectPosture { branch: tx.branch };
     if !tx.reference.is_live() {
         // Single-use proofs and plan digests outlive the branch. Only a

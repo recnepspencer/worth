@@ -337,3 +337,64 @@ fn a_feature_carries_a_staged_result_to_main_protected_since_before_enqueue() ->
     assert_eq!(s.pages_on(MAIN)?, [12]);
     Ok(())
 }
+
+#[test]
+fn feature_completion_reclaims_unused_upload_and_keeps_attachment() -> Test {
+    let s = Staging::new()?;
+    let branch = feature(&s)?;
+    let signed = lease(&s, branch)?;
+    check_ticket_retirement::<Render>(&s, signed, Some(branch))
+}
+
+#[test]
+fn intake_completion_reclaims_unused_upload_and_keeps_attachment() -> Test {
+    let s = Staging::new()?;
+    let signed = s.imported::<Import>(&[1])?.remove(0);
+    check_ticket_retirement::<Import>(&s, signed, None)
+}
+
+fn check_ticket_retirement<J: WorthJob<Output = RenderOutput, Admit = Attach>>(
+    s: &Staging,
+    signed: SignedJobLease,
+    feature: Option<BranchId>,
+) -> Test
+where
+    Desk: Declares<Effect, JobDispatch<J>>,
+{
+    use super::worker_control::Artifact;
+    use super::world::SCOPE;
+    use std::io::Read;
+    use worth_query_host::ReclaimLimits;
+
+    let jobs = &s.w.jobs;
+    let token = jobs.verify(&signed)?;
+    jobs.upload::<J>(&token, b"lost reply")?;
+    let (blob, _) = jobs.upload::<J>(&token, b"chosen result")?;
+    let mut row = None;
+    let receipt = jobs.complete_job::<J>(token, &RenderOutput { pages: 1 }, |d, _, tickets| {
+        let id = d.in_scope(SCOPE).insert(Artifact { data: None })?;
+        d.attach_blob(id, Artifact::DATA, tickets.resolve(blob)?)?;
+        row = Some(id);
+        Ok(())
+    })?;
+    let branch = match (feature, receipt.intake) {
+        (Some(origin), None) if receipt.origin == origin => origin,
+        (None, Some(intake)) if intake != MAIN => intake,
+        _ => return Err("unexpected result branch".into()),
+    };
+    let reclaimed =
+        s.w.home
+            .storage()
+            .reclaim_within_budget(ReclaimLimits::UNBOUNDED)?;
+    assert_eq!(reclaimed.chunks_removed, 1);
+    let reader = s.session(s.w.people.reader)?;
+    reader.branches().switch(branch)?;
+    let mut data = Vec::new();
+    reader
+        .blobs()
+        .open(row.ok_or("missing row")?, Artifact::DATA)?
+        .ok_or("missing attachment")?
+        .read_to_end(&mut data)?;
+    assert_eq!(data, b"chosen result");
+    Ok(())
+}
