@@ -12,6 +12,7 @@ use worth_relational::{Error, Tx, WalkDirection, MAIN};
 use worth_store::{RamDisk, RamMedia};
 use worth_value::{ManualClock, Timestamp, Value};
 
+use super::boxes::{standing, ANYWHERE, MET, MET_EARLIER};
 use super::declared::{
     cluster, schema, CELL_OF, CHAIN, ITEM_AT, ITEM_FROM, ITEM_OWNER, MADE, NEAREST, PEEK, PLACED,
     TALLIED, TALLY_AT, TALLY_OWNER, TOTAL, WALKED,
@@ -36,11 +37,16 @@ pub(super) struct Outputs {
     pub(super) emitted: BTreeSet<String>,
     /// Each derived index read whole: its values in order, then its rows.
     indexed: Vec<(Vec<Cells>, BTreeSet<String>)>,
+    /// The cells the whole index offers to each standing probe.
+    boxes: Vec<Vec<EntityId>>,
 }
 
 const DERIVED: [(TableId, &[SchemaAspectId]); 2] = [
     (SHEET, &[TOTAL, TALLIED]),
-    (CELL, &[PEEK, CHAIN, WALKED, PLACED, NEAREST, MADE]),
+    (
+        CELL,
+        &[PEEK, CHAIN, WALKED, PLACED, NEAREST, MADE, MET, MET_EARLIER],
+    ),
 ];
 const EMITTED: [(TableId, &[SchemaAspectId]); 2] = [
     (ITEM, &[ITEM_OWNER, ITEM_FROM, ITEM_AT]),
@@ -117,6 +123,9 @@ pub(super) fn held(home: &Home, branch: BranchId) -> Result<(Inputs, Outputs), E
         }
         outputs.indexed.push((values, rows));
     }
+    for area in standing() {
+        outputs.boxes.push(tx.spatial(ANYWHERE, &area)?);
+    }
     Ok((inputs, outputs))
 }
 
@@ -186,6 +195,9 @@ impl Outputs {
         if self.emitted != fresh.emitted {
             let (held, right) = (&self.emitted, &fresh.emitted);
             return Some(format!("emitted {held:#?} and derives {right:#?}"));
+        }
+        if self.boxes != fresh.boxes {
+            return Some(format!("boxes {:?}, derives {:?}", self.boxes, fresh.boxes));
         }
         (self.indexed != fresh.indexed)
             .then(|| format!("indexes {:?}, derives {:?}", self.indexed, fresh.indexed))

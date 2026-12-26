@@ -5,9 +5,10 @@ use worth_id::{EntityId, SchemaAspectId, ScopeKey, TableId};
 use worth_relational::{Error, Tx};
 use worth_value::Value;
 
+use super::boxes::{area, floor};
 use super::declared::{cluster, int, CELL_OF};
 use super::scratch::Inputs;
-use super::{CELL, NEAR, OWNER, POINTS, RANK, SCOPES, SCORE, SHEET, TITLE};
+use super::{AREA, CELL, FLOOR, NEAR, OWNER, POINTS, RANK, SCOPES, SCORE, SHEET, TITLE};
 
 #[derive(Clone, Debug)]
 pub(super) enum Edit {
@@ -17,6 +18,14 @@ pub(super) enum Edit {
         sheet: EntityId,
         rank: u64,
         fields: Vec<(SchemaAspectId, Vec<Value>)>,
+    },
+    /// A cell of one sheet starts again under another as `into`, at a rank
+    /// of its own: branches that each did so may merge.
+    Rehome {
+        cell: EntityId,
+        into: EntityId,
+        sheet: EntityId,
+        rank: u64,
     },
     Put(EntityId, SchemaAspectId, Vec<Value>),
     Remove(EntityId, SchemaAspectId),
@@ -67,13 +76,14 @@ impl Edit {
         }
         let cell = *rng.pick(&cells).expect("there are cells");
         let home = inputs.sheet_of(cell).expect("a cell has a sheet");
-        match rng.weighted(&[8, 3, 4, 4, 2, 4, 2, 2, 1]) {
+        match rng.weighted(&[8, 3, 4, 4, 2, 4, 2, 2, 8, 3, 2, 1]) {
             0 => Self::Put(cell, SCORE, score(rng)),
             1 => Self::Put(sheet, TITLE, score(rng)),
             2 => Self::Put(cell, POINTS, pointer(rng, inputs, home)),
             3 => Self::Put(cell, RANK, vec![Value::UInt(rank(rng))]),
             4 => {
-                let aspect = *rng.pick(&[SCORE, POINTS]).expect("two aspects");
+                let fields = [SCORE, POINTS, AREA, FLOOR];
+                let aspect = *rng.pick(&fields).expect("four aspects");
                 Self::Remove(cell, aspect)
             }
             5 => {
@@ -84,6 +94,14 @@ impl Edit {
             }
             6 => Self::Move(sheet, *rng.pick(&SCOPES).expect("two scopes")),
             7 => Self::Delete(cell),
+            8 => Self::Put(cell, AREA, area(rng)),
+            9 => Self::Put(cell, FLOOR, floor(rng)),
+            10 => Self::Rehome {
+                cell,
+                into: slots.next(CELL),
+                sheet,
+                rank: rank(rng),
+            },
             _ if sheets.len() < 2 => Self::sheet(rng, slots),
             _ => Self::Delete(sheet),
         }
@@ -112,6 +130,9 @@ impl Edit {
 
     pub(super) fn cell(rng: &mut Rng, slots: &mut Slots, inputs: &Inputs, sheet: EntityId) -> Self {
         let mut fields = vec![(SCORE, score(rng))];
+        if rng.chance(3, 4) {
+            fields.extend([(AREA, area(rng)), (FLOOR, floor(rng))]);
+        }
         if rng.chance(2, 3) {
             fields.push((POINTS, pointer(rng, inputs, sheet)));
         }
@@ -129,6 +150,7 @@ impl Edit {
         match self {
             Self::Sheet(..) => Vec::new(),
             Self::Cell { sheet, .. } => vec![*sheet],
+            Self::Rehome { cell, sheet, .. } => vec![*cell, *sheet],
             Self::Near(from, to, _) => vec![*from, *to],
             Self::Put(row, ..) | Self::Remove(row, _) => vec![*row],
             Self::Move(row, _) | Self::Delete(row) => vec![*row],
@@ -159,6 +181,23 @@ impl Edit {
                 tx.put(*cell, RANK, vec![Value::UInt(*rank)])?;
                 (fields.iter())
                     .try_for_each(|(aspect, value)| tx.put(*cell, *aspect, value.clone()))
+            }
+            Self::Rehome {
+                cell,
+                into,
+                sheet,
+                rank,
+            } => {
+                let mut fields = vec![(RANK, vec![Value::UInt(*rank)])];
+                for aspect in [SCORE, POINTS, AREA, FLOOR] {
+                    fields.extend(tx.get(*cell, aspect)?.map(|value| (aspect, value)));
+                }
+                tx.delete(*cell)?;
+                let scope = tx.scope_of(*sheet)?.expect("the sheet was there");
+                tx.insert(*into, cluster(*sheet), scope)?;
+                tx.relate(CELL_OF, *into, *sheet)?;
+                tx.put(*into, OWNER, vec![Value::Entity(*sheet)])?;
+                (fields.into_iter()).try_for_each(|(aspect, value)| tx.put(*into, aspect, value))
             }
             Self::Put(row, aspect, fields) => tx.put(*row, *aspect, fields.clone()),
             Self::Remove(row, aspect) => tx.remove(*row, *aspect),

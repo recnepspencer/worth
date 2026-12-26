@@ -238,9 +238,8 @@ pub(super) fn schema() -> Schema {
     }
     let (projection, ranks) = DerivedDecl::rank_index(CELL, RANK, FieldPolicy::Open);
     let ordered = |aspect| IndexDecl::Ordered { aspect, field: 0 };
-    children
-        .into_iter()
-        .fold(builder, owned)
+    let builder = children.into_iter().fold(builder, owned);
+    super::boxes::declare(builder)
         .relation(
             RelationDecl::new(NEAR, CELL, CELL).laws(&[GraphLaw::OnDelete(DeleteRule::Cascade)]),
         )

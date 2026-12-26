@@ -11,7 +11,13 @@
 //! branch's inputs alone are written into an empty home in one commit: both
 //! homes must hold the same outputs, emitted rows and index answers. An
 //! input some route failed to report leaves a stale output behind.
+//!
+//! Cells also hold boxes on two floors. One output counts the boxes of its
+//! sheet that meet the cell's own, a ranked one those of earlier cells, in
+//! waves that workers propose on half of the seeds, and a racing
+//! transaction probes the boxes of every sheet at once.
 
+mod boxes;
 mod branches;
 mod declared;
 mod edits;
@@ -49,12 +55,17 @@ const OWNER: SchemaAspectId = SchemaAspectId::new(61);
 const RANK: SchemaAspectId = SchemaAspectId::new(62);
 const SCORE: SchemaAspectId = SchemaAspectId::new(63);
 const POINTS: SchemaAspectId = SchemaAspectId::new(64);
+/// A cell's box and the floor it lies on.
+const AREA: SchemaAspectId = SchemaAspectId::new(65);
+const FLOOR: SchemaAspectId = SchemaAspectId::new(66);
 /// Cell -> cell.
 const NEAR: u32 = 64;
 
 /// Everything written by hand, by table.
-const AUTHORED: [(TableId, &[SchemaAspectId]); 2] =
-    [(SHEET, &[TITLE]), (CELL, &[OWNER, RANK, SCORE, POINTS])];
+const AUTHORED: [(TableId, &[SchemaAspectId]); 2] = [
+    (SHEET, &[TITLE]),
+    (CELL, &[OWNER, RANK, SCORE, POINTS, AREA, FLOOR]),
+];
 
 #[test]
 fn derived_completeness_dst() {
@@ -91,5 +102,10 @@ fn derived_completeness_dst() {
         "emitted rows",
         "an output reached through another",
         "a probe of the same stage",
+        "a box met another",
+        "a box met an earlier one",
+        "a cell changed owner",
+        "a probe of the whole index stood",
+        "a probe of the whole index refused",
     ]);
 }
