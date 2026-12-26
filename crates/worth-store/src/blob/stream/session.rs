@@ -297,7 +297,7 @@ impl<'a> IngestSession<'a> {
         if lease.is_some() || (result.is_err() && !self.placed.is_empty()) {
             let mut state = self.to.inner.state_unchecked();
             if let Some(id) = lease {
-                state.leases.remove(&id);
+                state.forget_lease(id);
             }
             if result.is_err() {
                 for (blob, lease) in &self.placed {

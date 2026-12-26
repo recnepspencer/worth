@@ -2,6 +2,7 @@
 //! column bytes, its child handles in the page's links.
 
 use std::marker::PhantomData;
+use std::mem::{size_of, size_of_val};
 use std::sync::{atomic::Ordering, Arc};
 
 use worth_id::{usize_to_u64, Derivation, Domain};
@@ -13,7 +14,6 @@ use worth_value::{
 };
 
 use super::body::read_body;
-use super::cache::NodeCache;
 use super::codec::{Incoming, Outgoing, PageCodec};
 use super::security::PageSecurity;
 use super::{PagedTreeStore, Pages, Persisted};
@@ -174,6 +174,15 @@ where
     Ok((node, body.len()))
 }
 
+/// What a decoded node holds: its page bytes, and its entries or children.
+fn footprint<K, V, S>(node: &Node<K, V, S, PageRef>, body: usize) -> u64 {
+    let parts = match node.body() {
+        NodeBody::Leaf(entries) => size_of_val(entries),
+        NodeBody::Branch(children) => size_of_val(children),
+    };
+    usize_to_u64(size_of::<Node<K, V, S, PageRef>>() + parts).saturating_add(usize_to_u64(body))
+}
+
 /// What names a page's content within a checkpoint: the security header
 /// [`write_body`] frames it under, its body and its links.
 pub(super) fn digest(body: &[u8], links: &[PageRef]) -> [u8; 32] {
@@ -210,7 +219,8 @@ where
                 .rows
                 .fetch_add(usize_to_u64(entries.len()), Ordering::Relaxed);
         }
-        Ok(self.decoded.keep(*handle, node, body))
+        let bytes = footprint(&node, body);
+        Ok(self.decoded.keep(*handle, node, bytes))
     }
 
     fn persist(&self, node: &Node<K, V, S, PageRef>) -> Result<PageRef, Error> {
@@ -247,7 +257,7 @@ where
     pub(crate) fn over(pages: &Pages) -> Self {
         Self {
             pages: pages.clone(),
-            decoded: NodeCache::new(&pages.shared.decoded),
+            decoded: Arc::new(pages.decoded_cache()),
             pin: None,
             types: PhantomData,
         }
@@ -288,11 +298,5 @@ impl<K, V, S> PagedTreeStore<K, V, S> {
     /// Nodes written through this store and every store sharing its pages.
     pub fn persists(&self) -> u64 {
         self.pages.persists()
-    }
-
-    /// Bytes of decoded nodes this store and every store sharing its
-    /// pages keep.
-    pub fn decoded_bytes(&self) -> u64 {
-        self.pages.decoded_bytes()
     }
 }

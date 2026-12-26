@@ -49,6 +49,7 @@ mod kernel;
 mod little_endian;
 mod manifest;
 mod media;
+mod page_ref;
 mod pages;
 mod recovery;
 mod replica;
@@ -67,11 +68,13 @@ pub use archive::{
 };
 pub use backup_id::BackupId;
 pub use blob::{
-    BlobId, BlobInventory, BlobPin, BlobReadView, BlobReader, BlobStore, BlobTransferNeed,
-    BlobTransferOffer, BlobWriter, LeaseId, ReclaimLimits, ReclaimReport, ScrubReport,
+    BlobId, BlobInventory, BlobPin, BlobReadView, BlobReader, BlobStore, BlobSweep,
+    BlobTransferNeed, BlobTransferOffer, BlobWriter, LeaseId, ReclaimLimits, ReclaimReport,
+    ScrubReport,
 };
 pub use cache::{
-    CacheStats, SharedCachePool, StorageBudgetEnvelope, StorageRequest, StorageUsage, CACHE_SHARDS,
+    CacheStats, DecodedCache, SharedCachePool, StorageBudgetEnvelope, StorageRequest, StorageUsage,
+    CACHE_SHARDS,
 };
 pub use checkpoint::{ArchiveStart, CheckpointReceipt};
 pub use cluster::{
@@ -94,7 +97,8 @@ pub use media::{
     MediaCounterObserver, MediaCounterSnapshot, RamDisk, RamMedia, ReaderExclusion, SyncStrength,
     WriterLease,
 };
-pub use pages::{PageRef, PagedNodeStore, PinnedFrame, RootPin, MAX_PAGE_BYTES, MAX_PAGE_CHILDREN};
+pub use page_ref::PageRef;
+pub use pages::{PagedNodeStore, PinnedFrame, RootPin, MAX_PAGE_BYTES, MAX_PAGE_CHILDREN};
 pub use recovery::{RecoveredRecord, Recovery, RecoveryReader, RecoveryReport};
 pub use store::{
     ArchiveControl, CoveredRange, DurableRange, SnapshotDirectory, Store, StoreSource,

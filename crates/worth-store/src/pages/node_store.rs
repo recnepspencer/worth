@@ -9,14 +9,14 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 
 use worth_id::{u32_to_usize, usize_to_u64, HomeId};
 
-use crate::cache::FrameKey;
+use crate::cache::{Evicted, FrameKey, NewFrame};
 use crate::kernel::PinTableKernel;
 use crate::media::FusedMedia;
 use crate::pages::index_wire::SLOTS_PER_LEAF;
 use crate::pages::table::{LiveMeta, PageTable, PublishedIndex};
 use crate::pages::write_back::decode_slot;
 use crate::pages::{PAGE_HEADER_BYTES, PAGE_SLOT_BYTES, SLOTS_NAME};
-use crate::{Error, Media, PageRef, PinnedFrame, RootPin, SharedCachePool};
+use crate::{DecodedCache, Error, Media, PageRef, PinnedFrame, RootPin, SharedCachePool};
 use checkpoint::ArenaGuard;
 
 /// Paged storage for persistent tree nodes.
@@ -166,6 +166,11 @@ impl PagedNodeStore {
     /// The pool this store's frames live in.
     pub fn cache_pool(&self) -> &SharedCachePool {
         &self.inner.pool
+    }
+
+    /// A new cache for values decoded from this store's pages.
+    pub fn decoded_cache<T: Send + Sync + 'static>(&self) -> DecodedCache<T> {
+        DecodedCache::new(self.inner.pool.clone(), self.inner.home)
     }
 
     /// Ordinary incremental CoW checkpoint (`O(changed_blocks)`): snapshots the
@@ -347,6 +352,8 @@ impl PagesInner {
             .read_range(SLOTS_NAME, offset, PAGE_HEADER_BYTES + len)?;
         let payload = decode_slot(&raw, page, offset)?;
         self.ensure_live(page)?;
+        // Declared before the state guard: an evicted node's drop can take it.
+        let mut evicted = Evicted::new();
         let state = self.state();
         if let Some(result) = state.table.live_cached(page) {
             result?;
@@ -354,10 +361,13 @@ impl PagesInner {
         if let Some(bytes) = self.pool.lookup(key, page.generation()) {
             return Ok(bytes);
         }
-        match self
-            .pool
-            .insert(key, page.generation(), payload.clone(), false)
-        {
+        let frame = NewFrame {
+            key,
+            generation: page.generation(),
+            bytes: payload.clone(),
+            dirty: false,
+        };
+        match self.pool.insert(frame, &mut evicted) {
             Ok(()) | Err(Error::CacheSaturated { .. }) => Ok(payload),
             Err(error) => Err(error),
         }

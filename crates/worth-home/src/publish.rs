@@ -7,7 +7,7 @@ mod cut;
 mod driving;
 pub(crate) mod group;
 mod receipt;
-use super::{lanes::LaneSet, Home};
+use super::{blob_gc::Reachability, lanes::LaneSet, Home};
 use crate::Error;
 pub(super) use cut::Details;
 pub(crate) use cut::ProviderCall;
@@ -84,6 +84,9 @@ pub(crate) fn record_with_commit(
 struct Prepared {
     event: Option<crate::TransactionEvent>,
     validity: Validity,
+    /// The blobs the delta names, taken from it before it is encoded
+    /// while an archive hold is active.
+    named: Option<Reachability>,
     log: worth_relational::PreparedLog,
     staged: Staged,
     sync: bool,
@@ -139,6 +142,11 @@ impl Home {
         let write_through = is_memo_save_only(&delta);
         Ok(Prepared {
             event: crate::TransactionEvent::staged(&delta, &validity),
+            named: self
+                .store()
+                .archive_holding()
+                .then(|| Reachability::direct(&delta))
+                .transpose()?,
             sync: needs_sync(base, &delta, &staged),
             write_through,
             spills: delta.unflushed(),

@@ -11,6 +11,7 @@ use worth_id::usize_to_u64;
 
 use super::checkpoint::ArenaGuard;
 use super::PagesInner;
+use crate::cache::{Evicted, NewFrame};
 use crate::pages::index_wire::{DiskSlot, SLOTS_PER_LEAF};
 use crate::pages::table::AllocateStep;
 use crate::pages::write_back::page_len;
@@ -44,6 +45,8 @@ impl PagesInner {
         let envelope = self.pool.envelope();
         let size = u64::from(len);
         loop {
+            // Declared before the state guard: an evicted node's drop can take it.
+            let mut evicted = Evicted::new();
             let off_lock = {
                 let mut state = self.state();
                 while state.truncating_tail {
@@ -99,12 +102,18 @@ impl PagesInner {
                     }
                     match state.table.try_allocate(len, children)? {
                         AllocateStep::Done(page) => {
-                            let mut inserted = self.pool.insert(
-                                self.key(page.slot()),
-                                page.generation(),
-                                frame.clone(),
-                                true,
-                            );
+                            let admit = |evicted: &mut Evicted| {
+                                self.pool.insert(
+                                    NewFrame {
+                                        key: self.key(page.slot()),
+                                        generation: page.generation(),
+                                        bytes: frame.clone(),
+                                        dirty: true,
+                                    },
+                                    evicted,
+                                )
+                            };
+                            let mut inserted = admit(&mut evicted);
                             if matches!(inserted, Err(Error::CacheSaturated { .. }))
                                 && state.dirty_bytes > 0
                             {
@@ -112,12 +121,7 @@ impl PagesInner {
                                     state.table.release_unwritten(page);
                                     return Err(error);
                                 }
-                                inserted = self.pool.insert(
-                                    self.key(page.slot()),
-                                    page.generation(),
-                                    frame,
-                                    true,
-                                );
+                                inserted = admit(&mut evicted);
                             }
                             if let Err(error) = inserted {
                                 state.table.release_unwritten(page);

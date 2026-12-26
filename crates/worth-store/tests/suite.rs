@@ -22,6 +22,7 @@ mod suite {
     mod blob_staging;
     mod blob_store;
     mod blob_streaming_safety;
+    mod blob_sweeps;
     mod blob_upload_crashes;
     mod blob_upload_scaling;
     mod checkpoint_bulk_collection;
@@ -32,6 +33,7 @@ mod suite {
     mod cow_index_concurrency;
     mod cow_index_crash_matrix;
     mod crash_recovery;
+    mod decoded_cache;
     mod durability_tiers;
     mod formal_vectors;
     mod frame_cache;

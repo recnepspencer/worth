@@ -9,13 +9,14 @@ use crate::{BudgetResource, Error};
 /// The memory a store (or a pool of stores) may hold, as four inequalities
 /// every admission keeps true:
 ///
-/// 1. resident frame bytes `<=` `cache_bytes` (enforced per shard, each
-///    shard holding at most `cache_bytes / 16`),
+/// 1. resident frame bytes `+` decoded node bytes `<=` `cache_bytes`, over
+///    every home of the pool (enforced per shard, each shard holding at most
+///    `cache_bytes / 16`),
 /// 2. pinned frame bytes `<=` `pinned_bytes`,
 /// 3. dirty page bytes of one home `<=` `dirty_bytes`,
 /// 4. unflushed WAL tail bytes `<=` `wal_tail_bytes`.
 ///
-/// A valid envelope leaves room for clean, evictable frames:
+/// A valid envelope leaves room for clean, evictable entries:
 /// `pinned_bytes + dirty_bytes <= cache_bytes`, and every shard fits a page.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct StorageBudgetEnvelope {
@@ -29,7 +30,10 @@ pub struct StorageBudgetEnvelope {
 // v2-guard: plain-data
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct StorageUsage {
+    /// Page frames, in the bytes they hold.
     pub resident: u64,
+    /// Nodes decoded from pages; they share `cache_bytes` with the frames.
+    pub decoded: u64,
     pub pinned: u64,
     pub dirty: u64,
     pub wal_tail: u64,
@@ -39,6 +43,7 @@ pub struct StorageUsage {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum StorageRequest {
     Resident(u64),
+    Decoded(u64),
     Pin(u64),
     Dirty(u64),
     WalTail(u64),
@@ -116,7 +121,8 @@ impl StorageBudgetEnvelope {
     /// Whether `request` keeps its inequality true on top of `usage`.
     pub fn admits(&self, usage: &StorageUsage, request: StorageRequest) -> bool {
         let (held, more, limit) = self.terms(usage, request);
-        held.checked_add(more).is_some_and(|total| total <= limit)
+        held.and_then(|held| held.checked_add(more))
+            .is_some_and(|total| total <= limit)
     }
 
     /// [`Self::admits`], refusing with the overrun budget.
@@ -127,6 +133,7 @@ impl StorageBudgetEnvelope {
         let (_, requested, limit) = self.terms(usage, request);
         let resource = match request {
             StorageRequest::Resident(_) => BudgetResource::Resident,
+            StorageRequest::Decoded(_) => BudgetResource::Decoded,
             StorageRequest::Pin(_) => BudgetResource::Pinned,
             StorageRequest::Dirty(_) => BudgetResource::Dirty,
             StorageRequest::WalTail(_) => BudgetResource::WalTail,
@@ -138,12 +145,18 @@ impl StorageBudgetEnvelope {
         })
     }
 
-    fn terms(&self, usage: &StorageUsage, request: StorageRequest) -> (u64, u64, u64) {
+    /// What `request` adds to, if that fits a `u64`, how much it adds, and
+    /// the limit on the total.
+    fn terms(&self, usage: &StorageUsage, request: StorageRequest) -> (Option<u64>, u64, u64) {
         match request {
-            StorageRequest::Resident(bytes) => (usage.resident, bytes, self.cache_bytes),
-            StorageRequest::Pin(bytes) => (usage.pinned, bytes, self.pinned_bytes),
-            StorageRequest::Dirty(bytes) => (usage.dirty, bytes, self.dirty_bytes),
-            StorageRequest::WalTail(bytes) => (usage.wal_tail, bytes, self.wal_tail_bytes),
+            StorageRequest::Resident(bytes) | StorageRequest::Decoded(bytes) => (
+                usage.resident.checked_add(usage.decoded),
+                bytes,
+                self.cache_bytes,
+            ),
+            StorageRequest::Pin(bytes) => (Some(usage.pinned), bytes, self.pinned_bytes),
+            StorageRequest::Dirty(bytes) => (Some(usage.dirty), bytes, self.dirty_bytes),
+            StorageRequest::WalTail(bytes) => (Some(usage.wal_tail), bytes, self.wal_tail_bytes),
         }
     }
 }

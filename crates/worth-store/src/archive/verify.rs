@@ -2,7 +2,7 @@ use super::format::{check, inventory_digest, size, Header};
 use super::{
     bad, name, part_digest, BackupArchive, BackupReceipt, Digest, RecoveryLimits, BLOB, CHUNK, PAGE,
 };
-use crate::blob::{content_id, hex, sha256, CHUNK_BYTES};
+use crate::blob::{content_id_of, hex, sha256, CHUNK_BYTES};
 use crate::little_endian::LeReader;
 use crate::{BackupId, BlobId, Error, PageRef, PagedNodeStore, MAX_PAGE_BYTES};
 use std::collections::{BTreeMap, BTreeSet};
@@ -168,7 +168,7 @@ impl Contents {
             })?;
         } else {
             let mut left = total;
-            let actual = content_id(ids.into_iter().map(|digest| {
+            let actual = content_id_of(ids.into_iter().map(|digest| {
                 let len = left.min(width);
                 let body = archive.read(&name(namespace, CHUNK, digest), size(len)?)?;
                 if sha256(&body) != digest {

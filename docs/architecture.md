@@ -980,10 +980,31 @@ Branch forks and deletions share history without updating individual blob
 counts. A separate environment copies retained bytes and omits upload
 custody. The store protects active readers through their last drop, even
 after deletion of the final branch. Object and chunk limits bound deletion.
-Tracing runs outside the writer lock. Before sweeping, the collector marks
+Tracing runs outside the writer lock. Under it, the collector marks
 pending publications and all branch, home and effect references appended
-to the WAL since the checkpoint cut. Even a reference overwritten in that
-suffix survives until a later checkpoint covers its replay.
+to the WAL since the checkpoint cut, then cuts the store's sweep. Even a
+reference overwritten in that suffix survives until a later checkpoint
+covers its replay. Deletion runs after the writer is released. A commit
+pins every blob it names until it is published, and the sweep keeps each
+blob pinned at its cut or since, so a blob named again meanwhile survives.
+The blob index holds each object's chunk list, so deciding what to delete
+reads no media.
+
+The worker takes one maintenance turn a minute. A pass that leaves nothing
+owed records the log position, the store's blob revision and the next
+upload expiry. Until one of them passes, the turn takes no checkpoint and
+reads nothing. A pass that met a limit, or that kept a blob only for a pin
+or a snapshot, leaves the next one owed.
+
+### Page cache
+
+A `SharedCachePool` holds page frames and the nodes decoded from them, for
+every home that shares it. `StorageBudgetEnvelope` bounds their sum: frames
+plus decoded nodes never exceed `cache_bytes`. Each shard enforces an even
+slice of that and evicts both kinds with one second-chance clock, so a page
+read once in passing leaves the working set in place. Room for a decoded
+node is made only from clean, unpinned entries. When there is none, the
+reader keeps the node it decoded and the cache does not.
 
 ### Exact offline checkpoint backup
 
@@ -1046,6 +1067,9 @@ including an active segment. A borrowed generation stops prefix retirement
 until drop. Recovery rebuilds offsets from admitted spans and charges
 from every uncovered delta. A tag can bring older history back into scope.
 Replacement and deletion within one range never erase earlier dependencies.
+A publication takes the blobs it charges from the change itself before
+encoding it. Recovery takes them from the logged record, which has exactly
+one encoding.
 
 Each `WRTRNGE1` successor is located by archive ID, base ID and predecessor
 LSN and digest. Its little-endian header commits the Home, lineage, release,

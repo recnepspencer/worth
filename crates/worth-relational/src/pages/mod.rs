@@ -10,7 +10,6 @@
 //! copies to another store by remapping its links without decoding it.
 
 mod body;
-mod cache;
 mod codec;
 mod inspect;
 mod node;
@@ -22,14 +21,14 @@ use std::marker::PhantomData;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
-use worth_ptree::NodeId;
+use worth_ptree::{Node, NodeId};
 use worth_store::{
-    BlobId, BlobStore, PageRef, PagedNodeStore, RecoveryReader, ReplicaPageWriter, RootPin, Store,
+    BlobId, BlobStore, DecodedCache, PageRef, PagedNodeStore, RecoveryReader, ReplicaPageWriter,
+    RootPin, Store,
 };
 use worth_value::BlobRef;
 
 use crate::Error;
-use cache::{Ledger, NodeCache};
 
 pub use body::{read_body, transplant, write_body};
 pub use codec::{put_tree, take_tree, TreeWire};
@@ -68,11 +67,7 @@ struct PagesShared {
     persists: AtomicU64,
     memo: Mutex<Option<Memo>>,
     readers: Mutex<Vec<PendingReader>>,
-    decoded: Arc<Ledger>,
 }
-
-/// The share of the store's resident budget decoded nodes may hold.
-const DECODED_SHARE: u64 = 4;
 
 /// What one checkpoint pass already persisted, so what many commits share
 /// is walked, encoded and written once. The pass drops trees it built, so
@@ -90,26 +85,20 @@ struct Memo {
 
 impl Pages {
     pub(crate) fn new(store: PagedNodeStore) -> Self {
-        let bytes = store.cache_pool().envelope().cache_bytes();
-        Self::build(Backing::Standalone(store), bytes)
+        Self::build(Backing::Standalone(store))
     }
 
     pub fn recovering(reader: RecoveryReader) -> Self {
-        let bytes = reader.cache_bytes();
-        Self::build(
-            Backing::Home {
-                reader,
-                writers: OnceLock::new(),
-            },
-            bytes,
-        )
+        Self::build(Backing::Home {
+            reader,
+            writers: OnceLock::new(),
+        })
     }
 
-    fn build(backing: Backing, bytes: u64) -> Self {
+    fn build(backing: Backing) -> Self {
         Self {
             audit: None,
             shared: Arc::new(PagesShared {
-                decoded: Arc::new(Ledger::new(bytes / DECODED_SHARE)),
                 backing,
                 loads: AtomicU64::new(0),
                 rows: AtomicU64::new(0),
@@ -229,9 +218,13 @@ impl Pages {
         }
     }
 
-    /// Bytes of decoded nodes every tree of this home keeps.
-    pub(crate) fn decoded_bytes(&self) -> u64 {
-        self.shared.decoded.held()
+    /// A cache for nodes decoded from these pages, inside the store's own
+    /// memory budget.
+    fn decoded_cache<T: Send + Sync + 'static>(&self) -> DecodedCache<T> {
+        match &self.shared.backing {
+            Backing::Standalone(store) => store.decoded_cache(),
+            Backing::Home { reader, .. } => reader.decoded_cache(),
+        }
     }
 
     /// Nodes persisted (memo hits excluded) so far.
@@ -331,14 +324,14 @@ impl Pages {
 ///
 /// A loaded node is decoded from the store's cached page bytes once and
 /// kept, by page, in this store's decoded-node cache, which every clone
-/// shares; all the caches of a home stay within a quarter of the store's
-/// resident budget, the rest of which is `worth-store`'s frame cache. A
+/// shares. Decoded nodes and page frames share one budget and one eviction
+/// policy, both the store's: `worth_store::SharedCachePool`. A
 /// page that fails its checksum, names a reused slot or does not
 /// decode refuses the read with [`Error::Store`] or [`Error::Corrupt`];
 /// it never reads as an absent row.
 pub struct PagedTreeStore<K, V, S> {
     pages: Pages,
-    decoded: Arc<NodeCache<K, V, S>>,
+    decoded: Arc<DecodedCache<Node<K, V, S, PageRef>>>,
     pin: Option<Arc<RootPin>>,
     types: PhantomData<fn() -> (K, V, S)>,
 }
