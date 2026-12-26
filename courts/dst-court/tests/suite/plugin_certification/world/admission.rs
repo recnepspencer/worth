@@ -10,6 +10,10 @@ use super::super::shop::{config, Request, Row, Sync, EVENT_ROW, FORK, JOB_ROW, L
 use super::{land, serve, signer, unchecked, Plugin, Shopfront};
 
 impl AdmissionWorld for Shopfront {
+    fn protected_main(&mut self) -> Result<worth_devtools::QuarantineObservation, Unchecked> {
+        self.review_staged_sync()
+    }
+
     fn start_job(&mut self, delegated: bool) -> Result<bool, Unchecked> {
         let authority = match delegated {
             true => JobAuthority::Delegated {

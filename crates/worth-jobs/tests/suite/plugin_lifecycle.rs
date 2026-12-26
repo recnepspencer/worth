@@ -171,6 +171,11 @@ fn an_install_provisions_once_and_a_conflicting_manifest_is_refused() -> Test {
     );
     // Another manifest under the same id never replaces it.
     let other = PluginManifest::new(spec("erp", &key("other")?, ERP, 0x4552_5001))?;
+    let other = PluginManifest::verify_pq(
+        &other.sign_pq(&w.publisher)?,
+        w.publisher.verifying_key(),
+        &[],
+    )?;
     let conflict = PluginHost::install(&w.home, &w.idp, other);
     assert!(
         matches!(conflict, Err(Error::PluginConflict)),

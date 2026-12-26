@@ -1,5 +1,5 @@
 //! Compile-fence checks for `worth-jobs`'s sealed types (`JobLeaseToken`,
-//! `complete_job` admission typing, and `PluginSession`).
+//! admission typing, blob custody, verified sections and `PluginSession`).
 //!
 //! Runs `rustc --emit=metadata` directly against the already-built `.rlib`
 //! artifacts in this test binary's `deps/` directory instead of spawning a
@@ -24,7 +24,23 @@ struct CompileFailCase {
     expected_snippets: &'static [&'static str],
 }
 
-const COMPILE_FAIL_CASES: [CompileFailCase; 4] = [
+const COMPILE_FAIL_CASES: [CompileFailCase; 6] = [
+    CompileFailCase {
+        crate_name: "ui_unverified_sections",
+        path: "tests/suite/ui/unverified_sections.rs",
+        expected_snippets: &[
+            "error[E0599]: no method named `sections`",
+            "expected `VerifiedPluginManifest`, found `PluginManifest`",
+        ],
+    },
+    CompileFailCase {
+        crate_name: "ui_unleased_blob",
+        path: "tests/suite/ui/unleased_blob.rs",
+        expected_snippets: &[
+            "expected `StagedBlobId`, found `JobBlob`",
+            "cannot initialize a tuple struct which contains private fields",
+        ],
+    },
     CompileFailCase {
         crate_name: "ui_forged_token",
         path: "tests/suite/ui/forged_token.rs",

@@ -89,3 +89,57 @@ fn quarantined_blob_opens_on_the_intake_alone() -> Test {
     assert_eq!(data, b"review me");
     Ok(())
 }
+
+#[test]
+fn count_and_byte_budgets_refuse_before_allocating_another_chunk() -> Test {
+    let s = Staging::new()?;
+    let leases = s.leases::<Export>(&[1, 2], s.w.workload())?;
+    let jobs = &s.w.jobs;
+    for (lease, (count, size)) in leases.iter().zip([(256, 1), (2, 2 << 20)]) {
+        let token = jobs.verify(lease)?;
+        for byte in (0..=255).take(count) {
+            jobs.upload::<Export>(&token, &vec![byte; size])?;
+        }
+        assert!(matches!(
+            jobs.upload::<Export>(&token, b"over"),
+            Err(Error::BodyTooLarge)
+        ));
+        jobs.cancel(s.w.people.ana, token.job())?;
+        assert_eq!(
+            s.w.home
+                .storage()
+                .reclaim_within_budget(ReclaimLimits::UNBOUNDED)?
+                .chunks_removed,
+            u64::try_from(count)?
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn racing_uploads_cannot_both_spend_the_last_byte() -> Test {
+    let s = Staging::new()?;
+    let lease = s.leases::<Export>(&[1], s.w.workload())?.remove(0);
+    let jobs = &s.w.jobs;
+    let token = jobs.verify(&lease)?;
+    jobs.upload::<Export>(&token, &vec![0; (4 << 20) - 1])?;
+    let gate = std::sync::Barrier::new(2);
+    let send = |byte| {
+        gate.wait();
+        jobs.upload::<Export>(&token, &[byte]).map(|_| ())
+    };
+    let (first, second) = std::thread::scope(|scope| {
+        let other = scope.spawn(|| send(1));
+        (send(2), other.join())
+    });
+    let second = second.map_err(|_| "upload thread failed")?;
+    assert!(matches!(
+        (first, second),
+        (Ok(()), Err(Error::BodyTooLarge)) | (Err(Error::BodyTooLarge), Ok(()))
+    ));
+    jobs.cancel(s.w.people.ana, token.job())?;
+    let storage = s.w.home.storage();
+    storage.reclaim_within_budget(ReclaimLimits::UNBOUNDED)?;
+    assert_eq!(storage.scrub_step(1)?.chunks_checked, 0);
+    Ok(())
+}

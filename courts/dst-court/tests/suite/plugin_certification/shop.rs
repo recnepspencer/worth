@@ -80,7 +80,7 @@ worth_program! {
     records: [JobRun, PluginRecord, WebhookInbox, ExternalCursor, WebhookReply],
     queries: [Mirrors, Ledgers],
     actions: [Request, Synced, Status, Book, AppendWebhook],
-    effects: [JobDispatch<Sync>, worth_jobs::InboxDelivery<Events>],
+    effects: [JobDispatch<Sync>, JobDispatch<ReviewedSync>, worth_jobs::InboxDelivery<Events>],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -99,6 +99,24 @@ impl WorthJob for Sync {
     const OPERATION: u64 = 1;
     const PURPOSE: PurposeId = SYNC;
     const ADMISSION: AdmissionMode = AdmissionMode::Direct;
+    type Input = Row;
+    type Output = Row;
+    type Admit = Synced;
+}
+
+pub const REVIEW: worth_jobs::StagingPolicy = worth_jobs::StagingPolicy {
+    branch_prefix: "intake/mirror",
+    max_open_branches: 1,
+    require_quorum: true,
+};
+
+pub struct ReviewedSync;
+
+impl WorthJob for ReviewedSync {
+    const DESTINATION: u64 = Sync::DESTINATION;
+    const OPERATION: u64 = 2;
+    const PURPOSE: PurposeId = SYNC;
+    const ADMISSION: AdmissionMode = AdmissionMode::StagingBranch(REVIEW);
     type Input = Row;
     type Output = Row;
     type Admit = Synced;

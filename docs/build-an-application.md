@@ -3106,10 +3106,12 @@ with `Heartbeat::Cancelling`. Stop work and call
 `jobs.acknowledge_cancel(&token)?`. If the worker disappears, the first
 probe at or after expiry ends the job without another dispatch.
 
-For binary results, set `WorthJob::MAX_BLOB_BYTES` on the job kind
+For binary results, set `WorthJob::MAX_BLOB_CHUNK_BYTES` on the job kind
 (default zero, maximum 64 MiB). Call
 `let (blob, charges) = jobs.upload::<Solve>(&token, &bytes)?;`
-for each object, up to 16 per attempt. Keep the returned `JobBlob` in
+for each object. An attempt defaults to 16 objects and 64 MiB in total.
+Override `MAX_STAGED_BLOBS` (up to 256) and `MAX_STAGED_BYTES` on the job.
+Concurrent uploads reserve both limits before writing. Keep the returned `JobBlob` in
 the small `Solve::Output` descriptor. The admission callback receives
 the draft, output and the attempt's tickets. For example,
 
@@ -3846,7 +3848,8 @@ let installed = desk.install(manifest)?;
 **Signed sections and lifecycle.** Give the manifest a positive `version`.
 For a typed declaration, add `PluginSection::new("solver.resources", &limits)?`
 to `spec.sections` before signing. Pass `&[SectionSchema::of::<Limits>("solver.resources")]`
-as the last argument to `verify_pq` and read the section with
+as the last argument to `verify_pq`. Its `VerifiedPluginManifest` result
+supports installation, upgrade and `sections()`. Read a section with
 `section.decode::<Limits>()?`. Use a `WorthBinaryValue` for `Limits`.
 The host chooses the trusted publisher and accepted schemas. An empty
 schema list admits only manifests without sections. The v2 signature domain
@@ -3928,7 +3931,9 @@ environment fork dispatches nothing and refuses production's leases. A
 lease from another home is refused both ways, even when the homes share a
 lease key. An environment branch enqueues no sync.
 
-**Certify.** The workshop's tests implement `AdmissionPluginBench` over the
-desk itself. `check_admission_plugin` passes all twelve checks for the
-sync plugin, and a zombie variant that writes through its own session
-fails the zombie check alone.
+**Certify.** The workshop's `AdmissionPluginBench` exercises the desk and a
+staged sync variant on its certification relay. The seven provider checks
+and six admission checks all pass. On protected `MAIN`, staging and a
+landing without quorum leave the head unchanged. A distinct reviewer's
+approval lets the lead land the intake. A zombie variant that writes through
+its own session fails the zombie check alone.

@@ -1,13 +1,9 @@
-//! Conformance with `proofs/quint/jobs/external_admission.qnt`. One script
-//! drives a real home and jobs host through three jobs, including a renewed then cancelled solve: a workload's, whose
-//! lease expires and is reissued, whose zombie and pre-crash workers come
-//! back, and whose live attempt lands; then a delegated one, whose grantor
-//! is deactivated mid-flight; then a shop's billing webhooks, repeated,
-//! admitted out of order, undone on `MAIN` and retried by their sender;
-//! then a quarantined desk's staged jobs, landed only once another
-//! principal approved and rejected. Its ITF trace must equal the committed
-//! file,
-//! which `run_quint.py trace` replays through `ExternalAdmissionTrace`. Set
+//! Real jobs host conformance with `proofs/quint/jobs/external_admission.qnt`.
+//! Observe renewal, cancellation, feature isolation, expiry, reissue,
+//! crash, delegated refusal and reclamation of unused uploads. Replay
+//! webhook ordering around undo and intake review on protected MAIN.
+//! The Rust trace must match the committed ITF file byte for byte.
+//! Quint replays it through `ExternalAdmissionTrace`. Set
 //! `WORTH_BLESS_TRACES=1` to rewrite it after an intended change.
 use std::sync::mpsc::Receiver;
 use std::time::Duration;
@@ -28,6 +24,7 @@ const OUT: RenderOutput = RenderOutput { pages: 4 };
 
 #[derive(Clone, Copy)]
 enum Agent {
+    Feature,
     Cancelled,
     Workload,
     Delegated,
@@ -39,6 +36,7 @@ enum Agent {
 enum Call {
     Enqueue(Agent),
     Dispatch,
+    Upload,
     Advance,
     /// Two ticks pass and the ledger runs until it sends the job again.
     Expire,
@@ -74,17 +72,22 @@ enum Staged {
     Reject(u64),
 }
 
-const SCRIPT: [Call; 40] = [
+const SCRIPT: [Call; 46] = [
     Call::Enqueue(Agent::Cancelled),
     Call::Dispatch,
+    Call::Upload,
     Call::Advance,
     Call::Heartbeat,
     Call::Cancel,
     Call::Heartbeat,
     Call::Complete(1),
     Call::Ack,
+    Call::Enqueue(Agent::Feature),
+    Call::Dispatch,
+    Call::Complete(1),
     Call::Enqueue(Agent::Workload),
     Call::Dispatch,
+    Call::Upload,
     Call::Advance,
     Call::Expire,
     Call::Complete(1),
@@ -95,6 +98,7 @@ const SCRIPT: [Call; 40] = [
     Call::Complete(2),
     Call::Enqueue(Agent::Delegated),
     Call::Dispatch,
+    Call::Upload,
     Call::Advance,
     Call::Deactivate,
     Call::Complete(1),
@@ -141,57 +145,19 @@ fn outcome<T>(answer: Result<T, Error>) -> Test<&'static str> {
 mod inbox;
 use inbox::Inbox;
 
-/// The quarantined desk whose staged jobs the script completes.
-struct Quarantine {
-    desk: Staging,
-    approvals: Vec<(u64, Approval)>,
-}
-
-impl Quarantine {
-    fn call(&mut self, call: Staged) -> Test<(&'static str, usize, &'static str)> {
-        let d = &self.desk;
-        let intakes = d.w.jobs.intakes();
-        let lead = d.session(d.lead)?;
-        Ok(match call {
-            Staged::Complete(r) => {
-                let lease = d.imported::<Extract>(&[r.div_ceil(2)])?.remove(0);
-                (
-                    "stagedComplete",
-                    usize::try_from(r)?,
-                    outcome(d.complete::<Extract>(&lease, 4))?,
-                )
-            }
-            Staged::Approve(b) => {
-                self.approvals.push((b, d.approve(BranchId::new(b), None)?));
-                ("approve", usize::try_from(b)?, "ok")
-            }
-            Staged::Land(b) => {
-                let approval = self.approvals.iter().find(|(a, _)| *a == b).map(|(_, a)| a);
-                let landed = intakes.land(QUORATE, &lead, (BranchId::new(b), None), approval);
-                let done = match landed {
-                    Ok(_) => "ok",
-                    Err(Error::QuorumRequired) => "quorum",
-                    Err(Error::UnknownIntake) => "unknown",
-                    Err(other) => return Err(format!("a landing answered {other}").into()),
-                };
-                ("land", usize::try_from(b)?, done)
-            }
-            Staged::Reject(b) => {
-                intakes.reject(QUORATE, &lead, BranchId::new(b))?;
-                ("reject", usize::try_from(b)?, "ok")
-            }
-        })
-    }
-}
+mod quarantine;
+use quarantine::Quarantine;
 
 struct Bench {
     /// Always present; taken only while the home crashes and reopens.
-    world: Option<World>,
+    world: Option<Staging>,
     worker: Option<(HomeWorker<'static, Desk>, Receiver<LeasedJob<Render>>)>,
     job: Option<JobId>,
     /// The current job's leases, by slot, and the renderings before it.
     leases: Vec<LeasedJob<Render>>,
     before: usize,
+    feature: Option<BranchId>,
+    ticket: usize,
     inbox: Inbox,
     quarantine: Quarantine,
     states: Vec<String>,
@@ -199,12 +165,12 @@ struct Bench {
 
 impl Bench {
     fn w(&self) -> Test<&World> {
-        Ok(self.world.as_ref().ok_or("no home")?)
+        Ok(&self.world.as_ref().ok_or("no home")?.w)
     }
 
     /// Drains the ledger, or pumps it up to `span`, until it sends a lease.
     fn sent(&mut self, span: Duration) -> Test<usize> {
-        let world = self.world.as_ref().ok_or("no home")?;
+        let world = &self.world.as_ref().ok_or("no home")?.w;
         let (worker, received) = self.worker.as_mut().ok_or("no worker")?;
         let mut lease = None;
         world.pump_until(worker, span, || {
@@ -218,20 +184,36 @@ impl Bench {
     fn call(&mut self, call: Call) -> Test<(&'static str, usize, &'static str)> {
         Ok(match call {
             Call::Enqueue(agent) => {
+                self.before = self.w()?.renderings()?;
+                self.feature = None;
+                self.leases.clear();
                 let w = self.w()?;
                 // Each job renders its own quote: a job is its input.
                 let (quote, authority) = match agent {
+                    Agent::Feature => {
+                        let s = self.world.as_ref().ok_or("desk")?;
+                        let branch = super::staging_world::feature(s)?;
+                        let job = super::staging_world::request::<Render>(s, branch, w.workload())?;
+                        self.feature = Some(branch);
+                        self.job = Some(job);
+                        return Ok(("feature", 0, "ok"));
+                    }
                     Agent::Cancelled => (3, w.workload()),
                     Agent::Workload => (1, w.workload()),
                     Agent::Delegated => (2, w.delegated()),
                 };
                 let job = w.request(quote, authority)?;
-                self.before = w.renderings()?;
                 self.job = Some(job);
-                self.leases.clear();
                 ("enqueue", 0, "ok")
             }
             Call::Dispatch => ("dispatch", self.sent(Duration::ZERO)?, "ok"),
+            Call::Upload => {
+                let w = self.w()?;
+                let token = w.jobs.verify(&self.leases.first().ok_or("lease")?.lease)?;
+                w.jobs.upload::<Render>(&token, b"orphan")?;
+                self.ticket = usize::try_from(token.attempt())?;
+                ("upload", 1, "ok")
+            }
             Call::Advance => {
                 self.w()?.advance(TICK)?;
                 ("advance", 0, "ok")
@@ -248,8 +230,8 @@ impl Bench {
             Call::Crash => {
                 self.worker = None;
                 let world = self.world.take().ok_or("no home")?;
-                let world = world.crash_and_reopen()?;
-                self.worker = Some(world.worker()?);
+                let world = world.reopen()?;
+                self.worker = Some(world.w.worker()?);
                 self.world = Some(world);
                 ("crash", 0, "ok")
             }
@@ -299,6 +281,14 @@ impl Bench {
 
     fn observe(&mut self, op: &str, slot: usize, done: &str) -> Test {
         let w = self.w()?;
+        // The worker may have already reclaimed the orphan during a drain.
+        let storage = w.home.storage();
+        storage.reclaim_within_budget(worth_query_host::ReclaimLimits::UNBOUNDED)?;
+        let ticket = match storage.scrub_step(2)?.chunks_checked {
+            0 => 0,
+            1 => self.ticket,
+            _ => return Err("unexpected extra blob".into()),
+        };
         let current = w.jobs.status(self.job.ok_or("no job")?)?;
         let progress = if let JobStatus::Running { progress, .. } = current {
             usize::try_from(progress.basis_points)?
@@ -315,7 +305,19 @@ impl Bench {
             JobStatus::RefusedAuthority { attempt } => ("refused", attempt),
             JobStatus::DeadLettered { .. } => return Err("the script exhausts no job".into()),
         };
-        let landed = w.renderings()? - self.before;
+        let main = w.renderings()? - self.before;
+        let feature = match self.feature {
+            Some(branch) => self.world.as_ref().ok_or("desk")?.pages_on(branch)?.len(),
+            None => 0,
+        };
+        let landed = main + feature;
+        let target = if main > 0 {
+            0
+        } else if feature > 0 {
+            1
+        } else {
+            2
+        };
         let fields = [
             ("op", string(op)),
             ("slot", int(slot)),
@@ -324,6 +326,8 @@ impl Bench {
             ("progress", int(progress)),
             ("attempt", int(usize::try_from(attempt)?)),
             ("landed", int(landed)),
+            ("ticket", int(ticket)),
+            ("target", int(target)),
             ("webhooks", int(self.inbox.shop.payments()?.len())),
             ("intakes", int(self.quarantine.desk.open(QUORATE)?.len())),
             ("merged", int(self.quarantine.desk.pages_on(MAIN)?.len())),
@@ -343,8 +347,8 @@ impl Bench {
 
 #[test]
 fn a_real_jobs_host_follows_the_external_admission_model() -> Test {
-    let world = World::new()?;
-    let worker = world.worker()?;
+    let world = Staging::new()?;
+    let worker = world.w.worker()?;
     let mut bench = Bench {
         world: Some(world),
         worker: Some(worker),
@@ -352,14 +356,9 @@ fn a_real_jobs_host_follows_the_external_admission_model() -> Test {
         leases: Vec::new(),
         before: 0,
         inbox: Inbox::new()?,
-        quarantine: Quarantine {
-            desk: {
-                let desk = Staging::new()?;
-                desk.require_approval()?;
-                desk
-            },
-            approvals: Vec::new(),
-        },
+        quarantine: Quarantine::new()?,
+        feature: None,
+        ticket: 0,
         states: Vec::new(),
     };
     for call in SCRIPT {

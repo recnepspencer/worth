@@ -34,7 +34,9 @@ pub struct JobRun {
     runtime: u64,
     until: Timestamp,
     progress: u64,
-    pub(crate) uploads: InlineBytes<1024>,
+    pub(crate) uploads: InlineBytes<16384>,
+    staged_count: u64,
+    staged_bytes: u64,
     destination: u64,
     operation: u64,
     /// The digest of the encoded input.
@@ -153,10 +155,8 @@ impl JobRun {
         max_attempts: u32,
     ) -> Result<Self, Error> {
         let runtime = Timestamp::whole_micros(J::MAX_RUNTIME).map_err(|_| Error::InvalidConfig)?;
-        if runtime < lease
-            || runtime > 86_400_000_000
-            || J::MAX_BLOB_BYTES > crate::MAX_UPLOAD_BYTES
-        {
+        crate::job::UploadLimits::of::<J>()?;
+        if runtime < lease || runtime > 86_400_000_000 {
             return Err(Error::InvalidConfig);
         }
         let digest = Derivation::new(Domain::Effect)
@@ -179,6 +179,8 @@ impl JobRun {
             until: Timestamp::from_unix_micros(0),
             progress: 0,
             uploads: InlineBytes::new([])?,
+            staged_count: 0,
+            staged_bytes: 0,
             destination: J::DESTINATION,
             operation: J::OPERATION,
             input: InlineBytes::new(digest)?,
@@ -318,7 +320,7 @@ impl JobRun {
         result: [u8; 32],
         intake: Option<BranchId>,
     ) -> Result<(), Error> {
-        self.uploads = InlineBytes::new([])?;
+        self.clear_uploads()?;
         self.result = Some(InlineBytes::new(result)?);
         self.intake = intake.map(BranchId::get);
         self.state = COMPLETED;

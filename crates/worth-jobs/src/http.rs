@@ -67,7 +67,7 @@ type Completer<P> =
 
 struct Lane<P> {
     complete: Box<Completer<P>>,
-    limit: usize,
+    limits: crate::job::UploadLimits,
 }
 
 /// The admissions one completion route serves, one per job kind.
@@ -113,7 +113,7 @@ impl<P: JobProgram> JobCompletions<P> {
                 kind,
                 Lane {
                     complete: Box::new(completer),
-                    limit: J::MAX_BLOB_BYTES,
+                    limits: crate::job::UploadLimits::of::<J>()?,
                 },
             )
             .is_some()
@@ -148,7 +148,7 @@ impl<P: JobProgram> JobCompletions<P> {
         let lane = self.kinds.get(&token.kind()).ok_or(Error::LeaseRefused)?;
         let (blob, _) = self
             .host
-            .stage_bytes(&token, bytes, lane.limit, Some(stop))?;
+            .stage_bytes(&token, bytes, lane.limits, Some(stop))?;
         Ok(Bytes::from(worth_value::encode_column(&blob)?.into_vec()))
     }
 
@@ -171,10 +171,12 @@ impl<P: JobProgram> JobCompletions<P> {
     }
 
     fn mount_upload(self: &Arc<Self>, router: &mut WorthHttpRouter<P>) -> Result<(), Error> {
-        let max = self.kinds.values().map(|l| l.limit).max().unwrap_or(0);
-        if max > crate::MAX_UPLOAD_BYTES {
-            return Err(Error::InvalidConfig);
-        }
+        let max = self
+            .kinds
+            .values()
+            .map(|l| l.limits.chunk)
+            .max()
+            .unwrap_or(0);
         if max > 0 {
             let uploads = self.clone();
             router

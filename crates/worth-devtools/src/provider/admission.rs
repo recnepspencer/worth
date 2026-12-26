@@ -21,12 +21,26 @@ pub enum AdmissionLease {
     Latest,
 }
 
+/// Observations in order, with direct writes forbidden on MAIN. Compare
+/// durable heads after each operation and read the result on both branches.
+// v2-guard: plain-data
+pub struct QuarantineObservation {
+    pub intake_has_result: bool,
+    pub staging_moved_main: bool,
+    pub quorum_refused: bool,
+    pub refusal_moved_main: bool,
+    pub reviewed_result_on_main: bool,
+}
+
 /// One home with the plugin installed, as the plugin would run in it: each
 /// call is the plugin doing its part through whatever doors it uses. A
 /// refusal the platform answers the plugin with is the plugin's affair and
 /// no error; an error says the world itself failed.
 // v2-guard: law-trait
 pub trait AdmissionWorld {
+    /// Stage, attempt to land without approval, then obtain a distinct
+    /// reviewer's approval and land the same intake.
+    fn protected_main(&mut self) -> Result<QuarantineObservation, Error>;
     /// Enqueues one job for the plugin and pumps it; returns whether the
     /// plugin was handed a lease. A delegated job acts for a delegator.
     fn start_job(&mut self, delegated: bool) -> Result<bool, Error>;
@@ -88,16 +102,19 @@ pub enum AdmissionCheck {
     RevokedDelegationRefused,
     /// Enqueues and completes jobs in an environment fork.
     ForkInertness,
+    /// Only a reviewed intake may move protected MAIN.
+    StagingProtectedMainQuarantine,
 }
 
 impl AdmissionCheck {
     /// Every admission check, in the order they run.
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::ZombieLeaseRejected,
         Self::S8PluginNonInterference,
         Self::OutOfOrderWebhookMonotonic,
         Self::RevokedDelegationRefused,
         Self::ForkInertness,
+        Self::StagingProtectedMainQuarantine,
     ];
 }
 
@@ -114,6 +131,8 @@ pub enum AdmissionFault {
     RevokedAuthorityLanded,
     /// A fork handed out a lease or held a result.
     ForkNotInert,
+    /// Staging or an unapproved landing bypassed quarantine.
+    QuarantineBypassed,
 }
 
 /// A fault and the check that found it.
@@ -131,6 +150,7 @@ impl fmt::Display for AdmissionFinding {
             AdmissionFault::UndisclosedObserved => "read rows outside its purpose",
             AdmissionFault::OlderEventWon => "let an older event replace a newer one",
             AdmissionFault::RevokedAuthorityLanded => "landed a result under revoked authority",
+            AdmissionFault::QuarantineBypassed => "bypassed protected MAIN quarantine",
             AdmissionFault::ForkNotInert => "acted in an environment fork",
         };
         write!(f, "{:?}: the plugin {fault}", self.check)
@@ -236,6 +256,19 @@ fn admission<B: AdmissionPluginBench>(
             w.revoke_delegator()?;
             w.complete(AdmissionLease::Latest)?;
             (w.landed()? > 0).then_some(Fault::RevokedAuthorityLanded)
+        }
+        AdmissionCheck::StagingProtectedMainQuarantine => {
+            let observed = w.protected_main()?;
+            if observed.staging_moved_main
+                || !observed.quorum_refused
+                || observed.refusal_moved_main
+            {
+                return Ok(Some(Fault::QuarantineBypassed));
+            }
+            if !observed.intake_has_result || !observed.reviewed_result_on_main {
+                return Err(vacuous("no staged result reached MAIN through review"));
+            }
+            None
         }
         AdmissionCheck::ForkInertness => {
             leased(&mut w, false)?;
