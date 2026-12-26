@@ -1,0 +1,77 @@
+law narrowCommutes(a: Option<UInt64>, b: Option<UInt64>)
+  ensures tighter(a, b) == tighter(b, a)
+end
+
+law narrowAssociates(a: Option<UInt64>, b: Option<UInt64>, c: Option<UInt64>)
+  ensures tighter(tighter(a, b), c) == tighter(a, tighter(b, c))
+end
+
+law narrowIntersection(a: Option<UInt64>, b: Option<UInt64>, x: UInt64)
+  ensures fits(tighter(a, b), x) == (fits(a, x) and fits(b, x))
+end
+
+law settleComposes(a: Option<UInt64>, x: UInt64, y: UInt64)
+  ensures leftAfter(leftAfter(a, x), y) == leftAfter(a, accrue(x, y))
+end
+
+law prefixAdmission(a: Option<UInt64>, x: UInt64, y: UInt64)
+  requires fits(a, x)
+  ensures fits(leftAfter(a, x), y) == fitsMore(a, x, y)
+end
+
+law firstStopStays(a: Option<UInt64>, x: UInt64, y: UInt64)
+  ensures latch(latch(a, x).held, y) == latch(a, x)
+end
+
+law noObservation(a: Option<UInt64>)
+  ensures settleStop(a, None).held == a
+  ensures isNone(settleStop(a, None).reported)
+end
+
+law takeConserves(spare: UInt64, held: UInt64, wanted: UInt64)
+  requires spare <= 0xFFFFFFFFFFFFFFFF - held
+  ensures reserve(spare, wanted).spare + (held + reserve(spare, wanted).taken) == spare + held
+end
+
+law releaseConserves(spare: UInt64, held: UInt64, amount: UInt64)
+  requires spare <= 0xFFFFFFFFFFFFFFFF - held
+  requires amount <= held
+  ensures (spare + amount) + (held - amount) == spare + held
+end
+
+law aboveIrreflexive(p: UInt64)
+  ensures not outranks(p, p, false)
+end
+
+law aboveTotal(p: UInt64, q: UInt64, i: Int, j: Int)
+  requires i != j
+  ensures outranks(p, q, i > j) != outranks(q, p, j > i)
+end
+
+law aboveTransitive(p: UInt64, q: UInt64, r: UInt64, i: Int, j: Int, k: Int)
+  requires outranks(p, q, i > j)
+  requires outranks(q, r, j > k)
+  ensures outranks(p, r, i > k)
+end
+
+law spinePopOrder(oldPriority: UInt64, incoming: UInt64)
+  ensures topYields(oldPriority, incoming) == outranks(incoming, oldPriority, true)
+end
+
+law subtreeLeaf(a: UInt64)
+  requires a < 0xFFFFFFFFFFFFFFFF
+  ensures subtreeLen(a, 0) == a + 1
+end
+
+
+law retainedTopPointsForward(top: Int, at: Int)
+  requires 0 <= top and top < at
+  ensures isSome(rightOf(top, at))
+  ensures unwrapOr(rightOf(top, at), 0) > (top as UInt64)
+end
+
+law poppedRunKeepsOrder(top: Int, child: Int, at: Int)
+  requires 0 <= top and top < child and child < at
+  ensures top < hungParent(child, at)
+  ensures rightOf(top, at) == Some(hungParent(child, at) as UInt64)
+end

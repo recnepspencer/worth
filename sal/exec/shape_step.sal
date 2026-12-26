@@ -1,0 +1,171 @@
+-- Worth's shape_step.rs is ghost-only. Factor out the actual transition,
+-- then make its parent witness and inductive invariant executable for audit.
+function belowOf(spine: Slice<Int>, depth: Int, kept: Int) returns Option<UInt64>
+  requires 0 <= kept and kept <= depth and depth <= sliceLength(spine)
+  requires kept == depth or sliceGet(spine, kept) >= 0
+  ensures isNone(result) == (kept == depth)
+  ensures kept == depth or result == Some(sliceGet(spine, kept) as UInt64)
+  if kept == depth
+    return None
+  end
+  return Some(sliceGet(spine, kept) as UInt64)
+end
+
+-- Pointwise right_of and parent_of at their only changed cells.
+-- The retained top, if any, precedes at; the popped subtree moves left.
+function rightOf(top: Int, at: Int) returns Option<UInt64>
+  requires 0 <= top and top < at
+  ensures result == Some(at as UInt64)
+  return Some(at as UInt64)
+end
+
+function hungParent(below: Int, at: Int) returns Int
+  requires 0 <= below and below < at
+  ensures result == at and result > below
+  return at
+end
+
+function shapeStep(p: Slice<UInt64>, edit left: Slice<Option<UInt64>>, edit right: Slice<Option<UInt64>>, edit spine: Slice<Int>, depth: Int, at: Int) returns Int
+  requires sliceLength(left) == sliceLength(p) and sliceLength(right) == sliceLength(p)
+  requires sliceLength(spine) >= sliceLength(p)
+  requires 0 <= depth and depth <= at and at < sliceLength(p)
+  requires (depth == 0) == (at == 0)
+  ensures 1 <= result and result <= depth + 1
+  ensures sliceGet(spine, result - 1) == at
+  ensures isNone(sliceGet(right, at))
+  ensures isNone(sliceGet(left, at)) == (result > depth)
+  let kept = popYielding(p, spine, depth, at)
+  let below = belowOf(spine, depth, kept)
+  return attach(edit left, edit right, edit spine, kept, at, below)
+end
+
+-- The new top replaces the first popped entry. A retained top is older
+-- than the incoming key; therefore its right link is a distinct cell.
+function attach(edit left: Slice<Option<UInt64>>, edit right: Slice<Option<UInt64>>, edit spine: Slice<Int>, kept: Int, at: Int, below: Option<UInt64>) returns Int
+  requires 0 <= kept and kept <= at and at < sliceLength(left)
+  requires at < sliceLength(right) and kept < sliceLength(spine)
+  requires kept == 0 or (0 <= sliceGet(spine, kept - 1) and sliceGet(spine, kept - 1) < at)
+  ensures result == kept + 1
+  ensures sliceGet(spine, kept) == at
+  ensures isNone(sliceGet(right, at))
+  ensures sliceGet(left, at) == below
+  sliceSet(edit left, at, below)
+  sliceSet(edit right, at, None)
+  if kept > 0
+    let top = sliceGet(spine, kept - 1)
+    sliceSet(edit right, top, rightOf(top, at))
+  end
+  sliceSet(edit spine, kept, at)
+  return kept + 1
+end
+
+-- Update the two possible parent witnesses from the post-step state.
+function parentOf(edit parent: Slice<Int>, spine: Slice<Int>, depth: Int, at: Int, below: Option<UInt64>) returns Int
+  requires 0 <= at and at < sliceLength(parent)
+  requires 1 <= depth and depth <= sliceLength(spine)
+  requires isNone(below) or unwrapOr(below, 0) < (at as UInt64)
+  ensures result == sliceGet(parent, at)
+  if isSome(below)
+    let child = unwrapOr(below, 0) as Int
+    sliceSet(edit parent, child, hungParent(child, at))
+  end
+  if depth > 1
+    sliceSet(edit parent, at, sliceGet(spine, depth - 2))
+  end
+  return sliceGet(parent, at)
+end
+
+function dominates(p: Slice<UInt64>, top: Int, start: Int, stop: Int) returns Bool
+  requires 0 <= start and start <= stop and stop <= sliceLength(p)
+  requires 0 <= top and top < sliceLength(p)
+  return dominatesRange(p, sliceGet(p, top), top, start, stop)
+end
+
+function dominatesRange(p: Slice<UInt64>, priority: UInt64, top: Int, start: Int, stop: Int) returns Bool
+  requires 0 <= start and start <= stop and stop <= sliceLength(p)
+  var k = start
+  while k < stop
+    invariant 0 <= k and k <= stop
+    decreases stop - k
+    if not outranks(priority, sliceGet(p, k), top >= k)
+      return false
+    end
+    k = k + 1
+  end
+  return true
+end
+
+function edgeOk(p: Slice<UInt64>, i: Int, link: Option<UInt64>, at: Int, earlier: Bool) returns Bool
+  requires 0 <= i and i < at and at <= sliceLength(p)
+  if isNone(link)
+    return true
+  end
+  if unwrapOr(link, 0) >= (at as UInt64)
+    return false
+  end
+  let j = unwrapOr(link, 0) as Int
+  if not outranks(sliceGet(p, i), sliceGet(p, j), i > j)
+    return false
+  end
+  if earlier
+    return j < i and dominates(p, j, j + 1, i)
+  end
+  return i < j and dominates(p, j, i + 1, j)
+end
+
+function shaped(p: Slice<UInt64>, left: Slice<Option<UInt64>>, right: Slice<Option<UInt64>>, spine: Slice<Int>, parent: Slice<Int>, depth: Int, at: Int) returns Bool
+  requires sliceLength(left) == sliceLength(p) and sliceLength(right) == sliceLength(p)
+  requires sliceLength(parent) == sliceLength(p) and sliceLength(spine) >= sliceLength(p)
+  requires 0 <= depth and depth <= at and at <= sliceLength(p)
+  if (depth == 0) != (at == 0)
+    return false
+  end
+  var start = 0
+  for q in 0..depth
+    let top = sliceGet(spine, q)
+    if top < start or top >= at or not dominates(p, top, start, at)
+      return false
+    end
+    let link = sliceGet(right, top)
+    if q + 1 == depth
+      if isSome(link) or top != at - 1
+        return false
+      end
+    else
+      let child = sliceGet(spine, q + 1)
+      if child <= top or child >= at or link != Some(child as UInt64)
+        return false
+      end
+    end
+    start = top + 1
+  end
+  for i in 0..at
+    if not edgeOk(p, i, sliceGet(left, i), at, true) or not edgeOk(p, i, sliceGet(right, i), at, false)
+      return false
+    end
+    if i != sliceGet(spine, 0)
+      let j = sliceGet(parent, i)
+      if j < 0 or j >= at
+        return false
+      end
+      if sliceGet(left, j) != Some(i as UInt64) and sliceGet(right, j) != Some(i as UInt64)
+        return false
+      end
+    end
+  end
+  return unusedLinks(left, at) and unusedLinks(right, at)
+end
+
+function unusedLinks(links: Slice<Option<UInt64>>, at: Int) returns Bool
+  requires 0 <= at and at <= sliceLength(links)
+  var i = at
+  while i < sliceLength(links)
+    invariant 0 <= i and i <= sliceLength(links)
+    decreases sliceLength(links) - i
+    if isSome(sliceGet(links, i))
+      return false
+    end
+    i = i + 1
+  end
+  return true
+end
