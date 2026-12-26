@@ -292,20 +292,19 @@ fn visible_rows(
 }
 
 impl FieldReader<'_> {
-    /// Whether `entity` exists on the head this transaction began on and
-    /// its audience may see it there, as [`ReadView::exists`] answers it.
-    /// Its placement, including a negative lookup, and every authorization
-    /// fact deciding it are read through the tracked drafts, so a commit
-    /// that moves, deletes or hides the row since — or changes who may see
-    /// it — refuses this one at the fence instead of letting it rebase onto
-    /// a head where the writer could not see what it wrote.
+    /// Whether the audience may see `entity` where the opening head places
+    /// it, or, when that head lacks it, where this draft does: a row merged
+    /// in from a source is judged by the scope it lands in. Its placement,
+    /// including a negative lookup, and every committed authorization fact
+    /// deciding it are read through the tracked drafts, so a commit that
+    /// moves, deletes or hides the row since, or changes who may see it,
+    /// refuses this one at the fence.
     pub fn visible(&mut self, entity: EntityId) -> Result<bool, Error> {
         self.rows.note_disclosure();
-        let Some(placement) = self.rows.get_committed(&directory_key(entity))? else {
+        let Some(placement) = self.placed(entity)? else {
             return Ok(false);
         };
-        let row = RowRef::new(entity, DirectoryRow::decode(&placement)?.scope);
-        self.decide_rows(&[row])
+        self.decide_rows(&[RowRef::new(entity, placement.scope)])
             .map(|visible| visible.first().copied().unwrap_or(false))
     }
 

@@ -77,9 +77,9 @@ impl Home {
                         let (old, views) = review.as_ref().ok_or(Error::StalePlan)?;
                         if s.basis != self.review_basis(root, (target, source))?
                             || !root.authority_unchanged(old)?
-                            || self.posture_on_root(old, target, approver, at)?
+                            || self.posture_on_root(old, target, reader, at)?
                                 != views.0.posture()?
-                            || self.posture_on_root(old, source, approver, at)?
+                            || self.posture_on_root(old, source, reader, at)?
                                 != views.1.posture()?
                         {
                             return Err(Error::MergePlanChanged);

@@ -98,15 +98,14 @@ impl Submission {
                 }
                 if let Some(principal) = *actor {
                     let now = self.home.now()?;
+                    let reader = principal.into();
                     let prior =
                         self.home
-                            .posture_on_root(base, self.branch, principal, *preview_at)?;
+                            .posture_on_root(base, self.branch, reader, *preview_at)?;
                     // `root` has identical branch head, sharing, and authority
                     // clusters as `base`, so only clock-dependent grant windows
                     // can change posture between `preview_at` and `now`.
-                    let live = self
-                        .home
-                        .posture_on_root(base, self.branch, principal, now)?;
+                    let live = self.home.posture_on_root(base, self.branch, reader, now)?;
                     if live != prior {
                         return Err(Error::Conflict(
                             worth_relational::ConflictReason::ReadSetChanged,

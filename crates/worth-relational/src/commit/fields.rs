@@ -133,6 +133,15 @@ impl FieldReader<'_> {
         at.map(|at| DirectoryRow::decode(&at)).transpose()
     }
 
+    /// Where the opening head places `entity`, or where this draft does when
+    /// that head lacks it: a merge's source, or the action itself, created it.
+    pub(crate) fn placed(&mut self, entity: EntityId) -> Result<Option<DirectoryRow>, Error> {
+        match self.committed_at(entity)? {
+            None if !self.committed => locate(self.rows, entity),
+            at => Ok(at),
+        }
+    }
+
     pub fn exists(&mut self, entity: EntityId) -> Result<bool, Error> {
         if self.committed {
             return Ok(self.committed_at(entity)?.is_some());
