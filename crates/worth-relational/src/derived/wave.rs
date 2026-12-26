@@ -286,7 +286,7 @@ impl DerivedState {
                 continue;
             }
             // A receipt counts the writer's own outputs in waves of their
-            // own, so that it cannot tell of a pair with a hidden row.
+            // own, so that it cannot tell of a row settled from a hidden one.
             let (witnessed, own): (Vec<_>, Vec<_>) = (nodes.into_iter())
                 .partition(|&node| self.target_of(node).is_some_and(|t| self.witnesses(t)));
             let mut uncounted = DerivedReport::default();

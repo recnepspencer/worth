@@ -24,10 +24,10 @@ Assumptions:
     that crossed only regions has the writes settled again on the newer
     head, and the action runs again only where its own reads moved:
     crates/worth-relational/src/commit/resettle.rs and
-    crates/worth-home/src/resettle.rs. The other commit crosses once, since
-    settling again holds the branch's lane.
+    crates/worth-home/src/resettle.rs. No lane is held while it settles, so
+    commits may cross any number of times: `Crossing.regions` counts them.
   - A receipt counts the writer's own outputs and leaves out the rows it
-    settled across owners: crates/worth-relational/src/derived/wave.rs.
+    settled across owners, with the keys of their indexes: crates/worth-relational/src/derived/wave.rs.
   - An epoch moves with grants and not with rows.
 
 Modeled Rust paths:

@@ -2,8 +2,9 @@
 //! into it. When writers of different owners meet there the later one settles
 //! again on the newer head: no write runs twice for it, and no pair is missed.
 use super::*;
-use std::sync::Barrier;
+use std::sync::{mpsc, Barrier};
 use std::thread;
+use std::time::Duration;
 
 const ROUNDS: usize = 40;
 
@@ -66,4 +67,62 @@ fn blocks_inserted_at_once_out_of_reach_never_run_a_write_again() {
     let (rounds, most) = inserted_at_once(&shop, 5.0);
     assert_eq!(all_near(&shop.author, &rounds.concat()), BTreeSet::new());
     assert_eq!(most, 1);
+}
+
+/// While the writer's block settles again, its callback waits and the author
+/// commits a block `apart` from it to the same branch. Answers how many pairs
+/// the writer's block ends up in.
+fn committed_while_settling_again(apart: f64) -> usize {
+    let shop = Shop::new();
+    let writer = shop.reader("writer", OWNER, &OWNERS[..1]);
+    let who = writer.principal();
+    let on_main = GrantTarget::Branch(MAIN);
+    grant(&shop.home, ("writer on main", who), OWNER, on_main);
+    let (reached, settling) = mpsc::channel();
+    let (go_on, waiting) = mpsc::channel();
+    let mut pause = Some((reached, waiting));
+    let mut runs = 0;
+    let (block, attempts) = thread::scope(|threads| {
+        let writing = threads.spawn(|| {
+            let acted = writer.act::<Edit, _>(Run::Fresh, who, None, |d| {
+                runs += 1;
+                if let Some(pause) = pause.take() {
+                    // Crossed before it settles, so it must settle again.
+                    shop.insert(&[(DENIED, cube([0.0; 3], 1.0))]);
+                    *shop.runs.pause.lock().unwrap() = Some(pause);
+                }
+                d.in_scope(OWNERS[0]).insert(Block {
+                    area: cube([0.0; 3], 1.0),
+                    load: 1,
+                    cost: 1,
+                    thrust: 0,
+                })
+            });
+            let (block, committed) = acted.and_then(Acted::executed).unwrap();
+            (block, committed.attempts())
+        });
+        settling.recv().unwrap();
+        let (landed, landing) = mpsc::channel();
+        let shop = &shop;
+        threads.spawn(move || {
+            shop.insert(&[(DENIED, cube([apart, 0.0, 0.0], 1.0))]);
+            landed.send(()).unwrap();
+        });
+        let other = landing.recv_timeout(Duration::from_secs(20));
+        // Let the writer finish either way, so that a failure cannot hang.
+        go_on.send(()).unwrap();
+        let wrote = writing.join().unwrap();
+        other.expect("a commit waited for the callback of another");
+        wrote
+    });
+    assert_eq!((runs, attempts), (1, 1));
+    let (rows, _) = near(&shop.author.pin().unwrap(), block);
+    rows.len()
+}
+
+#[test]
+fn others_commit_to_the_branch_while_a_callback_settles_again() {
+    assert_eq!(committed_while_settling_again(50.0), 1);
+    // Crossed a second time, the write settles a third and still runs once.
+    assert_eq!(committed_while_settling_again(0.0), 2);
 }

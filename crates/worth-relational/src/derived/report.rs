@@ -1,7 +1,7 @@
 //! The counters a commit's derived settlement reports.
 
 /// What settling one commit's derived outputs did. Rows settled across owners
-/// are left out: only an operator's statistics count them.
+/// and their own outputs are left out: only an operator's statistics count them.
 // v2-guard: plain-data
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct DerivedReport {

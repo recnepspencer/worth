@@ -12,6 +12,7 @@ mod reopened;
 mod work;
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::mpsc::{Receiver, Sender};
 use std::sync::{Arc, Mutex};
 
 use worth_query_decl::*;
@@ -92,6 +93,8 @@ type Pair = (EntityId, EntityId);
 struct Runs {
     decided: Arc<Mutex<Vec<Pair>>>,
     priced: Arc<Mutex<Vec<Pair>>>,
+    /// Makes the next pair decided say so, then wait to go on.
+    pause: Arc<Mutex<Option<(Sender<()>, Receiver<()>)>>>,
 }
 
 impl Runs {
@@ -108,9 +111,15 @@ impl Runs {
 
 fn open(disk: &RamDisk, runs: &Runs, config: HomeConfig) -> Home<Floor> {
     let (decided, priced) = (runs.decided.clone(), runs.priced.clone());
+    let pause = runs.pause.clone();
     Home::<Floor>::builder(RamMedia::new(disk), config)
         .produce_pairs_with_detail::<FindNear>(
             move |reads, left, right| {
+                let paused = pause.lock().unwrap().take();
+                if let Some((reached, go_on)) = paused {
+                    reached.send(()).unwrap();
+                    go_on.recv().unwrap();
+                }
                 decided.lock().unwrap().push((left.id(), right.id()));
                 let mut load = 0;
                 for block in [left, right] {

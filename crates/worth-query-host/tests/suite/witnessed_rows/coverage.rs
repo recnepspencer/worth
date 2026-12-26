@@ -1,6 +1,8 @@
 //! A join over settled pairs, keyed by both of their ends. Its pages tell of
 //! the pairs that could have met and of no others, and of what each of those
 //! was itself waiting for.
+mod receipts;
+
 use worth_query_decl::*;
 use worth_query_host::{
     Ability, Acted, Below, Draft, Error, Gap, GrantTarget, Home, RamDisk, RamMedia, Reached, Run,
@@ -152,52 +154,58 @@ fn edit<T>(
     acted.and_then(Acted::executed).unwrap().0
 }
 
+/// Opens or reopens the program on `disk`, its author owning every scope.
+fn open(disk: &RamDisk) -> (Home<Approving>, Session<Approving>) {
+    let home = Home::<Approving>::builder(RamMedia::new(disk), config())
+        .produce_paths::<PlacePaths>(|reads, at| {
+            let offset = reads.field(at.step, Step::OFFSET)?;
+            if offset < 0 {
+                return Err(Unproduced::refused("missing pose"));
+            }
+            let pose = at.parent.map_or(0, |above| above.pose) + offset;
+            let area = SpatialBox::new([pose as f64; 3], [pose as f64; 3]);
+            let area = area.map_err(|_| Unproduced::refused("no box"))?;
+            Ok(Some(Reached {
+                row: PlacedPathOpen { pose, area },
+                below: Below::Declared,
+            }))
+        })
+        .produce_pairs::<ReviewPaths>(|reads, path, _| {
+            let pose = reads.field(path, PlacedPath::POSE)?;
+            Ok(Some(ReviewedOpen { pose }))
+        })
+        .produce_pairs::<ApprovePaths>(|reads, reviewed, _| {
+            let pose = reads.field(reviewed, Reviewed::POSE)?;
+            Ok(Some(ApprovedOpen { pose }))
+        })
+        .produce_pairs::<Assign>(|reads, inspector, _| {
+            let grade = reads.field(inspector, Inspector::GRADE)?;
+            if grade < 0 {
+                return Err(Unproduced::refused("no grade"));
+            }
+            Ok(Some(AssignedOpen { grade }))
+        })
+        .produce_pairs::<Countersign>(|reads, assigned, _| {
+            let grade = reads.field(assigned, Assigned::GRADE)?;
+            Ok(Some(CountersignedOpen { grade }))
+        })
+        .open()
+        .unwrap()
+        .0;
+    let author = entrant(&home, "author");
+    grant(&home, ("on main", author), OWNER, GrantTarget::Branch(MAIN));
+    for scope in OWNERS.into_iter().chain([DENIED]) {
+        let label = format!("author in {}", scope.get());
+        grant(&home, (&label, author), OWNER, GrantTarget::Scope(scope));
+    }
+    let author = home.session(author).unwrap();
+    (home, author)
+}
+
 impl World {
     /// The refused member belongs to `owner`.
     fn new(owner: ScopeKey) -> Self {
-        let home = Home::<Approving>::builder(RamMedia::new(&RamDisk::new()), config())
-            .produce_paths::<PlacePaths>(|reads, at| {
-                let offset = reads.field(at.step, Step::OFFSET)?;
-                if offset < 0 {
-                    return Err(Unproduced::refused("missing pose"));
-                }
-                let pose = at.parent.map_or(0, |above| above.pose) + offset;
-                let area = SpatialBox::new([pose as f64; 3], [pose as f64; 3]);
-                let area = area.map_err(|_| Unproduced::refused("no box"))?;
-                Ok(Some(Reached {
-                    row: PlacedPathOpen { pose, area },
-                    below: Below::Declared,
-                }))
-            })
-            .produce_pairs::<ReviewPaths>(|reads, path, _| {
-                let pose = reads.field(path, PlacedPath::POSE)?;
-                Ok(Some(ReviewedOpen { pose }))
-            })
-            .produce_pairs::<ApprovePaths>(|reads, reviewed, _| {
-                let pose = reads.field(reviewed, Reviewed::POSE)?;
-                Ok(Some(ApprovedOpen { pose }))
-            })
-            .produce_pairs::<Assign>(|reads, inspector, _| {
-                let grade = reads.field(inspector, Inspector::GRADE)?;
-                if grade < 0 {
-                    return Err(Unproduced::refused("no grade"));
-                }
-                Ok(Some(AssignedOpen { grade }))
-            })
-            .produce_pairs::<Countersign>(|reads, assigned, _| {
-                let grade = reads.field(assigned, Assigned::GRADE)?;
-                Ok(Some(CountersignedOpen { grade }))
-            })
-            .open()
-            .unwrap()
-            .0;
-        let author = entrant(&home, "author");
-        grant(&home, ("on main", author), OWNER, GrantTarget::Branch(MAIN));
-        for scope in OWNERS.into_iter().chain([DENIED]) {
-            let label = format!("author in {}", scope.get());
-            grant(&home, (&label, author), OWNER, GrantTarget::Scope(scope));
-        }
-        let author = home.session(author).unwrap();
+        let (home, author) = open(&RamDisk::new());
         let (review, refused, approvals) = edit(&author, |d| {
             let d = d.in_scope(OWNERS[0]);
             let container = d.insert(Container { size: 1 })?;

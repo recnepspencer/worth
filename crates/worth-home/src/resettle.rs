@@ -1,59 +1,47 @@
-//! A commit refused only for what its settlement read settles once more, on
-//! the head that refused it. The action does not run again: its author may
-//! not see the rows that moved, so nothing may tell of them.
-use super::{
-    lanes::LaneSet,
-    publish::group::{FenceCheck, Submission},
-    publish::CommitOutcome,
-    Home,
-};
+//! A commit refused only for what its settlement read settles again, on the
+//! head that refused it. The action does not run again: its author may not
+//! see the rows that moved, so nothing may tell of them.
+use std::sync::Arc;
+
+use super::{publish::group::FenceCheck, publish::CommitOutcome, Home};
 use crate::Error;
 use worth_relational::{ConflictReason, GatePass, GatedOp, Tx};
 
 impl Home {
-    /// `refused`, or how `kept` fared on the newer head when everything the
-    /// action itself read still holds there. It holds the branch's lane from
-    /// before it settles, so no commit can cross its reads again.
+    /// `outcome`, or how `kept` fared on a newer head when everything the
+    /// action itself read still holds there. Each turn settles without a lane
+    /// and is refused only where another commit landed meanwhile, so some
+    /// writer always advances.
     pub(super) fn settle_again<Op: GatedOp>(
         &self,
         pass: &GatePass<Op>,
         kept: Option<Tx>,
-        refused: CommitOutcome,
+        mut outcome: CommitOutcome,
     ) -> CommitOutcome {
-        let (
-            Some(kept),
-            CommitOutcome::ProvenNoEffect(Error::Conflict(
-                ConflictReason::ReadSetChanged | ConflictReason::WriteWrite,
-            )),
-        ) = (kept, &refused)
-        else {
-            return refused;
+        let Some(kept) = kept else {
+            return outcome;
         };
-        let Ok(lanes) = self.lanes(&[kept.branch()]) else {
-            return refused;
-        };
-        let newer = (self.root()).and_then(|root| kept.on_newer_head(root, &self.shared.pins));
-        let Ok(mut tx) = newer else {
-            self.release_lanes(lanes, Vec::new());
-            return refused;
-        };
-        if let Err(error) = self.check_seal(&mut tx, None) {
-            self.release_lanes(lanes, Vec::new());
-            return CommitOutcome::ProvenNoEffect(error);
+        let mut settled_on = kept.opening_root().clone();
+        while let CommitOutcome::ProvenNoEffect(Error::Conflict(
+            ConflictReason::ReadSetChanged | ConflictReason::WriteWrite,
+        )) = &outcome
+        {
+            let Ok(root) = self.root() else {
+                break;
+            };
+            // Nothing landed since: settling again would be refused alike.
+            if Arc::ptr_eq(&root, &settled_on) {
+                break;
+            }
+            settled_on = root.clone();
+            let Ok(mut tx) = kept.on_newer_head(root, &self.shared.pins) else {
+                break;
+            };
+            if let Err(error) = self.check_seal(&mut tx, None) {
+                return CommitOutcome::ProvenNoEffect(error);
+            }
+            outcome = self.seal_and_submit(pass, tx, (None, FenceCheck::Ordinary));
         }
-        self.seal_and_submit(pass, tx, (None, FenceCheck::Ordinary), Some(lanes))
-    }
-
-    /// Publishes `action` under `lanes`, and releases them once it is shown.
-    pub(super) fn publish_under<Op: GatedOp>(
-        &self,
-        pass: &GatePass<Op>,
-        lanes: LaneSet,
-        action: Submission,
-    ) -> CommitOutcome {
-        let mut wakes = Vec::new();
-        let outcome = self.publish_submission(pass, &lanes, action, &mut wakes);
-        self.release_lanes(lanes, wakes);
         outcome
     }
 }

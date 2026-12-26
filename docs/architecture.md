@@ -1283,11 +1283,14 @@ the row. A pair of settled rows is witnessed by the witnesses of both.
 - **Join regions belong to settlement.** A commit that crosses the region of
   another makes that one settle again on the newer head. The action does not
   run again and `Committed::attempts()` does not move, unless something the
-  action itself read has changed. Two suppliers placing overlapping parts at
+  action itself read has changed. No lane is held while it settles, so other
+  commits to the branch go on; each that crosses it makes it settle once more.
+  Two suppliers placing overlapping parts at
   once both land, and the pair exists. A prepared preview never rebases, so
   any commit since refuses its publication, whether or not it came near.
 - **A receipt counts the writer's own outputs.** `Committed::derived()` leaves
-  out the work of settling path and pair rows, which would tell of rows the
+  out the work of settling path and pair rows and the keys of their indexes,
+  which would tell of rows the
   writer may not see. `Diagnostics::path_stats` and `pair_stats` keep the
   exact counts for the operator.
 - **A refusal is a row.** If a callback refuses, the pair settles undecided
