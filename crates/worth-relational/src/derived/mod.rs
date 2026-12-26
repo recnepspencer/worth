@@ -21,7 +21,6 @@ mod part;
 mod parts;
 mod persist;
 mod postings;
-mod probes;
 mod read_wire;
 mod report;
 mod rewind;

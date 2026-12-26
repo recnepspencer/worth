@@ -12,7 +12,8 @@ use worth_authz::{FieldPolicy, RebacPolicy};
 use worth_home::Home;
 use worth_id::{EntityId, SchemaAspectId, TableId};
 use worth_relational::{
-    AspectDecl, DerivedDecl, DerivedOutput, Error, Schema, WalkDirection, MAIN,
+    AspectDecl, DerivedDecl, DerivedOutput, Error, IndexDecl, IndexQuery, Schema, WalkDirection,
+    MAIN,
 };
 use worth_store::{RamDisk, RamMedia};
 use worth_value::Value;
@@ -27,6 +28,7 @@ const LIMITS: SchemaAspectId = SchemaAspectId::new(2);
 const TOTAL: SchemaAspectId = SchemaAspectId::new(3);
 const OTHER: SchemaAspectId = SchemaAspectId::new(4);
 const PICK: SchemaAspectId = SchemaAspectId::new(5);
+const OWNER: SchemaAspectId = SchemaAspectId::new(6);
 
 fn schema(calls: &Arc<AtomicUsize>) -> Schema {
     let calls = calls.clone();
@@ -41,35 +43,45 @@ fn schema(calls: &Arc<AtomicUsize>) -> Schema {
         .aspect(AspectDecl::field(OTHER, ITEMS.owner, open))
         .aspect(AspectDecl::field(PICK, ITEMS.owner, open))
         .aspect(AspectDecl::fields(LIMITS, ITEMS.child, &[open; 2]))
+        .aspect(AspectDecl::field(OWNER, ITEMS.child, open))
+        .index(IndexDecl::Interval {
+            aspect: LIMITS,
+            low: 0,
+            high: 1,
+        })
+        .partition_index(LIMITS, OWNER)
         .aspect(AspectDecl::field(TOTAL, ITEMS.owner, open))
-        .derived(DerivedDecl::tracked(TOTAL, move |r, id| {
-            calls.fetch_add(1, Ordering::SeqCst);
-            let input = if r.get(id, PICK)?.is_some() {
-                OTHER
-            } else {
-                VALUE
-            };
-            let Some(fields) = r.get(id, input)? else {
-                return Ok(DerivedOutput::Absent);
-            };
-            let [Value::Int(value)] = fields.as_ref() else {
-                panic!("integer")
-            };
-            if input == OTHER {
-                return Ok(DerivedOutput::Inline(fields.to_vec()));
-            }
-            let children = r.neighbors(ITEMS.via, WalkDirection::In, id)?;
-            let hits = r.stab(id.slot(), LIMITS, (0, 1), &Value::Int(5))?;
-            let mut sum = 0;
-            r.scan_cluster(id.slot(), LIMITS, |_, fields| {
-                if let [Value::Int(low), _] = fields {
-                    sum += low;
+        .derived(
+            DerivedDecl::tracked(TOTAL, move |r, id| {
+                calls.fetch_add(1, Ordering::SeqCst);
+                let input = if r.get(id, PICK)?.is_some() {
+                    OTHER
+                } else {
+                    VALUE
+                };
+                let Some(fields) = r.get(id, input)? else {
+                    return Ok(DerivedOutput::Absent);
+                };
+                let [Value::Int(value)] = fields.as_ref() else {
+                    panic!("integer")
+                };
+                if input == OTHER {
+                    return Ok(DerivedOutput::Inline(fields.to_vec()));
                 }
-            })?;
-            Ok(DerivedOutput::Inline(vec![Value::Int(
-                value + sum + (children.len() + hits.len()) as i64,
-            )]))
-        }))
+                let children = r.neighbors(ITEMS.via, WalkDirection::In, id)?;
+                let hits = r.probe_owned(id, LIMITS, IndexQuery::Stab(Value::Int(5)))?;
+                let mut sum = 0;
+                r.scan_cluster(id.slot(), LIMITS, |_, fields| {
+                    if let [Value::Int(low), _] = fields {
+                        sum += low;
+                    }
+                })?;
+                Ok(DerivedOutput::Inline(vec![Value::Int(
+                    value + sum + (children.len() + hits.len()) as i64,
+                )]))
+            })
+            .reads_authored_indexes(),
+        )
         .build()
         .unwrap()
 }
@@ -223,6 +235,7 @@ fn crash_recovers_a_cutoff_switch_and_empty_predicates() {
     let (item, added) = home
         .act(MAIN, |tx| {
             let item = ITEMS.create(tx, 37, SCOPE)?;
+            tx.put(item, OWNER, vec![Value::Entity(id)])?;
             tx.put(item, LIMITS, vec![Value::Int(3), Value::Int(9)])?;
             Ok(item)
         })

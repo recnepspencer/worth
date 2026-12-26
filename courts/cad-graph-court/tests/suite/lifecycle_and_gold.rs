@@ -15,7 +15,6 @@ use worth_authz::{Grant, GrantTarget, Rights};
 use worth_exec::ExecutionBudget;
 use worth_home::{EffectDriver, ForkNote};
 use worth_id::{EntityId, TableId};
-use worth_ptree::Aabb;
 use worth_relational::{
     DriverOutcome, DurabilityPolicy, EffectIntent, EffectPayload, EffectState, Error, HolderCensus,
     Inbound, ReconcileOutcome, ScheduleSpec, Sharing, Tx, WalkDirection, MAIN,
@@ -23,9 +22,7 @@ use worth_relational::{
 use worth_signal::{MissedTicks, Temporal, TickSpan};
 use worth_value::{InlineBytes, Value};
 
-use super::part_graph::{
-    blank, part, root_of, Parts, BOX, LINK, PART, PARTS_IN, SEEN, SHAPE, TRANSITION,
-};
+use super::part_graph::{blank, part, root_of, Parts, LINK, PART, SEEN, SHAPE, TRANSITION};
 
 const OPERATOR: EntityId = EntityId::new(TableId::new(93), 1, 0);
 const STAMP: u64 = 7;
@@ -250,31 +247,7 @@ fn an_exhausted_work_budget_refuses_the_commit_as_an_execution_stop() {
     assert!(!matches!(error, Error::Producer(_)));
 }
 
-#[test]
-fn an_empty_spatial_probe_reevaluates_when_a_matching_box_arrives_in_its_cluster() {
-    const PROBED: u64 = 5;
-    let query = Aabb::new([0, 0, 0], [10, 10, 10]).unwrap();
-    let parts = Parts::new(Arc::new(move |reads, label| {
-        root_of(reads, label)?;
-        Ok(reads.spatial(PROBED, BOX, &query)?.len() as i64)
-    }));
-    let root = parts.parts(1)[0];
-    let label = parts.label_in(root, PROBED);
-    assert_eq!(parts.shown(label), 0);
-    let boxed = |cluster: u64, at: i64| {
-        parts.act(|tx| {
-            let part = PARTS_IN.create(tx, cluster, SEEN)?;
-            let corners = [at, at, at, at + 2, at + 2, at + 2];
-            tx.put(part, BOX, corners.into_iter().map(Value::Int).collect())
-        })
-    };
-    let before = parts.calls();
-    boxed(PROBED + 1, 1);
-    assert_eq!(parts.calls(), before, "another cluster is not read");
-    boxed(PROBED, 1);
-    assert_eq!(parts.calls(), before + 1);
-    assert_eq!(parts.shown(label), 1);
-}
+mod spatial;
 
 fn refused<T>(result: Result<T, Error>) {
     match result {
