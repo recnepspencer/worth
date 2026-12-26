@@ -40,14 +40,16 @@ impl Home {
             .0)
     }
 
+    /// [`Home::posture`] of `reader` on `root` at `at`. Comparable only with
+    /// a posture read for the same purpose, which its digest covers.
     pub(crate) fn posture_on_root(
         &self,
         root: &Arc<DbRoot>,
         branch: BranchId,
-        principal: worth_id::EntityId,
+        reader: Reader,
         at: Timestamp,
     ) -> Result<AuthorityPosture, Error> {
-        let audience = Reader::new(principal).on(branch, at);
+        let audience = reader.on(branch, at);
         let head = root.head(branch)?;
         Ok(self
             .shared

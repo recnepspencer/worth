@@ -17,11 +17,14 @@ use worth_query_host::{
 pub struct Entry {
     pub amount: i64,
 }
+#[derive(WorthSchema)]
+#[worth(relation = "release.cites", from = Entry, to = Entry)]
+pub struct Cites;
 #[derive(WorthAction)]
 #[worth(action = "release.edit", writes(Entry))]
 pub struct Edit {}
 #[derive(WorthAction, Clone, Copy)]
-#[worth(action="release.sign",writes(Entry),quorum=TEAM,fresh_auth(max_age_secs=60,single_use))]
+#[worth(action="release.sign",writes(Entry,Cites),quorum=TEAM,fresh_auth(max_age_secs=60,single_use))]
 pub struct Sign {
     pub value: i64,
 }
@@ -56,7 +59,7 @@ pub struct Main;
 pub struct Protected;
 worth_program! {
     pub struct Program;
-    name:"release",entities:[Entry],actions:[Edit,Sign],branches:[Main,Protected],policies:[Review,Secure],
+    name:"release",entities:[Entry],relations:[Cites],actions:[Edit,Sign],branches:[Main,Protected],policies:[Review,Secure],
     authorization:BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

@@ -1,6 +1,6 @@
 use super::*;
 use worth_query_host::{
-    SignedMergePlan, SignedMergePreparation as Preparation, SignedMergeStatus as Status,
+    Draft, SignedMergePlan, SignedMergePreparation as Preparation, SignedMergeStatus as Status,
     SnapshotRead, StagedSignedMerge,
 };
 
@@ -18,6 +18,13 @@ type Plan = SignedMergePlan<Program, Sign>;
 
 impl Release {
     fn signed(&self, key: u8) -> Plan {
+        self.signed_with(key, |_| Ok(())).unwrap()
+    }
+    fn signed_with(
+        &self,
+        key: u8,
+        more: impl FnOnce(&mut Draft<'_, Program, Sign>) -> Result<(), Error>,
+    ) -> Result<Plan, Error> {
         let mut intent = self.intent.clone();
         intent.source_pinned = false;
         let refs = self
@@ -43,10 +50,10 @@ impl Release {
             Sign { value: 3 },
             |d, input| {
                 assert_eq!(d.row(self.rows[0])?.amount, 1);
-                d.set(self.rows[2], Entry::AMOUNT, input.value)
+                d.set(self.rows[2], Entry::AMOUNT, input.value)?;
+                more(d)
             },
         )
-        .unwrap()
     }
     fn sign_proof(&self, p: &Plan) -> FreshAuthProof {
         issuer()
@@ -322,6 +329,8 @@ fn lost_reply_survives_newer_history_and_checkpoint() {
 }
 
 mod sequence;
+mod source_rows;
+mod team_votes;
 
 #[test]
 fn contained_source_is_refused_before_running_the_action() {

@@ -83,7 +83,8 @@ impl<'a, P, A> Draft<'a, P, A> {
     }
 
     /// Refuses `entity` unless this attempt created it or the writer may
-    /// see it on the head the transaction began on; the check joins the
+    /// see it on the head the transaction began on or, in a signed merge,
+    /// as the source brings it to a head without it; the check joins the
     /// transaction's read set through its disclosure gate, so the commit
     /// rebases onto a moved head only while the row stays visible there,
     /// and refuses when the writer's grant lapses before it seals.
