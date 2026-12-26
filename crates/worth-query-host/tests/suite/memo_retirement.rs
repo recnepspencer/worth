@@ -219,3 +219,4 @@ fn memos_of_a_superseded_program_version_retire_and_the_installed_versions_stay_
     assert_eq!(pin.commit(), head);
     assert_eq!(sizes(&presser, &ids), [0, 1, 2, 3]);
 }
+mod layout;

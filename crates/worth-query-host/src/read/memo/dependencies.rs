@@ -1,7 +1,7 @@
 //! Compare only the observations selected by the branch frontier.
 //! No store or graph lock survives into disclosure.
+use super::predicates::Probe;
 use super::{keys, record, Cached, Error, MemoDisclosure, Pinned, DIFF_PAGE};
-use crate::memo::Probe;
 use crate::read::coverage::{corrupt, coverage, watched};
 use crate::schema::{IndexPlan, Lowered, Settling};
 use std::{
@@ -94,10 +94,7 @@ pub(super) fn fork(
         if old.posture.bytes() != candidate.posture || !record::installed(pinned, &cached.reads) {
             continue;
         }
-        // A settled answer may require witnesses the fork does not have.
-        if !cached.witnesses.is_empty() {
-            continue;
-        }
+        // The caller checks every witness against the fork before admission.
         if compare(pinned, disclosure, &cached, &old.view, &ReadsToCompare::All).unwrap_or(false) {
             return Some(Cached {
                 outside: Default::default(),

@@ -15,7 +15,6 @@ mod persisted;
 mod predicates;
 mod publication;
 mod record;
-mod tail;
 
 mod stats;
 
@@ -34,7 +33,7 @@ pub use persisted::MemoWriter;
 
 use super::PinnedSnapshot;
 use crate::disclose::Pinned;
-use crate::memo::{Cached, FlightKey, Landed, Lookup, MemoField, MemoStore};
+use crate::memo::{Cached, FlightKey, Landed, Lookup, MemoStore};
 use crate::Error;
 
 /// How many disclosed diffs one page of a comparison buffers. It bounds
@@ -122,11 +121,15 @@ impl<P> Confined<'_, P> {
     {
         self.call.read(|| {
             self.admit_row(E::ROW_NAME, Some(subject.id()))?;
-            let (table, _) = self.snapshot.pinned().core.lowered.produced(Pr::NAME)?;
+            let (table, aspect) = self.snapshot.pinned().core.lowered.produced(Pr::NAME)?;
             if table == subject.id().table() {
                 self.call.evidence.borrow_mut().observe(
                     self.snapshot.pinned(),
-                    MemoField::Output(Pr::NAME, subject.id()),
+                    worth_relational::RecordedRead::Output {
+                        producer: Pr::NAME,
+                        row: subject.id(),
+                        aspect,
+                    },
                 );
             }
             self.snapshot.produced::<Pr, E>(subject)
@@ -280,13 +283,9 @@ impl<P> PinnedSnapshot<P> {
                         && stage
                         && !disclosure.fenced_by_another()
                     {
-                        pending.saves.stage(
-                            slot.clone(),
-                            decl,
-                            &reading,
-                            &disclosure,
-                            cached.clone(),
-                        );
+                        pending
+                            .saves
+                            .stage(slot.clone(), decl, &disclosure, cached.clone());
                         if !call.inherited.deferred {
                             persisted::Slot::save(pinned, std::mem::take(&mut pending.saves))?;
                             if !disclosure.current(pinned)? {
@@ -350,7 +349,7 @@ impl<P> PinnedSnapshot<P> {
                 evidence
                     .pending
                     .saves
-                    .stage(slot, decl, &reading, &disclosure, cached.clone());
+                    .stage(slot, decl, &disclosure, cached.clone());
             }
             if call.inherited.deferred {
                 evidence.pending.resident.insert(key, cached);

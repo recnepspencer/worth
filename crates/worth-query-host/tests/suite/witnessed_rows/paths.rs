@@ -62,7 +62,7 @@ pub struct PlacedPath {
 
 #[derive(WorthMultikeyIndex)]
 #[worth(index = "assembly.placed_areas", on = PlacedPath, spatial(root; area))]
-pub struct PlacedAreas;
+pub struct ProjectedAreas;
 
 #[derive(WorthPathProducer)]
 #[worth(
@@ -74,6 +74,10 @@ pub struct PlacePaths;
 #[derive(WorthProducer)]
 #[worth(producer="assembly.missing",evaluation=fresh,output=u64,reads(PlacedPath))]
 pub struct Missing;
+
+#[derive(WorthProducer)]
+#[worth(producer="assembly.hidden_lines",evaluation=fresh,output=Option<bool>,reads(PlacedPath))]
+pub struct HiddenLines;
 use crate::suite::fixture::{config, principal, EDITOR};
 use std::sync::{
     atomic::{AtomicUsize, Ordering},
@@ -91,7 +95,7 @@ pub struct Edit {}
 worth_program! {
     pub struct Assembly;
     name: "assembly.program", entities: [Container, Root, Step, Override], relations: [Inner, Supply],
-    indexes: [Members, Overrides,PlacedAreas], settled: [PlacedPath], path_producers: [PlacePaths], producers:[Missing],
+    indexes: [Members, Overrides,ProjectedAreas], settled: [PlacedPath], path_producers: [PlacePaths], producers:[Missing,HiddenLines],
     actions:[Edit],authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -169,7 +173,7 @@ fn gaps_survive_an_empty_probe_and_cold_reopen() {
     let check = |home: &Home<Assembly>| {
         let pin = home.session(who).unwrap().pin().unwrap();
         let page = |at| {
-            pin.settled::<PlacedAreas>(&IndexProbe::overlapping_in(root, area(at)).unwrap())
+            pin.settled::<ProjectedAreas>(&IndexProbe::overlapping_in(root, area(at)).unwrap())
                 .unwrap()
         };
         let (hits, gaps) = page(42).into_parts();
@@ -273,7 +277,7 @@ fn cycle_and_depth_limit_are_local_gaps() {
         let (hits, gaps) = session
             .pin()
             .unwrap()
-            .settled::<PlacedAreas>(&probe)
+            .settled::<ProjectedAreas>(&probe)
             .unwrap()
             .into_parts();
         assert_eq!(hits.len(), 1);
@@ -305,7 +309,7 @@ fn live_empty_window_wakes_when_only_coverage_changes() {
         .unwrap();
     let probe = IndexProbe::overlapping_in(root, area(42)).unwrap();
     let mut live = session
-        .live_settled::<PlacedAreas>(probe, Pace::immediate())
+        .live_settled::<ProjectedAreas>(probe, Pace::immediate())
         .unwrap();
     let Frame::Reset(page) = live.poll().unwrap() else {
         panic!("missing first page")

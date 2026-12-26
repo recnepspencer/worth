@@ -12,8 +12,8 @@ use worth_relational::ReadView;
 
 use crate::disclose::Pinned;
 use crate::home::DisclosureFingerprint;
+use crate::memo::Cached;
 use crate::memo::Witness;
-use crate::memo::{Cached, MemoField};
 use crate::Error;
 
 #[derive(Default)]
@@ -39,11 +39,11 @@ impl Evidence {
             self.recording = Default::default();
         }
     }
-    pub(super) fn observe(&mut self, pinned: &Pinned, field: MemoField) {
+    pub(super) fn observe(&mut self, pinned: &Pinned, read: worth_relational::RecordedRead) {
         if pinned.is_attempt() || self.incomplete {
             return;
         }
-        self.incomplete |= super::record::lower(pinned, &mut self.session, &field).is_err();
+        self.session.observe(read);
         self.account(pinned);
     }
     pub(super) fn demanded(mut self, decl: ProducerDecl) -> Self {

@@ -4,14 +4,20 @@
 //! installed program can still answer from it, so storage maintenance asks
 //! without a reading, a principal or the blob its output spilled to.
 
-use std::collections::BTreeSet;
+mod reads;
 
-use worth_id::{BranchId, CommitId, Derivation, Domain, ScopeKey};
+use reads::Fields;
+use std::collections::BTreeSet;
+use std::sync::Arc;
+
+use worth_id::{
+    usize_to_u64, BranchId, CommitId, Derivation, Domain, EntityId, SchemaAspectId, ScopeKey,
+};
 use worth_query_decl::{ProducerDecl, ProgramDecl};
-use worth_relational::{MemoStanding, StoredCell};
+use worth_relational::{MemoStanding, ReadSession, RecipeStamp, StoredCell};
 use worth_value::{InlineBytes, Value};
 
-use super::{Cached, MemoField, Probe};
+use super::{Cached, Witness};
 use crate::Error;
 
 /// The full identity of one durable slot: recipe, program, posture, relation
@@ -30,56 +36,200 @@ impl MemoBinding {
     }
 }
 
-/// The row of `cached`, an answer of `decl` checked at commit `at` of
-/// `branch`.
+const LAYOUT: u64 = 2;
+
+pub(crate) fn stamp(decl: ProducerDecl) -> RecipeStamp {
+    let output = decl.output();
+    RecipeStamp {
+        name: decl.name(),
+        version: decl.version().into(),
+        output: (output.namespace(), output.version().into()),
+        schema: output.schema_digest(),
+    }
+}
+
 pub(crate) fn encode(
     program: &ProgramDecl,
     decl: ProducerDecl,
     (binding, branch): (MemoBinding, BranchId),
     (at, cached): (CommitId, &Cached),
-    fields: &BTreeSet<MemoField>,
 ) -> Result<Vec<Value>, Error> {
-    let digest = |bytes: [u8; 32]| InlineBytes::from_array(&bytes);
+    use Value::{Bytes, Text, UInt};
+    // The header already binds the root stamp. Only descendants need
+    // independent stamps, including those which recorded no observations.
+    let children = cached
+        .reads
+        .recipes()
+        .iter()
+        .filter(|r| r.name != decl.name());
     let mut row = vec![
-        Value::Bytes(digest(binding.0)),
-        Value::UInt(branch.get()),
-        Value::Bytes(digest(at.to_bytes())),
-        Value::Bytes(digest(generation(program, decl))),
+        Bytes(InlineBytes::from_array(&binding.0)),
+        UInt(branch.get()),
+        Bytes(InlineBytes::from_array(&at.to_bytes())),
+        Bytes(InlineBytes::from_array(&generation(program, decl))),
         (*cached.value).clone(),
     ];
-    encode_dependencies(program, decl, fields, &mut row)?;
+    for r in children {
+        row.extend([
+            UInt(r.version.into()),
+            Text(r.name.into()),
+            Text(r.output.0.into()),
+            UInt(r.output.1.into()),
+            UInt(r.schema),
+        ]);
+    }
+    // The leading value type delimits each section. The common case of
+    // one whole row needs only its entity after the output.
+    let mask = cached.reads.coarsening();
+    if mask != 0 {
+        row.push(Value::Int(mask.into()));
+    }
+    for w in cached.witnesses.iter() {
+        row.extend([
+            Text("witness".into()),
+            Value::Entity(w.entity),
+            UInt(w.scope.get()),
+            UInt(w.needed.0),
+            UInt(usize_to_u64(w.needed.1.len())),
+        ]);
+        row.extend(w.needed.1.iter().copied().map(UInt));
+    }
+    for read in cached.reads.reads() {
+        reads::encode(&mut row, read)?;
+    }
     Ok(row)
 }
 
-/// The answer in `row` if it is the slot's own and `program` still declares
-/// what it depends on. Its validity is the caller's to check.
+fn corrupt() -> Error {
+    worth_relational::Error::Corrupt("memo dependencies").into()
+}
+
+/// Check the inline generation before Home materializes even one spilled field.
 pub(crate) fn decode(
+    home: &worth_home::Home,
+    slot: (EntityId, SchemaAspectId),
     program: &ProgramDecl,
     binding: MemoBinding,
-    row: &[Value],
-) -> Option<(CommitId, Value, BTreeSet<MemoField>)> {
-    let [Value::Bytes(bound), Value::UInt(_), Value::Bytes(at), Value::Bytes(_), output, tail @ ..] =
-        row
+    (expected, root): ([u8; 32], RecipeStamp),
+) -> Result<Option<Cached>, Error> {
+    let Some(row) = home.memo(slot.0, slot.1, |cell| digest(cell, 3) == Some(expected))? else {
+        return Ok(None);
+    };
+    let [Value::Bytes(bound), Value::UInt(_), Value::Bytes(at), _, value, ..] = row.as_slice()
     else {
-        return None;
+        return Err(corrupt());
     };
     if bound.as_bytes() != binding.as_bytes() {
-        return None;
+        return Ok(None);
     }
-    let tail: Vec<_> = tail.iter().map(Some).collect();
-    Some((
-        CommitId::from_bytes(at.as_bytes().try_into().ok()?),
-        output.clone(),
-        decode_dependencies(program, &tail)?,
-    ))
+    let from = CommitId::from_bytes(at.as_bytes().try_into().map_err(|_| corrupt())?);
+    let mut session = ReadSession::default();
+    session.recipe(root);
+    let Some(start) = recipes(program, |i| row.get(i), |r| session.recipe(r))? else {
+        return Ok(None);
+    };
+    let mut fields = Fields(row.get(start..).ok_or_else(corrupt)?);
+    let mut witnesses = BTreeSet::new();
+    let mut units = 0;
+    let mask = if let [Value::Int(mask), rest @ ..] = fields.0 {
+        fields.0 = rest;
+        u8::try_from(*mask).map_err(|_| corrupt())?
+    } else {
+        0
+    };
+    while let [Value::Text(tag), rest @ ..] = fields.0
+        && tag.as_ref() == "witness"
+    {
+        fields.0 = rest;
+        let witness = witness(&mut fields).ok_or_else(corrupt)?;
+        units += witness.units();
+        if units > 65_536 {
+            return Err(corrupt());
+        }
+        witnesses.insert(witness);
+    }
+
+    // Charge encoded observations before streaming union can deduplicate or coarsen them.
+    while !fields.0.is_empty() {
+        let read = fields.read(program).ok_or_else(corrupt)?;
+        units += read.units();
+        if units > 65_536 {
+            return Err(corrupt());
+        }
+        session.observe(read);
+    }
+    Ok(Some(Cached {
+        from,
+        value: Arc::new(value.clone()),
+        reads: Arc::new(session.finish().with_coarsening(mask).ok_or_else(corrupt)?),
+        witnesses: Arc::new(witnesses),
+        outside: Default::default(),
+        publication: None,
+    }))
+}
+
+fn witness(fields: &mut Fields<'_>) -> Option<Witness> {
+    let entity = fields.entity()?;
+    let scope = ScopeKey::__from_raw_storage(fields.uint()?);
+    let builtin = fields.uint()?;
+    let domain = (0..fields.len()?)
+        .map(|_| fields.uint())
+        .collect::<Option<_>>()?;
+    Some(Witness {
+        entity,
+        scope,
+        needed: (builtin, domain),
+    })
+}
+
+/// Stamps precede variable-length operands so retirement never opens a blob.
+fn recipes<'a>(
+    program: &ProgramDecl,
+    field: impl Fn(usize) -> Option<&'a Value>,
+    mut keep: impl FnMut(RecipeStamp),
+) -> Result<Option<usize>, Error> {
+    let mut at = 5;
+    while let Some(Value::UInt(version)) = field(at) {
+        let (
+            Some(Value::Text(name)),
+            Some(Value::Text(output)),
+            Some(Value::UInt(revision)),
+            Some(Value::UInt(schema)),
+        ) = (field(at + 1), field(at + 2), field(at + 3), field(at + 4))
+        else {
+            return Err(corrupt());
+        };
+        let Some(r) = producer(program, name).map(stamp) else {
+            return Ok(None);
+        };
+        if (
+            u64::from(r.version),
+            r.output.0,
+            u64::from(r.output.1),
+            r.schema,
+        ) != (*version, output.as_ref(), *revision, *schema)
+        {
+            return Ok(None);
+        }
+        keep(r);
+        at += 5;
+    }
+    Ok(Some(at))
+}
+
+fn digest(row: &StoredCell, at: usize) -> Option<[u8; 32]> {
+    let Value::Bytes(bytes) = row.field(at)? else {
+        return None;
+    };
+    bytes.as_bytes().try_into().ok()
 }
 
 /// The identity every durable row of `decl` under `program` carries. It
-/// covers what a slot binds of the two, so rows of any other generation
-/// are in slots no reading opens again. A digest: it names neither.
-fn generation(program: &ProgramDecl, decl: ProducerDecl) -> [u8; 32] {
+/// also binds the layout, independently of the slot identity.
+pub(crate) fn generation(program: &ProgramDecl, decl: ProducerDecl) -> [u8; 32] {
     let output = decl.output();
     Derivation::new(Domain::Memo)
+        .u64(LAYOUT)
         .framed(program.name().as_bytes())
         .u64(u64::from(program.version()))
         .framed(decl.name().as_bytes())
@@ -96,25 +246,19 @@ pub(crate) fn standing_under(program: &ProgramDecl) -> impl Fn(&StoredCell) -> M
         .map(|decl| generation(program, *decl))
         .collect();
     move |row| {
-        let digest = |at| -> Option<[u8; 32]> {
-            let Some(Value::Bytes(bytes)) = row.field(at) else {
-                return None;
-            };
-            bytes.as_bytes().try_into().ok()
-        };
-        let (Some(Value::UInt(branch)), Some(at), Some(written_by)) =
-            (row.field(1), digest(2), digest(3))
-        else {
+        if !digest(row, 3).is_some_and(|g| generations.contains(&g)) {
+            return MemoStanding::Superseded;
+        }
+        let (Some(Value::UInt(branch)), Some(at), Ok(Some(_))) = (
+            row.field(1),
+            digest(row, 2),
+            recipes(program, |i| row.field(i), |_| {}),
+        ) else {
             return MemoStanding::Superseded;
         };
-        let tail: Vec<_> = (5..row.len()).map(|at| row.field(at)).collect();
-        let answers = decode_dependencies(program, &tail).is_some();
-        match generations.contains(&written_by) && answers {
-            true => MemoStanding::Computed {
-                branch: BranchId::new(*branch),
-                at: CommitId::from_bytes(at),
-            },
-            false => MemoStanding::Superseded,
+        MemoStanding::Computed {
+            branch: BranchId::new(*branch),
+            at: CommitId::from_bytes(at),
         }
     }
 }
@@ -123,223 +267,4 @@ pub(crate) fn standing_under(program: &ProgramDecl) -> impl Fn(&StoredCell) -> M
 pub(crate) fn producer(program: &ProgramDecl, name: &str) -> Option<ProducerDecl> {
     let mut producers = program.parts().producers.iter();
     producers.find(|p| p.name() == name).copied()
-}
-
-/// Appends `deps` as ordinary typed fields. The enclosing slot binds
-/// program, audience and epoch. Each child binds its own recipe version
-/// and output identity. Fieldless types can share a schema digest.
-fn encode_dependencies(
-    program: &ProgramDecl,
-    decl: ProducerDecl,
-    deps: &BTreeSet<MemoField>,
-    row: &mut Vec<Value>,
-) -> Result<(), Error> {
-    for dep in deps {
-        let mut bind = |name: &'static str| -> Result<(), Error> {
-            let decl = producer(program, name).ok_or(Error::Undeclared { name })?;
-            row.push(Value::Text(name.into()));
-            row.push(Value::UInt(decl.version().into()));
-            row.push(Value::UInt(decl.output().identity_tag()));
-            Ok(())
-        };
-        match dep {
-            MemoField::Witness {
-                entity,
-                scope,
-                needed: (builtin, domain),
-            } => {
-                row.extend([
-                    Value::Entity(*entity),
-                    Value::UInt(scope.get()),
-                    Value::UInt(*builtin),
-                    Value::UInt(worth_id::usize_to_u64(domain.len())),
-                ]);
-                row.extend(domain.iter().copied().map(Value::UInt));
-            }
-            MemoField::Batch {
-                relation,
-                sources,
-                incoming,
-                targets,
-                ..
-            } => {
-                // The durable tail carries owner prefixes and projected targets.
-                for owner in sources {
-                    row.extend([
-                        Value::UInt(u64::MAX),
-                        Value::Text((*relation).into()),
-                        Value::Entity(*owner),
-                        Value::Bool(*incoming),
-                    ]);
-                }
-                row.extend([
-                    Value::Text(decl.name().into()),
-                    Value::UInt(decl.version().into()),
-                    Value::UInt(decl.output().identity_tag()),
-                ]);
-                row.extend([Value::Text("".into()), Value::Bool(true)]);
-                row.extend(targets.iter().copied().map(Value::Entity));
-            }
-            MemoField::Incident {
-                relation,
-                owner,
-                incoming,
-                limit,
-            } => {
-                row.extend([
-                    Value::UInt(worth_id::usize_to_u64(*limit)),
-                    Value::Text((*relation).into()),
-                    Value::Entity(*owner),
-                    Value::Bool(*incoming),
-                ]);
-            }
-            MemoField::Output(name, id) => {
-                bind(name)?;
-                row.push(Value::Entity(*id));
-            }
-            MemoField::Reading {
-                producer,
-                relation,
-                rows,
-            } => {
-                bind(producer)?;
-                row.push(Value::Text(relation.unwrap_or_default().into()));
-                row.push(Value::Bool(rows.is_some()));
-                row.extend(rows.iter().flatten().copied().map(Value::Entity));
-            }
-            MemoField::Predicate(selector, bytes) => {
-                let (kind, name) = match selector {
-                    Probe::Spatial(name) => (0, *name),
-                    Probe::Query(name) => (1, *name),
-                    Probe::Pairs(name) => (2, *name),
-                };
-                row.push(Value::Int(kind));
-                row.push(Value::Text(name.into()));
-                row.push(Value::Bytes(InlineBytes::try_new(bytes.clone())?));
-            }
-        }
-    }
-    Ok(())
-}
-
-fn decode_witness<'a, 'v>(
-    tail: &'a [Option<&'v Value>],
-) -> Option<(MemoField, &'a [Option<&'v Value>])> {
-    let [Some(Value::Entity(entity)), Some(Value::UInt(scope)), Some(Value::UInt(builtin)), Some(Value::UInt(len)), rest @ ..] =
-        tail
-    else {
-        return None;
-    };
-    let (domain, rest) = rest.split_at_checked(usize::try_from(*len).ok()?)?;
-    let domain: Option<Vec<u64>> = (domain.iter())
-        .map(|field| match field {
-            Some(Value::UInt(id)) => Some(*id),
-            _ => None,
-        })
-        .collect();
-    let witness = MemoField::Witness {
-        entity: *entity,
-        scope: ScopeKey::__from_raw_storage(*scope),
-        needed: (*builtin, domain?),
-    };
-    Some((witness, rest))
-}
-
-/// The dependencies `encode_dependencies` wrote, unless `program` declares
-/// one of them otherwise or no longer. A field is `None` while its bytes are
-/// spilled. Only a predicate's operands grow that long, and what declares
-/// the predicate is beside them; its dependency then has no operands.
-fn decode_dependencies(
-    program: &ProgramDecl,
-    mut tail: &[Option<&Value>],
-) -> Option<BTreeSet<MemoField>> {
-    let mut deps = BTreeSet::new();
-    while !tail.is_empty() {
-        if let [Some(Value::Entity(_)), ..] = tail {
-            let (witness, rest) = decode_witness(tail)?;
-            deps.insert(witness);
-            tail = rest;
-            continue;
-        }
-        if let [Some(Value::UInt(limit)), Some(Value::Text(name)), Some(Value::Entity(owner)), Some(Value::Bool(incoming)), rest @ ..] =
-            tail
-        {
-            let relation = program
-                .parts()
-                .relations
-                .iter()
-                .find(|r| r.name() == name.as_ref())?
-                .name();
-            deps.insert(MemoField::Incident {
-                relation,
-                owner: *owner,
-                incoming: *incoming,
-                limit: usize::try_from(*limit).ok()?,
-            });
-            tail = rest;
-            continue;
-        }
-        if let [Some(Value::Int(kind)), Some(Value::Text(name)), operands @ (None | Some(Value::Bytes(_))), rest @ ..] =
-            tail
-        {
-            let operands = match operands {
-                Some(Value::Bytes(bytes)) => bytes.as_bytes().to_vec(),
-                _ => Vec::new(),
-            };
-            let parts = program.parts();
-            let named = |declared: &&'static str| *declared == name.as_ref();
-            let selector = match kind {
-                0 => Probe::Spatial(program.indexes().iter().map(|i| i.name()).find(named)?),
-                1 => Probe::Query(parts.queries.iter().map(|q| q.name()).find(named)?),
-                2 => Probe::Pairs(parts.pair_producers.iter().map(|p| p.name()).find(named)?),
-                _ => return None,
-            };
-            deps.insert(MemoField::Predicate(selector, operands));
-            tail = rest;
-            continue;
-        }
-        let [Some(Value::Text(name)), Some(Value::UInt(version)), Some(Value::UInt(schema)), rest @ ..] =
-            tail
-        else {
-            return None;
-        };
-        let decl = producer(program, name)?;
-        if *version != u64::from(decl.version()) || *schema != decl.output().identity_tag() {
-            return None;
-        }
-        let dep = match rest {
-            [Some(Value::Entity(id)), remaining @ ..] if decl.is_required() => {
-                tail = remaining;
-                MemoField::Output(decl.name(), *id)
-            }
-            [Some(Value::Text(relation)), Some(Value::Bool(named)), remaining @ ..] => {
-                let relation = if relation.is_empty() {
-                    None
-                } else {
-                    Some(
-                        program
-                            .parts()
-                            .relations
-                            .iter()
-                            .find(|r| r.name() == relation.as_ref())?
-                            .name(),
-                    )
-                };
-                tail = remaining;
-                let mut rows = named.then(Vec::new);
-                while let [Some(Value::Entity(id)), remaining @ ..] = tail {
-                    rows.as_mut()?.push(*id);
-                    tail = remaining;
-                }
-                MemoField::Reading {
-                    producer: decl.name(),
-                    relation,
-                    rows,
-                }
-            }
-            _ => return None,
-        };
-        deps.insert(dep);
-    }
-    Some(deps)
 }
