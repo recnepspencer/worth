@@ -1,0 +1,73 @@
+-- Items carry consecutive sequence numbers; the ring retains `oldest..next`.
+
+record Ring
+  capacity: UInt64
+  oldest: UInt64
+  next: UInt64
+end
+
+record RingPush
+  ring: Ring
+  evicted: Bool
+end
+
+record Catchup
+  missed: UInt64
+  resume: UInt64
+end
+
+function ringValid(ring: Ring) returns Bool
+  return 0 < ring.capacity and ring.oldest <= ring.next and ring.next - ring.oldest <= ring.capacity
+end
+
+function ringFull(ring: Ring) returns Bool
+  requires ring.oldest <= ring.next
+  return ring.next - ring.oldest == ring.capacity
+end
+
+function ringNew(capacity: UInt64) returns Ring
+  requires capacity > 0
+  ensures ringValid(result) and result.capacity == capacity
+  ensures result.oldest == 0 and result.next == 0
+  return Ring(capacity: capacity, oldest: 0, next: 0)
+end
+
+-- One more item; `retired` more of the oldest leave with it.
+function ringPush(ring: Ring, retired: UInt64) returns RingPush
+  requires ringValid(ring)
+  requires ring.next < 0xFFFFFFFFFFFFFFFF
+  requires retired <= ring.next + 1 - ring.oldest - one(ring.next - ring.oldest == ring.capacity)
+  ensures ringValid(result.ring) and result.ring.capacity == ring.capacity
+  ensures result.ring.next == ring.next + 1
+  ensures result.evicted == ringFull(ring)
+  ensures result.ring.oldest == retired + ring.oldest + one(result.evicted)
+  let evicts = ringFull(ring)
+  let oldest = if evicts
+    ring.oldest + 1
+  else
+    ring.oldest
+  end
+  return RingPush(ring: Ring(capacity: ring.capacity, oldest: oldest + retired, next: ring.next + 1), evicted: evicts)
+end
+
+function ringSlot(ring: Ring, seq: UInt64) returns UInt64
+  requires ringValid(ring)
+  requires ring.oldest <= seq and seq < ring.next
+  ensures result < ring.capacity and result == seq % ring.capacity
+  return seq % ring.capacity
+end
+
+function ringCatchup(ring: Ring, cursor: UInt64) returns Catchup
+  requires ringValid(ring)
+  requires cursor <= ring.next
+  ensures cursor >= ring.oldest or (result.missed == ring.oldest - cursor and result.resume == ring.oldest)
+  ensures cursor < ring.oldest or (result.missed == 0 and result.resume == cursor)
+  ensures ring.oldest <= result.resume and result.resume <= ring.next
+  ensures ring.next - result.resume <= ring.capacity
+  ensures result.missed + (ring.next - result.resume) == ring.next - cursor
+  if cursor < ring.oldest
+    return Catchup(missed: ring.oldest - cursor, resume: ring.oldest)
+  else
+    return Catchup(missed: 0, resume: cursor)
+  end
+end

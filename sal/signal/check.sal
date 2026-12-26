@@ -1,0 +1,44 @@
+-- Zero means no stamp; real revisions are positive.
+choice Check
+  Row(seen: UInt128, now: UInt128)
+  Range(seenCount: UInt64, seenNewest: UInt128, count: UInt64, newest: UInt128)
+  Node(seen: UInt128, now: UInt128)
+end
+
+-- When the output last changed at all, and when it last moved beyond its
+-- tolerance.
+record Stamps
+  exact: UInt128
+  tolerant: UInt128
+end
+
+function ordered(stamps: Stamps, now: UInt128) returns Bool
+  return stamps.tolerant <= stamps.exact and stamps.exact <= now
+end
+
+function stillHolds(check: Check) returns Bool
+  return match check
+    case Row(seen, now)
+      now == seen
+    case Range(seenCount, seenNewest, count, newest)
+      seenCount == count and seenNewest == newest
+    case Node(seen, now)
+      seen == now
+  end
+end
+
+function settleStamps(previous: Stamps, equal: Bool, withinTolerance: Bool, now: UInt128) returns Stamps
+  requires ordered(previous, now)
+  ensures ordered(result, now)
+  ensures (not equal) or result == previous
+  ensures equal or result.exact == now
+  ensures equal or (not withinTolerance) or result.tolerant == previous.tolerant
+  ensures equal or withinTolerance or result.tolerant == now
+  if equal
+    return previous
+  else if withinTolerance
+    return Stamps(exact: now, tolerant: previous.tolerant)
+  else
+    return Stamps(exact: now, tolerant: now)
+  end
+end
