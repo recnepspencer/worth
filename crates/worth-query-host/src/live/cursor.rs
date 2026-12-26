@@ -15,6 +15,7 @@
 //! its session through narrowed alike, so a commit changing nothing its
 //! handle reads wakes it on no branch. It counts the wakes it delivers.
 
+use std::collections::VecDeque;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 
@@ -180,6 +181,61 @@ impl LiveCursor {
         Ok(())
     }
 
+    /// A fixed listener never follows session switches. Drain the same
+    /// bounded window as poll, preserving each transition across coalesced wakes.
+    pub(super) fn listen_commits(
+        &self,
+        notify: impl Fn(crate::CommitNotice) + Send + Sync + 'static,
+    ) -> Result<(), Error> {
+        let subscription = self.subscription.as_ref().ok_or(Error::LiveClosed)?;
+        let stream = Arc::downgrade(subscription);
+        let host = Arc::downgrade(&self.core);
+        // The window serializes wakes with each other. Keep its first wake
+        // behind the initial drain too, so that drain cannot consume a
+        // revocation while the callback holds pending heads.
+        let starting = Arc::new(Mutex::new(()));
+        let initial = starting.lock()?;
+        let ready = starting.clone();
+        let wake: Wake = Arc::new(move || {
+            let Ok(started) = ready.lock() else { return };
+            drop(started);
+            let (Some(stream), Some(core)) = (stream.upgrade(), host.upgrade()) else {
+                return;
+            };
+            let (branch, reader) = stream.audience();
+            let mut pending = VecDeque::new();
+            loop {
+                // Drain even while denied so a later grant cannot release old data.
+                let admitted = core.open_view(branch, reader, None).is_ok();
+                let Ok(batch) = stream.poll() else { return };
+                if !admitted {
+                    return;
+                }
+                // The subscription distinguishes silent adoption from revocation.
+                // Visible placements can reset rows while preserving heads.
+                if let Some(notices) = batch.placement_notices {
+                    pending.extend(notices);
+                } else if batch.lagged > 0 {
+                    return;
+                } else {
+                    pending.extend(batch.changes.iter().map(|c| c.notice));
+                }
+                if pending.len() > core.config.live_capacity.get() {
+                    return;
+                }
+                let Some(notice) = pending.pop_front() else {
+                    return;
+                };
+                notify(notice);
+            }
+        });
+        arm(subscription, &wake)?;
+        // Establish the starting cursor even if a publication raced arming.
+        subscription.poll()?;
+        drop(initial);
+        Ok(())
+    }
+
     /// What moved since the last poll, after following the session onto
     /// the branch it stands on now; refused once the reader may no longer
     /// enter the branch, before anything is told: not a lag, not even that
@@ -192,6 +248,7 @@ impl LiveCursor {
             changes,
             lagged,
             readopted,
+            ..
         } = subscription.poll()?;
         Ok(Moved {
             commits: changes.len(),

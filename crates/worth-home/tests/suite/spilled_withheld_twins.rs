@@ -210,7 +210,8 @@ fn wakes(twin: &mut Twin) -> Vec<String> {
             .iter()
             .map(|change| {
                 (
-                    change.commit.map(|commit| twin.named(&commit)),
+                    change.notice.branch,
+                    twin.named(&change.notice.head),
                     &change.rows,
                 )
             })

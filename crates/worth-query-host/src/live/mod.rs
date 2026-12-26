@@ -15,6 +15,7 @@
 
 mod admitted;
 mod changes;
+mod commits;
 mod controller;
 mod cursor;
 mod delta;
@@ -29,6 +30,7 @@ use worth_query_decl::{Counter, FieldType};
 use worth_signal::{Temporal, Tick, TickSpan};
 
 pub use changes::Changes;
+pub use commits::CommitWatch;
 pub use controller::{ImmediatePages, LiveStreamController};
 pub(crate) use cursor::LiveCursor;
 pub use cursor::LiveDelivery;

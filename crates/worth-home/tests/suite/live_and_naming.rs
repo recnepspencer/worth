@@ -265,3 +265,26 @@ fn a_home_records_snapshot_reads_one_root_without_a_transaction() {
     let absent = EntityId::new(TableId::new(70), 4, 0);
     assert_eq!(home.home_records().unwrap().get(absent).unwrap(), None);
 }
+
+#[test]
+fn denied_entry_suppresses_both_the_branch_notice_and_its_wake() {
+    let home = home();
+    let reader = principal(1);
+    admit(&home, reader, SCOPE, &[Ability::Read]);
+    let subscription = home.subscribe(MAIN, reader).unwrap();
+    let deny = Grant::deny(
+        EntityId::new(TableId::new(91), 77, 0),
+        reader,
+        Rights::of(&[Ability::Enter]),
+        GrantTarget::Branch(MAIN),
+    );
+    home.act(MAIN, |tx| tx.grant(&deny)).unwrap();
+    assert_eq!(told(&subscription), (vec![], 1));
+    let wakes = woken(&subscription);
+    let parent = labelled(&home, "parent", 1);
+    let child = labelled(&home, "child", 2);
+    home.act(MAIN, |tx| tx.relate(super::fixture::OWNS, child, parent))
+        .unwrap();
+    assert_eq!(wakes.load(Ordering::SeqCst), 0);
+    assert_eq!(told(&subscription), (vec![], 0));
+}
