@@ -1,7 +1,7 @@
 //! Compare only the observations selected by the branch frontier.
 //! No store or graph lock survives into disclosure.
 use super::{keys, record, Cached, Error, MemoDisclosure, Pinned, DIFF_PAGE};
-use crate::memo::Probe;
+use crate::memo::{MemoField, Probe};
 use crate::read::coverage::{corrupt, coverage, watched};
 use crate::schema::{IndexPlan, Lowered, Settling};
 use std::{
@@ -9,10 +9,10 @@ use std::{
     ops::ControlFlow,
     sync::Arc,
 };
-use worth_id::{EntityId, SchemaAspectId, TableId};
+use worth_id::{CommitId, EntityId, SchemaAspectId, TableId};
 use worth_relational::{
-    ReadView, ReadingKey, ReadsToCompare, RecordedRead as Read, Standing, WalkDirection,
-    WatchFootprint, PRESENCE,
+    ReadSession, ReadView, ReadingKey, ReadsToCompare, RecordedRead as Read, RecordedReads,
+    Standing, WalkDirection, WatchFootprint, PRESENCE,
 };
 use worth_value::{decode_admitted, DecodeBudget};
 
@@ -54,7 +54,7 @@ pub(super) fn resident(
                     tried.push(id);
                     continue;
                 };
-                if !compare(pinned, disclosure, &cached, &old.view, &reads)? {
+                if !compare(pinned, disclosure, &cached.reads, &old.view, &reads)? {
                     graph.lock()?.refute(id, at, token);
                     tried.push(id);
                     continue;
@@ -98,7 +98,15 @@ pub(super) fn fork(
         if !cached.witnesses.is_empty() {
             continue;
         }
-        if compare(pinned, disclosure, &cached, &old.view, &ReadsToCompare::All).unwrap_or(false) {
+        if compare(
+            pinned,
+            disclosure,
+            &cached.reads,
+            &old.view,
+            &ReadsToCompare::All,
+        )
+        .unwrap_or(false)
+        {
             return Some(Cached {
                 outside: Default::default(),
                 from: disclosure.commit(),
@@ -106,6 +114,7 @@ pub(super) fn fork(
                 reads: cached.reads.clone(),
                 value: cached.value.clone(),
                 witnesses: cached.witnesses.clone(),
+                inputs: cached.inputs.clone(),
             });
         }
     }
@@ -120,7 +129,35 @@ pub(super) fn durable(
     let Some(old) = keys::previous(pinned, disclosure, cached.from)? else {
         return Ok(false);
     };
-    compare(pinned, disclosure, cached, &old.view, &ReadsToCompare::All)
+    compare(
+        pinned,
+        disclosure,
+        &cached.reads,
+        &old.view,
+        &ReadsToCompare::All,
+    )
+}
+
+/// Whether everything a durable row names reads here as it did at `from`,
+/// for inspection, which needs no output and installs nothing.
+pub(super) fn unmoved(
+    pinned: &Pinned,
+    disclosure: &MemoDisclosure,
+    from: CommitId,
+    fields: &BTreeSet<MemoField>,
+) -> Result<bool, Error> {
+    if from == disclosure.commit() {
+        return Ok(true);
+    }
+    let Some(old) = keys::previous(pinned, disclosure, from)? else {
+        return Ok(false);
+    };
+    let mut session = ReadSession::default();
+    for field in fields {
+        record::lower(pinned, &mut session, field)?;
+    }
+    let reads = session.finish();
+    compare(pinned, disclosure, &reads, &old.view, &ReadsToCompare::All)
 }
 
 #[derive(Default)]
@@ -196,11 +233,11 @@ fn pages_unchanged(
 fn compare(
     pinned: &Pinned,
     disclosure: &MemoDisclosure,
-    cached: &Cached,
+    recorded: &RecordedReads,
     old: &ReadView,
     selection: &ReadsToCompare,
 ) -> Result<bool, Error> {
-    let reads = cached.reads.reads();
+    let reads = recorded.reads();
     let mut columns = Columns::default();
     let mut predicates = BTreeMap::<Probe, Vec<&[u8]>>::new();
     let new = &disclosure.view;
@@ -332,7 +369,7 @@ pub(super) fn preview(
         };
         let reads = private.advance(&old.view, &disclosure.view)?;
         if record::installed(pinned, &cached.reads)
-            && compare(pinned, disclosure, &cached, &old.view, &reads)?
+            && compare(pinned, disclosure, &cached.reads, &old.view, &reads)?
         {
             return Ok(Some(cached));
         }

@@ -1,5 +1,6 @@
 //! A bill owns lines. Each line owns a charge and has a settled amount.
 
+mod causes;
 mod cross_subject_names;
 mod inherited_rank;
 mod links_and_lineage;
@@ -57,6 +58,9 @@ pub struct Bill;
 #[derive(WorthProducer)]
 #[worth(producer = "billing.tax", evaluation = fresh, output = u64, reads(Charge), required)]
 pub struct Tax;
+#[derive(WorthProducer)]
+#[worth(producer = "billing.summary", evaluation = fresh, output = u64, reads(Charge))]
+pub struct Summary;
 
 #[derive(WorthAction)]
 #[worth(action = "billing.edit", writes(Invoice))]
@@ -67,7 +71,7 @@ worth_program! {
     name: "billing.core",
     entities: [Invoice, Line, Charge],
     actions: [Edit],
-    producers: [Itemize, Bill, Tax],
+    producers: [Itemize, Bill, Tax, Summary],
     queries: [Lines, Charges],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }

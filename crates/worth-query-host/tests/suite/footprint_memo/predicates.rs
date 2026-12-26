@@ -382,6 +382,7 @@ fn predicate_permission_is_separate_from_direct_rows_and_field_only_memos() {
     assert_eq!(allowed.unwrap(), 3);
 }
 
+mod causes;
 mod exhaustive;
 mod hidden;
 mod typed;

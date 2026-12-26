@@ -4,6 +4,9 @@
 //! installed program can still answer from it, so storage maintenance asks
 //! without a reading, a principal or the blob its output spilled to.
 
+mod inputs;
+use inputs::Coordinate;
+pub(crate) use inputs::{subject, Input};
 use std::collections::BTreeSet;
 
 use worth_id::{BranchId, CommitId, Derivation, Domain, ScopeKey};
@@ -37,6 +40,7 @@ pub(crate) fn encode(
     decl: ProducerDecl,
     (binding, branch): (MemoBinding, BranchId),
     (at, cached): (CommitId, &Cached),
+    subject: Option<([u8; 32], Coordinate)>,
     fields: &BTreeSet<MemoField>,
 ) -> Result<Vec<Value>, Error> {
     let digest = |bytes: [u8; 32]| InlineBytes::from_array(&bytes);
@@ -46,7 +50,15 @@ pub(crate) fn encode(
         Value::Bytes(digest(at.to_bytes())),
         Value::Bytes(digest(generation(program, decl))),
         (*cached.value).clone(),
+        inputs::pack(&cached.inputs)?,
     ];
+    if let Some((audience, (id, index))) = subject {
+        row.extend([
+            Value::Bytes(digest(audience)),
+            Value::Entity(id),
+            Value::UInt(worth_id::usize_to_u64(index)),
+        ]);
+    }
     encode_dependencies(program, decl, fields, &mut row)?;
     Ok(row)
 }
@@ -57,7 +69,7 @@ pub(crate) fn decode(
     program: &ProgramDecl,
     binding: MemoBinding,
     row: &[Value],
-) -> Option<(CommitId, Value, BTreeSet<MemoField>)> {
+) -> Option<(CommitId, Value, BTreeSet<Input>, BTreeSet<MemoField>)> {
     let [Value::Bytes(bound), Value::UInt(_), Value::Bytes(at), Value::Bytes(_), output, tail @ ..] =
         row
     else {
@@ -66,12 +78,39 @@ pub(crate) fn decode(
     if bound.as_bytes() != binding.as_bytes() {
         return None;
     }
-    let tail: Vec<_> = tail.iter().map(Some).collect();
+    let (inputs, fields) = metadata(program, tail)?;
     Some((
         CommitId::from_bytes(at.as_bytes().try_into().ok()?),
         output.clone(),
-        decode_dependencies(program, &tail)?,
+        inputs,
+        fields,
     ))
+}
+
+type Tail<'a, 'v> = &'a [Option<&'v Value>];
+
+fn trace<'a, 'v>(tail: Tail<'a, 'v>) -> Option<(BTreeSet<Input>, Tail<'a, 'v>)> {
+    // A witness starts with Entity, UInt. Consume the fixed input slot
+    // before looking for the optional audience, entity and field.
+    let (inputs, tail) = match tail {
+        [Some(Value::Bytes(bytes)), rest @ ..] => (inputs::unpack(bytes.as_bytes())?, rest),
+        [None, rest @ ..] => (BTreeSet::new(), rest),
+        _ => return Some((BTreeSet::new(), tail)),
+    };
+    let deps = match tail {
+        [Some(Value::Bytes(_)), Some(Value::Entity(_)), Some(Value::UInt(_)), rest @ ..] => rest,
+        other => other,
+    };
+    Some((inputs, deps))
+}
+
+pub(crate) fn metadata(
+    program: &ProgramDecl,
+    tail: &[Value],
+) -> Option<(BTreeSet<Input>, BTreeSet<MemoField>)> {
+    let tail: Vec<_> = tail.iter().map(Some).collect();
+    let (inputs, rest) = trace(&tail)?;
+    Some((inputs, decode_dependencies(program, rest)?))
 }
 
 /// The identity every durable row of `decl` under `program` carries. It
@@ -108,7 +147,9 @@ pub(crate) fn standing_under(program: &ProgramDecl) -> impl Fn(&StoredCell) -> M
             return MemoStanding::Superseded;
         };
         let tail: Vec<_> = (5..row.len()).map(|at| row.field(at)).collect();
-        let answers = decode_dependencies(program, &tail).is_some();
+        let answers = trace(&tail)
+            .and_then(|(_, deps)| decode_dependencies(program, deps))
+            .is_some();
         match generations.contains(&written_by) && answers {
             true => MemoStanding::Computed {
                 branch: BranchId::new(*branch),

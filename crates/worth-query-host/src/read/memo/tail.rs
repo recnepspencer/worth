@@ -1,7 +1,10 @@
 //! Reconstruct the durable vocabulary only at write time. A coarse observation
 //! without a representation in the current format stays resident only.
 use super::{record, Cached, Error, MemoField, Pinned, Reading};
-use crate::memo::{stored::producer, Probe};
+use crate::memo::{
+    stored::{producer, Input},
+    Probe,
+};
 use std::collections::{BTreeMap, BTreeSet};
 use worth_query_decl::ProducerDecl;
 use worth_relational::{ReadSession, RecordedRead as Read};
@@ -152,10 +155,9 @@ pub(super) fn fields(
 
 pub(super) fn restore(
     pinned: &Pinned,
-    decl: ProducerDecl,
-    reading: &Reading<'_>,
+    (decl, reading): (ProducerDecl, &Reading<'_>),
     from: worth_id::CommitId,
-    value: worth_value::Value,
+    (value, inputs): (worth_value::Value, BTreeSet<Input>),
     fields: BTreeSet<MemoField>,
 ) -> Result<Option<Cached>, Error> {
     use std::sync::Arc;
@@ -185,6 +187,7 @@ pub(super) fn restore(
         value: Arc::new(value),
         reads: Arc::new(session.finish()),
         witnesses: Arc::new(witnesses),
+        inputs: Arc::new(inputs),
     };
     Ok((cached.units() <= 65536).then_some(cached))
 }

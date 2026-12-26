@@ -21,7 +21,7 @@ use crate::disclose::Pinned;
 use crate::home::{Core, Home, IsolatedHome};
 use crate::lifecycle::FrontDoorOp;
 use crate::memo::stored::{self, MemoBinding};
-use crate::memo::{Cached, FlightKey, Landed, Lookup, MemoStore};
+use crate::memo::{Cached, FlightKey, Landed, Lookup, MemoField, MemoStore};
 use crate::schema::{digest_u32_after_u64, digest_u64};
 use crate::Error;
 
@@ -256,12 +256,12 @@ impl Slot {
         (decl, reading): (ProducerDecl, &Reading<'_>),
     ) -> Result<Option<Cached>, Error> {
         let row = pinned.core.rel.memo(self.id, OUTPUT)?;
-        let Some((from, value, fields)) =
+        let Some((from, value, inputs, fields)) =
             row.and_then(|row| stored::decode(&pinned.core.program, self.binding, &row))
         else {
             return Ok(None);
         };
-        super::tail::restore(pinned, decl, reading, from, value, fields)
+        super::tail::restore(pinned, (decl, reading), from, (value, inputs), fields)
     }
 
     fn stands(&self, pinned: &Pinned, cached: &Cached) -> Result<bool, Error> {
@@ -296,6 +296,7 @@ impl Slot {
 pub(super) struct Saves(std::collections::BTreeMap<MemoBinding, Save>);
 
 struct Save {
+    output: Option<(EntityId, usize)>,
     slot: Slot,
     decl: ProducerDecl,
     rows: Option<Vec<EntityId>>,
@@ -322,6 +323,7 @@ impl Saves {
                 Save {
                     slot,
                     decl,
+                    output: reading.output,
                     rows: reading.named_rows(),
                     relation: reading.relation,
                     cached,
@@ -359,14 +361,24 @@ impl Slot {
             if let Some(at) = slot.superseding(pinned, direct)? {
                 claim.saved(at);
             } else if slot.disclosure.current(pinned)? {
-                let Some(fields) = super::tail::fields(pinned, direct, &save.cached)? else {
+                let Some(mut fields) = super::tail::fields(pinned, direct, &save.cached)? else {
                     continue;
                 };
+                if save.output.is_some() {
+                    // Inspection opens the row without the reading that wrote it.
+                    fields.insert(MemoField::Reading {
+                        producer: save.decl.name(),
+                        relation: save.relation,
+                        rows: save.rows.clone(),
+                    });
+                }
                 let row = stored::encode(
                     &pinned.core.program,
                     save.decl,
                     (binding, pinned.branch()),
                     (pinned.commit(), &save.cached),
+                    save.output
+                        .map(|out| (super::trace::audience(&slot.disclosure), out)),
                     &fields,
                 )?;
                 claims.push(claim);

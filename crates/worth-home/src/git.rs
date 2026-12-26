@@ -75,6 +75,17 @@ fn cancel_effects(
     Ok(writes)
 }
 impl Home {
+    /// Inspect memo headers and dependency metadata without reading results.
+    pub fn visit_memos<T, E: From<Error>>(
+        &self,
+        select: impl Fn(&worth_relational::StoredCell) -> Option<T>,
+        visit: impl FnMut(T, &[Value]) -> Result<(), E>,
+    ) -> Result<(), E> {
+        self.root()?
+            .home_rows
+            .visit_memos(self.store().is_snapshot(), select, visit)
+    }
+
     /// Publishes the delta `delta` decides under the lanes of `branches`, for the operation
     /// `pass` admitted; a delta that moves no branch is decided under the home lane.
     pub(super) fn moved<Op: GatedOp>(

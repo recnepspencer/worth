@@ -7,6 +7,7 @@ mod dues;
 mod dynamic;
 mod evidence;
 mod failure;
+mod fields;
 mod footprint;
 mod keys;
 mod neighbours;
@@ -18,13 +19,12 @@ mod record;
 mod tail;
 
 mod stats;
+pub(super) mod trace;
 
 use std::cell::RefCell;
 use std::sync::Arc;
 
-use worth_query_decl::{
-    decode_atomic, Declares, Entity, EntityRef, Producer, WorthEntity, WorthProducer,
-};
+use worth_query_decl::{decode_atomic, Declares, Producer, WorthProducer};
 
 use dues::Dues;
 use evidence::{Evidence, MemoDisclosure};
@@ -47,6 +47,7 @@ const MAX_DEPTH: usize = 16;
 #[derive(Clone, Default)]
 struct Inherited {
     persist: bool,
+    trace: bool,
     // A typed ancestor owns publication until its release.
     deferred: bool,
     stack: Vec<[u8; 32]>,
@@ -110,28 +111,6 @@ impl<P> Confined<'_, P> {
             .merge(&self.root.pinned, evidence);
         answer
     }
-
-    /// The settled output on an admitted subject, tracked independently
-    /// of any declared authored fields.
-    pub fn produced<Pr: WorthProducer, E: WorthEntity>(
-        &self,
-        subject: EntityRef<E>,
-    ) -> Result<Option<Pr::Output>, Error>
-    where
-        P: Declares<Producer, Pr> + Declares<Entity, E>,
-    {
-        self.call.read(|| {
-            self.admit_row(E::ROW_NAME, Some(subject.id()))?;
-            let (table, _) = self.snapshot.pinned().core.lowered.produced(Pr::NAME)?;
-            if table == subject.id().table() {
-                self.call.evidence.borrow_mut().observe(
-                    self.snapshot.pinned(),
-                    MemoField::Output(Pr::NAME, subject.id()),
-                );
-            }
-            self.snapshot.produced::<Pr, E>(subject)
-        })
-    }
 }
 
 impl<P> PinnedSnapshot<P> {
@@ -168,10 +147,12 @@ impl<P> PinnedSnapshot<P> {
         };
         let answer = self.produce_memo::<W, _>(reading, produce, &mut call);
         let mut evidence = call.evidence.into_inner();
+        let mut output = reading.output;
         if answer.is_err() || evidence.incomplete {
             evidence.pending = publication::Pending::default();
+            output = None;
         }
-        (answer, evidence.demanded(W::PRODUCER))
+        (answer, evidence.demanded(W::PRODUCER, output))
     }
 
     fn produce_memo<W: WorthProducer, F: From<Error>>(
@@ -185,6 +166,9 @@ impl<P> PinnedSnapshot<P> {
     {
         let decl = keys::fresh_producer(W::PRODUCER)?;
         let pinned = &self.pinned;
+        let mut reading = reading;
+        reading.nested_trace = call.inherited.trace && reading.output.is_none();
+        call.inherited.trace |= reading.output.is_some();
         let identity = call.enter(pinned, decl, &reading)?;
         // Nested demands come back through this same root. An unpublished
         // view may answer from a committed memo that its changes leave
@@ -323,6 +307,7 @@ impl<P> PinnedSnapshot<P> {
                 value: Arc::new(value),
                 reads: Arc::new(std::mem::take(&mut evidence.session).finish()),
                 witnesses: evidence.witnesses.clone(),
+                inputs: evidence.inputs.clone(),
             });
             evidence.completed = Some(cached.reads.clone());
             if cached.units() > 65536 {

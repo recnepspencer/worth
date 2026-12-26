@@ -17,6 +17,7 @@ mod graph;
 pub use grants::GrantWire;
 mod key;
 mod lease_expiry;
+mod memo;
 mod read;
 mod read_set;
 mod space;

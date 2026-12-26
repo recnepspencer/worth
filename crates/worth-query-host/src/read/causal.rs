@@ -8,7 +8,11 @@ use super::PinnedSnapshot;
 use crate::home::Core;
 use crate::Error;
 
-fn value_aspect(core: &Core, table: TableId, index: usize) -> Result<SchemaAspectId, Error> {
+pub(super) fn value_aspect(
+    core: &Core,
+    table: TableId,
+    index: usize,
+) -> Result<SchemaAspectId, Error> {
     let layout = core.lowered.layout(table)?;
     layout
         .evaluated
@@ -67,7 +71,12 @@ impl<P> PinnedSnapshot<P> {
             (value_aspect(core, table, field.index()).ok()? == aspect).then_some(field)
         };
         self.pinned().read(|view| {
-            Ok(view.why_derived(entity.id(), CausalField::new(aspect, &project), budget)?)
+            Ok(view.why_derived(
+                entity.id(),
+                CausalField::new(aspect, &project)
+                    .with_memos(super::memo::trace::read(self.pinned(), view)?),
+                budget,
+            )?)
         })
     }
 
@@ -86,7 +95,12 @@ impl<P> PinnedSnapshot<P> {
         let aspect = value_aspect(core, E::ENTITY.table(), field.index())?;
         let project = |table, aspect| field_of(core, table, aspect);
         self.pinned().read(|view| {
-            Ok(view.impact(entity.id(), CausalField::new(aspect, &project), budget)?)
+            Ok(view.impact(
+                entity.id(),
+                CausalField::new(aspect, &project)
+                    .with_memos(super::memo::trace::read(self.pinned(), view)?),
+                budget,
+            )?)
         })
     }
 }
