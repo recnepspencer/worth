@@ -25,10 +25,16 @@ impl<P> Confined<'_, P> {
         self.call.read(|| {
             self.admit_query(I::INDEX.on())?;
             let name = I::INDEX.name();
+            let answer = self.snapshot.settled::<I>(probe);
+            if let Ok(page) = &answer {
+                for row in &page.rows {
+                    self.record_row(row.row.entity());
+                }
+            }
             self.track(
                 Selector::Spatial(name),
                 spatial_operands(name, probe)?,
-                self.snapshot.settled::<I>(probe),
+                answer,
             )
         })
     }
@@ -71,9 +77,9 @@ impl<P> Confined<'_, P> {
             let pinned = self.snapshot.pinned();
             self.admit_query(query::registered::<Q>(&pinned.core)?.name)?;
             let call = QueryCall::of(&pinned.core, query, window)?;
-            if !self.queries {
-                return query::run(pinned, call);
-            }
+
+            let matcher =
+                Matcher::reading(pinned, &Q::QUERY, call.params(), query::Serves::Page(&[]))?;
             let params: Vec<_> = call
                 .params()
                 .iter()
@@ -82,10 +88,19 @@ impl<P> Confined<'_, P> {
                     QueryParam::In(values) => (true, values.clone()),
                 })
                 .collect();
+            let answer = query::run(pinned, call);
+            if let Ok(page) = &answer {
+                for row in page.rows() {
+                    self.record(row.entity(), matcher.selection().1.iter().copied());
+                }
+            }
+            if !self.queries {
+                return answer;
+            }
             self.track(
                 Selector::Query(Q::QUERY.name()),
                 encode_column(&params)?.into_vec(),
-                query::run(pinned, call),
+                answer,
             )
         })
     }
@@ -108,14 +123,14 @@ impl<P> Confined<'_, P> {
             layout.admit_row_type::<I::On>()?;
             self.admit_query(layout.name)?;
             let operands = spatial_operands(name, probe)?;
-            if !self.queries {
-                return self.snapshot.probe::<I>(probe);
+            let answer = self.snapshot.probe::<I>(probe);
+            for row in answer.iter().flatten() {
+                self.record_row(row.entity());
             }
-            self.track(
-                Selector::Spatial(name),
-                operands,
-                self.snapshot.probe::<I>(probe),
-            )
+            if !self.queries {
+                return answer;
+            }
+            self.track(Selector::Spatial(name), operands, answer)
         })
     }
 

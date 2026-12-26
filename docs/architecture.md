@@ -731,6 +731,15 @@ Inspection never publishes a revision or wakes subscribers.
   coordinate. It also lists invariant declarations that read the subject
   or a returned output, including declared follows, without looking up
   neighboring rows.
+- A persisted reading can name its output with `Reading::publishes`.
+  Its memo stores direct field reads, including returned query and spatial
+  hits. A named child contributes its output coordinate to the parent,
+  while validation retains the transitive dependency set. Inspection
+  selects valid records of the pin's branch, program, posture and relation
+  epoch and checks both ends for disclosure before walking. Temporary
+  reverse edges share the signal cone walk. Authored leaves use
+  `why_changed` and branch account disclosure for their defining commits.
+  Retiring a memo also retires its direct explanation.
 - Both take a finite `CausalBudget`. The subject is at depth zero and
   costs no node. The view checks row and field disclosure and maps
   formula sources and results to their declared field before charging

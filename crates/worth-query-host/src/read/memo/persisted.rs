@@ -21,7 +21,7 @@ use crate::disclose::Pinned;
 use crate::home::{Core, Home, IsolatedHome};
 use crate::lifecycle::FrontDoorOp;
 use crate::memo::stored::{self, MemoBinding};
-use crate::memo::{Cached, FlightKey, Landed, Lookup, MemoStore};
+use crate::memo::{Cached, Dependency, FlightKey, Landed, Lookup, MemoStore};
 use crate::schema::{digest_u32_after_u64, digest_u64};
 use crate::Error;
 
@@ -299,6 +299,7 @@ impl Slot {
 pub(super) struct Saves(std::collections::BTreeMap<MemoBinding, Save>);
 
 struct Save {
+    output: Option<(EntityId, usize)>,
     slot: Slot,
     decl: ProducerDecl,
     rows: Option<Vec<EntityId>>,
@@ -325,6 +326,7 @@ impl Saves {
                 Save {
                     slot,
                     decl,
+                    output: reading.output,
                     rows: reading.named_rows(),
                     relation: reading.relation,
                     cached,
@@ -367,6 +369,13 @@ impl Slot {
                     save.decl,
                     (binding, pinned.branch()),
                     (pinned.commit(), &save.cached),
+                    save.output
+                        .map(|out| (super::trace::audience(&slot.disclosure), out)),
+                    &Dependency::Reading {
+                        producer: save.decl.name(),
+                        relation: save.relation,
+                        rows: save.rows,
+                    },
                 )?;
                 claims.push(claim);
                 writes.push((slot.id, Some(row)));

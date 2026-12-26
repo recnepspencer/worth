@@ -106,6 +106,13 @@ pub(super) fn footprint(
     versions: &Versions,
     key: Derivation,
 ) -> Result<Derivation, Error> {
+    let key = match reading.output {
+        Some((id, field)) => key
+            .u64(7)
+            .fixed(&id.to_le_bytes())
+            .u64(worth_id::usize_to_u64(field)),
+        None => key,
+    };
     let key = if reading.dynamic { key.u64(6) } else { key };
     let key = if reading.queries { key.u64(5) } else { key };
     // Owner identity matters even when no declared field belongs to

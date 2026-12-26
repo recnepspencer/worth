@@ -1,7 +1,7 @@
 //! Read-only forward cones over the same reverse indexes as commit.
 //! The walk owns sparse marks, so it neither copies nor changes dirtiness.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use worth_ptree::{Crossing, RegionLaw};
 
 use super::dependency::Dep;
@@ -30,8 +30,8 @@ pub enum ImpactSeed<K, G: RegionLaw = NoRegions> {
 /// Distinct downstream readers, direct readers at depth one.
 // v2-guard: plain-data
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub struct Impact {
-    pub readers: Vec<(usize, NodeId)>,
+pub struct Impact<T = NodeId> {
+    pub readers: Vec<(usize, T)>,
     pub truncated: bool,
 }
 
@@ -116,29 +116,103 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
         fuel: CausalBudget,
     ) -> Result<Impact, Error<N::Error>> {
         let direct = self.direct_readers(seeds, fuel.max_nodes)?;
-        let cone = extend_cone(
-            self.branch.dependents.lists(),
+        Ok(walk(
+            &self.branch.dependents,
             &self.branch.subscribed,
             &direct,
-            &mut Visited::default(),
-            Some((fuel.max_depth, fuel.max_nodes)),
-        );
-        let mut depth = 1;
-        let mut ends = cone.ends.into_iter().peekable();
-        let readers = cone
-            .entered
-            .into_iter()
-            .enumerate()
-            .map(|(i, node)| {
-                if ends.next_if_eq(&i).is_some() {
-                    depth += 1;
+            fuel,
+            |node| Some(self.id(node)),
+        ))
+    }
+
+    /// Inspect one source with additional, already disclosed output-to-input
+    /// edges. Temporary indices live only in this walk, never in a NodeId.
+    pub fn impact_rows(
+        &self,
+        source: SourceId,
+        key: K,
+        memos: &BTreeMap<K, BTreeSet<K>>,
+        output: impl Fn(NodeId) -> Option<K>,
+        fuel: CausalBudget,
+    ) -> Result<Impact<K>, Error<N::Error>> {
+        let mut direct =
+            self.direct_readers(&[ImpactSeed::Row(source, key.clone())], fuel.max_nodes)?;
+        let mut links = self.branch.dependents.clone();
+        let mut subscribed = self.branch.subscribed.clone();
+        let base = links.len();
+        let limit = crate::kernel::MAX_NODES;
+        if memos.len() > limit.saturating_sub(base) {
+            return Err(Error::NodeLimit { limit });
+        }
+        let outputs: Vec<_> = memos.keys().collect();
+        let mut indices = BTreeMap::new();
+        for &out in &outputs {
+            indices.insert(out, links.len());
+            links.push_node();
+            subscribed.push(false);
+        }
+        for (out, inputs) in memos {
+            let Some(&reader) = indices.get(out) else {
+                continue;
+            };
+            // Ordinary nodes that read this field still read it when its
+            // value comes from the additional producer.
+            for downstream in self.direct_readers(&[ImpactSeed::Row(source, out.clone())], limit)? {
+                links.link(reader, downstream);
+            }
+            for input in inputs {
+                if input == &key {
+                    direct.push(reader);
                 }
-                (depth, self.id(node))
-            })
-            .collect();
-        Ok(Impact {
-            readers,
-            truncated: cone.truncated,
+                if let Some(&upstream) = indices.get(input) {
+                    links.link(upstream, reader);
+                } else if let Some((upstream, _)) = self.producer_of(source.index(), input) {
+                    links.link(upstream, reader);
+                }
+            }
+        }
+        Ok(walk(
+            &links,
+            &subscribed,
+            &direct,
+            fuel,
+            |node| match node.checked_sub(base) {
+                Some(i) => outputs.get(i).map(|k| (*k).clone()),
+                None => output(self.id(node)),
+            },
+        ))
+    }
+}
+
+fn walk<T>(
+    links: &super::dependents::Dependents,
+    subscribed: &super::flags::Flags,
+    direct: &[usize],
+    fuel: CausalBudget,
+    project: impl Fn(usize) -> Option<T>,
+) -> Impact<T> {
+    let cone = extend_cone(
+        links.lists(),
+        subscribed,
+        direct,
+        &mut Visited::default(),
+        Some((fuel.max_depth, fuel.max_nodes)),
+    );
+    let mut depth = 1;
+    let mut ends = cone.ends.into_iter().peekable();
+    let readers = cone
+        .entered
+        .into_iter()
+        .enumerate()
+        .filter_map(|(i, node)| {
+            if ends.next_if_eq(&i).is_some() {
+                depth += 1;
+            }
+            project(node).map(|v| (depth, v))
         })
+        .collect();
+    Impact {
+        readers,
+        truncated: cone.truncated,
     }
 }

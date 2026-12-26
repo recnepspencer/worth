@@ -6,6 +6,7 @@ mod dues;
 mod dynamic;
 mod evidence;
 mod failure;
+mod fields;
 mod footprint;
 mod keys;
 mod ordered;
@@ -13,6 +14,7 @@ mod persisted;
 mod predicates;
 mod publication;
 mod stats;
+pub(super) mod trace;
 
 use std::cell::RefCell;
 use std::sync::Arc;
@@ -305,6 +307,7 @@ impl<P> PinnedSnapshot<P> {
                 from: pinned.commit(),
                 value,
                 dependencies: evidence.dependencies.clone(),
+                inputs: evidence.inputs.clone(),
             });
             if let Some(slot) = slot {
                 evidence

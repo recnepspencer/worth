@@ -345,6 +345,28 @@ impl Home {
             Ok(RootDelta::transaction(Vec::new(), writes))
         })
     }
+    /// Inspect selected memo rows on one root, checking inline metadata
+    /// before following a spill belonging to a different audience.
+    pub fn visit_memos<T>(
+        &self,
+        select: impl Fn(&worth_relational::StoredCell) -> Option<T>,
+        mut visit: impl FnMut(T, &[Value]),
+    ) -> Result<(), Error> {
+        let root = self.root()?;
+        let rows = &root.home_rows;
+        let range = RowKey::cluster_range(worth_relational::Scope::Home, SystemCluster::Memo.id());
+        rows.scan_while(&range, |_, row| {
+            if let Some(subject) = select(row.cell()) {
+                match row.cell().materialize(rows.pages()) {
+                    Ok(fields) => visit(subject, &fields),
+                    Err(Error::Store(worth_store::Error::BlobMissing { .. })) => (),
+                    Err(Error::Store(_)) if self.store().is_snapshot() => (),
+                    Err(error) => return Err(error),
+                }
+            }
+            Ok(true)
+        })
+    }
     /// The tier-two memo row at `key`. One retired since this root was
     /// shown may have lost its spilled output, and the writer of a
     /// snapshot's directory may move or unlink any: that is a miss.

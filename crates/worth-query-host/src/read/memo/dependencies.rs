@@ -96,6 +96,7 @@ pub(super) fn valid(
                 readings.push((
                     decl,
                     Reading {
+                        output: None,
                         inputs: &[],
                         seed: 0,
                         queries: false,

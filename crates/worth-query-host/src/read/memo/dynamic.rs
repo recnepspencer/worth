@@ -10,6 +10,7 @@ use worth_relational::WalkDirection;
 impl<P> Confined<'_, P> {
     fn track_row<E: WorthEntity>(&self, id: EntityRef<E>) -> Result<(), Error> {
         self.admit_source(E::ROW_NAME, self.dynamic && self.fields.is_none())?;
+
         self.call
             .evidence
             .borrow_mut()
@@ -29,6 +30,7 @@ impl<P> Confined<'_, P> {
     {
         self.call.read(|| {
             self.track_row(id)?;
+            self.record_row(id.id());
             self.snapshot
                 .with_row(id, |row| row.map(|r| r.view()).transpose())
         })
@@ -126,6 +128,7 @@ impl<P> Confined<'_, P> {
             } else {
                 self.admit(E::ROW_NAME, Some(id.id()))?;
             }
+            self.record(id.id(), [field.index()]);
             let Some(reader) = self.snapshot.open_blob(id, field)? else {
                 return Ok(Ok(None));
             };

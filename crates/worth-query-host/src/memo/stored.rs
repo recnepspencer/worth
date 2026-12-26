@@ -37,6 +37,8 @@ pub(crate) fn encode(
     decl: ProducerDecl,
     (binding, branch): (MemoBinding, BranchId),
     (at, cached): (CommitId, &Cached),
+    subject: Option<([u8; 32], Coordinate)>,
+    direct: &Dependency,
 ) -> Result<Vec<Value>, Error> {
     let digest = |bytes: [u8; 32]| InlineBytes::from_array(&bytes);
     let mut row = vec![
@@ -46,7 +48,25 @@ pub(crate) fn encode(
         Value::Bytes(digest(generation(program, decl))),
         cached.value.clone(),
     ];
-    encode_dependencies(program, &cached.dependencies, &mut row)?;
+    if let Some((audience, (id, index))) = subject {
+        row.extend([
+            Value::Bytes(digest(audience)),
+            Value::Entity(id),
+            Value::UInt(worth_id::usize_to_u64(index)),
+        ]);
+    }
+    row.push(Value::UInt(worth_id::usize_to_u64(cached.inputs.len())));
+    for &(id, index) in &cached.inputs {
+        row.extend([
+            Value::Entity(id),
+            Value::UInt(worth_id::usize_to_u64(index)),
+        ]);
+    }
+    let mut deps = cached.dependencies.clone();
+    if subject.is_some() {
+        deps.insert(direct.clone());
+    }
+    encode_dependencies(program, &deps, &mut row)?;
     Ok(row)
 }
 
@@ -62,12 +82,56 @@ pub(crate) fn decode(program: &ProgramDecl, binding: MemoBinding, row: &[Value])
         return None;
     }
     let tail: Vec<_> = tail.iter().map(Some).collect();
+    let (inputs, tail) = trace(&tail)?;
     Some(Cached {
+        inputs,
         publication: None,
         from: CommitId::from_bytes(at.as_bytes().try_into().ok()?),
         value: output.clone(),
-        dependencies: decode_dependencies(program, &tail)?,
+        dependencies: decode_dependencies(program, tail)?,
     })
+}
+
+type Coordinate = (worth_id::EntityId, usize);
+type Tail<'a, 'v> = &'a [Option<&'v Value>];
+
+fn trace<'a, 'v>(tail: Tail<'a, 'v>) -> Option<(BTreeSet<Coordinate>, Tail<'a, 'v>)> {
+    let tail = match tail {
+        [Some(Value::Bytes(_)), Some(Value::Entity(_)), Some(Value::UInt(_)), rest @ ..] => rest,
+        other => other,
+    };
+    let [Some(Value::UInt(count)), mut_tail @ ..] = tail else {
+        return None;
+    };
+    let mut rest = mut_tail;
+    let mut inputs = BTreeSet::new();
+    for _ in 0..*count {
+        let [Some(Value::Entity(id)), Some(Value::UInt(index)), next @ ..] = rest else {
+            return None;
+        };
+        inputs.insert((*id, usize::try_from(*index).ok()?));
+        rest = next;
+    }
+    Some((inputs, rest))
+}
+
+/// Reject other audiences before reading any spilled values.
+pub(crate) fn subject(
+    row: &StoredCell,
+    branch: BranchId,
+    audience: &[u8; 32],
+) -> Option<Coordinate> {
+    let (
+        Some(Value::UInt(line)),
+        Some(Value::Bytes(bound)),
+        Some(Value::Entity(id)),
+        Some(Value::UInt(index)),
+    ) = (row.field(1), row.field(5), row.field(6), row.field(7))
+    else {
+        return None;
+    };
+    (*line == branch.get() && bound.as_bytes() == audience)
+        .then_some((*id, usize::try_from(*index).ok()?))
 }
 
 /// The identity every durable row of `decl` under `program` carries. It
@@ -104,7 +168,9 @@ pub(crate) fn standing_under(program: &ProgramDecl) -> impl Fn(&StoredCell) -> M
             return MemoStanding::Superseded;
         };
         let tail: Vec<_> = (5..row.len()).map(|at| row.field(at)).collect();
-        let answers = decode_dependencies(program, &tail).is_some();
+        let answers = trace(&tail)
+            .and_then(|(_, deps)| decode_dependencies(program, deps))
+            .is_some();
         match generations.contains(&written_by) && answers {
             true => MemoStanding::Computed {
                 branch: BranchId::new(*branch),
