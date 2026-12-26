@@ -71,13 +71,13 @@ fn scheduled_message_is_decoded_again_for_a_probe_without_resending() {
                 message.ticket,
             ))
             .unwrap();
-            DriverOutcome::Uncertain
+            Ok(DriverOutcome::Uncertain)
         })
         .on_reconcile::<Notice>(|probe, message| {
             assert_eq!(message.ticket, 42);
             assert_eq!(probe.intent().key(HOME), *probe.key());
             assert_eq!(probe.through_generation(), 1);
-            ReconcileOutcome::Confirmed
+            Ok(ReconcileOutcome::Confirmed)
         })
         .on_schedule::<Notify>(|w, occ| {
             w.send(&Notice {
@@ -134,7 +134,7 @@ fn threaded_worker_wakes_for_publication_retries_on_the_clock_and_joins() {
         })
         .on_effect::<Notice>(move |_, message| {
             sent.send(message.ticket).unwrap();
-            DriverOutcome::Completed
+            Ok(DriverOutcome::Completed)
         })
         .on_error(move |error| {
             errors
@@ -298,7 +298,7 @@ fn a_send_only_route_keeps_its_probes_and_malformed_bytes_out_of_fallback() {
         .worker()
         .on_effect::<Notice>(|_, message| {
             assert_eq!(message.ticket, 3);
-            DriverOutcome::Uncertain
+            Ok(DriverOutcome::Uncertain)
         })
         .fallback(&raw)
         .on_error(move |_| errors.send(()).unwrap())

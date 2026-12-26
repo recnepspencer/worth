@@ -102,12 +102,11 @@ pub use worth_value::RankedFootprint;
 
 pub use commit::{
     apply, check_preview_changes, diff_rows, expectation_digest, follow_identified_edges,
-    keep_spills, keyed_fields, keyed_row, lanes_of, moves_relation, record_id, record_key,
-    resplice, settle_unsealed, sharing_fields, sharing_of, splice, stage, stage_prepared,
-    unavailable, with_bypass, Advance, Advancing, DbRoot, DeclarationBinding, Destination,
-    Expectation, GateFence, LogPosition, LoggedDelta, MergeSeal, Move, PendingSpends, Prepared,
-    PreparedCommitBytes, PreparedLog, RefOp, Remap, RootDelta, SnapshotPin, SnapshotPins, Staged,
-    Step, Validity,
+    keep_spills, lanes_of, moves_relation, record_id, record_key, resplice, settle_unsealed,
+    sharing_fields, sharing_of, splice, stage, stage_prepared, unavailable, with_bypass, Advance,
+    Advancing, DbRoot, DeclarationBinding, Destination, Expectation, GateFence, LogPosition,
+    LoggedDelta, MergeSeal, Move, PendingSpends, Prepared, PreparedCommitBytes, PreparedLog, RefOp,
+    Remap, RootDelta, SnapshotPin, SnapshotPins, Staged, Step, Validity,
 };
 pub use constraints::{
     approval_key, check_shape, class_grant, decode_approval_groups, each_grant, fork_plane,
@@ -145,14 +144,16 @@ pub use memo::{MemoCursor, MemoRetired, MemoStanding, MemoSweep, MemoSweepLimits
 pub use naming::{held_by, is_lineage_row, lineage_key, validate_name_scope, NameState, Record};
 pub use pages::{put_tree, read_body, take_tree, transplant, write_body, Pages, TreeWire};
 pub use rows::{
-    all_edges, aspect_key, aspect_of, cell, dead_key, directory_key, due_key, flight_key,
-    key_entities, locate, named, ordered_time, policy_key, posture_key, source_record, turn_key,
+    all_edges, aspect_key, aspect_of, cell, cell_expiry, dead_key, decode_expiry_target,
+    directory_key, due_key, expiry_of_key, flight_key, key_entities, keyed_fields,
+    keyed_record_key, keyed_record_prefix_range, keyed_row, keyed_row_parts, locate, named,
+    ordered_time, policy_key, posture_key, record_expiry_range, source_record, turn_key,
     validate_emission, validate_witness, wait_key, ApprovalRow, BranchSharingRow, ClusterSpec,
     CommitWrite, CustodyRow, DirectoryRow, DisclosureInput, Draft, Edge, EffectRow, EmissionSource,
     GrantRow, GrantWire, HomePosture, LoggedWrite, MergeReviewRow, NameHolderRow, PrincipalRow,
     ReferenceMarkerRow, RowChange, RowKey, RowMergeMode, RowRead, RowSpace, RowVersion, Scope,
     SpillKind, SpillRef, StoredCell, StoredValue, SystemCluster, TagRow, UniqueClaimRow,
-    ALL_DESTINATIONS, AUTHORED, MAX_DESTINATIONS, NO_ITEM, RESERVED_CLUSTERS,
+    ALL_DESTINATIONS, AUTHORED, KEYED_RECORD_TABLE, MAX_DESTINATIONS, NO_ITEM, RESERVED_CLUSTERS,
     SPILL_THRESHOLD_BYTES,
 };
 pub use schema::Order;

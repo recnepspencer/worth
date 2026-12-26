@@ -5,9 +5,10 @@
 //! handle on the home ever trusts a key the home retired.
 use super::{
     act,
-    ledger::Ledger,
-    program::{IdentityStore, Record},
+    ledger::{Ledger, Writer},
+    program::{IdentityStore, PublishWatermark, Record},
     records::{bytes, key, KeyRing, SigningKey, RETIRED_KEY},
+    watermark::{heartbeat_temporal, WATERMARK_HEARTBEAT},
     IdentityHome,
 };
 use crate::{
@@ -186,7 +187,7 @@ impl Unsealed {
     }
 }
 
-/// Stores the first key and the ring of it, unless a ring exists.
+/// Stores the first key, the ring of it, and the periodic watermark heartbeat.
 fn create(w: &mut Draft<'_, IdentityStore, Record>, row: &SigningKey) -> Result<(), Error> {
     if w.record::<KeyRing>(&RING)?.is_none() {
         w.put_record(row.clone())?;
@@ -195,6 +196,7 @@ fn create(w: &mut Draft<'_, IdentityStore, Record>, row: &SigningKey) -> Result<
             active: row.key.clone(),
             keys: BTreeSet::from([row.key.clone()]),
         })?;
+        w.schedule::<PublishWatermark>(WATERMARK_HEARTBEAT, heartbeat_temporal())?;
     }
     Ok(())
 }
@@ -252,7 +254,10 @@ impl IdentityHome {
             if !ring.keys.contains(&stored) {
                 return Err(Error::UnknownKey(id));
             }
-            Ok(w.spend_nonce(RETIRED_KEY, &id.to_bytes()).map(drop)?)
+            if w.spend_nonce(RETIRED_KEY, &id.to_bytes())? {
+                w.trigger_watermark()?;
+            }
+            Ok(())
         })
     }
 

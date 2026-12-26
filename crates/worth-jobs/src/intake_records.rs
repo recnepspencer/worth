@@ -3,10 +3,10 @@
 //! delivery's for its inbox key, so a retry finds the same intake and no
 //! other attempt, result or delivery ever does.
 use worth_query_decl::{Declares, Record, WorthProgram};
-use worth_query_host::{BranchId, GovernanceTx};
+use worth_query_host::{BranchId, GovernanceTx, Home};
 
 use crate::inbox::{InboxKey, WebhookInbox};
-use crate::record::{JobId, JobRun};
+use crate::record::{IntakeDisposition, JobId, JobRun};
 use crate::{Error, StagingPolicy};
 
 const MAX_PREFIX: usize = 48;
@@ -106,8 +106,46 @@ pub(crate) fn job<P: WorthProgram + Declares<Record, JobRun>>(
     };
     let run = g.record::<JobRun>(&JobId::from_bytes(job).key()?)?;
     Ok(run
-        .filter(|run| run.intake() == Some(branch))
+        .filter(|run| run.waiting_intake() == Some(branch))
         .map(|run| run.origin()))
+}
+
+/// Records the terminal intake disposition on the job record naming `branch`.
+pub(crate) fn settle_job<P: WorthProgram + Declares<Record, JobRun>>(
+    home: &Home<P>,
+    policy: StagingPolicy,
+    name: &str,
+    branch: BranchId,
+    disposition: IntakeDisposition,
+) -> Result<(), Error> {
+    let Some(job) = policy
+        .intake_id(name)
+        .and_then(|id| id.get(..64))
+        .and_then(unhex)
+    else {
+        return Ok(());
+    };
+    let key = JobId::from_bytes(job).key()?;
+    home.govern(|g| {
+        if let Some(mut run) = g.record::<JobRun>(&key)?
+            && run.waiting_intake() == Some(branch)
+        {
+            run.settle_intake(disposition)?;
+            g.put_record(run)?;
+        }
+        Ok(())
+    })
+}
+
+/// Webhook inbox entries record quarantine state directly and need no job disposition update.
+pub(crate) fn settle_delivery<P: WorthProgram>(
+    _: &Home<P>,
+    _: StagingPolicy,
+    _: &str,
+    _: BranchId,
+    _: IntakeDisposition,
+) -> Result<(), Error> {
+    Ok(())
 }
 
 /// Whether intake `name` of `policy`, branch `branch`, is the one its

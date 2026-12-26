@@ -32,7 +32,11 @@ impl<P> Clone for JobHost<P> {
 impl<P: JobProgram> JobHost<P> {
     /// The jobs of `home`, whose leases `signer` signs.
     pub fn open(home: Home<P>, signer: HybridSigningKey) -> Result<Self, Error> {
-        let intakes = Intakes::open(home.clone(), crate::intake_records::job::<P>)?;
+        let intakes = Intakes::open(
+            home.clone(),
+            crate::intake_records::job::<P>,
+            crate::intake_records::settle_job::<P>,
+        )?;
         Ok(Self(Arc::new(Inner {
             home,
             signer,

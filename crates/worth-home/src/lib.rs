@@ -128,7 +128,7 @@ pub use commit_preview::CommitPreview;
 pub use config::HomeConfig;
 pub use divergence::Divergence;
 pub use due::WorkDue;
-pub use home_records::HomeRecords;
+pub use home_records::{HomeRecord, HomeRecords, RecordKey, RecordPage};
 pub use inventory::{recovery_lineage, recovery_release};
 pub use keyed::{KeyedOutcome, KeyedRun, Landed, SignedClaim, SignedLookup};
 pub use later_revocations::LaterRevocations;

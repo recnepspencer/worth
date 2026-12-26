@@ -57,6 +57,7 @@ impl<P: JobProgram> Inner<P> {
         }
         let admission = self.admitted(token, attempt, acted, Some(intake.branch))?;
         self.retire(policy, token.job(), |_| true)?;
+        self.confirm_effect(token.effect());
         Ok(admission)
     }
 

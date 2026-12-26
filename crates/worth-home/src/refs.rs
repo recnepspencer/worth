@@ -1,15 +1,12 @@
 //! Composed publications. All permissions, tag comparisons, names and
 //! allocations are decided together on the root receiving the WAL frame.
+mod compose;
+
 use super::proposal::{Edits, Publication};
-use crate::{CommitNote, Error, ForkNote, Home, MergeOptions, Receipt};
-use std::sync::Arc;
-use worth_authz::{Ability, BranchProtection, PublicationEdit, RefOrigin};
+use crate::{CommitNote, Error, Home, MergeOptions, Receipt};
+use worth_authz::{BranchProtection, PublicationEdit, RefOrigin};
 use worth_id::{BranchId, CommitId, EntityId, Stamp};
-use worth_relational::{
-    admit, branch_slot, require_branch_right, visible_tag, DbRoot, DurabilityPolicy,
-    ForkGrantCeiling, ForkOp, ReadView, Reader, RefOp, RootDelta, SetSharingOp, Sharing,
-    TagFrontierOp, Validity, WriteRecordsOp,
-};
+use worth_relational::{admit, Reader, RootDelta, Sharing, WriteRecordsOp};
 
 /// Edits to publish with a merge or on the current branch head.
 #[must_use]
@@ -18,6 +15,7 @@ pub struct RefTransaction<'a> {
     pub(crate) branch: BranchId,
     pub(crate) asked: Edits,
 }
+
 impl Home {
     /// Bind every edit, including any merge, to the same principal.
     pub fn ref_transaction(&self, branch: BranchId, reader: Reader) -> RefTransaction<'_> {
@@ -32,6 +30,7 @@ impl Home {
         }
     }
 }
+
 impl RefTransaction<'_> {
     /// Re-seal the issuing proposal with this builder's terms and edits.
     /// Its original choices precede any new answers from this review.
@@ -66,6 +65,7 @@ impl RefTransaction<'_> {
         }
         Ok(())
     }
+
     pub fn review_merge(
         &self,
         source: BranchId,
@@ -81,6 +81,7 @@ impl RefTransaction<'_> {
             &publication,
         )
     }
+
     /// Open a durable immutable named ref under its declared policy.
     pub fn pin(mut self, name: &str, origin: RefOrigin, protection: BranchProtection) -> Self {
         self.asked.edits.push(PublicationEdit::Pin {
@@ -90,6 +91,7 @@ impl RefTransaction<'_> {
         });
         self
     }
+
     /// Compare a branch-local slot with its visible value, then point it
     /// at the opening or landed head. None expects an empty slot.
     pub fn tag(mut self, slot: u32, expected: Option<CommitId>, origin: RefOrigin) -> Self {
@@ -100,6 +102,7 @@ impl RefTransaction<'_> {
         });
         self
     }
+
     pub fn set_sharing(mut self, branch: BranchId, sharing: Sharing) -> Self {
         let protection = match sharing {
             Sharing::Private => None,
@@ -110,12 +113,25 @@ impl RefTransaction<'_> {
             .push(PublicationEdit::Share { branch, protection });
         self
     }
-    /// Fence the target’s newest disclosed stamp at publication. None expects
+
+    /// Close `source` atomically in the same publication that merges it into
+    /// this transaction's target branch, checking `Delete` authority inside
+    /// the merge's governance fence.
+    pub fn close_merged_source(mut self, source: BranchId) -> Self {
+        self.asked.edits.push(PublicationEdit::CloseMergedSource {
+            source,
+            merged_into: self.branch,
+        });
+        self
+    }
+
+    /// Fence the target's newest disclosed stamp at publication. None expects
     /// absence. Preview binds the expectation without deciding it.
     pub fn expect_stamp(mut self, entity: EntityId, stamp: Option<Stamp>) -> Self {
         self.asked.expected.push((entity, stamp));
         self
     }
+
     /// Publish with a governed merge. Even without an expected digest a
     /// composed merge fences the source it may simultaneously freeze.
     pub fn merge(
@@ -130,6 +146,7 @@ impl RefTransaction<'_> {
         self.home
             .merge_with(self.branch, source, options, note, Some(self.asked))
     }
+
     /// Publish without moving the head. Use BranchHead for pins and tags.
     pub fn preview_publication(
         &self,
@@ -144,6 +161,7 @@ impl RefTransaction<'_> {
         )?;
         Ok((landing.preview.proposal, readiness))
     }
+
     pub fn publish(
         self,
         intent: &crate::BranchIntent,
@@ -163,7 +181,7 @@ impl RefTransaction<'_> {
                 } | PublicationEdit::Pin {
                     origin: RefOrigin::LandedCommit,
                     ..
-                }
+                } | PublicationEdit::CloseMergedSource { .. }
             )
         }) {
             return Err(Error::Schema("no landed commit"));
@@ -190,7 +208,7 @@ impl RefTransaction<'_> {
                 ..Default::default()
             };
             let mut delta = RootDelta::transaction(Vec::new(), Vec::new());
-            edits.compose(self.home, root, self.branch, limits, &mut delta)?;
+            edits.compose(self.home, root, (self.branch, None), limits, &mut delta)?;
             if expected.is_some_and(|digest| digest != proposal.digest()) {
                 return Err(Error::MergePlanChanged);
             }
@@ -207,177 +225,5 @@ impl RefTransaction<'_> {
             }
             Ok(delta)
         })
-    }
-}
-impl Edits {
-    /// An up-to-date merge lands on the existing target, without a move.
-    pub(crate) fn at_current_head(&mut self) {
-        for edit in &mut self.edits {
-            if let PublicationEdit::Pin { origin, .. } | PublicationEdit::Tag { origin, .. } = edit
-            {
-                *origin = RefOrigin::BranchHead;
-            }
-        }
-    }
-    pub(crate) fn lanes(&self, mut branches: Vec<BranchId>) -> Vec<BranchId> {
-        for edit in &self.edits {
-            if let PublicationEdit::Share { branch, .. } = edit {
-                branches.push(*branch);
-            }
-        }
-        branches
-    }
-
-    // The host masks inaccessible branches before planning. Recheck entry
-    // against the publication root in case grants changed in the meantime.
-    fn enter(
-        &self,
-        home: &Home,
-        root: &DbRoot,
-        branch: BranchId,
-        limits: &mut Validity,
-    ) -> Result<(), Error> {
-        let actor = self.reader.on(branch, home.now()?);
-        require_branch_right(root, &home.shared.schema, Some(actor), Ability::Enter)?;
-        limits.grant(root, actor)
-    }
-    /// Judge every stated stamp on `root`, which the caller publishes onto
-    /// or answers from, so no write lands between the two.
-    pub(crate) fn expected_stand(
-        &self,
-        home: &Home,
-        root: &DbRoot,
-        target: BranchId,
-        limits: &mut Validity,
-    ) -> Result<(), Error> {
-        if self.expected.is_empty() {
-            return Ok(());
-        }
-        let actor = self.reader.on(target, home.now()?);
-        limits.grant(root, actor)?;
-        let root = Arc::new(root.clone());
-        let view = ReadView::at(home.shared.schema.clone(), root, actor, None)?;
-        for &(entity, stamp) in &self.expected {
-            if view.stamp(entity)? != stamp {
-                return Err(Error::ExpectationFailed { entity });
-            }
-        }
-        Ok(())
-    }
-    pub(crate) fn compose(
-        &self,
-        home: &Home,
-        root: &DbRoot,
-        target: BranchId,
-        limits: &mut Validity,
-        delta: &mut RootDelta,
-    ) -> Result<(), Error> {
-        let RootDelta::Transaction { ops, writes, .. } = delta else {
-            return Err(Error::Corrupt("incarnation in ref transaction"));
-        };
-        self.enter(home, root, target, limits)?;
-        self.expected_stand(home, root, target, limits)?;
-        let principal = self.reader.principal();
-        let mut next = root.next_branch;
-        let mut names = std::collections::BTreeSet::new();
-        let mut slots = std::collections::BTreeSet::new();
-        let mut policies = std::collections::BTreeSet::new();
-        let mut landed = None;
-        for edit in &self.edits {
-            match *edit {
-                PublicationEdit::Pin {
-                    ref name,
-                    origin,
-                    protection,
-                } => {
-                    let pass = admit::<ForkOp>(&home.shared.admission)?;
-                    pass.clear(target, root.protection(target)?)?;
-                    home.require_right(root, (target, Some(principal)), Ability::Fork, limits)?;
-                    if let Some((actor, _)) = limits.branch.take() {
-                        limits.grant(root, actor)?;
-                    }
-                    if !names.insert(name) {
-                        return Err(Error::NameTaken);
-                    }
-                    home.admit_protection(protection)?;
-                    let branch = BranchId::new(next);
-                    next = next
-                        .checked_add(1)
-                        .ok_or(Error::Corrupt("branch ids exhausted"))?;
-                    let rows = super::noted::opening_rows(
-                        root,
-                        (target, branch),
-                        Some(protection),
-                        (ForkNote::Name(name.clone()), false),
-                        Vec::new(),
-                    )?;
-                    writes.extend(rows);
-                    ops.push(RefOp::OpenRef {
-                        feature: false,
-                        branch,
-                        from: target,
-                        origin,
-                        durability: DurabilityPolicy::PowerLossDurable,
-                        pinned: true,
-                        gesture_of: None,
-                        ceiling: ForkGrantCeiling::inherit_all(),
-                    });
-                }
-                PublicationEdit::Tag {
-                    slot,
-                    expected,
-                    origin,
-                } => {
-                    admit::<TagFrontierOp>(&home.shared.admission)?;
-                    home.admit_tag(root, target, self.reader, origin, limits)?;
-                    let tag = branch_slot(target, slot);
-                    if !slots.insert(slot) {
-                        return Err(Error::TagMoved);
-                    }
-                    let current = visible_tag(root, target, tag)?;
-                    let commit = match origin {
-                        RefOrigin::BranchHead => root.reference(target)?.head,
-                        RefOrigin::LandedCommit => match landed {
-                            Some(id) => id,
-                            None => *landed.insert(landing(root, ops)?),
-                        },
-                    };
-                    writes.push(super::tags::tag_write(
-                        tag,
-                        current,
-                        expected,
-                        Some(commit),
-                    )?);
-                }
-                PublicationEdit::Share { branch, protection } => {
-                    let sharing = protection.map_or(Sharing::Private, Sharing::Shared);
-                    admit::<SetSharingOp>(&home.shared.admission)?;
-                    if !policies.insert(branch) {
-                        return Err(Error::Schema("duplicate sharing update"));
-                    }
-                    if branch != target {
-                        self.enter(home, root, branch, limits)?;
-                    }
-                    let row = home.sharing_write(root, branch, sharing, Some(principal), limits)?;
-                    if let Some((actor, _)) = limits.branch.take() {
-                        limits.grant(root, actor)?;
-                    }
-                    writes.push(row);
-                    ops.push(RefOp::SetSharing { branch, sharing });
-                }
-            }
-        }
-        Ok(())
-    }
-}
-
-fn landing(root: &DbRoot, ops: &[RefOp]) -> Result<CommitId, Error> {
-    match ops.first() {
-        Some(RefOp::PublishCommit(commit)) => commit.landed_id(root),
-        Some(RefOp::MoveRef {
-            movement: worth_relational::Move::FastForward { to, .. },
-            ..
-        }) => Ok(*to),
-        _ => Err(Error::Schema("no landed commit")),
     }
 }

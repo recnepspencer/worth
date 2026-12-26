@@ -301,7 +301,9 @@ impl Bench {
             JobStatus::Cancelled { attempt } => ("cancelled", attempt),
             JobStatus::Running { attempt, .. } => ("running", attempt),
             JobStatus::Completed { attempt } => ("completed", attempt),
-            JobStatus::Quarantined { attempt, .. } => ("quarantined", attempt),
+            JobStatus::Quarantined { attempt, .. } | JobStatus::IntakeSettled { attempt, .. } => {
+                ("quarantined", attempt)
+            }
             JobStatus::RefusedAuthority { attempt } => ("refused", attempt),
             JobStatus::DeadLettered { .. } => return Err("the script exhausts no job".into()),
         };

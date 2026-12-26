@@ -42,9 +42,11 @@ pub use govern::{GovernanceTx, ProtectedBranch};
 pub use governance::{Governance, PrincipalId};
 pub use observed::{ObservedValue, ReportConnection, ReportStatus};
 pub use provider_standing::{StandingBinding, StandingBindings};
-pub(crate) use records::{corrupt, program_space, read_keyed, write_keyed};
+pub(crate) use records::{
+    corrupt, program_space, read_keyed, scan_keyed, write_expiring_keyed, write_keyed,
+};
 pub(crate) use standing::{Occupancy, Standing};
-pub use storage::{HomeStorage, MemoRetirement};
+pub use storage::{ExpiredRecordRetirement, HomeStorage, MemoRetirement};
 pub use work::{HomeTask, HomeTurn, HomeWork, IssuedWork};
 pub use worker::{HomeWorker, RunningHomeWorker};
 

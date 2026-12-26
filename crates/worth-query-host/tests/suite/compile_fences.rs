@@ -23,7 +23,7 @@ const EVOLVING_BYTE_UI_FILES: [&str; 4] = [
     "group_by_an_evolving_key.rs",
 ];
 
-const CHECK_ONLY_UI_FILES: [&str; 64] = [
+const CHECK_ONLY_UI_FILES: [&str; 65] = [
     "entry_without_lease.rs",
     "lease_cloned.rs",
     "forged_reads.rs",
@@ -85,6 +85,7 @@ const CHECK_ONLY_UI_FILES: [&str; 64] = [
     "unbounded_budget.rs",
     "undeclared_channel.rs",
     "undeclared_owned_record.rs",
+    "expiring_record_requires_expiry.rs",
     "undeclared_rows.rs",
     "whole_read_of_a_gated_row.rs",
     "whole_table_rows.rs",

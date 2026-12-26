@@ -6,9 +6,7 @@
 use std::sync::mpsc::{self, Receiver};
 use std::sync::Arc;
 
-use base64::engine::general_purpose::STANDARD;
-use base64::Engine as _;
-use http::{HeaderMap, HeaderName, HeaderValue};
+use http::HeaderMap;
 use worth_jobs::{
     enqueue, Error, GrantSpec, HybridWebhookVerifier, InstalledPlugin, JobAdmission, JobAuthority,
     JobDispatch, JobHost, JobId, JobOptions, LeasedJob, PluginAdmission, PluginHost,
@@ -333,26 +331,7 @@ impl World {
         seq: u64,
     ) -> Test<(HeaderMap, Vec<u8>)> {
         let body = worth_value::encode_column(&OrderSeq { order, seq })?.into_vec();
-        let seconds = u64::try_from(self.home.clock()?.unix_micros() / 1_000_000)?;
-        let content = [format!("{id}.{seconds}.").as_bytes(), &body[..]].concat();
-        let sig = plugin
-            .key
-            .sign_in_domain(b"worth.jobs.webhook.v1\0", &content)?;
-        let mut headers = HeaderMap::new();
-        for (name, value) in [
-            ("x-worth-event-id", id.to_owned()),
-            ("x-worth-timestamp", seconds.to_string()),
-            (
-                "x-worth-signature",
-                format!(
-                    "v1,kid={},sig={}",
-                    plugin.key.key_id(),
-                    STANDARD.encode(sig)
-                ),
-            ),
-        ] {
-            headers.insert(HeaderName::from_static(name), HeaderValue::try_from(value)?);
-        }
+        let headers = worth_jobs::sign_webhook_request(&plugin.key, id, self.home.clock()?, &body)?;
         Ok((headers, body))
     }
 

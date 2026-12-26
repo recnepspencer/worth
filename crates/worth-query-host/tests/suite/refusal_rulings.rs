@@ -94,6 +94,7 @@ every_variant! {
     Error::NoMergeContribution => Error::NoMergeContribution,
     Error::AccessDenied { .. } => Error::AccessDenied { record: "r" },
     Error::UnconfinedRead => Error::UnconfinedRead,
+    Error::EffectHandler { .. } => Error::EffectHandler { reason: "r".into() },
 }
 
 #[test]

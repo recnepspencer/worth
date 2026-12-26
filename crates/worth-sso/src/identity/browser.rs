@@ -39,10 +39,13 @@ impl IdentityHome {
             require_active(w, terms.subject.as_bytes())?;
             let now = self.now()?;
             let family = begin(w, &terms, id, refresh, now)?;
-            w.put_record(CookieGrant {
-                digest: digest.clone(),
-                family: bytes(&id)?,
-            })?;
+            w.write_expiring_record(
+                CookieGrant {
+                    digest: digest.clone(),
+                    family: bytes(&id)?,
+                },
+                family.refresh_expires_at,
+            )?;
             Ok((family, now))
         })?;
         Ok((cookie, self.browser_access(&family, now)?))

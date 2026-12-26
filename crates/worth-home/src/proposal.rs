@@ -87,6 +87,13 @@ impl Publication {
                     .u64(
                         BranchSharingRow::of(protection.unwrap_or(BranchProtection::open())).bits(),
                     ),
+                PublicationEdit::CloseMergedSource {
+                    source,
+                    merged_into,
+                } => hash
+                    .framed(b"close-merged-source")
+                    .u64(source.get())
+                    .u64(merged_into.get()),
             };
         }
         for (entity, stamp) in expected {

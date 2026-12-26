@@ -4,9 +4,14 @@
 //! uncertain. An environment fork inherits the ledger non-dispatchable.
 
 use crate::ledger::{check_pin, record, rewrite};
-use crate::{EffectPin, ProbeResumption};
+use crate::{EffectPin, Error, ProbeResumption};
 use std::sync::Arc;
-
+use worth_relational::{
+    admit, inherit, ledger_range, posture_key, report, revise_effect, schedule_effect, DbRoot,
+    EffectPosture, EffectRecord, EffectRetry, EffectRevision, EffectSchedule, EffectState,
+    EnvironmentForkOp, HomePosture, Inbound, LoggedWrite, ReconcileOutcome, ReportEffectOp,
+    ResumeProbeOp, RootDelta, SchedulePosture, SetEffectPostureOp,
+};
 use worth_store::Media;
 use worth_value::Timestamp;
 
@@ -15,18 +20,6 @@ use super::lanes::LaneSet;
 use super::open::OpenReport;
 use super::publish::Receipt;
 use super::{Home, HomeConfig};
-use crate::Error;
-use worth_relational::{
-    admit, EnvironmentForkOp, ReportEffectOp, ResumeProbeOp, SetEffectPostureOp,
-};
-use worth_relational::{
-    inherit, ledger_range, report, EffectRetry, EffectState, Inbound, ReconcileOutcome,
-};
-use worth_relational::{posture_key, EffectPosture, HomePosture, LoggedWrite, SchedulePosture};
-use worth_relational::{
-    revise_effect, schedule_effect, EffectRecord, EffectRevision, EffectSchedule,
-};
-use worth_relational::{DbRoot, RootDelta};
 
 /// Every effect record in `root`'s ledger.
 pub(super) fn effects_in(root: &DbRoot) -> Result<Vec<EffectRecord>, Error> {
@@ -123,14 +116,12 @@ impl Home {
         .into_result()
     }
 
-    /// Which effects this home may dispatch: live unless set otherwise; an
-    /// environment fork starts inert.
+    /// Which effects this home may dispatch (an environment fork starts inert).
     pub fn effect_posture(&self) -> Result<EffectPosture, Error> {
         EffectPosture::of(&self.root()?.home_rows)
     }
 
-    /// Sets which effects this home may dispatch, durably: opting an
-    /// environment fork in to dispatch, or holding a home's effects back.
+    /// Sets which effects this home may dispatch durably.
     pub fn set_effect_posture(&self, posture: EffectPosture) -> Result<Receipt, Error> {
         self.update_posture(|row| row.effects = posture)
     }
@@ -148,8 +139,6 @@ impl Home {
 
     fn update_posture(&self, edit: impl FnOnce(&mut HomePosture)) -> Result<Receipt, Error> {
         let pass = admit::<SetEffectPostureOp>(&self.shared.admission)?;
-        // Read inside the writer lane, including changes awaiting visibility.
-        // Neither setter can publish a stale copy of the other half.
         self.publish_home(&pass, LaneSet::none(), |root, _| {
             let mut posture = HomePosture::of(&root.home_rows)?;
             edit(&mut posture);
@@ -241,6 +230,62 @@ impl Home {
         Ok(answer.unwrap_or(Inbound::Recorded(receipt)))
     }
 
+    /// Confirms an unsettled effect directly by id and idempotency key
+    /// (for out-of-band webhook replies and job completion commits).
+    pub fn confirm_effect(
+        &self,
+        id: u64,
+        key: &worth_relational::IdempotencyKey,
+    ) -> Result<Inbound<Receipt>, Error> {
+        let pass = admit::<ReportEffectOp>(&self.shared.admission)?;
+        let mut answer = None;
+        let receipt = self
+            .publish_home(&pass, LaneSet::none(), |root, _| {
+                let mut found = record(root, id)?;
+                found.require_reportable()?;
+                let pin = EffectPin {
+                    revision: None,
+                    ..EffectPin::new(root.home, &found)
+                };
+                if &pin.key != key {
+                    return Err(Error::EffectPinMismatch { effect: id });
+                }
+                match adjudicate(&found, root.home, &pin, ReconcileOutcome::Confirmed)? {
+                    Inbound::Recorded(mut next) => {
+                        schedule_effect(
+                            &mut next,
+                            EffectSchedule::Reconciled,
+                            root.home,
+                            self.effect_time()?,
+                            Default::default(),
+                        )?;
+                        Ok::<_, Error>(Some((rewrite(&next), None)))
+                    }
+                    Inbound::ConflictingReport { recorded } => {
+                        answer = Some(Inbound::ConflictingReport { recorded });
+                        if found.disposition() == worth_relational::EffectDisposition::Contradictory
+                        {
+                            return Ok(None);
+                        }
+                        Ok(Some((
+                            super::operation::quarantine(root, &mut found)?,
+                            None,
+                        )))
+                    }
+                    Inbound::AlreadyRecorded => {
+                        answer = Some(Inbound::AlreadyRecorded);
+                        Ok(None)
+                    }
+                    Inbound::RetryBeforeAcceptance => {
+                        answer = Some(Inbound::RetryBeforeAcceptance);
+                        Ok(None)
+                    }
+                }
+            })?
+            .into_result()?;
+        Ok(answer.unwrap_or(Inbound::Recorded(receipt)))
+    }
+
     /// A new environment seeded with the root readers see now, in which
     /// every unfinished inherited effect is kept for inspection but can
     /// never be dispatched. Timers start paused and newly enqueued effects
@@ -301,12 +346,8 @@ impl Home {
             },
         )?;
         undecodable?;
-        // The fork's first commit takes the LSN after the floor; every id
-        // it numbers lies above every inherited one.
         if newest > floor.seq().get() {
-            return Err(Error::Schema(
-                "an inherited effect is newer than the fork's log floor",
-            ));
+            return Err(Error::Schema("inherited effect is newer than fork floor"));
         }
         prepare_child(root, config, floor, changes)?;
         let store = worth_store::Store::open_above(
@@ -326,34 +367,29 @@ impl Home {
     }
 }
 
-/// Upload tickets never cross media. Keep the ledger untouched for inspection.
-///
-/// Writes `changes` at `floor`, the position `root` was taken at: no branch
-/// in it forked later, so a grant written on one is never taken for a grant
-/// the branch inherited, and every commit of the child lands above it.
+/// Upload tickets never cross media; keep the ledger untouched.
+/// Writes `changes` at `floor` so inherited branch grants stay distinct.
 pub(super) fn prepare_child(
     root: &mut DbRoot,
     config: &HomeConfig,
     floor: worth_id::Stamp,
     mut changes: Vec<worth_relational::RowChange>,
 ) -> Result<(), Error> {
-    let custody = worth_relational::RowKey::cluster_range(
-        worth_relational::Scope::Home,
-        worth_relational::SystemCluster::BlobCustody.id(),
-    );
+    use worth_relational::{RowChange, RowKey, Scope, SystemCluster, AUTHORED};
+    let custody = RowKey::cluster_range(Scope::Home, SystemCluster::BlobCustody.id());
     root.home_rows.scan(&custody, |key, row| {
-        changes.push(worth_relational::RowChange {
+        changes.push(RowChange {
             key: *key,
             before: Some(row.clone()),
             after: None,
-            phase: worth_relational::AUTHORED,
+            phase: AUTHORED,
         });
     })?;
-    changes.push(worth_relational::RowChange {
+    changes.push(RowChange {
         key: posture_key(),
         before: root.home_rows.get(&posture_key())?,
         after: Some(HomePosture::FORK.cell()),
-        phase: worth_relational::AUTHORED,
+        phase: AUTHORED,
     });
     root.home_rows.apply(&changes, floor)?;
     root.home = config.home;

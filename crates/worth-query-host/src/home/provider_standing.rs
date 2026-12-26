@@ -66,8 +66,17 @@ impl StandingBindings<'_> {
     /// still open, forgetting those closed. One that refuses stays listed
     /// and the others are still told; the last refusal is returned.
     pub fn publish(&mut self, key: &[u8], active: bool) -> Result<(), Error> {
+        self.reconcile(|app| app.set_active(key, active))
+    }
+
+    /// Visits every still-open bound application, forgetting those closed.
+    /// An application that refuses stays listed; returns the last refusal.
+    pub fn reconcile<E>(
+        &mut self,
+        mut each: impl FnMut(&StandingBinding) -> Result<bool, E>,
+    ) -> Result<(), E> {
         let mut result = Ok(());
-        self.bound.retain(|app| match app.set_active(key, active) {
+        self.bound.retain(|app| match each(app) {
             Ok(open) => open,
             Err(error) => {
                 result = Err(error);

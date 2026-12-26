@@ -52,6 +52,23 @@ pub trait AdmitsReader<A: ?Sized, R: ?Sized> {}
 impl<A: ?Sized, R: ?Sized> AdmitsReader<A, R> for BranchRead {}
 impl<A: Reads<R> + ?Sized, R: ?Sized> AdmitsReader<A, R> for Owned {}
 
+/// Whether a keyed home record requires an explicit expiry timestamp at write time.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum RecordExpiry {
+    /// Permanent home record written without an expiry timestamp.
+    #[default]
+    Permanent,
+    /// Expiring home record requiring an explicit expiry at write time, swept
+    /// by the Maintenance lane after expiry.
+    Expiring { default_ttl_secs: Option<u64> },
+}
+
+/// [`RecordExpiry::Permanent`] as the marker type for non-expiring records.
+pub enum Permanent {}
+
+/// [`RecordExpiry::Expiring`] as the marker type for declared expiring records.
+pub enum Expiring {}
+
 /// The declaration of one record.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct RecordDecl {
@@ -59,6 +76,7 @@ pub struct RecordDecl {
     version: u16,
     placement: RecordPlacement,
     access: RecordAccess,
+    expiry: RecordExpiry,
     fields: &'static [FieldDecl],
     indexes: &'static [IndexDecl],
 }
@@ -70,6 +88,7 @@ impl RecordDecl {
             version,
             placement: RecordPlacement::Aspect { of },
             access: RecordAccess::BranchRead,
+            expiry: RecordExpiry::Permanent,
             fields: &[],
             indexes: &[],
         }
@@ -86,6 +105,7 @@ impl RecordDecl {
             version,
             placement: RecordPlacement::Keyed { scope, key },
             access: RecordAccess::BranchRead,
+            expiry: RecordExpiry::Permanent,
             fields: &[],
             indexes: &[],
         }
@@ -99,8 +119,43 @@ impl RecordDecl {
         }
     }
 
+    /// Marks this keyed record as expiring (requiring an explicit expiry at write time).
+    pub const fn expiring(self) -> Self {
+        Self {
+            expiry: RecordExpiry::Expiring {
+                default_ttl_secs: None,
+            },
+            ..self
+        }
+    }
+
+    /// Marks this keyed record as expiring with a declared default TTL in seconds.
+    pub const fn ttl_secs(self, secs: u64) -> Self {
+        Self {
+            expiry: RecordExpiry::Expiring {
+                default_ttl_secs: Some(secs),
+            },
+            ..self
+        }
+    }
+
     pub const fn access(&self) -> RecordAccess {
         self.access
+    }
+
+    pub const fn expiry(&self) -> RecordExpiry {
+        self.expiry
+    }
+
+    pub const fn is_expiring(&self) -> bool {
+        matches!(self.expiry, RecordExpiry::Expiring { .. })
+    }
+
+    pub const fn default_ttl_secs(&self) -> Option<u64> {
+        match self.expiry {
+            RecordExpiry::Permanent => None,
+            RecordExpiry::Expiring { default_ttl_secs } => default_ttl_secs,
+        }
     }
 
     pub const fn fields(self, fields: &'static [FieldDecl]) -> Self {
@@ -154,6 +209,8 @@ pub trait WorthRecord: WorthRow {
     const RECORD: RecordDecl;
     /// [`BranchRead`] or [`Owned`], as [`RecordDecl::access`] states.
     type Access;
+    /// [`Permanent`] or [`Expiring`], as [`RecordDecl::expiry`] states.
+    type Expiry;
 }
 
 /// A record that is an aspect of [`WorthAspect::Of`].

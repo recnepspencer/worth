@@ -114,6 +114,42 @@ impl From<worth_query_host::Error> for Error {
     }
 }
 
+impl From<Error> for worth_query_host::Error {
+    fn from(error: Error) -> Self {
+        match error {
+            Error::Home(host) => host,
+            other @ (Error::Signing(_)
+            | Error::Codec(_)
+            | Error::LeaseRefused
+            | Error::LeaseExpired
+            | Error::StaleAttempt
+            | Error::JobEnded
+            | Error::RefusedAuthority
+            | Error::StagingFull
+            | Error::StagingOverPrivileged
+            | Error::QuorumRequired
+            | Error::UnknownIntake
+            | Error::JobExists
+            | Error::UnknownJob
+            | Error::WebhookRefused
+            | Error::DeliveryOutsideWindow
+            | Error::BodyTooLarge
+            | Error::UnknownWebhook
+            | Error::IngressOverPrivileged
+            | Error::InvalidConfig
+            | Error::InvalidProgress
+            | Error::ManifestRefused
+            | Error::PluginOverPrivileged
+            | Error::PluginConflict
+            | Error::PluginInactive
+            | Error::UnknownPlugin
+            | Error::UndeclaredRoute) => Self::EffectHandler {
+                reason: other.to_string().into(),
+            },
+        }
+    }
+}
+
 impl From<worth_query_decl::Error> for Error {
     fn from(error: worth_query_decl::Error) -> Self {
         Self::Home(error.into())

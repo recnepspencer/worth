@@ -150,7 +150,7 @@ impl Home {
                         .collect();
                     let mut delta = RootDelta::transaction(ops, writes);
                     if let Some(edits) = &edits {
-                        edits.compose(self, now, target, limits, &mut delta)?;
+                        edits.compose(self, now, (target, Some(source)), limits, &mut delta)?;
                     }
                     Ok(Some((delta, None)))
                 })

@@ -51,15 +51,15 @@ pub use decl::{
     admit_written, reads_itself, AbilitySetDecl, ActionDecl, ActionWrite, AdmitsReader, AllOpen,
     ApprovalRule, ApprovalTrigger, BranchPattern, BranchRead, BranchRuleDecl, ClassChild,
     CompareOp, Composes, DisclosedWith, EffectDecl, EffectPosture, Emits, EntityDecl, Evaluation,
-    ExtractFn, ExtractorDecl, Formula, FormulaRead, FormulaRefusal, GroupIndex,
+    Expiring, ExtractFn, ExtractorDecl, Formula, FormulaRead, FormulaRefusal, GroupIndex,
     IdentifiableRelation, IndexDecl, IndexKind, LineagePosture, LinkedInput, ManualCondition,
     MemoFootprint, NamedKind, NamingSchemeDecl, OneOfDecl, Openness, OrderDecl, Owned, OwnerDecl,
-    ParamDecl, ParamOp, ProducerDecl, QueryAuthority, QueryDecl, QueryParam, RankOrder, Reads,
-    RecordAccess, RecordDecl, RecordPlacement, RelationDecl, Reproducibility, RowScope, SplitRule,
-    SplitsWith, StageFootprint, UniqueDecl, WorthAbilities, WorthAction, WorthAspect, WorthBranch,
-    WorthEntity, WorthExtractor, WorthIndex, WorthNamingScheme, WorthOwned, WorthPrincipal,
-    WorthProducer, WorthProjection, WorthQuery, WorthRecord, WorthRelation, WritableField, Writes,
-    WritesField,
+    ParamDecl, ParamOp, Permanent, ProducerDecl, QueryAuthority, QueryDecl, QueryParam, RankOrder,
+    Reads, RecordAccess, RecordDecl, RecordExpiry, RecordPlacement, RelationDecl, Reproducibility,
+    RowScope, SplitRule, SplitsWith, StageFootprint, UniqueDecl, WorthAbilities, WorthAction,
+    WorthAspect, WorthBranch, WorthEntity, WorthExtractor, WorthIndex, WorthNamingScheme,
+    WorthOwned, WorthPrincipal, WorthProducer, WorthProjection, WorthQuery, WorthRecord,
+    WorthRelation, WritableField, Writes, WritesField,
 };
 pub use error::Error;
 pub use field::{

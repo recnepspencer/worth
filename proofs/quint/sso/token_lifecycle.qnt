@@ -409,19 +409,20 @@ module TokenLifecycleTrace {
 //   `FederatedRevocationCache::apply` in crates/worth-sso/src/federation/cache.rs
 // - AcceptsRollback: a delta replaces the cache only with a higher epoch.
 //   `FederatedRevocationCache::apply` in crates/worth-sso/src/federation/cache.rs
-// - PrunesEarly: the window keeps an ended family until every access token
-//   it issued has expired.
-//   `Window::settled` in crates/worth-sso/src/identity/window.rs
-// Environment: the window stamps an ending at the first publish after it,
-// and the trace publishes within the ending's tick; a later stamp keeps the
-// entry longer, which only refuses more. The identity home and App Home
+// - PrunesEarly: each expiring revocation entry keeps an ended family until
+//   every access token it issued has expired.
+//   `end_all` in crates/worth-sso/src/identity/ledger.rs and `publish_in` in
+//   crates/worth-sso/src/identity/watermark.rs
+// Environment: each revocation entry expires at the end of its token
+// lifetime (`after(now, family.ttl).min(family.refresh_expires_at)`), and the
+// trace publishes within the ending's tick. The identity home and App Home
 // clocks agree; `apply` clamps a future issue time to its own clock.
 //
 // Modeled Rust paths:
-// - crates/worth-sso/src/identity/watermark.rs: publish_watermark;
-// - crates/worth-sso/src/identity/window.rs: Window::settled;
+// - crates/worth-sso/src/identity/watermark.rs: publish_watermark, publish_in;
+// - crates/worth-sso/src/identity/ledger.rs: end_all, sign_out;
 // - crates/worth-sso/src/federation/cache.rs: FederatedRevocationCache::
-//   apply, admit, health, fresh_until;
+//   apply, apply_page, admit, health, fresh_until;
 // - crates/worth-sso/src/identity/sessions.rs: rotate_refresh, logout.
 // crates/worth-sso/tests/suite/federation_trace.rs records
 // revocation_federation.itf.json from a real identity home and an App
@@ -474,7 +475,7 @@ module RevocationFederation {
     not(w.cache.revoked.contains(f)),
     w.clock < w.until.get(f),
   }
-  // `Window::settled` keeps an ended family until its tokens expire.
+  // Expiring `RevocationEntry` keeps an ended family until its tokens expire.
   pure def kept(w: St, f: int): bool =
     if (defect == "prunes-early") w.clock + 1 < w.endedAt.get(f) + TTL
     else w.clock < w.endedAt.get(f) + TTL

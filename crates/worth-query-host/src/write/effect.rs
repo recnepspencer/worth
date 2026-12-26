@@ -21,6 +21,9 @@ impl<P, A> Draft<'_, P, A> {
         if !self.log.effects_admitted {
             return Err(Error::UndeclaredEffect);
         }
+        if intent.max_sends == Some(0) {
+            return Err(worth_relational::Error::Schema("invalid effect send limit").into());
+        }
         self.tx.enqueue_effect(intent);
         Ok(())
     }
@@ -51,6 +54,27 @@ impl<P, A> Draft<'_, P, A> {
     }
 }
 
+impl<P> crate::home::GovernanceTx<'_, P> {
+    /// Defines or redefines schedule `name` for action `S` bound to `actor`.
+    pub fn schedule_as<S: WorthAction>(
+        &mut self,
+        actor: crate::PrincipalId,
+        name: &[u8],
+        temporal: Temporal,
+    ) -> Result<EntityId, Error>
+    where
+        P: Declares<Action, S>,
+    {
+        schedulable(&S::ACTION)?;
+        let schedule = schedule_id(name);
+        self.tx.define_schedule_as(
+            ScheduleSpec::new(schedule, temporal, action_id(&S::ACTION)),
+            Some(actor),
+        )?;
+        Ok(schedule)
+    }
+}
+
 /// Refuses scheduling `decl` when it requires an ability on its subject or
 /// a step-up: a firing has no subject and no proof, so it could decide
 /// neither, and running it anyway would skip both.
@@ -68,7 +92,7 @@ pub(crate) fn schedulable(decl: &ActionDecl) -> Result<(), Error> {
 }
 
 /// The schedule `name` names.
-fn schedule_id(name: &[u8]) -> EntityId {
+pub(crate) fn schedule_id(name: &[u8]) -> EntityId {
     let digest = derive(Domain::Action, &[b"worth.host.schedule.name", name]);
     let table = SystemTable::HostSchedules.table();
     EntityId::new(table, digest_u64(&digest) >> 1, 0)

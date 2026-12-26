@@ -60,6 +60,13 @@ impl<P> RefTransaction<'_, P> {
         self.refs = self.refs.set_sharing(branch, sharing);
         self
     }
+    /// Close `source` atomically in the same publication that merges it into
+    /// this transaction's target branch; checks `Delete` authority inside
+    /// the merge's governance fence.
+    pub fn close_merged_source(mut self, source: BranchId) -> Self {
+        self.refs = self.refs.close_merged_source(source);
+        self
+    }
     /// Publish only if the newest stamp of `row` on the target is still `stamp`, as
     /// [`PinnedSnapshot::stamp`](crate::PinnedSnapshot::stamp) answered it to this principal;
     /// `None` expects a row absent or hidden. The fence judges it on the root it publishes onto,

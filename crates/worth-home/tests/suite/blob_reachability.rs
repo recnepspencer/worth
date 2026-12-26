@@ -42,6 +42,7 @@ fn producer_and_ledger_references_survive_collection_and_an_independent_environm
                 destination: 3,
                 operation: 7,
                 payload: EffectPayload::Blob(BlobRef::new(payload, payload, 6)),
+                max_sends: None,
             });
             Ok(())
         })

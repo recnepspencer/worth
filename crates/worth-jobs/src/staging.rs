@@ -11,13 +11,15 @@
 //! intakes never exceed the bound. An intake lands on the target only once its
 //! job's or delivery's record names it, through a governed merge, and goes
 //! when it lands or is rejected.
+mod land;
+
 use worth_query_decl::WorthProgram;
 use worth_query_host::{
-    Ability, Approval, BranchId, EntityId, Error as HomeError, ExpectedHeadToken, GovernanceTx,
-    Grant, GrantTarget, Home, MergeResolutions, PrincipalId, Receipt, Rights, Session,
+    Ability, BranchId, EntityId, Error as HomeError, ExpectedHeadToken, GovernanceTx, Grant,
+    GrantTarget, Home, PrincipalId, Rights, Session,
 };
 
-use crate::{Error, StagingPolicy};
+use crate::{Error, IntakeDisposition, StagingPolicy};
 
 use worth_query_host::DEFAULT_RACE_RETRY_LIMIT;
 
@@ -61,11 +63,16 @@ impl Intake {
 pub(crate) type Recorded<P> =
     fn(&mut GovernanceTx<'_, P>, StagingPolicy, &str, BranchId) -> Result<Option<BranchId>, Error>;
 
+/// Records the terminal disposition of a settled intake branch.
+pub(crate) type Settled<P> =
+    fn(&Home<P>, StagingPolicy, &str, BranchId, IntakeDisposition) -> Result<(), Error>;
+
 /// The intake branches of one open home. Clones share it.
 pub struct Intakes<P> {
     home: Home<P>,
     steward: PrincipalId,
     recorded: Recorded<P>,
+    settled: Settled<P>,
 }
 
 impl<P> Clone for Intakes<P> {
@@ -74,23 +81,29 @@ impl<P> Clone for Intakes<P> {
             home: self.home.clone(),
             steward: self.steward,
             recorded: self.recorded,
+            settled: self.settled,
         }
     }
 }
 
 impl<P: WorthProgram> Intakes<P> {
     /// Register the intake steward. Its target can predate this host.
-    pub(crate) fn open(home: Home<P>, recorded: Recorded<P>) -> Result<Self, Error> {
+    pub(crate) fn open(
+        home: Home<P>,
+        recorded: Recorded<P>,
+        settled: Settled<P>,
+    ) -> Result<Self, Error> {
         let g = home.governance();
         let steward = g.register_principal(STEWARD)?;
         Ok(Self {
             home,
             steward,
             recorded,
+            settled,
         })
     }
 
-    fn session(&self) -> Result<Session<P>, Error> {
+    pub(super) fn session(&self) -> Result<Session<P>, Error> {
         Ok(self.home.session(self.steward)?)
     }
 
@@ -311,66 +324,5 @@ impl<P: WorthProgram> Intakes<P> {
             }
         }
         Ok(())
-    }
-
-    /// Every open intake of `policy`, in name order.
-    pub fn open_intakes(&self, policy: StagingPolicy) -> Result<Vec<(String, BranchId)>, Error> {
-        Ok(self.session()?.branches().list(&policy.scope())?)
-    }
-
-    fn name_of(&self, policy: StagingPolicy, branch: BranchId) -> Result<String, Error> {
-        let open = self.open_intakes(policy)?;
-        let found = open.into_iter().find(|(_, b)| *b == branch);
-        Ok(found.ok_or(Error::UnknownIntake)?.0)
-    }
-
-    /// Merges intake `branch` of `policy` into the target, where `lander`'s
-    /// session stands, by `resolutions` and the plan `approval` approved,
-    /// then deletes it. Refused with [`Error::UnknownIntake`] unless its
-    /// job's or delivery's record names it. The target's protection decides
-    /// the merge at its fence; a policy requiring a quorum also refuses,
-    /// before anything moves, unless a principal other than the lander
-    /// approved the plan.
-    pub fn land(
-        &self,
-        policy: StagingPolicy,
-        lander: &Session<P>,
-        (branch, resolutions): (BranchId, Option<&MergeResolutions<P>>),
-        approval: Option<&Approval>,
-    ) -> Result<Receipt, Error> {
-        let name = self.name_of(policy, branch)?;
-        let recorded = self.recorded;
-        let publication = lander.branches().ref_transaction()?;
-        let target = publication
-            .target_in(&self.home)
-            .ok_or(Error::UnknownIntake)?;
-        if self.home.govern(|g| recorded(g, policy, &name, branch))? != Some(target) {
-            return Err(Error::UnknownIntake);
-        }
-        let distinct = approval.is_some_and(|a| a.approver() != lander.principal());
-        if policy.require_quorum && !distinct {
-            return Err(Error::QuorumRequired);
-        }
-        let digest = approval.map(Approval::digest);
-        let receipt = publication.merge(branch, resolutions, digest, approval)?;
-        // A sweep racing the merge may have deleted it already.
-        match self.session()?.branches().delete(&name) {
-            Ok(()) => Ok(receipt),
-            Err(error) => self.unless_gone(&name, error.into()).map(|()| receipt),
-        }
-    }
-
-    /// Rejects intake `branch` of `policy`: `reviewer` deletes it, as a
-    /// principal holding `Delete` on it, which a `Delete` grant on the target
-    /// carries into every intake. Nothing of it reaches the target; one its
-    /// record does not name yet never will, its agent's grant gone with it.
-    pub fn reject(
-        &self,
-        policy: StagingPolicy,
-        reviewer: &Session<P>,
-        branch: BranchId,
-    ) -> Result<(), Error> {
-        let name = self.name_of(policy, branch)?;
-        Ok(reviewer.branches().delete(&name)?)
     }
 }

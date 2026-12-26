@@ -133,14 +133,15 @@ impl IdentityHome {
             nonce: secret()?,
             verifier: secret()?,
         };
+        let expires_at = after(self.now()?, TX_TTL)?;
         let row = FederatedTx {
             state: bytes(&state.digest())?,
             provider: text(provider)?,
             nonce: text(&pending.nonce)?,
             verifier: text(&pending.verifier)?,
-            expires_at: after(self.now()?, TX_TTL)?,
+            expires_at,
         };
-        self.act(|w| Ok(w.put_record(row.clone())?))?;
+        self.act(|w| Ok(w.write_expiring_record(row.clone(), expires_at)?))?;
         Ok((state, pending))
     }
 

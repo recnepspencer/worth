@@ -16,7 +16,8 @@
 //! the delivery stays accepted and its admission effect is retried.
 use worth_query_decl::{Action, Declares, Effect, WorthAction, Writes};
 use worth_query_host::{
-    BranchId, Draft, DriverOutcome, HomeWorkerBuilder, ReconcileOutcome, RefusalKind, Run, Value,
+    BranchId, Draft, DriverOutcome, HomeWorkerBuilder, IdempotencyKey, ReconcileOutcome,
+    RefusalKind, Run, Value,
 };
 use worth_value::decode_admitted;
 
@@ -25,7 +26,6 @@ use crate::inbox::{
 };
 use crate::ingress::{Mount, WebhookMount};
 use crate::outbound::outbound_event;
-use crate::serve::failed;
 use crate::webhook::{Correlation, InboxDelivery, WebhookProgram, WorthWebhook};
 use crate::{AppendWebhook, Error};
 
@@ -52,20 +52,23 @@ where
             .on_effect::<InboxDelivery<H>>(move |_, delivery| match sends.admit(delivery.key()) {
                 Ok(InboxStatus::Rejected {
                     reason: RejectReason::Malformed,
-                }) => DriverOutcome::Failed,
-                Ok(_) => DriverOutcome::Completed,
-                Err(Error::StagingFull) => DriverOutcome::Uncertain,
-                Err(error) => failed(&error, DriverOutcome::Uncertain),
+                }) => Ok(DriverOutcome::Failed),
+                Ok(_) => Ok(DriverOutcome::Completed),
+                Err(Error::StagingFull) => Ok(DriverOutcome::Uncertain),
+                Err(error) => Err(error.into()),
             })
             .on_reconcile::<InboxDelivery<H>>(move |_, delivery| {
                 // An entry still accepted landed nothing on `MAIN`, and a
                 // staged event already on its intake is not written again,
                 // so sending it again is safe.
                 let key = delivery.key();
-                match probes.status(key).and_then(|s| probes.0.resealed(key, s)) {
-                    Ok(InboxStatus::Accepted) => ReconcileOutcome::ProvenNotExecuted,
-                    Ok(_) => ReconcileOutcome::Confirmed,
-                    Err(error) => failed(&error, ReconcileOutcome::StillUncertain),
+                match probes.status(key).and_then(|s| probes.0.resealed(key, s))? {
+                    InboxStatus::Accepted => Ok(ReconcileOutcome::ProvenNotExecuted),
+                    InboxStatus::Deduplicated
+                    | InboxStatus::Superseded { .. }
+                    | InboxStatus::Admitted { .. }
+                    | InboxStatus::Quarantined { .. }
+                    | InboxStatus::Rejected { .. } => Ok(ReconcileOutcome::Confirmed),
                 }
             })
     }
@@ -89,24 +92,33 @@ where
             return self.reject(key, RejectReason::Malformed);
         };
         let reply = H::correlation(&event);
-        if let Some(correlation) = reply
-            && !self.answers(correlation)?
-        {
-            return self.reject(key, RejectReason::UnknownCorrelation);
-        }
+        let reply_target = match reply {
+            Some(correlation) => match self.answers(correlation)? {
+                Some(idempotency) => Some((correlation.effect, idempotency)),
+                None => return self.reject(key, RejectReason::UnknownCorrelation),
+            },
+            None => None,
+        };
         let reply = reply.map(|c| c.event);
         let landed = match self.staging {
             Some(policy) => self.quarantine(policy, key, &event, reply),
             None => self.land(key, &event, reply),
         };
         match landed {
-            Ok((status, Some(seen))) => {
-                if let Some(reconcile) = &self.stale {
+            Ok((status, seen)) => {
+                if let Some((effect, idempotency)) = reply_target
+                    && matches!(
+                        status,
+                        InboxStatus::Admitted { .. } | InboxStatus::Quarantined { .. }
+                    )
+                {
+                    self.confirm_effect(effect, &idempotency);
+                }
+                if let (Some(seen), Some(reconcile)) = (seen, &self.stale) {
                     reconcile(&event, seen);
                 }
                 Ok(status)
             }
-            Ok((status, None)) => Ok(status),
             Err(Error::Home(error)) if error.kind() == RefusalKind::Authz => {
                 self.reject(key, RejectReason::Authority)
             }
@@ -259,14 +271,22 @@ impl<P: WebhookProgram, H: WorthWebhook, V> Mount<P, H, V> {
     /// Whether `correlation` names an outbound webhook this home sent: its
     /// event id must be the one the effect's own idempotency key gives, so
     /// a reply cannot name an effect by id alone.
-    fn answers(&self, correlation: Correlation) -> Result<bool, Error> {
+    fn answers(&self, correlation: Correlation) -> Result<Option<IdempotencyKey>, Error> {
         match self.home.effects().effect(correlation.effect) {
             Ok(record) => {
                 let key = record.intent().key(self.home.home_id());
-                Ok(record.state().was_sent() && outbound_event(&key) == correlation.event)
+                let matches =
+                    record.state().was_sent() && outbound_event(&key) == correlation.event;
+                Ok(matches.then_some(key))
             }
-            Err(error) if error.kind() == RefusalKind::NotFound => Ok(false),
+            Err(error) if error.kind() == RefusalKind::NotFound => Ok(None),
             Err(error) => Err(error.into()),
         }
+    }
+
+    /// Reports the correlated outbound effect confirmed immediately after
+    /// the reply's admission commit; probes remain the crash-recovery path.
+    fn confirm_effect(&self, effect: u64, key: &IdempotencyKey) {
+        drop(self.home.effects().confirm_effect(effect, key));
     }
 }

@@ -484,7 +484,8 @@ module RewindableDedupe {
 // conditional on the job's record not naming the intake, and a recorded
 // job retires its other intakes.
 // Modeled Rust paths: crates/worth-jobs/src/staging.rs (Intakes::intake,
-// fork, discard, seal, sweep, at_fork_head, land, reject),
+// fork, discard, seal, sweep, at_fork_head), crates/worth-jobs/src/staging/land.rs
+// (Intakes::preview_land, land, reject),
 // crates/worth-jobs/src/job_quarantine.rs (Inner::quarantine, retire, stage,
 // record), crates/worth-jobs/src/inbox_quarantine.rs (Mount::quarantine,
 // stage, record). Tested in crates/worth-jobs/tests/suite/staging_jobs.rs,

@@ -90,12 +90,12 @@ pub use plugin::{
     SectionSchema, VerifiedPluginManifest, WebhookRouteSpec,
 };
 pub use record::uploads::{JobBlob, JobBlobs};
-pub use record::{JobId, JobRun, JobStatus};
+pub use record::{IntakeDisposition, JobId, JobRun, JobStatus};
 pub use serve::LeasedJob;
 pub use staging::Intakes;
 pub use verify::{
-    Ed25519WebhookVerifier, HmacAlg, HmacVerifier, HybridWebhookVerifier, SealedSecret,
-    WebhookVerifier,
+    sign_webhook_request, Ed25519WebhookVerifier, HmacAlg, HmacVerifier, HybridWebhookVerifier,
+    SealedSecret, WebhookVerifier,
 };
 pub use webhook::{
     Correlation, ExternalVersion, InboxDelivery, OutOfOrderPolicy, WebhookProgram, WorthWebhook,

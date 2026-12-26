@@ -1608,17 +1608,27 @@ over `worth-net` names the same key and purpose as its token over HTTP
 (`IdentityHome::workload_for_certificate`), and ends with the same login.
 
 An App Home in another process learns revocations from the identity home
-without asking it per request. `publish_watermark` signs a
-`RevocationDelta` (every family and sign-out whose tokens may still be live,
-and the keys trusted and retired) under the next epoch, and writes it as the
-`RevocationWatermark` row. `next_publish_at` asks for one at once after a
-revocation or a key retirement, and otherwise as a heartbeat every `PUBLISH_INTERVAL` (10 s).
-`net_server` serves that row over `worth-net`: a PQ-mTLS peer is the
-registered, unrevoked workload whose certificate it presents, and only a
+without asking it per request. Each ended session family and principal
+sign-out writes an individual expiring `RevocationEntry` home record whose
+expiry matches the lifetime of the tokens it ends; the Maintenance lane sweeps
+expired entries automatically in bounded batches. `publish_watermark_pages`
+(and `publish_watermark`) scans live `RevocationEntry` records via native
+prefix scans, packs them into bounded signed `RevocationDelta` pages (each well
+within `worth-net`'s 16 KiB frame cap, eliminating the single-row 12 KiB
+`WindowFull` cliff), and writes all pages for the epoch into
+`RevocationWatermark`. Periodic publishing is driven by a declared
+`Draft::schedule` heartbeat every `PUBLISH_INTERVAL` (10 s) plus a
+commit-triggered schedule on revocation or key retirement, serviced by
+`IdentityHome::worker()`. `net_server` serves each page over `worth-net` via
+`watermark_stream()` (page 0) and `watermark_page_stream(page)`: a PQ-mTLS peer
+is the registered, unrevoked workload whose certificate it presents, and only a
 `Service` workload may follow the stream. The App Home feeds every frame to a
-`FederatedRevocationCache`, which refuses a delta that fails either
-signature, names an unpinned or retired signer, does not raise the epoch, or
-was issued `max_staleness` ago or more. `SsoAuthenticator::federated_to_identity_home`
+`FederatedRevocationCache` (`apply_frame` / `apply_page`), which verifies both
+signatures on every page, stages multi-page epochs until all `0..page_count`
+pages arrive (`missing_pages()`), and commits the full epoch atomically; it
+refuses any page that fails either signature, names an unpinned or retired
+signer, does not raise the epoch, mismatches the epoch header, or was issued
+`max_staleness` ago or more. `SsoAuthenticator::federated_to_identity_home`
 admits a token only while the cache is fresh. From the exact microsecond the
 newest verified delta is `RevocationPolicy::max_staleness` old (30 s by
 default), it refuses every token and closes every stream, through
@@ -1626,26 +1636,30 @@ default), it refuses every token and closes every stream, through
 closed rather than open. The cache follows each token by its session and
 expiry, so a stream stands only while the key that signed its token is
 trusted, across a rotation in either arrival order. It judges expiry at the
-later of its own clock and the newest delta's issue, because the window drops
-a revocation once the identity home's clock passes the tokens it ends: an
-App Home clock running behind cannot readmit them. `RevocationHealth` reports the epoch, the lag and
-whether the cache has stopped admitting. `proofs/quint/sso/token_lifecycle.qnt`
-checks this bus under partition (`FailClosedOnStaleness`,
-`RevocationNeverForgotten`) and kills four mutants, a trace from a real
-identity home and App Home replays through it, and `courts/dst-court`
-drives random revocations, partitions, drops and corrupted deltas against it.
+later of its own clock and the newest delta's issue, because expiring
+`RevocationEntry` records drop once the identity home's clock passes the tokens
+they end: an App Home clock running behind cannot readmit them.
+`RevocationHealth` reports the epoch, the lag and whether the cache has stopped
+admitting. `proofs/quint/sso/token_lifecycle.qnt` checks this bus under
+partition (`FailClosedOnStaleness`, `RevocationNeverForgotten`) and kills four
+mutants, a trace from a real identity home and App Home replays through it, and
+`courts/dst-court` drives random revocations, partitions, drops and corrupted
+deltas against it.
 
-Not yet built: the production loop that keeps the bus moving. The identity
-home's `WorthNetDaemon` has no hook that calls `publish_watermark` at
-`next_publish_at`, and no reactor driver runs an App Home's `WorthNetClient`
-and feeds the cache; today the embedding service drives both. A delta that
-would exceed one 12 KiB frame is refused with `WindowFull`, and App Homes
-then fail closed once their copy is stale, so a deployment with more live
-revocations than fit needs a larger frame or a shorter token lifetime. The
-revocation window is a home record, not a program nonce. A restored identity
-home is read only through `RestoredIdentity`, which does not publish, so the
-window it rewinds is for inspection; resuming the bus from a restore would
-first need the window rebuilt from the revocations the restore applied.
+Short-lived SSO ceremonies and grants (`Ceremony`, `AuthTx`, `FederatedTx`,
+`OidcCode`, `CodeGrant`, `CookieGrant`) are declared expiring home records
+reclaimed automatically by the Maintenance lane. SCIM deactivation suspends
+bound applications synchronously inside governance before commit, while SCIM
+reactivation enqueues a durable `ReconcileStanding` effect in the identity
+commit and converges bound App Homes via idempotent `catch_up` on
+`IdentityWorker`.
+
+Not yet built: the embedding reactor driver that runs an App Home's
+`WorthNetClient` and feeds `FederatedRevocationCache`. A restored identity home
+is read only through `RestoredIdentity`, which does not publish, so the
+revocation entries it rewinds are for inspection; resuming the bus from a
+restore would first need entries rebuilt from the revocations the restore
+applied.
 
 The identity home is also the relying party of external OpenID providers
 (`register_federation`). Their classical ID tokens are verified once, at the

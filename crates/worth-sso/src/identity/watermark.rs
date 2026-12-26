@@ -1,106 +1,299 @@
-//! Publishing the revocation watermark: the window signed into the one row
-//! of the identity home's [`RevocationWatermark`] query, which App Homes
-//! follow over `worth-net`.
+//! Publishing the revocation watermark: per-entry expiring revocations signed
+//! into bounded pages of the identity home's [`RevocationWatermark`] query,
+//! streamed over `worth-net` within its 16 KiB frame cap and driven by a
+//! declared `Draft::schedule` + commit trigger.
 use super::{
-    ledger::{Chain, EPOCH},
-    program::Identity,
-    records::{RevocationWatermark, Watermark, SIGNED_DELTA_BYTES},
-    window::Window,
+    keys::Unsealed,
+    ledger::Chain,
+    program::{Identity, IdentityStore, PublishWatermark},
+    records::{
+        AllWatermarks, ReconcileStanding, RevocationEntry, RevocationWatermark, Watermark,
+        SIGNED_DELTA_BYTES,
+    },
     IdentityHome,
 };
 use crate::{
-    federation::{PrincipalCutoff, RevocationDelta, SignedRevocationDelta, PUBLISH_INTERVAL},
+    federation::{PrincipalCutoff, RevocationDelta, SignedRevocationDelta},
     Error, KeyId,
 };
+use std::time::Duration;
 use worth_net::{ProjectionStream, WorthNetServer};
-use worth_query_decl::InlineBytes;
-use worth_query_host::{ScopeKey, Timestamp};
+use worth_query_decl::{InlineBytes, Writes};
+use worth_query_host::{
+    Draft, DriverOutcome, HomeWorker, MissedTicks, ReconcileOutcome, RecordKey, ScopeKey, Temporal,
+    TickSpan, Timestamp,
+};
 
 /// Every publish, heartbeats included, adds one; a restore re-applies the
 /// count, so an epoch is never signed twice.
 const PUBLISHES: Chain<'static> = Chain::new("worth.sso.watermark", b"");
-/// Where the watermark row lives; a service workload may read it.
+/// Where the watermark rows live; a service workload may read them.
 pub(crate) const WATERMARK_SCOPE: ScopeKey = ScopeKey::DEFAULT;
+/// Declared periodic heartbeat schedule name (every `PUBLISH_INTERVAL`).
+pub(crate) const WATERMARK_HEARTBEAT: &[u8] = b"worth.sso.watermark.heartbeat";
+/// Declared commit-triggered immediate publish schedule name.
+pub(crate) const WATERMARK_TRIGGER: &[u8] = b"worth.sso.watermark.trigger";
+/// Page scan batch size when collecting live revocation entries.
+const SCAN_BATCH: usize = 256;
+/// Conservative payload byte budget per signed page so each signed delta
+/// (including the 3,373-byte hybrid signature + key lists) stays well below
+/// [`SIGNED_DELTA_BYTES`] (12 KiB) and `worth-net`'s 16 KiB frame cap.
+const PAGE_ENTRY_BUDGET: usize = 7 * 1024;
 
-/// The stream an App Home's `WorthNetClient<Identity>` subscribes to.
+/// Heartbeat interval as a `TickSpan` matching `PUBLISH_INTERVAL` (10 s).
+pub(crate) fn heartbeat_temporal() -> Temporal {
+    let period = TickSpan::from_secs(10).unwrap_or(TickSpan::ONE);
+    Temporal::Interval {
+        period,
+        missed: MissedTicks::CollapseToOne,
+    }
+}
+
+/// The stream an App Home's `WorthNetClient<Identity>` subscribes to for
+/// page 0 of [`RevocationWatermark`].
 pub fn watermark_stream() -> ProjectionStream<RevocationWatermark> {
-    ProjectionStream::new(Vec::new())
+    watermark_page_stream(0)
+}
+
+/// The stream an App Home subscribes to for `page` of a multi-page
+/// [`RevocationWatermark`] epoch.
+pub fn watermark_page_stream(page: u32) -> ProjectionStream<RevocationWatermark> {
+    ProjectionStream::new(i64::from(page).to_be_bytes().to_vec())
+}
+
+/// Deterministic worker driving the identity home's scheduled watermark
+/// publishing, durable SCIM standing reconciliation effects, and record
+/// expiry maintenance.
+pub struct IdentityWorker(HomeWorker<'static, IdentityStore>);
+
+impl IdentityWorker {
+    /// Runs one bounded turn and returns the number of graph starts serviced.
+    pub fn step(&mut self) -> Result<usize, Error> {
+        Ok(self.0.step()?)
+    }
+
+    /// The earliest instant the worker next needs to run, if any.
+    pub fn wake_deadline(&self) -> Option<Timestamp> {
+        self.0.wake_deadline()
+    }
+
+    /// How long from `now` until the next scheduled wake, if any.
+    pub fn wake_in(&self, now: Timestamp) -> Option<Duration> {
+        self.0.wake_in(now)
+    }
+}
+
+/// Collects all live expiring [`RevocationEntry`] rows in `w` and partitions
+/// them into bounded pages that each sign under [`SIGNED_DELTA_BYTES`].
+fn collect_entries<A>(
+    w: &mut Draft<'_, IdentityStore, A>,
+) -> Result<(Vec<[u8; 16]>, Vec<PrincipalCutoff>), Error> {
+    let mut families = Vec::new();
+    let mut cutoffs = Vec::new();
+    let mut after: Option<RecordKey> = None;
+    loop {
+        let page = w.scan_records::<RevocationEntry>(b"", after.as_ref(), SCAN_BATCH)?;
+        for (_, row) in page.items {
+            match row.entry.as_bytes().split_first() {
+                Some((&b'f', rest)) if rest.len() == 16 => {
+                    if let Ok(id) = <[u8; 16]>::try_from(rest) {
+                        families.push(id);
+                    }
+                }
+                Some((&b'p', principal)) => {
+                    cutoffs.push(PrincipalCutoff {
+                        principal_key: principal.into(),
+                        sign_outs: row.sign_outs,
+                    });
+                }
+                _ => {}
+            }
+        }
+        match page.next {
+            Some(cursor) => after = Some(cursor),
+            None => break,
+        }
+    }
+    Ok((families, cutoffs))
+}
+
+fn pack_pages(
+    families: Vec<[u8; 16]>,
+    cutoffs: Vec<PrincipalCutoff>,
+    keys_overhead: usize,
+) -> Vec<(Vec<[u8; 16]>, Vec<PrincipalCutoff>)> {
+    let budget = PAGE_ENTRY_BUDGET.saturating_sub(keys_overhead).max(512);
+    let mut pages: Vec<(Vec<[u8; 16]>, Vec<PrincipalCutoff>)> = Vec::new();
+    let (mut cur_f, mut cur_c, mut used) = (Vec::new(), Vec::new(), 0usize);
+    for id in families {
+        let cost = 18;
+        if !cur_f.is_empty() && used + cost > budget {
+            pages.push((std::mem::take(&mut cur_f), std::mem::take(&mut cur_c)));
+            used = 0;
+        }
+        cur_f.push(id);
+        used += cost;
+    }
+    for cutoff in cutoffs {
+        let cost = 16 + cutoff.principal_key.len();
+        if (!cur_f.is_empty() || !cur_c.is_empty()) && used + cost > budget {
+            pages.push((std::mem::take(&mut cur_f), std::mem::take(&mut cur_c)));
+            used = 0;
+        }
+        cur_c.push(cutoff);
+        used += cost;
+    }
+    if pages.is_empty() || !cur_f.is_empty() || !cur_c.is_empty() {
+        pages.push((cur_f, cur_c));
+    }
+    pages
+}
+
+/// Signs and publishes all watermark pages inside an active action draft.
+pub(super) fn publish_in<A>(
+    w: &mut Draft<'_, IdentityStore, A>,
+    unsealed: &Unsealed,
+    now: Timestamp,
+) -> Result<Vec<SignedRevocationDelta>, Error>
+where
+    A: Writes<super::records::Counter> + Writes<Watermark>,
+{
+    let keys = unsealed.keys(w)?;
+    let (families, cutoffs) = collect_entries(w)?;
+    let active_kids: Vec<KeyId> = keys.verifying.keys().copied().collect();
+    let retired_kids: Vec<KeyId> = keys.retired.iter().copied().collect();
+    let keys_overhead = (active_kids.len() + retired_kids.len()) * 36;
+    let chunks = pack_pages(families, cutoffs, keys_overhead);
+    let page_count = u32::try_from(chunks.len()).map_err(|_| Error::WindowFull)?;
+    let epoch = bump_publish(w)?;
+    let epoch_i64 = i64::try_from(epoch).map_err(|_| Error::WindowFull)?;
+    let mut signed_pages = Vec::with_capacity(chunks.len());
+    for (idx, (revoked_families, deactivated_principals)) in chunks.into_iter().enumerate() {
+        let page = u32::try_from(idx).map_err(|_| Error::WindowFull)?;
+        let delta = RevocationDelta {
+            epoch,
+            page,
+            page_count,
+            revoked_families,
+            deactivated_principals,
+            active_kids: active_kids.clone(),
+            retired_kids: retired_kids.clone(),
+            issued_at: now,
+        };
+        let signed = delta.sign(&keys.active)?;
+        if signed.as_bytes().len() > SIGNED_DELTA_BYTES {
+            return Err(Error::WindowFull);
+        }
+        signed_pages.push(signed);
+    }
+    w.in_scope(WATERMARK_SCOPE);
+    for row in w.query(AllWatermarks)?.into_rows() {
+        w.delete(row.id()?)?;
+    }
+    for (idx, signed) in signed_pages.iter().enumerate() {
+        let page = i64::try_from(idx).map_err(|_| Error::WindowFull)?;
+        w.insert(Watermark {
+            epoch: epoch_i64,
+            page,
+            page_count: i64::from(page_count),
+            delta: InlineBytes::new(signed.as_bytes())?,
+        })?;
+    }
+    Ok(signed_pages)
+}
+
+fn bump_publish<A>(w: &mut Draft<'_, IdentityStore, A>) -> Result<u64, Error>
+where
+    A: Writes<super::records::Counter>,
+{
+    let n = PUBLISHES.count(w)? + 1;
+    let step = n.to_be_bytes();
+    w.spend_nonce("worth.sso.watermark", &step)?;
+    w.put_record(super::records::Counter {
+        counter: super::records::bytes(&[b"worth.sso.watermark".as_slice(), &[0]].concat())?,
+        count: n,
+    })?;
+    Ok(n)
+}
+
+fn host_err(error: Error) -> worth_query_host::Error {
+    worth_query_host::Error::EffectHandler {
+        reason: error.to_string().into_boxed_str(),
+    }
 }
 
 impl IdentityHome {
-    /// Signs every revocation whose tokens may still be live, with the
-    /// keys it trusts and retired, under the next epoch, and publishes it
-    /// as the watermark row. Call it at [`next_publish_at`](Self::next_publish_at).
-    ///
-    /// Refused with [`Error::WindowFull`] when the delta would not fit one
-    /// frame; App Homes then fail closed once their copy is stale.
-    pub fn publish_watermark(&self) -> Result<SignedRevocationDelta, Error> {
+    /// Signs every live revocation with the keys this home trusts and retired,
+    /// publishes all bounded watermark pages, and returns every signed page.
+    pub fn publish_watermark_pages(&self) -> Result<Vec<SignedRevocationDelta>, Error> {
         self.act(|w| {
-            // Read in the attempt, so a key change committed meanwhile runs
-            // it again: the keys signed here are the keys stored.
-            let keys = self.0.unsealed.keys(w)?;
             let now = self.now()?;
-            let mut window = Window::settled(w, now)?;
-            let delta = RevocationDelta {
-                epoch: PUBLISHES.bump(w)?,
-                revoked_families: window.families.iter().map(|e| e.family).collect(),
-                deactivated_principals: (window.principals.iter())
-                    .map(|e| PrincipalCutoff {
-                        principal_key: e.principal.as_bytes().into(),
-                        sign_outs: e.sign_outs,
-                    })
-                    .collect(),
-                active_kids: keys.verifying.keys().copied().collect(),
-                retired_kids: keys.retired.iter().copied().collect(),
-                issued_at: now,
-            };
-            let signed = delta.sign(&keys.active)?;
-            if signed.as_bytes().len() > SIGNED_DELTA_BYTES {
-                return Err(Error::WindowFull);
-            }
-            window.published_epoch = EPOCH.count(w)?;
-            window.published_retired = retired(&delta.retired_kids);
-            window.published_at = Some(now);
-            window.write(w)?;
-            w.in_scope(WATERMARK_SCOPE);
-            for row in w.query(RevocationWatermark)?.into_rows() {
-                w.delete(row.id()?)?;
-            }
-            w.insert(Watermark {
-                epoch: i64::try_from(delta.epoch).map_err(|_| Error::WindowFull)?,
-                delta: InlineBytes::new(signed.as_bytes())?,
-            })?;
-            Ok(signed)
+            publish_in(w, &self.0.unsealed, now)
         })
     }
 
-    /// When the watermark should next be published: now, if a family or a
-    /// subject's sessions ended or a signing key retired since the last
-    /// one, else a heartbeat [`PUBLISH_INTERVAL`] after it.
-    pub fn next_publish_at(&self) -> Result<Timestamp, Error> {
-        let mut session = self.session()?;
-        let window = Window::read(&mut session)?;
-        let now = self.now()?;
-        let kids: Vec<KeyId> = (self.0.unsealed.keys(&mut session)?.retired)
-            .into_iter()
-            .collect();
-        let retired_unchanged = retired(&kids) == window.published_retired;
-        match window.published_at {
-            Some(at)
-                if retired_unchanged && EPOCH.count(&mut session)? == window.published_epoch =>
-            {
-                at.checked_add_whole_micros(PUBLISH_INTERVAL)
-                    .map_err(|_| Error::SessionRefused)
+    /// Signs and publishes the latest revocation watermark (spanning multiple
+    /// bounded pages when needed) and returns its first signed page.
+    pub fn publish_watermark(&self) -> Result<SignedRevocationDelta, Error> {
+        let pages = self.publish_watermark_pages()?;
+        pages.into_iter().next().ok_or(Error::InvalidConfig)
+    }
+
+    /// Builds the home worker driving periodic + commit-triggered watermark
+    /// publishing, durable SCIM standing reconciliation effects, and record
+    /// expiry maintenance.
+    pub fn worker(&self) -> Result<IdentityWorker, Error> {
+        self.worker_with_errors(|_| {})
+    }
+
+    /// As [`Self::worker`], forwarding non-fatal worker errors to `on_error`.
+    pub fn worker_with_errors(
+        &self,
+        on_error: impl Fn(&worth_query_host::Error) + Send + Sync + 'static,
+    ) -> Result<IdentityWorker, Error> {
+        let home_for_sched = self.0.home.clone();
+        let unsealed = self.0.unsealed.clone();
+        let for_effect = self.clone();
+        let for_probe = self.clone();
+        let worker = self
+            .0
+            .home
+            .worker()
+            .on_schedule::<PublishWatermark>(move |w, _| {
+                let now = home_for_sched.clock()?;
+                publish_in(w, &unsealed, now).map_err(host_err)?;
+                Ok(())
+            })
+            .on_effect::<ReconcileStanding>(move |_, _| match for_effect.reconcile_bound_apps() {
+                Ok(()) => Ok(DriverOutcome::Completed),
+                Err(_) => Ok(DriverOutcome::Uncertain),
+            })
+            .on_reconcile::<ReconcileStanding>(move |_, _| match for_probe.reconcile_bound_apps() {
+                Ok(()) => Ok(ReconcileOutcome::Confirmed),
+                Err(_) => Ok(ReconcileOutcome::StillUncertain),
+            })
+            .on_error(on_error)
+            .build()?;
+        Ok(IdentityWorker(worker))
+    }
+
+    /// Drives pending/uncertain `ReconcileStanding` effects through the
+    /// home worker right after commit; failures stay durable for restart.
+    pub(super) fn drive_standing_reconciliation(&self) {
+        if let Ok(mut worker) = self.worker() {
+            for _ in 0..4 {
+                match worker.step() {
+                    Ok(0) | Err(_) => break,
+                    Ok(_) => {}
+                }
             }
-            _ => Ok(now),
         }
     }
 
     /// The identity home's `worth-net` service: a PQ-mTLS peer is the
     /// workload whose registered certificate it presents, and it may
-    /// follow [`RevocationWatermark`] when that workload is a
-    /// [`WorkloadKind::Service`](crate::WorkloadKind::Service). `seed` signs its resume leases; keep one
-    /// per service.
+    /// follow [`RevocationWatermark`] (any page) when that workload is a
+    /// [`WorkloadKind::Service`](crate::WorkloadKind::Service).
     pub fn net_server(
         &self,
         identity: worth_net::Identity,
@@ -116,13 +309,18 @@ impl IdentityHome {
         server.judge_logins(move |caller, now| {
             (caller.session_id).is_some_and(|login| logins.is_active(&login, now))
         });
-        (server.register(|params| params.is_empty().then_some(RevocationWatermark)))
+        server
+            .register(|params| {
+                if params.is_empty() {
+                    Some(RevocationWatermark { page: 0 })
+                } else if let Ok(raw) = <[u8; 8]>::try_from(params) {
+                    let page = i64::from_be_bytes(raw);
+                    (page >= 0).then_some(RevocationWatermark { page })
+                } else {
+                    None
+                }
+            })
             .map_err(refused)?;
         Ok(server)
     }
-}
-
-/// A count of retired keys, as the window records it.
-fn retired(kids: &[KeyId]) -> u64 {
-    u64::try_from(kids.len()).unwrap_or(u64::MAX)
 }

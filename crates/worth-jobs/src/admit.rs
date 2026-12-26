@@ -93,6 +93,7 @@ impl<P: JobProgram> JobHost<P> {
                 if let (Some(policy), Some(_)) = (staging, intake) {
                     self.0.retire(policy, token.job(), |_| true)?;
                 }
+                self.0.confirm_effect(token.effect());
                 return Ok(answer(&token, &attempt, None, intake));
             }
         };
@@ -107,7 +108,9 @@ impl<P: JobProgram> JobHost<P> {
                 let (fresh, committed) = acted.executed()?;
                 Ok(fresh.then(|| committed.stamp()))
             });
-            return self.0.admitted(&token, &attempt, acted, None);
+            let admission = self.0.admitted(&token, &attempt, acted, None)?;
+            self.0.confirm_effect(token.effect());
+            return Ok(admission);
         };
         self.0.quarantine::<J>(policy, fence, &mut admit)
     }
@@ -269,6 +272,15 @@ impl<P: JobProgram> Inner<P> {
         match acted.map_err(Error::of_standing) {
             Ok(stamp) => Ok(answer(token, attempt, stamp, intake)),
             Err(refused) => self.refused(token.job(), attempt, refused),
+        }
+    }
+
+    /// Reports the job's dispatch effect confirmed immediately after the
+    /// completion commit; probes remain the crash-recovery path.
+    pub(crate) fn confirm_effect(&self, effect_id: u64) {
+        if let Ok(record) = self.home.effects().effect(effect_id) {
+            let key = record.intent().key(self.home.home_id());
+            drop(self.home.effects().confirm_effect(effect_id, &key));
         }
     }
 

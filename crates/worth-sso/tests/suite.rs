@@ -47,6 +47,7 @@ mod suite {
     mod refusals;
     mod restore;
     mod rotation;
+    mod scale_and_recovery;
     mod scim;
     mod sealed_surface;
     mod sign_out;

@@ -23,7 +23,6 @@ mod stepup;
 mod subjects;
 mod totp;
 mod watermark;
-mod window;
 mod workloads;
 
 pub(crate) use authenticator::bearer;
@@ -47,7 +46,7 @@ pub use stepup::{step_up_challenge, SsoStepUpAuthenticator, StepUpAssertion, Ste
 pub use subjects::SubjectId;
 pub(crate) use subjects::{hex, unhex};
 pub use totp::{TotpAlg, TotpEnrollment};
-pub use watermark::watermark_stream;
+pub use watermark::{watermark_page_stream, watermark_stream, IdentityWorker};
 pub use workloads::WorkloadToken;
 
 use crate::{codec::TokenVerifier, policy::TokenPolicy, ring::HybridKeyRing, Error};

@@ -115,12 +115,16 @@ impl IdentityHome {
             if let Some(subject) = &subject {
                 require_active(w, subject.as_bytes())?;
             }
-            Ok(w.put_record(Ceremony {
-                challenge: bytes(&challenge)?,
-                kind,
-                subject: subject.clone(),
-                expires_at: after(self.now()?, CEREMONY_TTL)?,
-            })?)
+            let expires_at = after(self.now()?, CEREMONY_TTL)?;
+            Ok(w.write_expiring_record(
+                Ceremony {
+                    challenge: bytes(&challenge)?,
+                    kind,
+                    subject: subject.clone(),
+                    expires_at,
+                },
+                expires_at,
+            )?)
         })?;
         Ok(challenge)
     }

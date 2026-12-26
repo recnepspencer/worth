@@ -1,8 +1,11 @@
 //! Program records and home entities use keyed global rows, read through
-//! one view's own root ([`worth_relational::ReadView::keyed_record`]).
+//! one view's own root ([`worth_relational::ReadView::keyed_record`]) or
+//! scanned in key order through `KeyedRecords`.
 
+use worth_home::{RecordKey, RecordPage};
+use worth_query_decl::WorthRecord;
 use worth_relational::Tx;
-use worth_value::Value;
+use worth_value::{Timestamp, Value};
 
 use crate::schema::HomeLayout;
 use crate::Error;
@@ -17,19 +20,19 @@ pub(crate) fn program_space(home: &HomeLayout) -> String {
     format!("worth.record.{}", home.name)
 }
 
-/// Keyed record `key` of `home` as `tx` leaves it; the read joins its
-/// read set.
+/// Keyed record `key` of `home` as `tx` leaves it at `now`; the read joins its
+/// read set and treats expired rows as absent.
 pub(crate) fn read_keyed(
     tx: &mut Tx,
     home: &HomeLayout,
     key: &[Value],
+    now: Timestamp,
 ) -> Result<Option<Vec<Value>>, Error> {
     let key = home.key_bytes(key)?;
-    let id = worth_relational::record_id(&program_space(home), &key);
-    Ok(worth_relational::keyed_fields(tx.record(id)?, &key)?)
+    Ok(tx.keyed_record(&program_space(home), &key, Some(now))?)
 }
 
-/// Writes keyed record `key` of `home` in `tx`, or deletes it on `None`.
+/// Writes permanent keyed record `key` of `home` in `tx`, or deletes it on `None`.
 pub(crate) fn write_keyed(
     tx: &mut Tx,
     home: &HomeLayout,
@@ -38,6 +41,44 @@ pub(crate) fn write_keyed(
 ) -> Result<(), Error> {
     let key = home.key_bytes(key)?;
     Ok(tx.write_program_record(&program_space(home), &key, fields)?)
+}
+
+/// Writes expiring keyed record `key` of `home` in `tx` expiring at `expires_at`.
+pub(crate) fn write_expiring_keyed(
+    tx: &mut Tx,
+    home: &HomeLayout,
+    key: &[Value],
+    fields: Vec<Value>,
+    expires_at: Timestamp,
+) -> Result<(), Error> {
+    let key = home.key_bytes(key)?;
+    Ok(tx.write_expiring_program_record(&program_space(home), &key, fields, expires_at)?)
+}
+
+/// Scans up to `limit` live keyed records of `R` matching `prefix` after
+/// `after` through `tx`, joining the transaction's read set.
+pub(crate) fn scan_keyed<R: WorthRecord>(
+    tx: &mut Tx,
+    home: &HomeLayout,
+    prefix: &[u8],
+    after: Option<&RecordKey>,
+    limit: usize,
+    now: Timestamp,
+) -> Result<RecordPage<R>, Error> {
+    let (rows, next_row) = tx.scan_program_records(
+        &program_space(home),
+        prefix,
+        after.map(RecordKey::row_key),
+        limit,
+        Some(now),
+    )?;
+    let mut items = Vec::with_capacity(rows.len());
+    for (row_key, user_key, fields) in rows {
+        let decoded = R::from_slots(&home.decode(&fields))?;
+        items.push((RecordKey::from_row(row_key, user_key.as_bytes()), decoded));
+    }
+    let next = next_row.and_then(|_| items.last().map(|(k, _)| k.clone()));
+    Ok(RecordPage { items, next })
 }
 
 impl<P> super::GovernanceTx<'_, P, false> {
@@ -52,9 +93,10 @@ impl<P> super::GovernanceTx<'_, P, false> {
         P: worth_query_decl::Declares<worth_query_decl::Record, R>,
     {
         let home = self.durable(R::ROW_NAME)?;
-        let record = worth_relational::record_id(&program_space(&home), &home.key_bytes(key)?);
         let ordinal = u16::try_from(ordinal).map_err(|_| corrupt("effect ordinal"))?;
-        Ok(self.tx.record_effect_id(record, ordinal)?)
+        Ok(self
+            .tx
+            .keyed_record_effect_id(&program_space(&home), &home.key_bytes(key)?, ordinal)?)
     }
 
     /// A dispatch on a still-present origin, in this governance snapshot.
