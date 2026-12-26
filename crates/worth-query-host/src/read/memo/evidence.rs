@@ -18,6 +18,7 @@ use crate::Error;
 
 #[derive(Default)]
 pub(super) struct Evidence {
+    pub(super) inputs: BTreeSet<crate::memo::stored::Input>,
     pub(super) dependencies: BTreeSet<Dependency>,
     pub(super) views: Vec<Arc<ReadView>>,
     pub(super) cached: Vec<Arc<ReadView>>,
@@ -31,6 +32,9 @@ impl Evidence {
     pub(super) fn demanded(mut self, decl: ProducerDecl, reading: &Reading<'_>) -> Self {
         self.incomplete |=
             decl.requires_fresh_occurrence() || (self.views.is_empty() && self.cached.is_empty());
+        if let Some((id, index)) = reading.output {
+            self.inputs = BTreeSet::from([crate::memo::stored::Input::Child(id, index)]);
+        }
         self.dependencies.insert(Dependency::Reading {
             producer: decl.name(),
             relation: reading.relation,
@@ -46,12 +50,14 @@ impl Evidence {
         self.pending.merge(demand.pending);
         self.cached.extend(demand.cached);
         self.views.extend(demand.views);
+        self.inputs.extend(demand.inputs);
         self.dependencies.extend(demand.dependencies);
     }
 
     /// Takes over `cached`, released through the view that
     /// [relies](MemoDisclosure::relying) on what it read.
     pub(super) fn hit(&mut self, cached: &Cached, view: Arc<ReadView>) {
+        self.inputs.clone_from(&cached.inputs);
         self.dependencies.clone_from(&cached.dependencies);
         // Only single-posture answers can be published. All their views
         // reduce to one exact fence at this pin, including after reopen.
@@ -135,21 +141,9 @@ impl MemoDisclosure {
         pinned: &Pinned,
         cached: &Cached,
     ) -> Result<Option<Arc<ReadView>>, Error> {
-        let mut read = Vec::new();
-        for dependency in &cached.dependencies {
-            if let Dependency::Witness {
-                entity,
-                scope,
-                needed: (builtin, domain),
-            } = dependency
-            {
-                let needed = Rights::from_stored(*builtin, domain.iter().copied());
-                let Some(needed) = needed else {
-                    return Ok(None);
-                };
-                read.push((*entity, *scope, needed));
-            }
-        }
+        let Some(read) = witnesses(&cached.dependencies) else {
+            return Ok(None);
+        };
         if read.is_empty() {
             return Ok(Some(self.view.clone()));
         }
@@ -186,4 +180,23 @@ fn hands_over(pinned: &Pinned, view: &ReadView) -> Result<bool, Error> {
         Err(Error::ReleaseUnavailable) => Ok(false),
         Err(failed) => Err(failed),
     }
+}
+
+/// Reconstruct exactly the same authorization obligations for reuse and inspection.
+pub(super) fn witnesses(
+    dependencies: &BTreeSet<Dependency>,
+) -> Option<Vec<(worth_id::EntityId, worth_id::ScopeKey, Rights)>> {
+    let mut read = Vec::new();
+    for dependency in dependencies {
+        if let Dependency::Witness {
+            entity,
+            scope,
+            needed: (builtin, domain),
+        } = dependency
+        {
+            let needed = Rights::from_stored(*builtin, domain.iter().copied())?;
+            read.push((*entity, *scope, needed));
+        }
+    }
+    Some(read)
 }

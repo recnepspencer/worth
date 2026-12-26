@@ -4,6 +4,8 @@
 //! installed program can still answer from it, so storage maintenance asks
 //! without a reading, a principal or the blob its output spilled to.
 
+mod inputs;
+pub(crate) use inputs::Input;
 use std::collections::BTreeSet;
 
 use worth_id::{BranchId, CommitId, Derivation, Domain, ScopeKey};
@@ -37,6 +39,8 @@ pub(crate) fn encode(
     decl: ProducerDecl,
     (binding, branch): (MemoBinding, BranchId),
     (at, cached): (CommitId, &Cached),
+    subject: Option<([u8; 32], Coordinate)>,
+    direct: &Dependency,
 ) -> Result<Vec<Value>, Error> {
     let digest = |bytes: [u8; 32]| InlineBytes::from_array(&bytes);
     let mut row = vec![
@@ -45,8 +49,20 @@ pub(crate) fn encode(
         Value::Bytes(digest(at.to_bytes())),
         Value::Bytes(digest(generation(program, decl))),
         cached.value.clone(),
+        inputs::pack(&cached.inputs)?,
     ];
-    encode_dependencies(program, &cached.dependencies, &mut row)?;
+    if let Some((audience, (id, index))) = subject {
+        row.extend([
+            Value::Bytes(digest(audience)),
+            Value::Entity(id),
+            Value::UInt(worth_id::usize_to_u64(index)),
+        ]);
+    }
+    let mut deps = cached.dependencies.clone();
+    if subject.is_some() {
+        deps.insert(direct.clone());
+    }
+    encode_dependencies(program, &deps, &mut row)?;
     Ok(row)
 }
 
@@ -61,13 +77,60 @@ pub(crate) fn decode(program: &ProgramDecl, binding: MemoBinding, row: &[Value])
     if bound.as_bytes() != binding.as_bytes() {
         return None;
     }
-    let tail: Vec<_> = tail.iter().map(Some).collect();
+    let (inputs, dependencies) = metadata(program, tail)?;
     Some(Cached {
+        inputs,
         publication: None,
         from: CommitId::from_bytes(at.as_bytes().try_into().ok()?),
         value: output.clone(),
-        dependencies: decode_dependencies(program, &tail)?,
+        dependencies,
     })
+}
+
+type Coordinate = (worth_id::EntityId, usize);
+type Tail<'a, 'v> = &'a [Option<&'v Value>];
+
+fn trace<'a, 'v>(tail: Tail<'a, 'v>) -> Option<(BTreeSet<Input>, Tail<'a, 'v>)> {
+    // A witness starts with Entity, UInt. Consume the fixed input slot
+    // before looking for the optional audience, entity and field.
+    let (inputs, tail) = match tail {
+        [Some(Value::Bytes(bytes)), rest @ ..] => (inputs::unpack(bytes.as_bytes())?, rest),
+        [None, rest @ ..] => (BTreeSet::new(), rest),
+        _ => return Some((BTreeSet::new(), tail)),
+    };
+    let deps = match tail {
+        [Some(Value::Bytes(_)), Some(Value::Entity(_)), Some(Value::UInt(_)), rest @ ..] => rest,
+        other => other,
+    };
+    Some((inputs, deps))
+}
+
+pub(crate) fn metadata(
+    program: &ProgramDecl,
+    tail: &[Value],
+) -> Option<(BTreeSet<Input>, BTreeSet<Dependency>)> {
+    let tail: Vec<_> = tail.iter().map(Some).collect();
+    let (inputs, rest) = trace(&tail)?;
+    Some((inputs, decode_dependencies(program, rest)?))
+}
+
+/// Reject other audiences before reading any spilled values.
+pub(crate) fn subject(
+    row: &StoredCell,
+    branch: BranchId,
+    audience: &[u8; 32],
+) -> Option<Coordinate> {
+    let (
+        Some(Value::UInt(line)),
+        Some(Value::Bytes(bound)),
+        Some(Value::Entity(id)),
+        Some(Value::UInt(index)),
+    ) = (row.field(1), row.field(6), row.field(7), row.field(8))
+    else {
+        return None;
+    };
+    (*line == branch.get() && bound.as_bytes() == audience)
+        .then_some((*id, usize::try_from(*index).ok()?))
 }
 
 /// The identity every durable row of `decl` under `program` carries. It
@@ -104,7 +167,9 @@ pub(crate) fn standing_under(program: &ProgramDecl) -> impl Fn(&StoredCell) -> M
             return MemoStanding::Superseded;
         };
         let tail: Vec<_> = (5..row.len()).map(|at| row.field(at)).collect();
-        let answers = decode_dependencies(program, &tail).is_some();
+        let answers = trace(&tail)
+            .and_then(|(_, deps)| decode_dependencies(program, deps))
+            .is_some();
         match generations.contains(&written_by) && answers {
             true => MemoStanding::Computed {
                 branch: BranchId::new(*branch),

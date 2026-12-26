@@ -205,3 +205,67 @@ fn an_answer_reused_while_a_row_is_hidden_is_not_stored_without_it() {
     world.place(1, OWNERS[1]);
     assert_eq!(matches(&met), (1, Memo::Produced));
 }
+
+#[test]
+fn causal_unnamed_report_reuses_its_witnessed_child_after_reopen() {
+    let disk = RamDisk::new();
+    let world = on(&disk, false, &EVERYWHERE);
+    edit(&world.author, |d| meet(d, world.parts));
+    let who = world.reader.principal();
+    let parts = world.parts;
+    let executions = std::cell::Cell::new(0);
+    let run = |home: &Home<Yard>| {
+        let pin = home.session(who).unwrap().pin().unwrap();
+        home.produce_persisted::<Report>(&pin, all(), |r| {
+            executions.set(executions.get() + 1);
+            r.produce::<ClashCount, _, _>(all().publishes(parts[0], Part::GAP), count(parts))
+        })
+        .unwrap()
+    };
+    assert_eq!(run(&world.home), 1);
+    drop(world);
+    executions.set(0);
+    assert_eq!(run(&open(&disk, false)), 1);
+    assert_eq!(executions.get(), 0);
+}
+
+#[test]
+fn causal_pair_matches_link_the_count_to_the_right_parts_gap() {
+    for matched in [true, false] {
+        let world = apart(!matched, &EVERYWHERE);
+        let inserted = world.author.pin().unwrap().commit();
+        edit(&world.author, |d| meet(d, world.parts));
+        let parts = world.parts;
+        let pin = world.author.pin().unwrap();
+        let result = world.home.produce_persisted::<ClashCount>(
+            &pin,
+            all().publishes(parts[0], Part::GAP),
+            count(parts),
+        );
+        assert_eq!(result.unwrap(), u64::from(matched));
+        let budget = worth_query_host::CausalBudget {
+            max_nodes: 64,
+            max_depth: 8,
+        };
+        let impact = pin.impact(parts[2], Part::GAP, budget).unwrap();
+        let tree = pin
+            .why_derived(parts[0], Part::GAP, budget)
+            .unwrap()
+            .unwrap();
+        let source = (parts[2].id(), Part::GAP.id());
+        assert_eq!(
+            impact.derived.contains(&tree.root),
+            matched,
+            "{impact:?} {tree:?}"
+        );
+        assert_eq!(
+            tree.edges.iter().any(|(_, input)| *input == source),
+            matched
+        );
+        assert_eq!(
+            tree.commits.contains(&(source, inserted)),
+            matched,
+            "{tree:?}"
+        );
+    }
+}

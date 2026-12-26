@@ -1,6 +1,6 @@
 //! Validate the union at the caller's commit, independently of which
 //! children remain resident. Diff once per distinct projection scope.
-use super::{keys, Cached, Dependency, Error, MemoDisclosure, Pinned, Reading, Versions};
+use super::{keys, Dependency, Error, MemoDisclosure, Pinned, Reading, Versions};
 use crate::memo::{stored::producer, Cell, Selector};
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -27,20 +27,20 @@ fn versions_since(
 pub(super) fn valid(
     pinned: &Pinned,
     disclosure: &MemoDisclosure,
-    cached: &Cached,
+    (from, deps): (worth_id::CommitId, &std::collections::BTreeSet<Dependency>),
     direct: Option<(ProducerDecl, &Reading<'_>)>,
 ) -> Result<bool, Error> {
     let commit = disclosure.commit();
-    if cached.from == commit || (direct.is_none() && cached.dependencies.is_empty()) {
+    if from == commit || (direct.is_none() && deps.is_empty()) {
         return Ok(true);
     }
-    let base = Versions::fresh(cached.from);
+    let base = Versions::fresh(from);
     let mut compared = BTreeMap::new();
     let mut versions = |scope| -> Result<Option<Arc<Versions>>, Error> {
         if let Some(versions) = compared.get(&scope) {
             return Ok(Some(Arc::clone(versions)));
         }
-        let Some(versions) = versions_since(pinned, disclosure, cached.from, scope)? else {
+        let Some(versions) = versions_since(pinned, disclosure, from, scope)? else {
             return Ok(None);
         };
         compared.insert(scope, Arc::clone(&versions));
@@ -52,7 +52,7 @@ pub(super) fn valid(
         readings.push((decl, *reading));
     }
     let mut predicates = BTreeMap::<Selector, Vec<&[u8]>>::new();
-    for dep in &cached.dependencies {
+    for dep in deps {
         match dep {
             // Judged at the head, whichever commit the answer is of.
             Dependency::Witness { .. } => {}
@@ -65,7 +65,7 @@ pub(super) fn valid(
                 // Compare the two disclosed, ordered prefixes. This includes
                 // deletions and endpoint visibility, without projecting fields.
                 if previous.is_none() {
-                    previous = keys::previous(pinned, disclosure, cached.from)?;
+                    previous = keys::previous(pinned, disclosure, from)?;
                 }
                 let Some(old) = &previous else {
                     return Ok(false);
@@ -96,6 +96,8 @@ pub(super) fn valid(
                 readings.push((
                     decl,
                     Reading {
+                        nested_trace: false,
+                        output: None,
                         inputs: &[],
                         seed: 0,
                         queries: false,
@@ -112,7 +114,7 @@ pub(super) fn valid(
                 let (_, aspect) = pinned.core.lowered.produced(name)?;
                 if [aspect, worth_relational::PRESENCE]
                     .iter()
-                    .any(|&id| advanced.cell(Cell::Field(*subject, id)) != cached.from)
+                    .any(|&id| advanced.cell(Cell::Field(*subject, id)) != from)
                 {
                     return Ok(false);
                 }
@@ -140,5 +142,5 @@ pub(super) fn valid(
             return Ok(false);
         }
     }
-    super::predicates::valid(pinned, disclosure, cached.from, predicates)
+    super::predicates::valid(pinned, disclosure, from, predicates)
 }

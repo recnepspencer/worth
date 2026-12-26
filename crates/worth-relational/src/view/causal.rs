@@ -2,15 +2,19 @@
 //! the answer. Neither graph slot numbers nor stamps, directory keys,
 //! range bounds or raw range cardinalities leave this view.
 
+mod emissions;
+mod explanation;
+
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::num::NonZeroU64;
 
-use worth_authz::Disclosure;
 use worth_exec::{
     issue_root_work, unbounded_budget, uncancellable_token, ExecutionBudget, ExecutionRequestPolicy,
 };
+
+use worth_authz::Disclosure;
 use worth_id::{EntityId, SchemaAspectId, TableId};
-use worth_signal::{CausalBudget, ImpactSeed, NodeId, Reading};
+use worth_signal::{CausalBudget, NodeId, Reading};
 
 use super::{DisclosedLookup, ReadView};
 use crate::derived::{signal, DerivedState};
@@ -18,12 +22,15 @@ use crate::rows::{RowKey, PRESENCE};
 use crate::Error;
 
 type StoredCell<F = SchemaAspectId> = (EntityId, F);
+type Memos = BTreeMap<StoredCell, BTreeSet<(StoredCell, bool)>>;
+type Reads = BTreeMap<RowKey, BTreeSet<(RowKey, bool)>>;
 type Downstream<F> = BTreeSet<(usize, StoredCell<F>)>;
 
 /// The aspect being read and the caller's field coordinates. A formula
 /// source and its evaluated value can name the same field. Project only
 /// disclosed aspects, before deduplication and either budget cutoff.
 pub struct CausalField<'a, F> {
+    memos: Memos,
     aspect: SchemaAspectId,
     project: &'a dyn Fn(TableId, SchemaAspectId) -> Option<F>,
 }
@@ -33,7 +40,17 @@ impl<'a, F> CausalField<'a, F> {
         aspect: SchemaAspectId,
         project: &'a dyn Fn(TableId, SchemaAspectId) -> Option<F>,
     ) -> Self {
-        Self { aspect, project }
+        Self {
+            aspect,
+            project,
+            memos: Memos::new(),
+        }
+    }
+
+    /// Recorded outputs of the caller's valid durable readings.
+    pub fn with_memos(mut self, memos: Memos) -> Self {
+        self.memos = memos;
+        self
     }
 }
 
@@ -50,19 +67,22 @@ impl From<SchemaAspectId> for CausalField<'_, SchemaAspectId> {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct DerivedCauseTree<F = SchemaAspectId> {
     pub root: StoredCell<F>,
+    /// Latest disclosed changes of authored leaves in a persisted explanation.
+    pub commits: Vec<(StoredCell<F>, worth_id::CommitId)>,
     pub edges: Vec<(StoredCell<F>, StoredCell<F>)>,
     pub truncated: bool,
 }
 
 impl<F: Copy + Ord> DerivedCauseTree<F> {
-    fn walk(
+    fn walk<N: Copy + Ord>(
         root: StoredCell<F>,
-        node: NodeId,
+        node: N,
         budget: CausalBudget,
-        dependencies: impl Fn(NodeId) -> Result<BTreeMap<StoredCell<F>, Option<NodeId>>, Error>,
+        mut dependencies: impl FnMut(N) -> Result<BTreeMap<StoredCell<F>, Option<N>>, Error>,
     ) -> Result<Self, Error> {
         let mut tree = DerivedCauseTree {
             root,
+            commits: Vec::new(),
             edges: Vec::new(),
             truncated: false,
         };
@@ -180,6 +200,25 @@ impl ReadView {
             .then(|| at.key(aspect)))
     }
 
+    fn memo_reads(&self, memos: &Memos, disclosure: &Disclosure<'_>) -> Result<Reads, Error> {
+        let mut reads = Reads::new();
+        for (&cell, inputs) in memos {
+            if self.schema.producer(cell.1).is_some() {
+                continue;
+            }
+            let Some(output) = self.disclosed_key(cell, disclosure)? else {
+                continue;
+            };
+            let visible = reads.entry(output).or_default();
+            for &(input, child) in inputs {
+                if let Some(key) = self.disclosed_key(input, disclosure)? {
+                    visible.insert((key, child));
+                }
+            }
+        }
+        Ok(reads)
+    }
+
     /// The disclosed dependencies of a derived field, or none for a
     /// hidden, absent or non-derived subject.
     pub fn why_derived<'a, F: Copy + Ord + 'a>(
@@ -188,11 +227,18 @@ impl ReadView {
         field: impl Into<CausalField<'a, F>>,
         budget: CausalBudget,
     ) -> Result<Option<DerivedCauseTree<F>>, Error> {
-        let CausalField { aspect, project } = field.into();
+        let CausalField {
+            aspect,
+            project,
+            memos,
+        } = field.into();
         self.disclose(|disclosure| {
-            let Some((decl, _)) = self.schema.producer(aspect) else {
+            if !self.schema.emitted(entity.table())
+                && self.schema.producer(aspect).is_none()
+                && !memos.contains_key(&(entity, aspect))
+            {
                 return Ok(None);
-            };
+            }
             let Some(key) = self.disclosed_key((entity, aspect), disclosure)? else {
                 return Ok(None);
             };
@@ -202,67 +248,9 @@ impl ReadView {
             let root = (entity, id);
             let state = self.causal_state()?;
             state.check_producer(&self.schema, key)?;
-            let Some(node) = state.node_of((decl, entity)) else {
-                return Ok(None);
-            };
-            DerivedCauseTree::walk(root, node, budget, |reader| {
-                self.dependencies(&state, reader, disclosure, project)
-            })
-            .map(Some)
+            let reads = self.memo_reads(&memos, disclosure)?;
+            self.explain_reads(&state, &reads, (root, key), budget, disclosure, project)
         })
-    }
-
-    fn dependencies<F: Ord>(
-        &self,
-        state: &DerivedState,
-        node: NodeId,
-        disclosure: &Disclosure<'_>,
-        project: &dyn Fn(TableId, SchemaAspectId) -> Option<F>,
-    ) -> Result<BTreeMap<StoredCell<F>, Option<NodeId>>, Error> {
-        let mut inputs = BTreeMap::new();
-        let mut admit = |key: RowKey, upstream: Option<NodeId>| -> Result<(), Error> {
-            let cell = (key.entity(), key.aspect());
-            if key.bundled()
-                && self.disclosed_key(cell, disclosure)? == Some(key)
-                && let Some(field) = project(cell.0.table(), cell.1)
-            {
-                state.check_producer(&self.schema, key)?;
-                // An output may also be in a range. Keep its producer.
-                let prior = inputs.entry((cell.0, field)).or_insert(None);
-                *prior = upstream.or(*prior);
-            }
-            Ok(())
-        };
-        for read in state.graph.explain(node).map_err(signal)?.readings {
-            match read {
-                Reading::Node { node, .. } => {
-                    if let Some(key) = state.output_of(node) {
-                        admit(key, Some(node))?;
-                    }
-                }
-                Reading::Row { key, .. } => admit(key, None)?,
-                // An index lane is no program field. The rows a probe found
-                // are explained by the reads of them.
-                Reading::Region { .. } => {}
-                Reading::Range {
-                    low, high, part, ..
-                } => {
-                    // Cluster scans record the aspect in part. System
-                    // ranges (e.g. placement edges) name no program field.
-                    if let Some(part) = part.filter(|p| p.bundled()) {
-                        for (entity, _) in self.aspect_rows(part.aspect(), Some(part.cluster()))? {
-                            if let Some(key) =
-                                self.disclosed_key((entity, part.aspect()), disclosure)?
-                                && (low..=high).contains(&key)
-                            {
-                                admit(key, None)?;
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        Ok(inputs)
     }
 
     /// What this field can affect at this commit, as the reader sees it.
@@ -272,7 +260,11 @@ impl ReadView {
         field: impl Into<CausalField<'a, F>>,
         budget: CausalBudget,
     ) -> Result<ImpactReport<F>, Error> {
-        let CausalField { aspect, project } = field.into();
+        let CausalField {
+            aspect,
+            project,
+            memos,
+        } = field.into();
         self.disclose(|disclosure| {
             let mut report = ImpactReport {
                 derived: Vec::new(),
@@ -286,8 +278,14 @@ impl ReadView {
             if let Some(id) = project(entity.table(), aspect) {
                 touched.insert((entity.table(), id));
             }
-            if !self.schema.derived().is_empty() {
-                let (visible, truncated) = self.downstream(key, budget, disclosure, project)?;
+            if !self.schema.derived().is_empty() || !memos.is_empty() {
+                let (visible, truncated) = self.downstream(
+                    key,
+                    budget,
+                    disclosure,
+                    project,
+                    &self.memo_reads(&memos, disclosure)?,
+                )?;
                 report.truncated = truncated;
                 for (_, cell) in visible {
                     touched.insert((cell.0.table(), cell.1));
@@ -351,6 +349,7 @@ impl ReadView {
         budget: CausalBudget,
         disclosure: &Disclosure<'_>,
         project: &dyn Fn(TableId, SchemaAspectId) -> Option<F>,
+        reads: &Reads,
     ) -> Result<(Downstream<F>, bool), Error> {
         let state = self.causal_state()?;
         self.check_readers(&state, key, disclosure)?;
@@ -361,16 +360,10 @@ impl ReadView {
             max_depth: budget.max_depth.saturating_add(1),
             max_nodes: worth_id::u32_to_usize(u32::MAX),
         };
-        let cone = state
-            .graph
-            .impact(&[ImpactSeed::Row(state.source, key)], fuel)
-            .map_err(signal)?;
         let mut visible = BTreeSet::new();
         let mut truncated = false;
-        for (depth, node) in cone.readers {
-            let Some(output) = state.output_of(node) else {
-                continue;
-            };
+        let outputs = self.affected(&state, key, reads, disclosure, fuel)?;
+        for (output, depth) in outputs {
             // The intermediate can be hidden while its reader is visible.
             if depth <= budget.max_depth {
                 self.check_readers(&state, output, disclosure)?;
