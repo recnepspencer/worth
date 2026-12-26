@@ -205,6 +205,7 @@ pub(super) fn recall(
 
 #[derive(Clone)]
 pub(super) struct Slot {
+    output: Option<(EntityId, usize)>,
     id: EntityId,
     binding: MemoBinding,
     pub(super) disclosure: MemoDisclosure,
@@ -232,6 +233,7 @@ impl Slot {
         Ok(Self {
             id,
             binding: MemoBinding::new(binding),
+            output: reading.output,
             disclosure,
         })
     }
@@ -338,6 +340,8 @@ impl Slot {
                     save.decl,
                     (binding, pinned.branch()),
                     (pinned.commit(), &save.cached),
+                    slot.output
+                        .map(|out| (super::trace::audience(&slot.disclosure), out)),
                 )?;
                 claims.push(claim);
                 writes.push((slot.id, Some(row)));

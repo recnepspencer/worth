@@ -123,6 +123,7 @@ pub use effects::{reserve_effect, revise_effect, schedule_effect, EffectRevision
 pub use git::{
     commit_id, merge_rows, only_holder_scopes, reconcile_holders, restore_name, settle_dead_name,
     CommitGraph, CommitNode, Execution, MergeOutcome, MergeSides, SharedCounters, Snapshot,
+    WALK_BUDGET,
 };
 pub use indexes::text_policy;
 pub use readings::{

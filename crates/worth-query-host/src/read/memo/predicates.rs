@@ -36,11 +36,8 @@ impl<P> Confined<'_, P> {
         self.call.read(|| {
             self.admit_query(I::INDEX.on())?;
             let name = I::INDEX.name();
-            self.track(
-                Probe::Spatial(name),
-                spatial_operands(name, probe)?,
-                self.snapshot.settled::<I>(probe),
-            )
+            let answer = self.snapshot.settled::<I>(probe);
+            self.track_settled(Probe::Spatial(name), spatial_operands(name, probe)?, answer)
         })
     }
 
@@ -83,12 +80,26 @@ impl<P> Confined<'_, P> {
         self.call.read(|| {
             self.admit_query(W::Row::ROW_NAME)?;
             let asked = asked?;
-            self.track(
+            self.track_settled(
                 Probe::Pairs(W::NAME),
                 encode_column(&asked)?.into_vec(),
                 self.snapshot.paired::<W>(&asked),
             )
         })
+    }
+
+    fn track_settled<R: worth_query_decl::WorthSettledRow>(
+        &self,
+        selector: Probe,
+        operands: Vec<u8>,
+        answer: Result<SettledPage<R>, Error>,
+    ) -> Result<SettledPage<R>, Error> {
+        if let Ok(page) = &answer {
+            for row in &page.rows {
+                self.record_row(row.row.entity());
+            }
+        }
+        self.track(selector, operands, answer)
     }
 
     /// The first page of a declared query. A row or relation reading
@@ -130,9 +141,9 @@ impl<P> Confined<'_, P> {
             let pinned = self.snapshot.pinned();
             self.admit_query(query::registered::<Q>(&pinned.core)?.name)?;
             let call = QueryCall::of(&pinned.core, query, window)?;
-            if !self.queries {
-                return query::run(pinned, call);
-            }
+
+            let matcher =
+                Matcher::reading(pinned, &Q::QUERY, call.params(), query::Serves::Page(&[]))?;
             let params: Vec<_> = call
                 .params()
                 .iter()
@@ -141,10 +152,19 @@ impl<P> Confined<'_, P> {
                     QueryParam::In(values) => (true, values.clone()),
                 })
                 .collect();
+            let answer = query::run(pinned, call);
+            if let Ok(page) = &answer {
+                for row in page.rows() {
+                    self.record(row.entity(), matcher.selection().1.iter().copied());
+                }
+            }
+            if !self.queries {
+                return answer;
+            }
             self.track(
                 Probe::Query(Q::QUERY.name()),
                 encode_column(&params)?.into_vec(),
-                query::run(pinned, call),
+                answer,
             )
         })
     }
@@ -167,14 +187,14 @@ impl<P> Confined<'_, P> {
             layout.admit_row_type::<I::On>()?;
             self.admit_query(layout.name)?;
             let operands = spatial_operands(name, probe)?;
-            if !self.queries {
-                return self.snapshot.probe::<I>(probe);
+            let answer = self.snapshot.probe::<I>(probe);
+            for row in answer.iter().flatten() {
+                self.record_row(row.entity());
             }
-            self.track(
-                Probe::Spatial(name),
-                operands,
-                self.snapshot.probe::<I>(probe),
-            )
+            if !self.queries {
+                return answer;
+            }
+            self.track(Probe::Spatial(name), operands, answer)
         })
     }
 

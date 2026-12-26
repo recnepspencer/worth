@@ -731,6 +731,24 @@ Inspection never publishes a revision or wakes subscribers.
   coordinate. It also lists invariant declarations that read the subject
   or a returned output, including declared follows, without looking up
   neighboring rows.
+- Row producers already record ownership on the branch. Forward inspection
+  visits the writer's ownership range, projects disclosed child fields and
+  continues through their readers. Backward inspection follows the child's
+  source record to the disclosed writer. A required output with no public
+  field contributes its disclosed inputs.
+- A persisted reading can name its output with `Reading::publishes`.
+  Inspection visits metadata one memo at a time without loading the
+  output. Named readings store packed row, aspect and child references.
+  Their inputs include direct field reads and returned query and spatial
+  hits. A named child contributes its output coordinate to the parent,
+  while validation retains the transitive dependency set. Inputs are
+  charged with the reads, so an answer with too many is not kept and has
+  no explanation. Inspection
+  selects valid records of the pin's branch, program, posture and relation
+  epoch and checks both ends for disclosure before walking. Temporary
+  reverse edges share the signal cone walk. Authored leaves use
+  `why_changed` and branch account disclosure for their defining commits.
+  Retiring a memo also retires its direct explanation.
 - Both take a finite `CausalBudget`. The subject is at depth zero and
   costs no node. The view checks row and field disclosure and maps
   formula sources and results to their declared field before charging

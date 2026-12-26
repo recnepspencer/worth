@@ -126,6 +126,7 @@ impl<P: WorthProgram> RefTransaction<'_, P> {
                     }
                     tx.require(right, subject);
                 }
+                tx.bind_action_subject(subject)?;
                 let (_, log) = write::write_in(&session.core, (tx, view), Some(&decl), |d| {
                     draft(d, &A::from_slots(&slots)?)
                 })?;

@@ -13,7 +13,7 @@ use worth_relational::{MemoCursor, ReadingId, ReadingKey, Readings, RecordedRead
 use worth_signal::{FlightTable, FlightTicket, Joined, Once};
 use worth_value::Value;
 
-use super::stored::MemoBinding;
+use super::stored::{Input, MemoBinding};
 
 use crate::Error;
 
@@ -90,6 +90,7 @@ pub(crate) struct Cached {
     pub(crate) value: Arc<Value>,
     pub(crate) reads: Arc<RecordedReads>,
     pub(crate) witnesses: Arc<BTreeSet<Witness>>,
+    pub(crate) inputs: Arc<BTreeSet<Input>>,
 }
 #[derive(Clone, Eq, PartialEq, Ord, PartialOrd)]
 pub(crate) struct Witness {
@@ -104,7 +105,9 @@ impl Witness {
 }
 impl Cached {
     pub(crate) fn units(&self) -> usize {
-        self.reads.units() + self.witnesses.iter().map(Witness::units).sum::<usize>()
+        self.reads.units()
+            + self.witnesses.iter().map(Witness::units).sum::<usize>()
+            + Input::units(self.inputs.len())
     }
 }
 

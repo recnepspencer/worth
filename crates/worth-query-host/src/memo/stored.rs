@@ -4,7 +4,10 @@
 //! installed program can still answer from it, so storage maintenance asks
 //! without a reading, a principal or the blob its output spilled to.
 
+mod inputs;
 mod reads;
+
+pub(crate) use inputs::{subject, Input};
 
 use reads::Fields;
 use std::collections::BTreeSet;
@@ -14,7 +17,7 @@ use worth_id::{
     usize_to_u64, BranchId, CommitId, Derivation, Domain, EntityId, SchemaAspectId, ScopeKey,
 };
 use worth_query_decl::{ProducerDecl, ProgramDecl};
-use worth_relational::{MemoStanding, ReadSession, RecipeStamp, StoredCell};
+use worth_relational::{MemoStanding, ReadSession, RecipeStamp, RecordedReads, StoredCell};
 use worth_value::{InlineBytes, Value};
 
 use super::{Cached, Witness};
@@ -53,6 +56,7 @@ pub(crate) fn encode(
     decl: ProducerDecl,
     (binding, branch): (MemoBinding, BranchId),
     (at, cached): (CommitId, &Cached),
+    subject: Option<([u8; 32], inputs::Coordinate)>,
 ) -> Result<Vec<Value>, Error> {
     use Value::{Bytes, Text, UInt};
     // The header already binds the root stamp. Only descendants need
@@ -68,7 +72,15 @@ pub(crate) fn encode(
         Bytes(InlineBytes::from_array(&at.to_bytes())),
         Bytes(InlineBytes::from_array(&generation(program, decl))),
         (*cached.value).clone(),
+        inputs::pack(&cached.inputs)?,
     ];
+    if let Some((audience, (id, index))) = subject {
+        row.extend([
+            Bytes(InlineBytes::from_array(&audience)),
+            Value::Entity(id),
+            UInt(usize_to_u64(index)),
+        ]);
+    }
     for r in children {
         row.extend([
             UInt(r.version.into()),
@@ -123,14 +135,45 @@ pub(crate) fn decode(
         return Ok(None);
     }
     let from = CommitId::from_bytes(at.as_bytes().try_into().map_err(|_| corrupt())?);
-    let mut session = ReadSession::default();
-    session.recipe(root);
-    let Some(start) = recipes(program, |i| row.get(i), |r| session.recipe(r))? else {
+    let Some(meta) = metadata(program, row.get(5..).ok_or_else(corrupt)?, Some(root))? else {
         return Ok(None);
     };
-    let mut fields = Fields(row.get(start..).ok_or_else(corrupt)?);
+    Ok(Some(Cached {
+        from,
+        value: Arc::new(value.clone()),
+        reads: Arc::new(meta.reads),
+        witnesses: Arc::new(meta.witnesses),
+        inputs: Arc::new(meta.inputs),
+        outside: Default::default(),
+        publication: None,
+    }))
+}
+
+pub(crate) struct Metadata {
+    pub(crate) reads: RecordedReads,
+    pub(crate) witnesses: BTreeSet<Witness>,
+    pub(crate) inputs: BTreeSet<Input>,
+}
+
+/// Inspection needs the same observations as reuse, without loading the result.
+pub(crate) fn metadata(
+    program: &ProgramDecl,
+    tail: &[Value],
+    root: Option<RecipeStamp>,
+) -> Result<Option<Metadata>, Error> {
+    let Some(Value::Bytes(bytes)) = tail.first() else {
+        return Err(corrupt());
+    };
+    let (inputs, mut units) = inputs::unpack(bytes.as_bytes()).ok_or_else(corrupt)?;
+    let mut session = ReadSession::default();
+    if let Some(root) = root {
+        session.recipe(root);
+    }
+    let Some(start) = recipes(program, |i| tail.get(i), |r| session.recipe(r))? else {
+        return Ok(None);
+    };
+    let mut fields = Fields(tail.get(start..).ok_or_else(corrupt)?);
     let mut witnesses = BTreeSet::new();
-    let mut units = 0;
     let mask = if let [Value::Int(mask), rest @ ..] = fields.0 {
         fields.0 = rest;
         u8::try_from(*mask).map_err(|_| corrupt())?
@@ -160,13 +203,10 @@ pub(crate) fn decode(
         }
         session.observe(read);
     }
-    Ok(Some(Cached {
-        from,
-        value: Arc::new(value.clone()),
-        reads: Arc::new(session.finish().with_coarsening(mask).ok_or_else(corrupt)?),
-        witnesses: Arc::new(witnesses),
-        outside: Default::default(),
-        publication: None,
+    Ok(Some(Metadata {
+        inputs,
+        witnesses,
+        reads: session.finish().with_coarsening(mask).ok_or_else(corrupt)?,
     }))
 }
 
@@ -190,7 +230,22 @@ fn recipes<'a>(
     field: impl Fn(usize) -> Option<&'a Value>,
     mut keep: impl FnMut(RecipeStamp),
 ) -> Result<Option<usize>, Error> {
-    let mut at = 5;
+    // The first tail slot holds packed inputs. Only a published coordinate
+    // starts with an audience digest. Its three fields are always inline.
+    let mut at = match field(1) {
+        Some(Value::Bytes(audience)) => {
+            if audience.as_bytes().len() != 32
+                || !matches!(
+                    (field(2), field(3)),
+                    (Some(Value::Entity(_)), Some(Value::UInt(_)))
+                )
+            {
+                return Err(corrupt());
+            }
+            4
+        }
+        _ => 1,
+    };
     while let Some(Value::UInt(version)) = field(at) {
         let (
             Some(Value::Text(name)),
@@ -254,11 +309,11 @@ pub(crate) fn standing_under(program: &ProgramDecl) -> impl Fn(&StoredCell) -> M
         let (Some(Value::UInt(branch)), Some(at), Ok(Some(start))) = (
             row.field(1),
             digest(row, 2),
-            recipes(program, |i| row.field(i), |_| {}),
+            recipes(program, |i| row.field(5 + i), |_| {}),
         ) else {
             return MemoStanding::Superseded;
         };
-        if !reads::installed(program, row, start) {
+        if !reads::installed(program, row, 5 + start) {
             return MemoStanding::Superseded;
         }
         MemoStanding::Computed {

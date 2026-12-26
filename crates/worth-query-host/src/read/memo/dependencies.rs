@@ -9,10 +9,10 @@ use std::{
     ops::ControlFlow,
     sync::Arc,
 };
-use worth_id::{EntityId, SchemaAspectId, TableId};
+use worth_id::{CommitId, EntityId, SchemaAspectId, TableId};
 use worth_relational::{
-    ReadView, ReadingKey, ReadsToCompare, RecordedRead as Read, Standing, WalkDirection,
-    WatchFootprint, PRESENCE,
+    ReadView, ReadingKey, ReadsToCompare, RecordedRead as Read, RecordedReads, Standing,
+    WalkDirection, WatchFootprint, PRESENCE,
 };
 use worth_value::{decode_admitted, DecodeBudget};
 
@@ -54,7 +54,7 @@ pub(super) fn resident(
                     tried.push(id);
                     continue;
                 };
-                if !compare(pinned, disclosure, &cached, &old.view, &reads)? {
+                if !compare(pinned, disclosure, &cached.reads, &old.view, &reads)? {
                     graph.lock()?.refute(id, at, token);
                     tried.push(id);
                     continue;
@@ -95,7 +95,15 @@ pub(super) fn fork(
             continue;
         }
         // The caller checks every witness against the fork before admission.
-        if compare(pinned, disclosure, &cached, &old.view, &ReadsToCompare::All).unwrap_or(false) {
+        if compare(
+            pinned,
+            disclosure,
+            &cached.reads,
+            &old.view,
+            &ReadsToCompare::All,
+        )
+        .unwrap_or(false)
+        {
             return Some(Cached {
                 outside: Default::default(),
                 from: disclosure.commit(),
@@ -103,6 +111,7 @@ pub(super) fn fork(
                 reads: cached.reads.clone(),
                 value: cached.value.clone(),
                 witnesses: cached.witnesses.clone(),
+                inputs: cached.inputs.clone(),
             });
         }
     }
@@ -117,7 +126,30 @@ pub(super) fn durable(
     let Some(old) = keys::previous(pinned, disclosure, cached.from)? else {
         return Ok(false);
     };
-    compare(pinned, disclosure, cached, &old.view, &ReadsToCompare::All)
+    compare(
+        pinned,
+        disclosure,
+        &cached.reads,
+        &old.view,
+        &ReadsToCompare::All,
+    )
+}
+
+/// Whether everything a durable row names reads here as it did at `from`,
+/// for inspection, which needs no output and installs nothing.
+pub(super) fn unmoved(
+    pinned: &Pinned,
+    disclosure: &MemoDisclosure,
+    from: CommitId,
+    reads: &RecordedReads,
+) -> Result<bool, Error> {
+    if from == disclosure.commit() {
+        return Ok(true);
+    }
+    let Some(old) = keys::previous(pinned, disclosure, from)? else {
+        return Ok(false);
+    };
+    compare(pinned, disclosure, reads, &old.view, &ReadsToCompare::All)
 }
 
 #[derive(Default)]
@@ -193,11 +225,11 @@ fn pages_unchanged(
 fn compare(
     pinned: &Pinned,
     disclosure: &MemoDisclosure,
-    cached: &Cached,
+    recorded: &RecordedReads,
     old: &ReadView,
     selection: &ReadsToCompare,
 ) -> Result<bool, Error> {
-    let reads = cached.reads.reads();
+    let reads = recorded.reads();
     let mut columns = Columns::default();
     let mut predicates = BTreeMap::<Probe, Vec<&[u8]>>::new();
     let new = &disclosure.view;
@@ -329,7 +361,7 @@ pub(super) fn preview(
         };
         let reads = private.advance(&old.view, &disclosure.view)?;
         if record::installed(pinned, &cached.reads)
-            && compare(pinned, disclosure, &cached, &old.view, &reads)?
+            && compare(pinned, disclosure, &cached.reads, &old.view, &reads)?
         {
             return Ok(Some(cached));
         }

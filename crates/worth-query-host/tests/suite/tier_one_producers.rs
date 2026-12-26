@@ -30,6 +30,10 @@ pub struct Panel {
         coupled(Perimeter))]
 pub struct Area;
 
+#[derive(WorthProducer)]
+#[worth(producer = "sheet.measure", evaluation = fresh, output = i64, reads(Panel))]
+pub struct Measure;
+
 /// A panel's perimeter; a negative one refuses its commit.
 #[derive(WorthProducer)]
 #[worth(producer = "sheet.perimeter", evaluation = fresh, output = i64, reads(Panel), required,
@@ -52,7 +56,7 @@ worth_program! {
     version: 1,
     entities: [Panel],
     actions: [Edit],
-    producers: [Area, Perimeter, UnitPrice],
+    producers: [Area, Perimeter, UnitPrice, Measure],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -392,3 +396,4 @@ fn a_producer_reading_a_secret_field_never_registers() {
         "{opened}"
     );
 }
+mod causes;

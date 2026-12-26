@@ -122,6 +122,9 @@ impl<P> Confined<'_, P> {
                 Some((M::Of::ROW_NAME, M::FIELDS)),
             )?;
             let batch = self.snapshot.neighbors_many::<R, M>(sources, rows)?;
+            for target in batch.unique_targets() {
+                self.record(target.id(), M::FIELDS.iter().copied());
+            }
             self.batch_read::<M>(
                 R::ROW_NAME,
                 sources.iter().map(|id| id.id()),
@@ -149,6 +152,9 @@ impl<P> Confined<'_, P> {
                 Some((M::Of::ROW_NAME, M::FIELDS)),
             )?;
             let batch = self.snapshot.neighbors_in_many::<R, M>(sources, rows)?;
+            for target in batch.unique_targets() {
+                self.record(target.id(), M::FIELDS.iter().copied());
+            }
             self.batch_read::<M>(
                 R::ROW_NAME,
                 sources.iter().map(|id| id.id()),

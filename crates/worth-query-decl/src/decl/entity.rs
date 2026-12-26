@@ -144,6 +144,7 @@ pub struct EntityDecl {
     one_of: &'static [OneOfDecl],
     owner: Option<OwnerDecl>,
     indexes: &'static [IndexDecl],
+    witnessed: bool,
     isolated: bool,
     disclosed: Option<DisclosedWith>,
     principal: bool,
@@ -174,10 +175,21 @@ impl EntityDecl {
             one_of: &[],
             owner: None,
             indexes: &[],
+            witnessed: false,
             isolated: false,
             disclosed: None,
             principal: false,
         }
+    }
+
+    /// Each authored row is disclosed through all of its witnesses.
+    pub const fn witnessed(mut self) -> Self {
+        self.witnessed = true;
+        self
+    }
+
+    pub const fn is_witnessed(&self) -> bool {
+        self.witnessed
     }
 
     /// The program's principals are rows of this table: a registered

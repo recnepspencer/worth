@@ -366,3 +366,30 @@ fn one_more_target_changes_truncation_but_leaves_the_id_prefix_alone() {
     assert_eq!(read(true), (1, Memo::Produced));
     assert_eq!(read(false), (1, Memo::Reused));
 }
+
+#[test]
+fn a_named_answer_is_caused_by_the_neighbours_projected_in_either_direction() {
+    let (home, editor, reader) = graph_home();
+    let v = edit(&editor, |w| {
+        let v = nodes(w, SHARED, 4)?;
+        w.relate::<Link>(v[0], v[1])?;
+        w.relate::<Link>(v[2], v[0])?;
+        Ok(v)
+    });
+    let pin = reader.pin().unwrap();
+    let reading = Reading::whole_tables(b"named").publishes(v[3], Node::LABEL);
+    home.produce_persisted::<Degree>(&pin, reading, |c| {
+        c.neighbors_many::<Link, Label>(&v[..1], 5)?;
+        c.neighbors_in_many::<Link, Label>(&v[..1], 5)?;
+        Ok(2)
+    })
+    .unwrap();
+    let budget = worth_query_host::CausalBudget {
+        max_nodes: 8,
+        max_depth: 2,
+    };
+    let caused = |id| pin.impact(id, Node::LABEL, budget).unwrap().derived;
+    let named = [(v[3].id(), Node::LABEL.id())];
+    assert_eq!([caused(v[1]), caused(v[2])], [named, named]);
+    assert!(caused(v[0]).is_empty());
+}

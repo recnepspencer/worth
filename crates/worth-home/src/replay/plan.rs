@@ -1,6 +1,6 @@
 //! One directed reconciliation for picking, reapplying and reverting.
 use super::{custody_admits, ReplayAs, Replayed};
-use crate::merge_touches::{restamp_again, touched_rows, Changes};
+use crate::merge_touches::{restamp_again, touched_rows, Changes, Writes};
 use crate::source_read::{read_protected, read_source};
 use crate::{Error, Home};
 use std::collections::BTreeSet;
@@ -106,6 +106,31 @@ impl Home {
         let views = review
             .map(|head| review_views(&tx, head, commit, parent.id))
             .transpose()?;
+        let source = if reverting { before } else { after };
+        let mut cleanup = BTreeSet::new();
+        let mut unverified = BTreeSet::new();
+        for write in writes.iter() {
+            let key = write.key;
+            let row = key.entity();
+            if write.phase != worth_relational::AUTHORED
+                && tx.schema().authored_witnesses(row.table())
+                && (key.bundled() || key == directory_key(row))
+            {
+                cleanup.insert(key);
+                if source.placement(row)?.is_some() {
+                    unverified.insert(row);
+                }
+            }
+        }
+        if !unverified.is_empty() {
+            crate::merge_inputs::verify_retirements(
+                &root,
+                tx.opening_ref().head,
+                source,
+                &mut unverified,
+            )?;
+            cleanup.retain(|key| !unverified.contains(&key.entity()));
+        }
         let mut told = BTreeSet::new();
         if let Some(by) = by {
             // The replay carries the commit's rows out of the source: the
@@ -117,17 +142,21 @@ impl Home {
             };
             // Keep the complete delta for reconciliation. A detached
             // edge or retired name needs admission even in an output phase.
-            let mut judged = Changes::between(sides).authority_keys(tx.schema(), &keys)?;
+            let mut judged = Changes::between(sides)
+                .with_authored(&unverified)
+                .authority_keys(tx.schema(), &keys)?;
             for write in writes.iter() {
                 if judged.contains(&write.key)
-                    && !tx
-                        .schema()
-                        .needs_admission(&write.key, write.phase == worth_relational::AUTHORED)?
+                    && !tx.schema().needs_admission(
+                        &write.key,
+                        write.phase == worth_relational::AUTHORED
+                            || unverified.contains(&write.key.entity()),
+                    )?
                 {
                     judged.to_mut().remove(&write.key);
                 }
             }
-            let rows = touched_rows(&judged, sides)?;
+            let rows = Writes::merging(tx.schema(), &judged, sides)?.touched();
             let reader = reader_on(by, self.now()?);
             read_source(&mut tx, reader, &root.head(by.source)?.snapshot.rows, &rows)?;
             if tx.schema().has_floors() {
@@ -160,11 +189,11 @@ impl Home {
         tx.set_advance(advancing);
         let merged = self.three_way_on(
             &mut tx,
-            rows,
+            Changes::from_bases(rows.0, rows.1),
             &keys,
             (choices, &BTreeSet::new()),
             shared,
-            crate::merge_inputs::Planning::Compute,
+            crate::merge_inputs::Planning::Replay(cleanup),
         );
         if !matches!(&merged, Ok(conflicts) if conflicts.is_empty())
             && let Some(by) = by

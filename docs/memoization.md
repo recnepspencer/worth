@@ -180,7 +180,10 @@ the row, or maintenance can retire it without opening its blobs.
 
 The value travels with the canonical recorded reads, disclosure witnesses
 and transitive recipe stamps, including children that read no rows. A
-changed recipe version or output schema causes a miss. A stored list over
+changed recipe version, changed output schema or removed declaration causes
+a miss. Published readings also save their output coordinate, audience
+and direct causal inputs. Inspection checks the same recorded reads and
+witnesses without loading the cached result. A stored list over
 65,536 read units is corrupt, even if merging duplicates would shrink it.
 
 Marks, spans and frontiers live only in memory. On the first plain read

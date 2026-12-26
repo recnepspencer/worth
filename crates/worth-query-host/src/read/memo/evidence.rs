@@ -6,14 +6,13 @@ use std::sync::Arc;
 
 use worth_authz::Rights;
 use worth_home::ReleaseFence;
-use worth_id::CommitId;
+use worth_id::{CommitId, EntityId, ScopeKey};
 use worth_query_decl::ProducerDecl;
 use worth_relational::ReadView;
 
 use crate::disclose::Pinned;
 use crate::home::DisclosureFingerprint;
-use crate::memo::Cached;
-use crate::memo::Witness;
+use crate::memo::{stored::Input, Cached, Witness};
 use crate::Error;
 
 #[derive(Default)]
@@ -22,6 +21,8 @@ pub(super) struct Evidence {
     pub(super) completed: Option<Arc<worth_relational::RecordedReads>>,
     pub(super) witnesses: Arc<BTreeSet<Witness>>,
     witness_units: usize,
+    /// Direct causal inputs, recorded only while the call is traced.
+    pub(super) inputs: Arc<BTreeSet<Input>>,
     pub(super) recording: crate::memo::Recording,
     pub(super) views: Vec<Arc<ReadView>>,
     pub(super) cached: Vec<Arc<ReadView>>,
@@ -31,11 +32,12 @@ pub(super) struct Evidence {
 
 impl Evidence {
     pub(super) fn account(&mut self, pinned: &Pinned) {
-        let total = self.session.units() + self.witness_units;
+        let total = self.session.units() + self.witness_units + Input::units(self.inputs.len());
         if !self.incomplete && !self.recording.resize(&pinned.core.memo, total) {
             self.incomplete = true;
             self.session = Default::default();
             self.witnesses = Default::default();
+            self.inputs = Default::default();
             self.recording = Default::default();
         }
     }
@@ -46,9 +48,26 @@ impl Evidence {
         self.session.observe(read);
         self.account(pinned);
     }
-    pub(super) fn demanded(mut self, decl: ProducerDecl) -> Self {
+    pub(super) fn input(&mut self, pinned: &Pinned, input: Input) {
+        if pinned.is_attempt() || self.incomplete {
+            return;
+        }
+        if Arc::make_mut(&mut self.inputs).insert(input) {
+            self.account(pinned);
+        }
+    }
+    /// What this demand leaves its parent. A named `output` stands for
+    /// everything it was computed from.
+    pub(super) fn demanded(
+        mut self,
+        decl: ProducerDecl,
+        output: Option<(EntityId, usize)>,
+    ) -> Self {
         self.incomplete |=
             decl.requires_fresh_occurrence() || (self.views.is_empty() && self.cached.is_empty());
+        if let Some((id, index)) = output {
+            self.inputs = Arc::new(BTreeSet::from([Input::Child(id, index)]));
+        }
         self
     }
     fn witness(&mut self, pinned: &Pinned, witness: Witness) {
@@ -75,6 +94,9 @@ impl Evidence {
             self.session.include(&demand.session.finish());
         }
         drop(demand.recording);
+        if !demand.inputs.is_empty() {
+            Arc::make_mut(&mut self.inputs).extend(demand.inputs.iter().copied());
+        }
         self.account(pinned);
         for witness in demand.witnesses.iter().cloned() {
             self.witness(pinned, witness);
@@ -83,6 +105,7 @@ impl Evidence {
     pub(super) fn hit(&mut self, cached: &Cached, view: Arc<ReadView>) {
         self.completed = Some(cached.reads.clone());
         self.witnesses = cached.witnesses.clone();
+        self.inputs = cached.inputs.clone();
         self.cached.push(view);
     }
     pub(super) fn computed(&mut self, pinned: &Pinned, own: Vec<Arc<ReadView>>) {
@@ -161,19 +184,12 @@ impl MemoDisclosure {
         pinned: &Pinned,
         cached: &Cached,
     ) -> Result<Option<Arc<ReadView>>, Error> {
-        let mut read = Vec::new();
-        for Witness {
-            entity,
-            scope,
-            needed: (builtin, domain),
-        } in cached.witnesses.iter()
-        {
-            let needed = Rights::from_stored(*builtin, domain.iter().copied());
-            let Some(needed) = needed else {
-                return Ok(None);
-            };
-            read.push((*entity, *scope, needed));
-        }
+        let read = witnesses(
+            (cached.witnesses.iter()).map(|w| (w.entity, w.scope, (w.needed.0, &w.needed.1[..]))),
+        );
+        let Some(read) = read else {
+            return Ok(None);
+        };
         if read.is_empty() {
             return Ok(Some(self.view.clone()));
         }
@@ -210,4 +226,15 @@ fn hands_over(pinned: &Pinned, view: &ReadView) -> Result<bool, Error> {
         Err(Error::ReleaseUnavailable) => Ok(false),
         Err(failed) => Err(failed),
     }
+}
+
+/// Reconstruct exactly the same authorization obligations for reuse and inspection.
+pub(super) fn witnesses<'a>(
+    read: impl Iterator<Item = (EntityId, ScopeKey, (u64, &'a [u64]))>,
+) -> Option<Vec<(EntityId, ScopeKey, Rights)>> {
+    read.map(|(entity, scope, (builtin, domain))| {
+        let needed = Rights::from_stored(builtin, domain.iter().copied())?;
+        Some((entity, scope, needed))
+    })
+    .collect()
 }

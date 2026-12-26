@@ -17,6 +17,7 @@ mod graph;
 pub use grants::GrantWire;
 mod key;
 mod lease_expiry;
+mod memo;
 mod read;
 mod read_set;
 mod space;
@@ -34,8 +35,8 @@ pub use codec::{
     ReferenceMarkerRow, TagRow, UniqueClaimRow,
 };
 pub(crate) use codec::{
-    ownership, witness_back, witness_records, EffectProgress, KeptMerge, KeyedReceiptRow,
-    OwnershipRow, PayloadCell, RetentionRow, RootRank, ScheduleRow,
+    ownership, witness_back, witness_basis, witness_records, EffectProgress, KeptMerge,
+    KeyedReceiptRow, OwnershipRow, PayloadCell, RetentionRow, RootRank, ScheduleRow,
 };
 pub use codec::{EffectDisposition, LeaseState};
 pub use draft::Draft;
