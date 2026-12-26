@@ -42,7 +42,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
 
     /// Refuses a node this graph does not have: one it never returned, or
     /// one it has since removed.
-    pub(crate) fn check(&self, node: NodeId) -> Result<(), Error<N::Error>> {
+    pub(crate) fn check(&self, node: NodeId) -> Result<(), Error> {
         match self.branch.slots.get(node.index()) {
             Some(slot) if slot.generation == node.generation() && !slot.vacated => Ok(()),
             _ => Err(Error::UnknownNode { node }),
@@ -55,7 +55,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
         &mut self,
         kind: Kind<K, V, R, N, G>,
         mut slot: Slot<K, V, G>,
-    ) -> Result<NodeId, Error<N::Error>> {
+    ) -> Result<NodeId, Error> {
         let eager = kind.is_eager();
         let hot = Hot::new(self.branch.revision);
         let node = match self.branch.free.first() {
@@ -94,7 +94,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
 
     /// Refuses removals of nodes this graph does not have, or of one node
     /// twice.
-    pub(super) fn admit_removals(&self, removals: &[NodeId]) -> Result<(), Error<N::Error>> {
+    pub(super) fn admit_removals(&self, removals: &[NodeId]) -> Result<(), Error> {
         let mut seen = BTreeSet::new();
         for node in removals {
             self.check(*node)?;

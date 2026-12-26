@@ -143,7 +143,10 @@ fn branch_switch_cancels_the_branch_left_and_starts_the_branch_taken() {
         current: None,
         presented: 0,
     };
-    assert_eq!(graph.commit(stamp(3), late).map(|_| ()), Err(refused));
+    assert_eq!(
+        graph.commit(stamp(3), late).map(|_| ()),
+        Err(worth_signal::StoreFault::Domain(refused))
+    );
 }
 
 #[test]

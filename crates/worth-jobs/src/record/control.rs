@@ -1,10 +1,17 @@
 //! Attempt-local progress and cancellation transitions.
-use super::{entity, JobRun, CANCELLED, CANCELLING, PENDING, RUNNING};
+use super::{entity, JobRun, CANCELLED, CANCELLING, COMPLETED, DEAD, PENDING, REFUSED, RUNNING};
 use crate::{Error, JobProgress};
 use std::time::Duration;
 use worth_query_host::{PrincipalId, Timestamp};
 
 impl JobRun {
+    pub(crate) fn validate_state(&self) -> Result<(), Error> {
+        match self.state {
+            PENDING | RUNNING | COMPLETED | REFUSED | DEAD | CANCELLING | CANCELLED => Ok(()),
+            _ => Err(Error::Corrupt),
+        }
+    }
+
     pub(crate) fn requester(&self) -> Result<PrincipalId, Error> {
         entity(self.requester.as_bytes())
     }
@@ -20,7 +27,8 @@ impl JobRun {
                 CANCELLED
             }
             RUNNING | CANCELLING => CANCELLING,
-            _ => return Err(Error::JobEnded),
+            COMPLETED | REFUSED | DEAD => return Err(Error::JobEnded),
+            _ => return Err(Error::Corrupt),
         };
         Ok(())
     }

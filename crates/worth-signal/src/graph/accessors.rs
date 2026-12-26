@@ -8,7 +8,7 @@ use crate::graph::node::{EvaluationMode, NodeId};
 use crate::graph::source::SourceId;
 use crate::graph::Graph;
 use crate::time::Tick;
-use crate::Error;
+use crate::{Error, StoreFault};
 
 impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
     Graph<K, V, R, N, G>
@@ -16,13 +16,13 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
     /// Asks for a wake whenever `node` may have changed: every commit whose
     /// dirty cone reaches it lists it in
     /// [`Invalidation::woken`](crate::Invalidation::woken).
-    pub fn subscribe(&mut self, node: NodeId) -> Result<(), Error<N::Error>> {
+    pub fn subscribe(&mut self, node: NodeId) -> Result<(), Error> {
         self.check(node)?;
         self.branch.subscribed.set(node.index(), true);
         Ok(())
     }
 
-    pub fn unsubscribe(&mut self, node: NodeId) -> Result<(), Error<N::Error>> {
+    pub fn unsubscribe(&mut self, node: NodeId) -> Result<(), Error> {
         self.check(node)?;
         self.branch.subscribed.set(node.index(), false);
         Ok(())
@@ -57,7 +57,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
     }
 
     /// Whether `node` is up to date at the current revision.
-    pub fn is_current(&self, node: NodeId) -> Result<bool, Error<N::Error>> {
+    pub fn is_current(&self, node: NodeId) -> Result<bool, Error> {
         self.check(node)?;
         Ok(!self.branch.marks[node.index()])
     }
@@ -82,7 +82,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
 
     /// The last displayable output, including a held formula but excluding
     /// an expired stale result.
-    pub fn peek(&self, node: NodeId) -> Result<Option<&V>, Error<N::Error>> {
+    pub fn peek(&self, node: NodeId) -> Result<Option<&V>, Error> {
         self.check(node)?;
         Ok(self.displayed(node.index()).map(|(value, _)| value))
     }
@@ -107,7 +107,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
     }
 
     /// `None` for an input.
-    pub fn mode(&self, node: NodeId) -> Result<Option<EvaluationMode>, Error<N::Error>> {
+    pub fn mode(&self, node: NodeId) -> Result<Option<EvaluationMode>, Error> {
         self.check(node)?;
         Ok(self
             .schema
@@ -117,9 +117,9 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
 
     /// A copy of the row at `key` of `source` in the committed snapshot:
     /// the entry holding it, as the source's layout says.
-    pub fn row(&self, source: SourceId, key: &K) -> Result<Option<R>, Error<N::Error>> {
+    pub fn row(&self, source: SourceId, key: &K) -> Result<Option<R>, StoreFault<N::Error>> {
         if source.index() >= self.branch.sources.len() {
-            return Err(Error::UnknownSource { source });
+            return Err(Error::UnknownSource { source }.into());
         }
         self.row_at(source.index(), key)
     }

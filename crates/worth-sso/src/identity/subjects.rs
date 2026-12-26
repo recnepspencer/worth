@@ -48,9 +48,7 @@ pub(crate) fn unhex(text: &str) -> Option<Vec<u8>> {
     (hex(&bytes) == text).then_some(bytes)
 }
 
-pub(crate) fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
-}
+pub(crate) use worth_query_host::encode_hex as hex;
 
 impl IdentityHome {
     /// Registers `subject` as a principal of the identity home, active,

@@ -52,7 +52,17 @@ impl fmt::Display for Error {
     }
 }
 
-impl std::error::Error for Error {}
+impl std::error::Error for Error {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        if let Self::Host(error) = self {
+            return Some(error.as_ref());
+        }
+        if let Self::Store(error) = self {
+            return Some(error.as_ref());
+        }
+        None
+    }
+}
 
 impl From<worth_query_host::Error> for Error {
     fn from(error: worth_query_host::Error) -> Self {

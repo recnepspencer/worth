@@ -129,7 +129,7 @@ fn reconcile<P: JobProgram, J: WorthJob>(
     if job != crate::JobId::of::<J>(probe.origin(), message.input())? {
         return Ok(ReconcileOutcome::ProvenNotExecuted);
     }
-    let probed = inner.settle(job, |run, now| Ok(run.probe(generation, now)))?;
+    let probed = inner.settle(job, |run, now| run.probe(generation, now))?;
     // The intakes no attempt it closed can record any more are retired
     // before the ledger may send the job again.
     Ok(match probed {

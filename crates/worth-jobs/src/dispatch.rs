@@ -78,7 +78,8 @@ where
         (branch, ordinal, self.principal())
     }
     fn stage(&mut self, run: JobRun, dispatch: &JobDispatch<J>) -> Result<(), Error> {
-        if self.record::<JobRun>(&dispatch.job().key()?)?.is_some() {
+        if let Some(existing) = self.record::<JobRun>(&dispatch.job().key()?)? {
+            existing.validate_state()?;
             return Err(Error::JobExists);
         }
         self.put_record(run)?;

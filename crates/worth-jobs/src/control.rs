@@ -26,7 +26,7 @@ impl<P: JobProgram> JobHost<P> {
                 d.require_branch_right(caller, run.origin(), ability)?;
             }
             run.cancel(now)?;
-            Ok(run.status())
+            run.status()
         })
     }
 

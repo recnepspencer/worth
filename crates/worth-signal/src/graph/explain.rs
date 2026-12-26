@@ -14,7 +14,7 @@ use crate::graph::node::NodeId;
 use crate::graph::regions::NoRegions;
 use crate::graph::source::SourceId;
 use crate::graph::Graph;
-use crate::Error;
+use crate::{Error, StoreFault};
 
 /// Where a node read occurred in the declaration.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -127,7 +127,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
         }
     }
 
-    pub fn explain(&self, node: NodeId) -> Result<Explanation<K, G>, Error<N::Error>> {
+    pub fn explain(&self, node: NodeId) -> Result<Explanation<K, G>, StoreFault<N::Error>> {
         self.check(node)?;
         let slot = self
             .branch
@@ -154,7 +154,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
     /// Why `node` last changed: the chain from it, through the most recent
     /// change among the reads of each link, down to the write that started
     /// it.
-    pub fn why_changed(&self, node: NodeId) -> Result<Vec<Cause<K, G>>, Error<N::Error>> {
+    pub fn why_changed(&self, node: NodeId) -> Result<Vec<Cause<K, G>>, StoreFault<N::Error>> {
         self.check(node)?;
         let mut chain = Vec::new();
         let mut visited = BTreeSet::new();
@@ -171,7 +171,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
         &self,
         node: usize,
         chain: &mut Vec<Cause<K, G>>,
-    ) -> Result<Option<usize>, Error<N::Error>> {
+    ) -> Result<Option<usize>, StoreFault<N::Error>> {
         let id = self.id(node);
         let slot = self
             .branch
@@ -259,7 +259,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
     }
 
     /// When the target of `dep` last changed in a way `dep` would see.
-    fn changed_at(&self, dep: &Dep<K, G>) -> Result<Stamp, Error<N::Error>> {
+    fn changed_at(&self, dep: &Dep<K, G>) -> Result<Stamp, StoreFault<N::Error>> {
         Ok(match dep {
             Dep::Node { node, tolerant, .. } => self.change_stamp(*node, *tolerant),
             // A removed row keeps no stamp; its removal shows as the read.
@@ -276,7 +276,11 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
         })
     }
 
-    fn reading(&self, dep: &Dep<K, G>, role: ReadRole) -> Result<Reading<K, G>, Error<N::Error>> {
+    fn reading(
+        &self,
+        dep: &Dep<K, G>,
+        role: ReadRole,
+    ) -> Result<Reading<K, G>, StoreFault<N::Error>> {
         Ok(match dep {
             Dep::Node {
                 node,

@@ -194,7 +194,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
     pub(super) fn admit_crossings(
         &self,
         crossings: &[(SourceId, Vec<Crossing<G>>)],
-    ) -> Result<(), Error<N::Error>> {
+    ) -> Result<(), Error> {
         let sources = self.branch.sources.len();
         match crossings.iter().find(|(s, _)| s.index() >= sources) {
             Some((source, _)) => Err(Error::UnknownSource { source: *source }),
@@ -249,7 +249,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
         source: SourceId,
         enter: impl Fn(&G::Cover) -> bool,
         mut each: impl FnMut(NodeId, &G::Region),
-    ) -> Result<usize, Error<N::Error>> {
+    ) -> Result<usize, Error> {
         let readers = self.source_state(source.index())?.regions.tree();
         let Ok(entered) = readers.visit(
             ..,
@@ -265,7 +265,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
         source: SourceId,
         change: &Crossing<G>,
         mut each: impl FnMut(usize),
-    ) -> Result<(), Error<N::Error>> {
+    ) -> Result<(), Error> {
         let state = self.source_state(source.index())?;
         let Ok(_) = state.regions.crossed(change, |(node, _), _| each(*node));
         Ok(())

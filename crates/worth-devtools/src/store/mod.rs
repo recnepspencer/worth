@@ -13,6 +13,7 @@ use std::sync::Arc;
 use worth_query_host::HomeId;
 use worth_store::{
     BlobId, Error as StoreError, Media, PageRef, ReclaimLimits, Recovery, Store, StoreConfig,
+    BLOB_CHUNK_BYTES, MANIFEST_NAME, WAL_DIR,
 };
 
 pub use reports::{
@@ -22,13 +23,6 @@ pub use reports::{
 
 use crate::error::Error;
 use overlay::{fingerprint, OverlayMedia};
-
-/// The store's documented layout: its manifest and WAL segments. Blobs are
-/// inspected only through the blob store's own census and listings.
-const MANIFEST: &str = "manifest";
-const WAL: &str = "wal";
-/// The bytes of every blob chunk but a blob's last.
-const CHUNK_BYTES: u64 = 64 * 1024;
 
 /// One home's store directory, inspected without being changed.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -65,14 +59,14 @@ impl StoreDirectory {
         let (roots, pages, page_bytes, _) = walk_pages(&opened);
         let media = opened.media.as_ref();
         let mut wal_segments = Vec::new();
-        for name in media.list(WAL)? {
-            let name = format!("{WAL}/{name}");
+        for name in media.list(WAL_DIR)? {
+            let name = format!("{WAL_DIR}/{name}");
             let bytes = media.stat(&name)?.unwrap_or(0);
             wal_segments.push(Artifact { name, bytes });
         }
         Ok(StoreInspection {
             recovery: summary(&opened),
-            manifest_bytes: media.stat(MANIFEST)?.unwrap_or(0),
+            manifest_bytes: media.stat(MANIFEST_NAME)?.unwrap_or(0),
             wal_segments,
             page_roots: roots,
             pages,
@@ -188,7 +182,8 @@ impl StoreDirectory {
     /// page, reporting each corrupt one.
     pub fn scrub(&self, max_bytes_per_step: u64) -> Result<ScrubRun, Error> {
         let opened = self.open()?;
-        let chunks = usize::try_from(max_bytes_per_step / CHUNK_BYTES)
+        let chunk_bytes = u64::try_from(BLOB_CHUNK_BYTES).unwrap_or(u64::MAX);
+        let chunks = usize::try_from(max_bytes_per_step / chunk_bytes)
             .unwrap_or(usize::MAX)
             .max(1);
         let mut run = scrub_pass(&opened, chunks)?;
@@ -205,7 +200,7 @@ impl StoreDirectory {
             });
         }
         let media = Arc::new(OverlayMedia::new(&self.path));
-        if media.stat(MANIFEST)?.is_none() {
+        if media.stat(MANIFEST_NAME)?.is_none() {
             return Err(Error::NotAStore {
                 path: self.path.display().to_string(),
             });

@@ -57,20 +57,22 @@ fn bound_parts_reopen_a_churned_graph_declared_in_another_order() {
 
     let mut doubled = binding.clone();
     doubled.insert(late_live, reopened.level);
-    let refused = Err(Error::InvalidSettled {
+    let refused = Err(worth_signal::StoreFault::Domain(Error::InvalidSettled {
         node: reopened.level,
-    });
+    }));
     assert_eq!(cold.hydrate_settled_as(parts.clone(), &doubled), refused);
     let mut partial = binding.clone();
     partial.remove(&late_live);
-    let refused = Err(Error::InvalidSettled { node: late_live });
+    let refused = Err(worth_signal::StoreFault::Domain(Error::InvalidSettled {
+        node: late_live,
+    }));
     assert_eq!(cold.hydrate_settled_as(parts.clone(), &partial), refused);
     let mut swapped = binding.clone();
     swapped.insert(ledger.history, reopened.signed);
     swapped.insert(ledger.signed, reopened.history);
-    let refused = Err(Error::InvalidSettled {
+    let refused = Err(worth_signal::StoreFault::Domain(Error::InvalidSettled {
         node: reopened.history,
-    });
+    }));
     assert_eq!(cold.hydrate_settled_as(parts.clone(), &swapped), refused);
 
     cold.hydrate_settled_as(parts, &binding).expect("hydrate");

@@ -270,35 +270,7 @@ pub(crate) fn encode_signature(bytes: &[u8]) -> String {
 pub(crate) fn reply<T>(received: Result<T, Error>) -> Response<Bytes> {
     let status = match received {
         Ok(_) => StatusCode::OK,
-        Err(Error::WebhookRefused) => StatusCode::UNAUTHORIZED,
-        Err(Error::DeliveryOutsideWindow) => StatusCode::BAD_REQUEST,
-        Err(Error::BodyTooLarge) => StatusCode::PAYLOAD_TOO_LARGE,
-        Err(
-            Error::Home(_)
-            | Error::Signing(_)
-            | Error::Codec(_)
-            | Error::LeaseRefused
-            | Error::LeaseExpired
-            | Error::StaleAttempt
-            | Error::JobEnded
-            | Error::RefusedAuthority
-            | Error::StagingFull
-            | Error::StagingOverPrivileged
-            | Error::QuorumRequired
-            | Error::UnknownIntake
-            | Error::JobExists
-            | Error::UnknownJob
-            | Error::UnknownWebhook
-            | Error::IngressOverPrivileged
-            | Error::InvalidProgress
-            | Error::InvalidConfig
-            | Error::ManifestRefused
-            | Error::PluginOverPrivileged
-            | Error::PluginConflict
-            | Error::PluginInactive
-            | Error::UnknownPlugin
-            | Error::UndeclaredRoute,
-        ) => StatusCode::SERVICE_UNAVAILABLE,
+        Err(error) => error.spec().webhook,
     };
     let mut response = Response::new(Bytes::new());
     *response.status_mut() = status;

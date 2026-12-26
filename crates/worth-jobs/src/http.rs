@@ -26,13 +26,17 @@ pub const HEARTBEAT_PATH: &str = "/jobs/heartbeat";
 const MAX_LEASE_BYTES: usize = 8192;
 
 /// A heartbeat, or acknowledgement once the worker has stopped.
-// v2-guard: plain-data
 #[derive(WorthBinaryValue)]
 #[worth(namespace = "worth.jobs.heartbeat")]
-pub struct JobHeartbeat {
-    pub lease: InlineBytes,
-    pub progress: Option<crate::JobProgress>,
-    pub acknowledge_cancel: bool,
+#[repr(u8)]
+pub enum JobHeartbeat {
+    /// Renew the lease and optionally report monotone progress.
+    Progress {
+        lease: InlineBytes,
+        progress: Option<crate::JobProgress>,
+    } = 0,
+    /// Acknowledge cancellation once the worker has stopped.
+    CancelAck { lease: InlineBytes } = 1,
 }
 
 /// Where completions are posted.
@@ -154,17 +158,21 @@ impl<P: JobProgram> JobCompletions<P> {
 
     fn heartbeat(&self, body: &[u8]) -> Result<Bytes, Error> {
         let request = decode_admitted::<JobHeartbeat>(body, DecodeBudget::STORED)?;
+        let (lease, progress, cancel_ack) = match request {
+            JobHeartbeat::Progress { lease, progress } => (lease, progress, false),
+            JobHeartbeat::CancelAck { lease } => (lease, None, true),
+        };
         let token = self
             .host
-            .verify(&SignedJobLease::from_bytes(request.lease.as_bytes()))?;
+            .verify(&SignedJobLease::from_bytes(lease.as_bytes()))?;
         if !self.kinds.contains_key(&token.kind()) {
             return Err(Error::LeaseRefused);
         }
-        if request.acknowledge_cancel {
+        if cancel_ack {
             self.host.acknowledge_cancel(&token)?;
             return Ok(Bytes::new());
         }
-        match self.host.heartbeat(&token, request.progress)? {
+        match self.host.heartbeat(&token, progress)? {
             crate::Heartbeat::Renewed(lease) => Ok(Bytes::copy_from_slice(lease.as_bytes())),
             crate::Heartbeat::Cancelling => Ok(Bytes::new()),
         }
@@ -239,38 +247,9 @@ fn reply(admitted: Result<JobAdmission, Error>) -> Response<Bytes> {
 fn worker_reply(answer: Result<Bytes, Error>) -> Response<Bytes> {
     let (status, body) = match answer {
         Ok(bytes) => (StatusCode::OK, bytes),
-        Err(error) => (refusal(&error), Bytes::new()),
+        Err(error) => (error.spec().worker, Bytes::new()),
     };
     let mut response = Response::new(body);
     *response.status_mut() = status;
     response
-}
-
-fn refusal(error: &Error) -> StatusCode {
-    match error {
-        Error::BodyTooLarge => StatusCode::PAYLOAD_TOO_LARGE,
-        Error::Codec(_) | Error::InvalidProgress => StatusCode::BAD_REQUEST,
-        Error::LeaseRefused => StatusCode::UNAUTHORIZED,
-        Error::RefusedAuthority => StatusCode::FORBIDDEN,
-        Error::LeaseExpired | Error::StaleAttempt | Error::JobEnded => StatusCode::CONFLICT,
-        Error::UnknownJob => StatusCode::NOT_FOUND,
-        Error::Home(_)
-        | Error::Signing(_)
-        | Error::StagingFull
-        | Error::StagingOverPrivileged
-        | Error::QuorumRequired
-        | Error::UnknownIntake
-        | Error::JobExists
-        | Error::WebhookRefused
-        | Error::DeliveryOutsideWindow
-        | Error::UnknownWebhook
-        | Error::IngressOverPrivileged
-        | Error::InvalidConfig
-        | Error::ManifestRefused
-        | Error::PluginOverPrivileged
-        | Error::PluginConflict
-        | Error::PluginInactive
-        | Error::UnknownPlugin
-        | Error::UndeclaredRoute => StatusCode::SERVICE_UNAVAILABLE,
-    }
 }

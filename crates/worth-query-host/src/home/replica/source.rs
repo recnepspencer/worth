@@ -19,7 +19,10 @@ impl Routes {
     }
 
     fn advance(&mut self) -> Result<(), Error> {
-        self.generation = self.generation.checked_add(1).ok_or(Error::ReplicaRole)?;
+        self.generation = self
+            .generation
+            .checked_add(1)
+            .ok_or(worth_store::Error::ReplicaRole)?;
         self.busy = false;
         Ok(())
     }
@@ -65,7 +68,7 @@ impl Routes {
         if held.is_some_and(|h| h.base) {
             return Ok(());
         }
-        Err(Error::OutsideCoverage)
+        Err(worth_store::Error::OutsideCoverage.into())
     }
 
     pub(super) fn delegates(&self, point: ReplicaPoint) -> bool {
@@ -95,10 +98,10 @@ impl<P> ReplicaSource<'_, P> {
             let mut routes = core.replica.lock()?;
             if let Some(route) = via {
                 if !routes.active(route) {
-                    return Err(Error::ReplicaRole);
+                    return Err(Error::from(worth_store::Error::ReplicaRole));
                 }
             } else if point.is_some() && routes.connection.upgrade().is_some() {
-                return Err(Error::ReplicaRole);
+                return Err(Error::from(worth_store::Error::ReplicaRole));
             }
             if let Some(point) = point {
                 routes.confirm(self.binding, point, None)?;
@@ -125,18 +128,21 @@ impl<P> ReplicaSource<'_, P> {
         });
         let mut routes = core.replica.lock()?;
         if routes.generation != generation {
-            return Err(Error::ReplicaRole);
+            return Err(Error::from(worth_store::Error::ReplicaRole));
         }
         routes.busy = false;
         if routes.cursor != before || via.is_some_and(|route| !routes.active(route)) {
-            return Err(Error::ReplicaRole);
+            return Err(Error::from(worth_store::Error::ReplicaRole));
         }
-        if matches!(result, Err(Error::OutsideCoverage)) {
+        if matches!(
+            result,
+            Err(Error::Store(ref error)) if **error == worth_store::Error::OutsideCoverage
+        ) {
             routes.reset()?;
         }
         let (cursor, packet) = result?;
         if cursor.binding() != self.binding {
-            return Err(Error::ReplicaRole);
+            return Err(Error::from(worth_store::Error::ReplicaRole));
         }
         routes.cursor = Some(cursor);
         Ok(packet)

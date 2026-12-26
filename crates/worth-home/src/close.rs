@@ -41,9 +41,7 @@ impl Home {
         pass: &GatePass<Op>,
     ) -> Result<WriterGuard<'_>, Error> {
         if self.store().is_snapshot() {
-            return Err(Error::Store(worth_store::Error::InvalidConfig {
-                reason: "read-only snapshot",
-            }));
+            return Err(Error::Store(worth_store::Error::ReadOnlySnapshot));
         }
         let writer = self.writer()?;
         pass.recheck(&self.shared.admission)?;

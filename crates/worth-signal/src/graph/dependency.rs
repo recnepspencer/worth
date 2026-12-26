@@ -9,7 +9,7 @@ use crate::graph::bounds::{GraphKey, GraphRow, GraphStore, GraphValue};
 use crate::graph::source::{SourceId, SourceState};
 use crate::graph::Graph;
 use crate::kernel::{still_holds, Check};
-use crate::Error;
+use crate::{Error, StoreFault};
 
 /// Keep the three range keys out of every point dependency. Consecutive
 /// evaluations over the same interval can share these immutable bounds.
@@ -138,7 +138,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
         dep: &Dep<K, G>,
         wave: Option<&super::wave::Wave<'_, K, R>>,
         at: usize,
-    ) -> Result<Holds, Error<N::Error>> {
+    ) -> Result<Holds, StoreFault<N::Error>> {
         let check = match dep {
             Dep::Node {
                 node,
@@ -184,10 +184,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
 
     /// The committed state of `source`. Sources are never removed, so a
     /// source a dependency or an admitted id names is always found.
-    pub(crate) fn source_state(
-        &self,
-        source: usize,
-    ) -> Result<&SourceState<K, R, N, G>, Error<N::Error>> {
+    pub(crate) fn source_state(&self, source: usize) -> Result<&SourceState<K, R, N, G>, Error> {
         self.branch.sources.get(source).ok_or(Error::UnknownSource {
             source: SourceId::new(source),
         })
@@ -213,25 +210,25 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
         &self,
         source: usize,
         key: &K,
-    ) -> Result<Option<Stamp>, Error<N::Error>> {
+    ) -> Result<Option<Stamp>, StoreFault<N::Error>> {
         let state = self.source_state(source)?;
         let layout = state.layout;
         let entry = state
             .rows
             .get(&layout.entry(key))
-            .map_err(Error::SourceRead)?;
+            .map_err(StoreFault::Storage)?;
         Ok(entry.and_then(|row| layout.part(&row, key)))
     }
 
     /// A copy of the entry holding `key` in the committed snapshot; `None`
     /// if it holds no row for `key`.
-    pub(crate) fn row_at(&self, source: usize, key: &K) -> Result<Option<R>, Error<N::Error>> {
+    pub(crate) fn row_at(&self, source: usize, key: &K) -> Result<Option<R>, StoreFault<N::Error>> {
         let state = self.source_state(source)?;
         let layout = state.layout;
         let entry = state
             .rows
             .get(&layout.entry(key))
-            .map_err(Error::SourceRead)?;
+            .map_err(StoreFault::Storage)?;
         Ok(entry
             .filter(|row| layout.part(row, key).is_some())
             .map(|row| R::clone(&row)))
@@ -242,8 +239,8 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
         source: usize,
         low: &K,
         high: &K,
-    ) -> Result<CountAndMaxStamp, Error<N::Error>> {
+    ) -> Result<CountAndMaxStamp, StoreFault<N::Error>> {
         let rows = &self.source_state(source)?.rows;
-        rows.range_summary(low..=high).map_err(Error::SourceRead)
+        rows.range_summary(low..=high).map_err(StoreFault::Storage)
     }
 }

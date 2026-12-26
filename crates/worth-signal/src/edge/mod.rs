@@ -4,16 +4,18 @@
 //!
 //! [`EdgeGraph`] owns the ceremony a graph without MVCC snapshots needs:
 //! its own commit sequence, a serial settlement and a clock that only
-//! moves forward. [`ObligationPool`] and an [`Aged`] [`FlightTable`] build
-//! on it. A table under [`Once`] needs neither: `election` decides who leads
-//! and who may wait.
+//! moves forward. [`ObligationPool`] and [`FlightTable`] build on it.
+//! [`OnceFlightTable`] needs neither: `election` decides who leads and who
+//! may wait.
 
 mod election;
 mod flight;
 mod pool;
 
 pub use election::{Landing, Lineage};
-pub use flight::{Aged, FlightLook, FlightPolicy, FlightTable, FlightTicket, Joined, Once};
+pub use flight::{
+    FlightLook, FlightPolicy, FlightTable, FlightTicket, Joined, OnceFlightTable, OnceFlightTicket,
+};
 pub use pool::{Obligation, ObligationPool, ObligationTicket};
 
 use worth_exec::{
@@ -79,12 +81,13 @@ impl<V: GraphValue> EdgeGraph<V> {
             .next_commit()
             // The sequence is the graph's logical clock: it never wraps.
             .map_err(|_| Error::TimeOverflow)?;
-        self.graph.commit(stamp, batch).map(drop)
+        self.graph.commit(stamp, batch)?;
+        Ok(())
     }
 
     /// Settles every dirty node: what changed, what to start and cancel.
     pub fn settle(&mut self) -> Result<SettleReport<V>, Error> {
-        self.graph.settle_eager(&serial())
+        Ok(self.graph.settle_eager(&serial())?)
     }
 
     /// [`EdgeGraph::commit`], then [`EdgeGraph::settle`], with nothing
@@ -131,7 +134,7 @@ impl<V: GraphValue> EdgeGraph<V> {
     /// The output of `node`, settling it and what it reads first. Only the
     /// next [`EdgeGraph::settle`] starts work it demands.
     pub fn get(&mut self, node: NodeId) -> Result<Option<&V>, Error> {
-        self.graph.get(node, &serial())
+        Ok(self.graph.get(node, &serial())?)
     }
 
     /// Whether an attempt of the async `node` is running.

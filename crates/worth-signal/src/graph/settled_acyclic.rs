@@ -12,9 +12,7 @@ use crate::Error;
 /// evaluation reads a node downstream of itself. Only reads between nodes
 /// of the parts can close one: a node outside them that a hydrated node
 /// reads was admitted before, so reads none of them.
-pub(super) fn acyclic<K, V, G: RegionLaw, E>(
-    nodes: &[SettledNode<K, V, G>],
-) -> Result<(), Error<E>> {
+pub(super) fn acyclic<K, V, G: RegionLaw>(nodes: &[SettledNode<K, V, G>]) -> Result<(), Error> {
     let at: BTreeMap<usize, usize> = nodes
         .iter()
         .enumerate()

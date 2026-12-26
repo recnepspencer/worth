@@ -20,7 +20,7 @@ use crate::graph::hot::Hot;
 use crate::graph::obligation::ObligationTable;
 use crate::graph::Graph;
 use crate::time::{TemporalState, Tick};
-use crate::Error;
+use crate::{Error, StoreFault};
 
 /// One node as it stood before a settlement first changed it. The output,
 /// anchor and reads are kept once replaced; `None` means not replaced.
@@ -119,11 +119,14 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
     pub(crate) fn conclude<T>(
         &mut self,
         savepoint: Savepoint<V>,
-        result: Result<T, Error<N::Error>>,
-    ) -> Result<T, Error<N::Error>> {
+        result: Result<T, StoreFault<N::Error>>,
+    ) -> Result<T, StoreFault<N::Error>> {
         self.branch.scratch.journaling = false;
         let mut undo = std::mem::take(&mut self.branch.scratch.undo);
-        if matches!(&result, Err(error) if !matches!(error, Error::Work(_))) {
+        if matches!(
+            &result,
+            Err(error) if !matches!(error, StoreFault::Domain(Error::Work(_)))
+        ) {
             while let Some(entry) = undo.pop() {
                 self.restore(entry);
             }

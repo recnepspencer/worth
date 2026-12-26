@@ -7,7 +7,9 @@
 //! administers a branch, and, for a staged plugin, any right to write
 //! `MAIN`. Its canonical bytes are what a publisher signs, under ML-DSA-65
 //! and Ed25519 together, and what the home keeps.
-use worth_query_host::{Ability, Derivation, Domain, GrantTarget, PurposeId, Rights, MAIN};
+use worth_query_host::{
+    plugin_forbidden_rights, Ability, Derivation, Domain, GrantTarget, PurposeId, Rights, MAIN,
+};
 use worth_sso::{HybridSigningKey, HybridVerifyingKey};
 use worth_value::{decode_admitted, encode_column, InlineBytes};
 
@@ -27,10 +29,6 @@ const MAX_GRANTS: usize = 32;
 const MAX_LANES: usize = 64;
 const MAX_WEBHOOKS: usize = 16;
 
-/// Rights no plugin holds anywhere: each administers a branch, lands or
-/// approves a merge, or escapes the plugin's own data.
-const ADMIN: Rights =
-    Rights::BRANCH_LIFECYCLE.without(Rights::NONE.with(Ability::Enter).with(Ability::Commit));
 /// Rights a staged plugin never holds on `MAIN`.
 const WRITES_MAIN: Rights = Rights::NONE.with(Ability::Commit).with(Ability::Write);
 
@@ -326,7 +324,7 @@ impl PluginManifest {
 fn escalates(grant: &GrantSpec, staged: bool) -> bool {
     let on_main = grant.target == GrantTarget::Branch(MAIN);
     let holds = |rights: Rights| !grant.rights.intersect(rights).is_empty();
-    holds(ADMIN) || (staged && on_main && holds(WRITES_MAIN))
+    holds(plugin_forbidden_rights()) || (staged && on_main && holds(WRITES_MAIN))
 }
 
 fn provider_valid(provider: &str) -> bool {

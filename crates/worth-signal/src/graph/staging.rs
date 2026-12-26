@@ -13,7 +13,7 @@ use crate::graph::batch::{RowChange, Snapshot};
 use crate::graph::bounds::{GraphKey, GraphRow, GraphStore, GraphValue};
 use crate::graph::source::SourceId;
 use crate::graph::Graph;
-use crate::Error;
+use crate::{Error, StoreFault};
 
 /// One changed row, checked.
 pub(super) struct Staged<K> {
@@ -36,12 +36,12 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
         &self,
         stamp: Stamp,
         snapshots: &[Snapshot<K, R, N>],
-    ) -> Result<Vec<Staged<K>>, Error<N::Error>> {
+    ) -> Result<Vec<Staged<K>>, StoreFault<N::Error>> {
         let mut sources: BTreeMap<usize, (&Snapshot<K, R, N>, BTreeMap<K, Fate>)> = BTreeMap::new();
         for snapshot in snapshots {
             let source = snapshot.source;
             if source.index() >= self.branch.sources.len() {
-                return Err(Error::UnknownSource { source });
+                return Err(Error::UnknownSource { source }.into());
             }
             let (last, fates) = sources
                 .entry(source.index())
@@ -65,10 +65,10 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
         snapshot: &Snapshot<K, R, N>,
         fates: BTreeMap<K, Fate>,
         staged: &mut Vec<Staged<K>>,
-    ) -> Result<(), Error<N::Error>> {
-        let mismatch = Error::SnapshotMismatch {
+    ) -> Result<(), StoreFault<N::Error>> {
+        let mismatch = StoreFault::Domain(Error::SnapshotMismatch {
             source: SourceId::new(source),
-        };
+        });
         let state = self.source_state(source)?;
         let (old, new) = (&state.rows, &snapshot.rows);
         let newest = new.summary().max_stamp();
@@ -77,8 +77,8 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
         }
         let layout = state.layout;
         let entry_of = |rows: &PTree<K, R, CountAndMaxStamp, N>, key: &K| {
-            let entry = rows.get(&layout.entry(key)).map_err(Error::SourceRead)?;
-            Ok::<_, Error<N::Error>>(entry.map(|row| (row.stamp(), layout.part(&row, key))))
+            let entry = rows.get(&layout.entry(key)).map_err(StoreFault::Storage)?;
+            Ok::<_, StoreFault<N::Error>>(entry.map(|row| (row.stamp(), layout.part(&row, key))))
         };
         // A write stamps its entry; so does removing a part of an entry that
         // stays.

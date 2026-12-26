@@ -5,7 +5,11 @@
 //! an hour and refresh only when a caller moves the clock there, with no
 //! thread of their own.
 use super::{ProviderRequest, Transport};
-use crate::{wire::json::Json, Error};
+use crate::{
+    policy::{InteropAlg, JwkKeyEncoding},
+    wire::json::Json,
+    Error,
+};
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use std::{collections::BTreeMap, num::NonZeroU32, sync::Arc};
 use worth_http::{SingleFlight, Unserved};
@@ -39,12 +43,11 @@ const fn secs(n: u64) -> TickSpan {
     }
 }
 
-/// A provider's signing key.
+/// A provider's signing key, tagged by the algorithm whose descriptor parsed it.
 #[derive(Debug, PartialEq)]
-pub(crate) enum Jwk {
-    /// An uncompressed P-256 point.
-    Es256(Vec<u8>),
-    Ed25519(Vec<u8>),
+pub(crate) struct Jwk {
+    pub alg: InteropAlg,
+    pub public_key: Vec<u8>,
 }
 
 /// Where a provider sends users, where it redeems codes, and its keys.
@@ -139,18 +142,38 @@ fn keys(set: &Json) -> BTreeMap<String, Jwk> {
     for jwk in listed {
         let text = |name: &str| jwk.get(name).and_then(Json::as_str);
         let bytes = |name: &str| text(name).and_then(|t| URL_SAFE_NO_PAD.decode(t).ok());
-        let (key, alg) = match (text("kty"), text("crv"), bytes("x"), jwk.get("y")) {
-            (Some("EC"), Some("P-256"), Some(x), Some(_)) => match bytes("y") {
-                Some(y) if x.len() == 32 && y.len() == 32 => {
-                    (Jwk::Es256([&[4][..], &x, &y].concat()), "ES256")
-                }
-                Some(_) | None => continue,
-            },
-            (Some("OKP"), Some("Ed25519"), Some(x), None) if x.len() == 32 => {
-                (Jwk::Ed25519(x), "EdDSA")
-            }
-            _ => continue,
+        let (Some(kty), Some(crv)) = (text("kty"), text("crv")) else {
+            continue;
         };
+        let Some(desc) = InteropAlg::from_jwk(kty, crv) else {
+            continue;
+        };
+        let public_key = match desc.jwk_encoding {
+            JwkKeyEncoding::EcUncompressed => {
+                let coord = (desc.public_key_len - 1) / 2;
+                let (Some(x), Some(y)) = (bytes("x"), bytes("y")) else {
+                    continue;
+                };
+                if x.len() != coord || y.len() != coord {
+                    continue;
+                }
+                [&[4][..], &x, &y].concat()
+            }
+            JwkKeyEncoding::OkpRaw => {
+                let (Some(x), None) = (bytes("x"), jwk.get("y")) else {
+                    continue;
+                };
+                if x.len() != desc.public_key_len {
+                    continue;
+                }
+                x
+            }
+        };
+        let key = Jwk {
+            alg: desc.alg,
+            public_key,
+        };
+        let alg = desc.wire_name;
         let absent_or = |name: &str, fits: &dyn Fn(&Json) -> bool| jwk.get(name).is_none_or(fits);
         let verifies = |ops: &Json| {
             let Json::Array(ops) = ops else { return false };

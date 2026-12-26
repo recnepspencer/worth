@@ -299,7 +299,10 @@ fn malformed_parts_are_refused_with_nothing_changed() {
         let before = cold.graph.export_settled();
         let mut bad = parts.clone();
         corrupt(&mut bad);
-        assert_eq!(cold.graph.hydrate_settled(bad), Err(refusal));
+        assert_eq!(
+            cold.graph.hydrate_settled(bad),
+            Err(worth_signal::StoreFault::Domain(refusal))
+        );
         assert_eq!(
             cold.graph.export_settled(),
             before,
@@ -318,7 +321,10 @@ fn malformed_parts_are_refused_with_nothing_changed() {
     // Hydrating twice finds the input read by evaluated nodes.
     let mut cold = reopened(&live, 2);
     cold.graph.hydrate_settled(parts.clone()).expect("hydrate");
-    assert_eq!(cold.graph.hydrate_settled(parts), Err(invalid(live.price)));
+    assert_eq!(
+        cold.graph.hydrate_settled(parts),
+        Err(worth_signal::StoreFault::Domain(invalid(live.price)))
+    );
 }
 
 /// Applies `change` to every read of node `at` of `parts`.
@@ -341,11 +347,21 @@ fn parts_over_rows_that_moved_since_are_refused() {
     let gone = moved(|rows| {
         rows.remove(1);
     });
-    assert_eq!(gone, Err(Error::InvalidSettled { node: live.name }));
+    assert_eq!(
+        gone,
+        Err(worth_signal::StoreFault::Domain(Error::InvalidSettled {
+            node: live.name
+        }))
+    );
     let rescanned = moved(|rows| {
         rows.put(12, 0);
     });
-    assert_eq!(rescanned, Err(Error::InvalidSettled { node: live.band }));
+    assert_eq!(
+        rescanned,
+        Err(worth_signal::StoreFault::Domain(Error::InvalidSettled {
+            node: live.band
+        }))
+    );
     // A row nothing read may have moved.
     assert_eq!(
         moved(|rows| {
