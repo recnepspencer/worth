@@ -92,7 +92,7 @@ pub use view::{
     AuthorityPosture, CausalField, ClassOwner, CommitLog, DerivedCauseTree, DisclosedCommit,
     DisclosedFields, EdgeChangeKind, EdgeDiff, EntityLineage, ExpectedSharingToken, FieldMerge,
     ImpactReport, LandedEdge, LandedOwner, LandedRow, ReadView, Reader, RevealAuthorization,
-    RevealRequest, RowDiff, StepUp, WatchFootprint,
+    RevealRequest, RowDiff, Selector, SelectorSource, StepUp, WatchFootprint,
 };
 pub use walks::{WalkLimit, Walked};
 pub use worth_ptree::Aabb;
@@ -121,7 +121,8 @@ pub use git::{
     commit_id, merge_rows, only_holder_scopes, reconcile_holders, restore_name, settle_dead_name,
     CommitGraph, CommitNode, Execution, MergeOutcome, MergeSides, SharedCounters, Snapshot,
 };
-pub use indexes::{text_policy, InversePredicates};
+pub use indexes::text_policy;
+pub use regions::RowRegions;
 mod keyed;
 pub use keyed::{retention_watermark, validate_keyed_row, KeyDecision, NEVER_RETIRED};
 pub use lifecycle::{

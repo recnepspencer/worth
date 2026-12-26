@@ -1,4 +1,33 @@
-# Indexed Live equality dispatch
+# Live query fan-out
+
+A live page, group or fold selects one necessary predicate in declaration
+order within each priority. A window in a fixed partition comes first,
+then equality or membership, a window across partitions, a range bounded
+on both sides, and a one-sided range. Membership lists longer than 64
+distinct keys use a single inclusive envelope. The full matcher rejects
+any extra candidates. Only open fields participate.
+
+Each branch groups destinations by table, reader, source and authority
+posture. A region index finds the union touched by the disclosed images
+at both heads. A move between keys reaches each destination once. A change
+to another displayed field still reaches the matching key. A hidden row
+has no image. An undecidable position goes to every destination in its
+group, while the other positions keep their own matches. The release
+fence decides what is visible. Permission interrupts run independently.
+
+Sample `home.diagnostics().live_dispatch()` before and after a publication.
+The difference in `judged` counts distinct query footprints submitted to
+the judge. `widened` counts destinations included because a position or
+posture was uncertain. Both totals are operator-only and start at open.
+Neither appears in a principal's `LiveStats`.
+
+The [routing tests](../crates/worth-query-host/tests/suite/live_queries/routing.rs)
+hold 1,000 disjoint pages for a single reader. The previous dispatcher
+judged 1,000 for each of text, ranges and boxes. Each now judges one.
+The [floor test](../crates/worth-query-host/tests/suite/spatial_partition/live_windows.rs)
+uses 100 readers of one floor and checks that only one window is judged.
+
+## Historical integer equality measurements
 
 A rank edit with 10,000 distinct codes now visits one destination in
 both layouts. The earlier [measurement and ceiling](#original-measurement-at-0c866023ff)
@@ -89,25 +118,12 @@ At 1,000 interests, median **ten**-commit times for walk → indexed were
 and 2.55 → 1.18 ms with one extra ordinary page. The optimization targets
 large disjoint sets. The broad cases still pay for each affected window.
 
-## Reproducing indexed traversal
+## Reproducing dispatch counts
 
-Use the fixture and rank assertions below. For the new implementation
-count the entries of `matched.destinations` and the successful interest
-lookups in `Home::notify_live` before footprint judgment. Count explicit
-broad visits by `interest.range.is_none()` and row fallback by full or
-shared coverage. In `Matches::route` count the rows in each group and
-in `InversePredicates::stab` count callback entries and returned nodes.
-Keep probes in a disposable build. Compare to the exhaustive source at
-`a2a930d727`. Use one edit for the counting allocator, and run the same
-fixture without instrumentation for timing. Repeat with all pages bound
-to code 1, one additional ordinary query, and the account hidden.
-
-Explicit aspect ranges remain a separate branch-wide traversal. Even
-a miss without a footprint must settle disclosure to preserve lag on
-failure. A posture transition may rekey every row posting on a watch.
-This fixture does not time either cost, cold reopen, checkpoint depth,
-multiple readers, HTTP dispatch or socket fan-out. No wall-clock gate
-or overall logarithmic commit bound follows from these measurements.
+Run `cargo nextest run -p worth-query-host -E 'test(live_queries::routing) | test(live_windows)'`.
+Keep every handle alive and poll once before measuring the next edit.
+The operator counts describe scheduling work. The historical timings above
+do not establish a wall-clock bound for the current dispatcher.
 
 ## Delivery interrupts
 
@@ -219,26 +235,3 @@ reopen, HTTP slots or socket fan-out. No timing threshold runs in CI.
 Run the [host scenario](../crates/worth-query-host/tests/suite/live_footprints/wakes.rs)
 with `cargo nextest run --locked -j 4 -p worth-query-host -E 'test(a_parameter_move_leaves)'`.
 It checks watch counts and delivery through public APIs at 2, 10 and 100.
-For internal counts use a disposable source copy with that fixture:
-
-1. Open pages in descending code order, independently or through one
-   `viewer.live_streams()`. Set `HomeConfig::live_capacity` as above.
-   Poll each once before measurement. Keep every handle alive.
-2. In `worth-home/src/live.rs`, count each branch-matched watch
-   and each inner loop entry **before** `matched.candidates`. Count
-   nonempty slices, calls to `disclosed_change` and window publications
-   separately. In `crates/worth-home/src/live/range.rs` count groups at `hits.route` and
-   unique IDs in `hits.by_watch`. In `indexes/inverse.rs` record the
-   return value of `IntervalIndex::stab` and the length of its hit vector.
-   Wrap the edit in `signal_perf_court::allocations_during` in the court.
-3. Remove the probes. At capacity one, set successive ranks 2 through
-   201. Poll code 1 after each commit. Check the ID, sole rank field and
-   value each time. Poll every other page after the first edit and check
-   all pages again at the end. Require exactly 200 callbacks, evaluations
-   and patches on code 1 and zero on every other page.
-4. In a second disposable build, replace only the two loops after
-   `live.matched` with branch-checked lookups of the known watch and
-   interest. With no prior subscriptions these IDs are `(N-1, N-1)`
-   independently and `(0, N-1)` when shared. Keep candidate narrowing,
-   footprint judgment, disclosure, publication and callbacks intact.
-   Repeat step 3 with identical assertions. Discard the shortcut.

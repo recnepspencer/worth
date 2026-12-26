@@ -1,6 +1,9 @@
 {
   "imports": ["LiveFootprint"],
   "theorems": [
+    {"name": "LiveFootprint.uncertainty_covers_edits", "type": "∀ (key : Int) (old new : LiveFootprint.Endpoint), old ≠ new → LiveFootprint.routed key true old new = true"},
+    {"name": "LiveFootprint.routed_covers_judged", "type": "∀ (eligible uncertain moved : Bool) (old new : LiveFootprint.Side), LiveFootprint.fullJudge eligible uncertain moved old new = true → LiveFootprint.dispatches eligible uncertain moved old new = true"},
+    {"name": "LiveFootprint.routing_vector_conforms", "type": "LiveFootprint.routingTrace = LiveFootprint.routingVector"},
     {"name": "LiveFootprint.Dispatch.destination_bound", "type": "∀ d : LiveFootprint.Dispatch.Destination, d.1.toNat < 2^64 ∧ d.2.toNat < 2^64"},
     {"name": "LiveFootprint.Dispatch.registration_exact", "type": "∀ es : List LiveFootprint.Dispatch.Edit, LiveFootprint.Dispatch.Exact (LiveFootprint.Dispatch.registered es)"},
     {"name": "LiveFootprint.Dispatch.dispatch_equivalent", "type": "∀ (es : List LiveFootprint.Dispatch.Edit) (index : LiveFootprint.Dispatch.Lookup), LiveFootprint.Dispatch.Lawful (LiveFootprint.Dispatch.registered es) index → ∀ (b : Nat) (xs : List LiveFootprint.Dispatch.Position) (d : LiveFootprint.Dispatch.Destination) (p : LiveFootprint.Dispatch.Posting), (LiveFootprint.Dispatch.registered es).current d = some p → ∀ fp : Option LiveFootprint.Dispatch.Footprint, LiveFootprint.Dispatch.release (LiveFootprint.Dispatch.footprint fp p) (LiveFootprint.Dispatch.union index b xs d p) = LiveFootprint.Dispatch.release (LiveFootprint.Dispatch.footprint fp p) (LiveFootprint.Dispatch.scan b xs p)"},

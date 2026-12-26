@@ -1,0 +1,26 @@
+error[E0080]: evaluation panicked: overlaps requires a SpatialBox field
+ --> tests/suite/ui/overlap_on_number.rs:9:10
+  |
+9 | #[derive(WorthQuery)]
+  |          ^^^^^^^^^^ evaluation of `<Rooms as worth_query_decl::WorthQuery>::QUERY` failed inside this call
+  |
+note: inside `ParamDecl::overlaps::<Room, u64, 0>`
+ --> $RUST/core/src/panic.rs
+  |
+  = note: the failure occurred here
+  |
+ ::: $WORKSPACE/crates/worth-query-decl/src/decl/query.rs
+  |
+  | /         assert!(
+  | |             T::SHAPE.spatial_dimensions().is_some(),
+  | |             "overlaps requires a SpatialBox field"
+  | |         );
+  | |_________- in this macro invocation
+
+note: erroneous constant encountered
+ --> tests/suite/ui/overlap_on_number.rs:9:10
+  |
+9 | #[derive(WorthQuery)]
+  |          ^^^^^^^^^^
+  |
+  = note: this note originates in the derive macro `WorthQuery` (in Nightly builds, run with -Z macro-backtrace for more info)

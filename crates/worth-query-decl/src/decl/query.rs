@@ -13,13 +13,20 @@ use crate::{Error, FieldId, FieldRef};
 /// decides over disclosed values.
 pub use worth_authz::Comparison as CompareOp;
 
+/// Query predicates operate on disclosed values only.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ParamOp {
+    Compare(CompareOp),
+    Overlaps { partition: Option<u16> },
+}
+
 /// One query parameter bound to the field it compares with. The parameter
 /// and the field have the same type by construction.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ParamDecl {
     name: &'static str,
     field: FieldId,
-    op: CompareOp,
+    op: ParamOp,
 }
 
 impl ParamDecl {
@@ -31,8 +38,30 @@ impl ParamDecl {
         Self {
             name,
             field: field.id(),
-            op,
+            op: ParamOp::Compare(op),
         }
+    }
+
+    pub const fn overlaps<E: WorthEntity, T: FieldType, const I: u16>(
+        name: &'static str,
+        field: FieldRef<E, T, I>,
+        partition: Option<u16>,
+    ) -> Self {
+        assert!(
+            T::SHAPE.spatial_dimensions().is_some(),
+            "overlaps requires a SpatialBox field"
+        );
+        Self {
+            name,
+            field: field.id(),
+            op: ParamOp::Overlaps { partition },
+        }
+    }
+
+    pub const fn partition<E: WorthEntity, T: FieldType, const I: u16>(
+        field: FieldRef<E, T, I>,
+    ) -> u16 {
+        field.position()
     }
 
     pub const fn name(&self) -> &'static str {
@@ -44,7 +73,7 @@ impl ParamDecl {
         self.field
     }
 
-    pub const fn op(&self) -> CompareOp {
+    pub const fn op(&self) -> ParamOp {
         self.op
     }
 }

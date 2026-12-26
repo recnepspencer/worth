@@ -22,6 +22,10 @@ MODEL = "LiveFootprint.lean"
 
 # (label, production text (exactly once), mutant text)
 MUTANTS: list[tuple[str, str, str]] = [
+    ("route on the new value only", "moved || old.matchesRegion || new.matchesRegion\n\ndef fullJudge", "moved || new.matchesRegion\n\ndef fullJudge"),
+    ("skip undecidable positions", "!eligible || uncertain || moved", "!eligible || moved"),
+    ("crossed instead of touched", "moved || old.matchesRegion || new.matchesRegion\n\ndef fullJudge", "moved || (old.matchesRegion != new.matchesRegion)\n\ndef fullJudge"),
+    ("route on a withheld field", "!eligible || uncertain || moved", "uncertain || moved"),
     ("wrong shared sibling", "x = (d.1, d.2)", "x = (d.1, d.1)"),
     ("retire leaves a stale posting", "installed.erase p", "installed"),
     ("a stale posture prunes", "if v.stable == some held then", "if true then"),

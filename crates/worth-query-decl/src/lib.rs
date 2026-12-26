@@ -53,12 +53,12 @@ pub use decl::{
     EffectDecl, EffectPosture, Emits, EntityDecl, Evaluation, ExtractFn, ExtractorDecl, Formula,
     FormulaRead, FormulaRefusal, GroupIndex, IdentifiableRelation, IndexDecl, IndexKind,
     LineagePosture, LinkedInput, ManualCondition, MemoFootprint, NamedKind, NamingSchemeDecl,
-    OneOfDecl, Openness, OrderDecl, OwnerDecl, ParamDecl, ProducerDecl, QueryAuthority, QueryDecl,
-    QueryParam, RankOrder, RecordDecl, RecordPlacement, RelationDecl, Reproducibility, RowScope,
-    SplitRule, SplitsWith, StageFootprint, UniqueDecl, WorthAbilities, WorthAction, WorthAspect,
-    WorthBranch, WorthEntity, WorthExtractor, WorthIndex, WorthNamingScheme, WorthOwned,
-    WorthPrincipal, WorthProducer, WorthProjection, WorthQuery, WorthRecord, WorthRelation,
-    WritableField, Writes, WritesField,
+    OneOfDecl, Openness, OrderDecl, OwnerDecl, ParamDecl, ParamOp, ProducerDecl, QueryAuthority,
+    QueryDecl, QueryParam, RankOrder, RecordDecl, RecordPlacement, RelationDecl, Reproducibility,
+    RowScope, SplitRule, SplitsWith, StageFootprint, UniqueDecl, WorthAbilities, WorthAction,
+    WorthAspect, WorthBranch, WorthEntity, WorthExtractor, WorthIndex, WorthNamingScheme,
+    WorthOwned, WorthPrincipal, WorthProducer, WorthProjection, WorthQuery, WorthRecord,
+    WorthRelation, WritableField, Writes, WritesField,
 };
 pub use error::Error;
 pub use field::{

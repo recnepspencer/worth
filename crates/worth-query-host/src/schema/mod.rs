@@ -43,7 +43,7 @@ pub(crate) use formula::{check_written, evaluate, Written};
 pub(crate) use ids::{aspect_id, digest_u32_after_u64, digest_u64, empty_slot, holds};
 pub(crate) use index::{IndexPlan, LoweredIndex};
 pub(crate) use record::{AspectLayout, HomeLayout};
-pub(crate) use spatial::{bounds, grid};
+pub(crate) use spatial::{bounds, grid, Window};
 
 use crate::Error;
 

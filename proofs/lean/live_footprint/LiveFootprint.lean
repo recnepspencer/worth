@@ -1413,13 +1413,13 @@ Assumptions & Code-Path Map
   row, gaining one, or changing any of its read fields while it matches
   cannot be suppressed. predicate_batch_wakes lifts this to the union
   of candidates across any number of entity changes.
-* At fixed authority, on an open single-field ordered aspect, the code of
+* At fixed authority, on an open scalar aspect, the code of
   a visible row is its stored Int. Equality is necessary for admission
   (crates/worth-query-host/src/query/matcher.rs, footprint and Matcher::admits).
   The payload represents all other disclosed reads, including order,
   filter and fold inputs. Absent and invisible rows both contribute none.
-* crates/worth-home/src/live/range.rs, Live::matched: an inverse tree
-  point stab returns every registration for that value (assumed index law).
+* crates/worth-home/src/live/range.rs, Live::matched: a region index
+  touched query returns every registration for that value (assumed index law).
   Matches::route and probes read both immutable heads for each changed
   entity, guarded by Disclosure::row and Home::with_live_disclosures.
   Mutants drop either head or require the predicate field itself to change.
@@ -1431,7 +1431,7 @@ Assumptions & Code-Path Map
   inputs (Home::sees_any in crates/worth-home/src/live/posture.rs, environment
   assumption).
 * predicate_vector_conforms reaches insert, rank-only edit, move, delete,
-  an unrelated code and ordinary delivery for an unindexed query (fourth
+  an unrelated code and a miss on an unindexed rank (fourth
   column). crates/worth-query-host/tests/suite/live_footprints/predicates.rs
   replays those observations.
 * scope_move_disclosure covers the uncertain placement case: a directory
@@ -1456,6 +1456,10 @@ def contribution (key : Int) (side : Endpoint) : Endpoint :=
 def routed (key : Int) (fallback : Bool) (old new : Endpoint) : Bool :=
   (fallback || hit key old || hit key new) && old != new
 
+theorem uncertainty_covers_edits (key : Int) (old new : Endpoint) (changed : old ≠ new) :
+    routed key true old new = true := by
+  simp [routed, changed]
+
 theorem predicate_change_wakes (key : Int) (fallback : Bool) (old new : Endpoint)
     (changed : contribution key old ≠ contribution key new) :
     routed key fallback old new = true := by
@@ -1475,15 +1479,63 @@ theorem predicate_batch_wakes (key : Int) (fallback : Bool) (batch : List (Endpo
   obtain ⟨pair, mem, diff⟩ := changed
   exact List.any_eq_true.mpr ⟨pair, mem, predicate_change_wakes key fallback _ _ diff⟩
 
+/- Assumptions & Code-Path Map
+The full judge applies the rest of the query to disclosed images satisfying
+the necessary predicate. A side records a hit and the optional projection
+after those remaining conditions. This abstracts any region, including a
+union of intervals or a partitioned box. Missing and hidden images are misses.
+Matcher::admits and routing::choose bind the same operands at open and resync.
+Selector::source rechecks openness on narrow; BranchRoutes::rekey preserves
+it. probes checks each source before reading. Matches::route covers failed
+decisions and stale groups. RegionIndex::touched tests both sides using
+RowRegions::holds. Permission interrupts are independent of row dispatch.
+The model abstracts tree traversal, codecs and authorization internals.
+The Rust routingVector replays a birth, projection edit, key move and deletion
+on both sides of the host boundary. The disclosure and undecidable tests
+exercise the other cases. No assumption about selectivity is required. -/
+structure Side where
+  matchesRegion : Bool
+  projection : Option Nat
+
+def shownBy (eligible : Bool) (s : Side) : Option Nat :=
+  if eligible && !s.matchesRegion then none else s.projection
+
+def dispatches (eligible uncertain moved : Bool) (old new : Side) : Bool :=
+  !eligible || uncertain || moved || old.matchesRegion || new.matchesRegion
+
+def fullJudge (eligible uncertain moved : Bool) (old new : Side) : Bool :=
+  uncertain || moved || shownBy eligible old != shownBy eligible new
+
+theorem routed_covers_judged (eligible uncertain moved : Bool) (old new : Side)
+    (wake : fullJudge eligible uncertain moved old new = true) :
+    dispatches eligible uncertain moved old new = true := by
+  cases eligible <;> cases uncertain <;> cases moved <;> simp_all [dispatches, fullJudge, shownBy]
+  grind
+
+def routingTrace : List Nat :=
+  let side := fun (key : Nat) (row : Option (Nat × Nat)) =>
+    Side.mk (row.any fun p => p.1 == key) (row.map Prod.snd)
+  let a := some (1,3)
+  let b := some (1,9)
+  let c := some (2,9)
+  [(none,a),(a,b),(b,c),(c,none)].flatMap fun pair =>
+    [1,2,3].map fun key =>
+      (dispatches true false false (side key pair.1) (side key pair.2)).toNat
+
+def routingVector : List Nat := [1,0,0, 1,0,0, 1,1,0, 0,1,0]
+theorem routing_vector_conforms : routingTrace = routingVector := by decide
+
 def predicateTrace : List Nat :=
   let a : Endpoint := some (1, [.value 3])
   let b : Endpoint := some (1, [.value 9])
   let c : Endpoint := some (2, [.value 9])
   [(none, a), (a, b), (b, c), (c, none)].flatMap fun pair =>
     [1, 2, 3].map (fun k => (routed k false pair.1 pair.2).toNat) ++
-    [(routed 3 true pair.1 pair.2).toNat]
+    [let rank := fun (s : Endpoint) => s.map fun row =>
+       (if row.2 == [.value 3] then (3 : Int) else 9, row.2)
+     (routed 30 false (rank pair.1) (rank pair.2)).toNat]
 
-def predicateVector : List Nat := [1,0,0,1, 1,0,0,1, 1,1,0,1, 0,1,0,1]
+def predicateVector : List Nat := [1,0,0,0, 1,0,0,0, 1,1,0,0, 0,1,0,0]
 
 theorem predicate_vector_conforms : predicateTrace = predicateVector := by decide
 
@@ -1551,7 +1603,7 @@ Assumptions & Code-Path Map
   BranchRoutes::replace). Open/share install, narrow/refold replace, drop retires.
   Repost and silent adoption apply one step per row sibling before unlocking. Failed
   validation, unchanged postings and failed posture reads leave postings
-  alone. posted is the projection of the ordinary set and interval trees
+  alone. posted is the projection of the unrouted set and region trees
   at one destination, not another map. Mutants alias siblings and keep a
   stale posting. Destination order is watch then interest as in notify_live.
 * dispatch_equivalent compares release inputs after footprint::judged
@@ -1572,7 +1624,7 @@ Assumptions & Code-Path Map
   reader including purpose, aspect and held digest partition the trees.
   Unsettled groups supply no stable digest. A missing key on a present
   row is uncertain, an absent row supplies no key. Lawful assumes exact
-  IntervalIndex::stab and tree iteration at the posted keys. fixture_lawful
+  RegionIndex::touched and tree iteration at the posted keys. fixture_lawful
   instantiates it from arbitrary registration histories. predicateVector,
   scopeVector (including downward returns) and dispatchVector exercise
   these premises in
@@ -1865,7 +1917,7 @@ def one : Posting := .row 0 0 0 0 1 1
 def two : Posting := .row 0 0 0 0 1 2
 def listeners : List Edit :=
   [((0,0), some one), ((1,1), some two), ((0,2), some two),
-   ((0,3), some (.ordinary 0)), ((0,2), some two)]
+   ((0,3), some (.row 0 0 0 0 1 30)), ((0,2), some two)]
 def sample (old new : Int) : Position :=
   ⟨0,0,1,false,false,none,some 9,fun _ _ => ⟨some 1,false,some old,some new⟩⟩
 def callbacks (es : List Edit) (x : Position) : List Nat :=
@@ -1876,7 +1928,7 @@ def callbacks (es : List Edit) (x : Position) : List Nat :=
 def dispatchTrace :=
   callbacks listeners (sample 1 1) ++ callbacks listeners (sample 1 2) ++
   callbacks (listeners ++ [((0,0), none)]) (sample 2 2)
-def dispatchVector : List Nat := [0,3,0,2,3,1,2,3,1]
+def dispatchVector : List Nat := [0,0,2,1,2,1]
 theorem dispatch_vector_conforms : dispatchTrace = dispatchVector := by decide
 
 -- Failed clock on an aspect miss. Each failed poll reposts one lag to

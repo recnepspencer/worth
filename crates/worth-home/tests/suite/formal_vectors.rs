@@ -280,3 +280,47 @@ fn bundled_aspects_read_diff_and_stamp_as_the_lean_entity_bundle_vector() {
         );
     }
 }
+
+#[test]
+fn disclosed_keys_follow_the_same_routing_vector_as_live_pages() {
+    use super::fixture::{labelled, LABEL};
+    use worth_relational::{Selector, WatchFootprint};
+    let home = home();
+    let reader = principal(30);
+    admit(&home, reader, SCOPE, &[Ability::Read]);
+    let pages = [1, 2, 3].map(|key| {
+        let page = home.subscribe(MAIN, reader).unwrap();
+        let range = worth_value::KeyRange::of(&(Value::Int(key)..=Value::Int(key))).unwrap();
+        page.narrow(
+            WatchFootprint::new()
+                .with(NODE, LABEL)
+                .select(Selector::Keys {
+                    aspect: LABEL,
+                    field: 1,
+                    ranges: vec![range],
+                }),
+        )
+        .unwrap();
+        page
+    });
+    let mut actual = Vec::new();
+    let mut observe = || {
+        for page in &pages {
+            let poll = page.poll().unwrap();
+            assert_eq!(poll.lagged, 0);
+            actual.push(poll.changes.len() as u64);
+        }
+    };
+    let row = labelled(&home, "three", 1);
+    observe();
+    for key in [1, 2] {
+        home.act(MAIN, |tx| {
+            tx.put(row, LABEL, vec![Value::text("nine"), Value::Int(key)])
+        })
+        .unwrap();
+        observe();
+    }
+    home.act(MAIN, |tx| tx.delete(row)).unwrap();
+    observe();
+    assert_eq!(actual, live_vector("routingVector"));
+}

@@ -21,21 +21,9 @@ pub(crate) fn probe<E>(
     let layout = pinned.core.lowered.layout(lowered.table)?;
     let fields = layout.field_aspects();
     let predicate = Predicate::new(index, lowered.plan, probe)?;
-    let aspect = predicate.aspect;
+
     pinned.read(|view| {
-        let rows = match &predicate.query {
-            IndexQuery::Exact(k) => view.probe_fields(aspect, KeyProbe::Exact(k), &fields)?,
-            IndexQuery::All(k) => view.probe_fields(aspect, KeyProbe::All(k), &fields)?,
-            IndexQuery::Any(k) => view.probe_fields(aspect, KeyProbe::Any(k), &fields)?,
-            IndexQuery::Range(a, b) => view.probe_fields(aspect, KeyProbe::Range(a, b), &fields)?,
-            IndexQuery::Neighbor { .. } => {
-                view.neighbor_fields(aspect, &predicate.query, &fields)?
-            }
-            IndexQuery::Stab(p) => view.stab_fields(aspect, p, &fields)?,
-            IndexQuery::Spatial(_) | IndexQuery::Overlap(..) => {
-                view.spatial_fields(aspect, &predicate.query, &fields)?
-            }
-        };
+        let rows = candidates(view, &predicate, &fields)?;
         Ok(entities(layout, rows)?
             .into_iter()
             .filter(|row| row.matches(&predicate))
@@ -56,9 +44,30 @@ fn entities<E>(
 
 impl<E> DisclosedEntity<E> {
     pub(crate) fn matches(&self, predicate: &Predicate) -> bool {
-        predicate.matches(|field| match self.slots().get(field) {
-            Some(Some(DisclosedField::Value(value))) => Some(value),
-            _ => None,
+        predicate.window.as_ref().is_none_or(|window| {
+            window.admits(|field| match self.slots().get(field) {
+                Some(Some(DisclosedField::Value(value))) => Some(value),
+                _ => None,
+            })
         })
     }
+}
+
+pub(crate) fn candidates(
+    view: &worth_relational::ReadView,
+    predicate: &Predicate,
+    fields: &[worth_id::SchemaAspectId],
+) -> Result<Vec<DisclosedFields>, Error> {
+    let aspect = predicate.aspect;
+    Ok(match &predicate.query {
+        IndexQuery::Exact(k) => view.probe_fields(aspect, KeyProbe::Exact(k), fields)?,
+        IndexQuery::All(k) => view.probe_fields(aspect, KeyProbe::All(k), fields)?,
+        IndexQuery::Any(k) => view.probe_fields(aspect, KeyProbe::Any(k), fields)?,
+        IndexQuery::Range(a, b) => view.probe_fields(aspect, KeyProbe::Range(a, b), fields)?,
+        IndexQuery::Neighbor { .. } => view.neighbor_fields(aspect, &predicate.query, fields)?,
+        IndexQuery::Stab(p) => view.stab_fields(aspect, p, fields)?,
+        IndexQuery::Spatial(_) | IndexQuery::Overlap(..) => {
+            view.spatial_fields(aspect, &predicate.query, fields)?
+        }
+    })
 }

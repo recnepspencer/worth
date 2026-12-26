@@ -40,3 +40,28 @@ pub(super) fn corners(parts: Vec<Option<Value>>, axes: u8) -> Option<Vec<Value>>
             .collect(),
     )
 }
+
+/// Exact refinement, shared by direct probes, transition gates and queries.
+pub(crate) struct Window {
+    pub(crate) field: usize,
+    pub(crate) axes: u8,
+    pub(crate) partition: Option<usize>,
+    pub(crate) area: ([f64; 3], [f64; 3]),
+    pub(crate) key: Vec<u8>,
+}
+
+impl Window {
+    pub(crate) fn admits<'a>(&self, value: impl Fn(usize) -> Option<&'a Value>) -> bool {
+        let found_key = match self.partition {
+            Some(at) => value(at).and_then(Value::ordered_key),
+            None => Some(Vec::new()),
+        };
+        found_key.is_some_and(|key| {
+            value(self.field)
+                .and_then(|v| bounds(v, self.axes))
+                .is_some_and(|found| {
+                    worth_relational::IndexQuery::overlaps((&self.key, &self.area), (&key, &found))
+                })
+        })
+    }
+}

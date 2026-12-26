@@ -45,7 +45,11 @@ impl Lookups {
             let mut hits = Vec::new();
             for row in found {
                 let hit = stored(layout, &row).map_err(|_| invalid())?;
-                if predicate.matches(|i| hit.values().get(i)?.as_ref()) {
+                if predicate
+                    .window
+                    .as_ref()
+                    .is_none_or(|window| window.admits(|i| hit.values().get(i)?.as_ref()))
+                {
                     hits.push(hit);
                 }
             }

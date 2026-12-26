@@ -8,7 +8,7 @@ use worth_value::ValueKind;
 
 use super::assemble::Catalog;
 use crate::{
-    ActionWrite, CompareOp, EntityDecl, Error, FieldDecl, FieldId, IndexDecl, IndexKind,
+    ActionWrite, CompareOp, EntityDecl, Error, FieldDecl, FieldId, IndexDecl, IndexKind, ParamOp,
     ProducerDecl, QueryDecl,
 };
 
@@ -208,6 +208,7 @@ fn check_query(
     for field in query.selected() {
         query_field(query, entity, *field, "a selected field")?;
     }
+    let mut spatial_plan = false;
     // A sort key and a parameter both read the field's stored bytes.
     let sorts =
         (query.order_decls().iter()).map(|key| (key.field(), "a sort key".to_owned(), None));
@@ -229,8 +230,27 @@ fn check_query(
                 Some("compares a secret field; secrets are never selected by value")
             }
             _ if field.identity().evolves() => Some("reads the bytes of a field holding an evolving type, whose earlier layouts stay stored as written; read the field and order or compare its values"),
-            None | Some(CompareOp::Eq | CompareOp::Ne) => None,
-            Some(CompareOp::StartsWith) if shape.kind() != ValueKind::Text => {
+            None | Some(ParamOp::Compare(CompareOp::Eq | CompareOp::Ne)) => None,
+            Some(ParamOp::Overlaps { partition }) => {
+                let matches = |index: &IndexDecl| {
+                    index.on() == query.from() && matches!(index.kind(),
+                        IndexKind::Spatial { field, partition: key }
+                            if usize::from(field) == id.index() && key == partition)
+                };
+                if !indexes.iter().any(matches) {
+                    let key = partition.and_then(|at| entity.field_decls().get(usize::from(at)))
+                        .map_or(String::new(), |f| format!("{}; ", f.name()));
+                    return Err(Error::invalid(query.name(),
+                        format!("{what} needs a spatial index spatial({key}{})", field.name())));
+                }
+                spatial_plan |= !shape.is_optional() && partition.is_none_or(|at| {
+                    entity.field_decls().get(usize::from(at)).is_some_and(|f| !f.shape().is_optional())
+                        && query.param_decls().iter().any(|p| p.field().index() == usize::from(at)
+                            && p.op() == ParamOp::Compare(CompareOp::Eq))
+                });
+                None
+            }
+            Some(ParamOp::Compare(CompareOp::StartsWith)) if shape.kind() != ValueKind::Text => {
                 Some("takes a prefix of a field that is not text; compare it with `==` or `!=`")
             }
             Some(_) => (!shape.is_key()).then_some(
@@ -241,7 +261,7 @@ fn check_query(
             return Err(Error::invalid(query.name(), format!("{what} {reason}")));
         }
     }
-    if query.requires_index() {
+    if query.requires_index() && !spatial_plan {
         require_index(indexes, query, entity)?;
     }
     query.admit_filter(entity)
@@ -259,10 +279,13 @@ fn require_index(
         index.on() == query.from()
             && index.open_leading_key(fields).is_some_and(|key| {
                 fields.get(key).is_some_and(|f| !f.shape().is_optional())
-                    && query
-                        .param_decls()
-                        .iter()
-                        .any(|param| param.field().index() == key && param.op() != CompareOp::Ne)
+                    && query.param_decls().iter().any(|param| {
+                        param.field().index() == key
+                            && !matches!(
+                                param.op(),
+                                ParamOp::Compare(CompareOp::Ne) | ParamOp::Overlaps { .. }
+                            )
+                    })
             })
     };
     if indexes.iter().any(usable) {

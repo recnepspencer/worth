@@ -44,7 +44,7 @@ pub use producer::{
 pub use projection::WorthProjection;
 pub(crate) use query::operand_type;
 pub use query::{
-    CompareOp, OrderDecl, ParamDecl, QueryAuthority, QueryDecl, QueryParam, WorthQuery,
+    CompareOp, OrderDecl, ParamDecl, ParamOp, QueryAuthority, QueryDecl, QueryParam, WorthQuery,
 };
 pub use record::{RecordDecl, RecordPlacement, WorthAspect, WorthRecord};
 pub use relation::{IdentifiableRelation, RelationDecl, WorthRelation};

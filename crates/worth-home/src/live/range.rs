@@ -1,11 +1,12 @@
-//! Range subscriptions: a subscription narrowed to rows whose disclosed
-//! `Int` field lies in a range, matched against each commit's changes by
-//! stabbing the inverse predicate tree of every watched field.
-
+//! Dispatch on disclosed images at both heads. Any uncertainty is local
+//! to the changed position unless the authority of the group changed.
+use super::registration::Route;
 use std::collections::BTreeMap;
 use std::rc::Rc;
+use worth_ptree::Crossing;
+use worth_relational::{RowRegions, Schema, Selector, SelectorSource};
 
-use worth_authz::{Audience, DisclosedRow, Disclosure, FieldAccess, RowRef, RowShape};
+use worth_authz::{Audience, DisclosedRow, Disclosure, FieldAccess, RowRef};
 use worth_id::{BranchId, EntityId, SchemaAspectId, TableId};
 use worth_ptree::Interval;
 use worth_value::{Timestamp, Value};
@@ -14,27 +15,34 @@ use super::registration::{Destination, Postures, Tree};
 use super::release::moved;
 use super::{Home, Live, Touched};
 use worth_relational::DbRoot;
-use worth_relational::{
-    aspect_key, DirectoryRow, RowChange, RowSpace, StoredCell, RESERVED_CLUSTERS,
-};
+use worth_relational::{aspect_key, DirectoryRow, RowChange, RowSpace, RESERVED_CLUSTERS};
 use worth_relational::{posture_of, Reader};
-
-/// Aspect ranges examine the changed cell. Row predicates examine both
-/// heads of the entity even if only a different aspect changed.
-#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
-pub(super) enum RangeKey {
-    Aspect(SchemaAspectId, usize),
-    Row(TableId, Reader, SchemaAspectId),
-}
 
 /// An `Int` field range a subscription narrows to.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) struct FieldRange {
-    pub(super) key: RangeKey,
+    pub(super) key: (SchemaAspectId, usize),
     pub(super) bounds: Interval<i64>,
 }
 
 impl FieldRange {
+    pub(super) fn route(self, schema: &Schema, reader: Reader) -> Option<Box<Route>> {
+        let (aspect, field) = self.key;
+        let range = Value::Int(*self.bounds.lower())..=Value::Int(*self.bounds.upper());
+        let selector = Selector::Keys {
+            aspect,
+            field: u16::try_from(field).ok()?,
+            ranges: vec![worth_value::KeyRange::of(&range)?],
+        };
+        Route::new(
+            schema,
+            reader,
+            schema.aspect(aspect).ok()?.table(),
+            selector,
+            None,
+        )
+    }
+
     /// Whether the audience observes the watched field of `row`, and its
     /// value lies in the range. A withheld field never matches, so a range
     /// decides nothing from values the audience may not see.
@@ -46,11 +54,11 @@ impl FieldRange {
     }
 }
 
-fn int_at(fields: Option<&StoredCell>, field: usize) -> Option<i64> {
-    let Value::Int(value) = fields?.field(field)? else {
-        return None;
-    };
-    Some(*value)
+fn members(tree: &Tree) -> impl Iterator<Item = Destination> + '_ {
+    tree.tree().iter().map(|entry| {
+        let Ok(((_, id), _)) = entry;
+        id
+    })
 }
 
 /// The ordered union of matching destinations. A membership expansion
@@ -93,22 +101,23 @@ impl Coverage {
 }
 
 impl Matches {
-    fn add(&mut self, tree: &Tree, values: [Option<i64>; 2], positions: &[usize]) {
-        for value in values.into_iter().flatten() {
-            tree.stab(value, |id| {
-                self.destinations
-                    .entry(id)
-                    .or_default()
-                    .positions
-                    .extend_from_slice(positions);
-            });
-        }
+    fn add(&mut self, tree: &Tree, change: Crossing<RowRegions>, positions: &[usize]) {
+        let Ok(_) = tree.touched(&change, |id, _| {
+            self.destinations
+                .entry(*id)
+                .or_default()
+                .positions
+                .extend_from_slice(positions);
+        });
     }
 
     fn expand(&mut self, tree: &Tree, shared: &Rc<[usize]>) {
-        for id in tree.members() {
-            self.widened += 1;
-            self.destinations.entry(id).or_default().shared = Some(Rc::clone(shared));
+        for id in members(tree) {
+            let coverage = self.destinations.entry(id).or_default();
+            if coverage.shared.is_none() {
+                self.widened += 1;
+                coverage.shared = Some(Rc::clone(shared));
+            }
         }
     }
 
@@ -133,33 +142,19 @@ impl Live {
         let Some(routes) = self.ranges.get(&branch) else {
             return hits;
         };
-        for &id in &routes.ordinary {
+        for &id in &routes.unrouted {
             hits.full(id);
         }
-        if routes.rows.is_empty() && routes.aspects.is_empty() {
+        if routes.groups.is_empty() {
             return hits;
         }
         let mut tables = BTreeMap::<TableId, ChangedRows>::new();
-        let mut moves = Vec::new();
         for (pos, change) in changes.iter().enumerate() {
-            let aspect = change.key.aspect();
-            for (&(_, field), tree) in routes.aspects.range((aspect, 0)..=(aspect, usize::MAX)) {
-                hits.add(
-                    tree,
-                    [
-                        int_at(change.before.as_ref().map(|r| r.cell()), field),
-                        int_at(change.after.as_ref(), field),
-                    ],
-                    &[pos],
-                );
-            }
             let entity = change.key.entity();
             let placement = moved(change);
-            if placement {
-                moves.push(pos);
-            }
+
             if (change.key.cluster() < RESERVED_CLUSTERS || placement)
-                && routes.rows.contains_key(&entity.table())
+                && routes.groups.contains_key(&entity.table())
             {
                 tables
                     .entry(entity.table())
@@ -169,16 +164,8 @@ impl Live {
                     .push(pos);
             }
         }
-        // An explicit range without a footprint reaches disclosure even
-        // on an empty slice: a clock or authority failure must still lag it.
-        if !routes.aspects.is_empty() {
-            let shared = Rc::from(moves);
-            for tree in routes.aspects.values() {
-                hits.expand(tree, &shared);
-            }
-        }
         for (table, rows) in tables {
-            if let Some(groups) = routes.rows.get(&table) {
+            if let Some(groups) = routes.groups.get(&table) {
                 for (&(reader, aspect), postures) in groups {
                     let audience = at.map(|at| reader.on(branch, at));
                     hits.route(home, roots, audience, (aspect, postures), &rows, changes);
@@ -197,7 +184,7 @@ impl Matches {
         home: &Home,
         roots: (&DbRoot, &DbRoot),
         audience: Option<Audience>,
-        (aspect, postures): (SchemaAspectId, &Postures),
+        (aspect, postures): (SelectorSource, &Postures),
         rows: &ChangedRows,
         changes: &[RowChange],
     ) {
@@ -227,7 +214,7 @@ impl Matches {
                 let Some(tree) = postures.get(&published) else {
                     return Ok(None);
                 };
-                let shape = home.shared.schema.aspect(aspect)?.shape();
+
                 let left = Probe {
                     rows: &old.snapshot.rows,
                     disclosure: before,
@@ -237,7 +224,7 @@ impl Matches {
                     disclosure: after,
                 };
                 for (&entity, positions) in rows {
-                    let values = probes((&left, &right), entity, aspect, &shape);
+                    let values = probes((&left, &right), entity, aspect, &home.shared.schema);
                     match values {
                         Some(values) => self.add(tree, values, positions),
                         None => uncertain.extend_from_slice(positions),
@@ -250,9 +237,12 @@ impl Matches {
         });
         for (&held, tree) in postures {
             if Some(held) != stable {
-                for id in tree.members() {
-                    self.widened += 1;
-                    self.full(id);
+                for id in members(tree) {
+                    let coverage = self.destinations.entry(id).or_default();
+                    if !coverage.full {
+                        self.widened += 1;
+                        coverage.full = true;
+                    }
                 }
             } else if !uncertain.is_empty() {
                 uncertain.sort_unstable();
@@ -267,35 +257,48 @@ struct Probe<'a> {
     disclosure: &'a Disclosure<'a>,
 }
 
-/// Absent entities supply no key. A move between placements, a hidden
-/// field or an unreadable cell keeps this entity on the ordinary path.
+/// Hidden rows have no disclosed image. A missing source on a visible
+/// row cannot rule out an edit to the rest of its watched fields.
 fn probes(
     (old, new): (&Probe<'_>, &Probe<'_>),
     entity: EntityId,
-    aspect: SchemaAspectId,
-    shape: &RowShape,
-) -> Option<[Option<i64>; 2]> {
+    source: SelectorSource,
+    schema: &Schema,
+) -> Option<Crossing<RowRegions>> {
     let was = old.rows.placement(entity).ok()?;
     let now = new.rows.placement(entity).ok()?;
     if was.zip(now).is_some_and(|(a, b)| a != b) || (was.is_none() && now.is_none()) {
         return None;
     }
-    let read = |side: &Probe<'_>, at: DirectoryRow| {
+    let read = |side: &Probe<'_>, at: Option<DirectoryRow>| {
+        let Some(at) = at else { return Some(None) };
         let row = RowRef::new(entity, at.scope);
-        if side.disclosure.row(row, shape).ok()?.field_access(0) != FieldAccess::Observed {
-            return None;
+        let mut hidden = false;
+        let image = source.image(schema, entity, |aspect, field| {
+            let shape = schema.aspect(aspect).ok()?.shape();
+            let access = side.disclosure.row(row, &shape).ok()?;
+            if !access.is_visible() {
+                hidden = true;
+                return None;
+            }
+            if access.field_access(field) != FieldAccess::Observed {
+                return None;
+            }
+            let cell = side.rows.get(&aspect_key(at, entity, aspect)).ok()??;
+            cell.cell()
+                .materialize(side.rows.pages())
+                .ok()?
+                .get(field)
+                .cloned()
+        });
+        if hidden {
+            Some(None)
+        } else {
+            image.map(Some)
         }
-        let cell = side.rows.get(&aspect_key(at, entity, aspect)).ok()??;
-        int_at(Some(cell.cell()), 0)
     };
-    Some([
-        match was {
-            Some(at) => Some(read(old, at)?),
-            None => None,
-        },
-        match now {
-            Some(at) => Some(read(new, at)?),
-            None => None,
-        },
-    ])
+    Some(Crossing {
+        before: read(old, was)?,
+        after: read(new, now)?,
+    })
 }

@@ -1,16 +1,11 @@
-//! One posting per interest under the live lock. Only the range trees
-//! contain ranged destinations. Their order matches the nested watch and
-//! interest maps, including siblings opened after another watch.
-
+//! One region posting per selected interval, under the live registry lock.
+use super::{AuthorityPosture, Reader, Subscription, Watch};
 use std::collections::{BTreeMap, BTreeSet};
+use worth_id::TableId;
+use worth_ptree::{HeapNodeStore, RegionEdit, RegionIndex};
+use worth_relational::{RowRegions, Schema, Selector, SelectorSource, WatchFootprint};
 
-use worth_id::{SchemaAspectId, TableId};
-use worth_ptree::Interval;
-
-use super::{AuthorityPosture, FieldRange, RangeKey, Reader, Subscription, Watch};
-use worth_relational::InversePredicates;
-
-#[derive(Clone, Copy, Eq, Ord, PartialEq, PartialOrd)]
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub(super) struct Destination {
     pub(super) watch: u64,
     pub(super) interest: u64,
@@ -25,91 +20,116 @@ impl Subscription {
     }
 }
 
-pub(super) type Tree = InversePredicates<Destination>;
+pub(super) type Tree = RegionIndex<RowRegions, Destination>;
 pub(super) type Postures = BTreeMap<AuthorityPosture, Tree>;
-type Groups = BTreeMap<(Reader, SchemaAspectId), Postures>;
+type Groups = BTreeMap<(Reader, SelectorSource), Postures>;
 
 #[derive(Default)]
 pub(super) struct BranchRoutes {
-    pub(super) ordinary: BTreeSet<Destination>,
-    pub(super) aspects: BTreeMap<(SchemaAspectId, usize), Tree>,
-    pub(super) rows: BTreeMap<TableId, Groups>,
+    pub(super) unrouted: BTreeSet<Destination>,
+    pub(super) groups: BTreeMap<TableId, Groups>,
+}
+
+#[derive(Clone, Eq, PartialEq)]
+pub(super) struct Route {
+    table: TableId,
+    reader: Reader,
+    source: SelectorSource,
+    selector: Selector,
+}
+
+impl Route {
+    pub(super) fn new(
+        schema: &Schema,
+        reader: Reader,
+        table: TableId,
+        selector: Selector,
+        watch: Option<&WatchFootprint>,
+    ) -> Option<Box<Self>> {
+        let source = selector.source(schema, table, watch)?;
+        Some(Box::new(Self {
+            table,
+            reader,
+            source,
+            selector,
+        }))
+    }
 }
 
 #[derive(Clone, Copy, Eq, PartialEq)]
-pub(super) enum Posting {
-    Ordinary,
-    Aspect((SchemaAspectId, usize), Interval<i64>),
-    Row(
-        TableId,
-        (Reader, SchemaAspectId),
-        AuthorityPosture,
-        Interval<i64>,
-    ),
-}
+pub(super) struct Posting<'a>(Option<&'a Route>, AuthorityPosture);
 
-impl Posting {
-    pub(super) fn of(range: Option<FieldRange>, posture: AuthorityPosture) -> Self {
-        let Some(range) = range else {
-            return Self::Ordinary;
-        };
-        match range.key {
-            RangeKey::Aspect(a, f) => Self::Aspect((a, f), range.bounds),
-            RangeKey::Row(t, r, a) => Self::Row(t, (r, a), posture, range.bounds),
-        }
+impl<'a> Posting<'a> {
+    pub(super) fn of(route: Option<&'a Route>, posture: AuthorityPosture) -> Self {
+        Self(route, posture)
     }
 }
 
 impl BranchRoutes {
     pub(super) fn is_empty(&self) -> bool {
-        self.ordinary.is_empty() && self.aspects.is_empty() && self.rows.is_empty()
+        self.unrouted.is_empty() && self.groups.is_empty()
     }
 
-    // Bounds have been validated before publication. An aspect range is
-    // fixed for life and a row interval is a point, so distinct postings
-    // cannot alias the same (tree, lower bound, destination).
-    pub(super) fn replace(&mut self, id: Destination, old: Option<Posting>, next: Option<Posting>) {
+    pub(super) fn replace(
+        &mut self,
+        id: Destination,
+        old: Option<Posting<'_>>,
+        next: Option<Posting<'_>>,
+    ) {
         if old == next {
             return;
         }
-        match next {
-            None => {}
-            Some(Posting::Ordinary) => {
-                self.ordinary.insert(id);
-            }
-            Some(Posting::Aspect(field, bounds)) => {
-                self.aspects.entry(field).or_default().register(id, bounds)
-            }
-            Some(Posting::Row(table, field, held, bounds)) => self
-                .rows
-                .entry(table)
-                .or_default()
-                .entry(field)
-                .or_default()
-                .entry(held)
-                .or_default()
-                .register(id, bounds),
-        }
-        match old {
-            None => {}
-            Some(Posting::Ordinary) => {
-                self.ordinary.remove(&id);
-            }
-            Some(Posting::Aspect(field, bounds)) => {
-                retire(&mut self.aspects, field, id, *bounds.lower())
-            }
-            Some(Posting::Row(table, field, held, bounds)) => {
-                if let Some(groups) = self.rows.get_mut(&table) {
-                    if let Some(postures) = groups.get_mut(&field) {
-                        retire(postures, held, id, *bounds.lower());
+        // Retire first: two selectors may occupy the same lower bound.
+        if let Some(Posting(route, held)) = old {
+            if let Some(route) = route {
+                let key = (route.reader, route.source);
+                if let Some(groups) = self.groups.get_mut(&route.table) {
+                    if let Some(postures) = groups.get_mut(&key) {
+                        if let Some(tree) = postures.get_mut(&held) {
+                            let Ok(updated) = tree.edit_batch(
+                                route
+                                    .selector
+                                    .regions()
+                                    .into_iter()
+                                    .map(|r| RegionEdit::Remove(id, r)),
+                            );
+                            *tree = updated;
+                            if tree.is_empty() {
+                                postures.remove(&held);
+                            }
+                        }
                         if postures.is_empty() {
-                            groups.remove(&field);
+                            groups.remove(&key);
                         }
                     }
                     if groups.is_empty() {
-                        self.rows.remove(&table);
+                        self.groups.remove(&route.table);
                     }
                 }
+            } else {
+                self.unrouted.remove(&id);
+            }
+        }
+        if let Some(Posting(route, held)) = next {
+            if let Some(route) = route {
+                let tree = self
+                    .groups
+                    .entry(route.table)
+                    .or_default()
+                    .entry((route.reader, route.source))
+                    .or_default()
+                    .entry(held)
+                    .or_insert_with(|| Tree::new(HeapNodeStore::new()));
+                let Ok(updated) = tree.edit_batch(
+                    route
+                        .selector
+                        .regions()
+                        .into_iter()
+                        .map(|r| RegionEdit::Put(id, r)),
+                );
+                *tree = updated;
+            } else {
+                self.unrouted.insert(id);
             }
         }
     }
@@ -119,27 +139,16 @@ impl BranchRoutes {
             return;
         }
         for (interest, query) in watch.interests() {
-            if let Some(range) = query.range
-                && matches!(range.key, RangeKey::Row(..))
-            {
+            if let Some(route) = query.route.as_deref() {
                 self.replace(
                     Destination {
                         watch: id,
                         interest,
                     },
-                    Some(Posting::of(query.range, watch.posture)),
-                    Some(Posting::of(query.range, next)),
+                    Some(Posting::of(Some(route), watch.posture)),
+                    Some(Posting::of(Some(route), next)),
                 );
             }
-        }
-    }
-}
-
-fn retire<K: Ord>(trees: &mut BTreeMap<K, Tree>, key: K, id: Destination, low: i64) {
-    if let Some(tree) = trees.get_mut(&key) {
-        tree.unregister(id, low);
-        if tree.is_empty() {
-            trees.remove(&key);
         }
     }
 }

@@ -8,7 +8,7 @@ use worth_authz::{Disclosure, ReleaseFence, RowChange as Change, RowRef, RowShap
 use worth_id::EntityId;
 use worth_value::Value;
 
-use super::{scope_of, FieldRange, Home, RangeKey};
+use super::{scope_of, FieldRange, Home};
 use crate::Error;
 use worth_relational::{
     aspect_key, cell, directory_key, disclosable, DirectoryRow, RowChange, RowSpace, PRESENCE,
@@ -60,7 +60,7 @@ impl Home {
             .filter(|change| change.key.cluster() < RESERVED_CLUSTERS)
         {
             let entity = change.key.entity();
-            if moves.contains(&entity) {
+            if moves.contains(&entity) || range.is_some_and(|r| r.key.0 != change.key.aspect()) {
                 continue;
             }
             // An update left the scope unchanged. A deletion has only
@@ -117,9 +117,8 @@ impl Home {
             };
             observed(disclosures, (reference, shape), cells, range, rows.pages())
         };
-        let shown = if let Some(range) = range
-            && let RangeKey::Aspect(aspect, _) = range.key
-        {
+        let shown = if let Some(range) = range {
+            let aspect = range.key.0;
             if aspect == PRESENCE {
                 return Ok(None);
             }
@@ -160,9 +159,8 @@ fn observed(
     if !ReleaseFence::new(before, after).discloses(&change)? {
         return Ok(false);
     }
-    if let Some(range) = range
-        && let RangeKey::Aspect(_, field) = range.key
-    {
+    if let Some(range) = range {
+        let field = range.key.1;
         let matches = |disclosure: &Disclosure<'_>, cell: Option<&[Value]>| {
             let row = cell
                 .map(|values| disclosure.project_observed(reference, shape, values))
