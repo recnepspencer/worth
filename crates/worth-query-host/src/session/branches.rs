@@ -130,8 +130,10 @@ impl<'s, P> SessionBranches<'s, P> {
     pub(super) fn core(&self) -> &Core {
         &self.session.core
     }
-    /// Refuses unless the session holds `ability` on `branch`: entering it for the session's
-    /// purpose, and acting on it (fork, merge, protect) for none. A branch that does not exist refuses alike.
+    /// Refuses unless the session holds `ability` on `branch`, evaluated with the session's
+    /// audience: `worth-authz` honors purpose-bound allows for disclosing rights like `Enter`
+    /// and ignores them for changing branch rights (`Fork`, `Merge`, `Protect`, `Delete`). A
+    /// branch that does not exist refuses alike.
     pub(super) fn require(&self, branch: BranchId, ability: Ability) -> Result<(), Error> {
         self.core().admit(FrontDoorOp::Branches)?;
         self.core().require(branch, self.session.reader(), ability)

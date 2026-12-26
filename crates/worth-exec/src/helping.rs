@@ -39,6 +39,9 @@ impl Handoff {
             return piece();
         };
         let helper = thread::current().id();
+        if helper == self.caller {
+            return piece();
+        }
         let running = || threads.0.lock().unwrap_or_else(PoisonError::into_inner);
         running().push((helper, self.caller));
         let _ended = Ended(threads, helper);

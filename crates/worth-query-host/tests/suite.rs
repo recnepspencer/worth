@@ -139,6 +139,7 @@ mod suite {
     mod public_faces;
     mod publication_gates;
     mod publication_preconditions;
+    mod purpose_bound_custom_acting;
     mod query_pages;
     mod rank_stage_holds;
     mod ranked_ties;

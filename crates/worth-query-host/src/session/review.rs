@@ -153,7 +153,7 @@ impl<P: WorthProgram> MergeReview<P> {
                     return Err(worth_relational::Error::MergePlanChanged.into());
                 }
                 if row.kind() == ConflictKind::Manual {
-                    self.require_resolver(&core, target, row)?;
+                    self.require_resolver(&core, &into, row)?;
                 }
             }
             Ok(())
@@ -162,7 +162,7 @@ impl<P: WorthProgram> MergeReview<P> {
     fn require_resolver(
         &self,
         core: &Core,
-        target: crate::BranchId,
+        into: &worth_relational::ReadView,
         row: &RawConflict,
     ) -> Result<(), Error> {
         let entity = row.entity();
@@ -175,15 +175,10 @@ impl<P: WorthProgram> MergeReview<P> {
             return Ok(());
         };
         let ability = Ability::Custom(id);
-        let actor = self.base.binding.reader;
-        if !core.may(
-            (target, actor),
-            (ability, GrantTarget::Entity(entity)),
-            true,
-        )? {
+        if !into.permits_acting(ability, GrantTarget::Entity(entity))? {
             return Err(worth_authz::Error::RowsOutOfReach {
                 ability,
-                branch: target,
+                branch: into.branch(),
                 unreachable: 1,
             }
             .into());

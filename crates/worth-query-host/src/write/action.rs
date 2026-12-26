@@ -84,7 +84,7 @@ impl<'a> ActionRun<'a> {
             view.require_on_branch(Ability::Commit)?;
         }
         if let Some(ability) = decl.required_ability() {
-            let permitted = view.permits(ability, GrantTarget::Entity(subject))?;
+            let permitted = view.permits_acting(ability, GrantTarget::Entity(subject))?;
             Self::decide(&decl, subject, permitted, actor.principal())?;
         }
         let admission = match decl.fresh_auth_policy() {

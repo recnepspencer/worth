@@ -311,7 +311,7 @@ impl<P: WorthProgram> Session<P> {
                                 return Ok(Err(Status::Withheld));
                             };
                             if let Some(right) = decl.required_ability()
-                                && !view.permits(
+                                && !view.permits_acting(
                                     right,
                                     worth_authz::GrantTarget::Entity(action.subject),
                                 )?

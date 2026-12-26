@@ -29,5 +29,6 @@ mod suite {
     mod multikey_numbers;
     mod prepared_commit_parity;
     mod producer_fences;
+    mod purpose_bound_acting;
     mod released_reads;
 }
