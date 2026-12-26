@@ -8,9 +8,10 @@ use worth_value::PersistentNameId;
 
 use super::ReadView;
 use crate::naming::{
-    disclosed, held, holder_disclosed, lineage_record, resolve_raw, typed, EntityName, GroupName,
-    Lineage, LineageSource, NameAudience, NameHolder, NameKind, NameRows, NameSelection, NameState,
-    OfEntity, OfGroup, PersistentName, Record, RelationEdge, RelationName, ResolvedName,
+    disclosed, held, holder_disclosed, lineage_record, resolve_raw, resolve_selected, typed,
+    EntityName, GroupName, Lineage, LineageSource, NameAudience, NameHolder, NameKind, NameRows,
+    NameSelection, NameState, OfEntity, OfGroup, PersistentName, Record, RelationEdge,
+    RelationName, ResolutionSelection, ResolvedName,
 };
 use crate::rows::{RowKey, StoredCell};
 use crate::Error;
@@ -179,19 +180,16 @@ impl ReadView {
     }
 }
 
-/// The host keeps lineage keys private to validation. Only disclosed
-/// holders cross the producer's read-set gate.
-struct Observed<'a, E> {
+/// Only disclosed holders cross the producer's read-set gate.
+struct Admitted<'a, E> {
     view: &'a ReadView,
-    track: &'a mut dyn FnMut(PersistentNameId),
     admit: &'a dyn Fn(EntityId) -> Result<(), E>,
 }
 
-impl<E: From<Error>> LineageSource for Observed<'_, E> {
+impl<E: From<Error>> LineageSource for Admitted<'_, E> {
     type Fault = E;
 
     fn record(&mut self, name: PersistentNameId) -> Result<Option<Record>, E> {
-        (self.track)(name);
         let record = self.view.record(name)?;
         if let Some(found) = &record
             && let NameHolder::Entity(id) = found.state.holder()
@@ -208,37 +206,33 @@ impl<E: From<Error>> LineageSource for Observed<'_, E> {
 }
 
 impl ReadView {
-    /// Resolve for a host memo. Validation keys include withheld and
-    /// missing records and must never be used as disclosed causal inputs.
-    pub fn resolve_tracked<E: From<Error>>(
+    /// Resolve with the host producer's declared holder gate.
+    pub fn resolve_admitting<E: From<Error>>(
         &self,
         held: EntityName,
         selection: NameSelection<'_>,
-        track: &mut dyn FnMut(PersistentNameId),
         admit: &dyn Fn(EntityId) -> Result<(), E>,
     ) -> Result<ResolvedName<EntityId>, E> {
-        let mut source = Observed {
-            view: self,
-            track,
-            admit,
-        };
+        let mut source = Admitted { view: self, admit };
         let raw = resolve_raw(&mut source, OfEntity::TAG, held.id(), selection)?;
         Ok(typed::<OfEntity>(
             raw.ok_or(Error::UnknownName(held.id()))?,
         )?)
     }
 
-    /// Placement and owner disclosure can change independently of lineage.
-    pub fn same_name_record(&self, other: &Self, name: PersistentNameId) -> Result<bool, Error> {
-        let mut before = self;
-        let mut after = other;
-        let record = before.record(name)?;
-        if record != after.record(name)? {
-            return Ok(false);
-        }
-        match record {
-            Some(found) => Ok(before.visible(&found)? == after.visible(&found)?),
-            None => Ok(true),
-        }
+    /// Compare only the disclosed answers. Missing and withheld names
+    /// both resolve to None before the public UnknownName conversion.
+    pub fn same_resolution(
+        &self,
+        other: &Self,
+        name: PersistentNameId,
+        selection: &ResolutionSelection,
+    ) -> Result<bool, Error> {
+        let answer = |mut view: &Self| {
+            resolve_selected(&mut view, OfEntity::TAG, name, selection)?
+                .map(typed::<OfEntity>)
+                .transpose()
+        };
+        Ok(answer(self)? == answer(other)?)
     }
 }

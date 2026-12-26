@@ -32,7 +32,10 @@ pub(crate) enum Dependency {
         incoming: bool,
         limit: usize,
     },
-    NameRecord(worth_value::PersistentNameId),
+    Resolution(
+        worth_value::PersistentNameId,
+        worth_relational::ResolutionSelection,
+    ),
     HeldName(worth_id::EntityId),
     Output(&'static str, worth_id::EntityId),
     Predicate(Selector, Vec<u8>),

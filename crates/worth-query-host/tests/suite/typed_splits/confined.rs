@@ -153,3 +153,68 @@ fn a_cached_absent_holder_lookup_observes_a_birth_without_a_row_edit() {
     edit(&s, |w| w.name_entity(row, "lot.names", b"new")).unwrap();
     assert_eq!(lookup(), 1);
 }
+
+#[test]
+fn withheld_sibling_edits_preserve_supplier_name_memo_and_causality() {
+    let home = open(&RamDisk::new());
+    let (s, parent, [root, shown, hidden]) = setup(&home);
+    let supplier = home.session(principal(&home, "supplier", VIEWER)).unwrap();
+    let a = ScopeKey::__from_raw_storage(3);
+    let b = ScopeKey::__from_raw_storage(4);
+    for (label, scope) in [("first", a), ("second", b)] {
+        grant(
+            &home,
+            (label, s.principal()),
+            EDITOR,
+            GrantTarget::Scope(scope),
+        );
+    }
+    edit(&s, |w| w.move_scope(hidden, a)).unwrap();
+    let children = split(&s, parent, shown, hidden, false);
+    let key = parent.id().to_bytes();
+    let reading = Reading::for_rows(&key, &[])
+        .with_dynamic_reads()
+        .publishes(root, Parcel::AREA);
+    let observe = || {
+        let pin = supplier.pin().unwrap();
+        let before = home.reading_stats::<Locate>(&pin, None).unwrap();
+        let impact = pin.impact(shown, Parcel::AREA, BUDGET).unwrap();
+        let why = pin.why_derived(root, Parcel::AREA, BUDGET).unwrap();
+        let answer = home
+            .produce_persisted::<Locate>(&pin, reading, |r| {
+                assert_eq!(r.name_of(hidden.id())?, None);
+                assert_eq!(
+                    r.resolve_side::<Names, _>(parent, Role::Side, &ordinal(HIGH))?,
+                    ResolvedName::Ambiguous {
+                        candidates: vec![shown.id()]
+                    }
+                );
+                assert_eq!(
+                    r.resolve_name(parent, NameSelection::AllDescendants)?,
+                    ResolvedName::Exact(shown.id())
+                );
+                Ok(1)
+            })
+            .unwrap();
+        let runs = home
+            .reading_stats::<Locate>(&pin, None)
+            .unwrap()
+            .since(before)
+            .executions;
+        (answer, runs, impact, why)
+    };
+    assert_eq!(observe().1, 1);
+    let baseline = observe();
+    assert_eq!((baseline.0, baseline.1), (1, 0));
+    inspect(&supplier.pin().unwrap(), root, shown, hidden);
+    edit(&s, |w| w.move_scope(hidden, b)).unwrap();
+    let moved = observe();
+    let (x, y) = edit(&s, |w| {
+        w.in_scope(b);
+        Ok((w.insert(Parcel { area: 5 })?, w.insert(Parcel { area: 6 })?))
+    })
+    .unwrap();
+    split(&s, children[1], x, y, false);
+    let divided = observe();
+    assert_eq!([moved, divided], [baseline.clone(), baseline]);
+}

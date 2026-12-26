@@ -50,7 +50,7 @@ pub(super) fn valid(
     let prior = std::cell::OnceCell::new();
     let previous = || {
         prior
-            .get_or_init(|| keys::previous(pinned, disclosure, from))
+            .get_or_init(|| keys::previous_disclosure(pinned, disclosure, from))
             .as_ref()
             .map(Option::as_ref)
             .map_err(Clone::clone)
@@ -64,11 +64,14 @@ pub(super) fn valid(
         match dep {
             // Judged at the head, whichever commit the answer is of.
             Dependency::Witness { .. } => {}
-            Dependency::NameRecord(name) => {
+            Dependency::Resolution(name, selection) => {
                 let Some(old) = previous()? else {
                     return Ok(false);
                 };
-                if !old.view.same_name_record(&disclosure.view, *name)? {
+                if !old
+                    .view
+                    .same_resolution(&disclosure.view, *name, selection)?
+                {
                     return Ok(false);
                 }
             }

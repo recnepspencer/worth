@@ -1,4 +1,4 @@
-//! Lineage records validate a resolution. Only its disclosed answers
+//! Memo reuse compares disclosed resolutions. Only its disclosed answers
 //! become row inputs to causal inspection.
 use super::{Confined, Dependency, Error};
 use worth_id::EntityId;
@@ -65,15 +65,12 @@ impl<P> Confined<'_, P> {
             let admit = |id: EntityId| {
                 self.admit_source(pinned.core.lowered.layout(id.table())?.name, true)
             };
-            let mut track = |key| {
-                self.call
-                    .evidence
-                    .borrow_mut()
-                    .dependencies
-                    .insert(Dependency::NameRecord(key));
-            };
-            let found =
-                pinned.read(|view| view.resolve_tracked(name, selection, &mut track, &admit))?;
+            self.call
+                .evidence
+                .borrow_mut()
+                .dependencies
+                .insert(Dependency::Resolution(name.id(), selection.into()));
+            let found = pinned.read(|view| view.resolve_admitting(name, selection, &admit))?;
             for &id in targets(&found) {
                 self.record_row(id);
             }

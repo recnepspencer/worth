@@ -219,10 +219,9 @@ impl Slot {
     ) -> Result<Self, Error> {
         reusable(decl)?;
         let program = &pinned.core.program;
-        let recipe = recipe(decl, reading, disclosure.posture)
+        let recipe = recipe(decl, reading, &disclosure)
             .framed(program.name().as_bytes())
-            .u64(u64::from(program.version()))
-            .fixed(&disclosure.view.relation_epoch().to_bytes());
+            .u64(u64::from(program.version()));
         // Constant versions identify the footprint independently of the
         // process-local clock. The saved commit supplies the real versions.
         let base = Versions::fresh(CommitId::from_bytes([0; 32]));
@@ -372,7 +371,7 @@ impl Slot {
                     (binding, pinned.branch()),
                     (pinned.commit(), &save.cached),
                     save.output
-                        .map(|out| (super::trace::audience(&slot.disclosure), out)),
+                        .map(|out| (slot.disclosure.posture.bytes(), out)),
                     &Dependency::Reading {
                         producer: save.decl.name(),
                         relation: save.relation,

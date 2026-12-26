@@ -8,7 +8,7 @@
 use std::collections::BTreeSet;
 
 use worth_id::EntityId;
-use worth_value::PersistentNameId;
+use worth_value::{InlineBytes, PersistentNameId};
 
 use super::name::{Discriminator, NameHolder, NameKind};
 use super::record::{NameState, Record};
@@ -30,6 +30,40 @@ pub enum NameSelection<'a> {
     /// Select one direct child by its role, type and complete column,
     /// then resolve within that child's lineage.
     TypedSide(&'a crate::schema::SplitLabel),
+}
+
+/// Operands for the same resolver, borrowed for immediate reads and owned
+/// for durable comparisons. A stored side cannot mint a checked split label.
+#[derive(Clone, Eq, Ord, PartialEq, PartialOrd)]
+pub enum ResolutionSelection<C = Vec<EntityId>> {
+    Exact,
+    AllDescendants,
+    BoundedByCarriers(C),
+    KeepSide(u64),
+    TypedSide {
+        scheme: u32,
+        context: InlineBytes,
+        column: InlineBytes,
+    },
+}
+
+impl<'a, C: From<&'a [EntityId]>> From<NameSelection<'a>> for ResolutionSelection<C> {
+    fn from(selection: NameSelection<'a>) -> Self {
+        match selection {
+            NameSelection::Exact => Self::Exact,
+            NameSelection::AllDescendants => Self::AllDescendants,
+            NameSelection::BoundedByCarriers(ids) => Self::BoundedByCarriers(ids.into()),
+            NameSelection::KeepSide(side) => Self::KeepSide(side),
+            NameSelection::TypedSide(label) => {
+                let key = label.key();
+                Self::TypedSide {
+                    scheme: key.scheme,
+                    context: key.context.clone(),
+                    column: key.column.clone(),
+                }
+            }
+        }
+    }
 }
 
 /// What a held name resolves to.
@@ -87,24 +121,43 @@ pub(crate) fn resolve_raw<S: LineageSource>(
     held: PersistentNameId,
     selection: NameSelection<'_>,
 ) -> Result<Option<ResolvedName<Candidate>>, S::Fault> {
+    resolve_selected(
+        source,
+        kind,
+        held,
+        &ResolutionSelection::<&[EntityId]>::from(selection),
+    )
+}
+
+pub(crate) fn resolve_selected<S: LineageSource>(
+    source: &mut S,
+    kind: u8,
+    held: PersistentNameId,
+    selection: &ResolutionSelection<impl AsRef<[EntityId]>>,
+) -> Result<Option<ResolvedName<Candidate>>, S::Fault> {
     let Some(record) = source.record(held)? else {
         return Ok(None);
     };
     if record.kind != kind
         || !source.visible(&record)?
-        || matches!(selection, NameSelection::TypedSide(label) if label.key().scheme != record.scheme)
+        || matches!(selection, ResolutionSelection::TypedSide {scheme, ..} if *scheme != record.scheme)
     {
         return Ok(None);
     }
     // A label distinguishes siblings. Never search a grandchild for a
     // matching label, or substitute a visible sibling for a withheld one.
-    if let NameSelection::TypedSide(label) = selection {
+    if let ResolutionSelection::TypedSide {
+        scheme,
+        context,
+        column,
+    } = selection
+    {
         for child in &record.successors {
             if let Some(found) = source.record(*child)?
-                && matches!(&found.discriminator, Discriminator::Typed(actual) if actual == label.key())
+                && matches!(&found.discriminator, Discriminator::Typed(actual) if actual.scheme == *scheme && actual.context == *context && actual.column == *column)
                 && source.visible(&found)?
             {
-                return descendants(source, found, NameSelection::Exact);
+                return descendants(source, found, &ResolutionSelection::<&[EntityId]>::Exact);
             }
         }
     }
@@ -114,18 +167,18 @@ pub(crate) fn resolve_raw<S: LineageSource>(
 fn descendants<S: LineageSource>(
     source: &mut S,
     record: Record,
-    selection: NameSelection<'_>,
+    selection: &ResolutionSelection<impl AsRef<[EntityId]>>,
 ) -> Result<Option<ResolvedName<Candidate>>, S::Fault> {
     if record.state.is_live() {
         let found = (record.name, record);
         return Ok(Some(match selection {
-            NameSelection::TypedSide(_) => ResolvedName::Ambiguous {
+            ResolutionSelection::TypedSide { .. } => ResolvedName::Ambiguous {
                 candidates: vec![found],
             },
-            NameSelection::Exact
-            | NameSelection::AllDescendants
-            | NameSelection::BoundedByCarriers(_)
-            | NameSelection::KeepSide(_) => ResolvedName::Exact(found),
+            ResolutionSelection::Exact
+            | ResolutionSelection::AllDescendants
+            | ResolutionSelection::BoundedByCarriers(_)
+            | ResolutionSelection::KeepSide(_) => ResolvedName::Exact(found),
         }));
     }
     let retired = record.retired;
@@ -158,7 +211,7 @@ fn descendants<S: LineageSource>(
         return Ok((!withheld).then_some(ResolvedName::Retired { at_commit: retired }));
     }
     // Hiding all but one live holder cannot make a split unambiguous.
-    if withheld && matches!(selection, NameSelection::Exact) {
+    if withheld && matches!(selection, ResolutionSelection::Exact) {
         return Ok(Some(ResolvedName::Ambiguous { candidates }));
     }
     select(source, selection, candidates).map(Some)
@@ -167,18 +220,20 @@ fn descendants<S: LineageSource>(
 /// An unmatched typed selection can only report disclosed candidates.
 fn select<S: LineageSource>(
     source: &mut S,
-    selection: NameSelection<'_>,
+    selection: &ResolutionSelection<impl AsRef<[EntityId]>>,
     candidates: Vec<Candidate>,
 ) -> Result<ResolvedName<Candidate>, S::Fault> {
     let mut chosen: Vec<Candidate> = Vec::new();
     for candidate in &candidates {
         let selected = match selection {
-            NameSelection::Exact | NameSelection::AllDescendants => true,
-            NameSelection::BoundedByCarriers(carriers) => touches(source, &candidate.1, carriers)?,
-            NameSelection::KeepSide(side) => {
-                candidate.1.discriminator == Discriminator::Finite(side)
+            ResolutionSelection::Exact | ResolutionSelection::AllDescendants => true,
+            ResolutionSelection::BoundedByCarriers(carriers) => {
+                touches(source, &candidate.1, carriers.as_ref())?
             }
-            NameSelection::TypedSide(_) => false,
+            ResolutionSelection::KeepSide(side) => {
+                candidate.1.discriminator == Discriminator::Finite(*side)
+            }
+            ResolutionSelection::TypedSide { .. } => false,
         };
         if selected {
             chosen.push(candidate.clone());
@@ -186,7 +241,7 @@ fn select<S: LineageSource>(
     }
     Ok(match (selection, <[Candidate; 1]>::try_from(chosen)) {
         (_, Ok([only])) => ResolvedName::Exact(only),
-        (NameSelection::AllDescendants, Err(chosen)) => ResolvedName::Plural(chosen),
+        (ResolutionSelection::AllDescendants, Err(chosen)) => ResolvedName::Plural(chosen),
         _ => ResolvedName::Ambiguous { candidates },
     })
 }

@@ -1,7 +1,7 @@
 //! Direct footprint keys and disclosed changes for resident and durable reuse.
 use super::{MemoDisclosure, Reading, DIFF_PAGE};
 use crate::disclose::Pinned;
-use crate::home::{DisclosureFingerprint, Fenced};
+use crate::home::Fenced;
 use crate::memo::{Audience, Cell, Changes, Versions};
 use crate::{Error, Unknown};
 use std::collections::BTreeSet;
@@ -64,8 +64,7 @@ pub(super) fn memo_key(
             &mut |from| changed_since(pinned, &disclosure, from, scope),
         )?
     };
-    let key = recipe(decl, reading, disclosure.posture)
-        .fixed(&disclosure.view.relation_epoch().to_bytes());
+    let key = recipe(decl, reading, &disclosure);
     Ok((
         footprint(pinned, decl, reading, &versions, key)?.finish(),
         disclosure,
@@ -75,9 +74,17 @@ pub(super) fn memo_key(
 pub(super) fn recipe(
     decl: ProducerDecl,
     reading: &Reading<'_>,
-    posture: DisclosureFingerprint,
+    disclosure: &MemoDisclosure,
 ) -> Derivation {
-    inputs(decl, reading).fixed(&posture.bytes())
+    let key = inputs(decl, reading).fixed(&disclosure.posture.bytes());
+    // Empty direct footprints have no versions to partition by epoch.
+    // Consulted names and incident ranges compare their disclosed answers.
+    // Nested versions and predicates still require the same epoch below.
+    if reading.rows == Some(&[]) {
+        key
+    } else {
+        key.fixed(&disclosure.view.relation_epoch().to_bytes())
+    }
 }
 
 pub(super) fn inputs(decl: ProducerDecl, reading: &Reading<'_>) -> Derivation {
@@ -209,7 +216,7 @@ fn field_aspect(
 /// posture would disclose it: a revocation at reopen could hide a
 /// previously visible deletion. An unpublished head is compared with the
 /// history it settles over, not with what the home published since.
-pub(super) fn previous(
+pub(super) fn previous_disclosure(
     pinned: &Pinned,
     disclosure: &MemoDisclosure,
     from: worth_id::CommitId,
@@ -229,6 +236,17 @@ pub(super) fn previous(
             .try_open_view(pinned.branch(), pinned.reader, Some(from))?
     };
     Ok(opened.filter(|old| old.posture == disclosure.posture))
+}
+
+/// Diff-based validation needs the same epoch even for an indirect read.
+/// A placement change can alter visibility without rewriting any edge.
+pub(super) fn previous(
+    pinned: &Pinned,
+    disclosure: &MemoDisclosure,
+    from: worth_id::CommitId,
+) -> Result<Option<Fenced>, Error> {
+    Ok(previous_disclosure(pinned, disclosure, from)?
+        .filter(|old| old.view.relation_epoch() == disclosure.view.relation_epoch()))
 }
 
 /// Disclosed changes since `from`, however many, or `None` if the prior

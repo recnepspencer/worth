@@ -5,6 +5,7 @@
 //! without a reading, a principal or the blob its output spilled to.
 
 mod inputs;
+mod names;
 pub(crate) use inputs::Input;
 use std::collections::BTreeSet;
 
@@ -229,7 +230,10 @@ fn encode_dependencies(
                     Value::Bool(*incoming),
                 ]);
             }
-            Dependency::NameRecord(name) => row.push(Value::name(*name)),
+            Dependency::Resolution(name, selection) => {
+                row.push(Value::name(*name));
+                names::encode(selection, row)?;
+            }
             Dependency::HeldName(id) => row.extend([Value::Bool(true), Value::Entity(*id)]),
             Dependency::Output(name, id) => {
                 bind(name)?;
@@ -285,7 +289,7 @@ fn decode_witness<'a, 'v>(
 
 /// The dependencies `encode_dependencies` wrote, unless `program` declares
 /// one of them otherwise or no longer. A field is `None` while its bytes are
-/// spilled. Only a predicate's operands grow that long, and what declares
+/// spilled. Predicate and resolution operands may spill. What declares
 /// the predicate is beside them; its dependency then has no operands.
 fn decode_dependencies(
     program: &ProgramDecl,
@@ -294,7 +298,8 @@ fn decode_dependencies(
     let mut deps = BTreeSet::new();
     while !tail.is_empty() {
         if let [Some(Value::Name(name)), rest @ ..] = tail {
-            deps.insert(Dependency::NameRecord(**name));
+            let (selection, rest) = names::decode(rest)?;
+            deps.insert(Dependency::Resolution(**name, selection));
             tail = rest;
             continue;
         }

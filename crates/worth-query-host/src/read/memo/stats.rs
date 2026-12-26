@@ -15,14 +15,8 @@ fn selection(
     let digest = reading
         .map(|r| {
             let versions = Versions::fresh(CommitId::from_bytes([0; 32]));
-            footprint(
-                pinned,
-                decl,
-                r,
-                &versions,
-                recipe(decl, r, disclosure.posture),
-            )
-            .map(|key| key.finish())
+            footprint(pinned, decl, r, &versions, recipe(decl, r, disclosure))
+                .map(|key| key.finish())
         })
         .transpose()?;
     Ok((
