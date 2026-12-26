@@ -187,11 +187,8 @@ impl<P> super::SessionBranches<'_, P> {
         match subject {
             ApprovalSubject::Entity { branch, .. } => {
                 self.core().require_open()?;
-                self.core().require(
-                    branch,
-                    write::writer(self.session.reader()),
-                    Ability::Enter,
-                )?;
+                self.core()
+                    .require(branch, self.session.reader(), Ability::Enter)?;
             }
             ApprovalSubject::BranchSource { target, source, .. } => {
                 self.require(target, Ability::Approve)?;

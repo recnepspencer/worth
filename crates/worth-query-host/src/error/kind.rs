@@ -4,7 +4,7 @@
 //! gate and may disclose a static rule tag through its spec.
 
 use worth_authz::GateId;
-use worth_id::RefusalKind;
+use worth_id::{HomeId, RefusalKind};
 use worth_relational::Error as Rel;
 
 use super::Error;
@@ -23,6 +23,30 @@ impl Error {
             return None;
         };
         gate_of(error)
+    }
+
+    /// The effect whose dispatch no longer stands (settled, parked,
+    /// withdrawn or never sent from its branch), when that is why a
+    /// commit relying on it refused. A right the asker is missing is a
+    /// [`RefusalKind::Authz`] refusal instead.
+    pub fn closed_effect(&self) -> Option<u64> {
+        let Self::Relational(error) = self else {
+            return None;
+        };
+        if let Rel::EffectClosed { effect } = error.as_ref() {
+            return Some(*effect);
+        }
+        None
+    }
+
+    /// The [`HomeId`] found in storage on a `STORE_FOREIGN_HOME` refusal.
+    pub fn foreign_home(&self) -> Option<HomeId> {
+        if let Self::Store(error) = self
+            && let worth_store::Error::ForeignHome { found, .. } = error.as_ref()
+        {
+            return Some(*found);
+        }
+        None
     }
 }
 

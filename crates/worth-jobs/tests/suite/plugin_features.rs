@@ -62,12 +62,16 @@ fn existing_features_keep_only_the_replacements_manifest_rights() -> Test {
             assert!(held
                 .iter()
                 .all(|g| g.target() != GrantTarget::Branch(inert)));
-            let rights: Vec<_> = held
-                .iter()
-                .filter(|g| g.target() == GrantTarget::Branch(feature))
-                .map(Grant::rights)
-                .collect();
-            assert_eq!(rights, [expected]);
+            // Its reads stay bound to its purpose there, as on `MAIN`.
+            let half = |purpose| {
+                held.iter()
+                    .filter(|g| g.target() == GrantTarget::Branch(feature))
+                    .filter(|g| g.purpose() == purpose)
+                    .fold(Rights::NONE, |all, g| all.union(g.rights()))
+            };
+            let bound = expected.intersect(Rights::DISCLOSING);
+            assert_eq!(half(Some(ERP)), bound);
+            assert_eq!(half(None), expected.without(bound));
         }
         if round == 2 {
             break;

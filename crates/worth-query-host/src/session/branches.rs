@@ -129,16 +129,13 @@ impl<'s, P> SessionBranches<'s, P> {
     pub(super) fn core(&self) -> &Core {
         &self.session.core
     }
-    /// Refuses unless the session holds `ability` on `branch`: entering it as the session reads,
-    /// for its purpose; acting on it (fork, merge, protect) as its
-    /// [`writer`](crate::write::writer). A branch that does not exist refuses alike.
+    /// Refuses unless the session holds `ability` on `branch`, evaluated with the session's
+    /// audience: `worth-authz` honors purpose-bound allows for disclosing rights like `Enter`
+    /// and ignores them for changing branch rights (`Fork`, `Merge`, `Protect`, `Delete`). A
+    /// branch that does not exist refuses alike.
     pub(super) fn require(&self, branch: BranchId, ability: Ability) -> Result<(), Error> {
         self.core().require_open()?;
-        let actor = match ability == Ability::Enter {
-            true => self.session.reader(),
-            false => crate::write::writer(self.session.reader()),
-        };
-        self.core().require(branch, actor, ability)
+        self.core().require(branch, self.session.reader(), ability)
     }
     /// Forks the session's branch as `name`, durable, inheriting every branch grant.
     pub fn create(&self, name: &str) -> Result<BranchId, Error> {

@@ -1,12 +1,11 @@
 //! Worker operations share a tracked lease and authority check.
-use crate::host::EFFECT_CLOSED;
 use crate::lease::LeaseTerms;
 use crate::JobProgress;
 use crate::{
     Error, JobAuthority, JobHost, JobId, JobLeaseToken, JobProgram, JobRun, JobStatus,
     SignedJobLease,
 };
-use worth_query_host::{Ability, PrincipalId, RefusalKind, Timestamp};
+use worth_query_host::{Ability, PrincipalId, Timestamp};
 
 /// A cancellation never extends the worker's time to stop.
 #[derive(Debug)]
@@ -72,7 +71,7 @@ impl<P: JobProgram> JobHost<P> {
         mut change: impl FnMut(&mut JobRun, Timestamp) -> Result<R, Error>,
     ) -> Result<R, Error> {
         let attempt = self.0.attempt(token)?;
-        let result = self.0.settle_in(token.job(), |d, run, now| {
+        let changed = self.0.settle_in(token.job(), |d, run, now| {
             d.require_before(token.expires_at())?;
             run.require_attempt(&attempt)?;
             let authority = run.authority()?;
@@ -94,14 +93,6 @@ impl<P: JobProgram> JobHost<P> {
             }
             change(run, now)
         });
-        match result {
-            Err(Error::Home(worth_query_host::Error::LeaseChanged)) => Err(Error::LeaseExpired),
-            Err(Error::Home(error))
-                if error.kind() == RefusalKind::Authz || error.spec().code == EFFECT_CLOSED =>
-            {
-                Err(Error::RefusedAuthority)
-            }
-            other => other,
-        }
+        changed.map_err(Error::of_standing)
     }
 }

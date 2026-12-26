@@ -13,7 +13,7 @@ use super::tally::Tally;
 use super::{Audience, Authorizer, Decision, DenialReason, PartitionAccess};
 
 mod unrestricted;
-use crate::facts::{Ability, Grant, GrantEffect, GrantTarget, Rights, RowRef, Witnessing};
+use crate::facts::{Ability, GrantEffect, GrantTarget, Rights, RowRef, Witnessing};
 use crate::kernel::{branch_row_share, Mask};
 use crate::Error;
 
@@ -32,6 +32,7 @@ pub struct Access<'a> {
     pub(super) audience: Audience,
     pub(super) subjects: Arc<BTreeSet<EntityId>>,
     pub(super) standing: Standing,
+    pub(super) acting: bool,
     // A field batch asks about the same row for presence and each aspect,
     // and consecutive rows often share a scope. Both answers are fixed
     // only within this access, including its audience, instant and facts.
@@ -65,11 +66,26 @@ impl<'a> Access<'a> {
             audience,
             subjects,
             standing,
+            acting: false,
             last_row: Cell::default(),
             first_partition: Cell::default(),
             partitions: RefCell::default(),
             partition_only: OnceCell::new(),
             inherited: RefCell::default(),
+        }
+    }
+
+    /// The same access deciding what the audience may do rather than see:
+    /// an allow bound to a purpose then opens only rights that disclose.
+    #[must_use]
+    pub fn acting(self) -> Self {
+        Self {
+            acting: true,
+            last_row: Cell::default(),
+            first_partition: Cell::default(),
+            partitions: RefCell::default(),
+            inherited: RefCell::default(),
+            ..self
         }
     }
 
@@ -157,7 +173,7 @@ impl<'a> Access<'a> {
     }
 
     /// The deciding policy's ability table.
-    fn table(&self) -> &'a AbilityTable {
+    pub(super) fn table(&self) -> &'a AbilityTable {
         self.authorizer.policy().table()
     }
 
@@ -336,51 +352,6 @@ impl<'a> Access<'a> {
             }
         }
         withheld
-    }
-
-    /// Folds every live grant on `targets` held by one of the subjects.
-    pub(super) fn tally(&self, targets: &[GrantTarget]) -> Tally {
-        let mut grants = Vec::new();
-        targets.iter().fold(Tally::default(), |tally, &target| {
-            tally.union(self.target_tally(target, &mut grants))
-        })
-    }
-
-    /// The live grants on exactly `target` held by one of the subjects, read
-    /// through the caller's reusable `grants` buffer.
-    pub(super) fn target_tally(&self, target: GrantTarget, grants: &mut Vec<Grant>) -> Tally {
-        grants.clear();
-        self.authorizer
-            .facts()
-            .grants_for(target, &self.subjects, grants);
-        self.fold_grants(target, grants)
-    }
-
-    fn fold_grants(&self, target: GrantTarget, grants: &[Grant]) -> Tally {
-        grants.iter().fold(Tally::default(), |tally, grant| {
-            tally.with_rights(grant.effect(), self.live_mask(target, grant))
-        })
-    }
-
-    /// The mask of what `grant` holds on `target` for the audience right
-    /// now: nothing unless it is live, open to the audience's purpose and
-    /// branch, held by a subject, and its delegation chain stands.
-    fn live_mask(&self, target: GrantTarget, grant: &Grant) -> Mask {
-        let at = self.audience.at();
-        if grant.target() != target
-            || !grant.is_live_at(at)
-            || !grant.applies_to(self.audience.purpose())
-            || !grant.applies_on(self.audience.branch())
-            || !self.subjects.contains(&grant.subject())
-            || matches!(target,GrantTarget::Branch(branch) if !grant.applies_on(branch))
-        {
-            return Mask::default();
-        }
-        if grant.parent_grant().is_none() {
-            return self.table().mask(grant.rights_ref());
-        }
-        (self.authorizer.delegated_rights(grant, at))
-            .map_or(Mask::default(), |rights| self.table().mask(&rights))
     }
 }
 

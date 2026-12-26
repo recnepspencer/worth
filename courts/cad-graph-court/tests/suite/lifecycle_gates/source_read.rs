@@ -94,7 +94,7 @@ fn a_principal_replay_of_a_commit_outside_the_named_source_history_is_refused() 
     let before = head(&world);
     // `spare` was forked from `MAIN` before the feature commit was made.
     let from_spare = ReplayAs {
-        actor: GRANTED,
+        actor: GRANTED.into(),
         source: world.spare,
     };
     let picked = world.home.cherry_pick(
@@ -108,7 +108,7 @@ fn a_principal_replay_of_a_commit_outside_the_named_source_history_is_refused() 
         "{picked:?}"
     );
     let from_feature = ReplayAs {
-        actor: GRANTED,
+        actor: GRANTED.into(),
         source: world.feature,
     };
     let reverted = world.home.revert_commit(

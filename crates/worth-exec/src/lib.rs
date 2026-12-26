@@ -39,6 +39,7 @@ mod budget;
 mod cancellation;
 mod error;
 mod fork;
+mod helping;
 mod kernel;
 mod lease;
 mod ledger;
@@ -53,6 +54,7 @@ mod worker;
 pub use budget::{unbounded_budget, ExecutionBudget, ExecutionRequestPolicy};
 pub use cancellation::{uncancellable_token, CancellationSource, CancellationToken};
 pub use error::{Error, ExecutionStop, NestedBudgetStop};
+pub use helping::HelperThreads;
 pub use ledger::{ChargedBytes, WorkLedger};
 pub use pool::ExecPool;
 pub use reduction::{

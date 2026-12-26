@@ -308,7 +308,7 @@ pub(super) fn advance<P, Q: WorthQuery, T>(
     then: impl FnOnce(&Pinned, &Matcher<'_>, &[QueryParam]) -> Result<T, Error>,
 ) -> Result<(PinnedSnapshot<P>, DisclosureFingerprint, T), Error> {
     let snapshot = PinnedSnapshot::<P>::head(core, *branch, *reader)?;
-    let pinned = snapshot.pinned();
+    let pinned = snapshot.pinned()?;
     let folding = state.admitted.folding();
     let serves = state.admitted.serves(&folding);
     let matcher = Matcher::reading(pinned, &Q::QUERY, state.params, serves)?;

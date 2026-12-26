@@ -70,10 +70,15 @@ enum Route {
 impl Route {
     fn publish(self, home: &Home, source: BranchId) -> Result<Receipt, Error> {
         let actor = principal(ALICE);
-        let replay = |source| ReplayActor::Principal(ReplayAs { actor, source });
+        let replay = |source| {
+            ReplayActor::Principal(ReplayAs {
+                actor: actor.into(),
+                source,
+            })
+        };
         match self {
             Self::Commit | Self::Preview => {
-                let mut tx = home.begin(MAIN, Some(actor))?;
+                let mut tx = home.begin(MAIN, Some(actor.into()))?;
                 item(&mut tx, "edit", 1)?;
                 if matches!(self, Self::Preview) {
                     home.preview_commit(tx)?.publish().into_result()

@@ -19,7 +19,7 @@ const QUARANTINED: u64 = 4;
 /// One delivery, as the inbox keeps it. List it among the program's
 /// records.
 #[derive(Clone, Debug, Eq, PartialEq, WorthRecord)]
-#[worth(record = "worth.jobs.webhook_inbox", key(inbox))]
+#[worth(record = "worth.jobs.webhook_inbox", key(inbox), access = "owned")]
 pub struct WebhookInbox {
     inbox: InlineBytes<32>,
     provider: BoundedString<64>,
@@ -40,7 +40,7 @@ pub struct WebhookInbox {
 /// The highest sequence admitted for one external subject of one
 /// provider. List it among the program's records.
 #[derive(Clone, Debug, Eq, PartialEq, WorthRecord)]
-#[worth(record = "worth.jobs.external_cursor", key(cursor))]
+#[worth(record = "worth.jobs.external_cursor", key(cursor), access = "owned")]
 pub struct ExternalCursor {
     cursor: InlineBytes<32>,
     last_seq: u64,
@@ -52,7 +52,7 @@ pub struct ExternalCursor {
 /// among the program's records, and among the writes of every provider's
 /// admit action.
 #[derive(Clone, Debug, Eq, PartialEq, WorthRecord)]
-#[worth(record = "worth.jobs.webhook_reply", key(event))]
+#[worth(record = "worth.jobs.webhook_reply", key(event), access = "owned")]
 pub struct WebhookReply {
     event: InlineBytes<32>,
     inbox: InlineBytes<32>,

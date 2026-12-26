@@ -22,7 +22,7 @@ mod written;
 pub(crate) use ability::check_ability_sets;
 pub use ability::{AbilitySetDecl, WorthAbilities};
 pub use action::{
-    ActionDecl, ActionWrite, Composes, EffectPosture, WorthAction, WritableField, Writes,
+    ActionDecl, ActionWrite, Composes, EffectPosture, Reads, WorthAction, WritableField, Writes,
     WritesField,
 };
 pub use approval::{ApprovalRule, ApprovalTrigger};
@@ -46,7 +46,10 @@ pub(crate) use query::operand_type;
 pub use query::{
     CompareOp, OrderDecl, ParamDecl, ParamOp, QueryAuthority, QueryDecl, QueryParam, WorthQuery,
 };
-pub use record::{RecordDecl, RecordPlacement, WorthAspect, WorthRecord};
+pub use record::{
+    AdmitsReader, BranchRead, Owned, RecordAccess, RecordDecl, RecordPlacement, WorthAspect,
+    WorthRecord,
+};
 pub use relation::{IdentifiableRelation, RelationDecl, WorthRelation};
 pub use scheme::{
     LineagePosture, NamedKind, NamingSchemeDecl, SplitRule, SplitsWith, WorthNamingScheme,

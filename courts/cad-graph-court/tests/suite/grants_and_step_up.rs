@@ -158,7 +158,7 @@ fn an_author_may_not_write_its_part_nor_approve_its_own_work() {
         &[on_seen(1, author, &writers), on_seen(2, BOB, &writers)],
     );
     let write = |who: EntityId, part: EntityId| {
-        let mut tx = parts.home.begin(MAIN, Some(who)).unwrap();
+        let mut tx = parts.home.begin(MAIN, Some(who.into())).unwrap();
         tx.put(part, SHAPE, vec![Value::Int(5)])?;
         parts.home.commit(tx).into_result().map(|_| ())
     };
@@ -281,7 +281,7 @@ fn a_write_of_a_rows_own_value_refuses_whoever_may_not_write_it() {
         &[on_seen(1, author, &writers), on_seen(2, BOB, &writers)],
     );
     let rewrite = |who: EntityId| {
-        let mut tx = parts.home.begin(MAIN, Some(who)).unwrap();
+        let mut tx = parts.home.begin(MAIN, Some(who.into())).unwrap();
         tx.put(own, SHAPE, vec![Value::Int(1)]).unwrap();
         parts.home.commit(tx).into_result()
     };

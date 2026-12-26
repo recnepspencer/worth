@@ -12,7 +12,7 @@ fn parked_mutually_authenticated_subscribers_fit_three_kib() -> Test {
     let mut s = Server::new(
         w.home.clone(),
         server.trust(&clients)?,
-        |_| Some(b"reader".to_vec()),
+        |_| Some(caller(b"reader")),
         [11; 32],
         1024,
     )?;

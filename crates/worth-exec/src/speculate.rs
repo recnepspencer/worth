@@ -55,7 +55,7 @@ where
     let mut others: Vec<_> = (0..helpers.count()).map(|_| Vec::new()).collect();
     let caller = helpers.scope(|scope| {
         for slot in &mut others {
-            scope.execute(|| *slot = run());
+            scope.execute(|| *slot = helpers.handoff.help(run));
         }
         run()
     });

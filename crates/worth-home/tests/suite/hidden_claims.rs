@@ -62,7 +62,7 @@ fn named_by_collision(landing: Landing, holder: (EntityId, ScopeKey)) -> EntityI
     let head = home.branch(MAIN).unwrap().head();
     let refused = match landing {
         Landing::Merge => home.merge_branch(MAIN, side, &as_actor(), None),
-        Landing::Adoption => home.adopt_gesture(side, ReplayActor::Principal(actor), None),
+        Landing::Adoption => home.adopt_gesture(side, ReplayActor::Principal(actor.into()), None),
     };
     assert_eq!(home.branch(MAIN).unwrap().head(), head, "nothing lands");
     match refused {

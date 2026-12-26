@@ -52,7 +52,8 @@ impl PluginId {
     }
 }
 
-/// One grant a plugin holds: `rights` on `target`, bound to its purpose.
+/// One grant a plugin holds: `rights` on `target`, those that only disclose
+/// bound to its purpose.
 // v2-guard: plain-data
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct GrantSpec {
@@ -320,10 +321,10 @@ impl PluginManifest {
 
 /// Whether `grant` holds a right no plugin may, or, for a staged one, a
 /// right to commit or write on `MAIN`.
-pub(crate) fn escalates(grant: &GrantSpec, staged: bool) -> bool {
+fn escalates(grant: &GrantSpec, staged: bool) -> bool {
     let on_main = grant.target == GrantTarget::Branch(MAIN);
-    !grant.rights.intersect(plugin_forbidden_rights()).is_empty()
-        || (staged && on_main && !grant.rights.intersect(WRITES_MAIN).is_empty())
+    let holds = |rights: Rights| !grant.rights.intersect(rights).is_empty();
+    holds(plugin_forbidden_rights()) || (staged && on_main && holds(WRITES_MAIN))
 }
 
 fn provider_valid(provider: &str) -> bool {

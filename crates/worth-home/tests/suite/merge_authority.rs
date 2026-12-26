@@ -206,7 +206,7 @@ fn a_cherry_pick_never_tells_its_actor_of_a_conflict_on_a_row_it_may_not_read_on
     })
     .unwrap();
     let by = ReplayAs {
-        actor: principal(ACTOR),
+        actor: principal(ACTOR).into(),
         source: fork,
     };
     let picked = home.cherry_pick(MAIN, edit, ReplayActor::Principal(by), None);
@@ -235,7 +235,7 @@ fn a_cherry_pick_of_rows_the_actor_may_not_read_on_the_source_lands_nothing() {
         .commit()
         .unwrap();
     let by = ReplayAs {
-        actor: principal(ACTOR),
+        actor: principal(ACTOR).into(),
         source: fork,
     };
     let picked = home.cherry_pick(MAIN, edit, ReplayActor::Principal(by), None);
@@ -283,7 +283,7 @@ fn pick_beside_hidden(
     })
     .unwrap();
     let by = ReplayAs {
-        actor: principal(ACTOR),
+        actor: principal(ACTOR).into(),
         source: fork,
     };
     home.cherry_pick(MAIN, edit, ReplayActor::Principal(by), None)

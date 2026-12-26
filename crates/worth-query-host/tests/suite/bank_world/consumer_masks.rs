@@ -4,7 +4,7 @@
 //! draft reads its own writes back, refusing a field its writer may not
 //! observe.
 
-use worth_query_decl::{ActionWrite, Counter, WorthAction, Writes, WritesField};
+use worth_query_decl::{ActionWrite, Counter, Reads, WorthAction, Writes, WritesField};
 use worth_query_host::{Ability, Error};
 
 use super::super::fixture::text;
@@ -39,6 +39,7 @@ fn an_action_declaring_two_fields_writes_them() {
 // still enforce Relabel's two declared fields, including within a batch.
 impl WritesField<Account, { Account::CREDIT_LIMIT.position() }> for Relabel {}
 impl WritesField<Account, { Account::BALANCE.position() }> for Relabel {}
+impl Reads<Account> for Relabel {}
 impl Writes<Account> for Relabel {}
 
 #[test]

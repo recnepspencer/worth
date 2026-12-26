@@ -166,7 +166,7 @@ fn revive_group(retire_members: bool) {
             tx.delete(holders[0])?;
             tx.delete(holders[1])
         });
-        let mut reader = parts.home.begin(MAIN, Some(READER)).unwrap();
+        let mut reader = parts.home.begin(MAIN, Some(READER.into())).unwrap();
         assert!(matches!(
             reader.name_group(&spec, &names[2..]),
             Err(worth_relational::Error::DuplicateBirth { identity, .. }) if identity == g.id()

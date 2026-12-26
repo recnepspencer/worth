@@ -267,7 +267,7 @@ impl ReadView {
         &self,
         read: impl FnOnce(&Disclosure<'_>) -> Result<R, Error>,
     ) -> Result<R, Error> {
-        self.disclose_commit(&self.selected, read)
+        self.disclose_commit_in(&self.selected, false, read)
     }
 
     /// A historical projection uses that commit's facts and still honors
@@ -277,16 +277,25 @@ impl ReadView {
         commit: &CommitNode,
         read: impl FnOnce(&Disclosure<'_>) -> Result<R, Error>,
     ) -> Result<R, Error> {
+        self.disclose_commit_in(commit, false, read)
+    }
+
+    pub(super) fn disclose_commit_in<R>(
+        &self,
+        commit: &CommitNode,
+        acting: bool,
+        read: impl FnOnce(&Disclosure<'_>) -> Result<R, Error>,
+    ) -> Result<R, Error> {
         let home = RowCursor::new(&self.root.home_rows);
         let selected_rows;
         let head_rows = RowCursor::new(&self.head.snapshot.rows);
         let head = self.head_facts(&home, &head_rows)?;
         let read = if self.is_head(commit) {
-            self.disclosed_by(&head, None, read)
+            self.disclosed_by(&head, None, acting, read)
         } else {
             selected_rows = RowCursor::new(&commit.snapshot.rows);
             let selected = Facts::new(&home, &selected_rows);
-            let read = self.disclosed_by(&selected, Some(&head), read);
+            let read = self.disclosed_by(&selected, Some(&head), acting, read);
             selected.settle()?;
             read
         };
@@ -305,7 +314,7 @@ impl ReadView {
         let home = RowCursor::new(&self.root.home_rows);
         let branch = RowCursor::new(rows);
         let facts = Facts::new(&home, &branch);
-        let read = self.disclosed_by(&facts, None, read);
+        let read = self.disclosed_by(&facts, None, false, read);
         facts.settle()?;
         read
     }
@@ -316,17 +325,21 @@ impl ReadView {
         &self,
         selected: &ViewFacts<'_>,
         head: Option<&ViewFacts<'_>>,
+        acting: bool,
         read: impl FnOnce(&Disclosure<'_>) -> Result<R, Error>,
     ) -> Result<R, Error> {
         let policy = self.schema.policy();
         let membership = self.root.membership.of(&self.root.home_rows)?;
-        let authorizer = |facts| Authorizer::new(facts, policy).with_membership_closure(membership);
-        let selected_access = authorizer(selected).access(self.audience)?;
+        let open = |facts| -> Result<_, worth_authz::Error> {
+            let access = Authorizer::new(facts, policy)
+                .with_membership_closure(membership)
+                .access(self.audience)?;
+            Ok(if acting { access.acting() } else { access })
+        };
+        let selected_access = open(selected)?;
         let disclosure = match head {
             None => Disclosure::at_head(selected_access),
-            Some(head) => {
-                Disclosure::fenced(selected_access, authorizer(head).access(self.audience)?)?
-            }
+            Some(head) => Disclosure::fenced(selected_access, open(head)?)?,
         };
         match &self.observed {
             Some(observed) => read(&disclosure.recording(observed)),

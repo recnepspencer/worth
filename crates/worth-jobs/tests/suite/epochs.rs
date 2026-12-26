@@ -268,7 +268,7 @@ fn a_lease_expiring_before_its_admission_seals_lands_nothing() -> Test {
 }
 
 /// A provider that confirms every dispatch it is asked about.
-struct Confirms;
+pub(super) struct Confirms;
 
 impl EffectDriver for Confirms {
     fn dispatch(&self, _: &Dispatch<'_>, _: &EffectIntent) -> DriverOutcome {

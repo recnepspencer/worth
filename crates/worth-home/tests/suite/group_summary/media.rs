@@ -249,12 +249,12 @@ fn bad_child_is_detected_at_first_branch_load_and_never_probed_when_hidden() {
             Err(Error::UnknownEntity(owner))
         );
     }
-    let mut denied = home.begin(MAIN, Some(principal(2))).unwrap();
+    let mut denied = home.begin(MAIN, Some(principal(2).into())).unwrap();
     assert_eq!(
         denied.group_total(SUM, owner, 7),
         Err(Error::UnknownEntity(owner))
     );
-    let mut allowed = home.begin(MAIN, Some(principal(1))).unwrap();
+    let mut allowed = home.begin(MAIN, Some(principal(1).into())).unwrap();
     assert_eq!(
         allowed.group_total(SUM, owner, 7),
         Err(Error::Corrupt("group summary length"))

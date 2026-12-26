@@ -126,6 +126,7 @@ mod suite {
     mod naming_feedback;
     mod observed_channels;
     mod ordered_demands;
+    mod owned_records;
     mod pinned_revocation;
     mod placed_occurrences;
     mod placed_principals;
@@ -139,6 +140,7 @@ mod suite {
     mod public_faces;
     mod publication_gates;
     mod publication_preconditions;
+    mod purpose_bound_custom_acting;
     mod query_pages;
     mod rank_stage_holds;
     mod ranked_ties;

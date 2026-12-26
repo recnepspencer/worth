@@ -307,7 +307,7 @@ fn no_later_history_opens_more_than_the_point_or_the_archives_end() {
     for (seed, policy) in (1..).zip(policies) {
         let mut choices = Choices(seed);
         let (mut lost, mut applied, mut kept) = (0, 0, 0);
-        for _ in 0..60 {
+        for _ in 0..80 {
             let world = World::new(policy.clone(), choices.below(SUBJECTS));
             let point = moved(&mut choices, &world, Authority::default(), 8);
             let steps = 2 + choices.below(5);

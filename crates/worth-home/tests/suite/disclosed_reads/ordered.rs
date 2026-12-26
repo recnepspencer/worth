@@ -8,7 +8,7 @@ fn cancellation_after_staging_discards_the_prefix_and_keeps_the_transaction_usab
     let node = labelled(&home, "cancel", 1);
     let who = principal(11);
     admit(&home, who, SCOPE, &[Ability::Read, Ability::Write]);
-    let mut tx = home.begin(MAIN, Some(who)).unwrap();
+    let mut tx = home.begin(MAIN, Some(who.into())).unwrap();
     let source = CancellationSource::new();
     let work = issue_root_work(
         ExecutionRequestPolicy::Serial,

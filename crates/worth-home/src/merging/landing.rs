@@ -169,7 +169,6 @@ impl Home {
         if fence_source && tx.opening_root().reference(source)?.head != from {
             return Err(Error::MergePlanChanged);
         }
-        tx.set_gate_purpose(purpose);
         tx.set_advance(merge_advancing(from));
         let planning = match cached {
             Some((seen, plan)) if seen == blind && Arc::ptr_eq(&root, tx.opening_root()) => {
@@ -205,8 +204,9 @@ impl Home {
             proposal,
             resolving: resolving(&tx, source_rows)?,
         };
+        let judged = (options, purpose);
         if let Some(admission) =
-            self.admit_landing(&mut tx, source, &inputs, &written, options, &evidence)?
+            self.admit_landing(&mut tx, source, &inputs, &written, judged, &evidence)?
         {
             let actor = options.actor.ok_or(Error::Schema("missing merge actor"))?;
             tx.spend_fresh_auth(actor, evidence.proposal.intent(), admission)?;
@@ -233,7 +233,7 @@ impl Home {
                     return Ok(());
                 }
                 evidence.writes = Writes::landing(tx, &inputs, &written)?;
-                self.admit_landing(tx, source, &inputs, &written, options, &evidence)
+                self.admit_landing(tx, source, &inputs, &written, judged, &evidence)
                     .map(drop)
             },
         };

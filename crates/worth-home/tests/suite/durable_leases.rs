@@ -15,7 +15,7 @@ fn an_unrelated_home_cannot_supply_a_transactions_lease_time() {
     owner
         .act(MAIN, |tx| tx.set_principal(subject, true))
         .unwrap();
-    let mut tx = owner.begin(MAIN, Some(actor)).unwrap();
+    let mut tx = owner.begin(MAIN, Some(actor.into())).unwrap();
     let ttl = Duration::from_secs(1);
     assert_eq!(
         other.acquire_lease(&mut tx, subject, actor, None, ttl),
@@ -46,7 +46,7 @@ fn an_observed_assignment_requires_both_deadlines_and_the_same_revision() {
         .unwrap();
     let slot = Arc::new(ObservationRevision::new("health", subject, 1));
     let prepare = |observation_until, ttl| {
-        let mut tx = home.begin(MAIN, Some(actor)).unwrap();
+        let mut tx = home.begin(MAIN, Some(actor.into())).unwrap();
         tx.require_observation(&slot, Timestamp::from_unix_micros(observation_until))
             .unwrap();
         home.acquire_lease(&mut tx, subject, actor, None, ttl)
@@ -101,7 +101,7 @@ fn a_clock_jump_skips_an_expired_prefix_and_a_cold_wake_stays_cached() {
                 .collect::<Result<Vec<_>, Error>>()
         })
         .unwrap();
-    let mut tx = home.begin(MAIN, Some(actor)).unwrap();
+    let mut tx = home.begin(MAIN, Some(actor.into())).unwrap();
     for (subject, micros) in subjects.into_iter().zip(1..) {
         home.acquire_lease(&mut tx, subject, actor, None, Duration::from_micros(micros))
             .unwrap();
@@ -145,7 +145,7 @@ fn a_co_committed_suspension_cannot_publish_a_live_grant() {
         tx.set_principal(holder, true)
     })
     .unwrap();
-    let mut tx = home.begin(MAIN, Some(actor)).unwrap();
+    let mut tx = home.begin(MAIN, Some(actor.into())).unwrap();
     home.acquire_lease(&mut tx, subject, holder, None, Duration::from_secs(1))
         .unwrap();
     tx.set_principal(holder, false).unwrap();
@@ -183,7 +183,7 @@ fn a_takeover_prepared_on_a_faster_home_cannot_commit_on_another_instance() {
             tx.set_principal(successor, true)
         })
         .unwrap();
-        let mut tx = home.begin(MAIN, Some(actor)).unwrap();
+        let mut tx = home.begin(MAIN, Some(actor.into())).unwrap();
         let first = home
             .acquire_lease(&mut tx, subject, actor, None, ttl)
             .unwrap();
@@ -195,7 +195,7 @@ fn a_takeover_prepared_on_a_faster_home_cannot_commit_on_another_instance() {
     assert_eq!(a.home_id(), b.home_id());
     assert_eq!(first, live);
     fast.advance(ttl).unwrap();
-    let mut tx = a.begin(MAIN, Some(actor)).unwrap();
+    let mut tx = a.begin(MAIN, Some(actor.into())).unwrap();
     let next = a
         .acquire_lease(&mut tx, first.subject, successor, Some(1), ttl)
         .unwrap();
@@ -226,24 +226,24 @@ fn a_gesture_only_bars_leases_on_its_own_branch() {
         .unwrap();
     let gesture = home.begin_gesture(MAIN, None).unwrap();
     let ttl = Duration::from_secs(1);
-    let mut child = home.begin(gesture, Some(actor)).unwrap();
+    let mut child = home.begin(gesture, Some(actor.into())).unwrap();
     assert_eq!(
         home.acquire_lease(&mut child, subject, actor, None, ttl),
         Err(Error::EffectPosture { branch: gesture })
     );
-    let mut tx = home.begin(MAIN, Some(actor)).unwrap();
+    let mut tx = home.begin(MAIN, Some(actor.into())).unwrap();
     let lease = home
         .acquire_lease(&mut tx, subject, actor, None, ttl)
         .unwrap();
     home.commit(tx).into_result().unwrap();
-    let mut tx = home.begin(MAIN, Some(actor)).unwrap();
+    let mut tx = home.begin(MAIN, Some(actor.into())).unwrap();
     let renewed = home
         .renew_lease(&mut tx, subject, lease.generation, ttl * 2)
         .unwrap();
     home.commit(tx).into_result().unwrap();
     assert!(renewed.expires_at > lease.expires_at);
     assert_eq!(home.next_lease_expiry().unwrap(), Some(renewed.expires_at));
-    let mut tx = home.begin(MAIN, Some(actor)).unwrap();
+    let mut tx = home.begin(MAIN, Some(actor.into())).unwrap();
     tx.release_lease(subject, renewed.generation).unwrap();
     home.commit(tx).into_result().unwrap();
     assert_eq!(home.next_lease_expiry().unwrap(), None);

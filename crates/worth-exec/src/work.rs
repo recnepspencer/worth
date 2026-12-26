@@ -5,6 +5,7 @@ use std::cell::Cell;
 use crate::allowance::{Allowance, RemainingBalance, StaticCeiling};
 use crate::budget::{ExecutionBudget, ExecutionRequestPolicy, Passed};
 use crate::cancellation::CancellationToken;
+use crate::helping::HelperThreads;
 use crate::kernel;
 use crate::lease::WorkerLease;
 use crate::ledger::{ChargedBytes, WorkLedger};
@@ -79,6 +80,14 @@ pub fn budget_of(work: &Work) -> ExecutionBudget {
 }
 
 impl Work {
+    /// This work, every helper it and its pieces run on reported to
+    /// `threads` while it runs a piece.
+    #[must_use]
+    pub fn reporting(mut self, threads: &HelperThreads) -> Self {
+        self.lease.report_to(threads);
+        self
+    }
+
     pub fn policy(&self) -> ExecutionRequestPolicy {
         self.policy
     }

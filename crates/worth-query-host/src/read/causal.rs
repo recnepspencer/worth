@@ -42,7 +42,7 @@ impl<P> PinnedSnapshot<P> {
         P: Declares<Entity, E>,
     {
         let lineage = self
-            .pinned()
+            .pinned()?
             .read(|view| Ok(view.lineage_of(entity.id())?))?;
         Ok(lineage.map(|lineage| EntityLineage {
             entity,
@@ -62,7 +62,7 @@ impl<P> PinnedSnapshot<P> {
     where
         P: Declares<Entity, E>,
     {
-        let core = &self.pinned().core;
+        let core = &self.pinned()?.core;
         let aspect = value_aspect(core, E::ENTITY.table(), field.index())?;
         // Admission follows stored formula text to rule out cycles.
         // Only reads of evaluated values are edges of the value chain.
@@ -70,11 +70,11 @@ impl<P> PinnedSnapshot<P> {
             let field = field_of(core, table, aspect)?;
             (value_aspect(core, table, field.index()).ok()? == aspect).then_some(field)
         };
-        self.pinned().read(|view| {
+        self.pinned()?.read(|view| {
             Ok(view.why_derived(
                 entity.id(),
                 CausalField::new(aspect, &project)
-                    .with_memos(super::memo::trace::read(self.pinned(), view)?),
+                    .with_memos(super::memo::trace::read(self.pinned()?, view)?),
                 budget,
             )?)
         })
@@ -91,14 +91,14 @@ impl<P> PinnedSnapshot<P> {
     where
         P: Declares<Entity, E>,
     {
-        let core = &self.pinned().core;
+        let core = &self.pinned()?.core;
         let aspect = value_aspect(core, E::ENTITY.table(), field.index())?;
         let project = |table, aspect| field_of(core, table, aspect);
-        self.pinned().read(|view| {
+        self.pinned()?.read(|view| {
             Ok(view.impact(
                 entity.id(),
                 CausalField::new(aspect, &project)
-                    .with_memos(super::memo::trace::read(self.pinned(), view)?),
+                    .with_memos(super::memo::trace::read(self.pinned()?, view)?),
                 budget,
             )?)
         })

@@ -201,7 +201,7 @@ fn losing_the_open_reply_repeatedly_preserves_history_authority_and_effects() {
     let who = principal(1);
     admit(&home, who, SCOPE, &[Ability::Read, Ability::Write]);
     let grants = listed(&home, GrantTarget::Scope(SCOPE));
-    let run = KeyedRun::new(MAIN, who, [7; 32], [8; 32], KeyedRun::NEVER_RETIRED);
+    let run = KeyedRun::new(MAIN, who.into(), [7; 32], [8; 32], KeyedRun::NEVER_RETIRED);
     let KeyedOutcome::Executed(_, Landed::Published(receipt)) = home
         .run_with_key::<_, Error>(run.clone(), |tx| {
             tx.enqueue_effect(intent(99));
@@ -236,7 +236,7 @@ fn losing_the_open_reply_repeatedly_preserves_history_authority_and_effects() {
     assert_eq!(home.branch(MAIN).unwrap().head(), head);
     assert!(home.branch(abandoned).is_err());
     assert_eq!(home.branch(MAIN).unwrap().gesture(), None);
-    let mut tx = home.begin(MAIN, Some(who)).unwrap();
+    let mut tx = home.begin(MAIN, Some(who.into())).unwrap();
     assert!(tx.exists(node).unwrap());
     assert!(!tx.exists(discard).unwrap());
     drop(tx);

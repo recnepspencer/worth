@@ -208,7 +208,7 @@ fn ticket_only_content_is_excluded_without_losing_attached_duplicates() {
         upload.commit().unwrap()
     };
     let ticket = upload(b"a");
-    let mut tx = home.begin(MAIN, Some(who)).unwrap();
+    let mut tx = home.begin(MAIN, Some(who.into())).unwrap();
     let node = tx.create(NODE, 0, SCOPE).unwrap();
     tx.bind_blob(node, LABEL, ticket).unwrap();
     home.commit(tx).into_result().unwrap();

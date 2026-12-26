@@ -14,13 +14,8 @@ impl<P> Confined<'_, P> {
     /// when the reading permits dynamic reads.
     pub fn name_of(&self, entity: EntityId) -> Result<Option<EntityName>, Error> {
         self.call.read(|| {
-            let row = self
-                .snapshot
-                .pinned()
-                .core
-                .lowered
-                .layout(entity.table())?
-                .name;
+            let pinned = self.snapshot.pinned()?;
+            let row = pinned.core.lowered.layout(entity.table())?.name;
             if self.dynamic {
                 self.admit_source(row, self.fields.is_none())?;
             } else {
@@ -29,7 +24,7 @@ impl<P> Confined<'_, P> {
             self.call
                 .evidence
                 .borrow_mut()
-                .observe(self.snapshot.pinned(), RecordedRead::HeldName(entity));
+                .observe(pinned, RecordedRead::HeldName(entity));
             let name = self.snapshot.name_of(entity)?;
             if name.is_some() {
                 self.record_row(entity);
@@ -61,7 +56,7 @@ impl<P> Confined<'_, P> {
     ) -> Result<ResolvedName<EntityId>, Error> {
         self.call.read(|| {
             self.admit_resolution()?;
-            let pinned = self.snapshot.pinned();
+            let pinned = self.snapshot.pinned()?;
             let admit = |id: EntityId| {
                 self.admit_source(pinned.core.lowered.layout(id.table())?.name, true)
             };
@@ -92,7 +87,7 @@ impl<P> Confined<'_, P> {
     {
         let label = self.call.read(|| {
             self.admit_source(S::Target::ROW_NAME, true)?;
-            let lowered = &self.snapshot.pinned().core.lowered;
+            let lowered = &self.snapshot.pinned()?.core.lowered;
             Ok(lowered
                 .schema
                 .split_label(lowered.typed_scheme::<S>()?, role.tag(), side)?)

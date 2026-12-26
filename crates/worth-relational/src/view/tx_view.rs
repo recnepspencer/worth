@@ -150,7 +150,7 @@ impl Tx {
         let row = RowRef::new(entity, DirectoryRow::decode(&placement)?.scope);
         let policy = self.schema.policy().clone();
         let decided = self.with_auth_facts(|facts| {
-            let access = Authorizer::new(facts, &policy).access(audience)?;
+            let access = Authorizer::new(facts, &policy).access(audience)?.acting();
             let needed = Rights::NONE.with(Ability::Read).with(ability);
             Disclosure::at_head(access).allows(row, needed)
         })?;

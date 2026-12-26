@@ -18,7 +18,7 @@ use worth_relational::{ConflictReason, DurabilityPolicy};
 use worth_value::{Clock, MonotonicInstant, Timestamp};
 
 fn read(home: &Home) -> Tx {
-    home.begin(MAIN, Some(principal(1))).unwrap()
+    home.begin(MAIN, Some(principal(1).into())).unwrap()
 }
 
 fn stale(outcome: CommitOutcome) {
@@ -44,7 +44,7 @@ fn disjoint_existing_holds_conflict_on_the_predicate_without_a_shared_write() {
         .unwrap()
         .0;
     let [first, second] = [left, right].map(|row| {
-        let mut tx = home.begin(MAIN, Some(who)).unwrap();
+        let mut tx = home.begin(MAIN, Some(who.into())).unwrap();
         assert_eq!(tx.group_total(SUM, owner, 7), Ok((3, 100)));
         tx.put(row, PRICE, vec![Value::Int(-60)]).unwrap();
         assert_eq!(tx.group_total(SUM, owner, 7), Ok((3, 40)));
@@ -111,7 +111,7 @@ fn an_erased_move_keeps_its_empty_base_and_member_reads() {
             })
             .unwrap()
             .0;
-        let mut tx = home.begin(MAIN, Some(who)).unwrap();
+        let mut tx = home.begin(MAIN, Some(who.into())).unwrap();
         tx.put(a, BUCKET, vec![Value::Int(8)]).unwrap();
         assert_eq!(tx.group_total(SUM, owner, 8), Ok((1, 100)));
         tx.put(a, BUCKET, vec![Value::Int(7)]).unwrap();
@@ -147,7 +147,7 @@ fn class_and_destination_must_be_disclosed_by_committed_facts() {
     let who = principal(2);
     admit(&home, who, SCOPE, &[Ability::Read, Ability::Write]);
     admit(&home, who, HIDDEN, &[Ability::Write]);
-    let mut tx = home.begin(MAIN, Some(who)).unwrap();
+    let mut tx = home.begin(MAIN, Some(who.into())).unwrap();
     assert!(matches!(
         tx.group_total(PRICE, owner, 7),
         Err(Error::Schema(_))
@@ -160,7 +160,7 @@ fn class_and_destination_must_be_disclosed_by_committed_facts() {
     );
     drop(tx);
     admit(&home, who, HIDDEN, &[Ability::Read, Ability::Write]);
-    let mut tx = home.begin(MAIN, Some(who)).unwrap();
+    let mut tx = home.begin(MAIN, Some(who.into())).unwrap();
     tx.move_scope(owner, HIDDEN).unwrap();
     assert_eq!(tx.group_total(SUM, owner, 7), Ok((1, 100)));
     tx.unrelate(CELLS.via, row, owner).unwrap();
@@ -211,7 +211,7 @@ fn caught_denial_and_branch_discontinuity_still_fence_publication() {
         .unwrap();
     home.act(MAIN, |tx| lifecycle(tx, principal(1), fork))
         .unwrap();
-    let mut lost = home.begin(fork, Some(principal(1))).unwrap();
+    let mut lost = home.begin(fork, Some(principal(1).into())).unwrap();
     assert_eq!(lost.group_total(SUM, owner, 7), Ok((0, 0)));
     lost.enqueue_effect(intent(3));
     home.delete_branch(fork, None, worth_home::DeleteNote::None)
@@ -268,7 +268,7 @@ fn home_recheck_rejects_authority_lost_after_the_attempt_reads() {
     let head = home.expected_head(other).unwrap();
     let run = worth_home::KeyedRun::new(
         other,
-        principal(1),
+        principal(1).into(),
         [1; 32],
         [2; 32],
         worth_home::KeyedRun::NEVER_RETIRED,

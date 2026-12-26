@@ -15,15 +15,13 @@ impl<P> PinnedSnapshot<P> {
             pinned: Arc::new(pinned.for_producer(disclosure.posture, &disclosure.view)),
             program: self.program,
         };
-        #[cfg(debug_assertions)]
-        let scope = pinned.core.lowered.settlement.enter();
         let rows = reading.named_rows();
         let evidence = call.evidence.get_mut();
         if !pinned.is_attempt() {
             super::record::direct(&mut evidence.session, pinned, decl, rows.as_deref())?;
             evidence.account(pinned);
         }
-        let produced = produce(&Confined {
+        let confined = Confined {
             root: self,
             call,
             snapshot: &snapshot,
@@ -34,10 +32,11 @@ impl<P> PinnedSnapshot<P> {
             rows: rows.as_deref(),
             relation: reading.relation,
             fields: decl.memo_footprint().map(|f| f.fields()),
-        })
-        .and_then(|output| Ok((encode_atomic(&output).map_err(Error::from)?, output)));
-        #[cfg(debug_assertions)]
-        drop(scope);
+        };
+        let settlement = &pinned.core.lowered.settlement;
+        let produced = settlement
+            .confine(F::from, || produce(&confined))
+            .and_then(|output| Ok((encode_atomic(&output).map_err(Error::from)?, output)));
         let produced = match call.refusal.take() {
             Some(error) => Err(error.into()),
             None => produced,
@@ -47,7 +46,7 @@ impl<P> PinnedSnapshot<P> {
             return produced;
         }
         let evidence = call.evidence.get_mut();
-        let own = snapshot.pinned().answer_views()?;
+        let own = snapshot.pinned()?.answer_views()?;
         // A still-suspended call unwound inside a caught child panic.
         evidence.incomplete |= call.suspended.get() || own.len() != 1;
         evidence.computed(pinned, own);

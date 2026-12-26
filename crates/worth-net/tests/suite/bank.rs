@@ -1,4 +1,4 @@
-pub use super::keys::{Keys, Test};
+pub use super::keys::{caller, Keys, Test};
 use bank_program::{Account, Bank, Board, Customer, EntityRef, Update};
 use std::sync::Arc;
 use worth_net::*;
@@ -70,7 +70,7 @@ impl World {
         let mut s = Server::new(
             self.home.clone(),
             server.identity(client)?,
-            move |cert| (cert == allowed.as_ref()).then(|| key.to_vec()),
+            move |cert| (cert == allowed.as_ref()).then(|| caller(key)),
             [11; 32],
             1024,
         )?;

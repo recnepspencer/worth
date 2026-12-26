@@ -73,9 +73,9 @@ pub use disclosure::{
 };
 pub use error::{Error, StoreFault};
 pub use facts::{
-    effective_rights, plugin_forbidden_rights, Ability, AbilityId, FactReader, FieldRef, Grant,
-    GrantEffect, GrantParts, GrantTarget, PrincipalStatus, PurposeId, RelationKind, Rights, RowRef,
-    Witnessing,
+    effective_rights, may_ever_hold, plugin_forbidden_rights, Ability, AbilityId, FactReader,
+    FieldRef, Grant, GrantEffect, GrantParts, GrantTarget, PrincipalStatus, PurposeId,
+    RelationKind, Rights, RowRef, Witnessing,
 };
 pub use governance::{
     require_distinct_recorded_actor, ActionApprovalRequest, ApprovalClause, ApprovalDiscard,

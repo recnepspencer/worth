@@ -5,8 +5,7 @@ mod plan;
 mod review;
 pub use review::RevertPlan;
 
-use worth_authz::Audience;
-use worth_id::{BranchId, CommitId, EntityId};
+use worth_id::{BranchId, CommitId};
 use worth_merge::{check_effect_rewind, CustodyVerdict};
 
 use super::merge_inputs::merge_inputs;
@@ -20,7 +19,7 @@ use worth_relational::{
 };
 use worth_relational::{
     decode_effect, effect_key, Advance, Advancing, CommitKind, CommitNode, DbRoot, MergeSeal,
-    Resolutions, Tx,
+    Reader, Resolutions, Tx,
 };
 
 /// Additional writes in the same commit, only when the operation appends.
@@ -31,7 +30,7 @@ pub type CommitNote<'a> = &'a mut dyn FnMut(&mut Tx) -> Result<(), Error>;
 // v2-guard: plain-data
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ReplayAs {
-    pub actor: EntityId,
+    pub actor: Reader,
     pub source: BranchId,
 }
 
@@ -209,7 +208,7 @@ impl Home {
     pub fn adopt_gesture(
         &self,
         gesture: BranchId,
-        by: ReplayActor<EntityId>,
+        by: ReplayActor<Reader>,
         note: Option<CommitNote<'_>>,
     ) -> Result<Receipt, Error> {
         let by = by.principal();
@@ -230,7 +229,7 @@ impl Home {
                 Changes::merging(&inputs, None).authority_keys(tx.schema(), &inputs.source_keys)?;
             read_protected(
                 &mut tx,
-                Audience::new(actor, gesture, self.now()?),
+                actor.on(gesture, self.now()?),
                 &inputs.source,
                 &judged,
             )?;
@@ -256,7 +255,7 @@ impl Home {
                 let target = tx.branch_draft().base().clone();
                 let rows =
                     inputs.touched(tx.schema(), &judged, &target, Some(tx.branch_draft()))?;
-                let reader = Audience::new(actor, parent, self.now()?);
+                let reader = actor.on(parent, self.now()?);
                 read_source(&mut tx, reader, &target, &rows)?;
                 read_source(&mut tx, reader.on_branch(gesture), &inputs.source, &rows)?;
             }

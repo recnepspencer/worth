@@ -3,10 +3,12 @@
 //! to PQ-mTLS certificates, delegated to by users, and revoked at once.
 use super::{
     ledger::{end_all, ended, logouts, Ledger, Writer},
+    program::{IdentityStore, Record},
     provisioning::propagate,
     records::{
         bytes, key, Family, Workload, WorkloadCert, DELEGATIONS, REVOKED_WORKLOAD, USED_ASSERTION,
     },
+    revocation::Login,
     roster::enlist,
     sessions::{after, draw_family_id, family_id},
     subjects::require_active,
@@ -22,10 +24,9 @@ use crate::{
     WorkloadRegistration, WorkloadSpec,
 };
 use std::collections::BTreeSet;
+use worth_http::AuthenticatedCaller;
 use worth_query_decl::BoundedString;
-use worth_query_host::{
-    Ability, Grant, GrantTarget, PrincipalStatus, PurposeId, Rights, Timestamp, MAIN,
-};
+use worth_query_host::{Ability, Draft, Grant, GrantTarget, PurposeId, Rights, Timestamp, MAIN};
 
 /// A workload's access token and its expiry.
 // v2-guard: plain-data
@@ -192,8 +193,7 @@ impl IdentityHome {
             let mut workload = self.standing_workload(w, name)?;
             let user = w.read::<Family>(&key(&user_family)?)?;
             let user = user.ok_or(Error::UnknownGrant)?;
-            require_active(w, user.subject.as_bytes())?;
-            if ended(w, &user)? || now >= user.refresh_expires_at {
+            if !Login::Held(&user).stands(w, now, registered_active)? {
                 return Err(Error::FamilyRevoked);
             }
             if until <= now || until > user.refresh_expires_at {
@@ -202,8 +202,7 @@ impl IdentityHome {
             let mut standing = BTreeSet::new();
             for held in &workload.delegations {
                 if let Some(family) = w.read::<Family>(&key(held.as_bytes())?)?
-                    && now < family.refresh_expires_at
-                    && !ended(w, &family)?
+                    && Login::Held(&family).stands(w, now, |_, _| Ok(true))?
                 {
                     standing.insert(held.clone());
                 }
@@ -267,11 +266,8 @@ impl IdentityHome {
             };
             let family = w.read::<Family>(&key(id.as_bytes())?)?;
             let family = family.ok_or(Error::UnknownGrant)?;
-            if ended(w, &family)? || now >= family.refresh_expires_at {
+            if !Login::Held(&family).stands(w, now, registered_active)? {
                 return Err(Error::FamilyRevoked);
-            }
-            if delegation.is_some() {
-                require_active(w, family.subject.as_bytes())?;
             }
             let on_behalf_of = delegation.map(|_| OnBehalfOf {
                 subject: family.subject.as_bytes().into(),
@@ -297,18 +293,27 @@ impl IdentityHome {
         })
     }
 
-    /// The directory key of the active workload whose certificate is the
-    /// verified leaf `der`: what the identity home's network service maps
-    /// a PQ-mTLS peer to. `None` for any other certificate.
-    pub fn workload_for_certificate(&self, der: &[u8]) -> Option<Vec<u8>> {
+    /// The caller a PQ-mTLS peer presenting the verified leaf `der` is: the
+    /// workload that certificate is registered to, for its purpose and
+    /// under its own session family, as its bearer token would name it.
+    /// `None` for any other certificate, and once that family ended.
+    pub fn workload_for_certificate(&self, der: &[u8]) -> Option<AuthenticatedCaller> {
         let mut session = self.session().ok()?;
         let print = CertFingerprint::of(der).to_bytes();
         let bound = session.read::<WorkloadCert>(&key(&print).ok()?).ok()??;
         let name = std::str::from_utf8(bound.name.as_bytes()).ok()?;
-        self.standing_workload(&mut session, name).ok()?;
-        let principal = principal_key(name);
-        let active = self.standing_of(&principal).ok()? == PrincipalStatus::Active;
-        active.then(|| principal.into_vec())
+        let workload = self.standing_workload(&mut session, name).ok()?;
+        let family = key(workload.family.as_bytes()).ok()?;
+        let family = session.read::<Family>(&family).ok()??;
+        let now = self.now().ok()?;
+        let stands = Login::Held(&family).stands(&mut session, now, |_, key| self.is_active(key));
+        stands.ok()?.then(|| AuthenticatedCaller {
+            principal_key: principal_key(name),
+            purpose: Some(PurposeId::new(workload.purpose)),
+            session_id: Some(family_id(&family)),
+            expires_at: Some(family.refresh_expires_at),
+            standing: None,
+        })
     }
 
     /// Workload `name`, whether or not it was revoked.
@@ -326,4 +331,13 @@ impl IdentityHome {
         }
         Ok(workload)
     }
+}
+
+/// Refuses a principal that is not active with its own reason, and joins
+/// its standing to the attempt's reads.
+fn registered_active(
+    w: &mut Draft<'_, IdentityStore, Record>,
+    principal_key: &[u8],
+) -> Result<bool, Error> {
+    require_active(w, principal_key).map(|()| true)
 }

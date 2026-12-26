@@ -79,7 +79,7 @@ fn a_write_admitted_before_a_concurrent_revocation_is_refused() {
     let face = court.face(1);
     let writer = person(1);
     let grant = court.admit(writer, &[Ability::Read, Ability::Write]);
-    let mut tx = court.home.begin(MAIN, Some(writer)).unwrap();
+    let mut tx = court.home.begin(MAIN, Some(writer.into())).unwrap();
     tx.put(face, TAG, vec![Value::Int(5)]).unwrap();
     court.revoke(grant);
     assert_eq!(

@@ -40,7 +40,7 @@ impl<P> PinnedSnapshot<P> {
     where
         P: Declares<Entity, M::Of>,
     {
-        let pinned = self.pinned();
+        let pinned = self.pinned()?;
         let ids: Vec<_> = refs.iter().map(|id| id.id()).collect();
         let layout = pinned.core.lowered.layout(M::Of::ENTITY.table())?;
         pinned.read(|view| projected::<M>(view, layout, &ids))
@@ -53,7 +53,7 @@ impl<P> PinnedSnapshot<P> {
         id: EntityRef<E>,
         index: usize,
     ) -> Result<Option<DisclosedField>, Error> {
-        let layout = self.pinned().core.lowered.layout(E::ENTITY.table())?;
+        let layout = self.pinned()?.core.lowered.layout(E::ENTITY.table())?;
         self.disclosed_cell(id.id(), layout.slot(index)?)
     }
 
@@ -69,7 +69,7 @@ impl<P> PinnedSnapshot<P> {
     where
         P: Declares<Entity, E>,
     {
-        let layout = self.pinned().core.lowered.layout(E::ENTITY.table())?;
+        let layout = self.pinned()?.core.lowered.layout(E::ENTITY.table())?;
         let aspect = layout.evaluated.get(&field.index()).copied();
         let aspect = aspect.ok_or(Error::unsupported(layout.name, "a formula field"))?;
         let slot = self.disclosed_cell(
@@ -87,7 +87,7 @@ impl<P> PinnedSnapshot<P> {
         id: EntityId,
         slot: FieldSlot,
     ) -> Result<Option<DisclosedField>, Error> {
-        self.pinned().read(|view| {
+        self.pinned()?.read(|view| {
             let Some((_, verdicts)) = view.fields(id, &[slot.aspect])? else {
                 return Ok(None);
             };
@@ -101,7 +101,7 @@ impl<P> PinnedSnapshot<P> {
     /// How many field aspects reads through this snapshot (and its clones)
     /// have disclosed: a projection charges exactly the fields it names.
     pub fn aspects_read(&self) -> Result<u64, Error> {
-        Ok(self.pinned().view()?.aspects_read())
+        Ok(self.pinned()?.view()?.aspects_read())
     }
 
     /// Every row of `E` in disclosure scope `scope` the reader may see, in
@@ -115,7 +115,7 @@ impl<P> PinnedSnapshot<P> {
     where
         P: Declares<Entity, E>,
     {
-        let pinned = self.pinned();
+        let pinned = self.pinned()?;
         let layout = pinned.core.lowered.layout(E::ENTITY.table())?;
         pinned.read(|view| {
             let mut rows = Vec::new();

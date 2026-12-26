@@ -146,7 +146,7 @@ impl<P> Confined<'_, P> {
         limit: usize,
         targets: impl Iterator<Item = EntityId>,
     ) -> Result<(), Error> {
-        let pinned = self.snapshot.pinned();
+        let pinned = self.snapshot.pinned()?;
         let target = pinned
             .core
             .program

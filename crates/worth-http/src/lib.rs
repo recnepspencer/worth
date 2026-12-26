@@ -22,6 +22,7 @@
 #[cfg(feature = "http")]
 mod admission;
 mod binary;
+mod caller;
 #[cfg(feature = "http")]
 mod client;
 #[cfg(feature = "http")]
@@ -56,11 +57,10 @@ mod wire;
 mod worker;
 
 #[cfg(feature = "http")]
-pub use admission::{
-    AuthenticatedCaller, BackpressurePolicy, CredentialStanding, HttpAuthenticator, HttpLimits,
-};
+pub use admission::{BackpressurePolicy, HttpAuthenticator, HttpLimits};
 pub use binary::{BinaryCodec, BinaryFrame, ExpectedHead, MAX_FRAME_BYTES};
 pub use binary::{ProjectedRow, ProjectionValue, Scalar};
+pub use caller::{AuthenticatedCaller, CredentialStanding};
 #[cfg(feature = "http")]
 pub use client::{ClientBundle, ClientContract, ClientTarget, SyncReport};
 #[cfg(feature = "http")]

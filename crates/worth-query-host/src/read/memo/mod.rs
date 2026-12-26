@@ -123,7 +123,7 @@ impl<P> PinnedSnapshot<P> {
     where
         P: Declares<Producer, W>,
     {
-        self.pinned();
+        self.pinned()?;
         self.produce_memo::<W, _>(reading, produce, &mut Call::default())
     }
 

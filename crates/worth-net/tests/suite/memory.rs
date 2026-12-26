@@ -131,7 +131,7 @@ fn profile(distinct: bool, multi: bool) -> Test {
             mapping
                 .iter()
                 .find(|(cert, _)| cert.as_ref() == der)
-                .map(|(_, key)| key.clone())
+                .map(|(_, key)| caller(key))
         },
         [11; 32],
         64,

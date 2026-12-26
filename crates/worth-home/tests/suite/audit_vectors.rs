@@ -149,8 +149,12 @@ fn story(home: &Home, lost: u64) -> Vec<Step> {
     steps.push(recorded_in(SystemCluster::HomeGrants));
     let fourth = labelled_by(home, (gesture, ACTOR), 4);
     steps.push(wrote(&[(fourth, Some(4))]));
-    home.adopt_gesture(gesture, ReplayActor::Principal(principal(ACTOR)), None)
-        .unwrap();
+    home.adopt_gesture(
+        gesture,
+        ReplayActor::Principal(principal(ACTOR).into()),
+        None,
+    )
+    .unwrap();
     steps.push(wrote(&[(fourth, Some(4))]));
 
     home.activate_break_glass(&glass()).unwrap();

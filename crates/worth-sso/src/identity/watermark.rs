@@ -112,6 +112,10 @@ impl IdentityHome {
         let map = move |der: &[u8]| home.workload_for_certificate(der);
         let mut server = WorthNetServer::new(self.0.face.clone(), identity, map, seed, capacity)
             .map_err(refused)?;
+        let logins = self.revocations().clone();
+        server.judge_logins(move |caller, now| {
+            (caller.session_id).is_some_and(|login| logins.is_active(&login, now))
+        });
         (server.register(|params| params.is_empty().then_some(RevocationWatermark)))
             .map_err(refused)?;
         Ok(server)

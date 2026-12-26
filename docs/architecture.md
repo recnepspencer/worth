@@ -261,10 +261,29 @@ plugin's workload in the identity home under a name digesting the home's
 whole id, plugin id and generation (`enroll_workload` answers the same
 registration again and refuses one made otherwise or revoked), then in
 one governance commit activates its principal with its grants. Each entry
-on a data target becomes two grants: the rights that only disclose
-(`ReadSensitive`, `Reveal`, and `Read` unless the entry writes) bound to
-the plugin's purpose, and `Write` with its `Read` unbound. An install a
+becomes two grants: the rights that only disclose (`Enter`, `Read`,
+`ReadSensitive` and `Reveal`) bound to the plugin's purpose, and every
+other right bound to none. Acting for any other purpose, the plugin's
+principal cannot enter its branches or read its rows. An install a
 suspension overtook retires the workload it enrolled.
+
+A transaction carries its caller's whole `Audience`, purpose included, so
+every read an action makes and every gate it meets judges the purpose the
+session acts for. An allow bound to a purpose opens what its holder may
+see for that purpose and never a right to change anything: no purpose
+lets a caller write, and a worker whose reads are bound to its job's
+purpose is leased, gated and admitted with an unbound `Write`. A deny
+binds every purpose.
+
+A keyed record is readable by every session holding `Read` on its branch,
+or, declared `access = "owned"`, by its owner alone. No session reads an
+owned record, whatever rights it holds (`Error::AccessDenied`), and
+`Draft::record` compiles only in an action whose `reads(..)` or
+`writes(..)` names it. `JobRun`, `WebhookInbox`, `ExternalCursor`,
+`WebhookReply` and `PluginRecord` are owned: one plugin never reads the
+jobs, deliveries or replies of another. Governance, the home owner's own
+authority, reads them.
+
 `PluginHost::suspend` severs every plane of one plugin in
 one call: its principal deactivated and its grants revoked in one commit,
 its workload revoked, so its leased results, new jobs and webhooks land
@@ -1499,7 +1518,11 @@ and a live stream is never shared across purposes. Its `expires_at` and
 refuses the credential from its expiry on, and asks `is_session_active`
 whether the login still stands. It requires both, and an active principal,
 before each body chunk, before opening a session and before each stream
-write. A parked stream wakes exactly at its expiry, and at the instant
+write. `worth-net` maps a peer's certificate to the same
+`AuthenticatedCaller` and admits it by the same rules: its session and its
+watch act for the caller's purpose, its lease never outlives `expires_at`,
+and `WorthNetServer::judge_logins` answers for its login what
+`is_session_active` does. A parked stream wakes exactly at its expiry, and at the instant
 `standing_deadline` names, when the login may stop standing with no request
 to prompt a check; a later answer after a refresh moves that wake. The
 authenticator never registers users.
@@ -1580,7 +1603,9 @@ halves of its hybrid key and exchanges it at the token route as
 program nonce with the token it buys. `delegate` lets a workload act for a
 user who consented, as an `on_behalf_of` claim. The delegation ends when the
 user signs out everywhere or the workload is revoked. `revoke_workload` ends
-it for good.
+it for good. A workload is one caller on both transports: its certificate
+over `worth-net` names the same key and purpose as its token over HTTP
+(`IdentityHome::workload_for_certificate`), and ends with the same login.
 
 An App Home in another process learns revocations from the identity home
 without asking it per request. `publish_watermark` signs a

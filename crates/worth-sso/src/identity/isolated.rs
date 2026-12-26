@@ -7,7 +7,7 @@ use super::{
     KeyCustody,
 };
 use crate::{codec::verify_with, Error, RefreshTokenSecret, TokenClaims, TokenPolicy};
-use worth_query_host::{GovernanceTx, IsolatedHome};
+use worth_query_host::{GovernanceTx, IsolatedHome, PrincipalStatus};
 
 /// Trusted authentication against the selected identity snapshot. Open a
 /// fresh directory snapshot for each command to see later revocations.
@@ -89,7 +89,9 @@ impl IsolatedIdentityHome {
             let claims = verify_with(token, TokenPolicy::HybridPqOnly, audience, now, |id| {
                 Unsealed::new(custody.clone()).keys(g)?.verifying(id)
             })?;
-            if !Login::Bearer(&claims).stands(g, now, |g, key| Ok(standing(g, key)?.1))? {
+            if !Login::Bearer(&claims).stands(g, now, |g, key| {
+                Ok(standing(g, key)?.1 == PrincipalStatus::Active)
+            })? {
                 return Err(Error::FamilyRevoked);
             }
             Ok(claims)

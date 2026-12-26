@@ -31,7 +31,7 @@ mod transition;
 use std::{collections::BTreeSet, sync::Arc};
 use worth_id::EntityId;
 use worth_query_decl::ActionDecl;
-use worth_relational::{Reader, Tx};
+use worth_relational::Tx;
 
 pub(crate) use account::note;
 pub(crate) use act::{act, publish_preview};
@@ -49,13 +49,6 @@ pub use secret::SecretSlot;
 pub use transition::Transition;
 
 use crate::{home::Core, Error};
-
-/// Whom a write by `actor` is authorized for: its principal, bound to no purpose. A purpose
-/// narrows what a session reads, never what it may write: an allow grant bound to a purpose
-/// opens no write, and a deny binds every write alike.
-pub(crate) fn writer(actor: Reader) -> Reader {
-    Reader::new(actor.principal())
-}
 
 /// What one attempt of an action wrote, for its confinement and account.
 #[derive(Default)]

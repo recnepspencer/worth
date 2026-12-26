@@ -1,7 +1,6 @@
 use crate::{
-    admission::{self, AuthenticatedCaller},
-    live::Alarm,
-    Error, HttpAuthenticator, HttpLimits, WorthHttpRouter,
+    admission, live::Alarm, AuthenticatedCaller, Error, HttpAuthenticator, HttpLimits,
+    WorthHttpRouter,
 };
 use http::HeaderMap;
 use mio::Waker;

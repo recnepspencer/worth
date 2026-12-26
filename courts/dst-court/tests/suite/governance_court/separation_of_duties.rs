@@ -220,7 +220,7 @@ impl Duties {
     /// Whether the reader's write of `amount` to the payment on `branch`
     /// commits.
     fn write(&self, branch: BranchId, amount: i64) -> bool {
-        let Ok(mut tx) = self.home.begin(branch, Some(self.reader)) else {
+        let Ok(mut tx) = self.home.begin(branch, Some(self.reader.into())) else {
             return false;
         };
         if tx

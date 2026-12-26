@@ -37,7 +37,7 @@ impl<P> Home<P> {
         P: Declares<Producer, W>,
     {
         let decl = super::keys::fresh_producer(W::PRODUCER)?;
-        let pinned = snapshot.pinned();
+        let pinned = snapshot.pinned()?;
         if !Arc::ptr_eq(&self.core, &pinned.core) {
             return Err(Error::unsupported(decl.name(), "foreign snapshot"));
         }

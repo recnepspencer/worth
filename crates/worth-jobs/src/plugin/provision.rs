@@ -2,23 +2,12 @@
 //! homes, its grants, and its workload's registration and retirement.
 use std::time::Duration;
 
-use worth_query_host::{Ability, Derivation, Domain, EntityId, Grant, GrantTarget, Home, Rights};
+use worth_query_host::{Derivation, Domain, EntityId, Grant, Home, Rights};
 use worth_sso::{IdentityHome, WorkloadKind, WorkloadSpec};
 
 use super::manifest::{GrantSpec, PluginId, PluginManifest};
 use crate::intake_records::hex;
 use crate::Error;
-
-/// The rights that disclose a row.
-const DISCLOSES: Rights = Rights::NONE
-    .with(Ability::Read)
-    .with(Ability::ReadSensitive)
-    .with(Ability::Reveal);
-
-/// The rights that disclose a restricted field.
-const SENSITIVE: Rights = Rights::NONE
-    .with(Ability::ReadSensitive)
-    .with(Ability::Reveal);
 
 /// How long each of a plugin's workload tokens lives.
 const TOKEN_TTL: Duration = Duration::from_secs(300);
@@ -54,20 +43,11 @@ pub(super) fn audience<P>(home: &Home<P>) -> String {
     format!("worth.home.{}", hex(&home.home_id().to_bytes()))
 }
 
-/// How entry `spec` splits into the rights bound to the plugin's purpose
-/// and those it holds for every purpose. A branch's rights open no row and
-/// stay unbound. On a data target every right that only discloses is
-/// bound; a write is authorized for no purpose and reads the rows it
-/// writes, so `Read` beside `Write` stays unbound with it.
+/// How entry `spec` splits into the rights bound to the plugin's purpose,
+/// every one that only discloses, and those it holds for none: a write is
+/// authorized for no purpose, and what it reads it reads for the plugin's.
 fn split(spec: &GrantSpec) -> (Rights, Rights) {
-    if matches!(spec.target, GrantTarget::Branch(_)) {
-        return (Rights::NONE, spec.rights);
-    }
-    let reads = match spec.rights.contains(Ability::Write) {
-        true => SENSITIVE,
-        false => DISCLOSES,
-    };
-    let bound = spec.rights.intersect(reads);
+    let bound = spec.rights.intersect(Rights::DISCLOSING);
     (bound, spec.rights.without(bound))
 }
 

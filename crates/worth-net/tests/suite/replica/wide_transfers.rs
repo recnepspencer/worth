@@ -1,7 +1,7 @@
 //! A base and an extension each past one packet cross the sealed channel
 //! part by part, one frame per credit. A connection dropped mid-offer
 //! resumes from the parts the follower holds rather than from the start.
-use super::super::keys::{Keys, Test};
+use super::super::keys::{caller, Keys, Test};
 use std::sync::Arc;
 use worth_net::{ConnectionId, WorthNetClient, WorthNetServer, MAX_FRAME_BYTES};
 use worth_query_decl::{
@@ -161,7 +161,7 @@ impl Link {
         let mut s = WorthNetServer::new(
             w.home.clone(),
             server.identity(client)?,
-            move |cert| (cert == allowed.as_ref()).then(|| b"peer".to_vec()),
+            move |cert| (cert == allowed.as_ref()).then(|| caller(b"peer")),
             [11; 32],
             4,
         )?;

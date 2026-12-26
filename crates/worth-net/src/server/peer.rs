@@ -66,6 +66,13 @@ impl Peer {
                 .map_or(self.until, |at| at.min(self.until))
         })
     }
+    /// How long the peer may stay quiet from `now`: one lease, or less when
+    /// its audience changes at `boundary` or its credential expires first.
+    fn lease(&self, now: Timestamp, boundary: Option<Timestamp>) -> Result<Timestamp, Error> {
+        let expires_at = self.tls.identity()?.caller.expires_at;
+        let until = now.saturating_add_duration(lease::LIFETIME);
+        Ok(boundary.into_iter().chain(expires_at).fold(until, Ord::min))
+    }
     pub(super) fn blob(&mut self, stream: u32, data: &[u8]) -> Result<(), Error> {
         if self.stream.is_none() || self.closing {
             return Err(Error::Unauthorized);
@@ -92,7 +99,7 @@ impl Peer {
             && self
                 .tls
                 .identity()
-                .and_then(|id| service.active(&id.directory))
+                .and_then(|id| service.active(&id.caller, now))
                 .is_ok();
         self.finish(
             if withdrawn {
@@ -108,7 +115,7 @@ impl Peer {
         service: &Service<P>,
         now: Timestamp,
     ) -> Result<bool, Error> {
-        let principal = match service.active(&self.tls.identity()?.directory) {
+        let principal = match service.active(&self.tls.identity()?.caller, now) {
             Ok(id) => id,
             Err(Error::Unauthorized) => return Ok(false),
             Err(error) => return Err(error),
@@ -120,9 +127,7 @@ impl Peer {
             return Ok(reporter.connection.is_current()?);
         }
         Ok(self.stream.as_ref().is_none_or(|s| {
-            s.slot.principal == principal
-                && s.slot.boundary.is_none_or(|t| !t.is_expired_at(now))
-                && s.slot.authorized()
+            s.slot.boundary.is_none_or(|t| !t.is_expired_at(now)) && s.slot.authorized()
         }))
     }
     fn command<P: WorthProgram>(
@@ -158,7 +163,7 @@ impl Peer {
             }
             WorthFrame::KeepAlive => {
                 let sub = self.stream.as_ref().ok_or(Error::Invalid)?;
-                self.until = expiry(now, &sub.slot);
+                self.until = self.lease(now, sub.slot.boundary)?;
                 self.renew = true;
                 return Ok(());
             }
@@ -192,7 +197,7 @@ impl Peer {
             return Err(Error::Invalid);
         }
         let identity = self.tls.identity()?;
-        let session = service.open_session(&identity.directory)?;
+        let session = service.open_session(&identity.caller, now)?;
         let (path, params, resume) = match request {
             Request::Reports(name) => return self.enroll(service, session, &name),
             Request::Projection(path, ProjectionValue::Params(params), resume) => {
@@ -200,15 +205,14 @@ impl Peer {
             }
             Request::Projection(..) => return Err(Error::Invalid),
         };
-        let audience = lease::audience(&identity.fingerprint, &path, &params);
-        let slot = service
-            .routes
-            .join(session, &path, &params, audience, waker)?;
-        self.until = expiry(now, &slot);
+        let audience = lease::audience(&identity.audience, &path, &params);
+        let slot = service.routes.join(session, &path, &params, waker)?;
+        self.until = self.lease(now, slot.boundary)?;
         let previous = resume.and_then(|cursor| {
             Lease::verify(service.signer.public_key().as_ref(), &audience, &cursor)
         });
         let sequence = previous.as_ref().map_or(0, |l| l.sequence);
+        self.tls.subscribed(audience);
         self.stream = Some(Box::new(Subscription {
             slot,
             sequence,
@@ -240,7 +244,7 @@ impl Peer {
             until: self.until,
             page,
         }
-        .issue(&service.signer, &sub.slot.audience)?;
+        .issue(&service.signer, &self.tls.identity()?.audience)?;
         let queue = self.queue.get_or_insert_default();
         if renew {
             queue.ack(sub.sequence)?;
@@ -280,7 +284,10 @@ impl Peer {
         plain: &[u8],
     ) -> Result<(), Error> {
         if !self.authenticated {
-            service.active(&self.tls.identity()?.directory)?;
+            let caller = &self.tls.identity()?.caller;
+            service.active(caller, now)?;
+            // The handshake's deadline predates the credential.
+            self.until = caller.expires_at.map_or(self.until, |t| t.min(self.until));
             self.authenticated = true;
         }
         if !self.authorized(service, now)? {
@@ -372,8 +379,4 @@ impl Peer {
             closed,
         })
     }
-}
-fn expiry(now: Timestamp, slot: &Slot) -> Timestamp {
-    let until = now.saturating_add_duration(lease::LIFETIME);
-    slot.boundary.map_or(until, |t| t.min(until))
 }

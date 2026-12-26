@@ -74,10 +74,10 @@ impl<'s, P> SessionSecrets<'s, P> {
         // The step-up is decided, and its proof spent, through the view
         // taken before the spend; the plaintext is released through the
         // one taken after it, to the proof's deadline.
-        let decided = self.session.pin()?.pinned().view()?;
+        let decided = self.session.pin()?.pinned()?.view()?;
         core.release_after(ReleaseFence::Views(&[&*decided]), None, || {
             let (deadline, spend) = self.spend_for(&decided, &cell, proof)?;
-            let view = self.session.pin()?.pinned().view()?;
+            let view = self.session.pin()?.pinned()?.view()?;
             core.release_after(ReleaseFence::Views(&[&*view]), deadline, || {
                 let authorized = self.authorize(&view, (&cell, kms), spend)?;
                 Ok(ReadView::reveal_field(authorized, keys)?)
