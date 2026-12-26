@@ -11,8 +11,8 @@ use worth_query_host::{
 
 use super::neighbours::{Placed, Review, ReviewPaths, Reviewed, ReviewedOpen, Reviews};
 use super::paths::{
-    Container, Inner, Members, Override, Overrides, PlacePaths, PlacedAreas, PlacedPath,
-    PlacedPathOpen, Root, Step, Supply,
+    Container, Inner, Members, Override, Overrides, PlacePaths, PlacedPath, PlacedPathOpen,
+    ProjectedAreas, Root, Step, Supply,
 };
 use super::{DENIED, OWNERS};
 use crate::suite::fixture::{config, entrant, grant, OWNER};
@@ -127,7 +127,7 @@ worth_program! {
         Container, Root, Step, Override, Review, Inspector, Approval,
     ],
     relations: [Inner, Supply],
-    indexes: [Members, Overrides, PlacedAreas, Placed, Reviews, Inspectors, ReviewedIn,
+    indexes: [Members, Overrides, ProjectedAreas, Placed, Reviews, Inspectors, ReviewedIn,
         ApprovedIn, Assignments, Approvals],
     settled: [PlacedPath, Reviewed, Approved, Assigned, Countersigned], path_producers: [PlacePaths],
     pair_producers: [ReviewPaths, ApprovePaths, Assign, Countersign], actions: [Approve],

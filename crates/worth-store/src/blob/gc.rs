@@ -1,11 +1,12 @@
 //! Reachability collection of blobs and chunks, a bounded slice at a time.
+//! A pass reads the index alone: which chunks an object names is there.
 
 use std::collections::BTreeSet;
 
 use crate::blob::index_file::persist;
 use crate::blob::segment::chunk_payload;
 use crate::blob::store::BlobsState;
-use crate::blob::{object::ObjectRecord, span_key, BlobId, BlobStore};
+use crate::blob::{span_key, BlobId, BlobStore, BlobSweep};
 use crate::kernel::{
     budget_admits, plan_reclaim_intent, ReachSpan, ReclaimBudget, ReclaimCoverage, ReclaimVerdict,
 };
@@ -108,8 +109,26 @@ impl BlobStore {
         live: &[BlobId],
         limits: ReclaimLimits,
     ) -> Result<ReclaimReport, Error> {
-        self.inner.reserve()?;
-        let mut state = self.inner.state()?;
+        Ok(self.begin_sweep()?.reclaim(live, limits)?.0)
+    }
+}
+
+impl BlobSweep {
+    /// [`BlobStore::reclaim_within_budget`] against the live set as of this
+    /// sweep's cut. It keeps, besides, every blob pinned at the cut or since.
+    ///
+    /// Also answers the store's [`BlobStore::revision`] when another pass
+    /// over the same live set would find nothing to do until that moves:
+    /// this one met no limit, left nothing behind for a pin or a snapshot
+    /// reader, and nothing changed while it ran.
+    pub fn reclaim(
+        self,
+        live: &[BlobId],
+        limits: ReclaimLimits,
+    ) -> Result<(ReclaimReport, Option<u64>), Error> {
+        let store = &self.store;
+        store.inner.reserve()?;
+        let mut state = store.inner.state()?;
         let budget = ReclaimBudget {
             max_artifacts: limits.max_artifacts,
             max_bytes: limits.max_bytes,
@@ -121,16 +140,18 @@ impl BlobStore {
             more: false,
         };
         let mut report = ReclaimReport::default();
-        let live_keys: BTreeSet<u64> = live
-            .iter()
-            .chain(state.pins.keys())
-            .chain(state.archive_pins.keys())
+        let live: BTreeSet<&BlobId> = live.iter().collect();
+        let live_keys: BTreeSet<u64> = (live.iter().copied())
+            .chain(self.kept(&state))
             .map(|blob| span_key(&blob.to_bytes()))
             .collect();
+        let mut settled = self.revision == state.index.revision();
 
         let mut kept_chunks = BTreeSet::new();
-        let objects: Vec<_> = state.index.objects().map(|(b, e)| (b, e.at)).collect();
-        for (blob, at) in objects {
+        let objects: Vec<_> = (state.index.objects())
+            .map(|(blob, entry)| (blob, entry.at, entry.chunks.clone()))
+            .collect();
+        for (blob, at, chunks) in objects {
             let id = blob.to_bytes();
             let coverage = if state.young.contains(&blob) {
                 ReclaimCoverage::Uncovered
@@ -144,8 +165,8 @@ impl BlobStore {
                 report.objects_removed += 1;
                 report.bytes_removed += at.len;
             } else {
-                let record: ObjectRecord = self.object_at(blob, at)?;
-                kept_chunks.extend(record.chunks.iter().map(span_key));
+                settled &= live.contains(&blob);
+                kept_chunks.extend(chunks.iter().map(span_key));
             }
         }
 
@@ -172,10 +193,16 @@ impl BlobStore {
             }
         }
         report.more_remaining = pass.more;
-        self.reclaim_segments(&mut state, &mut report)?;
-        Ok(report)
+        store.reclaim_segments(&mut state, &mut report)?;
+        let emptied = state.index.sealed().any(|(_, segment)| segment.live == 0);
+        settled &= !report.more_remaining && report.segments_compacted == 0 && !emptied;
+        let revision = state.index.revision();
+        drop(state);
+        Ok((report, settled.then_some(revision)))
     }
+}
 
+impl BlobStore {
     /// Compacts at most one segment, persists the index, then unlinks
     /// every sealed segment nothing live remains in and no snapshot reads.
     fn reclaim_segments(

@@ -198,6 +198,8 @@ pub(crate) struct Shared {
     pub(crate) lanes: lanes::Lanes,
     /// One checkpoint (or environment seed) flushes at a time.
     pub(crate) checkpointing: Mutex<()>,
+    /// Set while blob collection has nothing left to do.
+    pub(crate) reclaimed: Mutex<Option<blob_gc::Settled>>,
     pub(crate) reconciliation: worth_signal::SharedWindow<Reconciled>,
     pub(crate) posture: worth_signal::SharedWindow<PostureChange>,
     pub(crate) transactions: worth_signal::SharedWindow<TransactionEvent>,

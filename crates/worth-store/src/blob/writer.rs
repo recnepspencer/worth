@@ -72,8 +72,8 @@ pub(super) fn append_frames(
         .iter()
         .filter_map(|(id, _)| index.chunk(id))
         .collect();
-    for ((blob, lease, _), &at) in objects.iter().zip(placed.iter().skip(fresh.len())) {
-        index.insert_object(*blob, ObjectEntry { at, lease: *lease });
+    for ((blob, lease, record), &at) in objects.iter().zip(placed.iter().skip(fresh.len())) {
+        index.insert_object(*blob, ObjectEntry::new(at, *lease, &record.chunks));
         deps.push(at);
     }
     Ok(index.unsynced(deps))
@@ -330,7 +330,7 @@ impl BlobWriter {
                 len: self.len() + usize_to_u64(tail.len()),
                 chunks: ids,
             };
-            let previous = index.object(&blob);
+            let previous = index.object(&blob).cloned();
             let plan = append_frames(
                 index,
                 inner.media.as_ref(),

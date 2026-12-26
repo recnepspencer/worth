@@ -103,7 +103,7 @@ impl Batch {
             prepared.staged,
             (prepared.sync, prepared.event),
             (next, at),
-            bytes,
+            (bytes, prepared.named),
         )?;
         self.opening = true;
         Ok(())
@@ -177,7 +177,7 @@ impl Batch {
             prepared.staged,
             (prepared.sync, prepared.event),
             (next, at),
-            bytes,
+            (bytes, prepared.named),
         )?;
         Ok(Some(Change {
             commit: staged.commit,
@@ -193,11 +193,14 @@ impl Batch {
         staged: Staged,
         (sync, event): (bool, Option<crate::TransactionEvent>),
         (next, at): (DbRoot, LogPosition),
-        bytes: Vec<u8>,
+        (bytes, named): (Vec<u8>, Option<Reachability>),
     ) -> Result<(Arc<Staged>, Need), Error> {
         if let Some(charges) = &mut self.charges {
-            let logged = Reachability::logged(&bytes)?;
-            charges.push(Reachability::suffix(&next, &logged.delta)?);
+            let named = named.map_or_else(
+                || Reachability::direct(&Reachability::logged(&bytes)?.delta),
+                Ok,
+            )?;
+            charges.push(named.charges(&next)?);
         }
         let staged = Arc::new(staged);
         let showing = Showing {

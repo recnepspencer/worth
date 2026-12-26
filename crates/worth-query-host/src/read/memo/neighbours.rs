@@ -78,8 +78,8 @@ impl<P> Confined<'_, P> {
             self.admit_relation::<R>(std::iter::once(owner), None)?;
             self.call.evidence.borrow_mut().observe(
                 self.snapshot.pinned(),
-                super::MemoField::Incident {
-                    relation: R::ROW_NAME,
+                worth_relational::RecordedRead::Neighbours {
+                    relation: self.snapshot.pinned().core.lowered.relation(R::ROW_NAME)?,
                     owner,
                     incoming: direction == WalkDirection::In,
                     limit: rows,

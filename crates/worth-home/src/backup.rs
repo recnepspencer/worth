@@ -21,7 +21,7 @@ use worth_value::Value;
 impl Home {
     /// Sample the contiguous end under the writer. Manifest waits and WAL
     /// maintenance run only after the writer has been released.
-    pub(super) fn shown_end(&self) -> Result<u64, Error> {
+    pub fn shown_end(&self) -> Result<u64, Error> {
         let writer = self.writer()?;
         if self.lifecycle() == worth_relational::HomeLifecycle::Closed {
             return Err(Error::HomeClosed);

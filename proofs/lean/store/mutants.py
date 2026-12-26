@@ -55,6 +55,8 @@ MUTANTS: list[tuple[str, str, str, str]] = [
      "p.length :: p", "p"),
     ("budget: admission allows one byte over the limit", "StoreBudgetEnvelope.lean",
      "held + more ≤ limit)", "held + more ≤ limit + 1)"),
+    ("budget: decoded nodes are admitted beside a full cache", "StoreBudgetEnvelope.lean",
+     "| .decoded bytes => (u.resident + u.decoded, bytes, e.cache)", "| .decoded bytes => (u.decoded, bytes, e.cache)"),
     ("budget: a pin is charged to the dirty budget", "StoreBudgetEnvelope.lean",
      "| .pin bytes => { u with pinned := u.pinned + bytes }", "| .pin bytes => { u with dirty := u.dirty + bytes }"),
     ("budget: envelope leaves no room for clean frames", "StoreBudgetEnvelope.lean",

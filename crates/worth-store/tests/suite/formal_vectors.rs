@@ -37,25 +37,27 @@ pub(super) fn lean_vector(lean: &str, name: &str) -> Vec<u64> {
 #[test]
 fn envelope_admission_matches_the_lean_vector() {
     let vector = lean_vector(BUDGET, "admitsVector");
-    assert_eq!(vector.len() % 11, 0);
-    for row in vector.chunks(11) {
+    assert_eq!(vector.len() % 12, 0);
+    for row in vector.chunks(12) {
         let envelope = StorageBudgetEnvelope::new(row[0], row[1], row[2], row[3])
             .expect("rows use valid envelopes");
         let usage = StorageUsage {
             resident: row[4],
-            pinned: row[5],
-            dirty: row[6],
-            wal_tail: row[7],
+            decoded: row[5],
+            pinned: row[6],
+            dirty: row[7],
+            wal_tail: row[8],
         };
-        let request = match row[8] {
-            0 => StorageRequest::Resident(row[9]),
-            1 => StorageRequest::Pin(row[9]),
-            2 => StorageRequest::Dirty(row[9]),
-            _ => StorageRequest::WalTail(row[9]),
+        let request = match row[9] {
+            0 => StorageRequest::Resident(row[10]),
+            1 => StorageRequest::Pin(row[10]),
+            2 => StorageRequest::Dirty(row[10]),
+            3 => StorageRequest::WalTail(row[10]),
+            _ => StorageRequest::Decoded(row[10]),
         };
         assert_eq!(
             envelope.admits(&usage, request),
-            row[10] == 1,
+            row[11] == 1,
             "row {row:?}"
         );
     }

@@ -17,8 +17,6 @@ mod persisted;
 mod predicates;
 mod publication;
 mod record;
-mod tail;
-
 mod stats;
 pub(super) mod trace;
 
@@ -35,7 +33,7 @@ pub use persisted::MemoWriter;
 
 use super::PinnedSnapshot;
 use crate::disclose::Pinned;
-use crate::memo::{Cached, FlightKey, Landed, Lookup, MemoField, MemoStore};
+use crate::memo::{Cached, FlightKey, Landed, Lookup, MemoStore};
 use crate::Error;
 
 /// How many disclosed diffs one page of a comparison buffers. It bounds
@@ -265,13 +263,9 @@ impl<P> PinnedSnapshot<P> {
                         && stage
                         && !disclosure.fenced_by_another()
                     {
-                        pending.saves.stage(
-                            slot.clone(),
-                            decl,
-                            &reading,
-                            &disclosure,
-                            cached.clone(),
-                        );
+                        pending
+                            .saves
+                            .stage(slot.clone(), decl, &disclosure, cached.clone());
                         if !call.inherited.deferred {
                             persisted::Slot::save(pinned, std::mem::take(&mut pending.saves))?;
                             if !disclosure.current(pinned)? {
@@ -336,7 +330,7 @@ impl<P> PinnedSnapshot<P> {
                 evidence
                     .pending
                     .saves
-                    .stage(slot, decl, &reading, &disclosure, cached.clone());
+                    .stage(slot, decl, &disclosure, cached.clone());
             }
             if call.inherited.deferred {
                 evidence.pending.resident.insert(key, cached);

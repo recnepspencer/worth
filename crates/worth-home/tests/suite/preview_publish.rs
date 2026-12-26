@@ -276,11 +276,11 @@ fn memo_put_batch_avoids_fsyncs_misses_on_crash_and_survives_close() {
         "inline memo_put_batch must perform zero atomic_replaces"
     );
     assert_eq!(
-        home.memo(slot_a, MEMO_ASPECT).unwrap(),
+        home.memo(slot_a, MEMO_ASPECT, |_| true).unwrap(),
         Some(vec![text("cached-a")])
     );
     assert_eq!(
-        home.memo(slot_b, MEMO_ASPECT).unwrap(),
+        home.memo(slot_b, MEMO_ASPECT, |_| true).unwrap(),
         Some(vec![text("cached-b")])
     );
 
@@ -298,7 +298,7 @@ fn memo_put_batch_avoids_fsyncs_misses_on_crash_and_survives_close() {
         Some(&Value::Int(3))
     );
     drop(view);
-    assert_eq!(home.memo(slot_a, MEMO_ASPECT).unwrap(), None);
+    assert_eq!(home.memo(slot_a, MEMO_ASPECT, |_| true).unwrap(), None);
 
     // Writing a memo followed by clean close() persists it durably.
     home.memo_put(slot_a, MEMO_ASPECT, Some(vec![text("saved-on-close")]))
@@ -307,7 +307,7 @@ fn memo_put_batch_avoids_fsyncs_misses_on_crash_and_survives_close() {
     drop(home);
     let reopened = open(&disk, counted_schema(calls), &clock());
     assert_eq!(
-        reopened.memo(slot_a, MEMO_ASPECT).unwrap(),
+        reopened.memo(slot_a, MEMO_ASPECT, |_| true).unwrap(),
         Some(vec![text("saved-on-close")])
     );
 }

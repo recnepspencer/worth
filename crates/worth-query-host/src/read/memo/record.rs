@@ -1,22 +1,14 @@
 //! Resolve the installed declarations while recording, never during a clean hit.
-use super::{keys, Confined, Error, MemoField, Pinned};
-use crate::memo::{stored::producer, Probe};
+use super::predicates::Probe;
+use super::{keys, Confined, Error, Pinned};
+use crate::memo::stored::{producer, stamp};
 use crate::read::settled::partitioned;
 use std::collections::{BTreeMap, BTreeSet};
 use worth_id::{usize_to_u64, EntityId, TableId};
 use worth_query_decl::{IndexProbe, ProducerDecl, WorthProjection, WorthRow};
-use worth_relational::{ReadSession, RecipeStamp, RecordedRead as Read, RecordedReads};
+use worth_relational::{ReadSession, RecordedRead as Read, RecordedReads};
 use worth_value::{decode_admitted, encode_column, DecodeBudget, Value};
 
-fn stamp(decl: ProducerDecl) -> RecipeStamp {
-    let output = decl.output();
-    RecipeStamp {
-        name: decl.name(),
-        version: decl.version().into(),
-        output: (output.namespace(), output.version().into()),
-        schema: output.schema_digest(),
-    }
-}
 pub(super) fn installed(pinned: &Pinned, reads: &RecordedReads) -> bool {
     reads
         .recipes()
@@ -65,70 +57,15 @@ pub(super) fn direct(
     }
     Ok(())
 }
-pub(super) fn lower(
+pub(super) fn predicate(
     pinned: &Pinned,
     session: &mut ReadSession,
-    field: &MemoField,
+    probe: Probe,
+    operands: Vec<u8>,
 ) -> Result<(), Error> {
     let core = &pinned.core;
-    match field {
-        MemoField::Resolution(name, selection) => {
-            session.observe(Read::Resolution(*name, selection.clone()))
-        }
-        MemoField::HeldName(id) => session.observe(Read::HeldName(*id)),
-        MemoField::Witness { .. } => {}
-        MemoField::Reading {
-            producer: name,
-            rows,
-            ..
-        } => {
-            let child = producer(&core.program, name).ok_or(Error::Undeclared { name })?;
-            direct(session, pinned, child, rows.as_deref())?;
-        }
-        MemoField::Output(name, row) => {
-            let (_, aspect) = core.lowered.produced(name)?;
-            session.observe(Read::Output {
-                producer: name,
-                row: *row,
-                aspect,
-            });
-        }
-        MemoField::Incident {
-            relation,
-            owner,
-            incoming,
-            limit,
-        } => session.observe(Read::Neighbours {
-            relation: core.lowered.relation(relation)?,
-            owner: *owner,
-            incoming: *incoming,
-            limit: *limit,
-        }),
-        MemoField::Batch {
-            relation,
-            sources,
-            incoming,
-            limit,
-            target,
-            projected,
-            targets,
-        } => {
-            for &row in targets {
-                session.observe(Read::Row {
-                    row,
-                    aspects: projected.clone(),
-                });
-            }
-            session.observe(Read::NeighbourBatch {
-                relation: core.lowered.relation(relation)?,
-                sources: sources.clone(),
-                incoming: *incoming,
-                limit: *limit,
-                target: *target,
-                projected: projected.clone(),
-            });
-        }
-        MemoField::Predicate(Probe::Spatial(index), operands) => {
+    match probe {
+        Probe::Spatial(index) => {
             let lower = core.lowered.index(index)?;
             let table = lower.table;
             let crate::schema::IndexPlan::Spatial {
@@ -141,7 +78,7 @@ pub(super) fn lower(
                 return Err(Error::Undeclared { name: index });
             };
             if core.lowered.settling(table).is_some() {
-                let (key, area): (Value, Value) = decode_admitted(operands, DecodeBudget::STORED)?;
+                let (key, area): (Value, Value) = decode_admitted(&operands, DecodeBudget::STORED)?;
                 let probe = IndexProbe::OverlapsIn(key, area);
                 if let Some((by, side, key)) = partitioned(&core.lowered, index, &probe)? {
                     let partition = (usize_to_u64(side), key);
@@ -157,13 +94,16 @@ pub(super) fn lower(
                 return Ok(());
             }
             let (partition, area) = if partition.is_some() {
-                let (key, area): (Value, Value) = decode_admitted(operands, DecodeBudget::STORED)?;
+                let (key, area): (Value, Value) = decode_admitted(&operands, DecodeBudget::STORED)?;
                 (
                     key.ordered_key().ok_or(Error::Undeclared { name: index })?,
                     area,
                 )
             } else {
-                (Vec::new(), decode_admitted(operands, DecodeBudget::STORED)?)
+                (
+                    Vec::new(),
+                    decode_admitted(&operands, DecodeBudget::STORED)?,
+                )
             };
             let (lo, hi) =
                 crate::schema::bounds(&area, axes).ok_or(Error::Undeclared { name: index })?;
@@ -180,20 +120,17 @@ pub(super) fn lower(
                 corners: (lo.map(f64::to_bits), hi.map(f64::to_bits)),
                 index,
                 table,
-                operands: operands.clone(),
+                operands,
                 projected,
             });
         }
-        MemoField::Predicate(Probe::Pairs(producer), operands) => session.observe(Read::Pairs {
-            producer,
-            operands: operands.clone(),
-        }),
-        MemoField::Predicate(Probe::Query(selector), operands) => {
+        Probe::Pairs(producer) => session.observe(Read::Pairs { producer, operands }),
+        Probe::Query(selector) => {
             let (_, layout) = core.lowered.registered_query(&core.program, selector)?;
             session.observe(Read::Query {
                 selector,
                 table: layout.table,
-                operands: operands.clone(),
+                operands,
                 projected: BTreeSet::new(),
             });
         }
@@ -219,21 +156,30 @@ impl<P> Confined<'_, P> {
             })?
             .table();
         let layout = pinned.core.lowered.layout(target)?;
-        let projected = M::FIELDS
+        let projected: BTreeSet<_> = M::FIELDS
             .iter()
             .map(|&i| layout.aspect_of(i))
             .collect::<Result<_, _>>()?;
         let sources = sources.collect::<BTreeSet<_>>().into_iter().collect();
-        self.call.evidence.borrow_mut().observe(
-            self.snapshot.pinned(),
-            MemoField::Batch {
-                relation,
+        let mut evidence = self.call.evidence.borrow_mut();
+        for row in targets {
+            evidence.observe(
+                pinned,
+                Read::Row {
+                    row,
+                    aspects: projected.clone(),
+                },
+            );
+        }
+        evidence.observe(
+            pinned,
+            Read::NeighbourBatch {
+                relation: pinned.core.lowered.relation(relation)?,
                 sources,
                 incoming,
                 limit,
                 target,
                 projected,
-                targets: targets.collect(),
             },
         );
         Ok(())

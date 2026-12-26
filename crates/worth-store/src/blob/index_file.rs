@@ -1,10 +1,11 @@
-//! Persisting the index: one `WRSTSIX2` file per segment, and recovery
+//! Persisting the index: one `WRSTSIX3` file per segment, and recovery
 //! from those files and the segments' tails.
 //!
 //! A segment's index file (`<id>.idx`, one `atomic_replace`) names every
-//! chunk and object frame of the segment the index still holds, the
-//! segment length it covers and the newest revision whose snapshots may read
-//! the segment. It is written only for segments whose entries
+//! chunk and object frame of the segment the index still holds, the chunks
+//! each object names (so neither an open nor a collection pass reads its
+//! record), the segment length it covers and the newest revision whose
+//! snapshots may read the segment. It is written only for segments whose entries
 //! changed — during a checkpoint or collection pass (after syncing every
 //! unsynced segment), or after `sync_segments` for sealed segments whose
 //! prefix is completely durable and that have not lost entries — so an index
@@ -37,7 +38,7 @@ use crate::little_endian::{LeReader, LeWriter};
 use crate::media::read_all;
 use crate::{Error, Media};
 
-const MAGIC: &[u8; 8] = b"WRSTSIX2";
+const MAGIC: &[u8; 8] = b"WRSTSIX3";
 
 /// The entries one index file records.
 #[derive(Default)]
@@ -49,8 +50,10 @@ struct SegmentEntries {
 }
 
 fn encode(segment: u64, entries: &SegmentEntries) -> Result<Vec<u8>, Error> {
-    let mut writer =
-        LeWriter::with_capacity(40 + 48 * entries.chunks.len() + 56 * entries.objects.len());
+    let named: usize = entries.objects.iter().map(|(_, o)| o.chunks.len()).sum();
+    let mut writer = LeWriter::with_capacity(
+        40 + 48 * entries.chunks.len() + 60 * entries.objects.len() + 32 * named,
+    );
     writer.bytes(MAGIC).u64(segment);
     writer.u64(entries.covered).u64(entries.read_through);
     writer.count(entries.chunks.len())?;
@@ -63,7 +66,11 @@ fn encode(segment: u64, entries: &SegmentEntries) -> Result<Vec<u8>, Error> {
             .bytes(&blob.to_bytes())
             .u64(entry.at.offset)
             .u64(entry.at.len)
-            .u64(entry.lease.get());
+            .u64(entry.lease.get())
+            .count(entry.chunks.len())?;
+        for chunk in entry.chunks.iter() {
+            writer.bytes(chunk);
+        }
     }
     Ok(writer.finish_with_crc())
 }
@@ -71,7 +78,7 @@ fn encode(segment: u64, entries: &SegmentEntries) -> Result<Vec<u8>, Error> {
 fn decode(segment: u64, bytes: &[u8]) -> Result<SegmentEntries, Error> {
     let name = index_name(segment);
     let mut reader = LeReader::checked(&name, bytes)?;
-    reader.expect(MAGIC, "not a WRSTSIX2 segment index")?;
+    reader.expect(MAGIC, "not a WRSTSIX3 segment index")?;
     if reader.u64()? != segment {
         return Err(Error::corrupt(&name, 8, "indexes another segment"));
     }
@@ -90,11 +97,17 @@ fn decode(segment: u64, bytes: &[u8]) -> Result<SegmentEntries, Error> {
     for _ in 0..reader.count(48)? {
         entries.chunks.push((reader.array()?, at(&mut reader)?));
     }
-    for _ in 0..reader.count(56)? {
+    for _ in 0..reader.count(60)? {
         let blob = BlobId::from_bytes(reader.array()?);
         let at = at(&mut reader)?;
         let lease = LeaseId::new(reader.u64()?);
-        entries.objects.push((blob, ObjectEntry { at, lease }));
+        let named = reader.count(32)?;
+        let chunks = (0..named)
+            .map(|_| reader.array())
+            .collect::<Result<_, Error>>()?;
+        entries
+            .objects
+            .push((blob, ObjectEntry { at, lease, chunks }));
     }
     reader.end()?;
     Ok(entries)
@@ -165,7 +178,7 @@ fn persist_selected(
     }
     for (blob, entry) in index.objects() {
         if let Some(bucket) = buckets.get_mut(&entry.at.segment) {
-            bucket.objects.push((blob, entry));
+            bucket.objects.push((blob, entry.clone()));
         }
     }
     for (segment, entries) in buckets {
@@ -204,9 +217,9 @@ pub(crate) fn bound_readers(
 struct FoundObject {
     blob: BlobId,
     entry: ObjectEntry,
-    /// The chunks a tail-scanned frame names; `None` for an entry an index
-    /// file names (written only after its commit was durable).
-    scanned: Option<Vec<ChunkId>>,
+    /// Whether it is a tail-scanned frame, not an entry an index file names
+    /// (written only after its commit was durable).
+    scanned: bool,
 }
 
 /// What recovering one segment found.
@@ -255,8 +268,8 @@ pub(crate) fn load(
     }
     let mut committed = BTreeSet::new();
     for object in objects {
-        let chunks = object.scanned.as_deref().unwrap_or_default();
-        if chunks.iter().all(|id| index.chunk(id).is_some()) {
+        let mut chunks = object.entry.chunks.iter();
+        if !object.scanned || chunks.all(|id| index.chunk(id).is_some()) {
             committed.insert(object.entry.lease);
             index.resolve_object(object.blob, object.entry);
         }
@@ -305,7 +318,7 @@ fn recover(
                 .map(|(blob, entry)| FoundObject {
                     blob,
                     entry,
-                    scanned: None,
+                    scanned: false,
                 }),
         );
         (at, read_through) = (entries.covered, entries.read_through);
@@ -331,11 +344,8 @@ fn recover(
                         record,
                     }) if at > 0 => objects.push(FoundObject {
                         blob,
-                        entry: ObjectEntry {
-                            at: location,
-                            lease,
-                        },
-                        scanned: Some(record.chunks),
+                        entry: ObjectEntry::new(location, lease, &record.chunks),
+                        scanned: true,
                     }),
                     _ => break,
                 }

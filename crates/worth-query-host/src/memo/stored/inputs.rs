@@ -39,7 +39,11 @@ pub(super) fn pack(inputs: &BTreeSet<Input>) -> Result<Value, Error> {
     Ok(Value::Bytes(InlineBytes::try_new(bytes)?))
 }
 
-pub(super) fn unpack(mut bytes: &[u8]) -> Option<BTreeSet<Input>> {
+pub(super) fn unpack(mut bytes: &[u8]) -> Option<(BTreeSet<Input>, usize)> {
+    let units = Input::units(bytes.len() / 21);
+    if units > 65_536 {
+        return None;
+    }
     let mut inputs = BTreeSet::new();
     while !bytes.is_empty() {
         let (&tag, rest) = bytes.split_first()?;
@@ -55,7 +59,7 @@ pub(super) fn unpack(mut bytes: &[u8]) -> Option<BTreeSet<Input>> {
         });
         bytes = rest;
     }
-    Some(inputs)
+    Some((inputs, units))
 }
 
 pub(super) type Coordinate = (EntityId, usize);

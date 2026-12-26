@@ -139,7 +139,7 @@ fn a_memo_write_never_restores_a_concurrently_revoked_grant() {
     home.memo_put(node, SchemaAspectId::new(1), Some(vec![Value::Int(42)]))
         .unwrap();
     assert_eq!(
-        home.memo(node, SchemaAspectId::new(1)).unwrap(),
+        home.memo(node, SchemaAspectId::new(1), |_| true).unwrap(),
         Some(vec![Value::Int(42)])
     );
     assert!(home

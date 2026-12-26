@@ -322,3 +322,44 @@ fn archive_refuses_roll_forward_before_an_incarnation_or_replay() {
     drop(home);
     assert!(start(2).is_ok());
 }
+
+/// A publication takes the blobs its hold keeps from the change itself;
+/// reopening takes them from the record that change logged.
+#[test]
+fn a_hold_is_charged_the_same_by_a_publication_as_by_the_replay_of_its_record() {
+    let (source, sink) = (RamDisk::new(), RamDisk::new());
+    let home = open(&source, schema(), &clock());
+    let base = home
+        .start_archive(&mut archive(&sink), plan(64 << 20), [3; 32])
+        .unwrap();
+    worth_store::Store::activate_archive(home.archive_control(), &base).unwrap();
+    let held = |home: &Home| {
+        let status = worth_store::Store::archive_status(home.archive_control());
+        status.unwrap().unwrap().held_bytes
+    };
+    let empty = held(&home);
+    let [field, record, effect] =
+        [1, 2, 3].map(|n: u8| home.blobs().put(&vec![n; usize::from(n) * MIB]).unwrap());
+    let of = |id: BlobId, n: u64| BlobRef::new(id.to_bytes(), id.to_bytes(), n * MIB as u64);
+    let long = "s".repeat(4 * MIB);
+    home.act(MAIN, |tx| {
+        let node = tx.create(NODE, 0, SCOPE)?;
+        tx.put(node, LABEL, vec![Value::blob(of(field, 1))])?;
+        let spilled = tx.create(NODE, 0, SCOPE)?;
+        tx.put(spilled, LABEL, vec![Value::text(long.as_str())])?;
+        tx.enqueue_effect(EffectIntent {
+            destination: 3,
+            operation: 7,
+            payload: EffectPayload::Blob(of(effect, 3)),
+        });
+        tx.put_record(principal(4), vec![Value::blob(of(record, 2))])
+    })
+    .unwrap();
+    let published = held(&home);
+    let kept = published - empty;
+    assert!((10 * MIB as u64..11 * MIB as u64).contains(&kept), "{kept}");
+    drop(home);
+    source.crash();
+    let home = open(&source, schema(), &clock());
+    assert_eq!(held(&home), published);
+}

@@ -186,7 +186,7 @@ impl<'a> BulkCopy<'a> {
     /// unindexes every object it framed.
     fn finish(mut self, copied: Result<(), Error>) -> Result<Vec<BlobPin>, Error> {
         let mut state = self.to.inner.state_unchecked();
-        state.leases.remove(&self.staging.lease());
+        state.forget_lease(self.staging.lease());
         if copied.is_err() {
             for (blob, lease) in &self.placed {
                 if state.index.object(blob).map(|entry| entry.lease) == Some(*lease) {

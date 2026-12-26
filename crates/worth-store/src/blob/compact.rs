@@ -15,7 +15,7 @@ use std::collections::BTreeSet;
 use crate::blob::index::{BlobIndex, ObjectEntry};
 use crate::blob::index_file::bound_readers;
 use crate::blob::segment::{index_name, segment_name, verified_chunk, verified_object};
-use crate::blob::{BlobId, BlobStore, ChunkId, LeaseId};
+use crate::blob::{BlobId, BlobStore, ChunkId};
 use crate::pages::SnapshotReaders;
 use crate::Error;
 
@@ -23,7 +23,7 @@ use crate::Error;
 #[derive(Default)]
 struct Live {
     chunks: Vec<ChunkId>,
-    objects: Vec<(BlobId, LeaseId)>,
+    objects: Vec<(BlobId, ObjectEntry)>,
     frames: Vec<Vec<u8>>,
 }
 
@@ -66,7 +66,7 @@ impl BlobStore {
             if verified_object(&frame, blob).is_none() {
                 return Ok(None);
             }
-            live.objects.push((blob, entry.lease));
+            live.objects.push((blob, entry.clone()));
             live.frames.push(frame);
         }
         Ok(Some(live))
@@ -84,12 +84,8 @@ impl BlobStore {
         for (id, at) in live.chunks.iter().zip(chunk_places) {
             index.insert_chunk(*id, *at);
         }
-        for ((blob, lease), at) in live.objects.iter().zip(object_places) {
-            let moved = ObjectEntry {
-                at: *at,
-                lease: *lease,
-            };
-            index.insert_object(*blob, moved);
+        for ((blob, entry), &at) in live.objects.into_iter().zip(object_places) {
+            index.insert_object(blob, ObjectEntry { at, ..entry });
         }
         Ok(())
     }

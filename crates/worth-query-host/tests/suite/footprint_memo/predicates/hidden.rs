@@ -197,10 +197,10 @@ fn overflowing_boxes(
     runs: &std::cell::Cell<u64>,
 ) -> u64 {
     let diag = home.diagnostics();
-    reader
-        .pin()
-        .unwrap()
-        .produce::<Measure>(Reading::for_rows(b"empty boxes", &[]).with_queries(), |r| {
+    home.produce_persisted::<Measure>(
+        &reader.pin().unwrap(),
+        Reading::for_rows(b"empty boxes", &[]).with_queries(),
+        |r| {
             runs.set(runs.get() + 1);
             let before = diag.reading_stats().read_units;
             let mut hits = 0;
@@ -211,19 +211,41 @@ fn overflowing_boxes(
             }
             assert_eq!(diag.reading_stats().read_units, before + 1);
             Ok(hits)
-        })
-        .unwrap()
+        },
+    )
+    .unwrap()
 }
 
 #[test]
 fn empty_spatial_probes_release_operands_and_track_an_insert() {
-    let home = open(&RamDisk::new());
-    let writer = home.session(principal(&home, "writer", EDITOR)).unwrap();
-    let reader = home.session(principal(&home, "reader", EDITOR)).unwrap();
+    let disk = RamDisk::new();
+    let home = open(&disk);
+    let who = principal(&home, "reader", EDITOR);
     let runs = std::cell::Cell::new(0);
-    let read = || overflowing_boxes(&home, &reader, &runs);
-    assert_eq!((read(), read(), runs.get()), (0, 0, 1));
+    assert_eq!(
+        overflowing_boxes(&home, &home.session(who).unwrap(), &runs),
+        0
+    );
+    home.close().unwrap();
+    drop(home);
+    let home = open(&disk);
+    let writer = home.session(principal(&home, "writer", EDITOR)).unwrap();
+    let reader = home.session(who).unwrap();
+    let writes = home.media_counters().writes;
+    assert_eq!(
+        reader
+            .pin()
+            .unwrap()
+            .produce::<Measure>(
+                Reading::for_rows(b"empty boxes", &[]).with_queries(),
+                |_| panic!("coarse index should survive")
+            )
+            .unwrap(),
+        0
+    );
+    assert_eq!(home.media_counters().writes, writes);
     assert_eq!(home.diagnostics().reading_stats().read_units, 1);
+    let read = || overflowing_boxes(&home, &reader, &runs);
     edit(&writer, |d| d.insert(solid(1., 1)));
     assert_eq!((read(), read(), runs.get()), (1, 1, 2));
 }

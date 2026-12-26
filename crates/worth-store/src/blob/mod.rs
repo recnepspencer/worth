@@ -31,6 +31,7 @@ pub(crate) mod recover;
 mod scrub;
 mod segment;
 mod store;
+mod sweep;
 mod writer;
 
 pub use gc::{ReclaimLimits, ReclaimReport};
@@ -40,6 +41,7 @@ pub use reader::{BlobPin, BlobReader};
 pub use scrub::ScrubReport;
 pub use store::BlobStore;
 pub(crate) use store::{BlobSettings, EpochGate};
+pub use sweep::BlobSweep;
 pub use writer::BlobWriter;
 
 use std::fmt;
@@ -96,6 +98,13 @@ pub(crate) fn sha256(bytes: &[u8]) -> [u8; 32] {
     Sha256::digest(bytes).into()
 }
 
+impl BlobStore {
+    /// The id `bytes` are stored under, whether or not they are.
+    pub fn content_id(bytes: &[u8]) -> BlobId {
+        BlobId(sha256(bytes))
+    }
+}
+
 /// [`sha256`] of bytes that arrive in pieces: the digest of their
 /// concatenation, without holding it.
 #[derive(Default)]
@@ -111,7 +120,8 @@ impl Sha256Stream {
     }
 }
 
-pub(crate) fn content_id(
+/// [`BlobStore::content_id`] of a blob read chunk by chunk.
+pub(crate) fn content_id_of(
     chunks: impl Iterator<Item = Result<Vec<u8>, crate::Error>>,
 ) -> Result<BlobId, crate::Error> {
     let mut hash = Sha256::new();

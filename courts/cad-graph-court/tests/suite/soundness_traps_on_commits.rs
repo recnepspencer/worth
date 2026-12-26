@@ -61,7 +61,7 @@ fn a_memo_written_after_a_revocation_discloses_nothing_and_restores_nothing() {
         .memo_put(face, TAG, Some(vec![Value::Int(2)]))
         .unwrap();
     assert_eq!(
-        court.home.memo(face, TAG).unwrap(),
+        court.home.memo(face, TAG, |_| true).unwrap(),
         Some(vec![Value::Int(2)])
     );
     assert!(court

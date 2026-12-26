@@ -36,7 +36,11 @@ impl BlobStore {
         charges
             .iter()
             .map(|(&id, &length)| {
-                *self.inner.state()?.archive_pins.entry(id).or_default() += 1;
+                {
+                    let mut state = self.inner.state()?;
+                    state.spare(id);
+                    *state.archive_pins.entry(id).or_default() += 1;
+                }
                 let pin = BlobPin {
                     store: self.clone(),
                     blob: id,
@@ -51,6 +55,7 @@ impl BlobStore {
     }
 
     pub(super) fn pin(&self, state: &mut super::store::BlobsState, blob: BlobId) -> BlobPin {
+        state.spare(blob);
         *state.pins.entry(blob).or_default() += 1;
         BlobPin {
             store: self.clone(),
