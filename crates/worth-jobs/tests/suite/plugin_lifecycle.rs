@@ -150,16 +150,23 @@ fn an_install_provisions_once_and_a_conflicting_manifest_is_refused() -> Test {
         assert_eq!(tx.principal_status(principal)?, PrincipalStatus::Active);
         tx.grants_held_by(principal)
     })?;
-    assert_eq!(held.len(), 3);
     assert!(held.iter().all(|grant| !grant.is_delegable()));
-    // What it only reads it reads for its purpose; no purpose binds a write.
-    let bound = |grant: &&worth_query_host::Grant| grant.purpose() == Some(ERP);
-    let bound: Vec<_> = held
-        .iter()
-        .filter(bound)
-        .map(|grant| grant.target())
-        .collect();
-    assert_eq!(bound, [GrantTarget::Scope(CATALOG)]);
+    // All it reads it reads for its purpose; no purpose binds a write.
+    let half = |purpose, target| {
+        let mut on = held
+            .iter()
+            .filter(|g| (g.purpose(), g.target()) == (purpose, target));
+        on.next().map(|g| g.rights())
+    };
+    let (main, orders) = (GrantTarget::Branch(MAIN), GrantTarget::Scope(SCOPE));
+    let reads = Rights::of(&[Ability::Read]);
+    let writes = Rights::of(&[Ability::Write]);
+    assert_eq!(half(Some(ERP), main), Some(reads.with(Ability::Enter)));
+    assert_eq!(half(None, main), Some(writes.with(Ability::Commit)));
+    assert_eq!(half(Some(ERP), orders), Some(reads));
+    assert_eq!(half(None, orders), Some(writes));
+    assert_eq!(half(Some(ERP), GrantTarget::Scope(CATALOG)), Some(reads));
+    assert_eq!(held.len(), 5);
     w.token(&erp, 1)?;
     // The same manifest again changes nothing.
     let manifest = PluginManifest::verify_pq(&erp.signed, w.publisher.verifying_key(), &[])?;
@@ -167,7 +174,7 @@ fn an_install_provisions_once_and_a_conflicting_manifest_is_refused() -> Test {
     assert_eq!(again.principal(), principal);
     assert_eq!(
         w.home.govern_read(|tx| tx.grants_held_by(principal))?.len(),
-        3
+        5
     );
     // Another manifest under the same id never replaces it.
     let other = PluginManifest::new(spec("erp", &key("other")?, ERP, 0x4552_5001))?;
@@ -183,7 +190,7 @@ fn an_install_provisions_once_and_a_conflicting_manifest_is_refused() -> Test {
     );
     assert_eq!(
         w.home.govern_read(|tx| tx.grants_held_by(principal))?.len(),
-        3
+        5
     );
     Ok(())
 }

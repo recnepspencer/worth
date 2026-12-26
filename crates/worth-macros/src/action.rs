@@ -9,7 +9,7 @@ use crate::attr::{Attrs, Value};
 use crate::fields::{emit_row, named_fields};
 
 const KEYS: &str =
-    "action, version, writes(..), writes_from(..), effect, fresh_auth(..), requires, quorum, bypassable_by";
+    "action, version, reads(..), writes(..), writes_from(..), effect, fresh_auth(..), requires, quorum, bypassable_by";
 
 pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     let mut attrs = Attrs::parse(&input.attrs, input.ident.span())?;
@@ -32,6 +32,7 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
             ))
         }
     };
+    let reads = attrs.optional_names("reads")?;
     let mut posture = TokenStream::new();
     if let Some(entry) = attrs.take("effect")? {
         match entry.word()?.as_str() {
@@ -69,6 +70,7 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     let ident = &input.ident;
     let row = emit_row(ident, &name, version, &mut fields, false)?;
     let (targets, write_impls) = written(ident, &writes)?;
+    let read_impls = read(ident, &reads, &writes)?;
     let writes = composed_writes(&targets, &sources);
     Ok(quote! {
         #(impl ::worth_query_decl::Composes<#sources> for #ident {})*
@@ -83,6 +85,7 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
             #posture;
         }
         #write_impls
+        #read_impls
     })
 }
 
@@ -143,6 +146,7 @@ fn written(action: &syn::Ident, writes: &[syn::Path]) -> Result<(Vec<TokenStream
                 <#row as ::worth_query_decl::WorthRow>::ROW_NAME
             )));
             impls.extend(quote! {
+                impl ::worth_query_decl::Reads<#row> for #action {}
                 impl ::worth_query_decl::Writes<#row> for #action {}
                 impl<const F: u16> ::worth_query_decl::WritesField<#row, F> for #action {}
             });
@@ -163,6 +167,30 @@ fn written(action: &syn::Ident, writes: &[syn::Path]) -> Result<(Vec<TokenStream
         }
     }
     Ok((targets, impls))
+}
+
+/// The impls of `reads(..)`: each names a record the action reads and does
+/// not write, since `writes(..)` declares the read too.
+fn read(action: &syn::Ident, reads: &[syn::Path], writes: &[syn::Path]) -> Result<TokenStream> {
+    let key = |path: &syn::Path| quote!(#path).to_string();
+    let mut named: std::collections::BTreeSet<_> = writes.iter().map(key).collect();
+    let mut impls = TokenStream::new();
+    for path in reads {
+        if !named.insert(key(path)) {
+            return Err(Error::new_spanned(
+                path,
+                "this record is already declared; `writes(..)` declares the read too",
+            ));
+        }
+        impls.extend(quote! {
+            impl ::worth_query_decl::Reads<#path> for #action
+            where
+                #path: ::worth_query_decl::WorthRecord,
+            {
+            }
+        });
+    }
+    Ok(impls)
 }
 
 /// `fresh_auth(max_age_secs = 300, single_use)`: the step-up policy every

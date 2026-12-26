@@ -262,7 +262,7 @@ fn replay_detach_with_an_unrelated_floor() {
         MAIN,
         commit,
         ReplayActor::Principal(ReplayAs {
-            actor: principal(ACTOR),
+            actor: principal(ACTOR).into(),
             source,
         }),
         None,

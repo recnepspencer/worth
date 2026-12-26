@@ -6,18 +6,21 @@
 //! settled records are traced where they stand. Home rows never rewind.
 //! A blob is held by an explicit blob field or by a spilled one alike.
 
+mod reclaim;
+
+pub(crate) use reclaim::Settled;
+
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::Arc;
 
 use worth_id::CommitId;
-use worth_store::{BlobId, BlobReader, BlobStore, ReclaimLimits, ReclaimReport, RootPin};
+use worth_store::{BlobId, BlobReader, BlobStore, RootPin};
 use worth_value::BlobRef;
 
 use super::inventory::{durable_main, Inventory, PublishedCut};
 use super::Home;
 use crate::Error;
-use worth_relational::{admit, CheckpointOp, PinSnapshotOp, Role};
-use worth_relational::{CustodyRow, RowKey, Scope, StoredCell, SystemCluster, TagRow};
+use worth_relational::{admit, PinSnapshotOp, Role};
+use worth_relational::{CustodyRow, RowKey, StoredCell, SystemCluster, TagRow};
 use worth_relational::{DbRoot, LoggedDelta, RootDelta, Staged, Step};
 
 /// One visited set for the root and any additional commits needed by GC.
@@ -126,11 +129,18 @@ impl Reachability {
         root: &DbRoot,
         delta: &RootDelta,
     ) -> Result<worth_store::BlobCharges, Error> {
-        let mut reach = Self::direct(delta)?;
-        reach.walk(root)?;
-        Ok(reach.retained.unwrap_or_default())
+        Self::direct(delta)?.charges(root)
     }
 
+    /// Every blob the change behind this [`Self::direct`] keeps, with its
+    /// length, once that change is spliced into `root`.
+    pub(super) fn charges(mut self, root: &DbRoot) -> Result<worth_store::BlobCharges, Error> {
+        self.walk(root)?;
+        Ok(self.retained.unwrap_or_default())
+    }
+
+    /// What `delta` names itself. A publication takes it from the change
+    /// before encoding it; recovery takes it from the logged record.
     pub(super) fn direct(delta: &RootDelta) -> Result<Self, Error> {
         let mut reach = Self {
             retained: Some(BTreeMap::new()),
@@ -151,12 +161,12 @@ impl Reachability {
     }
 
     pub(super) fn logged(bytes: &[u8]) -> Result<LoggedDelta, Error> {
-        let logged: LoggedDelta =
-            worth_value::decode_admitted(bytes, worth_value::DecodeBudget::STORED)?;
-        if worth_value::encode_column(&logged)?.into_vec() != bytes {
-            return Err(Error::Corrupt("noncanonical WAL delta"));
-        }
-        Ok(logged)
+        // Every decoder a logged change nests accepts canonical bytes only,
+        // so what decodes re-encodes to `bytes`.
+        Ok(worth_value::decode_admitted(
+            bytes,
+            worth_value::DecodeBudget::STORED,
+        )?)
     }
 
     fn walk(&mut self, root: &DbRoot) -> Result<(), Error> {
@@ -291,74 +301,6 @@ impl Home {
         drop(guard);
         pass.recheck(&self.shared.admission)?;
         read(cut, reach, readers, (main, incarnation))
-    }
-
-    /// Retire one batch of expired uploads, then collect against a durable
-    /// cut. Recovery must never replay an extractor against a blob already
-    /// collected because a later WAL entry removed its last branch.
-    pub fn reclaim_blobs(&self, limits: ReclaimLimits) -> Result<ReclaimReport, Error> {
-        let pass = admit::<CheckpointOp>(&self.shared.admission)?;
-        self.log_incarnation(&pass)?;
-        self.store().check_checkpoint(self.store().last_lsn())?;
-        let more = self.expire_uploads()?;
-        let _one = self.checkpoint_guard()?;
-        pass.recheck(&self.shared.admission)?;
-        let writer = self.writer()?;
-        let root = self.root()?;
-        let snapshots = self.shared.pins.retained()?;
-        let pending: Vec<_> = writer.shown.pending().cloned().collect();
-        self.checkpoint_locked(
-            writer,
-            false,
-            None,
-            |cut| {
-                let mut reach = Reachability::trace(&root)?;
-                reach
-                    .tips
-                    .extend(snapshots.iter().filter_map(|pin| pin.commit));
-                let records = RowKey::cluster_range(Scope::Home, SystemCluster::Records.id());
-                // Pins are registered in snapshot order. Skip the current
-                // root and repeated registrations of the same record tree.
-                let mut previous = &root;
-                for pinned in snapshots.iter().filter_map(|pin| pin.records.as_ref()) {
-                    if Arc::ptr_eq(pinned, &root) || Arc::ptr_eq(pinned, previous) {
-                        continue;
-                    }
-                    // As stored: tracing a spilled record reads no blob.
-                    let mut marked = Ok(());
-                    (pinned.home_rows.tree()).visit(
-                        records.clone(),
-                        |_| true,
-                        |key, row| {
-                            if marked.is_ok()
-                                && let Some(fields) = row.cell_of(key.aspect())
-                            {
-                                marked = reach.mark(fields.held_blobs());
-                            }
-                        },
-                    )?;
-                    marked?;
-                    previous = pinned;
-                }
-                for staged in &pending {
-                    reach.staged(staged)?;
-                }
-                reach.walk(cut)?;
-                Ok(reach)
-            },
-            |_, mut reach, latest, suffix| {
-                pass.recheck(&self.shared.admission)?;
-                for (staged, _) in suffix {
-                    reach.staged(staged)?;
-                }
-                // Only the respliced graph includes the suffix's commits.
-                reach.walk(latest)?;
-                let ids: Vec<_> = reach.live.into_iter().collect();
-                let mut report = self.store().blobs().reclaim_within_budget(&ids, limits)?;
-                report.more_remaining |= more;
-                Ok(report)
-            },
-        )
     }
 }
 

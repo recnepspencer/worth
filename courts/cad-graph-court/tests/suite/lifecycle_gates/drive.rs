@@ -51,7 +51,7 @@ fn act_as(world: &mut World) -> Result<(), Error> {
     let home = &world.home;
     let mut tx = match world.session_as.take() {
         Some(tx) => tx,
-        None => home.begin(MAIN, Some(world.who))?,
+        None => home.begin(MAIN, Some(world.who.into()))?,
     };
     tx.expect_head(&home.expected_head(MAIN)?)?;
     write(&mut tx, world.item, 2)?;
@@ -60,7 +60,7 @@ fn act_as(world: &mut World) -> Result<(), Error> {
 
 fn keyed(world: &World) -> Result<(), Error> {
     let issued = world.home.clock()?;
-    let run = KeyedRun::new(MAIN, world.who, [1; 32], [2; 32], issued);
+    let run = KeyedRun::new(MAIN, world.who.into(), [1; 32], [2; 32], issued);
     let item = world.item;
     match world.home.run_with_key(run, |tx| write(tx, item, 6))? {
         KeyedOutcome::Indeterminate(error) => Err(error),
@@ -106,7 +106,7 @@ pub(super) fn source_of(world: &World, op: CommitLifecycle) -> Option<BranchId> 
 /// `world.who` replaying from `op`'s source branch.
 fn replay_as(world: &World, op: CommitLifecycle) -> ReplayAs {
     ReplayAs {
-        actor: world.who,
+        actor: world.who.into(),
         source: source_of(world, op).unwrap_or(MAIN),
     }
 }
@@ -183,9 +183,11 @@ fn adopt(world: &mut World) -> Result<(), Error> {
         let item = world.item;
         world.home.act(world.gesture, |tx| write(tx, item, 9))?;
     }
-    let adopted = world
-        .home
-        .adopt_gesture(world.gesture, ReplayActor::Principal(world.who), None);
+    let adopted = world.home.adopt_gesture(
+        world.gesture,
+        ReplayActor::Principal(world.who.into()),
+        None,
+    );
     adopted.map(drop)
 }
 

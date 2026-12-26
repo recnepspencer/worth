@@ -13,8 +13,8 @@
 //! their fields are private and their constructors crate-private, so a
 //! reference in a row always names bytes this crate classified or decoded.
 
-use sha2::{Digest, Sha256};
 use worth_id::usize_to_u64;
+use worth_store::BlobStore;
 use worth_value::{BlobRef, DecodeBudget, InlineBytes, Value, ValueKind};
 
 use crate::kernel::{admit_stored_slot, classify_spill, SpillDisposition, MAX_STORED_BYTES};
@@ -64,10 +64,9 @@ impl SpillRef {
     }
 }
 
-/// The reference the blob store answers for `bytes` once it stores them: a
-/// blob's id is the SHA-256 of its bytes.
+/// The reference to `bytes` under the id the blob store gives them.
 pub(crate) fn blob_ref(bytes: &[u8]) -> BlobRef {
-    let content: [u8; 32] = Sha256::digest(bytes).into();
+    let content = BlobStore::content_id(bytes).to_bytes();
     BlobRef::new(content, content, usize_to_u64(bytes.len()))
 }
 

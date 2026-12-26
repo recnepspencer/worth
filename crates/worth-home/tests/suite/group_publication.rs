@@ -72,7 +72,7 @@ fn leased_subjects(home: &Home, count: i64) -> Vec<EntityId> {
     }
     home.commit(tx).into_result().unwrap();
     subjects.sort();
-    let mut tx = home.begin(MAIN, Some(actor)).unwrap();
+    let mut tx = home.begin(MAIN, Some(actor.into())).unwrap();
     for &id in &subjects {
         home.acquire_lease(&mut tx, id, actor, None, Duration::from_secs(5))
             .unwrap();
@@ -82,7 +82,7 @@ fn leased_subjects(home: &Home, count: i64) -> Vec<EntityId> {
 }
 
 fn renewal(home: &Home, subject: EntityId) -> Tx {
-    let mut tx = home.begin(MAIN, Some(principal(1))).unwrap();
+    let mut tx = home.begin(MAIN, Some(principal(1).into())).unwrap();
     home.renew_lease(&mut tx, subject, 1, Duration::from_secs(10))
         .unwrap();
     tx
@@ -255,7 +255,7 @@ fn rejected_siblings_neither_consume_positions_nor_leak_writes() {
     dependent.get(subject, LABEL).unwrap();
     let stale = label(&mut dependent, "stale", 1);
     let read = enqueue(&home, dependent);
-    let mut denied = home.begin(MAIN, Some(reader)).unwrap();
+    let mut denied = home.begin(MAIN, Some(reader.into())).unwrap();
     let hidden = label(&mut denied, "denied", 0);
     assert!(matches!(
         home.commit(denied),
@@ -318,7 +318,7 @@ fn time_fences_include_the_wait_for_the_previous_manifest() {
     let lead = pause(&home, &gate);
     let start = home.last_lsn();
     let lease = enqueue(&home, renewal(&home, subject));
-    let mut tx = home.begin(MAIN, Some(actor)).unwrap();
+    let mut tx = home.begin(MAIN, Some(actor.into())).unwrap();
     tx.put(subject, LABEL, vec![text("late"), Value::Int(1)])
         .unwrap();
     let write = enqueue(&home, tx);

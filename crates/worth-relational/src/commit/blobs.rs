@@ -50,6 +50,10 @@ impl StagedBlobId {
             0,
         ))
     }
+    /// When the upload of the custody row at `key` expires.
+    pub fn expiry_of(key: &RowKey) -> Timestamp {
+        Timestamp::from_unix_micros((key.entity().slot() ^ (1 << 63)).cast_signed())
+    }
     pub fn held(
         self,
         home: HomeId,

@@ -2,7 +2,7 @@ use super::format::{check, inventory_digest, size, Header};
 use super::{
     bad, name, part_digest, BackupArchive, BackupReceipt, Digest, RecoveryLimits, BLOB, CHUNK, PAGE,
 };
-use crate::blob::{content_id, hex, sha256, CHUNK_BYTES};
+use crate::blob::{content_id_of, hex, sha256, CHUNK_BYTES};
 use crate::little_endian::LeReader;
 use crate::{BackupId, BlobId, Error, PageRef, PagedNodeStore, MAX_PAGE_BYTES};
 use std::collections::{BTreeMap, BTreeSet};
@@ -138,7 +138,7 @@ impl Contents {
             return Err(bad("blob descriptor"));
         }
         let mut writer = scratch.map(crate::BlobStore::writer).transpose()?;
-        let actual = content_id((0..left.div_ceil(width)).map(|_| {
+        let actual = content_id_of((0..left.div_ceil(width)).map(|_| {
             let digest = input.array()?;
             let len = left.min(width);
             if chunks.get(&digest) != Some(&len) {

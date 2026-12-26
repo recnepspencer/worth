@@ -182,7 +182,9 @@ fn counting<'a>(
         return Ok(Err(ApprovalDiscard::Lander));
     }
     let audience = Audience::new(approver, request.actor.branch(), request.actor.at());
-    let access = Authorizer::new(facts, authorization.policy()).access(audience)?;
+    let access = Authorizer::new(facts, authorization.policy())
+        .access(audience)?
+        .acting();
     if !access.is_active() {
         return Ok(Err(ApprovalDiscard::Inactive));
     }

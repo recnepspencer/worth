@@ -12,8 +12,8 @@
 
 use dst_court::Rng;
 use worth_authz::{
-    Audience, Authorizer, Grant, GrantEffect, GrantParts, GrantTarget, PrincipalStatus, PurposeId,
-    RebacPolicy, Rights,
+    Ability, Audience, Authorizer, Grant, GrantEffect, GrantParts, GrantTarget, PrincipalStatus,
+    PurposeId, RebacPolicy, Rights,
 };
 use worth_id::{BranchId, EntityId, ScopeKey, TableId};
 use worth_relational::ForkGrantCeiling;
@@ -177,7 +177,8 @@ fn check_fork(grant: &Grant, copied: Option<&Grant>, target: GrantTarget, at_mos
 
 /// An emergency allow on [`SOURCE`] opens its rights, within its window
 /// and purpose, to an audience acting on [`SOURCE`], and nothing to one on
-/// any other branch.
+/// any other branch. Bound to a purpose it opens no right to change
+/// anything.
 fn check_elevation(rng: &mut Rng, n: u64) {
     let e = rng.below(ENTITIES);
     let target = if rng.chance(1, 2) {
@@ -210,15 +211,36 @@ fn check_elevation(rng: &mut Rng, n: u64) {
             let applies = branch == SOURCE
                 && elevation.is_live_at(instant)
                 && PurposeId::admits(elevation.purpose(), acting);
-            let want = if applies {
-                elevation.rights()
-            } else {
-                Rights::NONE
+            let want = match (applies, elevation.purpose()) {
+                (false, _) => Rights::NONE,
+                (true, None) => elevation.rights(),
+                (true, Some(_)) => (elevation.rights().iter())
+                    .filter(|ability| !changes(*ability))
+                    .fold(Rights::NONE, Rights::with),
             };
             assert_eq!(
                 opened, want,
                 "elevation {elevation:?} for {acting:?} on {branch:?} at {instant:?}"
             );
         }
+    }
+}
+
+/// Whether `ability` changes a row, a branch head or a protection.
+fn changes(ability: Ability) -> bool {
+    match ability {
+        Ability::Write
+        | Ability::Merge
+        | Ability::Approve
+        | Ability::Commit
+        | Ability::Protect
+        | Ability::BreakGlass
+        | Ability::Delete => true,
+        Ability::Enter
+        | Ability::Read
+        | Ability::ReadSensitive
+        | Ability::Reveal
+        | Ability::Fork
+        | Ability::Custom(_) => false,
     }
 }

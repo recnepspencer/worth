@@ -1,4 +1,4 @@
-use super::{Confined, Error, MemoField};
+use super::{Confined, Error};
 use worth_query_decl::{
     disclosed_slot, Declares, Disclosed, Entity, EntityRef, FieldRef, FieldType, Producer,
     WorthEntity, WorthProducer,
@@ -41,14 +41,18 @@ impl<P> Confined<'_, P> {
     {
         self.call.read(|| {
             self.admit_row(E::ROW_NAME, Some(subject.id()))?;
-            let pinned = self.snapshot.pinned();
+            let pinned = self.snapshot.pinned()?;
             let (table, aspect) = pinned.core.lowered.produced(Pr::NAME)?;
             if table == subject.id().table() {
                 self.record_aspect(subject.id(), aspect);
-                self.call
-                    .evidence
-                    .borrow_mut()
-                    .observe(pinned, MemoField::Output(Pr::NAME, subject.id()));
+                self.call.evidence.borrow_mut().observe(
+                    pinned,
+                    worth_relational::RecordedRead::Output {
+                        producer: Pr::NAME,
+                        row: subject.id(),
+                        aspect,
+                    },
+                );
             }
             self.snapshot.produced::<Pr, E>(subject)
         })

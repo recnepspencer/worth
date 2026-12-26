@@ -107,6 +107,7 @@ fn action_work(core: &Core) -> Work {
         unbounded_budget(),
         uncancellable_token(),
     )
+    .reporting(&core.lowered.settlement.helpers)
 }
 
 struct Refused<E>(E);

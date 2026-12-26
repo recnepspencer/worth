@@ -21,7 +21,7 @@ const BOB: EntityId = EntityId::new(TableId::new(99), 8, 0);
 fn run(principal: EntityId, key: u8, request: u8, issued: i64) -> KeyedRun {
     KeyedRun::new(
         MAIN,
-        principal,
+        principal.into(),
         [key; 32],
         [request; 32],
         Timestamp::from_unix_micros(issued),
@@ -258,7 +258,7 @@ fn a_schedule_fires_under_its_definers_rights_and_a_revocation_refuses_it_termin
             tx.put(face, TAG, vec![Value::Int(100 + at)])
         })
         .unwrap();
-    let mut tx = court.home.begin(MAIN, Some(BOB)).unwrap();
+    let mut tx = court.home.begin(MAIN, Some(BOB.into())).unwrap();
     tx.define_schedule(every_second(1)).unwrap();
     court.home.commit(tx).into_result().unwrap();
     court.home.fire_due(MAIN).unwrap();

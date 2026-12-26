@@ -67,7 +67,8 @@ impl<P> ManagedComputeJob<P> {
             self.core.config.engine.worker_policy(),
             self.budget,
             self.cancel.token(),
-        );
+        )
+        .reporting(&self.core.lowered.settlement.helpers);
         let mut context = JobContext { job: self, work };
         let answer = job(&mut context);
         context.check_stop()?;

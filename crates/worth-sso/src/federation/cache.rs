@@ -16,7 +16,7 @@ use std::{
     sync::{Arc, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard},
     time::Duration,
 };
-use worth_http::AuthenticatedCaller;
+use worth_http::{AuthenticatedCaller, CredentialStanding};
 use worth_query_host::Timestamp;
 
 /// How stale an App Home's revocations may grow before it refuses every
@@ -90,10 +90,14 @@ impl State {
         self.active.contains(&key) && !self.retired.contains(&key)
     }
 
-    fn cut(&self, signed_out_by: &[u8], sign_outs: u64) -> bool {
-        self.cutoffs
-            .get(signed_out_by)
-            .is_some_and(|c| *c > sign_outs)
+    /// Whether login `session`, signed as `standing` tells, still stands:
+    /// neither it, its sign-outs nor its signing key revoked. What the
+    /// identity home reads from its own records an App Home reads here.
+    fn stands(&self, session: &[u8; 16], standing: &CredentialStanding) -> bool {
+        let cut = self.cutoffs.get(&standing.signed_out_by);
+        !self.revoked.contains(session)
+            && cut.is_none_or(|c| *c <= standing.sign_outs)
+            && self.trusts(KeyId::new(standing.key_id))
     }
 }
 
@@ -191,14 +195,14 @@ impl FederatedRevocationCache {
     /// Verifies `token` against the pinned keys a fresh delta trusts, and
     /// refuses it if a revocation the cache holds ends it. Its expiry is
     /// judged at the later of `now` and the newest delta's issue. Answers
-    /// the claims and the key that signed them, and changes nothing.
+    /// the claims and what [`Self::stands`] judges later, and changes nothing.
     pub(crate) fn admit(
         &self,
         token: &str,
         policy: TokenPolicy,
         audience: &str,
         now: Timestamp,
-    ) -> Result<(TokenClaims, KeyId), Error> {
+    ) -> Result<(TokenClaims, CredentialStanding), Error> {
         let token = UnverifiedToken::parse(token)?;
         let kid = token.key_id();
         let (key, token_now) = {
@@ -217,12 +221,15 @@ impl FederatedRevocationCache {
         if state.token_now(now) >= claims.expires_at {
             return Err(Error::Expired);
         }
-        let revoked = state.revoked.contains(&claims.session_id)
-            || state.cut(claims.signed_out_by(), claims.sign_outs);
-        if revoked || !state.trusts(kid) || !state.fresh(self.0.staleness, now) {
+        let standing = CredentialStanding {
+            key_id: kid.to_bytes(),
+            signed_out_by: claims.signed_out_by().into(),
+            sign_outs: claims.sign_outs,
+        };
+        if !state.stands(&claims.session_id, &standing) || !state.fresh(self.0.staleness, now) {
             return Err(Error::FamilyRevoked);
         }
-        Ok((claims, kid))
+        Ok((claims, standing))
     }
 
     /// Whether the token `caller` was admitted under still stands: the
@@ -231,16 +238,12 @@ impl FederatedRevocationCache {
     /// carries what its admission verified, so the cache keeps no token.
     pub(crate) fn stands(&self, caller: &AuthenticatedCaller, now: Timestamp) -> bool {
         let state = self.read();
-        let (Some(session), Some(until), Some(standing)) =
-            (caller.session_id, caller.expires_at, &caller.standing)
-        else {
+        let (Some(session), Some(standing)) = (&caller.session_id, &caller.standing) else {
             return false;
         };
         state.fresh(self.0.staleness, now)
-            && state.token_now(now) < until
-            && !state.revoked.contains(&session)
-            && !state.cut(&standing.signed_out_by, standing.sign_outs)
-            && state.trusts(KeyId::new(standing.key_id))
+            && caller.is_unexpired(state.token_now(now))
+            && state.stands(session, standing)
     }
 
     fn read(&self) -> RwLockReadGuard<'_, State> {

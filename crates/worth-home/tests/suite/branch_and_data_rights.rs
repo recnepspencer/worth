@@ -33,7 +33,7 @@ fn every_right_on_a_branch_still_reads_and_writes_none_of_its_rows() {
     let view = home.view(MAIN, principal(HOLDER), None).unwrap();
     assert!(view.get(row, LABEL).unwrap().is_none());
     assert!(!view.exists(row).unwrap());
-    let mut tx = home.begin(MAIN, Some(principal(HOLDER))).unwrap();
+    let mut tx = home.begin(MAIN, Some(principal(HOLDER).into())).unwrap();
     tx.put(row, LABEL, vec![text("overwritten"), Value::Int(2)])
         .unwrap();
     let outcome = home.commit(tx);
@@ -43,7 +43,7 @@ fn every_right_on_a_branch_still_reads_and_writes_none_of_its_rows() {
         let rights = Rights::of(&[Ability::Read, Ability::Write]);
         Grant::allow(id, principal(HOLDER), rights, GrantTarget::Scope(SCOPE))
     });
-    let mut tx = home.begin(MAIN, Some(principal(HOLDER))).unwrap();
+    let mut tx = home.begin(MAIN, Some(principal(HOLDER).into())).unwrap();
     tx.put(row, LABEL, vec![text("edited"), Value::Int(2)])
         .unwrap();
     assert!(home.commit(tx).is_committed(), "row rights admit it");
@@ -58,7 +58,7 @@ fn writing_a_granted_row_needs_commit_on_the_branch() {
         Grant::allow(id, principal(HOLDER), rights, GrantTarget::Scope(SCOPE))
     });
     let edit = |home: &worth_home::Home| {
-        let mut tx = home.begin(MAIN, Some(principal(HOLDER))).unwrap();
+        let mut tx = home.begin(MAIN, Some(principal(HOLDER).into())).unwrap();
         tx.put(row, LABEL, vec![text("edited"), Value::Int(2)])
             .unwrap();
         home.commit(tx).is_committed()

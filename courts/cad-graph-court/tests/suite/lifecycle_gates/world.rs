@@ -267,7 +267,7 @@ impl World {
                 Ok(())
             })
             .expect("the definer may commit");
-        let mut tx = self.home.begin(MAIN, Some(definer)).expect("begins");
+        let mut tx = self.home.begin(MAIN, Some(definer.into())).expect("begins");
         tx.define_schedule(ScheduleSpec::new(SCHEDULE, every, ACTION))
             .expect("defines");
         self.home
@@ -301,7 +301,11 @@ impl World {
         match state {
             HomeLifecycle::Open => {}
             HomeLifecycle::Closing => {
-                self.session_as = Some(self.home.begin(MAIN, Some(self.who)).expect("begins"));
+                self.session_as = Some(
+                    self.home
+                        .begin(MAIN, Some(self.who.into()))
+                        .expect("begins"),
+                );
                 assert!(matches!(self.home.close(), Err(Error::HoldersRemain(_))));
             }
             HomeLifecycle::Sealed => {

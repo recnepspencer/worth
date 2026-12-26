@@ -1,8 +1,8 @@
 /-
 The four-inequality storage budget of `worth_store::StorageBudgetEnvelope`.
 
-The envelope bounds resident frame bytes, pinned bytes, dirty bytes and the
-unflushed WAL tail. Rust computes every admission over `u64` with
+The envelope bounds resident frame bytes together with decoded node bytes,
+pinned bytes, dirty bytes and the unflushed WAL tail. Rust computes every admission over `u64` with
 `checked_add`; this model states the same check over `Nat`, proves that an
 admission keeps all four inequalities, that a valid envelope always leaves
 the frames that cannot be evicted (pinned or dirty) inside the cache, and
@@ -18,11 +18,13 @@ produces the recorded answers.
 /- Assumptions & Code-Path Map
 System guarantee: an admitted request keeps all four budget inequalities
 (`admission_keeps_the_envelope`), unevictable frames fit the cache
-(`unevictable_frames_fit_the_cache`) and every shard holds a page
-(`every_shard_holds_a_page`).
+(`unevictable_frames_fit_the_cache`), every shard holds a page
+(`every_shard_holds_a_page`), and shards that each keep their slice keep the
+whole cache's limit (`shard_slices_fit_the_cache`).
 
 Assumptions:
-  A1 Admission is the four `checked_add` comparisons:
+  A1 Admission is the four `checked_add` comparisons, the first of which
+     adds the request to the `checked_add` of frame and node bytes:
      `StorageBudgetEnvelope::admits` (crates/worth-store/src/cache/budget.rs).
   A2 Validity is decided once at construction: `StorageBudgetEnvelope::new`
      (crates/worth-store/src/cache/budget.rs).
@@ -54,6 +56,7 @@ structure Envelope where
 
 structure Usage where
   resident : Nat
+  decoded : Nat
   pinned : Nat
   dirty : Nat
   walTail : Nat
@@ -61,6 +64,7 @@ structure Usage where
 
 inductive Request where
   | resident (bytes : Nat)
+  | decoded (bytes : Nat)
   | pin (bytes : Nat)
   | dirty (bytes : Nat)
   | walTail (bytes : Nat)
@@ -72,25 +76,28 @@ def valid (e : Envelope) : Bool :=
 
 /-- What a request adds to, and the limit it is checked against. -/
 def terms (e : Envelope) (u : Usage) : Request → Nat × Nat × Nat
-  | .resident bytes => (u.resident, bytes, e.cache)
+  | .resident bytes => (u.resident + u.decoded, bytes, e.cache)
+  | .decoded bytes => (u.resident + u.decoded, bytes, e.cache)
   | .pin bytes => (u.pinned, bytes, e.pinned)
   | .dirty bytes => (u.dirty, bytes, e.dirty)
   | .walTail bytes => (u.walTail, bytes, e.walTail)
 
-/-- `held.checked_add(more).is_some_and(|total| total <= limit)`. -/
+/-- `held.checked_add(more).is_some_and(|total| total <= limit)`. Where `held`
+is itself a checked sum, its overflow is an overflow of the total. -/
 def admits (e : Envelope) (u : Usage) (r : Request) : Bool :=
   match terms e u r with
   | (held, more, limit) => decide (held + more < word ∧ held + more ≤ limit)
 
 def apply (u : Usage) : Request → Usage
   | .resident bytes => { u with resident := u.resident + bytes }
+  | .decoded bytes => { u with decoded := u.decoded + bytes }
   | .pin bytes => { u with pinned := u.pinned + bytes }
   | .dirty bytes => { u with dirty := u.dirty + bytes }
   | .walTail bytes => { u with walTail := u.walTail + bytes }
 
 /-- All four inequalities. -/
 def Within (e : Envelope) (u : Usage) : Prop :=
-  u.resident ≤ e.cache ∧ u.pinned ≤ e.pinned ∧ u.dirty ≤ e.dirty ∧ u.walTail ≤ e.walTail
+  u.resident + u.decoded ≤ e.cache ∧ u.pinned ≤ e.pinned ∧ u.dirty ≤ e.dirty ∧ u.walTail ≤ e.walTail
 
 /-- An admitted request keeps every inequality true. -/
 theorem admission_keeps_the_envelope {e : Envelope} {u : Usage} {r : Request}
@@ -113,6 +120,29 @@ theorem every_shard_holds_a_page {e : Envelope} (fits : valid e = true) :
   simp only [valid, Bool.and_eq_true, decide_eq_true_eq] at fits
   exact (Nat.le_div_iff_mul_le (by decide)).mpr (by rw [Nat.mul_comm]; exact fits.1.1)
 
+/-- Bytes held over a list of shards. -/
+def total : List Nat → Nat
+  | [] => 0
+  | held :: rest => held + total rest
+
+theorem total_le {limit : Nat} : ∀ (held : List Nat), (∀ h ∈ held, h ≤ limit) →
+    total held ≤ held.length * limit
+  | [], _ => by simp [total]
+  | h :: rest, each => by
+    have first := each h (by simp)
+    have others := total_le rest (fun x inRest => each x (by simp [inRest]))
+    simp only [total, List.length_cons, Nat.succ_mul]
+    omega
+
+/-- When each shard keeps frames and nodes within its slice of the cache, all
+of them together fit the cache, whichever homes they belong to. -/
+theorem shard_slices_fit_the_cache {cache : Nat} {held : List Nat}
+    (count : held.length = shards) (each : ∀ h ∈ held, h ≤ cache / shards) :
+    total held ≤ cache := by
+  have sum := total_le held each
+  rw [count] at sum
+  exact Nat.le_trans sum (Nat.mul_div_le cache shards)
+
 /-- With every value a `u64` (as in Rust), the overflow guard never refuses
 an admission that fits its limit: refusal means a genuine overrun. -/
 theorem refusal_is_an_overrun {e : Envelope} {u : Usage} {r : Request}
@@ -124,32 +154,40 @@ theorem refusal_is_an_overrun {e : Envelope} {u : Usage} {r : Request}
   cases r <;> simp only [admits, terms] at refused ⊢ <;> have over := of_decide_eq_false refused <;>
     simp only [word] at * <;> omega
 
-/-- Rows `cache, pinned, dirty, walTail, resident, pinnedHeld, dirtyHeld,
-tailHeld, kind (0 resident, 1 pin, 2 dirty, 3 walTail), bytes, admitted`. -/
+/-- Rows `cache, pinned, dirty, walTail, resident, decodedHeld, pinnedHeld,
+dirtyHeld, tailHeld, kind (0 resident, 1 pin, 2 dirty, 3 walTail, 4 decoded),
+bytes, admitted`. -/
 def admitsVector : Array Nat :=
-  #[65536, 16384, 16384, 4096, 0, 0, 0, 0, 0, 65536, 1,
-    65536, 16384, 16384, 4096, 1, 0, 0, 0, 0, 65536, 0,
-    65536, 16384, 16384, 4096, 0, 16000, 0, 0, 1, 384, 1,
-    65536, 16384, 16384, 4096, 0, 16000, 0, 0, 1, 385, 0,
-    65536, 16384, 16384, 4096, 0, 0, 16384, 0, 2, 0, 1,
-    65536, 16384, 16384, 4096, 0, 0, 16384, 0, 2, 1, 0,
-    65536, 16384, 16384, 4096, 0, 0, 0, 4000, 3, 96, 1,
-    65536, 16384, 16384, 4096, 0, 0, 0, 4000, 3, 97, 0,
-    18446744073709551615, 0, 0, 18446744073709551615, 18446744073709551615, 0, 0, 0, 0, 1, 0,
-    18446744073709551615, 0, 0, 18446744073709551615, 0, 0, 0, 18446744073709551614, 3, 1, 1,
-    18446744073709551615, 0, 0, 18446744073709551615, 0, 0, 0, 18446744073709551615, 3, 1, 0]
+  #[65536, 16384, 16384, 4096, 0, 0, 0, 0, 0, 0, 65536, 1,
+    65536, 16384, 16384, 4096, 1, 0, 0, 0, 0, 0, 65536, 0,
+    65536, 16384, 16384, 4096, 0, 0, 16000, 0, 0, 1, 384, 1,
+    65536, 16384, 16384, 4096, 0, 0, 16000, 0, 0, 1, 385, 0,
+    65536, 16384, 16384, 4096, 0, 0, 0, 16384, 0, 2, 0, 1,
+    65536, 16384, 16384, 4096, 0, 0, 0, 16384, 0, 2, 1, 0,
+    65536, 16384, 16384, 4096, 0, 0, 0, 0, 4000, 3, 96, 1,
+    65536, 16384, 16384, 4096, 0, 0, 0, 0, 4000, 3, 97, 0,
+    18446744073709551615, 0, 0, 18446744073709551615, 18446744073709551615, 0, 0, 0, 0, 0, 1, 0,
+    18446744073709551615, 0, 0, 18446744073709551615, 0, 0, 0, 0, 18446744073709551614, 3, 1, 1,
+    18446744073709551615, 0, 0, 18446744073709551615, 0, 0, 0, 0, 18446744073709551615, 3, 1, 0,
+    65536, 16384, 16384, 4096, 40000, 25536, 0, 0, 0, 0, 0, 1,
+    65536, 16384, 16384, 4096, 40000, 25536, 0, 0, 0, 0, 1, 0,
+    65536, 16384, 16384, 4096, 40000, 0, 0, 0, 0, 4, 25536, 1,
+    65536, 16384, 16384, 4096, 40000, 0, 0, 0, 0, 4, 25537, 0,
+    65536, 16384, 16384, 4096, 0, 65536, 0, 0, 0, 4, 1, 0,
+    18446744073709551615, 0, 0, 18446744073709551615, 18446744073709551615, 1, 0, 0, 0, 4, 0, 0]
 
 def request (kind bytes : Nat) : Request :=
   match kind with
   | 0 => .resident bytes
   | 1 => .pin bytes
   | 2 => .dirty bytes
-  | _ => .walTail bytes
+  | 3 => .walTail bytes
+  | _ => .decoded bytes
 
 def admitsRow (row : List Nat) : Bool :=
   match row with
-  | [c, p, d, w, ur, up, ud, uw, kind, bytes, expected] =>
-    admits ⟨c, p, d, w⟩ ⟨ur, up, ud, uw⟩ (request kind bytes) == (expected == 1)
+  | [c, p, d, w, ur, un, up, ud, uw, kind, bytes, expected] =>
+    admits ⟨c, p, d, w⟩ ⟨ur, un, up, ud, uw⟩ (request kind bytes) == (expected == 1)
   | _ => false
 
 /-- `flat` cut into rows of `width` (the last may be short). -/
@@ -160,8 +198,9 @@ def rowsWithin (width : Nat) : Nat → List Nat → List (List Nat)
 def rows (width : Nat) (flat : List Nat) : List (List Nat) :=
   rowsWithin width flat.length flat
 
+set_option maxRecDepth 2048 in
 theorem admits_vector_conforms :
-    (rows 11 admitsVector.toList).all admitsRow = true := by decide
+    (rows 12 admitsVector.toList).all admitsRow = true := by decide
 
 /-- Rows `cache, pinned, dirty, walTail, valid`. -/
 def validVector : Array Nat :=

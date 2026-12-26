@@ -1,39 +1,7 @@
-use crate::Error;
+use crate::{AuthenticatedCaller, Error};
 use http::HeaderMap;
 use std::time::Duration;
-use worth_query_host::{Home, PrincipalId, PrincipalStatus, PurposeId, Timestamp};
-
-/// What one verified credential stands for, decided in a single step.
-// v2-guard: plain-data
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct AuthenticatedCaller {
-    /// The stable registration key in the home's directory, at most 256 bytes.
-    pub principal_key: Box<[u8]>,
-    /// The purpose the credential acts for, in every request and stream
-    /// opened under it. Rights bound to a purpose open only under it.
-    pub purpose: Option<PurposeId>,
-    /// The login this credential belongs to, when one login can end
-    /// without suspending the principal.
-    pub session_id: Option<[u8; 16]>,
-    /// From this instant on the home's clock the credential is refused and
-    /// its open streams are revoked.
-    pub expires_at: Option<Timestamp>,
-    /// What the authenticator that admitted the credential judges again
-    /// before each dispatch, carried here so it keeps no copy. The home
-    /// never reads it.
-    pub standing: Option<CredentialStanding>,
-}
-
-/// The verified facts an authenticator's later standing checks read: the
-/// key that signed the credential, and the principal whose sign-outs end
-/// it with the count it was issued under.
-// v2-guard: plain-data
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct CredentialStanding {
-    pub key_id: [u8; 32],
-    pub signed_out_by: Box<[u8]>,
-    pub sign_outs: u64,
-}
+use worth_query_host::{Home, PrincipalId, Timestamp};
 
 pub trait HttpAuthenticator: Send + Sync + 'static {
     /// Verify the credential, including any origin policy, at the home's
@@ -45,7 +13,7 @@ pub trait HttpAuthenticator: Send + Sync + 'static {
     /// idle stream notices an ended session at its next keepalive, within
     /// 30 seconds. Expiry is enforced whatever this returns.
     fn is_session_active(&self, caller: &AuthenticatedCaller, now: Timestamp) -> bool {
-        caller.expires_at.is_none_or(|at| !at.is_expired_at(now))
+        caller.is_unexpired(now)
     }
 
     /// The next instant at which [`is_session_active`](Self::is_session_active)
@@ -110,15 +78,8 @@ pub(crate) fn active<P>(
     caller: &AuthenticatedCaller,
 ) -> Result<PrincipalId, Error> {
     let now = home.clock()?;
-    if caller.principal_key.len() > 256
-        || caller.expires_at.is_some_and(|at| at.is_expired_at(now))
-        || !auth.is_session_active(caller, now)
-    {
+    if !auth.is_session_active(caller, now) {
         return Err(Error::Unauthorized);
     }
-    let (id, status) = home.governance().find_principal(&caller.principal_key)?;
-    if status != PrincipalStatus::Active {
-        return Err(Error::Unauthorized);
-    }
-    Ok(id)
+    caller.principal_in(home, now)
 }

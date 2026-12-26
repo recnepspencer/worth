@@ -40,7 +40,7 @@ fn hidden(sim: &Sim, branch: BranchId, entity: EntityId, absent: EntityId) {
     );
     let mut tx = sim
         .home()
-        .begin(branch, Some(GUEST))
+        .begin(branch, Some(GUEST.into()))
         .expect("guest transaction");
     for id in [entity, absent] {
         assert!(matches!(tx.move_scope(id, PUBLIC), Err(Error::UnknownEntity(row)) if row == id));

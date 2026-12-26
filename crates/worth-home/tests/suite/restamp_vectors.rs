@@ -135,7 +135,7 @@ fn land(
         _ => Some(&mut write),
     };
     if door == 1 {
-        return home.adopt_gesture(side, ReplayActor::Principal(principal(who)), note);
+        return home.adopt_gesture(side, ReplayActor::Principal(principal(who).into()), note);
     }
     let mut resolutions = Resolutions::new();
     if choice > 0 {

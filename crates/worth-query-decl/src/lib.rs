@@ -48,12 +48,13 @@ mod program;
 mod row;
 
 pub use decl::{
-    admit_written, reads_itself, AbilitySetDecl, ActionDecl, ActionWrite, AllOpen, ApprovalRule,
-    ApprovalTrigger, BranchPattern, BranchRuleDecl, ClassChild, CompareOp, Composes, DisclosedWith,
-    EffectDecl, EffectPosture, Emits, EntityDecl, Evaluation, ExtractFn, ExtractorDecl, Formula,
-    FormulaRead, FormulaRefusal, GroupIndex, IdentifiableRelation, IndexDecl, IndexKind,
-    LinkedInput, ManualCondition, MemoFootprint, NamingSchemeDecl, OneOfDecl, Openness, OrderDecl,
-    OwnerDecl, ParamDecl, ParamOp, ProducerDecl, QueryAuthority, QueryDecl, QueryParam, RankOrder,
+    admit_written, reads_itself, AbilitySetDecl, ActionDecl, ActionWrite, AdmitsReader, AllOpen,
+    ApprovalRule, ApprovalTrigger, BranchPattern, BranchRead, BranchRuleDecl, ClassChild,
+    CompareOp, Composes, DisclosedWith, EffectDecl, EffectPosture, Emits, EntityDecl, Evaluation,
+    ExtractFn, ExtractorDecl, Formula, FormulaRead, FormulaRefusal, GroupIndex,
+    IdentifiableRelation, IndexDecl, IndexKind, LinkedInput, ManualCondition, MemoFootprint,
+    NamingSchemeDecl, OneOfDecl, Openness, OrderDecl, Owned, OwnerDecl, ParamDecl, ParamOp,
+    ProducerDecl, QueryAuthority, QueryDecl, QueryParam, RankOrder, Reads, RecordAccess,
     RecordDecl, RecordPlacement, RelationDecl, Reproducibility, RowScope, SplitRule, SplitsWith,
     StageFootprint, UniqueDecl, WorthAbilities, WorthAction, WorthAspect, WorthBranch, WorthEntity,
     WorthExtractor, WorthIndex, WorthNamingScheme, WorthOwned, WorthPrincipal, WorthProducer,
