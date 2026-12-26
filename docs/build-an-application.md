@@ -2650,10 +2650,12 @@ match live.poll()? {
 
   Each watch stays on the branch where it opened, even after a session
   switch. It reports each disclosed edit's publication head in order, even
-  when several edits publish together. Inserting a visible `disclosed_with`
-  child under stable rights reports its exact head even though the placement
-  resets a row stream. A hidden relation move that leaves access unchanged
-  stays silent and preserves pending notices.
+  when several edits publish together. Inserting or deleting a visible
+  `disclosed_with` child, deleting its parent with it, or moving a document
+  between readable folders can reset a row stream. The watch still reports
+  each exact head if the reader keeps all rights on surviving rows.
+  Hidden moves and deletions that leave access unchanged stay silent and
+  preserve pending notices. Moving a document out of reach discards them.
 
   The watch rechecks entry and polls for authority changes before each
   callback. Loss of entry, an authority reset, failed disclosure or overflow

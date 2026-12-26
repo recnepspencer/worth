@@ -190,7 +190,15 @@ impl LiveCursor {
         let subscription = self.subscription.as_ref().ok_or(Error::LiveClosed)?;
         let stream = Arc::downgrade(subscription);
         let host = Arc::downgrade(&self.core);
+        // The window serializes wakes with each other. Keep its first wake
+        // behind the initial drain too, so that drain cannot consume a
+        // revocation while the callback holds pending heads.
+        let starting = Arc::new(Mutex::new(()));
+        let initial = starting.lock()?;
+        let ready = starting.clone();
         let wake: Wake = Arc::new(move || {
+            let Ok(started) = ready.lock() else { return };
+            drop(started);
             let (Some(stream), Some(core)) = (stream.upgrade(), host.upgrade()) else {
                 return;
             };
@@ -204,7 +212,7 @@ impl LiveCursor {
                     return;
                 }
                 // The subscription distinguishes silent adoption from revocation.
-                // Only stable child births can reset rows while preserving heads.
+                // Visible placements can reset rows while preserving heads.
                 if let Some(notices) = batch.placement_notices {
                     pending.extend(notices);
                 } else if batch.lagged > 0 {
@@ -224,6 +232,7 @@ impl LiveCursor {
         arm(subscription, &wake)?;
         // Establish the starting cursor even if a publication raced arming.
         subscription.poll()?;
+        drop(initial);
         Ok(())
     }
 

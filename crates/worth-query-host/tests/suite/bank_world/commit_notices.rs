@@ -244,3 +244,129 @@ fn a_hidden_refile_preserves_every_pending_visible_head() {
     assert_eq!(with_refile, baseline);
     assert_eq!(with_refile, expected);
 }
+
+#[test]
+fn deleting_a_visible_child_alone_or_with_its_parent_reports_the_exact_head() {
+    for cascade in [false, true] {
+        let home = home();
+        let writer = member(&home, "writer", TELLER);
+        let account = open_account(&writer, NORTH, open_hub(&writer), "one").account;
+        let child = super::owner_sides::child(&writer, account);
+        let reader = super::sub_accounts::reader_of(&home, "reader", account);
+        let (send, notices) = mpsc::channel();
+        let _watch = reader.on_commit(move |n| send.send(n).unwrap()).unwrap();
+        act::<Teller, _>(&writer, |w| {
+            if cascade {
+                w.delete(account)
+            } else {
+                w.delete(child)
+            }
+        })
+        .unwrap();
+        let pin = writer.pin().unwrap();
+        assert!(!pin.exists(child).unwrap());
+        assert_eq!(pin.exists(account).unwrap(), !cascade);
+        assert_eq!(
+            notices.try_iter().collect::<Vec<_>>(),
+            [CommitNotice {
+                branch: MAIN,
+                head: pin.commit()
+            }]
+        );
+    }
+}
+
+#[test]
+fn deleting_a_hidden_child_is_silent() {
+    let world = |with_child: bool| {
+        let home = home();
+        let writer = member(&home, "writer", TELLER);
+        let hub = open_hub(&writer);
+        let account = open_account(&writer, NORTH, hub, "one").account;
+        let other = open_account(&writer, NORTH, hub, "two").account;
+        let reader = super::sub_accounts::reader_of(&home, "reader", account);
+        let child = with_child.then(|| super::owner_sides::child(&writer, other));
+        let (send, notices) = mpsc::channel();
+        let _watch = reader.on_commit(move |n| send.send(n).unwrap()).unwrap();
+        if let Some(child) = child {
+            assert!(!reader.pin().unwrap().exists(child).unwrap());
+            act::<Teller, _>(&writer, |w| w.delete(child)).unwrap();
+        }
+        notices.try_iter().collect::<Vec<_>>()
+    };
+    let baseline = world(false);
+    assert!(baseline.is_empty());
+    assert_eq!(world(true), baseline);
+}
+
+#[test]
+fn a_visible_child_deletion_preserves_all_pending_heads_in_order() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let home = home();
+    let writer = member(&home, "writer", TELLER);
+    let account = open_account(&writer, NORTH, open_hub(&writer), "one").account;
+    let child = super::owner_sides::child(&writer, account);
+    let reader = super::sub_accounts::reader_of(&home, "reader", account);
+    let nested = home.session(writer.principal()).unwrap();
+    let (send, notices) = mpsc::channel();
+    let (record, heads) = mpsc::channel();
+    let calls = AtomicUsize::new(0);
+    let _watch = reader
+        .on_commit(move |notice| {
+            send.send(notice).unwrap();
+            let capture = || record.send(nested.pin().unwrap().commit()).unwrap();
+            match calls.fetch_add(1, Ordering::SeqCst) {
+                0 => {
+                    capture();
+                    for _ in 0..2 {
+                        act::<Teller, _>(&nested, |w| w.add(account, Account::BALANCE, 1)).unwrap();
+                        capture();
+                    }
+                }
+                1 => {
+                    act::<Teller, _>(&nested, |w| w.delete(child)).unwrap();
+                    capture();
+                }
+                _ => {}
+            }
+        })
+        .unwrap();
+    act::<Teller, _>(&writer, |w| w.add(account, Account::BALANCE, 1)).unwrap();
+    let expected = heads
+        .try_iter()
+        .map(|head| CommitNotice { branch: MAIN, head })
+        .collect::<Vec<_>>();
+    assert_eq!(expected.len(), 4);
+    assert_eq!(notices.try_iter().collect::<Vec<_>>(), expected);
+}
+
+#[test]
+fn refiling_reports_the_head_only_when_the_document_remains_readable() {
+    use super::super::fixture::grant;
+    use super::super::posture_isolation::{drive, refile};
+    use worth_query_host::Ability;
+    for readable in [false, true] {
+        let (home, editor, reader, (first, second, doc)) = drive();
+        if readable {
+            grant(
+                &home,
+                ("reader second", reader.principal()),
+                &[Ability::Read],
+                GrantTarget::Entity(second.id()),
+            );
+        }
+        let (send, notices) = mpsc::channel();
+        let _watch = reader.on_commit(move |n| send.send(n).unwrap()).unwrap();
+        assert!(reader.pin().unwrap().exists(doc).unwrap());
+        refile(&editor, doc, (first, second));
+        assert_eq!(reader.pin().unwrap().exists(doc).unwrap(), readable);
+        let expected = readable.then(|| CommitNotice {
+            branch: MAIN,
+            head: editor.pin().unwrap().commit(),
+        });
+        assert_eq!(
+            notices.try_iter().collect::<Vec<_>>(),
+            expected.into_iter().collect::<Vec<_>>()
+        );
+    }
+}

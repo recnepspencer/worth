@@ -218,7 +218,7 @@ impl Matches {
                         return Ok(None);
                     }
                     let touched = Touched::from_changes(&home.shared.schema, Some(branch), changes);
-                    if home.sees_any(audience, roots, &touched)? {
+                    if home.sees_any(audience, roots, &touched)? != super::Impact::Hidden {
                         return Ok(None);
                     }
                 }

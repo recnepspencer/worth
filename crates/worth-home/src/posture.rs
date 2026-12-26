@@ -141,7 +141,7 @@ impl Home {
                 };
                 // Track this publication alone. A previous interrupt may
                 // still be pending when another commit needs its own reset.
-                let mut interrupted = std::collections::BTreeSet::new();
+                let mut interrupted = std::collections::BTreeMap::new();
                 if transition.change.as_ref().is_some_and(watched) {
                     let touched = Touched::of(&self.shared.schema, &transition.staged);
                     self.live_postures_moved(live, transition, &touched, &mut interrupted, wakes);

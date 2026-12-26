@@ -11,7 +11,7 @@ pub struct CommitWatch {
 impl<P> Session<P> {
     /// Listen on this branch as this reader, even after a session switch.
     /// Each notice identifies the head at publication, including a visible
-    /// child insert that resets row streams under unchanged authority.
+    /// child insertion, deletion or relation move that preserves access.
     /// Hidden-only edits leave pending notices intact and emit none.
     /// Entry loss, authority resets, disclosure failures and overflow
     /// discard pending notices. Keep callbacks short and use a live query
