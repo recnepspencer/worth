@@ -23,6 +23,14 @@ impl MemoStore {
         }
     }
     pub(super) fn prune(&mut self) {
+        if !self
+            .graph
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take_invalidations()
+        {
+            return;
+        }
         let expired: Vec<_> = self
             .entries
             .iter()
@@ -52,6 +60,7 @@ impl MemoStore {
         key: ReadingKey,
         at: CommitId,
     ) -> Result<Option<(Arc<Cached>, Standing)>, Error> {
+        self.prune();
         let standing = self.graph.lock()?.standing(&key, at);
         let id = match standing {
             Standing::Unknown => return Ok(None),
@@ -80,6 +89,7 @@ impl MemoStore {
     pub(crate) fn record(&mut self, key: ReadingKey, output: Arc<Cached>) {
         // Repeated fresh occurrences at the same pin replace the current
         // version. Older, disjoint spans still belong to their own pins.
+        self.prune();
         let current = self
             .graph
             .lock()
@@ -108,6 +118,7 @@ impl MemoStore {
                 .not_admitted += 1;
             return;
         };
+        self.prune();
         let used = self.touch();
         self.by_use.insert(used, lease.id());
         self.entries.insert(

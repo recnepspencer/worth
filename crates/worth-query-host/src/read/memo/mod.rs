@@ -357,7 +357,8 @@ impl<P> PinnedSnapshot<P> {
                 Some(leader) => leader.publish(cached, children),
                 None => {
                     let mut store = memo.lock().map_err(Error::from)?;
-                    for (child, value) in children {
+                    for (child, (value, slot)) in children {
+                        drop(slot);
                         store.record(child, value);
                     }
                     store.record(key, cached);

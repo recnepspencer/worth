@@ -139,3 +139,105 @@ fn an_expired_position_requires_a_full_comparison_without_a_rerun() {
         }
     }
 }
+
+#[test]
+fn the_next_read_unit_evicts_a_resident_before_the_callback_runs() {
+    use super::*;
+    let (home, editor) = editor_home();
+    let table = parts(&editor, 1)[0].id().table();
+    let rows: Vec<_> = (10..65546)
+        .map(|slot| worth_query_host::EntityId::new(table, slot, 0))
+        .collect();
+    let diag = home.diagnostics();
+    let pin = editor.pin().unwrap();
+    let run = |key: u8, rows: &[_]| {
+        pin.produce::<PartCount>(Reading::for_rows(&[key], rows), |_| {
+            assert!(diag.reading_stats().read_units <= 524288);
+            Ok(u64::from(key))
+        })
+        .unwrap()
+    };
+    for key in 0..8 {
+        assert_eq!(run(key, &rows), u64::from(key));
+    }
+    assert_eq!(diag.reading_stats().read_units, 524288);
+    assert_eq!(home.memo_stats().unwrap().evictions, 0);
+    assert_eq!(run(8, &rows[..1]), 8);
+    assert_eq!(home.memo_stats().unwrap().evictions, 1);
+    assert_eq!(diag.reading_stats().read_units, 524288 - 65536 + 1);
+}
+
+#[test]
+fn the_next_branch_retires_the_least_recently_used_graph() {
+    use super::*;
+    let (home, editor) = editor_home();
+    let diag = home.diagnostics();
+    for n in 1..=257 {
+        editor.branches().switch(worth_query_host::MAIN).unwrap();
+        let branch = editor.branches().create(&format!("trial-{n}")).unwrap();
+        editor.branches().switch(branch).unwrap();
+        let pin = editor.pin().unwrap();
+        let value =
+            pin.produce::<PartCount>(Reading::self_contained_untracked(b"empty"), |_| Ok(1));
+        assert_eq!(value.unwrap(), 1);
+        if n >= 256 {
+            assert_eq!(diag.reading_stats().nodes, 256);
+            assert_eq!(home.memo_stats().unwrap().resident, 256);
+        }
+    }
+}
+
+#[test]
+fn deleting_a_branch_and_evicting_its_only_value_are_order_independent() {
+    use super::*;
+    use worth_query_host::{Ability, RamDisk, RamMedia, MAIN};
+    for order in ["drop first", "evict first", "concurrent"] {
+        let budget = MemoBudget::entries(NonZeroUsize::MIN);
+        let home = open_on(RamMedia::new(&RamDisk::new()), config().memo_budget(budget));
+        let who = principal(&home, "owner", &[EDITOR, &[Ability::Delete]].concat());
+        let editor = home.session(who).unwrap();
+        let rows = parts(&editor, 1);
+        let branch = editor.branches().create("scratch").unwrap();
+        editor.branches().switch(branch).unwrap();
+        assert_eq!(
+            readings(&home, &editor.pin().unwrap(), &rows),
+            [(0, Memo::Produced)]
+        );
+        editor.branches().switch(MAIN).unwrap();
+        let other = home.session(who).unwrap();
+        let remove = || editor.branches().delete("scratch").unwrap();
+        let replace = || {
+            let pin = other.pin().unwrap();
+            pin.produce::<PartCount>(Reading::for_rows(b"replacement", &[rows[0].id()]), |_| {
+                Ok(9)
+            })
+            .unwrap()
+        };
+        match order {
+            "drop first" => {
+                remove();
+                assert_eq!(replace(), 9);
+            }
+            "evict first" => {
+                assert_eq!(replace(), 9);
+                remove();
+            }
+            _ => std::thread::scope(|scope| {
+                let dropped = scope.spawn(remove);
+                assert_eq!(replace(), 9);
+                dropped.join().unwrap();
+            }),
+        }
+        let stats = home.diagnostics().reading_stats();
+        assert_eq!(
+            (
+                stats.nodes,
+                stats.staged,
+                stats.read_units,
+                stats.held_outside
+            ),
+            (1, 0, 1, 0)
+        );
+        assert_eq!(home.memo_stats().unwrap().resident, 1);
+    }
+}

@@ -280,17 +280,15 @@ pub(crate) struct Leader<'a> {
     store: &'a Mutex<MemoStore>,
     ticket: Option<FlightTicket<FlightKey>>,
     outcome: Option<Landed>,
-    children: BTreeMap<ReadingKey, Arc<Cached>>,
+    children: Staged,
 }
+
+pub(crate) type Staged = BTreeMap<ReadingKey, (Arc<Cached>, super::Reservation)>;
 
 impl Leader<'_> {
     /// Keeps `output` and the `children` it demanded resident, and hands
     /// `output` to every waiter.
-    pub(crate) fn publish(
-        mut self,
-        output: Arc<Cached>,
-        children: BTreeMap<ReadingKey, Arc<Cached>>,
-    ) {
+    pub(crate) fn publish(mut self, output: Arc<Cached>, children: Staged) {
         self.children = children;
         self.outcome = Some(Landed::Value(output));
     }
@@ -319,7 +317,8 @@ impl Drop for Leader<'_> {
         let outcome = self.outcome.take();
         let mut memo = self.store.lock().unwrap_or_else(PoisonError::into_inner);
         if let (FlightKey::Produce(key), Some(Landed::Value(value))) = (ticket.key(), &outcome) {
-            for (child, cached) in std::mem::take(&mut self.children) {
+            for (child, (cached, slot)) in std::mem::take(&mut self.children) {
+                drop(slot);
                 memo.record(child, cached);
             }
             memo.record(*key, value.clone());

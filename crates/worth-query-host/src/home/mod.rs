@@ -71,7 +71,7 @@ pub(crate) struct Core {
     pub(crate) occupied: Occupancy,
     /// The tier-two memo's resident outputs, within the configured budget.
     pub(crate) readings: Arc<Mutex<crate::ReadingStats>>,
-    pub(crate) memo: Mutex<MemoStore>,
+    pub(crate) memo: Arc<Mutex<MemoStore>>,
     /// The branches whose schedules are ticking now. A tick never overlaps
     /// another of its own branch, as a publication wake re-entering it
     /// would; independent branches tick at once.
@@ -282,7 +282,11 @@ impl Core {
             released_rows: AtomicU64::default(),
             observations: observed::Channels::new(program.parts().observed),
             readings: Arc::clone(&readings),
-            memo: Mutex::new(MemoStore::new(config.memo_budget, rel.readings(), readings)),
+            memo: Arc::new(Mutex::new(MemoStore::new(
+                config.memo_budget,
+                rel.readings(),
+                readings,
+            ))),
             ticking: Mutex::default(),
             worker_schedules: Mutex::default(),
             standing_bindings: Mutex::default(),
@@ -328,6 +332,7 @@ impl<P> Home<P> {
     /// The home's diagnostic feeds.
     pub fn diagnostics(&self) -> Diagnostics {
         Diagnostics::new(
+            Arc::downgrade(&self.core.memo),
             self.core.readings.clone(),
             self.core.rel.readings(),
             self.core.rel.dispatch_meter(),

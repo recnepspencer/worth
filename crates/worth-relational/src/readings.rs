@@ -106,8 +106,16 @@ pub struct Readings {
     retired: Retired,
     tick: u64,
     marked: u64,
+    invalidated: bool,
 }
 impl Readings {
+    /// Has publication or a graph limit invalidated any resident leases?
+    pub fn take_invalidations(&mut self) -> bool {
+        std::mem::take(&mut self.invalidated)
+    }
+    fn discard(&mut self, branch: &BranchId) {
+        self.invalidated |= self.branches.remove(branch).is_some();
+    }
     pub fn counts(&mut self) -> (u64, usize) {
         self.drain();
         (
@@ -129,7 +137,7 @@ impl Readings {
                     .is_some_and(|n| n.generation == id.generation)
                 && b.remove(id.node).is_err()
             {
-                self.branches.remove(&id.branch);
+                self.discard(&id.branch);
             }
         }
     }
@@ -145,7 +153,7 @@ impl Readings {
         if self.branches.len() >= 256
             && let Some((&old, _)) = self.branches.iter().min_by_key(|(_, b)| b.used)
         {
-            self.branches.remove(&old);
+            self.discard(&old);
         }
         state.used = self.tick;
         self.branches.insert(branch, state);
@@ -169,7 +177,7 @@ impl Readings {
                     }
                 }
                 Step::Ref(branch, None) => {
-                    self.branches.remove(branch);
+                    self.discard(branch);
                     self.parents.remove(branch);
                 }
                 Step::Ref(branch, Some(reference)) => {
@@ -199,7 +207,7 @@ impl Readings {
                         if let Some(n) = advanced {
                             self.marked += n;
                         } else {
-                            self.branches.remove(branch);
+                            self.discard(branch);
                         }
                     }
                 }
@@ -228,6 +236,7 @@ impl Readings {
             && list.len() >= 8
             && let Some(&old) = list.front()
         {
+            self.invalidated = true;
             b.remove(old)?;
         }
         let node = b.install(reads)?;
@@ -323,7 +332,7 @@ impl Readings {
             let attach = at == b.head && n.tracked.is_none() && n.signal != id.node;
             n.confirmed(position, (at == b.head).then_some(at));
             if attach && b.relink(id.node, true).is_err() {
-                self.branches.remove(&id.branch);
+                self.discard(&id.branch);
                 return false;
             }
         }
@@ -341,7 +350,7 @@ impl Readings {
             n.frontier = ReadsToCompare::All;
             n.revision += 1;
             if detach && b.relink(id.node, false).is_err() {
-                self.branches.remove(&id.branch);
+                self.discard(&id.branch);
             }
         }
     }

@@ -37,13 +37,18 @@ impl Pending {
         self.charges.extend(other.charges);
     }
 
-    pub(super) fn released(
-        self,
-        dues: &Dues,
-    ) -> BTreeMap<worth_relational::ReadingKey, Arc<Cached>> {
+    pub(super) fn released(mut self, dues: &Dues) -> crate::memo::Staged {
         for (publication, due) in self.charges {
             dues.published(publication, due);
         }
+        // Move each charge with its value until the store lock is held.
         self.resident
+            .into_iter()
+            .filter_map(|(key, value)| {
+                self.reservations
+                    .remove(&key)
+                    .map(|slot| (key, (value, slot)))
+            })
+            .collect()
     }
 }

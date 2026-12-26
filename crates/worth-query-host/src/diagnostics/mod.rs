@@ -77,6 +77,7 @@ impl TransactionLog {
 use crate::memo::ReadingStats;
 /// The home's diagnostic feeds.
 pub struct Diagnostics {
+    memo: std::sync::Weak<Mutex<crate::memo::MemoStore>>,
     graph: Arc<Mutex<worth_relational::Readings>>,
     readings: Arc<Mutex<ReadingStats>>,
     dispatch: worth_home::DispatchMeter,
@@ -87,6 +88,13 @@ pub struct Diagnostics {
 impl Diagnostics {
     /// Raw reading work since opening this home.
     pub fn reading_stats(&self) -> ReadingStats {
+        let memo = self.memo.upgrade();
+        let mut store = memo
+            .as_ref()
+            .map(|m| m.lock().unwrap_or_else(std::sync::PoisonError::into_inner));
+        if let Some(store) = store.as_mut() {
+            store.stats();
+        }
         let mut stats = *self
             .readings
             .lock()
@@ -100,6 +108,7 @@ impl Diagnostics {
     }
 
     pub(crate) fn new(
+        memo: std::sync::Weak<Mutex<crate::memo::MemoStore>>,
         readings: Arc<Mutex<ReadingStats>>,
         graph: Arc<Mutex<worth_relational::Readings>>,
         dispatch: worth_home::DispatchMeter,
@@ -107,6 +116,7 @@ impl Diagnostics {
         lowered: Arc<crate::schema::Lowered>,
     ) -> Self {
         Self {
+            memo,
             readings,
             graph,
             dispatch,
