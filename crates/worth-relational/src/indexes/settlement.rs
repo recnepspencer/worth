@@ -28,6 +28,14 @@ pub struct Watch {
     pub(crate) extent: Extent,
 }
 
+/// Transient work carried with a wave until its result is accepted.
+#[derive(Clone, Default)]
+pub(crate) struct Probes {
+    pub(crate) watches: Vec<Watch>,
+    pub(crate) candidates: u64,
+    pub(crate) hits: u64,
+}
+
 type Entry = (u64, EntityId, Vec<u8>);
 
 /// A first-row fence holds its answer inline, even on a large tie.
@@ -101,13 +109,12 @@ pub(crate) fn in_scope(
 
 impl Watch {
     pub(crate) fn select(
-        schema: &Schema,
-        indexes: &IndexSet,
-        rows: &RowSpace,
+        view @ (schema, indexes, rows): (&Schema, &IndexSet, &RowSpace),
         (owner, aspect): (EntityId, SchemaAspectId),
         query: IndexQuery,
         limit: u64,
         output: ProbeRows<'_>,
+        probes: &mut Probes,
     ) -> Result<Self, Error> {
         let predecessor = match &output {
             ProbeRows::All(_, root) => *root,
@@ -155,7 +162,7 @@ impl Watch {
                 return Err(Error::Schema("unsupported producer probe"))
             }
         };
-        let seen = selected.observe(schema, indexes, rows)?;
+        let seen = selected.measure(view, probes)?;
         ids.extend(seen.entries().iter().map(|(_, id, _)| *id));
         Ok(selected)
     }
@@ -168,15 +175,18 @@ impl Watch {
         indexes: &IndexSet,
         rows: &RowSpace,
     ) -> Result<Observation, Error> {
+        self.measure((schema, indexes, rows), &mut Probes::default())
+    }
+
+    fn measure(
+        &self,
+        (schema, indexes, rows): (&Schema, &IndexSet, &RowSpace),
+        probes: &mut Probes,
+    ) -> Result<Observation, Error> {
         let owner = Some(self.owner);
         let mut found = Vec::new();
-        let visible = |id| -> Result<_, Error> {
-            Ok(in_scope(
-                position(schema, rows, id)?,
-                self.limit,
-                self.predecessor,
-            ))
-        };
+        let (limit, predecessor) = (self.limit, self.predecessor);
+        let visible = |id| position(schema, rows, id).map(|p| in_scope(p, limit, predecessor));
         let query = match &self.extent {
             Extent::Keys(lo, hi) => IndexQuery::Range(lo.clone(), hi.clone()),
             Extent::Point(p) => IndexQuery::Stab(p.clone()),
@@ -199,7 +209,11 @@ impl Watch {
                 return Ok(Observation::All(found));
             }
         };
+        // Spatial answers are exactly GridIndex::query's raw IDs, including
+        // rows later excluded by the rank limit or predecessor.
+        let spatial = matches!(self.extent, Extent::Box(..));
         for id in indexes.answer(schema, &query, self.aspect, owner)? {
+            probes.candidates += u64::from(spatial);
             if let Some(rank) = visible(id)? {
                 if let Extent::Box(_, area, _) = &self.extent {
                     let found = bounds(schema.aspect(self.aspect)?, rows, id)?
@@ -207,6 +221,7 @@ impl Watch {
                     if !IndexQuery::overlaps(&corners(*area), &found) {
                         continue;
                     }
+                    probes.hits += 1;
                 }
                 found.push((rank, id, Vec::new()));
             }

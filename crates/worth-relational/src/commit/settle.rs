@@ -346,12 +346,7 @@ fn settle_passes(
             .graph
             .settle_eager(work)
             .map_err(|error| refusal(state, schema, error))?;
-        state.record_settlement(&settled, canonical);
-        report.evaluated += settled.evaluated();
-        report.cut_off += settled.cut_off();
-        report.verified += settled.verified();
-        report.range_checks += settled.range_checks();
-        report.phases += 1;
+        state.record_settlement(&settled, report, canonical);
         report.settlement_waves += 1;
         report.max_in_flight = report.max_in_flight.max(1);
         if state.expand(schema, Some(changes), None, &unsettled, clock, observes)? {

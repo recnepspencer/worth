@@ -49,7 +49,12 @@ fn placed() -> (worth_query_host::Home<Cad>, Session<Cad>) {
     );
     region(&editor, "far", ([20.0, 20.0], [30.0, 30.0]), &["steel"]);
     region(&editor, "pin", ([5.0, 5.0], [6.0, 6.0]), &["brass"]);
-    region(&editor, "edge", ([10.5, 10.5], [11.0, 11.0]), &["brass"]);
+    region(
+        &editor,
+        "edge",
+        ([10.2_f64.next_up(); 2], [11.0, 11.0]),
+        &["brass"],
+    );
     (home, editor)
 }
 

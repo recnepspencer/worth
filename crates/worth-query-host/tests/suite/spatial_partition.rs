@@ -1,4 +1,5 @@
 //! Two floors share one disclosure owner and exactly the same coordinates.
+mod pruning;
 use super::fixture::{config, principal, EDITOR, VIEWER};
 use super::lean_vectors::{definition, items, numbers};
 use std::sync::{Arc, Mutex};
@@ -82,12 +83,17 @@ fn probe(floor: u64) -> IndexProbe {
 type Calls = Arc<Mutex<Vec<u64>>>;
 
 fn open(disk: &RamDisk, calls: Calls) -> Home<Map> {
+    open_at(disk, calls, cube(0.))
+}
+
+fn open_at(disk: &RamDisk, calls: Calls, area: SpatialBox<3>) -> Home<Map> {
     Home::<Map>::builder(RamMedia::new(disk), config())
         .produce::<Count, Display>(move |r, id| {
             let building = r.field(id, Display::BUILDING)?;
             let floor = r.field(id, Display::FLOOR)?;
             calls.lock().unwrap().push(floor);
-            Ok(r.probe_owned::<Rooms>(building, &probe(floor))?.len() as u64)
+            let query = IndexProbe::overlapping_in(floor, area).unwrap();
+            Ok(r.probe_owned::<Rooms>(building, &query)?.len() as u64)
         })
         .open()
         .unwrap()

@@ -1,6 +1,8 @@
 {
-  "imports": ["CommitExactness", "PersistentNaming", "TreeDiff", "EntityBundle", "FieldMerge", "FieldMergeClock", "RestampNonInterference", "TypedSplit", "GroupTree", "GroupSum", "GroupPin", "GroupVectors", "GroupFloor", "Environment", "CrissCross", "IndexFeed", "TextCorpus", "TextRanking", "IndexVectors", "SpeculativeWaves", "FootprintDag", "Refined", "SpatialPartition", "Discovery", "ScopedFootprint"],
+  "imports": ["CommitExactness", "PersistentNaming", "TreeDiff", "EntityBundle", "FieldMerge", "FieldMergeClock", "RestampNonInterference", "TypedSplit", "GroupTree", "GroupSum", "GroupPin", "GroupVectors", "GroupFloor", "Environment", "CrissCross", "IndexFeed", "TextCorpus", "TextRanking", "IndexVectors", "SpeculativeWaves", "FootprintDag", "Refined", "SpatialPartition", "SpatialGrid", "Discovery", "ScopedFootprint"],
   "theorems": [
+    {"name": "SpatialGrid.overlap_exact_implies_overlap_quantized_cells", "type": "open SpatialGrid in ∀ (lo hi a b outerLo outerHi : Corner), overlap lo hi a b → (∀ i, outerLo i ≤ cell (lo i) ∧ cell (hi i) ≤ outerHi i) → covered lo hi a b ∧ overlap outerLo outerHi (cell ∘ a) (cell ∘ b)"},
+    {"name": "SpatialGrid.conforms", "type": "SpatialGrid.ranks.map SpatialGrid.cell = SpatialGrid.bins"},
     {"name": "ScopedFootprint.scoped_disjoint_scopes_never_overlap", "type": "∀ (a b : Nat) (xs ys : List FootprintDag.Region), a ≠ b → ScopedFootprint.scopedCovers (some a) xs (some b) ys = false"},
     {"name": "ScopedFootprint.same_scope_is_box_cover", "type": "∀ (s : Nat) (xs ys : List FootprintDag.Region), ScopedFootprint.scopedCovers (some s) xs (some s) ys = FootprintDag.covers xs ys"},
     {"name": "ScopedFootprint.unscoped_conservative_with_scoped", "type": "∀ (s : Nat) (xs ys : List FootprintDag.Region), (s : Int) ≤ ScopedFootprint.top → ScopedFootprint.scopedCovers none xs (some s) ys = FootprintDag.covers xs ys ∧ ScopedFootprint.scopedCovers (some s) xs none ys = FootprintDag.covers xs ys"},

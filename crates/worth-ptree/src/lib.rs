@@ -53,7 +53,7 @@ pub use iter::Iter;
 pub use node::{Child, Link, Node, NodeBody, NodeId};
 pub use postings::Postings;
 pub use query::RangeCursor;
-pub use spatial::{Aabb, BoxSummary, GridKey, SpatialEdit, SpatialIndex};
+pub use spatial::{Aabb, BoxSummary, GridKey, SpatialEdit, SpatialIndex, SpatialStats};
 pub use store::{HeapNodeStore, HeapPage, NodeStore};
 pub use summary::{Count, CountAndMaxStamp, Stamped, Summary};
 pub use tree::{Eviction, PTree, ValueRef};

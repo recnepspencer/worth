@@ -99,11 +99,15 @@ impl Diagnostics {
             executions,
             early_cutoffs,
             footprint_skips,
+            probe_candidates,
+            probe_hits,
         } = self.lowered.schema.settlement_stats(aspect, subject)?;
         Ok(crate::ProducerStats {
             executions,
             early_cutoffs,
             footprint_skips,
+            probe_candidates,
+            probe_hits,
             ..Default::default()
         })
     }

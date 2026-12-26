@@ -1,8 +1,8 @@
 //! A private graph's node numbers and phase stamps do not travel. Carry
 //! logical targets, exact reads, and each stage's own predicate subscriptions.
 use super::{
-    signal, Bucket, DerivedReport, DerivedState, Error, IndexSet, NodeId, RowSpace, Schema, Target,
-    Watch, Work,
+    signal, Bucket, DerivedReport, DerivedState, Error, IndexSet, NodeId, Probes, RowSpace, Schema,
+    Target, Work,
 };
 use crate::derived::subscriptions::Subscriptions;
 use crate::rows::{phase_stamp, RowChange, RowKey};
@@ -15,7 +15,7 @@ use worth_signal::{SettledRead, Tick};
 struct Computed {
     value: Produced,
     reads: Vec<SettledRead<RowKey>>,
-    watches: Vec<Watch>,
+    probes: Probes,
 }
 
 struct Input {
@@ -55,12 +55,13 @@ impl DerivedState {
         if !self.graph.take_unbound_producers().is_empty() {
             return Ok(None);
         }
-        let computed: std::collections::BTreeSet<_> = records.iter().map(|(id, _)| *id).collect();
+        let mut computed: BTreeMap<_, _> = records.into_iter().collect();
         let nodes = self.finish_bucket(
             &bucket.nodes,
             report,
-            records,
+            computed.iter().map(|(&id, p)| (id, p.clone())),
             &mut DerivedReport::default(),
+            false,
         )?;
         let mut proposal = Proposal {
             clock: self.graph.clock(),
@@ -75,8 +76,8 @@ impl DerivedState {
             let Some(key) = self.output_of(node) else {
                 return Ok(None);
             };
-            let result = if computed.contains(&node) {
-                let Some(result) = proposal.capture(self, base, node) else {
+            let result = if let Some(probes) = computed.remove(&node) {
+                let Some(result) = proposal.capture(self, base, node, probes) else {
                     return Ok(None);
                 };
                 Some(result)
@@ -110,14 +111,13 @@ impl DerivedState {
                 if let Some(part) = candidates.as_ref().and_then(|c| c.get(&node))
                     && reads.replay_exact(clock, &part.reads)
                 {
-                    return Ok((part.value.clone(), part.watches.clone()));
+                    return Ok((part.value.clone(), part.probes.clone()));
                 }
                 missed.store(true, Ordering::Relaxed);
                 compute(node, reads)
             })
             .map_err(signal)?;
-        self.record_settlement(&settled, canonical);
-        let nodes = self.finish_bucket(&bucket.nodes, settled, records, report)?;
+        let nodes = self.finish_bucket(&bucket.nodes, settled, records, report, canonical)?;
         let reused = !missed.into_inner() && nodes.len() == bucket.nodes.len();
         Ok((nodes, reused))
     }
@@ -129,6 +129,7 @@ impl Proposal {
         state: &DerivedState,
         base: &DerivedState,
         node: NodeId,
+        probes: Probes,
     ) -> Option<Computed> {
         let value = state.graph.peek(node).ok()??;
         if value.is_err() {
@@ -156,7 +157,7 @@ impl Proposal {
         Some(Computed {
             value: value.clone(),
             reads,
-            watches: state.watches(node),
+            probes,
         })
     }
 
@@ -260,7 +261,7 @@ impl Proposal {
         let mut ranges = Vec::new();
         for (&target, (_, part)) in &self.members {
             if let Some(part) = part {
-                reads.replace(target, part.watches.clone());
+                reads.replace(target, part.probes.watches.clone());
                 for read in &part.reads {
                     if let SettledRead::Range { low, high, .. } = read {
                         ranges.push(*low..=*high);

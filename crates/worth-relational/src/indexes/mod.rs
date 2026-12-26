@@ -18,7 +18,7 @@ mod settlement;
 mod slots;
 mod spatial;
 pub(crate) use settlement::{
-    bounds, box_of, corners, field, in_scope, position, rank_of, Extent, Watch,
+    bounds, box_of, corners, field, in_scope, position, rank_of, Extent, Probes, Watch,
 };
 mod tracked;
 pub(crate) use tracked::selection;

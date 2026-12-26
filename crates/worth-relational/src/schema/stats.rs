@@ -13,6 +13,8 @@ pub struct SettlementStats {
     pub executions: u64,
     pub early_cutoffs: u64,
     pub footprint_skips: u64,
+    pub probe_candidates: u64,
+    pub probe_hits: u64,
 }
 
 type Selection = (u32, Option<EntityId>);
@@ -35,13 +37,9 @@ impl Schema {
             return Err(Error::Producer("settlement statistics unavailable".into()));
         }
         let (number, _) = self.producer(output).ok_or(Error::UnknownAspect(output))?;
-        let mut counters = self
-            .0
-            .stats
-            .entries
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        self.0.stats.active.store(true, Ordering::Release);
+        let stats = &self.0.stats;
+        let mut counters = stats.entries.lock().unwrap_or_else(PoisonError::into_inner);
+        stats.active.store(true, Ordering::Release);
         Ok(*counters.entry((number, subject)).or_default())
     }
 
@@ -62,30 +60,16 @@ impl Schema {
         self.0.stats.active.load(Ordering::Acquire)
     }
 
-    fn count(&self, (number, id): (u32, EntityId), event: impl Fn(&mut SettlementStats)) {
+    pub(crate) fn count(&self, target: (u32, EntityId), event: impl Fn(&mut SettlementStats)) {
+        let (number, id) = target;
         if self.tracing_settlement() {
-            let mut counters = self
-                .0
-                .stats
-                .entries
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner);
+            let stats = &self.0.stats;
+            let mut counters = stats.entries.lock().unwrap_or_else(PoisonError::into_inner);
             for key in [(number, None), (number, Some(id))] {
                 if let Some(counts) = counters.get_mut(&key) {
                     event(counts);
                 }
             }
         }
-    }
-
-    pub(crate) fn record_evaluation(&self, target: (u32, EntityId), equal: bool) {
-        self.count(target, |c| {
-            c.executions += 1;
-            c.early_cutoffs += u64::from(equal);
-        });
-    }
-
-    pub(crate) fn record_skip(&self, target: (u32, EntityId)) {
-        self.count(target, |c| c.footprint_skips += 1);
     }
 }

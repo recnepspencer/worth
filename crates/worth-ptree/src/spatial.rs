@@ -2,13 +2,15 @@
 //! grid level and the Morton code of its cell there, so a giant face sits on
 //! its own level and never widens the bounds of the small boxes beside it.
 
+mod coordinates;
+
 use crate::edit::Edit;
 use crate::error::Error;
 use crate::store::{HeapNodeStore, NodeStore};
 use crate::summary::Summary;
 use crate::tree::PTree;
 
-/// Coordinates lie in `-2^30 .. 2^30`.
+/// Integer coordinates lie in `-2^30 .. 2^30`.
 const OFFSET: i64 = 1 << 30;
 /// A level-0 cell is `2^10` units wide; level `L` cells are `2^(10 + L)`.
 const CELL_SHIFT: u32 = 10;
@@ -23,11 +25,7 @@ pub struct Aabb {
 
 impl Aabb {
     pub fn new(min: [i64; 3], max: [i64; 3]) -> Result<Self, Error> {
-        for coordinate in min.into_iter().chain(max) {
-            if !(-OFFSET..OFFSET).contains(&coordinate) {
-                return Err(Error::CoordinateOutOfRange { coordinate });
-            }
-        }
+        Self { min, max }.validate()?;
         if zip_axes(min, max, |low, high| low > high).contains(&true) {
             return Err(Error::InvertedBox);
         }
@@ -43,16 +41,18 @@ impl Aabb {
     }
 
     pub fn intersects(&self, other: &Self) -> bool {
-        let below = zip_axes(self.min, other.max, |low, high| low <= high);
-        let above = zip_axes(other.min, self.max, |low, high| low <= high);
+        let (left, right) = self.comparable(*other);
+        let below = zip_axes(left.min, right.max, |low, high| low <= high);
+        let above = zip_axes(right.min, left.max, |low, high| low <= high);
         below.into_iter().chain(above).all(|overlaps| overlaps)
     }
 
     /// The smallest box holding both.
     pub fn union(&self, other: &Self) -> Self {
+        let (left, right) = self.comparable(*other);
         Self {
-            min: zip_axes(self.min, other.min, i64::min),
-            max: zip_axes(self.max, other.max, i64::max),
+            min: zip_axes(left.min, right.min, i64::min),
+            max: zip_axes(left.max, right.max, i64::max),
         }
     }
 
@@ -63,6 +63,9 @@ impl Aabb {
             .into_iter()
             .max()
             .unwrap_or(0);
+        if self.quantized() {
+            return Self::bin_level(extent);
+        }
         (0..TOP_LEVEL)
             .find(|&level| extent <= 1u64 << (CELL_SHIFT + u32::from(level)))
             .unwrap_or(TOP_LEVEL)
@@ -70,12 +73,20 @@ impl Aabb {
 
     /// The Morton code of the cell holding the minimum corner at `level`.
     fn cell(&self, level: u8) -> u64 {
-        let shift = CELL_SHIFT + u32::from(level);
-        // `new` admitted `-2^30 <= coordinate < 2^30`, so the offset
-        // coordinate is non-negative and reinterpreting it keeps its value.
-        let axes = self
-            .min
-            .map(|coordinate| (coordinate + OFFSET).cast_unsigned() >> shift);
+        let axes = if level > TOP_LEVEL {
+            // Interleave 21 cell bits per axis at the box’s own scale.
+            // Higher bits can alias. Summary and entry checks always use
+            // full bin ranges. Points use the leading bits for locality.
+            let shift = if level == TOP_LEVEL + 1 {
+                32
+            } else {
+                ((level - TOP_LEVEL - 1) * 8).min(32)
+            };
+            self.min.map(|x| x.cast_unsigned() >> shift)
+        } else {
+            let shift = CELL_SHIFT + u32::from(level);
+            self.min.map(|x| (x + OFFSET).cast_unsigned() >> shift)
+        };
         (0_usize..21).fold(0, |code, bit| {
             code | axes
                 .iter()
@@ -112,7 +123,7 @@ impl<Id> GridKey<Id> {
         Self { level, cell, id }
     }
 
-    /// The grid level of the box: cells there are `2^(10 + level)` wide.
+    /// Levels 0–21 use integer units, levels 22 and up use binary64 bins.
     pub const fn level(&self) -> u8 {
         self.level
     }
@@ -180,6 +191,15 @@ pub enum SpatialEdit<Id> {
     Remove(Id, Aabb),
 }
 
+/// Work performed by one spatial lookup before source-row refinement.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+// v2-guard: plain-data
+pub struct SpatialStats {
+    pub nodes: usize,
+    pub leaf_entries: usize,
+    pub candidates: usize,
+}
+
 /// Boxes by identity, found by overlap.
 #[derive(Clone, Debug)]
 pub struct SpatialIndex<Id, N = HeapNodeStore>
@@ -226,6 +246,15 @@ where
         }
     }
 
+    /// Check a particular posting by key, including the full box because
+    /// different boxes for an identity can occupy the same Morton cell.
+    pub fn contains(&self, id: Id, aabb: &Aabb) -> Result<bool, N::Error> {
+        Ok(self
+            .tree
+            .get(&Self::key(id, aabb))?
+            .is_some_and(|v| *v == *aabb))
+    }
+
     /// The index with `id` placed at `aabb`. A box is removed by the same
     /// identity and box.
     pub fn insert(&self, id: Id, aabb: Aabb) -> Result<Self, N::Error> {
@@ -256,8 +285,19 @@ where
 
     /// Calls `each` for every box overlapping `query`, entering only
     /// subtrees whose bounds overlap it. Returns the nodes entered.
-    pub fn query(&self, query: &Aabb, mut each: impl FnMut(&Id, &Aabb)) -> Result<usize, N::Error> {
-        self.tree.visit(
+    pub fn query(&self, query: &Aabb, each: impl FnMut(&Id, &Aabb)) -> Result<usize, N::Error> {
+        self.query_with_stats(query, each).map(|stats| stats.nodes)
+    }
+
+    /// Count both entries tested in surviving leaves and raw candidates
+    /// delivered to the caller before disclosure or exact refinement.
+    pub fn query_with_stats(
+        &self,
+        query: &Aabb,
+        mut each: impl FnMut(&Id, &Aabb),
+    ) -> Result<SpatialStats, N::Error> {
+        let mut stats = SpatialStats::default();
+        stats.nodes = self.tree.visit(
             ..,
             |summary| {
                 summary
@@ -265,10 +305,13 @@ where
                     .is_some_and(|bounds| bounds.intersects(query))
             },
             |key, aabb| {
+                stats.leaf_entries += 1;
                 if aabb.intersects(query) {
+                    stats.candidates += 1;
                     each(&key.id, aabb);
                 }
             },
-        )
+        )?;
+        Ok(stats)
     }
 }

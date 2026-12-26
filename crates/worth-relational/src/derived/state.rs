@@ -15,7 +15,7 @@ use worth_signal::{Batch, Graph, NodeId, Reads, Signal, SourceId};
 
 use super::fault::signal;
 use super::persist::Deferred;
-use crate::indexes::Watch;
+use crate::indexes::{Probes, Watch};
 use crate::rows::{
     directory_key, DirectoryRow, RowKey, RowSpace, RowVersion, Scope, SystemCluster,
 };
@@ -37,14 +37,14 @@ type Bound = Arc<
     dyn Fn(
             &mut GraphReads<'_>,
             Option<(&RowSpace, &crate::indexes::IndexSet)>,
-        ) -> Result<(Produced, Vec<Watch>), worth_signal::Pending>
+        ) -> Result<(Produced, Probes), worth_signal::Pending>
         + Send
         + Sync,
 >;
 
 #[derive(Clone)]
 pub struct DerivedState {
-    schema: Schema,
+    pub(super) schema: Schema,
     pub(crate) graph: DerivedGraph,
     pub(super) subscriptions: super::subscriptions::Subscriptions,
     pub(crate) source: SourceId,
@@ -113,14 +113,23 @@ impl DerivedState {
 
     pub(crate) fn record_settlement(
         &self,
-        report: &worth_signal::SettleReport<Produced>,
+        settled: &worth_signal::SettleReport<Produced>,
+        report: &mut super::DerivedReport,
         canonical: bool,
     ) {
+        report.evaluated += settled.evaluated();
+        report.cut_off += settled.cut_off();
+        report.verified += settled.verified();
+        report.range_checks += settled.range_checks();
+        report.phases += 1;
         if canonical && self.schema.tracing_settlement() {
-            for (nodes, equal) in [(report.changed(), false), (report.cut_off_nodes(), true)] {
+            for (nodes, equal) in [(settled.changed(), false), (settled.cut_off_nodes(), true)] {
                 for &node in nodes {
                     if let Some(target) = self.target_of(node) {
-                        self.schema.record_evaluation(target, equal);
+                        self.schema.count(target, |s| {
+                            s.executions += 1;
+                            s.early_cutoffs += u64::from(equal);
+                        });
                     }
                 }
             }
@@ -162,13 +171,7 @@ impl DerivedState {
     /// Every target, in target order, with its node.
     pub(crate) fn all_targets(&self) -> Vec<(Target, NodeId)> {
         let mut all = Vec::with_capacity(self.nodes.len());
-        let Ok(_) = self.nodes.visit(
-            ..,
-            |_| true,
-            |target, node| {
-                all.push((*target, *node));
-            },
-        );
+        let Ok(_) = self.nodes.visit(.., |_| true, |t, n| all.push((*t, *n)));
         all
     }
 
@@ -197,19 +200,20 @@ impl DerivedState {
             let reads = (reads, &pages);
             let reader =
                 DerivedReads::new(reads, source, (entity, producer.output), &schema, &fault);
-            let mut watches = Vec::new();
+            let mut probes = Probes::default();
             let value = if let Some((rows, indexes)) = roots.filter(|_| producer.indexed > 0) {
                 let mut probe = |owner, aspect, query, limit, output: ProbeRows<'_>| {
-                    let index = (owner, aspect);
-                    let watch = Watch::select(&schema, indexes, rows, index, query, limit, output)?;
-                    watches.push(watch);
+                    let view = (&schema, indexes, rows);
+                    let watch =
+                        Watch::select(view, (owner, aspect), query, limit, output, &mut probes)?;
+                    probes.watches.push(watch);
                     Ok(())
                 };
                 reader.with_probe(&mut probe).evaluate(&producer)?
             } else {
                 reader.evaluate(&producer)?
             };
-            Ok((value, watches))
+            Ok((value, probes))
         });
         let compute = bound.clone();
         let node = Signal::derive(move |reads: &mut GraphReads<'_>| {
