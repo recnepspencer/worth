@@ -1,0 +1,118 @@
+//! Every combination of three witnesses, through every door that shows rows.
+
+use worth_query_host::{Pace, RowChange};
+
+use super::*;
+use crate::suite::fixture::{Held, Seen};
+
+/// What the reader is told by the settled page, the row's own field, a live
+/// page as the row comes and goes, history and a merge review.
+#[derive(Debug, PartialEq)]
+struct Told {
+    page: Vec<(EntityId, u64)>,
+    exists: Vec<bool>,
+    gap: Vec<String>,
+    live: [Seen; 3],
+    rows_disclosed: u64,
+    history: Vec<(EntityId, u64)>,
+    landed: Vec<RowChange>,
+    review: String,
+}
+
+fn told(twin: bool, bits: usize, known: Option<EntityId>) -> Told {
+    let readable: Vec<_> = (OWNERS.iter().enumerate())
+        .filter(|(at, _)| bits & (1 << at) != 0)
+        .map(|(_, scope)| *scope)
+        .collect();
+    let world = apart(twin, &readable);
+    let source = world.author.branches().create("source").unwrap();
+    for who in [&world.author, &world.reader] {
+        let rights = &[Ability::Read, Ability::Write];
+        let label = format!("{:?} on source", who.principal());
+        grant(
+            &world.home,
+            (&label, who.principal()),
+            rights,
+            GrantTarget::Branch(source),
+        );
+    }
+    let merges = &[Ability::Merge];
+    let reader = ("reader merges", world.reader.principal());
+    grant(&world.home, reader, merges, GrantTarget::Branch(MAIN));
+    let review = reviewed(&world, source);
+    let live = world.reader.live(Clashes, Pace::immediate()).unwrap();
+    let mut live = Held::new(live);
+    let before = live.poll();
+    edit(&world.author, |d| meet(d, world.parts));
+    let settled = live.poll();
+    let pin = world.pin();
+    let page = clashes(&pin);
+    let probe = known.map(|id| EntityRef::<Clash>::new(id).unwrap());
+    let exists = probe.iter().map(|&row| pin.exists(row).unwrap()).collect();
+    let gap = (probe.iter())
+        .map(|&row| format!("{:?}", pin.view(row).map(|row| row.gap)))
+        .collect();
+    let rows_disclosed = pin.rows_projected();
+    edit(&world.author, |d| part_from(d, world.parts[0]));
+    assert_eq!(clashes(&world.pin()), [], "retracted at the head");
+    let past = world.reader.pin_at(pin.commit()).unwrap();
+    Told {
+        page,
+        exists,
+        gap,
+        live: [before, settled, live.poll()],
+        rows_disclosed,
+        history: clashes(&past),
+        landed: review.0,
+        review: review.1,
+    }
+}
+
+/// The merge that would settle the clash, as the reader is shown it.
+fn reviewed(world: &World, source: BranchId) -> (Vec<RowChange>, String) {
+    world.author.branches().switch(source).unwrap();
+    edit(&world.author, |d| meet(d, world.parts));
+    world.author.branches().switch(MAIN).unwrap();
+    let review = world.reader.branches().preview_merge(source, None).unwrap();
+    let landed = format!("{:?} {:?}", review.landed(), review.landed_values());
+    (review.landed_of::<Clash>().unwrap(), landed)
+}
+
+#[test]
+fn only_a_reader_of_every_witness_is_told_of_the_clash() {
+    let everyone = told(false, 7, None);
+    let [(clash, 7)] = everyone.page[..] else {
+        panic!("{everyone:?}")
+    };
+    assert_eq!(everyone.history, everyone.page);
+    assert!(!everyone.landed.is_empty());
+    assert_eq!(everyone.live, [Seen::Rows(0), Seen::Rows(1), Seen::Rows(0)]);
+    let shown = told(false, 7, Some(clash));
+    assert_eq!(shown.exists, [true]);
+    assert!(shown.gap[0].contains('7'), "{:?}", shown.gap);
+    for bits in 0..7 {
+        let (seen, twin) = (
+            told(false, bits, Some(clash)),
+            told(true, bits, Some(clash)),
+        );
+        assert_eq!(seen, twin, "witnesses {bits:03b}");
+        assert!(seen.page.is_empty() && seen.landed.is_empty());
+        assert_eq!(seen.exists, [false]);
+        assert_eq!(seen.live, [Seen::Rows(0), Seen::Quiet, Seen::Quiet]);
+    }
+}
+
+#[test]
+fn a_control_is_offered_for_the_row_exactly_while_it_can_be_read() {
+    let all = world(false, &OWNERS);
+    let clash = GrantTarget::Entity(clashes(&all.pin())[0].0);
+    let can = |session: &Session<Yard>, ability| session.can(ability, clash).unwrap();
+    assert!(can(&all.reader, Ability::Read) && can(&all.author, Ability::Read));
+    for ability in [Ability::Write, Ability::Delete, Ability::ReadSensitive] {
+        assert!(!can(&all.reader, ability) && !can(&all.author, ability));
+    }
+    all.place(2, DENIED);
+    assert!(!can(&all.reader, Ability::Read) && can(&all.author, Ability::Read));
+    let part = GrantTarget::Entity(all.parts[0].id());
+    assert!(all.author.can(Ability::Write, part).unwrap());
+}

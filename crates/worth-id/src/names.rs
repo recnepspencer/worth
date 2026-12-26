@@ -35,6 +35,11 @@ pub struct ScopeKey(u64);
 impl ScopeKey {
     /// The initial partition of every draft.
     pub const DEFAULT: Self = Self(0);
+    /// The partition of every row settled from the rows it was computed
+    /// from, its witnesses. Neither [`named`](Self::named) nor
+    /// [`derived`](Self::derived) reaches it, and no grant may target it:
+    /// such a row is disclosed through its witnesses alone.
+    pub const WITNESSED: Self = Self(u64::MAX);
     const DERIVED: u64 = 1 << 62;
     const MASK: u64 = Self::DERIVED - 1;
 

@@ -72,11 +72,9 @@ impl Changes {
         if !moved.any() || (branch, head) == (seen.branch, seen.commit) {
             return Ok(Frame::Quiet);
         }
-        // Refused once the reader may no longer enter the branch.
-        let opened = core.open_view(branch, reader, Some(head));
-        let Some(fenced) = Unknown::Commit.absent(opened)? else {
-            return self.resync(branch, moved.commits);
-        };
+        // Refused once the reader may no longer enter the branch. Opened at
+        // the head, so a row whose witness has just left is not told.
+        let fenced = core.open_view(branch, reader, None)?;
         let bytes = usize::try_from(core.config.change_bytes).unwrap_or(usize::MAX);
         let Some(from) = core.reopen(seen, reader)? else {
             return self.resync(branch, moved.commits);

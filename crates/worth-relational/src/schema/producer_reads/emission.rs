@@ -2,7 +2,7 @@
 //! Numeric table and aspect ids are stored in their canonical wire widths.
 
 use super::{DerivedReads, Unproduced};
-use crate::rows::StoredCell;
+use crate::rows::{StoredCell, PRESENCE};
 use std::collections::{BTreeMap, BTreeSet};
 use worth_id::{EntityId, SchemaAspectId, TableId};
 use worth_value::{
@@ -147,21 +147,59 @@ impl DerivedReads<'_, '_> {
         key: InlineBytes,
         fields: Vec<(SchemaAspectId, Vec<Value>)>,
     ) -> Result<(), Unproduced> {
+        self.stage(table, key, fields, None)
+    }
+
+    /// [`emit`](Self::emit) for a row computed from `witnesses` and the
+    /// subject, disclosed to whoever may read every one of them. Name each
+    /// row the fields, or the row's existence, were computed from: a missing
+    /// one discloses what was read there. The row leaves with any of them,
+    /// and nothing here tells whether they stand.
+    pub fn emit_witnessed(
+        &mut self,
+        table: TableId,
+        key: InlineBytes,
+        fields: Vec<(SchemaAspectId, Vec<Value>)>,
+        mut witnesses: BTreeSet<EntityId>,
+    ) -> Result<(), Unproduced> {
+        witnesses.insert(self.subject);
+        for witness in &witnesses {
+            // Wakes this writer when a witness goes.
+            self.tracked(&crate::rows::directory_key(*witness))?;
+        }
+        let list = crate::rows::cell(witnesses.into_iter().map(Value::Entity).collect());
+        self.stage(table, key, fields, Some(list))
+    }
+
+    /// The witnesses travel as the image's presence, which no field can use,
+    /// so an evaluation without them keeps its stored form.
+    fn stage(
+        &mut self,
+        table: TableId,
+        key: InlineBytes,
+        fields: Vec<(SchemaAspectId, Vec<Value>)>,
+        witnesses: Option<StoredCell>,
+    ) -> Result<(), Unproduced> {
         if self.emission_failed {
             return Err(Unproduced::refused("a previous emission failed"));
         }
         self.emission_failed = true;
         if self.schema.emitter(table) != Some(self.output)
+            || self.schema.witnessed(table) != witnesses.is_some()
             || self.emitted.rows.contains_key(&(table.get(), key.clone()))
         {
             return Err(Unproduced::refused("undeclared or duplicate emitted row"));
         }
         let mut row = BTreeMap::new();
+        row.extend(witnesses.map(|list| (PRESENCE.get(), list)));
         for (aspect, values) in fields {
             // Classified as it is captured, like every field a row stores.
             let values = StoredCell::from_values(values)
                 .map_err(|_| Unproduced::refused("an emitted field exceeds the stored budget"))?;
-            if self.schema.produces(aspect) || row.insert(aspect.get(), values).is_some() {
+            if aspect == PRESENCE
+                || self.schema.produces(aspect)
+                || row.insert(aspect.get(), values).is_some()
+            {
                 return Err(Unproduced::refused("duplicate or derived emitted field"));
             }
         }
@@ -230,6 +268,7 @@ impl DerivedReads<'_, '_> {
     ) -> Result<(), Unproduced> {
         let row = (table.get(), key);
         if self.emission_failed
+            || self.schema.witnessed(table)
             || !self.emitted.rows.contains_key(&row)
             || self.emitted.names.insert(row, plan).is_some()
         {

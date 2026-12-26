@@ -12,7 +12,7 @@ mod value_order;
 pub use ability::{Ability, AbilityId};
 pub use grant::{Grant, GrantEffect, GrantParts, GrantTarget};
 pub use purpose::PurposeId;
-pub use reader::{FactReader, PrincipalStatus};
+pub use reader::{FactReader, PrincipalStatus, Witnessing};
 pub(crate) use rights::find;
 pub use rights::{effective_rights, Rights};
 pub use rows::{FieldRef, RelationKind, RowRef};

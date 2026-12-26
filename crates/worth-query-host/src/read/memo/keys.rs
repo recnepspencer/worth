@@ -7,7 +7,7 @@ use crate::{Error, Unknown};
 use std::collections::BTreeSet;
 use std::ops::ControlFlow;
 use worth_id::{Derivation, Domain, EntityId, SchemaAspectId, TableId};
-use worth_query_decl::{FieldId, ProducerDecl, Reproducibility};
+use worth_query_decl::{Evaluation, FieldId, ProducerDecl, Reproducibility};
 use worth_relational::WalkDirection;
 
 /// The edges of one page of changed rows followed to their owners.
@@ -33,6 +33,16 @@ pub(super) fn audience(
         disclosure.view.relation_epoch(),
         scope,
     )
+}
+
+pub(super) fn fresh_producer(decl: ProducerDecl) -> Result<ProducerDecl, Error> {
+    if decl.evaluation() != Evaluation::Fresh {
+        return Err(Error::unsupported(
+            decl.name(),
+            "only a fresh producer reaches the tier-two memo",
+        ));
+    }
+    Ok(decl)
 }
 
 /// The equivalence key and the disclosure under which it was computed.
@@ -210,7 +220,9 @@ pub(super) fn previous(
 }
 
 /// Disclosed changes since `from`, however many, or `None` if the prior
-/// commit cannot be compared under the original posture.
+/// commit cannot be compared under the original posture. Each commit is
+/// judged as it read while it was the head, since pins read under every
+/// later head share the versions these changes advance.
 pub(super) fn changed_since(
     pinned: &Pinned,
     disclosure: &MemoDisclosure,
@@ -236,16 +248,16 @@ pub(super) fn changed_since(
         .transpose()?;
     let view = &disclosure.view;
     let mut changed = Changes::default();
-    view.diff_pages(&reopened.view, watch.as_ref(), DIFF_PAGE, |page| {
-        for diff in &page {
-            changed.field(diff.entity, diff.aspect);
+    view.changed_aspect_pages(&reopened.view, watch.as_ref(), DIFF_PAGE, |page| {
+        for row in &page {
+            changed.field(row.entity, row.aspect);
         }
         if let Some(kind) = owner {
             let rows = (page.iter())
-                .filter(|diff| {
-                    (watch.as_ref()).is_none_or(|w| w.watches(diff.entity.table(), diff.aspect))
+                .filter(|row| {
+                    (watch.as_ref()).is_none_or(|w| w.watches(row.entity.table(), row.aspect))
                 })
-                .map(|diff| diff.entity)
+                .map(|row| row.entity)
                 .collect();
             projected_changes(view, kind, &rows, &mut changed)?;
         }
@@ -302,7 +314,7 @@ fn projected_changes(
             .collect();
         if !sources.is_empty() {
             let (pairs, truncated) =
-                view.adjacent_many((kind, direction), &sources, OWNERS_NAMED)?;
+                view.adjacent_many_then((kind, direction), &sources, OWNERS_NAMED)?;
             if truncated {
                 changed.all_owners(kind);
                 return Ok(());

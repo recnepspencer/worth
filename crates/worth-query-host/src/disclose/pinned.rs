@@ -266,11 +266,13 @@ impl Pinned {
 
     /// The view every read is answered through, with the posture it was
     /// disclosed under: one taken afresh, fenced by the head's rights now,
-    /// whenever the principal's posture moved since the held one.
+    /// whenever the principal's posture, or the head a settled row's
+    /// witnesses are judged at, moved since the held one.
     pub(crate) fn disclosed(&self) -> Result<(DisclosureFingerprint, Arc<ReadView>), Error> {
         let posture = self.posture()?;
         let mut current = self.current.lock()?;
-        if current.posture != posture {
+        let fenced = self.is_attempt() || self.core.rel.fences(&current.view)?;
+        if current.posture != posture || !fenced {
             let Fenced { posture, view } = self.refenced(&current.view)?;
             let retired = std::mem::replace(&mut current.view, Arc::new(view));
             self.disclosed_before

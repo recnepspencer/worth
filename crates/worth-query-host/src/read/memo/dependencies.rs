@@ -54,6 +54,8 @@ pub(super) fn valid(
     let mut predicates = BTreeMap::<Selector, Vec<&[u8]>>::new();
     for dep in &cached.dependencies {
         match dep {
+            // Judged at the head, whichever commit the answer is of.
+            Dependency::Witness { .. } => {}
             Dependency::Incident {
                 relation,
                 owner,

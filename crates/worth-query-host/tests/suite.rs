@@ -186,6 +186,7 @@ mod suite {
     mod unrestricted_disclosure;
     mod whole_table_readings;
     mod wide_rows;
+    mod witnessed_rows;
     mod worker_vectors;
     mod write_preconditions;
     mod zero_write_previews;

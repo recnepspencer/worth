@@ -26,12 +26,13 @@
 //! This crate decides; it never mints a read view.
 //!
 //! ```
-//! use worth_authz::{Ability, Audience, Authorizer, Disclosure, FactReader, FieldPolicy, Grant, GrantTarget, PrincipalStatus, RebacPolicy, RelationKind, Rights, RowRef, RowShape};
+//! use worth_authz::{Ability, Audience, Authorizer, Disclosure, FactReader, FieldPolicy, Grant, GrantTarget, PrincipalStatus, RebacPolicy, RelationKind, Rights, RowRef, RowShape, Witnessing};
 //! use worth_id::{BranchId, EntityId, ScopeKey, TableId};
 //! use worth_value::{Timestamp, Value};
 //! struct Facts(Vec<Grant>);
 //! impl FactReader for Facts {
 //!     fn principal_status(&self, _: EntityId) -> PrincipalStatus { PrincipalStatus::Active }
+//!     fn witnesses(&self, _: RowRef, _: &mut Vec<EntityId>) -> Result<Witnessing, worth_authz::Error> { Ok(Witnessing::Own) } fn placement(&self, _: EntityId) -> Result<Option<ScopeKey>, worth_authz::Error> { Ok(Some(ScopeKey::named("private"))) }
 //!     fn groups_of(&self, _: EntityId, _: &mut Vec<EntityId>) {} fn related(&self, _: EntityId, _: RelationKind, _: &mut Vec<EntityId>) {}
 //!     fn relating(&self, _: EntityId, _: RelationKind, _: &mut Vec<EntityId>) {} fn field(&self, _: EntityId, _: worth_authz::FieldRef) -> Option<Value> { None }
 //!     fn grants_on(&self, on: GrantTarget, out: &mut Vec<Grant>) { out.extend(self.0.iter().filter(|grant| grant.target() == on)); }
@@ -73,7 +74,7 @@ pub use disclosure::{
 pub use error::Error;
 pub use facts::{
     effective_rights, Ability, AbilityId, FactReader, FieldRef, Grant, GrantEffect, GrantParts,
-    GrantTarget, PrincipalStatus, PurposeId, RelationKind, Rights, RowRef,
+    GrantTarget, PrincipalStatus, PurposeId, RelationKind, Rights, RowRef, Witnessing,
 };
 pub use governance::{
     require_distinct_recorded_actor, ActionApprovalRequest, ApprovalClause, ApprovalDiscard,

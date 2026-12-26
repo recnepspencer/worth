@@ -85,7 +85,10 @@ impl Tx {
                     self.imported.hidden.insert(id);
                     break;
                 }
-                let Some(output) = self.schema.emitter(id.table()) else {
+                // Every branch gives a settled row the same id.
+                let Some(output) = (self.schema.emitter(id.table()))
+                    .filter(|_| !self.schema.witnessed(id.table()))
+                else {
                     break;
                 };
                 let Some((key, slot)) = source_slot(source, (id, output))? else {

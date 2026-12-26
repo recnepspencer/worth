@@ -25,6 +25,7 @@ mod principal;
 mod schedule;
 mod sharing;
 mod wire;
+mod witness;
 
 pub use approval::ApprovalRow;
 pub use claim::UniqueClaimRow;
@@ -42,3 +43,5 @@ pub use principal::PrincipalRow;
 pub(crate) use schedule::ScheduleRow;
 pub use sharing::BranchSharingRow;
 pub use wire::LoggedWrite;
+pub use witness::{decode_witnesses, settled_from, validate_witness, witness_list};
+pub(crate) use witness::{witness_back, witness_records};

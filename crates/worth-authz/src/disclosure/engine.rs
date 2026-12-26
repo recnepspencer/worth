@@ -3,11 +3,12 @@
 
 use std::collections::BTreeMap;
 use std::sync::{Mutex, PoisonError};
-use worth_id::{BranchId, ScopeKey};
+use worth_id::{BranchId, EntityId, ScopeKey};
 use worth_value::Value;
 
+use super::basis::{Basis, Witness};
 use super::{DisclosedRow, FieldPolicy, RowDisclosure, RowShape};
-use crate::facts::{effective_rights, Ability, Rights, RowRef};
+use crate::facts::{Ability, Rights, RowRef};
 use crate::rebac::{Access, Audience, PartitionAccess};
 use crate::Error;
 
@@ -56,30 +57,59 @@ impl<'a> Disclosure<'a> {
         self
     }
 
-    fn note(&self, row: RowRef, needed: Rights) {
-        if let Some(observed) = self.observed {
-            observed.require(self.audience().branch(), row, needed);
+    /// A settled row is never noted itself: the head may have replaced or
+    /// retracted it, which withdraws nothing the audience may read.
+    fn note(&self, basis: &Basis, needed: Rights) {
+        let Some(observed) = self.observed else {
+            return;
+        };
+        let branch = self.audience().branch();
+        match basis {
+            Basis::Own(row) => observed.require(branch, *row, needed),
+            Basis::Every(witnesses) => {
+                for witness in witnesses {
+                    let (entity, pinned) = (witness.entity, witness.pinned);
+                    observed.note(branch, Requirement::Witness { entity, pinned }, needed);
+                }
+            }
         }
+    }
+
+    fn basis(&self, row: RowRef) -> Result<Basis, Error> {
+        Basis::of(row, &self.selected, self.head.as_ref())
     }
 
     pub fn audience(&self) -> Audience {
         self.selected.audience()
     }
 
-    /// The rights that govern `row`: [`effective_rights`] of the selected
-    /// snapshot and the head.
+    /// The rights that govern `row`:
+    /// [`effective_rights`](crate::effective_rights) of the selected
+    /// snapshot and the head. A row settled from others has the read rights
+    /// held on every one of them, each judged where that snapshot places it.
     pub fn rights(&self, row: RowRef) -> Result<Rights, Error> {
-        let rights = self.effective(row)?;
-        self.note(row, rights);
+        let basis = self.basis(row)?;
+        let rights = basis.rights(&self.selected, self.head.as_ref())?;
+        self.note(&basis, rights);
         Ok(rights)
     }
 
-    fn effective(&self, row: RowRef) -> Result<Rights, Error> {
-        let selected = self.selected.rights_on_row(row)?;
-        match &self.head {
-            Some(head) => Ok(effective_rights(selected, head.rights_on_row(row)?)),
-            None => Ok(selected),
+    /// Rely on `entity` as a witness of an answer computed earlier, which
+    /// read it with `needed` in partition `last`. False when this audience
+    /// may no longer read it, in this snapshot or at the head.
+    pub fn rely_on_witness(
+        &self,
+        entity: EntityId,
+        last: ScopeKey,
+        needed: Rights,
+    ) -> Result<bool, Error> {
+        let pinned = self.selected.placement(entity)?.unwrap_or(last);
+        let witness = Witness::at(entity, pinned, self.head.as_ref())?;
+        if !witness.allows(&self.selected, self.head.as_ref(), needed)? {
+            return Ok(false);
         }
+        self.note(&Basis::Every(vec![witness]), needed);
+        Ok(true)
     }
 
     /// Whether the audience may use every right in `needed` on `row`: held
@@ -87,21 +117,18 @@ impl<'a> Disclosure<'a> {
     /// [`Access::decide`], it stops at the first ancestors whose allows cover
     /// `needed` when no deny can reach the audience.
     pub fn allows(&self, row: RowRef, needed: Rights) -> Result<bool, Error> {
-        if !self.selected.allows(row, needed)? {
-            return Ok(false);
+        let basis = self.basis(row)?;
+        let allowed = basis.allows(&self.selected, self.head.as_ref(), needed)?;
+        if allowed {
+            self.note(&basis, needed);
         }
-        if let Some(head) = &self.head
-            && !head.allows(row, needed)?
-        {
-            return Ok(false);
-        }
-        self.note(row, needed);
-        Ok(true)
+        Ok(allowed)
     }
 
     /// The disclosure of a row of `shape`.
     pub fn row(&self, row: RowRef, shape: &RowShape) -> Result<RowDisclosure, Error> {
-        let rights = self.effective(row)?;
+        let basis = self.basis(row)?;
+        let rights = basis.rights(&self.selected, self.head.as_ref())?;
         let decision = RowDisclosure::from_rights(rights, shape);
         if self.observed.is_some() && decision.is_visible() {
             // Only held abilities are noted, so the set never outgrows the
@@ -118,7 +145,7 @@ impl<'a> Disclosure<'a> {
                     used = used.with(ability);
                 }
             }
-            self.note(row, used.intersect(rights));
+            self.note(&basis, used.intersect(rights));
         }
         Ok(decision)
     }
@@ -175,6 +202,12 @@ impl<'a> Disclosure<'a> {
 enum Requirement {
     Row(RowRef),
     Whole(ScopeKey),
+    /// A row some settled row in the answer was computed from. It has no
+    /// [`RowRef`], so the head can only be asked about its partition there.
+    Witness {
+        entity: EntityId,
+        pinned: ScopeKey,
+    },
 }
 
 /// Positive disclosure decisions used by one answer. A Home row can depend on
@@ -208,21 +241,54 @@ impl DisclosureReads {
         }
     }
 
+    /// The witnesses this answer relied on in `branch`, with the partition
+    /// each was read in and the rights used. An answer kept for later has to
+    /// keep them: see [`Disclosure::rely_on_witness`].
+    pub fn witnesses(&self, branch: BranchId) -> Vec<(EntityId, ScopeKey, Rights)> {
+        let reads = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let noted = reads.iter().filter(|((on, _), _)| *on == branch);
+        noted
+            .filter_map(|((_, requirement), &needed)| match requirement {
+                Requirement::Witness { entity, pinned } => Some((*entity, *pinned, needed)),
+                Requirement::Row(_) | Requirement::Whole(_) => None,
+            })
+            .collect()
+    }
+
     /// Re-decide only the dependencies of this branch, outside the lock.
     pub fn still_allowed(&self, head: &Disclosure<'_>) -> Result<bool, Error> {
-        let reads = self
-            .0
-            .lock()
+        self.stand(head, |_| true)
+    }
+
+    /// [`still_allowed`](Self::still_allowed) for the witnesses alone. A
+    /// witness can move with the audience's grants and relations unchanged,
+    /// so an equal posture says nothing about these.
+    pub fn witnesses_still_allowed(&self, head: &Disclosure<'_>) -> Result<bool, Error> {
+        self.stand(head, |requirement| {
+            matches!(requirement, Requirement::Witness { .. })
+        })
+    }
+
+    fn stand(
+        &self,
+        head: &Disclosure<'_>,
+        judged: impl Fn(&Requirement) -> bool,
+    ) -> Result<bool, Error> {
+        let branch = head.audience().branch();
+        let reads: Vec<_> = (self.0.lock())
             .unwrap_or_else(PoisonError::into_inner)
-            .clone();
-        for ((branch, requirement), needed) in reads {
-            if branch != head.audience().branch() {
-                continue;
-            }
+            .iter()
+            .filter(|((on, requirement), _)| *on == branch && judged(requirement))
+            .map(|((_, requirement), needed)| (*requirement, *needed))
+            .collect();
+        for (requirement, needed) in reads {
             let allowed = match requirement {
                 Requirement::Row(row) => head.allows(row, needed)?,
                 Requirement::Whole(scope) => {
                     head.partition_access(scope, needed) == PartitionAccess::Whole
+                }
+                Requirement::Witness { entity, pinned } => {
+                    head.rely_on_witness(entity, pinned, needed)?
                 }
             };
             if !allowed {

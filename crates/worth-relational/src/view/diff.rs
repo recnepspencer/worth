@@ -24,6 +24,17 @@ pub struct RowDiff {
     pub after: Option<DisclosedRow>,
 }
 
+/// One aspect row of [`RowDiff`] by name alone, with whether each commit
+/// disclosed it while it was its branch's head.
+// v2-guard: plain-data
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct AspectChange {
+    pub entity: EntityId,
+    pub aspect: SchemaAspectId,
+    pub before: bool,
+    pub after: bool,
+}
+
 /// For one entity and aspect, placement decides disclosure. Compare only
 /// the resulting fields, keeping a visible presence (an empty slice)
 /// distinct from a hidden or absent row.
@@ -94,6 +105,28 @@ impl ReadView {
         self.paged((from, keys), page, Some, visit)
     }
 
+    /// Names the rows that differ between the two commits, as each was
+    /// disclosed [while it was the head](Self::as_then_read), paged as
+    /// [`Self::diff_pages`] pages. No later head decides the answer, so it
+    /// may be kept for the pair of commits.
+    pub fn changed_aspect_pages<E: From<Error>>(
+        &self,
+        from: &ReadView,
+        footprint: Option<&WatchFootprint>,
+        page: usize,
+        visit: impl FnMut(Vec<AspectChange>) -> Result<ControlFlow<()>, E>,
+    ) -> Result<(), E> {
+        let named = |diff: RowDiff| {
+            Some(AspectChange {
+                entity: diff.entity,
+                aspect: diff.aspect,
+                before: diff.before.is_some(),
+                after: diff.after.is_some(),
+            })
+        };
+        self.paged_as_then_read(from, footprint, page, named, visit)
+    }
+
     /// The entities with a row [`Self::diff_from`] answers that
     /// `footprint` covers, ascending, unless more than `limit` of them
     /// differ: then `None`. Rows it does not cover are neither disclosed
@@ -101,7 +134,9 @@ impl ReadView {
     /// costs anything, and an entity counts once however many of its
     /// aspects differ. Only disclosed diffs count, so how much was written
     /// to rows the audience may not see never decides whether the bound is
-    /// crossed (S8). Refused as [`Self::diff_from`] is.
+    /// crossed (S8). A settled row that stood at `from`'s commit is told
+    /// when a witness has left since, though `from` no longer shows it.
+    /// Refused as [`Self::diff_from`] is.
     pub fn changed_rows_within(
         &self,
         from: &ReadView,
@@ -125,11 +160,25 @@ impl ReadView {
         page: usize,
         visit: impl FnMut(Vec<EntityId>) -> Result<ControlFlow<()>, E>,
     ) -> Result<(), E> {
-        let keys = self.differing(from, |key| footprint.covers(key))?;
         let mut last = None;
         let distinct =
             |diff: RowDiff| (last.replace(diff.entity) != Some(diff.entity)).then_some(diff.entity);
-        self.paged((from, keys), page, distinct, visit)
+        self.paged_as_then_read(from, Some(footprint), page, distinct, visit)
+    }
+
+    /// `select` may keep names only: neither view's head fences the values.
+    fn paged_as_then_read<T, E: From<Error>>(
+        &self,
+        from: &ReadView,
+        footprint: Option<&WatchFootprint>,
+        page: usize,
+        select: impl FnMut(RowDiff) -> Option<T>,
+        visit: impl FnMut(Vec<T>) -> Result<ControlFlow<()>, E>,
+    ) -> Result<(), E> {
+        let (then, now) = (from.as_then_read(), self.as_then_read());
+        let (from, to) = (then.as_ref().unwrap_or(from), now.as_ref().unwrap_or(self));
+        let keys = to.differing(from, |key| footprint.is_none_or(|watch| watch.covers(key)))?;
+        to.paged((from, keys), page, select, visit)
     }
 
     /// Discloses `keys` from the view `from` to this one a page at a time.
@@ -177,8 +226,7 @@ impl ReadView {
         if same_filter || super::diff_scope::incremental_eligible(self, from)? {
             let (rows, entered) = old.diff(new)?;
             self.note_entered(entered);
-            if let Some(affected) =
-                super::diff_scope::affected_entities(self, from, &rows, same_filter)?
+            if let Some(affected) = super::witnessed::affected_rows(self, from, &rows, same_filter)?
             {
                 let mut aspects =
                     changed_aspects((old, new), rows.into_iter().map(|row| row.key), &include)?;
@@ -212,6 +260,10 @@ impl ReadView {
         {
             return Err(Error::ForeignView);
         }
+        // Two heads can place a witness apart under one basis.
+        if self.schema.has_witnessed_rows() && !self.fenced_alike(from) {
+            return Ok(false);
+        }
         if self.branch == from.branch
             && self.certified
             && from.certified
@@ -222,6 +274,12 @@ impl ReadView {
         }
         let bases = (self.disclosure_basis()?, from.disclosure_basis()?);
         Ok(matches!(bases, (Some(a), Some(b)) if a == b))
+    }
+
+    /// Whether no third commit decides what differs between the views: each
+    /// is at its own head, or one head fences both.
+    pub(super) fn fenced_alike(&self, from: &Self) -> bool {
+        (self.at_head() && from.at_head()) || (self.is_head(&from.head) && from.is_head(&self.head))
     }
 
     /// Look up a logical aspect at this side's own placement, including

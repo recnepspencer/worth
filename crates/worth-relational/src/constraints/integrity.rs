@@ -11,7 +11,9 @@
 //!   endpoints (a record reference's target is a home record);
 //! - a holder that goes takes its live name with it, and every live name
 //!   a commit writes, through its lineage record or its holder index,
-//!   names a holder that stands.
+//!   names a holder that stands;
+//! - a settled row stands with the record of its witnesses, on placed
+//!   ones ([`super::witnessed`]).
 //!
 //! Each rule binds actions and three-way merges alike. What an action
 //! reaches through the public API: an unplaced name holder (naming an
@@ -23,7 +25,7 @@
 //! three-way merge or replay would otherwise leave, and it reads only rows
 //! the commit changes or the ranges they key.
 
-use worth_id::EntityId;
+use worth_id::{EntityId, ScopeKey};
 
 use crate::naming::{held_by, stands_in, NameHolder, NameState, Record, RelationEdge};
 use crate::rows::{
@@ -32,7 +34,7 @@ use crate::rows::{
 };
 use crate::Error;
 
-fn dangling(entity: EntityId, what: &'static str) -> Error {
+pub(super) fn dangling(entity: EntityId, what: &'static str) -> Error {
     Error::DanglingReference { entity, what }
 }
 
@@ -72,6 +74,7 @@ pub(crate) fn check_referential_integrity(
                 let edge = RelationEdge::new(key.aspect().get(), key.entity(), key.item());
                 indexed(draft, NameHolder::Relation(edge))?;
             }
+            (ReferentialRule::Witness, _) => super::witnessed::check_record(draft, change)?,
             // Nothing to check, or a removal the rule does not cover.
             (ReferentialRule::Unchecked, _)
             | (
@@ -107,19 +110,24 @@ fn directory(
     governed: Option<&crate::rows::RowSpace>,
 ) -> Result<(), Error> {
     let moved_to = after.map(DirectoryRow::decode).transpose()?;
+    let before = before.map(DirectoryRow::decode).transpose()?;
+    let settled = |at: Option<DirectoryRow>| at.is_some_and(|at| at.scope == ScopeKey::WITNESSED);
+    if settled(before) || settled(moved_to) {
+        super::witnessed::check_partition(draft, entity, moved_to)?;
+    }
     // Entity and path grants may authorize a placement on their own.
     // Program scopes must be declared independently of any such rows.
     // Declarations never disappear, so this needs no recheck at the fence.
     if let (Some(home), Some(at)) = (governed, moved_to)
         && at.scope.get() != 0
+        && at.scope != ScopeKey::WITNESSED
         && home.get(&super::grant_rows::scope_key(at.scope))?.is_none()
     {
         return Err(dangling(entity, "undeclared disclosure scope"));
     }
-    let Some(before) = before else {
+    let Some(DirectoryRow { cluster, scope: _ }) = before else {
         return Ok(());
     };
-    let DirectoryRow { cluster, scope: _ } = DirectoryRow::decode(before)?;
     if moved_to.is_some_and(
         |DirectoryRow {
              cluster: now,
@@ -135,6 +143,7 @@ fn directory(
     if moved_to.is_some() {
         return Ok(());
     }
+    super::witnessed::check_departed(draft, entity)?;
     for range in all_edges(entity) {
         if draft.count(&range)? > 0 {
             return Err(dangling(entity, "an edge on a deleted entity"));

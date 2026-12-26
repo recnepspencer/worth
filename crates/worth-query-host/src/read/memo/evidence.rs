@@ -4,6 +4,7 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
+use worth_authz::Rights;
 use worth_home::ReleaseFence;
 use worth_id::CommitId;
 use worth_query_decl::ProducerDecl;
@@ -48,11 +49,31 @@ impl Evidence {
         self.dependencies.extend(demand.dependencies);
     }
 
-    pub(super) fn hit(&mut self, cached: &Cached, disclosure: &MemoDisclosure) {
+    /// Takes over `cached`, released through the view that
+    /// [relies](MemoDisclosure::relying) on what it read.
+    pub(super) fn hit(&mut self, cached: &Cached, view: Arc<ReadView>) {
         self.dependencies.clone_from(&cached.dependencies);
         // Only single-posture answers can be published. All their views
         // reduce to one exact fence at this pin, including after reopen.
-        self.cached.push(disclosure.view.clone());
+        self.cached.push(view);
+    }
+
+    /// Keeps the views one computation read through, and the witnesses it
+    /// relied on beside its answer. The head can hide a settled row from an
+    /// older pin and show it again with no key moving, so where rows are
+    /// settled only an answer computed at the head is anyone else's.
+    pub(super) fn computed(&mut self, own: Vec<Arc<ReadView>>) {
+        for view in &own {
+            self.incomplete |= head_decides(view);
+            let read = view.witnesses_read().into_iter();
+            self.dependencies
+                .extend(read.map(|(entity, scope, needed)| Dependency::Witness {
+                    entity,
+                    scope,
+                    needed: needed.stored(),
+                }));
+        }
+        self.views.extend(own);
     }
 
     pub(super) fn release(&self, pinned: &Pinned) -> Result<(), Error> {
@@ -66,6 +87,12 @@ impl Evidence {
     }
 }
 
+/// Whether a head other than the commit `view` reads decides which settled
+/// rows it shows: it may show others under the next.
+fn head_decides(view: &ReadView) -> bool {
+    !view.at_head() && view.settles_rows()
+}
+
 /// The posture and view one reading is answered under.
 #[derive(Clone)]
 pub(super) struct MemoDisclosure {
@@ -77,6 +104,12 @@ impl MemoDisclosure {
     pub(super) fn capture(pinned: &Pinned) -> Result<Self, Error> {
         let (posture, view) = pinned.disclosed()?;
         Ok(Self { posture, view })
+    }
+
+    /// An answer found valid here may leave out a row that only the head
+    /// hides, so it must not be stored as an answer at this commit.
+    pub(super) fn fenced_by_another(&self) -> bool {
+        head_decides(&self.view)
     }
 
     pub(super) fn same_view(&self, other: &Self) -> bool {
@@ -94,20 +127,63 @@ impl MemoDisclosure {
         }
     }
 
+    /// The view to release `cached` through: this disclosure's, relying on
+    /// every witness the answer read. `None` once the reader may no longer
+    /// read one, which an unchanged posture does not tell.
+    pub(super) fn relying(
+        &self,
+        pinned: &Pinned,
+        cached: &Cached,
+    ) -> Result<Option<Arc<ReadView>>, Error> {
+        let mut read = Vec::new();
+        for dependency in &cached.dependencies {
+            if let Dependency::Witness {
+                entity,
+                scope,
+                needed: (builtin, domain),
+            } = dependency
+            {
+                let needed = Rights::from_stored(*builtin, domain.iter().copied());
+                let Some(needed) = needed else {
+                    return Ok(None);
+                };
+                read.push((*entity, *scope, needed));
+            }
+        }
+        if read.is_empty() {
+            return Ok(Some(self.view.clone()));
+        }
+        // An attempt is one answer: its preview releases the shared view.
+        let view = match pinned.is_attempt() {
+            true => self.view.clone(),
+            false => self.view.for_answer(),
+        };
+        if !view.rely_on_witnesses(read)? {
+            return Ok(None);
+        }
+        let released = pinned.is_attempt() || hands_over(pinned, &view)?;
+        Ok(released.then_some(view))
+    }
+
     /// Whether an answer under this disclosure may be handed over now. The
     /// preview releases an attempt's answers itself, once, at its end.
     pub(super) fn current(&self, pinned: &Pinned) -> Result<bool, Error> {
         if pinned.is_attempt() {
             return Ok(self.same_view(&Self::capture(pinned)?));
         }
-        let fence = ReleaseFence::Memo {
-            observed: &[],
-            cached: &[&self.view],
-        };
-        match pinned.core.release_after(fence, None, || Ok(())) {
-            Ok(()) => Ok(self.same_view(&Self::capture(pinned)?)),
-            Err(Error::ReleaseUnavailable) => Ok(false),
-            Err(failed) => Err(failed),
-        }
+        Ok(hands_over(pinned, &self.view)? && self.same_view(&Self::capture(pinned)?))
+    }
+}
+
+/// Whether what a memo answers through `view` may be handed over now.
+fn hands_over(pinned: &Pinned, view: &ReadView) -> Result<bool, Error> {
+    let fence = ReleaseFence::Memo {
+        observed: &[],
+        cached: &[view],
+    };
+    match pinned.core.release_after(fence, None, || Ok(())) {
+        Ok(()) => Ok(true),
+        Err(Error::ReleaseUnavailable) => Ok(false),
+        Err(failed) => Err(failed),
     }
 }

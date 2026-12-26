@@ -6,7 +6,7 @@
 
 use std::collections::BTreeSet;
 
-use worth_id::{BranchId, CommitId, Derivation, Domain};
+use worth_id::{BranchId, CommitId, Derivation, Domain, ScopeKey};
 use worth_query_decl::{ProducerDecl, ProgramDecl};
 use worth_relational::{MemoStanding, StoredCell};
 use worth_value::{InlineBytes, Value};
@@ -138,6 +138,19 @@ fn encode_dependencies(
             Ok(())
         };
         match dep {
+            Dependency::Witness {
+                entity,
+                scope,
+                needed: (builtin, domain),
+            } => {
+                row.extend([
+                    Value::Entity(*entity),
+                    Value::UInt(scope.get()),
+                    Value::UInt(*builtin),
+                    Value::UInt(worth_id::usize_to_u64(domain.len())),
+                ]);
+                row.extend(domain.iter().copied().map(Value::UInt));
+            }
             Dependency::Incident {
                 relation,
                 owner,
@@ -179,6 +192,29 @@ fn encode_dependencies(
     Ok(())
 }
 
+fn decode_witness<'a, 'v>(
+    tail: &'a [Option<&'v Value>],
+) -> Option<(Dependency, &'a [Option<&'v Value>])> {
+    let [Some(Value::Entity(entity)), Some(Value::UInt(scope)), Some(Value::UInt(builtin)), Some(Value::UInt(len)), rest @ ..] =
+        tail
+    else {
+        return None;
+    };
+    let (domain, rest) = rest.split_at_checked(usize::try_from(*len).ok()?)?;
+    let domain: Option<Vec<u64>> = (domain.iter())
+        .map(|field| match field {
+            Some(Value::UInt(id)) => Some(*id),
+            _ => None,
+        })
+        .collect();
+    let witness = Dependency::Witness {
+        entity: *entity,
+        scope: ScopeKey::__from_raw_storage(*scope),
+        needed: (*builtin, domain?),
+    };
+    Some((witness, rest))
+}
+
 /// The dependencies `encode_dependencies` wrote, unless `program` declares
 /// one of them otherwise or no longer. A field is `None` while its bytes are
 /// spilled. Only a predicate's operands grow that long, and what declares
@@ -189,6 +225,12 @@ fn decode_dependencies(
 ) -> Option<BTreeSet<Dependency>> {
     let mut deps = BTreeSet::new();
     while !tail.is_empty() {
+        if let [Some(Value::Entity(_)), ..] = tail {
+            let (witness, rest) = decode_witness(tail)?;
+            deps.insert(witness);
+            tail = rest;
+            continue;
+        }
         if let [Some(Value::UInt(limit)), Some(Value::Text(name)), Some(Value::Entity(owner)), Some(Value::Bool(incoming)), rest @ ..] =
             tail
         {

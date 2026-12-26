@@ -6,7 +6,8 @@ use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
 
 use worth_authz::{
-    FactReader, FieldRef, Grant, GrantEffect, GrantTarget, PrincipalStatus, RelationKind,
+    Error, FactReader, FieldRef, Grant, GrantEffect, GrantTarget, PrincipalStatus, RelationKind,
+    RowRef, Witnessing,
 };
 use worth_id::{EntityId, ScopeKey};
 use worth_value::{Timestamp, Value};
@@ -66,6 +67,14 @@ impl<'w> CountingFacts<'w> {
 impl FactReader for CountingFacts<'_> {
     fn principal_status(&self, principal: EntityId) -> PrincipalStatus {
         self.world.principal_status(principal)
+    }
+
+    fn witnesses(&self, row: RowRef, out: &mut Vec<EntityId>) -> Result<Witnessing, Error> {
+        self.world.witnesses(row, out)
+    }
+
+    fn placement(&self, entity: EntityId) -> Result<Option<ScopeKey>, Error> {
+        self.world.placement(entity)
     }
 
     fn groups_of(&self, member: EntityId, groups: &mut Vec<EntityId>) {

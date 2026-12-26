@@ -2,27 +2,29 @@
 //! registry and writer locks, after checking disclosure at both heads.
 use std::collections::BTreeMap;
 
-use worth_authz::{Ability, Audience, Authorizer, Disclosure, RowRef};
-use worth_id::{BranchId, CommitId, EntityId, SchemaAspectId};
+use worth_authz::RowRef;
+use worth_id::{BranchId, CommitId, SchemaAspectId};
 use worth_ptree::Interval;
 use worth_signal::{DeliveryWindow, DirtySignal, SubscriberId, Wakes};
 
 use super::Home;
 use crate::Error;
+use worth_relational::RowChange;
 use worth_relational::{admit, SubscribeOp};
 use worth_relational::{AuthorityPosture, Reader, WatchFootprint};
-use worth_relational::{CommitNode, DbRoot, Facts};
-use worth_relational::{RowChange, RowSpace};
 
 mod authority;
+mod disclosures;
 mod entry;
 mod footprint;
 mod interest;
 mod posture;
 mod range;
+mod reach;
 mod registration;
 mod release;
 
+use disclosures::scope_of;
 pub use entry::EntryWatch;
 pub use interest::Polled;
 use posture::Impact;
@@ -247,11 +249,17 @@ impl Home {
         let Some(branch) = step.staged.branch else {
             return;
         };
-        let changes = &step.staged.changes;
-        if live.watches.is_empty() || changes.is_empty() {
+        if live.watches.is_empty() || step.staged.changes.is_empty() {
             return;
         }
         let (before, after) = (&*step.before, &*step.after);
+        let Ok(changes) = self.with_regrounded(branch, (before, after), &step.staged.changes)
+        else {
+            // Which rows a witness took along is unknown: all resynchronize.
+            wakes.extend(live.interrupt_branch(branch));
+            return;
+        };
+        let changes = &*changes;
         let mut lagged = Vec::new();
         let at = self.now();
         // A home authority write can recheck only a subset of readers.
@@ -327,72 +335,4 @@ impl Home {
         // Preserve publication order: data first, then invalidations.
         wakes.extend(lagged);
     }
-
-    fn disclosed_change(
-        &self,
-        audience: Audience,
-        range: Option<FieldRange>,
-        roots: (&DbRoot, &DbRoot),
-        changes: &[RowChange],
-        disclosed_edge: bool,
-    ) -> Result<Option<LiveChange>, Error> {
-        self.with_live_disclosures(audience, roots, None, |heads, disclosures| {
-            let rows = self.observed_rows(range, disclosures, heads, changes)?;
-            Ok((disclosed_edge || !rows.is_empty()).then_some(LiveChange {
-                notice: CommitNotice {
-                    branch: audience.branch(),
-                    head: heads.1.id,
-                },
-                rows,
-            }))
-        })
-    }
-
-    /// Use the same two authority decisions for predicate probes and the
-    /// release fence. A failed fact read must invalidate either result.
-    fn with_live_disclosures<T>(
-        &self,
-        audience: Audience,
-        roots: (&DbRoot, &DbRoot),
-        denied: Option<T>,
-        read: impl FnOnce(
-            (&CommitNode, &CommitNode),
-            (&Disclosure<'_>, &Disclosure<'_>),
-        ) -> Result<Option<T>, Error>,
-    ) -> Result<Option<T>, Error> {
-        let (old, new) = match (
-            roots.0.head(audience.branch()),
-            roots.1.head(audience.branch()),
-        ) {
-            (Ok(old), Ok(new)) => (old, new),
-            (Err(Error::UnknownBranch(_)), _) | (_, Err(Error::UnknownBranch(_))) => {
-                return Ok(None)
-            }
-            (Err(refused), _) | (_, Err(refused)) => return Err(refused),
-        };
-        let old_facts = Facts::new(&roots.0.home_rows, &old.snapshot.rows);
-        let new_facts = Facts::new(&roots.1.home_rows, &new.snapshot.rows);
-        let policy = self.shared.schema.policy();
-        let observed = (|| {
-            let current = Authorizer::new(&new_facts, policy).access(audience)?;
-            // Row rights may outlive branch entry. Gate the publication
-            // before any destination can receive data or a dirty edge.
-            if !current
-                .check_branch(Ability::Enter, audience.branch())
-                .is_allowed()
-            {
-                return Ok(denied);
-            }
-            let before = Disclosure::at_head(Authorizer::new(&old_facts, policy).access(audience)?);
-            let after = Disclosure::at_head(current);
-            read((&old, &new), (&before, &after))
-        })();
-        old_facts.settle()?;
-        new_facts.settle()?;
-        observed
-    }
-}
-
-fn scope_of(rows: &RowSpace, entity: EntityId) -> Result<Option<worth_id::ScopeKey>, Error> {
-    Ok(rows.placement(entity)?.map(|found| found.scope))
 }

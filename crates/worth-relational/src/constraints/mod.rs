@@ -27,9 +27,11 @@ mod membership;
 mod moved;
 pub(crate) use links::check_replayed_links;
 mod references;
+mod row_denies;
 mod rules;
 mod scoped;
 mod unique;
+mod witnessed;
 
 use std::collections::BTreeSet;
 

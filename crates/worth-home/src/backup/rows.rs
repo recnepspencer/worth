@@ -15,6 +15,7 @@ fn system_cell(root: &DbRoot, key: &RowKey, fields: &StoredCell) -> Result<(), E
             _ => Err(Error::Corrupt("relation half-edge")),
         },
         SystemCluster::Emissions => worth_relational::validate_emission(key, fields),
+        SystemCluster::Witnesses => worth_relational::validate_witness(key, fields),
         SystemCluster::Unique => worth_relational::UniqueClaimRow::decode(fields)
             .map(|_| ())
             .ok_or(Error::Corrupt("unique claim")),
