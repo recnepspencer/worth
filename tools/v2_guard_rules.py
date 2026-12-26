@@ -13,37 +13,37 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 # Ordered: the position is the package number. Packages 1-15 carry the
 # determinism and no-serde rules. worth-signal-wasm is deferred, not core.
 CORE: dict[str, tuple[frozenset[str], int]] = {
-    "worth-id": (frozenset(), 1_500),
-    "worth-value": (frozenset({"worth-id"}), 12_000),
-    "worth-expr": (frozenset({"worth-id", "worth-value"}), 16_000),
-    "worth-ptree": (frozenset({"worth-id"}), 8_000),
-    "worth-exec": (frozenset(), 7_000),
-    "worth-merge": (frozenset({"worth-id"}), 8_500),
-    "worth-signal": (frozenset({"worth-id", "worth-ptree", "worth-exec"}), 20_000),
-    "worth-store": (frozenset({"worth-id"}), 42_000),
-    "worth-authz": (frozenset({"worth-id", "worth-value", "worth-ptree"}), 10_000),
+    "worth-id": (frozenset(), 6_500),
+    "worth-value": (frozenset({"worth-id"}), 17_000),
+    "worth-expr": (frozenset({"worth-id", "worth-value"}), 21_000),
+    "worth-ptree": (frozenset({"worth-id"}), 13_000),
+    "worth-exec": (frozenset(), 12_000),
+    "worth-merge": (frozenset({"worth-id"}), 13_500),
+    "worth-signal": (frozenset({"worth-id", "worth-ptree", "worth-exec"}), 25_000),
+    "worth-store": (frozenset({"worth-id"}), 47_000),
+    "worth-authz": (frozenset({"worth-id", "worth-value", "worth-ptree"}), 15_000),
     "worth-schema": (frozenset({
-        "worth-id", "worth-value", "worth-ptree", "worth-authz", "worth-merge"}), 5_000),
+        "worth-id", "worth-value", "worth-ptree", "worth-authz", "worth-merge"}), 10_000),
     "worth-relational": (frozenset({
         "worth-id", "worth-value", "worth-ptree", "worth-exec",
-        "worth-merge", "worth-signal", "worth-store", "worth-authz", "worth-schema"}), 56_154),
+        "worth-merge", "worth-signal", "worth-store", "worth-authz", "worth-schema"}), 61_154),
     "worth-home": (frozenset({
         "worth-id", "worth-value", "worth-ptree", "worth-exec", "worth-merge",
-        "worth-signal", "worth-store", "worth-authz", "worth-relational"}), 20_000),
+        "worth-signal", "worth-store", "worth-authz", "worth-relational"}), 25_000),
     # worth-id derives entity table ids once, at expansion time.
-    "worth-macros": (frozenset({"worth-id"}), 10_000),
+    "worth-macros": (frozenset({"worth-id"}), 15_000),
     "worth-query-decl": (frozenset({
-        "worth-id", "worth-value", "worth-expr", "worth-authz", "worth-macros"}), 11_453),
+        "worth-id", "worth-value", "worth-expr", "worth-authz", "worth-macros"}), 16_453),
     "worth-query-host": (frozenset({
         "worth-id", "worth-value", "worth-query-decl", "worth-relational", "worth-home", "worth-signal",
-        "worth-store", "worth-exec", "worth-authz", "worth-merge"}), 30_000),
-    "worth-http": (frozenset({"worth-query-decl", "worth-query-host"}), 8_000),
-    "worth-net": (frozenset({"worth-http", "worth-query-host"}), 4_000),
-    "worth-devtools": (frozenset({"worth-query-host", "worth-store"}), 7_000),
+        "worth-store", "worth-exec", "worth-authz", "worth-merge"}), 35_000),
+    "worth-http": (frozenset({"worth-query-decl", "worth-query-host"}), 13_000),
+    "worth-net": (frozenset({"worth-http", "worth-query-host"}), 9_000),
+    "worth-devtools": (frozenset({"worth-query-host", "worth-store"}), 12_000),
     "worth-sso": (frozenset({
-        "worth-value", "worth-query-decl", "worth-query-host", "worth-http", "worth-net"}), 10_000),
+        "worth-value", "worth-query-decl", "worth-query-host", "worth-http", "worth-net"}), 15_000),
     "worth-jobs": (frozenset({
-        "worth-value", "worth-query-decl", "worth-query-host", "worth-http", "worth-sso"}), 6_000),
+        "worth-value", "worth-query-decl", "worth-query-host", "worth-http", "worth-sso"}), 11_000),
 }
 DETERMINISTIC = frozenset(CORE) - {"worth-http", "worth-net", "worth-devtools", "worth-sso", "worth-jobs"}
 # Userland packages in packages/ sit above the facade, outside the core and

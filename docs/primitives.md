@@ -6,12 +6,12 @@ that owner; a second implementation is a review blocker. Paths are under
 `crates/`, as `file::item` or `file::Type::method`.
 
 In the 20-package core, `worth-schema` owns declarations and their laws
-(5,000 production lines maximum). `worth-relational` binds them to tracked
-reads, extractors and commit checks (56,000 lines maximum). The two
+(10,000 production lines maximum). `worth-relational` binds them to tracked
+reads, extractors and commit checks (61,154 lines maximum). The two
 application facades remain `worth-query-decl` and `worth-query-host`.
 The reference metadata, coverage and linked-input declarations and the
-sealed list behind `Declares` bring `worth-query-decl` to 11,453 production
-lines, its guard ceiling.
+sealed list behind `Declares` count toward the 16,453 production lines
+allowed for `worth-query-decl`.
 
 ## 1. Graph traversals and edge scans
 
