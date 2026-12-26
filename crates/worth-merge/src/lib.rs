@@ -11,23 +11,22 @@
 //!
 //! ```
 //! use worth_id::CommitId;
-//! use worth_merge::{reconcile_counter, CounterEvent, MergePlan, SignedDelta};
+//! use worth_merge::{reconcile_field, FieldOutcome, FieldSides, MergePlan, MergePolicy, Versions};
 //!
-//! // Two branches each ship from a stock of 100: one ships 20, the other 15.
-//! let event = |event, weight: i64| CounterEvent { event, weight: SignedDelta::from_i64(weight) };
-//! let merged = reconcile_counter(
-//!     SignedDelta::from_i64(100),
-//!     &vec![event(1, -20)],
-//!     &vec![event(2, -15)],
-//!     SignedDelta::from_i64(0),
-//!     SignedDelta::from_i64(i64::MAX),
-//! )
-//! .unwrap();
-//! assert_eq!(merged.to_i128(), Some(65));
+//! // Two branches ship 20 and 15 units from a stock of 100, including 5 shared units.
+//! let stock = FieldSides {
+//!     counts: Versions { base: 100, target: 80, source: 85 },
+//!     overlap: -5,
+//!     minimum: 0,
+//!     maximum: i64::MAX,
+//!     ..FieldSides::default()
+//! };
+//! let merged = reconcile_field(MergePolicy::MonotonicCounter, &stock);
+//! assert_eq!(merged, FieldOutcome::Count(70));
 //!
 //! let (base, target, source) = (CommitId::from_bytes([0; 32]), CommitId::from_bytes([1; 32]), CommitId::from_bytes([2; 32]));
 //! let mut plan = MergePlan::new(target, source, &[base]);
-//! plan.resolve(b"stock", &65i64.to_le_bytes()).unwrap();
+//! plan.resolve(b"stock", &70i64.to_le_bytes()).unwrap();
 //! assert!(plan.resolve(b"stock", &0i64.to_le_bytes()).is_err());
 //! ```
 
@@ -42,9 +41,9 @@ mod plan;
 
 pub use algebra::{
     check_all_bases_agree, check_effect_rewind, decide_naming, reconcile_additive_set,
-    reconcile_counter, reconcile_counts, reconcile_field, reconcile_lww, reconcile_prefer_richer,
-    shared_weight, CounterEvent, CustodyVerdict, FieldOutcome, FieldPresence, FieldSides, LwwWrite,
-    MergePolicy, NamingVerdict, RicherOutcome, SetEntry, Sign, SignedDelta, Versions, Winner,
+    reconcile_field, reconcile_lww, reconcile_prefer_richer, shared_weight, CustodyVerdict,
+    FieldOutcome, FieldPresence, FieldSides, LwwWrite, MergePolicy, NamingVerdict, RicherOutcome,
+    SetEntry, Versions, Winner,
 };
 pub use error::Error;
 pub use history::{

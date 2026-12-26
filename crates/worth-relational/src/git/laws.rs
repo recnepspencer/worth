@@ -10,8 +10,7 @@ use std::collections::BTreeMap;
 
 use worth_id::{Derivation, Domain};
 use worth_merge::{
-    reconcile_counts, reconcile_field, FieldOutcome, FieldPresence, FieldSides, LwwWrite, SetEntry,
-    SignedDelta, Versions,
+    reconcile_field, FieldOutcome, FieldPresence, FieldSides, LwwWrite, SetEntry, Versions,
 };
 use worth_value::{encode_column, Value};
 
@@ -46,10 +45,7 @@ pub(super) fn by_law(merge: AspectMerge, sides: Sides<'_>, overlap: i128) -> Dec
         FieldOutcome::Target => Ok(None),
         FieldOutcome::Source => Ok(Some(sides.2.as_ref().map(|atom| atom.cell().clone()))),
         FieldOutcome::Count(merged) => {
-            let value = merged.to_i128().and_then(|value| i64::try_from(value).ok());
-            let Some(value) = value else {
-                return (Err(ConflictKind::CounterOutOfRange), outcome);
-            };
+            let value = *merged;
             // When a shared increment leaves one side unchanged, compare
             // the same outcome as a base that kept that side directly.
             if count(sides.1.as_ref().map(Atom::cell)) == Some(value) {
@@ -100,9 +96,7 @@ fn field_outcome(
                 ..FieldSides::default()
             }
         }
-        AspectMerge::Counter { minimum, maximum } => {
-            return counted(sides, minimum, maximum, overlap)
-        }
+        AspectMerge::Counter { minimum, maximum } => counted(sides, minimum, maximum, overlap)?,
         AspectMerge::LastWriterWins => FieldSides {
             writes: versions(sides, write)?,
             ..FieldSides::default()
@@ -211,7 +205,7 @@ fn counted(
     minimum: i64,
     maximum: i64,
     overlap: i128,
-) -> Result<FieldOutcome, ConflictKind> {
+) -> Result<FieldSides, ConflictKind> {
     let read = |side: &Option<Atom>| count(side.as_ref().map(Atom::cell));
     let (Some(target), Some(source)) = (read(sides.1), read(sides.2)) else {
         return Err(ConflictKind::ModifyDelete);
@@ -221,12 +215,17 @@ fn counted(
     let Some(base) = read(sides.0) else {
         return Err(ConflictKind::BothModified);
     };
-    Ok(
-        match reconcile_counts(base, target, source, overlap, minimum, maximum) {
-            Some(value) => FieldOutcome::Count(SignedDelta::from_i64(value)),
-            None => FieldOutcome::CounterOutOfRange,
+    Ok(FieldSides {
+        counts: Versions {
+            base,
+            target,
+            source,
         },
-    )
+        overlap,
+        minimum,
+        maximum,
+        ..FieldSides::default()
+    })
 }
 
 /// The logical write a side holds: its stamp (the Lamport merge clock

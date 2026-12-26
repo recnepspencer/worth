@@ -9,18 +9,25 @@ impl Home {
         use crate::record_edit::Records;
         use worth_relational::{RefOp, RootDelta, SetSharingOp, Sharing, MAIN};
         const SPACE: &str = "worth.host.initial-sharing";
+        let needs_default = |root: &worth_relational::DbRoot| -> Result<bool, Error> {
+            let main = root.reference(MAIN)?;
+            Ok(!self.store().is_snapshot()
+                && main.is_live()
+                && main.sharing() == Sharing::Private
+                && main.movement_generation() == 0
+                && Records::new(root).get(SPACE, b"main")?.is_none())
+        };
+        // Attaching a snapshot or an isolated restore must never enter the writer.
+        if !needs_default(&*self.root()?)? {
+            return Ok(());
+        }
         let pass = admit::<SetSharingOp>(&self.shared.admission)?;
         let lanes = self.lanes(&[MAIN])?;
         self.publish(&pass, lanes, |root, limits| {
-            let mut records = Records::new(root);
-            let main = root.reference(MAIN)?;
-            if !main.is_live()
-                || records.get(SPACE, b"main")?.is_some()
-                || main.movement_generation() != 0
-                || main.sharing() != Sharing::Private
-            {
+            if !needs_default(root)? {
                 return Ok(None);
             }
+            let mut records = Records::new(root);
             let sharing = Sharing::Shared(protection);
             let row = self.sharing_write(root, MAIN, sharing, None, limits)?;
             records.write(SPACE, b"main", Some(vec![Value::Bool(true)]))?;

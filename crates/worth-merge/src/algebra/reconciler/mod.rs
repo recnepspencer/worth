@@ -6,8 +6,6 @@ mod additive_set_laws;
 mod all_bases;
 mod bytes_order;
 mod counter;
-mod counter_events;
-mod exact_sum;
 mod field;
 mod lww;
 #[cfg(verus_keep_ghost)]
@@ -16,8 +14,7 @@ mod prefer_richer;
 
 pub use additive_set::{reconcile_additive_set, SetEntry};
 pub use all_bases::check_all_bases_agree;
-pub use counter::{reconcile_counter, reconcile_counts, shared_weight};
-pub use counter_events::CounterEvent;
+pub use counter::shared_weight;
 pub use field::{reconcile_field, FieldOutcome, FieldSides, MergePolicy, Versions};
 pub use lww::{reconcile_lww, LwwWrite, Winner};
 pub use prefer_richer::{reconcile_prefer_richer, FieldPresence, RicherOutcome};
@@ -27,7 +24,6 @@ pub use prefer_richer::{reconcile_prefer_richer, FieldPresence, RicherOutcome};
 #[cfg(not(verus_keep_ghost))]
 impl Default for FieldSides {
     fn default() -> Self {
-        let zero = crate::SignedDelta::from_i64(0);
         let unwritten = || LwwWrite {
             stamp: 0,
             rank: 0,
@@ -37,11 +33,14 @@ impl Default for FieldSides {
             base: None,
             target: None,
             source: None,
-            base_count: zero,
-            target_events: Vec::new(),
-            source_events: Vec::new(),
-            minimum: zero,
-            maximum: zero,
+            counts: Versions {
+                base: 0,
+                target: 0,
+                source: 0,
+            },
+            overlap: 0,
+            minimum: 0,
+            maximum: 0,
             writes: Versions {
                 base: unwritten(),
                 target: unwritten(),
