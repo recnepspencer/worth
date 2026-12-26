@@ -224,6 +224,8 @@ impl FieldDecl {
 /// A type whose fields form one stored row shape.
 // v2-guard: law-trait
 pub trait WorthRow: Sized + 'static {
+    /// Settled rows have a separate reference and read surface.
+    type Kind: 'static;
     /// The persisted name, independent of the Rust type name. A field
     /// called `name` has its own typed handle `Self::NAME`.
     const ROW_NAME: &'static str;

@@ -1,0 +1,15 @@
+error[E0277]: the trait bound `<I as WorthIndex>::On: WorthEntity` is not satisfied
+ --> tests/suite/ui/plain_probe_on_projection.rs:9:25
+  |
+9 |     let _ = pin.probe::<I>(probe);
+  |                         ^ the trait `WorthEntity` is not implemented for `<I as WorthIndex>::On`
+  |
+note: required by a bound in `worth_query_host::read::access::<impl PinnedSnapshot<P>>::probe`
+ --> src/read/access.rs
+  |
+  |     pub fn probe<I: WorthIndex<On: WorthEntity>>(
+  |                                    ^^^^^^^^^^^ required by this bound in `worth_query_host::read::access::<impl PinnedSnapshot<P>>::probe`
+help: consider further restricting the associated type
+  |
+7 |     I: WorthIndex<On: WorthSettledRow>, <I as WorthIndex>::On: WorthEntity
+  |                                         ++++++++++++++++++++++++++++++++++

@@ -204,6 +204,11 @@ fn put_produced(out: &mut ColumnWriter, produced: &Produced) -> Result<(), Value
             out.write_tag_u8(2);
             out.write(reason)
         }
+        Ok((StoredDerivedOutput::Absent, rows)) if !rows.paths.is_empty() => {
+            out.write_tag_u8(7);
+            out.write(rows)?;
+            out.write(&rows.paths)
+        }
         Ok((StoredDerivedOutput::Absent, rows)) => {
             if rows.is_empty() {
                 out.write_tag_u8(3);
@@ -238,6 +243,16 @@ fn get_produced(input: &mut ColumnReader<'_>) -> Result<Produced, ValueError> {
             Ok((StoredDerivedOutput::Inline(input.read()?), rows))
         }
         6 => Ok((StoredDerivedOutput::Absent, read_rows(input)?)),
+        7 => {
+            let mut rows: crate::schema::Emissions = input.read()?;
+            rows.paths = input.read()?;
+            if rows.paths.is_empty() {
+                return Err(ValueError::NonCanonical {
+                    reason: "empty path observations",
+                });
+            }
+            Ok((StoredDerivedOutput::Absent, rows))
+        }
         _ => {
             return Err(ValueError::OutOfRange {
                 what: "derived output tag",

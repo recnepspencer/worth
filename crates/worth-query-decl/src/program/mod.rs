@@ -11,8 +11,10 @@ mod governance;
 mod kind;
 mod listed;
 mod parts;
+mod paths;
 mod policy;
 mod references;
+mod settled;
 mod storage;
 mod tables;
 mod uses;
@@ -21,7 +23,8 @@ mod whole_rows;
 pub use assembled::{Direction, ProgramDecl};
 pub use face::{Behind, FaceOf};
 pub use kind::{
-    Action, Effect, Entity, Index, Naming, Observed, Producer, Query, Record, Relation, Rule,
+    Action, Effect, Entity, Index, Naming, Observed, PathProducer, Producer, Query, Record,
+    Relation, Rule, Settled,
 };
 pub use listed::{Declares, Listed, Listing, Place};
 pub use parts::ProgramParts;
@@ -44,3 +47,8 @@ pub trait WorthProgram: 'static {
     /// authorized.
     fn authorization() -> BranchAuthorization;
 }
+
+pub use settled::{
+    DetailOf, DetailPayload, EndRef, JoinEnd, NoDetail, OpenOf, PathDecl, SettledDecl, SettledRef,
+    WorthPathProducer, WorthSettledRow,
+};

@@ -11,6 +11,8 @@ mod group;
 mod history;
 mod memo;
 mod preview;
+mod settled;
+pub use settled::{Gap, Incomplete, SettledPage, SettledView};
 mod surface;
 
 use std::marker::PhantomData;

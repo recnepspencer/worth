@@ -172,3 +172,68 @@ fn a_settled_witness_stands_for_the_authored_rows_behind_it() {
     world.act(|tx| tx.move_scope(world.parts[2], DENIED));
     assert!(world.view().entities(NOTICE, None).unwrap().is_empty());
 }
+
+#[test]
+fn authored_rows_without_a_producer_never_create_witness_records() {
+    let home = opened(Schema::builder().table(PART));
+    home.act(MAIN, one_of_each).unwrap();
+    assert_eq!(records(&home), 0);
+}
+
+#[test]
+fn a_path_waits_for_a_computed_field_before_publishing_its_row() {
+    use std::sync::{
+        atomic::{AtomicUsize, Ordering},
+        Arc,
+    };
+    let attempts = Arc::new(AtomicUsize::new(0));
+    let runs = attempts.clone();
+    let path = DerivedDecl::tracked(OUTPUT, move |reads, root| {
+        runs.fetch_add(1, Ordering::Relaxed);
+        let value = match reads
+            .path_field(root, MEETS)
+            .map(|cell| cell.and_then(|v| v.first().cloned()))
+        {
+            Ok(Some(value)) => value,
+            Ok(None) => return Ok(DerivedOutput::Absent),
+            Err(error) => Value::text(error.into_refusal()?),
+        };
+        reads.emit_witnessed(
+            PAIR,
+            InlineBytes::default(),
+            vec![(GAP, vec![value])],
+            BTreeSet::new(),
+        )?;
+        Ok(DerivedOutput::Absent)
+    })
+    .emits(PAIR)
+    .witnessed_rows();
+    let input = DerivedDecl::tracked(MEETS, |_, _| {
+        Ok(DerivedOutput::Inline(vec![Value::Int(42)]))
+    });
+    let home = opened(
+        Schema::builder()
+            .table(PART)
+            .table(PAIR)
+            .aspect(AspectDecl::field(OUTPUT, PART, FieldPolicy::Open))
+            .aspect(AspectDecl::field(MEETS, PART, FieldPolicy::Open))
+            .aspect(AspectDecl::field(GAP, PAIR, FieldPolicy::Open))
+            .derived(path)
+            .derived(input),
+    );
+    super::super::fixture::admit(&home, READER, OWNERS[0], &[Ability::Read]);
+    home.act(MAIN, |tx| tx.create(PART, 4, OWNERS[0])).unwrap();
+    let view = home.view(MAIN, READER, None).unwrap();
+    let rows = view.entities(PAIR, None).unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(
+        view.get(rows[0], GAP)
+            .unwrap()
+            .unwrap()
+            .field(0)
+            .unwrap()
+            .value(),
+        Some(&Value::Int(42))
+    );
+    assert!(attempts.load(Ordering::Relaxed) > 1);
+}

@@ -324,14 +324,21 @@ impl DerivedState {
     > {
         let mut ready = BTreeMap::new();
         for &node in nodes {
-            ready.insert(node, self.bound(node)?);
+            let prior = self
+                .graph
+                .peek(node)
+                .map_err(signal)?
+                .and_then(|p| p.as_ref().ok())
+                .filter(|(_, rows)| !rows.paths.is_empty())
+                .map(|(_, rows)| rows.clone());
+            ready.insert(node, (self.bound(node)?, prior));
         }
         Ok(move |node, reads: &mut GraphReads<'_>| {
-            let Some(compute) = ready.get(&node) else {
+            let Some((compute, prior)) = ready.get(&node) else {
                 let fault = ProducerFailure::Refused("unknown wave target".into());
                 return Ok((Err(fault), Probes::default()));
             };
-            compute(reads, Some(roots))
+            compute(reads, Some((roots.0, roots.1, prior.as_ref())))
         })
     }
 

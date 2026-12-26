@@ -152,3 +152,24 @@ fn reads(scope: ScopeKey) -> Grant {
     let rights = Rights::of(&[Ability::Read]);
     Grant::allow(id, READER, rights, GrantTarget::Scope(scope))
 }
+
+pub(super) fn observations(mask: usize) -> (usize, usize) {
+    let world = apart(false);
+    let granted: Vec<_> = OWNERS
+        .into_iter()
+        .enumerate()
+        .filter_map(|(n, scope)| (mask & (1 << n) != 0).then_some(scope))
+        .collect();
+    world.admit(&granted);
+    let watch = world.home.subscribe(MAIN, READER).unwrap();
+    watch
+        .narrow(worth_relational::WatchFootprint::new().with(PAIR, GAP))
+        .unwrap();
+    world.act(|tx| meet(tx, world.parts, 7));
+    let (changes, lagged) = super::fixture::told(&watch);
+    assert_eq!(lagged, 0);
+    (
+        world.view().entities(PAIR, None).unwrap().len(),
+        changes.len(),
+    )
+}

@@ -60,7 +60,7 @@ pub(super) enum Held {
 }
 
 /// One principal's live view of one declared query on one branch.
-pub struct Live<P, Q: WorthQuery, F = Unfolded> {
+pub struct Live<P, Q, F = Unfolded> {
     id: LiveId,
     changes: Changes,
     demand: Arc<Demand>,
@@ -162,7 +162,7 @@ impl<P, Q: WorthQuery, F: Paged> Live<P, Q, F> {
     /// poll, and the first after the principal's posture moved, evaluate
     /// at once.
     pub fn poll(&mut self) -> Result<PageFrame<Q::From>, Error> {
-        self.drive(super::delta::evaluate_page::<P, Q>)
+        self.evaluate(super::delta::evaluate_page::<P, Q>)
     }
 }
 
@@ -182,7 +182,7 @@ pub(super) type Evaluate<D> =
 
 impl<P, Q: WorthQuery, F> Live<P, Q, F> {
     /// Authority moves and first reads bypass pacing.
-    pub(super) fn drive<R, D>(
+    pub(super) fn evaluate<R, D>(
         &mut self,
         evaluate: Evaluate<Frame<R, D>>,
     ) -> Result<Frame<R, D>, Error> {
@@ -191,11 +191,9 @@ impl<P, Q: WorthQuery, F> Live<P, Q, F> {
         if first && self.admitted.fold().is_some() {
             self.watch()?;
         }
-        let cursor = &mut self.changes.cursor;
-        cursor.core().admit(FrontDoorOp::Live)?;
-        let moved = cursor.poll()?;
+        let (moved, plan) = Self::drive(&mut self.changes, first, awaiting)?;
         self.admitted.adopt(moved);
-        let plan = plan_poll(first, awaiting && moved.any(), moved.any(), moved.posture());
+        let cursor = &self.changes.cursor;
         let audience = (cursor.core().clone(), cursor.branch(), cursor.reader());
         self.demand.poll(&audience.0, plan, || {
             self.evaluations += 1;
@@ -321,4 +319,21 @@ pub(super) fn advance<P, Q: WorthQuery, T>(
         .admitted
         .update(pinned, &matcher, state.params, state.seen)?;
     Ok((snapshot, posture, then))
+}
+
+impl<P, Q, F> Live<P, Q, F> {
+    /// Ordinary and settled pages observe one cursor transition before
+    /// consulting the same pacing rule, including authority-only moves.
+    pub(super) fn drive(
+        changes: &mut Changes,
+        first: bool,
+        awaiting: bool,
+    ) -> Result<(super::cursor::Moved, crate::kernel::PollPlan), Error> {
+        changes.cursor.core().admit(FrontDoorOp::Live)?;
+        let moved = changes.cursor.poll()?;
+        Ok((
+            moved,
+            plan_poll(first, awaiting && moved.any(), moved.any(), moved.posture()),
+        ))
+    }
 }

@@ -22,6 +22,20 @@ MODEL = "WitnessRelease.lean"
 
 # (label, production text (exactly once), mutant text)
 MUTANTS: list[tuple[str, str, str]] = [
+    ("coverage only beside hits", "let _ := hits", "if hits = 0 then [] else"),
+    ("drop failed descendants", "some .ancestor => [.ancestor]", "some .ancestor => []"),
+    ("publish a wait", ".waiting then none", ".waiting then some .refused"),
+    ("skip a stand-in", "p.standIn.all read\n", "true\n"),
+    ("require only one witness", "p.witnesses.all read && p.standIn.all read\n", "p.witnesses.any read && p.standIn.all read\n"),
+    ("use a private recipe", "then some p.box", "then some p.recipe"),
+    ("omit a released box", "recipe := 0", "recipe := 0, box := 0"),
+    ("a hidden refusal rejects the commit", "if ps.length ≤ budget then",
+     "if ps.length ≤ budget ∧ !(ps.any fun p => p.status == .refused) then"),
+    ("a callback learns the number of paths", "(p, result p)",
+     "(p, result {p with box := p.box + ps.length})"),
+    ("make one readable witness sufficient", "p.witnesses.all read && p.standIn.all read\n",
+     "p.witnesses.all read || p.standIn.all read\n"),
+    ("wake for hidden births", "decide (disclose read before ≠ disclose read ps)", "decide (before.length ≠ ps.length)"),
     ("the head is asked about the pinned partition",
      "head.reads ((head.at e).getD pinned)\n", "head.reads pinned\n"),
     ("a witness is skipped when the posture is unchanged",

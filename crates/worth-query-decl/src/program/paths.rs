@@ -1,0 +1,100 @@
+//! Only an authored, open route may determine the presence of a path.
+use super::assemble::Catalog;
+use crate::{Error, FieldDecl, FieldId, FieldPolicy, GraphLaw, IndexKind, RowScope};
+
+pub(super) fn check(catalog: &Catalog<'_>) -> Result<(), Error> {
+    let parts = catalog.parts;
+    for row in parts.settled {
+        row.layout().check_tables()?;
+        if parts
+            .path_producers
+            .iter()
+            .filter(|path| path.row == *row)
+            .count()
+            != 1
+        {
+            return Err(Error::invalid(
+                row.name(),
+                "a settled row needs exactly one producer",
+            ));
+        }
+    }
+    for path in parts.path_producers {
+        let name = path.name();
+        let invalid = |why| Error::invalid(name, why);
+        let field = |id: FieldId| {
+            let entity = catalog.entity(name, id.row())?;
+            let decl = entity
+                .field_decls()
+                .get(id.index())
+                .ok_or_else(|| invalid("unknown path field"))?;
+            if entity.scope() != RowScope::Branch || decl.shape().policy() != FieldPolicy::Open {
+                return Err(invalid("paths read only open branch fields"));
+            }
+            Ok(decl)
+        };
+        let reference = |decl: &FieldDecl, target| {
+            let shape = decl.shape();
+            !shape.is_optional()
+                && shape.target() == Some(target)
+                && shape.policy() == FieldPolicy::Open
+        };
+        if path.max_depth > 64 || !parts.settled.contains(&path.row) {
+            return Err(invalid(
+                "paths require a declared settled row and depth at most 64",
+            ));
+        }
+        let container = path.inward.to();
+        if !parts.relations.contains(&path.inward)
+            || !path.inward.graph_laws().iter().any(|law| {
+                matches!(
+                    law,
+                    GraphLaw::Cardinality {
+                        max_out: Some(1),
+                        ..
+                    }
+                )
+            })
+            || catalog.entity(name, container)?.scope() != RowScope::Branch
+            || !reference(field(path.root)?, container)
+        {
+            return Err(invalid(
+                "the root and single-target inward relation must reach the same container",
+            ));
+        }
+        let step = catalog.entity(name, path.inward.from())?;
+        if step.scope() != RowScope::Branch
+            || !parts.indexes.contains(&path.steps)
+            || path.steps.on() != step.name()
+            || !matches!(path.steps.kind(), IndexKind::Ordered { fields: [key] }
+                if step.field_decls().get(usize::from(*key)).is_some_and(|d| reference(d, container)))
+        {
+            return Err(invalid(
+                "steps need an ordered index on their open container reference",
+            ));
+        }
+        let fields = path.row.layout().field_decls();
+        if !fields
+            .get(usize::from(path.row.partition()))
+            .is_some_and(|d| reference(d, path.root.row()))
+            || fields
+                .iter()
+                .any(|d| d.shape().policy() != FieldPolicy::Open)
+        {
+            return Err(invalid("a path has open fields partitioned by its root"));
+        }
+        for &read in path.reads {
+            field(read)?;
+        }
+        for input in path.linked {
+            if !parts.relations.contains(input.relation())
+                || input.back().is_some()
+                || input.field().row() != input.end()
+                || !field(input.field())?.is_public_projection()
+            {
+                return Err(invalid("a path link requires a released projection"));
+            }
+        }
+    }
+    Ok(())
+}

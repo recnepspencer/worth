@@ -86,7 +86,7 @@ pub(super) fn bind_emissions(catalog: &mut Catalog) -> Result<(), Error> {
             parents.insert(table, output.table());
         }
     }
-    check_witnessed(catalog)?;
+    let witnessed = check_witnessed(catalog)?;
     for (table, &output) in &catalog.emitted {
         let mut next = table;
         for _ in 0..=parents.len() {
@@ -97,6 +97,11 @@ pub(super) fn bind_emissions(catalog: &mut Catalog) -> Result<(), Error> {
                 return Err(Error::Schema("producer subject cycle"));
             }
             next = parent;
+        }
+        // A writer may own a disclosure class, but its witnessed outputs
+        // have no inherited owner edge. Their entire witness set governs access.
+        if witnessed.contains(table) {
+            continue;
         }
         // One inherited edge goes directly to the authored class owner,
         // even through several levels of emitted subjects.
@@ -143,7 +148,9 @@ pub(super) fn bind_emissions(catalog: &mut Catalog) -> Result<(), Error> {
 /// What else could tell a reader of a settled row it may not see: an edge
 /// or a unique key on it, a grant through a disclosure class, or an authored
 /// writer's row beneath it.
-fn check_witnessed(catalog: &Catalog) -> Result<(), Error> {
+fn check_witnessed(
+    catalog: &Catalog,
+) -> Result<std::collections::BTreeSet<worth_id::TableId>, Error> {
     let mut settled = std::collections::BTreeSet::new();
     for decl in catalog.derived.iter().filter(|decl| decl.witnessed) {
         if decl.emits.is_empty()
@@ -175,5 +182,5 @@ fn check_witnessed(catalog: &Catalog) -> Result<(), Error> {
             "a settled row has no class, relation, unique key or authored child",
         ));
     }
-    Ok(())
+    Ok(settled)
 }

@@ -225,7 +225,7 @@ pub trait SnapshotRead<P>: sealed::Source<P> {
     }
 
     /// As [`PinnedSnapshot::search`].
-    fn search<I: WorthIndex>(
+    fn search<I: WorthIndex<On: WorthEntity>>(
         &self,
         terms: &[&str],
         limit: usize,
@@ -237,7 +237,10 @@ pub trait SnapshotRead<P>: sealed::Source<P> {
     }
 
     /// As [`PinnedSnapshot::probe`].
-    fn probe<I: WorthIndex>(&self, probe: &IndexProbe) -> Result<Vec<DisclosedEntity<I::On>>, Error>
+    fn probe<I: WorthIndex<On: WorthEntity>>(
+        &self,
+        probe: &IndexProbe,
+    ) -> Result<Vec<DisclosedEntity<I::On>>, Error>
     where
         P: Declares<Index, I>,
     {

@@ -341,6 +341,9 @@ fn check_producer(catalog: &Catalog<'_>, producer: &ProducerDecl) -> Result<(), 
         ));
     }
     for &row in producer.read_set() {
+        if !producer.is_required() && catalog.parts.settled.iter().any(|d| d.name() == row) {
+            continue;
+        }
         catalog.row(producer.name(), row)?;
     }
     if let Some(memo) = producer.memo_footprint() {

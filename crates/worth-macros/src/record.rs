@@ -18,7 +18,7 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     let version = attrs.version()?;
     let ident = &input.ident;
     let indexes = field_index::take(&name, &mut fields, false)?.builder();
-    let row = emit_row(ident, &name, version, &mut fields)?;
+    let row = emit_row(ident, &name, version, &mut fields, false)?;
     let (placement, aspect) = match attrs.take("aspect_of")? {
         Some(entry) => {
             for extra in ["scope", "key"] {

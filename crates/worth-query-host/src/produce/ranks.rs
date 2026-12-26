@@ -179,6 +179,7 @@ impl ProducerRegistry {
                     DerivedDecl::rank_index(table, field, source.shape().policy());
                 // Program names are unique across entities and producers.
                 let index = ProducedOutput {
+                    meter: None,
                     producer: subject,
                     table,
                     aspect,

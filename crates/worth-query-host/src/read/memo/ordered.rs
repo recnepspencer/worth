@@ -70,7 +70,7 @@ impl Evidence {
 
 impl<P> PinnedSnapshot<P> {
     /// One demand of a batch, on whichever worker runs it.
-    fn settled<W: WorthProducer>(
+    fn settle_reading<W: WorthProducer>(
         &self,
         work: &Work,
         inherited: Inherited,
@@ -152,7 +152,7 @@ impl<P> Confined<'_, P> {
             }
             let run = |work: &Work, (at, reading, item, slot): &(usize, Reading<'_>, &T, Slot)| {
                 let _entered = forked.enter();
-                root.settled::<W>(work, inherited.clone(), *reading, slot, |confined| {
+                root.settle_reading::<W>(work, inherited.clone(), *reading, slot, |confined| {
                     produce(confined, work, item)
                 })
                 .map_err(|error| Refused::at(*at, error))

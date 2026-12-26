@@ -64,7 +64,12 @@ pub(super) fn bind(catalog: &mut Catalog) -> Result<(), Error> {
         let mut direct: BTreeSet<_> = (catalog.emitted.get(&table).into_iter().copied()).collect();
         let mut emitted = BTreeSet::new();
         for input in &decl.linked_inputs {
-            emitted.extend(admit(catalog, table, input)?);
+            let source = if let Some(path) = decl.path_inputs() {
+                aspect_table(catalog, path.members)?
+            } else {
+                table
+            };
+            emitted.extend(admit(catalog, source, input)?);
         }
         if !emitted.is_empty() {
             if decl.terminal.is_some() || !matches!(decl.order, Order::Unranked) {

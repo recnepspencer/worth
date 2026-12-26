@@ -30,6 +30,8 @@ pub(crate) enum PlannedName {
 
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub(crate) struct Emissions {
+    /// Per-path observations are graph state, never fields on a disclosed row.
+    pub(crate) paths: BTreeMap<InlineBytes, InlineBytes>,
     pub(crate) rows: BTreeMap<Local, BTreeMap<u32, StoredCell>>,
     pub(crate) links: BTreeSet<(u32, (EmittedEndpoint, EmittedEndpoint))>,
     pub(crate) names: BTreeMap<Local, PlannedName>,
@@ -51,6 +53,7 @@ impl WorthBinaryValue for Emissions {
     }
     fn decode(input: &mut ColumnReader<'_>) -> Result<Self, Error> {
         Ok(Self {
+            paths: BTreeMap::new(),
             rows: input.read()?,
             links: input.read()?,
             names: input.read()?,

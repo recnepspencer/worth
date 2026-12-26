@@ -24,7 +24,11 @@ pub(super) fn claim_tables(parts: &ProgramParts) -> Result<(), Error> {
     let records = (parts.records.iter())
         .filter(|record| matches!(record.placement(), RecordPlacement::Keyed { .. }))
         .map(|record| (record.table(), record.name()));
-    for (table, name) in entities.chain(edges).chain(records) {
+    for (table, name) in entities
+        .chain(parts.settled.iter().map(|s| (s.layout().table(), s.name())))
+        .chain(edges)
+        .chain(records)
+    {
         if let Some(first) = tables.insert(table, name.to_owned()) {
             return Err(Error::TableCollision {
                 first,

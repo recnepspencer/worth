@@ -43,6 +43,7 @@ mod suite {
     mod reference_posture;
     mod relation_rule_assembly;
     mod relation_rules;
+    mod settled_paths;
     mod spatial_graph_program;
     mod storage_laws;
     mod table_collisions;

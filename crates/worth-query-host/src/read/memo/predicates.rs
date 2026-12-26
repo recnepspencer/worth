@@ -15,6 +15,23 @@ use crate::query::{self, Cursor, Matcher, QueryCall, QueryPage, Window};
 use crate::schema::{EntityLayout, IndexPlan, Predicate};
 
 impl<P> Confined<'_, P> {
+    pub fn settled<I: WorthIndex<On: worth_query_decl::WorthSettledRow>>(
+        &self,
+        probe: &IndexProbe,
+    ) -> Result<crate::SettledPage<I::On>, Error>
+    where
+        P: Declares<Index, I>,
+    {
+        self.call.read(|| {
+            self.admit_query(I::INDEX.on())?;
+            let name = I::INDEX.name();
+            self.track(
+                Selector::Spatial(name),
+                spatial_operands(name, probe)?,
+                self.snapshot.settled::<I>(probe),
+            )
+        })
+    }
     /// The first page of a declared query. A row or relation reading
     /// must opt in with [`Reading::with_queries`](super::Reading::with_queries).
     pub fn query<Q: WorthQuery>(&self, query: Q) -> Result<QueryPage<Q::From>, Error>
@@ -189,6 +206,23 @@ pub(super) fn valid(
                 let watch = layout.slots.iter().fold(WatchFootprint::new(), |w, slot| {
                     w.with(layout.table, slot.aspect)
                 });
+                if let Some(path) = core
+                    .program
+                    .parts()
+                    .path_producers
+                    .iter()
+                    .find(|p| p.row.layout().table() == index.table)
+                {
+                    for bytes in &operands {
+                        let (key, _): (Value, Value) =
+                            decode_admitted(bytes, DecodeBudget::STORED)?;
+                        if super::super::settled::coverage(views[0], path.name(), &key)?
+                            != super::super::settled::coverage(views[1], path.name(), &key)?
+                        {
+                            return Ok(false);
+                        }
+                    }
+                }
                 let regions = operands
                     .into_iter()
                     .map(|bytes| {

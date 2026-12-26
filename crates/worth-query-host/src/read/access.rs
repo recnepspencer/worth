@@ -168,7 +168,7 @@ impl<P> PinnedSnapshot<P> {
     }
 
     /// The `limit` best rows of BM25 index `I` for `terms`.
-    pub fn search<I: WorthIndex>(
+    pub fn search<I: WorthIndex<On: WorthEntity>>(
         &self,
         terms: &[&str],
         limit: usize,
@@ -180,7 +180,7 @@ impl<P> PinnedSnapshot<P> {
     }
 
     /// The disclosed rows that index `I` answers for `probe`, in entity order.
-    pub fn probe<I: WorthIndex>(
+    pub fn probe<I: WorthIndex<On: WorthEntity>>(
         &self,
         probe: &IndexProbe,
     ) -> Result<Vec<DisclosedEntity<I::On>>, Error>

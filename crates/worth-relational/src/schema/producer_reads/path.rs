@@ -1,0 +1,196 @@
+//! Path traversal records the global membership region and follows single
+//! inward edges. Only witnessed producers may traverse across classes.
+use super::{DerivedReads, Fault, ProbeRows, Unproduced};
+use crate::rows::{aspect_key, out_range};
+use crate::schema::IndexQuery;
+use std::sync::Arc;
+use worth_id::{EntityId, SchemaAspectId};
+use worth_value::Value;
+
+impl Unproduced {
+    /// A pending input has no publishable result. Keep its graph wait intact.
+    pub fn into_refusal(self) -> Result<String, Self> {
+        match self.0 {
+            Fault::Refused(reason) => Ok(reason),
+            Fault::Pending(_) => Err(self),
+        }
+    }
+}
+
+impl DerivedReads<'_, '_> {
+    fn path_access(&mut self) -> Result<(), Unproduced> {
+        if !self
+            .schema
+            .producer(self.output)
+            .is_some_and(|(_, d)| d.witnessed)
+        {
+            return Err(self.undisclosed_link());
+        }
+        Ok(())
+    }
+
+    pub fn path_field(
+        &mut self,
+        entity: EntityId,
+        aspect: SchemaAspectId,
+    ) -> Result<Option<Arc<[Value]>>, Unproduced> {
+        self.path_access()?;
+        let allowed = self
+            .schema
+            .producer(self.output)
+            .and_then(|(_, decl)| decl.path_inputs())
+            .is_some_and(|path| {
+                path.fields.contains(&aspect) || (entity == self.subject && aspect == path.start)
+            });
+        if !allowed && entity != self.subject {
+            return Err(self.undisclosed_link());
+        }
+        self.path_value(entity, aspect)
+    }
+
+    fn path_value(
+        &mut self,
+        entity: EntityId,
+        aspect: SchemaAspectId,
+    ) -> Result<Option<Arc<[Value]>>, Unproduced> {
+        if self.admit_fields(aspect).is_err()
+            || !self
+                .schema
+                .aspect(aspect)
+                .is_ok_and(|a| a.table() == entity.table())
+        {
+            return Err(self.undisclosed_link());
+        }
+        let Some(place) = self.placement(entity)? else {
+            return Ok(None);
+        };
+        let Some(cell) = self.tracked(&aspect_key(place, entity, aspect))? else {
+            return Ok(None);
+        };
+        self.values(&cell).map(Some)
+    }
+
+    pub fn path_linked(
+        &mut self,
+        from: EntityId,
+        input: crate::schema::LinkedInput,
+    ) -> Result<Option<Value>, Unproduced> {
+        self.path_access()?;
+        if !self.schema.declares_input(self.output, input)
+            || input.back.is_some()
+            || !self
+                .schema
+                .relation(input.relation)
+                .is_ok_and(|r| r.from() == from.table())
+        {
+            return Err(self.undisclosed_link());
+        }
+        let Some(target) = self.sole(&out_range(from, input.relation))? else {
+            return Ok(None);
+        };
+        Ok(self
+            .path_value(target, input.field)?
+            .and_then(|cell| cell.first().cloned()))
+    }
+    pub fn path_inner(
+        &mut self,
+        from: EntityId,
+        kind: u32,
+    ) -> Result<Option<EntityId>, Unproduced> {
+        if !self
+            .schema
+            .producer(self.output)
+            .and_then(|(_, d)| d.path_inputs())
+            .is_some_and(|p| p.inward == kind)
+        {
+            return Err(self.undisclosed_link());
+        }
+        self.sole(&out_range(from, kind))
+    }
+
+    pub fn path_members(
+        &mut self,
+        witness: Option<EntityId>,
+        aspect: SchemaAspectId,
+        query: IndexQuery,
+    ) -> Result<Vec<EntityId>, Unproduced> {
+        let Some(path) = self
+            .schema
+            .producer(self.output)
+            .and_then(|(_, d)| d.path_inputs())
+        else {
+            return Err(self.undisclosed_link());
+        };
+        if (witness.is_none() && path.members != aspect) || self.admit_fields(aspect).is_err() {
+            return Err(self.undisclosed_link());
+        }
+        let owner = if let Some(witness) = witness {
+            let classes = self.schema.classes();
+            let owner = if let Some(child) = classes.child(witness.table()) {
+                self.sole(&out_range(witness, child.via))?
+            } else {
+                Some(witness)
+            };
+            let table = self
+                .schema
+                .aspect(aspect)
+                .map_err(|_| self.undisclosed_link())?
+                .table();
+            if owner.is_none()
+                || self.schema.classes().child(table).map(|c| c.owner) != owner.map(|id| id.table())
+            {
+                return Err(self.undisclosed_link());
+            }
+            owner
+        } else {
+            None
+        };
+        let mut ids = Vec::new();
+        let Some(probe) = self.probe.as_mut() else {
+            return Err(self.undisclosed_link());
+        };
+        let region = probe(
+            owner,
+            aspect,
+            query,
+            u64::MAX,
+            ProbeRows::All(&mut ids, None),
+        )
+        .map_err(|e| {
+            if let crate::Error::Store(fault) = e {
+                self.unavailable(std::sync::Arc::new(fault))
+            } else {
+                self.refuse_standing("invalid path membership probe")
+            }
+        })?;
+        let read = self.reads.region(self.source, region);
+        self.record(read)?;
+        Ok(ids)
+    }
+}
+
+use worth_value::InlineBytes;
+impl DerivedReads<'_, '_> {
+    /// A prior observation can only be reused after replaying its tracked reads.
+    pub fn path_observation(&self, key: &InlineBytes) -> Option<InlineBytes> {
+        self.prior?.paths.get(key).cloned()
+    }
+    pub fn observe_path(
+        &mut self,
+        key: InlineBytes,
+        observation: InlineBytes,
+    ) -> Result<(), Unproduced> {
+        self.path_access()?;
+        self.emitted.paths.insert(key, observation);
+        Ok(())
+    }
+    pub fn retracted_paths(&self) -> usize {
+        self.prior.map_or(0, |prior| {
+            prior
+                .rows
+                .keys()
+                .filter(|k| !self.emitted.rows.contains_key(k))
+                .count()
+        })
+    }
+}

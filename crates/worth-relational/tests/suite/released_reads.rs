@@ -188,3 +188,45 @@ fn a_gate_follows_only_released_links_to_public_projections() {
         "its own row or the projected row holds",
     );
 }
+
+#[test]
+fn only_a_released_field_can_feed_a_witnessed_path() {
+    let paths = include_str!(
+        "../../../../proofs/lean/composition/witnessed_settlement/WitnessRelease.lean"
+    );
+    let expected = super::stored_value_conformance::lean_vector(paths, "projectionVector");
+    let admission = [SIZE, COST].map(|field| {
+        let input = LinkedInput {
+            relation: 6,
+            back: None,
+            field,
+        };
+        let producer = DerivedDecl::tracked(DRAWN, |_, _| Ok(DerivedOutput::Absent))
+            .emits(TableId::new(35))
+            .witnessed_rows();
+        u64::from(
+            tables()
+                .table(TableId::new(35))
+                .relation(sole(6, USE, STATE, None))
+                .derived(producer.linked_input(input))
+                .build()
+                .is_ok(),
+        )
+    });
+    assert_eq!(admission.as_slice(), expected);
+}
+
+#[test]
+fn a_witnessed_producer_cannot_emit_its_own_subject_table() {
+    let writer = DerivedDecl::tracked(SOLVED, |_, _| Ok(DerivedOutput::Absent))
+        .emits(PART)
+        .witnessed_rows();
+    refused(
+        Schema::builder()
+            .table(PART)
+            .aspect(AspectDecl::field(SOLVED, PART, FieldPolicy::Open))
+            .derived(writer)
+            .build(),
+        "producer subject cycle",
+    );
+}

@@ -138,6 +138,30 @@ impl<P: WorthProgram> HomeBuilder<P> {
         self
     }
 
+    /// Settle one row per reached path. Returning None prunes the subtree.
+    #[must_use]
+    pub fn produce_paths<W>(
+        mut self,
+        decide: impl Fn(
+                &mut crate::PathReads<'_, W>,
+                crate::PathStep<'_, W>,
+            ) -> Result<Option<crate::Reached<W>>, Unproduced>
+            + Send
+            + Sync
+            + 'static,
+    ) -> Self
+    where
+        W: worth_query_decl::WorthPathProducer<
+            Row: worth_query_decl::WorthSettledRow<Detail = worth_query_decl::NoDetail>,
+        >,
+        P: Declares<worth_query_decl::PathProducer, W>
+            + Declares<worth_query_decl::Settled, W::Row>
+            + Declares<Entity, W::Step>,
+    {
+        self.producers.paths::<W>(decide);
+        self
+    }
+
     /// Registers `produce` as required producer `W`, settled over every
     /// row of `E` inside each commit that changes what it reads. Its
     /// refusal refuses that commit.
@@ -186,6 +210,10 @@ impl<P: WorthProgram> HomeBuilder<P> {
     /// read its subject and every witness it names, and to nobody else. The
     /// scalar output is disclosed with the subject alone, so it must tell
     /// nothing of the rows.
+    ///
+    /// The existing multi-owner disclosure suite joins three independent
+    /// authored rows without a containment path. Keep this door hidden until
+    /// the pair join can express that fixture without inventing hierarchy.
     #[doc(hidden)]
     #[must_use]
     pub fn produce_witnessed_rows<W, E>(

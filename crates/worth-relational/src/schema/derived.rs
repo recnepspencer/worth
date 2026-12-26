@@ -23,6 +23,19 @@ type Producer = Arc<
 type Fixed =
     Arc<dyn Fn(EntityId, &[Option<&[Value]>]) -> Result<DerivedOutput, String> + Send + Sync>;
 
+/// Structural path inputs bound to a witnessed writer at open.
+// v2-guard: plain-data
+#[derive(Clone)]
+pub struct PathInputs {
+    pub start: SchemaAspectId,
+    pub members: SchemaAspectId,
+    pub inward: u32,
+    pub row_version: u16,
+    pub depth: u16,
+    pub partition: u16,
+    pub fields: BTreeSet<SchemaAspectId>,
+}
+
 /// One tier-one materialized output.
 #[derive(Clone)]
 pub struct DerivedDecl {
@@ -39,6 +52,7 @@ pub struct DerivedDecl {
     pub(super) awaits: BTreeSet<SchemaAspectId>,
     pub(crate) disclose: bool,
     pub(crate) witnessed: bool,
+    pub(super) path: Option<Arc<PathInputs>>,
     pub(super) partitions: Vec<(TableId, SchemaAspectId)>,
     pub(crate) indexed: u8,
     pub(super) automatic: bool,
@@ -48,6 +62,17 @@ pub struct DerivedDecl {
 }
 
 impl DerivedDecl {
+    /// The membership region and callback fields are part of recovery identity.
+    #[must_use]
+    pub fn paths(mut self, inputs: PathInputs) -> Self {
+        self.path = Some(Arc::new(inputs));
+        self.witnessed_rows().reads_authored_indexes()
+    }
+
+    pub fn path_inputs(&self) -> Option<&PathInputs> {
+        self.path.as_deref()
+    }
+
     /// Deployment version of the computation that materializes this output.
     pub fn version(&self) -> u16 {
         self.version
@@ -126,6 +151,7 @@ impl DerivedDecl {
             awaits: BTreeSet::new(),
             disclose: false,
             witnessed: false,
+            path: None,
             partitions: Vec::new(),
             indexed: 0,
             automatic: false,

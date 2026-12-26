@@ -7,7 +7,9 @@ use syn::parse::{Parse, ParseStream};
 use syn::punctuated::Punctuated;
 use syn::{bracketed, Error, Ident, LitInt, LitStr, Result, Token, Type, Visibility};
 
-const LISTS: [&str; 14] = [
+const LISTS: [&str; 16] = [
+    "settled",
+    "path_producers",
     "entities",
     "records",
     "relations",
@@ -228,6 +230,8 @@ pub(crate) fn expand(program: Program) -> Result<TokenStream> {
             .find(|(seen, _)| seen == key)
             .map_or(&[][..], |(_, types)| types.as_slice())
     };
+    let settled = list("settled");
+    let path_producers = list("path_producers");
     let entities = list("entities");
     let records = list("records");
     let relations = list("relations");
@@ -246,6 +250,8 @@ pub(crate) fn expand(program: Program) -> Result<TokenStream> {
     // stands in for another kind it also implements.
     let program = &ident;
     let declared: Vec<(Ident, &Type)> = [
+        ("Settled", settled),
+        ("PathProducer", path_producers),
         ("Entity", entities),
         ("Record", records),
         ("Relation", relations),
@@ -310,6 +316,8 @@ pub(crate) fn expand(program: Program) -> Result<TokenStream> {
             const NAME: &'static str = #name;
             const VERSION: u16 = #version;
             const PARTS: ::worth_query_decl::ProgramParts = ::worth_query_decl::ProgramParts::new()
+                .settled(&[#(<#settled as ::worth_query_decl::WorthSettledRow>::SETTLED),*])
+                .path_producers(&[#(<#path_producers as ::worth_query_decl::WorthPathProducer>::PATHS),*])
                 .entities(&[#(<#entities as ::worth_query_decl::WorthEntity>::ENTITY),*])
                 .records(&[#(<#records as ::worth_query_decl::WorthRecord>::RECORD),*])
                 .relations(&[#(<#relations as ::worth_query_decl::WorthRelation>::RELATION),*])
