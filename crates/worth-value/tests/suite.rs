@@ -14,6 +14,7 @@ mod suite {
     mod decode_budget;
     mod fingerprint_folds;
     mod footprint;
+    mod footprint_coalescing;
     mod footprint_resolution;
     mod hybrid_key_wrap;
     mod opaque_writes;

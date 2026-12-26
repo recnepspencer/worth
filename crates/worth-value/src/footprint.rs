@@ -1,4 +1,5 @@
 //! Scheduling declarations for a ranked item. Coordinates are closed.
+mod coalesce;
 mod directory;
 mod extent;
 mod overlap;
@@ -12,16 +13,24 @@ use worth_id::EntityId;
 
 const BOX_COUNT: &str = "spatial footprint box count";
 
+/// Spatial extents carry an optional scope, an equality partition key such
+/// as the floor of `spatial(floor; area)`. Distinct scopes never overlap.
+/// An unscoped extent may meet any scope.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Footprint {
     SpatialBox3D {
+        scope: Option<u64>,
         min: [f64; 3],
         max: [f64; 3],
     },
     /// Union of closed boxes, including the empty union. Conversion to a
     /// ranked image normalizes signed zeros, sorts and removes duplicates.
-    /// The input limit is [Self::MAX_SPATIAL_BOXES] before deduplication.
-    SpatialBoxes3D(Vec<([f64; 3], [f64; 3])>),
+    /// More than [Self::MAX_SPATIAL_BOXES] valid boxes coalesce into at
+    /// most that many hulls, each containing one or more input boxes.
+    SpatialBoxes3D {
+        scope: Option<u64>,
+        boxes: Vec<([f64; 3], [f64; 3])>,
+    },
     Interval {
         low: i64,
         high: i64,
@@ -52,17 +61,12 @@ impl Footprint {
         mut self,
         references: impl IntoIterator<Item = EntityId>,
     ) -> RankedFootprint {
-        if let Self::SpatialBoxes3D(boxes) = &mut self
-            && boxes.len() <= Self::MAX_SPATIAL_BOXES
+        // Invalid boxes stay as given so validation names them.
+        if let Self::SpatialBoxes3D { boxes, .. } = &mut self
+            && boxes.iter().all(|(min, max)| valid(min, max))
         {
-            for (min, max) in boxes.iter_mut() {
-                for x in min.iter_mut().chain(max) {
-                    // Canonicalize -0.0 before choosing a duplicate to keep.
-                    *x += 0.0;
-                }
-            }
-            boxes.sort_unstable_by_key(|&(min, max)| FootprintBounds::spatial(min, max));
-            boxes.dedup();
+            coalesce::canonical(boxes);
+            coalesce::coalesce(boxes, Self::MAX_SPATIAL_BOXES);
         }
         RankedFootprint {
             extent: self,
@@ -70,6 +74,12 @@ impl Footprint {
             resolution: Vec::new(),
         }
     }
+}
+
+fn valid(min: &[f64; 3], max: &[f64; 3]) -> bool {
+    min.iter()
+        .zip(max)
+        .all(|(l, h)| l.is_finite() && h.is_finite() && l <= h)
 }
 
 impl From<Footprint> for RankedFootprint {
@@ -82,23 +92,15 @@ impl RankedFootprint {
     /// The same closed-coordinate contract applies to live projections
     /// and to images admitted from storage.
     pub fn validate(&self) -> Result<(), &'static str> {
-        let valid = |min: &[f64; 3], max: &[f64; 3]| {
-            min.iter()
-                .zip(max)
-                .all(|(l, h)| l.is_finite() && h.is_finite() && l <= h)
-        };
         if !self.resolution.is_empty() && self.resolution.len() != self.references.len() {
             return Err("footprint resolution length");
         }
         match self.extent() {
             Footprint::Interval { low, high } if low > high => Err("inverted footprint interval"),
-            Footprint::SpatialBox3D { min, max } if !valid(min, max) => {
+            Footprint::SpatialBox3D { min, max, .. } if !valid(min, max) => {
                 Err("invalid spatial footprint")
             }
-            Footprint::SpatialBoxes3D(boxes) => {
-                if boxes.len() > Footprint::MAX_SPATIAL_BOXES {
-                    return Err(BOX_COUNT);
-                }
+            Footprint::SpatialBoxes3D { boxes, .. } => {
                 for (min, max) in boxes {
                     if !valid(min, max)
                         || min
@@ -108,6 +110,9 @@ impl RankedFootprint {
                     {
                         return Err("invalid spatial footprint");
                     }
+                }
+                if boxes.len() > Footprint::MAX_SPATIAL_BOXES {
+                    return Err(BOX_COUNT);
                 }
                 if !boxes.is_sorted_by(|a, b| a < b) {
                     return Err("spatial footprint box order");
@@ -172,7 +177,7 @@ impl RankedFootprint {
 
 impl WorthBinaryValue for RankedFootprint {
     const FINGERPRINT: TypeFingerprint =
-        TypeFingerprint::__derived_new("worth.ranked_footprint", 3);
+        TypeFingerprint::__derived_new("worth.ranked_footprint", 4);
     const MIN_WIRE_BYTES: usize =
         1 + Vec::<EntityId>::MIN_WIRE_BYTES + Vec::<Option<EntityId>>::MIN_WIRE_BYTES;
 
@@ -189,13 +194,15 @@ impl WorthBinaryValue for RankedFootprint {
                 out.write(low)?;
                 out.write(high)?;
             }
-            Footprint::SpatialBox3D { min, max } => {
+            Footprint::SpatialBox3D { scope, min, max } => {
                 out.write_tag_u8(3);
+                out.write(scope)?;
                 out.write(&min.map(f64::to_bits))?;
                 out.write(&max.map(f64::to_bits))?;
             }
-            Footprint::SpatialBoxes3D(boxes) => {
+            Footprint::SpatialBoxes3D { scope, boxes } => {
                 out.write_tag_u8(4);
+                out.write(scope)?;
                 out.write_list(boxes, |&(min, max)| {
                     (min.map(f64::to_bits), max.map(f64::to_bits))
                 })?;
@@ -214,16 +221,20 @@ impl WorthBinaryValue for RankedFootprint {
                 high: input.read()?,
             },
             3 => Footprint::SpatialBox3D {
+                scope: input.read()?,
                 min: input.read::<[u64; 3]>()?.map(f64::from_bits),
                 max: input.read::<[u64; 3]>()?.map(f64::from_bits),
             },
-            4 => Footprint::SpatialBoxes3D(input.read_bounded_list(
-                Footprint::MAX_SPATIAL_BOXES,
-                BOX_COUNT,
-                |(min, max): ([u64; 3], [u64; 3])| {
-                    (min.map(f64::from_bits), max.map(f64::from_bits))
-                },
-            )?),
+            4 => Footprint::SpatialBoxes3D {
+                scope: input.read()?,
+                boxes: input.read_bounded_list(
+                    Footprint::MAX_SPATIAL_BOXES,
+                    BOX_COUNT,
+                    |(min, max): ([u64; 3], [u64; 3])| {
+                        (min.map(f64::from_bits), max.map(f64::from_bits))
+                    },
+                )?,
+            },
             _ => {
                 return Err(Error::OutOfRange {
                     what: "footprint tag",

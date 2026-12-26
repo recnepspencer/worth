@@ -33,6 +33,7 @@ fn spatial(b: SpatialBox<2>) -> Footprint {
     let [a, c] = b.min();
     let [x, y] = b.max();
     Footprint::SpatialBox3D {
+        scope: None,
         min: [a, c, 0.],
         max: [x, y, 1.],
     }
