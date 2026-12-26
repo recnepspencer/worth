@@ -208,7 +208,18 @@ fn reopen(world: World, disk: &RamDisk) -> World {
 fn deleted_clash_stays_absent(persist: bool) {
     let disk = RamDisk::new();
     let world = on(&disk, false, &EVERYWHERE);
-    edit(&world.author, |d| meet(d, world.parts));
+    let [_, second, third] = world.parts;
+    let insert = |d: &mut Draft<'_, Yard, Edit>, partner| {
+        d.in_scope(OWNERS[0]).insert_keyed(
+            b"first",
+            Part {
+                gap: 7,
+                second: partner,
+                third: Some(third),
+            },
+        )
+    };
+    let first = edit(&world.author, |d| insert(d, Some(second)));
     let asked = Reading::for_rows(b"matches", &[]).with_queries();
     let read = |world: &World| {
         let pin = world.pin();
@@ -224,11 +235,21 @@ fn deleted_clash_stays_absent(persist: bool) {
         (answer.unwrap(), memo)
     };
     assert_eq!(read(&world), (1, Memo::Produced));
-    world.place(1, DENIED);
-    edit(&world.author, |d| part_from(d, world.parts[0]));
+    assert_eq!(read(&world), (1, Memo::Reused));
+
+    // Move only on insertion so the relation epoch stays fixed. The witness
+    // returns under the same key each time, but the clash never returns.
+    edit(&world.author, |d| d.delete(first));
+    edit(&world.author, |d| {
+        let hidden = insert(d, None)?;
+        d.move_scope(hidden, DENIED)
+    });
     let world = if persist { reopen(world, &disk) } else { world };
     assert_eq!(read(&world), (0, Memo::Produced));
-    world.place(1, OWNERS[1]);
+
+    edit(&world.author, |d| d.delete(first));
+    assert_eq!(edit(&world.author, |d| insert(d, None)), first);
+    assert_eq!(clashes(&world.pin()), []);
     assert_eq!(read(&world).0, 0);
     if persist {
         assert_eq!(read(&reopen(world, &disk)).0, 0);
