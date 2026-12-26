@@ -1,0 +1,5 @@
+error[E0599]: no method named `look` found for mutable reference `&mut FlightTable<u8, i64, worth_signal::Once<u32>>` in the current scope
+ --> tests/suite/ui/rejected/clocked_look_on_once.rs:7:11
+  |
+7 |     table.look(&1, Tick::new(5), &|_| true)
+  |           ^^^^ method not found in `&mut FlightTable<u8, i64, worth_signal::Once<u32>>`

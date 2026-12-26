@@ -20,7 +20,8 @@ use super::{
 use crate::disclose::Pinned;
 use crate::home::{Core, Home, IsolatedHome};
 use crate::lifecycle::FrontDoorOp;
-use crate::memo::{stored, Cached, FlightKey, Lookup, MemoStore};
+use crate::memo::stored::{self, MemoBinding};
+use crate::memo::{Cached, FlightKey, Landed, Lookup, MemoStore};
 use crate::schema::{digest_u32_after_u64, digest_u64};
 use crate::Error;
 
@@ -205,7 +206,7 @@ pub(super) fn recall(
 #[derive(Clone)]
 pub(super) struct Slot {
     id: EntityId,
-    binding: [u8; 32],
+    binding: MemoBinding,
     pub(super) disclosure: MemoDisclosure,
 }
 
@@ -233,7 +234,7 @@ impl Slot {
         );
         Ok(Self {
             id,
-            binding,
+            binding: MemoBinding::new(binding),
             disclosure,
         })
     }
@@ -244,24 +245,58 @@ impl Slot {
         decl: ProducerDecl,
         reading: &Reading<'_>,
     ) -> Result<Option<Cached>, Error> {
-        let Some(row) = pinned.core.rel.memo(self.id, OUTPUT)? else {
+        let Some(cached) = self.row(pinned)? else {
             return Ok(None);
         };
-        let Some(cached) = stored::decode(&pinned.core.program, &self.binding, &row) else {
-            return Ok(None);
-        };
-        // Reopening a footprint can cross a revocation. Validate before
-        // decoding and again at handoff, as for a resident candidate.
-        let valid = dependencies::valid(pinned, &self.disclosure, &cached, Some((decl, reading)))?
-            && self.disclosure.current(pinned)?;
+        let valid = self.stands(pinned, (decl, reading), &cached)?;
         Ok(valid.then_some(cached))
+    }
+
+    /// The row in this slot, at whatever commit it was computed.
+    fn row(&self, pinned: &Pinned) -> Result<Option<Cached>, Error> {
+        let row = pinned.core.rel.memo(self.id, OUTPUT)?;
+        Ok(row.and_then(|row| stored::decode(&pinned.core.program, self.binding, &row)))
+    }
+
+    /// Reopening a footprint can cross a revocation. Validate before
+    /// decoding and again at handoff, as for a resident candidate.
+    fn stands(
+        &self,
+        pinned: &Pinned,
+        direct: (ProducerDecl, &Reading<'_>),
+        cached: &Cached,
+    ) -> Result<bool, Error> {
+        Ok(
+            dependencies::valid(pinned, &self.disclosure, cached, Some(direct))?
+                && self.disclosure.current(pinned)?,
+        )
+    }
+
+    /// The commit of the row that makes a save from `pinned` needless: one
+    /// equal to what `pinned` reads, or one in its branch's history that
+    /// `pinned` is behind, or was undone from.
+    fn superseding(
+        &self,
+        pinned: &Pinned,
+        direct: (ProducerDecl, &Reading<'_>),
+    ) -> Result<Option<CommitId>, Error> {
+        let Some(cached) = self.row(pinned)? else {
+            return Ok(None);
+        };
+        let keep = self.stands(pinned, direct, &cached)?
+            || (pinned.core)
+                .try_open_view(pinned.branch(), pinned.reader, None)?
+                .map(|head| head.view.outranks(cached.from, pinned.commit()))
+                .transpose()?
+                .unwrap_or(false);
+        Ok(keep.then_some(cached.from))
     }
 }
 
-/// Save claims are acquired in binding order, never while a producer
-/// callback is running. A concurrent writer may have filled any slot.
+/// The rows a released reading writes, in binding order: two batches that
+/// share slots claim them in the same order, so neither waits on the other.
 #[derive(Default)]
-pub(super) struct Saves(std::collections::BTreeMap<[u8; 32], Save>);
+pub(super) struct Saves(std::collections::BTreeMap<MemoBinding, Save>);
 
 struct Save {
     slot: Slot,
@@ -300,45 +335,48 @@ impl Saves {
 }
 
 impl Slot {
+    /// Writes `saves` as one batch, once no producer callback of the caller
+    /// is running. Every claim is held until the batch is written, and a
+    /// slot a concurrent writer already filled is left as it is.
     pub(super) fn save(pinned: &Pinned, saves: Saves) -> Result<(), Error> {
         let mut claims = Vec::new();
         let mut writes = Vec::new();
         for (binding, save) in saves.0 {
-            let Save {
-                slot,
-                decl,
-                rows,
-                relation,
-                cached,
-            } = save;
             // Only rows and projection affect the direct dependency check.
             let reading = Reading {
-                rows: rows.as_deref(),
-                relation,
+                rows: save.rows.as_deref(),
+                relation: save.relation,
                 ..Reading::for_rows(&[], &[])
             };
-            loop {
-                let claim = MemoStore::acquire(&pinned.core.memo, FlightKey::Save(binding))?;
-                if slot.lookup(pinned, decl, &reading)?.is_some()
-                    || !slot.disclosure.current(pinned)?
-                {
-                    break;
+            let (slot, direct) = (&save.slot, (save.decl, &reading));
+            let claim = loop {
+                match MemoStore::acquire(&pinned.core.memo, FlightKey::Save(binding))? {
+                    Lookup::Lead(claim) => break Some(claim),
+                    Lookup::Landed(Landed::Saved(at)) if at == pinned.commit() => break None,
+                    Lookup::Landed(_) | Lookup::Resident(_) | Lookup::Retry => {}
                 }
-                if let Lookup::Lead(writer) = claim {
-                    claims.push(writer);
-                    let row = stored::encode(
-                        &pinned.core.program,
-                        decl,
-                        (&binding, pinned.branch()),
-                        (pinned.commit(), &cached),
-                    )?;
-                    writes.push((slot.id, Some(row)));
-                    break;
-                }
+            };
+            let Some(claim) = claim else {
+                continue;
+            };
+            if let Some(at) = slot.superseding(pinned, direct)? {
+                claim.saved(at);
+            } else if slot.disclosure.current(pinned)? {
+                let row = stored::encode(
+                    &pinned.core.program,
+                    save.decl,
+                    (binding, pinned.branch()),
+                    (pinned.commit(), &save.cached),
+                )?;
+                claims.push(claim);
+                writes.push((slot.id, Some(row)));
             }
         }
         if !writes.is_empty() {
             pinned.core.rel.memo_put_batch(OUTPUT, &writes)?;
+        }
+        for claim in claims {
+            claim.saved(pinned.commit());
         }
         Ok(())
     }

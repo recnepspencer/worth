@@ -1,7 +1,7 @@
 //! Obligations as plain data, exported for inspection, and the consistency
 //! check every recorded transition keeps.
 
-use super::{ObligationParts, ObligationTable, Phase, RetryLimit, Supersede};
+use super::{ObligationParts, ObligationTable, Phase, Supersede};
 use crate::graph::obligation::record::Record;
 use crate::graph::NodeId;
 
@@ -62,9 +62,8 @@ impl Record {
                 failed > 0 && limit.permits_retry(failed) && issued(failed) && demanded
             }
             Phase::Ready => self.published && issued(1),
-            Phase::Failed { tries } => {
-                matches!(limit, RetryLimit::Attempts(n) if tries == n.get()) && issued(tries)
-            }
+            // Tries are left over when the next would start past the last tick.
+            Phase::Failed { tries } => tries > 0 && limit.permits_retry(tries - 1) && issued(tries),
             Phase::Cancelled => issued(1) || !self.published,
         };
         let rerun_ok = !self.rerun
