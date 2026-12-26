@@ -19,22 +19,13 @@ struct Running {
 #[derive(Debug)]
 struct Frame {
     thread: ThreadId,
-    caller: Option<ThreadId>,
+    is_scope: bool,
     mark: Option<Arc<AtomicBool>>,
 }
 
 impl HelperThreads {
     fn frames(&self) -> MutexGuard<'_, Vec<Frame>> {
         self.0.frames.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
-    /// The thread `helper` runs a piece for now, if it runs one.
-    pub fn caller_of(&self, helper: ThreadId) -> Option<ThreadId> {
-        self.frames()
-            .iter()
-            .rev()
-            .filter(|f| f.thread == helper)
-            .find_map(|f| f.caller)
     }
 
     fn current(&self, thread: ThreadId) -> Option<Arc<AtomicBool>> {
@@ -56,7 +47,7 @@ impl HelperThreads {
         let mark = Arc::new(AtomicBool::new(false));
         self.frames().push(Frame {
             thread,
-            caller: None,
+            is_scope: true,
             mark: Some(mark.clone()),
         });
         self.0.scopes.fetch_add(1, Ordering::Release);
@@ -101,7 +92,7 @@ impl Handoff {
         }
         threads.frames().push(Frame {
             thread,
-            caller: Some(self.caller),
+            is_scope: false,
             mark: self.mark.clone(),
         });
         let _ended = Ended(threads, thread);
@@ -117,7 +108,7 @@ impl Drop for Ended<'_> {
         let Self(threads, thread) = self;
         let mut frames = threads.frames();
         if let Some(at) = frames.iter().rposition(|f| f.thread == *thread)
-            && frames.remove(at).caller.is_none()
+            && frames.remove(at).is_scope
         {
             threads.0.scopes.fetch_sub(1, Ordering::Release);
         }
