@@ -85,6 +85,8 @@ pub use live::{
     PageFrame, Paged, RowDelta, Unfolded,
 };
 pub use memo::{MemoBudget, MemoStats, ProducerStats};
+#[doc(hidden)]
+pub use produce::WitnessedRows;
 pub use produce::{Emit, Endpoint, NamePlan, ProducerReads, RowSet, Slot};
 pub use query::{Cursor, QueryPage, QueryPlan, Ranked};
 pub use read::{

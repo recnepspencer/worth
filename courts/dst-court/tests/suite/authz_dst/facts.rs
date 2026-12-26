@@ -6,7 +6,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use worth_authz::{
-    FactReader, FieldRef, Grant, GrantEffect, GrantTarget, PrincipalStatus, RelationKind, RowRef,
+    Error, FactReader, FieldRef, Grant, GrantEffect, GrantTarget, PrincipalStatus, RelationKind,
+    RowRef, Witnessing,
 };
 use worth_id::{EntityId, ScopeKey, TableId};
 use worth_value::{Timestamp, Value};
@@ -70,6 +71,12 @@ impl FactReader for World {
             .copied()
             .unwrap_or(PrincipalStatus::Unknown)
     }
+    fn witnesses(&self, _: RowRef, _: &mut Vec<EntityId>) -> Result<Witnessing, Error> {
+        Ok(Witnessing::Own)
+    }
+    fn placement(&self, entity: EntityId) -> Result<Option<ScopeKey>, Error> {
+        Ok(Some(row(entity.slot()).scope()))
+    }
     fn groups_of(&self, member: EntityId, groups: &mut Vec<EntityId>) {
         groups.extend(
             self.member_of
@@ -111,6 +118,12 @@ pub struct Honest<'a>(pub &'a World);
 impl FactReader for Honest<'_> {
     fn principal_status(&self, principal: EntityId) -> PrincipalStatus {
         self.0.principal_status(principal)
+    }
+    fn witnesses(&self, row: RowRef, out: &mut Vec<EntityId>) -> Result<Witnessing, Error> {
+        self.0.witnesses(row, out)
+    }
+    fn placement(&self, entity: EntityId) -> Result<Option<ScopeKey>, Error> {
+        self.0.placement(entity)
     }
     fn groups_of(&self, member: EntityId, groups: &mut Vec<EntityId>) {
         self.0.groups_of(member, groups)

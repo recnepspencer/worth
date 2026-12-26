@@ -17,7 +17,7 @@
 use std::collections::BTreeSet;
 
 use worth_authz::{
-    Ability, Audience, Authorizer, Disclosure, GrantTarget, RebacPolicy, RowRef, RowShape,
+    Ability, Audience, Authorizer, Disclosure, GrantTarget, RebacPolicy, Rights, RowRef, RowShape,
 };
 use worth_id::{EntityId, TableId};
 
@@ -151,10 +151,8 @@ impl Tx {
         let policy = self.schema.policy().clone();
         let decided = self.with_auth_facts(|facts| {
             let access = Authorizer::new(facts, &policy).access(audience)?;
-            let seen = Disclosure::at_head(access.clone()).row(row, &RowShape::new([]))?;
-            Ok::<_, worth_authz::Error>(
-                seen.is_visible() && access.check(ability, row)?.is_allowed(),
-            )
+            let needed = Rights::NONE.with(Ability::Read).with(ability);
+            Disclosure::at_head(access).allows(row, needed)
         })?;
         Ok(decided?)
     }
@@ -321,7 +319,7 @@ impl FieldReader<'_> {
         if !self.exists(entity)? {
             return Ok(None);
         }
-        let release = super::relation_bound(self.schema.policy()).then(|| {
+        let release = self.schema.rechecks_rows().then(|| {
             self.rows
                 .reads()
                 .release

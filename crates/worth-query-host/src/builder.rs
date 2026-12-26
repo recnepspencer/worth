@@ -182,6 +182,35 @@ impl<P: WorthProgram> HomeBuilder<P> {
         self
     }
 
+    /// Registers a writer of settled rows, each disclosed to whoever may
+    /// read its subject and every witness it names, and to nobody else. The
+    /// scalar output is disclosed with the subject alone, so it must tell
+    /// nothing of the rows.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn produce_witnessed_rows<W, E>(
+        mut self,
+        produce: impl Fn(
+                &mut ProducerReads<'_, '_, '_>,
+                EntityRef<E>,
+                &mut crate::WitnessedRows<'_, W>,
+            ) -> Result<W::Output, Unproduced>
+            + Send
+            + Sync
+            + 'static,
+    ) -> Self
+    where
+        W: WorthProducer,
+        E: WorthEntity,
+        P: Declares<Producer, W> + Declares<Entity, E>,
+    {
+        self.producers
+            .register_rows::<W, E>(Production::WitnessedRows, move |reads, id, rows| {
+                produce(reads, id, &mut crate::WitnessedRows(rows))
+            });
+        self
+    }
+
     /// Register a keyed writer that runs after every rank has settled.
     /// Unlike [`Self::produce_rows`], it sees the entire rank range within
     /// its disclosure partition. It may also read the rows, links and

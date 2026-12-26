@@ -6,8 +6,8 @@ use std::collections::BTreeSet;
 use std::collections::BTreeMap;
 
 use worth_authz::{
-    Ability, FactReader, FieldRef, Grant, GrantEffect, GrantTarget, PrincipalStatus, RelationKind,
-    Rights, RowRef,
+    Ability, Error, FactReader, FieldRef, Grant, GrantEffect, GrantTarget, PrincipalStatus,
+    RelationKind, Rights, RowRef, Witnessing,
 };
 use worth_id::{BranchId, EntityId, ScopeKey, TableId};
 use worth_value::{Timestamp, Value};
@@ -25,6 +25,14 @@ pub fn principal(slot: u64) -> EntityId {
 /// A grant row: table 200.
 pub fn grant_id(slot: u64) -> EntityId {
     EntityId::new(TableId::new(200), slot, 0)
+}
+
+/// A settled row: table 300, in the one scope settled rows are in.
+pub fn settled(slot: u64) -> RowRef {
+    RowRef::new(
+        EntityId::new(TableId::new(300), slot, 0),
+        ScopeKey::WITNESSED,
+    )
 }
 
 /// A row of scope `scope`; its entity lives in table `scope`, so the fixture
@@ -55,6 +63,10 @@ pub struct FactWorld {
     pub grants: Vec<Grant>,
     /// Stored field values path-rule predicates read.
     pub fields: BTreeMap<(EntityId, FieldRef), Value>,
+    /// Settled rows and the authored rows each was computed from.
+    pub settled: BTreeMap<EntityId, Vec<EntityId>>,
+    /// Entities outside the scope [`row`] names for them; `None` is deleted.
+    pub moved: BTreeMap<EntityId, Option<ScopeKey>>,
     next_grant: u64,
 }
 
@@ -84,6 +96,17 @@ impl FactWorld {
 
     pub fn set_field(&mut self, entity: EntityId, field: FieldRef, value: Value) -> &mut Self {
         self.fields.insert((entity, field), value);
+        self
+    }
+
+    /// Settles `row` from `witnesses`.
+    pub fn settle(&mut self, row: RowRef, witnesses: &[EntityId]) -> &mut Self {
+        self.settled.insert(row.entity(), witnesses.to_vec());
+        self
+    }
+
+    pub fn move_to(&mut self, entity: EntityId, scope: Option<ScopeKey>) -> &mut Self {
+        self.moved.insert(entity, scope);
         self
     }
 
@@ -131,6 +154,19 @@ impl FactReader for FactWorld {
         } else {
             PrincipalStatus::Active
         }
+    }
+
+    fn witnesses(&self, row: RowRef, out: &mut Vec<EntityId>) -> Result<Witnessing, Error> {
+        if row.scope() != ScopeKey::WITNESSED {
+            return Ok(Witnessing::Own);
+        }
+        out.extend(self.settled.get(&row.entity()).into_iter().flatten());
+        Ok(Witnessing::Every)
+    }
+
+    fn placement(&self, entity: EntityId) -> Result<Option<ScopeKey>, Error> {
+        let home = ScopeKey::__from_raw_storage(u64::from(entity.table().get()));
+        Ok(self.moved.get(&entity).copied().unwrap_or(Some(home)))
     }
 
     fn groups_of(&self, member: EntityId, groups: &mut Vec<EntityId>) {

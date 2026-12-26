@@ -41,6 +41,11 @@ impl Home {
         }
         Ok(())
     }
+    /// Whether `view` may answer anew under an unchanged posture: see
+    /// [`ReadView::fenced_by`].
+    pub fn fences(&self, view: &ReadView) -> Result<bool, Error> {
+        view.fenced_by(&*self.root()?)
+    }
     /// Release success and refusal only after checking every view and deadline.
     pub fn release_after<T, E: From<Error>>(
         &self,
@@ -152,11 +157,15 @@ impl Home {
                 view.audience(),
                 &head,
             )?;
-            if !view.observes_root(root)
-                && view.posture()? != current
-                && (exact || !view.still_disclosed(root)?)
-            {
-                return Ok(false);
+            if !view.observes_root(root) {
+                let stands = if view.posture()? == current {
+                    view.witnesses_still_disclosed(root)?
+                } else {
+                    !exact && view.still_disclosed(root)?
+                };
+                if !stands {
+                    return Ok(false);
+                }
             }
             *until = (*until).into_iter().chain(end).min();
         }

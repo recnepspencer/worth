@@ -13,7 +13,7 @@ use super::tally::Tally;
 use super::{Audience, Authorizer, Decision, DenialReason, PartitionAccess};
 
 mod unrestricted;
-use crate::facts::{Ability, Grant, GrantEffect, GrantTarget, Rights, RowRef};
+use crate::facts::{Ability, Grant, GrantEffect, GrantTarget, Rights, RowRef, Witnessing};
 use crate::kernel::{branch_row_share, Mask};
 use crate::Error;
 
@@ -96,7 +96,8 @@ impl<'a> Access<'a> {
     /// matching path rule, less every right a live deny on any of them or
     /// on the audience's branch takes, every right a matching path rule
     /// denies and every right a conflict-of-interest rule withholds. An
-    /// allow on the branch never reaches a row.
+    /// allow on the branch never reaches a row. A row settled from others
+    /// has none of its own: [`Disclosure`](crate::Disclosure) answers for it.
     /// This visits every inherited entity; [`decide`](Self::decide) can stop
     /// sooner when only some rights matter.
     pub fn rights_on_row(&self, row: RowRef) -> Result<Rights, Error> {
@@ -111,6 +112,9 @@ impl<'a> Access<'a> {
             && last == row
         {
             return Ok(mask);
+        }
+        if self.is_settled(row)? {
+            return Ok(Mask::default());
         }
         // Branch entry and governance-only decisions must never probe
         // relation data, even to select a row traversal optimization.
@@ -130,6 +134,26 @@ impl<'a> Access<'a> {
         let mask = tally.effective();
         self.last_row.set(Some((row, mask)));
         Ok(mask)
+    }
+
+    /// Whether `row` is disclosed by the rows it was settled from.
+    fn is_settled(&self, row: RowRef) -> Result<bool, Error> {
+        Ok(row.scope() == ScopeKey::WITNESSED
+            || self.witnesses(row, &mut Vec::new())? == Witnessing::Every)
+    }
+
+    /// [`FactReader::witnesses`](crate::FactReader::witnesses) here.
+    pub(crate) fn witnesses(
+        &self,
+        row: RowRef,
+        out: &mut Vec<EntityId>,
+    ) -> Result<Witnessing, Error> {
+        self.authorizer.facts().witnesses(row, out)
+    }
+
+    /// [`FactReader::placement`](crate::FactReader::placement) here.
+    pub(crate) fn placement(&self, entity: EntityId) -> Result<Option<ScopeKey>, Error> {
+        self.authorizer.facts().placement(entity)
     }
 
     /// The deciding policy's ability table.
@@ -160,6 +184,9 @@ impl<'a> Access<'a> {
         let needed = self.table().need(&needed);
         if !self.standing.active {
             return Ok(Decision::Denied(DenialReason::PrincipalInactive));
+        }
+        if self.is_settled(row)? {
+            return Ok(Decision::Denied(DenialReason::NotGranted));
         }
         if self.standing.deny_free
             && let Some(decision) = self.decide_deny_free(row, needed)?
@@ -217,6 +244,9 @@ impl<'a> Access<'a> {
         if !self.standing.active {
             return Decision::Denied(DenialReason::PrincipalInactive);
         }
+        if scope == ScopeKey::WITNESSED {
+            return Decision::Denied(DenialReason::NotGranted);
+        }
         let needed = self.table().need(&Rights::NONE.with(ability));
         self.partition_tally(scope).decide(needed)
     }
@@ -233,12 +263,14 @@ impl<'a> Access<'a> {
             // A partition-wide deny reaches every row of the partition, and
             // no row holds an undeclared ability.
             PartitionAccess::Hidden
-        } else if tally.allow.covers(needs.mask)
+        } else if scope != ScopeKey::WITNESSED
+            && tally.allow.covers(needs.mask)
             && withholdable.intersect(needs.mask).is_empty()
             && !self.authorizer.facts().scope_has_row_denies(scope)
         {
             // No row deny, conflict rule or path rule can withhold a needed
-            // right.
+            // right. Settled rows differ in their witnesses, so their
+            // partition is never decided whole.
             PartitionAccess::Whole
         } else {
             PartitionAccess::PerRow

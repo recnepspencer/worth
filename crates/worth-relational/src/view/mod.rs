@@ -31,6 +31,7 @@ mod reveal;
 mod settled;
 mod tx_view;
 mod walks;
+mod witnessed;
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
@@ -163,7 +164,7 @@ impl ReadView {
             None => head.clone(),
         };
         Ok(Self {
-            observed: relation_bound(schema.policy()).then(Arc::default),
+            observed: schema.rechecks_rows().then(Arc::default),
             schema,
             root,
             branch,

@@ -114,9 +114,8 @@ impl ReadView {
     ) -> Result<Landing, Error> {
         let production = source.root.reference(source.branch)?.is_live();
         let sides = (self.rows(), merged);
-        let aspects = changed_aspects(sides, keys.iter().copied(), |key| {
-            !self.schema.produces(key.aspect())
-        })?;
+        let judged = super::witnessed::with_settled(&self.schema, &keys, [sides.0, sides.1])?;
+        let aspects = changed_aspects(sides, judged, |key| !self.schema.produces(key.aspect()))?;
         let mut landing = Landing::default();
         let mut aspects = aspects.into_iter();
         self.disclose(|before| {

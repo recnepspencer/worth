@@ -11,7 +11,7 @@ use super::name::{Discriminator, Grammar, NameHolder, RelationEdge};
 use super::posture::PostureCheck;
 use super::record::{holder_key, lineage_key, LineageOp, NameState, Record};
 use super::standing::{held_by, lineage_record, placed, release_index};
-use crate::rows::{Draft, NameHolderRow};
+use crate::rows::{locate, Draft, NameHolderRow};
 use crate::schema::Schema;
 use crate::Error;
 
@@ -116,6 +116,12 @@ impl Naming<'_> {
     }
 
     fn check_holder(&mut self, holder: NameHolder, name: PersistentNameId) -> Result<(), Error> {
+        // Another witness makes another row, so a name would lose its holder.
+        if let NameHolder::Entity(row) = holder
+            && locate(self.rows, row)?.is_some_and(|at| at.scope == ScopeKey::WITNESSED)
+        {
+            return Err(Error::Naming("a settled row holds no name"));
+        }
         if held_by(self.rows, holder)?.is_some_and(|other| other != name) {
             return Err(Error::Naming("the holder already holds another live name"));
         }

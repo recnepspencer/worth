@@ -7,7 +7,7 @@ use crate::{Error, Unknown};
 use std::collections::BTreeSet;
 use std::ops::ControlFlow;
 use worth_id::{Derivation, Domain, EntityId, SchemaAspectId, TableId};
-use worth_query_decl::{FieldId, ProducerDecl, Reproducibility};
+use worth_query_decl::{Evaluation, FieldId, ProducerDecl, Reproducibility};
 use worth_relational::WalkDirection;
 
 /// The edges of one page of changed rows followed to their owners.
@@ -33,6 +33,16 @@ pub(super) fn audience(
         disclosure.view.relation_epoch(),
         scope,
     )
+}
+
+pub(super) fn fresh_producer(decl: ProducerDecl) -> Result<ProducerDecl, Error> {
+    if decl.evaluation() != Evaluation::Fresh {
+        return Err(Error::unsupported(
+            decl.name(),
+            "only a fresh producer reaches the tier-two memo",
+        ));
+    }
+    Ok(decl)
 }
 
 /// The equivalence key and the disclosure under which it was computed.

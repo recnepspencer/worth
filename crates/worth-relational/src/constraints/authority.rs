@@ -10,15 +10,17 @@ use std::sync::Arc;
 
 use worth_authz::{
     BranchProtection, FactReader, FieldRef, Grant, GrantTarget, PrincipalStatus, RelationKind,
+    RowRef, Witnessing,
 };
 use worth_id::{BranchId, EntityId, SchemaAspectId, ScopeKey, TableId};
 use worth_value::Value;
 
 use super::branch_plane::stored_protection;
-use super::grant_rows::{decode_grant, grant_key, grants_range, readable_allow, ENTITY_TARGET};
+use super::grant_rows::{decode_grant, grant_key, grants_range};
+use super::row_denies::RowDenies;
 use crate::rows::{
-    aspect_key, directory_key, in_range, out_range, DirectoryRow, PrincipalRow, RowKey, RowRead,
-    Scope, StoredCell, SystemCluster, NO_ITEM, PRESENCE,
+    aspect_key, decode_witnesses, directory_key, in_range, out_range, witness_list, DirectoryRow,
+    PrincipalRow, RowKey, RowRead, Scope, StoredCell, SystemCluster, NO_ITEM, PRESENCE,
 };
 use crate::Error;
 
@@ -129,69 +131,15 @@ impl<'a, H: RowRead + ?Sized, B: RowRead + ?Sized> Facts<'a, H, B> {
             .unwrap_or(FULLY)
     }
 
-    /// The partitions whose rows a grant on a single entity may deny. Any
-    /// grant row that is not a readable allow counts as a deny. A denied
-    /// entity reaches its own partition, and every partition once anything
-    /// relates to it, since a related row may inherit the deny; an entity
-    /// absent from the branch reaches none. A fact that fails to load
-    /// reaches every partition, and is kept for [`Facts::settle`].
+    /// The partitions whose rows a grant on a single entity may deny,
+    /// with any fact that failed to load kept for [`Facts::settle`].
     fn row_denies(&self) -> &RowDenies {
         self.row_denies.get_or_init(|| {
-            let range = RowKey::cluster_range(Scope::Home, SystemCluster::HomeGrants.id());
-            let mut denied = BTreeSet::new();
-            let read = self.home.rows(&range, &mut |key, fields| {
-                if key.aspect() == ENTITY_TARGET && !readable_allow(fields) {
-                    denied.insert(key.entity());
-                }
-            });
-            let mut reach = RowDenies {
-                everywhere: read.is_err(),
-                scopes: BTreeSet::new(),
-            };
-            for entity in self.noted(read.map(|()| denied)) {
-                match self.deny_reach(entity) {
-                    Ok(Reach::Nowhere) => {}
-                    Ok(Reach::Partition(scope)) => {
-                        reach.scopes.insert(scope);
-                    }
-                    Ok(Reach::Everywhere) => reach.everywhere = true,
-                    Err(error) => {
-                        self.failure.borrow_mut().get_or_insert(error);
-                        reach.everywhere = true;
-                    }
-                }
-            }
-            reach
+            RowDenies::read(self.home, self.branch, &mut |error| {
+                self.failure.borrow_mut().get_or_insert(error);
+            })
         })
     }
-
-    fn deny_reach(&self, entity: EntityId) -> Result<Reach, Error> {
-        let mut related = false;
-        self.branch.rows(
-            &RowKey::entity_range(Scope::Branch, SystemCluster::RelationIn.id(), entity),
-            &mut |_, _| related = true,
-        )?;
-        if related {
-            return Ok(Reach::Everywhere);
-        }
-        Ok(match self.branch.row(&directory_key(entity))? {
-            Some(cell) => Reach::Partition(DirectoryRow::decode(&cell)?.scope),
-            None => Reach::Nowhere,
-        })
-    }
-}
-
-/// Where grants on single entities may deny.
-struct RowDenies {
-    everywhere: bool,
-    scopes: BTreeSet<ScopeKey>,
-}
-
-/// Where a deny on one entity reaches.
-enum Reach {
-    Nowhere,
-    Partition(ScopeKey),
-    Everywhere,
 }
 
 impl<H: RowRead + ?Sized, B: RowRead + ?Sized> FactReader for Facts<'_, H, B> {
@@ -229,6 +177,31 @@ impl<H: RowRead + ?Sized, B: RowRead + ?Sized> FactReader for Facts<'_, H, B> {
             Some(_) => PrincipalStatus::Suspended,
             None => PrincipalStatus::Unknown,
         }
+    }
+
+    /// A settled row whose list is missing or unreadable has no witnesses,
+    /// which discloses it to nobody.
+    fn witnesses(
+        &self,
+        row: RowRef,
+        out: &mut Vec<EntityId>,
+    ) -> Result<Witnessing, worth_authz::Error> {
+        if row.scope() != ScopeKey::WITNESSED {
+            return Ok(Witnessing::Own);
+        }
+        let list = self.noted(self.branch.row(&witness_list(row.entity())));
+        out.extend(
+            self.noted(list.as_ref().map(decode_witnesses).transpose())
+                .into_iter()
+                .flatten(),
+        );
+        Ok(Witnessing::Every)
+    }
+
+    fn placement(&self, entity: EntityId) -> Result<Option<ScopeKey>, worth_authz::Error> {
+        let at = self.noted(self.branch.row(&directory_key(entity)));
+        let at = self.noted(at.as_ref().map(DirectoryRow::decode).transpose());
+        Ok(at.map(|at| at.scope))
     }
 
     fn author_links(&self, principal: EntityId, links: &mut Vec<EntityId>) {
@@ -372,8 +345,7 @@ impl<H: RowRead + ?Sized, B: RowRead + ?Sized> FactReader for Facts<'_, H, B> {
     /// without one, no row is denied apart from its partition, so a
     /// partition-wide decision holds for each of its rows.
     fn scope_has_row_denies(&self, scope: ScopeKey) -> bool {
-        let reach = self.row_denies();
-        reach.everywhere || reach.scopes.contains(&scope)
+        self.row_denies().reaches(scope)
     }
 }
 

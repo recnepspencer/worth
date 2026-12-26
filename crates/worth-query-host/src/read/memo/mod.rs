@@ -18,8 +18,7 @@ use std::cell::RefCell;
 use std::sync::Arc;
 
 use worth_query_decl::{
-    decode_atomic, encode_atomic, Declares, Entity, EntityRef, Evaluation, Producer, ProducerDecl,
-    WorthEntity, WorthProducer,
+    decode_atomic, encode_atomic, Declares, Entity, EntityRef, Producer, WorthEntity, WorthProducer,
 };
 
 use dues::Dues;
@@ -37,17 +36,6 @@ use crate::Error;
 /// memory, never how much may have changed.
 const DIFF_PAGE: usize = 4096;
 const MAX_DEPTH: usize = 16;
-
-fn fresh_producer<W: WorthProducer>() -> Result<ProducerDecl, Error> {
-    let decl = W::PRODUCER;
-    if decl.evaluation() != Evaluation::Fresh {
-        return Err(Error::unsupported(
-            decl.name(),
-            "only a fresh producer reaches the tier-two memo",
-        ));
-    }
-    Ok(decl)
-}
 
 /// What a demand inherits from the calls above it. `Sync`, unlike the call
 /// itself, so demands on other workers can descend from one parent.
@@ -188,7 +176,7 @@ impl<P> PinnedSnapshot<P> {
     where
         P: Declares<Producer, W>,
     {
-        let decl = fresh_producer::<W>()?;
+        let decl = keys::fresh_producer(W::PRODUCER)?;
         let pinned = &self.pinned;
         let identity = call.enter(pinned, decl, &reading)?;
         // Nested demands come back through this same root. An unpublished
@@ -198,6 +186,7 @@ impl<P> PinnedSnapshot<P> {
             let disclosure = MemoDisclosure::capture(pinned)?;
             if !decl.requires_fresh_occurrence()
                 && let Some(cached) = persisted::recall(pinned, decl, &reading, &disclosure)?
+                && disclosure.relying(pinned, &cached)?.is_some()
             {
                 pinned.note_recall();
                 return Ok(decode_atomic(&cached.value).map_err(Error::from)?);
@@ -218,8 +207,10 @@ impl<P> PinnedSnapshot<P> {
             && let Some(cached) = slot.lookup(pinned, decl, &reading)?
         {
             let answer = decode_atomic(&cached.value);
-            if slot.disclosure.current(pinned)? {
-                call.evidence.get_mut().hit(&cached, &slot.disclosure);
+            if slot.disclosure.current(pinned)?
+                && let Some(view) = slot.disclosure.relying(pinned, &cached)?
+            {
+                call.evidence.get_mut().hit(&cached, view);
                 call.inherited.dues.found(identity, cached.publication);
                 stats::record(pinned, decl, &slot.disclosure, &reading, Some(cached.from))?;
                 return answer.map_err(Error::from).map_err(F::from);
@@ -257,6 +248,11 @@ impl<P> PinnedSnapshot<P> {
                     memo.lock().map_err(Error::from)?.discard(&key, &cached);
                     continue;
                 }
+                // Computed again for this caller alone: the entry answers
+                // every other pin once the witness can be read again.
+                let Some(view) = disclosure.relying(pinned, &cached)? else {
+                    break (MemoDisclosure::capture(pinned)?, None);
+                };
                 let answer = decode_atomic(&cached.value);
                 if disclosure.current(pinned)? {
                     let pending = &mut call.evidence.get_mut().pending;
@@ -278,7 +274,7 @@ impl<P> PinnedSnapshot<P> {
                             }
                         }
                     }
-                    call.evidence.get_mut().hit(&cached, &disclosure);
+                    call.evidence.get_mut().hit(&cached, view);
                     call.inherited.dues.found(identity, cached.publication);
                     memo.lock().map_err(Error::from)?.validated_hit();
                     stats::record(pinned, decl, &disclosure, &reading, Some(cached.from))?;
@@ -386,7 +382,7 @@ impl<P> PinnedSnapshot<P> {
         let own = snapshot.pinned().answer_views()?;
         // A still-suspended call unwound inside a caught child panic.
         evidence.incomplete |= call.suspended.get() || own.len() != 1;
-        evidence.views.extend(own);
+        evidence.computed(own);
         evidence.release(pinned)?;
         // A transient posture may still release a freshly computed answer
         // but must never be collapsed into a single cached authority.

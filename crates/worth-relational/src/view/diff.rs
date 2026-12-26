@@ -101,7 +101,9 @@ impl ReadView {
     /// costs anything, and an entity counts once however many of its
     /// aspects differ. Only disclosed diffs count, so how much was written
     /// to rows the audience may not see never decides whether the bound is
-    /// crossed (S8). Refused as [`Self::diff_from`] is.
+    /// crossed (S8). A settled row that stood at `from`'s commit is told
+    /// when a witness has left since, though `from` no longer shows it.
+    /// Refused as [`Self::diff_from`] is.
     pub fn changed_rows_within(
         &self,
         from: &ReadView,
@@ -125,6 +127,8 @@ impl ReadView {
         page: usize,
         visit: impl FnMut(Vec<EntityId>) -> Result<ControlFlow<()>, E>,
     ) -> Result<(), E> {
+        let then = from.as_then_read();
+        let from = then.as_ref().unwrap_or(from);
         let keys = self.differing(from, |key| footprint.covers(key))?;
         let mut last = None;
         let distinct =
@@ -177,8 +181,7 @@ impl ReadView {
         if same_filter || super::diff_scope::incremental_eligible(self, from)? {
             let (rows, entered) = old.diff(new)?;
             self.note_entered(entered);
-            if let Some(affected) =
-                super::diff_scope::affected_entities(self, from, &rows, same_filter)?
+            if let Some(affected) = super::witnessed::affected_rows(self, from, &rows, same_filter)?
             {
                 let mut aspects =
                     changed_aspects((old, new), rows.into_iter().map(|row| row.key), &include)?;

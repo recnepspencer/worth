@@ -86,6 +86,11 @@ pub fn moves_relation(schema: &Schema) -> impl Fn(&RowChange) -> bool {
             return matches!((&change.before, &change.after),
                 (Some(before), Some(after)) if before.cell() != after);
         }
+        // Placing or erasing a settled row decides nothing about another, as
+        // for any row, and its witnesses are fixed while it stands.
+        if spec.referential == ReferentialRule::Witness {
+            return false;
+        }
         spec.referential != ReferentialRule::HalfEdge
             || relations
                 .binary_search(&RelationKind::new(key.aspect().get()))
