@@ -6,6 +6,7 @@ use worth_ptree::Aabb;
 use worth_value::{ColumnReader, ColumnWriter, Error, TypeFingerprint, WorthBinaryValue};
 
 impl WorthBinaryValue for Watch {
+    // Tag 4 extends the v14 union. Existing tags keep their node identity.
     const FINGERPRINT: TypeFingerprint =
         TypeFingerprint::__derived_new("worth.relational.index_read", 2)
             .__derived_field("range", KeyRange::FINGERPRINT);
@@ -21,10 +22,14 @@ impl WorthBinaryValue for Watch {
                 out.write_tag_u8(1);
                 out.write(range)
             }
-            Extent::Box(grid, bits) => {
-                out.write_tag_u8(2);
+            Extent::Box(grid, bits, key) => {
+                out.write_tag_u8(if key.is_empty() { 2 } else { 4 });
                 out.write(&(grid.min(), grid.max()))?;
-                out.write(bits)
+                out.write(bits)?;
+                if !key.is_empty() {
+                    out.write_opaque(key, KeyRange::MAX_KEY_BYTES)?;
+                }
+                Ok(())
             }
             Extent::First(range, predecessor, hit) => {
                 out.write_tag_u8(3);
@@ -47,9 +52,19 @@ impl WorthBinaryValue for Watch {
         let extent = match input.read_tag_u8()? {
             0 => Extent::Point(input.read()?),
             1 => Extent::Gap(input.read()?),
-            2 => {
+            tag @ (2 | 4) => {
                 let (lo, hi) = input.read()?;
-                Extent::Box(Aabb::new(lo, hi).map_err(|_| invalid())?, input.read()?)
+                let grid = Aabb::new(lo, hi).map_err(|_| invalid())?;
+                let bits = input.read()?;
+                let key = if tag == 2 {
+                    Vec::new()
+                } else {
+                    input.read_opaque(KeyRange::MAX_KEY_BYTES)?
+                };
+                if tag == 4 && key.is_empty() {
+                    return Err(invalid());
+                }
+                Extent::Box(grid, bits, key)
             }
             3 => {
                 let range: KeyRange = input.read()?;

@@ -66,13 +66,14 @@ fn visit<N: NodeStore<Key, Watch, Cover>>(
         |cover| {
             cover.0.as_ref().is_some_and(|c| {
                 c.area.is_some()
-                    && spatial()
-                        .any(|p| (c.first..=c.last).contains(&p.partition) && p.rank <= c.limit)
+                    && spatial().any(|p| {
+                        c.first <= p.partition && p.partition <= c.last && p.rank <= c.limit
+                    })
             })
         },
         |key, w| {
             if eligible(&key.2 .1)
-                && spatial().any(|p| p.partition == key.0 && p.rank <= w.limit)
+                && spatial().any(|p| p.same_partition(w))
                 && !spatial().any(|p| p.matches(w, id))
             {
                 schema.record_skip(key.2 .1);

@@ -162,17 +162,25 @@ impl IndexSet {
             }
             let decl = schema.aspect(key.aspect())?;
             if decl.spatial_bounds().is_some()
-                && let [source] = inputs
+                && let [source, ..] = inputs
             {
                 let k = RowKey::new(key.scope(), key.cluster(), key.entity(), *source);
                 let now = rows.get(&k)?;
                 let prior = originals.get(&k).unwrap_or(&now);
-                if prior != &now || owners[0] != owners[1] {
-                    for (owner, image) in owners.into_iter().zip([prior, &now]) {
-                        if let Some(area) = box_of(decl, values(image)?.as_deref())? {
+                if prior != &now || before != after || owners[0] != owners[1] {
+                    for ((owner, image), grid) in
+                        owners.into_iter().zip([prior, &now]).zip([&before, &after])
+                    {
+                        if let Some(grid) = grid
+                            && let Some(area) = box_of(decl, values(image)?.as_deref())?
+                        {
+                            let prefix = grid
+                                .field(6)
+                                .and_then(worth_value::Value::ordered_key)
+                                .unwrap_or_default();
                             exact.push((
                                 owner,
-                                IndexImpact::Bounds(key.aspect(), key.entity(), area),
+                                IndexImpact::Bounds(key.aspect(), key.entity(), area, prefix),
                             ));
                         }
                     }

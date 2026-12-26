@@ -26,10 +26,9 @@ pub enum IndexKind {
     /// One key per row: the `[start, end]` interval of two fields of the
     /// same ordered type.
     Interval { start: u16, end: u16 },
-    /// Many keys per row: the hierarchical-grid cells a box field covers,
-    /// at every resolution of the spine's grid, so huge and tiny boxes both
-    /// stay precise.
-    Spatial { field: u16 },
+    /// A hierarchical grid over a box field. An optional equality field
+    /// selects an independent grid for each distinct key.
+    Spatial { field: u16, partition: Option<u16> },
     /// Many keys per row: the terms of text fields (or, with an
     /// extractor, the terms it yields from one text, bytes or blob field),
     /// ranked by BM25 within each disclosure scope so statistics never
@@ -103,22 +102,17 @@ impl IndexDecl {
 
     /// Checks every key field against the shape its index kind needs.
     pub(crate) fn validate(&self, fields: &[FieldDecl]) -> Result<(), Error> {
+        let invalid = |reason| Error::invalid(self.name, reason);
         let field = |index: u16| {
-            fields.get(usize::from(index)).ok_or_else(|| {
-                Error::invalid(
-                    self.name,
-                    "an index key names a field the entity does not declare",
-                )
-            })
+            fields
+                .get(usize::from(index))
+                .ok_or_else(|| invalid("an index key names a field the entity does not declare"))
         };
         match self.kind {
             IndexKind::Ordered { fields: keys } | IndexKind::Bm25 { fields: keys, .. }
                 if keys.is_empty() =>
             {
-                Err(Error::invalid(
-                    self.name,
-                    "an index needs at least one key field",
-                ))
+                Err(invalid("an index needs at least one key field"))
             }
             IndexKind::Ordered { fields: keys } => {
                 keys.iter().try_for_each(|&key| self.orderable(field(key)?))
@@ -156,10 +150,7 @@ impl IndexDecl {
                             || f.identity() != <i64 as crate::FieldType>::IDENTITY
                     })
                 {
-                    return Err(Error::invalid(
-                        self.name,
-                        "group_sum requires an open owner reference and distinct required authored open i64 fields",
-                    ));
+                    return Err(invalid("group_sum requires an open owner reference and distinct required authored open i64 fields"));
                 }
                 Ok(())
             }
@@ -168,19 +159,21 @@ impl IndexDecl {
                 self.orderable(start)?;
                 self.orderable(end)?;
                 if !start.shape().same_key_type(end.shape()) {
-                    return Err(Error::invalid(
-                        self.name,
+                    return Err(invalid(
                         "interval start and end fields must have the same type",
                     ));
                 }
                 Ok(())
             }
-            IndexKind::Spatial { field: key } => {
+            IndexKind::Spatial {
+                field: key,
+                partition,
+            } => {
+                if let Some(part) = partition {
+                    self.orderable(field(part)?)?;
+                }
                 if field(key)?.shape().spatial_dimensions().is_none() {
-                    return Err(Error::invalid(
-                        self.name,
-                        "a spatial index keys a SpatialBox<D> field",
-                    ));
+                    return Err(invalid("a spatial index keys a SpatialBox<D> field"));
                 }
                 Ok(())
             }
@@ -197,17 +190,11 @@ impl IndexDecl {
                         check_name(extractor.name())?;
                         self.extractable(field(*key)?)
                     }
-                    (Some(_), _) => Err(Error::invalid(
-                        self.name,
-                        "a BM25 extractor reads exactly one field",
-                    )),
+                    (Some(_), _) => Err(invalid("a BM25 extractor reads exactly one field")),
                     (None, keys) => keys.iter().try_for_each(|&key| {
                         let text = field(key)?;
                         if !text.shape().is_text() || text.shape().policy() == FieldPolicy::Secret {
-                            return Err(Error::invalid(
-                                self.name,
-                                "a BM25 index ranks BoundedString<N> fields that are not secret; give it an extractor to rank bytes or blob content",
-                            ));
+                            return Err(invalid("a BM25 index ranks BoundedString<N> fields that are not secret; give it an extractor to rank bytes or blob content"));
                         }
                         Ok(())
                     }),
@@ -223,14 +210,10 @@ impl IndexDecl {
             IndexKind::Each { field: key, keys } => {
                 let collection = field(key)?;
                 if !collection.shape().is_multikey() {
-                    return Err(Error::invalid(
-                        self.name,
-                        "an `each` index keys a BTreeSet or BTreeMap field",
-                    ));
+                    return Err(invalid("an `each` index keys a BTreeSet or BTreeMap field"));
                 }
                 if keys.identity() != collection.identity() {
-                    return Err(Error::invalid(
-                        self.name,
+                    return Err(invalid(
                         "an `each` index reads its field as the field's own type",
                     ));
                 }

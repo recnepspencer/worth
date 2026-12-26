@@ -28,6 +28,9 @@ pub(crate) enum SlotWire {
     GroupSum([u8; 32], TreeWire<(u64, i128)>),
     Ordered(TreeWire<u64>),
     Spatial(TreeWire<BoxWire>),
+    // Tag 7 adds a directory inside the slot. All existing tags, owner
+    // directory keys and single-grid page fingerprints retain their layout.
+    Grids(TreeWire<u64>),
     /// The corpus's four root pages are the slot's links, in order, for
     /// each bit of `roots` set.
     Text {
@@ -37,11 +40,8 @@ pub(crate) enum SlotWire {
     },
     Arena(TreeWire<u64>),
     Interval(TreeWire<IntervalWire>),
-    Multikey {
-        postings: TreeWire<u64>,
-        numbers: TreeWire<u64>,
-        entities: TreeWire<u64>,
-    },
+    /// Posting, document-number and entity roots in link order.
+    Multikey([TreeWire<u64>; 3]),
 }
 
 impl WorthBinaryValue for SlotWire {
@@ -61,20 +61,23 @@ impl WorthBinaryValue for SlotWire {
     const MIN_WIRE_BYTES: usize = 2;
 
     fn encode(&self, out: &mut ColumnWriter) -> Result<(), ValueError> {
+        fn root<T: WorthBinaryValue>(
+            out: &mut ColumnWriter,
+            tag: u8,
+            tree: &T,
+        ) -> Result<(), ValueError> {
+            out.write_tag_u8(tag);
+            out.write(tree)
+        }
         match self {
+            Self::Grids(tree) => root(out, 7, tree),
             Self::GroupSum(binding, root) => {
                 out.write_tag_u8(6);
                 out.write(binding)?;
                 out.write(root)
             }
-            Self::Ordered(root) => {
-                out.write_tag_u8(0);
-                out.write(root)
-            }
-            Self::Spatial(root) => {
-                out.write_tag_u8(1);
-                out.write(root)
-            }
+            Self::Ordered(tree) => root(out, 0, tree),
+            Self::Spatial(tree) => root(out, 1, tree),
             Self::Text {
                 field,
                 sensitive,
@@ -85,29 +88,18 @@ impl WorthBinaryValue for SlotWire {
                 out.write(sensitive)?;
                 out.write(roots)
             }
-            Self::Arena(root) => {
-                out.write_tag_u8(3);
-                out.write(root)
-            }
-            Self::Interval(root) => {
-                out.write_tag_u8(4);
-                out.write(root)
-            }
-            Self::Multikey {
-                postings,
-                numbers,
-                entities,
-            } => {
+            Self::Arena(tree) => root(out, 3, tree),
+            Self::Interval(tree) => root(out, 4, tree),
+            Self::Multikey(roots) => {
                 out.write_tag_u8(5);
-                out.write(postings)?;
-                out.write(numbers)?;
-                out.write(entities)
+                roots.iter().try_for_each(|tree| out.write(tree))
             }
         }
     }
 
     fn decode(input: &mut ColumnReader<'_>) -> Result<Self, ValueError> {
         Ok(match input.read_tag_u8()? {
+            7 => Self::Grids(input.read()?),
             6 => Self::GroupSum(input.read()?, input.read()?),
             0 => Self::Ordered(input.read()?),
             1 => Self::Spatial(input.read()?),
@@ -118,11 +110,7 @@ impl WorthBinaryValue for SlotWire {
             },
             3 => Self::Arena(input.read()?),
             4 => Self::Interval(input.read()?),
-            5 => Self::Multikey {
-                postings: input.read()?,
-                numbers: input.read()?,
-                entities: input.read()?,
-            },
+            5 => Self::Multikey([input.read()?, input.read()?, input.read()?]),
             _ => {
                 return Err(ValueError::OutOfRange {
                     what: "index slot tag",
@@ -134,6 +122,16 @@ impl WorthBinaryValue for SlotWire {
 
 use crate::pages::PageCodec;
 
+impl PageCodec for GridIndex {
+    type Wire = TreeWire<BoxWire>;
+    fn wire(&self, out: &mut Outgoing<'_>) -> Result<Self::Wire, Error> {
+        put_tree(self.0.tree(), out)
+    }
+    fn unwire(root: Self::Wire, incoming: &mut Incoming<'_>) -> Result<Self, Error> {
+        Ok(Self(SpatialIndex::from_tree(take_tree(root, incoming)?)))
+    }
+}
+
 impl PageCodec for IndexSlot {
     type Wire = SlotWire;
     fn wire(&self, out: &mut Outgoing<'_>) -> Result<SlotWire, Error> {
@@ -142,7 +140,8 @@ impl PageCodec for IndexSlot {
                 SlotWire::GroupSum(index.binding, put_tree(&index.tree, out)?)
             }
             IndexSlot::Ordered(index) => SlotWire::Ordered(put_tree(&index.0, out)?),
-            IndexSlot::Spatial(index) => SlotWire::Spatial(put_tree(index.0.tree(), out)?),
+            IndexSlot::Spatial(index) => SlotWire::Spatial(index.wire(out)?),
+            IndexSlot::Grids(grids) => SlotWire::Grids(put_tree(grids, out)?),
             IndexSlot::Text(index) => {
                 let (_, pages) = index.flushed()?;
                 let mut roots = 0;
@@ -160,11 +159,11 @@ impl PageCodec for IndexSlot {
             }
             IndexSlot::Arena(index) => SlotWire::Arena(put_tree(&index.0, out)?),
             IndexSlot::Interval(index) => SlotWire::Interval(put_tree(index.0.tree(), out)?),
-            IndexSlot::Multikey(index) => SlotWire::Multikey {
-                postings: put_tree(index.postings.tree(), out)?,
-                numbers: put_tree(&index.numbers, out)?,
-                entities: put_tree(&index.entities, out)?,
-            },
+            IndexSlot::Multikey(index) => SlotWire::Multikey([
+                put_tree(index.postings.tree(), out)?,
+                put_tree(&index.numbers, out)?,
+                put_tree(&index.entities, out)?,
+            ]),
         })
     }
     fn unwire(slot: SlotWire, incoming: &mut Incoming<'_>) -> Result<Self, Error> {
@@ -184,11 +183,7 @@ impl IndexSlot {
             SlotWire::Arena(None) => empty.arena(home),
             SlotWire::Spatial(None) => empty.spatial(home),
             SlotWire::Interval(None) => empty.interval(home),
-            SlotWire::Multikey {
-                postings: None,
-                numbers: None,
-                entities: None,
-            } => empty.multikey(home),
+            SlotWire::Multikey([None, None, None]) => empty.multikey(home),
             SlotWire::GroupSum(binding, root) => IndexSlot::GroupSum(Arc::new(GroupSlot {
                 binding,
                 tree: take_tree(root, incoming)?,
@@ -196,9 +191,10 @@ impl IndexSlot {
             SlotWire::Ordered(root) => {
                 IndexSlot::Ordered(Arc::new(OrderedIndex(take_tree(root, incoming)?)))
             }
-            SlotWire::Spatial(root) => IndexSlot::Spatial(Arc::new(GridIndex(
-                SpatialIndex::from_tree(take_tree(root, incoming)?),
-            ))),
+            SlotWire::Spatial(root) => {
+                IndexSlot::Spatial(Arc::new(GridIndex::unwire(root, incoming)?))
+            }
+            SlotWire::Grids(root) => IndexSlot::Grids(Arc::new(take_tree(root, incoming)?)),
             SlotWire::Text {
                 field,
                 sensitive,
@@ -231,15 +227,13 @@ impl IndexSlot {
             SlotWire::Interval(root) => IndexSlot::Interval(Arc::new(IntervalSlot(
                 worth_ptree::IntervalIndex::from_tree(take_tree(root, incoming)?),
             ))),
-            SlotWire::Multikey {
-                postings,
-                numbers,
-                entities,
-            } => IndexSlot::Multikey(Arc::new(MultikeySlot {
-                postings: worth_ptree::Postings::from_tree(take_tree(postings, incoming)?),
-                numbers: take_tree(numbers, incoming)?,
-                entities: take_tree(entities, incoming)?,
-            })),
+            SlotWire::Multikey([postings, numbers, entities]) => {
+                IndexSlot::Multikey(Arc::new(MultikeySlot {
+                    postings: worth_ptree::Postings::from_tree(take_tree(postings, incoming)?),
+                    numbers: take_tree(numbers, incoming)?,
+                    entities: take_tree(entities, incoming)?,
+                }))
+            }
         })
     }
 }

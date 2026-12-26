@@ -20,7 +20,7 @@ use worth_value::Value;
 
 use super::lookup::DisclosedLookup;
 use super::{DisclosedFields, ReadView};
-use crate::indexes::{aabb_of, corpus_error, Arena, KeyRange};
+use crate::indexes::{aabb_of, corpus_error, Arena, IndexQuery, KeyRange};
 use crate::rows::{aspect_key, directory_range, DirectoryRow, RowKey, Scope, StoredCell, NO_ITEM};
 use crate::Error;
 
@@ -136,27 +136,46 @@ impl ReadView {
     /// Visible entities whose disclosed `aspect` box meets `query`, in
     /// entity order.
     pub fn spatial(&self, aspect: SchemaAspectId, query: &Aabb) -> Result<Vec<EntityId>, Error> {
-        self.spatial_fields(aspect, query, &[]).map(entity_ids)
+        self.spatial_fields(aspect, &IndexQuery::Spatial(*query), &[])
+            .map(entity_ids)
     }
 
     /// Requested fields of the rows whose disclosed box meets the query.
     pub fn spatial_fields(
         &self,
         aspect: SchemaAspectId,
-        query: &Aabb,
+        query: &IndexQuery,
         aspects: &[SchemaAspectId],
     ) -> Result<Vec<DisclosedFields>, Error> {
-        let candidates = || {
-            self.selected
-                .snapshot
-                .indexes
-                .spatial(&self.schema, aspect, query)
+        let (IndexQuery::Spatial(area) | IndexQuery::Overlap(area, ..)) = query else {
+            return Err(Error::Schema("expected a spatial probe"));
         };
-        self.probe(aspect, 0..6, aspects, candidates, |corners| {
-            let Some(corners) = disclosed(corners) else {
+        let key = query.spatial_key();
+        let keyed = self.schema.aspect(aspect)?.spatial_partition().is_some();
+        if keyed == key.is_empty() {
+            return Err(Error::Schema("wrong spatial partition"));
+        }
+        let width = 6 + usize::from(keyed);
+        let candidates = || {
+            let indexes = self.schema.indexes();
+            if !indexes
+                .iter()
+                .any(|d| d.aspect() == aspect && query.uses(d))
+            {
+                return Ok(None);
+            }
+            self.indexes()
+                .answer(&self.schema, query, aspect, None)
+                .map(Some)
+        };
+        self.probe(aspect, 0..width, aspects, candidates, |values| {
+            let Some(fields) = disclosed(values) else {
                 return Ok(None);
             };
-            Ok(aabb_of(&corners)?.intersects(query).then_some(()))
+            if keyed && fields.get(6).and_then(Value::ordered_key).as_deref() != Some(key) {
+                return Ok(None);
+            }
+            Ok(aabb_of(&fields)?.intersects(area).then_some(()))
         })
     }
 

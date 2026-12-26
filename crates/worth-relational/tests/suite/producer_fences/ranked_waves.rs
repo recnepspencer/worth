@@ -259,7 +259,7 @@ fn items(probe: Probe, overlap: Arc<Overlap>) -> SchemaBuilder {
                 let hits = reads.probe_owned(
                     owner,
                     GRID,
-                    IndexQuery::Overlap(area, ([low; 3], [low + 1.0; 3])),
+                    IndexQuery::Overlap(area, ([low; 3], [low + 1.0; 3]), Vec::new()),
                 )?;
                 if matches!(probe, Probe::NeedsHit) && rank > 1 && hits.is_empty() {
                     return Err(Unproduced::refused("missing predecessor"));

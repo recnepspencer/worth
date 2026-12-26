@@ -143,7 +143,10 @@ fn field_indexes_lower_to_named_index_declarations_of_their_row() {
             (
                 "grep.file.region.spatial",
                 "grep.file",
-                IndexKind::Spatial { field: 7 }
+                IndexKind::Spatial {
+                    field: 7,
+                    partition: None
+                }
             ),
             (
                 "grep.snippet.text.multikey",

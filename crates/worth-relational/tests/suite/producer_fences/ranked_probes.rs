@@ -143,7 +143,7 @@ fn lowered_rank_exposes_a_box_moving_out_of_the_query() {
     check(
         builder,
         GRID,
-        IndexQuery::Overlap(area, ([0.0; 3], [1.0; 3])),
+        IndexQuery::Overlap(area, ([0.0; 3], [1.0; 3]), Vec::new()),
         5,
     );
 }

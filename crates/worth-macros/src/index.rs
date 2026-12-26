@@ -11,7 +11,7 @@ use crate::fields::{constant, named_fields};
 
 const MANAGED: &str =
     "index, on, ordered(..), interval(start, end), group_sum(owner, bucket, amount), unit";
-const MULTIKEY: &str = "index, on, spatial(field), bm25(..), each(field), postings(field), extract";
+const MULTIKEY: &str = "index, on, spatial(field), spatial(partition; field), bm25(..), each(field), postings(field), extract";
 
 pub(crate) fn managed(input: DeriveInput) -> Result<TokenStream> {
     derive(input, false)
@@ -48,7 +48,7 @@ fn derive(input: DeriveInput, multikey: bool) -> Result<TokenStream> {
     };
     let fields =
         |entry: &Entry| -> Result<Vec<TokenStream>> { entry.names()?.iter().map(field).collect() };
-    let mut group = TokenStream::new();
+    let mut companion = TokenStream::new();
     let mut kinds = Vec::new();
     let (accepted, keys): (_, &[&str]) = if multikey {
         (MULTIKEY, &["spatial", "bm25", "each", "postings"])
@@ -69,6 +69,13 @@ fn derive(input: DeriveInput, multikey: bool) -> Result<TokenStream> {
         let Some(entry) = attrs.take(key)? else {
             continue;
         };
+        if key == "spatial" {
+            let ident = &input.ident;
+            // Force the field checks even when no program consumes this index.
+            companion = quote!(const _: ::worth_query_decl::IndexDecl = <#ident as ::worth_query_decl::WorthIndex>::INDEX;);
+            kinds.push((spatial(&on, &entry)?, entry.span(), key));
+            continue;
+        }
         let keys = fields(&entry)?;
         let kind = match (key, keys.as_slice()) {
             ("ordered", _) => quote!(Ordered { fields: &[#(#keys),*] }),
@@ -100,7 +107,7 @@ fn derive(input: DeriveInput, multikey: bool) -> Result<TokenStream> {
                     return Err(Error::new(entry.span(), "expected (owner, bucket, amount)"));
                 };
                 let ident = &input.ident;
-                group = quote! {
+                companion = quote! {
                     impl ::worth_query_decl::GroupIndex for #ident {
                         type Owner = <#on as ::worth_query_decl::ClassChild>::Owner;
                     }
@@ -128,7 +135,6 @@ fn derive(input: DeriveInput, multikey: bool) -> Result<TokenStream> {
                 let keys = quote!(<#on>::#constant.element_keys());
                 quote!(Each { field: #field, keys: #keys })
             }
-            ("spatial", [field]) => quote!(Spatial { field: #field }),
             (key, _) => {
                 return Err(Error::new(
                     entry.span(),
@@ -157,7 +163,7 @@ fn derive(input: DeriveInput, multikey: bool) -> Result<TokenStream> {
         [(kind, _, _)] => kind,
         _ => {
             let other = if multikey {
-                "`spatial(field)`, `bm25(field, ...)`, `each(field)` or `postings(field)`"
+                "`spatial(field)`, `spatial(partition; field)`, `bm25(field, ...)`, `each(field)` or `postings(field)`"
             } else {
                 "`ordered(field, ...)`, `interval(start, end)` or `group_sum(owner, bucket, amount)`"
             };
@@ -173,7 +179,7 @@ fn derive(input: DeriveInput, multikey: bool) -> Result<TokenStream> {
     attrs.finish(accepted)?;
     let ident = &input.ident;
     Ok(quote! {
-        #group
+        #companion
         impl ::worth_query_decl::WorthIndex for #ident {
             type On = #on;
             const INDEX: ::worth_query_decl::IndexDecl = ::worth_query_decl::IndexDecl::new(
@@ -190,4 +196,48 @@ fn reads_extractor(kinds: &[(TokenStream, proc_macro2::Span, &str)]) -> bool {
     kinds
         .iter()
         .any(|(_, _, key)| matches!(*key, "bm25" | "postings"))
+}
+
+fn spatial(on: &Path, entry: &Entry) -> Result<TokenStream> {
+    let handle = |name: &Path| {
+        name.get_ident()
+            .map(constant)
+            .ok_or_else(|| Error::new_spanned(name, "name one field"))
+    };
+    let (area, partition) = if let crate::attr::Value::Partitioned(key, area) = &entry.value {
+        let key = handle(key)?;
+        let partition = quote!({
+            const fn partition<T: ::worth_query_decl::FieldType + ::core::cmp::Eq, const F: u16>(
+                field: ::worth_query_decl::FieldRef<#on, T, F>,
+            ) -> u16 {
+                assert!(T::SHAPE.is_key() && T::SHAPE.kind().is_ordered(),
+                        "a spatial partition requires an equality key");
+                field.position()
+            }
+            ::core::option::Option::Some(partition(<#on>::#key))
+        });
+        (handle(area)?, partition)
+    } else {
+        let names = entry.names()?;
+        let [area] = names.as_slice() else {
+            return Err(Error::new(
+                entry.span(),
+                "expected spatial(area) or spatial(partition; area)",
+            ));
+        };
+        (handle(area)?, quote!(::core::option::Option::None))
+    };
+    Ok(quote!(Spatial {
+        field: {
+            const fn area<T: ::worth_query_decl::FieldType, const F: u16>(
+                field: ::worth_query_decl::FieldRef<#on, T, F>,
+            ) -> u16 {
+                assert!(T::SHAPE.spatial_dimensions().is_some(),
+                        "a spatial index keys a SpatialBox<D> field");
+                field.position()
+            }
+            area(<#on>::#area)
+        },
+        partition: #partition
+    }))
 }

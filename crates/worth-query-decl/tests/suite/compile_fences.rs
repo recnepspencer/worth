@@ -7,6 +7,7 @@ use std::path::Path;
 #[test]
 fn compile_fences_refuse_unfaithful_declarations_with_actionable_diagnostics() {
     trybuild::TestCases::new().compile_fail("tests/suite/ui/*.rs");
+    trybuild::TestCases::new().pass("tests/suite/ui/pass/*.rs");
 }
 
 /// The macro crate cannot compile its own example (it may not depend on

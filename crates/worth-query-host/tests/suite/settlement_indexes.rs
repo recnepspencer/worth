@@ -90,6 +90,7 @@ worth_program! {
     authorization:BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
+mod checkpoint_compatibility;
 mod dependencies;
 mod first_neighbor;
 pub(crate) mod footprint;

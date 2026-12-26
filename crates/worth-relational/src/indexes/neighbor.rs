@@ -31,21 +31,9 @@ impl IndexSet {
         reverse: bool,
         mut visit: impl FnMut(&Entry) -> Result<bool, Error>,
     ) -> Result<(), Error> {
-        let partition;
-        let slot = if let Some(owner) = owner {
-            if schema.index_owner(aspect).is_none() {
-                return Err(Error::Schema("index has no owner"));
-            }
-            partition = self.partitions.get(&(aspect.get(), owner))?;
-            let Some(slot) = partition.as_deref() else {
-                return Ok(());
-            };
-            slot
-        } else {
-            self.slot(schema, |decl| {
-                *decl == IndexDecl::Ordered { aspect, field: 0 }
-            })?
-            .ok_or(Error::Schema("missing ordered index"))?
+        let ordered = |decl: &IndexDecl| *decl == IndexDecl::Ordered { aspect, field: 0 };
+        let Some(slot) = self.scoped_slot(schema, aspect, owner, ordered)? else {
+            return Ok(());
         };
         let IndexSlot::Ordered(index) = slot else {
             return Err(Error::Corrupt("expected ordered index"));
