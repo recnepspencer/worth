@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::marker::PhantomData;
 use std::sync::Arc;
 
-use worth_id::{EntityId, TableId};
+use worth_id::TableId;
 use worth_query_decl::{
     Emits, EntityRef, NamedKind, NamingSchemeDecl, SplitsWith, WorthEntity, WorthNameDiscriminator,
     WorthNameRole, WorthNamingScheme, WorthProducer, WorthRelation,
@@ -195,8 +195,6 @@ pub trait Emit<W: WorthProducer> {
 struct Image {
     entity: &'static worth_query_decl::EntityDecl,
     slots: Vec<Option<Value>>,
-    /// What a settled row was computed from beside its subject.
-    witnesses: Option<BTreeSet<EntityId>>,
 }
 
 /// The current subject's rows, ordered by table and exact key.
@@ -233,7 +231,6 @@ impl<W: WorthProducer> Emit<W> for RowSet<W> {
         entry.insert(Image {
             entity: &E::ENTITY,
             slots: row.into_slots().map_err(refusal)?,
-            witnesses: None,
         });
         self.failed = false;
         Ok(Slot {
@@ -289,33 +286,6 @@ impl<W: WorthProducer> Emit<W> for RowSet<W> {
     }
 }
 
-/// The current subject's settled rows, each with what it was computed from.
-/// They have no name and no link: either would tell of a row its reader may
-/// not see.
-#[doc(hidden)]
-pub struct WitnessedRows<'a, W: WorthProducer>(pub(crate) &'a mut RowSet<W>);
-
-impl<W: WorthProducer> WitnessedRows<'_, W> {
-    /// Settles `row` for the readers of its subject and of every one of
-    /// `witnesses`. Name each row that decided it or its existence. It is
-    /// retracted once one of them is gone.
-    pub fn put<E: WorthEntity>(
-        &mut self,
-        key: &[u8],
-        row: E,
-        witnesses: impl IntoIterator<Item = EntityId>,
-    ) -> Result<(), Unproduced>
-    where
-        W: Emits<E>,
-    {
-        let slot = self.0.put(key, row)?;
-        if let Some(image) = self.0.rows.get_mut(&(E::ENTITY.table(), slot.key)) {
-            image.witnesses = Some(witnesses.into_iter().collect());
-        }
-        Ok(())
-    }
-}
-
 impl<W: WorthProducer> RowSet<W> {
     fn owns<E: WorthEntity>(&self, slot: &Slot<E>) -> bool {
         self.batch
@@ -350,11 +320,7 @@ impl<W: WorthProducer> RowSet<W> {
             return Err(Unproduced::refused("invalid emitted row set"));
         }
         for ((table, key), image) in self.rows {
-            let Image {
-                entity,
-                slots,
-                witnesses,
-            } = image;
+            let Image { entity, slots } = image;
             let layout = reads
                 .inputs
                 .emitted
@@ -377,10 +343,7 @@ impl<W: WorthProducer> RowSet<W> {
                     fields.push((slot.aspect, cell));
                 }
             }
-            match witnesses {
-                Some(witnesses) => (reads.reads).emit_witnessed(table, key, fields, witnesses)?,
-                None => reads.reads.emit(table, key, fields)?,
-            }
+            reads.reads.emit(table, key, fields)?;
         }
         for (link, from, to) in self.links {
             if !reads.inputs.relations.contains(&link) {

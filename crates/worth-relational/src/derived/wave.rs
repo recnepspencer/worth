@@ -282,7 +282,18 @@ impl DerivedState {
                 let output = decl.output();
                 cycle.get_or_insert(Error::DerivedCycle { entity, output });
             }
-            if !nodes.is_empty() && !(first_blocked && tier == 1) {
+            if first_blocked && tier == 1 {
+                continue;
+            }
+            // A receipt counts the writer's own outputs in waves of their
+            // own, so that it cannot tell of a row settled from a hidden one.
+            let (witnessed, own): (Vec<_>, Vec<_>) = (nodes.into_iter())
+                .partition(|&node| self.target_of(node).is_some_and(|t| self.witnesses(t)));
+            let mut uncounted = DerivedReport::default();
+            for (nodes, report) in [(own, &mut *report), (witnessed, &mut uncounted)] {
+                if nodes.is_empty() {
+                    continue;
+                }
                 let (accepted, _) = self.settle_bucket(&nodes, roots, work, report, canonical)?;
                 if !accepted.is_empty() {
                     return Ok(accepted);
@@ -329,7 +340,7 @@ impl DerivedState {
                 .peek(node)
                 .map_err(signal)?
                 .and_then(|p| p.as_ref().ok())
-                .filter(|(_, rows)| !rows.paths.is_empty())
+                .filter(|(_, rows)| !rows.decisions.is_empty())
                 .map(|(_, rows)| rows.clone());
             ready.insert(node, (self.bound(node)?, prior));
         }

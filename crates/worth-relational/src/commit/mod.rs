@@ -29,6 +29,7 @@ mod prefix;
 mod probes;
 mod record;
 mod relation;
+mod resettle;
 mod root;
 mod seal;
 mod settle;

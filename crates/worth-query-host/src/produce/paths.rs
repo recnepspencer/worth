@@ -1,7 +1,7 @@
 //! Each root owns its complete set of witnessed path rows.
-mod observation;
 mod walk;
-use super::{refusal, ProducerRegistry};
+use super::replay::{self, exact, Fetch, Request};
+use super::{refusal, Install, Layouts, LoweredIndexes, ProducerRegistry};
 use crate::{
     schema::{aspect_id, EntityLayout, IndexPlan, LoweredIndex, Predicate, ProducedOutput},
     Error,
@@ -14,10 +14,11 @@ use std::{
 use worth_id::{EntityId, SchemaAspectId, TableId};
 use worth_query_decl::{
     EntityRef, FieldRef, FieldType, IndexDecl, IndexProbe, OpenOf, PathDecl, ProducerDecl,
-    ProgramDecl, WorthEntity, WorthIndex, WorthPathProducer, WorthRelation, WorthSettledRow,
+    ProgramDecl, SettledKey, WorthEntity, WorthIndex, WorthPathProducer, WorthRelation,
+    WorthSettledRow,
 };
 use worth_relational::{
-    AspectDecl, DerivedDecl, DerivedOutput, DerivedReads, IndexQuery, LinkedInput, Unproduced,
+    AspectDecl, DerivedDecl, DerivedOutput, DerivedReads, LinkedInput, Unproduced,
 };
 use worth_value::Value;
 
@@ -44,21 +45,18 @@ pub enum Below<C: WorthEntity> {
     Stop,
 }
 
-type Layouts = BTreeMap<TableId, EntityLayout>;
-type Indexes = BTreeMap<&'static str, LoweredIndex>;
-pub(super) type Install =
-    Box<dyn Fn(&ProgramDecl, &Layouts, &Indexes) -> Result<ProducedOutput, Error> + Send + Sync>;
 type Decide<W> = dyn Fn(&mut PathReads<'_, W>, PathStep<'_, W>) -> Result<Option<Reached<W>>, Unproduced>
     + Send
     + Sync;
 struct Inputs {
-    meter: Arc<crate::schema::PathMeter>,
+    meter: Arc<crate::schema::WorkMeter>,
     path: PathDecl,
     layouts: Layouts,
     indexes: BTreeMap<&'static str, (IndexDecl, LoweredIndex)>,
     links: Vec<(worth_query_decl::LinkedInput, LinkedInput)>,
     members: SchemaAspectId,
     start: SchemaAspectId,
+    partition: u16,
     output: EntityLayout,
 }
 impl ProducerRegistry {
@@ -82,7 +80,7 @@ impl ProducerRegistry {
                 inward: inputs.path.inward.kind().get(),
                 row_version: inputs.path.row.layout().version(),
                 depth: inputs.path.max_depth,
-                partition: inputs.path.row.partition(),
+                partition: inputs.partition,
                 fields: inputs
                     .path
                     .reads
@@ -115,7 +113,7 @@ impl ProducerRegistry {
                 derived,
             })
         });
-        if self.paths.insert(W::NAME, install).is_some() {
+        if self.settled.insert(W::NAME, install).is_some() {
             self.twice.get_or_insert(W::NAME);
         }
     }
@@ -125,9 +123,15 @@ impl Inputs {
     fn lower<W: WorthPathProducer>(
         program: &ProgramDecl,
         layouts: &Layouts,
-        indexes: &Indexes,
+        indexes: &LoweredIndexes,
     ) -> Result<Self, Error> {
         let path = W::PATHS;
+        let SettledKey::Path { root: partition } = path.row.key() else {
+            return Err(Error::unsupported(
+                W::NAME,
+                "a path row is keyed by its root",
+            ));
+        };
         let bad =
             || Error::unsupported(W::NAME, "path implementation differs from its declaration");
         if !program.parts().path_producers.contains(&path)
@@ -183,19 +187,12 @@ impl Inputs {
             links,
             members,
             start,
+            partition,
             output,
         })
     }
 }
 
-#[derive(Clone)]
-enum Request {
-    Field(EntityId, SchemaAspectId),
-    Linked(EntityId, LinkedInput),
-    Class(EntityId, SchemaAspectId, IndexQuery),
-    Denied,
-}
-type Fetch<'a> = dyn FnMut(Request) -> Result<Vec<Value>, Unproduced> + 'a;
 /// The callback can inspect its witnesses, their disclosure classes and
 /// the public projections explicitly released along declared links.
 pub struct PathReads<'a, W: WorthPathProducer> {
@@ -207,8 +204,7 @@ pub struct PathReads<'a, W: WorthPathProducer> {
 }
 impl<W: WorthPathProducer> PathReads<'_, W> {
     fn denied<T>(&mut self) -> Result<T, Unproduced> {
-        (self.fetch)(Request::Denied)?;
-        Err(Unproduced::refused("undeclared path read"))
+        replay::denied(self.fetch)
     }
     pub fn field<E: WorthEntity, T: FieldType, const I: u16>(
         &mut self,
@@ -224,15 +220,11 @@ impl<W: WorthPathProducer> PathReads<'_, W> {
         {
             return self.denied();
         }
-        let Some(slot) = layout.slots.get(field.index()) else {
-            return self.denied();
-        };
-        let cell = (self.fetch)(Request::Field(witness.id(), slot.aspect))?;
-        let value = slot.value(&cell).map_err(refusal)?;
-        if let Some(Value::Entity(id)) = &value {
-            self.references.insert(*id);
+        let (read, value) = replay::field(self.fetch, layout, witness.id(), field)?;
+        if let Some(Value::Entity(id)) = value {
+            self.references.insert(id);
         }
-        T::read_slot(value.as_ref(), field.name()).map_err(refusal)
+        Ok(read)
     }
     pub fn linked_field<R: WorthRelation, T: FieldType, const I: u16>(
         &mut self,
@@ -246,12 +238,7 @@ impl<W: WorthPathProducer> PathReads<'_, W> {
         if !self.visible.contains(&from.id()) {
             return self.denied();
         }
-        let values = (self.fetch)(Request::Linked(from.id(), *link))?;
-        values
-            .first()
-            .map(T::from_value)
-            .transpose()
-            .map_err(refusal)
+        replay::linked(self.fetch, from.id(), *link)
     }
     pub fn class_rows<I: WorthIndex<On: WorthEntity>, C: WorthEntity>(
         &mut self,
@@ -286,35 +273,13 @@ impl<W: WorthPathProducer> PathReads<'_, W> {
 }
 
 fn fetch(reads: &mut DerivedReads<'_, '_>, request: Request) -> Result<Vec<Value>, Unproduced> {
-    let value = match request {
-        Request::Field(id, aspect) => {
-            return Ok(reads
-                .path_field(id, aspect)?
-                .as_deref()
-                .unwrap_or_default()
-                .to_vec())
-        }
-        Request::Linked(id, link) => reads.path_linked(id, link)?,
+    Ok(match request {
+        Request::Field(id, aspect) => replay::values(reads.path_field(id, aspect)?),
+        Request::Linked(id, link) => reads.path_linked(id, link)?.into_iter().collect(),
         Request::Class(id, aspect, query) => {
-            return Ok(reads
-                .path_members(Some(id), aspect, query)?
-                .into_iter()
-                .map(Value::Entity)
-                .collect())
+            let rows = reads.path_members(Some(id), aspect, query)?;
+            rows.into_iter().map(Value::Entity).collect()
         }
         Request::Denied => return Err(reads.undisclosed_link()),
-    };
-    Ok(value.into_iter().collect())
-}
-
-fn exact(value: &Value) -> Result<IndexQuery, Unproduced> {
-    let key = value
-        .ordered_key()
-        .ok_or_else(|| Unproduced::refused("invalid ordered membership key"))?;
-    Ok(IndexQuery::Neighbor {
-        end: Some(key.clone()),
-        key,
-        predecessor: false,
-        inclusive: true,
     })
 }

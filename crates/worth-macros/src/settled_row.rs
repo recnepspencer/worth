@@ -1,0 +1,109 @@
+//! A settled row: key fields the engine fills, the callback's open value and
+//! at most one restricted field.
+use crate::attr::Attrs;
+use crate::fields::{emit_row, named_fields, position};
+use proc_macro2::TokenStream;
+use quote::{format_ident, quote};
+use syn::{DeriveInput, Error, Path, Result};
+
+/// What the row's key and witnesses say settles it.
+enum Roles {
+    Path(Path),
+    Pair(Path, Path),
+}
+
+impl Roles {
+    fn parse(attrs: &mut Attrs) -> Result<Self> {
+        let span = attrs.span();
+        let expected = || {
+            Error::new(
+                span,
+                "a path declares key(root), witnessed_by(path); a pair declares key(left, right), witnessed_by(left, right)",
+            )
+        };
+        let keys = attrs.take("key")?.ok_or_else(expected)?.names()?;
+        let entry = attrs.take("witnessed_by")?.ok_or_else(expected)?;
+        let witnesses = entry.names()?;
+        match (keys.as_slice(), witnesses.as_slice()) {
+            ([root], [path]) if path.is_ident("path") => Ok(Self::Path(root.clone())),
+            ([left, right], [a, b]) if (a.get_ident(), b.get_ident()) == (left.get_ident(), right.get_ident()) => {
+                Ok(Self::Pair(left.clone(), right.clone()))
+            }
+            ([_, _], _) => Err(Error::new(
+                entry.span(),
+                "a pair is computed from both of its ends, so both are its witnesses: write witnessed_by with the two fields of key, in order",
+            )),
+            _ => Err(expected()),
+        }
+    }
+}
+
+pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
+    let ident = &input.ident;
+    let mut attrs = Attrs::parse(&input.attrs, ident.span())?;
+    let name = attrs.name("settled", "assembly.placed_path")?;
+    let version = attrs.version()?;
+    let roles = Roles::parse(&mut attrs)?;
+    attrs.finish("settled, version, key(..), witnessed_by(..)")?;
+    let mut fields = named_fields(&input, "settled row")?;
+    let row = emit_row(ident, &name, version, &mut fields, true)?;
+    let type_of = |at: u16| fields.get(usize::from(at)).map(|field| &field.ty);
+    let (keys, shape, key) = match &roles {
+        Roles::Path(root) => {
+            let root = position(&fields, root)?;
+            let ty = type_of(root);
+            let key = quote!((#ty, ::std::vec::Vec<::worth_query_decl::EntityId>));
+            (vec![root], quote!(path), key)
+        }
+        Roles::Pair(left, right) => {
+            let (left, right) = (position(&fields, left)?, position(&fields, right)?);
+            let (a, b) = (type_of(left), type_of(right));
+            (vec![left, right], quote!(pair), quote!((#a, #b)))
+        }
+    };
+    let mut detail = None;
+    let (mut members, mut values) = (Vec::new(), Vec::new());
+    for (at, field) in (0u16..).zip(&fields) {
+        let (member, ty, visibility) = (&field.ident, &field.ty, &field.vis);
+        if keys.contains(&at) {
+            values.push(quote!(None));
+        } else if field.gated {
+            if detail.replace((at, ty)).is_some() {
+                return Err(Error::new(
+                    member.span(),
+                    "a settled row has one restricted field; put both values in its payload",
+                ));
+            }
+            values.push(quote!(None));
+        } else {
+            members.push(quote!(#visibility #member: #ty));
+            values.push(quote!(::worth_query_decl::FieldType::write_slot(open.#member)?));
+        }
+    }
+    let payload = match detail {
+        Some((_, ty)) => quote!(<#ty as ::worth_query_decl::DetailField>::Payload),
+        None => quote!(::worth_query_decl::NoDetail),
+    };
+    let with_detail = detail.map(|(at, _)| quote!(.with_detail(#at)));
+    let table = worth_id::TableId::derive(&name).get();
+    let open = format_ident!("{}Open", ident);
+    let vis = &input.vis;
+    let namespace = format!("{name}.open");
+    Ok(quote! {
+        #row
+        #[derive(Eq, PartialEq, ::worth_query_decl::WorthBinaryValue)]
+        #[worth(namespace = #namespace, version = #version)]
+        #vis struct #open { #(#members),* }
+        impl ::worth_query_decl::WorthSettledRow for #ident {
+            const SETTLED: ::worth_query_decl::SettledDecl = ::worth_query_decl::SettledDecl::#shape(
+                ::worth_query_decl::EntityDecl::new(#name, ::worth_query_decl::TableId::new(#table), #version,
+                    ::worth_query_decl::RowScope::Branch).fields(<Self as ::worth_query_decl::WorthRow>::FIELDS), #(#keys),*) #with_detail;
+            type Key = #key;
+            type Open = #open;
+            type Detail = #payload;
+            fn open_slots(open: Self::Open) -> Result<Vec<Option<::worth_query_decl::Value>>, ::worth_query_decl::Error> {
+                Ok(vec![#(#values),*])
+            }
+        }
+    })
+}

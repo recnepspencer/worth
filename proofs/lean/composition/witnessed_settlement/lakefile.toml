@@ -1,6 +1,9 @@
 name = "witnessed_settlement"
 version = "0.1.0"
-defaultTargets = ["WitnessRelease"]
+defaultTargets = ["WitnessRelease", "SettledPairs"]
 
 [[lean_lib]]
 name = "WitnessRelease"
+
+[[lean_lib]]
+name = "SettledPairs"

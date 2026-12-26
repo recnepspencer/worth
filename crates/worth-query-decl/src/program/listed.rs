@@ -10,14 +10,14 @@ use std::collections::BTreeSet;
 use std::marker::PhantomData;
 
 use super::kind::{
-    Action, Effect, Entity, Index, Naming, Observed, PathProducer, Producer, Query, Record,
-    Relation, Rule, Settled,
+    Action, Effect, Entity, Index, Naming, Observed, PairProducer, PathProducer, Producer, Query,
+    Record, Relation, Rule, Settled,
 };
 use super::{ProgramDecl, ProgramParts, WorthProgram};
 use crate::{
     EffectDecl, Error, ObservedChannelDecl, WorthAction, WorthEntity, WorthIndex,
-    WorthNamingScheme, WorthObservedChannel, WorthPathProducer, WorthProducer, WorthQuery,
-    WorthRecord, WorthRelation, WorthRule, WorthSettledRow,
+    WorthNamingScheme, WorthObservedChannel, WorthPairProducer, WorthPathProducer, WorthProducer,
+    WorthQuery, WorthRecord, WorthRelation, WorthRule, WorthSettledRow,
 };
 
 /// The program `Self` declares `D` as a `K`: [`Entity`], [`Record`],
@@ -202,6 +202,7 @@ listed_kinds! {
     Entity: WorthEntity, entities, ENTITY;
     Settled: WorthSettledRow, settled, SETTLED;
     PathProducer: WorthPathProducer, path_producers, PATHS;
+    PairProducer: WorthPairProducer, pair_producers, PAIRS;
     Record: WorthRecord, records, RECORD;
     Relation: WorthRelation, relations, RELATION;
     Action: WorthAction, actions, ACTION;

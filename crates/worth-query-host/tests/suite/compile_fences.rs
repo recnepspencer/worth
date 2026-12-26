@@ -22,7 +22,7 @@ const EVOLVING_BYTE_UI_FILES: [&str; 4] = [
     "group_by_an_evolving_key.rs",
 ];
 
-const CHECK_ONLY_UI_FILES: [&str; 57] = [
+const CHECK_ONLY_UI_FILES: [&str; 60] = [
     "overlap_on_number.rs",
     "backup_archive.rs",
     "backup_audit.rs",
@@ -34,6 +34,7 @@ const CHECK_ONLY_UI_FILES: [&str; 57] = [
     "component_undeclared_alias.rs",
     "cross_listed_kind.rs",
     "derived_field_directly_written.rs",
+    "detail_not_supplied.rs",
     "draft_group_denied.rs",
     "edit_ordered.rs",
     "effect_clone.rs",
@@ -65,7 +66,9 @@ const CHECK_ONLY_UI_FILES: [&str; 57] = [
     "move_scope_undeclared_write_entity.rs",
     "no_direct_spill_access.rs",
     "ordered_demand_parent_reads.rs",
+    "pair_missing_witness.rs",
     "plain_probe_on_projection.rs",
+    "probe_inside_pair.rs",
     "producer_field_wrong_entity.rs",
     "raw_scope_key.rs",
     "replica_writer.rs",

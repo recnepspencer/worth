@@ -3,7 +3,7 @@ mod movements;
 use super::*;
 use crate::suite::fixture::{Drawing, Held, Seen, EDITOR, OWNER, VIEWER};
 use std::io::Read;
-use worth_query_decl::BlobField;
+use worth_query_decl::{BlobField, WorthQuery};
 use worth_query_host::{Pace, RowChange};
 
 #[derive(WorthSchema)]
@@ -227,23 +227,33 @@ fn picking_and_reverting_keep_the_witness_set_attached() {
     assert!(!w.pin().exists(id).unwrap());
 }
 
+#[derive(WorthSchema)]
+#[worth(entity = "yard.output")]
+pub struct Output {
+    pub gap: u64,
+}
+
+#[derive(WorthProducer)]
+#[worth(producer = "yard.emit", evaluation = fresh, output = u64, reads(Part), required, emits(Output))]
+pub struct Emit;
+
 #[derive(WorthAction)]
-#[worth(action = "yard.overwrite", writes(Clash))]
+#[worth(action = "yard.overwrite", writes(Output))]
 pub struct Overwrite {}
 
 worth_program! {
     pub struct Overlap;
     name: "yard.overlap",
-    entities: [Part, Clash],
+    entities: [Part, Output],
     actions: [Overwrite],
-    producers: [Meet],
+    producers: [Emit],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
 #[test]
 fn action_writes_to_producer_rows_are_refused_before_open() {
     let result = Home::<Overlap>::builder(RamMedia::new(&RamDisk::new()), config())
-        .produce_witnessed_rows::<Meet, Part>(|_, _, _| Ok(0))
+        .produce_rows::<Emit, Part>(|_, _, _| Ok(0))
         .open();
     let err = result.err().unwrap();
     assert!(

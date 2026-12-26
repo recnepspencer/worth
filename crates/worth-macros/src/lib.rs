@@ -55,6 +55,8 @@ mod index;
 mod naming;
 mod observed;
 mod opaque;
+mod pairs;
+mod paths;
 mod producer;
 mod program;
 mod projection;
@@ -62,16 +64,27 @@ mod query;
 mod record;
 mod schema;
 mod scheme;
-mod settled;
+mod settled_row;
 
 #[proc_macro_derive(WorthPathProducer, attributes(worth))]
 pub fn worth_path_producer(input: TokenStream) -> TokenStream {
-    emit(settled::paths(parse_macro_input!(input as DeriveInput)))
+    emit(paths::derive(parse_macro_input!(input as DeriveInput)))
 }
 
+/// A join of two indexes (`left`, `right`) that settles one `row` per pair
+/// of entries that meet.
+#[proc_macro_derive(WorthPairProducer, attributes(worth))]
+pub fn worth_pair_producer(input: TokenStream) -> TokenStream {
+    emit(pairs::derive(parse_macro_input!(input as DeriveInput)))
+}
+
+/// A row only settlement writes, keyed by the root of a path or by both
+/// ends of a pair. Its one gated field, if any, is a `Detailed<T>`.
 #[proc_macro_derive(WorthSettledRow, attributes(worth))]
 pub fn worth_settled_row(input: TokenStream) -> TokenStream {
-    emit(settled::derive(parse_macro_input!(input as DeriveInput)))
+    emit(settled_row::derive(parse_macro_input!(
+        input as DeriveInput
+    )))
 }
 mod view;
 

@@ -75,7 +75,7 @@ impl Declarations {
                 .fixed(&decl.version().to_le_bytes());
             if let Some(path) = decl.path_inputs() {
                 hash = hash
-                    .fixed(b"path-inputs")
+                    .fixed(b"path-inputs-v2")
                     .fixed(&path.start.get().to_le_bytes())
                     .fixed(&path.members.get().to_le_bytes())
                     .fixed(&path.inward.to_le_bytes())
@@ -86,6 +86,9 @@ impl Declarations {
                 for field in &path.fields {
                     hash = hash.fixed(&field.get().to_le_bytes());
                 }
+            }
+            if let Some(pairs) = decl.pair_inputs() {
+                hash = pairs.bind(hash);
             }
             for input in decl.linked_inputs() {
                 let field = input.field;

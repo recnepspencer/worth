@@ -24,7 +24,7 @@ impl Tx {
             (session, pin),
         )
     }
-    fn start(
+    pub(in crate::commit) fn start(
         schema: Schema,
         base: Arc<DbRoot>,
         (branch, reference): (BranchId, BranchRef),
@@ -127,13 +127,19 @@ impl Tx {
             old.lease_deadline,
         )?;
         self.home.adopt(old.home.reads().clone());
-        self.inherit_observations(old);
         self.rows = old.rows.clone();
+        self.indexes = old.indexes.clone();
+        self.carry(old);
+        Ok(())
+    }
+    /// What an action staged and relied on beside its drafts, its indexes
+    /// and what it spends.
+    pub(in crate::commit) fn carry(&mut self, old: &Self) {
+        self.inherit_observations(old);
         self.nonce = old.nonce;
         self.imported = old.imported.clone();
         self.catalog = old.catalog.clone();
         self.grant_reads = old.grant_reads.clone();
-        self.indexes = old.indexes.clone();
         self.lease_deadline = old.lease_deadline;
         self.kind = old.kind;
         self.advancing = old.advancing;
@@ -151,6 +157,5 @@ impl Tx {
         self.blobs.pending = old.blobs.pending.clone();
         self.created = old.created.clone();
         self.ranked_births = old.ranked_births.clone();
-        Ok(())
     }
 }

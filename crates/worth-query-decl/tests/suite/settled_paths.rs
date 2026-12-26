@@ -62,7 +62,10 @@ fn path_rows_join_by_their_disclosed_reference_and_partition_by_root() {
     end::<Step, EntityRef<Step>>();
     end::<PlacedPath, SettledRef<PlacedPath>>();
     let program = ProgramDecl::of::<Assembly>().unwrap();
-    assert_eq!(program.parts().settled[0].partition(), 0);
+    assert_eq!(
+        program.parts().settled[0].key(),
+        SettledKey::Path { root: 0 }
+    );
     assert_eq!(
         program.schema(PlacedPath::ROW_NAME).unwrap().fields().len(),
         3

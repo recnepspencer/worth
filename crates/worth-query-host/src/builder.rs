@@ -14,15 +14,16 @@ use worth_authz::{GrantTarget, Rights};
 use worth_home::Occurrence;
 use worth_home::{LaterAuthority, OpenReport};
 use worth_query_decl::{
-    Action, Declares, Entity, EntityRef, Producer, ProgramDecl, WorthAction, WorthEntity,
-    WorthProducer, WorthProgram,
+    Action, Declares, DetailOf, EndRef, Entity, EntityRef, NoDetail, OpenOf, PairProducer,
+    Producer, ProgramDecl, Settled, WorthAction, WorthEntity, WorthPairProducer, WorthProducer,
+    WorthProgram, WorthSettledRow,
 };
 use worth_relational::{InitialOwner, Unproduced};
 use worth_store::{DirectoryMode, Media, StoreSource};
 
 use crate::config::HomeConfig;
 use crate::home::{backup, Home, ScheduleRegistry};
-use crate::produce::{ProducerReads, ProducerRegistry, Production};
+use crate::produce::{DetailReads, PairReads, ProducerReads, ProducerRegistry, Production};
 use crate::rules::RuleRegistry;
 use crate::write::Draft;
 use crate::{Error, HomeId};
@@ -162,6 +163,58 @@ impl<P: WorthProgram> HomeBuilder<P> {
         self
     }
 
+    /// Settles one row per pair whose index entries meet; `None` stores no
+    /// row. `decide` sees one pair and learns of no other: a total over
+    /// pairs is a reading, never a settled row.
+    #[must_use]
+    pub fn produce_pairs<W>(
+        mut self,
+        decide: impl Fn(
+                &mut PairReads<'_, W>,
+                EndRef<W::Left>,
+                EndRef<W::Right>,
+            ) -> Result<Option<OpenOf<W::Row>>, Unproduced>
+            + Send
+            + Sync
+            + 'static,
+    ) -> Self
+    where
+        W: WorthPairProducer<Row: WorthSettledRow<Detail = NoDetail>>,
+        P: Declares<PairProducer, W> + Declares<Settled, W::Row>,
+    {
+        self.producers.pairs::<W>(decide, |_, _| {
+            Err(Unproduced::refused("the row has no restricted payload"))
+        });
+        self
+    }
+
+    /// The same, plus one restricted payload `detail` computes from inputs of
+    /// the payload's own policy. Its refusal is stored inside the payload, so
+    /// a reader without that right cannot tell it ran.
+    #[must_use]
+    pub fn produce_pairs_with_detail<W>(
+        mut self,
+        decide: impl Fn(
+                &mut PairReads<'_, W>,
+                EndRef<W::Left>,
+                EndRef<W::Right>,
+            ) -> Result<Option<OpenOf<W::Row>>, Unproduced>
+            + Send
+            + Sync
+            + 'static,
+        detail: impl Fn(&mut DetailReads<'_, W>, &OpenOf<W::Row>) -> Result<DetailOf<W::Row>, Unproduced>
+            + Send
+            + Sync
+            + 'static,
+    ) -> Self
+    where
+        W: WorthPairProducer,
+        P: Declares<PairProducer, W> + Declares<Settled, W::Row>,
+    {
+        self.producers.pairs::<W>(decide, detail);
+        self
+    }
+
     /// Registers `produce` as required producer `W`, settled over every
     /// row of `E` inside each commit that changes what it reads. Its
     /// refusal refuses that commit.
@@ -203,39 +256,6 @@ impl<P: WorthProgram> HomeBuilder<P> {
     {
         self.producers
             .register_rows::<W, E>(Production::Rows, produce);
-        self
-    }
-
-    /// Registers a writer of settled rows, each disclosed to whoever may
-    /// read its subject and every witness it names, and to nobody else. The
-    /// scalar output is disclosed with the subject alone, so it must tell
-    /// nothing of the rows.
-    ///
-    /// The existing multi-owner disclosure suite joins three independent
-    /// authored rows without a containment path. Keep this door hidden until
-    /// the pair join can express that fixture without inventing hierarchy.
-    #[doc(hidden)]
-    #[must_use]
-    pub fn produce_witnessed_rows<W, E>(
-        mut self,
-        produce: impl Fn(
-                &mut ProducerReads<'_, '_, '_>,
-                EntityRef<E>,
-                &mut crate::WitnessedRows<'_, W>,
-            ) -> Result<W::Output, Unproduced>
-            + Send
-            + Sync
-            + 'static,
-    ) -> Self
-    where
-        W: WorthProducer,
-        E: WorthEntity,
-        P: Declares<Producer, W> + Declares<Entity, E>,
-    {
-        self.producers
-            .register_rows::<W, E>(Production::WitnessedRows, move |reads, id, rows| {
-                produce(reads, id, &mut crate::WitnessedRows(rows))
-            });
         self
     }
 

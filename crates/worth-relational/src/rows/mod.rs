@@ -18,6 +18,7 @@ pub use grants::GrantWire;
 mod key;
 mod lease_expiry;
 mod read;
+mod read_set;
 mod space;
 mod spec;
 mod spill;
@@ -38,7 +39,6 @@ pub(crate) use codec::{
 };
 pub use codec::{EffectDisposition, LeaseState};
 pub use draft::Draft;
-pub(crate) use draft::{ReadCheck, ReadSet};
 pub(crate) use effect_index::held;
 pub use effect_index::{
     dead_key, due_key, flight_key, ordered_time, policy_key, turn_key, wait_key, ALL_DESTINATIONS,
@@ -56,6 +56,7 @@ pub use key::{key_entities, RowKey, Scope, SystemCluster, NO_ITEM};
 pub(crate) use lease_expiry::expiry_key;
 pub use read::RowRead;
 pub(crate) use read::{Committed, RowCursor};
+pub(crate) use read_set::{ReadCheck, ReadSet};
 pub use space::{aspect_of, RowChange, RowSpace};
 pub(crate) use space::{RangeStamp, RowDiffed};
 pub use spec::{ClusterSpec, DisclosureInput, RowMergeMode};
