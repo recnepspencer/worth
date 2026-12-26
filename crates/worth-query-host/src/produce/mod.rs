@@ -286,16 +286,18 @@ impl ProducerRegistry {
             .flat_map(|p| p.emitted())
             .filter_map(|name| program.entity(name).map(|e| e.table()))
             .collect();
+        use crate::schema::IndexPlan;
         let probeable = |i: &crate::schema::LoweredIndex| {
             matches!(
                 read.layouts.get(&i.table).and_then(|l| l.class),
                 Some(ClassSide::Child { .. })
-            ) && matches!(
-                i.plan,
-                crate::schema::IndexPlan::Ordered { .. }
-                    | crate::schema::IndexPlan::Interval { .. }
-                    | crate::schema::IndexPlan::Spatial { .. }
-            )
+            ) && match i.plan {
+                IndexPlan::Postings { .. } => emitted_tables.contains(&i.table),
+                IndexPlan::Ordered { .. }
+                | IndexPlan::Interval { .. }
+                | IndexPlan::Spatial { .. } => true,
+                IndexPlan::Text { .. } | IndexPlan::GroupSum { .. } => false,
+            }
         };
         let dynamic_index = read
             .indexes

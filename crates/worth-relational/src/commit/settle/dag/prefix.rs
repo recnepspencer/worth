@@ -26,9 +26,7 @@ impl Publication<'_> {
         discovered: &mut super::Discoveries,
         work: &Work,
     ) -> Result<bool, Error> {
-        // A miss has no posting to identify a future writer.
-        // Order this refusal behind the whole outstanding prefix,
-        // including ranks woken by discovery in this wave.
+        // A miss cannot identify a future writer. Wait for all earlier ranks.
         let state = &stages.state;
         let schema = &self.tx.schema;
         let rows = &stages.materialized.1;
@@ -116,8 +114,7 @@ impl Publication<'_> {
         for (cluster, item) in prefix.dag.blocked() {
             blocked.entry(cluster).or_insert(item.0);
         }
-        // A newly discovered dependency may cross a stage boundary
-        // even when neither table declares a prerequisite projection.
+        // Discovery crosses stages even without declared prerequisites.
         for (writer, reader) in &prefix.discovered.edges {
             if let Some(&(cluster, _)) = pending.get(writer)
                 && pending.contains_key(reader)

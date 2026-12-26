@@ -1,0 +1,6 @@
+name = "predecessor"
+version = "0.1.0"
+defaultTargets = ["Predecessor"]
+
+[[lean_lib]]
+name = "Predecessor"

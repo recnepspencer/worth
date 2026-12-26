@@ -1,7 +1,7 @@
 //! Bind waits and tracked reads to the publishing root in the reader's
 //! partition. Edges live for one settlement. Only the final tracked reads
 //! and predicate subscriptions determine invalidation in later commits.
-use super::publishers::{emitted_rank, placement as cluster};
+use super::publishers::placement as cluster;
 use super::{
     rank_of, BTreeMap, BTreeSet, DerivedState, EntityId, Error, Item, PostingDelta, RowSpace,
     Schema, Work,
@@ -33,36 +33,16 @@ const STRICT_PREFIX: &str = "read outside the strict rank prefix";
 
 fn publisher(schema: &Schema, rows: &RowSpace, id: EntityId) -> Result<Option<Writer>, Error> {
     let (rank, root) = if schema.emitted(id.table()) {
-        let Some(r) = emitted_rank(rows, id)? else {
+        let (rank, Some(root)) = crate::indexes::position(schema, rows, id)? else {
             return Ok(None);
         };
-        (r.rank, r.root)
+        (rank, root)
     } else if schema.rank_field(id.table()).is_some() && rows.get(&directory_key(id))?.is_some() {
         (rank_of(schema, rows, id)?, id)
     } else {
         return Ok(None);
     };
     Ok(cluster(rows, root)?.map(|c| (rank, root, c)))
-}
-
-fn inherited(
-    schema: &Schema,
-    rows: &RowSpace,
-    id: EntityId,
-) -> Result<Option<(RowKey, Writer)>, Error> {
-    let Some(field) = schema.rank_field(id.table()) else {
-        return Ok(None);
-    };
-    let Some(cluster) = cluster(rows, id)? else {
-        return Ok(None);
-    };
-    let Some(item) = publisher(schema, rows, id)? else {
-        return Ok(None);
-    };
-    Ok(Some((
-        RowKey::rank_key(cluster, id.table(), field, item.0).with_item(id),
-        item,
-    )))
 }
 
 #[derive(Default)]
@@ -117,10 +97,8 @@ impl DerivedState {
         let mut add = |key: RowKey, writer: Writer| -> Result<(), Error> {
             if sees(writer.1)? {
                 points.insert(key, writer);
-                ranges
-                    .entry(key.physical())
-                    .or_default()
-                    .push((key.aspect(), writer));
+                let range = ranges.entry(key.physical()).or_default();
+                range.push((key.aspect(), writer));
             }
             Ok(())
         };
@@ -131,13 +109,23 @@ impl DerivedState {
             if let Some(writer) = publisher(schema, image, id)? {
                 add(key, writer)?
             }
-            // Volatile rank keys exist only in the produced-key graph.
-            // Reconstruct both sides, including a deleted predecessor.
+            // Reconstruct volatile rank postings on both sides of a move.
             if schema.emitted(id.table()) && (key == source_record(id) || key == directory_key(id))
             {
-                let old = inherited(schema, before, id)?;
-                let new = inherited(schema, after, id)?;
-                for (posting, writer) in PostingDelta::between(old, new).moved() {
+                let Some(field) = schema.rank_field(id.table()) else {
+                    continue;
+                };
+                let inherited = |rows| -> Result<_, Error> {
+                    let Some(c) = cluster(rows, id)? else {
+                        return Ok(None);
+                    };
+                    Ok(publisher(schema, rows, id)?.map(|writer| {
+                        let key = RowKey::rank_key(c, id.table(), field, writer.0);
+                        (key.with_item(id), writer)
+                    }))
+                };
+                let delta = PostingDelta::between(inherited(before)?, inherited(after)?);
+                for (posting, writer) in delta.moved() {
                     add(posting, writer)?
                 }
             }
@@ -164,8 +152,7 @@ impl DerivedState {
                 if id == root || c != home || !sees(id)? {
                     return Ok(());
                 }
-                // A completed lower stage already orders this read. Same-wave
-                // writes still participate in the conflict check below.
+                // Lower stages already ran. Point conflicts still count.
                 let layers = if refined { (stage, at) } else { (0, 0) };
                 if r >= rank
                     || (at >= stage && !self.footprints.covers(schema, layers, id, root)?)
@@ -176,8 +163,7 @@ impl DerivedState {
             };
             let mut conflicts = BTreeSet::new();
             let emitter = |table| schema.emitter(table).and_then(|a| schema.ranked_stage(a));
-            // Probe both immutable images. A miss can become a hit, and
-            // the publishing root of a retracted span exists only before.
+            // Probe both images for arrivals and retractions.
             for probe in self.watches(node) {
                 let index = schema.aspect(probe.aspect)?;
                 let writer = index
@@ -237,8 +223,7 @@ impl DerivedState {
                     SettledRead::Range {
                         low, high, part, ..
                     } => {
-                        // in_range/out_range differ only in their item bounds.
-                        // Even an empty adjacency observes this exact anchor.
+                        // Even an empty adjacency observes its anchor.
                         if low.scope() == Scope::Branch
                             && (low.cluster() == SystemCluster::RelationOut.id()
                                 || low.cluster() == SystemCluster::RelationIn.id())

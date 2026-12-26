@@ -1,7 +1,5 @@
-//! A Kahn frontier owns one refined stage of a ready rank prefix or the
-//! whole authored chain. Emitted subjects join
-//! their root before it releases dependents. Only newly marked targets
-//! enter the queue after publication, including index projections.
+//! Drain a refined stage or an authored chain. Emitted subjects join
+//! their root before it releases dependents.
 mod prefix;
 use super::{ranked::staged, Error, NodeId, Publication, Schema, Stages, Target, Work};
 use crate::constraints::{preview_sees, Observes};
@@ -12,6 +10,7 @@ use crate::derived::{
 use crate::schema::Order;
 pub(super) use prefix::Prefix;
 use std::collections::{BTreeMap, BTreeSet};
+use std::ops::Bound::{Excluded, Unbounded};
 
 impl Stages<'_> {
     /// Planning needs every image of the head it starts from.
@@ -85,13 +84,9 @@ impl Frontier {
                 }
                 if let Some(current) = self.stage {
                     if stage <= current {
-                        // Includes mid-drain arrivals and deferred restarts.
-                        // A higher layer may already have been planned from
-                        // the previous output without ever having run.
-                        for (_, images) in stages.projected.range_mut((
-                            std::ops::Bound::Excluded(stage),
-                            std::ops::Bound::Unbounded,
-                        )) {
+                        // Higher layers may already have plans from the old output.
+                        let later = (Excluded(stage), Unbounded);
+                        for (_, images) in stages.projected.range_mut(later) {
                             if let Some(image) = images.get_mut(&item) {
                                 image.invalidate();
                             }
@@ -101,32 +96,24 @@ impl Frontier {
                         self.rescan |= stages.entered.is_some();
                         continue;
                     }
-                    // Later stages already wait for a new frontier and its
-                    // name boundary. They cannot interrupt this stage.
+                    // Later stages wait for the next name boundary.
                     if stage > current {
                         continue;
                     }
                 }
                 if state.holds(order_of(d, item.0)) {
-                    // Still marked; it runs once the earlier names settle.
-                    // A later root of this queue may read what it publishes,
-                    // so none runs before the hold is weighed again.
+                    // Recheck holds before any dependent root runs.
                     self.rescan |= stages.entered.is_some();
                     continue;
                 }
-                // Publication woke a reader from this wave. Rebuild the
-                // frontier after recording all reads of the old snapshot.
+                // Replan a woken reader after recording this wave's reads.
                 if self.completed.contains_key(&target) {
                     self.rescan = true;
                     continue;
                 }
                 added |= self.roots.insert(item, state.partition(node)?).is_none();
-                self.pending
-                    .entry(item)
-                    .or_default()
-                    .entry(stage)
-                    .or_default()
-                    .insert(target);
+                let layers = self.pending.entry(item).or_default();
+                layers.entry(stage).or_default().insert(target);
             } else if d.fixed.is_some() || matches!(d.order, Order::Index(_)) {
                 let root = state.preview_root(schema, &stages.materialized.1, node, target.1)?;
                 if preview_sees(self.preview.as_ref(), root)? {
@@ -153,8 +140,7 @@ impl Frontier {
                 let decl = schema.numbered(target.0)?;
                 if matches!(decl.order, Order::Ranked { .. }) {
                     let item = stages.state.item(schema, &stages.materialized.1, node)?;
-                    // An emitter woken since enqueue may now hold this
-                    // layer. Leave its marks for the next frontier.
+                    // An emitter woken since enqueue may now hold this layer.
                     if stages.state.holds(order_of(decl, item.0)) {
                         self.rescan = true;
                         return Ok(Vec::new());
@@ -283,8 +269,7 @@ impl Publication<'_> {
                 if accepted.is_empty() {
                     continue;
                 }
-                // A frontier can run several layers for one root, then
-                // rescan before releasing it. Projections have no members.
+                // Count each root once across layers, excluding projections.
                 executed.extend(members.values().copied());
                 let defer = ranked.then_some(&mut refusals);
                 if !self.publish(stages, accepted, Vec::new(), defer)? {

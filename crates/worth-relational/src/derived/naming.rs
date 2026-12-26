@@ -1,20 +1,6 @@
-//! Persistent names inside a derived producer. A name reaches a producer
-//! only through the gate of its subject's disclosure scope, a tracked read
-//! of one exact key that stands while every entity holding the name, or
-//! that last held it, is disclosed with the subject; only then is its
-//! lineage record read, also tracked. A name never born and one withheld
-//! from the subject both read as a gate that does not stand, so a producer
-//! that catches the refusal commits its fallback alike in both, and no
-//! move of the withheld name's lineage or holders wakes it. A successor a
-//! visible record lists, when withheld, shows the producer only whether it
-//! lives. The producer re-evaluates when one of the names it read splits,
-//! merges, retires, comes back or moves into or out of its scope, and
-//! never for a naming write elsewhere. A ranked producer reads a live
-//! holder only in its strict predecessor order, and learns of a retired
-//! one only when its table may precede it. A caller confining the tables
-//! a producer names admits the holder table a standing gate names, a
-//! retired holder's included, before the lineage record or any row of the
-//! holder is read: a caught refusal depends on the gate alone.
+//! Name reads start at the subject's tracked disclosure gate. Admit the
+//! holder table before reading lineage, including for retired holders.
+//! Withheld successors expose only liveness, preserving split ambiguity.
 
 use worth_id::{EntityId, TableId};
 use worth_value::PersistentNameId;
@@ -51,9 +37,7 @@ impl Tracked<'_, '_, '_> {
 impl LineageSource for Tracked<'_, '_, '_> {
     type Fault = Unproduced;
 
-    /// The record of `name` when its gate in the subject's scope stands
-    /// and admits the holder table it names; otherwise none, as for a name
-    /// never born, its lineage unread.
+    /// No standing gate means no lineage read.
     fn record(&mut self, name: PersistentNameId) -> Result<Option<Record>, Unproduced> {
         let scope = self.0.subject_scope()?;
         let Some(gate) = self.0.tracked(&gate_key(scope, name))? else {
@@ -67,10 +51,7 @@ impl LineageSource for Tracked<'_, '_, '_> {
         self.lineage(name)
     }
 
-    /// A record read through its gate is disclosed with the subject, and
-    /// its holder's table admitted. A live holder is then a row the
-    /// producer reads, in rank order, and a retired one's table must be
-    /// one that may precede the producer.
+    /// Only a live holder has a position to check.
     fn visible(&mut self, record: &Record) -> Result<bool, Unproduced> {
         let NameHolder::Entity(entity) = record.state.holder() else {
             return Ok(true);
@@ -82,9 +63,7 @@ impl LineageSource for Tracked<'_, '_, '_> {
         Ok(true)
     }
 
-    /// A withheld successor: whether it lives, by its own liveness row,
-    /// which no move of its holders writes. A retired one's record, which
-    /// only a restore changes, carries resolution on to its successors.
+    /// Even a withheld successor can keep a split ambiguous.
     fn hidden(&mut self, successor: PersistentNameId) -> Result<Hidden, Unproduced> {
         if self.0.tracked(&live_key(successor))?.is_some() {
             return Ok(Hidden::Live);
@@ -98,6 +77,35 @@ impl LineageSource for Tracked<'_, '_, '_> {
 }
 
 impl DerivedReads<'_, '_> {
+    /// The live holder under this exact name in a predecessor's output set.
+    pub fn predecessor_named(
+        &mut self,
+        kind: u32,
+        id: EntityId,
+        table: TableId,
+        name: EntityName,
+    ) -> Result<Option<EntityId>, Unproduced> {
+        if !self.predecessor(kind, id)? {
+            return Ok(None);
+        }
+        self.admit_table_order(table)?;
+        let admit = |t| {
+            (t == table)
+                .then_some(())
+                .ok_or_else(|| Unproduced::refused("unexpected name holder table"))
+        };
+        if let Some(record) = Tracked(self, &admit).record(name.id())?
+            && record.state.is_live()
+            && let NameHolder::Entity(row) = record.state.holder()
+            && row.table() == table
+            && self.disclosed_with_subject(row)?
+            && self.inherited_rank(row)?.is_some_and(|r| r.root == id)
+        {
+            return Ok(Some(row));
+        }
+        Ok(None)
+    }
+
     /// The live name `entity` holds, if it is a row the producer may read.
     pub fn name_of(&mut self, entity: EntityId) -> Result<Option<EntityName>, Unproduced> {
         if self.read_placement(entity, None)?.is_none() {

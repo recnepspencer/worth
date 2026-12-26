@@ -1,7 +1,8 @@
 //! Each member a posting names, scheduled on the root that publishes it
 //! in the reader's own partition, strictly before the reader.
 use super::{rank_of, Error, RowSpace, Schema};
-use crate::rows::{directory_key, source_record, DirectoryRow, EmissionSource, RootRank};
+use crate::indexes::position;
+use crate::rows::{directory_key, DirectoryRow};
 use worth_id::EntityId;
 use worth_value::RankedFootprint;
 
@@ -16,21 +17,22 @@ pub(super) fn resolve(
     let mut reader = None;
     let mut publishers = Vec::with_capacity(posting.references().len());
     for &member in posting.references() {
-        let root = if !schema.emitted(member.table()) {
-            Some(member)
-        } else if home.is_some()
-            && placement(rows, member)? == home
-            && let Some(source) = emitted_rank(rows, member)?
-        {
-            let rank = match reader {
-                Some(rank) => rank,
-                None => *reader.insert(rank_of(schema, rows, id)?),
-            };
-            (source.rank < rank).then_some(source.root)
-        } else {
-            None
-        };
-        publishers.push(root);
+        // Missing, unranked and foreign emissions leave a barrier. An
+        // authored reference stands for itself, without a provenance read.
+        let mut publisher = None;
+        if !schema.emitted(member.table()) {
+            publisher = Some(member);
+        } else if home.is_some() && placement(rows, member)? == home {
+            let (rank, root) = position(schema, rows, member)?;
+            if let Some(root) = root {
+                let limit = match reader {
+                    Some(rank) => rank,
+                    None => *reader.insert(rank_of(schema, rows, id)?),
+                };
+                publisher = (rank < limit).then_some(root);
+            }
+        }
+        publishers.push(publisher);
     }
     Ok(posting.resolved(publishers))
 }
@@ -39,11 +41,4 @@ pub(super) fn placement(rows: &RowSpace, id: EntityId) -> Result<Option<u64>, Er
     rows.get(&directory_key(id))?
         .map(|place| Ok(DirectoryRow::decode(place.cell())?.cluster))
         .transpose()
-}
-
-pub(super) fn emitted_rank(rows: &RowSpace, id: EntityId) -> Result<Option<RootRank>, Error> {
-    rows.get(&source_record(id))?
-        .map(|cell| Ok(EmissionSource::decode(cell.cell())?.rank))
-        .transpose()
-        .map(Option::flatten)
 }

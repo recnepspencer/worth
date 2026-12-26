@@ -6,14 +6,23 @@ use worth_ptree::Aabb;
 use worth_value::{ColumnReader, ColumnWriter, Error, TypeFingerprint, WorthBinaryValue};
 
 impl WorthBinaryValue for Watch {
-    // Tag 4 extends the v14 union. Existing tags keep their node identity.
+    // Tags 0–4 keep their v14 payloads. Add ranges (5) and a scoped prefix (6).
     const FINGERPRINT: TypeFingerprint =
         TypeFingerprint::__derived_new("worth.relational.index_read", 2)
             .__derived_field("range", KeyRange::FINGERPRINT);
     const MIN_WIRE_BYTES: usize = 1;
     fn encode(&self, out: &mut ColumnWriter) -> Result<(), Error> {
         out.write(&(self.owner, (self.aspect.get(), self.limit)))?;
+        if let Some(root) = self.predecessor {
+            out.write_tag_u8(6);
+            out.write(&root)?;
+        }
         match &self.extent {
+            Extent::Keys(lo, hi) => {
+                out.write_tag_u8(5);
+                out.write(lo)?;
+                out.write(hi)
+            }
             Extent::Point(p) => {
                 out.write_tag_u8(0);
                 out.write(p)
@@ -49,7 +58,15 @@ impl WorthBinaryValue for Watch {
         let invalid = || Error::NonCanonical {
             reason: "invalid producer probe",
         };
-        let extent = match input.read_tag_u8()? {
+        let (tag, predecessor) = match input.read_tag_u8()? {
+            6 => {
+                let id = input.read()?;
+                (input.read_tag_u8()?, Some(id))
+            }
+            tag => (tag, None),
+        };
+        let extent = match tag {
+            5 => Extent::Keys(input.read()?, input.read()?),
             0 => Extent::Point(input.read()?),
             1 => Extent::Gap(input.read()?),
             tag @ (2 | 4) => {
@@ -66,7 +83,7 @@ impl WorthBinaryValue for Watch {
                 }
                 Extent::Box(grid, bits, key)
             }
-            3 => {
+            3 if predecessor.is_none() => {
                 let range: KeyRange = input.read()?;
                 let predecessor = input.read()?;
                 let hit = if input.read::<bool>()? {
@@ -86,6 +103,7 @@ impl WorthBinaryValue for Watch {
         };
         Ok(Self {
             owner,
+            predecessor,
             aspect: SchemaAspectId::new(aspect),
             limit,
             extent,

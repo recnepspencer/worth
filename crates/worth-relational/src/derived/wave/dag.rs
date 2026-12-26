@@ -106,9 +106,8 @@ impl DerivedState {
             .target_of(node)
             .ok_or(Error::Corrupt("missing ranked subject"))?;
         if schema.emitted(id.table()) {
-            let rank =
-                publishers::emitted_rank(rows, id)?.ok_or(Error::Corrupt("missing root rank"))?;
-            Ok((rank.rank, rank.root))
+            let (rank, root) = crate::indexes::position(schema, rows, id)?;
+            Ok((rank, root.ok_or(Error::Corrupt("missing root rank"))?))
         } else {
             Ok((rank_of(schema, rows, id)?, id))
         }

@@ -20,7 +20,7 @@ pub(super) type NumberTree = PTree<EntityId, u64, Count, PagedTreeStore<EntityId
 pub(super) type EntityTree = PTree<u64, EntityId, Count, PagedTreeStore<u64, EntityId, Count>>;
 
 /// The distinct orderable keys of `values`, in key order.
-pub(super) fn keys_of(values: &[Value]) -> BTreeSet<Key> {
+pub(crate) fn keys_of(values: &[Value]) -> BTreeSet<Key> {
     values.iter().filter_map(Value::ordered_key).collect()
 }
 
