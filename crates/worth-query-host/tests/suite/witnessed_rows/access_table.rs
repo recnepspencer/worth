@@ -1,15 +1,18 @@
 //! Every combination of three witnesses, through every door that shows rows.
 
-use worth_query_host::RowChange;
+use worth_query_host::{Pace, RowChange};
 
 use super::*;
+use crate::suite::fixture::{Held, Seen};
 
-/// What the reader is told by the settled page, a row view, history, a diff
-/// and a merge review, as the values and as they print.
+/// What the reader is told by the settled page, the row's own field, a live
+/// page as the row comes and goes, history and a merge review.
 #[derive(Debug, PartialEq)]
 struct Told {
     page: Vec<(EntityId, u64)>,
     exists: Vec<bool>,
+    gap: Vec<String>,
+    live: [Seen; 3],
     rows_disclosed: u64,
     history: Vec<(EntityId, u64)>,
     landed: Vec<RowChange>,
@@ -37,11 +40,18 @@ fn told(twin: bool, bits: usize, known: Option<EntityId>) -> Told {
     let reader = ("reader merges", world.reader.principal());
     grant(&world.home, reader, merges, GrantTarget::Branch(MAIN));
     let review = reviewed(&world, source);
+    let live = world.reader.live(Clashes, Pace::immediate()).unwrap();
+    let mut live = Held::new(live);
+    let before = live.poll();
     edit(&world.author, |d| meet(d, world.parts));
+    let settled = live.poll();
     let pin = world.pin();
     let page = clashes(&pin);
     let probe = known.map(|id| EntityRef::<Clash>::new(id).unwrap());
     let exists = probe.iter().map(|&row| pin.exists(row).unwrap()).collect();
+    let gap = (probe.iter())
+        .map(|&row| format!("{:?}", pin.view(row).map(|row| row.gap)))
+        .collect();
     let rows_disclosed = pin.rows_projected();
     edit(&world.author, |d| part_from(d, world.parts[0]));
     assert_eq!(clashes(&world.pin()), [], "retracted at the head");
@@ -49,6 +59,8 @@ fn told(twin: bool, bits: usize, known: Option<EntityId>) -> Told {
     Told {
         page,
         exists,
+        gap,
+        live: [before, settled, live.poll()],
         rows_disclosed,
         history: clashes(&past),
         landed: review.0,
@@ -74,7 +86,10 @@ fn only_a_reader_of_every_witness_is_told_of_the_clash() {
     };
     assert_eq!(everyone.history, everyone.page);
     assert!(!everyone.landed.is_empty());
-    assert_eq!(told(false, 7, Some(clash)).exists, [true]);
+    assert_eq!(everyone.live, [Seen::Rows(0), Seen::Rows(1), Seen::Rows(0)]);
+    let shown = told(false, 7, Some(clash));
+    assert_eq!(shown.exists, [true]);
+    assert!(shown.gap[0].contains('7'), "{:?}", shown.gap);
     for bits in 0..7 {
         let (seen, twin) = (
             told(false, bits, Some(clash)),
@@ -83,5 +98,6 @@ fn only_a_reader_of_every_witness_is_told_of_the_clash() {
         assert_eq!(seen, twin, "witnesses {bits:03b}");
         assert!(seen.page.is_empty() && seen.landed.is_empty());
         assert_eq!(seen.exists, [false]);
+        assert_eq!(seen.live, [Seen::Rows(0), Seen::Quiet, Seen::Quiet]);
     }
 }
