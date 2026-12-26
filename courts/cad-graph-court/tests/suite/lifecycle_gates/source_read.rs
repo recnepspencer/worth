@@ -51,7 +51,7 @@ fn refused_read(reached: &Reached, source: BranchId) -> bool {
 
 #[test]
 fn only_merges_and_replays_name_a_source_read() {
-    for &op in CommitLifecycle::ALL {
+    for &op in super::COMMIT_TABLE {
         let expected = match reads_a_source(op) {
             true => SourceRead::WhenPrincipalBound,
             false => SourceRead::NotApplicable,
@@ -63,7 +63,7 @@ fn only_merges_and_replays_name_a_source_read() {
 #[test]
 fn every_source_reading_operation_refuses_an_actor_who_cannot_read_the_source_and_lands_nothing() {
     let mut reading = 0;
-    for &op in CommitLifecycle::ALL {
+    for &op in super::COMMIT_TABLE {
         match op.spec().source_read {
             SourceRead::NotApplicable => continue,
             SourceRead::WhenPrincipalBound => reading += 1,

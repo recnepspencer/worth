@@ -19,7 +19,23 @@ const SAFE: bool = true;
 /// principal may not observe.
 const ORACLE: bool = false;
 
+/// Maximum attempts for a write that can start again on fresh state.
+pub const DEFAULT_RACE_RETRY_LIMIT: u8 = 8;
+
 impl Error {
+    /// Only retry a proven non-publication without a caller-fixed head.
+    pub fn is_lost_race(&self) -> bool {
+        matches!(
+            self,
+            Self::HeadMoved { .. }
+                | Self::Conflict(
+                    ConflictReason::ReadSetChanged
+                        | ConflictReason::WriteWrite
+                        | ConflictReason::Rewound
+                )
+        )
+    }
+
     /// A failure that stops Home work across all definitions.
     pub fn is_fatal(&self) -> bool {
         use worth_store::Error as Store;
@@ -81,6 +97,7 @@ impl Error {
             Self::Conflict(ConflictReason::Rewound) => ErrorSpec::new("REL_CONFLICT_REWOUND", Conflict, RETRY, SAFE, 409, "Re-run the action against the current head."),
             Self::Conflict(ConflictReason::ObservationUnavailable) => ErrorSpec::new("REL_OBSERVATION_UNAVAILABLE", Conflict, RETRY, SAFE, 409, "Re-run the action with a fresh report."),
             Self::Conflict(ConflictReason::BranchGone) => ErrorSpec::new("REL_CONFLICT_BRANCH_GONE", Conflict, FINAL, SAFE, 409, "Run the action on a branch that still exists."),
+            Self::Contended => ErrorSpec::new("REL_CONTENDED", Conflict, RETRY, SAFE, 409, "Retry the write later."),
             Self::HeadMoved { .. } => ErrorSpec::new("REL_HEAD_MOVED", Stale, FINAL, SAFE, 409, "Re-read the branch head and retry with the new token."),
             Self::SharingMoved { .. } => ErrorSpec::new("REL_SHARING_MOVED", Stale, FINAL, ORACLE, 409, "Review who the branch is shared with, then retry with new tokens."),
             Self::LeaseChanged => ErrorSpec::new("REL_LEASE_CHANGED", Stale, FINAL, SAFE, 409, "Inspect the current lease before retrying."),

@@ -181,3 +181,54 @@ fn causal_stored_reads_do_not_consume_memos_named_for_the_same_field() {
         .commits
         .contains(&((p.id(), Part::X.id()), pin.commit())));
 }
+
+#[test]
+fn a_resident_answer_is_charged_for_the_inputs_it_can_explain() {
+    let (home, editor) = editor_home();
+    let ids = parts(&editor, 4);
+    let rows: Vec<_> = ids.iter().map(|id| id.id()).collect();
+    let pin = editor.pin().unwrap();
+    let charged = |reading: Reading<'_>| {
+        let before = home.diagnostics().reading_stats().read_units;
+        pin.produce::<PartCount>(reading, |r| {
+            for id in &ids {
+                r.field(*id, Part::X)?;
+            }
+            Ok(4)
+        })
+        .unwrap();
+        home.diagnostics().reading_stats().read_units - before
+    };
+    let unnamed = charged(Reading::for_rows(b"unnamed", &rows));
+    let named = charged(Reading::for_rows(b"named", &rows).publishes(ids[0], Part::Y));
+    // Four inputs, two to a unit.
+    assert_eq!(named, unnamed + 2);
+}
+
+#[test]
+fn a_saved_answer_explains_only_while_its_own_rows_stand() {
+    let (home, editor) = editor_home();
+    let who = principal(&home, "editor", EDITOR);
+    let ids = parts(&editor, 3);
+    let (source, shown, far) = (ids[0], ids[1], ids[2]);
+    let pin = editor.pin().unwrap();
+    home.produce_persisted::<PartCount>(
+        &pin,
+        Reading::for_rows(b"shown", &[source.id()]).publishes(shown, Part::Y),
+        |r| Ok(r.field(source, Part::X)?.present().unwrap() as u64),
+    )
+    .unwrap();
+    let derived = |pin: &PinnedSnapshot<Cad>| pin.impact(source, Part::X, BUDGET).unwrap().derived;
+    let set = |id, x| {
+        editor
+            .act::<Edit, _>(Run::Fresh, who, None, |w| w.set(id, Part::X, x))
+            .and_then(Acted::executed)
+            .unwrap();
+        editor.pin().unwrap()
+    };
+    let named = [(shown.id(), Part::Y.id())];
+    assert_eq!(derived(&pin), named);
+    assert_eq!(derived(&set(far, 70)), named);
+    assert!(derived(&set(source, 71)).is_empty());
+    assert_eq!(derived(&pin), named);
+}

@@ -237,6 +237,19 @@ impl Home {
         })
     }
 
+    pub fn readings(&self) -> std::sync::Arc<std::sync::Mutex<worth_relational::Readings>> {
+        self.shared.readings.clone()
+    }
+    pub fn track_readings(&self, branch: BranchId) -> Result<(), Error> {
+        let _guard = self.shared.live.lock().map_err(|_| Error::Poisoned)?;
+        let root = self.root()?;
+        self.shared
+            .readings
+            .lock()
+            .map_err(|_| Error::Poisoned)?
+            .track(&root, branch)
+    }
+
     /// Delivers `changes` (from `before` to `after` on `branch`) to every
     /// subscription that can observe one of them.
     pub(super) fn notify_live(

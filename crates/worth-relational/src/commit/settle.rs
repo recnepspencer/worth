@@ -325,6 +325,7 @@ impl Stages<'_> {
 /// blob: a merge preview judges the outputs its merge commit would land,
 /// and the unique claims they move.
 pub fn settle_unsealed(tx: &mut Tx, workers: ExecutionRequestPolicy) -> Result<(), Error> {
+    tx.retire_unwitnessed()?;
     let work = issue_root_work(workers, tx.budget, uncancellable_token());
     settle(tx, &work, false).map(drop)
 }

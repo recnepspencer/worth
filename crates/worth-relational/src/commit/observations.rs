@@ -118,6 +118,8 @@ pub struct GateFence {
 // v2-guard: plain-data
 #[derive(Clone)]
 pub struct Validity {
+    /// Attribution for a publication without a stored commit account.
+    pub publication: Option<(worth_id::BranchId, Option<EntityId>)>,
     pub gates: Option<Box<GateFence>>,
     until: Option<Timestamp>,
     pub branch: Option<(worth_authz::Audience, worth_authz::Ability)>,

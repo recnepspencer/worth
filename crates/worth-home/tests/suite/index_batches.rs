@@ -159,7 +159,7 @@ fn batch(round: u64) -> Vec<Change> {
             vec![Value::Int(start), Value::Int(upper)],
         ));
         let tags = if round > 0 && pick == 7 {
-            vec![Value::Float(CanonicalF64::from_f64(1.0)); 2]
+            vec![Value::Float(CanonicalF64::from_f64(1.0).expect("finite fixture")); 2]
         } else {
             vec![Value::Int(pick as i64), Value::Int((slot % 5) as i64)]
         };

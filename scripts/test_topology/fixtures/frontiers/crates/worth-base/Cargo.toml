@@ -1,4 +1,0 @@
-[package]
-name = "worth-base"
-version.workspace = true
-edition.workspace = true

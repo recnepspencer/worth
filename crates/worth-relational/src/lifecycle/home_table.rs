@@ -2,7 +2,7 @@
 //! effect ledger and maintenance — and the one table stating how each
 //! passes through the lifecycle.
 
-use super::stage::{Fence as F, HomeStageSpec, PrincipalPolicy as P, ProtectionCheck as X};
+use super::stage::{Fence as F, HomeStageSpec, ProtectionCheck as X};
 
 /// A home-scoped operation: it moves no branch head.
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
@@ -61,33 +61,6 @@ pub enum HomeOperation {
 }
 
 impl HomeOperation {
-    pub const ALL: &'static [Self] = &[
-        Self::Open,
-        Self::HoldSession,
-        Self::PinSnapshot,
-        Self::Subscribe,
-        Self::StageBlob,
-        Self::Fork,
-        Self::ForkHistoryLine,
-        Self::DeleteBranch,
-        Self::SetSharing,
-        Self::BeginGesture,
-        Self::CancelGesture,
-        Self::TagFrontier,
-        Self::MemoPut,
-        Self::WriteRecords,
-        Self::RecordApproval,
-        Self::ResumeProbe,
-        Self::ReportEffect,
-        Self::DriveEffects,
-        Self::RetireKeyedRuns,
-        Self::RetireMemos,
-        Self::SetEffectPosture,
-        Self::EnvironmentFork,
-        Self::Checkpoint,
-        Self::Close,
-    ];
-
     /// How this operation passes through the lifecycle. Only recording an
     /// approval consults a principal, the approver's own; every other
     /// home-scoped operation trusts the caller of the home.
@@ -95,47 +68,38 @@ impl HomeOperation {
         match self {
             Self::Open => HomeStageSpec {
                 fence: F::Publication,
-                principal: P::Trusted,
                 protection: X::None,
             },
             Self::PinSnapshot | Self::Subscribe => HomeStageSpec {
                 fence: F::HolderEntry,
-                principal: P::Trusted,
                 protection: X::None,
             },
             Self::HoldSession | Self::StageBlob => HomeStageSpec {
                 fence: F::HolderEntry,
-                principal: P::Trusted,
                 protection: X::None,
             },
             Self::Fork => HomeStageSpec {
                 fence: F::Publication,
-                principal: P::Trusted,
                 protection: X::BranchFrom,
             },
             Self::ForkHistoryLine => HomeStageSpec {
                 fence: F::Publication,
-                principal: P::Trusted,
                 protection: X::None,
             },
             Self::DeleteBranch => HomeStageSpec {
                 fence: F::Publication,
-                principal: P::Trusted,
                 protection: X::Delete,
             },
             Self::SetSharing => HomeStageSpec {
                 fence: F::Publication,
-                principal: P::Trusted,
                 protection: X::None,
             },
             Self::BeginGesture => HomeStageSpec {
                 fence: F::EntryThenPublication,
-                principal: P::Trusted,
                 protection: X::None,
             },
             Self::CancelGesture => HomeStageSpec {
                 fence: F::Drain,
-                principal: P::Trusted,
                 protection: X::None,
             },
             Self::TagFrontier
@@ -145,7 +109,6 @@ impl HomeOperation {
             | Self::RetireMemos
             | Self::SetEffectPosture => HomeStageSpec {
                 fence: F::Publication,
-                principal: P::Trusted,
                 protection: X::None,
             },
             // The approval names one plan of one merge: the plan is decided
@@ -153,37 +116,30 @@ impl HomeOperation {
             // lock, so a target or source that moved refuses it.
             Self::RecordApproval => HomeStageSpec {
                 fence: F::Publication,
-                principal: P::Approver,
                 protection: X::None,
             },
             Self::MemoPut => HomeStageSpec {
                 fence: F::Publication,
-                principal: P::Trusted,
                 protection: X::None,
             },
             Self::ReportEffect => HomeStageSpec {
                 fence: F::Drain,
-                principal: P::Trusted,
                 protection: X::None,
             },
             Self::DriveEffects => HomeStageSpec {
                 fence: F::EntryThenPublication,
-                principal: P::Trusted,
                 protection: X::None,
             },
             Self::EnvironmentFork => HomeStageSpec {
                 fence: F::WriterOnly,
-                principal: P::Trusted,
                 protection: X::None,
             },
             Self::Checkpoint => HomeStageSpec {
                 fence: F::WriterOnly,
-                principal: P::Trusted,
                 protection: X::None,
             },
             Self::Close => HomeStageSpec {
                 fence: F::CloseItself,
-                principal: P::Trusted,
                 protection: X::None,
             },
         }

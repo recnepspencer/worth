@@ -1,0 +1,5 @@
+error[E0599]: no method named `clone` found for struct `ReadingLease` in the current scope
+ --> tests/suite/ui/lease_cloned.rs:2:19
+  |
+2 |     let _ = lease.clone();
+  |                   ^^^^^ method not found in `ReadingLease`

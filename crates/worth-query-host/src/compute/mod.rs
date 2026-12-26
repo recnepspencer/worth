@@ -6,7 +6,6 @@ use worth_exec::{
 };
 
 use crate::home::Core;
-use crate::lifecycle::FrontDoorOp;
 use crate::read::PinnedSnapshot;
 use crate::session::Session;
 use crate::Error;
@@ -41,7 +40,7 @@ impl<P> Session<P> {
     /// A job over the session's head now, within the caller's budget
     /// narrowed to the home's [`max_job_budget`](crate::HomeConfig::max_job_budget).
     pub fn compute_job(&self, budget: ExecutionBudget) -> Result<ManagedComputeJob<P>, Error> {
-        self.core.admit(FrontDoorOp::Compute)?;
+        self.core.require_open()?;
         let snapshot = self.pin()?;
         Ok(ManagedComputeJob {
             core: self.core.clone(),
@@ -63,7 +62,7 @@ impl<P> ManagedComputeJob<P> {
         &self,
         job: impl FnOnce(&mut JobContext<'_, P>) -> Result<R, Error>,
     ) -> Result<(R, WorkLedger), Error> {
-        self.core.admit(FrontDoorOp::Compute)?;
+        self.core.require_open()?;
         let work = issue_root_work(
             self.core.config.engine.worker_policy(),
             self.budget,

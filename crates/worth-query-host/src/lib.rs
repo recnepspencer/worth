@@ -47,7 +47,7 @@ mod gesture;
 mod history;
 mod home;
 mod kernel;
-mod lifecycle;
+
 mod live;
 mod memo;
 mod produce;
@@ -80,13 +80,14 @@ pub use home::{
     ReportStatus, RestoreReport, RunningHomeWorker, StandingBinding, StandingBindings,
     TimeSelection, VerifiedBase, VerifiedPrefix,
 };
-pub use lifecycle::{Disclosure, FrontDoorOp, FrontDoorStageSpec};
+pub use worth_relational::DEFAULT_RACE_RETRY_LIMIT;
+
 pub use live::{
     Aggregate, Changes, CommitWatch, FieldPatch, Foldable, Folded, Frame, GroupBy, GroupDelta,
     GroupFrame, Grouped, ImmediatePages, Live, LiveDelivery, LiveSettled, LiveStats,
     LiveStreamController, Pace, PageFrame, Paged, RowDelta, SettledDelta, Unfolded,
 };
-pub use memo::{MemoBudget, MemoStats, ProducerStats};
+pub use memo::{MemoBudget, MemoStats, ProducerStats, ReadingStats};
 pub use produce::{
     Below, DetailReads, Emit, Endpoint, NamePlan, PairReads, PathReads, PathStep, ProducerReads,
     Reached, RowSet, Slot,
@@ -155,8 +156,8 @@ pub use worth_relational::{
 pub use worth_relational::{
     Birth, ConflictKind, DurabilityPolicy, EdgeDirection, EntityName, ExpectedHeadToken,
     ExpectedSharingToken, Fence, FieldMerge, ForkGrantCeiling, HolderCensus, MergeDecision,
-    MergeLaw, MergePosture, NameInput, NameSelection, NamingBatch, OfEntity, PrincipalPolicy,
-    ResolvedName, Sharing, Side, SplitPosture, Unproduced, WalkLimit, AUDIT_DESTINATION, MAIN,
+    MergeLaw, MergePosture, NameInput, NameSelection, NamingBatch, OfEntity, ResolvedName, Sharing,
+    Side, SplitPosture, Unproduced, WalkLimit, AUDIT_DESTINATION, MAIN,
 };
 pub use worth_relational::{
     DriverOutcome, EffectDisposition, EffectIntent, EffectPayload, EffectPosture, EffectRecord,

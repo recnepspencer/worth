@@ -66,19 +66,20 @@ fn civil_dates_convert_between_days_and_calendar_fields() {
 }
 
 #[test]
-fn floats_order_numerically_with_one_nan_above_everything() {
-    let wide: Vec<_> = [
-        f64::NEG_INFINITY,
-        -1.0,
-        -0.0,
-        0.0,
-        1.0,
-        f64::INFINITY,
-        f64::NAN,
-    ]
-    .map(CanonicalF64::from_f64)
-    .to_vec();
-    assert!(wide.windows(2).all(|pair| pair[0] < pair[1]), "{wide:?}");
+fn stored_floats_have_one_zero_and_reject_nonfinite_values() {
+    for invalid in [f64::NEG_INFINITY, f64::INFINITY, f64::NAN, -f64::NAN] {
+        assert!(matches!(
+            CanonicalF64::from_f64(invalid),
+            Err(Error::OutOfRange { .. })
+        ));
+    }
+    assert_eq!(CanonicalF64::from_f64(-0.0).unwrap().bits(), 0);
+    let wide = [-1.0, 0.0, 1.0].map(|v| CanonicalF64::from_f64(v).unwrap());
+    assert!(wide.windows(2).all(|pair| pair[0] < pair[1]));
+}
+
+#[test]
+fn binary32_orders_nan_last() {
     let narrow: Vec<_> = [
         f32::NEG_INFINITY,
         -1.0,
@@ -94,8 +95,6 @@ fn floats_order_numerically_with_one_nan_above_everything() {
         narrow.windows(2).all(|pair| pair[0] < pair[1]),
         "{narrow:?}"
     );
-    let negative_nan = CanonicalF64::from_f64(-f64::NAN);
-    assert_eq!(negative_nan, CanonicalF64::from_f64(f64::NAN));
 }
 
 #[test]
@@ -105,17 +104,21 @@ fn unsigned_index_keys_preserve_scalar_order_across_zero() {
     assert!(ranks.windows(2).all(|pair| pair[0] < pair[1]));
     assert_eq!(ranks.map(Timestamp::from_sort_rank), times);
     let floats = [
-        f64::NEG_INFINITY,
+        -f64::MAX,
         -1.0,
-        -0.0,
+        -f64::MIN_POSITIVE,
         0.0,
+        f64::MIN_POSITIVE,
         1.0,
-        f64::INFINITY,
-        f64::NAN,
+        f64::MAX,
     ]
-    .map(CanonicalF64::from_f64);
+    .map(|v| CanonicalF64::from_f64(v).unwrap());
     assert!(floats
         .map(CanonicalF64::sort_rank)
         .windows(2)
         .all(|pair| pair[0] < pair[1]));
+    assert_eq!(
+        CanonicalF64::from_f64(-0.0).unwrap().sort_rank(),
+        CanonicalF64::ZERO.sort_rank()
+    );
 }

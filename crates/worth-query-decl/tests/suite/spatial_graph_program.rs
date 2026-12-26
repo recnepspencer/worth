@@ -166,7 +166,7 @@ fn spatial_graph_rows_round_trip_through_their_slots() {
     let node = Node {
         slot: 7,
         position: SpatialBox::new([0.0, 0.0, 0.0], [1.0, 2.0, 3.0]).expect("finite box"),
-        weight: CanonicalF64::from_f64(0.5),
+        weight: CanonicalF64::from_f64(0.5).expect("finite fixture"),
         label: None,
     };
     let slots = node.clone().into_slots().expect("a node writes");

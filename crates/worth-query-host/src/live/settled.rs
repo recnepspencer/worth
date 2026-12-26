@@ -1,8 +1,7 @@
 //! A change in coverage matters even when the spatial answer stays empty.
 use super::{demand::Demand, Changes, Frame, Pace};
 use crate::{
-    lifecycle::FrontDoorOp, read::watched, Error, Gap, IndexProbe, PinnedSnapshot, Session,
-    SettledPage, SettledView,
+    read::watched, Error, Gap, IndexProbe, PinnedSnapshot, Session, SettledPage, SettledView,
 };
 use std::collections::BTreeMap;
 use worth_authz::DisclosedField;
@@ -35,7 +34,7 @@ impl<P> Session<P> {
     where
         P: Declares<Index, I>,
     {
-        self.core.admit(FrontDoorOp::Live)?;
+        self.core.require_open()?;
         let mut changes = self.changes()?;
         let lowered = &self.core.lowered;
         let table = lowered.index(I::INDEX.name())?.table;

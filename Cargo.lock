@@ -1370,6 +1370,8 @@ dependencies = [
  "worth-exec",
  "worth-id",
  "worth-ptree",
+ "worth-query-decl",
+ "worth-query-host",
  "worth-signal",
  "worth-value",
 ]
@@ -2073,7 +2075,6 @@ version = "0.1.0"
 dependencies = [
  "worth-authz",
  "worth-id",
- "worth-merge",
  "worth-ptree",
  "worth-value",
 ]

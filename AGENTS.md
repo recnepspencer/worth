@@ -27,9 +27,8 @@ never describe a focused pass as a full gate pass.
 
 ## Consumers and contributors
 
-- **Applications** import only `worth-query-decl` and `worth-query-host`.
-  `packages/` exists to prove that this boundary is enough: the guard refuses
-  any other import there.
+- **Applications** use the public facades listed below. The guard checks
+  imports in `packages/` against `USERLAND_FACADE` in `tools/v2_guard_rules.py`.
 - **The platform owns its guarantees.** Snapshot consistency, invalidation,
   disclosure, currentness, publication and recovery belong to public WORTH.
   A gap there is fixed in the owning crate, never rebuilt in a consumer.
@@ -59,7 +58,7 @@ pins every edge:
  7 worth-signal      ← id, ptree, exec
  8 worth-store       ← id
  9 worth-authz       ← id, value, ptree
-10 worth-schema      ← id, value, ptree, authz, merge
+10 worth-schema      ← id, value, ptree, authz
 11 worth-relational  ← id, value, ptree, exec, merge, signal, store, authz, schema
 12 worth-home        ← id, value, ptree, exec, merge, signal, store, authz, relational
 13 worth-macros      ← id                      (the only proc-macro crate)
@@ -68,12 +67,13 @@ pins every edge:
 16 worth-http        ← decl, host
 17 worth-net         ← http, host
 18 worth-devtools    ← host, store
-19 worth-sso         ← value, decl, host, http
+19 worth-sso         ← value, decl, host, http, net
 20 worth-jobs        ← value, decl, host, http, sso
 ```
 
 - `packages/*` are userland and may import only `worth-query-decl`,
-  `worth-query-host` and `worth-macros`.
+  `worth-query-host`, `worth-macros`, `worth-http`, `worth-net`, `worth-sso`,
+  `worth-jobs` and `worth-devtools` from WORTH.
 - `courts/*` are tier-2 test crates. No core package may depend on one.
 - `worth-net` uses the binary transport in `worth-http` with its HTTP feature disabled.
 - Each package has a production-LOC ceiling. The guard prints the current

@@ -34,12 +34,16 @@ impl<const D: usize> SpatialBox<D> {
                 what: "SpatialBox corners (finite, min <= max on every axis)",
             }));
         }
-        // `-0.0 + 0.0` is `+0.0`: one zero, so equal boxes have equal bits
-        // and `min <= max` also holds under the total order.
-        let corner = |value: f64| CanonicalF64::from_f64(value + 0.0);
+        let corners = |values: [f64; D]| -> Result<_, Error> {
+            let mut result = [CanonicalF64::ZERO; D];
+            for (slot, value) in result.iter_mut().zip(values) {
+                *slot = CanonicalF64::from_f64(value)?;
+            }
+            Ok(result)
+        };
         Ok(Self {
-            min: min.map(corner),
-            max: max.map(corner),
+            min: corners(min)?,
+            max: corners(max)?,
         })
     }
 

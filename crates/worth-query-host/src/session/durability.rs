@@ -5,7 +5,6 @@ use worth_relational::ExpectedHeadToken;
 
 use super::{Session, SessionBranches};
 use crate::home::Fenced;
-use crate::lifecycle::FrontDoorOp;
 use crate::read::PinnedSnapshot;
 use crate::Error;
 
@@ -72,7 +71,7 @@ impl<P> Session<P> {
         branch: BranchId,
         entered_gesture: bool,
     ) -> Result<Option<(ExpectedHeadToken, Fenced)>, Error> {
-        self.core.admit(FrontDoorOp::Read)?;
+        self.core.require_open()?;
         if entered_gesture {
             return Ok(None);
         }

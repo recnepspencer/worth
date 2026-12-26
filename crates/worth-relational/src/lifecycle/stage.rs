@@ -27,23 +27,6 @@ pub enum Fence {
     CloseItself,
 }
 
-/// Whose rights decide whether an operation may run.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum PrincipalPolicy {
-    /// The caller of the home is trusted; no principal is consulted.
-    Trusted,
-    /// The bound actor's ReBAC rights admit the writes at commit; with no
-    /// actor bound, the commit is trusted.
-    ActorIfPresent,
-    /// The ReBAC merge gate decides for the merging actor (and approver).
-    MergeGate,
-    /// The principal must hold a capability declared on the branch.
-    BranchCapability,
-    /// The approving principal must be active, hold approve on the target
-    /// and read every row the approved plan touches.
-    Approver,
-}
-
 /// Whether replaying a change from another branch requires the right to
 /// read that branch.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -80,7 +63,7 @@ pub enum ProtectionCheck {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct CommitStageSpec {
     pub fence: Fence,
-    pub principal: PrincipalPolicy,
+
     pub source_read: SourceRead,
     pub protection: ProtectionCheck,
 }
@@ -90,6 +73,6 @@ pub struct CommitStageSpec {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct HomeStageSpec {
     pub fence: Fence,
-    pub principal: PrincipalPolicy,
+
     pub protection: ProtectionCheck,
 }

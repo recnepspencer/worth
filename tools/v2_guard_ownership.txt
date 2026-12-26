@@ -254,9 +254,6 @@ crates/worth-query-host/src/home/storage.rs home::storage::HomeStorage::start_ar
 crates/worth-query-host/src/kernel/mod.rs reference plan_poll
 crates/worth-query-host/src/kernel/pacer_kernel.rs reference plan_poll
 crates/worth-query-host/src/lib.rs reference ArchiveState ArchiveStatus EffectPosture EffectRecord EffectRetry EffectState ImmediatePages LeaseState LiveStreamController ObservedValue RangeReceipt ReconciliationStatus ReplicaConnection ReportConnection ReportStatus RunKey SchedulePosture audit_publications inspect_audit
-crates/worth-query-host/src/lifecycle/mod.rs lifecycle::ALL KeyedRun
-crates/worth-query-host/src/lifecycle/mod.rs lifecycle::FrontDoorOp KeyedRun
-crates/worth-query-host/src/lifecycle/mod.rs lifecycle::FrontDoorOp::spec KeyedRun
 crates/worth-query-host/src/live/admitted.rs live::admitted::Admitted SharedPage
 crates/worth-query-host/src/live/admitted.rs live::admitted::Admitted::page_rows SharedPage
 crates/worth-query-host/src/live/admitted.rs reference SharedPage
@@ -297,7 +294,7 @@ crates/worth-query-host/src/memo/store.rs memo::store::Leader FlightKey Leader
 crates/worth-query-host/src/memo/store.rs memo::store::Leader::drop FlightKey
 crates/worth-query-host/src/memo/store.rs memo::store::Lookup Leader
 crates/worth-query-host/src/memo/store.rs memo::store::MemoStore FlightKey
-crates/worth-query-host/src/memo/store.rs memo::store::MemoStore::acquire FlightKey FlightKey FlightKey Leader
+crates/worth-query-host/src/memo/store.rs memo::store::MemoStore::acquire FlightKey FlightKey Leader
 crates/worth-query-host/src/memo/store.rs reference Leader Leader
 crates/worth-query-host/src/read/access.rs read::access::PinnedSnapshot::lease LeaseState
 crates/worth-query-host/src/read/access.rs reference LeaseState
@@ -340,7 +337,7 @@ crates/worth-query-host/src/write/keyed.rs reference KeyedOutcome KeyedRun RunKe
 crates/worth-query-host/src/write/keyed.rs write::keyed::RunKey RunKey
 crates/worth-query-host/src/write/keyed.rs write::keyed::RunKey::issued KeyedRun
 crates/worth-query-host/src/write/keyed.rs write::keyed::replayed_effects EffectRecord
-crates/worth-query-host/src/write/keyed.rs write::keyed::run KeyedOutcome KeyedOutcome KeyedOutcome KeyedOutcome KeyedOutcome KeyedOutcome KeyedRun KeyedRun RunKey landed run_with_key
+crates/worth-query-host/src/write/keyed.rs write::keyed::run KeyedOutcome KeyedOutcome KeyedOutcome KeyedOutcome KeyedOutcome KeyedOutcome KeyedRun RunKey run_with_key
 crates/worth-query-host/src/write/leases.rs write::leases::Draft::acquire_lease acquire_lease acquire_lease
 crates/worth-query-host/src/write/leases.rs write::leases::Draft::release_lease release_lease release_lease
 crates/worth-query-host/src/write/leases.rs write::leases::Draft::renew_lease renew_lease renew_lease
@@ -417,7 +414,6 @@ crates/worth-relational/src/leases.rs reference LeaseState
 crates/worth-relational/src/leases/transition.rs leases::transition::acquire LeaseState LeaseState LeaseState
 crates/worth-relational/src/leases/transition.rs reference LeaseState
 crates/worth-relational/src/lib.rs reference EffectPosture EffectRecord EffectRetry EffectState LeaseState LeaseState ObservationRevision SchedulePosture dead_key due_key flight_key wait_key
-crates/worth-relational/src/lifecycle/commit_table.rs lifecycle::commit_table::ALL KeyedRun
 crates/worth-relational/src/lifecycle/commit_table.rs lifecycle::commit_table::CommitLifecycle KeyedRun
 crates/worth-relational/src/lifecycle/commit_table.rs lifecycle::commit_table::CommitLifecycle::spec KeyedRun
 crates/worth-relational/src/lifecycle/pass.rs reference KeyedRun

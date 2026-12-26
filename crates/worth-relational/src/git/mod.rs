@@ -25,7 +25,7 @@ pub use counter::SharedCounters;
 pub(crate) use counter::Transfer;
 pub use decision::MergeDecision;
 pub use history::CommitKind;
-pub use history::{commit_id, CommitGraph, CommitNode, Snapshot};
+pub use history::{commit_id, CommitGraph, CommitNode, Snapshot, WALK_BUDGET};
 pub(crate) use history::{kind_of, kind_tag};
 pub use holders::{reconcile_holders, restore_name, settle_dead_name};
 pub(crate) use manual::ManualMerge;

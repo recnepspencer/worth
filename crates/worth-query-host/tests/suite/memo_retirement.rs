@@ -22,7 +22,6 @@ mod histories;
 mod maintenance;
 mod open_readers;
 mod overlapping_steps;
-mod revisions;
 
 #[derive(Clone, Debug, PartialEq, WorthSchema)]
 #[worth(entity = "press.plate")]
@@ -76,6 +75,7 @@ macro_rules! press {
 press!(Press, 1, Render);
 press!(NextPress, 2, Render);
 press!(RevisedPress, 1, RevisedRender);
+mod revisions;
 
 type Id = EntityRef<Plate>;
 

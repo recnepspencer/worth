@@ -13,12 +13,12 @@ use std::collections::BTreeMap;
 use dst_court::{Matrix, Rng, Trace};
 use worth_id::CommitId;
 use worth_merge::{
-    check_all_bases_agree, reconcile_field, CounterEvent, Error, FieldOutcome, FieldSides,
-    MergePlan, MergePolicy, SetEntry,
+    check_all_bases_agree, reconcile_field, Error, FieldOutcome, FieldSides, MergePlan,
+    MergePolicy, SetEntry, Versions,
 };
 
 use super::matrix_run::run_matrix;
-use field_oracle::{base_agreement, delta, exchanged, expected, idempotence, resolve, Resolved};
+use field_oracle::{base_agreement, exchanged, expected, idempotence, resolve, Resolved};
 use law_oracle::resolved;
 
 pub const MATRIX: Matrix = Matrix::new("merge_dst", 32, 250);
@@ -56,23 +56,6 @@ pub fn image(rng: &mut Rng) -> Option<Vec<u8>> {
     }
 }
 
-/// Mostly ascending event lists drawn from a shared id space, so the two
-/// sides often observed the same event; occasionally malformed.
-fn events(rng: &mut Rng) -> Vec<CounterEvent> {
-    let mut ids: Vec<u64> = (0..rng.below(4)).map(|_| rng.below(6)).collect();
-    ids.sort_unstable();
-    if rng.chance(9, 10) {
-        ids.dedup();
-    }
-    let weights = [-2, 1, 3];
-    ids.into_iter()
-        .map(|event| CounterEvent {
-            event,
-            weight: delta(weights[(event % 3) as usize] * if rng.chance(1, 20) { 2 } else { 1 }),
-        })
-        .collect()
-}
-
 fn sides(rng: &mut Rng) -> FieldSides {
     let base = image(rng);
     let target = if rng.chance(1, 3) {
@@ -89,11 +72,14 @@ fn sides(rng: &mut Rng) -> FieldSides {
         base,
         target,
         source,
-        base_count: delta(rng.range(0, 6) as i64 - 3),
-        target_events: events(rng),
-        source_events: events(rng),
-        minimum: delta(-6),
-        maximum: delta(6),
+        counts: Versions {
+            base: rng.range(0, 6) as i64 - 3,
+            target: rng.range(0, 12) as i64 - 6,
+            source: rng.range(0, 12) as i64 - 6,
+        },
+        overlap: i128::from(rng.range(0, 8)) - 4,
+        minimum: -6,
+        maximum: 6,
         writes: law_oracle::writes(rng),
         presence: law_oracle::presence(rng),
         entries: law_oracle::entries(rng),
@@ -141,8 +127,8 @@ fn bases_agree(rng: &mut Rng, step: usize, trace: &mut Trace) {
         FieldOutcome::Target,
         FieldOutcome::Source,
         FieldOutcome::BothModified,
-        FieldOutcome::Count(delta(2)),
-        FieldOutcome::Count(delta(3)),
+        FieldOutcome::Count(2),
+        FieldOutcome::Count(3),
         FieldOutcome::Entries(vec![SetEntry { member: 1, tag: 0 }]),
         FieldOutcome::Entries(vec![SetEntry { member: 1, tag: 1 }]),
     ];

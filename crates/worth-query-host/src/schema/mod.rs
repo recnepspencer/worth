@@ -140,6 +140,9 @@ impl Lowered {
                 homes.insert(decl.name(), HomeLayout::entity(decl));
                 continue;
             }
+            if decl.is_witnessed() {
+                builder = builder.authored_witnesses(decl.table());
+            }
             let (layout, aspects) = EntityLayout::lower(program, decl)?;
             builder = aspects
                 .into_iter()

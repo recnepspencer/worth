@@ -2,11 +2,8 @@
 //! written from the policy contracts rather than the reconciler's code,
 //! plus the side exchange the symmetry law is stated over.
 
-use std::collections::BTreeMap;
-
 use worth_merge::{
-    reconcile_field, CounterEvent, FieldOutcome, FieldPresence, FieldSides, MergePolicy,
-    SignedDelta, Versions,
+    reconcile_field, FieldOutcome, FieldPresence, FieldSides, MergePolicy, Versions,
 };
 
 use super::law_oracle::{additive, last_writer, resolved, richer};
@@ -29,7 +26,7 @@ pub fn resolve(sides: &FieldSides, outcome: &FieldOutcome) -> Resolved {
     match outcome {
         FieldOutcome::Target => Resolved::Image(sides.target.clone()),
         FieldOutcome::Source => Resolved::Image(sides.source.clone()),
-        FieldOutcome::Count(count) => Resolved::Count(count.to_i128().expect("in range")),
+        FieldOutcome::Count(count) => Resolved::Count(i128::from(*count)),
         FieldOutcome::Entries(entries) => {
             Resolved::Entries(entries.iter().map(|e| (e.member, e.tag)).collect())
         }
@@ -44,8 +41,7 @@ pub fn exchanged(sides: &FieldSides) -> FieldSides {
     FieldSides {
         target: sides.source.clone(),
         source: sides.target.clone(),
-        target_events: sides.source_events.clone(),
-        source_events: sides.target_events.clone(),
+        counts: swapped(&sides.counts),
         writes: swapped(&sides.writes),
         presence: swapped(&sides.presence),
         entries: swapped(&sides.entries),
@@ -80,25 +76,11 @@ fn plain_value(sides: &FieldSides) -> Resolved {
     }
 }
 
-/// Each event id counted once across both sides; malformed lists are
-/// unavailable history.
+/// Apply only the part of the source change absent from the target.
 fn counter(sides: &FieldSides) -> Resolved {
-    let ascending = |events: &[CounterEvent]| events.windows(2).all(|w| w[0].event < w[1].event);
-    if !ascending(&sides.target_events) || !ascending(&sides.source_events) {
-        return Resolved::Refused("history unavailable");
-    }
-    let mut union: BTreeMap<u64, i128> = BTreeMap::new();
-    for event in sides.target_events.iter().chain(&sides.source_events) {
-        let weight = event.weight.to_i128().expect("small weights");
-        if *union.entry(event.event).or_insert(weight) != weight {
-            return Resolved::Refused("history unavailable");
-        }
-    }
-    let total = sides.base_count.to_i128().expect("small") + union.values().sum::<i128>();
-    let (lo, hi) = (
-        sides.minimum.to_i128().expect("small"),
-        sides.maximum.to_i128().expect("small"),
-    );
+    let change = i128::from(sides.counts.source) - i128::from(sides.counts.base);
+    let total = i128::from(sides.counts.target) + (change - sides.overlap);
+    let (lo, hi) = (i128::from(sides.minimum), i128::from(sides.maximum));
     if (lo..=hi).contains(&total) {
         Resolved::Count(total)
     } else {
@@ -117,15 +99,12 @@ pub fn expected(policy: MergePolicy, sides: &FieldSides) -> Resolved {
     }
 }
 
-pub fn delta(value: i64) -> SignedDelta {
-    SignedDelta::from_i64(value)
-}
-
 /// Merging a value with itself yields it.
 pub(super) fn idempotence(sides: &FieldSides) {
     let same = FieldSides {
         source: sides.target.clone(),
-        source_events: sides.target_events.clone(),
+        counts: sourced(&sides.counts, &sides.counts.target),
+        overlap: i128::from(sides.counts.target) - i128::from(sides.counts.base),
         writes: sourced(&sides.writes, &sides.writes.target),
         presence: sourced(&sides.presence, &sides.presence.target),
         entries: sourced(&sides.entries, &sides.entries.target),
@@ -143,22 +122,13 @@ pub(super) fn idempotence(sides: &FieldSides) {
         Resolved::Image(same.target.clone()),
         "merge(b, x, x) == x"
     );
-    let ascending = same
-        .target_events
-        .windows(2)
-        .all(|w| w[0].event < w[1].event);
-    let total = same.base_count.to_i128().expect("small")
-        + same
-            .target_events
-            .iter()
-            .map(|e| e.weight.to_i128().expect("small"))
-            .sum::<i128>();
-    if ascending && (-6..=6).contains(&total) {
+    let total = i128::from(same.counts.target);
+    if (same.minimum..=same.maximum).contains(&same.counts.target) {
         let count = reconcile_field(MergePolicy::MonotonicCounter, &same);
         assert_eq!(
             resolve(&same, &count),
             Resolved::Count(total),
-            "a counter merged with its own history counts each event once"
+            "a counter merged with its own history retains its value"
         );
     }
 }
@@ -167,7 +137,11 @@ pub(super) fn idempotence(sides: &FieldSides) {
 pub(super) fn base_agreement(sides: &FieldSides) {
     let unmoved = FieldSides {
         target: sides.base.clone(),
-        target_events: Vec::new(),
+        counts: Versions {
+            target: sides.counts.base,
+            ..sides.counts.clone()
+        },
+        overlap: 0,
         writes: Versions {
             target: sides.writes.base.clone(),
             ..sides.writes.clone()

@@ -14,6 +14,14 @@ const SAFE: bool = true;
 const ORACLE: bool = false;
 
 impl Error {
+    /// Whether a fresh attempt can resolve this publication race.
+    pub fn is_lost_race(&self) -> bool {
+        if let Self::Relational(error) = self {
+            return error.is_lost_race();
+        }
+        matches!(self, Self::HeadMoved { .. })
+    }
+
     /// The stable facts of this refusal: its code, its kind, whether a
     /// retry can succeed, its S8 posture, its HTTP status and a fix hint.
     #[rustfmt::skip]

@@ -33,7 +33,7 @@ work the same way for every table, including the engine's own system rows.
 | 2 | **Refs** | `worth-relational` | Branches are named pointers moved by one compare-and-swap. The same mechanism gives tags, gestures, undo/redo lines, bookmarks, review branches and environment forks. Each ref carries a `DurabilityPolicy` (`MemoryOnly` or `PowerLossDurable`) and a `BranchProtection`. A bookmark's branch is pinned when it is forked, and the one ref transition refuses every later move of it. |
 | 3 | **Rows in three scopes** | `worth-relational`, `worth-query-decl` | `RowScope::Branch` rows fork and rewind with undo. `Home` rows (principals, grants, the effect ledger, global records) never rewind. `Volatile` rows (presence, cursors) last only for the process. All three share one row space, so all three get logging, disclosure, watches and indexes. Every branch aspect of an entity lives in one `EntityBundle` entry (structure-of-arrays, keyed at the presence row, with per-aspect stamps), so an entity costs one tree entry plus its placement; signal reads stay per aspect, each aspect its own graph key inside the bundle entry, with no cap on how many a schema declares. |
 | 4 | **Constraints** | `worth-relational`, `worth-query-decl` | Pure validators run against the candidate root. They cover graph laws (cardinality, acyclicity, `no_self_edge`, uniqueness, block/cascade delete, `min_reachability`), partition isolation (an isolated aspect's entity references stay in its row's scope), `one_of` aspect groups, owned-row cascade, scoped `WorthInvariant`s (which may read along declared paths of one to four relations) and write authorization. |
-| 5 | **Derived nodes** | `worth-signal` | Each branch head's derived outputs form one reactive graph over that head's row tree. A computation depends on the nodes, rows, key ranges and index regions it read. A region is recorded even when the probe found nothing, and the commit that moves a row into or out of it marks its readers. `worth-signal` indexes regions through the caller's `RegionLaw` and knows nothing of boxes, keys or tables. Producers (`fresh`, `history_dependent`), memoized readings (`MemoFootprint`), live queries and folds settle glitch-free with early cutoff. Live dispatch indexes open key ranges and spatial windows with the same region law. It asks which predicates either disclosed image touches, including unchanged keys on a display edit. Authority changes wake independently. Async nodes are part of the same graph. `why_changed` explains any value. Each producer produces its output's row key, so a reader of an output reads its producer: chains of outputs of any depth settle in one pass, and a cycle through outputs refuses the commit. A cluster scan of one aspect reads only that aspect's producers, so a rollup may sit in the cluster it sums. An output is disclosed with its subject row, so its producer reads only rows every audience of that row sees: the row itself and its co-disclosure class (`SchemaBuilder::disclosed_with`), the owner row and the child rows pointing at it through one inherited, same-scope, same-cluster relation. A path or pair producer (`produce_paths`, `produce_pairs`) settles rows of several owners instead. Each such row names its witnesses, the authored rows it was computed from, and is disclosed to whoever sees all of them, so its callback reads only rows whose witnesses are among those. The engine alone finds which rows meet: a join records its region across every owner, and no callback, reader or error learns of a partner it may not see. A required producer can separately read an explicitly released public projection through a declared single-target link, tracking the edge range and target field. Ordinary reads of any other row or name answer as for one never written, and a cluster scan reads only a classed subject's own cluster, which commits keep to one owner's rows. The front door declares the class with `#[worth(disclosed_with = Owner)]` and places rows through the one placement door (`Tx::create_owner`, `Tx::create_child`, `Tx::insert_class_child_keyed`): an owner in a cluster of its own, a child in its owner's. Unique key digests and the aspects a composite index reads (joined texts, an interval's bounds, a box's grid corners) are outputs of this graph too, spine-owned projections of their row's fields. Derived fields (`#[worth(derived = "...")]`) and `FormulaField`s are outputs of this graph: a worth-expr formula admitted against the row's class, reading exactly the field aspects it names. Memoized readings key on the versions of `(row, field aspect)` cells their `MemoFootprint` names. Forking the head forks the graph in `O(1)` time. |
+| 5 | **Derived nodes** | `worth-signal` | Each branch head's derived outputs form one reactive graph over that head's row tree. A computation depends on the nodes, rows, key ranges and index regions it read. A region is recorded even when the probe found nothing, and the commit that moves a row into or out of it marks its readers. `worth-signal` indexes regions through the caller's `RegionLaw` and knows nothing of boxes, keys or tables. Producers (`fresh`, `history_dependent`), memoized readings (`MemoFootprint`), live queries and folds settle glitch-free with early cutoff. Live dispatch indexes open key ranges and spatial windows with the same region law. It asks which predicates either disclosed image touches, including unchanged keys on a display edit. Authority changes wake independently. Async nodes are part of the same graph. `why_changed` explains any value. Each producer produces its output's row key, so a reader of an output reads its producer: chains of outputs of any depth settle in one pass, and a cycle through outputs refuses the commit. A cluster scan of one aspect reads only that aspect's producers, so a rollup may sit in the cluster it sums. An output is disclosed with its subject row, so its producer reads only rows every audience of that row sees: the row itself and its co-disclosure class (`SchemaBuilder::disclosed_with`), the owner row and the child rows pointing at it through one inherited, same-scope, same-cluster relation. A path or pair producer (`produce_paths`, `produce_pairs`) settles rows of several owners instead. Each such row names its witnesses, the authored rows it was computed from, and is disclosed to whoever sees all of them, so its callback reads only rows whose witnesses are among those. The engine alone finds which rows meet: a join records its region across every owner, and no callback, reader or error learns of a partner it may not see. A required producer can separately read an explicitly released public projection through a declared single-target link, tracking the edge range and target field. Ordinary reads of any other row or name answer as for one never written, and a cluster scan reads only a classed subject's own cluster, which commits keep to one owner's rows. The front door declares the class with `#[worth(disclosed_with = Owner)]` and places rows through the one placement door (`Tx::create_owner`, `Tx::create_child`, `Tx::insert_class_child_keyed`): an owner in a cluster of its own, a child in its owner's. Unique key digests and the aspects a composite index reads (joined texts, an interval's bounds, a box's grid corners) are outputs of this graph too, spine-owned projections of their row's fields. Derived fields (`#[worth(derived = "...")]`) and `FormulaField`s are outputs of this graph: a worth-expr formula admitted against the row's class, reading exactly the field aspects it names. Memoized readings bind the recipe and disclosure posture. Their branch graph tracks crossings of recorded rows, field aspects, relation prefixes and predicates. A clean span serves the reading without comparing those observations again. Forking the head forks the graph in `O(1)` time. |
 | 6 | **Time as an input** | `worth-signal`, `worth-relational`, `worth-home` | Time enters the engine as data. There are six combinators (`After`, `AtOrAfter`, `Debounce`, `Throttle`, `StaleAfter`, `Interval`) and a durable fire frontier for schedules, all driven by an injected `Clock`. The core uses no OS timer. |
 | 7 | **Effects** | `worth-relational`, `worth-home`, `worth-query-host` | External effects are home rows with a state machine: `Pending` → `InFlight` → `Accepted` / `Completed` / `Uncertain` / `Failed`. `HomeEffectLedger` reserves due sends and probes durably and invokes `EffectDriver` outside the writer lock. Uncertainty stays held until provider confirmation or proof that every issued attempt was closed without execution. |
 | 8 | **Read lens** | `worth-relational` + `worth-authz` | A `ReadView` is the only way rows leave the spine. It is one pinned root projected for one audience. The S8 disclosure rules apply per row and per field: secrets are redacted, a revocation is fenced at head time, and every filter, ordering, page and aggregate runs after disclosure. `diff_from(&earlier)` diffs two views of one principal, across branches too, disclosing each side through its own view and its own placement of each row; `disclosure_basis()` names the authority a view discloses under with its branch unnamed, so a consumer can tell when rows two branches hold alike are disclosed alike. Stored values decode only through `decode_admitted` under a `DecodeBudget` (bytes, nesting depth, variable-length collection items, with a sticky first-failure latch), invariants included; `ColumnWriter` refuses a value past the stored depth or items as it writes it. |
@@ -186,7 +186,7 @@ rules on every PR. The 20 core packages appear in guard order. Each arrow lists 
  7 worth-signal      ← id, ptree, exec
  8 worth-store       ← id
  9 worth-authz       ← id, value, ptree
-10 worth-schema      ← id, value, ptree, authz, merge
+10 worth-schema      ← id, value, ptree, authz
 11 worth-relational  ← id, value, ptree, exec, merge, signal, store, authz, schema
 12 worth-home        ← id, value, ptree, exec, merge, signal, store, authz, relational
 13 worth-macros      ← id                      (the only proc-macro crate)
@@ -393,6 +393,25 @@ immediately there. The caller receives a new state only after the last wave
 succeeds.
 
 ## 3. The fail-closed front door
+
+The relational lifecycle decides which operations may enter. Closing stops
+new work while allowing workers to report outcomes during the drain. A
+lost race restarts governance, keyed actions and job staging within the
+same eight-attempt limit. An explicit head precondition stays fixed.
+
+Home installs the published root and releases transaction events in log
+order. A later installation waits for any gap in the feed to close before
+its event becomes visible. This covers scheduled actions, reconciliation,
+reference transactions and governance. On first applying a declared sharing
+default to main, Home records the decision in the same write. An administrator
+can then make main private and the setting survives reopening.
+
+Branch listings and cherry-pick source selection each use one snapshot.
+Redo tests ancestry on that snapshot. A line that has rewound behind the
+current head cannot be a future, even if its original fork point matches.
+Counter merges count overlapping contributions once per origin. Stored
+floating-point values are finite and have a single representation of zero,
+so ordered parameters and expression comparisons agree.
 
 ### Principle #0
 
@@ -741,7 +760,9 @@ Inspection never publishes a revision or wakes subscribers.
   output. Named readings store packed row, aspect and child references.
   Their inputs include direct field reads and returned query and spatial
   hits. A named child contributes its output coordinate to the parent,
-  while validation retains the transitive dependency set. Inspection
+  while validation retains the transitive dependency set. Inputs are
+  charged with the reads, so an answer with too many is not kept and has
+  no explanation. Inspection
   selects valid records of the pin's branch, program, posture and relation
   epoch and checks both ends for disclosure before walking. Temporary
   reverse edges share the signal cone walk. Authored leaves use
@@ -774,10 +795,14 @@ Inspection never publishes a revision or wakes subscribers.
   changing the home tag row. A stale comparison reveals no competing id.
 - `Home::produce_persisted` explicitly persists a reusable producer reading
   for a snapshot of that home. The spine memo row binds the full recipe,
-  program version, disclosure posture, relation epoch and footprint to the
-  producing commit and output. After reopen, the same disclosed diff and
-  footprint versions used by the resident memo decide reuse. Losing the
-  base commit or exceeding the diff limit costs a recomputation. Ordinary
+  program version, disclosure posture and footprint to the producing commit
+  and output. Nonempty direct footprints also bind the relation epoch.
+  With an empty direct footprint, a name-only reading can compare its
+  disclosed answers across placement changes. Other recorded reads still
+  require the same epoch for durable reuse. After reopen, the first use compares the
+  recorded observations through the saved and current views. A match
+  installs a resident graph node. Publication tracks subsequent crossings
+  on that branch. Losing the base commit costs a recomputation. Ordinary
   `PinnedSnapshot::produce` remains a read with a resident cache.
 - `Home::fork_environment` names a durable preview of the captured session
   branch. Its branch reference shares a commit and two grant roots, the
