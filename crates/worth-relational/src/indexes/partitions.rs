@@ -1,10 +1,10 @@
 //! A sparse directory of the existing index roots keyed by owner.
 //! A move retires the old owner's keys even when the indexed value is unchanged.
 use std::collections::BTreeMap;
-use worth_id::{EntityId, SchemaAspectId};
+use worth_id::EntityId;
 use worth_ptree::{Count, Edit, PTree};
 
-use super::{IndexQuery, IndexSet, IndexSlot, IndexedChange};
+use super::{regions::Lane, IndexQuery, IndexSet, IndexSlot, IndexedChange};
 use crate::pages::PagedTreeStore;
 use crate::schema::{IndexDecl, Schema};
 use crate::Error;
@@ -90,37 +90,45 @@ impl IndexSet {
         Ok(())
     }
 
+    /// The one slot that answers `lane`, so a region always names what was
+    /// read.
     pub(super) fn scoped_slot(
         &self,
         schema: &Schema,
-        aspect: SchemaAspectId,
-        owner: Option<EntityId>,
+        lane: Lane,
         accepts: impl Fn(&IndexDecl) -> bool,
     ) -> Result<Option<IndexSlot>, Error> {
-        if let Some(owner) = owner {
-            if schema.index_owner(aspect).is_none() {
-                return Err(Error::Schema("index has no owner"));
+        match lane {
+            Lane::Owner(aspect, owner) => {
+                if schema.index_owner(aspect).is_none() {
+                    return Err(Error::Schema("index has no owner"));
+                }
+                let slot = self.partitions.get(&(aspect.get(), owner))?;
+                Ok(slot.map(|s| s.clone()))
             }
-            let slot = self.partitions.get(&(aspect.get(), owner))?;
-            return Ok(slot.map(|s| s.clone()));
+            Lane::Global(aspect) => {
+                let slot = self.slot(schema, |d| d.aspect() == aspect && accepts(d))?;
+                let slot = slot.ok_or(Error::Schema("probe requires its installed index"))?;
+                Ok(Some(slot.clone()))
+            }
         }
-        let slot = self.slot(schema, |d| d.aspect() == aspect && accepts(d))?;
-        let slot = slot.ok_or(Error::Schema("probe requires its installed index"))?;
-        Ok(Some(slot.clone()))
     }
 
     pub(crate) fn answer(
         &self,
         schema: &Schema,
         query: &IndexQuery,
-        aspect: SchemaAspectId,
-        owner: Option<EntityId>,
+        lane: Lane,
     ) -> Result<Vec<EntityId>, Error> {
         let key = query.spatial_key();
-        if schema.aspect(aspect)?.spatial_partition().is_some() == key.is_empty() {
+        let index = schema.aspect(lane.aspect())?;
+        if index.spatial_partition().is_some() == key.is_empty() {
             return Err(Error::Schema("wrong spatial partition"));
         }
-        let Some(slot) = self.scoped_slot(schema, aspect, owner, |d| query.uses(d))? else {
+        if let IndexQuery::Spatial(area) | IndexQuery::Overlap(area, ..) = query {
+            super::check_encoding(index, area)?;
+        }
+        let Some(slot) = self.scoped_slot(schema, lane, |d| query.uses(d))? else {
             return Ok(Vec::new());
         };
         match (slot, query) {

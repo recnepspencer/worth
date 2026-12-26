@@ -11,7 +11,7 @@ use worth_value::Value;
 
 use super::query::{disclosed, entity_ids};
 use super::{DisclosedFields, ReadView};
-use crate::indexes::{IndexSet, KeyProbe};
+use crate::indexes::{IndexSet, KeyProbe, Lane};
 use crate::schema::IndexDecl;
 use crate::Error;
 
@@ -27,7 +27,7 @@ impl ReadView {
         self.disclose(|disclosure| {
             let (ids, _) = self
                 .indexes()
-                .nearest(&self.schema, aspect, None, query, |entity| {
+                .nearest(&self.schema, Lane::Global(aspect), query, |entity| {
                     let row = self.projected((entity, aspect), &shape, disclosure)?;
                     Ok(matches!(row, super::lookup::DisclosedLookup::Visible(row) if row.observed()))
                 })?;

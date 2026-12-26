@@ -1,12 +1,11 @@
-//! One interval per target and lower bound, including absent keys, empty scans,
-//! rank gaps and the cluster scans behind spatial and interval probes.
+//! One interval per target and lower bound, including absent keys, empty scans
+//! and rank gaps. Each index region a target read sits in its own index.
 //! Output ownership also indexes producers a new read may demand.
 use super::delta::{Entry, Replacement};
 use super::parts::ColdParts;
 use super::persist::Read;
 use super::state::Target;
-use super::subscriptions::{Cover, Key};
-use crate::indexes::Watch;
+use crate::indexes::{RowRegion, RowRegions};
 use crate::pages::{
     put_tree, take_tree, Incoming, Outgoing, PageCodec, PagedTreeStore, Pages, TreeWire,
 };
@@ -15,7 +14,10 @@ use crate::schema::Schema;
 use crate::Error;
 use std::collections::{BTreeMap, BTreeSet};
 use worth_id::EntityId;
-use worth_ptree::{Count, Edit, Interval, IntervalEdit, IntervalIndex, IntervalSummary, PTree};
+use worth_ptree::{
+    Count, Edit, Interval, IntervalEdit, IntervalIndex, IntervalSummary, PTree, RegionCover,
+    RegionEdit, RegionIndex, RegionLaw,
+};
 
 /// Declarations on the same entity often observe the same placement
 /// and inputs. Share an interval only for *identical* endpoints. A block
@@ -59,12 +61,16 @@ type Reverse = IntervalIndex<
     Readers,
     PagedTreeStore<(RowKey, Readers), RowKey, IntervalSummary<RowKey>>,
 >;
-type ProbePostings = PTree<Key, Watch, Cover, PagedTreeStore<Key, Watch, Cover>>;
+/// A region by its reader and its position in that reader's one read list.
+type RegionId = (Target, u64);
+type RegionKey = (<RowRegions as RegionLaw>::Place, RegionId);
+type RegionStore = PagedTreeStore<RegionKey, RowRegion, RegionCover<RowRegions>>;
+type Regions = RegionIndex<RowRegions, RegionId, RegionStore>;
 type Owners = PTree<RowKey, Target, Count, PagedTreeStore<RowKey, Target, Count>>;
 pub(super) type PostingWire = (
     TreeWire<<IntervalSummary<RowKey> as PageCodec>::Wire>,
     TreeWire<u64>,
-    TreeWire<<Cover as PageCodec>::Wire>,
+    TreeWire<<RegionCover<RowRegions> as PageCodec>::Wire>,
 );
 
 impl PageCodec for IntervalSummary<RowKey> {
@@ -93,17 +99,18 @@ impl PageCodec for IntervalSummary<RowKey> {
 #[derive(Clone)]
 pub(super) struct Postings {
     reverse: Reverse,
-    pub(super) watches: ProbePostings,
+    pub(super) regions: Regions,
     pub(super) owners: Owners,
 }
 
 impl Postings {
     pub(super) const REVERSE_FORMAT: worth_value::TypeFingerprint =
         PagedTreeStore::<(RowKey, Readers), RowKey, IntervalSummary<RowKey>>::NODE_FORMAT;
+    pub(super) const REGION_FORMAT: worth_value::TypeFingerprint = RegionStore::NODE_FORMAT;
     pub(super) fn new(pages: &Pages) -> Self {
         Self {
             reverse: IntervalIndex::new(PagedTreeStore::over(pages)),
-            watches: PTree::new(PagedTreeStore::over(pages)),
+            regions: RegionIndex::new(PagedTreeStore::over(pages)),
             owners: PTree::new(PagedTreeStore::over(pages)),
         }
     }
@@ -111,17 +118,17 @@ impl Postings {
         Ok((
             put_tree(self.reverse.tree(), out)?,
             put_tree(&self.owners, out)?,
-            put_tree(&self.watches, out)?,
+            put_tree(self.regions.tree(), out)?,
         ))
     }
     pub(super) fn take(
-        (reverse, owners, watches): PostingWire,
+        (reverse, owners, regions): PostingWire,
         input: &mut Incoming<'_>,
     ) -> Result<Self, Error> {
         Ok(Self {
             reverse: IntervalIndex::from_tree(take_tree(reverse, input)?),
             owners: take_tree(owners, input)?,
-            watches: take_tree(watches, input)?,
+            regions: RegionIndex::from_tree(take_tree(regions, input)?),
         })
     }
     pub(super) fn readers(&self, key: RowKey, pending: &mut Vec<Target>) -> Result<(), Error> {
@@ -132,7 +139,7 @@ impl Postings {
 
     pub(super) fn edit(&mut self, changes: &[Replacement], forward: bool) -> Result<(), Error> {
         let mut outputs = Vec::new();
-        let mut watches = Vec::new();
+        let mut regions = Vec::new();
         // Release all old keys before inserting new ones (rank swaps).
         for insert in [false, true] {
             for (target, (before, after)) in changes {
@@ -149,19 +156,22 @@ impl Postings {
                         Edit::Remove(*key)
                     });
                 }
-                for (i, watch) in settled.watches.iter().enumerate() {
-                    if old.as_ref().and_then(|o| o.1.watches.get(i)) != Some(watch) {
-                        let key = watch.key(*target, i);
-                        watches.push(if insert {
-                            Edit::Put(key, watch.clone())
+                for (i, read) in settled.reads.iter().enumerate() {
+                    if let Read::Region { region } = read
+                        && old.as_ref().and_then(|o| o.1.reads.get(i)) != Some(read)
+                    {
+                        let id = (*target, worth_id::usize_to_u64(i));
+                        let region = RowRegion::clone(region);
+                        regions.push(if insert {
+                            RegionEdit::Put(id, region)
                         } else {
-                            Edit::Remove(key)
+                            RegionEdit::Remove(id, region)
                         });
                     }
                 }
             }
         }
-        self.watches = self.watches.edit_batch(watches)?;
+        self.regions = self.regions.edit_batch(regions)?;
         self.edit_reads(changes, forward)?;
         self.owners = self.owners.edit_batch(outputs)?;
         Ok(())
@@ -270,7 +280,7 @@ fn intervals(entry: &Option<Entry>) -> Result<Vec<(&RowKey, &RowKey)>, Error> {
     let Some((_, settled)) = entry else {
         return Ok(Vec::new());
     };
-    let mut bounds: Vec<_> = settled.reads.iter().map(interval).collect();
+    let mut bounds: Vec<_> = settled.reads.iter().filter_map(interval).collect();
     // A wider valid interval must never mask an inverted one on replay.
     if bounds.iter().any(|(low, high)| low > high) {
         return Err(worth_ptree::Error::InvertedInterval.into());
@@ -286,10 +296,11 @@ fn intervals(entry: &Option<Entry>) -> Result<Vec<(&RowKey, &RowKey)>, Error> {
     Ok(bounds)
 }
 
-fn interval(read: &Read) -> (&RowKey, &RowKey) {
+fn interval(read: &Read) -> Option<(&RowKey, &RowKey)> {
     match read {
-        Read::Row { key, .. } | Read::Output { row: key, .. } => (key, key),
-        Read::Range { low, high, .. } => (low, high),
+        Read::Row { key, .. } | Read::Output { row: key, .. } => Some((key, key)),
+        Read::Range { low, high, .. } => Some((low, high)),
+        Read::Region { .. } => None,
     }
 }
 

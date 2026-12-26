@@ -16,6 +16,7 @@ use super::persist::{DerivedParts, Settled, Settlement};
 use super::read_wire::{get_read, put_reads};
 use super::state::{DerivedState, Target};
 use super::wave::FootprintIndex;
+use crate::indexes::RowRegion;
 use crate::pages::{Incoming, Outgoing, PageCodec, PagedTreeStore, Pages};
 use crate::rows::{RowKey, RowSpace, StoredCell};
 use crate::schema::{Produced, ProducerFailure, Schema, StoredDerivedOutput};
@@ -155,9 +156,10 @@ impl ColdParts {
 
 impl WorthBinaryValue for Settled {
     const FINGERPRINT: TypeFingerprint =
-        TypeFingerprint::__derived_new("worth.relational.derived_settled", 4)
+        TypeFingerprint::__derived_new("worth.relational.derived_settled", 5)
             .__derived_field("changed", Stamp::FINGERPRINT)
             .__derived_field("key", RowKey::FINGERPRINT)
+            .__derived_field("region", RowRegion::FINGERPRINT)
             .__derived_field("value", StoredCell::FINGERPRINT);
     const MIN_WIRE_BYTES: usize = 4;
 
@@ -251,13 +253,7 @@ fn put_settled(out: &mut ColumnWriter, settled: &Settled) -> Result<(), ValueErr
     if let Some(anchor) = &settled.anchor {
         put_produced(out, anchor)?;
     }
-    // Preserve the compact representation of graphs with no index reads.
-    let count = settled.reads.len().saturating_add(settled.watches.len());
-    out.write(&wire_count(count, "derived read count")?)?;
-    for watch in &settled.watches {
-        out.write_tag_u8(3);
-        out.write(watch)?;
-    }
+    out.write(&wire_count(settled.reads.len(), "derived read count")?)?;
     put_reads(out, &settled.reads)
 }
 
@@ -267,7 +263,6 @@ fn wire_count(len: usize, what: &'static str) -> Result<u32, ValueError> {
 }
 
 fn get_settled(input: &mut ColumnReader<'_>) -> Result<Settled, ValueError> {
-    let mut watches = Vec::new();
     let value = get_produced(input)?;
     let (changed, tolerant) = input.read()?;
     let anchor = match input.read::<bool>()? {
@@ -277,14 +272,11 @@ fn get_settled(input: &mut ColumnReader<'_>) -> Result<Settled, ValueError> {
     let count: u32 = input.read()?;
     let mut reads = Vec::with_capacity(u32_to_usize(count).min(64));
     for _ in 0..count {
-        match input.read_tag_u8()? {
-            3 if reads.is_empty() => watches.push(input.read()?),
-            tag => reads.push(get_read(input, tag, &reads)?),
-        }
+        let tag = input.read_tag_u8()?;
+        reads.push(get_read(input, tag, reads.last())?);
     }
     reads.shrink_to_fit();
     Ok(Settled(std::sync::Arc::new(Settlement {
-        watches,
         value,
         changed,
         tolerant,

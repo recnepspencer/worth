@@ -4,8 +4,11 @@
 use crate::graph::bounds::{GraphKey, GraphRow, GraphStore, GraphValue};
 use crate::graph::dependency::Dep;
 use crate::graph::Graph;
+use worth_ptree::RegionLaw;
 
-impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R, N> {
+impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
+    Graph<K, V, R, N, G>
+{
     pub(crate) fn assert_structure(&self) {
         if !cfg!(debug_assertions) {
             return;
@@ -69,14 +72,15 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
     }
 
     /// Walk each read list once for the reverse indexes. A reader has
-    /// one entry per distinct point, but one per nonempty range read.
+    /// one entry per distinct point, but one per nonempty range read
+    /// and one per region read.
     fn assert_reads(&self) {
         let branch = &self.branch;
         let mut by_reader = Vec::with_capacity(branch.slots.len());
         let mut upstreams = Vec::with_capacity(branch.slots.len());
         let mut nodes = Vec::new();
         let mut points = Vec::new();
-        let (mut row_reads, mut range_reads) = (0, 0);
+        let (mut row_reads, mut range_reads, mut region_reads) = (0, 0, 0);
         for (reader, slot) in branch.slots.iter().enumerate() {
             self.assert_bound(reader, &slot.deps);
             nodes.clear();
@@ -92,6 +96,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
                     }
                     Dep::Row { source, key, .. } => points.push((*source, key)),
                     Dep::Range { keys, .. } => range_reads += usize::from(keys.low <= keys.high),
+                    Dep::Region { .. } => region_reads += 1,
                 }
             }
             nodes.sort_unstable();
@@ -115,9 +120,10 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
             .iter()
             .map(|source| source.ranges.len())
             .sum();
+        let indexed_regions: usize = branch.sources.iter().map(|s| s.regions.len()).sum();
         assert_eq!(
-            (indexed_rows, indexed_ranges),
-            (row_reads, range_reads),
+            (indexed_rows, indexed_ranges, indexed_regions),
+            (row_reads, range_reads, region_reads),
             "reverse indexes drifted"
         );
     }
@@ -126,7 +132,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
     /// change its upstream node last made, so a clean node never looks
     /// clean over a change it missed, however often its edges were dropped
     /// and recreated. A forwarded node is dirty; only dirty nodes forward.
-    fn assert_bound(&self, node: usize, deps: &super::recorded::Recorded<K>) {
+    fn assert_bound(&self, node: usize, deps: &super::recorded::Recorded<K, G>) {
         if self.branch.marks[node] {
             return;
         }

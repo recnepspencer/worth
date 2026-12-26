@@ -5,9 +5,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use worth_id::Stamp;
-use worth_signal::{EvaluationMode, NodeId, SettledNode, SettledParts, SettledRead, SettledShape};
+use worth_signal::{EvaluationMode, NodeId, SettledNode, SettledParts, SettledShape};
 
 use super::state::{DerivedState, Target};
+use crate::indexes::{RowRegion, RowRegions};
 use crate::rows::{RowKey, RowSpace};
 use crate::schema::{Produced, Schema};
 use crate::Error;
@@ -36,7 +37,6 @@ pub struct Settlement {
     pub(super) tolerant: Stamp,
     pub(super) anchor: Option<Produced>,
     pub(super) reads: Vec<Read>,
-    pub(super) watches: Vec<crate::indexes::Watch>,
 }
 
 /// A materialized target whose inputs could not be checked on reopen.
@@ -51,7 +51,8 @@ pub(super) struct Deferred {
 /// One read a settled node made. A row read names the logical row it
 /// returned and its stamp then, `None` if absent; a read of another output
 /// names that output's target and row, and the change stamp it saw; a
-/// range read names the aspect it scanned, if it scanned one.
+/// range read names the aspect it scanned, if it scanned one; a region read
+/// names what an index probe asked for, found or not.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) enum Read {
     Row {
@@ -70,6 +71,9 @@ pub(crate) enum Read {
         part: Option<RowKey>,
         count: u64,
         newest: Option<Stamp>,
+    },
+    Region {
+        region: Arc<RowRegion>,
     },
 }
 
@@ -145,9 +149,6 @@ impl DerivedState {
                         Err(err) => return Err(err),
                     };
                     let settled = settled.clone();
-                    state
-                        .subscriptions
-                        .replace(*target, settled.watches.clone());
                     deferred.insert(
                         *target,
                         Deferred {
@@ -188,7 +189,6 @@ impl DerivedState {
                         return Err(Error::Corrupt("derived edge key"));
                     }
                 }
-                state.subscriptions.replace(target, settled.watches.clone());
                 nodes.extend(state.settled_parts(node, settled));
             }
         }
@@ -208,7 +208,10 @@ impl DerivedState {
         Ok(state)
     }
 
-    fn by_node(&self, parts: SettledParts<RowKey, Produced>) -> BTreeMap<NodeId, Settled> {
+    fn by_node(
+        &self,
+        parts: SettledParts<RowKey, Produced, RowRegions>,
+    ) -> BTreeMap<NodeId, Settled> {
         parts
             .nodes
             .into_iter()
@@ -218,43 +221,13 @@ impl DerivedState {
 
     /// A node's settled state, if every read is one this crate records: an
     /// output it read is kept by that output's target.
-    fn of_settled(&self, node: SettledNode<RowKey, Produced>) -> Option<Settled> {
+    fn of_settled(&self, node: SettledNode<RowKey, Produced, RowRegions>) -> Option<Settled> {
         let reads = node
             .reads
             .iter()
-            .map(|read| match read {
-                SettledRead::Row { key, seen, .. } => Some(Read::Row {
-                    key: *key,
-                    seen: *seen,
-                }),
-                SettledRead::Range {
-                    low,
-                    high,
-                    part,
-                    count,
-                    newest,
-                    ..
-                } => Some(Read::Range {
-                    low: *low,
-                    high: *high,
-                    part: *part,
-                    count: *count,
-                    newest: *newest,
-                }),
-                SettledRead::Node {
-                    node,
-                    seen,
-                    tolerant,
-                } => Some(Read::Output {
-                    target: self.target_of(*node)?,
-                    row: self.output_of(*node)?,
-                    seen: *seen,
-                    tolerant: *tolerant,
-                }),
-            })
+            .map(|read| self.recorded(read))
             .collect::<Option<Vec<_>>>()?;
         Some(Settled(Arc::new(Settlement {
-            watches: self.watches(node.node),
             value: node.value?,
             changed: node.changed,
             tolerant: node.changed_beyond_tolerance,
@@ -269,38 +242,11 @@ impl DerivedState {
         &self,
         node: NodeId,
         settled: &Settled,
-    ) -> Option<SettledNode<RowKey, Produced>> {
-        let source = self.source;
+    ) -> Option<SettledNode<RowKey, Produced, RowRegions>> {
         let reads = settled
             .reads
             .iter()
-            .map(|read| match *read {
-                Read::Row { key, seen } => Some(SettledRead::Row { source, key, seen }),
-                Read::Range {
-                    low,
-                    high,
-                    part,
-                    count,
-                    newest,
-                } => Some(SettledRead::Range {
-                    source,
-                    low,
-                    high,
-                    part,
-                    count,
-                    newest,
-                }),
-                Read::Output {
-                    target,
-                    seen,
-                    tolerant,
-                    ..
-                } => Some(SettledRead::Node {
-                    node: self.node_of(target)?,
-                    seen,
-                    tolerant,
-                }),
-            })
+            .map(|read| self.reading(read))
             .collect::<Option<Vec<_>>>()?;
         Some(SettledNode {
             node,
@@ -320,7 +266,7 @@ impl Settled {
     pub(super) fn inputs(&self) -> impl Iterator<Item = Target> + '_ {
         self.reads.iter().filter_map(|read| match read {
             Read::Output { target, .. } => Some(*target),
-            Read::Row { .. } | Read::Range { .. } => None,
+            Read::Row { .. } | Read::Range { .. } | Read::Region { .. } => None,
         })
     }
 }
@@ -391,7 +337,8 @@ fn load_reads(rows: &RowSpace, settled: &Settled) -> Result<(), Error> {
         match read {
             Read::Row { key, .. } => rows.get(key).map(drop)?,
             Read::Range { low, high, .. } => rows.range_stamp(&(*low..=*high)).map(drop)?,
-            Read::Output { .. } => {}
+            // A region holds no page: the graph asks each commit about it.
+            Read::Output { .. } | Read::Region { .. } => {}
         }
     }
     Ok(())

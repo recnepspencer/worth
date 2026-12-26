@@ -15,28 +15,29 @@ use crate::graph::reads::{Pending, Reads, Wait};
 use crate::graph::Graph;
 use crate::time::{Gate, Temporal, TemporalState, Tick};
 use crate::Error;
+use worth_ptree::RegionLaw;
 
 /// What evaluating a node decided. Applying it is a separate, serial step.
-pub(crate) struct Outcome<K, V> {
-    pub(crate) verdict: Verdict<K, V>,
+pub(crate) struct Outcome<K, V, G: RegionLaw> {
+    pub(crate) verdict: Verdict<K, V, G>,
     /// The temporal state to keep and the tick to be asked again at.
     pub(crate) timing: Option<(TemporalState, Option<Tick>)>,
     pub(crate) range_checks: u64,
 }
 
-pub(crate) enum Verdict<K, V> {
+pub(crate) enum Verdict<K, V, G: RegionLaw> {
     /// Every dependency held: the output stands as it is.
-    Clean(Option<Recorded<K>>),
+    Clean(Option<Recorded<K, G>>),
     /// A gate kept the output back. `deps` replaces the recorded reads
     /// when the gate re-observed them.
     Held {
-        deps: Option<Recorded<K>>,
+        deps: Option<Recorded<K, G>>,
         hold: Hold,
     },
     /// The computation ran.
     Computed {
         value: Option<V>,
-        deps: Recorded<K>,
+        deps: Recorded<K, G>,
         refresh: bool,
         inherited_hold: bool,
     },
@@ -75,12 +76,14 @@ impl<E> From<Error<E>> for Interrupt<E> {
     }
 }
 
-impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R, N> {
+impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
+    Graph<K, V, R, N, G>
+{
     pub(super) fn evaluate<'g>(
         &'g self,
         node: usize,
         wave: Option<&'g Wave<'g, K, R>>,
-    ) -> Result<Outcome<K, V>, Interrupt<N::Error>> {
+    ) -> Result<Outcome<K, V, G>, Interrupt<N::Error>> {
         self.evaluate_with(node, wave, |compute, reads| compute(reads))
     }
 
@@ -89,10 +92,10 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
         node: usize,
         wave: Option<&'g Wave<'g, K, R>>,
         fresh: impl FnOnce(
-            &super::node::FreshFn<K, V, R, N>,
-            &mut Reads<'g, K, V, R, N>,
+            &super::node::FreshFn<K, V, R, N, G>,
+            &mut Reads<'g, K, V, R, N, G>,
         ) -> Result<V, Pending>,
-    ) -> Result<Outcome<K, V>, Interrupt<N::Error>> {
+    ) -> Result<Outcome<K, V, G>, Interrupt<N::Error>> {
         let slot = self
             .branch
             .slots
@@ -222,7 +225,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
     pub(super) fn verify(
         &self,
         node: usize,
-        deps: &Recorded<K>,
+        deps: &Recorded<K, G>,
         wave: Option<&Wave<'_, K, R>>,
     ) -> Result<Verification, Interrupt<N::Error>> {
         let mut result = Verification::default();
@@ -246,8 +249,8 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
     }
 }
 
-fn operand<'a, K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>>(
-    reads: &mut Reads<'a, K, V, R, N>,
+fn operand<'a, K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>(
+    reads: &mut Reads<'a, K, V, R, N, G>,
     id: super::NodeId,
 ) -> Result<Option<&'a V>, Interrupt<N::Error>> {
     Ok(match resolve(reads.serving(id))? {

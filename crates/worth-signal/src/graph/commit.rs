@@ -4,6 +4,7 @@
 //! applying cannot fail.
 
 use std::collections::BTreeSet;
+use worth_ptree::RegionLaw;
 
 use worth_id::Stamp;
 
@@ -15,6 +16,7 @@ use crate::graph::hot::ChangeStamps;
 use crate::graph::marks::Marks;
 use crate::graph::node::NodeId;
 use crate::graph::paged::Paged;
+use crate::graph::regions::CrossedRead;
 use crate::graph::report::{Invalidation, InvalidationCost};
 use crate::graph::shadowed::Shadowed;
 use crate::graph::slot::Slot;
@@ -24,17 +26,22 @@ use crate::kernel::extend_cone;
 use crate::Error;
 
 /// The parts of a graph the dirty-cone walk updates.
-struct Marking<'g, K, V> {
-    slots: &'g Paged<Slot<K, V>>,
+struct Marking<'g, K, V, G: RegionLaw> {
+    slots: &'g Paged<Slot<K, V, G>>,
     dependents: &'g Paged<Paged<usize>>,
     subscribed: &'g Flags,
     marks: &'g mut Marks,
     eager_marked: &'g mut BTreeSet<usize>,
 }
 
-impl<K, V> Marking<'_, K, V> {
+impl<K, V, G: RegionLaw> Marking<'_, K, V, G> {
     /// Extends the dirty cone from `seeds` and reports it.
-    fn mark(self, stamp: Stamp, seeds: &[usize], is_eager: impl Fn(usize) -> bool) -> Invalidation {
+    fn mark(
+        self,
+        stamp: Stamp,
+        seeds: &[usize],
+        is_eager: impl Fn(usize) -> bool,
+    ) -> Invalidation<G> {
         let cone = extend_cone(self.dependents, self.subscribed, seeds, self.marks, None);
         self.eager_marked
             .extend(cone.entered.iter().copied().filter(|node| is_eager(*node)));
@@ -56,12 +63,15 @@ impl<K, V> Marking<'_, K, V> {
             stamp,
             entered,
             woken,
+            crossed: Vec::new(),
             cost: InvalidationCost::from_fuel(&cone.fuel),
         }
     }
 }
 
-impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R, N> {
+impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
+    Graph<K, V, R, N, G>
+{
     /// Applies `batch` atomically at `stamp` and marks everything it may
     /// have changed. Refuses, with no effect, a stamp not newer than the
     /// revision, a clock moving backwards, a write to anything but an input
@@ -70,15 +80,16 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
     pub fn commit(
         &mut self,
         stamp: Stamp,
-        batch: Batch<K, V, R, N>,
-    ) -> Result<Invalidation, Error<N::Error>> {
+        batch: Batch<K, V, R, N, G>,
+    ) -> Result<Invalidation<G>, Error<N::Error>> {
         let staged = self.admit(stamp, &batch)?;
         self.branch.scratch.refreshed.clear();
         self.branch.revision = stamp;
         self.branch.hydrated.forget();
         let mut seeds = std::mem::take(&mut self.branch.scratch.seeds);
-        self.write(batch, staged, &mut seeds);
-        let invalidation = self.mark_seeds(stamp, &seeds);
+        let crossed = self.write(batch, staged, &mut seeds);
+        let mut invalidation = self.mark_seeds(stamp, &seeds);
+        invalidation.crossed = crossed;
         seeds.clear();
         self.branch.scratch.seeds = seeds;
         self.assert_structure();
@@ -88,7 +99,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
     /// Extends the dirty cone from `seeds`, which a write reached directly,
     /// and puts each of them on the frontier: the rest of the cone only
     /// may have changed, and is reached by a change or swept.
-    pub(super) fn mark_seeds(&mut self, stamp: Stamp, seeds: &[usize]) -> Invalidation {
+    pub(super) fn mark_seeds(&mut self, stamp: Stamp, seeds: &[usize]) -> Invalidation<G> {
         let schema = &self.schema;
         let branch = &mut self.branch;
         let marking = Marking {
@@ -113,7 +124,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
     fn admit(
         &self,
         stamp: Stamp,
-        batch: &Batch<K, V, R, N>,
+        batch: &Batch<K, V, R, N, G>,
     ) -> Result<Vec<Staged<K>>, Error<N::Error>> {
         let revision = self.branch.revision;
         if stamp <= revision {
@@ -136,12 +147,18 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
         }
         self.admit_async(batch)?;
         self.admit_removals(&batch.removals)?;
+        self.admit_crossings(&batch.crossings)?;
         self.stage_rows(stamp, &batch.rows)
     }
 
     /// Applies every write of an admitted batch, collecting the nodes they
-    /// may invalidate into `seeds`.
-    fn write(&mut self, batch: Batch<K, V, R, N>, staged: Vec<Staged<K>>, seeds: &mut Vec<usize>) {
+    /// may invalidate into `seeds`. Answers the region reads it crossed.
+    fn write(
+        &mut self,
+        batch: Batch<K, V, R, N, G>,
+        staged: Vec<Staged<K>>,
+        seeds: &mut Vec<usize>,
+    ) -> Vec<CrossedRead<G>> {
         for (input, value) in batch.inputs {
             self.write_input(input.index(), value, seeds);
         }
@@ -158,6 +175,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
             self.write_row(change, seeds, &mut shadowed);
         }
         self.resummarize(shadowed, seeds);
+        let mut crossed = self.cross(batch.crossings, seeds);
         if let Some(to) = batch.clock {
             self.branch.clock = to;
         }
@@ -172,12 +190,14 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
         self.wake_due(seeds);
         if removed {
             let schema = &self.schema;
+            crossed.retain(|(node, _)| !schema.is_removed(node.index()));
             seeds.retain(|node| !schema.is_removed(*node));
             self.branch
                 .scratch
                 .refreshed
                 .retain(|node| !schema.is_removed(*node));
         }
+        crossed
     }
 
     fn write_input(&mut self, input: usize, value: V, seeds: &mut Vec<usize>) {
@@ -185,7 +205,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
         // Admission refused every input this graph does not have, so the
         // slot is always found; it is read first so an unchanged value
         // copies no shared page.
-        let unchanged = |slot: &Slot<K, V>| slot.value.as_ref() == Some(&value);
+        let unchanged = |slot: &Slot<K, V, G>| slot.value.as_ref() == Some(&value);
         if self.branch.slots.get(input).is_none_or(unchanged) {
             return;
         }

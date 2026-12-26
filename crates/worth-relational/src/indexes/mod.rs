@@ -14,12 +14,15 @@ mod ordered;
 mod partitions;
 mod probe;
 mod probes;
+mod regions;
 mod settlement;
 mod slots;
 mod spatial;
-pub(crate) use settlement::{
-    bounds, box_of, corners, field, in_scope, position, rank_of, Extent, Probes, Watch,
+pub(crate) use regions::{
+    crossings, in_reach, stage_crossings, Extent, ImageAt, Lane, RowCover, RowCrossing, RowImage,
+    RowRegion, RowRegions,
 };
+pub(crate) use settlement::{box_of, field, position, rank_of, Probes};
 mod tracked;
 pub(crate) use tracked::selection;
 mod text;
@@ -37,8 +40,8 @@ pub use arena::Arena;
 pub(crate) use corpus::corpus_error;
 pub(crate) use group::{Contribution, GroupEdit};
 pub use inverse::InversePredicates;
-pub(crate) use probe::{IndexImpact, IndexProbe};
-pub(crate) use spatial::aabb_of;
+pub(crate) use probe::IndexProbe;
+pub(crate) use spatial::{aabb_of, check_encoding};
 pub(crate) use wire::SlotWire;
 pub use worth_schema::KeyProbe;
 pub(crate) use worth_value::KeyRange;

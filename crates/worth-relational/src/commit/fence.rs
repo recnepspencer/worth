@@ -270,8 +270,8 @@ fn derived_holds(
         return Ok(());
     }
     let changes = changes_of(rows, &record.writes)?;
-    let mut watches = super::probes::producer_watches(probes).peekable();
-    if watches.peek().is_none()
+    let mut regions = super::probes::producer_regions(probes).peekable();
+    if regions.peek().is_none()
         && now
             .derived
             .stays_cold(schema, record.branch, current.head, &changes)?
@@ -281,7 +281,7 @@ fn derived_holds(
     let clock = now.next_clock(current, record.merge_source())?;
     let mut after = rows.clone();
     after.apply_phased(&changes, clock)?;
-    if watches.peek().is_some() {
+    if regions.peek().is_some() {
         // A local rank change can expose a move hidden on both opening heads.
         let sealed = prepared
             .snapshot
@@ -289,9 +289,9 @@ fn derived_holds(
             .ok_or(Error::Corrupt("missing sealed snapshot"))?;
         let indexes =
             super::feed::feed_indexes(schema, head.indexes.clone(), (rows, &after), &changes)?;
-        for watch in watches {
-            if watch.observe(schema, &sealed.indexes, &sealed.rows)?
-                != watch.observe(schema, &indexes, &after)?
+        for region in regions {
+            if region.observe(schema, &sealed.indexes, &sealed.rows)?
+                != region.observe(schema, &indexes, &after)?
             {
                 return Err(Error::Conflict(ConflictReason::ReadSetChanged));
             }

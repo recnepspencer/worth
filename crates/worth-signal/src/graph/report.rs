@@ -1,9 +1,11 @@
 //! What a commit invalidated and what a settlement did.
 
 use worth_id::Stamp;
+use worth_ptree::RegionLaw;
 
 use crate::graph::node::NodeId;
 use crate::graph::obligation::Command;
+use crate::graph::regions::{CrossedRead, NoRegions};
 use crate::kernel::ConeFuel;
 
 /// The work one invalidation cost, each kind counted on its own: reverse
@@ -47,14 +49,15 @@ impl InvalidationCost {
 /// What one commit invalidated. The nodes it lists may have changed; none
 /// has been evaluated yet.
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub struct Invalidation {
+pub struct Invalidation<G: RegionLaw = NoRegions> {
     pub(crate) stamp: Stamp,
     pub(crate) entered: Vec<NodeId>,
     pub(crate) woken: Vec<NodeId>,
+    pub(crate) crossed: Vec<CrossedRead<G>>,
     pub(crate) cost: InvalidationCost,
 }
 
-impl Invalidation {
+impl<G: RegionLaw> Invalidation<G> {
     pub fn stamp(&self) -> Stamp {
         self.stamp
     }
@@ -67,6 +70,12 @@ impl Invalidation {
     /// Subscribed nodes among them, owed one wake each.
     pub fn woken(&self) -> &[NodeId] {
         &self.woken
+    }
+
+    /// Every region read a crossing reached, by node and then read order.
+    /// Each reader recomputes when next settled, dirty before or not.
+    pub fn crossed(&self) -> impl Iterator<Item = (NodeId, &G::Region)> {
+        self.crossed.iter().map(|(node, region)| (*node, &**region))
     }
 
     pub fn cost(&self) -> InvalidationCost {

@@ -1,6 +1,6 @@
 //! Bind waits and tracked reads to the publishing root in the reader's
 //! partition. Edges live for one settlement. Only the final tracked reads
-//! and predicate subscriptions determine invalidation in later commits.
+//! and index regions determine invalidation in later commits.
 use super::publishers::placement as cluster;
 use super::{
     rank_of, BTreeMap, BTreeSet, DerivedState, EntityId, Error, Item, PostingDelta, RowSpace,
@@ -76,7 +76,7 @@ impl Discoveries {
         }
         let targets = self.retry.drain(..);
         let nodes: Vec<_> = targets.filter_map(|t| state.node_of(t)).collect();
-        state.graph.invalidate(&nodes).map_err(signal)?;
+        state.graph.reschedule(&nodes).map_err(signal)?;
         Ok(true)
     }
 }
@@ -164,18 +164,18 @@ impl DerivedState {
             let mut conflicts = BTreeSet::new();
             let emitter = |table| schema.emitter(table).and_then(|a| schema.ranked_stage(a));
             // Probe both images for arrivals and retractions.
-            for probe in self.watches(node) {
-                let index = schema.aspect(probe.aspect)?;
+            for region in self.regions(node)? {
+                let index = schema.aspect(region.lane.aspect())?;
                 let writer = index
                     .index_sources()
                     .iter()
-                    .chain([&probe.aspect])
+                    .chain([&region.lane.aspect()])
                     .filter_map(|&a| schema.ranked_stage(a))
                     .max()
                     .max(emitter(index.table()));
                 if writer.is_some() {
                     for (rows, view) in [(before, old), (after, indexes)] {
-                        for (_, id, _) in probe.observe(schema, view, rows)?.entries() {
+                        for (_, id, _) in region.observe(schema, view, rows)?.entries() {
                             check(rows, *id, writer)?;
                         }
                     }
@@ -187,6 +187,8 @@ impl DerivedState {
             let mut admitting = None;
             for read in self.graph.recorded_reads(node).map_err(signal)? {
                 match read {
+                    // Its rows were checked above, on both images.
+                    SettledRead::Region { .. } => {}
                     SettledRead::Node { node: writer, .. } => {
                         let Some(t) = self.target_of(writer) else {
                             continue;

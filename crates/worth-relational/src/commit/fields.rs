@@ -11,7 +11,7 @@ use worth_id::{EntityId, SchemaAspectId};
 use worth_value::{BlobRef, Value};
 
 use super::{prefix::PrefixReader, StagedBlobId, Tx};
-use crate::indexes::{IndexImpact, IndexProbe, IndexSet};
+use crate::indexes::{IndexProbe, IndexSet, RowCrossing};
 use crate::rows::{aspect_key, directory_key, locate, DirectoryRow, Draft, ReadSet, RowKey};
 use crate::schema::Schema;
 use crate::Error;
@@ -50,35 +50,36 @@ struct FieldReads {
 /// Field keys whose cells changed during one successful stage.
 struct FieldChanges {
     keys: Vec<RowKey>,
-    indexes: Vec<(Option<EntityId>, IndexImpact)>,
+    indexes: Vec<RowCrossing>,
 }
 
 impl FieldReads {
     fn conflicts(&self, prior: &[FieldChanges], base: &FieldSnapshot) -> bool {
         // Home reads decide authority on the committed basis. A staged
         // record reference cannot affect what the evaluator may read.
+        let asked: Vec<_> = self.probes.iter().map(IndexProbe::region).collect();
+        // A changed row counts wherever either image lies in a region the
+        // evaluation asked of the accepted prefix, found or empty.
+        let reaches = |change: &RowCrossing| {
+            asked
+                .iter()
+                .any(|region| region.as_ref().is_none_or(|r| change.touches(r)))
+        };
         self.panicked
             || prior.iter().any(|write| {
                 write.keys.iter().any(|key| self.rows.observes(key))
-                    || self.probes.iter().any(|probe| {
-                        write
-                            .indexes
-                            .iter()
-                            .any(|impact| probe.intersects(impact) && base.observable(&impact.1))
-                    })
+                    || (write.indexes.iter())
+                        .any(|change| reaches(change) && base.observable(change))
             })
     }
 }
 
 impl FieldSnapshot {
-    fn observable(&self, impact: &IndexImpact) -> bool {
-        let (aspect, id) = match *impact {
-            IndexImpact::Ordered(aspect, id, _)
-            | IndexImpact::Keys(aspect, id, _)
-            | IndexImpact::Interval(aspect, id, ..)
-            | IndexImpact::Spatial(aspect, id, _)
-            | IndexImpact::Bounds(aspect, id, ..) => (aspect, id),
+    fn observable(&self, change: &RowCrossing) -> bool {
+        let Some(image) = change.before.as_ref().or(change.after.as_ref()) else {
+            return false;
         };
+        let (aspect, id) = (image.lane.aspect(), image.row);
         // A failed disclosure must not certify speculative reuse.
         let mut visible = super::probes::visibility(
             &self.schema,

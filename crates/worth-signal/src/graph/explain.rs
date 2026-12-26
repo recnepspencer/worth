@@ -3,12 +3,15 @@
 //! each thing it read last changed.
 
 use std::collections::BTreeSet;
+use std::sync::Arc;
+use worth_ptree::RegionLaw;
 
 use worth_id::Stamp;
 
 use crate::graph::bounds::{GraphKey, GraphRow, GraphStore, GraphValue};
 use crate::graph::dependency::Dep;
 use crate::graph::node::NodeId;
+use crate::graph::regions::NoRegions;
 use crate::graph::source::SourceId;
 use crate::graph::Graph;
 use crate::Error;
@@ -24,7 +27,7 @@ pub enum ReadRole {
 // v2-guard: plain-data
 /// One read of a node's last evaluation, beside what its target holds now.
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub enum Reading<K> {
+pub enum Reading<K, G: RegionLaw = NoRegions> {
     Node {
         role: ReadRole,
         node: NodeId,
@@ -48,12 +51,17 @@ pub enum Reading<K> {
         rows_now: u64,
         newest_now: Option<Stamp>,
     },
+    /// A region, read whether or not a row lay in it.
+    Region {
+        source: SourceId,
+        region: Arc<G::Region>,
+    },
 }
 
 // v2-guard: plain-data
 /// A node's state and the reads it rests on.
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub struct Explanation<K> {
+pub struct Explanation<K, G: RegionLaw = NoRegions> {
     pub node: NodeId,
     pub input: bool,
     pub current: bool,
@@ -62,13 +70,13 @@ pub struct Explanation<K> {
     pub tolerant_changed_at: Stamp,
     /// A closed predicate or a held upstream limits the value to display.
     pub held: bool,
-    pub readings: Vec<Reading<K>>,
+    pub readings: Vec<Reading<K, G>>,
 }
 
 // v2-guard: plain-data
 /// One link of a chain of changes, newest first.
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub enum Cause<K> {
+pub enum Cause<K, G: RegionLaw = NoRegions> {
     /// A derived node whose output changed at `at`.
     Node {
         node: NodeId,
@@ -90,9 +98,18 @@ pub enum Cause<K> {
         high: K,
         at: Stamp,
     },
+    /// No stamped read changed as late as the output did: a row crossed
+    /// this region, the last the node read.
+    Region {
+        source: SourceId,
+        region: Arc<G::Region>,
+        at: Stamp,
+    },
 }
 
-impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R, N> {
+impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
+    Graph<K, V, R, N, G>
+{
     /// Gate operands are an ordered prefix, even if the body reads the same node.
     pub(super) fn read_role(&self, node: usize, at: usize) -> ReadRole {
         let Some(spec) = self.schema.derived(node) else {
@@ -110,7 +127,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
         }
     }
 
-    pub fn explain(&self, node: NodeId) -> Result<Explanation<K>, Error<N::Error>> {
+    pub fn explain(&self, node: NodeId) -> Result<Explanation<K, G>, Error<N::Error>> {
         self.check(node)?;
         let slot = self
             .branch
@@ -137,7 +154,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
     /// Why `node` last changed: the chain from it, through the most recent
     /// change among the reads of each link, down to the write that started
     /// it.
-    pub fn why_changed(&self, node: NodeId) -> Result<Vec<Cause<K>>, Error<N::Error>> {
+    pub fn why_changed(&self, node: NodeId) -> Result<Vec<Cause<K, G>>, Error<N::Error>> {
         self.check(node)?;
         let mut chain = Vec::new();
         let mut visited = BTreeSet::new();
@@ -153,7 +170,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
     fn cause_of(
         &self,
         node: usize,
-        chain: &mut Vec<Cause<K>>,
+        chain: &mut Vec<Cause<K, G>>,
     ) -> Result<Option<usize>, Error<N::Error>> {
         let id = self.id(node);
         let slot = self
@@ -167,12 +184,23 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
             return Ok(None);
         }
         chain.push(Cause::Node { node: id, at });
-        let mut newest: Option<(Dep<K>, Stamp)> = None;
+        let mut newest: Option<(Dep<K, G>, Stamp)> = None;
+        let mut crossed = None;
         for dep in slot.deps.observed() {
+            if let Dep::Region { source, region } = &*dep {
+                crossed = Some((SourceId::new(*source), Arc::clone(region)));
+                continue;
+            }
             let changed = self.changed_at(&dep)?;
             if newest.as_ref().is_none_or(|(_, best)| changed >= *best) {
                 newest = Some((dep.into_owned(), changed));
             }
+        }
+        if let Some((source, region)) = crossed
+            && newest.as_ref().is_none_or(|(_, changed)| *changed < at)
+        {
+            chain.push(Cause::Region { source, region, at });
+            return Ok(None);
         }
         let Some((newest, changed)) = newest else {
             return Ok(None);
@@ -185,6 +213,8 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
         let at = changed;
         match &newest {
             Dep::Node { node, .. } => return Ok(Some(*node)),
+            // Its own link was pushed above.
+            Dep::Region { .. } => {}
             Dep::Row { source, key, .. } => {
                 chain.push(Cause::Row {
                     source: SourceId::new(*source),
@@ -206,7 +236,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
     }
 
     /// When the target of `dep` last changed in a way `dep` would see.
-    fn changed_at(&self, dep: &Dep<K>) -> Result<Stamp, Error<N::Error>> {
+    fn changed_at(&self, dep: &Dep<K, G>) -> Result<Stamp, Error<N::Error>> {
         Ok(match dep {
             Dep::Node { node, tolerant, .. } => self.change_stamp(*node, *tolerant),
             // A removed row keeps no stamp; its removal shows as the read.
@@ -218,10 +248,12 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
                 let rows = self.range_summary(*source, &keys.low, &keys.high)?;
                 rows.max_stamp().unwrap_or(Stamp::ZERO)
             }
+            // A crossing leaves no stamp of its own.
+            Dep::Region { .. } => Stamp::ZERO,
         })
     }
 
-    fn reading(&self, dep: &Dep<K>, role: ReadRole) -> Result<Reading<K>, Error<N::Error>> {
+    fn reading(&self, dep: &Dep<K, G>, role: ReadRole) -> Result<Reading<K, G>, Error<N::Error>> {
         Ok(match dep {
             Dep::Node {
                 node,
@@ -239,6 +271,10 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
                 key: key.clone(),
                 seen: *seen,
                 now: self.row_stamp(*source, key)?,
+            },
+            Dep::Region { source, region } => Reading::Region {
+                source: SourceId::new(*source),
+                region: Arc::clone(region),
             },
             Dep::Range { source, keys, seen } => {
                 let now = self.range_summary(*source, &keys.low, &keys.high)?;

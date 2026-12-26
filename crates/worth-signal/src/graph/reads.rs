@@ -3,12 +3,14 @@
 //!
 //! Produced rows are dependencies on the nodes that supply them.
 
+mod region;
 mod replay;
+pub use replay::{OutsidePhase, ReadsClear};
 
 use std::ops::{Deref, RangeInclusive};
 
 use worth_id::Stamp;
-use worth_ptree::{CountAndMaxStamp, HeapNodeStore, NodeStore, PTree, Summary};
+use worth_ptree::{CountAndMaxStamp, HeapNodeStore, NodeStore, PTree, RegionLaw, Summary};
 
 use super::recorded::{Recorded, Recording};
 use super::wave::Wave;
@@ -16,6 +18,7 @@ use crate::graph::bounds::{GraphKey, GraphRow, GraphStore, GraphValue};
 use crate::graph::dependency::{Dep, RangeKeys};
 use crate::graph::node::NodeId;
 use crate::graph::obligation::Serving;
+use crate::graph::regions::NoRegions;
 use crate::graph::source::{Producer, SourceId, SourceState};
 use crate::graph::Graph;
 use std::sync::Arc;
@@ -40,24 +43,26 @@ pub(crate) enum Wait {
 }
 
 /// The reads of one evaluation.
-pub struct Reads<'g, K, V, R = Stamp, N = HeapNodeStore>
+pub struct Reads<'g, K, V, R = Stamp, N = HeapNodeStore, G: RegionLaw = NoRegions>
 where
     N: NodeStore<K, R, CountAndMaxStamp>,
 {
-    graph: &'g Graph<K, V, R, N>,
+    graph: &'g Graph<K, V, R, N, G>,
     external: bool,
     pub(super) inherited_hold: bool,
-    deps: Recording<'g, K>,
+    deps: Recording<'g, K, G>,
     wave: Option<&'g Wave<'g, K, R>>,
     /// The first row read that failed. Once set, every row read fails and
     /// the evaluation is refused whatever the computation returns.
     failure: Option<N::Error>,
 }
 
-impl<'g, K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Reads<'g, K, V, R, N> {
+impl<'g, K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
+    Reads<'g, K, V, R, N, G>
+{
     pub(super) fn new(
-        graph: &'g Graph<K, V, R, N>,
-        previous: &'g Recorded<K>,
+        graph: &'g Graph<K, V, R, N, G>,
+        previous: &'g Recorded<K, G>,
         external: bool,
         wave: Option<&'g Wave<'g, K, R>>,
     ) -> Self {
@@ -72,12 +77,12 @@ impl<'g, K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Reads<'g,
         }
     }
 
-    pub(super) fn retain_suffix(self, previous: &Recorded<K>) -> Recorded<K> {
+    pub(super) fn retain_suffix(self, previous: &Recorded<K, G>) -> Recorded<K, G> {
         self.deps.retain_suffix(previous)
     }
 
     /// The recorded reads, or the store error that refuses them.
-    pub(super) fn finish(self) -> Result<Recorded<K>, N::Error> {
+    pub(super) fn finish(self) -> Result<Recorded<K, G>, N::Error> {
         match self.failure {
             Some(error) => Err(error),
             None => Ok(self.deps.finish()),
@@ -157,7 +162,7 @@ impl<'g, K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Reads<'g,
         &mut self,
         source: SourceId,
         key: &K,
-    ) -> Result<Option<impl Deref<Target = R> + use<'g, K, V, R, N>>, Pending> {
+    ) -> Result<Option<impl Deref<Target = R> + use<'g, K, V, R, N, G>>, Pending> {
         let state = self.source(source)?;
         let (at, id) = (self.deps.len(), source.index());
         if let Some((stamp, row)) = self.wave.and_then(|wave| wave.get(at, id, key)) {
@@ -262,7 +267,7 @@ impl<'g, K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Reads<'g,
     /// nothing, where no key is produced.
     fn produced_in(
         &mut self,
-        state: &SourceState<K, R, N>,
+        state: &SourceState<K, R, N, G>,
         (low, high): (&K, &K),
         part: Option<&K>,
     ) -> Result<Vec<(K, Option<R>)>, Pending> {
@@ -285,7 +290,7 @@ impl<'g, K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Reads<'g,
             .collect()
     }
 
-    fn source(&self, source: SourceId) -> Result<&'g SourceState<K, R, N>, Pending> {
+    fn source(&self, source: SourceId) -> Result<&'g SourceState<K, R, N, G>, Pending> {
         if self.failure.is_some() {
             return Err(Pending(Wait::SourceRead));
         }

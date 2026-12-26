@@ -27,7 +27,7 @@ fn observe(collision: bool) -> [usize; 8] {
     let mut tx = twins.db.begin(&twins.roots[1], 100);
     let mut boundaries = Vec::new();
     for id in tx
-        .spatial(GRID, &Aabb::new([20; 3], [31; 3]).unwrap())
+        .spatial(GRID, &Aabb::quantize([20.0; 3], [31.0; 3]).unwrap())
         .unwrap()
     {
         let [Value::Int(value), _] = *tx.get(id, SPAN).unwrap().unwrap() else {

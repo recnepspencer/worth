@@ -5,6 +5,7 @@
 //! own verified pages.
 
 use worth_id::Stamp;
+use worth_ptree::RegionLaw;
 
 use crate::graph::bounds::{GraphKey, GraphRow, GraphStore, GraphValue};
 use crate::graph::Graph;
@@ -50,7 +51,9 @@ impl Hot {
     }
 }
 
-impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R, N> {
+impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
+    Graph<K, V, R, N, G>
+{
     /// When `node`'s output last changed. Every node has an entry; one past
     /// the end reads as changed now, which only makes its readers evaluate.
     pub(super) fn stamps(&self, node: usize) -> ChangeStamps {

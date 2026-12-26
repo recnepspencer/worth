@@ -195,29 +195,6 @@ fn invalid_endpoints_are_refused_before_binning() {
 }
 
 #[test]
-fn saturated_integer_postings_survive_mixed_summaries_and_remove_by_original_key() {
-    for (limit, far) in [(1_073_741_823, 1e100), (-1_073_741_823, -1e100)] {
-        let old = aabb([limit; 3], [limit; 3]);
-        let query = Aabb::quantize([far; 3], [far; 3]).unwrap();
-        let local = Aabb::quantize([-1.; 3], [1.; 3]).unwrap();
-        let index = SpatialIndex::new(HeapNodeStore::new())
-            .insert(1, old)
-            .unwrap()
-            .insert(2, local)
-            .unwrap();
-        let mut hits = Vec::new();
-        index.query(&query, |&id, _| hits.push(id)).unwrap();
-        assert_eq!(hits, [1]);
-        let moved = index.remove(1, &old).unwrap().insert(1, query).unwrap();
-        assert_eq!(moved.len(), 2);
-        assert_eq!(
-            moved.query_with_stats(&old, |_, _| {}).unwrap().candidates,
-            1
-        );
-    }
-}
-
-#[test]
 fn binary64_bins_match_the_lean_vector() {
     fn vector(prefix: &str) -> Vec<i64> {
         include_str!("../../../../proofs/lean/relational/SpatialGrid.lean")

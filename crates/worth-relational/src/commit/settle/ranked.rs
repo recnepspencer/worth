@@ -4,7 +4,7 @@ use super::{
     fence_reads, materialize, BTreeSet, DerivedReport, Error, NodeId, Pending, Stages, Target, Tx,
     Work,
 };
-use crate::derived::wave::{Bucket, OrderKey, Proposal};
+use crate::derived::wave::{Bucket, OrderKey, Outside, Proposal};
 use crate::indexes::IndexSet;
 use crate::rows::{RowChange, RowSpace};
 use crate::schema::ProducerFailure;
@@ -63,12 +63,14 @@ impl Cache {
         }
     }
 
-    fn take(
-        &mut self,
+    /// The attempt made for `bucket`, with every phase published since its
+    /// base but its own.
+    fn take<'a>(
+        &'a mut self,
         bucket: &Bucket,
         publication: &Publication<'_>,
-        changes: &[RowChange],
-    ) -> Option<Attempt> {
+        changes: &'a [RowChange],
+    ) -> Option<(Attempt, Vec<Outside<'a>>)> {
         let rank = bucket.order.1;
         if self.previous.replace(rank) == Some(rank) {
             // A newly ready child preempted the next planned rank.
@@ -94,11 +96,9 @@ impl Cache {
             .phases
             .iter()
             .take_while(|p| p.changes.start < start)
-            .map(|p| Some((&p.before, &p.after, changes.get(p.changes.clone())?)));
-        attempt
-            .proposal
-            .reusable(&publication.tx.schema, external)
-            .then_some(attempt)
+            .map(|p| Some((&p.before, &p.after, changes.get(p.changes.clone())?)))
+            .collect();
+        Some((attempt, external))
     }
 }
 
@@ -120,13 +120,13 @@ impl Publication<'_> {
         }
         let before = cache.before(stages);
         let roots = (&stages.materialized.1, staged(&stages.indexes)?);
-        let (nodes, reused) = if let Some(attempt) =
+        let (nodes, reused) = if let Some((attempt, outside)) =
             cache.take(bucket, self, &stages.materialized.0)
         {
             let (nodes, reused) = stages.state.accept(
                 bucket,
                 roots,
-                attempt.proposal,
+                (attempt.proposal, outside),
                 work,
                 self.report,
                 stages.canonical,

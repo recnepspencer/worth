@@ -31,10 +31,12 @@ fn schema(calls: Arc<AtomicUsize>) -> Schema {
         let [Some([Value::Int(at)])] = inputs else {
             return Ok(DerivedOutput::Absent);
         };
-        let corners = [*at, *at, *at, at + 2, at + 2, at + 2];
-        Ok(DerivedOutput::Inline(corners.map(Value::Int).to_vec()))
+        let low = f64::from(i32::try_from(*at).map_err(|_| "far origin")?);
+        let cover = Aabb::quantize([low; 3], [low + 2.0; 3]).unwrap();
+        let cells = cover.min().into_iter().chain(cover.max());
+        Ok(DerivedOutput::Inline(cells.map(Value::Int).collect()))
     });
-    let area = Aabb::new([0; 3], [10; 3]).unwrap();
+    let area = Aabb::quantize([0.0; 3], [10.0; 3]).unwrap();
     let shown = DerivedDecl::tracked(SHOWN, move |reads, label| {
         calls.fetch_add(1, Ordering::SeqCst);
         root_of(reads, label)?;

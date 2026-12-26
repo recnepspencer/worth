@@ -32,6 +32,7 @@ mod suite {
     mod push_on_change;
     mod quint_traces;
     mod range_scan;
+    pub(crate) mod region_reads;
     mod row_sharing;
     mod same_revision_changes;
     mod settled_hydration;

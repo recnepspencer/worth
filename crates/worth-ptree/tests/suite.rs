@@ -21,6 +21,7 @@ mod suite {
     mod paged_oracle;
     pub mod paged_store;
     mod postings;
+    mod regions;
     mod retained_roots;
     mod spatial;
     mod tree_diff;

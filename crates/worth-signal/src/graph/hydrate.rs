@@ -6,7 +6,7 @@
 use std::collections::BTreeMap;
 
 use worth_id::Stamp;
-use worth_ptree::CountAndMaxStamp;
+use worth_ptree::{CountAndMaxStamp, RegionLaw};
 
 use crate::graph::bounds::{GraphKey, GraphRow, GraphStore, GraphValue};
 use crate::graph::dependency::Dep;
@@ -18,7 +18,9 @@ use crate::graph::source::SourceId;
 use crate::graph::Graph;
 use crate::Error;
 
-impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R, N> {
+impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
+    Graph<K, V, R, N, G>
+{
     /// Starts the nodes `parts` names clean at `parts.revision`, which
     /// becomes the graph's revision: a following settlement evaluates none
     /// of them, and the first commit that writes a key, aspect or range one
@@ -39,7 +41,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
     /// not show open and read first, a row or range read that the snapshot
     /// does not show, or a range read over a produced key whose producer
     /// the node does not also read.
-    pub fn hydrate_settled(&mut self, parts: SettledParts<K, V>) -> Result<(), Error<N::Error>> {
+    pub fn hydrate_settled(&mut self, parts: SettledParts<K, V, G>) -> Result<(), Error<N::Error>> {
         self.hydrate(parts, Upstream::Parts)
     }
 
@@ -63,7 +65,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
     /// forward, after which nodes admitted before no longer stand.
     pub fn hydrate_settled_subset(
         &mut self,
-        parts: SettledParts<K, V>,
+        parts: SettledParts<K, V, G>,
     ) -> Result<(), Error<N::Error>> {
         self.hydrate(parts, Upstream::Hydrated)
     }
@@ -99,7 +101,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
 
     fn hydrate(
         &mut self,
-        parts: SettledParts<K, V>,
+        parts: SettledParts<K, V, G>,
         upstream: Upstream,
     ) -> Result<(), Error<N::Error>> {
         self.admit_settled(&parts, upstream)?;
@@ -111,7 +113,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
     /// Checks every node and read of `parts`.
     fn admit_settled(
         &self,
-        parts: &SettledParts<K, V>,
+        parts: &SettledParts<K, V, G>,
         upstream: Upstream,
     ) -> Result<(), Error<N::Error>> {
         let revision = parts.revision;
@@ -151,7 +153,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
     fn standing_of<'a>(
         &'a self,
         node: NodeId,
-        standing: &Standing<'a, K, V>,
+        standing: &Standing<'a, K, V, G>,
     ) -> Option<(Option<&'a V>, ChangeStamps)> {
         if let Some(settled) = standing.named.get(&node.index()) {
             let stamps = ChangeStamps {
@@ -173,7 +175,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
 
     fn admit_node(
         &self,
-        settled: &SettledNode<K, V>,
+        settled: &SettledNode<K, V, G>,
         revision: Stamp,
     ) -> Result<(), Error<N::Error>> {
         let node = settled.node;
@@ -214,8 +216,8 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
     /// having read its predicate first and exactly.
     fn admit_gate(
         &self,
-        settled: &SettledNode<K, V>,
-        standing: &Standing<'_, K, V>,
+        settled: &SettledNode<K, V, G>,
+        standing: &Standing<'_, K, V, G>,
     ) -> Result<(), Error<N::Error>> {
         let condition = self
             .schema
@@ -240,8 +242,8 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
     fn admit_read(
         &self,
         reader: NodeId,
-        read: &SettledRead<K>,
-        standing: &Standing<'_, K, V>,
+        read: &SettledRead<K, G>,
+        standing: &Standing<'_, K, V, G>,
     ) -> Result<(), Error<N::Error>> {
         let invalid = Err(Error::InvalidSettled { node: reader });
         match read {
@@ -261,6 +263,8 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
                     false => invalid,
                 }
             }
+            // The parts' rows are the ones the region was read over.
+            SettledRead::Region { source, .. } => self.known_source(*source),
             SettledRead::Row { source, key, seen } => {
                 self.known_source(*source)?;
                 // A read of a row a node produces now would have been a
@@ -300,7 +304,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
     }
 
     /// Installs admitted parts; nothing here can fail.
-    fn install_settled(&mut self, parts: SettledParts<K, V>) {
+    fn install_settled(&mut self, parts: SettledParts<K, V, G>) {
         self.branch.scratch.wave_owner.take();
         let revision = parts.revision;
         self.branch.revision = revision;
@@ -348,14 +352,14 @@ enum Upstream {
 
 /// What a node read during admission may see: the parts by node, and what
 /// else `upstream` admits.
-struct Standing<'a, K, V> {
-    named: BTreeMap<usize, &'a SettledNode<K, V>>,
+struct Standing<'a, K, V, G: RegionLaw> {
+    named: BTreeMap<usize, &'a SettledNode<K, V, G>>,
     upstream: Upstream,
     revision: Stamp,
 }
 
 /// The dependency `read` records.
-pub(super) fn dep_of<K>(read: SettledRead<K>) -> Dep<K> {
+pub(super) fn dep_of<K, G: RegionLaw>(read: SettledRead<K, G>) -> Dep<K, G> {
     match read {
         SettledRead::Node {
             node,
@@ -382,6 +386,10 @@ pub(super) fn dep_of<K>(read: SettledRead<K>) -> Dep<K> {
             source: source.index(),
             keys: std::sync::Arc::new(super::dependency::RangeKeys { low, high, part }),
             seen: CountAndMaxStamp::new(count, newest),
+        },
+        SettledRead::Region { source, region } => Dep::Region {
+            source: source.index(),
+            region,
         },
     }
 }

@@ -1,6 +1,7 @@
 use std::collections::BTreeSet;
 use std::sync::{Mutex, OnceLock};
 use worth_id::Stamp;
+use worth_ptree::RegionLaw;
 
 use super::bounds::{GraphKey, GraphRow, GraphStore};
 use super::source::SourceState;
@@ -45,13 +46,13 @@ impl<K: Eq, R> Wave<'_, K, R> {
 
 impl<'g, K: GraphKey, R: GraphRow> Wave<'g, K, R> {
     /// Called only after producer lookup has ruled out a shadowing node.
-    pub(super) fn sample<N: GraphStore<K, R>>(
+    pub(super) fn sample<N: GraphStore<K, R>, G: RegionLaw>(
         &self,
         at: usize,
         source: usize,
         key: &K,
         physical: &K,
-        state: &'g SourceState<K, R, N>,
+        state: &'g SourceState<K, R, N, G>,
     ) -> Option<(Stamp, &'g R)> {
         let cell = self.points.get(at)?;
         if cell.get().is_some() {

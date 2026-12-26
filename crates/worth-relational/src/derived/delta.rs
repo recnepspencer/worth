@@ -110,13 +110,13 @@ impl DerivedDelta {
         // read-shape match first so implicit never re-reads a dropped key.
         let row_key = |r: &Read| match r {
             Read::Row { key, .. } => Some(*key),
-            Read::Output { .. } | Read::Range { .. } => None,
+            Read::Output { .. } | Read::Range { .. } | Read::Region { .. } => None,
         };
         let compact = changes.iter().all(|(_, (old, new))| {
             let Some((k, new)) = new else {
                 return false;
             };
-            if !new.watches.is_empty() || !new.reads.iter().all(|r| matches!(r, Read::Row { .. })) {
+            if !new.reads.iter().all(|r| matches!(r, Read::Row { .. })) {
                 return false;
             }
             match old {
@@ -190,6 +190,7 @@ impl DerivedDelta {
                             }
                         }
                         Read::Output { seen, .. } => shift(seen),
+                        Read::Region { .. } => {}
                     }
                 }
             }
@@ -318,7 +319,6 @@ fn implicit(
             tolerant: changed,
             anchor: None,
             reads,
-            watches: Vec::new(),
         }));
         changes.push((t, (old, Some((w.key, settled)))));
     }

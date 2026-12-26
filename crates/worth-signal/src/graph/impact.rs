@@ -2,9 +2,10 @@
 //! The walk owns sparse marks, so it neither copies nor changes dirtiness.
 
 use std::collections::BTreeSet;
+use worth_ptree::{Crossing, RegionLaw};
 
 use super::dependency::Dep;
-use super::{Graph, GraphKey, GraphRow, GraphStore, GraphValue, NodeId, SourceId};
+use super::{Graph, GraphKey, GraphRow, GraphStore, GraphValue, NoRegions, NodeId, SourceId};
 use crate::kernel::{extend_cone, NodeFlags};
 use crate::Error;
 
@@ -17,11 +18,13 @@ pub struct CausalBudget {
     pub max_nodes: usize,
 }
 
-/// A change to a node's value or to a logical key of a source.
+/// A change to a node's value, to a logical key of a source, or to where a
+/// row of a source lies.
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub enum ImpactSeed<K> {
+pub enum ImpactSeed<K, G: RegionLaw = NoRegions> {
     Node(NodeId),
     Row(SourceId, K),
+    Region(SourceId, Crossing<G>),
 }
 
 /// Distinct downstream readers, direct readers at depth one.
@@ -45,10 +48,12 @@ impl NodeFlags for Visited {
     }
 }
 
-impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R, N> {
+impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
+    Graph<K, V, R, N, G>
+{
     fn direct_readers(
         &self,
-        seeds: &[ImpactSeed<K>],
+        seeds: &[ImpactSeed<K, G>],
         limit: usize,
     ) -> Result<Vec<usize>, Error<N::Error>> {
         let mut direct = BTreeSet::new();
@@ -65,6 +70,10 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
                 ImpactSeed::Node(node) => {
                     self.check(*node)?;
                     node.index()
+                }
+                ImpactSeed::Region(source, change) => {
+                    self.region_readers(*source, change, &mut add)?;
+                    continue;
                 }
                 ImpactSeed::Row(source, key) => {
                     let state = self.source_state(source.index())?;
@@ -103,7 +112,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
     /// or waking anyone. A produced key is read through its producer.
     pub fn impact(
         &self,
-        seeds: &[ImpactSeed<K>],
+        seeds: &[ImpactSeed<K, G>],
         fuel: CausalBudget,
     ) -> Result<Impact, Error<N::Error>> {
         let direct = self.direct_readers(seeds, fuel.max_nodes)?;

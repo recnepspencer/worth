@@ -23,28 +23,23 @@ pub struct HeadWire(
 );
 
 impl WorthBinaryValue for HeadWire {
-    // Tags 0/1 match the pre-B3 settled byte (0 = inline, 1 = postings);
-    // tags 2/3 carry the deferred flag alongside the same two layouts.
-    // Bit 2 adds a nonempty watch tree after the two B3 posting trees.
-    // Without watches the next bytes still describe the target tree.
+    // Bit 0 says the three posting trees follow, bit 1 that some target is
+    // deferred. Bits 3 and 4 select the compact or staged footprint directory.
     const FINGERPRINT: TypeFingerprint =
         <(u64, ([u8; 32], ((Stamp, bool), TargetWire)))>::FINGERPRINT
-            .__derived_field("reverse", Postings::REVERSE_FORMAT);
+            .__derived_field("reverse", Postings::REVERSE_FORMAT)
+            .__derived_field("regions", Postings::REGION_FORMAT);
     const MIN_WIRE_BYTES: usize = 8 + 32 + Stamp::MIN_WIRE_BYTES + 2;
     fn encode(&self, out: &mut ColumnWriter) -> Result<(), ValueError> {
         out.write(&self.0)?;
         out.write(&self.1)?;
         out.write(&self.2)?;
-        let watched = self.4.as_ref().is_some_and(|(_, _, tree)| tree.is_some());
-        let tag = (u8::from(watched) << 2) | (u8::from(self.3) << 1) | u8::from(self.4.is_some());
-        // Bits 3 and 4 select the compact or staged footprint directory.
+        let tag = (u8::from(self.3) << 1) | u8::from(self.4.is_some());
         out.write_tag_u8(tag | self.6.as_ref().map_or(0, FootprintWire::tag));
-        if let Some((reverse, owners, watches)) = &self.4 {
+        if let Some((reverse, owners, regions)) = &self.4 {
             out.write(reverse)?;
             out.write(owners)?;
-            if let Some(tree) = watches {
-                out.write(tree)?;
-            }
+            out.write(regions)?;
         }
         out.write(&self.5)?;
         if let Some(roots) = &self.6 {
@@ -57,21 +52,14 @@ impl WorthBinaryValue for HeadWire {
         let head = input.read()?;
         let revision = input.read()?;
         let tag = input.read_tag_u8()?;
-        if tag & 24 == 24 || !matches!(tag & !24, 0..=3 | 5 | 7) {
+        if tag & 24 == 24 || !matches!(tag & !24, 0..=3) {
             return Err(ValueError::OutOfRange {
                 what: "derived head flags",
             });
         }
         let deferred = (tag & 2) != 0;
         let postings = if (tag & 1) != 0 {
-            let reverse = input.read()?;
-            let owners = input.read()?;
-            let watches = if tag & 4 != 0 {
-                Some(input.read()?)
-            } else {
-                None
-            };
-            Some((reverse, owners, watches))
+            Some((input.read()?, input.read()?, input.read()?))
         } else {
             None
         };

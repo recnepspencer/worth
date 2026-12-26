@@ -1,6 +1,7 @@
 //! A producer observes a partition, a rank ceiling and a closed extent.
 //! A seek contracts to the winning key before either subscription or fence.
-use super::{IndexProbe, IndexQuery, IndexSet, KeyRange};
+use super::regions::{Extent, Lane, RowRegion};
+use super::{IndexProbe, IndexQuery, IndexSet};
 use crate::rows::{
     aspect_key, directory_key, source_record, DirectoryRow, EmissionSource, RowSpace, StoredCell,
 };
@@ -10,28 +11,9 @@ use worth_id::{EntityId, SchemaAspectId};
 use worth_ptree::Aabb;
 use worth_value::Value;
 
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) enum Extent {
-    Keys(Value, Value),
-    Point(Value),
-    Gap(KeyRange),
-    First(KeyRange, bool, Option<(Vec<u8>, EntityId)>),
-    Box(Aabb, ([u64; 3], [u64; 3]), Vec<u8>),
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct Watch {
-    pub(crate) owner: EntityId,
-    pub(crate) predecessor: Option<EntityId>,
-    pub(crate) aspect: SchemaAspectId,
-    pub(crate) limit: u64,
-    pub(crate) extent: Extent,
-}
-
 /// Transient work carried with a wave until its result is accepted.
-#[derive(Clone, Default)]
+#[derive(Clone, Copy, Default)]
 pub(crate) struct Probes {
-    pub(crate) watches: Vec<Watch>,
     pub(crate) candidates: u64,
     pub(crate) hits: u64,
 }
@@ -107,10 +89,12 @@ pub(crate) fn in_scope(
     (rank <= limit && predecessor.is_none_or(|p| Some(p) == root)).then_some(rank)
 }
 
-impl Watch {
+impl RowRegion {
+    /// Answers a producer's probe and names the region the answer rests on,
+    /// even when it found nothing.
     pub(crate) fn select(
         view @ (schema, indexes, rows): (&Schema, &IndexSet, &RowSpace),
-        (owner, aspect): (EntityId, SchemaAspectId),
+        lane: Lane,
         query: IndexQuery,
         limit: u64,
         output: ProbeRows<'_>,
@@ -121,43 +105,39 @@ impl Watch {
             ProbeRows::First(_) => None,
         };
         let visible = |id| Ok(in_scope(position(schema, rows, id)?, limit, predecessor).is_some());
-        let watch = |extent| Self {
-            predecessor,
-            owner,
-            aspect,
+        let region = |extent| Self {
+            lane,
             limit,
+            predecessor,
             extent,
         };
         let ids = match output {
             ProbeRows::First(first) => {
                 let (mut range, predecessor) = super::neighbor::search(&query)?;
-                let index = (owner, aspect);
                 let search = (&range, predecessor);
-                let entry = indexes.nearest_first(schema, rows, index, limit, search)?;
+                let entry = indexes.nearest_first(schema, rows, lane, limit, search)?;
                 let hit = entry.map(|(_, id, key)| (key, id));
                 if let Some((key, id)) = &hit {
                     range.contract(predecessor, key.clone());
                     *first = Some(*id);
                 }
-                return Ok(watch(Extent::First(range, predecessor, hit)));
+                return Ok(region(Extent::First(range, predecessor, hit)));
             }
             ProbeRows::All(ids, _) => ids,
         };
         let selected = match query {
-            IndexQuery::Stab(p) => watch(Extent::Point(p)),
-            IndexQuery::Overlap(grid, (lo, hi), key) => watch(Extent::Box(
-                grid,
+            IndexQuery::Stab(p) => region(Extent::Point(p)),
+            IndexQuery::Overlap(_, (lo, hi), key) => region(Extent::Box(
                 (lo.map(f64::to_bits), hi.map(f64::to_bits)),
                 key,
             )),
             IndexQuery::Neighbor { .. } => {
-                let (found, range) =
-                    indexes.nearest(schema, aspect, Some(owner), &query, visible)?;
+                let (found, range) = indexes.nearest(schema, lane, &query, visible)?;
                 *ids = found;
-                return Ok(watch(Extent::Gap(range)));
+                return Ok(region(Extent::Gap(range)));
             }
-            IndexQuery::Exact(k) => watch(Extent::Keys(k.clone(), k)),
-            IndexQuery::Range(lo, hi) => watch(Extent::Keys(lo, hi)),
+            IndexQuery::Exact(k) => region(Extent::Keys(k.clone(), k)),
+            IndexQuery::Range(lo, hi) => region(Extent::Keys(lo, hi)),
             IndexQuery::All(_) | IndexQuery::Any(_) | IndexQuery::Spatial(_) => {
                 return Err(Error::Schema("unsupported producer probe"))
             }
@@ -183,24 +163,28 @@ impl Watch {
         (schema, indexes, rows): (&Schema, &IndexSet, &RowSpace),
         probes: &mut Probes,
     ) -> Result<Observation, Error> {
-        let owner = Some(self.owner);
         let mut found = Vec::new();
         let (limit, predecessor) = (self.limit, self.predecessor);
         let visible = |id| position(schema, rows, id).map(|p| in_scope(p, limit, predecessor));
         let query = match &self.extent {
             Extent::Keys(lo, hi) => IndexQuery::Range(lo.clone(), hi.clone()),
             Extent::Point(p) => IndexQuery::Stab(p.clone()),
-            Extent::Box(grid, bits, key) => IndexQuery::Overlap(*grid, corners(*bits), key.clone()),
+            Extent::Box(bits, key) => {
+                let (min, max) = corners(*bits);
+                let cover = Aabb::quantize(min, max).ok_or(Error::Schema("invalid probe box"))?;
+                IndexQuery::Overlap(cover, (min, max), key.clone())
+            }
+            Extent::Every(_) | Extent::Any(_) | Extent::Grid(_) => {
+                return Err(Error::Schema("unsupported producer probe"))
+            }
             Extent::First(range, predecessor, _) => {
-                let index = (self.owner, self.aspect);
                 let search = (range, *predecessor);
                 return indexes
-                    .nearest_first(schema, rows, index, self.limit, search)
+                    .nearest_first(schema, rows, self.lane, self.limit, search)
                     .map(Observation::First);
             }
             Extent::Gap(range) => {
-                let aspect = self.aspect;
-                indexes.ordered_entries(schema, aspect, owner, range, false, |(key, id)| {
+                indexes.ordered_entries(schema, self.lane, range, false, |(key, id)| {
                     if let Some(rank) = visible(*id)? {
                         found.push((rank, *id, key.clone()));
                     }
@@ -212,11 +196,11 @@ impl Watch {
         // Spatial answers are exactly GridIndex::query's raw IDs, including
         // rows later excluded by the rank limit or predecessor.
         let spatial = matches!(self.extent, Extent::Box(..));
-        for id in indexes.answer(schema, &query, self.aspect, owner)? {
+        for id in indexes.answer(schema, &query, self.lane)? {
             probes.candidates += u64::from(spatial);
             if let Some(rank) = visible(id)? {
-                if let Extent::Box(_, area, _) = &self.extent {
-                    let found = bounds(schema.aspect(self.aspect)?, rows, id)?
+                if let Extent::Box(area, _) = &self.extent {
+                    let found = bounds(schema.aspect(self.lane.aspect())?, rows, id)?
                         .ok_or(Error::Corrupt("missing spatial source"))?;
                     let (min, max) = corners(*area);
                     if !worth_id::closed_extents_meet((&min, &max), (&found.0, &found.1)) {
@@ -238,7 +222,7 @@ impl Watch {
         rows: &RowSpace,
     ) -> Result<IndexProbe, Error> {
         Ok(IndexProbe::Producer {
-            watch: self.clone(),
+            region: self.clone(),
             seen: self.observe(schema, indexes, rows)?,
         })
     }

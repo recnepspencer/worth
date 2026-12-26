@@ -7,6 +7,7 @@ use worth_signal::{AsyncPolicy, Batch, Completion, Graph, Signal};
 fn only_owned_requests_and_issued_completions_cross_the_driver_boundary() {
     let cases = trybuild::TestCases::new();
     cases.compile_fail("tests/suite/ui/rejected/*.rs");
+    cases.pass("tests/suite/ui/lawful/*.rs");
 }
 
 #[test]

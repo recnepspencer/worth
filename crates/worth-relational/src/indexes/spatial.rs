@@ -2,9 +2,8 @@
 //! coarsest grid level that fits it, so a giant box never widens the bounds
 //! of the small boxes beside it.
 
-use super::{IndexSet, IndexSlot, IndexedChange};
-use crate::rows::RowKey;
-use crate::schema::{IndexDecl, Schema};
+use super::IndexedChange;
+use crate::schema::AspectDecl;
 use std::collections::BTreeMap;
 use worth_id::EntityId;
 use worth_ptree::{Aabb, BoxSummary, Count, Edit, GridKey, PTree, SpatialEdit, SpatialIndex};
@@ -36,6 +35,16 @@ pub(crate) fn aabb_of(fields: &[Value]) -> Result<Aabb, Error> {
     Ok(Aabb::new([*x, *y, *z], [*u, *v, *w])?)
 }
 
+/// Refuses a probe in integers of an index whose boxes are quantized, even
+/// while that index is empty.
+pub(crate) fn check_encoding(index: &AspectDecl, area: &Aabb) -> Result<(), Error> {
+    if index.spatial_bounds().is_some() && !area.quantized() {
+        return Err(worth_ptree::Error::MixedEncoding.into());
+    }
+    Ok(())
+}
+
+/// Boxes of one grid encoding.
 #[derive(Clone)]
 pub(super) struct GridIndex(pub(super) SpatialIndex<EntityId, GridStore>);
 
@@ -58,11 +67,25 @@ impl GridIndex {
                 edits.extend(after.map(|new| SpatialEdit::Put(entity, new)));
             }
         }
+        self.admit(edits.iter().map(|edit| match edit {
+            SpatialEdit::Put(_, area) | SpatialEdit::Remove(_, area) => area,
+        }))?;
         self.0 = self.0.edit_batch(edits)?;
         Ok(())
     }
 
+    fn admit<'a>(&self, areas: impl Iterator<Item = &'a Aabb>) -> Result<(), Error> {
+        let mut held = self.0.tree().summary().bounds().map(|b| b.quantized());
+        for area in areas {
+            if *held.get_or_insert(area.quantized()) != area.quantized() {
+                return Err(worth_ptree::Error::MixedEncoding.into());
+            }
+        }
+        Ok(())
+    }
+
     pub(super) fn query(&self, query: &Aabb) -> Result<Vec<EntityId>, Error> {
+        self.admit(std::iter::once(query))?;
         let mut found = Vec::new();
         self.0.query(query, |entity, _| found.push(*entity))?;
         found.sort_unstable();
@@ -100,24 +123,4 @@ pub(super) fn update_grids<'a>(
     }
     *grids = grids.edit_batch(edits)?;
     Ok(())
-}
-
-impl IndexSet {
-    pub(crate) fn posted(
-        &self,
-        schema: &Schema,
-        key: RowKey,
-        fields: &[Value],
-    ) -> Result<bool, Error> {
-        let aspect = key.aspect();
-        let area = aabb_of(fields)?;
-        let check = |grid: &GridIndex| grid.0.contains(key.entity(), &area);
-        match self.slot(schema, |d| *d == IndexDecl::Spatial { aspect })? {
-            Some(IndexSlot::Spatial(grid)) => check(grid),
-            Some(IndexSlot::Grids(grids)) => grids
-                .get(&partition(fields)?)?
-                .map_or(Ok(false), |g| check(&g)),
-            _ => Err(Error::Corrupt("missing spatial grid")),
-        }
-    }
 }

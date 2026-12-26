@@ -3,6 +3,7 @@
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
+use worth_ptree::RegionLaw;
 
 use worth_exec::{ChargedBytes, Work};
 
@@ -13,7 +14,9 @@ use super::report::SettleReport;
 use super::Graph;
 use crate::Error;
 
-impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R, N> {
+impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
+    Graph<K, V, R, N, G>
+{
     /// Mark the async targets on both sides of a read-set replacement.
     pub(super) fn track_demand(&mut self, reader: usize) {
         let branch = &mut self.branch;

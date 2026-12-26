@@ -8,6 +8,7 @@
 //! change reaches is never evaluated; settlement sweeps its mark.
 
 use worth_id::Stamp;
+use worth_ptree::RegionLaw;
 
 use crate::graph::bounds::{GraphKey, GraphRow, GraphStore, GraphValue};
 use crate::graph::branch::Scratch;
@@ -23,13 +24,15 @@ use crate::graph::Graph;
 use crate::kernel::{settle_stamps, Stamps};
 use crate::time::Tick;
 
-impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R, N> {
+impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
+    Graph<K, V, R, N, G>
+{
     /// Settles `outcome` for `node`, which leaves the dirty cone. A node
     /// being settled is live, so each slot lookup below finds it.
     pub(crate) fn apply(
         &mut self,
         node: usize,
-        outcome: Outcome<K, V>,
+        outcome: Outcome<K, V, G>,
         report: &mut SettleReport<V>,
     ) -> Result<(), crate::Error<N::Error>> {
         self.touch(node);
@@ -115,7 +118,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
         &mut self,
         node: usize,
         hold: Hold,
-        deps: Option<super::recorded::Recorded<K>>,
+        deps: Option<super::recorded::Recorded<K, G>>,
         withheld: bool,
         report: &mut SettleReport<V>,
     ) -> Result<bool, crate::Error<N::Error>> {
@@ -281,11 +284,11 @@ impl<V: Clone + PartialEq> Change<V> {
     /// so nothing that read it re-evaluates. A change within the node's
     /// tolerance moves only the exact stamp, so exact readers see it and
     /// tolerant ones do not.
-    fn settle<K>(
+    fn settle<K, G: RegionLaw>(
         &self,
-        slot: &mut Slot<K, V>,
+        slot: &mut Slot<K, V, G>,
         hot: &mut Hot,
-        journal: &mut Scratch<K, V>,
+        journal: &mut Scratch<K, V, G>,
         value: Option<V>,
         report: &mut SettleReport<V>,
     ) -> Option<bool> {

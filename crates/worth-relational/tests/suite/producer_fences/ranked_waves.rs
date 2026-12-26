@@ -207,9 +207,7 @@ fn indexed_items(builder: SchemaBuilder) -> SchemaBuilder {
         let [Some([Value::Int(x)])] = inputs else {
             return Ok(DerivedOutput::Absent);
         };
-        Ok(DerivedOutput::Inline(
-            [*x, *x, *x, x + 1, x + 1, x + 1].map(Value::Int).to_vec(),
-        ))
+        Ok(DerivedOutput::Inline(unit_cube(*x).1))
     });
     builder
         .aspect(AspectDecl::field(PARENT, ITEM, FieldPolicy::Open))
@@ -254,13 +252,7 @@ fn items(probe: Probe, overlap: Arc<Overlap>) -> SchemaBuilder {
         overlap.enter(rank);
         let count = match probe {
             Probe::Spatial | Probe::NeedsHit | Probe::History | Probe::Child => {
-                let area = Aabb::new([x; 3], [x + 1; 3]).unwrap();
-                let low = f64::from(i32::try_from(x).unwrap());
-                let hits = reads.probe_owned(
-                    owner,
-                    GRID,
-                    IndexQuery::Overlap(area, ([low; 3], [low + 1.0; 3]), Vec::new()),
-                )?;
+                let hits = reads.probe_owned(owner, GRID, unit_cube(x).0)?;
                 if matches!(probe, Probe::NeedsHit) && rank > 1 && hits.is_empty() {
                     return Err(Unproduced::refused("missing predecessor"));
                 }

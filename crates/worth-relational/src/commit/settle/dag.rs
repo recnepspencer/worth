@@ -315,7 +315,7 @@ impl Publication<'_> {
                     && stages.state.graph.is_current(node).map_err(signal)?
                 {
                     if self.wait_for_prefix(stages, node, discovered, work)? {
-                        stages.state.graph.invalidate(&[node]).map_err(signal)?;
+                        stages.state.graph.reschedule(&[node]).map_err(signal)?;
                         queue.rescan = true;
                     } else {
                         queue.rescan |= !self.publish(stages, vec![node], Vec::new(), None)?;

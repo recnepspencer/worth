@@ -16,6 +16,7 @@
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
+use worth_ptree::RegionLaw;
 
 use crate::graph::bounds::{GraphKey, GraphRow, GraphStore, GraphValue};
 use crate::graph::node::{NodeId, Produce};
@@ -24,7 +25,9 @@ use crate::graph::source::Producer;
 use crate::graph::Graph;
 use crate::Error;
 
-impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R, N> {
+impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
+    Graph<K, V, R, N, G>
+{
     /// Collect only new invalidations caused by adding produced keys.
     pub fn track_registration_wakes(&mut self) {
         self.branch.scratch.registration_wakes = Some(Vec::new());
@@ -139,7 +142,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
     /// such a key reads that producer, so settled reads without it were
     /// made before the producer existed. The node reads it checks against
     /// are collected once, and only for a range over produced keys.
-    pub(super) fn ranges_read_producers(&self, reads: &[SettledRead<K>]) -> bool {
+    pub(super) fn ranges_read_producers(&self, reads: &[SettledRead<K, G>]) -> bool {
         let mut nodes_read: Option<BTreeSet<NodeId>> = None;
         for read in reads {
             let SettledRead::Range {
@@ -169,7 +172,8 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
                         } => Some(*node),
                         SettledRead::Node { .. }
                         | SettledRead::Row { .. }
-                        | SettledRead::Range { .. } => None,
+                        | SettledRead::Range { .. }
+                        | SettledRead::Region { .. } => None,
                     })
                     .collect()
             });

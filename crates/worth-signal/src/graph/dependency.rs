@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use worth_id::{CommitSeq, RecoveryEpoch, Stamp};
-use worth_ptree::CountAndMaxStamp;
+use worth_ptree::{CountAndMaxStamp, RegionLaw};
 
 use crate::graph::bounds::{GraphKey, GraphRow, GraphStore, GraphValue};
 use crate::graph::source::{SourceId, SourceState};
@@ -22,7 +22,7 @@ pub(crate) struct RangeKeys<K> {
 
 /// One read a node's last evaluation made.
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) enum Dep<K> {
+pub(crate) enum Dep<K, G: RegionLaw> {
     Node {
         node: usize,
         seen: Stamp,
@@ -41,6 +41,12 @@ pub(crate) enum Dep<K> {
         keys: Arc<RangeKeys<K>>,
         seen: CountAndMaxStamp,
     },
+    /// Every row that lies in `region`, or comes to. A commit crossing it
+    /// makes the reader recompute, so it carries nothing to compare.
+    Region {
+        source: usize,
+        region: Arc<G::Region>,
+    },
 }
 
 /// Whether a dependency still holds, or which node must settle first.
@@ -50,7 +56,7 @@ pub(crate) enum Holds {
     After(usize),
 }
 
-impl<K> Dep<K> {
+impl<K, G: RegionLaw> Dep<K, G> {
     /// The same read, without what it saw: two dependency lists with equal
     /// shapes need no reverse-index maintenance between them.
     pub(super) fn same_target(&self, other: &Self) -> bool
@@ -86,6 +92,16 @@ impl<K> Dep<K> {
                     source: b, keys: u, ..
                 },
             ) => a == b && x == u,
+            (
+                Self::Region {
+                    source: a,
+                    region: x,
+                },
+                Self::Region {
+                    source: b,
+                    region: y,
+                },
+            ) => a == b && x == y,
             _ => false,
         }
     }
@@ -111,13 +127,15 @@ fn pack_newest(stamp: Option<Stamp>) -> u128 {
     stamp.map_or(0, pack)
 }
 
-impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R, N> {
+impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
+    Graph<K, V, R, N, G>
+{
     /// Whether `dep` still holds. A node dependency on a node that is not up
     /// to date answers only once that node settles. A row or range read
     /// that fails is the store's error, never a change or a missing row.
     pub(super) fn holds(
         &self,
-        dep: &Dep<K>,
+        dep: &Dep<K, G>,
         wave: Option<&super::wave::Wave<'_, K, R>>,
         at: usize,
     ) -> Result<Holds, Error<N::Error>> {
@@ -142,6 +160,9 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
                     None => pack_newest(self.row_stamp(*source, key)?),
                 },
             },
+            // The commit that crosses it owes the reader a recomputation,
+            // which is asked before any dependency.
+            Dep::Region { .. } => return Ok(Holds::Yes),
             Dep::Range {
                 source, keys, seen, ..
             } => {
@@ -166,7 +187,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
     pub(crate) fn source_state(
         &self,
         source: usize,
-    ) -> Result<&SourceState<K, R, N>, Error<N::Error>> {
+    ) -> Result<&SourceState<K, R, N, G>, Error<N::Error>> {
         self.branch.sources.get(source).ok_or(Error::UnknownSource {
             source: SourceId::new(source),
         })

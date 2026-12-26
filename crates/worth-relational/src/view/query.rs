@@ -20,7 +20,7 @@ use worth_value::Value;
 
 use super::lookup::DisclosedLookup;
 use super::{DisclosedFields, ReadView};
-use crate::indexes::{aabb_of, corpus_error, Arena, IndexQuery, KeyRange};
+use crate::indexes::{aabb_of, corpus_error, Arena, IndexQuery, KeyRange, Lane};
 use crate::rows::{aspect_key, directory_range, DirectoryRow, RowKey, Scope, StoredCell, NO_ITEM};
 use crate::Error;
 
@@ -155,6 +155,7 @@ impl ReadView {
         if keyed == key.is_empty() {
             return Err(Error::Schema("wrong spatial partition"));
         }
+        crate::indexes::check_encoding(self.schema.aspect(aspect)?, area)?;
         let width = 6 + usize::from(keyed);
         let candidates = || {
             let indexes = self.schema.indexes();
@@ -165,7 +166,7 @@ impl ReadView {
                 return Ok(None);
             }
             self.indexes()
-                .answer(&self.schema, query, aspect, None)
+                .answer(&self.schema, query, Lane::Global(aspect))
                 .map(Some)
         };
         self.probe(aspect, 0..width, aspects, candidates, |values| {

@@ -14,7 +14,7 @@ use crate::{
     constraints::{check_shape, reclaim, Facts, Observes},
     effects::EffectIntent,
     git::{BranchRef, CommitKind, CommitMeta, Snapshot, MAX_COMMIT_SUMMARY},
-    indexes::IndexSet,
+    indexes::{IndexSet, Lane},
     lifecycle::{Holder, Transition},
     naming::PostureCheck,
     rows::{
@@ -293,17 +293,17 @@ impl Tx {
     /// answer or not, and re-run against the head the commit lands on.
     pub fn spatial(&self, aspect: SchemaAspectId, query: &Aabb) -> Result<Vec<EntityId>, Error> {
         let query = IndexQuery::Spatial(*query);
-        let seen = self.indexes.answer(&self.schema, &query, aspect, None)?;
+        let lane = Lane::Global(aspect);
+        let seen = self.indexes.answer(&self.schema, &query, lane)?;
         self.probes.borrow_mut().push(IndexProbe::Selection {
             audience: None,
-            owner: None,
-            aspect,
+            lane,
             query: query.clone(),
             seen,
         });
         self.candidate(None)?
             .indexes
-            .answer(&self.schema, &query, aspect, None)
+            .answer(&self.schema, &query, lane)
     }
     /// Share the graph's final row tree and probeable indexes when this
     /// transaction's phased changes match; feed only post-settlement diffs.

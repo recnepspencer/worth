@@ -6,6 +6,7 @@
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
+use worth_ptree::RegionLaw;
 
 use crate::graph::bounds::{GraphKey, GraphRow, GraphStore, GraphValue};
 use crate::graph::hot::Hot;
@@ -16,7 +17,9 @@ use crate::graph::Graph;
 use crate::kernel::MAX_NODES;
 use crate::Error;
 
-impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R, N> {
+impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
+    Graph<K, V, R, N, G>
+{
     /// The id of the node now in slot `node`. Every slot index the graph
     /// holds has a slot; an index past the end would name generation 0,
     /// which [`check`](Self::check) refuses.
@@ -50,8 +53,8 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
     /// or a new one.
     pub(crate) fn push(
         &mut self,
-        kind: Kind<K, V, R, N>,
-        mut slot: Slot<K, V>,
+        kind: Kind<K, V, R, N, G>,
+        mut slot: Slot<K, V, G>,
     ) -> Result<NodeId, Error<N::Error>> {
         let eager = kind.is_eager();
         let hot = Hot::new(self.branch.revision);

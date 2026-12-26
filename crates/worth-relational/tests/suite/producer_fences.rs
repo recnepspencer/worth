@@ -273,3 +273,13 @@ fn lowering_rank_cannot_elect_a_row_that_concurrently_left_the_empty_opening_gap
 fn lowering_rank_cannot_preserve_the_opening_winner_when_a_closer_row_moves_in() {
     rank_race(100, 10, true);
 }
+
+/// A probe of the closed unit cube at `x`, and the grid cells posting it.
+fn unit_cube(x: i64) -> (IndexQuery, Vec<Value>) {
+    let low = f64::from(i32::try_from(x).unwrap());
+    let corners = ([low; 3], [low + 1.0; 3]);
+    let cover = worth_ptree::Aabb::quantize(corners.0, corners.1).unwrap();
+    let cells = cover.min().into_iter().chain(cover.max());
+    let cells = cells.map(Value::Int).collect();
+    (IndexQuery::Overlap(cover, corners, Vec::new()), cells)
+}

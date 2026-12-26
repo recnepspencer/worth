@@ -11,6 +11,7 @@
 mod advance;
 mod blobs;
 mod checkpoint;
+mod crossings;
 mod deferred;
 mod delta;
 mod fault;
@@ -22,12 +23,12 @@ mod parts;
 mod persist;
 mod postings;
 mod read_wire;
+mod recorded;
+mod region_wire;
 mod report;
 mod rewind;
 mod state;
-mod subscriptions;
 mod subset;
-mod watch_wire;
 pub(crate) mod wave;
 
 pub use report::DerivedReport;

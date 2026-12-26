@@ -17,6 +17,7 @@
 //! partly read snapshot survives the call.
 
 use std::collections::BTreeSet;
+use worth_ptree::RegionLaw;
 
 use worth_exec::{ChargedBytes, Work};
 
@@ -27,7 +28,9 @@ use crate::graph::report::SettleReport;
 use crate::graph::Graph;
 use crate::Error;
 
-impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R, N> {
+impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
+    Graph<K, V, R, N, G>
+{
     /// Brings every dirty eager node up to date, atomically with respect to
     /// readers: no node evaluates before everything it reads has settled,
     /// and only a node some change reached evaluates at all. A dirty node no
