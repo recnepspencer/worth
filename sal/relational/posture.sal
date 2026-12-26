@@ -1,0 +1,85 @@
+record Window
+  started: Bool
+  lapsed: Bool
+end
+
+function window(at: Int, validFrom: Option<Int>, expiresAt: Option<Int>) returns Window
+  ensures result.started == (unwrapOr(validFrom, at) <= at)
+  ensures result.lapsed == (isSome(expiresAt) and unwrapOr(expiresAt, at) <= at)
+  ensures (result.started and not result.lapsed) == (unwrapOr(validFrom, at) <= at and (isNone(expiresAt) or at < unwrapOr(expiresAt, at)))
+  return Window(started: unwrapOr(validFrom, at) <= at, lapsed: isSome(expiresAt) and unwrapOr(expiresAt, at) <= at)
+end
+
+record Link
+  source: Int
+  target: Int
+end
+
+function edgesOk(edges: Slice<Link>, n: Int) returns Bool
+  var i = 0
+  while i < sliceLength(edges)
+    invariant 0 <= i and i <= sliceLength(edges)
+    decreases sliceLength(edges) - i
+    let e = sliceGet(edges, i)
+    if not validEndpoints(e.source, e.target, n)
+      return false
+    end
+    i = i + 1
+  end
+  return true
+end
+
+function reachValid(reached: Slice<Bool>, edges: Slice<Link>, next: Slice<Bool>, grew: Bool) returns Bool
+  var changed = false
+  for v in 0..sliceLength(reached)
+    if sliceGet(reached, v) and not sliceGet(next, v)
+      return false
+    end
+    if sliceGet(reached, v) != sliceGet(next, v)
+      changed = true
+    end
+  end
+  for i in 0..sliceLength(edges)
+    let e = sliceGet(edges, i)
+    if sliceGet(reached, e.source) and not sliceGet(next, e.target)
+      return false
+    end
+  end
+  return grew == changed
+end
+
+function copyReached(reached: Slice<Bool>, edit next: Slice<Bool>) returns Int
+  requires sliceLength(next) == sliceLength(reached)
+  for i in 0..sliceLength(reached)
+    invariant i <= sliceLength(next) and sliceLength(next) == sliceLength(reached)
+    sliceSet(edit next, i, sliceGet(reached, i))
+  end
+  return sliceLength(next)
+end
+
+-- The two endpoints are checked against their respective buffers.
+function followLink(reached: Slice<Bool>, edge: Link, edit next: Slice<Bool>) returns Bool
+  requires 0 <= edge.source and edge.source < sliceLength(reached)
+  requires 0 <= edge.target and edge.target < sliceLength(next)
+  if sliceGet(reached, edge.source) and not sliceGet(next, edge.target)
+    sliceSet(edit next, edge.target, true)
+    return true
+  end
+  return false
+end
+
+-- Always test membership against the input, never against the growing copy.
+function reachStep(reached: Slice<Bool>, edges: Slice<Link>, edit next: Slice<Bool>) returns Bool
+  requires sliceLength(next) == sliceLength(reached)
+  requires edgesOk(edges, sliceLength(reached))
+  ensures reachValid(reached, edges, next, result)
+  let copied = copyReached(reached, edit next)
+  var grew = false
+  for i in 0..sliceLength(edges)
+    let e = sliceGet(edges, i)
+    if followLink(reached, e, edit next)
+      grew = true
+    end
+  end
+  return grew
+end
