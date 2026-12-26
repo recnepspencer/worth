@@ -50,9 +50,7 @@ pub(crate) fn staging_valid(prefix: &str, max_open_branches: u16) -> bool {
 }
 
 /// `bytes` in lowercase hex.
-pub(crate) fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
-}
+pub(crate) use worth_query_host::encode_hex as hex;
 
 /// The 32 bytes `text` spells in lowercase hex.
 pub(crate) fn unhex(text: &str) -> Option<[u8; 32]> {
@@ -113,10 +111,11 @@ pub(crate) fn job<P: WorthProgram + Declares<Record, JobRun>>(
     let Some(job) = job_of(policy, name) else {
         return Ok(None);
     };
-    let run = g.record::<JobRun>(&job.key()?)?;
-    Ok(run
-        .filter(|run| run.waiting_intake() == Some(branch))
-        .map(|run| run.origin()))
+    let Some(run) = g.record::<JobRun>(&job.key()?)? else {
+        return Ok(None);
+    };
+    run.validate_state()?;
+    Ok((run.waiting_intake() == Some(branch)).then_some(run.origin()))
 }
 
 /// Attaches atomic `Landed` disposition settlement onto `publication` for the
@@ -132,6 +131,9 @@ pub(crate) fn attach_job_land<'s, P: WorthProgram + Declares<Record, JobRun>>(
     let key = job_of(policy, name).ok_or(Error::UnknownIntake)?.key()?;
     Ok(
         publication.with_governance_record::<JobRun>(home, &key, move |cur, merge_commit| {
+            if let Some(run) = &cur {
+                run.validate_state()?;
+            }
             if let Some(mut run) = cur
                 && run.waiting_intake() == Some(branch)
             {
@@ -157,7 +159,13 @@ pub(crate) fn reject_job<P: WorthProgram + Declares<Record, JobRun>>(
     branch: BranchId,
 ) -> Result<(), Error> {
     let key = job_of(policy, name).ok_or(Error::UnknownIntake)?.key()?;
+    // Refuses a corrupt record by its own error; the deletion judges the
+    // record again in its own publication.
+    home.govern(|g| self::job(g, policy, name, branch))?;
     home.delete_branch_with_record::<JobRun>(reviewer, branch, &key, move |cur| {
+        if let Some(run) = &cur {
+            run.validate_state()?;
+        }
         if let Some(mut run) = cur
             && run.waiting_intake() == Some(branch)
         {

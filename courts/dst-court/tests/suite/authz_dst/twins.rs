@@ -156,7 +156,7 @@ fn observe(sim: &Sim, who: worth_id::EntityId, rows: &Rows) -> Result<Observatio
                     .expect("heap corpus");
             }
         }
-        corpus.rank(&["alpha", "omega", "alpha"], &disclosure, 5)
+        Ok(corpus.rank(&["alpha", "omega", "alpha"], &disclosure, 5)?)
     };
     Ok(Observation {
         visible,

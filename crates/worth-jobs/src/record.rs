@@ -1,8 +1,5 @@
-//! A job's durable state: one keyed home record per job, which no branch
-//! undo, checkout or fork rewinds, so an undo after admission never lets a
-//! result land again. The enqueue commit writes it with the dispatch
-//! effect; the host's service writes each issued attempt and each fence;
-//! the admission commit marks it completed with the result.
+//! A job's durable state: one keyed home record per job (never rewound by
+//! branch undo, checkout or fork), written by enqueue, service attempts and admission.
 use std::time::Duration;
 
 use worth_query_decl::{InlineBytes, WorthRecord};
@@ -161,6 +158,7 @@ impl JobRun {
 
     /// Refuses unless `attempt` holds the job's live, unfenced lease.
     pub(crate) fn require_live(&self, attempt: &Attempt) -> Result<(), Error> {
+        self.validate_state()?;
         if self.state == CANCELLING {
             return Err(Error::JobEnded);
         }
@@ -168,6 +166,7 @@ impl JobRun {
     }
 
     pub(crate) fn require_attempt(&self, attempt: &Attempt) -> Result<(), Error> {
+        self.validate_state()?;
         if self.is_ended() {
             return Err(Error::JobEnded);
         }
@@ -197,6 +196,7 @@ impl JobRun {
         effect: u64,
         now: Timestamp,
     ) -> Result<Issued, Error> {
+        self.validate_state()?;
         if self.is_ended() {
             return Ok(Issued::Ended);
         }
@@ -220,8 +220,8 @@ impl JobRun {
 
     /// How a probe through `generation` at `now` answers, fencing that
     /// generation first when its lease has expired.
-    pub(crate) fn probe(&mut self, generation: u64, now: Timestamp) -> Probed {
-        match self.state {
+    pub(crate) fn probe(&mut self, generation: u64, now: Timestamp) -> Result<Probed, Error> {
+        Ok(match self.state {
             COMPLETED | REFUSED | CANCELLED => Probed::Ended,
             CANCELLING if now >= self.expires_at => {
                 self.state = CANCELLED;
@@ -236,8 +236,9 @@ impl JobRun {
                 Probed::Closed
             }
             RUNNING if self.attempt > generation => Probed::Live(self.expires_at),
-            _ => Probed::Closed,
-        }
+            PENDING | RUNNING => Probed::Closed,
+            _ => return Err(Error::Corrupt),
+        })
     }
 
     /// Ends the job with the result whose digest is `result`, landed on
@@ -259,10 +260,10 @@ impl JobRun {
     /// The intake branch the job's result landed on, retained across landing
     /// and rejection for idempotent worker retries.
     pub(crate) fn intake(&self) -> Option<BranchId> {
-        match self.state {
-            COMPLETED => self.intake.map(BranchId::new),
-            _ => None,
-        }
+        (self.state == COMPLETED)
+            .then_some(self.intake)
+            .flatten()
+            .map(BranchId::new)
     }
 
     /// The intake branch only while it still waits for review.
@@ -272,6 +273,21 @@ impl JobRun {
                 self.intake.map(BranchId::new)
             }
             _ => None,
+        }
+    }
+
+    /// Where intake `branch` stands. A code no build writes, or a landing
+    /// without its commit, is corrupt, never still waiting.
+    fn disposition(&self, branch: BranchId) -> Result<IntakeDisposition, Error> {
+        let landed = (self.merge_commit.as_ref()).and_then(|b| b.as_bytes().try_into().ok());
+        match (self.intake_disposition, landed) {
+            (INTAKE_WAITING, _) => Ok(IntakeDisposition::Waiting),
+            (INTAKE_LANDED, Some(commit)) => Ok(IntakeDisposition::Landed {
+                intake_id: branch,
+                merge_commit: CommitId::from_bytes(commit),
+            }),
+            (INTAKE_REJECTED, _) => Ok(IntakeDisposition::Rejected { intake_id: branch }),
+            _ => Err(Error::Corrupt),
         }
     }
 
@@ -303,13 +319,12 @@ impl JobRun {
     pub(crate) fn refuse(&mut self) {
         self.state = REFUSED;
     }
-
     pub(crate) fn effect(&self) -> u64 {
         self.effect
     }
 
-    pub(crate) fn status(&self) -> JobStatus {
-        match self.state {
+    pub(crate) fn status(&self) -> Result<JobStatus, Error> {
+        Ok(match self.state {
             PENDING => JobStatus::Pending,
             CANCELLING => JobStatus::Cancelling {
                 attempt: self.attempt,
@@ -324,28 +339,15 @@ impl JobRun {
                 attempt: self.attempt,
             },
             COMPLETED => match self.intake() {
-                Some(branch) => match self.intake_disposition {
-                    INTAKE_LANDED => {
-                        let bytes: [u8; 32] = self
-                            .merge_commit
-                            .as_ref()
-                            .and_then(|b| b.as_bytes().try_into().ok())
-                            .unwrap_or([0; 32]);
-                        JobStatus::IntakeSettled {
-                            attempt: self.attempt,
-                            disposition: IntakeDisposition::Landed {
-                                intake_id: branch,
-                                merge_commit: CommitId::from_bytes(bytes),
-                            },
-                        }
-                    }
-                    INTAKE_REJECTED => JobStatus::IntakeSettled {
-                        attempt: self.attempt,
-                        disposition: IntakeDisposition::Rejected { intake_id: branch },
-                    },
-                    _ => JobStatus::Quarantined {
+                Some(branch) => match self.disposition(branch)? {
+                    IntakeDisposition::Waiting => JobStatus::Quarantined {
                         attempt: self.attempt,
                         branch,
+                    },
+                    disposition @ (IntakeDisposition::Landed { .. }
+                    | IntakeDisposition::Rejected { .. }) => JobStatus::IntakeSettled {
+                        attempt: self.attempt,
+                        disposition,
                     },
                 },
                 None => JobStatus::Completed {
@@ -355,10 +357,8 @@ impl JobRun {
             REFUSED => JobStatus::RefusedAuthority {
                 attempt: self.attempt,
             },
-            _ => JobStatus::DeadLettered {
-                effect_id: self.effect,
-            },
-        }
+            _ => return Err(Error::Corrupt),
+        })
     }
 }
 

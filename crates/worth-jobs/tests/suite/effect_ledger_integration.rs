@@ -3,6 +3,7 @@
 //! atomicity across injected crash sweeps.
 mod boundaries;
 mod intake_ownership;
+mod missing_correlation;
 mod recovery;
 use std::sync::{
     atomic::{AtomicUsize, Ordering},

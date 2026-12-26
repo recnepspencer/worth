@@ -84,7 +84,7 @@ where
 }
 
 type Step = (
-    Result<SettleReport<i64>, Error>,
+    Result<SettleReport<i64>, worth_signal::StoreFault>,
     WorkLedger,
     Vec<(Option<i64>, bool, Explanation<u64>)>,
 );
@@ -152,7 +152,10 @@ fn pending() -> (Wide, Vec<(Option<i64>, bool, Explanation<u64>)>) {
 fn refuses_untouched(wide: &mut Wide, work: &Work, refusal: worth_exec::Error) {
     let before = snapshot(&wide.graph, &wide.nodes);
     let spent = work.ledger();
-    assert_eq!(wide.graph.settle_eager(work), Err(Error::Work(refusal)));
+    assert_eq!(
+        wide.graph.settle_eager(work),
+        Err(worth_signal::StoreFault::Domain(Error::Work(refusal)))
+    );
     assert_eq!(work.ledger(), spent);
     assert!(snapshot(&wide.graph, &wide.nodes) == before);
 }
@@ -218,9 +221,9 @@ fn budget_capped_settlement_stops_identically_and_resumes_to_the_full_result() {
             let refused = wide.graph.settle_eager(&capped);
             assert_eq!(
                 refused,
-                Err(Error::Work(worth_exec::Error::WorkCeilingReached {
-                    ceiling
-                })),
+                Err(worth_signal::StoreFault::Domain(Error::Work(
+                    worth_exec::Error::WorkCeilingReached { ceiling }
+                ))),
                 "{policy:?}"
             );
             stopped.push((capped.ledger(), snapshot(&wide.graph, &wide.nodes)));

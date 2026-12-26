@@ -55,6 +55,7 @@ struct Inputs {
     members: SchemaAspectId,
     start: SchemaAspectId,
     partition: u16,
+    terminal: Option<u16>,
     output: EntityLayout,
 }
 impl ProducerRegistry {
@@ -79,6 +80,7 @@ impl ProducerRegistry {
                 row_version: inputs.path.row.layout().version(),
                 depth: inputs.path.max_depth,
                 partition: inputs.partition,
+                terminal: inputs.terminal,
                 fields: inputs
                     .path
                     .reads
@@ -120,7 +122,11 @@ impl Inputs {
         indexes: &LoweredIndexes,
     ) -> Result<Self, Error> {
         let path = W::PATHS;
-        let SettledKey::Path { root: partition } = path.row.key() else {
+        let SettledKey::Path {
+            root: partition,
+            terminal,
+        } = path.row.key()
+        else {
             return Err(Error::unsupported(
                 W::NAME,
                 "a path row is keyed by its root",
@@ -182,6 +188,7 @@ impl Inputs {
             members,
             start,
             partition,
+            terminal,
             output,
         })
     }

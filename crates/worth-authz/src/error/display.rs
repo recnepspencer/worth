@@ -2,9 +2,9 @@
 
 use std::fmt;
 
-use super::Error;
+use super::{Error, StoreFault};
 
-impl<E: fmt::Display> fmt::Display for Error<E> {
+impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::TraversalBudgetExceeded { budget } => write!(
@@ -171,7 +171,17 @@ impl<E: fmt::Display> fmt::Display for Error<E> {
                 f,
                 "approver {approver:?} is named twice; each principal approves a plan once"
             ),
-            Self::CorpusStore(error) => write!(
+        }
+    }
+}
+
+impl std::error::Error for Error {}
+
+impl<E: fmt::Display> fmt::Display for StoreFault<E> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Domain(error) => error.fmt(f),
+            Self::Storage(error) => write!(
                 f,
                 "a corpus tree failed in its node store: {error}; the corpus is unchanged"
             ),
@@ -179,4 +189,11 @@ impl<E: fmt::Display> fmt::Display for Error<E> {
     }
 }
 
-impl<E: fmt::Debug + fmt::Display> std::error::Error for Error<E> {}
+impl<E: fmt::Debug + fmt::Display> std::error::Error for StoreFault<E> {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        if let Self::Domain(error) = self {
+            return Some(error);
+        }
+        None
+    }
+}

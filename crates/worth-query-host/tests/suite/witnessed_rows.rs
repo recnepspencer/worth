@@ -11,6 +11,7 @@ mod pairs;
 mod paths;
 mod plant;
 mod release_vectors;
+mod terminal;
 
 use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, IndexProbe, RebacPolicy, SettledRef, SpatialBox,

@@ -59,8 +59,7 @@ impl KeyCustody {
         let row = SigningKey {
             key: bytes(&key.key_id().to_bytes())?,
             seeds,
-            eddsa_interop: None,
-            es256_interop: None,
+            interop: BTreeMap::new(),
         };
         Ok((key, row))
     }
@@ -84,8 +83,9 @@ fn id_of(stored: &InlineBytes<32>) -> KeyId {
     KeyId::new(stored.as_bytes().try_into().unwrap_or_default())
 }
 
-/// The classical keys a key's record allows to sign for it.
-type Interop = (Option<InlineBytes<32>>, Option<InlineBytes<65>>);
+/// The classical keys a key's record allows to sign for it, keyed by each
+/// algorithm's explicit wire bit.
+type Interop = BTreeMap<u8, InlineBytes<65>>;
 
 /// One unsealed key, and its verifying key with the interop keys its
 /// record allowed when it was read.
@@ -141,7 +141,7 @@ impl Unsealed {
     /// The key `row` stores, unsealed at most once.
     fn open(&self, row: &SigningKey) -> Result<Opened, Error> {
         let id = id_of(&row.key);
-        let interop = (row.eddsa_interop.clone(), row.es256_interop.clone());
+        let interop = row.interop.clone();
         let known = self.read().get(&id).cloned();
         if let Some(opened) = known.as_ref().filter(|o| o.interop == interop) {
             return Ok(opened.clone());
@@ -151,14 +151,9 @@ impl Unsealed {
             None => Arc::new(self.custody.open(row)?),
         };
         let mut verifying = signing.verifying_key().clone();
-        let stored = [
-            (InteropAlg::EdDsa, interop.0.as_ref().map(|k| k.as_bytes())),
-            (InteropAlg::Es256, interop.1.as_ref().map(|k| k.as_bytes())),
-        ];
-        for (alg, public) in stored {
-            if let Some(public) = public {
-                verifying = verifying.with_interop(alg, public)?;
-            }
+        for (&bit, public) in &interop {
+            let alg = InteropAlg::from_wire_bit(bit).ok_or(Error::AlgorithmRefused)?;
+            verifying = verifying.with_interop(alg, public.as_bytes())?;
         }
         let opened = Opened {
             signing,
@@ -176,7 +171,7 @@ impl Unsealed {
         let opened = Opened {
             signing: Arc::new(key),
             verifying,
-            interop: (None, None),
+            interop: BTreeMap::new(),
         };
         let mut known = self.opened.write().unwrap_or_else(PoisonError::into_inner);
         known.insert(opened.signing.key_id(), opened);
@@ -274,19 +269,17 @@ impl IdentityHome {
         public_key: &[u8],
     ) -> Result<(), Error> {
         self.act(|w| {
+            let desc = alg.descriptor();
             let keys = self.0.unsealed.keys(w)?;
             let trusted = keys.verifying(id)?;
             let aliased = |key: &Arc<HybridVerifyingKey>| key.ed25519() == public_key;
-            if alg == InteropAlg::EdDsa && keys.verifying.values().any(aliased) {
+            if desc.aliases_hybrid_ed25519 && keys.verifying.values().any(aliased) {
                 return Err(Error::InteropKeyReused);
             }
             HybridVerifyingKey::clone(&trusted).with_interop(alg, public_key)?;
             let stored = w.record::<SigningKey>(&key(&id.to_bytes())?)?;
             let mut row = stored.ok_or(Error::UnknownKey(id))?;
-            match alg {
-                InteropAlg::EdDsa => row.eddsa_interop = Some(bytes(public_key)?),
-                InteropAlg::Es256 => row.es256_interop = Some(bytes(public_key)?),
-            }
+            row.interop.insert(desc.wire_bit, bytes(public_key)?);
             Ok(w.put_record(row)?)
         })
     }

@@ -88,7 +88,8 @@ where
         dispatch: &JobDispatch<J>,
         max_attempts: u32,
     ) -> Result<(), Error> {
-        if self.record::<JobRun>(&dispatch.job().key()?)?.is_some() {
+        if let Some(existing) = self.record::<JobRun>(&dispatch.job().key()?)? {
+            existing.validate_state()?;
             return Err(Error::JobExists);
         }
         self.put_record(run)?;

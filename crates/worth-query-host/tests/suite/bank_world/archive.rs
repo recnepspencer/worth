@@ -220,10 +220,13 @@ fn before_wrong_batch_archive_selects_exact_authority_history_and_effect_boundar
         );
         assert!(matches!(
             storage.archive_step(&mut dst, 1),
-            Err(Error::ArchiveState)
+            Err(Error::Store(e)) if matches!(&*e, worth_query_host::StoreError::ArchiveState)
         ));
         assert!(storage.start_archive(&mut dst, plan()).is_err());
-        assert!(matches!(home.checkpoint(), Err(Error::ArchiveBehind)));
+        assert!(matches!(
+            home.checkpoint(),
+            Err(Error::Store(e)) if matches!(&*e, worth_query_host::StoreError::ArchiveBehind)
+        ));
         storage.activate_archive(&base).unwrap();
         wall.0.store(110, Ordering::SeqCst);
         storage
@@ -312,7 +315,7 @@ fn before_wrong_batch_archive_selects_exact_authority_history_and_effect_boundar
         for outside in [99, 131] {
             assert!(matches!(
                 chain.at_high_water(Timestamp::from_unix_micros(outside)),
-                Err(Error::OutsideCoverage)
+                Err(Error::Store(e)) if matches!(&*e, worth_query_host::StoreError::OutsideCoverage)
             ));
         }
         assert!(chain.at_lsn(tip.through() + 1).is_err());
@@ -368,7 +371,10 @@ fn cancelled_gesture_can_drain_after_close_seals_the_home() {
         teller.begin_gesture().unwrap().cancel().unwrap();
         drop(teller);
         assert_eq!(source.media_counters().since(&before).full_syncs, 0);
-        assert!(matches!(source.close(), Err(Error::ArchiveBehind)));
+        assert!(matches!(
+            source.close(),
+            Err(Error::Store(e)) if matches!(&*e, worth_query_host::StoreError::ArchiveBehind)
+        ));
         assert_eq!(source.media_counters().since(&before).full_syncs, 2);
         assert_eq!(
             storage.archive_status().unwrap().unwrap().acknowledged,

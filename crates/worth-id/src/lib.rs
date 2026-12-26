@@ -36,7 +36,7 @@ mod collections;
 mod derive;
 mod digest;
 mod entity;
-pub use digest::{fmt_digest, parse_digest};
+pub use digest::{encode_hex, fmt_digest, parse_digest};
 mod error;
 mod error_spec;
 mod extent;

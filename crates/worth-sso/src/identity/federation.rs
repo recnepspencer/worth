@@ -33,8 +33,6 @@ use worth_query_host::{GovernanceTx, PrincipalId, PrincipalStatus};
 /// How long a sign-in waits at its provider, in microseconds.
 const TX_TTL: u64 = 600_000_000;
 
-const ALGS: [InteropAlg; 2] = [InteropAlg::EdDsa, InteropAlg::Es256];
-
 /// A provider this home accepts sign-ins from.
 // v2-guard: plain-data
 #[derive(Clone, Debug)]
@@ -91,11 +89,7 @@ impl IdentityHome {
             id: bytes(config.id.as_bytes())?,
             issuer: text(config.issuer)?,
             client_id: text(config.client_id)?,
-            algs: ALGS
-                .iter()
-                .enumerate()
-                .filter(|(_, alg)| algs.contains(alg))
-                .fold(0, |bits, (bit, _)| bits | 1 << bit),
+            algs: InteropAlg::encode_bits(algs),
             group_claim: config.group_claim.map(text).transpose()?,
         };
         self.act(|w| {
@@ -115,10 +109,7 @@ impl IdentityHome {
             id: id.into(),
             issuer: row.issuer.as_str().into(),
             client_id: row.client_id.as_str().into(),
-            algs: (ALGS.iter().enumerate())
-                .filter(|(bit, _)| row.algs & 1 << bit != 0)
-                .map(|(_, alg)| *alg)
-                .collect(),
+            algs: InteropAlg::decode_bits(row.algs),
             group_claim: row.group_claim.map(|c| c.as_str().into()),
         })
     }

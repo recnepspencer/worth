@@ -12,16 +12,11 @@ use crate::rebac::DelegationFault;
 
 mod display;
 mod spec;
-mod widen;
 
 /// Why an authorization, disclosure or governance call refused. Each variant
 /// names what failed and how to proceed.
-///
-/// `E` is the error of the node store a [`ScopedCorpus`](crate::ScopedCorpus)
-/// keeps its trees in: everything else, and a corpus on the heap, never
-/// fails in a store, so those errors are plain `Error`.
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub enum Error<E = Infallible> {
+pub enum Error {
     /// A membership or inheritance traversal would expand more entities than
     /// the policy allows; the decision fails closed.
     TraversalBudgetExceeded {
@@ -157,7 +152,31 @@ pub enum Error<E = Infallible> {
     ApproverRepeated {
         approver: EntityId,
     },
-    /// Reading or writing a corpus tree failed in its node store. The
-    /// corpus is as it was before the call.
-    CorpusStore(E),
+}
+
+/// Either an authorization refusal or a failure from a corpus node store `E`.
+/// Splitting the store failure out avoids variant-by-variant copying across
+/// store error types.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum StoreFault<E = Infallible> {
+    /// An authorization or disclosure refusal; the store did not fail.
+    Domain(Error),
+    /// Reading or writing a corpus tree failed in its node store. The corpus
+    /// is as it was before the call.
+    Storage(E),
+}
+
+impl<E> From<Error> for StoreFault<E> {
+    fn from(error: Error) -> Self {
+        Self::Domain(error)
+    }
+}
+
+impl From<StoreFault<Infallible>> for Error {
+    fn from(fault: StoreFault<Infallible>) -> Self {
+        match fault {
+            StoreFault::Domain(error) => error,
+            StoreFault::Storage(never) => match never {},
+        }
+    }
 }

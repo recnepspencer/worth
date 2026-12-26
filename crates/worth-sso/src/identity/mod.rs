@@ -25,6 +25,7 @@ mod totp;
 mod watermark;
 mod workloads;
 
+pub use crate::webauthn::ceremony::PasskeyAssertion;
 pub(crate) use authenticator::bearer;
 pub use authenticator::SsoAuthenticator;
 pub(crate) use browser::BrowserAccess;
@@ -32,7 +33,6 @@ pub(crate) use federation::Provider;
 pub use isolated::IsolatedIdentityHome;
 pub use keys::KeyCustody;
 pub(crate) use oidc::AuthRequest;
-pub use passkeys::PasskeyAssertion;
 pub(crate) use passkeys::{random, REGISTER, SIGN_IN, STEP_UP};
 pub use program::Identity;
 pub use provisioning::ScimUserWrite;

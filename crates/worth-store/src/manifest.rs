@@ -23,7 +23,7 @@ use crate::media::Health;
 use crate::wal::WalLog;
 use crate::{Error, Media, PageRef};
 
-pub(crate) const MANIFEST_NAME: &str = "manifest";
+pub const MANIFEST_NAME: &str = "manifest";
 const MAGIC: &[u8; 8] = b"WRSTMAN3";
 // Tag 1 witnessed only a position. Never infer an authenticated tip from
 // that disk, or let an older reader reinterpret the new voter payload.

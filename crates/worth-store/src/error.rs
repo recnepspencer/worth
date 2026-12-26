@@ -83,6 +83,8 @@ pub enum Error {
     },
     /// A seeded open found media that already holds a store.
     SeedOverHistory,
+    /// A write or mutation was attempted on a read-only snapshot open.
+    ReadOnlySnapshot,
     /// A configuration value is outside its legal range.
     InvalidConfig {
         reason: &'static str,
@@ -220,6 +222,9 @@ impl fmt::Display for Error {
                 f,
                 "the media already holds a store; seed a store only onto empty media"
             ),
+            Self::ReadOnlySnapshot => f.write_str(
+                "this store is opened as a read-only snapshot; open a writable store to commit or mutate",
+            ),
             Self::InvalidConfig { reason } => write!(f, "invalid store configuration: {reason}"),
             Self::BudgetExceeded { resource: BudgetResource::SnapshotAttempts, limit, .. } => write!(
                 f, "snapshot publication changed during all {limit} capture attempts"
@@ -310,6 +315,7 @@ impl Error {
             Self::OutsideCoverage => ErrorSpec::new("STORE_OUTSIDE_COVERAGE", Conflict, FINAL, true, 409, "Choose a verified point."),
             Self::BackupIndeterminate { .. } => ErrorSpec::new("STORE_BACKUP_INDETERMINATE", Conflict, FINAL, true, 409, "Confirm completion with the original backup ID."),
             Self::SeedOverHistory => ErrorSpec::new("STORE_SEED_OVER_HISTORY", Validation, FINAL, true, 409, "Seed a store only onto empty media."),
+            Self::ReadOnlySnapshot => ErrorSpec::new("STORE_READ_ONLY_SNAPSHOT", Validation, FINAL, true, 405, "Open the store in writable mode to commit or mutate."),
             Self::InvalidConfig { .. } => ErrorSpec::new("STORE_INVALID_CONFIG", Validation, FINAL, true, 422, "Correct the configuration value the message names."),
             Self::BudgetExceeded { resource: BudgetResource::SnapshotAttempts, .. } => ErrorSpec::new("STORE_BUDGET_EXCEEDED", Unavailable, RETRY, true, 503, "Retry the snapshot after checkpoint publication settles."),
             Self::BudgetExceeded { .. } => ErrorSpec::new("STORE_BUDGET_EXCEEDED", Unavailable, RETRY, true, 503, "Retry after pins are released or a checkpoint runs, or raise the budget."),
@@ -341,41 +347,16 @@ impl From<worth_id::Error> for Error {
 
 impl From<Error> for io::Error {
     fn from(error: Error) -> Self {
-        let kind = match &error {
-            Error::Media { kind, .. } => *kind,
-            Error::NotFound { .. } | Error::BlobMissing { .. } => io::ErrorKind::NotFound,
-            Error::DirectoryOccupied => io::ErrorKind::AlreadyExists,
-            Error::SeekBeforeStart => io::ErrorKind::InvalidInput,
-            Error::InvalidName { .. }
-            | Error::ArchiveBehind
-            | Error::ArchivePressure
-            | Error::ArchiveDiverged
-            | Error::ReplicaRole
-            | Error::ArchiveState
-            | Error::ArchiveLimit { .. }
-            | Error::OutsideCoverage
-            | Error::BackupIndeterminate { .. }
-            | Error::WriterLocked
-            | Error::Crashed
-            | Error::Corrupt { .. }
-            | Error::ForeignHome { .. }
-            | Error::SeedOverHistory
-            | Error::InvalidConfig { .. }
-            | Error::BudgetExceeded { .. }
-            | Error::CacheSaturated { .. }
-            | Error::StaleGeneration { .. }
-            | Error::PageMissing { .. }
-            | Error::TooLarge { .. }
-            | Error::ForeignCommit
-            | Error::CheckpointAhead { .. }
-            | Error::CheckpointBehind { .. }
-            | Error::ChunkCorrupt { .. }
-            | Error::LeaseMissing { .. }
-            | Error::LeaseBusy
-            | Error::PinRefused { .. }
-            | Error::Poisoned
-            | Error::FullSyncUnavailable { .. }
-            | Error::Exhausted => io::ErrorKind::Other,
+        let kind = if let Error::Media { kind, .. } = &error {
+            *kind
+        } else if matches!(&error, Error::NotFound { .. } | Error::BlobMissing { .. }) {
+            io::ErrorKind::NotFound
+        } else if matches!(&error, Error::DirectoryOccupied) {
+            io::ErrorKind::AlreadyExists
+        } else if matches!(&error, Error::SeekBeforeStart) {
+            io::ErrorKind::InvalidInput
+        } else {
+            io::ErrorKind::Other
         };
         io::Error::new(kind, error)
     }

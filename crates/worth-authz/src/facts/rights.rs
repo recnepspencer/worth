@@ -352,6 +352,14 @@ pub fn effective_rights(selected: Rights, current_head: Rights) -> Rights {
     selected.intersect(current_head)
 }
 
+/// Every branch-lifecycle/admin right no plugin may hold anywhere: derived
+/// directly from [`Rights::BRANCH_LIFECYCLE`] minus [`Ability::Enter`] and
+/// [`Ability::Commit`], so adding any new lifecycle right automatically
+/// restricts plugins.
+pub const fn plugin_forbidden_rights() -> Rights {
+    Rights::BRANCH_LIFECYCLE.without(Rights::NONE.with(Ability::Enter).with(Ability::Commit))
+}
+
 /// What each allow among `grants` may ever open on its target, in the order
 /// given: at some instant, for some purpose, whatever a deny takes today. A
 /// grant that opens nothing for its purpose is left out. A quarantine or a

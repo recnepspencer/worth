@@ -160,7 +160,7 @@ where
         let record = self.home.effects().effect(correlation.effect)?;
         let idempotency = record.intent().key(self.home.home_id());
         if outbound_event(&idempotency) != correlation.event {
-            return Err(Error::UnknownWebhook);
+            return Err(Error::Corrupt);
         }
         self.confirm_effect(correlation.effect, &idempotency)
     }

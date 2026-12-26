@@ -6,11 +6,11 @@ use std::sync::{mpsc, Mutex};
 use std::thread;
 use std::time::Duration;
 
-use worth_signal::{Error, FlightTable, FlightTicket, Joined, Landing, Once};
+use worth_signal::{Error, Joined, Landing, OnceFlightTable, OnceFlightTicket};
 
-type Table = FlightTable<&'static str, u64, Once<u32>>;
+type Table = OnceFlightTable<&'static str, u64, u32>;
 
-fn lead(table: &mut Table, key: &'static str, waiter: u32) -> FlightTicket<&'static str> {
+fn lead(table: &mut Table, key: &'static str, waiter: u32) -> OnceFlightTicket<&'static str> {
     let Ok(Joined::Lead(ticket)) = table.join(&key, waiter) else {
         panic!("{waiter} leads {key}")
     };
@@ -30,7 +30,7 @@ fn refused(table: &mut Table, key: &'static str, waiter: u32) -> bool {
 
 #[test]
 fn one_caller_leads_and_every_waiter_receives_its_outcome() {
-    let mut table = Table::once();
+    let mut table = Table::new();
     let ticket = lead(&mut table, "a", 0);
     let landings: Vec<_> = (1..16).map(|id| wait(&mut table, "a", id)).collect();
     table.land(ticket, Some(7));
@@ -42,7 +42,7 @@ fn one_caller_leads_and_every_waiter_receives_its_outcome() {
 
 #[test]
 fn a_landing_with_no_outcome_lets_one_waiter_lead_and_the_rest_wait_for_it() {
-    let mut table = Table::once();
+    let mut table = Table::new();
     let ticket = lead(&mut table, "a", 0);
     let (first, second) = (wait(&mut table, "a", 1), wait(&mut table, "a", 2));
     table.land(ticket, None);
@@ -55,7 +55,7 @@ fn a_landing_with_no_outcome_lets_one_waiter_lead_and_the_rest_wait_for_it() {
 
 #[test]
 fn a_leader_that_unwinds_wakes_its_waiters_and_one_of_them_leads() {
-    let table = Mutex::new(Table::once());
+    let table = Mutex::new(Table::new());
     let (tx, rx) = mpsc::channel();
     thread::scope(|s| {
         let unwound = catch_unwind(AssertUnwindSafe(|| {
@@ -79,7 +79,7 @@ fn a_leader_that_unwinds_wakes_its_waiters_and_one_of_them_leads() {
 
 #[test]
 fn a_ticket_ends_only_the_flight_it_leads() {
-    let (mut table, mut other) = (Table::once(), Table::once());
+    let (mut table, mut other) = (Table::new(), Table::new());
     let ticket = lead(&mut table, "a", 0);
     let foreign = lead(&mut other, "a", 1);
     let landing = wait(&mut table, "a", 2);
@@ -91,7 +91,7 @@ fn a_ticket_ends_only_the_flight_it_leads() {
 
 #[test]
 fn a_wait_that_closes_a_cycle_is_refused_and_leaves_the_others_waiting() {
-    let mut table = Table::once();
+    let mut table = Table::new();
     let (a, b, c) = (
         lead(&mut table, "a", 0),
         lead(&mut table, "b", 1),
@@ -112,7 +112,7 @@ fn a_wait_that_closes_a_cycle_is_refused_and_leaves_the_others_waiting() {
 
 #[test]
 fn a_workers_wait_counts_as_a_wait_of_every_parent_above_it() {
-    let mut table = Table::once();
+    let mut table = Table::new();
     let (parent, holder) = (lead(&mut table, "parent", 0), lead(&mut table, "held", 9));
     let outer = table.fork(0);
     table.enter(1, outer);
@@ -133,7 +133,7 @@ fn a_workers_wait_counts_as_a_wait_of_every_parent_above_it() {
 
 #[test]
 fn a_worker_may_wait_for_what_its_parent_began_after_handing_out_the_work() {
-    let mut table = Table::once();
+    let mut table = Table::new();
     let lineage = table.fork(0);
     // The parent works on one demand itself, a sibling of the worker's.
     table.enter(0, lineage);
@@ -146,7 +146,7 @@ fn a_worker_may_wait_for_what_its_parent_began_after_handing_out_the_work() {
 
 #[test]
 fn the_host_reading_trace_replays_on_the_election_table() {
-    let mut table = Table::once();
+    let mut table = Table::new();
     let trace = include_str!("../../../../proofs/quint/host/readings.itf.json");
     let mut steps = trace.lines().filter_map(|line| {
         let (_, tail) = line.split_once("\"op\": \"")?;

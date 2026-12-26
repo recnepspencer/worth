@@ -100,7 +100,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
     pub fn recorded_reads(
         &self,
         node: NodeId,
-    ) -> Result<impl Iterator<Item = SettledRead<K, G>> + '_, crate::Error<N::Error>> {
+    ) -> Result<impl Iterator<Item = SettledRead<K, G>> + '_, crate::Error> {
         self.check(node)?;
         let slot = self
             .branch

@@ -42,7 +42,7 @@ impl<P: JobProgram> JobHost<P> {
                 }
             }
             run.cancel(now)?;
-            Ok(run.status())
+            run.status()
         })
     }
 

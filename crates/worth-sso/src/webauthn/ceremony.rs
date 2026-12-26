@@ -6,6 +6,19 @@ use super::{cbor::Cbor, cose::CoseKey};
 use crate::wire::json::Json;
 use aws_lc_rs::digest::{digest, SHA256};
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
+use worth_query_decl::WorthBinaryValue;
+use worth_value::InlineBytes as Bytes;
+
+/// A passkey's assertion, as `navigator.credentials.get` returns it.
+// v2-guard: plain-data
+#[derive(Clone, Debug, WorthBinaryValue)]
+#[worth(namespace = "worth.sso.passkey_assertion")]
+pub struct PasskeyAssertion {
+    pub credential_id: Bytes,
+    pub authenticator_data: Bytes,
+    pub client_data_json: Bytes,
+    pub signature: Bytes,
+}
 
 const USER_PRESENT: u8 = 0x01;
 const USER_VERIFIED: u8 = 0x04;
@@ -101,21 +114,21 @@ impl RelyingParty {
         })
     }
 
-    /// Checks an assertion answering `challenge` by `key`, whose counter
+    /// Checks `assertion` answering `challenge` by `key`, whose counter
     /// stood at `stored_count`, and returns the counter it reports. The
     /// counter must grow unless it stays zero, as a synced passkey's does;
     /// otherwise the passkey may have been cloned.
-    #[allow(clippy::too_many_arguments)]
     pub(crate) fn assert(
         &self,
         demands: Demands,
         challenge: &[u8; 32],
         key: &CoseKey,
         stored_count: u64,
-        authenticator_data: &[u8],
-        client_data_json: &[u8],
-        signature: &[u8],
+        assertion: &PasskeyAssertion,
     ) -> Option<u32> {
+        let authenticator_data = assertion.authenticator_data.as_bytes();
+        let client_data_json = assertion.client_data_json.as_bytes();
+        let signature = assertion.signature.as_bytes();
         self.client_data(client_data_json, "webauthn.get", challenge)?;
         let data = self.auth_data(authenticator_data, demands)?;
         if data.attested.is_some() {

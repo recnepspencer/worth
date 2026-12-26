@@ -35,7 +35,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
         node: usize,
         outcome: Outcome<K, V, G>,
         report: &mut SettleReport<V>,
-    ) -> Result<(), crate::Error<N::Error>> {
+    ) -> Result<(), crate::StoreFault<N::Error>> {
         self.touch(node);
         let withheld = self
             .branch
@@ -128,7 +128,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
         deps: Option<super::recorded::Recorded<K, G>>,
         withheld: bool,
         report: &mut SettleReport<V>,
-    ) -> Result<bool, crate::Error<N::Error>> {
+    ) -> Result<bool, crate::StoreFault<N::Error>> {
         let mut request_changed = false;
         match hold {
             Hold::Closed | Hold::Withdraw => request_changed = self.take_request(node, None),

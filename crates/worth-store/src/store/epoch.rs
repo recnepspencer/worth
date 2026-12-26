@@ -24,9 +24,7 @@ impl Store {
     /// of the store calls it first; afterwards it returns immediately.
     pub fn reserve_epoch(&self) -> Result<(), Error> {
         if self.is_snapshot() {
-            return Err(Error::InvalidConfig {
-                reason: "read-only snapshot",
-            });
+            return Err(Error::ReadOnlySnapshot);
         }
         self.manifest.reserve(self.media.as_ref())
     }

@@ -2821,6 +2821,16 @@ let (home, _) = Home::<Floor>::builder(media, config)
   down from a root, so a part in an assembly used twice has two rows, each
   with its own witnesses.
 
+To join each path to its terminal item's children, declare
+`key(root, owner), witnessed_by(path)` on the settled path row. Give
+`owner` a required open `EntityRef<Item>` matching the inward relation's
+target. Join `ordered(owner)` to the child index and keep `ordered(root)`
+or a root-partitioned spatial index for views. The engine fills both fields.
+`Below::Stop` keeps the current target and `Below::Substituted` replaces it.
+A reader must see the target as well as the route. If there is no target,
+a retained step leaves a `MissingTerminal` gap at the root unless the step
+already has a refusal. No child is inferred for an unknown owner.
+
 Read the pairs of one end, whichever side it is on:
 
 ```rust

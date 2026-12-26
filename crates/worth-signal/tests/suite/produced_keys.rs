@@ -92,7 +92,7 @@ fn raised_heights_settle_the_chain_in_exactly_one_attempt_per_link() {
     // Never settled, every link is at height 0 and is first found waiting.
     assert!(matches!(
         cold.settle_eager(&budget(LINKS)),
-        Err(Error::Work(_))
+        Err(worth_signal::StoreFault::Domain(Error::Work(_)))
     ));
     graph
         .settle_eager(&serial())
@@ -136,7 +136,7 @@ fn cycle_through_produced_keys_is_refused_alike_under_every_policy() {
             let settled = graph.settle_eager(&crate::work(policy));
             assert_eq!(
                 settled.map(|_| ()),
-                Err(Error::Cycle { node: a }),
+                Err(worth_signal::StoreFault::Domain(Error::Cycle { node: a })),
                 "{policy:?}"
             );
             assert_eq!(graph.marked(), [a, b]);

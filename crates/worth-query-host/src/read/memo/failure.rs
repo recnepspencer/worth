@@ -25,13 +25,13 @@ impl<E> From<Error> for Failure<E> {
 /// since an attachment gone missing is `NotFound` like a row this commit
 /// never had.
 fn passing(error: &Error) -> bool {
-    let stored = matches!(error, Error::Store(_))
-        || matches!(error, Error::Relational(e) if matches!(**e, worth_relational::Error::Store(_)));
     let environmental = matches!(
         error.kind(),
         RefusalKind::Internal | RefusalKind::Unavailable
     );
-    stored || environmental || matches!(error, Error::CyclicProducerDependency)
+    matches!(error, Error::Store(_))
+        || environmental
+        || matches!(error, Error::CyclicProducerDependency)
 }
 
 impl Call {

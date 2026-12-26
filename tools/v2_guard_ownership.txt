@@ -200,11 +200,7 @@ crates/worth-query-host/src/effects.rs effects::HomeEffectLedger::report report
 crates/worth-query-host/src/effects.rs effects::HomeEffectLedger::resume_probe resume_probe resume_probe
 crates/worth-query-host/src/effects.rs effects::HomeEffectLedger::set_effect_posture EffectPosture set_effect_posture set_effect_posture
 crates/worth-query-host/src/effects.rs reference EffectPosture EffectRecord
-crates/worth-query-host/src/error/convert.rs error::convert::Error::from ArchivePressure ArchivePressure ArchivePressure ArchiveState ArchiveState ArchiveState BackupIndeterminate BackupIndeterminate BackupIndeterminate EffectPosture EffectState
-crates/worth-query-host/src/error/mod.rs error::Error ArchivePressure ArchiveState BackupIndeterminate
-crates/worth-query-host/src/error/mod.rs error::Error::fmt ArchivePressure ArchivePressure ArchiveState ArchiveState BackupIndeterminate BackupIndeterminate
-crates/worth-query-host/src/error/mod.rs error::Error::stop ArchivePressure ArchiveState BackupIndeterminate
-crates/worth-query-host/src/error/spec.rs error::spec::Error::spec ArchivePressure ArchivePressure ArchiveState ArchiveState BackupIndeterminate BackupIndeterminate
+crates/worth-query-host/src/error/convert.rs error::convert::Error::from EffectPosture EffectState
 crates/worth-query-host/src/home/backup.rs home::backup::BackupArchive::confirm_completion confirm_completion confirm_completion
 crates/worth-query-host/src/home/backup.rs home::backup::BackupArchive::coverage RangeReceipt
 crates/worth-query-host/src/home/backup.rs home::backup::BackupArchive::discover discover discover
@@ -501,7 +497,6 @@ crates/worth-store/src/enrollment.rs enrollment::RangeReceipt RangeReceipt
 crates/worth-store/src/enrollment.rs reference RangeReceipt
 crates/worth-store/src/error.rs error::Error ArchivePressure ArchiveState BackupIndeterminate
 crates/worth-store/src/error.rs error::Error::fmt ArchivePressure ArchiveState BackupIndeterminate
-crates/worth-store/src/error.rs error::Error::from ArchivePressure ArchiveState BackupIndeterminate
 crates/worth-store/src/error.rs error::Error::spec ArchivePressure ArchiveState BackupIndeterminate
 crates/worth-store/src/lib.rs reference ArchiveState ArchiveStatus RangeReceipt
 crates/worth-store/src/recovery/reader.rs recovery::reader::RecoveryReader::new RangeReceipt
