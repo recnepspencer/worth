@@ -2,7 +2,6 @@
 //! incrementally by row changes so it is queryable on an uncommitted
 //! candidate as well as on a committed head.
 
-mod arena;
 mod corpus;
 mod empty;
 mod group;
@@ -31,7 +30,6 @@ use worth_id::ScopeKey;
 use worth_value::Value;
 
 pub use crate::schema::IndexQuery;
-pub use arena::Arena;
 pub(crate) use corpus::corpus_error;
 pub(crate) use group::{Contribution, GroupEdit};
 pub(crate) use images::{crossings, reading_crossings, stage_crossings};
@@ -45,7 +43,6 @@ use crate::pages::{PagedTreeStore, Pages};
 use crate::rows::{RowKey, Scope, RESERVED_CLUSTERS};
 use crate::schema::{ExtractInput, IndexDecl, Schema};
 use crate::Error;
-use arena::DenseArena;
 use empty::EmptySlots;
 use group::GroupSlot;
 use interval::IntervalSlot;
@@ -64,7 +61,6 @@ enum IndexSlot {
     Spatial(Arc<GridIndex>),
     Grids(Arc<Grids>),
     Text(Arc<TextIndex>),
-    Arena(Arc<DenseArena>),
     Interval(Arc<IntervalSlot>),
     Multikey(Arc<MultikeySlot>),
 }
@@ -97,7 +93,6 @@ impl IndexedChange<'_> {
             IndexDecl::Text { .. }
             | IndexDecl::GroupSum { .. }
             | IndexDecl::Spatial { .. }
-            | IndexDecl::Arena { .. }
             | IndexDecl::Multikey { .. } => true,
         }
     }
@@ -147,7 +142,6 @@ impl IndexSet {
             IndexDecl::GroupSum { .. }
             | IndexDecl::Ordered { .. }
             | IndexDecl::Spatial { .. }
-            | IndexDecl::Arena { .. }
             | IndexDecl::Interval { .. }
             | IndexDecl::Multikey { .. } => fields.to_vec(),
         })
@@ -181,7 +175,6 @@ impl IndexSet {
                     if schema.aspect(*aspect)?.spatial_partition().is_some()
                         == matches!(slot, IndexSlot::Grids(_)) => {}
                 (IndexDecl::Ordered { .. }, IndexSlot::Ordered(_))
-                | (IndexDecl::Arena { .. }, IndexSlot::Arena(_))
                 | (IndexDecl::Interval { .. }, IndexSlot::Interval(_))
                 | (IndexDecl::Multikey { .. }, IndexSlot::Multikey(_)) => {}
                 (IndexDecl::Text { aspect, field }, IndexSlot::Text(index))
@@ -241,7 +234,6 @@ impl IndexSet {
                 let policy = text_policy(schema, aspect, field)?;
                 empty.text(pages, field, policy)?
             }
-            IndexDecl::Arena { .. } => empty.arena(pages),
             IndexDecl::Interval { .. } => empty.interval(pages),
             IndexDecl::Multikey { .. } => empty.multikey(pages),
         })
@@ -308,9 +300,6 @@ impl IndexSet {
                 }
                 Arc::make_mut(index).update(postings)?;
             }
-            (IndexDecl::Arena { .. }, IndexSlot::Arena(index)) => Arc::make_mut(index).update(
-                mine().map(|change| (change.key.cluster(), change.key.entity(), change.after)),
-            )?,
             _ => return Err(Error::Schema("index slot does not match its declaration")),
         }
         Ok(())

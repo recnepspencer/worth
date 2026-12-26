@@ -12,9 +12,9 @@ use worth_authz::{FieldPolicy, RebacPolicy};
 use worth_home::Home;
 use worth_id::{EntityId, SchemaAspectId, ScopeKey, TableId};
 use worth_relational::{
-    AspectDecl, DerivedDecl, DerivedOutput, DerivedReads, EntityName, Error, NameSelection,
-    NameSpec, NamingScheme, RelationDecl, ResolvedName, Schema, SchemaBuilder, Tx, Unproduced,
-    WalkDirection, MAIN,
+    AspectDecl, DerivedDecl, DerivedOutput, DerivedReads, EdgeDirection, EntityName, Error,
+    NameSelection, NameSpec, NamingScheme, RelationDecl, ResolvedName, Schema, SchemaBuilder, Tx,
+    Unproduced, MAIN,
 };
 use worth_store::RamDisk;
 use worth_value::{DeleteRule, GraphLaw, ManualClock, Value};
@@ -161,7 +161,7 @@ fn schema(held: &Held, classed: bool) -> Schema {
             GraphLaw::OnDelete(DeleteRule::Detach),
         ]))
         .derived(DerivedDecl::tracked(WALKED, |reads, cell| {
-            let walked = reads.walk(NEAR, WalkDirection::Out, cell)?;
+            let walked = reads.walk(NEAR, EdgeDirection::Out, cell)?;
             output(i64::try_from(walked.len()).unwrap_or(0))
         }))
         .derived(DerivedDecl::tracked(LOOSE_SUM, |reads, _| {

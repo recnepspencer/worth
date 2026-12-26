@@ -9,7 +9,7 @@ use std::ops::RangeInclusive;
 
 use worth_id::EntityId;
 
-use super::{breadth_first, Adjacency, WalkDirection, WalkLimit};
+use super::{breadth_first, Adjacency, EdgeDirection, WalkLimit};
 use crate::rows::{RowKey, SystemCluster};
 use crate::schema::{DerivedReads, Unproduced};
 
@@ -25,9 +25,9 @@ impl Adjacency for Tracked<'_, '_, '_> {
     ) -> Result<(), Unproduced> {
         let key = range.start();
         let direction = if key.cluster() == SystemCluster::RelationOut.id() {
-            WalkDirection::Out
+            EdgeDirection::Out
         } else {
-            WalkDirection::In
+            EdgeDirection::In
         };
         self.0
             .check_link_order(key.aspect().get(), direction, Some(key.entity()))?;
@@ -49,7 +49,7 @@ impl DerivedReads<'_, '_> {
     pub fn neighbors(
         &mut self,
         relation: u32,
-        direction: WalkDirection,
+        direction: EdgeDirection,
         from: EntityId,
     ) -> Result<Vec<EntityId>, Unproduced> {
         self.check_link_order(relation, direction, None)?;
@@ -63,7 +63,7 @@ impl DerivedReads<'_, '_> {
     pub fn walk(
         &mut self,
         relation: u32,
-        direction: WalkDirection,
+        direction: EdgeDirection,
         from: EntityId,
     ) -> Result<Vec<(usize, EntityId)>, Unproduced> {
         self.closure(relation, direction, &[from])
@@ -74,7 +74,7 @@ impl DerivedReads<'_, '_> {
     pub fn closure(
         &mut self,
         relation: u32,
-        direction: WalkDirection,
+        direction: EdgeDirection,
         roots: &[EntityId],
     ) -> Result<Vec<(usize, EntityId)>, Unproduced> {
         self.check_link_order(relation, direction, None)?;
@@ -90,8 +90,8 @@ impl DerivedReads<'_, '_> {
         from: EntityId,
         to: EntityId,
     ) -> Result<bool, Unproduced> {
-        self.check_link_order(relation, WalkDirection::Out, None)?;
-        let out = (relation, WalkDirection::Out);
+        self.check_link_order(relation, EdgeDirection::Out, None)?;
+        let out = (relation, EdgeDirection::Out);
         let stop = (WalkLimit::UNBOUNDED, Some(to));
         let walked = breadth_first(&mut Tracked(self), out, &[from], stop)?;
         Ok(walked.steps().iter().any(|(_, entity)| *entity == to))

@@ -72,7 +72,7 @@ impl Demand {
         };
         // The reactor takes wall instants. Translate the remaining duration
         // afresh even if wall time jumped while the socket was parked.
-        let now = core.config.clock.monotonic().nanos() / 1000;
+        let now = core.config.engine.clock().monotonic().nanos() / 1000;
         if now >= wake.get() {
             return Some(Timestamp::MIN);
         }
@@ -187,8 +187,10 @@ impl Refresh {
     }
 
     fn now(&self) -> Result<Tick, Error> {
-        Tick::from_nanos(u128::from(self.core.config.clock.monotonic().nanos()))
-            .ok_or_else(|| signal(worth_signal::Error::TimeOverflow))
+        Tick::from_nanos(u128::from(
+            self.core.config.engine.clock().monotonic().nanos(),
+        ))
+        .ok_or_else(|| signal(worth_signal::Error::TimeOverflow))
     }
 
     fn observations(&self, plan: PollPlan, generation: u64) -> Result<Batch<u64, Version>, Error> {

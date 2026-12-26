@@ -51,7 +51,7 @@ fn positive_controls_compile_for_backup_and_job_doors() {
     fn tally<P>(session: &Session<P>, rows: &[EntityId]) -> Result<usize, Error> {
         const UNITS: NonZeroU64 = NonZeroU64::MIN.saturating_add(999);
         const BYTES: NonZeroU64 = NonZeroU64::MIN.saturating_add(4_095);
-        let job = session.compute_job("tally", ExecutionBudget::bounded(UNITS, BYTES))?;
+        let job = session.compute_job(ExecutionBudget::bounded(UNITS, BYTES))?;
         let (seen, _ledger) = job.run(|ctx| {
             let seen = ctx.work().map_ordered(rows, |piece, _| {
                 piece.charge(1, ChargedBytes::ZERO)?;

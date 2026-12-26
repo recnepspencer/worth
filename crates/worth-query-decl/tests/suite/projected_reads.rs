@@ -5,9 +5,9 @@
 
 use worth_id::BranchId;
 use worth_query_decl::{
-    BranchGateDecl, BranchPolicyDecl, EntityId, Follow, FollowPath, Landing, LandingMove, Prior,
-    ProducerDecl, ProgramDecl, ProgramParts, Row, Scope, ScopeKey, ScopeRows, StoredRow, TableId,
-    Value, Violation, WorthEntity, WorthGate, WorthProducer, WorthRelation, WorthSchema,
+    BranchGateDecl, BranchPolicyDecl, EntityId, Follow, FollowPath, Landing, Prior, ProducerDecl,
+    ProgramDecl, ProgramParts, RefMove, Row, Scope, ScopeKey, ScopeRows, StoredRow, TableId, Value,
+    Violation, WorthEntity, WorthGate, WorthProducer, WorthRelation, WorthSchema,
 };
 
 #[derive(WorthSchema)]
@@ -238,7 +238,7 @@ fn decide(gate: BranchGateDecl, prior: Prior) -> Result<(), bool> {
         .with_prior(prior);
     let landing = Landing {
         target: BranchId::new(0),
-        movement: LandingMove::Commit,
+        movement: RefMove::Commit,
         now: worth_query_decl::Timestamp::UNIX_EPOCH,
         actor: None,
         source_head: None,

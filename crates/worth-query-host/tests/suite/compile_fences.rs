@@ -23,7 +23,7 @@ const EVOLVING_BYTE_UI_FILES: [&str; 4] = [
     "group_by_an_evolving_key.rs",
 ];
 
-const CHECK_ONLY_UI_FILES: [&str; 64] = [
+const CHECK_ONLY_UI_FILES: [&str; 63] = [
     "entry_without_lease.rs",
     "lease_cloned.rs",
     "forged_reads.rs",
@@ -60,7 +60,6 @@ const CHECK_ONLY_UI_FILES: [&str; 64] = [
     "graph_read_wrong_endpoint.rs",
     "group_access.rs",
     "group_by_wrong_entity_field.rs",
-    "job_checkpoint.rs",
     "memo_writer_doors.rs",
     "merge_choosers.rs",
     "merge_escape.rs",

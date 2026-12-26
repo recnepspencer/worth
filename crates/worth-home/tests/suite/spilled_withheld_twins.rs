@@ -11,7 +11,7 @@ use worth_authz::{Ability, FieldPolicy};
 use worth_home::{ForkNote, Home};
 use worth_id::{BranchId, CommitId, EntityId, SchemaAspectId};
 use worth_relational::{
-    AspectDecl, AspectMerge, DurabilityPolicy, Resolutions, Schema, Tx, MAIN, SPILL_THRESHOLD_BYTES,
+    AspectDecl, DurabilityPolicy, MergeLaw, Resolutions, Schema, Tx, MAIN, SPILL_THRESHOLD_BYTES,
 };
 use worth_store::{Media, RamDisk, RamMedia};
 use worth_value::{InlineBytes, Value};
@@ -30,8 +30,8 @@ fn schema() -> Schema {
     let field = |id, policy| AspectDecl::fields(id, NODE, &[policy]);
     Schema::builder()
         .table(NODE)
-        .aspect(field(WITHHELD, FieldPolicy::Sensitive).merged(AspectMerge::LastWriterWins))
-        .aspect(field(SHOWN, FieldPolicy::Open).merged(AspectMerge::ThreeWay))
+        .aspect(field(WITHHELD, FieldPolicy::Sensitive).merged(MergeLaw::LastWriterWins))
+        .aspect(field(SHOWN, FieldPolicy::Open).merged(MergeLaw::ThreeWay))
         .build()
         .unwrap()
 }

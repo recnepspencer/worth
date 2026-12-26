@@ -11,8 +11,8 @@
 //! lander or bare [`RevisePrice`](crate::RevisePrice) lands a price the
 //! buyer did not stand behind.
 use worth_query_decl::{
-    BranchGateDecl, BranchPolicyDecl, Landing, LandingMove, Scope, ScopeRows, Violation,
-    WorthBranch, WorthBranchPolicy, WorthGate,
+    BranchGateDecl, BranchPolicyDecl, Landing, RefMove, Scope, ScopeRows, Violation, WorthBranch,
+    WorthBranchPolicy, WorthGate,
 };
 
 use crate::program::{line_scope, PoLine};
@@ -36,7 +36,7 @@ impl WorthGate for ApprovedPrices {
         lines: ScopeRows<'_, PoLine>,
     ) -> Result<(), Violation> {
         // Taking a landed price back restores one approved before.
-        if matches!(landing.movement, LandingMove::Revert | LandingMove::Rewind) {
+        if matches!(landing.movement, RefMove::Revert | RefMove::Rewind) {
             return Ok(());
         }
         for line in lines.iter().filter(|line| line.exists()) {

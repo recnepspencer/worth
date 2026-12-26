@@ -2,8 +2,7 @@
 //! positional, and a text root can share only its own field and policy.
 
 use super::{
-    DenseArena, Error, GridIndex, IndexSlot, IntervalSlot, MultikeySlot, OrderedIndex, Pages,
-    TextIndex,
+    Error, GridIndex, IndexSlot, IntervalSlot, MultikeySlot, OrderedIndex, Pages, TextIndex,
 };
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -30,7 +29,6 @@ macro_rules! shared_roots {
 shared_roots!(
     ordered: Ordered(OrderedIndex),
     spatial: Spatial(GridIndex),
-    arena: Arena(DenseArena),
     interval: Interval(IntervalSlot),
     multikey: Multikey(MultikeySlot)
 );

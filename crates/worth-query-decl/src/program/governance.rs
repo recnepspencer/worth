@@ -1,19 +1,18 @@
 //! Program assembly, part three: authority and lineage. Every query states
 //! who may run it, every domain ability a declaration (or a capability
 //! field) names is declared, a relation linking by a target ability
-//! declares no law reaching past the link, conflict-of-interest and
-//! validity rules name real payload fields, and naming schemes name
+//! declares no law reaching past the link, and naming schemes name
 //! declared rows with unambiguous split rules.
 
 use std::collections::BTreeSet;
 
 use worth_authz::{Ability, FieldPolicy, Rights};
-use worth_value::{DeleteRule, GraphLaw, ValueKind};
+use worth_value::{DeleteRule, GraphLaw};
 
 use super::assemble::Catalog;
 use crate::decl::{check_ability_sets, check_branch_rules};
 use crate::names::check_name;
-use crate::{Error, FieldDecl, NamedKind, NamingSchemeDecl, QueryAuthority, RelationDecl};
+use crate::{Error, FieldDecl, NamingSchemeDecl, QueryAuthority, RelationDecl};
 
 /// Checks authority and naming, returning the declared domain abilities.
 pub(super) fn check_governance(catalog: &Catalog<'_>) -> Result<Rights, Error> {
@@ -43,7 +42,6 @@ pub(super) fn check_governance(catalog: &Catalog<'_>) -> Result<Rights, Error> {
     }
     for relation in parts.relations {
         require_declared(relation.name(), declared, relation.denied_rights())?;
-        check_validity(relation)?;
         check_target_ability(catalog, relation, declared)?;
     }
     for action in parts.actions {
@@ -123,57 +121,10 @@ fn check_target_ability(
     Err(Error::invalid(relation.name(), refused))
 }
 
-fn check_validity(relation: &RelationDecl) -> Result<(), Error> {
-    let (valid_from, expires_at) = relation.validity_fields();
-    if valid_from.is_some() && valid_from == expires_at {
-        return Err(Error::invalid(
-            relation.name(),
-            "valid_from and expires_at name the same field; a validity window needs two",
-        ));
-    }
-    for index in [valid_from, expires_at].into_iter().flatten() {
-        let field = relation
-            .field_decls()
-            .get(usize::from(index))
-            .ok_or_else(|| {
-                Error::invalid(
-                    relation.name(),
-                    "a validity bound names an undeclared field",
-                )
-            })?;
-        let shape = field.shape();
-        if shape.kind() != ValueKind::Timestamp || shape.policy() == FieldPolicy::Secret {
-            return Err(Error::invalid(
-                relation.name(),
-                format!(
-                    "validity bound `{}` is not a Timestamp payload field; edges are valid between two declared instants",
-                    field.name()
-                ),
-            ));
-        }
-    }
-    Ok(())
-}
-
 fn check_scheme(catalog: &Catalog<'_>, scheme: &NamingSchemeDecl) -> Result<(), Error> {
     let name = scheme.name();
     check_name(scheme.role_namespace())?;
-    let relation = |relation: &'static str| {
-        let declared = catalog.parts.relations.iter().any(|r| r.name() == relation);
-        if declared {
-            return Ok(());
-        }
-        Err(Error::Undeclared {
-            by: name.to_owned(),
-            missing: relation.to_owned(),
-            list: "relations",
-        })
-    };
-    let group = match scheme.kind() {
-        NamedKind::Entity(entity) => catalog.entity(name, entity).map(|_| false)?,
-        NamedKind::Relation(target) => relation(target).map(|()| false)?,
-        NamedKind::Group { relation: target } => relation(target).map(|()| true)?,
-    };
+    catalog.entity(name, scheme.entity())?;
     if scheme.role_tags().is_empty() {
         return Err(Error::invalid(
             name,
@@ -207,20 +158,5 @@ fn check_scheme(catalog: &Catalog<'_>, scheme: &NamingSchemeDecl) -> Result<(), 
             ));
         }
     }
-    let continuity = scheme.continuity_rules();
-    let distinct: BTreeSet<_> = continuity.iter().collect();
-    if distinct.len() != continuity.len() {
-        return Err(Error::invalid(name, "a continuity rule is listed twice"));
-    }
-    match (group, continuity.is_empty()) {
-        (true, true) => Err(Error::invalid(
-            name,
-            "a group has no row of its own: declare `continuity(anchor, boundary, producer_role)` (any order, at least one) so its name has a successor",
-        )),
-        (false, false) => Err(Error::invalid(
-            name,
-            "continuity rules decide which group keeps its name; an entity or relation name continues with its row, so remove `continuity`",
-        )),
-        _ => Ok(()),
-    }
+    Ok(())
 }

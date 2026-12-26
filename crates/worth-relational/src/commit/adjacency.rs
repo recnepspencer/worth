@@ -1,7 +1,7 @@
 //! One-hop reads share the walker's ordering, direction and disclosure rules.
 use super::FieldReader;
 use crate::rows::{in_range, named, out_range};
-use crate::schema::WalkDirection;
+use crate::schema::EdgeDirection;
 use crate::walks::{WalkLimit, Walked};
 use crate::Error;
 use worth_id::EntityId;
@@ -27,15 +27,15 @@ impl FieldReader<'_> {
     /// Walk this prefix under the opening authority, including the attempt's own births.
     pub fn adjacent(
         &mut self,
-        relation: (u32, WalkDirection),
+        relation: (u32, EdgeDirection),
         from: EntityId,
         rows: usize,
     ) -> Result<Walked, Error> {
         self.schema.relation(relation.0)?;
         let range = match relation.1 {
-            WalkDirection::Out => out_range(from, relation.0),
-            WalkDirection::In => in_range(from, relation.0),
-            WalkDirection::Both => {
+            EdgeDirection::Out => out_range(from, relation.0),
+            EdgeDirection::In => in_range(from, relation.0),
+            EdgeDirection::Both => {
                 return Err(Error::Schema("choose one ordered adjacency direction"))
             }
         };

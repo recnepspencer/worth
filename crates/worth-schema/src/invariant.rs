@@ -1,4 +1,4 @@
-use crate::{AspectDecl, Error, RelationDecl, WalkDirection};
+use crate::{AspectDecl, EdgeDirection, Error, RelationDecl};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use worth_id::{EntityId, SchemaAspectId, ScopeKey, TableId};
@@ -14,38 +14,11 @@ pub struct ChangeInputs {
     pub links: BTreeMap<u32, (TableId, TableId)>,
 }
 
-/// The rows one check of a scoped invariant reads.
-#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
-pub enum InvariantScope {
-    /// One row.
-    Row(EntityId),
-    /// Every owned child of one parent, over the invariant's owner edge.
-    ChildrenOf(EntityId),
-    /// Every row of the table placed in one disclosure scope.
-    Partition(ScopeKey),
-    /// Every row of the table.
-    Table,
-    /// The affected rows with prior images, including deletions.
-    Changed,
-}
-
-/// The most hops a followed path takes.
-pub const MAX_FOLLOW_HOPS: usize = 4;
-
+pub use worth_value::{ChangedRow, InvariantScope, MAX_FOLLOW_HOPS};
 /// The most rows one walk along a followed path enters, the row it
 /// starts from included. A check that would read more is refused, never
 /// decided over a truncated neighbourhood.
 pub const MAX_FOLLOW_NODES: usize = 256;
-
-/// A row a movement changed, where it stood before the movement or where
-/// it stands after: its disclosure scope and, for an owned row, its parent.
-// v2-guard: plain-data
-#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
-pub struct ChangedRow {
-    pub entity: EntityId,
-    pub scope: ScopeKey,
-    pub parent: Option<EntityId>,
-}
 
 /// One row of a scope as a check reads it: its identity, its disclosure
 /// scope, for each aspect the check reads its fields when present, for
@@ -88,7 +61,7 @@ pub enum RowBefore {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct FollowHop {
     pub relation: u32,
-    pub direction: WalkDirection,
+    pub direction: EdgeDirection,
     pub table: TableId,
 }
 
@@ -112,7 +85,7 @@ impl InvariantFollow {
     }
 
     /// Each hop as a walk takes it.
-    pub fn route(&self) -> Vec<(u32, WalkDirection)> {
+    pub fn route(&self) -> Vec<(u32, EdgeDirection)> {
         (self.hops.iter())
             .map(|hop| (hop.relation, hop.direction))
             .collect()
@@ -213,9 +186,9 @@ impl InvariantReads<'_> {
                 let relation =
                     (relations.get(&hop.relation)).ok_or(Error::UnknownRelation(hop.relation))?;
                 let joins = match hop.direction {
-                    WalkDirection::Out => (relation.from(), relation.to()),
-                    WalkDirection::In => (relation.to(), relation.from()),
-                    WalkDirection::Both => return Err(Error::Schema(
+                    EdgeDirection::Out => (relation.from(), relation.to()),
+                    EdgeDirection::In => (relation.to(), relation.from()),
+                    EdgeDirection::Both => return Err(Error::Schema(
                         "an invariant follows each hop one way; follow it out and in separately",
                     )),
                 };

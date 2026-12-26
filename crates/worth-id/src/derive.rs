@@ -98,7 +98,6 @@ domains! {
     /// An action's identity.
     Action => "worth.action.v1",
     /// A compute job's identity.
-    ComputeJob => "worth.compute-job.v1",
     /// A query cursor's binding.
     Cursor => "worth.cursor.v1",
     /// A secret reveal's audit binding.
@@ -222,4 +221,16 @@ impl Domain {
     pub fn slot(self, key: &[u8]) -> u64 {
         Derivation::new(self).framed(key).slot()
     }
+}
+
+/// Whether `name` obeys the persisted-name law `worth_query_decl` enforces
+/// at assembly: lowercase dotted identifiers such as `acme.account`.
+pub fn is_persisted_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.split('.').all(|part| {
+            part.starts_with(|c: char| c.is_ascii_lowercase())
+                && part
+                    .chars()
+                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
+        })
 }

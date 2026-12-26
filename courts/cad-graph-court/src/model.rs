@@ -22,7 +22,7 @@ pub const FACE: TableId = TableId::new(12);
 pub const POINT: SchemaAspectId = SchemaAspectId::new(10);
 /// A face's box `[min x, y, z, max x, y, z]`, spatially indexed.
 pub const BOUNDS: SchemaAspectId = SchemaAspectId::new(11);
-/// A vertex's two `Int` readings, packed in the dense arena.
+/// A vertex's two `Int` readings,.
 pub const READING: SchemaAspectId = SchemaAspectId::new(12);
 /// A face's signed tag, ordered-indexed.
 pub const TAG: SchemaAspectId = SchemaAspectId::new(13);
@@ -91,7 +91,6 @@ pub fn schema_observed(observe: impl Fn(i64) + Send + Sync + 'static) -> Schema 
             aspect: TAG,
             field: 0,
         })
-        .index(IndexDecl::Arena { aspect: READING })
         .build()
         .expect("the model schema is valid")
 }

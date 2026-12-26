@@ -6,7 +6,7 @@
 //! see, as `PinnedSnapshot::view` does.
 
 use worth_query_decl::{Disclosed, EntityRef};
-use worth_query_host::{Session, WalkDirection, WalkLimit, WalkRelation};
+use worth_query_host::{EdgeDirection, Session, WalkLimit, WalkRelation};
 
 use super::super::fixture::text;
 use super::program::{edit, graph_home, nodes, Bridge, Graph, Link, Node, Tag, Tagged, HIDDEN};
@@ -78,7 +78,7 @@ fn observed(session: &Session<Graph>, starts: &[EntityRef<Node>]) -> Vec<String>
         WalkLimit::new(1, usize::MAX),
         WalkLimit::new(usize::MAX, 2),
     ];
-    let directions = [WalkDirection::Out, WalkDirection::In, WalkDirection::Both];
+    let directions = [EdgeDirection::Out, EdgeDirection::In, EdgeDirection::Both];
     let mut seen = Vec::new();
     for &from in starts {
         for (direction, limit) in directions.iter().flat_map(|d| limits.map(|l| (*d, l))) {
@@ -197,7 +197,7 @@ fn rows_reached_withhold_what_the_reader_may_not_observe() {
     for (session, weight_shown) in [(&reader, false), (&editor, true)] {
         let pin = session.pin().unwrap();
         let walk = pin
-            .walk::<Link>(seen[0], WalkDirection::Out, WalkLimit::UNBOUNDED)
+            .walk::<Link>(seen[0], EdgeDirection::Out, WalkLimit::UNBOUNDED)
             .unwrap();
         let neighbours = pin.neighbors::<Link>(seen[0], usize::MAX).unwrap();
         let links = [WalkRelation::of::<Link>(), WalkRelation::of::<Bridge>()];
