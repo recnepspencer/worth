@@ -27,6 +27,7 @@ type Fixed =
 #[derive(Clone)]
 pub struct DerivedDecl {
     pub(crate) output: SchemaAspectId,
+    version: u16,
     pub(crate) producer: Producer,
     pub(crate) fixed: Option<Fixed>,
     pub(crate) order: Order,
@@ -46,6 +47,18 @@ pub struct DerivedDecl {
 }
 
 impl DerivedDecl {
+    /// Deployment version of the computation that materializes this output.
+    pub fn version(&self) -> u16 {
+        self.version
+    }
+
+    /// Changing this version makes previously settled outputs incompatible.
+    #[must_use]
+    pub fn with_version(mut self, version: u16) -> Self {
+        self.version = version;
+        self
+    }
+
     pub fn emission_tables(&self) -> &[TableId] {
         &self.emits
     }
@@ -101,6 +114,7 @@ impl DerivedDecl {
     ) -> Self {
         Self {
             output,
+            version: 1,
             producer: Arc::new(producer),
             fixed: None,
             order: Order::Unranked,

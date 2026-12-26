@@ -167,6 +167,8 @@ fn an_older_footprint_layout_rebuilds_clean_postings_on_first_edit() {
 
     let clean = Arc::new(AtomicBool::new(false));
     let seen = clean.clone();
+    let ran = Arc::new(AtomicBool::new(false));
+    let executed = ran.clone();
     let (rank, order) = DerivedDecl::rank_index(CELL, NAMED, FieldPolicy::Open);
     let schema = CELLS
         .declare(tables())
@@ -180,7 +182,8 @@ fn an_older_footprint_layout_rebuilds_clean_postings_on_first_edit() {
             Ok(Footprint::Keys(vec![*n]).into())
         }))
         .derived(
-            DerivedDecl::tracked(WALKED, |reads, id| {
+            DerivedDecl::tracked(WALKED, move |reads, id| {
+                executed.store(true, SeqCst);
                 Ok(DerivedOutput::Inline(
                     reads.get(id, VALUE)?.unwrap().to_vec(),
                 ))
@@ -205,6 +208,17 @@ fn an_older_footprint_layout_rebuilds_clean_postings_on_first_edit() {
     let config = StoreConfig::new(home.home_id());
     drop(home);
 
+    assert!(ran.swap(false, SeqCst));
+    clean.store(false, SeqCst);
+    let home = open(&disk, schema.clone(), &clock);
+    assert_eq!(
+        home.begin(MAIN, None).unwrap().get(first, WALKED).unwrap(),
+        Some(vec![Value::Int(1)])
+    );
+    assert!(!ran.load(SeqCst));
+    assert!(!clean.load(SeqCst));
+    drop(home);
+
     // Keep the program, layout and projection version identical. Replace only
     // the single-stage cache binding, leaving the store checksums valid.
     let (store, recovery) = Store::open(RamMedia::new(&disk), config).unwrap();
@@ -220,10 +234,11 @@ fn an_older_footprint_layout_rebuilds_clean_postings_on_first_edit() {
             .finish()
     };
     drop(store);
-    corrupt_record(&disk, &digest(b"footprints-v3"), &digest(b"footprints-v2"));
+    corrupt_record(&disk, &digest(b"footprints-v4"), &digest(b"footprints-v3"));
 
     clean.store(false, SeqCst);
     let home = open(&disk, schema, &clock);
+    assert!(!ran.load(SeqCst));
     assert!(!clean.load(SeqCst));
     for n in [3, 4] {
         home.act(MAIN, |tx| tx.put(first, VALUE, vec![Value::Int(n)]))
