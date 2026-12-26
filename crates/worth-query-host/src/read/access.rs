@@ -167,6 +167,22 @@ impl<P> PinnedSnapshot<P> {
         query::run(self.pinned(), call)
     }
 
+    /// A smaller page in the declared order, capped at the query's page size.
+    pub fn query_limited<Q: WorthQuery>(
+        &self,
+        query: Q,
+        after: Option<&Cursor>,
+        limit: std::num::NonZeroUsize,
+    ) -> Result<QueryPage<Q::From>, Error>
+    where
+        P: Declares<Query, Q>,
+    {
+        let window = after.map_or(Window::First, Window::After);
+        let mut call = QueryCall::of(&self.pinned().core, query, window)?;
+        call.limit = Some(limit);
+        query::run(self.pinned(), call)
+    }
+
     /// The `limit` best rows of BM25 index `I` for `terms`.
     pub fn search<I: WorthIndex<On: WorthEntity>>(
         &self,

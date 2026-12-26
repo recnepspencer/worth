@@ -20,7 +20,7 @@ use worth_value::Timestamp;
 
 use super::admitted::Admitted;
 use super::delta::RowDelta;
-use super::fold::{Bucket, FoldTree};
+use super::fold::{Bucket, Fold};
 use super::{demand::Demand, Changes};
 use super::{Aggregate, Foldable, Frame, LiveCursor, LiveStats, Pace};
 use crate::disclose::Pinned;
@@ -129,12 +129,12 @@ impl<P, Q: WorthQuery> Live<P, Q> {
         self,
         field: FieldRef<Q::From, T, I>,
     ) -> Live<P, Q, Folded> {
-        self.refold(true, FoldTree::of(field.index()))
+        self.refold(true, Fold::of(field.index()))
     }
 
     /// The live query, its page kept when `ranked`, folding by `fold` and
     /// watching what it reads from now on; it starts afresh.
-    pub(super) fn refold<G>(self, ranked: bool, fold: FoldTree) -> Live<P, Q, G> {
+    pub(super) fn refold<G>(self, ranked: bool, fold: Fold) -> Live<P, Q, G> {
         self.demand.clear();
         let mut live = Live {
             id: self.id,
@@ -251,7 +251,7 @@ impl<P, Q: WorthQuery, F> Live<P, Q, F> {
             wakes_delivered: self.changes.cursor.wakes(),
             last_rows_touched: touched.rows,
             last_buckets_touched: touched.buckets,
-            fold_work: self.admitted.fold().map_or(0, FoldTree::work),
+            fold_work: self.admitted.fold().map_or(0, Fold::work),
             used_bulk_rebuild: touched.rebuilt,
         }
     }

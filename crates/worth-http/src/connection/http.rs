@@ -229,21 +229,22 @@ impl ParkedConn {
             }
             (media, Cow::Borrowed(content), None)
         } else {
-            let (path, params) = (head.route(), QueryParams::of(&head)?);
             if token(headers, "accept", "text/event-stream") {
                 if expected.is_some() {
                     return Err(Error::Precondition);
                 }
-                let peer = server
-                    .router
-                    .subscribe(session, path, &params.0, &shared.live)?;
+                let peer = server.router.subscribe(
+                    session,
+                    head.route(),
+                    &QueryParams::of(&head)?.0,
+                    &shared.live,
+                )?;
                 self.mode = Mode::Live(caller, Via::Events);
                 self.peer = Some(peer);
                 self.out.preamble(Bytes::from_static(framing::SSE));
                 return Ok(());
             }
-            let page = server.router.read(&session, path, &params.0)?;
-            let cursor = wire::cursor(&page)?;
+            let (page, cursor) = server.router.read(&session, &head)?;
             if let Some(tag) = expected
                 && strong_tag(tag)? != cursor
             {

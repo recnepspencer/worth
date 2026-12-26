@@ -131,8 +131,8 @@ from ..types.{entity} import decode_{slug}, {slug}_row
 {slug}_path = {path}
 
 
-def {slug}(request: RequestAdapter) -> ClientResult[list[{slug}_row]]:
-    return get(request, {slug}_path, decode_{slug})
+def {slug}(request: RequestAdapter, *, cursor: str | None = None, limit: int | None = None) -> ClientResult[list[{slug}_row]]:
+    return get(request, {slug}_path, decode_{slug}, cursor, limit)
 "#
     )
 }

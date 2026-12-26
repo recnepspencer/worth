@@ -80,25 +80,6 @@ fn an_inner_scope_is_bounded_by_what_its_outer_scope_left() {
 }
 
 #[test]
-fn a_nested_scope_inside_fork_join_reads_the_same_ceilings_under_every_policy() {
-    for policy in policies() {
-        let work = issue_root_work(
-            policy,
-            unbounded_budget(),
-            CancellationSource::new().token(),
-        );
-        let answer = work.nested(units(30), |outer| {
-            outer.fork_join(
-                |left| left.charge(25, ChargedBytes::ZERO).map(|()| 0),
-                |right| right.nested(units(100), |inner| Ok(inner.work_unit_ceiling())),
-            )
-        });
-        assert_eq!(answer, Ok::<_, Error>((0, Some(30))), "{policy:?}");
-        assert_eq!(work.ledger().work_units(), 25, "{policy:?}");
-    }
-}
-
-#[test]
 fn a_nested_scope_inside_map_ordered_reads_the_same_ceilings_under_every_policy() {
     for policy in policies() {
         let work = issue_root_work(

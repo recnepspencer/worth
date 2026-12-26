@@ -54,9 +54,9 @@ Assumptions:
      differs between two commits of the branch, or none when too many changed or
      the earlier commit left the branch (`changed`,
      crates/worth-query-host/src/live/admitted.rs). Hypothesis `ChangesSound`.
-  A6 `ReductionTree::insert`/`remove` keep the reduction equal to the
-     reduction of its entries (crates/worth-exec, its Verus kernel); the
-     model keeps the entries. Mutants: the refresh takes the delta path
+  A6 `Fold::set` updates the exact sum and value counts for each bucket
+     (crates/worth-query-host/src/live/fold.rs). The model keeps the
+     contributions and abstracts over the arithmetic. Mutants: the refresh takes the delta path
      when the posture moved, or keeps changed rows.
   A7 For a fixed recipe and standing posture, predicate_refines applies
      A5 to disclosed rows encoded by natural numbers (absent or invisible
@@ -78,7 +78,7 @@ Modeled Rust paths:
   crates/worth-query-host/src/memo/store.rs: MemoStore::hit, MemoStore::record
   crates/worth-query-host/src/live/admitted.rs: Admitted::update,
     Admitted::apply, Admitted::rebuild, changed
-  crates/worth-query-host/src/live/fold.rs: FoldTree::set, FoldTree::rebuild
+  crates/worth-query-host/src/live/fold.rs: Fold::set, Fold::rebuild
   crates/worth-query-host/src/home/fenced.rs: Core::open_view, Core::posture
   crates/worth-relational/src/view/posture.rs: ReadView::posture
 
@@ -96,7 +96,7 @@ Unmodeled Rust paths: LRU eviction (`MemoStore::record` past the budget;
   (crates/worth-query-host/src/read/memo/persisted.rs), a historical commit's
   own relation edges (its epoch partitions `FootprintClock`, so versions never
   carry over between epochs), a posture move the principal cannot observe, which
-  keeps the fold (`Admitted::adopt`), saturating sums and min/max (the reduction is any function of the
+  keeps the fold (`Admitted::adopt`), output clamping and min/max (the reduction is any function of the
   entries), and the posture/view read order race, which
   HostSessionLifecycle.qnt models.
 

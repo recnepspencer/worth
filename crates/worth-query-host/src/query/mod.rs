@@ -101,6 +101,7 @@ pub(crate) struct QueryCall<'q> {
     decl: &'q QueryDecl,
     params: Vec<QueryParam>,
     window: Window<'q>,
+    pub(crate) limit: Option<std::num::NonZeroUsize>,
 }
 
 impl<'q> QueryCall<'q> {
@@ -120,6 +121,7 @@ impl<'q> QueryCall<'q> {
             decl: &Q::QUERY,
             params,
             window,
+            limit: None,
         })
     }
 }
@@ -137,6 +139,9 @@ fn page<E>(
     matcher: &Matcher<'_>,
 ) -> Result<QueryPage<E>, Error> {
     let mut paging = Paging::new(pinned, matcher.decl, &call.params)?;
+    if let Some(limit) = call.limit {
+        paging.limit = paging.limit.min(limit.get());
+    }
     let after = match call.window {
         Window::First => None,
         Window::After(cursor) => Some(cursor::verify(

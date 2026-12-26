@@ -14,8 +14,7 @@ use crate::Error;
 /// spent, and whether its requester stopped it.
 ///
 /// [`map_ordered`](Self::map_ordered), [`speculate_ordered_waves`](Self::speculate_ordered_waves),
-/// [`reduce`](Self::reduce) and
-/// [`fork_join`](Self::fork_join) answer exactly what a serial run answers,
+/// [`reduce`](Self::reduce) answer exactly what a serial run answers,
 /// with the same ledger, under every [`ExecutionRequestPolicy`]. Parallel runs
 /// are speculative: each result is settled in serial order, and a piece whose
 /// charges a serial run could have refused differently runs again serially.
@@ -216,7 +215,7 @@ impl Work {
     }
 
     /// Commit the serial piece before exposing its result to any caller.
-    /// A reached unwind carries its charges through forks and nested scopes
+    /// A reached unwind carries its charges through ordered pieces and nested scopes
     /// until the enclosing ordered operation can name its input index.
     pub(crate) fn adopt<R, E: From<Error>>(
         &self,

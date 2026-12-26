@@ -49,7 +49,7 @@ pub enum FlightLook<K, V> {
     /// The caller leads the attempt: it fetches, then completes the ticket.
     Lead(FlightTicket<K>),
     /// Another caller leads: wait for it to complete, then look again.
-    Wait,
+    Wait(Landing<()>),
     /// The value held does not satisfy the caller, and the cooldown keeps
     /// it from fetching again yet.
     Unsatisfied,
@@ -91,6 +91,7 @@ enum Claim {
 
 /// One try of an aged flight's fetch.
 struct Attempt {
+    _leading: Leading,
     request: NodeId,
     token: CompletionToken,
     started: Tick,
@@ -109,6 +110,7 @@ struct Flight<V: GraphValue> {
     request: NodeId,
     /// When the latest fetch began.
     attempted_at: Option<Tick>,
+    landing: Landing<()>,
 }
 
 /// Values age: they serve until a max age, refresh, retry and cool down on
@@ -276,6 +278,7 @@ impl<V: GraphValue> Flight<V> {
             due,
             request,
             attempted_at: None,
+            landing: Landing::new(),
         })
     }
 
@@ -304,9 +307,11 @@ impl<V: GraphValue> Flight<V> {
         }
         if let Some(token) = started {
             self.attempted_at = Some(now);
+            self.landing = Landing::new();
             return Ok(FlightLook::Lead(FlightTicket {
                 key: (),
                 claim: Claim::Attempt(Attempt {
+                    _leading: self.landing.lead(),
                     request: self.request,
                     token,
                     started: now,
@@ -315,7 +320,7 @@ impl<V: GraphValue> Flight<V> {
         }
         Ok(match held {
             Some(value) if satisfies(&value) => FlightLook::Ready(value),
-            Some(_) | None if led => FlightLook::Wait,
+            Some(_) | None if led => FlightLook::Wait(self.landing.share()),
             Some(_) => FlightLook::Unsatisfied,
             None => FlightLook::Unavailable,
         })
@@ -343,7 +348,7 @@ fn keyed<K: Clone, V>(look: FlightLook<(), V>, key: &K) -> FlightLook<K, V> {
             claim: ticket.claim,
         }),
         FlightLook::Ready(value) => FlightLook::Ready(value),
-        FlightLook::Wait => FlightLook::Wait,
+        FlightLook::Wait(landing) => FlightLook::Wait(landing),
         FlightLook::Unsatisfied => FlightLook::Unsatisfied,
         FlightLook::Unavailable => FlightLook::Unavailable,
     }

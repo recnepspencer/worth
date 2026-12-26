@@ -73,8 +73,7 @@ pub struct LiveStats {
     /// per changed row, or every bucket held before or after a rebuild;
     /// always 0 for a view that is not grouped.
     pub last_buckets_touched: u64,
-    /// Work units the last evaluation spent folding: one per tree node it
-    /// re-reduced, so one over `k` changed rows of `N` spends `O(k log N)`.
+    /// Number of row contributions changed in the last evaluation.
     pub fold_work: u64,
     /// Whether the last evaluation rebuilt every row rather than moving
     /// the changed ones.

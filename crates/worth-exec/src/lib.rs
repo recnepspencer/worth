@@ -10,9 +10,7 @@
 //! nested operations share the request's worker lease and run inline when it
 //! is full. Every refusal is an [`ExecutionStop`], apart from any domain
 //! refusal: request stops are latched past callbacks that ignore them, and a
-//! [`nested`](Work::nested) scope's [`NestedBudgetStop`] stays local. A
-//! [`ReductionTree`] keeps a reduction over keyed partitions current in
-//! `O(log P)` per edit, bit-identical whatever the edit order or policy.
+//! [`nested`](Work::nested) scope's [`NestedBudgetStop`] stays local.
 //!
 //! ```
 //! use std::num::{NonZeroU64, NonZeroUsize};
@@ -37,26 +35,23 @@
 mod allowance;
 mod budget;
 mod cancellation;
+mod density;
 mod error;
-mod fork;
 mod kernel;
 mod lease;
 mod ledger;
 mod nested;
 mod ordered;
 mod pool;
-mod reduction;
 mod speculate;
 mod work;
 mod worker;
 
 pub use budget::{unbounded_budget, ExecutionBudget, ExecutionRequestPolicy};
-pub use cancellation::{uncancellable_token, CancellationSource, CancellationToken};
+pub use cancellation::{uncancellable_token, CancellationSource, CancellationToken, Notification};
+pub use density::DensityAdaptive;
 pub use error::{Error, ExecutionStop, NestedBudgetStop};
 pub use ledger::{ChargedBytes, WorkLedger};
 pub use pool::ExecPool;
-pub use reduction::{
-    CanonicalBytes, DensityAdaptive, PartitionId, Reduce, ReductionTree, Rereduced,
-};
 pub use work::{budget_of, issue_root_work, Work};
 pub use worker::BackgroundWorker;

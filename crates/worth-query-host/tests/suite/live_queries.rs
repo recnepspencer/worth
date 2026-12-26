@@ -1,7 +1,7 @@
 //! Live queries: a debounced one coalesces a burst of commits into one
 //! evaluation on the monotonic clock, a page and a fold each answer only what
 //! their principal observes and move when its authority does, a closed
-//! one refuses, and a fold re-reduces one tree path per changed row.
+//! one refuses, and a fold updates only changed contributions.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -127,7 +127,7 @@ fn a_closed_live_query_refuses_and_a_closing_home_stops_every_one() {
 }
 
 #[test]
-fn a_fold_re_reduces_one_tree_path_per_changed_row() {
+fn a_fold_updates_only_the_changed_contribution() {
     let (_clock, _home, editor) = clocked();
     let (ids, _) = editor
         .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
@@ -153,10 +153,7 @@ fn a_fold_re_reduces_one_tree_path_per_changed_row() {
     let value = refresh(&mut live);
     assert_eq!((value.sum, value.max), (1023 * 512 - 7 + 5000, Some(5000)));
     let edit = live.stats().fold_work;
-    assert!(
-        edit > 0 && edit <= 4 * 11,
-        "one O(log N) path: {edit} units"
-    );
+    assert_eq!(edit, 1);
     assert!(
         edit * 20 < built,
         "an edit costs a sliver of the build: {edit} of {built}"
@@ -304,3 +301,48 @@ fn the_projection_byte_budget_charges_visible_candidates_only() {
     );
 }
 mod routing;
+
+#[test]
+fn live_sums_clamp_only_after_opposite_values_cancel() {
+    let (_clock, _home, editor) = clocked();
+    let mut live = fold(&editor, Part::X);
+    for values in [
+        [i64::MAX, 1, -1],
+        [1, -1, i64::MAX],
+        [-1, i64::MAX, 1],
+        [1, i64::MAX, -1],
+    ] {
+        let mut ids = Vec::new();
+        let mut exact = 0_i128;
+        for value in values {
+            let id = editor
+                .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+                    w.insert(Part {
+                        x: value,
+                        ..part("same", 0, 1)
+                    })
+                })
+                .and_then(Acted::executed)
+                .unwrap()
+                .0;
+            ids.push((id, value));
+            exact += i128::from(value);
+            assert_eq!(
+                refresh(&mut live).sum,
+                i64::try_from(exact).unwrap_or(i64::MAX)
+            );
+        }
+        assert_eq!(fold(&editor, Part::X).folded().unwrap().sum, i64::MAX);
+        for (id, value) in ids {
+            editor
+                .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| w.delete(id))
+                .and_then(Acted::executed)
+                .unwrap();
+            exact -= i128::from(value);
+            assert_eq!(
+                refresh(&mut live).sum,
+                i64::try_from(exact).unwrap_or(i64::MAX)
+            );
+        }
+    }
+}

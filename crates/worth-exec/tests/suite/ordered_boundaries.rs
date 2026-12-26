@@ -19,30 +19,24 @@ fn widths() -> [ExecutionRequestPolicy; 3] {
 
 const BYTE: ChargedBytes = ChargedBytes::new(1);
 
-fn nested_fork(ceiling: u64, fail_left: bool, expected: Failure, units: u64, span: u64) {
+fn nested_map(ceiling: u64, fail_left: bool, expected: Failure, units: u64, span: u64) {
     for policy in widths() {
         let work = issue_root_work(
             policy,
             crate::budget(Some(ceiling), None),
             uncancellable_token(),
         );
-        // A singleton leaves helpers free for the inner fork even at width two.
+        // A singleton leaves helpers free for the inner map even at width two.
         let answer = work.map_ordered(&[()], |piece, _| {
             piece.nested(unbounded_budget(), |scope| {
-                scope.fork_join(
-                    |left| {
-                        left.charge(1, BYTE)?;
-                        if fail_left {
-                            return Err(Failure::Item(42));
-                        }
-                        Ok(())
-                    },
-                    |right| {
-                        right.charge(1, BYTE)?;
-                        assert_ne!(right.ledger().work_units(), 1, "right evaluator unwound");
-                        Ok(())
-                    },
-                )
+                scope.map_ordered(&[true, false], |child, &left| {
+                    child.charge(1, BYTE)?;
+                    if left && fail_left {
+                        return Err(Failure::Item(42));
+                    }
+                    assert!(left, "right evaluator unwound");
+                    Ok(())
+                })
             })
         });
         assert_eq!(answer, Err(expected), "{policy:?}");
@@ -61,12 +55,12 @@ fn nested_fork(ceiling: u64, fail_left: bool, expected: Failure, units: u64, spa
 
 #[test]
 fn a_failed_left_branch_suppresses_a_speculative_right_panic() {
-    nested_fork(2, true, Failure::Item(42), 1, 1);
+    nested_map(2, true, Failure::Item(42), 1, 1);
 }
 
 #[test]
 fn a_right_panic_after_a_speculative_charge_yields_to_the_serial_ceiling() {
-    nested_fork(
+    nested_map(
         1,
         false,
         Failure::Work(Error::WorkCeilingReached { ceiling: 1 }),
@@ -76,11 +70,11 @@ fn a_right_panic_after_a_speculative_charge_yields_to_the_serial_ceiling() {
 }
 
 #[test]
-fn a_reached_fork_panic_preserves_both_charges_and_the_longer_span() {
-    nested_fork(
+fn a_reached_map_panic_preserves_both_charges_and_the_longer_span() {
+    nested_map(
         2,
         false,
-        Failure::Work(Error::WorkerPanicked { index: 0 }),
+        Failure::Work(Error::WorkerPanicked { index: 1 }),
         2,
         1,
     );

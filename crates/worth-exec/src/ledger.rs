@@ -8,8 +8,7 @@ use crate::kernel::accrue;
 ///
 /// Charges made by one piece of work, and operations it runs one after
 /// another, add to both work and span. The pieces of one
-/// [`map_ordered`](crate::Work::map_ordered) level, or the two sides of a
-/// [`fork_join`](crate::Work::fork_join), add their work but only their
+/// [`map_ordered`](crate::Work::map_ordered) level add their work but only their
 /// longest span. Both follow from the structure of the operations alone,
 /// so under any [`ExecutionRequestPolicy`](crate::ExecutionRequestPolicy)
 /// the ledger of an operation is the ledger a serial run of it would keep,

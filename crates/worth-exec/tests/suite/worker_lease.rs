@@ -62,22 +62,22 @@ fn nested_maps_never_run_more_pieces_at_once_than_the_policy_allows() {
 }
 
 #[test]
-fn deeply_nested_forks_and_maps_finish_with_one_or_two_workers() {
+fn deeply_nested_maps_finish_with_one_or_two_workers() {
     fn tree(work: &Work, depth: u32) -> Result<u64, Error> {
         if depth == 0 {
             work.charge(1, ChargedBytes::ZERO)?;
             return Ok(1);
         }
-        let (left, right) = work.fork_join(|w| tree(w, depth - 1), |w| tree(w, depth - 1))?;
+        let first = work.map_ordered(&[depth, depth], |w, &d| tree(w, d - 1))?;
         let spread = work.map_ordered(&[depth, depth], |w, &d| tree(w, d - 1))?;
-        Ok(left + right + spread.iter().sum::<u64>())
+        Ok(first.iter().sum::<u64>() + spread.iter().sum::<u64>())
     }
     for workers in [1, 2] {
         let policy = ExecutionRequestPolicy::Automatic(workers.try_into().unwrap());
         let work = issue_root_work(policy, unbounded_budget(), uncancellable_token());
         assert_eq!(tree(&work, 6), Ok(4_096), "{workers} workers");
         assert_eq!(work.ledger().work_units(), 4_096);
-        // Each level's fork and map run their sides side by side, one after
+        // Each level's two maps run their sides side by side, one after
         // the other: the span doubles per level while the work quadruples.
         assert_eq!(work.ledger().span_units(), 64);
     }
