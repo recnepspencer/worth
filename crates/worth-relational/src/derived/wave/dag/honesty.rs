@@ -8,6 +8,7 @@ use super::{
 };
 use crate::derived::{signal, wave::Visible, Target};
 use crate::indexes::IndexSet;
+use crate::naming::{is_lineage_row, NameHolder, NameState, Record};
 use crate::rows::{directory_key, source_record, Edge, RowChange, RowKey, Scope, SystemCluster};
 use worth_exec::ChargedBytes;
 use worth_signal::SettledRead;
@@ -21,13 +22,8 @@ fn anchor(schema: &Schema, key: &RowKey) -> Result<EntityId, Error> {
         return Ok(if out { edge.from } else { edge.to });
     }
     // Automatic disclosure links are anchored on the emitted child.
-    Ok(
-        if schema.emitted(edge.to.table()) && !schema.emitted(edge.from.table()) {
-            edge.to
-        } else {
-            edge.from
-        },
-    )
+    let to_child = schema.emitted(edge.to.table()) && !schema.emitted(edge.from.table());
+    Ok(if to_child { edge.to } else { edge.from })
 }
 
 /// A ranked writer: its rank and root, and the root's partition. Ranks
@@ -160,9 +156,8 @@ impl DerivedState {
                 continue;
             };
             let reader = (rank, root);
-            let stage = schema
-                .ranked_stage(schema.numbered(target.0)?.output())
-                .ok_or(Error::Corrupt("missing reader stage"))?;
+            let stage_of = |n| Ok::<_, Error>(schema.ranked_stage(schema.numbered(n)?.output()));
+            let stage = stage_of(target.0)?.ok_or(Error::Corrupt("missing reader stage"))?;
             let mut check = |rows: &RowSpace, id, writer: Option<u16>| -> Result<(), Error> {
                 let Some(at) = writer else {
                     return Ok(());
@@ -208,17 +203,17 @@ impl DerivedState {
                     }
                 }
             }
+            // Tracked::visible admits a live holder by reading its directory
+            // and source in order. Only the name boundary publishes lineage.
+            // Keep point conflicts and any later explicit read of the holder.
+            let mut admitting = None;
             for read in self.graph.recorded_reads(node).map_err(signal)? {
                 match read {
                     SettledRead::Node { node: writer, .. } => {
                         let Some(t) = self.target_of(writer) else {
                             continue;
                         };
-                        check(
-                            after,
-                            t.1,
-                            schema.ranked_stage(schema.numbered(t.0)?.output()),
-                        )?;
+                        check(after, t.1, stage_of(t.0)?)?;
                         if let Some(&(r, id)) = members.get(&t)
                             && let Some(c) = cluster(after, id)?
                         {
@@ -230,8 +225,19 @@ impl DerivedState {
                         let owner = emitter(id.table());
                         if key.bundled() {
                             check(after, id, schema.ranked_stage(key.aspect()).max(owner))?;
+                        } else if is_lineage_row(&key) {
+                            admitting = before
+                                .get(&key)?
+                                .map(|row| Record::decode(row.cell()).map(|record| record.state))
+                                .transpose()?;
                         } else if key == directory_key(id) || key == source_record(id) {
-                            check(after, id, owner)?;
+                            let holder = NameHolder::Entity(id);
+                            if admitting != Some(NameState::Live { holder }) {
+                                check(after, id, owner)?;
+                            }
+                            if key == source_record(id) {
+                                admitting = None;
+                            }
                         }
                         conflicts.extend(points.get(&key).copied());
                     }

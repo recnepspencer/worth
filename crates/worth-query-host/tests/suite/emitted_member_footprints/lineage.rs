@@ -311,3 +311,35 @@ fn a_later_stage_reads_each_stud_a_moved_name_resolves_to() {
         assert_eq!(traced_output(&w, 2), length, "{plan}");
     }
 }
+
+#[test]
+fn resolving_a_name_does_not_mask_a_separate_existence_read_of_its_holder() {
+    let watched = Arc::<std::sync::OnceLock<(EntityName, EntityRef<Stud>)>>::default();
+    let input = watched.clone();
+    let home = builder(&RamDisk::new()).produce_rows::<Layout, Member>(move |r, id, rows| {
+        let bias = layout(r, id, rows)?;
+        if let Some(&(name, stud)) = input.get() {
+            assert_eq!(
+                r.resolve_name(name, NameSelection::Exact)?,
+                ResolvedName::Exact(stud.id())
+            );
+            if bias == 2 {
+                assert!(r.exists(stud)?);
+            }
+        }
+        Ok(bias)
+    });
+    let home = home
+        .produce::<Trace, Member>(|_, _| Ok(0))
+        .open()
+        .unwrap()
+        .0;
+    let w = setup_in(home, &["a:5=s", ""]);
+    let stud = w.stud("a");
+    let name = w.s.pin().unwrap().name_of(stud.id()).unwrap().unwrap();
+    watched.set((name, stud)).unwrap();
+    let resolve = w.edit(&[(1, Edit::Bias(1))]).unwrap();
+    let exists = w.edit(&[(1, Edit::Bias(2))]).unwrap();
+    assert_eq!(resolve.derived().dag_nodes_executed, 1);
+    assert_eq!(exists.derived().dag_nodes_executed, 2);
+}
