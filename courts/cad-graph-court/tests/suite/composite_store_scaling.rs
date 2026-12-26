@@ -2,11 +2,14 @@
 //! large-batch commit + `Home::checkpoint` + cold-open small-read pattern on
 //! real `FsMedia` with co-disclosure edges, indexes, and derived outputs.
 
+mod index_stats;
+
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use cad_graph_court::allocations_during;
+use index_stats::page_index_stats;
 use worth_query_decl::{
     worth_program, BoundedString, BranchAuthorization, EntityRef, InlineBytes, RebacPolicy,
     WorthAction, WorthBinaryValue, WorthManagedIndex, WorthProducer, WorthQuery, WorthSchema,
@@ -169,36 +172,6 @@ fn dir_size(path: &Path) -> u64 {
             })
             .sum()
     })
-}
-
-fn page_index_stats(dir: &Path) -> (u64, u64, u64, u64, u64) {
-    let entry = fs::read_dir(dir.join("pages"))
-        .unwrap()
-        .flatten()
-        .find(|e| e.file_name().to_string_lossy().starts_with("index-"))
-        .unwrap();
-    let bytes = fs::read(entry.path()).unwrap();
-    assert_eq!(&bytes[..8], b"WRSTPIX2");
-    let count = u64::from_le_bytes(bytes[8..16].try_into().unwrap());
-    let roots_bytes = u32::from_le_bytes(bytes[36..40].try_into().unwrap()) as usize;
-    let (mut pos, mut live, mut free, mut payload) = (60 + roots_bytes, 0u64, 0u64, 0u64);
-    let mut rem = count as usize;
-    while rem > 0 {
-        let n = rem.min(8);
-        for _ in 0..n {
-            let ls = u32::from_le_bytes(bytes[pos + 8..pos + 12].try_into().unwrap());
-            pos += 24;
-            if ls & (1 << 31) == 0 {
-                free += 1;
-            } else {
-                live += 1;
-                payload += u64::from(ls & !(1 << 31));
-            }
-        }
-        pos += 4;
-        rem -= n;
-    }
-    (bytes.len() as u64, count, live, free, payload)
 }
 
 fn scratch(name: &str) -> PathBuf {

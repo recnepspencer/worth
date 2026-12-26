@@ -186,7 +186,7 @@ rules on every PR. The 20 core packages appear in guard order. Each arrow lists 
  7 worth-signal      ← id, ptree, exec
  8 worth-store       ← id
  9 worth-authz       ← id, value, ptree
-10 worth-schema      ← id, value, ptree, authz, merge
+10 worth-schema      ← id, value, ptree, authz
 11 worth-relational  ← id, value, ptree, exec, merge, signal, store, authz, schema
 12 worth-home        ← id, value, ptree, exec, merge, signal, store, authz, relational
 13 worth-macros      ← id                      (the only proc-macro crate)
@@ -855,12 +855,15 @@ Inspection never publishes a revision or wakes subscribers.
   `Frame`: `Reset`, `Delta`, `Pending { until }` or `Quiet`.
 - `HomeConfig::execution_budget` bounds one evaluation. The work ledger
   charges each disclosed candidate and its fixed projection slots before
-  projection, then each tree node reduced for ranking and folding. The
+  projection, then each ranked insertion or removal and each changed fold contribution. The
   spine enumerates visible ids before this accounting. A budget refusal
   leaves the last delivered frame intact and the next poll rebuilds.
 - `Pace` is `immediate`, `debounce` or `throttle`, all on the home's clock.
 - `.fold(field)` keeps a `count`/`sum`/`min`/`max` `Aggregate` of an integer
-  or counter field current. Each changed row costs `O(log N)` to re-reduce.
+  or counter field current. An ordered map holds the rows in page order.
+  Each bucket keeps a count, an exact `i128` sum and an ordered multiset of
+  integer values for the extrema. Only the published sum clamps to `i64`.
+  Each changed row costs `O(log N)` to update.
   `.group_by(key).fold(field)` keeps one per disclosed key value instead:
   a changed row touches at most its old and new bucket, and a frame tells
   `GroupDelta::Upsert`/`Remove` for the buckets whose fold changed. It
@@ -1162,12 +1165,36 @@ A verified checkpoint supplies the exact cut, authority clock floor, source
 epoch and initial continuity digest. Page rehydration preserves the original
 Home and secret bindings. The manifest moves to `Replica` after the pages,
 object inventory and their names are durable. For each successor the receiver
-checks the predecessor, frame, stamp, digest and exact dependency inventory.
-It validates replay privately, syncs the objects, records a prepared successor,
-appends the original bytes to its one WAL, syncs and certifies the new prefix.
-A complete prepared frame can survive loss of the final manifest replacement.
-A torn unacknowledged tail can be retried. Damage below the certified point
-fails recovery. Conflicting histories quarantine the destination.
+checks the predecessor, frame, stamp, digest and exact dependency inventory,
+streams any missing blob chunks directly into a leased upload on its own
+`BlobStore` (zero scratch-archive restaging; already-present chunks write 0
+bytes; `have/need` inventory exchange over `BlobTransferOffer` /
+`BlobTransferNeed` transfers 0 wire bytes for already-present chunks), validates
+replay privately, appends the original frame bytes to its WAL, syncs, and
+advances the manifest in a **single** atomic replacement. An uncommitted WAL
+tail past the manifest's `durable_through` is trimmed cleanly on restart,
+conflicting histories quarantine the destination, and damage below the certified
+point fails recovery.
+
+Replicas also run the ordinary copy-on-write page-index checkpoint and WAL
+retirement path (`ReplicaConfig::checkpoint_every_records`, default 1,024,
+applied automatically inside `Replica::apply` via closure-scoped
+`ReplicaStore::checkpoint_state`). Each replica checkpoint seals the WAL,
+flushes dirty copy-on-write 4 KiB index blocks, and advances the replica's
+continuity `base`, `checkpoint_lsn`, `wal_first_segment`, `page_index`, and
+roots atomically in one manifest update before deleting retired WAL segments
+strictly at or below the new continuity base.
+
+Ordinary `Store::checkpoint` uses copy-on-write 4 KiB index blocks (`WRSTPIX3`:
+`WIBL` 128-slot leaves and `WIBI` 128-way internal blocks in
+`pages/blocks-<arena>.dat`, external child records in
+`pages/children-<arena>.dat`, and a `<= 4 KiB` root in `pages/index-<gen>`).
+Under the page mutex, a checkpoint snapshots only the dirty overlay and dirty
+frame handles; all slot write-back, fsync, CoW block encoding (`O(changed_blocks)`),
+and manifest publication execute outside the page mutex so frame-cache reads
+never stall during sync. Full reachability reclamation, arena compaction, and
+`pages/slots.dat` tail truncation run in an explicit maintenance pass
+(`Store::reclaim_pages` / `HomeStorage::reclaim_pages`).
 
 Relational recovery uses the same `replay_prefix` as writer recovery.
 Publication replaces the point, authority time and immutable root together.
@@ -1182,7 +1209,7 @@ base on fresh media and never delays a writer.
 | Layer | Mechanism | Scope on `master` |
 |---|---|---|
 | **1. Inline Verus kernels** | Each kernel is the production Rust body itself, proved in place. Plain `cargo` compiles the exact code Verus proves. `kernel_suite.py mutants` plants body mutations and requires Verus to refuse each one. | 9 kernels: `value_codec`, `ptree_plan`, `exec`, `merge`, `signal`, `store`, `authz`, `relational`, `query_host` |
-| **2. Lean 4 theorems** | `run_lean.py` sweeps every declaration for `sorry` and non-standard axioms, and checks each theorem in `theorems.json` against the kernel's type. Each project's `mutants.py` changes one rule and requires `lake build` to fail. Rust tests replay the Lean conformance vectors. | `authz` (ReBAC reachability, early exit, field non-interference, branch/data separation), `relational` (commit exactness, persistent naming, structural tree diff, entity bundles), `store` (reclamation, sealed WAL receipts, budget envelope), `exec_determinism` (ordered map and wave settlement), `signal_equiv`, `secret_custody`, `HostSoundness`, `SsoSoundness` (hybrid signatures, purpose attenuation, single-use step-up, indistinguishable refusals), `AdmissionSoundness` (plugin view non-interference, monotonic ingress, staging quarantine, fenced admission), `live_footprint` (live wakes, sparse patches, grouped folds), `composition/*` |
+| **2. Lean 4 theorems** | `run_lean.py` sweeps every declaration for `sorry` and non-standard axioms, and checks each theorem in `theorems.json` against the kernel's type. Each project's `mutants.py` changes one rule and requires `lake build` to fail. Rust tests replay the Lean conformance vectors. | `authz` (ReBAC reachability, early exit, field non-interference, branch/data separation), `relational` (commit exactness, persistent naming, structural tree diff, entity bundles), `store` (reclamation, sealed WAL receipts, budget envelope, CoW index-block crash recovery & replica WAL-retirement safety), `exec_determinism` (ordered map and wave settlement), `signal_equiv`, `secret_custody`, `HostSoundness`, `SsoSoundness` (hybrid signatures, purpose attenuation, single-use step-up, indistinguishable refusals), `AdmissionSoundness` (plugin view non-interference, monotonic ingress, staging quarantine, fenced admission), `live_footprint` (live wakes, sparse patches, grouped folds), `composition/*` |
 | **3. Quint models** | Apalache refutes every planted mutant within a step bound. Witness scenarios rule out vacuous invariants. Rust suites record ITF traces from real homes, and the trace models replay them. | host session lifecycle, store (blob GC, double-crash recovery, unified checkpoint), relational (semantic git, workspace undo), ReBAC, async/temporal lifecycle, effect ownership, restore after revocation, whole-system lifecycle |
 | **4. DST + twin worlds** | `courts/dst-court` drives the real public APIs through long seeded sequences with injected faults, and checks an independent oracle after each step. `certify` runs twin worlds that differ only in what the reader may not see. | ptree, store, merge, exec/signal, authz, clock, cross-branch, relational home, derived completeness, indexes and text corpora, effect custody, restored access, host session, governance |
 
@@ -1670,7 +1697,8 @@ so an email claim cannot choose it. The callback is an `async_protocol_route`
 that reaches providers through the embedding service's transport. One
 `Signal::request` per issuer fetches discovery and keys for every waiting
 sign-in, deferred `.at` the moment the keys age out, so the cache needs no
-thread and moves only with the home's clock. Admission rechecks the
+thread and moves only with the home's clock. A waiter releases the flight
+table and sleeps until its attempt lands, its token stops or 30 seconds pass. Admission rechecks the
 principal's standing under the lock SCIM deactivation takes, and
 deactivation signs the principal out everywhere, so a sign-in that was
 waiting on the provider while SCIM offboarded its user does not stand.
@@ -1702,8 +1730,13 @@ panics costs its own connection a `500`. Each one counts against
 `max_concurrent_requests` until it returns, so it must check its token
 between blocking calls.
 
-GET reads the disclosed page. The optional `?params=` value is base64url
-JSON without padding. POST uses JSON. A keyed action binds the principal,
+GET returns a JSON object with `rows` and `next_cursor`. The last page
+has a null cursor. Send the signed, unpadded base64url value as `cursor` on
+the same query with the same `params` (unpadded base64url JSON). Each
+page checks disclosure again. A `limit` from 1 through 1000 can narrow
+the declared page size (100 by default). Invalid or foreign cursors and
+invalid limits return HTTP 400. The ETag covers the disclosed rows.
+Live streams use a separate resume cursor. POST uses JSON. A keyed action binds the principal,
 route, action, subject, canonical input and optional precondition. A replay
 acknowledges the earlier commit without inventing its return value.
 `conditional_action` checks the strong ETag in each transaction attempt.

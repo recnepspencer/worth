@@ -356,7 +356,7 @@ impl<P: WorthProgram> HomeBuilder<P> {
         crate::ReadReplica::open(
             self.source,
             config,
-            self.config.home,
+            self.config.engine.id(),
             &program,
             lowered,
             site,

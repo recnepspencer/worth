@@ -38,7 +38,17 @@ impl Quarantine {
                 disposition: IntakeDisposition::Rejected { .. },
                 ..
             } => "rejected",
-            _ => "none",
+            JobStatus::Pending
+            | JobStatus::Running { .. }
+            | JobStatus::Cancelling { .. }
+            | JobStatus::Cancelled { .. }
+            | JobStatus::Completed { .. }
+            | JobStatus::IntakeSettled {
+                disposition: IntakeDisposition::Waiting,
+                ..
+            }
+            | JobStatus::RefusedAuthority { .. }
+            | JobStatus::DeadLettered { .. } => "none",
         })
     }
 

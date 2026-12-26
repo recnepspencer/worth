@@ -264,7 +264,7 @@ fn reply_admission_reconcile_recovers_confirmation_after_crash_on_probe_exhauste
             )
             && let Ok(mut worker) = replies.serve(home.worker()).build()
         {
-            let _ = worker.drain_due();
+            drop(worker.drain_due());
             drop((worker, replies, ingress, home));
         }
         disk.crash();

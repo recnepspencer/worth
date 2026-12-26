@@ -5,7 +5,7 @@
 //! handed are admitted against what it follows.
 
 use worth_query_decl::{
-    BoundedString, ChangedKey, EntityId, Error, FieldDecl, Follow, FollowDirection, KeyChange,
+    BoundedString, ChangedKey, ChangedRow, EdgeDirection, EntityId, Error, FieldDecl, Follow,
     RelationDecl, RuleDecl, Scope, ScopeKey, ScopeRows, StoredRow, Value, Violation, WorthEntity,
     WorthInvariant, WorthRelation, WorthRow, WorthSchema,
 };
@@ -167,7 +167,7 @@ fn milestone(slot: u64, reached: bool) -> StoredRow {
 
 /// `rule` over `row`, the scope chosen from its own key.
 fn decide(rule: RuleDecl, row: StoredRow) -> Result<(), Error> {
-    let scope = rule.prepare(&KeyChange::new(row.entity(), SCOPE))?;
+    let scope = rule.prepare(&ChangedRow::new(row.entity(), SCOPE))?;
     rule.check(scope, &[row], None)
 }
 
@@ -190,14 +190,14 @@ fn a_rule_lists_each_relation_it_follows_with_the_neighbours_entity() {
     let hops: Vec<_> = follow.hops().collect();
     assert_eq!(hops.len(), 1, "one hop");
     assert_eq!(hops[0].relation(), "plan.blocked_by");
-    assert_eq!(hops[0].direction(), FollowDirection::Targets);
+    assert_eq!(hops[0].direction(), EdgeDirection::Out);
     assert_eq!(
         (follow.neighbor(), follow.neighbor_table()),
         ("plan.task", Task::ENTITY.table())
     );
     let back = RuleDecl::of::<MilestoneReached>().follows();
     let first = back[0].hops().next().map(|hop| hop.direction());
-    assert_eq!(first, Some(FollowDirection::Sources));
+    assert_eq!(first, Some(EdgeDirection::In));
     assert_eq!(back[0].neighbor(), "plan.task");
 }
 
@@ -244,7 +244,7 @@ fn a_read_along_an_unfollowed_relation_or_past_one_hop_is_refused_closed() {
     refused(
         decide(RuleDecl::of::<MilestoneReached>(), both_done),
         "plan.milestone_reached",
-        "`plan.blocked_by` Targets without following it",
+        "`plan.blocked_by` Out without following it",
     );
 }
 
@@ -286,6 +286,6 @@ fn a_same_named_relation_reaching_another_entity_is_refused_closed() {
     refused(
         decide(RuleDecl::of::<ReadsSpoofed>(), blocked),
         "plan.reads_spoofed",
-        "`plan.blocked_by` Targets without following it",
+        "`plan.blocked_by` Out without following it",
     );
 }

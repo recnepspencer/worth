@@ -170,7 +170,7 @@ fn drive(op: FrontDoorOp, world: &World, session: &Session<Cad>) -> Outcome {
             )
         }
         FrontDoorOp::Compute => {
-            outcome(session.compute_job("court", super::fixture::budget(1_000, u64::MAX)))
+            outcome(session.compute_job(super::fixture::budget(1_000, u64::MAX)))
         }
         FrontDoorOp::Gesture => outcome(session.begin_gesture()),
         FrontDoorOp::Branches => outcome(session.branches().create("court")),

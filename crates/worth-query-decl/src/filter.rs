@@ -1,8 +1,6 @@
 //! Post-disclosure `where` filters written in the expression language,
 //! lowered into `worth-authz`'s disclosed-row predicate seam.
 
-use std::sync::Arc;
-
 use worth_authz::{Error, RowFilter};
 use worth_expr::{
     AdmittedExpression, CompiledExpression, ExpressionInputs, ExpressionProfile, ExpressionSchema,
@@ -19,10 +17,8 @@ use worth_value::Value;
 /// whether a row matches depends only on what the audience observes of it.
 #[derive(Clone, Debug)]
 pub struct ExpressionFilter {
-    program: CompiledExpression,
-    schema: ExpressionSchema,
+    expression: BoundExpression,
     operands: Vec<(String, usize)>,
-    profile: ExpressionProfile,
 }
 
 impl ExpressionFilter {
@@ -50,34 +46,18 @@ impl ExpressionFilter {
             })
             .collect::<Result<_, _>>()?;
         Ok(Self {
-            program: expression.compile(),
-            schema: schema.clone(),
+            expression: BoundExpression::new(expression, schema.clone()),
             operands,
-            profile: ExpressionProfile::interactive(),
         })
     }
 
-    /// Evaluates under `profile`'s limits instead of the interactive ones.
-    #[must_use]
-    pub fn with_profile(mut self, profile: ExpressionProfile) -> Self {
-        self.profile = profile;
-        self
-    }
-
-    /// Whether the operands' values, in binding order, satisfy the
-    /// expression.
     fn evaluate(&self, values: &[&Value]) -> Result<bool, Error> {
-        let mut inputs = ExpressionInputs::builder(&self.schema);
-        for ((operand, _), value) in self.operands.iter().zip(values) {
-            inputs = inputs
-                .bind(operand, operand_value(operand, value)?)
-                .map_err(expression_error)?;
-        }
-        let result = self
-            .program
-            .evaluate(&inputs.build(), &self.profile)
-            .into_result()
-            .map_err(expression_error)?;
+        let result = self.expression.evaluate(
+            self.operands
+                .iter()
+                .zip(values)
+                .map(|((name, _), value)| (name.as_str(), BoundExpression::scalar(name, value))),
+        )?;
         result.as_bool().ok_or(Error::FilterNotBoolean)
     }
 }
@@ -111,30 +91,48 @@ fn expression_error(error: worth_expr::Error) -> Error {
     Error::Expression(error.to_string())
 }
 
-/// The expression value of a stored value, for the kinds the expression
-/// language reads.
-pub(crate) fn operand_value(operand: &str, value: &Value) -> Result<ExpressionValue, Error> {
-    let converted = match value {
-        Value::Bool(value) => ExpressionValue::bool(*value),
-        Value::Int(value) => ExpressionValue::integer(i128::from(*value)),
-        Value::UInt(value) => ExpressionValue::integer(i128::from(*value)),
-        Value::Float(value) => ExpressionValue::float64(*value).map_err(expression_error)?,
-        Value::Decimal(value) => ExpressionValue::decimal(**value),
-        Value::Text(value) => ExpressionValue::string(Arc::clone(value)),
-        Value::Bytes(value) => ExpressionValue::bytes(value.as_bytes()),
-        Value::Date(value) => ExpressionValue::date(*value),
-        other @ (Value::BigInt(_)
-        | Value::Timestamp(_)
-        | Value::Entity(_)
-        | Value::Name(_)
-        | Value::Blob(_)
-        | Value::Secret(_)
-        | Value::Stamp(_)) => {
-            return Err(Error::FilterOperandKind {
-                operand: operand.to_owned(),
-                kind: other.kind(),
-            })
+/// A compiled expression and the schema against which its operands bind.
+#[derive(Clone, Debug)]
+pub(crate) struct BoundExpression {
+    program: CompiledExpression,
+    schema: ExpressionSchema,
+}
+impl BoundExpression {
+    pub(crate) fn admit(
+        draft: &worth_expr::ExpressionDraft,
+        schema: &ExpressionSchema,
+        expected: Option<&ExpressionType>,
+    ) -> Result<AdmittedExpression, worth_expr::Error> {
+        let profile = ExpressionProfile::interactive();
+        let catalog = worth_expr::ExpressionFunctionCatalog::builder(schema, profile).build();
+        match expected {
+            Some(ty) => draft.admit_as(schema, &catalog, profile, ty),
+            None => draft.admit(schema, &catalog, profile),
         }
-    };
-    Ok(converted)
+    }
+    pub(crate) fn new(expression: &AdmittedExpression, schema: ExpressionSchema) -> Self {
+        Self {
+            program: expression.compile(),
+            schema,
+        }
+    }
+    pub(crate) fn scalar(name: &str, value: &Value) -> Result<ExpressionValue, Error> {
+        ExpressionValue::from_value(value).map_err(|_| Error::FilterOperandKind {
+            operand: name.to_owned(),
+            kind: value.kind(),
+        })
+    }
+    pub(crate) fn evaluate<'a>(
+        &self,
+        values: impl IntoIterator<Item = (&'a str, Result<ExpressionValue, Error>)>,
+    ) -> Result<ExpressionValue, Error> {
+        let mut inputs = ExpressionInputs::builder(&self.schema);
+        for (name, value) in values {
+            inputs = inputs.bind(name, value?).map_err(expression_error)?;
+        }
+        self.program
+            .evaluate(&inputs.build(), &ExpressionProfile::interactive())
+            .into_result()
+            .map_err(expression_error)
+    }
 }

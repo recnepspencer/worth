@@ -60,10 +60,6 @@ impl Lookups {
                 invalid_probe.set(true);
                 unsupported(name)
             })?;
-            let direction = match direction {
-                worth_query_decl::FollowDirection::Sources => worth_relational::WalkDirection::In,
-                worth_query_decl::FollowDirection::Targets => worth_relational::WalkDirection::Out,
-            };
             (read.before)(*kind, id, direction).ok_or_else(|| unsupported(name))
         };
         let readers = Some(worth_query_decl::GateReads {

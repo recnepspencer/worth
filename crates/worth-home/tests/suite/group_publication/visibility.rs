@@ -2,9 +2,8 @@
 //! assignment of a strict record and its coverage.
 use super::*;
 use crate::suite::{effect_ledger, fixture::on};
-use worth_home::{DeleteNote, ForkNote, RecordChange};
+use worth_home::{DeleteNote, ForkNote};
 use worth_relational::{DriverOutcome, DurabilityPolicy, EffectState};
-use worth_value::BlobRef;
 
 fn setup() -> (Home, Arc<GatedMedia>, Arc<Gate>) {
     let gate = Arc::new(Gate::default());
@@ -64,7 +63,7 @@ fn wait_pending(home: &Home, count: usize) {
 }
 
 #[test]
-fn closed_operations_publish_their_indexes_with_their_branch_and_checkpoint() {
+fn closed_operations_publish_their_indexes_with_their_branch() {
     for fail in [false, true] {
         let (home, media, gate) = setup();
         let durable = DurabilityPolicy::PowerLossDurable;
@@ -72,9 +71,6 @@ fn closed_operations_publish_their_indexes_with_their_branch_and_checkpoint() {
             .fork(MAIN, durable, ForkNote::Name("old".into()))
             .unwrap();
         let spare = home.fork(MAIN, durable, ForkNote::None).unwrap();
-        let id = home.blobs().put(b"x").unwrap().to_bytes();
-        let state = BlobRef::new(id, id, 1);
-        let job = [1; 32];
         let leader = pause(&home, &gate);
         let owner = home.clone();
         let fork = spawn(move || owner.fork(spare, durable, ForkNote::Name("next".into())));
@@ -82,16 +78,9 @@ fn closed_operations_publish_their_indexes_with_their_branch_and_checkpoint() {
         let owner = home.clone();
         let delete = spawn(move || owner.delete_branch(old, None, DeleteNote::Name("old".into())));
         wait_pending(&home, 3);
-        let owner = home.clone();
-        let put = spawn(move || owner.change_records(RecordChange::PutCheckpoint { job, state }));
-        wait_pending(&home, 4);
-        let owner = home.clone();
-        let remove = spawn(move || owner.change_records(RecordChange::RemoveCheckpoint { job }));
-        wait_pending(&home, 5);
         let before = home.home_records().unwrap();
         assert_eq!(before.named_branch("old").unwrap(), Some(old));
         assert_eq!(before.named_branch("next").unwrap(), None);
-        assert_eq!(before.compute_checkpoint(&job).unwrap(), None);
         if fail {
             media.fail_next(MediaOp::Sync, Storage::Crashed);
         }
@@ -99,24 +88,18 @@ fn closed_operations_publish_their_indexes_with_their_branch_and_checkpoint() {
         let result = leader.finish("leader");
         let fork = fork.finish("fork");
         let delete = delete.finish("delete");
-        let put = put.finish("put");
-        let remove = remove.finish("remove");
         let after = home.home_records().unwrap();
         assert_eq!(before.named_branch("old").unwrap(), Some(old));
-        assert_eq!(after.compute_checkpoint(&job).unwrap(), None);
         if fail {
             assert!(matches!(result, CommitOutcome::Indeterminate(_)));
             assert!(matches!(fork, Err(Error::OutcomeUnknown(_))));
-            for outcome in [delete, put, remove] {
-                assert!(matches!(outcome, Err(Error::OutcomeUnknown(_))));
-            }
+            assert!(matches!(delete, Err(Error::OutcomeUnknown(_))));
             assert_eq!(after.named_branch("old").unwrap(), Some(old));
             assert_eq!(after.named_branch("next").unwrap(), None);
         } else {
             assert!(result.is_committed());
             let next = fork.unwrap();
             assert!(delete.unwrap().changed());
-            assert_eq!(put.unwrap().lsn() + 1, remove.unwrap().lsn());
             assert_eq!(
                 after.branch_names().unwrap(),
                 vec![("next".to_string(), next)]
@@ -143,7 +126,6 @@ fn raw_transaction_writes_cannot_replace_or_erase_registry_rows() {
         ("worth.host.history-line", b"\0index"),
         ("worth.host.history-boundary", b""),
         ("worth.host.bookmark", b"\0index"),
-        ("worth.host.compute-checkpoint", &[3; 32]),
     ] {
         let id = worth_home::HomeRecords::record_id(space, key);
         assert!(tx.put_record(id, vec![Value::UInt(0)]).is_err(), "{space}");

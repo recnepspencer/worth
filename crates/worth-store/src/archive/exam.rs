@@ -96,9 +96,7 @@ impl BackupArchive {
         self.send_inventory(ns, count, &mut output)
     }
 
-    /// Reads a packed base from `src` to its end, staging its objects and
-    /// the verified blob store in `scratch`.
-    pub(crate) fn unpack_base(
+    pub(super) fn unpack_base_scratch(
         src: &mut dyn Read,
         limits: RecoveryLimits,
         scratch: Scratch<'_>,
@@ -111,29 +109,18 @@ impl BackupArchive {
             tag: None,
         };
         let base = input.base(&archive)?;
-        archive.unpack_inventory(&hex(&base.id.attempt), base.parts, src, limits)?;
-        archive.verify_base_in(base.id, limits, scratch)
-    }
-
-    pub(super) fn unpack_inventory(
-        &self,
-        ns: &str,
-        count: u64,
-        src: &mut dyn Read,
-        limits: RecoveryLimits,
-    ) -> Result<(), Error> {
-        check(count, limits.max_parts)?;
-        let mut input = Input {
+        check(base.parts, limits.max_parts)?;
+        let mut inv = Input {
             src: &mut *src,
             left: limits.max_bytes,
-            objects: count + 1,
+            objects: base.parts + 1,
             tag: None,
         };
-        input.receive_inventory(self, ns, count)?;
+        inv.receive_inventory(&archive, &hex(&base.id.attempt), base.parts)?;
         if !matches!(src.read(&mut [0]), Ok(0)) {
             return Err(bad("trailing inventory objects"));
         }
-        Ok(())
+        archive.verify_base_into(base.id, limits, None, scratch)
     }
 
     fn send_inventory(&self, ns: &str, count: u64, out: &mut Output<'_>) -> Result<(), Error> {

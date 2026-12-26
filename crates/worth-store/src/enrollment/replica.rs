@@ -1,6 +1,6 @@
-//! The replica suffix of the single store manifest. The checkpoint is
-//! immutable. A prepared successor lets recovery recognize a complete
-//! append whose final manifest publication lost the race with a crash.
+//! The replica suffix of the single store manifest. Each imported record
+//! commits in one atomic manifest publish after its blobs and WAL frame are
+//! durable; periodic checkpoints advance `base` and retire covered WAL segments.
 use crate::little_endian::{LeReader, LeWriter};
 use crate::Error;
 use worth_id::{AuditStream, HomeId};
@@ -72,10 +72,12 @@ pub(crate) enum Role {
 pub(crate) struct ReplicaEnrollment {
     pub binding: ReplicaBinding,
     pub role: Role,
+    /// Original base installation seed identity (immutable after install).
+    pub installed: ReplicaPoint,
+    /// Moving checkpoint continuity base (advances on periodic WAL-retiring checkpoints).
     pub base: ReplicaPoint,
     pub durable: ReplicaPoint,
     pub token: Digest,
-    pub prepared: Option<(ReplicaPoint, Digest)>,
 }
 impl ReplicaEnrollment {
     pub(crate) fn encode(self, out: &mut LeWriter) {
@@ -92,13 +94,10 @@ impl ReplicaEnrollment {
         .u64(b.generation)
         .bytes(&b.channel)
         .bytes(&b.authority);
+        self.installed.write(out);
         self.base.write(out);
         self.durable.write(out);
         out.bytes(&self.token);
-        if let Some((point, token)) = self.prepared {
-            point.write(out);
-            out.bytes(&token);
-        }
     }
     pub(crate) fn decode(
         input: &mut LeReader<'_>,
@@ -121,33 +120,28 @@ impl ReplicaEnrollment {
             channel: input.array()?,
             authority: input.array()?,
         };
+        let installed = ReplicaPoint::read(input)?;
         let base = ReplicaPoint::read(input)?;
         let durable = ReplicaPoint::read(input)?;
         let token = input.array()?;
-        let prepared = if input.rest().is_empty() {
-            None
-        } else {
-            Some((ReplicaPoint::read(input)?, input.array()?))
-        };
-        if base.lsn != cut
+        if installed.lsn > base.lsn
+            || base.lsn != cut
             || durable.lsn != through
             || cut > through
+            || installed.epoch > base.epoch
             || base.epoch > durable.epoch
             || durable.epoch > epoch
-            || (role == Role::InstallingReplica) != (cut == 0)
-            || prepared.is_some_and(|(next, _)| {
-                through.checked_add(1) != Some(next.lsn) || next.epoch != epoch
-            })
+            || (role == Role::InstallingReplica) != (cut == 0 && installed.lsn == 0)
         {
             return Err(Error::corrupt("manifest", 0, "invalid imported prefix"));
         }
         Ok(Self {
             binding,
             role,
+            installed,
             base,
             durable,
             token,
-            prepared,
         })
     }
 }

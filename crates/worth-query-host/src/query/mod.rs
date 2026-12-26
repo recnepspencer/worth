@@ -101,6 +101,7 @@ pub(crate) struct QueryCall<'q> {
     decl: &'q QueryDecl,
     params: Vec<QueryParam>,
     window: Window<'q>,
+    pub(crate) limit: Option<std::num::NonZeroUsize>,
 }
 
 impl<'q> QueryCall<'q> {
@@ -120,6 +121,7 @@ impl<'q> QueryCall<'q> {
             decl: &Q::QUERY,
             params,
             window,
+            limit: None,
         })
     }
 }
@@ -137,6 +139,9 @@ fn page<E>(
     matcher: &Matcher<'_>,
 ) -> Result<QueryPage<E>, Error> {
     let mut paging = Paging::new(pinned, matcher.decl, &call.params)?;
+    if let Some(limit) = call.limit {
+        paging.limit = paging.limit.min(limit.get());
+    }
     let after = match call.window {
         Window::First => None,
         Window::After(cursor) => Some(cursor::verify(
@@ -179,7 +184,7 @@ impl Paging {
         let keys = order_keys(decl);
         Ok(Self {
             binding: binding(pinned, decl, params, &keys)?,
-            order: order(decl),
+            order: decl.row_order(),
             limit: (decl.row_limit())
                 .map_or(DEFAULT_LIMIT, worth_id::u32_to_usize)
                 .max(1),
@@ -223,13 +228,6 @@ fn order_keys(decl: &QueryDecl) -> Vec<(usize, SortDirection)> {
         .collect()
 }
 
-/// The order `decl` ranks its rows in.
-pub(crate) fn order(decl: &QueryDecl) -> RowOrder {
-    (order_keys(decl).into_iter()).fold(RowOrder::new(), |order, (field, direction)| {
-        order.then_by(field, direction)
-    })
-}
-
 /// The disclosed field `field` of a row's `slots`; the slots are laid
 /// out from the row's declared fields, which every condition and order
 /// key names, so a field past them reads as absent only in a dead branch.
@@ -268,7 +266,7 @@ fn binding(
                 .chain([u8::from(*direction == SortDirection::Descending)])
         })
         .collect();
-    let home = pinned.core.config.home.to_bytes();
+    let home = pinned.core.config.engine.id().to_bytes();
     let branch = pinned.branch().get().to_le_bytes();
     let filter = decl.filter_source().unwrap_or("").as_bytes();
     Ok(Binding::new(&[

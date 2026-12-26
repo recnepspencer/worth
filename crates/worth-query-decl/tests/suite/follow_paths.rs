@@ -6,7 +6,7 @@
 //! scope cannot read the prior image available to changed-row checks.
 
 use worth_query_decl::{
-    ChangedKey, EntityId, Error, FieldDecl, Follow, FollowPath, KeyChange, Prior, ProgramDecl,
+    ChangedKey, ChangedRow, EntityId, Error, FieldDecl, Follow, FollowPath, Prior, ProgramDecl,
     ProgramParts, RelationDecl, Row, RuleDecl, Scope, ScopeKey, ScopeRows, StoredRow, Value,
     Violation, WorthEntity, WorthInvariant, WorthRelation, WorthRow, WorthSchema,
 };
@@ -210,7 +210,7 @@ fn project(slot: u64, archived: bool) -> StoredRow {
 }
 
 fn decide(rule: RuleDecl, row: StoredRow) -> Result<(), Error> {
-    let scope = rule.prepare(&KeyChange::new(row.entity(), SCOPE))?;
+    let scope = rule.prepare(&ChangedRow::new(row.entity(), SCOPE))?;
     rule.check(scope, &[row], None)
 }
 
@@ -239,7 +239,7 @@ fn a_check_reads_the_rows_a_path_reaches_only_along_a_path_it_follows() {
     let first_hop = task(true).with_neighbors(vec![vec![]]);
     refused(
         decide(RuleDecl::of::<Along<6>>(), first_hop),
-        "`plan.part_of` Targets, then `plan.in_project` Targets without following it",
+        "`plan.part_of` Out, then `plan.in_project` Out without following it",
     );
 }
 

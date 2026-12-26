@@ -175,7 +175,11 @@ fn fresh(r: &mut Reactor<'_, Shelf>) -> Test<Mirror> {
         .ok_or("missing tag")?;
     let page: Value = serde_json::from_str(body)?;
     Ok(Mirror {
-        rows: page.as_array().ok_or("missing page")?.clone(),
+        rows: page
+            .get("rows")
+            .and_then(Value::as_array)
+            .ok_or("missing rows")?
+            .clone(),
         cursor: tag.trim_matches('"').to_owned(),
     })
 }

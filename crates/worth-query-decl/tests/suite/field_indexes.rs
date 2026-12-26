@@ -9,7 +9,7 @@ use worth_query_decl::{
     worth_program, BlobField, BoundedString, BranchAuthorization, ElementKeys, EntityDecl, Error,
     ExtractorDecl, IndexDecl, IndexKind, InlineBytes, ProgramDecl, ProgramParts, RankOrder,
     RebacPolicy, RowScope, SpatialBox, UniqueDecl, Value, WorthBinaryValue, WorthEntity,
-    WorthExtractor, WorthRecord, WorthRow, WorthSchema,
+    WorthExtractor, WorthRow, WorthSchema,
 };
 
 /// Every distinct three-byte window, for `grep`.
@@ -69,8 +69,8 @@ pub struct File {
     pub region: SpatialBox<2>,
 }
 
-#[derive(WorthRecord)]
-#[worth(record = "grep.snippet", key(id))]
+#[derive(WorthSchema)]
+#[worth(entity = "grep.snippet")]
 pub struct Snippet {
     pub id: u64,
     #[worth(index(multikey = Trigrams))]
@@ -79,7 +79,7 @@ pub struct Snippet {
 
 worth_program! {
     pub struct Grep;
-    name: "grep.search", entities: [File], records: [Snippet],
+    name: "grep.search", entities: [File, Snippet],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

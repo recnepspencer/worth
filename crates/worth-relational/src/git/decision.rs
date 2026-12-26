@@ -4,14 +4,14 @@
 
 use worth_merge::{check_all_bases_agree, FieldOutcome};
 
-use super::laws::{agree, by_law, kept, law_of, Decision, Resolution, Sides};
+use super::laws::{agree, aspect_of, by_law, kept, Decision, Resolution, Sides};
 use super::manual::manual_escalation;
 use super::merge::{ConflictKind, MergeOutcome, MergeSides, Resolutions, Side};
 use super::placement::{only_holder_scopes, Placements};
 use super::SharedCounters;
 use crate::naming::{is_lineage_row, resolve_lineage, NameResolution, Record};
 use crate::rows::{aspect_key, directory_key, Atom, RowKey, RowSpace, StoredCell};
-use crate::schema::{AspectMerge, Schema};
+use crate::schema::{MergeLaw, Schema};
 use crate::Error;
 
 /// How a field was reconciled against the merge bases.
@@ -20,7 +20,7 @@ pub enum MergeDecision {
     Converged,
     KeptTarget,
     TookSource,
-    AutoLaw(AspectMerge),
+    AutoLaw(MergeLaw),
     ManualResolution,
     LineagePrecedence,
 }
@@ -130,7 +130,8 @@ impl MergeSides<'_> {
                 reason: None,
             });
         }
-        let law = law_of(schema, key);
+        let aspect = aspect_of(schema, key);
+        let law = aspect.map(crate::AspectDecl::merge);
         let adopted = self.adopts(&bases, &source);
         let finish = |resolution: Resolution, reason, shared: &SharedCounters| {
             let resolution = match resolution {
@@ -191,12 +192,12 @@ impl MergeSides<'_> {
             choice = None;
         }
         let Some((resolution, reason)) =
-            self.agreement((law, key), &bases, (&target, &source), choice, shared)?
+            self.agreement((aspect, key), &bases, (&target, &source), choice, shared)?
         else {
             // Two records precedence settles as one, such as a retirement
             // each base landed at its own clock, leave nothing to choose.
             if is_lineage_row(key) {
-                let ((settled, _), why) = auto_resolve(law, key, (&None, &target, &source))?;
+                let ((settled, _), why) = auto_resolve(aspect, key, (&None, &target, &source))?;
                 if settled.is_ok() {
                     return Ok(finish(settled, why, shared));
                 }
@@ -208,7 +209,7 @@ impl MergeSides<'_> {
 
     fn agreement(
         &self,
-        (law, key): (Option<AspectMerge>, &RowKey),
+        (aspect, key): (Option<&crate::AspectDecl>, &RowKey),
         bases: &[Option<Atom>],
         (target, source): (&Option<Atom>, &Option<Atom>),
         choice: Option<Side>,
@@ -220,7 +221,7 @@ impl MergeSides<'_> {
         for (index, base) in bases.iter().enumerate() {
             let sides = (base, target, source);
             let ((resolution, kernel), why) = decide(
-                (law, key),
+                (aspect, key),
                 sides,
                 (choice, self.target_descends),
                 shared.weight(key, index),
@@ -287,12 +288,13 @@ fn cell_of(side: &Option<Atom>) -> Option<StoredCell> {
 /// caller's choice, the aspect's law, or a conflict; with the outcome the
 /// bases must agree on.
 fn decide(
-    (law, key): (Option<AspectMerge>, &RowKey),
+    (aspect, key): (Option<&crate::AspectDecl>, &RowKey),
     sides: Sides<'_>,
     (choice, target_lineage): (Option<Side>, bool),
     overlap: i128,
 ) -> Result<(Decision, MergeDecision), Error> {
     let (base, target, source) = sides;
+    let law = aspect.map(crate::AspectDecl::merge);
     let (kept_target, took_source) = (
         (Ok(None), FieldOutcome::Target),
         (Ok(Some(cell_of(source))), FieldOutcome::Source),
@@ -305,7 +307,7 @@ fn decide(
     // A shared increment and an independent offset can net to zero.
     // Weigh the overlap before taking either unchanged-side shortcut.
     if overlap != 0
-        && let Some(counter @ AspectMerge::Counter { .. }) = law
+        && let Some(counter) = aspect.filter(|d| d.merge() == MergeLaw::DeltaSum)
         && base.is_some()
         && target.is_some()
         && source.is_some()
@@ -315,7 +317,7 @@ fn decide(
             Some(Side::Source) => (took_source, MergeDecision::ManualResolution),
             None => (
                 by_law(counter, sides, overlap),
-                MergeDecision::AutoLaw(counter),
+                MergeDecision::AutoLaw(counter.merge()),
             ),
         });
     }
@@ -347,12 +349,12 @@ fn decide(
     Ok(match choice {
         Some(Side::Target) => (kept_target, MergeDecision::ManualResolution),
         Some(Side::Source) => (took_source, MergeDecision::ManualResolution),
-        None => auto_resolve(law, key, sides)?,
+        None => auto_resolve(aspect, key, sides)?,
     })
 }
 
 fn auto_resolve(
-    law: Option<AspectMerge>,
+    aspect: Option<&crate::AspectDecl>,
     key: &RowKey,
     sides: Sides<'_>,
 ) -> Result<(Decision, MergeDecision), Error> {
@@ -382,8 +384,8 @@ fn auto_resolve(
             MergeDecision::ManualResolution,
         ));
     }
-    Ok(match law {
-        Some(law) => (by_law(law, sides, 0), MergeDecision::AutoLaw(law)),
+    Ok(match aspect {
+        Some(law) => (by_law(law, sides, 0), MergeDecision::AutoLaw(law.merge())),
         None => (
             conflict(ConflictKind::BothModified),
             MergeDecision::ManualResolution,

@@ -57,15 +57,16 @@ fn wide_shared_dag_checkpoint_retires_exact_unreachable_set_with_pins_and_concur
     *store_slot.lock().unwrap() = Some(Arc::clone(&store));
     assert_eq!(recovery.roots(), &[old_root]);
 
-    // Pin old_root so exclusive leaves must NOT retire yet.
+    // Pin old_root and run explicit reclamation: pinned old_root must keep
+    // itself and all 600 exclusive leaves alive across `reclaim_pages`.
     let pin = store.pages().pin_root(old_root).unwrap();
     let new_root = store.pages().write(b"new-root", &shared).unwrap();
     drop(store.commit(b"v2", Durability::StrictFullSync, ()).unwrap());
     armed.store(true, Ordering::SeqCst);
-    let r1 = store.checkpoint(&[new_root], store.last_lsn()).unwrap();
+    let r1 = store.reclaim_pages(&[new_root], store.last_lsn()).unwrap();
     assert_eq!(
         r1.retired_pages, 0,
-        "pinned old_root keeps exclusive leaves alive"
+        "pinned old_root keeps exclusive leaves alive across reclaim_pages"
     );
     let concurrent = concurrent_page
         .lock()
@@ -77,11 +78,11 @@ fn wide_shared_dag_checkpoint_retires_exact_unreachable_set_with_pins_and_concur
     );
     *store_slot.lock().unwrap() = None;
 
-    // Drop pin and checkpoint with both new_root and concurrent page.
+    // Drop pin and run explicit page reclamation with both new_root and concurrent page.
     drop(pin);
     drop(store.commit(b"v3", Durability::StrictFullSync, ()).unwrap());
     let r2 = store
-        .checkpoint(&[new_root, concurrent], store.last_lsn())
+        .reclaim_pages(&[new_root, concurrent], store.last_lsn())
         .unwrap();
     assert_eq!(
         r2.retired_pages, 601,
@@ -125,14 +126,22 @@ fn checkpoint_rejects_stale_generation_on_duplicate_edge_to_visited_slot() {
         b[8..16].copy_from_slice(&bad_gen.to_le_bytes());
         b
     });
-    // Pass `[stale_leaf, root]` so the LIFO DFS pops `root` first, visits and
-    // marks `leaf.slot()` in `SlotBits`, and only then pops `stale_leaf` to
-    // prove `(live, generation)` is still validated on already-visited slots.
-    let err = store
+    // Pass `[stale_leaf, root]` to `reclaim_pages` so the LIFO DFS in
+    // `collection::reachable` pops `root` first, visits and marks `leaf.slot()`
+    // in `SlotBits`, and only then pops `stale_leaf` to prove `(live, generation)`
+    // is still validated on already-visited slots.
+    let reclaim_err = store
+        .reclaim_pages(&[stale_leaf, root], store.last_lsn())
+        .unwrap_err();
+    assert!(
+        matches!(reclaim_err, Error::StaleGeneration { slot, .. } if slot == leaf.slot()),
+        "reclaim_pages duplicate edge with wrong generation must fail closed, got {reclaim_err:?}"
+    );
+    let ckpt_err = store
         .checkpoint(&[stale_leaf, root], store.last_lsn())
         .unwrap_err();
     assert!(
-        matches!(err, Error::StaleGeneration { slot, .. } if slot == leaf.slot()),
-        "duplicate edge with wrong generation must fail closed, got {err:?}"
+        matches!(ckpt_err, Error::StaleGeneration { slot, .. } if slot == leaf.slot()),
+        "checkpoint duplicate edge with wrong generation must fail closed, got {ckpt_err:?}"
     );
 }

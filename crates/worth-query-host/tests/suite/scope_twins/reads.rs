@@ -3,7 +3,7 @@
 
 use worth_query_decl::EntityRef;
 use worth_query_host::{
-    Cursor, DisclosedEntity, EntityId, PinnedSnapshot, WalkDirection, WalkLimit,
+    Cursor, DisclosedEntity, EdgeDirection, EntityId, PinnedSnapshot, WalkLimit,
 };
 
 use super::{Everything, FromCode, InCodes, Item, Links, Ranked, Text, Twin};
@@ -69,7 +69,7 @@ pub fn told(pin: &PinnedSnapshot<Twin>, roots: &[EntityRef<Item>]) -> Vec<String
             let near = pin.neighbors_in::<Links>(root, rows).unwrap();
             told.push(format!("{:?} {}", near.steps(), near.truncated()));
             let walk = pin
-                .walk::<Links>(root, WalkDirection::Out, WalkLimit::new(3, rows * 3))
+                .walk::<Links>(root, EdgeDirection::Out, WalkLimit::new(3, rows * 3))
                 .unwrap();
             told.push(format!("{:?} {}", walk.steps(), walk.truncated()));
         }

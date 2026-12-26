@@ -63,8 +63,7 @@ impl<P: JobProgram> JobHost<P> {
         session.branches().switch(token.origin())?;
         let bound = NonZeroU64::new(u64::try_from(limits.chunk).map_err(|_| Error::InvalidConfig)?)
             .ok_or(Error::InvalidConfig)?;
-        let job =
-            session.compute_job("worth.jobs.upload", ExecutionBudget::bounded(bound, bound))?;
+        let job = session.compute_job(ExecutionBudget::bounded(bound, bound))?;
         let mut writer = session.blobs().writer()?;
         let ticket = writer.lease();
         let staged = (|| {

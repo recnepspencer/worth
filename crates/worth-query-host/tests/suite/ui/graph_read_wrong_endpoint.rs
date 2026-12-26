@@ -2,7 +2,7 @@ use worth_query_decl::{
     worth_program, BoundedString, BranchAuthorization, EntityRef, RebacPolicy, WorthAction,
     WorthSchema,
 };
-use worth_query_host::{Error, PinnedSnapshot, Walk, WalkDirection, WalkLimit};
+use worth_query_host::{Error, PinnedSnapshot, Walk, EdgeDirection, WalkLimit};
 
 #[derive(WorthSchema)]
 #[worth(entity = "fence.part")]
@@ -46,7 +46,7 @@ fn lawful(
         pin.neighbors::<StoredIn>(part, 8)?,
         pin.neighbors_in::<StoredIn>(bin, 8)?,
         pin.edge::<StoredIn>(part, bin)?,
-        pin.walk::<Attached>(part, WalkDirection::Out, WalkLimit::UNBOUNDED)?,
+        pin.walk::<Attached>(part, EdgeDirection::Out, WalkLimit::UNBOUNDED)?,
     ))
 }
 
@@ -64,7 +64,7 @@ fn wrong_row_type(pin: &PinnedSnapshot<Store>, part: EntityRef<Part>) {
 /// A walk goes many edges deep, so only a relation from a row type to
 /// itself walks.
 fn walk_across_types(pin: &PinnedSnapshot<Store>, part: EntityRef<Part>) {
-    let _ = pin.walk::<StoredIn>(part, WalkDirection::Out, WalkLimit::UNBOUNDED);
+    let _ = pin.walk::<StoredIn>(part, EdgeDirection::Out, WalkLimit::UNBOUNDED);
 }
 
 fn main() {}

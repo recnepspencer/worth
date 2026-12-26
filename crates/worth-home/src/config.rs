@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use worth_exec::ExecutionRequestPolicy;
 use worth_id::HomeId;
-use worth_store::{SharedCachePool, StoreConfig, TailFence};
+use worth_store::{ReplicaConfig, SharedCachePool, StoreConfig, TailFence};
 use worth_value::Clock;
 
 use worth_relational::RolloutPosture;
@@ -24,12 +24,35 @@ pub struct HomeConfig {
     pub(crate) rollout: RolloutPosture,
     max_commit_bytes: u64,
     tail_fence: TailFence,
+    replica: ReplicaConfig,
 }
 
 /// The default bound of each live subscription's queue: 64 entries.
 const DEFAULT_LIVE_CAPACITY: NonZeroUsize = NonZeroUsize::MIN.saturating_add(63);
 
 impl HomeConfig {
+    pub fn id(&self) -> HomeId {
+        self.home
+    }
+    pub fn clock(&self) -> &Arc<dyn Clock> {
+        &self.clock
+    }
+    pub fn worker_policy(&self) -> ExecutionRequestPolicy {
+        self.workers
+    }
+    pub fn live_limit(&self) -> NonZeroUsize {
+        self.live_capacity
+    }
+    pub fn authentication(&self) -> Option<&worth_authz::AuthChallengePolicy> {
+        self.fresh_auth.as_ref()
+    }
+    /// Allocate a private cache only when no shared pool was supplied.
+    pub fn default_cache(mut self, budget: worth_store::StorageBudgetEnvelope) -> Self {
+        self.cache
+            .get_or_insert_with(|| SharedCachePool::new(budget));
+        self
+    }
+
     #[must_use]
     pub fn fresh_auth(mut self, policy: Option<worth_authz::AuthChallengePolicy>) -> Self {
         self.fresh_auth = policy;
@@ -50,6 +73,7 @@ impl HomeConfig {
             rollout: RolloutPosture::Ratchet,
             max_commit_bytes: worth_store::DEFAULT_MAX_COMMIT_BYTES,
             tail_fence: TailFence::ManifestPinned,
+            replica: ReplicaConfig::default(),
         }
     }
 
@@ -126,10 +150,18 @@ impl HomeConfig {
         self
     }
 
+    /// Configures read-replica checkpoint cadence and WAL retirement.
+    #[must_use]
+    pub fn replica(mut self, replica: ReplicaConfig) -> Self {
+        self.replica = replica;
+        self
+    }
+
     pub(crate) fn store(&self) -> StoreConfig {
         let config = StoreConfig::new(self.home)
             .with_max_commit_bytes(self.max_commit_bytes)
-            .with_tail_fence(self.tail_fence);
+            .with_tail_fence(self.tail_fence)
+            .with_replica(self.replica);
         match &self.cache {
             Some(pool) => config.with_cache_pool(pool.clone()),
             None => config,

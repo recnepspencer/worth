@@ -7,7 +7,7 @@ use worth_ptree::{Link, NodeBody, Summary};
 use worth_store::{PageRef, PagedNodeStore};
 
 pub(super) struct Audit {
-    pub(super) blobs: Option<worth_store::BlobStore>,
+    pub(super) blobs: Option<worth_store::BlobReadView>,
     active: AtomicBool,
     remaining: AtomicU64,
 }
@@ -31,7 +31,7 @@ impl Pages {
     pub fn inspection(
         store: PagedNodeStore,
         entries: u64,
-        blobs: Option<worth_store::BlobStore>,
+        blobs: Option<worth_store::BlobReadView>,
     ) -> Self {
         let mut pages = Self::new(store);
         pages.audit = Some(Arc::new(Audit {

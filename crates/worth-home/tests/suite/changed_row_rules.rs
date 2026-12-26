@@ -8,8 +8,8 @@ use worth_authz::FieldPolicy;
 use worth_home::{CommitOutcome, Home};
 use worth_id::{EntityId, SchemaAspectId, TableId};
 use worth_relational::{
-    AspectDecl, ChangeInputs, ConflictReason, Error, InvariantChanges, InvariantDecl,
-    InvariantRefusal, RelationDecl, Schema, SchemaBuilder, WalkDirection, MAIN,
+    AspectDecl, ChangeInputs, ConflictReason, EdgeDirection, Error, InvariantChanges,
+    InvariantDecl, InvariantRefusal, RelationDecl, Schema, SchemaBuilder, MAIN,
 };
 use worth_store::{RamDisk, RamMedia};
 use worth_value::{GraphLaw, Value};
@@ -122,7 +122,7 @@ fn reconciliation_rechecks_standing_items_and_links_and_preserves_the_head_on_re
                 Some([Value::Int(size)].as_slice())
             );
             let parents = changes
-                .neighbors(CONTAINS, WalkDirection::In, FIRST)
+                .neighbors(CONTAINS, EdgeDirection::In, FIRST)
                 .unwrap();
             if attached {
                 assert_eq!(changes.links(), &[(CONTAINS, ROOT, FIRST, true)]);
@@ -190,7 +190,7 @@ fn an_empty_adjacency_fences_just_the_folder_read_by_the_rule() {
                 .iter()
                 .any(|(_, after)| after.as_ref().is_some_and(|r| r.entity == FIRST))
                 && !changes
-                    .neighbors(CONTAINS, WalkDirection::Out, ROOT)
+                    .neighbors(CONTAINS, EdgeDirection::Out, ROOT)
                     .unwrap()
                     .is_empty()
             {

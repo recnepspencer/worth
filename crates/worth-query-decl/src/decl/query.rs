@@ -2,8 +2,7 @@
 //! disclosure.
 
 use worth_authz::{Ability, RowFilter, RowOrder, SortDirection};
-use worth_expr::{ExpressionType, IntegerType};
-use worth_value::{Value, ValueKind};
+use worth_value::Value;
 
 use super::entity::{EntityDecl, WorthEntity};
 use crate::field::FieldType;
@@ -259,28 +258,6 @@ impl QueryDecl {
             .map(|filter| Some(filter.into()))
             .map_err(refuse)
     }
-}
-
-/// The expression type a filter sees for a field of `kind`, if filters may
-/// read it at all.
-pub(crate) fn operand_type(kind: ValueKind) -> Option<ExpressionType> {
-    Some(match kind {
-        ValueKind::Bool => ExpressionType::Bool,
-        ValueKind::Int => ExpressionType::INT64,
-        ValueKind::UInt => ExpressionType::Integer(IntegerType::UInt64),
-        ValueKind::Float => ExpressionType::Float64,
-        ValueKind::Decimal => ExpressionType::Decimal,
-        ValueKind::Text => ExpressionType::String,
-        ValueKind::Bytes => ExpressionType::Bytes,
-        ValueKind::Date => ExpressionType::Date,
-        ValueKind::BigInt
-        | ValueKind::Timestamp
-        | ValueKind::Entity
-        | ValueKind::Name
-        | ValueKind::Blob
-        | ValueKind::Secret
-        | ValueKind::Stamp => return None,
-    })
 }
 
 /// A scalar comparison operand or a set of equality alternatives.

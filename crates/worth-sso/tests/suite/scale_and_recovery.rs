@@ -343,7 +343,7 @@ fn watermark_publication_uses_one_consistent_cutoff_timestamp_under_advancing_cl
     let custody = std::sync::Arc::new(crate::suite::fixture::Custody::new()?);
     let idp = IdentityHome::open(home, custody.key_custody())?;
     let sub = subject(7);
-    idp.register_subject(sub.clone())?;
+    idp.register_subject(sub)?;
     let issued = idp.issue_session(SubjectAuth {
         ttl: Duration::from_secs(3),
         refresh_ttl: Duration::from_secs(60),

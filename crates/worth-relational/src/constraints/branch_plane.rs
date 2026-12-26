@@ -5,9 +5,7 @@
 //! [`ForkGrantCeiling`] and every deny copied whole, and copies the
 //! source's protection, all in the fork's own root delta.
 
-use worth_authz::{
-    AbilityId, BranchProtection, Grant, GrantEffect, GrantParts, GrantTarget, Rights,
-};
+use worth_authz::{AbilityId, BranchProtection, Rights};
 use worth_id::{BranchId, EntityId, SchemaAspectId, SystemTable, TableId};
 
 use crate::rows::{BranchSharingRow, LoggedWrite, RowKey, RowRead, RowSpace, SystemCluster};
@@ -89,56 +87,6 @@ impl ForkGrantCeiling {
     /// Copies allow grants clamped to `rights`.
     pub fn at_most(rights: Rights) -> Self {
         Self(Ceiling::Clamped(rights))
-    }
-
-    /// `grant` as fork `fork` of the branch that held it receives it, if
-    /// at all: on the fork, with its window, purpose, ceiling and
-    /// delegation intact. A deny is copied whole and an allow keeps only
-    /// what the ceiling holds; one left with nothing is not copied. An
-    /// emergency elevation stays on the branch the glass was broken on.
-    ///
-    /// The grant is taken apart field by field with no rest pattern, so a
-    /// field added to [`Grant`] stops this compiling until the fork copy
-    /// decides it.
-    pub fn clamp(&self, grant: &Grant, fork: BranchId) -> Option<Grant> {
-        let GrantParts {
-            id,
-            subject,
-            rights,
-            target: _,
-            effect,
-            valid_from,
-            expires_at,
-            parent_grant,
-            delegable,
-            purpose,
-            ceiling,
-            emergency,
-        } = grant.parts();
-        if emergency.is_some() {
-            return None;
-        }
-        let rights = match (effect, &self.0) {
-            (GrantEffect::Deny, _) | (GrantEffect::Allow, Ceiling::Unclamped) => rights,
-            (GrantEffect::Allow, Ceiling::Clamped(at_most)) => rights.intersect(*at_most),
-        };
-        if rights.is_empty() {
-            return None;
-        }
-        Some(Grant::from_parts(GrantParts {
-            id,
-            subject,
-            rights,
-            target: GrantTarget::Branch(fork),
-            effect,
-            valid_from,
-            expires_at,
-            parent_grant,
-            delegable,
-            purpose,
-            ceiling,
-            emergency: None,
-        }))
     }
 }
 

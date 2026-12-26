@@ -199,11 +199,11 @@ fn multi_page_epoch_installs_atomically_and_preserves_pending_across_delayed_sin
         AUDIENCE,
     );
     let sub = subject(9);
-    idp.idp.register_subject(sub.clone())?;
+    idp.idp.register_subject(sub)?;
     let auth_req = || SubjectAuth {
         ttl: 3 * TICK,
         refresh_ttl: 60 * TICK,
-        ..auth(sub.clone())
+        ..auth(sub)
     };
     let mid = idp.idp.issue_session(auth_req())?;
     let mut bulk = Vec::new();

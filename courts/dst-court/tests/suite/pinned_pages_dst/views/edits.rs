@@ -108,7 +108,11 @@ impl Desk {
             let written = (0..rng.range(1, 3)).try_for_each(|_| {
                 let branch = self.branch(rng);
                 self.edit(rng, branch)?;
-                must(self.home().checkpoint(), None, "a racing checkpoint").map(drop)
+                if rng.chance(1, 2) {
+                    must(self.home().reclaim_pages(), None, "a racing reclaim").map(drop)
+                } else {
+                    must(self.home().checkpoint(), None, "a racing checkpoint").map(drop)
+                }
             });
             drop(finish);
             let read = reading

@@ -23,7 +23,7 @@ const WATCH_AT: u32 = 31;
 /// The number lists of the Lean definition `name`, one per bracket pair.
 fn lists(name: &str, open: char, close: char) -> Vec<Vec<u64>> {
     let start = MODEL.find(&format!("def {name} ")).expect("a definition");
-    let body = &MODEL[start..];
+    let body = MODEL[start..].replace("\r\n", "\n");
     let body = &body[body.find(":=").expect("a body") + 2..];
     let body = &body[body.find('[').expect("a list") + 1..body.find("]\n\n").expect("an end")];
     let number = |text: &str| text.trim().parse().expect("a number");

@@ -7,7 +7,7 @@
 use std::collections::BTreeSet;
 
 use worth_query_decl::{BoundedString, Counter, EntityRef};
-use worth_query_host::{AspectMerge, ConflictKind, MergeDecision, Session, Side, MAIN};
+use worth_query_host::{ConflictKind, MergeDecision, MergeLaw, Session, Side, MAIN};
 
 use super::super::fixture::text;
 use super::program::{
@@ -67,7 +67,7 @@ fn concurrent_counter_set_and_richer_edits_land_without_a_conflict() {
     assert_eq!(tags_revision.after.as_ref(), Some(&merged.tags));
     assert_eq!(
         tags_revision.merge_decision,
-        Some(MergeDecision::AutoLaw(AspectMerge::AdditiveSet))
+        Some(MergeDecision::AutoLaw(MergeLaw::AdditiveSet))
     );
     // A value beats a concurrent clear.
     assert_eq!(merged.note, Some(text("audited")));
