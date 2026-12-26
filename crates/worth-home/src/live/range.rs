@@ -57,6 +57,7 @@ fn int_at(fields: Option<&StoredCell>, field: usize) -> Option<i64> {
 /// references a single list of uncertain positions shared by the tree.
 #[derive(Default)]
 pub(super) struct Matches {
+    pub(super) widened: u64,
     pub(super) destinations: BTreeMap<Destination, Coverage>,
 }
 
@@ -106,6 +107,7 @@ impl Matches {
 
     fn expand(&mut self, tree: &Tree, shared: &Rc<[usize]>) {
         for id in tree.members() {
+            self.widened += 1;
             self.destinations.entry(id).or_default().shared = Some(Rc::clone(shared));
         }
     }
@@ -249,6 +251,7 @@ impl Matches {
         for (&held, tree) in postures {
             if Some(held) != stable {
                 for id in tree.members() {
+                    self.widened += 1;
                     self.full(id);
                 }
             } else if !uncertain.is_empty() {

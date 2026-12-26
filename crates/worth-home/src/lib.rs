@@ -128,7 +128,7 @@ pub use home_records::HomeRecords;
 pub use inventory::{recovery_lineage, recovery_release};
 pub use keyed::{KeyedOutcome, KeyedRun, Landed, SignedClaim, SignedLookup};
 pub use later_revocations::LaterRevocations;
-pub use live::{CommitNotice, EntryWatch, LiveChange, Polled, Subscription};
+pub use live::{CommitNotice, EntryWatch, LiveChange, LiveDispatch, Polled, Subscription};
 pub use merge_inputs::MergeOptions;
 pub use merge_preview::MergeLanding;
 pub use merging::MergePreview;

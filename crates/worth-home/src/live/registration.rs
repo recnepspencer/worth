@@ -143,3 +143,23 @@ fn retire<K: Ord>(trees: &mut BTreeMap<K, Tree>, key: K, id: Destination, low: i
         }
     }
 }
+
+/// Operator totals since open, counting query destinations per publication.
+// v2-guard: plain-data
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct LiveDispatch {
+    /// Footprints submitted for judgement.
+    pub judged: u64,
+    /// Destinations included because exact routing was undecidable.
+    pub widened: u64,
+}
+
+impl super::Home {
+    pub fn live_dispatch(&self) -> LiveDispatch {
+        self.shared
+            .live
+            .lock()
+            .unwrap_or_else(|err| err.into_inner())
+            .dispatch
+    }
+}

@@ -38,6 +38,7 @@ pub use entry::EntryWatch;
 pub use interest::Polled;
 use posture::Impact;
 pub(crate) use posture::Touched;
+pub use registration::LiveDispatch;
 
 use range::{FieldRange, RangeKey};
 use registration::{BranchRoutes, Destination, Posting};
@@ -98,6 +99,7 @@ struct Watch {
 
 #[derive(Default)]
 pub(crate) struct Live {
+    dispatch: LiveDispatch,
     watches: BTreeMap<u64, Watch>,
     /// One id per watch, independent of the number of sibling interests.
     authority: authority::WatchIndex,
@@ -273,6 +275,7 @@ impl Home {
         }
         let roots = (before, after);
         let matched = live.matched(self, branch, roots, changes, at.as_ref().ok().copied());
+        live.dispatch.widened += matched.widened;
         let mut selected = Vec::new();
         for (destination, coverage) in matched.destinations {
             let Some(watch) = live.watches.get_mut(&destination.watch) else {
@@ -287,6 +290,7 @@ impl Home {
             let relevant = match &interest.footprint {
                 None => relevant,
                 Some(footprint) => {
+                    live.dispatch.judged += 1;
                     watched = footprint::judged(footprint, relevant);
                     if watched.is_empty() {
                         continue;
