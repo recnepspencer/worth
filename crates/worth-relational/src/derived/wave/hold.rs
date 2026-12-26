@@ -45,7 +45,7 @@ pub(crate) fn is_scalar(tier: u8) -> bool {
 }
 
 /// Where the producer of `subject` dispatches as `rows` stand.
-pub(crate) fn order_in(
+fn order_in(
     schema: &Schema,
     rows: &RowSpace,
     decl: &DerivedDecl,
@@ -93,41 +93,40 @@ impl Hold {
     /// Whether a producer at `key` waits: some other stage that
     /// dispatches before it still has names to settle, or it dispatches
     /// after a producer that waits so.
-    fn holds(&self, key @ (tier, _, stage): OrderKey) -> bool {
+    fn holds(&self, key: OrderKey) -> bool {
         self.first.is_some_and(|first| first < key)
-            || (tier == 1 && self.refined_stage.is_some_and(|prior| prior < stage))
-            || self
-                .earliest
-                .iter()
-                .any(|(&level, &first)| level != (tier, stage) && (level.0, first, level.1) < key)
+            || self.limit(key).is_some_and(|limit| limit < key)
+    }
+
+    /// The order past which every key of this tier and stage waits.
+    fn limit(&self, (tier, _, stage): OrderKey) -> Option<OrderKey> {
+        if tier == 1 && self.refined_stage.is_some_and(|prior| prior < stage) {
+            return Some((1, 0, 0));
+        }
+        let others = (self.earliest.iter()).filter(|(level, _)| **level != (tier, stage));
+        others.map(|(&(t, s), &rank)| (t, rank, s)).min()
     }
 }
 
 impl DerivedState {
-    /// Build holds from precomputed `(OrderKey, is_blocking_emitter)` entries
-    /// supplied by the incremental ready set.
-    pub(crate) fn hold_from_keys(
-        &mut self,
-        schema: &Schema,
-        entries: impl IntoIterator<Item = (OrderKey, bool)>,
-        unnamed: impl IntoIterator<Item = (SchemaAspectId, EntityId, u64)>,
-    ) -> Result<bool, Error> {
-        if !schema.names_emissions() {
-            self.release_hold();
-            return Ok(false);
-        }
-        let mut keys = Vec::new();
-        let mut held = Hold::default();
-        for (key, blocks) in entries {
-            if blocks {
-                held.lower(key);
-            }
-            keys.push(key);
-        }
-        self.held = held;
-        self.hold_unnamed(schema, unnamed)?;
-        self.held.first = keys.into_iter().filter(|&key| self.held.holds(key)).min();
-        Ok(self.held.first.is_some())
+    /// An unsettled emitter at `key` holds back other stages after it.
+    pub(crate) fn hold_lower(&mut self, key: OrderKey) {
+        self.held.lower(key);
+    }
+
+    pub(crate) fn hold_limit(&self, key: OrderKey) -> Option<OrderKey> {
+        self.held.limit(key)
+    }
+
+    /// Closes everything after `first`, the earliest producer that waits.
+    pub(crate) fn hold_from(&mut self, first: Option<OrderKey>) -> bool {
+        self.held.first = first;
+        first.is_some()
+    }
+
+    /// Whether every producer after `key` waits.
+    pub(crate) fn hold_closes(&self, key: OrderKey) -> bool {
+        self.held.first.is_some_and(|first| first <= key)
     }
 
     /// Every unsettled producer a dispatch settles, with its target and

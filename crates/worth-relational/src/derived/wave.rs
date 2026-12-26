@@ -16,7 +16,7 @@ use crate::Error;
 mod dag;
 pub(crate) use dag::{Dag, Discoveries, FootprintIndex, FootprintWire, Item, Projections};
 mod hold;
-pub(crate) use hold::{is_scalar, order_in, order_in_target, order_of, Hold};
+pub(crate) use hold::{is_scalar, order_in_target, order_of, Hold};
 
 pub(crate) type Visible<'a> = dyn Fn(worth_id::EntityId) -> Result<bool, Error> + 'a;
 

@@ -290,7 +290,7 @@ impl DbRoot {
             let revision = derived.revision.max(stamp);
             if let Some(delta) = &node.derived_delta {
                 let delta = delta.load()?;
-                if !redo && delta.missing_prior(&self.commit(parent)?.snapshot.rows)? {
+                if !redo && delta.missing_prior(&self.commit(parent)?.snapshot.rows, &derived)? {
                     return Ok(None);
                 }
                 delta.apply(&mut derived, redo, revision)?;

@@ -99,10 +99,9 @@ impl ProducerRegistry {
                     join::settle_child::<W>(reads, &child_in, left, key, payload, &run)?;
                     Ok(DerivedOutput::Absent)
                 })
-                .on_child_cutoff(move |key| {
-                    if key.first() == Some(&join::TAG_DECIDE) {
-                        cut_meter.add_early_cutoff(1);
-                    }
+                .on_child_settled(move |key, equal, repeated| {
+                    let decided = key.first() == Some(&join::TAG_DECIDE);
+                    cut_meter.settled(equal && decided, repeated);
                 })
                 .on_retract(move |count| ret_meter.add_retracted(count))
                 .emits(W::Row::SETTLED.layout().table())

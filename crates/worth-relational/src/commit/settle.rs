@@ -119,11 +119,11 @@ fn settle(tx: &mut Tx, work: &Work, canonical: bool) -> Result<Option<Settlement
     let mut wakes = wakes::Wakes::new(levels);
     let mut first_blocked = false;
     let mut prefix = dag::Prefix::default();
-    let mut ready = OrderedReady::default();
+    let mut ready = OrderedReady::new();
     let sees = |root| crate::constraints::preview_sees(previewer.as_ref(), root);
     let preview: Option<&crate::derived::wave::Visible<'_>> = previewer.is_some().then_some(&sees);
     if stages.indexes.is_some() {
-        ready.seed(&stages.state, &schema, &stages.materialized.1, preview)?;
+        stages.reseed(&mut ready, &schema, preview)?;
     }
 
     loop {
@@ -163,16 +163,15 @@ fn settle(tx: &mut Tx, work: &Work, canonical: bool) -> Result<Option<Settlement
                     let advanced =
                         publication.publish(&mut stages, nodes.clone(), Vec::new(), None)?;
                     if !advanced {
-                        ready.seed(&stages.state, &schema, &stages.materialized.1, preview)?;
+                        stages.reseed(&mut ready, &schema, preview)?;
                         continue;
                     }
-                    ready.sync_settled(&stages.state);
+                    ready.leave(&stages.state, &nodes);
                     stages.ingest_ready(&mut ready, &schema, preview)?;
                 }
                 NextStage::Dag(nodes) => {
                     publication.dag(&mut stages, nodes, work, &mut prefix)?;
-                    stages.ready_entered.clear();
-                    ready.seed(&stages.state, &schema, &stages.materialized.1, preview)?;
+                    stages.reseed(&mut ready, &schema, preview)?;
                 }
                 NextStage::Speculate(window) => {
                     first_blocked = publication.speculate_undeclared(
@@ -182,8 +181,6 @@ fn settle(tx: &mut Tx, work: &Work, canonical: bool) -> Result<Option<Settlement
                         window,
                         preview,
                     )?;
-                    ready.sync_settled(&stages.state);
-                    stages.ingest_ready(&mut ready, &schema, preview)?;
                     if !ready.is_empty() || stages.state.has_unsettled() {
                         continue;
                     }
@@ -241,6 +238,10 @@ fn settle(tx: &mut Tx, work: &Work, canonical: bool) -> Result<Option<Settlement
         schema.record_directory_scans(scans);
     }
     report.rank_lookups = ready.rank_lookups;
+    // The one scheduler also looks at rows the writer may not see.
+    if !schema.has_witnessed_rows() {
+        report.scheduler_visits = ready.visits;
+    }
     report.loaded_targets = stages.state.loaded_targets();
     Ok(Some(Settlement {
         state: stages.state,
@@ -267,6 +268,17 @@ struct Stages<'a> {
 }
 
 impl Stages<'_> {
+    fn reseed(
+        &mut self,
+        ready: &mut OrderedReady,
+        schema: &Schema,
+        preview: Option<&crate::derived::wave::Visible<'_>>,
+    ) -> Result<(), Error> {
+        self.ready_entered.clear();
+        self.state.departed.clear();
+        ready.seed(&self.state, schema, &self.materialized.1, preview)
+    }
+
     fn ingest_ready(
         &mut self,
         ready: &mut OrderedReady,
@@ -274,9 +286,10 @@ impl Stages<'_> {
         preview: Option<&crate::derived::wave::Visible<'_>>,
     ) -> Result<(), Error> {
         if std::mem::take(&mut self.reseeded) {
-            self.ready_entered.clear();
-            return ready.seed(&self.state, schema, &self.materialized.1, preview);
+            return self.reseed(ready, schema, preview);
         }
+        let departed = std::mem::take(&mut self.state.departed);
+        ready.leave(&self.state, &departed);
         let fresh = std::mem::take(&mut self.ready_entered);
         if !fresh.is_empty() {
             ready.ingest(&self.state, schema, &self.materialized.1, preview, fresh)?;

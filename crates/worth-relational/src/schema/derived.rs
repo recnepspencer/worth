@@ -19,7 +19,7 @@ type ChildProducer = Arc<
         + Send
         + Sync,
 >;
-type ChildCutoff = Arc<dyn Fn(&[u8]) + Send + Sync>;
+type ChildSettled = Arc<dyn Fn(&[u8], bool, u64) + Send + Sync>;
 type RetractHook = Arc<dyn Fn(u64) + Send + Sync>;
 type Fixed =
     Arc<dyn Fn(EntityId, &[Option<&[Value]>]) -> Result<DerivedOutput, String> + Send + Sync>;
@@ -44,7 +44,7 @@ pub struct DerivedDecl {
     version: u16,
     pub(crate) producer: Producer,
     pub(crate) child_producer: Option<ChildProducer>,
-    pub(crate) on_child_cutoff: Option<ChildCutoff>,
+    pub(crate) on_child_settled: Option<ChildSettled>,
     pub(crate) on_retract: Option<RetractHook>,
     pub(crate) fixed: Option<Fixed>,
     pub(crate) order: Order,
@@ -148,7 +148,7 @@ impl DerivedDecl {
             version: 1,
             producer: Arc::new(producer),
             child_producer: None,
-            on_child_cutoff: None,
+            on_child_settled: None,
             on_retract: None,
             fixed: None,
             order: Order::Unranked,

@@ -154,6 +154,7 @@ mod suite {
     mod schedule_firing;
     mod scope_move;
     mod speculative_discard_lanes;
+    mod speculative_read_faults;
     mod spilled_backups;
     mod spilled_disclosure;
     mod spilled_index_wakeups;

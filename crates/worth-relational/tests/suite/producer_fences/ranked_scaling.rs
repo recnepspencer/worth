@@ -1,5 +1,5 @@
-//! Ranked settlement scales quasi-linearly across distinct ranks without
-//! rebuilding all buckets on every publication.
+//! Ranked settlement scales quasi-linearly across distinct ranks, neither
+//! rebuilding every bucket nor revisiting what remains on each publication.
 use super::*;
 use worth_relational::DerivedReport;
 
@@ -54,15 +54,29 @@ fn undeclared_ranked_roots_scale_across_distinct_ranks() {
     assert_eq!(parallel.evaluated, 400);
 }
 
+/// Every node and producer queue the scheduler looks at, in canonical and
+/// speculative decisions alike, stays within a constant of `N log N`.
 #[test]
-fn two_thousand_distinct_ranks_avoid_quadratic_bucket_rebuilds() {
-    let report = settle_distinct_ranks(2_000, ExecutionRequestPolicy::Serial);
-    assert_eq!(report.evaluated, 4_000);
-    // Incremental OrderedReady computes each rank once on entry (`O(N log N)`),
-    // instead of rebuilding all buckets on every publication (`N*(N+1)/2 ≈ 2,001,000`).
-    assert!(
-        report.rank_lookups <= 4_500,
-        "expected O(N log N) rank lookups, got {}",
-        report.rank_lookups
-    );
+fn scheduler_visits_stay_quasi_linear_in_distinct_ranks() {
+    let parallel = ExecutionRequestPolicy::Automatic(4.try_into().unwrap());
+    for policy in [ExecutionRequestPolicy::Serial, parallel] {
+        for count in [250_u64, 2_000] {
+            let report = settle_distinct_ranks(count, policy);
+            assert_eq!(report.evaluated, 2 * count);
+            // Each rank enters once: its order is computed once.
+            assert!(
+                report.rank_lookups <= 2 * count + 500,
+                "{policy:?} {count}: {} rank lookups",
+                report.rank_lookups
+            );
+            // Visiting what remains at each of `N` steps would take
+            // `N * (N + 1) / 2`: 2,001,000 at 2,000 ranks.
+            let bound = 4 * count * u64::from(count.ilog2());
+            assert!(
+                (count..=bound).contains(&report.scheduler_visits),
+                "{policy:?} {count}: {} visits over {bound}",
+                report.scheduler_visits
+            );
+        }
+    }
 }

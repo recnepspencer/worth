@@ -235,6 +235,22 @@ def observedCheckpointEquiv : List Nat :=
   , (disclosedView sampleCanRead 1 reopened.1).length
   ]
 
+/-- Expected values of the rows disclosed to principal 0 warm and reopened,
+    then to principal 1 warm and reopened. Principal 0 reads witness 1 alone,
+    so neither the row it shares with witness 2 nor witness 2's own is there. -/
+def disclosedValueVector : List (List Nat) :=
+  [ [11], [11], [11, 22, 30], [11, 22, 30] ]
+
+def observedDisclosedValues : List (List Nat) :=
+  let warm := settleCommit sampleHead sampleDelta sampleEval
+  let reopened := settleCommit (reopenHead (checkpointHead sampleHead (some 42)) (some 42))
+    sampleDelta sampleEval
+  let shown (p : Principal) (rows : List SettledRow) : List Nat :=
+    (disclosedView sampleCanRead p rows).map (·.value)
+  [shown 0 warm.1, shown 0 reopened.1, shown 1 warm.1, shown 1 reopened.1]
+
+theorem disclosed_values_conform : observedDisclosedValues = disclosedValueVector := by decide
+
 theorem checkpoint_equiv_conforms : observedCheckpointEquiv = checkpointEquivVector := by decide
 
 end PostCheckpointEquivalence

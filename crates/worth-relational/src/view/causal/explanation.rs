@@ -3,15 +3,57 @@ use super::{
     CausalBudget, DerivedCauseTree, DerivedState, Disclosure, Error, NodeId, ReadView, Reads,
     RowKey, SchemaAspectId, StoredCell, TableId,
 };
+use crate::derived::Target;
+use crate::rows::{ownership, OwnershipRow};
+use crate::schema::Local;
 use std::collections::BTreeMap;
+use worth_id::EntityId;
 
 #[derive(Clone, Copy, Eq, Ord, PartialEq, PartialOrd)]
 enum Reader {
     Signal(NodeId),
     Memo(RowKey),
+    /// A row the keyed children of `writer`'s producer settled.
+    Settled {
+        row: RowKey,
+        writer: RowKey,
+    },
 }
 
+/// The settled children of one subject: which node emitted each row, and
+/// which node spawned each child.
+#[derive(Default)]
+struct Ancestry {
+    emitters: BTreeMap<Local, NodeId>,
+    parents: BTreeMap<Target, NodeId>,
+}
+
+type Ancestries = BTreeMap<(u32, EntityId), Ancestry>;
+
 use super::{signal, Reading};
+
+impl Ancestry {
+    fn of(state: &DerivedState, decl: u32, subject: EntityId) -> Result<Self, Error> {
+        let (mut nodes, mut ancestry) = (Vec::new(), Self::default());
+        state.nodes_of_entity(decl, subject, &mut nodes);
+        for node in nodes {
+            let settled = state.graph.peek(node).map_err(signal)?;
+            let (Some(target), Some(Ok((_, emitted)))) = (state.target_of(node), settled) else {
+                continue;
+            };
+            let depth = target.depth().saturating_add(1);
+            for key in emitted.children.keys() {
+                let child = Target::slot(decl, subject, depth, key.as_bytes());
+                ancestry.parents.insert(child, node);
+            }
+            for local in emitted.rows.keys() {
+                ancestry.emitters.insert(local.clone(), node);
+            }
+        }
+        Ok(ancestry)
+    }
+}
+
 impl ReadView {
     fn dependencies<F: Ord>(
         &self,
@@ -85,6 +127,45 @@ impl ReadView {
         Ok(inputs)
     }
 
+    fn has_children(&self, writer: RowKey) -> bool {
+        let declared = self.schema.producer(writer.aspect());
+        declared.is_some_and(|(_, declared)| declared.has_children())
+    }
+
+    /// The nodes that decided the settled `row`: the one that emitted it and
+    /// every node that led to it, up to the root of `writer`'s producer.
+    fn ancestry_of(
+        &self,
+        state: &DerivedState,
+        known: &mut Ancestries,
+        row: RowKey,
+        writer: RowKey,
+    ) -> Result<Vec<NodeId>, Error> {
+        let Some((decl, _)) = self.schema.producer(writer.aspect()) else {
+            return Ok(Vec::new());
+        };
+        let (subject, id) = (writer.entity(), row.entity());
+        let ancestry = match known.entry((decl, subject)) {
+            std::collections::btree_map::Entry::Occupied(found) => found.into_mut(),
+            std::collections::btree_map::Entry::Vacant(at) => {
+                at.insert(Ancestry::of(state, decl, subject)?)
+            }
+        };
+        let own_key = ownership(subject, writer.aspect()).with_item(id);
+        let owned = self.rows().get(&own_key)?;
+        let owned = owned.ok_or(Error::Corrupt("settled row without its owner"))?;
+        let local = (id.table().get(), OwnershipRow::decode(owned.cell())?.key);
+        let root = state.node_of(Target::root(decl, subject));
+        let mut next = ancestry.emitters.get(&local).copied().or(root);
+        let mut nodes = Vec::new();
+        while let Some(node) = next {
+            nodes.push(node);
+            let target = state.target_of(node);
+            next = target.and_then(|t| ancestry.parents.get(&t).copied());
+        }
+        Ok(nodes)
+    }
+
     pub(super) fn explain_reads<F: Copy + Ord>(
         &self,
         state: &DerivedState,
@@ -94,82 +175,34 @@ impl ReadView {
         disclosure: &Disclosure<'_>,
         project: &dyn Fn(TableId, SchemaAspectId) -> Option<F>,
     ) -> Result<Option<DerivedCauseTree<F>>, Error> {
-        let producer_nodes = |target_key: RowKey, writer_key: Option<RowKey>| -> Vec<NodeId> {
-            let key = writer_key.unwrap_or(target_key);
-            let Some((decl, declared)) = self.schema.producer(key.aspect()) else {
-                return Vec::new();
-            };
-            let mut found = Vec::new();
-            if let Some(node) = state.node_of(crate::derived::Target::root(decl, key.entity())) {
-                found.push(node);
-            }
-            if writer_key.is_some() && declared.has_children() {
-                let row_id = target_key.entity();
-                let own_key = crate::rows::ownership(key.entity(), key.aspect()).with_item(row_id);
-                if let Ok(Some(atom)) = self.rows().get(&own_key)
-                    && let Ok(owned) = crate::rows::OwnershipRow::decode(atom.cell())
-                {
-                    let local = (row_id.table().get(), owned.key);
-                    let mut all = Vec::new();
-                    state.nodes_of_entity(decl, key.entity(), &mut all);
-                    let mut matched_children = Vec::new();
-                    for node in &all {
-                        if let Some(t) = state.target_of(*node)
-                            && t.is_child()
-                            && let Ok(Some(Ok((_, emitted)))) = state.graph.peek(*node)
-                            && emitted.rows.contains_key(&local)
-                        {
-                            found.push(*node);
-                            if let Some((ckey, _)) = state.child_spec(*node) {
-                                matched_children.push(ckey);
-                            }
-                        }
-                    }
-                    // Include parent child node(s) (e.g. `Decide` spawning `Detail`).
-                    for node in &all {
-                        if let Some(t) = state.target_of(*node)
-                            && t.is_child()
-                            && let Ok(Some(Ok((_, emitted)))) = state.graph.peek(*node)
-                            && matched_children
-                                .iter()
-                                .any(|ckey| emitted.children.contains_key(ckey))
-                        {
-                            found.push(*node);
-                        }
-                    }
-                }
-            }
-            found
-        };
+        let mut ancestries = Ancestries::new();
         let producer = |key: RowKey| {
             let (decl, _) = self.schema.producer(key.aspect())?;
-            state
-                .node_of(crate::derived::Target::root(decl, key.entity()))
-                .map(Reader::Signal)
+            state.node_of(Target::root(decl, key.entity()))
+        };
+        let reader = |row: RowKey, writer: Option<RowKey>| {
+            let node = producer(writer.unwrap_or(row))?;
+            Some(match writer {
+                Some(writer) if self.has_children(writer) => Reader::Settled { row, writer },
+                _ => Reader::Signal(node),
+            })
         };
         let writer = self.writer(key, disclosure)?;
-        let initial_extra = if reads.contains_key(&key) {
-            Vec::new()
-        } else {
-            producer_nodes(key, writer)
-        };
         let node = if reads.contains_key(&key) {
             Some(Reader::Memo(key))
         } else {
-            initial_extra.first().copied().map(Reader::Signal)
+            reader(key, writer)
         };
         let Some(node) = node else { return Ok(None) };
         let mut leaves = BTreeMap::new();
         let mut persisted = writer.is_some();
-        let mut tree = DerivedCauseTree::walk(root, node, budget, |reader| {
+        let mut tree = DerivedCauseTree::walk(root, node, budget, |at| {
             let mut inputs = BTreeMap::new();
             let mut signals = Vec::new();
-            match reader {
-                Reader::Signal(n) => {
-                    signals.push(n);
-                    if initial_extra.first() == Some(&n) {
-                        signals.extend(initial_extra.iter().skip(1).copied());
-                    }
+            match at {
+                Reader::Signal(n) => signals.push(n),
+                Reader::Settled { row, writer } => {
+                    signals = self.ancestry_of(state, &mut ancestries, row, writer)?;
                 }
                 Reader::Memo(out) => {
                     persisted = true;
@@ -185,7 +218,7 @@ impl ReadView {
                         let next = if child {
                             Some(Reader::Memo(key))
                         } else {
-                            producer(w.unwrap_or(key))
+                            reader(key, w)
                         };
                         if let Some(field) = project(key.entity().table(), key.aspect()) {
                             let cell = (key.entity(), field);
@@ -194,7 +227,13 @@ impl ReadView {
                             }
                             inputs.insert(cell, next);
                         } else if !child {
-                            signals.extend(producer_nodes(key, w));
+                            match next {
+                                Some(Reader::Settled { row, writer }) => signals.extend(
+                                    self.ancestry_of(state, &mut ancestries, row, writer)?,
+                                ),
+                                Some(Reader::Signal(node)) => signals.push(node),
+                                _ => {}
+                            }
                         }
                     }
                 }
@@ -203,7 +242,7 @@ impl ReadView {
                 for (cell, (key, upstream)) in self.dependencies(state, n, disclosure, project)? {
                     let next = if let Some(writer) = self.writer(key, disclosure)? {
                         persisted = true;
-                        producer(writer)
+                        reader(key, Some(writer))
                     } else {
                         upstream.map(Reader::Signal)
                     };

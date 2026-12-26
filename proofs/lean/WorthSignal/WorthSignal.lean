@@ -33,7 +33,9 @@ Assumptions:
   A2 In-memory marking walks transitive dependents over the graph's reverse
      edges (crates/worth-signal/src/graph/commit.rs `Marking`).
   A3 `PagedEdgeStore` implements `EdgeStore` over persistent `worth-ptree`
-     interval, region, and producer-owner trees
+     interval, region, and producer-owner trees, keeping one interval per
+     `(reader, low)`: `PutRange` replaces it and `RemoveRange` drops it,
+     whatever its high bound was, and every other reader's stays
      (crates/worth-relational/src/derived/edge_store.rs `PagedEdgeStore`).
   A4 `Backing` seeds `extend_cone_with_store` from changed rows, crossed
      regions, and replaced targets without loading the full graph
@@ -84,11 +86,16 @@ structure PagedEdges where
 def emptyInMem : InMemEdges := ⟨[], [], []⟩
 def emptyPaged : PagedEdges := ⟨[], [], []⟩
 
+/-- Whether `x` is `reader`'s range starting at `lo`. A reader holds at most
+    one range per low bound, whatever its high bound. -/
+def rangeAt (r : ReaderId) (lo : RowKey) (x : ReaderId × RowKey × RowKey) : Bool :=
+  x.1 == r && x.2.1 == lo
+
 def applyInMemDelta (e : InMemEdges) : EdgeDelta → InMemEdges
   | .putRange r lo hi =>
-      { e with ranges := (r, lo, hi) :: e.ranges.filter (fun x => x != (r, lo, hi)) }
-  | .removeRange r lo hi =>
-      { e with ranges := e.ranges.filter (fun x => x != (r, lo, hi)) }
+      { e with ranges := (r, lo, hi) :: e.ranges.filter (fun x => !rangeAt r lo x) }
+  | .removeRange r lo _ =>
+      { e with ranges := e.ranges.filter (fun x => !rangeAt r lo x) }
   | .putRegion r g =>
       { e with regions := (r, g) :: e.regions.filter (fun x => x != (r, g)) }
   | .removeRegion r g =>
@@ -100,9 +107,9 @@ def applyInMemDelta (e : InMemEdges) : EdgeDelta → InMemEdges
 
 def applyPagedDelta (p : PagedEdges) : EdgeDelta → PagedEdges
   | .putRange r lo hi =>
-      { p with rangeTree := (r, lo, hi) :: p.rangeTree.filter (fun x => x != (r, lo, hi)) }
-  | .removeRange r lo hi =>
-      { p with rangeTree := p.rangeTree.filter (fun x => x != (r, lo, hi)) }
+      { p with rangeTree := (r, lo, hi) :: p.rangeTree.filter (fun x => !rangeAt r lo x) }
+  | .removeRange r lo _ =>
+      { p with rangeTree := p.rangeTree.filter (fun x => !rangeAt r lo x) }
   | .putRegion r g =>
       { p with regionTree := (r, g) :: p.regionTree.filter (fun x => x != (r, g)) }
   | .removeRegion r g =>
@@ -135,6 +142,28 @@ theorem apply_edge_deltas_preserves_agreement (e : InMemEdges) (p : PagedEdges)
   | nil => exact h
   | cons d rest ih =>
       exact ih _ _ (apply_delta_preserves_agreement e p d h)
+
+/-- Putting a second range of the same reader and low bound leaves nothing of
+    the first, so a shrunk range no longer wakes on the rows it gave up. -/
+theorem put_range_replaces_same_low (p : PagedEdges) (r : ReaderId) (lo hi hi' : RowKey) :
+    applyPagedDelta (applyPagedDelta p (.putRange r lo hi)) (.putRange r lo hi') =
+      applyPagedDelta p (.putRange r lo hi') := by
+  simp [applyPagedDelta, rangeAt, List.filter_filter]
+
+/-- Removing a range needs its reader and low bound alone. -/
+theorem remove_range_ignores_high (p : PagedEdges) (r : ReaderId) (lo hi hi' : RowKey) :
+    applyPagedDelta (applyPagedDelta p (.putRange r lo hi)) (.removeRange r lo hi') =
+      applyPagedDelta p (.removeRange r lo hi') := by
+  simp [applyPagedDelta, rangeAt, List.filter_filter]
+
+/-- Every range of another reader or low bound survives a replacement. -/
+theorem put_range_preserves_siblings (p : PagedEdges) (r : ReaderId) (lo hi : RowKey)
+    (x : ReaderId × RowKey × RowKey) (hx : rangeAt r lo x = false) :
+    x ∈ (applyPagedDelta p (.putRange r lo hi)).rangeTree ↔ x ∈ p.rangeTree := by
+  have hne : x ≠ (r, lo, hi) := by
+    intro h
+    simp [h, rangeAt] at hx
+  simp [applyPagedDelta, hx, hne]
 
 def readersOfRowInMem (e : InMemEdges) (k : RowKey) : List ReaderId :=
   (e.ranges.filter (fun x => decide (x.2.1 ≤ k ∧ k ≤ x.2.2))).map Prod.fst
@@ -330,6 +359,36 @@ def observedPagedCones : List (List Nat) :=
   ]
 
 theorem paged_cone_conforms : observedPagedCones = pagedConeVector := by decide
+
+/-- One reader's range shrinking, one leaving, and what they share the store
+    with. Readers 1 and 2 are two outputs of one subject; 3 is another's. -/
+def rangeSteps : List (List EdgeDelta) :=
+  [ [.putRange 1 10 30, .putRange 2 10 30, .putRange 3 10 30]
+  , [.putRange 1 10 15, .putRange 2 10 15]
+  , [.removeRange 2 10 15]
+  , [.removeRange 3 10 30]
+  ]
+
+/-- After each step, the readers of row 12 and of row 20. -/
+def rangeReplacementVector : List (List Nat) :=
+  [ [1, 2, 3], [1, 2, 3]
+  , [1, 2, 3], [3]
+  , [1, 3], [3]
+  , [1], []
+  ]
+
+def observedRangeReplacement : List (List Nat) :=
+  let readers (p : PagedEdges) (k : RowKey) : List Nat :=
+    (List.range 4).filter (fun r => (readersOfRowPaged p k).contains r)
+  let steps := rangeSteps.foldl
+    (fun (p, seen) deltas =>
+      let next := applyPagedDeltas p deltas
+      (next, seen ++ [readers next 12, readers next 20]))
+    (emptyPaged, [])
+  steps.2
+
+theorem range_replacement_conforms :
+    observedRangeReplacement = rangeReplacementVector := by decide
 
 def clampProg : ChildProgram :=
   { decide := fun _ x => if x > 100 then 100 else x

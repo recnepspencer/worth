@@ -85,6 +85,7 @@ impl BranchDerived {
         };
         let mut state = DerivedState::hydrated(schema, rows, &parts)?;
         state.footprints = self.footprints.clone();
+        state.settled_head = Some(self.tree.clone());
         Ok(state)
     }
 

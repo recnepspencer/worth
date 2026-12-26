@@ -119,6 +119,36 @@ pub(in crate::commit) fn retire_emitted(
     Ok(true)
 }
 
+/// Retires every row `subject` still owns that none of its keyed children
+/// emit in `rows`: a graph rebuilt from rows never saw the children that
+/// left them.
+pub(in crate::commit) fn retire_unowned(
+    tx: &mut Tx,
+    decl: &DerivedDecl,
+    subject: EntityId,
+    rows: &Emissions,
+    names: &mut Pending,
+) -> Result<(), Error> {
+    let writer = ownership(subject, decl.output());
+    let mut owned = BTreeSet::new();
+    tx.rows.scan_while(&writer.items_range(), false, |key, _| {
+        owned.insert(key.item());
+        Ok(true)
+    })?;
+    for (local, fields) in &rows.rows {
+        let list = fields.get(&PRESENCE.get());
+        let named = decode_witnesses(list.ok_or(Error::Corrupt("settled row witnesses"))?)?;
+        if let Some(witnesses) = authored(tx, &named)? {
+            owned.remove(&identity(writer, local, &witnesses));
+        }
+    }
+    for row in owned {
+        retire(tx, writer, row)?;
+        super::retract(tx, vec![row], names)?;
+    }
+    Ok(())
+}
+
 /// Materializes one dynamic keyed child node's witnessed row(s) in O(1) by
 /// diffing only against that child's own prior emitted rows. Returns the
 /// number of rows retired without being handed off to a spawned sub-child.

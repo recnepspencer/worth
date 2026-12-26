@@ -64,6 +64,28 @@ pub struct EquivClash {
 )]
 pub struct CheckClash;
 
+#[derive(WorthSchema)]
+#[worth(entity = "equiv.route")]
+pub struct EquivRoute {
+    pub label: u64,
+}
+
+/// A ranked step of a route. No test here inserts one, so the footprint its
+/// producer declares is bound while it holds no layer.
+#[derive(WorthSchema)]
+#[worth(entity = "equiv.step", disclosed_with = EquivRoute)]
+pub struct EquivStep {
+    pub route: EntityRef<EquivRoute>,
+    pub position: u64,
+}
+
+#[derive(WorthProducer)]
+#[worth(
+    producer = "equiv.order", evaluation = fresh, required, output = u64, reads(EquivStep),
+    rank = EquivStep::POSITION, owner = EquivStep::ROUTE
+)]
+pub struct StepOrder;
+
 #[derive(WorthAction)]
 #[worth(action = "equiv.edit", writes(EquivPart))]
 pub struct EquivEdit {}
@@ -71,10 +93,10 @@ pub struct EquivEdit {}
 worth_program! {
     pub struct EquivProgram;
     name: "equiv.program",
-    entities: [EquivPart],
+    entities: [EquivPart, EquivRoute, EquivStep],
     indexes: [EquivAreas],
     settled: [EquivClash],
-    producers: [QuadLoad],
+    producers: [QuadLoad, StepOrder],
     pair_producers: [CheckClash],
     actions: [EquivEdit],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
@@ -95,6 +117,8 @@ fn open_equiv(
         CursorKey::new([0xE2; 32]),
     );
     Home::<EquivProgram>::builder(RamMedia::new(disk), config)
+        .footprint(EquivStep::POSITION, |at| Footprint::Keys(vec![at]))
+        .produce::<StepOrder, EquivStep>(|reads, id| reads.field(id, EquivStep::POSITION))
         .produce::<QuadLoad, EquivPart>(move |reads, id| {
             quad_runs.lock().unwrap().push(id.id());
             let load = reads.field(id, EquivPart::LOAD)?;

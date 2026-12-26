@@ -11,7 +11,7 @@ use super::fault::signal;
 use super::state::DerivedState;
 use super::target::Target;
 use crate::rows::{RowSpace, StoredCell};
-use crate::schema::{Local, Schema};
+use crate::schema::{Emissions, Local, Schema};
 use crate::Error;
 
 /// A witnessed row owned by a removed child node, to retire before materializing
@@ -64,24 +64,57 @@ impl DerivedState {
     }
 
     fn backing_settled(&self, target: Target) -> Result<Option<super::persist::Settled>, Error> {
-        let Some(backing) = &self.backing else {
-            return Ok(None);
-        };
-        if let Some(settled) = backing.loaded.get(&target) {
+        let loaded = self.backing.as_ref().and_then(|b| b.loaded.get(&target));
+        if let Some(settled) = loaded {
             return Ok(Some(settled.clone()));
         }
-        backing
-            .head
-            .tree
-            .get(&target)?
-            .map(|part| part.load())
-            .transpose()
+        let Some(head) = &self.settled_head else {
+            return Ok(None);
+        };
+        head.get(&target)?.map(|part| part.load()).transpose()
     }
 
-    fn current_or_backing_emissions(
-        &self,
-        target: Target,
-    ) -> Result<Option<crate::schema::Emissions>, Error> {
+    /// How many reads the evaluation of child `node` merely repeated: all of
+    /// them when it ran for the same payload over the very row versions its
+    /// settled record names, none when any input of its own had moved.
+    pub(super) fn repeated_reads(&self, target: Target, node: NodeId) -> u64 {
+        let Ok(prior) = self.backing_settled(target) else {
+            // An unread page makes the count unavailable, never the commit.
+            self.schema.stats_unavailable();
+            return 0;
+        };
+        let (Some(prior), Ok(reads)) = (prior, self.graph.recorded_reads(node)) else {
+            return 0;
+        };
+        let same = prior.child == self.child_spec(node)
+            && reads
+                .map(|read| self.recorded(&read))
+                .eq(prior.reads.iter().cloned().map(Some));
+        if same {
+            worth_id::usize_to_u64(prior.reads.len())
+        } else {
+            0
+        }
+    }
+
+    /// Every row the keyed children of `root` emit, or `None` while any
+    /// node of it is unsettled.
+    pub(crate) fn child_rows(&self, root: Target) -> Result<Option<Emissions>, Error> {
+        let (mut nodes, mut all) = (Vec::new(), Emissions::default());
+        self.nodes_of_entity(root.0, root.1, &mut nodes);
+        for node in nodes {
+            let current = self.graph.is_current(node).map_err(signal)?;
+            let Some(Ok((_, emitted))) = self.graph.peek(node).map_err(signal)?.filter(|_| current)
+            else {
+                return Ok(None);
+            };
+            let rows = emitted.rows.iter().map(|(k, v)| (k.clone(), v.clone()));
+            all.rows.extend(rows);
+        }
+        Ok(Some(all))
+    }
+
+    fn current_or_backing_emissions(&self, target: Target) -> Result<Option<Emissions>, Error> {
         if let Some(node) = self.node_of(target)
             && let Some(Ok((_, emitted))) = self.graph.peek(node).map_err(signal)?
         {
@@ -177,6 +210,9 @@ impl DerivedState {
                 batch.remove(node);
                 forgotten.push(node);
                 removed_any = true;
+            }
+            if self.deferred.contains_key(&target) {
+                std::sync::Arc::make_mut(&mut self.deferred).remove(&target);
             }
             self.touch(target);
         }

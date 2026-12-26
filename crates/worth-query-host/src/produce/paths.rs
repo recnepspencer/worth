@@ -105,7 +105,7 @@ impl ProducerRegistry {
                 walk::settle_step::<W>(reads, &child_in, root, payload, &*run)?;
                 Ok(DerivedOutput::Absent)
             })
-            .on_child_cutoff(move |_| cut_meter.add_early_cutoff(1))
+            .on_child_settled(move |_, equal, repeated| cut_meter.settled(equal, repeated))
             .on_retract(move |count| ret_meter.add_retracted(count))
             .emits(W::Row::SETTLED.layout().table())
             .with_version(W::PATHS.version)

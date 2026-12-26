@@ -122,14 +122,11 @@ where
     G: RegionLaw,
     S: EdgeStore<K, G>,
 {
-    let direct = collect_direct(store, seeds, fuel)?;
+    let direct = collect_direct(store, seeds, visited, fuel)?;
     let mut readers = Vec::new();
     let mut queue = VecDeque::new();
     let mut truncated = false;
     for reader in direct {
-        if visited.contains(&reader) {
-            continue;
-        }
         if let Some(budget) = fuel
             && (budget.max_depth == 0 || readers.len() >= budget.max_nodes)
         {
@@ -167,9 +164,12 @@ where
     Ok(Impact { readers, truncated })
 }
 
+/// The least unvisited direct readers, one more than `fuel` admits so the walk
+/// can witness its truncation. A visited reader spends none of that room.
 fn collect_direct<K, G, S>(
     store: &S,
     seeds: &[EdgeSeed<K, S::Reader, G>],
+    visited: &BTreeSet<S::Reader>,
     fuel: Option<CausalBudget>,
 ) -> Result<BTreeSet<S::Reader>, S::Error>
 where
@@ -179,6 +179,9 @@ where
     let mut direct = BTreeSet::new();
     let cap = fuel.map(|budget| budget.max_nodes.saturating_add(1));
     let mut add = |reader: S::Reader| {
+        if visited.contains(&reader) {
+            return;
+        }
         direct.insert(reader);
         if let Some(limit) = cap
             && direct.len() > limit

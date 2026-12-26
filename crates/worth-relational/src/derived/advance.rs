@@ -3,14 +3,14 @@
 //! commit created, deleted or overwrote. The seal settles afterwards.
 //! Replay applies the resulting records directly.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use worth_id::{EntityId, SchemaAspectId, Stamp};
 use worth_signal::{Batch, NodeId, RowChange as Change};
 use worth_value::Value;
 
 use super::fault::signal;
-use super::state::{DerivedState, Target};
+use super::state::{ChildSpec, DerivedState, Target};
 use crate::rows::{
     aspect_key, phase_stamp, source_record, DirectoryRow, EmissionSource, RowChange, RowKey,
     RowSpace, Scope, SystemCluster, AUTHORED,
@@ -22,8 +22,9 @@ use crate::Error;
 #[derive(Default)]
 struct TargetChanges {
     /// New targets, for entities the commit created and for outputs
-    /// someone other than their producer wrote.
-    declare: Vec<Target>,
+    /// someone other than their producer wrote. A woken keyed child keeps
+    /// the key and payload its parent published.
+    declare: BTreeMap<Target, ChildSpec>,
     /// Nodes leaving the graph: their entity was deleted, or their output
     /// was overwritten and a new node replaces them.
     remove: Vec<NodeId>,
@@ -54,8 +55,6 @@ pub(crate) fn commit_phase(
     targets
         .declare
         .extend(state.wake(schema, changes, &deferred));
-    targets.declare.sort_unstable();
-    targets.declare.dedup();
     let mut batch = Batch::new();
     batch.rows(state.source, rows.tree().clone(), keyed(changes));
     for node in &targets.remove {
@@ -80,8 +79,8 @@ pub(crate) fn commit_phase(
     }
     let mut declared = Vec::new();
     state.graph.track_registration_wakes();
-    for target in &targets.declare {
-        let Some(node) = state.declare_for_phase(schema, rows, *target, observes)? else {
+    for (target, child) in targets.declare {
+        let Some(node) = state.declare_for_phase(schema, rows, (target, child), observes)? else {
             continue;
         };
         declared.push(node);
@@ -126,7 +125,7 @@ pub(super) fn advance_marking(
     observes: &dyn Fn(EntityId, SchemaAspectId) -> Result<bool, Error>,
 ) -> Result<(DerivedState, BTreeSet<Target>), Error> {
     let mut marked = BTreeSet::new();
-    let mut phases = std::collections::BTreeMap::new();
+    let mut phases = BTreeMap::new();
     for change in changes {
         phases
             .entry(change.phase)
@@ -181,13 +180,16 @@ fn target_changes(
                 }
                 // An entity moved to another cluster has its outputs
                 // produced at its new placement, whether or not a row of
-                // them was materialized at the old one.
+                // them was materialized at the old one. Its keyed children
+                // are placed nowhere, so they keep their nodes and reads.
                 (Some(before), Some(after))
                     if DirectoryRow::decode(before.cell())?.cluster
                         != DirectoryRow::decode(after)?.cluster =>
                 {
                     for (decl, _) in decl_numbers(decls) {
-                        state.nodes_of_entity(decl, entity, &mut found.remove);
+                        found
+                            .remove
+                            .extend(state.node_of(Target::root(decl, entity)));
                     }
                     created.push(entity);
                 }
@@ -198,18 +200,20 @@ fn target_changes(
             for (target, _) in replacements(schema, change) {
                 if let Some(node) = state.node_of(target) {
                     found.remove.push(node);
-                    found.declare.push(target);
+                    found.declare.insert(target, None);
                 }
             }
         }
     }
+    let mut roots = Vec::new();
     for entity in created {
-        declare_for(schema, entity, &mut found.declare)?;
+        declare_for(schema, entity, &mut roots)?;
     }
+    found.declare.extend(roots.into_iter().map(|t| (t, None)));
     // A deleted entity's output rows go with it; no node replaces its own.
-    found.declare.retain(|target| !deleted.contains(&target.1));
-    found.declare.sort_unstable();
-    found.declare.dedup();
+    found
+        .declare
+        .retain(|target, _| !deleted.contains(&target.1));
     found.remove.sort_unstable();
     found.remove.dedup();
     Ok(found)
@@ -329,10 +333,10 @@ impl DerivedState {
         &mut self,
         schema: &Schema,
         rows: &RowSpace,
-        target: Target,
+        (target, child): (Target, ChildSpec),
         observes: &dyn Fn(EntityId, SchemaAspectId) -> Result<bool, Error>,
     ) -> Result<Option<NodeId>, Error> {
-        match self.declare(schema, rows, target, None) {
+        match self.declare(schema, rows, target, child) {
             Err(Error::Signal(worth_signal::Error::DuplicateObligation { node }))
                 if let Some(key) = self.output_of(node)
                     && key.scope() == Scope::Volatile =>

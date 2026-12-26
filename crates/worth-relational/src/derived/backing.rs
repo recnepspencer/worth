@@ -157,6 +157,7 @@ impl Backing {
         let mut state = DerivedState::hydrated(schema, &self.rows, &parts)?;
         state.graph.track_unbound_producers();
         state.footprints = self.head.footprints.clone();
+        state.settled_head = Some(self.head.tree.clone());
         state.backing = Some(self);
         Ok(state)
     }
@@ -245,6 +246,7 @@ impl DerivedState {
         let mut expanded = Self::hydrated(schema, before, &parts)?;
         expanded.footprints = self.footprints.clone();
         expanded.held = std::mem::take(&mut self.held);
+        expanded.settled_head = self.settled_head.take();
         expanded.changed_targets = std::mem::take(&mut self.changed_targets);
         expanded.crossed_targets = std::mem::take(&mut self.crossed_targets);
         expanded.prior_children = std::mem::take(&mut self.prior_children);

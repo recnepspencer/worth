@@ -5,7 +5,9 @@
 //! 2. 4-supplier CAD assembly settled-pair clearance with per-supplier
 //!    disclosure, restricted cost pricing, and warm vs post-checkpoint parity.
 
+mod cutoff_vectors;
 mod four_suppliers;
+mod lifecycle;
 
 use std::sync::{Arc, Mutex};
 

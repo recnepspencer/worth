@@ -1,14 +1,22 @@
-//! Incremental ordered ready set maintained from `Stages::entered`.
+//! Incremental ordered ready set maintained from `Stages::ready_entered` and
+//! `DerivedState::departed`.
 //!
-//! Instead of rebuilding `buckets` over all unsettled nodes after every
-//! publication (`O(N²/2)`), each node enters once when marked/declared and
-//! leaves once when settled (`O(N log N)` across distinct ranks).
+//! A node enters once when it is marked or declared and leaves once when it
+//! settles or its target goes. Choosing a stage seeks the producers' queues
+//! instead of visiting the remaining population, so `N` distinct ranks cost
+//! `O(N log N)` whether they settle one by one or in speculative chains.
+mod queue;
+mod window;
+
 use std::collections::{BTreeMap, BTreeSet};
 
 use worth_exec::Work;
 use worth_id::{EntityId, SchemaAspectId};
+use worth_ptree::{Count, HeapNodeStore, PTree};
 use worth_signal::NodeId;
 
+pub(in crate::commit) use self::queue::after;
+use self::queue::Queue;
 use crate::derived::wave::{is_scalar, order_in_target, Dispatch, OrderKey, Visible};
 use crate::derived::{DerivedReport, DerivedState};
 use crate::indexes::IndexSet;
@@ -16,17 +24,7 @@ use crate::rows::RowSpace;
 use crate::schema::{Order, Schema};
 use crate::Error;
 
-#[derive(Clone, Copy)]
-struct Entry {
-    order: OrderKey,
-    entity: EntityId,
-    decl: u32,
-    output: SchemaAspectId,
-    is_ranked: bool,
-    is_emitter: bool,
-    indexed: u8,
-}
-
+pub(super) const FIRST: OrderKey = (0, 0, 0);
 pub(super) struct RankSlot {
     pub(super) order: OrderKey,
     pub(super) nodes: Vec<NodeId>,
@@ -40,15 +38,25 @@ pub(super) enum NextStage {
     Idle,
 }
 
-#[derive(Default)]
+#[derive(Clone)]
 pub(super) struct OrderedReady {
-    entries: BTreeMap<NodeId, Entry>,
-    by_order: BTreeMap<OrderKey, BTreeSet<NodeId>>,
-    unsettled_outputs: BTreeMap<SchemaAspectId, usize>,
+    entries: PTree<NodeId, (u32, OrderKey), Count, HeapNodeStore>,
+    queues: BTreeMap<u32, Queue>,
     pub(super) rank_lookups: u64,
+    /// Nodes and queues visited by every decision above.
+    pub(super) visits: u64,
 }
 
 impl OrderedReady {
+    pub(super) fn new() -> Self {
+        Self {
+            entries: PTree::new(HeapNodeStore::new()),
+            queues: BTreeMap::new(),
+            rank_lookups: 0,
+            visits: 0,
+        }
+    }
+
     pub(super) fn seed(
         &mut self,
         state: &DerivedState,
@@ -56,14 +64,9 @@ impl OrderedReady {
         rows: &RowSpace,
         sees: Option<&Visible<'_>>,
     ) -> Result<(), Error> {
-        self.clear();
+        self.entries = PTree::new(HeapNodeStore::new());
+        self.queues.clear();
         self.ingest(state, schema, rows, sees, state.unsettled())
-    }
-
-    pub(super) fn clear(&mut self) {
-        self.entries.clear();
-        self.by_order.clear();
-        self.unsettled_outputs.clear();
     }
 
     pub(super) fn ingest(
@@ -75,81 +78,64 @@ impl OrderedReady {
         nodes: impl IntoIterator<Item = NodeId>,
     ) -> Result<(), Error> {
         let preview = sees.filter(|_| schema.has_footprints());
+        let mut fresh = BTreeMap::new();
+        let mut places = BTreeMap::<_, Vec<_>>::new();
         for node in nodes {
-            if self.entries.contains_key(&node) {
-                continue;
-            }
-            if state.graph.is_current(node).unwrap_or(true) {
+            self.visits += 1;
+            if self.place(node).is_some()
+                || fresh.contains_key(&node)
+                || state.graph.is_current(node).unwrap_or(true)
+            {
                 continue;
             }
             let Some(target) = state.target_of(node) else {
                 continue;
             };
-            let (number, id) = (target.0, target.1);
-            let decl = schema.numbered(number)?;
+            let decl = schema.numbered(target.0)?;
             if let Some(sees) = preview
                 && (!matches!(decl.order, Order::Unranked) || decl.fixed.is_some())
-                && !sees(state.preview_root(schema, rows, node, id)?)?
+                && !sees(state.preview_root(schema, rows, node, target.1)?)?
             {
                 continue;
             }
-            let is_ranked = matches!(decl.order, Order::Ranked { .. });
-            if is_ranked {
-                self.rank_lookups += 1;
-            }
+            self.rank_lookups += u64::from(matches!(decl.order, Order::Ranked { .. }));
             let order = order_in_target(schema, rows, decl, target)?;
-            let output = decl.output();
-            let entry = Entry {
-                order,
-                entity: id,
-                decl: number,
-                output,
-                is_ranked,
-                is_emitter: !decl.emits.is_empty(),
-                indexed: decl.indexed,
-            };
-            self.entries.insert(node, entry);
-            self.by_order.entry(order).or_default().insert(node);
-            *self.unsettled_outputs.entry(output).or_default() += 1;
+            fresh.insert(node, (target.0, order));
+            places.entry(target.0).or_default().push((order, node));
         }
+        for (decl, places) in places {
+            self.queues
+                .entry(decl)
+                .or_insert_with(Queue::new)
+                .add(places);
+        }
+        let puts = fresh.into_iter().map(|(n, e)| worth_ptree::Edit::Put(n, e));
+        let Ok(entries) = self.entries.edit_batch(puts);
+        self.entries = entries;
         Ok(())
     }
 
-    pub(super) fn prune(&mut self, state: &DerivedState, nodes: &[NodeId]) {
+    fn place(&self, node: NodeId) -> Option<(u32, OrderKey)> {
+        let Ok(found) = self.entries.get(&node);
+        found.map(|entry| *entry)
+    }
+
+    /// Drops those of `nodes` a publication settled or removed.
+    pub(super) fn leave(&mut self, state: &DerivedState, nodes: &[NodeId]) {
         for &node in nodes {
-            if state.graph.is_current(node).unwrap_or(true) {
-                self.remove(node);
+            self.visits += 1;
+            if !state.graph.is_current(node).unwrap_or(true) {
+                continue;
             }
-        }
-    }
-
-    /// Prune any entries whose graph node became current or disappeared.
-    pub(super) fn sync_settled(&mut self, state: &DerivedState) {
-        let done: Vec<NodeId> = self
-            .entries
-            .keys()
-            .copied()
-            .filter(|&node| state.graph.is_current(node).unwrap_or(true))
-            .collect();
-        for node in done {
-            self.remove(node);
-        }
-    }
-
-    fn remove(&mut self, node: NodeId) {
-        let Some(entry) = self.entries.remove(&node) else {
-            return;
-        };
-        if let Some(bucket) = self.by_order.get_mut(&entry.order) {
-            bucket.remove(&node);
-            if bucket.is_empty() {
-                self.by_order.remove(&entry.order);
-            }
-        }
-        if let Some(count) = self.unsettled_outputs.get_mut(&entry.output) {
-            *count = count.saturating_sub(1);
-            if *count == 0 {
-                self.unsettled_outputs.remove(&entry.output);
+            if let Some((decl, order)) = self.place(node) {
+                let Ok(entries) = self.entries.remove(&node);
+                self.entries = entries;
+                if let Some(queue) = self.queues.get_mut(&decl) {
+                    queue.remove(order, node);
+                    if queue.is_empty() {
+                        self.queues.remove(&decl);
+                    }
+                }
             }
         }
     }
@@ -158,35 +144,114 @@ impl OrderedReady {
         self.entries.is_empty()
     }
 
-    /// Build name-boundary holds directly from the incremental ready set.
+    /// Build name-boundary holds from each producer's own queue.
     pub(super) fn hold_after(
-        &self,
+        &mut self,
         state: &mut DerivedState,
         schema: &Schema,
         unnamed: impl IntoIterator<Item = (SchemaAspectId, EntityId, u64)>,
     ) -> Result<bool, Error> {
+        state.release_hold();
         if !schema.names_emissions() {
-            state.release_hold();
             return Ok(false);
         }
-        let staged = schema.refined();
-        let keys = self
-            .entries
-            .values()
-            .map(|e| (e.order, e.is_emitter && !(staged && e.is_ranked)));
-        state.hold_from_keys(schema, keys, unnamed)
+        let mut levels = Vec::new();
+        for (&number, queue) in &self.queues {
+            let decl = schema.numbered(number)?;
+            let ranked = matches!(decl.order, Order::Ranked { .. });
+            let blocks = !decl.emits.is_empty() && !(schema.refined() && ranked);
+            let mut at = queue.first_from(FIRST);
+            while let Some(first) = at {
+                self.visits += 1;
+                levels.push((first, queue));
+                if blocks {
+                    state.hold_lower(first);
+                }
+                // The producer's later stages: its keyed children by depth.
+                let later = (first.0, first.1, first.2.saturating_add(1));
+                at = (!ranked).then(|| queue.first_from(later)).flatten();
+            }
+        }
+        state.hold_unnamed(schema, unnamed)?;
+        let mut held = None::<OrderKey>;
+        for (first, queue) in levels {
+            self.visits += 1;
+            let Some(limit) = state.hold_limit(first) else {
+                continue;
+            };
+            let from = after(limit).map(|next| next.max(first));
+            let key = from
+                .and_then(|from| queue.first_from(from))
+                .filter(|key| (key.0, key.2) == (first.0, first.2));
+            held = held.into_iter().chain(key).min();
+        }
+        Ok(state.hold_from(held))
     }
 
-    fn awaits_ready(&self, schema: &Schema, decl: u32) -> Result<bool, Error> {
-        let awaits = schema.numbered(decl)?.awaits();
-        Ok(awaits
-            .iter()
-            .all(|a| !self.unsettled_outputs.contains_key(a)))
+    /// The producers that wait for no unsettled output.
+    fn dispatchable(&self, schema: &Schema) -> Result<Vec<&Queue>, Error> {
+        let mut unsettled = BTreeSet::new();
+        for &decl in self.queues.keys() {
+            unsettled.insert(schema.numbered(decl)?.output());
+        }
+        let mut ready = Vec::new();
+        for (&decl, queue) in &self.queues {
+            if schema.numbered(decl)?.awaits().is_disjoint(&unsettled) {
+                ready.push(queue);
+            }
+        }
+        Ok(ready)
+    }
+
+    /// The first dispatchable order at or after `from` that no unsettled
+    /// name blocks, with its nodes.
+    pub(super) fn next_ready(
+        &mut self,
+        state: &DerivedState,
+        schema: &Schema,
+        mut from: OrderKey,
+    ) -> Result<Option<(OrderKey, Vec<NodeId>)>, Error> {
+        let ready = self.dispatchable(schema)?;
+        let mut visits = worth_id::usize_to_u64(self.queues.len());
+        let mut nodes = Vec::new();
+        let found = loop {
+            visits += worth_id::usize_to_u64(ready.len());
+            let Some(order) = ready.iter().filter_map(|q| q.first_from(from)).min() else {
+                break None;
+            };
+            if !state.holds_blocked(order) {
+                ready.iter().for_each(|queue| queue.at(order, &mut nodes));
+                nodes.sort_unstable();
+                visits += worth_id::usize_to_u64(nodes.len());
+                break Some((order, nodes));
+            }
+            // Past the first hold only unranked scalars may still run.
+            let next = match order.0 {
+                0..=3 if state.hold_closes(order) => Some((4, 0, 0)),
+                5 if state.hold_closes(order) => Some((6, 0, 0)),
+                _ => after(order),
+            };
+            let Some(next) = next else { break None };
+            from = next;
+        };
+        self.visits += visits;
+        Ok(found)
+    }
+
+    /// The next stage a chain at `rank` may run, itself or a prerequisite.
+    pub(super) fn next_for_rank(
+        &mut self,
+        state: &DerivedState,
+        schema: &Schema,
+        rank: u64,
+    ) -> Result<Option<(OrderKey, Vec<NodeId>)>, Error> {
+        let next = self.next_ready(state, schema, FIRST)?;
+        Ok(next.filter(|(order, _)| *order <= (1, rank, u16::MAX)))
     }
 
     /// Select and settle the next stage from the incremental ready set.
     pub(super) fn next_stage(
-        &self,
+        &mut self,
         state: &mut DerivedState,
         schema: &Schema,
         roots: (&RowSpace, &IndexSet),
@@ -194,7 +259,7 @@ impl OrderedReady {
         report: &mut DerivedReport,
         (first_blocked, dispatch): (bool, Dispatch<'_>),
     ) -> Result<NextStage, Error> {
-        if self.entries.is_empty() {
+        if self.is_empty() {
             return Ok(
                 if state.has_unsettled() && matches!(dispatch, Dispatch::Preview(Some(_))) {
                     NextStage::Withheld
@@ -204,27 +269,19 @@ impl OrderedReady {
             );
         }
         if schema.has_footprints() {
-            let mut ranked = Vec::new();
-            let mut declared = false;
-            for (&key, nodes) in &self.by_order {
-                if key.0 > 1 {
-                    break;
-                }
-                if state.holds_blocked(key) {
-                    continue;
-                }
-                for &node in nodes {
-                    let Some(entry) = self.entries.get(&node) else {
-                        continue;
-                    };
-                    if !self.awaits_ready(schema, entry.decl)? {
-                        continue;
-                    }
-                    declared |= entry.is_ranked;
-                    ranked.push(node);
-                }
+            let (mut ranked, mut from) = (Vec::new(), Some(FIRST));
+            while let Some(at) = from
+                && let Some((order, nodes)) = self.next_ready(state, schema, at)?
+                && order.0 <= 1
+            {
+                ranked.extend(nodes);
+                from = after(order);
             }
-            if declared {
+            let declared = |node| {
+                let decl = schema.numbered(state.target_of(node)?.0).ok()?;
+                Some(matches!(decl.order, Order::Ranked { .. }))
+            };
+            if ranked.iter().any(|&node| declared(node) == Some(true)) {
                 return Ok(NextStage::Dag(ranked));
             }
         }
@@ -235,15 +292,9 @@ impl OrderedReady {
                 return Ok(NextStage::Speculate(window));
             }
         }
-        let accepted = self.settle_first(
-            state,
-            schema,
-            roots,
-            work,
-            report,
-            first_blocked,
-            matches!(dispatch, Dispatch::Commit),
-        )?;
+        let canonical = matches!(dispatch, Dispatch::Commit);
+        let work = (work, first_blocked, canonical);
+        let accepted = self.settle_first(state, schema, roots, work, report)?;
         Ok(if accepted.is_empty() {
             NextStage::Idle
         } else {
@@ -251,111 +302,45 @@ impl OrderedReady {
         })
     }
 
-    fn ready_in(&self, schema: &Schema, bucket: &BTreeSet<NodeId>) -> Result<Vec<NodeId>, Error> {
-        let mut ready = Vec::new();
-        for &node in bucket {
-            if let Some(entry) = self.entries.get(&node)
-                && self.awaits_ready(schema, entry.decl)?
-            {
-                ready.push(node);
-            }
-        }
-        Ok(ready)
-    }
-
-    fn speculation_window(
-        &self,
-        state: &DerivedState,
-        schema: &Schema,
-        width: usize,
-    ) -> Result<Vec<RankSlot>, Error> {
-        let mut window: Vec<RankSlot> = Vec::new();
-        let mut seen_clusters = BTreeSet::new();
-        for (&order, nodes) in &self.by_order {
-            if state.holds_blocked(order) {
-                continue;
-            }
-            let ready = self.ready_in(schema, nodes)?;
-            if ready.is_empty() {
-                continue;
-            }
-            if order.0 == 0 {
-                return Ok(Vec::new());
-            }
-            if order.0 > 1 {
-                break;
-            }
-            if window.last().is_some_and(|slot| slot.order.1 == order.1) {
-                continue;
-            }
-            let clusters: Vec<u64> = ready
-                .iter()
-                .filter_map(|&n| state.output_of(n).map(|k| k.cluster()))
-                .collect();
-            let crossed = ready.iter().any(|&n| {
-                state
-                    .target_of(n)
-                    .is_some_and(|t| state.crossed_targets.contains(&t))
-            });
-            if crossed && clusters.iter().any(|c| seen_clusters.contains(c)) {
-                continue;
-            }
-            seen_clusters.extend(clusters);
-            window.push(RankSlot {
-                order,
-                nodes: ready,
-            });
-            if window.len() == width {
-                break;
-            }
-        }
-        Ok(window)
-    }
-
     fn settle_first(
-        &self,
+        &mut self,
         state: &mut DerivedState,
         schema: &Schema,
         roots: (&RowSpace, &IndexSet),
-        work: &Work,
+        (work, first_blocked, canonical): (&Work, bool, bool),
         report: &mut DerivedReport,
-        first_blocked: bool,
-        canonical: bool,
     ) -> Result<Vec<NodeId>, Error> {
-        let mut cycle = None;
-        let mut ordered = false;
-        for (&key @ (tier, _, _), bucket) in &self.by_order {
-            if state.holds_blocked(key) {
-                continue;
-            }
+        let (mut cycle, mut from, mut ordered) = (None, Some(FIRST), false);
+        while let Some(at) = from
+            && let Some((key @ (tier, _, _), bucket)) = self.next_ready(state, schema, at)?
+        {
             let scalar = is_scalar(tier);
             if ordered && !scalar {
+                from = Some((6, 0, 0));
                 continue;
             }
+            // A blocked ordered stage leaves only the unranked scalars.
+            ordered |= matches!(tier, 1 | 2);
+            from = match tier {
+                1 | 2 => Some((4, 0, 0)),
+                _ => after(key),
+            };
             let blocked = cycle.is_some();
             let mut nodes = Vec::new();
-            let mut any_ready = false;
-            for &node in bucket {
-                let Some(entry) = self.entries.get(&node) else {
+            for node in bucket {
+                let Some(target) = state.target_of(node) else {
                     continue;
                 };
-                if !self.awaits_ready(schema, entry.decl)? {
-                    continue;
-                }
-                any_ready = true;
-                if scalar && (entry.indexed > 1 && blocked || !blocked && state.holds(key)) {
+                let decl = schema.numbered(target.0)?;
+                if scalar && (decl.indexed > 1 && blocked || !blocked && state.holds(key)) {
                     continue;
                 }
                 nodes.push(node);
                 cycle.get_or_insert(Error::DerivedCycle {
-                    entity: entry.entity,
-                    output: entry.output,
+                    entity: target.1,
+                    output: decl.output(),
                 });
             }
-            if !any_ready {
-                continue;
-            }
-            ordered |= matches!(tier, 1 | 2);
             if first_blocked && tier == 1 {
                 continue;
             }
@@ -374,24 +359,5 @@ impl OrderedReady {
             }
         }
         cycle.map_or_else(|| Ok(Vec::new()), Err)
-    }
-    pub(super) fn next_for_rank(
-        &self,
-        state: &DerivedState,
-        schema: &Schema,
-        rank: u64,
-    ) -> Result<Option<(OrderKey, Vec<NodeId>)>, Error> {
-        for (&order, bucket) in &self.by_order {
-            if order.0 > 1 || (order.0 == 1 && order.1 > rank) {
-                break;
-            }
-            if !state.holds_blocked(order) {
-                let ready = self.ready_in(schema, bucket)?;
-                if !ready.is_empty() {
-                    return Ok(Some((order, ready)));
-                }
-            }
-        }
-        Ok(None)
     }
 }

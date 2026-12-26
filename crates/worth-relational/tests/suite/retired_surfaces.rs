@@ -1,6 +1,8 @@
-//! Retired `Live`/`Cold` head-state split and `Proposal::reusable` must fail to
-//! compile, while the paged `EdgeStore` / `impact_with_store` seam compiles.
+//! The retired `Live`/`Cold` head-state split fails to compile and the crate
+//! no longer holds the private speculation path `Proposal` was, while the
+//! paged `EdgeStore` / `impact_with_store` seam compiles.
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
 use worth_ptree::Crossing;
 use worth_signal::{CausalBudget, EdgeDelta, EdgeSeed, EdgeStore, Graph, NoRegions};
 
@@ -41,9 +43,49 @@ impl EdgeStore<u64, NoRegions> for TestStore {
 }
 
 #[test]
-fn retired_dual_head_state_and_proposal_fail_to_compile() {
+fn retired_dual_head_state_fails_to_compile() {
     let cases = trybuild::TestCases::new();
     cases.compile_fail("tests/suite/ui/rejected/*.rs");
+}
+
+fn sources(directory: &Path, into: &mut Vec<PathBuf>) {
+    for entry in std::fs::read_dir(directory).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            sources(&path, into);
+        } else {
+            into.push(path);
+        }
+    }
+}
+
+/// `Proposal` was private to the crate, so no code outside could ever name
+/// it: only the crate's own sources show that it went with its owner.
+#[test]
+fn the_private_proposal_path_left_with_its_owner() {
+    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    // Each retired module: its parent, which still stands, and its name.
+    for (parent, name) in [("derived/wave", "proposal"), ("commit/settle", "ranked")] {
+        let owner = std::fs::read_to_string(src.join(parent).with_extension("rs")).unwrap();
+        let declared = |line: &str| line.trim_end().ends_with(&format!("mod {name};"));
+        assert!(!owner.lines().any(declared), "{parent}.rs declares {name}");
+        let file = src.join(parent).join(name).with_extension("rs");
+        assert!(!file.exists(), "{} stands", file.display());
+    }
+    let mut files = Vec::new();
+    sources(&src, &mut files);
+    assert!(files.len() > 100, "the crate's sources were not found");
+    for file in files {
+        let text = std::fs::read_to_string(&file).unwrap();
+        let declares = |line: &str| {
+            let mut words = line.split(|c: char| !c.is_alphanumeric() && c != '_');
+            words.any(|word| ["struct", "enum", "type"].contains(&word))
+                && line
+                    .split(|c: char| !c.is_alphanumeric() && c != '_')
+                    .any(|w| w == "Proposal")
+        };
+        assert!(!text.lines().any(declares), "{}", file.display());
+    }
 }
 
 #[test]

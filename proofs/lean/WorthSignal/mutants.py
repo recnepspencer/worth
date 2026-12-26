@@ -26,6 +26,24 @@ MUTANTS: list[tuple[str, str, str, str]] = [
         "| .region _ => []",
     ),
     (
+        "paged edges: a shrunk range keeps the rows it gave up",
+        "WorthSignal.lean",
+        "{ p with rangeTree := (r, lo, hi) :: p.rangeTree.filter (fun x => !rangeAt r lo x) }",
+        "{ p with rangeTree := (r, lo, hi) :: p.rangeTree.filter (fun x => x != (r, lo, hi)) }",
+    ),
+    (
+        "paged edges: replacing a range drops its siblings at the same bound",
+        "WorthSignal.lean",
+        "x.1 == r && x.2.1 == lo",
+        "x.2.1 == lo",
+    ),
+    (
+        "paged edges: removal keeps the range",
+        "WorthSignal.lean",
+        "{ p with rangeTree := p.rangeTree.filter (fun x => !rangeAt r lo x) }",
+        "p",
+    ),
+    (
         "keyed child: replay sibling even when clean",
         "WorthSignal.lean",
         "if !payloadChanged && !dirtyOpen && !dirtyDetail then\n    (old, 0, 0, 0)",

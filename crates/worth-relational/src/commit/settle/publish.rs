@@ -59,11 +59,11 @@ impl Publication<'_> {
                     true
                 });
             }
-            for target in state.wake_readers_of(touched.iter().copied()) {
+            for woken in state.wake_readers_of(touched.iter().copied()) {
                 if let Some(node) = state.declare_for_phase(
                     schema,
                     &stages.materialized.1,
-                    target,
+                    woken,
                     stages.observes,
                 )? {
                     if let Some(delta) = &mut stages.entered {

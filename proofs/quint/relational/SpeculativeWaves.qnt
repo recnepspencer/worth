@@ -4,7 +4,7 @@
 // potential intersection, six steps through convergence. Ghost peak records
 // simultaneously active kernels. The Rust trace measures real overlap.
 // Modeled Rust paths under crates/worth-relational/src, with guarding mutants
-//   crates/worth-relational/src/commit/settle/ready.rs OrderedReady::speculation_window
+//   crates/worth-relational/src/commit/settle/ready/window.rs OrderedReady::speculation_window
 //   and crates/worth-exec/src/ordered.rs Work::speculate_ordered_waves
 //   schedule ready ranks in order (RunsDeferred).
 //   crates/worth-relational/src/commit/tx/open.rs Tx::settlement_overlay and crates/worth-relational/src/commit/settle/speculate.rs

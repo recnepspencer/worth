@@ -178,32 +178,15 @@ impl DerivedState {
         }
         let mut kept = Vec::with_capacity(parts.nodes.len());
         for (target, settled) in &parts.nodes {
-            let declare_one =
-                |state: &mut Self, settled: Option<&Settled>| -> Result<NodeId, Error> {
-                    if target.is_child() {
-                        let Some((key, payload)) = settled
-                            .and_then(|s| s.child.as_ref())
-                            .or_else(|| parts.child_specs.get(target))
-                        else {
-                            return Err(Error::Corrupt("missing dynamic child spec"));
-                        };
-                        state.declare_child(schema, rows, *target, key.clone(), payload.clone())
-                    } else {
-                        state.declare(schema, rows, *target, None)
-                    }
-                };
-            match settled {
-                Some(settled) => {
-                    if state.deferred.contains_key(target) {
-                        continue;
-                    }
-                    let node = declare_one(&mut state, Some(settled))?;
-                    kept.push((*target, node, settled));
-                }
-                None => {
-                    declare_one(&mut state, None)?;
-                }
+            if settled.is_some() && state.deferred.contains_key(target) {
+                continue;
             }
+            let child = match settled {
+                Some(settled) => settled.child.clone(),
+                None => parts.child_specs.get(target).cloned(),
+            };
+            let node = state.declare(schema, rows, *target, child)?;
+            kept.extend(settled.as_ref().map(|settled| (*target, node, settled)));
         }
         let fallen = fallen_readers(&kept);
         if !fallen.is_empty() && state.deferred.is_empty() {

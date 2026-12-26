@@ -10,6 +10,22 @@
       "type": "∀ (deltas : List WorthSignal.EdgeDelta) (outputOf : WorthSignal.ReaderId → Option WorthSignal.RowKey) (fuel : Nat) (seeds : List WorthSignal.EdgeSeed), WorthSignal.extendConePaged (WorthSignal.applyPagedDeltas WorthSignal.emptyPaged deltas) outputOf fuel seeds = WorthSignal.extendConeInMem (WorthSignal.applyInMemDeltas WorthSignal.emptyInMem deltas) outputOf fuel seeds"
     },
     {
+      "name": "WorthSignal.put_range_replaces_same_low",
+      "type": "∀ (p : WorthSignal.PagedEdges) (r : WorthSignal.ReaderId) (lo hi hi' : WorthSignal.RowKey), WorthSignal.applyPagedDelta (WorthSignal.applyPagedDelta p (WorthSignal.EdgeDelta.putRange r lo hi)) (WorthSignal.EdgeDelta.putRange r lo hi') = WorthSignal.applyPagedDelta p (WorthSignal.EdgeDelta.putRange r lo hi')"
+    },
+    {
+      "name": "WorthSignal.remove_range_ignores_high",
+      "type": "∀ (p : WorthSignal.PagedEdges) (r : WorthSignal.ReaderId) (lo hi hi' : WorthSignal.RowKey), WorthSignal.applyPagedDelta (WorthSignal.applyPagedDelta p (WorthSignal.EdgeDelta.putRange r lo hi)) (WorthSignal.EdgeDelta.removeRange r lo hi') = WorthSignal.applyPagedDelta p (WorthSignal.EdgeDelta.removeRange r lo hi')"
+    },
+    {
+      "name": "WorthSignal.put_range_preserves_siblings",
+      "type": "∀ (p : WorthSignal.PagedEdges) (r : WorthSignal.ReaderId) (lo hi : WorthSignal.RowKey) (x : WorthSignal.ReaderId × WorthSignal.RowKey × WorthSignal.RowKey), WorthSignal.rangeAt r lo x = false → (x ∈ (WorthSignal.applyPagedDelta p (WorthSignal.EdgeDelta.putRange r lo hi)).rangeTree ↔ x ∈ p.rangeTree)"
+    },
+    {
+      "name": "WorthSignal.range_replacement_conforms",
+      "type": "WorthSignal.observedRangeReplacement = WorthSignal.rangeReplacementVector"
+    },
+    {
       "name": "WorthSignal.keyed_child_node_early_cutoff",
       "type": "∀ (prog : WorthSignal.ChildProgram) (before after : WorthSignal.PartnerInputs) (payloads : WorthSignal.ChildKey → WorthSignal.Payload) (target : WorthSignal.ChildKey), (∀ k, k ≠ target → after.openField k = before.openField k) → (∀ k, after.detailField k = before.detailField k) → (∀ k, k ≠ target → let old := WorthSignal.scratchChild prog before (payloads k) k; WorthSignal.settleChild prog after old k (payloads k) false false = (WorthSignal.scratchChild prog after (payloads k) k, 0, 0, 0)) ∧ (let old := WorthSignal.scratchChild prog before (payloads target) target; let res := WorthSignal.settleChild prog after old target (payloads target) true false; res.1 = WorthSignal.scratchChild prog after (payloads target) target ∧ res.2.1 = 1 ∧ res.2.2.2 = 0 ∧ (prog.decide (payloads target) (after.openField target) = old.output → res.2.2.1 = 0))"
     },

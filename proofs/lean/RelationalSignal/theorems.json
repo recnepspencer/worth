@@ -18,6 +18,10 @@
       "type": "∀ (idx : PostCheckpointEquivalence.FootprintIndex) (b1 b2 : PostCheckpointEquivalence.Binding), b1 ≠ b2 → (PostCheckpointEquivalence.takeFootprints (PostCheckpointEquivalence.wireFootprints idx (some b1)) (some b2)).rebuild = true"
     },
     {
+      "name": "PostCheckpointEquivalence.disclosed_values_conform",
+      "type": "PostCheckpointEquivalence.observedDisclosedValues = PostCheckpointEquivalence.disclosedValueVector"
+    },
+    {
       "name": "PostCheckpointEquivalence.checkpoint_equiv_conforms",
       "type": "PostCheckpointEquivalence.observedCheckpointEquiv = PostCheckpointEquivalence.checkpointEquivVector"
     }

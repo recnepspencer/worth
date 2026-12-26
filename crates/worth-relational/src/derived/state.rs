@@ -32,7 +32,7 @@ pub(super) type GraphReads<'g> = Reads<'g, RowKey, Produced, RowVersion, RowStor
 
 type NodesByTarget = PTree<Target, NodeId, Count, HeapNodeStore>;
 /// Each node's target, output row, bound evaluator, and optional dynamic child spec.
-type ChildSpec = Option<(InlineBytes, InlineBytes)>;
+pub(crate) type ChildSpec = Option<(InlineBytes, InlineBytes)>;
 type TargetsByNode = PTree<NodeId, (Target, RowKey, Bound, ChildSpec), Count, HeapNodeStore>;
 type Bound = Arc<
     dyn Fn(
@@ -55,11 +55,19 @@ pub struct DerivedState {
     /// declared only once a commit touches what they read.
     pub(super) deferred: Arc<BTreeMap<Target, Deferred>>,
     pub(super) backing: Option<Box<super::backing::Backing>>,
+    /// What the head settled for each target, or `None` for a graph
+    /// rebuilt from rows, which knows no child its parents had published.
+    pub(super) settled_head: Option<super::parts::PartsTree>,
+    /// Whether rows that keyed children emitted may outlive the graph that
+    /// knew them, until a settlement compares both.
+    pub(crate) unowned_rows: bool,
     pub(crate) changed_targets: BTreeSet<Target>,
     /// Targets woken by a region crossing in the current commit, so
     /// undeclared-footprint speculation avoids running them ahead of an
     /// earlier unsettled rank in the same cluster.
     pub(crate) crossed_targets: BTreeSet<Target>,
+    /// Nodes forgotten since the ready set last looked.
+    pub(crate) departed: Vec<NodeId>,
     /// In-flight parent -> child membership and child -> emitted rows caches
     /// for dynamic keyed child nodes during one commit's settlement waves.
     pub(super) prior_children: BTreeMap<Target, BTreeMap<InlineBytes, InlineBytes>>,
@@ -87,8 +95,11 @@ impl DerivedState {
             targets: PTree::new(HeapNodeStore::new()),
             deferred: Arc::default(),
             backing: None,
+            settled_head: None,
+            unowned_rows: false,
             changed_targets: Default::default(),
             crossed_targets: Default::default(),
+            departed: Vec::new(),
             prior_children: Default::default(),
             prior_rows: Default::default(),
             held: Default::default(),
@@ -102,6 +113,7 @@ impl DerivedState {
     pub(crate) fn rebuilt(schema: &Schema, rows: &RowSpace) -> Result<Self, Error> {
         let mut state = Self::fresh(schema, rows)?;
         for target in targets_of(schema, rows)? {
+            state.unowned_rows |= schema.numbered(target.0)?.has_children();
             state.declare(schema, rows, target, None)?;
         }
         Ok(state)
@@ -132,14 +144,15 @@ impl DerivedState {
         report.range_checks += settled.range_checks();
         report.phases += 1;
         if canonical {
-            for &node in settled.cut_off_nodes() {
-                if let Some(target) = self.target_of(node)
-                    && target.is_child()
-                    && let Ok(decl) = self.schema.numbered(target.0)
-                    && let Some(hook) = &decl.on_child_cutoff
-                    && let Some((key, _)) = self.child_spec(node)
-                {
-                    hook(key.as_bytes());
+            for (nodes, equal) in [(settled.changed(), false), (settled.cut_off_nodes(), true)] {
+                for &node in nodes {
+                    if let Some(target) = self.target_of(node).filter(|t| t.is_child())
+                        && let Ok(decl) = self.schema.numbered(target.0)
+                        && let Some(hook) = &decl.on_child_settled
+                        && let Some((key, _)) = self.child_spec(node)
+                    {
+                        hook(key.as_bytes(), equal, self.repeated_reads(target, node));
+                    }
                 }
             }
             if self.schema.tracing_settlement() {
@@ -181,6 +194,11 @@ impl DerivedState {
     pub(crate) fn target_of(&self, node: NodeId) -> Option<Target> {
         let Ok(found) = self.targets.get(&node);
         found.map(|found| found.0)
+    }
+
+    pub(crate) fn crossed(&self, node: NodeId) -> bool {
+        self.target_of(node)
+            .is_some_and(|target| self.crossed_targets.contains(&target))
     }
 
     pub(crate) fn child_spec(&self, node: NodeId) -> Option<(InlineBytes, InlineBytes)> {
@@ -236,6 +254,9 @@ impl DerivedState {
         child: ChildSpec,
     ) -> Result<NodeId, Error> {
         let Target(decl, entity, _) = target;
+        if target.is_child() != child.is_some() {
+            return Err(Error::Corrupt("missing dynamic child spec"));
+        }
         let declared = schema.numbered(decl)?;
         let output = if target.is_child() {
             RowKey::new(
@@ -319,6 +340,7 @@ impl DerivedState {
         };
         let Ok(targets) = self.targets.remove(&node);
         self.targets = targets;
+        self.departed.push(node);
         self.touch(target);
         if self.node_of(target) == Some(node) {
             let Ok(nodes) = self.nodes.remove(&target);

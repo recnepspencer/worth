@@ -59,9 +59,20 @@ impl DerivedDelta {
     pub(crate) fn has_changes(&self) -> bool {
         !self.changes.is_empty()
     }
-    pub(crate) fn missing_prior(&self, parent: &RowSpace) -> Result<bool, Error> {
+    /// Whether this commit settled a target `parent` already held without
+    /// recording what it had been. A keyed child without a prior record was
+    /// born here, on a subject whose own record `derived` still holds.
+    pub(crate) fn missing_prior(
+        &self,
+        parent: &RowSpace,
+        derived: &BranchDerived,
+    ) -> Result<bool, Error> {
         for (target, (before, _)) in self.changes.iter() {
-            if before.is_none() && parent.get(&directory_key(target.1))?.is_some() {
+            let root = Target::root(target.0, target.1);
+            if before.is_none()
+                && parent.get(&directory_key(target.1))?.is_some()
+                && !(target.is_child() && derived.tree.get(&root)?.is_some())
+            {
                 return Ok(true);
             }
         }

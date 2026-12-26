@@ -7,7 +7,8 @@ use worth_exec::Work;
 use worth_id::Stamp;
 use worth_signal::{NodeId, OutsidePhase, SettledRead, SourceId, Tick};
 
-use crate::derived::wave::{order_in, OrderKey};
+use super::super::ready::{after, OrderedReady};
+use crate::derived::wave::OrderKey;
 use crate::derived::{signal, DerivedReport, DerivedState, Target};
 use crate::indexes::{IndexSet, Probes};
 use crate::regions::{RowCrossing, RowRegions};
@@ -57,66 +58,64 @@ pub(super) struct SpecReads {
     pub(super) first_reads: Vec<SettledRead<RowKey, RowRegions>>,
 }
 
+/// The later stage a chain at `rank` runs next on its private snapshot,
+/// chosen from the same frontier its earlier stages maintained.
 pub(super) fn next_private_stage(
-    state: &DerivedState,
-    base: &DerivedState,
+    ready: &mut OrderedReady,
+    (state, base): (&DerivedState, &DerivedState),
     schema: &Schema,
-    rows: &RowSpace,
     rank: u64,
 ) -> Result<Option<(OrderKey, Vec<NodeId>)>, Error> {
-    let mut by_order: BTreeMap<OrderKey, Vec<(NodeId, &crate::schema::DerivedDecl)>> =
-        BTreeMap::new();
-    let entries: Vec<_> = state
-        .settling(schema, rows, None)
-        .collect::<Result<_, _>>()?;
-    let unsettled: BTreeSet<_> = entries.iter().map(|(_, _, d)| d.output()).collect();
-    for (node, id, decl) in entries {
-        let order = order_in(schema, rows, decl, id)?;
-        if decl.awaits().is_disjoint(&unsettled) && !state.holds_blocked(order) {
-            by_order.entry(order).or_default().push((node, decl));
-        }
+    let Some(first) = ready.next_for_rank(state, schema, rank)? else {
+        return Ok(None);
+    };
+    if first.0 .0 == 0 {
+        return Ok(Some(first));
     }
-    if let Some((&order @ (0, _, _), nodes)) = by_order.first_key_value() {
-        return Ok(Some((order, nodes.iter().map(|&(n, _)| n).collect())));
+    let mut earlier = Vec::new();
+    let mut next = Some(first);
+    while let Some((order, nodes)) = next.take_if(|(order, _)| *order < (1, rank, 0)) {
+        earlier.push((order, nodes));
+        next = match after(order) {
+            Some(from) => ready.next_ready(state, schema, from)?,
+            None => None,
+        };
     }
-    let Some((&next_order, readers)) = by_order
-        .iter()
-        .find(|(order, _)| order.0 == 1 && order.1 == rank)
+    let Some((next_order, readers)) = next.filter(|(order, _)| (order.0, order.1) == (1, rank))
     else {
         return Ok(None);
     };
-    let earlier = || by_order.range(..(1, rank, 0));
-    for &(node, reader) in readers {
+    let feeds_index = |writer: NodeId| {
+        let Some(w) = (state.target_of(writer)).and_then(|t| schema.numbered(t.0).ok()) else {
+            return true;
+        };
+        schema.indexes().iter().any(|idx| {
+            schema.aspect(idx.aspect()).is_ok_and(|a| {
+                w.emits.contains(&a.table())
+                    || w.output() == a.id()
+                    || a.index_sources().contains(&w.output())
+            })
+        })
+    };
+    for &node in &readers {
         let cluster = state.output_of(node).map(|k| k.cluster());
-        let same_cluster = |id| state.output_of(id).map(|k| k.cluster()) == cluster;
-        let crossed = state
-            .target_of(node)
-            .is_some_and(|t| state.crossed_targets.contains(&t));
-        if crossed && earlier().any(|(_, p)| p.iter().any(|&(id, _)| same_cluster(id))) {
+        let same_cluster = |id: &NodeId| state.output_of(*id).map(|k| k.cluster()) == cluster;
+        if state.crossed(node) && earlier.iter().any(|(_, p)| p.iter().any(same_cluster)) {
             return Ok(None);
         }
-        if reader.indexed <= 1 || !matches!(base.graph.is_current(node), Ok(false)) {
+        let probes = (state.target_of(node)).and_then(|t| schema.numbered(t.0).ok());
+        if probes.is_none_or(|reader| reader.indexed <= 1)
+            || !matches!(base.graph.is_current(node), Ok(false))
+        {
             continue;
         }
-        let feeds_index = |w: &crate::schema::DerivedDecl| {
-            schema.indexes().iter().any(|idx| {
-                schema.aspect(idx.aspect()).is_ok_and(|a| {
-                    w.emits.contains(&a.table())
-                        || w.output() == a.id()
-                        || a.index_sources().contains(&w.output())
-                })
-            })
-        };
-        if earlier().any(|(&(_, _, s), p)| {
-            s < next_order.2 && p.iter().any(|&(id, w)| same_cluster(id) && feeds_index(w))
+        if earlier.iter().any(|(order, p)| {
+            order.2 < next_order.2 && p.iter().any(|id| same_cluster(id) && feeds_index(*id))
         }) {
             return Ok(None);
         }
     }
-    Ok(Some((
-        next_order,
-        readers.iter().map(|&(n, _)| n).collect(),
-    )))
+    Ok(Some((next_order, readers)))
 }
 
 pub(super) fn capture_stage(
@@ -379,13 +378,13 @@ pub(super) fn stage_conflicts(settled: &[WaveWrites], reads: &SpecReads) -> bool
 pub(super) fn wave_writes(
     schema: &Schema,
     source: SourceId,
-    before: &RowSpace,
-    after: &RowSpace,
+    rows: (&RowSpace, &RowSpace),
     changes: &[RowChange],
-) -> Option<WaveWrites> {
+) -> Result<WaveWrites, Error> {
     let named: Vec<_> = changes.iter().collect();
-    let crossings = crate::indexes::crossings(schema, (before, after), &named).ok()?;
-    Some(WaveWrites {
+    // Without the crossings no later chain's reads can be proved clear.
+    let crossings = crate::indexes::crossings(schema, rows, &named)?;
+    Ok(WaveWrites {
         crossings: crossings.into_iter().map(|c| (source, c)).collect(),
         keys: changes.iter().map(|c| (source, c.key.physical())).collect(),
         exact_keys: changes.iter().map(|c| c.key).collect(),

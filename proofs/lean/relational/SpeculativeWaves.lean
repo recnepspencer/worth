@@ -39,7 +39,7 @@ The Rust refinement obligations are as follows.
   always run on the settled prefix. context encodes any naming, link or policy
   inputs visible to the producer. Mutant context. Publication-only checks
   belong to install and run even on a cache hit.
-* crates/worth-relational/src/commit/settle/ready.rs OrderedReady::speculation_window and
+* crates/worth-relational/src/commit/settle/ready/window.rs OrderedReady::speculation_window and
   crates/worth-exec/src/ordered.rs Work::speculate_ordered_waves
   implement order and speculative wave execution. crates/worth-relational/src/commit/tx/open.rs Tx::settlement_overlay and
   crates/worth-relational/src/commit/settle/speculate.rs evaluate_chain isolate workers. Publication::speculate_undeclared

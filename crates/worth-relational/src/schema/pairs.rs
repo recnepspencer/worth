@@ -81,9 +81,14 @@ impl DerivedDecl {
         self
     }
 
+    /// Hears each canonical evaluation of a keyed child: its key, whether its
+    /// output came out equal, and how many reads it repeated unchanged.
     #[must_use]
-    pub fn on_child_cutoff(mut self, hook: impl Fn(&[u8]) + Send + Sync + 'static) -> Self {
-        self.on_child_cutoff = Some(Arc::new(hook));
+    pub fn on_child_settled(
+        mut self,
+        hook: impl Fn(&[u8], bool, u64) + Send + Sync + 'static,
+    ) -> Self {
+        self.on_child_settled = Some(Arc::new(hook));
         self
     }
 
