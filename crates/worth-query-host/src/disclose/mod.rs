@@ -13,6 +13,6 @@ pub(crate) use entity::{
     record_slots, Slots,
 };
 pub(crate) use pinned::{again, Pinned};
-pub(crate) use probe::probe;
+pub(crate) use probe::{candidates, probe};
 pub use revision::FieldRevision;
 pub use worth_query_decl::IndexProbe;

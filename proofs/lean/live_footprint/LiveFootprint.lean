@@ -1413,13 +1413,13 @@ Assumptions & Code-Path Map
   row, gaining one, or changing any of its read fields while it matches
   cannot be suppressed. predicate_batch_wakes lifts this to the union
   of candidates across any number of entity changes.
-* At fixed authority, on an open single-field ordered aspect, the code of
+* At fixed authority, on an open scalar aspect, the code of
   a visible row is its stored Int. Equality is necessary for admission
   (crates/worth-query-host/src/query/matcher.rs, footprint and Matcher::admits).
   The payload represents all other disclosed reads, including order,
   filter and fold inputs. Absent and invisible rows both contribute none.
-* crates/worth-home/src/live/range.rs, Live::matched: an inverse tree
-  point stab returns every registration for that value (assumed index law).
+* crates/worth-home/src/live/range.rs, Live::matched: a region index
+  touched query returns every registration for that value (assumed index law).
   Matches::route and probes read both immutable heads for each changed
   entity, guarded by Disclosure::row and Home::with_live_disclosures.
   Mutants drop either head or require the predicate field itself to change.
@@ -1431,7 +1431,7 @@ Assumptions & Code-Path Map
   inputs (Home::sees_any in crates/worth-home/src/live/posture.rs, environment
   assumption).
 * predicate_vector_conforms reaches insert, rank-only edit, move, delete,
-  an unrelated code and ordinary delivery for an unindexed query (fourth
+  an unrelated code and a miss on an unindexed rank (fourth
   column). crates/worth-query-host/tests/suite/live_footprints/predicates.rs
   replays those observations.
 * scope_move_disclosure covers the uncertain placement case: a directory
@@ -1456,6 +1456,10 @@ def contribution (key : Int) (side : Endpoint) : Endpoint :=
 def routed (key : Int) (fallback : Bool) (old new : Endpoint) : Bool :=
   (fallback || hit key old || hit key new) && old != new
 
+theorem uncertainty_covers_edits (key : Int) (old new : Endpoint) (changed : old ≠ new) :
+    routed key true old new = true := by
+  simp [routed, changed]
+
 theorem predicate_change_wakes (key : Int) (fallback : Bool) (old new : Endpoint)
     (changed : contribution key old ≠ contribution key new) :
     routed key fallback old new = true := by
@@ -1475,15 +1479,63 @@ theorem predicate_batch_wakes (key : Int) (fallback : Bool) (batch : List (Endpo
   obtain ⟨pair, mem, diff⟩ := changed
   exact List.any_eq_true.mpr ⟨pair, mem, predicate_change_wakes key fallback _ _ diff⟩
 
+/- Assumptions & Code-Path Map
+The full judge applies the rest of the query to disclosed images satisfying
+the necessary predicate. A side records a hit and the optional projection
+after those remaining conditions. This abstracts any region, including a
+union of intervals or a partitioned box. Missing and hidden images are misses.
+Matcher::admits and routing::choose bind the same operands at open and resync.
+Selector::source rechecks openness on narrow; BranchRoutes::rekey preserves
+it. probes checks each source before reading. Matches::route covers failed
+decisions and stale groups. RegionIndex::touched tests both sides using
+RowRegions::holds. Permission interrupts are independent of row dispatch.
+The model abstracts tree traversal, codecs and authorization internals.
+The Rust routingVector replays a birth, projection edit, key move and deletion
+on both sides of the host boundary. The disclosure and undecidable tests
+exercise the other cases. No assumption about selectivity is required. -/
+structure Side where
+  matchesRegion : Bool
+  projection : Option Nat
+
+def shownBy (eligible : Bool) (s : Side) : Option Nat :=
+  if eligible && !s.matchesRegion then none else s.projection
+
+def dispatches (eligible uncertain moved : Bool) (old new : Side) : Bool :=
+  !eligible || uncertain || moved || old.matchesRegion || new.matchesRegion
+
+def fullJudge (eligible uncertain moved : Bool) (old new : Side) : Bool :=
+  uncertain || moved || shownBy eligible old != shownBy eligible new
+
+theorem routed_covers_judged (eligible uncertain moved : Bool) (old new : Side)
+    (wake : fullJudge eligible uncertain moved old new = true) :
+    dispatches eligible uncertain moved old new = true := by
+  cases eligible <;> cases uncertain <;> cases moved <;> simp_all [dispatches, fullJudge, shownBy]
+  grind
+
+def routingTrace : List Nat :=
+  let side := fun (key : Nat) (row : Option (Nat × Nat)) =>
+    Side.mk (row.any fun p => p.1 == key) (row.map Prod.snd)
+  let a := some (1,3)
+  let b := some (1,9)
+  let c := some (2,9)
+  [(none,a),(a,b),(b,c),(c,none)].flatMap fun pair =>
+    [1,2,3].map fun key =>
+      (dispatches true false false (side key pair.1) (side key pair.2)).toNat
+
+def routingVector : List Nat := [1,0,0, 1,0,0, 1,1,0, 0,1,0]
+theorem routing_vector_conforms : routingTrace = routingVector := by decide
+
 def predicateTrace : List Nat :=
   let a : Endpoint := some (1, [.value 3])
   let b : Endpoint := some (1, [.value 9])
   let c : Endpoint := some (2, [.value 9])
   [(none, a), (a, b), (b, c), (c, none)].flatMap fun pair =>
     [1, 2, 3].map (fun k => (routed k false pair.1 pair.2).toNat) ++
-    [(routed 3 true pair.1 pair.2).toNat]
+    [let rank := fun (s : Endpoint) => s.map fun row =>
+       (if row.2 == [.value 3] then (3 : Int) else 9, row.2)
+     (routed 30 false (rank pair.1) (rank pair.2)).toNat]
 
-def predicateVector : List Nat := [1,0,0,1, 1,0,0,1, 1,1,0,1, 0,1,0,1]
+def predicateVector : List Nat := [1,0,0,0, 1,0,0,0, 1,1,0,0, 0,1,0,0]
 
 theorem predicate_vector_conforms : predicateTrace = predicateVector := by decide
 
@@ -1551,17 +1603,17 @@ Assumptions & Code-Path Map
   BranchRoutes::replace). Open/share install, narrow/refold replace, drop retires.
   Repost and silent adoption apply one step per row sibling before unlocking. Failed
   validation, unchanged postings and failed posture reads leave postings
-  alone. posted is the projection of the ordinary set and interval trees
+  alone. posted is the projection of the unrouted set and region trees
   at one destination, not another map. Mutants alias siblings and keep a
   stale posting. Destination order is watch then interest as in notify_live.
 * dispatch_equivalent compares release inputs after footprint::judged
   (crates/worth-home/src/live/footprint.rs), including the distinction between
   skipping release and settling authority on an empty slice in Home::notify_live.
-  Row predicates require a footprint on their sole table. Full fallback
-  is projected to that table before judgment. Other system rows cannot
-  pass the footprint. The two sides receive the same release decision,
-  including failure. clockVector in
-  crates/worth-home/tests/suite/live_and_naming.rs binds the empty aspect miss to a
+  Explicit ranges can carry no footprint or a narrowed one. Non-Open
+  ranges enter the unrouted set. Disclosed probes project coverage to the
+  source table. A stale posture covers the entire batch for that group.
+  The two sides receive the same release decision, including failure.
+  clockVector in crates/worth-home/tests/suite/live_and_naming.rs binds a
   failed wall clock, wake and poll lag. The first_disclosure law applies to
   observed references after scope choice (crates/worth-home/src/live/release.rs,
   Home::observed_rows). interleavedVector in
@@ -1572,7 +1624,7 @@ Assumptions & Code-Path Map
   reader including purpose, aspect and held digest partition the trees.
   Unsettled groups supply no stable digest. A missing key on a present
   row is uncertain, an absent row supplies no key. Lawful assumes exact
-  IntervalIndex::stab and tree iteration at the posted keys. fixture_lawful
+  RegionIndex::touched and tree iteration at the posted keys. fixture_lawful
   instantiates it from arbitrary registration histories. predicateVector,
   scopeVector (including downward returns) and dispatchVector exercise
   these premises in
@@ -1597,10 +1649,12 @@ theorem destination_bound (d : Destination) :
     d.1.toNat < 2^64 ∧ d.2.toNat < 2^64 := ⟨d.1.toNat_lt, d.2.toNat_lt⟩
 
 inductive Posting where
-  | ordinary (branch : Nat)
-  | aspect (branch field : Nat) (lo hi : Int)
-  | row (branch table reader aspect held : Nat) (key : Int)
+  | unrouted (branch : Nat)
+  | row (branch table reader aspect held : Nat) (lo hi : Int)
   deriving DecidableEq
+
+def explicitRange (isOpen : Bool) (branch table reader aspect held : Nat) (lo hi : Int) :=
+  if isOpen then Posting.row branch table reader aspect held lo hi else .unrouted branch
 
 structure Registry where
   current : Destination → Option Posting
@@ -1656,28 +1710,24 @@ structure Position where
   field : Nat
   presence : Bool
   moved : Bool
-  old : Option Int
-  new : Option Int
   read : Nat → Nat → Probe
 
--- A batch belongs to one branch. Positions are program cells or directory
--- moves. A stable row hit includes every position of that entity.
+def inside (lo hi : Int) (value : Option Int) :=
+  value.any fun v => lo <= v && v <= hi
+
+-- Both sides come from the reader's disclosed image of this entity.
 def exhaustive (x : Position) : Posting → Bool
-  | .ordinary _ => true
-  | .aspect _ f lo hi => x.moved || (x.field == f &&
-      [x.old, x.new].any fun side => side.any fun v => lo <= v && v <= hi)
-  | .row _ t r a held k =>
+  | .unrouted _ => true
+  | .row _ t r a held lo hi =>
     let p := x.read r a
     t == x.table &&
-      (p.stable != some held || p.uncertain || p.old == some k || p.new == some k)
+      (p.stable != some held || p.uncertain || inside lo hi p.old || inside lo hi p.new)
 
 def Posting.branch : Posting → Nat
-  | .ordinary b | .aspect b .. | .row b .. => b
+  | .unrouted b | .row b .. => b
 
--- Ordinary and explicit aspect trees are expanded even on an empty miss.
 def seed (b : Nat) : Posting → Bool
-  | .ordinary branch => branch == b
-  | .aspect branch .. => branch == b
+  | .unrouted branch => branch == b
   | .row .. => false
 
 -- Inverse reads return groups of visited nodes, each carrying the IDs
@@ -1694,32 +1744,24 @@ def Lawful (r : Registry) (index : Lookup) : Prop :=
 -- account per position, so sharing a list across a group only saves work.
 def probe (b : Nat) (x : Position) (after : Bool) (p : Posting) : Bool :=
   p.branch == b && match p with
-  | .ordinary _ => false
-  | .aspect _ f lo hi => x.field == f &&
-      (if after then x.new else x.old).any fun v => lo <= v && v <= hi
-  | .row _ t r a held k =>
+  | .unrouted _ => false
+  | .row _ t r a held lo hi =>
     let v := x.read r a
     t == x.table &&
       (if v.stable == some held then
-        (if v.uncertain then !after else (if after then v.new else v.old) == some k)
+        (if v.uncertain then !after else inside lo hi (if after then v.new else v.old))
        else !after)
 
--- Extensional coverage of one destination, in original position order.
 def selected (x : Position) (p : Posting) : Bool :=
-  let hit := probe p.branch x false p || probe p.branch x true p
-  match p with
-  | .ordinary _ => true
-  | .aspect .. => hit || x.moved
-  | .row .. => hit
+  seed p.branch p || probe p.branch x false p || probe p.branch x true p
 
 theorem selection (x : Position) (p : Posting) : selected x p = exhaustive x p := by
   cases p with
-  | ordinary => rfl
-  | aspect => simp [selected, probe, exhaustive]; grind
-  | row b t r a held k =>
+  | unrouted => simp [selected, seed, Posting.branch, exhaustive]
+  | row b t r a held lo hi =>
     by_cases same : (x.read r a).stable = some held <;>
       cases uncertain : (x.read r a).uncertain <;>
-      simp [selected, probe, exhaustive, same, uncertain] <;> grind
+      simp [selected, seed, probe, exhaustive, same, uncertain] <;> grind
 
 def searches (index : Lookup) (b : Nat) (xs : List Position) : Groups :=
   index (seed b) ++ xs.flatMap fun x => index (probe b x false) ++ index (probe b x true)
@@ -1790,50 +1832,48 @@ def judged (fp : Footprint) (xs : List Position) :=
     (x.moved || x.presence || fp.fields.contains (x.table, x.field) ||
       born.contains (x.table, x.entity))
 
--- Only narrow can install a row predicate. It always has a footprint.
-def footprint (fp : Option Footprint) : Posting → Option Footprint
-  | .row _ t _ a .. => some ⟨[t], (t,a) :: (fp.map (·.fields)).getD []⟩
-  | _ => fp
-
 -- None skips disclosure. Some [] still settles authority and can lag.
 def release (fp : Option Footprint) (visit : Option (List Position)) :=
   visit.bind fun xs => match fp with
   | none => some xs
   | some f => let ys := judged f xs; if ys.isEmpty then none else some ys
 
+-- An unstable group gets full coverage once its table was touched.
+def stale (p : Posting) (x : Position) : Bool :=
+  match p with
+  | .unrouted _ => false
+  | .row _ t r a held .. => t == x.table && (x.read r a).stable != some held
+
 def union (index : Lookup) (b : Nat) (xs : List Position) (d : Destination) (p : Posting) :=
-  if d ∈ destinations index b xs then some (xs.filter fun x => selected x p) else none
+  if d ∈ destinations index b xs then
+    some (if xs.any (stale p) then xs else xs.filter fun x => selected x p)
+  else none
 
 def scan (b : Nat) (xs : List Position) (p : Posting) :=
-  if p.branch == b then some (xs.filter fun x => exhaustive x p) else none
+  if p.branch != b then none else
+  match p with
+  | .unrouted _ => some xs
+  | .row .. =>
+    if xs.any (exhaustive · p) then
+      some (if xs.any (stale p) then xs else xs.filter (exhaustive · p))
+    else none
 
 theorem dispatch_equivalent (es : List Edit) (index : Lookup) (h : Lawful (registered es) index)
     (b : Nat) (xs : List Position) (d : Destination) (p : Posting)
     (current : (registered es).current d = some p) (fp : Option Footprint) :
-    release (footprint fp p) (union index b xs d p) = release (footprint fp p) (scan b xs p) := by
+    release fp (union index b xs d p) = release fp (scan b xs p) := by
   unfold union scan
   simp only [enumerated es index h, current, Option.any_some, selection]
   by_cases branch : p.branch = b
-  · simp only [branch, beq_self_eq_true, ↓reduceIte]
-    split
-    · rfl
-    rename_i skip
+  · subst b
     cases p with
-    | ordinary | aspect => simp [seed, Posting.branch] at branch skip; exact (skip.1 branch).elim
-    | row br t r a held k =>
-      have emptyRows : (xs.filter fun x => exhaustive x (.row br t r a held k)) = [] := by
-        apply List.filter_eq_nil_iff.mpr
-        intro x mem hit
-        apply skip
-        rw [Bool.or_eq_true]
-        right
-        refine List.any_eq_true.mpr ⟨x, mem, ?_⟩
-        rw [← selection] at hit
-        unfold selected at hit
-        rw [branch] at hit
-        exact hit
-      rw [emptyRows]
-      rfl
+    | unrouted =>
+      have all : xs.filter (fun _ => true) = xs := List.filter_eq_self.mpr (by simp)
+      simp [seed, Posting.branch, exhaustive, all]
+    | row br t r a held lo hi =>
+      have hit (x : Position) := selection x (.row br t r a held lo hi)
+      simp only [selected, seed, Bool.false_or] at hit
+      simp only [seed, Bool.false_or, hit, bne_self_eq_false, Bool.false_eq_true, ↓reduceIte]
   · have no : seed b p = false := by cases p <;> simp_all [seed, Posting.branch]
     simp [no, probe, branch]
 
@@ -1861,37 +1901,46 @@ theorem fixture_lawful (es : List Edit) : Lawful (registered es) (fixture es) :=
   rw [registration_exact es d, registered, untouched es empty missing] at hit
   contradiction
 
-def one : Posting := .row 0 0 0 0 1 1
-def two : Posting := .row 0 0 0 0 1 2
+def one : Posting := .row 0 0 0 0 1 1 1
+def two : Posting := .row 0 0 0 0 1 2 2
 def listeners : List Edit :=
   [((0,0), some one), ((1,1), some two), ((0,2), some two),
-   ((0,3), some (.ordinary 0)), ((0,2), some two)]
+   ((0,3), some (.row 0 0 0 0 1 30 30)), ((0,2), some two)]
 def sample (old new : Int) : Position :=
-  ⟨0,0,1,false,false,none,some 9,fun _ _ => ⟨some 1,false,some old,some new⟩⟩
+  ⟨0,0,1,false,false,fun _ _ => ⟨some 1,false,some old,some new⟩⟩
 def callbacks (es : List Edit) (x : Position) : List Nat :=
   [(0,0),(0,2),(0,3),(1,1)].filterMap fun d => do
     let p ← (registered es).current d
-    let _ ← release (footprint (some ⟨[0],[(0,1)]⟩) p) (union (fixture es) 0 [x] d p)
+    let _ ← release (some ⟨[0],[(0,1)]⟩) (union (fixture es) 0 [x] d p)
     return d.2.toNat
 def dispatchTrace :=
   callbacks listeners (sample 1 1) ++ callbacks listeners (sample 1 2) ++
   callbacks (listeners ++ [((0,0), none)]) (sample 2 2)
-def dispatchVector : List Nat := [0,3,0,2,3,1,2,3,1]
+def dispatchVector : List Nat := [0,0,2,1,2,1]
 theorem dispatch_vector_conforms : dispatchTrace = dispatchVector := by decide
 
--- Failed clock on an aspect miss. Each failed poll reposts one lag to
--- both siblings. Drain the unrestricted opener first, then its sibling.
+-- A failed clock supplies no stable posture or disclosed key. Each
+-- failed poll adds one lag to both siblings, draining the opener first.
 def clockTrace : List Nat :=
-  let p := Posting.aspect 0 1 10 20
+  let p := explicitRange true 0 0 0 1 1 10 20
   let es := [((0,0), some p), ((0,1), some p)]
-  let birth := { sample 1 1 with presence := true, field := 0, new := none }
-  let label := { sample 1 1 with new := some 1 }
+  let label := { sample 1 1 with read := fun _ _ => ⟨none,true,none,none⟩ }
+  let birth := { label with presence := true, field := 0 }
   let failed := fun d fp => (release fp (union (fixture es) 0 [birth,label] d p)).isSome.toNat
   let broad := failed (0,0) none
   let narrow := failed (0,1) (some ⟨[0],[(0,1)]⟩)
   [broad, narrow, broad + 1, narrow + 2]
 
-def clockVector : List Nat := [1,0,2,2]
+theorem range_release_cases :
+    let miss := sample 1 1
+    let hidden := explicitRange false 0 0 0 1 1 10 20
+    let visible := explicitRange true 0 0 0 1 1 10 20
+    (scan 0 [miss] hidden).isSome ∧
+    (scan 0 [miss] visible).isNone ∧
+    (scan 0 [{ sample 15 15 with table := 1 }] visible).isNone ∧
+    (release (some ⟨[0],[]⟩) (scan 0 [miss] hidden)).isNone := by decide
+
+def clockVector : List Nat := [1,1,2,3]
 theorem clock_vector_conforms : clockTrace = clockVector := by decide
 
 -- observed_rows first resolves scope moves, then discloses program

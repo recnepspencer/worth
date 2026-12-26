@@ -1,8 +1,7 @@
 //! Each query on one audience watch owns its predicate, footprint and listener.
 use super::{AuthorityPosture, LiveChange};
 use super::{
-    Destination, Error, FieldRange, Interest, Listener, Live, Posting, RangeKey, Subscription,
-    Watch,
+    Destination, Error, FieldRange, Interest, Listener, Live, Posting, Subscription, Watch,
 };
 use std::num::NonZeroUsize;
 use std::sync::Arc;
@@ -40,6 +39,7 @@ impl Interest {
     pub(super) fn new(range: Option<FieldRange>, listener: Listener) -> Self {
         Self {
             range,
+            route: None,
             footprint: None,
             listener,
             lagged: 0,
@@ -164,10 +164,9 @@ impl Subscription {
         let watch = watches.get_mut(&self.id).ok_or(Error::Poisoned)?;
         // An explicit aspect range bounds the subscription. An inferred
         // row equality belongs only to the particular query that chose it.
-        let range = watch
-            .interest(self.interest)?
-            .range
-            .filter(|r| matches!(r.key, RangeKey::Aspect(..)));
+        let original = watch.interest(self.interest)?;
+        let range = original.range;
+        let route = range.and(original.route.clone());
         ranges
             .get_mut(&self.branch)
             .ok_or(Error::Poisoned)?
@@ -177,12 +176,13 @@ impl Subscription {
                     interest,
                 },
                 None,
-                Some(Posting::of(range, watch.posture)),
+                Some(Posting::of(route.as_deref(), watch.posture)),
             );
         let mut delivery = Interest::new(
             range,
             Listener::changes(self.home.shared.config.live_capacity),
         );
+        delivery.route = route;
         delivery.footprint = Some(Box::default());
         watch.shared.insert(interest, Box::new(delivery));
         live.next = next;
@@ -267,7 +267,7 @@ impl Drop for Subscription {
         {
             routes.replace(
                 self.destination(),
-                Some(Posting::of(query.range, posture)),
+                Some(Posting::of(query.route.as_deref(), posture)),
                 None,
             );
             if routes.is_empty() {

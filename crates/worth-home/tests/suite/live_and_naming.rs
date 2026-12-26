@@ -108,6 +108,15 @@ impl Clock for FailingClock {
 
 #[test]
 fn a_change_whose_audience_cannot_be_decided_is_not_delivered() {
+    failed_clock(1, true);
+}
+
+#[test]
+fn a_narrowed_in_range_edit_wakes_for_resync_when_the_clock_fails() {
+    failed_clock(15, false);
+}
+
+fn failed_clock(rank: i64, expired: bool) {
     let clock = Arc::new(FailingClock {
         time: ManualClock::new(Timestamp::from_unix_micros(1_000_000)),
         failing: AtomicBool::new(false),
@@ -131,8 +140,8 @@ fn a_change_whose_audience_cannot_be_decided_is_not_delivered() {
     .unwrap();
     let subscription = home.subscribe(MAIN, reader).unwrap();
     let wakes = woken(&subscription);
-    // Even a range miss with no footprint must settle authority. A narrowed
-    // sibling has an empty judgment and never reaches this failed release.
+    // Neither sibling can decide access without the clock. Both must
+    // wake for resync without revealing whether the key was in range.
     let range = home
         .subscribe_range(MAIN, reader, LABEL, 1, (10, 20))
         .unwrap();
@@ -142,9 +151,11 @@ fn a_change_whose_audience_cannot_be_decided_is_not_delivered() {
         .unwrap();
     let range_calls = woken(&range);
     let narrowed_calls = woken(&narrowed);
-    clock.time.advance(Duration::from_secs(5)).unwrap();
+    if expired {
+        clock.time.advance(Duration::from_secs(5)).unwrap();
+    }
     clock.failing.store(true, Ordering::SeqCst);
-    labelled(&home, "after expiry", 1);
+    labelled(&home, "while undecidable", rank);
     assert_eq!(wakes.load(Ordering::SeqCst), 1, "woken to resynchronize");
     let observed = [
         range_calls.load(Ordering::SeqCst) as u64,
@@ -152,18 +163,21 @@ fn a_change_whose_audience_cannot_be_decided_is_not_delivered() {
         range.poll().unwrap().lagged,
         narrowed.poll().unwrap().lagged,
     ];
-    assert_eq!(observed, [1, 0, 2, 2]);
+    assert_eq!(observed, [1, 1, 2, 3]);
     assert_eq!(
         observed.as_slice(),
         super::formal_vectors::live_vector("clockVector")
     );
     let (changes, missed) = told(&subscription);
-    assert!(changes.is_empty(), "the expired reader is told nothing");
+    assert!(changes.is_empty(), "the undecided reader is told nothing");
     assert_eq!(
         missed, 2,
         "the undecided commit and the undecidable posture are both missed"
     );
     clock.failing.store(false, Ordering::SeqCst);
+    if !expired {
+        clock.time.advance(Duration::from_secs(5)).unwrap();
+    }
     labelled(&home, "still expired", 1);
     assert_eq!(wakes.load(Ordering::SeqCst), 1);
     let (changes, missed) = told(&subscription);

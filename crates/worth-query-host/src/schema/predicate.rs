@@ -1,4 +1,5 @@
 //! One probe contract for pins, ordered prefixes and transition gates.
+use super::spatial::Window;
 use super::{bounds, grid, IndexPlan};
 use crate::Error;
 use worth_id::SchemaAspectId;
@@ -9,7 +10,7 @@ use worth_value::Value;
 pub(crate) struct Predicate {
     pub(crate) aspect: SchemaAspectId,
     pub(crate) query: IndexQuery,
-    exact: Option<(usize, u8, Option<usize>)>,
+    pub(crate) window: Option<Window>,
 }
 
 impl Predicate {
@@ -25,7 +26,7 @@ impl Predicate {
             )
         };
 
-        let mut exact = None;
+        let mut window = None;
         let (aspect, query) = match (plan, probe) {
             (IndexPlan::Postings { aspect, key }, IndexProbe::Exact(k)) if key.accepts_key(k) => {
                 (aspect, IndexQuery::Exact(k.clone()))
@@ -108,7 +109,13 @@ impl Predicate {
                     _ => return Err(unsupported()),
                 };
                 let area = bounds(area, axes).ok_or_else(unsupported)?;
-                exact = Some((field, axes, partition.map(|p| p.0)));
+                window = Some(Window {
+                    field,
+                    axes,
+                    partition: partition.map(|p| p.0),
+                    area,
+                    key: key.clone(),
+                });
                 (
                     aspect,
                     IndexQuery::Overlap(grid(area).ok_or_else(unsupported)?, area, key),
@@ -119,24 +126,7 @@ impl Predicate {
         Ok(Self {
             aspect,
             query,
-            exact,
-        })
-    }
-
-    pub(crate) fn matches<'a>(&self, value: impl Fn(usize) -> Option<&'a Value>) -> bool {
-        let (Some((field, axes, partition)), IndexQuery::Overlap(_, area, key)) =
-            (self.exact, &self.query)
-        else {
-            return true;
-        };
-        let found_key = match partition {
-            Some(at) => value(at).and_then(Value::ordered_key),
-            None => Some(Vec::new()),
-        };
-        found_key.is_some_and(|found_key| {
-            value(field)
-                .and_then(|v| bounds(v, axes))
-                .is_some_and(|found| IndexQuery::overlaps((key, area), (&found_key, &found)))
+            window,
         })
     }
 }

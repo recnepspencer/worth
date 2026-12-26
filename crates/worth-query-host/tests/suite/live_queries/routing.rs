@@ -1,0 +1,273 @@
+use super::super::fixture::{config, principal, text, EDITOR};
+use worth_query_decl::{
+    worth_program, BoundedString, BranchAuthorization, RebacPolicy, SpatialBox, WorthAction,
+    WorthMultikeyIndex, WorthQuery, WorthSchema,
+};
+use worth_query_host::{Acted, Frame, Home, Pace, RamDisk, RamMedia, Run, Session};
+
+#[derive(WorthSchema)]
+#[worth(entity = "town.site")]
+pub struct Site {
+    #[worth(merge = "additive_set")]
+    tags: std::collections::BTreeSet<i64>,
+    name: BoundedString<32>,
+    height: i64,
+    area: SpatialBox<3>,
+}
+#[derive(WorthMultikeyIndex)]
+#[worth(index = "town.sites", on = Site, spatial(area))]
+pub struct Sites;
+#[derive(WorthQuery)]
+#[worth(query = "town.named", from = Site, public)]
+pub struct Named {
+    name: BoundedString<32>,
+}
+#[derive(WorthQuery)]
+#[worth(query = "town.between", from = Site, public)]
+pub struct Between {
+    #[worth(on = height, cmp = ">=")]
+    low: i64,
+    #[worth(on = height, cmp = "<")]
+    high: i64,
+}
+#[derive(WorthQuery)]
+#[worth(query = "town.inside", from = Site, public, require_index)]
+pub struct Inside {
+    #[worth(overlaps)]
+    area: SpatialBox<3>,
+}
+#[derive(WorthQuery)]
+#[worth(query = "town.heights", from = Site, public)]
+pub struct Heights {
+    #[worth(on = height, cmp = "in")]
+    heights: Vec<i64>,
+}
+#[derive(WorthQuery)]
+#[worth(query = "town.tagged", from = Site, public)]
+pub struct Tagged {
+    tags: std::collections::BTreeSet<i64>,
+}
+#[derive(WorthAction)]
+#[worth(action = "town.edit", writes(Site))]
+pub struct Edit {}
+worth_program! {
+    pub struct Town;
+    name: "town",
+    entities: [Site],
+    indexes: [Sites],
+    queries: [Named, Between, Inside, Heights, Tagged],
+    actions: [Edit],
+    authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+}
+fn town() -> (Home<Town>, Session<Town>) {
+    let home = Home::<Town>::builder(RamMedia::new(&RamDisk::new()), config())
+        .open()
+        .unwrap()
+        .0;
+    let editor = home.session(principal(&home, "editor", EDITOR)).unwrap();
+    (home, editor)
+}
+fn area(i: i32) -> SpatialBox<3> {
+    SpatialBox::new([f64::from(i); 3], [f64::from(i) + 0.5; 3]).unwrap()
+}
+fn insert(editor: &Session<Town>) -> worth_query_decl::EntityRef<Site> {
+    editor
+        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |d| {
+            d.insert(Site {
+                tags: [7, 8].into(),
+                name: text("501"),
+                height: 501,
+                area: area(501),
+            })
+        })
+        .and_then(Acted::executed)
+        .unwrap()
+        .0
+}
+fn one_hit<Q: worth_query_decl::WorthQuery<From = Site>>(query: impl Fn(i32) -> Q)
+where
+    Town: worth_query_decl::Declares<worth_query_decl::Query, Q>,
+{
+    let (home, editor) = town();
+    let mut pages: Vec<_> = (0..1000)
+        .map(|i| {
+            let mut page = editor.live(query(i), Pace::immediate()).unwrap();
+            assert!(matches!(page.poll().unwrap(), Frame::Reset(_)));
+            page
+        })
+        .collect();
+    let before = home.diagnostics().live_dispatch();
+    insert(&editor);
+    assert_eq!(home.diagnostics().live_dispatch().judged - before.judged, 1);
+    assert!(matches!(pages[501].poll().unwrap(), Frame::Delta(_)));
+}
+#[test]
+fn only_one_of_a_thousand_text_keys_is_judged() {
+    one_hit(|i| Named {
+        name: text(&i.to_string()),
+    });
+}
+#[test]
+fn only_one_of_a_thousand_ranges_is_judged() {
+    one_hit(|i| Between {
+        low: i.into(),
+        high: (i + 1).into(),
+    });
+}
+#[test]
+fn only_one_of_a_thousand_boxes_is_judged() {
+    one_hit(|i| Inside { area: area(i) });
+}
+
+worth_program! {
+    pub struct MissingIndex;
+    name:"town",
+    entities:[Site],
+    queries:[Inside],
+    authorization:BranchAuthorization::all_from(RebacPolicy::new()),
+}
+
+#[test]
+fn opening_names_the_query_and_its_missing_spatial_index() {
+    let Err(worth_query_host::Error::Declaration(error)) =
+        Home::<MissingIndex>::open(RamMedia::new(&RamDisk::new()), config())
+    else {
+        panic!("expected an invalid declaration")
+    };
+    assert!(
+        matches!(*error,worth_query_decl::Error::InvalidDeclaration{ref item,ref reason} if item=="town.inside" && reason.contains("spatial") && reason.contains("area"))
+    );
+}
+
+fn hidden_world(
+    position: i32,
+) -> (
+    super::super::fixture::Seen,
+    worth_query_host::LiveStats,
+    u64,
+) {
+    use super::super::fixture::{grant, Held, Seen, VIEWER};
+    use std::sync::{
+        atomic::{AtomicU64, Ordering},
+        Arc,
+    };
+    use worth_query_host::{GrantTarget, ScopeKey};
+    let (home, editor) = town();
+    let scope = ScopeKey::__from_raw_storage(5);
+    grant(
+        &home,
+        ("office", editor.principal()),
+        EDITOR,
+        GrantTarget::Scope(scope),
+    );
+    let viewer = home.session(principal(&home, "viewer", VIEWER)).unwrap();
+    let mut page = Held::new(
+        viewer
+            .live(Inside { area: area(501) }, Pace::immediate())
+            .unwrap(),
+    );
+    let wakes = Arc::new(AtomicU64::new(0));
+    let counter = wakes.clone();
+    page.on_dirty(move || {
+        counter.fetch_add(1, Ordering::SeqCst);
+    })
+    .unwrap();
+    assert_eq!(page.poll(), Seen::Rows(0));
+    let before = home.diagnostics().live_dispatch();
+    editor
+        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |d| {
+            d.in_scope(scope).insert(Site {
+                tags: [7, 8].into(),
+                name: text("hidden"),
+                height: 0,
+                area: area(position),
+            })?;
+            d.insert(Site {
+                tags: [7, 8].into(),
+                name: text("visible"),
+                height: 0,
+                area: area(1),
+            })
+        })
+        .and_then(Acted::executed)
+        .unwrap();
+    // A hidden image cannot even select a destination for judgement.
+    assert_eq!(home.diagnostics().live_dispatch(), before);
+    (
+        page.try_poll().unwrap(),
+        page.stats(),
+        wakes.load(Ordering::SeqCst),
+    )
+}
+
+#[test]
+fn a_hidden_box_neither_selects_a_window_nor_changes_visible_delivery() {
+    let inside = hidden_world(501);
+    assert_eq!(inside, hidden_world(2));
+    assert_eq!(
+        (inside.0, inside.2),
+        (super::super::fixture::Seen::Quiet, 0)
+    );
+}
+
+#[test]
+fn changing_a_displayed_column_delivers_a_delta_inside_the_same_window() {
+    let (_, editor) = town();
+    let row = insert(&editor);
+    let mut page = editor
+        .live(Inside { area: area(501) }, Pace::immediate())
+        .unwrap();
+    assert!(matches!(page.poll().unwrap(),Frame::Reset(rows) if rows.rows().len()==1));
+    editor
+        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |d| {
+            d.set(row, Site::HEIGHT, 502)
+        })
+        .and_then(Acted::executed)
+        .unwrap();
+    assert!(matches!(page.poll().unwrap(), Frame::Delta(_)));
+}
+
+#[test]
+fn membership_keeps_sixty_four_disjoint_points_then_uses_one_inclusive_envelope() {
+    use super::super::fixture::{Held, Seen};
+    let (home, editor) = town();
+    let mut pages = [64, 65].map(|count| {
+        let heights = (0..count).rev().map(|i| 440 + 2 * i).collect();
+        let mut page = Held::new(editor.live(Heights { heights }, Pace::immediate()).unwrap());
+        assert_eq!(page.poll(), Seen::Rows(0));
+        page
+    });
+    let before = home.diagnostics().live_dispatch();
+    let row = insert(&editor);
+    let after = home.diagnostics().live_dispatch();
+    assert_eq!(after.judged - before.judged, 1);
+    for page in &mut pages {
+        assert_eq!(page.poll(), Seen::Quiet);
+    }
+    for height in [440, 566] {
+        let before = home.diagnostics().live_dispatch();
+        editor
+            .act::<Edit, _>(Run::Fresh, editor.principal(), None, |d| {
+                d.set(row, Site::HEIGHT, height)
+            })
+            .and_then(Acted::executed)
+            .unwrap();
+        assert_eq!(home.diagnostics().live_dispatch().judged - before.judged, 2);
+        for page in &mut pages {
+            assert_eq!(page.poll(), Seen::Rows(1));
+        }
+    }
+}
+
+#[test]
+fn set_equality_compares_the_whole_set_even_when_members_are_stored_separately() {
+    use super::super::fixture::{Held, Seen};
+    let (_, editor) = town();
+    let query = Tagged {
+        tags: [7, 8].into(),
+    };
+    let mut page = Held::new(editor.live(query, Pace::immediate()).unwrap());
+    assert_eq!(page.poll(), Seen::Rows(0));
+    insert(&editor);
+    assert_eq!(page.poll(), Seen::Rows(1));
+}

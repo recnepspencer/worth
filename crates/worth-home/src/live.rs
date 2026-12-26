@@ -1,14 +1,5 @@
-//! Live subscriptions. Each subscription is one audience on one branch with
-//! one dirty signal per listener. Streaming queries also retain a delivery
-//! window. A commit wakes a listener only when the release fence
-//! says the audience can observe at least one of its changes, so a commit
-//! that touches only hidden rows costs the subscriber nothing. Callbacks run
-//! after releasing the registry, writer and branch lanes.
-//! When clock or fact lookup fails, the commit delivers nothing and leaves the
-//! subscriber lagged, so it resynchronizes instead of missing a change.
-//! A subscription narrowed to a [`worth_relational::WatchFootprint`] is told nothing of a
-//! commit that changes none of what it reads.
-
+//! One dirty signal per interest. Publication calls listeners outside the
+//! registry and writer locks, after checking disclosure at both heads.
 use std::collections::BTreeMap;
 
 use worth_authz::RowRef;
@@ -38,8 +29,9 @@ pub use entry::EntryWatch;
 pub use interest::Polled;
 use posture::Impact;
 pub(crate) use posture::Touched;
+pub use registration::{DispatchMeter, LiveDispatch};
 
-use range::{FieldRange, RangeKey};
+use range::FieldRange;
 use registration::{BranchRoutes, Destination, Posting};
 
 /// The exact branch and resulting head of one disclosed publication.
@@ -67,6 +59,7 @@ enum Listener {
 }
 
 struct Interest {
+    route: Option<Box<registration::Route>>,
     range: Option<FieldRange>,
     // A whole-audience watch never narrows to a query footprint.
     footprint: Option<Box<WatchFootprint>>,
@@ -98,6 +91,7 @@ struct Watch {
 
 #[derive(Default)]
 pub(crate) struct Live {
+    dispatch: DispatchMeter,
     watches: BTreeMap<u64, Watch>,
     /// One id per watch, independent of the number of sibling interests.
     authority: authority::WatchIndex,
@@ -169,11 +163,10 @@ impl Home {
         self.watch(
             branch,
             reader.into(),
-            Some((RangeKey::Aspect(aspect, field), range)),
+            Some(((aspect, field), range)),
             Listener::changes(self.shared.config.live_capacity),
         )
     }
-
     fn observe_watch(
         &self,
         branch: BranchId,
@@ -193,7 +186,7 @@ impl Home {
         &self,
         branch: BranchId,
         reader: Reader,
-        range: Option<(RangeKey, (i64, i64))>,
+        range: Option<((SchemaAspectId, usize), (i64, i64))>,
         listener: Listener,
     ) -> Result<Subscription, Error> {
         // Checked under the lock the close's census reads, so a watch is
@@ -213,7 +206,8 @@ impl Home {
 
         let id = live.next;
         live.next = id.checked_add(1).ok_or(Error::Poisoned)?;
-        let first = Interest::new(range, listener);
+        let mut first = Interest::new(range, listener);
+        first.route = range.and_then(|r| r.route(&self.shared.schema, reader));
         if !entry {
             live.ranges.entry(branch).or_default().replace(
                 Destination {
@@ -221,7 +215,7 @@ impl Home {
                     interest: id,
                 },
                 None,
-                Some(Posting::of(range, posture)),
+                Some(Posting::of(first.route.as_deref(), posture)),
             );
         }
         let watch = Watch {
@@ -279,6 +273,7 @@ impl Home {
         }
         let roots = (before, after);
         let matched = live.matched(self, branch, roots, changes, at.as_ref().ok().copied());
+        let mut judged = 0;
         let mut selected = Vec::new();
         for (destination, coverage) in matched.destinations {
             let Some(watch) = live.watches.get_mut(&destination.watch) else {
@@ -293,6 +288,7 @@ impl Home {
             let relevant = match &interest.footprint {
                 None => relevant,
                 Some(footprint) => {
+                    judged += 1;
                     watched = footprint::judged(footprint, relevant);
                     if watched.is_empty() {
                         continue;
@@ -332,6 +328,10 @@ impl Home {
                 }
             }
         }
+        live.dispatch.record(LiveDispatch {
+            judged,
+            widened: matched.widened,
+        });
         // Preserve publication order: data first, then invalidations.
         wakes.extend(lagged);
     }

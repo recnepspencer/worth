@@ -80,7 +80,6 @@ crates/worth-home/src/live/authority.rs reference WatchIndex
 crates/worth-home/src/live/entry.rs live::entry::EntryWatch EntryWatch Subscription
 crates/worth-home/src/live/entry.rs live::entry::Home::watch_entry EntryWatch EntryWatch watch_entry
 crates/worth-home/src/live/entry.rs reference EntryWatch Subscription WatchIndex
-crates/worth-home/src/live/footprint.rs live::footprint::predicate Subscription
 crates/worth-home/src/live/footprint.rs reference Subscription Subscription
 crates/worth-home/src/live/interest.rs live::interest::Subscription::on_dirty DirtySignal on_dirty on_dirty
 crates/worth-home/src/live/interest.rs live::interest::Subscription::poll observe_watch

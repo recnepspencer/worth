@@ -5,9 +5,9 @@ use worth_authz::{RebacPolicy, RelationKind};
 use worth_home::{ForkNote, Subscription};
 use worth_id::BranchId;
 use worth_relational::{
-    DurabilityPolicy, IndexDecl, LandedRow, RelationDecl, Resolutions, WatchFootprint,
+    DurabilityPolicy, IndexDecl, LandedRow, RelationDecl, Resolutions, Selector, WatchFootprint,
 };
-use worth_value::GraphLaw;
+use worth_value::{GraphLaw, KeyRange};
 
 use super::*;
 use crate::suite::fixture::{lifecycle, told};
@@ -94,7 +94,12 @@ fn a_watch_of_one_value_drops_the_row_only_if_it_holds_that_value() {
     let (holds, misses) = (ranged(5, 7), ranged(8, 9));
     let equal = world.home.subscribe(MAIN, READER).unwrap();
     let footprint = WatchFootprint::new().with(PAIR, GAP);
-    equal.narrow(footprint.with_int_equality(GAP, 7)).unwrap();
+    let seven = Selector::Keys {
+        aspect: GAP,
+        field: 0,
+        ranges: vec![KeyRange::of(&(Value::Int(7)..=Value::Int(7))).unwrap()],
+    };
+    equal.narrow(footprint.select(seven)).unwrap();
     world.act(|tx| tx.move_scope(parts[2], DENIED));
     assert_eq!(poll(&holds), (vec![row], 0));
     assert_eq!(poll(&equal), (vec![row], 0));

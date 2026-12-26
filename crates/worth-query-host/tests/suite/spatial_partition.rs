@@ -1,5 +1,7 @@
 //! Two floors share one disclosure owner and exactly the same coordinates.
+mod live_windows;
 mod pruning;
+use live_windows::RoomsInView;
 mod region_wakes;
 use super::fixture::{config, principal, EDITOR, VIEWER};
 use super::lean_vectors::{definition, items, numbers};
@@ -68,6 +70,7 @@ worth_program! {
     name: "map",
     entities: [Building, Room, Display, Zone],
     indexes: [Rooms, FloorZones, WingZones],
+    queries: [RoomsInView],
     producers: [Count, Report, Zones],
     actions: [Edit],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),

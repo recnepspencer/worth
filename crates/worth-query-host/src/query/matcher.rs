@@ -9,13 +9,14 @@
 //! caller's own, never shown on the query's rows, and a live query watches
 //! exactly the aspects of the fields it reads.
 
-use std::ops::Bound;
+mod routing;
+use routing::ranges_on;
 use std::sync::Arc;
 
 use worth_authz::{RowFilter, RowRef};
 use worth_exec::{ChargedBytes, Work};
 use worth_id::{usize_to_u64, EntityId};
-use worth_query_decl::{CompareOp, QueryAuthority, QueryDecl, QueryParam};
+use worth_query_decl::{CompareOp, ParamOp, QueryAuthority, QueryDecl, QueryParam};
 use worth_relational::{ReadView, WatchFootprint};
 use worth_value::Value;
 
@@ -36,7 +37,8 @@ pub(crate) enum Serves<'a> {
     Groups(&'a [usize]),
 }
 
-type Condition = (usize, CompareOp, QueryParam);
+mod spatial;
+type Condition = (usize, ParamOp, QueryParam);
 
 /// Sort membership operands once so each key drives one range and a
 /// disclosed row needs only a binary search through the alternatives.
@@ -48,7 +50,7 @@ fn conditions(decl: &QueryDecl, params: &[QueryParam]) -> Result<Vec<Condition>,
             QueryParam::Scalar(None) => continue,
             QueryParam::Scalar(Some(_)) => {}
             QueryParam::In(values) => {
-                if param.op() != CompareOp::Eq {
+                if param.op() != ParamOp::Compare(CompareOp::Eq) {
                     return Err(Error::unsupported(
                         decl.name(),
                         "membership requires equality",
@@ -137,12 +139,8 @@ pub(crate) fn footprint(
 ) -> Result<WatchFootprint, Error> {
     let (decl, layout, fields, _) = reads(core, called, serves)?;
     let footprint = watching(layout, &fields)?;
-    // An equality must hold on every admitted row. The spine checks
-    // the actual aspect policy and ordered index before registering it.
-    if let ([param], [QueryParam::Scalar(Some(Value::Int(key)))]) = (decl.param_decls(), params)
-        && param.op() == CompareOp::Eq
-    {
-        return Ok(footprint.with_int_equality(layout.aspect_of(param.field().index())?, *key));
+    if let Some(selector) = routing::choose(core, layout, &conditions(decl, params)?)? {
+        return Ok(footprint.select(selector));
     }
     Ok(footprint)
 }
@@ -216,6 +214,30 @@ impl<'p> Matcher<'p> {
     pub(crate) fn admits(&self, slots: &Slots) -> Result<bool, Error> {
         let conditions = (self.conditions.iter()).all(|(field, op, value)| {
             let cell = slot(slots, *field);
+            let ParamOp::Compare(op) = op else {
+                let QueryParam::Scalar(Some(window)) = value else {
+                    return false;
+                };
+                let Some(axes) = self
+                    .layout
+                    .fields
+                    .get(*field)
+                    .and_then(|f| f.shape().spatial_dimensions())
+                else {
+                    return false;
+                };
+                let Some(area) = crate::schema::bounds(window, axes) else {
+                    return false;
+                };
+                return crate::schema::Window {
+                    field: *field,
+                    axes,
+                    partition: None,
+                    area,
+                    key: Vec::new(),
+                }
+                .admits(|i| slot(slots, i)?.value());
+            };
             match value {
                 QueryParam::Scalar(value) => value.as_ref().is_none_or(|v| op.admits(cell, v)),
                 QueryParam::In(values) => {
@@ -284,6 +306,20 @@ impl<'p> Matcher<'p> {
         let view = &self.view;
         let layout = self.layout;
         let reads = self.reads.as_slice();
+        if let Some((name, predicate)) = self.spatial()? {
+            let aspects = reads
+                .iter()
+                .map(|i| layout.aspect_of(*i))
+                .collect::<Result<Vec<_>, _>>()?;
+            let rows = crate::disclose::candidates(view, &predicate, &aspects)?;
+            if let Some(work) = work {
+                work.charge(usize_to_u64(rows.len()), self.projection_bytes(rows.len()))?;
+            }
+            return Ok((
+                crate::disclose::decode(self.selection(), rows)?,
+                QueryPlan::Spatial { index: name },
+            ));
+        }
         for (name, index) in self.core.lowered.indexes_on(layout.table) {
             let IndexPlan::Ordered {
                 leading: Some(first),
@@ -316,66 +352,4 @@ impl<'p> Matcher<'p> {
             QueryPlan::Scan,
         ))
     }
-}
-
-/// The range of `field`'s values the conditions confine every admitted
-/// row to, when one of them bounds it on either side: an equality on
-/// both, an order comparison on its side, a prefix from the prefix to the
-/// first text past every text it begins. Every admitted row lies in it;
-/// the conditions still decide each row.
-fn ranges_on(field: usize, conditions: &[Condition]) -> Option<Vec<(Bound<Value>, Bound<Value>)>> {
-    let mut range = (Bound::Unbounded, Bound::Unbounded);
-    for (_, op, value) in conditions.iter().filter(|(f, _, _)| *f == field) {
-        let value = match value {
-            QueryParam::Scalar(Some(v)) => v,
-            QueryParam::Scalar(None) => continue,
-            QueryParam::In(values) => {
-                return Some(
-                    values
-                        .iter()
-                        .map(|v| (Bound::Included(v.clone()), Bound::Included(v.clone())))
-                        .collect(),
-                )
-            }
-        };
-        let (low, high) = match op {
-            CompareOp::Eq => (Bound::Included(value), Bound::Included(value)),
-            CompareOp::Gt => (Bound::Excluded(value), Bound::Unbounded),
-            CompareOp::Ge => (Bound::Included(value), Bound::Unbounded),
-            CompareOp::Lt => (Bound::Unbounded, Bound::Excluded(value)),
-            CompareOp::Le => (Bound::Unbounded, Bound::Included(value)),
-            CompareOp::StartsWith => (Bound::Included(value), Bound::Unbounded),
-            CompareOp::Ne => continue,
-        };
-        if let Bound::Unbounded = range.0 {
-            range.0 = low.cloned();
-        }
-        if let Bound::Unbounded = range.1 {
-            range.1 = match (op, value) {
-                (CompareOp::StartsWith, Value::Text(prefix)) => past_prefix(prefix),
-                _ => high.cloned(),
-            };
-        }
-    }
-    match range {
-        (Bound::Unbounded, Bound::Unbounded) => None,
-        bounded => Some(vec![bounded]),
-    }
-}
-
-/// The least text past every text that begins with `prefix`: the prefix
-/// with its last character that has a successor moved to it, the rest
-/// dropped; unbounded when no character has one (every one is
-/// `char::MAX`), so every text from the prefix on begins with it.
-fn past_prefix(prefix: &str) -> Bound<Value> {
-    let mut chars: Vec<char> = prefix.chars().collect();
-    while let Some(last) = chars.pop() {
-        let next =
-            (u32::from(last).saturating_add(1)..=u32::from(char::MAX)).find_map(char::from_u32);
-        if let Some(next) = next {
-            chars.push(next);
-            return Bound::Excluded(Value::text(chars.into_iter().collect::<String>()));
-        }
-    }
-    Bound::Unbounded
 }

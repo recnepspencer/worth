@@ -14,6 +14,8 @@ mod diff;
 mod diff_scope;
 mod fields;
 mod footprint;
+mod selector;
+pub use selector::{Selector, SelectorSource};
 mod fresh_auth;
 mod group;
 mod history;

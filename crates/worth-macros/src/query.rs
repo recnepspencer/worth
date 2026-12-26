@@ -11,7 +11,7 @@ use crate::fields::{constant, named_fields, persisted, Field};
 
 const KEYS: &str =
     "query, from, ability, public, filter, order_by(..), select(..), limit, require_index";
-const FIELD_KEYS: &str = "on, cmp";
+const FIELD_KEYS: &str = "on, cmp, overlaps, within";
 
 pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     let mut attrs = Attrs::parse(&input.attrs, input.ident.span())?;
@@ -95,25 +95,39 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
 /// and the comparison (`cmp`, default `==`; `starts_with` for a text
 /// prefix).
 fn param(mut field: Field, from: &Path) -> Result<(TokenStream, TokenStream)> {
-    let target = match field.attrs.take("on")? {
-        Some(entry) => constant(
-            entry
-                .path()?
-                .get_ident()
-                .ok_or_else(|| Error::new(entry.span(), "`on` names one field"))?,
-        ),
-        None => constant(&field.ident),
+    let reference = |path: &Path| match path.get_ident() {
+        Some(id) => {
+            let name = constant(id);
+            quote!(<#from>::#name)
+        }
+        None => quote!(#path),
     };
+    let target = match field.attrs.take("on")? {
+        Some(entry) => reference(entry.path()?),
+        None => {
+            let name = constant(&field.ident);
+            quote!(<#from>::#name)
+        }
+    };
+    let overlaps = field.attrs.flag("overlaps")?;
+    let within = field.attrs.take("within")?;
+    let comparison = field.attrs.take("cmp")?;
+    if overlaps && comparison.is_some() || !overlaps && within.is_some() {
+        return Err(Error::new(
+            field.ident.span(),
+            "use overlaps with optional within or a scalar cmp",
+        ));
+    }
     let mut membership = false;
     let op =
-        match field.attrs.take("cmp")? {
+        match comparison {
             None => quote!(Eq),
-            Some(entry) => match entry.str()?.as_str() {
+            Some(entry) => match entry.str().or_else(|_| entry.word())?.as_str() {
                 "in" => {
                     membership = true;
                     quote!(Eq)
                 }
-                "==" => quote!(Eq),
+                "==" | "Eq" => quote!(Eq),
                 "!=" => quote!(Ne),
                 "<" => quote!(Lt),
                 "<=" => quote!(Le),
@@ -142,8 +156,19 @@ fn param(mut field: Field, from: &Path) -> Result<(TokenStream, TokenStream)> {
             quote!(::worth_query_decl::QueryParam::Scalar(::worth_query_decl::FieldType::write_slot(self.#ident)?)),
         )
     };
-    let param = quote! {
-        ::worth_query_decl::ParamDecl::new::<#from, #ty, _>(#name, <#from>::#target, ::worth_query_decl::CompareOp::#op)
+    let param = if overlaps {
+        let partition = match within {
+            None => quote!(::core::option::Option::None),
+            Some(entry) => {
+                let key = reference(entry.path()?);
+                quote!(::core::option::Option::Some(::worth_query_decl::ParamDecl::partition::<#from,_,_>(#key)))
+            }
+        };
+        quote!(::worth_query_decl::ParamDecl::overlaps::<#from,#ty,_>(#name,#target,#partition))
+    } else {
+        quote! {
+            ::worth_query_decl::ParamDecl::new::<#from, #ty, _>(#name, #target, ::worth_query_decl::CompareOp::#op)
+        }
     };
     Ok((param, value))
 }

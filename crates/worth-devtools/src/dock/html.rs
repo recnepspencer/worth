@@ -19,6 +19,7 @@ fn live_measures(report: &LiveReport) -> Vec<Vec<String>> {
             let path = match plan {
                 QueryPlan::Scan => "Scan".into(),
                 QueryPlan::Ordered { index } => format!("Ordered: {index}"),
+                QueryPlan::Spatial { index } => format!("Spatial: {index}"),
             };
             record("page plan at reset", path);
         }

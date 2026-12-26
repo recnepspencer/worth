@@ -310,3 +310,55 @@ fn another_owners_lower_ranks_look_the_same_as_an_absent_owner() {
     assert_eq!(foreign_view(true, true), absent);
     assert_eq!(foreign_view(true, false), absent);
 }
+
+#[derive(WorthProducer)]
+#[worth(producer="allotment.allot",version=2,evaluation=fresh,output=Vec<u64>,reads(Booking,Span),required,
+ emits(Span),rank=Booking::POSITION,owner=Booking::TRACK,stage=0)]
+pub struct RevisedAllot;
+
+worth_program! {
+    pub struct RevisedAllotment;
+    name:"allotment",
+    entities:[Track,Booking,Span],
+    indexes:[Windows,Starts,Areas],
+    actions:[Edit],
+    producers:[RevisedAllot],
+    authorization:BranchAuthorization::all_from(RebacPolicy::new()),
+}
+
+#[test]
+fn settled_spans_and_spatial_postings_reopen_only_for_the_installed_producer_version() {
+    let disk = RamDisk::new();
+    let w = world(&disk, 1);
+    let late = edit(&w.s, |d| {
+        d.insert(booking(w.track, 1, 10, 30, 0.1))?;
+        d.insert(booking(w.track, 2, 20, 40, 0.1))
+    });
+    let settled = |s: &Session<Allotment>| {
+        assert_eq!(answer(s, late), [1, 1, 10, 0]);
+        let pin = s.pin().unwrap();
+        let hits = pin
+            .probe::<Areas>(&IndexProbe::overlapping(area(0.1)).unwrap())
+            .unwrap();
+        assert_eq!(hits.len(), 2);
+        hits.iter().map(|hit| hit.id().unwrap()).collect::<Vec<_>>()
+    };
+    let spans = settled(&w.s);
+    let who = w.s.principal();
+    w.home.checkpoint().unwrap();
+    assert_eq!(woken(&w.calls), [1, 2]);
+    let calls = w.calls.clone();
+    drop(w);
+
+    // The revised implementation emits no spans. Its version is the only
+    // declaration change, so the old postings cannot be accepted as settled.
+    let revised = Home::<RevisedAllotment>::builder(RamMedia::new(&disk), config())
+        .produce_rows::<RevisedAllot, Booking>(|_, _, _| Ok(Vec::new()))
+        .open();
+    assert!(matches!(revised, Err(Error::Relational(inner))
+        if matches!(*inner, worth_relational::Error::Schema("incompatible index or derived declarations"))));
+
+    let home = reopen(&disk, 1, &calls);
+    assert_eq!(settled(&home.session(who).unwrap()), spans);
+    assert!(woken(&calls).is_empty());
+}

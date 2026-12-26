@@ -186,6 +186,12 @@ consuming output must protect all fields the upstream output protects.
 Required outputs whose encoded columns exceed one store page materialize
 as blobs. Both producer and snapshot reads return the declared output type.
 
+Bump a required producer's `version` (default `1`) when its computation
+changes. Home binds that version to the stored declarations because recovery
+reuses settled outputs, emitted rows and index postings without running the
+producer. Opening with a different version fails with the schema error
+`incompatible index or derived declarations`.
+
 For an entity with derived fields, `WorthSchema` generates a `New<Entity>`
 input with just the authored fields, including any formula sources. For
 example, insert a line without writing an amount.
@@ -1033,6 +1039,29 @@ When coordinates repeat across floors, declare
 The partition field must support equality and WORTH's ordered key encoding.
 The box can have one, two or three axes. Both fields must be present and
 disclosed to match. Boxes touching at the boundary match.
+
+Register a query in the program's `queries` list to follow one window.
+
+```rust
+#[derive(WorthQuery)]
+#[worth(query = "map.rooms_in_view", from = Room, public)]
+pub struct RoomsInView {
+    #[worth(on = Room::FLOOR, cmp = Eq)]
+    pub floor: u64,
+    #[worth(on = Room::AREA, overlaps, within = Room::FLOOR)]
+    pub window: SpatialBox<3>,
+}
+
+let mut page = session.live(RoomsInView { floor: 2, window: region }, Pace::immediate())?;
+let frame = page.poll()?;
+```
+
+The matching `spatial(floor; area)` index serves the first page. For
+`spatial(area)`, omit `within` and the floor parameter. Opening a program
+without the matching index returns `Error::Declaration` naming the query.
+The floor equality fixes a partition. Without an equality the window can
+still filter rows across partitions. Apply deltas on movement inside,
+into and out of the window. Replace the whole page on a reset.
 
 The same probe works with `probe_owned` and `probe_earlier` inside the
 specified owner, and with `Reading::with_queries()` for persisted reads.
@@ -2621,13 +2650,11 @@ match live.poll()? {
   to it. A disclosure failure or authority change can wake a page with
   unread data. Overlapping wakes for one registration coalesce into a
   later pass. A callback already captured can finish after close.
-- **Equality parameters.** A query with one bound integer equality on
-  the leading field of an ordered index can skip unrelated wakes when
-  that field is open. For example, a rank edit wakes a page for code 1
-  when the row has code 1. Moving that row to code 2 wakes both pages.
-  The same rule applies to grouped views and folds. Other filters still
-  run at evaluation. Unindexed or gated keys, uncertain reads, changes
-  in authority and history rewinds keep ordinary footprint delivery.
+- **Predicate routing.** Pages, groups and folds can skip unrelated edits
+  using one open field with an ordered encoding, even without an ordered
+  index. A rank edit wakes the page for the row's current code. A move from
+  code 1 to code 2 wakes both pages. The query still checks every condition
+  after disclosure. Permission changes and rewinds can require a reset.
   A scope move is judged at both heads, even when the row's fields
   and physical keys stay the same. Leaving a readable scope removes
   the row. Moving between two hidden scopes alone causes no data wake.

@@ -10,6 +10,7 @@ use worth_relational::CommitKind;
 use worth_signal::{Delivery, DeliveryWindow, SubscriberId};
 
 use crate::Error;
+pub use worth_home::LiveDispatch;
 
 /// What kind of movement a transaction was.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -75,16 +76,27 @@ impl TransactionLog {
 
 /// The home's diagnostic feeds.
 pub struct Diagnostics {
+    dispatch: worth_home::DispatchMeter,
     lowered: Arc<crate::schema::Lowered>,
     log: Arc<Mutex<TransactionLog>>,
 }
 
 impl Diagnostics {
     pub(crate) fn new(
+        dispatch: worth_home::DispatchMeter,
         log: Arc<Mutex<TransactionLog>>,
         lowered: Arc<crate::schema::Lowered>,
     ) -> Self {
-        Self { log, lowered }
+        Self {
+            dispatch,
+            log,
+            lowered,
+        }
+    }
+
+    /// Cumulative dispatch work across all readers of this home.
+    pub fn live_dispatch(&self) -> LiveDispatch {
+        self.dispatch.snapshot()
     }
 
     /// Operator-only settlement counters for W or one subject across the
