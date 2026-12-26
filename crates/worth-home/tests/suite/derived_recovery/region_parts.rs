@@ -24,6 +24,9 @@ const PLAN: SchemaAspectId = SchemaAspectId::new(14);
 const SUM: SchemaAspectId = SchemaAspectId::new(15);
 /// The points a producer stabs, each in a region of its own.
 const POINTS: [i64; 3] = [5, 50, 500];
+/// Owners with no plan. A checkpoint of so many producers stores the index
+/// of their regions, which it leaves out for a handful.
+const BYSTANDERS: std::ops::Range<u64> = 2..12;
 const MOVED: EntityId = EntityId::new(ROWS.child, 1_000, 0);
 
 type Ran = Arc<Mutex<Vec<i64>>>;
@@ -104,6 +107,9 @@ fn observe(fields: i64, reopened: bool) -> Vec<(Vec<i64>, i64)> {
     let mut home = open(&disk, layout(&ran), &clock);
     let owner = ROWS.owner_of(1);
     home.act(MAIN, |tx| {
+        for bystander in BYSTANDERS.map(|n| ROWS.owner_of(n)) {
+            tx.insert(bystander, bystander.slot(), SCOPE)?;
+        }
         tx.insert(owner, 1, SCOPE)?;
         tx.put(owner, LEFT, vec![Value::Int(1)])?;
         tx.put(owner, RIGHT, vec![Value::Int(1)])?;
