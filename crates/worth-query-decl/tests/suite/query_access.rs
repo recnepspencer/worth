@@ -111,8 +111,7 @@ fn an_index_whose_key_a_row_may_lack_lists_by_its_leading_field_only() {
 
 #[test]
 fn alternatives_are_listed_once_each_in_index_order() {
-    const QUERIES: &[QueryDecl] =
-        &[QUERY.params(&[ParamDecl::new("status", Row::STATUS, CompareOp::Eq)])];
+    const QUERIES: &[QueryDecl] = &[QUERY.params(&[ParamDecl::member("status", Row::STATUS)])];
     const INDEXES: &[IndexDecl] = &[ordered("access.by_status", &[0])];
     let values = [3, -1, 3, 2].map(Value::Int).to_vec();
     let bound = access(QUERIES, INDEXES, &[QueryParam::In(values)]);

@@ -287,9 +287,6 @@ crates/worth-query-host/src/live/page.rs live::page::Live::on_dirty on_dirty on_
 crates/worth-query-host/src/live/page.rs live::page::Live::open LiveCursor Watches shared_page
 crates/worth-query-host/src/live/page.rs live::page::Session::live LiveCursor
 crates/worth-query-host/src/live/page.rs reference LiveCursor Watches plan_poll
-crates/worth-query-host/src/live/record.rs live::record::Home::watch_record on_dirty subscribe
-crates/worth-query-host/src/live/record.rs live::record::RecordWatch Subscription
-crates/worth-query-host/src/live/record.rs reference Subscription
 crates/worth-query-host/src/live/relayed.rs live::relayed::Audience LiveStreamController
 crates/worth-query-host/src/live/relayed.rs live::relayed::RelayedPage Subscription
 crates/worth-query-host/src/live/relayed.rs live::relayed::RelayedPage::next_posture_boundary next_posture_boundary next_posture_boundary

@@ -169,10 +169,24 @@ impl LiveCursor {
     /// its posture moves; `wake` should only schedule a poll.
     pub(crate) fn on_dirty(&self, wake: impl Fn() + Send + Sync + 'static) -> Result<(), Error> {
         let wakes = self.wakes.clone();
-        let wake: Wake = Arc::new(move || {
+        self.rouse(Arc::new(move || {
             wakes.fetch_add(1, Ordering::Relaxed);
             wake();
-        });
+        }))
+    }
+
+    /// Narrows the cursor to `footprint` and calls `wake` whenever something
+    /// of it, or the reader's posture, moves.
+    pub(super) fn listen_to(
+        &mut self,
+        footprint: WatchFootprint,
+        wake: impl Fn() + Send + Sync + 'static,
+    ) -> Result<(), Error> {
+        self.narrow(footprint)?;
+        self.rouse(Arc::new(wake))
+    }
+
+    fn rouse(&self, wake: Wake) -> Result<(), Error> {
         let mut registered = self.wake.lock()?;
         arm(self.subscription()?, &wake)?;
         let displaced = registered.replace(wake);

@@ -87,10 +87,13 @@ fn a_job_watch_wakes_for_its_own_attempts_and_result_and_for_no_other_job() -> T
     let woken = Arc::new(AtomicUsize::new(0));
     let count = woken.clone();
     let watcher = w.home.session(w.people.ana)?;
-    let watch = w.jobs.watch(watched, &watcher, move || {
+    let mut watch = w.jobs.watch(watched, &watcher, move || {
         count.fetch_add(1, Ordering::Relaxed);
     })?;
     assert!(!watch.changed()?);
+    let elsewhere = World::new()?;
+    let stranger = elsewhere.home.session(elsewhere.people.ana)?;
+    assert!(w.jobs.watch(watched, &stranger, || {}).is_err());
 
     // Another job's enqueue writes only that job's record.
     w.request(2, w.workload())?;

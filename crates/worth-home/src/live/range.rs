@@ -62,7 +62,8 @@ fn members(tree: &Tree) -> impl Iterator<Item = Destination> + '_ {
 }
 
 /// The ordered union of matching destinations. A membership expansion
-/// references a single list of uncertain positions shared by the tree.
+/// references a single list of uncertain positions shared by the tree, one
+/// from each table whose selector could not decide its rows.
 #[derive(Default)]
 pub(super) struct Matches {
     pub(super) widened: u64,
@@ -72,7 +73,7 @@ pub(super) struct Matches {
 #[derive(Default)]
 pub(super) struct Coverage {
     positions: Vec<usize>,
-    shared: Option<Rc<[usize]>>,
+    shared: Vec<Rc<[usize]>>,
     full: bool,
     /// It watches a home record this delta wrote.
     pub(super) recorded: bool,
@@ -87,14 +88,16 @@ impl Coverage {
         if self.full {
             return changes;
         }
-        let shared = self.shared.as_deref().unwrap_or_default();
-        let positions = if self.positions.is_empty() {
-            shared
-        } else {
-            self.positions.extend_from_slice(shared);
-            self.positions.sort_unstable();
-            self.positions.dedup();
-            &self.positions
+        let positions = match self.shared.as_slice() {
+            [only] if self.positions.is_empty() => only,
+            lists => {
+                for list in lists {
+                    self.positions.extend_from_slice(list);
+                }
+                self.positions.sort_unstable();
+                self.positions.dedup();
+                &self.positions[..]
+            }
         };
         selected.clear();
         selected.extend(positions.iter().filter_map(|&i| changes.get(i)).cloned());
@@ -116,10 +119,10 @@ impl Matches {
     fn expand(&mut self, tree: &Tree, shared: &Rc<[usize]>) {
         for id in members(tree) {
             let coverage = self.destinations.entry(id).or_default();
-            if coverage.shared.is_none() {
+            if coverage.shared.is_empty() {
                 self.widened += 1;
-                coverage.shared = Some(Rc::clone(shared));
             }
+            coverage.shared.push(Rc::clone(shared));
         }
     }
 

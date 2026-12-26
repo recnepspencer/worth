@@ -51,6 +51,8 @@ impl QueryAccessPlan {
         indexes: &[IndexDecl],
     ) -> Self {
         let fields = entity.field_decls();
+        let bounding: Vec<_> = fields.iter().map(bounds_rows).collect();
+        let open = |key: u16| bounding.get(usize::from(key)) == Some(&true);
         let mut trees = Vec::new();
         let mut spatial = Vec::new();
         for index in indexes.iter().filter(|index| index.on() == entity.name()) {
@@ -71,8 +73,12 @@ impl QueryAccessPlan {
                         tree(keys.iter().map(|&key| usize::from(key)).collect(), true);
                     }
                 }
+                // Like an ordered tree, it answers only from open fields: a
+                // probe of a withheld one reads every row.
                 IndexKind::Spatial { field, partition } => {
-                    spatial.push((index.name(), usize::from(field), partition.map(usize::from)))
+                    if open(field) && partition.is_none_or(open) {
+                        spatial.push((index.name(), usize::from(field), partition.map(usize::from)))
+                    }
                 }
                 IndexKind::GroupSum { .. }
                 | IndexKind::Interval { .. }
@@ -89,7 +95,7 @@ impl QueryAccessPlan {
             order: (query.order_decls().iter())
                 .map(|key| (key.field().index(), key.direction()))
                 .collect(),
-            bounding: (fields.iter()).map(bounds_rows).collect(),
+            bounding,
             held: (fields.iter())
                 .map(|field| !field.shape().is_optional())
                 .collect(),
@@ -108,6 +114,10 @@ impl QueryAccessPlan {
                 (_, QueryParam::Scalar(None)) => {}
                 (ParamOp::Compare(op), value) => {
                     keyed.entry(field).or_default().push((op, value.clone()));
+                }
+                (ParamOp::Member, value) => {
+                    let member = (CompareOp::Eq, value.clone());
+                    keyed.entry(field).or_default().push(member);
                 }
                 (ParamOp::Overlaps { partition }, QueryParam::Scalar(Some(window))) => {
                     windows.push((field, partition.map(usize::from), window));
@@ -274,7 +284,12 @@ impl QueryAccessPlan {
                 let constant = self.constants.iter().any(|(field, ..)| field == key);
                 let param = self.held.get(*key) == Some(&true)
                     && self.params.iter().any(|(field, op)| {
-                        field == key && matches!(op, ParamOp::Compare(op) if *op != CompareOp::Ne)
+                        let bounds = match op {
+                            ParamOp::Compare(op) => *op != CompareOp::Ne,
+                            ParamOp::Member => true,
+                            ParamOp::Overlaps { .. } => false,
+                        };
+                        field == key && bounds
                     });
                 constant || param
             })
@@ -284,8 +299,15 @@ impl QueryAccessPlan {
             let key = partition.and_then(|key| u16::try_from(key).ok());
             held(field)
                 && declared(*field, ParamOp::Overlaps { partition: key })
-                && partition
-                    .is_none_or(|key| held(&key) && declared(key, ParamOp::Compare(CompareOp::Eq)))
+                // The index answers within one partition, so every call must
+                // leave exactly one: a membership may name several.
+                && partition.is_none_or(|key| {
+                    let fixed = |(field, op, value): &(usize, CompareOp, Value)| {
+                        *field == key && *op == CompareOp::Eq && value.kind().is_ordered()
+                    };
+                    self.constants.iter().any(fixed)
+                        || held(&key) && declared(key, ParamOp::Compare(CompareOp::Eq))
+                })
         })
     }
 }

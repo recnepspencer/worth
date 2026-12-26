@@ -2148,7 +2148,11 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   The flag also fits the flat `#[worth(query = "..", from = Task, public,
   require_index)]` form. Assembly returns `Error::QueryRequiresIndex`
   unless an ordered index has open keys and a required equality,
-  membership, range or text prefix parameter on its first key.
+  membership, range or text prefix parameter on its first key, or a
+  spatial index has an open box a required `overlaps` parameter reads. A
+  partitioned one also needs its open partition fixed to one value, by a
+  required equality or a constant of the filter, since a membership may
+  name several partitions.
   An open, orderable `unique(number)` or `unique(sku, revision)` also
   qualifies. A bound on `sku` alone can drive the composite lookup.
   A bound on `revision` alone cannot. Every key field must be open.

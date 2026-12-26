@@ -18,7 +18,11 @@ pub use worth_authz::Comparison as CompareOp;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ParamOp {
     Compare(CompareOp),
-    Overlaps { partition: Option<u16> },
+    /// The field equals one of the call's values, however many it gives.
+    Member,
+    Overlaps {
+        partition: Option<u16>,
+    },
 }
 
 /// One query parameter bound to the field it compares with. The parameter
@@ -40,6 +44,18 @@ impl ParamDecl {
             name,
             field: field.id(),
             op: ParamOp::Compare(op),
+        }
+    }
+
+    /// A parameter holding a set of values, one of which the field equals.
+    pub const fn member<E: WorthEntity, T: FieldType, const I: u16>(
+        name: &'static str,
+        field: FieldRef<E, T, I>,
+    ) -> Self {
+        Self {
+            name,
+            field: field.id(),
+            op: ParamOp::Member,
         }
     }
 

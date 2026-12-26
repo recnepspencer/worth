@@ -44,12 +44,18 @@ fn conditions(decl: &QueryDecl, params: &[QueryParam]) -> Result<Vec<Condition>,
         let mut value = value.clone();
         match &mut value {
             QueryParam::Scalar(None) => continue,
-            QueryParam::Scalar(Some(_)) => {}
+            QueryParam::Scalar(Some(_)) if param.op() != ParamOp::Member => {}
+            QueryParam::Scalar(Some(_)) => {
+                return Err(Error::unsupported(
+                    decl.name(),
+                    "a membership parameter takes a set of values",
+                ));
+            }
             QueryParam::In(values) => {
-                if param.op() != ParamOp::Compare(CompareOp::Eq) {
+                if param.op() != ParamOp::Member {
                     return Err(Error::unsupported(
                         decl.name(),
-                        "membership requires equality",
+                        "only a membership parameter takes a set of values",
                     ));
                 }
                 values.sort_unstable_by(|a, b| {
@@ -219,7 +225,12 @@ impl<'p> Matcher<'p> {
     pub(crate) fn admits(&self, slots: &Slots) -> Result<bool, Error> {
         let conditions = (self.conditions.iter()).all(|(field, op, value)| {
             let cell = slot(slots, *field);
-            let ParamOp::Compare(op) = op else {
+            let op = match op {
+                ParamOp::Compare(op) => Some(op),
+                ParamOp::Member => Some(&CompareOp::Eq),
+                ParamOp::Overlaps { .. } => None,
+            };
+            let Some(op) = op else {
                 let QueryParam::Scalar(Some(window)) = value else {
                     return false;
                 };

@@ -242,13 +242,11 @@ def relocate_home(counts):
 
 
 # The audience-wide page watch and its signal gave way to one interest per
-# relayed page and per watched record on the same audience subscription.
+# relayed page on the same audience subscription.
 # Each row moves one retired allowance to the one reference that replaced it.
-_LIVE, _HOST, _NET = ("crates/worth-home/src/live", "crates/worth-query-host/src/live/",
-                      "crates/worth-net/src/projection.rs")
+_HOST, _NET = "crates/worth-query-host/src/live/", "crates/worth-net/src/projection.rs"
 _PAGES, _STREAMS = "live::controller::ImmediatePages", "live::controller::LiveStreamController"
-_RELAYED, _RECORD = "live::relayed::", "live::record::"
-_WHOLE = "live::Home::subscribe_invalidations"
+_RELAYED = "live::relayed::"
 PAGE_INTERESTS = [
     ((_NET, "reference", "ImmediatePages"), (_NET, "reference", "LiveStreamController")),
     ((_NET, "projection::Open", "ImmediatePages"),
@@ -278,17 +276,13 @@ PAGE_INTERESTS = [
      (_HOST + "relayed.rs", _RELAYED + "RelayedPage::open", "LiveStreamController")),
     ((_HOST + "controller.rs", _STREAMS + "::immediate_pages", "ImmediatePages"),
      (_HOST + "relayed.rs", _RELAYED + "RelayedPage::open", "on_dirty")),
-    ((_LIVE + ".rs", _WHOLE, "Subscription"), (_HOST + "record.rs", "reference", "Subscription")),
-    ((_LIVE + ".rs", _WHOLE, "Listener"),
-     (_HOST + "record.rs", _RECORD + "RecordWatch", "Subscription")),
-    ((_LIVE + ".rs", _WHOLE, "subscribe_invalidations"),
-     (_HOST + "record.rs", _RECORD + "Home::watch_record", "subscribe")),
-    ((_LIVE + ".rs", _WHOLE, "DirtySignal"),
-     (_HOST + "record.rs", _RECORD + "Home::watch_record", "on_dirty")),
 ]
 
 
 def relocate_page_interests(counts):
+    # An inventory without the retired signal has already moved.
+    if not counts[_HOST + "controller.rs", _STREAMS + "::immediate_pages", "immediate_pages"]:
+        return counts
     for retired, owner in PAGE_INTERESTS:
         if counts[retired]:
             counts[retired] -= 1

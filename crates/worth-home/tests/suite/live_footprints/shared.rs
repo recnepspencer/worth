@@ -279,3 +279,56 @@ fn an_exhausted_inheritance_walk_widens_its_position_and_leaves_the_next_edit_ex
         [1, 0, 0]
     );
 }
+
+/// Neither row holds its table's key, so both selectors are uncertain. Only
+/// the second table's edit is to an aspect the footprint watches.
+#[test]
+fn an_uncertain_row_of_every_watched_table_is_judged_in_one_commit() {
+    const CODE: worth_id::SchemaAspectId = worth_id::SchemaAspectId::new(61);
+    const REMARK: worth_id::SchemaAspectId = worth_id::SchemaAspectId::new(62);
+    let open_field = |aspect, table| AspectDecl::field(aspect, table, FieldPolicy::Open);
+    let ordered = |aspect| IndexDecl::Ordered { aspect, field: 0 };
+    let schema = Schema::builder()
+        .table(NODE)
+        .table(OTHER)
+        .aspect(open_field(LABEL, NODE))
+        .aspect(open_field(NOTE, NODE))
+        .aspect(open_field(CODE, OTHER))
+        .aspect(open_field(REMARK, OTHER))
+        .index(ordered(LABEL))
+        .index(ordered(CODE))
+        .build()
+        .unwrap();
+    let home = open(&RamDisk::new(), schema, &clock());
+    admit(&home, principal(READER), SCOPE, &[Ability::Read]);
+    let (node, other) = home
+        .act(MAIN, |tx| {
+            Ok((tx.create(NODE, 0, SCOPE)?, tx.create(OTHER, 0, SCOPE)?))
+        })
+        .unwrap()
+        .0;
+    let keyed = |aspect| worth_relational::Selector::Keys {
+        aspect,
+        field: 0,
+        ranges: vec![worth_value::KeyRange::of(&(Value::Int(1)..=Value::Int(1))).unwrap()],
+    };
+    let page = home.subscribe(MAIN, principal(READER)).unwrap();
+    page.narrow(
+        WatchFootprint::new()
+            .with(NODE, LABEL)
+            .with(OTHER, CODE)
+            .with(OTHER, REMARK)
+            .select(NODE, keyed(LABEL))
+            .select(OTHER, keyed(CODE)),
+    )
+    .unwrap();
+    let wakes = woken(&page);
+    home.act(MAIN, |tx| {
+        tx.put(node, NOTE, vec![Value::Int(4)])?;
+        tx.put(other, REMARK, vec![Value::Int(5)])
+    })
+    .unwrap();
+    assert_eq!(wakes.load(Ordering::SeqCst), 1);
+    let poll = page.poll().unwrap();
+    assert_eq!((poll.changes.len(), poll.lagged), (1, 0));
+}

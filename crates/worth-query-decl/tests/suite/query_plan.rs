@@ -1,7 +1,7 @@
 //! Required indexes must narrow the candidate set for every call.
 use worth_query_decl::{
     BoundedString, CompareOp, Error, IndexDecl, IndexKind, ParamDecl, ProgramDecl, ProgramParts,
-    QueryDecl, WorthEntity, WorthQuery, WorthSchema,
+    QueryDecl, QueryParam, QuerySource, SpatialBox, WorthEntity, WorthQuery, WorthSchema,
 };
 
 #[derive(WorthSchema)]
@@ -152,4 +152,123 @@ fn a_unique_key_needs_an_open_tuple_and_a_required_leading_bound() {
             }
         );
     }
+}
+
+#[derive(WorthSchema)]
+#[worth(entity = "plan.zone")]
+struct Zone {
+    floor: i64,
+    #[worth(sensitive)]
+    wing: i64,
+    area: SpatialBox<2>,
+    #[worth(sensitive)]
+    vault: SpatialBox<2>,
+}
+
+#[derive(WorthQuery)]
+#[worth(query(name = "plan.floor", from = Zone, public, require_index))]
+struct OnFloor {
+    floor: i64,
+    #[worth(overlaps, within = floor)]
+    area: SpatialBox<2>,
+}
+
+#[derive(WorthQuery)]
+#[worth(query(name = "plan.floors", from = Zone, public, require_index))]
+struct OnFloors {
+    #[worth(on = floor, cmp = "in")]
+    floors: Vec<i64>,
+    #[worth(overlaps, within = floor)]
+    area: SpatialBox<2>,
+}
+
+#[derive(WorthQuery)]
+#[worth(query(name = "plan.first", from = Zone, public, require_index, filter = "floor == 1"))]
+struct OnFirstFloor {
+    #[worth(on = floor, cmp = "in")]
+    floors: Vec<i64>,
+    #[worth(overlaps, within = floor)]
+    area: SpatialBox<2>,
+}
+
+#[derive(WorthQuery)]
+#[worth(query(name = "plan.wing", from = Zone, public, require_index))]
+struct InWing {
+    wing: i64,
+    #[worth(overlaps, within = wing)]
+    area: SpatialBox<2>,
+}
+
+const VAULTS: QueryDecl = QueryDecl::new("plan.vaults", "plan.zone")
+    .public()
+    .params(&[ParamDecl::overlaps("vault", Zone::VAULT, None)]);
+const REQUIRED_VAULTS: QueryDecl = VAULTS.require_index();
+
+const fn spatial(name: &'static str, field: u16, partition: Option<u16>) -> IndexDecl {
+    IndexDecl::new(name, "plan.zone", IndexKind::Spatial { field, partition })
+}
+const BY_FLOOR: IndexDecl = spatial("plan.by_floor", 2, Some(0));
+const BY_WING: IndexDecl = spatial("plan.by_wing", 2, Some(1));
+const BY_VAULT: IndexDecl = spatial("plan.by_vault", 3, None);
+const FLOORS: IndexDecl = IndexDecl::new(
+    "plan.floors_listed",
+    "plan.zone",
+    IndexKind::Ordered { fields: &[0] },
+);
+
+fn zones(
+    queries: &'static [QueryDecl],
+    indexes: &'static [IndexDecl],
+) -> Result<ProgramDecl, Error> {
+    let parts = ProgramParts::new()
+        .entities(&[Zone::ENTITY])
+        .queries(queries)
+        .indexes(indexes);
+    ProgramDecl::assemble("plan.core", 1, &parts)
+}
+
+#[test]
+fn a_partitioned_box_satisfies_a_required_index_only_within_one_partition() {
+    zones(&[OnFloor::QUERY], &[BY_FLOOR]).unwrap();
+    // Two members name two partitions, and the index answers within one.
+    assert_eq!(
+        zones(&[OnFloors::QUERY], &[BY_FLOOR]).unwrap_err(),
+        Error::QueryRequiresIndex {
+            query: "plan.floors"
+        }
+    );
+    // Another index may narrow every such call by itself, and a constant
+    // of the filter leaves one partition whatever the members are.
+    zones(&[OnFloors::QUERY], &[BY_FLOOR, FLOORS]).unwrap();
+    let program = zones(&[OnFirstFloor::QUERY], &[BY_FLOOR]).unwrap();
+    let window = SpatialBox::<2>::new([0.; 2], [1.; 2]).unwrap();
+    let floors = vec![1, 2];
+    let params = OnFirstFloor {
+        floors,
+        area: window,
+    }
+    .into_params()
+    .unwrap();
+    let bound = program.query_access("plan.first").unwrap().bind(&params);
+    assert!(bound.narrows(), "{:?}", bound.source());
+}
+
+#[test]
+fn a_withheld_partition_or_box_never_satisfies_a_required_index() {
+    const CASES: [(&[QueryDecl], &[IndexDecl], &str); 2] = [
+        (&[InWing::QUERY], &[BY_WING], "plan.wing"),
+        (&[REQUIRED_VAULTS], &[BY_VAULT], "plan.vaults"),
+    ];
+    for (queries, indexes, query) in CASES {
+        let refused = zones(queries, indexes).map(|_| query);
+        assert_eq!(refused, Err(Error::QueryRequiresIndex { query }));
+    }
+    // Unrequired, the plan says it scans.
+    let program = zones(&[VAULTS], &[BY_VAULT]).unwrap();
+    let window = SpatialBox::<2>::new([0.; 2], [1.; 2]).unwrap();
+    let params = [QueryParam::Scalar(Some(
+        worth_query_decl::FieldType::to_value(window).unwrap(),
+    ))];
+    let bound = program.query_access("plan.vaults").unwrap().bind(&params);
+    assert_eq!(bound.source(), &QuerySource::Scan);
 }

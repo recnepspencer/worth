@@ -243,7 +243,7 @@ fn check_query(
                 Some("compares a secret field; secrets are never selected by value")
             }
             _ if field.identity().evolves() => Some("reads the bytes of a field holding an evolving type, whose earlier layouts stay stored as written; read the field and order or compare its values"),
-            None | Some(ParamOp::Compare(CompareOp::Eq | CompareOp::Ne)) => None,
+            None | Some(ParamOp::Compare(CompareOp::Eq | CompareOp::Ne) | ParamOp::Member) => None,
             Some(ParamOp::Overlaps { partition }) => {
                 let matches = |index: &IndexDecl| {
                     index.on() == query.from() && matches!(index.kind(),
