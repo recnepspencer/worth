@@ -11,7 +11,8 @@
 //! attempts, for an agent still active: one no longer active ends the job
 //! refused instead of being sent a lease. It predicts every completion's answer in the order a worker
 //! is told why it was refused (foreign or pre-crash lease, expiry, the
-//! same landing replayed, an ended job, a superseded attempt, authority
+//! same landing replayed only for an active agent, an ended job, a
+//! superseded attempt, authority
 //! that no longer stands on the home clock), and after every step requires
 //! every job's status and the renderings on `MAIN` to be the oracle's: at
 //! most one result per job, only through a live attempt whose authority
@@ -245,14 +246,11 @@ fn close(w: &mut World, intake: BranchId) {
         .position(|j| j.intake == Some(intake))
         .expect("the intake's job");
     w.jobs[job].closed = true;
-    // Replay while the receipt is still accessible. A later random draw
-    // may instead hit expiry, deactivation or a new recovery epoch.
+    // Exercise both receipt disclosure and refusal before the lease expires.
     let (attempt, pages) = w.jobs[job].landed.expect("a staged result");
-    if w.agent_active(&w.jobs[job])
-        && let Some(i) = w.leases.iter().position(|l| {
-            l.job == job && l.attempt == attempt && l.epoch == w.epoch && w.now() < l.expires
-        })
-    {
+    if let Some(i) = w.leases.iter().position(|l| {
+        l.job == job && l.attempt == attempt && l.epoch == w.epoch && w.now() < l.expires
+    }) {
         complete(w, i, pages);
     }
 }
@@ -333,4 +331,23 @@ fn check(w: &mut World) {
         };
         assert_eq!(status, expected, "job {i}'s status");
     }
+}
+
+#[test]
+fn a_deactivated_importer_cannot_replay_a_receipt_even_at_the_intake_cap() {
+    let mut w = World::create();
+    for _ in 0..INTAKE.max_open_branches {
+        w.request(Kind::Staged);
+    }
+    pump(&mut w, 1);
+    for i in 0..usize::from(INTAKE.max_open_branches) {
+        complete(&mut w, i, 1);
+    }
+    assert_eq!(w.intakes().len(), usize::from(INTAKE.max_open_branches));
+    w.deactivate(Who::Importer);
+    complete(&mut w, 0, 1);
+    assert!(w
+        .coverage
+        .reached("deactivated agent denied a replay receipt"));
+    check(&mut w);
 }

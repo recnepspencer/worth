@@ -52,7 +52,8 @@ impl<P: JobProgram> JobHost<P> {
     /// one commit of `J::Admit` as the job's agent acting for
     /// `J::PURPOSE`, which also ends the job completed. The same attempt
     /// presenting the same output again lands nothing and is answered with
-    /// no stamp; any other result of an ended job is refused.
+    /// no stamp if the agent may still enter the origin. Any other result
+    /// of an ended job is refused.
     ///
     /// Refused unless the lease is `J`'s and unexpired on the home clock
     /// until the commit seals, its attempt is the ledger's current claim and

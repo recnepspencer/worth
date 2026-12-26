@@ -123,9 +123,12 @@ pub(super) fn pump(w: &mut World, span: i64) {
 /// intake is open, before its authority is decided.
 fn predicted(w: &World, i: usize, pages: u32) -> Result<bool, &'static str> {
     let direct = predicted_direct(w, i, pages);
-    let staged = w.jobs[w.leases[i].job].kind == Kind::Staged;
+    let job = &w.jobs[w.leases[i].job];
+    let staged = job.kind == Kind::Staged;
     let full = w.intakes().len() >= usize::from(INTAKE.max_open_branches);
     match direct {
+        // A receipt needs current origin access, without reserving an intake.
+        Ok(true) if !w.agent_active(job) => Err("refused"),
         Ok(false) | Err("refused") if staged && full => Err("full"),
         direct => direct,
     }
@@ -216,6 +219,9 @@ pub(super) fn complete(w: &mut World, i: usize, pages: u32) {
             }
         }
         Err("full") => w.coverage.note("staged result waits at the cap"),
+        Err("refused") if j.landed.is_some() => {
+            w.coverage.note("deactivated agent denied a replay receipt");
+        }
         Err("refused") => {
             j.state = State::Refused;
             w.coverage.note(match (j.kind, lapsed) {

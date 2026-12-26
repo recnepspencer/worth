@@ -126,8 +126,10 @@ fn a_missing_or_unknown_fork_class_refuses_open_before_any_write() {
             .open()
             .unwrap();
         let actor = home.governance().find_principal(b"creator").unwrap().0;
-        home.fork_environment(&home.session(actor).unwrap(), "preview")
-            .unwrap();
+        let session = home.session(actor).unwrap();
+        home.fork_environment(&session, "preview").unwrap();
+        home.fork_feature(&session, "feature").unwrap();
+        drop(session);
         drop(home);
         let (_, recovery) = store(path);
         log.extend(
@@ -137,16 +139,17 @@ fn a_missing_or_unknown_fork_class_refuses_open_before_any_write() {
                 .map(|record| record.payload().to_vec()),
         );
     });
-    let [genesis, fork] = log.as_slice() else {
-        panic!("genesis and one atomic fork")
+    let [genesis, fork, feature] = log.as_slice() else {
+        panic!("genesis and two atomic forks")
     };
     // One OpenRef, then branch, source, origin, durability and pin.
     assert_eq!(fork[16..22], [0, 1, 0, 0, 0, 2]);
+    assert_eq!(feature[16..22], [0, 1, 0, 0, 0, 6]);
     const ORIGIN: usize = 22 + 8 + 8;
     const CLASS: usize = ORIGIN + 2;
     assert_eq!((fork[ORIGIN], fork[CLASS]), (0, 0));
     for (name, offset, value) in [
-        ("unknown-operation", 21, Some(6)),
+        ("unknown-operation", 21, Some(7)),
         ("unknown-origin", ORIGIN, Some(2)),
         ("missing-landing", ORIGIN, Some(1)),
         ("unknown-class", CLASS, Some(2)),
