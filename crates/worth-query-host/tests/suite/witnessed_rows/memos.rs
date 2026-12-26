@@ -228,3 +228,44 @@ fn causal_unnamed_report_reuses_its_witnessed_child_after_reopen() {
     assert_eq!(run(&open(&disk, false)), 1);
     assert_eq!(executions.get(), 0);
 }
+
+#[test]
+fn causal_pair_matches_link_the_count_to_the_right_parts_gap() {
+    for matched in [true, false] {
+        let world = apart(!matched, &EVERYWHERE);
+        let inserted = world.author.pin().unwrap().commit();
+        edit(&world.author, |d| meet(d, world.parts));
+        let parts = world.parts;
+        let pin = world.author.pin().unwrap();
+        let result = world.home.produce_persisted::<ClashCount>(
+            &pin,
+            all().publishes(parts[0], Part::GAP),
+            count(parts),
+        );
+        assert_eq!(result.unwrap(), u64::from(matched));
+        let budget = worth_query_host::CausalBudget {
+            max_nodes: 64,
+            max_depth: 8,
+        };
+        let impact = pin.impact(parts[2], Part::GAP, budget).unwrap();
+        let tree = pin
+            .why_derived(parts[0], Part::GAP, budget)
+            .unwrap()
+            .unwrap();
+        let source = (parts[2].id(), Part::GAP.id());
+        assert_eq!(
+            impact.derived.contains(&tree.root),
+            matched,
+            "{impact:?} {tree:?}"
+        );
+        assert_eq!(
+            tree.edges.iter().any(|(_, input)| *input == source),
+            matched
+        );
+        assert_eq!(
+            tree.commits.contains(&(source, inserted)),
+            matched,
+            "{tree:?}"
+        );
+    }
+}

@@ -33,12 +33,7 @@ impl<P> Confined<'_, P> {
             self.admit_query(I::INDEX.on())?;
             let name = I::INDEX.name();
             let answer = self.snapshot.settled::<I>(probe);
-            if let Ok(page) = &answer {
-                for row in &page.rows {
-                    self.record_row(row.row.entity());
-                }
-            }
-            self.track(
+            self.track_settled(
                 Selector::Spatial(name),
                 spatial_operands(name, probe)?,
                 answer,
@@ -85,12 +80,26 @@ impl<P> Confined<'_, P> {
         self.call.read(|| {
             self.admit_query(W::Row::ROW_NAME)?;
             let asked = asked?;
-            self.track(
+            self.track_settled(
                 Selector::Pairs(W::NAME),
                 encode_column(&asked)?.into_vec(),
                 self.snapshot.paired::<W>(&asked),
             )
         })
+    }
+
+    fn track_settled<R: worth_query_decl::WorthSettledRow>(
+        &self,
+        selector: Selector,
+        operands: Vec<u8>,
+        answer: Result<SettledPage<R>, Error>,
+    ) -> Result<SettledPage<R>, Error> {
+        if let Ok(page) = &answer {
+            for row in &page.rows {
+                self.record_row(row.row.entity());
+            }
+        }
+        self.track(selector, operands, answer)
     }
 
     /// The first page of a declared query. A row or relation reading
