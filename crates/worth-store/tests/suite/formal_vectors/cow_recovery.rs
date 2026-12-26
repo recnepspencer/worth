@@ -1,7 +1,7 @@
 //! Replays `CowIndexRecovery.lean` conformance vectors against production
 //! `Store` (CoW 4 KiB index blocks) and `ReplicaStore` (single-manifest import
-//! + atomic checkpoint WAL retirement), measuring every reported value directly
-//! from on-disk index blocks, cold-reopened pages, and retained WAL files.
+//! and atomic checkpoint WAL retirement), measuring every reported value
+//! directly from on-disk index blocks, cold-reopened pages, and retained WAL files.
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;

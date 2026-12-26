@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 
 use worth_id::usize_to_u64;
 
+use super::retained::RetainedRead;
 use super::{admit_free, LivePage, PageTable, Slot};
 use crate::kernel::ReuseBarrier;
 use crate::pages::disk_index::DiskMeta;
@@ -48,8 +49,13 @@ impl PageTable {
             let Some((&slot, &(prev, verified))) = self.free.first_key_value() else {
                 let slot = self.slot_count;
                 let held = match self.retained.reads_cached(slot) {
-                    Ok(held) => held,
-                    Err((index, meta, internals, group)) => {
+                    RetainedRead::Known(held) => held,
+                    RetainedRead::Miss {
+                        index,
+                        meta,
+                        internals,
+                        group,
+                    } => {
                         return Ok(AllocateStep::LoadRetainedLeaf {
                             index,
                             meta,
@@ -68,8 +74,13 @@ impl PageTable {
                 continue;
             };
             let held = match self.retained.reads_cached(slot) {
-                Ok(held) => held,
-                Err((index, meta, internals, group)) => {
+                RetainedRead::Known(held) => held,
+                RetainedRead::Miss {
+                    index,
+                    meta,
+                    internals,
+                    group,
+                } => {
                     return Ok(AllocateStep::LoadRetainedLeaf {
                         index,
                         meta,

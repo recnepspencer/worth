@@ -26,25 +26,36 @@ pub(super) struct RetainedIndexes {
     withheld: BTreeMap<u64, (u64, bool)>,
 }
 
+pub(super) enum RetainedRead {
+    Known(bool),
+    Miss {
+        index: usize,
+        meta: DiskMeta,
+        internals: InternalCache,
+        group: u64,
+    },
+}
+
 impl RetainedIndexes {
     /// Whether a retained index names `slot` as live, using only in-memory
-    /// caches. On a cache miss returns the `(index, meta, internals, group)`
-    /// to load off-lock.
-    pub(super) fn reads_cached(
-        &self,
-        slot: u64,
-    ) -> Result<bool, (usize, DiskMeta, InternalCache, u64)> {
-        for (idx, disk) in self.indexes.iter().enumerate() {
+    /// caches. On a cache miss returns the index and leaf group to load off-lock.
+    pub(super) fn reads_cached(&self, slot: u64) -> RetainedRead {
+        for (index, disk) in self.indexes.iter().enumerate() {
             match disk.cached_slot(slot) {
-                Some(Some(entry)) if entry.live => return Ok(true),
+                Some(Some(entry)) if entry.live => return RetainedRead::Known(true),
                 Some(_) => {}
                 None => {
                     let group = slot / usize_to_u64(SLOTS_PER_LEAF);
-                    return Err((idx, disk.snapshot_meta(), disk.snapshot_internals(), group));
+                    return RetainedRead::Miss {
+                        index,
+                        meta: disk.snapshot_meta(),
+                        internals: disk.snapshot_internals(),
+                        group,
+                    };
                 }
             }
         }
-        Ok(false)
+        RetainedRead::Known(false)
     }
 
     pub(super) fn cache_loaded_leaf(
