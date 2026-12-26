@@ -61,14 +61,14 @@ fn marking_one_of_4096_readings() {
     let editor = home.session(who).unwrap();
     let (ids, _) = editor
         .act::<Resize, _>(Run::Fresh, who, None, |w| {
-            (0..4096)
+            (0..4097)
                 .map(|size| w.insert(Item { size }))
                 .collect::<Result<Vec<_>, _>>()
         })
         .and_then(Acted::executed)
         .unwrap();
     let pin = editor.pin().unwrap();
-    for &id in &ids {
+    for &id in ids.iter().take(4096) {
         pin.produce::<Measure>(Reading::for_rows(b"size", &[id.id()]), |c| {
             Ok(c.view(id)?.size)
         })
@@ -79,18 +79,33 @@ fn marking_one_of_4096_readings() {
     let before = diag.reading_stats();
     use worth_value::{Clock, SystemClock};
     let timer = SystemClock::new();
-    let start = timer.monotonic();
-    for size in 1..=100 {
+    let timed = |id, size| {
+        let start = timer.monotonic();
         editor
-            .act::<Resize, _>(Run::Fresh, who, None, |w| w.set(ids[0], Item::SIZE, size))
+            .act::<Resize, _>(Run::Fresh, who, None, |w| w.set(id, Item::SIZE, size))
             .and_then(Acted::executed)
             .unwrap();
+        timer.monotonic().saturating_duration_since(start)
+    };
+    // Alternate order so warming and drift affect both rows. Each commit
+    // changes one field, and only the first row has a reader.
+    let mut differences = Vec::new();
+    let mut elapsed = std::time::Duration::ZERO;
+    for size in 1..=501 {
+        let (hit, miss) = if size % 2 == 0 {
+            (timed(ids[0], size), timed(ids[4096], size))
+        } else {
+            let miss = timed(ids[4096], size);
+            (timed(ids[0], size), miss)
+        };
+        elapsed += hit;
+        differences.push(
+            i128::try_from(hit.as_nanos()).unwrap() - i128::try_from(miss.as_nanos()).unwrap(),
+        );
     }
-    let elapsed = timer.monotonic().saturating_duration_since(start) / 100;
+    differences.sort_unstable();
     let after = diag.reading_stats();
-    assert_eq!(after.marked - before.marked, 100);
+    assert_eq!(after.marked - before.marked, 501);
     assert_eq!(after.compared, before.compared);
-    eprintln!(
-        "4096 resident readings, one marked per commit, mean commit including marking {elapsed:?}"
-    );
+    eprintln!("4096 resident readings, one marked per matched commit, mean commit including marking {:?}, median paired difference {} ns over 501 pairs",elapsed/501,differences[250]);
 }
