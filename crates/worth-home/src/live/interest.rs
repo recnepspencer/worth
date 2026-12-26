@@ -43,20 +43,11 @@ impl Interest {
             footprint: None,
             listener,
             lagged: 0,
-            undecided_range: false,
             placement_resets: 0,
             readopted: false,
             interrupted: false,
             withdrawn: false,
         }
-    }
-
-    // A narrowed explicit range needs a disclosed position before it
-    // can signal data. With no clock there is none. Remember the need
-    // to resync even if the clock recovers before the next posture poll.
-    pub(super) fn defer_range(&mut self) -> bool {
-        self.undecided_range = self.range.is_some() && self.footprint.is_some();
-        self.undecided_range
     }
 
     // The sole subscriber lives as long as its window. An interrupt must
@@ -71,8 +62,7 @@ impl Interest {
 
     fn drain(&mut self, posture: super::AuthorityPosture) -> Result<Polled, Error> {
         let placements = std::mem::take(&mut self.placement_resets);
-        let mut lagged = std::mem::take(&mut self.lagged)
-            .max(u64::from(std::mem::take(&mut self.undecided_range)));
+        let mut lagged = std::mem::take(&mut self.lagged);
         // A silent adoption always installs the watch posture. A lag
         // in either order requires resync and consumes that adoption.
         let readopted = std::mem::take(&mut self.readopted)

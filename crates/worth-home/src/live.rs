@@ -63,7 +63,6 @@ struct Interest {
     footprint: Option<Box<WatchFootprint>>,
     listener: Listener,
     lagged: u64,
-    undecided_range: bool,
     // Visible placements without rights loss reset row projections without invalidating heads.
     placement_resets: u64,
     readopted: bool,
@@ -315,7 +314,6 @@ impl Home {
                     }
                 },
                 Ok(None) => {}
-                Err(_) if at.is_err() && interest.defer_range() => {}
                 Err(_) => {
                     interest.lagged += 1;
                     lagged.extend(interest.wake());
