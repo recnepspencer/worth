@@ -12,6 +12,7 @@
 //! read what that one publishes. A plan lists `key:length=occurrence` births,
 //! `key:length<parent#side` splits, `key:length<a+b` merges and `key:length!` retirements.
 mod braces;
+mod cross_stage;
 mod departures;
 mod lineage;
 mod name_wakes;

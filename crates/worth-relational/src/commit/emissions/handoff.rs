@@ -54,11 +54,13 @@ pub(super) fn slot_key(
 }
 
 impl Pending {
-    /// Each writer whose names have yet to settle: its output, and the rank
-    /// of its subject.
-    pub(in crate::commit) fn unnamed(&self) -> impl Iterator<Item = (SchemaAspectId, u64)> + '_ {
-        (self.pools.iter())
-            .flat_map(|(&(output, _), pool)| pool.ranks.values().map(move |&rank| (output, rank)))
+    /// Output, subject and rank of each writer with unsettled names.
+    pub(in crate::commit) fn unnamed(
+        &self,
+    ) -> impl Iterator<Item = (SchemaAspectId, EntityId, u64)> {
+        self.pools.iter().flat_map(|(&(output, _), pool)| {
+            pool.ranks.iter().map(move |(&id, &r)| (output, id, r))
+        })
     }
 
     /// Gives `child` the slot `local` of `writer`; its name is yet to settle.

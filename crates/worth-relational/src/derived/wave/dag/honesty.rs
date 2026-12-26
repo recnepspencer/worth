@@ -83,10 +83,8 @@ impl Discoveries {
             return Err(Error::Producer(STRICT_PREFIX.into()));
         }
         if self.edges.insert((writer, reader)) {
-            work.charge(
-                1,
-                ChargedBytes::new(worth_id::usize_to_u64(std::mem::size_of::<(Item, Item)>())),
-            )?;
+            let bytes = std::mem::size_of::<(Item, Item)>();
+            work.charge(1, ChargedBytes::new(worth_id::usize_to_u64(bytes)))?;
             self.retry.extend(retry);
         }
         Ok(())
@@ -96,11 +94,8 @@ impl Discoveries {
         if self.retry.is_empty() {
             return Ok(false);
         }
-        let nodes: Vec<_> = self
-            .retry
-            .drain(..)
-            .filter_map(|t| state.node_of(t))
-            .collect();
+        let targets = self.retry.drain(..);
+        let nodes: Vec<_> = targets.filter_map(|t| state.node_of(t)).collect();
         state.graph.invalidate(&nodes).map_err(signal)?;
         Ok(true)
     }
@@ -147,6 +142,7 @@ impl DerivedState {
                 }
             }
         }
+        let refined = schema.refined();
         for (&target, &(rank, root)) in members {
             if !sees(root)? {
                 continue;
@@ -170,11 +166,7 @@ impl DerivedState {
                 }
                 // A completed lower stage already orders this read. Same-wave
                 // writes still participate in the conflict check below.
-                let layers = if schema.refined() {
-                    (stage, at)
-                } else {
-                    (0, 0)
-                };
+                let layers = if refined { (stage, at) } else { (0, 0) };
                 if r >= rank
                     || (at >= stage && !self.footprints.covers(schema, layers, id, root)?)
                 {
@@ -203,9 +195,9 @@ impl DerivedState {
                     }
                 }
             }
-            // Tracked::visible admits a live holder by reading its directory
-            // and source in order. Only the name boundary publishes lineage.
-            // Keep point conflicts and any later explicit read of the holder.
+            // Tracked::visible reads a live holder's directory then source.
+            // Only peers share the name boundary that wakes this reader.
+            // Across stages the reader must wait before its rows can depart.
             let mut admitting = None;
             for read in self.graph.recorded_reads(node).map_err(signal)? {
                 match read {
@@ -232,7 +224,8 @@ impl DerivedState {
                                 .transpose()?;
                         } else if key == directory_key(id) || key == source_record(id) {
                             let holder = NameHolder::Entity(id);
-                            if admitting != Some(NameState::Live { holder }) {
+                            if owner != Some(stage) || admitting != Some(NameState::Live { holder })
+                            {
                                 check(after, id, owner)?;
                             }
                             if key == source_record(id) {
