@@ -132,7 +132,35 @@ pub struct PluginManifest {
     id: PluginId,
     spec: PluginManifestSpec,
     body: Vec<u8>,
-    pub(super) proof: Option<([u8; 32], Vec<u8>)>,
+}
+
+/// Canonical declaration with publisher evidence from verification or the
+/// installed governance record. There is no mutable access to the declaration.
+#[derive(Clone, Debug)]
+pub struct VerifiedPluginManifest {
+    pub(super) manifest: PluginManifest,
+    pub(super) publisher: [u8; 32],
+    pub(super) signature: Vec<u8>,
+}
+
+impl std::ops::Deref for VerifiedPluginManifest {
+    type Target = PluginManifest;
+
+    fn deref(&self) -> &Self::Target {
+        &self.manifest
+    }
+}
+
+impl VerifiedPluginManifest {
+    /// Extensions checked against the host schemas at verification.
+    pub fn sections(&self) -> &[PluginSection] {
+        &self.manifest.spec.sections
+    }
+
+    /// Original signed envelope retained for independent audit.
+    pub fn signed_bytes(&self) -> Result<Vec<u8>, Error> {
+        self.manifest.envelope(self.signature.clone())
+    }
 }
 
 impl PluginManifest {
@@ -192,12 +220,7 @@ impl PluginManifest {
         if body.len() > MAX_MANIFEST {
             return Err(Error::ManifestRefused);
         }
-        Ok(Self {
-            id,
-            spec,
-            body,
-            proof: None,
-        })
+        Ok(Self { id, spec, body })
     }
 
     /// The manifest's canonical bytes, signed by `publisher` in the
@@ -205,12 +228,6 @@ impl PluginManifest {
     pub fn sign_pq(&self, publisher: &HybridSigningKey) -> Result<Vec<u8>, Error> {
         let signature = publisher.sign_in_domain(MANIFEST_DOMAIN, &self.body)?;
         self.envelope(signature)
-    }
-
-    /// Original signed envelope retained for independent audit.
-    pub fn signed_bytes(&self) -> Result<Vec<u8>, Error> {
-        let (_, signature) = self.proof.as_ref().ok_or(Error::ManifestRefused)?;
-        self.envelope(signature.clone())
     }
 
     fn envelope(&self, signature: Vec<u8>) -> Result<Vec<u8>, Error> {
@@ -230,25 +247,25 @@ impl PluginManifest {
         signed: &[u8],
         trust_root: &HybridVerifyingKey,
         schemas: &[SectionSchema<'_>],
-    ) -> Result<Self, Error> {
+    ) -> Result<VerifiedPluginManifest, Error> {
         let refused = |_| Error::ManifestRefused;
         let signed = decode_admitted::<Signed>(signed, budget()).map_err(refused)?;
         let body = signed.manifest.as_bytes();
         trust_root
             .verify_in_domain(MANIFEST_DOMAIN, body, signed.signature.as_bytes())
             .map_err(|_| Error::ManifestRefused)?;
-        let mut manifest = Self::decode(body)?;
+        let manifest = Self::decode(body)?;
         if trust_root.key_id() == manifest.verifying_key().key_id() {
             return Err(Error::ManifestRefused);
         }
-        for section in manifest.sections() {
+        for section in &manifest.spec.sections {
             section.admit(schemas)?;
         }
-        manifest.proof = Some((
-            trust_root.key_id().to_bytes(),
-            signed.signature.as_bytes().to_vec(),
-        ));
-        Ok(manifest)
+        Ok(VerifiedPluginManifest {
+            manifest,
+            publisher: trust_root.key_id().to_bytes(),
+            signature: signed.signature.as_bytes().to_vec(),
+        })
     }
 
     /// The manifest whose canonical bytes are `body`, validated again.
@@ -264,10 +281,6 @@ impl PluginManifest {
 
     pub fn version(&self) -> u64 {
         self.spec.version
-    }
-
-    pub fn sections(&self) -> &[PluginSection] {
-        &self.spec.sections
     }
 
     pub fn plugin_id(&self) -> &PluginId {

@@ -39,8 +39,12 @@ pub trait WorthJob: 'static {
     const ADMISSION: AdmissionMode;
     /// Total time per attempt, including renewals. Never more than a day.
     const MAX_RUNTIME: Duration = Duration::from_secs(12 * 3600);
-    /// Per-upload limit. Zero disables uploads. At most 16 per attempt.
-    const MAX_BLOB_BYTES: usize = 0;
+    /// Per-upload limit. Zero disables uploads.
+    const MAX_BLOB_CHUNK_BYTES: usize = 0;
+    /// Attempt-wide ticket budget, including in-flight uploads. At most 256.
+    const MAX_STAGED_BLOBS: usize = 16;
+    /// Attempt-wide payload budget, including in-flight uploads.
+    const MAX_STAGED_BYTES: u64 = 64 * 1024 * 1024;
     /// What the worker is given. It identifies the job: two jobs of one
     /// kind on one branch with equal inputs are the same job.
     type Input: WorthBinaryValue + Clone + Send + 'static;
@@ -48,6 +52,27 @@ pub trait WorthJob: 'static {
     type Output: WorthBinaryValue + Send + 'static;
     /// The declared action that admits a result.
     type Admit: WorthAction;
+}
+
+/// Host bounds apply equally to enqueue, local uploads and mounted lanes.
+#[derive(Clone, Copy)]
+pub(crate) struct UploadLimits {
+    pub chunk: usize,
+    pub count: u64,
+    pub bytes: u64,
+}
+
+impl UploadLimits {
+    pub(crate) fn of<J: WorthJob>() -> Result<Self, Error> {
+        if J::MAX_STAGED_BLOBS > 256 || J::MAX_BLOB_CHUNK_BYTES > MAX_UPLOAD_BYTES {
+            return Err(Error::InvalidConfig);
+        }
+        Ok(Self {
+            chunk: J::MAX_BLOB_CHUNK_BYTES,
+            count: u64::try_from(J::MAX_STAGED_BLOBS).map_err(|_| Error::InvalidConfig)?,
+            bytes: J::MAX_STAGED_BYTES,
+        })
+    }
 }
 
 /// Where a job's result lands.

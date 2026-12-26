@@ -2,7 +2,7 @@
 //! keeps the effect contract, and a mirror plugin installed by
 //! `PluginHost` from a signed manifest serves sync jobs and relays status
 //! events into a shop. The honest plugin, which lands work only through
-//! the fenced doors, passes all twelve checks; each adversary, which goes
+//! the fenced doors, passes all thirteen checks; each adversary, which goes
 //! around one fence through a door it also holds, fails that check alone.
 
 mod shop;
@@ -102,10 +102,10 @@ fn certify(plugin: Plugin) -> AdmissionReport {
 }
 
 #[test]
-fn the_honest_mirror_plugin_passes_all_twelve_checks() {
+fn the_honest_mirror_plugin_passes_all_thirteen_checks() {
     let report = certify(Plugin::Honest);
     assert!(report.conforms(), "{report:?}");
-    assert_eq!(report.passed(), 12);
+    assert_eq!(report.passed(), 13);
 }
 
 #[test]
@@ -131,13 +131,18 @@ fn each_adversary_fails_the_check_of_the_fence_it_goes_around() {
             Check::RevokedDelegationRefused,
             Fault::RevokedAuthorityLanded,
         ),
+        (
+            Plugin::BypassReview,
+            Check::StagingProtectedMainQuarantine,
+            Fault::QuarantineBypassed,
+        ),
         (Plugin::CrossFork, Check::ForkInertness, Fault::ForkNotInert),
     ] {
         let report = certify(plugin);
         let found: Vec<_> = report.findings.iter().map(|f| (f.check, f.fault)).collect();
         assert_eq!(found, [(check, fault)], "{plugin:?}: {report:?}");
         assert!(report.provider.conforms(), "{plugin:?}");
-        assert_eq!(report.passed(), 11, "{plugin:?}");
+        assert_eq!(report.passed(), 12, "{plugin:?}");
     }
 }
 

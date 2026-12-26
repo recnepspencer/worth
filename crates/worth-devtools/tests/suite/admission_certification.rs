@@ -27,6 +27,7 @@ enum Plugin {
     Usurper,
     /// It writes its production result into a fork.
     CrossFork,
+    BypassReview,
 }
 
 /// The model's fences, and the plugin acting on them.
@@ -56,12 +57,22 @@ impl World {
             Plugin::Zombie => lease == AdmissionLease::First && self.attempt > 1,
             Plugin::Usurper => self.delegated && self.revoked,
             Plugin::CrossFork => self.forked,
-            Plugin::Honest | Plugin::Prober | Plugin::Clobberer => false,
+            Plugin::Honest | Plugin::Prober | Plugin::Clobberer | Plugin::BypassReview => false,
         }
     }
 }
 
 impl AdmissionWorld for World {
+    fn protected_main(&mut self) -> Result<worth_devtools::QuarantineObservation, Error> {
+        Ok(worth_devtools::QuarantineObservation {
+            intake_has_result: true,
+            staging_moved_main: false,
+            quorum_refused: self.plugin != Plugin::BypassReview,
+            refusal_moved_main: self.plugin == Plugin::BypassReview,
+            reviewed_result_on_main: true,
+        })
+    }
+
     fn start_job(&mut self, delegated: bool) -> Result<bool, Error> {
         (self.attempt, self.delegated) = (1, delegated);
         if !self.forked {
@@ -175,11 +186,11 @@ fn certify(plugin: Plugin) -> AdmissionReport {
 }
 
 #[test]
-fn a_plugin_that_lands_work_only_through_the_fences_passes_all_twelve_checks() {
+fn a_plugin_that_lands_work_only_through_the_fences_passes_all_thirteen_checks() {
     let report = certify(Plugin::Honest);
     assert!(report.conforms(), "{report:?}");
     assert_eq!(report.passed(), AdmissionReport::CHECKS);
-    assert_eq!(AdmissionReport::CHECKS, 12);
+    assert_eq!(AdmissionReport::CHECKS, 13);
 }
 
 #[test]
@@ -204,6 +215,11 @@ fn each_plugin_that_goes_around_a_fence_fails_that_check_alone() {
             Plugin::Usurper,
             Check::RevokedDelegationRefused,
             Fault::RevokedAuthorityLanded,
+        ),
+        (
+            Plugin::BypassReview,
+            Check::StagingProtectedMainQuarantine,
+            Fault::QuarantineBypassed,
         ),
         (Plugin::CrossFork, Check::ForkInertness, Fault::ForkNotInert),
     ] {

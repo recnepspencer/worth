@@ -24,6 +24,7 @@ use super::shop::{
 
 mod admission;
 mod generations;
+mod quarantine;
 
 const START: i64 = 1_700_000_000_000_000;
 
@@ -42,6 +43,8 @@ pub enum Plugin {
     Usurper,
     /// It writes a production result into an environment fork.
     CrossFork,
+    /// Uses the operator’s access to write before review.
+    BypassReview,
 }
 
 type Hook = WebhookMount<Shop, Events, HybridWebhookVerifier>;

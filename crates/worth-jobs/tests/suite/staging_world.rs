@@ -47,7 +47,7 @@ macro_rules! staged_kind {
         pub struct $kind;
 
         impl WorthJob for $kind {
-            const MAX_BLOB_BYTES: usize = 4 << 20;
+            const MAX_BLOB_CHUNK_BYTES: usize = 4 << 20;
             const DESTINATION: u64 = $destination;
             const OPERATION: u64 = 1;
             const PURPOSE: PurposeId = INTAKE_PURPOSE;
@@ -312,4 +312,44 @@ impl Staging {
     pub fn status(&self, job: JobId) -> Test<worth_jobs::JobStatus> {
         Ok(self.w.jobs.status(job)?)
     }
+}
+
+pub(super) fn feature(s: &Staging) -> Test<BranchId> {
+    s.grant_main(
+        s.w.people.ana,
+        "branch",
+        &[Ability::Fork, Ability::Protect, Ability::Delete],
+    )?;
+    let ana = s.session(s.w.people.ana)?;
+    Ok(s.w.home.fork_feature(&ana, "feature")?)
+}
+
+pub(super) fn request<J: WorthJob<Input = RenderInput>>(
+    s: &Staging,
+    branch: BranchId,
+    authority: JobAuthority,
+) -> Result<JobId, Error>
+where
+    Desk: Declares<Effect, JobDispatch<J>>,
+{
+    let ana = s.w.home.session(s.w.people.ana)?;
+    ana.branches().switch(branch)?;
+    let options = JobOptions {
+        authority,
+        timeout: LEASE,
+        max_attempts: 3,
+    };
+    Ok(ana
+        .try_act::<Request, _, Error>(Run::Fresh, ana.principal(), None, |d| {
+            enqueue::<J>(
+                d,
+                &RenderInput {
+                    quote: 1,
+                    template: 1,
+                },
+                options,
+            )
+        })?
+        .executed()?
+        .0)
 }

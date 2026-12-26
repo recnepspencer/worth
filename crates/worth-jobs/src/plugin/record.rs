@@ -6,7 +6,7 @@
 use worth_query_decl::{Declares, InlineBytes, Record, WorthProgram, WorthRecord};
 use worth_query_host::{Derivation, Domain, GovernanceTx, Home, PrincipalId, Timestamp, Value};
 
-use super::manifest::{PluginId, PluginManifest, MAX_MANIFEST};
+use super::manifest::{PluginId, VerifiedPluginManifest, MAX_MANIFEST};
 use super::provision::names;
 use crate::Error;
 
@@ -64,7 +64,7 @@ pub enum PluginState {
 /// An installed plugin: its manifest, principal and standing.
 #[derive(Clone, Debug)]
 pub struct InstalledPlugin {
-    manifest: PluginManifest,
+    manifest: VerifiedPluginManifest,
     principal: PrincipalId,
     state: PluginState,
     workload: String,
@@ -93,7 +93,7 @@ impl InstalledPlugin {
         self.manifest.plugin_id()
     }
 
-    pub fn manifest(&self) -> &PluginManifest {
+    pub fn manifest(&self) -> &VerifiedPluginManifest {
         &self.manifest
     }
 
@@ -132,13 +132,13 @@ pub(crate) fn key(id: &PluginId, slot: u64) -> Result<[Value; 2], Error> {
 
 impl PluginRecord {
     pub(crate) fn installing(
-        manifest: &PluginManifest,
+        manifest: &VerifiedPluginManifest,
         principal: PrincipalId,
         generation: u64,
         sequence: u64,
         recovery: &[u8],
     ) -> Result<Self, Error> {
-        let (publisher, signature) = manifest.proof.as_ref().ok_or(Error::ManifestRefused)?;
+        let (publisher, signature) = (&manifest.publisher, &manifest.signature);
         Ok(Self {
             generation,
             sequence,
@@ -202,12 +202,16 @@ impl PluginRecord {
             .as_bytes()
             .try_into()
             .map_err(|_| Error::ManifestRefused)?;
-        let mut manifest = PluginManifest::decode(self.manifest.as_bytes())?;
+        let manifest = crate::PluginManifest::decode(self.manifest.as_bytes())?;
         let publisher = self
             .publisher()
             .try_into()
             .map_err(|_| Error::ManifestRefused)?;
-        manifest.proof = Some((publisher, self.signature.as_bytes().to_vec()));
+        let manifest = VerifiedPluginManifest {
+            manifest,
+            publisher,
+            signature: self.signature.as_bytes().to_vec(),
+        };
         let workload = names(home, manifest.plugin_id(), self.generation).workload;
         Ok(InstalledPlugin {
             generation: self.generation,

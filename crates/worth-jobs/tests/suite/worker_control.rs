@@ -28,7 +28,9 @@ impl WorthJob for Export {
     const OPERATION: u64 = 81;
     const PURPOSE: PurposeId = RENDER_PURPOSE;
     const ADMISSION: AdmissionMode = AdmissionMode::Direct;
-    const MAX_BLOB_BYTES: usize = 4 << 20;
+    const MAX_BLOB_CHUNK_BYTES: usize = 4 << 20;
+    const MAX_STAGED_BLOBS: usize = 256;
+    const MAX_STAGED_BYTES: u64 = 4 << 20;
     const MAX_RUNTIME: Duration = Duration::from_secs(90);
     type Input = RenderInput;
     type Output = JobBlob;
@@ -78,6 +80,9 @@ fn remote_blob_spends_only_its_attempt_ticket_and_survives_reopen() -> Test {
     let (status, reply) = post(&server, UPLOAD_PATH, &body)?;
     assert_eq!(status, 200);
     let blob = decode_admitted::<JobBlob>(&reply, DecodeBudget::STORED)?;
+    let mut extra = body.clone();
+    extra.truncate(body.len() - data.len() + 1);
+    assert_eq!(post(&server, UPLOAD_PATH, &extra)?.0, 413);
     body.push(1);
     assert_eq!(post(&server, UPLOAD_PATH, &body)?.0, 413);
     let completion = |lease: &SignedJobLease| -> Test<Vec<u8>> {

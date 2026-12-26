@@ -1,12 +1,17 @@
-//! The ERP sync plugin certified on the desk itself: the reference
+//! The ERP plugin on the desk and a staged variant on the relay. The reference
 //! provider keeps the effect contract, and the plugin, installed from its
 //! signed manifest and landing work only through the fenced doors, passes
-//! all twelve checks. A zombie variant that writes a superseded attempt's
+//! all thirteen checks. A zombie variant that writes a superseded attempt's
 //! result through its own session fails the zombie check alone, so the
 //! checks bite on this desk too.
+use super::desk_world::{config, Test, World};
 use worth_devtools::{
     check_admission_plugin, AdmissionCheck, AdmissionFault, AdmissionPluginBench, AdmissionReport,
     Error as Unchecked, SandboxProvider,
+};
+use worth_jobs::{
+    enqueue, AdmissionMode, JobAuthority, JobDispatch, JobHost, JobOptions, JobRun,
+    PluginAdmission, PluginHost, PluginManifest, PluginRecord, WorthJob,
 };
 use worth_query_decl::{
     worth_program, BoundedString, BranchAuthorization, RebacPolicy, WorthAction, WorthSchema,
@@ -14,6 +19,9 @@ use worth_query_decl::{
 use worth_query_host::{
     Ability, Acted, EffectIntent, EffectPayload, Grant, GrantTarget, Home, HomeConfig, InlineBytes,
     RamMedia, Rights, Run, MAIN,
+};
+use worth_workshop::{
+    erp_sync_manifest, order_scope, ErpAck, PoRef, ERP_SYNC, PRICE_INTAKES, SYNC_LEASE,
 };
 
 use super::certification_world::{Behaviour, Certified};
@@ -25,7 +33,7 @@ pub struct Parcel {
 }
 
 #[derive(WorthAction)]
-#[worth(action = "relay.ship", writes(Parcel), effect = external)]
+#[worth(action = "relay.ship", writes(Parcel, JobRun), effect = external)]
 pub struct Ship {}
 
 worth_program! {
@@ -33,7 +41,9 @@ worth_program! {
     name: "relay",
     version: 1,
     entities: [Parcel],
-    actions: [Ship],
+    records: [JobRun, PluginRecord],
+    actions: [Ship, Receive],
+    effects: [JobDispatch<ReviewedSync>],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -97,10 +107,10 @@ fn certify(behaviour: Behaviour) -> Result<AdmissionReport, Unchecked> {
 }
 
 #[test]
-fn the_erp_sync_plugin_passes_all_twelve_checks() -> Result<(), Unchecked> {
+fn the_erp_sync_plugin_passes_all_thirteen_checks() -> Result<(), Unchecked> {
     let report = certify(Behaviour::Honest)?;
     assert!(report.conforms(), "{report:?}");
-    assert_eq!(report.passed(), 12);
+    assert_eq!(report.passed(), 13);
     Ok(())
 }
 
@@ -113,6 +123,165 @@ fn a_zombie_sync_plugin_fails_the_zombie_check_alone() -> Result<(), Unchecked> 
         AdmissionFault::StaleWriteLanded,
     );
     assert_eq!(found, [zombie], "{report:?}");
-    assert_eq!(report.passed(), 11);
+    assert_eq!(report.passed(), 12);
     Ok(())
+}
+
+#[derive(WorthAction)]
+#[worth(action = "relay.receive", writes(Parcel, JobRun))]
+pub struct Receive {}
+
+pub struct ReviewedSync;
+
+impl WorthJob for ReviewedSync {
+    const DESTINATION: u64 = worth_workshop::SyncPurchaseOrderToErp::DESTINATION;
+    const OPERATION: u64 = worth_workshop::SyncPurchaseOrderToErp::OPERATION;
+    const PURPOSE: worth_query_host::PurposeId = ERP_SYNC;
+    const ADMISSION: AdmissionMode = AdmissionMode::StagingBranch(PRICE_INTAKES);
+    type Input = PoRef;
+    type Output = ErpAck;
+    type Admit = Receive;
+}
+
+fn install_staged(w: &World, home: &Home<Relay>) -> Test<worth_jobs::InstalledPlugin> {
+    let mut spec = erp_sync_manifest("reviewed-sync", w.sync.connector.key().verifying_key());
+    spec.admission = PluginAdmission::of(ReviewedSync::ADMISSION);
+    spec.webhooks.clear();
+    for grant in &mut spec.grants {
+        if grant.target == GrantTarget::Branch(MAIN) {
+            grant.rights = Rights::of(&[Ability::Enter, Ability::Read]);
+        }
+    }
+    let signed = PluginManifest::new(spec)?.sign_pq(&w.publisher)?;
+    let verified = PluginManifest::verify_pq(&signed, w.publisher.verifying_key(), &[])?;
+    let plugin = PluginHost::install(home, w.desk.sso().identity(), verified)?;
+    Ok(plugin)
+}
+
+fn reviewers(
+    home: &Home<Relay>,
+) -> Test<(
+    worth_query_host::Session<Relay>,
+    worth_query_host::Session<Relay>,
+)> {
+    let g = home.governance();
+    let buyer = g.register_principal(b"buyer")?;
+    let lead = g.register_principal(b"lead")?;
+    for (name, who, ability) in [
+        ("buyer", buyer, Ability::Approve),
+        ("lead", lead, Ability::Merge),
+    ] {
+        g.grant(&Grant::allow(
+            g.grant_id(name.as_bytes()),
+            who,
+            Rights::of(&[
+                Ability::Read,
+                Ability::Enter,
+                Ability::Commit,
+                Ability::Write,
+                Ability::Delete,
+                ability,
+            ]),
+            GrantTarget::Branch(MAIN),
+        ))?;
+        g.grant(&Grant::allow(
+            g.grant_id(format!("{name}-orders").as_bytes()),
+            who,
+            Rights::of(&[Ability::Read, Ability::Write]),
+            GrantTarget::Scope(order_scope()),
+        ))?;
+    }
+    g.protect(MAIN, g.protection(MAIN)?.require_distinct_approver())?;
+    let buyer = home.session(buyer)?;
+    let lead = home.session(lead)?;
+    Ok((buyer, lead))
+}
+
+fn dispatch(
+    jobs: &JobHost<Relay>,
+    buyer: &worth_query_host::Session<Relay>,
+    plugin: &worth_jobs::InstalledPlugin,
+) -> Test<worth_jobs::JobLeaseToken> {
+    let options = JobOptions {
+        authority: JobAuthority::Workload(plugin.principal()),
+        timeout: SYNC_LEASE,
+        max_attempts: 1,
+    };
+    buyer
+        .try_act::<Ship, _, worth_jobs::Error>(Run::Fresh, buyer.principal(), None, |d| {
+            enqueue::<ReviewedSync>(d, &PoRef { number: 1 }, options)
+        })?
+        .executed()?;
+    let (tx, rx) = std::sync::mpsc::channel();
+    let mut worker = PluginHost::serve_jobs::<_, ReviewedSync>(
+        jobs,
+        plugin.plugin_id(),
+        jobs.home().worker(),
+        move |job| {
+            tx.send(job.lease)
+                .map_err(|_| worth_jobs::Error::InvalidConfig)
+        },
+    )?
+    .build()?;
+    worker.drain_due()?;
+    Ok(jobs.verify(&rx.try_recv()?)?)
+}
+
+/// The desk declares direct sync only. Install the staged form on its
+/// certification relay with the same ERP key, purpose and order scope.
+pub(super) fn protected_main(w: &World) -> Test<worth_devtools::QuarantineObservation> {
+    let id = worth_query_host::HomeId::from_bytes([89; 16]);
+    let (home, _) = Home::<Relay>::open(
+        RamMedia::new(&worth_query_host::RamDisk::new()),
+        config(id, &w.clock),
+    )?;
+    let plugin = install_staged(w, &home)?;
+    let jobs = JobHost::open(home.clone(), w.leases.open()?)?;
+    let (buyer, lead) = reviewers(&home)?;
+    let token = dispatch(&jobs, &buyer, &plugin)?;
+    let g = home.governance();
+    g.protect(MAIN, g.protection(MAIN)?.forbid_direct_writes())?;
+    let before = lead.durable_expected_head()?;
+    let mut parcel = None;
+    let receipt = jobs.complete_job::<ReviewedSync>(
+        token,
+        &ErpAck {
+            number: 1,
+            erp_order: 7001,
+        },
+        |d, o, _| {
+            parcel = Some(d.in_scope(order_scope()).insert(Parcel {
+                label: BoundedString::new(o.erp_order.to_string())?,
+            })?);
+            Ok(())
+        },
+    )?;
+    let parcel = parcel.ok_or("missing parcel")?;
+    let intake = receipt.intake.ok_or("missing intake")?;
+    let staged = home.session(buyer.principal())?;
+    staged.branches().switch(intake)?;
+    let intake_has_result = staged.pin()?.get(parcel)?.is_some();
+    let staging_moved_main = lead.durable_expected_head()? != before;
+    let quorum_refused = matches!(
+        jobs.intakes()
+            .land(PRICE_INTAKES, &lead, (intake, None), None),
+        Err(worth_jobs::Error::QuorumRequired)
+    );
+    let refusal_moved_main = lead.durable_expected_head()? != before;
+    let mut reviewed_result_on_main = false;
+    if quorum_refused && !refusal_moved_main {
+        let review = buyer.branches().preview_merge(intake, None)?;
+        let approval = buyer.branches().approve(review.proposal())?;
+        jobs.intakes()
+            .land(PRICE_INTAKES, &lead, (intake, None), Some(&approval))?;
+        reviewed_result_on_main = lead.pin()?.get(parcel)?.is_some()
+            && jobs.intakes().open_intakes(PRICE_INTAKES)?.is_empty();
+    }
+    Ok(worth_devtools::QuarantineObservation {
+        intake_has_result,
+        staging_moved_main,
+        quorum_refused,
+        refusal_moved_main,
+        reviewed_result_on_main,
+    })
 }

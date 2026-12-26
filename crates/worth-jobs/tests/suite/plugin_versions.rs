@@ -12,7 +12,7 @@ fn verified(
     version: u64,
     worker: &HybridSigningKey,
     publisher: &HybridSigningKey,
-) -> Test<PluginManifest> {
+) -> Test<worth_jobs::VerifiedPluginManifest> {
     let mut s = spec(id, worker, ERP, LANE);
     s.version = version;
     s.sections.push(PluginSection::new(KEY, &version)?);
@@ -175,7 +175,6 @@ fn cold_history_pins_the_publisher_version_and_single_use_suspension() -> Test {
         version(2)?,
         verified("other", 3, &worker, &w.publisher)?,
         verified("solver", 3, &worker, &key("foreign")?)?,
-        PluginManifest::new(spec("solver", &worker, ERP, LANE))?,
     ] {
         assert!(PluginHost::upgrade(&home, &w.idp, id, refused).is_err());
     }
@@ -308,10 +307,6 @@ fn an_empty_manifest_still_needs_a_distinct_publisher_in_the_current_domain() ->
     replace(&mut envelope, b"worth.jobs.plugin_manifest.v1\0")?;
     assert!(matches!(
         PluginManifest::verify_pq(&envelope, root, &[]),
-        Err(Error::ManifestRefused)
-    ));
-    assert!(matches!(
-        PluginHost::install(&w.home, &w.idp, unsigned),
         Err(Error::ManifestRefused)
     ));
     Ok(())

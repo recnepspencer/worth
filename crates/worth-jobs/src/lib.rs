@@ -87,7 +87,7 @@ pub use outbound::{OutboundSigner, OutboundWebhooks, SignedWebhook, EFFECT_HEADE
 pub use plugin::{
     GrantSpec, InstalledPlugin, PluginAdmission, PluginHost, PluginId, PluginManifest,
     PluginManifestSpec, PluginProgram, PluginRecord, PluginSection, PluginSession, PluginState,
-    SectionSchema, WebhookRouteSpec,
+    SectionSchema, VerifiedPluginManifest, WebhookRouteSpec,
 };
 pub use record::uploads::{JobBlob, JobBlobs};
 pub use record::{JobId, JobRun, JobStatus};
