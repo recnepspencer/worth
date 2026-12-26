@@ -37,6 +37,21 @@ impl ReadSession {
     pub fn units(&self) -> usize {
         self.units
     }
+    /// Whether areas have overflowed and the whole of `index` over `table`
+    /// is already recorded, so another area of it would add nothing.
+    pub fn covers_areas(&self, index: Name, table: TableId) -> bool {
+        // An empty column set sorts first, so this finds any projection.
+        let whole = RecordedRead::Index {
+            index,
+            table,
+            projected: Aspects::new(),
+        };
+        self.coarse.contains(&Category::Areas)
+            && matches!(
+                self.reads.range(whole..).next(),
+                Some(RecordedRead::Index { index: i, table: t, .. }) if (*i, *t) == (index, table)
+            )
+    }
     pub fn include(&mut self, reads: &RecordedReads) {
         self.recipes.extend(reads.recipes.iter().copied());
         self.coarse.extend(&reads.coarse);

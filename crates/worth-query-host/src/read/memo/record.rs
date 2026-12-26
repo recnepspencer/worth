@@ -135,6 +135,24 @@ pub(super) fn lower(
             else {
                 return Err(Error::Undeclared { name: index });
             };
+            if let Some(path) = core
+                .program
+                .parts()
+                .path_producers
+                .iter()
+                .find(|p| p.row.layout().table() == table)
+            {
+                let (key, _): (Value, Value) = decode_admitted(operands, DecodeBudget::STORED)?;
+                session.observe(Read::Coverage {
+                    producer: path.name(),
+                    partition: Some(encode_column(&key)?.into_vec()),
+                });
+            }
+            // Every area of an index projects the same columns, so once the
+            // index itself is recorded its operands need no decoding.
+            if session.covers_areas(index, table) {
+                return Ok(());
+            }
             let (partition, area) = if partition.is_some() {
                 let (key, area): (Value, Value) = decode_admitted(operands, DecodeBudget::STORED)?;
                 (
@@ -153,19 +171,6 @@ pub(super) fn lower(
                 .iter()
                 .map(|s| s.aspect)
                 .collect();
-            if let Some(path) = core
-                .program
-                .parts()
-                .path_producers
-                .iter()
-                .find(|p| p.row.layout().table() == table)
-            {
-                let (key, _): (Value, Value) = decode_admitted(operands, DecodeBudget::STORED)?;
-                session.observe(Read::Coverage {
-                    producer: path.name(),
-                    partition: Some(encode_column(&key)?.into_vec()),
-                });
-            }
             session.observe(Read::Area {
                 aspect,
                 partition,

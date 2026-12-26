@@ -57,6 +57,33 @@ fn empty_probes_coarsen_to_the_index_in_every_lane() {
 }
 
 #[test]
+fn only_an_overflowed_index_covers_its_later_areas() {
+    let area = |i: u32, index| Read::Area {
+        aspect: HEIGHT,
+        partition: Vec::new(),
+        corners: ([0; 3], [0; 3]),
+        index,
+        table: TABLE,
+        operands: i.to_le_bytes().to_vec(),
+        projected: [HEIGHT].into(),
+    };
+    let mut session = ReadSession::default();
+    for i in 0..65536 {
+        session.observe(area(i, "bounds"));
+    }
+    assert!(!session.covers_areas("bounds", TABLE));
+    session.observe(area(65536, "bounds"));
+    assert!(session.covers_areas("bounds", TABLE));
+    assert!(!session.covers_areas("bounds", TableId::new(8)));
+    for other in ["area", "zone"] {
+        assert!(!session.covers_areas(other, TABLE));
+        session.observe(area(0, other));
+        assert!(session.covers_areas(other, TABLE));
+    }
+    assert_eq!(session.finish().reads().len(), 3);
+}
+
+#[test]
 fn query_and_coverage_overflow_retain_their_scope() {
     let reads = record(65537, |i| Read::Query {
         selector: "tall",
