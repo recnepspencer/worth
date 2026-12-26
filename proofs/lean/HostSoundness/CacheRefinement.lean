@@ -63,7 +63,7 @@ Assumptions:
      is none). The query and spatial predicates are deterministic on these
      projections. crates/worth-query-host/src/read/memo/predicates.rs
      checks old and new membership
-     through Matcher::admits and Predicate::matches. Mutants omit either
+     through Matcher::admits and Window::admits. Mutants omit either
      side or count a disjoint edit. predicate_vector is replayed by
      crates/worth-query-host/tests/suite/footprint_memo/predicates.rs
      for both tracked reads.

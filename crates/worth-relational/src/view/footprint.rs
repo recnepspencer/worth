@@ -17,7 +17,7 @@ pub struct WatchFootprint {
     /// (none, for a row of no fields) it reads of them.
     tables: BTreeSet<TableId>,
     aspects: BTreeSet<(TableId, SchemaAspectId)>,
-    equality: Option<(SchemaAspectId, i64)>,
+    selector: Option<super::Selector>,
 }
 
 impl WatchFootprint {
@@ -39,18 +39,15 @@ impl WatchFootprint {
         self.table(table)
     }
 
-    /// Routes live wakes by equality on a watched open, ordered, single-Int
-    /// aspect of the sole table. Unsupported shapes keep ordinary footprint
-    /// delivery. This hint never restricts a view diff or grants disclosure.
-    pub fn with_int_equality(mut self, aspect: SchemaAspectId, key: i64) -> Self {
-        self.equality = Some((aspect, key));
+    /// Narrow scheduling only. The release fence and view diff still judge all watched fields.
+    pub fn select(mut self, selector: super::Selector) -> Self {
+        self.selector = Some(selector);
         self
     }
 
-    pub fn equality(&self) -> Option<(TableId, SchemaAspectId, i64)> {
-        let (aspect, key) = self.equality?;
+    pub fn selector(&self) -> Option<(TableId, &super::Selector)> {
         let &table = self.tables.first()?;
-        (self.tables.len() == 1 && self.watches(table, aspect)).then_some((table, aspect, key))
+        (self.tables.len() == 1).then_some((table, self.selector.as_ref()?))
     }
 
     pub fn watches_table(&self, table: TableId) -> bool {

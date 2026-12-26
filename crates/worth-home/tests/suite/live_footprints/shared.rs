@@ -297,3 +297,44 @@ fn a_targeted_grant_rekeys_every_sibling_before_any_poll() {
         assert_eq!(page.poll().unwrap().changes.len(), 1);
     }
 }
+
+#[test]
+fn an_exhausted_inheritance_walk_widens_its_position_and_leaves_the_next_edit_exact() {
+    let policy = RebacPolicy::new()
+        .inherit_through(RelationKind::new(1))
+        .with_traversal_budget(2);
+    let (home, clear) = indexed(policy);
+    let uncertain = home
+        .act(MAIN, |tx| {
+            let child = tx.create(NODE, 0, SCOPE)?;
+            let parent = tx.create(NODE, 0, SCOPE)?;
+            let root = tx.create(NODE, 0, SCOPE)?;
+            tx.relate(1, child, parent)?;
+            tx.relate(1, parent, root)?;
+            tx.put(child, LABEL, vec![Value::Int(2)])?;
+            Ok(child)
+        })
+        .unwrap()
+        .0;
+    let pages = [1, 2, 3].map(|key| {
+        let page = home.subscribe(MAIN, principal(READER)).unwrap();
+        page.narrow(by_label(key)).unwrap();
+        page
+    });
+    let meter = home.dispatch_meter();
+    let before = meter.snapshot();
+    home.act(MAIN, |tx| tx.put(uncertain, NOTE, vec![Value::Int(9)]))
+        .unwrap();
+    let after = meter.snapshot();
+    assert_eq!(after.widened - before.widened, 3);
+    for page in &pages {
+        assert_eq!(page.poll().unwrap().lagged, 1);
+    }
+    home.act(MAIN, |tx| tx.put(clear, NOTE, vec![Value::Int(7)]))
+        .unwrap();
+    assert_eq!(meter.snapshot().judged - after.judged, 1);
+    assert_eq!(
+        pages.map(|page| page.poll().unwrap().changes.len()),
+        [1, 0, 0]
+    );
+}

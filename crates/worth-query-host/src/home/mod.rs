@@ -327,7 +327,11 @@ impl<P> Home<P> {
 
     /// The home's diagnostic feeds.
     pub fn diagnostics(&self) -> Diagnostics {
-        Diagnostics::new(self.core.transactions.clone(), self.core.lowered.clone())
+        Diagnostics::new(
+            self.core.rel.dispatch_meter(),
+            self.core.transactions.clone(),
+            self.core.lowered.clone(),
+        )
     }
 
     /// The home's storage: page cache, budget, blob reclamation and scrub.

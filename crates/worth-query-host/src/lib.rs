@@ -63,7 +63,9 @@ mod write;
 pub use builder::HomeBuilder;
 pub use compute::{CancelHandle, JobContext, ManagedComputeJob};
 pub use config::{CursorKey, HomeConfig};
-pub use diagnostics::{Diagnostics, TransactionEvent, TransactionFeed, TransactionKind};
+pub use diagnostics::{
+    Diagnostics, LiveDispatch, TransactionEvent, TransactionFeed, TransactionKind,
+};
 pub use disclose::{DisclosedEntity, FieldRevision, IndexProbe};
 pub use effects::{HomeEffectLedger, HomeWorkerBuilder, WorthEffect};
 pub(crate) use error::Unknown;

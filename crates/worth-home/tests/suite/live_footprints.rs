@@ -276,7 +276,11 @@ fn by_label(key: i64) -> WatchFootprint {
     WatchFootprint::new()
         .with(NODE, LABEL)
         .with(NODE, NOTE)
-        .with_int_equality(LABEL, key)
+        .select(worth_relational::Selector::Keys {
+            aspect: LABEL,
+            field: 0,
+            ranges: vec![worth_value::KeyRange::of(&(Value::Int(key)..=Value::Int(key))).unwrap()],
+        })
 }
 
 /// If the fence cannot decide access, a guessed value must not decide

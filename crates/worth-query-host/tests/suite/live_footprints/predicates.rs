@@ -32,8 +32,7 @@ fn births_edits_moves_and_deletes_follow_the_proved_wake_vector() {
         assert_eq!(page.poll(), Seen::Rows(0));
         (code, page, wakes)
     });
-    // Same two read fields, unindexed parameter: all four changes matter
-    // to the footprint, even though this page stays empty.
+    // An unindexed rank can also rule out all four changes.
     let (mut fallback, calls) = held(viewer.live(ByRank { rank: 30 }, Pace::immediate()).unwrap());
     assert_eq!(fallback.poll(), Seen::Rows(0));
     let mut actual = Vec::new();
@@ -323,4 +322,39 @@ fn simultaneous_point_pages_keep_distinct_predicates_and_recheck_revocation() {
     assert_eq!(delayed.poll(), Seen::Rows(0));
     assert_eq!(twin.poll(), Seen::Rows(0));
     assert_eq!(first.poll(), Seen::Rows(0));
+}
+
+#[test]
+fn a_display_edit_and_a_key_move_follow_the_disclosed_routing_vector() {
+    let World {
+        home,
+        editor,
+        viewer,
+        ..
+    } = world();
+    let mut pages = [1, 2, 3].map(|code| {
+        let (mut page, wakes) = held(viewer.live(OpenByCode { code }, Pace::immediate()).unwrap());
+        assert_eq!(page.poll(), Seen::Rows(0));
+        (page, wakes)
+    });
+    let mut actual = Vec::new();
+    let mut before = home.diagnostics().live_dispatch();
+    let mut observe = |count| {
+        let now = home.diagnostics().live_dispatch();
+        assert_eq!(now.judged - before.judged, count);
+        before = now;
+        for (page, wakes) in &mut pages {
+            actual.push(wakes.swap(0, Ordering::SeqCst));
+            page.poll();
+        }
+    };
+    let row = insert(&editor, "bolt", 3);
+    observe(1);
+    set(&editor, row, Account::RANK, 9);
+    observe(1);
+    set(&editor, row, Account::CODE, 2);
+    observe(2);
+    commit(&editor, |w| w.delete(row));
+    observe(1);
+    assert_eq!(actual, wake_vector("routingVector"));
 }

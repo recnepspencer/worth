@@ -12,34 +12,15 @@
 
 use std::collections::BTreeSet;
 
-use worth_authz::FieldPolicy;
 use worth_id::EntityId;
-use worth_ptree::Interval;
 
-use super::range::{FieldRange, RangeKey};
+use super::registration::Route;
 use super::release::moved;
 use super::{Live, Posting, Subscription};
 use crate::Error;
-use worth_relational::IndexDecl;
+
 use worth_relational::WatchFootprint;
 use worth_relational::{RowChange, PRESENCE, RESERVED_CLUSTERS};
-
-/// Only the spine can establish that a raw key is open on every
-/// visible row. Never let a withheld value decide a wake.
-fn predicate(footprint: &WatchFootprint, subscription: &Subscription) -> Option<FieldRange> {
-    let schema = &subscription.home.shared.schema;
-    let (table, aspect, key) = footprint.equality()?;
-    let decl = schema.aspect(aspect).ok()?;
-    (decl.table() == table
-        && decl.policies() == [FieldPolicy::Open]
-        && schema
-            .indexes()
-            .contains(&IndexDecl::Ordered { aspect, field: 0 }))
-    .then_some(FieldRange {
-        key: RangeKey::Row(table, subscription.reader, aspect),
-        bounds: Interval::new(key, key).ok()?,
-    })
-}
 
 /// The changes the release fence judges for the subscription: those to
 /// a field of a program row whose aspect it watches, or of a watched
@@ -74,26 +55,26 @@ impl Subscription {
         let watch = watches.get_mut(&self.id).ok_or(Error::Poisoned)?;
         let posture = watch.posture;
         let interest = watch.interest(self.interest)?;
-        let old = interest.range;
-        // A subscription opened as an aspect range retains that restriction.
-        let next = match old {
-            Some(FieldRange {
-                key: RangeKey::Aspect(..),
-                ..
-            }) => old,
-            _ => predicate(&footprint, self),
-        };
-        if old != next {
+        if interest.range.is_none() {
+            let next = footprint.selector().and_then(|(table, selector)| {
+                Route::new(
+                    &self.home.shared.schema,
+                    self.reader,
+                    table,
+                    selector.clone(),
+                    Some(&footprint),
+                )
+            });
             ranges
                 .get_mut(&self.branch)
                 .ok_or(Error::Poisoned)?
                 .replace(
                     self.destination(),
-                    Some(Posting::of(old, posture)),
-                    Some(Posting::of(next, posture)),
+                    Some(Posting::of(interest.route.as_deref(), posture)),
+                    Some(Posting::of(next.as_deref(), posture)),
                 );
+            interest.route = next;
         }
-        interest.range = next;
         **interest.footprint.get_or_insert_default() = footprint;
         Ok(())
     }
