@@ -69,14 +69,11 @@ fn a_swallowed_cancel_outranks_the_callbacks_own_domain_refusal() {
     for policy in policies() {
         let source = CancellationSource::new();
         let work = issue_root_work(policy, unbounded_budget(), source.token());
-        let answer: Result<(usize, usize), Failure> = work.fork_join(
-            |_| Ok(0),
-            |work| {
-                source.cancel();
-                let _ignored = work.charge(1, ChargedBytes::ZERO);
-                Err(Failure::Item(1))
-            },
-        );
+        let answer: Result<Vec<usize>, Failure> = work.map_ordered(&[()], |work, _| {
+            source.cancel();
+            let _ignored = work.charge(1, ChargedBytes::ZERO);
+            Err(Failure::Item(1))
+        });
         assert_eq!(answer, Err(Failure::Work(Error::Cancelled)), "{policy:?}");
     }
 }

@@ -4,7 +4,7 @@
 use worth_query_host::{PinnedSnapshot, Session};
 
 use crate::desk::PurchaseDesk;
-use crate::program::{PoLine, PoLines, PurchaseOrder, PurchaseOrders, Workshop};
+use crate::program::{order_ref, LineOf, PoLine, PurchaseOrderView, PurchaseOrders, Workshop};
 use crate::Error;
 
 /// One order as a reader sees it.
@@ -48,66 +48,56 @@ impl PurchaseDesk {
         reader: &Session<Workshop>,
         number: u64,
     ) -> Result<Option<OrderView>, Error> {
-        Ok(self
-            .orders(reader)?
-            .into_iter()
-            .find(|o| o.number == number))
+        let pinned = reader.pin()?;
+        match pinned.view(order_ref(number)) {
+            Ok(row) => Ok(Some(read_order(&pinned, row)?)),
+            Err(worth_query_host::Error::NotFound(_)) => Ok(None),
+            Err(error) => Err(error.into()),
+        }
     }
 }
 
-/// Every order `pinned` discloses, in number order: what a buyer's or a
-/// plugin's snapshot shows of them.
+/// Every order disclosed on this snapshot in number order.
 pub fn read_orders(pinned: &PinnedSnapshot<Workshop>) -> Result<Vec<OrderView>, Error> {
+    pinned
+        .query_all(PurchaseOrders)?
+        .iter()
+        .map(|row| read_order(pinned, row.view()?))
+        .collect()
+}
+
+fn read_order(
+    pinned: &PinnedSnapshot<Workshop>,
+    row: PurchaseOrderView,
+) -> Result<OrderView, Error> {
     let mut lines = Vec::new();
-    for row in pinned.query(PoLines)?.rows() {
-        let row: PoLine = row.decode()?;
-        lines.push((
-            row.number,
-            LineView {
-                line: row.line,
-                sku: row.sku.as_str().to_owned(),
-                quantity: row.quantity,
-                unit_price_cents: row.unit_price_cents,
-                approved_unit_price_cents: row.approved_unit_price_cents,
-                line_total_cents: row.line_total_cents,
-            },
-        ));
-    }
-    let mut orders = Vec::new();
-    for row in pinned.query(PurchaseOrders)?.rows() {
-        let number = row
-            .value(PurchaseOrder::NUMBER)?
-            .present()
-            .unwrap_or_default();
-        let supplier = row.value(PurchaseOrder::SUPPLIER)?.present();
-        let mine: Vec<LineView> = lines
-            .iter()
-            .filter(|(n, _)| *n == number)
-            .map(|(_, l)| l.clone())
-            .collect();
-        orders.push(OrderView {
-            number,
-            supplier: supplier.map(|s| s.as_str().to_owned()).unwrap_or_default(),
-            erp_status: row
-                .value(PurchaseOrder::ERP_STATUS)?
-                .present()
-                .unwrap_or_default(),
-            erp_order: row
-                .value(PurchaseOrder::ERP_ORDER)?
-                .present()
-                .unwrap_or_default(),
-            shipment: row
-                .value(PurchaseOrder::SHIPMENT)?
-                .present()
-                .unwrap_or_default(),
-            shipment_seq: row
-                .value(PurchaseOrder::SHIPMENT_SEQ)?
-                .present()
-                .unwrap_or_default(),
-            budget_cents: row.value(PurchaseOrder::BUDGET_CENTS)?.present(),
-            total_cents: mine.iter().map(|l| l.line_total_cents).sum(),
-            lines: mine,
+    let mut total = 0_i128;
+    for source in pinned
+        .neighbors_in::<LineOf>(order_ref(row.number), usize::MAX)?
+        .rows()
+    {
+        let line: PoLine = source.decode()?;
+        total += i128::from(line.line_total_cents);
+        lines.push(LineView {
+            line: line.line,
+            sku: line.sku.as_str().to_owned(),
+            quantity: line.quantity,
+            unit_price_cents: line.unit_price_cents,
+            approved_unit_price_cents: line.approved_unit_price_cents,
+            line_total_cents: line.line_total_cents,
         });
     }
-    Ok(orders)
+    lines.sort_by_key(|line| line.line);
+    Ok(OrderView {
+        number: row.number,
+        supplier: row.supplier.as_str().to_owned(),
+        erp_status: row.erp_status,
+        erp_order: row.erp_order,
+        shipment: row.shipment,
+        shipment_seq: row.shipment_seq,
+        budget_cents: row.budget_cents.present(),
+        total_cents: i64::try_from(total)
+            .map_err(|_| Error::Wire("order total exceeds the range of cents"))?,
+        lines,
+    })
 }

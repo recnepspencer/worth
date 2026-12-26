@@ -20,7 +20,7 @@ use worth_id::{usize_to_u64, EntityId};
 use worth_query_decl::{QueryDecl, QueryParam};
 
 use super::cursor::Moved;
-use super::fold::FoldTree;
+use super::fold::Fold;
 use super::ranked::Rows;
 use super::reduce::Aggregate;
 use crate::disclose::{Pinned, Slots};
@@ -57,14 +57,14 @@ pub(super) struct Admitted {
     rows: Rows,
     point: Option<Arc<Point>>,
     plan: QueryPlan,
-    fold: Option<Box<FoldTree>>,
+    fold: Option<Box<Fold>>,
     pub(super) touched: Touched,
 }
 
 impl Admitted {
     /// No rows yet: kept in order for a page when `ranked`, and folded
     /// by `fold`.
-    pub(super) fn new(ranked: bool, fold: Option<FoldTree>) -> Self {
+    pub(super) fn new(ranked: bool, fold: Option<Fold>) -> Self {
         Self {
             shared: None,
             adopted: None,
@@ -89,10 +89,7 @@ impl Admitted {
 
     /// The fields the fold reads, if any.
     pub(super) fn folding(&self) -> Vec<usize> {
-        self.fold
-            .as_deref()
-            .map(FoldTree::fields)
-            .unwrap_or_default()
+        self.fold.as_deref().map(Fold::fields).unwrap_or_default()
     }
 
     /// What an evaluation serves of the rows, also reading `folding`: the
@@ -105,10 +102,10 @@ impl Admitted {
     }
 
     pub(super) fn folded(&self) -> Option<Aggregate> {
-        self.fold.as_deref().map(FoldTree::answer)
+        self.fold.as_deref().map(Fold::answer)
     }
 
-    pub(super) fn fold(&self) -> Option<&FoldTree> {
+    pub(super) fn fold(&self) -> Option<&Fold> {
         self.fold.as_deref()
     }
 

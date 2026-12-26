@@ -10,7 +10,7 @@ aspects of the fields its evaluation reads (`query::footprint`), so the
 release fence judges only changes to them, and tells only those the
 audience observes. An evaluation reads only rows whose read fields'
 disclosure changed (`ReadView::changed_rows_within`), sets each in the
-fold (`FoldTree::set`) and the page, and delivers a frame comparing
+fold (`Fold::set`) and the page, and delivers a frame comparing
 disclosures (`delta::frame`, `shared::changed_fields`); a moved posture
 rebuilds.
 
@@ -96,7 +96,7 @@ between two evaluations; the mutant negating it):
      (crates/worth-query-host/src/live/delta.rs) over `changed_fields`
      (crates/worth-query-host/src/session/shared.rs). Mutants: a patch carries
      unchanged fields; a frame skips the order check.
-  A8 A set mirrors `FoldTree::set` (crates/worth-query-host/src/live/fold.rs): an
+  A8 A set mirrors `Fold::set` (crates/worth-query-host/src/live/fold.rs): an
      unchanged row returns at once; a row leaving its bucket leaves it; the bucket
      it joins is upserted; each is touched. Mutants: a moved row stays in its old
      bucket; an unchanged row touches its bucket; a set touches a bucket it
@@ -135,7 +135,7 @@ Modeled Rust paths: worth-relational `WatchFootprint::covers`,
   `footprint::judged`, `Home::notify_live`,
   `ReadView::changed_rows_within`; worth-query-host `query::footprint`,
   `Matcher::reading`, `Admitted::update` (`apply`, `rebuild`),
-  `FoldTree::set`, `FoldTree::rebuild`, `delta::frame`,
+  `Fold::set`, `Fold::rebuild`, `delta::frame`,
   `shared::changed_fields`, `RowDelta::apply`, `Live::poll`; worth-authz
   `RowOrder::compare_keys`, `RowOrder::page_keyed`.
 
@@ -144,7 +144,7 @@ Unmodeled Rust paths: a cursor's encoding and authentication
   absent keys (the model ranks both below every value, then by id); pacing
   (`Demand::poll`, `plan_poll`, and `admit_page`, whose kernel is verified by Verus);
   `DensityAdaptive`'s choice to rebuild a dense batch (either path equals a fresh
-  evaluation here); the reduction trees (`ReductionTree`, `Partial`): an `Aggregate`
+  evaluation here); the arithmetic of bucket totals (`Totals`): an `Aggregate`
   is taken as a function of its bucket's rows; row-level policy evaluation and
   branch moves, undo and redo (all reach the posture or reopen path, which
   rebuilds); incremental handling of born and removed rows (the model
@@ -279,7 +279,7 @@ structure Grouping where
 /-- The fields a grouped view reads: what admits a row, its key and value. -/
 def groupReads (g : Grouping) : List Nat := [g.filter, g.key, g.value]
 
-/-- `FoldTree::placed`: the bucket and value of an admitted row when both
+/-- `Fold::placed`: the bucket and value of an admitted row when both
 are disclosed values; a withheld or absent key or value joins no bucket. -/
 def placement (g : Grouping) (h : List Nat) (r : Row) : Option (Int × Int) :=
   if admits g.filter h r then
@@ -953,11 +953,11 @@ theorem visible_move_keeps_pages (q : Query) (h : List Nat) (limit : Nat)
     rw [entries_congr q h w w' (twins_agree _ h w w' (moved_twins h w w' moved))]
   exact ⟨by rw [pageAfter, pageAfter, same], by rw [cursorAfter, cursorAfter, same]⟩
 
-/-! ## Grouped folds: `FoldTree::set` -/
+/-! ## Grouped folds: `Fold::set` -/
 
 /-- A grouped fold's state: where each folded row is, with the value it
-contributes (`FoldTree::rows`); each bucket's rows and values
-(`FoldTree::buckets`); and the buckets the evaluation changed. -/
+contributes (`Fold::rows`); each bucket's logical contributions
+(`Fold::buckets`); and the buckets the evaluation changed. -/
 structure Fold where
   rows : Nat → Option (Int × Int)
   buckets : Int → Nat → Option Int
@@ -967,7 +967,7 @@ def upd (rows : Nat → Option (Int × Int)) (e : Nat) (now : Option (Int × Int
     Nat → Option (Int × Int) :=
   fun e' => if e' = e then now else rows e'
 
-/-- The bucket store without row `e` of bucket `b` (`FoldTree::leave`). -/
+/-- The bucket store without row `e` of bucket `b` (the removal in `Fold::set`). -/
 def clear (buckets : Int → Nat → Option Int) (b : Int) (e : Nat) : Int → Nat → Option Int :=
   fun b' e' => if b' = b ∧ e' = e then none else buckets b' e'
 
@@ -977,7 +977,7 @@ def put (buckets : Int → Nat → Option Int) (b : Int) (e : Nat) (v : Int) : I
 
 def touch (b : Int) (touched : List Int) : List Int := if b ∈ touched then touched else b :: touched
 
-/-- `FoldTree::set`: row `e` now placed at `now`, or folded no longer. A
+/-- `Fold::set`: row `e` now placed at `now`, or folded no longer. A
 row whose bucket and value are as they were touches nothing; a row
 leaving its bucket leaves it, and the bucket it joins is touched. -/
 def Fold.set (s : Fold) (e : Nat) (now : Option (Int × Int)) : Fold :=
