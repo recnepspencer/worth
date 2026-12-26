@@ -273,8 +273,8 @@ impl Slot {
     }
 
     /// The commit of the row that makes a save from `pinned` needless: one
-    /// equal to what `pinned` reads, or one computed later on its branch,
-    /// which an older pin must not replace.
+    /// equal to what `pinned` reads, or one in its branch's history that
+    /// `pinned` is behind, or was undone from.
     fn superseding(
         &self,
         pinned: &Pinned,
@@ -286,7 +286,7 @@ impl Slot {
         let keep = self.stands(pinned, direct, &cached)?
             || (pinned.core)
                 .try_open_view(pinned.branch(), pinned.reader, None)?
-                .map(|head| head.view.descends_through(cached.from, pinned.commit()))
+                .map(|head| head.view.outranks(cached.from, pinned.commit()))
                 .transpose()?
                 .unwrap_or(false);
         Ok(keep.then_some(cached.from))

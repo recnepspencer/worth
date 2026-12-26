@@ -168,6 +168,29 @@ fn a_reader_at_an_older_pin_leaves_the_newer_row_in_the_slot() {
 }
 
 #[test]
+fn a_reader_of_undone_work_leaves_the_row_of_the_history_that_replaced_it() {
+    let disk = RamDisk::new();
+    let home = open(RamMedia::new(&disk));
+    let weaver = session(&home);
+    let id = spin(&weaver, |w| w.insert(Thread { size: 1 }));
+    spin(&weaver, |w| w.set(id, Thread::SIZE, 2));
+    let undone = weaver.pin().unwrap();
+    let rows = [id.id()];
+    let reading = Reading::for_rows(b"cloth", &rows);
+    let answer = home.produce_persisted::<Cloth>(&undone, reading, |reads| {
+        weaver.history().undo()?;
+        spin(&weaver, |w| w.set(id, Thread::SIZE, 3));
+        let head = weaver.pin()?;
+        let saved = thread::scope(|s| s.spawn(|| persist(&home, &head, id)).join());
+        assert_eq!(saved.unwrap(), (cloth(3), true));
+        weave(reads, id)
+    });
+    assert_eq!(answer.unwrap(), cloth(2));
+    drop((undone, weaver));
+    assert_eq!(reopened(&disk, home, &[id]), [(cloth(3), false)]);
+}
+
+#[test]
 fn a_row_of_undone_work_gives_way_to_the_head() {
     let disk = RamDisk::new();
     let home = open(RamMedia::new(&disk));

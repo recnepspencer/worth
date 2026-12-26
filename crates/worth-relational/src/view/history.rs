@@ -13,16 +13,20 @@ use crate::rows::{aspect_key, directory_key, RowSpace};
 use crate::Error;
 
 impl ReadView {
-    /// Whether this view's commit descends from `later`, itself included,
-    /// and `later` from `earlier`: a reader at `earlier` is then behind it.
-    /// A commit the home does not retain is in no history.
-    pub fn descends_through(&self, later: CommitId, earlier: CommitId) -> Result<bool, Error> {
+    /// Whether what was computed at `standing` outranks what was computed at
+    /// `writer`: `standing` is in this view's history, and `writer` is behind
+    /// it there or in no part of that history. A commit is in its own
+    /// history; one the home does not retain is in none.
+    pub fn outranks(&self, standing: CommitId, writer: CommitId) -> Result<bool, Error> {
         let holds = |head, commit| match self.root.graph.advance(head, commit) {
             Ok((advance, _)) => Ok(advance == MergeAdvance::UpToDate),
             Err(Error::UnknownCommit(_)) => Ok(false),
             Err(error) => Err(error),
         };
-        Ok(later != earlier && holds(later, earlier)? && holds(self.commit(), later)?)
+        let head = self.commit();
+        Ok(standing != writer
+            && holds(head, standing)?
+            && (holds(standing, writer)? || !holds(head, writer)?))
     }
 
     /// Select this commit or an ancestor, sharing the answer's head fence

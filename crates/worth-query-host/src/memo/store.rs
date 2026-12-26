@@ -388,6 +388,6 @@ impl Drop for Leader<'_> {
             }
             memo.record(*key, value.clone());
         }
-        memo.flights.land(ticket, outcome);
+        FlightTable::land(&mut memo.flights, ticket, outcome);
     }
 }
