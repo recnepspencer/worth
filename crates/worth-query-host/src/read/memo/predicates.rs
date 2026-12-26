@@ -3,7 +3,8 @@
 use std::collections::BTreeMap;
 use std::ops::ControlFlow;
 use worth_query_decl::{
-    Declares, Index, IndexProbe, Query, QueryParam, WorthEntity, WorthIndex, WorthQuery,
+    Declares, EndRef, FieldType, Index, IndexProbe, PairProducer, Query, QueryParam, WorthEntity,
+    WorthIndex, WorthPairProducer, WorthQuery, WorthRow,
 };
 use worth_relational::{ReadView, WatchFootprint};
 use worth_value::{decode_admitted, encode_column, DecodeBudget, Value};
@@ -12,13 +13,19 @@ use super::{keys, Confined, Dependency, Error, MemoDisclosure, Pinned, DIFF_PAGE
 use crate::disclose::{disclose_fields, DisclosedEntity};
 use crate::memo::Selector;
 use crate::query::{self, Cursor, Matcher, QueryCall, QueryPage, Window};
+use crate::read::{
+    coverage::coverage,
+    pairs::{PairsOf, Side},
+    settled::partitioned,
+    SettledPage,
+};
 use crate::schema::{EntityLayout, IndexPlan, Predicate};
 
 impl<P> Confined<'_, P> {
     pub fn settled<I: WorthIndex<On: worth_query_decl::WorthSettledRow>>(
         &self,
         probe: &IndexProbe,
-    ) -> Result<crate::SettledPage<I::On>, Error>
+    ) -> Result<SettledPage<I::On>, Error>
     where
         P: Declares<Index, I>,
     {
@@ -32,6 +39,54 @@ impl<P> Confined<'_, P> {
             )
         })
     }
+
+    pub fn pairs_of<W: WorthPairProducer>(
+        &self,
+        end: EndRef<W::Left>,
+    ) -> Result<SettledPage<W::Row>, Error>
+    where
+        P: Declares<PairProducer, W>,
+    {
+        self.paired::<W>(PairsOf::new::<W>(Side::Left, end.to_value()?, None))
+    }
+
+    pub fn pairs_of_right<W: WorthPairProducer>(
+        &self,
+        end: EndRef<W::Right>,
+    ) -> Result<SettledPage<W::Row>, Error>
+    where
+        P: Declares<PairProducer, W>,
+    {
+        self.paired::<W>(PairsOf::new::<W>(Side::Right, end.to_value()?, None))
+    }
+
+    pub fn pairs_of_within<W: WorthPairProducer>(
+        &self,
+        end: EndRef<W::Left>,
+        clearance: f64,
+    ) -> Result<SettledPage<W::Row>, Error>
+    where
+        P: Declares<PairProducer, W>,
+    {
+        let end = end.to_value()?;
+        self.paired::<W>(PairsOf::new::<W>(Side::Left, end, Some(clearance)))
+    }
+
+    fn paired<W: WorthPairProducer>(
+        &self,
+        asked: Result<PairsOf, Error>,
+    ) -> Result<SettledPage<W::Row>, Error> {
+        self.call.read(|| {
+            self.admit_query(W::Row::ROW_NAME)?;
+            let asked = asked?;
+            self.track(
+                Selector::Pairs(W::NAME),
+                encode_column(&asked)?.into_vec(),
+                self.snapshot.paired::<W>(&asked),
+            )
+        })
+    }
+
     /// The first page of a declared query. A row or relation reading
     /// must opt in with [`Reading::with_queries`](super::Reading::with_queries).
     pub fn query<Q: WorthQuery>(&self, query: Q) -> Result<QueryPage<Q::From>, Error>
@@ -206,38 +261,46 @@ pub(super) fn valid(
                 let watch = layout.slots.iter().fold(WatchFootprint::new(), |w, slot| {
                     w.with(layout.table, slot.aspect)
                 });
-                if let Some(path) = core
-                    .program
-                    .parts()
-                    .path_producers
-                    .iter()
-                    .find(|p| p.row.layout().table() == index.table)
-                {
-                    for bytes in &operands {
-                        let (key, _): (Value, Value) =
-                            decode_admitted(bytes, DecodeBudget::STORED)?;
-                        if super::super::settled::coverage(views[0], path.name(), &key)?
-                            != super::super::settled::coverage(views[1], path.name(), &key)?
-                        {
+                let probes = operands.into_iter().map(|bytes| {
+                    Ok::<_, Error>(if partition.is_some() {
+                        let (key, area) = decode_admitted(bytes, DecodeBudget::STORED)?;
+                        IndexProbe::OverlapsIn(key, area)
+                    } else {
+                        IndexProbe::Overlaps(decode_admitted(bytes, DecodeBudget::STORED)?)
+                    })
+                });
+                let probes = probes.collect::<Result<Vec<_>, _>>()?;
+                for probe in &probes {
+                    if let Some((by, side, key)) = partitioned(&core.lowered, name, probe)? {
+                        let [old, new] = views
+                            .map(|view| coverage(view, &core.lowered, (by.table, &[side], key)));
+                        if old? != new? {
                             return Ok(false);
                         }
                     }
                 }
-                let regions = operands
-                    .into_iter()
-                    .map(|bytes| {
-                        let probe = if partition.is_some() {
-                            let (key, area) = decode_admitted(bytes, DecodeBudget::STORED)?;
-                            IndexProbe::OverlapsIn(key, area)
-                        } else {
-                            IndexProbe::Overlaps(decode_admitted(bytes, DecodeBudget::STORED)?)
-                        };
-                        Predicate::new(name, index.plan, &probe)
-                    })
+                let regions = probes
+                    .iter()
+                    .map(|probe| Predicate::new(name, index.plan, probe))
                     .collect::<Result<Vec<_>, Error>>()?;
                 unaffected(views, &watch, (layout, &fields), |row| {
                     regions.iter().any(|region| row.matches(region))
                 })?
+            }
+            Selector::Pairs(name) => {
+                let mut pairs = core.program.parts().pair_producers.iter();
+                let row = pairs.find(|pair| pair.name() == name).map(|pair| pair.row);
+                let by = row.and_then(|row| core.lowered.settling(row.layout().table()));
+                let Some(by) = by else {
+                    return Ok(false);
+                };
+                let mut same = true;
+                for bytes in operands {
+                    let asked: PairsOf = decode_admitted(bytes, DecodeBudget::STORED)?;
+                    let [old, new] = views.map(|view| asked.answer(view, &core.lowered, by));
+                    same = same && old? == new?;
+                }
+                same
             }
             Selector::Query(name) => {
                 let (decl, _) = core.lowered.registered_query(&core.program, name)?;

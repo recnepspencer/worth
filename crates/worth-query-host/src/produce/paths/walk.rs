@@ -32,7 +32,7 @@ pub(super) fn settle<W: WorthPathProducer>(
         decide,
     };
     route.expand(reads, *start, None, false)?;
-    route.stats.retracted = worth_id::usize_to_u64(reads.retracted_paths());
+    route.stats.retracted = worth_id::usize_to_u64(reads.retracted_rows());
     inputs.meter.add(route.stats);
     Ok(())
 }
@@ -86,11 +86,10 @@ impl<W: WorthPathProducer> Route<'_, W> {
                 parent,
                 trail: &trail,
             };
-            let key = self.key()?;
-            match observation::evaluate(reads, self, at, witnesses.clone(), key, &mut next) {
+            match self.evaluate(reads, at, witnesses.clone(), &mut next)? {
                 Ok(None) => return Ok(()),
                 Ok(Some(row)) => Ok(row),
-                Err(e) => Err(UndecidedReason::Refused(e.into_refusal()?)),
+                Err(reason) => Err(UndecidedReason::Refused(reason)),
             }
         };
         if let Some(inner) = next {
@@ -101,6 +100,51 @@ impl<W: WorthPathProducer> Route<'_, W> {
             }
         }
         self.emit(reads, witnesses, answer)
+    }
+
+    /// Runs the callback, or answers from its last run. A substituted or
+    /// stopped path replaces the declared `next` container.
+    fn evaluate(
+        &mut self,
+        reads: &mut DerivedReads<'_, '_>,
+        at: PathStep<'_, W>,
+        visible: BTreeSet<EntityId>,
+        next: &mut Option<EntityId>,
+    ) -> Result<Result<Option<OpenOf<W::Row>>, String>, Unproduced> {
+        let parent = at.parent.map(replay::bytes).transpose()?;
+        let given = replay::bytes(&(self.containers.clone(), parent))?;
+        let (inputs, decide) = (self.inputs, self.decide);
+        let run = replay::decided(reads, (self.key()?, given), fetch, |fetch| {
+            let mut access = PathReads {
+                inputs,
+                visible,
+                references: BTreeSet::new(),
+                fetch,
+                producer: PhantomData,
+            };
+            let Some(reached) = decide(&mut access, at)? else {
+                return Ok(None);
+            };
+            // The outer `None` follows the declared relation.
+            let below = match reached.below {
+                Below::Declared => None,
+                Below::Stop => Some(None),
+                Below::Substituted(id) if access.references.contains(&id.id()) => {
+                    Some(Some(id.id()))
+                }
+                Below::Substituted(_) => return access.denied(),
+            };
+            Ok(Some((reached.row, below)))
+        })?;
+        self.stats.executions += u64::from(run.executed);
+        self.stats.early_cutoffs += u64::from(run.same);
+        Ok(run.answer.map(|reached| {
+            let (row, below) = reached?;
+            if let Some(below) = below {
+                *next = below;
+            }
+            Some(row)
+        }))
     }
 
     fn key(&self) -> Result<InlineBytes, Unproduced> {
@@ -134,7 +178,7 @@ impl<W: WorthPathProducer> Route<'_, W> {
             }
         };
         for (i, (slot, value)) in layout.slots.iter().zip(slots).enumerate() {
-            let value = if i == usize::from(path.row.partition()) {
+            let value = if i == usize::from(self.inputs.partition) {
                 Some(&root)
             } else {
                 value.as_ref()

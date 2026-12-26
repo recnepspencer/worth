@@ -204,10 +204,10 @@ fn put_produced(out: &mut ColumnWriter, produced: &Produced) -> Result<(), Value
             out.write_tag_u8(2);
             out.write(reason)
         }
-        Ok((StoredDerivedOutput::Absent, rows)) if !rows.paths.is_empty() => {
+        Ok((StoredDerivedOutput::Absent, rows)) if !rows.decisions.is_empty() => {
             out.write_tag_u8(7);
             out.write(rows)?;
-            out.write(&rows.paths)
+            out.write(&rows.decisions)
         }
         Ok((StoredDerivedOutput::Absent, rows)) => {
             if rows.is_empty() {
@@ -245,10 +245,10 @@ fn get_produced(input: &mut ColumnReader<'_>) -> Result<Produced, ValueError> {
         6 => Ok((StoredDerivedOutput::Absent, read_rows(input)?)),
         7 => {
             let mut rows: crate::schema::Emissions = input.read()?;
-            rows.paths = input.read()?;
-            if rows.paths.is_empty() {
+            rows.decisions = input.read()?;
+            if rows.decisions.is_empty() {
                 return Err(ValueError::NonCanonical {
-                    reason: "empty path observations",
+                    reason: "empty callback observations",
                 });
             }
             Ok((StoredDerivedOutput::Absent, rows))

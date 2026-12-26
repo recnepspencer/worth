@@ -244,6 +244,25 @@ impl Home {
         if let Err(error) = self.check_seal(&mut tx, None) {
             return CommitOutcome::ProvenNoEffect(error);
         }
+        let kept = match (&check, &merge) {
+            (FenceCheck::Ordinary, None) => tx.keep_authored(),
+            _ => Ok(None),
+        };
+        match kept {
+            Ok(kept) => {
+                let outcome = self.seal_and_submit(pass, tx, (merge, check));
+                self.settle_again(pass, kept, outcome)
+            }
+            Err(error) => CommitOutcome::ProvenNoEffect(error),
+        }
+    }
+    /// Settles `tx` without a lane, since a producer may wait for another writer, and submits it.
+    pub(super) fn seal_and_submit<Op: GatedOp>(
+        &self,
+        pass: &GatePass<Op>,
+        tx: Tx,
+        (merge, check): (Option<MergeSeal<'_>>, FenceCheck),
+    ) -> CommitOutcome {
         let expected = tx
             .head_fenced()
             .then(|| tx.opening_ref().token(tx.opening_root().home));

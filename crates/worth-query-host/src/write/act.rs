@@ -5,8 +5,9 @@
 //! writes, decides the required ability again through the transaction,
 //! spends the admitted proof and notes the commit's account. The spine
 //! rebases a commit onto a head that moved meanwhile while every row it
-//! read stayed as it read it; a commit that moved one runs the writes
-//! again on the new head. A draft with an expected head permits neither.
+//! read stayed as it read it, settling it again there when only what
+//! settlement read has moved; a commit that moved a row the writes read
+//! runs them again on the new head. A draft with an expected head permits neither.
 //! The session never holds a lock across the caller's closure.
 
 use std::sync::Arc;
@@ -235,14 +236,19 @@ impl Committed {
 
     /// How many times the write ran: one when it landed on the head it
     /// began on or was rebased onto a moved head whose changes left every
-    /// row it read alone; more when a commit moved a row it read first.
+    /// row it read alone; more when a commit moved a row it read first. A
+    /// move only settlement read is not told of: the writer may not see it.
     pub fn attempts(&self) -> u8 {
         self.attempts
     }
 
     /// What settling the commit's derived values did: how many outputs
     /// (required producers, derived and formula fields) it evaluated, and
-    /// how many came out unchanged and stopped there.
+    /// how many came out unchanged and stopped there. Rows settled for
+    /// pairs and paths are left out, since they may rest on rows the writer
+    /// cannot see: an operator reads those from [`Diagnostics`].
+    ///
+    /// [`Diagnostics`]: crate::Diagnostics
     pub fn derived(&self) -> DerivedReport {
         self.receipt.derived()
     }

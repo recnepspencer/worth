@@ -1,18 +1,18 @@
 //! Live pages and change streams of settled rows follow their witnesses.
 
-use worth_query_host::{ChangeKind, ClassOwner, Frame, Pace};
+use std::sync::{
+    atomic::{AtomicUsize, Ordering},
+    Arc,
+};
+
+use worth_query_host::{ChangeKind, ClassOwner};
 
 use super::*;
-use crate::suite::fixture::{Held, Seen};
-
-fn page(world: &World) -> Held<Yard, Clashes> {
-    Held::new(world.reader.live(Clashes, Pace::immediate()).unwrap())
-}
 
 #[test]
 fn a_page_drops_the_row_whose_witness_left_and_takes_it_back() {
     let world = world(false, &[OWNERS[0], OWNERS[1], OWNERS[2], APART]);
-    let mut page = page(&world);
+    let mut page = world.page();
     assert_eq!(page.poll(), Seen::Rows(1));
     world.place(1, APART);
     assert_eq!(page.poll(), Seen::Quiet, "nothing the reader sees changed");
@@ -23,17 +23,25 @@ fn a_page_drops_the_row_whose_witness_left_and_takes_it_back() {
 }
 
 #[test]
-fn a_page_without_the_row_is_never_evaluated_again() {
-    for (twin, readable) in [(true, &OWNERS[..]), (false, &OWNERS[..2])] {
-        let world = world(twin, readable);
-        let mut page = page(&world);
+fn a_page_without_the_row_is_never_woken() {
+    for twin in [true, false] {
+        // The part that moves is the one witness the reader never sees.
+        let world = world(twin, &[OWNERS[0], OWNERS[2]]);
+        let mut page = world.page();
         assert_eq!(page.poll(), Seen::Rows(0));
-        let evaluations = page.stats().evaluations;
+        let wakes = Arc::new(AtomicUsize::new(0));
+        let woken = wakes.clone();
+        let changes = page.live.notifications();
+        changes
+            .on_dirty(move || {
+                woken.fetch_add(1, Ordering::Relaxed);
+            })
+            .unwrap();
         for scope in [DENIED, OWNERS[1]] {
             world.place(1, scope);
             assert_eq!(page.poll(), Seen::Quiet);
         }
-        assert_eq!(page.stats().evaluations, evaluations);
+        assert_eq!(wakes.load(Ordering::Relaxed), 0);
     }
 }
 
@@ -42,7 +50,7 @@ fn a_change_stream_tells_a_row_removed_and_inserted_as_its_witness_moves() {
     for twin in [false, true] {
         let world = world(twin, &[OWNERS[0], OWNERS[1], OWNERS[2], APART]);
         let mut changes = world.reader.changes().unwrap();
-        let row = clashes(&world.pin()).first().map(|row| row.0);
+        let row = world.clashes(&world.pin()).first().map(|row| row.0);
         let mut told = |scope| {
             world.place(1, scope);
             let changes = match changes.poll().unwrap() {

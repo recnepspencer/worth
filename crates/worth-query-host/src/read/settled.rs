@@ -1,23 +1,17 @@
 //! Hits and coverage are disclosed and released under one fence.
-use super::{PinnedSnapshot, PreviewSnapshot};
+use super::coverage::{corrupt, coverage};
+use super::{Gap, PinnedSnapshot, PreviewSnapshot};
 use crate::{
-    disclose::{candidates, decode},
-    schema::{aspect_id, Predicate},
+    disclose::{candidates, decode, Slots},
+    schema::{IndexPlan, Lowered, Predicate, Settling},
     DisclosedEntity, Error, IndexProbe,
 };
+use worth_id::EntityId;
 use worth_query_decl::{
     Declares, Disclosed, FieldRef, FieldType, Index, SettledRef, WorthIndex, WorthSettledRow,
 };
+use worth_relational::ReadView;
 use worth_value::Value;
-
-use crate::schema::UndecidedReason;
-#[derive(Debug, Clone, Eq, PartialEq)]
-// v2-guard: plain-data
-pub struct Gap {
-    pub producer: &'static str,
-    pub key: Vec<u8>,
-    pub reason: UndecidedReason,
-}
 
 pub struct SettledView<R: WorthSettledRow> {
     id: SettledRef<R>,
@@ -72,22 +66,51 @@ impl<R: WorthSettledRow> SettledPage<R> {
     }
 }
 
-fn corrupt() -> Error {
-    worth_relational::Error::Corrupt("settled path status").into()
+impl<R: WorthSettledRow> SettledPage<R> {
+    /// The page of `rows` settled `by` one producer, as `view` shows them.
+    pub(super) fn disclosed(
+        view: &ReadView,
+        by: &Settling,
+        rows: Vec<(EntityId, Slots)>,
+        gaps: Vec<Gap>,
+    ) -> Result<Self, Error> {
+        let named = *by.sides.first().ok_or_else(corrupt)?;
+        let rows = rows.into_iter().map(|(id, slots)| {
+            let disclosed = view.get(id, named)?.ok_or_else(corrupt)?;
+            Ok::<_, Error>(SettledView {
+                id: SettledRef::disclosed(&disclosed)?,
+                row: DisclosedEntity::new(id, slots),
+            })
+        });
+        Ok(Self {
+            rows: rows.collect::<Result<_, _>>()?,
+            gaps,
+        })
+    }
 }
-fn gap(producer: &'static str, row: &worth_authz::DisclosedRow) -> Result<Gap, Error> {
-    let Some(Value::Bytes(key)) = row.field(0).and_then(|f| f.value()) else {
-        return Err(corrupt());
+
+/// The settled producer and the side of its key a spatial `probe` of index
+/// `name` is partitioned by, if its rows are settled ones.
+pub(super) fn partitioned<'l>(
+    lowered: &'l Lowered,
+    name: &'static str,
+    probe: &IndexProbe,
+) -> Result<Option<(&'l Settling, usize, EntityId)>, Error> {
+    let index = lowered.index(name)?;
+    let Some(by) = lowered.settling(index.table) else {
+        return Ok(None);
     };
-    let Some(Value::Text(reason)) = row.field(1).and_then(|f| f.value()) else {
-        return Err(corrupt());
+    let refused =
+        || Error::unsupported(name, "coverage is partitioned by a key of the settled row");
+    let (IndexPlan::Spatial { partition, .. }, IndexProbe::OverlapsIn(Value::Entity(key), _)) =
+        (index.plan, probe)
+    else {
+        return Err(refused());
     };
-    let reason = UndecidedReason::decode(reason).ok_or_else(corrupt)?;
-    Ok(Gap {
-        producer,
-        key: key.as_bytes().to_vec(),
-        reason,
-    })
+    let (field, _) = partition.ok_or_else(refused)?;
+    let field = lowered.layout(index.table)?.aspect_of(field)?;
+    let side = by.sides.iter().position(|&side| side == field);
+    Ok(Some((by, side.ok_or_else(refused)?, *key)))
 }
 
 impl<P> PinnedSnapshot<P> {
@@ -102,46 +125,21 @@ impl<P> PinnedSnapshot<P> {
         let name = I::INDEX.name();
         let index = pin.core.lowered.index(name)?;
         let layout = pin.core.lowered.layout(index.table)?;
-        let path = pin
-            .core
-            .program
-            .parts()
-            .path_producers
-            .iter()
-            .find(|p| p.row == I::On::SETTLED && p.row.layout().table() == index.table)
-            .ok_or(Error::Undeclared { name })?;
+        let lowered = &pin.core.lowered;
+        let (by, side, key) =
+            partitioned(lowered, name, probe)?.ok_or(Error::Undeclared { name })?;
         let predicate = Predicate::new(name, index.plan, probe)?;
-        let IndexProbe::OverlapsIn(key, _) = probe else {
-            return Err(Error::unsupported(
-                name,
-                "path coverage requires a partition",
-            ));
-        };
-        let root = usize::from(path.row.partition());
-        if predicate.window.as_ref().and_then(|w| w.partition) != Some(root) {
-            return Err(Error::unsupported(
-                name,
-                "path coverage is partitioned by root",
-            ));
-        }
-        let partition = layout.aspect_of(root)?;
         let fields = layout.field_aspects();
         let every: Vec<_> = (0..layout.slots.len()).collect();
         pin.read(|view| {
-            let mut rows = Vec::new();
-            let hits = candidates(view, &predicate, &fields)?;
-            for (row, slots) in decode((layout, &every), hits)? {
-                let row = DisclosedEntity::new(row.entity(), slots);
-                if row.matches(&predicate) {
-                    let disclosed = view.get(row.entity(), partition)?.ok_or_else(corrupt)?;
-                    rows.push(SettledView {
-                        id: SettledRef::disclosed(&disclosed)?,
-                        row,
-                    });
-                }
-            }
-            let gaps = coverage(view, path.name(), key)?;
-            Ok(SettledPage { rows, gaps })
+            let hits = decode((layout, &every), candidates(view, &predicate, &fields)?)?;
+            let rows = hits.into_iter().filter_map(|(row, slots)| {
+                let id = row.entity();
+                let row = DisclosedEntity::<()>::new(id, slots);
+                row.matches(&predicate).then(|| (id, row.slots().clone()))
+            });
+            let gaps = coverage(view, lowered, (by.table, &[side], key))?;
+            SettledPage::disclosed(view, by, rows.collect(), gaps)
         })
     }
 }
@@ -156,20 +154,4 @@ impl<P> PreviewSnapshot<'_, P> {
     {
         self.settled.settled::<I>(probe)
     }
-}
-
-pub(super) fn coverage(
-    view: &worth_relational::ReadView,
-    name: &'static str,
-    key: &Value,
-) -> Result<Vec<Gap>, Error> {
-    let mut gaps = Vec::new();
-    for id in view.ordered(aspect_id(name, "gap", 0), 0, key.clone()..=key.clone())? {
-        let status = view
-            .get(id, aspect_id(name, "status", 0))?
-            .ok_or_else(corrupt)?;
-        gaps.push(gap(name, &status)?);
-    }
-    gaps.sort_by(|a, b| a.key.cmp(&b.key));
-    Ok(gaps)
 }

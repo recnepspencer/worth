@@ -2711,6 +2711,120 @@ match live.poll()? {
   switch still resets. A switch does not call `on_dirty`; poll after
   switching.
 
+### Settle rows from several owners
+
+A clash between two suppliers' parts belongs to neither of them. Declare it as
+a settled row and let WORTH find the pairs. This continues a program with
+`Part { area, load, cost }`, where `cost` is sensitive, and a supplier's
+`Recipe`, whose `weight` is `#[worth(public_projection)]`:
+
+```rust
+#[derive(WorthMultikeyIndex)]
+#[worth(index = "floor.areas", on = Part, spatial(area))]
+pub struct Areas;
+
+#[derive(WorthSettledRow)]
+#[worth(settled = "floor.near", key(left, right), witnessed_by(left, right))]
+pub struct Near {
+    pub left: EntityRef<Part>,
+    pub right: EntityRef<Part>,
+    pub load: i64,
+    #[worth(sensitive)]
+    pub price: Detailed<i64>,
+}
+
+#[derive(WorthPairProducer)]
+#[worth(
+    pairs = "floor.find_near", left = Areas, right = Areas, row = Near, pad = 0.5,
+    reads(Part::LOAD), detail_reads(Part::COST), linked(MadeBy, Recipe::WEIGHT)
+)]
+pub struct FindNear;
+```
+
+List them in `worth_program!` under `settled: [Near]` and
+`pair_producers: [FindNear]`, then give the home both callbacks:
+
+```rust
+let (home, _) = Home::<Floor>::builder(media, config)
+    .produce_pairs_with_detail::<FindNear>(
+        |reads, left, right| {
+            let mut load = 0;
+            for part in [left, right] {
+                let weight = reads.linked_field::<MadeBy, _, _>(part, Recipe::WEIGHT)?;
+                load += reads.field(part, Part::LOAD)? + weight.unwrap_or(0);
+            }
+            Ok(Some(NearOpen { load }))
+        },
+        |reads, open| {
+            let (left, right) = (reads.left(), reads.right());
+            Ok((reads.field(left, Part::COST)? + reads.field(right, Part::COST)?) * open.load)
+        },
+    )
+    .open()?;
+```
+
+- **Who sees a row.** Whoever sees every row it was computed from. Grants on
+  the settled row itself do nothing. A reader missing one part gets the same
+  answers as if that part did not exist.
+- **What a callback may read.** The declared open fields of its two ends, or of
+  a row whose witnesses are all theirs. Return `Ok(None)` for no row, or
+  `Unproduced::refused(reason)` to settle the pair undecided. Neither stops
+  the commit. An undeclared read does.
+- **Restricted values.** Only the second callback reads `detail_reads`, and its
+  answer is one `Detailed` field under the policy of those reads. If it
+  refuses, the refusal is stored in that field, so a reader without the right
+  cannot tell. Use `produce_pairs` for a row without one.
+- **Two ways to meet.** Spatial indexes join boxes in one partition, no further
+  apart than `pad`. Ordered indexes join equal keys. An index on a settled row
+  can be joined too: placed paths against each other, or drawing views against
+  the paths of their product.
+- **Placing shared assemblies.** `produce_paths` settles one row for each way
+  down from a root, so a part in an assembly used twice has two rows, each
+  with its own witnesses.
+
+Read the pairs of one end, whichever side it is on:
+
+```rust
+let page = pin.pairs_of::<FindNear>(part)?;
+match page.complete() {
+    Ok(rows) => show(&rows),
+    Err(incomplete) => {
+        let (rows, gaps) = incomplete.into_parts();
+        show_unfinished(&rows, &gaps);
+    }
+}
+```
+
+**Coverage.** A page holds its rows and its gaps: every pair of that end this
+reader sees that could not be decided, and every undecided row it was joined
+from, down to the one that refused. With a join on several fields, only rows
+that agree on all of them count. An empty page with a gap does not mean clear. `complete()` gives the
+rows only when there is no gap. `pairs_of_right` starts from the right end of
+a join of two kinds. `pairs_of_within` narrows to a clearance no larger than
+the pad, and refuses a larger one, because pairs further apart were never
+settled. `settled::<I>` and `live_settled::<I>` read a spatial index of the row
+partitioned by one of its key fields, with the same gaps.
+
+**Totals are readings.** Do not settle a count or a sum over such rows. A
+total over every owner would tell each reader how much is hidden from them.
+Compute it with `pin.produce` from the rows the reader sees: two readers may
+get different totals, and both are right.
+
+**What a released projection reveals.** `Recipe::WEIGHT` above reaches everyone
+who sees the pair, including someone who may not see the recipe. They learn
+that a recipe is linked, its weight, and when the weight changes. They learn
+nothing of its other fields, not even that one changed. Release only what you
+would tell every reader of the rows that link to it.
+
+**Limits.** A commit settles every pair it makes or changes before it lands,
+and dense overlaps are quadratic, so choose boxes and partitions that keep
+them rare. A lost pair runs no callback. Add these producers when you create a
+home: one that already exists without them refuses to open and is left as it
+was. `Diagnostics::pair_stats::<FindNear>()` counts work over every owner's
+rows and is for the operator only. `Committed::derived()` leaves that work out,
+and a commit that lands near another at the same time settles again without
+running its action again.
+
 ## 8. Branch, explore, merge
 
 ### Release a reviewed merge with a declared action

@@ -86,6 +86,7 @@ mod refs;
 mod release;
 mod replay;
 mod replica;
+mod resettle;
 mod restore;
 mod retention;
 mod step_up;

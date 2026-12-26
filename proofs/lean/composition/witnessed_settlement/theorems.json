@@ -1,6 +1,7 @@
 {
   "imports": [
-    "WitnessRelease"
+    "WitnessRelease",
+    "SettledPairs"
   ],
   "theorems": [
     {
@@ -30,6 +31,30 @@
     {
       "name": "Paths.visible_vectors_conform",
       "type": "open Paths in ((List.range 8).map fun bits => (visible (fun scope => bits.testBit scope) substituted).toNat) = visibilityVector ∧ [((released substituted).box == substituted.box).toNat, ((released substituted).recipe == substituted.recipe).toNat] = projectionVector"
+    },
+    {
+      "name": "Pairs.settle_commutes_with_visibility",
+      "type": "open Pairs in ∀ (read : Nat → Bool) (priced : Bool) (ps : List Part), disclose read priced ps = (settle (inputs read priced ps)).map fun r => shown priced r.2"
+    },
+    {
+      "name": "Pairs.twin_worlds_agree",
+      "type": "open Pairs in ∀ (budget : Nat) (read : Nat → Bool) (priced : Bool) (own : Nat) (c d : Crossing) (a b a' b' : World), (settle a'.parts).length ≤ budget → (settle b'.parts).length ≤ budget → inputs read priced a.parts = inputs read priced b.parts → inputs read priced a'.parts = inputs read priced b'.parts → a'.grants = b'.grants → c.reads = d.reads → observe budget read priced own c a a' = observe budget read priced own d b b'"
+    },
+    {
+      "name": "Pairs.pair_vectors_conform",
+      "type": "open Pairs in worldVector.map told = pairVector"
+    },
+    {
+      "name": "Pairs.receipt_vectors_conform",
+      "type": "open Pairs in commitVector.map landed = receiptVector"
+    },
+    {
+      "name": "Pairs.flattened_vectors_conform",
+      "type": "open Pairs in ((List.range 8).map fun bits => (visible (fun scope => bits.testBit scope) ({ part 0 1 false false with witnesses := [0, 1] }, part 2 1 false false)).toNat) = flattenedVector"
+    },
+    {
+      "name": "Pairs.released_vectors_conform",
+      "type": "open Pairs in [((released false (part 0 1 false false)).weight == (part 0 1 false false).weight).toNat, ((released false (part 0 1 false false)).recipe == (part 0 1 false false).recipe).toNat, ((released false (part 0 1 false false)).cost == (part 0 1 false false).cost).toNat] = releasedVector"
     }
   ],
   "allowed_axioms": []

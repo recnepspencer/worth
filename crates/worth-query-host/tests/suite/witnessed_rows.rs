@@ -2,21 +2,27 @@
 //! all three. To anyone else every door answers as if it never settled.
 
 mod access_table;
+mod coverage;
 mod live_pages;
 mod memos;
+mod neighbours;
+mod pairs;
 mod paths;
+mod plant;
 mod release_vectors;
 
 use worth_query_decl::{
-    worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthProducer,
-    WorthQuery, WorthSchema,
+    worth_program, BranchAuthorization, EntityRef, IndexProbe, RebacPolicy, SettledRef, SpatialBox,
+    WorthAction, WorthManagedIndex, WorthMultikeyIndex, WorthPairProducer, WorthProducer,
+    WorthSchema, WorthSettledRow,
 };
 use worth_query_host::{
-    Ability, Acted, BranchId, DisclosureFingerprint, Draft, EntityId, Error, GrantTarget, Home,
-    PinnedSnapshot, RamDisk, RamMedia, Run, ScopeKey, Session, MAIN,
+    Ability, Acted, BranchId, DisclosureFingerprint, Draft, EntityId, Error, Frame, GrantTarget,
+    Home, LiveSettled, Pace, PinnedSnapshot, RamDisk, RamMedia, Run, ScopeKey, Session,
+    SettledPage, MAIN,
 };
 
-use super::fixture::{config, entrant, grant};
+use super::fixture::{config, entrant, grant, Seen};
 
 const OWNERS: [ScopeKey; 3] = [scope(31), scope(32), scope(33)];
 /// Two more places: one the reader may be granted and one it never is.
@@ -27,29 +33,64 @@ const fn scope(raw: u64) -> ScopeKey {
     ScopeKey::__from_raw_storage(raw)
 }
 
-/// Its two partners are what it settles one clash with.
+/// Parts naming one spot touch there. A part held against the first of two
+/// touching parts clashes with both.
 #[derive(WorthSchema)]
 #[worth(entity = "yard.part")]
 pub struct Part {
     pub gap: u64,
-    #[worth(weak_ref = "a clash leaves with either part")]
-    pub second: Option<EntityRef<Part>>,
-    #[worth(weak_ref = "a clash leaves with either part")]
-    pub third: Option<EntityRef<Part>>,
+    #[worth(weak_ref = "a contact leaves with either part")]
+    pub spot: Option<EntityRef<Part>>,
+    #[worth(weak_ref = "a clash leaves with any part")]
+    pub against: Option<EntityRef<Part>>,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "yard.clash")]
-pub struct Clash {
+#[derive(WorthManagedIndex)]
+#[worth(index = "yard.spots", on = Part, ordered(spot))]
+pub struct Spots;
+
+#[derive(WorthManagedIndex)]
+#[worth(index = "yard.held", on = Part, ordered(against))]
+pub struct HeldParts;
+
+#[derive(WorthSettledRow)]
+#[worth(settled = "yard.contact", key(left, right), witnessed_by(left, right))]
+pub struct Contact {
+    pub left: EntityRef<Part>,
+    pub right: EntityRef<Part>,
     pub gap: u64,
 }
 
-#[derive(WorthQuery)]
-#[worth(query = "yard.clashes", from = Clash, public, order_by(gap))]
-pub struct Clashes;
+#[derive(WorthManagedIndex)]
+#[worth(index = "yard.contacts", on = Contact, ordered(left))]
+pub struct Contacts;
 
-#[derive(WorthProducer)]
-#[worth(producer = "yard.meet", evaluation = fresh, output = u64, reads(Part), required, emits(Clash))]
+#[derive(WorthSettledRow)]
+#[worth(
+    settled = "yard.clash",
+    key(contact, part),
+    witnessed_by(contact, part)
+)]
+pub struct Clash {
+    pub contact: SettledRef<Contact>,
+    pub part: EntityRef<Part>,
+    pub gap: u64,
+    pub area: SpatialBox<1>,
+}
+
+#[derive(WorthMultikeyIndex)]
+#[worth(index = "yard.clash_areas", on = Clash, spatial(part; area))]
+pub struct ClashAreas;
+
+#[derive(WorthPairProducer)]
+#[worth(pairs = "yard.touch", left = Spots, right = Spots, row = Contact, reads(Part::GAP))]
+pub struct Touch;
+
+#[derive(WorthPairProducer)]
+#[worth(
+    pairs = "yard.meet", left = Contacts, right = HeldParts, row = Clash,
+    reads(Contact::GAP, Part::GAP)
+)]
 pub struct Meet;
 
 /// How many clashes the reader sees.
@@ -69,30 +110,30 @@ pub struct Edit {}
 worth_program! {
     pub struct Yard;
     name: "yard.core",
-    entities: [Part, Clash],
+    entities: [Part],
+    indexes: [Spots, HeldParts, Contacts, ClashAreas],
+    settled: [Contact, Clash],
+    pair_producers: [Touch, Meet],
     actions: [Edit],
-    producers: [Meet, ClashCount, Report],
-    queries: [Clashes],
+    producers: [ClashCount, Report],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
 type Parts = [EntityRef<Part>; 3];
 
-/// `twin` runs the same program and settles nothing.
+/// `twin` runs the same program and settles no clash.
 fn open(disk: &RamDisk, twin: bool) -> Home<Yard> {
     Home::<Yard>::builder(RamMedia::new(disk), config())
-        .produce_witnessed_rows::<Meet, Part>(move |reads, part, rows| {
-            let partners = (
-                reads.field(part, Part::SECOND)?,
-                reads.field(part, Part::THIRD)?,
-            );
-            if let (Some(second), Some(third)) = partners
-                && !twin
-            {
-                let gap = reads.field(part, Part::GAP)?;
-                rows.put(b"clash", Clash { gap }, [second.id(), third.id()])?;
-            }
-            Ok(0)
+        .produce_pairs::<Touch>(|reads, left, right| {
+            let gap = reads.field(left, Part::GAP)?;
+            let gap = gap.max(reads.field(right, Part::GAP)?);
+            Ok(Some(ContactOpen { gap }))
+        })
+        .produce_pairs::<Meet>(move |reads, contact, part| {
+            let gap = reads.field(contact, Contact::GAP)?;
+            let gap = gap.max(reads.field(part, Part::GAP)?);
+            let area = everywhere();
+            Ok((!twin).then_some(ClashOpen { gap, area }))
         })
         .open()
         .unwrap()
@@ -140,8 +181,8 @@ fn on(disk: &RamDisk, twin: bool, readable: &[ScopeKey]) -> World {
         let mut insert = |scope| {
             d.in_scope(scope).insert(Part {
                 gap: 7,
-                second: None,
-                third: None,
+                spot: None,
+                against: None,
             })
         };
         Ok([insert(OWNERS[0])?, insert(OWNERS[1])?, insert(OWNERS[2])?])
@@ -170,12 +211,13 @@ fn edit<R>(
 }
 
 fn meet(d: &mut Draft<'_, Yard, Edit>, [first, second, third]: Parts) -> Result<(), Error> {
-    d.set(first, Part::SECOND, Some(second))?;
-    d.set(first, Part::THIRD, Some(third))
+    d.set(first, Part::SPOT, Some(first))?;
+    d.set(second, Part::SPOT, Some(first))?;
+    d.set(third, Part::AGAINST, Some(first.min(second)))
 }
 
 fn part_from(d: &mut Draft<'_, Yard, Edit>, part: EntityRef<Part>) -> Result<(), Error> {
-    d.set(part, Part::SECOND, None)
+    d.set(part, Part::SPOT, None)
 }
 
 impl World {
@@ -193,11 +235,63 @@ impl World {
     fn pin(&self) -> PinnedSnapshot<Yard> {
         self.reader.pin().unwrap()
     }
+
+    /// What the reader is shown of the clash by its third part.
+    fn clashes(&self, pin: &PinnedSnapshot<Yard>) -> Vec<(EntityId, u64)> {
+        shown(pin.pairs_of_right::<Meet>(self.parts[2]).unwrap())
+    }
+
+    /// The same page, kept live.
+    fn page(&self) -> Page {
+        let live = self
+            .reader
+            .live_settled::<ClashAreas>(anywhere(self), Pace::immediate());
+        Page {
+            live: live.unwrap(),
+            rows: Vec::new(),
+        }
+    }
 }
 
-fn clashes(pin: &PinnedSnapshot<Yard>) -> Vec<(EntityId, u64)> {
-    let page = pin.query(Clashes).unwrap();
-    let rows = page.rows().iter();
-    rows.map(|row| (row.id().unwrap().id(), row.decode().unwrap().gap))
+fn everywhere() -> SpatialBox<1> {
+    SpatialBox::new([0.0], [1.0]).unwrap()
+}
+
+/// Every clash the third part of `world` could be in.
+fn anywhere(world: &World) -> IndexProbe {
+    IndexProbe::overlapping_in(world.parts[2], everywhere()).unwrap()
+}
+
+fn shown(page: SettledPage<Clash>) -> Vec<(EntityId, u64)> {
+    let rows = page.complete().unwrap().into_iter();
+    rows.map(|row| (row.id().id(), row.decode().unwrap().gap))
         .collect()
+}
+
+/// A live page of clashes and the rows its frames built.
+struct Page {
+    live: LiveSettled<Clash>,
+    rows: Vec<SettledRef<Clash>>,
+}
+
+impl Page {
+    fn poll(&mut self) -> Seen {
+        match self.live.poll().unwrap() {
+            Frame::Reset(page) => {
+                let rows = page.complete().unwrap();
+                self.rows = rows.iter().map(|row| row.id()).collect();
+            }
+            Frame::Delta(delta) => {
+                assert!(delta.gaps.is_empty());
+                let moved = |id: &SettledRef<Clash>| {
+                    delta.removed.contains(id) || delta.changed.iter().any(|row| row.id() == *id)
+                };
+                self.rows.retain(|id| !moved(id));
+                self.rows.extend(delta.changed.iter().map(|row| row.id()));
+            }
+            Frame::Pending { .. } => return Seen::Pending,
+            Frame::Quiet => return Seen::Quiet,
+        }
+        Seen::Rows(self.rows.len())
+    }
 }

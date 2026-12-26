@@ -58,8 +58,8 @@ fn replayed(reuse: bool) {
         let (answer, memo) = observed(&world.home, || {
             pin.produce::<Report>(all(), |reads| {
                 let seen = match reuse {
-                    true => reads.produce::<ClashCount, _, _>(all(), count)?,
-                    false => count(reads)?,
+                    true => reads.produce::<ClashCount, _, _>(all(), count(world.parts))?,
+                    false => count(world.parts)(reads)?,
                 };
                 assert_eq!(seen, 1);
                 become_head(&world, &case[..3], case[3], case[4]);
@@ -70,7 +70,11 @@ fn replayed(reuse: bool) {
         assert_eq!(world.posture() == before, verdict[0] == 1, "{case:?}");
         let pinned_stands = !(1..=3).contains(&case[4]);
         let shown = verdict[1] == 1 && pinned_stands;
-        assert_eq!(clashes(&pin).len() == 1, shown, "{case:?} asked again");
+        assert_eq!(
+            world.clashes(&pin).len() == 1,
+            shown,
+            "{case:?} asked again"
+        );
         match answer {
             Ok(1) => assert_eq!(verdict, [1, 1], "{case:?} was released"),
             Err(Error::ReleaseUnavailable) => assert_ne!(verdict, [1, 1], "{case:?} was refused"),

@@ -326,14 +326,15 @@ fn disclosed_keys_follow_the_same_routing_vector_as_live_pages() {
 }
 
 #[test]
-fn only_readers_of_the_whole_path_observe_its_birth_and_wake() {
+fn only_readers_of_every_witness_observe_a_birth_and_wake() {
     let paths = include_str!(
         "../../../../proofs/lean/composition/witnessed_settlement/WitnessRelease.lean"
     );
-    for (mask, visible) in lean_vector::<usize>(paths, "visibilityVector")
-        .into_iter()
-        .enumerate()
-    {
+    let pairs =
+        include_str!("../../../../proofs/lean/composition/witnessed_settlement/SettledPairs.lean");
+    let seen = lean_vector::<usize>(paths, "visibilityVector");
+    assert_eq!(seen, lean_vector::<usize>(pairs, "flattenedVector"));
+    for (mask, visible) in seen.into_iter().enumerate() {
         assert_eq!(
             super::witnessed_rows::observations(mask),
             (visible, visible)
