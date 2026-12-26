@@ -1,55 +1,12 @@
 //! Real dispatch, recovery and reviewed publication away from production.
-use super::staging_world::{Import, Staging, BULK};
-use super::world::{attach, Attach, Desk, Render, RenderInput, RenderOutput, Request, Test, LEASE};
+use super::staging_world::{feature, request, Import, Staging, BULK};
+use super::world::{attach, Attach, Desk, Render, RenderOutput, Test, LEASE};
 use std::time::Duration;
-use worth_jobs::{
-    enqueue, Error, JobAuthority, JobDispatch, JobId, JobOptions, JobStatus, SignedJobLease,
-    WorthJob,
-};
+use worth_jobs::{Error, JobAuthority, JobDispatch, JobStatus, SignedJobLease, WorthJob};
 use worth_query_decl::{Declares, Effect};
 use worth_query_host::{
     Ability, BranchId, BranchProtection, Grant, GrantTarget, Rights, Run, MAIN,
 };
-
-fn feature(s: &Staging) -> Test<BranchId> {
-    s.grant_main(
-        s.w.people.ana,
-        "branch",
-        &[Ability::Fork, Ability::Protect, Ability::Delete],
-    )?;
-    let ana = s.session(s.w.people.ana)?;
-    Ok(s.w.home.fork_feature(&ana, "feature")?)
-}
-
-fn request<J: WorthJob<Input = RenderInput>>(
-    s: &Staging,
-    branch: BranchId,
-    authority: JobAuthority,
-) -> Result<JobId, Error>
-where
-    Desk: Declares<Effect, JobDispatch<J>>,
-{
-    let ana = s.w.home.session(s.w.people.ana)?;
-    ana.branches().switch(branch)?;
-    let options = JobOptions {
-        authority,
-        timeout: LEASE,
-        max_attempts: 3,
-    };
-    Ok(ana
-        .try_act::<Request, _, Error>(Run::Fresh, ana.principal(), None, |d| {
-            enqueue::<J>(
-                d,
-                &RenderInput {
-                    quote: 1,
-                    template: 1,
-                },
-                options,
-            )
-        })?
-        .executed()?
-        .0)
-}
 
 fn lease(s: &Staging, branch: BranchId) -> Test<SignedJobLease> {
     request::<Render>(s, branch, s.w.workload())?;

@@ -17,7 +17,7 @@ use worth_query_host::{EffectDriver, Home, HomeConfig, IdempotencyKey, RamMedia}
 
 pub use admission::{
     check_admission_plugin, AdmissionCheck, AdmissionFault, AdmissionFinding, AdmissionLease,
-    AdmissionPluginBench, AdmissionReport, AdmissionWorld,
+    AdmissionPluginBench, AdmissionReport, AdmissionWorld, QuarantineObservation,
 };
 pub use sandbox::SandboxProvider;
 

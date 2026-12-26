@@ -74,7 +74,8 @@ pub use live::{LiveFrame, LiveReport, LiveWork};
 pub use provider::{
     check_admission_plugin, check_provider, AdmissionCheck, AdmissionFault, AdmissionFinding,
     AdmissionLease, AdmissionPluginBench, AdmissionReport, AdmissionWorld, ProviderBench,
-    ProviderCheck, ProviderFault, ProviderFinding, ProviderReport, SandboxProvider,
+    ProviderCheck, ProviderFault, ProviderFinding, ProviderReport, QuarantineObservation,
+    SandboxProvider,
 };
 pub use store::{
     Artifact, BlobCensus, Check, CheckStatus, RecoveryDryRun, RecoverySummary, ScrubRun, ScrubStep,

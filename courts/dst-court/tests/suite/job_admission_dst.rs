@@ -26,6 +26,7 @@
 //! quarantined on, holding that result alone, through crashes between
 //! them, and a landing nobody else approved refused.
 
+mod isolation;
 mod world;
 
 use dst_court::{Matrix, Rng, Trace};

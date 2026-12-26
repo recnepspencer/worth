@@ -1,13 +1,11 @@
 //! Metered binary uploads under the current lease.
-use crate::{
-    Error, JobBlob, JobBlobs, JobDispatch, JobHost, JobLeaseToken, JobProgram, JobRun, WorthJob,
-    MAX_UPLOAD_BYTES,
-};
+use crate::job::UploadLimits;
+use crate::{Error, JobBlob, JobBlobs, JobDispatch, JobHost, JobLeaseToken, JobProgram, WorthJob};
 use std::num::NonZeroU64;
 use worth_query_decl::{Declares, Effect, InlineBytes};
 use worth_query_host::{CancellationToken, ExecutionBudget, WorkLedger};
 use worth_value::encode_column;
-const MAX_TICKETS: usize = 16;
+
 impl<P: JobProgram> JobHost<P> {
     /// Stage binary data outside the bounded completion descriptor. Charges
     /// one unit per 64 KiB and the entire payload to the home's job budget.
@@ -22,36 +20,48 @@ impl<P: JobProgram> JobHost<P> {
         if token.kind() != (J::DESTINATION, J::OPERATION) || token.purpose() != J::PURPOSE {
             return Err(Error::LeaseRefused);
         }
-        self.stage_bytes(token, bytes, J::MAX_BLOB_BYTES, None)
+        self.stage_bytes(token, bytes, UploadLimits::of::<J>()?, None)
     }
 
     pub(crate) fn stage_bytes(
         &self,
         token: &JobLeaseToken,
         bytes: &[u8],
-        limit: usize,
+        limits: UploadLimits,
         stop: Option<&CancellationToken>,
     ) -> Result<(JobBlob, WorkLedger), Error> {
-        if bytes.is_empty() || bytes.len() > limit.min(MAX_UPLOAD_BYTES) {
+        if bytes.is_empty() || bytes.len() > limits.chunk {
             return Err(Error::BodyTooLarge);
         }
-        let available = |run: &JobRun| {
-            if run.cancelling() {
-                return Err(Error::JobEnded);
-            }
-            let tickets = JobBlobs::read(run)?;
-            if tickets.0.len() >= MAX_TICKETS {
-                return Err(Error::BodyTooLarge);
-            }
-            Ok(tickets)
-        };
-        self.worker_change(token, |run, _| available(run).map(drop))?;
+        // Reserve through the same tracked record as admission. Two uploads
+        // racing for the last slot cannot both start writing. A crash leaves
+        // the reservation charged until the attempt is fenced.
+        let size = u64::try_from(bytes.len()).map_err(|_| Error::BodyTooLarge)?;
+        self.worker_change(token, |run, _| run.reserve_upload(limits, size))?;
+        let staged = self.write_blob(token, bytes, limits, stop);
+        if staged.is_err() {
+            // A concurrent heartbeat can replace the deadline. Refund only
+            // the same generation, even when the old token is now stale.
+            self.0.settle(token.job(), |run, _| {
+                run.refund_upload(token.attempt(), size)
+            })?;
+        }
+        staged
+    }
+
+    fn write_blob(
+        &self,
+        token: &JobLeaseToken,
+        bytes: &[u8],
+        limits: UploadLimits,
+        stop: Option<&CancellationToken>,
+    ) -> Result<(JobBlob, WorkLedger), Error> {
         let session = self
             .home()
             .session(token.agent())?
             .with_purpose(Some(token.purpose()));
         session.branches().switch(token.origin())?;
-        let bound = NonZeroU64::new(u64::try_from(limit).map_err(|_| Error::InvalidConfig)?)
+        let bound = NonZeroU64::new(u64::try_from(limits.chunk).map_err(|_| Error::InvalidConfig)?)
             .ok_or(Error::InvalidConfig)?;
         let job =
             session.compute_job("worth.jobs.upload", ExecutionBudget::bounded(bound, bound))?;
@@ -71,7 +81,10 @@ impl<P: JobProgram> JobHost<P> {
             })?;
             let blob = JobBlob::of(ticket)?;
             self.worker_change(token, |run, _| {
-                let mut tickets = available(run)?;
+                if run.cancelling() {
+                    return Err(Error::JobEnded);
+                }
+                let mut tickets = JobBlobs::read(run)?;
                 tickets.0.push(ticket);
                 run.uploads = InlineBytes::new(encode_column(&tickets.0)?.into_vec())?;
                 Ok(())

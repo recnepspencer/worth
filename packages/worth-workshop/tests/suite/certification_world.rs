@@ -115,6 +115,10 @@ impl Certified {
 }
 
 impl AdmissionWorld for Certified {
+    fn protected_main(&mut self) -> Result<worth_devtools::QuarantineObservation, Unchecked> {
+        super::certification::protected_main(&self.w).map_err(unchecked)
+    }
+
     fn start_job(&mut self, delegated: bool) -> Result<bool, Unchecked> {
         self.submitted += 1;
         let number = self.submitted;
