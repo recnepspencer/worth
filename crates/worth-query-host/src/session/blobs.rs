@@ -85,7 +85,7 @@ impl<P> PinnedSnapshot<P> {
     where
         P: Declares<Entity, E>,
     {
-        let pinned = self.pinned();
+        let pinned = self.pinned()?;
         pinned.core.admit(FrontDoorOp::Blobs)?;
         self.with_row(id, |row| {
             let row = row.ok_or(Error::NotFound(id.id()))?;

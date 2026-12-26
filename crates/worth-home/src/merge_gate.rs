@@ -199,12 +199,12 @@ impl Home {
         source: BranchId,
         inputs: &super::merge_inputs::MergeInputs,
         keys: &BTreeSet<RowKey>,
-        options: &MergeOptions,
+        (options, purpose): (&MergeOptions, Option<worth_authz::PurposeId>),
         evidence: &MergeEvidence,
     ) -> Result<Option<worth_authz::FreshAuthAdmission>, Error> {
         let (reference, head) = (tx.opening_ref(), tx.branch_draft().base().clone());
         let source_ref = *tx.opening_root().reference(source)?;
-        let admitted = tx.with_facts(|facts| {
+        let mut admitted = tx.with_facts(|facts| {
             self.admit_merge(
                 (&reference, &source_ref),
                 (&head, &inputs.source),
@@ -214,6 +214,9 @@ impl Home {
             )
         })??;
         let step = admitted.step;
+        // The merge right is judged for no purpose, but the target's gates
+        // explain a refusal as the mover reads.
+        admitted.mover = (admitted.mover).map(|mover| mover.with_purpose(purpose));
         admitted.record(tx, source)?;
         Ok(step)
     }

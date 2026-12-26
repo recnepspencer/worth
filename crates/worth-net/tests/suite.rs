@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 mod suite {
+    mod authenticated_callers;
     mod bank;
     mod daemon;
     mod delivery;

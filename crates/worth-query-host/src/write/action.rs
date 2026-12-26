@@ -79,7 +79,7 @@ impl<'a> ActionRun<'a> {
         {
             return Ok(run);
         }
-        let view = core.open_view(branch, super::writer(actor), None)?.view;
+        let view = core.open_view(branch, actor, None)?.view;
         if matches!(mode, Run::Keyed { .. }) {
             view.require_on_branch(Ability::Commit)?;
         }

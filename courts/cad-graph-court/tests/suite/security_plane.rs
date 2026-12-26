@@ -61,7 +61,7 @@ fn bob_writes(
     item: EntityId,
     value: i64,
 ) -> Result<(), Error> {
-    let mut tx = home.begin(branch, Some(BOB))?;
+    let mut tx = home.begin(branch, Some(BOB.into()))?;
     tx.put(item, VALUE, vec![Value::Int(value)])?;
     home.commit(tx).into_result().map(|_| ())
 }

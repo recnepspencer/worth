@@ -6,7 +6,7 @@
 
 use worth_home::Receipt;
 use worth_id::{BranchId, EntityId};
-use worth_query_decl::{Writes, WritesField};
+use worth_query_decl::{Reads, Writes, WritesField};
 
 use super::Draft;
 use crate::diagnostics::TransactionKind;
@@ -19,6 +19,7 @@ use crate::Error;
 /// on the branch ever runs it.
 pub enum Transition {}
 
+impl<T: ?Sized> Reads<T> for Transition {}
 impl<T: ?Sized> Writes<T> for Transition {}
 impl<E: ?Sized, const F: u16> WritesField<E, F> for Transition {}
 

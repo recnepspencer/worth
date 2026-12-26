@@ -125,7 +125,7 @@ fn submitted_synced_and_visible_are_separate_observations() {
     });
     observe("install", votes, 0, 1);
     observe("query", votes, 0, 1);
-    let mut tx = w.home.begin(MAIN, Some(WHO)).unwrap();
+    let mut tx = w.home.begin(MAIN, Some(WHO.into())).unwrap();
     assert!(matches!(
         tx.record_branch_action(w.source, digest.to_bytes(), vec![]),
         Err(Error::ActionPlanSpent)

@@ -85,7 +85,7 @@ fn moving_the_owner_refreshes_an_edge_name_without_writing_the_receipt() {
     let held = reserve(&home, MAIN, receipt, line, b"reservation");
     let new = ScopeKey::__from_raw_storage(8);
     admit(&home, principal(1), new, &[Ability::Read, Ability::Write]);
-    let mut tx = home.begin(MAIN, Some(principal(1))).unwrap();
+    let mut tx = home.begin(MAIN, Some(principal(1).into())).unwrap();
     tx.move_scope(order, new).unwrap();
     home.commit(tx).into_result().unwrap();
     assert_eq!(

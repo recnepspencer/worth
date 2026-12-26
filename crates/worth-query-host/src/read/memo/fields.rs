@@ -41,7 +41,7 @@ impl<P> Confined<'_, P> {
     {
         self.call.read(|| {
             self.admit_row(E::ROW_NAME, Some(subject.id()))?;
-            let (table, aspect) = self.snapshot.pinned().core.lowered.produced(Pr::NAME)?;
+            let (table, aspect) = self.snapshot.pinned()?.core.lowered.produced(Pr::NAME)?;
             if table == subject.id().table() {
                 self.record_aspect(subject.id(), aspect);
                 self.call

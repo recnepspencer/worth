@@ -158,7 +158,7 @@ impl Court {
     }
 
     fn begin(&self, branch: BranchId) -> Tx {
-        self.home.begin(branch, Some(READER)).unwrap()
+        self.home.begin(branch, Some(READER.into())).unwrap()
     }
 
     /// Each reader's answer. A producer's is its settled output.

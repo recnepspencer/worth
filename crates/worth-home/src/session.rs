@@ -7,11 +7,10 @@ use super::{
 };
 use crate::{publish::group::PreparedMove, Error};
 use std::{sync::atomic::Ordering, sync::Arc};
-use worth_authz::Audience;
-use worth_id::{BranchId, EntityId};
+use worth_id::BranchId;
 use worth_relational::{
     admit, ActAsPrincipalOp, ActOp, CommitOp, CommitStage, DbRoot, GatePass, GatedOp, MergeSeal,
-    Prepared, Role, RolloutPosture, Tx,
+    Prepared, Reader, Role, RolloutPosture, Tx,
 };
 impl Submission {
     pub(super) fn details(&mut self) -> Details {
@@ -167,11 +166,11 @@ impl Home {
         &self,
         pass: &GatePass<Op>,
         branch: BranchId,
-        principal: Option<EntityId>,
+        reader: Option<Reader>,
     ) -> Result<Tx, Error> {
         // Register the transaction before its branch can be retired.
         let root = self.shared.published.read().map_err(|_| Error::Poisoned)?;
-        self.begin_on(pass, root.clone(), branch, principal)
+        self.begin_on(pass, root.clone(), branch, reader)
     }
     /// [`Home::begin_tx`] on `root`, a snapshot the caller already reads,
     /// so what it decided and what the transaction reads are one state.
@@ -180,11 +179,11 @@ impl Home {
         pass: &GatePass<Op>,
         root: Arc<DbRoot>,
         branch: BranchId,
-        principal: Option<EntityId>,
+        reader: Option<Reader>,
     ) -> Result<Tx, Error> {
         let held = self.hold(pass, Role::Session)?;
-        let actor = match principal {
-            Some(principal) => Some(Audience::new(principal, branch, self.now()?)),
+        let actor = match reader {
+            Some(reader) => Some(reader.on(branch, self.now()?)),
             None => None,
         };
         Tx::new(
@@ -196,13 +195,14 @@ impl Home {
             (held, &self.shared.pins),
         )
     }
-    /// Begin a principal-bound or system action on the current head.
-    pub fn begin(&self, branch: BranchId, principal: Option<EntityId>) -> Result<Tx, Error> {
-        match principal {
+    /// Begin a principal-bound or system action on the current head. It reads
+    /// for `reader`'s purpose; what it writes is admitted for no purpose.
+    pub fn begin(&self, branch: BranchId, reader: Option<Reader>) -> Result<Tx, Error> {
+        match reader {
             None => admit::<ActOp>(&self.shared.admission)
                 .and_then(|pass| self.begin_tx(&pass, branch, None)),
-            Some(principal) => admit::<ActAsPrincipalOp>(&self.shared.admission)
-                .and_then(|pass| self.begin_tx(&pass, branch, Some(principal))),
+            Some(reader) => admit::<ActAsPrincipalOp>(&self.shared.admission)
+                .and_then(|pass| self.begin_tx(&pass, branch, Some(reader))),
         }
     }
     /// Seals `tx` under its branch's lane, then admits it through the fence. It is admitted as

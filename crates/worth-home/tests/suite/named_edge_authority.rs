@@ -63,7 +63,7 @@ fn moving_a_link_target_with_or_without_a_name_needs_no_access_to_the_source() {
             batch.retire(NameInput::Existing(name));
             home.act(MAIN, |tx| tx.name(&batch)).unwrap();
         }
-        let mut tx = home.begin(MAIN, Some(curator)).unwrap();
+        let mut tx = home.begin(MAIN, Some(curator.into())).unwrap();
         tx.move_scope(to, dest).unwrap();
         home.commit(tx).into_result().unwrap();
         let mut landed = home.begin(MAIN, None).unwrap();
@@ -88,7 +88,7 @@ fn replaying_a_named_link_target_move_needs_no_write_on_the_source() {
     admit(&home, curator, dest, &[Ability::Read, Ability::Write]);
     admit(&home, curator, SCOPE, &[Ability::Read]);
     let by = ReplayActor::Principal(ReplayAs {
-        actor: curator,
+        actor: curator.into(),
         source: MAIN,
     });
     home.act(MAIN, |tx| tx.move_scope(to, dest)).unwrap();
@@ -123,7 +123,7 @@ fn a_repeated_preserve_before_a_move_still_requires_holder_disclosure() {
     batch.preserve(NameInput::Existing(name), RelationEdge::new(LINK, from, to));
     home.act(MAIN, |tx| tx.name(&batch)).unwrap();
     let head = home.branch(MAIN).unwrap().head();
-    let mut tx = home.begin(MAIN, Some(writer)).unwrap();
+    let mut tx = home.begin(MAIN, Some(writer.into())).unwrap();
     tx.name(&batch).unwrap();
     tx.move_scope(from, dest).unwrap();
     assert!(matches!(
@@ -160,7 +160,7 @@ fn grouped_moves_of_a_named_target_require_write_at_the_intermediate_scope() {
 fn explicit_edits_of_a_named_edge_are_not_detach_cleanup() {
     let (home, from, to, name) = named_link();
     let curator = principal(2);
-    let mut tx = home.begin(MAIN, Some(curator)).unwrap();
+    let mut tx = home.begin(MAIN, Some(curator.into())).unwrap();
     tx.unrelate(LINK, from, to).unwrap();
     tx.delete(to).unwrap();
     assert!(matches!(
@@ -170,7 +170,7 @@ fn explicit_edits_of_a_named_edge_are_not_detach_cleanup() {
     // Editing the name is the actor's write even if deletion also cleans
     // up this edge: reading the source does not stand in for writing it.
     admit(&home, curator, SCOPE, &[Ability::Read]);
-    let mut tx = home.begin(MAIN, Some(curator)).unwrap();
+    let mut tx = home.begin(MAIN, Some(curator.into())).unwrap();
     let mut batch = NamingBatch::<OfRelation>::new();
     batch.retire(NameInput::Existing(name));
     tx.name(&batch).unwrap();
@@ -180,7 +180,7 @@ fn explicit_edits_of_a_named_edge_are_not_detach_cleanup() {
         Err(worth_relational::Error::Authz(_))
     ));
     // Once the target is gone there is no edge left to name.
-    let mut tx = home.begin(MAIN, Some(curator)).unwrap();
+    let mut tx = home.begin(MAIN, Some(curator.into())).unwrap();
     tx.delete(to).unwrap();
     let mut batch = NamingBatch::<OfRelation>::new();
     let other = NameSpec::new(NAMES, b"other");
@@ -196,7 +196,7 @@ fn explicit_edits_of_a_named_edge_are_not_detach_cleanup() {
 fn named_edges_preserve_link_and_detach_authority() {
     let (home, from, to, _) = named_link();
     let (writer, curator) = (principal(1), principal(2));
-    let mut tx = home.begin(MAIN, Some(writer)).unwrap();
+    let mut tx = home.begin(MAIN, Some(writer.into())).unwrap();
     tx.unrelate(LINK, from, to).unwrap();
     home.commit(tx).into_result().unwrap();
     home.undo(MAIN, None).unwrap();
@@ -207,7 +207,7 @@ fn named_edges_preserve_link_and_detach_authority() {
         .relation_name_of(edge)
         .unwrap()
         .is_some());
-    let mut tx = home.begin(MAIN, Some(curator)).unwrap();
+    let mut tx = home.begin(MAIN, Some(curator.into())).unwrap();
     tx.delete(to).unwrap();
     home.commit(tx).into_result().unwrap();
     assert!(home
@@ -235,7 +235,7 @@ fn transferring_a_name_requires_the_prior_source_even_after_detach() {
         })
         .unwrap();
     for detach_first in [false, true] {
-        let mut tx = home.begin(MAIN, Some(curator)).unwrap();
+        let mut tx = home.begin(MAIN, Some(curator.into())).unwrap();
         let mut batch = NamingBatch::<OfRelation>::new();
         if detach_first {
             tx.delete(to).unwrap();
@@ -269,7 +269,7 @@ fn transferring_a_name_requires_the_prior_source_even_after_detach() {
 fn continuation_after_source_deletion_needs_only_the_declared_target_ability() {
     let (home, from, to, name) = named_link();
     let writer = principal(1);
-    let mut tx = home.begin(MAIN, Some(writer)).unwrap();
+    let mut tx = home.begin(MAIN, Some(writer.into())).unwrap();
     tx.delete(from).unwrap();
     let new_from = tx.create(NODE, 0, SCOPE).unwrap();
     tx.relate(LINK, new_from, to).unwrap();
@@ -308,7 +308,7 @@ fn adoption_requires_prior_source_write_to_transfer_a_name_during_detach() {
     })
     .unwrap();
     let head = home.branch(MAIN).unwrap().head();
-    let result = home.adopt_gesture(gesture, ReplayActor::Principal(curator), None);
+    let result = home.adopt_gesture(gesture, ReplayActor::Principal(curator.into()), None);
     assert!(
         matches!(result, Err(worth_relational::Error::Authz(_))),
         "{result:?}"

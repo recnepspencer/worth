@@ -201,7 +201,7 @@ fn commit_preview_publish_refuses_authority_change_without_resettling() {
         .unwrap();
     assert_eq!(calls.load(Ordering::SeqCst), 1);
 
-    let mut tx = home.begin(MAIN, Some(actor)).unwrap();
+    let mut tx = home.begin(MAIN, Some(actor.into())).unwrap();
     tx.put(seed, INPUT, vec![Value::Int(9)]).unwrap();
     let preview = home.preview_commit(tx).unwrap();
     assert_eq!(calls.load(Ordering::SeqCst), 2);

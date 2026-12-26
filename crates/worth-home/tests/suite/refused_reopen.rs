@@ -71,7 +71,7 @@ fn a_lapsed_grant_refuses_before_reservation() {
     })
     .unwrap();
     let home = reopen(&disk, home, &time);
-    let mut tx = home.begin(MAIN, Some(writer)).unwrap();
+    let mut tx = home.begin(MAIN, Some(writer.into())).unwrap();
     tx.put(node, LABEL, vec![text("late"), Value::Int(2)])
         .unwrap();
     time.advance(Duration::from_secs(2)).unwrap();
@@ -157,7 +157,7 @@ fn a_draft_lease_that_expires_before_commit_cannot_advance_the_image() {
     home.act(MAIN, |tx| tx.set_principal(subject, true))
         .unwrap();
     let home = reopen(&disk, home, &time);
-    let mut tx = home.begin(MAIN, Some(actor)).unwrap();
+    let mut tx = home.begin(MAIN, Some(actor.into())).unwrap();
     assert!(matches!(
         home.acquire_lease(&mut tx, subject, actor, None, Duration::ZERO),
         Err(Error::Schema(_))

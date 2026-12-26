@@ -35,7 +35,7 @@ fn opened(disk: &RamDisk, schema: Schema) -> Home {
 
 fn replaying(source: BranchId) -> ReplayActor {
     ReplayActor::Principal(ReplayAs {
-        actor: principal(ALICE),
+        actor: principal(ALICE).into(),
         source,
     })
 }
@@ -52,7 +52,7 @@ fn write(
     (branch, by): (BranchId, Option<EntityId>),
     name: &str,
 ) -> Result<Receipt, Error> {
-    let mut tx = home.begin(branch, by)?;
+    let mut tx = home.begin(branch, by.map(Into::into))?;
     item(&mut tx, name, 1)?;
     home.commit(tx).into_result()
 }
@@ -160,7 +160,11 @@ fn adopting_a_gesture_cannot_skip_the_approvals() {
         gesture
     };
     only_lands_ungoverned(prepare, |home, gesture| {
-        home.adopt_gesture(*gesture, ReplayActor::Principal(principal(ALICE)), None)
+        home.adopt_gesture(
+            *gesture,
+            ReplayActor::Principal(principal(ALICE).into()),
+            None,
+        )
     });
 }
 

@@ -137,10 +137,12 @@ impl Pinned {
         )
     }
 
-    #[cfg(debug_assertions)]
-    pub(crate) fn check_read(&self) {
-        if !matches!(self.fence, Fence::Confined(_)) {
-            self.core.lowered.settlement.check();
+    /// Refuses a read of this snapshot from inside a producer's callback,
+    /// unless it is the one the callback was handed.
+    pub(crate) fn check_read(&self) -> Result<(), Error> {
+        match self.fence {
+            Fence::Confined(_) => Ok(()),
+            Fence::Head | Fence::Attempt => self.core.lowered.settlement.check(),
         }
     }
 

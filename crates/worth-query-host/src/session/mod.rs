@@ -128,11 +128,12 @@ impl<P> Session<P> {
     pub fn principal(&self) -> EntityId {
         self.actor.principal()
     }
-    /// The same session acting for `purpose`: allow grants and path rules bound to a purpose
-    /// open their rights only while the session acts for it (a deny binds whatever the purpose),
-    /// for its writes as for its reads, and every snapshot, aggregate, stream and watch it opens
-    /// from now on is disclosed, and fenced, under the posture of that purpose. Handles opened
-    /// before stay bound to the purpose they were disclosed for.
+    /// The same session acting for `purpose`. An allow grant or path rule bound to a purpose
+    /// opens only while the session acts for it, and never a right to change a row, a head or a
+    /// protection: those are judged for no purpose, as is a domain ability an action requires. A deny
+    /// binds whatever the purpose. Every read, gate, aggregate, stream and watch the session
+    /// opens from now on, its writes' own reads among them, is disclosed and fenced for that
+    /// purpose. Handles opened before stay bound to the purpose they were disclosed for.
     #[must_use]
     pub fn with_purpose(mut self, purpose: Option<PurposeId>) -> Self {
         self.actor = self.actor.for_purpose(purpose);
@@ -300,9 +301,9 @@ impl<P> Session<P> {
     /// grants and the protection and preconditions its door also checks, a delete also needing
     /// the session to find the branch as it reads; a row or scope target on the session's branch
     /// by the row grants, once the principal may enter the branch to read or commit to it to
-    /// change rows (a write also needing the branch open to direct writes). The read abilities
-    /// (and domain abilities) are decided for the session's purpose, the rest as the session
-    /// writes. A branch or row the principal may not see answers `false` exactly as one that
+    /// change rows (a write also needing the branch open to direct writes). The abilities that only
+    /// disclose (and domain abilities) are decided for the session's purpose, every other one as
+    /// for none. A branch or row the principal may not see answers `false` exactly as one that
     /// does not exist.
     pub fn can(&self, ability: Ability, target: GrantTarget) -> Result<bool, Error> {
         self.core.admit(FrontDoorOp::Read)?;
@@ -314,10 +315,6 @@ impl<P> Session<P> {
                 | Ability::Enter
                 | Ability::Custom(_)
         );
-        let actor = match reading {
-            true => self.reader(),
-            false => crate::write::writer(self.reader()),
-        };
         let branch = match target {
             GrantTarget::Branch(branch) => branch,
             GrantTarget::Entity(_) | GrantTarget::Scope(_) => self.branch()?,
@@ -326,6 +323,11 @@ impl<P> Session<P> {
             // The delete door finds the branch as the session reads.
             (Ability::Delete, GrantTarget::Branch(_)) => self.readable(branch)?,
             _ => true,
+        };
+        // Only a fork that names its protection is made for a purpose.
+        let actor = match ability == Ability::Fork {
+            true => Reader::new(self.principal()),
+            false => self.reader(),
         };
         Ok(found && self.core.may((branch, actor), (ability, target), reading)?)
     }

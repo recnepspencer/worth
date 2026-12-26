@@ -131,12 +131,14 @@ fn delete_by(movement: Movement, source: bool, links: u32, named: bool) -> Resul
         Movement::Redo => MAIN,
         _ => fork(&home),
     };
-    let mut tx = home.begin(branch, Some(actor)).unwrap();
+    let mut tx = home.begin(branch, Some(actor.into())).unwrap();
     tx.delete(deleted).unwrap();
     home.commit(tx).into_result().expect("direct deletion");
     let commit = home.branch(branch).unwrap().head();
     match movement {
-        Movement::Gesture => home.adopt_gesture(branch, ReplayActor::Principal(actor), None)?,
+        Movement::Gesture => {
+            home.adopt_gesture(branch, ReplayActor::Principal(actor.into()), None)?
+        }
         Movement::FastForward => home.merge_branch(MAIN, branch, &as_actor(), None)?,
         Movement::ThreeWay | Movement::Reapply => {
             home.act(MAIN, |tx| tx.create(NODE, 0, scope)).unwrap();
@@ -149,7 +151,7 @@ fn delete_by(movement: Movement, source: bool, links: u32, named: bool) -> Resul
                     MAIN,
                     merged,
                     ReplayActor::Principal(ReplayAs {
-                        actor,
+                        actor: actor.into(),
                         source: MAIN,
                     }),
                     None,
@@ -162,7 +164,7 @@ fn delete_by(movement: Movement, source: bool, links: u32, named: bool) -> Resul
             MAIN,
             commit,
             ReplayActor::Principal(ReplayAs {
-                actor,
+                actor: actor.into(),
                 source: branch,
             }),
             None,
@@ -254,7 +256,7 @@ fn reverting_a_delete_cannot_reattach_hidden_links() {
         home.act(MAIN, |tx| tx.delete(deleted)).unwrap();
         let commit = home.branch(MAIN).unwrap().head();
         let by = ReplayAs {
-            actor: principal(ACTOR),
+            actor: principal(ACTOR).into(),
             source: MAIN,
         };
         let reverted = home.revert_commit(MAIN, commit, ReplayActor::Principal(by), None);

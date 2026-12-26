@@ -5,7 +5,6 @@ use crate::source_read::{read_protected, read_source};
 use crate::{Error, Home};
 use std::collections::BTreeSet;
 use std::sync::Arc;
-use worth_authz::Audience;
 use worth_id::CommitId;
 use worth_relational::{
     directory_key, ClusterSpec, CommitNode, CommitOp, GatePass, MergeConflict, ReadView,
@@ -47,10 +46,7 @@ impl Home {
         review: Option<&ReadView>,
     ) -> Result<Plan, Error> {
         let reader_on = |by: ReplayAs, at| {
-            review.map_or_else(
-                || Audience::new(by.actor, by.source, at),
-                ReadView::audience,
-            )
+            review.map_or_else(|| by.actor.on(by.source, at), ReadView::audience)
         };
         let root = Arc::clone(tx.opening_root());
         let node = match by {

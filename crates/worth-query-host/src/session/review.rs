@@ -138,8 +138,7 @@ impl<P: WorthProgram> MergeReview<P> {
         let core = self.bound(resolutions)?;
         let binding = &self.base.binding;
         let (target, source, source_head) = binding.branches()?;
-        let actor = crate::write::writer(binding.reader);
-        core.require(target, actor, Ability::Merge)?;
+        core.require(target, binding.reader, Ability::Merge)?;
         let into = core.open_view(target, binding.reader, None)?.view;
         let from = core.open_view(source, binding.reader, None)?.view;
         if from.commit() != source_head || into.commit() != binding.target_head {
@@ -176,7 +175,7 @@ impl<P: WorthProgram> MergeReview<P> {
             return Ok(());
         };
         let ability = Ability::Custom(id);
-        let actor = crate::write::writer(self.base.binding.reader);
+        let actor = self.base.binding.reader;
         if !core.may(
             (target, actor),
             (ability, GrantTarget::Entity(entity)),

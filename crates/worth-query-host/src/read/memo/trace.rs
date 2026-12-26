@@ -28,7 +28,7 @@ impl<P> Confined<'_, P> {
     pub(super) fn record(&self, id: EntityId, fields: impl IntoIterator<Item = usize>) {
         if self.call.inherited.trace {
             for i in fields {
-                if let Ok(aspect) = value_aspect(&self.snapshot.pinned().core, id.table(), i) {
+                if let Ok(aspect) = value_aspect(&self.snapshot.pinned.core, id.table(), i) {
                     self.record_aspect(id, aspect);
                 }
             }

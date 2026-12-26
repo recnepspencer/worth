@@ -334,7 +334,7 @@ impl<P> Confined<'_, P> {
         direction: WalkDirection,
         rows: usize,
     ) -> Result<Vec<EntityRef<E>>, Error> {
-        let pinned = self.snapshot.pinned();
+        let pinned = self.snapshot.pinned()?;
         let kind = pinned.core.lowered.relation(R::RELATION.name())?;
         pinned.read(|view| {
             view.adjacent((kind, direction), owner, rows)?

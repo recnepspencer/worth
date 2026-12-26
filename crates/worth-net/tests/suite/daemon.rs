@@ -154,9 +154,9 @@ fn busy_socket_cannot_starve_another_readers_revocation_or_listener_shutdown() -
         server.trust(&devices)?,
         move |der| {
             Some(if der == writer.as_ref() {
-                b"author".to_vec()
+                caller(b"author")
             } else {
-                b"reader".to_vec()
+                caller(b"reader")
             })
         },
         [11; 32],

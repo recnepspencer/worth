@@ -66,7 +66,6 @@ fn canonical_counts_exclude_wave_verification_and_historical_inspection() -> Res
     Ok(())
 }
 
-#[cfg(debug_assertions)]
 #[test]
 fn registered_producer_refuses_outer_pin_and_recovers() -> Result<(), Error> {
     use std::sync::{OnceLock, Weak};
@@ -101,11 +100,11 @@ fn registered_producer_refuses_outer_pin_and_recovers() -> Result<(), Error> {
         })
         .and_then(Acted::executed)
     };
-    let err = insert().err().unwrap();
-    assert_eq!(
-        err.stop(),
-        Some(worth_query_host::ExecutionStop::WorkerPanicked)
-    );
+    let refused = insert().err();
+    let Some(Error::ProducerRefused { reason }) = refused else {
+        panic!("{refused:?}");
+    };
+    assert_eq!(&*reason, Error::UnconfinedRead.to_string());
     assert_eq!(pin.view(track)?.calendar, 1);
     assert_eq!(s.pin()?.commit(), pin.commit());
     drop(pin);

@@ -118,11 +118,8 @@ impl<P> WorkspaceGesture<P> {
         let core = &self.core;
         let receipt = core.rel.adopt_gesture(
             self.gesture,
-            ReplayActor::Principal(actor.1),
-            Some(&mut |tx| {
-                tx.set_gate_purpose(self.actor.purpose());
-                crate::write::note(core, tx, actor.1, summary.take())
-            }),
+            ReplayActor::Principal(self.actor),
+            Some(&mut |tx| crate::write::note(core, tx, actor.1, summary.take())),
         )?;
         self.open = false;
         core.announce(actor, self.parent, &receipt);
@@ -140,7 +137,7 @@ impl<P> WorkspaceGesture<P> {
 /// Refuses unless `actor` may land a gesture's changes on `parent`.
 fn may_land(core: &Core, parent: BranchId, actor: Reader) -> Result<(), Error> {
     core.admit(FrontDoorOp::Gesture)?;
-    core.require(parent, crate::write::writer(actor), Ability::Commit)?;
+    core.require(parent, actor, Ability::Commit)?;
     core.permits(parent, BranchOperation::DirectWrite)
 }
 

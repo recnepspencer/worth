@@ -168,7 +168,9 @@ impl BranchAuthorization {
         facts: &'a dyn FactReader,
         audience: Audience,
     ) -> Result<Access<'a>, Error> {
-        let access = Authorizer::new(facts, &self.policy).access(audience)?;
+        let access = Authorizer::new(facts, &self.policy)
+            .access(audience)?
+            .acting();
         if !access.is_active() {
             return Err(Error::PrincipalInactive {
                 principal: audience.principal(),

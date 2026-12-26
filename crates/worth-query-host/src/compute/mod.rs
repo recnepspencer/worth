@@ -101,7 +101,8 @@ impl<P> ManagedComputeJob<P> {
     ) -> Result<(R, WorkLedger), Error> {
         self.core.admit(FrontDoorOp::Compute)?;
         let checkpoint = self.checkpointed()?;
-        let work = issue_root_work(self.core.config.workers, self.budget, self.cancel.token());
+        let work = issue_root_work(self.core.config.workers, self.budget, self.cancel.token())
+            .reporting(&self.core.lowered.settlement.helpers);
         // The run holds the resumed bytes throughout: one past the byte
         // ceiling is refused before any of it is read.
         let resumed = match checkpoint {

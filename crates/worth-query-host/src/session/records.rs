@@ -9,7 +9,9 @@
 use worth_authz::{Ability, RowShape};
 use worth_home::ReleaseFence;
 use worth_id::EntityId;
-use worth_query_decl::{Declares, Entity, EntityRef, Record, WorthEntity, WorthRecord};
+use worth_query_decl::{
+    Declares, Entity, EntityRef, Record, RecordAccess, WorthEntity, WorthRecord,
+};
 use worth_value::Value;
 
 use super::Session;
@@ -21,10 +23,17 @@ use crate::Error;
 
 impl<P> Session<P> {
     /// The keyed record of `R` under `key`, as the session observes it.
+    /// [`Error::AccessDenied`] for an [owned](RecordAccess::Owned) record,
+    /// before anything is read: only an action declaring it reads one.
     pub fn record<R: WorthRecord>(&self, key: &[Value]) -> Result<Option<DisclosedEntity<R>>, Error>
     where
         P: Declares<Record, R>,
     {
+        if R::RECORD.access() == RecordAccess::Owned {
+            return Err(Error::AccessDenied {
+                record: R::ROW_NAME,
+            });
+        }
         let home = self.core.lowered.home(R::ROW_NAME)?;
         let bytes = home.key_bytes(key)?;
         let opened = self.admit_home()?;

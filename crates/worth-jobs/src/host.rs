@@ -8,9 +8,6 @@ use worth_query_host::{
 };
 use worth_sso::HybridSigningKey;
 
-/// The ledger refuses a closed, absent or inaccessible dispatch alike.
-pub(crate) const EFFECT_CLOSED: &str = "REL_EFFECT_CLOSED";
-
 /// A program that keeps jobs.
 #[diagnostic::on_unimplemented(message = "list worth_jobs::JobRun among the program's records")]
 // v2-guard: law-trait
@@ -161,7 +158,7 @@ impl<P: JobProgram> Inner<P> {
         });
         match issued {
             Err(Error::Home(error))
-                if error.kind() == RefusalKind::Authz || error.spec().code == EFFECT_CLOSED =>
+                if error.kind() == RefusalKind::Authz || error.closed_effect().is_some() =>
             {
                 self.settle(job, |run, _| {
                     if !run.is_ended() {

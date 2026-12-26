@@ -73,7 +73,7 @@ impl<P> PinnedSnapshot<P> {
     /// Resolve one class hop under this pin's current disclosure fence. A
     /// missing or hidden row answers [`ClassOwner::Undisclosed`].
     pub fn class_owner(&self, id: EntityId) -> Result<ClassOwner, Error> {
-        self.pinned().read(|view| {
+        self.pinned()?.read(|view| {
             let owner = view.class_owners(&[id])?.into_iter().flatten().next();
             Ok(owner.unwrap_or(ClassOwner::Undisclosed))
         })
@@ -84,8 +84,8 @@ impl<P> PinnedSnapshot<P> {
     /// Rewiring a visible identified edge removes one pair and adds another.
     /// Payload changes alone appear only in [row changes](Self::diff_from).
     pub fn edge_diff_from(&self, earlier: &Self) -> Result<Vec<EdgeChange>, Error> {
-        let pinned = self.pinned();
-        let edges = pinned.snapshot_edge_diff(earlier.pinned())?;
+        let pinned = self.pinned()?;
+        let edges = pinned.snapshot_edge_diff(earlier.pinned()?)?;
         Ok(edges
             .into_iter()
             .filter_map(|edge| {
@@ -102,8 +102,8 @@ impl<P> PinnedSnapshot<P> {
     /// Disclosed changes since `earlier`, across branches of one home
     /// for the same principal and purpose.
     pub fn diff_from(&self, earlier: &Self) -> Result<Vec<RowChange>, Error> {
-        let pinned = self.pinned();
-        pinned.snapshot_diff(earlier.pinned(), |from, to, diffs| {
+        let pinned = self.pinned()?;
+        pinned.snapshot_diff(earlier.pinned()?, |from, to, diffs| {
             let mut rows = RowChanges::default();
             for diff in diffs {
                 rows.note(&pinned.core, &diff);

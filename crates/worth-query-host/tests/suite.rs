@@ -125,6 +125,7 @@ mod suite {
     mod naming_feedback;
     mod observed_channels;
     mod ordered_demands;
+    mod owned_records;
     mod pinned_revocation;
     mod placed_occurrences;
     mod placed_principals;

@@ -15,7 +15,8 @@ use std::collections::BTreeSet;
 use worth_authz::{Ability, FieldAccess, GrantTarget, RowShape};
 use worth_id::{Derivation, Domain, EntityId};
 use worth_query_decl::{
-    Declares, Entity, EntityRef, Record, RowScope, WorthAspect, WorthEntity, WorthRecord, Writes,
+    AdmitsReader, Declares, Entity, EntityRef, Record, RowScope, WorthAspect, WorthEntity,
+    WorthRecord, Writes,
 };
 use worth_value::Value;
 
@@ -91,10 +92,13 @@ impl<P, A> Draft<'_, P, A> {
     /// The read joins the attempt's read set: a commit that changes the
     /// record meanwhile makes the attempt run again on the new head rather
     /// than land over a record it never read. Refused unless the writer may
-    /// read the branch and observe every field of the record.
+    /// read the branch and observe every field of the record. An
+    /// [owned](worth_query_decl::RecordAccess::Owned) record is read only by
+    /// an action declaring that it reads or writes it.
     pub fn record<R: WorthRecord>(&mut self, key: &[Value]) -> Result<Option<R>, Error>
     where
         P: Declares<Record, R>,
+        R::Access: AdmitsReader<A, R>,
     {
         let home = self.core.lowered.home(R::ROW_NAME)?.clone();
         let row = self.home_record(&home, key)?;

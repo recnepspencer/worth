@@ -17,7 +17,7 @@ impl<P> PinnedSnapshot<P> {
     where
         P: Declares<Entity, E>,
     {
-        self.pinned()
+        self.pinned()?
             .revisions(entity.id(), field.field_id(), limit)
     }
 
@@ -30,6 +30,6 @@ impl<P> PinnedSnapshot<P> {
     where
         P: Declares<Entity, E>,
     {
-        self.pinned().field_merge(entity.id(), field.field_id())
+        self.pinned()?.field_merge(entity.id(), field.field_id())
     }
 }

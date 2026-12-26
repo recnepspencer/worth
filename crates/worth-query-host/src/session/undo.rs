@@ -40,11 +40,7 @@ impl<'s, P> SessionUndo<'s, P> {
     fn may_move(&self, line: BranchId) -> Result<(), Error> {
         let core = &self.session.core;
         core.admit(FrontDoorOp::History)?;
-        core.require(
-            line,
-            crate::write::writer(self.session.reader()),
-            Ability::Commit,
-        )?;
+        core.require(line, self.session.reader(), Ability::Commit)?;
         core.permits(line, BranchOperation::DirectWrite)
     }
 
