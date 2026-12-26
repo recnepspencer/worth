@@ -1,13 +1,17 @@
 //! A change in coverage matters even when the spatial answer stays empty.
-use super::{demand::Demand, Changes, Frame, Pace};
+//! Settled rows follow the branch as a query's rows do: an evaluation reads
+//! only those changed since the last one, unless too many did.
+use super::{admitted::changed, demand::Demand, Changes, Frame, Pace};
 use crate::{
-    lifecycle::FrontDoorOp, read::watched, Error, Gap, IndexProbe, PinnedSnapshot, Session,
-    SettledPage, SettledView,
+    disclose::{again, Slots},
+    home::Mark,
+    lifecycle::FrontDoorOp,
+    read::Partition,
+    Error, Gap, IndexProbe, PinnedSnapshot, Session, SettledPage, SettledView,
 };
 use std::collections::BTreeMap;
-use worth_authz::DisclosedField;
+use worth_id::EntityId;
 use worth_query_decl::{Declares, Index, SettledRef, WorthIndex, WorthSettledRow};
-use worth_relational::WatchFootprint;
 
 /// Replace the coverage list and apply the changed rows by identity.
 // v2-guard: plain-data
@@ -17,13 +21,22 @@ pub struct SettledDelta<R: WorthSettledRow> {
     pub gaps: Vec<Gap>,
 }
 
-type Evaluate<R> = dyn Fn(&Changes) -> Result<SettledPage<R>, Error> + Send + Sync;
-type Visible<R> = BTreeMap<SettledRef<R>, Vec<Option<DisclosedField>>>;
+/// The rows re-read, or `None` for every row, and the page among them.
+type Read<R> = (Mark, Option<Vec<EntityId>>, SettledPage<R>);
+type Evaluate<R> = dyn Fn(&Changes, Option<(Mark, usize)>) -> Result<Read<R>, Error> + Send + Sync;
+
+/// What the last frame left the consumer holding.
+struct Held<R: WorthSettledRow> {
+    at: Mark,
+    rows: BTreeMap<EntityId, (SettledRef<R>, Slots)>,
+    gaps: Vec<Gap>,
+}
+
 pub struct LiveSettled<R: WorthSettledRow> {
     changes: Changes,
     demand: Demand,
     evaluate: Box<Evaluate<R>>,
-    seen: Option<(Visible<R>, Vec<Gap>)>,
+    held: Option<Held<R>>,
 }
 
 impl<P> Session<P> {
@@ -37,23 +50,38 @@ impl<P> Session<P> {
     {
         self.core.admit(FrontDoorOp::Live)?;
         let mut changes = self.changes()?;
-        let lowered = &self.core.lowered;
-        let table = lowered.index(I::INDEX.name())?.table;
-        let slots = lowered.layout(table)?.slots.iter();
-        let watch = slots.fold(WatchFootprint::new(), |w, slot| w.with(table, slot.aspect));
-        changes.cursor.narrow(watched(lowered, table, watch))?;
+        let name = I::INDEX.name();
+        let watched = Partition::of(&self.core.lowered, name, &probe)?.watched();
+        changes.cursor.narrow(watched)?;
         Ok(LiveSettled {
             changes,
             demand: Demand::new(pace),
-            evaluate: Box::new(move |changes| {
-                PinnedSnapshot::<P>::head(
-                    changes.cursor.core(),
-                    changes.cursor.branch(),
-                    changes.cursor.reader(),
-                )?
-                .settled::<I>(&probe)
+            evaluate: Box::new(move |changes, held| {
+                let cursor = &changes.cursor;
+                let snapshot =
+                    PinnedSnapshot::<P>::head(cursor.core(), cursor.branch(), cursor.reader())?;
+                let pinned = snapshot.pinned();
+                let partition = Partition::of(&pinned.core.lowered, name, &probe)?;
+                again(|| {
+                    let (posture, view) = pinned.answer()?;
+                    pinned.release_after(&view, || {
+                        let reread = match held {
+                            Some((at, rows)) => {
+                                changed((pinned, &view), &partition.rows_watched(), at, rows)?
+                            }
+                            None => None,
+                        };
+                        let page = partition.page(&view, reread.as_deref())?;
+                        let at = Mark {
+                            branch: pinned.branch(),
+                            commit: pinned.commit(),
+                            posture,
+                        };
+                        Ok((at, reread, page))
+                    })
+                })
             }),
-            seen: None,
+            held: None,
         })
     }
 }
@@ -65,37 +93,52 @@ impl<R: WorthSettledRow> LiveSettled<R> {
         self.demand.next_wake()
     }
     pub fn poll(&mut self) -> Result<Frame<SettledPage<R>, SettledDelta<R>>, Error> {
-        let awaiting = self.seen.is_none() && self.demand.awaiting_authority()?;
+        let awaiting = self.held.is_none() && self.demand.awaiting_authority()?;
         let (moved, plan) = super::Live::<(), R>::drive(
             &mut self.changes,
-            self.seen.is_none() && !awaiting,
+            self.held.is_none() && !awaiting,
             awaiting,
         )?;
         if moved.posture() || moved.lagged > 0 {
-            self.seen = None;
+            self.held = None;
         }
         self.demand.poll(self.changes.cursor.core(), plan, || {
-            let page = (self.evaluate)(&self.changes)?;
-            let rows: Visible<R> = page
-                .rows
-                .iter()
-                .map(|v| (v.id(), v.row.slots().clone()))
-                .collect();
-            let old = self.seen.replace((rows, page.gaps.clone()));
-            let Some((mut old, gaps)) = old else {
+            let held = self.held.as_ref().map(|held| (held.at, held.rows.len()));
+            let (at, reread, page) = (self.evaluate)(&self.changes, held)?;
+            let kept = |view: &SettledView<R>| (view.id(), view.row.slots().clone());
+            let Some(mut held) = self.held.take() else {
+                self.held = Some(Held {
+                    at,
+                    rows: page.rows.iter().map(|v| (v.id().id(), kept(v))).collect(),
+                    gaps: page.gaps.clone(),
+                });
                 return Ok(Some(Frame::Reset(page)));
             };
-            let changed: Vec<_> = page
-                .rows
-                .into_iter()
-                .filter(|v| old.remove(&v.id()).as_ref() != Some(v.row.slots()))
-                .collect();
-            if changed.is_empty() && old.is_empty() && gaps == page.gaps {
+            let mut gone = match reread {
+                None => std::mem::take(&mut held.rows),
+                Some(rows) => (rows.iter())
+                    .filter_map(|row| held.rows.remove_entry(row))
+                    .collect(),
+            };
+            let mut changed = Vec::new();
+            for view in page.rows {
+                let (row, now) = (view.id().id(), kept(&view));
+                let was = gone.remove(&row);
+                if was.is_none_or(|was| was.1 != now.1) {
+                    changed.push(view);
+                }
+                held.rows.insert(row, now);
+            }
+            let same = changed.is_empty() && gone.is_empty() && held.gaps == page.gaps;
+            held.at = at;
+            held.gaps.clone_from(&page.gaps);
+            self.held = Some(held);
+            if same {
                 return Ok(Some(Frame::Quiet));
             }
             Ok(Some(Frame::Delta(SettledDelta {
                 changed,
-                removed: old.into_keys().collect(),
+                removed: gone.into_values().map(|(id, _)| id).collect(),
                 gaps: page.gaps,
             })))
         })

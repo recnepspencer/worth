@@ -1,6 +1,8 @@
 //! A job from enqueue to admission: one commit enqueues it with its
 //! dispatch, a claimed dispatch issues a leased attempt, and the result
 //! lands once, in one fenced commit.
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
 use std::time::Duration;
 
 use worth_jobs::{
@@ -74,6 +76,41 @@ fn a_leased_attempt_lands_its_result_once_and_settles_the_effect() -> Test {
         leases.try_recv().is_err(),
         "an admitted job is never sent again"
     );
+    Ok(())
+}
+
+#[test]
+fn a_job_watch_wakes_for_its_own_attempts_and_result_and_for_no_other_job() -> Test {
+    let w = World::new()?;
+    let (mut worker, leases) = w.worker()?;
+    let watched = w.request(1, w.workload())?;
+    let woken = Arc::new(AtomicUsize::new(0));
+    let count = woken.clone();
+    let watcher = w.home.session(w.people.ana)?;
+    let watch = w.jobs.watch(watched, &watcher, move || {
+        count.fetch_add(1, Ordering::Relaxed);
+    })?;
+    assert!(!watch.changed()?);
+
+    // Another job's enqueue writes only that job's record.
+    w.request(2, w.workload())?;
+    assert_eq!(woken.load(Ordering::Relaxed), 0);
+    assert!(!watch.changed()?);
+
+    worker.drain_due()?;
+    let mine = [leases.try_recv()?, leases.try_recv()?];
+    let mine = (mine.into_iter()).find(|leased| leased.input.quote == 1);
+    let mine = mine.ok_or("the watched job was never leased")?;
+    assert_eq!(woken.load(Ordering::Relaxed), 1, "one attempt was leased");
+    assert!(watch.changed()?);
+
+    let token = w.jobs.verify(&mine.lease)?;
+    w.jobs
+        .complete_job::<Render>(token, &RenderOutput { pages: 4 }, |d, o, _| attach(d, o))?;
+    assert_eq!(woken.load(Ordering::Relaxed), 2, "its result landed");
+    assert!(watch.changed()?);
+    assert_eq!(w.jobs.status(watched)?, JobStatus::Completed { attempt: 1 });
+    assert!(!watch.changed()?);
     Ok(())
 }
 

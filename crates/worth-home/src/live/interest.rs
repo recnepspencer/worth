@@ -1,20 +1,22 @@
 //! Each query on one audience watch owns its predicate, footprint and listener.
-use super::{AuthorityPosture, LiveChange};
+use super::registration::Routes;
+use super::{AuthorityPosture, CommitNotice, Reader};
 use super::{
     Destination, Error, FieldRange, Interest, Listener, Live, Posting, Subscription, Watch,
 };
 use std::num::NonZeroUsize;
 use std::sync::Arc;
-use worth_signal::{Delivery, DeliveryWindow, DirtySignal, Wakes};
+use worth_relational::Schema;
+use worth_signal::{Delivery, DeliveryWindow, Wakes};
 
 /// One subscription's changes, resets and silent posture adoption at one instant.
 // v2-guard: plain-data
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct Polled {
     /// Changes it may observe; none once it missed any.
-    pub changes: Vec<Arc<LiveChange>>,
+    pub changes: Vec<Arc<CommitNotice>>,
     /// Disclosed heads retained only when visible placements alone reset rows.
-    pub placement_notices: Option<Vec<super::CommitNotice>>,
+    pub placement_notices: Option<Vec<CommitNotice>>,
     /// What it missed: changes evicted before it read them, commits it
     /// could not be told about, or moves of its audience's posture (a
     /// grant window opening or lapsing with no commit included). Having
@@ -36,10 +38,9 @@ impl Listener {
 }
 
 impl Interest {
-    pub(super) fn new(range: Option<FieldRange>, listener: Listener) -> Self {
+    pub(super) fn new(range: Option<Box<FieldRange>>, listener: Listener) -> Self {
         Self {
             range,
-            route: None,
             footprint: None,
             listener,
             lagged: 0,
@@ -50,13 +51,21 @@ impl Interest {
         }
     }
 
+    /// Where this interest is posted, read from what it keeps: `None` for
+    /// one no selector or table can route.
+    pub(super) fn routes(&self, schema: &Schema, reader: Reader) -> Option<Routes> {
+        match &self.range {
+            Some(range) => range.routes(schema, reader),
+            None => (self.footprint.as_deref()).map(|watch| Routes::of(schema, reader, watch)),
+        }
+    }
+
     // The sole subscriber lives as long as its window. An interrupt must
     // reach it even if a data publish has already consumed the dirty edge.
     pub(super) fn wake(&self) -> Option<Wakes> {
         match &self.listener {
             Listener::Entry => None,
             Listener::Changes(stream) => stream.0.wake(stream.1).ok().filter(|w| !w.is_empty()),
-            Listener::Invalidations(signal) => Some(signal.wake()),
         }
     }
 
@@ -87,7 +96,7 @@ impl Interest {
             }
             Delivery::Items(changes) if lagged == placements => {
                 return Ok(Polled {
-                    placement_notices: Some(changes.iter().map(|c| c.notice).collect()),
+                    placement_notices: Some(changes.iter().map(|c| **c).collect()),
                     lagged,
                     ..Polled::default()
                 })
@@ -109,31 +118,22 @@ impl Interest {
 
 impl Watch {
     pub(super) fn interests(&self) -> impl Iterator<Item = (u64, &Interest)> {
-        self.first
-            .iter()
-            .map(|(id, value)| (*id, value.as_ref()))
-            .chain(self.shared.iter().map(|(id, value)| (*id, value.as_ref())))
+        (self.interests.iter()).map(|(id, interest)| (*id, interest.as_ref()))
     }
 
     pub(super) fn interests_mut(&mut self) -> impl Iterator<Item = (u64, &mut Interest)> {
-        self.first
-            .iter_mut()
-            .map(|(id, value)| (*id, value.as_mut()))
-            .chain(
-                self.shared
-                    .iter_mut()
-                    .map(|(id, value)| (*id, value.as_mut())),
-            )
+        (self.interests.iter_mut()).map(|(id, interest)| (*id, interest.as_mut()))
     }
 
     pub(super) fn interest(&mut self, id: u64) -> Result<&mut Interest, Error> {
-        if let Some((_, first)) = self.first.as_mut().filter(|(key, _)| *key == id) {
-            return Ok(first);
-        }
-        self.shared
-            .get_mut(&id)
-            .map(Box::as_mut)
-            .ok_or(Error::Poisoned)
+        let at = self.position(id).ok_or(Error::Poisoned)?;
+        let held = self.interests.get_mut(at).ok_or(Error::Poisoned)?;
+        Ok(held.1.as_mut())
+    }
+
+    fn position(&self, id: u64) -> Option<usize> {
+        let found = self.interests.binary_search_by_key(&id, |(held, _)| *held);
+        found.ok()
     }
 }
 
@@ -165,26 +165,21 @@ impl Subscription {
         // An explicit aspect range bounds the subscription. An inferred
         // row equality belongs only to the particular query that chose it.
         let original = watch.interest(self.interest)?;
-        let range = original.range;
-        let route = range.and(original.route.clone());
-        ranges
-            .get_mut(&self.branch)
-            .ok_or(Error::Poisoned)?
-            .replace(
-                Destination {
-                    watch: self.id,
-                    interest,
-                },
-                None,
-                Some(Posting::of(route.as_deref(), watch.posture)),
-            );
         let mut delivery = Interest::new(
-            range,
+            original.range.clone(),
             Listener::changes(self.home.shared.config.live_capacity),
         );
-        delivery.route = route;
         delivery.footprint = Some(Box::default());
-        watch.shared.insert(interest, Box::new(delivery));
+        let routes = delivery.routes(&self.home.shared.schema, self.reader);
+        ranges.entry(self.branch).or_default().replace(
+            Destination {
+                watch: self.id,
+                interest,
+            },
+            None,
+            Some(Posting::of(routes.as_ref(), watch.posture)),
+        );
+        watch.interests.push((interest, Box::new(delivery)));
         live.next = next;
         Ok(Self {
             home: self.home.clone(),
@@ -208,11 +203,6 @@ impl Subscription {
                     window.on_dirty(*subscriber, callback)?;
                     Ok(held)
                 }
-                Listener::Invalidations(signal) => {
-                    let held = signal.wake();
-                    *signal = DirtySignal::new(callback);
-                    Ok(held)
-                }
             }
         })?;
         // A captured subscription can take the live lock in its destructor.
@@ -231,10 +221,10 @@ impl Subscription {
             ..
         } = &mut *live;
         let watch = watches.get_mut(&self.id).ok_or(Error::Poisoned)?;
-        let routes = ranges.get_mut(&self.branch).ok_or(Error::Poisoned)?;
+        let routes = ranges.entry(self.branch).or_default();
         let state = self.home.observe_watch(self.branch, self.reader, false);
         let posture = authority.update(self.id, watch, state.ok());
-        watch.repost(self.id, routes, posture, false);
+        watch.repost(self.id, (&self.home.shared.schema, routes), posture, false);
         let adopted = watch.posture;
         watch.interest(self.interest)?.drain(adopted)
     }
@@ -246,28 +236,38 @@ impl Drop for Subscription {
             return;
         };
         let Live {
-            watches, authority, ..
+            watches,
+            authority,
+            records,
+            ..
         } = &mut *live;
         let Some(watch) = watches.get_mut(&self.id) else {
             return;
         };
         let posture = watch.posture;
-        let retired = if self.id == self.interest {
-            watch.first.take().map(|(_, interest)| interest)
-        } else {
-            watch.shared.remove(&self.interest)
-        };
-        if watch.first.is_none() && watch.shared.is_empty() {
+        let retired = watch.position(self.interest);
+        let retired = retired.map(|at| watch.interests.remove(at).1);
+        // Queries that left keep no room on a watch that outlives them.
+        let left = watch.interests.len();
+        if left <= watch.interests.capacity() / 4 {
+            watch.interests.shrink_to(left * 2);
+        }
+        if watch.interests.is_empty() {
             authority.retire(self.id, watch);
             watches.remove(&self.id);
         }
+        let watched = retired
+            .as_ref()
+            .and_then(|query| query.footprint.as_deref());
+        records.replace(self.destination(), watched, None);
         if let Some(query) = &retired
             && !matches!(query.listener, Listener::Entry)
             && let Some(routes) = live.ranges.get_mut(&self.branch)
         {
+            let held = query.routes(&self.home.shared.schema, self.reader);
             routes.replace(
                 self.destination(),
-                Some(Posting::of(query.route.as_deref(), posture)),
+                Some(Posting::of(held.as_ref(), posture)),
                 None,
             );
             if routes.is_empty() {

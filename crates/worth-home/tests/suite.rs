@@ -127,6 +127,7 @@ mod suite {
     mod naming_replay;
     mod observed_publication;
     mod ordered_key_parity;
+    mod ordered_pages;
     mod page_frames;
     mod page_security_headers;
     mod partition_isolation;
@@ -162,4 +163,5 @@ mod suite {
     mod unknown_grant_abilities;
     mod withheld_changes;
     mod witnessed_rows;
+    mod work_lanes;
 }

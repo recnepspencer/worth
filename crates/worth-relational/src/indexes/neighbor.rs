@@ -3,10 +3,12 @@ use super::{IndexProbe, IndexQuery, IndexSet, IndexSlot, KeyRange};
 use crate::regions::Lane;
 use crate::schema::{IndexDecl, Schema};
 use crate::Error;
+use std::ops::Bound;
 use worth_authz::Audience;
 use worth_id::EntityId;
 
-type Entry = (Vec<u8>, EntityId);
+/// One entry of an ordered index: a key and a row holding it.
+pub(crate) type IndexedEntry = (Vec<u8>, EntityId);
 
 pub(super) fn search(query: &IndexQuery) -> Result<(KeyRange, bool), Error> {
     let IndexQuery::Neighbor {
@@ -23,13 +25,26 @@ pub(super) fn search(query: &IndexQuery) -> Result<(KeyRange, bool), Error> {
 }
 
 impl IndexSet {
-    pub(super) fn ordered_entries(
+    pub(super) fn listed(
         &self,
         schema: &Schema,
         lane: Lane,
         range: &KeyRange,
         reverse: bool,
-        mut visit: impl FnMut(&Entry) -> Result<bool, Error>,
+        visit: impl FnMut(&IndexedEntry) -> Result<bool, Error>,
+    ) -> Result<(), Error> {
+        let entries = range.entries(super::ordered::entity_bounds());
+        self.ordered_entries(schema, lane, entries, reverse, visit)
+    }
+
+    /// Visits the entries between two of them, until `visit` answers no.
+    pub(crate) fn ordered_entries(
+        &self,
+        schema: &Schema,
+        lane: Lane,
+        entries: (Bound<IndexedEntry>, Bound<IndexedEntry>),
+        reverse: bool,
+        mut visit: impl FnMut(&IndexedEntry) -> Result<bool, Error>,
     ) -> Result<(), Error> {
         let aspect = lane.aspect();
         let ordered = |decl: &IndexDecl| *decl == IndexDecl::Ordered { aspect, field: 0 };
@@ -40,7 +55,6 @@ impl IndexSet {
             return Err(Error::Corrupt("expected ordered index"));
         };
         let mut failure = Ok(());
-        let entries = range.entries(super::ordered::entity_bounds());
         index
             .0
             .visit_while(entries, reverse, |entry, ()| match visit(entry) {
@@ -65,7 +79,7 @@ impl IndexSet {
         let (mut range, predecessor) = search(query)?;
         let mut hit = None;
         let mut ids = Vec::new();
-        self.ordered_entries(schema, lane, &range, predecessor, |(key, id)| {
+        self.listed(schema, lane, &range, predecessor, |(key, id)| {
             if hit.as_ref().is_some_and(|found| found != key) {
                 return Ok(false);
             }
@@ -96,7 +110,7 @@ impl IndexSet {
     ) -> Result<Option<(u64, EntityId, Vec<u8>)>, Error> {
         let seek = |range: &KeyRange, reverse| {
             let mut hit = None;
-            self.ordered_entries(schema, lane, range, reverse, |(key, id)| {
+            self.listed(schema, lane, range, reverse, |(key, id)| {
                 let rank = super::rank_of(schema, rows, *id)?;
                 if rank > limit {
                     return Ok(true);
@@ -126,7 +140,7 @@ impl IndexSet {
         mut visible: impl FnMut(EntityId) -> Result<bool, Error>,
     ) -> Result<IndexProbe, Error> {
         let mut seen = Vec::new();
-        self.ordered_entries(schema, lane, &range, false, |entry| {
+        self.listed(schema, lane, &range, false, |entry| {
             if visible(entry.1)? {
                 seen.push(entry.clone());
             }

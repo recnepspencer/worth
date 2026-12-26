@@ -90,11 +90,11 @@ pub use schema::{
 };
 pub use tags::{branch_slot, tag_key, tagged, visible_tag};
 pub use view::{
-    AspectChange, AuthorityPosture, CausalField, ClassOwner, CommitLog, DerivedCauseTree,
+    reached, AspectChange, AuthorityPosture, CausalField, ClassOwner, CommitLog, DerivedCauseTree,
     DisclosedCommit, DisclosedFields, EdgeChangeKind, EdgeDiff, EntityLineage,
-    ExpectedSharingToken, FieldMerge, ImpactReport, LandedEdge, LandedOwner, LandedRow, ReadView,
-    Reader, RevealAuthorization, RevealRequest, RowDiff, Selector, SelectorSource, StepUp,
-    WatchFootprint,
+    ExpectedSharingToken, FieldMerge, ImpactReport, LandedEdge, LandedOwner, LandedRow,
+    OrderedRows, OrderedScan, ReadView, Reader, RevealAuthorization, RevealRequest, RowDiff,
+    Selector, SelectorSource, StepUp, WatchFootprint,
 };
 pub use walks::{WalkLimit, Walked};
 pub use worth_ptree::Aabb;
@@ -147,9 +147,8 @@ pub use rows::{
     CommitWrite, CustodyRow, DirectoryRow, DisclosureInput, Draft, Edge, EffectRow, EmissionSource,
     GrantRow, GrantWire, HomePosture, LoggedWrite, MergeReviewRow, NameHolderRow, PrincipalRow,
     ReferenceMarkerRow, RowChange, RowKey, RowMergeMode, RowRead, RowSpace, RowVersion, Scope,
-    SpillKind, SpillRef, StoredCell, StoredValue, SystemCluster, TagRow, UniqueClaimRow,
-    ALL_DESTINATIONS, AUTHORED, MAX_DESTINATIONS, NO_ITEM, RESERVED_CLUSTERS,
-    SPILL_THRESHOLD_BYTES,
+    SpillKind, SpillRef, StoredCell, StoredValue, SystemCluster, TagRow, UniqueClaimRow, WorkInput,
+    ALL_DESTINATIONS, AUTHORED, MAX_DESTINATIONS, RESERVED_CLUSTERS, SPILL_THRESHOLD_BYTES,
 };
 pub use schema::Order;
 pub use view::{

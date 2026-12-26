@@ -118,6 +118,7 @@
         {"file": "crates/worth-query-host/src/compute/mod.rs"},
         {"file": "crates/worth-query-host/src/config/mod.rs"},
         {"file": "crates/worth-query-host/src/live/admitted.rs"},
+        {"file": "crates/worth-query-host/src/query/mod.rs"},
         {"file": "crates/worth-query-host/src/write/ordered.rs"},
         {"file": "crates/worth-relational/src/commit/seal.rs"},
         {"file": "crates/worth-relational/src/commit/settle.rs"},

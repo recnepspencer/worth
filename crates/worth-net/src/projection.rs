@@ -1,5 +1,6 @@
-//! An audience shares the host watch. Each stream tracks its own disclosed
-//! page and delivery count. Identical disclosed rows can share storage.
+//! An audience shares the host watch, on which each stream holds its own
+//! interest: a commit wakes only the streams whose query reads what it
+//! changed. Each stream tracks its own disclosed page and delivery count. Identical disclosed rows can share storage.
 mod rows;
 use crate::{lease, Error, ProjectedRow, ProjectionValue as Data, Scalar, WorthBin, WorthFrame};
 use mio::Waker;
@@ -11,8 +12,8 @@ use std::{
 };
 use worth_http::{Declares, Query, WorthQuery};
 use worth_query_host::{
-    DisclosedEntity, DisclosedField, Frame, ImmediatePages, LiveDelivery, PageFrame, PrincipalId,
-    RowDelta, Session, Timestamp, Value,
+    DisclosedEntity, DisclosedField, Frame, LiveDelivery, LiveStreamController, PageFrame,
+    PrincipalId, RelayedPage, RowDelta, Session, Timestamp, Value,
 };
 
 pub struct ProjectionStream<Q> {
@@ -31,16 +32,24 @@ impl<Q: WorthQuery> ProjectionStream<Q> {
 
 type Poll =
     Box<dyn FnMut(bool) -> Result<(Option<Snapshot>, LiveDelivery), worth_http::Error> + Send>;
-type Open<P> = dyn Fn(&[u8], &Arc<ImmediatePages<P>>) -> Result<Poll, Error> + Send + Sync;
+type Open<P> =
+    dyn Fn(&[u8], &Arc<LiveStreamController<P>>, Arc<Waker>) -> Result<Stream, Error> + Send + Sync;
+/// One stream as opened: its fence, when its reader's authority next moves
+/// with no commit, and how to evaluate it.
+struct Stream {
+    fence: LiveDelivery,
+    boundary: Option<Timestamp>,
+    poll: Poll,
+}
 pub(crate) struct Routes<P> {
     open: BTreeMap<&'static str, Box<Open<P>>>,
-    watches: BTreeMap<PrincipalId, Weak<ImmediatePages<P>>>,
+    audiences: BTreeMap<PrincipalId, Weak<LiveStreamController<P>>>,
 }
 impl<P: 'static> Routes<P> {
     pub fn new() -> Self {
         Self {
             open: BTreeMap::new(),
-            watches: BTreeMap::new(),
+            audiences: BTreeMap::new(),
         }
     }
     pub fn register<Q: WorthQuery>(
@@ -57,10 +66,14 @@ impl<P: 'static> Routes<P> {
         let recent = Arc::new(Mutex::new(BTreeMap::new()));
         self.open.insert(
             name,
-            Box::new(move |params, watch| {
-                let poll = watch.page(decode(params).ok_or(Error::Invalid)?)?;
-                let recent = recent.clone();
-                Ok(projection::<Q>(poll, recent))
+            Box::new(move |params, shared, waker| {
+                let query = decode(params).ok_or(Error::Invalid)?;
+                let page = shared.relayed(query, move || drop(waker.wake()))?;
+                Ok(Stream {
+                    fence: page.delivery(),
+                    boundary: page.next_posture_boundary()?,
+                    poll: projection(page, recent.clone()),
+                })
             }),
         );
         Ok(())
@@ -75,26 +88,22 @@ impl<P: 'static> Routes<P> {
     ) -> Result<Slot, Error> {
         let principal = session.principal();
         let open = self.open.get(path).ok_or(Error::Invalid)?;
-        self.watches.retain(|_, w| w.strong_count() > 0);
-        let watch = match self.watches.get(&principal).and_then(Weak::upgrade) {
-            Some(w) if w.delivery()?.posture()?.is_some() => w,
-            _ => {
-                let wake = waker.clone();
-                let w = Arc::new(
-                    session
-                        .live_streams()?
-                        .immediate_pages(move || drop(wake.wake()))?,
-                );
-                self.watches.insert(principal, Arc::downgrade(&w));
-                w
+        self.audiences.retain(|_, a| a.strong_count() > 0);
+        let shared = match self.audiences.get(&principal).and_then(Weak::upgrade) {
+            Some(shared) => shared,
+            None => {
+                let shared = Arc::new(session.live_streams()?);
+                self.audiences.insert(principal, Arc::downgrade(&shared));
+                shared
             }
         };
+        let stream = open(params, &shared, waker.clone())?;
         Ok(Slot {
             principal,
             audience,
-            fence: watch.delivery()?,
-            boundary: watch.next_posture_boundary()?,
-            poll: open(params, &watch)?,
+            fence: stream.fence,
+            boundary: stream.boundary,
+            poll: stream.poll,
             hash: None,
         })
     }
@@ -316,13 +325,8 @@ fn fields<'a, Q: WorthQuery>(
         .collect()
 }
 
-type Evaluation<E> =
-    Result<(PageFrame<E>, Vec<DisclosedEntity<E>>, LiveDelivery), worth_query_host::Error>;
-
-fn projection<Q: WorthQuery>(
-    mut poll: impl FnMut(Option<&[Arc<DisclosedEntity<Q::From>>]>) -> Evaluation<Q::From>
-        + Send
-        + 'static,
+fn projection<P: 'static, Q: WorthQuery>(
+    mut relayed: RelayedPage<P, Q>,
     recent: Pool<Q::From>,
 ) -> Poll {
     let mut page = Page {
@@ -331,7 +335,7 @@ fn projection<Q: WorthQuery>(
         next: 0,
     };
     Box::new(move |reset| {
-        let (frame, rows, fence) = poll(page.rows.current())?;
+        let (frame, rows, fence) = relayed.evaluate(page.rows.current())?;
         Ok((page.update::<Q>(frame, rows, reset)?, fence))
     })
 }

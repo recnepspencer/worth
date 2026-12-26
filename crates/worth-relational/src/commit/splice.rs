@@ -19,7 +19,7 @@ use crate::{
     Error,
 };
 use std::sync::Arc;
-use worth_id::{usize_to_u64, BranchId, CommitId, HomeIncarnation};
+use worth_id::{usize_to_u64, BranchId, CommitId, EntityId, HomeIncarnation};
 
 /// A commit node staged before its log position is known: the position
 /// gives it its arrival ordinal and its effects' ids.
@@ -90,6 +90,23 @@ impl Staged {
             Step::DropPlane(_) | Step::Incarnation(_) | Step::Fork(..) => true,
             Step::Graph(_) | Step::Ref(..) | Step::Derived(..) => false,
         })
+    }
+    /// The home records the delta writes or deletes.
+    pub fn home_records(&self) -> impl Iterator<Item = EntityId> + '_ {
+        (self.steps.iter())
+            .filter_map(|step| match step {
+                Step::Home { writes, .. } => Some(writes),
+                Step::DropPlane(_)
+                | Step::Graph(_)
+                | Step::Ref(..)
+                | Step::Derived(..)
+                | Step::Fork(..)
+                | Step::Incarnation(_) => None,
+            })
+            .flatten()
+            .map(|write| write.key)
+            .filter(|key| *key == super::record_key(key.entity()))
+            .map(|key| key.entity())
     }
     pub fn opened(&self) -> impl Iterator<Item = BranchId> + Clone + '_ {
         self.steps.iter().filter_map(|step| {

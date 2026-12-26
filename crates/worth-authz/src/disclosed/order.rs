@@ -74,6 +74,15 @@ impl SortKey {
     pub fn entity(&self) -> EntityId {
         self.entity
     }
+
+    /// The disclosed value of the order's sort key `at`; `None` when the
+    /// audience does not observe one.
+    pub fn value(&self, at: usize) -> Option<&Value> {
+        match self.fields.get(at)? {
+            KeyField::Value(value) => Some(value),
+            KeyField::Sealed | KeyField::Withheld => None,
+        }
+    }
 }
 
 impl RowOrder {

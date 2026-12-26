@@ -3,31 +3,88 @@
 use super::FieldReader;
 use crate::indexes::{box_of, stage_crossings, IndexProbe, IndexQuery, IndexSet, IndexedChange};
 use crate::regions::{Lane, RowCrossing};
-use crate::rows::{Draft, RowKey, StoredCell};
+use crate::rows::{aspect_key, Draft, RowKey, StoredCell};
 use crate::schema::{DerivedOutput, IndexDecl, Schema};
 use crate::Error;
 use std::collections::{BTreeMap, BTreeSet};
+use worth_authz::Audience;
 use worth_id::{EntityId, SchemaAspectId};
+use worth_value::KeyRange;
 
 pub(super) struct PrefixReader<'a> {
-    pub(super) basis: &'a mut Draft,
+    /// The opening rows an evaluation over an accepted prefix reads.
+    /// An ordinary draft has none: its probes answer from its opening head.
+    pub(super) basis: Option<&'a mut Draft>,
     pub(super) base: &'a IndexSet,
     pub(super) current: &'a IndexSet,
     pub(super) probes: &'a mut Vec<IndexProbe>,
 }
 
-impl FieldReader<'_> {
+impl<'a> FieldReader<'a> {
     /// Index candidates in entity order. Record the opening answer for
-    /// publication separately from what the accepted prefix answers.
+    /// publication separately from what the accepted prefix answers. An
+    /// ordinary draft has no prefix: it is answered by the head it began
+    /// on, without its own writes, and an overlap's candidates are those of
+    /// the grid, for the caller to test against the boxes it reads.
     pub fn probe(
         &mut self,
         aspect: SchemaAspectId,
         query: IndexQuery,
         owner: Option<EntityId>,
     ) -> Result<Vec<EntityId>, Error> {
-        let Some(prefix) = &mut self.prefix else {
-            return Err(Error::Schema("probe outside ordered evaluation"));
+        let (audience, visible) = self.probing(aspect)?;
+        let schema = self.schema;
+        let prefix = self.prefix.as_mut().ok_or(UNPROBED)?;
+        let fence = Some((prefix.base, &mut *prefix.probes));
+        let index = prefix.current;
+        let found = index.tracked(
+            schema,
+            Lane::of(aspect, owner),
+            &query,
+            fence,
+            audience,
+            visible,
+        )?;
+        match &mut prefix.basis {
+            Some(basis) => IndexSet::refine(schema, basis, aspect, &query, found),
+            None => Ok(found),
+        }
+    }
+
+    /// The visible rows an ordered index lists in `range`, in its order, on
+    /// the head this attempt began on. A commit that changes which rows
+    /// those are, or under which keys, refuses this attempt at the fence.
+    pub fn list(
+        &mut self,
+        aspect: SchemaAspectId,
+        range: KeyRange,
+    ) -> Result<Vec<EntityId>, Error> {
+        let (audience, visible) = self.probing(aspect)?;
+        let prefix = self.prefix.as_mut().ok_or(UNPROBED)?;
+        let lane = Lane::Global(aspect);
+        let probe = (prefix.base).gap(self.schema, lane, range, audience, visible)?;
+        let listed = match &probe {
+            IndexProbe::Gap { seen, .. } => seen.iter().map(|(_, id)| *id).collect(),
+            IndexProbe::Selection { .. }
+            | IndexProbe::Producer { .. }
+            | IndexProbe::Group { .. } => Vec::new(),
         };
+        prefix.probes.push(probe);
+        Ok(listed)
+    }
+
+    /// Who a probe of `aspect` answers to and which rows they see, once
+    /// its index is one this draft may ask before settling.
+    fn probing(
+        &mut self,
+        aspect: SchemaAspectId,
+    ) -> Result<
+        (
+            Option<Audience>,
+            impl FnMut(EntityId) -> Result<bool, Error> + use<'a>,
+        ),
+        Error,
+    > {
         let schema = self.schema;
         let inputs = schema.aspect(aspect)?.index_sources();
         let derived = |id| schema.produces(id);
@@ -40,19 +97,31 @@ impl FieldReader<'_> {
         let audience = Some(self.audience);
         let visible =
             super::probes::visibility(schema, audience, self.rows.base(), self.home.base(), aspect);
-        let fence = Some((prefix.base, &mut *prefix.probes));
-        let index = prefix.current;
-        let found = index.tracked(
-            schema,
-            Lane::of(aspect, owner),
-            &query,
-            fence,
-            audience,
-            visible,
-        )?;
-        IndexSet::refine(schema, prefix.basis, aspect, &query, found)
+        Ok((audience, visible))
+    }
+
+    /// Reads `aspects` of each of `rows` as the head this attempt began on
+    /// holds them: whether the audience sees the row and each aspect, and
+    /// the cells it sees. A commit changing any refuses this attempt.
+    pub fn observe(&mut self, rows: &[EntityId], aspects: &[SchemaAspectId]) -> Result<(), Error> {
+        for &entity in rows {
+            let Some(shown) = self.disclosed_aspects(entity, aspects)? else {
+                continue;
+            };
+            let Some(at) = self.committed_at(entity)? else {
+                continue;
+            };
+            for (&aspect, shown) in aspects.iter().zip(shown) {
+                if shown {
+                    self.rows.get_committed(&aspect_key(at, entity, aspect))?;
+                }
+            }
+        }
+        Ok(())
     }
 }
+
+const UNPROBED: Error = Error::Schema("this reader answers no index probe");
 
 type Originals = BTreeMap<RowKey, Option<StoredCell>>;
 

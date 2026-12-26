@@ -35,6 +35,7 @@ pub use arena::Arena;
 pub(crate) use corpus::corpus_error;
 pub(crate) use group::{Contribution, GroupEdit};
 pub(crate) use images::{crossings, stage_crossings};
+pub(crate) use neighbor::IndexedEntry;
 pub(crate) use probe::IndexProbe;
 pub(crate) use spatial::{aabb_of, check_encoding};
 pub(crate) use wire::SlotWire;
@@ -52,8 +53,8 @@ use interval::IntervalSlot;
 pub(crate) use interval::{interval, interval_of};
 pub(crate) use multikey::keys_of;
 use multikey::MultikeySlot;
-pub(crate) use ordered::key_over_budget;
 use ordered::OrderedIndex;
+pub(crate) use ordered::{entity_bounds, key_over_budget};
 use spatial::{GridIndex, Grids};
 use text::TextIndex;
 

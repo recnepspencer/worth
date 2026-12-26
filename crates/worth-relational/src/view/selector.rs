@@ -16,7 +16,7 @@ pub enum Selector {
     Area {
         aspect: SchemaAspectId,
         partition: Option<Vec<u8>>,
-        corners: ([u64; 3], [u64; 3]),
+        corners: Box<([u64; 3], [u64; 3])>,
     },
 }
 
@@ -77,7 +77,7 @@ impl Selector {
                 corners,
             } => vec![RowRegion::whole(
                 Lane::Global(*aspect),
-                Extent::Box(*corners, partition.clone().unwrap_or_default()),
+                Extent::Box(**corners, partition.clone().unwrap_or_default()),
             )],
         }
     }

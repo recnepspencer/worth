@@ -64,7 +64,7 @@
 //   A3 A live change wakes a watch only when the audience may observe a
 //      changed row across the two heads: `Home::notify_live` and
 //      `Home::disclosed_change` (crates/worth-home/src/live/disclosures.rs) over
-//      `Home::observed_rows` (crates/worth-home/src/live/release.rs). Mutant
+//      `Home::observes` (crates/worth-home/src/live/release.rs). Mutant
 //      `HiddenCommitWakes` wakes on any change on the branch.
 //   A4 A step-up spend writes the nonce row in the spending transaction and
 //      the commit fence re-checks that read, so two commits racing on one
@@ -206,7 +206,7 @@
 //     RebacMergeGate::approval
 //   crates/worth-home/src/live.rs: Home::subscribe, Home::notify_live
 //   crates/worth-home/src/live/disclosures.rs: Home::disclosed_change
-//   crates/worth-home/src/live/release.rs: Home::observed_rows
+//   crates/worth-home/src/live/release.rs: Home::observes
 //   crates/worth-relational/src/view/fresh_auth.rs: ReadView::step_up
 //   crates/worth-relational/src/commit/fresh_auth.rs: Tx::spend_fresh_auth
 //   crates/worth-query-host/src/read/memo/mod.rs: PinnedSnapshot::produce,
@@ -351,7 +351,7 @@ module WholeSystemLifecycle {
   pure def mayObserveV(r: Root, aud: int): bool = aud == OWNER or r.readerSeesV
   pure def mayObserveH(aud: int): bool = aud == OWNER
 
-  /// The rows of main `aud` may observe (`observed_rows`).
+  /// The rows of main `aud` may observe (`Home::observes`).
   pure def project(r: Root, aud: int): (int, int) =
     val main = r.br.get(MAIN)
     (if (mayObserveV(r, aud)) main.v else WITHHELD, if (mayObserveH(aud)) main.h else WITHHELD)

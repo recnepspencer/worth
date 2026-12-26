@@ -9,21 +9,19 @@
 //! caller's own, never shown on the query's rows, and a live query watches
 //! exactly the aspects of the fields it reads.
 
-mod routing;
-use routing::ranges_on;
 use std::sync::Arc;
 
 use worth_authz::{RowFilter, RowRef};
 use worth_exec::{ChargedBytes, Work};
-use worth_id::{usize_to_u64, EntityId};
-use worth_query_decl::{CompareOp, ParamOp, QueryAuthority, QueryDecl, QueryParam};
-use worth_relational::{ReadView, WatchFootprint};
-use worth_value::Value;
+use worth_id::{usize_to_u64, EntityId, SchemaAspectId};
+use worth_query_decl::{CompareOp, ParamOp, QueryAccess, QueryAuthority, QueryDecl, QueryParam};
+use worth_relational::{OrderedRows, OrderedScan, ReadView, WatchFootprint};
 
+use super::access::{selector, RowSource};
 use super::{slot, QueryPlan};
-use crate::disclose::{disclose_fields, disclose_ordered, disclose_scan, Pinned, Slots};
+use crate::disclose::{decode, disclose_fields, disclose_scan, Pinned, Slots};
 use crate::home::Core;
-use crate::schema::{EntityLayout, IndexPlan};
+use crate::schema::EntityLayout;
 use crate::Error;
 
 /// What a call serves of the rows it admits, and so reads of them besides
@@ -37,11 +35,9 @@ pub(crate) enum Serves<'a> {
     Groups(&'a [usize]),
 }
 
-mod spatial;
 type Condition = (usize, ParamOp, QueryParam);
 
-/// Sort membership operands once so each key drives one range and a
-/// disclosed row needs only a binary search through the alternatives.
+/// Sort membership operands once so a disclosed row needs only a binary search through the alternatives.
 fn conditions(decl: &QueryDecl, params: &[QueryParam]) -> Result<Vec<Condition>, Error> {
     let mut bound = Vec::new();
     for (param, value) in decl.param_decls().iter().zip(params) {
@@ -83,6 +79,7 @@ pub(crate) struct Matcher<'p> {
     /// The aspects of the fields read.
     footprint: WatchFootprint,
     conditions: Vec<Condition>,
+    access: QueryAccess,
     filter: Option<&'p RowFilter>,
 }
 
@@ -139,10 +136,17 @@ pub(crate) fn footprint(
 ) -> Result<WatchFootprint, Error> {
     let (decl, layout, fields, _) = reads(core, called, serves)?;
     let footprint = watching(layout, &fields)?;
-    if let Some(selector) = routing::choose(core, layout, &conditions(decl, params)?)? {
-        return Ok(footprint.select(selector));
+    if let Some(selector) = selector(core, layout, &access(core, decl, params)?)? {
+        return Ok(footprint.select(layout.table, selector));
     }
     Ok(footprint)
+}
+
+/// The access the program planned for `decl`, bound to `params`.
+fn access(core: &Core, decl: &QueryDecl, params: &[QueryParam]) -> Result<QueryAccess, Error> {
+    let plan =
+        (core.program.query_access(decl.name())).ok_or(Error::Undeclared { name: decl.name() })?;
+    Ok(plan.bind(params))
 }
 
 /// The footprint watching `layout`'s rows, their birth and removal even
@@ -204,6 +208,7 @@ impl<'p> Matcher<'p> {
             unshown,
             footprint,
             conditions,
+            access: access(core, decl, params)?,
             filter: core.program.query_filter(decl.name()),
         })
     }
@@ -257,7 +262,7 @@ impl<'p> Matcher<'p> {
     }
 
     /// Each candidate uses one slot per declared field, including empty slots.
-    fn projection_bytes(&self, rows: usize) -> ChargedBytes {
+    pub(super) fn projection_bytes(&self, rows: usize) -> ChargedBytes {
         let bytes = self
             .layout
             .slots
@@ -296,60 +301,60 @@ impl<'p> Matcher<'p> {
         }
     }
 
-    /// The rows the query reads before its conditions: an ordered index's
-    /// candidates when one is driven by the parameters, else every row.
-    pub(crate) fn candidates(
-        &self,
-        work: Option<&Work>,
-    ) -> Result<(Vec<(RowRef, Slots)>, QueryPlan), Error> {
-        let charge = work.map(|work| (work, self.projection_bytes(1)));
-        let view = &self.view;
-        let layout = self.layout;
-        let reads = self.reads.as_slice();
-        if let Some((name, predicate)) = self.spatial()? {
-            let aspects = reads
-                .iter()
-                .map(|i| layout.aspect_of(*i))
-                .collect::<Result<Vec<_>, _>>()?;
-            let rows = crate::disclose::candidates(view, &predicate, &aspects)?;
-            if let Some(work) = work {
-                work.charge(usize_to_u64(rows.len()), self.projection_bytes(rows.len()))?;
-            }
-            return Ok((
-                crate::disclose::decode(self.selection(), rows)?,
-                QueryPlan::Spatial { index: name },
-            ));
-        }
-        for (name, index) in self.core.lowered.indexes_on(layout.table) {
-            let IndexPlan::Ordered {
-                leading: Some(first),
-                ..
-            } = index.plan
-            else {
-                continue;
-            };
-            let Some(ranges) = ranges_on(first, &self.conditions) else {
-                continue;
-            };
-            if let Some(rows) = disclose_ordered(
-                view,
-                (layout, reads),
-                layout.aspect_of(first)?,
-                &ranges,
-                charge,
-            )? {
-                return Ok((rows, QueryPlan::Ordered { index: name }));
-            }
-        }
-        if self.decl.requires_index() {
+    /// Where the call's candidate rows are read: the plan's choice. A
+    /// query requiring an index refuses a call none narrows.
+    pub(super) fn source(&self) -> Result<RowSource, Error> {
+        if self.decl.requires_index() && !self.access.narrows() {
             return Err(worth_query_decl::Error::QueryRequiresIndex {
                 query: self.decl.name(),
             }
             .into());
         }
-        Ok((
-            disclose_scan(view, (layout, reads), None, charge)?,
-            QueryPlan::Scan,
-        ))
+        RowSource::of(self.core, self.layout, &self.access)
+    }
+
+    /// Every row the query reads before its conditions: an index's
+    /// candidates when one narrows the call, else every row.
+    pub(crate) fn candidates(
+        &self,
+        work: &Work,
+    ) -> Result<(Vec<(RowRef, Slots)>, QueryPlan), Error> {
+        let source = self.source()?;
+        let rows = match &source {
+            RowSource::Spatial { predicate, .. } => {
+                let rows = crate::disclose::candidates(&self.view, predicate, &self.aspects()?)?;
+                work.charge(usize_to_u64(rows.len()), self.projection_bytes(rows.len()))?;
+                Some(rows)
+            }
+            RowSource::Listed { keys, .. } if self.access.narrows() => match keys.ranges(None) {
+                Some(ranges) => {
+                    let scan = OrderedScan {
+                        index: keys.aspect,
+                        ranges: &ranges,
+                        reverse: false,
+                        after: None,
+                        limit: None,
+                        aspects: &self.aspects()?,
+                        bytes: self.projection_bytes(1),
+                    };
+                    (self.view.scan_ordered(&scan, work)?).map(OrderedRows::into_rows)
+                }
+                None => None,
+            },
+            RowSource::Listed { .. } | RowSource::Table => None,
+        };
+        if let Some(rows) = rows {
+            return Ok((decode(self.selection(), rows)?, source.plan()));
+        }
+        let charge = Some((work, self.projection_bytes(1)));
+        let rows = disclose_scan(&self.view, self.selection(), None, charge)?;
+        Ok((rows, QueryPlan::Scan))
+    }
+
+    /// The aspects of the fields read of each row, in field order.
+    pub(crate) fn aspects(&self) -> Result<Vec<SchemaAspectId>, Error> {
+        (self.reads.iter())
+            .map(|field| self.layout.aspect_of(*field))
+            .collect()
     }
 }

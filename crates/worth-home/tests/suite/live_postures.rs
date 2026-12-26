@@ -250,9 +250,7 @@ fn a_lag_beside_a_silent_readoption_drains_without_it_in_either_order() {
         let home = home();
         let (reader, [seen, a, b]) = beside_hidden(&home);
         let subscription = home.subscribe(MAIN, reader).unwrap();
-        let invalidations = home
-            .subscribe_invalidations(MAIN, reader.into(), || {})
-            .unwrap();
+        let sibling = subscription.share().unwrap();
         let revoke = || {
             let grant = EntityId::new(TableId::new(93), 1, 0);
             home.act(MAIN, |tx| tx.revoke(GrantTarget::Entity(seen), grant))
@@ -269,7 +267,7 @@ fn a_lag_beside_a_silent_readoption_drains_without_it_in_either_order() {
                 revoke();
             }
         }
-        for watch in [subscription, invalidations] {
+        for watch in [subscription, sibling] {
             let polled = watch.poll().unwrap();
             assert_eq!(polled.lagged, 1, "revoked first: {revoked_first}");
             assert_eq!(polled.readopted, None, "revoked first: {revoked_first}");

@@ -8,7 +8,7 @@ use worth_id::BranchId;
 use super::lanes::LaneSet;
 use super::posture::notify_all;
 use super::shown::{Publication, Shown};
-use super::{Home, Writer};
+use super::{Home, WorkLaneMask, Writer};
 use crate::Error;
 use worth_relational::DbRoot;
 
@@ -44,7 +44,10 @@ impl Home {
         self.show(&mut writer, wakes, |shown, roots| {
             shown.synced(proof.lsn().get(), roots)
         })
-        .inspect_err(|_| self.poison_writer(&mut writer))
+        .inspect_err(|_| self.poison_writer(&mut writer))?;
+        // Deltas already shown can become durable with no root to install.
+        wakes.extend(self.publish_lanes(WorkLaneMask::LOG));
+        Ok(())
     }
 
     /// Wait for a specific delta or a prefix, stopping on poison.

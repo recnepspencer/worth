@@ -17,8 +17,12 @@ use worth_query_host::{
     PrincipalId, ReplicaConnection, ReplicaPoint, ReplicaSite, ReplicaSource, Timestamp,
 };
 
-/// How long a parked socket waits before its shipping is polled again.
-const PARKED_POLL: Duration = Duration::from_millis(250);
+/// How long a base the store could not cut yet waits to be asked for again.
+const BASE_RETRY: Duration = Duration::from_millis(250);
+
+fn next_ping(now: Timestamp) -> Timestamp {
+    now.saturating_add_duration(lease::LIFETIME / 3)
+}
 
 pub(super) struct Shipping {
     sealed: Sealed,
@@ -32,15 +36,32 @@ pub(super) struct Shipping {
     offset: usize,
     credit: bool,
     retired: bool,
-    pub(super) poll: Timestamp,
-    heartbeat: Timestamp,
-    ping_outstanding: bool,
+    /// Something may still be owed though nothing new will wake the socket.
+    owed: bool,
+    /// When to ask again for a base the store could not cut.
+    retry: Option<Timestamp>,
+    /// When to ping next; `None` while a ping awaits its answer.
+    heartbeat: Option<Timestamp>,
 }
 impl Shipping {
     pub(super) fn current(&self, principal: PrincipalId) -> bool {
         self.principal == principal && self.route.current().unwrap_or(false)
     }
-    fn receive<P>(&mut self, source: ReplicaSource<'_, P>, packet: &[u8]) -> Result<(), Error> {
+    /// When a socket free to write next owes something with no wake: at
+    /// once for what it left behind, else at its retry or heartbeat.
+    pub(super) fn deadline(&self) -> Option<Timestamp> {
+        if self.owed {
+            return Some(Timestamp::MIN);
+        }
+        let idle = self.credit && self.pending.is_none() && self.resume.is_some();
+        self.retry.or(self.heartbeat.filter(|_| idle))
+    }
+    fn receive<P>(
+        &mut self,
+        source: ReplicaSource<'_, P>,
+        packet: &[u8],
+        now: Timestamp,
+    ) -> Result<(), Error> {
         if self.retired {
             return Err(Error::Invalid);
         }
@@ -68,7 +89,9 @@ impl Shipping {
                 self.credit = true
             }
             ANSWER => self.route.answer(&msg.data)?,
-            PING if self.ping_outstanding && msg.data.is_empty() => self.ping_outstanding = false,
+            PING if self.heartbeat.is_none() && msg.data.is_empty() => {
+                self.heartbeat = Some(next_ping(now))
+            }
             _ => return Err(Error::Invalid),
         }
         Ok(())
@@ -78,6 +101,7 @@ impl Shipping {
         source: ReplicaSource<'_, P>,
         now: Timestamp,
     ) -> Result<Option<Vec<u8>>, Error> {
+        self.retry = None;
         let Some(resume) = &self.resume else {
             return Ok(None);
         };
@@ -101,14 +125,14 @@ impl Shipping {
                     self.object = bytes;
                     self.offset = 0;
                 }
-                Ok(None) if !self.ping_outstanding && self.heartbeat.is_expired_at(now) => {
-                    self.ping_outstanding = true;
-                    self.heartbeat = now.saturating_add_duration(lease::LIFETIME / 3);
+                Ok(None) if self.heartbeat.is_some_and(|at| at.is_expired_at(now)) => {
+                    self.heartbeat = None;
                     return self.sealed.control(PING, &[]).map(Some);
                 }
                 Ok(None) => return Ok(None),
                 Err(worth_query_host::Error::OutsideCoverage) => {
                     if resume.is_empty() {
+                        self.retry = Some(now.saturating_add_duration(BASE_RETRY));
                         return Ok(None);
                     }
                     self.resume = None;
@@ -145,7 +169,7 @@ impl Peer {
         }
         if let Some(shipping) = &mut self.shipping {
             let source = service.home.replica_source(shipping.site.clone())?;
-            shipping.receive(source, packet)?;
+            shipping.receive(source, packet, now)?;
             self.until = now.saturating_add_duration(lease::LIFETIME);
             return Ok(());
         }
@@ -179,9 +203,9 @@ impl Peer {
             offset: 0,
             credit: false,
             retired: false,
-            ping_outstanding: false,
-            poll: now,
-            heartbeat: now.saturating_add_duration(lease::LIFETIME / 3),
+            owed: false,
+            retry: None,
+            heartbeat: Some(next_ping(now)),
         }));
         self.queue
             .get_or_insert_default()
@@ -193,15 +217,15 @@ impl Peer {
         now: Timestamp,
     ) -> Result<(), Error> {
         if let Some(shipping) = &mut self.shipping {
-            // A parked socket must not leave an expired deadline spinning
-            // the shared reactor while it waits for its next writable edge.
-            shipping.poll = now.saturating_add_duration(PARKED_POLL);
-            if self.started || self.queue.is_some() {
+            // A frame still leaving holds the next back until it is gone.
+            shipping.owed = self.started || self.queue.is_some();
+            if shipping.owed {
                 return Ok(());
             }
             let source = service.home.replica_source(shipping.site.clone())?;
             if let Some(bytes) = shipping.send(source, now)? {
                 self.queue.get_or_insert_default().reply(bytes)?;
+                shipping.owed = true;
             }
         }
         Ok(())

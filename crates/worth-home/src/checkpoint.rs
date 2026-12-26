@@ -209,14 +209,17 @@ impl Home {
 
     /// [`Home::checkpoint`] past the admission fence, for a close.
     pub(super) fn checkpoint_unlocked(&self) -> Result<u64, Error> {
-        let _one = self.checkpoint_guard()?;
-        self.checkpoint_locked(
+        let one = self.checkpoint_guard()?;
+        let lsn = self.checkpoint_locked(
             self.writer()?,
             false,
             None,
             |_| Ok(()),
             |cut, (), _, _| Ok(cut.lsn),
-        )
+        )?;
+        drop(one);
+        self.log_covered();
+        Ok(lsn)
     }
 
     /// Capture the suffix during flush and trace, then resplice and finish under the writer.

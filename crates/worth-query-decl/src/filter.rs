@@ -3,13 +3,14 @@
 
 use std::sync::Arc;
 
-use worth_authz::{Error, RowFilter};
+use worth_authz::{Comparison as CompareOp, Error, RowFilter};
 use worth_expr::{
-    AdmittedExpression, CompiledExpression, ExpressionInputs, ExpressionProfile, ExpressionSchema,
-    ExpressionType, ExpressionValue,
+    AdmittedExpression, BoundComparison, BoundLiteral, CompiledExpression, ExpressionInputs,
+    ExpressionProfile, ExpressionSchema, ExpressionType, ExpressionValue, IntegerType,
+    OperandBound,
 };
 
-use worth_value::Value;
+use worth_value::{InlineBytes, Value};
 
 /// A boolean expression over the disclosed fields of a row.
 ///
@@ -22,6 +23,7 @@ pub struct ExpressionFilter {
     program: CompiledExpression,
     schema: ExpressionSchema,
     operands: Vec<(String, usize)>,
+    bounds: Vec<(usize, CompareOp, Value)>,
     profile: ExpressionProfile,
 }
 
@@ -48,11 +50,21 @@ impl ExpressionFilter {
                         operand: operand.to_owned(),
                     })
             })
-            .collect::<Result<_, _>>()?;
+            .collect::<Result<Vec<_>, _>>()?;
+        let bounds = (expression.operand_bounds().iter())
+            .filter_map(|bound| {
+                let slots = expression.slots().zip(&operands);
+                let ((_, ty), (_, field)) =
+                    { slots }.find(|((operand, _), _)| *operand == bound.operand())?;
+                let op = field_comparison(bound);
+                Some((*field, op, field_literal(bound.literal(), ty)?))
+            })
+            .collect();
         Ok(Self {
             program: expression.compile(),
             schema: schema.clone(),
             operands,
+            bounds,
             profile: ExpressionProfile::interactive(),
         })
     }
@@ -62,6 +74,13 @@ impl ExpressionFilter {
     pub fn with_profile(mut self, profile: ExpressionProfile) -> Self {
         self.profile = profile;
         self
+    }
+
+    /// The comparisons of one field with a constant that every row the
+    /// filter admits satisfies: field index, comparison, and the constant
+    /// as the field stores it.
+    pub(crate) fn bounds(&self) -> &[(usize, CompareOp, Value)] {
+        &self.bounds
     }
 
     /// Whether the operands' values, in binding order, satisfy the
@@ -104,6 +123,30 @@ impl From<ExpressionFilter> for RowFilter {
     fn from(filter: ExpressionFilter) -> Self {
         let reads: Vec<usize> = filter.operands.iter().map(|&(_, field)| field).collect();
         RowFilter::new(reads, move |values| filter.evaluate(values))
+    }
+}
+
+fn field_comparison(bound: &OperandBound<'_>) -> CompareOp {
+    match bound.comparison() {
+        BoundComparison::Equal => CompareOp::Eq,
+        BoundComparison::Less => CompareOp::Lt,
+        BoundComparison::LessEqual => CompareOp::Le,
+        BoundComparison::Greater => CompareOp::Gt,
+        BoundComparison::GreaterEqual => CompareOp::Ge,
+    }
+}
+
+/// `literal` as a field read as `ty` stores it; `None` when no such field
+/// holds it.
+fn field_literal(literal: &BoundLiteral, ty: &ExpressionType) -> Option<Value> {
+    match (literal, ty) {
+        (BoundLiteral::Bool(value), _) => Some(Value::Bool(*value)),
+        (BoundLiteral::Integer(value), ExpressionType::Integer(IntegerType::UInt64)) => {
+            u64::try_from(*value).ok().map(Value::UInt)
+        }
+        (BoundLiteral::Integer(value), _) => i64::try_from(*value).ok().map(Value::Int),
+        (BoundLiteral::String(value), _) => Some(Value::text(&**value)),
+        (BoundLiteral::Bytes(value), _) => InlineBytes::try_new(&**value).ok().map(Value::Bytes),
     }
 }
 

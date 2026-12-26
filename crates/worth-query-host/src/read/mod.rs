@@ -14,8 +14,8 @@ mod memo;
 mod pairs;
 mod preview;
 mod settled;
-pub(crate) use coverage::watched;
 pub use coverage::Gap;
+pub(crate) use settled::Partition;
 pub use settled::{Incomplete, SettledPage, SettledView};
 mod surface;
 

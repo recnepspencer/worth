@@ -58,7 +58,10 @@ impl Peer {
         Some(if self.read_again {
             Timestamp::MIN
         } else if let Some(shipping) = &self.shipping {
-            self.until.min(shipping.poll)
+            // A parked socket must not leave an expired deadline spinning the
+            // shared reactor while it waits for its next writable edge.
+            let free = !self.started && self.queue.is_none();
+            (shipping.deadline().filter(|_| free)).map_or(self.until, |at| at.min(self.until))
         } else {
             self.stream
                 .as_ref()

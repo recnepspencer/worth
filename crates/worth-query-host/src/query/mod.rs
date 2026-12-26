@@ -1,18 +1,22 @@
-//! Declared queries, ranked search and index probes. An ordered index
-//! with open keys can narrow by equality, membership, range or prefix.
-//! The matcher checks all conditions after disclosure and the page
-//! reports the access path that supplied its candidates.
+//! Declared queries, ranked search and index probes. The program's one
+//! access plan for a query picks the index that narrows a call or lists
+//! its order; the matcher checks all conditions after disclosure, and the
+//! page reports the access path that supplied its candidates.
 
+mod access;
 mod arrival;
 mod cursor;
+mod listing;
 mod matcher;
 mod search;
 
 use worth_authz::{DisclosedField, PageCursor, RowOrder, SortDirection, SortKey};
-use worth_id::EntityId;
+use worth_exec::{issue_root_work, CancellationSource};
+use worth_id::{EntityId, SchemaAspectId};
 use worth_query_decl::{QueryDecl, QueryParam, WorthQuery};
 use worth_value::encode_column;
 
+pub(crate) use access::PageRead;
 pub use cursor::Cursor;
 pub(crate) use matcher::{footprint, Matcher, Serves};
 pub(crate) use search::search;
@@ -125,9 +129,21 @@ impl<'q> QueryCall<'q> {
 }
 
 pub(crate) fn run<E>(pinned: &Pinned, call: QueryCall<'_>) -> Result<QueryPage<E>, Error> {
+    run_reading(pinned, call).map(|(page, _)| page)
+}
+
+/// [`run`], with what of the branch decided the page and the aspects it
+/// read of each row there.
+pub(crate) fn run_reading<E>(
+    pinned: &Pinned,
+    call: QueryCall<'_>,
+) -> Result<(QueryPage<E>, (PageRead, Vec<SchemaAspectId>)), Error> {
     again(|| {
         let matcher = Matcher::new(pinned, call.decl, &call.params)?;
-        pinned.release_after(&matcher.view, || page(pinned, &call, &matcher))
+        pinned.release_after(&matcher.view, || {
+            let (page, read) = page(pinned, &call, &matcher)?;
+            Ok((page, (read, matcher.aspects()?)))
+        })
     })
 }
 
@@ -135,7 +151,7 @@ fn page<E>(
     pinned: &Pinned,
     call: &QueryCall<'_>,
     matcher: &Matcher<'_>,
-) -> Result<QueryPage<E>, Error> {
+) -> Result<(QueryPage<E>, PageRead), Error> {
     let mut paging = Paging::new(pinned, matcher.decl, &call.params)?;
     let after = match call.window {
         Window::First => None,
@@ -146,20 +162,20 @@ fn page<E>(
             cursor,
         )?),
         Window::All => {
-            // RowOrder sorts before truncating. Keep that same total order
-            // and disclose the candidates only once, without a continuation.
+            // Every candidate is disclosed once and sorted, without a
+            // continuation.
             paging.limit = usize::MAX;
             None
         }
     };
-    let (rows, plan) = matcher.candidates(None)?;
-    let mut found = Vec::with_capacity(rows.len().min(paging.limit));
-    for (row, slots) in rows {
-        if matcher.admits(&slots)? {
-            found.push((paging.key(row.entity(), &slots), (row.entity(), slots)));
-        }
-    }
-    paging.page(pinned, (found, after.as_ref()), plan)
+    let work = issue_root_work(
+        pinned.core.config.workers,
+        pinned.core.config.execution_budget,
+        CancellationSource::new().token(),
+    );
+    let found = matcher.page_rows(&paging, after.as_ref(), &work)?;
+    let page = paging.page(pinned, (found.rows, after.as_ref()), found.plan)?;
+    Ok((page, found.read))
 }
 
 /// How one call of a query orders its admitted rows into a page, and binds
@@ -194,6 +210,11 @@ impl Paging {
     /// The position of `entity`, disclosed as `slots`, in the query's order.
     pub(crate) fn key(&self, entity: EntityId, slots: &Slots) -> SortKey {
         self.order.key(entity, |field| slot(slots, field))
+    }
+
+    /// Whether the row at `earlier` comes before the one at `later`.
+    fn precedes(&self, earlier: &SortKey, later: &SortKey) -> bool {
+        self.order.compare_keys(earlier, later).is_lt()
     }
 
     /// The page of the `found` rows (by position) that follow `after`, with

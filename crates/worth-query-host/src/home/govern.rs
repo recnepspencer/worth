@@ -14,7 +14,7 @@ use std::num::NonZeroU8;
 use worth_authz::{Ability, BranchProtection, Grant, GrantTarget, PrincipalStatus, PurposeId};
 use worth_home::{CommitOutcome, HomeRecords};
 use worth_id::{BranchId, EntityId};
-use worth_query_decl::{Declares, Record, RowScope, WorthRecord};
+use worth_query_decl::{Declares, Record, WorthRecord};
 use worth_relational::{ConflictReason, Tx};
 use worth_value::{Timestamp, Value};
 
@@ -305,11 +305,7 @@ impl<P, const WRITE: bool> GovernanceTx<'_, P, WRITE> {
     }
 
     pub(super) fn durable(&self, name: &'static str) -> Result<HomeLayout, Error> {
-        let home = self.core.lowered.home(name)?;
-        if home.scope != RowScope::Home {
-            return Err(Error::unsupported(name, "a volatile row is never governed"));
-        }
-        Ok(home.clone())
+        Ok(super::records::durable(self.core, name)?.clone())
     }
 }
 

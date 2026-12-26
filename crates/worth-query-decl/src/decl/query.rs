@@ -1,12 +1,13 @@
 //! Queries: parameterized reads of one entity, filtered and ordered after
 //! disclosure.
 
-use worth_authz::{Ability, RowFilter, RowOrder, SortDirection};
+use worth_authz::{Ability, RowOrder, SortDirection};
 use worth_expr::{ExpressionType, IntegerType};
 use worth_value::{Value, ValueKind};
 
 use super::entity::{EntityDecl, WorthEntity};
 use crate::field::FieldType;
+use crate::filter::ExpressionFilter;
 use crate::{Error, FieldId, FieldRef};
 
 /// How a parameter compares with its field: the one comparison authz
@@ -186,7 +187,8 @@ impl QueryDecl {
         Self { select, ..self }
     }
 
-    /// Refuse assembly unless every call has an open ordered access path.
+    /// Refuse assembly unless an index narrows every call, by a parameter
+    /// or a constant the filter compares a field with.
     pub const fn require_index(self) -> Self {
         Self {
             require_index: true,
@@ -247,7 +249,10 @@ impl QueryDecl {
     }
 
     /// Admits the filter over `entity`'s fields, or refuses with the reason.
-    pub(crate) fn admit_filter(&self, entity: &EntityDecl) -> Result<Option<RowFilter>, Error> {
+    pub(crate) fn admit_filter(
+        &self,
+        entity: &EntityDecl,
+    ) -> Result<Option<ExpressionFilter>, Error> {
         let Some(source) = self.filter else {
             return Ok(None);
         };
@@ -256,7 +261,7 @@ impl QueryDecl {
             reason,
         };
         super::expression::admit_over(entity.field_decls(), source)
-            .map(|filter| Some(filter.into()))
+            .map(Some)
             .map_err(refuse)
     }
 }

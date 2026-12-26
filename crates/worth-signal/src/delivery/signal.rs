@@ -21,12 +21,8 @@ const AGAIN: u8 = 2;
 /// One atomic holds the whole state, so every raise and every finishing
 /// run is ordered in its single modification order: a raise either starts a
 /// run, or moves a run in progress to `AGAIN`, which that run observes when
-/// it tries to finish. No wake can fall between the two.
-#[derive(Clone)]
-pub struct DirtySignal(Arc<Signal<Callback>>);
-
-// Keep the callback and the atomic in one allocation, including for
-// rebuild-only subscribers with no retained data or delivery cursor.
+/// it tries to finish. No wake can fall between the two. The callback and
+/// the atomic share one allocation.
 pub(super) struct Signal<F: ?Sized> {
     state: AtomicU8,
     callback: F,
@@ -41,18 +37,6 @@ impl Drop for Unwinding<'_> {
         if let Some(state) = self.0 {
             state.store(IDLE, Ordering::Release);
         }
-    }
-}
-
-impl DirtySignal {
-    /// A callback for consumers that rebuild on invalidation alone.
-    pub fn new(callback: impl Fn() + Send + Sync + 'static) -> Self {
-        Self(Signal::new(callback))
-    }
-
-    /// Capture a wake now and notify after releasing the caller's locks.
-    pub fn wake(&self) -> Wakes {
-        Wakes(vec![self.0.clone()])
     }
 }
 

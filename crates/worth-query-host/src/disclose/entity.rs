@@ -60,19 +60,6 @@ pub(crate) fn disclose_scan(
     decode(selection, rows)
 }
 
-pub(crate) fn disclose_ordered(
-    view: &ReadView,
-    selection: (&EntityLayout, &[usize]),
-    key: SchemaAspectId,
-    ranges: &[(std::ops::Bound<Value>, std::ops::Bound<Value>)],
-    charge: Option<(&Work, ChargedBytes)>,
-) -> Result<Option<Vec<(RowRef, Slots)>>, Error> {
-    let aspects = aspects(selection)?;
-    view.ordered_fields(key, ranges, &aspects, charge)?
-        .map(|rows| decode(selection, rows))
-        .transpose()
-}
-
 fn aspects((layout, reads): (&EntityLayout, &[usize])) -> Result<Vec<SchemaAspectId>, Error> {
     reads.iter().map(|field| layout.aspect_of(*field)).collect()
 }

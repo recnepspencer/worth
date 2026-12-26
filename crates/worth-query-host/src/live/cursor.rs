@@ -218,7 +218,7 @@ impl LiveCursor {
                 } else if batch.lagged > 0 {
                     return;
                 } else {
-                    pending.extend(batch.changes.iter().map(|c| c.notice));
+                    pending.extend(batch.changes.iter().map(|c| **c));
                 }
                 if pending.len() > core.config.live_capacity.get() {
                     return;

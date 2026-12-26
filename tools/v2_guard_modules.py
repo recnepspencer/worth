@@ -19,7 +19,7 @@ _SIGNATURE = "named by a public signature the host calls; the host uses the valu
 _STORED_FIELD = "what a public `StoredCell` signature answers with; the host's compile-fail fences name them to prove no embedder constructs one"
 DEAD_EXPORT_ALLOW = {
     "worth-home": {
-        "LiveChange": _H2B, "CommitNote": _SIGNATURE,
+        "CommitNote": _SIGNATURE,
         "MergePreview": _SIGNATURE,
     },
     "worth-relational": {

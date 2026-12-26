@@ -203,7 +203,7 @@ impl Search<'_> {
 }
 
 /// Adds what moves the coverage of a page of `table` to `watch`.
-pub(crate) fn watched(
+pub(super) fn watched(
     lowered: &Lowered,
     table: TableId,
     mut watch: WatchFootprint,

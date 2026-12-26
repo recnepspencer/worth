@@ -10,7 +10,8 @@ use std::{
     },
     time::Duration,
 };
-use worth_home::ReplicaGrant;
+use worth_home::{ReplicaGrant, WorkLaneMask};
+use worth_signal::DeliveryCursor;
 use worth_value::{decode_admitted, encode_column, DecodeBudget};
 type Row = Option<Vec<Option<Option<Value>>>>;
 struct Pending {
@@ -30,13 +31,19 @@ pub(crate) struct Route {
     channel: Digest,
     connection: Digest,
     principal: EntityId,
-    wake: Box<dyn Fn() + Send + Sync>,
+    wake: Arc<dyn Fn() + Send + Sync>,
 }
 pub struct ReplicaConnection {
     core: Weak<Core>,
     route: Arc<Route>,
+    /// Wakes the connection once per publication it has not looked at yet.
+    published: DeliveryCursor<WorkLaneMask>,
 }
 impl<P> ReplicaSource<'_, P> {
+    /// `wake` runs when a reader asks this replica for a row, and on the
+    /// first publication after the connection was last checked: the log
+    /// reaches further, or its principal's authority moved. It should only
+    /// schedule a step that checks [`ReplicaConnection::current`] first.
     pub fn connect(
         &self,
         principal: EntityId,
@@ -44,28 +51,42 @@ impl<P> ReplicaSource<'_, P> {
         wake: impl Fn() + Send + Sync + 'static,
     ) -> Result<ReplicaConnection, Error> {
         self.authorize(principal)?;
+        let wake: Arc<dyn Fn() + Send + Sync> = Arc::new(wake);
+        let published = self.home.core.rel.work_revisions();
+        let publication = wake.clone();
+        published
+            .listen(move || publication())
+            .map_err(worth_relational::Error::Signal)?;
         let route = Arc::new(Route {
             lane: Mutex::default(),
             site: self.site.clone(),
             channel: self.channel(),
             connection,
             principal,
-            wake: Box::new(wake),
+            wake,
         });
         let core = &self.home.core;
         core.replica.lock()?.replace(&route, self.binding)?;
         Ok(ReplicaConnection {
             core: Arc::downgrade(core),
             route,
+            published,
         })
     }
 }
 impl ReplicaConnection {
+    /// Whether this connection may still ship. It first takes every
+    /// publication so far, so one landing after the check wakes again.
     pub fn current(&self) -> Result<bool, Error> {
+        self.take_published()?;
         let Some(core) = self.core.upgrade() else {
             return Ok(false);
         };
         Ok(self.route.current(&core))
+    }
+    fn take_published(&self) -> Result<(), Error> {
+        (self.published.changed()).map_err(worth_relational::Error::Signal)?;
+        Ok(())
     }
     /// Only a source-authenticated receipt on this active route can move
     /// placement. A status observation or peer-supplied offset cannot.
@@ -106,6 +127,7 @@ impl ReplicaConnection {
         if self.route.channel != source.channel() {
             return Err(Error::ReplicaRole);
         }
+        self.take_published()?;
         source.offer(self.route.principal, resume, Some(&self.route))
     }
 

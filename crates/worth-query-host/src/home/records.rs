@@ -1,9 +1,12 @@
 //! Program records and home entities use keyed global rows, read through
 //! one view's own root ([`worth_relational::ReadView::keyed_record`]).
 
+use worth_id::EntityId;
+use worth_query_decl::RowScope;
 use worth_relational::Tx;
 use worth_value::Value;
 
+use super::Core;
 use crate::schema::HomeLayout;
 use crate::Error;
 
@@ -15,6 +18,22 @@ pub(crate) fn corrupt(what: &'static str) -> Error {
 /// The space program keyed records of `home` live in.
 pub(crate) fn program_space(home: &HomeLayout) -> String {
     format!("worth.record.{}", home.name)
+}
+
+/// The layout of record `name`, refused when its rows are volatile.
+pub(super) fn durable<'c>(core: &'c Core, name: &'static str) -> Result<&'c HomeLayout, Error> {
+    let home = core.lowered.home(name)?;
+    if home.scope != RowScope::Home {
+        return Err(Error::unsupported(name, "a volatile row is never governed"));
+    }
+    Ok(home)
+}
+
+/// The home row keyed record `key` of `name` is stored under.
+pub(crate) fn record_of(core: &Core, name: &'static str, key: &[Value]) -> Result<EntityId, Error> {
+    let home = durable(core, name)?;
+    let key = home.key_bytes(key)?;
+    Ok(worth_relational::record_id(&program_space(home), &key))
 }
 
 /// Keyed record `key` of `home` as `tx` leaves it; the read joins its

@@ -128,6 +128,7 @@ mod suite {
     mod pinned_revocation;
     mod placed_occurrences;
     mod placed_principals;
+    mod planned_queries;
     mod posture_isolation;
     mod prefix_and_open_ranges;
     mod preview_publish;

@@ -1,16 +1,16 @@
 //! Hits and coverage are disclosed and released under one fence.
-use super::coverage::{corrupt, coverage};
+use super::coverage::{corrupt, coverage, watched};
 use super::{Gap, PinnedSnapshot, PreviewSnapshot};
 use crate::{
-    disclose::{candidates, decode, Slots},
-    schema::{IndexPlan, Lowered, Predicate, Settling},
+    disclose::{candidates, decode, disclose_fields, Slots},
+    schema::{EntityLayout, IndexPlan, Lowered, Predicate, Settling},
     DisclosedEntity, Error, IndexProbe,
 };
 use worth_id::EntityId;
 use worth_query_decl::{
     Declares, Disclosed, FieldRef, FieldType, Index, SettledRef, WorthIndex, WorthSettledRow,
 };
-use worth_relational::ReadView;
+use worth_relational::{ReadView, WatchFootprint};
 use worth_value::Value;
 
 pub struct SettledView<R: WorthSettledRow> {
@@ -113,6 +113,79 @@ pub(super) fn partitioned<'l>(
     Ok(Some((by, side.ok_or_else(refused)?, *key)))
 }
 
+/// One partition of a settled index, as one probe asks for it.
+pub(crate) struct Partition<'l> {
+    lowered: &'l Lowered,
+    layout: &'l EntityLayout,
+    by: &'l Settling,
+    side: usize,
+    key: EntityId,
+    predicate: Predicate,
+}
+
+impl<'l> Partition<'l> {
+    pub(crate) fn of(
+        lowered: &'l Lowered,
+        name: &'static str,
+        probe: &IndexProbe,
+    ) -> Result<Self, Error> {
+        let index = lowered.index(name)?;
+        let (by, side, key) =
+            partitioned(lowered, name, probe)?.ok_or(Error::Undeclared { name })?;
+        Ok(Self {
+            lowered,
+            layout: lowered.layout(index.table)?,
+            by,
+            side,
+            key,
+            predicate: Predicate::new(name, index.plan, probe)?,
+        })
+    }
+
+    /// The fields read of the settled rows themselves.
+    pub(crate) fn rows_watched(&self) -> WatchFootprint {
+        (self.layout.slots.iter()).fold(WatchFootprint::new(), |watch, slot| {
+            watch.with(self.layout.table, slot.aspect)
+        })
+    }
+
+    /// What moves a page: settled rows meeting the probed area, and every
+    /// row its coverage is decided from. An undecided row has no area, so
+    /// routing passes it on whatever the selector says.
+    pub(crate) fn watched(&self) -> WatchFootprint {
+        let watch = watched(self.lowered, self.layout.table, self.rows_watched());
+        match self.predicate.selector() {
+            Some(area) => watch.select(self.layout.table, area),
+            None => watch,
+        }
+    }
+
+    /// The hits among `rows`, or among every candidate, and all the gaps.
+    pub(crate) fn page<R: WorthSettledRow>(
+        &self,
+        view: &ReadView,
+        rows: Option<&[EntityId]>,
+    ) -> Result<SettledPage<R>, Error> {
+        let every: Vec<_> = (0..self.layout.slots.len()).collect();
+        let selection = (self.layout, every.as_slice());
+        let found = match rows {
+            Some(rows) => disclose_fields(view, selection, rows)?,
+            None => {
+                let fields = self.layout.field_aspects();
+                decode(selection, candidates(view, &self.predicate, &fields)?)?
+            }
+        };
+        let hits = found.into_iter().filter_map(|(row, slots)| {
+            let id = row.entity();
+            let row = DisclosedEntity::<()>::new(id, slots);
+            row.matches(&self.predicate)
+                .then(|| (id, row.slots().clone()))
+        });
+        let gaps = coverage(view, self.lowered, (self.by.table, &[self.side], self.key))?;
+        SettledPage::disclosed(view, self.by, hits.collect(), gaps)
+    }
+}
+
 impl<P> PinnedSnapshot<P> {
     pub fn settled<I: WorthIndex<On: WorthSettledRow>>(
         &self,
@@ -122,25 +195,8 @@ impl<P> PinnedSnapshot<P> {
         P: Declares<Index, I>,
     {
         let pin = self.pinned();
-        let name = I::INDEX.name();
-        let index = pin.core.lowered.index(name)?;
-        let layout = pin.core.lowered.layout(index.table)?;
-        let lowered = &pin.core.lowered;
-        let (by, side, key) =
-            partitioned(lowered, name, probe)?.ok_or(Error::Undeclared { name })?;
-        let predicate = Predicate::new(name, index.plan, probe)?;
-        let fields = layout.field_aspects();
-        let every: Vec<_> = (0..layout.slots.len()).collect();
-        pin.read(|view| {
-            let hits = decode((layout, &every), candidates(view, &predicate, &fields)?)?;
-            let rows = hits.into_iter().filter_map(|(row, slots)| {
-                let id = row.entity();
-                let row = DisclosedEntity::<()>::new(id, slots);
-                row.matches(&predicate).then(|| (id, row.slots().clone()))
-            });
-            let gaps = coverage(view, lowered, (by.table, &[side], key))?;
-            SettledPage::disclosed(view, by, rows.collect(), gaps)
-        })
+        let partition = Partition::of(&pin.core.lowered, I::INDEX.name(), probe)?;
+        pin.read(|view| partition.page(view, None))
     }
 }
 

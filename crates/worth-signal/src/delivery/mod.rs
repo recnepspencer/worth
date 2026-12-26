@@ -12,5 +12,5 @@ mod signal;
 pub use shared::{DeliveryCursor, SharedWindow};
 mod window;
 
-pub use signal::{DirtySignal, Wakes};
+pub use signal::Wakes;
 pub use window::{Delivery, DeliveryWindow, SubscriberId};

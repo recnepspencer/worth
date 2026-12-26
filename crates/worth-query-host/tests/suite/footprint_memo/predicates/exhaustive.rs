@@ -315,7 +315,7 @@ fn exhaustive_order_matches_authenticated_pages_with_ties_and_hidden_rows() {
 }
 
 #[test]
-fn exhaustive_query_projects_each_candidate_once_across_two_hundred_pages() {
+fn a_page_projects_only_its_rows_and_an_exhaustive_query_each_candidate_once() {
     let home = open(&RamDisk::new());
     let editor = home.session(principal(&home, "editor", EDITOR)).unwrap();
     edit(&editor, |d| {
@@ -327,8 +327,8 @@ fn exhaustive_query_projects_each_candidate_once_across_two_hundred_pages() {
     let pin = editor.pin().unwrap();
     let query = || Low { ceiling: 400 };
     assert_eq!(pin.query(query()).unwrap().rows().len(), 2);
-    let one_scan = pin.rows_projected();
-    assert_eq!(one_scan, 400);
+    let one_page = pin.rows_projected();
+    assert_eq!(one_page, 3, "the page's two rows and the one after them");
     assert_eq!(pin.query_all(query()).unwrap().len(), 400);
-    assert_eq!(pin.rows_projected() - one_scan, one_scan);
+    assert_eq!(pin.rows_projected() - one_page, 400);
 }

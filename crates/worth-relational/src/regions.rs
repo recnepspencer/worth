@@ -69,7 +69,8 @@ pub(crate) enum Extent {
     Keys(Value, Value),
     Point(Value),
     Gap(KeyRange),
-    First(KeyRange, bool, Option<(Vec<u8>, EntityId)>),
+    /// Boxed, since a watched range holds no answer.
+    First(KeyRange, bool, Option<Box<(Vec<u8>, EntityId)>>),
     /// Exact corners inside one partition key, empty for an unkeyed grid.
     Box(CornerBits, Vec<u8>),
     /// A row under every key, or any of them. Only ordered edits ask.
@@ -84,7 +85,8 @@ pub(crate) enum Extent {
 pub struct RowRegion {
     pub(crate) lane: Lane,
     pub(crate) limit: u64,
-    pub(crate) predecessor: Option<EntityId>,
+    /// Boxed, since few probes name one and a watched region never does.
+    pub(crate) predecessor: Option<Box<EntityId>>,
     pub(crate) extent: Extent,
 }
 
@@ -118,7 +120,12 @@ pub(crate) fn in_scope(
 /// Whether `image` lies in the part of the index `region` was limited to.
 pub(crate) fn in_reach(image: &RowImage, region: &RowRegion) -> bool {
     image.lane == region.lane
-        && in_scope((image.rank, image.root), region.limit, region.predecessor).is_some()
+        && in_scope(
+            (image.rank, image.root),
+            region.limit,
+            region.predecessor.as_deref().copied(),
+        )
+        .is_some()
 }
 
 pub(crate) fn holds(image: &RowImage, region: &RowRegion) -> bool {
@@ -144,7 +151,7 @@ pub(crate) fn holds(image: &RowImage, region: &RowRegion) -> bool {
                 // A later row at the winning key is not the answer.
                 range.contains(key)
                     && !hit
-                        .as_ref()
+                        .as_deref()
                         .is_some_and(|(won, winner)| key == won && image.row > *winner)
             }
             (

@@ -24,7 +24,9 @@ mod fold;
 mod grouped;
 mod page;
 mod ranked;
+mod record;
 mod reduce;
+mod relayed;
 mod settled;
 pub use settled::{LiveSettled, SettledDelta};
 
@@ -33,13 +35,15 @@ use worth_signal::{Temporal, Tick, TickSpan};
 
 pub use changes::Changes;
 pub use commits::CommitWatch;
-pub use controller::{ImmediatePages, LiveStreamController};
+pub use controller::LiveStreamController;
 pub(crate) use cursor::LiveCursor;
 pub use cursor::LiveDelivery;
 pub use delta::{FieldPatch, RowDelta};
 pub use grouped::{GroupBy, GroupDelta, GroupFrame, Grouped};
 pub use page::{Folded, Live, PageFrame, Paged, Unfolded};
+pub use record::RecordWatch;
 pub use reduce::Aggregate;
+pub use relayed::RelayedPage;
 
 /// What one poll of a live handle delivered.
 #[derive(Clone, Debug, Eq, PartialEq)]

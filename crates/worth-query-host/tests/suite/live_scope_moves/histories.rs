@@ -7,13 +7,15 @@
 //! `WORTH_MOVE_SEEDS` sets how many histories run and `WORTH_MOVE_BASE`
 //! the first seed.
 
+use std::sync::Arc;
+
 use worth_query_decl::EntityRef;
 use worth_query_host::{
     BranchId, Cursor, EntityId, Grant, GrantTarget, Rights, ScopeKey, Session, MAIN,
 };
 
 use super::super::fixture::VIEWER;
-use super::views::{changes, immediate, Source, View};
+use super::views::{changes, relayed, Source, View};
 use super::{
     item, shown, visible, world, Item, Kind, Moves, World, CLEARED, CODES, DENIED, HIDDEN, LIMIT,
     SEEN,
@@ -83,9 +85,9 @@ impl Readers {
         let (roaming, fixed) = (session(), session());
         let mut following = Source::Session(&roaming).views(code);
         following.push(changes(&roaming));
-        let streams = fixed.live_streams().unwrap();
+        let streams = Arc::new(fixed.live_streams().unwrap());
         let mut shared = Source::Shared(&streams).views(code);
-        shared.push(immediate(&streams).unwrap());
+        shared.push(relayed(&streams).unwrap());
         Self {
             roaming,
             fixed,

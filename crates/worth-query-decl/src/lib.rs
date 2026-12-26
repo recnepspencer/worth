@@ -81,10 +81,11 @@ pub use naming::{WorthNameDiscriminator, WorthNameRole};
 pub use observed::{ObservedChannelDecl, WorthObservedChannel};
 pub use program::{
     Action, Behind, Declares, DetailField, DetailOf, DetailPayload, Detailed, Direction, Effect,
-    EndRef, Entity, FaceOf, Index, JoinEnd, Listed, Listing, Naming, NoDetail, Observed, OpenOf,
-    PairDecl, PairProducer, PathDecl, PathProducer, Place, Producer, ProgramDecl, ProgramParts,
-    Query, Record, Relation, Rule, Settled, SettledDecl, SettledKey, SettledRef, WorthPairProducer,
-    WorthPathProducer, WorthProgram, WorthSettledRow,
+    EndRef, Entity, FaceOf, Index, IndexListing, JoinEnd, Listed, ListedOrder, Listing, Naming,
+    NoDetail, Observed, OpenOf, PairDecl, PairProducer, PathDecl, PathProducer, Place, Producer,
+    ProgramDecl, ProgramParts, Query, QueryAccess, QueryAccessPlan, QueryBound, QuerySource,
+    Record, Relation, Rule, Settled, SettledDecl, SettledKey, SettledRef, ValueRange,
+    WorthPairProducer, WorthPathProducer, WorthProgram, WorthSettledRow,
 };
 pub use row::{
     disclosed_slot, Disclosed, FieldDecl, FieldId, FieldRef, RowField, RowSlots, Seal, Sealed,

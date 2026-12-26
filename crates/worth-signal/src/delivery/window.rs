@@ -1,7 +1,6 @@
 //! The window: a verified ring of retained items and each subscriber's
 //! cursor into it.
 
-use std::collections::BTreeMap;
 use std::num::NonZeroUsize;
 use std::sync::Arc;
 
@@ -39,6 +38,14 @@ struct Retained<T> {
     bytes: u64,
 }
 
+/// A window's byte bound and the charged bytes held under it.
+struct ByteBound {
+    max: u64,
+    /// Exact: the sum of up to `capacity` charges of up to `u64::MAX` each
+    /// fits, so neither the bound check nor eviction drifts.
+    held: u128,
+}
+
 /// A bounded window of published items. Owned by its publisher; share it
 /// as the embedding requires.
 ///
@@ -52,11 +59,9 @@ struct Retained<T> {
 pub struct DeliveryWindow<T> {
     ring: Ring,
     slots: Vec<Option<Retained<T>>>,
-    max_bytes: Option<u64>,
-    /// Exact: the sum of up to `capacity` charges of up to `u64::MAX` each
-    /// fits, so neither the bound check nor eviction drifts.
-    retained_bytes: u128,
-    subscribers: BTreeMap<u64, Subscriber>,
+    byte_bound: Option<Box<ByteBound>>,
+    /// Ascending by id, which only grows. Most windows have one reader.
+    subscribers: Vec<(u64, Subscriber)>,
     next_subscriber: u64,
     armed: Vec<Arc<Signal<Callback>>>,
 }
@@ -66,9 +71,8 @@ impl<T> DeliveryWindow<T> {
         Self {
             ring: ring_new(worth_id::usize_to_u64(capacity.get())),
             slots: Vec::new(),
-            max_bytes: None,
-            retained_bytes: 0,
-            subscribers: BTreeMap::new(),
+            byte_bound: None,
+            subscribers: Vec::new(),
             next_subscriber: 0,
             armed: Vec::new(),
         }
@@ -78,7 +82,10 @@ impl<T> DeliveryWindow<T> {
     /// well as at most `capacity` items. Set it before publishing.
     #[must_use]
     pub fn with_max_bytes(mut self, max_bytes: ChargedBytes) -> Self {
-        self.max_bytes = Some(max_bytes.get());
+        self.byte_bound = Some(Box::new(ByteBound {
+            max: max_bytes.get(),
+            held: self.charged(),
+        }));
         self
     }
 
@@ -88,13 +95,22 @@ impl<T> DeliveryWindow<T> {
 
     /// The byte bound, when one is set.
     pub fn max_bytes(&self) -> Option<ChargedBytes> {
-        self.max_bytes.map(ChargedBytes::new)
+        let bound = self.byte_bound.as_ref();
+        bound.map(|bound| ChargedBytes::new(bound.max))
     }
 
     /// The charged bytes of every retained item, saturating at
     /// `u64::MAX` for an unbounded window holding more.
     pub fn retained_bytes(&self) -> ChargedBytes {
-        ChargedBytes::new(u64::try_from(self.retained_bytes).unwrap_or(u64::MAX))
+        let bound = self.byte_bound.as_ref();
+        let held = bound.map_or_else(|| self.charged(), |bound| bound.held);
+        ChargedBytes::new(u64::try_from(held).unwrap_or(u64::MAX))
+    }
+
+    /// The charged bytes, summed over every retained item.
+    fn charged(&self) -> u128 {
+        let retained = self.slots.iter().flatten();
+        retained.map(|item| u128::from(item.bytes)).sum()
     }
 
     /// How many items are retained.
@@ -114,8 +130,8 @@ impl<T> DeliveryWindow<T> {
     }
 
     pub(super) fn pending(&self, subscriber: SubscriberId) -> bool {
-        let state = self.subscribers.get(&subscriber.0);
-        state.is_some_and(|state| state.cursor != self.ring.next)
+        let state = self.find(subscriber);
+        state.is_ok_and(|state| state.cursor != self.ring.next)
     }
 
     pub(super) fn observed(&self) -> bool {
@@ -126,24 +142,21 @@ impl<T> DeliveryWindow<T> {
     pub fn subscribe(&mut self) -> SubscriberId {
         let id = self.next_subscriber;
         self.next_subscriber += 1;
-        self.subscribers.insert(
-            id,
-            Subscriber {
-                cursor: self.ring.next,
-                signal: None,
-                armed_at: None,
-            },
-        );
+        if self.subscribers.is_empty() {
+            self.subscribers.reserve_exact(1);
+        }
+        let state = Subscriber {
+            cursor: self.ring.next,
+            signal: None,
+            armed_at: None,
+        };
+        self.subscribers.push((id, state));
         SubscriberId(id)
     }
 
     pub fn unsubscribe(&mut self, subscriber: SubscriberId) -> Result<(), Error> {
-        let state = self
-            .subscribers
-            .remove(&subscriber.0)
-            .ok_or(Error::UnknownSubscriber {
-                subscriber: subscriber.0,
-            })?;
+        let at = self.position(subscriber)?;
+        let (_, state) = self.subscribers.remove(at);
         self.disarm(state.signal.as_ref());
         Ok(())
     }
@@ -153,12 +166,7 @@ impl<T> DeliveryWindow<T> {
     /// untouched. Notify after unlocking. Keeping the returned wakes alive
     /// across replacement or removal also defers the old callback's drop.
     pub fn wake(&self, subscriber: SubscriberId) -> Result<Wakes, Error> {
-        let state = self
-            .subscribers
-            .get(&subscriber.0)
-            .ok_or(Error::UnknownSubscriber {
-                subscriber: subscriber.0,
-            })?;
+        let state = self.find(subscriber)?;
         Ok(Wakes(state.signal.iter().cloned().collect()))
     }
 
@@ -185,7 +193,7 @@ impl<T> DeliveryWindow<T> {
         let caught_up = state.cursor == next;
         self.disarm(old.as_ref());
         if caught_up {
-            self.arm(subscriber.0);
+            self.arm(subscriber);
         }
         Ok(())
     }
@@ -225,7 +233,9 @@ impl<T> DeliveryWindow<T> {
                     item,
                     bytes: bytes.get(),
                 });
-                self.retained_bytes += u128::from(bytes.get());
+                if let Some(bound) = &mut self.byte_bound {
+                    bound.held += u128::from(bytes.get());
+                }
             }
         }
         (Wakes(std::mem::take(&mut self.armed)), retired)
@@ -253,11 +263,11 @@ impl<T> DeliveryWindow<T> {
     /// byte bound: the oldest first, then the new item itself if it alone
     /// passes the bound.
     fn retired_by(&self, incoming: u64) -> u64 {
-        let Some(max_bytes) = self.max_bytes else {
+        let Some(bound) = self.byte_bound.as_deref() else {
             return 0;
         };
-        let (ring, max_bytes) = (self.ring, u128::from(max_bytes));
-        let mut held = self.retained_bytes + u128::from(incoming);
+        let (ring, max_bytes) = (self.ring, u128::from(bound.max));
+        let mut held = bound.held + u128::from(incoming);
         let mut seq = ring.oldest;
         if ring.next - ring.oldest == ring.capacity {
             held -= u128::from(self.bytes_at(seq));
@@ -286,7 +296,9 @@ impl<T> DeliveryWindow<T> {
         for seq in before.oldest..until {
             let slot = self.slots.get_mut(ring_slot(before, seq));
             if let Some(retained) = slot.and_then(Option::take) {
-                self.retained_bytes -= u128::from(retained.bytes);
+                if let Some(bound) = &mut self.byte_bound {
+                    bound.held -= u128::from(retained.bytes);
+                }
                 retired = Some(retained.item);
             }
         }
@@ -312,14 +324,30 @@ impl<T> DeliveryWindow<T> {
             })
             .collect();
         self.subscriber(subscriber)?.cursor = ring.next;
-        self.arm(subscriber.0);
+        self.arm(subscriber);
         Ok(Delivery::Items(items))
     }
 
     fn subscriber(&mut self, subscriber: SubscriberId) -> Result<&mut Subscriber, Error> {
+        let at = self.position(subscriber)?;
+        let held = self.subscribers.get_mut(at).map(|(_, state)| state);
+        held.ok_or(Error::UnknownSubscriber {
+            subscriber: subscriber.0,
+        })
+    }
+
+    fn find(&self, subscriber: SubscriberId) -> Result<&Subscriber, Error> {
+        let at = self.position(subscriber)?;
+        let held = self.subscribers.get(at).map(|(_, state)| state);
+        held.ok_or(Error::UnknownSubscriber {
+            subscriber: subscriber.0,
+        })
+    }
+
+    fn position(&self, subscriber: SubscriberId) -> Result<usize, Error> {
         self.subscribers
-            .get_mut(&subscriber.0)
-            .ok_or(Error::UnknownSubscriber {
+            .binary_search_by_key(&subscriber.0, |(id, _)| *id)
+            .map_err(|_| Error::UnknownSubscriber {
                 subscriber: subscriber.0,
             })
     }
@@ -332,9 +360,9 @@ impl<T> DeliveryWindow<T> {
     }
 
     /// Owes `subscriber` a wake at the next publish, once.
-    fn arm(&mut self, subscriber: u64) {
+    fn arm(&mut self, subscriber: SubscriberId) {
         let next = self.ring.next;
-        let Some(state) = self.subscribers.get_mut(&subscriber) else {
+        let Ok(state) = self.subscriber(subscriber) else {
             return;
         };
         if state.armed_at == Some(next) {
@@ -342,7 +370,11 @@ impl<T> DeliveryWindow<T> {
         }
         if let Some(signal) = &state.signal {
             state.armed_at = Some(next);
-            self.armed.push(signal.clone());
+            let signal = signal.clone();
+            if self.armed.capacity() == 0 {
+                self.armed.reserve_exact(1);
+            }
+            self.armed.push(signal);
         }
     }
 }
