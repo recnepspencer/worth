@@ -12,6 +12,7 @@ use crate::graph::bounds::{GraphKey, GraphRow, GraphStore, GraphValue};
 use crate::graph::dependency::Dep;
 use crate::graph::hot::ChangeStamps;
 use crate::graph::node::{EvaluationMode, NodeId};
+use crate::graph::regions::CrossingEvidence;
 use crate::graph::settled::{SettledNode, SettledParts, SettledRead};
 use crate::graph::settled_acyclic::acyclic;
 use crate::graph::source::SourceId;
@@ -326,6 +327,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
                 slot.evaluated = true;
                 slot.held = false;
                 slot.recompute = false;
+                slot.crossings = CrossingEvidence::hydrated(&slot.deps.targets);
             }
             if let Some(hot) = self.branch.hot.get_mut(node) {
                 hot.stamps = ChangeStamps {

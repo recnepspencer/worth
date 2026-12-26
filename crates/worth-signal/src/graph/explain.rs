@@ -98,8 +98,8 @@ pub enum Cause<K, G: RegionLaw = NoRegions> {
         high: K,
         at: Stamp,
     },
-    /// No stamped read changed as late as the output did: a row crossed
-    /// this region, the last the node read.
+    /// A row crossed this region at `at`, and no stamped read explains the
+    /// output better.
     Region {
         source: SourceId,
         region: Arc<G::Region>,
@@ -185,10 +185,8 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
         }
         chain.push(Cause::Node { node: id, at });
         let mut newest: Option<(Dep<K, G>, Stamp)> = None;
-        let mut crossed = None;
         for dep in slot.deps.observed() {
-            if let Dep::Region { source, region } = &*dep {
-                crossed = Some((SourceId::new(*source), Arc::clone(region)));
+            if matches!(&*dep, Dep::Region { .. }) {
                 continue;
             }
             let changed = self.changed_at(&dep)?;
@@ -196,15 +194,26 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
                 newest = Some((dep.into_owned(), changed));
             }
         }
-        if let Some((source, region)) = crossed
-            && newest.as_ref().is_none_or(|(_, changed)| *changed < at)
+        // A read that changed after the output did cannot have changed it.
+        let evidence = slot.crossings.as_deref();
+        if let Some(crossed) = evidence.and_then(|kept| kept.published.as_ref())
+            && (newest.as_ref()).is_none_or(|(_, seen)| *seen < crossed.at || *seen > at)
         {
-            chain.push(Cause::Region { source, region, at });
+            chain.push(Cause::Region {
+                source: crossed.source,
+                region: Arc::clone(&crossed.region),
+                at: crossed.at,
+            });
             return Ok(None);
         }
         let Some((newest, changed)) = newest else {
             return Ok(None);
         };
+        // An older read may not be what changed an output whose crossings
+        // this graph never saw.
+        if evidence.is_some_and(|kept| kept.unseen) && changed < at {
+            return Ok(None);
+        }
         // An async node that changed after everything it read changed by a
         // result or the clock, not by a read.
         if self.branch.obligations.get(node).is_some() && changed < at {

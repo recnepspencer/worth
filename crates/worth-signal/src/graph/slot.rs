@@ -4,6 +4,7 @@
 //! [`Hot`](super::hot::Hot). What the node is lives in the schema.
 
 use super::recorded::Recorded;
+use super::regions::Crossings;
 use crate::time::{TemporalState, Tick};
 use worth_ptree::RegionLaw;
 
@@ -34,6 +35,8 @@ pub(crate) struct Slot<K, V, G: RegionLaw> {
     /// taken over by a producer, an upstream changed again at the revision
     /// it last changed at). Only a dirty node carries it.
     pub(crate) recompute: bool,
+    /// Which region crossings the output changed for, or is yet to.
+    pub(super) crossings: Crossings<G>,
     /// How many times this slot was vacated by a removal.
     pub(crate) generation: u32,
     /// A removal vacated the slot and no node has taken it since.
@@ -98,6 +101,7 @@ impl<K, V, G: RegionLaw> Slot<K, V, G> {
             deps: Vec::new().into(),
             held: false,
             recompute: false,
+            crossings: None,
             generation: 0,
             vacated: false,
         }

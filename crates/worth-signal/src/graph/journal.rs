@@ -13,6 +13,7 @@ use std::sync::Arc;
 use worth_ptree::RegionLaw;
 
 use super::recorded::Recorded;
+use super::regions::Crossings;
 use crate::graph::bounds::{GraphKey, GraphRow, GraphStore, GraphValue};
 use crate::graph::branch::Scratch;
 use crate::graph::hot::Hot;
@@ -29,6 +30,7 @@ pub(crate) struct Undo<K, V, G: RegionLaw> {
     evaluated: bool,
     held: bool,
     recompute: bool,
+    crossings: Crossings<G>,
     timing: TemporalState,
     wake: Option<Tick>,
     marked: bool,
@@ -100,6 +102,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
             evaluated: slot.evaluated,
             held: slot.held,
             recompute: slot.recompute,
+            crossings: slot.crossings.clone(),
             timing: slot.timing(),
             wake: slot.wake(),
             marked: self.branch.marks[node],
@@ -156,6 +159,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
             slot.evaluated = undo.evaluated;
             slot.held = undo.held;
             slot.recompute = undo.recompute;
+            slot.crossings = undo.crossings;
             if slot.timing() != undo.timing {
                 slot.gates().timing = undo.timing;
             }

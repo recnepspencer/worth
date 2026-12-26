@@ -9,6 +9,7 @@
 use std::convert::Infallible;
 use std::sync::Arc;
 
+use worth_id::Stamp;
 use worth_ptree::{Crossing, HeapNodeStore, RegionEdit, RegionIndex, RegionLaw};
 
 use crate::graph::bounds::{GraphKey, GraphRow, GraphStore, GraphValue};
@@ -107,6 +108,82 @@ pub(super) fn no_readers<G: RegionLaw>() -> RegionReaders<G> {
     RegionIndex::new(HeapNodeStore::new())
 }
 
+/// A region a row crossed, and the commit that moved the row.
+#[derive(Debug)]
+pub(super) struct RegionCrossing<G: RegionLaw> {
+    pub(super) source: SourceId,
+    pub(super) region: Arc<G::Region>,
+    pub(super) at: Stamp,
+}
+
+/// The crossings behind one node's output. Only [`Graph::cross`] finds one,
+/// so an explanation never infers a crossing from what the node read.
+#[derive(Clone)]
+pub(super) struct CrossingEvidence<G: RegionLaw> {
+    /// The newest crossing the node has not recomputed for.
+    owed: Option<Arc<RegionCrossing<G>>>,
+    /// The crossing its output last changed for, if it changed for one.
+    pub(super) published: Option<Arc<RegionCrossing<G>>>,
+    /// The output was settled elsewhere, by an evaluation whose crossings
+    /// this graph never saw.
+    pub(super) unseen: bool,
+}
+
+/// One pointer in every slot, absent until there is evidence to keep.
+pub(super) type Crossings<G> = Option<Arc<CrossingEvidence<G>>>;
+
+impl<G: RegionLaw> CrossingEvidence<G> {
+    /// The evidence of an output taken over from an exported graph.
+    pub(super) fn hydrated<K>(deps: &[Dep<K, G>]) -> Crossings<G> {
+        let reads_region = deps.iter().any(|dep| matches!(dep, Dep::Region { .. }));
+        reads_region.then(|| {
+            Arc::new(Self {
+                owed: None,
+                published: None,
+                unseen: true,
+            })
+        })
+    }
+
+    /// Owes `source` and `region`, crossed at `at`, to the next output. The
+    /// first crossing of a commit stands for all of them.
+    fn owe(kept: &mut Crossings<G>, source: usize, region: &Arc<G::Region>, at: Stamp) {
+        let before = kept.as_deref();
+        let owed = before.and_then(|kept| kept.owed.as_ref());
+        if owed.is_some_and(|owed| owed.at >= at) {
+            return;
+        }
+        *kept = Some(Arc::new(Self {
+            owed: Some(Arc::new(RegionCrossing {
+                source: SourceId::new(source),
+                region: Arc::clone(region),
+                at,
+            })),
+            published: before.and_then(|kept| kept.published.clone()),
+            unseen: before.is_some_and(|kept| kept.unseen),
+        }));
+    }
+
+    /// The output changed: whatever is owed is what it changed for.
+    pub(super) fn publish(kept: &mut Crossings<G>) {
+        let owed = kept.as_ref().and_then(|kept| kept.owed.clone());
+        *kept = owed.map(|owed| {
+            Arc::new(Self {
+                owed: Some(Arc::clone(&owed)),
+                published: Some(owed),
+                unseen: false,
+            })
+        });
+    }
+
+    /// The node recomputed, whether or not its output changed.
+    pub(super) fn discharge(kept: &mut Crossings<G>) {
+        if let Some(kept) = kept.as_mut().filter(|kept| kept.owed.is_some()) {
+            Arc::make_mut(kept).owed = None;
+        }
+    }
+}
+
 /// A read a commit crossed, and its region.
 pub(crate) type CrossedRead<G> = (NodeId, Arc<<G as RegionLaw>::Region>);
 
@@ -126,7 +203,8 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
     }
 
     /// Makes every reader whose region one of `crossings` crossed recompute,
-    /// seeds it, and answers each crossed read once.
+    /// seeds it, and answers each crossed read once. A reader keeps the first
+    /// region it read that this commit crossed, to explain its next output.
     pub(super) fn cross(
         &mut self,
         crossings: Vec<(SourceId, Vec<Crossing<G>>)>,
@@ -142,6 +220,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
                 }
             }
         }
+        let at = self.branch.revision;
         let mut crossed = Vec::with_capacity(reads.len());
         for (node, ordinal) in reads {
             let id = self.id(node);
@@ -150,8 +229,9 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
                 continue;
             };
             slot.recompute = true;
-            let at = worth_id::u32_to_usize(ordinal);
-            if let Some(Dep::Region { region, .. }) = slot.deps.targets.get(at) {
+            let read = slot.deps.targets.get(worth_id::u32_to_usize(ordinal));
+            if let Some(Dep::Region { source, region }) = read {
+                CrossingEvidence::owe(&mut slot.crossings, *source, region, at);
                 crossed.push((id, Arc::clone(region)));
             }
             if seeds.last() != Some(&node) {
