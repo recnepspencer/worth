@@ -18,7 +18,7 @@ impl Unproduced {
 }
 
 impl DerivedReads<'_, '_> {
-    fn path_access(&mut self) -> Result<(), Unproduced> {
+    pub(super) fn witnessed_access(&mut self) -> Result<(), Unproduced> {
         if !self
             .schema
             .producer(self.output)
@@ -34,7 +34,7 @@ impl DerivedReads<'_, '_> {
         entity: EntityId,
         aspect: SchemaAspectId,
     ) -> Result<Option<Arc<[Value]>>, Unproduced> {
-        self.path_access()?;
+        self.witnessed_access()?;
         let allowed = self
             .schema
             .producer(self.output)
@@ -45,10 +45,10 @@ impl DerivedReads<'_, '_> {
         if !allowed && entity != self.subject {
             return Err(self.undisclosed_link());
         }
-        self.path_value(entity, aspect)
+        self.witnessed_value(entity, aspect)
     }
 
-    fn path_value(
+    pub(super) fn witnessed_value(
         &mut self,
         entity: EntityId,
         aspect: SchemaAspectId,
@@ -61,6 +61,15 @@ impl DerivedReads<'_, '_> {
         {
             return Err(self.undisclosed_link());
         }
+        self.stored_field(entity, aspect)
+    }
+
+    /// Reads a field its caller admitted.
+    pub(super) fn stored_field(
+        &mut self,
+        entity: EntityId,
+        aspect: SchemaAspectId,
+    ) -> Result<Option<Arc<[Value]>>, Unproduced> {
         let Some(place) = self.placement(entity)? else {
             return Ok(None);
         };
@@ -75,7 +84,7 @@ impl DerivedReads<'_, '_> {
         from: EntityId,
         input: crate::schema::LinkedInput,
     ) -> Result<Option<Value>, Unproduced> {
-        self.path_access()?;
+        self.witnessed_access()?;
         if !self.schema.declares_input(self.output, input)
             || input.back.is_some()
             || !self
@@ -89,7 +98,7 @@ impl DerivedReads<'_, '_> {
             return Ok(None);
         };
         Ok(self
-            .path_value(target, input.field)?
+            .witnessed_value(target, input.field)?
             .and_then(|cell| cell.first().cloned()))
     }
     pub fn path_inner(
@@ -145,6 +154,16 @@ impl DerivedReads<'_, '_> {
         } else {
             None
         };
+        self.region(owner, aspect, query)
+    }
+
+    /// The rows of one region, from `owner`'s lane or the whole index.
+    pub(super) fn region(
+        &mut self,
+        owner: Option<EntityId>,
+        aspect: SchemaAspectId,
+        query: IndexQuery,
+    ) -> Result<Vec<EntityId>, Unproduced> {
         let mut ids = Vec::new();
         let Some(probe) = self.probe.as_mut() else {
             return Err(self.undisclosed_link());
@@ -160,7 +179,7 @@ impl DerivedReads<'_, '_> {
             if let crate::Error::Store(fault) = e {
                 self.unavailable(std::sync::Arc::new(fault))
             } else {
-                self.refuse_standing("invalid path membership probe")
+                self.refuse_standing("invalid index region")
             }
         })?;
         let read = self.reads.region(self.source, region);
@@ -172,19 +191,15 @@ impl DerivedReads<'_, '_> {
 use worth_value::InlineBytes;
 impl DerivedReads<'_, '_> {
     /// A prior observation can only be reused after replaying its tracked reads.
-    pub fn path_observation(&self, key: &InlineBytes) -> Option<InlineBytes> {
-        self.prior?.paths.get(key).cloned()
+    pub fn decision(&self, key: &InlineBytes) -> Option<InlineBytes> {
+        self.prior?.decisions.get(key).cloned()
     }
-    pub fn observe_path(
-        &mut self,
-        key: InlineBytes,
-        observation: InlineBytes,
-    ) -> Result<(), Unproduced> {
-        self.path_access()?;
-        self.emitted.paths.insert(key, observation);
+    pub fn decide(&mut self, key: InlineBytes, decision: InlineBytes) -> Result<(), Unproduced> {
+        self.witnessed_access()?;
+        self.emitted.decisions.insert(key, decision);
         Ok(())
     }
-    pub fn retracted_paths(&self) -> usize {
+    pub fn retracted_rows(&self) -> usize {
         self.prior.map_or(0, |prior| {
             prior
                 .rows

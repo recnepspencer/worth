@@ -5,14 +5,18 @@
 
 mod access;
 mod causal;
+mod coverage;
 mod fields;
 mod graph;
 mod group;
 mod history;
 mod memo;
+mod pairs;
 mod preview;
 mod settled;
-pub use settled::{Gap, Incomplete, SettledPage, SettledView};
+pub(crate) use coverage::watched;
+pub use coverage::Gap;
+pub use settled::{Incomplete, SettledPage, SettledView};
 mod surface;
 
 use std::marker::PhantomData;

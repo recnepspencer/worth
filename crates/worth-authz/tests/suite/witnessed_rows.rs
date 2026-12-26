@@ -207,15 +207,16 @@ fn a_kept_answer_carries_every_witness_and_the_rights_it_used() {
 }
 
 #[test]
-fn a_substituted_container_is_required_alongside_both_path_witnesses() {
+fn a_row_of_three_witnesses_is_seen_by_readers_of_all_three() {
     use super::lean_conformance::{definition, numbers};
     let paths = include_str!(
         "../../../../proofs/lean/composition/witnessed_settlement/WitnessRelease.lean"
     );
-    for (mask, visible) in numbers(definition(paths, "visibilityVector"))
-        .into_iter()
-        .enumerate()
-    {
+    let pairs =
+        include_str!("../../../../proofs/lean/composition/witnessed_settlement/SettledPairs.lean");
+    let seen = numbers(definition(paths, "visibilityVector"));
+    assert_eq!(seen, numbers(definition(pairs, "flattenedVector")));
+    for (mask, visible) in seen.into_iter().enumerate() {
         let granted: Vec<_> = (1..=3).filter(|n| mask & (1 << (n - 1)) != 0).collect();
         assert_eq!(u64::from(sees(&three_witnesses(&granted))), visible);
     }

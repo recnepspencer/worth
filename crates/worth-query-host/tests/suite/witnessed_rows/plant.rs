@@ -1,0 +1,309 @@
+//! A skid built by four companies: an integrator, two station builders and a
+//! bolt supplier. Both stations hold the same drive. Clashes and drawings
+//! settle from everyone's parts and are read by whoever may open them.
+mod journeys;
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::{
+    atomic::{AtomicUsize, Ordering},
+    Arc,
+};
+
+use worth_query_decl::*;
+use worth_query_host::{
+    Ability, Acted, Below, Draft, EntityId, Error, Grant, GrantTarget, Home, PinnedSnapshot,
+    RamDisk, RamMedia, Reached, Rights, Run, ScopeKey, Session, Unproduced, MAIN,
+};
+
+use crate::suite::fixture::config;
+
+/// An assembly or a single part. Its maker releases its box and whether it
+/// is solid; how it is made stays with the maker.
+#[derive(WorthSchema)]
+#[worth(entity = "plant.definition")]
+pub struct Definition {
+    #[worth(public_projection)]
+    pub extent: SpatialBox<3>,
+    #[worth(public_projection)]
+    pub solid: bool,
+    pub recipe: i64,
+}
+
+#[derive(WorthSchema)]
+#[worth(entity = "plant.product")]
+pub struct Product {
+    #[worth(weak_ref = "what the product is built from")]
+    pub definition: EntityRef<Definition>,
+}
+
+#[derive(WorthSchema)]
+#[worth(entity = "plant.member")]
+pub struct Member {
+    #[worth(weak_ref = "the assembly it sits in")]
+    pub within: EntityRef<Definition>,
+    pub x: i64,
+    pub y: i64,
+    pub z: i64,
+}
+
+#[derive(WorthSchema)]
+#[worth(relation = "plant.shape", from = Member, to = Definition, max_out = 1, cross_context)]
+pub struct Shape {}
+
+#[derive(WorthManagedIndex)]
+#[worth(index = "plant.members", on = Member, ordered(within))]
+pub struct Members;
+
+#[derive(WorthSettledRow)]
+#[worth(settled = "plant.placed", key(product), witnessed_by(path))]
+pub struct PlacedPath {
+    pub product: EntityRef<Product>,
+    pub x: i64,
+    pub y: i64,
+    pub z: i64,
+    pub solid: bool,
+    pub area: SpatialBox<3>,
+}
+
+#[derive(WorthMultikeyIndex)]
+#[worth(index = "plant.placed_areas", on = PlacedPath, spatial(product; area))]
+pub struct PlacedAreas;
+
+#[derive(WorthManagedIndex)]
+#[worth(index = "plant.placed_in", on = PlacedPath, ordered(product))]
+pub struct PlacedIn;
+
+#[derive(WorthPathProducer)]
+#[worth(
+    paths = "plant.place", root = Product, start = Product::DEFINITION, inward = Shape,
+    steps = Members, row = PlacedPath, max_depth = 8,
+    reads(Member::X, Member::Y, Member::Z),
+    linked(Shape, Definition::EXTENT), linked(Shape, Definition::SOLID)
+)]
+pub struct Place;
+
+/// Two solid parts closer than a quarter of a unit.
+#[derive(WorthSettledRow)]
+#[worth(
+    settled = "plant.near_pair",
+    key(left, right),
+    witnessed_by(left, right)
+)]
+pub struct NearPair {
+    pub left: SettledRef<PlacedPath>,
+    pub right: SettledRef<PlacedPath>,
+    pub area: SpatialBox<3>,
+}
+
+#[derive(WorthMultikeyIndex)]
+#[worth(index = "plant.near_areas", on = NearPair, spatial(left; area))]
+pub struct NearAreas;
+
+#[derive(WorthPairProducer)]
+#[worth(
+    pairs = "plant.find_near", left = PlacedAreas, right = PlacedAreas, row = NearPair,
+    pad = 0.25, reads(PlacedPath::SOLID, PlacedPath::AREA)
+)]
+pub struct FindNear;
+
+/// A drawing of a whole product from above.
+#[derive(WorthSchema)]
+#[worth(entity = "plant.view")]
+pub struct View {
+    #[worth(weak_ref = "the product it draws")]
+    pub product: EntityRef<Product>,
+}
+
+#[derive(WorthManagedIndex)]
+#[worth(index = "plant.views", on = View, ordered(product))]
+pub struct Views;
+
+#[derive(WorthSettledRow)]
+#[worth(
+    settled = "plant.projected_area",
+    key(view, path),
+    witnessed_by(view, path)
+)]
+pub struct ProjectedArea {
+    pub view: EntityRef<View>,
+    pub path: SettledRef<PlacedPath>,
+    pub area: SpatialBox<2>,
+}
+
+#[derive(WorthMultikeyIndex)]
+#[worth(index = "plant.tiles", on = ProjectedArea, spatial(view; area))]
+pub struct Tiles;
+
+#[derive(WorthPairProducer)]
+#[worth(
+    pairs = "plant.project", left = Views, right = PlacedIn, row = ProjectedArea,
+    reads(PlacedPath::SOLID, PlacedPath::AREA)
+)]
+pub struct Project;
+
+#[derive(WorthAction)]
+#[worth(
+    action = "plant.edit",
+    writes(Definition, Product, Member, Shape, View)
+)]
+pub struct Edit {}
+
+worth_program! {
+    pub struct Plant;
+    name: "plant.program", entities: [Definition, Product, Member, View], relations: [Shape],
+    indexes: [Members, PlacedAreas, PlacedIn, NearAreas, Views, Tiles],
+    settled: [PlacedPath, NearPair, ProjectedArea], path_producers: [Place],
+    pair_producers: [FindNear, Project], actions: [Edit],
+    authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+}
+
+fn cuboid(at: [i64; 3], size: [f64; 3]) -> Result<SpatialBox<3>, Unproduced> {
+    let min = at.map(|at| at as f64);
+    let max = [min[0] + size[0], min[1] + size[1], min[2] + size[2]];
+    SpatialBox::new(min, max).map_err(|_| Unproduced::refused("no box"))
+}
+
+/// Opens the plant, counting every callback in `runs`.
+fn open(disk: &RamDisk, runs: &Arc<AtomicUsize>) -> Home<Plant> {
+    let counted = || {
+        let runs = runs.clone();
+        move || runs.fetch_add(1, Ordering::Relaxed)
+    };
+    let (placed, met, drawn) = (counted(), counted(), counted());
+    Home::<Plant>::builder(RamMedia::new(disk), config())
+        .produce_paths::<Place>(move |reads, at| {
+            placed();
+            let (x, y, z) = at
+                .parent
+                .map_or((0, 0, 0), |above| (above.x, above.y, above.z));
+            let x = x + reads.field(at.step, Member::X)?;
+            let y = y + reads.field(at.step, Member::Y)?;
+            let z = z + reads.field(at.step, Member::Z)?;
+            let extent = reads.linked_field::<Shape, _, _>(at.step, Definition::EXTENT)?;
+            let solid = reads.linked_field::<Shape, _, _>(at.step, Definition::SOLID)?;
+            let extent = extent.ok_or_else(|| Unproduced::refused("no shape"))?;
+            let area = cuboid([x, y, z], extent.max())?;
+            let solid = solid.unwrap_or(false);
+            let row = PlacedPathOpen {
+                x,
+                y,
+                z,
+                solid,
+                area,
+            };
+            Ok(Some(Reached {
+                row,
+                below: Below::Declared,
+            }))
+        })
+        .produce_pairs::<FindNear>(move |reads, left, right| {
+            met();
+            // An assembly's own box always meets its parts.
+            if !reads.field(left, PlacedPath::SOLID)? || !reads.field(right, PlacedPath::SOLID)? {
+                return Ok(None);
+            }
+            let (left, right) = (
+                reads.field(left, PlacedPath::AREA)?,
+                reads.field(right, PlacedPath::AREA)?,
+            );
+            let min = [0, 1, 2].map(|axis| left.min()[axis].min(right.min()[axis]));
+            let max = [0, 1, 2].map(|axis| left.max()[axis].max(right.max()[axis]));
+            let area = SpatialBox::new(min, max).map_err(|_| Unproduced::refused("no box"))?;
+            Ok(Some(NearPairOpen { area }))
+        })
+        .produce_pairs::<Project>(move |reads, _, path| {
+            drawn();
+            if !reads.field(path, PlacedPath::SOLID)? {
+                return Ok(None);
+            }
+            let area = reads.field(path, PlacedPath::AREA)?;
+            let flat = |corner: [f64; 3]| [corner[0], corner[1]];
+            let area = SpatialBox::new(flat(area.min()), flat(area.max()));
+            let area = area.map_err(|_| Unproduced::refused("no box"))?;
+            Ok(Some(ProjectedAreaOpen { area }))
+        })
+        .open()
+        .unwrap()
+        .0
+}
+
+/// The companies, by the scope their rows live in, and a library of part
+/// definitions that only its keeper may open.
+const INTEGRATOR: usize = 0;
+const STATIONS: [usize; 2] = [1, 2];
+const BOLTS: usize = 3;
+const LIBRARY: usize = 4;
+const fn company(at: usize) -> ScopeKey {
+    ScopeKey::__from_raw_storage(41 + at as u64)
+}
+
+type Point = [i64; 3];
+
+/// Where everything stands, as the test itself keeps it.
+#[derive(Clone, Copy)]
+struct Layout {
+    stations: [Point; 2],
+    motor: Point,
+    bolt: Point,
+}
+
+/// Where a station holds its drive.
+const DRIVE: Point = [1, 1, 0];
+const FRAME: Point = [4, 1, 1];
+const PART: Point = [1, 1, 1];
+
+struct Solid {
+    at: Point,
+    size: Point,
+    owners: BTreeSet<usize>,
+}
+
+impl Layout {
+    fn solids(&self) -> Vec<Solid> {
+        let add = |a: Point, b: Point| [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
+        let mut solids = Vec::new();
+        for (station, at) in STATIONS.into_iter().zip(self.stations) {
+            let drive = add(at, DRIVE);
+            let mut solid = |at, size, owners: &[usize]| {
+                let owners = owners.iter().copied().chain([INTEGRATOR, station]);
+                let owners = owners.collect();
+                solids.push(Solid { at, size, owners });
+            };
+            solid(at, FRAME, &[]);
+            solid(add(drive, self.motor), PART, &[]);
+            solid(add(drive, self.bolt), PART, &[BOLTS]);
+        }
+        solids
+    }
+
+    /// What someone who may open the rows of `companies` is to be told.
+    fn told(&self, companies: &[usize]) -> Told {
+        let mut solids = self.solids();
+        solids.retain(|solid| solid.owners.iter().all(|owner| companies.contains(owner)));
+        let mut told = Told::default();
+        for (at, one) in solids.iter().enumerate() {
+            told.solids.insert(one.at);
+            told.drawn
+                .insert([one.at[0], one.at[1], one.size[0], one.size[1]]);
+            for other in &solids[at + 1..] {
+                // On whole numbers a gap below a quarter is no gap.
+                let meet = (0..3).all(|axis| {
+                    one.at[axis] <= other.at[axis] + other.size[axis]
+                        && other.at[axis] <= one.at[axis] + one.size[axis]
+                });
+                if meet {
+                    told.near
+                        .insert((one.at.min(other.at), one.at.max(other.at)));
+                }
+            }
+        }
+        told
+    }
+}
+
+#[derive(Debug, Default, PartialEq)]
+struct Told {
+    solids: BTreeSet<Point>,
+    near: BTreeSet<(Point, Point)>,
+    drawn: BTreeSet<[i64; 4]>,
+}

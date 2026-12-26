@@ -1,0 +1,299 @@
+//! Blocks closer than the declared clearance settle a row apiece, whoever
+//! owns them. A test's own loop over every two blocks says which rows those
+//! are; the callbacks record exactly which pairs they were handed.
+
+mod boundaries;
+mod branches;
+mod details;
+mod hidden;
+mod inserts;
+mod receipts;
+mod reopened;
+mod work;
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::mpsc::{Receiver, Sender};
+use std::sync::{Arc, Mutex};
+
+use worth_query_decl::*;
+use worth_query_host::{
+    Ability, Acted, Draft, EntityId, Error, Gap, GrantTarget, Home, HomeConfig, PinnedSnapshot,
+    RamDisk, RamMedia, Run, ScopeKey, Session, SettledPage, Unproduced, MAIN,
+};
+
+use super::{APART, DENIED, OWNERS};
+use crate::suite::fixture::{config, entrant, grant, OWNER};
+
+/// What the clearance is settled with, in the unit of the boxes.
+const PAD: f64 = 0.5;
+
+#[derive(WorthSchema)]
+#[worth(entity = "floor.block")]
+pub struct Block {
+    pub area: SpatialBox<3>,
+    /// Below zero no pair of it can be decided.
+    pub load: i64,
+    /// Below zero no pair of it can be priced.
+    #[worth(sensitive)]
+    pub cost: i64,
+    /// The block's own output, which no pair reads.
+    #[worth(derived = "load * 10")]
+    pub thrust: i64,
+}
+
+/// A supplier's recipe, of which only the weight is released.
+#[derive(WorthSchema)]
+#[worth(entity = "floor.recipe")]
+pub struct Recipe {
+    #[worth(public_projection)]
+    pub weight: i64,
+    pub steps: i64,
+}
+
+#[derive(WorthSchema)]
+#[worth(relation = "floor.made_by", from = Block, to = Recipe, max_out = 1, cross_context)]
+pub struct MadeBy {}
+
+#[derive(WorthMultikeyIndex)]
+#[worth(index = "floor.areas", on = Block, spatial(area))]
+pub struct Areas;
+
+#[derive(WorthSettledRow)]
+#[worth(settled = "floor.near", key(left, right), witnessed_by(left, right))]
+pub struct Near {
+    pub left: EntityRef<Block>,
+    pub right: EntityRef<Block>,
+    pub load: i64,
+    #[worth(sensitive)]
+    pub price: Detailed<i64>,
+}
+
+#[derive(WorthPairProducer)]
+#[worth(
+    pairs = "floor.find_near", left = Areas, right = Areas, row = Near, pad = 0.5,
+    reads(Block::LOAD, Block::AREA), detail_reads(Block::COST), linked(MadeBy, Recipe::WEIGHT)
+)]
+pub struct FindNear;
+
+#[derive(WorthAction)]
+#[worth(action = "floor.edit", writes(Block, Recipe, MadeBy))]
+pub struct Edit {}
+
+worth_program! {
+    pub struct Floor;
+    name: "floor.program", entities: [Block, Recipe], relations: [MadeBy], indexes: [Areas],
+    settled: [Near], pair_producers: [FindNear], actions: [Edit],
+    authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+}
+
+type Pair = (EntityId, EntityId);
+
+/// The pairs each callback was handed, in order.
+#[derive(Clone, Default)]
+struct Runs {
+    decided: Arc<Mutex<Vec<Pair>>>,
+    priced: Arc<Mutex<Vec<Pair>>>,
+    /// Makes the next pair decided say so, then wait to go on.
+    pause: Arc<Mutex<Option<(Sender<()>, Receiver<()>)>>>,
+}
+
+impl Runs {
+    fn take(&self) -> (Vec<Pair>, Vec<Pair>) {
+        [&self.decided, &self.priced]
+            .map(|runs| {
+                let mut runs = std::mem::take(&mut *runs.lock().unwrap());
+                runs.sort_unstable();
+                runs
+            })
+            .into()
+    }
+}
+
+fn open(disk: &RamDisk, runs: &Runs, config: HomeConfig) -> Home<Floor> {
+    let (decided, priced) = (runs.decided.clone(), runs.priced.clone());
+    let pause = runs.pause.clone();
+    Home::<Floor>::builder(RamMedia::new(disk), config)
+        .produce_pairs_with_detail::<FindNear>(
+            move |reads, left, right| {
+                let paused = pause.lock().unwrap().take();
+                if let Some((reached, go_on)) = paused {
+                    reached.send(()).unwrap();
+                    go_on.recv().unwrap();
+                }
+                decided.lock().unwrap().push((left.id(), right.id()));
+                let mut load = 0;
+                for block in [left, right] {
+                    reads.field(block, Block::AREA)?;
+                    let own = reads.field(block, Block::LOAD)?;
+                    if own < 0 {
+                        return Err(Unproduced::refused("no load"));
+                    }
+                    let weight = reads.linked_field::<MadeBy, _, _>(block, Recipe::WEIGHT)?;
+                    load += own + weight.unwrap_or(0);
+                }
+                Ok(Some(NearOpen { load }))
+            },
+            move |reads, open| {
+                let (left, right) = (reads.left(), reads.right());
+                priced.lock().unwrap().push((left.id(), right.id()));
+                let cost = [
+                    reads.field(left, Block::COST)?,
+                    reads.field(right, Block::COST)?,
+                ];
+                if cost.iter().any(|cost| *cost < 0) {
+                    return Err(Unproduced::refused("no price"));
+                }
+                Ok(cost.iter().sum::<i64>() * open.load)
+            },
+        )
+        .open()
+        .unwrap()
+        .0
+}
+
+struct Shop {
+    home: Home<Floor>,
+    author: Session<Floor>,
+    runs: Runs,
+}
+
+impl Shop {
+    fn new() -> Self {
+        Self::on(&RamDisk::new())
+    }
+
+    fn on(disk: &RamDisk) -> Self {
+        Self::under(disk, config())
+    }
+
+    /// Opens or reopens the shop on `disk`, its author owning every scope.
+    fn under(disk: &RamDisk, config: HomeConfig) -> Self {
+        let runs = Runs::default();
+        let home = open(disk, &runs, config);
+        let author = entrant(&home, "author");
+        grant(&home, ("on main", author), OWNER, GrantTarget::Branch(MAIN));
+        for scope in OWNERS.into_iter().chain([APART, DENIED]) {
+            let label = format!("author in {}", scope.get());
+            grant(&home, (&label, author), OWNER, GrantTarget::Scope(scope));
+        }
+        let author = home.session(author).unwrap();
+        Self { home, author, runs }
+    }
+
+    /// A reader of `scopes` holding `abilities` there.
+    fn reader(&self, name: &str, abilities: &[Ability], scopes: &[ScopeKey]) -> Session<Floor> {
+        let who = entrant(&self.home, name);
+        for scope in scopes {
+            let label = format!("{name} in {}", scope.get());
+            grant(
+                &self.home,
+                (&label, who),
+                abilities,
+                GrantTarget::Scope(*scope),
+            );
+        }
+        self.home.session(who).unwrap()
+    }
+
+    fn insert(&self, blocks: &[(ScopeKey, SpatialBox<3>)]) -> Vec<EntityRef<Block>> {
+        edit(&self.author, |d| {
+            let blocks = blocks.iter().map(|&(scope, area)| {
+                d.in_scope(scope).insert(Block {
+                    area,
+                    load: 1,
+                    cost: 2,
+                    thrust: 0,
+                })
+            });
+            blocks.collect()
+        })
+    }
+
+    fn place(&self, block: EntityRef<Block>, area: SpatialBox<3>) {
+        edit(&self.author, |d| d.set(block, Block::AREA, area));
+    }
+}
+
+fn edit<T>(
+    session: &Session<Floor>,
+    write: impl FnMut(&mut Draft<'_, Floor, Edit>) -> Result<T, Error>,
+) -> T {
+    let acted = session.act::<Edit, _>(Run::Fresh, session.principal(), None, write);
+    acted.and_then(Acted::executed).unwrap().0
+}
+
+fn cube(at: [f64; 3], side: f64) -> SpatialBox<3> {
+    SpatialBox::new(at, at.map(|min| min + side)).unwrap()
+}
+
+/// What a page shows: rows by their ends, with the price as disclosed.
+type Shown = (BTreeMap<Pair, (EntityId, i64, String)>, Vec<Gap>);
+
+fn shown(page: SettledPage<Near>) -> Shown {
+    let (rows, gaps) = page.into_parts();
+    let rows = rows.iter().map(|row| {
+        let left = row.value(Near::LEFT).unwrap().present().unwrap().id();
+        let right = row.value(Near::RIGHT).unwrap().present().unwrap().id();
+        let load = row.value(Near::LOAD).unwrap().present().unwrap();
+        let price = format!("{:?}", row.value(Near::PRICE));
+        ((left, right), (row.id().id(), load, price))
+    });
+    (rows.collect(), gaps)
+}
+
+fn near(pin: &PinnedSnapshot<Floor>, block: EntityRef<Block>) -> Shown {
+    shown(pin.pairs_of::<FindNear>(block).unwrap())
+}
+
+/// Every pair of `blocks` a reader is shown, each from both of its ends.
+fn all_near(session: &Session<Floor>, blocks: &[EntityRef<Block>]) -> BTreeSet<Pair> {
+    let pin = session.pin().unwrap();
+    let mut seen = BTreeMap::new();
+    for &block in blocks {
+        let (rows, gaps) = near(&pin, block);
+        assert_eq!(gaps, []);
+        for pair in rows.into_keys() {
+            assert!(pair.0 < pair.1 && [pair.0, pair.1].contains(&block.id()));
+            *seen.entry(pair).or_insert(0) += 1;
+        }
+    }
+    assert!(
+        seen.values().all(|times| *times == 2),
+        "one end lacks a row"
+    );
+    seen.into_keys().collect()
+}
+
+/// The pairs whose boxes are no further apart than the clearance.
+fn expected(blocks: &[(EntityRef<Block>, SpatialBox<3>)]) -> BTreeSet<Pair> {
+    let mut pairs = BTreeSet::new();
+    for (a, first) in blocks {
+        for (b, second) in blocks {
+            let apart = (0..3).any(|axis| {
+                first.min()[axis] - second.max()[axis] > PAD
+                    || second.min()[axis] - first.max()[axis] > PAD
+            });
+            if a < b && !apart {
+                pairs.insert((a.id(), b.id()));
+            }
+        }
+    }
+    pairs
+}
+
+/// Whole-numbered boxes scattered so that some meet and most do not.
+struct Scatter(u64);
+
+impl Scatter {
+    fn below(&mut self, limit: u64) -> u64 {
+        self.0 = (self.0)
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        (self.0 >> 33) % limit
+    }
+
+    fn cube(&mut self) -> SpatialBox<3> {
+        let at = [0; 3].map(|_: u8| self.below(12) as f64);
+        cube(at, (1 + self.below(3)) as f64)
+    }
+}

@@ -24,6 +24,7 @@ mod suite {
     mod co_disclosure_schemas;
     mod followed_schema;
     mod hop_predicate_policies;
+    mod joined_reads;
     mod lapsing_disclosure;
     mod multikey_numbers;
     mod prepared_commit_parity;

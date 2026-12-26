@@ -10,12 +10,15 @@
 
 mod admission;
 mod names;
+mod pairs;
 mod paths;
+pub use pairs::{DetailReads, PairReads};
 pub use paths::{Below, PathReads, PathStep, Reached};
 mod ranks;
 mod reads;
+mod replay;
 mod rows;
-pub use rows::{Emit, Endpoint, NamePlan, RowSet, Slot, WitnessedRows};
+pub use rows::{Emit, Endpoint, NamePlan, RowSet, Slot};
 
 use std::any::TypeId;
 use std::collections::BTreeMap;
@@ -33,6 +36,13 @@ pub use reads::ProducerReads;
 use crate::schema::{aspect_id, ClassSide, EntityLayout, ProducedOutput};
 use crate::Error;
 
+type Layouts = BTreeMap<TableId, EntityLayout>;
+type LoweredIndexes = BTreeMap<&'static str, crate::schema::LoweredIndex>;
+/// Binds a path or pair producer's callbacks to the opened program.
+type Install = Box<
+    dyn Fn(&ProgramDecl, &Layouts, &LoweredIndexes) -> Result<ProducedOutput, Error> + Send + Sync,
+>;
+
 /// One producer's implementation, its output type and subject erased.
 type Run = Arc<
     dyn Fn(&mut ProducerReads<'_, '_, '_>, EntityId) -> Result<DerivedOutput, Unproduced>
@@ -45,7 +55,6 @@ pub(crate) enum Production {
     Scalar,
     Rows,
     TerminalRows(u16),
-    WitnessedRows,
 }
 
 struct Registration {
@@ -73,7 +82,7 @@ struct Order {
 pub(crate) struct ProducerRegistry {
     #[cfg(debug_assertions)]
     pub(crate) settlement: Arc<crate::schema::Settlement>,
-    paths: BTreeMap<&'static str, paths::Install>,
+    settled: BTreeMap<&'static str, Install>,
     stages: BTreeMap<&'static str, ranks::Projection>,
     footprints: BTreeMap<TableId, ranks::Binding>,
     registered: BTreeMap<&'static str, Registration>,
@@ -146,14 +155,10 @@ impl ProducerRegistry {
             .iter()
             .filter(|d| d.is_required())
             .map(ProducerDecl::name)
-            .chain(
-                parts
-                    .path_producers
-                    .iter()
-                    .map(worth_query_decl::PathDecl::name),
-            );
+            .chain(parts.path_producers.iter().map(|path| path.name()))
+            .chain(parts.pair_producers.iter().map(|pair| pair.name()));
         for producer in required {
-            if !self.registered.contains_key(producer) && !self.paths.contains_key(producer) {
+            if !self.registered.contains_key(producer) && !self.settled.contains_key(producer) {
                 return Err(Error::ProducerUnregistered { producer });
             }
         }
@@ -189,8 +194,8 @@ impl ProducerRegistry {
             self.bind_projection(registration, &mut output)?;
             outputs.push(output);
         }
-        for path in self.paths.values() {
-            outputs.push(path(program, layouts, indexes)?);
+        for install in self.settled.values() {
+            outputs.push(install(program, layouts, indexes)?);
         }
         outputs.extend(orders.into_values().map(|order| order.index));
         Ok(outputs)
@@ -345,10 +350,6 @@ impl ProducerRegistry {
         for target in decl.emitted() {
             if let Some(entity) = program.entity(target) {
                 derived = derived.emits(entity.table());
-                if *production == Production::WitnessedRows {
-                    derived = derived.witnessed_rows();
-                    continue;
-                }
                 derived = derived.disclose_emissions();
                 if let Some(class) = entity.disclosure_owner() {
                     let layout = layouts

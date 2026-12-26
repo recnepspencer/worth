@@ -152,6 +152,12 @@ impl DerivedState {
         found.map(|node| *node)
     }
 
+    /// Whether `target` settles rows disclosed by their witnesses, or is an
+    /// output of such a row, as the key of an index over several fields is.
+    pub(super) fn witnesses(&self, (decl, subject): Target) -> bool {
+        self.schema.settles_witnessed(decl) || self.schema.witnessed(subject.table())
+    }
+
     pub(crate) fn target_of(&self, node: NodeId) -> Option<Target> {
         let Ok(found) = self.targets.get(&node);
         found.map(|found| found.0)

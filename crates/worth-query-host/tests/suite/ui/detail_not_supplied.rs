@@ -1,0 +1,15 @@
+use worth_query_decl::{
+    Declares, OpenOf, PairProducer, Settled, WorthPairProducer, WorthProgram, WorthSettledRow,
+};
+use worth_query_host::{HomeBuilder, Unproduced};
+
+/// The row has a restricted payload that nothing here computes.
+fn installs<P, W>(builder: HomeBuilder<P>) -> HomeBuilder<P>
+where
+    P: WorthProgram + Declares<PairProducer, W> + Declares<Settled, W::Row>,
+    W: WorthPairProducer<Row: WorthSettledRow<Detail = i64>>,
+{
+    builder.produce_pairs::<W>(|_, _, _| Ok::<Option<OpenOf<W::Row>>, Unproduced>(None))
+}
+
+fn main() {}

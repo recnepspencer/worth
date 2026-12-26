@@ -171,7 +171,7 @@ fn digest(
 }
 
 /// Each tagged ordered encoding is self-delimiting, even for text and bytes.
-pub(super) fn ordered_value(parts: &[Value]) -> Option<Value> {
+pub(crate) fn ordered_value(parts: &[Value]) -> Option<Value> {
     if let [single] = parts {
         return Some(single.clone());
     }

@@ -1,0 +1,14 @@
+error[E0271]: type mismatch resolving `<<W as WorthPairProducer>::Row as WorthSettledRow>::Detail == NoDetail`
+  --> tests/suite/ui/detail_not_supplied.rs:12:29
+   |
+12 |     builder.produce_pairs::<W>(|_, _, _| Ok::<Option<OpenOf<W::Row>>, Unproduced>(None))
+   |                             ^ expected `NoDetail`, found `i64`
+   |
+note: required by a bound in `HomeBuilder::<P>::produce_pairs`
+  --> src/builder.rs
+   |
+   |     pub fn produce_pairs<W>(
+   |            ------------- required by a bound in this associated function
+...
+   |         W: WorthPairProducer<Row: WorthSettledRow<Detail = NoDetail>>,
+   |                                                   ^^^^^^^^^^^^^^^^^ required by this bound in `HomeBuilder::<P>::produce_pairs`

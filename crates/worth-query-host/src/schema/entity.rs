@@ -15,6 +15,7 @@ use worth_id::{SchemaAspectId, TableId};
 
 use worth_query_decl::{
     EntityDecl, FieldDecl, FieldId, Formula, ManualCondition, MergeLaw, SetMembers, WorthEntity,
+    WorthRow,
 };
 use worth_relational::{
     AspectDecl, AspectMerge, ManualField, ManualSides, RelationDecl, SchemaBuilder, UniqueDecl,
@@ -117,21 +118,21 @@ impl EntityLayout {
     /// would otherwise reach the registered fields through references of
     /// its own.
     pub(crate) fn admit_row_type<R: WorthEntity>(&self) -> Result<(), Error> {
-        let declared = R::FIELDS;
-        let same = |(typed, registered): (&FieldDecl, &FieldDecl)| {
-            typed.identity().identity_tag() == registered.identity().identity_tag()
-        };
-        let table = R::ENTITY.table() == self.table;
-        if !table
-            || declared.len() != self.fields.len()
-            || !declared.iter().zip(self.fields).all(same)
-        {
+        if R::ENTITY.table() != self.table || !self.holds_fields_of::<R>() {
             return Err(Error::unsupported(
                 self.name,
                 "a row type standing for this entity names another table or declares other field types; use the registered entity",
             ));
         }
         Ok(())
+    }
+
+    /// Whether `R` declares the registered field types, by position.
+    pub(crate) fn holds_fields_of<R: WorthRow>(&self) -> bool {
+        let same = |(typed, registered): (&FieldDecl, &FieldDecl)| {
+            typed.identity().identity_tag() == registered.identity().identity_tag()
+        };
+        R::FIELDS.len() == self.fields.len() && R::FIELDS.iter().zip(self.fields).all(same)
     }
 
     /// Admits a typed reference to `field` whose stored bytes are compared

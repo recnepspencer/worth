@@ -1,5 +1,6 @@
 //! Rows settled from several owners' rows, disclosed by their witnesses.
 
+mod budget;
 mod disclosure;
 mod held_reads;
 mod records;

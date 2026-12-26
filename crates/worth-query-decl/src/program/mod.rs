@@ -4,13 +4,17 @@
 mod assemble;
 mod assembled;
 mod classes;
+mod detail;
 mod face;
 mod follows;
 mod formulas;
 mod governance;
 mod kind;
 mod listed;
+mod pair;
+mod pairs;
 mod parts;
+mod path;
 mod paths;
 mod policy;
 mod references;
@@ -23,8 +27,8 @@ mod whole_rows;
 pub use assembled::{Direction, ProgramDecl};
 pub use face::{Behind, FaceOf};
 pub use kind::{
-    Action, Effect, Entity, Index, Naming, Observed, PathProducer, Producer, Query, Record,
-    Relation, Rule, Settled,
+    Action, Effect, Entity, Index, Naming, Observed, PairProducer, PathProducer, Producer, Query,
+    Record, Relation, Rule, Settled,
 };
 pub use listed::{Declares, Listed, Listing, Place};
 pub use parts::ProgramParts;
@@ -48,7 +52,9 @@ pub trait WorthProgram: 'static {
     fn authorization() -> BranchAuthorization;
 }
 
+pub use detail::{DetailField, DetailPayload, Detailed, NoDetail};
+pub use pair::{PairDecl, WorthPairProducer};
+pub use path::{PathDecl, WorthPathProducer};
 pub use settled::{
-    DetailOf, DetailPayload, EndRef, JoinEnd, NoDetail, OpenOf, PathDecl, SettledDecl, SettledRef,
-    WorthPathProducer, WorthSettledRow,
+    DetailOf, EndRef, JoinEnd, OpenOf, SettledDecl, SettledKey, SettledRef, WorthSettledRow,
 };

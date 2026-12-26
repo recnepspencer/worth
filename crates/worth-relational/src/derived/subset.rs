@@ -171,9 +171,25 @@ impl Subset {
 
 impl DerivedState {
     pub(crate) fn loaded_targets(&self) -> u64 {
-        self.subset
-            .as_ref()
-            .map_or(0, |s| usize_to_u64(s.loaded.len()))
+        let Some(subset) = &self.subset else {
+            return 0;
+        };
+        if !self.schema.has_witnessed_rows() {
+            return usize_to_u64(subset.loaded.len());
+        }
+        // A witnessed output loads the inputs of rows its writer may not
+        // see: count only what the writer's own outputs rest on.
+        let mut pending: Vec<_> = subset.reached.iter().copied().collect();
+        let mut own = BTreeSet::new();
+        while let Some(target) = pending.pop() {
+            if !self.witnesses(target)
+                && let Some(settled) = subset.loaded.get(&target)
+                && own.insert(target)
+            {
+                pending.extend(settled.inputs());
+            }
+        }
+        usize_to_u64(own.len())
     }
 
     /// Emissions can reach readers outside the authored cone. Extend

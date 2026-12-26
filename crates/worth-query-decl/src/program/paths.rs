@@ -1,18 +1,12 @@
 //! Only an authored, open route may determine the presence of a path.
 use super::assemble::Catalog;
-use crate::{Error, FieldDecl, FieldId, FieldPolicy, GraphLaw, IndexKind, RowScope};
+use crate::{Error, FieldDecl, FieldId, FieldPolicy, GraphLaw, IndexKind, RowScope, SettledKey};
 
 pub(super) fn check(catalog: &Catalog<'_>) -> Result<(), Error> {
     let parts = catalog.parts;
     for row in parts.settled {
         row.layout().check_tables()?;
-        if parts
-            .path_producers
-            .iter()
-            .filter(|path| path.row == *row)
-            .count()
-            != 1
-        {
+        if super::pairs::producers(catalog, row) != 1 {
             return Err(Error::invalid(
                 row.name(),
                 "a settled row needs exactly one producer",
@@ -74,8 +68,11 @@ pub(super) fn check(catalog: &Catalog<'_>) -> Result<(), Error> {
             ));
         }
         let fields = path.row.layout().field_decls();
+        let SettledKey::Path { root } = path.row.key() else {
+            return Err(invalid("a path producer settles a row keyed by its root"));
+        };
         if !fields
-            .get(usize::from(path.row.partition()))
+            .get(usize::from(root))
             .is_some_and(|d| reference(d, path.root.row()))
             || fields
                 .iter()

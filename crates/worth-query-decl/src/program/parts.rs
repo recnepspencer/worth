@@ -2,7 +2,7 @@
 
 use crate::{
     AbilitySetDecl, ActionDecl, BranchPolicyDecl, BranchRuleDecl, EffectDecl, EntityDecl,
-    IndexDecl, NamingSchemeDecl, ObservedChannelDecl, PathDecl, ProducerDecl, QueryDecl,
+    IndexDecl, NamingSchemeDecl, ObservedChannelDecl, PairDecl, PathDecl, ProducerDecl, QueryDecl,
     RecordDecl, RelationDecl, RuleDecl, SettledDecl,
 };
 
@@ -14,6 +14,7 @@ use crate::{
 pub struct ProgramParts {
     pub settled: &'static [SettledDecl],
     pub path_producers: &'static [PathDecl],
+    pub pair_producers: &'static [PairDecl],
     pub entities: &'static [EntityDecl],
     pub records: &'static [RecordDecl],
     pub relations: &'static [RelationDecl],
@@ -57,6 +58,7 @@ impl ProgramParts {
     part_builders! {
         settled: SettledDecl,
         path_producers: PathDecl,
+        pair_producers: PairDecl,
         entities: EntityDecl,
         records: RecordDecl,
         relations: RelationDecl,

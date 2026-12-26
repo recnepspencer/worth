@@ -5,8 +5,12 @@
 
 /// Listed in `entities`.
 pub enum Entity {}
+/// Listed in `settled`.
 pub enum Settled {}
+/// Listed in `path_producers`.
 pub enum PathProducer {}
+/// Listed in `pair_producers`.
+pub enum PairProducer {}
 /// Listed in `records`.
 pub enum Record {}
 /// Listed in `relations`.

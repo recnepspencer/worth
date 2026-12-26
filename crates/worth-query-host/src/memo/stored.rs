@@ -244,11 +244,12 @@ fn encode_dependencies(
                 row.extend(rows.iter().flatten().copied().map(Value::Entity));
             }
             Dependency::Predicate(selector, bytes) => {
-                let (spatial, name) = match selector {
-                    Selector::Spatial(name) => (true, *name),
-                    Selector::Query(name) => (false, *name),
+                let (kind, name) = match selector {
+                    Selector::Spatial(name) => (0, *name),
+                    Selector::Query(name) => (1, *name),
+                    Selector::Pairs(name) => (2, *name),
                 };
-                row.push(Value::Bool(spatial));
+                row.push(Value::Int(kind));
                 row.push(Value::Text(name.into()));
                 row.push(Value::Bytes(InlineBytes::try_new(bytes.clone())?));
             }
@@ -314,30 +315,20 @@ fn decode_dependencies(
             tail = rest;
             continue;
         }
-        if let [Some(Value::Bool(spatial)), Some(Value::Text(name)), operands @ (None | Some(Value::Bytes(_))), rest @ ..] =
+        if let [Some(Value::Int(kind)), Some(Value::Text(name)), operands @ (None | Some(Value::Bytes(_))), rest @ ..] =
             tail
         {
             let operands = match operands {
                 Some(Value::Bytes(bytes)) => bytes.as_bytes().to_vec(),
                 _ => Vec::new(),
             };
-            let selector = if *spatial {
-                Selector::Spatial(
-                    program
-                        .indexes()
-                        .iter()
-                        .find(|i| i.name() == name.as_ref())?
-                        .name(),
-                )
-            } else {
-                Selector::Query(
-                    program
-                        .parts()
-                        .queries
-                        .iter()
-                        .find(|q| q.name() == name.as_ref())?
-                        .name(),
-                )
+            let parts = program.parts();
+            let named = |declared: &&'static str| *declared == name.as_ref();
+            let selector = match kind {
+                0 => Selector::Spatial(program.indexes().iter().map(|i| i.name()).find(named)?),
+                1 => Selector::Query(parts.queries.iter().map(|q| q.name()).find(named)?),
+                2 => Selector::Pairs(parts.pair_producers.iter().map(|p| p.name()).find(named)?),
+                _ => return None,
             };
             deps.insert(Dependency::Predicate(selector, operands));
             tail = rest;

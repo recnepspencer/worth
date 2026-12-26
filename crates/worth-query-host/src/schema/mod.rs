@@ -11,9 +11,10 @@ mod formula;
 mod ids;
 mod index;
 pub use coverage::UndecidedReason;
-mod path_stats;
-pub(crate) use path_stats::PathMeter;
-pub use path_stats::PathStats;
+mod work_stats;
+pub(crate) use coverage::{End, Settling};
+pub(crate) use work_stats::WorkMeter;
+pub use work_stats::{PairStats, PathStats};
 mod lookups;
 mod naming;
 pub(crate) use naming::lower_scheme;
@@ -21,6 +22,7 @@ mod policy;
 mod predicate;
 pub(crate) use predicate::Predicate;
 mod projection;
+pub(crate) use projection::ordered_value;
 mod record;
 mod relation;
 use relation::lower_relation;
@@ -48,14 +50,14 @@ pub(crate) use formula::{check_written, evaluate, Written};
 pub(crate) use ids::{aspect_id, digest_u32_after_u64, digest_u64, empty_slot, holds};
 pub(crate) use index::{IndexPlan, LoweredIndex};
 pub(crate) use record::{AspectLayout, HomeLayout};
-pub(crate) use spatial::{bounds, grid, Window};
+pub(crate) use spatial::{bounds, grid, grown, Window};
 
 use crate::Error;
 
 /// One tier-one output: the aspect it settles into on `table`'s rows and
 /// the derived declaration the spine settles it by.
 pub(crate) struct ProducedOutput {
-    pub(crate) meter: Option<std::sync::Arc<PathMeter>>,
+    pub(crate) meter: Option<std::sync::Arc<WorkMeter>>,
     pub(crate) producer: &'static str,
     pub(crate) table: TableId,
     pub(crate) aspect: AspectDecl,
@@ -70,7 +72,7 @@ pub(crate) type Outputs<'o> = &'o dyn Fn(
 
 /// A program lowered onto the relational spine.
 pub(crate) struct Lowered {
-    pub(crate) paths: BTreeMap<&'static str, std::sync::Arc<PathMeter>>,
+    pub(crate) meters: BTreeMap<&'static str, std::sync::Arc<WorkMeter>>,
     #[cfg(debug_assertions)]
     pub(crate) settlement: std::sync::Arc<Settlement>,
     pub(crate) schema: Schema,
@@ -81,6 +83,7 @@ pub(crate) struct Lowered {
     indexes: BTreeMap<&'static str, LoweredIndex>,
     schemes: Schemes,
     produced: BTreeMap<&'static str, (TableId, SchemaAspectId)>,
+    settling: BTreeMap<TableId, Settling>,
 }
 
 impl Lowered {
@@ -108,7 +111,9 @@ impl Lowered {
         let ProgramParts {
             entities,
             settled,
+            // Bound with their callbacks, below.
             path_producers: _,
+            pair_producers: _,
             records,
             relations,
             naming,
@@ -142,8 +147,9 @@ impl Lowered {
             // Assembly gave every declared table its own id.
             layouts.insert(decl.table(), layout);
         }
-        for path in program.parts().path_producers {
-            builder = coverage::install(builder, path);
+        let settling = coverage::settling(program.parts(), &layouts)?;
+        for rows in settling.values() {
+            builder = coverage::install(builder, rows, program.indexes(), &layouts)?;
         }
         builder = class::lower_classes(entities, &mut layouts, builder);
         builder = formula::lower_formulas(entities, &mut layouts, builder)?;
@@ -200,10 +206,10 @@ impl Lowered {
             )?);
         }
         let mut produced = BTreeMap::new();
-        let mut paths = BTreeMap::new();
+        let mut meters = BTreeMap::new();
         for output in outputs(&layouts, &indexes)? {
             if let Some(meter) = output.meter {
-                paths.insert(output.producer, meter);
+                meters.insert(output.producer, meter);
             }
             produced.insert(output.producer, (output.table, output.aspect.id()));
             builder = builder.aspect(output.aspect).derived(output.derived);
@@ -247,7 +253,8 @@ impl Lowered {
             indexes,
             schemes,
             produced,
-            paths,
+            meters,
+            settling,
         })
     }
 
@@ -277,6 +284,11 @@ impl Lowered {
     pub(crate) fn layout(&self, table: TableId) -> Result<&EntityLayout, Error> {
         let layout = self.layouts.get(&table);
         Ok(layout.ok_or(worth_relational::Error::UnknownTable(table))?)
+    }
+
+    /// The producer of the settled rows in `table`, if they are.
+    pub(crate) fn settling(&self, table: TableId) -> Option<&Settling> {
+        self.settling.get(&table)
     }
 
     pub(crate) fn aspect(&self, record: &'static str) -> Result<&AspectLayout, Error> {
