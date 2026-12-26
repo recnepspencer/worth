@@ -21,6 +21,7 @@ mod suite {
     mod blob_segment_compaction;
     mod blob_staging;
     mod blob_store;
+    mod blob_streaming_safety;
     mod blob_upload_crashes;
     mod blob_upload_scaling;
     mod checkpoint_bulk_collection;
@@ -28,6 +29,7 @@ mod suite {
     mod checksums;
     mod chunked_wal;
     mod cold_paging;
+    mod cow_index_concurrency;
     mod cow_index_crash_matrix;
     mod crash_recovery;
     mod durability_tiers;
@@ -44,6 +46,7 @@ mod suite {
     mod recovery_oracle;
     mod recursive_recovery;
     mod refusal_specs;
+    mod replica_authority_and_resume;
     mod replica_checkpoint_and_streaming;
     pub mod seed;
     mod snapshot_readers;
@@ -366,7 +369,9 @@ impl<M: Media> Media for ScriptedMedia<M> {
 
     fn truncate(&self, name: &str, len: u64) -> Result<(), Error> {
         self.plain(MediaOp::Truncate, name)?;
-        self.inner.truncate(name, len)
+        self.hooked(MediaOp::Truncate, name, &[], || {
+            self.inner.truncate(name, len)
+        })
     }
 
     fn remove(&self, name: &str) -> Result<(), Error> {

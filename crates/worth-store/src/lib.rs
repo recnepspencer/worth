@@ -54,8 +54,8 @@ mod recovery;
 mod replica;
 pub use enrollment::replica::{ReplicaBinding, ReplicaPoint};
 pub use replica::{
-    ExportCursor, HeldParts, ReplicaResume, ReplicaStore, ReplicaTransfer, ReseedReason,
-    REPLICA_PART_BYTES,
+    BlobNeedResume, ExportCursor, HeldParts, ReplicaPageWriter, ReplicaResume, ReplicaStore,
+    ReplicaTransfer, ReseedReason, REPLICA_PART_BYTES,
 };
 mod store;
 mod wal;
@@ -63,12 +63,12 @@ mod wal;
 pub use archive::{
     AnchorRequest, ArchivePlan, AuditInterval, AuditPackage, AuditSigner, BackupArchive, BackupCut,
     BackupParts, BackupReceipt, BackupRequest, RecoveryLimits, RecoveryPoint, SignedAnchor,
-    VerifiedChain, VerifiedCheckpoint,
+    VerifiedBase, VerifiedChain, VerifiedCheckpoint,
 };
 pub use backup_id::BackupId;
 pub use blob::{
-    BlobId, BlobInventory, BlobPin, BlobReader, BlobStore, BlobTransferNeed, BlobTransferOffer,
-    BlobWriter, LeaseId, ReclaimLimits, ReclaimReport, ScrubReport,
+    BlobId, BlobInventory, BlobPin, BlobReadView, BlobReader, BlobStore, BlobTransferNeed,
+    BlobTransferOffer, BlobWriter, LeaseId, ReclaimLimits, ReclaimReport, ScrubReport,
 };
 pub use cache::{
     CacheStats, SharedCachePool, StorageBudgetEnvelope, StorageRequest, StorageUsage, CACHE_SHARDS,

@@ -199,11 +199,13 @@ impl ReplicaStore {
     /// since this replica opened, and no install, import or role change
     /// has superseded it since.
     pub fn staged(&self) -> Result<Option<ReplicaResume>, Error> {
-        let Some(mut offer) = self.staging.filter(|_| self.reseed().is_none()) else {
+        let Some(mut offer) = self.staging.clone().filter(|_| self.reseed().is_none()) else {
             return Ok(None);
         };
-        let parts = self.staged_parts(offer.point)?;
-        offer.held = offer.held.map(|held| HeldParts { parts, ..held });
+        if let Some(held) = offer.held {
+            let parts = self.staged_parts(offer.point)?;
+            offer.held = Some(HeldParts { parts, ..held });
+        }
         Ok(Some(offer))
     }
 
@@ -257,6 +259,7 @@ impl ReplicaStore {
                     parts: 0,
                     base: part.tag == BASE_PART,
                 }),
+                need: None,
             });
             return Ok(None);
         }

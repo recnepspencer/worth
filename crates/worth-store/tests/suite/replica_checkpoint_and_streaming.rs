@@ -129,7 +129,7 @@ fn replica_imports_5000_commits_with_bounded_wal_single_manifest_write_and_fast_
             let ckpt_before = manifest_replaces.load(Ordering::SeqCst);
             let label = format!("ckpt-{i}").into_bytes();
             let receipt = replica
-                .checkpoint_state(|pages, _| Ok::<_, Error>(vec![pages.write(&label, &[])?]))
+                .checkpoint_state(|pages| Ok::<_, Error>(vec![pages.write(&label, &[])?]))
                 .unwrap();
             assert_eq!(
                 manifest_replaces.load(Ordering::SeqCst) - ckpt_before,

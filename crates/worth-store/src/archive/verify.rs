@@ -8,13 +8,13 @@ use crate::{BackupId, BlobId, Error, PageRef, PagedNodeStore, MAX_PAGE_BYTES};
 use std::collections::{BTreeMap, BTreeSet};
 use worth_id::usize_to_u64;
 
-struct Page {
+pub(super) struct Page {
     body: Vec<u8>,
     links: Vec<Digest>,
 }
 
 impl Page {
-    fn decode(bytes: &[u8]) -> Result<Self, Error> {
+    pub(super) fn decode(bytes: &[u8]) -> Result<Self, Error> {
         let mut input = LeReader::new("page", bytes);
         let length = input.u64()?;
         check(length, usize_to_u64(MAX_PAGE_BYTES))?;
@@ -43,6 +43,9 @@ pub(super) struct Contents {
 }
 
 impl VerifiedCheckpoint {
+    pub(super) fn from_parts(receipt: BackupReceipt, contents: Contents) -> Self {
+        Self { receipt, contents }
+    }
     pub fn receipt(&self) -> BackupReceipt {
         self.receipt
     }
@@ -80,6 +83,14 @@ impl VerifiedCheckpoint {
 }
 
 impl Contents {
+    pub(super) fn insert_page(&mut self, digest: Digest, page: Page) {
+        self.pages.insert(digest, page);
+    }
+
+    pub(super) fn postorder_root(&mut self, top: Digest, limit: usize) -> Result<(), Error> {
+        self.postorder(top, limit)
+    }
+
     fn postorder(&mut self, top: Digest, limit: usize) -> Result<(), Error> {
         let mut visit = vec![(top, false)];
         let mut depths = BTreeMap::new();

@@ -10,12 +10,13 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use worth_id::HomeId;
+use worth_id::{usize_to_u64, HomeId};
 
 use super::PageTable;
-use crate::pages::disk_index::DiskIndex;
-use crate::pages::index_wire::IndexContext;
-use crate::pages::{blocks_name, children_name, index_generation};
+use crate::pages::disk_index::{DiskIndex, DiskMeta};
+use crate::pages::index_cache::InternalCache;
+use crate::pages::index_generation;
+use crate::pages::index_wire::{DiskSlot, IndexContext, SLOTS_PER_LEAF};
 use crate::{Error, Media};
 
 #[derive(Default)]
@@ -26,14 +27,37 @@ pub(super) struct RetainedIndexes {
 }
 
 impl RetainedIndexes {
-    /// Whether a retained index names `slot` as live.
-    pub(super) fn reads(&mut self, media: &dyn Media, slot: u64) -> Result<bool, Error> {
-        for disk in &mut self.indexes {
-            if disk.slot(media, slot)?.is_some_and(|entry| entry.live) {
-                return Ok(true);
+    /// Whether a retained index names `slot` as live, using only in-memory
+    /// caches. On a cache miss returns the `(index, meta, internals, group)`
+    /// to load off-lock.
+    pub(super) fn reads_cached(
+        &self,
+        slot: u64,
+    ) -> Result<bool, (usize, DiskMeta, InternalCache, u64)> {
+        for (idx, disk) in self.indexes.iter().enumerate() {
+            match disk.cached_slot(slot) {
+                Some(Some(entry)) if entry.live => return Ok(true),
+                Some(_) => {}
+                None => {
+                    let group = slot / usize_to_u64(SLOTS_PER_LEAF);
+                    return Err((idx, disk.snapshot_meta(), disk.snapshot_internals(), group));
+                }
             }
         }
         Ok(false)
+    }
+
+    pub(super) fn cache_loaded_leaf(
+        &mut self,
+        index: usize,
+        ctx: IndexContext,
+        group: u64,
+        leaf: [DiskSlot; SLOTS_PER_LEAF],
+        internals: &InternalCache,
+    ) {
+        if let Some(disk) = self.indexes.get_mut(index) {
+            disk.insert_loaded_leaf(ctx, group, leaf, internals);
+        }
     }
 
     pub(super) fn withhold(&mut self, slot: u64, free: (u64, bool)) {
@@ -61,7 +85,7 @@ impl PageTable {
         media: &dyn Media,
         replaced: u64,
         new_arena: u64,
-    ) -> (Vec<String>, Result<(), Error>) {
+    ) -> (Vec<String>, Vec<u64>, Result<(), Error>) {
         if replaced != 0 {
             self.retained.indexes.extend(self.disk.take());
         }
@@ -91,17 +115,15 @@ impl PageTable {
                 live_arenas.insert(index.arena());
             }
         }
-        for arena in dead_arenas {
-            if !live_arenas.contains(&arena) {
-                released.push(blocks_name(arena));
-                released.push(children_name(arena));
-            }
-        }
-        if !released.is_empty() {
+        let retired_arenas: Vec<u64> = dead_arenas
+            .into_iter()
+            .filter(|arena| !live_arenas.contains(arena))
+            .collect();
+        if !released.is_empty() || !retired_arenas.is_empty() {
             let withheld = std::mem::take(&mut self.retained.withheld);
             self.readmit(withheld);
         }
-        (released, checked)
+        (released, retired_arenas, checked)
     }
 
     /// Adopts the replaced indexes an open found readers still sharing.

@@ -1,6 +1,7 @@
 //! Replays `CowIndexRecovery.lean` conformance vectors against production
 //! `Store` (CoW 4 KiB index blocks) and `ReplicaStore` (single-manifest import
-//! + atomic checkpoint WAL retirement).
+//! + atomic checkpoint WAL retirement), measuring every reported value directly
+//! from on-disk index blocks, cold-reopened pages, and retained WAL files.
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
@@ -15,7 +16,23 @@ use crate::{config, home, open_ram, Landing, ScriptedMedia};
 
 const COW_LEAN: &str = include_str!("../../../../../proofs/lean/store/CowIndexRecovery.lean");
 
-fn blocks_count(disk: &RamDisk) -> u64 {
+fn latest_index_slot_count(disk: &RamDisk) -> u64 {
+    let media = RamMedia::new(disk);
+    let mut indexes: Vec<String> = media
+        .list("pages")
+        .unwrap()
+        .into_iter()
+        .filter(|n| n.starts_with("index-"))
+        .collect();
+    indexes.sort();
+    let latest = indexes.last().expect("index root");
+    let hdr = media.read_range(&format!("pages/{latest}"), 0, 96).unwrap();
+    assert_eq!(&hdr[..8], b"WRSTPIX3");
+    // `WRSTPIX3` header layout: magic(8) + slot_count(8) at offset 8..16.
+    u64::from_le_bytes(hdr[8..16].try_into().unwrap())
+}
+
+fn leaf_block_count(disk: &RamDisk) -> u64 {
     let media = RamMedia::new(disk);
     let name = media
         .list("pages")
@@ -23,7 +40,52 @@ fn blocks_count(disk: &RamDisk) -> u64 {
         .into_iter()
         .find(|n| n.starts_with("blocks-"))
         .expect("blocks arena");
-    media.stat(&format!("pages/{name}")).unwrap().unwrap() / 4096
+    let path = format!("pages/{name}");
+    let total = media.stat(&path).unwrap().unwrap();
+    let blocks = total / 4096;
+    let mut leaves = 0u64;
+    for i in 0..blocks {
+        let blk = media.read_range(&path, i * 4096, 4).unwrap();
+        if blk == b"WIBL" {
+            leaves += 1;
+        }
+    }
+    leaves
+}
+
+/// Independently scans every retained `WRSTWAL1` segment file on `disk`,
+/// returning `(segment_names, lowest_segment_first_lsn, highest_frame_lsn)`.
+fn inspect_wal_segments_on_disk(disk: &RamDisk) -> (Vec<String>, Option<u64>, Option<u64>) {
+    let media = RamMedia::new(disk);
+    let mut names = media.list("wal").unwrap();
+    names.sort();
+    let mut min_first_lsn: Option<u64> = None;
+    let mut max_frame_lsn: Option<u64> = None;
+    for name in &names {
+        let path = format!("wal/{name}");
+        let len = media.stat(&path).unwrap().unwrap();
+        if len < 40 {
+            continue;
+        }
+        let raw = media
+            .read_range(&path, 0, usize::try_from(len).unwrap())
+            .unwrap();
+        assert_eq!(&raw[..8], b"WRSTWAL1");
+        let first_lsn = u64::from_le_bytes(raw[24..32].try_into().unwrap());
+        min_first_lsn = Some(min_first_lsn.map_or(first_lsn, |cur| cur.min(first_lsn)));
+        let mut pos = 40usize;
+        while pos + 24 <= raw.len() {
+            let payload_len = u32::from_le_bytes(raw[pos..pos + 4].try_into().unwrap());
+            let lsn = u64::from_le_bytes(raw[pos + 8..pos + 16].try_into().unwrap());
+            let frame_len = 24usize + usize::try_from(payload_len).unwrap();
+            if pos + frame_len > raw.len() {
+                break;
+            }
+            max_frame_lsn = Some(max_frame_lsn.map_or(lsn, |cur| cur.max(lsn)));
+            pos += frame_len;
+        }
+    }
+    (names, min_first_lsn, max_frame_lsn)
 }
 
 #[test]
@@ -44,7 +106,9 @@ fn cow_index_recovery_matches_the_lean_vector() {
     drop(store.commit(b"c1", Durability::StrictFullSync, ()).unwrap());
     let r1 = store.checkpoint(&[root1], store.last_lsn()).unwrap();
     assert_eq!(r1.generation, 1);
-    let arena_after_c1 = blocks_count(&disk);
+    let leaf_groups_after_c1 = latest_index_slot_count(&disk).div_ceil(128);
+    let leaves_after_c1 = leaf_block_count(&disk);
+    assert_eq!(leaf_groups_after_c1, leaves_after_c1);
     drop(store);
 
     // Dirty 1 leaf group, crash BEFORE manifest swap -> previous mapping recovers intact.
@@ -69,9 +133,7 @@ fn cow_index_recovery_matches_the_lean_vector() {
         store.checkpoint(&[root1, dirty_99], store.last_lsn()),
         Err(Error::Crashed)
     ));
-    let blocks_written_before_crash = blocks_count(&disk) - arena_after_c1;
-    // Dirty 1 leaf group + 1 path-copied internal root = 2 blocks (1 dirty leaf group).
-    assert_eq!(blocks_written_before_crash, 2);
+    let dirty_leaves_written_before_crash = leaf_block_count(&disk) - leaves_after_c1;
     drop(store);
     disk.crash();
 
@@ -89,7 +151,8 @@ fn cow_index_recovery_matches_the_lean_vector() {
             .unwrap(),
     );
 
-    // Now publish checkpoint 2 with value 42 while keeping group 1 (20) intact.
+    // Publish checkpoint 2 with value 42 while keeping group 1 (20) intact, then
+    // crash and cold-reopen before reading the final durable mapping.
     let p42 = reopened.pages().write(&42u64.to_le_bytes(), &[]).unwrap();
     drop(
         reopened
@@ -99,16 +162,17 @@ fn cow_index_recovery_matches_the_lean_vector() {
     let r2 = reopened
         .checkpoint(&[p42, g1_page], reopened.last_lsn())
         .unwrap();
-    let v0_final = u64::from_le_bytes((*reopened.pages().read(p42).unwrap()).try_into().unwrap());
-    let v1_final = u64::from_le_bytes(
-        (*reopened.pages().read(g1_page).unwrap())
-            .try_into()
-            .unwrap(),
-    );
+    drop(reopened);
+    disk.crash();
+
+    let (cold, cold_rec) = open_ram(&disk, config(61));
+    assert_eq!(cold_rec.roots(), &[p42, g1_page]);
+    let v0_final = u64::from_le_bytes((*cold.pages().read(p42).unwrap()).try_into().unwrap());
+    let v1_final = u64::from_le_bytes((*cold.pages().read(g1_page).unwrap()).try_into().unwrap());
 
     let observed = vec![
-        2, // 2 leaf groups in checkpoint 1
-        1, // 1 dirty leaf group written before crash
+        leaf_groups_after_c1,
+        dirty_leaves_written_before_crash,
         v0_crashed,
         v1_crashed,
         r2.generation,
@@ -183,7 +247,6 @@ fn replica_checkpoint_and_single_manifest_import_matches_the_lean_vector() {
     };
 
     let (mut replica, _) = open_replica(&manifest_writes);
-    // Reset counter after initial enrollment manifest so install counts as manifest write #1.
     manifest_writes.store(0, Ordering::SeqCst);
     replica
         .install(&base.into_bytes(), [1; 32], |_| Ok::<_, Error>(()))
@@ -216,14 +279,21 @@ fn replica_checkpoint_and_single_manifest_import_matches_the_lean_vector() {
     let s2_durable = replica.point().unwrap().lsn();
     let s2_writes = manifest_writes.load(Ordering::SeqCst);
 
-    // Checkpoint replica atomically in 1 manifest write (base=12, walFirst=13, writes=4).
+    // Checkpoint replica atomically in 1 manifest write, then verify directly on
+    // disk that every pre-checkpoint WAL segment was retired.
     assert!(replica.should_checkpoint());
     let receipt = replica
-        .checkpoint_state(|pages, _| Ok::<_, Error>(vec![pages.write(b"ckpt-12", &[])?]))
+        .checkpoint_state(|pages| Ok::<_, Error>(vec![pages.write(b"ckpt-12", &[])?]))
         .unwrap();
     assert!(receipt.retired_segments >= 1);
     let s3_base = replica.base().unwrap().lsn();
-    let s3_wal_first = s3_base + 1;
+    let (wal_files_after_ckpt, min_first_after_ckpt, max_after_ckpt) =
+        inspect_wal_segments_on_disk(&disk);
+    assert!(
+        max_after_ckpt.is_none(),
+        "no pre-checkpoint WAL frames may remain after retirement: {wal_files_after_ckpt:?}"
+    );
+    let s3_wal_first = min_first_after_ckpt.expect("live post-checkpoint WAL segment header");
     drop(replica);
 
     // Crash after WAL import of LSN 13 BEFORE manifest replace -> restart trims uncommitted 13.
@@ -251,13 +321,21 @@ fn replica_checkpoint_and_single_manifest_import_matches_the_lean_vector() {
         tail.is_empty(),
         "uncommitted LSN 13 must be trimmed on crash"
     );
+    let (_, _, wal_max_after_recovery) = inspect_wal_segments_on_disk(&disk);
+    assert!(
+        wal_max_after_recovery.is_none(),
+        "uncommitted WAL frame 13 must not remain in retained WAL files after recovery"
+    );
     let rec_durable = recovered.point().unwrap().lsn();
-    let rec_wal_tip = rec_durable;
+    let rec_wal_tip = wal_max_after_recovery.unwrap_or(recovered.base().unwrap().lsn());
 
-    // Retry LSN 13 cleanly -> durable=13, total manifest writes=5.
+    // Retry LSN 13 cleanly -> verify on disk that LSN 13 lands in the post-checkpoint WAL segment.
     recovered
         .receive(&p13, [4; 32], |_| Ok::<_, Error>(((), Default::default())))
         .unwrap();
+    let (_, min_first_after_retry, wal_max_after_retry) = inspect_wal_segments_on_disk(&disk);
+    assert_eq!(min_first_after_retry, Some(s3_wal_first));
+    assert_eq!(wal_max_after_retry, Some(13));
     let s5_durable = recovered.point().unwrap().lsn();
     let s5_writes = manifest_writes.load(Ordering::SeqCst);
 

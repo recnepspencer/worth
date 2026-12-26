@@ -285,7 +285,7 @@ fn replica_checkpoint_crash_before_and_after_manifest_swap_recovers_without_losi
         assert_eq!(records.len(), 25);
         armed.store(true, Ordering::SeqCst);
         let err = replica
-            .checkpoint_state(|pages, _| Ok::<_, Error>(vec![pages.write(b"ckpt-25", &[])?]))
+            .checkpoint_state(|pages| Ok::<_, Error>(vec![pages.write(b"ckpt-25", &[])?]))
             .unwrap_err();
         assert!(matches!(err, Error::Crashed), "{label}: {err:?}");
         drop(replica);

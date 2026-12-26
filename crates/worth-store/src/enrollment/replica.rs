@@ -72,6 +72,9 @@ pub(crate) enum Role {
 pub(crate) struct ReplicaEnrollment {
     pub binding: ReplicaBinding,
     pub role: Role,
+    /// Original base installation seed identity (immutable after install).
+    pub installed: ReplicaPoint,
+    /// Moving checkpoint continuity base (advances on periodic WAL-retiring checkpoints).
     pub base: ReplicaPoint,
     pub durable: ReplicaPoint,
     pub token: Digest,
@@ -91,6 +94,7 @@ impl ReplicaEnrollment {
         .u64(b.generation)
         .bytes(&b.channel)
         .bytes(&b.authority);
+        self.installed.write(out);
         self.base.write(out);
         self.durable.write(out);
         out.bytes(&self.token);
@@ -116,21 +120,25 @@ impl ReplicaEnrollment {
             channel: input.array()?,
             authority: input.array()?,
         };
+        let installed = ReplicaPoint::read(input)?;
         let base = ReplicaPoint::read(input)?;
         let durable = ReplicaPoint::read(input)?;
         let token = input.array()?;
-        if base.lsn != cut
+        if installed.lsn > base.lsn
+            || base.lsn != cut
             || durable.lsn != through
             || cut > through
+            || installed.epoch > base.epoch
             || base.epoch > durable.epoch
             || durable.epoch > epoch
-            || (role == Role::InstallingReplica) != (cut == 0)
+            || (role == Role::InstallingReplica) != (cut == 0 && installed.lsn == 0)
         {
             return Err(Error::corrupt("manifest", 0, "invalid imported prefix"));
         }
         Ok(Self {
             binding,
             role,
+            installed,
             base,
             durable,
             token,

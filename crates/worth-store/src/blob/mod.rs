@@ -37,10 +37,11 @@ mod writer;
 pub use gc::{ReclaimLimits, ReclaimReport};
 pub(crate) use index_file::segment_ids;
 pub use inventory::BlobInventory;
-pub use reader::{BlobPin, BlobReader};
+pub use reader::{BlobPin, BlobReadView, BlobReader};
 pub use scrub::ScrubReport;
 pub use store::BlobStore;
 pub(crate) use store::{BlobSettings, EpochGate};
+pub(crate) use stream::OfferedBlob;
 pub use stream::{BlobTransferNeed, BlobTransferOffer};
 pub use writer::BlobWriter;
 

@@ -1,4 +1,5 @@
-//! Replica checkpointing, WAL retirement, and `have/need` direct chunk ingest.
+//! Replica checkpointing, WAL retirement, scoped non-escapable page writer,
+//! and `have/need` direct chunk ingest.
 //!
 //! A replica advances its continuity base, checkpoint LSN, page index and
 //! `wal_first_segment` atomically in one manifest replace, retiring WAL
@@ -6,19 +7,64 @@
 //! continuity base).
 
 use std::io::Read;
+use std::sync::{Arc, Mutex};
 
 use super::ReplicaStore;
 use crate::enrollment::replica::{ReplicaEnrollment, Role};
 use crate::manifest::{Manifest, MANIFEST_NAME};
 use crate::{
-    BlobPin, BlobStore, BlobTransferNeed, BlobTransferOffer, CheckpointReceipt, Error, Lsn, Media,
-    PageRef, PagedNodeStore, ReplicaPoint,
+    BlobPin, BlobTransferNeed, BlobTransferOffer, CheckpointReceipt, Error, Lsn, Media, PageRef,
+    PagedNodeStore, ReplicaPoint,
 };
+
+/// Scoped, non-cloneable page writer passed to [`ReplicaStore::checkpoint_state`].
+///
+/// Revoked unconditionally the instant `checkpoint_state` returns (whether `Ok`,
+/// `Err`, or unwind), so a replica can never leak writable page or blob handles.
+pub struct ReplicaPageWriter {
+    inner: Arc<Mutex<Option<PagedNodeStore>>>,
+}
+
+impl ReplicaPageWriter {
+    fn scoped(pages: &PagedNodeStore) -> (Self, RevokeOnDrop) {
+        let inner = Arc::new(Mutex::new(Some(pages.clone())));
+        let guard = RevokeOnDrop(Arc::clone(&inner));
+        (Self { inner }, guard)
+    }
+
+    /// Writes an immutable checkpoint page into the replica's page store while
+    /// this scoped capability is active; refuses with [`Error::ReplicaRole`]
+    /// once `checkpoint_state` has returned.
+    pub fn write(&self, bytes: &[u8], children: &[PageRef]) -> Result<PageRef, Error> {
+        let guard = self
+            .inner
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let pages = guard.as_ref().ok_or(Error::ReplicaRole)?;
+        pages.write(bytes, children)
+    }
+}
+
+struct RevokeOnDrop(Arc<Mutex<Option<PagedNodeStore>>>);
+
+impl Drop for RevokeOnDrop {
+    fn drop(&mut self) {
+        *self
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+    }
+}
 
 impl ReplicaStore {
     /// Current checkpointed continuity base of an installed replica.
     pub fn base(&self) -> Option<ReplicaPoint> {
         (self.state.role != Role::InstallingReplica).then_some(self.state.base)
+    }
+
+    /// Original installation seed point (immutable after install).
+    pub fn installed(&self) -> Option<ReplicaPoint> {
+        (self.state.role != Role::InstallingReplica).then_some(self.state.installed)
     }
 
     /// Current checkpoint generation recorded in the replica's manifest.
@@ -67,16 +113,19 @@ impl ReplicaStore {
     /// `wal_first_segment`, and `page_index` atomically in **one** manifest
     /// replacement.
     ///
-    /// Access to the writable page and blob handles is scoped strictly to the
-    /// `flush` closure so the replica never leaks writer handles.
+    /// Page write authority is granted exclusively through a non-cloneable
+    /// [`ReplicaPageWriter`] revoked unconditionally when `flush` returns.
     pub fn checkpoint_state<E: From<Error>>(
         &mut self,
-        flush: impl FnOnce(&PagedNodeStore, &BlobStore) -> Result<Vec<PageRef>, E>,
+        flush: impl FnOnce(ReplicaPageWriter) -> Result<Vec<PageRef>, E>,
     ) -> Result<CheckpointReceipt, E> {
         if self.state.role != Role::Replica {
             return Err(Error::ReplicaRole.into());
         }
-        let roots = flush(&self.pages, &self.blobs)?;
+        let roots = {
+            let (writer, _revoke) = ReplicaPageWriter::scoped(&self.pages);
+            flush(writer)?
+        };
         Ok(self.publish_checkpoint(roots)?)
     }
 
@@ -119,7 +168,8 @@ impl ReplicaStore {
         }
         self.manifest = next;
         self.state = next_state;
-        self.staging = None;
+        // Preserve `self.staging` across checkpoint publication: `durable` did
+        // not advance, so any staged multipart/have-need successor remains valid.
         self.records_since_checkpoint = 0;
         wal.forget(&retired);
         self.blobs.checkpointed();

@@ -21,9 +21,10 @@
 //   `published` in crates/worth-store/src/pages/node_store.rs
 // - LinksRetiring: between plan and publication nothing new may name a page
 //   the plan retires.
-//   `linkable` in crates/worth-store/src/pages/node_store.rs
+//   `pin_root` in crates/worth-store/src/pages/node_store.rs,
+//   `allocate_validated_off_lock` in crates/worth-store/src/pages/node_store/write.rs
 // - ReusesGeneration: every allocation of a slot takes a newer generation.
-//   `allocate` in crates/worth-store/src/pages/table/allocation.rs
+//   `try_allocate` in crates/worth-store/src/pages/table/allocation.rs
 // - DropsGenFloor: truncating trailing free slots advances persisted
 //   `min_new_generation` strictly above every trimmed generation so
 //   post-crash extension never re-mints a retired `(slot, gen)`.
@@ -36,8 +37,8 @@
 // - IgnoresSnapshots: a checkpoint keeps the index a snapshot shares, and
 //   until a later one finds it released neither allocates a slot it names
 //   live nor cuts the slots file below its end.
-//   `supersede`, `reads` and `readable_end` in
-//   crates/worth-store/src/pages/table/retained.rs, `allocate` in
+//   `supersede`, `reads_cached` and `readable_end` in
+//   crates/worth-store/src/pages/table/retained.rs, `try_allocate` in
 //   crates/worth-store/src/pages/table/allocation.rs
 // - ForgetsSnapshots: an open keeps the replaced index a snapshot shares.
 //   `retain` in crates/worth-store/src/pages/table/retained.rs
@@ -51,11 +52,13 @@
 //
 // Modeled Rust paths:
 // - crates/worth-store/src/pages/node_store.rs: write, read, pin_root,
-//   checkpoint, reclaim, published, abandoned, linkable;
+//   checkpoint, reclaim, published, abandoned;
+// - crates/worth-store/src/pages/node_store/write.rs:
+//   allocate_validated_off_lock;
 // - crates/worth-store/src/pages/write_back.rs: write_back;
-// - crates/worth-store/src/pages/table.rs: live, commit_published,
+// - crates/worth-store/src/pages/table.rs: live_cached, commit_published,
 //   open_index;
-// - crates/worth-store/src/pages/table/allocation.rs: allocate, readmit;
+// - crates/worth-store/src/pages/table/allocation.rs: try_allocate, readmit;
 // - crates/worth-store/src/pages/table/retained.rs: supersede, retain,
 //   readable_end;
 // - crates/worth-store/src/store/snapshot.rs: open_snapshot;
@@ -213,7 +216,7 @@ module PinnedPageReuse {
   // The slots a page may be written to: none a retained index reads.
   pure def allocatable(w: St): Set[int] = SLOTS.filter(k =>
     not(w.pages.get(k).live) and not(w.retained.pages.get(k).live))
-  // `PageTable::allocate`: reuse the lowest interior free slot at `prev + 1`,
+  // `PageTable::try_allocate`: reuse the lowest interior free slot at `prev + 1`,
   // or extend `slotCount` at `minNewGen`. A tail slot a retained index reads
   // is passed over, and listed free one generation below the floor.
   pure def allocated(w: St, child: Ref): St = {

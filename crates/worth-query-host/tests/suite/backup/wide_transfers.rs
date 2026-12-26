@@ -135,10 +135,10 @@ fn a_base_and_an_extension_past_one_packet_reach_a_follower_in_parts() {
     assert!(source.next(peer, &r.resume().unwrap()).unwrap().is_none());
 
     draw(&home, editor, 2, &noise(36 * MIB, 2));
-    // Commits under one packet land whole; the wide one stages its first
-    // part, which moves nothing durable.
+    // Commits under one packet land whole; the wide one negotiates its blob
+    // inventory offer and then stages its first part, moving nothing durable.
     let mut durable = cut;
-    let (end, first) = loop {
+    let (end, _offer) = loop {
         let (point, bytes) = next(&r);
         let now = r.receive(&bytes).unwrap().unwrap();
         if now == durable {
@@ -148,10 +148,14 @@ fn a_base_and_an_extension_past_one_packet_reach_a_follower_in_parts() {
         r.apply().unwrap();
         durable = now;
     };
+    // Complete the have/need handshake so part 0 of the 36 MiB stream is staged
+    // on disk before crashing.
+    let (_, first) = next(&r);
+    assert_eq!(r.receive(&first).unwrap(), Some(durable));
     drop(r);
     disk.crash();
     // The reopened follower swept its staged part and resumes from its
-    // durable point; the source rewinds its outstanding offer to part zero.
+    // durable point; the source rewinds its built stream to part zero.
     let r = follower();
     assert_eq!(r.status().unwrap().applied, Some(durable));
     let mut parts = 0;

@@ -53,6 +53,9 @@ pub struct VerifiedChain {
 }
 
 impl VerifiedChain {
+    pub(super) fn into_base_parts(self) -> (VerifiedCheckpoint, crate::BlobStore, Option<Store>) {
+        (self.base, self.blobs, self._scratch)
+    }
     pub fn base(&self) -> &VerifiedCheckpoint {
         &self.base
     }
@@ -278,7 +281,7 @@ impl BackupArchive {
                 None,
                 interval.inventory,
                 limits,
-                Some(chain.blobs()),
+                Some(&chain.blobs),
             )?;
             let next = interval.receipt(prev);
             chain.used.max_logical_bytes += range.logical;

@@ -220,32 +220,4 @@ impl DiskIndex {
                 .insert(page.slot(), page.generation(), children);
         }
     }
-
-    pub(super) fn slot(&mut self, media: &dyn Media, slot: u64) -> Result<Option<DiskSlot>, Error> {
-        if slot >= self.meta.slot_count {
-            return Ok(None);
-        }
-        if let Some(&(entry, _)) = self.meta.roots.get(&slot) {
-            return Ok(Some(entry));
-        }
-        let per_leaf = usize_to_u64(SLOTS_PER_LEAF);
-        let group = slot / per_leaf;
-        let index = usize::try_from(slot % per_leaf).unwrap_or(0);
-        if let Some(entries) = self.cache.get(group) {
-            return Ok(entries.get(index).copied());
-        }
-        let leaf = self
-            .meta
-            .load_leaf_cached(media, group, &mut self.internal_cache)?;
-        self.cache.insert(group, leaf);
-        Ok(leaf.get(index).copied())
-    }
-
-    pub(super) fn for_each_slot(
-        &self,
-        media: &dyn Media,
-        visit: impl FnMut(u64, DiskSlot) -> Result<(), Error>,
-    ) -> Result<(), Error> {
-        self.meta.for_each_slot(media, visit)
-    }
 }

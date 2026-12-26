@@ -38,29 +38,51 @@ pub(super) fn flush(
     declarations: Declarations,
     isolation: Option<[u8; 32]>,
 ) -> Result<(Vec<u8>, Vec<PageRef>), Error> {
-    root.pages.flushing(|| {
-        let mut out = Outgoing::new(&root.pages);
-        let heads = root.derived.checkpoint_heads();
-        let manifest = Manifest {
-            declarations: declarations.binding,
-            incarnation: root.incarnation.get(),
-            authority_clock: clock,
-            next_branch: root.next_branch,
-            branches: root.branches.values().copied().collect(),
-            home_rows: put_tree(root.home_rows.tree(), &mut out)?,
-            grants: root.home_rows.put_grants(&mut out)?,
-            commit_ids: put_tree(&root.graph.by_id, &mut out)?,
-            commits: put_tree(&root.graph.by_ordinal, &mut out)?,
-            derived: put_heads(&heads, declarations.footprints, &mut out)?,
-        };
-        // A child carries a distinct wire tag. Live checkpoints and archive
-        // bases keep their existing manifest format.
-        let body = match isolation {
-            None => encode_column(&manifest)?.into_vec(),
-            Some(binding) => encode_column(&(binding, manifest))?.into_vec(),
-        };
-        Ok((body, out.into_links()))
+    root.pages
+        .flushing(|| encode_flush(root, clock, declarations, isolation))
+}
+
+/// Persists every resident node `root` reaches using a scoped, non-escapable
+/// [`worth_store::ReplicaPageWriter`] and returns the manifest root page.
+pub(super) fn flush_replica(
+    root: &DbRoot,
+    clock: i64,
+    declarations: Declarations,
+    writer: worth_store::ReplicaPageWriter,
+) -> Result<PageRef, Error> {
+    root.pages.flushing_with(writer, || {
+        let (body, links) = encode_flush(root, clock, declarations, None)?;
+        root.pages.write_body(&body, &links)
     })
+}
+
+fn encode_flush(
+    root: &DbRoot,
+    clock: i64,
+    declarations: Declarations,
+    isolation: Option<[u8; 32]>,
+) -> Result<(Vec<u8>, Vec<PageRef>), Error> {
+    let mut out = Outgoing::new(&root.pages);
+    let heads = root.derived.checkpoint_heads();
+    let manifest = Manifest {
+        declarations: declarations.binding,
+        incarnation: root.incarnation.get(),
+        authority_clock: clock,
+        next_branch: root.next_branch,
+        branches: root.branches.values().copied().collect(),
+        home_rows: put_tree(root.home_rows.tree(), &mut out)?,
+        grants: root.home_rows.put_grants(&mut out)?,
+        commit_ids: put_tree(&root.graph.by_id, &mut out)?,
+        commits: put_tree(&root.graph.by_ordinal, &mut out)?,
+        derived: put_heads(&heads, declarations.footprints, &mut out)?,
+    };
+    // A child carries a distinct wire tag. Live checkpoints and archive
+    // bases keep their existing manifest format.
+    let body = match isolation {
+        None => encode_column(&manifest)?.into_vec(),
+        Some(binding) => encode_column(&(binding, manifest))?.into_vec(),
+    };
+    Ok((body, out.into_links()))
 }
 
 /// The trees a manifest page records, opened on their cold roots, with a

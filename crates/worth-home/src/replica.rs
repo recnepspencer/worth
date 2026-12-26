@@ -250,7 +250,7 @@ impl Replica {
                     self.deployment,
                     self.binding.release,
                     &self.schema,
-                    (ReplicaTransfer::limits(), Some(chain.blobs().clone())),
+                    (ReplicaTransfer::limits(), Some(chain.blobs())),
                 )
                 .map(drop)
             })?;
@@ -313,38 +313,37 @@ impl Replica {
         if import.store.reseed().is_some() {
             return Err(worth_store::Error::ReplicaRole.into());
         }
-        if let Some(mut next) = import.pending.take() {
+        if let Some(pending) = import.pending.as_ref() {
+            let mut ready = Applied {
+                point: pending.point,
+                root: Arc::clone(&pending.root),
+                clock: pending.clock,
+            };
             if import.store.should_checkpoint() {
                 let declarations = self.declarations;
-                let clock = next.clock;
+                let clock = ready.clock;
                 let mut flushed_top = None;
-                let res = import.store.checkpoint_state(|pages, blobs| {
-                    next.root
-                        .pages
-                        .activate_handles(pages.clone(), blobs.clone());
-                    let (body, links) = checkpoint::flush(&next.root, clock, declarations, None)?;
-                    let top = worth_relational::write_body(pages, &body, &links)?;
+                import.store.checkpoint_state(|writer| {
+                    let top = checkpoint::flush_replica(&ready.root, clock, declarations, writer)?;
                     flushed_top = Some(top);
                     Ok::<_, Error>(vec![top])
-                });
-                if let Err(err) = res {
-                    import.pending = Some(next);
-                    return Err(err);
-                }
+                })?;
                 if let Some(top) = flushed_top {
-                    let opened =
-                        checkpoint::open_manifest(&next.root.pages, top, declarations, None)?;
-                    let cold = DbRoot {
+                    let (reader, _) = import.store.checkpoint();
+                    let pages = Pages::recovering(reader);
+                    let opened = checkpoint::open_manifest(&pages, top, declarations, None)?;
+                    ready.root = Arc::new(DbRoot {
                         home_rows: opened.home_rows,
                         graph: opened.graph,
                         derived: opened.derived.into(),
+                        pages,
                         _pin: Some(opened.pin),
-                        ..(*next.root).clone()
-                    };
-                    next.root = Arc::new(cold);
+                        ..(*ready.root).clone()
+                    });
                 }
             }
-            *self.published.write().map_err(|_| Error::Poisoned)? = Some(next);
+            *self.published.write().map_err(|_| Error::Poisoned)? = Some(ready);
+            import.pending = None;
         }
         Ok(())
     }

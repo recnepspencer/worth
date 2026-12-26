@@ -5,7 +5,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use super::{slot_offset, PagesCheckpoint, PagesInner};
+use super::{slot_offset, PagesCheckpoint, PagesInner, PagesState};
 use crate::kernel::ReuseBarrier;
 use crate::media::sync_full;
 use crate::pages::checkpoint_view::CheckpointSnapshot;
@@ -17,8 +17,56 @@ use crate::pages::index_cache::{BlockCache, ChildrenCache, InternalCache};
 use crate::pages::index_wire::IndexContext;
 use crate::pages::table::Slot;
 use crate::pages::write_back::write_frames_unlocked;
-use crate::pages::SLOTS_NAME;
+use crate::pages::{blocks_name, children_name, SLOTS_NAME};
 use crate::{Error, Media, PageRef};
+
+/// Keeps a CoW arena's `blocks`/`children` files alive across an off-lock cold
+/// media read; the last reader dropping a superseded arena unlinks it.
+pub(super) struct ArenaGuard<'a> {
+    inner: &'a PagesInner,
+    arena: u64,
+}
+
+impl<'a> ArenaGuard<'a> {
+    pub(super) fn acquire(inner: &'a PagesInner, state: &mut PagesState, arena: u64) -> Self {
+        if arena != 0 {
+            *state.active_arenas.entry(arena).or_default() += 1;
+        }
+        Self { inner, arena }
+    }
+}
+
+impl Drop for ArenaGuard<'_> {
+    fn drop(&mut self) {
+        if self.arena == 0 {
+            return;
+        }
+        let to_remove = {
+            let mut state = self.inner.state();
+            let remaining = match state.active_arenas.get_mut(&self.arena) {
+                Some(count) => {
+                    *count -= 1;
+                    let left = *count;
+                    if left == 0 {
+                        state.active_arenas.remove(&self.arena);
+                    }
+                    left
+                }
+                None => 0,
+            };
+            if remaining == 0 {
+                state.deferred_unlinks.remove(&self.arena)
+            } else {
+                None
+            }
+        };
+        if let Some(files) = to_remove {
+            for name in files {
+                drop(self.inner.media.remove(&name));
+            }
+        }
+    }
+}
 
 struct DirtySnapshot {
     prev: Option<DiskMeta>,
@@ -138,14 +186,13 @@ impl PagesInner {
                     }
                 }
             }
-            if !extra_roots.is_empty()
-                && let Ok(extra_reach) = reachable(
+            if !extra_roots.is_empty() {
+                let extra_reach = reachable(
                     &disk_snap,
                     state.table.overlay(),
                     snap.slot_count,
                     &extra_roots,
-                )
-            {
+                )?;
                 retiring.retain(|&slot| !extra_reach.contains(slot));
             }
             state.retiring = retiring.clone();
@@ -191,7 +238,7 @@ impl PagesInner {
         checkpoint: PagesCheckpoint,
     ) -> Result<(), Error> {
         let media = self.media.as_ref();
-        let (released, mut cleaned, truncate_to);
+        let (mut released, mut cleaned, truncate_to);
         {
             let mut state = self.state();
             for (slot, generation) in checkpoint.flushed {
@@ -216,13 +263,35 @@ impl PagesInner {
                 self.pool.remove(self.key(slot));
             }
             let new_arena = checkpoint.published.disk.arena();
-            (released, cleaned) = state.table.supersede(media, previous_index, new_arena);
+            let dead_arenas;
+            (released, dead_arenas, cleaned) =
+                state.table.supersede(media, previous_index, new_arena);
+            for arena in dead_arenas {
+                let files = vec![blocks_name(arena), children_name(arena)];
+                if state.active_arenas.get(&arena).copied().unwrap_or(0) > 0 {
+                    state.deferred_unlinks.insert(arena, files);
+                } else {
+                    released.extend(files);
+                }
+            }
             truncate_to = state
                 .table
                 .commit_published(checkpoint.published, ReuseBarrier::CompletedRetirement, &[])
                 .map(|new_slots| slot_offset(state.table.readable_end(new_slots)));
+            if truncate_to.is_some() {
+                state.truncating_tail = true;
+            }
         }
         if let Some(target_len) = truncate_to {
+            struct TruncateFence<'a>(&'a PagesInner);
+            impl Drop for TruncateFence<'_> {
+                fn drop(&mut self) {
+                    let mut state = self.0.state();
+                    state.truncating_tail = false;
+                    self.0.truncate_done.notify_all();
+                }
+            }
+            let _fence = TruncateFence(self);
             let truncated = match media.stat(SLOTS_NAME) {
                 Ok(Some(len)) if len > target_len => {
                     let truncated = media.truncate(SLOTS_NAME, target_len);

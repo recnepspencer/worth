@@ -2,9 +2,10 @@
 //! with copy-on-write 4 KiB index blocks and lock-free checkpoint sync.
 
 mod checkpoint;
+mod write;
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 
 use worth_id::{u32_to_usize, usize_to_u64, HomeId};
 
@@ -13,11 +14,10 @@ use crate::kernel::PinTableKernel;
 use crate::media::FusedMedia;
 use crate::pages::index_wire::SLOTS_PER_LEAF;
 use crate::pages::table::{LiveMeta, PageTable, PublishedIndex};
-use crate::pages::write_back::{decode_slot, page_len};
-use crate::pages::{MAX_PAGE_CHILDREN, PAGE_HEADER_BYTES, PAGE_SLOT_BYTES, SLOTS_NAME};
-use crate::{
-    Error, Media, PageRef, PinnedFrame, RootPin, SharedCachePool, StorageRequest, StorageUsage,
-};
+use crate::pages::write_back::decode_slot;
+use crate::pages::{PAGE_HEADER_BYTES, PAGE_SLOT_BYTES, SLOTS_NAME};
+use crate::{Error, Media, PageRef, PinnedFrame, RootPin, SharedCachePool};
+use checkpoint::ArenaGuard;
 
 /// Paged storage for persistent tree nodes.
 #[derive(Clone)]
@@ -30,6 +30,7 @@ pub(crate) struct PagesInner {
     pub(super) home: HomeId,
     pub(super) pool: SharedCachePool,
     state: Mutex<PagesState>,
+    pub(super) truncate_done: Condvar,
 }
 
 pub(crate) struct PagesState {
@@ -44,6 +45,14 @@ pub(crate) struct PagesState {
     pub(super) retiring: BTreeSet<u64>,
     /// Highest overlay sequence written to `slots.dat` that has not yet been fsynced.
     pub(super) unsynced_seq: u64,
+    /// True while a published reclamation pass is truncating `slots.dat` outside
+    /// the mutex; writers wait on `truncate_done` so writeback never races tail
+    /// truncation.
+    pub(super) truncating_tail: bool,
+    /// In-flight off-lock cold index/children reads pinned per CoW arena ID.
+    pub(super) active_arenas: BTreeMap<u64, usize>,
+    /// Dead arena files whose unlink was deferred while cold readers held that arena.
+    pub(super) deferred_unlinks: BTreeMap<u64, Vec<String>>,
 }
 
 /// What the page half of a checkpoint produced (carried outside the page mutex
@@ -76,6 +85,9 @@ impl PagedNodeStore {
             dirty_bytes: 0,
             retiring: BTreeSet::new(),
             unsynced_seq: 0,
+            truncating_tail: false,
+            active_arenas: BTreeMap::new(),
+            deferred_unlinks: BTreeMap::new(),
         };
         Self {
             inner: Arc::new(PagesInner {
@@ -83,6 +95,7 @@ impl PagedNodeStore {
                 home,
                 pool,
                 state: Mutex::new(state),
+                truncate_done: Condvar::new(),
             }),
         }
     }
@@ -107,19 +120,31 @@ impl PagedNodeStore {
     /// Keeps `root` and every page reachable from it alive across
     /// reclamation passes until the pin is dropped.
     pub fn pin_root(&self, root: PageRef) -> Result<RootPin, Error> {
-        self.inner.ensure_live(root)?;
-        let mut state = self.inner.state();
-        state.linkable(self.inner.media.as_ref(), root)?;
-        state.next_pin += 1;
-        let pin_id = state.next_pin;
-        state
-            .pins
-            .acquire_pin(pin_id, root.slot())
-            .map_err(|_| Error::PinRefused {
-                reason: "the pin table refused a new pin",
-            })?;
-        state.pinned_roots.insert(pin_id, root);
-        Ok(RootPin::new(self.inner.clone(), pin_id, root))
+        loop {
+            self.inner.ensure_live(root)?;
+            let mut state = self.inner.state();
+            if state.retiring.contains(&root.slot()) {
+                return Err(Error::PageMissing {
+                    slot: root.slot(),
+                    generation: root.generation(),
+                });
+            }
+            match state.table.live_cached(root) {
+                Some(Ok(_)) => {}
+                Some(Err(err)) => return Err(err),
+                None => continue,
+            }
+            state.next_pin += 1;
+            let pin_id = state.next_pin;
+            state
+                .pins
+                .acquire_pin(pin_id, root.slot())
+                .map_err(|_| Error::PinRefused {
+                    reason: "the pin table refused a new pin",
+                })?;
+            state.pinned_roots.insert(pin_id, root);
+            return Ok(RootPin::new(self.inner.clone(), pin_id, root));
+        }
     }
 
     /// Keeps `page` resident in the cache until the guard is dropped.
@@ -191,23 +216,19 @@ impl PagedNodeStore {
     }
 }
 
-impl PagesState {
-    fn linkable(&mut self, media: &dyn Media, page: PageRef) -> Result<(), Error> {
-        self.table.live(media, page)?;
-        if self.retiring.contains(&page.slot()) {
-            return Err(Error::PageMissing {
-                slot: page.slot(),
-                generation: page.generation(),
-            });
-        }
-        Ok(())
-    }
-}
-
 impl PagesInner {
     pub(crate) fn state(&self) -> MutexGuard<'_, PagesState> {
         self.state
             .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    pub(super) fn wait_truncate<'a>(
+        &'a self,
+        state: MutexGuard<'a, PagesState>,
+    ) -> MutexGuard<'a, PagesState> {
+        self.truncate_done
+            .wait(state)
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
@@ -218,74 +239,21 @@ impl PagesInner {
         }
     }
 
-    fn write(&self, bytes: &[u8], children: &[PageRef]) -> Result<PageRef, Error> {
-        let len = page_len(bytes)?;
-        if children.len() > MAX_PAGE_CHILDREN {
-            return Err(Error::TooLarge {
-                bytes: usize_to_u64(children.len()).saturating_mul(16),
-                limit: usize_to_u64(MAX_PAGE_CHILDREN).saturating_mul(16),
-            });
-        }
-        for child in children {
-            self.ensure_live(*child)?;
-        }
-        let mut state = self.state();
-        for child in children {
-            state.linkable(self.media.as_ref(), *child)?;
-        }
-        let envelope = self.pool.envelope();
-        let size = u64::from(len);
-        let usage = StorageUsage {
-            dirty: state.dirty_bytes,
-            ..StorageUsage::default()
-        };
-        if !envelope.admits(&usage, StorageRequest::Dirty(size)) {
-            self.write_back(&mut state)?;
-            let usage = StorageUsage {
-                dirty: state.dirty_bytes,
-                ..StorageUsage::default()
-            };
-            envelope.admit(&usage, StorageRequest::Dirty(size))?;
-        }
-        let page = state
-            .table
-            .allocate(self.media.as_ref(), len, children.to_vec())?;
-        let frame: Arc<[u8]> = Arc::from(bytes);
-        let mut inserted = self.pool.insert(
-            self.key(page.slot()),
-            page.generation(),
-            frame.clone(),
-            true,
-        );
-        if matches!(inserted, Err(Error::CacheSaturated { .. })) && state.dirty_bytes > 0 {
-            if let Err(error) = self.write_back(&mut state) {
-                state.table.release_unwritten(page);
-                return Err(error);
-            }
-            inserted = self
-                .pool
-                .insert(self.key(page.slot()), page.generation(), frame, true);
-        }
-        if let Err(error) = inserted {
-            state.table.release_unwritten(page);
-            return Err(error);
-        }
-        state.dirty_bytes += size;
-        Ok(page)
-    }
-
     /// Verifies `page` is live, loading any cold CoW index block outside the
     /// page mutex so concurrent readers never stall on disk I/O.
     pub(crate) fn ensure_live(&self, page: PageRef) -> Result<LiveMeta, Error> {
         loop {
             let plan = {
-                let state = self.state();
+                let mut state = self.state();
                 if let Some(result) = state.table.live_cached(page) {
                     return result;
                 }
-                state.table.disk_load_plan()
+                state.table.disk_load_plan().map(|(meta, internals)| {
+                    let guard = ArenaGuard::acquire(self, &mut state, meta.arena);
+                    (meta, internals, guard)
+                })
             };
-            let Some((meta, mut internals)) = plan else {
+            let Some((meta, mut internals, _guard)) = plan else {
                 return Err(Error::PageMissing {
                     slot: page.slot(),
                     generation: page.generation(),
@@ -303,13 +271,16 @@ impl PagesInner {
     pub(crate) fn children(&self, page: PageRef) -> Result<Vec<PageRef>, Error> {
         loop {
             let plan = {
-                let state = self.state();
+                let mut state = self.state();
                 match state.table.live_cached(page) {
                     Some(Ok(_)) => {
                         if let Some(children) = state.table.cached_children(page) {
                             return Ok(children);
                         }
-                        state.table.disk_children_plan(page)
+                        state.table.disk_children_plan(page).map(|(meta, entry)| {
+                            let guard = ArenaGuard::acquire(self, &mut state, meta.arena);
+                            (meta, entry, guard)
+                        })
                     }
                     Some(Err(err)) => return Err(err),
                     None => {
@@ -319,7 +290,7 @@ impl PagesInner {
                     }
                 }
             };
-            let Some((meta, entry)) = plan else {
+            let Some((meta, entry, _guard)) = plan else {
                 return Err(Error::PageMissing {
                     slot: page.slot(),
                     generation: page.generation(),
@@ -338,7 +309,7 @@ impl PagesInner {
         let key = self.key(page.slot());
         let len = loop {
             let plan = {
-                let state = self.state();
+                let mut state = self.state();
                 if let Some(result) = state.table.live_cached(page) {
                     let live = result?;
                     if let Some(bytes) = self.pool.lookup(key, page.generation()) {
@@ -352,9 +323,12 @@ impl PagesInner {
                     }
                     break u32_to_usize(live.len);
                 }
-                state.table.disk_load_plan()
+                state.table.disk_load_plan().map(|(meta, internals)| {
+                    let guard = ArenaGuard::acquire(self, &mut state, meta.arena);
+                    (meta, internals, guard)
+                })
             };
-            let Some((meta, mut internals)) = plan else {
+            let Some((meta, mut internals, _guard)) = plan else {
                 return Err(Error::PageMissing {
                     slot: page.slot(),
                     generation: page.generation(),

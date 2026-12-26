@@ -80,6 +80,7 @@ struct BulkCopy<'a> {
 
 impl<'a> BulkCopy<'a> {
     fn new(to: &'a BlobStore) -> Result<Self, Error> {
+        crate::blob::stream::reject_overlay(to)?;
         Ok(Self {
             to,
             staging: to.stage()?,

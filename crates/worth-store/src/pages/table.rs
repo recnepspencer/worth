@@ -6,7 +6,9 @@ mod retained;
 
 use std::collections::BTreeMap;
 
-use worth_id::HomeId;
+use worth_id::{usize_to_u64, HomeId};
+
+pub(super) use allocation::AllocateStep;
 
 use crate::cache::identity;
 use crate::kernel::{can_admit_for_reuse, GuardRange, ReuseBarrier};
@@ -125,6 +127,10 @@ impl PageTable {
         self.disk.as_ref().map(DiskIndex::snapshot_meta)
     }
 
+    pub(super) fn disk_ctx(&self) -> Option<IndexContext> {
+        self.disk.as_ref().map(|disk| disk.meta.ctx)
+    }
+
     pub(super) fn disk_caches(&self) -> (BlockCache, InternalCache, ChildrenCache) {
         self.disk.as_ref().map_or_else(
             || {
@@ -145,6 +151,35 @@ impl PageTable {
             .take(MAX_INLINE_FREE_HINTS)
             .map(|(&slot, &(generation, _))| (slot, generation))
             .collect()
+    }
+
+    /// Checks whether `page` is live using overlay, global cache, or caller-loaded
+    /// off-lock leaf blocks. Returns `None` only on a leaf-block miss.
+    pub(super) fn live_in_memory(
+        &self,
+        page: PageRef,
+        local_leaves: &BTreeMap<u64, [DiskSlot; SLOTS_PER_LEAF]>,
+    ) -> Option<Result<LiveMeta, Error>> {
+        if let Some(result) = self.live_cached(page) {
+            return Some(result);
+        }
+        let per_leaf = usize_to_u64(SLOTS_PER_LEAF);
+        let group = page.slot() / per_leaf;
+        let idx = usize::try_from(page.slot() % per_leaf).unwrap_or(0);
+        let leaf = local_leaves.get(&group)?;
+        Some(eval_disk_live(page, leaf.get(idx).copied()))
+    }
+
+    pub(super) fn cache_retained_leaf(
+        &mut self,
+        index: usize,
+        ctx: IndexContext,
+        group: u64,
+        leaf: [DiskSlot; SLOTS_PER_LEAF],
+        internals: &InternalCache,
+    ) {
+        self.retained
+            .cache_loaded_leaf(index, ctx, group, leaf, internals);
     }
 
     /// Checks whether `page` is live using only in-memory overlay and caches.
@@ -177,19 +212,6 @@ impl PageTable {
         if let Some(disk) = &mut self.disk {
             disk.insert_loaded_leaf(ctx, group, leaf, internals);
         }
-    }
-
-    /// Checks that `page` is live at its generation without reading children.
-    pub(crate) fn live(&mut self, media: &dyn Media, page: PageRef) -> Result<LiveMeta, Error> {
-        if let Some(result) = self.live_cached(page) {
-            return result;
-        }
-        let entry = self
-            .disk
-            .as_mut()
-            .and_then(|d| d.slot(media, page.slot()).transpose())
-            .transpose()?;
-        eval_disk_live(page, entry)
     }
 
     pub(super) fn cached_children(&self, page: PageRef) -> Option<Vec<PageRef>> {
