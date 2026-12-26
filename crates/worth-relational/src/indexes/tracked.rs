@@ -69,7 +69,7 @@ impl IndexSet {
             let cell = rows.aspect_cell(id, *source)?;
             let bounds = box_of(decl, cell.as_deref())?
                 .ok_or(Error::Corrupt("spatial index row lacks a box"))?;
-            if IndexQuery::overlaps(area, &bounds) {
+            if worth_id::closed_extents_meet((&area.0, &area.1), (&bounds.0, &bounds.1)) {
                 hits.push(id);
             }
         }

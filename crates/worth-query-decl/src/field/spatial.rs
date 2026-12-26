@@ -53,13 +53,7 @@ impl<const D: usize> SpatialBox<D> {
 
     /// Whether the two closed boxes share at least one point.
     pub fn intersects(&self, other: &Self) -> bool {
-        let below_other = self.min.iter().zip(&other.max);
-        let above_other = other.min.iter().zip(&self.max);
-        below_other
-            .zip(above_other)
-            .all(|((low, high), (other_low, other_high))| {
-                low.to_f64() <= high.to_f64() && other_low.to_f64() <= other_high.to_f64()
-            })
+        worth_id::closed_extents_meet((&self.min(), &self.max()), (&other.min(), &other.max()))
     }
 }
 

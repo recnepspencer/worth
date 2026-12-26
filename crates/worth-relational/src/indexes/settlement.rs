@@ -218,7 +218,8 @@ impl Watch {
                 if let Extent::Box(_, area, _) = &self.extent {
                     let found = bounds(schema.aspect(self.aspect)?, rows, id)?
                         .ok_or(Error::Corrupt("missing spatial source"))?;
-                    if !IndexQuery::overlaps(&corners(*area), &found) {
+                    let (min, max) = corners(*area);
+                    if !worth_id::closed_extents_meet((&min, &max), (&found.0, &found.1)) {
                         continue;
                     }
                     probes.hits += 1;

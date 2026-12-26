@@ -22,13 +22,20 @@ pub enum IndexQuery {
     Overlap(worth_ptree::Aabb, ([f64; 3], [f64; 3]), Vec<u8>),
 }
 
+type Bounds = ([f64; 3], [f64; 3]);
+
 impl IndexQuery {
-    /// Exact overlap of closed boxes, including contact at the boundary.
-    pub fn overlaps(a: &([f64; 3], [f64; 3]), b: &([f64; 3], [f64; 3])) -> bool {
-        a.0.iter()
-            .zip(b.1)
-            .chain(b.0.iter().zip(a.1))
-            .all(|(lo, hi)| *lo <= hi)
+    /// Exact overlap requires the same tagged partition and closed box contact.
+    pub fn overlaps((key, a): (&[u8], &Bounds), (other, b): (&[u8], &Bounds)) -> bool {
+        key == other && worth_id::closed_extents_meet((&a.0, &a.1), (&b.0, &b.1))
+    }
+
+    /// A stab is a closed point interval in the ordered key space.
+    pub fn stabs(point: &Value, low: &[u8], high: &[u8]) -> bool {
+        point.ordered_key().is_some_and(|key| {
+            let point = [key.as_slice()];
+            worth_id::closed_extents_meet((&[low], &[high]), (&point, &point))
+        })
     }
 
     /// Ordered keys include their type tag, so empty denotes no equality prefix.
