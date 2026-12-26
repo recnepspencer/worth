@@ -119,3 +119,128 @@ fn picking_the_targets_own_retired_row_restores_its_blob() {
     branches.cherry_pick(restored).unwrap();
     assert_eq!(bytes(&w.pin(), row).unwrap(), 7u64.to_le_bytes());
 }
+
+enum Return {
+    Revert,
+    Merge,
+    Pick,
+    Undo,
+}
+
+fn after_landing(insert: bool, route: Return) {
+    let w = apart(false, &OWNERS[..2]);
+    let supplier = user(&w, "supplier", &[], EDITOR);
+    let designer = user(&w, "designer", EDITOR, VIEWER);
+    let original = (!insert).then(|| publish(&w, &designer, 7).unwrap());
+    let source = branch(&w);
+    for (label, session) in [("supplier", &supplier), ("designer", &designer)] {
+        grant(
+            &w.home,
+            (&format!("{label} source"), session.principal()),
+            OWNER,
+            GrantTarget::Branch(source),
+        );
+        session.branches().switch(source).unwrap();
+    }
+    let row = if let Some(row) = original {
+        designer
+            .act::<Edit, _>(Run::Fresh, w.parts[0].id(), None, |d| {
+                d.set(row, Chunk::GAP, 21)
+            })
+            .unwrap();
+        row
+    } else {
+        publish(&w, &designer, 21).unwrap()
+    };
+    assert_eq!(w.author.pin().unwrap().get(row).unwrap().unwrap().gap, 21);
+    edit(&supplier, |d| d.delete(w.parts[1]));
+    let deletion = supplier.pin().unwrap().commit();
+    let branches = supplier.branches();
+    w.author.branches().switch(MAIN).unwrap();
+    branches.switch(MAIN).unwrap();
+    let previous = supplier.pin().unwrap().commit();
+    branches.merge_branch(source, None, None, None).unwrap();
+    let landed = supplier.pin().unwrap().commit();
+    assert!(!w.pin().exists(row).unwrap());
+    let result = match route {
+        Return::Undo => {
+            w.author.history().undo().unwrap();
+            assert_eq!(w.pin().commit(), previous);
+            assert_eq!(
+                w.pin().get(row).unwrap().map(|chunk| chunk.gap),
+                original.map(|_| 7)
+            );
+            return;
+        }
+        Return::Revert => branches.revert_commit(deletion).map(|_| ()),
+        Return::Merge | Return::Pick => {
+            branches.switch(source).unwrap();
+            branches.revert_commit(deletion).unwrap();
+            let restored = supplier.pin().unwrap().commit();
+            branches.switch(MAIN).unwrap();
+            if matches!(route, Return::Pick) {
+                branches.cherry_pick(restored).map(|_| ())
+            } else {
+                branches.merge_branch(source, None, None, None).map(|_| ())
+            }
+        }
+    };
+    assert!(matches!(result, Err(Error::Authz(_))), "{result:?}");
+    assert_eq!(w.pin().commit(), landed);
+    assert!(!w.pin().exists(row).unwrap());
+}
+
+#[test]
+fn revert_after_landing_a_deletion_cannot_import_a_feature_edit() {
+    after_landing(false, Return::Revert);
+}
+
+#[test]
+fn revert_after_landing_a_deletion_cannot_import_a_feature_insertion() {
+    after_landing(true, Return::Revert);
+}
+
+#[test]
+fn merge_after_landing_a_deletion_cannot_import_a_feature_edit() {
+    after_landing(false, Return::Merge);
+}
+
+#[test]
+fn merge_after_landing_a_deletion_cannot_import_a_feature_insertion() {
+    after_landing(true, Return::Merge);
+}
+
+#[test]
+fn pick_after_landing_a_deletion_cannot_import_a_feature_edit() {
+    after_landing(false, Return::Pick);
+}
+
+#[test]
+fn pick_after_landing_a_deletion_cannot_import_a_feature_insertion() {
+    after_landing(true, Return::Pick);
+}
+
+#[test]
+fn undo_after_landing_a_deletion_cannot_import_a_feature_edit() {
+    after_landing(false, Return::Undo);
+}
+
+#[test]
+fn undo_after_landing_a_deletion_cannot_import_a_feature_insertion() {
+    after_landing(true, Return::Undo);
+}
+
+#[test]
+fn reverting_the_targets_own_deletion_restores_its_original_row() {
+    let w = apart(false, &OWNERS[..2]);
+    let supplier = user(&w, "supplier", &[], EDITOR);
+    let row = publish(&w, &w.author, 7).unwrap();
+    edit(&supplier, |d| d.delete(w.parts[1]));
+    assert!(!w.pin().exists(row).unwrap());
+    supplier
+        .branches()
+        .revert_commit(supplier.pin().unwrap().commit())
+        .unwrap();
+    assert_eq!(w.pin().get(row).unwrap().unwrap().gap, 7);
+    assert_eq!(bytes(&w.pin(), row).unwrap(), 7u64.to_le_bytes());
+}

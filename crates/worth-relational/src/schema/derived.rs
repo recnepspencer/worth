@@ -259,7 +259,7 @@ impl Schema {
         self.0.authored_witnesses.contains(&table)
     }
 
-    pub(crate) fn has_authored_witnesses(&self) -> bool {
+    pub fn has_authored_witnesses(&self) -> bool {
         !self.0.authored_witnesses.is_empty()
     }
 

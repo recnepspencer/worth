@@ -23,7 +23,8 @@ pub struct MergeOptions<'a> {
 }
 
 use worth_relational::{
-    DbRoot, MergeOutcome, Reader, Resolutions, RowKey, RowSpace, SharedCounters,
+    directory_key, DbRoot, Draft, MergeOutcome, Reader, Resolutions, RowKey, RowRead, RowSpace,
+    Scope, SharedCounters, WALK_BUDGET,
 };
 
 /// What a merge of `from` into `into` reads: the rows of every base, the source's rows, the keys
@@ -54,31 +55,19 @@ pub(super) fn merge_inputs(
         rows.push(root.commit(*base)?.snapshot.rows.clone());
     }
     let source = root.commit(from)?.snapshot.rows.clone();
-    let mut candidates = BTreeSet::new();
-    // Only a returning witnessed row needs a history check. The ancestors
-    // shared with the target are exactly the union of the bases' histories.
+    let mut authored = BTreeSet::new();
+    // A returning row needs admission unless the target retired this exact value.
     for key in &source_keys {
         let row = key.entity();
-        if *key == worth_relational::directory_key(row)
+        if *key == directory_key(row)
             && source.get(key)?.is_some_and(|atom| !atom.authored())
             && source.witnessed_action(row)?.is_some()
         {
-            candidates.insert(row);
+            authored.insert(row);
         }
     }
-    let mut authored = BTreeSet::new();
-    if !candidates.is_empty() {
-        for node in root.graph.exclusive(from, into)? {
-            for write in node.writes.load()?.iter() {
-                let key = write.key;
-                if write.phase == worth_relational::AUTHORED
-                    && candidates.contains(&key.entity())
-                    && (key.bundled() || key == worth_relational::directory_key(key.entity()))
-                {
-                    authored.insert(key.entity());
-                }
-            }
-        }
+    if !authored.is_empty() {
+        verify_retirements(root, into, &source, &mut authored)?;
     }
     let keys = source_keys.union(&target_keys).copied().collect();
     Ok(MergeInputs {
@@ -90,6 +79,83 @@ pub(super) fn merge_inputs(
         source_keys,
         keys,
     })
+}
+
+pub(super) fn witness_departed(
+    base: &RowSpace,
+    source: &RowSpace,
+    landing: Option<&Draft>,
+    witnesses: Vec<EntityId>,
+) -> Result<bool, Error> {
+    for witness in witnesses {
+        if source.placement(witness)?.is_none()
+            && base.placement(witness)?.is_some()
+            && match landing {
+                Some(draft) => draft.peek(&directory_key(witness))?.is_none(),
+                None => true,
+            }
+        {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// Only the target's own most recent retirement can justify a silent
+/// restoration. A merge's second parent need never have landed its rows.
+pub(crate) fn verify_retirements(
+    root: &DbRoot,
+    head: CommitId,
+    source: &RowSpace,
+    unverified: &mut BTreeSet<EntityId>,
+) -> Result<(), Error> {
+    let mut node = root.commit(head)?;
+    let mut pending = unverified.clone();
+    // Unresolved rows still require admission when the budget runs out.
+    for _ in 0..WALK_BUDGET {
+        let Some(&id) = node.parents.first() else {
+            break;
+        };
+        let parent = root.commit(id)?;
+        for write in node.writes.load()?.iter() {
+            let row = write.key.entity();
+            if write.key != directory_key(row) || !pending.remove(&row) {
+                continue;
+            }
+            let prior = &parent.snapshot.rows;
+            if write.phase != worth_relational::AUTHORED
+                && node.snapshot.rows.placement(row)?.is_none()
+                && let Some((_, witnesses)) = prior.witnessed_action(row)?
+                && witness_departed(prior, &node.snapshot.rows, None, witnesses)?
+                && same_dependent(prior, source, row)?
+            {
+                unverified.remove(&row);
+            }
+        }
+        if pending.is_empty() {
+            break;
+        }
+        node = parent;
+    }
+    Ok(())
+}
+
+fn same_dependent(prior: &RowSpace, source: &RowSpace, row: EntityId) -> Result<bool, Error> {
+    let Some(at) = prior.placement(row)? else {
+        return Ok(false);
+    };
+    if prior.row(&directory_key(row))? != source.row(&directory_key(row))?
+        || prior.witnessed_action(row)? != source.witnessed_action(row)?
+    {
+        return Ok(false);
+    }
+    let range = RowKey::entity_range(Scope::Branch, at.cluster, row);
+    let bundle = |rows: &RowSpace| -> Result<_, Error> {
+        let mut cells = Vec::new();
+        rows.scan(&range, |key, atom| cells.push((*key, atom.cell().clone())))?;
+        Ok(cells)
+    };
+    Ok(bundle(prior)? == bundle(source)?)
 }
 
 /// Every key whose row differs from `below` to `head`: what `head`'s side

@@ -138,6 +138,21 @@ impl Home {
         }
         let reference = root.reference(target)?;
         let head = &root.head(target)?.snapshot.rows;
+        // Preserve the target's own pre-retirement state for undo and replay.
+        // A possible witness suffices, regardless of any hidden dependents.
+        if schema.has_authored_witnesses() {
+            for key in keys {
+                let row = key.entity();
+                if *key == worth_relational::directory_key(row)
+                    && !schema.authored_witnesses(row.table())
+                    && !schema.emitted(row.table())
+                    && head.placement(row)?.is_some()
+                    && inputs.source.placement(row)?.is_none()
+                {
+                    return Ok(true);
+                }
+            }
+        }
         let facts = Facts::new(&root.home_rows, head);
         let protection = facts.protection(target, reference.sharing.protection());
         facts.settle()?;

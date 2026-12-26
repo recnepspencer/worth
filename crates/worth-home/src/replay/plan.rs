@@ -6,10 +6,10 @@ use crate::{Error, Home};
 use std::collections::BTreeSet;
 use std::sync::Arc;
 use worth_authz::Audience;
-use worth_id::{CommitId, EntityId};
+use worth_id::CommitId;
 use worth_relational::{
     directory_key, ClusterSpec, CommitNode, CommitOp, GatePass, MergeConflict, ReadView,
-    Resolutions, RowKey, RowMergeMode, RowRead, RowSpace, Scope, SharedCounters, StoredCell, Tx,
+    Resolutions, RowKey, RowMergeMode, Scope, SharedCounters, StoredCell, Tx,
 };
 
 pub(super) struct Plan {
@@ -106,6 +106,7 @@ impl Home {
         let views = review
             .map(|head| review_views(&tx, head, commit, parent.id))
             .transpose()?;
+        let source = if reverting { before } else { after };
         let mut cleanup = BTreeSet::new();
         let mut unverified = BTreeSet::new();
         for write in writes.iter() {
@@ -116,13 +117,18 @@ impl Home {
                 && (key.bundled() || key == directory_key(row))
             {
                 cleanup.insert(key);
-                if replayed == Replayed::Pick && after.placement(row)?.is_some() {
+                if source.placement(row)?.is_some() {
                     unverified.insert(row);
                 }
             }
         }
         if !unverified.is_empty() {
-            verify_retirements(&tx, after, &mut unverified)?;
+            crate::merge_inputs::verify_retirements(
+                &root,
+                tx.opening_ref().head,
+                source,
+                &mut unverified,
+            )?;
             cleanup.retain(|key| !unverified.contains(&key.entity()));
         }
         let mut told = BTreeSet::new();
@@ -225,56 +231,4 @@ impl Home {
             restamped,
         })
     }
-}
-
-/// Only the target's own most recent retirement can justify a silent
-/// restoration. A merge's second parent need never have landed its rows.
-fn verify_retirements(
-    tx: &Tx,
-    source: &RowSpace,
-    unverified: &mut BTreeSet<EntityId>,
-) -> Result<(), Error> {
-    let root = tx.opening_root();
-    let mut node = root.commit(tx.opening_ref().head)?;
-    let mut pending = unverified.clone();
-    while let Some(&id) = node.parents.first() {
-        let parent = root.commit(id)?;
-        for write in node.writes.load()?.iter() {
-            let row = write.key.entity();
-            if write.key != directory_key(row) || !pending.remove(&row) {
-                continue;
-            }
-            let prior = &parent.snapshot.rows;
-            if write.phase != worth_relational::AUTHORED
-                && Changes::between([prior, &node.snapshot.rows])
-                    .retired(tx.schema(), &write.key)?
-                && same_dependent(prior, source, row)?
-            {
-                unverified.remove(&row);
-            }
-        }
-        if pending.is_empty() {
-            break;
-        }
-        node = parent;
-    }
-    Ok(())
-}
-
-fn same_dependent(prior: &RowSpace, source: &RowSpace, row: EntityId) -> Result<bool, Error> {
-    let Some(at) = prior.placement(row)? else {
-        return Ok(false);
-    };
-    if prior.row(&directory_key(row))? != source.row(&directory_key(row))?
-        || prior.witnessed_action(row)? != source.witnessed_action(row)?
-    {
-        return Ok(false);
-    }
-    let range = RowKey::entity_range(Scope::Branch, at.cluster, row);
-    let bundle = |rows: &RowSpace| -> Result<_, Error> {
-        let mut cells = Vec::new();
-        rows.scan(&range, |key, atom| cells.push((*key, atom.cell().clone())))?;
-        Ok(cells)
-    };
-    Ok(bundle(prior)? == bundle(source)?)
 }

@@ -30,20 +30,7 @@ impl Changes<'_> {
             let Some((_, witnesses)) = base.witnessed_action(row)? else {
                 continue;
             };
-            let mut departed = false;
-            for witness in witnesses {
-                if self.source.placement(witness)?.is_none()
-                    && base.placement(witness)?.is_some()
-                    && match landing {
-                        Some(draft) => draft.peek(&directory_key(witness))?.is_none(),
-                        None => true,
-                    }
-                {
-                    departed = true;
-                    break;
-                }
-            }
-            if !departed {
+            if !crate::merge_inputs::witness_departed(base, self.source, landing, witnesses)? {
                 return Ok(false);
             }
             removed = true;

@@ -82,11 +82,10 @@ fn supplier_view(hidden: bool, movement: Movement) -> (bool, usize, Vec<RowChang
         | Movement::ForwardRestore => {
             let shown = branches.preview_merge(source, None).unwrap();
             assert!(shown.conflicts().is_empty());
-            assert_eq!(
-                shown.fast_forward(),
-                matches!(movement, Movement::FastForward | Movement::ForwardRestore)
-            );
+            let forward = matches!(movement, Movement::ForwardRestore);
+            assert_eq!(shown.fast_forward(), forward);
             branches.merge_branch(source, None, None, None).unwrap();
+            assert_eq!(supplier.pin().unwrap().commit() == deletion, forward);
         }
         Movement::EditedRestore => {
             assert!(matches!(
