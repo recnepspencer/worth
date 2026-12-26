@@ -119,18 +119,16 @@ pub enum JobStatus {
     Completed {
         attempt: u64,
     },
-    /// Attempt `attempt`'s result landed on intake branch `branch`, where
-    /// it waits to be merged into the origin or rejected.
+    /// Attempt `attempt`'s result landed on intake branch `branch`.
     Quarantined {
         attempt: u64,
         branch: BranchId,
     },
-    /// The origin or dispatch was withdrawn, or authority failed. No result landed.
+    /// The origin or dispatch was withdrawn, or authority failed.
     RefusedAuthority {
         attempt: u64,
     },
-    /// Every attempt or question allowed was spent; inspect `effect_id`
-    /// in the home's dead letters.
+    /// Every attempt or question allowed was spent; inspect `effect_id`.
     DeadLettered {
         effect_id: u64,
     },
@@ -227,6 +225,7 @@ impl JobRun {
 
     /// Refuses unless `attempt` holds the job's live, unfenced lease.
     pub(crate) fn require_live(&self, attempt: &Attempt) -> Result<(), Error> {
+        self.validate_state()?;
         if self.state == CANCELLING {
             return Err(Error::JobEnded);
         }
@@ -234,6 +233,7 @@ impl JobRun {
     }
 
     pub(crate) fn require_attempt(&self, attempt: &Attempt) -> Result<(), Error> {
+        self.validate_state()?;
         if self.is_ended() {
             return Err(Error::JobEnded);
         }
@@ -263,7 +263,7 @@ impl JobRun {
         effect: u64,
         now: Timestamp,
     ) -> Result<Issued, Error> {
-        let _ = self.status()?;
+        self.validate_state()?;
         if self.is_ended() {
             return Ok(Issued::Ended);
         }

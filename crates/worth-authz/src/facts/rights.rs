@@ -54,14 +54,6 @@ impl Rights {
         .with(Ability::BreakGlass)
         .with(Ability::Delete);
 
-    /// Every branch-lifecycle/admin right no plugin may hold anywhere: derived
-    /// directly from [`Self::BRANCH_LIFECYCLE`] minus [`Ability::Enter`] and
-    /// [`Ability::Commit`], so adding any new lifecycle right automatically
-    /// restricts plugins.
-    pub const fn plugin_forbidden_rights() -> Self {
-        Self::BRANCH_LIFECYCLE.without(Self::NONE.with(Ability::Enter).with(Ability::Commit))
-    }
-
     /// The abilities that change a row, a head or a protection. An allow
     /// bound to a purpose never opens one: a purpose is why a caller reads,
     /// never why it may write.
@@ -360,10 +352,12 @@ pub fn effective_rights(selected: Rights, current_head: Rights) -> Rights {
     selected.intersect(current_head)
 }
 
-/// Every branch-lifecycle/admin right no plugin may hold anywhere, derived
-/// directly from [`Rights::BRANCH_LIFECYCLE`].
+/// Every branch-lifecycle/admin right no plugin may hold anywhere: derived
+/// directly from [`Rights::BRANCH_LIFECYCLE`] minus [`Ability::Enter`] and
+/// [`Ability::Commit`], so adding any new lifecycle right automatically
+/// restricts plugins.
 pub const fn plugin_forbidden_rights() -> Rights {
-    Rights::plugin_forbidden_rights()
+    Rights::BRANCH_LIFECYCLE.without(Rights::NONE.with(Ability::Enter).with(Ability::Commit))
 }
 
 /// What each allow among `grants` may ever open on its target, in the order

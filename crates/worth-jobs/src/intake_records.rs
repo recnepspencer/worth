@@ -102,10 +102,11 @@ pub(crate) fn job<P: WorthProgram + Declares<Record, JobRun>>(
     let Some(job) = job else {
         return Ok(None);
     };
-    let run = g.record::<JobRun>(&JobId::from_bytes(job).key()?)?;
-    Ok(run
-        .filter(|run| run.intake() == Some(branch))
-        .map(|run| run.origin()))
+    let Some(run) = g.record::<JobRun>(&JobId::from_bytes(job).key()?)? else {
+        return Ok(None);
+    };
+    run.validate_state()?;
+    Ok((run.intake() == Some(branch)).then_some(run.origin()))
 }
 
 /// Whether intake `name` of `policy`, branch `branch`, is the one its

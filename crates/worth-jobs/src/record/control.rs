@@ -5,6 +5,13 @@ use std::time::Duration;
 use worth_query_host::{PrincipalId, Timestamp};
 
 impl JobRun {
+    pub(crate) fn validate_state(&self) -> Result<(), Error> {
+        match self.state {
+            PENDING | RUNNING | COMPLETED | REFUSED | DEAD | CANCELLING | CANCELLED => Ok(()),
+            _ => Err(Error::Corrupt),
+        }
+    }
+
     pub(crate) fn requester(&self) -> Result<PrincipalId, Error> {
         entity(self.requester.as_bytes())
     }

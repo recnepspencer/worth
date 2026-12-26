@@ -98,8 +98,11 @@ impl<P: JobProgram> JobHost<P> {
 impl<P: JobProgram> Inner<P> {
     /// Job `job`'s home record as governance reads it.
     pub fn run(&self, job: JobId) -> Result<JobRun, Error> {
-        self.home
-            .govern_read(|g| g.record::<JobRun>(&job.key()?)?.ok_or(Error::UnknownJob))
+        self.home.govern_read(|g| {
+            let run = g.record::<JobRun>(&job.key()?)?.ok_or(Error::UnknownJob)?;
+            run.validate_state()?;
+            Ok(run)
+        })
     }
 
     /// A verified token can be passed between Rust hosts. Check the
@@ -180,6 +183,7 @@ impl<P: JobProgram> Inner<P> {
         let key = job.key()?;
         self.home.govern(|d| {
             let before = d.record::<JobRun>(&key)?.ok_or(Error::UnknownJob)?;
+            before.validate_state()?;
             let mut run = before.clone();
             let now = d.now()?;
             let answer = change(d, &mut run, now)?;
