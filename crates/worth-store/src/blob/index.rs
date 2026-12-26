@@ -10,6 +10,7 @@
 
 use std::collections::BTreeMap;
 use std::ops::Bound;
+use std::sync::Arc;
 
 use worth_id::usize_to_u64;
 
@@ -18,11 +19,23 @@ use crate::blob::{BlobId, ChunkId, LeaseId};
 use crate::media::sync_full;
 use crate::{Error, Media};
 
-/// One stored object record, and the lease whose commit wrote it.
-#[derive(Clone, Copy)]
+/// One stored object record, the lease whose commit wrote it, and the
+/// chunks it names, so collection reads no record from the media.
+#[derive(Clone)]
 pub(crate) struct ObjectEntry {
     pub(crate) at: Location,
     pub(crate) lease: LeaseId,
+    pub(crate) chunks: Arc<[ChunkId]>,
+}
+
+impl ObjectEntry {
+    pub(crate) fn new(at: Location, lease: LeaseId, chunks: &[ChunkId]) -> Self {
+        Self {
+            at,
+            lease,
+            chunks: chunks.into(),
+        }
+    }
 }
 
 /// One segment's bookkeeping.
@@ -67,6 +80,8 @@ pub(crate) struct BlobIndex {
     broken: bool,
     next_segment: u64,
     roll_bytes: u64,
+    /// See [`crate::BlobStore::revision`].
+    revision: u64,
 }
 
 impl BlobIndex {
@@ -79,6 +94,7 @@ impl BlobIndex {
             broken: false,
             next_segment: next_segment.max(1),
             roll_bytes,
+            revision: 0,
         }
     }
 
@@ -86,8 +102,17 @@ impl BlobIndex {
         self.chunks.get(id).copied()
     }
 
-    pub(crate) fn object(&self, blob: &BlobId) -> Option<ObjectEntry> {
-        self.objects.get(blob).copied()
+    pub(crate) fn object(&self, blob: &BlobId) -> Option<&ObjectEntry> {
+        self.objects.get(blob)
+    }
+
+    pub(super) fn revision(&self) -> u64 {
+        self.revision
+    }
+
+    /// Something collection could delete may exist that did not before.
+    pub(super) fn touched(&mut self) {
+        self.revision += 1;
     }
 
     pub(crate) fn chunks(&self) -> impl ExactSizeIterator<Item = (ChunkId, Location)> + '_ {
@@ -102,8 +127,8 @@ impl BlobIndex {
         self.chunks.range(range).map(|(id, _)| *id)
     }
 
-    pub(crate) fn objects(&self) -> impl ExactSizeIterator<Item = (BlobId, ObjectEntry)> + '_ {
-        self.objects.iter().map(|(blob, entry)| (*blob, *entry))
+    pub(crate) fn objects(&self) -> impl ExactSizeIterator<Item = (BlobId, &ObjectEntry)> + '_ {
+        self.objects.iter().map(|(blob, entry)| (*blob, entry))
     }
 
     pub(crate) fn segments(&self) -> impl ExactSizeIterator<Item = (u64, SegmentState)> + '_ {
@@ -138,8 +163,9 @@ impl BlobIndex {
     /// adopted: a segment whose index file named the entry it replaces is
     /// marked for rewriting (live bytes are recounted afterwards).
     pub(super) fn resolve_object(&mut self, blob: BlobId, entry: ObjectEntry) {
+        let segment = entry.at.segment;
         if let Some(old) = self.objects.insert(blob, entry)
-            && old.at.segment != entry.at.segment
+            && old.at.segment != segment
             && let Some(segment) = self.segments.get_mut(&old.at.segment)
         {
             segment.dirty = true;
@@ -163,6 +189,7 @@ impl BlobIndex {
 
     /// Names `at` as the chunk's frame; an older frame becomes dead.
     pub(crate) fn insert_chunk(&mut self, id: ChunkId, at: Location) {
+        self.touched();
         if let Some(old) = self.chunks.insert(id, at) {
             self.credit(old, false);
         }
@@ -176,10 +203,12 @@ impl BlobIndex {
     }
 
     pub(crate) fn insert_object(&mut self, blob: BlobId, entry: ObjectEntry) {
+        self.touched();
+        let at = entry.at;
         if let Some(old) = self.objects.insert(blob, entry) {
             self.credit(old.at, false);
         }
-        self.credit(entry.at, true);
+        self.credit(at, true);
     }
 
     pub(crate) fn remove_object(&mut self, blob: BlobId) -> Option<ObjectEntry> {

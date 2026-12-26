@@ -86,10 +86,17 @@ impl RootDelta {
         cells
     }
 
-    /// Every blob the delta's settled records keep alive.
+    /// Every blob the delta's logged derived replacements name — only
+    /// `after` cells of an explicit derived delta travel on the WAL wire.
     pub fn settled_blobs(&self) -> impl Iterator<Item = &BlobRef> + '_ {
-        let settled = self.commit().map(|commit| commit.derived.held_blobs());
-        settled.into_iter().flatten()
+        let settled = self
+            .commit()
+            .filter(|commit| commit.derived.explicit())
+            .map(|commit| commit.derived.settled_cells());
+        settled
+            .into_iter()
+            .flatten()
+            .flat_map(StoredCell::held_blobs)
     }
 
     /// The delta as staging reads it: every write to a row of relational's

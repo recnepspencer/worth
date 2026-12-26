@@ -1,11 +1,12 @@
 //! Memo reuse compares disclosed resolutions. Only its disclosed answers
 //! become row inputs to causal inspection.
-use super::{Confined, Error, MemoField};
+use super::{Confined, Error};
 use worth_id::EntityId;
 use worth_query_decl::{
     Declares, Entity, Naming, SplitsWith, WorthEntity, WorthNameDiscriminator, WorthNameRole,
     WorthRow,
 };
+use worth_relational::RecordedRead;
 use worth_relational::{EntityName, NameSelection, ResolvedName};
 
 impl<P> Confined<'_, P> {
@@ -23,7 +24,7 @@ impl<P> Confined<'_, P> {
             self.call
                 .evidence
                 .borrow_mut()
-                .observe(pinned, MemoField::HeldName(entity));
+                .observe(pinned, RecordedRead::HeldName(entity));
             let name = self.snapshot.name_of(entity)?;
             if name.is_some() {
                 self.record_row(entity);
@@ -59,10 +60,10 @@ impl<P> Confined<'_, P> {
             let admit = |id: EntityId| {
                 self.admit_source(pinned.core.lowered.layout(id.table())?.name, true)
             };
-            self.call
-                .evidence
-                .borrow_mut()
-                .observe(pinned, MemoField::Resolution(name.id(), selection.into()));
+            self.call.evidence.borrow_mut().observe(
+                pinned,
+                RecordedRead::Resolution(name.id(), selection.into()),
+            );
             let found = pinned.read(|view| view.resolve_admitting(name, selection, &admit))?;
             for &id in targets(&found) {
                 self.record_row(id);

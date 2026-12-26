@@ -76,12 +76,27 @@ outside the footprint or a projection containing an undeclared field returns
 Every nested call runs on the same pin. The parent retains child footprints
 through all levels, including a child's reads before a handled error.
 Resident, shared and durable hits validate those dependencies even after
-child eviction. The host compares commits in pages of 4,096 disclosed changes,
-so an import of any number of pages moves only the readings that depend on
-something it changed. Past 262,144 changed rows, fields and edges in one
-comparison, or twice that over all commits, the host stops telling apart those
-of the largest table or relation the commit changed, and every reading of it
-reruns. Readings of tables the commit did not change stay warm.
+child eviction. A commit marks the nodes whose recorded reads it crosses.
+A clean span answers immediately. Otherwise the host compares the crossed
+reads against a previously validated commit in pages of 4,096 disclosed
+changes. If the frontier overflows or branch history is no longer tracked,
+the host compares all recorded reads. A missing basis costs a rerun.
+
+| Resident graph limit | Bound |
+|---|---:|
+| Entries per Home (default) | 4,096 |
+| Total read units per Home | 524,288 |
+| Read units per reading | 65,536 |
+| Validity spans per node | 16 |
+| Variants per key | 8 |
+| Crossings per frontier | 64 |
+| Head positions per branch | 4,096 |
+| Tracked branches | 256 |
+
+When recording exceeds the per-reading bound, the largest category widens
+to a table, relation, whole index or all coverage partitions. A wider read
+can cause extra comparisons. It still covers the original observations.
+
 The Home release fence covers the full answer. Only answers disclosed through
 one stable posture can be cached. A hit requires that exact posture again.
 
@@ -154,6 +169,27 @@ its computation changes and the program version when disclosure rules change.
 Demanding an ancestor or closing a wait cycle returns
 `Error::CyclicProducerDependency`. A seventeenth active demand stops with
 `ExecutionStop::BudgetExceeded`, even when every key differs.
+
+## Reopening a memo
+
+A saved row starts with the slot binding, branch, commit and generation
+digest. The digest binds the layout number, program, producer and output
+schema. The reader checks it before fetching the value or decoding any
+dependencies. A different generation is a miss. The next save can replace
+the row, or maintenance can retire it without opening its blobs.
+
+The value travels with the canonical recorded reads, disclosure witnesses
+and transitive recipe stamps, including children that read no rows. A
+changed recipe version, changed output schema or removed declaration causes
+a miss. Published readings also save their output coordinate, audience
+and direct causal inputs. Inspection checks the same recorded reads and
+witnesses without loading the cached result. A stored list over
+65,536 read units is corrupt, even if merging duplicates would shrink it.
+
+Marks, spans and frontiers live only in memory. On the first plain read
+after reopen, the host checks the stamps and compares all recorded reads
+once. A valid result enters the branch graph without running a producer
+or writing to media.
 
 ## Retiring durable entries
 

@@ -1,5 +1,5 @@
 //! Discovered reads use the same evidence union and release fence as nested calls.
-use super::{Confined, Error, MemoField};
+use super::{Confined, Error};
 use worth_id::EntityId;
 use worth_query_decl::{
     BlobSlot, ClassChild, Declares, Entity, EntityRef, FieldRef, Relation, WorthEntity,
@@ -12,10 +12,9 @@ impl<P> Confined<'_, P> {
         self.admit_source(E::ROW_NAME, self.dynamic && self.fields.is_none())?;
         self.call.evidence.borrow_mut().observe(
             self.snapshot.pinned()?,
-            MemoField::Reading {
-                producer: self.reading,
-                relation: None,
-                rows: Some(vec![id.id()]),
+            worth_relational::RecordedRead::Row {
+                row: id.id(),
+                aspects: Default::default(),
             },
         );
         Ok(())
@@ -88,10 +87,11 @@ impl<P> Confined<'_, P> {
             for row in [R::ROW_NAME, R::From::ROW_NAME, R::To::ROW_NAME] {
                 self.admit_source(row, self.dynamic && self.fields.is_none())?;
             }
+            let pinned = self.snapshot.pinned()?;
             self.call.evidence.borrow_mut().observe(
-                self.snapshot.pinned()?,
-                MemoField::Incident {
-                    relation: R::ROW_NAME,
+                pinned,
+                worth_relational::RecordedRead::Neighbours {
+                    relation: pinned.core.lowered.relation(R::ROW_NAME)?,
                     owner,
                     incoming,
                     limit,

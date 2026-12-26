@@ -9,15 +9,21 @@ use worth_query_decl::{
 use worth_relational::{ReadView, WatchFootprint};
 use worth_value::{decode_admitted, encode_column, DecodeBudget, Value};
 
-use super::{Confined, Error, MemoDisclosure, MemoField, Pinned, DIFF_PAGE};
+use super::{Confined, Error, MemoDisclosure, Pinned, DIFF_PAGE};
 use crate::disclose::{disclose_fields, DisclosedEntity};
-use crate::memo::Probe;
 use crate::query::{self, Cursor, Matcher, QueryCall, QueryPage, Window};
 use crate::read::{
     pairs::{PairsOf, Side},
     SettledPage,
 };
 use crate::schema::{EntityLayout, IndexPlan, Predicate};
+
+#[derive(Clone, Copy, Eq, Ord, PartialEq, PartialOrd)]
+pub(super) enum Probe {
+    Spatial(&'static str),
+    Query(&'static str),
+    Pairs(&'static str),
+}
 
 impl<P> Confined<'_, P> {
     pub fn settled<I: WorthIndex<On: worth_query_decl::WorthSettledRow>>(
@@ -200,10 +206,13 @@ impl<P> Confined<'_, P> {
     ) -> Result<T, Error> {
         let mut evidence = self.call.evidence.borrow_mut();
         if answer.is_ok() {
-            evidence.observe(
-                &self.snapshot.pinned,
-                MemoField::Predicate(selector, operands),
-            );
+            let pinned = self.snapshot.pinned()?;
+            if !pinned.is_attempt() && !evidence.incomplete {
+                evidence.incomplete =
+                    super::record::predicate(pinned, &mut evidence.session, selector, operands)
+                        .is_err();
+                evidence.account(pinned);
+            }
         } else {
             // A handled refusal need not have a valid predicate to replay.
             evidence.incomplete = true;

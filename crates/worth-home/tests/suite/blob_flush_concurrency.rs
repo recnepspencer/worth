@@ -78,7 +78,7 @@ fn memo_put_with_spilled_payload_succeeds_during_concurrent_commit() {
     );
     let (created, _) = concurrent.join().unwrap().unwrap();
     assert_eq!(
-        home.memo(slot, MEMO_ASPECT).unwrap(),
+        home.memo(slot, MEMO_ASPECT, |_| true).unwrap(),
         Some(vec![spilled(7)])
     );
     assert_eq!(
