@@ -101,7 +101,7 @@ pub(crate) fn grant_key(target: GrantTarget, grant: EntityId) -> RowKey {
     RowKey::system(SystemCluster::HomeGrants, entity, SchemaAspectId::new(tag)).with_item(grant)
 }
 
-pub(super) fn grants_range(target: GrantTarget) -> std::ops::RangeInclusive<RowKey> {
+pub(crate) fn grants_range(target: GrantTarget) -> std::ops::RangeInclusive<RowKey> {
     grant_key(target, NO_ITEM).items_range()
 }
 

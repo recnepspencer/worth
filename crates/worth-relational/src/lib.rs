@@ -89,9 +89,9 @@ pub use schema::{
 pub use tags::{branch_slot, tag_key, tagged, visible_tag};
 pub use view::{
     AuthorityPosture, CausalField, ClassOwner, CommitLog, DerivedCauseTree, DisclosedCommit,
-    DisclosedFields, EdgeChangeKind, EdgeDiff, EntityLineage, FieldMerge, ImpactReport, LandedEdge,
-    LandedOwner, LandedRow, ReadView, Reader, RevealAuthorization, RevealRequest, RowDiff, StepUp,
-    WatchFootprint,
+    DisclosedFields, EdgeChangeKind, EdgeDiff, EntityLineage, ExpectedSharingToken, FieldMerge,
+    ImpactReport, LandedEdge, LandedOwner, LandedRow, ReadView, Reader, RevealAuthorization,
+    RevealRequest, RowDiff, StepUp, WatchFootprint,
 };
 pub use walks::{WalkLimit, Walked};
 pub use worth_ptree::Aabb;
@@ -150,5 +150,5 @@ pub use rows::{
 pub use schema::Order;
 pub use view::{
     disclosable, next_boundary, posture_lanes, posture_of, relation_bound, require_branch_right,
-    upcoming, AccessCache, Landing,
+    require_branch_unmoved, upcoming, AccessCache, Landing,
 };

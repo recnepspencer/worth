@@ -369,6 +369,7 @@ Undo cannot restore the deleted records.
 | Settled snapshot differences | `PreviewSnapshot::diff_from`, `edge_diff_from` | Compare the settled pin to a published pin of the same home, principal and purpose. The candidate fences target history as landing would. A merge borrows the target's commit ID, so its relation epoch cannot certify unchanged disclosure. Other branches retain their own fences through release. |
 | Merge decisions | `worth-query-host/src/read/history.rs::PinnedSnapshot::why_merged` | `ReadView::why_merged` and `git/decision.rs::MergeSides::resolve` over all merge bases. |
 | Conditional actions | `worth-query-host/src/write/preconditions.rs::Draft::expect_head` | `ReadView::branch_head` obtains the token and speculative status from the authorized root. `Session::expected_head` allows previews. `durable_expected_head` and `durable_head_pin` require a durable branch. Both fresh and keyed drafts use `Tx::expect_head` on their opening reference and `Home::commit_with` at publication. The fresh shortcuts `act_expected` and `try_act_expected` use the same draft check. |
+| Conditional branch deletion | `worth-query-host/src/session/branches.rs::SessionBranches::delete_expected` | Deletes a named branch by ID only while its head token and its `ExpectedSharingToken` (`Session::expected_sharing`, the range stamp of the grants on the branch itself) still match. `worth-relational/src/view/branch_condition.rs::require_branch_unmoved` decides both inside `worth-home/src/noted.rs::Home::delete_branch_expected`, on the root the deletion publishes onto. Deletion by name runs the same reducer without the condition. A grant moves no head, so sharing is its own token and survives the branch's own commits. A protection change moves the generation in the head token. Changes to who belongs to a granted group are not the branch's sharing. Branch IDs are never reused, so a branch that took the name is never reached. |
 | Action deadlines | `worth-query-host/src/write/leases.rs::Draft::require_before` | `Draft::now` reads the home's clock inside the attempt. `require_before` refuses with `Error::LeaseChanged` once a deadline has passed, then folds it into `Tx::require_before`, the lease deadline `Home::commit_with` and `Session::preview_act` judge again under the writer lane or preview fence. The earliest deadline wins. A retry opens a fresh transaction, so it reads the clock and arms the deadline again. |
 | Action replies | `worth-query-host/src/write/outcome.rs::Acted` | `Acted::Withheld` means the caller cannot receive the outcome. The edit may already have committed. `executed()` returns `Error::ReleaseUnavailable`. Never retry a fresh action on this signal. |
 | Action publication stamp | `worth-query-host/src/write/outcome.rs::Committed::stamp` | The writer's durably reserved recovery epoch and the relational receipt's WAL position identify the same publication as the keyed row stamp read by `Home::run_with_key`. |
@@ -447,6 +448,13 @@ disclosed (rows, counts, order, pages, folds) does not move
 (`head_token_disclosure` in `worth-query-host`). A reader that must not learn
 that others commit on a branch must not hold `Enter` on it: give such work a
 branch of its own.
+
+`Session::expected_sharing` needs `Enter` too. Its token neither prints nor
+compares, so holding one tells nothing. Only a holder of `Enter` and `Delete`
+on the branch learns from `delete_expected` that its grants changed
+(`REL_SHARING_MOVED`), never which or for whom. The code is not oracle-safe:
+it speaks of grants its reader may not list. Without `Enter` the refusal is
+the one an absent branch gives, whatever the tokens say.
 
 ## 11. HTTP and live delivery
 

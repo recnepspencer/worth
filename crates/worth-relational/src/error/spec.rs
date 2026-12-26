@@ -82,6 +82,7 @@ impl Error {
             Self::Conflict(ConflictReason::ObservationUnavailable) => ErrorSpec::new("REL_OBSERVATION_UNAVAILABLE", Conflict, RETRY, SAFE, 409, "Re-run the action with a fresh report."),
             Self::Conflict(ConflictReason::BranchGone) => ErrorSpec::new("REL_CONFLICT_BRANCH_GONE", Conflict, FINAL, SAFE, 409, "Run the action on a branch that still exists."),
             Self::HeadMoved { .. } => ErrorSpec::new("REL_HEAD_MOVED", Stale, FINAL, SAFE, 409, "Re-read the branch head and retry with the new token."),
+            Self::SharingMoved { .. } => ErrorSpec::new("REL_SHARING_MOVED", Stale, FINAL, ORACLE, 409, "Review who the branch is shared with, then retry with new tokens."),
             Self::LeaseChanged => ErrorSpec::new("REL_LEASE_CHANGED", Stale, FINAL, SAFE, 409, "Inspect the current lease before retrying."),
             Self::TagMoved => ErrorSpec::new("REL_TAG_MOVED", Stale, FINAL, SAFE, 409, "Re-read the tag frontier and retry with the new value."),
             Self::NothingToUndo => ErrorSpec::new("REL_NOTHING_TO_UNDO", Conflict, FINAL, SAFE, 409, "The branch is at its root; there is nothing to undo."),
