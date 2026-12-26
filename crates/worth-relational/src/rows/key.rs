@@ -202,6 +202,10 @@ system_clusters! {
     /// names each child-table entity discloses.
     NameScopes = 35 =>
         AuthoritativeBranch, Rebuild, DerivedCleanup, Unchecked, NoEntity, Inert, Forbidden;
+    /// Settled row -> the authored rows it was computed from, and
+    /// `(witness, settled row)` for each of them.
+    Witnesses = 36 =>
+        AuthoritativeBranch, Rebuild, DerivedCleanup, Witness, NoEntity, DecidesOnBranch, Forbidden;
 }
 
 impl SystemCluster {

@@ -96,16 +96,12 @@ impl ReadView {
         {
             return Ok(false);
         }
-        self.on_branch(|access| match row {
-            Ok(row) => {
-                let allowed = access.check(ability, row)?.is_allowed();
-                if allowed {
-                    self.note_rights(row, worth_authz::Rights::NONE.with(ability));
-                }
-                Ok(allowed)
-            }
-            Err(scope) => Ok(access.check_scope(ability, scope).is_allowed()),
-        })?
+        match row {
+            Ok(row) => self.disclose(|disclosure| {
+                Ok(disclosure.allows(row, worth_authz::Rights::NONE.with(ability))?)
+            }),
+            Err(scope) => self.on_branch(|access| access.check_scope(ability, scope).is_allowed()),
+        }
     }
 
     /// How the audience observes a record of `shape` held on the view's

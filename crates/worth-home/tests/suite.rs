@@ -161,4 +161,5 @@ mod suite {
     mod strict_throughput;
     mod unknown_grant_abilities;
     mod withheld_changes;
+    mod witnessed_rows;
 }

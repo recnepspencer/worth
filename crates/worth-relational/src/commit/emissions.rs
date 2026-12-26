@@ -8,6 +8,7 @@ pub use import::Remap;
 mod landing;
 mod links;
 mod names;
+mod witnessed;
 pub(super) use boundary::Boundary;
 pub(super) use handoff::Pending;
 use handoff::{slot_key, Settled};
@@ -128,6 +129,13 @@ fn retract(tx: &mut Tx, mut deleted: Vec<EntityId>, names: &mut Pending) -> Resu
                 continue;
             }
             let key = ownership(subject, writer.output());
+            if writer.witnessed {
+                for row in previous(tx, key)?.into_values() {
+                    witnessed::retire(tx, key, row)?;
+                    deleted.push(row);
+                }
+                continue;
+            }
             links::replace(tx, writer, subject, &Owned::new(), &Emissions::default())?;
             for (local, child) in slots(tx, key, &mut names.settled)? {
                 names.depart(tx, key, local, child)?;
@@ -224,6 +232,9 @@ pub(super) fn materialize(
     rows: &Emissions,
     names: &mut Pending,
 ) -> Result<(), Error> {
+    if decl.witnessed {
+        return witnessed::materialize(tx, decl, subject, rows, names);
+    }
     let writer = ownership(subject, decl.output());
     let owner = match tx.schema.classes().child(subject.table()) {
         Some(class) => crate::constraints::owner_of(&mut tx.rows, subject, class.via, at)?,

@@ -3,12 +3,13 @@
 //! A visible placement resets rows. Lost or undecidable rights also
 //! invalidate every pending publication head.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
-use worth_authz::{Ability, Audience, Disclosure, FactReader, RebacPolicy, RowRef};
+use worth_authz::{Ability, Audience, Disclosure, FactReader, RowRef};
 use worth_id::{BranchId, EntityId};
 use worth_value::Timestamp;
 
+use super::reach::affected;
 use super::{scope_of, BranchRoutes, Live, Subscription, Watch};
 use crate::shown::Transition;
 use crate::{Error, Home};
@@ -102,6 +103,19 @@ impl Watch {
         for (_, listener) in self.interests_mut() {
             listener.readopted = true;
         }
+    }
+}
+
+impl Live {
+    /// Leaves every subscription to `branch` lagged.
+    pub(super) fn interrupt_branch(&mut self, branch: BranchId) -> Vec<worth_signal::Wakes> {
+        let mut woken = Vec::new();
+        let watches = self.watches.values_mut();
+        for watch in watches.filter(|watch| watch.branch == branch && !watch.entry_only()) {
+            watch.interrupt(false);
+            woken.extend(watch.interests().filter_map(|(_, i)| i.wake()));
+        }
+        woken
     }
 }
 
@@ -292,9 +306,12 @@ impl Home {
                 let facts = Facts::new(&roots.0.home_rows, &old.snapshot.rows);
                 let entities = affected(&facts, policy, &touched.entities);
                 facts.settle()?;
-                let Some(entities) = entities else {
+                let Some(mut entities) = entities else {
                     return Ok(None);
                 };
+                let sides = [&old.snapshot.rows, &new.snapshot.rows];
+                let settled = (self.shared.schema).settled_from(entities.iter().copied(), sides)?;
+                entities.extend(settled);
                 for entity in entities {
                     let prior = visible(&old.snapshot.rows, before, entity)?;
                     let current = visible(&new.snapshot.rows, after, entity)?;
@@ -318,44 +335,6 @@ impl Home {
         )?;
         Ok(changed.unwrap_or(Impact::Reset))
     }
-}
-
-/// Every entity whose rights `touched` may decide under `policy`: the
-/// touched ones, each entity that inherits from one through an inheriting
-/// relation, transitively, and each linked to one either way through a
-/// path rule's relation, transitively; `None` once it would pass the
-/// policy's traversal budget.
-fn affected(
-    facts: &impl FactReader,
-    policy: &RebacPolicy,
-    touched: &[EntityId],
-) -> Option<BTreeSet<EntityId>> {
-    let mut pathing: Vec<_> = (policy.path_rules().iter())
-        .flat_map(|rule| rule.hops().iter().map(|hop| hop.relation()))
-        .collect();
-    pathing.sort_unstable();
-    pathing.dedup();
-    let mut affected: BTreeSet<EntityId> = touched.iter().copied().collect();
-    let (mut work, mut found) = (touched.to_vec(), Vec::new());
-    while let Some(entity) = work.pop() {
-        found.clear();
-        for &relation in policy.inheriting() {
-            facts.relating(entity, relation, &mut found);
-        }
-        for &relation in &pathing {
-            facts.relating(entity, relation, &mut found);
-            facts.related(entity, relation, &mut found);
-        }
-        for &next in &found {
-            if affected.insert(next) {
-                work.push(next);
-            }
-        }
-        if affected.len() > policy.traversal_budget() {
-            return None;
-        }
-    }
-    Some(affected)
 }
 
 // Only a membership removal is an assignment withdrawal. A grant

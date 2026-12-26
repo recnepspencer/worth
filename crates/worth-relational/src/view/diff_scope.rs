@@ -53,16 +53,24 @@ pub(super) fn affected_entities(
     if !incremental_eligible(view, from)? {
         return Ok(None);
     }
-    let policy = view.schema.policy();
-    let (old, new) = (from.rows(), view.rows());
+    let keys = rows.iter().map(|row| &row.key);
+    reached(view.schema.policy(), (from.rows(), view.rows()), keys)
+}
+
+/// Entities whose disclosure the change of `keys` between two row spaces
+/// could decide, or `None` past the propagation cap.
+pub(super) fn reached<'k>(
+    policy: &RebacPolicy,
+    (old, new): (&RowSpace, &RowSpace),
+    keys: impl IntoIterator<Item = &'k RowKey>,
+) -> Result<Option<BTreeSet<EntityId>>, Error> {
     let cap = cap_for(old, new);
     let mut affected = BTreeSet::new();
     let mut inherit_seeds = Vec::new();
     let mut changed_edges = Vec::new();
     let mut changed_aspects = Vec::new();
 
-    for row in rows {
-        let key = &row.key;
+    for key in keys {
         if *key == directory_key(key.entity()) {
             let entity = key.entity();
             if affected.insert(entity) && affected.len() > cap {
@@ -125,12 +133,7 @@ pub(super) fn affected_entities(
 /// observationally identical to full-scan disclosure on both answers and
 /// refusals (S8).
 pub(super) fn incremental_eligible(view: &ReadView, from: &ReadView) -> Result<bool, Error> {
-    let compatible_heads = (view.at_head() && from.at_head())
-        || (view.is_head(&from.head) && from.is_head(&view.head));
-    if !compatible_heads {
-        return Ok(false);
-    }
-    if !traversal_cannot_exceed_budget(view, from)? {
+    if !view.fenced_alike(from) || !traversal_cannot_exceed_budget(view, from)? {
         return Ok(false);
     }
     let same_branch = view.branch == from.branch;

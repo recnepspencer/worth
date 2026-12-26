@@ -77,6 +77,9 @@ pub(crate) enum ReferentialRule {
     /// A written edge holder-index row that resolves to a live name sits
     /// on an edge that stands.
     EdgeHolderIndex,
+    /// A settled row, its list of witnesses and their reverse records stand
+    /// or fall together, and one identity keeps one list.
+    Witness,
 }
 
 /// The entities a row belongs to, which a merge's deletion settlement
@@ -123,7 +126,9 @@ pub enum DisclosureInput {
     /// Read by authorization from the branch's own rows: where an entity is
     /// placed and the relation edges inheritance and conflict rules follow.
     /// A posture names them by the commit that last moved them, its
-    /// relation epoch, since branch rows are rewound and forked.
+    /// relation epoch, since branch rows are rewound and forked. A settled
+    /// row's witnesses decide only that row and never change, so settling
+    /// or retracting one moves no epoch.
     DecidesOnBranch,
     /// Never read by an authorization decision.
     Inert,

@@ -26,6 +26,16 @@ pub(crate) fn check_grant_target(schema: &Schema, target: GrantTarget) -> Result
     {
         return Err(Error::CoDisclosedGrant { entity });
     }
+    let settled = match target {
+        GrantTarget::Entity(entity) => schema.witnessed(entity.table()),
+        GrantTarget::Scope(scope) => scope == ScopeKey::WITNESSED,
+        GrantTarget::Branch(_) => false,
+    };
+    if settled {
+        return Err(Error::Schema(
+            "a settled row is disclosed by its witnesses, never by a grant",
+        ));
+    }
     Ok(())
 }
 

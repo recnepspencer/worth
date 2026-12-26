@@ -5,14 +5,14 @@
 use std::collections::BTreeSet;
 
 use worth_authz::{Disclosure, ReleaseFence, RowChange as Change, RowRef, RowShape};
-use worth_id::EntityId;
+use worth_id::{EntityId, ScopeKey};
 use worth_value::Value;
 
 use super::{scope_of, FieldRange, Home};
 use crate::Error;
 use worth_relational::{
-    aspect_key, cell, directory_key, disclosable, DirectoryRow, RowChange, RowSpace, PRESENCE,
-    RESERVED_CLUSTERS,
+    aspect_key, cell, directory_key, disclosable, DirectoryRow, RowChange, RowKey, RowSpace, Scope,
+    PRESENCE, RESERVED_CLUSTERS,
 };
 use worth_relational::{CommitNode, Pages, StoredCell};
 
@@ -27,7 +27,8 @@ pub(super) fn moved(change: &RowChange) -> bool {
         return false;
     };
     match (DirectoryRow::decode(old.cell()), DirectoryRow::decode(new)) {
-        (Ok(was), Ok(now)) => was.scope != now.scope,
+        // A settled row never moves. It is told here when a witness did.
+        (Ok(was), Ok(now)) => was.scope != now.scope || now.scope == ScopeKey::WITNESSED,
         _ => true, // Re-read at the fence to report an undecidable placement as lag.
     }
 }
@@ -46,6 +47,11 @@ impl Home {
         for change in changes.iter().filter(|change| moved(change)) {
             let entity = change.key.entity();
             if !moves.insert(entity) {
+                continue;
+            }
+            if scope_of(&new.snapshot.rows, entity)? == Some(ScopeKey::WITNESSED) {
+                let sides = (&old.snapshot.rows, &new.snapshot.rows);
+                rows.extend(self.regrounded_row(sides, entity, (before, after), range)?);
                 continue;
             }
             let was = self.moved_row(&old.snapshot.rows, entity, (before, after), range, true)?;
@@ -93,6 +99,47 @@ impl Home {
             }
         }
         Ok(rows)
+    }
+
+    /// A settled row stands where it stood, so only what its witnesses let
+    /// this audience observe of it can differ, in presence or in a field.
+    fn regrounded_row(
+        &self,
+        (old, new): (&RowSpace, &RowSpace),
+        entity: EntityId,
+        disclosures: (&Disclosure<'_>, &Disclosure<'_>),
+        range: Option<FieldRange>,
+    ) -> Result<Option<RowRef>, Error> {
+        let reference = RowRef::new(entity, ScopeKey::WITNESSED);
+        let watched = range.map(|range| range.key.0);
+        let mut judged = BTreeSet::new();
+        for rows in [old, new] {
+            if let Some(at) = rows.placement(entity)? {
+                let bundle = RowKey::entity_range(Scope::Branch, at.cluster, entity);
+                rows.scan(&bundle, |key, _| {
+                    judged.insert(*key);
+                })?;
+            }
+        }
+        for key in judged {
+            let aspect = key.aspect();
+            if watched.is_some_and(|watched| watched != aspect) {
+                continue;
+            }
+            let shape = match aspect == PRESENCE {
+                true => RowShape::new([]),
+                false => self.shared.schema.aspect(aspect)?.shape(),
+            };
+            let (was, now) = (old.get(&key)?, new.get(&key)?);
+            let cells = (
+                was.as_ref().map(|r| r.cell()),
+                now.as_ref().map(|r| r.cell()),
+            );
+            if observed(disclosures, (reference, &shape), cells, range, new.pages())? {
+                return Ok(Some(reference));
+            }
+        }
+        Ok(None)
     }
 
     /// A footprint observes presence, even for a fieldless entity. An

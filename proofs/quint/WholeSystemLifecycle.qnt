@@ -63,7 +63,7 @@
 //      publication at the same door.
 //   A3 A live change wakes a watch only when the audience may observe a
 //      changed row across the two heads: `Home::notify_live` and
-//      `Home::disclosed_change` (crates/worth-home/src/live.rs) over
+//      `Home::disclosed_change` (crates/worth-home/src/live/disclosures.rs) over
 //      `Home::observed_rows` (crates/worth-home/src/live/release.rs). Mutant
 //      `HiddenCommitWakes` wakes on any change on the branch.
 //   A4 A step-up spend writes the nonce row in the spending transaction and
@@ -204,8 +204,8 @@
 //   crates/worth-home/src/merge_gate.rs: MergeGovernance::of, Home::admit_merge
 //   crates/worth-authz/src/governance/merge.rs: RebacMergeGate::admit,
 //     RebacMergeGate::approval
-//   crates/worth-home/src/live.rs: Home::subscribe,
-//     Home::notify_live, Home::disclosed_change
+//   crates/worth-home/src/live.rs: Home::subscribe, Home::notify_live
+//   crates/worth-home/src/live/disclosures.rs: Home::disclosed_change
 //   crates/worth-home/src/live/release.rs: Home::observed_rows
 //   crates/worth-relational/src/view/fresh_auth.rs: ReadView::step_up
 //   crates/worth-relational/src/commit/fresh_auth.rs: Tx::spend_fresh_auth

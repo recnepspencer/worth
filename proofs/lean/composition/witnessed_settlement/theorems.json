@@ -1,0 +1,8 @@
+{
+  "imports": ["WitnessRelease"],
+  "theorems": [
+    {"name": "WitnessRelease.release_rechecks_every_witness", "type": "open WitnessRelease in ∀ (pin head : World) (r : Nat), releases pin head r = true ↔ ∀ e ∈ pin.witnesses r, head.reads ((head.at e).getD ((pin.at e).getD 0)) = true"},
+    {"name": "WitnessRelease.verdicts_conform", "type": "open WitnessRelease in held.shows 9 = true ∧ (headVector.map fun h => [(held.posture == (headOf h).posture).toNat, (releases held (headOf h) 9).toNat]) = verdictVector"}
+  ],
+  "allowed_axioms": []
+}

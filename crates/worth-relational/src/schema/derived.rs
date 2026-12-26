@@ -38,6 +38,7 @@ pub struct DerivedDecl {
     /// Bound as the schema is built.
     pub(super) awaits: BTreeSet<SchemaAspectId>,
     pub(crate) disclose: bool,
+    pub(crate) witnessed: bool,
     pub(super) partitions: Vec<(TableId, SchemaAspectId)>,
     pub(crate) indexed: u8,
     pub(super) automatic: bool,
@@ -124,6 +125,7 @@ impl DerivedDecl {
             linked_inputs: Vec::new(),
             awaits: BTreeSet::new(),
             disclose: false,
+            witnessed: false,
             partitions: Vec::new(),
             indexed: 0,
             automatic: false,
@@ -183,6 +185,14 @@ impl DerivedDecl {
         self
     }
 
+    /// The rows it emits are disclosed to the readers of every row each was
+    /// computed from, wherever those are, and to nobody else.
+    #[must_use]
+    pub fn witnessed_rows(mut self) -> Self {
+        self.witnessed = true;
+        self
+    }
+
     pub fn keyed(&self) -> bool {
         !self.emits.is_empty() || !self.links.is_empty()
     }
@@ -214,6 +224,17 @@ impl Schema {
 
     pub(crate) fn produces(&self, aspect: SchemaAspectId) -> bool {
         self.producer(aspect).is_some()
+    }
+
+    /// Whether the rows of `table` are disclosed by their witnesses.
+    pub(crate) fn witnessed(&self, table: TableId) -> bool {
+        let output = self.emitter(table);
+        output.is_some_and(|output| self.producer(output).is_some_and(|(_, d)| d.witnessed))
+    }
+
+    /// Whether any row can be disclosed by its witnesses.
+    pub(crate) fn has_witnessed_rows(&self) -> bool {
+        self.derived().iter().any(|decl| decl.witnessed)
     }
 
     pub(crate) fn rank_field(&self, table: TableId) -> Option<SchemaAspectId> {

@@ -1,6 +1,7 @@
-use super::Catalog;
+use super::{Catalog, Order};
 use crate::Error;
 use std::sync::Arc;
+use worth_id::SchemaAspectId;
 
 /// A table has one parent writer, so following parents must end at an
 /// authored root. Reject cycles before any callback can mint a subject.
@@ -85,6 +86,7 @@ pub(super) fn bind_emissions(catalog: &mut Catalog) -> Result<(), Error> {
             parents.insert(table, output.table());
         }
     }
+    check_witnessed(catalog)?;
     for (table, &output) in &catalog.emitted {
         let mut next = table;
         for _ in 0..=parents.len() {
@@ -134,6 +136,44 @@ pub(super) fn bind_emissions(catalog: &mut Catalog) -> Result<(), Error> {
         catalog.policy = std::mem::take(&mut catalog.policy)
             .inherit_through(worth_authz::RelationKind::new(via));
         catalog.emitted_links.insert(via, output);
+    }
+    Ok(())
+}
+
+/// What else could tell a reader of a settled row it may not see: an edge
+/// or a unique key on it, a grant through a disclosure class, or an authored
+/// writer's row beneath it.
+fn check_witnessed(catalog: &Catalog) -> Result<(), Error> {
+    let mut settled = std::collections::BTreeSet::new();
+    for decl in catalog.derived.iter().filter(|decl| decl.witnessed) {
+        if decl.emits.is_empty()
+            || !decl.links.is_empty()
+            || !decl.partitions.is_empty()
+            || decl.disclose
+            || decl.terminal.is_some()
+            || !matches!(decl.order, Order::Unranked)
+        {
+            return Err(Error::Schema(
+                "a settled row is disclosed by its witnesses alone",
+            ));
+        }
+        settled.extend(decl.emits.iter().copied());
+    }
+    let within = |aspect: &SchemaAspectId| {
+        let decl = catalog.aspects.get(aspect);
+        decl.is_some_and(|decl| settled.contains(&decl.table()))
+    };
+    let linked = |r: &super::RelationDecl| [r.from(), r.to()].iter().any(|t| settled.contains(t));
+    if settled
+        .iter()
+        .any(|&table| catalog.classes.class_of(table).is_some())
+        || catalog.relations.values().any(linked)
+        || catalog.unique.iter().any(|key| within(&key.aspect))
+        || (catalog.derived.iter()).any(|d| d.keyed() && !d.witnessed && within(&d.output))
+    {
+        return Err(Error::Schema(
+            "a settled row has no class, relation, unique key or authored child",
+        ));
     }
     Ok(())
 }

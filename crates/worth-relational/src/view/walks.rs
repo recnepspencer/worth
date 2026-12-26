@@ -194,6 +194,8 @@ impl ReadView {
     /// the same authority at both commits. The memo also tracks both
     /// endpoint tables and partitions by epoch for changes of visibility.
     /// Visit one changed pair per kind or every pair for owner tracking.
+    /// Each commit's edges are those it showed while it was the head, so
+    /// what a memo keeps of the pair stands under every later head.
     pub fn changed_adjacency_from(
         &self,
         from: &Self,
@@ -207,13 +209,15 @@ impl ReadView {
         {
             return Err(Error::ForeignView);
         }
-        let (rows, entered) = from.rows().diff(self.rows())?;
+        let (then, now) = (from.as_then_read(), self.as_then_read());
+        let (from, to) = (then.as_ref().unwrap_or(from), now.as_ref().unwrap_or(self));
+        let (rows, entered) = from.rows().diff(to.rows())?;
         self.note_entered(entered);
         for row in rows {
             if let Some(edge) = Edge::from_out_row(&row.key)
                 && kinds.contains(&edge.kind)
                 && from.related(edge.kind, edge.from, edge.to)?
-                    != self.related(edge.kind, edge.from, edge.to)?
+                    != to.related(edge.kind, edge.from, edge.to)?
             {
                 visit(edge.kind, edge.from, edge.to);
                 if !per_owner {

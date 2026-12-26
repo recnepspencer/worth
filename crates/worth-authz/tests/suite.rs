@@ -43,5 +43,7 @@ mod suite {
     mod separation_of_duty;
     mod twin_worlds;
     mod wide_ability_tables;
+    mod witness_release_vectors;
+    mod witnessed_rows;
     mod world;
 }

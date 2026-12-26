@@ -3,8 +3,8 @@
 use super::{posture_of, ReadView};
 use crate::{commit::DbRoot, Error};
 use std::sync::Arc;
-use worth_authz::{Rights, RowRef};
-use worth_id::{BranchId, EntityId};
+use worth_authz::{Disclosure, Rights, RowRef};
+use worth_id::{BranchId, EntityId, ScopeKey};
 use worth_value::Value;
 
 impl ReadView {
@@ -77,8 +77,65 @@ impl ReadView {
         if self.posture()? != posture_of(root, self.schema.policy(), self.audience, &self.head)? {
             return Ok(false);
         }
+        self.judge_at(root, |access| Ok(observed.still_allowed(access)?))
+    }
+
+    /// Whether the audience may still read every witness of the settled
+    /// rows this view disclosed, each where `root` places it. A witness can
+    /// move without its audience's posture moving, so an equal posture
+    /// never answers this.
+    pub fn witnesses_still_disclosed(&self, root: &Arc<DbRoot>) -> Result<bool, Error> {
+        // A view that keeps no evidence is of a schema that settles none.
+        let Some(observed) = &self.observed else {
+            return Ok(true);
+        };
+        if observed.witnesses(self.branch).is_empty() {
+            return Ok(true);
+        }
+        self.judge_at(root, |access| Ok(observed.witnesses_still_allowed(access)?))
+    }
+
+    fn judge_at(
+        &self,
+        root: &Arc<DbRoot>,
+        judge: impl FnOnce(&Disclosure<'_>) -> Result<bool, Error>,
+    ) -> Result<bool, Error> {
         let mut current = Self::at(self.schema.clone(), root.clone(), self.audience, None)?;
         current.observed = None;
-        current.disclose(|access| Ok(observed.still_allowed(access)?))
+        current.disclose(judge)
+    }
+
+    /// The witnesses this answer relied on: see [`Self::rely_on_witnesses`].
+    pub fn witnesses_read(&self) -> Vec<(EntityId, ScopeKey, Rights)> {
+        let observed = self.observed.as_ref();
+        observed.map_or_else(Vec::new, |reads| reads.witnesses(self.branch))
+    }
+
+    /// Makes this answer rely on what an earlier one read of its witnesses.
+    /// False when this audience may no longer read one of them.
+    pub fn rely_on_witnesses(
+        &self,
+        read: impl IntoIterator<Item = (EntityId, ScopeKey, Rights)>,
+    ) -> Result<bool, Error> {
+        self.disclose(|access| {
+            for (witness, last, needed) in read {
+                if !access.rely_on_witness(witness, last, needed)? {
+                    return Ok(false);
+                }
+            }
+            Ok(true)
+        })
+    }
+
+    /// Whether the head can hide a settled row of an older commit.
+    pub fn settles_rows(&self) -> bool {
+        self.schema.has_witnessed_rows()
+    }
+
+    /// Whether this view may still answer on `root` under an unchanged
+    /// posture. Moving a witness changes no posture, so with settled rows
+    /// in the schema the view must be fenced by that very head.
+    pub fn fenced_by(&self, root: &DbRoot) -> Result<bool, Error> {
+        Ok(!self.schema.has_witnessed_rows() || root.reference(self.branch)?.head == self.head.id)
     }
 }

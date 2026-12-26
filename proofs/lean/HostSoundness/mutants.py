@@ -34,6 +34,7 @@ A = "AuditProjection.lean"
 Y = "ReplayAuthority.lean"
 O = "ClassOwnerProjection.lean"
 D = "DynamicReads.lean"
+N = "WitnessProjection.lean"
 MUTANTS: list[tuple[str, str, str, str]] = [
     ("signed action dropped", V, "judge w.facts s [r.rule]", "judge w.facts s []"),
     ("signed deadline extended", V, "now < min a b", "now < max a b"),
@@ -385,6 +386,23 @@ MUTANTS: list[tuple[str, str, str, str]] = [
     ("owner: a child names its owner without asking whether it is shown", O,
      "        | some o => if shown s o then .ownedBy o else .undisclosed\n",
      "        | some o => .ownedBy o\n"),
+    ("witness: only the first one is read", N,
+     "    if held then shared R pin head (some held) rest else false", "    held"),
+    ("witness: a row without one is shown", N,
+     "  | acc, [] => acc.getD false\n",
+     "  | acc, [] => acc.getD false || true\n"),
+    ("witness: the head is asked about the pinned partition", N,
+     "(head.rows.place e).getD pinned\n", "((head.rows.place e).map fun _ => pinned).getD pinned\n"),
+    ("witness: the list is looked up at the head", N,
+     "  shared R pin head none (pin.rows.witnesses r)", "  shared R pin head none (head.rows.witnesses r)"),
+    ("witness: the settled row is noted", N,
+     "(pin.rows.witnesses r).filterMap fun e", "(r :: pin.rows.witnesses r).filterMap fun e"),
+    ("witness: a birth moves the relation epoch", N,
+     "  | .settle _ _ => false", "  | .settle _ _ => true"),
+    ("witness: a retraction moves the relation epoch", N,
+     "  | .retract _ => false", "  | .retract _ => true"),
+    ("witness: a placement keeps the relation epoch", N,
+     "  | .move _ _ => true", "  | .move _ _ => false"),
 ]
 
 

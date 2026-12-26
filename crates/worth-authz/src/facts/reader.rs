@@ -6,7 +6,8 @@ use std::sync::Arc;
 use worth_id::{EntityId, ScopeKey};
 use worth_value::{Timestamp, Value};
 
-use super::{FieldRef, Grant, GrantTarget, RelationKind};
+use super::{FieldRef, Grant, GrantTarget, RelationKind, RowRef};
+use crate::Error;
 
 /// Whether a principal may act at all. Anything but `Active` holds no rights,
 /// whatever its grants say.
@@ -15,6 +16,16 @@ pub enum PrincipalStatus {
     Active,
     Suspended,
     Unknown,
+}
+
+/// Whose rights disclose a row.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Witnessing {
+    /// An authored row: its own.
+    Own,
+    /// A row settled from others: the rights held on every one of them. An
+    /// empty list discloses nothing.
+    Every,
 }
 
 /// Read access to the authorization facts of one snapshot: principals, group
@@ -26,6 +37,14 @@ pub enum PrincipalStatus {
 /// order, order is irrelevant and duplicates are harmless.
 pub trait FactReader {
     fn principal_status(&self, principal: EntityId) -> PrincipalStatus;
+
+    /// Whose rights disclose `row`. For [`Witnessing::Every`], appends the
+    /// authored rows it was settled from, never another settled row.
+    /// Settled rows are all in [`ScopeKey::WITNESSED`].
+    fn witnesses(&self, row: RowRef, out: &mut Vec<EntityId>) -> Result<Witnessing, Error>;
+
+    /// The partition `entity` is in, or `None` where it is absent.
+    fn placement(&self, entity: EntityId) -> Result<Option<ScopeKey>, Error>;
 
     /// Direct, symmetric links between identities of the same author.
     /// These are never membership edges and convey no rights.
