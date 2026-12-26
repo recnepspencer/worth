@@ -52,6 +52,47 @@ fn an_insert_into_an_empty_range_replaces_the_speculative_answer() {
 }
 
 #[test]
+fn an_inserted_row_is_found_by_the_later_box_interval_and_key_that_missed_it() {
+    let home = open(&RamDisk::new());
+    let who = principal(&home, "writer", EDITOR);
+    let editor = home.session(who).unwrap();
+    let calls = Mutex::new([0; 5]);
+    let mut found = Vec::new();
+    editor
+        .act::<Change, _>(Run::Fresh, who, None, |d| {
+            let book = d.insert(Book { label: 0 })?;
+            d.edit_ordered(
+                &[0_usize, 1, 2, 3, 4],
+                |view, &item| {
+                    calls.lock().unwrap()[item] += 1;
+                    let hits = match item {
+                        0 => return Ok(None),
+                        1 => view.probe::<ByArea>(&IndexProbe::overlapping(area(7))?)?,
+                        2 => view.probe::<BySpan>(&IndexProbe::Stab(Value::Int(8)))?,
+                        3 => {
+                            let keys = IndexProbe::Range(Value::Int(16), Value::Int(18));
+                            view.probe::<ByTag>(&keys)?
+                        }
+                        _ => view.probe::<ByArea>(&IndexProbe::overlapping(area(8))?)?,
+                    };
+                    Ok::<_, Error>(Some(hits.len()))
+                },
+                |stage, answer| {
+                    match answer {
+                        Some(count) => found.push(count),
+                        None => drop(stage.insert_owned(book, entry(7))?),
+                    }
+                    Ok(())
+                },
+            )
+        })
+        .and_then(Acted::executed)
+        .unwrap();
+    assert_eq!(found, [1, 1, 1, 0]);
+    assert_eq!(calls.into_inner().unwrap(), [1, 2, 2, 2, 1]);
+}
+
+#[test]
 fn deleting_a_linked_row_keeps_the_basis_and_rechecks_the_candidate() {
     let home = open(&RamDisk::new());
     let who = principal(&home, "writer", EDITOR);

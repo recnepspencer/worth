@@ -8,6 +8,7 @@
 //! change reaches is never evaluated; settlement sweeps its mark.
 
 use worth_id::Stamp;
+use worth_ptree::RegionLaw;
 
 use crate::graph::bounds::{GraphKey, GraphRow, GraphStore, GraphValue};
 use crate::graph::branch::Scratch;
@@ -17,19 +18,22 @@ use crate::graph::evaluate::{Hold, Outcome, Verdict};
 use crate::graph::hot::{ChangeStamps, Hot};
 use crate::graph::node::NodeId;
 use crate::graph::obligation::Event;
+use crate::graph::regions::CrossingEvidence;
 use crate::graph::report::SettleReport;
 use crate::graph::slot::Slot;
 use crate::graph::Graph;
 use crate::kernel::{settle_stamps, Stamps};
 use crate::time::Tick;
 
-impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R, N> {
+impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
+    Graph<K, V, R, N, G>
+{
     /// Settles `outcome` for `node`, which leaves the dirty cone. A node
     /// being settled is live, so each slot lookup below finds it.
     pub(crate) fn apply(
         &mut self,
         node: usize,
-        outcome: Outcome<K, V>,
+        outcome: Outcome<K, V, G>,
         report: &mut SettleReport<V>,
     ) -> Result<(), crate::Error<N::Error>> {
         self.touch(node);
@@ -52,6 +56,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
         }
         let mut request_changed = false;
         let mut poll = false;
+        let computed = matches!(outcome.verdict, Verdict::Computed { .. });
         self.track_demand(node);
         match outcome.verdict {
             Verdict::Clean(deps) => {
@@ -106,7 +111,12 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
         self.branch.eager_marked.remove(&node);
         self.set_forwarded(node, false);
         self.track_demand(node);
-        self.settle_async(node, request_changed, poll, report)
+        self.settle_async(node, request_changed, poll, report)?;
+        // A held candidate still owes its crossing to a later output.
+        if computed && let Some(slot) = self.branch.slots.get_mut(node) {
+            CrossingEvidence::discharge(&mut slot.crossings);
+        }
+        Ok(())
     }
 
     /// Observe the candidate without publishing it. Only a closed gate or
@@ -115,7 +125,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
         &mut self,
         node: usize,
         hold: Hold,
-        deps: Option<super::recorded::Recorded<K>>,
+        deps: Option<super::recorded::Recorded<K, G>>,
         withheld: bool,
         report: &mut SettleReport<V>,
     ) -> Result<bool, crate::Error<N::Error>> {
@@ -183,6 +193,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
         if let (Some(slot), Some(hot)) = (branch.slots.get_mut(node), branch.hot.get_mut(node)) {
             let before = hot.stamps;
             if let Some(beyond) = change.settle(slot, hot, &mut branch.scratch, value, report) {
+                CrossingEvidence::publish(&mut slot.crossings);
                 self.push_moved(
                     node,
                     Restamped {
@@ -281,11 +292,11 @@ impl<V: Clone + PartialEq> Change<V> {
     /// so nothing that read it re-evaluates. A change within the node's
     /// tolerance moves only the exact stamp, so exact readers see it and
     /// tolerant ones do not.
-    fn settle<K>(
+    fn settle<K, G: RegionLaw>(
         &self,
-        slot: &mut Slot<K, V>,
+        slot: &mut Slot<K, V, G>,
         hot: &mut Hot,
-        journal: &mut Scratch<K, V>,
+        journal: &mut Scratch<K, V, G>,
         value: Option<V>,
         report: &mut SettleReport<V>,
     ) -> Option<bool> {

@@ -19,10 +19,10 @@ pub(super) fn fence_reads(
     // field at the same positions. Only skip a key already fenced here.
     let mut fenced = [None; 8];
     for &node in touched {
-        for watch in state.watches(node) {
+        for region in state.regions(node)? {
             tx.probes
                 .get_mut()
-                .push(watch.fence(&tx.schema, &tx.indexes, tx.rows.base())?);
+                .push(region.fence(&tx.schema, &tx.indexes, tx.rows.base())?);
         }
     }
     let mut fence = tx.rows.settlement_reads();
@@ -31,6 +31,8 @@ pub(super) fn fence_reads(
         for (at, reading) in reads.enumerate() {
             let key = match reading {
                 SettledRead::Row { key, .. } => key,
+                // Fenced above by asking its index again.
+                SettledRead::Region { .. } => continue,
                 SettledRead::Node { node, .. } => {
                     let Some(key) = state.output_of(node) else {
                         continue;

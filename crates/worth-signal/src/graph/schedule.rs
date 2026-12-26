@@ -14,6 +14,7 @@
 //! change reached either, which keeps the dirty cone closed under readers.
 
 use worth_exec::{ChargedBytes, Work};
+use worth_ptree::RegionLaw;
 
 use crate::graph::bounds::{GraphKey, GraphRow, GraphStore, GraphValue};
 use crate::graph::branch::Buffers;
@@ -24,7 +25,9 @@ use crate::graph::Graph;
 use crate::time::TemporalState;
 use crate::Error;
 
-impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R, N> {
+impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
+    Graph<K, V, R, N, G>
+{
     /// Drains the frontier, then sweeps. Work running out leaves every node
     /// not yet visited on the frontier for the next call.
     pub(super) fn settle_frontier(

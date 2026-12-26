@@ -14,7 +14,7 @@ use worth_relational::{Error, Incoming, Outgoing, PageCodec, PagedTreeStore};
 use worth_signal::{Batch, Graph, RowChange, Signal};
 use worth_store::{RamDisk, RamMedia, Store, StoreConfig};
 
-use super::vector;
+use super::{vector, MODEL};
 
 /// A row of the paged tree: only the stamp of the commit that wrote it.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -74,7 +74,7 @@ fn committed(rows: &PagedRows, seq: u64, writes: &[u64], removes: &[u64]) -> Pag
 
 #[test]
 fn range_vector_replays_through_a_signal_graph_over_store_pages() {
-    let cases = vector("rangeVector");
+    let cases = vector(MODEL, "rangeVector");
     assert_eq!(
         cases.len(),
         9,

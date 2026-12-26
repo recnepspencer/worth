@@ -1,7 +1,8 @@
 //! Feed only changed sources to the prefix's persistent index roots.
 //! Synthetic keys use the very same fixed-input producer as graph settlement.
 use super::FieldReader;
-use crate::indexes::{box_of, IndexImpact, IndexProbe, IndexQuery, IndexSet, IndexedChange};
+use crate::indexes::{box_of, stage_crossings, IndexProbe, IndexQuery, IndexSet, IndexedChange};
+use crate::regions::{Lane, RowCrossing};
 use crate::rows::{Draft, RowKey, StoredCell};
 use crate::schema::{DerivedOutput, IndexDecl, Schema};
 use crate::Error;
@@ -41,7 +42,14 @@ impl FieldReader<'_> {
             super::probes::visibility(schema, audience, self.rows.base(), self.home.base(), aspect);
         let fence = Some((prefix.base, &mut *prefix.probes));
         let index = prefix.current;
-        let found = index.tracked(schema, (aspect, owner), &query, fence, audience, visible)?;
+        let found = index.tracked(
+            schema,
+            Lane::of(aspect, owner),
+            &query,
+            fence,
+            audience,
+            visible,
+        )?;
         IndexSet::refine(schema, prefix.basis, aspect, &query, found)
     }
 }
@@ -79,12 +87,13 @@ impl IndexSet {
 
     /// Advance from the opening head (or the preceding accepted stage).
     /// A deletion retires all keys. A rekey retires before installing.
+    /// Answers both images of every row the stage moved.
     pub(super) fn advance_prefix(
         &mut self,
         schema: &Schema,
         rows: &mut Draft,
         originals: &Originals,
-    ) -> Result<Vec<(Option<EntityId>, IndexImpact)>, Error> {
+    ) -> Result<Vec<RowCrossing>, Error> {
         let mut affected = BTreeSet::new();
         for decl in schema.indexes().iter().filter(|d| d.probeable()) {
             let aspect = decl.aspect();
@@ -101,7 +110,7 @@ impl IndexSet {
         // An index reads values, so a spilled field it watches is loaded here.
         let pages = rows.base().pages().clone();
         let values = |c: &Option<StoredCell>| c.as_ref().map(|v| v.materialize(&pages)).transpose();
-        let (mut exact, mut edits) = (Vec::new(), Vec::new());
+        let (mut crossings, mut edits) = (Vec::new(), Vec::new());
         for key in affected {
             let (aspect, entity) = (key.aspect(), key.entity());
             let decl = schema.aspect(aspect)?;
@@ -111,7 +120,7 @@ impl IndexSet {
                 let now = rows.get(&k)?;
                 Ok([originals.get(&k).unwrap_or(&now).clone(), now])
             };
-            let [mut before, mut after] = if inputs.is_empty() {
+            let [before, after] = if inputs.is_empty() {
                 pair(aspect)?
             } else {
                 let (mut prior, mut next) = (Vec::new(), Vec::new());
@@ -136,40 +145,23 @@ impl IndexSet {
                 Some(owner) => pair(owner)?.map(|c| c.as_ref().and_then(crate::rows::named)),
                 None => [None; 2],
             };
+            let mut boxes = [None; 2];
             if let (Some(_), [source, ..]) = (decl.spatial_bounds(), inputs) {
-                let [prior, now] = &pair(*source)?;
-                // A v14 projection may still be posted under its integer key.
-                // Earlier stages can already have replaced it in this prefix.
-                let stored = originals
-                    .get(&key)
-                    .map_or_else(|| rows.peek(&key), |c| Ok(c.clone()))?;
-                if stored != before
-                    && let Some(fields) = values(&stored)?
-                    && self.posted(schema, key, &fields)?
-                {
-                    // Reparenting alone leaves the persisted projection untouched.
-                    let rewritten = |&id| originals.contains_key(&at(key, id));
-                    if !inputs.iter().chain([&aspect]).any(rewritten) {
-                        after = stored.clone();
-                    }
-                    before = stored;
-                }
-                if prior != now || before != after || owners[0] != owners[1] {
-                    for ((owner, image), grid) in
-                        owners.into_iter().zip([prior, now]).zip([&before, &after])
-                    {
-                        if let Some(grid) = grid
-                            && let Some(area) = box_of(decl, values(image)?.as_deref())?
-                        {
-                            let prefix = grid.field(6).and_then(worth_value::Value::ordered_key);
-                            let prefix = prefix.unwrap_or_default();
-                            exact.push((owner, IndexImpact::Bounds(aspect, entity, area, prefix)));
-                        }
-                    }
+                for (area, image) in boxes.iter_mut().zip(&pair(*source)?) {
+                    *area = box_of(decl, values(image)?.as_deref())?;
                 }
             }
+            let (before_values, after_values) = (values(&before)?, values(&after)?);
+            let change = IndexedChange {
+                owners,
+                key: &key,
+                before: before_values.as_deref(),
+                after: after_values.as_deref(),
+                text_scope: None,
+            };
+            stage_crossings(schema, &change, boxes, &pages, &mut crossings)?;
             if before != after || owners[0] != owners[1] {
-                edits.push((key, values(&before)?, values(&after)?, owners));
+                edits.push((key, before_values, after_values, owners));
             }
         }
         let mut changes: Vec<_> = edits
@@ -184,7 +176,6 @@ impl IndexSet {
             .collect();
         changes.sort_by_key(|change| change.after.is_some());
         self.apply(schema, &changes, IndexDecl::probeable)?;
-        exact.extend(self.impacts(schema, &changes)?);
-        Ok(exact)
+        Ok(crossings)
     }
 }

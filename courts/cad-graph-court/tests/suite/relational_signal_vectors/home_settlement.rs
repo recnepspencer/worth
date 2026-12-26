@@ -142,7 +142,7 @@ fn fault_vector_replays_as_fail_closed_derived_settlements_on_damaged_pages() {
     let readers = readers_home(&pristine, &keys);
     let reader_of =
         |key: u64| readers[keys.iter().position(|at| *at == key).expect("a reader key")];
-    let cases = vector("faultVector");
+    let cases = vector(MODEL, "faultVector");
     assert_eq!(
         cases.len(),
         6,
@@ -187,7 +187,7 @@ fn fault_vector_replays_as_fail_closed_derived_settlements_on_damaged_pages() {
 #[test]
 fn fork_vector_replays_as_isolated_branches_of_one_home() {
     const OFFSETS: u64 = 4;
-    let cases = vector("forkVector");
+    let cases = vector(MODEL, "forkVector");
     assert_eq!(cases.len(), 2, "the model's fork cases were not all parsed");
     for case in cases {
         let [writes, before, after] = &case[..] else {

@@ -92,13 +92,7 @@ fn pipeline(counts: Arc<Kernels>, needs_base_plan: bool) -> Schema {
         };
         let mut result = x;
         if rank != 1 {
-            let area = Aabb::new([x; 3], [x + 1; 3]).unwrap();
-            let low = x as f64;
-            let hits = reads.probe_earlier(
-                owner,
-                GRID,
-                IndexQuery::Overlap(area, ([low; 3], [low + 1.0; 3]), Vec::new()),
-            )?;
+            let hits = reads.probe_earlier(owner, GRID, unit_cube(x).0)?;
             if hits.is_empty() {
                 return Err(Unproduced::refused("missing stock"));
             }
@@ -320,7 +314,7 @@ fn another_settlement_in_the_same_transaction_preserves_prior_child_identities()
         .unwrap();
     let first = insert(&mut tx, team, 1, 1);
     insert(&mut tx, team, 2, 1);
-    let area = Aabb::new([0; 3], [3; 3]).unwrap();
+    let area = Aabb::quantize([0.0; 3], [3.0; 3]).unwrap();
     worth_relational::settle_unsealed(&mut tx, parallel()).unwrap();
     let original = tx.spatial(GRID, &area).unwrap();
     assert_eq!(original.len(), 2);

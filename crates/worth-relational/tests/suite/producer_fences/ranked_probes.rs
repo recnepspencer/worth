@@ -130,25 +130,17 @@ fn lowered_rank_exposes_a_box_moving_out_of_the_query() {
         let [Some([Value::Int(x)])] = inputs else {
             return Ok(DerivedOutput::Absent);
         };
-        Ok(DerivedOutput::Inline(
-            [*x, *x, *x, x + 1, x + 1, x + 1].map(Value::Int).to_vec(),
-        ))
+        Ok(DerivedOutput::Inline(unit_cube(*x).1))
     });
     let builder = members()
         .aspect(grid)
         .derived(project)
         .index(IndexDecl::Spatial { aspect: GRID })
         .partition_index(GRID, OWNER);
-    let area = Aabb::new([0; 3], [1; 3]).unwrap();
-    check(
-        builder,
-        GRID,
-        IndexQuery::Overlap(area, ([0.0; 3], [1.0; 3]), Vec::new()),
-        5,
-    );
+    check(builder, GRID, unit_cube(0).0, 5);
 }
 
-fn spatial_layout(builder: SchemaBuilder, legacy: bool) -> Schema {
+fn spatial_layout(builder: SchemaBuilder) -> Schema {
     let grid = AspectDecl::fields(GRID, MEMBER, &[FieldPolicy::Open; 6]).projected_from(
         Box::new([SCORE]),
         Some((3, |v, _| {
@@ -157,23 +149,11 @@ fn spatial_layout(builder: SchemaBuilder, legacy: bool) -> Schema {
             Some(([x; 3], [x + 1.; 3]))
         })),
     );
-    let project = DerivedDecl::new(GRID, &[SCORE], move |_, inputs| {
+    let project = DerivedDecl::new(GRID, &[SCORE], |_, inputs| {
         let [Some([Value::Int(x)])] = inputs else {
             return Ok(DerivedOutput::Absent);
         };
-        let area = if legacy {
-            Aabb::new([*x; 3], [x + 1; 3]).unwrap()
-        } else {
-            let x = f64::from(i32::try_from(*x).unwrap());
-            Aabb::quantize([x; 3], [x + 1.; 3]).unwrap()
-        };
-        Ok(DerivedOutput::Inline(
-            area.min()
-                .into_iter()
-                .chain(area.max())
-                .map(Value::Int)
-                .collect(),
-        ))
+        Ok(DerivedOutput::Inline(unit_cube(*x).1))
     });
     builder
         .aspect(grid)
@@ -204,7 +184,7 @@ fn cold(root: &DbRoot) -> Arc<DbRoot> {
 
 #[test]
 fn reparented_spatial_posting_survives_checkpoint_and_move_replay_once() {
-    fn layout(legacy: bool) -> Schema {
+    fn layout() -> Schema {
         spatial_layout(
             Schema::builder()
                 .table(TEAM)
@@ -219,10 +199,9 @@ fn reparented_spatial_posting_survives_checkpoint_and_move_replay_once() {
                 ]))
                 .aspect(AspectDecl::field(OWNER, MEMBER, FieldPolicy::Open))
                 .aspect(AspectDecl::field(SCORE, MEMBER, FieldPolicy::Open)),
-            legacy,
         )
     }
-    let mut db = Race::new(layout(true));
+    let db = Race::new(layout());
     db.genesis.pages.activate(&db.store).unwrap();
     let scope = ScopeKey::named("members");
     let mut seed = db.begin(&db.genesis, 1);
@@ -233,7 +212,6 @@ fn reparented_spatial_posting_survives_checkpoint_and_move_replay_once() {
     seed.put(row, OWNER, vec![Value::Entity(left)]).unwrap();
     seed.put(row, SCORE, vec![Value::Int(1)]).unwrap();
     let old = cold(&db.publish(&db.genesis, &db.seal(seed), 1));
-    db.schema = layout(false);
     let mut reparent = db.begin(&old, 2);
     reparent.unrelate(VIA, left, row).unwrap();
     reparent.relate(VIA, right, row).unwrap();
@@ -257,7 +235,7 @@ fn reparented_spatial_posting_survives_checkpoint_and_move_replay_once() {
 
 #[test]
 fn moving_class_scope_then_child_box_returns_one_hit_live_and_on_replay() {
-    let mut db = Race::new(spatial_layout(members(), true));
+    let db = Race::new(spatial_layout(members()));
     db.genesis.pages.activate(&db.store).unwrap();
     let mut seed = db.begin(&db.genesis, 1);
     let team = seed.create_owner(TEAM, ScopeKey::named("first")).unwrap();
@@ -265,7 +243,6 @@ fn moving_class_scope_then_child_box_returns_one_hit_live_and_on_replay() {
     seed.put(row, OWNER, vec![Value::Entity(team)]).unwrap();
     seed.put(row, SCORE, vec![Value::Int(1)]).unwrap();
     let old = cold(&db.publish(&db.genesis, &db.seal(seed), 1));
-    db.schema = spatial_layout(members(), false);
     let mut relocate = db.begin(&old, 2);
     relocate
         .move_scope(team, ScopeKey::named("second"))

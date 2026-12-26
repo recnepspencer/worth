@@ -7,7 +7,7 @@
 use std::collections::BTreeMap;
 
 use worth_id::Stamp;
-use worth_ptree::{CountAndMaxStamp, PTree};
+use worth_ptree::{CountAndMaxStamp, PTree, RegionLaw};
 
 use crate::graph::batch::{RowChange, Snapshot};
 use crate::graph::bounds::{GraphKey, GraphRow, GraphStore, GraphValue};
@@ -27,7 +27,9 @@ struct Fate {
     present: bool,
 }
 
-impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R, N> {
+impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
+    Graph<K, V, R, N, G>
+{
     /// The changed rows of `snapshots`, checked against the snapshot each
     /// source ends the commit with.
     pub(super) fn stage_rows(

@@ -1,9 +1,10 @@
 //! Directional reads and the exact interval that justified each answer.
 use super::{IndexProbe, IndexQuery, IndexSet, IndexSlot, KeyRange};
+use crate::regions::Lane;
 use crate::schema::{IndexDecl, Schema};
 use crate::Error;
 use worth_authz::Audience;
-use worth_id::{EntityId, SchemaAspectId};
+use worth_id::EntityId;
 
 type Entry = (Vec<u8>, EntityId);
 
@@ -25,14 +26,14 @@ impl IndexSet {
     pub(super) fn ordered_entries(
         &self,
         schema: &Schema,
-        aspect: SchemaAspectId,
-        owner: Option<EntityId>,
+        lane: Lane,
         range: &KeyRange,
         reverse: bool,
         mut visit: impl FnMut(&Entry) -> Result<bool, Error>,
     ) -> Result<(), Error> {
+        let aspect = lane.aspect();
         let ordered = |decl: &IndexDecl| *decl == IndexDecl::Ordered { aspect, field: 0 };
-        let Some(slot) = self.scoped_slot(schema, aspect, owner, ordered)? else {
+        let Some(slot) = self.scoped_slot(schema, lane, ordered)? else {
             return Ok(());
         };
         let IndexSlot::Ordered(index) = slot else {
@@ -57,15 +58,14 @@ impl IndexSet {
     pub(crate) fn nearest(
         &self,
         schema: &Schema,
-        aspect: SchemaAspectId,
-        owner: Option<EntityId>,
+        lane: Lane,
         query: &IndexQuery,
         mut visible: impl FnMut(EntityId) -> Result<bool, Error>,
     ) -> Result<(Vec<EntityId>, KeyRange), Error> {
         let (mut range, predecessor) = search(query)?;
         let mut hit = None;
         let mut ids = Vec::new();
-        self.ordered_entries(schema, aspect, owner, &range, predecessor, |(key, id)| {
+        self.ordered_entries(schema, lane, &range, predecessor, |(key, id)| {
             if hit.as_ref().is_some_and(|found| found != key) {
                 return Ok(false);
             }
@@ -90,13 +90,13 @@ impl IndexSet {
         &self,
         schema: &Schema,
         rows: &crate::rows::RowSpace,
-        (owner, aspect): (EntityId, SchemaAspectId),
+        lane: Lane,
         limit: u64,
         (range, predecessor): (&KeyRange, bool),
     ) -> Result<Option<(u64, EntityId, Vec<u8>)>, Error> {
         let seek = |range: &KeyRange, reverse| {
             let mut hit = None;
-            self.ordered_entries(schema, aspect, Some(owner), range, reverse, |(key, id)| {
+            self.ordered_entries(schema, lane, range, reverse, |(key, id)| {
                 let rank = super::rank_of(schema, rows, *id)?;
                 if rank > limit {
                     return Ok(true);
@@ -120,22 +120,20 @@ impl IndexSet {
     pub(crate) fn gap(
         &self,
         schema: &Schema,
-        aspect: SchemaAspectId,
-        owner: Option<EntityId>,
+        lane: Lane,
         range: KeyRange,
         audience: Option<Audience>,
         mut visible: impl FnMut(EntityId) -> Result<bool, Error>,
     ) -> Result<IndexProbe, Error> {
         let mut seen = Vec::new();
-        self.ordered_entries(schema, aspect, owner, &range, false, |entry| {
+        self.ordered_entries(schema, lane, &range, false, |entry| {
             if visible(entry.1)? {
                 seen.push(entry.clone());
             }
             Ok(true)
         })?;
         Ok(IndexProbe::Gap {
-            aspect,
-            owner,
+            lane,
             range,
             audience,
             seen,

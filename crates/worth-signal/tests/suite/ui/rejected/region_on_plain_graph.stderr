@@ -1,0 +1,8 @@
+error[E0271]: type mismatch resolving `<NoRegions as RegionLaw>::Region == (u64, i64, i64)`
+ --> tests/suite/ui/rejected/region_on_plain_graph.rs:8:15
+  |
+8 |         reads.region(source, (1_u64, 0_i64, 10_i64))?;
+  |               ^^^^^^ expected `(u64, i64, i64)`, found `Infallible`
+  |
+  = note: expected tuple `(u64, i64, i64)`
+              found enum `Infallible`

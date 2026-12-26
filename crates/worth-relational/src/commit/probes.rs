@@ -5,7 +5,8 @@
 //! own answer was empty and a racing commit put an entity in the box.
 
 use super::FieldReader;
-use crate::indexes::{selection, IndexSet, Watch};
+use crate::indexes::{selection, IndexSet};
+use crate::regions::RowRegion;
 use crate::rows::{Draft, RowSpace};
 use crate::schema::Schema;
 use crate::{ConflictReason, Error};
@@ -44,9 +45,9 @@ impl super::Prepared {
     }
 }
 
-pub(super) fn producer_watches(probes: &[IndexProbe]) -> impl Iterator<Item = &Watch> {
+pub(super) fn producer_regions(probes: &[IndexProbe]) -> impl Iterator<Item = &RowRegion> {
     probes.iter().filter_map(|probe| match probe {
-        IndexProbe::Producer { watch, .. } => Some(watch),
+        IndexProbe::Producer { region, .. } => Some(region),
         IndexProbe::Gap { .. } | IndexProbe::Selection { .. } | IndexProbe::Group { .. } => None,
     })
 }
@@ -66,27 +67,25 @@ pub(super) fn probes_hold(
     };
     for probe in probes {
         let changed = match probe {
-            IndexProbe::Producer { watch, seen } => watch.observe(schema, now, rows)? != *seen,
+            IndexProbe::Producer { region, seen } => region.observe(schema, now, rows)? != *seen,
             IndexProbe::Gap {
-                aspect,
-                owner,
+                lane,
                 audience,
                 range,
                 ..
             } => {
-                let visible = disclosed(*audience, *aspect);
-                &now.gap(schema, *aspect, *owner, range.clone(), *audience, visible)? != probe
+                let visible = disclosed(*audience, lane.aspect());
+                &now.gap(schema, *lane, range.clone(), *audience, visible)? != probe
             }
             IndexProbe::Selection {
-                aspect,
-                owner,
+                lane,
                 query,
                 seen,
                 audience,
             } => {
-                let ids = now.answer(schema, query, *aspect, *owner)?;
+                let ids = now.answer(schema, query, *lane)?;
                 if audience.is_some() {
-                    selection(ids, disclosed(*audience, *aspect))? != *seen
+                    selection(ids, disclosed(*audience, lane.aspect()))? != *seen
                 } else {
                     ids != *seen
                 }

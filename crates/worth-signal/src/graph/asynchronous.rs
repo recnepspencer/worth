@@ -10,6 +10,7 @@
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
+use worth_ptree::RegionLaw;
 
 use crate::graph::batch::Batch;
 use crate::graph::bounds::{GraphKey, GraphRow, GraphStore, GraphValue};
@@ -21,7 +22,9 @@ use crate::graph::report::SettleReport;
 use crate::graph::Graph;
 use crate::Error;
 
-impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R, N> {
+impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
+    Graph<K, V, R, N, G>
+{
     /// What `node` serves its readers as it last settled. A node that is
     /// not async serves its output, once it has one.
     pub fn serving(&self, node: NodeId) -> Result<Serving<'_, V>, Error<N::Error>> {
@@ -55,7 +58,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
     }
 
     /// Refuses `batch`'s completions unless every one applies.
-    pub(super) fn admit_async(&self, batch: &Batch<K, V, R, N>) -> Result<(), Error<N::Error>> {
+    pub(super) fn admit_async(&self, batch: &Batch<K, V, R, N, G>) -> Result<(), Error<N::Error>> {
         let now = batch.clock.unwrap_or(self.branch.clock);
         let mut staged: BTreeMap<usize, Record> = BTreeMap::new();
         for (node, token, completion) in &batch.completions {

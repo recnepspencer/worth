@@ -4,7 +4,9 @@
 //! [`Hot`](super::hot::Hot). What the node is lives in the schema.
 
 use super::recorded::Recorded;
+use super::regions::Crossings;
 use crate::time::{TemporalState, Tick};
+use worth_ptree::RegionLaw;
 
 /// Only tolerant, temporal and pending history nodes need this state. Keep it off the
 /// pages copied when a branch updates ordinary formula outputs.
@@ -18,11 +20,11 @@ pub(super) struct Gates<V> {
 }
 
 #[derive(Clone)]
-pub(crate) struct Slot<K, V> {
+pub(crate) struct Slot<K, V, G: RegionLaw> {
     pub(crate) value: Option<V>,
     gates: Option<Box<Gates<V>>>,
     /// The reads of the last evaluation, in read order.
-    pub(super) deps: Recorded<K>,
+    pub(super) deps: Recorded<K, G>,
     /// The evaluator has observed the current body, including a candidate
     /// whose publication is still waiting for time.
     pub(crate) evaluated: bool,
@@ -33,13 +35,15 @@ pub(crate) struct Slot<K, V> {
     /// taken over by a producer, an upstream changed again at the revision
     /// it last changed at). Only a dirty node carries it.
     pub(crate) recompute: bool,
+    /// Which region crossings the output changed for, or is yet to.
+    pub(super) crossings: Crossings<G>,
     /// How many times this slot was vacated by a removal.
     pub(crate) generation: u32,
     /// A removal vacated the slot and no node has taken it since.
     pub(crate) vacated: bool,
 }
 
-impl<K, V> Slot<K, V> {
+impl<K, V, G: RegionLaw> Slot<K, V, G> {
     pub(super) fn gates(&mut self) -> &mut Gates<V> {
         self.gates.get_or_insert_with(|| {
             Box::new(Gates {
@@ -97,6 +101,7 @@ impl<K, V> Slot<K, V> {
             deps: Vec::new().into(),
             held: false,
             recompute: false,
+            crossings: None,
             generation: 0,
             vacated: false,
         }

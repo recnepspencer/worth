@@ -11,11 +11,12 @@ use std::sync::Arc;
 
 use worth_id::{EntityId, Stamp};
 use worth_ptree::{Count, HeapNodeStore, PTree};
-use worth_signal::{Batch, Graph, NodeId, Reads, Signal, SourceId};
+use worth_signal::{Batch, Graph, NodeId, Reads, SettledRead, Signal, SourceId};
 
 use super::fault::signal;
 use super::persist::Deferred;
-use crate::indexes::{Probes, Watch};
+use crate::indexes::Probes;
+use crate::regions::{Lane, RowRegion, RowRegions};
 use crate::rows::{
     directory_key, DirectoryRow, RowKey, RowSpace, RowVersion, Scope, SystemCluster,
 };
@@ -24,8 +25,8 @@ use crate::schema::{
 };
 use crate::Error;
 
-pub(crate) type DerivedGraph = Graph<RowKey, Produced, RowVersion, RowStore>;
-pub(super) type GraphReads<'g> = Reads<'g, RowKey, Produced, RowVersion, RowStore>;
+pub(crate) type DerivedGraph = Graph<RowKey, Produced, RowVersion, RowStore, RowRegions>;
+pub(super) type GraphReads<'g> = Reads<'g, RowKey, Produced, RowVersion, RowStore, RowRegions>;
 
 /// One output: the index of its declaration and the entity it belongs to.
 pub(crate) type Target = (u32, EntityId);
@@ -46,7 +47,6 @@ type Bound = Arc<
 pub struct DerivedState {
     pub(super) schema: Schema,
     pub(crate) graph: DerivedGraph,
-    pub(super) subscriptions: super::subscriptions::Subscriptions,
     pub(crate) source: SourceId,
     pub(crate) footprints: super::wave::FootprintIndex,
     nodes: NodesByTarget,
@@ -73,7 +73,6 @@ impl DerivedState {
         Ok(Self {
             schema: schema.clone(),
             graph,
-            subscriptions: Default::default(),
             footprints: super::wave::FootprintIndex::new(rows.tree().store().pages()),
             source,
             nodes: PTree::new(HeapNodeStore::new()),
@@ -97,18 +96,17 @@ impl DerivedState {
         Ok(state)
     }
 
-    pub(crate) fn watches(&self, node: NodeId) -> Vec<Watch> {
-        self.target_of(node)
-            .map(|t| self.subscriptions.get(t))
-            .unwrap_or_default()
-    }
-
-    pub(super) fn invalidate(&mut self, changed: BTreeSet<Target>) -> Result<Vec<NodeId>, Error> {
-        let nodes: Vec<_> = changed
-            .into_iter()
-            .filter_map(|t| self.node_of(t))
-            .collect();
-        self.graph.invalidate(&nodes).map_err(signal)
+    /// The index regions `node`'s last evaluation read, in read order.
+    pub(crate) fn regions(&self, node: NodeId) -> Result<Vec<Arc<RowRegion>>, Error> {
+        let reads = self.graph.recorded_reads(node).map_err(signal)?;
+        Ok(reads
+            .filter_map(|read| match read {
+                SettledRead::Region { region, .. } => Some(region),
+                SettledRead::Row { .. } | SettledRead::Range { .. } | SettledRead::Node { .. } => {
+                    None
+                }
+            })
+            .collect())
     }
 
     pub(crate) fn record_settlement(
@@ -194,7 +192,8 @@ impl DerivedState {
         let (producer, source, schema) = (declared.clone(), self.source, schema.clone());
         let (deferred, pages) = (Arc::clone(&self.deferred), rows.pages().clone());
         // Both lanes use the same bound subject. A wave supplies only the
-        // accepted roots and receives the completed predicate observations.
+        // accepted roots and receives the probe work. The regions a probe read
+        // are recorded with its other reads.
         let bound: Bound = Arc::new(move |reads, roots| {
             let fault = |key| deferred_fault(&deferred, &schema, key);
             let reads = (reads, &pages);
@@ -204,10 +203,8 @@ impl DerivedState {
             let value = if let Some((rows, indexes)) = roots.filter(|_| producer.indexed > 0) {
                 let mut probe = |owner, aspect, query, limit, output: ProbeRows<'_>| {
                     let view = (&schema, indexes, rows);
-                    let watch =
-                        Watch::select(view, (owner, aspect), query, limit, output, &mut probes)?;
-                    probes.watches.push(watch);
-                    Ok(())
+                    let lane = Lane::Owner(aspect, owner);
+                    RowRegion::select(view, lane, query, limit, output, &mut probes)
                 };
                 reader.with_probe(&mut probe).evaluate(&producer)?
             } else {
@@ -257,7 +254,6 @@ impl DerivedState {
         let Some(target) = self.target_of(node) else {
             return;
         };
-        self.subscriptions.replace(target, Vec::new());
         let Ok(targets) = self.targets.remove(&node);
         self.targets = targets;
         self.touch(target);

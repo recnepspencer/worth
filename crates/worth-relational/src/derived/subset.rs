@@ -68,19 +68,15 @@ impl Subset {
         rows: (&RowSpace, &RowSpace),
         changes: &[&RowChange],
     ) -> Result<(), Error> {
-        // The same predicate lookup drives a live invalidation and cold
-        // admission. Include its downstream cone before advancing this phase.
+        // The same law drives a live invalidation and cold admission.
+        // Include its downstream cone before advancing this phase.
         let next = rows.1;
-        let mut pending: Vec<_> = super::subscriptions::affected(
-            &self.index.watches,
-            schema,
-            rows,
-            changes,
-            None,
-            std::convert::identity,
-        )?
-        .into_iter()
-        .collect();
+        let mut pending = Vec::new();
+        if !self.index.regions.is_empty() {
+            for change in super::crossings::crossings(schema, rows, changes)? {
+                (self.index.regions).crossed(&change, |(target, _), _| pending.push(*target))?;
+            }
+        }
         let mut declared = BTreeSet::new();
         for change in changes {
             let key = change.key;
@@ -292,6 +288,7 @@ impl DerivedState {
                     }
                     SettledRead::Row { .. }
                     | SettledRead::Range { .. }
+                    | SettledRead::Region { .. }
                     | SettledRead::Node { .. } => {}
                 }
             }
@@ -308,7 +305,7 @@ impl DerivedState {
         if let Some(head) = accepted {
             // Preserve the accepted prefix and rebind only the uncommitted
             // layer. Node numbers can change, so the caller retains targets.
-            self.graph.invalidate(nodes).map_err(signal)?;
+            self.graph.reschedule(nodes).map_err(signal)?;
             self.extend_at(schema, head, &subset)?;
             self.graph.track_unbound_producers();
             self.subset = Some(subset);

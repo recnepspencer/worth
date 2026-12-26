@@ -1,7 +1,7 @@
 #![forbid(unsafe_code)]
 
 //! One persistent, copy-on-write B+tree for every ordered structure WORTH
-//! keeps: rows, indexes, postings, spatial grids and inverse predicates.
+//! keeps: rows, indexes, postings, spatial grids, inverse predicates and regions.
 //!
 //! A [`PTree`] clones in O(1), reports its length and [`Summary`] in O(1),
 //! answers [`range_summary`](PTree::range_summary) in O(log N), and applies
@@ -41,6 +41,7 @@ mod node;
 mod postings;
 mod query;
 mod rebalance;
+mod region;
 mod spatial;
 mod store;
 mod summary;
@@ -53,6 +54,7 @@ pub use iter::Iter;
 pub use node::{Child, Link, Node, NodeBody, NodeId};
 pub use postings::Postings;
 pub use query::RangeCursor;
+pub use region::{Crossing, RegionCover, RegionEdit, RegionIndex, RegionLaw};
 pub use spatial::{Aabb, BoxSummary, GridKey, SpatialEdit, SpatialIndex, SpatialStats};
 pub use store::{HeapNodeStore, HeapPage, NodeStore};
 pub use summary::{Count, CountAndMaxStamp, Stamped, Summary};

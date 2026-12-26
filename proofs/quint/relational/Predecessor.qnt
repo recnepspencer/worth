@@ -7,8 +7,8 @@
 //   and 3. The environment fixes that graph and a single disclosure owner.
 //   crates/worth-relational/src/constraints/laws.rs check_added_edge refuses
 //   the edge from 1 to 5 because 5 already reaches 1 (PermitBackEdge).
-// * crates/worth-relational/src/indexes/settlement.rs Watch::observe and
-//   crates/worth-relational/src/derived/subscriptions.rs Posting::matches
+// * crates/worth-relational/src/indexes/settlement.rs RowRegion::select and
+//   crates/worth-relational/src/regions.rs in_reach and crosses
 //   restrict hits and wakes to root 2 (BothArms, WakeSibling). Both images
 //   of its closed span must be tested (LoseArrival, LoseDeparture).
 // * crates/worth-query-host/tests/suite/branching_document.rs records the

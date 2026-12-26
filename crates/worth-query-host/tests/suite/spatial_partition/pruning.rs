@@ -1,6 +1,7 @@
 //! Exercise the public operator selection across a hit and a bin-only miss.
 use super::*;
 use std::io::Write;
+use worth_relational::Aabb;
 
 #[test]
 fn owned_grid_counts_raw_candidates_and_exact_hits_per_subject() {
@@ -56,4 +57,106 @@ fn owned_grid_counts_raw_candidates_and_exact_hits_per_subject() {
             assert!((1..=8).contains(&work.probe_candidates));
         }
     }
+}
+
+const FENCE: &str =
+    include_str!("../../../../../proofs/lean/composition/indexed_disclosure/CombinedFence.lean");
+
+/// The box of the model: the given float steps above ten, up to twelve.
+fn above_ten(steps: u64) -> SpatialBox<3> {
+    let low = f64::from_bits(10_f64.to_bits() + steps);
+    SpatialBox::new([low; 3], [12.; 3]).unwrap()
+}
+
+/// Whether the grid alone would offer the room to the probe of 0..=10.
+fn offered(area: SpatialBox<3>) -> bool {
+    let cover = |b: SpatialBox<3>| Aabb::quantize(b.min(), b.max()).unwrap();
+    cover(area).intersects(&cover(cube(0.)))
+}
+
+/// One room moves after a transaction probed and before it publishes. The
+/// model says whether the grid's answer shows it and whether the fence holds.
+/// Every room of an unchanged owner's lane is in the whole index, so this
+/// probe answers those moves too; `worth-relational` asks each lane.
+#[test]
+fn a_box_crossing_the_exact_edge_inside_one_bin_retries_the_waiting_commit() {
+    let start = FENCE.find("def fenceVector ").unwrap();
+    let moves = &FENCE[start..];
+    let moves = &moves[..moves.find("\n]").unwrap()];
+    let moves: Vec<_> = moves.split('⟨').skip(1).collect();
+    assert_eq!(moves.len(), 10);
+    let mut replayed = 0;
+    for case in moves {
+        let [lane, owner, steps, new_owner, new_steps, before, after]: [u64; 7] =
+            numbers(case.split('⟩').next().unwrap()).try_into().unwrap();
+        if lane != 0 && (lane != owner || lane != new_owner) {
+            continue;
+        }
+        replayed += 1;
+        let mut flags = case.split(", ").filter_map(|f| f.parse::<bool>().ok());
+        let [same_ids, held] = [flags.next().unwrap(), flags.next().unwrap()];
+        let home = open(&RamDisk::new(), Calls::default());
+        let author = principal(&home, "editor", EDITOR);
+        let session = home.session(author).unwrap();
+        let (buildings, room) = edit(&session, |d| {
+            let one = d.insert(Building { address: 1 })?;
+            let buildings = [one, d.insert(Building { address: 2 })?];
+            let building = buildings[usize::try_from(owner - 1).unwrap()];
+            let area = above_ten(steps);
+            let floor = 1;
+            Ok((
+                buildings,
+                d.insert(Room {
+                    building,
+                    floor,
+                    area,
+                })?,
+            ))
+        });
+        if owner == new_owner {
+            let ids = [steps, new_steps].map(|s| offered(above_ten(s)).then_some(room));
+            assert_eq!(ids[0] == ids[1], same_ids, "{case}");
+        }
+        let mut answers = Vec::new();
+        let (_, commit) = session
+            .act::<Edit, _>(Run::Fresh, author, None, |d| {
+                d.edit_ordered(
+                    &[()],
+                    |v, ()| Ok::<_, Error>(v.probe::<Rooms>(&probe(1))?.len() as u64),
+                    |_, count| {
+                        answers.push(count);
+                        Ok(())
+                    },
+                )?;
+                if answers.len() == 1 {
+                    edit(&home.session(author)?, |other| {
+                        let area = above_ten(new_steps);
+                        if owner == new_owner {
+                            return other.set(room, Room::AREA, area);
+                        }
+                        other.delete(room)?;
+                        let building = buildings[usize::try_from(new_owner - 1).unwrap()];
+                        let floor = 1;
+                        other
+                            .insert(Room {
+                                building,
+                                floor,
+                                area,
+                            })
+                            .map(drop)
+                    });
+                }
+                d.insert(Building { address: 3 }).map(drop)
+            })
+            .and_then(Acted::executed)
+            .unwrap();
+        // A changed owner is a new room here, which the whole index notices.
+        if held && owner == new_owner {
+            assert_eq!(answers, [before], "{case}");
+        } else {
+            assert_eq!(answers, [before, after], "{case}");
+        }
+        assert_eq!(usize::from(commit.attempts()), answers.len());
+    }
+    assert_eq!(replayed, 8);
 }

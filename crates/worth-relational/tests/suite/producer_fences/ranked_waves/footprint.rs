@@ -119,7 +119,7 @@ fn an_emitted_spatial_projection_can_wait_for_the_childs_derived_position() {
     let item = captured.lock().unwrap().unwrap();
     assert_eq!(
         tx.get(item, GRID).unwrap().as_deref(),
-        Some([5, 5, 5, 6, 6, 6].map(Value::Int).as_slice())
+        Some(unit_cube(5).1.as_slice())
     );
 }
 

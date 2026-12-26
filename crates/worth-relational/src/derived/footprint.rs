@@ -59,10 +59,7 @@ impl Summary<Target, Part> for Footprint {
 
 impl Footprint {
     pub(super) fn of(settled: &Settled) -> Self {
-        let mut found = Self {
-            unsettled: !settled.watches.is_empty(),
-            ..Self::default()
-        };
+        let mut found = Self::default();
         for read in &settled.reads {
             match read {
                 Read::Row { key, .. } | Read::Output { row: key, .. } => {
@@ -78,6 +75,8 @@ impl Footprint {
                         found.ranges |= cluster(low);
                     }
                 }
+                // No cluster stands for an index lane. The commit asks it.
+                Read::Region { .. } => found.unsettled = true,
             }
         }
         found

@@ -40,17 +40,17 @@ impl Aabb {
         self.max
     }
 
+    /// Whether the boxes touch. Both must use one encoding: an index refuses
+    /// a box in the other, since integers and bins have no common order.
     pub fn intersects(&self, other: &Self) -> bool {
-        let (left, right) = self.comparable(*other);
-        worth_id::closed_extents_meet((&left.min, &left.max), (&right.min, &right.max))
+        worth_id::closed_extents_meet((&self.min, &self.max), (&other.min, &other.max))
     }
 
-    /// The smallest box holding both.
+    /// The smallest box holding both, of one encoding.
     pub fn union(&self, other: &Self) -> Self {
-        let (left, right) = self.comparable(*other);
         Self {
-            min: zip_axes(left.min, right.min, i64::min),
-            max: zip_axes(left.max, right.max, i64::max),
+            min: zip_axes(self.min, other.min, i64::min),
+            max: zip_axes(self.max, other.max, i64::max),
         }
     }
 
@@ -242,15 +242,6 @@ where
             cell: aabb.cell(level),
             id,
         }
-    }
-
-    /// Check a particular posting by key, including the full box because
-    /// different boxes for an identity can occupy the same Morton cell.
-    pub fn contains(&self, id: Id, aabb: &Aabb) -> Result<bool, N::Error> {
-        Ok(self
-            .tree
-            .get(&Self::key(id, aabb))?
-            .is_some_and(|v| *v == *aabb))
     }
 
     /// The index with `id` placed at `aabb`. A box is removed by the same

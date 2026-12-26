@@ -1,5 +1,5 @@
 {
-  "imports": ["CommitExactness", "PersistentNaming", "TreeDiff", "EntityBundle", "FieldMerge", "FieldMergeClock", "RestampNonInterference", "TypedSplit", "GroupTree", "GroupSum", "GroupPin", "GroupVectors", "GroupFloor", "Environment", "CrissCross", "IndexFeed", "TextCorpus", "TextRanking", "IndexVectors", "SpeculativeWaves", "FootprintDag", "Refined", "SpatialPartition", "SpatialGrid", "Discovery", "ScopedFootprint"],
+  "imports": ["CommitExactness", "PersistentNaming", "TreeDiff", "EntityBundle", "FieldMerge", "FieldMergeClock", "RestampNonInterference", "TypedSplit", "GroupTree", "GroupSum", "GroupPin", "GroupVectors", "GroupFloor", "Environment", "CrissCross", "IndexFeed", "TextCorpus", "TextRanking", "IndexVectors", "SpeculativeWaves", "FootprintDag", "Refined", "SpatialPartition", "SpatialGrid", "Discovery", "ScopedFootprint", "RegionCover"],
   "theorems": [
     {"name": "SpatialGrid.overlap_exact_implies_overlap_quantized_cells", "type": "open SpatialGrid in ∀ (lo hi a b outerLo outerHi : Corner), overlap lo hi a b → (∀ i, outerLo i ≤ cell (lo i) ∧ cell (hi i) ≤ outerHi i) → covered lo hi a b ∧ overlap outerLo outerHi (cell ∘ a) (cell ∘ b)"},
     {"name": "SpatialGrid.conforms", "type": "SpatialGrid.ranks.map SpatialGrid.cell = SpatialGrid.bins"},
@@ -14,6 +14,12 @@
     {"name": "SpatialPartition.exact_change", "type": "open SpatialPartition in ∀ (q : Row) (old new : Option Row), wake q old new = (old.any (hit q) != new.any (hit q))"},
     {"name": "SpatialPartition.isolated", "type": "open SpatialPartition in ∀ (q : Row) (old new : Option Row), (∀ r ∈ old, r.1 ≠ q.1) → (∀ r ∈ new, r.1 ≠ q.1) → old.any (hit q) = false ∧ new.any (hit q) = false ∧ wake q old new = false"},
     {"name": "SpatialPartition.conforms", "type": "SpatialPartition.observed = SpatialPartition.answers"},
+    {"name": "SpatialPartition.lane_change", "type": "open SpatialPartition in ∀ (l : Lane) (q : Row) (old new : Option Owned), laneWake l q old new = (old.any (laneHit l q) != new.any (laneHit l q))"},
+    {"name": "SpatialPartition.whole_ignores_owner", "type": "open SpatialPartition in ∀ (q : Row) (a b : Nat) (r : Row), laneWake .whole q (some (a, r)) (some (b, r)) = false"},
+    {"name": "SpatialPartition.lanes_conform", "type": "open SpatialPartition in (laneEdits.foldl (fun (s, out) e => let (next, values) := laneStep s e; (next, out ++ [values])) ((none : Option Owned), ([] : List (List Nat)))).2 = laneVector"},
+    {"name": "RegionCover.cover_never_misses", "type": "open RegionCover in ∀ {above : Tree} {i : Image} {r : Region}, r ∈ regions above → holds i r = true → mayEnter i (summary above) = true"},
+    {"name": "RegionCover.search_finds_every_region", "type": "open RegionCover in ∀ (c : Change) (t : Tree), search c t = (regions t).filter (crosses c)"},
+    {"name": "RegionCover.conforms", "type": "RegionCover.observed = RegionCover.crossed.map fun ids => (ids, ids.length)"},
     {"name": "FootprintDag.multi_box_cover_sound", "type": "∀ (xs ys : List FootprintDag.Region), FootprintDag.valid xs → FootprintDag.valid ys → (FootprintDag.covers xs ys = true ↔ ∃ p, FootprintDag.inside p xs ∧ FootprintDag.inside p ys)"},
     {"name": "FootprintDag.box_conformance", "type": "FootprintDag.boxVectors.all FootprintDag.checkBoxes = true"},
     {"name": "Refined.strict", "type": "∀ (a b : Nat), Refined.admits a b = true ↔ a < b"},

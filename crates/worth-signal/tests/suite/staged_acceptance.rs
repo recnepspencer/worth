@@ -66,9 +66,10 @@ fn a_missing_point_or_empty_range_cannot_survive_a_new_binding() {
         let made =
             over_cells(|_| Ok(1)).produces(source, 5, |v, stamp| Some(Cell { value: *v, stamp }));
         graph.add(made).unwrap();
+        let clear = graph.clear_reads(&saved, []).unwrap();
         let (_, records) = graph
             .settle_wave(&[reader], &serial(), |_, r| {
-                Ok((1, r.replay_exact(fork.clock(), &saved)))
+                Ok((1, r.replay_exact(fork.clock(), &clear)))
             })
             .unwrap();
         assert_eq!(records, [(reader, false)]);
@@ -89,10 +90,11 @@ fn dirty_inputs_and_repeated_changes_at_one_revision_reject_stale_values() {
     let mut fork = graph.clone();
     assert_eq!(fork.get(reader, &serial()).unwrap(), Some(&1));
     let saved: Vec<_> = fork.recorded_reads(reader).unwrap().collect();
-    graph.invalidate(&[input]).unwrap();
+    graph.reschedule(&[input]).unwrap();
+    let clear = graph.clear_reads(&saved, []).unwrap();
     let blocked = graph
         .evaluate_wave(&[reader], &serial(), |_, r| {
-            assert!(!r.replay_exact(fork.clock(), &saved));
+            assert!(!r.replay_exact(fork.clock(), &clear));
             Ok((*r.get(input)?, ()))
         })
         .unwrap();
@@ -142,7 +144,7 @@ fn replacement_reads_survive_equal_outputs_and_refuse_a_later_write() {
         .unwrap()
     };
     graph.accept_wave(proposal(&graph, 1)).unwrap();
-    graph.invalidate(&[node]).unwrap();
+    graph.reschedule(&[node]).unwrap();
     let next = proposal(&graph, 2);
     let mut fork = graph.clone();
     fork.accept_wave(proposal(&fork, 2)).unwrap();
@@ -151,9 +153,10 @@ fn replacement_reads_survive_equal_outputs_and_refuse_a_later_write() {
     // Whole waves stay local even across unrelated writes. Exact reads
     // transfer to the canonical verifier and replace the old dependencies.
     assert!(graph.accept_wave(next).is_err());
+    let clear = graph.clear_reads(&saved, []).unwrap();
     let (report, records) = graph
         .settle_wave(&[node], &serial(), |_, r| {
-            assert!(r.replay_exact(fork.clock(), &saved));
+            assert!(r.replay_exact(fork.clock(), &clear));
             Ok((7, 2))
         })
         .unwrap();
@@ -162,9 +165,10 @@ fn replacement_reads_survive_equal_outputs_and_refuse_a_later_write() {
     rows.put(1, 8).commit(&mut graph, 3).unwrap();
     assert!(graph.is_current(node).unwrap());
     rows.put(2, 9).commit(&mut graph, 4).unwrap();
+    let clear = graph.clear_reads(&saved, []).unwrap();
     graph
         .settle_wave(&[node], &serial(), |_, r| {
-            assert!(!r.replay_exact(fork.clock(), &saved));
+            assert!(!r.replay_exact(fork.clock(), &clear));
             Ok((r.row(source, &2)?.unwrap().value, ()))
         })
         .unwrap();
@@ -212,11 +216,13 @@ fn a_clock_advance_expires_a_stale_response_without_active_readers() {
     graph.commit(stamp(4), tick).unwrap();
     assert_eq!(graph.serving(request), Ok(Serving::Loading));
     assert!(graph.is_current(request).unwrap());
+    let clear = graph.clear_reads(&saved, []).unwrap();
+    let none = graph.clear_reads(&[], []).unwrap();
     graph
         .settle_wave(&[reader], &serial(), |_, r| {
-            assert!(!r.replay_exact(fork.clock(), &saved));
+            assert!(!r.replay_exact(fork.clock(), &clear));
             // Even a computation without recorded edges must honor its clock.
-            assert!(!r.replay_exact(fork.clock(), &[]));
+            assert!(!r.replay_exact(fork.clock(), &none));
             Ok((shown(r.serving(request)?), ()))
         })
         .unwrap();
@@ -239,10 +245,11 @@ fn a_held_upstream_cannot_replay_as_a_fresh_read() {
     // otherwise appear safe while silently losing the inherited hold.
     let saved: Vec<_> = graph.recorded_reads(reader).unwrap().collect();
     let clock = graph.clock();
-    graph.invalidate(&[reader]).unwrap();
+    graph.reschedule(&[reader]).unwrap();
+    let clear = graph.clear_reads(&saved, []).unwrap();
     let (_, records) = graph
         .settle_wave(&[reader], &serial(), |_, r| {
-            assert!(!r.replay_exact(clock, &saved));
+            assert!(!r.replay_exact(clock, &clear));
             Ok((*r.get(input)?, ()))
         })
         .unwrap();
@@ -251,7 +258,7 @@ fn a_held_upstream_cannot_replay_as_a_fresh_read() {
 }
 
 #[test]
-fn invalidating_a_skipped_clean_node_rejects_the_entire_wave() {
+fn rescheduling_a_skipped_clean_node_rejects_the_entire_wave() {
     let mut graph = CellGraph::new();
     let clean = graph.add(over_cells(|_| Ok(1))).unwrap();
     graph.get(clean, &serial()).unwrap();
@@ -262,7 +269,7 @@ fn invalidating_a_skipped_clean_node_rejects_the_entire_wave() {
         })
         .unwrap();
     assert!(graph.wave_holds(&wave));
-    graph.invalidate(&[clean]).unwrap();
+    graph.reschedule(&[clean]).unwrap();
     assert!(!graph.wave_holds(&wave));
     assert!(matches!(
         graph.accept_wave(wave),
@@ -284,9 +291,10 @@ fn failed_replay_leaves_no_partial_edges_on_the_fallback() {
     let clock = graph.clock();
     let reads: Vec<_> = graph.recorded_reads(reader).unwrap().collect();
     set_inputs(&mut graph, 1, &[(b, 4)]);
+    let clear = graph.clear_reads(&reads, []).unwrap();
     graph
         .settle_wave(&[reader], &serial(), |_, r| {
-            assert!(!r.replay_exact(clock, &reads));
+            assert!(!r.replay_exact(clock, &clear));
             Ok((*r.get(b)?, ()))
         })
         .unwrap();

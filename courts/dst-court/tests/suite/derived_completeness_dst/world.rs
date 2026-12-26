@@ -1,14 +1,18 @@
 //! One home on a disk that may fail, and the check every step ends in.
 
+use std::cell::Cell;
+use std::num::NonZeroUsize;
 use std::sync::Arc;
 
 use dst_court::{Rng, Trace};
+use worth_exec::ExecutionRequestPolicy;
 use worth_home::{CommitOutcome, Home, HomeConfig};
 use worth_id::{BranchId, CommitId};
 use worth_relational::{Error, MAIN};
 use worth_store::{FaultPlan, RamDisk, RamMedia};
-use worth_value::{ManualClock, Timestamp};
+use worth_value::{ManualClock, Timestamp, Value};
 
+use super::boxes::{cover, ANYWHERE, MET, MET_EARLIER};
 use super::declared::{schema, CHAIN, NEAREST};
 use super::edits::{write_all, Edit, Slots};
 use super::scratch::{admit_reader, held, Inputs};
@@ -17,6 +21,7 @@ use crate::suite::coverage::Coverage;
 use crate::suite::power_loss::{crash_within, crashed};
 
 pub(super) struct World {
+    seed: u64,
     pub(super) rng: Rng,
     pub(super) coverage: Coverage,
     pub(super) slots: Slots,
@@ -32,8 +37,18 @@ pub(super) struct World {
     home: Option<Home>,
 }
 
-fn open(disk: &RamDisk, clock: &Arc<ManualClock>, plan: FaultPlan) -> Result<Home, Error> {
-    let config = HomeConfig::new(HOME, clock.clone());
+/// Odd seeds settle ranked waves from the proposals of four workers.
+fn open(
+    disk: &RamDisk,
+    clock: &Arc<ManualClock>,
+    (plan, seed): (FaultPlan, u64),
+) -> Result<Home, Error> {
+    let workers = if seed % 2 == 1 {
+        ExecutionRequestPolicy::Automatic(NonZeroUsize::new(4).expect("four"))
+    } else {
+        ExecutionRequestPolicy::Serial
+    };
+    let config = HomeConfig::new(HOME, clock.clone()).workers(workers);
     Home::open(RamMedia::with_faults(disk, plan), schema(), config).map(|(home, _)| home)
 }
 
@@ -42,7 +57,7 @@ impl World {
         let mut rng = Rng::new(seed);
         let disk = RamDisk::new();
         let clock = Arc::new(ManualClock::new(Timestamp::from_unix_micros(1_000_000)));
-        let home = open(&disk, &clock, FaultPlan::none()).expect("a fresh disk opens");
+        let home = open(&disk, &clock, (FaultPlan::none(), seed)).expect("a fresh disk opens");
         let root = home.branch(MAIN).expect("main is there").head();
         let mut slots = Slots::default();
         home.act(MAIN, |tx| {
@@ -52,6 +67,7 @@ impl World {
         })
         .expect("the home takes its sheets");
         Self {
+            seed,
             rng,
             coverage: Coverage::default(),
             slots,
@@ -78,7 +94,7 @@ impl World {
             } else {
                 FaultPlan::none()
             };
-            match open(&self.disk, &self.clock, plan) {
+            match open(&self.disk, &self.clock, (plan, self.seed)) {
                 Ok(home) => break self.home = Some(home),
                 Err(error) if crashed(&error) => self.disk.crash(),
                 Err(error) => panic!("the home did not reopen: {error:?}"),
@@ -163,6 +179,18 @@ impl World {
                 self.coverage.note(shape);
             }
         }
+        for (aspect, shape) in [
+            (MET, "a box met another"),
+            (MET_EARLIER, "a box met an earlier one"),
+        ] {
+            let least = u64::from(aspect == MET);
+            let met =
+                |fields: &Vec<Value>| matches!(&fields[..], [Value::UInt(n), _] if *n > least);
+            let mut cells = outputs.cells.iter();
+            if cells.any(|((_, found), fields)| *found == aspect && met(fields)) {
+                self.coverage.note(shape);
+            }
+        }
         if let Some(parting) = outputs.parting(&inputs.recomputed()) {
             panic!("{branch:?} at {head} holds what its inputs do not derive: {parting}");
         }
@@ -221,6 +249,13 @@ impl World {
         {
             self.coverage
                 .note(if moves { "scope moved" } else { "commit" });
+            let rehomed = |edit: &Edit| match edit {
+                Edit::Rehome { cell, sheet, .. } => inputs.sheet_of(*cell) != Some(*sheet),
+                _ => false,
+            };
+            if edits.iter().any(rehomed) {
+                self.coverage.note("a cell changed owner");
+            }
         }
     }
 
@@ -241,11 +276,17 @@ impl World {
             step,
             format_args!("{mine:?} on {branch:?} races {theirs:?}"),
         );
+        let area = self.rng.chance(1, 2).then(|| cover(&mut self.rng));
+        let probed = Cell::new(None);
         let raced = self.run(|home| {
             let mut tx = home.begin(branch, None)?;
+            let asked = area.map(|area| tx.spatial(ANYWHERE, &area)).transpose()?;
             write_all(&mut tx, &mine)?;
             home.act(branch, |tx| write_all(tx, &theirs))?;
             let between = home.branch(branch)?.head();
+            let now = home.begin(branch, None)?;
+            let now = area.map(|area| now.spatial(ANYWHERE, &area)).transpose()?;
+            probed.set(area.is_some().then(|| asked == now));
             match home.commit(tx) {
                 CommitOutcome::Committed(_) => Ok(home.branch(branch)?.head() != between),
                 CommitOutcome::ProvenNoEffect(error) | CommitOutcome::Indeterminate(error) => {
@@ -253,6 +294,16 @@ impl World {
                 }
             }
         });
+        match (&raced, probed.get()) {
+            (Some(Ok(_)), Some(false)) => panic!("a commit outlived the boxes it had probed"),
+            (Some(Ok(true)), Some(true)) => {
+                self.coverage.note("a probe of the whole index stood");
+            }
+            (Some(Err(_)), Some(false)) => {
+                self.coverage.note("a probe of the whole index refused");
+            }
+            _ => {}
+        }
         match raced {
             Some(Ok(true)) => self.coverage.note("rebased commit"),
             Some(Err(Error::Conflict(reason))) => {

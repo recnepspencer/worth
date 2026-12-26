@@ -1,5 +1,6 @@
 use super::super::super::super::fixture::{grant, EDITED_ELSEWHERE};
 use super::*;
+use crate::suite::fixture::SCOPE;
 use worth_query_host::{Ability, Clock, GrantTarget, ManualClock, Timestamp};
 
 #[test]
@@ -155,6 +156,58 @@ fn a_withheld_ordered_field_neither_wins_nor_wakes_a_speculative_reader() {
         .and_then(Acted::executed)
         .unwrap();
     assert_eq!(calls.load(Ordering::Relaxed), 1);
+}
+
+#[test]
+fn a_grant_made_after_opening_changes_no_answer_until_the_next_attempt() {
+    let home = ledger(&RamDisk::new());
+    let author = principal(&home, "author", EDITOR);
+    let (id, _) = home
+        .session(author)
+        .unwrap()
+        .act::<Change, _>(Run::Fresh, author, None, |d| {
+            let book = d.insert(Book { label: 1 })?;
+            d.insert_owned(book, event(1, 6))
+        })
+        .and_then(Acted::executed)
+        .unwrap();
+    let reader = principal(&home, "reader", &[Ability::Read, Ability::Write]);
+    let query = IndexProbe::pred([Value::Int(25)]);
+    let mut attempts = Vec::new();
+    home.session(reader)
+        .unwrap()
+        .act::<Change, _>(Run::Fresh, reader, None, |d| {
+            if attempts.is_empty() {
+                let everywhere = GrantTarget::Scope(SCOPE);
+                grant(&home, ("reader sees", reader), EDITOR, everywhere);
+            }
+            let calls = AtomicUsize::new(0);
+            let mut found = 0;
+            d.edit_ordered(
+                &[false, true],
+                |v, &read| {
+                    if !read {
+                        return Ok(None);
+                    }
+                    calls.fetch_add(1, Ordering::Relaxed);
+                    Ok::<_, Error>(Some(v.probe::<ByNote>(&query)?.len()))
+                },
+                |stage, answer| {
+                    match answer {
+                        Some(count) => found = count,
+                        None => stage.set(id, Entry::NOTE, 22)?,
+                    }
+                    Ok(())
+                },
+            )?;
+            attempts.push((calls.into_inner(), found));
+            Ok(())
+        })
+        .and_then(Acted::executed)
+        .unwrap();
+    // The row stays withheld from the attempt that opened before the grant,
+    // so moving it reruns nothing. The next attempt sees it move.
+    assert_eq!(attempts, [(1, 0), (2, 1)]);
 }
 
 #[test]

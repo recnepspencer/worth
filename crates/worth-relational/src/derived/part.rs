@@ -21,9 +21,9 @@ enum Body {
 }
 
 impl Part {
-    // About one store page of full point reads. Pack shorter lists together.
+    // About one store page of full point reads, counting reads of any kind. Pack shorter lists together.
     fn large(value: &Settled) -> bool {
-        value.reads.len() + value.watches.len() > 64
+        value.reads.len() > 64
     }
 
     pub(super) fn new(value: Settled) -> Self {

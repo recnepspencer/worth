@@ -1,5 +1,6 @@
 //! Two floors share one disclosure owner and exactly the same coordinates.
 mod pruning;
+mod region_wakes;
 use super::fixture::{config, principal, EDITOR, VIEWER};
 use super::lean_vectors::{definition, items, numbers};
 use std::sync::{Arc, Mutex};
@@ -130,7 +131,7 @@ fn identical_coordinates_wake_only_the_changed_floor_even_after_reopen() {
     let s = home.session(who).unwrap();
     let (building, displays) = edit(&s, |d| {
         let building = d.insert(Building { address: 11 })?;
-        // Force the watch tree and its cover onto disk, including cold misses.
+        // Force the read rows onto disk, including cold misses.
         for floor in 3..=12 {
             d.insert(Display { building, floor })?;
         }

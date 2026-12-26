@@ -8,6 +8,7 @@ use crate::constraints::preview_sees;
 use crate::derived::wave::{order_of, Visible};
 use crate::derived::{signal, DerivedState};
 use crate::naming::is_lineage_row;
+use crate::regions::RowRegions;
 use crate::rows::{ownership, targets, RowKey, RowSpace};
 use crate::schema::{Order, PlannedName, Schema};
 use std::collections::{BTreeMap, BTreeSet};
@@ -52,10 +53,10 @@ fn owner_of(tx: &mut Tx, subject: EntityId) -> Result<EntityId, Error> {
     Ok(owners.first().copied().unwrap_or(subject))
 }
 
-fn may_gain_writer(read: SettledRead<RowKey>) -> bool {
+fn may_gain_writer(read: SettledRead<RowKey, RowRegions>) -> bool {
     match read {
         SettledRead::Row { key, seen, .. } => seen.is_none() || is_lineage_row(&key),
-        SettledRead::Range { .. } | SettledRead::Node { .. } => true,
+        SettledRead::Range { .. } | SettledRead::Node { .. } | SettledRead::Region { .. } => true,
     }
 }
 
@@ -104,7 +105,7 @@ impl Pending {
                     && rank < state.item(schema, rows, node)?.0
                 {
                     let mut reads = state.graph.recorded_reads(node).map_err(signal)?;
-                    if !state.watches(node).is_empty() || reads.any(may_gain_writer) {
+                    if reads.any(may_gain_writer) {
                         boundary.running.insert(key);
                         break;
                     }

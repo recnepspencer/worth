@@ -1,6 +1,7 @@
 //! Predicate evidence is the disclosed opening answer, even for a miss.
 //! The evaluator reads the accepted prefix, which can differ on both sides.
 use super::{box_of, IndexProbe, IndexQuery, IndexSet};
+use crate::regions::Lane;
 use crate::rows::Draft;
 use crate::schema::Schema;
 use crate::Error;
@@ -21,30 +22,29 @@ impl IndexSet {
     pub(crate) fn tracked(
         &self,
         schema: &Schema,
-        (aspect, owner): (SchemaAspectId, Option<EntityId>),
+        lane: Lane,
         query: &IndexQuery,
         fence: Option<(&IndexSet, &mut Vec<IndexProbe>)>,
         audience: Option<Audience>,
         mut visible: impl FnMut(EntityId) -> Result<bool, Error>,
     ) -> Result<Vec<EntityId>, Error> {
         if matches!(query, IndexQuery::Neighbor { .. }) {
-            let (found, range) = self.nearest(schema, aspect, owner, query, &mut visible)?;
+            let (found, range) = self.nearest(schema, lane, query, &mut visible)?;
             if let Some((base, log)) = fence {
-                log.push(base.gap(schema, aspect, owner, range, audience, visible)?);
+                log.push(base.gap(schema, lane, range, audience, visible)?);
             }
             return Ok(found);
         }
         if let Some((base, log)) = fence {
-            let seen = selection(base.answer(schema, query, aspect, owner)?, &mut visible)?;
+            let seen = selection(base.answer(schema, query, lane)?, &mut visible)?;
             log.push(IndexProbe::Selection {
                 audience,
-                owner,
-                aspect,
+                lane,
                 query: query.clone(),
                 seen,
             });
         }
-        selection(self.answer(schema, query, aspect, owner)?, visible)
+        selection(self.answer(schema, query, lane)?, visible)
     }
 
     pub(crate) fn refine(

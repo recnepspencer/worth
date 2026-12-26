@@ -67,6 +67,7 @@ mod produced;
 mod reads;
 mod rebind;
 mod recorded;
+mod regions;
 mod report;
 mod schedule;
 mod schema;
@@ -83,7 +84,7 @@ mod wave;
 use std::sync::Arc;
 
 use worth_id::Stamp;
-use worth_ptree::{CountAndMaxStamp, HeapNodeStore, NodeStore, PTree};
+use worth_ptree::{CountAndMaxStamp, HeapNodeStore, NodeStore, PTree, RegionLaw};
 
 pub use batch::{Batch, RowChange};
 pub use bounds::{GraphKey, GraphRow, GraphStore, GraphValue};
@@ -95,7 +96,8 @@ pub use obligation::{
     AsyncPolicy, AttemptId, Backoff, Command, Completion, CompletionToken, ObligationParts, Phase,
     RetryLimit, RetryPolicy, Serving, Supersede,
 };
-pub use reads::{Pending, Reads};
+pub use reads::{OutsidePhase, Pending, Reads, ReadsClear};
+pub use regions::NoRegions;
 pub use report::{Invalidation, InvalidationCost, SettleReport};
 pub use settled::{SettledNode, SettledParts, SettledRead, SettledShape};
 pub use source::SourceId;
@@ -109,7 +111,8 @@ use crate::graph::source::SourceState;
 use crate::Error;
 
 /// A graph of inputs, keyed row sources and derived nodes over values `V`,
-/// reading rows `R` keyed by `K` from snapshots whose nodes live in `N`.
+/// reading rows `R` keyed by `K` from snapshots whose nodes live in `N`, and
+/// regions of them as the law `G` defines.
 ///
 /// A graph is two halves. Its schema, the nodes and how each computes, is
 /// immutable and shared behind an `Arc`. Its branch state, the outputs,
@@ -117,15 +120,15 @@ use crate::Error;
 /// graph: the clone shares the schema, every row snapshot and every page of
 /// node state, so a fork costs the same whatever the row count, and either
 /// side copies a page of node state only when it first writes to it.
-pub struct Graph<K, V, R = Stamp, N = HeapNodeStore>
+pub struct Graph<K, V, R = Stamp, N = HeapNodeStore, G: RegionLaw = NoRegions>
 where
     N: NodeStore<K, R, CountAndMaxStamp>,
 {
-    pub(crate) schema: Arc<GraphSchema<K, V, R, N>>,
-    pub(crate) branch: Branch<K, V, R, N>,
+    pub(crate) schema: Arc<GraphSchema<K, V, R, N, G>>,
+    pub(crate) branch: Branch<K, V, R, N, G>,
 }
 
-impl<K, V, R, N> Clone for Graph<K, V, R, N>
+impl<K, V, R, N, G: RegionLaw> Clone for Graph<K, V, R, N, G>
 where
     K: Clone,
     V: Clone,
@@ -139,13 +142,17 @@ where
     }
 }
 
-impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Default for Graph<K, V, R, N> {
+impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw> Default
+    for Graph<K, V, R, N, G>
+{
     fn default() -> Self {
         Self::new()
     }
 }
 
-impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R, N> {
+impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
+    Graph<K, V, R, N, G>
+{
     /// An empty graph at revision [`Stamp::ZERO`] and clock
     /// [`Tick::ZERO`](crate::Tick::ZERO).
     pub fn new() -> Self {
@@ -163,12 +170,12 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
     /// Adds a derived node. It has no output until it first settles.
     pub fn add(
         &mut self,
-        spec: impl Into<NodeSpec<K, V, R, N>>,
+        spec: impl Into<NodeSpec<K, V, R, N, G>>,
     ) -> Result<NodeId, Error<N::Error>> {
         self.add_derived(spec.into().0.ok_or(Error::DuplicateGate)?)
     }
 
-    fn add_derived(&mut self, derived: Derived<K, V, R, N>) -> Result<NodeId, Error<N::Error>> {
+    fn add_derived(&mut self, derived: Derived<K, V, R, N, G>) -> Result<NodeId, Error<N::Error>> {
         if let Some((node, _)) = derived.predicate {
             self.check(node)?;
         }

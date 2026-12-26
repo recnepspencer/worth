@@ -21,7 +21,6 @@ impl DerivedState {
         let deferred = Arc::make_mut(&mut self.deferred);
         while let Some(target) = pending.pop() {
             if let Some(held) = deferred.remove(&target) {
-                self.subscriptions.replace(target, Vec::new());
                 reached.insert(target);
                 pending.extend(held.settled.inputs());
             }
@@ -56,7 +55,7 @@ impl DerivedState {
         &mut self,
         schema: &Schema,
         changes: &[&RowChange],
-        affected: &BTreeSet<Target>,
+        crossed: &BTreeSet<Target>,
     ) -> Vec<Target> {
         if self.deferred.is_empty() {
             return Vec::new();
@@ -89,7 +88,7 @@ impl DerivedState {
             .deferred
             .iter()
             .filter(|(target, held)| {
-                affected.contains(target)
+                crossed.contains(target)
                     || touched(&held.settled)
                     || deleted(target.1)
                     || overwritten(**target)
@@ -141,5 +140,7 @@ fn reads_touch(settled: &Settled, key: &RowKey, matches_part: impl Fn(&RowKey) -
         Read::Range {
             low, high, part, ..
         } => (*low..=*high).contains(key) && part.as_ref().is_none_or(&matches_part),
+        // No key names a region. Its crossings are asked beside the keys.
+        Read::Region { .. } => false,
     })
 }

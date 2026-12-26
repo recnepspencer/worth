@@ -1,6 +1,14 @@
 name = "indexed_disclosure"
 version = "0.1.0"
-defaultTargets = ["IndexedDisclosureEquivalence"]
+defaultTargets = ["IndexedDisclosureEquivalence", "CombinedFence"]
 
 [[lean_lib]]
 name = "IndexedDisclosureEquivalence"
+
+[[lean_lib]]
+name = "CombinedFence"
+
+# The grid lemma the fence rests on, compiled from its own project.
+[[lean_lib]]
+name = "SpatialGrid"
+srcDir = "../../relational"

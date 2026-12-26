@@ -22,6 +22,7 @@ LAKE = pathlib.Path.home() / ".elan" / "bin" / "lake"
 # (label, file, production text (exactly once), mutant text)
 F = "RelationalSignalComposition.lean"
 W = "RouteWriteSets.lean"
+R = "RegionCrossing.lean"
 MUTANTS: list[tuple[str, str, str, str]] = [
     ("range: a commit may be stamped no newer than a row it finds", F,
      "def Predates (r : Rows) (s : Nat) : Prop := ∀ k v, r k = some v → v < s",
@@ -110,6 +111,36 @@ MUTANTS: list[tuple[str, str, str, str]] = [
     ("routes: a vector output is wrong", W,
      "  3, 0, 11, 0, 12, 3, 30,",
      "  3, 0, 11, 0, 12, 6, 60,"),
+    ("regions: record no region for an empty probe", R,
+     "(_answer : List Nat) (region : Region) : Option Region := some region",
+     "(answer : List Nat) (region : Region) : Option Region := if answer.isEmpty then none else some region"),
+    ("regions: compare only the new image", R,
+     "  let old := held region change.before\n", "  let old := held region []\n"),
+    ("regions: post no image in the whole index", R,
+     "  [(.owner p.owner, position r p), (.whole, position r p)]",
+     "  [(.owner p.owner, position r p)]"),
+    ("regions: drop the row ID from a first key's tie", R,
+     "p.key * width + r\n", "p.key * width + r - r\n"),
+    ("proposals: reuse whatever was found empty", R,
+     "  | some p => !crossed (evidence p.before p.after) memo",
+     "  | some p => memo.answer.isEmpty || !crossed (evidence p.before p.after) memo"),
+    ("proposals: bind the proof to a stamp", R,
+     "decide (c.token = receiver.token)", "decide (c.stamp = receiver.stamp)"),
+    ("proposals: test only the last phase", R,
+     "  if outside.all (quiet memo) then", "  if (outside.drop (outside.length - 1)).all (quiet memo) then"),
+    ("proposals: a missing phase is clear", R,
+     "  | none => false\n  | some p => !crossed", "  | none => true\n  | some p => !crossed"),
+    ("proposals: trust the receiver's recompute flag", R,
+     "  if stands receiver clear then", "  if stands receiver clear || !receiver.recompute then"),
+    ("reopen: drop region edges on export", R,
+     "  | .region ⟨.owner o, low, high, ordered⟩ => some (.region 0 o low high ordered)",
+     "  | .region ⟨.owner _, _, _, _⟩ => none"),
+    ("reopen: number regions among regions only", R,
+     "def restored (deps : List Dep) : List (Nat × Region) := deps.zipIdx.filterMap edge",
+     "def restored (deps : List Dep) : List (Nat × Region) :=\n"
+     "  (deps.filter fun d => (edge (d, 0)).isSome).zipIdx.filterMap edge"),
+    ("reopen: swap the lane tags", R,
+     "if tag = 0 then .owner o else .whole", "if tag = 0 then .whole else .owner o"),
 ]
 
 

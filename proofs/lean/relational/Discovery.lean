@@ -8,8 +8,8 @@ Modeled Rust paths in crates/worth-relational/src:
   Publication::drain retries on new edges. Environment supplies distinct
   roots ranked in one partition and terminating callbacks. The step
   measure is discoveries, not ordinary DAG releases or hydration.
-* crates/worth-relational/src/derived/subscriptions.rs Subscriptions::replace retains the second
-  predicate even on a miss (lost-empty mutant). crates/worth-relational/src/commit/settle/reads.rs
+* crates/worth-relational/src/schema/producer_reads/rank.rs DerivedReads::read_partition records the
+  second region even on a miss (lost-empty mutant). crates/worth-relational/src/commit/settle/reads.rs
   fence_reads and crates/worth-relational/src/commit/fence.rs admit_prepared reject intervening changes.
   A concurrent edit is represented by its serialized effect. Compatible
   reopen reads the saved output without running a producer.

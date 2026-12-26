@@ -41,14 +41,10 @@ pub(crate) fn commit_phase(
     changes: &[&RowChange],
     stamp: Stamp,
     observes: &dyn Fn(EntityId, SchemaAspectId) -> Result<bool, Error>,
-    (causes, canonical): (Option<&mut super::wave::WakeCauses>, bool),
+    (mut causes, canonical): (Option<&mut super::wave::WakeCauses>, bool),
 ) -> Result<(Vec<NodeId>, Vec<NodeId>), Error> {
-    let affected = state
-        .subscriptions
-        .affected(schema, (before, rows), changes, causes)?;
-    if canonical {
-        state.record_skips(schema, (before, rows), changes);
-    }
+    let moved = super::crossings::crossings(schema, (before, rows), changes)?;
+    let deferred = state.deferred_crossed(schema, &moved, causes.as_deref_mut())?;
     let mut targets = target_changes(state, schema, changes)?;
     // Other images wait for settlement, which still plans with the prior.
     let deleted = changes
@@ -57,7 +53,7 @@ pub(crate) fn commit_phase(
     state.footprints.retire(deleted.map(|c| c.key))?;
     targets
         .declare
-        .extend(state.wake(schema, changes, &affected));
+        .extend(state.wake(schema, changes, &deferred));
     targets.declare.sort_unstable();
     targets.declare.dedup();
     let mut batch = Batch::new();
@@ -65,11 +61,26 @@ pub(crate) fn commit_phase(
     for node in &targets.remove {
         batch.remove(*node);
     }
+    // The rows and both images of each one moved commit as one step, so no
+    // reader of a crossed region can stay clean beside a marked sibling.
+    batch.crossings(state.source, moved.clone());
     let invalidation = state.graph.commit(stamp, batch).map_err(signal)?;
+    let mut reached = BTreeSet::new();
+    for (node, region) in invalidation.crossed() {
+        if let Some(target) = state.target_of(node) {
+            reached.insert(target);
+            if let Some(causes) = &mut causes {
+                causes.crossed(schema, target, region)?;
+            }
+        }
+    }
+    if canonical {
+        state.record_skips(schema, &moved, &reached);
+    }
     for node in targets.remove {
         state.forget(node);
     }
-    let mut declared = state.invalidate(affected)?;
+    let mut declared = Vec::new();
     state.graph.track_registration_wakes();
     for target in &targets.declare {
         let Some(node) = state.declare_for_phase(schema, rows, *target, observes)? else {

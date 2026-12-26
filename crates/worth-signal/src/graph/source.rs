@@ -1,10 +1,11 @@
 //! Keyed row sources: the row snapshot a branch last committed for each
-//! source, how its keys sit in the snapshot's entries, and the two reverse
+//! source, how its keys sit in the snapshot's entries, and the reverse
 //! indexes that turn a row change into the nodes it may invalidate: exact
-//! readers by key, and scanned key ranges by inverse predicate.
+//! readers by key, scanned key ranges by inverse predicate, and regions by
+//! the rows that cross them.
 //!
 //! The rows are the caller's tree, shared by an O(1) clone: a source holds
-//! no copy of any row, only the snapshot root and who read what. Both
+//! no copy of any row, only the snapshot root and who read what. The
 //! reverse indexes are persistent trees too, so a fork shares them whole
 //! and an edit on either side copies only the path to the keys it touches.
 //!
@@ -16,11 +17,14 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use worth_ptree::{Count, CountAndMaxStamp, Edit, HeapNodeStore, IntervalIndex, NodeStore, PTree};
+use worth_ptree::{
+    Count, CountAndMaxStamp, Edit, HeapNodeStore, IntervalIndex, NodeStore, PTree, RegionLaw,
+};
 
 use crate::graph::layout::SourceLayout;
 use crate::graph::narrow::low_u32;
 use crate::graph::ordered_set::OrderedSet;
+use crate::graph::regions::{no_readers, RegionReaders};
 
 /// A keyed source of input rows in a [`Graph`](crate::Graph).
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
@@ -54,7 +58,7 @@ type ProducedKeys<K> = PTree<K, Producer, Count>;
 
 /// One source on one branch: the committed row snapshot and who reads it.
 /// Cloning shares the snapshot, both indexes and every row.
-pub(crate) struct SourceState<K, R, N>
+pub(crate) struct SourceState<K, R, N, G: RegionLaw>
 where
     N: NodeStore<K, R, CountAndMaxStamp>,
 {
@@ -65,11 +69,13 @@ where
     pub(crate) readers: ReaderIndex<K>,
     /// Key ranges nodes scanned, found by the keys they contain.
     pub(crate) ranges: IntervalIndex<K, RangeReader>,
+    /// Regions nodes read, found by the rows that move through them.
+    pub(super) regions: RegionReaders<G>,
     /// The keys derived nodes produce, to their producers.
     pub(super) produced: ProducedKeys<K>,
 }
 
-impl<K, R, N> Clone for SourceState<K, R, N>
+impl<K, R, N, G: RegionLaw> Clone for SourceState<K, R, N, G>
 where
     K: Clone,
     N: NodeStore<K, R, CountAndMaxStamp> + Clone,
@@ -80,18 +86,22 @@ where
             layout: self.layout,
             readers: self.readers.clone(),
             ranges: self.ranges.clone(),
+            regions: self.regions.clone(),
             produced: self.produced.clone(),
         }
     }
 }
 
-impl<K: Ord + Clone, R, N: NodeStore<K, R, CountAndMaxStamp>> SourceState<K, R, N> {
+impl<K: Ord + Clone, R, N: NodeStore<K, R, CountAndMaxStamp>, G: RegionLaw>
+    SourceState<K, R, N, G>
+{
     pub(crate) fn new(rows: PTree<K, R, CountAndMaxStamp, N>, layout: SourceLayout<K, R>) -> Self {
         Self {
             rows,
             layout,
             readers: PTree::new(HeapNodeStore::new()),
             ranges: IntervalIndex::new(HeapNodeStore::new()),
+            regions: no_readers(),
             produced: PTree::new(HeapNodeStore::new()),
         }
     }
@@ -137,9 +147,9 @@ impl<K: Ord + Clone> ReaderStage<K> {
 
     /// The readers of `key` in `source` as staged, starting from the index.
     /// Sources are never removed, so a staged source is always found.
-    pub(crate) fn entry<R, N>(
+    pub(crate) fn entry<R, N, G: RegionLaw>(
         &mut self,
-        sources: &[SourceState<K, R, N>],
+        sources: &[SourceState<K, R, N, G>],
         source: usize,
         key: &K,
     ) -> &mut KeyReaders
@@ -158,9 +168,9 @@ impl<K: Ord + Clone> ReaderStage<K> {
 
     /// The staged readers of `key` in `source`, or `None` if no node reads
     /// it.
-    pub(crate) fn existing<R, N>(
+    pub(crate) fn existing<R, N, G: RegionLaw>(
         &mut self,
-        sources: &[SourceState<K, R, N>],
+        sources: &[SourceState<K, R, N, G>],
         source: usize,
         key: &K,
     ) -> Option<&mut KeyReaders>
@@ -176,7 +186,7 @@ impl<K: Ord + Clone> ReaderStage<K> {
     }
 
     /// Writes every staged entry back, dropping keys no node reads any more.
-    pub(crate) fn apply<R, N>(self, sources: &mut [SourceState<K, R, N>])
+    pub(crate) fn apply<R, N, G: RegionLaw>(self, sources: &mut [SourceState<K, R, N, G>])
     where
         N: NodeStore<K, R, CountAndMaxStamp>,
     {

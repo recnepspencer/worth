@@ -4,6 +4,8 @@
 
 use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
+use worth_ptree::RegionLaw;
 
 use worth_id::Stamp;
 
@@ -11,6 +13,7 @@ use crate::graph::bounds::{GraphKey, GraphRow, GraphStore, GraphValue};
 use crate::graph::dependency::Dep;
 use crate::graph::edges::upstream_nodes;
 use crate::graph::node::{EvaluationMode, NodeId};
+use crate::graph::regions::NoRegions;
 use crate::graph::source::SourceId;
 use crate::graph::Graph;
 
@@ -19,17 +22,17 @@ use crate::graph::Graph;
 /// persistence. Every input is included, and every derived node that was
 /// up to date and reads only nodes included.
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub struct SettledParts<K, V> {
+pub struct SettledParts<K, V, G: RegionLaw = NoRegions> {
     /// The revision the nodes are settled at.
     pub revision: Stamp,
     /// In node order as exported.
-    pub nodes: Vec<SettledNode<K, V>>,
+    pub nodes: Vec<SettledNode<K, V, G>>,
 }
 
 // v2-guard: plain-data
 /// One settled node.
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub struct SettledNode<K, V> {
+pub struct SettledNode<K, V, G: RegionLaw = NoRegions> {
     pub node: NodeId,
     /// What the node was declared as; hydration refuses a node declared
     /// otherwise.
@@ -42,7 +45,7 @@ pub struct SettledNode<K, V> {
     /// The output tolerant readers last saw change.
     pub anchor: Option<V>,
     /// What its last evaluation read, in read order; none for an input.
-    pub reads: Vec<SettledRead<K>>,
+    pub reads: Vec<SettledRead<K, G>>,
 }
 
 // v2-guard: plain-data
@@ -56,7 +59,7 @@ pub enum SettledShape {
 /// One read a settled node's last evaluation made. A row or range read is
 /// as of the parts' revision.
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub enum SettledRead<K> {
+pub enum SettledRead<K, G: RegionLaw = NoRegions> {
     /// The output of `node`, which last changed at `seen` as the reader
     /// sees it, exactly or within tolerance.
     Node {
@@ -81,16 +84,23 @@ pub enum SettledRead<K> {
         count: u64,
         newest: Option<Stamp>,
     },
+    /// Every row that lay, or could have come to lie, in `region`.
+    Region {
+        source: SourceId,
+        region: Arc<G::Region>,
+    },
 }
 
-impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R, N> {
+impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
+    Graph<K, V, R, N, G>
+{
     /// The dependencies recorded by the last evaluation, in read order.
     /// A commit fence needs the observed keys, without reading their
     /// current values again as a diagnostic explanation would.
     pub fn recorded_reads(
         &self,
         node: NodeId,
-    ) -> Result<impl Iterator<Item = SettledRead<K>> + '_, crate::Error<N::Error>> {
+    ) -> Result<impl Iterator<Item = SettledRead<K, G>> + '_, crate::Error<N::Error>> {
         self.check(node)?;
         let slot = self
             .branch
@@ -106,7 +116,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
     /// through [`Graph::export_obligations`]), temporally gated nodes, nodes
     /// a `when` gate is holding, nodes not up to date, and every node that
     /// reads a node left out.
-    pub fn export_settled(&self) -> SettledParts<K, V> {
+    pub fn export_settled(&self) -> SettledParts<K, V, G> {
         self.parts_of(self.exportable())
     }
 
@@ -121,7 +131,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
     pub fn export_settled_nodes(
         &self,
         nodes: impl IntoIterator<Item = NodeId>,
-    ) -> SettledParts<K, V> {
+    ) -> SettledParts<K, V, G> {
         let named: BTreeSet<usize> = nodes
             .into_iter()
             .filter(|node| self.check(*node).is_ok())
@@ -136,7 +146,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
     }
 
     /// The parts holding `included`, given in node order.
-    fn parts_of(&self, included: Vec<usize>) -> SettledParts<K, V> {
+    fn parts_of(&self, included: Vec<usize>) -> SettledParts<K, V, G> {
         SettledParts {
             revision: self.branch.revision,
             nodes: included
@@ -232,7 +242,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
 
     /// The exported state of `node`; `None` for a slot past the end, which
     /// no exported node is.
-    fn settled(&self, node: usize) -> Option<SettledNode<K, V>> {
+    fn settled(&self, node: usize) -> Option<SettledNode<K, V, G>> {
         let slot = self.branch.slots.get(node)?;
         let reads = slot
             .deps
@@ -250,7 +260,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
         })
     }
 
-    fn settled_read(&self, dep: &Dep<K>) -> SettledRead<K> {
+    fn settled_read(&self, dep: &Dep<K, G>) -> SettledRead<K, G> {
         match dep {
             Dep::Node {
                 node,
@@ -273,6 +283,10 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
                 part: keys.part.clone(),
                 count: seen.count(),
                 newest: seen.max_stamp(),
+            },
+            Dep::Region { source, region } => SettledRead::Region {
+                source: SourceId::new(*source),
+                region: Arc::clone(region),
             },
         }
     }

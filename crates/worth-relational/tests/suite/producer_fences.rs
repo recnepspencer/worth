@@ -1,15 +1,23 @@
 //! Recheck producer reads when a sealed edit lands on a different head.
+mod combined_fence;
+mod lane_stages;
 mod linked_replay;
+mod mixed_grids;
 mod ranked_probes;
 mod ranked_waves;
+mod region_covers;
 mod settled_names;
 mod settled_stages;
 mod unseen_rows;
 
 use std::sync::Arc;
-use worth_authz::{FieldPolicy, RebacPolicy, RelationKind};
+use worth_authz::{
+    Ability, Audience, FieldPolicy, Grant, GrantTarget, RebacPolicy, RelationKind, Rights,
+};
 use worth_exec::ExecutionRequestPolicy;
-use worth_id::{CommitSeq, HomeId, RecoveryEpoch, SchemaAspectId, ScopeKey, Stamp, TableId};
+use worth_id::{
+    CommitSeq, EntityId, HomeId, RecoveryEpoch, SchemaAspectId, ScopeKey, Stamp, TableId,
+};
 use worth_relational::{
     admit, apply, ActOp, Admission, AspectDecl, ConflictReason, DbRoot, DerivedDecl, DerivedOutput,
     Error, Fence, Holder, IndexDecl, IndexQuery, LogPosition, Pages, Prepared, RelationDecl, Role,
@@ -26,6 +34,15 @@ const WINNER: SchemaAspectId = SchemaAspectId::new(23);
 const RANK: SchemaAspectId = SchemaAspectId::new(24);
 const TAG: SchemaAspectId = SchemaAspectId::new(25);
 const VIA: u32 = 20;
+const ACTOR: EntityId = EntityId::new(TableId::new(33), 1, 0);
+
+fn actor() -> Option<Audience> {
+    Some(Audience::new(
+        ACTOR,
+        MAIN,
+        worth_value::Timestamp::UNIX_EPOCH,
+    ))
+}
 
 fn neighbor(predecessor: bool) -> IndexQuery {
     IndexQuery::Neighbor {
@@ -97,6 +114,26 @@ impl Race {
     }
 
     fn begin(&self, root: &Arc<DbRoot>, nonce: u64) -> Tx {
+        self.begin_as(None, root, nonce)
+    }
+
+    /// Commits the actor, who may read `scope`, and what `seed` writes.
+    fn seeded(&self, scope: ScopeKey, seed: impl FnOnce(&mut Tx)) -> Arc<DbRoot> {
+        let mut tx = self.begin(&self.genesis, 1);
+        tx.set_principal(ACTOR, true).unwrap();
+        for (slot, target, rights) in [
+            (1, GrantTarget::Scope(scope), Rights::of(&[Ability::Read])),
+            (2, GrantTarget::Branch(MAIN), Rights::BRANCH_LIFECYCLE),
+        ] {
+            let grant = EntityId::new(TableId::new(34), slot, 0);
+            tx.grant(&Grant::allow(grant, ACTOR, rights, target))
+                .unwrap();
+        }
+        seed(&mut tx);
+        self.publish(&self.genesis, &self.seal(tx), 1)
+    }
+
+    fn begin_as(&self, actor: Option<Audience>, root: &Arc<DbRoot>, nonce: u64) -> Tx {
         let pass = admit::<ActOp>(&self.admission).unwrap();
         let holder = Holder::admit(
             &self.admission,
@@ -108,7 +145,7 @@ impl Race {
             self.schema.clone(),
             root.clone(),
             MAIN,
-            None,
+            actor,
             (&pass, nonce),
             (holder, &self.pins),
         )
@@ -272,4 +309,14 @@ fn lowering_rank_cannot_elect_a_row_that_concurrently_left_the_empty_opening_gap
 #[test]
 fn lowering_rank_cannot_preserve_the_opening_winner_when_a_closer_row_moves_in() {
     rank_race(100, 10, true);
+}
+
+/// A probe of the closed unit cube at `x`, and the grid cells posting it.
+fn unit_cube(x: i64) -> (IndexQuery, Vec<Value>) {
+    let low = f64::from(i32::try_from(x).unwrap());
+    let corners = ([low; 3], [low + 1.0; 3]);
+    let cover = worth_ptree::Aabb::quantize(corners.0, corners.1).unwrap();
+    let cells = cover.min().into_iter().chain(cover.max());
+    let cells = cells.map(Value::Int).collect();
+    (IndexQuery::Overlap(cover, corners, Vec::new()), cells)
 }

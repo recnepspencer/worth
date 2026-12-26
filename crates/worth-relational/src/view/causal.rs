@@ -241,6 +241,9 @@ impl ReadView {
                     }
                 }
                 Reading::Row { key, .. } => admit(key, None)?,
+                // An index lane is no program field. The rows a probe found
+                // are explained by the reads of them.
+                Reading::Region { .. } => {}
                 Reading::Range {
                     low, high, part, ..
                 } => {

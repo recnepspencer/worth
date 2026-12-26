@@ -82,6 +82,7 @@ impl RowKey {
 }
 
 const OUT_OF_ORDER: &str = "a producer read outside its strict predecessor order";
+const MIXED_GRID: &str = "a producer probed a grid in another box encoding";
 
 #[derive(Clone, Copy)]
 pub(super) enum Position {
@@ -340,8 +341,15 @@ impl DerivedReads<'_, '_> {
             return Ok(());
         };
         match probe(owner, aspect, query, limit, rows) {
-            Ok(()) => Ok(()),
+            // Found or empty, the answer rests on the whole region.
+            Ok(region) => {
+                let read = self.reads.region(self.source, region);
+                self.record(read)
+            }
             Err(crate::Error::Store(e)) => Err(self.unavailable(std::sync::Arc::new(e))),
+            Err(crate::Error::Ptree(worth_ptree::Error::MixedEncoding)) => {
+                Err(self.refuse_standing(MIXED_GRID))
+            }
             Err(error) => {
                 self.standing.get_or_insert(OUT_OF_ORDER);
                 Err(Unproduced::refused(error.to_string()))

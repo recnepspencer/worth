@@ -12,7 +12,8 @@ Assumptions & Code-Path Map
   from crates/worth-query-host/src/schema/spatial.rs::grid for both corners and probes.
 * Mutants reverse negative order, coarsen bins, shrink the upper endpoint,
   or exclude contact. The vector is replayed by crates/worth-ptree/tests/suite/spatial.rs.
-* Outside this model: integer checkpoint promotion, Morton layout (never a
+* Outside this model: grids of integer boxes, which refuse a quantized
+  probe, Morton layout (never a
   rejection predicate), tree traversal, source disclosure and refinement.
 -/
 namespace SpatialGrid

@@ -1,6 +1,7 @@
 //! Reading a graph without settling it, and choosing whom it wakes.
 
 use worth_id::Stamp;
+use worth_ptree::RegionLaw;
 
 use crate::graph::bounds::{GraphKey, GraphRow, GraphStore, GraphValue};
 use crate::graph::node::{EvaluationMode, NodeId};
@@ -9,7 +10,9 @@ use crate::graph::Graph;
 use crate::time::Tick;
 use crate::Error;
 
-impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R, N> {
+impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
+    Graph<K, V, R, N, G>
+{
     /// Asks for a wake whenever `node` may have changed: every commit whose
     /// dirty cone reaches it lists it in
     /// [`Invalidation::woken`](crate::Invalidation::woken).

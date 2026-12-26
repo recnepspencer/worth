@@ -10,7 +10,7 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use worth_ptree::{CountAndMaxStamp, PTree};
+use worth_ptree::{CountAndMaxStamp, PTree, RegionLaw};
 
 use crate::graph::bounds::{GraphKey, GraphRow, GraphStore, GraphValue};
 use crate::graph::dependency::Dep;
@@ -43,7 +43,9 @@ impl<K, R, N: GraphStore<K, R>> Shadowed<K, R, N> {
     }
 }
 
-impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R, N> {
+impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
+    Graph<K, V, R, N, G>
+{
     /// Moves the summary of every range read `shadowed` noted to the
     /// commit's rows, unless a write its reader can see also reached that
     /// reader, which `seeds` then holds, or the read did not hold before

@@ -1,8 +1,9 @@
 //! Ordered dependency records for the journal and checkpoint. A producer
 //! often reads several fields of one physical row in succession. Carry the
-//! common key once while retaining every logical aspect and observation.
+//! common key once, only right after another row read, while retaining every logical aspect and observation.
 use super::persist::Read;
 use crate::rows::RowKey;
+use std::sync::Arc;
 use worth_id::SchemaAspectId;
 use worth_value::{ColumnReader, ColumnWriter, Error as ValueError};
 
@@ -61,17 +62,20 @@ fn put_read(out: &mut ColumnWriter, read: &Read) -> Result<(), ValueError> {
             out.write(row)?;
             out.write(&(*seen, *tolerant))
         }
+        Read::Region { region } => {
+            out.write_tag_u8(3);
+            out.write(&**region)
+        }
     }
 }
 
 pub(super) fn get_read(
     input: &mut ColumnReader<'_>,
     tag: u8,
-    reads: &[Read],
+    prior: Option<&Read>,
 ) -> Result<Read, ValueError> {
     Ok(match tag {
         0 | 4 => {
-            let prior = reads.last();
             let invalid = ValueError::NonCanonical {
                 reason: "derived point read prefix",
             };
@@ -111,6 +115,9 @@ pub(super) fn get_read(
                 tolerant,
             }
         }
+        3 => Read::Region {
+            region: Arc::new(input.read()?),
+        },
         _ => {
             return Err(ValueError::OutOfRange {
                 what: "derived read tag",

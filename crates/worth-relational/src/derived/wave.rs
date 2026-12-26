@@ -3,7 +3,7 @@
 //! reductions wait for all writers, including newly emitted subjects.
 use super::state::GraphReads;
 use super::{signal, DerivedReport, DerivedState, Target};
-use crate::indexes::{IndexSet, Probes, Watch};
+use crate::indexes::{IndexSet, Probes};
 use crate::rows::RowSpace;
 use crate::schema::{DerivedDecl, Order, Produced, ProducerFailure, Schema};
 use crate::Error;
@@ -17,7 +17,7 @@ pub(crate) use dag::{Dag, Discoveries, FootprintIndex, FootprintWire, Item, Proj
 mod hold;
 pub(crate) use hold::{order_of, Hold};
 mod proposal;
-pub(crate) use proposal::Proposal;
+pub(crate) use proposal::{Outside, Proposal};
 
 pub(crate) type Visible<'a> = dyn Fn(worth_id::EntityId) -> Result<bool, Error> + 'a;
 pub(crate) enum Dispatch<'a> {
@@ -47,18 +47,13 @@ impl WakeCauses {
     pub(super) fn note(
         &mut self,
         reader: Target,
-        watch: &Watch,
-        emitter: Option<SchemaAspectId>,
-        sources: &[SchemaAspectId],
+        limit: u64,
+        outputs: impl Iterator<Item = SchemaAspectId>,
     ) {
         let writers = self.writers.entry(reader).or_default();
-        for output in emitter
-            .into_iter()
-            .chain([watch.aspect])
-            .chain(sources.iter().copied())
-        {
-            let limit = writers.entry(output).or_default();
-            *limit = (*limit).max(watch.limit);
+        for output in outputs {
+            let widest = writers.entry(output).or_default();
+            *widest = (*widest).max(limit);
         }
     }
 }
@@ -228,7 +223,7 @@ impl DerivedState {
         else {
             return Ok(None);
         };
-        // A cold reader has no subscriptions yet. When advancing past its
+        // A cold reader has recorded no region yet. When advancing past its
         // own writer, don't run it ahead of lower ranks still constructing
         // the same earlier-stage index in its disclosure partition.
         if let Some(readers) = buckets.get(&next.order) {
@@ -350,14 +345,14 @@ impl DerivedState {
     ) -> Result<Vec<NodeId>, Error> {
         self.record_settlement(&settled, report, canonical);
         for (node, probes) in records {
-            if let Some(target) = self.target_of(node) {
-                if canonical && probes.candidates != 0 {
-                    self.schema.count(target, |s| {
-                        s.probe_candidates += probes.candidates;
-                        s.probe_hits += probes.hits;
-                    });
-                }
-                self.subscriptions.replace(target, probes.watches);
+            if canonical
+                && probes.candidates != 0
+                && let Some(target) = self.target_of(node)
+            {
+                self.schema.count(target, |s| {
+                    s.probe_candidates += probes.candidates;
+                    s.probe_hits += probes.hits;
+                });
             }
         }
         let mut accepted = Vec::new();

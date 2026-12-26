@@ -5,6 +5,7 @@
 //! through that binding before the parts are admitted.
 
 use std::collections::{BTreeMap, BTreeSet};
+use worth_ptree::RegionLaw;
 
 use crate::graph::bounds::{GraphKey, GraphRow, GraphStore, GraphValue};
 use crate::graph::node::NodeId;
@@ -12,7 +13,9 @@ use crate::graph::settled::{SettledParts, SettledRead};
 use crate::graph::Graph;
 use crate::Error;
 
-impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R, N> {
+impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
+    Graph<K, V, R, N, G>
+{
     /// [`Graph::hydrate_settled`] for parts exported under other ids:
     /// `binding` maps each exported id to the node of this graph declared
     /// for it, typically by a key the caller keeps stable across reopens.
@@ -22,7 +25,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
     /// parts, including a node bound to one declared as another shape.
     pub fn hydrate_settled_as(
         &mut self,
-        parts: SettledParts<K, V>,
+        parts: SettledParts<K, V, G>,
         binding: &BTreeMap<NodeId, NodeId>,
     ) -> Result<(), Error<N::Error>> {
         let parts = rebind(parts, binding)?;
@@ -31,10 +34,10 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
 }
 
 /// `parts` with every id rewritten through `binding`.
-fn rebind<K, V, E>(
-    mut parts: SettledParts<K, V>,
+fn rebind<K, V, G: RegionLaw, E>(
+    mut parts: SettledParts<K, V, G>,
     binding: &BTreeMap<NodeId, NodeId>,
-) -> Result<SettledParts<K, V>, Error<E>> {
+) -> Result<SettledParts<K, V, G>, Error<E>> {
     let mut targets = BTreeSet::new();
     for node in binding.values() {
         if !targets.insert(*node) {

@@ -89,7 +89,7 @@ impl Diagnostics {
 
     /// Operator-only settlement counters for W or one subject across the
     /// installed schema, including its environment forks. Counting starts
-    /// on first sample. Spatial attribution visits disjoint subscriptions.
+    /// on first sample. Spatial attribution visits disjoint regions.
     pub fn settlement_stats<W: worth_query_decl::WorthProducer>(
         &self,
         subject: Option<EntityId>,

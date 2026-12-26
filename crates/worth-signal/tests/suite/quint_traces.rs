@@ -332,7 +332,10 @@ fn joint_trace() -> Vec<String> {
             .find_map(|r| match r {
                 Reading::Node { node, .. } if *node == north => Some(1),
                 Reading::Node { node, .. } if *node == south => Some(2),
-                Reading::Node { .. } | Reading::Row { .. } | Reading::Range { .. } => None,
+                Reading::Node { .. }
+                | Reading::Row { .. }
+                | Reading::Range { .. }
+                | Reading::Region { .. } => None,
             })
             .unwrap_or(0);
         let active = readers

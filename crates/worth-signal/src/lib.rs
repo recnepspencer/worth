@@ -47,8 +47,9 @@ pub use graph::{
     AsyncPolicy, AttemptId, Backoff, Batch, CausalBudget, Cause, Command, Completion,
     CompletionToken, EvaluatedWave, EvaluationMode, Explanation, External, Graph, GraphKey,
     GraphRow, GraphStore, GraphValue, History, Impact, ImpactSeed, Invalidation, InvalidationCost,
-    NodeId, NodeSpec, ObligationParts, Pending, Phase, Pure, ReadRole, Reading, Reads, RetryLimit,
-    RetryPolicy, RowChange, Serving, SettleReport, SettledNode, SettledParts, SettledRead,
-    SettledShape, Settlement, Signal, SourceId, SourceLayout, Supersede,
+    NoRegions, NodeId, NodeSpec, ObligationParts, OutsidePhase, Pending, Phase, Pure, ReadRole,
+    Reading, Reads, ReadsClear, RetryLimit, RetryPolicy, RowChange, Serving, SettleReport,
+    SettledNode, SettledParts, SettledRead, SettledShape, Settlement, Signal, SourceId,
+    SourceLayout, Supersede,
 };
 pub use time::{Decision, Gate, MissedTicks, Temporal, TemporalState, Tick, TickSpan};

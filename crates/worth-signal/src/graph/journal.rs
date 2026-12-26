@@ -10,8 +10,10 @@
 //! reads are moved into the journal as settling replaces them.
 
 use std::sync::Arc;
+use worth_ptree::RegionLaw;
 
 use super::recorded::Recorded;
+use super::regions::Crossings;
 use crate::graph::bounds::{GraphKey, GraphRow, GraphStore, GraphValue};
 use crate::graph::branch::Scratch;
 use crate::graph::hot::Hot;
@@ -22,19 +24,20 @@ use crate::Error;
 
 /// One node as it stood before a settlement first changed it. The output,
 /// anchor and reads are kept once replaced; `None` means not replaced.
-pub(crate) struct Undo<K, V> {
+pub(crate) struct Undo<K, V, G: RegionLaw> {
     node: usize,
     hot: Option<Hot>,
     evaluated: bool,
     held: bool,
     recompute: bool,
+    crossings: Crossings<G>,
     timing: TemporalState,
     wake: Option<Tick>,
     marked: bool,
     value: Option<Option<V>>,
     anchor: Option<Option<V>>,
     prior: Option<Arc<V>>,
-    deps: Option<Recorded<K>>,
+    deps: Option<Recorded<K, G>>,
 }
 
 /// What a refused settlement restores besides its journaled nodes: the
@@ -45,8 +48,8 @@ pub(crate) struct Savepoint<V> {
     frontier: usize,
 }
 
-impl<K, V> Scratch<K, V> {
-    fn entry(&mut self, node: usize) -> Option<&mut Undo<K, V>> {
+impl<K, V, G: RegionLaw> Scratch<K, V, G> {
+    fn entry(&mut self, node: usize) -> Option<&mut Undo<K, V, G>> {
         self.undo.iter_mut().rev().find(|undo| undo.node == node)
     }
 
@@ -63,14 +66,16 @@ impl<K, V> Scratch<K, V> {
         }
     }
 
-    pub(super) fn keep_deps(&mut self, node: usize, old: Recorded<K>) {
+    pub(super) fn keep_deps(&mut self, node: usize, old: Recorded<K, G>) {
         if let Some(undo) = self.entry(node) {
             undo.deps.get_or_insert(old);
         }
     }
 }
 
-impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R, N> {
+impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
+    Graph<K, V, R, N, G>
+{
     /// Starts journaling a settlement.
     pub(crate) fn savepoint(&mut self) -> Savepoint<V> {
         // A settlement can change values without advancing the revision.
@@ -97,6 +102,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
             evaluated: slot.evaluated,
             held: slot.held,
             recompute: slot.recompute,
+            crossings: slot.crossings.clone(),
             timing: slot.timing(),
             wake: slot.wake(),
             marked: self.branch.marks[node],
@@ -131,7 +137,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
 
     /// Puts back what `undo` journaled. A journaled node was touched while
     /// live, so each slot lookup finds it.
-    fn restore(&mut self, undo: Undo<K, V>) {
+    fn restore(&mut self, undo: Undo<K, V, G>) {
         let node = undo.node;
         if let Some(prior) = undo.deps {
             let current = self
@@ -153,6 +159,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>> Graph<K, V, R
             slot.evaluated = undo.evaluated;
             slot.held = undo.held;
             slot.recompute = undo.recompute;
+            slot.crossings = undo.crossings;
             if slot.timing() != undo.timing {
                 slot.gates().timing = undo.timing;
             }

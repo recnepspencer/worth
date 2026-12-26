@@ -3,10 +3,11 @@
 //! clock, the ends of async attempts, and nodes leaving the graph.
 
 use worth_id::Stamp;
-use worth_ptree::{CountAndMaxStamp, HeapNodeStore, NodeStore, PTree};
+use worth_ptree::{CountAndMaxStamp, Crossing, HeapNodeStore, NodeStore, PTree, RegionLaw};
 
 use crate::graph::node::NodeId;
 use crate::graph::obligation::{Completion, CompletionToken};
+use crate::graph::regions::NoRegions;
 use crate::graph::source::SourceId;
 use crate::time::Tick;
 
@@ -22,12 +23,13 @@ pub enum RowChange<K> {
 /// Writes one commit applies together. Within a batch a later write to the
 /// same input wins, and a later snapshot of the same source replaces an
 /// earlier one while their changes add up.
-pub struct Batch<K, V, R = Stamp, N = HeapNodeStore>
+pub struct Batch<K, V, R = Stamp, N = HeapNodeStore, G: RegionLaw = NoRegions>
 where
     N: NodeStore<K, R, CountAndMaxStamp>,
 {
     pub(crate) inputs: Vec<(NodeId, V)>,
     pub(crate) rows: Vec<Snapshot<K, R, N>>,
+    pub(crate) crossings: Vec<(SourceId, Vec<Crossing<G>>)>,
     pub(crate) clock: Option<Tick>,
     pub(crate) completions: Vec<(NodeId, CompletionToken, Completion<V>)>,
     pub(crate) removals: Vec<NodeId>,
@@ -43,17 +45,18 @@ where
     pub(crate) changes: Vec<RowChange<K>>,
 }
 
-impl<K, V, R, N: NodeStore<K, R, CountAndMaxStamp>> Default for Batch<K, V, R, N> {
+impl<K, V, R, N: NodeStore<K, R, CountAndMaxStamp>, G: RegionLaw> Default for Batch<K, V, R, N, G> {
     fn default() -> Self {
         Self::new()
     }
 }
 
-impl<K, V, R, N: NodeStore<K, R, CountAndMaxStamp>> Batch<K, V, R, N> {
+impl<K, V, R, N: NodeStore<K, R, CountAndMaxStamp>, G: RegionLaw> Batch<K, V, R, N, G> {
     pub fn new() -> Self {
         Self {
             inputs: Vec::new(),
             rows: Vec::new(),
+            crossings: Vec::new(),
             clock: None,
             completions: Vec::new(),
             removals: Vec::new(),
@@ -85,6 +88,15 @@ impl<K, V, R, N: NodeStore<K, R, CountAndMaxStamp>> Batch<K, V, R, N> {
             rows,
             changes,
         });
+        self
+    }
+
+    /// Names both images of every row of `source` the commit moved, as the
+    /// graph's [`RegionLaw`] sees rows. Put them in the batch that carries
+    /// the rows: each reader whose region one crosses recomputes, and
+    /// nothing else about the change reaches a region read.
+    pub fn crossings(&mut self, source: SourceId, changes: Vec<Crossing<G>>) -> &mut Self {
+        self.crossings.push((source, changes));
         self
     }
 
@@ -125,6 +137,7 @@ impl<K, V, R, N: NodeStore<K, R, CountAndMaxStamp>> Batch<K, V, R, N> {
     pub fn is_empty(&self) -> bool {
         self.inputs.is_empty()
             && self.rows.is_empty()
+            && self.crossings.is_empty()
             && self.clock.is_none()
             && self.completions.is_empty()
             && self.removals.is_empty()

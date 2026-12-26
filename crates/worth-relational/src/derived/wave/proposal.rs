@@ -1,20 +1,20 @@
 //! A private graph's node numbers and phase stamps do not travel. Carry
-//! logical targets, exact reads, and each stage's own predicate subscriptions.
+//! logical targets and exact reads, index regions among them.
 use super::{
-    signal, Bucket, DerivedReport, DerivedState, Error, IndexSet, NodeId, Probes, RowSpace, Schema,
-    Target, Work,
+    signal, Bucket, DerivedReport, DerivedState, Error, IndexSet, NodeId, Probes, RowSpace, Target,
+    Work,
 };
-use crate::derived::subscriptions::Subscriptions;
+use crate::regions::{RowCrossing, RowRegions};
 use crate::rows::{phase_stamp, RowChange, RowKey};
 use crate::schema::Produced;
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use worth_id::Stamp;
-use worth_signal::{SettledRead, Tick};
+use worth_signal::{OutsidePhase, SettledRead, SourceId, Tick};
 
 struct Computed {
     value: Produced,
-    reads: Vec<SettledRead<RowKey>>,
+    reads: Vec<SettledRead<RowKey, RowRegions>>,
     probes: Probes,
 }
 
@@ -23,6 +23,16 @@ struct Input {
     row: RowKey,
     value: Produced,
     private: bool,
+}
+
+/// One publication the worker did not see: its rows before and after, and
+/// what it changed. `None` when that evidence is gone.
+pub(crate) type Outside<'a> = Option<(&'a RowSpace, &'a RowSpace, &'a [RowChange])>;
+
+/// An outside phase as the graph's proof asks for it.
+struct Moved {
+    crossings: Vec<(SourceId, RowCrossing)>,
+    keys: Vec<(SourceId, RowKey)>,
 }
 
 pub(crate) struct Proposal {
@@ -59,7 +69,7 @@ impl DerivedState {
         let nodes = self.finish_bucket(
             &bucket.nodes,
             report,
-            computed.iter().map(|(&id, p)| (id, p.clone())),
+            computed.iter().map(|(&id, &p)| (id, p)),
             &mut DerivedReport::default(),
             false,
         )?;
@@ -91,12 +101,15 @@ impl DerivedState {
 
     /// Run the ordinary verifier and ledger on the actual graph, including
     /// clean cutoffs. Only substitute a producer result after re-recording all
-    /// its exact dependencies. Never install slots from a speculative fork.
+    /// its exact dependencies, and only with proof that no phase of `outside`
+    /// reached a region or range it read, empty ones included. The receiving
+    /// graph's own marks say nothing about reads recorded elsewhere. Never
+    /// install slots from a speculative fork.
     pub(crate) fn accept(
         &mut self,
         bucket: &Bucket,
         roots: (&RowSpace, &IndexSet),
-        proposal: Proposal,
+        (proposal, outside): (Proposal, Vec<Outside<'_>>),
         work: &Work,
         report: &mut DerivedReport,
         canonical: bool,
@@ -104,14 +117,31 @@ impl DerivedState {
         let compute = self.computations(&bucket.nodes, roots)?;
         let clock = proposal.clock;
         let candidates = proposal.rebind(self, bucket);
+        let outside: Vec<_> = outside
+            .into_iter()
+            .map(|phase| self.moved(phase?))
+            .collect();
+        let mut clear = BTreeMap::new();
+        for (&node, part) in candidates.iter().flatten() {
+            let phases = outside.iter().map(|phase| {
+                let phase = phase.as_ref()?;
+                Some(OutsidePhase {
+                    crossings: &phase.crossings,
+                    keys: &phase.keys,
+                })
+            });
+            if let Some(proof) = self.graph.clear_reads(&part.reads, phases) {
+                clear.insert(node, (part, proof));
+            }
+        }
         let missed = AtomicBool::new(candidates.is_none());
         let (settled, records) = self
             .graph
             .settle_wave(&bucket.nodes, work, |node, reads| {
-                if let Some(part) = candidates.as_ref().and_then(|c| c.get(&node))
-                    && reads.replay_exact(clock, &part.reads)
+                if let Some((part, proof)) = clear.get(&node)
+                    && reads.replay_exact(clock, proof)
                 {
-                    return Ok((part.value.clone(), part.probes.clone()));
+                    return Ok((part.value.clone(), part.probes));
                 }
                 missed.store(true, Ordering::Relaxed);
                 compute(node, reads)
@@ -120,6 +150,23 @@ impl DerivedState {
         let nodes = self.finish_bucket(&bucket.nodes, settled, records, report, canonical)?;
         let reused = !missed.into_inner() && nodes.len() == bucket.nodes.len();
         Ok((nodes, reused))
+    }
+}
+
+impl DerivedState {
+    /// Both images of each row `outside` moved, and each key as the source's
+    /// rows are keyed. Images that cannot be read leave no evidence.
+    fn moved(
+        &self,
+        (before, after, changes): (&RowSpace, &RowSpace, &[RowChange]),
+    ) -> Option<Moved> {
+        let named: Vec<_> = changes.iter().collect();
+        let crossings = crate::indexes::crossings(&self.schema, (before, after), &named).ok()?;
+        let source = self.source;
+        Some(Moved {
+            crossings: crossings.into_iter().map(|c| (source, c)).collect(),
+            keys: changes.iter().map(|c| (source, c.key.physical())).collect(),
+        })
     }
 }
 
@@ -243,54 +290,9 @@ impl Proposal {
                     }
                     SettledRead::Range { .. }
                     | SettledRead::Row { .. }
+                    | SettledRead::Region { .. }
                     | SettledRead::Node { .. } => {}
                 }
-            }
-        }
-        true
-    }
-
-    /// Test both images of every external phase, even for moves that
-    /// cancel out. The chain's own earlier writes are checked separately.
-    pub(crate) fn reusable<'a>(
-        &self,
-        schema: &Schema,
-        writes: impl Iterator<Item = Option<(&'a RowSpace, &'a RowSpace, &'a [RowChange])>>,
-    ) -> bool {
-        let mut reads = Subscriptions::default();
-        let mut ranges = Vec::new();
-        for (&target, (_, part)) in &self.members {
-            if let Some(part) = part {
-                reads.replace(target, part.probes.watches.clone());
-                for read in &part.reads {
-                    if let SettledRead::Range { low, high, .. } = read {
-                        ranges.push(*low..=*high);
-                    }
-                }
-            }
-        }
-        for phase in writes {
-            let Some((before, after, changes)) = phase else {
-                return false;
-            };
-            // A later private write can mask an earlier external edit
-            // behind the same count and maximum stamp. Check each key.
-            if ranges
-                .iter()
-                .any(|range| changes.iter().any(|c| range.contains(&c.key.physical())))
-            {
-                return false;
-            }
-            if !reads
-                .affected(
-                    schema,
-                    (before, after),
-                    &changes.iter().collect::<Vec<_>>(),
-                    None,
-                )
-                .is_ok_and(|wake| wake.is_empty())
-            {
-                return false;
             }
         }
         true

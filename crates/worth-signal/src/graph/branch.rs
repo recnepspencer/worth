@@ -11,7 +11,7 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use worth_id::Stamp;
-use worth_ptree::{CountAndMaxStamp, NodeStore};
+use worth_ptree::{CountAndMaxStamp, NodeStore, RegionLaw};
 
 use crate::graph::dependents::Dependents;
 use crate::graph::flags::Flags;
@@ -28,11 +28,11 @@ use crate::graph::source::SourceState;
 use crate::graph::obligation::ObligationTable;
 use crate::time::Tick;
 
-pub(crate) struct Branch<K, V, R, N>
+pub(crate) struct Branch<K, V, R, N, G: RegionLaw>
 where
     N: NodeStore<K, R, CountAndMaxStamp>,
 {
-    pub(crate) slots: Paged<Slot<K, V>>,
+    pub(crate) slots: Paged<Slot<K, V, G>>,
     /// Each node's change stamps and scheduling state, apart from its slot.
     pub(super) hot: Paged<Hot>,
     /// For each node, the nodes whose last evaluation read it, once each.
@@ -43,7 +43,7 @@ where
     pub(crate) eager_marked: BTreeSet<usize>,
     /// Dirty nodes a change has reached since the last eager settlement.
     pub(super) frontier: Frontier,
-    pub(crate) sources: Vec<SourceState<K, R, N>>,
+    pub(crate) sources: Vec<SourceState<K, R, N, G>>,
     pub(crate) revision: Stamp,
     pub(crate) clock: Tick,
     pub(crate) wakes: OrderedSet<(Tick, usize)>,
@@ -53,10 +53,10 @@ where
     /// Nodes declared and not removed.
     pub(crate) live: usize,
     pub(crate) hydrated: Hydrated,
-    pub(crate) scratch: Scratch<K, V>,
+    pub(crate) scratch: Scratch<K, V, G>,
 }
 
-impl<K, V, R, N> Clone for Branch<K, V, R, N>
+impl<K, V, R, N, G: RegionLaw> Clone for Branch<K, V, R, N, G>
 where
     K: Clone,
     V: Clone,
@@ -84,7 +84,7 @@ where
     }
 }
 
-impl<K, V: Clone, R, N: NodeStore<K, R, CountAndMaxStamp>> Branch<K, V, R, N> {
+impl<K, V: Clone, R, N: NodeStore<K, R, CountAndMaxStamp>, G: RegionLaw> Branch<K, V, R, N, G> {
     pub(crate) fn new() -> Self {
         Self {
             slots: Paged::default(),
@@ -109,7 +109,7 @@ impl<K, V: Clone, R, N: NodeStore<K, R, CountAndMaxStamp>> Branch<K, V, R, N> {
 
 /// What settlement keeps from call to call. A fork starts with its own
 /// empty scratch.
-pub(crate) struct Scratch<K, V> {
+pub(crate) struct Scratch<K, V, G: RegionLaw> {
     pub(crate) seeds: Vec<usize>,
     pub(super) refreshed: Vec<usize>,
     pub(super) registration_wakes: Option<Vec<super::NodeId>>,
@@ -120,11 +120,11 @@ pub(crate) struct Scratch<K, V> {
     pub(crate) buffers: Buffers,
     /// While a settlement runs: each node as it stood before the
     /// settlement first changed it, in change order.
-    pub(crate) undo: Vec<Undo<K, V>>,
+    pub(crate) undo: Vec<Undo<K, V, G>>,
     pub(crate) journaling: bool,
 }
 
-impl<K, V> Default for Scratch<K, V> {
+impl<K, V, G: RegionLaw> Default for Scratch<K, V, G> {
     fn default() -> Self {
         Self {
             seeds: Vec::new(),
