@@ -166,7 +166,7 @@ impl AdmissionWorld for Certified {
         };
         let answer = self.jobs.verify(&lease).and_then(|token| {
             self.jobs
-                .complete_job::<SyncPurchaseOrderToErp>(token, &ack, land_sync)
+                .complete_job::<SyncPurchaseOrderToErp>(token, &ack, |d, o, _| land_sync(d, o))
         });
         if self.behaviour == Behaviour::Zombie
             && matches!(answer, Err(Error::LeaseExpired | Error::StaleAttempt))

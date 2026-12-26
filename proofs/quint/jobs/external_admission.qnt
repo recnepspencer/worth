@@ -29,6 +29,14 @@
 // refused alike: crates/worth-jobs/tests/suite/epochs.rs). Time moves in
 // ticks; a lease lives `LEASE` ticks and the trace's tick is 30 seconds.
 //
+// Heartbeats replace the signed deadline of the same live generation.
+// Cancellation immediately closes publication, including before the
+// worker acknowledges. NoCancelFence drops that check. witnessCancelled
+// exercises delivery. JobHost::{heartbeat,cancel,acknowledge_cancel} in
+// crates/worth-jobs/src/control.rs and JobRun in crates/worth-jobs/src/record/control.rs.
+// This abstracts progress to one report and overapproximates runtime by
+// allowing any number of renewals. FencedAdmission.lean checks the cap.
+// Blob contents and custody are checked by crates/worth-jobs/tests/suite/worker_control.rs.
 // Assumptions, each after the mutant that drops it:
 // - NoGenerationFence: an admission requires the lease's generation to be
 //   the job's live, unfenced attempt and the ledger's current claim.
@@ -133,7 +141,7 @@ module ExternalAdmission {
 
   type Lease = { home: int, epoch: int, gen: int, expires: int }
   // `state` is "pending", "running", "completed", "refused" or "dead".
-  type Job = { state: str, attempt: int, fenced: int, expires: int }
+  type Job = { state: str, attempt: int, fenced: int, expires: int, progress: int }
   // The ledger's claim of the job's dispatch: its generation, whether it
   // is due to be sent, and whether it is settled.
   type Claim = { gen: int, due: bool, settled: bool }
@@ -161,7 +169,7 @@ module ExternalAdmission {
   }
 
   pure val none: Lease = { home: 0, epoch: 0, gen: 0, expires: 0 }
-  pure val enqueued: Job = { state: "pending", attempt: 0, fenced: 0, expires: 0 }
+  pure val enqueued: Job = { state: "pending", attempt: 0, fenced: 0, expires: 0, progress: 0 }
   pure val fresh: Claim = { gen: 0, due: true, settled: false }
   pure val opened: St = {
     clock: 0, epoch: 1, stands: true, job: enqueued, claim: fresh,
@@ -175,7 +183,7 @@ module ExternalAdmission {
     highest: 0, staleWebhookLanded: false,
   }
 
-  pure def ended(j: Job): bool = Set("completed", "refused", "dead").contains(j.state)
+  pure def ended(j: Job): bool = Set("completed", "refused", "dead", "cancelled").contains(j.state)
   pure def call(w: St, op: str, slot: int, outcome: str): St = { ...w, op: op, slot: slot, outcome: outcome }
 
   // A claimed dispatch: `JobRun::issue` commits the attempt, then its lease
@@ -183,14 +191,15 @@ module ExternalAdmission {
   // dead and the claim fails.
   pure def dispatched(w: St): St = {
     val gen = w.claim.gen + 1
-    if (ended(w.job)) call({ ...w, claim: { ...w.claim, due: false, settled: true } }, "dispatch", 0, "ended")
+    if (w.job.state == "cancelling" and (w.clock >= w.job.expires or w.claim.due)) call({ ...w, job: { ...w.job, state: "cancelled" }, claim: { ...w.claim, due: false, settled: true } }, "probe", 0, "confirmed")
+    else if (ended(w.job)) call({ ...w, claim: { ...w.claim, due: false, settled: true } }, "dispatch", 0, "ended")
     else if (gen > MAX_ATTEMPTS)
       call({ ...w, job: { ...w.job, state: "dead" }, claim: { gen: gen, due: false, settled: true } }, "dispatch", 0, "dead")
     else {
       val lease = { home: PROD, epoch: w.epoch, gen: gen, expires: w.clock + LEASE }
       val slot = w.issued + 1
       call({ ...w,
-        job: { ...w.job, state: "running", attempt: gen, expires: lease.expires },
+        job: { ...w.job, state: "running", attempt: gen, expires: lease.expires, progress: 0 },
         claim: { gen: gen, due: false, settled: false },
         leases: if (SLOTS.contains(slot)) w.leases.set(slot, lease) else w.leases,
         issued: if (SLOTS.contains(slot)) slot else w.issued,
@@ -202,7 +211,8 @@ module ExternalAdmission {
   // A status question: an ended job settles its claim; an attempt past
   // its expiry is fenced, and only then is the job due again.
   pure def probed(w: St): St =
-    if (ended(w.job)) call({ ...w, claim: { ...w.claim, due: false, settled: true } }, "probe", 0, "confirmed")
+    if (w.job.state == "cancelling" and (w.clock >= w.job.expires or w.claim.due)) call({ ...w, job: { ...w.job, state: "cancelled" }, claim: { ...w.claim, due: false, settled: true } }, "probe", 0, "confirmed")
+    else if (ended(w.job)) call({ ...w, claim: { ...w.claim, due: false, settled: true } }, "probe", 0, "confirmed")
     else if (w.job.state == "running" and w.clock >= w.job.expires and w.job.fenced < w.job.attempt)
       call({ ...w, job: { ...w.job, fenced: w.job.attempt }, claim: { ...w.claim, due: true } }, "probe", 0, "fenced")
     else call(w, "probe", 0, "uncertain")
@@ -223,19 +233,39 @@ module ExternalAdmission {
   pure def admission(w: St, l: Lease, home: int, epoch: int, j: Job, c: Claim): str =
     if (l.home != home or (defect != "no-epoch" and l.epoch != epoch)) "lease-refused"
     else if (w.clock >= l.expires) "expired"
-    else if (ended(j)) "ended"
+    else if (ended(j) or (defect != "no-cancel" and j.state == "cancelling")) "ended"
     else if (defect != "no-generation" and or {
-      j.state != "running", j.attempt != l.gen, j.fenced >= l.gen, j.expires != l.expires,
+      not(Set("running","cancelling").contains(j.state)), j.attempt != l.gen, j.fenced >= l.gen, j.expires != l.expires,
       c.gen != l.gen, c.settled,
     }) "stale"
     else if (defect != "no-delegation" and not(w.stands)) "refused"
     else "ok"
+  pure def cancelJob(w: St): St = {
+    val newState = if (w.job.state == "pending" or w.clock >= w.job.expires or w.job.fenced >= w.job.attempt)
+      "cancelled" else "cancelling"
+    call({ ...w, job: { ...w.job, state: newState } }, "cancel", 0, "ok")
+  }
+  pure def heartbeat(w: St, slot: int, ack: bool): St = {
+    val l = w.leases.get(slot)
+    val live = { ...w.job, state: "running" }
+    val answer = admission(w,l,PROD,w.epoch,live,w.claim)
+    if (answer != "ok" or ended(w.job)) call(w,"heartbeat",slot,"denied")
+    else if (w.job.state == "cancelling")
+      if (ack) call({ ...w, job: { ...w.job, state: "cancelled" } }, "ack",slot,"ok")
+      else call(w,"heartbeat",slot,"stop")
+    else if (ack) call(w,"ack",slot,"denied")
+    else {
+      val end = w.clock + LEASE
+      call({ ...w, job: { ...w.job, expires: end, progress: 500 },
+        leases: w.leases.set(slot,{ ...l, expires: end }) }, "heartbeat",slot,"ok")
+    }
+  }
   pure def completed(w: St, slot: int): St = {
     val l = w.leases.get(slot)
     val answer = admission(w, l, PROD, w.epoch, w.job, w.claim)
     if (answer == "ok") call({ ...w,
       job: { ...w.job, state: "completed" }, landed: w.landed + 1,
-      staleLanded: w.staleLanded or l.gen < w.claim.gen,
+      staleLanded: w.staleLanded or l.gen < w.claim.gen or w.job.state == "cancelling" or l.expires != w.job.expires,
       revokedLanded: w.revokedLanded or not(w.stands),
       preRestoreLanded: w.preRestoreLanded or (w.restoredAt > 0 and l.epoch < w.restoredAt),
       foreignLanded: w.foreignLanded or l.home != PROD,
@@ -300,6 +330,9 @@ module ExternalAdmission {
       all { s.claim.due, not(s.claim.settled), s' = dispatched(s) },
       all { s.job.state == "running", not(s.claim.settled), s' = reclaimed(s) },
       all { not(s.claim.settled), s' = probed(s) },
+      all { not(ended(s.job)), s' = cancelJob(s) },
+      all { slot <= s.issued, s' = heartbeat(s,slot,false) },
+      all { slot <= s.issued, s.job.state == "cancelling", s' = heartbeat(s,slot,true) },
       s' = advanced(s),
       all { s.stands, s' = deactivated(s) },
       s' = crashed(s),
@@ -322,6 +355,7 @@ module ExternalAdmission {
   val RestoreFencesPreRestoreWorkers = restoreFencesPreRestoreWorkers(s)
   val WebhookDedupMonotonicAcrossUndo = webhookDedupMonotonicAcrossUndo(s)
   val Safe = safe(s)
+  val witnessCancelled = s.op == "heartbeat" and s.outcome == "stop" and s.job.progress == 500
 
   // The ledger claims the job again while attempt 1 still holds an
   // unexpired lease; attempt 1 comes back and is refused as stale.
@@ -356,6 +390,9 @@ module Admission {
   import ExternalAdmission(defect="none", MAX_ATTEMPTS=2, LEASE=2, SLOTS=1.to(3), WEBHOOKS=1.to(2)).*
 }
 
+module NoCancelFence {
+  import ExternalAdmission(defect="no-cancel", MAX_ATTEMPTS=2, LEASE=2, SLOTS=1.to(3), WEBHOOKS=1.to(2)).*
+}
 module NoGenerationFence {
   import ExternalAdmission(defect="no-generation", MAX_ATTEMPTS=2, LEASE=2, SLOTS=1.to(3), WEBHOOKS=1.to(2)).*
 }
@@ -618,7 +655,7 @@ module ExternalAdmissionTrace {
   // counts the intakes open and `merged` those MAIN took.
   type State = {
     op: str, slot: int, outcome: str, status: str, attempt: int, landed: int, webhooks: int,
-    intakes: int, merged: int,
+    intakes: int, merged: int, progress: int,
   }
   var model: Model::St
   var staged: Staging::St
@@ -626,12 +663,13 @@ module ExternalAdmissionTrace {
 
   pure def observe(w: Model::St, q: Staging::St, o: State): State = { ...o,
     outcome: if (Set("stagedComplete", "approve", "land", "reject").contains(o.op)) q.outcome else w.outcome,
+    progress: if (w.job.state == "running") w.job.progress else 0,
     status: w.job.state, attempt: w.job.attempt, landed: w.landed,
     webhooks: w.onMain.size(), intakes: q.open.size(), merged: q.merged.size(),
   }
   pure val opening: State = {
     op: "enqueue", slot: 0, outcome: "ok", status: "pending", attempt: 0, landed: 0, webhooks: 0,
-    intakes: 0, merged: 0,
+    intakes: 0, merged: 0, progress: 0,
   }
   action start = all {
     model' = Model::opened, staged' = Staging::opened,
@@ -643,6 +681,9 @@ module ExternalAdmissionTrace {
     val after = if (o.op == "enqueue") { ...Model::opened, clock: model.clock, epoch: model.epoch }
       else if (o.op == "dispatch") Model::dispatched(model)
       else if (o.op == "expire") Model::dispatched(Model::probed(Model::advanced(Model::advanced(model))))
+      else if (o.op == "heartbeat") Model::heartbeat(model,o.slot,false)
+      else if (o.op == "ack") Model::heartbeat(model,o.slot,true)
+      else if (o.op == "cancel") Model::cancelJob(model)
       else if (o.op == "advance") Model::advanced(model)
       else if (o.op == "deactivate") Model::deactivated(model)
       else if (o.op == "crash") Model::crashed(model)

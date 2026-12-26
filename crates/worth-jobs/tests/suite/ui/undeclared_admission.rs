@@ -43,7 +43,7 @@ impl WorthJob for Render {
 
 fn admit(jobs: &JobHost<Desk>, lease: SignedJobLease) -> Result<(), Error> {
     let token = jobs.verify(&lease)?;
-    jobs.complete_job::<Render>(token, &Pages { pages: 1 }, |_, _| Ok(()))?;
+    jobs.complete_job::<Render>(token, &Pages { pages: 1 }, |_, _,_| Ok(()))?;
     Ok(())
 }
 

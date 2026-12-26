@@ -161,10 +161,10 @@ const OUT: RenderOutput = RenderOutput { pages: 2 };
 
 /// How an admission of `lease` answers, as the Lean model numbers it.
 fn verdict(w: &World, lease: &SignedJobLease) -> Test<u8> {
-    let answer = w
-        .jobs
-        .verify(lease)
-        .and_then(|token| w.jobs.complete_job::<Render>(token, &OUT, attach));
+    let answer = w.jobs.verify(lease).and_then(|token| {
+        w.jobs
+            .complete_job::<Render>(token, &OUT, |d, o, _| attach(d, o))
+    });
     Ok(match answer {
         Ok(_) => 1,
         Err(Error::LeaseRefused) => 2,
@@ -190,10 +190,10 @@ fn a_lease_is_admitted_as_the_lean_model_admits_it() -> Test {
     // The live attempt's lease and the one it superseded.
     let w = World::new()?;
     let (mut worker, leases) = w.worker()?;
-    w.request(1, w.workload())?;
+    let job = w.request(1, w.workload())?;
     worker.drain_due()?;
     let first = leases.try_recv()?.lease;
-    w.pump(&mut worker, LEASE + Duration::from_secs(62))?;
+    w.pump_to_retry(&mut worker, job, LEASE + Duration::from_secs(62))?;
     let second = leases.try_recv()?.lease;
     let superseded = verdict(&w, &first)?;
     let live = verdict(&w, &second)?;
@@ -207,6 +207,51 @@ fn a_lease_is_admitted_as_the_lean_model_admits_it() -> Test {
     assert_eq!(
         vec![live, superseded, reopened, expired],
         lean_vector(FENCED, "fencedVector")?
+    );
+    Ok(())
+}
+
+#[test]
+fn renewal_replaces_the_deadline_and_stops_at_the_lean_ceiling() -> Test {
+    use super::worker_control::Export;
+    use worth_jobs::Heartbeat;
+    let s = super::staging_world::Staging::new()?;
+    let leases = s.leases::<Export>(&[1, 2], s.w.workload())?;
+    let [a, b] = leases.as_slice() else {
+        return Err("two leases".into());
+    };
+    let jobs = &s.w.jobs;
+    let old = jobs.verify(a)?;
+    s.w.advance(Duration::from_secs(45))?;
+    let Heartbeat::Renewed(lease) = jobs.heartbeat(&old, None)? else {
+        return Err("cancel".into());
+    };
+    let stale = u8::from(jobs.heartbeat(&old, None).is_ok());
+    let check = |lease: &SignedJobLease| -> Test<u8> {
+        let token = jobs.verify(lease)?;
+        Ok(match jobs.upload::<Export>(&token, b"sample") {
+            Ok(_) => 1,
+            Err(Error::StaleAttempt) => 4,
+            Err(Error::LeaseExpired) => 3,
+            Err(e) => return Err(e.into()),
+        })
+    };
+    let replaced = check(a)?;
+    let b = jobs.verify(b)?;
+    let Heartbeat::Renewed(other) = jobs.heartbeat(&b, None)? else {
+        return Err("cancel".into());
+    };
+    s.w.advance(Duration::from_secs(25))?;
+    let live = check(&lease)?;
+    jobs.cancel(s.w.people.ana, b.job())?;
+    let stop = u8::from(matches!(
+        jobs.heartbeat(&jobs.verify(&other)?, None)?,
+        Heartbeat::Renewed(_)
+    ));
+    s.w.advance(Duration::from_secs(20))?;
+    assert_eq!(
+        vec![replaced, live, check(&lease)?, stale, stop],
+        lean_vector(FENCED, "renewalVector")?
     );
     Ok(())
 }

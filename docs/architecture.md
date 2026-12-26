@@ -232,6 +232,23 @@ its recorded target. The Quint model in
 `proofs/quint/jobs/external_admission.qnt` checks quarantine and quorum
 for a single target. Rust integration tests check target selection.
 
+Each heartbeat reads the same claim generation and authority in the
+transaction replacing the job deadline and progress. Only a timely
+answer to the current probe that confirms a live lease defers the next
+question without spending the unanswered-probe budget. The retry cap and
+the observed lease expiry bound that deferral. A cancellation request
+closes admission immediately and leaves a running worker its existing
+deadline to acknowledge. The next expired probe settles cancellation.
+
+Binary results use the session upload plane. A worker receives a handle
+resolved only against the current attempt's bounded set of custody
+tickets. The admission transaction checks its attachments against that
+set and releases unused tickets. Fencing, cancellation and refusal retire
+unspent tickets with the job record. Storage collection reclaims unreachable
+chunks. Interrupted uploads that never registered still have the ordinary
+custody deadline. Recovery advances the epoch, so a reopened host cannot
+accept an old worker's signed lease.
+
 Remote capability plugins enter a home through `PluginHost` alone. A
 `PluginManifest` names the plugin's id, hybrid key, one purpose, its least
 grants, the effect lanes it serves, the webhook providers it owns and where

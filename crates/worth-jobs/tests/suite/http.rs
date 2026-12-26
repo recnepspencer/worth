@@ -24,12 +24,15 @@ impl HttpAuthenticator for Nobody {
 
 fn server(w: &World) -> Test<WorthHttpServer<Desk>> {
     let mut routes = WorthHttpRouter::<Desk>::new();
-    let completions = w.jobs.completions().kind::<Render>(attach)?;
+    let completions = w
+        .jobs
+        .completions()
+        .kind::<Render>(|d, o, _| attach(d, o))?;
     assert!(matches!(
         w.jobs
             .completions()
-            .kind::<Render>(attach)?
-            .kind::<Render>(attach),
+            .kind::<Render>(|d, o, _| attach(d, o))?
+            .kind::<Render>(|d, o, _| attach(d, o)),
         Err(Error::InvalidConfig)
     ));
     completions.mount(&mut routes)?;

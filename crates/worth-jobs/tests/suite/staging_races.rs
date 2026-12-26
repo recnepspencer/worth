@@ -28,7 +28,7 @@ where
     let (runs, raced) = (Cell::new(0), RefCell::new(None));
     let answer = s.w.jobs.verify(lease).and_then(|token| {
         s.w.jobs
-            .complete_job::<K>(token, &RenderOutput { pages }, |d, out| {
+            .complete_job::<K>(token, &RenderOutput { pages }, |d, out, _| {
                 runs.set(runs.get() + 1);
                 if runs.get() == 1 {
                     *raced.borrow_mut() = Some(race());

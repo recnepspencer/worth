@@ -17,6 +17,11 @@ const RUNNING: u64 = 1;
 const COMPLETED: u64 = 2;
 const REFUSED: u64 = 3;
 const DEAD: u64 = 4;
+const CANCELLING: u64 = 5;
+const CANCELLED: u64 = 6;
+
+mod control;
+pub(crate) mod uploads;
 
 /// One job, as the home keeps it. List it among the program's records.
 #[derive(Clone, Debug, Eq, PartialEq, WorthRecord)]
@@ -25,6 +30,11 @@ pub struct JobRun {
     job: InlineBytes<32>,
     origin: u64,
     ordinal: u64,
+    requester: InlineBytes<16>,
+    runtime: u64,
+    until: Timestamp,
+    progress: u64,
+    pub(crate) uploads: InlineBytes<1024>,
     destination: u64,
     operation: u64,
     /// The digest of the encoded input.
@@ -95,17 +105,36 @@ pub enum JobStatus {
     /// Enqueued; no attempt has been issued a lease.
     Pending,
     /// Attempt `attempt` holds the live lease.
-    Running { attempt: u64 },
+    Running {
+        attempt: u64,
+        progress: crate::JobProgress,
+    },
+    /// No further writes or extensions. Waiting for acknowledgement or expiry.
+    Cancelling {
+        attempt: u64,
+    },
+    Cancelled {
+        attempt: u64,
+    },
     /// Attempt `attempt`'s result landed on the origin.
-    Completed { attempt: u64 },
+    Completed {
+        attempt: u64,
+    },
     /// Attempt `attempt`'s result landed on intake branch `branch`, where
     /// it waits to be merged into the origin or rejected.
-    Quarantined { attempt: u64, branch: BranchId },
+    Quarantined {
+        attempt: u64,
+        branch: BranchId,
+    },
     /// The origin or dispatch was withdrawn, or authority failed. No result landed.
-    RefusedAuthority { attempt: u64 },
+    RefusedAuthority {
+        attempt: u64,
+    },
     /// Every attempt or question allowed was spent; inspect `effect_id`
     /// in the home's dead letters.
-    DeadLettered { effect_id: u64 },
+    DeadLettered {
+        effect_id: u64,
+    },
 }
 
 /// What one live attempt is checked against.
@@ -117,12 +146,19 @@ pub(crate) struct Attempt {
 impl JobRun {
     pub(crate) fn pending<J: WorthJob>(
         job: JobId,
-        (origin, ordinal): (BranchId, u64),
+        (origin, ordinal, requester): (BranchId, u64, EntityId),
         input: &[u8],
         authority: JobAuthority,
         lease: u64,
         max_attempts: u32,
     ) -> Result<Self, Error> {
+        let runtime = Timestamp::whole_micros(J::MAX_RUNTIME).map_err(|_| Error::InvalidConfig)?;
+        if runtime < lease
+            || runtime > 86_400_000_000
+            || J::MAX_BLOB_BYTES > crate::MAX_UPLOAD_BYTES
+        {
+            return Err(Error::InvalidConfig);
+        }
         let digest = Derivation::new(Domain::Effect)
             .fixed(b"worth.jobs.input\0")
             .fixed(input)
@@ -138,6 +174,11 @@ impl JobRun {
             job: InlineBytes::new(job.to_bytes())?,
             origin: origin.get(),
             ordinal,
+            requester: InlineBytes::new(requester.to_le_bytes())?,
+            runtime,
+            until: Timestamp::from_unix_micros(0),
+            progress: 0,
+            uploads: InlineBytes::new([])?,
             destination: J::DESTINATION,
             operation: J::OPERATION,
             input: InlineBytes::new(digest)?,
@@ -182,15 +223,22 @@ impl JobRun {
     }
 
     pub(crate) fn is_ended(&self) -> bool {
-        matches!(self.state, COMPLETED | REFUSED | DEAD)
+        matches!(self.state, COMPLETED | REFUSED | DEAD | CANCELLED)
     }
 
     /// Refuses unless `attempt` holds the job's live, unfenced lease.
     pub(crate) fn require_live(&self, attempt: &Attempt) -> Result<(), Error> {
+        if self.state == CANCELLING {
+            return Err(Error::JobEnded);
+        }
+        self.require_attempt(attempt)
+    }
+
+    pub(crate) fn require_attempt(&self, attempt: &Attempt) -> Result<(), Error> {
         if self.is_ended() {
             return Err(Error::JobEnded);
         }
-        let live = self.state == RUNNING
+        let live = matches!(self.state, RUNNING | CANCELLING)
             && self.attempt == attempt.generation
             && self.fenced < attempt.generation
             && self.expires_at == attempt.expires_at;
@@ -219,6 +267,14 @@ impl JobRun {
         if self.is_ended() {
             return Ok(Issued::Ended);
         }
+        if self.state == CANCELLING {
+            self.state = CANCELLED;
+            return Ok(Issued::Ended);
+        }
+        self.progress = 0;
+        self.until = now
+            .checked_add_whole_micros(Duration::from_micros(self.runtime))
+            .map_err(|_| Error::InvalidConfig)?;
         self.effect = effect;
         if generation > self.max_attempts {
             self.state = DEAD;
@@ -237,13 +293,20 @@ impl JobRun {
     /// generation first when its lease has expired.
     pub(crate) fn probe(&mut self, generation: u64, now: Timestamp) -> Probed {
         match self.state {
-            COMPLETED | REFUSED | DEAD => Probed::Ended,
-            RUNNING if self.attempt == generation && now < self.expires_at => Probed::Live,
+            COMPLETED | REFUSED | DEAD | CANCELLED => Probed::Ended,
+            CANCELLING if now >= self.expires_at => {
+                self.state = CANCELLED;
+                Probed::Ended
+            }
+            CANCELLING => Probed::Live(self.expires_at),
+            RUNNING if self.attempt == generation && now < self.expires_at => {
+                Probed::Live(self.expires_at)
+            }
             RUNNING if self.attempt == generation => {
                 self.fenced = self.fenced.max(generation);
                 Probed::Closed
             }
-            RUNNING if self.attempt > generation => Probed::Live,
+            RUNNING if self.attempt > generation => Probed::Live(self.expires_at),
             _ => Probed::Closed,
         }
     }
@@ -255,6 +318,7 @@ impl JobRun {
         result: [u8; 32],
         intake: Option<BranchId>,
     ) -> Result<(), Error> {
+        self.uploads = InlineBytes::new([])?;
         self.result = Some(InlineBytes::new(result)?);
         self.intake = intake.map(BranchId::get);
         self.state = COMPLETED;
@@ -280,7 +344,16 @@ impl JobRun {
     pub(crate) fn status(&self) -> JobStatus {
         match self.state {
             PENDING => JobStatus::Pending,
+            CANCELLING => JobStatus::Cancelling {
+                attempt: self.attempt,
+            },
+            CANCELLED => JobStatus::Cancelled {
+                attempt: self.attempt,
+            },
             RUNNING => JobStatus::Running {
+                progress: crate::JobProgress {
+                    basis_points: self.progress,
+                },
                 attempt: self.attempt,
             },
             COMPLETED => match self.intake() {
@@ -314,48 +387,11 @@ pub(crate) enum Probed {
     /// The job ended: its result landed or was refused.
     Ended,
     /// The attempt still holds an unexpired lease.
-    Live,
+    Live(Timestamp),
     /// No lease through the probed generation can land any more.
     Closed,
 }
 
-fn entity(bytes: &[u8]) -> Result<EntityId, Error> {
-    let bytes: [u8; EntityId::WIRE_BYTES] = bytes.try_into().map_err(|_| Error::UnknownJob)?;
-    Ok(EntityId::from_le_bytes(bytes))
-}
-
-pub(crate) fn encode_target(target: GrantTarget) -> Vec<u8> {
-    let (tag, body) = match target {
-        GrantTarget::Entity(entity) => (0, entity.to_le_bytes()),
-        GrantTarget::Scope(scope) => (1, word(scope.get())),
-        GrantTarget::Branch(branch) => (2, word(branch.get())),
-    };
-    [&[tag][..], &body].concat()
-}
-
-fn word(value: u64) -> [u8; 16] {
-    let mut bytes = [0; 16];
-    for (slot, byte) in bytes.iter_mut().zip(value.to_le_bytes()) {
-        *slot = byte;
-    }
-    bytes
-}
-
-pub(crate) fn decode_target(bytes: &[u8]) -> Result<GrantTarget, Error> {
-    let Some((&tag, body)) = bytes.split_first() else {
-        return Err(Error::UnknownJob);
-    };
-    let low = || -> Result<u64, Error> {
-        let low: [u8; 8] = body
-            .get(..8)
-            .and_then(|b| b.try_into().ok())
-            .ok_or(Error::UnknownJob)?;
-        Ok(u64::from_le_bytes(low))
-    };
-    Ok(match tag {
-        0 => GrantTarget::Entity(entity(body)?),
-        1 => GrantTarget::Scope(ScopeKey::__from_raw_storage(low()?)),
-        2 => GrantTarget::Branch(BranchId::new(low()?)),
-        _ => return Err(Error::UnknownJob),
-    })
-}
+mod target;
+use target::entity;
+pub(crate) use target::{decode_target, encode_target};

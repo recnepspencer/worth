@@ -48,7 +48,7 @@ fn attach(_: &mut Draft<'_, Desk, Attach>, _: &Pages) -> Result<(), Error> {
 
 fn admit(jobs: &JobHost<Desk>, lease: SignedJobLease) -> Result<(), Error> {
     let token = jobs.verify(&lease)?;
-    jobs.complete_job::<Render>(token, &Pages { pages: 1 }, attach)?;
+    jobs.complete_job::<Render>(token, &Pages { pages: 1 }, |d,o,_| attach(d,o))?;
     Ok(())
 }
 

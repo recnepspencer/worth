@@ -61,6 +61,9 @@ fn resumed_question() -> Vec<Observation> {
         .unwrap();
     bench.observe("delete", 0, 0, 0);
     bench.asked(owner, "held");
+    // The two live answers neither spend nor replenish the last question.
+    bench.asked(owner, "live");
+    bench.asked(owner, "live");
     bench.asked(owner, "exhausted");
     bench.home().resume_probe(bench.id(owner), 1).unwrap();
     bench.observe("resume", owner, 0, 0);

@@ -34,7 +34,7 @@ impl<P: JobProgram> Inner<P> {
         &self,
         policy: StagingPolicy,
         fence: Fence<'_>,
-        admit: &mut impl FnMut(&mut Draft<'_, P, J::Admit>) -> Result<(), Error>,
+        admit: &mut impl FnMut(&mut Draft<'_, P, J::Admit>, &JobRun) -> Result<(), Error>,
     ) -> Result<JobAdmission, Error>
     where
         P: Declares<Action, J::Admit>,
@@ -91,7 +91,7 @@ impl<P: JobProgram> Inner<P> {
         &self,
         (token, (attempt, authority), digest): Fence<'_>,
         intake: &Intake,
-        admit: &mut impl FnMut(&mut Draft<'_, P, J::Admit>) -> Result<(), Error>,
+        admit: &mut impl FnMut(&mut Draft<'_, P, J::Admit>, &JobRun) -> Result<(), Error>,
     ) -> Result<(), Error>
     where
         P: Declares<Action, J::Admit>,
@@ -105,9 +105,9 @@ impl<P: JobProgram> Inner<P> {
             let agent = token.agent();
             session
                 .try_act_expected::<J::Admit, _, Error>(expected, agent, None, |d| {
-                    if opened(d, token, (attempt, authority), digest)?.is_some() {
+                    if let Some(run) = opened(d, token, (attempt, authority), digest)? {
                         d.require_grant_stands(intake.agent, on, intake.grant, purpose)?;
-                        admit(d)?;
+                        admit(d, &run)?;
                     }
                     Ok(())
                 })
@@ -131,11 +131,17 @@ impl<P: JobProgram> Inner<P> {
                 return Ok::<_, Error>(false);
             }
             run.require_live(attempt)?;
-            d.require_current_effect(token.effect(), run.origin(), token.agent(), token.purpose())?;
+            token.require_generation(d.require_current_effect(
+                token.effect(),
+                run.origin(),
+                token.agent(),
+                token.purpose(),
+            )?)?;
             if let JobAuthority::Delegated { grant, target, .. } = authority {
                 d.require_grant_stands(token.agent(), target, grant, Some(token.purpose()))?;
             }
             d.require_grant_stands(intake.agent, on, intake.grant, Some(token.purpose()))?;
+            run.release_uploads(d)?;
             run.complete(digest, Some(intake.branch))?;
             d.put_record(run)?;
             Ok(true)

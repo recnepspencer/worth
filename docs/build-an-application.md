@@ -3071,6 +3071,52 @@ When `MAIN` already forbids direct writes, fork a feature first. Enqueue
 there, complete into an intake and land it on that feature. Then review
 and merge the feature into `MAIN` under its existing protection.
 
+### Renew a worker lease and publish a large result
+
+Choose `JobOptions::timeout` as the interval a worker can go silent
+(up to 15 minutes). Each attempt has a separate `WorthJob::MAX_RUNTIME`
+(default 12 hours, at most 24 hours). The worker calls
+`jobs.heartbeat(&token, Some(JobProgress { basis_points: 3500 }))?`
+before expiry. Use `None` to leave progress unchanged. On
+`Heartbeat::Renewed(signed)`, replace the lease and verify the new token.
+Serialize heartbeat, upload and completion calls. The old deadline stops
+working when the new one commits, even if the reply gets lost. A lost
+lease recovers through expiry and reissue. `JobStatus::Running` reports
+one value from 0 through 10,000, monotone within this attempt.
+
+The trusted host passes the authenticated requester's principal to
+`jobs.cancel(requester, job)?`. Only the original requester with current
+branch access can cancel. A pending job ends immediately. A running job
+enters `Cancelling`, refuses publication and answers the next heartbeat
+with `Heartbeat::Cancelling`. Stop work and call
+`jobs.acknowledge_cancel(&token)?`. If the worker disappears, the first
+probe at or after expiry ends the job without another dispatch.
+
+For binary results, set `WorthJob::MAX_BLOB_BYTES` on the job kind
+(default zero, maximum 64 MiB). Call
+`let (blob, charges) = jobs.upload::<Solve>(&token, &bytes)?;`
+for each object, up to 16 per attempt. Keep the returned `JobBlob` in
+the small `Solve::Output` descriptor. The admission callback receives
+the draft, output and the attempt's tickets. For example,
+
+```rust,ignore
+jobs.complete_job::<Solve>(token, &output, |draft, output, tickets| {
+    let row = draft.insert(ResultRow { data: None })?;
+    draft.attach_blob(row, ResultRow::DATA, tickets.resolve(output.blob)?)?;
+    Ok(())
+})?;
+```
+
+Mount `jobs.completions().kind::<Solve>(admit)?.mount(&mut router)?`.
+For remote workers, raise `HttpLimits::max_body_bytes` to at least the
+largest upload plus 8194 bytes. POST binary data to `/jobs/blob` with a
+two-byte big-endian lease length followed by the signed lease and raw
+payload. Decode the response as a `JobBlob` column. POST a `JobHeartbeat`
+column to `/jobs/heartbeat`. A successful reply carries the raw replacement
+lease or an empty body to request a stop. Set `acknowledge_cancel` on the
+final heartbeat after stopping. The acknowledgement also returns an empty
+success. `/jobs/complete` retains its 1 MiB limit including framing.
+
 ### Quarantine AI and bulk intake on staging branches
 
 Declare `AdmissionMode::StagingBranch` to keep a job result on a separate

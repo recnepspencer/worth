@@ -66,6 +66,8 @@ MUTANTS: list[tuple[str, str, str, str]] = [
     ("an expired attempt's probe fences nothing", F,
      "then { run with fenced := max run.fenced g } else run",
      "then run else run"),
+    ("a stale lease renews", F, "if admits h r l now then", "if true then"),
+    ("a renewal ignores the ceiling", F, "(min cap (now + span))", "(now + span)"),
     ("an expired lease is admitted", F,
      "  verify host lease && decide (now < lease.expiresAt) && requireLive run lease",
      "  verify host lease && requireLive run lease"),

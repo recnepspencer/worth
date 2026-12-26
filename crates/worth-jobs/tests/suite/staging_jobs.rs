@@ -103,7 +103,7 @@ fn an_edit_racing_on_main_surfaces_as_a_field_conflict_and_lands_only_resolved()
     let admitted = s.w.jobs.complete_job::<Import>(
         s.w.jobs.verify(&lease)?,
         &super::world::RenderOutput { pages: 7 },
-        |d, out| Ok(d.set(row, Rendering::PAGES, out.pages)?),
+        |d, out, _| Ok(d.set(row, Rendering::PAGES, out.pages)?),
     )?;
     let intake = admitted.intake.ok_or("staged")?;
     let ana = s.w.people.ana;

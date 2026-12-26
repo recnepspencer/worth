@@ -10,7 +10,7 @@ use worth_value::{Timestamp, Value};
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct EffectRetry {
     base: u64,
-    cap: u64,
+    pub(super) cap: u64,
     pub(crate) sends: u32,
     pub(crate) probes: u32,
     pub(crate) lease: u64,

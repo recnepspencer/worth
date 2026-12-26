@@ -63,8 +63,19 @@ impl Dispatch<'_> {
 pub struct Probe<'a> {
     pin: &'a EffectPin,
     intent: &'a EffectIntent,
+    live: Cell<Option<Timestamp>>,
 }
 impl Probe<'_> {
+    /// Report positive evidence of a lease through this generation. Only
+    /// an exact, timely uncertain reply can defer the next question.
+    pub fn live_until(&self, end: Timestamp) {
+        self.live.set(Some(end));
+    }
+
+    pub(crate) fn observed_deadline(&self) -> Option<Timestamp> {
+        self.live.get()
+    }
+
     /// The branch that emitted the effect being reconciled.
     pub fn origin(&self) -> BranchId {
         self.pin.branch
@@ -184,6 +195,7 @@ impl<'a> Dispatch<'a> {
             invoke(ProviderCall::Probe(Probe {
                 pin: &pin,
                 intent: row.intent(),
+                live: Cell::new(None),
             }))?;
         } else {
             invoke(ProviderCall::Send(

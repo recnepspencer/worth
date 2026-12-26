@@ -31,7 +31,7 @@ const COMPILE_FAIL_CASES: [CompileFailCase; 4] = [
         expected_snippets: &[
             "cannot construct `JobLeaseToken` with struct literal syntax due to private fields",
             "private field",
-            "`home`, `epoch`, `agent`, `purpose`, `kind` and `expires_at`",
+            "`issuer`, `epoch`, `agent`, `purpose`, `kind` and `expires_at`",
         ],
     },
     CompileFailCase {

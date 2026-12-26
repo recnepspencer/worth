@@ -1,5 +1,5 @@
 //! Conformance with `proofs/quint/jobs/external_admission.qnt`. One script
-//! drives a real home and jobs host through two jobs: a workload's, whose
+//! drives a real home and jobs host through three jobs, including a renewed then cancelled solve: a workload's, whose
 //! lease expires and is reissued, whose zombie and pre-crash workers come
 //! back, and whose live attempt lands; then a delegated one, whose grantor
 //! is deactivated mid-flight; then a shop's billing webhooks, repeated,
@@ -28,6 +28,7 @@ const OUT: RenderOutput = RenderOutput { pages: 4 };
 
 #[derive(Clone, Copy)]
 enum Agent {
+    Cancelled,
     Workload,
     Delegated,
 }
@@ -45,6 +46,9 @@ enum Call {
     Deactivate,
     Crash,
     Complete(usize),
+    Heartbeat,
+    Cancel,
+    Ack,
     /// The billing provider delivers webhook `n`, sequence `n` of one
     /// invoice.
     Webhook(usize),
@@ -70,7 +74,15 @@ enum Staged {
     Reject(u64),
 }
 
-const SCRIPT: [Call; 32] = [
+const SCRIPT: [Call; 40] = [
+    Call::Enqueue(Agent::Cancelled),
+    Call::Dispatch,
+    Call::Advance,
+    Call::Heartbeat,
+    Call::Cancel,
+    Call::Heartbeat,
+    Call::Complete(1),
+    Call::Ack,
     Call::Enqueue(Agent::Workload),
     Call::Dispatch,
     Call::Advance,
@@ -126,61 +138,8 @@ fn outcome<T>(answer: Result<T, Error>) -> Test<&'static str> {
     })
 }
 
-/// The shop whose billing webhooks the script delivers.
-struct Inbox {
-    shop: webhook_world::World,
-    mount: WebhookMount<Shop, Billing, HmacVerifier>,
-    keys: Vec<(usize, InboxKey)>,
-}
-
-impl Inbox {
-    fn new() -> Test<Self> {
-        let shop = webhook_world::World::new()?;
-        let mount = shop.billing(shop.hmac(SECRET, None)?)?;
-        Ok(Self {
-            shop,
-            mount,
-            keys: Vec::new(),
-        })
-    }
-
-    fn deliver(&mut self, n: usize) -> Test<&'static str> {
-        let seq = u64::try_from(n)?;
-        let body = paid(1, seq)?;
-        let sent = signed(SECRET, &format!("inv1_seq{n}"), self.shop.seconds()?, &body)?;
-        let receipt = self.mount.receive(&sent, &body)?;
-        self.keys.push((n, receipt.key));
-        Ok(match receipt.status {
-            InboxStatus::Accepted => "ok",
-            InboxStatus::Deduplicated => "dedup",
-            other @ (InboxStatus::Superseded { .. }
-            | InboxStatus::Admitted { .. }
-            | InboxStatus::Quarantined { .. }
-            | InboxStatus::Rejected { .. }) => {
-                return Err(format!("a delivery answered {other:?}").into())
-            }
-        })
-    }
-
-    fn admit(&self, n: usize) -> Test<&'static str> {
-        let key = self
-            .keys
-            .iter()
-            .find(|(m, _)| *m == n)
-            .ok_or("no delivery")?
-            .1;
-        Ok(match self.mount.admit(key)? {
-            InboxStatus::Admitted { .. } => "admitted",
-            InboxStatus::Superseded { .. } => "superseded",
-            other @ (InboxStatus::Accepted
-            | InboxStatus::Deduplicated
-            | InboxStatus::Quarantined { .. }
-            | InboxStatus::Rejected { .. }) => {
-                return Err(format!("an admission answered {other:?}").into())
-            }
-        })
-    }
-}
+mod inbox;
+use inbox::Inbox;
 
 /// The quarantined desk whose staged jobs the script completes.
 struct Quarantine {
@@ -262,6 +221,7 @@ impl Bench {
                 let w = self.w()?;
                 // Each job renders its own quote: a job is its input.
                 let (quote, authority) = match agent {
+                    Agent::Cancelled => (3, w.workload()),
                     Agent::Workload => (1, w.workload()),
                     Agent::Delegated => (2, w.delegated()),
                 };
@@ -293,13 +253,37 @@ impl Bench {
                 self.world = Some(world);
                 ("crash", 0, "ok")
             }
+            Call::Cancel => {
+                let w = self.w()?;
+                w.jobs.cancel(w.people.ana, self.job.ok_or("job")?)?;
+                ("cancel", 0, "ok")
+            }
+            Call::Heartbeat | Call::Ack => {
+                let w = self.w()?;
+                let token = w.jobs.verify(&self.leases.first().ok_or("lease")?.lease)?;
+                if matches!(call, Call::Ack) {
+                    w.jobs.acknowledge_cancel(&token)?;
+                    ("ack", 1, "ok")
+                } else {
+                    match w
+                        .jobs
+                        .heartbeat(&token, Some(worth_jobs::JobProgress { basis_points: 500 }))?
+                    {
+                        worth_jobs::Heartbeat::Renewed(lease) => {
+                            self.leases.first_mut().ok_or("lease")?.lease = lease;
+                            ("heartbeat", 1, "ok")
+                        }
+                        worth_jobs::Heartbeat::Cancelling => ("heartbeat", 1, "stop"),
+                    }
+                }
+            }
             Call::Complete(slot) => {
                 let w = self.w()?;
                 let leased = self.leases.get(slot - 1).ok_or("no such lease")?;
-                let answer = w
-                    .jobs
-                    .verify(&leased.lease)
-                    .and_then(|token| w.jobs.complete_job::<Render>(token, &OUT, attach));
+                let answer = w.jobs.verify(&leased.lease).and_then(|token| {
+                    w.jobs
+                        .complete_job::<Render>(token, &OUT, |d, o, _| attach(d, o))
+                });
                 ("complete", slot, outcome(answer)?)
             }
             Call::Webhook(n) => ("webhook", n, self.inbox.deliver(n)?),
@@ -315,9 +299,17 @@ impl Bench {
 
     fn observe(&mut self, op: &str, slot: usize, done: &str) -> Test {
         let w = self.w()?;
-        let (status, attempt) = match w.jobs.status(self.job.ok_or("no job")?)? {
+        let current = w.jobs.status(self.job.ok_or("no job")?)?;
+        let progress = if let JobStatus::Running { progress, .. } = current {
+            usize::try_from(progress.basis_points)?
+        } else {
+            0
+        };
+        let (status, attempt) = match current {
             JobStatus::Pending => ("pending", 0),
-            JobStatus::Running { attempt } => ("running", attempt),
+            JobStatus::Cancelling { attempt } => ("cancelling", attempt),
+            JobStatus::Cancelled { attempt } => ("cancelled", attempt),
+            JobStatus::Running { attempt, .. } => ("running", attempt),
             JobStatus::Completed { attempt } => ("completed", attempt),
             JobStatus::Quarantined { attempt, .. } => ("quarantined", attempt),
             JobStatus::RefusedAuthority { attempt } => ("refused", attempt),
@@ -329,6 +321,7 @@ impl Bench {
             ("slot", int(slot)),
             ("outcome", string(done)),
             ("status", string(status)),
+            ("progress", int(progress)),
             ("attempt", int(usize::try_from(attempt)?)),
             ("landed", int(landed)),
             ("webhooks", int(self.inbox.shop.payments()?.len())),

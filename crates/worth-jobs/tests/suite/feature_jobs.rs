@@ -74,12 +74,18 @@ fn only_an_authorized_feature_dispatches_and_its_reissued_lease_writes_there() -
     assert!(matches!(s.w.jobs.verify(&first), Err(Error::LeaseRefused)));
     assert!(matches!(
         s.w.jobs
-            .complete_job::<Render>(token, &RenderOutput { pages: 3 }, attach),
+            .complete_job::<Render>(token, &RenderOutput { pages: 3 }, |d, o, _| attach(d, o)),
         Err(Error::LeaseRefused)
     ));
-    assert_eq!(s.status(job)?, JobStatus::Running { attempt: 1 });
+    assert_eq!(
+        s.status(job)?,
+        JobStatus::Running {
+            attempt: 1,
+            progress: Default::default()
+        }
+    );
     let (mut worker, rx) = s.worker::<Render>()?;
-    s.w.pump(&mut worker, LEASE + Duration::from_secs(62))?;
+    s.w.pump_to_retry(&mut worker, job, LEASE + Duration::from_secs(62))?;
     let second = rx.try_recv()?;
     let token = s.w.jobs.verify(&second)?;
     assert_eq!(
@@ -140,6 +146,15 @@ fn lost_access_and_deletion_refuse_identically_even_after_name_reuse() -> Test {
             deny(&s, branch)?;
             branch
         };
+        let token = s.w.jobs.verify(&signed)?;
+        assert!(matches!(
+            s.w.jobs.heartbeat(&token, None),
+            Err(Error::RefusedAuthority)
+        ));
+        assert!(matches!(
+            s.w.jobs.upload::<Render>(&token, b"lost"),
+            Err(Error::RefusedAuthority)
+        ));
         let result = s.complete::<Render>(&signed, 8);
         assert!(matches!(result, Err(Error::RefusedAuthority)), "{result:?}");
         assert!(s.pages_on(current)?.is_empty());
@@ -227,11 +242,23 @@ fn deleted_job(issued: bool) -> Test {
             .first()
             .ok_or("missing dispatch")?
             .id();
-    if issued {
+    let active = if issued {
         worker.drain_due()?;
-        rx.try_recv()?;
-    }
+        Some(s.w.jobs.verify(&rx.try_recv()?)?)
+    } else {
+        None
+    };
     s.session(s.w.people.ana)?.branches().delete("feature")?;
+    if let Some(token) = active {
+        assert!(matches!(
+            s.w.jobs.heartbeat(&token, None),
+            Err(Error::RefusedAuthority)
+        ));
+        assert!(matches!(
+            s.w.jobs.upload::<Render>(&token, b"withdrawn"),
+            Err(Error::RefusedAuthority)
+        ));
+    }
     s.w.pump(&mut worker, LEASE + Duration::from_secs(62))?;
     assert!(rx.try_recv().is_err());
     assert_eq!(
@@ -308,5 +335,66 @@ fn a_feature_carries_a_staged_result_to_main_protected_since_before_enqueue() ->
     lead.branches()
         .merge_branch(branch, None, Some(approval.digest()), Some(&approval))?;
     assert_eq!(s.pages_on(MAIN)?, [12]);
+    Ok(())
+}
+
+#[test]
+fn feature_completion_reclaims_unused_upload_and_keeps_attachment() -> Test {
+    let s = Staging::new()?;
+    let branch = feature(&s)?;
+    let signed = lease(&s, branch)?;
+    check_ticket_retirement::<Render>(&s, signed, Some(branch))
+}
+
+#[test]
+fn intake_completion_reclaims_unused_upload_and_keeps_attachment() -> Test {
+    let s = Staging::new()?;
+    let signed = s.imported::<Import>(&[1])?.remove(0);
+    check_ticket_retirement::<Import>(&s, signed, None)
+}
+
+fn check_ticket_retirement<J: WorthJob<Output = RenderOutput, Admit = Attach>>(
+    s: &Staging,
+    signed: SignedJobLease,
+    feature: Option<BranchId>,
+) -> Test
+where
+    Desk: Declares<Effect, JobDispatch<J>>,
+{
+    use super::worker_control::Artifact;
+    use super::world::SCOPE;
+    use std::io::Read;
+    use worth_query_host::ReclaimLimits;
+
+    let jobs = &s.w.jobs;
+    let token = jobs.verify(&signed)?;
+    jobs.upload::<J>(&token, b"lost reply")?;
+    let (blob, _) = jobs.upload::<J>(&token, b"chosen result")?;
+    let mut row = None;
+    let receipt = jobs.complete_job::<J>(token, &RenderOutput { pages: 1 }, |d, _, tickets| {
+        let id = d.in_scope(SCOPE).insert(Artifact { data: None })?;
+        d.attach_blob(id, Artifact::DATA, tickets.resolve(blob)?)?;
+        row = Some(id);
+        Ok(())
+    })?;
+    let branch = match (feature, receipt.intake) {
+        (Some(origin), None) if receipt.origin == origin => origin,
+        (None, Some(intake)) if intake != MAIN => intake,
+        _ => return Err("unexpected result branch".into()),
+    };
+    let reclaimed =
+        s.w.home
+            .storage()
+            .reclaim_within_budget(ReclaimLimits::UNBOUNDED)?;
+    assert_eq!(reclaimed.chunks_removed, 1);
+    let reader = s.session(s.w.people.reader)?;
+    reader.branches().switch(branch)?;
+    let mut data = Vec::new();
+    reader
+        .blobs()
+        .open(row.ok_or("missing row")?, Artifact::DATA)?
+        .ok_or("missing attachment")?
+        .read_to_end(&mut data)?;
+    assert_eq!(data, b"chosen result");
     Ok(())
 }

@@ -1,0 +1,107 @@
+//! Worker operations share a tracked lease and authority check.
+use crate::host::EFFECT_CLOSED;
+use crate::lease::LeaseTerms;
+use crate::JobProgress;
+use crate::{
+    Error, JobAuthority, JobHost, JobId, JobLeaseToken, JobProgram, JobRun, JobStatus,
+    SignedJobLease,
+};
+use worth_query_host::{Ability, PrincipalId, RefusalKind, Timestamp};
+
+/// A cancellation never extends the worker's time to stop.
+#[derive(Debug)]
+pub enum Heartbeat {
+    Renewed(SignedJobLease),
+    Cancelling,
+}
+
+impl<P: JobProgram> JobHost<P> {
+    /// The authenticated requester may withdraw its own job while it
+    /// can still enter and read the origin. Unknown and foreign jobs agree.
+    pub fn cancel(&self, caller: PrincipalId, job: JobId) -> Result<JobStatus, Error> {
+        self.0.settle_in(job, |d, run, now| {
+            if run.requester()? != caller {
+                return Err(Error::UnknownJob);
+            }
+            for ability in [Ability::Enter, Ability::Read] {
+                d.require_branch_right(caller, run.origin(), ability)?;
+            }
+            run.cancel(now)?;
+            Ok(run.status())
+        })
+    }
+
+    /// Replace the signed deadline, preserving the claim generation.
+    /// Keep the returned lease for all subsequent calls. A lost reply
+    /// cannot revive the previous deadline. Progress is monotone per attempt.
+    pub fn heartbeat(
+        &self,
+        token: &JobLeaseToken,
+        progress: Option<JobProgress>,
+    ) -> Result<Heartbeat, Error> {
+        self.worker_change(token, |run, now| {
+            if run.cancelling() {
+                return Ok(Heartbeat::Cancelling);
+            }
+            let expires_at = run.renew(now, progress)?;
+            let lease = LeaseTerms {
+                home: token.home(),
+                epoch: token.recovery_epoch(),
+                origin: token.origin(),
+                effect: token.effect(),
+                generation: token.attempt(),
+                job: token.job(),
+                agent: token.agent(),
+                purpose: token.purpose(),
+                kind: token.kind(),
+                expires_at,
+            }
+            .sign(&self.0.signer)?;
+            Ok(Heartbeat::Renewed(lease))
+        })
+    }
+
+    /// Stop a cancelling attempt before its lease expires.
+    pub fn acknowledge_cancel(&self, token: &JobLeaseToken) -> Result<(), Error> {
+        self.worker_change(token, |run, _| run.acknowledge())
+    }
+
+    pub(crate) fn worker_change<R>(
+        &self,
+        token: &JobLeaseToken,
+        mut change: impl FnMut(&mut JobRun, Timestamp) -> Result<R, Error>,
+    ) -> Result<R, Error> {
+        let attempt = self.0.attempt(token)?;
+        let result = self.0.settle_in(token.job(), |d, run, now| {
+            d.require_before(token.expires_at())?;
+            run.require_attempt(&attempt)?;
+            let authority = run.authority()?;
+            if run.origin() != token.origin()
+                || run.kind() != token.kind()
+                || run.effect() != token.effect()
+                || authority.agent() != token.agent()
+            {
+                return Err(Error::LeaseRefused);
+            }
+            token.require_generation(d.require_current_effect(
+                token.effect(),
+                run.origin(),
+                token.agent(),
+                token.purpose(),
+            )?)?;
+            if let JobAuthority::Delegated { grant, target, .. } = authority {
+                d.require_grant_stands(token.agent(), target, grant, Some(token.purpose()))?;
+            }
+            change(run, now)
+        });
+        match result {
+            Err(Error::Home(worth_query_host::Error::LeaseChanged)) => Err(Error::LeaseExpired),
+            Err(Error::Home(error))
+                if error.kind() == RefusalKind::Authz || error.spec().code == EFFECT_CLOSED =>
+            {
+                Err(Error::RefusedAuthority)
+            }
+            other => other,
+        }
+    }
+}

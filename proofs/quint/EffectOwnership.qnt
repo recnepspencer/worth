@@ -275,6 +275,8 @@ module EffectOwnership {
           { ...lost, state: "pending", gen: lost.gen - 1, sends: lost.sends - 1 }) }
       else { ...w, worker: 0 }
     }
+    // Live and uncertain replies both keep ownership. The trace abstracts
+    // the due time and the remaining budget of unanswered questions.
     else if (e.op == "held" and asked)
       { ...w, rows: w.rows.set(e.row, { ...r, state: "uncertain" }) }
     else if (e.op == "exhausted" and asked)
