@@ -1,0 +1,236 @@
+-- All loop-free laws are selected for kernel proofs. Laws suffixed Scan
+-- exercise loops via sal test.
+
+-- ── clock_probe ──
+law theFirstProbeIsTheHand(hand: Int, len: Int)
+  requires hand >= 0
+  requires hand < len
+  requires len <= 0xFFFFFFFF
+  ensures position(hand, 0, len) == hand
+end
+
+law theLastProbeIsJustBeforeTheHand(hand: Int, len: Int)
+  requires hand >= 1
+  requires hand < len
+  requires len <= 0xFFFFFFFF
+  ensures position(hand, len - 1, len) == hand - 1
+end
+
+law theLastProbeFromZeroIsTheTail(len: Int)
+  requires len >= 1
+  requires len <= 0xFFFFFFFF
+  ensures position(0, len - 1, len) == len - 1
+end
+
+law agingKeepsTheFrameUnpinned(entry: ClockEntry)
+  requires not entry.pinned
+  requires entry.referenced or entry.protected
+  ensures not agedEntry(entry).pinned
+end
+
+law aReReferencedFrameSurvivesExactlyOneMoreLap(entry: ClockEntry)
+  requires not entry.pinned
+  requires entry.referenced
+  ensures agedEntry(entry).protected
+  ensures agedEntry(agedEntry(entry)) == ClockEntry(pinned: false, referenced: false, protected: false)
+end
+
+-- ── generation_guard ──
+law beforeEndIsTheSumBelowTheTop(x: UInt64, start: UInt64, length: UInt64)
+  requires start <= 0xFFFFFFFFFFFFFFFF - length
+  ensures beforeEnd(x, start, length) == (x < start + length)
+end
+
+law beforeEndHoldsPastTheTop(x: UInt64, start: UInt64, length: UInt64)
+  requires start > 0xFFFFFFFFFFFFFFFF - length
+  ensures beforeEnd(x, start, length)
+end
+
+law overlapIsSymmetric(a: GuardRange, b: GuardRange)
+  ensures rangesOverlap(a, b) == rangesOverlap(b, a)
+end
+
+law otherArenasNeverOverlap(a: GuardRange, b: GuardRange)
+  requires a.arena != b.arena
+  ensures not rangesOverlap(a, b)
+end
+
+law aNonEmptyRangeOverlapsItself(a: GuardRange)
+  requires a.length > 0
+  ensures rangesOverlap(a, a)
+end
+
+law aFrameMatchesExactlyItsIdentity(frame: GuardIdentity, request: GuardIdentity)
+  ensures frameLookupMatches(frame, request) == (frame == request)
+end
+
+law aFrameServesItsOwnIdentity(frame: GuardIdentity)
+  ensures frameLookupMatches(frame, frame)
+end
+
+law aReusedSlotRefusesAStaleFrame(frame: GuardIdentity, generation: UInt64)
+  requires generation != frame.generation
+  ensures not frameLookupMatches(frame, GuardIdentity(range: frame.range, generation: generation))
+end
+
+law incompleteRetirementNeverAdmitsScan(range: GuardRange, write: GuardRange, seen: GuardIdentity, next: UInt64)
+  ensures not admitsWithOne(range, write, RetirementIncomplete, seen, next)
+end
+
+law anOverlappingWritebackBlocksReuseScan(range: GuardRange, seen: GuardIdentity, next: UInt64)
+  requires range.length > 0
+  ensures not admitsWithOne(range, range, CompletedRetirement, seen, next)
+end
+
+law aSeenGenerationMustBeExceededScan(range: GuardRange, write: GuardRange, generation: UInt64)
+  requires range.length > 0
+  ensures not admitsWithOne(range, write, CompletedRetirement, GuardIdentity(range: range, generation: generation), generation)
+end
+
+-- ── journal_chunks ──
+law everySegmentAtOrBelowTheCutoffFits(first: UInt64, cutoff: UInt64)
+  requires first <= cutoff
+  ensures withinCutoff(first, cutoff)
+end
+
+law aboveTheCutoffOnlyTheNextLsnFits(first: UInt64, cutoff: UInt64)
+  requires first > cutoff
+  ensures withinCutoff(first, cutoff) == (first - 1 == cutoff)
+end
+
+law everySegmentFitsTheTopCutoff(first: UInt64)
+  ensures withinCutoff(first, 0xFFFFFFFFFFFFFFFF)
+end
+
+law theOpenSegmentIsNeverRetiredScan(first: UInt64, cutoff: UInt64)
+  ensures retirableOfChain(first, first, first, 1, cutoff) == 0
+end
+
+law aSealedSegmentRetiresAtItsLastRecordScan(first: UInt64, second: UInt64, third: UInt64)
+  requires first < second
+  requires second < third
+  ensures ascendOfChain(first, second, third, 3)
+  ensures retirableOfChain(first, second, third, 3, second - 1) == 1
+  ensures second < 2 or retirableOfChain(first, second, third, 3, second - 2) == 0
+  ensures retirableOfChain(first, second, third, 3, third - 1) == 2
+end
+
+-- ── pin_table / pin_transitions ──
+law expiryNeverStrandsAReader(entry: PinRecord)
+  ensures nextLeaseState(entry) != Expired or entry.state == Expired or (entry.activeReaderLoans == 0 and entry.liveChildPins == 0)
+end
+
+law anActivePinOnlyStartsExpiring(entry: PinRecord)
+  requires entry.state == Active
+  ensures nextLeaseState(entry) == Expiring
+end
+
+law expiredIsFinal(entry: PinRecord)
+  requires entry.state == Expired
+  ensures nextLeaseState(entry) == Expired
+end
+
+law aDrainedExpiringPinExpires(pinId: UInt64, rootId: UInt64, parentPinId: Option<UInt64>)
+  ensures nextLeaseState(PinRecord(pinId: pinId, rootId: rootId, parentPinId: parentPinId, state: Expiring, activeReaderLoans: 0, liveChildPins: 0)) == Expired
+end
+
+law expiringFencesNewLoans(entry: PinRecord)
+  requires entry.state != Active
+  ensures loanRefusal(entry) == Some(LeaseNotActive)
+end
+
+law aSaturatedLoanCounterRefuses(pinId: UInt64, rootId: UInt64, children: UInt64)
+  ensures loanRefusal(PinRecord(pinId: pinId, rootId: rootId, parentPinId: None, state: Active, activeReaderLoans: 0xFFFFFFFFFFFFFFFF, liveChildPins: children)) == Some(CounterOverflow)
+end
+
+law anActivePinLendsBelowTheTop(entry: PinRecord)
+  requires entry.state == Active
+  requires entry.activeReaderLoans < 0xFFFFFFFFFFFFFFFF
+  ensures isNone(loanRefusal(entry))
+end
+
+law onlyAnActiveParentAdoptsAChild(parent: PinRecord)
+  requires parent.state != Active
+  ensures childRefusal(parent) == Some(ParentPinNotActive)
+end
+
+law aSaturatedChildCounterRefuses(pinId: UInt64, rootId: UInt64, loans: UInt64)
+  ensures childRefusal(PinRecord(pinId: pinId, rootId: rootId, parentPinId: None, state: Active, activeReaderLoans: loans, liveChildPins: 0xFFFFFFFFFFFFFFFF)) == Some(CounterOverflow)
+end
+
+law aFreshPinIsProtectedScan(pinId: UInt64, rootId: UInt64)
+  ensures pinSequenceHolds(pinId, rootId)
+end
+
+-- ── reclamation ──
+law spanOverlapIsSymmetric(a: ReachSpan, b: ReachSpan)
+  ensures spansOverlap(a, b) == spansOverlap(b, a)
+end
+
+law anInvertedSpanMeetsNothing(a: ReachSpan, b: ReachSpan)
+  requires a.first > a.last
+  ensures not spansOverlap(a, b)
+end
+
+law aWellFormedSpanMeetsItself(a: ReachSpan)
+  requires a.first <= a.last
+  ensures spansOverlap(a, a)
+end
+
+law spansUnderOtherKeysNeverMeet(a: ReachSpan, b: ReachSpan)
+  requires a.key != b.key
+  ensures not spansOverlap(a, b)
+end
+
+law theBudgetIsTheSumBelowTheTop(selectedArtifacts: UInt64, selectedBytes: UInt64, nextBytes: UInt64, budget: ReclaimBudget)
+  requires selectedBytes <= 0xFFFFFFFFFFFFFFFF - nextBytes
+  ensures budgetAdmits(selectedArtifacts, selectedBytes, nextBytes, budget) == (selectedArtifacts < budget.maxArtifacts and selectedBytes + nextBytes <= budget.maxBytes)
+end
+
+law theBudgetRefusesPastTheTop(selectedArtifacts: UInt64, selectedBytes: UInt64, nextBytes: UInt64, budget: ReclaimBudget)
+  requires selectedBytes > 0xFFFFFFFFFFFFFFFF - nextBytes
+  ensures not budgetAdmits(selectedArtifacts, selectedBytes, nextBytes, budget)
+end
+
+law reachableBeatsEveryOtherRefusalScan(c: ReachSpan, o: ReachSpan, coverage: ReclaimCoverage)
+  requires c.first <= c.last
+  ensures planWithOne(c, c, o, coverage) == Reachable
+end
+
+law anUncoveredCandidateIsNeverAdmittedScan(c: ReachSpan, r: ReachSpan, o: ReachSpan)
+  ensures planWithOne(c, r, o, NoSuccessor) != Admit
+end
+
+-- ── wal_scan ──
+law aFrameStartingPastTheEndIsRefused(at: UInt64, total: UInt64, payload: UInt32)
+  requires at > total
+  ensures isNone(frameEnd(at, total, payload))
+end
+
+law anOversizedPayloadIsRefused(at: UInt64, total: UInt64, payload: UInt32)
+  requires (payload as UInt64) > 16777216
+  ensures isNone(frameEnd(at, total, payload))
+end
+
+law anEmptyFrameFitsWhenItsHeaderDoes(at: UInt64, total: UInt64)
+  requires at <= total
+  requires total - at >= 24
+  ensures isSome(frameEnd(at, total, 0))
+end
+
+law aFrameEndsRightAfterItsPayload(at: UInt64, total: UInt64, payload: UInt32)
+  ensures isNone(frameEnd(at, total, payload)) or unwrapOr(frameEnd(at, total, payload), 0) - at - 24 == (payload as UInt64)
+end
+
+law aFrameConsumesAtLeastAHeader(at: UInt64, total: UInt64, payload: UInt32)
+  ensures isNone(frameEnd(at, total, payload)) or unwrapOr(frameEnd(at, total, payload), 0) - at >= 24
+end
+
+law aHeaderByteFitsInAnIndex(byte: UInt8)
+  ensures (byte as Int) >= 0 and (byte as Int) <= 255
+end
+
+law aShortTailYieldsNoFrameScan(a: UInt8, b: UInt8, c: UInt8)
+  ensures scanOfThree(a, b, c).count == 0
+  ensures scanOfThree(a, b, c).steps == 1
+end
