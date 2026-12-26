@@ -8,7 +8,7 @@ use syn::{DeriveInput, Error, Path, Result};
 
 /// What the row's key and witnesses say settles it.
 enum Roles {
-    Path(Path),
+    Path(Path, Option<Path>),
     Pair(Path, Path),
 }
 
@@ -18,14 +18,15 @@ impl Roles {
         let expected = || {
             Error::new(
                 span,
-                "a path declares key(root), witnessed_by(path); a pair declares key(left, right), witnessed_by(left, right)",
+                "a path declares key(root) or key(root, terminal), witnessed_by(path); a pair declares key(left, right), witnessed_by(left, right)",
             )
         };
         let keys = attrs.take("key")?.ok_or_else(expected)?.names()?;
         let entry = attrs.take("witnessed_by")?.ok_or_else(expected)?;
         let witnesses = entry.names()?;
         match (keys.as_slice(), witnesses.as_slice()) {
-            ([root], [path]) if path.is_ident("path") => Ok(Self::Path(root.clone())),
+            ([root], [path]) if path.is_ident("path") => Ok(Self::Path(root.clone(), None)),
+            ([root, terminal], [path]) if path.is_ident("path") => Ok(Self::Path(root.clone(), Some(terminal.clone()))),
             ([left, right], [a, b]) if (a.get_ident(), b.get_ident()) == (left.get_ident(), right.get_ident()) => {
                 Ok(Self::Pair(left.clone(), right.clone()))
             }
@@ -48,17 +49,31 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     let mut fields = named_fields(&input, "settled row")?;
     let row = emit_row(ident, &name, version, &mut fields, true)?;
     let type_of = |at: u16| fields.get(usize::from(at)).map(|field| &field.ty);
-    let (keys, shape, key) = match &roles {
-        Roles::Path(root) => {
+    let (keys, shape, args, key) = match &roles {
+        Roles::Path(root, terminal) => {
             let root = position(&fields, root)?;
             let ty = type_of(root);
             let key = quote!((#ty, ::std::vec::Vec<::worth_query_decl::EntityId>));
-            (vec![root], quote!(path), key)
+            let terminal = terminal
+                .as_ref()
+                .map(|field| position(&fields, field))
+                .transpose()?;
+            let keys: Vec<_> = std::iter::once(root).chain(terminal).collect();
+            let args = match terminal {
+                Some(at) => quote!(#root, Some(#at)),
+                None => quote!(#root, None),
+            };
+            (keys, quote!(path), args, key)
         }
         Roles::Pair(left, right) => {
             let (left, right) = (position(&fields, left)?, position(&fields, right)?);
             let (a, b) = (type_of(left), type_of(right));
-            (vec![left, right], quote!(pair), quote!((#a, #b)))
+            (
+                vec![left, right],
+                quote!(pair),
+                quote!(#left, #right),
+                quote!((#a, #b)),
+            )
         }
     };
     let mut detail = None;
@@ -97,7 +112,7 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
         impl ::worth_query_decl::WorthSettledRow for #ident {
             const SETTLED: ::worth_query_decl::SettledDecl = ::worth_query_decl::SettledDecl::#shape(
                 ::worth_query_decl::EntityDecl::new(#name, ::worth_query_decl::TableId::new(#table), #version,
-                    ::worth_query_decl::RowScope::Branch).fields(<Self as ::worth_query_decl::WorthRow>::FIELDS), #(#keys),*) #with_detail;
+                    ::worth_query_decl::RowScope::Branch).fields(<Self as ::worth_query_decl::WorthRow>::FIELDS), #args) #with_detail;
             type Key = #key;
             type Open = #open;
             type Detail = #payload;

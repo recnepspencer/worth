@@ -188,7 +188,7 @@ impl Inputs {
         match self.pair.row.key() {
             Pair { left, right } => [left.into(), right.into()],
             // Assembly gave a pair producer a pair's row.
-            Path { root } => [root.into(); 2],
+            Path { root, .. } => [root.into(); 2],
         }
     }
 }

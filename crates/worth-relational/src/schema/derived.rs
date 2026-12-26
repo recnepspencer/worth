@@ -4,8 +4,7 @@
 //! table has one output per declaration, kept current by the branch's
 //! long-lived dependency graph.
 
-use std::collections::BTreeSet;
-use std::sync::Arc;
+use std::{collections::BTreeSet, sync::Arc};
 
 use worth_id::{EntityId, SchemaAspectId, TableId};
 use worth_value::Value;
@@ -33,6 +32,7 @@ pub struct PathInputs {
     pub row_version: u16,
     pub depth: u16,
     pub partition: u16,
+    pub terminal: Option<u16>,
     pub fields: BTreeSet<SchemaAspectId>,
 }
 
