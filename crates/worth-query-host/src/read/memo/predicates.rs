@@ -8,9 +8,9 @@ use worth_query_decl::{
 use worth_relational::{ReadView, WatchFootprint};
 use worth_value::{decode_admitted, encode_column, DecodeBudget, Value};
 
-use super::{keys, Confined, Dependency, Error, MemoDisclosure, Pinned, DIFF_PAGE};
+use super::{Confined, Error, MemoDisclosure, MemoField, Pinned, DIFF_PAGE};
 use crate::disclose::{disclose_fields, DisclosedEntity};
-use crate::memo::Selector;
+use crate::memo::Probe;
 use crate::query::{self, Cursor, Matcher, QueryCall, QueryPage, Window};
 use crate::schema::{EntityLayout, IndexPlan, Predicate};
 
@@ -26,7 +26,7 @@ impl<P> Confined<'_, P> {
             self.admit_query(I::INDEX.on())?;
             let name = I::INDEX.name();
             self.track(
-                Selector::Spatial(name),
+                Probe::Spatial(name),
                 spatial_operands(name, probe)?,
                 self.snapshot.settled::<I>(probe),
             )
@@ -83,7 +83,7 @@ impl<P> Confined<'_, P> {
                 })
                 .collect();
             self.track(
-                Selector::Query(Q::QUERY.name()),
+                Probe::Query(Q::QUERY.name()),
                 encode_column(&params)?.into_vec(),
                 query::run(pinned, call),
             )
@@ -112,7 +112,7 @@ impl<P> Confined<'_, P> {
                 return self.snapshot.probe::<I>(probe);
             }
             self.track(
-                Selector::Spatial(name),
+                Probe::Spatial(name),
                 operands,
                 self.snapshot.probe::<I>(probe),
             )
@@ -121,15 +121,16 @@ impl<P> Confined<'_, P> {
 
     fn track<T>(
         &self,
-        selector: Selector,
+        selector: Probe,
         operands: Vec<u8>,
         answer: Result<T, Error>,
     ) -> Result<T, Error> {
         let mut evidence = self.call.evidence.borrow_mut();
         if answer.is_ok() {
-            evidence
-                .dependencies
-                .insert(Dependency::Predicate(selector, operands));
+            evidence.observe(
+                self.snapshot.pinned(),
+                MemoField::Predicate(selector, operands),
+            );
         } else {
             // A handled refusal need not have a valid predicate to replay.
             evidence.incomplete = true;
@@ -177,21 +178,17 @@ fn parameters(bytes: &[u8]) -> Result<Vec<QueryParam>, Error> {
 pub(super) fn valid(
     pinned: &Pinned,
     disclosure: &MemoDisclosure,
-    from: worth_id::CommitId,
-    predicates: BTreeMap<Selector, Vec<&[u8]>>,
+    old: &ReadView,
+    predicates: BTreeMap<Probe, Vec<&[u8]>>,
 ) -> Result<bool, Error> {
     if predicates.is_empty() {
         return Ok(true);
     }
-    pinned.core.readings.lock()?.compared += 1;
-    let Some(old) = keys::previous(pinned, disclosure, from)? else {
-        return Ok(false);
-    };
     let core = &pinned.core;
-    let views = [&old.view, disclosure.view.as_ref()];
+    let views = [old, disclosure.view.as_ref()];
     for (selector, operands) in predicates {
         let unchanged = match selector {
-            Selector::Spatial(name) => {
+            Probe::Spatial(name) => {
                 let index = core.lowered.index(name)?;
                 let IndexPlan::Spatial {
                     field, partition, ..
@@ -207,23 +204,6 @@ pub(super) fn valid(
                 let watch = layout.slots.iter().fold(WatchFootprint::new(), |w, slot| {
                     w.with(layout.table, slot.aspect)
                 });
-                if let Some(path) = core
-                    .program
-                    .parts()
-                    .path_producers
-                    .iter()
-                    .find(|p| p.row.layout().table() == index.table)
-                {
-                    for bytes in &operands {
-                        let (key, _): (Value, Value) =
-                            decode_admitted(bytes, DecodeBudget::STORED)?;
-                        if super::super::settled::coverage(views[0], path.name(), &key)?
-                            != super::super::settled::coverage(views[1], path.name(), &key)?
-                        {
-                            return Ok(false);
-                        }
-                    }
-                }
                 let regions = operands
                     .into_iter()
                     .map(|bytes| {
@@ -240,7 +220,7 @@ pub(super) fn valid(
                     regions.iter().any(|region| row.matches(region))
                 })?
             }
-            Selector::Query(name) => {
+            Probe::Query(name) => {
                 let (decl, _) = core.lowered.registered_query(&core.program, name)?;
                 let matchers = operands
                     .into_iter()

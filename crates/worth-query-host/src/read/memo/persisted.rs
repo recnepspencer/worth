@@ -15,7 +15,7 @@ use worth_query_decl::{Declares, Evaluation, Producer, ProducerDecl, WorthProduc
 use super::{
     dependencies,
     keys::{footprint, recipe},
-    Call, Confined, Inherited, MemoDisclosure, PinnedSnapshot, ProduceError, Reading, Versions,
+    Call, Confined, Inherited, MemoDisclosure, PinnedSnapshot, ProduceError, Reading,
 };
 use crate::disclose::Pinned;
 use crate::home::{Core, Home, IsolatedHome};
@@ -223,10 +223,7 @@ impl Slot {
             .framed(program.name().as_bytes())
             .u64(u64::from(program.version()))
             .fixed(&disclosure.view.relation_epoch().to_bytes());
-        // Constant versions identify the footprint independently of the
-        // process-local clock. The saved commit supplies the real versions.
-        let base = Versions::fresh(CommitId::from_bytes([0; 32]));
-        let binding = footprint(pinned, decl, reading, &base, recipe)?.finish();
+        let binding = footprint(pinned, decl, reading, recipe)?.finish();
         let id = EntityId::new(
             SystemTable::HostRecords.table(),
             digest_u64(&binding),
@@ -245,10 +242,13 @@ impl Slot {
         decl: ProducerDecl,
         reading: &Reading<'_>,
     ) -> Result<Option<Cached>, Error> {
-        let Some(cached) = self.row(pinned)? else {
+        let Some(mut cached) = self.row(pinned)? else {
             return Ok(None);
         };
-        let valid = self.stands(pinned, (decl, reading), &cached)?;
+        let valid = self.stands(pinned, (decl, reading), &mut cached)?;
+        if valid {
+            cached.from = self.disclosure.commit();
+        }
         Ok(valid.then_some(cached))
     }
 
@@ -264,12 +264,11 @@ impl Slot {
         &self,
         pinned: &Pinned,
         direct: (ProducerDecl, &Reading<'_>),
-        cached: &Cached,
+        cached: &mut Cached,
     ) -> Result<bool, Error> {
-        Ok(
-            dependencies::valid(pinned, &self.disclosure, cached, Some(direct))?
-                && self.disclosure.current(pinned)?,
-        )
+        cached.reads = Arc::new(super::record::finish(pinned, direct, &cached.dependencies)?);
+        Ok(dependencies::durable(pinned, &self.disclosure, cached)?
+            && self.disclosure.current(pinned)?)
     }
 
     /// The commit of the row that makes a save from `pinned` needless: one
@@ -280,10 +279,10 @@ impl Slot {
         pinned: &Pinned,
         direct: (ProducerDecl, &Reading<'_>),
     ) -> Result<Option<CommitId>, Error> {
-        let Some(cached) = self.row(pinned)? else {
+        let Some(mut cached) = self.row(pinned)? else {
             return Ok(None);
         };
-        let keep = self.stands(pinned, direct, &cached)?
+        let keep = self.stands(pinned, direct, &mut cached)?
             || (pinned.core)
                 .try_open_view(pinned.branch(), pinned.reader, None)?
                 .map(|head| head.view.outranks(cached.from, pinned.commit()))
@@ -353,7 +352,7 @@ impl Slot {
                 match MemoStore::acquire(&pinned.core.memo, FlightKey::Save(binding))? {
                     Lookup::Lead(claim) => break Some(claim),
                     Lookup::Landed(Landed::Saved(at)) if at == pinned.commit() => break None,
-                    Lookup::Landed(_) | Lookup::Resident(_) | Lookup::Retry => {}
+                    Lookup::Landed(_) | Lookup::Retry => {}
                 }
             };
             let Some(claim) = claim else {

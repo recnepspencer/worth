@@ -11,7 +11,7 @@ use worth_query_decl::{ProducerDecl, ProgramDecl};
 use worth_relational::{MemoStanding, StoredCell};
 use worth_value::{InlineBytes, Value};
 
-use super::{Cached, Dependency, Selector};
+use super::{Cached, MemoField, Probe};
 use crate::Error;
 
 /// The full identity of one durable slot: recipe, program, posture, relation
@@ -44,9 +44,9 @@ pub(crate) fn encode(
         Value::UInt(branch.get()),
         Value::Bytes(digest(at.to_bytes())),
         Value::Bytes(digest(generation(program, decl))),
-        cached.value.clone(),
+        (*cached.value).clone(),
     ];
-    encode_dependencies(program, &cached.dependencies, &mut row)?;
+    encode_dependencies(program, decl, &cached.dependencies, &mut row)?;
     Ok(row)
 }
 
@@ -63,9 +63,11 @@ pub(crate) fn decode(program: &ProgramDecl, binding: MemoBinding, row: &[Value])
     }
     let tail: Vec<_> = tail.iter().map(Some).collect();
     Some(Cached {
+        outside: Default::default(),
         publication: None,
         from: CommitId::from_bytes(at.as_bytes().try_into().ok()?),
-        value: output.clone(),
+        value: std::sync::Arc::new(output.clone()),
+        reads: std::sync::Arc::new(worth_relational::ReadSession::default().finish()),
         dependencies: decode_dependencies(program, &tail)?,
     })
 }
@@ -126,7 +128,8 @@ pub(crate) fn producer(program: &ProgramDecl, name: &str) -> Option<ProducerDecl
 /// and schema.
 fn encode_dependencies(
     program: &ProgramDecl,
-    deps: &BTreeSet<Dependency>,
+    decl: ProducerDecl,
+    deps: &BTreeSet<MemoField>,
     row: &mut Vec<Value>,
 ) -> Result<(), Error> {
     for dep in deps {
@@ -138,7 +141,7 @@ fn encode_dependencies(
             Ok(())
         };
         match dep {
-            Dependency::Witness {
+            MemoField::Witness {
                 entity,
                 scope,
                 needed: (builtin, domain),
@@ -151,7 +154,31 @@ fn encode_dependencies(
                 ]);
                 row.extend(domain.iter().copied().map(Value::UInt));
             }
-            Dependency::Incident {
+            MemoField::Batch {
+                relation,
+                sources,
+                incoming,
+                targets,
+                ..
+            } => {
+                // The durable tail carries owner prefixes and projected targets.
+                for owner in sources {
+                    row.extend([
+                        Value::UInt(u64::MAX),
+                        Value::Text((*relation).into()),
+                        Value::Entity(*owner),
+                        Value::Bool(*incoming),
+                    ]);
+                }
+                row.extend([
+                    Value::Text(decl.name().into()),
+                    Value::UInt(decl.version().into()),
+                    Value::UInt(decl.output().schema_digest()),
+                ]);
+                row.extend([Value::Text("".into()), Value::Bool(true)]);
+                row.extend(targets.iter().copied().map(Value::Entity));
+            }
+            MemoField::Incident {
                 relation,
                 owner,
                 incoming,
@@ -164,11 +191,11 @@ fn encode_dependencies(
                     Value::Bool(*incoming),
                 ]);
             }
-            Dependency::Output(name, id) => {
+            MemoField::Output(name, id) => {
                 bind(name)?;
                 row.push(Value::Entity(*id));
             }
-            Dependency::Reading {
+            MemoField::Reading {
                 producer,
                 relation,
                 rows,
@@ -178,10 +205,10 @@ fn encode_dependencies(
                 row.push(Value::Bool(rows.is_some()));
                 row.extend(rows.iter().flatten().copied().map(Value::Entity));
             }
-            Dependency::Predicate(selector, bytes) => {
+            MemoField::Predicate(selector, bytes) => {
                 let (spatial, name) = match selector {
-                    Selector::Spatial(name) => (true, *name),
-                    Selector::Query(name) => (false, *name),
+                    Probe::Spatial(name) => (true, *name),
+                    Probe::Query(name) => (false, *name),
                 };
                 row.push(Value::Bool(spatial));
                 row.push(Value::Text(name.into()));
@@ -194,7 +221,7 @@ fn encode_dependencies(
 
 fn decode_witness<'a, 'v>(
     tail: &'a [Option<&'v Value>],
-) -> Option<(Dependency, &'a [Option<&'v Value>])> {
+) -> Option<(MemoField, &'a [Option<&'v Value>])> {
     let [Some(Value::Entity(entity)), Some(Value::UInt(scope)), Some(Value::UInt(builtin)), Some(Value::UInt(len)), rest @ ..] =
         tail
     else {
@@ -207,7 +234,7 @@ fn decode_witness<'a, 'v>(
             _ => None,
         })
         .collect();
-    let witness = Dependency::Witness {
+    let witness = MemoField::Witness {
         entity: *entity,
         scope: ScopeKey::__from_raw_storage(*scope),
         needed: (*builtin, domain?),
@@ -222,7 +249,7 @@ fn decode_witness<'a, 'v>(
 fn decode_dependencies(
     program: &ProgramDecl,
     mut tail: &[Option<&Value>],
-) -> Option<BTreeSet<Dependency>> {
+) -> Option<BTreeSet<MemoField>> {
     let mut deps = BTreeSet::new();
     while !tail.is_empty() {
         if let [Some(Value::Entity(_)), ..] = tail {
@@ -240,7 +267,7 @@ fn decode_dependencies(
                 .iter()
                 .find(|r| r.name() == name.as_ref())?
                 .name();
-            deps.insert(Dependency::Incident {
+            deps.insert(MemoField::Incident {
                 relation,
                 owner: *owner,
                 incoming: *incoming,
@@ -257,7 +284,7 @@ fn decode_dependencies(
                 _ => Vec::new(),
             };
             let selector = if *spatial {
-                Selector::Spatial(
+                Probe::Spatial(
                     program
                         .indexes()
                         .iter()
@@ -265,7 +292,7 @@ fn decode_dependencies(
                         .name(),
                 )
             } else {
-                Selector::Query(
+                Probe::Query(
                     program
                         .parts()
                         .queries
@@ -274,7 +301,7 @@ fn decode_dependencies(
                         .name(),
                 )
             };
-            deps.insert(Dependency::Predicate(selector, operands));
+            deps.insert(MemoField::Predicate(selector, operands));
             tail = rest;
             continue;
         }
@@ -290,7 +317,7 @@ fn decode_dependencies(
         let dep = match rest {
             [Some(Value::Entity(id)), remaining @ ..] if decl.is_required() => {
                 tail = remaining;
-                Dependency::Output(decl.name(), *id)
+                MemoField::Output(decl.name(), *id)
             }
             [Some(Value::Text(relation)), Some(Value::Bool(named)), remaining @ ..] => {
                 let relation = if relation.is_empty() {
@@ -311,7 +338,7 @@ fn decode_dependencies(
                     rows.as_mut()?.push(*id);
                     tail = remaining;
                 }
-                Dependency::Reading {
+                MemoField::Reading {
                     producer: decl.name(),
                     relation,
                     rows,

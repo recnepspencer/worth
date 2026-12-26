@@ -64,7 +64,7 @@ pub use builder::HomeBuilder;
 pub use compute::{CancelHandle, JobContext, ManagedComputeJob};
 pub use config::{CursorKey, HomeConfig};
 pub use diagnostics::{
-    Diagnostics, LiveDispatch, ReadingStats, TransactionEvent, TransactionFeed, TransactionKind,
+    Diagnostics, LiveDispatch, TransactionEvent, TransactionFeed, TransactionKind,
 };
 pub use disclose::{DisclosedEntity, FieldRevision, IndexProbe};
 pub use effects::{HomeEffectLedger, HomeWorkerBuilder, WorthEffect};
@@ -86,7 +86,7 @@ pub use live::{
     GroupFrame, Grouped, ImmediatePages, Live, LiveDelivery, LiveSettled, LiveStats,
     LiveStreamController, Pace, PageFrame, Paged, RowDelta, SettledDelta, Unfolded,
 };
-pub use memo::{MemoBudget, MemoStats, ProducerStats};
+pub use memo::{MemoBudget, MemoStats, ProducerStats, ReadingStats};
 #[doc(hidden)]
 pub use produce::WitnessedRows;
 pub use produce::{

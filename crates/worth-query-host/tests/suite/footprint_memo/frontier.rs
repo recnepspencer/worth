@@ -1,0 +1,141 @@
+#[test]
+fn unrelated_commits_do_not_run_the_producer() {
+    let (home, editor) = super::editor_home();
+    let ids = super::parts(&editor, 2);
+    let read = || super::readings(&home, &editor.pin().unwrap(), &ids[..1]);
+    assert_eq!(read(), [(0, super::Memo::Produced)]);
+    let diagnostics = home.diagnostics();
+    for x in 2..=1001 {
+        editor
+            .act::<super::Edit, _>(super::Run::Fresh, editor.principal(), None, |w| {
+                w.set(ids[1], super::Part::X, x)
+            })
+            .and_then(super::Acted::executed)
+            .unwrap();
+        let before = diagnostics.reading_stats();
+        assert_eq!(read(), [(0, super::Memo::Reused)]);
+        assert_eq!(diagnostics.reading_stats().compared - before.compared, 0);
+    }
+}
+
+#[test]
+fn a_second_crossing_survives_restoring_the_first_and_reading_an_old_pin() {
+    use super::*;
+    let (home, editor) = editor_home();
+    let ids = parts(&editor, 2);
+    let rows = [ids[0].id(), ids[1].id()];
+    let read = |pin: &PinnedSnapshot<Cad>| {
+        observed(&home, || {
+            pin.produce::<PartCount>(Reading::for_rows(b"sum", &rows), |c| {
+                Ok((c.view(ids[0])?.x + c.view(ids[1])?.x) as u64)
+            })
+            .unwrap()
+        })
+    };
+    let set = |i: usize, x| {
+        editor
+            .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+                w.set(ids[i], Part::X, x)
+            })
+            .and_then(Acted::executed)
+            .unwrap()
+    };
+    let first = editor.pin().unwrap();
+    assert_eq!(read(&first), (1, Memo::Produced));
+    use crate::suite::lean_vectors::{definition, numbers};
+    let lean =
+        include_str!("../../../../../proofs/lean/composition/relational_signal/ReadingMarks.lean");
+    let script = numbers(definition(lean, "crossingVector"));
+    set(script[0] as usize, 3);
+    let middle = editor.pin().unwrap();
+    set(script[1] as usize, 0);
+    let restored = editor.pin().unwrap();
+    set(script[2] as usize, 9);
+    assert_eq!(read(&restored), (1, Memo::Reused));
+    assert_eq!(read(&first), (1, Memo::Reused));
+    assert_eq!(read(&editor.pin().unwrap()), (9, Memo::Produced));
+    assert_eq!(read(&middle).0, 4);
+    assert_eq!(read(&editor.pin().unwrap()), (9, Memo::Reused));
+}
+
+#[test]
+fn the_fork_compares_the_parent_once_and_then_tracks_its_own_edits() {
+    use super::*;
+    let (home, editor) = editor_home();
+    let ids = parts(&editor, 1);
+    let main = editor.pin().unwrap();
+    assert_eq!(readings(&home, &main, &ids), [(0, Memo::Produced)]);
+    let branch = editor.branches().create("draft").unwrap();
+    editor.branches().switch(branch).unwrap();
+    let read = || readings(&home, &editor.pin().unwrap(), &ids);
+    let diag = home.diagnostics();
+    let before = diag.reading_stats();
+    assert_eq!(read(), [(0, Memo::Reused)]);
+    assert_eq!(read(), [(0, Memo::Reused)]);
+    assert_eq!(diag.reading_stats().compared - before.compared, 1);
+    assert_eq!(diag.reading_stats().nodes, 2);
+    editor
+        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+            w.set(ids[0], Part::X, 7)
+        })
+        .and_then(Acted::executed)
+        .unwrap();
+    assert_eq!(read(), [(7, Memo::Produced)]);
+    assert_eq!(readings(&home, &main, &ids), [(0, Memo::Reused)]);
+}
+
+#[test]
+fn eight_disjoint_versions_keep_their_pins_and_the_ninth_retires_the_oldest() {
+    use super::*;
+    let (home, editor) = editor_home();
+    let ids = parts(&editor, 1);
+    let first = editor.pin().unwrap();
+    let diag = home.diagnostics();
+    assert_eq!(readings(&home, &first, &ids), [(0, Memo::Produced)]);
+    for n in 1..=8 {
+        editor
+            .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+                w.set(ids[0], Part::X, n)
+            })
+            .and_then(Acted::executed)
+            .unwrap();
+        assert_eq!(
+            readings(&home, &editor.pin().unwrap(), &ids),
+            [(n as u64, Memo::Produced)]
+        );
+        assert_eq!(diag.reading_stats().nodes, 8.min(n as usize + 1));
+        if n == 7 {
+            assert_eq!(readings(&home, &first, &ids), [(0, Memo::Reused)]);
+        }
+    }
+    assert_eq!(readings(&home, &first, &ids), [(0, Memo::Produced)]);
+    assert_eq!(home.memo_stats().unwrap().resident, 8);
+    assert_eq!(diag.reading_stats().read_units, 8);
+}
+
+#[test]
+fn an_expired_position_requires_a_full_comparison_without_a_rerun() {
+    use super::*;
+    let (home, editor) = editor_home();
+    let ids = parts(&editor, 2);
+    let first = editor.pin().unwrap();
+    let read = || readings(&home, &first, &ids[..1]);
+    assert_eq!(read(), [(0, Memo::Produced)]);
+    let diag = home.diagnostics();
+    for n in 1..=4096 {
+        editor
+            .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
+                w.set(ids[1], Part::X, n + 1)
+            })
+            .and_then(Acted::executed)
+            .unwrap();
+        if n >= 4095 {
+            let before = diag.reading_stats();
+            assert_eq!(read(), [(0, Memo::Reused)]);
+            assert_eq!(
+                diag.reading_stats().compared - before.compared,
+                u64::from(n == 4096)
+            );
+        }
+    }
+}

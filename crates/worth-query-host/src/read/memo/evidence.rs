@@ -13,12 +13,13 @@ use worth_relational::ReadView;
 use super::Reading;
 use crate::disclose::Pinned;
 use crate::home::DisclosureFingerprint;
-use crate::memo::{Cached, Dependency};
+use crate::memo::{Cached, MemoField};
 use crate::Error;
 
 #[derive(Default)]
 pub(super) struct Evidence {
-    pub(super) dependencies: BTreeSet<Dependency>,
+    pub(super) dependencies: BTreeSet<MemoField>,
+    pub(super) recording: crate::memo::Recording,
     pub(super) views: Vec<Arc<ReadView>>,
     pub(super) cached: Vec<Arc<ReadView>>,
     pub(super) incomplete: bool,
@@ -26,12 +27,34 @@ pub(super) struct Evidence {
 }
 
 impl Evidence {
+    pub(super) fn observe(&mut self, pinned: &Pinned, field: MemoField) {
+        if pinned.is_attempt() || self.incomplete || self.dependencies.contains(&field) {
+            return;
+        }
+        let units = match &field {
+            MemoField::Predicate(_, bytes) => (16 + bytes.len()).div_ceil(64),
+            MemoField::Batch {
+                sources,
+                projected,
+                targets,
+                ..
+            } => (24 + 16 * sources.len() + 4 * projected.len()).div_ceil(64) + targets.len(),
+            MemoField::Reading { rows, .. } => rows.as_ref().map_or(1, Vec::len),
+            MemoField::Output(..) | MemoField::Incident { .. } | MemoField::Witness { .. } => 1,
+        };
+        if self.recording.charge(&pinned.core.memo, units) {
+            self.dependencies.insert(field);
+        } else {
+            self.incomplete = true;
+        }
+    }
+
     /// What a demand of `reading` leaves its parent: the child's evidence
     /// and the child's own reading.
     pub(super) fn demanded(mut self, decl: ProducerDecl, reading: &Reading<'_>) -> Self {
         self.incomplete |=
             decl.requires_fresh_occurrence() || (self.views.is_empty() && self.cached.is_empty());
-        self.dependencies.insert(Dependency::Reading {
+        self.dependencies.insert(MemoField::Reading {
             producer: decl.name(),
             relation: reading.relation,
             rows: reading.named_rows(),
@@ -67,7 +90,7 @@ impl Evidence {
             self.incomplete |= head_decides(view);
             let read = view.witnesses_read().into_iter();
             self.dependencies
-                .extend(read.map(|(entity, scope, needed)| Dependency::Witness {
+                .extend(read.map(|(entity, scope, needed)| MemoField::Witness {
                     entity,
                     scope,
                     needed: needed.stored(),
@@ -137,7 +160,11 @@ impl MemoDisclosure {
     ) -> Result<Option<Arc<ReadView>>, Error> {
         let mut read = Vec::new();
         for dependency in &cached.dependencies {
-            if let Dependency::Witness {
+            // Witnesses sort before the durable observation tail.
+            if !matches!(dependency, MemoField::Witness { .. }) {
+                break;
+            }
+            if let MemoField::Witness {
                 entity,
                 scope,
                 needed: (builtin, domain),

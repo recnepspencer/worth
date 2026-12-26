@@ -200,6 +200,7 @@ pub(crate) struct Shared {
     /// Transactions begun, the nonce of the next.
     pub(crate) begun: AtomicU64,
     pub(crate) actions: RwLock<BTreeMap<u64, Action>>,
+    pub(crate) readings: Arc<Mutex<worth_relational::Readings>>,
     pub(crate) live: Mutex<live::Live>,
     clock: clock::AuthorityClock,
     poisoned: AtomicBool,

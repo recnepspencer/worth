@@ -63,3 +63,29 @@ fn a_recorded_read_is_released_exactly_where_lean_releases_it() {
         assert_eq!(witnesses, released, "{case:?}");
     }
 }
+
+#[test]
+fn crossing_hidden_rows_never_confers_their_read_rights() {
+    let lean = include_str!("../../../../proofs/lean/HostSoundness/ReadingDisclosure.lean");
+    let policy = RebacPolicy::new();
+    let audience = Audience::new(principal(1), MAIN, at(0));
+    for count in numbers(definition(lean, "disclosureVector")) {
+        let mut world = world(0);
+        for i in 0..count {
+            world.move_to(
+                row(100 + i, 1).entity(),
+                Some(ScopeKey::__from_raw_storage(100 + i)),
+            );
+        }
+        let reads = DisclosureReads::default();
+        let access = Authorizer::new(&world, &policy)
+            .access(audience)
+            .expect("access");
+        let shown = Disclosure::at_head(access).recording(&reads);
+        assert!(shown.allows(settled(0), READ).expect("visible"));
+        for i in 0..count {
+            assert!(!shown.allows(row(100 + i, 1), READ).expect("private"));
+        }
+        assert!(reads.witnesses_still_allowed(&shown).expect("release"));
+    }
+}

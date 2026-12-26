@@ -143,3 +143,18 @@ fn a_worker_may_wait_for_what_its_parent_began_after_handing_out_the_work() {
     table.land(sibling, Some(5));
     assert_eq!(landing.wait(), Some(5));
 }
+
+#[test]
+fn a_waiter_receives_the_production_in_the_reading_trace() {
+    let mut table = Table::once();
+    let trace = include_str!("../../../../proofs/quint/host/readings.itf.json");
+    let mut values = trace.lines().filter_map(|line| {
+        let (_, tail) = line.split_once("\"value\": ")?;
+        Some(tail.split_once(',').unwrap().0.parse::<u64>().unwrap())
+    });
+    let ticket = lead(&mut table, "reading", 0);
+    let landing = wait(&mut table, "reading", 1);
+    table.land(ticket, Some(values.next().unwrap()));
+    assert_eq!(landing.wait().unwrap(), values.next().unwrap());
+    assert_eq!(values.next(), None);
+}

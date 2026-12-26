@@ -1,19 +1,14 @@
-//! The tier-two memo's state: resident outputs bounded by a budget, and
-//! the footprint versions their keys are built from. Pure bookkeeping: it
-//! reads no rows and decides no disclosure; the read side computes keys
-//! and diffs and hands them in.
-
-mod clock;
-mod dependency;
+//! Resident values, admission and durable bindings.
+mod entry;
+mod resident;
+pub(crate) use resident::{Recording, Reservation};
 mod stats;
-pub use stats::ProducerStats;
+mod tail;
 pub(crate) use stats::Selection;
+pub use stats::{ProducerStats, ReadingStats};
 mod store;
 pub(crate) mod stored;
-mod versions;
 
-pub(crate) use clock::{Audience, FootprintClock};
-pub(crate) use dependency::{Dependency, Selector};
 pub(crate) use store::{Cached, FlightKey, Landed, Lookup, MemoStore};
 pub use store::{MemoBudget, MemoStats};
-pub(crate) use versions::{Cell, Changes, Versions};
+pub(crate) use tail::{MemoField, Probe};

@@ -140,7 +140,7 @@ impl<P> PinnedSnapshot<P> {
                     });
                 }
             }
-            let gaps = coverage(view, path.name(), key)?;
+            let gaps = coverage(view, path.name(), Some(key))?;
             Ok(SettledPage { rows, gaps })
         })
     }
@@ -161,10 +161,15 @@ impl<P> PreviewSnapshot<'_, P> {
 pub(super) fn coverage(
     view: &worth_relational::ReadView,
     name: &'static str,
-    key: &Value,
+    key: Option<&Value>,
 ) -> Result<Vec<Gap>, Error> {
     let mut gaps = Vec::new();
-    for id in view.ordered(aspect_id(name, "gap", 0), 0, key.clone()..=key.clone())? {
+    let aspect = aspect_id(name, "gap", 0);
+    let ids = match key {
+        Some(key) => view.ordered(aspect, 0, key.clone()..=key.clone())?,
+        None => view.ordered(aspect, 0, ..)?,
+    };
+    for id in ids {
         let status = view
             .get(id, aspect_id(name, "status", 0))?
             .ok_or_else(corrupt)?;

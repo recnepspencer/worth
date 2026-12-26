@@ -270,7 +270,7 @@ fn persisted_owner_adjacency_observes_only_incident_disclosed_changes() {
 }
 
 #[test]
-fn a_high_degree_projection_moves_its_owners_and_restarts_no_clock() {
+fn a_high_degree_projection_moves_its_owners() {
     let (home, editor, reader) = graph_home();
     let hub = edit(&editor, |w| Ok(nodes(w, SHARED, 1)?[0]));
     let loner = edit(&editor, |w| Ok(nodes(w, SHARED, 1)?[0]));
@@ -324,15 +324,45 @@ fn a_high_degree_projection_moves_its_owners_and_restarts_no_clock() {
         .unwrap()
     };
     assert_eq!(direct(), 1);
-    let before = home.memo_stats().unwrap();
     edit(&editor, |w| w.set(hub, Node::LABEL, text("before")));
     assert_eq!(direct(), 1);
-    assert_eq!(home.memo_stats().unwrap().restarts, before.restarts);
     assert_eq!(projected(), 0);
     edit(&editor, |w| w.set(hub, Node::LABEL, text("after")));
     assert_eq!(direct(), 1);
-    assert_eq!(home.memo_stats().unwrap().restarts, before.restarts);
     assert_eq!(projected(), 1);
     assert_eq!(alone(), 0, "an owner without the neighbor stays warm");
-    assert_eq!(home.memo_stats().unwrap().restarts, before.restarts);
+}
+
+#[test]
+fn one_more_target_changes_truncation_but_leaves_the_id_prefix_alone() {
+    use super::super::fixture::{observed, Memo};
+    let (home, editor, reader) = graph_home();
+    let v = edit(&editor, |w| nodes(w, SHARED, 3));
+    edit(&editor, |w| w.relate::<Link>(v[0], v[1]));
+    let ids = [v[0].id()];
+    let read = |batch: bool| {
+        observed(&home, || {
+            let pin = reader.pin().unwrap();
+            let reading = Reading::for_relation_owners(Link::RELATION, &ids);
+            if batch {
+                pin.produce::<Degree>(reading, |c| {
+                    Ok(u64::from(
+                        c.neighbors_many::<Link, Label>(&[v[0]], 1)?.truncated(),
+                    ))
+                })
+                .unwrap()
+            } else {
+                pin.produce::<Degree>(
+                    Reading::for_relation_owners(Link::RELATION, &[v[0].id(), v[2].id()]),
+                    |c| Ok(c.neighbors::<Link>(v[0], 1)?.len() as u64),
+                )
+                .unwrap()
+            }
+        })
+    };
+    assert_eq!(read(true), (0, Memo::Produced));
+    assert_eq!(read(false), (1, Memo::Produced));
+    edit(&editor, |w| w.relate::<Link>(v[0], v[2]));
+    assert_eq!(read(true), (1, Memo::Produced));
+    assert_eq!(read(false), (1, Memo::Reused));
 }

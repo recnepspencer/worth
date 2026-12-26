@@ -51,7 +51,9 @@ impl Publication {
         }
     }
     fn advance(&mut self, waiting: Waiting, newest: Option<&Arc<DbRoot>>) -> Result<(), Error> {
-        let before = (waiting.showing.reconcile
+        let before = (waiting.staged.branch.is_some()
+            || waiting.staged.moves_branch_set()
+            || waiting.showing.reconcile
             || waiting.showing.posture.is_some()
             || !waiting.staged.changes.is_empty())
         .then(|| self.root.clone());

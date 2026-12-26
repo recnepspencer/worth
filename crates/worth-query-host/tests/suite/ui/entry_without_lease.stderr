@@ -1,0 +1,5 @@
+error[E0063]: missing field `lease` in initializer of `entry::Entry`
+ --> tests/suite/ui/entry_without_lease.rs:7:13
+  |
+7 |     let _ = entry::Entry { output: std::sync::Arc::new(store::Cached), used: 0 };
+  |             ^^^^^^^^^^^^ missing `lease`

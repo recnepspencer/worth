@@ -1,0 +1,8 @@
+{
+  "vars": ["s", "runs"],
+  "states": [
+    {},
+    { "op": "produce", "value": 7, "nodes": 1, "runs": 1 },
+    { "op": "reuse", "value": 7, "nodes": 1, "runs": 1 }
+  ]
+}

@@ -1,6 +1,11 @@
 {
-  "imports": ["DynamicReads", "PostureSoundness", "CacheRefinement", "Tier1Exposure", "WatermarkIdempotency", "HistoryInterleaving", "GestureAndWorkIsolation", "RefusalNonInterference", "Governance", "AuditProjection", "ReplayAuthority", "ClassOwnerProjection", "WitnessProjection"],
+  "imports": ["DynamicReads", "PostureSoundness", "CacheRefinement", "Tier1Exposure", "WatermarkIdempotency", "HistoryInterleaving", "GestureAndWorkIsolation", "RefusalNonInterference", "Governance", "AuditProjection", "ReplayAuthority", "ClassOwnerProjection", "WitnessProjection", "ReadingFrontier", "ReadingDisclosure"],
   "theorems": [
+    {"name": "CacheRefinement.span_sound", "type": "∀ (e : CacheRefinement.Env) (basis : Nat → Nat → Nat) (crossed : Nat → Nat → List Nat), (∀ c r, r ∉ crossed c r → e.vals c r = e.vals (basis (e.ver c r) r) r) → (∀ c r, r ∈ crossed c r → e.vals c r = e.vals (basis (e.ver c r) r) r) → CacheRefinement.FootprintSound e"},
+    {"name": "ReadingFrontier.confirmed_means_unchanged", "type": "∀ (before after : Nat → Nat) (xs : List Nat), (∀ i, before i ≠ after i → i ∈ xs) → (∀ i, ReadingFrontier.selected xs i → before i = after i) → before = after"},
+    {"name": "ReadingDisclosure.hidden_edit_is_quiet", "type": "∀ (p row n : Nat), ReadingDisclosure.visible p p row row n = (true, 0)"},
+    {"name": "ReadingDisclosure.fork_reuse_is_authorized", "type": "∀ (required opened parent forked evidence next release : Nat), ReadingDisclosure.fork required opened parent forked evidence next = some release → required = opened ∧ parent = forked ∧ release = next"},
+    {"name": "ReadingDisclosure.disclosure_vector", "type": "ReadingDisclosure.disclosureVector.map (ReadingDisclosure.visible 1 1 7 7) = List.replicate 4 (true, 0)"},
     {"name": "Governance.Signed.signed_merge_requires_joint_admission", "type": "∀ (r : Governance.Signed.Request), Governance.Signed.authorized r = true → Governance.Signed.Required r"},
     {"name": "Governance.Signed.shared_nonce_spent_once", "type": "∀ (now a b d : Nat) (used : Bool), Governance.Signed.spend now a b used = some d → used = false ∧ now < a ∧ now < b ∧ d = min a b ∧ Governance.Signed.spend now a b true = none"},
     {"name": "Governance.Signed.approved_merge_atomic_recovery", "type": "∀ (s : Governance.Signed.State), Governance.Signed.Reachable s → Governance.Signed.Atomic s"},

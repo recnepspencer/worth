@@ -52,7 +52,7 @@ pub use worker::{HomeWorker, RunningHomeWorker};
 use crate::config::HomeConfig;
 use crate::diagnostics::{Diagnostics, TransactionLog};
 use crate::lifecycle::FrontDoorOp;
-use crate::memo::{FootprintClock, MemoStats, MemoStore};
+use crate::memo::{MemoStats, MemoStore};
 use crate::produce::ProducerRegistry;
 use crate::schema::Lowered;
 use crate::Error;
@@ -72,8 +72,6 @@ pub(crate) struct Core {
     /// The tier-two memo's resident outputs, within the configured budget.
     pub(crate) readings: Arc<Mutex<crate::ReadingStats>>,
     pub(crate) memo: Mutex<MemoStore>,
-    /// The footprint versions tier-two memo keys are built from.
-    pub(crate) footprints: Mutex<FootprintClock>,
     /// The branches whose schedules are ticking now. A tick never overlaps
     /// another of its own branch, as a publication wake re-entering it
     /// would; independent branches tick at once.
@@ -278,13 +276,13 @@ impl Core {
         lowered: Arc<Lowered>,
         config: HomeConfig,
     ) -> Result<Arc<Self>, Error> {
+        let readings = Arc::default();
         let core = Self {
             replica: Mutex::default(),
             released_rows: AtomicU64::default(),
             observations: observed::Channels::new(program.parts().observed),
-            readings: Arc::default(),
-            memo: Mutex::new(MemoStore::new(config.memo_budget)),
-            footprints: Mutex::new(FootprintClock::default()),
+            readings: Arc::clone(&readings),
+            memo: Mutex::new(MemoStore::new(config.memo_budget, rel.readings(), readings)),
             ticking: Mutex::default(),
             worker_schedules: Mutex::default(),
             standing_bindings: Mutex::default(),
@@ -331,6 +329,7 @@ impl<P> Home<P> {
     pub fn diagnostics(&self) -> Diagnostics {
         Diagnostics::new(
             self.core.readings.clone(),
+            self.core.rel.readings(),
             self.core.rel.dispatch_meter(),
             self.core.transactions.clone(),
             self.core.lowered.clone(),
@@ -350,8 +349,7 @@ impl<P> Home<P> {
 
     /// What the tier-two memo holds and has reused since the home opened.
     pub fn memo_stats(&self) -> Result<MemoStats, Error> {
-        let restarts = self.core.footprints.lock()?.restarts();
-        Ok(self.core.memo.lock()?.stats(restarts))
+        Ok(self.core.memo.lock()?.stats())
     }
 
     /// Stop selected producer measurements and discard their counters.

@@ -36,6 +36,12 @@ O = "ClassOwnerProjection.lean"
 D = "DynamicReads.lean"
 N = "WitnessProjection.lean"
 MUTANTS: list[tuple[str, str, str, str]] = [
+    ('omit posture', 'ReadingDisclosure.lean', 'posture == now', 'true'),
+    ('run on overflow', 'ReadingDisclosure.lean', 'old == new', 'old == new && crossed <= 64'),
+    ('report comparisons', 'ReadingDisclosure.lean', 'if hit then 0', 'if hit then compared'),
+    ('ignore parent posture', 'ReadingDisclosure.lean', 'required == opened', 'true'),
+    ('use fork disclosure twice', 'ReadingDisclosure.lean', 'parent == forked', 'forked == forked'),
+    ('copy parent evidence', 'ReadingDisclosure.lean', 'then some next', 'then some evidence'),
     ("signed action dropped", V, "judge w.facts s [r.rule]", "judge w.facts s []"),
     ("signed deadline extended", V, "now < min a b", "now < max a b"),
     ("signed pending tag lost", V, "wal := e :: s.wal", "wal := {e with tag := 0} :: s.wal"),

@@ -22,7 +22,10 @@ const EVOLVING_BYTE_UI_FILES: [&str; 4] = [
     "group_by_an_evolving_key.rs",
 ];
 
-const CHECK_ONLY_UI_FILES: [&str; 57] = [
+const CHECK_ONLY_UI_FILES: [&str; 60] = [
+    "entry_without_lease.rs",
+    "lease_cloned.rs",
+    "forged_reads.rs",
     "overlap_on_number.rs",
     "backup_archive.rs",
     "backup_audit.rs",

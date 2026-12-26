@@ -1,144 +1,274 @@
-//! Validate the union at the caller's commit, independently of which
-//! children remain resident. Diff once per distinct projection scope.
-use super::{keys, Cached, Dependency, Error, MemoDisclosure, Pinned, Reading, Versions};
-use crate::memo::{stored::producer, Cell, Selector};
-use std::collections::BTreeMap;
-use std::sync::Arc;
-use worth_query_decl::ProducerDecl;
+//! Compare only the observations selected by the branch frontier.
+//! No store or graph lock survives into disclosure.
+use super::{keys, record, Cached, Error, MemoDisclosure, Pinned, DIFF_PAGE};
+use crate::memo::{MemoField, Probe};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    ops::ControlFlow,
+    sync::Arc,
+};
+use worth_id::{EntityId, SchemaAspectId, TableId};
+use worth_relational::{
+    ReadView, ReadingKey, ReadsToCompare, RecordedRead as Read, Standing, WalkDirection, PRESENCE,
+};
 
-/// The versions at the caller's commit of what an answer computed at
-/// `from` read. An unpublished head shares its comparison with nobody.
-fn versions_since(
+pub(super) fn resident(
     pinned: &Pinned,
     disclosure: &MemoDisclosure,
-    from: worth_id::CommitId,
-    scope: keys::Projection,
-) -> Result<Option<Arc<Versions>>, Error> {
-    let to = disclosure.commit();
-    let mut changed_since = |from| keys::changed_since(pinned, disclosure, from, scope);
-    if pinned.is_attempt() {
-        let changed = changed_since(from)?;
-        return Ok(changed.map(|c| Arc::new(Versions::fresh(from).advanced(to, &c))));
+    key: ReadingKey,
+) -> Result<Option<Arc<Cached>>, Error> {
+    let graph = pinned.core.rel.readings();
+    let at = disclosure.commit();
+    loop {
+        let Some((cached, standing)) = pinned.core.memo.lock()?.lookup(key, at)? else {
+            return Ok(None);
+        };
+        if !record::installed(pinned, &cached.reads) {
+            return Ok(None);
+        }
+        match standing {
+            Standing::Current(_) => return Ok(Some(cached)),
+            Standing::Unknown => return Ok(None),
+            Standing::Compare {
+                id,
+                basis,
+                reads,
+                token,
+            } => {
+                let Some(old) = keys::previous(pinned, disclosure, basis)? else {
+                    return Ok(None);
+                };
+                if !compare(pinned, disclosure, &cached, &old.view, &reads)? {
+                    graph.lock()?.refute(id, at, token);
+                    return Ok(None);
+                }
+                if graph.lock()?.confirm(id, at, token) {
+                    return Ok(Some(cached));
+                }
+            }
+        }
     }
-    let audience = keys::audience(pinned, disclosure, scope);
-    (pinned.core.footprints.lock()?).between(audience, (from, to), &mut changed_since)
 }
 
-pub(super) fn valid(
+pub(super) fn fork(
+    pinned: &Pinned,
+    disclosure: &MemoDisclosure,
+    key: ReadingKey,
+) -> Option<Cached> {
+    let graph = pinned.core.rel.readings();
+    let candidates = graph.lock().ok()?.ancestors(&key, &disclosure.view);
+    for candidate in candidates {
+        let cached = pinned.core.memo.lock().ok()?.candidate(candidate.id)?;
+        let old = pinned
+            .core
+            .try_open_view(candidate.id.branch(), pinned.reader, Some(candidate.at))
+            .ok()??;
+        if old.posture.bytes() != candidate.posture || !record::installed(pinned, &cached.reads) {
+            continue;
+        }
+        // A settled answer may require witnesses the fork does not have.
+        if cached
+            .dependencies
+            .iter()
+            .any(|d| matches!(d, MemoField::Witness { .. }))
+        {
+            continue;
+        }
+        if compare(pinned, disclosure, &cached, &old.view, &ReadsToCompare::All).ok()? {
+            return Some(Cached {
+                outside: Default::default(),
+                from: disclosure.commit(),
+                publication: None,
+                reads: cached.reads.clone(),
+                value: cached.value.clone(),
+                dependencies: cached.dependencies.clone(),
+            });
+        }
+    }
+    None
+}
+
+pub(super) fn durable(
     pinned: &Pinned,
     disclosure: &MemoDisclosure,
     cached: &Cached,
-    direct: Option<(ProducerDecl, &Reading<'_>)>,
 ) -> Result<bool, Error> {
-    let commit = disclosure.commit();
-    if cached.from == commit || (direct.is_none() && cached.dependencies.is_empty()) {
-        return Ok(true);
-    }
-    let base = Versions::fresh(cached.from);
-    let mut compared = BTreeMap::new();
-    let mut versions = |scope| -> Result<Option<Arc<Versions>>, Error> {
-        if let Some(versions) = compared.get(&scope) {
-            return Ok(Some(Arc::clone(versions)));
-        }
-        let Some(versions) = versions_since(pinned, disclosure, cached.from, scope)? else {
-            return Ok(None);
-        };
-        compared.insert(scope, Arc::clone(&versions));
-        Ok(Some(versions))
+    let Some(old) = keys::previous(pinned, disclosure, cached.from)? else {
+        return Ok(false);
     };
-    let mut previous = None;
-    let mut readings = Vec::new();
-    if let Some((decl, reading)) = direct {
-        readings.push((decl, *reading));
+    compare(pinned, disclosure, cached, &old.view, &ReadsToCompare::All)
+}
+
+#[derive(Default)]
+struct Columns {
+    rows: BTreeMap<EntityId, Vec<BTreeSet<SchemaAspectId>>>,
+    tables: BTreeMap<TableId, Vec<BTreeSet<SchemaAspectId>>>,
+}
+impl Columns {
+    fn unchanged(&self, old: &ReadView, new: &ReadView) -> Result<bool, Error> {
+        if self.rows.is_empty() && self.tables.is_empty() {
+            return Ok(true);
+        }
+        let mut same = true;
+        new.changed_aspect_pages(old, None, DIFF_PAGE, |page| {
+            for row in page {
+                if self
+                    .rows
+                    .get(&row.entity)
+                    .into_iter()
+                    .chain(self.tables.get(&row.entity.table()))
+                    .flatten()
+                    .any(|aspects| {
+                        aspects.is_empty()
+                            || row.aspect == PRESENCE
+                            || aspects.contains(&row.aspect)
+                    })
+                {
+                    same = false;
+                    return Ok::<_, Error>(ControlFlow::Break(()));
+                }
+            }
+            Ok(ControlFlow::Continue(()))
+        })?;
+        Ok(same)
     }
-    let mut predicates = BTreeMap::<Selector, Vec<&[u8]>>::new();
-    for dep in &cached.dependencies {
-        match dep {
-            // Judged at the head, whichever commit the answer is of.
-            Dependency::Witness { .. } => {}
-            Dependency::Incident {
+}
+fn route(relation: u32, incoming: bool) -> (u32, WalkDirection) {
+    (
+        relation,
+        if incoming {
+            WalkDirection::In
+        } else {
+            WalkDirection::Out
+        },
+    )
+}
+fn compare(
+    pinned: &Pinned,
+    disclosure: &MemoDisclosure,
+    cached: &Cached,
+    old: &ReadView,
+    selection: &ReadsToCompare,
+) -> Result<bool, Error> {
+    let reads = cached.reads.reads();
+    let mut columns = Columns::default();
+    let mut predicates = BTreeMap::<Probe, Vec<&[u8]>>::new();
+    let new = &disclosure.view;
+    let mut relations = BTreeSet::new();
+    let selected: Vec<_> = match selection {
+        ReadsToCompare::All => reads.iter().collect(),
+        ReadsToCompare::Crossed(indices) => indices.iter().filter_map(|&i| reads.get(i)).collect(),
+    };
+    pinned.core.readings.lock()?.compared += worth_id::usize_to_u64(selected.len());
+    for read in selected {
+        match read {
+            Read::Row { row, aspects } => {
+                columns.rows.entry(*row).or_default().push(aspects.clone())
+            }
+            Read::Table { table, aspects }
+            | Read::Index {
+                table,
+                projected: aspects,
+                ..
+            } => columns
+                .tables
+                .entry(*table)
+                .or_default()
+                .push(aspects.clone()),
+            Read::Output { row, aspect, .. } => columns
+                .rows
+                .entry(*row)
+                .or_default()
+                .push(BTreeSet::from([*aspect])),
+            Read::Neighbours {
                 relation,
                 owner,
                 incoming,
                 limit,
             } => {
-                // Compare the two disclosed, ordered prefixes. This includes
-                // deletions and endpoint visibility, without projecting fields.
-                if previous.is_none() {
-                    previous = keys::previous(pinned, disclosure, cached.from)?;
-                }
-                let Some(old) = &previous else {
-                    return Ok(false);
-                };
-                let direction = if *incoming {
-                    worth_relational::WalkDirection::In
-                } else {
-                    worth_relational::WalkDirection::Out
-                };
-                let route = (pinned.core.lowered.relation(relation)?, direction);
-                if old.view.adjacent(route, *owner, *limit)?.steps()
-                    != disclosure.view.adjacent(route, *owner, *limit)?.steps()
+                let route = route(*relation, *incoming);
+                if old.adjacent(route, *owner, *limit)?.steps()
+                    != new.adjacent(route, *owner, *limit)?.steps()
                 {
                     return Ok(false);
                 }
             }
-            Dependency::Predicate(selector, bytes) => {
-                predicates.entry(*selector).or_default().push(bytes);
-            }
-            Dependency::Reading {
-                producer: name,
+            Read::NeighbourBatch {
                 relation,
-                rows,
+                sources,
+                incoming,
+                limit,
+                ..
             } => {
-                let Some(decl) = producer(&pinned.core.program, name) else {
+                let route = route(*relation, *incoming);
+                let (pairs, truncated) = old.adjacent_many_then(route, sources, *limit)?;
+                if (pairs, truncated) != new.adjacent_many(route, sources, *limit)? {
                     return Ok(false);
-                };
-                readings.push((
-                    decl,
-                    Reading {
-                        inputs: &[],
-                        seed: 0,
-                        queries: false,
-                        dynamic: false,
-                        relation: *relation,
-                        rows: rows.as_deref(),
-                    },
-                ));
+                }
             }
-            Dependency::Output(name, subject) => {
-                let Some(advanced) = versions(None)? else {
-                    return Ok(false);
-                };
-                let (_, aspect) = pinned.core.lowered.produced(name)?;
-                if [aspect, worth_relational::PRESENCE]
-                    .iter()
-                    .any(|&id| advanced.cell(Cell::Field(*subject, id)) != cached.from)
+            Read::Relation { relation } => {
+                relations.insert(*relation);
+            }
+            Read::Query {
+                selector, operands, ..
+            } => predicates
+                .entry(Probe::Query(selector))
+                .or_default()
+                .push(operands),
+            Read::Area {
+                index, operands, ..
+            } => predicates
+                .entry(Probe::Spatial(index))
+                .or_default()
+                .push(operands),
+            Read::Coverage {
+                producer,
+                partition,
+            } => {
+                let key = partition
+                    .as_deref()
+                    .map(|bytes| {
+                        worth_value::decode_admitted(bytes, worth_value::DecodeBudget::STORED)
+                    })
+                    .transpose()?;
+                if super::super::settled::coverage(old, producer, key.as_ref())?
+                    != super::super::settled::coverage(new, producer, key.as_ref())?
                 {
                     return Ok(false);
                 }
             }
         }
     }
-    for (decl, reading) in readings {
-        if reading.rows == Some(&[]) {
-            continue;
-        }
-        let Some(advanced) = versions(keys::projection(decl, &reading))? else {
-            return Ok(false);
-        };
-        let key = |versions| {
-            keys::footprint(
-                pinned,
-                decl,
-                &reading,
-                versions,
-                keys::inputs(decl, &reading),
-            )
-            .map(|d| d.finish())
-        };
-        if key(&base)? != key(&advanced)? {
+    if !relations.is_empty() {
+        let mut changed = false;
+        new.changed_adjacency_from(old, relations, false, &mut |_, _, _| changed = true)?;
+        if changed {
             return Ok(false);
         }
     }
-    super::predicates::valid(pinned, disclosure, cached.from, predicates)
+    Ok(columns.unchanged(old, new)?
+        && super::predicates::valid(pinned, disclosure, old, predicates)?)
+}
+
+pub(super) fn preview(
+    pinned: &Pinned,
+    disclosure: &MemoDisclosure,
+    identity: [u8; 32],
+) -> Result<Option<Arc<Cached>>, Error> {
+    if !disclosure.view.epoch_certified() {
+        return Ok(None);
+    }
+    let key = ReadingKey::new(identity, disclosure.posture.bytes(), &disclosure.view);
+    let Some(private) = pinned.core.rel.readings().lock()?.preview(&key) else {
+        return Ok(None);
+    };
+    let (id, basis) = private.candidate();
+    let Some(cached) = pinned.core.memo.lock()?.peek(id) else {
+        return Ok(None);
+    };
+    let Some(old) = keys::previous(pinned, disclosure, basis)? else {
+        return Ok(None);
+    };
+    let reads = private.advance(&old.view, &disclosure.view)?;
+    Ok(compare(pinned, disclosure, &cached, &old.view, &reads)?.then_some(cached))
 }

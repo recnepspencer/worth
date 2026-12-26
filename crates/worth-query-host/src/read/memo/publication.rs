@@ -10,19 +10,37 @@ type Key = [u8; 32];
 
 #[derive(Default)]
 pub(super) struct Pending {
+    reservations: BTreeMap<worth_relational::ReadingKey, crate::memo::Reservation>,
     pub(super) saves: Saves,
-    pub(super) resident: BTreeMap<Key, Arc<Cached>>,
+    pub(super) resident: BTreeMap<worth_relational::ReadingKey, Arc<Cached>>,
     pub(super) charges: Vec<((Key, u64), Option<Due>)>,
 }
 
 impl Pending {
+    pub(super) fn reserve(
+        &mut self,
+        pinned: &super::Pinned,
+        key: worth_relational::ReadingKey,
+        value: &Cached,
+    ) -> Result<bool, crate::Error> {
+        let Some(slot) = pinned.core.memo.lock()?.reserve(value) else {
+            return Ok(false);
+        };
+        self.reservations.insert(key, slot);
+        Ok(true)
+    }
+
     pub(super) fn merge(&mut self, other: Self) {
+        self.reservations.extend(other.reservations);
         self.saves.merge(other.saves);
         self.resident.extend(other.resident);
         self.charges.extend(other.charges);
     }
 
-    pub(super) fn released(self, dues: &Dues) -> BTreeMap<Key, Arc<Cached>> {
+    pub(super) fn released(
+        self,
+        dues: &Dues,
+    ) -> BTreeMap<worth_relational::ReadingKey, Arc<Cached>> {
         for (publication, due) in self.charges {
             dues.published(publication, due);
         }

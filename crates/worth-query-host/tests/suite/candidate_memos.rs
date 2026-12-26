@@ -109,6 +109,7 @@ fn a_busy_home_reuses_untouched_memos_through_a_preview_and_lands_the_merge() {
 
     let head = merger.pin().unwrap().commit();
     let stats = home.memo_stats().unwrap();
+    let before = home.diagnostics().reading_stats();
     let review = merger.branches().preview_merge(feature, None).unwrap();
     let seen = review
         .with_candidate(&review.resolutions(), |candidate| {
@@ -116,6 +117,11 @@ fn a_busy_home_reuses_untouched_memos_through_a_preview_and_lands_the_merge() {
             let first = ran.positions(&parts, |r, x| candidate.produce::<PartCount>(r, x))?;
             assert_eq!(ran.take(), [0, 5], "only what moved since its memo");
             assert_eq!(home.memo_stats()?, stats);
+            let after = home.diagnostics().reading_stats();
+            assert_eq!(
+                (after.marked, after.admitted, after.nodes),
+                (before.marked, before.admitted, before.nodes)
+            );
             assert_eq!(home.media_counters().writes, writes);
             // Another reader warms the same home meanwhile.
             let warmed = std::thread::scope(|scope| {
@@ -214,6 +220,7 @@ fn a_previewed_action_reuses_the_memos_its_write_leaves_valid() {
     ran.take();
     let writes = home.media_counters().writes;
     let stats = home.memo_stats().unwrap();
+    let before = home.diagnostics().reading_stats();
     let seen = merger.preview_act::<Edit, _, _>(
         merger.principal(),
         None,
@@ -224,6 +231,11 @@ fn a_previewed_action_reuses_the_memos_its_write_leaves_valid() {
     assert_eq!(ran.take(), [3]);
     assert_eq!(home.media_counters().writes, writes);
     assert_eq!(home.memo_stats().unwrap(), stats);
+    let after = home.diagnostics().reading_stats();
+    assert_eq!(
+        (after.marked, after.admitted, after.nodes),
+        (before.marked, before.admitted, before.nodes)
+    );
 }
 
 #[test]

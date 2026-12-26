@@ -15,6 +15,7 @@ mod delivery;
 mod drive;
 mod fork_schedules;
 mod ops;
+mod readings;
 mod scripts;
 
 use worth_query_decl::WorthQuery;

@@ -114,6 +114,7 @@ impl SelectorSource {
             }
         };
         Some(RowImage {
+            changed: Default::default(),
             lane: Lane::Global(aspect),
             row,
             spatial_key,
