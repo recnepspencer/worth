@@ -8,7 +8,7 @@ pub use import::Remap;
 mod landing;
 mod links;
 mod names;
-mod witnessed;
+pub(super) mod witnessed;
 pub(super) use boundary::Boundary;
 pub(super) use handoff::Pending;
 use handoff::{slot_key, Settled};

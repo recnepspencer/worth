@@ -90,6 +90,7 @@ to retained outputs.
 | Primitive | Canonical owner | Single-owner responsibility |
 |---|---|---|
 | Field decision kernel | `worth-authz/src/kernel/field.rs::field_access` | Verus-proved bits that decide every field's access. |
+| Authored witnessed rows | `Draft::insert_witnessed`, `worth-relational/src/commit/witnessed.rs` | The action subject and contributors share the producer `Witnesses` records and read-only `Basis::Every`. Seal checks subject write and contributor reads. Removing a witness retires dependent authored rows through the reverse records. |
 | Per-row disclosure | `worth-authz/src/disclosure/engine.rs::Disclosure` | Projects a row for one audience at one fenced head. |
 | Disclosed field | `worth-authz/src/disclosure/row.rs::DisclosedField` | The only form a gated field leaves authz in; constructed only there. |
 | ReBAC authorizer | `worth-authz/src/rebac/authorizer.rs::Authorizer` | Grants, delegation, inheritance and membership closures. |
