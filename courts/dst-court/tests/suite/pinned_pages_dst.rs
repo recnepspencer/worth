@@ -173,7 +173,8 @@ impl Process {
                 for _ in 0..rng.range(1, 3) {
                     tree.replace(store, rng)?;
                 }
-                published.checkpoint(store, tree)
+                let reclaim = rng.chance(1, 2);
+                published.checkpoint(store, tree, reclaim)
             });
             drop(finish);
             for walker in walkers {
@@ -209,11 +210,15 @@ impl Reader {
 struct Published(Vec<Option<Snapshot>>);
 
 impl Published {
-    fn checkpoint(&mut self, store: &Store, tree: &Tree) -> Result<(), Error> {
+    fn checkpoint(&mut self, store: &Store, tree: &Tree, reclaim: bool) -> Result<(), Error> {
         let version = tree.snapshot();
         let root = version.root();
         self.0.push(Some(version));
-        store.checkpoint(&[root], store.last_lsn())?;
+        if reclaim {
+            store.reclaim_pages(&[root], store.last_lsn())?;
+        } else {
+            store.checkpoint(&[root], store.last_lsn())?;
+        }
         self.0.drain(..self.0.len() - 1);
         Ok(())
     }
@@ -310,8 +315,16 @@ fn act(
             process.write(rng, coverage)
         }
         1 => {
-            trace.op(step, "checkpoint");
-            let taken = published.checkpoint(&process.store, &process.tree);
+            let reclaim = rng.chance(1, 2);
+            trace.op(
+                step,
+                if reclaim {
+                    "reclaim pages"
+                } else {
+                    "checkpoint"
+                },
+            );
+            let taken = published.checkpoint(&process.store, &process.tree, reclaim);
             crashed(taken, "a checkpoint")?;
             if !process.readers.is_empty() {
                 coverage.note("checkpoint under readers");
