@@ -128,7 +128,7 @@ fn change(
     row: EntityId,
     change: Change,
 ) -> Result<Receipt, Error> {
-    let mut tx = home.begin(branch, by.map(principal))?;
+    let mut tx = home.begin(branch, by.map(|who| principal(who).into()))?;
     match change {
         Change::Name(name) => tx.put(row, NAME, vec![Value::text(name)])?,
         Change::Price(price) => tx.put(row, PRICE, vec![Value::Int(price)])?,
@@ -262,7 +262,10 @@ fn moved(
 ) -> Result<Receipt, Error> {
     let replaying = |source| {
         let actor = principal(ALICE);
-        ReplayActor::Principal(ReplayAs { actor, source })
+        ReplayActor::Principal(ReplayAs {
+            actor: actor.into(),
+            source,
+        })
     };
     match route {
         Route::Commit => change(home, (MAIN, Some(ALICE)), cell.row, leaves),
@@ -276,7 +279,7 @@ fn moved(
             home.reapply_undone_merge(MAIN, undone, replaying(MAIN), None)
         }
         Route::Adopt => {
-            let by = ReplayActor::Principal(principal(ALICE));
+            let by = ReplayActor::Principal(principal(ALICE).into());
             home.adopt_gesture(gesture.expect("a gesture"), by, None)
         }
         Route::Rewind => home.undo(MAIN, Some(principal(ALICE))),

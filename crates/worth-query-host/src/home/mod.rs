@@ -2,6 +2,7 @@
 //! and the close fence shared by all handles.
 
 pub(crate) mod backup;
+mod enumeration;
 mod face;
 mod fenced;
 mod govern;
@@ -86,9 +87,9 @@ impl Core {
     }
 
     /// The one write door: opens a transaction on
-    /// `branch`'s head for `actor`'s [`writer`](crate::write::writer),
-    /// whose writes the branch's policy admits at commit. What the writer
-    /// may see it judges through [`Tx::view`](worth_relational::Tx::view),
+    /// `branch`'s head for `actor`, whose writes the branch's policy admits
+    /// at commit for no purpose. What the writer may see, for the purpose it
+    /// acts for, it judges through [`Tx::view`](worth_relational::Tx::view),
     /// on the root the transaction began on.
     pub(crate) fn open_tx(
         &self,
@@ -96,9 +97,7 @@ impl Core {
         actor: Reader,
     ) -> Result<worth_relational::Tx, Error> {
         self.require_open()?;
-        let mut tx = self.rel.begin(branch, Some(actor.principal()))?;
-        tx.set_gate_purpose(actor.purpose());
-        Ok(tx)
+        Ok(self.rel.begin(branch, Some(actor))?)
     }
 
     /// The home-plane door: opens a transaction bound to

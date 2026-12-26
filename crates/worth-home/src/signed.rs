@@ -118,9 +118,8 @@ impl RefTransaction<'_> {
             }
             self.check_review(shown, intent, (into, from))?;
             let inputs = merge_inputs(&root, (into, from), &bases)?;
-            let mut tx = home.begin_on(&pass, root.clone(), target, Some(who))?;
+            let mut tx = home.begin_on(&pass, root.clone(), target, Some(reader))?;
             tx.set_advance(crate::merging::merge_advancing(from));
-            tx.set_gate_purpose(reader.purpose());
             let mut tx = home
                 .merged(
                     tx,
@@ -172,7 +171,7 @@ impl RefTransaction<'_> {
             if !changed {
                 return Err(Error::Schema("empty sign-off").into());
             }
-            let mut trial = home.begin_on(&pass, root.clone(), target, Some(who))?;
+            let mut trial = home.begin_on(&pass, root.clone(), target, Some(reader))?;
             trial.resume_merge(&tx)?;
             follow_identified_edges(&mut trial)?;
             settle_unsealed(&mut trial, home.shared.config.workers)?;
@@ -254,7 +253,7 @@ impl SignedPlan {
         let (target, source, _) = self.proposal.merge_source()?;
         let terms = self.terms()?;
         let who = terms.reader.principal();
-        let mut tx = home.begin_tx(&pass, target, Some(who))?;
+        let mut tx = home.begin_tx(&pass, target, Some(terms.reader))?;
         let root = tx.opening_root().clone();
         let pair = (target, source);
         terms.check(
@@ -276,14 +275,9 @@ impl SignedPlan {
             authors: authors_of(&root, self.proposal.subject(), &self.inputs.base_ids)?.0,
             resolving: resolving(&tx, &self.inputs.source)?,
         };
-        let step = home.admit_landing(
-            &mut tx,
-            source,
-            &self.inputs,
-            &self.keys,
-            &options,
-            &evidence,
-        )?;
+        let judged = (&options, terms.reader.purpose());
+        let step =
+            home.admit_landing(&mut tx, source, &self.inputs, &self.keys, judged, &evidence)?;
         if let Some(a) = declared {
             tx.spend_fresh_auth(who, self.proposal.intent(), a)?;
         }
@@ -302,7 +296,7 @@ impl SignedPlan {
                 if commitment(tx)? != self.settlement {
                     return Err(Error::MergePlanChanged);
                 }
-                home.admit_landing(tx, source, &self.inputs, &self.keys, &options, &evidence)
+                home.admit_landing(tx, source, &self.inputs, &self.keys, judged, &evidence)
                     .map(drop)
             },
         };

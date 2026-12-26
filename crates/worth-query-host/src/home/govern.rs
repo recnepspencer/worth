@@ -164,34 +164,6 @@ impl<P, const WRITE: bool> GovernanceTx<'_, P, WRITE> {
         Ok(self.tx.require_principal_active(principal)?)
     }
 
-    /// Every installed grant on this target in grant-id order, including
-    /// grants outside their validity windows.
-    pub fn list_grants(&mut self, target: GrantTarget) -> Result<Vec<Grant>, Error> {
-        Ok(self.tx.list_grants(target)?)
-    }
-
-    /// Transitive groups in ascending order, excluding the principal even on a cycle.
-    pub fn principal_groups(&mut self, principal: PrincipalId) -> Result<Vec<PrincipalId>, Error> {
-        Ok(self.tx.principal_groups(principal)?)
-    }
-
-    /// Direct grants on all targets, including inherited branch grants,
-    /// in (target, id) order, whether or not they stand.
-    pub fn grants_held_by(&mut self, principal: PrincipalId) -> Result<Vec<Grant>, Error> {
-        Ok(self.tx.grants_held_by(principal)?)
-    }
-
-    /// Installed grants held by this principal or any transitive group,
-    /// in (target, id) order, whether or not they stand.
-    pub fn grants_reaching(&mut self, principal: PrincipalId) -> Result<Vec<Grant>, Error> {
-        Ok(self.tx.grants_reaching(principal)?)
-    }
-
-    /// All other identities linked to this author, transitively, in id order.
-    pub fn linked_principals(&mut self, principal: PrincipalId) -> Result<Vec<PrincipalId>, Error> {
-        Ok(self.tx.linked_principals(principal)?)
-    }
-
     /// Whether the branch is a feature fork, fenced against deletion.
     pub fn is_feature(&mut self, branch: BranchId) -> Result<bool, Error> {
         Ok(self.tx.is_feature(branch)?)

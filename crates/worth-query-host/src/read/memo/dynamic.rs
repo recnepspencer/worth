@@ -11,7 +11,7 @@ impl<P> Confined<'_, P> {
     fn track_row<E: WorthEntity>(&self, id: EntityRef<E>) -> Result<(), Error> {
         self.admit_source(E::ROW_NAME, self.dynamic && self.fields.is_none())?;
         self.call.evidence.borrow_mut().observe(
-            self.snapshot.pinned(),
+            self.snapshot.pinned()?,
             worth_relational::RecordedRead::Row {
                 row: id.id(),
                 aspects: Default::default(),
@@ -87,10 +87,11 @@ impl<P> Confined<'_, P> {
             for row in [R::ROW_NAME, R::From::ROW_NAME, R::To::ROW_NAME] {
                 self.admit_source(row, self.dynamic && self.fields.is_none())?;
             }
+            let pinned = self.snapshot.pinned()?;
             self.call.evidence.borrow_mut().observe(
-                self.snapshot.pinned(),
+                pinned,
                 worth_relational::RecordedRead::Neighbours {
-                    relation: self.snapshot.pinned().core.lowered.relation(R::ROW_NAME)?,
+                    relation: pinned.core.lowered.relation(R::ROW_NAME)?,
                     owner,
                     incoming,
                     limit,

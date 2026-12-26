@@ -28,7 +28,7 @@ impl<P> Confined<'_, P> {
     pub(super) fn record(&self, id: EntityId, fields: impl IntoIterator<Item = usize>) {
         if self.call.inherited.trace {
             for i in fields {
-                if let Ok(aspect) = value_aspect(&self.snapshot.pinned().core, id.table(), i) {
+                if let Ok(aspect) = value_aspect(&self.snapshot.pinned.core, id.table(), i) {
                     self.record_aspect(id, aspect);
                 }
             }
@@ -37,15 +37,14 @@ impl<P> Confined<'_, P> {
 
     pub(super) fn record_aspect(&self, id: EntityId, aspect: SchemaAspectId) {
         if self.call.inherited.trace {
-            let pinned = self.snapshot.pinned();
-            (self.call.evidence.borrow_mut()).input(pinned, Input::Aspect(id, aspect));
+            (self.call.evidence.borrow_mut())
+                .input(&self.snapshot.pinned, Input::Aspect(id, aspect));
         }
     }
 
     pub(super) fn record_row(&self, id: EntityId) {
         if self.call.inherited.trace {
-            let pinned = self.snapshot.pinned();
-            (self.call.evidence.borrow_mut()).input(pinned, Input::Row(id));
+            (self.call.evidence.borrow_mut()).input(&self.snapshot.pinned, Input::Row(id));
         }
     }
 }

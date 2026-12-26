@@ -138,7 +138,7 @@ impl<P> Confined<'_, P> {
         window: Window<'_>,
     ) -> Result<QueryPage<Q::From>, Error> {
         self.call.read(|| {
-            let pinned = self.snapshot.pinned();
+            let pinned = self.snapshot.pinned()?;
             self.admit_query(query::registered::<Q>(&pinned.core)?.name)?;
             let call = QueryCall::of(&pinned.core, query, window)?;
 
@@ -181,7 +181,7 @@ impl<P> Confined<'_, P> {
     {
         self.call.read(|| {
             let name = I::INDEX.name();
-            let lowered = &self.snapshot.pinned().core.lowered;
+            let lowered = &self.snapshot.pinned()?.core.lowered;
             let index = lowered.index(name)?;
             let layout = lowered.layout(index.table)?;
             layout.admit_row_type::<I::On>()?;
@@ -206,7 +206,7 @@ impl<P> Confined<'_, P> {
     ) -> Result<T, Error> {
         let mut evidence = self.call.evidence.borrow_mut();
         if answer.is_ok() {
-            let pinned = self.snapshot.pinned();
+            let pinned = self.snapshot.pinned()?;
             if !pinned.is_attempt() && !evidence.incomplete {
                 evidence.incomplete =
                     super::record::predicate(pinned, &mut evidence.session, selector, operands)

@@ -128,7 +128,7 @@ The declarations below all come from the crate test suites.
 | Derive / trait | Declares | Example attribute |
 |---|---|---|
 | `WorthSchema` (relation) | a typed edge with graph laws | `#[worth(relation = "x.attached", from = A, to = A, acyclic, no_self_edge)]` |
-| `WorthRecord` | an aspect of an entity, or a keyed global record | `#[worth(record = "x.released", aspect_of = Part)]`, `#[worth(record = "x.unit", key(code))]` |
+| `WorthRecord` | an aspect of an entity, or a keyed global record | `#[worth(record = "x.released", aspect_of = Part)]`, `#[worth(record = "x.unit", key(code))]`; add `access = "owned"` to a keyed record only an action naming it in `reads(..)` or `writes(..)` may read |
 | `WorthSchema` / `WorthRecord` scope | home rows (never rewind) or volatile rows (process lifetime) | `scope = home`, `scope = volatile` |
 | `WorthQuery` | a disclosed, keyset-paged query | `#[worth(query = "x.q", from = E, ability = Read, order_by(f), select(f, g), limit = 50)]`, or `public` |
 | `WorthQuery` parameter | a field compared with a value given at each run | `#[worth(on = f, cmp = "==")]`; also `in` for a collection of values, `!=`, `<`, `<=`, `>`, `>=` and, on text, `starts_with`. An ordered index on `f` serves a bound on either side, a pair of bounds, or a prefix |
@@ -3575,7 +3575,10 @@ durable ledger below for provider operations that must survive restart.
 
 The embedding service supplies each endpoint's certificate chain, private
 key and peer roots in `worth_net::Identity`. Give `WorthNetServer::new` a
-verified-leaf-to-directory-key mapper and a persistent service signing seed.
+mapper from a verified leaf to the `AuthenticatedCaller` it names, as
+`HttpAuthenticator` answers for HTTP, and a persistent service signing seed.
+Its `purpose` decides what its stream discloses, and its `expires_at` ends
+the lease. Pass `judge_logins` the check that revokes an ended login.
 Provision its verification key to the client. Register a declared query
 with `register::<Q>` and a decoder for its binary parameters. A client opens
 one `ProjectionStream::<Q>::new(params)` per connection and may pass the

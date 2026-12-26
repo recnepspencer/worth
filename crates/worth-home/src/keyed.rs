@@ -9,7 +9,7 @@ use std::{
 };
 use worth_id::{BranchId, Derivation, Domain, EntityId, SchemaAspectId, Stamp};
 use worth_relational::{
-    admit, expectation_digest, key_entities, Error, Expectation, KeyDecision, KeyedRunOp,
+    admit, expectation_digest, key_entities, Error, Expectation, KeyDecision, KeyedRunOp, Reader,
     ReplayEffects, RetireKeyedRunsOp, RowKey, SystemCluster, Tx, DEFAULT_RACE_RETRY_LIMIT,
     PRESENCE,
 };
@@ -21,7 +21,7 @@ use worth_value::{Timestamp, Value};
 #[derive(Clone, Debug, PartialEq)]
 pub struct KeyedRun {
     branch: BranchId,
-    principal: EntityId,
+    reader: Reader,
     key: [u8; 32],
     request: [u8; 32],
     issued: Timestamp,
@@ -35,14 +35,14 @@ impl KeyedRun {
 
     pub fn new(
         branch: BranchId,
-        principal: EntityId,
+        reader: Reader,
         key: [u8; 32],
         request: [u8; 32],
         issued: Timestamp,
     ) -> Self {
         Self {
             branch,
-            principal,
+            reader,
             key,
             request,
             issued,
@@ -170,7 +170,7 @@ pub(crate) fn run_key(branch: BranchId, key: [u8; 32]) -> RowKey {
 /// The digest a receipt binds: the principal, the caller's request digest
 /// and every precondition the run states.
 fn bound(run: &KeyedRun) -> Result<[u8; 32], Error> {
-    binding(run.principal, run.request, &run.expectations)
+    binding(run.reader.principal(), run.request, &run.expectations)
 }
 fn binding(
     principal: EntityId,
@@ -208,16 +208,22 @@ impl Home {
         };
         let key = run_key(run.branch, run.key);
         for _ in 0..DEFAULT_RACE_RETRY_LIMIT {
-            let mut tx = self.begin_tx(&pass, run.branch, Some(run.principal))?;
+            let mut tx = self.begin_tx(&pass, run.branch, Some(run.reader))?;
             let digest = bound(&run)?;
-            let decision = tx.decide_key(key, run.principal, run.issued, digest, run.required)?;
+            let decision = tx.decide_key(
+                key,
+                run.reader.principal(),
+                run.issued,
+                digest,
+                run.required,
+            )?;
             if let Some(answered) = KeyedOutcome::decided(decision) {
                 return Ok(answered);
             }
             tx.add_expectations(&run.expectations);
             let answer = action(&mut tx)?;
             // The commit's application records the effects it sends.
-            tx.record_keyed_receipt(key, run.principal, run.issued, digest)?;
+            tx.record_keyed_receipt(key, run.reader.principal(), run.issued, digest)?;
             if run.staged {
                 let preview = self.preview_action(&pass, tx, Some(hold))?;
                 let staged = Landed::Staged(Box::new(preview));
@@ -336,7 +342,7 @@ impl Home {
                 .get(&(branch, key))
                 .is_some_and(|v| v.strong_count() > 0)
         };
-        let mut tx = self.begin_tx(&pass, branch, Some(principal))?;
+        let mut tx = self.begin_tx(&pass, branch, Some(principal.into()))?;
         let bound = binding(principal, request(self.home_id(), branch, digest), &[])?;
         Ok(
             match tx.decide_key(

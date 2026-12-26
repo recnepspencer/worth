@@ -43,7 +43,7 @@ impl Home {
         reader: Reader,
     ) -> Result<RevertPlan, Error> {
         let pass = admit::<RevertCommitOp>(&self.shared.admission)?;
-        let opening = self.begin_tx(&pass, branch, Some(reader.principal()));
+        let opening = self.begin_tx(&pass, branch, Some(reader));
         if matches!(opening, Err(Error::UnknownBranch(_))) {
             return Err(Error::UnknownCommit(selected));
         }
@@ -72,7 +72,7 @@ impl Basis {
             return Err(Error::MergePlanChanged);
         }
         let branch = self.target.id;
-        let mut tx = home.begin_tx(pass, branch, Some(self.reader.principal()))?;
+        let mut tx = home.begin_tx(pass, branch, Some(self.reader))?;
         if tx.opening_ref() != self.target || tx.protection(branch)? != self.protection {
             return Err(Error::MergePlanChanged);
         }
@@ -139,7 +139,10 @@ impl Basis {
             pass,
             tx,
             (self.selected, Replayed::Revert),
-            Some(ReplayAs { actor, source }),
+            Some(ReplayAs {
+                actor: self.reader,
+                source,
+            }),
             &choices,
             Some(head),
         );
@@ -184,7 +187,7 @@ impl Basis {
                     pass,
                     plan.tx.opening_root().clone(),
                     self.target.id,
-                    Some(self.reader.principal()),
+                    Some(self.reader),
                 )?;
                 let (without, _) = self.resolve_rows(home, pass, tx, &others, head)?;
                 if !prior.rows.iter().all(|r| without.conflicts.contains(r)) {
@@ -291,7 +294,6 @@ impl RevertPlan {
                     conflicts: plan.conflicts.len(),
                 });
             }
-            plan.tx.set_gate_purpose(self.basis.reader.purpose());
             crate::merge_touches::note_landing(&mut plan.tx, note, &mut plan.restamped)?;
             home.preview_revert(&pass, plan.tx, self.basis.reader, plan.node)
         })

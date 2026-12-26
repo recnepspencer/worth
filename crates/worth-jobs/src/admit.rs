@@ -11,12 +11,9 @@
 //! ended at its next status question. A staged job lands in two commits,
 //! as [`crate::job_quarantine`] tells.
 use worth_query_decl::{Action, Declares, Effect, WorthAction, Writes};
-use worth_query_host::{
-    Acted, BranchId, Derivation, Domain, Draft, Error as HomeError, PurposeId, RefusalKind, Run,
-    Stamp,
-};
+use worth_query_host::{Acted, BranchId, Derivation, Domain, Draft, PurposeId, Run, Stamp};
 
-use crate::host::{Inner, EFFECT_CLOSED};
+use crate::host::Inner;
 use crate::record::Attempt;
 use crate::WorthJob;
 use crate::{Error, JobAuthority, JobDispatch, JobHost, JobId, JobLeaseToken, JobProgram, JobRun};
@@ -150,7 +147,7 @@ impl<P: JobProgram> Inner<P> {
 /// a racing admission of the attempt landed this same result first, and
 /// refused when it landed another. The agent's own standing is the
 /// action's: every action fences its actor's, whatever it writes.
-pub(crate) fn opened<P: JobProgram, A: WorthAction>(
+pub(crate) fn opened<P: JobProgram, A: WorthAction + Writes<JobRun>>(
     d: &mut Draft<'_, P, A>,
     token: &JobLeaseToken,
     (attempt, authority): (&Attempt, JobAuthority),
@@ -250,14 +247,10 @@ impl<P: JobProgram> Inner<P> {
         let access = self.home.govern_read(|g| {
             g.require_current_effect(token.effect(), run.origin(), token.agent(), token.purpose())
         });
-        if let Err(error) = access {
-            if error.kind() == RefusalKind::Authz || error.spec().code == EFFECT_CLOSED {
-                self.refuse(token.job(), &attempt)?;
-                return Err(Error::RefusedAuthority);
-            }
-            return Err(error.into());
+        match access.map_err(|refused| Error::from(refused).of_standing()) {
+            Ok(_) => Ok(Gate::Open(attempt, authority)),
+            Err(refused) => self.refused(token.job(), &attempt, refused),
         }
-        Ok(Gate::Open(attempt, authority))
     }
 
     /// What the admission commit came to: a result it landed, or the same
@@ -273,15 +266,18 @@ impl<P: JobProgram> Inner<P> {
         acted: Result<Option<Stamp>, Error>,
         intake: Option<BranchId>,
     ) -> Result<JobAdmission, Error> {
-        match acted {
+        match acted.map_err(Error::of_standing) {
             Ok(stamp) => Ok(answer(token, attempt, stamp, intake)),
-            Err(Error::Home(HomeError::LeaseChanged)) => Err(Error::LeaseExpired),
-            Err(Error::Home(error)) if error.spec().code == EFFECT_CLOSED => Err(Error::JobEnded),
-            Err(Error::Home(error)) if error.kind() == RefusalKind::Authz => {
-                self.refuse(token.job(), attempt)?;
-                Err(Error::RefusedAuthority)
-            }
-            Err(error) => Err(error),
+            Err(refused) => self.refused(token.job(), attempt, refused),
         }
+    }
+
+    /// Answers `refused`, first ending the job when its authority no longer
+    /// stands.
+    fn refused<R>(&self, job: JobId, attempt: &Attempt, refused: Error) -> Result<R, Error> {
+        if matches!(refused, Error::RefusedAuthority) {
+            self.refuse(job, attempt)?;
+        }
+        Err(refused)
     }
 }

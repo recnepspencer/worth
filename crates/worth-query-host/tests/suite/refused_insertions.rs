@@ -1,7 +1,8 @@
 //! Catching a missing home reference must not leave a branch row behind.
 
 use worth_query_decl::{
-    worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthSchema, Writes,
+    worth_program, BranchAuthorization, EntityRef, Reads, RebacPolicy, WorthAction, WorthSchema,
+    Writes,
 };
 use worth_query_host::{
     Acted, CursorKey, Error, Home, HomeConfig, RamDisk, RamMedia, Run, Session,
@@ -34,6 +35,7 @@ struct Edit {}
 struct Redirect {}
 
 // Exercise runtime confinement even with a handwritten permission.
+impl Reads<Order> for Redirect {}
 impl Writes<Order> for Redirect {}
 
 worth_program! {

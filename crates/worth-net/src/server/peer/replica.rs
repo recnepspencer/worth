@@ -146,7 +146,7 @@ impl Peer {
         if let Some(shipping) = &mut self.shipping {
             let source = service.home.replica_source(shipping.site.clone())?;
             shipping.receive(source, packet)?;
-            self.until = now.saturating_add_duration(lease::LIFETIME);
+            self.until = self.lease(now, None)?;
             return Ok(());
         }
         if self.queue.is_some() {
@@ -154,10 +154,10 @@ impl Peer {
         }
         let site = service.site.clone().ok_or(Error::Unauthorized)?;
         let identity = self.tls.identity()?;
-        if identity.fingerprint != lease::digest(&[site.destination_certificate()]) {
+        if identity.audience != lease::digest(&[site.destination_certificate()]) {
             return Err(Error::Unauthorized);
         }
-        let principal = service.active(&identity.directory)?;
+        let principal = service.active(&identity.caller, now)?;
         let source = service.home.replica_source(site.clone())?;
         let channel = source.channel();
         let client = challenge(packet, HELLO, &channel)?;

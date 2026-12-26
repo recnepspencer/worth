@@ -132,7 +132,7 @@ impl<P> MemoWriter<P> {
 
     fn admit(&self, snapshot: &PinnedSnapshot<P>, decl: ProducerDecl) -> Result<(), Error> {
         let core = (self.core.upgrade()).ok_or(worth_relational::Error::HomeClosed)?;
-        admit(&core, snapshot.pinned(), decl)
+        admit(&core, snapshot.pinned()?, decl)
     }
 }
 
@@ -169,7 +169,7 @@ impl<P> IsolatedHome<P> {
     where
         P: Declares<Producer, W>,
     {
-        admit(&self.home.core, snapshot.pinned(), W::PRODUCER)?;
+        admit(&self.home.core, snapshot.pinned()?, W::PRODUCER)?;
         snapshot.produce::<W>(reading, produce)
     }
 }

@@ -204,7 +204,6 @@ crates/worth-query-host/src/effects.rs reference EffectPosture EffectRecord
 crates/worth-query-host/src/error/convert.rs error::convert::Error::from ArchivePressure ArchivePressure ArchivePressure ArchiveState ArchiveState ArchiveState BackupIndeterminate BackupIndeterminate BackupIndeterminate EffectPosture EffectState
 crates/worth-query-host/src/error/mod.rs error::Error ArchivePressure ArchiveState BackupIndeterminate
 crates/worth-query-host/src/error/mod.rs error::Error::fmt ArchivePressure ArchivePressure ArchiveState ArchiveState BackupIndeterminate BackupIndeterminate
-crates/worth-query-host/src/error/mod.rs error::Error::foreign_home ArchivePressure ArchiveState BackupIndeterminate
 crates/worth-query-host/src/error/mod.rs error::Error::stop ArchivePressure ArchiveState BackupIndeterminate
 crates/worth-query-host/src/error/spec.rs error::spec::Error::spec ArchivePressure ArchivePressure ArchiveState ArchiveState BackupIndeterminate BackupIndeterminate
 crates/worth-query-host/src/home/backup.rs home::backup::BackupArchive::confirm_completion confirm_completion confirm_completion

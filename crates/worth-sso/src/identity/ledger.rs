@@ -7,14 +7,17 @@ use super::{
     records::{bytes, key, Counter, Family, ENDED_FAMILY},
     window::Window,
 };
-use worth_query_decl::{Declares, Record as Kept, WorthRecord, Writes};
+use worth_query_decl::{BranchRead, Declares, Record as Kept, WorthRecord, Writes};
 use worth_query_host::{
     Draft, Error, GovernanceTx, IsolatedHome, PrincipalId, Session, Timestamp, Value,
 };
 
 /// The identity home's reads.
 pub(crate) trait Ledger {
-    fn read<R: WorthRecord>(&mut self, key: &[Value]) -> Result<Option<R>, Error>
+    fn read<R: WorthRecord<Access = BranchRead>>(
+        &mut self,
+        key: &[Value],
+    ) -> Result<Option<R>, Error>
     where
         IdentityStore: Declares<Kept, R>;
 
@@ -24,7 +27,10 @@ pub(crate) trait Ledger {
 /// Reads inside an attempt, tracked so a commit that changes what was
 /// read reruns it.
 impl Ledger for Draft<'_, IdentityStore, Record> {
-    fn read<R: WorthRecord>(&mut self, key: &[Value]) -> Result<Option<R>, Error>
+    fn read<R: WorthRecord<Access = BranchRead>>(
+        &mut self,
+        key: &[Value],
+    ) -> Result<Option<R>, Error>
     where
         IdentityStore: Declares<Kept, R>,
     {
@@ -38,7 +44,10 @@ impl Ledger for Draft<'_, IdentityStore, Record> {
 
 /// Reads inside a governance attempt, tracked as an action's are.
 impl<const WRITE: bool> Ledger for GovernanceTx<'_, IdentityStore, WRITE> {
-    fn read<R: WorthRecord>(&mut self, key: &[Value]) -> Result<Option<R>, Error>
+    fn read<R: WorthRecord<Access = BranchRead>>(
+        &mut self,
+        key: &[Value],
+    ) -> Result<Option<R>, Error>
     where
         IdentityStore: Declares<Kept, R>,
     {
@@ -112,7 +121,10 @@ impl Writer for GovernanceTx<'_, IdentityStore> {
 }
 
 impl Ledger for Session<IdentityStore> {
-    fn read<R: WorthRecord>(&mut self, key: &[Value]) -> Result<Option<R>, Error>
+    fn read<R: WorthRecord<Access = BranchRead>>(
+        &mut self,
+        key: &[Value],
+    ) -> Result<Option<R>, Error>
     where
         IdentityStore: Declares<Kept, R>,
     {
@@ -128,7 +140,10 @@ impl Ledger for Session<IdentityStore> {
 pub(crate) struct Restored<'a>(pub &'a IsolatedHome<Identity>, pub PrincipalId);
 
 impl Ledger for Restored<'_> {
-    fn read<R: WorthRecord>(&mut self, key: &[Value]) -> Result<Option<R>, Error>
+    fn read<R: WorthRecord<Access = BranchRead>>(
+        &mut self,
+        key: &[Value],
+    ) -> Result<Option<R>, Error>
     where
         IdentityStore: Declares<Kept, R>,
     {

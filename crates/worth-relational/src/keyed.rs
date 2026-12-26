@@ -80,7 +80,7 @@ impl Tx {
             view.require_on_branch(worth_authz::Ability::Commit)?;
             if let Some((ability, entity)) = required {
                 let target = worth_authz::GrantTarget::Entity(entity);
-                if !view.permits(ability, target)? {
+                if !view.permits_acting(ability, target)? {
                     return Err(Error::Authz(worth_authz::Error::MissingRight {
                         principal,
                         ability,

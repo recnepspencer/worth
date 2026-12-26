@@ -26,7 +26,7 @@ fn pocket_floor_blind_probe_and_recovery() {
     };
     record(&home, "start", "ok");
     let attempt = |row, cents| {
-        let mut tx = home.begin(MAIN, Some(principal(1))).unwrap();
+        let mut tx = home.begin(MAIN, Some(principal(1).into())).unwrap();
         tx.put(row, PRICE, vec![Value::Int(cents)]).unwrap();
         tx
     };

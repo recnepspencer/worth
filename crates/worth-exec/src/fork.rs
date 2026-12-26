@@ -59,7 +59,10 @@ impl Work {
         };
         let mut speculative = None;
         let first = helper.scope(|scope| {
-            scope.execute(|| speculative = Some(spawner.attempt(right_policy, allowance, right)));
+            scope.execute(|| {
+                let attempt = || spawner.attempt(right_policy, allowance, right);
+                speculative = Some(helper.handoff.help(attempt));
+            });
             spawner.attempt(left_policy, allowance, left)
         });
         (first, speculative)

@@ -43,7 +43,7 @@ fn a_child_only_write_never_identifies_its_hidden_owner() {
             })
             .unwrap()
             .0;
-        let mut tx = home.begin(MAIN, Some(actor)).unwrap();
+        let mut tx = home.begin(MAIN, Some(actor.into())).unwrap();
         tx.put(hold, PRICE, vec![Value::Int(-1)]).unwrap();
         (owner, hold, denied(home.commit(tx)))
     };
@@ -65,7 +65,7 @@ fn a_blind_owner_guess_never_reaches_the_class_law() {
     let actor = principal(2);
     admit(&home, actor, SCOPE, &[]);
     let guess = |id| {
-        let mut tx = home.begin(MAIN, Some(actor)).unwrap();
+        let mut tx = home.begin(MAIN, Some(actor.into())).unwrap();
         tx.put(hold, OWNER, vec![Value::Entity(id)]).unwrap();
         denied(home.commit(tx))
     };
@@ -100,7 +100,7 @@ fn adoption_of_a_deleted_child_uses_the_existing_owner_edge() {
     let actor = entity_reader(&home, owner, &[], &[Ability::Read, Ability::Write]);
     let gesture = home.begin_gesture(MAIN, None).unwrap();
     home.act(gesture, |tx| tx.delete(hold)).unwrap();
-    home.adopt_gesture(gesture, ReplayActor::Principal(actor), None)
+    home.adopt_gesture(gesture, ReplayActor::Principal(actor.into()), None)
         .unwrap();
     assert_eq!(total(&home, owner, 7), (2, 100));
 }
@@ -118,7 +118,10 @@ fn replay_of_a_birth_reads_the_child_only_where_it_exists() {
         .1
         .commit()
         .unwrap();
-    let by = ReplayActor::Principal(ReplayAs { actor, source });
+    let by = ReplayActor::Principal(ReplayAs {
+        actor: actor.into(),
+        source,
+    });
     let picked = home
         .cherry_pick(MAIN, birth, by, None)
         .unwrap()
@@ -126,7 +129,7 @@ fn replay_of_a_birth_reads_the_child_only_where_it_exists() {
         .unwrap();
     assert_eq!(total(&home, owner, 7), (4, 150));
     let by = ReplayActor::Principal(ReplayAs {
-        actor,
+        actor: actor.into(),
         source: MAIN,
     });
     home.revert_commit(MAIN, picked, by, None).unwrap();
@@ -164,7 +167,7 @@ fn named_deletion_adopts_without_reading_a_retired_gesture_holder() {
     let actor = entity_reader(&home, owner, &[], &[Ability::Read, Ability::Write]);
     let gesture = home.begin_gesture(MAIN, None).unwrap();
     home.act(gesture, |tx| tx.delete(hold)).unwrap();
-    home.adopt_gesture(gesture, ReplayActor::Principal(actor), None)
+    home.adopt_gesture(gesture, ReplayActor::Principal(actor.into()), None)
         .unwrap();
     let pin = view(&home);
     assert!(!pin.exists(hold).unwrap());
@@ -197,7 +200,10 @@ fn named_restoration_picks_without_reading_a_retired_parent_holder() {
         .1
         .commit()
         .unwrap();
-    let by = ReplayActor::Principal(ReplayAs { actor, source });
+    let by = ReplayActor::Principal(ReplayAs {
+        actor: actor.into(),
+        source,
+    });
     home.cherry_pick(MAIN, restore, by, None).unwrap();
     assert_eq!(
         view(&home).resolve(name, NameSelection::Exact).unwrap(),

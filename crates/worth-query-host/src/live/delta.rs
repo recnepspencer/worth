@@ -216,7 +216,7 @@ pub(super) fn evaluate_page<P, Q: WorthQuery>(
         advance::<P, Q, _>(audience, state, |pinned, matcher, params| {
             Paging::new(pinned, matcher.decl, params)
         })?;
-    let pinned = snapshot.pinned();
+    let pinned = snapshot.pinned()?;
     let point = state.admitted.point();
     let folded = state.admitted.folded();
     let last = match &*state.held {

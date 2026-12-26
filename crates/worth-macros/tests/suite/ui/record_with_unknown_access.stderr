@@ -1,0 +1,5 @@
+error: access is `"branch_read"` (a session holding `Read` on its branch reads it) or `"owned"` (only an action declaring `reads(..)` or `writes(..)` of it does)
+ --> tests/suite/ui/record_with_unknown_access.rs:2:42
+  |
+2 | #[worth(record = "acme.open", key(code), access = "private")]
+  |                                          ^^^^^^
