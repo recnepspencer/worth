@@ -52,7 +52,7 @@ impl PurchaseDesk {
         Ok(self
             .jobs()
             .completions()
-            .kind::<SyncPurchaseOrderToErp>(land_sync)?)
+            .kind::<SyncPurchaseOrderToErp>(|d, o, _| land_sync(d, o))?)
     }
 
     /// The shipment provider `plugin` owns, verified under `key`.

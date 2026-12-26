@@ -2,6 +2,7 @@
 
 mod suite {
     mod admission_trace;
+    mod attempt_custody;
     mod authority;
     mod epochs;
     mod feature_jobs;
@@ -26,5 +27,6 @@ mod suite {
     mod webhook_races;
     mod webhook_verifiers;
     mod webhook_world;
+    mod worker_control;
     mod world;
 }

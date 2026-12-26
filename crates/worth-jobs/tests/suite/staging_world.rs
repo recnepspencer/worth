@@ -47,6 +47,7 @@ macro_rules! staged_kind {
         pub struct $kind;
 
         impl WorthJob for $kind {
+            const MAX_BLOB_BYTES: usize = 4 << 20;
             const DESTINATION: u64 = $destination;
             const OPERATION: u64 = 1;
             const PURPOSE: PurposeId = INTAKE_PURPOSE;
@@ -252,7 +253,7 @@ impl Staging {
         let token = self.w.jobs.verify(lease)?;
         self.w
             .jobs
-            .complete_job::<K>(token, &RenderOutput { pages }, attach)
+            .complete_job::<K>(token, &RenderOutput { pages }, |d, o, _| attach(d, o))
     }
 
     pub fn job(&self, lease: &SignedJobLease) -> Test<JobId> {

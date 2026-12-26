@@ -104,8 +104,22 @@ impl<P: JobProgram> Inner<P> {
             .govern_read(|g| g.record::<JobRun>(&job.key()?)?.ok_or(Error::UnknownJob))
     }
 
-    pub fn now(&self) -> Result<Timestamp, Error> {
-        Ok(self.home.clock()?)
+    /// A verified token can be passed between Rust hosts. Check the
+    /// verifying key too, even if the homes share an id and epoch.
+    pub(crate) fn attempt(&self, token: &JobLeaseToken) -> Result<Attempt, Error> {
+        if !token.issued_by(self.signer.verifying_key())
+            || token.home() != self.home.home_id()
+            || token.recovery_epoch() != self.home.recovery_epoch()
+        {
+            return Err(Error::LeaseRefused);
+        }
+        if token.expires_at().is_expired_at(self.home.clock()?) {
+            return Err(Error::LeaseExpired);
+        }
+        Ok(Attempt {
+            generation: token.attempt(),
+            expires_at: token.expires_at(),
+        })
     }
 
     /// Changes job `job`'s record through governance, in one commit that reads
@@ -139,7 +153,9 @@ impl<P: JobProgram> Inner<P> {
                     run.refuse();
                     return Ok(Issued::Ended);
                 }
-                d.require_current_effect(effect, run.origin(), agent, purpose)?;
+                if d.require_current_effect(effect, run.origin(), agent, purpose)? != generation {
+                    return Err(Error::StaleAttempt);
+                }
             }
             run.issue(generation, effect, now)
         });
@@ -158,7 +174,7 @@ impl<P: JobProgram> Inner<P> {
         }
     }
 
-    fn settle_in<R>(
+    pub(crate) fn settle_in<R>(
         &self,
         job: JobId,
         mut change: impl FnMut(&mut GovernanceTx<'_, P>, &mut JobRun, Timestamp) -> Result<R, Error>,
@@ -169,6 +185,9 @@ impl<P: JobProgram> Inner<P> {
             let mut run = before.clone();
             let now = d.now()?;
             let answer = change(d, &mut run, now)?;
+            if run.releases_uploads(&before) {
+                run.release_uploads(d)?;
+            }
             if run != before {
                 d.put_record(run)?;
             }

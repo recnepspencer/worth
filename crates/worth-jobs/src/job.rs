@@ -8,10 +8,20 @@ use worth_query_host::{EntityId, GrantTarget, PrincipalId, PurposeId, Timestamp}
 
 use crate::Error;
 
-/// The longest lease one attempt may hold. The effect ledger reclaims an
-/// attempt at its first status question after the lease expires, and asks
-/// at most a minute apart, 32 times, under the default retry policy: a
-/// lease within this bound is never dead-lettered for want of a question.
+/// Fraction of the current attempt completed, in hundredths of a percent.
+// v2-guard: plain-data
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, WorthBinaryValue)]
+#[worth(namespace = "worth.jobs.progress")]
+pub struct JobProgress {
+    pub basis_points: u64,
+}
+
+/// Hard ceiling on a single binary request, before the lease envelope.
+pub const MAX_UPLOAD_BYTES: usize = 64 << 20;
+/// Maximum completion descriptor and HTTP completion body.
+pub const MAX_COMPLETION_BYTES: usize = 1 << 20;
+
+/// Maximum time from issue or a heartbeat to the next expiry.
 pub const MAX_JOB_TIMEOUT: Duration = Duration::from_secs(15 * 60);
 
 /// One kind of work done outside the home and admitted back into it.
@@ -27,6 +37,10 @@ pub trait WorthJob: 'static {
     const OPERATION: u64;
     const PURPOSE: PurposeId;
     const ADMISSION: AdmissionMode;
+    /// Total time per attempt, including renewals. Never more than a day.
+    const MAX_RUNTIME: Duration = Duration::from_secs(12 * 3600);
+    /// Per-upload limit. Zero disables uploads. At most 16 per attempt.
+    const MAX_BLOB_BYTES: usize = 0;
     /// What the worker is given. It identifies the job: two jobs of one
     /// kind on one branch with equal inputs are the same job.
     type Input: WorthBinaryValue + Clone + Send + 'static;

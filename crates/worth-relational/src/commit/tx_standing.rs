@@ -100,14 +100,22 @@ impl Tx {
         effect: u64,
         origin: BranchId,
     ) -> Result<EffectStanding, Error> {
+        self.effect_claim(effect, origin).map(|(state, _)| state)
+    }
+
+    fn effect_claim(
+        &mut self,
+        effect: u64,
+        origin: BranchId,
+    ) -> Result<(EffectStanding, u64), Error> {
         if !self.base.branches.contains_key(&origin) {
-            return Ok(EffectStanding::Withdrawn);
+            return Ok((EffectStanding::Withdrawn, 0));
         }
         self.catalog.rely_on(&self.base.branches, origin)?;
         let row = self.home.get(&effect_key(effect))?;
         match row {
             Some(fields) => standing(&fields, origin),
-            None => Ok(EffectStanding::Withdrawn),
+            None => Ok((EffectStanding::Withdrawn, 0)),
         }
     }
 
@@ -119,7 +127,7 @@ impl Tx {
         principal: EntityId,
         purpose: Option<PurposeId>,
         at: Timestamp,
-    ) -> Result<(), Error> {
+    ) -> Result<u64, Error> {
         self.require_principal_active(principal)?;
         let audience = worth_authz::Audience::new(principal, origin, at).with_purpose(purpose);
         let closed = || Error::EffectClosed { effect };
@@ -132,8 +140,8 @@ impl Tx {
                 result => result?,
             }
         }
-        if self.origin_effect(effect, origin)? == EffectStanding::Live {
-            Ok(())
+        if let (EffectStanding::Live, generation) = self.effect_claim(effect, origin)? {
+            Ok(generation)
         } else {
             Err(closed())
         }

@@ -74,12 +74,18 @@ fn only_an_authorized_feature_dispatches_and_its_reissued_lease_writes_there() -
     assert!(matches!(s.w.jobs.verify(&first), Err(Error::LeaseRefused)));
     assert!(matches!(
         s.w.jobs
-            .complete_job::<Render>(token, &RenderOutput { pages: 3 }, attach),
+            .complete_job::<Render>(token, &RenderOutput { pages: 3 }, |d, o, _| attach(d, o)),
         Err(Error::LeaseRefused)
     ));
-    assert_eq!(s.status(job)?, JobStatus::Running { attempt: 1 });
+    assert_eq!(
+        s.status(job)?,
+        JobStatus::Running {
+            attempt: 1,
+            progress: Default::default()
+        }
+    );
     let (mut worker, rx) = s.worker::<Render>()?;
-    s.w.pump(&mut worker, LEASE + Duration::from_secs(62))?;
+    s.w.pump_to_retry(&mut worker, job, LEASE + Duration::from_secs(62))?;
     let second = rx.try_recv()?;
     let token = s.w.jobs.verify(&second)?;
     assert_eq!(
@@ -140,6 +146,15 @@ fn lost_access_and_deletion_refuse_identically_even_after_name_reuse() -> Test {
             deny(&s, branch)?;
             branch
         };
+        let token = s.w.jobs.verify(&signed)?;
+        assert!(matches!(
+            s.w.jobs.heartbeat(&token, None),
+            Err(Error::RefusedAuthority)
+        ));
+        assert!(matches!(
+            s.w.jobs.upload::<Render>(&token, b"lost"),
+            Err(Error::RefusedAuthority)
+        ));
         let result = s.complete::<Render>(&signed, 8);
         assert!(matches!(result, Err(Error::RefusedAuthority)), "{result:?}");
         assert!(s.pages_on(current)?.is_empty());
@@ -227,11 +242,23 @@ fn deleted_job(issued: bool) -> Test {
             .first()
             .ok_or("missing dispatch")?
             .id();
-    if issued {
+    let active = if issued {
         worker.drain_due()?;
-        rx.try_recv()?;
-    }
+        Some(s.w.jobs.verify(&rx.try_recv()?)?)
+    } else {
+        None
+    };
     s.session(s.w.people.ana)?.branches().delete("feature")?;
+    if let Some(token) = active {
+        assert!(matches!(
+            s.w.jobs.heartbeat(&token, None),
+            Err(Error::RefusedAuthority)
+        ));
+        assert!(matches!(
+            s.w.jobs.upload::<Render>(&token, b"withdrawn"),
+            Err(Error::RefusedAuthority)
+        ));
+    }
     s.w.pump(&mut worker, LEASE + Duration::from_secs(62))?;
     assert!(rx.try_recv().is_err());
     assert_eq!(

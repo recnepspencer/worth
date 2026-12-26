@@ -77,14 +77,18 @@ impl<P: JobProgram> JobHost<P> {
         &self,
         token: JobLeaseToken,
         output: &J::Output,
-        mut admit: impl FnMut(&mut Draft<'_, P, J::Admit>, &J::Output) -> Result<(), Error>,
+        mut admit: impl FnMut(
+            &mut Draft<'_, P, J::Admit>,
+            &J::Output,
+            &crate::JobBlobs,
+        ) -> Result<(), Error>,
     ) -> Result<JobAdmission, Error>
     where
         P: Declares<Action, J::Admit> + Declares<Effect, JobDispatch<J>>,
         J::Admit: Writes<JobRun>,
     {
         let staging = J::ADMISSION.staging()?;
-        let digest = output_digest(worth_value::encode_column(output)?.as_bytes());
+        let digest = output_digest(output)?;
         let kind = (J::DESTINATION, J::OPERATION);
         let (attempt, authority) = match self.0.gate(&token, kind, J::PURPOSE, digest)? {
             Gate::Open(attempt, authority) => (attempt, authority),
@@ -96,7 +100,11 @@ impl<P: JobProgram> JobHost<P> {
             }
         };
         let fence = (&token, (&attempt, authority), digest);
-        let mut admit = |d: &mut Draft<'_, P, J::Admit>| admit(d, output);
+        let mut admit = |d: &mut Draft<'_, P, J::Admit>, run: &JobRun| {
+            let tickets = crate::JobBlobs::read(run)?;
+            admit(d, output, &tickets)?;
+            Ok(d.settle_uploads(&tickets.0)?)
+        };
         let Some(policy) = staging else {
             let acted = self.0.land::<J>(fence, &mut admit).and_then(|acted| {
                 let (fresh, committed) = acted.executed()?;
@@ -114,7 +122,7 @@ impl<P: JobProgram> Inner<P> {
     fn land<J: WorthJob>(
         &self,
         (token, (attempt, authority), digest): Fence<'_>,
-        admit: &mut impl FnMut(&mut Draft<'_, P, J::Admit>) -> Result<(), Error>,
+        admit: &mut impl FnMut(&mut Draft<'_, P, J::Admit>, &JobRun) -> Result<(), Error>,
     ) -> Result<Acted<bool>, Error>
     where
         P: Declares<Action, J::Admit>,
@@ -127,7 +135,7 @@ impl<P: JobProgram> Inner<P> {
             let Some(mut run) = opened(d, token, (attempt, authority), digest)? else {
                 return Ok(false);
             };
-            admit(d)?;
+            admit(d, &run)?;
             run.complete(digest, None)?;
             d.put_record(run)?;
             Ok(true)
@@ -155,18 +163,22 @@ pub(crate) fn opened<P: JobProgram, A: WorthAction>(
         return Ok(None);
     }
     run.require_live(attempt)?;
-    d.require_current_effect(token.effect(), run.origin())?;
+    token.require_generation(d.require_current_effect(token.effect(), run.origin())?)?;
     if let JobAuthority::Delegated { grant, target, .. } = authority {
         d.require_grant_stands(token.agent(), target, grant, Some(token.purpose()))?;
     }
     Ok(Some(run))
 }
 
-fn output_digest(output: &[u8]) -> [u8; 32] {
-    Derivation::new(Domain::Effect)
+fn output_digest(output: &impl worth_query_decl::WorthBinaryValue) -> Result<[u8; 32], Error> {
+    let encoded = worth_value::encode_column(output)?;
+    if encoded.as_bytes().len() > crate::MAX_COMPLETION_BYTES {
+        return Err(Error::BodyTooLarge);
+    }
+    Ok(Derivation::new(Domain::Effect)
         .fixed(b"worth.jobs.result\0")
-        .fixed(output)
-        .finish()
+        .fixed(encoded.as_bytes())
+        .finish())
 }
 
 pub(crate) fn answer(
@@ -198,20 +210,10 @@ impl<P: JobProgram> Inner<P> {
         purpose: PurposeId,
         digest: [u8; 32],
     ) -> Result<Gate, Error> {
-        if token.home() != self.home.home_id()
-            || token.recovery_epoch() != self.home.recovery_epoch()
-            || token.kind() != kind
-            || token.purpose() != purpose
-        {
+        if token.kind() != kind || token.purpose() != purpose {
             return Err(Error::LeaseRefused);
         }
-        if token.expires_at().is_expired_at(self.now()?) {
-            return Err(Error::LeaseExpired);
-        }
-        let attempt = Attempt {
-            generation: token.attempt(),
-            expires_at: token.expires_at(),
-        };
+        let attempt = self.attempt(token)?;
         let run = self.run(token.job())?;
         let authority = run.authority()?;
         if run.origin() != token.origin()

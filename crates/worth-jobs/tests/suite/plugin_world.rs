@@ -297,7 +297,7 @@ impl World {
     {
         let token = self.jobs.verify(lease)?;
         self.jobs
-            .complete_job::<J>(token, &OrderSeq { order, seq }, land)
+            .complete_job::<J>(token, &OrderSeq { order, seq }, |d, o, _| land(d, o))
     }
 
     /// The ERP plugin's webhook provider, verified under its own key.

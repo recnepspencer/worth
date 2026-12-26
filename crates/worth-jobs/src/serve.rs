@@ -137,7 +137,10 @@ fn reconcile<P: JobProgram, J: WorthJob>(
             inner.retire_staged::<J>(job, |_| true)?;
             ReconcileOutcome::Confirmed
         }
-        Probed::Live => ReconcileOutcome::StillUncertain,
+        Probed::Live(end) => {
+            probe.live_until(end);
+            ReconcileOutcome::StillUncertain
+        }
         Probed::Closed => {
             inner.retire_staged::<J>(job, |attempt| attempt <= generation)?;
             ReconcileOutcome::ProvenNotExecuted

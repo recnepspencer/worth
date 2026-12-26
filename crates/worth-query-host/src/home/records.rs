@@ -66,3 +66,15 @@ impl<P> super::GovernanceTx<'_, P, false> {
         Ok(self.tx.origin_effect(effect, origin)?)
     }
 }
+
+impl<P> super::GovernanceTx<'_, P> {
+    /// Release a finished upload when retiring its owning record.
+    /// Already spent or collected tickets have no custody to release.
+    pub fn release_finished_upload(
+        &mut self,
+        owner: crate::PrincipalId,
+        id: crate::StagedBlobId,
+    ) -> Result<(), Error> {
+        Ok(self.tx.release_finished_upload(owner, id)?)
+    }
+}

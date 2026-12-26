@@ -1,6 +1,9 @@
 {
   "imports": ["PluginS8", "MonotonicIngress", "StagingQuarantine", "FencedAdmission"],
   "theorems": [
+    {"name":"FencedAdmission.renewal_bounds",
+     "type":"∀ (h : FencedAdmission.Host) (r : FencedAdmission.Run) (l : FencedAdmission.Lease) (now span cap : Nat) (l' : FencedAdmission.Lease) (r' : FencedAdmission.Run), r.expiresAt ≤ cap → FencedAdmission.renew h r l now span cap = some (l', r') → FencedAdmission.admits h r l now = true ∧ l'.generation = l.generation ∧ r'.attempt = r.attempt ∧ l'.expiresAt = r'.expiresAt ∧ r.expiresAt ≤ r'.expiresAt ∧ r'.expiresAt ≤ cap"},
+    {"name":"FencedAdmission.renewal_vector","type":"FencedAdmission.observations = FencedAdmission.renewalVector.toList"},
     {"name": "PluginS8.plugin_view_noninterference",
      "type": "∀ (grants : List PluginS8.Grant) (acting : Option Nat) (targets : List Nat) (first second : PluginS8.Home), (∀ t, PluginS8.discloses grants acting t = true → first t = second t) → PluginS8.view grants acting targets first = PluginS8.view grants acting targets second"},
     {"name": "PluginS8.a_read_only_entry_discloses_only_for_its_purpose",

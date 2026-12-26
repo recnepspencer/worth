@@ -132,6 +132,50 @@ impl Tx {
             CustodyRow::Uploading(_) | CustodyRow::Attached(_) => Err(unavailable()),
         }
     }
+    /// Constrain every attachment in this action to the supplied custody
+    /// set. Release unused tickets in the publishing transaction.
+    pub fn settle_uploads(&mut self, tickets: &[StagedBlobId]) -> Result<(), Error> {
+        let owner = self
+            .authority
+            .disclosure_audience()
+            .ok_or_else(unavailable)?
+            .principal();
+        if self
+            .blobs
+            .pending
+            .iter()
+            .any(|(_, id, _)| !tickets.contains(id))
+        {
+            return Err(unavailable());
+        }
+        for &id in tickets {
+            if !self.blobs.pending.iter().any(|(_, used, _)| *used == id) {
+                self.release_finished_upload(owner, id)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Drop a finished ticket in the same transaction as its owning
+    /// record. A spent receipt or a ticket already collected needs no work.
+    pub fn release_finished_upload(
+        &mut self,
+        owner: EntityId,
+        id: StagedBlobId,
+    ) -> Result<(), Error> {
+        // A restored child inherits records but no source custody.
+        if id.home != self.base.home {
+            return Ok(());
+        }
+        if let Some(fields) = self.home.get(&id.key())? {
+            let row = CustodyRow::decode(&fields)?;
+            if row.owner() == owner && matches!(row, CustodyRow::Finished(..)) {
+                self.home.delete(id.key())?;
+            }
+        }
+        Ok(())
+    }
+
     /// Resolve the field value for typed validation and dependent indexes.
     /// No attachment is pending while the caller can still refuse the row.
     pub fn resolve_blob(

@@ -60,6 +60,7 @@ pub(super) fn pump(w: &mut World, span: i64) {
         }
         let expires = token.expires_at().unix_micros();
         let j = &mut w.jobs[job];
+        j.progress = 0;
         (j.state, j.attempt, j.expires, j.fenced_by) = (State::Running, attempt, expires, None);
         let epoch = w.epoch;
         w.leases.push(Leased {
@@ -152,10 +153,13 @@ fn predicted_direct(w: &World, i: usize, pages: u32) -> Result<bool, &'static st
             Err("ended")
         };
     }
-    if matches!(j.state, State::Completed | State::Refused | State::Dead) {
+    if matches!(
+        j.state,
+        State::Completed | State::Refused | State::Dead | State::Cancelled
+    ) {
         return Err("ended");
     }
-    if l.attempt != j.attempt {
+    if l.attempt != j.attempt || l.expires != j.expires {
         return Err("stale");
     }
     if !w.stands(j) {
@@ -177,8 +181,12 @@ pub(super) fn complete(w: &mut World, i: usize, pages: u32) {
         .jobs
         .verify(&w.leases[i].lease)
         .and_then(|token| match staged {
-            true => live.jobs.complete_job::<Staged>(token, &output, attach),
-            false => live.jobs.complete_job::<Render>(token, &output, attach),
+            true => live
+                .jobs
+                .complete_job::<Staged>(token, &output, |d, o, _| attach(d, o)),
+            false => live
+                .jobs
+                .complete_job::<Render>(token, &output, |d, o, _| attach(d, o)),
         });
     let named = match &answer {
         Ok(admission) => Ok(admission.stamp.is_none()),
@@ -243,5 +251,64 @@ pub(super) fn complete(w: &mut World, i: usize, pages: u32) {
         }
         Err("ended") => w.coverage.note("ended job refused"),
         Err(_) => {}
+    }
+}
+
+/// A worker may present a lease from any prior generation or recovery.
+/// Only the current worker can replace its deadline and report progress.
+pub(super) fn heartbeat(w: &mut World, i: usize, cancel: bool) {
+    use worth_jobs::{Heartbeat, JobProgress};
+    let l = &w.leases[i];
+    let index = l.job;
+    let j = &w.jobs[index];
+    let now = w.now();
+    let valid = l.epoch == w.epoch
+        && now < l.expires
+        && j.state == State::Running
+        && l.attempt == j.attempt
+        && l.expires == j.expires
+        && w.stands(j);
+    let jobs = &w.live.as_ref().expect("home").jobs;
+    if valid && cancel {
+        assert_eq!(
+            jobs.cancel(w.people.clerk, j.id).expect("requester"),
+            JobStatus::Cancelling { attempt: j.attempt }
+        );
+    }
+    let progress = JobProgress {
+        basis_points: j.progress + 1,
+    };
+    let answer = jobs
+        .verify(&l.lease)
+        .and_then(|t| jobs.heartbeat(&t, Some(progress)));
+    if !valid {
+        assert!(answer.is_err(), "invalid worker renewed: {answer:?}");
+        return;
+    }
+    if cancel {
+        assert!(matches!(answer, Ok(Heartbeat::Cancelling)));
+        jobs.acknowledge_cancel(&jobs.verify(&l.lease).expect("lease"))
+            .expect("acknowledge");
+        w.jobs[index].state = State::Cancelled;
+        complete(w, i, 1);
+        w.coverage.note("cooperative cancellation");
+    } else {
+        let Heartbeat::Renewed(lease) = answer.expect("live worker") else {
+            panic!("unexpected cancellation")
+        };
+        let token = jobs.verify(&lease).expect("renewed lease");
+        assert_eq!(
+            (
+                token.job(),
+                token.attempt(),
+                token.expires_at().unix_micros()
+            ),
+            (j.id, j.attempt, now + LEASE)
+        );
+        w.jobs[index].progress = progress.basis_points;
+        w.jobs[index].expires = now + LEASE;
+        w.leases[i].expires = now + LEASE;
+        w.leases[i].lease = lease;
+        w.coverage.note("lease renewed");
     }
 }

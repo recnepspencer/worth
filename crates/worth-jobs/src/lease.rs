@@ -65,6 +65,7 @@ impl fmt::Debug for SignedJobLease {
 /// A lease whose signature, home and recovery epoch a host verified. It
 /// cannot be built, copied or cloned, so each admission spends one.
 pub struct JobLeaseToken {
+    issuer: worth_sso::KeyId,
     home: HomeId,
     epoch: RecoveryEpoch,
     origin: BranchId,
@@ -120,6 +121,16 @@ impl JobLeaseToken {
         self.kind
     }
 
+    pub(crate) fn issued_by(&self, key: &HybridVerifyingKey) -> bool {
+        self.issuer == key.key_id()
+    }
+
+    pub(crate) fn require_generation(&self, generation: u64) -> Result<(), Error> {
+        (self.generation == generation)
+            .then_some(())
+            .ok_or(Error::StaleAttempt)
+    }
+
     /// The lease `lease`, once both halves of `key`'s signature verify and
     /// it names `home` at `epoch`. Every refusal reads alike.
     pub(crate) fn verify(
@@ -143,6 +154,7 @@ impl JobLeaseToken {
             return Err(Error::LeaseRefused);
         }
         Ok(Self {
+            issuer: key.key_id(),
             home,
             epoch,
             origin: BranchId::new(claims.origin),

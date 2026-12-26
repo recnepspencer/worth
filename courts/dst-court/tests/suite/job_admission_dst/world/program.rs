@@ -99,6 +99,7 @@ pub fn attach(d: &mut Draft<'_, Desk, Attach>, output: &RenderOutput) -> Result<
 pub enum State {
     Pending,
     Running,
+    Cancelled,
     Completed,
     Refused,
     Dead,
@@ -122,6 +123,7 @@ pub struct Job {
     /// The pages its intake holds: `MAIN`'s when it forked, and its own.
     pub holds: Vec<u32>,
     pub state: State,
+    pub progress: u64,
     pub attempt: u64,
     pub expires: i64,
     /// The attempt that landed and the pages it landed.

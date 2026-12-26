@@ -21,7 +21,13 @@ fn a_leased_attempt_lands_its_result_once_and_settles_the_effect() -> Test {
     worker.drain_due()?;
     let leased = leases.try_recv()?;
     assert_eq!(leased.input.quote, 1);
-    assert_eq!(w.jobs.status(job)?, JobStatus::Running { attempt: 1 });
+    assert_eq!(
+        w.jobs.status(job)?,
+        JobStatus::Running {
+            attempt: 1,
+            progress: Default::default()
+        }
+    );
     let token = w.jobs.verify(&leased.lease)?;
     assert_eq!(
         (token.job(), token.attempt(), token.agent()),
@@ -33,9 +39,9 @@ fn a_leased_attempt_lands_its_result_once_and_settles_the_effect() -> Test {
         (w.home.home_id(), w.home.recovery_epoch())
     );
     let effect = token.effect();
-    let admitted = w
-        .jobs
-        .complete_job::<Render>(token, &RenderOutput { pages: 4 }, attach)?;
+    let admitted =
+        w.jobs
+            .complete_job::<Render>(token, &RenderOutput { pages: 4 }, |d, o, _| attach(d, o))?;
     assert_eq!((admitted.job, admitted.attempt), (job, 1));
     assert!(admitted.stamp.is_some());
     assert_eq!(w.jobs.status(job)?, JobStatus::Completed { attempt: 1 });
@@ -49,9 +55,9 @@ fn a_leased_attempt_lands_its_result_once_and_settles_the_effect() -> Test {
 
     // The same attempt presenting the same result again lands nothing new.
     let again = w.jobs.verify(&leased.lease)?;
-    let replayed = w
-        .jobs
-        .complete_job::<Render>(again, &RenderOutput { pages: 4 }, attach)?;
+    let replayed =
+        w.jobs
+            .complete_job::<Render>(again, &RenderOutput { pages: 4 }, |d, o, _| attach(d, o))?;
     assert_eq!(
         (replayed.job, replayed.attempt, replayed.stamp),
         (job, 1, None)
@@ -60,7 +66,7 @@ fn a_leased_attempt_lands_its_result_once_and_settles_the_effect() -> Test {
     let other = w.jobs.verify(&leased.lease)?;
     let refused = w
         .jobs
-        .complete_job::<Render>(other, &RenderOutput { pages: 9 }, attach);
+        .complete_job::<Render>(other, &RenderOutput { pages: 9 }, |d, o, _| attach(d, o));
     assert!(matches!(refused, Err(Error::JobEnded)), "{refused:?}");
     assert_eq!(w.renderings()?, 1);
     worker.drain_due()?;
@@ -155,14 +161,20 @@ fn a_lease_signed_for_one_purpose_never_admits_another_kinds_result() -> Test {
     let token = w.jobs.verify(&leased.lease)?;
     let crossed = w
         .jobs
-        .complete_job::<Proof>(token, &RenderOutput { pages: 4 }, attach);
+        .complete_job::<Proof>(token, &RenderOutput { pages: 4 }, |d, o, _| attach(d, o));
     assert!(matches!(crossed, Err(Error::LeaseRefused)), "{crossed:?}");
     assert_eq!(w.renderings()?, 0);
-    assert_eq!(w.jobs.status(job)?, JobStatus::Running { attempt: 1 });
+    assert_eq!(
+        w.jobs.status(job)?,
+        JobStatus::Running {
+            attempt: 1,
+            progress: Default::default()
+        }
+    );
     // The lease still lands the kind it was signed for.
     let token = w.jobs.verify(&leased.lease)?;
     w.jobs
-        .complete_job::<Render>(token, &RenderOutput { pages: 4 }, attach)?;
+        .complete_job::<Render>(token, &RenderOutput { pages: 4 }, |d, o, _| attach(d, o))?;
     assert_eq!(w.renderings()?, 1);
     Ok(())
 }
@@ -178,11 +190,14 @@ fn raced(w: &World, mine: u32, theirs: u32) -> Test<Result<JobAdmission, Error>>
     let result = w.jobs.complete_job::<Render>(
         w.jobs.verify(&lease)?,
         &RenderOutput { pages: mine },
-        |d, output| {
+        |d, output, _| {
             if racer.is_none() {
                 let token = w.jobs.verify(&lease)?;
                 let out = RenderOutput { pages: theirs };
-                racer = Some(w.jobs.complete_job::<Render>(token, &out, attach));
+                racer = Some(
+                    w.jobs
+                        .complete_job::<Render>(token, &out, |d, o, _| attach(d, o)),
+                );
             }
             attach(d, output)
         },

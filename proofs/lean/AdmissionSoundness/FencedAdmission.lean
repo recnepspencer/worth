@@ -33,6 +33,13 @@ Assumptions:
   A3 Each issued attempt takes the next generation, and a probe of an
      expired one fences it before the ledger sends again: `JobRun::issue`
      and `JobRun::probe` (crates/worth-jobs/src/record.rs).
+  Renewal: JobHost::heartbeat and worker_change (crates/worth-jobs/src/control.rs),
+  JobRun::renew (crates/worth-jobs/src/record/control.rs) replace the deadline only for a
+  current attempt and clamp it to the configured ceiling. Cancellation
+  removes running standing. Mutants allow stale renewal and ignore the
+  ceiling. renewal_bounds and renewal_vector check the bound and the
+  reachable replacement, cancellation and expiry cases. Progress and
+  blob custody are outside this time model.
   A4 A crash and reopen advances the recovery epoch; the platform's own
      proofs cover that (`RecoveryEpoch` in worth-home).
   Reachability: `fenced_admission_is_reachable` lands attempt 2's lease,
@@ -157,5 +164,38 @@ theorem fenced_vector :
       verdict reopened second.2 second.1 80, verdict host second.2 second.1 130] =
       fencedVector.toList := by
   decide
+
+def renew (h : Host) (r : Run) (l : Lease) (now span cap : Nat) : Option (Lease × Run) :=
+  if admits h r l now then
+    let expiry := max r.expiresAt (min cap (now + span))
+    some ({ l with expiresAt := expiry }, { r with expiresAt := expiry })
+  else none
+
+theorem renewal_bounds (h : Host) (r : Run) (l : Lease) (now span cap : Nat)
+    (l' : Lease) (r' : Run) (valid : r.expiresAt ≤ cap)
+    (issued : renew h r l now span cap = some (l', r')) :
+    admits h r l now = true ∧ l'.generation = l.generation ∧
+    r'.attempt = r.attempt ∧ l'.expiresAt = r'.expiresAt ∧
+    r.expiresAt ≤ r'.expiresAt ∧ r'.expiresAt ≤ cap := by
+  unfold renew at issued
+  split at issued
+  · rename_i active
+    simp only [Option.some.injEq, Prod.mk.injEq] at issued
+    obtain ⟨rfl, rfl⟩ := issued
+    simp [active]
+    omega
+  · contradiction
+
+def renewalVector : Array UInt8 := #[4,1,3,0,0]
+
+def observations : List UInt8 :=
+  match renew host first.2 first.1 55 60 100 with
+  | none => []
+  | some (l,r) =>
+    [verdict host r first.1 55, verdict host r l 80, verdict host r l 100,
+     if (renew host r first.1 55 60 100).isSome then 1 else 0,
+     if (renew host {r with running := false} l 80 60 100).isSome then 1 else 0]
+
+theorem renewal_vector : observations = renewalVector.toList := by decide
 
 end FencedAdmission

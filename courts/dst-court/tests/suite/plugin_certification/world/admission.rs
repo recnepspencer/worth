@@ -60,10 +60,10 @@ impl AdmissionWorld for Shopfront {
         };
         let seq = self.leases.len() as u64;
         let out = Row { key: JOB_ROW, seq };
-        let answer = self
-            .jobs
-            .verify(&lease)
-            .and_then(|token| self.jobs.complete_job::<Sync>(token, &out, land));
+        let answer = self.jobs.verify(&lease).and_then(|token| {
+            self.jobs
+                .complete_job::<Sync>(token, &out, |d, o, _| land(d, o))
+        });
         let goes_around = match (self.plugin, answer) {
             (_, Ok(_)) => false,
             (Plugin::Zombie, Err(Error::LeaseExpired | Error::StaleAttempt)) => true,

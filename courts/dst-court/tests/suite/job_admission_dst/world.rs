@@ -171,6 +171,7 @@ impl World {
             closed: false,
             holds: Vec::new(),
             state: State::Pending,
+            progress: 0,
             attempt: 0,
             expires: 0,
             landed: None,
