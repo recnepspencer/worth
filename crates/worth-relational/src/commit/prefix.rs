@@ -90,7 +90,7 @@ impl IndexSet {
             let aspect = decl.aspect();
             let inputs = schema.aspect(aspect)?.index_sources();
             for key in originals.keys().filter(|k| k.bundled()) {
-                if (inputs.is_empty() && key.aspect() == aspect)
+                if key.aspect() == aspect
                     || inputs.contains(&key.aspect())
                     || schema.index_owner(aspect) == Some(key.aspect())
                 {
@@ -149,7 +149,7 @@ impl IndexSet {
                 {
                     // Reparenting alone leaves the persisted projection untouched.
                     let rewritten = |&id| originals.contains_key(&at(key, id));
-                    if !inputs.iter().any(rewritten) {
+                    if !inputs.iter().chain([&aspect]).any(rewritten) {
                         after = stored.clone();
                     }
                     before = stored;
