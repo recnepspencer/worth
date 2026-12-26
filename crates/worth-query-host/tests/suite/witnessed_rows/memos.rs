@@ -212,13 +212,13 @@ fn causal_unnamed_report_reuses_its_witnessed_child_after_reopen() {
     let world = on(&disk, false, &EVERYWHERE);
     edit(&world.author, |d| meet(d, world.parts));
     let who = world.reader.principal();
-    let part = world.parts[0];
+    let parts = world.parts;
     let executions = std::cell::Cell::new(0);
     let run = |home: &Home<Yard>| {
         let pin = home.session(who).unwrap().pin().unwrap();
         home.produce_persisted::<Report>(&pin, all(), |r| {
             executions.set(executions.get() + 1);
-            r.produce::<ClashCount, _, _>(all().publishes(part, Part::GAP), count)
+            r.produce::<ClashCount, _, _>(all().publishes(parts[0], Part::GAP), count(parts))
         })
         .unwrap()
     };
