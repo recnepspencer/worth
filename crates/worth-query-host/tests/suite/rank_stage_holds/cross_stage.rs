@@ -1,14 +1,18 @@
-//! A reader may provisionally omit a stud while an earlier rank's peg
-//! name is live. Its authored link must survive the reader's boundary.
+//! A layout can provisionally omit a stud until an earlier rank's peg
+//! changes. Its identity and authored link must survive the boundary.
 use super::*;
 use crate::suite::fixture::{principal, OWNER};
 use std::sync::OnceLock;
-use worth_query_decl::{Action, Producer, Relation, WorthProgram};
-use worth_query_host::{Acted, HomeBuilder, Run};
+use worth_query_decl::{Action, Producer, Relation, WorthManagedIndex, WorthProgram};
+use worth_query_host::{Acted, HomeBuilder, IndexProbe, Run, Value};
 
 #[derive(WorthSchema)]
 #[worth(relation = "rigging.note", from = Frame, to = Stud, on_delete = detach)]
 pub struct Note;
+
+#[derive(WorthManagedIndex)]
+#[worth(index = "rigging.lengths", on = Peg, ordered(length))]
+pub struct Lengths;
 
 #[derive(WorthAction)]
 #[worth(action = "rigging.annotate", writes(Frame, Member, Note))]
@@ -25,6 +29,7 @@ worth_program! {
     name: "rigging.authored",
     entities: [Frame, Member, Stud, Peg],
     relations: [Note],
+    indexes: [Lengths],
     actions: [Annotate],
     producers: [Layout, Raise],
     queries: [Studs, Pegs],
@@ -37,6 +42,7 @@ worth_program! {
     name: "rigging.refined",
     entities: [Frame, Member, Stud, Peg],
     relations: [Note],
+    indexes: [Lengths],
     actions: [Annotate],
     producers: [Layout, Lift],
     queries: [Studs, Pegs],
@@ -44,19 +50,57 @@ worth_program! {
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum Change {
+    Retire,
+    Revive,
+    Move,
+}
+
 #[test]
 fn an_authored_link_survives_discovery_of_a_later_stage_retirement() {
-    check::<Authored, Raise>(Home::builder(RamMedia::new(&RamDisk::new()), config()));
+    authored(Change::Retire);
 }
 
 #[test]
 fn a_stage_footprint_allows_a_later_stage_retirement_to_restore_a_linked_row() {
-    let builder = Home::<Refined>::builder(RamMedia::new(&RamDisk::new()), config())
-        .stage_footprint::<Lift>(1, |rank| Footprint::Keys(vec![rank]).into());
-    check::<Refined, Lift>(builder);
+    refined(Change::Retire);
 }
 
-fn check<P, W>(builder: HomeBuilder<P>)
+#[test]
+fn a_retired_name_can_revive_before_the_linked_stud_leaves() {
+    authored(Change::Revive);
+}
+
+#[test]
+fn a_stage_footprint_preserves_the_link_across_a_retired_name_miss() {
+    refined(Change::Revive);
+}
+
+#[test]
+fn an_empty_earlier_probe_can_fill_before_the_linked_stud_leaves() {
+    authored(Change::Move);
+}
+
+#[test]
+fn a_stage_footprint_preserves_the_link_across_an_empty_earlier_probe() {
+    refined(Change::Move);
+}
+
+fn authored(change: Change) {
+    check::<Authored, Raise>(
+        Home::builder(RamMedia::new(&RamDisk::new()), config()),
+        change,
+    );
+}
+
+fn refined(change: Change) {
+    let builder = Home::<Refined>::builder(RamMedia::new(&RamDisk::new()), config())
+        .stage_footprint::<Lift>(1, |rank| Footprint::Keys(vec![rank]).into());
+    check::<Refined, Lift>(builder, change);
+}
+
+fn check<P, W>(builder: HomeBuilder<P>, change: Change)
 where
     W: WorthProducer<Output = u64> + Emits<Peg>,
     P: WorthProgram
@@ -79,10 +123,25 @@ where
         .produce_rows::<Layout, Member>(move |r, id, rows| {
             let frame = r.field(id, Member::FRAME)?;
             let rank = r.field(id, Member::POSITION)?;
-            if r.field(id, Member::BIAS)? != 0 {
-                let gone = retired(r, peg.get().copied())?.unwrap();
-                attempts.lock().unwrap().push(gone);
-                if !gone {
+            let at = r.field(id, Member::BIAS)?;
+            if at != 0 {
+                let keep = match change {
+                    Change::Retire => retired(r, peg.get().copied())?.unwrap(),
+                    Change::Revive => matches!(
+                        r.resolve_name(*peg.get().unwrap(), NameSelection::Exact)?,
+                        ResolvedName::Exact(_)
+                    ),
+                    Change::Move => {
+                        let probe = IndexProbe::Predecessor {
+                            key: vec![Value::UInt(at)],
+                            lower: Some(vec![Value::UInt(at)]),
+                            inclusive: true,
+                        };
+                        !r.probe_earlier::<Lengths>(frame, &probe)?.is_empty()
+                    }
+                };
+                attempts.lock().unwrap().push(keep);
+                if !keep {
                     return Ok(rank);
                 }
             }
@@ -97,9 +156,15 @@ where
         .produce_rows::<W, Member>(move |r, id, rows| {
             if r.field(id, Member::POSITION)? == 0 {
                 let frame = r.field(id, Member::FRAME)?;
-                let retire = !r.field(id, Member::PEGS)?.as_str().is_empty()
-                    && r.field(*stud.get().unwrap(), Stud::LENGTH)? == 2;
-                let plan = if retire { "n:3!" } else { "n:3=n0" };
+                let plan = if r.field(id, Member::PEGS)?.as_str().is_empty() {
+                    "n:3=n0"
+                } else {
+                    match (change, r.field(*stud.get().unwrap(), Stud::LENGTH)?) {
+                        (Change::Retire, 2) | (Change::Revive, 1) => "n:3!",
+                        (Change::Move, 2) => "n:4=n0",
+                        _ => "n:3=n0",
+                    }
+                };
                 lay::<_, PegNames, _>(rows, plan, |key, length| Peg {
                     frame,
                     key: text(key),
@@ -142,6 +207,9 @@ where
     // Subscribe the peg writer to t, so the layout change wakes it.
     s.act::<Annotate, _>(Run::Fresh, who, None, |d| {
         d.set(first, Member::PEGS, text("watch"))?;
+        if change == Change::Move {
+            d.set(second, Member::BIAS, 3)?;
+        }
         d.relate::<Note>(frame, linked)
     })
     .and_then(Acted::executed)
@@ -156,9 +224,19 @@ where
             .collect::<Vec<_>>()
     };
     assert_eq!(links(), [linked]);
+    if change == Change::Revive {
+        assert!(matches!(
+            s.pin()
+                .unwrap()
+                .resolve_name(*name.get().unwrap(), NameSelection::Exact)
+                .unwrap(),
+            ResolvedName::Retired { .. }
+        ));
+    }
+    seen.lock().unwrap().clear();
     s.act::<Annotate, _>(Run::Fresh, who, None, |d| {
         d.set(first, Member::PLAN, text("t:2=t0"))?;
-        d.set(second, Member::BIAS, 1)
+        d.set(second, Member::BIAS, 4)
     })
     .and_then(Acted::executed)
     .unwrap();

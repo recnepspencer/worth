@@ -18,9 +18,7 @@ pub(in crate::commit) struct Pending {
     pub(super) pools: BTreeMap<(SchemaAspectId, EntityId), Pool>,
     /// Rows not named yet. One that departs again was never a prior.
     pub(super) fresh: BTreeSet<EntityId>,
-    /// Rows no set holds. Those still unclaimed when settlement ends are
-    /// gone, and only then do their authored links go. Once readers lost a
-    /// row, its placement and source records are kept here.
+    /// Departed rows and their placement and source records until swept.
     pub(super) unclaimed: BTreeMap<EntityId, Vec<(RowKey, StoredCell)>>,
     /// Slots whose row moved on before their own set omitted them.
     pub(super) lent: BTreeSet<(RowKey, Local)>,
@@ -185,13 +183,8 @@ impl Pending {
         tx.rows.delete(writer.with_item(child))
     }
 
-    /// Drops the authored links of every row still unclaimed, as deleting
-    /// them all at once would. A link may forbid it, and an identified one
-    /// always does: its edge is an authored row. A row that left a writer
-    /// still waiting at `boundary`, or a pool whose producer may still run,
-    /// stays unclaimed: that writer or a sibling may claim it yet. So does a
-    /// row linked to one that stays: only once both leave for good may the
-    /// link go with them.
+    /// Sweep authored links only for final departures. Keep reclaimable
+    /// rows and their linked neighbors together until the pool settles.
     pub(in crate::commit) fn sweep(
         &mut self,
         tx: &mut Tx,
