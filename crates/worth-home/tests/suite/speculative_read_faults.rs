@@ -156,8 +156,8 @@ fn open(disk: &RamDisk, reads: &Arc<Mutex<Reads>>) -> Home {
 /// a rank read to settle is read again to tell the next what it moved.
 const SHEETS: usize = 40;
 const FILLERS: u64 = 40;
-/// How many attempts run side by side.
-const LANES: u32 = 4;
+/// How many sheets have their page swept, side by side.
+const LANES: usize = 2;
 
 /// What every cell of a sheet must publish, by rank.
 fn placed(cells: &[EntityId; 3], values: [i64; 3]) -> Vec<i64> {
@@ -247,18 +247,17 @@ fn a_failed_read_never_lets_a_stale_probe_into_a_commit() {
         .unwrap();
     home.checkpoint().unwrap();
     drop(home);
-    let page = page_of(&copy(&disk), sheets[0][0]);
+    // Which reads come back from the media depends on what shares a cache
+    // slot, so the pages of sheets apart from each other are each swept.
+    let sweep = |cells: &[EntityId; 3]| -> Vec<bool> {
+        let page = page_of(&copy(&disk), cells[0]);
+        (1..)
+            .map_while(|nth| attempt(&copy(&disk), &sheets, page.clone(), nth))
+            .collect()
+    };
     let outcomes: Vec<bool> = std::thread::scope(|scope| {
-        let lanes: Vec<_> = (1..=LANES)
-            .map(|first| {
-                let (disk, sheets, page) = (&disk, &sheets, &page);
-                scope.spawn(move || {
-                    (first..)
-                        .step_by(LANES as usize)
-                        .map_while(|nth| attempt(&copy(disk), sheets, page.clone(), nth))
-                        .collect::<Vec<_>>()
-                })
-            })
+        let lanes: Vec<_> = (sheets.iter().step_by(SHEETS / LANES))
+            .map(|cells| scope.spawn(|| sweep(cells)))
             .collect();
         (lanes.into_iter().flat_map(|lane| lane.join().unwrap())).collect()
     });
