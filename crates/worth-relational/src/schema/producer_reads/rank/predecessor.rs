@@ -5,7 +5,7 @@ use worth_id::{EntityId, SchemaAspectId};
 impl DerivedReads<'_, '_> {
     pub(super) fn reader_root(&mut self) -> Result<EntityId, Unproduced> {
         if !self.schema.emitted(self.subject.table()) {
-            return Ok(self.subject);
+            return self.authored_root(self.subject);
         }
         self.inherited_rank(self.subject)?
             .map(|r| r.root)

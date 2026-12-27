@@ -8,6 +8,25 @@ use crate::rows::{aspect_key, DirectoryRow};
 use crate::schema::{ranks::Phase, EdgeDirection};
 
 impl DerivedReads<'_, '_> {
+    pub(super) fn authored_root(&mut self, id: EntityId) -> Result<EntityId, Unproduced> {
+        let Some(via) = self.schema.rank_parent(id.table()) else {
+            return Ok(id);
+        };
+        self.admit_fields(via)?;
+        let place = self
+            .placement(id)?
+            .ok_or_else(|| Unproduced::refused("missing ranked child"))?;
+        let parent = self
+            .tracked(&aspect_key(place, id, via))?
+            .as_ref()
+            .and_then(crate::rows::named)
+            .ok_or_else(|| Unproduced::refused("missing rank parent"))?;
+        if !self.disclosed_with_subject(parent)? {
+            return Err(Unproduced::refused("missing rank parent"));
+        }
+        Ok(parent)
+    }
+
     /// An earlier rank can supply even a later stage.
     pub(super) fn point_phase(&mut self, writer: SchemaAspectId) -> Result<Phase, Unproduced> {
         let end = match self.position {
@@ -80,9 +99,10 @@ impl DerivedReads<'_, '_> {
                 .ok_or_else(|| self.out_of_order())?;
             (r.rank, r.root)
         } else if let Some(field) = self.schema.rank_field(id.table()) {
-            let cell = self.tracked(&aspect_key(place, id, field))?;
+            let root = self.authored_root(id)?;
+            let cell = self.tracked(&aspect_key(place, root, field))?;
             let values = cell.as_ref().and_then(crate::rows::StoredCell::inline);
-            (authored_rank(values)?, id)
+            (authored_rank(values)?, root)
         } else if phase.is_none() {
             return Ok(());
         } else {

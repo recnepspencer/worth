@@ -32,7 +32,7 @@ type Writer = (u64, EntityId, u64);
 const STRICT_PREFIX: &str = "read outside the strict rank prefix";
 
 fn publisher(schema: &Schema, rows: &RowSpace, id: EntityId) -> Result<Option<Writer>, Error> {
-    let (rank, root) = if schema.emitted(id.table()) {
+    let (rank, root) = if schema.inherits_rank(id.table()) {
         let (rank, Some(root)) = crate::indexes::position(schema, rows, id)? else {
             return Ok(None);
         };
